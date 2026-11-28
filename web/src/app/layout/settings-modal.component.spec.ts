@@ -1,0 +1,98 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiClientService } from '../core/services/api-client.service';
+import { AuthService } from '../core/services/auth.service';
+import { SettingsModalComponent } from './settings-modal.component';
+
+/**
+ * Settings on desktop (SYR-KD02Y): a left section nav beside one scrolling column. Every
+ * nav entry lands on a section, the nav follows clicks and the focusSection deep link,
+ * and the nav is hidden below md so phones keep the single column.
+ */
+describe('SettingsModalComponent layout', () => {
+  beforeEach(() => {
+    // The sections' own API calls fail (each section shows its error); getPeople names an
+    // owner so "Your name" (and its nav entry) shows.
+    const api = new Proxy(
+      {
+        getSettings: vi.fn(async () => ({})),
+        getPeople: vi.fn(async () => ({ people: [], owner: 'octo' })),
+      } as Record<string, unknown>,
+      { get: (t, k: string) => t[k] ?? (t[k] = vi.fn(async () => Promise.reject(new Error('offline')))) },
+    );
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ApiClientService, useValue: api },
+        { provide: AuthService, useValue: { provider: signal(''), model: signal(''), user: signal('tester'), authRequired: signal(false) } },
+      ],
+    });
+  });
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function render(focus: 'forges' | 'commander' | null = null) {
+    const fixture = TestBed.createComponent(SettingsModalComponent);
+    fixture.componentRef.setInput('focusSection', focus);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('every nav entry names a section in the column, in order', async () => {
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('[data-testid="settings-nav"]')!;
+    expect(nav.getAttribute('aria-label')).toBe('Settings sections');
+    // Hidden below md: phones keep the single scrolling column.
+    expect(nav.classList).toContain('hidden');
+    expect(nav.classList).toContain('md:block');
+
+    const ids = Array.from(nav.querySelectorAll<HTMLButtonElement>('button')).map((b) => b.dataset['section']!);
+    expect(ids).toEqual(['session', 'delivery', 'forges', 'devices', 'commander', 'name', 'workspace', 'policy', 'shells', 'storage', 'llm', 'questions', 'security']);
+    const column = root.querySelector('[data-testid="settings-sections"]')!;
+    const els = ids.map((id) => column.querySelector(`#settings-${id}`));
+    els.forEach((el, i) => expect(el, ids[i]).toBeTruthy());
+    for (let i = 1; i < els.length; i++) {
+      expect(els[i - 1]!.compareDocumentPosition(els[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, ids[i]).toBeTruthy();
+    }
+    // Wide enough for the long delivery labels: the panel grows past max-w-lg on desktop.
+    const panel = root.querySelector('.sy-modal')!;
+    expect(panel.className).toMatch(/\blg:max-w-5xl\b/);
+    expect(panel.className).toMatch(/\bmax-w-lg\b/);
+    fixture.nativeElement.remove();
+  });
+
+  it('a nav click marks its section current and moves focus into it', async () => {
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const scroll = vi.fn();
+    const target = root.querySelector<HTMLElement>('#settings-storage')!;
+    target.scrollIntoView = scroll;
+
+    expect(root.querySelector('[aria-current="true"]')?.getAttribute('data-section')).toBe('session');
+    root.querySelector<HTMLButtonElement>('[data-section="storage"]')!.click();
+    fixture.detectChanges();
+
+    expect(scroll).toHaveBeenCalled();
+    expect(root.querySelector('[aria-current="true"]')?.getAttribute('data-section')).toBe('storage');
+    expect(document.activeElement).toBe(target);
+    fixture.nativeElement.remove();
+  });
+
+  it('the forges deep link scrolls to Forges and marks it current', async () => {
+    // jsdom has no scrollIntoView.
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
+    const fixture = await render('forges');
+    await new Promise((r) => queueMicrotask(() => r(null)));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(scroll.mock.contexts).toContain(root.querySelector('#settings-forges'));
+    expect(root.querySelector('[aria-current="true"]')?.getAttribute('data-section')).toBe('forges');
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    fixture.nativeElement.remove();
+  });
+});

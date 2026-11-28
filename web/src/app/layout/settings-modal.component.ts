@@ -1,7 +1,7 @@
 import { PeopleStore } from '../core/state/people.store';
 import { WorkspaceFolderInputComponent } from '../shared/machines/workspace-folder-input.component';
 import { MachineTargetPickerComponent } from '../shared/machines/machine-target-picker.component';
-import { Component, ElementRef, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import type { DevicesView } from '../features/auth/devices-dialog.component';
 import { FormsModule } from '@angular/forms';
 import { PermissionMode } from '../core/models/syre.models';
@@ -25,8 +25,8 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
   standalone: true,
   imports: [FormsModule, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, QuestionInsightsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, PolicyReportComponent],
   template: `
-    <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl p-6 space-y-5 max-h-[88vh] overflow-y-auto" (close)="close.emit()">
-      <div class="flex items-center justify-between">
+    <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl max-h-[88vh] flex flex-col overflow-hidden" (close)="close.emit()">
+      <div class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
         <div>
           <h3 class="text-[15px] font-semibold text-[#ececed]" id="settings-title">Settings</h3>
           <p class="text-[12px] text-[#8e9098]">
@@ -36,14 +36,34 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         <button type="button" (click)="close.emit()" aria-label="Esc: close dialog" class="sy-kbd cursor-pointer hover:text-[#ececed]">Esc</button>
       </div>
 
-      <form (ngSubmit)="save()" class="space-y-4 text-[12px]">
+      <form (ngSubmit)="save()" class="flex-1 min-h-0 flex flex-col text-[12px]">
+       <div class="flex-1 min-h-0 flex">
+        <!-- Section nav: md and up; phones keep the single scrolling column (SYR-KD02Y) -->
+        <nav aria-label="Settings sections" class="hidden md:block w-44 shrink-0 overflow-y-auto pl-4 pr-2 pb-4" data-testid="settings-nav">
+          <ul class="m-0 p-0 list-none space-y-0.5">
+            @for (s of navSections(); track s.id) {
+              <li>
+                <button
+                  type="button"
+                  class="w-full text-left rounded-[var(--sy-radius-md)] px-2.5 py-1.5 text-[12.5px] cursor-pointer transition-colors"
+                  [class]="activeSection() === s.id ? 'bg-white/[0.07] text-[#ececed]' : 'text-[#a1a3ab] hover:text-[#ececed] hover:bg-white/[0.04]'"
+                  [attr.aria-current]="activeSection() === s.id ? 'true' : null"
+                  [attr.data-section]="s.id"
+                  (click)="goToSection(s.id)"
+                >{{ s.label }}</button>
+              </li>
+            }
+          </ul>
+        </nav>
+
+        <div #scroller class="flex-1 min-w-0 overflow-y-auto px-6 md:pl-2 pb-4 space-y-4" data-testid="settings-sections" (scroll)="onScroll()">
         <!-- Session, Terminal & Fleet Defaults -->
-        <div class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3.5">
+        <div id="settings-session" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3.5">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">
             Session Defaults &amp; Notifications
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label for="settings-modal-default-account" class="block text-[11px] text-[#8e9098] mb-1">Default agent account</label>
               <select id="settings-modal-default-account"
@@ -77,7 +97,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           </div>
 
           @if (effortOptions().length > 0) {
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label for="settings-modal-default-effort" class="block text-[11px] text-[#8e9098] mb-1">Default effort</label>
                 <select id="settings-modal-default-effort"
@@ -95,7 +115,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             </div>
           }
 
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label for="settings-modal-default-permission-mode" class="block text-[11px] text-[#8e9098] mb-1">Default Permission Mode</label>
               <select id="settings-modal-default-permission-mode"
@@ -136,7 +156,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         </div>
 
         <!-- Delivery Defaults (SYR-H50YW) -->
-        <div class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3">
+        <div id="settings-delivery" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">
             Delivery Defaults
           </div>
@@ -176,10 +196,10 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         </div>
 
         <!-- Forges (SYR-CK7S2) -->
-        <sy-forge-settings />
+        <sy-forge-settings class="block" />
 
         <!-- Sign-in & devices -->
-        <div class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3">
+        <div id="settings-devices" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Sign-in &amp; devices</div>
           <div class="flex flex-wrap gap-2">
             <button type="button" class="sy-btn sy-btn-sm" data-testid="settings-devices" (click)="openDevices.emit('list')">Devices…</button>
@@ -212,7 +232,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
         <!-- Your name (SYR-98VFV) -->
         @if (ownerLogin()) {
-          <div class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-2" data-testid="settings-your-name">
+          <div id="settings-name" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-2" data-testid="settings-your-name">
             <label for="settings-display-name" class="block text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Your name</label>
             <input
               id="settings-display-name"
@@ -241,7 +261,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         </div>
 
         <!-- Commander policy writes (SYR-P3H92) -->
-        <div class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-2">
+        <div id="settings-policy" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-2">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Commander policy</div>
           <label for="settings-commander-policy-writes" class="block text-[12px] text-[#d4d4d8]">When the Commander sets policy</label>
           <select
@@ -266,16 +286,16 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         </div>
 
         <!-- Weekly policy report: blocks and the overrides that followed (SYR-ADQZX) -->
-        <sy-policy-report />
+        <sy-policy-report class="block" />
 
         <!-- Shells left running by finished sessions (SYR-DCEZV) -->
-        <sy-shell-policy-settings />
+        <sy-shell-policy-settings id="settings-shells" class="block" />
 
         <!-- Storage: size, breakdown, retention, Compact now (SYR-CSCWP) -->
-        <sy-storage-settings />
+        <sy-storage-settings id="settings-storage" class="block" />
 
         <!-- Commander LLM Section -->
-        <details class="rounded-[var(--sy-radius-lg)] bg-black/20 group" [open]="apiKeySet()">
+        <details id="settings-llm" class="rounded-[var(--sy-radius-lg)] bg-black/20 group" [open]="apiKeySet()">
           <summary class="cursor-pointer list-none px-3.5 py-3 text-[12px] text-[#a1a3ab] hover:text-[#ececed] flex items-center justify-between">
             <span><span class="font-semibold">Advanced:</span> API-key commander (optional)</span>
             <span class="text-[10.5px] text-[#86888f]">{{ apiKeySet() ? 'Configured' : 'Not needed for subscription agents' }}</span>
@@ -285,7 +305,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             Chats run on your signed-in agent CLIs by default. Configure a provider API key only if you want the API-key commander as an extra backend.
           </p>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label for="settings-modal-provider" class="block text-[11px] text-[#8e9098] mb-1">Provider</label>
               <select id="settings-modal-provider"
@@ -349,10 +369,13 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         </div>
         </details>
 
-        <sy-question-insights />
+        <sy-question-insights id="settings-questions" class="block" />
 
-        <app-machine-credentials-security />
+        <app-machine-credentials-security id="settings-security" class="block" />
+        </div>
+       </div>
 
+       <div class="shrink-0 space-y-2 border-t border-[var(--sy-hairline)] px-6 py-3">
         @if (error()) {
           <div class="rounded-md bg-[#e05d5d]/10 px-3 py-2.5 text-[#f09595]">
             {{ error() }}
@@ -364,7 +387,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           </div>
         }
 
-        <div class="flex justify-end gap-2 pt-1">
+        <div class="flex justify-end gap-2">
           <button
             type="button"
             (click)="close.emit()"
@@ -380,6 +403,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             {{ saving() ? 'Saving...' : 'Save Settings' }}
           </button>
         </div>
+       </div>
       </form>
     </app-modal-dialog>
   `,
@@ -409,11 +433,67 @@ export class SettingsModalComponent implements OnInit {
     effect(() => {
       const section = this.focusSection();
       if (section) {
+        this.activeSection.set(section);
+        this.spyPausedUntil = Date.now() + 600;
         queueMicrotask(() => {
           this.hostEl.nativeElement.querySelector(`#settings-${section}`)?.scrollIntoView({ block: 'start' });
         });
       }
     });
+  }
+
+  /** The section column: it scrolls, while the nav and the Save bar stay put. */
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
+  /** Sections in the left nav (md and up); each id is `settings-<id>` in the column. */
+  readonly navSections = computed(() => [
+    { id: 'session', label: 'Session' },
+    { id: 'delivery', label: 'Delivery' },
+    { id: 'forges', label: 'Forges' },
+    { id: 'devices', label: 'Devices' },
+    { id: 'commander', label: 'Commander' },
+    ...(this.ownerLogin() ? [{ id: 'name', label: 'Your name' }] : []),
+    { id: 'workspace', label: 'Fleet' },
+    { id: 'policy', label: 'Policy' },
+    { id: 'shells', label: 'Shells' },
+    { id: 'storage', label: 'Storage' },
+    { id: 'llm', label: 'API key' },
+    { id: 'questions', label: 'Questions' },
+    { id: 'security', label: 'Security' },
+  ]);
+  /** The section the column is showing, highlighted in the nav. */
+  readonly activeSection = signal('session');
+  /** While a nav click or deep link scrolls, the scroll position doesn't pick the section. */
+  private spyPausedUntil = 0;
+
+  goToSection(id: string): void {
+    const el = this.hostEl.nativeElement.querySelector<HTMLElement>(`#settings-${id}`);
+    if (!el) return;
+    this.activeSection.set(id);
+    this.spyPausedUntil = Date.now() + 1000;
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+    // Move keyboard focus to the section, so Tab continues inside it.
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    el.classList.add('outline-none');
+    el.focus({ preventScroll: true });
+  }
+
+  onScroll(): void {
+    if (Date.now() < this.spyPausedUntil) return;
+    const box = this.scroller()?.nativeElement;
+    if (!box) return;
+    const ids = this.navSections().map((s) => s.id);
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) {
+      this.activeSection.set(ids[ids.length - 1]);
+      return;
+    }
+    const top = box.getBoundingClientRect().top + 80;
+    let active = ids[0];
+    for (const id of ids) {
+      const el = box.querySelector<HTMLElement>(`#settings-${id}`);
+      if (el && el.getBoundingClientRect().top <= top) active = id;
+    }
+    this.activeSection.set(active);
   }
 
   readonly provider = signal('openai');
