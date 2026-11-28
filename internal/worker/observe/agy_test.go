@@ -202,7 +202,8 @@ func TestAgyEventsFailuresAndCancel(t *testing.T) {
 
 func TestAgyDiscoverMarksTheHoldingProcessAlive(t *testing.T) {
 	dir := t.TempDir()
-	f := newAgyFixture(t, dir, "c1", "/w")
+	work := t.TempDir() // a real path on every OS (the fixture writes it as a file URI)
+	f := newAgyFixture(t, dir, "c1", work)
 	f.step(0, 14, agyDone, agyUserStep(10, "hi"), nil)
 	old := time.Now().Add(-48 * time.Hour)
 	for _, p := range []string{f.path, f.path + "-wal", f.path + "-shm"} {
@@ -227,7 +228,7 @@ func TestAgyDiscoverMarksTheHoldingProcessAlive(t *testing.T) {
 	}
 
 	// Where open files aren't listed (macOS), the only agy in the cwd that isn't Syre's.
-	byCwd := &AgySource{Dirs: src.Dirs, Procs: procs, ProcTTL: -1, Cwd: func(int) string { return "/w" }}
+	byCwd := &AgySource{Dirs: src.Dirs, Procs: procs, ProcTTL: -1, Cwd: func(int) string { return work }}
 	got, _ = byCwd.Discover(context.Background(), time.Now().Add(-time.Hour))
 	if len(got) != 1 || !got[0].Alive || got[0].PID != 50 {
 		t.Fatalf("by cwd: %+v", got)
