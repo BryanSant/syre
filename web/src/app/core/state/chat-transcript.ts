@@ -87,7 +87,17 @@ export interface TurnEndItem {
   at: string;
 }
 
+/** A muted line: something about the chat that isn't the agent's words or a failure. */
+export interface NoticeItem {
+  type: 'notice';
+  key: string;
+  turnId: string;
+  text: string;
+  at: string;
+}
+
 export type TranscriptItem =
+  | NoticeItem
   | UserItem
   | AssistantItem
   | ThoughtItem
@@ -295,6 +305,9 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       else if (stop === 'error' || s.status === 'failed') status = 'failed';
       return { ...s, items, status, subtitle: '', pendingUsage: restUsage };
     }
+
+    case AGENT_EVENT.notice:
+      return ev.text ? { ...s, items: [...s.items, { type: 'notice', key: `notice:${ev.seq || s.items.length}`, turnId, text: ev.text, at }] } : s;
 
     case AGENT_EVENT.error: {
       if (!ev.error) return s;

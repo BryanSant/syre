@@ -26,6 +26,10 @@ type fakeCodex struct {
 	turns  int
 	// responses to server requests, by id
 	responses chan map[string]any
+	// missing threads: thread/resume fails for them (an ephemeral fork after its
+	// app-server exited).
+	missing map[string]bool
+	forks   int
 }
 
 func (f *fakeCodex) fixture(name string) jsontext.Value {
@@ -67,10 +71,25 @@ func (f *fakeCodex) handler(p *ccFakeProc, msg map[string]any) {
 		} else {
 			p.send(map[string]any{"id": id, "error": f.fixture("rate_limits_logged_out_error.json")})
 		}
+	case "thread/fork":
+		f.mu.Lock()
+		f.forks++
+		n := f.forks
+		f.mu.Unlock()
+		reply(map[string]any{"thread": map[string]any{"id": "fork_" + string(rune('0'+n))}, "model": "gpt-6.2-sol"})
+	case "thread/archive":
+		reply(map[string]any{})
 	case "thread/start", "thread/resume":
 		tid := "thr_1"
 		if params, _ := msg["params"].(map[string]any); params["threadId"] != nil {
 			tid = params["threadId"].(string)
+		}
+		f.mu.Lock()
+		gone := f.missing[tid]
+		f.mu.Unlock()
+		if method == "thread/resume" && gone {
+			p.send(map[string]any{"id": id, "error": map[string]any{"code": -32600, "message": "no rollout found for thread id " + tid}})
+			return
 		}
 		reply(map[string]any{"thread": map[string]any{"id": tid}, "model": "gpt-6.2-sol", "reasoningEffort": "low"})
 	case "turn/start":
@@ -412,5 +431,82 @@ func TestCodexLimitsAndErrorInfo(t *testing.T) {
 	}
 	if codexModeID("bogus") != "on-request" {
 		t.Fatal("unknown mode not defaulted")
+	}
+}
+
+func TestCodexForkIsSavedAndArchivedWhenDiscarded(t *testing.T) {
+	e, f, _ := newTestCodex(t, true)
+	rec := newCCRecorder()
+	opts := protocol.AgentChatOpen{Cwd: "/work", ForkFrom: "thr_parent"}
+	s, err := e.Open(context.Background(), Account{ID: "codex"}, opts, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, _ := rec.wait(t, isKind(protocol.EventSessionReady))
+	fk := f.lastCall("thread/fork")["params"].(map[string]any)
+	if ready.AgentSessionID != "fork_1" || fk["threadId"] != "thr_parent" || fk["ephemeral"] != nil {
+		t.Fatalf("fork: ready %+v, params %v (must not be ephemeral: it would die with the app-server)", ready, fk)
+	}
+	_ = s.Close()
+
+	// The side conversation ends: its thread is archived (out of codex resume).
+	if err := e.Discard(Account{ID: "codex"}, opts, "fork_1"); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.lastCall("thread/archive"); a == nil || a["params"].(map[string]any)["threadId"] != "fork_1" {
+		t.Fatalf("archive = %v", a)
+	}
+	// Never the asking session itself, and nothing for a chat that isn't a fork.
+	f.mu.Lock()
+	f.calls = nil
+	f.mu.Unlock()
+	_ = e.Discard(Account{ID: "codex"}, opts, "thr_parent")
+	_ = e.Discard(Account{ID: "codex"}, protocol.AgentChatOpen{Cwd: "/work"}, "thr_1")
+	if a := f.lastCall("thread/archive"); a != nil {
+		t.Fatalf("archived a non-fork: %v", a)
+	}
+}
+
+func TestCodexForkGoneAfterIdleForksTheAskingThreadAgain(t *testing.T) {
+	e, f, _ := newTestCodex(t, true)
+	f.missing = map[string]bool{"fork_old": true}
+	rec := newCCRecorder()
+	// Reopened after the idle close: the fork's own id, and the asking session.
+	s, err := e.Open(context.Background(), Account{ID: "codex"}, protocol.AgentChatOpen{Cwd: "/work", ForkFrom: "thr_parent", AgentSessionID: "fork_old"}, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	ready, _ := rec.wait(t, isKind(protocol.EventSessionReady))
+	fk := f.lastCall("thread/fork")
+	if ready.AgentSessionID != "fork_1" || fk == nil || fk["params"].(map[string]any)["threadId"] != "thr_parent" {
+		t.Fatalf("re-fork: ready %+v, fork %v", ready, fk)
+	}
+	rec.mu.Lock()
+	evs := append([]protocol.AgentChatEvent(nil), rec.evs...)
+	rec.mu.Unlock()
+	noticed := false
+	for _, ev := range evs {
+		if ev.Kind == protocol.EventError {
+			t.Fatalf("a recovered fork reported an error: %+v", ev.Error)
+		}
+		noticed = noticed || ev.Kind == protocol.EventNotice && strings.Contains(ev.Text, "restarted from the agent's current conversation")
+	}
+	if !noticed {
+		t.Fatalf("no notice: %s", liveSummary(evs))
+	}
+}
+
+func TestCodexForkResumesItsOwnThread(t *testing.T) {
+	e, f, _ := newTestCodex(t, true)
+	rec := newCCRecorder()
+	s, err := e.Open(context.Background(), Account{ID: "codex"}, protocol.AgentChatOpen{Cwd: "/work", ForkFrom: "thr_parent", AgentSessionID: "fork_saved"}, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	ready, _ := rec.wait(t, isKind(protocol.EventSessionReady))
+	if ready.AgentSessionID != "fork_saved" || f.lastCall("thread/fork") != nil || f.lastCall("thread/resume") == nil {
+		t.Fatalf("resume: ready %+v", ready)
 	}
 }

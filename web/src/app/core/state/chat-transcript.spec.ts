@@ -41,6 +41,16 @@ describe('transcript reducer', () => {
     expect(end.repliedWithQuestion).toBe(true);
   });
 
+  it('shows a notice as its own line, neither a message nor an error', () => {
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('notice', { text: 'This side conversation restarted from the agent\'s current conversation.' }),
+      ev('notice', {}),
+    ]);
+    expect(s.items).toHaveLength(1);
+    expect(s.items[0]).toMatchObject({ type: 'notice', text: expect.stringContaining('restarted') });
+    expect(s.status).not.toBe('failed');
+  });
+
   it('streams message_delta text and replaces it with the final message', () => {
     const events = sampleTurn();
     let s = emptyTranscript(FIXTURE_CHAT_ID);

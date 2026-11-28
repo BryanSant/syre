@@ -508,6 +508,43 @@ func (e *codexEngine) Open(ctx context.Context, acct Account, opts protocol.Agen
 	return s, nil
 }
 
+// Discard archives a side-conversation fork's thread when the side conversation ends
+// (Discarder), so it doesn't linger in `codex resume`. It uses codex's own thread/archive
+// (the rollout moves to archived_sessions and leaves codex's thread index) rather than
+// touching codex's files. Only forks are ever discarded.
+func (e *codexEngine) Discard(acct Account, opts protocol.AgentChatOpen, agentSessionID string) error {
+	if opts.ForkFrom == "" || agentSessionID == "" || agentSessionID == opts.ForkFrom {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), e.initTimeout)
+	defer cancel()
+	dir := opts.Cwd
+	if dir == "" {
+		dir = e.probeDir
+	}
+	proc, err := e.launch(ctx, e.spec(acct, dir, "app-server"))
+	if err != nil {
+		return err
+	}
+	defer proc.Kill()
+	conn := newCodexConn(proc)
+	conn.trace = e.trace
+	conn.onRequest = func(id jsontext.Value, _ string, _ jsontext.Value) {
+		_ = conn.respondError(id, -32601, "not supported while archiving")
+	}
+	go conn.serve()
+	if err := codexHandshake(ctx, conn); err != nil {
+		return err
+	}
+	if _, err := conn.call(ctx, "thread/archive", map[string]any{"threadId": agentSessionID}); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return nil // never saved (an ephemeral fork from an older syred)
+		}
+		return fmt.Errorf("codex thread/archive: %w", err)
+	}
+	return nil
+}
+
 type codexStartError struct{ cerr *protocol.AgentChatError }
 
 func (e *codexStartError) Error() string { return e.cerr.Message }
@@ -678,15 +715,31 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 		params["threadId"] = s.threadID
 		params["excludeTurns"] = true
 	case s.opts.ForkFrom != "":
-		// A side-conversation fork: a copy of the asking thread that runs on its own,
-		// kept out of codex's saved sessions (ephemeral).
+		// A side-conversation fork: a copy of the asking thread that runs on its own.
+		// It is saved like any thread (not ephemeral: an ephemeral thread lives only in
+		// this app-server, so the fork would be lost at the idle close), and Discard
+		// deletes it when the side conversation ends.
 		method = "thread/fork"
 		params["threadId"] = s.opts.ForkFrom
-		params["ephemeral"] = true
 		params["excludeTurns"] = true
 	}
+	resumingFork := method == "thread/resume" && s.opts.ForkFrom != "" && s.opts.ForkFrom != s.threadID
 	s.mu.Unlock()
 	raw, err = conn.call(ictx, method, params)
+	if err != nil && resumingFork {
+		if k, _ := codexClassifyText(err.Error()); k != protocol.ErrKindAuth && k != protocol.ErrKindUsageLimit && k != protocol.ErrKindRateLimit {
+			// The fork's own thread is gone (made ephemeral by an older syred, or its
+			// rollout deleted): fork the asking thread again and say so.
+			params["threadId"] = s.opts.ForkFrom
+			if raw, err = conn.call(ictx, "thread/fork", params); err == nil {
+				method = "thread/fork"
+				s.emit(protocol.AgentChatEvent{Kind: protocol.EventNotice,
+					Text: "This side conversation restarted from the agent's current conversation: its earlier messages are no longer in its context."})
+			} else {
+				method = "thread/fork"
+			}
+		}
+	}
 	if err != nil {
 		kind := protocol.ErrKindProtocol
 		if k, _ := codexClassifyText(err.Error()); k != protocol.ErrKindOther {

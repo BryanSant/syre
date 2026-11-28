@@ -119,7 +119,7 @@ the user can cancel or wait). "Working" also shows the latest tool-call title as
   | Agent | Fork |
   |---|---|
   | claude | `--resume <orig> --fork-session --session-id <new>` with stream-json input, `--permission-mode plan` (verified on 2.1.330, including while the original waits in ask_user). The fork's transcript is deleted on discard. |
-  | codex | app-server `thread/fork {threadId, ephemeral: true}` (response `thread.id`), read-only sandbox |
+  | codex | app-server `thread/fork {threadId}` (response `thread.id`), read-only sandbox. Saved, not ephemeral: an ephemeral thread lives only in its app-server, so the fork died at the 15-minute idle close (SYR-5Z8DE). It resumes by its own id like any chat, and is archived (`thread/archive`) on discard. If its thread is gone anyway, the asking thread is forked again with a notice in the transcript (verified live on 0.171.0). |
   | grok | `_x.ai/session/fork {sourceSessionId, sourceCwd, newCwd}` → `newSessionId`, then `session/resume` (verified live) |
   | ACP agents advertising `sessionCapabilities.fork` | `session/fork` |
   | agy, copilot, cursor | none over ACP → fallback |

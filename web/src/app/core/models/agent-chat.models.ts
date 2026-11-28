@@ -19,6 +19,8 @@ export const AGENT_EVENT = {
   rateLimit: 'rate_limit',
   turnEnd: 'turn_end',
   error: 'error',
+  /** Something the user should know that is neither the agent's words nor a failure. */
+  notice: 'notice',
 } as const;
 export type AgentEventKind = (typeof AGENT_EVENT)[keyof typeof AGENT_EVENT] | (string & {});
 

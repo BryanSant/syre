@@ -186,6 +186,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                 />
               }
             }
+            @case ('notice') {
+              <div class="flex items-start gap-1.5 text-[11.5px] text-[var(--sy-text-muted)]" role="note" data-testid="chat-notice">
+                <app-icon name="info" [size]="12" class="mt-[2px] shrink-0" />
+                <span>{{ it.text }}</span>
+              </div>
+            }
             @case ('turn_end') {
               @if (it.repliedWithQuestion || it.usage || it.stopReason !== 'end_turn') {
                 <div class="flex flex-wrap items-center gap-2 text-[11px] text-[var(--sy-text-muted)]" data-testid="turn-end">

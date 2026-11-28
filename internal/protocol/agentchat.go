@@ -166,6 +166,10 @@ const (
 	// managed chat's prompts come from the hub, and its title is the chat's.
 	EventUserMessage = "user_message"
 	EventTitle       = "title"
+	// EventNotice is something the user should know about the chat that is neither the
+	// agent's words nor a failure (Text), e.g. a side conversation that had to restart
+	// from the asking session. The transcript shows it as a muted line.
+	EventNotice = "notice"
 )
 
 // Chat statuses (the chat window's "working / needs you / done / failed" pill).
