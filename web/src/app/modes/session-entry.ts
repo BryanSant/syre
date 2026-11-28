@@ -21,6 +21,15 @@ export function repoContext(repo: Pick<Repo, 'id' | 'project_id'>): EntryContext
   return { projectId: repo.project_id, repoIds: [repo.id] };
 }
 
+/**
+ * Phone inbox, New session: nothing. The inbox selects nothing (its rows open the
+ * session), and phone sessions are rare, so the dialog asks everything one screen at a
+ * time with the defaults from recent use.
+ */
+export function inboxContext(): EntryContext {
+  return {};
+}
+
 /** Machine detail: the machine. */
 export function machineContext(worker: Pick<Worker, 'id'> | null | undefined): EntryContext {
   return worker ? { workerId: worker.id } : {};

@@ -13,7 +13,8 @@ import { LiveWorkComponent } from './command/live-work.component';
 import { ModePaletteComponent } from './mode-palette.component';
 import { ModeUiStore } from './mode-ui.store';
 import { QuickShellService } from './quick-shell.service';
-import { boardContext, chatTerminalContext, machineContext, repoContext, ticketContext, viewContext, wantsDialog } from './session-entry';
+import { MobileInboxComponent } from './mobile/mobile-inbox.component';
+import { boardContext, chatTerminalContext, inboxContext, machineContext, repoContext, ticketContext, viewContext, wantsDialog } from './session-entry';
 import { TakeControlService } from './take-control.service';
 import { TicketPanelComponent } from './work/ticket-panel.component';
 import { WorkModeComponent } from './work/work-mode.component';
@@ -77,6 +78,10 @@ describe('entry point contexts (docs/design/work-context.md)', () => {
     expect(chatTerminalContext({ commander: true, scope: { kind: 'group', id: 'g' }, scopeMachineIds: ['w3'], online })).toEqual({ workerId: 'w3' });
     expect(chatTerminalContext({ commander: false, workerId: 'w4', folder: '/srv/app' })).toEqual({ workerId: 'w4', paths: ['/srv/app'] });
     expect(chatTerminalContext({ commander: false })).toEqual({});
+  });
+
+  it('phone inbox: nothing', () => {
+    expect(inboxContext()).toEqual({});
   });
 
   it('⌥ asks for the dialog', () => {
@@ -268,6 +273,33 @@ describe('Terminal entry points', () => {
       fixture.detectChanges();
       ((fixture.nativeElement as HTMLElement).querySelector('[data-testid="new-task"]') as HTMLButtonElement).click();
       expect(TestBed.inject(ModeUiStore).sessionRequest()).toEqual({ kind: 'chat', worker: null, context: {} });
+    });
+  });
+
+  describe('phone inbox', () => {
+    function render() {
+      const ui = TestBed.inject(ModeUiStore);
+      const fixture = TestBed.createComponent(MobileInboxComponent);
+      fixture.detectChanges();
+      return { fixture, ui, el: fixture.nativeElement as HTMLElement };
+    }
+
+    it('New session opens the dialog knowing nothing, one step per screen from the project', () => {
+      TestBed.inject(FleetStore).upsertWorker(worker('w1'));
+      const { fixture, ui, el } = render();
+      ui.fleetLoaded.set(true);
+      fixture.detectChanges();
+      const btn = el.querySelector('[data-testid="mobile-new-session"]') as HTMLButtonElement;
+      expect(btn.textContent).toContain('New session');
+      btn.click();
+      expect(ui.sessionRequest()).toEqual({ kind: 'chat', worker: null, context: {} });
+    });
+
+    it('first run has no New session: Add a machine comes first', () => {
+      const { fixture, ui, el } = render();
+      ui.fleetLoaded.set(true);
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="mobile-new-session"]')).toBeNull();
     });
   });
 

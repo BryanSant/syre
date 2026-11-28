@@ -9,6 +9,7 @@ import { YourActionsComponent } from '../../features/control/your-actions.compon
 import { IconComponent } from '../../shared/icon.component';
 import { ItemSpinnerComponent } from '../item-spinner.component';
 import { ModeUiStore } from '../mode-ui.store';
+import { inboxContext } from '../session-entry';
 import { MobilePauseComponent } from './mobile-pause.component';
 import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.component';
 
@@ -87,8 +88,13 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
       }
     </main>
 
-    <div class="px-4 pt-3 pb-2 shrink-0">
-      <a class="sy-btn sy-btn-soft w-full h-[44px] no-underline" routerLink="/command" data-testid="mobile-commander">Tell the commander…</a>
+    <div class="px-4 pt-3 pb-2 shrink-0 flex gap-2">
+      @if (!ui.firstRun()) {
+        <button type="button" class="sy-btn sy-btn-soft h-[44px] shrink-0" data-testid="mobile-new-session" (click)="newSession()">
+          <app-icon name="plus" [size]="14" />New session
+        </button>
+      }
+      <a class="sy-btn sy-btn-soft flex-1 min-w-0 h-[44px] no-underline" routerLink="/command" data-testid="mobile-commander">Tell the commander…</a>
     </div>
     <div class="px-4 pb-4 shrink-0 text-center">
       @if (!ui.firstRun()) {
@@ -143,6 +149,11 @@ export class MobileInboxComponent {
 
   toggle(which: 'working' | 'review' | 'actions'): void {
     this.open.set(this.open() === which ? '' : which);
+  }
+
+  /** New session: the inbox knows nothing, so the dialog asks one step per screen. */
+  newSession(): void {
+    this.ui.newSession('chat', null, inboxContext());
   }
 
 }
