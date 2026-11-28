@@ -241,9 +241,11 @@ GROK_HOME=<empty> grok -p "…" --output-format json →
 
 `status`: 3 done (98%), 6 cancelled (no details), 7 failed (`error_details` holds the message, e.g. an edit whose target text was not found). A turn ends with a type-15 step that asks for no tool calls.
 
-**Writes come at the end of a turn.** Watching a headless run (`agy -p`), the database file appeared within 2 s but all four steps (14, 15, 132, 15) were written together, already done, when the turn ended (17 s). So the store gives finished turns (a transcript), not live progress: a source reading it would keep the process scan for working/idle and add the transcript, the prompt, the tools used and token counts after each turn. Whether the interactive TUI writes earlier was not established (the PTY test did not get a prompt through).
+**Writes as it goes (agy 1.5.19).** An earlier check (1.5.14) saw a turn's steps written together at its end. On 1.5.19, polling every 2 s during `agy -p` running `sleep 20`: the prompt (14) at 6 s, the model's request (15, done) and the tool step (132, status **2 running**) at 10 s, the next model step at **8 generating** at 22 s, then everything 3. Rows are updated in place, so a reader takes the finished prefix once and re-reads the first unfinished step. Exact paths: 14 prompt 19.2; 15 text 20.1, thinking summary 20.3, tool calls 20.7 (1 id, 2 name, 3 JSON args), tokens 5.9 (2 in, 3 out); 132 call 5.4 (1, 2, 3), `toolSummary` among 140.1's key/values, result 140.2.1; failed steps' message in `error_details` field 2; every step's creation time 5.1; the workspace URI at `trajectory_metadata_blob` field 7; the model in `gen_metadata`. `parent_references` was empty in all 80 local conversations (sub-agents aren't separate files). Syre's own `agy acp` chats are stored here under their ACP session id.
 
-**Verdict.** Enough decodes for a transcript source like grok's and codex's: user prompts, model text summaries, tool names with arguments, errors and token counts. It needs SQLite in syred (a pure-Go driver, since syred builds without cgo: the same question as cursor's store, SYR-JYEQC) and opens the database read-only with the WAL (copying it is the safe fallback, as `-readonly` fails while agy holds it). Field numbers are not a public contract: decode defensively and fall back to the process scan when a blob doesn't parse.
+**Opening it.** While agy has a conversation open, its `-wal` and `-shm` exist and a read-only connection works. Once agy closes it they're deleted, and a read-only open fails ("unable to open database file") because SQLite can't create the `-shm`. With nothing writing, the observed source then opens it `immutable=1`. Some readers leave a 0-byte `-wal` behind, so only a WAL with data counts as a change.
+
+**Verdict (built, SYR-EE2KX).** The observed agy source reads all of the above through syred's SQLite driver. Over the 80 local conversations it reads in 1.2 s: 95 prompts, 197 replies, about 4,900 tool calls, 198 turn ends, usage and models. Live it shows running, idle at the turn's end, and done when agy exits. Field numbers are not a public contract: the decoder takes what parses and skips the rest.
 
 ## 6. cursor-agent
 
@@ -319,7 +321,7 @@ Not installed (`which gemini` → not found). `~/.gemini` is now used by agy; th
 | cursor-agent CLI | `~/.cursor/chats/<hash>/<chat id>/store.db` (SQLite) | yes (cursor source, SYR-JYEQC) |
 | Cursor app | `workspaceStorage/*/state.vscdb` (SQLite) | not yet |
 | grok in an IDE (ACP) | `~/.grok/sessions` | yes (grok source) |
-| agy / Antigravity | `~/.gemini/antigravity-cli/conversations/*.db` (SQLite + protobuf) | process scan only (SYR-JHBB5) |
+| agy / Antigravity | `~/.gemini/antigravity-cli/conversations/*.db` (SQLite + protobuf) | yes (agy source, SYR-EE2KX) |
 
 Chats in the Claude and ChatGPT desktop apps are cloud conversations, not agent sessions on the machine, so there is nothing to observe locally.
 

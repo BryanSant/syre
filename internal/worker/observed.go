@@ -49,6 +49,7 @@ type observedSessions struct {
 	grokDirs    func() []observe.GrokDir
 	copilotDirs func() []observe.CopilotDir
 	cursorDirs  func() []observe.CursorDir
+	agyDirs     func() []observe.AgyDir
 
 	mu sync.Mutex
 	st map[string]*observedState // by Session.Key
@@ -79,6 +80,7 @@ type observedConfig struct {
 	GrokDirs    func() []observe.GrokDir
 	CopilotDirs func() []observe.CopilotDir
 	CursorDirs  func() []observe.CursorDir
+	AgyDirs     func() []observe.AgyDir
 	Procs       observe.CodexProcs
 	// Fresh snapshots processes and lists transcripts on every poll (tests).
 	Fresh bool
@@ -117,12 +119,13 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 	}
 	copilot := &observe.CopilotSource{Dirs: cfg.CopilotDirs, Procs: cfg.Procs}
 	cursor := &observe.CursorSource{Dirs: cfg.CursorDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd}
+	agy := &observe.AgySource{Dirs: cfg.AgyDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd}
 	if cfg.Fresh {
-		copilot.ProcTTL, cursor.ProcTTL = -1, -1
+		copilot.ProcTTL, cursor.ProcTTL, agy.ProcTTL = -1, -1, -1
 	}
-	o.sources = []observe.Source{claude, codex, grok, copilot, cursor}
+	o.sources = []observe.Source{claude, codex, grok, copilot, cursor, agy}
 	o.claudeDirs, o.codexDirs, o.grokDirs, o.copilotDirs = cfg.ClaudeDirs, cfg.CodexDirs, cfg.GrokDirs, cfg.CopilotDirs
-	o.cursorDirs = cfg.CursorDirs
+	o.cursorDirs, o.agyDirs = cfg.CursorDirs, cfg.AgyDirs
 	o.reg = observe.New(observe.Config{
 		Sources: o.sources,
 		Managed: func(s observe.Session) bool {
@@ -167,6 +170,9 @@ func (o *observedSessions) sourcedAgents() map[string]bool {
 	}
 	if o.cursorDirs != nil && len(o.cursorDirs()) > 0 {
 		out["cursor"] = true
+	}
+	if o.agyDirs != nil && len(o.agyDirs()) > 0 {
+		out["agy"] = true
 	}
 	return out
 }
@@ -595,5 +601,37 @@ func cursorHomes(accounts *chat.AccountRegistry) []observe.CursorDir {
 	if home != "" {
 		add("", filepath.Join(home, ".cursor"))
 	}
+	return out
+}
+
+// observedAgyDirs is replaced by tests, as observedClaudeDirs.
+var observedAgyDirs = agyHomes
+
+// agyHomes lists the data dir of every agy account with conversations in it:
+// <HOME>/.gemini/antigravity-cli for each extra account with its own HOME, and syred's
+// own. agy has no config-dir variable of its own.
+func agyHomes(accounts *chat.AccountRegistry) []observe.AgyDir {
+	home, _ := os.UserHomeDir()
+	var out []observe.AgyDir
+	seen := map[string]bool{}
+	add := func(account, h string) {
+		if h == "" {
+			return
+		}
+		dir := filepath.Clean(filepath.Join(h, ".gemini", "antigravity-cli"))
+		if seen[dir] || !dirExists(filepath.Join(dir, "conversations")) {
+			return
+		}
+		seen[dir] = true
+		out = append(out, observe.AgyDir{Account: account, Dir: dir})
+	}
+	if accounts != nil {
+		for _, e := range accounts.List() {
+			if e.Agent == "agy" && !e.IsDefault {
+				add(e.ID, e.Env["HOME"])
+			}
+		}
+	}
+	add("", home)
 	return out
 }

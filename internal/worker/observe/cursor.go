@@ -7,7 +7,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,8 +16,6 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
-
-	_ "modernc.org/sqlite" // cursor-agent's chat stores are SQLite
 )
 
 // CursorDir is one cursor-agent account's config dir (~/.cursor, or a
@@ -96,7 +93,9 @@ func (c *CursorSource) Discover(_ context.Context, since time.Time) ([]Session, 
 				continue
 			}
 			mod, size := info.ModTime(), info.Size()
-			if w, err := os.Stat(path + "-wal"); err == nil {
+			// An empty WAL holds no writes (a reader can leave one behind): only one with
+			// data counts as a change.
+			if w, err := os.Stat(path + "-wal"); err == nil && w.Size() > 0 {
 				size += w.Size()
 				if w.ModTime().After(mod) {
 					mod = w.ModTime()
@@ -238,24 +237,13 @@ type cursorMessage struct {
 	Content jsontext.Value `json:"content"`
 }
 
-// cursorStoreDSN opens path read-only (a WAL reader never blocks cursor-agent's writer),
-// waiting briefly when it holds a lock.
-func cursorStoreDSN(path string) string {
-	p := filepath.ToSlash(path)
-	if !strings.HasPrefix(p, "/") {
-		p = "/" + p // C:/Users/... → file:///C:/Users/...
-	}
-	return (&url.URL{Scheme: "file", Path: p}).String() + "?mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(1)"
-}
-
 func readCursorStore(ctx context.Context, path string, offset, limit int) (cursorConversation, error) {
 	var conv cursorConversation
-	db, err := sql.Open("sqlite", cursorStoreDSN(path))
+	db, err := openReadOnlySQLite(path)
 	if err != nil {
 		return conv, err
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(1)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var hexMeta string

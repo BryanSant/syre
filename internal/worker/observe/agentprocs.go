@@ -115,7 +115,7 @@ func (f *procFinder) holder(list []agentProc, holds func(file string) bool, cwd 
 	var found *agentProc
 	for i := range list {
 		p := &list[i]
-		if p.server || p.cwd == "" || filepath.Clean(p.cwd) != filepath.Clean(cwd) {
+		if p.server || p.cwd == "" || !samePath(p.cwd, cwd) {
 			continue
 		}
 		if found != nil {
@@ -124,4 +124,17 @@ func (f *procFinder) holder(list []agentProc, holds func(file string) bool, cwd 
 		found = p
 	}
 	return found
+}
+
+// samePath reports whether two directories are the same, also through symlinks: a
+// process reports its cwd resolved (macOS /private/var/tmp/x) while an agent may record
+// the path it was given (/var/tmp/x).
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	return err1 == nil && err2 == nil && ra == rb
 }
