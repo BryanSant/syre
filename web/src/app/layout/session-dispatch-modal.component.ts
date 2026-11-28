@@ -36,18 +36,19 @@ import { TakeControlService } from '../modes/take-control.service';
   template: `
     <app-modal-dialog
       labelledBy="session-dispatch-title"
-      panelClass="w-full max-w-3xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 space-y-5"
+      panelClass="w-full max-w-3xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 max-md:p-4 space-y-5"
       (close)="close.emit()"
     >
-      <div class="flex items-center gap-3">
-        <h2 id="session-dispatch-title" class="fs-15 font-semibold text-[var(--sy-text)]">New session</h2>
-        <div class="inline-flex rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] p-0.5 fs-12" role="group" aria-label="Session type">
+      <!-- On a phone: the title and close on one line, the session type toggle full width below. -->
+      <div class="flex items-center gap-3 max-md:flex-wrap max-md:gap-y-2">
+        <h2 id="session-dispatch-title" class="fs-15 font-semibold text-[var(--sy-text)] whitespace-nowrap">New session</h2>
+        <div class="inline-flex rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] p-0.5 fs-12 max-md:order-last max-md:basis-full" role="group" aria-label="Session type">
           <button
             type="button"
             data-testid="dispatch-kind-chat"
             (click)="sessionKind.set('chat')"
             [attr.aria-pressed]="sessionKind() === 'chat'"
-            class="rounded-[var(--sy-radius-sm)] px-3 py-1.5 font-medium transition cursor-pointer"
+            class="sy-hit max-md:flex-1 whitespace-nowrap rounded-[var(--sy-radius-sm)] px-3 py-1.5 font-medium transition cursor-pointer"
             [class.bg-[var(--sy-surface-3)]]="sessionKind() === 'chat'"
             [class.text-[var(--sy-text)]]="sessionKind() === 'chat'"
             [class.text-[var(--sy-text-muted)]]="sessionKind() !== 'chat'"
@@ -59,7 +60,7 @@ import { TakeControlService } from '../modes/take-control.service';
             data-testid="dispatch-kind-terminal"
             (click)="sessionKind.set('terminal')"
             [attr.aria-pressed]="sessionKind() === 'terminal'"
-            class="rounded-[var(--sy-radius-sm)] px-3 py-1.5 font-medium transition cursor-pointer"
+            class="sy-hit max-md:flex-1 whitespace-nowrap rounded-[var(--sy-radius-sm)] px-3 py-1.5 font-medium transition cursor-pointer"
             [class.bg-[var(--sy-surface-3)]]="sessionKind() === 'terminal'"
             [class.text-[var(--sy-text)]]="sessionKind() === 'terminal'"
             [class.text-[var(--sy-text-muted)]]="sessionKind() !== 'terminal'"

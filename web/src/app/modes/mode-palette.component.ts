@@ -64,7 +64,7 @@ interface Item {
             tabindex="-1"
             [id]="'sy-mp-' + i"
             [attr.aria-selected]="active() === i"
-            class="w-full flex items-center gap-2.5 rounded-[var(--sy-radius-md)] px-2.5 py-2 text-left"
+            class="sy-hit w-full flex items-center gap-2.5 rounded-[var(--sy-radius-md)] px-2.5 py-2 text-left"
             [class.bg-[var(--sy-raised-strong)]]="active() === i"
             (mouseenter)="active.set(i)"
             (click)="run(it, $event)"
