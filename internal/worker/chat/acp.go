@@ -201,7 +201,8 @@ type acpSession struct {
 	turn        *acpTurn
 	perms       map[string]*acpPerm
 	permN       int
-	loading     bool // session/load replay in progress: drop replayed updates
+	mcpFile     string // launch MCP config (acpAdapter.launchMCP); removed on Close
+	loading     bool   // session/load replay in progress: drop replayed updates
 	sysPending  string
 	commands    []string
 	closed      bool
@@ -233,6 +234,7 @@ func (e *acpEngine) Open(ctx context.Context, acct Account, opts protocol.AgentC
 	err := s.connect(ctx, opts.AgentSessionID)
 	s.opMu.Unlock()
 	if err != nil {
+		s.removeMCPConfig()
 		s.fail(err.chatErr)
 		return nil, err
 	}
@@ -255,6 +257,49 @@ func (s *acpSession) ecFor(conn *acpConn, phase string) errContext {
 	return ec
 }
 
+// wantLaunchLocked is the launch the session's current settings call for. Caller holds
+// s.mu.
+func (s *acpSession) wantLaunchLocked() acpLaunch {
+	l := acpLaunch{Approval: s.launchApprovalLocked(), MCPConfig: s.mcpFile}
+	if s.ad.LaunchModel {
+		l.Model, l.Effort = s.model, s.effort
+	}
+	return l
+}
+
+// ensureMCPConfig writes the launch MCP config file once for agents that take Syre's
+// MCP servers at launch (acpAdapter.launchMCP). Requires opMu.
+func (s *acpSession) ensureMCPConfig() error {
+	s.mu.Lock()
+	need := s.ad.launchMCP != nil && len(s.opts.MCPServers) > 0 && s.mcpFile == ""
+	s.mu.Unlock()
+	if !need {
+		return nil
+	}
+	data, err := s.ad.launchMCP(s.opts.MCPServers)
+	if err != nil {
+		return err
+	}
+	path, err := writePrivateMCPConfig(data)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.mcpFile = path
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *acpSession) removeMCPConfig() {
+	s.mu.Lock()
+	path := s.mcpFile
+	s.mcpFile = ""
+	s.mu.Unlock()
+	if path != "" {
+		_ = os.Remove(path)
+	}
+}
+
 // abort detaches conn, classifies err and kills conn.
 func (s *acpSession) abort(conn *acpConn, phase string, err error) *acpOpenError {
 	s.mu.Lock()
@@ -270,11 +315,11 @@ func (s *acpSession) abort(conn *acpConn, phase string, err error) *acpOpenError
 // connect launches the process, initializes, creates or resumes the agent session and
 // applies model/effort/approval. Requires opMu. On failure the process is gone.
 func (s *acpSession) connect(ctx context.Context, resumeID string) *acpOpenError {
-	s.mu.Lock()
-	s.launch = acpLaunch{Approval: s.launchApprovalLocked()}
-	if s.ad.LaunchModel {
-		s.launch.Model, s.launch.Effort = s.model, s.effort
+	if err := s.ensureMCPConfig(); err != nil {
+		return &acpOpenError{s.ecFor(nil, "launch").classify(err)}
 	}
+	s.mu.Lock()
+	s.launch = s.wantLaunchLocked()
 	launch := s.launch
 	// An agent may answer a call with an error (e.g. auth required) and exit at
 	// once; monitor must leave reporting to connect, which classifies the reply.
@@ -300,8 +345,12 @@ func (s *acpSession) connect(ctx context.Context, resumeID string) *acpOpenError
 	go s.monitor(conn)
 
 	init := &conn.init
-	mcp := mcpServers(init, s.opts.MCPServers)
-	if len(s.opts.MCPServers) > 0 && len(mcp) == 0 {
+	servers := s.opts.MCPServers
+	if launch.MCPConfig != "" {
+		servers = nil // given at launch
+	}
+	mcp := mcpServers(init, servers)
+	if len(servers) > 0 && len(mcp) == 0 {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting,
 			Text: s.ad.Label + " could not be given Syre's tools (ask_user, fleet) in this chat."})
 	}
@@ -1336,10 +1385,7 @@ func (s *acpSession) Control(ctx context.Context, c protocol.AgentChatControl) e
 	if c.Effort != "" {
 		s.effort = normalizeEffort(c.Effort)
 	}
-	want := acpLaunch{Approval: s.launchApprovalLocked()}
-	if s.ad.LaunchModel {
-		want.Model, want.Effort = s.model, s.effort
-	}
+	want := s.wantLaunchLocked()
 	if want != s.launch || s.dead || s.conn == nil {
 		s.needRestart = true
 		s.restartWhy = "Restarted " + s.ad.Label + " with the new settings and resumed the session."
@@ -1454,6 +1500,7 @@ func (s *acpSession) Close() error {
 		conn.kill()
 		<-conn.rpc.Done()
 	}
+	s.removeMCPConfig()
 	return nil
 }
 

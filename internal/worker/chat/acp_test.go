@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -533,6 +534,67 @@ func TestACPControlLaunchFlagRestartsWithLoad(t *testing.T) {
 	for _, ev := range rec.all() {
 		if strings.Contains(ev.Text, "old answer") {
 			t.Errorf("replayed update leaked: %+v", ev)
+		}
+	}
+}
+
+// copilot gives session/new MCP servers a fixed ~180 s tool-call timeout, so Syre's
+// servers go to --additional-mcp-config with their "timeout" (SYR-WM4VS).
+func TestACPCopilotMCPServersAtLaunchWithTimeout(t *testing.T) {
+	s, rec, logPath := openFake(t, fakeOpts{agent: "copilot", fixture: "copilot", scenario: "basic"}, protocol.AgentChatOpen{
+		MCPServers: []protocol.AgentMCPServer{{Name: "syre", URL: "http://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": "Bearer x"}, ToolTimeoutSeconds: 2400}},
+	})
+	rec.waitKind(t, protocol.EventSessionReady)
+	s.mu.Lock()
+	path := s.mcpFile
+	s.mu.Unlock()
+	if path == "" {
+		t.Fatal("no launch MCP config written")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"mcpServers":{"syre":{"type":"http","url":"http://127.0.0.1:1/mcp","headers":{"Authorization":"Bearer x"},"tools":["*"],"timeout":2400000}}}`
+	if strings.TrimSpace(string(b)) != want {
+		t.Errorf("config = %s\nwant     %s", b, want)
+	}
+	if fi, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Errorf("config mode = %v, want 0600", fi.Mode().Perm())
+	}
+	log := readLog(t, logPath)
+	if !strings.Contains(log, "argv --acp --additional-mcp-config @"+path) {
+		t.Errorf("argv lacks the config:\n%s", log)
+	}
+	if !strings.Contains(log, `"mcpServers":[]`) || strings.Contains(log, "Bearer x") {
+		t.Errorf("servers also passed in session/new (or the token leaked into the protocol):\n%s", log)
+	}
+	// A launch-flag change restarts with the same config.
+	if err := s.Control(context.Background(), protocol.AgentChatControl{Model: "gpt-6-luna"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	turnEnd(t, rec)
+	if log := readLog(t, logPath); !strings.Contains(log, "argv --acp --model gpt-6-luna --additional-mcp-config @"+path) {
+		t.Errorf("restart argv lacks the config:\n%s", log)
+	}
+	_ = s.Close()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("config not removed on Close: %v", err)
+	}
+}
+
+func TestCopilotArgvMCPConfig(t *testing.T) {
+	got := strings.Join(copilotAdapter.argv(acpLaunch{Effort: "high", MCPConfig: "/t/m.json"}), " ")
+	if got != "--acp --reasoning-effort high --additional-mcp-config @/t/m.json" {
+		t.Errorf("argv = %q", got)
+	}
+	// Agents without launchMCP keep their servers in session/new.
+	for name, ad := range acpAdapters {
+		if (ad.launchMCP != nil) != (name == "copilot") {
+			t.Errorf("%s: launchMCP set = %v", name, ad.launchMCP != nil)
 		}
 	}
 }

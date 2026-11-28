@@ -36,6 +36,9 @@ type acpLaunch struct {
 	Approval string // Syre approval mode id
 	Model    string // only for agents that take the model at launch (copilot)
 	Effort   string // only for agents that take the effort at launch (copilot)
+	// MCPConfig is the private file holding Syre's MCP servers for agents that take
+	// them at launch (see acpAdapter.launchMCP); "" = they go in session/new.
+	MCPConfig string
 }
 
 type acpAdapter struct {
@@ -69,6 +72,10 @@ type acpAdapter struct {
 	// CLI run. It runs only for a signed-in account, on its own schedule (acpUsageTTL),
 	// apart from the heavy ACP handshake.
 	usage func(ctx context.Context, acct Account) acpUsage
+	// launchMCP, when set, renders Syre's MCP servers as a launch config file, which
+	// argv gets as l.MCPConfig, and session/new gets no servers. Used where only
+	// launch-configured servers honour a tool-call timeout (copilot).
+	launchMCP func(servers []protocol.AgentMCPServer) ([]byte, error)
 	// ForkMethod is the agent's own session-fork method when it doesn't advertise the
 	// standard session/fork (grok: _x.ai/session/fork {sourceSessionId, sourceCwd,
 	// newCwd} -> {newSessionId}).
@@ -244,6 +251,11 @@ const copilotModeURL = "https://agentclientprotocol.com/protocol/session-modes#"
 //
 // session/new lists no models, so the model and effort are launch flags (verified not to
 // persist to ~/.copilot/config.json); changing them restarts with session/load.
+//
+// MCP servers given in session/new get a fixed tool-call timeout of about 180 s (copilot
+// 1.0.117; extra fields on the entry are ignored), which would end ask_user long before
+// the user answers. Servers from --additional-mcp-config honour their "timeout" (ms), so
+// Syre's servers go there, in a private file (the headers carry bearer tokens).
 var copilotAdapter = &acpAdapter{
 	Agent: "copilot", Label: "Copilot", DefaultBinary: "copilot",
 	usage: copilotUsage,
@@ -263,8 +275,12 @@ var copilotAdapter = &acpAdapter{
 		if l.Effort != "" {
 			out = append(out, "--reasoning-effort", l.Effort)
 		}
+		if l.MCPConfig != "" {
+			out = append(out, "--additional-mcp-config", "@"+l.MCPConfig)
+		}
 		return out
 	},
+	launchMCP: copilotMCPConfig,
 	FallbackModels: []protocol.AgentModel{{
 		ID: "auto", DisplayName: "Auto", IsDefault: true,
 		Description: "Copilot picks the model (the CLI lists no models headlessly).",
@@ -288,6 +304,23 @@ var copilotAdapter = &acpAdapter{
 		}
 		return []string{filepath.Join(root, "session-state", id)}
 	},
+}
+
+// copilotMCPConfig renders MCP servers as copilot's --additional-mcp-config JSON (HTTP
+// servers; "timeout" is the tool-call timeout in milliseconds).
+func copilotMCPConfig(servers []protocol.AgentMCPServer) ([]byte, error) {
+	type srv struct {
+		Type    string            `json:"type"`
+		URL     string            `json:"url"`
+		Headers map[string]string `json:"headers,omitempty"`
+		Tools   []string          `json:"tools"`
+		Timeout int               `json:"timeout,omitzero"`
+	}
+	m := map[string]srv{}
+	for _, s := range servers {
+		m[s.Name] = srv{Type: "http", URL: s.URL, Headers: s.Headers, Tools: []string{"*"}, Timeout: s.ToolTimeoutSeconds * 1000}
+	}
+	return marshalLine(map[string]any{"mcpServers": m})
 }
 
 // cursor: `cursor-agent [--force] acp`.

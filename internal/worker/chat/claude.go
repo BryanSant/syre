@@ -404,6 +404,12 @@ func claudeWriteMCPConfig(servers []protocol.AgentMCPServer) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return writePrivateMCPConfig(data)
+}
+
+// writePrivateMCPConfig writes an MCP config to a temp file only the user can read and
+// returns its path.
+func writePrivateMCPConfig(data []byte) (string, error) {
 	f, err := os.CreateTemp("", "syre-mcp-*.json")
 	if err != nil {
 		return "", err
