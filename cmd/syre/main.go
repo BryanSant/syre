@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/spf13/cobra"
 )
@@ -133,6 +134,10 @@ func newServeCmd() *cobra.Command {
 
 			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
+			// Under `syre setup`'s Windows logon task the hub's parent is conhost
+			// --headless; ending the task ends only conhost, so stop with it.
+			ctx, stopWithHost := install.StopWithHeadlessHost(ctx)
+			defer stopWithHost()
 			return runServe(ctx, cfg, logger, func(addr net.Addr) {
 				// Let the syre CLI on this machine find the hub and its tokens file.
 				if cfg.NoAuth {

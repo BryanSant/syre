@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/spf13/cobra"
@@ -136,7 +138,7 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 		Runner:   runner,
 		Services: in,
 		Syred:    setup.SystemSyred{Installer: in, Runner: runner, Exe: bin.Syred, Hostname: host},
-		Hub:      localHubAPI{},
+		Hub:      localHubAPI{hubConfig: layout.HubConfigPath()},
 		Registry: setup.SystemRegistry(),
 		LookPath: exec.LookPath,
 		PATH:     os.Getenv("PATH"),
@@ -158,9 +160,41 @@ func runInstalledOpen(ctx context.Context, syre string, out io.Writer) error {
 }
 
 // localHubAPI is setup.Hub for the hub on this machine.
-type localHubAPI struct{}
+type localHubAPI struct {
+	// hubConfig is the config the setup hub runs with.
+	hubConfig string
+}
 
-func (localHubAPI) url() string { return cmpOrStr(loadLocalHub().URL, defaultHubURL) }
+// url is where the hub listens: what it recorded once up, else the listen address in
+// its config (a hub moved off :8420 must not be confused with another user's hub on
+// the default port), else the default.
+func (h localHubAPI) url() string {
+	if u := loadLocalHub().URL; u != "" {
+		return u
+	}
+	if h.hubConfig != "" {
+		if _, err := os.Stat(h.hubConfig); err == nil {
+			if cfg, err := config.LoadControllerConfig(h.hubConfig); err == nil && cfg.ListenAddr != "" {
+				if u := listenURL(cfg.ListenAddr); u != "" {
+					return u
+				}
+			}
+		}
+	}
+	return defaultHubURL
+}
+
+// listenURL is the loopback URL a CLI on this machine reaches a listen address at.
+func listenURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || port == "" {
+		return ""
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
+}
 
 func (h localHubAPI) Healthy(ctx context.Context) bool { return hubHealthy(ctx, h.url()) }
 

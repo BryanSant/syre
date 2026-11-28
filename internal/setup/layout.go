@@ -37,6 +37,9 @@ type Layout struct {
 	DesktopDir   string
 	// SystemRoot is %SystemRoot% (conhost.exe for the windowless shortcut).
 	SystemRoot string
+	// ExtraDataDirs are removed by --purge too: on Windows, %LOCALAPPDATA%\syre (syred's
+	// config and logs, the hub task's record).
+	ExtraDataDirs []string
 }
 
 // Exe is the file name of a program on l.GOOS ("syre" or "syre.exe").
@@ -96,6 +99,7 @@ func DefaultLayout(goos, configDir string) (Layout, error) {
 			l.SystemRoot = `C:\Windows`
 		}
 		l.LogDir = filepath.Join(configDir, "logs")
+		l.ExtraDataDirs = []string{filepath.Join(local, "syre")}
 	default:
 		return Layout{}, fmt.Errorf("syre setup is not supported on %s", goos)
 	}

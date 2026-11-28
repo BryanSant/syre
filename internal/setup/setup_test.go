@@ -98,16 +98,23 @@ func (f *fakeSyred) Purge(context.Context) error {
 }
 
 type fakeHub struct {
-	healthy    bool
-	registered bool
-	adds       int
-	syred      *fakeSyred
+	// unauthorized: LocalMachine fails this many more times (a hub that answers
+	// /api/health before the CLI can sign in to it).
+	unauthorized int
+	healthy      bool
+	registered   bool
+	adds         int
+	syred        *fakeSyred
 }
 
 func (f *fakeHub) Healthy(context.Context) bool { return f.healthy }
 func (f *fakeHub) LocalMachine(context.Context) (bool, error) {
 	if !f.healthy {
 		return false, fmt.Errorf("the hub is not running")
+	}
+	if f.unauthorized > 0 {
+		f.unauthorized--
+		return false, fmt.Errorf("HTTP 401: authentication required")
 	}
 	return f.registered, nil
 }
@@ -396,7 +403,8 @@ func TestSetupRepairsARemovedPart(t *testing.T) {
 			t.Errorf("not repaired: %s", p)
 		}
 	}
-	if f.svc.installs != 2 || f.syred.installs != 2 || f.hub.adds != 1 {
+	// syred is offline: the hub is asked again, and its `syred install` restores the unit.
+	if f.svc.installs != 2 || f.syred.installs != 2 || f.hub.adds != 2 {
 		t.Errorf("repair: svc=%d syred=%d adds=%d", f.svc.installs, f.syred.installs, f.hub.adds)
 	}
 }
@@ -414,6 +422,16 @@ func TestSetupUpgradesBinariesAndRestartsServices(t *testing.T) {
 	}
 	if f.svc.installs != 2 || f.syred.installs != 2 {
 		t.Errorf("services not restarted: svc=%d syred=%d", f.svc.installs, f.syred.installs)
+	}
+}
+
+func TestSetupWaitsUntilTheHubAcceptsTheCLI(t *testing.T) {
+	f := newFixture(t, "windows")
+	f.hub.unauthorized = 3
+	f.s.HubWait = time.Second
+	f.run(t)
+	if f.hub.unauthorized != 0 || f.hub.adds != 1 || !f.syred.installed {
+		t.Fatalf("unauthorized=%d adds=%d syred=%v", f.hub.unauthorized, f.hub.adds, f.syred.installed)
 	}
 }
 

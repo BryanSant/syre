@@ -276,7 +276,7 @@ func (s *Setup) plan() []*step {
 				}
 				return install.RestrictDir(l.HubDir)
 			},
-			remove: func(context.Context) error { return os.RemoveAll(l.HubDir) },
+			remove: func(context.Context) error { return s.removeAll(l.HubDir) },
 		},
 		&step{
 			part: PartHub, kind: "file", target: l.HubConfigPath(), data: true,
@@ -411,8 +411,10 @@ func (s *Setup) machineStep() *step {
 			if err != nil {
 				return err
 			}
-			if !registered {
-				// The hub installs syred for its own machine and attaches to it.
+			if !registered || !s.Hub.LocalMachineOnline(ctx) {
+				// The hub installs syred for its own machine and attaches to it. It runs
+				// in the desktop session, where a Windows logon task can start right
+				// away (from an SSH session `schtasks /Run` of one does not).
 				if err := s.Hub.AddLocalMachine(ctx); err != nil {
 					return fmt.Errorf("add this machine to the hub: %w", err)
 				}
@@ -437,19 +439,26 @@ func (s *Setup) machineStep() *step {
 	}
 }
 
-// waitHub waits for the hub to answer.
+// waitHub waits for the hub to answer this CLI: healthy, and the fleet readable. A
+// hub that just started answers /api/health a moment before it has recorded where its
+// tokens are (local-hub.yaml), which the CLI needs to sign in.
 func (s *Setup) waitHub(ctx context.Context) error {
 	deadline := time.Now().Add(s.hubWait())
-	for !s.Hub.Healthy(ctx) {
-		if time.Now().After(deadline) {
-			return fmt.Errorf("the hub did not answer within %s (see `syre setup --status`)", s.hubWait())
+	for {
+		var err error
+		if !s.Hub.Healthy(ctx) {
+			err = errors.New("the hub does not answer")
+		} else if _, err = s.Hub.LocalMachine(ctx); err == nil {
+			return nil
 		}
-		if err := ctx.Err(); err != nil {
-			return err
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the hub is not ready after %s: %w (see `syre setup --status`)", s.hubWait(), err)
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
 		}
 		s.sleep(250 * time.Millisecond)
 	}
-	return nil
 }
 
 // waitOnline waits (bounded) for this machine to come online, so `syre open` right
@@ -604,6 +613,13 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 			// needs the binary, so it runs before the binaries go.
 			s.printf("  %-8s %-9s %-8s %s\n", "purge", part, "service", "syred uninstall")
 			if !s.Opts.DryRun {
+				if s.Layout.GOOS == "windows" {
+					// Ending its task ends conhost; syred exits right after and only then
+					// lets go of its log and spool files, which `syred uninstall` removes.
+					if err := s.Syred.Unregister(ctx); err == nil {
+						s.sleep(5 * time.Second)
+					}
+				}
 				if err := s.Syred.Purge(ctx); err != nil {
 					errs = append(errs, err)
 				}
@@ -630,6 +646,10 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 			if err := st.remove(ctx); err != nil {
 				errs = append(errs, fmt.Errorf("%s %s: %w", st.part, st.target, err))
 			}
+			if st.part == PartHub && st.kind == "service" {
+				// Its files stay open until the hub has exited.
+				s.waitHubStopped(ctx)
+			}
 		}
 		if part == PartLauncher {
 			s.afterLauncherRemoved(ctx)
@@ -645,7 +665,7 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 		for _, d := range s.purgeDirs() {
 			s.printf("  %-8s %-9s %-8s %s\n", "remove", "data", "dir", d)
 			if !s.Opts.DryRun {
-				if err := os.RemoveAll(d); err != nil {
+				if err := s.removeAll(d); err != nil {
 					errs = append(errs, err)
 				}
 			}
@@ -657,6 +677,28 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 		s.printf("A hub is still running (started by `syre open` or by hand); stop it to finish.\n")
 	}
 	return errors.Join(errs...)
+}
+
+// waitHubStopped waits (bounded) for the hub to stop answering after its service was
+// removed.
+func (s *Setup) waitHubStopped(ctx context.Context) {
+	deadline := time.Now().Add(15 * time.Second)
+	for s.Hub.Healthy(ctx) && time.Now().Before(deadline) && ctx.Err() == nil {
+		s.sleep(250 * time.Millisecond)
+	}
+}
+
+// removeAll removes dir, retrying for a few seconds while a process that is exiting
+// still holds a file open (Windows refuses to delete open files).
+func (s *Setup) removeAll(dir string) error {
+	var err error
+	for i := 0; i < 20; i++ {
+		if err = os.RemoveAll(dir); err == nil {
+			return nil
+		}
+		s.sleep(500 * time.Millisecond)
+	}
+	return err
 }
 
 // ownedDirs are directories setup created that uninstall removes when empty, deepest
@@ -685,6 +727,7 @@ func (s *Setup) purgeDirs() []string {
 		dirs = append(dirs, l.HubDir)
 	}
 	dirs = append(dirs, l.ConfigDir)
+	dirs = append(dirs, l.ExtraDataDirs...)
 	if l.LogDir != "" && !within(l.LogDir, l.ConfigDir) {
 		dirs = append(dirs, l.LogDir)
 	}
