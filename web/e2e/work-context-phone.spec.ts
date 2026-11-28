@@ -171,7 +171,9 @@ test.describe('work context on a phone', () => {
     await page.getByTestId(`pick-machine-${env.workerSid}`).click();
     await expect(dialog.getByTestId('wc-where-row')).toContainText(env.workerName);
     await dialog.getByTestId('dispatch-kind-terminal').click();
-    await page.screenshot({ path: path.join(SHOTS, 'dialog-final.png') });
+    await expect(dialog.getByTestId('dispatch-kind-terminal')).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.getByTestId('dispatch-kind-chat')).toHaveAttribute('aria-pressed', 'false');
+    await page.screenshot({ path: path.join(SHOTS, 'dialog-final.png'), animations: 'disabled' });
 
     const sent = page.waitForRequest((r) => r.url().endsWith('/api/sessions') && r.method() === 'POST');
     await dialog.getByTestId('dispatch-submit').click();
