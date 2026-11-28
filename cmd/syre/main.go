@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -46,6 +48,8 @@ func main() {
 		newLogsCmd(),
 		newPolicyCmd(),
 		newOpenCmd(),
+		newSetupCmd(),
+		newUninstallCmd(),
 	)
 
 	if err := rootCmd.Execute(); err != nil {
@@ -66,6 +70,7 @@ func newServeCmd() *cobra.Command {
 		noAuth                bool
 		trustTailscaleHeaders bool
 		enableMCPHTTP         bool
+		logFile               string
 	)
 
 	cmd := &cobra.Command{
@@ -108,7 +113,20 @@ func newServeCmd() *cobra.Command {
 				cfg.AllowedOrigins = allowedOrigins
 			}
 
-			logger := logx.New(os.Stderr, slog.LevelInfo)
+			var logw io.Writer = os.Stderr
+			if logFile != "" {
+				// A hub run by a hidden Windows logon task has no console to log to.
+				if err := os.MkdirAll(filepath.Dir(logFile), 0o700); err != nil {
+					return err
+				}
+				f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				logw = f
+			}
+			logger := logx.New(logw, slog.LevelInfo)
 			if err := prepareServeConfig(&cfg, logger); err != nil {
 				return err
 			}
@@ -137,6 +155,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&trustTailscaleHeaders, "trust-tailscale-headers", false, "Trust Tailscale-User-Login headers from Tailscale Serve (honored only from loopback peers)")
 	cmd.Flags().BoolVar(&enableMCPHTTP, "enable-mcp-http", true, "Enable Streamable HTTP/SSE MCP endpoint at /mcp")
 	cmd.Flags().StringVar(&publicURL, "public-url", "", "Externally reachable base URL of this controller (e.g. https://syre.example.ts.net); used in join links and as an allowed browser origin")
+	cmd.Flags().StringVar(&logFile, "log-file", "", "Append the hub's log to this file instead of stderr")
 	cmd.Flags().StringSliceVar(&allowedOrigins, "allowed-origin", nil, "Extra browser origin allowed to use the REST API and /ws/client (repeatable; e.g. http://localhost:4200)")
 
 	return cmd

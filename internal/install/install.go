@@ -128,6 +128,9 @@ type Installer struct {
 	// Spawn starts a command detached, without waiting (self-removal); nil starts it
 	// for real. Tests record the call instead.
 	Spawn func(name string, args ...string) error
+	// GOOS selects the mechanism of the LogonService functions (logonservice.go); "" is the
+	// running OS. Tests set it to render and drive other OSes' definitions.
+	GOOS string
 }
 
 // backend is one OS mechanism.

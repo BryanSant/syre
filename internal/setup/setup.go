@@ -1,0 +1,861 @@
+// Package setup is `syre setup` and `syre uninstall` (SYR-14MKP): a one-command local
+// install of Syre as a desktop app. It puts syre and syred in a stable per-user
+// location, registers the hub to start at logon, has the hub add this machine (which
+// installs its syred), and installs a launcher that runs `syre open`.
+//
+// Setup is a list of steps, each managing one file, directory, service, registry key or
+// command. A step can check itself, apply itself and remove itself, so the same list
+// drives setup (apply what is not right, which makes a second run a no-op and repairs
+// a removed part), --dry-run (print what would change), --status, and uninstall.
+// Everything outside plain files goes through interfaces (Services, Syred, Hub,
+// Registry, install.Runner), so the plans of all three OSes are unit-tested on any OS.
+package setup
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/BryanSant/syre/internal/install"
+)
+
+// Parts of the setup, in the order setup applies them.
+const (
+	PartBinaries = "binaries"
+	PartPath     = "path"
+	PartHub      = "hub"
+	PartMachine  = "machine"
+	PartLauncher = "launcher"
+)
+
+// State is what a step's check found.
+type State int
+
+const (
+	// OK: already as setup wants it.
+	OK State = iota
+	// Missing: not there; setup creates it.
+	Missing
+	// Outdated: there but different; setup updates it.
+	Outdated
+	// Warn: setup cannot fix it; it prints a warning.
+	Warn
+)
+
+func (s State) String() string {
+	switch s {
+	case OK:
+		return "ok"
+	case Missing:
+		return "missing"
+	case Outdated:
+		return "outdated"
+	case Warn:
+		return "warning"
+	}
+	return "?"
+}
+
+// verb is how setup and --dry-run describe applying a step in state s.
+func (s State) verb() string {
+	switch s {
+	case Missing:
+		return "create"
+	case Outdated:
+		return "update"
+	case Warn:
+		return "warning"
+	}
+	return "ok"
+}
+
+// Options are the setup and uninstall flags.
+type Options struct {
+	NoService       bool
+	NoLauncher      bool
+	NoOpen          bool
+	DryRun          bool
+	Interactive     bool
+	DesktopShortcut bool
+	// Purge (uninstall): also remove the hub's data, the config and the logs.
+	Purge bool
+}
+
+// Services registers per-user logon services (*install.Installer).
+type Services interface {
+	LogonServiceDefinition(install.LogonService) (string, []byte, error)
+	LogonServiceStatus(context.Context, install.LogonService) (install.LogonServiceState, error)
+	InstallLogonService(context.Context, install.LogonService) error
+	RemoveLogonService(context.Context, install.LogonService) error
+}
+
+// SyredStatus is this machine's syred registration.
+type SyredStatus struct {
+	// DefinitionPath is its unit file, plist or task name.
+	DefinitionPath string
+	Installed      bool
+	// Current: installed and running Layout's syred binary.
+	Current bool
+	Running bool
+	Detail  string
+}
+
+// Syred manages this machine's syred service (`syred install`).
+type Syred interface {
+	Status(ctx context.Context) (SyredStatus, error)
+	// Install runs `syred install --name <hostname>` (registers and (re)starts it).
+	Install(ctx context.Context) error
+	// Unregister removes the service and its config, keeping its identity and state.
+	Unregister(ctx context.Context) error
+	// Purge runs `syred uninstall`: also its identity, credential and state.
+	Purge(ctx context.Context) error
+}
+
+// Hub talks to the hub on this machine.
+type Hub interface {
+	Healthy(ctx context.Context) bool
+	// LocalMachine reports whether the hub starts this machine's syred (launch local).
+	LocalMachine(ctx context.Context) (bool, error)
+	// AddLocalMachine adds this machine (the hub runs `syred install` for it).
+	AddLocalMachine(ctx context.Context) error
+}
+
+// Setup holds everything setup and uninstall need.
+type Setup struct {
+	Layout  Layout
+	Bin     Binaries
+	Opts    Options
+	Version string
+	Out     io.Writer
+	// In answers --interactive questions.
+	In io.Reader
+
+	Runner   install.Runner
+	Services Services
+	Syred    Syred
+	Hub      Hub
+	// Registry is the Windows registry (HKCU); nil elsewhere.
+	Registry Registry
+	// LookPath finds optional desktop tools (update-desktop-database, ...).
+	LookPath func(string) (string, error)
+	// PATH is the user's PATH, to warn when BinDir is not on it (Linux, macOS).
+	PATH string
+	// Open runs `syre open` (the installed one).
+	Open func(ctx context.Context) error
+	// ScheduleDelete removes a running executable (and then its empty dir) after this
+	// process exits (Windows).
+	ScheduleDelete func(exe, emptyDir string) error
+	// Sleep and HubWait bound the waits for the hub and the machine (tests shrink them).
+	Sleep   func(time.Duration)
+	HubWait time.Duration
+
+	changed map[string]bool
+}
+
+// step manages one thing.
+type step struct {
+	part   string
+	kind   string // file, dir, service, registry, shortcut, command, path
+	target string
+	// data: kept by uninstall unless --purge.
+	data bool
+	// onChange: a command step that runs only when that part changed.
+	onChange string
+	// removeOnly: only uninstall acts on it (a part an earlier setup made optionally).
+	removeOnly bool
+	check      func(ctx context.Context) (State, string)
+	apply      func(ctx context.Context) error
+	remove     func(ctx context.Context) error
+	// preview is the content --dry-run shows ("" for none).
+	preview func() string
+}
+
+func (s *Setup) printf(format string, a ...any) {
+	if s.Out != nil {
+		fmt.Fprintf(s.Out, format, a...)
+	}
+}
+
+func (s *Setup) sleep(d time.Duration) {
+	if s.Sleep != nil {
+		s.Sleep(d)
+		return
+	}
+	time.Sleep(d)
+}
+
+func (s *Setup) hubWait() time.Duration {
+	if s.HubWait > 0 {
+		return s.HubWait
+	}
+	return 60 * time.Second
+}
+
+// enabled reports whether part is set up with these options.
+func (s *Setup) enabled(part string) bool {
+	switch part {
+	case PartHub, PartMachine:
+		return !s.Opts.NoService
+	case PartLauncher:
+		return !s.Opts.NoLauncher
+	}
+	return true
+}
+
+// HubService is the hub's logon service.
+func (s *Setup) HubService() install.LogonService {
+	l := s.Layout
+	argv := []string{s.Bin.Syre, "serve", "--config", l.HubConfigPath()}
+	if l.GOOS == "windows" {
+		// conhost --headless discards the console: the hub writes its own log.
+		argv = append(argv, "--log-file", l.HubLogPath())
+	}
+	def := install.LogonService{
+		Name:        "syre-hub",
+		Label:       "dev.syre.hub",
+		Description: "Syre hub",
+		Argv:        argv,
+		WorkDir:     l.HubDir,
+	}
+	if l.GOOS == "darwin" {
+		def.LogPath = l.HubLogPath()
+	}
+	return def
+}
+
+// hubConfig is the hub config setup writes when there is none: the database (and so
+// the tokens file and secret key) in HubDir, where `syre open` runs a hub too.
+func (s *Setup) hubConfig() []byte {
+	return []byte("# Syre hub config written by `syre setup`; edit freely, setup keeps it.\n" +
+		"db_path: " + yamlQuote(filepath.Join(s.Layout.HubDir, "syre.db")) + "\n")
+}
+
+func yamlQuote(v string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v) + `"`
+}
+
+// plan returns every step setup manages, in apply order.
+func (s *Setup) plan() []*step {
+	var steps []*step
+	l := s.Layout
+	if !s.Bin.Managed {
+		steps = append(steps,
+			s.copyStep(s.Bin.FromSyre, s.Bin.Syre),
+			s.copyStep(s.Bin.FromSyred, s.Bin.Syred),
+		)
+	}
+	steps = append(steps, s.pathStep())
+
+	hub := s.HubService()
+	steps = append(steps,
+		&step{
+			part: PartHub, kind: "dir", target: l.HubDir, data: true,
+			check: func(context.Context) (State, string) {
+				fi, err := os.Stat(l.HubDir)
+				if err != nil {
+					return Missing, "owner-only"
+				}
+				if !fi.IsDir() {
+					return Warn, "not a directory"
+				}
+				return OK, ""
+			},
+			apply: func(context.Context) error {
+				if err := os.MkdirAll(l.HubDir, 0o700); err != nil {
+					return err
+				}
+				return install.RestrictDir(l.HubDir)
+			},
+			remove: func(context.Context) error { return os.RemoveAll(l.HubDir) },
+		},
+		&step{
+			part: PartHub, kind: "file", target: l.HubConfigPath(), data: true,
+			check: func(context.Context) (State, string) {
+				if _, err := os.Stat(l.HubConfigPath()); err != nil {
+					return Missing, "owner-only"
+				}
+				return OK, "" // the user may have edited it: setup keeps it
+			},
+			apply:   func(context.Context) error { return install.WriteSecretFile(l.HubConfigPath(), s.hubConfig()) },
+			remove:  func(context.Context) error { return removeIfExists(l.HubConfigPath()) },
+			preview: func() string { return string(s.hubConfig()) },
+		},
+		s.serviceStep(hub),
+		s.machineStep(),
+	)
+	steps = append(steps, s.launcherSteps()...)
+	return steps
+}
+
+// copyStep installs a binary.
+func (s *Setup) copyStep(from, to string) *step {
+	return &step{
+		part: PartBinaries, kind: "file", target: to,
+		check: func(context.Context) (State, string) {
+			if sameFile(from, to) {
+				return OK, ""
+			}
+			want, err := fileSum(from)
+			if err != nil {
+				return Warn, err.Error()
+			}
+			have, err := fileSum(to)
+			if err != nil {
+				return Missing, "copy of " + from
+			}
+			if have != want {
+				return Outdated, "copy of " + from
+			}
+			return OK, ""
+		},
+		apply: func(context.Context) error { return copyExecutable(from, to, s.Layout.GOOS == "windows") },
+		remove: func(context.Context) error {
+			err := removeIfExists(to)
+			if err != nil && s.Layout.GOOS == "windows" && s.ScheduleDelete != nil {
+				// The running syre.exe (the uninstall itself): delete it once we exit.
+				if serr := s.ScheduleDelete(to, s.Layout.BinDir); serr == nil {
+					s.printf("  %s is removed when this command exits\n", to)
+					return nil
+				}
+			}
+			return err
+		},
+	}
+}
+
+// serviceStep registers def at logon. It is also outdated when the binaries changed in
+// this run, so the running hub restarts on the new syre.
+func (s *Setup) serviceStep(def install.LogonService) *step {
+	target, _, err := s.Services.LogonServiceDefinition(def)
+	if err != nil {
+		target = def.Name
+	}
+	return &step{
+		part: PartHub, kind: "service", target: target,
+		check: func(ctx context.Context) (State, string) {
+			st, err := s.Services.LogonServiceStatus(ctx, def)
+			switch {
+			case err != nil:
+				return Warn, err.Error()
+			case !st.Installed:
+				return Missing, "start at logon"
+			case !st.Current:
+				return Outdated, st.Detail
+			case s.changed[PartBinaries]:
+				return Outdated, "restart on the new binaries"
+			case !st.Running:
+				return Outdated, "not running: " + st.Detail
+			}
+			return OK, st.Detail
+		},
+		apply:  func(ctx context.Context) error { return s.Services.InstallLogonService(ctx, def) },
+		remove: func(ctx context.Context) error { return s.Services.RemoveLogonService(ctx, def) },
+		preview: func() string {
+			_, content, err := s.Services.LogonServiceDefinition(def)
+			if err != nil {
+				return err.Error()
+			}
+			return string(content)
+		},
+	}
+}
+
+// machineStep has the hub add this machine and makes sure its syred service is
+// installed and runs the installed syred.
+func (s *Setup) machineStep() *step {
+	target := "syred"
+	if s.Syred != nil {
+		if st, err := s.Syred.Status(context.Background()); err == nil && st.DefinitionPath != "" {
+			target = st.DefinitionPath
+		}
+	}
+	return &step{
+		part: PartMachine, kind: "service", target: target,
+		check: func(ctx context.Context) (State, string) {
+			st, err := s.Syred.Status(ctx)
+			if err != nil {
+				return Warn, err.Error()
+			}
+			registered, rerr := s.Hub.LocalMachine(ctx)
+			switch {
+			case !st.Installed:
+				return Missing, "`syred install` for this machine, added to the hub"
+			case !st.Current:
+				return Outdated, "runs another syred binary"
+			case s.changed[PartBinaries]:
+				return Outdated, "restart on the new binaries"
+			case rerr != nil || !registered:
+				return Outdated, "not added to the hub yet"
+			}
+			return OK, st.Detail
+		},
+		apply: func(ctx context.Context) error {
+			if err := s.waitHub(ctx); err != nil {
+				return err
+			}
+			registered, err := s.Hub.LocalMachine(ctx)
+			if err != nil {
+				return err
+			}
+			before, err := s.Syred.Status(ctx)
+			if err != nil {
+				return err
+			}
+			if !registered {
+				// The hub installs syred for its own machine and attaches to it.
+				if err := s.Hub.AddLocalMachine(ctx); err != nil {
+					return fmt.Errorf("add this machine to the hub: %w", err)
+				}
+				s.waitSyredInstalled(ctx)
+			}
+			st, err := s.Syred.Status(ctx)
+			if err != nil {
+				return err
+			}
+			// The hub's `syred install` just (re)started it on the new binary unless it
+			// was installed and current before (then the hub only attached).
+			restart := s.changed[PartBinaries] && (registered || (before.Installed && before.Current))
+			if !st.Installed || !st.Current || restart {
+				return s.Syred.Install(ctx)
+			}
+			return nil
+		},
+		remove: func(ctx context.Context) error { return s.Syred.Unregister(ctx) },
+	}
+}
+
+// waitHub waits for the hub to answer.
+func (s *Setup) waitHub(ctx context.Context) error {
+	deadline := time.Now().Add(s.hubWait())
+	for !s.Hub.Healthy(ctx) {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the hub did not answer within %s (see `syre setup --status`)", s.hubWait())
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		s.sleep(250 * time.Millisecond)
+	}
+	return nil
+}
+
+// waitSyredInstalled waits (bounded) for the hub's `syred install` to register syred.
+func (s *Setup) waitSyredInstalled(ctx context.Context) {
+	deadline := time.Now().Add(s.hubWait())
+	for time.Now().Before(deadline) && ctx.Err() == nil {
+		if st, err := s.Syred.Status(ctx); err == nil && st.Installed && st.Current {
+			return
+		}
+		s.sleep(500 * time.Millisecond)
+	}
+}
+
+// Run is `syre setup` (and `--dry-run`).
+func (s *Setup) Run(ctx context.Context) error {
+	if s.Opts.Interactive && !s.Opts.DryRun {
+		s.ask()
+	}
+	s.changed = map[string]bool{}
+	if s.Opts.DryRun {
+		s.printf("Dry run: nothing is changed. setup would:\n")
+	}
+	var warnings []string
+	for _, st := range s.plan() {
+		if !s.enabled(st.part) {
+			continue
+		}
+		if st.removeOnly || (st.onChange != "" && !s.changed[st.onChange]) {
+			continue
+		}
+		state, detail := OK, ""
+		if st.check != nil {
+			state, detail = st.check(ctx)
+		} else {
+			state = Missing
+		}
+		if state == Warn {
+			warnings = append(warnings, fmt.Sprintf("%s: %s", st.target, detail))
+		}
+		s.report(st, state, detail)
+		if state == OK || state == Warn {
+			continue
+		}
+		s.changed[st.part] = true
+		if s.Opts.DryRun {
+			if st.preview != nil {
+				s.printf("%s", indent(st.preview()))
+			}
+			continue
+		}
+		if err := st.apply(ctx); err != nil {
+			return fmt.Errorf("%s %s: %w", st.part, st.target, err)
+		}
+	}
+	if s.Opts.DryRun {
+		if !s.Opts.NoOpen {
+			s.printf("  then run `syre open`\n")
+		}
+		return nil
+	}
+	if len(s.changed) == 0 {
+		s.printf("Everything is already set up.\n")
+	} else {
+		s.printf("Syre is set up.\n")
+	}
+	for _, w := range warnings {
+		s.printf("Warning: %s\n", w)
+	}
+	if !s.Opts.NoOpen && s.Open != nil {
+		if err := s.Open(ctx); err != nil {
+			// Setup itself worked; a missing browser or desktop (SSH, a server) is not
+			// a reason to fail it.
+			s.printf("Could not open Syre (%v); run `syre open` from your desktop.\n", err)
+		}
+	}
+	return nil
+}
+
+func (s *Setup) report(st *step, state State, detail string) {
+	verb := state.verb()
+	if s.Opts.DryRun && state == OK {
+		verb = "keep"
+	}
+	line := fmt.Sprintf("  %-8s %-9s %-8s %s", verb, st.part, st.kind, st.target)
+	if detail != "" && state != OK {
+		line += " (" + detail + ")"
+	}
+	s.printf("%s\n", line)
+}
+
+// Status is `syre setup --status`: every part and what state it is in.
+func (s *Setup) Status(ctx context.Context) error {
+	s.changed = map[string]bool{}
+	for _, st := range s.plan() {
+		if st.onChange != "" || st.removeOnly {
+			continue
+		}
+		state, detail := OK, ""
+		if st.check != nil {
+			state, detail = st.check(ctx)
+		}
+		line := fmt.Sprintf("%-9s %-8s %-8s %s", st.part, state, st.kind, st.target)
+		if detail != "" {
+			line += " (" + detail + ")"
+		}
+		s.printf("%s\n", line)
+	}
+	if s.Hub.Healthy(ctx) {
+		s.printf("%-9s %-8s %-8s %s\n", PartHub, "running", "process", "answers")
+	} else {
+		s.printf("%-9s %-8s %-8s %s\n", PartHub, "stopped", "process", "does not answer (`syre open` starts it)")
+	}
+	return nil
+}
+
+// Uninstall is `syre uninstall`: it removes what setup created, keeping the hub's data,
+// the config and logs unless --purge.
+func (s *Setup) Uninstall(ctx context.Context) error {
+	steps := s.plan()
+	byPart := func(part string) []*step {
+		var out []*step
+		for i := len(steps) - 1; i >= 0; i-- {
+			if steps[i].part == part {
+				out = append(out, steps[i])
+			}
+		}
+		return out
+	}
+	// The launcher first; then the hub, before syred: a running hub restarts its
+	// machine's syred.
+	order := []string{PartLauncher, PartHub, PartMachine, PartPath, PartBinaries}
+	if s.Opts.DryRun {
+		s.printf("Dry run: nothing is changed. uninstall would:\n")
+	}
+	var errs []error
+	for _, part := range order {
+		if part == PartMachine && s.Opts.Purge {
+			// `syred uninstall` also removes its identity, credential and state; it
+			// needs the binary, so it runs before the binaries go.
+			s.printf("  %-8s %-9s %-8s %s\n", "purge", part, "service", "syred uninstall")
+			if !s.Opts.DryRun {
+				if err := s.Syred.Purge(ctx); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			continue
+		}
+		for _, st := range byPart(part) {
+			if st.onChange != "" {
+				continue
+			}
+			if st.data && !s.Opts.Purge {
+				s.printf("  %-8s %-9s %-8s %s\n", "keep", st.part, st.kind, st.target)
+				continue
+			}
+			if st.check != nil {
+				if state, _ := st.check(ctx); state == Missing {
+					continue
+				}
+			}
+			s.printf("  %-8s %-9s %-8s %s\n", "remove", st.part, st.kind, st.target)
+			if s.Opts.DryRun || st.remove == nil {
+				continue
+			}
+			if err := st.remove(ctx); err != nil {
+				errs = append(errs, fmt.Errorf("%s %s: %w", st.part, st.target, err))
+			}
+		}
+		if part == PartLauncher {
+			s.afterLauncherRemoved(ctx)
+		}
+	}
+	for _, d := range s.ownedDirs() {
+		if s.Opts.DryRun {
+			continue
+		}
+		_ = os.Remove(d) // only when empty
+	}
+	if s.Opts.Purge {
+		for _, d := range s.purgeDirs() {
+			s.printf("  %-8s %-9s %-8s %s\n", "remove", "data", "dir", d)
+			if !s.Opts.DryRun {
+				if err := os.RemoveAll(d); err != nil {
+					errs = append(errs, err)
+				}
+			}
+		}
+	} else if !s.Opts.DryRun {
+		s.printf("Kept the hub's data in %s and the config in %s (`syre uninstall --purge` removes them).\n", s.Layout.HubDir, s.Layout.ConfigDir)
+	}
+	if !s.Opts.DryRun && s.Hub.Healthy(ctx) {
+		s.printf("A hub is still running (started by `syre open` or by hand); stop it to finish.\n")
+	}
+	return errors.Join(errs...)
+}
+
+// ownedDirs are directories setup created that uninstall removes when empty, deepest
+// first.
+func (s *Setup) ownedDirs() []string {
+	l := s.Layout
+	switch l.GOOS {
+	case "darwin":
+		return []string{
+			filepath.Join(l.AppDir, "Contents", "MacOS"),
+			filepath.Join(l.AppDir, "Contents", "Resources"),
+			filepath.Join(l.AppDir, "Contents"),
+			l.AppDir,
+		}
+	case "windows":
+		return []string{l.BinDir}
+	}
+	return nil
+}
+
+// purgeDirs are removed by --purge.
+func (s *Setup) purgeDirs() []string {
+	l := s.Layout
+	dirs := []string{l.HubDir, l.ConfigDir}
+	if l.LogDir != "" && !strings.HasPrefix(l.LogDir, l.ConfigDir+string(filepath.Separator)) {
+		dirs = append(dirs, l.LogDir)
+	}
+	return dirs
+}
+
+// ask asks the --interactive questions.
+func (s *Setup) ask() {
+	r := bufio.NewReader(s.In)
+	yes := func(q string) bool {
+		s.printf("%s [Y/n] ", q)
+		line, _ := r.ReadString('\n')
+		a := strings.ToLower(strings.TrimSpace(line))
+		return a == "" || a == "y" || a == "yes"
+	}
+	if !s.Opts.NoService {
+		s.Opts.NoService = !yes("Start Syre when you log in?")
+	}
+	if !s.Opts.NoLauncher {
+		s.Opts.NoLauncher = !yes("Add Syre to your applications?")
+	}
+	if !s.Opts.NoOpen {
+		s.Opts.NoOpen = !yes("Open Syre when done?")
+	}
+}
+
+func indent(s string) string {
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, line := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
+		b.WriteString("      | " + line + "\n")
+	}
+	return b.String()
+}
+
+// fileStep manages a file with fixed content.
+func (s *Setup) fileStep(part, target string, mode os.FileMode, content func() []byte, text bool) *step {
+	st := &step{
+		part: part, kind: "file", target: target,
+		check: func(context.Context) (State, string) {
+			have, err := os.ReadFile(target)
+			if err != nil {
+				return Missing, ""
+			}
+			if !bytes.Equal(have, content()) {
+				return Outdated, ""
+			}
+			return OK, ""
+		},
+		apply:  func(context.Context) error { return writeAtomic(target, content(), mode) },
+		remove: func(context.Context) error { return removeIfExists(target) },
+	}
+	if text {
+		st.preview = func() string { return string(content()) }
+	} else {
+		st.preview = func() string { return fmt.Sprintf("(%d bytes)\n", len(content())) }
+	}
+	return st
+}
+
+// commandStep runs a command after part changed (best effort: a missing desktop tool
+// is not an error).
+func (s *Setup) commandStep(part string, name string, args ...string) *step {
+	return &step{
+		part: part, kind: "command", target: strings.Join(append([]string{name}, args...), " "),
+		onChange: part,
+		check:    func(context.Context) (State, string) { return Missing, "" },
+		apply: func(ctx context.Context) error {
+			s.runOptional(ctx, name, args...)
+			return nil
+		},
+	}
+}
+
+// runOptional runs a desktop tool when it is installed, ignoring failures.
+func (s *Setup) runOptional(ctx context.Context, name string, args ...string) {
+	exe := name
+	if !filepath.IsAbs(name) {
+		if s.LookPath == nil {
+			return
+		}
+		p, err := s.LookPath(name)
+		if err != nil {
+			return
+		}
+		exe = p
+	} else if _, err := os.Stat(name); err != nil {
+		return
+	}
+	if _, err := s.Runner.Run(ctx, "", exe, args...); err != nil {
+		s.printf("  (%s failed: %v)\n", name, err)
+	}
+}
+
+func removeIfExists(path string) error {
+	err := os.Remove(path)
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".setup-tmp"
+	if err := os.WriteFile(tmp, data, mode); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, mode); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func fileSum(path string) ([32]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return [32]byte{}, err
+	}
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum, nil
+}
+
+func sameFile(a, b string) bool {
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(fa, fb)
+}
+
+// copyExecutable copies from to to (mode 0755) through a temp file and a rename, so a
+// running copy keeps running. On Windows a running .exe cannot be replaced but can be
+// renamed: the old one is moved aside first and removed when possible.
+func copyExecutable(from, to string, windows bool) error {
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	src, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	tmp := to + ".setup-tmp"
+	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		_ = dst.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := dst.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, to); err != nil {
+		if !windows {
+			_ = os.Remove(tmp)
+			return err
+		}
+		old := to + ".old"
+		_ = os.Remove(old)
+		if rerr := os.Rename(to, old); rerr != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		if err := os.Rename(tmp, to); err != nil {
+			_ = os.Rename(old, to)
+			_ = os.Remove(tmp)
+			return err
+		}
+		_ = os.Remove(old) // fails while the old one still runs; the next setup retries
+	}
+	return nil
+}

@@ -1,0 +1,617 @@
+package setup
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/install"
+)
+
+// --- fakes ---
+
+type fakeRunner struct {
+	calls []string
+	// shortcuts answers the PowerShell that reads a .lnk back.
+	shortcuts map[string]Shortcut
+}
+
+func (f *fakeRunner) Run(_ context.Context, _ string, name string, args ...string) (string, error) {
+	line := strings.Join(append([]string{filepath.Base(name)}, args...), " ")
+	for path, sc := range f.shortcuts {
+		if strings.Contains(line, readShortcutScript(path)) {
+			return strings.Join([]string{sc.Target, sc.Arguments, sc.WorkDir, sc.Icon}, "\r\n") + "\r\n", nil
+		}
+	}
+	f.calls = append(f.calls, line)
+	return "", nil
+}
+
+// fakeServices keeps installed definitions in memory and renders with a real Installer.
+type fakeServices struct {
+	in        *install.Installer
+	installed map[string][]byte
+	installs  int
+	removes   int
+}
+
+func (f *fakeServices) LogonServiceDefinition(d install.LogonService) (string, []byte, error) {
+	return f.in.LogonServiceDefinition(d)
+}
+
+func (f *fakeServices) LogonServiceStatus(_ context.Context, d install.LogonService) (install.LogonServiceState, error) {
+	path, want, err := f.in.LogonServiceDefinition(d)
+	if err != nil {
+		return install.LogonServiceState{}, err
+	}
+	have, ok := f.installed[path]
+	return install.LogonServiceState{DefinitionPath: path, Installed: ok, Current: ok && bytes.Equal(have, want), Running: ok}, nil
+}
+
+func (f *fakeServices) InstallLogonService(_ context.Context, d install.LogonService) error {
+	path, content, err := f.in.LogonServiceDefinition(d)
+	if err != nil {
+		return err
+	}
+	f.installs++
+	f.installed[path] = content
+	return nil
+}
+
+func (f *fakeServices) RemoveLogonService(_ context.Context, d install.LogonService) error {
+	path, _, _ := f.in.LogonServiceDefinition(d)
+	f.removes++
+	delete(f.installed, path)
+	return nil
+}
+
+type fakeSyred struct {
+	installed, current bool
+	installs, unregs   int
+	purged             bool
+}
+
+func (f *fakeSyred) Status(context.Context) (SyredStatus, error) {
+	return SyredStatus{DefinitionPath: "syred.service", Installed: f.installed, Current: f.current, Running: f.installed}, nil
+}
+func (f *fakeSyred) Install(context.Context) error {
+	f.installs++
+	f.installed, f.current = true, true
+	return nil
+}
+func (f *fakeSyred) Unregister(context.Context) error {
+	f.unregs++
+	f.installed, f.current = false, false
+	return nil
+}
+func (f *fakeSyred) Purge(context.Context) error {
+	f.purged = true
+	f.installed, f.current = false, false
+	return nil
+}
+
+type fakeHub struct {
+	healthy    bool
+	registered bool
+	adds       int
+	syred      *fakeSyred
+}
+
+func (f *fakeHub) Healthy(context.Context) bool { return f.healthy }
+func (f *fakeHub) LocalMachine(context.Context) (bool, error) {
+	if !f.healthy {
+		return false, fmt.Errorf("the hub is not running")
+	}
+	return f.registered, nil
+}
+func (f *fakeHub) AddLocalMachine(ctx context.Context) error {
+	f.adds++
+	f.registered = true
+	return f.syred.Install(ctx) // the hub runs `syred install`
+}
+
+type fakeRegistry struct {
+	keys map[string]map[string]any
+	path string
+}
+
+func (f *fakeRegistry) Values(key string) (map[string]any, bool, error) {
+	v, ok := f.keys[key]
+	return v, ok, nil
+}
+func (f *fakeRegistry) SetValues(key string, vals map[string]any) error {
+	f.keys[key] = vals
+	return nil
+}
+func (f *fakeRegistry) DeleteKey(key string) error { delete(f.keys, key); return nil }
+func (f *fakeRegistry) UserPath() (string, error)  { return f.path, nil }
+func (f *fakeRegistry) SetUserPath(p string) error { f.path = p; return nil }
+
+type fixture struct {
+	s      *Setup
+	out    *bytes.Buffer
+	root   string
+	runner *fakeRunner
+	svc    *fakeServices
+	syred  *fakeSyred
+	hub    *fakeHub
+	reg    *fakeRegistry
+	opens  int
+}
+
+// newFixture builds a Setup for goos with every directory under a temp dir and fakes
+// for everything outside files. The hub "starts" when its service is installed.
+func newFixture(t *testing.T, goos string) *fixture {
+	t.Helper()
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	cfg := filepath.Join(home, ".config", "syre")
+	l := Layout{GOOS: goos, Home: home, ConfigDir: cfg, HubDir: filepath.Join(cfg, "hub"), LogDir: filepath.Join(cfg, "logs")}
+	switch goos {
+	case "linux":
+		l.BinDir = filepath.Join(home, ".local", "bin")
+		l.DataHome = filepath.Join(home, ".local", "share")
+		l.SystemdUserDir = filepath.Join(home, ".config", "systemd", "user")
+	case "darwin":
+		l.AppDir = filepath.Join(home, "Applications", "Syre.app")
+		l.BinDir = filepath.Join(l.AppDir, "Contents", "MacOS")
+		l.LaunchAgentsDir = filepath.Join(home, "Library", "LaunchAgents")
+		l.LogDir = filepath.Join(home, "Library", "Logs", "syre")
+	case "windows":
+		l.BinDir = filepath.Join(home, "AppData", "Local", "Programs", "Syre")
+		l.StartMenuDir = filepath.Join(home, "Start Menu", "Programs")
+		l.DesktopDir = filepath.Join(home, "Desktop")
+		l.SystemRoot = filepath.Join(root, "Windows")
+	}
+	dl := filepath.Join(root, "download")
+	if err := os.MkdirAll(dl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"syre", "syred"} {
+		if err := os.WriteFile(filepath.Join(dl, l.Exe(n)), []byte("binary "+n+" v1"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin, err := ResolveBinaries(l, filepath.Join(dl, l.Exe("syre")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{root: root, out: &bytes.Buffer{}, runner: &fakeRunner{}, syred: &fakeSyred{},
+		reg: &fakeRegistry{keys: map[string]map[string]any{}, path: `C:\Windows`}}
+	unitDir := l.SystemdUserDir
+	if goos == "darwin" {
+		unitDir = l.LaunchAgentsDir
+	}
+	f.svc = &fakeServices{installed: map[string][]byte{}, in: &install.Installer{
+		GOOS: goos,
+		Env:  install.Env{Home: home, ConfigDir: cfg, UnitDir: unitDir, UID: 501, User: "alice", UserSID: "S-1-5-21-1", SystemRoot: l.SystemRoot, PATH: "/usr/bin"},
+	}}
+	f.hub = &fakeHub{syred: f.syred}
+	f.s = &Setup{
+		Layout: l, Bin: bin, Version: "1.2.3", Out: f.out,
+		Runner: f.runner, Services: f.svc, Syred: f.syred, Hub: f.hub, Registry: f.reg,
+		LookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		PATH:     "/usr/bin",
+		Open:     func(context.Context) error { f.opens++; return nil },
+		Sleep:    func(time.Duration) { f.hub.healthy = len(f.svc.installed) > 0 },
+		HubWait:  50 * time.Millisecond,
+	}
+	return f
+}
+
+// files lists every file under root, relative.
+func (f *fixture) files(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	_ = filepath.Walk(f.root, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			rel, _ := filepath.Rel(f.root, p)
+			if !strings.HasPrefix(rel, "download") {
+				out = append(out, filepath.ToSlash(rel))
+			}
+		}
+		return nil
+	})
+	sort.Strings(out)
+	return out
+}
+
+func (f *fixture) run(t *testing.T) string {
+	t.Helper()
+	f.out.Reset()
+	if err := f.s.Run(context.Background()); err != nil {
+		t.Fatalf("setup: %v\n%s", err, f.out)
+	}
+	return f.out.String()
+}
+
+func contains(t *testing.T, s string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(s, w) {
+			t.Errorf("missing %q in:\n%s", w, s)
+		}
+	}
+}
+
+// --- tests ---
+
+func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			f := newFixture(t, goos)
+			f.s.Opts.DryRun = true
+			out := f.run(t)
+			if files := f.files(t); len(files) != 0 {
+				t.Fatalf("dry run wrote %v", files)
+			}
+			if f.svc.installs != 0 || f.syred.installs != 0 || f.hub.adds != 0 || f.opens != 0 || len(f.reg.keys) != 0 || len(f.runner.calls) != 0 {
+				t.Fatalf("dry run changed something: svc=%d syred=%d adds=%d opens=%d reg=%v calls=%v", f.svc.installs, f.syred.installs, f.hub.adds, f.opens, f.reg.keys, f.runner.calls)
+			}
+			l := f.s.Layout
+			contains(t, out, "Dry run",
+				"create   binaries  file     "+f.s.Bin.Syre,
+				"create   binaries  file     "+f.s.Bin.Syred,
+				"create   hub       dir      "+l.HubDir,
+				"create   hub       file     "+l.HubConfigPath(),
+				"db_path: ",
+				"create   hub       service  ",
+				"create   machine   service  ",
+				"then run `syre open`")
+			switch goos {
+			case "linux":
+				contains(t, out,
+					filepath.Join(l.SystemdUserDir, "syre-hub.service"),
+					"ExecStart=\""+f.s.Bin.Syre+"\" \"serve\" \"--config\"",
+					"warning  path",
+					filepath.Join(l.DataHome, "applications", "syre.desktop"),
+					"Exec="+f.s.Bin.Syre+" open",
+					filepath.Join(l.DataHome, "icons", "hicolor", "48x48", "apps", "syre.png"),
+					filepath.Join(l.DataHome, "icons", "hicolor", "scalable", "apps", "syre.svg"),
+					"command  update-desktop-database",
+					"command  gtk-update-icon-cache -f -t")
+			case "darwin":
+				contains(t, out,
+					filepath.Join(l.LaunchAgentsDir, "dev.syre.hub.plist"),
+					"<string>dev.syre.hub</string>",
+					filepath.Join(l.AppDir, "Contents", "Info.plist"),
+					"<string>"+BundleID+"</string>",
+					filepath.Join(l.AppDir, "Contents", "Resources", "Syre.icns"),
+					filepath.Join(l.AppDir, "Contents", "MacOS", MacLauncherName),
+					`exec "$(dirname "$0")/syre" open`,
+					"lsregister -f "+l.AppDir)
+			case "windows":
+				contains(t, out,
+					`\syre-hub`,
+					"<LogonType>InteractiveToken</LogonType>",
+					"--log-file",
+					`create   path      registry HKCU\Environment\Path += `+l.BinDir,
+					filepath.Join(l.StartMenuDir, "Syre.lnk"),
+					"Arguments: --headless",
+					`registry HKCU\`+UninstallKey,
+					`UninstallString = "`+f.s.Bin.Syre+` uninstall"`,
+					"NoModify = dword:1")
+			}
+		})
+	}
+}
+
+func TestSetupInstallsThenIsANoOp(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			f := newFixture(t, goos)
+			f.run(t)
+			l := f.s.Layout
+			for _, p := range []string{f.s.Bin.Syre, f.s.Bin.Syred, l.HubConfigPath()} {
+				if _, err := os.Stat(p); err != nil {
+					t.Errorf("not created: %s", p)
+				}
+			}
+			if fi, err := os.Stat(l.HubDir); err != nil || fi.Mode().Perm() != 0o700 {
+				t.Errorf("hub dir: %v %v", fi, err)
+			}
+			if fi, _ := os.Stat(l.HubConfigPath()); goos != "windows" && fi.Mode().Perm() != 0o600 {
+				t.Errorf("hub config mode %v", fi.Mode().Perm())
+			}
+			if f.svc.installs != 1 || f.hub.adds != 1 || f.syred.installs != 1 || f.opens != 1 {
+				t.Fatalf("first run: svc=%d adds=%d syred=%d opens=%d", f.svc.installs, f.hub.adds, f.syred.installs, f.opens)
+			}
+			switch goos {
+			case "linux":
+				desk, err := os.ReadFile(filepath.Join(l.DataHome, "applications", "syre.desktop"))
+				if err != nil || !strings.Contains(string(desk), "Exec="+f.s.Bin.Syre+" open") || !strings.Contains(string(desk), "Terminal=false") {
+					t.Errorf("desktop entry: %v\n%s", err, desk)
+				}
+				contains(t, strings.Join(f.runner.calls, "\n"), "update-desktop-database", "gtk-update-icon-cache")
+			case "darwin":
+				if fi, err := os.Stat(filepath.Join(l.AppDir, "Contents", "MacOS", MacLauncherName)); err != nil || fi.Mode().Perm()&0o111 == 0 {
+					t.Errorf("launcher not executable: %v", err)
+				}
+				contains(t, strings.Join(f.runner.calls, "\n"), "lsregister -f "+l.AppDir)
+			case "windows":
+				if _, ok := f.reg.keys[UninstallKey]; !ok {
+					t.Error("no Apps & features entry")
+				}
+				if !onPath("windows", f.reg.path, l.BinDir) {
+					t.Errorf("Path not updated: %q", f.reg.path)
+				}
+				contains(t, strings.Join(f.runner.calls, "\n"), "CreateShortcut", "conhost.exe", "Syre.lnk")
+			}
+
+			// Second run: nothing to do.
+			f.runner.calls = nil
+			if goos == "windows" {
+				// The fake runner did not write the .lnk: stand one in, and answer
+				// the PowerShell that reads it back.
+				lnk := filepath.Join(l.StartMenuDir, "Syre.lnk")
+				_ = os.MkdirAll(l.StartMenuDir, 0o755)
+				_ = os.WriteFile(lnk, []byte("lnk"), 0o644)
+				f.runner.shortcuts = map[string]Shortcut{lnk: f.s.syreShortcut(lnk)}
+			}
+			out := f.run(t)
+			contains(t, out, "Everything is already set up.")
+			if len(f.runner.calls) != 0 {
+				t.Errorf("second run ran %v", f.runner.calls)
+			}
+			if f.svc.installs != 1 || f.hub.adds != 1 || f.syred.installs != 1 || f.opens != 2 {
+				t.Fatalf("second run changed services: svc=%d adds=%d syred=%d\n%s", f.svc.installs, f.hub.adds, f.syred.installs, out)
+			}
+			if strings.Contains(out, "create ") || strings.Contains(out, "update ") {
+				t.Errorf("second run applied steps:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestSetupRepairsARemovedPart(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.run(t)
+	l := f.s.Layout
+	desktop := filepath.Join(l.DataHome, "applications", "syre.desktop")
+	icon := filepath.Join(l.DataHome, "icons", "hicolor", "128x128", "apps", "syre.png")
+	_ = os.Remove(desktop)
+	_ = os.Remove(icon)
+	f.syred.installed = false // someone removed the syred unit
+	delete(f.svc.installed, filepath.Join(l.SystemdUserDir, "syre-hub.service"))
+	f.runner.calls = nil
+
+	out := f.run(t)
+	contains(t, out, "create   launcher  file     "+desktop, "create   launcher  file     "+icon,
+		"create   hub       service", "create   machine   service")
+	if strings.Contains(out, "binaries  file") && strings.Contains(out, "create   binaries") {
+		t.Errorf("repaired binaries that were fine:\n%s", out)
+	}
+	for _, p := range []string{desktop, icon} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("not repaired: %s", p)
+		}
+	}
+	if f.svc.installs != 2 || f.syred.installs != 2 || f.hub.adds != 1 {
+		t.Errorf("repair: svc=%d syred=%d adds=%d", f.svc.installs, f.syred.installs, f.hub.adds)
+	}
+}
+
+func TestSetupUpgradesBinariesAndRestartsServices(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.run(t)
+	if err := os.WriteFile(f.s.Bin.FromSyre, []byte("binary syre v2"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := f.run(t)
+	contains(t, out, "update   binaries  file     "+f.s.Bin.Syre, "restart on the new binaries")
+	if b, _ := os.ReadFile(f.s.Bin.Syre); string(b) != "binary syre v2" {
+		t.Errorf("not upgraded: %q", b)
+	}
+	if f.svc.installs != 2 || f.syred.installs != 2 {
+		t.Errorf("services not restarted: svc=%d syred=%d", f.svc.installs, f.syred.installs)
+	}
+}
+
+func TestSetupFlags(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.s.Opts = Options{NoService: true, NoLauncher: true, NoOpen: true}
+	out := f.run(t)
+	if f.svc.installs != 0 || f.syred.installs != 0 || f.opens != 0 {
+		t.Errorf("--no-service/--no-open ignored: %d %d %d", f.svc.installs, f.syred.installs, f.opens)
+	}
+	if strings.Contains(out, "launcher") || strings.Contains(out, "hub ") {
+		t.Errorf("unexpected parts:\n%s", out)
+	}
+	if _, err := os.Stat(f.s.Bin.Syre); err != nil {
+		t.Error("binaries not installed")
+	}
+}
+
+func TestSetupInteractive(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.s.Opts.Interactive = true
+	f.s.In = strings.NewReader("n\ny\nno\n")
+	out := f.run(t)
+	contains(t, out, "Start Syre when you log in? [Y/n]", "Open Syre when done?")
+	if f.svc.installs != 0 || f.opens != 0 {
+		t.Errorf("answers ignored: svc=%d opens=%d", f.svc.installs, f.opens)
+	}
+	if _, err := os.Stat(f.s.DesktopEntryPath()); err != nil {
+		t.Error("launcher not installed after yes")
+	}
+}
+
+func TestUninstallKeepsDataUnlessPurge(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			f := newFixture(t, goos)
+			f.s.Opts.DesktopShortcut = true
+			f.run(t)
+			l := f.s.Layout
+			if goos == "windows" {
+				for _, d := range []string{l.StartMenuDir, l.DesktopDir} {
+					_ = os.MkdirAll(d, 0o755)
+					_ = os.WriteFile(filepath.Join(d, "Syre.lnk"), []byte("lnk"), 0o644)
+				}
+			}
+			_ = os.WriteFile(filepath.Join(l.HubDir, "syre.db"), []byte("data"), 0o600)
+
+			// Dry run first: lists, removes nothing.
+			f.s.Opts = Options{DryRun: true}
+			before := f.files(t)
+			f.out.Reset()
+			if err := f.s.Uninstall(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			contains(t, f.out.String(), "remove   binaries  file     "+f.s.Bin.Syre, "keep     hub       dir      "+l.HubDir)
+			if after := f.files(t); strings.Join(after, ",") != strings.Join(before, ",") {
+				t.Fatalf("dry-run uninstall changed files")
+			}
+
+			f.s.Opts = Options{}
+			f.out.Reset()
+			if err := f.s.Uninstall(context.Background()); err != nil {
+				t.Fatalf("uninstall: %v\n%s", err, f.out)
+			}
+			left := f.files(t)
+			want := []string{
+				"home/.config/syre/hub/hub.yaml",
+				"home/.config/syre/hub/syre.db",
+			}
+			if strings.Join(left, "\n") != strings.Join(want, "\n") {
+				t.Errorf("uninstall left:\n%s\nwant:\n%s\n%s", strings.Join(left, "\n"), strings.Join(want, "\n"), f.out)
+			}
+			if len(f.svc.installed) != 0 || f.syred.installed || f.syred.unregs != 1 {
+				t.Errorf("services left: %v syred=%v", f.svc.installed, f.syred.installed)
+			}
+			if goos == "darwin" {
+				if _, err := os.Stat(l.AppDir); err == nil {
+					t.Error("Syre.app left behind")
+				}
+				contains(t, strings.Join(f.runner.calls, "\n"), "lsregister -u "+l.AppDir)
+			}
+			if goos == "windows" {
+				if len(f.reg.keys) != 0 || onPath("windows", f.reg.path, l.BinDir) || f.reg.path != `C:\Windows` {
+					t.Errorf("registry left: %v path=%q", f.reg.keys, f.reg.path)
+				}
+			}
+
+			// A new setup after uninstall picks the data up again; then purge.
+			f.run(t)
+			f.s.Opts = Options{Purge: true}
+			f.out.Reset()
+			if err := f.s.Uninstall(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if left := f.files(t); len(left) != 0 {
+				t.Errorf("purge left %v", left)
+			}
+			if !f.syred.purged {
+				t.Error("purge did not run syred uninstall")
+			}
+		})
+	}
+}
+
+func TestStatusReportsEachPart(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.run(t)
+	_ = os.Remove(f.s.DesktopEntryPath())
+	f.out.Reset()
+	if err := f.s.Status(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	out := f.out.String()
+	contains(t, out, "binaries  ok       file     "+f.s.Bin.Syre, "hub       ok       service", "machine   ok       service",
+		"launcher  missing  file     "+f.s.DesktopEntryPath(), "hub       running  process")
+	if strings.Contains(out, "command") {
+		t.Errorf("status lists commands:\n%s", out)
+	}
+}
+
+func TestResolveBinariesNeedsSyred(t *testing.T) {
+	dir := t.TempDir()
+	self := filepath.Join(dir, "syre")
+	_ = os.WriteFile(self, nil, 0o755)
+	if _, err := ResolveBinaries(Layout{GOOS: "linux", BinDir: "/x"}, self); err == nil || !strings.Contains(err.Error(), "syred not found") {
+		t.Fatalf("err = %v", err)
+	}
+	old := DetectManaged
+	defer func() { DetectManaged = old }()
+	DetectManaged = func(Layout, string) (Binaries, bool) {
+		return Binaries{Syre: "/opt/homebrew/bin/syre", Syred: "/opt/homebrew/bin/syred"}, true
+	}
+	b, err := ResolveBinaries(Layout{GOOS: "linux", BinDir: "/x"}, self)
+	if err != nil || !b.Managed || b.Syre != "/opt/homebrew/bin/syre" {
+		t.Fatalf("managed: %+v %v", b, err)
+	}
+}
+
+func TestManagedInstallCopiesNothing(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.s.Bin = Binaries{Syre: "/opt/syre/bin/syre", Syred: "/opt/syre/bin/syred", Managed: true}
+	f.s.Opts.DryRun = true
+	out := f.run(t)
+	if strings.Contains(out, "binaries") {
+		t.Errorf("managed install copies binaries:\n%s", out)
+	}
+	contains(t, out, "Exec=/opt/syre/bin/syre open", `ExecStart="/opt/syre/bin/syre" "serve"`)
+}
+
+func TestDesktopQuote(t *testing.T) {
+	cases := map[string]string{
+		"/home/a/.local/bin/syre":   "/home/a/.local/bin/syre",
+		"/home/a b/bin/syre":        `"/home/a b/bin/syre"`,
+		`/home/a"b/syre`:            `"/home/a\\"b/syre"`,
+		"/home/100%/syre":           `"/home/100%%/syre"`,
+		"/home/$x/syre":             `"/home/\\$x/syre"`,
+		`/home/back\slash dir/syre`: `"/home/back\\\\slash dir/syre"`,
+	}
+	for in, want := range cases {
+		if got := desktopQuote(in); got != want {
+			t.Errorf("desktopQuote(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestICNSAndICO(t *testing.T) {
+	icns := ICNS()
+	if string(icns[:4]) != "icns" || int(binary.BigEndian.Uint32(icns[4:8])) != len(icns) {
+		t.Fatalf("icns header")
+	}
+	var types []string
+	for off := 8; off < len(icns); {
+		types = append(types, string(icns[off:off+4]))
+		n := int(binary.BigEndian.Uint32(icns[off+4 : off+8]))
+		if !bytes.HasPrefix(icns[off+8:], []byte("\x89PNG")) {
+			t.Fatalf("element %s is not a PNG", types[len(types)-1])
+		}
+		off += n
+	}
+	if len(types) != len(icnsTypes) {
+		t.Fatalf("icns elements %v", types)
+	}
+
+	ico := ICO()
+	if binary.LittleEndian.Uint16(ico[2:4]) != 1 || int(binary.LittleEndian.Uint16(ico[4:6])) != len(icoSizes) {
+		t.Fatal("ico header")
+	}
+	for i := range icoSizes {
+		e := ico[6+16*i:]
+		size, off := binary.LittleEndian.Uint32(e[8:12]), binary.LittleEndian.Uint32(e[12:16])
+		if int(off+size) > len(ico) || !bytes.HasPrefix(ico[off:], []byte("\x89PNG")) {
+			t.Fatalf("ico entry %d", i)
+		}
+	}
+}
+
+func TestOnPath(t *testing.T) {
+	if !onPath("windows", `C:\Windows;C:\Users\A\AppData\Local\Programs\Syre\`, `c:\users\a\appdata\local\programs\syre`) {
+		t.Error("windows path match")
+	}
+	if onPath("linux", "/usr/bin:/bin", "/home/a/.local/bin") {
+		t.Error("linux false match")
+	}
+}
