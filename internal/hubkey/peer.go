@@ -2,7 +2,9 @@ package hubkey
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -12,6 +14,9 @@ import (
 // `syred receive --from=<peer id>` with the same restrictions as the hub's line:
 //
 //	command="/home/me/.local/bin/syred receive --from=<A id>",no-pty,no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAA... syre-peer:<A id>@<hub id>
+//
+// A daemon whose state dir is not the default one adds `--state-dir=<dir>` (SYR-M32P9),
+// so the forced command finds that daemon's hub key, ledger and staging dir.
 //
 // The key alone moves nothing: syred receive also requires a fresh, hub-signed grant
 // (internal/transferkey).
@@ -23,29 +28,43 @@ const PeerMarkerPrefix = "syre-peer:"
 func PeerMarker(hubID, peerID string) string { return PeerMarkerPrefix + peerID + "@" + hubID }
 
 // PeerEntry is one peer daemon's line: the hub that arranged it, the sending peer's
-// worker id and daemon public key, and this machine's syred binary and OS.
+// worker id and daemon public key, and this machine's syred binary and OS. StateDir is
+// the receiving daemon's state dir when it is not the default one ("" otherwise).
 type PeerEntry struct {
 	HubID     string
 	PeerID    string
 	PublicKey string
 	Exe       string
 	GOOS      string
+	StateDir  string
 }
 
+// stateDirRe is what a state dir in a forced command may contain: no quotes, spaces or
+// shell characters, so it needs no quoting on any shell.
+var stateDirRe = regexp.MustCompile(`^[A-Za-z0-9/\\._:~+-]+$`)
+
 func (e PeerEntry) validate() error {
+	if e.StateDir != "" && !stateDirRe.MatchString(e.StateDir) {
+		return fmt.Errorf("state dir %q can't go in a forced command", e.StateDir)
+	}
 	// The attach Entry has the same rules for every shared field.
 	return Entry{HubID: e.HubID, PublicKey: e.PublicKey, Exe: e.Exe, GOOS: e.GOOS, WorkerID: e.PeerID}.validate()
 }
 
-// ReceiveCommand is the forced command of a peer line: `<exe> receive --from=<peer id>`.
-func ReceiveCommand(goos, exe, peerID string) string {
-	return quoteExe(goos, exe) + " receive --from=" + peerID
+// ReceiveCommand is the forced command of a peer line: `<exe> receive --from=<peer id>`
+// (with `--state-dir=<dir>` when stateDir is set).
+func ReceiveCommand(goos, exe, peerID, stateDir string) string {
+	cmd := quoteExe(goos, exe) + " receive --from=" + peerID
+	if stateDir != "" {
+		cmd += " --state-dir=" + stateDir
+	}
+	return cmd
 }
 
 // PeerLine renders a complete peer line.
 func PeerLine(e PeerEntry) string {
 	f := strings.Fields(e.PublicKey)
-	cmd := strings.ReplaceAll(ReceiveCommand(e.GOOS, e.Exe, strings.ToLower(e.PeerID)), `"`, `\"`)
+	cmd := strings.ReplaceAll(ReceiveCommand(e.GOOS, e.Exe, strings.ToLower(e.PeerID), e.StateDir), `"`, `\"`)
 	return `command="` + cmd + `",` + Options + " " + f[0] + " " + f[1] + " " + PeerMarker(e.HubID, strings.ToLower(e.PeerID))
 }
 
@@ -139,8 +158,8 @@ func RemovePeers(content, hubID string, drop func(peerID string) bool) (string, 
 // SyncPeers re-keys and prunes hubID's peer lines to match keys (peer id to public
 // key, the hub's current list): a line for a peer missing from keys goes, a line whose
 // key differs gets the current one. It never adds a line (lines are added on a pair's
-// first transfer). exe and goos render re-keyed lines.
-func SyncPeers(content, hubID, exe, goos string, keys map[string]string) (string, bool, error) {
+// first transfer). exe, goos and stateDir render re-keyed lines.
+func SyncPeers(content, hubID, exe, goos, stateDir string, keys map[string]string) (string, bool, error) {
 	if !ValidHubID(hubID) {
 		return content, false, errors.New("invalid hub id")
 	}
@@ -149,7 +168,7 @@ func SyncPeers(content, hubID, exe, goos string, keys map[string]string) (string
 		if sameKey(PeerKey(out, hubID, p), keys[p]) {
 			continue
 		}
-		next, err := AddPeer(out, PeerEntry{HubID: hubID, PeerID: p, PublicKey: keys[p], Exe: exe, GOOS: goos})
+		next, err := AddPeer(out, PeerEntry{HubID: hubID, PeerID: p, PublicKey: keys[p], Exe: exe, GOOS: goos, StateDir: stateDir})
 		if err != nil {
 			return content, false, err
 		}
@@ -223,9 +242,9 @@ func UninstallPeers(hubID string, drop func(string) bool) (string, bool, error) 
 }
 
 // SyncLocalPeers applies SyncPeers to this machine's file.
-func SyncLocalPeers(hubID, exe, goos string, keys map[string]string) (string, bool, error) {
+func SyncLocalPeers(hubID, exe, goos, stateDir string, keys map[string]string) (string, bool, error) {
 	return editLocal(func(old string) (string, bool, error) {
-		return SyncPeers(old, hubID, exe, goos, keys)
+		return SyncPeers(old, hubID, exe, goos, stateDir, keys)
 	})
 }
 

@@ -52,6 +52,10 @@ type Daemon struct {
 	sendMu sync.RWMutex
 	queues *connQueues // nil while disconnected
 
+	// xfer holds this daemon's transfers in flight (SYR-M32P9): prepared outbox
+	// entries, expected transfers, relay sinks and sources.
+	xfer transferExec
+
 	// lastFacts caches the most recent machine facts so a reconnect can send
 	// worker.hello immediately instead of re-running every probe first (slow on
 	// Windows, where timed-out probe processes are not killed promptly).
@@ -796,6 +800,10 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 
 		switch msgType {
 		case websocket.MessageBinary:
+			if protocol.IsTransferChunk(data) {
+				d.handleTransferChunk(data)
+				continue
+			}
 			ft, taskID, payload, decErr := protocol.DecodeFrame(data)
 			if decErr != nil {
 				d.logger.Warn("invalid binary frame from controller", "err", decErr)
@@ -907,6 +915,9 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		return
 	}
 	if d.handleChatMessage(env) {
+		return
+	}
+	if d.handleTransferMessage(daemonCtx, env) {
 		return
 	}
 	switch env.Type {

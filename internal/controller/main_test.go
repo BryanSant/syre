@@ -42,6 +42,11 @@ const fakeSSHSocketEnv = "SYRE_TEST_FAKE_SSH_SOCKET"
 // TestMain points syred state (worker ID, machine ID, status outbox) at a
 // throwaway directory so tests never write into the developer's ~/.syre.
 func TestMain(m *testing.M) {
+	// The test binary also stands in for ssh+sshd and for `syred receive` (the
+	// forced command of a peer line) in the transfer tests.
+	if code, ok := transferTestMain(); ok {
+		os.Exit(code)
+	}
 	if sock := os.Getenv(fakeSSHSocketEnv); sock != "" {
 		if err := worker.Attach(context.Background(), sock, os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)

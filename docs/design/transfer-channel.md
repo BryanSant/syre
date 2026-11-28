@@ -3,8 +3,8 @@
 Status: agreed 2026-11-28 (SYR-5H78D, under SYR-PT1ZS). Keys, peer lines and grants are
 built (SYR-DRQAZ: `internal/transferkey`, `internal/hubkey/peer.go`,
 `internal/controller/transfer_auth.go`); the encoding is built (SYR-H41JX:
-`internal/transfer/encoding`); `syred receive`, the probe and the relay are not
-(SYR-M32P9).
+`internal/transfer/encoding`); execution is built (SYR-M32P9: `syred receive`, the probe,
+path selection, the relay and audit; see Execution).
 
 ## Problem
 
@@ -137,6 +137,70 @@ installed B over, or a Tailscale/LAN address in B's facts on the same tailnet/su
 It does not probe ahead of time; the transfer's own connection is the probe, with a short
 timeout and the relay as the fallback. Results feed placement later (prefer pairs that
 connect directly).
+
+As built (SYR-M32P9): every direct attempt's outcome goes into a per-pair cache (a pair
+that connected is trusted for 10 minutes, one that did not is skipped for 2), so a pair
+that just failed goes straight to the relay. `Hub.ProbeTransfer` (and
+`POST /api/transfers/probe`) runs an explicit probe for placement: A runs the same ssh
+with a probe line instead of a grant, and B's `syred receive` answers once it has checked
+that B's identity, the hub's grant key and A's peer line are there; nothing is spent or
+staged. Machine facts carry no Tailscale/LAN address yet, so the address is the SSH target,
+else the hostname B's daemon reported, else one the caller names (`MoveRequest.DirectTarget`).
+
+## Execution (SYR-M32P9)
+
+Built in `internal/controller/transfer_exec.go` (hub), `internal/worker/transfer_exec.go`
+and `transfer_receive.go` (daemon), `internal/transfer/payload` (sender data) and
+`internal/transfer/stage` (receiver staging); the message flow is documented in
+`internal/protocol/transfer_exec.go`. Choices made where the design was silent:
+
+- **The API.** `Hub.MoveRepoState(MoveRequest)` moves a bundle (refs of a repo on A; the
+  checked-out branch by default) or a worktree tarball (A's work tree: tracked and untracked
+  files that are not ignored) to B and returns where it landed. Task migration (SYR-M7HZ5)
+  calls it; `POST /api/transfers` exposes it to operators and tooling.
+- **Prepare first.** A writes the bundle or tarball into its outbox
+  (`<state>/transfer-outbox/<move id>`) before the grant is signed, so the grant's
+  `max_bytes` is the exact decoded size and B's free-space check is exact.
+- **Paths, in order.** (1) *Shared remote* (bundles only, when B has a checkout of A's repo's
+  remote): A pushes the refs to `refs/syre/transfer/<move id>/…`, B fetches them into its
+  checkout and checks the commits, then A deletes them from the remote. It has its own grant,
+  which B verifies and spends before fetching. (2) *Direct* and (3) *relay* share one grant:
+  A tries ssh, and relays when the connection fails before B accepted the grant (a refusal
+  after acceptance, such as a stream over the cap, is final). A path can be skipped by the
+  cache (above) or limited by the caller (`MoveRequest.Paths`).
+- **Host keys.** The hub hands A the lines its own `known_hosts` has for B's address; A uses
+  them on top of its own (`UserKnownHostsFile`), with `StrictHostKeyChecking=yes`.
+- **`syred receive` framing.** stdin: one JSON line (the signed grant, or a probe), then the
+  encoded stream to EOF; stdout: one JSON line (`accepted` or `refused`), then one with the
+  receipt. It refuses unless sshd ran it as a forced command (`SSH_ORIGINAL_COMMAND` set),
+  verifies against the hub key pinned in its state dir and the key on A's peer line, checks
+  free space, then spends the grant.
+- **Peer lines name a non-default state dir** (`--state-dir=<dir>`): sshd starts `syred
+  receive` without the daemon's environment, so a daemon whose state dir is not `~/.syre`
+  (`$SYRE_STATE_DIR`, a config) says where its hub key, ledger and staging dir are. Only
+  paths needing no shell quoting are accepted.
+- **Staging and commit.** B writes `<state>/transfer-staging/<dest>.partial` (never a path
+  from the sender), verifies it, and records `<dest>.receipt.json` (encoded and decoded
+  bytes, SHA-256 of the decoded data). The hub then sends `transfer.commit` with the SHA-256
+  A computed at prepare time; B renames the data to `<state>/transfer-staging/<dest>` only if
+  it matches, and discards it otherwise. Uncommitted staging is pruned after a day, the
+  outbox after two hours. Applying the staged data to a worktree B provisions is SYR-M7HZ5.
+- **Verification.** A bundle passes `git bundle verify` and then `git bundle unbundle` into a
+  throwaway bare repository next to it (verify checks only the header and prerequisites;
+  unbundle runs index-pack over every object, and must yield a ref). A tarball is read to
+  the end and accepted only when every entry is a regular file, a directory or a symlink
+  with a clean relative name that stays inside the tree.
+- **Relay.** Chunks are binary frames `[0x10][transfer id][seq][≤256 KiB encoded bytes]`
+  (128 KiB as sent). The hub forwards a chunk only on a relay it arranged, opened by the
+  machine the grant names (it redeems the grant against that machine's registered key on
+  open), and counts the bytes; it never decodes them. Flow control: at most 16 chunks in
+  flight, B acks every 4, and a relay with no progress for 60 s fails. B feeds the chunks in
+  order to the same decoder and staging as the direct path; a gap, a reorder or a close
+  whose counts don't match fail it with `ErrCorrupt`.
+- **Audit.** Each move is one `transfer.complete` or `transfer.failed` event: the actor,
+  machines, kind, repo/dir and refs, encoding, path, encoded/decoded (and relayed) bytes,
+  duration, outcome, the refusal, and every path attempted or skipped with its reason.
+  Probes are audited as `transfer.probe`.
 
 ## Review decisions (2026-11-28)
 

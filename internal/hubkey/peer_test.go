@@ -27,6 +27,28 @@ func TestPeerLineIsRestrictedToReceive(t *testing.T) {
 	}
 }
 
+// A daemon with its own state dir names it in the forced command; re-keying keeps
+// it, and a dir that would need shell quoting is refused.
+func TestPeerLineNamesANonDefaultStateDir(t *testing.T) {
+	e := peer(idA)
+	e.StateDir = "/var/tmp/syre-m32p9/state-b"
+	l := PeerLine(e)
+	if !strings.HasPrefix(l, `command="/home/me/.local/bin/syred receive --from=`+idA+` --state-dir=/var/tmp/syre-m32p9/state-b",`) ||
+		PeerKey(l, "hub1", idA) != strings.Join(strings.Fields(peerPub)[:2], " ") {
+		t.Fatalf("line = %s", l)
+	}
+	got, changed, err := SyncPeers(l+"\n", "hub1", e.Exe, "linux", e.StateDir, map[string]string{idA: pub2})
+	if err != nil || !changed || !strings.Contains(got, "--state-dir=/var/tmp/syre-m32p9/state-b") || PeerKey(got, "hub1", idA) != strings.Join(strings.Fields(pub2)[:2], " ") {
+		t.Fatalf("sync: %v %v\n%s", changed, err, got)
+	}
+	for _, bad := range []string{"/my state", "/a;rm -rf", `/a"b`, "/a$(x)"} {
+		e.StateDir = bad
+		if _, err := AddPeer("", e); err == nil {
+			t.Fatalf("state dir %q accepted", bad)
+		}
+	}
+}
+
 func TestAddPeerReplacesItsOwnLineOnly(t *testing.T) {
 	base, _ := Add("ssh-ed25519 AAAAuser me@laptop\n", entry(idA))
 	one, err := AddPeer(base, peer(idA))
@@ -67,7 +89,7 @@ func TestSyncPeersPrunesAndRekeysButNeverAdds(t *testing.T) {
 	c, _ = AddPeer(c, peer(idB))
 	idC := "01890a5d-ac96-774b-bcce-b302099a8059"
 	// A rotated, B is gone from the fleet, C is new (no line is added for it).
-	got, changed, err := SyncPeers(c, "hub1", "/home/me/.local/bin/syred", "linux", map[string]string{idA: pub2, idC: peerPub})
+	got, changed, err := SyncPeers(c, "hub1", "/home/me/.local/bin/syred", "linux", "", map[string]string{idA: pub2, idC: peerPub})
 	if err != nil || !changed {
 		t.Fatalf("sync: %v %v", changed, err)
 	}
@@ -77,7 +99,7 @@ func TestSyncPeersPrunesAndRekeysButNeverAdds(t *testing.T) {
 	if !sameKey(PeerKey(got, "hub1", idA), pub2) {
 		t.Fatal("A not re-keyed")
 	}
-	if same, changed, _ := SyncPeers(got, "hub1", "/home/me/.local/bin/syred", "linux", map[string]string{idA: pub2}); changed || same != got {
+	if same, changed, _ := SyncPeers(got, "hub1", "/home/me/.local/bin/syred", "linux", "", map[string]string{idA: pub2}); changed || same != got {
 		t.Fatal("a second sync must be a no-op")
 	}
 }

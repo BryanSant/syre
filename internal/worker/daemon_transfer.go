@@ -68,6 +68,20 @@ func receiveExe() (string, error) {
 	return filepath.Abs(exe)
 }
 
+// receiveStateDir is the state dir peer lines name for syred receive: "" when it is
+// the home default (receive finds that itself; sshd does not pass $SYRE_STATE_DIR),
+// else this daemon's (SYR-M32P9).
+func (d *Daemon) receiveStateDir() string {
+	dir := d.stateDir()
+	if a, err := filepath.Abs(dir); err == nil {
+		dir = a
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" && dir == filepath.Join(home, ".syre") {
+		return ""
+	}
+	return dir
+}
+
 // onTransferPeers stores the hub's grant key and brings the peer lines this account
 // has for the hub in line with the fleet: re-keyed after a rotation, dropped for
 // machines no longer in it.
@@ -91,7 +105,7 @@ func (d *Daemon) onTransferPeers(p protocol.TransferPeersPayload) {
 		return
 	}
 	peerLinesMu.Lock()
-	path, changed, err := syncPeerLines(p.HubID, exe, runtime.GOOS, keys)
+	path, changed, err := syncPeerLines(p.HubID, exe, runtime.GOOS, d.receiveStateDir(), keys)
 	peerLinesMu.Unlock()
 	switch {
 	case err != nil:
@@ -121,7 +135,7 @@ func (d *Daemon) onTransferPeerAdd(p protocol.TransferPeerAddPayload) protocol.T
 		return fail(err)
 	}
 	peerLinesMu.Lock()
-	path, changed, err := installPeerLine(hubkey.PeerEntry{HubID: p.HubID, PeerID: p.Peer.WorkerID, PublicKey: norm, Exe: exe, GOOS: runtime.GOOS})
+	path, changed, err := installPeerLine(hubkey.PeerEntry{HubID: p.HubID, PeerID: p.Peer.WorkerID, PublicKey: norm, Exe: exe, GOOS: runtime.GOOS, StateDir: d.receiveStateDir()})
 	peerLinesMu.Unlock()
 	if err != nil {
 		return fail(err)

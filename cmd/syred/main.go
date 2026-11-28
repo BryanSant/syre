@@ -58,7 +58,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newDaemonMCPCmd())
 	rootCmd.AddCommand(newMCPBridgeCmd())
 	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd())
-	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd())
+	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd(), newReceiveCmd())
 	rootCmd.AddCommand(newElevatedChildCmd())
 	return rootCmd
 }

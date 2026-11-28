@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("SYRE_CHECKOUT_ROOTS", work)
 	// Daemons under test never edit the developer's authorized_keys.
 	installPeerLine = func(hubkey.PeerEntry) (string, bool, error) { return "", false, nil }
-	syncPeerLines = func(string, string, string, map[string]string) (string, bool, error) { return "", false, nil }
+	syncPeerLines = func(string, string, string, string, map[string]string) (string, bool, error) { return "", false, nil }
 	// Daemons under test report stub facts instead of probing the host.
 	collectFacts = func(context.Context) protocol.MachineFacts {
 		return protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), CollectedAt: time.Now().UTC()}

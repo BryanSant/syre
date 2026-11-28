@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -30,7 +31,7 @@ func TestHelloCarriesOnlyThePublicTransferKey(t *testing.T) {
 		adds = append(adds, e)
 		return "authorized_keys", true, nil
 	}
-	syncPeerLines = func(hubID, exe, goos string, keys map[string]string) (string, bool, error) {
+	syncPeerLines = func(hubID, exe, goos, stateDir string, keys map[string]string) (string, bool, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		syncs = append(syncs, keys)
@@ -105,5 +106,26 @@ func TestHelloCarriesOnlyThePublicTransferKey(t *testing.T) {
 	res = c.waitFor(t, 5*time.Second, "peer add refusal", func(e protocol.Envelope) bool { return e.ID == "req-2" })
 	if r, _ := protocol.DecodePayload[protocol.TransferPeerAddResult](res); r.OK {
 		t.Fatal("junk key accepted")
+	}
+}
+
+// Peer lines name the daemon's state dir unless it is the home default: sshd runs
+// syred receive without the daemon's environment ($SYRE_STATE_DIR).
+func TestReceiveStateDirInPeerLines(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	own := t.TempDir()
+	d := &Daemon{cfg: config.WorkerConfig{StateDir: own}}
+	if got := d.receiveStateDir(); got != own {
+		t.Fatalf("own state dir: %q", got)
+	}
+	d.cfg.StateDir = filepath.Join(home, ".syre")
+	if got := d.receiveStateDir(); got != "" {
+		t.Fatalf("home default: %q", got)
+	}
+	d.cfg.StateDir = ""
+	t.Setenv(StateDirEnv, own)
+	if got := d.receiveStateDir(); got != own {
+		t.Fatalf("from the environment: %q", got)
 	}
 }

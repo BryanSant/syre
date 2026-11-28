@@ -171,6 +171,9 @@ type Hub struct {
 	transferMu         sync.Mutex
 	transferSigner     ed25519.PrivateKey
 	transferSignerLoad func() ed25519.PrivateKey
+	// xfer holds transfer execution state: relay routes and the reachability cache
+	// (transfer_exec.go).
+	xfer hubTransfers
 
 	schedMu sync.Mutex
 	// reviewMu serializes review read-modify-writes (reviews.go).

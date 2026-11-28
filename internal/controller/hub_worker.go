@@ -324,6 +324,10 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 		lv.Received()
 		switch mt {
 		case websocket.MessageBinary:
+			if protocol.IsTransferChunk(data) {
+				h.onTransferChunk(connCtx, wc, data)
+				continue
+			}
 			h.handleWorkerBinary(data)
 		case websocket.MessageText:
 			env, decErr := protocol.DecodeEnvelope(data)
@@ -427,6 +431,9 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		return
 	}
 	if wc.mcp != nil && wc.mcp.Handle(env) {
+		return
+	}
+	if h.handleTransferRelay(ctx, wc, env) {
 		return
 	}
 	switch env.Type {
