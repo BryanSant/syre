@@ -11,6 +11,7 @@ import { TicketStore } from '../../core/state/ticket.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ControlLabelComponent } from '../control-label.component';
 import { ModeUiStore } from '../mode-ui.store';
+import { EntryContext, boardContext } from '../session-entry';
 import { isPhoneWidth } from '../../app.routes';
 import { ReviewPanelComponent } from './review-panel.component';
 import { AutopilotControlComponent } from './autopilot-control.component';
@@ -68,7 +69,7 @@ const LANE_KEY = 'syre.work.lanes';
         <app-icon name="plus" [size]="12" />
         New ticket
       </button>
-      <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="new-task" (click)="ui.newSession('chat')">
+      <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="new-task" (click)="ui.newSession('chat', null, newTaskContext())">
         <app-icon name="plus" [size]="12" />
         New task
       </button>
@@ -373,6 +374,11 @@ export class WorkModeComponent {
     };
     doc.addEventListener('keydown', onKey);
     inject(DestroyRef).onDestroy(() => doc.removeEventListener('keydown', onKey));
+  }
+
+  /** New task: the project the board is showing (docs/design/work-context.md). */
+  newTaskContext(): EntryContext {
+    return boardContext(this.selectedTicket());
   }
 
   countOf(c: BoardColumn): number {

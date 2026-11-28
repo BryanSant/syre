@@ -9,6 +9,8 @@ import { ALL_MACHINES, MachineTarget } from '../../shared/machines/machine-targe
 import { MachineTargetPickerComponent } from '../../shared/machines/machine-target-picker.component';
 import { compactDigest, isContainerKind } from './board-logic';
 import { Router } from '@angular/router';
+import { ModeUiStore } from '../mode-ui.store';
+import { ticketContext } from '../session-entry';
 
 const STATUSES: TicketStatus[] = ['backlog', 'ready', 'running', 'needs_you', 'review', 'done', 'failed', 'canceled'];
 
@@ -38,6 +40,12 @@ function errText(err: unknown): string {
         </button>
       </div>
       <h2 class="m-0 text-[15px] font-semibold leading-snug text-[var(--sy-text)]">{{ ticket().title }}</h2>
+      <div class="flex">
+        <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="ticket-work-on-it" (click)="workOnIt()">
+          <app-icon name="sparkle" [size]="12" />
+          Work on it
+        </button>
+      </div>
 
       <section>
         <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Body</h3>
@@ -250,6 +258,7 @@ export class TicketPanelComponent {
   private readonly fleet = inject(FleetStore);
   private readonly tickets = inject(TicketStore);
   private readonly router = inject(Router);
+  private readonly ui = inject(ModeUiStore);
 
   readonly statuses = STATUSES;
   readonly busy = signal(false);
@@ -373,6 +382,11 @@ export class TicketPanelComponent {
 
   close(): void {
     void this.router.navigate(['/work']);
+  }
+
+  /** Work on it: a New session for this ticket, its project and its repos; asks where and which agent. */
+  workOnIt(): void {
+    this.ui.newSession('chat', null, ticketContext(this.ticket(), this.repos()));
   }
 
   async toggleAcceptance(index: number, done: boolean): Promise<void> {

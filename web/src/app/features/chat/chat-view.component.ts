@@ -11,6 +11,7 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { CommanderStore, isAgentChat } from '../../core/state/commander.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ModeUiStore } from '../../modes/mode-ui.store';
+import { EntryContext, chatTerminalContext } from '../../modes/session-entry';
 import { ALL_MACHINES, MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
 import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -178,7 +179,7 @@ export function chatTitleFrom(text: string): string {
           <app-icon name="plus" [size]="13" />
           <span class="hidden sm:inline">New chat</span>
         </button>
-        <button type="button" class="sy-btn" (click)="openNewTerminal.emit()" aria-label="New terminal">
+        <button type="button" class="sy-btn" (click)="openNewTerminal.emit(terminalContext())" aria-label="New terminal" data-testid="chat-new-terminal">
           <app-icon name="shell" [size]="13" />
           <span class="hidden sm:inline">Terminal</span>
         </button>
@@ -287,7 +288,8 @@ export function chatTitleFrom(text: string): string {
   `,
 })
 export class ChatViewComponent implements OnInit {
-  readonly openNewTerminal = output<void>();
+  /** Terminal in the header: opens the New session dialog with the chat's machine and folder. */
+  readonly openNewTerminal = output<EntryContext>();
 
   readonly orch = inject(CommanderStore);
   readonly agentChat = inject(AgentChatStore);
@@ -366,6 +368,21 @@ export class ChatViewComponent implements OnInit {
     const s = this.active();
     return s ? (this.agentChat.scopes()[s.id]?.scope ?? ALL_MACHINES) : this.pendingScope();
   });
+  /** What the header's Terminal knows: the chat's machine(s) and folder (docs/design/work-context.md). */
+  terminalContext(): EntryContext {
+    const s = this.active();
+    const commander = this.isCommanderChat();
+    const workers = this.fleet.workersById();
+    return chatTerminalContext({
+      commander,
+      scope: this.scope(),
+      scopeMachineIds: s ? this.agentChat.scopes()[s.id]?.machine_ids : undefined,
+      folder: commander ? this.workFolder() : this.selection().cwd,
+      workerId: this.selection().workerId,
+      online: (id) => workers[id]?.status === 'online',
+    });
+  }
+
   /** "Suspended by you via the Syre UI" for user-caused states; empty otherwise. */
   readonly causeText = computed(() => {
     const s = this.active();

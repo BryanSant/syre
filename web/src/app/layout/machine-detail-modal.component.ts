@@ -7,6 +7,7 @@ import { FleetStore } from '../core/state/fleet.store';
 import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
+import { TerminalButtonComponent } from '../shared/terminal-button.component';
 import { ControlStore } from '../core/state/control.store';
 import { HoldsRequestsComponent } from '../features/control/holds-requests.component';
 import { YourActionsComponent } from '../features/control/your-actions.component';
@@ -21,7 +22,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
 @Component({
   selector: 'app-machine-detail-modal',
   standalone: true,
-  imports: [IconComponent, ModalDialogComponent, TooltipDirective, HoldsRequestsComponent, YourActionsComponent, MachineCredentialComponent, MachineResourcesComponent, LabelChipsComponent, MachinePolicyEditorComponent],
+  imports: [IconComponent, ModalDialogComponent, TooltipDirective, TerminalButtonComponent, HoldsRequestsComponent, YourActionsComponent, MachineCredentialComponent, MachineResourcesComponent, LabelChipsComponent, MachinePolicyEditorComponent],
   template: `
     <app-modal-dialog labelledBy="machine-detail-title" panelClass="w-full max-w-[580px] rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 space-y-5 max-h-[88vh] overflow-y-auto" (close)="close.emit()">
       <!-- Header -->
@@ -576,14 +577,12 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
 
           <div class="flex items-center gap-2">
             @if (worker().status === 'online') {
-              <button
-                type="button"
-                (click)="startTerminal.emit(worker())"
-                class="sy-btn sy-btn-sm sy-btn-soft"
-              >
-                <app-icon name="shell" [size]="12" />
-                <span>Terminal</span>
-              </button>
+              <sy-terminal-button
+                data-testid="machine-terminal"
+                placement="top-end"
+                (shell)="startTerminal.emit(worker())"
+                (ask)="startTerminalIn.emit(worker())"
+              />
               <button
                 type="button"
                 (click)="startChat.emit(worker())"
@@ -612,7 +611,10 @@ export class MachineDetailModalComponent {
   readonly close = output<void>();
   readonly removed = output<string>();
   readonly startChat = output<Worker>();
+  /** Terminal: a shell in the home folder on this machine, at once. */
   readonly startTerminal = output<Worker>();
+  /** ⌥-click Terminal, or Terminal in a project…: the New session dialog on this machine. */
+  readonly startTerminalIn = output<Worker>();
 
   private readonly api = inject(ApiClientService);
 

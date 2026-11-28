@@ -25,6 +25,7 @@ import { DevicesDialogComponent } from '../features/auth/devices-dialog.componen
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { IconComponent } from '../shared/icon.component';
 import { ModeUiStore } from './mode-ui.store';
+import { machineContext, repoContext } from './session-entry';
 
 /**
  * Everything authenticated: starts the live connection and the
@@ -80,12 +81,13 @@ import { ModeUiStore } from './mode-ui.store';
         [worker]="w"
         (close)="ui.inspectedWorkerId.set(null)"
         (removed)="ui.inspectedWorkerId.set(null)"
-        (startChat)="ui.inspectedWorkerId.set(null); ui.newSession('chat', $event)"
-        (startTerminal)="ui.inspectedWorkerId.set(null); ui.newSession('terminal', $event)"
+        (startChat)="ui.inspectedWorkerId.set(null); ui.newSession('chat', $event, machineContext($event))"
+        (startTerminal)="ui.inspectedWorkerId.set(null); ui.terminal(null, $event)"
+        (startTerminalIn)="ui.inspectedWorkerId.set(null); ui.newSession('terminal', $event, machineContext($event))"
       />
     }
     @if (ui.projectsOpen()) {
-      <sy-projects-dialog (close)="ui.projectsOpen.set(false)" (chat)="ui.projectsOpen.set(false); ui.sessionRequest.set({ kind: 'chat', worker: null, repo: $event.repo })" />
+      <sy-projects-dialog (close)="ui.projectsOpen.set(false)" (chat)="ui.projectsOpen.set(false); ui.newSession('chat', null, repoContext($event.repo))" />
     }
     @if (ui.auditOpen()) {
       <app-modal-dialog label="Audit log" panelClass="w-full max-w-3xl h-[min(760px,88vh)] flex flex-col rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] overflow-hidden" (close)="ui.auditOpen.set(false)">
@@ -106,6 +108,8 @@ import { ModeUiStore } from './mode-ui.store';
 })
 export class WorkspaceRootComponent implements OnInit, OnDestroy {
   readonly ui = inject(ModeUiStore);
+  readonly machineContext = machineContext;
+  readonly repoContext = repoContext;
   readonly fleet = inject(FleetStore);
   private readonly tickets = inject(TicketStore);
   readonly setup = inject(SetupStore);

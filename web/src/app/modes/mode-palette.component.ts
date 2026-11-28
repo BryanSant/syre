@@ -6,7 +6,9 @@ import { WorkStore } from '../core/state/work.store';
 import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { MODES } from '../app.routes';
+import { TicketStore } from '../core/state/ticket.store';
 import { ModeUiStore } from './mode-ui.store';
+import { EntryContext, viewContext, wantsDialog } from './session-entry';
 
 interface Item {
   id: string;
@@ -16,6 +18,8 @@ interface Item {
   icon: string;
   keys?: string;
   run: () => void;
+  /** What ⌥↵ or ⌥-click runs instead (Terminal: the New session dialog). */
+  alt?: () => void;
 }
 
 /** ⌘K: jump to a mode, a session, a machine, or run an action. */
@@ -63,7 +67,7 @@ interface Item {
             class="w-full flex items-center gap-2.5 rounded-[var(--sy-radius-md)] px-2.5 py-2 text-left"
             [class.bg-[var(--sy-raised-strong)]]="active() === i"
             (mouseenter)="active.set(i)"
-            (click)="run(it)"
+            (click)="run(it, $event)"
           >
             <app-icon [name]="it.icon" [size]="14" />
             <span class="truncate text-[var(--sy-text)]">{{ it.label }}</span>
@@ -87,6 +91,7 @@ export class ModePaletteComponent {
   private readonly work = inject(WorkStore);
   private readonly fleet = inject(FleetStore);
   private readonly needsYou = inject(NeedsYouStore);
+  private readonly tickets = inject(TicketStore);
 
   readonly query = signal('');
   readonly active = signal(0);
@@ -116,8 +121,13 @@ export class ModePaletteComponent {
     }
     const act = (id: string, label: string, icon: string, run: () => void): Item => ({ id, group: 'Actions', label, icon, run });
     out.push(
-      act('new-chat', 'New agent chat…', 'plus', () => this.ui.newSession('chat')),
-      act('new-term', 'New terminal…', 'shell', () => this.ui.newSession('terminal')),
+      act('new-chat', 'New agent chat…', 'plus', () => this.ui.newSession('chat', null, this.viewContext())),
+      {
+        ...act('new-term', 'New terminal', 'shell', () => this.ui.terminal(null, null, this.viewContext())),
+        sub: 'Shell in the home folder · ⌥↵ to pick a project',
+        alt: () => this.ui.newSession('terminal', null, this.viewContext()),
+      },
+      act('new-term-project', 'Terminal in a project…', 'project', () => this.ui.newSession('terminal', null, this.viewContext())),
       act('questions', 'Open all questions', 'question', () => this.needsYou.open()),
       act('add-machine', 'Add a machine…', 'server', () => this.ui.openMachines('add')),
       act('machines', 'Machines…', 'server', () => this.ui.openMachines()),
@@ -169,14 +179,24 @@ export class ModePaletteComponent {
       case 'Enter': {
         ev.preventDefault();
         const it = this.items()[this.active()];
-        if (it) this.run(it);
+        if (it) this.run(it, ev);
         break;
       }
     }
   }
 
-  run(it: Item): void {
+  run(it: Item, ev?: { altKey?: boolean }): void {
     this.close.emit();
-    it.run();
+    if (it.alt && wantsDialog(ev)) it.alt();
+    else it.run();
+  }
+
+  /** What the current view says about new work: its ticket on Work, its machine on Fleet. */
+  viewContext(): EntryContext {
+    return viewContext(this.router.url, {
+      ticketBySid: (sid) => this.tickets.bySid(sid),
+      workerBySid: (sid) => this.fleet.workers().find((w) => w.sid === sid || w.id === sid),
+      inspectedWorkerId: this.ui.inspectedWorkerId(),
+    });
   }
 }

@@ -105,9 +105,14 @@ export const COMMANDER = 'commander';
                 <app-icon name="sparkle" [size]="14" />
                 <span class="sy-menu-label">New agent chat…</span>
               </button>
-              <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="ui.newSession('terminal')">
+              <button type="button" role="menuitem" class="sy-menu-item items-center" data-testid="command-new-terminal" (click)="ui.terminal($event)">
                 <app-icon name="shell" [size]="14" />
-                <span class="sy-menu-label">New terminal…</span>
+                <span class="sy-menu-label">New terminal</span>
+              </button>
+              <button type="button" role="menuitem" class="sy-menu-item items-center" data-testid="command-terminal-in-project" (click)="ui.newSession('terminal')">
+                <app-icon name="project" [size]="14" />
+                <span class="sy-menu-label">Terminal in a project…</span>
+                <span class="sy-kbd ml-auto" aria-hidden="true">⌥</span>
               </button>
             </sy-popover>
           </div>
@@ -119,7 +124,7 @@ export const COMMANDER = 'commander';
             @if (showWelcome()) {
               <sy-first-run (start)="startChatting($event)" />
             } @else {
-              <app-chat-view (openNewTerminal)="ui.newSession('terminal')" />
+              <app-chat-view (openNewTerminal)="ui.newSession('terminal', null, $event)" />
             }
           </div>
           @if (activeItem(); as it) {

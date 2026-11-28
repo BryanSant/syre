@@ -7,6 +7,7 @@ import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent } from '../../shared/activity-spinner.component';
 import { IconComponent } from '../../shared/icon.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
+import { TerminalButtonComponent } from '../../shared/terminal-button.component';
 import { SpinnerLegendComponent } from '../../shared/spinner-legend.component';
 import { SPINNER_LABEL_COLORS, SPINNER_WORDS } from '../../shared/spinner-logic';
 import { ModeUiStore } from '../mode-ui.store';
@@ -24,7 +25,7 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
   selector: 'sy-live-work',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, SpinnerLegendComponent],
+  imports: [NgTemplateOutlet, TooltipDirective, TerminalButtonComponent, IconComponent, ActivitySpinnerComponent, SpinnerLegendComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
@@ -43,7 +44,7 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
       </p>
       <div class="px-3 pt-2 flex flex-wrap gap-1.5">
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="ui.newSession('chat')"><app-icon name="plus" [size]="12" />Agent chat</button>
-        <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="ui.newSession('terminal')"><app-icon name="shell" [size]="12" />Terminal</button>
+        <sy-terminal-button data-testid="live-work-terminal" (shell)="ui.terminal()" (ask)="ui.newSession('terminal')" />
       </div>
     } @else {
       <nav class="flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-live-work-heading" data-testid="live-work">
