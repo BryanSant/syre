@@ -50,6 +50,23 @@ The claude/codex/grok/cursor logged-out `-p` probes failed authentication before
 5. **Plan usage headless**: available for Claude (OAuth usage endpoint, undocumented/internal), Codex (app-server `account/rateLimits/read`, a supported protocol) and Copilot (cached `copilot_internal/user`-style response on disk; the endpoint name is inferred, not confirmed in the binary). Grok shows plan usage only in the TUI. Cursor and agy have internal RPCs only (Connect/gRPC-ish, undocumented).
 7. claude2's setup-token: `loginExpiresAt:null`. `claude auth status` cannot show expiry for it; a revoked token only surfaces at call time.
 
+### MCP tool-call timeout per session
+
+`ask_user` blocks until the user answers, so each agent's MCP client must wait longer than the hub (30 min by default; Syre hands agents 40 min as `tool_timeout_seconds`). Where an agent's limit can't be raised from the session, the hub returns "still open" just before that limit and delivers the answer later in a `[Syre] note` (`agentMCPCallLimits` in `internal/controller/questions.go`).
+
+| Agent | Per-session setting | Default limit | What Syre does |
+|---|---|---|---|
+| claude | `MCP_TOOL_TIMEOUT` env (ms) and the per-server `timeout` (ms) in `--mcp-config` | 60 s with no response bytes | Sets both |
+| codex | `mcp_servers.<name>.tool_timeout_sec` in the thread config | 60 s | Sets it |
+| copilot 1.0.117 | `timeout` (ms) on a server passed with `--additional-mcp-config <json or @file>`. Servers from ACP `session/new` ignore extra fields (`timeout`, `_meta`) | about 180 s for ACP `session/new` servers | Passes its servers in a private `@file` with `timeout`, and none in `session/new` |
+| grok 1.0.92 | None. `tool_timeout_sec` works only in config files (`$GROK_HOME/config.toml`, or a project's `.grok/config.toml` once the folder is trusted). `GROK_CONFIG`/`GROK_CONFIG_PATH` can't set `mcp_servers`, ACP `session/new` entries ignore `toolTimeoutMs` (top level or `_meta`), and a timeout-only config entry doesn't merge into an ACP-supplied server of the same name | 6000 s (documented), so no limit is needed | Nothing |
+| cursor-agent | None | 60 s (fixed in its MCP SDK) | Note fallback at 55 s |
+| agy | None from the session (user config only) | 180 s | Note fallback at 170 s |
+
+How copilot and grok were checked (2026-11-28) with a tiny Streamable-HTTP MCP server whose `wait` tool sleeps N seconds, driven over ACP:
+- **copilot.** In `session/new`, a 75 s call completed but a 1900 s call was cancelled at 180 s (`notifications/cancelled` "request timeout", and the agent saw `MCP error -32001: Request timed out`). Adding `"timeout":20000` to the ACP entry changed nothing (a 40 s call completed). With `--additional-mcp-config`, `"timeout":20000` cut a 40 s call at 20 s, `300000` let a 240 s call complete, and `2400000` let a 1900 s call complete. Headers were passed as given.
+- **grok.** It ran out of balance (HTTP 402), so the model was replaced by a fake OpenAI Chat Completions endpoint, set up as a custom model in a scratch `GROK_HOME`, that answers with a `use_tool` call to `slow__wait`. With `tool_timeout_sec = 3` in that `config.toml`, a 10 s call failed with "MCP tool 'wait' timed out after 3 seconds". None of the per-session routes above changed a 10 s call. An ACP-supplied server's 2460 s call (41 min) completed.
+
 ---
 
 ## 1. claude (primary)
@@ -195,6 +212,7 @@ GROK_HOME=<empty> grok -p "…" --output-format json →
 - streaming-json events: `{"type":"text","data":…}`, `{"type":"thought","data":…}`, `{"type":"end","stopReason":"EndTurn","sessionId":…,"requestId":…}`, `{"type":"error","message":…}`. `json` gives a single `{text, stopReason, sessionId, requestId}`. There is also `streaming-messages-json`.
 - ACP: `grok agent stdio` (JSON-RPC, ACP; extension methods `x.ai/auth/info`, `x.ai/auth/check_subscription`, …). Also `agent serve`/`headless` (WebSocket).
 - MCP: there is no per-run flag. Use `[mcp_servers.<name>]` in `$GROK_HOME/config.toml`, `grok mcp add`, or a project `.mcp.json` (Claude-compatible). It also reads `~/.claude.json` MCP servers. Per run: a temporary `GROK_HOME`, or `.mcp.json` in the cwd.
+- MCP tool-call timeout: `tool_timeout_sec` (default 6000 s) and `tool_timeouts` per tool, in config files only. No per-session route was found (verified 2026-11-28); see [the per-session timeout table](#mcp-tool-call-timeout-per-session).
 
 **Session store (1.0.92, used by observed sessions).** Documented in `~/.grok/docs/user-guide/17-sessions.md`.
 - `$GROK_HOME/sessions/<url-encoded cwd>/<session id>/` (a `.cwd` file names the cwd when the encoded name is too long).
@@ -297,6 +315,8 @@ logged-out -p: "Error: Authentication required. Please run 'agent login' first, 
 **Multi-account.** `COPILOT_HOME` (config/state); several accounts per home via `/user`; per process `COPILOT_GITHUB_TOKEN`. `COPILOT_GH_HOST`/`GH_HOST` for GHE.
 
 **Headless.** `copilot -p "<prompt>" --output-format json [-s] [--stream on|off] [--model m] [--reasoning-effort l] [--allow-all-tools|--allow-tool …] [--additional-mcp-config @file.json] [--session-id uuid|--resume id] [--usage-output-file f] [--no-custom-instructions] [--disable-builtin-mcps]`. JSONL events have the shape `{type, data, id, timestamp, parentId, ephemeral?}`: `session.start`, `session.mcp_server_status_changed`, `session.model_change`, `session.auto_mode_resolved`, `user.message`, `assistant.turn_start`, `assistant.message`, `assistant.turn_end`, `session.usage_record`, `session.usage_checkpoint`, `session.shutdown`. `--acp` = ACP server.
+
+**MCP tool-call timeout (1.0.117, verified 2026-11-28).** See [the per-session timeout table](#mcp-tool-call-timeout-per-session). In short: servers passed in ACP `session/new` get a fixed timeout of about 180 s; servers passed with `--additional-mcp-config` honour their `timeout` field (milliseconds), so Syre passes its servers that way.
 
 **Session store (1.0.114, used by observed sessions).** `$COPILOT_HOME/session-state/<session id>/`:
 - `events.jsonl` has one event per line: `{type, data, id, timestamp, parentId}`.
