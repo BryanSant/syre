@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -89,6 +90,52 @@ type linuxSess struct {
 	peak   uint64 // highest memory.peak / memory.current seen
 	nice   int
 	tree   *procTree // descendants, for when there is no scope (tree_unix.go)
+
+	// ctr is the session's container when it runs outside the scope (Docker, whose
+	// daemon owns the container's cgroup, or Podman without a scope): its cgroup is
+	// looked up from the container's init process and joins the session's members,
+	// memory, freeze and kill.
+	ctr      *ContainerRef
+	ctrCG    string
+	ctrTried time.Time
+}
+
+// ctrRetry spaces lookups of a container's cgroup that found nothing yet (still pulling
+// or starting).
+const ctrRetry = 2 * time.Second
+
+// ctrCgroup is the cgroupfs path of a container outside the session's scope ("" none
+// or not running yet).
+func (ls *linuxSess) ctrCgroup() string {
+	if ls == nil || ls.ctr == nil {
+		return ""
+	}
+	ls.mu.Lock()
+	if ls.ctrCG != "" || time.Since(ls.ctrTried) < ctrRetry {
+		cg := ls.ctrCG
+		ls.mu.Unlock()
+		return cg
+	}
+	ls.ctrTried = time.Now()
+	ref := ls.ctr
+	ls.mu.Unlock()
+	pid := containerPID(ref)
+	if pid <= 0 {
+		return ""
+	}
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	if err != nil {
+		return ""
+	}
+	path := cgroupV2Path(raw)
+	if path == "" || path == "/" {
+		return ""
+	}
+	cg := filepath.Join(cgroupRoot, path)
+	ls.mu.Lock()
+	ls.ctrCG = cg
+	ls.mu.Unlock()
+	return cg
 }
 
 func (ls *linuxSess) procTree() *procTree {
@@ -246,14 +293,35 @@ func (p *linuxPlat) wrap(l *Launch, m Mode) {
 		return
 	}
 	unit := p.unitName(l.spec.Kind)
-	args := []string{"--user", "--scope", "--quiet", "--collect", "--slice=" + workerSlice, "--unit=" + unit, "--", bin}
 	l.Binary = p.runPath
-	l.Args = append(args, l.Args...)
+	l.Args = scopeArgs(unit, bin, l.Args, l.spec.Container)
 	l.unit = unit
+	l.inScope = podmanInScope(l.spec.Container, l.Args)
+}
+
+// scopeArgs is the systemd-run argv that runs bin args in unit. A Podman container
+// (args "run ...") is started with --cgroups=split in a delegated scope: Podman then
+// puts the container and its monitor in sub-cgroups of the scope, so the scope's cgroup
+// is the whole container, one session for the watchdog's memory, freeze and kill.
+func scopeArgs(unit, bin string, args []string, c *ContainerRef) []string {
+	out := []string{"--user", "--scope", "--quiet", "--collect", "--slice=" + workerSlice, "--unit=" + unit}
+	if c != nil && c.Runtime == "podman" && len(args) > 0 && args[0] == "run" {
+		out = append(out, "--property=Delegate=yes", "--", bin, "run", "--cgroups=split")
+		return append(out, args[1:]...)
+	}
+	out = append(out, "--", bin)
+	return append(out, args...)
+}
+
+func podmanInScope(c *ContainerRef, scopeArgv []string) bool {
+	return c != nil && c.Runtime == "podman" && slices.Contains(scopeArgv, "--cgroups=split")
 }
 
 func (p *linuxPlat) attach(s *Session, m Mode) {
 	ls := &linuxSess{nice: workerNice, tree: newProcTree(s.pid)}
+	if s.spec.Container != nil && !s.inScope {
+		ls.ctr = s.spec.Container
+	}
 	s.plat = ls
 	if m == ModePassthrough {
 		return
@@ -275,7 +343,7 @@ func (p *linuxPlat) discoverCgroup(s *Session, ls *linuxSess) {
 		if err != nil {
 			return // already gone
 		}
-		if path := cgroupV2Path(raw); strings.HasSuffix(path, "/"+s.unit) {
+		if path, ok := scopePath(cgroupV2Path(raw), s.unit); ok {
 			abs := filepath.Join(cgroupRoot, path)
 			ls.mu.Lock()
 			ls.cgroup = abs
@@ -287,6 +355,18 @@ func (p *linuxPlat) discoverCgroup(s *Session, ls *linuxSess) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// scopePath is unit's cgroup given a process's cgroup path: the path itself, or its
+// ancestor named unit (Podman moves itself into <scope>/runtime with --cgroups=split).
+func scopePath(path, unit string) (string, bool) {
+	if strings.HasSuffix(path, "/"+unit) {
+		return path, true
+	}
+	if i := strings.Index(path, "/"+unit+"/"); i >= 0 {
+		return path[:i+1+len(unit)], true
+	}
+	return "", false
 }
 
 // cgroupV2Path returns the unified-hierarchy path from /proc/<pid>/cgroup ("0::/x").
@@ -386,12 +466,17 @@ func (ls *linuxSess) path() string {
 
 func (p *linuxPlat) members(s *Session) []int {
 	ls := sessOf(s)
+	var out []int
 	if cg := ls.path(); cg != "" {
-		if pids := cgroupPIDs(cg); len(pids) > 0 {
-			return pids
-		}
+		out = cgroupPIDs(cg)
 	}
-	return ls.procTree().members(true)
+	if len(out) == 0 {
+		out = ls.procTree().members(true)
+	}
+	if cg := ls.ctrCgroup(); cg != "" {
+		out = append(out, cgroupPIDs(cg)...)
+	}
+	return out
 }
 
 // cgroupPIDs reads cgroup.procs of dir and every cgroup below it.
@@ -421,6 +506,11 @@ func sessOf(s *Session) *linuxSess {
 }
 
 func (p *linuxPlat) freeze(s *Session) error {
+	if ls := sessOf(s); ls != nil && ls.ctr != nil {
+		if cg := ls.ctrCgroup(); cg == "" || os.WriteFile(filepath.Join(cg, "cgroup.freeze"), []byte("1"), 0) != nil {
+			_, _ = runtimeCmd(ls.ctr, "pause", ls.ctr.Name) // a root daemon's cgroup is not ours to write
+		}
+	}
 	if cg := sessOf(s).path(); cg != "" {
 		if err := os.WriteFile(filepath.Join(cg, "cgroup.freeze"), []byte("1"), 0); err == nil {
 			return nil
@@ -433,6 +523,11 @@ func (p *linuxPlat) freeze(s *Session) error {
 }
 
 func (p *linuxPlat) kill(s *Session) error {
+	if ls := sessOf(s); ls != nil && ls.ctr != nil {
+		if cg := ls.ctrCgroup(); cg == "" || os.WriteFile(filepath.Join(cg, "cgroup.kill"), []byte("1"), 0) != nil {
+			_, _ = runtimeCmd(ls.ctr, "kill", ls.ctr.Name)
+		}
+	}
 	var cgErr error = errors.New("no cgroup")
 	if cg := sessOf(s).path(); cg != "" {
 		cgErr = os.WriteFile(filepath.Join(cg, "cgroup.kill"), []byte("1"), 0)
@@ -461,16 +556,20 @@ func signalGroup(pid int, sig syscall.Signal) error {
 
 func (p *linuxPlat) rss(s *Session) uint64 {
 	ls := sessOf(s)
+	extra := uint64(0)
+	if cg := ls.ctrCgroup(); cg != "" {
+		extra, _ = readUintFile(filepath.Join(cg, "memory.current"))
+	}
 	if cg := ls.path(); cg != "" {
 		if v, ok := readUintFile(filepath.Join(cg, "memory.current")); ok {
-			ls.notePeak(v)
-			return v
+			ls.notePeak(v + extra)
+			return v + extra
 		}
 	}
 	if pids := ls.procTree().members(true); len(pids) > 0 {
-		return pidsRSS(pids)
+		return pidsRSS(pids) + extra
 	}
-	return 0
+	return extra
 }
 
 func (p *linuxPlat) peak(s *Session) uint64 {

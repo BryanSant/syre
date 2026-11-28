@@ -142,8 +142,13 @@ type Project struct {
 	DeliveryMode    string         `json:"delivery_mode,omitempty"`
 	MergeStyle      string         `json:"merge_style,omitempty"`
 	// MaxConcurrent caps the project's tasks and ticket runs at once (0 = no cap; SYR-WZGZ6).
-	MaxConcurrent int       `json:"max_concurrent,omitzero"`
-	CreatedAt     time.Time `json:"created_at"`
+	MaxConcurrent int `json:"max_concurrent,omitzero"`
+	// ContainerImage / Containerfile opt the project into hermetic_container: its
+	// sessions run in this image (a reference), or in one built from this Containerfile
+	// (a path in the repo), with the host's agent and login mounted in (SYR-4HJ5Q).
+	ContainerImage string    `json:"container_image,omitempty"`
+	Containerfile  string    `json:"containerfile,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // Repo is a per-project repository registry entry keyed by RemoteURL (docs/design/work.md).

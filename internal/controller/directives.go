@@ -458,6 +458,11 @@ func (h *Hub) prepareDirective(ctx context.Context, in DirectiveInput) (store.Di
 	if kind == store.DirectiveProviderDisable && params.Fallback != "" && params.Scope == store.DirectiveScopeAgent && strings.EqualFold(params.Fallback, target) {
 		return store.Directive{}, errors.New("fallback must be a different agent")
 	}
+	if kind == store.DirectiveMachineGuardrails && params.Guardrails == guardrailHermetic {
+		if err := h.hermeticSupported(ctx, target); err != nil {
+			return store.Directive{}, err
+		}
+	}
 	return store.Directive{
 		Kind:   kind,
 		Target: target,
@@ -484,8 +489,8 @@ func normalizeDirectiveParams(kind string, p store.DirectiveParams) (store.Direc
 		return store.DirectiveParams{SuspendRunning: p.SuspendRunning}, nil
 	case store.DirectiveMachineGuardrails:
 		m := strings.ToLower(strings.TrimSpace(p.Guardrails))
-		if guardrailStrictness(m) < 0 {
-			return store.DirectiveParams{}, errors.New("machine.guardrails requires guardrails: passthrough, adaptive or adaptive_strict")
+		if guardrailStrictness(m) < 0 && m != guardrailHermetic {
+			return store.DirectiveParams{}, errors.New("machine.guardrails requires guardrails: passthrough, adaptive, adaptive_strict or hermetic_container")
 		}
 		return store.DirectiveParams{Guardrails: m}, nil
 	case store.DirectiveProviderDisable:
@@ -508,8 +513,34 @@ func normalizeDirectiveParams(kind string, p store.DirectiveParams) (store.Direc
 	}
 }
 
+// guardrailHermetic runs the machine's sessions in containers (SYR-4HJ5Q). It is not on
+// the strictness scale: switching to or from it changes where work runs.
+const guardrailHermetic = "hermetic_container"
+
+// hermeticSupported refuses hermetic_container on a machine that can't run it, saying
+// why: Linux only (on macOS the agents' logins live in the keychain), a container
+// runtime installed, and an image to run (the machine's own; a project's comes per
+// session, so a machine without one runs only projects that name theirs).
+func (h *Hub) hermeticSupported(ctx context.Context, workerID string) error {
+	w, err := h.store.GetWorker(ctx, workerID)
+	if err != nil {
+		return err
+	}
+	switch osName := normalizeOSName(w.OS); osName {
+	case "linux":
+	case "darwin":
+		return fmt.Errorf("hermetic_container is not available on %s: it runs on Linux only, and on macOS the agents keep their logins in the keychain, which a container cannot read", w.Name)
+	default:
+		return fmt.Errorf("hermetic_container is not available on %s: it runs on Linux only (rootless Podman, else Docker), and this machine runs %s", w.Name, osName)
+	}
+	if f := decodeWorkerFacts(w.FactsJSON); f != nil && len(f.ContainerRuntimes) == 0 {
+		return fmt.Errorf("hermetic_container is not available on %s: no container runtime was found there; install Podman (rootless) or Docker first", w.Name)
+	}
+	return nil
+}
+
 // guardrailStrictness orders guardrail modes (passthrough < adaptive <
-// adaptive_strict); -1 for anything else.
+// adaptive_strict); -1 for anything else (hermetic_container included).
 func guardrailStrictness(m string) int {
 	switch m {
 	case "passthrough":

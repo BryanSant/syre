@@ -55,7 +55,10 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 	if spec.Binary == "" {
 		return nil, &NotInstalledError{Binary: "(empty)"}
 	}
-	cmd, launch := guardedCommand(spec.Guard, spec.Binary, spec.Args)
+	cmd, launch, err := guardedCommand(spec.Guard, spec.Binary, spec.Args, spec.Dir, envPairs(spec.Env))
+	if err != nil {
+		return nil, err
+	}
 	cmd.Dir = spec.Dir
 	cmd.Env = MergeEnv(os.Environ(), spec.Env)
 	setProcGroup(cmd)
@@ -181,6 +184,11 @@ func isNotFound(err error) bool {
 
 // MergeEnv applies overrides (KEY=VALUE) on top of base, replacing existing keys.
 // On Windows keys compare case-insensitively.
+// envPairs flattens env overrides to KEY=VALUE, sorted.
+func envPairs(env map[string]string) []string {
+	return EnvList(Account{Env: env})
+}
+
 func MergeEnv(base []string, overrides map[string]string) []string {
 	if len(overrides) == 0 {
 		return base

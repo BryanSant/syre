@@ -95,8 +95,14 @@ type WorkerConfig struct {
 	MaxConcurrent    int               `yaml:"max_concurrent"`
 	EnableMockDriver bool              `yaml:"enable_mock_driver"`
 	// Guardrails is the machine's guardrail mode: auto (default; from the environment),
-	// passthrough, adaptive or adaptive_strict. See docs/design/guardrails.md.
+	// passthrough, adaptive, adaptive_strict or hermetic_container. See
+	// docs/design/guardrails.md.
 	Guardrails string `yaml:"guardrails,omitempty"`
+	// ContainerImage / Containerfile are the machine's image for hermetic_container
+	// sessions of projects that name none: an image reference, or a Containerfile path
+	// relative to the session's repo (SYR-4HJ5Q). A project's own image wins.
+	ContainerImage string `yaml:"container_image,omitempty"`
+	Containerfile  string `yaml:"containerfile,omitempty"`
 	// Accounts are extra agent accounts (e.g. a second subscription of the same CLI) on
 	// top of each installed CLI's default account. See docs/design/agent-chat.md.
 	Accounts []AgentAccountConfig `yaml:"accounts"`

@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
+	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
@@ -541,9 +542,33 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	if req.TicketSID != "" {
 		gspec.Priority, gspec.Headless = guard.PriorityTicket, true
 	}
+	// hermetic_container: the project (or the machine's guardrail mode) names an image,
+	// so the agent runs in a container built from it (SYR-4HJ5Q). Otherwise nothing
+	// changes.
+	binary, args := spec.Binary, spec.Args
+	roots := make([]string, 0, len(taskWorktrees))
+	for _, wt := range taskWorktrees {
+		roots = append(roots, wt.WorktreePath)
+	}
+	cl, cerr := container.Default().Prepare(taskCtx, container.Request{
+		Spec: req.Container, Agent: req.Agent, Owner: req.TaskID, Kind: "task",
+		Binary: spec.Binary, Args: spec.Args, Dir: effectiveDir, Roots: roots, Env: env, TTY: true,
+	})
+	if cerr != nil {
+		cancel()
+		deadline.stop()
+		undoWorktree()
+		r.failTask(req.TaskID, effectiveDir, cerr.Error())
+		return cerr
+	}
+	if cl != nil {
+		binary, args = cl.Binary, cl.Args
+		gspec.Container = cl.Ref
+		r.logger.Info("task runs in a container", "task_id", req.TaskID, "image", cl.Image, "container", cl.Ref.Name, "runtime", cl.Ref.Runtime)
+	}
 	proc, err := StartPty(taskCtx, PtyStartOptions{
-		Binary: spec.Binary,
-		Args:   spec.Args,
+		Binary: binary,
+		Args:   args,
 		Dir:    effectiveDir,
 		Env:    env,
 		Cols:   req.Cols,

@@ -87,7 +87,14 @@ func RunVerify(ctx context.Context, dir, cmdStr string, timeout time.Duration) V
 	defer cancel()
 
 	bin, args := verifyShellCommand(defaultVerifyShellEnv(), cmdStr)
-	cmd, launch := guardedCommand(guardFrom(ctx), bin, args)
+	cmd, launch, err := guardedCommand(guardFrom(ctx), bin, args, dir, nil)
+	if err != nil {
+		msg := fmt.Sprintf("verify command failed to start: %v\n", err)
+		return VerifyResult{
+			Verify: &protocol.DigestVerify{Cmd: cmdStr, Exit: -1},
+			Output: []byte(msg),
+		}
+	}
 	cmd.Dir = dir
 	cmd.Env = os.Environ()
 	setProcGroup(cmd)

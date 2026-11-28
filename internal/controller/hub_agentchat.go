@@ -847,6 +847,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		workerPermMode = w.PermissionMode
 	}
 	if cs.TicketID != "" && cs.QuestionID == "" {
+		open.Container = h.ticketContainerSpec(ctx, cs.TicketID)
 		open.TicketSID, open.Bindings = h.ticketChatBindings(ctx, cs.TicketID, cs.WorkerID)
 		open.Verifies = h.ticketVerifies(ctx, cs.TicketID)
 		open.VerifyTimeoutSeconds = int(h.verifyTimeout(ctx) / time.Second)

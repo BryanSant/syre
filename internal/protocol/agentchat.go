@@ -76,6 +76,9 @@ type AgentChatOpen struct {
 	// automatically approve permission requests whose targets stay inside the ticket
 	// workdir and are not obviously destructive, escalating everything else to needs_you.
 	AutoApproveWorkdir bool `json:"auto_approve_workdir,omitzero"`
+	// Container opts the chat's engine into hermetic_container: the ticket's project
+	// names an image or Containerfile (SYR-4HJ5Q).
+	Container *ContainerSpec `json:"container,omitzero"`
 	// EngineWorktrees is filled by syred after provisioning, for in-process engines.
 	// The hub does not send it.
 	EngineWorktrees []TaskWorktree `json:"-"`

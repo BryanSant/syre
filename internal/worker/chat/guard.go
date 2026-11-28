@@ -6,6 +6,7 @@ import (
 	"os/exec"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/guard"
 )
 
@@ -18,12 +19,16 @@ type GuardSpec struct {
 	Kind     string // "chat" or "verify"
 	Priority guard.Priority
 	Headless bool
+	// Agent and Container: the chat's project names a container image
+	// (hermetic_container, SYR-4HJ5Q), or the machine's guardrail mode does.
+	Agent     string
+	Container *protocol.ContainerSpec
 }
 
 // chatGuard is the guard spec for a chat's engine: ticket runs are shed before a
 // person's own chat.
 func chatGuard(opts protocol.AgentChatOpen) *GuardSpec {
-	g := &GuardSpec{Owner: opts.ChatID, Kind: "chat", Priority: guard.PriorityInteractive}
+	g := &GuardSpec{Owner: opts.ChatID, Kind: "chat", Priority: guard.PriorityInteractive, Agent: opts.Agent, Container: opts.Container}
 	if opts.TicketSID != "" {
 		g.Priority, g.Headless = guard.PriorityTicket, true
 	}
@@ -31,15 +36,28 @@ func chatGuard(opts protocol.AgentChatOpen) *GuardSpec {
 }
 
 // guardedCommand builds the command for binary/args, prepared by the guard when gs is
-// set (on Linux that may wrap it in a systemd scope). Call attach after Start.
-func guardedCommand(gs *GuardSpec, binary string, args []string) (*exec.Cmd, *guard.Launch) {
+// set (on Linux that may wrap it in a systemd scope). When an image applies
+// (hermetic_container) the command runs in a container: dir is mounted and env (what
+// Syre sets) passed in. Call attach after Start.
+func guardedCommand(gs *GuardSpec, binary string, args []string, dir string, env []string) (*exec.Cmd, *guard.Launch, error) {
 	if gs == nil {
-		return exec.Command(binary, args...), nil
+		return exec.Command(binary, args...), nil, nil
 	}
-	l := guard.Default().Prepare(guard.LaunchSpec{
+	ls := guard.LaunchSpec{
 		Binary: binary, Args: args, Owner: gs.Owner, Kind: gs.Kind, Priority: gs.Priority, Headless: gs.Headless,
+	}
+	cl, err := container.Default().Prepare(context.Background(), container.Request{
+		Spec: gs.Container, Agent: gs.Agent, Owner: gs.Owner, Kind: gs.Kind,
+		Binary: binary, Args: args, Dir: dir, Env: env,
 	})
-	return exec.Command(l.Binary, l.Args...), l
+	if err != nil {
+		return nil, nil, err
+	}
+	if cl != nil {
+		ls.Binary, ls.Args, ls.Container = cl.Binary, cl.Args, cl.Ref
+	}
+	l := guard.Default().Prepare(ls)
+	return exec.Command(l.Binary, l.Args...), l, nil
 }
 
 func attachGuard(l *guard.Launch, cmd *exec.Cmd) *guard.Session {

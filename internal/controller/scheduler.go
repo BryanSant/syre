@@ -30,6 +30,9 @@ type WorkerSelector struct {
 	GPU       bool   `json:"gpu,omitzero"`
 	GPUVendor string `json:"gpu_vendor,omitempty"`
 	MinVRAMGB int    `json:"min_vram_gb,omitzero"`
+	// Container requires a container runtime for hermetic_container work: the project
+	// names an image (Linux with Podman or Docker; SYR-4HJ5Q).
+	Container bool `json:"container,omitzero"`
 }
 
 func normalizeOSName(osName string) string {
@@ -264,6 +267,15 @@ func selectorMismatch(
 	}
 	if !tagsMatch(w.Tags, selector.Tags) {
 		return "tags don't match"
+	}
+	if selector.Container {
+		facts := decodeWorkerFacts(w.FactsJSON)
+		if facts == nil {
+			return "no machine facts yet"
+		}
+		if len(facts.ContainerRuntimes) == 0 {
+			return "no container runtime (the project's sessions run in a container: Linux with Podman or Docker)"
+		}
 	}
 
 	// Fact-based constraints (evaluated against cached MachineFacts).

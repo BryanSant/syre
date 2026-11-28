@@ -133,9 +133,34 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		MergeStyle   *string               `json:"merge_style"`
 		// MaxConcurrent caps the project's work at once (0 = no cap; SYR-WZGZ6).
 		MaxConcurrent *int `json:"max_concurrent"`
+		// ContainerImage / Containerfile opt the project into hermetic_container ("" off;
+		// SYR-4HJ5Q). Setting one clears the other.
+		ContainerImage *string `json:"container_image"`
+		Containerfile  *string `json:"containerfile"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
+	}
+	if body.ContainerImage != nil || body.Containerfile != nil {
+		image, file := proj.ContainerImage, proj.Containerfile
+		if body.ContainerImage != nil {
+			image = *body.ContainerImage
+			if strings.TrimSpace(image) != "" && body.Containerfile == nil {
+				file = ""
+			}
+		}
+		if body.Containerfile != nil {
+			file = *body.Containerfile
+			if strings.TrimSpace(file) != "" && body.ContainerImage == nil {
+				image = ""
+			}
+		}
+		image, file, err := normalizeProjectContainer(image, file)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		proj.ContainerImage, proj.Containerfile = image, file
 	}
 	capRaised := false
 	if body.MaxConcurrent != nil {

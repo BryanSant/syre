@@ -308,6 +308,14 @@ type MachineFacts struct {
 	// GuardrailMechanism is how sessions are contained: systemd-scope,
 	// process-group or job-object.
 	GuardrailMechanism string `json:"guardrail_mechanism,omitempty"`
+	// ContainerRuntimes are the container runtimes found on the host, preferred first
+	// (rootless Podman, Podman, rootless Docker, Docker): what hermetic_container runs
+	// sessions with (Linux only; SYR-4HJ5Q).
+	ContainerRuntimes []ContainerRuntime `json:"container_runtimes,omitempty"`
+	// ContainerImage / Containerfile are the machine's default image for
+	// hermetic_container sessions of projects that name none (syred config).
+	ContainerImage string `json:"container_image,omitempty"`
+	Containerfile  string `json:"containerfile,omitempty"`
 
 	CollectedAt time.Time `json:"collected_at"`
 }
@@ -580,6 +588,27 @@ type TaskWorktree struct {
 	BaseSHA string `json:"base_sha,omitempty"`
 }
 
+// ContainerRuntime is one container runtime on a machine.
+type ContainerRuntime struct {
+	Name     string `json:"name"` // "podman" or "docker"
+	Path     string `json:"path"`
+	Version  string `json:"version,omitempty"`
+	Rootless bool   `json:"rootless,omitzero"`
+}
+
+// ContainerSpec is the image a hermetic_container session runs in (SYR-4HJ5Q): an
+// image reference, or a Containerfile (Dockerfile) path relative to the repo root that
+// syred builds. The host's agent binary and its login directory are mounted in.
+type ContainerSpec struct {
+	Image         string `json:"image,omitempty"`
+	Containerfile string `json:"containerfile,omitempty"`
+}
+
+// IsZero reports a spec that names no image.
+func (c *ContainerSpec) IsZero() bool {
+	return c == nil || (c.Image == "" && c.Containerfile == "")
+}
+
 type TaskStartPayload struct {
 	TaskID string `json:"task_id"`
 	// SID is the task's short user-facing ID (t-…); the worker names the task's git
@@ -618,6 +647,9 @@ type TaskStartPayload struct {
 	// UseGitBash asks Windows agent drivers to configure their shell tool to use
 	// Git Bash when Git Bash is installed on the worker.
 	UseGitBash bool `json:"use_git_bash,omitzero"`
+	// Container opts the task into hermetic_container: its project names an image or
+	// Containerfile (SYR-4HJ5Q). Nil leaves it to the machine's guardrail mode.
+	Container *ContainerSpec `json:"container,omitzero"`
 }
 
 type TaskCancelPayload struct {

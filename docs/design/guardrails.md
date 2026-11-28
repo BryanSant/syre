@@ -49,14 +49,49 @@ nothing is sliced per session.
 | `passthrough` | Track sessions (process group / Job Object) and clean up orphans. No watchdog, no nested limits. | nothing (opt-in) |
 | `adaptive` | Plus the pressure watchdog and worker deprioritisation. No kernel watermarks. | VMs, WSL2 (they have an out-of-band reboot) and containers |
 | `adaptive_strict` | Plus soft kernel watermarks (the Linux slice's `MemoryHigh` and swap cap). | bare metal (a lockup needs a power cycle) |
+| `hermetic_container` | Sessions run in a container (below), watched as in the machine's automatic mode. | nothing (opt-in, Linux) |
 
 Precedence: the newest active `machine.guardrails` directive (hub) > syred config
 `guardrails:` / `--guardrails` > auto (from `MachineFacts.Virtualization`). Machine facts
 report the effective mode, its source, the base mode (without directives), the mechanism
 and the reserve. The machine view and `syred doctor` show them.
 
-`hermetic_container` (opt-in per-project container execution) is planned separately
-(SYR-4HJ5Q) and is not a mode yet.
+### hermetic_container
+
+`hermetic_container` runs agent sessions in a container (SYR-4HJ5Q). It is opt-in and
+Linux only (rootless Podman first, then Docker; the runtimes found are in
+`MachineFacts.ContainerRuntimes`). It is not on the strictness scale. Switching a machine
+to or from it changes where work runs, so `set_policy` always routes it through
+`request_override`, and the hub refuses it on macOS (agent logins live in the keychain),
+on Windows, and on a machine without a runtime.
+
+- **Per project.** A project names `container_image` (an image reference) or
+  `containerfile` (a path in the repo, built by syred and tagged by its content). Its
+  tasks and ticket chats (verify steps included) then run in that image, on a machine
+  with a container runtime. Terminals stay on the host.
+- **Per machine.** The guardrail mode `hermetic_container` (config or directive) runs
+  every agent session on the machine in a container. A project's image wins; otherwise
+  syred's `container_image` / `containerfile` config is used. With neither, the session
+  fails and the message says what to set.
+- **What is mounted.** The worktree and its git common dir go in read-write at the same
+  path. The agent binary (by its resolved path) and syred go in read-only. The agent's
+  login dir (`~/.claude` and `~/.claude.json`, `~/.codex`, `~/.grok`, ...) goes in
+  read-write, plus any account config dir named in the account's env. `~/.syre` and files
+  the command line names (claude's `--mcp-config`) go in too. The environment Syre sets is
+  passed by name (`--env KEY`), so values never reach the command line. The host's PATH
+  is not passed. The container uses the host network, so the hooks, the MCP relay and the
+  agent's API traffic work unchanged.
+- **Limits.** These are soft: `--memory-reservation` (1/16 of RAM, 256 MiB to 2 GiB),
+  `--memory` set to the host's RAM (it never binds first; the runtimes need it to cap
+  swap), swap capped at min(25% RAM, 2 GiB), and `--cpu-shares 512`.
+- **One session.** Podman runs with `--cgroups=split` inside the session's delegated
+  systemd scope, so the container and its monitor are sub-cgroups of the scope. The
+  watchdog's memory, freeze and kill cover the whole container. A Docker container's
+  cgroup, owned by the daemon, is found from its init process and joined to the
+  session; it is paused and killed through the runtime when its cgroup is not writable.
+  When the session is released (it exited or was shed), the container is removed.
+- **Unaffected.** Projects that name no image, on machines not in this mode, run exactly
+  as before.
 
 ## Per OS
 

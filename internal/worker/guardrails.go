@@ -3,8 +3,11 @@ package worker
 import (
 	"context"
 	"log/slog"
+	"os"
+	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/guard"
 )
 
@@ -30,6 +33,7 @@ func MachineGuardConfig(ctx context.Context, mode string, logger *slog.Logger) (
 func (d *Daemon) SetGuard(g *guard.Guard) {
 	d.guard = g
 	guard.SetDefault(g)
+	d.setContainers(g)
 	d.applyGuardDirectives(d.directiveSnapshot())
 	d.setPolicy(d.policySnapshot())
 }
@@ -81,4 +85,27 @@ func (d *Daemon) annotateGuardFacts(f *protocol.MachineFacts) {
 	f.GuardrailModeSource = st.ModeSource
 	f.GuardrailBaseMode = string(st.BaseMode)
 	f.GuardrailMechanism = st.Mechanism
+	f.ContainerRuntimes = container.Detect(context.Background())
+	f.ContainerImage = strings.TrimSpace(d.cfg.ContainerImage)
+	f.Containerfile = strings.TrimSpace(d.cfg.Containerfile)
+}
+
+// setContainers installs hermetic_container support (SYR-4HJ5Q): sessions whose project
+// names an image, or every session while the machine's mode is hermetic_container, run
+// in a container. Nothing else changes.
+func (d *Daemon) setContainers(g *guard.Guard) {
+	home, _ := os.UserHomeDir()
+	exe, _ := os.Executable()
+	container.SetDefault(&container.Machine{
+		Default: protocol.ContainerSpec{
+			Image:         strings.TrimSpace(d.cfg.ContainerImage),
+			Containerfile: strings.TrimSpace(d.cfg.Containerfile),
+		},
+		Mode:     func() string { return string(g.Mode()) },
+		TotalRAM: func() uint64 { return g.Status().TotalRAM },
+		Runtimes: container.Detect,
+		Home:     home,
+		Exe:      exe,
+		Logger:   d.logger,
+	})
 }

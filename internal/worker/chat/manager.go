@@ -1156,6 +1156,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		verifyDir := c.effectiveDir
 		fallbackCwd := c.opts.Cwd
 		timeoutSec := c.opts.VerifyTimeoutSeconds
+		ctrSpec := c.opts.Container
 		c.mu.Unlock()
 		if !valid {
 			return
@@ -1186,6 +1187,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 
 			res := RunVerifySteps(withGuard(vctx, &GuardSpec{
 				Owner: verifyOwner(c.id), Kind: "verify", Priority: guard.PriorityTicket, Headless: true,
+				Agent: "verify", Container: ctrSpec,
 			}), steps, timeout)
 			vcancel()
 

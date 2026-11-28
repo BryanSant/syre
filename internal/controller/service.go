@@ -621,6 +621,14 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		kind, req.WorkKey)
 	reqs, inherited := s.hub.workRequirements(ctx, workKey, req.Requirements, describeActor(cause))
 	reqs.apply(&req.WorkerSelector)
+	// hermetic_container: a project that names an image runs its agent sessions in a
+	// container, so they go to a machine that can (terminals stay on the host).
+	var ctrSpec *protocol.ContainerSpec
+	if req.Agent != "shell" && sessionKind != "terminal" {
+		if ctrSpec = s.hub.projectContainerSpec(ctx, req.ProjectID); ctrSpec != nil {
+			req.WorkerSelector.Container = true
+		}
+	}
 	peak := s.hub.expectedPeak(ctx, workKey, "")
 	scope := s.hub.placementScopeOf(ctx, req.ProjectID, req.RepoID, req.RepoPath, req.Branch, workKey)
 	popts := s.hub.placementOpts(ctx, scope, peak, cmpOr(req.Seed, taskID), nil)
@@ -791,6 +799,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		Effort:         strings.TrimSpace(req.Effort),
 		Shell:          shell,
 		UseGitBash:     useGitBash,
+		Container:      ctrSpec,
 	}
 
 	// Persist the selector and full start payload so a queued (or later requeued)

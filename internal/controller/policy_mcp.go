@@ -225,7 +225,12 @@ func (h *Hub) setPolicyEnd(ctx context.Context, in SetPolicyInput) (SetPolicyRes
 // Creating pause, drain, provider.disable or autopilot.pause only restricts.
 func (h *Hub) policyLoosens(ctx context.Context, d store.Directive) bool {
 	if d.Kind == store.DirectiveMachineGuardrails {
-		return guardrailStrictness(d.Params.Guardrails) < guardrailStrictness(h.effectiveGuardrails(ctx, d.Target))
+		cur := h.effectiveGuardrails(ctx, d.Target)
+		if d.Params.Guardrails == guardrailHermetic || cur == guardrailHermetic {
+			// Moving work into or out of containers is not a tightening.
+			return d.Params.Guardrails != cur
+		}
+		return guardrailStrictness(d.Params.Guardrails) < guardrailStrictness(cur)
 	}
 	if d.Kind != store.DirectiveMachineThrottle || d.Params.MaxConcurrency == nil {
 		return false
@@ -268,7 +273,7 @@ func (h *Hub) effectiveGuardrails(ctx context.Context, workerID string) string {
 	}
 	if w, err := h.store.GetWorker(ctx, workerID); err == nil && w.FactsJSON != "" {
 		var f protocol.MachineFacts
-		if json.Unmarshal([]byte(w.FactsJSON), &f) == nil && guardrailStrictness(f.GuardrailBaseMode) >= 0 {
+		if json.Unmarshal([]byte(w.FactsJSON), &f) == nil && (guardrailStrictness(f.GuardrailBaseMode) >= 0 || f.GuardrailBaseMode == guardrailHermetic) {
 			return f.GuardrailBaseMode
 		}
 	}

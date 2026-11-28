@@ -132,6 +132,17 @@ type LaunchSpec struct {
 	Priority Priority
 	// Headless marks unattended work (ticket runs). Windows adds UI restrictions.
 	Headless bool
+	// Container is set when Binary runs the session's agent in a container
+	// (hermetic_container): the container's processes count as this session, are shed
+	// with it, and the container is removed when the session is released.
+	Container *ContainerRef
+}
+
+// ContainerRef names the container a session's agent runs in.
+type ContainerRef struct {
+	Runtime string // "podman" or "docker"
+	Path    string // the runtime's executable
+	Name    string // the container's name
 }
 
 // Launch is a prepared start: run Binary/Args (possibly wrapped, e.g. in a systemd
@@ -143,6 +154,9 @@ type Launch struct {
 	g    *Guard
 	spec LaunchSpec
 	unit string // Linux transient scope unit name
+	// inScope: the container's processes run inside the session's own scope (Podman
+	// --cgroups=split in a delegated scope), so the scope's cgroup covers them.
+	inScope bool
 }
 
 // Session is one managed process tree.
@@ -152,7 +166,8 @@ type Session struct {
 	spec     LaunchSpec
 	started  time.Time
 	unit     string
-	plat     any // platform state (cgroup path, job handle, ...)
+	inScope  bool // see Launch.inScope
+	plat     any  // platform state (cgroup path, job handle, ...)
 	mu       sync.Mutex
 	shed     *Evidence
 	released bool
@@ -307,6 +322,24 @@ func (g *Guard) baseLocked() (Mode, string) {
 	return ModePassthrough, "auto"
 }
 
+// controlLocked is the mode the watchdog, slice and scopes work in: the effective
+// mode, except that hermetic_container watches as the machine's automatic mode does
+// (containers are where sessions run, not how hard they are watched).
+func (g *Guard) controlLocked() Mode {
+	m, _ := g.effectiveLocked()
+	return controlMode(m, g.baseline.AutoMode)
+}
+
+func controlMode(m, auto Mode) Mode {
+	if m != ModeHermeticContainer {
+		return m
+	}
+	if auto == "" || auto == ModeAuto || auto == ModeHermeticContainer {
+		return ModeAdaptive
+	}
+	return auto
+}
+
 // Mode is the effective guardrail mode.
 func (g *Guard) Mode() Mode {
 	g.mu.Lock()
@@ -382,7 +415,7 @@ func (g *Guard) SetThrottle(on bool, cpuPct int) {
 
 func (g *Guard) reconfigure() {
 	g.mu.Lock()
-	mode, _ := g.effectiveLocked()
+	mode := g.controlLocked()
 	b := g.baseline
 	t := g.throttle
 	g.mu.Unlock()
@@ -404,7 +437,7 @@ func (g *Guard) Status() Status {
 		UserReserve:  g.userReserve,
 		TotalRAM:     g.baseline.TotalRAM,
 		Desktop:      g.baseline.Desktop,
-		Mechanism:    g.plat.mechanism(m),
+		Mechanism:    g.plat.mechanism(controlMode(m, g.baseline.AutoMode)),
 		Throttled:    g.throttle.on,
 		Sessions:     len(g.sessions),
 		ProtectNotes: slices.Clone(g.notes),
@@ -496,7 +529,7 @@ func (g *Guard) Prepare(spec LaunchSpec) *Launch {
 		return l
 	}
 	g.mu.Lock()
-	mode, _ := g.effectiveLocked()
+	mode := g.controlLocked()
 	g.mu.Unlock()
 	g.plat.wrap(l, mode)
 	return l
@@ -508,10 +541,10 @@ func (l *Launch) Attach(pid int) *Session {
 		return nil
 	}
 	g := l.g
-	s := &Session{g: g, pid: pid, spec: l.spec, started: g.now(), unit: l.unit}
+	s := &Session{g: g, pid: pid, spec: l.spec, started: g.now(), unit: l.unit, inScope: l.inScope}
 	s.oomBase, s.oomOK = g.plat.oomKills()
 	g.mu.Lock()
-	mode, _ := g.effectiveLocked()
+	mode := g.controlLocked()
 	t := g.throttle
 	g.mu.Unlock()
 	g.plat.attach(s, mode)
@@ -592,6 +625,7 @@ func (s *Session) Release(ps *os.ProcessState) Usage {
 		oom = ok && n > s.oomBase
 	}
 	s.g.plat.release(s)
+	removeContainer(s.spec.Container, s.g.logger)
 	g := s.g
 	g.mu.Lock()
 	g.sessions = slices.DeleteFunc(g.sessions, func(x *Session) bool { return x == s })
@@ -662,7 +696,7 @@ func (g *Guard) loop() {
 	defer t.Stop()
 	for {
 		g.mu.Lock()
-		mode, _ := g.effectiveLocked()
+		mode := g.controlLocked()
 		idle := len(g.sessions) == 0 || mode == ModePassthrough
 		if idle {
 			g.running = false

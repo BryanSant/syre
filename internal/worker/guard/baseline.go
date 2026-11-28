@@ -31,23 +31,29 @@ const (
 	// ModeAdaptiveStrict adds soft kernel watermarks (Linux slice MemoryHigh and swap
 	// cap). The default on bare metal, where a lockup needs a power cycle.
 	ModeAdaptiveStrict Mode = "adaptive_strict"
+	// ModeHermeticContainer runs each managed session's agent in a container
+	// (rootless Podman, else Docker; Linux only) built from the project's image. The
+	// watchdog and slice still apply as in the machine's automatic mode, and the
+	// container counts as one session (docs/design/guardrails.md, SYR-4HJ5Q).
+	ModeHermeticContainer Mode = "hermetic_container"
 )
 
-// ParseMode accepts auto, passthrough, adaptive and adaptive_strict (case-insensitive;
-// "" means auto).
+// ParseMode accepts auto, passthrough, adaptive, adaptive_strict and
+// hermetic_container (case-insensitive; "" means auto).
 func ParseMode(s string) (Mode, error) {
 	switch m := Mode(strings.ToLower(strings.TrimSpace(s))); m {
 	case "", ModeAuto:
 		return ModeAuto, nil
-	case ModePassthrough, ModeAdaptive, ModeAdaptiveStrict:
+	case ModePassthrough, ModeAdaptive, ModeAdaptiveStrict, ModeHermeticContainer:
 		return m, nil
 	default:
-		return "", fmt.Errorf("unknown guardrail mode %q (want auto, passthrough, adaptive or adaptive_strict)", s)
+		return "", fmt.Errorf("unknown guardrail mode %q (want auto, passthrough, adaptive, adaptive_strict or hermetic_container)", s)
 	}
 }
 
 // Strictness orders concrete modes: passthrough < adaptive < adaptive_strict.
-// Unknown and auto modes rank -1.
+// Unknown and auto modes rank -1, and so does hermetic_container, which is not on that
+// scale: switching to or from it changes where work runs, not how hard it is watched.
 func Strictness(m Mode) int {
 	switch m {
 	case ModePassthrough:

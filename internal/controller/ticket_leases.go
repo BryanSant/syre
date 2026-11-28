@@ -252,6 +252,8 @@ func (h *Hub) ticketWorkerSelector(ctx context.Context, tk store.Ticket) WorkerS
 		sel.MinRAMMB = uint64(tk.Hints.MinRAMGB) * 1024
 	}
 	sel.GPU = tk.Hints.GPU
+	// A project that names a container image runs its tickets in one (SYR-4HJ5Q).
+	sel.Container = h.projectContainerSpec(ctx, tk.ProjectID) != nil
 	// A run that ran out of memory, disk or time asks for a larger machine (SYR-DNFEV).
 	h.largerClass(ctx, tk, &sel)
 	if len(tk.Hints.Tools) > 0 {

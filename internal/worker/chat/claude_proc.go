@@ -62,7 +62,10 @@ type ccExecProcess struct {
 }
 
 func ccExecLaunch(_ context.Context, spec ccSpec) (ccProcess, error) {
-	cmd, launch := guardedCommand(spec.Guard, spec.Binary, spec.Args)
+	cmd, launch, err := guardedCommand(spec.Guard, spec.Binary, spec.Args, spec.Dir, spec.Env)
+	if err != nil {
+		return nil, err
+	}
 	cmd.Env = spec.Env
 	cmd.Dir = spec.Dir
 	ccSetProcGroup(cmd)
