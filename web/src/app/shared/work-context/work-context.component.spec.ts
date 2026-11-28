@@ -278,6 +278,20 @@ describe('WorkContextComponent', () => {
       expect(s.$('[data-testid="wc-repo-syre"]')?.getAttribute('aria-pressed')).toBe('true');
     });
 
+    it('no checkout of the repo on the machine: the folder is asked on the last screen, beside why', async () => {
+      const s = await setup({ projectId: 'p1', repoIds: ['r2'], workerId: 'w-studio' });
+      expect(screen(s.el)).toBe('wc-screen-work');
+      await click(s, '[data-testid="wc-next"]');
+      expect(screen(s.el)).toBe('wc-screen-final');
+      expect(s.$('[data-testid="wc-repo-row"]')).toBeTruthy();
+      expect(s.$('[data-testid="wc-where-hint"]').textContent).toContain('No checkout of syre-web on studio');
+      expect(labels(s.el)).toEqual(['Syre']);
+      await s.type('[data-testid="wc-repo-input"]', '~/src/syre-web', true);
+      expect(s.sel()).toMatchObject({ problem: '', cwd: '~/src/syre-web' });
+      expect(s.$('[data-testid="wc-repo-row"]')).toBeNull();
+      expect(labels(s.el)).toEqual(['Syre', 'syre-web, ~/src/syre-web']);
+    });
+
     it('a ticket with one repo binding skips the repo screen', async () => {
       const s = await setup({ projectId: 'p1' });
       expect(screen(s.el)).toBe('wc-screen-work');

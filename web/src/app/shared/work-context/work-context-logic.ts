@@ -153,7 +153,7 @@ export function phoneBack(screens: readonly PhoneScreen[], at: PhoneScreen): Pho
  * screen (answered by the entry point, or implied) and the screens before the current
  * one are answered; the current and later ones are not yet.
  */
-export function phoneViews(views: Record<WorkStep, StepView>, screens: readonly PhoneScreen[], at: PhoneScreen): Record<WorkStep, StepView> {
+export function phoneViews(views: Record<WorkStep, StepView>, screens: readonly PhoneScreen[], at: PhoneScreen, repoProblem = false): Record<WorkStep, StepView> {
   const here = PHONE_ORDER.indexOf(at);
   const out = { ...views };
   for (const s of ['project', 'work', 'repo'] as const) {
@@ -161,7 +161,24 @@ export function phoneViews(views: Record<WorkStep, StepView>, screens: readonly 
     const passed = !screens.includes(s) || PHONE_ORDER.indexOf(s) < here;
     out[s] = passed ? 'summary' : 'row';
   }
+  if (phoneRows(views, screens, at, repoProblem).repo) out.repo = 'row';
   return out;
+}
+
+/**
+ * Which rows a phone screen shows: its own step's, and on the last screen the branch and
+ * where. A repo with no checkout on the machine (`repoProblem`) that isn't a screen of
+ * its own opens on the last screen too, beside the hint that says why, as on desktop.
+ */
+export function phoneRows(views: Record<WorkStep, StepView>, screens: readonly PhoneScreen[], at: PhoneScreen, repoProblem = false): Record<WorkStep, boolean> {
+  const final = at === 'final';
+  return {
+    project: at === 'project',
+    work: at === 'work',
+    repo: at === 'repo' || (final && repoProblem && !screens.includes('repo')),
+    branch: final && views.branch === 'row',
+    where: final,
+  };
 }
 
 /** feat, bug or chore from the ticket kind (containers and spikes count as features). */

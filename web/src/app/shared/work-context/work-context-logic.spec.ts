@@ -6,6 +6,7 @@ import {
   WorkStep,
   phoneBack,
   phoneNext,
+  phoneRows,
   phoneScreenAt,
   phoneScreens,
   phoneViews,
@@ -312,5 +313,16 @@ describe('work context on a phone: one step per screen (SYR-F74TA)', () => {
     expect(phoneViews(shell, phoneScreens(shell), 'final')).toMatchObject({ project: 'summary', work: 'hidden', repo: 'summary' });
     // An implied repo is answered even before the last screen.
     expect(phoneViews(rowAll, phoneScreens(rowAll, { repoImplied: true }), 'work').repo).toBe('summary');
+  });
+
+  it('a repo with no checkout on the machine opens on the last screen, beside the where hint', () => {
+    const fromTicket = stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, { project: true, work: true, repo: true }, none);
+    const screens = phoneScreens(fromTicket);
+    expect(screens).toEqual(['final']);
+    expect(phoneRows(fromTicket, screens, 'final')).toEqual({ project: false, work: false, repo: false, branch: true, where: true });
+    expect(phoneRows(fromTicket, screens, 'final', true)).toEqual({ project: false, work: false, repo: true, branch: true, where: true });
+    expect(phoneViews(fromTicket, screens, 'final', true)).toMatchObject({ project: 'summary', work: 'summary', repo: 'row' });
+    // A repo that is its own screen stays there.
+    expect(phoneRows(rowAll, phoneScreens(rowAll), 'final', true).repo).toBe(false);
   });
 });

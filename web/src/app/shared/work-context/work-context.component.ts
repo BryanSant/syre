@@ -20,6 +20,7 @@ import {
   parseTypedRepo,
   phoneBack,
   phoneNext,
+  phoneRows,
   phoneScreenAt,
   phoneScreens,
   phoneViews,
@@ -404,9 +405,15 @@ export class WorkContextComponent {
     return stepViews({ projectId: this.projectId(), repoIds: this.repoIds(), paths: this.paths() }, this.known(), editing);
   });
   /** The work item the user chose leaves one repo: the phone skips the repo screen. */
-  private readonly repoImplied = computed(() => (!!this.ticketId() || !!this.newTaskTitle()) && this.candidateRepos().length === 1 && !this.problem());
-  /** The phone's screens, in order; the last is always 'final'. */
-  readonly screens = computed(() => phoneScreens(this.views(), { repoImplied: this.repoImplied(), reopened: this.reopened() }));
+  private readonly repoImplied = computed(() => (!!this.ticketId() || !!this.newTaskTitle()) && this.candidateRepos().length === 1);
+  /**
+   * The phone's screens, in order; the last is always 'final'. From the steps asked,
+   * without the repo a missing checkout opens: that one shows on the last screen.
+   */
+  readonly screens = computed(() => {
+    const asked = stepViews({ projectId: this.projectId(), repoIds: this.repoIds(), paths: this.paths() }, this.known(), this.editing());
+    return phoneScreens(asked, { repoImplied: this.repoImplied(), reopened: this.reopened() });
+  });
   readonly screen = computed(() => phoneScreenAt(this.screens(), this.at()));
   readonly canBack = computed(() => phoneBack(this.screens(), this.screen()) !== null);
 
@@ -414,8 +421,7 @@ export class WorkContextComponent {
   readonly rows = computed(() => {
     const v = this.views();
     if (!this.phone()) return { project: v.project === 'row', work: v.work === 'row', repo: v.repo === 'row', branch: v.branch === 'row', where: true };
-    const at = this.screen();
-    return { project: at === 'project', work: at === 'work', repo: at === 'repo', branch: at === 'final' && v.branch === 'row', where: at === 'final' };
+    return phoneRows(v, this.screens(), this.screen(), !!this.problem());
   });
 
   /** The phone's project list: recent ones first. */
@@ -425,7 +431,7 @@ export class WorkContextComponent {
   });
 
   readonly summary = computed(() =>
-    summarySegments(this.phone() ? phoneViews(this.views(), this.screens(), this.screen()) : this.views(), {
+    summarySegments(this.phone() ? phoneViews(this.views(), this.screens(), this.screen(), !!this.problem()) : this.views(), {
       project: this.project(),
       ticket: this.ticket(),
       newTaskTitle: this.newTaskTitle(),
