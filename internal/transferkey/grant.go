@@ -54,6 +54,11 @@ func Check(g protocol.TransferGrant) error {
 		return fmt.Errorf("%w: sender key", ErrMalformed)
 	case g.Kind != protocol.TransferKindBundle && g.Kind != protocol.TransferKindWorktree:
 		return fmt.Errorf("%w: kind %q", ErrMalformed, g.Kind)
+	case g.Encoding != protocol.TransferEncodingNone && g.Encoding != protocol.TransferEncodingZstd:
+		return fmt.Errorf("%w: encoding %q", ErrMalformed, g.Encoding)
+	case g.Kind == protocol.TransferKindBundle && g.Encoding != protocol.TransferEncodingNone:
+		// Bundles are zlib packfiles already; compressing them again only costs CPU.
+		return fmt.Errorf("%w: a bundle is sent with encoding none", ErrMalformed)
 	case !ValidDest(g.Dest):
 		return fmt.Errorf("%w: dest %q", ErrMalformed, g.Dest)
 	case g.MaxBytes <= 0:

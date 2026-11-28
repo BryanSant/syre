@@ -2,7 +2,8 @@
 
 Status: agreed 2026-11-28 (SYR-5H78D, under SYR-PT1ZS). Keys, peer lines and grants are
 built (SYR-DRQAZ: `internal/transferkey`, `internal/hubkey/peer.go`,
-`internal/controller/transfer_auth.go`); `syred receive`, the probe and the relay are not
+`internal/controller/transfer_auth.go`); the encoding is built (SYR-H41JX:
+`internal/transfer/encoding`); `syred receive`, the probe and the relay are not
 (SYR-M32P9).
 
 ## Problem
@@ -57,20 +58,63 @@ run sshd. The relay covers the rest.
 ## A transfer
 
 1. The hub decides a direct transfer (A to B), records it, and issues a **grant**:
-   `{transfer_id, from, to, kind (bundle | worktree), dest (a staging name, not a path),
-   max_bytes, not_after (≤ 10 min), hub signature}`.
+   `{transfer_id, from, to, kind (bundle | worktree), encoding (none | zstd), dest (a
+   staging name, not a path), max_bytes, not_after (≤ 10 min), hub signature}`.
 2. B is told to expect it (`transfer.expect` with the grant); A gets the grant and B's
    address (its SSH target, or Tailscale/LAN address from facts).
 3. **Probe and send.** A runs ssh (the same hardened options as the hub's attach:
    `IdentitiesOnly`, no agent, no forwarding, pinned host keys) with its daemon key to B.
    The forced command `syred receive --from=A` reads the grant from stdin first, checks the
-   signature, `from`, `to`, expiry and that the transfer id is unused, then streams at most
-   `max_bytes` into B's staging dir under its state dir. Anything else is refused.
+   signature, `from`, `to`, expiry and that the transfer id is unused, then decodes the rest
+   of stdin with the grant's `encoding` and streams at most `max_bytes` decoded bytes into
+   B's staging dir under its state dir (see Encoding). Anything else is refused.
 4. If the connection fails within a few seconds, or the grant is refused, A **relays through
    the hub** (the bytes ride the worker link, chunked, with the same transfer id).
 5. Both ends report the result; the hub audits issuance, path (direct / relay), size, time
    and outcome. B moves the staged data into place only when the hub says the transfer
    completed and only into the destination B itself owns (a worktree it provisions).
+
+## Encoding
+
+Decided 2026-11-28 (SYR-H41JX). Built as `internal/transfer/encoding`; SYR-M32P9 uses it
+on both paths.
+
+- **What is compressed.** Git bundles go as they are (`encoding: none`): they are already
+  zlib-compressed packfiles, and compressing them again costs CPU for nothing. Worktree and
+  WIP tarballs stream through zstd (`encoding: zstd`, `github.com/klauspost/compress/zstd`,
+  pure Go) at level 3. The hub sets the encoding from the kind; a bundle grant with zstd is
+  malformed. A worktree grant may say `none` (kept for tests and for content known to be
+  compressed already), but the hub doesn't issue one today.
+- **Where.** In syred, at the application level, not with ssh `-C`: the same encoded bytes
+  go over ssh on the direct path and as relay chunks on the hub path, so both get it and
+  the hub relays without decoding.
+- **Framing.** The encoding is a signed grant field (`encoding`, always present), not a
+  per-stream or per-chunk header. On the direct path stdin is the grant, then the encoded
+  stream to EOF. On the relay, chunks carry the transfer id, a sequence number and encoded
+  bytes; the receiver feeds them in order to the same decoder. The receiver decodes with
+  the grant's encoding only, so a sender can't pick another one: changing it breaks the
+  signature.
+- **The byte cap is on decoded bytes.** `max_bytes` is what B may stage, which is what the
+  disk-filling threat is about. The receiver also caps what it reads off the wire at
+  `max_bytes` for none and `max_bytes + max_bytes/256 + 64 KiB` for zstd (zstd's worst
+  case on incompressible data), so a sender can't stream unbounded bytes that decode to
+  nothing (skippable frames). B's free-space check uses `max_bytes`.
+- **Decompression bombs.** The decoder stops at `max_bytes` decoded bytes, whatever the
+  ratio, and fails the transfer (`ErrTooLarge`); nothing is moved into place. Frames that
+  ask for a window over 8 MiB are refused before the decoder allocates it (the encoder uses
+  8 MiB), and the decoder runs single-threaded in low-memory mode, so a receiver holds
+  about one window per transfer. A stream that does not decode, a truncated one and a bad
+  checksum fail with `ErrCorrupt`; transport errors come back as they are.
+- **Measured.** A tar of this repo without `.git`, `node_modules` and build output (10 MiB,
+  `BenchmarkWorktreeTarball`, Apple M4): level 1 (= 2 in klauspost) 3.8x at 435 MB/s on one
+  core (536 MB/s on ten), level 3 4.2x at 400 MB/s (483 MB/s on ten); decoding about
+  1.9-2.0 GB/s. Both are far faster than any WAN, so level 3's smaller stream wins.
+- **Relay and double compression.** Relayed chunks ride the worker websocket. That link
+  has no permessage-deflate today (SYR-SFYXV is deferred until measured), so there is no
+  double compression and nothing to build now. If SYR-SFYXV turns it on: measure deflate's
+  CPU on zstd chunks (`coder/websocket` has no per-message switch), and either accept it
+  (deflate gives up quickly on incompressible data) or carry relay bulk on a separate
+  websocket with compression off. That separate socket is not built now.
 
 ## Threat model
 
@@ -80,7 +124,8 @@ run sshd. The relay covers the rest.
 | A stolen daemon key | Useful only with a valid grant, which only the hub issues; one-time ids; the key is revoked by removing the machine |
 | Replay of a grant | Single use (B records transfer ids), short expiry |
 | Path traversal / overwriting files | B writes only into its own staging dir under a name B derives; never a path from the sender |
-| Disk filling | `max_bytes` in the grant, B's free-space check before accepting |
+| Disk filling | `max_bytes` (decoded) in the grant, B's free-space check before accepting |
+| Decompression bomb | Decoder stops at `max_bytes` decoded; encoded bytes capped too; zstd window ≤ 8 MiB |
 | A compromised hub | Can already run work on every machine; grants add no new power. Out of scope, as for the attach key |
 | Eavesdropping | SSH encryption; relay rides the TLS worker link |
 | Host impersonation | Host keys pinned as for the hub's attach; first use takes them from the hub's record of each machine |

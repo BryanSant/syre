@@ -52,6 +52,13 @@ const (
 	TransferKindWorktree = "worktree"
 )
 
+// Transfer encodings: how the bytes after the grant are encoded on the wire, on the
+// direct path and the relay alike (SYR-H41JX, internal/transfer/encoding).
+const (
+	TransferEncodingNone = "none" // git bundles: already zlib packfiles
+	TransferEncodingZstd = "zstd" // worktree tarballs
+)
+
 // TransferGrant is the hub's authorization of one transfer: one sender key, one
 // receiver, one staging name, a byte cap and an expiry.
 type TransferGrant struct {
@@ -60,12 +67,17 @@ type TransferGrant struct {
 	From       string `json:"from"` // sending worker id
 	To         string `json:"to"`   // receiving worker id
 	// SenderKey is the SHA256 fingerprint of the one daemon key that may use the grant.
-	SenderKey string    `json:"sender_key"`
-	Kind      string    `json:"kind"` // TransferKindBundle | TransferKindWorktree
-	Dest      string    `json:"dest"` // a staging name the receiver resolves, never a path
-	MaxBytes  int64     `json:"max_bytes"`
-	IssuedAt  time.Time `json:"issued_at"`
-	NotAfter  time.Time `json:"not_after"`
+	SenderKey string `json:"sender_key"`
+	Kind      string `json:"kind"` // TransferKindBundle | TransferKindWorktree
+	Dest      string `json:"dest"` // a staging name the receiver resolves, never a path
+	// Encoding is TransferEncodingNone or TransferEncodingZstd. It is signed, so the
+	// receiver decodes what the hub chose, never what the sender claims.
+	Encoding string `json:"encoding"`
+	// MaxBytes caps the decoded bytes the receiver stages (the encoded stream is capped
+	// at encoding.MaxEncoded(MaxBytes)).
+	MaxBytes int64     `json:"max_bytes"`
+	IssuedAt time.Time `json:"issued_at"`
+	NotAfter time.Time `json:"not_after"`
 }
 
 // SignedTransferGrant is a grant as it travels: the exact JSON bytes the hub signed

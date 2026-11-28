@@ -158,7 +158,7 @@ func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
 	if g.NotAfter.Sub(g.IssuedAt) != transferkey.MaxGrantTTL {
 		t.Fatalf("an hour's TTL was not capped: %s", g.NotAfter.Sub(g.IssuedAt))
 	}
-	if g.SenderKey != fp || g.Dest == "" {
+	if g.SenderKey != fp || g.Dest == "" || g.Encoding != protocol.TransferEncodingNone {
 		t.Fatalf("grant %+v", g)
 	}
 	// The receiver verifies it with the hub's grant key and the key on A's peer line.
@@ -191,6 +191,9 @@ func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
 	_, short, err := th.h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindWorktree, TTL: 20 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if short.Encoding != protocol.TransferEncodingZstd {
+		t.Fatalf("a worktree grant's encoding is %q, want zstd", short.Encoding)
 	}
 	time.Sleep(40 * time.Millisecond)
 	if _, err := th.h.RedeemTransfer(ctx, short.TransferID, xferA, fp); !errors.Is(err, transferkey.ErrExpired) {

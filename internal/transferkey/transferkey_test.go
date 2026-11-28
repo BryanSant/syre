@@ -2,6 +2,7 @@ package transferkey
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
@@ -95,7 +96,7 @@ func newFixture(t *testing.T) fixture {
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	return fixture{sk: sk, senderPub: pub, now: now, grant: protocol.TransferGrant{
 		TransferID: idT, HubID: "hub1", From: idA, To: idB, SenderKey: Fingerprint(pub),
-		Kind: protocol.TransferKindBundle, Dest: "bundle-" + idT, MaxBytes: 1 << 20,
+		Kind: protocol.TransferKindBundle, Encoding: protocol.TransferEncodingNone, Dest: "bundle-" + idT, MaxBytes: 1 << 20,
 		IssuedAt: now, NotAfter: now.Add(MaxGrantTTL),
 	}}
 }
@@ -177,6 +178,31 @@ func TestWrongKeySenderReceiverOrHubRefused(t *testing.T) {
 	}
 }
 
+// The encoding is part of what the hub signs: a sender can't switch a worktree grant
+// to none (or a bundle grant to zstd) and keep the signature.
+func TestEncodingIsSigned(t *testing.T) {
+	f := newFixture(t)
+	f.grant.Kind, f.grant.Dest, f.grant.Encoding = protocol.TransferKindWorktree, "worktree-"+idT, protocol.TransferEncodingZstd
+	sg, err := Sign(f.sk, f.grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload, _ := base64.StdEncoding.DecodeString(sg.Payload); !strings.Contains(string(payload), `"encoding":"zstd"`) {
+		t.Fatalf("signed payload has no encoding: %s", payload)
+	}
+	g, err := Verify(sg, f.expect())
+	if err != nil || g.Encoding != protocol.TransferEncodingZstd {
+		t.Fatalf("verify: %q %v", g.Encoding, err)
+	}
+	switched := f.grant
+	switched.Encoding = protocol.TransferEncodingNone
+	sg2, _ := Sign(f.sk, switched)
+	forged := protocol.SignedTransferGrant{Payload: sg2.Payload, Signature: sg.Signature}
+	if _, err := Verify(forged, f.expect()); !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("switched encoding: %v", err)
+	}
+}
+
 func TestCheckRejectsPathsAndBadFields(t *testing.T) {
 	f := newFixture(t)
 	for name, mut := range map[string]func(*protocol.TransferGrant){
@@ -187,6 +213,9 @@ func TestCheckRejectsPathsAndBadFields(t *testing.T) {
 		"no cap":      func(g *protocol.TransferGrant) { g.MaxBytes = 0 },
 		"self":        func(g *protocol.TransferGrant) { g.To = g.From },
 		"no key":      func(g *protocol.TransferGrant) { g.SenderKey = "" },
+		"no encoding": func(g *protocol.TransferGrant) { g.Encoding = "" },
+		"gzip":        func(g *protocol.TransferGrant) { g.Encoding = "gzip" },
+		"zstd bundle": func(g *protocol.TransferGrant) { g.Encoding = protocol.TransferEncodingZstd },
 	} {
 		g := f.grant
 		mut(&g)

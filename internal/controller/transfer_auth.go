@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	transferenc "github.com/BryanSant/syre/internal/transfer/encoding"
 	"github.com/BryanSant/syre/internal/transferkey"
 )
 
@@ -246,7 +247,8 @@ func (h *Hub) AuthorizeTransfer(ctx context.Context, req TransferRequest) (proto
 	now := time.Now().UTC()
 	g := protocol.TransferGrant{
 		TransferID: ids.UUID(), HubID: hubID, From: from, To: to, SenderKey: key.Fingerprint,
-		Kind: req.Kind, Dest: req.Dest, MaxBytes: maxBytes, IssuedAt: now, NotAfter: now.Add(ttl),
+		Kind: req.Kind, Encoding: transferenc.ForKind(req.Kind), Dest: req.Dest, MaxBytes: maxBytes,
+		IssuedAt: now, NotAfter: now.Add(ttl),
 	}
 	if g.Dest == "" {
 		g.Dest = g.Kind + "-" + g.TransferID
@@ -266,7 +268,7 @@ func (h *Hub) AuthorizeTransfer(ctx context.Context, req TransferRequest) (proto
 		Message: fmt.Sprintf("Authorized a %s transfer from %s to %s", g.Kind, machineName(h.workerSID(ctx, from), from), machineName(h.workerSID(ctx, to), to)),
 		MetaJSON: auditMeta(map[string]any{
 			"transfer_id": g.TransferID, "to": to, "sender_key": g.SenderKey, "kind": g.Kind,
-			"dest": g.Dest, "max_bytes": g.MaxBytes, "not_after": g.NotAfter,
+			"encoding": g.Encoding, "dest": g.Dest, "max_bytes": g.MaxBytes, "not_after": g.NotAfter,
 		}),
 	})
 	return sg, g, nil
