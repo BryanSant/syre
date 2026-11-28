@@ -219,6 +219,17 @@ describe('work context data', () => {
     expect(unknown.kind === 'unknown' && unknown.error).toContain("Syre's repos");
   });
 
+  it('a new task asks the hub to create its ticket with the repo bindings (SYR-177GB)', () => {
+    const sel: WorkContextSelection = { projectId: 'p1', newTaskTitle: ' Fix the flaky test ', repoIds: ['r2', 'r1'], paths: [], branch: 'fix-the-flaky-test', worktree: true, kind: 'chat', cwd: '/src/web', problem: '' };
+    expect(dispatchFields(sel)).toMatchObject({ project_id: 'p1', ticket_id: undefined, new_task: { title: 'Fix the flaky test', repo_ids: ['r2', 'r1'] }, repo_id: 'r2', branch: 'fix-the-flaky-test', use_worktree: true });
+    // A typed folder only: no bindings.
+    expect(dispatchFields({ ...sel, repoIds: [], paths: ['/tmp/x'] }).new_task).toEqual({ title: 'Fix the flaky test' });
+    // An existing ticket wins; no project or a blank line: no new task.
+    expect(dispatchFields({ ...sel, ticketId: 't1' }).new_task).toBeUndefined();
+    expect(dispatchFields({ ...sel, projectId: '' }).new_task).toBeUndefined();
+    expect(dispatchFields({ ...sel, newTaskTitle: '   ' }).new_task).toBeUndefined();
+  });
+
   it('fills the dispatch fields', () => {
     const sel: WorkContextSelection = { projectId: 'p1', ticketId: 't1', repoIds: ['r1', 'r2'], paths: [], branch: ' feat/x ', worktree: true, workerId: 'b', kind: 'chat', cwd: '/src/syre', problem: '' };
     expect(dispatchFields(sel)).toEqual({ worker_selector: { worker_id: 'b' }, project_id: 'p1', ticket_id: 't1', repo_id: 'r1', repo_path: '/src/syre', branch: 'feat/x', use_worktree: true });

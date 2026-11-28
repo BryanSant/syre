@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, cursorAccount } from '../../testing/agent-chat.fixtures';
 import { Ticket, Worker } from '../core/models/syre.models';
-import { ApiClientService } from '../core/services/api-client.service';
+import { ApiClientService, ApiError } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { TicketStore } from '../core/state/ticket.store';
@@ -304,6 +304,37 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
         use_worktree: true,
         worker_selector: { worker_id: FIXTURE_WORKER_ID },
       });
+    });
+
+    it('a new task: the request asks the hub to create its ticket, with the repos and the branch the dialog showed (SYR-177GB)', async () => {
+      seedProject();
+      const { $, render } = await setup({ kind: 'terminal', worker: null, context: { projectId: 'p1', newTaskTitle: 'Fix the flaky proctree test', repoIds: ['r1'] } });
+      await render();
+      const branch = $<HTMLInputElement>('[data-testid="wc-branch"]').value;
+      expect(branch).toBe('fix-the-flaky-proctree-test');
+      $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
+      await render();
+      expect(createSession).toHaveBeenCalledTimes(1);
+      const req = createSession.mock.calls[0][0];
+      expect(req).toMatchObject({ project_id: 'p1', repo_id: 'r1', repo_path: '/src/syre', branch, use_worktree: true, new_task: { title: 'Fix the flaky proctree test', repo_ids: ['r1'] } });
+      expect(req.ticket_id).toBeUndefined();
+    });
+
+    it('a new task whose session failed to start: the error names the ticket, and a retry uses it', async () => {
+      seedProject();
+      createSession.mockRejectedValueOnce(new ApiError('created SYR-NEW01 "Fix it", but the session didn\'t start: no machine', 400, { ticket_id: 't-new', ticket_sid: 'SYR-NEW01' }));
+      const { $, render, host } = await setup({ kind: 'terminal', worker: null, context: { projectId: 'p1', newTaskTitle: 'Fix it', repoIds: ['r1'] } });
+      await render();
+      $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
+      await render();
+      expect($('[role="alert"]').textContent).toContain('SYR-NEW01');
+      expect(host.closed).toBe(0);
+      $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
+      await render();
+      expect(createSession).toHaveBeenCalledTimes(2);
+      const retry = createSession.mock.calls[1][0];
+      expect(retry).toMatchObject({ ticket_id: 't-new', repo_id: 'r1', project_id: 'p1' });
+      expect(retry.new_task).toBeUndefined();
     });
 
     it('a repo without a checkout on the machine blocks Start and says why', async () => {

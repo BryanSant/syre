@@ -1050,12 +1050,18 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
-	var req DispatchRequest
+	var req SessionRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	res, err := s.service.DispatchTask(r.Context(), req)
+	res, tk, err := s.service.DispatchSession(r.Context(), req)
 	if err != nil {
+		// The new task's ticket was created but the session didn't start: say which
+		// ticket, so the dialog retries on it instead of creating another.
+		if nde := (*NewTaskDispatchError)(nil); errors.As(err, &nde) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "ticket_id": tk.ID, "ticket_sid": tk.SID})
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}

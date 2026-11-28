@@ -96,11 +96,12 @@ export interface InspectResult {
   task_sid?: string;
 }
 
-/** Error thrown for non-2xx responses; carries the HTTP status. */
+/** Error thrown for non-2xx responses; carries the HTTP status and the JSON error body's other fields. */
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly details: Readonly<Record<string, unknown>> = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -213,7 +214,8 @@ export class ApiClientService {
       if (res.status === 401 && !AUTH_EXEMPT_PATHS.includes(path.split('?')[0])) {
         this.unauthorizedHandler?.();
       }
-      throw new ApiError(friendlyErrorMessage(res, await readErrorMessage(res)), res.status);
+      const err = await readErrorBody(res);
+      throw new ApiError(friendlyErrorMessage(res, err.message), res.status, err.details);
     }
     return res;
   }
@@ -1313,12 +1315,15 @@ export function friendlyErrorMessage(res: Response, serverMsg: string): string {
   }
 }
 
-async function readErrorMessage(res: Response): Promise<string> {
+async function readErrorBody(res: Response): Promise<{ message: string; details: Record<string, unknown> }> {
   try {
-    const body = (await res.json()) as { error?: unknown } | null;
-    if (body && typeof body.error === 'string' && body.error) return body.error;
+    const body = (await res.json()) as Record<string, unknown> | null;
+    if (body && typeof body === 'object') {
+      const { error, ...details } = body;
+      return { message: typeof error === 'string' && error ? error : `HTTP ${res.status}`, details };
+    }
   } catch {
     // non-JSON error body
   }
-  return `HTTP ${res.status}`;
+  return { message: `HTTP ${res.status}`, details: {} };
 }

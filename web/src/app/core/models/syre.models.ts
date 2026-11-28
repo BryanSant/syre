@@ -1063,6 +1063,13 @@ export interface FleetSnapshotResponse {
   machine_groups?: MachineGroup[];
 }
 
+/** POST /api/sessions `new_task`; the kind defaults to what the branch's type prefix implies. */
+export interface NewTaskSpec {
+  title: string;
+  kind?: TicketKind;
+  repo_ids?: string[];
+}
+
 export interface DispatchTaskRequest {
   worker_selector?: {
     worker_id?: string;
@@ -1073,6 +1080,11 @@ export interface DispatchTaskRequest {
   project_id?: string;
   repo_id?: string;
   ticket_id?: string;
+  /**
+   * A new task (the work context's "New task" line): the hub creates its ticket in the
+   * project, bound to `repo_ids`, then dispatches on it. Exclusive with ticket_id.
+   */
+  new_task?: NewTaskSpec;
   session_kind?: SessionKind;
   agent?: string;
   /** Worker-local agent account (its env profile is applied to the session). */

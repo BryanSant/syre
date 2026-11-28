@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { AgentAccount } from '../core/models/agent-chat.models';
 import { PermissionMode, Repo, SessionKind, Worker } from '../core/models/syre.models';
-import { ApiClientService } from '../core/services/api-client.service';
+import { ApiClientService, ApiError } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { ChatComposerComponent, ComposerSubmit } from '../features/chat/composer/chat-composer.component';
@@ -195,6 +195,11 @@ export class SessionDispatchModalComponent implements OnInit {
   readonly selectedShell = signal('');
   readonly submitting = signal(false);
   readonly error = signal('');
+  /**
+   * The ticket the hub created for a new task whose session then failed to start: a
+   * retry dispatches on it instead of creating another (SYR-177GB).
+   */
+  private createdTicket: { title: string; ticketId: string } | null = null;
 
   /** Agent / model the shell's session defaults suggest (settings, last used). */
   private preferredAgent = '';
@@ -305,6 +310,13 @@ export class SessionDispatchModalComponent implements OnInit {
     void this.start({ text: '', attachments: [] });
   }
 
+  /** The same new task again after a failed start: use the ticket the hub already created. */
+  private retryOnCreatedTicket(w: WorkContextSelection): WorkContextSelection {
+    const c = this.createdTicket;
+    if (!c || w.ticketId || (w.newTaskTitle ?? '').trim() !== c.title) return w;
+    return { ...w, ticketId: c.ticketId, newTaskTitle: undefined };
+  }
+
   async start(ev: ComposerSubmit): Promise<void> {
     if (this.submitting() || !this.canSubmit()) return;
     this.submitting.set(true);
@@ -312,13 +324,14 @@ export class SessionDispatchModalComponent implements OnInit {
     const sel = this.selection();
     const isChat = this.sessionKind() === 'chat';
     const account = isChat ? this.account() : null;
-    const where = dispatchFields(this.work() ?? { repoIds: [], paths: [], worktree: false, kind: this.sessionKind(), cwd: sel.cwd, problem: '', workerId: sel.workerId });
+    const where = dispatchFields(this.retryOnCreatedTicket(this.work() ?? { repoIds: [], paths: [], worktree: false, kind: this.sessionKind(), cwd: sel.cwd, problem: '', workerId: sel.workerId }));
     const perm: PermissionMode = this.sandboxed() ? 'sandboxed' : 'full_access';
     try {
       const res = await this.api.createSession({
         worker_selector: sel.workerId ? { worker_id: sel.workerId } : undefined,
         project_id: where.project_id,
         ticket_id: where.ticket_id,
+        new_task: where.new_task,
         repo_id: where.repo_id,
         session_kind: this.sessionKind(),
         agent: isChat ? account?.agent || this.fallbackAgent() : 'shell',
@@ -347,6 +360,8 @@ export class SessionDispatchModalComponent implements OnInit {
       this.composer()?.clear();
       this.close.emit();
     } catch (err) {
+      const created = err instanceof ApiError ? err.details['ticket_id'] : undefined;
+      if (where.new_task && typeof created === 'string' && created) this.createdTicket = { title: where.new_task.title, ticketId: created };
       this.error.set(err instanceof Error ? err.message : 'Failed to start session');
     } finally {
       this.submitting.set(false);

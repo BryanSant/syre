@@ -255,13 +255,19 @@ export function parseTypedRepo(raw: string, deps: { repos: readonly Repo[]; work
 }
 
 /** The dispatch fields a work context fills (SessionDispatchRequest → POST /api/sessions). */
-export function dispatchFields(sel: WorkContextSelection): Pick<DispatchTaskRequest, 'worker_selector' | 'project_id' | 'ticket_id' | 'repo_id' | 'repo_path' | 'branch' | 'use_worktree'> {
+export function dispatchFields(
+  sel: WorkContextSelection,
+): Pick<DispatchTaskRequest, 'worker_selector' | 'project_id' | 'ticket_id' | 'new_task' | 'repo_id' | 'repo_path' | 'branch' | 'use_worktree'> {
   const branch = (sel.branch ?? '').trim();
   const worktree = sel.worktree && !!branch;
+  // A new task becomes a ticket when the session starts: the hub creates it with the
+  // repo bindings and dispatches on it (SYR-177GB).
+  const title = sel.ticketId || !sel.projectId ? '' : (sel.newTaskTitle ?? '').trim();
   return {
     worker_selector: sel.workerId ? { worker_id: sel.workerId } : undefined,
     project_id: sel.projectId || undefined,
     ticket_id: sel.ticketId || undefined,
+    new_task: title ? { title, ...(sel.repoIds.length ? { repo_ids: [...sel.repoIds] } : {}) } : undefined,
     repo_id: sel.repoIds[0] || undefined,
     repo_path: sel.cwd.trim() || '~',
     branch: worktree ? branch : undefined,

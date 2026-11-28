@@ -106,7 +106,11 @@ Phone, one step per screen, a summary line that grows:
 - Starting: a new task is created first (ticket in the project, with the repo bindings),
   then the session is dispatched with `ticket_id`, `repo_id`, `branch` and
   `use_worktree`, so the work key, placement locality (SYR-WCH0N) and Run on (SYR-0M4QQ)
-  all apply.
+  all apply. Built (SYR-177GB) as one request: `POST /api/sessions` with
+  `new_task: {title, kind?, repo_ids?}`. The hub creates the ticket (kind from the
+  branch's type prefix, else feature) in the backlog, binds the repos, dispatches, and
+  moves it to running. If the dispatch fails, the ticket stays in the backlog, the error
+  names it, and the dialog retries on it.
 
 ## Review decisions (2026-11-28)
 
