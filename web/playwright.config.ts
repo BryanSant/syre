@@ -40,7 +40,7 @@ export default defineConfig({
         isMobile: true,
         hasTouch: true,
       },
-      testMatch: /(syre|subscription-chat|questions|modes|modes-first-run|deep-links|work-context)\.spec\.ts/,
+      testMatch: /(syre|subscription-chat|questions|modes|modes-first-run|deep-links|work-context|work-context-phone)\.spec\.ts/,
     },
   ],
 });

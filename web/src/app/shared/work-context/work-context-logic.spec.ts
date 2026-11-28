@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { Project, Repo, Ticket, Worker } from '../../core/models/syre.models';
 import {
+  PhoneScreen,
   WorkContextSelection,
   WorkStep,
+  phoneBack,
+  phoneNext,
+  phoneScreenAt,
+  phoneScreens,
+  phoneViews,
   branchType,
   checkoutPath,
   defaultBranch,
@@ -245,5 +251,66 @@ describe('work context data', () => {
       branch: undefined,
       use_worktree: false,
     });
+  });
+});
+
+describe('work context on a phone: one step per screen (SYR-F74TA)', () => {
+  const asked = { project: false, work: false, repo: false };
+  const rowAll = stepViews({ projectId: 'p1', repoIds: [], paths: [] }, asked, none);
+
+  it('nothing known: project, work item, repo, then the last screen', () => {
+    expect(phoneScreens(rowAll)).toEqual(['project', 'work', 'repo', 'final']);
+    expect(phoneScreenAt(phoneScreens(rowAll), null)).toBe('project');
+  });
+
+  it('skips the steps the entry point answered, as on desktop', () => {
+    const fromTicket = stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, { project: true, work: true, repo: true }, none);
+    expect(phoneScreens(fromTicket)).toEqual(['final']);
+    const fromProject = stepViews({ projectId: 'p1', repoIds: [], paths: [] }, { project: true, work: false, repo: false }, none);
+    expect(phoneScreens(fromProject)).toEqual(['work', 'repo', 'final']);
+    // No project: no work item, the folder screen.
+    const shell = stepViews({ projectId: '', repoIds: [], paths: [] }, asked, none);
+    expect(phoneScreens(shell)).toEqual(['project', 'repo', 'final']);
+  });
+
+  it('skips the repo once the chosen work item leaves one, unless reopened', () => {
+    expect(phoneScreens(rowAll, { repoImplied: true })).toEqual(['project', 'work', 'final']);
+    expect(phoneScreens(rowAll, { repoImplied: true, reopened: new Set<WorkStep>(['repo']) })).toEqual(['project', 'work', 'repo', 'final']);
+  });
+
+  it('Next and Back walk the screens; Back is gone on the first', () => {
+    const screens = phoneScreens(rowAll);
+    expect(phoneNext(screens, 'project')).toBe('work');
+    expect(phoneNext(screens, 'repo')).toBe('final');
+    expect(phoneNext(screens, 'final')).toBe('final');
+    expect(phoneBack(screens, 'final')).toBe('repo');
+    expect(phoneBack(screens, 'work')).toBe('project');
+    expect(phoneBack(screens, 'project')).toBeNull();
+    expect(phoneBack(['final'], 'final')).toBeNull();
+  });
+
+  it('a screen that goes away (the work item implied the repo) moves on to the next', () => {
+    expect(phoneScreenAt(['project', 'work', 'final'], 'repo')).toBe('final');
+    expect(phoneScreenAt(['project', 'repo', 'final'], 'work')).toBe('repo');
+    expect(phoneScreenAt(['project', 'work', 'final'], 'work')).toBe('work');
+  });
+
+  it('the summary line grows as screens are passed', () => {
+    const screens = phoneScreens(rowAll);
+    const parts = { project: project('p1', 'Syre'), ticket: ticket(), newTaskTitle: '', repos: [repo('r1', 'syre')], paths: [] };
+    const steps = (at: PhoneScreen) => summarySegments(phoneViews(rowAll, screens, at), parts).map((s) => s.step);
+    expect(steps('project')).toEqual([]);
+    expect(steps('work')).toEqual(['project']);
+    expect(steps('repo')).toEqual(['project', 'work']);
+    expect(steps('final')).toEqual(['project', 'work', 'repo']);
+  });
+
+  it('steps the entry point answered are on the line from the first screen; a hidden step never is', () => {
+    const fromProject = stepViews({ projectId: 'p1', repoIds: [], paths: [] }, { project: true, work: false, repo: false }, none);
+    expect(phoneViews(fromProject, phoneScreens(fromProject), 'work')).toMatchObject({ project: 'summary', work: 'row', repo: 'row' });
+    const shell = stepViews({ projectId: '', repoIds: [], paths: [] }, asked, none);
+    expect(phoneViews(shell, phoneScreens(shell), 'final')).toMatchObject({ project: 'summary', work: 'hidden', repo: 'summary' });
+    // An implied repo is answered even before the last screen.
+    expect(phoneViews(rowAll, phoneScreens(rowAll, { repoImplied: true }), 'work').repo).toBe('summary');
   });
 });

@@ -1,5 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Ticket, Worker } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
@@ -185,6 +186,106 @@ describe('WorkContextComponent', () => {
     await type('[data-testid="wc-repo-input"]', 'ssh://bocabox/~/scratch', true);
     expect(sel()).toMatchObject({ workerId: 'w-boca', paths: ['~/scratch'], cwd: '~/scratch' });
     expect($('[data-testid="wc-path-~/scratch"]')).toBeTruthy();
+  });
+
+  describe('on a phone (SYR-F74TA)', () => {
+    const origMatchMedia = window.matchMedia;
+    beforeEach(() => {
+      Object.defineProperty(window, 'matchMedia', {
+        writable: true,
+        configurable: true,
+        value: (query: string) => ({ matches: query.includes('max-width: 767px'), media: query, onchange: null, addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() }),
+      });
+    });
+    afterEach(() => Object.defineProperty(window, 'matchMedia', { writable: true, configurable: true, value: origMatchMedia }));
+
+    const click = async (s: Awaited<ReturnType<typeof setup>>, sel: string) => {
+      const b = s.$<HTMLButtonElement>(sel);
+      expect(b, sel).toBeTruthy();
+      b.click();
+      await s.render();
+    };
+    const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('[data-testid^="wc-summary-"]')).map((b) => b.textContent?.trim());
+    const screen = (el: HTMLElement) => el.querySelector('[data-testid^="wc-screen-"]')?.getAttribute('data-testid');
+
+    it('nothing known: one step per screen, the summary grows, choosing moves on', async () => {
+      const s = await setup();
+      expect(screen(s.el)).toBe('wc-screen-project');
+      expect(s.$('[data-testid="wc-work"]')).toBeNull();
+      expect(s.$('[data-testid="wc-where-row"]')).toBeNull();
+      expect(s.$('[data-testid="wc-back"]')).toBeNull();
+      expect(s.$('[data-testid="wc-summary"]')).toBeNull();
+
+      await click(s, '[data-testid="wc-project-p1"]');
+      expect(screen(s.el)).toBe('wc-screen-work');
+      expect(labels(s.el)).toEqual(['Syre']);
+
+      await s.type('[data-testid="wc-work"]', 'Fix the flaky proctree test');
+      await click(s, '[data-testid="wc-new-task"]');
+      expect(screen(s.el)).toBe('wc-screen-repo');
+      expect(labels(s.el)).toEqual(['Syre', 'New task: Fix the flaky proctree test']);
+
+      await click(s, '[data-testid="wc-repo-syre"]');
+      await click(s, '[data-testid="wc-next"]');
+      expect(screen(s.el)).toBe('wc-screen-final');
+      expect(labels(s.el)).toEqual(['Syre', 'New task: Fix the flaky proctree test', 'syre']);
+      expect(s.$('[data-testid="wc-branch"]')).toBeTruthy();
+      expect(s.$('[data-testid="wc-where-row"]')).toBeTruthy();
+      expect(s.$('[data-testid="wc-nav"]')).toBeNull();
+      expect(s.fixture.debugElement.query(By.directive(WorkContextComponent)).componentInstance.canBack()).toBe(true);
+      expect(s.sel()).toMatchObject({ projectId: 'p1', newTaskTitle: 'Fix the flaky proctree test', repoIds: ['r1'], branch: 'fix-the-flaky-proctree-test', workerId: 'w-boca' });
+    });
+
+    it('Back returns to the previous screen and takes its part off the summary', async () => {
+      const s = await setup();
+      await click(s, '[data-testid="wc-project-p1"]');
+      await click(s, '[data-testid="wc-next"]');
+      expect(screen(s.el)).toBe('wc-screen-repo');
+      await click(s, '[data-testid="wc-back"]');
+      expect(screen(s.el)).toBe('wc-screen-work');
+      expect(labels(s.el)).toEqual(['Syre']);
+      await click(s, '[data-testid="wc-back"]');
+      expect(screen(s.el)).toBe('wc-screen-project');
+      expect(s.$('[data-testid="wc-back"]')).toBeNull();
+    });
+
+    it('No project skips the work item: project, folder, then the last screen', async () => {
+      const s = await setup();
+      await click(s, '[data-testid="wc-project-none"]');
+      expect(screen(s.el)).toBe('wc-screen-repo');
+      await click(s, '[data-testid="wc-next"]');
+      expect(screen(s.el)).toBe('wc-screen-final');
+      expect(labels(s.el)).toEqual(['No project', 'Home folder']);
+      expect(s.sel()).toMatchObject({ projectId: '', cwd: '~' });
+    });
+
+    it('from a ticket: straight to the last screen; tapping a part goes back to that step', async () => {
+      const s = await setup({ ticketId: 't1' });
+      expect(screen(s.el)).toBe('wc-screen-final');
+      expect(labels(s.el)).toEqual(['Syre', 'SYR-H2N68 Project-first New session flow', 'syre']);
+      expect(s.$('[data-testid="wc-edit"]')).toBeNull();
+
+      await click(s, '[data-testid="wc-summary-work"]');
+      expect(screen(s.el)).toBe('wc-screen-work');
+      // The repo the entry point gave stays answered.
+      expect(labels(s.el)).toEqual(['Syre', 'syre']);
+      await click(s, '[data-testid="wc-next"]');
+      // The repo was implied by the ticket's one binding: still skipped.
+      expect(screen(s.el)).toBe('wc-screen-final');
+
+      await click(s, '[data-testid="wc-summary-repo"]');
+      expect(screen(s.el)).toBe('wc-screen-repo');
+      expect(s.$('[data-testid="wc-repo-syre"]')?.getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('a ticket with one repo binding skips the repo screen', async () => {
+      const s = await setup({ projectId: 'p1' });
+      expect(screen(s.el)).toBe('wc-screen-work');
+      await s.type('[data-testid="wc-work"]', 'syr-h2n68', true);
+      await s.render();
+      expect(screen(s.el)).toBe('wc-screen-final');
+      expect(labels(s.el)).toEqual(['Syre', 'SYR-H2N68 Project-first New session flow', 'syre']);
+    });
   });
 
   it('a repo with no checkout on the machine is a problem until a folder is typed', async () => {

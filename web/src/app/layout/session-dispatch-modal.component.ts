@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { AgentAccount } from '../core/models/agent-chat.models';
 import { PermissionMode, Repo, SessionKind, Worker } from '../core/models/syre.models';
@@ -27,22 +28,22 @@ export interface SessionDispatchRequest {
  * chat composer (account chip, model·effort, approval mode, machine · folder context bar),
  * so they offer the same real models, efforts and approval modes as a chat.
  */
+import { phoneSignal } from '../modes/media';
 import { TakeControlService } from '../modes/take-control.service';
 @Component({
   selector: 'app-session-dispatch-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TooltipDirective, ModalDialogComponent, ChatComposerComponent, WorkContextComponent],
+  imports: [NgTemplateOutlet, IconComponent, TooltipDirective, ModalDialogComponent, ChatComposerComponent, WorkContextComponent],
   template: `
     <app-modal-dialog
       labelledBy="session-dispatch-title"
       panelClass="w-full max-w-3xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 max-md:p-4 space-y-5"
       (close)="close.emit()"
     >
-      <!-- On a phone: the title and close on one line, the session type toggle full width below. -->
-      <div class="flex items-center gap-3 max-md:flex-wrap max-md:gap-y-2">
-        <h2 id="session-dispatch-title" class="fs-15 font-semibold text-[var(--sy-text)] whitespace-nowrap">New session</h2>
-        <div class="inline-flex rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] p-0.5 fs-12 max-md:order-last max-md:basis-full" role="group" aria-label="Session type">
+      <!-- On a phone: the title and close on one line; the session type toggle is on the last screen, full width. -->
+      <ng-template #kindToggle>
+        <div class="inline-flex rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] p-0.5 fs-12 max-md:order-last max-md:basis-full max-md:flex" role="group" aria-label="Session type">
           <button
             type="button"
             data-testid="dispatch-kind-chat"
@@ -68,6 +69,12 @@ import { TakeControlService } from '../modes/take-control.service';
             Terminal
           </button>
         </div>
+      </ng-template>
+      <div class="flex items-center gap-3 max-md:flex-wrap max-md:gap-y-2">
+        <h2 id="session-dispatch-title" class="fs-15 font-semibold text-[var(--sy-text)] whitespace-nowrap">New session</h2>
+        @if (!phone()) {
+          <ng-container *ngTemplateOutlet="kindToggle" />
+        }
         <span class="flex-1"></span>
         <button type="button" class="sy-icon-btn" aria-label="Close dialog" syTooltip="Close" (click)="close.emit()">
           <app-icon name="close" [size]="15" />
@@ -83,10 +90,15 @@ import { TakeControlService } from '../modes/take-control.service';
         (selectionChange)="onWorkContext($event)"
       />
 
+      <!-- On a phone, what and Start are on the work context's last screen (hidden before it, so the prompt stays). -->
+      @if (phone() && onFinalScreen()) {
+        <ng-container *ngTemplateOutlet="kindToggle" />
+      }
       @if (sessionKind() === 'chat') {
         @if (accounts().length > 0) {
           <sy-chat-composer
             class="block"
+            [style.display]="phoneStep() ? 'none' : null"
             data-testid="dispatch-composer"
             [accounts]="accounts()"
             [selection]="selection()"
@@ -104,7 +116,7 @@ import { TakeControlService } from '../modes/take-control.service';
           />
         } @else {
           <!-- Machines that report no agent accounts (older syred): pick the CLI by name. -->
-          <div class="space-y-3">
+          <div class="space-y-3" [class.hidden]="phoneStep()">
             <p class="fs-12 text-[var(--sy-text-secondary)]" data-testid="dispatch-no-accounts">
               {{ machineName() }} hasn't reported its agent accounts, so models and approval modes aren't available.
               The agent starts with its own defaults.
@@ -125,7 +137,7 @@ import { TakeControlService } from '../modes/take-control.service';
           </div>
         }
       } @else {
-        <div class="space-y-3">
+        <div class="space-y-3" [class.hidden]="phoneStep()">
           @if (availableShells().length > 0) {
             <div>
               <label for="session-dispatch-shell" class="block fs-11.5 text-[var(--sy-text-muted)] mb-1.5">Shell</label>
@@ -146,7 +158,7 @@ import { TakeControlService } from '../modes/take-control.service';
         </div>
       }
 
-      <div class="fs-12">
+      <div class="fs-12" [class.hidden]="phoneStep()">
         <label class="flex items-start gap-2.5 cursor-pointer">
           <input type="checkbox" class="mt-0.5 accent-[#6d8fbf]" data-testid="dispatch-sandboxed" [checked]="sandboxed()" (change)="sandboxed.set($any($event.target).checked)" />
           <span>
@@ -160,12 +172,26 @@ import { TakeControlService } from '../modes/take-control.service';
         <div role="alert" class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f6c0c0]">{{ error() }}</div>
       }
 
-      <div class="flex justify-end gap-2">
-        <button type="button" class="sy-btn" (click)="close.emit()">Cancel</button>
-        <button type="button" class="sy-btn sy-btn-primary" data-testid="dispatch-submit" [disabled]="submitting() || !canSubmit()" (click)="submitFromFooter()">
+      @if (!phone()) {
+        <div class="flex justify-end gap-2">
+          <button type="button" class="sy-btn" (click)="close.emit()">Cancel</button>
+          <ng-container *ngTemplateOutlet="startButton" />
+        </div>
+      } @else if (onFinalScreen()) {
+        <div class="flex gap-2" data-testid="dispatch-phone-footer">
+          @if (workContextRef()?.canBack()) {
+            <button type="button" class="sy-btn" data-testid="dispatch-back" (click)="workContextRef()?.back()">Back</button>
+          } @else {
+            <button type="button" class="sy-btn" (click)="close.emit()">Cancel</button>
+          }
+          <ng-container *ngTemplateOutlet="startButton; context: { $implicit: 'flex-1' }" />
+        </div>
+      }
+      <ng-template #startButton let-extra>
+        <button type="button" class="sy-btn sy-btn-primary {{ extra }}" data-testid="dispatch-submit" [disabled]="submitting() || !canSubmit()" (click)="submitFromFooter()">
           {{ submitting() ? 'Starting…' : sessionKind() === 'chat' ? 'Start session' : 'Open terminal' }}
         </button>
-      </div>
+      </ng-template>
     </app-modal-dialog>
   `,
 })
@@ -182,6 +208,14 @@ export class SessionDispatchModalComponent implements OnInit {
   readonly started = output<string>();
 
   private readonly composer = viewChild(ChatComposerComponent);
+  readonly workContextRef = viewChild(WorkContextComponent);
+
+  /** Phone layout (SYR-F74TA): the work context goes one step per screen. */
+  readonly phone = phoneSignal();
+  /** On a phone: the work context is on its last screen (where, what and Start). */
+  readonly onFinalScreen = computed(() => (this.workContextRef()?.screen() ?? 'final') === 'final');
+  /** On a phone, an earlier screen: what and Start wait for the last one. */
+  readonly phoneStep = computed(() => this.phone() && !this.onFinalScreen());
 
   readonly sessionKind = signal<SessionKind>('chat');
   readonly selection = signal<ComposerSelection>(emptySelection());

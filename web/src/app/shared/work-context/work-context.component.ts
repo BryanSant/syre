@@ -1,11 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Project, Repo, SessionKind, Ticket } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
+import { phoneSignal } from '../../modes/media';
 import { IconComponent } from '../icon.component';
 import { MachineTargetPickerComponent } from '../machines/machine-target-picker.component';
 import {
+  PhoneScreen,
   WorkContext,
   WorkContextSelection,
   WorkStep,
@@ -16,6 +18,11 @@ import {
   knownSteps,
   machineForRepo,
   parseTypedRepo,
+  phoneBack,
+  phoneNext,
+  phoneScreenAt,
+  phoneScreens,
+  phoneViews,
   recentProjectIds,
   searchWorkItems,
   stepViews,
@@ -27,6 +34,10 @@ import {
  * work item, repo(s), branch / worktree and machine. Steps the entry point's `context`
  * already answers collapse into the summary line at the top, where each stays editable.
  * Emits the resolved selection on every change.
+ *
+ * On a phone (SYR-F74TA) the same steps show one per screen, with Back and Next, and the
+ * summary line grows as they are answered; the last screen (`screen() === 'final'`)
+ * holds the branch and where, and the dialog adds what and Start below it.
  */
 @Component({
   selector: 'sy-work-context',
@@ -42,7 +53,7 @@ import {
             class="sy-btn sy-btn-sm max-w-full"
             [attr.data-testid]="'wc-summary-' + s.step"
             [attr.aria-label]="'Change ' + stepName[s.step] + ': ' + s.label"
-            (click)="edit(s.step)"
+            (click)="summaryTap(s.step)"
           >
             <span class="truncate text-[var(--sy-text)]">{{ s.label }}</span>
           </button>
@@ -50,13 +61,48 @@ import {
             <app-icon name="chevron-right" [size]="12" class="text-[var(--sy-text-muted)]" />
           }
         }
-        <span class="flex-1"></span>
-        <button type="button" class="sy-btn sy-btn-sm" data-testid="wc-edit" (click)="editAll()">Edit</button>
+        @if (!phone()) {
+          <span class="flex-1"></span>
+          <button type="button" class="sy-btn sy-btn-sm" data-testid="wc-edit" (click)="editAll()">Edit</button>
+        }
       </div>
     }
 
-    <div class="grid grid-cols-1 md:grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 md:gap-y-3 fs-12">
-      @if (views().project === 'row') {
+    <div
+      data-wc-steps
+      class="grid grid-cols-1 md:grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 md:gap-y-3 fs-12 focus:outline-none"
+      [attr.data-testid]="phone() ? 'wc-screen-' + screen() : null"
+      [attr.tabindex]="phone() ? -1 : null"
+      [attr.role]="phone() ? 'group' : null"
+      [attr.aria-label]="phone() ? (screen() === 'repo' && !projectId() ? 'Folder' : screenName[screen()]) : null"
+    >
+      @if (rows().project && phone()) {
+        <span id="wc-project-label" class="fs-11.5 text-[var(--sy-text-muted)]">Project</span>
+        <div class="flex flex-col min-w-0" role="group" aria-labelledby="wc-project-label" data-testid="wc-project-row">
+          @for (p of phoneProjects(); track p.id) {
+            <button
+              type="button"
+              class="sy-menu-item items-center"
+              [attr.data-testid]="'wc-project-' + p.id"
+              [attr.aria-pressed]="p.id === projectId()"
+              (click)="chooseProject(p.id)"
+            >
+              <app-icon name="chevron-right" [size]="12" class="text-[var(--sy-text-muted)] shrink-0" />
+              <span class="truncate">{{ p.name }}</span>
+              @if (p.id === projectId()) {
+                <app-icon name="check" [size]="12" class="ml-auto shrink-0" />
+              }
+            </button>
+          }
+          <button type="button" class="sy-menu-item items-center" data-testid="wc-project-none" [attr.aria-pressed]="projectId() === ''" (click)="chooseProject('')">
+            <app-icon name="chevron-right" [size]="12" class="text-[var(--sy-text-muted)] shrink-0" />
+            <span class="truncate">No project (shell)</span>
+            @if (projectId() === '') {
+              <app-icon name="check" [size]="12" class="ml-auto shrink-0" />
+            }
+          </button>
+        </div>
+      } @else if (rows().project) {
         <label for="wc-project" class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]">Project</label>
         <div class="flex flex-wrap items-center gap-2 min-w-0" data-testid="wc-project-row">
           <select
@@ -83,7 +129,7 @@ import {
         </div>
       }
 
-      @if (views().work === 'row') {
+      @if (rows().work) {
         <label for="wc-work" class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]">Work</label>
         <div class="min-w-0 space-y-1" data-testid="wc-work-row">
           @if (ticket(); as t) {
@@ -129,7 +175,7 @@ import {
         </div>
       }
 
-      @if (views().repo === 'row') {
+      @if (rows().repo) {
         <label for="wc-repo-input" class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]">{{ projectId() ? 'Repo' : 'Folder' }}</label>
         <div class="min-w-0 space-y-1" data-testid="wc-repo-row">
           <div class="flex flex-wrap items-center gap-1">
@@ -171,7 +217,7 @@ import {
         </div>
       }
 
-      @if (views().branch === 'row') {
+      @if (rows().branch) {
         <label for="wc-branch" class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]">Branch</label>
         <div class="flex flex-wrap items-center gap-3 min-w-0" data-testid="wc-branch-row">
           <input
@@ -192,14 +238,25 @@ import {
         </div>
       }
 
-      <span class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]" id="wc-where-label">Where</span>
-      <div class="flex flex-wrap items-center gap-2 min-w-0" data-testid="wc-where-row" aria-labelledby="wc-where-label" role="group">
-        <sy-machine-target-picker mode="host" [workerId]="workerId()" (workerChange)="workerPick.set($event)" />
-        @if (whereHint()) {
-          <span class="fs-11.5" [class.text-[var(--sy-text-muted)]]="!problem()" [class.text-[var(--sy-amber)]]="!!problem()" data-testid="wc-where-hint">{{ whereHint() }}</span>
-        }
-      </div>
+      @if (rows().where) {
+        <span class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]" id="wc-where-label">Where</span>
+        <div class="flex flex-wrap items-center gap-2 min-w-0" data-testid="wc-where-row" aria-labelledby="wc-where-label" role="group">
+          <sy-machine-target-picker mode="host" [workerId]="workerId()" (workerChange)="workerPick.set($event)" />
+          @if (whereHint()) {
+            <span class="fs-11.5" [class.text-[var(--sy-text-muted)]]="!problem()" [class.text-[var(--sy-amber)]]="!!problem()" data-testid="wc-where-hint">{{ whereHint() }}</span>
+          }
+        </div>
+      }
     </div>
+
+    @if (phone() && screen() !== 'final') {
+      <div class="flex gap-2 pt-4" data-testid="wc-nav">
+        @if (canBack()) {
+          <button type="button" class="sy-btn" data-testid="wc-back" (click)="back()">Back</button>
+        }
+        <button type="button" class="sy-btn sy-btn-primary flex-1" data-testid="wc-next" (click)="next()">Next</button>
+      </div>
+    }
   `,
 })
 export class WorkContextComponent {
@@ -215,6 +272,7 @@ export class WorkContextComponent {
   readonly selectionChange = output<WorkContextSelection>();
 
   readonly stepName: Record<'project' | 'work' | 'repo', string> = { project: 'project', work: 'work item', repo: 'repo' };
+  readonly screenName: Record<PhoneScreen, string> = { project: 'Project', work: 'Work item', repo: 'Repo', final: 'Branch and where' };
 
   // The user's answers; null = take the context's (or the derived default).
   private readonly projectPick = signal<string | null>(null);
@@ -225,6 +283,14 @@ export class WorkContextComponent {
   readonly worktree = signal(true);
   /** Answered steps the user reopened from the summary line. */
   private readonly editing = signal<ReadonlySet<WorkStep>>(new Set());
+
+  /** Phone layout: one step per screen. */
+  readonly phone = phoneSignal();
+  /** The phone screen the user moved to (null: the first). */
+  private readonly at = signal<PhoneScreen | null>(null);
+  /** Steps the user went back to from the phone's summary line. */
+  private readonly reopened = signal<ReadonlySet<WorkStep>>(new Set());
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly workQuery = signal('');
   readonly repoDraft = signal('');
@@ -337,8 +403,29 @@ export class WorkContextComponent {
     const editing = this.problem() ? new Set([...this.editing(), 'repo' as const]) : this.editing();
     return stepViews({ projectId: this.projectId(), repoIds: this.repoIds(), paths: this.paths() }, this.known(), editing);
   });
+  /** The work item the user chose leaves one repo: the phone skips the repo screen. */
+  private readonly repoImplied = computed(() => (!!this.ticketId() || !!this.newTaskTitle()) && this.candidateRepos().length === 1 && !this.problem());
+  /** The phone's screens, in order; the last is always 'final'. */
+  readonly screens = computed(() => phoneScreens(this.views(), { repoImplied: this.repoImplied(), reopened: this.reopened() }));
+  readonly screen = computed(() => phoneScreenAt(this.screens(), this.at()));
+  readonly canBack = computed(() => phoneBack(this.screens(), this.screen()) !== null);
+
+  /** Which steps show their row: every asked step on desktop, the current screen's on a phone. */
+  readonly rows = computed(() => {
+    const v = this.views();
+    if (!this.phone()) return { project: v.project === 'row', work: v.work === 'row', repo: v.repo === 'row', branch: v.branch === 'row', where: true };
+    const at = this.screen();
+    return { project: at === 'project', work: at === 'work', repo: at === 'repo', branch: at === 'final' && v.branch === 'row', where: at === 'final' };
+  });
+
+  /** The phone's project list: recent ones first. */
+  readonly phoneProjects = computed(() => {
+    const recent = this.recent();
+    return [...recent, ...this.projects().filter((p) => !recent.includes(p))];
+  });
+
   readonly summary = computed(() =>
-    summarySegments(this.views(), {
+    summarySegments(this.phone() ? phoneViews(this.views(), this.screens(), this.screen()) : this.views(), {
       project: this.project(),
       ticket: this.ticket(),
       newTaskTitle: this.newTaskTitle(),
@@ -443,6 +530,41 @@ export class WorkContextComponent {
     this.editing.set(new Set<WorkStep>(['project', 'work', 'repo']));
   }
 
+  /** A part of the summary line: reopen it on desktop, go back to its screen on a phone. */
+  summaryTap(step: WorkStep): void {
+    if (!this.phone()) {
+      this.edit(step);
+      return;
+    }
+    if (this.views()[step] === 'summary') this.edit(step);
+    this.reopened.update((s) => new Set([...s, step]));
+    this.moveTo(step as PhoneScreen);
+  }
+
+  next(): void {
+    this.moveTo(phoneNext(this.screens(), this.screen()));
+  }
+
+  back(): void {
+    const prev = phoneBack(this.screens(), this.screen());
+    if (prev) this.moveTo(prev);
+  }
+
+  /** On a phone, choosing a project moves on to the next screen. */
+  chooseProject(id: string): void {
+    this.pickProject(id);
+    if (this.phone()) this.next();
+  }
+
+  /**
+   * Go to a phone screen and put focus on it (the screen, not a field: focusing a field
+   * would open the on-screen keyboard over the screen's buttons).
+   */
+  private moveTo(screen: PhoneScreen): void {
+    this.at.set(screen);
+    setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('[data-wc-steps]')?.focus({ preventScroll: false }));
+  }
+
   pickProject(id: string): void {
     if (id === this.projectId()) return;
     this.projectPick.set(id);
@@ -458,6 +580,7 @@ export class WorkContextComponent {
   pickTicket(id: string): void {
     this.workPick.set({ ticketId: id, newTaskTitle: '' });
     this.afterWorkChange();
+    if (this.phone()) this.next();
   }
 
   pickNewTask(): void {
@@ -465,6 +588,7 @@ export class WorkContextComponent {
     if (!line) return;
     this.workPick.set({ ticketId: '', newTaskTitle: line });
     this.afterWorkChange();
+    if (this.phone()) this.next();
   }
 
   /** Enter in the search: the exact ref, else the only match, else a new task. */

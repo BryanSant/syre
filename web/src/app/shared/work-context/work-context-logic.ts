@@ -112,6 +112,58 @@ export function summarySegments(
   return out;
 }
 
+/**
+ * On a phone each step the user is asked gets its own screen, in step order; the last
+ * screen holds the branch, where, what and Start. The step logic is the desktop's
+ * (`stepViews`): a screen is a step that shows as a row, so steps the entry point
+ * answered stay skipped. One more skip: the repo, once the user's work item leaves
+ * exactly one candidate (`repoImplied`), unless the user reopened it from the summary.
+ */
+export type PhoneScreen = 'project' | 'work' | 'repo' | 'final';
+const PHONE_ORDER: readonly PhoneScreen[] = ['project', 'work', 'repo', 'final'];
+
+export function phoneScreens(views: Record<WorkStep, StepView>, opts: { repoImplied?: boolean; reopened?: ReadonlySet<WorkStep> } = {}): PhoneScreen[] {
+  const skipRepo = !!opts.repoImplied && !opts.reopened?.has('repo');
+  const asked = (['project', 'work', 'repo'] as const).filter((s) => views[s] === 'row' && !(s === 'repo' && skipRepo));
+  return [...asked, 'final'];
+}
+
+/** The screen showing: `at` while it is one, else the next screen after it (null: the first). */
+export function phoneScreenAt(screens: readonly PhoneScreen[], at: PhoneScreen | null): PhoneScreen {
+  if (at === null) return screens[0] ?? 'final';
+  if (screens.includes(at)) return at;
+  const from = PHONE_ORDER.indexOf(at);
+  return screens.find((s) => PHONE_ORDER.indexOf(s) > from) ?? 'final';
+}
+
+/** The screen Next goes to. */
+export function phoneNext(screens: readonly PhoneScreen[], at: PhoneScreen): PhoneScreen {
+  const i = screens.indexOf(at);
+  return screens[Math.min(i + 1, screens.length - 1)] ?? 'final';
+}
+
+/** The screen Back goes to (null on the first). */
+export function phoneBack(screens: readonly PhoneScreen[], at: PhoneScreen): PhoneScreen | null {
+  const i = screens.indexOf(at);
+  return i > 0 ? screens[i - 1] : null;
+}
+
+/**
+ * The views behind the phone's summary line, which grows as you go: steps that are no
+ * screen (answered by the entry point, or implied) and the screens before the current
+ * one are answered; the current and later ones are not yet.
+ */
+export function phoneViews(views: Record<WorkStep, StepView>, screens: readonly PhoneScreen[], at: PhoneScreen): Record<WorkStep, StepView> {
+  const here = PHONE_ORDER.indexOf(at);
+  const out = { ...views };
+  for (const s of ['project', 'work', 'repo'] as const) {
+    if (views[s] === 'hidden') continue;
+    const passed = !screens.includes(s) || PHONE_ORDER.indexOf(s) < here;
+    out[s] = passed ? 'summary' : 'row';
+  }
+  return out;
+}
+
 /** feat, bug or chore from the ticket kind (containers and spikes count as features). */
 export function branchType(kind: TicketKind): 'feat' | 'bug' | 'chore' {
   if (kind === 'bug') return 'bug';

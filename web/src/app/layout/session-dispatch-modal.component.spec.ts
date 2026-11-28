@@ -357,5 +357,50 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       expect(createSession.mock.calls[0][0]).toMatchObject({ repo_path: '/src/syre', use_worktree: false, ticket_id: 't1' });
       expect(createSession.mock.calls[0][0].branch).toBeUndefined();
     });
+
+    it('on a phone: what and Start wait for the last screen, Back goes to the step before it (SYR-F74TA)', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width: 767px'), media: query, onchange: null, addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() }));
+      seedProject();
+      const { $, el, render } = await setup({ kind: 'chat', worker: null, context: { projectId: 'p1' } });
+      await render();
+      const visible = (sel: string) => {
+        const n = $<HTMLElement>(sel);
+        return !!n && !n.closest('[style*="display: none"], .hidden');
+      };
+      expect(el.querySelector('[data-testid="wc-screen-work"]')).toBeTruthy();
+      expect($('[data-testid="dispatch-submit"]')).toBeNull();
+      expect($('[data-testid="dispatch-kind-chat"]')).toBeNull();
+      expect(visible('[data-testid="dispatch-composer"]')).toBe(false);
+      expect(visible('[data-testid="dispatch-sandboxed"]')).toBe(false);
+
+      // Pick the ticket: its one repo binding skips the repo screen.
+      const work = $<HTMLInputElement>('[data-testid="wc-work"]');
+      work.value = 'SYR-H2N68';
+      work.dispatchEvent(new Event('input'));
+      work.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      await render();
+      await render();
+      expect(el.querySelector('[data-testid="wc-screen-final"]')).toBeTruthy();
+      expect(visible('[data-testid="dispatch-kind-chat"]')).toBe(true);
+      expect(visible('[data-testid="dispatch-composer"]')).toBe(true);
+      expect(visible('[data-testid="dispatch-submit"]')).toBe(true);
+      const ta = $<HTMLTextAreaElement>('textarea');
+      ta.value = 'Build the phone layout';
+      ta.dispatchEvent(new Event('input'));
+      await render();
+
+      // Back to the work item and forward again: the prompt is kept.
+      $<HTMLButtonElement>('[data-testid="dispatch-back"]').click();
+      await render();
+      expect(el.querySelector('[data-testid="wc-screen-work"]')).toBeTruthy();
+      expect($('[data-testid="dispatch-submit"]')).toBeNull();
+      $<HTMLButtonElement>('[data-testid="wc-next"]').click();
+      await render();
+      expect($<HTMLTextAreaElement>('textarea').value).toBe('Build the phone layout');
+
+      $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
+      await render();
+      expect(createSession.mock.calls[0][0]).toMatchObject({ project_id: 'p1', ticket_id: 't1', repo_id: 'r1', repo_path: '/src/syre', prompt: 'Build the phone layout' });
+    });
   });
 });
