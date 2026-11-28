@@ -569,6 +569,12 @@ test.describe('Work context (phone)', () => {
       `No checkout of ${repo.name} on ${env.workerName}. Type its folder, or pick a machine that has one.`,
     );
     await expect(d.getByTestId('dispatch-submit')).toBeDisabled();
+    // Taller than the phone, the dialog scrolls: its title and close button and its Start
+    // button can all be reached (the panel used to be centered and cut off at both ends).
+    await d.getByRole('button', { name: 'Close dialog' }).scrollIntoViewIfNeeded();
+    await expect(d.getByRole('heading', { name: 'New session' })).toBeInViewport();
+    await d.getByTestId('dispatch-submit').scrollIntoViewIfNeeded();
+    await expect(d.getByTestId('dispatch-submit')).toBeInViewport();
     // The dialog fits the phone: no sideways scroll.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await closeDialog(page);
