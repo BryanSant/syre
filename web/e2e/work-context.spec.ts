@@ -98,14 +98,29 @@ function dialog(page: Page): Locator {
   return page.getByRole('dialog', { name: 'New session' });
 }
 
-/** Opens the palette and runs an action by its exact label. */
+/**
+ * Opens the palette and runs an action by its exact label. ⌘K is only heard once the
+ * signed-in shell is up (the hotkey is registered with it, after the auth check), so
+ * after a page load the key waits for the shell's palette button.
+ */
 async function palette(page: Page, label: string, opts: { alt?: boolean } = {}): Promise<void> {
+  await expect(page.getByTestId('open-palette')).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   const pal = page.getByRole('dialog', { name: 'Search and commands' });
   await pal.getByRole('combobox').fill(label.replace('…', ''));
   const option = pal.getByRole('option', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first();
   await expect(option).toBeVisible();
   await option.click({ modifiers: opts.alt ? ['Alt'] : [] });
+}
+
+/**
+ * Picks the dialog's machine in its Where row. Tests that read what a machine has (its
+ * checkouts, its name in a hint) pick it themselves: the session defaults follow the last
+ * machine a chat started on, which other tests change.
+ */
+async function pickMachine(page: Page, sid: string): Promise<void> {
+  await dialog(page).getByTestId('context-machine').click();
+  await page.getByTestId(`pick-machine-${sid}`).click();
 }
 
 async function closeDialog(page: Page): Promise<void> {
@@ -250,15 +265,19 @@ test.describe('Work context (desktop)', () => {
     const env = loadEnv();
     for (const id of started) await hub(env, 'POST', `/api/tasks/${id}/cancel`, {}).catch(() => undefined);
     for (const p of procs.splice(0)) p.kill('SIGTERM');
+    // wc-box must be gone before later tests (the phone ones) open the dialog: a machine
+    // left online is one the session defaults can pick. Removal is checked on the fleet
+    // list, not taken from the DELETE's answer, and a failure here is reported.
     if (fx?.box.sid) {
       await waitFor(
         async () => {
-          await hub(env, 'DELETE', `/api/workers/${fx.box.sid}`);
-          return true;
+          await hub(env, 'DELETE', `/api/workers/${fx.box.sid}`).catch(() => undefined);
+          const f = await hub<{ workers?: Array<{ id: string }> }>(env, 'GET', '/api/fleet');
+          return !(f.workers ?? []).some((w) => w.id === fx.box.id);
         },
         10_000,
-        'wc-box removed',
-      ).catch(() => undefined);
+        `${fx.box.name} removed`,
+      );
     }
   });
 
@@ -523,7 +542,9 @@ test.describe('Work context (desktop)', () => {
     expect(posts).toHaveLength(0);
 
     // On a machine's Fleet page the palette's New terminal opens a shell there at once.
+    // The palette reads the machine off the Fleet list, so wait until wc-box is on it.
     await page.goto(`${env.baseURL}/fleet/${fx.box.sid}`);
+    await expect(page.getByTestId(`machine-details-${fx.box.sid}`)).toBeVisible();
     const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions');
     await palette(page, 'New terminal');
     const res = await resp;
@@ -565,6 +586,7 @@ test.describe('Work context (phone)', () => {
     await expect(d.getByTestId('wc-branch')).toHaveValue(`bug/${t.sid.toLowerCase()}-${slug(t.title)}`);
     // No machine has a checkout of the repo: the repo step opens for a folder, and Start is off.
     await expect(d.getByTestId('wc-repo-row')).toBeVisible();
+    await pickMachine(page, env.workerSid);
     await expect(d.getByTestId('wc-where-hint')).toHaveText(
       `No checkout of ${repo.name} on ${env.workerName}. Type its folder, or pick a machine that has one.`,
     );

@@ -14,6 +14,8 @@ interface E2EEnv {
   baseURL: string;
   adminToken: string;
   workerName: string;
+  workerId: string;
+  workerSid: string;
   workdir: string;
 }
 
@@ -90,8 +92,11 @@ test.describe('work context on a phone', () => {
     await expect(dialog.getByTestId('wc-screen-final')).toBeVisible();
     await expect(dialog.locator('[data-testid^="wc-summary-"]')).toHaveText([projectName, 'New task: Fix the flaky proctree test', folder]);
     await expect(dialog.getByTestId('wc-branch')).toHaveValue('fix-the-flaky-proctree-test');
-    // Where: whichever machine the session defaults pick (other specs may change them).
-    await expect(dialog.getByTestId('wc-where-row')).toBeVisible();
+    // Where: the folder is on the e2e machine, so pick it (the session defaults follow the
+    // last machine a chat started on, which other specs change).
+    await dialog.getByTestId('context-machine').click();
+    await page.getByTestId(`pick-machine-${env.workerSid}`).click();
+    await expect(dialog.getByTestId('wc-where-row')).toContainText(env.workerName);
     await dialog.getByTestId('wc-no-worktree').check();
     await dialog.getByTestId('dispatch-kind-terminal').click();
     // Nothing on the screen is wider than the phone.
@@ -113,7 +118,7 @@ test.describe('work context on a phone', () => {
     const sent = page.waitForRequest((r) => r.url().endsWith('/api/sessions') && r.method() === 'POST');
     await dialog.getByTestId('dispatch-submit').click();
     const body = (await sent).postDataJSON() as Record<string, unknown>;
-    expect(body).toMatchObject({ project_id: project.id, new_task: { title: 'Fix the flaky proctree test' }, repo_path: folder, use_worktree: false, session_kind: 'terminal' });
+    expect(body).toMatchObject({ worker_selector: { worker_id: env.workerId }, project_id: project.id, new_task: { title: 'Fix the flaky proctree test' }, repo_path: folder, use_worktree: false, session_kind: 'terminal' });
     await expect(dialog).toBeHidden();
   });
 });
