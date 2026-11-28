@@ -1,7 +1,7 @@
 package chat
 
-// Cursor plan usage (SYR-621BR) from cursor.com's dashboard API, with the login
-// cursor-agent itself uses. The token is read per account: the file store
+// Cursor plan usage from api2.cursor.sh's DashboardService (SYR-3SR3E), else cursor.com's
+// dashboard API (SYR-621BR), with the login cursor-agent itself uses. The token is read per account: the file store
 // ($HOME/.cursor/auth.json, AGENT_CLI_CREDENTIAL_STORE=file), or the Linux keyring
 // (secret-tool), or on macOS the Keychain item cursor-agent writes. That item trusts
 // /usr/bin/security (checked 2026-11-28, like Claude Code's item, which the Claude probe
@@ -83,19 +83,148 @@ func cursorDefaultLogin(acct Account) bool {
 	return filepath.Clean(accountDir(acct, "CURSOR_CONFIG_DIR", ".cursor")) == filepath.Join(home, ".cursor")
 }
 
-// cursorUsage fetches the account's plan usage.
+// cursorUsage fetches the account's plan usage. It asks api2.cursor.sh first, the
+// Connect RPC behind cursor-agent's own /usage screen (SYR-3SR3E), with the login as a
+// bearer token: that reports the Cursor Models and Other Models pools for team plans
+// too, which cursor.com's usage-summary leaves out. When api2 answers nothing usable,
+// cursor.com's dashboard API (SYR-621BR) is the fallback. Both are read-only: the token
+// is never refreshed, written or logged.
 func cursorUsage(ctx context.Context, acct Account) acpUsage {
 	token, note := cursorToken(ctx, acct)
+	apiKey := false
+	if token == "" {
+		// An account set up with a Cursor API key: only api2 takes it (as a bearer).
+		if k := strings.TrimSpace(acct.Env["CURSOR_API_KEY"]); k != "" {
+			token, apiKey = k, true
+		}
+	}
 	if token == "" {
 		return acpUsage{Note: note}
 	}
-	sub, exp, ok := jwtSubExp(token)
-	if !ok {
-		return acpUsage{Err: errors.New("the Cursor sign-in token is unreadable: run cursor-agent login")}
+	var sub string
+	if !apiKey {
+		s, exp, ok := jwtSubExp(token)
+		if !ok {
+			return acpUsage{Err: errors.New("the Cursor sign-in token is unreadable: run cursor-agent login")}
+		}
+		if !exp.IsZero() && time.Now().After(exp) {
+			return acpUsage{Err: errors.New("the Cursor sign-in expired: run cursor-agent login")}
+		}
+		sub = s
 	}
-	if !exp.IsZero() && time.Now().After(exp) {
-		return acpUsage{Err: errors.New("the Cursor sign-in expired: run cursor-agent login")}
+	if u, err := cursorConnectUsage(ctx, acct, token); err == nil || apiKey {
+		return u
 	}
+	return cursorDashboardUsage(ctx, acct, sub, token)
+}
+
+// cursorAPI2Base is cursor-agent's backend (tests point it at a fake).
+var cursorAPI2Base = "https://api2.cursor.sh"
+
+// cursorConnectUsage calls aiserver.v1.DashboardService/GetCurrentPeriodUsage, an
+// undocumented internal RPC, as a Connect unary JSON call. Without includePooledUsage a
+// team account answers only displayThreshold (checked 2026-11-28). The plan name comes
+// from GetPlanInfo, best effort.
+func cursorConnectUsage(ctx context.Context, acct Account, token string) (acpUsage, error) {
+	h := http.Header{}
+	h.Set("Authorization", "Bearer "+token)
+	h.Set("Connect-Protocol-Version", "1")
+	key := "cursor-api2:" + acct.ID // its own backoff: a 401 here must not hold up the fallback
+	svc := cursorAPI2Base + "/aiserver.v1.DashboardService/"
+	body, err := cursorHTTP.Post(ctx, key, svc+"GetCurrentPeriodUsage", `{"includePooledUsage":true}`, h)
+	if err != nil {
+		return acpUsage{Err: err}, err
+	}
+	u, err := parseCursorConnectUsage(body)
+	if err != nil {
+		return acpUsage{Err: err}, err
+	}
+	if pb, err := cursorHTTP.Post(ctx, key, svc+"GetPlanInfo", "{}", h); err == nil {
+		var p struct {
+			PlanInfo struct {
+				PlanName string `json:"planName"`
+			} `json:"planInfo"`
+		}
+		if unmarshal(pb, &p) == nil {
+			u.Plan = p.PlanInfo.PlanName
+		}
+	}
+	return u, nil
+}
+
+// cursorNum is a number that proto3 JSON may quote (int64 fields arrive as strings).
+type cursorNum float64
+
+func (n *cursorNum) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "" || s == "null" {
+		return nil
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return err
+	}
+	*n = cursorNum(f)
+	return nil
+}
+
+// parseCursorConnectUsage maps GetCurrentPeriodUsage: the plan total (a team's overall
+// used/limit, else planUsage's total), Cursor Models (autoPercentUsed), Other Models
+// (apiPercentUsed) and the on-demand spend limit when one is set, all resetting at
+// billingCycleEnd (Unix ms).
+func parseCursorConnectUsage(raw []byte) (acpUsage, error) {
+	var s struct {
+		BillingCycleEnd string      `json:"billingCycleEnd"`
+		PlanUsage       *cursorPool `json:"planUsage"`
+		SpendLimitUsage *struct {
+			LimitType       string    `json:"limitType"`
+			OverallUsed     cursorNum `json:"overallUsed"`
+			OverallLimit    cursorNum `json:"overallLimit"`
+			PooledUsed      cursorNum `json:"pooledUsed"`
+			PooledLimit     cursorNum `json:"pooledLimit"`
+			IndividualUsed  cursorNum `json:"individualUsed"`
+			IndividualLimit cursorNum `json:"individualLimit"`
+		} `json:"spendLimitUsage"`
+	}
+	if err := unmarshal(raw, &s); err != nil {
+		return acpUsage{}, errors.New("cursor current-period usage unreadable")
+	}
+	if s.PlanUsage == nil {
+		return acpUsage{}, errors.New("cursor current-period usage has no plan usage")
+	}
+	reset := cursorTime(s.BillingCycleEnd)
+	var u acpUsage
+	add := func(window, label string, pct float64) {
+		u.Windows = append(u.Windows, cursorWindow(window, label, pct, reset))
+	}
+	sl := s.SpendLimitUsage
+	team := sl != nil && sl.LimitType == "team"
+	if team && sl.OverallLimit > 0 {
+		add("monthly", "Plan total", float64(sl.OverallUsed/sl.OverallLimit*100))
+	} else if pct, ok := s.PlanUsage.percent(); ok {
+		add("monthly", "Plan total", pct)
+	}
+	if p := s.PlanUsage.AutoPercentUsed; p != nil {
+		add("monthly_cursor_models", "Cursor Models", *p)
+	}
+	if p := s.PlanUsage.APIPercentUsed; p != nil {
+		add("monthly_other_models", "Other Models", *p)
+	}
+	switch {
+	case team && sl.PooledLimit > 0:
+		add("monthly_on_demand", "On-demand", float64(sl.PooledUsed/sl.PooledLimit*100))
+	case sl != nil && !team && sl.IndividualLimit > 0:
+		add("monthly_on_demand", "On-demand", float64(sl.IndividualUsed/sl.IndividualLimit*100))
+	}
+	if len(u.Windows) == 0 {
+		return u, errors.New("cursor current-period usage has no pools")
+	}
+	return u, nil
+}
+
+// cursorDashboardUsage reads cursor.com's dashboard API with the login as its session
+// cookie (SYR-621BR).
+func cursorDashboardUsage(ctx context.Context, acct Account, sub, token string) acpUsage {
 	user := sub
 	if i := strings.LastIndexByte(sub, '|'); i >= 0 {
 		user = sub[i+1:]

@@ -91,9 +91,10 @@ func TestCursorUsageCallsTheDashboardWithTheAccountLogin(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
-	prevBase, prevTok, prevHTTP := cursorBase, cursorToken, cursorHTTP
-	defer func() { cursorBase, cursorToken, cursorHTTP = prevBase, prevTok, prevHTTP }()
-	cursorBase, cursorHTTP = srv.URL, newUsageClient()
+	prevBase, prevAPI2, prevTok, prevHTTP := cursorBase, cursorAPI2Base, cursorToken, cursorHTTP
+	defer func() { cursorBase, cursorAPI2Base, cursorToken, cursorHTTP = prevBase, prevAPI2, prevTok, prevHTTP }()
+	// api2 answers 404 here, so the cursor.com dashboard fallback is what's tested.
+	cursorBase, cursorAPI2Base, cursorHTTP = srv.URL, srv.URL, newUsageClient()
 	tok := fakeJWT("google-oauth2|user_123", time.Now().Add(time.Hour))
 	cursorToken = func(context.Context, Account) (string, string) { return tok, "" }
 
