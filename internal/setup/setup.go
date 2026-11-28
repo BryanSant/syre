@@ -126,6 +126,8 @@ type Hub interface {
 	LocalMachine(ctx context.Context) (bool, error)
 	// AddLocalMachine adds this machine (the hub runs `syred install` for it).
 	AddLocalMachine(ctx context.Context) error
+	// LocalMachineOnline reports whether this machine's syred is connected to the hub.
+	LocalMachineOnline(ctx context.Context) bool
 }
 
 // Setup holds everything setup and uninstall need.
@@ -424,8 +426,11 @@ func (s *Setup) machineStep() *step {
 			// was installed and current before (then the hub only attached).
 			restart := s.changed[PartBinaries] && (registered || (before.Installed && before.Current))
 			if !st.Installed || !st.Current || restart {
-				return s.Syred.Install(ctx)
+				if err := s.Syred.Install(ctx); err != nil {
+					return err
+				}
 			}
+			s.waitOnline(ctx)
 			return nil
 		},
 		remove: func(ctx context.Context) error { return s.Syred.Unregister(ctx) },
@@ -445,6 +450,19 @@ func (s *Setup) waitHub(ctx context.Context) error {
 		s.sleep(250 * time.Millisecond)
 	}
 	return nil
+}
+
+// waitOnline waits (bounded) for this machine to come online, so `syre open` right
+// after setup finds it up instead of starting it a second time.
+func (s *Setup) waitOnline(ctx context.Context) {
+	deadline := time.Now().Add(s.hubWait())
+	for !s.Hub.LocalMachineOnline(ctx) {
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			s.printf("  this machine's syred has not connected to the hub yet (see `syre status`)\n")
+			return
+		}
+		s.sleep(500 * time.Millisecond)
+	}
 }
 
 // waitSyredInstalled waits (bounded) for the hub's `syred install` to register syred.
@@ -593,7 +611,7 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 			continue
 		}
 		for _, st := range byPart(part) {
-			if st.onChange != "" {
+			if st.onChange != "" || st.remove == nil {
 				continue
 			}
 			if st.data && !s.Opts.Purge {
@@ -662,11 +680,21 @@ func (s *Setup) ownedDirs() []string {
 // purgeDirs are removed by --purge.
 func (s *Setup) purgeDirs() []string {
 	l := s.Layout
-	dirs := []string{l.HubDir, l.ConfigDir}
-	if l.LogDir != "" && !strings.HasPrefix(l.LogDir, l.ConfigDir+string(filepath.Separator)) {
+	var dirs []string
+	if !within(l.HubDir, l.ConfigDir) {
+		dirs = append(dirs, l.HubDir)
+	}
+	dirs = append(dirs, l.ConfigDir)
+	if l.LogDir != "" && !within(l.LogDir, l.ConfigDir) {
 		dirs = append(dirs, l.LogDir)
 	}
 	return dirs
+}
+
+// within reports whether path is dir or inside it.
+func within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // ask asks the --interactive questions.

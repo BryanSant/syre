@@ -180,6 +180,19 @@ func (h localHubAPI) LocalMachine(ctx context.Context) (bool, error) {
 	return false, nil
 }
 
+func (h localHubAPI) LocalMachineOnline(ctx context.Context) bool {
+	fleet, err := newHubClient(resolveHub(h.url(), "", ""), auditSourceCLI).FleetStatus(ctx)
+	if err != nil {
+		return false
+	}
+	for _, w := range fleet.Workers {
+		if w.Launch == "local" {
+			return w.Status == "online"
+		}
+	}
+	return false
+}
+
 func (h localHubAPI) AddLocalMachine(ctx context.Context) error {
 	c := newHubClient(resolveHub(h.url(), "", ""), auditSourceCLI)
 	return friendlyAPIError(c.DoJSON(ctx, http.MethodPost, "/api/workers/local", struct{}{}, nil))

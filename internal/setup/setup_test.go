@@ -111,6 +111,9 @@ func (f *fakeHub) LocalMachine(context.Context) (bool, error) {
 	}
 	return f.registered, nil
 }
+func (f *fakeHub) LocalMachineOnline(context.Context) bool {
+	return f.healthy && f.registered && f.syred.installed
+}
 func (f *fakeHub) AddLocalMachine(ctx context.Context) error {
 	f.adds++
 	f.registered = true
