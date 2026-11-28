@@ -165,6 +165,11 @@ func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON st
 	}
 	h.broadcastFleetUpdate("task", t)
 	if protocol.IsTerminalTaskStatus(t.Status) {
+		if !protocol.IsTerminalTaskStatus(prev) {
+			// However it ended (the worker's report, a cancel, the reaper), a direct
+			// session moves its ticket on (direct_ticket.go).
+			h.endDirectTicketSession(ctx, t)
+		}
 		h.notifyTaskDone(t)
 	}
 	return t, nil

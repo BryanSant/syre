@@ -1012,12 +1012,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 						h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
 						h.kickScheduler()
 					} else if tk.Lease == nil {
-						tk.Status = store.TicketStatusNeedsYou
-						if updated, uErr := h.store.UpdateTicket(ctx, tk); uErr == nil {
-							h.broadcastFleetUpdate("ticket", updated)
-							h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
-							h.kickScheduler()
-						}
+						h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusNeedsYou, task, mergedDig, protocol.ErrKindVerify)
 					}
 					if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 						_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, summary, "", &exitCode, causeScheduler)
@@ -1029,12 +1024,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 					h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
 					h.kickScheduler()
 				} else if tk.Lease == nil {
-					tk.Status = store.TicketStatusFailed
-					if updated, uErr := h.store.UpdateTicket(ctx, tk); uErr == nil {
-						h.broadcastFleetUpdate("ticket", updated)
-						h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
-						h.kickScheduler()
-					}
+					h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusFailed, task, mergedDig, protocol.ErrKindVerify)
 				}
 				if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 					_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &exitCode, causeScheduler)
@@ -1065,12 +1055,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 				h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindConflict)
 				h.kickScheduler()
 			} else if tk.Lease == nil {
-				tk.Status = store.TicketStatusNeedsYou
-				if updated, uErr := h.store.UpdateTicket(ctx, tk); uErr == nil {
-					h.broadcastFleetUpdate("ticket", updated)
-					h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindConflict)
-					h.kickScheduler()
-				}
+				h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusNeedsYou, task, mergedDig, protocol.ErrKindConflict)
 			}
 			if task != nil {
 				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, ev.Error.Message, "", &errCode, causeScheduler)
@@ -1272,6 +1257,22 @@ func (h *Hub) breakTicketLease(ctx context.Context, ticketID, nextStatus, auditA
 	return updated, nil
 }
 
+// setUnleasedTicketStatus moves a ticket that holds no lease to status: it saves and
+// broadcasts it, raises the ticket's pulse trigger and wakes the scheduler. It is how a
+// run that isn't (or is no longer) leased moves its ticket: a follow-up turn from
+// review, and a direct session ending (direct_ticket.go).
+func (h *Hub) setUnleasedTicketStatus(ctx context.Context, tk store.Ticket, status string, task *store.Task, dig *protocol.RunDigest, pulseKind string) (store.Ticket, bool) {
+	tk.Status = status
+	updated, err := h.store.UpdateTicket(ctx, tk)
+	if err != nil {
+		return tk, false
+	}
+	h.broadcastFleetUpdate("ticket", updated)
+	h.pulseTicketTransition(ctx, updated, task, dig, pulseKind)
+	h.kickScheduler()
+	return updated, true
+}
+
 // completeTicketRun records a verified, successful run and moves the ticket to review
 // (releasing its lease), or back to review after a follow-up turn.
 func (h *Hub) completeTicketRun(ctx context.Context, tk store.Ticket, cs store.ChatSession, task *store.Task, mergedDig *protocol.RunDigest, summary string) {
@@ -1290,12 +1291,7 @@ func (h *Hub) completeTicketRun(ctx context.Context, tk store.Ticket, cs store.C
 		h.kickScheduler()
 	} else if tk.Lease == nil {
 		// Follow-up turn from review (no active lease): transition back to review.
-		tk.Status = store.TicketStatusReview
-		if updated, uErr := h.store.UpdateTicket(ctx, tk); uErr == nil {
-			h.broadcastFleetUpdate("ticket", updated)
-			h.pulseTicketTransition(ctx, updated, task, mergedDig, "")
-			h.kickScheduler()
-		}
+		h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusReview, task, mergedDig, "")
 	}
 	if task != nil {
 		code := 0

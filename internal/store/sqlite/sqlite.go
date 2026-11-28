@@ -691,6 +691,12 @@ func (s *SQLiteStore) SetTaskTicket(ctx context.Context, id, ticketID, ticketTit
 	return s.execOne(ctx, `UPDATE tasks SET ticket_id = ?, ticket_title = ? WHERE id = ?`, ticketID, ticketTitle, id)
 }
 
+// SetTaskTicketFrom records the status a direct session found its ticket in when it
+// moved the ticket to running.
+func (s *SQLiteStore) SetTaskTicketFrom(ctx context.Context, id, status string) error {
+	return s.execOne(ctx, `UPDATE tasks SET ticket_from = ? WHERE id = ?`, status, id)
+}
+
 // execOne runs an UPDATE that must touch exactly one row (else ErrNotFound).
 func (s *SQLiteStore) execOne(ctx context.Context, q string, args ...any) error {
 	res, err := s.db.ExecContext(ctx, q, args...)
@@ -834,7 +840,7 @@ const taskSelectColumns = `id, sid, external_id, worker_id, project_id, repo_id,
 		       orphan_policy, prompt, status, summary, git_summary_json, digest_json, followups_json, worktrees_json, worktrees_cleaned_at, exit_code,
 		       cause_json, suspended_by, parent_chat_id,
 		       title, narration, narration_at, ticket_id, ticket_title,
-		       keep, compacted_at, created_at, started_at, completed_at, peak_rss_mb, peak_cpu_pct, work_key, work_kind, client`
+		       keep, compacted_at, created_at, started_at, completed_at, peak_rss_mb, peak_cpu_pct, work_key, work_kind, client, ticket_from`
 
 func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 	var (
@@ -859,7 +865,7 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 		&t.OrphanPolicy, &t.Prompt, &t.Status, &t.Summary, &t.GitSummaryJSON, &t.DigestJSON, &followupsJSON, &worktreesJSON, &worktreesCleaned, &exitCode,
 		&cause, &t.SuspendedBy, &t.ParentChatID,
 		&t.Title, &t.Narration, &narrationAt, &t.TicketID, &t.TicketTitle,
-		&keep, &compactedAt, &createdAt, &startedAt, &completedAt, &t.PeakRSSMB, &t.PeakCPUPct, &t.WorkKey, &t.WorkKind, &t.Client,
+		&keep, &compactedAt, &createdAt, &startedAt, &completedAt, &t.PeakRSSMB, &t.PeakCPUPct, &t.WorkKey, &t.WorkKind, &t.Client, &t.TicketFrom,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Task{}, store.ErrNotFound

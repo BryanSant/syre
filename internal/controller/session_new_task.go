@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -70,6 +71,15 @@ func (s *FleetService) DispatchSession(ctx context.Context, req SessionRequest) 
 	nt := req.NewTask
 	if nt == nil || req.DryRun {
 		res, err := s.DispatchTask(ctx, req.DispatchRequest)
+		// A direct session on an existing ticket works on it: running while it lasts
+		// (SYR-80X5C; direct_ticket.go).
+		if err == nil && !req.DryRun && res.TicketID != "" && req.Origin == protocol.TaskOriginDirect {
+			tk, sErr := s.hub.startDirectTicket(ctx, res.TaskID, res.TicketID)
+			if sErr != nil {
+				s.hub.logger.Warn("direct session: moving its ticket to running", "ticket_id", res.TicketID, "task_id", res.TaskID, "err", sErr)
+			}
+			return res, tk, nil
+		}
 		return res, store.Ticket{}, err
 	}
 	title := strings.TrimSpace(nt.Title)
@@ -146,11 +156,10 @@ func (s *FleetService) DispatchSession(ctx context.Context, req SessionRequest) 
 	if err != nil {
 		return res, tk, &NewTaskDispatchError{Ticket: tk, Err: err}
 	}
-	// The session is working on it now: Running on the Work board, with its session.
-	tk.Status = store.TicketStatusRunning
-	if updated, uErr := s.store.UpdateTicket(ctx, tk); uErr == nil {
+	// The session is working on it now: Running on the Work board, with its session,
+	// back to the backlog if it ends with nothing to review (direct_ticket.go).
+	if updated, sErr := s.hub.startDirectTicket(ctx, res.TaskID, tk.ID); sErr == nil {
 		tk = updated
-		s.hub.broadcastFleetUpdate("ticket", tk)
 	}
 	return res, tk, nil
 }

@@ -222,6 +222,10 @@ type Task struct {
 	// Client is the app that started an observed session, as its agent records it
 	// ("vscode-agent-host", "github/cli", ...); "" for Syre's own tasks or when unknown.
 	Client string `json:"client,omitempty"`
+
+	// TicketFrom is the status a direct session found its ticket in when it moved the
+	// ticket to running (SYR-80X5C); "" when it didn't move it.
+	TicketFrom string `json:"ticket_from,omitempty"`
 }
 
 // TaskStartSpec is the persisted placement and launch specification of a task:
@@ -640,6 +644,9 @@ type Store interface {
 	SetTaskNarration(ctx context.Context, id, narration string, at time.Time) error
 	// SetTaskTicket records the ka ticket a task works on (title may be filled in later).
 	SetTaskTicket(ctx context.Context, id, ticketID, ticketTitle string) error
+	// SetTaskTicketFrom records the status a direct session found its ticket in when it
+	// moved the ticket to running.
+	SetTaskTicketFrom(ctx context.Context, id, status string) error
 	GetTask(ctx context.Context, id string) (Task, error)
 	ListTasks(ctx context.Context, status, workerID string, limit int) ([]Task, error)
 

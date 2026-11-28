@@ -111,6 +111,14 @@ Phone, one step per screen, a summary line that grows:
   branch's type prefix, else feature) in the backlog, binds the repos, dispatches, and
   moves it to running. If the dispatch fails, the ticket stays in the backlog, the error
   names it, and the dialog retries on it.
+- Ending (SYR-80X5C): a direct session on an existing lease-less ticket in backlog,
+  ready, review, needs_you or failed also moves it to running, and the task remembers
+  where it came from (`tasks.ticket_from`). When the last direct session on it ends and
+  the ticket is still lease-less and running or needs_you, it goes to review if those
+  sessions left changes (commits, diff or dirty files), else to needs_you if the session
+  failed (never failed: an interactive exit code is no verdict), else back where it came
+  from (backlog for a new task). A ticket comment says which session ended and how.
+  Autopilot (leased) tickets are untouched.
 
 ## Review decisions (2026-11-28)
 
