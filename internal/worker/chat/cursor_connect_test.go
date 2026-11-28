@@ -11,11 +11,11 @@ import (
 )
 
 func TestParseCursorConnectUsage(t *testing.T) {
-	// Recorded from api2.cursor.sh (enterprise team plan, 2026-11-28): the plan total is
+	// Shape recorded from api2.cursor.sh (enterprise team plan, 2026-11-28; amounts made up): the plan total is
 	// the team's overall used/limit; the model pools are reported even at 0%.
 	u, err := parseCursorConnectUsage(cursorFixture(t, "connect-period-usage-team.json"))
 	got := windowsOf(u)
-	if err != nil || len(got) != 3 || got["monthly"] != "Plan total 70.4 2026-12-01" ||
+	if err != nil || len(got) != 3 || got["monthly"] != "Plan total 50.0 2026-12-01" ||
 		got["monthly_cursor_models"] != "Cursor Models 0.0 2026-12-01" || got["monthly_other_models"] != "Other Models 0.0 2026-12-01" {
 		t.Fatalf("team: %v %v", got, err)
 	}
