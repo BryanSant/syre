@@ -28,7 +28,11 @@ type procFinder struct {
 	openFiles func(pid int) []string
 	ttl       time.Duration // 0: procTableTTL; negative: list on every call
 	isAgent   func(name string) bool
-	isServer  func(argv []string) bool
+	// isAgentArgv, when set, replaces isAgent for agents that run as a script of a
+	// JavaScript runtime (cursor-agent is node): argv is read only when the name alone
+	// can't tell.
+	isAgentArgv func(name string, argv func() []string) bool
+	isServer    func(argv []string) bool
 
 	mu   sync.Mutex
 	list []agentProc
@@ -60,11 +64,17 @@ func (f *procFinder) running() []agentProc {
 		byPID[p.PID] = p
 	}
 	var out []agentProc
+	is := func(p shells.Proc) bool {
+		if f.isAgentArgv != nil {
+			return f.isAgentArgv(p.Name, func() []string { return f.procs.Argv(p.PID) })
+		}
+		return f.isAgent(p.Name)
+	}
 	for _, p := range snap {
-		if p.Zombie || !f.isAgent(p.Name) {
+		if p.Zombie || !is(p) {
 			continue
 		}
-		if parent, ok := byPID[p.PPID]; ok && f.isAgent(parent.Name) {
+		if parent, ok := byPID[p.PPID]; ok && is(parent) {
 			continue // a helper of the agent (its sandbox): the top process holds the session
 		}
 		ap := agentProc{pid: p.PID, ancestors: ancestors(byPID, p.PID)}
