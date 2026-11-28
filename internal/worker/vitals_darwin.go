@@ -47,8 +47,12 @@ func (s *vitalsSampler) sample(m *protocol.WorkerMetrics) {
 }
 
 // memUsed is Activity Monitor's "Memory Used": app memory (anonymous pages that are not
-// purgeable) + wired + compressed. It tracks vm_stat's active + wired + compressor pages,
-// which syred used before, closely (TestVitalsDarwinMatchesVMStat).
+// purgeable) + wired + compressed. File-backed cache is left out: it is reclaimable, so
+// counting it (as vm_stat's "active" does) would make a machine that just read a lot of
+// files look loaded. Compressed is vm.compressor_bytes_used, the compressed payload; the
+// RAM the compressor holds (vm_stat "Pages occupied by compressor") is ~10-15% more, but
+// reading that needs host_statistics64 (cgo). TestVitalsDarwinMatchesVMStat checks this
+// against the same formula computed from vm_stat.
 func (s *vitalsSampler) memUsed() uint64 {
 	internal, ok1 := sysctlCount("vm.page_pageable_internal_count")
 	purgeable, ok2 := sysctlCount("vm.page_purgeable_count")

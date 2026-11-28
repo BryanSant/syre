@@ -13,9 +13,16 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// TestVitalsDarwinMatchesVMStat compares the sysctl memory reading with what syred
-// computed from vm_stat before (active + wired + compressor pages): they should agree
-// within a few percent of RAM.
+// TestVitalsDarwinMatchesVMStat checks the sysctl memory reading against Activity
+// Monitor's "Memory Used" computed independently from vm_stat: (anonymous - purgeable)
+// + wired + pages occupied by compressor. They should agree within a few percent of RAM;
+// the remaining gap is compressor segment slack (vm.compressor_bytes_used counts the
+// compressed bytes, vm_stat the whole pages holding them).
+//
+// The reference used to be active + wired + compressor pages. That is not Memory Used:
+// "active" includes file-backed cache pages (reclaimable, not app memory) and leaves out
+// inactive anonymous pages, so after heavy file I/O it ran 2+ GB above Memory Used and
+// the test failed on a healthy machine (SYR-AW2E1).
 func TestVitalsDarwinMatchesVMStat(t *testing.T) {
 	out, err := exec.Command("vm_stat").Output()
 	if err != nil {
@@ -25,7 +32,7 @@ func TestVitalsDarwinMatchesVMStat(t *testing.T) {
 	var m protocol.WorkerMetrics
 	s.sample(&m)
 	pageSize := uint64(16384)
-	var active, wired, compressed uint64
+	var anonymous, purgeable, wired, compressed uint64
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	for sc.Scan() {
 		line := sc.Text()
@@ -38,15 +45,24 @@ func TestVitalsDarwinMatchesVMStat(t *testing.T) {
 					pageSize = n
 				}
 			}
-		case strings.HasPrefix(line, "Pages active:"):
-			active = v
+		case strings.HasPrefix(line, "Anonymous pages:"):
+			anonymous = v
+		case strings.HasPrefix(line, "Pages purgeable:"):
+			purgeable = v
 		case strings.HasPrefix(line, "Pages wired down:"):
 			wired = v
 		case strings.HasPrefix(line, "Pages occupied by compressor:"):
 			compressed = v
 		}
 	}
-	vmstatMB := (active + wired + compressed) * pageSize >> 20
+	if anonymous == 0 || wired == 0 {
+		t.Skip("vm_stat output has no anonymous/wired page counts")
+	}
+	app := anonymous
+	if purgeable < app {
+		app -= purgeable
+	}
+	vmstatMB := (app + wired + compressed) * pageSize >> 20
 	diff := int64(m.MemUsedMB) - int64(vmstatMB)
 	t.Logf("sysctl used %d MB, vm_stat used %d MB (diff %d MB of %d MB)", m.MemUsedMB, vmstatMB, diff, m.MemTotalMB)
 	if diff < 0 {
