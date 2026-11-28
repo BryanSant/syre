@@ -55,6 +55,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("SYRE_STATE_DIR", dir)
+	// The transfer grant key goes next to a test's hubKeyFile, never into the package
+	// directory (the default database path is relative).
+	transferKeyNeedsHubKeyFile = true
 	os.Setenv("SYRE_ATTACHMENTS_DIR", dir+"/attachments")
 	work := dir + "/work"
 	if err := os.MkdirAll(work, 0o755); err != nil {

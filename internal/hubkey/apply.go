@@ -39,7 +39,8 @@ func Install(e Entry) (string, error) {
 }
 
 // Uninstall removes workerID from hubID's line on this machine (all of it when
-// workerID is empty). It reports whether the file changed.
+// workerID is empty), and hubID's peer lines once its line is gone. It reports whether
+// the file changed.
 func Uninstall(hubID, workerID string) (string, bool, error) {
 	path, err := localPath()
 	if err != nil {
@@ -53,6 +54,14 @@ func Uninstall(hubID, workerID string) (string, bool, error) {
 		return path, false, err
 	}
 	content, changed := Remove(string(old), hubID, workerID)
+	// With no syred on the account left for this hub, its peer lines (which only
+	// syred receive can use) go too.
+	if len(Allowed(content, hubID)) == 0 {
+		var dropped bool
+		if content, dropped = RemovePeers(content, hubID, nil); dropped {
+			changed = true
+		}
+	}
 	if !changed {
 		return path, false, nil
 	}

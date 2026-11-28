@@ -655,6 +655,7 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 			Facts:          &initialFacts,
 			Version:        d.version,
 			Hostname:       osHostname(),
+			TransferPubKey: d.transferPubKey(),
 		},
 		ActiveTasks: d.runner.ActiveTasks(),
 		ActiveChats: d.activeChats(),
@@ -969,6 +970,15 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 
 	case protocol.MsgWorkerPortsRequest:
 		go d.sendPorts(daemonCtx, env.ID)
+
+	case protocol.MsgTransferPeers:
+		if p, err := protocol.DecodePayload[protocol.TransferPeersPayload](env); err == nil {
+			go d.onTransferPeers(p)
+		}
+	case protocol.MsgTransferPeerAdd:
+		if p, err := protocol.DecodePayload[protocol.TransferPeerAddPayload](env); err == nil {
+			go func(reqID string) { d.sendJSONWithID(protocol.MsgTransferPeerAddResult, reqID, d.onTransferPeerAdd(p)) }(env.ID)
+		}
 
 	case protocol.MsgWorkerCheckoutsRefresh:
 		go func() {

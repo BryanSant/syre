@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"crypto/ed25519"
 	"github.com/BryanSant/syre/internal/tracker"
 	"log/slog"
 	"net/http"
@@ -164,6 +165,12 @@ type Hub struct {
 	// hubIDMu serializes creating the hub's persistent hub_id setting.
 	identityMu sync.Mutex
 	hubIDMu    sync.Mutex
+
+	// transferSigner signs transfer grants (transfer_auth.go); transferSignerLoad, when
+	// set, loads it on first use (nil: a key for this process only).
+	transferMu         sync.Mutex
+	transferSigner     ed25519.PrivateKey
+	transferSignerLoad func() ed25519.PrivateKey
 
 	schedMu sync.Mutex
 	// reviewMu serializes review read-modify-writes (reviews.go).

@@ -84,15 +84,18 @@ func (e Entry) validate() error {
 // ForcedCommand is the command the hub key may run: `<exe> attach --allow=<ids>`, with
 // exe quoted for the remote shell when it has spaces (sh on POSIX, cmd.exe on Windows).
 func ForcedCommand(goos, exe string, workerIDs []string) string {
-	q := exe
-	if strings.ContainsAny(exe, " \t'&()^%!") {
-		if goos == "windows" {
-			q = `"` + exe + `"`
-		} else {
-			q = "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
-		}
+	return quoteExe(goos, exe) + " attach --allow=" + strings.Join(workerIDs, ",")
+}
+
+// quoteExe quotes exe for the remote shell when it has spaces or shell characters.
+func quoteExe(goos, exe string) string {
+	if !strings.ContainsAny(exe, " \t'&()^%!") {
+		return exe
 	}
-	return q + " attach --allow=" + strings.Join(workerIDs, ",")
+	if goos == "windows" {
+		return `"` + exe + `"`
+	}
+	return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
 }
 
 // Line renders a complete authorized_keys line.

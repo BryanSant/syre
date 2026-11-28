@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/coder/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -138,6 +140,20 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 		forges:           newForgeManager(cfg.Forges, st, box),
 	}
 	s.attach = newAttacher(s)
+	// The transfer channel's grant key (SYR-DRQAZ) lives next to the database, loaded on
+	// first use; without one the hub signs with a key that lasts as long as the process.
+	hub.transferSignerLoad = func() ed25519.PrivateKey {
+		path := s.transferGrantKeyPath()
+		if path == "" {
+			return nil
+		}
+		sk, err := transferkey.LoadOrCreateSigner(path)
+		if err != nil {
+			logger.Error("transfer grant key unavailable; using a key for this run only", "path", path, "err", err)
+			return nil
+		}
+		return sk
+	}
 	hub.restarts = newRestartTracker()
 	hub.version = version
 	hub.chatFleetBackend = serverControlPlane{FleetService: svc, srv: s, admin: false}
@@ -574,6 +590,10 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 	// attach loop ends with the record. The hub uninstalls it as well (below).
 	s.hub.DisconnectWorker(id)
 	s.attach.stop(id)
+	// Its transfer key and grants are revoked and the other daemons drop its peer lines.
+	if getErr == nil {
+		s.hub.revokeMachineTransfer(r.Context(), id, sid)
+	}
 	if err := s.store.DeleteWorker(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})

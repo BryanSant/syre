@@ -265,6 +265,9 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 	// pause is still in force (readopt reports the sessions as running).
 	h.deliverWorkerDirectives(ctx, wc)
 
+	// The daemon's transfer key, and the fleet's keys for its peer lines (SYR-DRQAZ).
+	h.onTransferHello(ctx, wc, hello.Worker.TransferPubKey)
+
 	// Drain any queued tasks that can now run on this worker.
 	h.kickScheduler()
 

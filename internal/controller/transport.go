@@ -74,6 +74,28 @@ func workerTransportFrom(ctx context.Context) string {
 // key is HubKeyFileName + ".pub".
 const HubKeyFileName = "syre-hub-ssh-key"
 
+// transferKeyNeedsHubKeyFile keeps tests (whose default database path is relative) from
+// writing the grant key into the package directory: only a test's hubKeyFile places it.
+var transferKeyNeedsHubKeyFile = false
+
+// transferGrantKeyPath is the hub's transfer grant key, next to the database ("" for
+// an in-memory store).
+func (s *Server) transferGrantKeyPath() string {
+	if s.hubKeyFile != "" {
+		return filepath.Join(filepath.Dir(s.hubKeyFile), TransferGrantKeyFileName)
+	}
+	if transferKeyNeedsHubKeyFile {
+		return ""
+	}
+	s.cfgMu.RLock()
+	db := strings.TrimSpace(s.cfg.DBPath)
+	s.cfgMu.RUnlock()
+	if db == "" || db == ":memory:" || strings.HasPrefix(db, "file::memory:") {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(db), TransferGrantKeyFileName)
+}
+
 // hubIDSetting is the settings key of the hub's id, the marker of its authorized_keys
 // lines (syre-hub:<id>).
 const hubIDSetting = "hub_id"

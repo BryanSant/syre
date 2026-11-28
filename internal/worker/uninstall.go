@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/transferkey"
 	"gopkg.in/yaml.v3"
 )
 
@@ -628,6 +629,11 @@ func (u *Uninstaller) identityState(workerID string) []string {
 		if p != "" {
 			out = append(out, p)
 		}
+	}
+	// The transfer channel key pair (SYR-DRQAZ).
+	if dir != "" && hubkey.ValidWorkerID(workerID) {
+		k := transferkey.DaemonKeyPath(dir, workerID)
+		out = append(out, k, k+".pub")
 	}
 	return out
 }

@@ -1,6 +1,9 @@
 # Fleet transfer channel (design)
 
-Status: agreed 2026-11-28 (SYR-5H78D, under SYR-PT1ZS). Nothing here is built yet.
+Status: agreed 2026-11-28 (SYR-5H78D, under SYR-PT1ZS). Keys, peer lines and grants are
+built (SYR-DRQAZ: `internal/transferkey`, `internal/hubkey/peer.go`,
+`internal/controller/transfer_auth.go`); `syred receive`, the probe and the relay are not
+(SYR-M32P9).
 
 ## Problem
 

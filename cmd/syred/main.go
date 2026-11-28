@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
@@ -57,7 +58,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newDaemonMCPCmd())
 	rootCmd.AddCommand(newMCPBridgeCmd())
 	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd())
-	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd())
+	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd())
 	rootCmd.AddCommand(newElevatedChildCmd())
 	return rootCmd
 }
@@ -251,6 +252,39 @@ id. The hub runs this (locally or over SSH) to know a host before its daemon con
 	}
 	o.bind(cmd.Flags())
 	_ = cmd.Flags().MarkHidden("log-file")
+	return cmd
+}
+
+// newTransferKeyCmd prints (and with --rotate replaces) this daemon's transfer-channel
+// public key (SYR-DRQAZ). The private key stays in the state directory.
+func newTransferKeyCmd() *cobra.Command {
+	var o runOptions
+	var rotate bool
+	cmd := &cobra.Command{
+		Use:   "transfer-key [run flags]",
+		Short: "Print this daemon's transfer public key and fingerprint (--rotate makes a new pair)",
+		Long: `Print the ed25519 public key this daemon uses to send data directly to other
+machines, and its SHA256 fingerprint. The private key never leaves this machine. With
+--rotate a new pair replaces it; syred registers the new key with the hub when it next
+connects (restart syred to do that now), and the hub revokes grants for the old key.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := o.resolve(cmd.Flags())
+			if err != nil {
+				return err
+			}
+			pub, err := worker.TransferKeyFor(cfg, rotate)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), pub)
+			fmt.Fprintln(cmd.OutOrStdout(), transferkey.Fingerprint(pub))
+			return nil
+		},
+	}
+	o.bind(cmd.Flags())
+	_ = cmd.Flags().MarkHidden("log-file")
+	cmd.Flags().BoolVar(&rotate, "rotate", false, "Replace the key pair with a new one")
 	return cmd
 }
 

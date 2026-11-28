@@ -686,6 +686,20 @@ type Store interface {
 	DeletePushSubscription(ctx context.Context, endpoint string) error
 	DeletePushSubscriptionsForDevice(ctx context.Context, deviceID string) (int64, error)
 	RecordPushResult(ctx context.Context, endpoint string, at time.Time, errText string) error
+	// Transfer channel keys and grants (SYR-DRQAZ). SetTransferKey stores a machine's
+	// daemon key and returns the one it replaced (nil the first time).
+	// CreateTransferGrant records a signed grant and deletes grants issued over a day
+	// before it. RedeemTransferGrant atomically spends the unused, unrevoked, unexpired
+	// grant id for fromWorker's key senderKey (ErrNotFound when there is none).
+	// RevokeTransferGrants revokes every unspent grant from or to workerID.
+	SetTransferKey(ctx context.Context, k TransferKey) (*TransferKey, error)
+	GetTransferKey(ctx context.Context, workerID string) (TransferKey, error)
+	ListTransferKeys(ctx context.Context) ([]TransferKey, error)
+	DeleteTransferKey(ctx context.Context, workerID string) error
+	CreateTransferGrant(ctx context.Context, g TransferGrant) error
+	GetTransferGrant(ctx context.Context, id string) (TransferGrant, error)
+	RedeemTransferGrant(ctx context.Context, id, fromWorker, senderKey string, at time.Time) (TransferGrant, error)
+	RevokeTransferGrants(ctx context.Context, workerID, reason string, at time.Time) (int, error)
 	// Operator labels, machine groups and chat scope (SYR-FJA2T).
 	ListMachineLabels(ctx context.Context) (map[string][]string, error)
 	AddMachineLabel(ctx context.Context, workerID, label string) error

@@ -336,6 +336,9 @@ type WorkerInfo struct {
 	// Hostname is the OS hostname of the daemon's machine (its Name may differ). The hub
 	// uses it, with a loopback peer address, to recognize a daemon on its own host.
 	Hostname string `json:"hostname,omitempty"`
+	// TransferPubKey is the daemon's transfer-channel public key ("ssh-ed25519 AAAA...",
+	// SYR-DRQAZ). Only the public half: the private key never leaves the machine.
+	TransferPubKey string `json:"transfer_pubkey,omitempty"`
 }
 
 // ActiveTaskInfo is sent in worker.hello so the controller can re-adopt in-flight tasks on restart.

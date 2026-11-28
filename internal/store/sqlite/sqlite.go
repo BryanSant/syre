@@ -432,6 +432,11 @@ func (s *SQLiteStore) DeleteWorker(ctx context.Context, id string) error {
 		_ = tx.Rollback()
 		return err
 	}
+	// Its transfer key goes; grants stay (revoked by the hub) for the record.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM transfer_keys WHERE worker_id = ?`, id); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM workers WHERE id = ?`, id)
 	if err != nil {
 		_ = tx.Rollback()
