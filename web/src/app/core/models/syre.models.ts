@@ -806,6 +806,8 @@ export interface Task {
   branch: string;
   mode: 'oneshot' | 'interactive' | string;
   origin?: TaskOrigin | string;
+  /** The app that started an observed session, as its agent records it ("vscode-agent-host", "github/cli", ...). */
+  client?: string;
   permission_mode: PermissionMode;
   orphan_policy: string;
   prompt: string;

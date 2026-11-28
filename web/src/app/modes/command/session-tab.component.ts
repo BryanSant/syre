@@ -36,7 +36,7 @@ import { PlacementWhyComponent } from './placement-why.component';
       <span class="min-w-0 flex-1 truncate" aria-live="polite" [syTooltip]="it.nowTitle"><span class="font-mono-ide text-[10.5px] text-[var(--sy-text-muted)] mr-1">NOW</span>{{ it.now }}</span>
       <span class="hidden xl:inline font-mono-ide text-[11px] text-[var(--sy-text-muted)]">{{ it.sid }} · {{ it.machine }}</span>
       @if (it.observed) {
-        <span class="text-[11.5px] text-[var(--sy-text-muted)]">observed: started outside Syre</span>
+        <span class="text-[11.5px] text-[var(--sy-text-muted)]" data-testid="session-observed">observed: started {{ it.observedClient ? 'in ' + it.observedClient : 'outside Syre' }}</span>
       }
       <!-- Wraps on a phone: one unwrapped row is wider than the screen, and focusing the
            terminal then scrolls the whole tab sideways under the quick keys (SYR-WKJM6). -->

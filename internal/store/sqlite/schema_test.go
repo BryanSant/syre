@@ -176,18 +176,18 @@ func TestUpsertExternalTaskStableIdentity(t *testing.T) {
 	if err := st.UpsertWorker(ctx, store.Worker{ID: wid, Name: "w", HostGroup: "w", OS: "linux", Arch: "amd64", Status: "online"}); err != nil {
 		t.Fatal(err)
 	}
-	ext := store.Task{WorkerID: wid, ExternalID: "claude:abc", Agent: "claude", Workdir: "/x", Prompt: "p", Status: "running"}
+	ext := store.Task{WorkerID: wid, ExternalID: "claude:abc", Agent: "claude", Workdir: "/x", Prompt: "p", Status: "running", Client: "vscode-agent-host"}
 	id1, _, err := st.UpsertExternalTask(ctx, ext)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ext.Status = "completed"
+	ext.Status, ext.Client = "completed", "" // a later report without the client keeps it
 	id2, _, err := st.UpsertExternalTask(ctx, ext)
 	if err != nil || id2 != id1 {
 		t.Fatalf("repeat upsert = %q, %v; want %q", id2, err, id1)
 	}
 	got, err := st.GetTask(ctx, id1)
-	if err != nil || !ids.IsUUIDv7(got.ID) || !ids.Valid(ids.Task, got.SID) || got.Status != "completed" {
+	if err != nil || !ids.IsUUIDv7(got.ID) || !ids.Valid(ids.Task, got.SID) || got.Status != "completed" || got.Client != "vscode-agent-host" {
 		t.Fatalf("external task = %+v, %v", got, err)
 	}
 }

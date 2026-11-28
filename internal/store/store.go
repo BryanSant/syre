@@ -218,6 +218,10 @@ type Task struct {
 	// ml-train, review, …), "" when none was given.
 	WorkKey  string `json:"work_key,omitempty"`
 	WorkKind string `json:"work_kind,omitempty"`
+
+	// Client is the app that started an observed session, as its agent records it
+	// ("vscode-agent-host", "github/cli", ...); "" for Syre's own tasks or when unknown.
+	Client string `json:"client,omitempty"`
 }
 
 // TaskStartSpec is the persisted placement and launch specification of a task:

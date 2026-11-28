@@ -27,6 +27,9 @@ type Session struct {
 	Path    string // the transcript file the source reads
 	Cwd     string
 	Model   string
+	// Client is the app that started the session when the agent records it (copilot's
+	// client_name: "vscode-agent-host", "github/cli", ...); "" when unknown.
+	Client string
 	// Size and ModTime are the transcript's, from discovery: the registry reads a
 	// session again only when either changed.
 	Size    int64

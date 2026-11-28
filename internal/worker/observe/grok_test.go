@@ -164,10 +164,11 @@ func TestCopilotDiscoverUsesTheHoldFile(t *testing.T) {
 	raw, _ := os.ReadFile("testdata/copilot-events.jsonl")
 	os.WriteFile(filepath.Join(dir, "events.jsonl"), raw, 0o600)
 	os.WriteFile(filepath.Join(dir, "inuse.4242.hold"), nil, 0o600)
+	os.WriteFile(filepath.Join(dir, "workspace.yaml"), []byte("id: 0452f1ef\ncwd: /work/demo\nclient_name: vscode-agent-host\nlast_client_name: github/cli\n"), 0o600)
 	procs := &fakeProcs{procs: []shells.Proc{{PID: 1}, {PID: 40, PPID: 1, Name: "zsh"}, {PID: 4242, PPID: 40, Name: "MainThread", Start: time.Now().Add(-time.Minute)}}}
 	src := &CopilotSource{Dirs: func() []CopilotDir { return []CopilotDir{{Dir: home}} }, Procs: procs, ProcTTL: -1}
 	got, _ := src.Discover(context.Background(), time.Now().Add(-time.Hour))
-	if len(got) != 1 || !got[0].Alive || got[0].PID != 4242 || got[0].Cwd != "/work/demo" || len(got[0].Ancestors) == 0 || got[0].Ancestors[0] != 40 {
+	if len(got) != 1 || !got[0].Alive || got[0].PID != 4242 || got[0].Cwd != "/work/demo" || len(got[0].Ancestors) == 0 || got[0].Ancestors[0] != 40 || got[0].Client != "vscode-agent-host" {
 		t.Fatalf("live: %+v", got)
 	}
 	// It exits (the hold file stays behind): done.
@@ -175,5 +176,21 @@ func TestCopilotDiscoverUsesTheHoldFile(t *testing.T) {
 	got, _ = src.Discover(context.Background(), time.Now().Add(-time.Hour))
 	if len(got) != 1 || got[0].Alive || got[0].Status != protocol.ChatStatusDone {
 		t.Fatalf("after exit: %+v", got)
+	}
+}
+
+func TestCopilotClientName(t *testing.T) {
+	for in, want := range map[string]string{
+		"id: x\nclient_name: github/cli\n":          "github/cli",
+		"client_name: \"vscode-agent-host\"\n":      "vscode-agent-host",
+		"client_name: 'konsert'":                    "konsert",
+		"last_client_name: github/acp\n":            "",
+		"name: client_name: no\n":                   "",
+		"":                                          "",
+		"  client_name: nested\nclient_name: top\n": "top",
+	} {
+		if got := copilotClientName([]byte(in)); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
 	}
 }

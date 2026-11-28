@@ -534,6 +534,9 @@ type ExternalSessionPayload struct {
 	// Waiting says what a needs_you session waits for ("approve Bash"), when the agent
 	// tells.
 	Waiting string `json:"waiting,omitempty"`
+	// Client is the app that started a transcript-observed session, when the agent
+	// records it (copilot: "vscode-agent-host", "github/cli", "github/acp", ...).
+	Client string `json:"client,omitempty"`
 }
 
 type UsageBucket struct {

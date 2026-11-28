@@ -285,7 +285,7 @@ func TestObservedTranscriptAndWatch(t *testing.T) {
 func TestObservedSessionStaysEndedAfterLateRecords(t *testing.T) {
 	var got []protocol.ExternalSessionPayload
 	o := newObservedSessions(observedConfig{}, func(p protocol.ExternalSessionPayload) { got = append(got, p) })
-	s := observe.Session{Agent: "copilot", ID: "c1", Cwd: "/w", Alive: true, ModTime: time.Now()}
+	s := observe.Session{Agent: "copilot", ID: "c1", Cwd: "/w", Client: "vscode-agent-host", Alive: true, ModTime: time.Now()}
 	ev := func(kind, status, text string) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: kind, Status: status, Text: text, At: time.Now()}
 	}
@@ -293,7 +293,7 @@ func TestObservedSessionStaysEndedAfterLateRecords(t *testing.T) {
 		ev(protocol.EventUserMessage, "", "do it"), ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
 	}})
 	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{ev(protocol.EventStatus, protocol.ChatStatusDone, "")}})
-	if len(got) != 2 || got[1].Status != protocol.ChatStatusDone {
+	if len(got) != 2 || got[1].Status != protocol.ChatStatusDone || got[0].Client != "vscode-agent-host" {
 		t.Fatalf("working then done: %+v", got)
 	}
 	// Shutdown hooks written after the end: nothing new to show.

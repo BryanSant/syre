@@ -32,7 +32,10 @@ type CopilotDir struct {
 //     call), assistant.message (text, the tool requests, phase), tool.execution_start
 //     and tool.execution_complete, session.usage_record, session.shutdown, hooks;
 //   - inuse.<pid>.hold, held by the running copilot: the session's process, as claude's
-//     sessions/<pid>.json (cross-platform, no open-file listing needed).
+//     sessions/<pid>.json (cross-platform, no open-file listing needed);
+//   - workspace.yaml, whose client_name names the app that started the session
+//     (github/cli, vscode-agent-host for VS Code's Copilot Chat agent mode, github/acp,
+//     or another app's own name).
 //
 // Status comes from the records; the hold file's live process keeps the session alive,
 // and session.shutdown or the process's exit ends it.
@@ -45,6 +48,7 @@ type CopilotSource struct {
 	mu      sync.Mutex
 	alive   map[string]string // sessions alive at the last discovery → events.jsonl
 	cwds    map[string]string
+	clients map[string]string // session dir → client_name
 	table   map[int]shells.Proc
 	tableAt time.Time
 }
@@ -84,7 +88,7 @@ func (c *CopilotSource) Discover(_ context.Context, since time.Time) ([]Session,
 				continue
 			}
 			s := Session{Agent: "copilot", Account: d.Account, ID: id, Path: path, Cwd: c.cwdOf(path),
-				Size: info.Size(), ModTime: info.ModTime()}
+				Client: c.clientOf(dir), Size: info.Size(), ModTime: info.ModTime()}
 			switch {
 			case live:
 				nowAlive[key] = path
@@ -189,6 +193,45 @@ func (c *CopilotSource) cwdOf(path string) string {
 	c.cwds[path] = cwd
 	c.mu.Unlock()
 	return cwd
+}
+
+// clientOf reads client_name from the session's workspace.yaml (cached once found).
+func (c *CopilotSource) clientOf(dir string) string {
+	c.mu.Lock()
+	client, ok := c.clients[dir]
+	c.mu.Unlock()
+	if ok {
+		return client
+	}
+	b, _, _ := readRecords(filepath.Join(dir, "workspace.yaml"), 0, cwdHeadMax)
+	client = copilotClientName(b)
+	if client == "" {
+		return ""
+	}
+	c.mu.Lock()
+	if c.clients == nil || len(c.clients) > 4096 {
+		c.clients = map[string]string{}
+	}
+	c.clients[dir] = client
+	c.mu.Unlock()
+	return client
+}
+
+// copilotClientName is workspace.yaml's top-level client_name ("" when absent). The
+// file is flat key: value lines, so a line scan reads it without a YAML parser.
+func copilotClientName(b []byte) string {
+	for line := range bytes.Lines(b) {
+		v, ok := bytes.CutPrefix(line, []byte("client_name:"))
+		if !ok {
+			continue
+		}
+		s := strings.TrimSpace(string(v))
+		if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+			s = s[1 : len(s)-1]
+		}
+		return chat.Truncate(s, 80)
+	}
+	return ""
 }
 
 // Read implements Source.

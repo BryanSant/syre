@@ -128,7 +128,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
               @if (t.item.stale) {
                 <span class="text-[var(--sy-amber)] text-[11.5px] shrink-0">not reporting</span>
               } @else if (t.item.observed) {
-                <span class="text-[11.5px] text-[var(--sy-text-muted)] shrink-0">observed</span>
+                <span class="text-[11.5px] text-[var(--sy-text-muted)] shrink-0" [syTooltip]="t.item.observedClient ? 'Started in ' + t.item.observedClient : 'Started outside Syre'">observed{{ t.item.observedClient ? ' · ' + t.item.observedClient : '' }}</span>
               } @else if (!t.pinned) {
                 <span class="text-[11.5px] text-[var(--sy-text-muted)] shrink-0">suggested</span>
               }

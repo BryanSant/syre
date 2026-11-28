@@ -219,6 +219,9 @@ func (o *observedSessions) handle(u observe.Update) {
 	if s.Model != "" {
 		p.Model = s.Model
 	}
+	if s.Client != "" {
+		p.Client = s.Client
+	}
 	for _, ev := range u.Events {
 		if ev.Model != "" {
 			p.Model = ev.Model

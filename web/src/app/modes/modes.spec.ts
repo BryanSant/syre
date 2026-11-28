@@ -11,7 +11,7 @@ import { FleetStore } from '../core/state/fleet.store';
 import { NeedsYouStore, nextPendingKey, overrideScope, overrideTitle, vetoDetails, vetoEscalated } from '../core/state/needs-you.store';
 import { CommanderStore } from '../core/state/commander.store';
 import { QuestionsStore } from '../core/state/questions.store';
-import { WorkInputs, buildWorkItems, groupByProject, machineLoadLabel, occupiesSlot } from '../core/state/work-logic';
+import { WorkInputs, buildWorkItems, groupByProject, machineLoadLabel, observedClientLabel, occupiesSlot } from '../core/state/work-logic';
 import { WorkStore } from '../core/state/work.store';
 import { HoldsRequestsComponent } from '../features/control/holds-requests.component';
 import { NeedsYouDialogComponent } from '../features/needs-you/needs-you-dialog.component';
@@ -202,6 +202,21 @@ describe('work items (work-logic)', () => {
     expect(machineLoadLabel(worker({ status: 'offline', last_seen_at: new Date(Date.now() - 240_000).toISOString() }), 0)).toMatchObject({ tone: 'stale' });
     expect(occupiesSlot({ status: 'running', origin: 'commander' })).toBe(true);
     expect(occupiesSlot({ status: 'idle', origin: 'external' })).toBe(false);
+  });
+
+  it('names the app an observed session was started in', () => {
+    expect(observedClientLabel('vscode-agent-host')).toBe('VS Code');
+    expect(observedClientLabel('github/cli')).toBe('Copilot CLI');
+    expect(observedClientLabel('github/acp')).toBe('an ACP client');
+    expect(observedClientLabel('konsert')).toBe('konsert');
+    expect(observedClientLabel('')).toBeUndefined();
+    expect(observedClientLabel(undefined)).toBeUndefined();
+    const items = buildWorkItems(
+      inputs({ tasks: [task('o', 'running', { origin: 'external', client: 'vscode-agent-host' }), task('r', 'running', { client: 'vscode-agent-host' })] }),
+    );
+    const by = Object.fromEntries(items.map((i) => [i.id, i]));
+    expect(by['o'].observedClient).toBe('VS Code');
+    expect(by['r'].observedClient).toBeUndefined(); // only observed sessions carry it
   });
 });
 

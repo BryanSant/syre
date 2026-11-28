@@ -144,7 +144,7 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
             </span>
           </span>
           @if (l.state !== 'asking') {
-            <span class="text-[11px] text-[var(--sy-text-muted)] shrink-0 max-w-[72px] truncate">{{ l.agent }}</span>
+            <span class="text-[11px] text-[var(--sy-text-muted)] shrink-0 max-w-[72px] truncate" [syTooltip]="l.item?.observedClient ? l.agent + ' · started in ' + l.item?.observedClient : undefined">{{ l.agent }}</span>
           }
         </button>
         @if (l.state === 'asking') {

@@ -580,8 +580,8 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (str
 			id, sid, external_id, worker_id, project_id, repo_id,
 			agent, model, session_kind, workdir, effective_dir, branch, mode, origin, permission_mode,
 			orphan_policy, prompt, status, summary, git_summary_json, exit_code, cause_json,
-			created_at, started_at, completed_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			created_at, started_at, completed_at, client
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			cause_json = CASE WHEN excluded.status != tasks.status AND excluded.cause_json != '' THEN excluded.cause_json ELSE tasks.cause_json END,
 			project_id = excluded.project_id,
@@ -589,6 +589,7 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (str
 			model = CASE WHEN excluded.model != '' THEN excluded.model ELSE tasks.model END,
 			effective_dir = CASE WHEN excluded.effective_dir != '' THEN excluded.effective_dir ELSE tasks.effective_dir END,
 			branch = CASE WHEN excluded.branch != '' THEN excluded.branch ELSE tasks.branch END,
+			client = CASE WHEN excluded.client != '' THEN excluded.client ELSE tasks.client END,
 			status = excluded.status,
 			summary = CASE WHEN excluded.summary != '' THEN excluded.summary ELSE tasks.summary END,
 			git_summary_json = CASE WHEN excluded.git_summary_json != '' THEN excluded.git_summary_json ELSE tasks.git_summary_json END,
@@ -597,7 +598,7 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (str
 	`, t.ID, t.SID, t.ExternalID, t.WorkerID, t.ProjectID, t.RepoID,
 		t.Agent, t.Model, t.SessionKind, t.Workdir, t.EffectiveDir, t.Branch, t.Mode, t.Origin, string(t.PermissionMode),
 		t.OrphanPolicy, t.Prompt, t.Status, t.Summary, t.GitSummaryJSON, t.ExitCode, causeJSON(t.Cause),
-		formatTime(t.CreatedAt), startedAt, completedAt)
+		formatTime(t.CreatedAt), startedAt, completedAt, t.Client)
 	if err != nil {
 		return "", "", err
 	}
@@ -833,7 +834,7 @@ const taskSelectColumns = `id, sid, external_id, worker_id, project_id, repo_id,
 		       orphan_policy, prompt, status, summary, git_summary_json, digest_json, followups_json, worktrees_json, worktrees_cleaned_at, exit_code,
 		       cause_json, suspended_by, parent_chat_id,
 		       title, narration, narration_at, ticket_id, ticket_title,
-		       keep, compacted_at, created_at, started_at, completed_at, peak_rss_mb, peak_cpu_pct, work_key, work_kind`
+		       keep, compacted_at, created_at, started_at, completed_at, peak_rss_mb, peak_cpu_pct, work_key, work_kind, client`
 
 func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 	var (
@@ -858,7 +859,7 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 		&t.OrphanPolicy, &t.Prompt, &t.Status, &t.Summary, &t.GitSummaryJSON, &t.DigestJSON, &followupsJSON, &worktreesJSON, &worktreesCleaned, &exitCode,
 		&cause, &t.SuspendedBy, &t.ParentChatID,
 		&t.Title, &t.Narration, &narrationAt, &t.TicketID, &t.TicketTitle,
-		&keep, &compactedAt, &createdAt, &startedAt, &completedAt, &t.PeakRSSMB, &t.PeakCPUPct, &t.WorkKey, &t.WorkKind,
+		&keep, &compactedAt, &createdAt, &startedAt, &completedAt, &t.PeakRSSMB, &t.PeakCPUPct, &t.WorkKey, &t.WorkKind, &t.Client,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Task{}, store.ErrNotFound

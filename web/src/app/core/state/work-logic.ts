@@ -38,6 +38,8 @@ export interface WorkItem {
   stale: boolean;
   /** Started outside Syre (the user's own agent session, seen on the machine): read-only. */
   observed: boolean;
+  /** The app an observed session was started in ("VS Code"), when its agent records it. */
+  observedClient?: string;
   origin: string;
   goal: string;
   now: string;
@@ -77,6 +79,21 @@ const TASK_TERMINAL = new Set(['completed', 'failed', 'canceled']);
 const TASK_LIVE = new Set(['queued', 'assigned', 'running', 'idle', 'waiting_input', 'suspended']);
 const CHAT_LIVE = new Set(['starting', 'working', 'needs_you', 'suspended']);
 const OBSERVED_LIVE = new Set(['running', 'waiting_input', 'suspended']);
+
+/**
+ * The app an observed session was started in, for "started in …" (undefined when
+ * unknown). Copilot records it as client_name: VS Code's Copilot Chat agent mode runs
+ * through the Copilot CLI agent host.
+ */
+export function observedClientLabel(client: string | undefined): string | undefined {
+  const c = (client ?? '').trim();
+  if (!c) return undefined;
+  const lower = c.toLowerCase();
+  if (lower.startsWith('vscode')) return 'VS Code';
+  if (lower === 'github/cli') return 'Copilot CLI';
+  if (lower === 'github/acp') return 'an ACP client';
+  return c.length > 40 ? c.slice(0, 39) + '…' : c;
+}
 
 /** Whether a task takes one of its machine's slots (observed sessions never do). */
 export function occupiesSlot(t: Pick<Task, 'status' | 'origin'>): boolean {
@@ -250,6 +267,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       live,
       stale,
       observed,
+      observedClient: observed ? observedClientLabel(t.client) : undefined,
       origin: t.origin || 'commander',
       goal,
       now: taskNow(t, w),

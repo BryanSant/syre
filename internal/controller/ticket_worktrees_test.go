@@ -60,10 +60,14 @@ func TestProjectForPathAndExternalSessionInference(t *testing.T) {
 		Branch:     "main",
 		Status:     "working",
 		Source:     "hook",
+		Client:     "vscode-agent-host",
 	})
 	tasks, err := th.st.ListTasks(ctx, "", "w-inf", 10)
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("expected 1 external task, got %d (err=%v)", len(tasks), err)
+	}
+	if tasks[0].Client != "vscode-agent-host" {
+		t.Fatalf("external task client = %q", tasks[0].Client)
 	}
 	if tasks[0].ProjectID != proj.ID || tasks[0].RepoID != repo.ID {
 		t.Fatalf("external task got project=%q repo=%q, want project=%q repo=%q",
