@@ -21,10 +21,10 @@ import { defaultDeviceName } from './device-name';
         <div class="flex items-center gap-3">
           <img src="logo.svg" alt="" class="h-9 w-9 rounded-lg" />
           <div>
-            <h1 id="pair-title" class="text-[15px] font-semibold tracking-tight text-[#ececed]">
+            <h1 id="pair-title" class="fs-15 font-semibold tracking-tight text-[#ececed]">
               Sign in to Syre
             </h1>
-            <p class="text-[12px] text-[#8e9098]">
+            <p class="fs-12 text-[#8e9098]">
               Code
               <span
                 class="font-mono-ide tracking-[0.15em] text-[#ececed]"
@@ -36,7 +36,7 @@ import { defaultDeviceName } from './device-name';
         </div>
 
         <div>
-          <label for="device-name" class="block text-[11px] font-medium text-[#8e9098] mb-1.5"
+          <label for="device-name" class="block fs-11 font-medium text-[#8e9098] mb-1.5"
             >Name this device</label
           >
           <input
@@ -46,9 +46,9 @@ import { defaultDeviceName } from './device-name';
             (ngModelChange)="name.set($event)"
             maxlength="60"
             autocomplete="off"
-            class="w-full rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 text-[14px] text-[#ececed] focus:border-[#4a668a] focus:outline-none"
+            class="w-full rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 fs-14 text-[#ececed] focus:border-[#4a668a] focus:outline-none"
           />
-          <p class="mt-1.5 text-[11px] leading-snug text-[#7c7e86]">
+          <p class="mt-1.5 fs-11 leading-snug text-[#7c7e86]">
             Shown in Settings → Devices, where you can revoke it. It stays signed in while you use
             it at least every few months.
           </p>
@@ -57,7 +57,7 @@ import { defaultDeviceName } from './device-name';
         @if (auth.error()) {
           <div
             role="alert"
-            class="rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 text-[12px] text-[#f09595]"
+            class="rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 fs-12 text-[#f09595]"
           >
             {{ auth.error() }}
           </div>
@@ -67,14 +67,14 @@ import { defaultDeviceName } from './device-name';
           <button
             type="submit"
             [disabled]="submitting() || !name().trim()"
-            class="flex-1 rounded-lg bg-[#ececed] hover:bg-white disabled:opacity-40 px-4 py-2 text-[13px] font-medium text-[#111214] transition cursor-pointer"
+            class="flex-1 rounded-lg bg-[#ececed] hover:bg-white disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[#111214] transition cursor-pointer"
           >
             {{ submitting() ? 'Signing in...' : 'Sign in' }}
           </button>
           <button
             type="button"
             (click)="cancel.emit()"
-            class="text-[12px] text-[#8e9098] hover:text-[#ececed] cursor-pointer"
+            class="fs-12 text-[#8e9098] hover:text-[#ececed] cursor-pointer"
           >
             Cancel
           </button>

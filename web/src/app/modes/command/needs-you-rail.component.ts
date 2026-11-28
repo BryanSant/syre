@@ -22,7 +22,7 @@ import { ModeUiStore } from '../mode-ui.store';
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
       <h2
         id="sy-needs-you-heading"
-        class="m-0 text-[11.5px] font-semibold uppercase tracking-wider"
+        class="m-0 fs-11.5 font-semibold uppercase tracking-wider"
         [class.text-[var(--sy-amber)]]="store.count() > 0"
         [class.text-[var(--sy-text-secondary)]]="store.count() === 0"
         data-testid="rail-heading"
@@ -36,13 +36,13 @@ import { ModeUiStore } from '../mode-ui.store';
 
     <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-4" role="region" aria-labelledby="sy-needs-you-heading" data-testid="needs-you-rail">
       @if (ui.firstRun()) {
-        <p class="px-1 text-[13px] leading-relaxed text-[var(--sy-text-secondary)]">
+        <p class="px-1 fs-13 leading-relaxed text-[var(--sy-text-secondary)]">
           When an agent is blocked on a decision, its question lands here with its options and an “Ask about this” button, so you can find out what
           you're agreeing to before you answer.
         </p>
       } @else {
         @if (store.empty()) {
-          <p class="px-1 text-[12.5px] leading-relaxed text-[var(--sy-text-muted)]" data-testid="rail-empty">
+          <p class="px-1 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="rail-empty">
             Nothing needs you. Questions, requests and override requests from agents, vetoes and finished work to review land here.
           </p>
         }
@@ -53,10 +53,10 @@ import { ModeUiStore } from '../mode-ui.store';
         </ul>
 
         @if (store.holds().length) {
-          <h3 class="m-0 pt-4 pb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Your holds · {{ store.holds().length }}</h3>
+          <h3 class="m-0 pt-4 pb-1.5 px-1 fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Your holds · {{ store.holds().length }}</h3>
           <ul class="m-0 p-0 list-none space-y-1.5">
             @for (h of store.holds(); track h.id) {
-              <li class="flex items-start gap-2 rounded-[var(--sy-radius-md)] px-2.5 py-2 text-[12px] bg-[var(--sy-raised)]" [attr.data-hold]="h.sid">
+              <li class="flex items-start gap-2 rounded-[var(--sy-radius-md)] px-2.5 py-2 fs-12 bg-[var(--sy-raised)]" [attr.data-hold]="h.sid">
                 <app-icon name="lock" [size]="12" />
                 <span class="flex-1 min-w-0 break-words text-[var(--sy-text-secondary)]">{{ h.summary }}</span>
                 <button type="button" class="sy-btn sy-btn-sm shrink-0" [attr.data-testid]="'hold-release-' + h.sid" [disabled]="control.isBusy(h.id)" (click)="control.releaseHold(h)" syTooltip="Allow automatic actions here again">Release</button>

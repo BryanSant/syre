@@ -39,9 +39,9 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       <div class="flex flex-col flex-1 min-h-0" data-testid="questions-panel">
         <header class="flex items-center gap-2 h-12 px-3 shrink-0 border-b border-[var(--sy-hairline)]" data-testid="needs-you-dialog">
           <app-icon name="bell" [size]="15" />
-          <h2 id="sy-needs-you-heading" class="m-0 text-[13px] font-semibold text-[var(--sy-text)]">Needs you</h2>
+          <h2 id="sy-needs-you-heading" class="m-0 fs-13 font-semibold text-[var(--sy-text)]">Needs you</h2>
           @if (pos().total > 0 && !store.caughtUp()) {
-            <span class="font-mono-ide text-[11.5px] text-[var(--sy-text-muted)]" aria-live="polite" data-testid="needs-you-position">{{ pos().index + 1 }} of {{ pos().total }}</span>
+            <span class="font-mono-ide fs-11.5 text-[var(--sy-text-muted)]" aria-live="polite" data-testid="needs-you-position">{{ pos().index + 1 }} of {{ pos().total }}</span>
           }
           <div class="sy-ny-dots flex-1 min-w-0 flex items-center gap-1 overflow-x-auto px-2 py-2" role="group" aria-label="Queue">
             @for (e of store.queue(); track e.key; let i = $index) {
@@ -58,7 +58,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
               ></button>
             }
           </div>
-          <span class="hidden lg:inline text-[10.5px] text-[var(--sy-text-muted)]">
+          <span class="hidden lg:inline fs-10.5 text-[var(--sy-text-muted)]">
             <span class="sy-kbd">j</span>/<span class="sy-kbd">k</span> move · <span class="sy-kbd">1</span>–<span class="sy-kbd">9</span> answer · <span class="sy-kbd">?</span> ask
           </span>
           <button type="button" class="sy-icon-btn" aria-label="Previous" data-testid="needs-you-prev" [disabled]="pos().index <= 0" (click)="move(-1)">
@@ -73,7 +73,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
         </header>
 
         @if (questions.error() || control.error()) {
-          <div role="alert" class="px-4 py-2 text-[12px] text-[#f3a5a5] bg-[var(--sy-red-soft)] shrink-0" data-testid="questions-error">{{ questions.error() || control.error() }}</div>
+          <div role="alert" class="px-4 py-2 fs-12 text-[#f3a5a5] bg-[var(--sy-red-soft)] shrink-0" data-testid="questions-error">{{ questions.error() || control.error() }}</div>
         }
 
         <div class="flex flex-1 min-h-0" (touchstart)="onTouchStart($event)" (touchend)="onTouchEnd($event)">
@@ -81,8 +81,8 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
             @if (store.caughtUp()) {
               <div class="sy-ny-slide h-full min-h-[220px] flex flex-col items-center justify-center gap-2 text-center p-6" role="status" data-testid="needs-you-caught-up">
                 <span class="text-[var(--sy-green)]"><app-icon name="check-circle" [size]="28" /></span>
-                <p class="m-0 text-[15px] font-semibold text-[var(--sy-text)]">All caught up</p>
-                <p class="m-0 text-[12.5px] text-[var(--sy-text-muted)]">Nothing else needs you right now.</p>
+                <p class="m-0 fs-15 font-semibold text-[var(--sy-text)]">All caught up</p>
+                <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]">Nothing else needs you right now.</p>
               </div>
             } @else {
               @for (e of currentList(); track e.key) {
@@ -106,7 +106,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                         [attr.data-request]="e.sid"
                         [attr.data-impact]="e.impact ?? null"
                       >
-                        <header class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[var(--sy-text-muted)]">
+                        <header class="flex flex-wrap items-center gap-x-2 gap-y-1 fs-11.5 text-[var(--sy-text-muted)]">
                           <span class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)]">
                             <app-icon [name]="r.commander ? 'commander' : 'hand'" [size]="13" />
                             <span class="font-medium">{{ r.commander ? 'Commander' : 'Agent' }}</span>
@@ -126,15 +126,15 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                           }
                         </header>
                         <div class="space-y-1">
-                          <div class="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[#e9bd76]">
+                          <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">
                             <app-icon name="hand" [size]="12" />
                             Action requested
                             <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">{{ e.sid }}</span>
                           </div>
-                          <h3 class="m-0 text-[17px] font-semibold leading-snug text-[var(--sy-text)]">{{ r.description }}</h3>
-                          <p class="m-0 text-[12px] text-[var(--sy-text-secondary)]" data-testid="request-impact">{{ requestImpactLine(r) }}</p>
+                          <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ r.description }}</h3>
+                          <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" data-testid="request-impact">{{ requestImpactLine(r) }}</p>
                         </div>
-                        <p class="m-0 text-[12.5px] text-[var(--sy-text-muted)]">Mark it done once you've done it and the agent carries on; decline and it is told you won't.</p>
+                        <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]">Mark it done once you've done it and the agent carries on; decline and it is told you won't.</p>
                         @if (e.pending) {
                           <div class="flex flex-wrap gap-2">
                             <button type="button" class="sy-btn sy-btn-primary h-10" [attr.data-testid]="'request-done-' + e.sid" [disabled]="control.isBusy(r.id)" (click)="resolve(e, 'done')">
@@ -144,19 +144,19 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                             <button type="button" class="sy-btn sy-btn-soft h-10" [attr.data-testid]="'request-decline-' + e.sid" [disabled]="control.isBusy(r.id)" (click)="resolve(e, 'declined')">Decline</button>
                           </div>
                         } @else {
-                          <p class="m-0 text-[12.5px] text-[#8fcb9b]" role="status" data-testid="request-resolved">{{ resolved()[e.key] === 'declined' ? 'Declined' : 'Done' }}: the agent was told.</p>
+                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status" data-testid="request-resolved">{{ resolved()[e.key] === 'declined' ? 'Declined' : 'Done' }}: the agent was told.</p>
                         }
                       </article>
                     }
                     @case ('policy') {
                       @let p = e.policy!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-policy" [attr.data-policy]="e.sid">
-                        <div class="text-[10.5px] font-semibold uppercase tracking-wide text-[#e9bd76]">The commander wants to change policy · {{ e.sid }}</div>
-                        <h3 class="m-0 text-[17px] font-semibold leading-snug text-[var(--sy-text)]">{{ p.summary || e.title }}</h3>
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The commander wants to change policy · {{ e.sid }}</div>
+                        <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ p.summary || e.title }}</h3>
                         @if (p.reason) {
-                          <p class="m-0 text-[12.5px] text-[var(--sy-text-secondary)]" data-testid="policy-reason">{{ p.reason }}</p>
+                          <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="policy-reason">{{ p.reason }}</p>
                         }
-                        <p class="m-0 text-[12px] text-[var(--sy-text-muted)]">Approving applies it, attributed to you via Commander. You can undo it from Your actions.</p>
+                        <p class="m-0 fs-12 text-[var(--sy-text-muted)]">Approving applies it, attributed to you via Commander. You can undo it from Your actions.</p>
                         @if (e.pending) {
                           <div class="flex flex-wrap gap-2">
                             <button type="button" class="sy-btn sy-btn-primary h-10" data-testid="policy-approve" [disabled]="control.isBusy(p.id)" (click)="decidePolicy(e, 'approve')">
@@ -166,16 +166,16 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                             <button type="button" class="sy-btn sy-btn-soft h-10" data-testid="policy-deny" [disabled]="control.isBusy(p.id)" (click)="decidePolicy(e, 'deny')">Deny</button>
                           </div>
                         } @else {
-                          <p class="m-0 text-[12.5px] text-[#8fcb9b]" role="status" data-testid="policy-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the change {{ decided()[e.key] === 'deny' ? 'was not applied' : 'is in effect' }}.</p>
+                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status" data-testid="policy-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the change {{ decided()[e.key] === 'deny' ? 'was not applied' : 'is in effect' }}.</p>
                         }
                       </article>
                     }
                     @case ('override') {
                       @let o = e.override!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-override" [attr.data-override]="e.sid">
-                        <div class="text-[10.5px] font-semibold uppercase tracking-wide text-[#e9bd76]">The commander asks for an override · {{ e.sid }}</div>
-                        <h3 class="m-0 text-[17px] font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
-                        <dl class="sy-ny-facts m-0 text-[12.5px]">
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The commander asks for an override · {{ e.sid }}</div>
+                        <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
+                        <dl class="sy-ny-facts m-0 fs-12.5">
                           <dt>Scope</dt>
                           <dd data-testid="override-scope">{{ scope(e) }}</dd>
                           <dt>Duration</dt>
@@ -188,7 +188,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                         @if (e.pending) {
                           <input
                             type="text"
-                            class="sy-field w-full text-[12.5px]"
+                            class="sy-field w-full fs-12.5"
                             placeholder="Note for the commander (optional)"
                             aria-label="Note for the commander (optional)"
                             data-testid="override-note"
@@ -202,9 +202,9 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                             </button>
                             <button type="button" class="sy-btn sy-btn-soft h-10" data-testid="override-deny" [disabled]="control.isBusy(o.id)" (click)="decide(e, 'deny')">Deny</button>
                           </div>
-                          <p class="m-0 text-[12px] text-[var(--sy-text-muted)]">Syre enforces an approved override until it expires, counts whether it was used, and tells the commander your decision either way.</p>
+                          <p class="m-0 fs-12 text-[var(--sy-text-muted)]">Syre enforces an approved override until it expires, counts whether it was used, and tells the commander your decision either way.</p>
                         } @else {
-                          <p class="m-0 text-[12.5px] text-[#8fcb9b]" role="status" data-testid="override-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the commander was told.</p>
+                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status" data-testid="override-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the commander was told.</p>
                         }
                       </article>
                     }
@@ -213,16 +213,16 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                       @let late = escalated(v);
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-red-soft)] p-4 space-y-3" data-testid="needs-you-veto" [attr.data-veto]="v.sid" [attr.data-veto-status]="late ? 'escalated' : v.status">
                         <div class="flex items-center gap-2">
-                          <span class="text-[10.5px] font-semibold uppercase tracking-wide text-[#f3a3a3]">Veto · {{ veto(e).reason }}</span>
+                          <span class="fs-10.5 font-semibold uppercase tracking-wide text-[#f3a3a3]">Veto · {{ veto(e).reason }}</span>
                           @if (late && e.pending) {
                             <span class="sy-badge sy-ny-late" data-testid="veto-escalated">Not acknowledged</span>
                           }
                         </div>
-                        <h3 class="m-0 text-[17px] font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
+                        <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
                         @if (veto(e).note) {
-                          <p class="m-0 text-[13px] text-[var(--sy-text-secondary)]">“{{ veto(e).note }}”</p>
+                          <p class="m-0 fs-13 text-[var(--sy-text-secondary)]">“{{ veto(e).note }}”</p>
                         }
-                        <ol class="m-0 p-0 list-none space-y-1 text-[12.5px]" data-testid="veto-steps">
+                        <ol class="m-0 p-0 list-none space-y-1 fs-12.5" data-testid="veto-steps">
                           <li><span class="text-[#8fcb9b]" aria-hidden="true">✓</span> Sent and enforced: its processes were stopped and it is on hold</li>
                           @if (v.delivered_at) {
                             <li><span class="text-[#8fcb9b]" aria-hidden="true">✓</span> Told to {{ v.delivered_to || 'the agent' }} at {{ clock(v.delivered_at) }}</li>
@@ -252,14 +252,14 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                     @case ('shells') {
                       @let r = e.shells!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-shells" [attr.data-shells]="e.sid">
-                        <div class="text-[10.5px] font-semibold uppercase tracking-wide text-[#e9bd76]">Shells left running</div>
-                        <h3 class="m-0 text-[17px] font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
-                        <p class="m-0 text-[12.5px] text-[var(--sy-text-secondary)]">{{ e.meta }}</p>
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">Shells left running</div>
+                        <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
+                        <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]">{{ e.meta }}</p>
                         @if (r.shell_list?.length) {
-                          <ul class="m-0 p-0 list-none space-y-1 text-[12px]" data-testid="shells-list">
+                          <ul class="m-0 p-0 list-none space-y-1 fs-12" data-testid="shells-list">
                             @for (s of r.shell_list; track s.pid) {
                               <li class="flex items-baseline gap-2 min-w-0">
-                                <code class="font-mono-ide text-[11.5px] text-[var(--sy-text)] truncate" [syTooltip]="s.command">{{ s.command }}</code>
+                                <code class="font-mono-ide fs-11.5 text-[var(--sy-text)] truncate" [syTooltip]="s.command">{{ s.command }}</code>
                                 <span class="shrink-0 text-[var(--sy-text-muted)]">pid {{ s.pid }}</span>
                               </li>
                             }
@@ -273,9 +273,9 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                             }
                             <button type="button" class="sy-btn sy-btn-soft h-10" data-testid="shells-keep" [disabled]="control.isBusy(r.id)" (click)="remedy(e, 'keep')" syTooltip="Hides this for a day">Keep running</button>
                           </div>
-                          <p class="m-0 text-[11.5px] text-[var(--sy-text-muted)]">Change what Syre does about shells left running in Settings → Shells left running.</p>
+                          <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">Change what Syre does about shells left running in Settings → Shells left running.</p>
                         } @else {
-                          <p class="m-0 text-[12.5px] text-[#8fcb9b]" role="status">Done.</p>
+                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status">Done.</p>
                         }
                       </article>
                     }
@@ -287,7 +287,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                   }
                 </div>
               } @empty {
-                <p class="p-5 text-[12.5px] text-[var(--sy-text-muted)]" data-testid="questions-empty">
+                <p class="p-5 fs-12.5 text-[var(--sy-text-muted)]" data-testid="questions-empty">
                   Nothing needs you. When an agent anywhere in the fleet needs a decision, it shows up here.
                 </p>
               }
@@ -330,7 +330,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       /* A taller hit area that never overlaps the neighbouring dots. */
       content: '';
       position: absolute;
-      inset: -10px -2px;
+      inset: min(-10px, calc((8px - var(--sy-hit)) / 2)) -2px;
     }
     .sy-ny-dot[data-tag='P1'] {
       background: rgba(232, 107, 107, 0.6);

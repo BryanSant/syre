@@ -722,6 +722,22 @@ test.describe('Mode UI (desktop)', () => {
     await page.getByTestId('resume-everything').click();
     await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: RUNNING');
   });
+
+  test('desktop keeps its compact sizes: the touch tokens stay off (SYR-9JXAV)', async ({
+    page,
+  }) => {
+    const env = loadEnv();
+    await signIn(page, env, '/command');
+    const chat = page.locator('app-chat-view');
+    const fs = await chat
+      .getByTestId('composer-input')
+      .evaluate((el) => getComputedStyle(el).fontSize);
+    expect(fs).toBe('13.5px');
+    const send = (await chat.getByTestId('send-button').boundingBox())!;
+    expect(send.width).toBe(32);
+    const settings = (await page.getByRole('button', { name: 'Settings' }).boundingBox())!;
+    expect(settings.height).toBe(30);
+  });
 });
 
 test.describe('Mode UI (phone)', () => {
@@ -807,6 +823,45 @@ test.describe('Mode UI (phone)', () => {
           return hit === el || el.contains(hit);
         });
         expect(topmost, `${name} key is covered`).toBe(true);
+      }
+    } finally {
+      await cancel(page, task.id);
+    }
+  });
+
+  test('touch sizing: 16px type, 44px composer and session controls along the bottom (SYR-9JXAV)', async ({
+    page,
+  }) => {
+    const env = loadEnv();
+    await signIn(page, env, '/command');
+    const chat = page.locator('app-chat-view');
+    // 16px fields, so iOS doesn't zoom in on focus.
+    const fs = await chat
+      .getByTestId('composer-input')
+      .evaluate((el) => getComputedStyle(el).fontSize);
+    expect(parseFloat(fs)).toBeGreaterThanOrEqual(16);
+    const targets = [chat.getByTestId('send-button')];
+    if ((await chat.getByTestId('mic-button').count()) > 0)
+      targets.push(chat.getByTestId('mic-button'));
+    for (const t of targets) {
+      const box = (await t.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+
+    const task = await dispatchWaiting(page, env, 'Phone sizing task');
+    try {
+      await page.goto(`${env.baseURL}/command/${task.sid}`);
+      // The session's actions sit along the bottom, in thumb reach, every one 44px.
+      const bar = page.getByTestId('session-actions');
+      await expect(bar.getByTestId('take-control')).toBeVisible();
+      const barBox = (await bar.boundingBox())!;
+      expect(barBox.y + barBox.height).toBeGreaterThan(844 - 4);
+      const close = page.getByTestId(`close-tab-${task.sid}`);
+      for (const b of [bar.getByTestId('take-control'), bar.getByTestId('pin-to-wall'), close]) {
+        const box = (await b.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
       }
     } finally {
       await cancel(page, task.id);

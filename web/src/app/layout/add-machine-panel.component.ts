@@ -72,10 +72,10 @@ function isAbort(err: unknown): boolean {
     <div class="space-y-5">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h3 class="text-[15px] font-semibold text-[#ececed]" id="add-machine-title">
+          <h3 class="fs-15 font-semibold text-[#ececed]" id="add-machine-title">
             {{ firstRun() ? 'Add your first machine' : 'Add a machine' }}
           </h3>
-          <p class="text-[12px] text-[#8e9098] mt-1 leading-relaxed">
+          <p class="fs-12 text-[#8e9098] mt-1 leading-relaxed">
             @if (firstRun()) {
               Agents run on machines you connect. Start with this one, add others over ssh, or close this to use
               Syre as a control plane only.
@@ -87,7 +87,7 @@ function isAbort(err: unknown): boolean {
         </div>
       </div>
 
-      <div class="flex items-center gap-1 rounded-lg bg-[#151619] p-1 text-[12px]" role="tablist" aria-label="How to add the machine">
+      <div class="flex items-center gap-1 rounded-lg bg-[#151619] p-1 fs-12" role="tablist" aria-label="How to add the machine">
         <button
           type="button"
           role="tab"
@@ -125,17 +125,17 @@ function isAbort(err: unknown): boolean {
       } @else {
       <!-- This machine (the hub's host) -->
       <div class="space-y-2" data-testid="local-host">
-        <div class="text-[11px] text-[#8a8c94]">This machine</div>
+        <div class="fs-11 text-[#8a8c94]">This machine</div>
         @if (setup.loading() && !local()) {
-          <div class="rounded-lg bg-[#151619] px-3 py-3 text-[12px] text-[#86888f]">Looking for syred...</div>
+          <div class="rounded-lg bg-[#151619] px-3 py-3 fs-12 text-[#86888f]">Looking for syred...</div>
         } @else if (local(); as lh) {
           <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-[#22242a]/80 transition">
             <div class="flex items-center gap-2.5 min-w-0">
               <app-icon name="monitor" [size]="14" class="text-[#8a8c94]" />
               <div class="min-w-0">
-                <div class="text-[12.5px] font-medium text-[#e4e4e7] truncate">This machine ({{ lh.hostname }})</div>
+                <div class="fs-12.5 font-medium text-[#e4e4e7] truncate">This machine ({{ lh.hostname }})</div>
                 <div
-                  class="text-[11.5px] truncate"
+                  class="fs-11.5 truncate"
                   [class.text-[#86888f]]="lh.syred_found && !lh.error && lh.launch_state !== 'failed'"
                   [class.text-[#f09595]]="!lh.syred_found || !!lh.error || lh.launch_state === 'failed'"
                   [syTooltip]="localSummary()"
@@ -147,12 +147,12 @@ function isAbort(err: unknown): boolean {
             </div>
             <div class="shrink-0">
               @if (localPhase() === 'online' || (lh.added && lh.connected)) {
-                <span class="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] text-[#8fd49d]">
+                <span class="inline-flex items-center gap-1.5 px-2 py-1 fs-11 text-[#8fd49d]">
                   <app-icon name="check-circle" [size]="13" />
                   <span>Online</span>
                 </span>
               } @else if (localPhase() === 'starting') {
-                <span class="inline-flex items-center gap-1.5 rounded-md bg-[#24262d] px-3 py-1 text-[11px] text-[#c8cad0]">
+                <span class="inline-flex items-center gap-1.5 rounded-md bg-[#24262d] px-3 py-1 fs-11 text-[#c8cad0]">
                   <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin"></span>
                   <span>Starting syred...</span>
                 </span>
@@ -170,24 +170,24 @@ function isAbort(err: unknown): boolean {
             </div>
           </div>
         } @else if (setup.error()) {
-          <div class="rounded-lg bg-[#151619] px-3 py-3 text-[12px] text-[#86888f]">Could not check this machine: {{ setup.error() }}</div>
+          <div class="rounded-lg bg-[#151619] px-3 py-3 fs-12 text-[#86888f]">Could not check this machine: {{ setup.error() }}</div>
         }
         @if (localMsg()) {
-          <div class="rounded-lg bg-[#69b879]/10 px-3 py-2.5 text-[11.5px] text-[#98dba5]">{{ localMsg() }}</div>
+          <div class="rounded-lg bg-[#69b879]/10 px-3 py-2.5 fs-11.5 text-[#98dba5]">{{ localMsg() }}</div>
         }
         @if (localError()) {
-          <div role="alert" class="rounded-lg bg-[#e05d5d]/10 px-3 py-2.5 text-[11.5px] text-[#f09595] break-words">{{ localError() }}</div>
+          <div role="alert" class="rounded-lg bg-[#e05d5d]/10 px-3 py-2.5 fs-11.5 text-[#f09595] break-words">{{ localError() }}</div>
         }
       </div>
 
       <!-- From your ssh config -->
       <div class="space-y-2">
-        <div class="text-[11px] text-[#8a8c94]">From your ssh config</div>
+        <div class="fs-11 text-[#8a8c94]">From your ssh config</div>
 
         @if (sshHostsLoading()) {
-          <div class="py-6 text-center text-[12px] text-[#86888f]">Reading ~/.ssh/config...</div>
+          <div class="py-6 text-center fs-12 text-[#86888f]">Reading ~/.ssh/config...</div>
         } @else if (sshHosts().length === 0) {
-          <div class="rounded-lg bg-[#151619] px-3 py-3 text-[12px] text-[#86888f]">
+          <div class="rounded-lg bg-[#151619] px-3 py-3 fs-12 text-[#86888f]">
             No hosts found in <code class="font-mono-ide text-[#9a9ca4]">~/.ssh/config</code>. Enter an SSH target below or use the manual command.
           </div>
         } @else {
@@ -196,8 +196,8 @@ function isAbort(err: unknown): boolean {
               <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-[#22242a]/80 transition">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <app-icon name="server" [size]="14" class="text-[#8a8c94]" />
-                  <span class="text-[12.5px] font-medium text-[#e4e4e7] shrink-0">{{ host.alias }}</span>
-                  <span class="text-[12px] text-[#86888f] truncate">{{ host.display }}</span>
+                  <span class="fs-12.5 font-medium text-[#e4e4e7] shrink-0">{{ host.alias }}</span>
+                  <span class="fs-12 text-[#86888f] truncate">{{ host.display }}</span>
                 </div>
 
                 <div class="shrink-0">
@@ -212,7 +212,7 @@ function isAbort(err: unknown): boolean {
                       <span>Added · Details</span>
                     </button>
                   } @else if (bootstrappingTarget() === host.alias) {
-                    <span class="inline-flex items-center gap-1.5 rounded-md bg-[#24262d] px-3 py-1 text-[11px] text-[#c8cad0]">
+                    <span class="inline-flex items-center gap-1.5 rounded-md bg-[#24262d] px-3 py-1 fs-11 text-[#c8cad0]">
                       <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin"></span>
                       <span>{{ sshStageLabel() || 'Connecting...' }}</span>
                     </span>
@@ -235,7 +235,7 @@ function isAbort(err: unknown): boolean {
 
       <!-- Or type how ssh reaches it -->
       <div class="pt-1 space-y-1.5">
-        <div class="text-[11px] text-[#8a8c94]">Or type how ssh reaches it</div>
+        <div class="fs-11 text-[#8a8c94]">Or type how ssh reaches it</div>
         <form (ngSubmit)="bootstrapCustomSSH()" class="flex items-center gap-2">
           <input
             type="text"
@@ -245,7 +245,7 @@ function isAbort(err: unknown): boolean {
             placeholder="user@host"
             autocomplete="off"
             spellcheck="false"
-            class="sy-field flex-1 text-[12.5px]"
+            class="sy-field flex-1 fs-12.5"
           />
           <button
             type="submit"
@@ -258,14 +258,14 @@ function isAbort(err: unknown): boolean {
       </div>
 
       @if (bootstrappingTarget() && sshStageDetail()) {
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5 flex items-center gap-2 text-[11.5px] text-[#b4b6be]">
+        <div class="rounded-lg bg-[#141518] px-3 py-2.5 flex items-center gap-2 fs-11.5 text-[#b4b6be]">
           <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin shrink-0"></span>
           <span class="font-medium text-[#e4e4e7]">{{ sshStageLabel() }}:</span>
           <span class="truncate">{{ sshStageDetail() }}</span>
         </div>
       }
       @if (sshStatusMsg()) {
-        <div class="rounded-lg bg-[#69b879]/10 px-3 py-2.5 text-[11.5px] text-[#98dba5]">
+        <div class="rounded-lg bg-[#69b879]/10 px-3 py-2.5 fs-11.5 text-[#98dba5]">
           {{ sshStatusMsg() }}
         </div>
       }
@@ -274,9 +274,9 @@ function isAbort(err: unknown): boolean {
           role="alertdialog"
           aria-labelledby="sy-hostkey-title"
           aria-describedby="sy-hostkey-desc"
-          class="rounded-lg bg-[#d9a043]/10 px-3 py-3 space-y-2.5 text-[11.5px] text-[#e8c88a]"
+          class="rounded-lg bg-[#d9a043]/10 px-3 py-3 space-y-2.5 fs-11.5 text-[#e8c88a]"
         >
-          <div id="sy-hostkey-title" class="text-[12.5px] font-semibold text-[#f4d9a4]">
+          <div id="sy-hostkey-title" class="fs-12.5 font-semibold text-[#f4d9a4]">
             Verify the host key for {{ prompt.target }}
           </div>
           <p id="sy-hostkey-desc" class="leading-relaxed">
@@ -289,8 +289,8 @@ function isAbort(err: unknown): boolean {
             @for (key of prompt.keys; track key.fingerprint) {
               <li class="flex items-center justify-between gap-2 rounded-md bg-[#15140f] px-3 py-1.5">
                 <div class="min-w-0">
-                  <div class="text-[10.5px] text-[#a79a7e]">{{ key.type }}</div>
-                  <code class="font-mono-ide text-[11px] text-[#f4f4f5] break-all">{{ key.fingerprint }}</code>
+                  <div class="fs-10.5 text-[#a79a7e]">{{ key.type }}</div>
+                  <code class="font-mono-ide fs-11 text-[#f4f4f5] break-all">{{ key.fingerprint }}</code>
                 </div>
                 <button
                   type="button"
@@ -304,7 +304,7 @@ function isAbort(err: unknown): boolean {
             }
           </ul>
           <div class="flex justify-end">
-            <button type="button" (click)="hostKeyPrompt.set(null)" class="rounded-md px-2.5 py-1 text-[11px] text-[#a1a3ab] hover:text-[#ececed] cursor-pointer">
+            <button type="button" (click)="hostKeyPrompt.set(null)" class="rounded-md px-2.5 py-1 fs-11 text-[#a1a3ab] hover:text-[#ececed] cursor-pointer">
               Cancel
             </button>
           </div>
@@ -312,18 +312,18 @@ function isAbort(err: unknown): boolean {
       }
       @if (sshErrorMsg()) {
         @if (hostKeyChanged()) {
-          <div role="alert" class="rounded-lg bg-[#e05d5d]/15 px-3 py-2.5 text-[12px] text-[#ffb4b4] break-words space-y-1">
-            <div class="text-[13px] font-semibold text-[#ffd0d0]">Host key changed: possible man-in-the-middle</div>
+          <div role="alert" class="rounded-lg bg-[#e05d5d]/15 px-3 py-2.5 fs-12 text-[#ffb4b4] break-words space-y-1">
+            <div class="fs-13 font-semibold text-[#ffd0d0]">Host key changed: possible man-in-the-middle</div>
             <div>{{ sshErrorMsg() }}</div>
           </div>
         } @else {
-          <div role="alert" class="rounded-lg bg-[#e05d5d]/10 px-3 py-2.5 text-[11.5px] text-[#f09595] break-words">
+          <div role="alert" class="rounded-lg bg-[#e05d5d]/10 px-3 py-2.5 fs-11.5 text-[#f09595] break-words">
             {{ sshErrorMsg() }}
           </div>
         }
       }
 
-      <div class="flex items-center gap-3 pt-1 text-[11px]">
+      <div class="flex items-center gap-3 pt-1 fs-11">
         <label class="inline-flex items-center gap-1.5 text-[#b4b6be] cursor-pointer">
           <input type="checkbox" [ngModel]="sandbox()" (ngModelChange)="sandbox.set($event)" class="accent-[#4a668a]" />
           <span>Opt-in sandboxed mode</span>

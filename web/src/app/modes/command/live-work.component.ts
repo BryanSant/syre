@@ -29,17 +29,17 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
-      <h2 class="m-0 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-live-work-heading">Live work</h2>
+      <h2 class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-live-work-heading">Live work</h2>
       @if (!ui.firstRun()) {
         <sy-spinner-legend />
       }
     </div>
     @if (ui.firstRun()) {
-      <p class="px-4 text-[13px] leading-relaxed text-[var(--sy-text-secondary)]" data-testid="live-work-empty">
+      <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="live-work-empty">
         Every agent session on your machines shows up here, whether the commander started it or you did, grouped by project.
       </p>
     } @else if (story().length === 0) {
-      <p class="px-4 text-[12.5px] leading-relaxed text-[var(--sy-text-muted)]" data-testid="live-work-empty">
+      <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="live-work-empty">
         Nothing is running. Ask the commander for something, or start a session.
       </p>
       <div class="px-3 pt-2 flex flex-wrap gap-1.5">
@@ -52,16 +52,16 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
           <section class="sy-lw-project" [attr.aria-labelledby]="'sy-lw-' + p.key" [attr.data-project]="p.name">
             <div class="px-2 flex flex-col gap-[3px]">
               <div class="flex items-baseline gap-2">
-                <h3 class="m-0 text-[13.5px] font-semibold text-[var(--sy-text)] truncate" [id]="'sy-lw-' + p.key">{{ p.name }}</h3>
+                <h3 class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate" [id]="'sy-lw-' + p.key">{{ p.name }}</h3>
                 @if (p.total) {
-                  <span class="ml-auto font-mono-ide text-[11px] text-[var(--sy-text-muted)] shrink-0">{{ p.total }} {{ p.total === 1 ? 'task' : 'tasks' }}</span>
+                  <span class="ml-auto font-mono-ide fs-11 text-[var(--sy-text-muted)] shrink-0">{{ p.total }} {{ p.total === 1 ? 'task' : 'tasks' }}</span>
                 }
               </div>
               @if (p.headline) {
-                <p class="m-0 text-[12.5px] leading-snug text-[#c9cbd1]" data-testid="project-headline">
+                <p class="m-0 fs-12.5 leading-snug text-[#c9cbd1]" data-testid="project-headline">
                   {{ p.headline }}
                   @if (p.headlineByCommander) {
-                    <span class="text-[11px] text-[var(--sy-text-muted)]" syTooltip="Headline written by the commander" aria-hidden="true">✦</span>
+                    <span class="fs-11 text-[var(--sy-text-muted)]" syTooltip="Headline written by the commander" aria-hidden="true">✦</span>
                     <span class="sy-sr-only">(written by the commander)</span>
                   }
                 </p>
@@ -82,7 +82,7 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
                   }
                 </span>
               }
-              <span class="text-[11px] text-[var(--sy-text-muted)]" data-testid="project-summary">{{ p.summary }}</span>
+              <span class="fs-11 text-[var(--sy-text-muted)]" data-testid="project-summary">{{ p.summary }}</span>
             </div>
             <ul class="m-0 mt-1 p-0 list-none flex flex-col gap-px">
               @for (l of p.inFlight; track l.key) {
@@ -136,8 +136,8 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
         >
           <sy-spinner [state]="l.state" [machines]="l.machines" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" />
           <span class="flex-1 min-w-0">
-            <span class="block truncate text-[12.5px] text-[var(--sy-text)]">{{ l.title }}</span>
-            <span class="block truncate text-[11.5px]" [style.color]="colorOf(l)" [syTooltip]="l.nowTitle" data-testid="live-now">
+            <span class="block truncate fs-12.5 text-[var(--sy-text)]">{{ l.title }}</span>
+            <span class="block truncate fs-11.5" [style.color]="colorOf(l)" [syTooltip]="l.nowTitle" data-testid="live-now">
               <span class="sy-sr-only">{{ wordOf(l) }}: </span>{{ l.now }}
               @if (l.nowByCommander) {
                 <span class="text-[var(--sy-text-muted)]" aria-hidden="true"> ✦</span>
@@ -145,7 +145,7 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
             </span>
           </span>
           @if (l.state !== 'asking') {
-            <span class="text-[11px] text-[var(--sy-text-muted)] shrink-0 max-w-[72px] truncate" [syTooltip]="l.item?.observedClient ? l.agent + ' · started in ' + l.item?.observedClient : undefined">{{ l.agent }}</span>
+            <span class="fs-11 text-[var(--sy-text-muted)] shrink-0 max-w-[72px] truncate" [syTooltip]="l.item?.observedClient ? l.agent + ' · started in ' + l.item?.observedClient : undefined">{{ l.agent }}</span>
           }
         </button>
         @if (l.state === 'asking') {
@@ -210,7 +210,7 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
       border-radius: var(--sy-radius-sm);
       background: var(--sy-amber-soft);
       color: #e9c27f;
-      font-size: 11.5px;
+      font-size: calc(var(--sy-fs) * 11.5);
       white-space: nowrap;
       cursor: pointer;
     }
@@ -227,7 +227,7 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
       border-radius: var(--sy-radius-md);
       background: transparent;
       color: var(--sy-text-secondary);
-      font-size: 12px;
+      font-size: calc(var(--sy-fs) * 12);
       text-align: left;
       cursor: pointer;
     }

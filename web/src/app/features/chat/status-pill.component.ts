@@ -40,10 +40,10 @@ export function statusLook(status: ChatStatus | string): PillLook {
       [class]="look().cls"
       [class.px-2.5]="!compact()"
       [class.py-1]="!compact()"
-      [class.text-[11.5px]]="!compact()"
+      [class.fs-11.5]="!compact()"
       [class.px-2]="compact()"
       [class.py-0.5]="compact()"
-      [class.text-[10.5px]]="compact()"
+      [class.fs-10.5]="compact()"
       [attr.data-status]="status()"
     >
       @switch (look().dot) {

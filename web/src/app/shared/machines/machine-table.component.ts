@@ -81,7 +81,7 @@ const COLUMNS: Column[] = [
           Select none
         </button>
         <span
-          class="text-[11.5px] text-[var(--sy-text-muted)]"
+          class="fs-11.5 text-[var(--sy-text-muted)]"
           data-testid="selected-count"
           aria-live="polite"
           >{{ selection().size }} selected</span
@@ -92,9 +92,9 @@ const COLUMNS: Column[] = [
     <div
       class="overflow-auto rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] min-h-0"
     >
-      <table class="w-full text-left text-[12px] border-collapse" data-testid="machine-table">
+      <table class="w-full text-left fs-12 border-collapse" data-testid="machine-table">
         <thead class="sticky top-0 bg-[var(--sy-surface-2)] z-[1]">
-          <tr class="text-[10.5px] uppercase tracking-wider text-[var(--sy-text-muted)]">
+          <tr class="fs-10.5 uppercase tracking-wider text-[var(--sy-text-muted)]">
             @if (selectable()) {
               <th class="w-8 px-2 py-1.5" scope="col"><span class="sy-sr-only">Selected</span></th>
             }
@@ -166,7 +166,7 @@ const COLUMNS: Column[] = [
                         {{ w.name }}
                       </button>
                     }
-                    <span class="text-[11px] text-[var(--sy-text-muted)] lg:hidden truncate">{{
+                    <span class="fs-11 text-[var(--sy-text-muted)] lg:hidden truncate">{{
                       osText(w)
                     }}</span>
                     <sy-label-chips
@@ -187,16 +187,16 @@ const COLUMNS: Column[] = [
               <td class="px-2 py-2 text-[var(--sy-text-secondary)] hidden md:table-cell">
                 <div class="truncate max-w-[200px]">{{ cpuText(w) || '—' }}</div>
                 @if (cpuLiveText(w); as live) {
-                  <div class="text-[11px] text-[var(--sy-text-muted)]">{{ live }} in use</div>
+                  <div class="fs-11 text-[var(--sy-text-muted)]">{{ live }} in use</div>
                 }
               </td>
               <td
-                class="px-2 py-2 text-[var(--sy-text-secondary)] font-mono-ide text-[11px] hidden md:table-cell whitespace-nowrap"
+                class="px-2 py-2 text-[var(--sy-text-secondary)] font-mono-ide fs-11 hidden md:table-cell whitespace-nowrap"
               >
                 {{ ramText(w) || '—' }}
               </td>
               <td
-                class="px-2 py-2 text-[var(--sy-text-secondary)] font-mono-ide text-[11px] hidden lg:table-cell whitespace-nowrap"
+                class="px-2 py-2 text-[var(--sy-text-secondary)] font-mono-ide fs-11 hidden lg:table-cell whitespace-nowrap"
               >
                 {{ diskText(w) || '—' }}
               </td>
@@ -225,7 +225,7 @@ const COLUMNS: Column[] = [
       </table>
     </div>
     @if (error()) {
-      <p role="alert" class="m-0 text-[11.5px] text-[#f09595]">{{ error() }}</p>
+      <p role="alert" class="m-0 fs-11.5 text-[#f09595]">{{ error() }}</p>
     }
   `,
 })

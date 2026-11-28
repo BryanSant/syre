@@ -161,7 +161,7 @@ export function sessionActions(
           }
         </button>
         <form class="space-y-2.5" (submit)="$event.preventDefault(); veto()">
-          <div class="text-[12px] font-semibold text-[var(--sy-text)]">Veto: why?</div>
+          <div class="fs-12 font-semibold text-[var(--sy-text)]">Veto: why?</div>
           <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Veto reason">
             @for (r of reasons; track r.id) {
               <button
@@ -184,7 +184,7 @@ export function sessionActions(
             rows="2"
             data-testid="veto-note"
             placeholder="Optional note for the commander"
-            class="sy-field w-full resize-none text-[12px]"
+            class="sy-field w-full resize-none fs-12"
             [value]="note()"
             (input)="note.set($any($event.target).value)"
           ></textarea>

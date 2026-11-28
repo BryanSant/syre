@@ -44,7 +44,7 @@ const LANE_KEY = 'syre.work.lanes';
   imports: [ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
-    <div class="flex flex-wrap items-center gap-3 px-4 pt-3 pb-2 text-[12.5px] shrink-0">
+    <div class="flex flex-wrap items-center gap-3 px-4 pt-3 pb-2 fs-12.5 shrink-0">
       <label class="inline-flex items-center gap-1.5 text-[var(--sy-text-muted)]">Lanes
         <select class="sy-field sy-field-sm" data-testid="lane-by" aria-label="Swimlanes" [value]="laneBy()" (change)="setLane($any($event.target).value)">
           <option value="epic">Epic</option>
@@ -76,7 +76,7 @@ const LANE_KEY = 'syre.work.lanes';
     </div>
 
     @if (missingSid()) {
-      <div class="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3 py-2 text-[12.5px] text-[var(--sy-text-secondary)] shrink-0" role="status" data-testid="work-not-found">
+      <div class="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3 py-2 fs-12.5 text-[var(--sy-text-secondary)] shrink-0" role="status" data-testid="work-not-found">
         <span>No work item {{ missingSid() }} here (it may have been removed).</span>
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="clear()">Clear</button>
       </div>
@@ -97,10 +97,10 @@ const LANE_KEY = 'syre.work.lanes';
             </div>
             @for (lane of board().lanes; track lane.key) {
               <div role="row" class="contents" [attr.data-lane]="lane.name">
-                <div role="rowheader" class="pt-2.5 text-[12.5px] font-medium" [class.text-[var(--sy-amber)]]="lane.expedite" [class.text-[var(--sy-text)]]="!lane.expedite">
+                <div role="rowheader" class="pt-2.5 fs-12.5 font-medium" [class.text-[var(--sy-amber)]]="lane.expedite" [class.text-[var(--sy-text)]]="!lane.expedite">
                   <div class="truncate">{{ lane.expedite ? '⚑ Expedite' : lane.name }}</div>
                   @if (lane.rollup; as roll) {
-                    <div class="mt-0.5 text-[10.5px] font-normal text-[var(--sy-text-muted)]" data-testid="lane-rollup">{{ roll.done }}/{{ roll.total }} · {{ roll.running }} running · {{ roll.blocked }} blocked</div>
+                    <div class="mt-0.5 fs-10.5 font-normal text-[var(--sy-text-muted)]" data-testid="lane-rollup">{{ roll.done }}/{{ roll.total }} · {{ roll.running }} running · {{ roll.blocked }} blocked</div>
                   }
                 </div>
                 @for (c of board().columns; track c) {
@@ -120,38 +120,38 @@ const LANE_KEY = 'syre.work.lanes';
                           @if (card.work) {
                             <sy-item-spinner [item]="card.work" [size]="20" [wordless]="true" class="shrink-0" />
                           }
-                          <span class="font-mono-ide text-[10.5px] text-[var(--sy-text-muted)]">{{ card.sid }}</span>
+                          <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]">{{ card.sid }}</span>
                           @if (card.priority) {
-                            <span class="text-[10px] font-semibold text-[var(--sy-text-secondary)]" [class.text-[var(--sy-amber)]]="card.priority === 'P0'">{{ card.priority }}</span>
+                            <span class="fs-10 font-semibold text-[var(--sy-text-secondary)]" [class.text-[var(--sy-amber)]]="card.priority === 'P0'">{{ card.priority }}</span>
                           }
                           <span class="flex-1"></span>
                           @if (card.work) {
                             <sy-control-label [label]="card.work.control" />
                           }
                           @if (card.acceptanceTotal > 0) {
-                            <span class="font-mono-ide text-[10.5px] text-[var(--sy-text-muted)]" data-testid="acceptance-progress">{{ card.acceptanceDone }}/{{ card.acceptanceTotal }}</span>
+                            <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]" data-testid="acceptance-progress">{{ card.acceptanceDone }}/{{ card.acceptanceTotal }}</span>
                           }
                         </span>
-                        <span class="block mt-1 text-[12.5px] text-[var(--sy-text)] line-clamp-2">{{ card.title }}</span>
+                        <span class="block mt-1 fs-12.5 text-[var(--sy-text)] line-clamp-2">{{ card.title }}</span>
                         @if (card.kind === 'ticket') {
                           @if (card.leaseMachine || card.leaseAgent) {
-                            <span class="block mt-0.5 text-[11px] text-[var(--sy-text-muted)] truncate" data-testid="lease">{{ leaseLine(card) }}</span>
+                            <span class="block mt-0.5 fs-11 text-[var(--sy-text-muted)] truncate" data-testid="lease">{{ leaseLine(card) }}</span>
                           }
                           @if (card.attempt > 1) {
-                            <span class="block mt-0.5 text-[11px] text-[var(--sy-text-muted)]" data-testid="attempt-count">attempt {{ card.attempt }}</span>
+                            <span class="block mt-0.5 fs-11 text-[var(--sy-text-muted)]" data-testid="attempt-count">attempt {{ card.attempt }}</span>
                           }
                           @if (card.digest) {
-                            <span class="block mt-0.5 text-[11px] text-[var(--sy-text-muted)] truncate" data-testid="digest-line">{{ card.digest }}</span>
+                            <span class="block mt-0.5 fs-11 text-[var(--sy-text-muted)] truncate" data-testid="digest-line">{{ card.digest }}</span>
                           }
                           @if (card.blockers.length) {
                             <span class="mt-1 flex flex-wrap gap-1">
                               @for (b of card.blockers; track b.id) {
-                                <span class="inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 text-[10px] text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.sid }}</span>
+                                <span class="inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.sid }}</span>
                               }
                             </span>
                           }
                         } @else {
-                          <span class="block mt-0.5 text-[11px] truncate" [class.text-[var(--sy-amber)]]="card.work?.stale" [class.text-[var(--sy-text-muted)]]="!card.work?.stale">{{ cardSub(card) }}</span>
+                          <span class="block mt-0.5 fs-11 truncate" [class.text-[var(--sy-amber)]]="card.work?.stale" [class.text-[var(--sy-text-muted)]]="!card.work?.stale">{{ cardSub(card) }}</span>
                         }
                       </button>
                     }
@@ -161,10 +161,10 @@ const LANE_KEY = 'syre.work.lanes';
             }
           </div>
           @if (empty()) {
-            <p class="mt-6 text-center text-[12.5px] text-[var(--sy-text-muted)]" data-testid="work-empty">Nothing on the board. Create a ticket, or queue a task from Command.</p>
+            <p class="mt-6 text-center fs-12.5 text-[var(--sy-text-muted)]" data-testid="work-empty">Nothing on the board. Create a ticket, or queue a task from Command.</p>
           }
         } @else {
-          <table class="sy-work-list w-full text-[12.5px]" data-testid="work-list">
+          <table class="sy-work-list w-full fs-12.5" data-testid="work-list">
             <caption class="sy-sr-only">Work by state</caption>
             <thead>
               <tr>
@@ -192,10 +192,10 @@ const LANE_KEY = 'syre.work.lanes';
                     </td>
                     <td>
                       <button type="button" class="sy-focusable text-left text-[var(--sy-text)] rounded-sm" (click)="$event.stopPropagation(); selectCard(card)">
-                        <span class="font-mono-ide text-[10.5px] text-[var(--sy-text-muted)] mr-1.5">{{ card.sid }}</span>{{ card.title }}
+                        <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1.5">{{ card.sid }}</span>{{ card.title }}
                       </button>
                       @for (b of card.blockers; track b.id) {
-                        <span class="ml-1.5 inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 text-[10px] text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.sid }}</span>
+                        <span class="ml-1.5 inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.sid }}</span>
                       }
                     </td>
                     <td class="text-[var(--sy-text-secondary)]">{{ card.priority === 'P0' || (card.work && work.isExpedited(card.id)) ? '⚑ ' : '' }}{{ card.laneName }}</td>
@@ -249,7 +249,7 @@ const LANE_KEY = 'syre.work.lanes';
     .sy-board-head {
       padding: 4px 2px 6px;
       border-bottom: 1px solid var(--sy-hairline);
-      font-size: 11.5px;
+      font-size: calc(var(--sy-fs) * 11.5);
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--sy-text-secondary);
@@ -286,7 +286,7 @@ const LANE_KEY = 'syre.work.lanes';
       border-bottom: 1px solid var(--sy-hairline);
     }
     .sy-work-list thead th {
-      font-size: 11px;
+      font-size: calc(var(--sy-fs) * 11);
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.05em;
@@ -294,7 +294,7 @@ const LANE_KEY = 'syre.work.lanes';
     }
     .sy-list-group {
       padding-top: 14px !important;
-      font-size: 11.5px;
+      font-size: calc(var(--sy-fs) * 11.5);
       font-weight: 600;
       color: var(--sy-text-secondary);
     }

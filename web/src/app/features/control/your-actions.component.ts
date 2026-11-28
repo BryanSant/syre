@@ -31,24 +31,24 @@ const KIND_LABELS: Record<string, string> = {
     <section aria-labelledby="sy-your-actions-heading" data-testid="your-actions">
       <h3
         id="sy-your-actions-heading"
-        class="text-[11px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1.5"
+        class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1.5"
       >
         Your actions
       </h3>
       @if (events().length === 0) {
-        <p class="text-[11.5px] text-[var(--sy-text-muted)]">
+        <p class="fs-11.5 text-[var(--sy-text-muted)]">
           Nothing yet. Interventions and how agents responded show up here.
         </p>
       }
       <ol class="space-y-1">
         @for (ev of events(); track ev.id) {
           <li
-            class="flex gap-2 rounded-[var(--sy-radius-sm)] px-1.5 py-1.5 hover:bg-white/[0.03] text-[11.5px]"
+            class="flex gap-2 rounded-[var(--sy-radius-sm)] px-1.5 py-1.5 hover:bg-white/[0.03] fs-11.5"
             [attr.data-event]="ev.id"
             [attr.data-kind]="ev.kind"
           >
             <time
-              class="font-mono-ide text-[10px] text-[var(--sy-text-muted)] w-[38px] shrink-0 pt-0.5"
+              class="font-mono-ide fs-10 text-[var(--sy-text-muted)] w-[38px] shrink-0 pt-0.5"
               [attr.datetime]="ev.created_at"
               [syTooltip]="fullTime(ev.created_at)"
             >
@@ -63,7 +63,7 @@ const KIND_LABELS: Record<string, string> = {
                 {{ ev.summary || ev.action || ev.kind }}
               </div>
               <div
-                class="flex flex-wrap items-center gap-x-1.5 text-[10px] text-[var(--sy-text-muted)] mt-0.5"
+                class="flex flex-wrap items-center gap-x-1.5 fs-10 text-[var(--sy-text-muted)] mt-0.5"
               >
                 <span class="rounded px-1 bg-[var(--sy-raised)]">{{ kindLabel(ev) }}</span>
                 <span>{{ actorText(ev) }}</span>
@@ -96,7 +96,7 @@ const KIND_LABELS: Record<string, string> = {
                   </button>
                 }
                 @if (undoId(ev); as id) {
-                  <button type="button" class="sy-btn sy-btn-sm !h-5 !px-1.5" data-testid="directive-undo" (click)="undo(id)">Undo</button>
+                  <button type="button" class="sy-btn sy-btn-sm !h-[max(1.25rem,var(--sy-hit))] !px-1.5" data-testid="directive-undo" (click)="undo(id)">Undo</button>
                 }
               </div>
             </div>

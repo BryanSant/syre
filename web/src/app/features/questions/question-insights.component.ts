@@ -14,22 +14,22 @@ import { formatDuration } from '../../core/state/questions-logic';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 text-[12px]" data-testid="question-insights" aria-labelledby="sy-q-insights">
-      <div id="sy-q-insights" class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Questions · last 7 days</div>
+    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 fs-12" data-testid="question-insights" aria-labelledby="sy-q-insights">
+      <div id="sy-q-insights" class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Questions · last 7 days</div>
       @if (metrics(); as m) {
         <dl class="grid grid-cols-3 gap-2" data-testid="question-metrics">
-          <div><dt class="text-[10.5px] text-[var(--sy-text-muted)]">Asked</dt><dd class="text-[15px] font-semibold text-[var(--sy-text)]" data-metric="asked">{{ m.asked }}</dd></div>
-          <div><dt class="text-[10.5px] text-[var(--sy-text-muted)]">Answered</dt><dd class="text-[15px] font-semibold text-[var(--sy-text)]" data-metric="answered">{{ m.answered }}</dd></div>
-          <div><dt class="text-[10.5px] text-[var(--sy-text-muted)]">Open now</dt><dd class="text-[15px] font-semibold text-[var(--sy-text)]">{{ m.open }}</dd></div>
-          <div><dt class="text-[10.5px] text-[var(--sy-text-muted)]">Needed a side conversation</dt><dd class="text-[13px] text-[var(--sy-text)]" data-metric="clarified">{{ m.answered_with_clarification }} of {{ m.answered }}</dd></div>
-          <div><dt class="text-[10.5px] text-[var(--sy-text-muted)]">Blocked (median / p90)</dt><dd class="text-[13px] text-[var(--sy-text)]">{{ dur(m.median_blocked_seconds) }} / {{ dur(m.p90_blocked_seconds) }}</dd></div>
-          <div><dt class="text-[10.5px] text-[var(--sy-text-muted)]">Delegated (overridden)</dt><dd class="text-[13px] text-[var(--sy-text)]" data-metric="delegated">{{ m.delegated }} ({{ m.delegation_overrides }})</dd></div>
-          <div class="col-span-3"><dt class="text-[10.5px] text-[var(--sy-text-muted)]">Sent back as under-specified</dt><dd class="text-[13px] text-[var(--sy-text)]" data-metric="rejected">{{ m.rejected }}</dd></div>
+          <div><dt class="fs-10.5 text-[var(--sy-text-muted)]">Asked</dt><dd class="fs-15 font-semibold text-[var(--sy-text)]" data-metric="asked">{{ m.asked }}</dd></div>
+          <div><dt class="fs-10.5 text-[var(--sy-text-muted)]">Answered</dt><dd class="fs-15 font-semibold text-[var(--sy-text)]" data-metric="answered">{{ m.answered }}</dd></div>
+          <div><dt class="fs-10.5 text-[var(--sy-text-muted)]">Open now</dt><dd class="fs-15 font-semibold text-[var(--sy-text)]">{{ m.open }}</dd></div>
+          <div><dt class="fs-10.5 text-[var(--sy-text-muted)]">Needed a side conversation</dt><dd class="fs-13 text-[var(--sy-text)]" data-metric="clarified">{{ m.answered_with_clarification }} of {{ m.answered }}</dd></div>
+          <div><dt class="fs-10.5 text-[var(--sy-text-muted)]">Blocked (median / p90)</dt><dd class="fs-13 text-[var(--sy-text)]">{{ dur(m.median_blocked_seconds) }} / {{ dur(m.p90_blocked_seconds) }}</dd></div>
+          <div><dt class="fs-10.5 text-[var(--sy-text-muted)]">Delegated (overridden)</dt><dd class="fs-13 text-[var(--sy-text)]" data-metric="delegated">{{ m.delegated }} ({{ m.delegation_overrides }})</dd></div>
+          <div class="col-span-3"><dt class="fs-10.5 text-[var(--sy-text-muted)]">Sent back as under-specified</dt><dd class="fs-13 text-[var(--sy-text)]" data-metric="rejected">{{ m.rejected }}</dd></div>
         </dl>
         @if (m.agents.length) {
-          <table class="w-full text-left text-[11.5px]" data-testid="question-agents">
+          <table class="w-full text-left fs-11.5" data-testid="question-agents">
             <caption class="sy-sr-only">Question clarity per agent</caption>
-            <thead class="text-[10.5px] text-[var(--sy-text-muted)]">
+            <thead class="fs-10.5 text-[var(--sy-text-muted)]">
               <tr><th class="font-normal py-1">Agent</th><th class="font-normal">Asked</th><th class="font-normal">Unclear</th><th class="font-normal">Sent back</th><th class="font-normal">Delegated</th></tr>
             </thead>
             <tbody>
@@ -44,14 +44,14 @@ import { formatDuration } from '../../core/state/questions-logic';
               }
             </tbody>
           </table>
-          <p class="text-[10.5px] text-[var(--sy-text-muted)]">Unclear: the question needed a side conversation or was sent back for missing context first.</p>
+          <p class="fs-10.5 text-[var(--sy-text-muted)]">Unclear: the question needed a side conversation or was sent back for missing context first.</p>
         }
       } @else if (error()) {
         <p class="text-[var(--sy-text-muted)]">{{ error() }}</p>
       }
 
       <fieldset class="space-y-1.5 pt-1">
-        <legend class="text-[11px] text-[#8e9098] mb-1">Let the commander decide automatically (off by default)</legend>
+        <legend class="fs-11 text-[#8e9098] mb-1">Let the commander decide automatically (off by default)</legend>
         @for (c of categories; track c.id) {
           <label class="flex items-start gap-2 cursor-pointer">
             <input type="checkbox" class="mt-0.5" [attr.data-testid]="'auto-delegate-' + c.id" [checked]="isAuto(c.id)" (change)="toggle(c.id, $any($event.target).checked)" />

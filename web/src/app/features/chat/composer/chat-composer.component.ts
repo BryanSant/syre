@@ -62,7 +62,7 @@ export interface ComposerSubmit {
     >
       @if (dragOver()) {
         <div class="absolute inset-0 z-10 rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-1)]/95 flex items-center justify-center pointer-events-none">
-          <span class="inline-flex items-center gap-2 text-[12.5px] text-[#a9c9f7]">
+          <span class="inline-flex items-center gap-2 fs-12.5 text-[#a9c9f7]">
             <app-icon name="paperclip" [size]="14" />
             Drop files to attach them on {{ machineLabel() }}
           </span>
@@ -72,7 +72,7 @@ export interface ComposerSubmit {
       <!-- Inline account warnings (before sending) -->
       @if (warning(); as w) {
         <div
-          class="flex flex-wrap items-center gap-2 mx-2 mt-2 rounded-[var(--sy-radius-lg)] px-3 py-2 text-[12px]"
+          class="flex flex-wrap items-center gap-2 mx-2 mt-2 rounded-[var(--sy-radius-lg)] px-3 py-2 fs-12"
           [class.bg-[var(--sy-red-soft)]]="w.kind === 'logged_out'"
           [class.text-[#f6c0c0]]="w.kind === 'logged_out'"
           [class.bg-[var(--sy-amber-soft)]]="w.kind !== 'logged_out'"
@@ -96,10 +96,10 @@ export interface ComposerSubmit {
 
       <!-- Attachments -->
       @if (speechError()) {
-        <div role="alert" class="flex items-center gap-2 px-4 pt-3 text-[11.5px] text-[#f3a5a5]" data-testid="speech-error">
+        <div role="alert" class="flex items-center gap-2 px-4 pt-3 fs-11.5 text-[#f3a5a5]" data-testid="speech-error">
           <app-icon name="mic" [size]="12" />
           <span class="flex-1">{{ speechError() }}</span>
-          <button type="button" class="sy-icon-btn sy-icon-btn-sm !w-5 !h-5" aria-label="Dismiss" (click)="speechError.set('')">
+          <button type="button" class="sy-icon-btn sy-icon-btn-sm !w-[max(1.25rem,var(--sy-hit))] !h-[max(1.25rem,var(--sy-hit))]" aria-label="Dismiss" (click)="speechError.set('')">
             <app-icon name="close" [size]="10" />
           </button>
         </div>
@@ -108,23 +108,23 @@ export interface ComposerSubmit {
       @if (attachments().length > 0 || uploadingCount() > 0 || uploadError()) {
         <div class="flex flex-wrap items-center gap-1.5 px-4 pt-3">
           @for (att of attachments(); track att.remotePath) {
-            <span class="inline-flex items-center gap-1.5 rounded-full bg-[var(--sy-raised)] pl-2.5 pr-1 py-0.5 text-[11.5px] text-[var(--sy-text)]">
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-[var(--sy-raised)] pl-2.5 pr-1 py-0.5 fs-11.5 text-[var(--sy-text)]">
               <app-icon name="paperclip" [size]="11" />
               <span class="max-w-[180px] truncate" [syTooltip]="att.remotePath">{{ att.filename }}</span>
-              <span class="font-mono-ide text-[10.5px] text-[var(--sy-text-muted)]">{{ formatBytes(att.size) }}</span>
-              <button type="button" class="sy-icon-btn sy-icon-btn-sm !w-5 !h-5" [attr.aria-label]="'Remove ' + att.filename" (click)="removeAttachment(att.remotePath)">
+              <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]">{{ formatBytes(att.size) }}</span>
+              <button type="button" class="sy-icon-btn sy-icon-btn-sm !w-[max(1.25rem,var(--sy-hit))] !h-[max(1.25rem,var(--sy-hit))]" [attr.aria-label]="'Remove ' + att.filename" (click)="removeAttachment(att.remotePath)">
                 <app-icon name="close" [size]="10" />
               </button>
             </span>
           }
           @if (uploadingCount() > 0) {
-            <span class="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--sy-text-secondary)]">
+            <span class="inline-flex items-center gap-1.5 fs-11.5 text-[var(--sy-text-secondary)]">
               <span class="sy-spinner" style="width: 10px; height: 10px"></span>
               Uploading {{ uploadingCount() }}…
             </span>
           }
           @if (uploadError()) {
-            <span role="alert" class="text-[11.5px] text-[#f3a5a5]">{{ uploadError() }}</span>
+            <span role="alert" class="fs-11.5 text-[#f3a5a5]">{{ uploadError() }}</span>
           }
         </div>
       }
@@ -135,7 +135,7 @@ export interface ComposerSubmit {
         [id]="inputId"
         rows="2"
         data-testid="composer-input"
-        class="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[13.5px] leading-relaxed text-[var(--sy-text)] placeholder-[#80828a] outline-none max-h-[40vh]"
+        class="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 fs-13.5 leading-relaxed text-[var(--sy-text)] placeholder-[#80828a] outline-none max-h-[40vh]"
         [placeholder]="placeholder()"
         [value]="draft()"
         (input)="onInput($event)"
@@ -160,7 +160,7 @@ export interface ComposerSubmit {
             (selected)="chooseApproval($event)"
           />
         } @else {
-          <span class="inline-flex items-center gap-1.5 px-2 text-[11.5px] text-[var(--sy-text-muted)]">
+          <span class="inline-flex items-center gap-1.5 px-2 fs-11.5 text-[var(--sy-text-muted)]">
             <app-icon name="key" [size]="12" />
             API-key commander
           </span>

@@ -58,7 +58,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
       <button
         type="button"
         syPopoverTrigger
-        class="sy-btn sy-btn-sm !h-6 !px-2 gap-2 min-w-0"
+        class="sy-btn sy-btn-sm !h-[max(1.5rem,var(--sy-hit))] !px-2 gap-2 min-w-0"
         data-testid="footer-usage"
       >
         <span class="sy-sr-only">Subscription usage:</span>
@@ -83,7 +83,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
       </button>
 
       <div class="flex items-center justify-between px-3.5 pt-3 pb-2">
-        <span class="text-[12.5px] font-semibold text-[var(--sy-text)]">Subscription usage</span>
+        <span class="fs-12.5 font-semibold text-[var(--sy-text)]">Subscription usage</span>
         <button type="button" class="sy-btn sy-btn-sm" [disabled]="accounts.refreshing()" (click)="accounts.refresh()">
           <app-icon name="refresh" [size]="12" />
           {{ accounts.refreshing() ? 'Checking…' : 'Refresh' }}
@@ -92,7 +92,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
       @if (providerLines().length) {
         <div class="px-3.5 pb-2 space-y-1" data-testid="usage-provider-directives">
           @for (line of providerLines(); track line) {
-            <p class="m-0 text-[11.5px] text-[#e9bd76]" data-testid="provider-directive-line">{{ line }}</p>
+            <p class="m-0 fs-11.5 text-[#e9bd76]" data-testid="provider-directive-line">{{ line }}</p>
           }
         </div>
       }
@@ -102,7 +102,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
             <div class="flex items-center gap-2">
               <app-icon [name]="r.account.agent" [size]="14" />
               <span class="flex-1 min-w-0">
-                <span class="block truncate text-[12.5px] font-medium text-[var(--sy-text)]">
+                <span class="block truncate fs-12.5 font-medium text-[var(--sy-text)]">
                   {{ r.account.label }}
                   @if (billing(r.account); as b) {
                     <span class="font-normal text-[var(--sy-text-muted)]" data-testid="usage-plan">· {{ b }}</span>
@@ -112,7 +112,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                   }
                 </span>
                 <span
-                  class="block truncate text-[11.5px]"
+                  class="block truncate fs-11.5"
                   [class.text-[#f3a5a5]]="r.health === 'exhausted' || r.health === 'logged_out'"
                   [class.text-[#f0c27a]]="r.health === 'warning'"
                   [class.text-[var(--sy-text-muted)]]="r.health === 'ok' || r.health === 'unknown'"
@@ -121,7 +121,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                   {{ r.state }}
                 </span>
                 @if (providerNote(r); as note) {
-                  <span class="block truncate text-[11px] text-[#e9bd76]" data-testid="provider-directive">{{ note }}</span>
+                  <span class="block truncate fs-11 text-[#e9bd76]" data-testid="provider-directive">{{ note }}</span>
                 }
               </span>
               @if (r.health === 'logged_out') {
@@ -133,7 +133,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
             @if (r.windows.length) {
               <div class="mt-1.5 ml-[22px] space-y-1" data-testid="usage-windows">
                 @for (w of r.windows; track w.window) {
-                  <div class="flex items-center gap-2 text-[11px] text-[var(--sy-text-muted)]" data-testid="usage-window" [attr.data-window]="w.window" [syTooltip]="resetText(w)">
+                  <div class="flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="usage-window" [attr.data-window]="w.window" [syTooltip]="resetText(w)">
                     <span class="w-[110px] shrink-0 truncate">{{ displayName(w) }}</span>
                     <span class="h-1 flex-1 rounded-full bg-white/10 overflow-hidden">
                       <span
@@ -148,29 +148,29 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                   </div>
                 }
                 @if (asOf(r.account); as ao) {
-                  <div class="text-[10.5px] text-[var(--sy-text-muted)]" data-testid="usage-as-of">{{ ao }}{{ r.account.usage_note ? ' · ' + r.account.usage_note : '' }}</div>
+                  <div class="fs-10.5 text-[var(--sy-text-muted)]" data-testid="usage-as-of">{{ ao }}{{ r.account.usage_note ? ' · ' + r.account.usage_note : '' }}</div>
                 } @else if (r.account.usage_note) {
-                  <div class="text-[10.5px] text-[var(--sy-text-muted)]" data-testid="usage-note">{{ r.account.usage_note }}</div>
+                  <div class="fs-10.5 text-[var(--sy-text-muted)]" data-testid="usage-note">{{ r.account.usage_note }}</div>
                 }
               </div>
             }
             @if (spend(r.account); as sp) {
-              <div class="mt-1 ml-[22px] text-[11px] text-[var(--sy-text-muted)]" data-testid="usage-spend">Spent {{ sp }}</div>
+              <div class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]" data-testid="usage-spend">Spent {{ sp }}</div>
             }
             @if (r.account.credits; as c) {
-              <div class="mt-1 ml-[22px] text-[11px] text-[var(--sy-text-muted)]" data-testid="usage-credits">
+              <div class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]" data-testid="usage-credits">
                 Credits: {{ c.unlimited ? 'unlimited' : (c.balance ?? '0') }}
               </div>
             }
           </div>
         } @empty {
-          <div class="px-2 py-3 text-[12px] text-[var(--sy-text-muted)]">
+          <div class="px-2 py-3 fs-12 text-[var(--sy-text-muted)]">
             No agent accounts reported yet. Connected machines report their signed-in agent CLIs here.
           </div>
         }
       </div>
       @if (fleet.usage().total_requests > 0) {
-        <div class="flex items-center justify-between border-t border-[var(--sy-hairline)] px-3.5 py-2 text-[11px] text-[var(--sy-text-muted)]">
+        <div class="flex items-center justify-between border-t border-[var(--sy-hairline)] px-3.5 py-2 fs-11 text-[var(--sy-text-muted)]">
           <span>API-key commander</span>
           <span class="font-mono-ide">{{ apiTokens() }} tokens · {{ fleet.usage().total_requests }} calls</span>
         </div>
@@ -180,7 +180,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
     @for (r of loggedOut(); track r.workerId + r.account.id) {
       <button
         type="button"
-        class="sy-btn sy-btn-sm sy-chip-red !h-6 !px-2 gap-1.5 shrink-0"
+        class="sy-btn sy-btn-sm sy-chip-red !h-[max(1.5rem,var(--sy-hit))] !px-2 gap-1.5 shrink-0"
         data-testid="footer-auth-alert"
         [attr.aria-label]="r.account.label + ' signed out on ' + r.host + ', show how to sign in'"
         [syTooltip]="r.account.label + ' needs you to sign in again'"

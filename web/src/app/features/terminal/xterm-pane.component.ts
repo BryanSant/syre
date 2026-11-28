@@ -44,20 +44,20 @@ import { SessionControlsComponent } from '../control/session-controls.component'
         <!-- Whisper-slim Frame Header (32px, Herdr style) -->
         @if (!embedded() && !bare()) {
           <div class="h-8 flex items-center justify-between gap-2 px-3 border-b border-[#22242a] bg-[#151619] shrink-0">
-            <div class="flex items-center gap-2 min-w-0 text-[12px]">
+            <div class="flex items-center gap-2 min-w-0 fs-12">
               <app-icon [name]="task()?.agent || 'shell'" [size]="13" />
               <span class="font-medium text-[#e4e4e7] shrink-0">{{ displayAgent() }}</span>
-              <span class="font-mono-ide text-[11px] text-[#8a8c94] truncate">
+              <span class="font-mono-ide fs-11 text-[#8a8c94] truncate">
                 {{ task()?.effective_dir || task()?.workdir }}
               </span>
               @if (task()?.branch) {
-                <span class="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono-ide text-[#8e9098] shrink-0">
+                <span class="hidden sm:inline-flex items-center gap-1 fs-11 font-mono-ide text-[#8e9098] shrink-0">
                   <app-icon name="git-branch" [size]="11" />
                   {{ task()?.branch }}
                 </span>
               }
               @if (task()?.model) {
-                <span class="hidden md:inline-block rounded px-1.5 py-0.5 text-[10px] font-mono-ide bg-white/[0.05] text-[#9a9ca4] shrink-0">
+                <span class="hidden md:inline-block rounded px-1.5 py-0.5 fs-10 font-mono-ide bg-white/[0.05] text-[#9a9ca4] shrink-0">
                   {{ task()?.model }}
                 </span>
               }
@@ -66,13 +66,13 @@ import { SessionControlsComponent } from '../control/session-controls.component'
             <div class="flex items-center gap-1.5 shrink-0">
               <!-- Live Status Pill -->
               @if (task()?.status === 'waiting_input') {
-                <span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[#d9a043]/15 text-[#e6b763]">
+                <span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[#d9a043]/15 text-[#e6b763]">
                   <span class="h-1.5 w-1.5 rounded-full bg-[#d9a043] animate-pulse"></span>
                   Needs you
                 </span>
               } @else if (task()?.status === 'suspended') {
                 <span
-                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--sy-violet-soft)] text-[var(--sy-violet)]"
+                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[var(--sy-violet-soft)] text-[var(--sy-violet)]"
                   data-status="suspended"
                   [syTooltip]="causeText() || 'Processes frozen; resume to continue'"
                 >
@@ -81,7 +81,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
                 </span>
               } @else if (task()?.status === 'completed' || task()?.status === 'failed' || task()?.status === 'canceled') {
                 <span
-                  class="rounded px-1.5 py-0.5 text-[10px] font-mono-ide"
+                  class="rounded px-1.5 py-0.5 fs-10 font-mono-ide"
                   [class.text-[#69b879]]="task()?.status === 'completed'"
                   [class.text-[#e05d5d]]="task()?.status === 'failed'"
                   [class.text-[#8e9098]]="task()?.status === 'canceled'"
@@ -92,7 +92,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
               }
               @if (hold(); as h) {
                 <span
-                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--sy-amber-soft)] text-[#e6b763]"
+                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[var(--sy-amber-soft)] text-[#e6b763]"
                   data-testid="session-hold"
                   [syTooltip]="h.summary + ' — automatic actions are blocked until it is released'"
                 >
@@ -105,7 +105,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
               <button
                 type="button"
                 (click)="toggleInteractive()"
-                class="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium border transition cursor-pointer"
+                class="sy-hit inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 fs-11 font-medium border transition cursor-pointer"
                 [class.border-[#4a668a]]="interactiveMode()"
                 [class.bg-[#4a668a]/20]="interactiveMode()"
                 [class.text-[#d8e6f7]]="interactiveMode()"
@@ -127,9 +127,9 @@ import { SessionControlsComponent } from '../control/session-controls.component'
 
         <!-- Subtle Read-Only Toast Hint -->
         @if (readOnlyToast()) {
-          <div class="px-3 py-1.5 bg-[#1e1d18] border-b border-[#d9a043]/30 text-[11px] text-[#e6b763] flex items-center justify-between shrink-0">
+          <div class="px-3 py-1.5 bg-[#1e1d18] border-b border-[#d9a043]/30 fs-11 text-[#e6b763] flex items-center justify-between shrink-0">
             <span>Read-Only observation mode — click <strong>Read-Only</strong> to take interactive control.</span>
-            <button type="button" (click)="toggleInteractive()" class="underline font-medium ml-2 cursor-pointer">
+            <button type="button" (click)="toggleInteractive()" class="sy-hit underline font-medium ml-2 cursor-pointer">
               Take Control
             </button>
           </div>
@@ -141,16 +141,16 @@ import { SessionControlsComponent } from '../control/session-controls.component'
         <!-- Mobile Touch Quick-Keys (only when Interactive on < 768px) -->
         @if (interactiveMode()) {
           <div class="md:hidden flex items-center justify-around gap-1.5 px-2 py-1.5 border-t border-[#22242a] bg-[#16171a] shrink-0">
-            <button type="button" (click)="sendKey('\x03')" class="flex-1 rounded bg-[#222328] active:bg-[#d9a043]/25 border border-[#2e3038] py-1.5 text-[11px] font-mono-ide text-[#e6b763]">
+            <button type="button" (click)="sendKey('\x03')" class="sy-hit flex-1 rounded bg-[#222328] active:bg-[#d9a043]/25 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[#e6b763]">
               Ctrl+C
             </button>
-            <button type="button" (click)="sendKey('\x1b')" class="flex-1 rounded bg-[#222328] active:bg-white/10 border border-[#2e3038] py-1.5 text-[11px] font-mono-ide text-[#ececed]">
+            <button type="button" (click)="sendKey('\x1b')" class="sy-hit flex-1 rounded bg-[#222328] active:bg-white/10 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[#ececed]">
               Esc
             </button>
-            <button type="button" (click)="sendKey('\t')" class="flex-1 rounded bg-[#222328] active:bg-white/10 border border-[#2e3038] py-1.5 text-[11px] font-mono-ide text-[#ececed]">
+            <button type="button" (click)="sendKey('\t')" class="sy-hit flex-1 rounded bg-[#222328] active:bg-white/10 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[#ececed]">
               Tab
             </button>
-            <button type="button" (click)="sendKey('\r')" class="flex-1 rounded bg-[#4a668a]/30 active:bg-[#4a668a]/50 border border-[#4a668a]/60 py-1.5 text-[11px] font-mono-ide text-[#ececed]">
+            <button type="button" (click)="sendKey('\r')" class="sy-hit flex-1 rounded bg-[#4a668a]/30 active:bg-[#4a668a]/50 border border-[#4a668a]/60 py-1.5 fs-11 font-mono-ide text-[#ececed]">
               Enter
             </button>
           </div>

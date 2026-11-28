@@ -14,7 +14,7 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
-    <form novalidate class="flex flex-col gap-2.5 text-[11.5px]" data-testid="machine-policy" (submit)="$event.preventDefault(); save()">
+    <form novalidate class="flex flex-col gap-2.5 fs-11.5" data-testid="machine-policy" (submit)="$event.preventDefault(); save()">
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <label class="flex flex-col gap-0.5 text-[#86888f]">
           <span>Max sessions</span>

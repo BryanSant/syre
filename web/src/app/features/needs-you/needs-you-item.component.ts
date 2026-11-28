@@ -34,7 +34,7 @@ import { IconComponent } from '../../shared/icon.component';
       <span class="sy-ny-tag" [attr.data-tag]="e.tag" aria-hidden="true">{{ e.tag }}</span>
       <span class="flex-1 min-w-0">
         <span class="block line-clamp-2 text-[var(--sy-text)]">{{ e.title }}</span>
-        <span class="block truncate text-[11.5px] text-[var(--sy-text-muted)] mt-0.5">{{ e.meta }}</span>
+        <span class="block truncate fs-11.5 text-[var(--sy-text-muted)] mt-0.5">{{ e.meta }}</span>
       </span>
       <span class="shrink-0 text-[var(--sy-text-muted)]" aria-hidden="true"><app-icon name="chevron-right" [size]="13" /></span>
     </button>
@@ -52,7 +52,7 @@ import { IconComponent } from '../../shared/icon.component';
       background: var(--sy-surface-2);
       color: inherit;
       font: inherit;
-      font-size: 12.5px;
+      font-size: calc(var(--sy-fs) * 12.5);
       line-height: 1.4;
       text-align: left;
       cursor: pointer;
@@ -74,7 +74,7 @@ import { IconComponent } from '../../shared/icon.component';
       padding: 1px 6px;
       border-radius: 4px;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 10px;
+      font-size: calc(var(--sy-fs) * 10);
       font-weight: 500;
       background: rgba(224, 168, 76, 0.18);
       color: #e9c27f;

@@ -63,7 +63,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
       <div class="max-w-3xl mx-auto space-y-4">
         @if (compactedAt()) {
           <p
-            class="flex items-start gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2 text-[12px] leading-relaxed text-[var(--sy-text-muted)]"
+            class="flex items-start gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12 leading-relaxed text-[var(--sy-text-muted)]"
             data-testid="transcript-compacted"
             role="note"
           >
@@ -76,7 +76,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
             @case ('user') {
               <div class="flex justify-end">
                 <div
-                  class="max-w-[85%] rounded-[18px] rounded-br-[6px] bg-[#25272d] px-4 py-2.5 text-[13.5px] leading-relaxed text-[#f4f4f5]"
+                  class="max-w-[85%] rounded-[18px] rounded-br-[6px] bg-[#25272d] px-4 py-2.5 fs-13.5 leading-relaxed text-[#f4f4f5]"
                   [class.opacity-70]="it.pending"
                   data-testid="user-bubble"
                 >
@@ -86,7 +86,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                   @if (it.files.length) {
                     <div class="flex flex-wrap gap-1.5 pt-1.5">
                       @for (f of it.files; track f) {
-                        <span class="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 text-[11px] font-mono-ide text-[#c8cad0]">
+                        <span class="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 fs-11 font-mono-ide text-[#c8cad0]">
                           <app-icon name="paperclip" [size]="10" />
                           <span class="max-w-[200px] truncate">{{ basename(f) }}</span>
                         </span>
@@ -98,7 +98,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
             }
             @case ('assistant') {
               <div
-                class="text-[13.5px] leading-relaxed"
+                class="fs-13.5 leading-relaxed"
                 [class.pl-3]="questionTurns().has(it.turnId)"
                 [class.border-l-2]="questionTurns().has(it.turnId)"
                 [class.border-[var(--sy-amber)]]="questionTurns().has(it.turnId)"
@@ -112,7 +112,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               </div>
             }
             @case ('thought') {
-              <div class="text-[12px]">
+              <div class="fs-12">
                 <button
                   type="button"
                   class="sy-btn sy-btn-sm -ml-2 gap-1.5 text-[var(--sy-text-muted)]"
@@ -124,7 +124,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                   <span class="transition-transform" [class.rotate-90]="openThoughts().has(it.key)"><app-icon name="chevron-right" [size]="10" /></span>
                 </button>
                 @if (openThoughts().has(it.key)) {
-                  <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 text-[12.5px] leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">{{ it.text }}</div>
+                  <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">{{ it.text }}</div>
                 }
               </div>
             }
@@ -133,13 +133,13 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
             }
             @case ('plan') {
               <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-3.5 py-3" data-testid="plan">
-                <div class="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
+                <div class="mb-2 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
                   <app-icon name="list-todo" [size]="12" />
                   Plan
                 </div>
                 <ul class="space-y-1.5">
                   @for (p of it.items; track $index) {
-                    <li class="flex items-start gap-2 text-[12.5px]">
+                    <li class="flex items-start gap-2 fs-12.5">
                       <span class="mt-0.5 shrink-0">
                         @switch (p.status) {
                           @case ('completed') {
@@ -187,14 +187,14 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               }
             }
             @case ('notice') {
-              <div class="flex items-start gap-1.5 text-[11.5px] text-[var(--sy-text-muted)]" role="note" data-testid="chat-notice">
+              <div class="flex items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]" role="note" data-testid="chat-notice">
                 <app-icon name="info" [size]="12" class="mt-[2px] shrink-0" />
                 <span>{{ it.text }}</span>
               </div>
             }
             @case ('turn_end') {
               @if (it.repliedWithQuestion || it.usage || it.stopReason !== 'end_turn') {
-                <div class="flex flex-wrap items-center gap-2 text-[11px] text-[var(--sy-text-muted)]" data-testid="turn-end">
+                <div class="flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="turn-end">
                   @if (it.repliedWithQuestion) {
                     <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a]" data-testid="replied-question">
                       <app-icon name="question" [size]="11" />
@@ -218,12 +218,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
         }
 
         @if (status() === 'working' && !hasStreaming()) {
-          <div class="flex items-center gap-2 text-[12px] text-[var(--sy-text-muted)]" data-testid="working-indicator">
+          <div class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]" data-testid="working-indicator">
             <span class="sy-spinner" style="width: 10px; height: 10px"></span>
             {{ subtitle() || 'Working…' }}
           </div>
         } @else if (status() === 'starting') {
-          <div class="flex items-center gap-2 text-[12px] text-[var(--sy-text-muted)]">
+          <div class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]">
             <span class="sy-spinner" style="width: 10px; height: 10px"></span>
             Starting {{ accountLabel() || agent() || 'the agent' }}…
           </div>

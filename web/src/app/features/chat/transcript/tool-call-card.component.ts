@@ -35,10 +35,10 @@ let nextId = 0;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent],
   template: `
-    <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] text-[12px]" [attr.data-tool-status]="call().status">
+    <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] fs-12" [attr.data-tool-status]="call().status">
       <button
         type="button"
-        class="flex w-full items-center gap-2.5 rounded-[var(--sy-radius-lg)] px-3 py-2 text-left cursor-pointer hover:bg-[var(--sy-raised)] transition-colors sy-focusable"
+        class="sy-hit flex w-full items-center gap-2.5 rounded-[var(--sy-radius-lg)] px-3 py-2 text-left cursor-pointer hover:bg-[var(--sy-raised)] transition-colors sy-focusable"
         [attr.aria-expanded]="expanded()"
         [attr.aria-controls]="bodyId"
         (click)="expanded.set(!expanded())"
@@ -46,7 +46,7 @@ let nextId = 0;
         <span class="text-[var(--sy-text-secondary)] shrink-0"><app-icon [name]="icon()" [size]="14" /></span>
         <span class="flex-1 min-w-0 truncate text-[var(--sy-text)]">{{ call().title || call().name }}</span>
         @if (call().title && call().name) {
-          <span class="hidden sm:inline font-mono-ide text-[10.5px] text-[var(--sy-text-muted)] shrink-0">{{ call().name }}</span>
+          <span class="hidden sm:inline font-mono-ide fs-10.5 text-[var(--sy-text-muted)] shrink-0">{{ call().name }}</span>
         }
         <span class="shrink-0 inline-flex items-center" [attr.aria-label]="statusLabel()" role="img">
           @switch (statusClass()) {
@@ -73,24 +73,24 @@ let nextId = 0;
           @if (call().paths?.length) {
             <div class="flex flex-wrap gap-1">
               @for (p of call().paths; track p) {
-                <span class="rounded-full bg-[var(--sy-raised)] px-2 py-0.5 font-mono-ide text-[10.5px] text-[var(--sy-text-secondary)] max-w-full truncate">{{ p }}</span>
+                <span class="rounded-full bg-[var(--sy-raised)] px-2 py-0.5 font-mono-ide fs-10.5 text-[var(--sy-text-secondary)] max-w-full truncate">{{ p }}</span>
               }
             </div>
           }
           @if (call().input) {
             <div>
-              <div class="mb-1 text-[10.5px] uppercase tracking-wide text-[var(--sy-text-muted)]">Input</div>
-              <pre class="max-h-56 overflow-auto rounded-[var(--sy-radius-md)] bg-black/30 p-2.5 font-mono-ide text-[11px] leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ pretty(call().input!) }}</pre>
+              <div class="mb-1 fs-10.5 uppercase tracking-wide text-[var(--sy-text-muted)]">Input</div>
+              <pre class="max-h-56 overflow-auto rounded-[var(--sy-radius-md)] bg-black/30 p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ pretty(call().input!) }}</pre>
             </div>
           }
           @if (call().output) {
             <div>
-              <div class="mb-1 text-[10.5px] uppercase tracking-wide text-[var(--sy-text-muted)]">Output</div>
-              <pre class="max-h-72 overflow-auto rounded-[var(--sy-radius-md)] bg-black/30 p-2.5 font-mono-ide text-[11px] leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ call().output }}</pre>
+              <div class="mb-1 fs-10.5 uppercase tracking-wide text-[var(--sy-text-muted)]">Output</div>
+              <pre class="max-h-72 overflow-auto rounded-[var(--sy-radius-md)] bg-black/30 p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ call().output }}</pre>
             </div>
           }
           @if (!call().input && !call().output && !call().paths?.length) {
-            <div class="text-[11.5px] text-[var(--sy-text-muted)]">No details reported.</div>
+            <div class="fs-11.5 text-[var(--sy-text-muted)]">No details reported.</div>
           }
         </div>
       }

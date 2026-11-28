@@ -77,29 +77,29 @@ interface ActiveDeviceFlow {
   template: `
     <section
       id="settings-forges"
-      class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 text-[12px]"
+      class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 fs-12"
       data-testid="settings-forges"
       aria-labelledby="sy-forges-title"
     >
       <div class="flex items-baseline justify-between gap-2">
-        <div id="sy-forges-title" class="text-[11px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
+        <div id="sy-forges-title" class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
           Forges
         </div>
         @if (forges().length > 0) {
-          <span class="text-[10.5px] text-[var(--sy-text-muted)]">
+          <span class="fs-10.5 text-[var(--sy-text-muted)]">
             {{ forges().length }} {{ forges().length === 1 ? 'host' : 'hosts' }}
           </span>
         }
       </div>
 
-      <p class="m-0 text-[11.5px] text-[var(--sy-text-secondary)]">
+      <p class="m-0 fs-11.5 text-[var(--sy-text-secondary)]">
         Used to open and merge PRs/MRs when you approve work (delivery modes).
       </p>
 
       @if (loading()) {
         <p class="m-0 text-[var(--sy-text-muted)]">Loading forges…</p>
       } @else if (forges().length === 0) {
-        <p class="m-0 rounded-[var(--sy-radius-md)] bg-black/20 px-3 py-2.5 text-[11.5px] text-[var(--sy-text-muted)]" data-testid="forges-empty">
+        <p class="m-0 rounded-[var(--sy-radius-md)] bg-black/20 px-3 py-2.5 fs-11.5 text-[var(--sy-text-muted)]" data-testid="forges-empty">
           No forge hosts seen yet. Add a host below, or connect a repo with a git remote.
         </p>
       } @else {
@@ -117,18 +117,18 @@ interface ActiveDeviceFlow {
                     [class.bg-[var(--sy-text-muted)]]="f.credential_source === 'none'"
                     aria-hidden="true"
                   ></span>
-                  <span class="font-mono-ide text-[12.5px] font-medium text-[var(--sy-text)] break-all" data-testid="forge-host">
+                  <span class="font-mono-ide fs-12.5 font-medium text-[var(--sy-text)] break-all" data-testid="forge-host">
                     {{ f.host }}
                   </span>
                   <span
-                    class="shrink-0 rounded-[var(--sy-radius-sm)] bg-[var(--sy-raised)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--sy-text-secondary)]"
+                    class="shrink-0 rounded-[var(--sy-radius-sm)] bg-[var(--sy-raised)] px-1.5 py-0.5 fs-10.5 font-medium text-[var(--sy-text-secondary)]"
                     data-testid="forge-kind"
                   >
                     {{ kindLabel(f.kind) }}
                   </span>
                 </div>
                 <span
-                  class="text-[11.5px]"
+                  class="fs-11.5"
                   [class.text-[var(--sy-green)]]="f.credential_source !== 'none'"
                   [class.text-[var(--sy-text-muted)]]="f.credential_source === 'none'"
                   data-testid="forge-source"
@@ -175,7 +175,7 @@ interface ActiveDeviceFlow {
                   </button>
                 } @else {
                   <span
-                    class="text-[11px] text-[var(--sy-text-muted)]"
+                    class="fs-11 text-[var(--sy-text-muted)]"
                     data-testid="forge-device-unavailable"
                     [syTooltip]="deviceUnavailableTooltip(f.kind)"
                   >
@@ -186,7 +186,7 @@ interface ActiveDeviceFlow {
 
               @if (pasteHost() === f.host) {
                 <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] p-2.5 space-y-2" data-testid="forge-paste-panel">
-                  <label [for]="'sy-forge-tok-' + f.host" class="block text-[11px] text-[var(--sy-text-secondary)]">
+                  <label [for]="'sy-forge-tok-' + f.host" class="block fs-11 text-[var(--sy-text-secondary)]">
                     Personal access token for <span class="font-mono-ide text-[var(--sy-text)]">{{ f.host }}</span>
                   </label>
                   <input
@@ -202,7 +202,7 @@ interface ActiveDeviceFlow {
                     (keydown.enter)="$event.preventDefault(); saveToken(f)"
                   />
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-[10.5px] text-[var(--sy-text-muted)]">
+                    <span class="fs-10.5 text-[var(--sy-text-muted)]">
                       Encrypted at rest on the hub; never shown again.
                     </span>
                     <div class="flex items-center gap-1.5">
@@ -227,7 +227,7 @@ interface ActiveDeviceFlow {
                   data-testid="forge-remove-confirm-panel"
                   role="alert"
                 >
-                  <span class="text-[11.5px] text-[#f3a5a5]">
+                  <span class="fs-11.5 text-[#f3a5a5]">
                     Remove the stored token for <span class="font-mono-ide">{{ f.host }}</span>?
                   </span>
                   <div class="flex items-center gap-1.5">
@@ -254,8 +254,8 @@ interface ActiveDeviceFlow {
                     @if (flow.status === 'pending') {
                       <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <div class="text-[10.5px] text-[var(--sy-text-muted)]">Enter this code on {{ kindLabel(flow.kind) }}</div>
-                          <div class="font-mono-ide text-[16px] font-semibold tracking-widest text-[var(--sy-text)]" data-testid="forge-device-code">
+                          <div class="fs-10.5 text-[var(--sy-text-muted)]">Enter this code on {{ kindLabel(flow.kind) }}</div>
+                          <div class="font-mono-ide fs-16 font-semibold tracking-widest text-[var(--sy-text)]" data-testid="forge-device-code">
                             {{ flow.userCode }}
                           </div>
                         </div>
@@ -275,19 +275,19 @@ interface ActiveDeviceFlow {
                           [href]="flow.verificationUriComplete || flow.verificationUri"
                           target="_blank"
                           rel="noopener noreferrer"
-                          class="text-[11.5px] text-[var(--sy-blue)] hover:underline break-all"
+                          class="fs-11.5 text-[var(--sy-blue)] hover:underline break-all"
                           data-testid="forge-device-link"
                         >
                           Open {{ flow.verificationUri }} ↗
                         </a>
                         <button type="button" class="sy-btn sy-btn-sm" (click)="cancelDevice()">Cancel</button>
                       </div>
-                      <p class="m-0 text-[11px] text-[var(--sy-text-secondary)]" role="status" data-testid="forge-device-status">
+                      <p class="m-0 fs-11 text-[var(--sy-text-secondary)]" role="status" data-testid="forge-device-status">
                         Waiting for you to finish signing in…
                       </p>
                     } @else if (flow.status === 'authorized') {
                       <div class="flex items-center justify-between gap-2">
-                        <span class="text-[11.5px] text-[var(--sy-green)]" role="status" data-testid="forge-device-status">
+                        <span class="fs-11.5 text-[var(--sy-green)]" role="status" data-testid="forge-device-status">
                           Signed in to {{ flow.host }}.
                         </span>
                         <button type="button" class="sy-btn sy-btn-sm" (click)="cancelDevice()">Done</button>
@@ -295,7 +295,7 @@ interface ActiveDeviceFlow {
                     } @else {
                       <div class="flex flex-wrap items-center justify-between gap-2">
                         <span
-                          class="text-[11.5px]"
+                          class="fs-11.5"
                           [class.text-[var(--sy-amber)]]="flow.status === 'expired'"
                           [class.text-[#f3a5a5]]="flow.status !== 'expired'"
                           role="alert"
@@ -319,7 +319,7 @@ interface ActiveDeviceFlow {
 
       <!-- Add a forge -->
       <div class="pt-1 space-y-1.5" data-testid="forge-add-form">
-        <label for="sy-forge-add-input" class="block text-[11px] text-[var(--sy-text-secondary)]">
+        <label for="sy-forge-add-input" class="block fs-11 text-[var(--sy-text-secondary)]">
           Add a forge
         </label>
         <div class="flex flex-col sm:flex-row gap-2">
@@ -349,10 +349,10 @@ interface ActiveDeviceFlow {
       </div>
 
       @if (notice()) {
-        <p class="m-0 text-[11.5px] text-[var(--sy-green)]" role="status" data-testid="forge-notice">{{ notice() }}</p>
+        <p class="m-0 fs-11.5 text-[var(--sy-green)]" role="status" data-testid="forge-notice">{{ notice() }}</p>
       }
       @if (error()) {
-        <p class="m-0 text-[11.5px] text-[#f3a5a5]" role="alert" data-testid="forge-error">{{ error() }}</p>
+        <p class="m-0 fs-11.5 text-[#f3a5a5]" role="alert" data-testid="forge-error">{{ error() }}</p>
       }
     </section>
   `,

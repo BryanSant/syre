@@ -26,24 +26,24 @@ export const FIRST_RUN_SUGGESTIONS = [
   host: { class: 'flex flex-col min-h-0 h-full overflow-y-auto' },
   template: `
     <div class="flex-1 w-full max-w-[760px] mx-auto px-6 pt-10 pb-4 flex flex-col gap-5" data-testid="first-run">
-      <h1 class="m-0 text-[26px] font-semibold tracking-tight text-[var(--sy-text)]">Welcome to Syre</h1>
-      <p class="m-0 text-[15px] leading-relaxed text-[var(--sy-text-secondary)]">
+      <h1 class="m-0 fs-26 font-semibold tracking-tight text-[var(--sy-text)]">Welcome to Syre</h1>
+      <p class="m-0 fs-15 leading-relaxed text-[var(--sy-text-secondary)]">
         Syre runs coding agents on your own machines with the subscriptions you already have. You chat with the commander here; it sends
         work to agents across your machines, and you can watch, answer their questions, or take over at any time.
       </p>
 
       @if (online()) {
-        <div class="flex items-center gap-2 whitespace-nowrap rounded-[var(--sy-radius-lg)] bg-[var(--sy-green-soft)] px-4 py-3.5 text-[13.5px] text-[#cdebd3]" role="status" data-testid="first-run-online">
+        <div class="flex items-center gap-2 whitespace-nowrap rounded-[var(--sy-radius-lg)] bg-[var(--sy-green-soft)] px-4 py-3.5 fs-13.5 text-[#cdebd3]" role="status" data-testid="first-run-online">
           <app-icon name="check" [size]="13" />
           <span class="min-w-0 truncate">{{ online()!.name }} is online. Ask the commander for anything below.</span>
         </div>
       } @else {
         <section class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-5 py-4 flex flex-col gap-3" aria-labelledby="sy-first-run-step">
-          <h2 id="sy-first-run-step" class="m-0 text-[13px] font-normal text-[var(--sy-text-secondary)]">Step 1 · The commander needs a machine to run on</h2>
+          <h2 id="sy-first-run-step" class="m-0 fs-13 font-normal text-[var(--sy-text-secondary)]">Step 1 · The commander needs a machine to run on</h2>
           <div class="flex flex-wrap items-center gap-3">
             <div class="flex-1 min-w-[220px]">
               <div class="font-semibold text-[var(--sy-text)]">This machine{{ local()?.hostname ? ' (' + local()!.hostname + ')' : '' }}</div>
-              <div class="mt-0.5 text-[12.5px] text-[var(--sy-text-secondary)]" data-testid="first-run-local">{{ localLine() }}</div>
+              <div class="mt-0.5 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="first-run-local">{{ localLine() }}</div>
             </div>
             <button
               type="button"
@@ -61,9 +61,9 @@ export const FIRST_RUN_SUGGESTIONS = [
             </button>
           </div>
           @if (error()) {
-            <p role="alert" class="m-0 text-[12.5px] text-[#f3a5a5]">{{ error() }}</p>
+            <p role="alert" class="m-0 fs-12.5 text-[#f3a5a5]">{{ error() }}</p>
           }
-          <p class="m-0 text-[12.5px] text-[var(--sy-text-muted)]">
+          <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]">
             or <button type="button" class="underline text-[var(--sy-blue)] hover:text-[#cfe2ff]" data-testid="first-run-ssh" (click)="ui.openMachines('add')">add another machine over SSH</button>
           </p>
         </section>
@@ -82,7 +82,7 @@ export const FIRST_RUN_SUGGESTIONS = [
         <textarea
           id="sy-first-run-composer"
           rows="2"
-          class="w-full resize-none bg-transparent text-[14px] text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none"
+          class="w-full resize-none bg-transparent fs-14 text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none"
           data-testid="first-run-composer"
           [disabled]="!online()"
           [placeholder]="online() ? 'Ask anything, queue new work, @ a machine or file…' : 'Add a machine to start chatting with the commander'"

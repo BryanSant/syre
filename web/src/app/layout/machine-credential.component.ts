@@ -29,7 +29,7 @@ export function ago(iso: string | undefined, now = Date.now()): string {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-lg bg-[#141518] px-3 py-2.5 text-[11px] space-y-2" aria-labelledby="machine-credential-heading" data-testid="machine-credential">
+    <section class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11 space-y-2" aria-labelledby="machine-credential-heading" data-testid="machine-credential">
       <div class="flex items-center justify-between gap-2">
         <h4 id="machine-credential-heading" class="text-[#86888f]">Credential</h4>
         @if (info(); as i) {
@@ -60,7 +60,7 @@ export function ago(iso: string | undefined, now = Date.now()): string {
       }
       @if (confirming()) {
         <div class="rounded-md bg-[#e05d5d]/10 p-2.5 space-y-2" role="alertdialog" aria-label="Confirm revoking the credential">
-          <p class="text-[11.5px] text-[#e6b8b8] leading-relaxed">
+          <p class="fs-11.5 text-[#e6b8b8] leading-relaxed">
             Revoke the credential of "{{ worker().name }}"? Its syred is disconnected right away and stays out until
             it joins again with a new code.
           </p>
@@ -68,7 +68,7 @@ export function ago(iso: string | undefined, now = Date.now()): string {
             <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="confirming.set(false)" [disabled]="busy()">Cancel</button>
             <button
               type="button"
-              class="rounded-md bg-[#c94a4a] hover:bg-[#d85555] disabled:opacity-50 px-3 py-1 text-[11px] font-medium text-white cursor-pointer"
+              class="rounded-md bg-[#c94a4a] hover:bg-[#d85555] disabled:opacity-50 px-3 py-1 fs-11 font-medium text-white cursor-pointer"
               (click)="revoke()"
               [disabled]="busy()"
               data-testid="confirm-revoke-credential"

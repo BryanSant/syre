@@ -114,7 +114,10 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
     expect(['running', 'waiting_input', 'assigned']).toContain(await taskStatus(page, taskId));
 
     // Take control: typing now reaches the PTY and "exit" completes the mock.
-    const take = page.getByTestId('session-strip').getByTestId('take-control');
+    // The session's actions: in the strip on desktop, in the bottom bar on a phone.
+    const take = page
+      .locator('[data-testid="session-strip"], [data-testid="session-actions"]')
+      .getByTestId('take-control');
     await take.click();
     await expect(take).toHaveAttribute('aria-pressed', 'true');
     await xtermPane.locator('.xterm').click();

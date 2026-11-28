@@ -161,7 +161,7 @@ import {
             }
           </button>
         } @empty {
-          <div class="px-3 py-2 text-[12px] text-[var(--sy-text-muted)]">No machines connected</div>
+          <div class="px-3 py-2 fs-12 text-[var(--sy-text-muted)]">No machines connected</div>
         }
         @if (mode() === 'scope') {
           <div class="border-t border-[var(--sy-hairline)] mt-1 pt-1">

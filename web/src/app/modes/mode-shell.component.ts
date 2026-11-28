@@ -41,7 +41,7 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" data-testid="mode-header">
-      <a routerLink="/command" class="sy-focusable flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1 text-[14px] font-semibold tracking-tight text-[var(--sy-text)] no-underline" aria-label="Syre home">
+      <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1 fs-14 font-semibold tracking-tight text-[var(--sy-text)] no-underline" aria-label="Syre home">
         <span class="h-2 w-2 rounded-full" [class.bg-[var(--sy-green)]]="healthy()" [class.bg-[var(--sy-text-muted)]]="!healthy()" aria-hidden="true"></span>
         syre
       </a>
@@ -62,14 +62,14 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
             [attr.data-mode]="m.id"
             class="sy-mode-link"
           >
-            <span class="font-mono-ide text-[11px] text-[var(--sy-text-muted)]">{{ m.key }}</span>
+            <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ m.key }}</span>
             {{ m.label }}
           </a>
         }
       </nav>
 
       <div class="flex-1 hidden md:flex justify-center min-w-0">
-        <button type="button" class="sy-focusable flex items-center gap-2 w-full max-w-[380px] h-8 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 text-[12.5px] text-[var(--sy-text-muted)] hover:bg-[var(--sy-surface-2)]" data-testid="open-palette" aria-keyshortcuts="Meta+K Control+K" (click)="ui.paletteOpen.set(true)">
+        <button type="button" class="sy-focusable flex items-center gap-2 w-full max-w-[380px] h-8 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 fs-12.5 text-[var(--sy-text-muted)] hover:bg-[var(--sy-surface-2)]" data-testid="open-palette" aria-keyshortcuts="Meta+K Control+K" (click)="ui.paletteOpen.set(true)">
           <span class="sy-kbd">⌘K</span>
           <span class="truncate">Search work, machines, or run a command</span>
         </button>
@@ -89,7 +89,7 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
           <span class="hidden lg:inline">need you</span>
         </button>
       }
-      <span class="hidden sm:inline font-mono-ide text-[11.5px]" data-testid="fleet-state" [class.text-[var(--sy-violet)]]="control.paused()" [class.text-[var(--sy-text-muted)]]="!control.paused()">{{ fleetState() }}</span>
+      <span class="hidden sm:inline font-mono-ide fs-11.5" data-testid="fleet-state" [class.text-[var(--sy-violet)]]="control.paused()" [class.text-[var(--sy-text-muted)]]="!control.paused()">{{ fleetState() }}</span>
       @if (!ui.firstRun()) {
         <sy-pause-everything />
       }
@@ -101,9 +101,9 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
     <sy-paused-banner />
 
     @if (showBanner()) {
-      <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1 px-4 py-1.5 text-[12.5px] shrink-0 border-b border-[var(--sy-hairline)]" [class.bg-[var(--sy-amber-soft)]]="needsYou.count() > 0" data-testid="status-banner" role="status">
+      <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1 px-4 py-1.5 fs-12.5 shrink-0 border-b border-[var(--sy-hairline)]" [class.bg-[var(--sy-amber-soft)]]="needsYou.count() > 0" data-testid="status-banner" role="status">
         @if (needsYou.count() > 0) {
-          <button type="button" class="font-semibold text-[var(--sy-text)] hover:underline cursor-pointer" (click)="needsYou.open()">▲ {{ needsYou.count() }} need{{ needsYou.count() === 1 ? 's' : '' }} you</button>
+          <button type="button" class="sy-hit font-semibold text-[var(--sy-text)] hover:underline cursor-pointer" (click)="needsYou.open()">▲ {{ needsYou.count() }} need{{ needsYou.count() === 1 ? 's' : '' }} you</button>
         } @else {
           <span class="text-[var(--sy-text-secondary)]">Nothing needs you</span>
         }
@@ -136,7 +136,7 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
       padding: 0 10px;
       border-radius: var(--sy-radius-sm);
       color: var(--sy-text-secondary);
-      font-size: 13px;
+      font-size: calc(var(--sy-fs) * 13);
       font-weight: 500;
       text-decoration: none;
     }

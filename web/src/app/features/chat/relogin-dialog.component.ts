@@ -22,8 +22,8 @@ import { ReloginService } from './relogin.service';
         <div class="flex items-start gap-3">
           <span class="mt-0.5 text-[var(--sy-red)]"><app-icon name="key" [size]="16" /></span>
           <div class="flex-1 min-w-0">
-            <h2 id="sy-relogin-title" class="text-[14px] font-semibold text-[var(--sy-text)]">{{ req.label }} needs you to sign in again</h2>
-            <p class="text-[12px] text-[var(--sy-text-secondary)]">On {{ hostName() }}. Chats with this account are blocked until it is signed in.</p>
+            <h2 id="sy-relogin-title" class="fs-14 font-semibold text-[var(--sy-text)]">{{ req.label }} needs you to sign in again</h2>
+            <p class="fs-12 text-[var(--sy-text-secondary)]">On {{ hostName() }}. Chats with this account are blocked until it is signed in.</p>
           </div>
           <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Close" (click)="close()">
             <app-icon name="close" [size]="13" />

@@ -22,15 +22,15 @@ import { ModalDialogComponent } from '../../shared/modal-dialog.component';
         Resume everything
       </button>
     } @else {
-      <button type="button" class="w-full h-[44px] bg-transparent border-0 text-[12.5px] font-medium text-[var(--sy-text-muted)] cursor-pointer rounded-[var(--sy-radius-md)] sy-focusable" data-testid="mobile-pause" (click)="confirming.set(true)">
+      <button type="button" class="w-full h-[44px] bg-transparent border-0 fs-12.5 font-medium text-[var(--sy-text-muted)] cursor-pointer rounded-[var(--sy-radius-md)] sy-focusable" data-testid="mobile-pause" (click)="confirming.set(true)">
         ❚❚ Emergency: pause everything
       </button>
     }
     @if (confirming()) {
       <app-modal-dialog labelledBy="sy-mpause-title" describedBy="sy-mpause-body" panelClass="!fixed !inset-x-0 !bottom-0 w-full rounded-t-[22px] bg-[var(--sy-surface-2)] p-5 pb-7" (close)="confirming.set(false)">
         <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true"></div>
-        <h2 id="sy-mpause-title" class="m-0 text-[16px] font-semibold text-[var(--sy-text)]">Pause everything?</h2>
-        <p id="sy-mpause-body" class="mt-1.5 mb-0 text-[13.5px] leading-relaxed text-[var(--sy-text-secondary)]">
+        <h2 id="sy-mpause-title" class="m-0 fs-16 font-semibold text-[var(--sy-text)]">Pause everything?</h2>
+        <p id="sy-mpause-body" class="mt-1.5 mb-0 fs-13.5 leading-relaxed text-[var(--sy-text-secondary)]">
           Suspends all agent work on {{ machines() }} and stops dispatching until you resume. Nothing is lost, and agents are told you paused them.
         </p>
         <div class="grid gap-2 mt-4">

@@ -14,9 +14,9 @@ import { ReloginService } from './relogin.service';
   template: `
     <div class="space-y-2.5">
       @if (command()) {
-        <div class="text-[11.5px] text-[var(--sy-text-secondary)]">Run this on {{ hostName() }}:</div>
+        <div class="fs-11.5 text-[var(--sy-text-secondary)]">Run this on {{ hostName() }}:</div>
         <div class="flex items-center gap-1 rounded-[var(--sy-radius-md)] bg-black/30 pl-3 pr-1 py-1">
-          <code class="flex-1 min-w-0 truncate font-mono-ide text-[12px] text-[#e6e6e8]" data-testid="relogin-command">{{ command() }}</code>
+          <code class="flex-1 min-w-0 truncate font-mono-ide fs-12 text-[#e6e6e8]" data-testid="relogin-command">{{ command() }}</code>
           <button
             type="button"
             class="sy-icon-btn sy-icon-btn-sm"
@@ -28,10 +28,10 @@ import { ReloginService } from './relogin.service';
           </button>
         </div>
       } @else {
-        <div class="text-[11.5px] text-[var(--sy-text-secondary)]">Sign in to this agent's CLI on {{ hostName() }}.</div>
+        <div class="fs-11.5 text-[var(--sy-text-secondary)]">Sign in to this agent's CLI on {{ hostName() }}.</div>
       }
       @if (relogin()?.note) {
-        <div class="text-[11.5px] text-[var(--sy-text-muted)]">{{ relogin()!.note }}</div>
+        <div class="fs-11.5 text-[var(--sy-text-muted)]">{{ relogin()!.note }}</div>
       }
       <div class="flex flex-wrap items-center gap-1.5">
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" [disabled]="opening() || !workerId()" (click)="openTerminal()">
@@ -46,7 +46,7 @@ import { ReloginService } from './relogin.service';
         }
       </div>
       @if (error()) {
-        <div role="alert" class="text-[11.5px] text-[#f3a5a5]">{{ error() }}</div>
+        <div role="alert" class="fs-11.5 text-[#f3a5a5]">{{ error() }}</div>
       }
     </div>
   `,

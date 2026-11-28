@@ -26,8 +26,8 @@ function errText(err: unknown): string {
   imports: [ModalDialogComponent, MachineTargetPickerComponent],
   template: `
     <app-modal-dialog labelledBy="sy-new-ticket-title" panelClass="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-4" align="top" (close)="closed.emit()">
-      <h2 id="sy-new-ticket-title" class="m-0 text-[15px] font-semibold">New ticket</h2>
-      <form class="mt-3 flex flex-col gap-2.5 text-[12.5px]" data-testid="new-ticket-dialog" (submit)="submit($event)">
+      <h2 id="sy-new-ticket-title" class="m-0 fs-15 font-semibold">New ticket</h2>
+      <form class="mt-3 flex flex-col gap-2.5 fs-12.5" data-testid="new-ticket-dialog" (submit)="submit($event)">
         <label class="block">Project
           <select class="sy-field sy-field-sm w-full mt-0.5" data-testid="nt-project" [value]="projectId()" (change)="projectId.set($any($event.target).value)">
             @for (p of fleet.projects(); track p.id) {
@@ -65,14 +65,14 @@ function errText(err: unknown): string {
           <input class="sy-field sy-field-sm w-full mt-0.5" data-testid="nt-title" required [value]="title()" (input)="title.set($any($event.target).value)" />
         </label>
         <label class="block">Body
-          <textarea class="sy-field w-full mt-0.5 resize-y text-[12.5px]" rows="3" data-testid="nt-body" [value]="body()" (input)="body.set($any($event.target).value)"></textarea>
+          <textarea class="sy-field w-full mt-0.5 resize-y fs-12.5" rows="3" data-testid="nt-body" [value]="body()" (input)="body.set($any($event.target).value)"></textarea>
         </label>
         <label class="block">Acceptance
-          <textarea class="sy-field w-full mt-0.5 resize-y text-[12.5px]" rows="3" data-testid="nt-acceptance" placeholder="One line per item" [value]="acceptance()" (input)="acceptance.set($any($event.target).value)"></textarea>
+          <textarea class="sy-field w-full mt-0.5 resize-y fs-12.5" rows="3" data-testid="nt-acceptance" placeholder="One line per item" [value]="acceptance()" (input)="acceptance.set($any($event.target).value)"></textarea>
         </label>
         @if (!container()) {
           <fieldset class="border-0 p-0 m-0">
-            <legend class="text-[12px] text-[var(--sy-text-secondary)] mb-1">Repos</legend>
+            <legend class="fs-12 text-[var(--sy-text-secondary)] mb-1">Repos</legend>
             <div class="max-h-28 overflow-auto flex flex-col gap-1" data-testid="nt-repos">
               @for (r of repos(); track r.id) {
                 <label class="flex items-center gap-2">
@@ -86,7 +86,7 @@ function errText(err: unknown): string {
             </div>
           </fieldset>
           <fieldset class="border-0 p-0 m-0">
-            <legend class="text-[12px] text-[var(--sy-text-secondary)] mb-1">Blocked by</legend>
+            <legend class="fs-12 text-[var(--sy-text-secondary)] mb-1">Blocked by</legend>
             <div class="max-h-28 overflow-auto flex flex-col gap-1" data-testid="nt-blockers">
               @for (t of blockerChoices(); track t.id) {
                 <label class="flex items-center gap-2">
@@ -101,22 +101,22 @@ function errText(err: unknown): string {
           </fieldset>
         }
         <div class="grid grid-cols-3 gap-2" data-testid="nt-hints">
-          <label class="block text-[11px] text-[var(--sy-text-muted)]">Agent
+          <label class="block fs-11 text-[var(--sy-text-muted)]">Agent
             <input class="sy-field sy-field-sm w-full mt-0.5" data-testid="nt-hint-agent" [value]="hintAgent()" (input)="hintAgent.set($any($event.target).value)" />
           </label>
-          <label class="block text-[11px] text-[var(--sy-text-muted)]">Model
+          <label class="block fs-11 text-[var(--sy-text-muted)]">Model
             <input class="sy-field sy-field-sm w-full mt-0.5" data-testid="nt-hint-model" [value]="hintModel()" (input)="hintModel.set($any($event.target).value)" />
           </label>
-          <label class="block text-[11px] text-[var(--sy-text-muted)]">Machine
+          <label class="block fs-11 text-[var(--sy-text-muted)]">Machine
             <input class="sy-field sy-field-sm w-full mt-0.5" data-testid="nt-hint-machine" [value]="hintMachine()" (input)="hintMachine.set($any($event.target).value)" />
           </label>
         </div>
-        <div class="flex items-center gap-2 text-[11px] text-[var(--sy-text-muted)]" data-testid="nt-run-on">
+        <div class="flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="nt-run-on">
           <span>Run on</span>
           <sy-machine-target-picker mode="scope" hint="Where this ticket's work may run" [value]="runOn()" (valueChange)="runOn.set($event)" />
         </div>
         @if (error()) {
-          <p class="m-0 text-[12px] text-[#f3a5a5]" role="alert" data-testid="new-ticket-error">{{ error() }}</p>
+          <p class="m-0 fs-12 text-[#f3a5a5]" role="alert" data-testid="new-ticket-error">{{ error() }}</p>
         }
         <div class="flex justify-end gap-1.5 pt-1">
           <button type="button" class="sy-btn sy-btn-sm" (click)="closed.emit()">Cancel</button>

@@ -12,7 +12,7 @@ import { PairViewComponent } from './features/auth/pair-view.component';
   imports: [LoginViewComponent, PairViewComponent, RouterOutlet],
   template: `
     @if (auth.loading()) {
-      <div class="h-screen w-screen flex items-center justify-center bg-[#111214] text-[#8e9098] text-[13px] font-mono-ide" role="status">
+      <div class="h-screen w-screen flex items-center justify-center bg-[#111214] text-[#8e9098] fs-13 font-mono-ide" role="status">
         Connecting to Syre...
       </div>
     } @else if (!auth.authenticated()) {
@@ -25,7 +25,7 @@ import { PairViewComponent } from './features/auth/pair-view.component';
       <!-- Modes and the classic shell are lazy route chunks: the login screen doesn't pay for them. -->
       <router-outlet />
       @if (routeLoadFailed()) {
-        <div class="fixed inset-0 z-[70] flex flex-col gap-3 items-center justify-center bg-[#111214] text-[#f09595] text-[13px]" role="alert">
+        <div class="fixed inset-0 z-[70] flex flex-col gap-3 items-center justify-center bg-[#111214] text-[#f09595] fs-13" role="alert">
           <span>Syre failed to load. The hub may have been upgraded.</span>
           <button type="button" (click)="updates.reload()" class="rounded-md border border-[#2c2e36] px-3 py-1.5 text-[#ececed] cursor-pointer">Reload</button>
         </div>
@@ -35,7 +35,7 @@ import { PairViewComponent } from './features/auth/pair-view.component';
     @if (updates.updateReady() || updates.unrecoverable()) {
       <div
         role="alert"
-        class="fixed bottom-10 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 rounded-lg border border-[#2d3039] bg-[#1b1c20] px-4 py-2.5 text-[12px] text-[#e4e4e7] shadow-2xl"
+        class="fixed bottom-10 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 rounded-lg border border-[#2d3039] bg-[#1b1c20] px-4 py-2.5 fs-12 text-[#e4e4e7] shadow-2xl"
       >
         <span>
           {{ updates.unrecoverable() ? 'This version of Syre can no longer run. Reload to continue.' : 'A new version of Syre is available.' }}

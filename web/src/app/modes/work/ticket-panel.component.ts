@@ -31,15 +31,15 @@ function errText(err: unknown): string {
   template: `
     <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3" data-testid="ticket-panel" [attr.data-ticket]="ticket().sid">
       <div class="flex items-center gap-2">
-        <span class="font-mono-ide text-[11px] text-[var(--sy-text-muted)]">{{ ticket().sid }}</span>
-        <span class="text-[10.5px] font-semibold text-[var(--sy-text-secondary)]">{{ ticket().priority }}</span>
-        <span class="text-[11px] text-[var(--sy-text-muted)]">{{ ticket().status.replace('_', ' ') }}</span>
+        <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ ticket().sid }}</span>
+        <span class="fs-10.5 font-semibold text-[var(--sy-text-secondary)]">{{ ticket().priority }}</span>
+        <span class="fs-11 text-[var(--sy-text-muted)]">{{ ticket().status.replace('_', ' ') }}</span>
         <span class="flex-1"></span>
         <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Close panel" (click)="close()">
           <app-icon name="close" [size]="12" />
         </button>
       </div>
-      <h2 class="m-0 text-[15px] font-semibold leading-snug text-[var(--sy-text)]">{{ ticket().title }}</h2>
+      <h2 class="m-0 fs-15 font-semibold leading-snug text-[var(--sy-text)]">{{ ticket().title }}</h2>
       <div class="flex">
         <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="ticket-work-on-it" (click)="workOnIt()">
           <app-icon name="sparkle" [size]="12" />
@@ -48,24 +48,24 @@ function errText(err: unknown): string {
       </div>
 
       <section>
-        <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Body</h3>
-        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-body">{{ ticket().body || 'No description yet.' }}</div>
+        <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Body</h3>
+        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2.5 fs-12.5 leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-body">{{ ticket().body || 'No description yet.' }}</div>
       </section>
 
       <section>
-        <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">
+        <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">
           Acceptance
           @if (ticket().acceptance.length) {
             <span class="font-normal normal-case tracking-normal text-[var(--sy-text-muted)]">{{ doneCount() }}/{{ ticket().acceptance.length }}</span>
           }
         </h3>
         @if (ticket().acceptance.length === 0) {
-          <p class="m-0 text-[12px] text-[var(--sy-text-muted)]">No acceptance items.</p>
+          <p class="m-0 fs-12 text-[var(--sy-text-muted)]">No acceptance items.</p>
         } @else {
           <ul class="m-0 p-0 list-none space-y-1" data-testid="ticket-acceptance">
             @for (item of ticket().acceptance; track $index) {
               <li>
-                <label class="flex gap-2 text-[12.5px] items-start">
+                <label class="flex gap-2 fs-12.5 items-start">
                   <input type="checkbox" class="mt-0.5" [checked]="item.done" [disabled]="busy()" [attr.data-acceptance]=" $index " (change)="toggleAcceptance($index, $any($event.target).checked)" />
                   <span class="break-words" [class.line-through]="item.done" [class.text-[var(--sy-text-muted)]]="item.done">{{ item.text }}</span>
                 </label>
@@ -77,10 +77,10 @@ function errText(err: unknown): string {
 
       @if (!container()) {
         <section>
-          <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Repos</h3>
+          <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Repos</h3>
           <ul class="m-0 p-0 list-none space-y-1" data-testid="ticket-repos">
             @for (b of repos(); track b.repo_id) {
-              <li class="flex items-center gap-2 text-[12.5px]">
+              <li class="flex items-center gap-2 fs-12.5">
                 <span class="flex-1 truncate">{{ repoName(b.repo_id) }}</span>
                 <button type="button" class="sy-btn sy-btn-sm" [attr.data-remove-repo]="b.repo_id" [disabled]="busy()" (click)="removeRepo(b.repo_id)">Remove</button>
               </li>
@@ -98,10 +98,10 @@ function errText(err: unknown): string {
         </section>
 
         <section>
-          <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Blocked by</h3>
+          <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Blocked by</h3>
           <ul class="m-0 p-0 list-none flex flex-wrap gap-1.5" data-testid="ticket-blockers">
             @for (b of blockerEdges(); track b.blocked_by_id) {
-              <li class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-2)] px-2 py-0.5 text-[11px]">
+              <li class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-2)] px-2 py-0.5 fs-11">
                 <span>blocked by {{ blockerSid(b.blocked_by_id) }}</span>
                 <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Remove blocker ' + blockerSid(b.blocked_by_id)" [attr.data-remove-blocker]="b.blocked_by_id" [disabled]="busy()" (click)="removeBlocker(b.blocked_by_id)">
                   <app-icon name="close" [size]="10" />
@@ -119,29 +119,29 @@ function errText(err: unknown): string {
             <button type="button" class="sy-btn sy-btn-sm" data-testid="add-blocker-btn" [disabled]="!blockerPick() || busy()" (click)="addBlocker()">Add</button>
           </div>
           @if (blockerError()) {
-            <p class="m-0 mt-1 text-[12px] text-[#f3a5a5]" role="alert" data-testid="blocker-error">{{ blockerError() }}</p>
+            <p class="m-0 mt-1 fs-12 text-[#f3a5a5]" role="alert" data-testid="blocker-error">{{ blockerError() }}</p>
           }
         </section>
       }
 
       <section data-testid="ticket-run-on">
-        <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Run on</h3>
+        <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Run on</h3>
         <sy-machine-target-picker mode="scope" hint="Where this ticket's work may run" [value]="runOn()" (valueChange)="setRunOn($event)" />
         @if (runOnError()) {
-          <p class="m-0 mt-1 text-[12px] text-[#f3a5a5]" role="alert">{{ runOnError() }}</p>
+          <p class="m-0 mt-1 fs-12 text-[#f3a5a5]" role="alert">{{ runOnError() }}</p>
         }
       </section>
 
       <section>
-        <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Hints</h3>
+        <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Hints</h3>
         <div class="grid grid-cols-3 gap-1.5" data-testid="ticket-hints">
-          <label class="block text-[11px] text-[var(--sy-text-muted)]">Agent
+          <label class="block fs-11 text-[var(--sy-text-muted)]">Agent
             <input class="sy-field sy-field-sm w-full mt-0.5" data-testid="hint-agent" [value]="hintAgent()" (input)="hintAgent.set($any($event.target).value)" />
           </label>
-          <label class="block text-[11px] text-[var(--sy-text-muted)]">Model
+          <label class="block fs-11 text-[var(--sy-text-muted)]">Model
             <input class="sy-field sy-field-sm w-full mt-0.5" data-testid="hint-model" [value]="hintModel()" (input)="hintModel.set($any($event.target).value)" />
           </label>
-          <label class="block text-[11px] text-[var(--sy-text-muted)]">Machine
+          <label class="block fs-11 text-[var(--sy-text-muted)]">Machine
             <input class="sy-field sy-field-sm w-full mt-0.5" data-testid="hint-machine" [value]="hintMachine()" (input)="hintMachine.set($any($event.target).value)" />
           </label>
         </div>
@@ -149,7 +149,7 @@ function errText(err: unknown): string {
       </section>
 
       <section>
-        <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Verify</h3>
+        <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Verify</h3>
         <div class="flex gap-1.5">
           <input class="sy-field sy-field-sm flex-1" data-testid="ticket-verify" [value]="verify()" (input)="verify.set($any($event.target).value)" placeholder="Command (empty uses each repo's)" />
           <button type="button" class="sy-btn sy-btn-sm" data-testid="save-verify" [disabled]="busy()" (click)="saveVerify()">Save</button>
@@ -157,11 +157,11 @@ function errText(err: unknown): string {
       </section>
 
       <section>
-        <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Comments</h3>
+        <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Comments</h3>
         <ul class="m-0 p-0 list-none space-y-1.5" data-testid="ticket-comments">
           @for (c of comments(); track c.id) {
-            <li class="text-[12.5px]">
-              <span class="text-[11px] text-[var(--sy-text-muted)]"><sy-person [login]="c.author" /></span>
+            <li class="fs-12.5">
+              <span class="fs-11 text-[var(--sy-text-muted)]"><sy-person [login]="c.author" /></span>
               <span class="block whitespace-pre-wrap break-words">{{ c.body }}</span>
             </li>
           }
@@ -173,8 +173,8 @@ function errText(err: unknown): string {
       </section>
 
       <section>
-        <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Latest digest</h3>
-        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 text-[12px] whitespace-pre-wrap break-words text-[var(--sy-text-secondary)]" data-testid="ticket-digest">{{ digestText() || 'No digest yet.' }}</div>
+        <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Latest digest</h3>
+        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-12 whitespace-pre-wrap break-words text-[var(--sy-text-secondary)]" data-testid="ticket-digest">{{ digestText() || 'No digest yet.' }}</div>
         <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
           @if (repos().length > 1) {
             <select class="sy-field sy-field-sm" data-testid="diff-repo" aria-label="Diff repo" [value]="diffRepo()" (change)="pickDiffRepo($any($event.target).value)">
@@ -189,22 +189,22 @@ function errText(err: unknown): string {
           }
         </div>
         @if (diffOpen()) {
-          <pre class="m-0 mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 text-[11px] leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-diff">{{ diffText() }}</pre>
+          <pre class="m-0 mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-11 leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-diff">{{ diffText() }}</pre>
           @if (diffNote()) {
-            <p class="m-0 mt-1 text-[11px] text-[var(--sy-text-muted)]" data-testid="diff-note">{{ diffNote() }}</p>
+            <p class="m-0 mt-1 fs-11 text-[var(--sy-text-muted)]" data-testid="diff-note">{{ diffNote() }}</p>
           }
         }
       </section>
 
       <section data-testid="ticket-attempts">
-        <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Attempts</h3>
+        <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Attempts</h3>
         @if (attempts().length === 0) {
-          <p class="m-0 text-[12px] text-[var(--sy-text-muted)]">No attempts yet.</p>
+          <p class="m-0 fs-12 text-[var(--sy-text-muted)]">No attempts yet.</p>
         } @else {
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-[12px]">
+            <table class="w-full text-left fs-12">
               <thead>
-                <tr class="text-[10.5px] uppercase tracking-wider text-[var(--sy-text-muted)]">
+                <tr class="fs-10.5 uppercase tracking-wider text-[var(--sy-text-muted)]">
                   <th class="py-1 pr-2 font-semibold">#</th>
                   <th class="py-1 pr-2 font-semibold">Machine</th>
                   <th class="py-1 pr-2 font-semibold">Agent</th>
@@ -231,12 +231,12 @@ function errText(err: unknown): string {
       </section>
 
       <section>
-        <h3 class="m-0 mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Packet</h3>
-        <pre class="m-0 max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 text-[11px] leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-packet">{{ packetText() || packetNote() }}</pre>
+        <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Packet</h3>
+        <pre class="m-0 max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-11 leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-packet">{{ packetText() || packetNote() }}</pre>
       </section>
 
       @if (error()) {
-        <p class="m-0 text-[12px] text-[#f3a5a5]" role="alert" data-testid="ticket-error">{{ error() }}</p>
+        <p class="m-0 fs-12 text-[#f3a5a5]" role="alert" data-testid="ticket-error">{{ error() }}</p>
       }
 
       <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--sy-hairline)]">

@@ -23,31 +23,31 @@ import { heatLevelOf } from '../../core/state/activity-logic';
         Inbox
       </a>
     </div>
-    <h1 class="px-4 m-0 pb-2 text-[15px] font-semibold">Fleet (read-only)</h1>
+    <h1 class="px-4 m-0 pb-2 fs-15 font-semibold">Fleet (read-only)</h1>
     <ul class="m-0 p-0 list-none" data-testid="mobile-fleet">
       @for (m of machines(); track m.id) {
-        <li class="grid grid-cols-[28px_minmax(0,1fr)_auto_96px] items-center gap-2.5 px-4 py-2.5 border-b border-[var(--sy-hairline)] text-[14px]" [attr.data-machine]="m.name">
+        <li class="grid grid-cols-[28px_minmax(0,1fr)_auto_96px] items-center gap-2.5 px-4 py-2.5 border-b border-[var(--sy-hairline)] fs-14" [attr.data-machine]="m.name">
           <sy-heat-avatar [machine]="m.machine" [size]="28" />
           <span class="truncate">{{ m.name }}</span>
-          <span class="text-[12.5px]" [style.color]="m.heatColor">{{ m.heatWord }}</span>
-          <span class="text-right text-[12.5px]" [class.text-[var(--sy-amber)]]="m.tone === 'warn'" [class.text-[var(--sy-text-muted)]]="m.tone !== 'warn'">{{ m.note }}</span>
+          <span class="fs-12.5" [style.color]="m.heatColor">{{ m.heatWord }}</span>
+          <span class="text-right fs-12.5" [class.text-[var(--sy-amber)]]="m.tone === 'warn'" [class.text-[var(--sy-text-muted)]]="m.tone !== 'warn'">{{ m.note }}</span>
         </li>
       } @empty {
-        <li class="px-4 py-3 text-[13px] text-[var(--sy-text-muted)]">No machines yet.</li>
+        <li class="px-4 py-3 fs-13 text-[var(--sy-text-muted)]">No machines yet.</li>
       }
     </ul>
-    <h2 class="px-4 pt-4 mb-1 text-[12px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Quota</h2>
+    <h2 class="px-4 pt-4 mb-1 fs-12 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Quota</h2>
     <ul class="m-0 p-0 list-none" data-testid="mobile-quota">
       @for (q of quotas(); track q.key) {
-        <li class="flex justify-between px-4 py-1.5 text-[14px]">
+        <li class="flex justify-between px-4 py-1.5 fs-14">
           <span>{{ q.label }}</span>
           <span [class.text-[var(--sy-amber)]]="q.warn" [class.text-[var(--sy-text-secondary)]]="!q.warn">{{ q.text }}</span>
         </li>
       } @empty {
-        <li class="px-4 py-1.5 text-[13px] text-[var(--sy-text-muted)]">No usage reported yet.</li>
+        <li class="px-4 py-1.5 fs-13 text-[var(--sy-text-muted)]">No usage reported yet.</li>
       }
     </ul>
-    <p class="px-4 py-4 text-[12.5px] leading-relaxed text-[var(--sy-text-muted)]">
+    <p class="px-4 py-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]">
       No board, wall or placement editing on a phone. Terminals only as an emergency take-control, behind a confirmation.
     </p>
   `,

@@ -30,7 +30,7 @@ import { receiptsFor } from './review-logic';
     @if (item(); as it) {
       <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3" data-testid="review-panel" [attr.data-item]="it.sid">
         <div class="flex items-center gap-2">
-          <span class="font-mono-ide text-[11px] text-[var(--sy-text-muted)]">{{ it.sid }}</span>
+          <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ it.sid }}</span>
           <sy-control-label [label]="it.control" />
           <span class="flex-1"></span>
           @if (it.sid) {
@@ -50,18 +50,18 @@ import { receiptsFor } from './review-logic';
             </button>
           }
         </div>
-        <h2 class="m-0 text-[15px] font-semibold leading-snug text-[var(--sy-text)]">{{ it.title }}</h2>
-        <div class="text-[12px] text-[var(--sy-text-secondary)]">{{ sub() }}</div>
+        <h2 class="m-0 fs-15 font-semibold leading-snug text-[var(--sy-text)]">{{ it.title }}</h2>
+        <div class="fs-12 text-[var(--sy-text-secondary)]">{{ sub() }}</div>
 
-        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap break-words" data-testid="review-summary">{{ summary() }}</div>
+        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2.5 fs-12.5 leading-relaxed whitespace-pre-wrap break-words" data-testid="review-summary">{{ summary() }}</div>
 
-        <h3 class="m-0 mt-1 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Receipts vs acceptance</h3>
+        <h3 class="m-0 mt-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Receipts vs acceptance</h3>
         <div class="grid gap-3">
           <section aria-labelledby="sy-acc-h">
-            <h4 id="sy-acc-h" class="m-0 mb-1 text-[11px] text-[var(--sy-text-muted)]" data-testid="acceptance-source">{{ acceptanceHeading() }}</h4>
+            <h4 id="sy-acc-h" class="m-0 mb-1 fs-11 text-[var(--sy-text-muted)]" data-testid="acceptance-source">{{ acceptanceHeading() }}</h4>
             <ul class="m-0 p-0 list-none space-y-1" data-testid="acceptance">
               @for (a of acceptance(); track $index) {
-                <li class="flex gap-2 text-[12.5px]">
+                <li class="flex gap-2 fs-12.5">
                   <span [class.text-[#8fcb9b]]="a.done" [class.text-[var(--sy-text-muted)]]="!a.done" aria-hidden="true">{{ a.done ? '✓' : '○' }}</span>
                   <span class="break-words"><span class="sy-sr-only">{{ a.done ? 'Done: ' : 'Open: ' }}</span>{{ a.text }}</span>
                 </li>
@@ -69,15 +69,15 @@ import { receiptsFor } from './review-logic';
             </ul>
           </section>
           <section aria-labelledby="sy-rec-h">
-            <h4 id="sy-rec-h" class="m-0 mb-1 text-[11px] text-[var(--sy-text-muted)]">What it shows for it</h4>
+            <h4 id="sy-rec-h" class="m-0 mb-1 fs-11 text-[var(--sy-text-muted)]">What it shows for it</h4>
             @if (receipts().length === 0) {
-              <p class="m-0 text-[12px] text-[var(--sy-text-muted)]">No commits, milestones or summary reported yet.</p>
+              <p class="m-0 fs-12 text-[var(--sy-text-muted)]">No commits, milestones or summary reported yet.</p>
             }
             <ul class="m-0 p-0 list-none space-y-1" data-testid="review-receipts">
               @for (r of receipts(); track $index) {
-                <li class="flex gap-2 text-[12.5px]">
+                <li class="flex gap-2 fs-12.5">
                   <span class="shrink-0" [class.text-[#8fcb9b]]="r.kind !== 'summary'" [class.text-[var(--sy-text-muted)]]="r.kind === 'summary'" aria-hidden="true">{{ r.kind === 'summary' ? '¶' : '✓' }}</span>
-                  <span class="break-words" [class.font-mono-ide]="r.kind === 'commit' || r.kind === 'diff'" [class.text-[12px]]="r.kind === 'commit' || r.kind === 'diff'">{{ r.text }}</span>
+                  <span class="break-words" [class.font-mono-ide]="r.kind === 'commit' || r.kind === 'diff'" [class.fs-12]="r.kind === 'commit' || r.kind === 'diff'">{{ r.text }}</span>
                 </li>
               }
             </ul>
@@ -85,7 +85,7 @@ import { receiptsFor } from './review-logic';
         </div>
 
         @if (prInfo(); as pr) {
-          <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 text-[12px] flex flex-wrap items-center gap-2" data-testid="review-pr">
+          <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-12 flex flex-wrap items-center gap-2" data-testid="review-pr">
             @if (pr.url) {
               <a [href]="pr.url" target="_blank" rel="noopener noreferrer" class="underline text-[var(--sy-text)] font-medium">{{ pr.label }}</a>
             } @else {
@@ -94,17 +94,17 @@ import { receiptsFor } from './review-logic';
           </div>
         }
         @if (compareUrl(); as cmp) {
-          <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 text-[12px]" data-testid="review-compare-url">
+          <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-12" data-testid="review-compare-url">
             <a [href]="cmp" target="_blank" rel="noopener noreferrer" class="underline text-[var(--sy-text)]">Open PR/MR by hand →</a>
           </div>
         }
 
         @if (decision(); as d) {
-          <p class="m-0 text-[12px] text-[var(--sy-text-secondary)]" data-testid="review-decision">{{ d }}</p>
+          <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" data-testid="review-decision">{{ d }}</p>
         }
         @if (it.column === 'review') {
           @if (approvePreview(); as preview) {
-            <p class="m-0 text-[12px] text-[var(--sy-text-secondary)]" data-testid="review-delivery-action">{{ preview }}</p>
+            <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" data-testid="review-delivery-action">{{ preview }}</p>
           }
           <div class="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Decision">
             <button type="button" class="sy-btn sy-btn-sm bg-[var(--sy-green-soft)] text-[#a8dbb3]" data-testid="review-approve" [disabled]="sending()" (click)="approve(it)">
@@ -125,8 +125,8 @@ import { receiptsFor } from './review-logic';
 
         @if (changing()) {
           <form class="flex flex-col gap-1.5" (submit)="$event.preventDefault(); sendChanges(it)">
-            <label class="text-[11.5px] text-[var(--sy-text-secondary)]" for="sy-review-note">{{ noteLabel() }}</label>
-            <textarea id="sy-review-note" rows="3" class="sy-field w-full resize-none text-[12.5px]" data-testid="review-note" [value]="note()" (input)="note.set($any($event.target).value)"></textarea>
+            <label class="fs-11.5 text-[var(--sy-text-secondary)]" for="sy-review-note">{{ noteLabel() }}</label>
+            <textarea id="sy-review-note" rows="3" class="sy-field w-full resize-none fs-12.5" data-testid="review-note" [value]="note()" (input)="note.set($any($event.target).value)"></textarea>
             <div class="flex justify-end gap-1.5">
               <button type="button" class="sy-btn sy-btn-sm" (click)="changing.set(false)">Cancel</button>
               <button type="submit" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="review-send" [disabled]="!note().trim() || sending()">Send</button>
@@ -134,10 +134,10 @@ import { receiptsFor } from './review-logic';
           </form>
         }
         @if (message()) {
-          <p class="m-0 text-[12px] text-[var(--sy-text-secondary)]" role="status" data-testid="review-message">{{ message() }}</p>
+          <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" role="status" data-testid="review-message">{{ message() }}</p>
         }
         @if (error()) {
-          <p class="m-0 text-[12px] text-[#f3a5a5]" role="alert">{{ error() }}</p>
+          <p class="m-0 fs-12 text-[#f3a5a5]" role="alert">{{ error() }}</p>
         }
 
         <div class="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--sy-hairline)]">
@@ -147,11 +147,11 @@ import { receiptsFor } from './review-logic';
           <sy-keep-toggle [kind]="it.kind" [id]="it.id" [keep]="work.isKept(it.id)" />
         </div>
         @if (compactedNote(); as note) {
-          <p class="m-0 text-[11.5px] text-[var(--sy-text-muted)]" data-testid="review-compacted">{{ note }}</p>
+          <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" data-testid="review-compacted">{{ note }}</p>
         }
       </div>
     } @else {
-      <div class="p-4 text-[12.5px] leading-relaxed text-[var(--sy-text-muted)]" data-testid="review-empty">
+      <div class="p-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="review-empty">
         Select a card to see its summary, its receipts against what was asked, and the decision: approve, request changes or veto.
       </div>
     }

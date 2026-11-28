@@ -34,7 +34,7 @@ export interface ContextChange {
   imports: [NgTemplateOutlet, PopoverComponent, PopoverTriggerDirective, IconComponent, TooltipDirective, RemoteDirPickerComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent],
   template: `
     @if (locked()) {
-      <div class="flex flex-wrap items-center gap-3 px-3 pt-2 text-[11.5px] text-[var(--sy-text-muted)]" data-testid="context-locked">
+      <div class="flex flex-wrap items-center gap-3 px-3 pt-2 fs-11.5 text-[var(--sy-text-muted)]" data-testid="context-locked">
         @if (scopeMode()) {
           <sy-machine-target-picker mode="scope" [value]="scope()" (valueChange)="scopeChange.emit($event)" />
         } @else {
@@ -56,7 +56,7 @@ export interface ContextChange {
         }
       </div>
     } @else {
-    <div class="flex flex-wrap items-center gap-0.5 px-1 pt-1.5 text-[11.5px]">
+    <div class="flex flex-wrap items-center gap-0.5 px-1 pt-1.5 fs-11.5">
       <!-- Machine: where the agent runs, or for a Commander chat where its work may go -->
       @if (scopeMode()) {
         <sy-machine-target-picker mode="scope" [value]="scope()" (valueChange)="scopeChange.emit($event)" />

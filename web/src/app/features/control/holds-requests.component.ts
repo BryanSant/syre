@@ -27,27 +27,27 @@ import { shortWhen } from './pause-everything.component';
     <section aria-labelledby="sy-holds-heading" data-testid="holds-list">
       <h3
         id="sy-holds-heading"
-        class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1.5"
+        class="flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1.5"
       >
         <app-icon name="lock" [size]="11" />
         Holds
         <span class="font-mono-ide normal-case tracking-normal">{{ holds().length }}</span>
       </h3>
       @if (holds().length === 0) {
-        <p class="text-[11.5px] text-[var(--sy-text-muted)]">
+        <p class="fs-11.5 text-[var(--sy-text-muted)]">
           No holds. Automatic retries and restarts run normally.
         </p>
       }
       <ul class="space-y-1.5">
         @for (h of holds(); track h.id) {
           <li
-            class="rounded-[var(--sy-radius-md)] bg-[var(--sy-raised)] px-2.5 py-2 text-[11.5px]"
+            class="rounded-[var(--sy-radius-md)] bg-[var(--sy-raised)] px-2.5 py-2 fs-11.5"
             [attr.data-hold]="h.sid"
           >
             <div class="flex items-start gap-2">
               <div class="flex-1 min-w-0">
                 <div class="text-[var(--sy-text)] break-words">{{ h.summary || scopeText(h) }}</div>
-                <div class="text-[10.5px] text-[var(--sy-text-muted)] mt-0.5">
+                <div class="fs-10.5 text-[var(--sy-text-muted)] mt-0.5">
                   {{ scopeText(h) }} · {{ actor(h) }} ·
                   <span class="font-mono-ide">{{ h.sid }}</span> · {{ when(h.created_at) }}
                 </div>
@@ -71,25 +71,25 @@ import { shortWhen } from './pause-everything.component';
     <section aria-labelledby="sy-requests-heading" data-testid="requests-list">
       <h3
         id="sy-requests-heading"
-        class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1.5"
+        class="flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1.5"
       >
         <app-icon name="hand" [size]="11" />
         Open requests
         <span class="font-mono-ide normal-case tracking-normal">{{ requests().length }}</span>
       </h3>
       @if (requests().length === 0) {
-        <p class="text-[11.5px] text-[var(--sy-text-muted)]">
+        <p class="fs-11.5 text-[var(--sy-text-muted)]">
           No agent is waiting for you to do something.
         </p>
       }
       <ul class="space-y-1.5">
         @for (r of requests(); track r.id) {
           <li
-            class="rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-2.5 py-2 text-[11.5px]"
+            class="rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-2.5 py-2 fs-11.5"
             [attr.data-request]="r.sid"
           >
             <div class="text-[var(--sy-text)] break-words">{{ r.description }}</div>
-            <div class="text-[10.5px] text-[var(--sy-text-muted)] mt-0.5">
+            <div class="fs-10.5 text-[var(--sy-text-muted)] mt-0.5">
               {{ machineName(r.worker_id) }}
               @if (resource(r); as res) {
                 · {{ res }}

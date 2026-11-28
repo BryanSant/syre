@@ -28,7 +28,7 @@ const KIND_LABEL: Record<string, string> = {
       >
         <div class="flex items-center gap-3">
           <img src="logo.svg" alt="" class="h-9 w-9 rounded-lg" />
-          <h1 id="approve-title" class="text-[15px] font-semibold tracking-tight text-[#ececed]">
+          <h1 id="approve-title" class="fs-15 font-semibold tracking-tight text-[#ececed]">
             Approve sign-in?
           </h1>
         </div>
@@ -36,14 +36,14 @@ const KIND_LABEL: Record<string, string> = {
         @if (error()) {
           <div
             role="alert"
-            class="rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 text-[12px] text-[#f09595]"
+            class="rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 fs-12 text-[#f09595]"
           >
             {{ error() }}
           </div>
         }
 
         @if (req(); as r) {
-          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[12.5px] m-0">
+          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 fs-12.5 m-0">
             <dt class="text-[#8e9098]">Device</dt>
             <dd class="m-0 text-[#ececed] font-medium" data-testid="approve-name">{{ r.name }}</dd>
             <dt class="text-[#8e9098]">Kind</dt>
@@ -58,7 +58,7 @@ const KIND_LABEL: Record<string, string> = {
 
           @switch (r.status) {
             @case ('pending') {
-              <p class="text-[12px] leading-snug text-[#a1a3ab]">
+              <p class="fs-12 leading-snug text-[#a1a3ab]">
                 Approve only if you just ran <code class="font-mono-ide">syre login</code> and
                 the code above matches your terminal. The device gets its own credential, which you
                 can revoke in Settings → Devices.
@@ -66,7 +66,7 @@ const KIND_LABEL: Record<string, string> = {
               <div class="flex gap-2">
                 <button
                   type="button"
-                  class="flex-1 rounded-lg bg-[#ececed] hover:bg-white disabled:opacity-40 px-4 py-2 text-[13px] font-medium text-[#111214] cursor-pointer"
+                  class="flex-1 rounded-lg bg-[#ececed] hover:bg-white disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[#111214] cursor-pointer"
                   [disabled]="busy()"
                   (click)="decide(true)"
                 >
@@ -74,7 +74,7 @@ const KIND_LABEL: Record<string, string> = {
                 </button>
                 <button
                   type="button"
-                  class="rounded-lg border border-[#2c2e36] hover:border-[#4a4d57] disabled:opacity-40 px-4 py-2 text-[13px] text-[#ececed] cursor-pointer"
+                  class="rounded-lg border border-[#2c2e36] hover:border-[#4a4d57] disabled:opacity-40 px-4 py-2 fs-13 text-[#ececed] cursor-pointer"
                   [disabled]="busy()"
                   (click)="decide(false)"
                 >
@@ -83,33 +83,33 @@ const KIND_LABEL: Record<string, string> = {
               </div>
             }
             @case ('approved') {
-              <p role="status" class="text-[13px] text-[#8fd49d]">
+              <p role="status" class="fs-13 text-[#8fd49d]">
                 Approved. The CLI is signed in; you can close this tab.
               </p>
             }
             @case ('redeemed') {
-              <p role="status" class="text-[13px] text-[#8fd49d]">
+              <p role="status" class="fs-13 text-[#8fd49d]">
                 Approved. The CLI is signed in; you can close this tab.
               </p>
             }
             @case ('denied') {
-              <p role="status" class="text-[13px] text-[#f09595]">
+              <p role="status" class="fs-13 text-[#f09595]">
                 Denied. The CLI was not signed in.
               </p>
             }
             @default {
-              <p role="status" class="text-[13px] text-[#f0c895]">
+              <p role="status" class="fs-13 text-[#f0c895]">
                 This request expired. Run <code class="font-mono-ide">syre login</code> again.
               </p>
             }
           }
         } @else if (!error()) {
-          <p class="text-[12.5px] text-[#8e9098]" role="status">Loading…</p>
+          <p class="fs-12.5 text-[#8e9098]" role="status">Loading…</p>
         }
 
         <button
           type="button"
-          class="text-[12px] text-[#8e9098] hover:text-[#ececed] cursor-pointer"
+          class="fs-12 text-[#8e9098] hover:text-[#ececed] cursor-pointer"
           (click)="home()"
         >
           Continue to Syre

@@ -86,10 +86,10 @@ interface Chart {
     `,
   ],
   template: `
-    <section class="rounded-lg bg-[#141518] p-3 space-y-3 text-[11.5px]" data-testid="machine-resources" aria-labelledby="machine-resources-title">
+    <section class="rounded-lg bg-[#141518] p-3 space-y-3 fs-11.5" data-testid="machine-resources" aria-labelledby="machine-resources-title">
       <div class="flex items-center justify-between gap-2">
-        <span id="machine-resources-title" class="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8c94]">Resources</span>
-        <span class="text-[10.5px] text-[#86888f]" data-testid="machine-idle">{{ idleText() }}</span>
+        <span id="machine-resources-title" class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Resources</span>
+        <span class="fs-10.5 text-[#86888f]" data-testid="machine-idle">{{ idleText() }}</span>
       </div>
 
       @if (load(); as l) {
@@ -101,7 +101,7 @@ interface Chart {
                 <div class="h-full rounded-l-full" [style.width.%]="m.agentPct" style="background:var(--series-agent)"></div>
                 <div class="h-full rounded-r-full" [style.width.%]="m.otherPct" style="background:var(--series-other)"></div>
               </div>
-              <div class="flex justify-between text-[10.5px] text-[#d4d4d8]">
+              <div class="flex justify-between fs-10.5 text-[#d4d4d8]">
                 <span><span class="inline-block h-2 w-2 rounded-full align-middle" style="background:var(--series-agent)"></span> Agents {{ m.agentText }}</span>
                 <span>Other {{ m.otherText }} <span class="inline-block h-2 w-2 rounded-full align-middle" style="background:var(--series-other)"></span></span>
               </div>
@@ -109,13 +109,13 @@ interface Chart {
           }
         </div>
         @if (l.unreported) {
-          <p class="m-0 text-[10.5px] text-[#86888f]">{{ l.unreported }} processes of other users aren't counted (macOS reports them only to root).</p>
+          <p class="m-0 fs-10.5 text-[#86888f]">{{ l.unreported }} processes of other users aren't counted (macOS reports them only to root).</p>
         }
 
         @if (sessions().length) {
-          <table class="w-full text-left text-[11px]" data-testid="machine-sessions">
+          <table class="w-full text-left fs-11" data-testid="machine-sessions">
             <caption class="sr-only">Sessions on this machine</caption>
-            <thead class="text-[10px] uppercase tracking-wider text-[#8a8c94]">
+            <thead class="fs-10 uppercase tracking-wider text-[#8a8c94]">
               <tr><th class="py-1 font-medium">Session</th><th class="py-1 text-right font-medium">CPU</th><th class="py-1 text-right font-medium">Memory</th><th class="py-1 text-right font-medium">Peak</th><th class="py-1 text-right font-medium">Procs</th></tr>
             </thead>
             <tbody>
@@ -134,7 +134,7 @@ interface Chart {
 
         @if (topOther().length) {
           <div class="space-y-1" data-testid="machine-top-other">
-            <div class="text-[10px] uppercase tracking-wider text-[#8a8c94]">Busiest other processes</div>
+            <div class="fs-10 uppercase tracking-wider text-[#8a8c94]">Busiest other processes</div>
             <ul class="m-0 list-none space-y-1 p-0">
               @for (p of topOther(); track p.pid) {
                 <li class="flex items-center gap-2">
@@ -151,7 +151,7 @@ interface Chart {
               }
             </ul>
             @if (killNote()) {
-              <p class="m-0 text-[10.5px]" [class.text-[#f09595]]="killFailed()" [class.text-[#a1a3ab]]="!killFailed()" role="status" data-testid="process-kill-note">{{ killNote() }}</p>
+              <p class="m-0 fs-10.5" [class.text-[#f09595]]="killFailed()" [class.text-[#a1a3ab]]="!killFailed()" role="status" data-testid="process-kill-note">{{ killNote() }}</p>
             }
           </div>
         }
@@ -161,7 +161,7 @@ interface Chart {
 
       <div class="space-y-2" data-testid="machine-history">
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-3 text-[10.5px] text-[#d4d4d8]" aria-label="Legend">
+          <div class="flex items-center gap-3 fs-10.5 text-[#d4d4d8]" aria-label="Legend">
             <span><span class="mr-1 inline-block h-[2px] w-3 align-middle" style="background:var(--series-agent)"></span>Agents</span>
             <span><span class="mr-1 inline-block h-[2px] w-3 align-middle" style="background:var(--series-other)"></span>Other</span>
           </div>
@@ -178,7 +178,7 @@ interface Chart {
         } @else {
           @for (c of charts(); track c.title; let ci = $index) {
             <figure class="m-0 space-y-1" [attr.data-testid]="'load-chart-' + ci">
-              <figcaption class="text-[10.5px] text-[#a1a3ab]">{{ c.title }}</figcaption>
+              <figcaption class="fs-10.5 text-[#a1a3ab]">{{ c.title }}</figcaption>
               <div class="relative">
                 <svg [attr.viewBox]="'0 0 ' + w + ' ' + h" class="block w-full" role="img" [attr.aria-label]="c.title + ', agents and other, ' + range()"
                   (pointermove)="hover(ci, $event)" (pointerleave)="hoverAt.set(null)">
@@ -205,7 +205,7 @@ interface Chart {
                 </svg>
                 @if (hoverAt(); as hv) {
                   @if (hv.chart === ci) {
-                    <div class="pointer-events-none absolute top-0 rounded-md bg-black/80 px-2 py-1 text-[10.5px] text-[#ececed] shadow" data-testid="load-tooltip"
+                    <div class="pointer-events-none absolute top-0 rounded-md bg-black/80 px-2 py-1 fs-10.5 text-[#ececed] shadow" data-testid="load-tooltip"
                       [style.left.%]="tooltipLeft(c, hv.i)">
                       <div class="text-[#a1a3ab]">{{ timeLabel(c.points[hv.i].t) }}</div>
                       <div><strong>{{ c.unit(c.points[hv.i].agent) }}</strong> agents</div>
@@ -216,7 +216,7 @@ interface Chart {
               </div>
             </figure>
           }
-          <details class="text-[10.5px]">
+          <details class="fs-10.5">
             <summary class="cursor-pointer text-[#a1a3ab]">Show as a table</summary>
             <table class="mt-1 w-full text-left font-mono-ide" data-testid="load-table">
               <thead class="text-[#8a8c94]"><tr><th>Time</th><th class="text-right">Agent CPU</th><th class="text-right">Other CPU</th><th class="text-right">Agent mem</th><th class="text-right">Other mem</th></tr></thead>

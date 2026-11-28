@@ -18,26 +18,26 @@ import { normalizeCode } from './device-name';
         <div class="flex items-center gap-3 mb-5">
           <img src="logo.svg" alt="" class="h-9 w-9 rounded-lg" />
           <div>
-            <h1 class="text-[15px] font-semibold tracking-tight text-[#ececed]">Syre</h1>
-            <p class="text-[12px] text-[#8e9098]">Sign in this device</p>
+            <h1 class="fs-15 font-semibold tracking-tight text-[#ececed]">Syre</h1>
+            <p class="fs-12 text-[#8e9098]">Sign in this device</p>
           </div>
         </div>
 
         @if (approving()) {
           <p
-            class="mb-4 rounded-lg border border-[#4a668a]/40 bg-[#4a668a]/10 px-3 py-2 text-[12px] text-[#c9d6e8]"
+            class="mb-4 rounded-lg border border-[#4a668a]/40 bg-[#4a668a]/10 px-3 py-2 fs-12 text-[#c9d6e8]"
             data-testid="approve-hint"
           >
             A CLI is asking to sign in. Sign this browser in first, then approve it.
           </p>
         }
 
-        <ol class="space-y-2.5 text-[12.5px] leading-relaxed text-[#c4c5ca] list-none p-0 m-0">
+        <ol class="space-y-2.5 fs-12.5 leading-relaxed text-[#c4c5ca] list-none p-0 m-0">
           <li class="flex gap-2.5">
             <span class="text-[#8e9098] font-mono-ide">1</span
             ><span
               >Open the <b class="text-[#ececed] font-medium">Sign in</b> link that
-              <code class="font-mono-ide text-[11.5px] text-[#ececed]">syre serve</code> printed,
+              <code class="font-mono-ide fs-11.5 text-[#ececed]">syre serve</code> printed,
               or scan its QR code.</span
             >
           </li>
@@ -45,7 +45,7 @@ import { normalizeCode } from './device-name';
             <span class="text-[#8e9098] font-mono-ide">2</span
             ><span
               >Need a new one? Run
-              <code class="font-mono-ide text-[11.5px] text-[#ececed]">syre pair</code> on the
+              <code class="font-mono-ide fs-11.5 text-[#ececed]">syre pair</code> on the
               hub, or use <b class="text-[#ececed] font-medium">Add a device</b> on a signed-in
               device.</span
             >
@@ -53,7 +53,7 @@ import { normalizeCode } from './device-name';
         </ol>
 
         <form (ngSubmit)="useCode()" class="mt-5 space-y-2" aria-label="Sign in with a code">
-          <label for="pair-code" class="block text-[11px] font-medium text-[#8e9098]"
+          <label for="pair-code" class="block fs-11 font-medium text-[#8e9098]"
             >Have a code?</label
           >
           <div class="flex gap-2">
@@ -67,12 +67,12 @@ import { normalizeCode } from './device-name';
               autocapitalize="characters"
               spellcheck="false"
               maxlength="12"
-              class="min-w-0 flex-1 rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 text-[14px] tracking-[0.2em] uppercase text-[#ececed] placeholder-[#5e6068] font-mono-ide focus:border-[#4a668a] focus:outline-none"
+              class="min-w-0 flex-1 rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 fs-14 tracking-[0.2em] uppercase text-[#ececed] placeholder-[#5e6068] font-mono-ide focus:border-[#4a668a] focus:outline-none"
             />
             <button
               type="submit"
               [disabled]="!validCode()"
-              class="rounded-lg bg-[#ececed] hover:bg-white disabled:opacity-40 px-4 py-2 text-[13px] font-medium text-[#111214] cursor-pointer"
+              class="rounded-lg bg-[#ececed] hover:bg-white disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[#111214] cursor-pointer"
             >
               Continue
             </button>
@@ -82,7 +82,7 @@ import { normalizeCode } from './device-name';
         @if (auth.error()) {
           <div
             role="alert"
-            class="mt-4 rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 text-[12px] text-[#f09595]"
+            class="mt-4 rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 fs-12 text-[#f09595]"
           >
             {{ auth.error() }}
           </div>
@@ -93,7 +93,7 @@ import { normalizeCode } from './device-name';
             <button
               type="button"
               (click)="showRecovery.set(true)"
-              class="text-[12px] text-[#8e9098] hover:text-[#ececed] underline-offset-2 hover:underline cursor-pointer"
+              class="fs-12 text-[#8e9098] hover:text-[#ececed] underline-offset-2 hover:underline cursor-pointer"
             >
               Use recovery key
             </button>
@@ -104,7 +104,7 @@ import { normalizeCode } from './device-name';
               aria-label="Sign in with the recovery key"
             >
               <div>
-                <label for="token" class="block text-[11px] font-medium text-[#8e9098] mb-1.5"
+                <label for="token" class="block fs-11 font-medium text-[#8e9098] mb-1.5"
                   >Recovery key</label
                 >
                 <input
@@ -114,9 +114,9 @@ import { normalizeCode } from './device-name';
                   [ngModel]="token()"
                   (ngModelChange)="token.set($event)"
                   autocomplete="current-password"
-                  class="w-full rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 text-[13px] text-[#ececed] placeholder-[#5e6068] font-mono-ide focus:border-[#4a668a] focus:outline-none"
+                  class="w-full rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 fs-13 text-[#ececed] placeholder-[#5e6068] font-mono-ide focus:border-[#4a668a] focus:outline-none"
                 />
-                <p class="mt-1.5 text-[11px] leading-snug text-[#7c7e86]">
+                <p class="mt-1.5 fs-11 leading-snug text-[#7c7e86]">
                   For emergencies. It is <code class="font-mono-ide">recovery_key</code> in the
                   hub's <code class="font-mono-ide">syre-tokens.yaml</code>.
                 </p>
@@ -124,7 +124,7 @@ import { normalizeCode } from './device-name';
               <button
                 type="submit"
                 [disabled]="submitting() || !token().trim()"
-                class="w-full rounded-lg border border-[#2c2e36] hover:border-[#4a4d57] disabled:opacity-40 px-4 py-2 text-[13px] font-medium text-[#ececed] transition cursor-pointer"
+                class="w-full rounded-lg border border-[#2c2e36] hover:border-[#4a4d57] disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[#ececed] transition cursor-pointer"
               >
                 {{ submitting() ? 'Signing in...' : 'Sign In' }}
               </button>

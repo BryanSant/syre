@@ -40,8 +40,8 @@ import { TakeControlService } from '../modes/take-control.service';
       (close)="close.emit()"
     >
       <div class="flex items-center gap-3">
-        <h2 id="session-dispatch-title" class="text-[15px] font-semibold text-[var(--sy-text)]">New session</h2>
-        <div class="inline-flex rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] p-0.5 text-[12px]" role="group" aria-label="Session type">
+        <h2 id="session-dispatch-title" class="fs-15 font-semibold text-[var(--sy-text)]">New session</h2>
+        <div class="inline-flex rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] p-0.5 fs-12" role="group" aria-label="Session type">
           <button
             type="button"
             data-testid="dispatch-kind-chat"
@@ -104,15 +104,15 @@ import { TakeControlService } from '../modes/take-control.service';
         } @else {
           <!-- Machines that report no agent accounts (older syred): pick the CLI by name. -->
           <div class="space-y-3">
-            <p class="text-[12px] text-[var(--sy-text-secondary)]" data-testid="dispatch-no-accounts">
+            <p class="fs-12 text-[var(--sy-text-secondary)]" data-testid="dispatch-no-accounts">
               {{ machineName() }} hasn't reported its agent accounts, so models and approval modes aren't available.
               The agent starts with its own defaults.
             </p>
             <div>
-              <label for="session-dispatch-agent" class="block text-[11.5px] text-[var(--sy-text-muted)] mb-1.5">Agent</label>
+              <label for="session-dispatch-agent" class="block fs-11.5 text-[var(--sy-text-muted)] mb-1.5">Agent</label>
               <select
                 id="session-dispatch-agent"
-                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 text-[12.5px] text-[var(--sy-text)] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
                 [value]="fallbackAgent()"
                 (change)="fallbackAgent.set($any($event.target).value)"
               >
@@ -127,11 +127,11 @@ import { TakeControlService } from '../modes/take-control.service';
         <div class="space-y-3">
           @if (availableShells().length > 0) {
             <div>
-              <label for="session-dispatch-shell" class="block text-[11.5px] text-[var(--sy-text-muted)] mb-1.5">Shell</label>
+              <label for="session-dispatch-shell" class="block fs-11.5 text-[var(--sy-text-muted)] mb-1.5">Shell</label>
               <select
                 id="session-dispatch-shell"
                 data-testid="dispatch-shell"
-                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 text-[12.5px] text-[var(--sy-text)] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
                 [value]="selectedShell()"
                 (change)="selectedShell.set($any($event.target).value)"
               >
@@ -145,18 +145,18 @@ import { TakeControlService } from '../modes/take-control.service';
         </div>
       }
 
-      <div class="text-[12px]">
+      <div class="fs-12">
         <label class="flex items-start gap-2.5 cursor-pointer">
           <input type="checkbox" class="mt-0.5 accent-[#6d8fbf]" data-testid="dispatch-sandboxed" [checked]="sandboxed()" (change)="sandboxed.set($any($event.target).checked)" />
           <span>
             <span class="block text-[var(--sy-text)]">Run sandboxed</span>
-            <span class="block text-[11.5px] text-[var(--sy-text-muted)]">Restrict the session to its folder on the machine.</span>
+            <span class="block fs-11.5 text-[var(--sy-text-muted)]">Restrict the session to its folder on the machine.</span>
           </span>
         </label>
       </div>
 
       @if (error()) {
-        <div role="alert" class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 text-[12px] text-[#f6c0c0]">{{ error() }}</div>
+        <div role="alert" class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f6c0c0]">{{ error() }}</div>
       }
 
       <div class="flex justify-end gap-2">

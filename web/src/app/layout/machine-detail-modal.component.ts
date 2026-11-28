@@ -37,9 +37,9 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
           </div>
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
-              <h3 class="text-[15px] font-semibold text-[#ececed] truncate" id="machine-detail-title">{{ worker().name }}</h3>
+              <h3 class="fs-15 font-semibold text-[#ececed] truncate" id="machine-detail-title">{{ worker().name }}</h3>
               <span
-                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 fs-10.5 font-medium"
                 [class.bg-[#69b879]/15]="worker().status === 'online'"
                 [class.text-[#8fd49d]]="worker().status === 'online'"
                 [class.bg-[#2a2c34]]="worker().status !== 'online'"
@@ -53,7 +53,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
                 {{ worker().status }}
               </span>
             </div>
-            <div class="text-[11.5px] text-[#8e9098] font-mono-ide mt-0.5 truncate">
+            <div class="fs-11.5 text-[#8e9098] font-mono-ide mt-0.5 truncate">
               {{ worker().os }}/{{ worker().arch }} · {{ worker().isolation }} · {{ worker().host_group }}
             </div>
             <div class="mt-1.5" data-testid="machine-labels">
@@ -67,7 +67,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
               />
             </div>
             @if (labelError()) {
-              <div role="alert" class="text-[11px] text-[#f09595] mt-1">{{ labelError() }}</div>
+              <div role="alert" class="fs-11 text-[#f09595] mt-1">{{ labelError() }}</div>
             }
           </div>
         </div>
@@ -76,16 +76,16 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
           type="button"
           (click)="close.emit()"
           aria-label="Esc: close dialog"
-          class="text-[11px] text-[#86888f] hover:text-[#ececed] transition cursor-pointer shrink-0 pt-0.5"
+          class="fs-11 text-[#86888f] hover:text-[#ececed] transition cursor-pointer shrink-0 pt-0.5"
         >
           Esc
         </button>
       </div>
 
       <!-- Core Identity & Runtime Grid -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 fs-11">
         <div class="rounded-lg bg-[#141518] px-3 py-2.5">
-          <div class="text-[#86888f] text-[10px]">Permission</div>
+          <div class="text-[#86888f] fs-10">Permission</div>
           <div
             class="font-mono-ide mt-0.5 font-medium"
             [class.text-[#d9a043]]="worker().permission_mode === 'full_access'"
@@ -95,19 +95,19 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
           </div>
         </div>
         <div class="rounded-lg bg-[#141518] px-3 py-2.5">
-          <div class="text-[#86888f] text-[10px]">Active / Slots</div>
+          <div class="text-[#86888f] fs-10">Active / Slots</div>
           <div class="font-mono-ide mt-0.5 text-[#e4e4e7]">
             {{ activeSessionsCount() }} / {{ worker().max_concurrent }}
           </div>
         </div>
         <div class="rounded-lg bg-[#141518] px-3 py-2.5">
-          <div class="text-[#86888f] text-[10px]">Last Seen</div>
+          <div class="text-[#86888f] fs-10">Last Seen</div>
           <div class="font-mono-ide mt-0.5 text-[#d4d4d8] truncate">{{ lastSeenLabel() }}</div>
         </div>
       </div>
 
       <!-- Worker ID row -->
-      <div class="flex items-center justify-between gap-2 rounded-lg bg-[#141518] px-3 py-2.5 text-[11px]">
+      <div class="flex items-center justify-between gap-2 rounded-lg bg-[#141518] px-3 py-2.5 fs-11">
         <div class="min-w-0">
           <span class="text-[#86888f] mr-2">Worker ID</span>
           <span class="font-mono-ide text-[#c8cad0] break-all" [syTooltip]="worker().id">{{ worker().sid || worker().id }}</span>
@@ -118,7 +118,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
               type="button"
               (click)="copyMachineLink()"
               data-testid="copy-machine-link"
-              class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 text-[10.5px] text-[#c8cad0] transition cursor-pointer"
+              class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 fs-10.5 text-[#c8cad0] transition cursor-pointer"
             >
               <app-icon [name]="copiedLink() ? 'check' : 'link'" [size]="10" />
               <span>{{ copiedLink() ? 'Copied' : 'Copy link' }}</span>
@@ -127,7 +127,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
           <button
             type="button"
             (click)="copyWorkerId()"
-            class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 text-[10.5px] text-[#c8cad0] transition cursor-pointer"
+            class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 fs-10.5 text-[#c8cad0] transition cursor-pointer"
           >
             <app-icon name="copy" [size]="10" />
             <span>{{ copiedId() ? 'Copied' : 'Copy' }}</span>
@@ -136,17 +136,17 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
       </div>
 
       <!-- Machine control: drain, suspend all, stop all; holds and requests here (PRD §5.8a) -->
-      <section class="rounded-lg bg-[#141518] px-3 py-2.5 text-[11px] space-y-2.5" aria-labelledby="machine-control-heading" data-testid="machine-control">
+      <section class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11 space-y-2.5" aria-labelledby="machine-control-heading" data-testid="machine-control">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <div class="flex items-center gap-2">
             <h4 id="machine-control-heading" class="text-[#86888f]">Control</h4>
             @if (worker().drained) {
-              <span class="rounded-full px-2 py-0.5 text-[10.5px] font-medium bg-[var(--sy-amber-soft)] text-[#e6b763]" data-testid="machine-drained">
+              <span class="rounded-full px-2 py-0.5 fs-10.5 font-medium bg-[var(--sy-amber-soft)] text-[#e6b763]" data-testid="machine-drained">
                 Drained: no new work
               </span>
             }
             @for (b of directiveRows(); track b.id) {
-              <span class="rounded-full px-2 py-0.5 text-[10.5px] font-medium" style="color:#9ec5ff;box-shadow:inset 0 0 0 1px var(--sy-blue)" data-badge="DIRECTIVE" data-testid="directive-badge">{{ b.text }}</span>
+              <span class="rounded-full px-2 py-0.5 fs-10.5 font-medium" style="color:#9ec5ff;box-shadow:inset 0 0 0 1px var(--sy-blue)" data-badge="DIRECTIVE" data-testid="directive-badge">{{ b.text }}</span>
             }
           </div>
           <div class="flex items-center gap-1 flex-wrap">
@@ -177,7 +177,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
           </div>
         </div>
         @if (confirmingStop()) {
-          <div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] border border-[var(--sy-red)]/40 bg-[var(--sy-red-soft)] px-3 py-2 text-[12px]" data-testid="machine-stop-confirm-panel">
+          <div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] border border-[var(--sy-red)]/40 bg-[var(--sy-red-soft)] px-3 py-2 fs-12" data-testid="machine-stop-confirm-panel">
             <span class="text-[#f6c0c0]">Stop every managed session on <strong>{{ worker().name }}</strong>?</span>
             <div class="flex items-center gap-2">
               <label class="flex items-center gap-1.5 text-[#f6c0c0]">
@@ -285,7 +285,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
 
       <!-- How the hub starts syred here, and the last attempt -->
       @if (worker().launch; as launch) {
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5 text-[11px] space-y-1.5" data-testid="worker-launch">
+        <div class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11 space-y-1.5" data-testid="worker-launch">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
               <span class="text-[#86888f] mr-2">Started by the hub</span>
@@ -293,7 +293,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
             </div>
             @if (worker().status !== 'online') {
               @if (worker().launch_state === 'starting') {
-                <span class="inline-flex items-center gap-1.5 text-[10.5px] text-[#c8cad0] shrink-0" data-testid="worker-launch-starting">
+                <span class="inline-flex items-center gap-1.5 fs-10.5 text-[#c8cad0] shrink-0" data-testid="worker-launch-starting">
                   <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin"></span>
                   Starting syred...
                 </span>
@@ -312,13 +312,13 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
             }
           </div>
           @if (windowsStart()) {
-            <div class="text-[11px] text-[#86888f] break-words" data-testid="worker-windows-start">{{ windowsStart() }}</div>
+            <div class="fs-11 text-[#86888f] break-words" data-testid="worker-windows-start">{{ windowsStart() }}</div>
           }
           @if (worker().status !== 'online' && worker().restart) {
-            <div class="text-[11px] text-[#e6b763] break-words" data-testid="worker-restart-state">{{ restartText() }}</div>
+            <div class="fs-11 text-[#e6b763] break-words" data-testid="worker-restart-state">{{ restartText() }}</div>
           }
           @if (worker().status !== 'online' && worker().launch_state === 'failed' && worker().launch_error) {
-            <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-2.5 py-1.5 text-[11px] text-[#f09595] break-words" data-testid="worker-launch-error">
+            <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-2.5 py-1.5 fs-11 text-[#f09595] break-words" data-testid="worker-launch-error">
               {{ worker().launch_error }}
             </div>
           }
@@ -327,7 +327,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
 
       <!-- syred version row -->
       <div
-        class="flex items-center justify-between gap-2 rounded-lg bg-[#141518] px-3 py-2.5 text-[11px]"
+        class="flex items-center justify-between gap-2 rounded-lg bg-[#141518] px-3 py-2.5 fs-11"
         data-testid="worker-version"
       >
         <div class="min-w-0">
@@ -336,7 +336,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
         </div>
         @if (versionMismatch()) {
           <span
-            class="inline-flex items-center gap-1 rounded-full bg-[#d9a043]/15 px-2 py-0.5 text-[10.5px] font-medium text-[#e6b566] shrink-0"
+            class="inline-flex items-center gap-1 rounded-full bg-[#d9a043]/15 px-2 py-0.5 fs-10.5 font-medium text-[#e6b566] shrink-0"
             [syTooltip]="mismatchText()"
             data-testid="worker-version-mismatch"
           >
@@ -347,7 +347,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
 
       <!-- Outbound spool: what syred keeps for the hub until it is applied -->
       @if (spoolLine(); as line) {
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5 text-[11px] space-y-1.5" data-testid="worker-spool">
+        <div class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11 space-y-1.5" data-testid="worker-spool">
           <div class="min-w-0">
             <span class="text-[#86888f] mr-2" syTooltip="syred keeps transcripts, task events, statuses, usage and vitals on disk until the hub applied them, so nothing is lost while the hub sleeps">Spool</span>
             <span class="font-mono-ide text-[#c8cad0] break-words">{{ line }}</span>
@@ -356,7 +356,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
             <div class="text-[#c8cad0]" data-testid="worker-reconnecting">The hub just woke from sleep: reconnecting…</div>
           }
           @if (worker().spool?.full) {
-            <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-2.5 py-1.5 text-[11px] text-[#f09595] break-words" data-testid="worker-spool-full">
+            <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-2.5 py-1.5 fs-11 text-[#f09595] break-words" data-testid="worker-spool-full">
               Spool full ({{ worker().spool?.full_reason }}): vitals and activity are no longer kept ({{ worker().spool?.dropped ?? 0 }} dropped). Transcripts, task events, statuses and questions still are.
             </div>
           }
@@ -365,23 +365,23 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
 
       <!-- Live Telemetry Metrics -->
       @if (worker().metrics; as m) {
-        <div class="rounded-lg bg-[#141518] p-3 space-y-2 text-[11.5px]">
-          <div class="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8c94]">Live Telemetry</div>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-ide text-[11px]">
+        <div class="rounded-lg bg-[#141518] p-3 space-y-2 fs-11.5">
+          <div class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Live Telemetry</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-ide fs-11">
             <div>
-              <span class="text-[#86888f] block text-[10px]">CPU</span>
+              <span class="text-[#86888f] block fs-10">CPU</span>
               <span class="text-[#ececed]">{{ m.cpu_percent.toFixed(0) }}%</span>
             </div>
             <div>
-              <span class="text-[#86888f] block text-[10px]">Memory</span>
+              <span class="text-[#86888f] block fs-10">Memory</span>
               <span class="text-[#ececed]">{{ formatMB(m.mem_used_mb) }} / {{ formatMB(m.mem_total_mb) }}</span>
             </div>
             <div>
-              <span class="text-[#86888f] block text-[10px]">Load Avg</span>
+              <span class="text-[#86888f] block fs-10">Load Avg</span>
               <span class="text-[#ececed]">{{ m.load_avg.toFixed(2) }}</span>
             </div>
             <div>
-              <span class="text-[#86888f] block text-[10px]">Open Ports</span>
+              <span class="text-[#86888f] block fs-10">Open Ports</span>
               <span class="text-[#ececed]">{{ ports() === null ? '…' : ports()!.length }}</span>
             </div>
           </div>
@@ -392,10 +392,10 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
       <sy-machine-resources [worker]="worker()" />
 
       @if (ports()?.length) {
-        <div class="rounded-lg bg-[#141518] p-3 space-y-1.5 text-[11.5px]" data-testid="machine-ports">
+        <div class="rounded-lg bg-[#141518] p-3 space-y-1.5 fs-11.5" data-testid="machine-ports">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8c94]">Listening ports</span>
-            <span class="text-[10px] text-[#86888f]" [syTooltip]="'Listed on the machine when Details opens, then every 5 minutes'">{{ portsNote() }}</span>
+            <span class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Listening ports</span>
+            <span class="fs-10 text-[#86888f]" [syTooltip]="'Listed on the machine when Details opens, then every 5 minutes'">{{ portsNote() }}</span>
           </div>
           <ul class="m-0 p-0 list-none flex flex-wrap gap-1.5 font-mono-ide">
             @for (p of ports()!; track p.port + (p.address ?? '')) {
@@ -406,7 +406,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
       }
 
       <!-- How syred reaches the hub; only an outbound machine has a credential -->
-      <div class="rounded-lg bg-[#141518] px-3 py-2.5 text-[11px]" data-testid="worker-transport">
+      <div class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11" data-testid="worker-transport">
         <span class="text-[#86888f] mr-2">Transport</span>
         <span class="font-mono-ide text-[#c8cad0]">{{ transport() }}</span>
         <div class="text-[#86888f] mt-1">{{ transportHint() }}</div>
@@ -417,12 +417,12 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
 
       <!-- Cached Machine Facts -->
       @if (worker().facts; as f) {
-        <div class="rounded-lg bg-[#141518] p-3 space-y-2 text-[11.5px]">
+        <div class="rounded-lg bg-[#141518] p-3 space-y-2 fs-11.5">
           <div class="flex items-center justify-between">
-            <span class="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8c94]">Machine Facts</span>
-            <span class="font-mono-ide text-[10px] text-[#86888f]">{{ f.virtualization || worker().isolation }}</span>
+            <span class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Machine Facts</span>
+            <span class="font-mono-ide fs-10 text-[#86888f]">{{ f.virtualization || worker().isolation }}</span>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 fs-11">
             @if (f.os_name || f.os_version) {
               <div class="truncate">
                 <span class="text-[#86888f]">OS: </span>
@@ -459,7 +459,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
           @if (toolEntries().length > 0) {
             <div class="flex flex-wrap gap-1 pt-1">
               @for (entry of toolEntries(); track entry.name) {
-                <span class="rounded bg-[#1e2027] px-1.5 py-0.5 text-[10px] font-mono-ide text-[#a1a3ab]">
+                <span class="rounded bg-[#1e2027] px-1.5 py-0.5 fs-10 font-mono-ide text-[#a1a3ab]">
                   {{ entry.name }}@if (entry.version) { <span class="text-[#86888f]"> {{ entry.version }}</span> }
                 </span>
               }
@@ -470,18 +470,18 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
 
       <!-- Terminal Shell Default -->
       @if (availableShells().length > 0) {
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5 text-[11.5px] space-y-1.5" data-testid="machine-shell-section">
+        <div class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11.5 space-y-1.5" data-testid="machine-shell-section">
           <div class="flex items-center justify-between gap-3">
             <div>
-              <label for="machine-default-shell" class="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8c94] block">
+              <label for="machine-default-shell" class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94] block">
                 Default Terminal Shell
               </label>
-              <span class="text-[11px] text-[#86888f]">Used when opening a new terminal on this machine.</span>
+              <span class="fs-11 text-[#86888f]">Used when opening a new terminal on this machine.</span>
             </div>
             <select
               id="machine-default-shell"
               data-testid="machine-default-shell"
-              class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-2.5 py-1.5 text-[12px] text-[var(--sy-text)] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)] disabled:opacity-50"
+              class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-2.5 py-1.5 fs-12 text-[var(--sy-text)] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)] disabled:opacity-50"
               [disabled]="savingShell()"
               [value]="worker().default_shell || ''"
               (change)="onDefaultShellChange($any($event.target).value)"
@@ -495,10 +495,10 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
           @if (hasGitBash()) {
             <div class="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
               <div>
-                <label for="machine-agents-use-git-bash" class="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8c94] block">
+                <label for="machine-agents-use-git-bash" class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94] block">
                   Agents use Git Bash
                 </label>
-                <span class="text-[11px] text-[#86888f]">Point supported Windows agent CLIs (Claude, Grok) at Git Bash instead of PowerShell.</span>
+                <span class="fs-11 text-[#86888f]">Point supported Windows agent CLIs (Claude, Grok) at Git Bash instead of PowerShell.</span>
               </div>
               <input
                 id="machine-agents-use-git-bash"
@@ -512,17 +512,17 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
             </div>
           }
           @if (shellError()) {
-            <div role="alert" class="text-[11px] text-[#fca5a5]">{{ shellError() }}</div>
+            <div role="alert" class="fs-11 text-[#fca5a5]">{{ shellError() }}</div>
           }
         </div>
       }
 
       <!-- Installed Agents -->
       <div class="space-y-1.5">
-        <div class="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8c94]">Installed Agents</div>
+        <div class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Installed Agents</div>
         <div class="flex flex-wrap gap-1.5">
           @for (a of worker().agents; track a) {
-            <span class="inline-flex items-center gap-1.5 rounded-md bg-[#141518] px-2 py-1 text-[11px] font-mono-ide text-[#d4d4d8]">
+            <span class="inline-flex items-center gap-1.5 rounded-md bg-[#141518] px-2 py-1 fs-11 font-mono-ide text-[#d4d4d8]">
               <app-icon [name]="a" [size]="11" />
               <span>{{ a }}</span>
             </span>
@@ -534,15 +534,15 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
       @if (confirmRemove()) {
         <div class="rounded-lg bg-[#e05d5d]/10 p-3.5 space-y-3">
           <div class="space-y-1">
-            <div class="text-[12.5px] font-semibold text-[#f5b4b4]">
+            <div class="fs-12.5 font-semibold text-[#f5b4b4]">
               Are you sure you want to remove "{{ worker().name }}"?
             </div>
-            <p class="text-[11.5px] text-[#e6b8b8]/85 leading-relaxed">
+            <p class="fs-11.5 text-[#e6b8b8]/85 leading-relaxed">
               This uninstalls its <code class="font-mono-ide">syred</code> daemon (its service, and the agent hooks unless another syred on the same account still uses them) and removes its saved spaces and repo links. Task history is preserved. The result appears in the audit log.
             </p>
           </div>
           @if (removeError()) {
-            <div class="text-[11.5px] text-[#fca5a5]">{{ removeError() }}</div>
+            <div class="fs-11.5 text-[#fca5a5]">{{ removeError() }}</div>
           }
           <div class="flex items-center justify-end gap-2">
             <button
@@ -557,7 +557,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
               type="button"
               (click)="confirmDeleteMachine()"
               [disabled]="removing()"
-              class="rounded-md bg-[#c94a4a] hover:bg-[#d85555] disabled:opacity-50 px-3.5 py-1.5 text-[11.5px] font-medium text-white transition cursor-pointer"
+              class="rounded-md bg-[#c94a4a] hover:bg-[#d85555] disabled:opacity-50 px-3.5 py-1.5 fs-11.5 font-medium text-white transition cursor-pointer"
             >
               {{ removing() ? 'Removing...' : 'Yes, Remove Machine' }}
             </button>

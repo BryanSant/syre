@@ -15,17 +15,17 @@ import { OBSERVED_RENEW_MS, ObservedTranscriptStore } from '../../core/state/obs
   template: `
     @if (view(); as v) {
       @if (v.loading) {
-        <div class="h-full flex items-center justify-center text-[12px] text-[var(--sy-text-muted)]" role="status">Reading the session's transcript…</div>
+        <div class="h-full flex items-center justify-center fs-12 text-[var(--sy-text-muted)]" role="status">Reading the session's transcript…</div>
       } @else if (!v.available) {
         <div class="h-full flex items-center justify-center p-6" data-testid="observed-transcript-unavailable">
-          <p class="m-0 max-w-md text-center text-[12.5px] text-[var(--sy-text-secondary)]">
+          <p class="m-0 max-w-md text-center fs-12.5 text-[var(--sy-text-secondary)]">
             <span class="block font-medium text-[var(--sy-text)]">Transcript unavailable</span>
             {{ v.reason || 'The machine running this session can not provide its transcript.' }}
           </p>
         </div>
       } @else {
         <div class="h-full flex flex-col min-h-0" data-testid="observed-transcript">
-          <p class="m-0 shrink-0 px-4 py-1.5 text-[11px] text-[var(--sy-text-muted)] border-b border-[var(--sy-hairline)]">
+          <p class="m-0 shrink-0 px-4 py-1.5 fs-11 text-[var(--sy-text-muted)] border-b border-[var(--sy-hairline)]">
             Read-only: relayed from the agent's own session file{{ v.truncated ? ' (latest part only)' : '' }}. Steer it from its own terminal, or with the controls above.
           </p>
           <sy-chat-transcript class="flex-1 min-h-0" [items]="v.transcript.items" [status]="v.transcript.status" [agent]="agent()" />

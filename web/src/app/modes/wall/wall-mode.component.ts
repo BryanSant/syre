@@ -13,6 +13,7 @@ import { ControlLabelComponent } from '../control-label.component';
 import { ModeUiStore } from '../mode-ui.store';
 import { TakeControlService } from '../take-control.service';
 import { ItemSpinnerComponent } from '../item-spinner.component';
+import { phoneSignal } from '../media';
 import { WALL_LAYOUTS, WALL_SOFT_CAP, WallStore, pageCount, pageOf, tilesPerPage } from './wall.store';
 
 interface Tile {
@@ -58,7 +59,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
     }
   `,
   template: `
-    <div class="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2 text-[12.5px] shrink-0">
+    <div class="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2 fs-12.5 shrink-0">
       <span class="text-[var(--sy-text-secondary)]" id="sy-wall-layout-label">Layout</span>
       <div class="inline-flex gap-1" role="group" aria-labelledby="sy-wall-layout-label">
         @for (l of layouts; track l.id) {
@@ -71,7 +72,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
           Add tile
         </button>
         @if (addable().length === 0) {
-          <p class="px-3 py-2 text-[12px] text-[var(--sy-text-muted)]">Every session is already on the wall.</p>
+          <p class="px-3 py-2 fs-12 text-[var(--sy-text-muted)]">Every session is already on the wall.</p>
         }
         @for (it of addable(); track it.id) {
           <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="wall.pin(it.id)">
@@ -90,7 +91,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
       <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Previous page" [disabled]="wall.page() === 0" (click)="go(-1)">
         <span class="inline-flex rotate-180"><app-icon name="chevron-right" [size]="13" /></span>
       </button>
-      <span class="font-mono-ide text-[11.5px] text-[var(--sy-text-secondary)]" aria-live="polite" data-testid="wall-page">page {{ wall.page() + 1 }} / {{ pages() }}</span>
+      <span class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]" aria-live="polite" data-testid="wall-page">page {{ wall.page() + 1 }} / {{ pages() }}</span>
       <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Next page" [disabled]="wall.page() >= pages() - 1" (click)="go(1)">
         <app-icon name="chevron-right" [size]="13" />
       </button>
@@ -98,12 +99,13 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
 
     @if (tiles().length === 0) {
       <div class="flex-1 flex flex-col items-center justify-center gap-3 text-center px-6" data-testid="wall-empty">
-        <p class="max-w-md text-[13px] text-[var(--sy-text-secondary)]">
+        <p class="max-w-md fs-13 text-[var(--sy-text-secondary)]">
           Nothing on the wall. Pin sessions from Command or Work (or Add tile) to watch them side by side; tiles stay where you put them.
         </p>
       </div>
     } @else {
-      <main class="flex-1 min-h-0 grid gap-3 px-4 pb-4" [style.grid-template-columns]="'repeat(' + cols() + ', minmax(0, 1fr))'" [style.grid-template-rows]="'repeat(' + rows() + ', minmax(0, 1fr))'" aria-label="Wall" data-testid="wall-grid">
+      <!-- On a phone the tiles stack in one column, each tall enough to watch, and scroll. -->
+      <main class="flex-1 min-h-0 grid gap-3 px-4 pb-4 max-md:overflow-y-auto" [style.grid-template-columns]="'repeat(' + gridCols() + ', minmax(0, 1fr))'" [style.grid-template-rows]="phone() ? null : 'repeat(' + rows() + ', minmax(0, 1fr))'" [style.grid-auto-rows]="phone() ? 'minmax(24rem, 1fr)' : null" aria-label="Wall" data-testid="wall-grid">
         @for (t of visible(); track t.item.id; let i = $index) {
           <section
             class="flex flex-col min-h-0 min-w-0 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] overflow-hidden"
@@ -113,24 +115,26 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
             [attr.aria-label]="t.item.sid + ' ' + t.item.title"
             [attr.data-tile]="t.item.sid"
           >
-            <header class="flex items-center gap-2 px-3 h-9 shrink-0 border-b border-[var(--sy-hairline)] text-[12.5px]">
+            <header class="flex items-center gap-2 px-3 h-9 max-md:h-auto max-md:flex-wrap max-md:gap-y-0 shrink-0 border-b border-[var(--sy-hairline)] fs-12.5">
               <sy-item-spinner [item]="t.item" [size]="22" class="shrink-0" />
               <sy-control-label [label]="t.item.control" />
-              <span class="font-mono-ide text-[11px] text-[var(--sy-text-muted)]">{{ t.item.sid }}</span>
-              <span class="truncate min-w-0">{{ t.item.sessionKind === 'terminal' ? 'terminal' : t.item.agent }} · {{ t.item.machine }}</span>
+              <span class="font-mono-ide fs-11 max-md:order-11 text-[var(--sy-text-muted)]">{{ t.item.sid }}</span>
+              <span class="truncate min-w-0 max-md:order-11">{{ t.item.sessionKind === 'terminal' ? 'terminal' : t.item.agent }} · {{ t.item.machine }}</span>
               <span class="flex-1"></span>
+              <!-- On a phone: the actions on the first line, the details on a second. -->
+              <span class="hidden max-md:block basis-full h-0 order-10" aria-hidden="true"></span>
               @if (needsYou.entryFor(t.item.id); as e) {
-                <button type="button" class="sy-chip sy-chip-amber !h-6 shrink-0" [attr.data-testid]="'tile-needs-you-' + t.item.sid" (click)="needsYou.open(e.key)">
+                <button type="button" class="sy-chip sy-chip-amber !h-[max(1.5rem,var(--sy-hit))] shrink-0" [attr.data-testid]="'tile-needs-you-' + t.item.sid" (click)="needsYou.open(e.key)">
                   <app-icon name="bell" [size]="11" />
                   Needs you
                 </button>
               }
               @if (t.item.stale) {
-                <span class="text-[var(--sy-amber)] text-[11.5px] shrink-0">not reporting</span>
+                <span class="text-[var(--sy-amber)] fs-11.5 shrink-0 max-md:order-11">not reporting</span>
               } @else if (t.item.observed) {
-                <span class="text-[11.5px] text-[var(--sy-text-muted)] shrink-0" [syTooltip]="t.item.observedClient ? 'Started in ' + t.item.observedClient : 'Started outside Syre'">observed{{ t.item.observedClient ? ' · ' + t.item.observedClient : '' }}</span>
+                <span class="fs-11.5 text-[var(--sy-text-muted)] shrink-0 max-md:order-11" [syTooltip]="t.item.observedClient ? 'Started in ' + t.item.observedClient : 'Started outside Syre'">observed{{ t.item.observedClient ? ' · ' + t.item.observedClient : '' }}</span>
               } @else if (!t.pinned) {
-                <span class="text-[11.5px] text-[var(--sy-text-muted)] shrink-0">suggested</span>
+                <span class="fs-11.5 text-[var(--sy-text-muted)] shrink-0 max-md:order-11">suggested</span>
               }
               @if (t.pinned) {
                 <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Move ' + t.item.sid + ' earlier'" [disabled]="pinIndex(t.item.id) === 0" (click)="wall.move(t.item.id, -1)">
@@ -140,7 +144,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
                   <app-icon name="chevron-right" [size]="11" />
                 </button>
               } @else {
-                <button type="button" class="sy-btn sy-btn-sm !h-6" [attr.data-testid]="'pin-' + t.item.sid" (click)="wall.pin(t.item.id)">Pin</button>
+                <button type="button" class="sy-btn sy-btn-sm !h-[max(1.5rem,var(--sy-hit))]" [attr.data-testid]="'pin-' + t.item.sid" (click)="wall.pin(t.item.id)">Pin</button>
               }
               <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Open ' + t.item.sid + ' in Command'" syTooltip="Open in Command" (click)="open(t.item)">
                 <app-icon name="commander" [size]="12" />
@@ -156,7 +160,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
                 @defer (on immediate) {
                   <app-xterm-pane class="block h-full" [taskId]="t.item.id" [visible]="true" [bare]="true" />
                 } @placeholder {
-                  <div class="h-full flex items-center justify-center text-[12px] text-[var(--sy-text-muted)]" role="status">Loading terminal…</div>
+                  <div class="h-full flex items-center justify-center fs-12 text-[var(--sy-text-muted)]" role="status">Loading terminal…</div>
                 }
               }
             </div>
@@ -169,7 +173,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
                 </button>
               }
               <span class="flex-1"></span>
-              <span class="truncate max-w-[50%] text-[11px] text-[var(--sy-text-muted)]">{{ t.item.now }}</span>
+              <span class="truncate max-w-[50%] fs-11 text-[var(--sy-text-muted)]">{{ t.item.now }}</span>
             </footer>
           </section>
         }
@@ -193,7 +197,10 @@ export class WallModeComponent {
   readonly perPage = computed(() => tilesPerPage(this.wall.layout()));
   readonly cols = computed(() => WALL_LAYOUTS.find((l) => l.id === this.wall.layout())!.cols);
   readonly rows = computed(() => WALL_LAYOUTS.find((l) => l.id === this.wall.layout())!.rows);
-  readonly compactControls = computed(() => this.cols() >= 3);
+  readonly phone = phoneSignal();
+  readonly gridCols = computed(() => (this.phone() ? 1 : this.cols()));
+  /** Icon-only controls when tiles are narrow. */
+  readonly compactControls = computed(() => this.gridCols() >= 3);
 
   readonly tiles = computed<Tile[]>(() => {
     const byId = this.work.byId();

@@ -38,9 +38,9 @@ export function shellModeLabel(mode: string): string {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 text-[12px]" data-testid="settings-shells" aria-labelledby="sy-shells-title">
-      <div id="sy-shells-title" class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Shells left running</div>
-      <p class="m-0 text-[11.5px] text-[#8e9098]">Dev servers and watchers a session started and left running after it ended.</p>
+    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 fs-12" data-testid="settings-shells" aria-labelledby="sy-shells-title">
+      <div id="sy-shells-title" class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Shells left running</div>
+      <p class="m-0 fs-11.5 text-[#8e9098]">Dev servers and watchers a session started and left running after it ended.</p>
       @if (draft(); as d) {
         <div class="grid grid-cols-[1fr_auto] items-center gap-2">
           <label for="sy-shells-mode" class="text-[#d4d4d8]">By default</label>
@@ -52,13 +52,13 @@ export function shellModeLabel(mode: string): string {
           <label for="sy-shells-idle" class="text-[#d4d4d8]">Idle period</label>
           <span class="flex items-center gap-1.5">
             <input id="sy-shells-idle" type="number" min="1" max="10080" class="sy-field sy-field-sm w-20 font-mono-ide" data-testid="shells-idle" [value]="d.idle_minutes" (input)="setIdle($any($event.target).value)" />
-            <span class="text-[10.5px] text-[#8e9098]">min</span>
+            <span class="fs-10.5 text-[#8e9098]">min</span>
           </span>
         </div>
-        <p class="m-0 text-[11.5px] leading-relaxed text-[#a1a3ab]" data-testid="shells-hint">{{ hint() }}</p>
+        <p class="m-0 fs-11.5 leading-relaxed text-[#a1a3ab]" data-testid="shells-hint">{{ hint() }}</p>
         @if (projects().length) {
           <details class="rounded-[var(--sy-radius-md)] bg-black/20" data-testid="shells-projects" [open]="overrides() > 0">
-            <summary class="cursor-pointer list-none px-3 py-2 text-[12px] text-[#a1a3ab] hover:text-[#ececed]">
+            <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[#a1a3ab] hover:text-[#ececed]">
               Per project{{ overrides() ? ' (' + overrides() + ' set)' : '' }}
             </summary>
             <div class="px-3 pb-3 space-y-1.5">
@@ -79,14 +79,14 @@ export function shellModeLabel(mode: string): string {
         <div class="flex items-center gap-2">
           <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="shells-save" [disabled]="saving()" (click)="save()">Save</button>
           @if (note()) {
-            <span class="text-[11px] text-[#9ece6a]" role="status">{{ note() }}</span>
+            <span class="fs-11 text-[#9ece6a]" role="status">{{ note() }}</span>
           }
         </div>
       } @else if (!error()) {
         <p class="m-0 text-[#8e9098]">Loading…</p>
       }
       @if (error()) {
-        <p class="m-0 text-[11.5px] text-[#f3a5a5]" role="alert">{{ error() }}</p>
+        <p class="m-0 fs-11.5 text-[#f3a5a5]" role="alert">{{ error() }}</p>
       }
     </section>
   `,

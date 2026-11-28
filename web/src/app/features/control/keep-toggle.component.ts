@@ -32,7 +32,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       }
     </button>
     @if (error()) {
-      <span class="text-[11px] text-[var(--sy-danger)]" role="alert">{{ error() }}</span>
+      <span class="fs-11 text-[var(--sy-danger)]" role="alert">{{ error() }}</span>
     }
   `,
   host: { class: 'inline-flex items-center gap-1' },

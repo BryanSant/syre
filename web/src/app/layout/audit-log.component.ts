@@ -53,10 +53,10 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
       role="search"
       aria-label="Filter audit log"
       (ngSubmit)="reload()"
-      class="shrink-0 grid grid-cols-2 gap-2.5 px-4 pt-1.5 pb-3 text-[11.5px]"
+      class="shrink-0 grid grid-cols-2 gap-2.5 px-4 pt-1.5 pb-3 fs-11.5"
     >
       <div>
-        <label for="audit-filter-host" class="block text-[11px] text-[var(--sy-text-muted)] mb-1">Host</label>
+        <label for="audit-filter-host" class="block fs-11 text-[var(--sy-text-muted)] mb-1">Host</label>
         <select
           id="audit-filter-host"
           name="host"
@@ -71,7 +71,7 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
         </select>
       </div>
       <div>
-        <label for="audit-filter-action" class="block text-[11px] text-[var(--sy-text-muted)] mb-1">Action</label>
+        <label for="audit-filter-action" class="block fs-11 text-[var(--sy-text-muted)] mb-1">Action</label>
         <select
           id="audit-filter-action"
           name="action"
@@ -86,7 +86,7 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
         </select>
       </div>
       <div>
-        <label for="audit-filter-user" class="block text-[11px] text-[var(--sy-text-muted)] mb-1">User</label>
+        <label for="audit-filter-user" class="block fs-11 text-[var(--sy-text-muted)] mb-1">User</label>
         <input
           id="audit-filter-user"
           name="user"
@@ -106,7 +106,7 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
         </datalist>
       </div>
       <div>
-        <label for="audit-filter-task" class="block text-[11px] text-[var(--sy-text-muted)] mb-1">Task ID</label>
+        <label for="audit-filter-task" class="block fs-11 text-[var(--sy-text-muted)] mb-1">Task ID</label>
         <input
           id="audit-filter-task"
           name="task"
@@ -120,7 +120,7 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
         />
       </div>
       <div class="col-span-2 flex items-center justify-between pt-0.5">
-        <span class="text-[10px] text-[#86888f]" role="status" aria-live="polite">{{ statusText() }}</span>
+        <span class="fs-10 text-[#86888f]" role="status" aria-live="polite">{{ statusText() }}</span>
         @if (hasFilters()) {
           <button
             type="button"
@@ -136,17 +136,17 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
 
     <div class="flex-1 min-h-0 overflow-y-auto">
       @if (error()) {
-        <div role="alert" class="m-3 rounded-md bg-[#e05d5d]/10 px-3 py-2.5 text-[11px] text-[#f09595]">
+        <div role="alert" class="m-3 rounded-md bg-[#e05d5d]/10 px-3 py-2.5 fs-11 text-[#f09595]">
           {{ error() }}
         </div>
       }
       @if (!loading() && events().length === 0 && !error()) {
-        <div class="px-4 py-3 text-[11.5px] text-[#86888f]">
+        <div class="px-4 py-3 fs-11.5 text-[#86888f]">
           {{ hasFilters() ? 'No audit events match these filters.' : 'No operator actions recorded yet.' }}
         </div>
       }
       @if (events().length > 0) {
-        <table class="w-full table-fixed border-collapse text-[11px]">
+        <table class="w-full table-fixed border-collapse fs-11">
           <caption class="sy-sr-only">Operator audit log, newest first</caption>
           <colgroup>
             <col class="w-[60px]" />
@@ -155,7 +155,7 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
             <col class="w-[90px]" />
           </colgroup>
           <thead class="sticky top-0 z-10 bg-[#16171a]">
-            <tr class="text-left text-[10px] uppercase tracking-wider text-[#8a8c94]">
+            <tr class="text-left fs-10 uppercase tracking-wider text-[#8a8c94]">
               <th scope="col" class="px-3 py-2 font-medium">Time</th>
               <th scope="col" class="px-1.5 py-2 font-medium">User</th>
               <th scope="col" class="px-1.5 py-2 font-medium">Action</th>
@@ -165,7 +165,7 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
           <tbody>
             @for (ev of events(); track ev.id) {
               <tr class="align-top border-t border-white/[0.04] hover:bg-white/[0.03]" [attr.data-audit-id]="ev.id">
-                <td class="px-3 py-2 font-mono-ide text-[10px] text-[#86888f]">
+                <td class="px-3 py-2 font-mono-ide fs-10 text-[#86888f]">
                   <time [attr.datetime]="ev.created_at" [syTooltip]="fullTime(ev.created_at)">{{ shortTime(ev.created_at) }}</time>
                 </td>
                 <td class="px-1.5 py-2 text-[#d4d4d8] truncate" [syTooltip]="ev.user + (ev.source ? ' via ' + ev.source : '')">
@@ -175,11 +175,11 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
                   <div class="font-medium text-[#d9a043] truncate">{{ actionLabel(ev.action) }}</div>
                   @if (ev.action === 'machine.policy') {
                     @for (line of policyLines(ev.meta_json); track line) {
-                      <div class="text-[10px] text-[#c8cad0] break-words" data-testid="audit-policy-change">{{ line }}</div>
+                      <div class="fs-10 text-[#c8cad0] break-words" data-testid="audit-policy-change">{{ line }}</div>
                     }
                   }
                   @if (ev.message) {
-                    <div class="text-[10px] text-[#8e9098] break-words line-clamp-2" [syTooltip]="ev.message">{{ ev.message }}</div>
+                    <div class="fs-10 text-[#8e9098] break-words line-clamp-2" [syTooltip]="ev.message">{{ ev.message }}</div>
                   }
                 </td>
                 <td class="px-3 py-2 min-w-0">
@@ -192,13 +192,13 @@ const BUILTIN_USERS = ['token', 'mcp', 'commander'];
                       (click)="openTask(ev)"
                       [attr.aria-label]="'Open task ' + taskLabel(ev)"
                       [syTooltip]="ev.task_sid || ev.task_id"
-                      class="max-w-full truncate font-mono-ide text-[10px] text-[#7aa2d6] hover:text-[#a8c6ee] underline underline-offset-2 cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#4a668a] rounded-sm"
+                      class="max-w-full truncate font-mono-ide fs-10 text-[#7aa2d6] hover:text-[#a8c6ee] underline underline-offset-2 cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#4a668a] rounded-sm"
                     >
                       {{ taskLabel(ev) }}
                     </button>
                   }
                   @if (!ev.worker_id && !ev.task_id) {
-                    <span class="text-[10px] text-[#5e6068]">fleet</span>
+                    <span class="fs-10 text-[#5e6068]">fleet</span>
                   }
                 </td>
               </tr>

@@ -37,21 +37,21 @@ import { ModeUiStore } from '../mode-ui.store';
     @if (item(); as it) {
       <div class="px-4 flex items-center gap-2">
         <sy-control-label [label]="it.control" />
-        <h1 class="m-0 text-[15px] font-semibold truncate">{{ it.sessionKind === 'terminal' ? 'terminal' : it.agent }} · {{ it.title }}</h1>
+        <h1 class="m-0 fs-15 font-semibold truncate">{{ it.sessionKind === 'terminal' ? 'terminal' : it.agent }} · {{ it.title }}</h1>
       </div>
-      <div class="px-4 pt-1 text-[12.5px] text-[var(--sy-text-secondary)]">{{ it.sid }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'commander' ? ' by the commander' : '' }}</div>
+      <div class="px-4 pt-1 fs-12.5 text-[var(--sy-text-secondary)]">{{ it.sid }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'commander' ? ' by the commander' : '' }}</div>
 
       @if (entry(); as e) {
         <div class="mx-4 mt-4" data-testid="mobile-session-needs-you"><sy-needs-you-item [entry]="e" /></div>
       }
 
-      <dl class="mx-4 mt-4 grid grid-cols-[52px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 text-[13px] leading-snug">
-        <dt class="font-mono-ide text-[11px] text-[var(--sy-text-muted)]">GOAL</dt>
+      <dl class="mx-4 mt-4 grid grid-cols-[52px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 fs-13 leading-snug">
+        <dt class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">GOAL</dt>
         <dd class="m-0">{{ it.goal }}</dd>
-        <dt class="font-mono-ide text-[11px] text-[var(--sy-text-muted)]">NOW</dt>
+        <dt class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">NOW</dt>
         <dd class="m-0" aria-live="polite">{{ it.now }}</dd>
         @if (cause()) {
-          <dt class="font-mono-ide text-[11px] text-[var(--sy-text-muted)]">WHY</dt>
+          <dt class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">WHY</dt>
           <dd class="m-0">{{ cause() }}</dd>
         }
       </dl>
@@ -75,7 +75,7 @@ import { ModeUiStore } from '../mode-ui.store';
         }
       </div>
       @if (reviewNote()) {
-        <p class="mx-4 mt-2 mb-0 text-[12.5px] text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-review-note">{{ reviewNote() }}</p>
+        <p class="mx-4 mt-2 mb-0 fs-12.5 text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-review-note">{{ reviewNote() }}</p>
       }
 
       @if (it.kind === 'chat' && it.chat) {
@@ -86,24 +86,24 @@ import { ModeUiStore } from '../mode-ui.store';
         </form>
       }
 
-      <h2 class="px-4 pt-5 mb-1 text-[12px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Receipts</h2>
+      <h2 class="px-4 pt-5 mb-1 fs-12 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Receipts</h2>
       <ul class="m-0 px-4 pb-6 list-none space-y-1.5" data-testid="mobile-receipts">
         @for (e of receipts(); track e.id) {
-          <li class="flex gap-2.5 text-[13px]">
+          <li class="flex gap-2.5 fs-13">
             <span class="text-[#8fcb9b]" aria-hidden="true">✓</span>
-            <time class="font-mono-ide text-[11.5px] text-[var(--sy-text-muted)] shrink-0" [attr.datetime]="e.created_at">{{ when(e.created_at) }}</time>
+            <time class="font-mono-ide fs-11.5 text-[var(--sy-text-muted)] shrink-0" [attr.datetime]="e.created_at">{{ when(e.created_at) }}</time>
             <span class="break-words">{{ e.summary }}</span>
           </li>
         } @empty {
-          <li class="text-[13px] text-[var(--sy-text-muted)]">Nothing you did here yet.</li>
+          <li class="fs-13 text-[var(--sy-text-muted)]">Nothing you did here yet.</li>
         }
       </ul>
 
       @if (vetoing()) {
         <app-modal-dialog labelledBy="sy-mveto-title" panelClass="!fixed !inset-x-0 !bottom-0 w-full rounded-t-[22px] bg-[var(--sy-surface-2)] p-5 pb-7" (close)="vetoing.set(false)">
           <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true"></div>
-          <h2 id="sy-mveto-title" class="m-0 text-[16px] font-semibold">Veto: why?</h2>
-          <p class="mt-1 mb-3 text-[13px] text-[var(--sy-text-secondary)]">It stops, and the commander remembers not to retry it the same way.</p>
+          <h2 id="sy-mveto-title" class="m-0 fs-16 font-semibold">Veto: why?</h2>
+          <p class="mt-1 mb-3 fs-13 text-[var(--sy-text-secondary)]">It stops, and the commander remembers not to retry it the same way.</p>
           <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Veto reason">
             @for (r of reasons; track r.id) {
               <button type="button" role="radio" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-checked]="reason() === r.id" [class.!bg-[var(--sy-red-soft)]]="reason() === r.id" (click)="reason.set(r.id)">{{ r.label }}</button>
@@ -116,9 +116,9 @@ import { ModeUiStore } from '../mode-ui.store';
         </app-modal-dialog>
       }
     } @else if (!ui.workLoaded()) {
-      <p class="px-4 pt-4 text-[13px] text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-session-loading">Loading session {{ sid() }}…</p>
+      <p class="px-4 pt-4 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-session-loading">Loading session {{ sid() }}…</p>
     } @else {
-      <p class="px-4 pt-4 text-[13px] text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-session-not-found">No session {{ sid() }} here (it may have been removed).</p>
+      <p class="px-4 pt-4 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-session-not-found">No session {{ sid() }} here (it may have been removed).</p>
     }
   `,
 })

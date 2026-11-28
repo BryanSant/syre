@@ -46,7 +46,7 @@ let nextId = 0;
             [attr.aria-expanded]="true"
             [attr.aria-activedescendant]="activeId()"
             placeholder="Search models..."
-            class="flex-1 min-w-0 bg-transparent text-[12.5px] text-[var(--sy-text)] placeholder-[#80828a] outline-none"
+            class="flex-1 min-w-0 bg-transparent fs-12.5 text-[var(--sy-text)] placeholder-[#80828a] outline-none"
             [value]="query()"
             (input)="onQuery($event)"
             (keydown)="onSearchKey($event)"
@@ -78,18 +78,18 @@ let nextId = 0;
             </span>
           </div>
         } @empty {
-          <div class="px-3 py-4 text-center text-[12px] text-[var(--sy-text-muted)]">No models match "{{ query() }}"</div>
+          <div class="px-3 py-4 text-center fs-12 text-[var(--sy-text-muted)]">No models match "{{ query() }}"</div>
         }
       </div>
       @if (efforts().length > 0) {
         <div class="flex items-center gap-2 px-3 py-2.5 border-t border-[var(--sy-hairline)]" data-testid="effort-row">
-          <span class="text-[11.5px] text-[var(--sy-text-muted)] shrink-0" [id]="effortLabelId">Effort</span>
+          <span class="fs-11.5 text-[var(--sy-text-muted)] shrink-0" [id]="effortLabelId">Effort</span>
           <div role="radiogroup" [attr.aria-labelledby]="effortLabelId" class="flex flex-1 flex-wrap gap-0.5 rounded-[var(--sy-radius-md)] bg-black/25 p-0.5" (keydown)="onEffortKey($event)">
             @for (e of efforts(); track e.id) {
               <button
                 type="button"
                 role="radio"
-                class="flex-1 min-w-[40px] rounded-[6px] px-1.5 py-1 text-[11.5px] transition-colors cursor-pointer outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+                class="sy-hit flex-1 min-w-[max(40px,var(--sy-hit))] rounded-[6px] px-1.5 py-1 fs-11.5 transition-colors cursor-pointer outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
                 [class.bg-[var(--sy-raised-strong)]]="e.id === effort()"
                 [class.text-[var(--sy-text)]]="e.id === effort()"
                 [class.font-semibold]="e.id === effort()"

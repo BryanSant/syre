@@ -4,7 +4,9 @@ import { Component, input } from '@angular/core';
   selector: 'app-icon',
   standalone: true,
   // Icons are decorative: the surrounding control carries the accessible name.
-  host: { 'aria-hidden': 'true' },
+  // --sy-icon carries the size to the stylesheet, which scales it with the text on touch
+  // screens (styles.css, app-icon > svg).
+  host: { 'aria-hidden': 'true', '[style.--sy-icon]': 'size()' },
   template: `
     @switch (name()) {
       @case ('claude') {
@@ -418,6 +420,7 @@ import { Component, input } from '@angular/core';
 })
 export class IconComponent {
   readonly name = input.required<string>();
+  /** Size in desktop pixels; on touch screens it scales with the text (--sy-fs). */
   readonly size = input<number>(14);
   /** Filled variant (icons that support it, e.g. bookmark when on). */
   readonly filled = input(false);

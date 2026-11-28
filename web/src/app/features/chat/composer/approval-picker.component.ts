@@ -69,7 +69,7 @@ let pickerId = 0;
           </button>
         }
         @if (note()) {
-          <div class="px-2.5 pt-1.5 pb-1 text-[11px] text-[var(--sy-text-muted)]">{{ note() }}</div>
+          <div class="px-2.5 pt-1.5 pb-1 fs-11 text-[var(--sy-text-muted)]">{{ note() }}</div>
         }
       </sy-popover>
     }

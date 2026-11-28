@@ -35,7 +35,7 @@ import {
   imports: [IconComponent, MachineTargetPickerComponent],
   template: `
     @if (summary().length > 0) {
-      <div class="flex flex-wrap items-center gap-1 pb-1 text-[12.5px]" data-testid="wc-summary" aria-label="Work context">
+      <div class="flex flex-wrap items-center gap-1 pb-1 fs-12.5" data-testid="wc-summary" aria-label="Work context">
         @for (s of summary(); track s.step; let last = $last) {
           <button
             type="button"
@@ -55,9 +55,9 @@ import {
       </div>
     }
 
-    <div class="grid grid-cols-1 md:grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 md:gap-y-3 text-[12px]">
+    <div class="grid grid-cols-1 md:grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 md:gap-y-3 fs-12">
       @if (views().project === 'row') {
-        <label for="wc-project" class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]">Project</label>
+        <label for="wc-project" class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]">Project</label>
         <div class="flex flex-wrap items-center gap-2 min-w-0" data-testid="wc-project-row">
           <select
             id="wc-project"
@@ -72,7 +72,7 @@ import {
             }
           </select>
           @if (recent().length > 0) {
-            <span class="flex flex-wrap items-center gap-1 text-[11.5px] text-[var(--sy-text-muted)]">
+            <span class="flex flex-wrap items-center gap-1 fs-11.5 text-[var(--sy-text-muted)]">
               Recent:
               @for (p of recent(); track p.id) {
                 <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="p.id === projectId()" (click)="pickProject(p.id)">{{ p.name }}</button>
@@ -84,7 +84,7 @@ import {
       }
 
       @if (views().work === 'row') {
-        <label for="wc-work" class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]">Work</label>
+        <label for="wc-work" class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]">Work</label>
         <div class="min-w-0 space-y-1" data-testid="wc-work-row">
           @if (ticket(); as t) {
             <div class="flex items-center gap-2 min-w-0" data-testid="wc-work-picked">
@@ -113,9 +113,9 @@ import {
             <div class="flex flex-col" role="list" aria-label="Work items" data-testid="wc-work-options">
               @for (t of workMatches(); track t.id) {
                 <button type="button" role="listitem" class="sy-menu-item items-center py-1" [attr.data-testid]="'wc-work-' + t.sid" (click)="pickTicket(t.id)">
-                  <span class="font-mono-ide text-[11.5px] text-[var(--sy-text-secondary)] shrink-0">{{ t.sid }}</span>
+                  <span class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)] shrink-0">{{ t.sid }}</span>
                   <span class="truncate">{{ t.title }}</span>
-                  <span class="ml-auto text-[11px] text-[var(--sy-text-muted)] shrink-0">{{ t.kind }}</span>
+                  <span class="ml-auto fs-11 text-[var(--sy-text-muted)] shrink-0">{{ t.kind }}</span>
                 </button>
               }
               @if (workQuery().trim()) {
@@ -130,7 +130,7 @@ import {
       }
 
       @if (views().repo === 'row') {
-        <label for="wc-repo-input" class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]">{{ projectId() ? 'Repo' : 'Folder' }}</label>
+        <label for="wc-repo-input" class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]">{{ projectId() ? 'Repo' : 'Folder' }}</label>
         <div class="min-w-0 space-y-1" data-testid="wc-repo-row">
           <div class="flex flex-wrap items-center gap-1">
             @for (r of candidateRepos(); track r.id) {
@@ -166,13 +166,13 @@ import {
             />
           </div>
           @if (repoError()) {
-            <p class="m-0 text-[11.5px] text-[var(--sy-amber)]" role="alert" data-testid="wc-repo-error">{{ repoError() }}</p>
+            <p class="m-0 fs-11.5 text-[var(--sy-amber)]" role="alert" data-testid="wc-repo-error">{{ repoError() }}</p>
           }
         </div>
       }
 
       @if (views().branch === 'row') {
-        <label for="wc-branch" class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]">Branch</label>
+        <label for="wc-branch" class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]">Branch</label>
         <div class="flex flex-wrap items-center gap-3 min-w-0" data-testid="wc-branch-row">
           <input
             id="wc-branch"
@@ -192,11 +192,11 @@ import {
         </div>
       }
 
-      <span class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]" id="wc-where-label">Where</span>
+      <span class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]" id="wc-where-label">Where</span>
       <div class="flex flex-wrap items-center gap-2 min-w-0" data-testid="wc-where-row" aria-labelledby="wc-where-label" role="group">
         <sy-machine-target-picker mode="host" [workerId]="workerId()" (workerChange)="workerPick.set($event)" />
         @if (whereHint()) {
-          <span class="text-[11.5px]" [class.text-[var(--sy-text-muted)]]="!problem()" [class.text-[var(--sy-amber)]]="!!problem()" data-testid="wc-where-hint">{{ whereHint() }}</span>
+          <span class="fs-11.5" [class.text-[var(--sy-text-muted)]]="!problem()" [class.text-[var(--sy-amber)]]="!!problem()" data-testid="wc-where-hint">{{ whereHint() }}</span>
         }
       </div>
     </div>

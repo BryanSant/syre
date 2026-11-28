@@ -16,7 +16,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       Why here?
     </button>
     @if (open()) {
-      <div class="mt-1 w-full rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-1)] px-3 py-2 text-[12px] space-y-1" data-testid="placement-explanation" role="region" aria-label="Placement">
+      <div class="mt-1 w-full rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12 space-y-1" data-testid="placement-explanation" role="region" aria-label="Placement">
         @if (error()) {
           <p class="m-0 text-[#f09595]" role="alert">{{ error() }}</p>
         } @else if (!entry()) {
@@ -26,12 +26,12 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
           <p class="m-0" data-testid="placement-summary">{{ summary() }}</p>
           <ul class="m-0 p-0 list-none space-y-0.5">
             @for (r of e.detail.ranked; track r.ID) {
-              <li class="font-mono-ide text-[11px]" [class.text-[var(--sy-text)]]="r.ID === e.worker_id" [class.text-[var(--sy-text-muted)]]="r.ID !== e.worker_id" data-testid="placement-candidate">
+              <li class="font-mono-ide fs-11" [class.text-[var(--sy-text)]]="r.ID === e.worker_id" [class.text-[var(--sy-text-muted)]]="r.ID !== e.worker_id" data-testid="placement-candidate">
                 {{ name(r.ID) }}: {{ r.fits ? 'fits' : "doesn't fit" }} · fit {{ r.fit.toFixed(2) }} · locality {{ r.locality.toFixed(2) }} · free slots {{ r.spread.toFixed(2) }}{{ r.rule ? ' · rule ' + (r.rule > 0 ? '+' : '') + r.rule : '' }}{{ r.weight < 1 ? ' · cooling down after a shed' : '' }}
               </li>
             }
             @for (r of e.detail.rejected ?? []; track r.worker_id) {
-              <li class="font-mono-ide text-[11px] text-[var(--sy-text-muted)]" data-testid="placement-rejected">{{ r.worker_name }}: ruled out ({{ r.reason }})</li>
+              <li class="font-mono-ide fs-11 text-[var(--sy-text-muted)]" data-testid="placement-rejected">{{ r.worker_name }}: ruled out ({{ r.reason }})</li>
             }
           </ul>
         }

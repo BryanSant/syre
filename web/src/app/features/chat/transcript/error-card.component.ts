@@ -64,12 +64,12 @@ export function errorCardView(err: AgentChatError, ctx: { agent?: string; accoun
           <app-icon [name]="view().icon" [size]="15" />
         </span>
         <div class="flex-1 min-w-0">
-          <h2 class="text-[13px] font-semibold text-[var(--sy-text)] leading-snug" data-testid="error-title">{{ view().title }}</h2>
+          <h2 class="fs-13 font-semibold text-[var(--sy-text)] leading-snug" data-testid="error-title">{{ view().title }}</h2>
           @if (err.kind === 'usage_limit' && err.resets_at) {
-            <div class="text-[12px] text-[#f3d29b]" data-testid="error-reset">Resets {{ countdown() }} · {{ resetAt() }}</div>
+            <div class="fs-12 text-[#f3d29b]" data-testid="error-reset">Resets {{ countdown() }} · {{ resetAt() }}</div>
           }
           @if (view().detail && view().detail !== view().title) {
-            <p class="mt-0.5 text-[12px] text-[var(--sy-text-secondary)] break-words">{{ view().detail }}</p>
+            <p class="mt-0.5 fs-12 text-[var(--sy-text-secondary)] break-words">{{ view().detail }}</p>
           }
         </div>
       </div>
@@ -85,7 +85,7 @@ export function errorCardView(err: AgentChatError, ctx: { agent?: string; accoun
             {{ showStderr() ? 'Hide' : 'Show' }} error output
           </button>
           @if (showStderr()) {
-            <pre class="mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-black/35 p-2.5 font-mono-ide text-[11px] text-[#e9c3c3] whitespace-pre-wrap break-words" data-testid="error-stderr">{{ err.stderr }}</pre>
+            <pre class="mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-black/35 p-2.5 font-mono-ide fs-11 text-[#e9c3c3] whitespace-pre-wrap break-words" data-testid="error-stderr">{{ err.stderr }}</pre>
           }
         </div>
       }

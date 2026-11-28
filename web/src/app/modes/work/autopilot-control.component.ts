@@ -26,11 +26,11 @@ const STATE_LABELS: Record<AutopilotDisplayState, string> = {
   host: { class: 'inline-flex flex-wrap items-center gap-2' },
   template: `
     <div
-      class="inline-flex flex-wrap items-center gap-1.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-2 py-0.5 text-[12px]"
+      class="inline-flex flex-wrap items-center gap-1.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-2 py-0.5 fs-12"
       data-testid="autopilot-control"
     >
       <select
-        class="bg-transparent text-[var(--sy-text)] text-[12px] font-medium pr-1 py-0.5 border-0 focus:outline-none cursor-pointer"
+        class="bg-transparent text-[var(--sy-text)] fs-12 font-medium pr-1 py-0.5 border-0 focus:outline-none cursor-pointer"
         aria-label="Autopilot scope"
         data-testid="autopilot-scope"
         [value]="effectiveScope()"
@@ -59,7 +59,7 @@ const STATE_LABELS: Record<AutopilotDisplayState, string> = {
       </button>
 
       <span
-        class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium"
+        class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-11 font-medium"
         [class.bg-[var(--sy-green-soft)]]="displayState() === 'playing'"
         [class.text-[var(--sy-green)]]="displayState() === 'playing'"
         [class.bg-[var(--sy-blue-soft)]]="displayState() === 'finished'"
@@ -73,7 +73,7 @@ const STATE_LABELS: Record<AutopilotDisplayState, string> = {
       </span>
 
       <span
-        class="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono-ide text-[var(--sy-text-secondary)] pl-0.5"
+        class="hidden sm:inline-flex items-center gap-1.5 fs-11 font-mono-ide text-[var(--sy-text-secondary)] pl-0.5"
         data-testid="autopilot-counts"
       >
         <span data-testid="autopilot-count-dispatchable">{{ counts().dispatchable }} dispatchable</span>

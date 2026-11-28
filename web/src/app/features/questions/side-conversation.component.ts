@@ -33,8 +33,8 @@ import { MarkdownViewComponent } from '../../shared/markdown-view.component';
     @let q = question();
     <header class="flex items-start gap-2 px-4 pt-3 pb-2 shrink-0">
       <div class="flex-1 min-w-0">
-        <h3 class="text-[12.5px] font-semibold text-[var(--sy-text)]">Side conversation</h3>
-        <p class="text-[11px] text-[var(--sy-text-muted)]" data-testid="thread-answerer">{{ answererText() }}</p>
+        <h3 class="fs-12.5 font-semibold text-[var(--sy-text)]">Side conversation</h3>
+        <p class="fs-11 text-[var(--sy-text-muted)]" data-testid="thread-answerer">{{ answererText() }}</p>
       </div>
       <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Close side conversation" data-testid="thread-close" (click)="closed.emit()">
         <app-icon name="close" [size]="13" />
@@ -43,40 +43,40 @@ import { MarkdownViewComponent } from '../../shared/markdown-view.component';
 
     <div #scroller class="flex-1 min-h-0 overflow-y-auto px-4 space-y-2.5 pb-3" data-testid="thread-messages" aria-live="polite">
       @if (!q.messages.length) {
-        <p class="text-[12px] text-[var(--sy-text-muted)] pt-2">
+        <p class="fs-12 text-[var(--sy-text-muted)] pt-2">
           Ask what you need to know before answering — “What is {{ firstRef() || 'this' }}, why now, and why do you recommend it?”
           The agent stays paused; a read-only copy of it answers.
         </p>
       }
       @for (m of q.messages; track m.seq) {
         @if (m.role === 'user') {
-          <div class="ml-8 rounded-[var(--sy-radius-lg)] bg-[var(--sy-raised)] px-3 py-2 text-[12.5px] text-[var(--sy-text)]" data-testid="thread-user">{{ m.text }}</div>
+          <div class="ml-8 rounded-[var(--sy-radius-lg)] bg-[var(--sy-raised)] px-3 py-2 fs-12.5 text-[var(--sy-text)]" data-testid="thread-user">{{ m.text }}</div>
         } @else {
-          <div class="mr-4 text-[12.5px] text-[var(--sy-text-secondary)]" data-testid="thread-answer">
+          <div class="mr-4 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="thread-answer">
             <app-markdown-view [content]="m.text" />
           </div>
         }
       }
       @if (q.thread?.status === 'working') {
-        <div class="flex items-center gap-2 text-[11.5px] text-[var(--sy-text-muted)]" role="status" data-testid="thread-working">
+        <div class="flex items-center gap-2 fs-11.5 text-[var(--sy-text-muted)]" role="status" data-testid="thread-working">
           <span class="sy-spinner" style="width: 10px; height: 10px"></span>
           {{ q.thread?.answerer === 'commander' ? 'The commander is answering…' : 'The agent is answering…' }}
         </div>
       }
       @if (q.thread?.status === 'failed') {
-        <p class="text-[11.5px] text-[var(--sy-red)]" role="alert">{{ q.thread?.note || 'The side conversation failed.' }}</p>
+        <p class="fs-11.5 text-[var(--sy-red)]" role="alert">{{ q.thread?.note || 'The side conversation failed.' }}</p>
       }
       @if (draft(); as d) {
         @if (pending()) {
           <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-blue-soft)] px-3 py-2 space-y-1.5" data-testid="thread-draft">
-            <div class="text-[10px] font-semibold uppercase tracking-wider text-[var(--sy-blue)]">Suggested answer</div>
-            <div class="text-[12.5px] text-[var(--sy-text)]">{{ draftText() }}</div>
+            <div class="fs-10 font-semibold uppercase tracking-wider text-[var(--sy-blue)]">Suggested answer</div>
+            <div class="fs-12.5 text-[var(--sy-text)]">{{ draftText() }}</div>
             <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="thread-use-draft" [disabled]="store.isBusy(q.id)" (click)="useDraft()">Use this answer</button>
           </div>
         }
       }
       @if (q.answer && !pending()) {
-        <p class="flex items-start gap-1.5 text-[12px] text-[var(--sy-green)]" data-testid="thread-receipt" role="status">
+        <p class="flex items-start gap-1.5 fs-12 text-[var(--sy-green)]" data-testid="thread-receipt" role="status">
           <app-icon name="check" [size]="13" /><span>{{ receipt() }}</span>
         </p>
       }
@@ -90,7 +90,7 @@ import { MarkdownViewComponent } from '../../shared/markdown-view.component';
           id="sy-thread-input"
           rows="1"
           data-testid="thread-input"
-          class="sy-field flex-1 min-w-0 resize-none text-[12.5px] py-2 max-h-32"
+          class="sy-field flex-1 min-w-0 resize-none fs-12.5 py-2 max-h-32"
           [placeholder]="q.messages.length ? 'Ask a follow-up…' : 'What would you like to know?'"
           [value]="draftInput()"
           (input)="draftInput.set($any($event.target).value)"
@@ -105,7 +105,7 @@ import { MarkdownViewComponent } from '../../shared/markdown-view.component';
 
       <!-- The original options stay pinned and answerable. -->
       <section class="shrink-0 border-t border-[var(--sy-hairline)] px-3 pt-2 pb-3 space-y-1.5" aria-label="Original options" data-testid="thread-pinned-options">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Original options</div>
+        <div class="fs-10 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Original options</div>
         <div class="flex flex-wrap gap-1.5">
           @for (o of q.options ?? []; track o.id) {
             <button
@@ -119,7 +119,7 @@ import { MarkdownViewComponent } from '../../shared/markdown-view.component';
             >
               {{ o.label }}
               @if (o.recommended) {
-                <span class="text-[10px] text-[var(--sy-green)]">Recommended</span>
+                <span class="fs-10 text-[var(--sy-green)]">Recommended</span>
               }
             </button>
           }

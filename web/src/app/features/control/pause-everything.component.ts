@@ -70,8 +70,8 @@ export function shortWhen(iso: string | undefined): string {
     </button>
     @if (confirming()) {
       <app-modal-dialog labelledBy="pause-confirm-title" describedBy="pause-confirm-body" panelClass="w-full max-w-[420px] p-5" (close)="confirming.set(false)">
-        <h2 id="pause-confirm-title" class="text-[15px] font-semibold text-[var(--sy-text)] m-0">Pause everything?</h2>
-        <p id="pause-confirm-body" class="mt-2 mb-0 text-[13px] leading-relaxed text-[var(--sy-text-secondary)]">
+        <h2 id="pause-confirm-title" class="fs-15 font-semibold text-[var(--sy-text)] m-0">Pause everything?</h2>
+        <p id="pause-confirm-body" class="mt-2 mb-0 fs-13 leading-relaxed text-[var(--sy-text-secondary)]">
           This suspends every running agent session and terminal on {{ machines() }} and stops new work
           from being dispatched until you press Resume. Nothing is lost, and agents are told you paused them.
         </p>
@@ -83,12 +83,12 @@ export function shortWhen(iso: string | undefined): string {
     }
     @if (confirmingStop()) {
       <app-modal-dialog labelledBy="stop-fleet-title" describedBy="stop-fleet-body" panelClass="w-full max-w-[440px] p-5" (close)="confirmingStop.set(false)">
-        <h2 id="stop-fleet-title" class="text-[15px] font-semibold text-[var(--sy-text)] m-0">Stop everything?</h2>
-        <p id="stop-fleet-body" class="mt-2 mb-0 text-[13px] leading-relaxed text-[var(--sy-text-secondary)]">
+        <h2 id="stop-fleet-title" class="fs-15 font-semibold text-[var(--sy-text)] m-0">Stop everything?</h2>
+        <p id="stop-fleet-body" class="mt-2 mb-0 fs-13 leading-relaxed text-[var(--sy-text-secondary)]">
           This stops dispatching and sends a graceful interrupt to every running session on {{ machines() }},
           waiting for the grace period before forcefully killing any remaining processes.
         </p>
-        <label class="mt-4 flex items-center justify-between gap-3 text-[12.5px] text-[var(--sy-text-secondary)]">
+        <label class="mt-4 flex items-center justify-between gap-3 fs-12.5 text-[var(--sy-text-secondary)]">
           <span>Grace period</span>
           <select
             class="sy-field sy-field-sm"
@@ -150,7 +150,7 @@ export class PauseEverythingComponent {
       <div
         role="status"
         data-testid="paused-banner"
-        class="flex items-center gap-2 px-3.5 py-1.5 bg-[var(--sy-violet-soft)] text-[12px] text-[var(--sy-violet)] shrink-0"
+        class="flex items-center gap-2 px-3.5 py-1.5 bg-[var(--sy-violet-soft)] fs-12 text-[var(--sy-violet)] shrink-0"
       >
         <app-icon name="pause" [size]="12" />
         <span class="flex-1 min-w-0 truncate">
@@ -171,7 +171,7 @@ export class PauseEverythingComponent {
     @if (control.error(); as err) {
       <div
         role="alert"
-        class="flex items-center gap-2 px-3.5 py-1.5 bg-[var(--sy-red-soft)] text-[12px] text-[#f6c0c0] shrink-0"
+        class="flex items-center gap-2 px-3.5 py-1.5 bg-[var(--sy-red-soft)] fs-12 text-[#f6c0c0] shrink-0"
         data-testid="control-error"
       >
         <app-icon name="alert" [size]="12" />

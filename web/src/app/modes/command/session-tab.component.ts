@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { sidUrl } from '../../core/routing/sid-links';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { WorkItem } from '../../core/state/work-logic';
@@ -12,6 +13,7 @@ import { IconComponent } from '../../shared/icon.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ControlLabelComponent } from '../control-label.component';
 import { ItemSpinnerComponent } from '../item-spinner.component';
+import { phoneSignal } from '../media';
 import { TakeControlService } from '../take-control.service';
 import { ObservedTranscriptComponent } from './observed-transcript.component';
 import { PlacementWhyComponent } from './placement-why.component';
@@ -25,22 +27,21 @@ import { PlacementWhyComponent } from './placement-why.component';
   selector: 'sy-session-tab',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, KeepToggleComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective],
+  imports: [NgTemplateOutlet, ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, KeepToggleComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective],
   host: { class: 'flex flex-col min-h-0 h-full' },
   template: `
     @let it = item();
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)] text-[12.5px]" data-testid="session-strip">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)] fs-12.5" data-testid="session-strip">
       <sy-item-spinner [item]="it" [size]="22" class="shrink-0" />
       <sy-control-label [label]="it.control" />
-      <span class="min-w-0 max-w-[40%] truncate"><span class="font-mono-ide text-[10.5px] text-[var(--sy-text-muted)] mr-1">GOAL</span>{{ it.goal }}</span>
-      <span class="min-w-0 flex-1 truncate" aria-live="polite" [syTooltip]="it.nowTitle"><span class="font-mono-ide text-[10.5px] text-[var(--sy-text-muted)] mr-1">NOW</span>{{ it.now }}</span>
-      <span class="hidden xl:inline font-mono-ide text-[11px] text-[var(--sy-text-muted)]">{{ it.sid }} · {{ it.machine }}</span>
+      <span class="min-w-0 max-w-[40%] truncate"><span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1">GOAL</span>{{ it.goal }}</span>
+      <span class="min-w-0 flex-1 truncate" aria-live="polite" [syTooltip]="it.nowTitle"><span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1">NOW</span>{{ it.now }}</span>
+      <span class="hidden xl:inline font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ it.sid }} · {{ it.machine }}</span>
       @if (it.observed) {
-        <span class="text-[11.5px] text-[var(--sy-text-muted)]" data-testid="session-observed">observed: started {{ it.observedClient ? 'in ' + it.observedClient : 'outside Syre' }}</span>
+        <span class="fs-11.5 text-[var(--sy-text-muted)]" data-testid="session-observed">observed: started {{ it.observedClient ? 'in ' + it.observedClient : 'outside Syre' }}</span>
       }
-      <!-- Wraps on a phone: one unwrapped row is wider than the screen, and focusing the
-           terminal then scrolls the whole tab sideways under the quick keys (SYR-WKJM6). -->
-      <div class="flex flex-wrap items-center gap-1 min-w-0 max-w-full">
+      <!-- The session's actions: here on a wide screen, along the bottom on a phone. -->
+      <ng-template #actions>
         <sy-session-controls [kind]="it.kind" [sessionId]="it.id" [status]="it.status" [showHold]="it.live" />
         @if (it.kind === 'chat' && (it.status === 'working' || it.status === 'starting' || it.status === 'needs_you')) {
           <button type="button" class="sy-btn sy-btn-sm sy-btn-danger" data-testid="session-stop-turn" (click)="agentChat.cancel(it.id)" aria-label="Stop the turn">
@@ -89,7 +90,12 @@ import { PlacementWhyComponent } from './placement-why.component';
         @if (it.kind === 'task' && !it.observed) {
           <sy-placement-why [taskId]="it.id" />
         }
-      </div>
+      </ng-template>
+      @if (!phone()) {
+        <div class="flex flex-wrap items-center gap-1 min-w-0 max-w-full">
+          <ng-container [ngTemplateOutlet]="actions" />
+        </div>
+      }
     </div>
     <div class="flex-1 min-h-0">
       @if (it.kind === 'chat') {
@@ -100,10 +106,18 @@ import { PlacementWhyComponent } from './placement-why.component';
         @defer (on immediate) {
           <app-xterm-pane class="block h-full" [taskId]="it.id" [visible]="true" [bare]="true" />
         } @placeholder {
-          <div class="h-full flex items-center justify-center text-[12px] text-[var(--sy-text-muted)]" role="status">Loading terminal…</div>
+          <div class="h-full flex items-center justify-center fs-12 text-[var(--sy-text-muted)]" role="status">Loading terminal…</div>
         }
       }
     </div>
+    <!-- On a phone the actions sit along the bottom, in thumb reach. They wrap: one
+         unwrapped row is wider than the screen, and focusing the terminal then scrolls the
+         whole tab sideways under the quick keys (SYR-WKJM6). -->
+    @if (phone()) {
+      <div class="flex flex-wrap items-center gap-1 px-2 py-1 shrink-0 bg-[var(--sy-bg-chrome)] border-t border-[var(--sy-hairline)]" data-testid="session-actions">
+        <ng-container [ngTemplateOutlet]="actions" />
+      </div>
+    }
   `,
 })
 export class SessionTabComponent {
@@ -115,6 +129,7 @@ export class SessionTabComponent {
   readonly hasControl = computed(() => this.takeControl.has(this.item().id));
   readonly pinned = computed(() => this.wall.isPinned(this.item().id));
   readonly copiedLink = signal(false);
+  readonly phone = phoneSignal();
 
   async copyLink(sid: string): Promise<void> {
     try {

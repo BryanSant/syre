@@ -33,7 +33,7 @@ let nextPickerId = 0;
             [placeholder]="placeholder()"
             autocomplete="off"
             spellcheck="false"
-            class="w-full rounded-md border border-[#2c2e36] bg-[#111214] px-2.5 py-2 font-mono-ide text-[12px] text-[#ececed] placeholder-[#5e6068] focus:border-[#4a668a] focus:outline-none"
+            class="w-full rounded-md border border-[#2c2e36] bg-[#111214] px-2.5 py-2 font-mono-ide fs-12 text-[#ececed] placeholder-[#5e6068] focus:border-[#4a668a] focus:outline-none"
           />
         </div>
 
@@ -57,7 +57,7 @@ let nextPickerId = 0;
           (mousedown)="$event.preventDefault()"
         >
           @if (loadingSuggestions() && suggestions().length === 0) {
-            <div class="px-3 py-2 text-[11px] text-[#8a8c94]">Searching remote host...</div>
+            <div class="px-3 py-2 fs-11 text-[#8a8c94]">Searching remote host...</div>
           } @else {
             <div class="max-h-48 overflow-y-auto py-1" role="listbox" [id]="listboxId" aria-label="Matching folders">
               @for (entry of suggestions(); track entry.path; let i = $index) {
@@ -69,7 +69,7 @@ let nextPickerId = 0;
                   [attr.aria-selected]="activeIdx() === i"
                   (mouseenter)="activeIdx.set(i)"
                   (click)="pickSuggestion(entry)"
-                  class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[12px] transition cursor-pointer"
+                  class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left fs-12 transition cursor-pointer"
                   [class.bg-[#272a33]]="activeIdx() === i"
                   [class.text-[#f4f4f5]]="activeIdx() === i"
                   [class.text-[#c8cad0]]="activeIdx() !== i"
@@ -79,7 +79,7 @@ let nextPickerId = 0;
                     <span class="font-mono-ide truncate">{{ entry.path }}</span>
                   </div>
                   @if (entry.is_git_repo) {
-                    <span class="rounded bg-[#69b879]/15 px-1.5 py-0.5 text-[9px] font-mono-ide text-[#8cd49b] shrink-0">git</span>
+                    <span class="rounded bg-[#69b879]/15 px-1.5 py-0.5 fs-9 font-mono-ide text-[#8cd49b] shrink-0">git</span>
                   }
                 </button>
               }
@@ -103,7 +103,7 @@ let nextPickerId = 0;
                   ..
                 </button>
               }
-              <span class="font-mono-ide text-[11px] text-[#b4b6be] truncate" [syTooltip]="browseCurrentDir()">
+              <span class="font-mono-ide fs-11 text-[#b4b6be] truncate" [syTooltip]="browseCurrentDir()">
                 {{ browseCurrentDir() || value() || '~' }}
               </span>
             </div>
@@ -111,7 +111,7 @@ let nextPickerId = 0;
               <button
                 type="button"
                 (click)="selectCurrentBrowseDir()"
-                class="rounded bg-[#262933] hover:bg-[#313542] px-2 py-0.5 text-[10px] font-medium text-[#ececed] transition cursor-pointer"
+                class="rounded bg-[#262933] hover:bg-[#313542] px-2 py-0.5 fs-10 font-medium text-[#ececed] transition cursor-pointer"
               >
                 Use folder
               </button>
@@ -127,11 +127,11 @@ let nextPickerId = 0;
           </div>
 
           @if (browseError()) {
-            <div class="px-3 py-2.5 text-[11px] text-[#f09595]">{{ browseError() }}</div>
+            <div class="px-3 py-2.5 fs-11 text-[#f09595]">{{ browseError() }}</div>
           } @else if (loadingBrowse()) {
-            <div class="px-3 py-3 text-[11px] text-[#8a8c94]">Listing remote directories...</div>
+            <div class="px-3 py-3 fs-11 text-[#8a8c94]">Listing remote directories...</div>
           } @else if (browseEntries().length === 0) {
-            <div class="px-3 py-3 text-[11px] text-[#86888f]">No subdirectories here.</div>
+            <div class="px-3 py-3 fs-11 text-[#86888f]">No subdirectories here.</div>
           } @else {
             <div class="max-h-44 overflow-y-auto py-1">
               @for (entry of browseEntries(); track entry.path) {
@@ -147,9 +147,9 @@ let nextPickerId = 0;
                       [class.text-[#69b879]]="entry.is_git_repo"
                       [class.text-[#8a8c94]]="!entry.is_git_repo"
                     />
-                    <span class="font-mono-ide text-[11px] text-[#d4d4d8] group-hover:text-[#f4f4f5] truncate">{{ entry.name }}</span>
+                    <span class="font-mono-ide fs-11 text-[#d4d4d8] group-hover:text-[#f4f4f5] truncate">{{ entry.name }}</span>
                     @if (entry.is_git_repo) {
-                      <span class="rounded bg-[#69b879]/15 px-1 py-0.5 text-[9px] font-mono-ide text-[#8cd49b] shrink-0">git</span>
+                      <span class="rounded bg-[#69b879]/15 px-1 py-0.5 fs-9 font-mono-ide text-[#8cd49b] shrink-0">git</span>
                     }
                   </button>
                   <button

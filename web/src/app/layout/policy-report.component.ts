@@ -30,15 +30,15 @@ export function ruleLabel(rule: string): string {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 text-[12px]" data-testid="policy-report" aria-labelledby="sy-policy-report-title">
-      <div id="sy-policy-report-title" class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Policy report · last 7 days</div>
+    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 fs-12" data-testid="policy-report" aria-labelledby="sy-policy-report-title">
+      <div id="sy-policy-report-title" class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Policy report · last 7 days</div>
       @if (error()) {
-        <p class="m-0 text-[11.5px] text-[#f0a3a3]" role="alert">{{ error() }}</p>
+        <p class="m-0 fs-11.5 text-[#f0a3a3]" role="alert">{{ error() }}</p>
       } @else if (report(); as r) {
-        <p class="m-0 text-[11.5px] text-[#a1a3ab]" data-testid="policy-report-summary">{{ summary() }}</p>
+        <p class="m-0 fs-11.5 text-[#a1a3ab]" data-testid="policy-report-summary">{{ summary() }}</p>
         @if (rows().length) {
-          <table class="w-full text-left text-[11.5px]" data-testid="policy-report-rows">
-            <thead class="text-[10.5px] uppercase tracking-wider text-[#8e9098]">
+          <table class="w-full text-left fs-11.5" data-testid="policy-report-rows">
+            <thead class="fs-10.5 uppercase tracking-wider text-[#8e9098]">
               <tr><th class="py-1 font-medium">Machine</th><th class="py-1 font-medium">Rule</th><th class="py-1 font-medium text-right">Blocked</th><th class="py-1 font-medium">Overrides</th></tr>
             </thead>
             <tbody>
@@ -55,10 +55,10 @@ export function ruleLabel(rule: string): string {
         }
         @if (overrides().length) {
           <details class="rounded-[var(--sy-radius-md)] bg-black/20" data-testid="policy-report-overrides">
-            <summary class="cursor-pointer list-none px-3 py-2 text-[11.5px] text-[#a1a3ab]">Override requests ({{ overrides().length }})</summary>
+            <summary class="cursor-pointer list-none px-3 py-2 fs-11.5 text-[#a1a3ab]">Override requests ({{ overrides().length }})</summary>
             <ul class="m-0 list-none space-y-1.5 px-3 pb-3">
               @for (o of overrides(); track o.id) {
-                <li class="text-[11.5px] text-[#d4d4d8]">
+                <li class="fs-11.5 text-[#d4d4d8]">
                   <span class="font-mono-ide text-[#8e9098]">{{ o.sid }}</span> {{ o.status }}{{ o.use_count ? ', used ' + o.use_count + '×' : '' }}:
                   <span class="text-[#a1a3ab]">{{ o.reason }}</span>
                 </li>
@@ -67,7 +67,7 @@ export function ruleLabel(rule: string): string {
           </details>
         }
       } @else {
-        <p class="m-0 text-[11.5px] text-[#8e9098]">Loading…</p>
+        <p class="m-0 fs-11.5 text-[#8e9098]">Loading…</p>
       }
     </section>
   `,

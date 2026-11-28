@@ -69,7 +69,7 @@ export const COMMANDER = 'commander';
                   [attr.aria-selected]="activeId() === t.id"
                   [attr.aria-controls]="'sy-cpanel-' + t.id"
                   [tabindex]="activeId() === t.id ? 0 : -1"
-                  [class.pr-8]="t.id !== commander"
+                  [class.sy-command-tab-closable]="t.id !== commander"
                   (click)="select(t.id)"
                 >
                   <app-icon [name]="t.icon" [size]="13" />
@@ -86,7 +86,7 @@ export const COMMANDER = 'commander';
             @if (t.id !== commander) {
               <button
                 type="button"
-                class="sy-icon-btn sy-icon-btn-sm row-start-1 self-center justify-self-end mr-1 !w-6 !h-6"
+                class="sy-icon-btn sy-tab-close row-start-1 self-center justify-self-end mr-1"
                 [style.grid-column]="i + 1"
                 tabindex="-1"
                 [attr.aria-label]="'Close ' + t.label"
@@ -132,11 +132,11 @@ export const COMMANDER = 'commander';
               <sy-session-tab [item]="it" />
             </div>
           } @else if (loadingSid()) {
-            <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[13px] text-[var(--sy-text-secondary)]" role="status" data-testid="command-loading-sid">
+            <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-loading-sid">
               <span>Loading session {{ loadingSid() }}…</span>
             </div>
           } @else if (missingSid()) {
-            <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-[13px] text-[var(--sy-text-secondary)]" role="status" data-testid="command-not-found">
+            <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-not-found">
               <span>No session {{ missingSid() }} here (it may have been removed).</span>
               <button type="button" class="sy-btn sy-btn-soft" (click)="select(commander)">Back to the commander</button>
             </div>
@@ -151,8 +151,8 @@ export const COMMANDER = 'commander';
     <sy-fleet-strip />
     @if (confirmClose(); as c) {
       <app-modal-dialog labelledBy="close-terminal-title" describedBy="close-terminal-text" panelClass="w-full max-w-sm rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 space-y-3" (close)="confirmClose.set(null)">
-        <h3 id="close-terminal-title" class="m-0 text-[14px] font-semibold text-[var(--sy-text)]">Terminate this shell?</h3>
-        <p id="close-terminal-text" class="m-0 text-[12.5px] text-[var(--sy-text-secondary)]" data-testid="close-terminal-command"><code class="font-mono-ide text-[var(--sy-text)]">{{ c.command }}</code> is still running. Closing the terminal stops it and its shell.</p>
+        <h3 id="close-terminal-title" class="m-0 fs-14 font-semibold text-[var(--sy-text)]">Terminate this shell?</h3>
+        <p id="close-terminal-text" class="m-0 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="close-terminal-command"><code class="font-mono-ide text-[var(--sy-text)]">{{ c.command }}</code> is still running. Closing the terminal stops it and its shell.</p>
         <div class="flex justify-end gap-2">
           <button type="button" class="sy-btn sy-btn-sm" data-testid="close-terminal-cancel" (click)="confirmClose.set(null)">Cancel</button>
           <button type="button" class="sy-btn sy-btn-sm sy-btn-danger" data-testid="close-terminal-confirm" (click)="terminate(c.id)">Terminate</button>
@@ -165,16 +165,25 @@ export const COMMANDER = 'commander';
       display: flex;
       align-items: center;
       gap: 6px;
-      height: 34px;
+      height: max(34px, var(--sy-hit));
       padding: 0 12px;
       border: 0;
       border-radius: var(--sy-radius-md) var(--sy-radius-md) 0 0;
       background: transparent;
       color: var(--sy-text-secondary);
-      font-size: 12.5px;
+      font-size: calc(var(--sy-fs) * 12.5);
       font-weight: 500;
       white-space: nowrap;
       cursor: pointer;
+    }
+    /* Room on the right for the close button that sits over it (a sibling: see above). */
+    .sy-command-tab.sy-command-tab-closable {
+      padding-right: max(2rem, calc(var(--sy-hit) + 0.25rem));
+    }
+    .sy-tab-close.sy-icon-btn {
+      width: max(1.5rem, var(--sy-hit));
+      height: max(1.5rem, var(--sy-hit));
+      border-radius: var(--sy-radius-sm);
     }
     .sy-command-tab:hover {
       color: var(--sy-text);

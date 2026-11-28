@@ -35,24 +35,24 @@ export interface MarkdownBlock {
       }
     </ng-template>
 
-    <div class="space-y-2.5 text-[13px] text-[#e4e4e7] leading-relaxed break-words">
+    <div class="space-y-2.5 fs-13 text-[#e4e4e7] leading-relaxed break-words">
       @for (block of blocks(); track block.id) {
         @switch (block.kind) {
           @case ('h1') {
-            <h1 class="text-[16px] font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'text-[12px]' }" /></h1>
+            <h1 class="fs-16 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'fs-12' }" /></h1>
           }
           @case ('h2') {
-            <h2 class="text-[14.5px] font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'text-[12px]' }" /></h2>
+            <h2 class="fs-14.5 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'fs-12' }" /></h2>
           }
           @case ('h3') {
-            <h3 class="text-[13.5px] font-semibold text-[#ececed] pt-0.5"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'text-[12px]' }" /></h3>
+            <h3 class="fs-13.5 font-semibold text-[#ececed] pt-0.5"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'fs-12' }" /></h3>
           }
           @case ('hr') {
             <hr class="border-[#26282f] my-1" />
           }
           @case ('code') {
             <div class="rounded-lg border border-[#282a32] bg-[#101114] overflow-hidden">
-              <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#22242b] bg-[#15161a] text-[10.5px] text-[#8a8c94]">
+              <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#22242b] bg-[#15161a] fs-10.5 text-[#8a8c94]">
                 <span class="font-mono-ide">{{ block.lang || 'code' }}</span>
                 <button
                   type="button"
@@ -64,25 +64,25 @@ export interface MarkdownBlock {
                   <span>{{ copiedBlockId() === block.id ? 'Copied' : 'Copy' }}</span>
                 </button>
               </div>
-              <pre class="overflow-x-auto p-3 font-mono-ide text-[11.5px] text-[#d4d4d8] leading-relaxed"><code>{{ block.raw }}</code></pre>
+              <pre class="overflow-x-auto p-3 font-mono-ide fs-11.5 text-[#d4d4d8] leading-relaxed"><code>{{ block.raw }}</code></pre>
             </div>
           }
           @case ('ul') {
             <ul class="list-disc pl-5 space-y-1">
               @for (item of block.items ?? []; track $index) {
-                <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item, codeSize: 'text-[11.5px]' }" /></li>
+                <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item, codeSize: 'fs-11.5' }" /></li>
               }
             </ul>
           }
           @case ('ol') {
             <ol class="list-decimal pl-5 space-y-1">
               @for (item of block.items ?? []; track $index) {
-                <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item, codeSize: 'text-[11.5px]' }" /></li>
+                <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item, codeSize: 'fs-11.5' }" /></li>
               }
             </ol>
           }
           @default {
-            <p class="whitespace-pre-wrap"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'text-[11.5px]' }" /></p>
+            <p class="whitespace-pre-wrap"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'fs-11.5' }" /></p>
           }
         }
       }

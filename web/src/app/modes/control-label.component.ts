@@ -39,7 +39,7 @@ const DESCRIPTIONS: Record<ControlLabel, string> = {
       padding: 0 6px;
       border-radius: 4px;
       font-family: 'JetBrainsMono Nerd Font Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 9.5px;
+      font-size: calc(var(--sy-fs) * 9.5);
       font-weight: 500;
       letter-spacing: 0.02em;
       color: var(--sy-text-secondary);

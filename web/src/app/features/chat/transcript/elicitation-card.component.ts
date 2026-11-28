@@ -33,7 +33,7 @@ export interface ElicitationAnswer {
         <sy-question-card [question]="q" [compact]="true" />
       </div>
     } @else if (item().state === 'resolved' || item().state === 'expired') {
-      <div class="flex items-center gap-2 px-1 text-[11.5px] text-[var(--sy-text-muted)]" [attr.data-elicitation-state]="item().state">
+      <div class="flex items-center gap-2 px-1 fs-11.5 text-[var(--sy-text-muted)]" [attr.data-elicitation-state]="item().state">
         <app-icon [name]="icon()" [size]="12" />
         <span class="truncate">{{ el.title }}</span>
         <span>·</span>
@@ -49,10 +49,10 @@ export interface ElicitationAnswer {
         <div class="flex items-start gap-2.5">
           <span class="mt-0.5 text-[var(--sy-amber)] shrink-0"><app-icon [name]="icon()" [size]="15" /></span>
           <div class="flex-1 min-w-0">
-            <div class="text-[10.5px] font-semibold uppercase tracking-wide text-[#e9bd76]">{{ kicker() }}</div>
-            <h2 [id]="titleId" class="text-[13px] font-semibold text-[var(--sy-text)] leading-snug">{{ headline() }}</h2>
+            <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">{{ kicker() }}</div>
+            <h2 [id]="titleId" class="fs-13 font-semibold text-[var(--sy-text)] leading-snug">{{ headline() }}</h2>
             @if (el.detail) {
-              <div class="mt-1 text-[12px] text-[var(--sy-text-secondary)]">
+              <div class="mt-1 fs-12 text-[var(--sy-text-secondary)]">
                 <app-markdown-view [content]="el.detail" />
               </div>
             }
@@ -93,7 +93,7 @@ export interface ElicitationAnswer {
               [id]="textId"
               type="text"
               data-testid="elicitation-text"
-              class="flex-1 min-w-0 h-8 rounded-[var(--sy-radius-md)] bg-black/30 px-3 text-[12.5px] text-[var(--sy-text)] placeholder-[#8a8c94] outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+              class="flex-1 min-w-0 h-8 rounded-[var(--sy-radius-md)] bg-black/30 px-3 fs-12.5 text-[var(--sy-text)] placeholder-[#8a8c94] outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
               placeholder="Type an answer…"
               [value]="text()"
               (input)="text.set($any($event.target).value)"
@@ -104,7 +104,7 @@ export interface ElicitationAnswer {
         }
 
         @if (item().state === 'answering') {
-          <div class="flex items-center gap-2 text-[11.5px] text-[var(--sy-text-secondary)]" role="status">
+          <div class="flex items-center gap-2 fs-11.5 text-[var(--sy-text-secondary)]" role="status">
             <span class="sy-spinner" style="width: 10px; height: 10px"></span>
             Sending "{{ item().answer }}"…
           </div>

@@ -65,7 +65,7 @@ function capitalize(s: string): string {
             @if (health() === 'exhausted') {
               <span class="text-[#f3a5a5] font-medium">Out</span>
             } @else if (health() === 'warning') {
-              <span class="font-mono-ide text-[11px]">{{ percent() }}%</span>
+              <span class="font-mono-ide fs-11">{{ percent() }}%</span>
             }
           }
         } @else {
@@ -76,7 +76,7 @@ function capitalize(s: string): string {
       </button>
 
       @if (accounts().length === 0) {
-        <div class="px-3 py-3 text-[12px] text-[var(--sy-text-muted)]">
+        <div class="px-3 py-3 fs-12 text-[var(--sy-text-muted)]">
           No agent accounts reported by this machine yet. Install and sign in to an agent CLI, then refresh.
         </div>
       }
@@ -96,7 +96,7 @@ function capitalize(s: string): string {
             <span class="sy-menu-label flex items-center gap-1.5">
               <span class="truncate">{{ a.label }}</span>
               @if (a.plan) {
-                <span class="text-[10.5px] font-normal text-[var(--sy-text-muted)]">{{ a.plan }}</span>
+                <span class="fs-10.5 font-normal text-[var(--sy-text-muted)]">{{ a.plan }}</span>
               }
             </span>
             <span

@@ -13,11 +13,11 @@ import { ApiClientService } from '../core/services/api-client.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3" data-testid="security-machine-credentials">
-      <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Security</div>
+      <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Security</div>
       <div class="flex items-start justify-between gap-3">
         <div>
-          <div class="text-[12.5px] text-[#e4e4e7]">Rotate machine credentials</div>
-          <p class="text-[11.5px] text-[#8e9098] leading-relaxed mt-0.5">
+          <div class="fs-12.5 text-[#e4e4e7]">Rotate machine credentials</div>
+          <p class="fs-11.5 text-[#8e9098] leading-relaxed mt-0.5">
             Machines that joined with a code are disconnected and need a new code. Machines the hub installs itself are
             not affected.
           </p>
@@ -30,12 +30,12 @@ import { ApiClientService } from '../core/services/api-client.service';
       </div>
       @if (confirming()) {
         <div class="rounded-md bg-[#e05d5d]/10 p-2.5 space-y-2" role="alertdialog" aria-label="Confirm rotating machine credentials">
-          <p class="text-[11.5px] text-[#e6b8b8]">Disconnect every machine that joined with a code until it joins again?</p>
+          <p class="fs-11.5 text-[#e6b8b8]">Disconnect every machine that joined with a code until it joins again?</p>
           <div class="flex justify-end gap-2">
             <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="confirming.set(false)" [disabled]="busy()">Cancel</button>
             <button
               type="button"
-              class="rounded-md bg-[#c94a4a] hover:bg-[#d85555] disabled:opacity-50 px-3 py-1 text-[11px] font-medium text-white cursor-pointer"
+              class="rounded-md bg-[#c94a4a] hover:bg-[#d85555] disabled:opacity-50 px-3 py-1 fs-11 font-medium text-white cursor-pointer"
               (click)="rotate()"
               [disabled]="busy()"
               data-testid="confirm-rotate-machine-credentials"
@@ -46,10 +46,10 @@ import { ApiClientService } from '../core/services/api-client.service';
         </div>
       }
       @if (error()) {
-        <div role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[11.5px] text-[#f09595]">{{ error() }}</div>
+        <div role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 fs-11.5 text-[#f09595]">{{ error() }}</div>
       }
       @if (result(); as r) {
-        <div class="space-y-1.5 text-[11.5px]" role="status" data-testid="rotation-result">
+        <div class="space-y-1.5 fs-11.5" role="status" data-testid="rotation-result">
           @if (r.results.length === 0) {
             <div class="text-[#8fd49d]">No machines joined with a code; nothing to rotate.</div>
           } @else {

@@ -48,7 +48,7 @@ export interface MachinesDialogState {
           @if (mode() === 'add') {
             <button
               type="button"
-              class="text-[11.5px] text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] inline-flex items-center gap-1 mb-1"
+              class="fs-11.5 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] inline-flex items-center gap-1 mb-1"
               data-testid="machines-back"
               (click)="toBrowse()"
             >
@@ -57,13 +57,13 @@ export interface MachinesDialogState {
           }
           <h3
             id="machines-title"
-            class="text-[15px] font-semibold text-[var(--sy-text)]"
+            class="fs-15 font-semibold text-[var(--sy-text)]"
             [class.sy-sr-only]="mode() === 'add'"
           >
             {{ title() }}
           </h3>
           @if (mode() === 'select') {
-            <p class="m-0 mt-1 text-[12px] text-[var(--sy-text-muted)]">
+            <p class="m-0 mt-1 fs-12 text-[var(--sy-text-muted)]">
               {{
                 state().onApply
                   ? 'Choose where this chat may send work.'
@@ -98,7 +98,7 @@ export interface MachinesDialogState {
             type="button"
             (click)="close()"
             aria-label="Esc: close dialog"
-            class="text-[11px] text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] pl-2"
+            class="fs-11 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] pl-2"
           >
             Esc
           </button>
@@ -185,13 +185,13 @@ export interface MachinesDialogState {
           >
             <h4
               id="machines-groups-title"
-              class="m-0 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]"
+              class="m-0 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]"
             >
               Groups
             </h4>
             @for (g of fleet.machineGroups(); track g.id) {
               <div
-                class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-1.5 text-[12px]"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-1.5 fs-12"
                 [attr.data-group]="g.name"
               >
                 <span class="min-w-0">
@@ -219,7 +219,7 @@ export interface MachinesDialogState {
                 </span>
               </div>
             } @empty {
-              <p class="m-0 text-[12px] text-[var(--sy-text-muted)]">
+              <p class="m-0 fs-12 text-[var(--sy-text-muted)]">
                 No groups yet. New group saves a set of machines to choose in a Commander chat.
               </p>
             }
@@ -227,7 +227,7 @@ export interface MachinesDialogState {
         }
       }
       @if (error()) {
-        <p role="alert" class="m-0 text-[12px] text-[#f09595]" data-testid="machines-error">
+        <p role="alert" class="m-0 fs-12 text-[#f09595]" data-testid="machines-error">
           {{ error() }}
         </p>
       }

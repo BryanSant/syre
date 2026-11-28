@@ -18,7 +18,7 @@ import { SPINNER_LABEL_COLORS } from '../shared/spinner-logic';
     @if (sp(); as s) {
       <sy-spinner [state]="s.state" [machines]="s.machines" [coarse]="s.coarse" [tps]="s.tps" [size]="size()" [detail]="s.detail ?? null" />
       @if (!wordless()) {
-        <span class="truncate text-[11.5px]" [style.color]="color()" data-testid="activity-word">{{ s.word }}</span>
+        <span class="truncate fs-11.5" [style.color]="color()" data-testid="activity-word">{{ s.word }}</span>
       }
     }
   `,

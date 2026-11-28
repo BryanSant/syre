@@ -65,7 +65,7 @@ const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemradio"],[role="menuitemc
         [attr.aria-label]="label()"
         [attr.aria-orientation]="role() === 'menu' ? 'vertical' : null"
         tabindex="-1"
-        class="sy-menu absolute z-50 outline-none"
+        class="sy-menu sy-popover-panel absolute z-50 outline-none"
         [class]="panelClass()"
         [class.bottom-full]="placement().startsWith('top')"
         [class.mb-2]="placement().startsWith('top')"

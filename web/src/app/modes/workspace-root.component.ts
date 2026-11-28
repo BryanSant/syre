@@ -92,7 +92,7 @@ import { machineContext, repoContext } from './session-entry';
     @if (ui.auditOpen()) {
       <app-modal-dialog label="Audit log" panelClass="w-full max-w-3xl h-[min(760px,88vh)] flex flex-col rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] overflow-hidden" (close)="ui.auditOpen.set(false)">
         <div class="flex items-center gap-2 px-4 h-12 shrink-0 border-b border-[var(--sy-hairline)]">
-          <h2 class="m-0 flex-1 text-[14px] font-semibold">Audit log</h2>
+          <h2 class="m-0 flex-1 fs-14 font-semibold">Audit log</h2>
           <button type="button" class="sy-icon-btn" aria-label="Close" (click)="ui.auditOpen.set(false)"><app-icon name="close" [size]="15" /></button>
         </div>
         <app-audit-log class="flex-1 min-h-0" />

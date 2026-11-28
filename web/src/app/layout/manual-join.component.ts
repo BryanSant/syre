@@ -35,14 +35,14 @@ export function expiresIn(expiresAt: string, now: number): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, IconComponent],
   template: `
-    <div class="space-y-3 text-[12px]" data-testid="manual-join">
-      <p class="text-[11.5px] text-[#8e9098] leading-relaxed">
+    <div class="space-y-3 fs-12" data-testid="manual-join">
+      <p class="fs-11.5 text-[#8e9098] leading-relaxed">
         For containers, Windows, or machines the hub cannot reach over ssh. Run this on the machine; the code works
         once, for 15 minutes. It installs <code class="font-mono-ide text-[#b4b6be]">syred</code> to start at login
         (add <code class="font-mono-ide text-[#b4b6be]">--foreground</code> to run it in that terminal only).
       </p>
 
-      <div class="flex items-center gap-3 text-[11px]">
+      <div class="flex items-center gap-3 fs-11">
         <label class="inline-flex items-center gap-1.5 text-[#b4b6be] cursor-pointer">
           <input type="checkbox" [ngModel]="sandbox()" (ngModelChange)="sandbox.set($event)" class="accent-[#4a668a]" />
           <span>Opt-in sandboxed mode</span>
@@ -54,12 +54,12 @@ export function expiresIn(expiresAt: string, now: number): string {
       </div>
 
       @if (error()) {
-        <div role="alert" class="rounded-lg bg-[#e05d5d]/10 px-3 py-2.5 text-[11.5px] text-[#f09595] break-words">{{ error() }}</div>
+        <div role="alert" class="rounded-lg bg-[#e05d5d]/10 px-3 py-2.5 fs-11.5 text-[#f09595] break-words">{{ error() }}</div>
       }
 
       @if (code(); as jc) {
         <div class="rounded-lg bg-[#111214] p-3 space-y-2">
-          <div class="flex items-center justify-between text-[11px] text-[#8a8c94]">
+          <div class="flex items-center justify-between fs-11 text-[#8a8c94]">
             <span>
               Join command ·
               @if (status() === 'expired') {
@@ -81,7 +81,7 @@ export function expiresIn(expiresAt: string, now: number): string {
             </button>
           </div>
           <pre
-            class="font-mono-ide text-[11.5px] text-[#e4e4e7] whitespace-pre-wrap break-all"
+            class="font-mono-ide fs-11.5 text-[#e4e4e7] whitespace-pre-wrap break-all"
             [class.opacity-50]="status() !== 'pending'"
             data-testid="join-command"
           >{{ command() }}</pre>
@@ -91,23 +91,23 @@ export function expiresIn(expiresAt: string, now: number): string {
           <div class="flex items-center justify-between gap-3 rounded-lg bg-[#141518] px-3 py-2.5" data-testid="joined-machine">
             <div class="flex items-center gap-2 min-w-0">
               <app-icon name="server" [size]="14" class="text-[#8a8c94]" />
-              <span class="text-[12.5px] font-medium text-[#e4e4e7] truncate">{{ m.name }}</span>
-              <span class="font-mono-ide text-[11px] text-[#86888f]">{{ m.sid }}</span>
+              <span class="fs-12.5 font-medium text-[#e4e4e7] truncate">{{ m.name }}</span>
+              <span class="font-mono-ide fs-11 text-[#86888f]">{{ m.sid }}</span>
             </div>
             @if (m.online) {
-              <span class="inline-flex items-center gap-1.5 text-[11px] text-[#8fd49d]" data-testid="joined-state">
+              <span class="inline-flex items-center gap-1.5 fs-11 text-[#8fd49d]" data-testid="joined-state">
                 <app-icon name="check-circle" [size]="13" />
                 <span>Online</span>
               </span>
             } @else {
-              <span class="inline-flex items-center gap-1.5 text-[11px] text-[#c8cad0]" data-testid="joined-state">
+              <span class="inline-flex items-center gap-1.5 fs-11 text-[#c8cad0]" data-testid="joined-state">
                 <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin"></span>
                 <span>Joined · connecting...</span>
               </span>
             }
           </div>
         } @else if (status() === 'pending') {
-          <div class="flex items-center gap-2 text-[11.5px] text-[#86888f]">
+          <div class="flex items-center gap-2 fs-11.5 text-[#86888f]">
             <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin"></span>
             <span>Waiting for the machine to join...</span>
           </div>
@@ -119,7 +119,7 @@ export function expiresIn(expiresAt: string, now: number): string {
           </button>
         }
       } @else if (busy()) {
-        <div class="rounded-lg bg-[#151619] px-3 py-3 text-[12px] text-[#86888f]">Creating a join code...</div>
+        <div class="rounded-lg bg-[#151619] px-3 py-3 fs-12 text-[#86888f]">Creating a join code...</div>
       }
     </div>
   `,

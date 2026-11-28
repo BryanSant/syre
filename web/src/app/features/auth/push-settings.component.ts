@@ -22,7 +22,7 @@ const CATEGORIES: { id: Category; label: string }[] = [
       aria-labelledby="push-heading"
       data-testid="push-settings"
     >
-      <h3 id="push-heading" class="m-0 text-[12.5px] font-semibold text-[var(--sy-text)]">
+      <h3 id="push-heading" class="m-0 fs-12.5 font-semibold text-[var(--sy-text)]">
         Notifications on this device
       </h3>
       @if (!push.supported()) {

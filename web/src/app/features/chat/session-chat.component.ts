@@ -47,7 +47,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
             [id]="inputId"
             rows="1"
             data-testid="session-reply"
-            class="flex-1 resize-none bg-transparent text-[13px] leading-relaxed text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none max-h-32"
+            class="flex-1 resize-none bg-transparent fs-13 leading-relaxed text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none max-h-32"
             [placeholder]="placeholder()"
             [disabled]="blocked()"
             [value]="draft()"
@@ -59,16 +59,16 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
               <app-icon name="stop" [size]="11" />
             </button>
           }
-          <button type="submit" class="sy-send-btn !h-7 !w-7" aria-label="Send reply" [disabled]="!draft().trim() || blocked()">
+          <button type="submit" class="sy-send-btn !h-[max(1.75rem,var(--sy-hit))] !w-[max(1.75rem,var(--sy-hit))]" aria-label="Send reply" [disabled]="!draft().trim() || blocked()">
             <app-icon name="send-up" [size]="13" />
           </button>
         </div>
         @if (error()) {
-          <p role="alert" class="mt-1 text-[11.5px] text-[#f3a5a5]">{{ error() }}</p>
+          <p role="alert" class="mt-1 fs-11.5 text-[#f3a5a5]">{{ error() }}</p>
         }
       </form>
     } @else {
-      <p class="p-4 text-[12.5px] text-[var(--sy-text-muted)]">This chat no longer exists.</p>
+      <p class="p-4 fs-12.5 text-[var(--sy-text-muted)]">This chat no longer exists.</p>
     }
   `,
 })

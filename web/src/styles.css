@@ -68,6 +68,36 @@
   --sy-dur-fast: 120ms;
   --sy-dur-base: 160ms;
   --sy-dur-slow: 220ms;
+
+  /* Sizing. Text, icons and controls are written at their desktop size and scale with
+     these tokens on touch screens and phones (below), so components need no per-device
+     overrides. --sy-fs is one desktop pixel of type: `fs-12` is 12 × --sy-fs, and an
+     <app-icon [size]="14"> is 14 × --sy-fs. */
+  --sy-fs: 1px;
+  /* Control heights: buttons and chips, small buttons, the round send button. */
+  --sy-ctl: 30px;
+  --sy-ctl-sm: 26px;
+  --sy-ctl-send: 32px;
+  /* The smallest hit area a control may have (0: no floor on desktop). */
+  --sy-hit: 0px;
+}
+
+/* Touch screens and phone widths: 13px type becomes 16px (iOS doesn't zoom into a 16px
+   field), icons grow with it, and every control is at least 44x44 (Apple HIG). Rem-based
+   spacing follows the root size. */
+@media (pointer: coarse), (max-width: 767px) {
+  :root {
+    --sy-fs: calc(16px / 13);
+    --sy-ctl: 44px;
+    --sy-ctl-sm: 44px;
+    --sy-ctl-send: 44px;
+    --sy-hit: 44px;
+  }
+}
+
+/* Font size in desktop pixels that scales on touch screens: fs-12, fs-11.5. */
+@utility fs-* {
+  font-size: calc(var(--sy-fs) * --value(number));
 }
 
 html, body {
@@ -77,7 +107,7 @@ html, body {
   background-color: var(--sy-bg-canvas);
   color: var(--sy-text);
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  font-size: 13px;
+  font-size: calc(var(--sy-fs) * 13);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -231,7 +261,7 @@ dialog.sy-dialog::backdrop {
   background: #22242a;
   color: #b4b6be;
   font-family: "JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
+  font-size: calc(var(--sy-fs) * 10);
   line-height: 1.4;
 }
 
@@ -242,6 +272,12 @@ dialog.sy-dialog::backdrop {
     display: inline-flex;
     flex-shrink: 0;
     vertical-align: -0.125em;
+  }
+  /* An icon's [size] is in desktop pixels; it scales with the text on touch screens.
+     (--sy-icon is set by app-icon from its size input.) */
+  app-icon > svg {
+    width: calc(var(--sy-fs) * var(--sy-icon, 14));
+    height: calc(var(--sy-fs) * var(--sy-icon, 14));
   }
 }
 
@@ -271,32 +307,32 @@ dialog.sy-dialog::backdrop {
   -webkit-tap-highlight-color: transparent;
 }
 .sy-btn {
-  height: 30px;
+  height: var(--sy-ctl);
   padding: 0 12px;
   border-radius: var(--sy-radius-md);
-  font-size: 12px;
+  font-size: calc(var(--sy-fs) * 12);
 }
 .sy-btn-sm {
-  height: 26px;
+  height: var(--sy-ctl-sm);
   padding: 0 9px;
-  font-size: 11.5px;
+  font-size: calc(var(--sy-fs) * 11.5);
 }
 .sy-icon-btn {
-  width: 30px;
-  height: 30px;
+  width: var(--sy-ctl);
+  height: var(--sy-ctl);
   border-radius: var(--sy-radius-md);
   flex-shrink: 0;
 }
 .sy-icon-btn.sy-icon-btn-sm {
-  width: 26px;
-  height: 26px;
+  width: var(--sy-ctl-sm);
+  height: var(--sy-ctl-sm);
   border-radius: var(--sy-radius-sm);
 }
 .sy-chip {
-  height: 30px;
+  height: var(--sy-ctl);
   padding: 0 8px 0 9px;
   border-radius: var(--sy-radius-pill);
-  font-size: 12px;
+  font-size: calc(var(--sy-fs) * 12);
 }
 .sy-btn:hover:not(:disabled),
 .sy-icon-btn:hover:not(:disabled),
@@ -328,6 +364,21 @@ dialog.sy-dialog::backdrop {
 .sy-focusable:focus-visible {
   outline: none;
   box-shadow: var(--sy-focus-ring);
+}
+/* The hit-area floor on touch screens: buttons, chips, fields and menu items, plus any
+   other control marked .sy-hit. Only inside the query, so desktop keeps the flex items'
+   automatic minimum size. Utilities (h-*, min-w-*) still override per use. */
+@media (pointer: coarse), (max-width: 767px) {
+  .sy-btn,
+  .sy-chip,
+  .sy-hit {
+    min-width: var(--sy-hit);
+  }
+  .sy-field,
+  .sy-menu-item,
+  .sy-hit {
+    min-height: var(--sy-hit);
+  }
 }
 /* Quiet filled button for secondary actions inside cards. */
 .sy-btn-soft {
@@ -370,8 +421,8 @@ dialog.sy-dialog::backdrop {
 }
 /* Round send button (light circle, dark arrow). */
 .sy-send-btn {
-  width: 32px;
-  height: 32px;
+  width: var(--sy-ctl-send);
+  height: var(--sy-ctl-send);
   border-radius: var(--sy-radius-pill);
   border: 0;
   background: #e6e6e8;
@@ -404,7 +455,7 @@ dialog.sy-dialog::backdrop {
   background: rgba(255, 255, 255, 0.045);
   color: var(--sy-text);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(var(--sy-fs) * 12);
   line-height: 1.35;
   padding: 8px 11px;
   transition: background-color var(--sy-dur-fast) var(--sy-ease-out), box-shadow var(--sy-dur-fast) var(--sy-ease-out);
@@ -426,7 +477,7 @@ dialog.sy-dialog::backdrop {
 }
 .sy-field-sm {
   padding: 6px 10px;
-  font-size: 11.5px;
+  font-size: calc(var(--sy-fs) * 11.5);
 }
 select.sy-field {
   padding-right: 28px;
@@ -491,7 +542,7 @@ select.sy-field option {
   align-items: flex-start;
   gap: 5px;
   margin-top: 4px;
-  font-size: 11.5px;
+  font-size: calc(var(--sy-fs) * 11.5);
   line-height: 1.35;
   color: #c9a46a;
 }
@@ -500,12 +551,12 @@ select.sy-field option {
   flex-shrink: 0;
 }
 .sy-menu-label {
-  font-size: 12.5px;
+  font-size: calc(var(--sy-fs) * 12.5);
   font-weight: 600;
   line-height: 1.3;
 }
 .sy-menu-desc {
-  font-size: 11.5px;
+  font-size: calc(var(--sy-fs) * 11.5);
   line-height: 1.35;
   color: #a0a2aa; /* stays >= 4.5:1 on the hovered/active row */
 }
@@ -516,7 +567,7 @@ select.sy-field option {
 }
 .sy-menu-heading {
   padding: 6px 10px 4px;
-  font-size: 10.5px;
+  font-size: calc(var(--sy-fs) * 10.5);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -553,7 +604,7 @@ select.sy-field option {
   border-radius: var(--sy-radius-pill);
   background: #ececee;
   color: #141518;
-  font-size: 11.5px;
+  font-size: calc(var(--sy-fs) * 11.5);
   font-weight: 500;
   line-height: 1.3;
   white-space: nowrap;
@@ -621,5 +672,45 @@ select.sy-field option {
   .sy-drawer-bottom {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* Touch screens and phones: fields are at least 16px so iOS Safari doesn't zoom into them
+   on focus, and at least the hit-area floor tall. Checkboxes and radios grow, and the
+   label around one is the 44px target. Unlayered, so it wins over per-use utilities. */
+@media (pointer: coarse), (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+    min-height: var(--sy-hit);
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 20px;
+    height: 20px;
+  }
+  input[type='range'] {
+    min-height: var(--sy-hit);
+  }
+  label:has(> input[type='checkbox']),
+  label:has(> input[type='radio']) {
+    min-height: var(--sy-hit);
+  }
+}
+
+/* Phones: an anchored popover (menu, picker) opens as a sheet along the bottom, in thumb
+   reach and always on screen, instead of hanging off its trigger past the screen edge.
+   Unlayered, so it wins over the panel's placement and width utilities. */
+@media (max-width: 767px) {
+  .sy-popover-panel {
+    position: fixed;
+    inset: auto 8px calc(8px + env(safe-area-inset-bottom, 0px)) 8px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    max-height: 70vh;
+    margin: 0;
+    overflow-y: auto;
   }
 }

@@ -65,8 +65,8 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
   host: { class: 'block h-full overflow-y-auto' },
   template: `
     <div class="px-4 py-3 flex flex-col gap-2.5 max-w-[1500px]">
-      <div class="flex flex-wrap items-center gap-2.5 text-[12.5px]">
-        <h2 id="sy-fleet-machines" class="m-0 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Machines · {{ rows().length }}</h2>
+      <div class="flex flex-wrap items-center gap-2.5 fs-12.5">
+        <h2 id="sy-fleet-machines" class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Machines · {{ rows().length }}</h2>
         <span class="hidden lg:inline text-[var(--sy-text-secondary)]">Each row is a machine, with the project work running on it.</span>
         <span class="flex-1"></span>
         <span class="text-[var(--sy-text-secondary)] cursor-help underline decoration-dotted decoration-[var(--sy-text-muted)] underline-offset-2" id="sy-heat-range-label" [syTooltip]="retention()" data-testid="heat-retention">Heat over the last</span>
@@ -119,16 +119,16 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
         </div>
       }
       @if (wakeError()) {
-        <p role="alert" class="m-0 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 text-[12px] text-[#f3a5a5]">{{ wakeError() }}</p>
+        <p role="alert" class="m-0 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f3a5a5]">{{ wakeError() }}</p>
       }
       @if (missingSid()) {
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3 py-2 text-[12.5px] text-[var(--sy-text-secondary)]" role="status" data-testid="fleet-not-found">
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3 py-2 fs-12.5 text-[var(--sy-text-secondary)]" role="status" data-testid="fleet-not-found">
           <span>No machine {{ missingSid() }} here (it may have been removed).</span>
           <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="clearSelection()">Show all machines</button>
         </div>
       }
       @if (rows().length === 0) {
-        <p class="text-[12.5px] text-[var(--sy-text-muted)]" data-testid="fleet-machines">No machines yet. Add this machine or one over SSH to start.</p>
+        <p class="fs-12.5 text-[var(--sy-text-muted)]" data-testid="fleet-machines">No machines yet. Add this machine or one over SSH to start.</p>
       } @else {
         <div class="flex flex-col gap-2.5" role="list" aria-labelledby="sy-fleet-machines" data-testid="fleet-machines">
           @for (r of rows(); track r.w.id) {
@@ -145,7 +145,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                 <div class="sy-minfo min-w-0 flex-1 flex flex-col gap-[3px]">
                   <!-- The name gets the room: badges wrap under it rather than cut it off. -->
                   <div class="sy-mtitle">
-                    <h3 class="sy-mname m-0 min-w-0 max-w-full text-[14px] font-semibold" [id]="'sy-m-' + r.w.id">
+                    <h3 class="sy-mname m-0 min-w-0 max-w-full fs-14 font-semibold" [id]="'sy-m-' + r.w.id">
                       <button type="button" class="sy-focusable rounded-sm text-left" [attr.aria-current]="selectedWorker()?.id === r.w.id ? 'true' : null" (click)="select(r.w)">{{ r.w.name }}</button>
                     </h3>
                     <span class="sy-mbadges">
@@ -173,8 +173,8 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                       }
                     </span>
                   </div>
-                  <div class="text-[12px] text-[var(--sy-text-secondary)] truncate">{{ r.spec }}</div>
-                  <div class="text-[12px]" [style.color]="heatColor(r)" data-testid="machine-heat">{{ r.heatText }}</div>
+                  <div class="fs-12 text-[var(--sy-text-secondary)] truncate">{{ r.spec }}</div>
+                  <div class="fs-12" [style.color]="heatColor(r)" data-testid="machine-heat">{{ r.heatText }}</div>
                   <div class="flex flex-wrap gap-1 mt-1">
                     @if (r.w.status === 'online') {
                       <button type="button" class="sy-btn sy-btn-sm" [disabled]="control.isBusy(r.w.id)" (click)="control.setDrained(r.w.id, !r.w.drained)" [syTooltip]="r.w.drained ? 'Accept new work again' : 'Finish what runs, accept no new work'">
@@ -215,12 +215,12 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                       <button type="button" class="sy-focusable sy-sess" [class.sy-sess-left]="s.done && !!s.detail?.shells" [attr.data-session]="s.sid" [attr.data-state]="s.state" [disabled]="!s.item" (click)="open(s)">
                         <sy-spinner [state]="s.state" [machines]="[machineOf(r)]" [glyph]="true" [agent]="s.agent" [coarse]="s.coarse" [tps]="s.tps" [detail]="s.detail" />
                         <span class="min-w-0 flex-1">
-                          <span class="flex items-center gap-1.5 text-[11px] text-[var(--sy-text-secondary)] min-w-0">
+                          <span class="flex items-center gap-1.5 fs-11 text-[var(--sy-text-secondary)] min-w-0">
                             <span class="w-[7px] h-[7px] rounded-[2px] shrink-0" [style.background]="s.projectColor" aria-hidden="true"></span>
                             <span class="truncate">{{ s.project }} · {{ s.agent }}</span>
                           </span>
-                          <span class="block truncate text-[12.5px] text-[var(--sy-text)]">{{ s.title }}</span>
-                          <span class="block truncate text-[11.5px]" [style.color]="colors[s.state]" [syTooltip]="s.nowTitle" data-testid="fleet-now"><span class="sy-sr-only">{{ words[s.state] }}: </span>{{ s.now }}</span>
+                          <span class="block truncate fs-12.5 text-[var(--sy-text)]">{{ s.title }}</span>
+                          <span class="block truncate fs-11.5" [style.color]="colors[s.state]" [syTooltip]="s.nowTitle" data-testid="fleet-now"><span class="sy-sr-only">{{ words[s.state] }}: </span>{{ s.now }}</span>
                         </span>
                       </button>
                       @if (s.detail) {
@@ -284,7 +284,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                             </div>
                           }
                           @if (notes()[s.key]; as n) {
-                            <p class="m-0 text-[11.5px]" [class.text-[#f3a5a5]]="n.error" [class.text-[var(--sy-text-secondary)]]="!n.error" role="status" data-testid="shell-note">{{ n.text }}</p>
+                            <p class="m-0 fs-11.5" [class.text-[#f3a5a5]]="n.error" [class.text-[var(--sy-text-secondary)]]="!n.error" role="status" data-testid="shell-note">{{ n.text }}</p>
                           }
                         </div>
                       }
@@ -316,7 +316,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                       <span [class.sy-nodata]="!c.color" [style.background]="c.color"></span>
                     }
                   </span>
-                  <span class="font-mono-ide text-[10.5px] text-[var(--sy-text-muted)] w-[110px] shrink-0">heat · last {{ range() }}</span>
+                  <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] w-[110px] shrink-0">heat · last {{ range() }}</span>
                 </div>
               </div>
             </section>
@@ -324,7 +324,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
           <div class="hidden min-[901px]:grid grid-cols-[minmax(0,290px)_minmax(0,1fr)] gap-x-[18px] px-[14px]" aria-hidden="true">
             <span></span>
             <span class="flex items-center gap-2.5">
-              <span class="relative block flex-1 h-4 text-[10.5px] text-[var(--sy-text-muted)] font-mono-ide">
+              <span class="relative block flex-1 h-4 fs-10.5 text-[var(--sy-text-muted)] font-mono-ide">
                 @for (t of ticks(); track $index) {
                   <span class="absolute whitespace-nowrap" [class.-translate-x-1/2]="!$first && !$last" [class.-translate-x-full]="$last" [style.left.%]="t.left">{{ t.label }}</span>
                 }
@@ -336,13 +336,13 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       }
 
       <section class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-[14px] py-3" aria-labelledby="sy-fleet-queue" data-testid="fleet-queue">
-        <h2 id="sy-fleet-queue" class="m-0 mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Queue · why it's waiting</h2>
+        <h2 id="sy-fleet-queue" class="m-0 mb-2 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Queue · why it's waiting</h2>
         @if (queue().length === 0) {
-          <p class="m-0 text-[12.5px] text-[var(--sy-text-muted)]">Nothing is waiting for a machine.</p>
+          <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]">Nothing is waiting for a machine.</p>
         } @else {
           <ul class="m-0 p-0 list-none flex flex-col gap-1.5">
             @for (q of queue(); track q.id) {
-              <li class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]" [attr.data-queued]="q.sid">
+              <li class="flex flex-wrap items-center gap-x-3 gap-y-1 fs-12.5" [attr.data-queued]="q.sid">
                 <span class="font-mono-ide text-[var(--sy-text-muted)]">{{ q.sid }}</span>
                 <span class="text-[var(--sy-text)]">{{ q.title }}</span>
                 @for (why of q.reasons; track $index) {
@@ -428,7 +428,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       align-items: center;
       gap: 8px;
       min-width: 0;
-      font-size: 12px;
+      font-size: calc(var(--sy-fs) * 12);
     }
     .sy-row-dot {
       width: 8px;
@@ -484,7 +484,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
     }
     .sy-row-btn {
       padding: 1px 7px;
-      font-size: 11px;
+      font-size: calc(var(--sy-fs) * 11);
     }
     .sy-row-kill {
       color: #f3a3a3;
@@ -537,7 +537,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       align-items: center;
       padding: 8px 12px;
       border-radius: 10px;
-      font-size: 12px;
+      font-size: calc(var(--sy-fs) * 12);
       color: var(--sy-text-secondary);
       background: rgba(255, 255, 255, 0.04);
     }
@@ -573,7 +573,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       padding: 1px 6px;
       border-radius: 4px;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 10.5px;
+      font-size: calc(var(--sy-fs) * 10.5);
       color: var(--sy-text-muted);
       background: rgba(255, 255, 255, 0.05);
       white-space: nowrap;

@@ -32,7 +32,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       [attr.aria-labelledby]="titleId"
     >
       @if (!compact()) {
-        <header class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[var(--sy-text-muted)]">
+        <header class="flex flex-wrap items-center gap-x-2 gap-y-1 fs-11.5 text-[var(--sy-text-muted)]">
           <span class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)]">
             <app-icon [name]="q.commander ? 'commander' : q.agent || 'question'" [size]="13" />
             <span class="font-medium">{{ q.commander ? 'Commander' : agentName() }}</span>
@@ -57,7 +57,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       }
 
       <div class="space-y-1">
-        <div class="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[#e9bd76]">
+        <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">
           <app-icon [name]="q.kind === 'permission' ? 'hand' : 'question'" [size]="12" />
           {{ q.kind === 'permission' ? 'Permission needed' : 'Question' }}
           <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">{{ q.sid }}</span>
@@ -68,15 +68,15 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
             <span class="normal-case tracking-normal font-normal text-[var(--sy-text-muted)]">· snoozed</span>
           }
         </div>
-        <h2 [id]="titleId" class="text-[15px] font-semibold leading-snug text-[var(--sy-text)]" data-testid="question-title">{{ q.prompt }}</h2>
+        <h2 [id]="titleId" class="fs-15 font-semibold leading-snug text-[var(--sy-text)]" data-testid="question-title">{{ q.prompt }}</h2>
         @if (waiting().length) {
-          <p class="text-[11.5px] text-[var(--sy-text-muted)]" data-testid="question-waiting">Waiting: {{ waiting().join(' · ') }}</p>
+          <p class="fs-11.5 text-[var(--sy-text-muted)]" data-testid="question-waiting">Waiting: {{ waiting().join(' · ') }}</p>
         }
       </div>
 
       @if (q.context || q.why_now) {
-        <section class="rounded-[var(--sy-radius-md)] bg-black/20 px-3 py-2.5 space-y-2 text-[12.5px] text-[var(--sy-text-secondary)]" data-testid="question-context">
-          <div class="text-[10px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Context · Why now</div>
+        <section class="rounded-[var(--sy-radius-md)] bg-black/20 px-3 py-2.5 space-y-2 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="question-context">
+          <div class="fs-10 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Context · Why now</div>
           @if (q.context) {
             <app-markdown-view [content]="q.context" />
           }
@@ -89,10 +89,10 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       @if (refs().length) {
         <ul class="flex flex-wrap gap-1.5" data-testid="question-refs" aria-label="References">
           @for (r of refs(); track r.kind + r.ref) {
-            <li>
+            <li class="max-w-full">
               <button
                 type="button"
-                class="sy-btn sy-btn-sm max-w-full !h-auto min-h-[26px] py-1 text-left"
+                class="sy-btn sy-btn-sm max-w-full !h-auto min-h-[max(26px,var(--sy-hit))] py-1 text-left"
                 [class.sy-btn-soft]="r.resolved"
                 [attr.aria-expanded]="openRef() === r.ref"
                 [attr.data-ref]="r.ref"
@@ -104,11 +104,11 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                   <span class="truncate max-w-[240px]">{{ r.title }}</span>
                 }
                 @if (r.status) {
-                  <span class="text-[10px] text-[var(--sy-text-muted)]">{{ r.status }}</span>
+                  <span class="fs-10 text-[var(--sy-text-secondary)]">{{ r.status }}</span>
                 }
               </button>
               @if (openRef() === r.ref && (r.excerpt || r.url)) {
-                <div class="mt-1 max-w-[440px] rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-3)] px-2.5 py-2 text-[11.5px] text-[var(--sy-text-secondary)]" data-testid="question-ref-detail">
+                <div class="mt-1 max-w-[440px] rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-3)] px-2.5 py-2 fs-11.5 text-[var(--sy-text-secondary)]" data-testid="question-ref-detail">
                   {{ r.excerpt }}
                   @if (r.url) {
                     <a class="block mt-1 text-[var(--sy-blue)] underline" [href]="r.url" target="_blank" rel="noopener">Open</a>
@@ -121,7 +121,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       }
 
       @if (delegationText(); as d) {
-        <p class="flex items-start gap-1.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-violet-soft)] px-3 py-2 text-[12px] text-[var(--sy-text)]" data-testid="question-delegation" role="status">
+        <p class="flex items-start gap-1.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-violet-soft)] px-3 py-2 fs-12 text-[var(--sy-text)]" data-testid="question-delegation" role="status">
           <app-icon name="commander" [size]="13" />
           <span>{{ d }}</span>
         </p>
@@ -132,7 +132,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
           @for (o of q.options; track o.id; let i = $index) {
             <button
               type="button"
-              class="sy-focusable w-full text-left rounded-[var(--sy-radius-md)] px-3 py-2 transition-colors duration-100 hover:bg-[var(--sy-raised-strong)] disabled:opacity-50 disabled:hover:bg-transparent"
+              class="sy-focusable sy-hit w-full text-left rounded-[var(--sy-radius-md)] px-3 py-2 transition-colors duration-100 hover:bg-[var(--sy-raised-strong)] disabled:opacity-50 disabled:hover:bg-transparent"
               [class.bg-[var(--sy-green-soft)]]="o.recommended"
               [class.bg-[var(--sy-raised)]]="!o.recommended"
               [class.ring-2]="chosen(o)"
@@ -146,16 +146,16 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                 @if (i < 9 && !compact()) {
                   <span class="sy-kbd">{{ i + 1 }}</span>
                 }
-                <span class="text-[13px] font-medium text-[var(--sy-text)]">{{ o.label }}</span>
+                <span class="fs-13 font-medium text-[var(--sy-text)]">{{ o.label }}</span>
                 @if (o.recommended) {
-                  <span class="rounded-full bg-[var(--sy-green-soft)] px-1.5 py-px text-[10px] font-semibold text-[var(--sy-green)]">Recommended</span>
+                  <span class="rounded-full bg-[var(--sy-green-soft)] px-1.5 py-px fs-10 font-semibold text-[#8fcb9b]">Recommended</span>
                 }
               </span>
               @if (o.consequence) {
-                <span class="mt-0.5 block text-[11.5px] text-[var(--sy-text-secondary)]">{{ o.consequence }}</span>
+                <span class="mt-0.5 block fs-11.5 text-[var(--sy-text-secondary)]">{{ o.consequence }}</span>
               }
               @if (o.recommended && q.rationale) {
-                <span class="mt-0.5 block text-[11.5px] text-[var(--sy-green)]/90">Why: {{ q.rationale }}</span>
+                <span class="mt-0.5 block fs-11.5 text-[var(--sy-green)]/90">Why: {{ q.rationale }}</span>
               }
             </button>
           }
@@ -170,7 +170,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
               [id]="textId"
               type="text"
               data-testid="question-other-input"
-              class="sy-field flex-1 min-w-0 h-8 text-[12.5px]"
+              class="sy-field flex-1 min-w-0 h-8 fs-12.5"
               placeholder="Type your own answer…"
               [value]="text()"
               (input)="text.set($any($event.target).value)"
@@ -215,12 +215,12 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       }
 
       @if (q.answer && !pending()) {
-        <p class="flex items-start gap-1.5 text-[12px] text-[var(--sy-green)]" data-testid="question-receipt" role="status">
+        <p class="flex items-start gap-1.5 fs-12 text-[var(--sy-green)]" data-testid="question-receipt" role="status">
           <app-icon name="check" [size]="13" />
           <span>{{ receipt() }}</span>
         </p>
       } @else if (!pending()) {
-        <p class="text-[12px] text-[var(--sy-text-muted)]" data-testid="question-receipt">{{ closedText() }}</p>
+        <p class="fs-12 text-[var(--sy-text-muted)]" data-testid="question-receipt">{{ closedText() }}</p>
       }
     </article>
   `,

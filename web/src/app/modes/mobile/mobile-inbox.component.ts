@@ -25,14 +25,14 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
   host: { class: 'flex flex-col h-full min-h-0 overflow-y-auto' },
   template: `
     <header class="flex items-center justify-between px-4 pt-4 pb-2.5 shrink-0">
-      <h1 class="m-0 text-[16px] font-semibold tracking-tight">syre</h1>
-      <span class="font-mono-ide text-[11px]" data-testid="mobile-fleet-state" [class.text-[var(--sy-violet)]]="control.paused()" [class.text-[var(--sy-text-muted)]]="!control.paused()">
+      <h1 class="m-0 fs-16 font-semibold tracking-tight">syre</h1>
+      <span class="font-mono-ide fs-11" data-testid="mobile-fleet-state" [class.text-[var(--sy-violet)]]="control.paused()" [class.text-[var(--sy-text-muted)]]="!control.paused()">
         {{ control.paused() ? 'FLEET: PAUSED' : ui.firstRun() ? 'FLEET: no machines' : 'FLEET: RUNNING' }}
       </span>
     </header>
     <sy-paused-banner />
 
-    <div class="mx-4 mt-1 rounded-[var(--sy-radius-md)] px-3 py-2.5 text-[14px]" [class.bg-[var(--sy-amber-soft)]]="store.count() > 0" [class.bg-[var(--sy-surface-1)]]="store.count() === 0" role="status" data-testid="mobile-banner">
+    <div class="mx-4 mt-1 rounded-[var(--sy-radius-md)] px-3 py-2.5 fs-14" [class.bg-[var(--sy-amber-soft)]]="store.count() > 0" [class.bg-[var(--sy-surface-1)]]="store.count() === 0" role="status" data-testid="mobile-banner">
       @if (store.count() > 0) {
         <b>▲ {{ store.count() }} need{{ store.count() === 1 ? 's' : '' }} you</b>
       } @else {
@@ -43,18 +43,18 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
 
     <main class="flex-1 px-4 pb-2">
       @if (ui.firstRun()) {
-        <div class="mt-4 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] p-4 text-[13.5px] leading-relaxed text-[var(--sy-text-secondary)]">
+        <div class="mt-4 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] p-4 fs-13.5 leading-relaxed text-[var(--sy-text-secondary)]">
           Syre runs coding agents on your own machines. Add a machine to get started; whatever needs you lands here.
           <button type="button" class="sy-btn sy-btn-primary w-full h-[44px] mt-3" (click)="ui.openMachines('add')">Add a machine</button>
         </div>
       }
 
-      <h2 class="mt-4 mb-1 text-[12px] font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-inbox-needs">Needs you</h2>
+      <h2 class="mt-4 mb-1 fs-12 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-inbox-needs">Needs you</h2>
       <ul class="m-0 p-0 list-none space-y-1.5" aria-labelledby="sy-inbox-needs" data-testid="mobile-needs-you">
         @for (e of store.entries(); track e.key) {
           <li><sy-needs-you-item [entry]="e" /></li>
         } @empty {
-          <li class="py-3 text-[13px] text-[var(--sy-text-muted)]">When an agent needs a decision, it shows up here.</li>
+          <li class="py-3 fs-13 text-[var(--sy-text-muted)]">When an agent needs a decision, it shows up here.</li>
         }
       </ul>
 
@@ -73,13 +73,13 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
                 <sy-item-spinner [item]="it" [size]="28" [wordless]="true" />
                 <span class="flex-1 min-w-0">
                   <span class="block truncate">{{ it.title }}</span>
-                  <span class="block truncate text-[12.5px] text-[var(--sy-text-secondary)]">{{ work.spinnerById()[it.id]?.word }} · {{ it.agent }} · {{ it.machine }} · {{ it.now }}</span>
+                  <span class="block truncate fs-12.5 text-[var(--sy-text-secondary)]">{{ work.spinnerById()[it.id]?.word }} · {{ it.agent }} · {{ it.machine }} · {{ it.now }}</span>
                 </span>
                 <app-icon name="chevron-right" [size]="14" />
               </a>
             </li>
           } @empty {
-            <li class="py-3 text-[13px] text-[var(--sy-text-muted)]">Nothing here.</li>
+            <li class="py-3 fs-13 text-[var(--sy-text-muted)]">Nothing here.</li>
           }
         </ul>
       } @else if (open() === 'actions') {
@@ -109,7 +109,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
       background: transparent;
       color: var(--sy-text);
       font: inherit;
-      font-size: 14px;
+      font-size: calc(var(--sy-fs) * 14);
       text-align: left;
       cursor: pointer;
     }
@@ -123,7 +123,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
       padding: 2px 7px;
       border-radius: 5px;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 11px;
+      font-size: calc(var(--sy-fs) * 11);
     }
   `,
 })

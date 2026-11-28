@@ -78,7 +78,7 @@ export function chatTitleFrom(text: string): string {
               id="sy-chat-rename"
               type="text"
               autofocus
-              class="h-8 w-[240px] rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 text-[12.5px] text-[var(--sy-text)] outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+              class="h-8 w-[240px] rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 fs-12.5 text-[var(--sy-text)] outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
               [value]="renameDraft()"
               (input)="renameDraft.set($any($event.target).value)"
               (keydown.escape)="renaming.set(false)"
@@ -92,7 +92,7 @@ export function chatTitleFrom(text: string): string {
               @if (active(); as s) {
                 <app-icon [name]="s.agent || 'commander'" [size]="14" />
               }
-              <span class="truncate text-[13px] font-semibold text-[var(--sy-text)]">{{ title() }}</span>
+              <span class="truncate fs-13 font-semibold text-[var(--sy-text)]">{{ title() }}</span>
               <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" class="shrink-0 opacity-70">
                 <path d="M2.5 4 5 6.5 7.5 4" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -143,12 +143,12 @@ export function chatTitleFrom(text: string): string {
               <sy-session-controls kind="chat" [sessionId]="s.id" [status]="status()" [compact]="true" />
             }
             @if (causeText()) {
-              <span class="hidden lg:inline truncate text-[11px] text-[var(--sy-text-muted)]" data-testid="header-cause">{{ causeText() }}</span>
+              <span class="hidden lg:inline truncate fs-11 text-[var(--sy-text-muted)]" data-testid="header-cause">{{ causeText() }}</span>
             }
             @if (commanderHostName(); as host) {
               <button
                 type="button"
-                class="hidden md:inline-flex items-center gap-1 truncate text-[11px] text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]"
+                class="hidden md:inline-flex items-center gap-1 truncate fs-11 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]"
                 data-testid="commander-host"
                 syTooltip="The machine this Commander runs on. Change it in Settings → Commander"
                 (click)="ui.openSettings('commander')"
@@ -215,8 +215,8 @@ export function chatTitleFrom(text: string): string {
       } @else {
         <div class="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center px-6 text-center">
           <img src="logo.svg" alt="" class="h-9 w-9 mb-4 opacity-90" />
-          <h2 class="text-[19px] font-semibold tracking-tight text-[var(--sy-text)] mb-1.5">What should we work on?</h2>
-          <p class="max-w-md text-[13px] text-[var(--sy-text-secondary)] mb-6">
+          <h2 class="fs-19 font-semibold tracking-tight text-[var(--sy-text)] mb-1.5">What should we work on?</h2>
+          <p class="max-w-md fs-13 text-[var(--sy-text-secondary)] mb-6">
             Chat with the agents you're already signed in to, on any of your machines. No API key needed.
           </p>
           <div class="flex flex-wrap justify-center gap-1.5 mb-4">
@@ -241,7 +241,7 @@ export function chatTitleFrom(text: string): string {
 
       @if (hostBanner(); as b) {
         <div class="max-w-3xl w-full mx-auto px-4">
-          <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 text-[12px] text-[#e6b763]" data-testid="commander-host-banner">
+          <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[#e6b763]" data-testid="commander-host-banner">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ b }}</span>
           </div>
@@ -249,7 +249,7 @@ export function chatTitleFrom(text: string): string {
       }
       @if (bannerError()) {
         <div class="max-w-3xl w-full mx-auto px-4">
-          <div role="alert" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 text-[12px] text-[#f6c0c0]">
+          <div role="alert" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f6c0c0]">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ bannerError() }}</span>
             <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Dismiss" (click)="clearErrors()">

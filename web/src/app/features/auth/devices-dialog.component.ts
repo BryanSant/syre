@@ -57,13 +57,13 @@ export type DevicesView = 'list' | 'add' | 'mcp';
             <app-icon name="chevron-right" [size]="14" class="rotate-180" />
           </button>
         }
-        <h2 id="devices-title" class="m-0 flex-1 text-[14px] font-semibold">{{ title() }}</h2>
+        <h2 id="devices-title" class="m-0 flex-1 fs-14 font-semibold">{{ title() }}</h2>
         <button type="button" class="sy-icon-btn" aria-label="Close" (click)="close.emit()">
           <app-icon name="close" [size]="15" />
         </button>
       </div>
 
-      <div class="flex-1 min-h-0 overflow-y-auto p-4 text-[12.5px]">
+      <div class="flex-1 min-h-0 overflow-y-auto p-4 fs-12.5">
         @switch (view()) {
           @case ('list') {
             @if (!store.authRequired()) {
@@ -133,26 +133,26 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                         <span class="truncate font-medium text-[var(--sy-text)]">{{ d.name }}</span>
                         @if (d.current) {
                           <span
-                            class="shrink-0 rounded-full bg-[#4a668a]/25 px-2 py-0.5 text-[10.5px] text-[#a9c1e0]"
+                            class="shrink-0 rounded-full bg-[#4a668a]/25 px-2 py-0.5 fs-10.5 text-[#a9c1e0]"
                             >This device</span
                           >
                         }
                         @if (d.expired) {
                           <span
-                            class="shrink-0 rounded-full bg-[#e05d5d]/15 px-2 py-0.5 text-[10.5px] text-[#f09595]"
+                            class="shrink-0 rounded-full bg-[#e05d5d]/15 px-2 py-0.5 fs-10.5 text-[#f09595]"
                             >Expired</span
                           >
                         }
                       </div>
                     }
-                    <div class="mt-0.5 text-[11.5px] text-[var(--sy-text-muted)] truncate">
+                    <div class="mt-0.5 fs-11.5 text-[var(--sy-text-muted)] truncate">
                       {{ kindLabel(d.kind) }} · {{ d.sid }} · used {{ ago(d.last_used_at) }}
                       @if (whereFrom(d)) {
                         · {{ whereFrom(d) }}
                       }
                     </div>
                     @if (!d.expired) {
-                      <div class="text-[11px] text-[var(--sy-text-faint,#6b6d75)]">
+                      <div class="fs-11 text-[var(--sy-text-faint,#6b6d75)]">
                         Signed out if unused {{ expiresIn(d.expires_at) }}
                       </div>
                     }
@@ -212,7 +212,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                 }
               }
             </ul>
-            <p class="mt-4 text-[11.5px] leading-snug text-[var(--sy-text-muted)]">
+            <p class="mt-4 fs-11.5 leading-snug text-[var(--sy-text-muted)]">
               Devices stay signed in while they are used at least every {{ store.idleDays() }} days
               (change it in Settings). Revoking signs a device out immediately.
             </p>
@@ -259,14 +259,14 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                   <path [attr.d]="c.qr.path" fill="#000" />
                 </svg>
                 <div
-                  class="font-mono-ide text-[22px] tracking-[0.25em] text-[var(--sy-text)]"
+                  class="font-mono-ide fs-22 tracking-[0.25em] text-[var(--sy-text)]"
                   data-testid="pair-code-display"
                 >
                   {{ c.code }}
                 </div>
                 <div class="flex items-center gap-2 max-w-full">
                   <code
-                    class="truncate rounded-md bg-black/30 px-2.5 py-1.5 font-mono-ide text-[11.5px]"
+                    class="truncate rounded-md bg-black/30 px-2.5 py-1.5 font-mono-ide fs-11.5"
                     data-testid="pair-link"
                     >{{ c.url }}</code
                   >
@@ -280,7 +280,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                     New code
                   </button>
                 } @else {
-                  <p class="text-[11.5px] text-[var(--sy-text-muted)]" aria-live="off">
+                  <p class="fs-11.5 text-[var(--sy-text-muted)]" aria-live="off">
                     Expires in
                     <span class="font-mono-ide" data-testid="pair-countdown">{{
                       countdown()
@@ -329,7 +329,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                 <div>
                   <div class="flex items-center justify-between mb-1">
                     <span
-                      class="text-[11px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]"
+                      class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]"
                       >Claude Code</span
                     >
                     <button
@@ -341,14 +341,14 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                     </button>
                   </div>
                   <pre
-                    class="m-0 whitespace-pre-wrap break-all rounded-md bg-black/30 p-2.5 font-mono-ide text-[11.5px]"
+                    class="m-0 whitespace-pre-wrap break-all rounded-md bg-black/30 p-2.5 font-mono-ide fs-11.5"
                     data-testid="mcp-claude-command"
                     >{{ claudeCommand() }}</pre>
                 </div>
                 <div>
                   <div class="flex items-center justify-between mb-1">
                     <span
-                      class="text-[11px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]"
+                      class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]"
                       >Other clients (JSON)</span
                     >
                     <button
@@ -360,7 +360,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                     </button>
                   </div>
                   <pre
-                    class="m-0 whitespace-pre-wrap break-all rounded-md bg-black/30 p-2.5 font-mono-ide text-[11.5px]"
+                    class="m-0 whitespace-pre-wrap break-all rounded-md bg-black/30 p-2.5 font-mono-ide fs-11.5"
                     >{{ jsonSnippet() }}</pre>
                 </div>
                 <button type="button" class="sy-btn" (click)="mcp.set(null); view.set('list')">

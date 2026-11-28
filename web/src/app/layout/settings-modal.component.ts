@@ -28,15 +28,15 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
     <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl max-h-[88vh] flex flex-col overflow-hidden" (close)="close.emit()">
       <div class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
         <div>
-          <h3 class="text-[15px] font-semibold text-[#ececed]" id="settings-title">Settings</h3>
-          <p class="text-[12px] text-[#8e9098]">
+          <h3 class="fs-15 font-semibold text-[#ececed]" id="settings-title">Settings</h3>
+          <p class="fs-12 text-[#8e9098]">
             Saved on the hub and applied right away.
           </p>
         </div>
-        <button type="button" (click)="close.emit()" aria-label="Esc: close dialog" class="sy-kbd cursor-pointer hover:text-[#ececed]">Esc</button>
+        <button type="button" (click)="close.emit()" aria-label="Esc: close dialog" class="sy-kbd sy-hit max-md:hidden cursor-pointer hover:text-[#ececed]">Esc</button>
       </div>
 
-      <form (ngSubmit)="save()" class="flex-1 min-h-0 flex flex-col text-[12px]">
+      <form (ngSubmit)="save()" class="flex-1 min-h-0 flex flex-col fs-12">
        <div class="flex-1 min-h-0 flex">
         <!-- Section nav: md and up; phones keep the single scrolling column (SYR-KD02Y) -->
         <nav aria-label="Settings sections" class="hidden md:block w-44 shrink-0 overflow-y-auto pl-4 pr-2 pb-4" data-testid="settings-nav">
@@ -45,7 +45,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
               <li>
                 <button
                   type="button"
-                  class="w-full text-left rounded-[var(--sy-radius-md)] px-2.5 py-1.5 text-[12.5px] cursor-pointer transition-colors"
+                  class="sy-hit w-full text-left rounded-[var(--sy-radius-md)] px-2.5 py-1.5 fs-12.5 cursor-pointer transition-colors"
                   [class]="activeSection() === s.id ? 'bg-white/[0.07] text-[#ececed]' : 'text-[#a1a3ab] hover:text-[#ececed] hover:bg-white/[0.04]'"
                   [attr.aria-current]="activeSection() === s.id ? 'true' : null"
                   [attr.data-section]="s.id"
@@ -59,13 +59,13 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         <div #scroller class="flex-1 min-w-0 overflow-y-auto px-6 md:pl-2 pb-4 space-y-4" data-testid="settings-sections" (scroll)="onScroll()">
         <!-- Session, Terminal & Fleet Defaults -->
         <div id="settings-session" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3.5">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">
+          <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">
             Session Defaults &amp; Notifications
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label for="settings-modal-default-account" class="block text-[11px] text-[#8e9098] mb-1">Default agent account</label>
+              <label for="settings-modal-default-account" class="block fs-11 text-[#8e9098] mb-1">Default agent account</label>
               <select id="settings-modal-default-account"
                 name="defaultAccount"
                 [ngModel]="defaultAccountKey()"
@@ -80,7 +80,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             </div>
 
             <div>
-              <label for="settings-modal-default-model" class="block text-[11px] text-[#8e9098] mb-1">Default model</label>
+              <label for="settings-modal-default-model" class="block fs-11 text-[#8e9098] mb-1">Default model</label>
               <select id="settings-modal-default-model"
                 name="defaultModel"
                 [ngModel]="defaultModel()"
@@ -99,7 +99,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           @if (effortOptions().length > 0) {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label for="settings-modal-default-effort" class="block text-[11px] text-[#8e9098] mb-1">Default effort</label>
+                <label for="settings-modal-default-effort" class="block fs-11 text-[#8e9098] mb-1">Default effort</label>
                 <select id="settings-modal-default-effort"
                   name="defaultEffort"
                   [ngModel]="defaultEffort()"
@@ -117,7 +117,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label for="settings-modal-default-permission-mode" class="block text-[11px] text-[#8e9098] mb-1">Default Permission Mode</label>
+              <label for="settings-modal-default-permission-mode" class="block fs-11 text-[#8e9098] mb-1">Default Permission Mode</label>
               <select id="settings-modal-default-permission-mode"
                 name="perm"
                 [ngModel]="defaultPerm()"
@@ -130,7 +130,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             </div>
 
             <div>
-              <label for="settings-modal-terminal-font-size-fonts" class="block text-[11px] text-[#8e9098] mb-1">Terminal Font Size ({{ fontSize() }}px)</label>
+              <label for="settings-modal-terminal-font-size-fonts" class="block fs-11 text-[#8e9098] mb-1">Terminal Font Size ({{ fontSize() }}px)</label>
               <input id="settings-modal-terminal-font-size-fonts"
                 type="range"
                 name="fontSize"
@@ -157,15 +157,15 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
         <!-- Delivery Defaults (SYR-H50YW) -->
         <div id="settings-delivery" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">
+          <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">
             Delivery Defaults
           </div>
-          <p class="m-0 text-[11.5px] text-[#8e9098]">
+          <p class="m-0 fs-11.5 text-[#8e9098]">
             What Approve does with finished work. Projects and repos can override these in Projects &amp; repos.
           </p>
           <div class="grid grid-cols-1 sm:grid-cols-[1.7fr_1fr] gap-3">
             <div>
-              <label for="settings-modal-delivery-mode" class="block text-[11px] text-[#8e9098] mb-1">Default delivery mode</label>
+              <label for="settings-modal-delivery-mode" class="block fs-11 text-[#8e9098] mb-1">Default delivery mode</label>
               <select id="settings-modal-delivery-mode"
                 name="defaultDeliveryMode"
                 data-testid="settings-delivery-mode"
@@ -179,7 +179,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
               </select>
             </div>
             <div>
-              <label for="settings-modal-merge-style" class="block text-[11px] text-[#8e9098] mb-1">Default merge style</label>
+              <label for="settings-modal-merge-style" class="block fs-11 text-[#8e9098] mb-1">Default merge style</label>
               <select id="settings-modal-merge-style"
                 name="defaultMergeStyle"
                 data-testid="settings-merge-style"
@@ -200,7 +200,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
         <!-- Sign-in & devices -->
         <div id="settings-devices" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Sign-in &amp; devices</div>
+          <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Sign-in &amp; devices</div>
           <div class="flex flex-wrap gap-2">
             <button type="button" class="sy-btn sy-btn-sm" data-testid="settings-devices" (click)="openDevices.emit('list')">Devices…</button>
             <button type="button" class="sy-btn sy-btn-sm" (click)="openDevices.emit('add')">Add a device…</button>
@@ -217,15 +217,15 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
         <!-- Where the Commander runs (SYR-CNMDK) -->
         <div id="settings-commander" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-2" data-testid="settings-commander-host">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Commander</div>
-          <div class="flex flex-wrap items-center gap-2 text-[12px] text-[#d4d4d8]">
+          <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Commander</div>
+          <div class="flex flex-wrap items-center gap-2 fs-12 text-[#d4d4d8]">
             <span>Runs on</span>
             <sy-machine-target-picker mode="host" emptyLabel="The hub's machine" [workerId]="commanderHost()" (workerChange)="commanderHost.set($event)" />
             @if (commanderHost()) {
-              <button type="button" class="text-[11.5px] text-[var(--sy-blue)] hover:underline" data-testid="commander-host-default" (click)="commanderHost.set('')">Use the hub's machine</button>
+              <button type="button" class="fs-11.5 text-[var(--sy-blue)] hover:underline" data-testid="commander-host-default" (click)="commanderHost.set('')">Use the hub's machine</button>
             }
           </div>
-          <p class="text-[11.5px] text-[#8e9098] leading-relaxed">
+          <p class="fs-11.5 text-[#8e9098] leading-relaxed">
             The machine the Commander's own agent runs on, not where it sends work (each chat picks that under its composer). Applies to new Commander chats; open ones keep their machine. If it is offline, new chats start on the hub's machine.
           </p>
         </div>
@@ -233,7 +233,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         <!-- Your name (SYR-98VFV) -->
         @if (ownerLogin()) {
           <div id="settings-name" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-2" data-testid="settings-your-name">
-            <label for="settings-display-name" class="block text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Your name</label>
+            <label for="settings-display-name" class="block fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Your name</label>
             <input
               id="settings-display-name"
               type="text"
@@ -244,7 +244,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
               [value]="myName()"
               (input)="myName.set($any($event.target).value)"
             />
-            <p class="text-[11.5px] text-[#8e9098] leading-relaxed">
+            <p class="fs-11.5 text-[#8e9098] leading-relaxed">
               Shown instead of your login ({{ ownerLogin() }}), which appears on hover. Empty uses {{ detectedName() ? '"' + detectedName() + '", found in your git config or account' : 'your login' }}.
             </p>
           </div>
@@ -252,18 +252,18 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
         <!-- Fleet workspace folder (SYR-W3SVZ) -->
         <div id="settings-workspace" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-2" data-testid="settings-workspace-folder">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Fleet</div>
-          <label class="block text-[12px] text-[#d4d4d8]">Workspace folder</label>
+          <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Fleet</div>
+          <label class="block fs-12 text-[#d4d4d8]">Workspace folder</label>
           <sy-workspace-folder-input [value]="workspaceFolder()" (valueChange)="workspaceFolder.set($event)" />
-          <p class="text-[11.5px] text-[#8e9098] leading-relaxed">
+          <p class="fs-11.5 text-[#8e9098] leading-relaxed">
             One folder in each machine's home. A Commander chat that may use several machines starts its work there; it is created on a machine the first time work lands on it. Each chat can pick another under its composer.
           </p>
         </div>
 
         <!-- Commander policy writes (SYR-P3H92) -->
         <div id="settings-policy" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-2">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#8e9098]">Commander policy</div>
-          <label for="settings-commander-policy-writes" class="block text-[12px] text-[#d4d4d8]">When the Commander sets policy</label>
+          <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Commander policy</div>
+          <label for="settings-commander-policy-writes" class="block fs-12 text-[#d4d4d8]">When the Commander sets policy</label>
           <select
             id="settings-commander-policy-writes"
             name="commanderPolicyWrites"
@@ -276,12 +276,12 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             <option value="confirm">Ask me to approve every change</option>
             <option value="none">Read-only</option>
           </select>
-          <p class="m-0 text-[11.5px] text-[#8e9098]">
+          <p class="m-0 fs-11.5 text-[#8e9098]">
             Tightening (pause, throttle, drain, disable a provider) applies at once, attributed to you via Commander, with Undo on the receipt. Ending a directive or raising a cap still needs your approval. Confirm turns every tightening change into a Needs you card.
           </p>
-          <label class="flex items-start gap-2 pt-1 text-[12px] text-[#d4d4d8]">
+          <label class="flex items-start gap-2 pt-1 fs-12 text-[#d4d4d8]">
             <input type="checkbox" class="mt-0.5" data-testid="settings-override-self-approve" [ngModel]="overrideSelfApprove()" (ngModelChange)="overrideSelfApprove.set($event)" name="overrideSelfApprove" />
-            <span>Let the Commander approve its own overrides<span class="block text-[11.5px] text-[#8e9098]">Off by default: every break-glass request (more sessions, a lifted hold, a suspended machine rule) waits for you. On, the Commander's requests take effect at once and are reported as its own decision.</span></span>
+            <span>Let the Commander approve its own overrides<span class="block fs-11.5 text-[#8e9098]">Off by default: every break-glass request (more sessions, a lifted hold, a suspended machine rule) waits for you. On, the Commander's requests take effect at once and are reported as its own decision.</span></span>
           </label>
         </div>
 
@@ -296,18 +296,18 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
         <!-- Commander LLM Section -->
         <details id="settings-llm" class="rounded-[var(--sy-radius-lg)] bg-black/20 group" [open]="apiKeySet()">
-          <summary class="cursor-pointer list-none px-3.5 py-3 text-[12px] text-[#a1a3ab] hover:text-[#ececed] flex items-center justify-between">
+          <summary class="cursor-pointer list-none px-3.5 py-3 fs-12 text-[#a1a3ab] hover:text-[#ececed] flex items-center justify-between">
             <span><span class="font-semibold">Advanced:</span> API-key commander (optional)</span>
-            <span class="text-[10.5px] text-[#86888f]">{{ apiKeySet() ? 'Configured' : 'Not needed for subscription agents' }}</span>
+            <span class="fs-10.5 text-[#86888f]">{{ apiKeySet() ? 'Configured' : 'Not needed for subscription agents' }}</span>
           </summary>
           <div class="px-3.5 pb-3.5 space-y-3">
-          <p class="text-[11.5px] text-[#8e9098]">
+          <p class="fs-11.5 text-[#8e9098]">
             Chats run on your signed-in agent CLIs by default. Configure a provider API key only if you want the API-key commander as an extra backend.
           </p>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label for="settings-modal-provider" class="block text-[11px] text-[#8e9098] mb-1">Provider</label>
+              <label for="settings-modal-provider" class="block fs-11 text-[#8e9098] mb-1">Provider</label>
               <select id="settings-modal-provider"
                 name="provider"
                 [ngModel]="provider()"
@@ -321,7 +321,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             </div>
 
             <div>
-              <label for="settings-modal-model" class="block text-[11px] text-[#8e9098] mb-1">Model</label>
+              <label for="settings-modal-model" class="block fs-11 text-[#8e9098] mb-1">Model</label>
               <input id="settings-modal-model"
                 type="text"
                 name="model"
@@ -334,7 +334,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           </div>
 
           <div>
-            <label for="settings-modal-custom-base-url-optional" class="block text-[11px] text-[#8e9098] mb-1">Custom Base URL (optional — OpenRouter, Ollama, vLLM)</label>
+            <label for="settings-modal-custom-base-url-optional" class="block fs-11 text-[#8e9098] mb-1">Custom Base URL (optional — OpenRouter, Ollama, vLLM)</label>
             <input id="settings-modal-custom-base-url-optional"
               type="text"
               name="baseUrl"
@@ -347,9 +347,9 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
           <div>
             <div class="flex items-center justify-between mb-1">
-              <label for="settings-modal-api-key" class="text-[11px] text-[#8e9098]">API Key</label>
+              <label for="settings-modal-api-key" class="fs-11 text-[#8e9098]">API Key</label>
               @if (apiKeySet()) {
-                <span class="inline-flex items-center gap-2 text-[10px]">
+                <span class="inline-flex items-center gap-2 fs-10">
                   <span class="text-[#69b879]">● Configured</span>
                   <button type="button" (click)="clearKey()" class="text-[#8e9098] hover:text-[#f09595] underline cursor-pointer">
                     Clear

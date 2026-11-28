@@ -21,15 +21,15 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
     <app-modal-dialog labelledBy="sy-projects-title" panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 max-h-[86vh] overflow-y-auto" (close)="close.emit()">
       <div class="flex items-start gap-3 mb-4">
         <div class="flex-1">
-          <h2 id="sy-projects-title" class="m-0 text-[15px] font-semibold">Projects and repos</h2>
-          <p class="m-0 mt-1 text-[12px] text-[var(--sy-text-secondary)]">Each project owns its repository registry and delivery defaults.</p>
+          <h2 id="sy-projects-title" class="m-0 fs-15 font-semibold">Projects and repos</h2>
+          <p class="m-0 mt-1 fs-12 text-[var(--sy-text-secondary)]">Each project owns its repository registry and delivery defaults.</p>
         </div>
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="projects-new" (click)="startForm('project', '')"><app-icon name="plus" [size]="12" />Project</button>
         <button type="button" class="sy-icon-btn" aria-label="Close" (click)="close.emit()"><app-icon name="close" [size]="15" /></button>
       </div>
 
       @if (error()) {
-        <p role="alert" class="m-0 mb-3 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 text-[12px] text-[#f3a5a5]">{{ error() }}</p>
+        <p role="alert" class="m-0 mb-3 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f3a5a5]">{{ error() }}</p>
       }
 
       @if (form() === 'project') {
@@ -46,24 +46,24 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
           <li class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] p-3" [attr.data-project]="p.name">
             <div class="flex items-center gap-2">
               <app-icon name="project" [size]="13" />
-              <h3 class="m-0 flex-1 text-[13px] font-semibold truncate">{{ p.name }}@if (p.is_default) {<span class="ml-1.5 text-[11px] font-normal text-[var(--sy-text-muted)]">default</span>}</h3>
+              <h3 class="m-0 flex-1 fs-13 font-semibold truncate">{{ p.name }}@if (p.is_default) {<span class="ml-1.5 fs-11 font-normal text-[var(--sy-text-muted)]">default</span>}</h3>
               <button type="button" class="sy-btn sy-btn-sm" (click)="startForm('repo', p.id)" [attr.aria-label]="'Add a repo to ' + p.name"><app-icon name="plus" [size]="12" />Repo</button>
               @if (!p.is_default) {
                 <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Delete project ' + p.name" syTooltip="Delete the project and its repo registry" (click)="deleteProject(p)"><app-icon name="trash" [size]="13" /></button>
               }
             </div>
             @if (p.headline) {
-              <p class="m-0 mt-1 text-[12px] text-[var(--sy-text-secondary)]">{{ p.headline }} <span class="text-[var(--sy-text-muted)]" aria-hidden="true">✦</span><span class="sy-sr-only">(written by the commander)</span></p>
+              <p class="m-0 mt-1 fs-12 text-[var(--sy-text-secondary)]">{{ p.headline }} <span class="text-[var(--sy-text-muted)]" aria-hidden="true">✦</span><span class="sy-sr-only">(written by the commander)</span></p>
             }
-            <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--sy-text-muted)]">
+            <div class="mt-2 flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]">
               <span>Delivery:</span>
-              <select class="sy-field sy-field-sm text-[11px] py-0.5" [attr.aria-label]="'Delivery mode for project ' + p.name" [ngModel]="p.delivery_mode || ''" (ngModelChange)="updateProjectDelivery(p, $event, p.merge_style || '')">
+              <select class="sy-field sy-field-sm fs-11 py-0.5" [attr.aria-label]="'Delivery mode for project ' + p.name" [ngModel]="p.delivery_mode || ''" (ngModelChange)="updateProjectDelivery(p, $event, p.merge_style || '')">
                 <option value="">Inherit global</option>
                 @for (opt of deliveryModeChoices; track opt.value) {
                   <option [value]="opt.value">{{ opt.label }}</option>
                 }
               </select>
-              <select class="sy-field sy-field-sm text-[11px] py-0.5" [attr.aria-label]="'Merge style for project ' + p.name" [ngModel]="p.merge_style || ''" (ngModelChange)="updateProjectDelivery(p, p.delivery_mode || '', $event)">
+              <select class="sy-field sy-field-sm fs-11 py-0.5" [attr.aria-label]="'Merge style for project ' + p.name" [ngModel]="p.merge_style || ''" (ngModelChange)="updateProjectDelivery(p, p.delivery_mode || '', $event)">
                 <option value="">Inherit style</option>
                 @for (opt of mergeStyleChoices; track opt.value) {
                   <option [value]="opt.value">{{ opt.label }}</option>
@@ -75,7 +75,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                   type="number"
                   min="0"
                   max="1000"
-                  class="sy-field sy-field-sm text-[11px] py-0.5 w-16"
+                  class="sy-field sy-field-sm fs-11 py-0.5 w-16"
                   placeholder="any"
                   [attr.aria-label]="'Most at once for project ' + p.name"
                   [attr.data-testid]="'project-max-concurrent-' + p.sid"
@@ -86,13 +86,13 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
             </div>
             @if (form() === 'repo' && parentId() === p.id) {
               <form class="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2 rounded-[var(--sy-radius-md)] bg-black/20 p-3" (ngSubmit)="submit()">
-                <label class="flex flex-col gap-1 text-[11px] text-[var(--sy-text-muted)] col-span-2">Remote URL
+                <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">Remote URL
                   <input name="remote_url" class="sy-field sy-field-sm font-mono-ide" autofocus placeholder="https://github.com/org/repo.git" [ngModel]="remoteUrl()" (ngModelChange)="remoteUrl.set($event)" />
                 </label>
-                <label class="flex flex-col gap-1 text-[11px] text-[var(--sy-text-muted)]">Name (optional)
+                <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">Name (optional)
                   <input name="name" class="sy-field sy-field-sm" placeholder="Defaults to repo name" [ngModel]="name()" (ngModelChange)="name.set($event)" />
                 </label>
-                <label class="flex flex-col gap-1 text-[11px] text-[var(--sy-text-muted)]">Default branch (optional)
+                <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">Default branch (optional)
                   <input name="default_branch" class="sy-field sy-field-sm font-mono-ide" placeholder="main" [ngModel]="defaultBranch()" (ngModelChange)="defaultBranch.set($event)" />
                 </label>
                 <div class="col-span-2 flex justify-end gap-2">
@@ -106,23 +106,23 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                 <li>
                   <div class="group flex items-center gap-2 rounded-[var(--sy-radius-md)] px-2 py-1 hover:bg-[var(--sy-raised)]">
                     <app-icon name="repo" [size]="12" />
-                    <span class="text-[12.5px] truncate">{{ r.name }}</span>
-                    <span class="font-mono-ide text-[11px] text-[var(--sy-text-muted)] truncate">{{ r.remote_url }}</span>
+                    <span class="fs-12.5 truncate">{{ r.name }}</span>
+                    <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)] truncate">{{ r.remote_url }}</span>
                     @if (r.default_branch) {
-                      <span class="font-mono-ide text-[10.5px] text-[var(--sy-text-muted)]">({{ r.default_branch }})</span>
+                      <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]">({{ r.default_branch }})</span>
                     }
                     <span class="flex-1"></span>
                     <button type="button" class="sy-btn sy-btn-sm" (click)="startChat(r)" [attr.aria-label]="'Start a chat in ' + r.name">Chat here</button>
                     <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Remove repo ' + r.name" syTooltip="Remove the repo from the project" (click)="deleteRepo(r)"><app-icon name="close" [size]="12" /></button>
                   </div>
-                  <div class="ml-5 mb-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--sy-text-muted)]">
-                    <select class="sy-field sy-field-sm text-[11px] py-0.5" [attr.aria-label]="'Delivery mode for repo ' + r.name" [ngModel]="r.delivery_mode || ''" (ngModelChange)="updateRepoDelivery(r, $event, r.merge_style || '')">
+                  <div class="ml-5 mb-1 flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]">
+                    <select class="sy-field sy-field-sm fs-11 py-0.5" [attr.aria-label]="'Delivery mode for repo ' + r.name" [ngModel]="r.delivery_mode || ''" (ngModelChange)="updateRepoDelivery(r, $event, r.merge_style || '')">
                       <option value="">Inherit project</option>
                       @for (opt of deliveryModeChoices; track opt.value) {
                         <option [value]="opt.value">{{ opt.label }}</option>
                       }
                     </select>
-                    <select class="sy-field sy-field-sm text-[11px] py-0.5" [attr.aria-label]="'Merge style for repo ' + r.name" [ngModel]="r.merge_style || ''" (ngModelChange)="updateRepoDelivery(r, r.delivery_mode || '', $event)">
+                    <select class="sy-field sy-field-sm fs-11 py-0.5" [attr.aria-label]="'Merge style for repo ' + r.name" [ngModel]="r.merge_style || ''" (ngModelChange)="updateRepoDelivery(r, r.delivery_mode || '', $event)">
                       <option value="">Inherit style</option>
                       @for (opt of mergeStyleChoices; track opt.value) {
                         <option [value]="opt.value">{{ opt.label }}</option>
@@ -131,12 +131,12 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                   </div>
                 </li>
               } @empty {
-                <li class="px-2 text-[12px] text-[var(--sy-text-muted)]">No repos yet.</li>
+                <li class="px-2 fs-12 text-[var(--sy-text-muted)]">No repos yet.</li>
               }
             </ul>
           </li>
         } @empty {
-          <li class="text-[12.5px] text-[var(--sy-text-muted)]">No projects yet.</li>
+          <li class="fs-12.5 text-[var(--sy-text-muted)]">No projects yet.</li>
         }
       </ul>
     </app-modal-dialog>

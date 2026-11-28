@@ -43,20 +43,20 @@ interface Item {
             [attr.aria-activedescendant]="items().length ? 'sy-mp-' + active() : null"
             placeholder="Search work, machines, or run a command"
             autofocus
-            class="flex-1 bg-transparent text-[13px] text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none"
+            class="flex-1 bg-transparent fs-13 text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none"
             [value]="query()"
             (input)="query.set($any($event.target).value); active.set(0)"
             (keydown)="onKey($event)"
           />
         </div>
       </div>
-      <div id="sy-mode-palette-list" class="max-h-[380px] overflow-y-auto p-2 text-[12.5px]" [attr.role]="items().length ? 'listbox' : null" aria-label="Results">
+      <div id="sy-mode-palette-list" class="max-h-[380px] overflow-y-auto p-2 fs-12.5" [attr.role]="items().length ? 'listbox' : null" aria-label="Results">
         @if (items().length === 0) {
           <p class="py-8 text-center text-[var(--sy-text-muted)]" role="status">Nothing matches.</p>
         }
         @for (it of items(); track it.id; let i = $index) {
           @if (i === 0 || items()[i - 1].group !== it.group) {
-            <div class="px-2.5 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]" aria-hidden="true">{{ it.group }}</div>
+            <div class="px-2.5 pt-2 pb-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]" aria-hidden="true">{{ it.group }}</div>
           }
           <button
             type="button"
@@ -72,7 +72,7 @@ interface Item {
             <app-icon [name]="it.icon" [size]="14" />
             <span class="truncate text-[var(--sy-text)]">{{ it.label }}</span>
             @if (it.sub) {
-              <span class="truncate text-[11.5px] text-[var(--sy-text-muted)]">{{ it.sub }}</span>
+              <span class="truncate fs-11.5 text-[var(--sy-text-muted)]">{{ it.sub }}</span>
             }
             <span class="flex-1"></span>
             @if (it.keys) {
