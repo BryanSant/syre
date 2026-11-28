@@ -609,6 +609,9 @@ func (h *Hub) createOrReuseQuestion(ctx context.Context, cs store.ChatSession, q
 		}
 		e.AskCount++
 		e.Abandoned = false
+		if pending {
+			e.SnoozedUntil = nil // a re-ask brings a snoozed question back
+		}
 		// Refresh what the agent may have improved in its re-ask.
 		if pending {
 			e.Context, e.WhyNow, e.Rationale = q.Context, q.WhyNow, q.Rationale
@@ -707,6 +710,8 @@ func (h *Hub) afterQuestionCreated(q store.Question) {
 	if cur, err := h.store.GetQuestion(ctx, q.ID); err == nil {
 		h.broadcastQuestion(ctx, cur)
 	}
+	// A new question from the session is new activity: its snoozed questions come back.
+	h.wakeSnoozed(ctx, q.ChatID, q.ID, "a new question from the session")
 	h.goBackground(func(ctx context.Context) {
 		h.enrichQuestion(ctx, q.ID)
 	})
@@ -1182,6 +1187,120 @@ func (h *Hub) snoozeQuestion(ctx context.Context, id string, d time.Duration) (s
 		h.broadcastQuestion(ctx, q)
 	}
 	return q, err
+}
+
+// Snoozed questions also come back early when the asking session has new activity
+// (SYR-PD03J). What counts, so that the asking turn's own streaming never undoes a
+// snooze:
+//   - a new turn in the asking chat (its status leaves an idle state: idle, done,
+//     failed, cancelled), whoever started it;
+//   - the asking chat starts waiting on the user (its status changes into needs_you),
+//     unless it is the snoozed question's own prompt being shown again;
+//   - a new question from the asking chat, or a re-ask of the snoozed question;
+//   - a comment on the asking chat's ticket.
+// Messages, tool calls, thoughts and usage within the turn don't count, nor does the
+// asking turn ending (the agent is still waiting on the same question).
+
+// isSnoozed reports a pending question snoozed past now.
+func isSnoozed(q store.Question, now time.Time) bool {
+	return q.Pending() && q.SnoozedUntil != nil && q.SnoozedUntil.After(now)
+}
+
+// wakeSnoozedLocked clears the snooze of chatID's snoozed pending questions (except
+// skipID) and returns the woken ones; the caller holds h.questions.mu and broadcasts.
+func (h *Hub) wakeSnoozedLocked(ctx context.Context, chatID, skipID, why string) []store.Question {
+	if chatID == "" {
+		return nil
+	}
+	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
+	if err != nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	var woken []store.Question
+	for _, q := range qs {
+		if q.ID == skipID || !isSnoozed(q, now) {
+			continue
+		}
+		q.SnoozedUntil = nil
+		if err := h.store.UpdateQuestion(ctx, q); err != nil {
+			h.logger.Warn("wake snoozed question failed", "question", q.SID, "err", err)
+			continue
+		}
+		h.logger.Info("snoozed question woken", "question", q.SID, "chat_id", chatID, "why", why)
+		woken = append(woken, q)
+	}
+	return woken
+}
+
+// wakeSnoozed is wakeSnoozedLocked that takes the lock and broadcasts the woken questions.
+func (h *Hub) wakeSnoozed(ctx context.Context, chatID, skipID, why string) {
+	ctx = context.WithoutCancel(ctx)
+	h.questions.mu.Lock()
+	woken := h.wakeSnoozedLocked(ctx, chatID, skipID, why)
+	h.questions.mu.Unlock()
+	for _, q := range woken {
+		h.broadcastQuestion(ctx, q)
+	}
+}
+
+// snoozeWakeOnTransition reports whether a chat status change is activity that wakes
+// the chat's snoozed questions, and which question's own prompt it is (not a wake for
+// that one).
+func snoozeWakeOnTransition(before, after string, ev protocol.AgentChatEvent) (why, skipElicitation string, ok bool) {
+	switch {
+	case after == protocol.ChatStatusNeedsYou:
+		if ev.Elicitation != nil {
+			skipElicitation = ev.Elicitation.ID
+		}
+		return "the session waits on the user", skipElicitation, true
+	case chatIdle(before) && !chatIdle(after) && after != protocol.ChatStatusStarting && after != protocol.ChatStatusSuspended:
+		return "a new turn started", "", true
+	}
+	return "", "", false
+}
+
+// onChatTransitionWake wakes a chat's snoozed questions after a status change that counts
+// as new activity (see above). The caller holds the chat lock (allowed before
+// h.questions.mu); it runs inline so a snooze set after the activity is never undone by it.
+func (h *Hub) onChatTransitionWake(ctx context.Context, cs store.ChatSession, before string, ev protocol.AgentChatEvent) {
+	if cs.QuestionID != "" {
+		return // a side conversation's hidden chat
+	}
+	why, skipEl, ok := snoozeWakeOnTransition(before, cs.Status, ev)
+	if !ok {
+		return
+	}
+	skip := ""
+	if id, isQ := strings.CutPrefix(skipEl, "q-"); isQ {
+		skip = id
+	} else if skipEl != "" {
+		skip = h.questionForChatElicitation(ctx, cs.ID, skipEl)
+	}
+	h.wakeSnoozed(ctx, cs.ID, skip, why)
+}
+
+// ticketCommented wakes the snoozed questions of the chats working ticketID.
+func (h *Hub) ticketCommented(ctx context.Context, ticketID string) {
+	if ticketID == "" {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 500})
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	chats := map[string]bool{}
+	for _, q := range qs {
+		if !isSnoozed(q, now) || chats[q.ChatID] {
+			continue
+		}
+		if cs, err := h.store.GetChatSession(ctx, q.ChatID); err == nil && cs.TicketID == ticketID {
+			chats[q.ChatID] = true
+			h.wakeSnoozed(ctx, q.ChatID, "", "a comment on its ticket")
+		}
+	}
 }
 
 // --- views and queue order --------------------------------------------------------------

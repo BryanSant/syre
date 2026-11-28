@@ -146,6 +146,17 @@ describe('questions UI', () => {
     expect(store.pendingCount()).toBe(0);
   });
 
+  it('a snoozed question woken by the hub (new activity) returns to the front without a reload', () => {
+    const later = new Date(Date.now() + 60 * 60_000).toISOString();
+    store.apply(q({ id: 'a', impact: 1 }));
+    store.apply(q({ id: 'b', impact: 5, snoozed_until: later }));
+    expect(store.pending().map((x) => x.id)).toEqual(['a', 'b']);
+    // The hub's fleet update for the woken question carries no snoozed_until.
+    const { snoozed_until: _gone, ...woken } = store.question('b')!;
+    store.apply(woken as QuestionView);
+    expect(store.pending().map((x) => x.id)).toEqual(['b', 'a']);
+  });
+
   it('card shows context, consequences and the recommendation, and answers with an option or free text', async () => {
     store.apply(q({ id: 'a', context: 'SYR-2Q0CH needs a phone run', why_now: 'Closing waits on it', refs: [{ kind: 'ticket', ref: 'SYR-2Q0CH', title: 'Questions and steering', status: 'in_progress', excerpt: 'Clear questions', resolved: true }] }));
     const fixture = TestBed.createComponent(QuestionCardComponent);

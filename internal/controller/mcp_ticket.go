@@ -175,6 +175,7 @@ func (h *Hub) addChatTicketTools(srv *mcp.Server, cs store.ChatSession) {
 		if err != nil {
 			return nil, nil, err
 		}
+		h.ticketCommented(ctx, tk.ID)
 		return jsonToolResult(map[string]any{
 			"ok":         true,
 			"ticket_sid": tk.SID,

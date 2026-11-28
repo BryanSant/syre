@@ -728,6 +728,7 @@ func (s *Server) handleCreateTicketComment(w http.ResponseWriter, r *http.Reques
 		writeWorkError(w, err)
 		return
 	}
+	s.hub.ticketCommented(r.Context(), created.TicketID)
 	writeJSON(w, http.StatusCreated, created)
 }
 

@@ -264,6 +264,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		if chatIdle(cs.Status) && !chatIdle(before.Status) {
 			h.onChatIdle(cs)
 		}
+		h.onChatTransitionWake(ctx, cs, before.Status, ev)
 	}
 	if cs.QuestionID != "" {
 		h.onThreadChatEvent(ctx, cs, ev)

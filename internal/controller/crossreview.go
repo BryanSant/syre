@@ -296,7 +296,9 @@ func (h *Hub) endCrossReview(ctx context.Context, st *crossReview, approve bool,
 		if notes != "" {
 			body += "\n" + notes
 		}
-		_, _ = h.store.CreateTicketComment(ctx, store.TicketComment{TicketID: tk.ID, Author: "review:" + agent, Body: clipRunes(body, 500)})
+		if _, err := h.store.CreateTicketComment(ctx, store.TicketComment{TicketID: tk.ID, Author: "review:" + agent, Body: clipRunes(body, 500)}); err == nil {
+			h.ticketCommented(ctx, tk.ID)
+		}
 	}
 	author, aErr := h.store.GetChatSession(ctx, st.authorChat)
 	var task *store.Task
