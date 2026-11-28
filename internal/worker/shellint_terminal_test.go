@@ -178,8 +178,9 @@ func sameDir(a, b string) bool {
 	return strings.EqualFold(ra, rb)
 }
 
-// fakeHome points HOME at a fresh directory with the given startup files and hides the
-// developer's ZDOTDIR, so the shell under test starts from a known configuration.
+// fakeHome points HOME and the XDG directories at a fresh directory with the given
+// startup files and hides the developer's ZDOTDIR, so the shell under test starts from a
+// known configuration. System files (/etc/profile, /etc/zshrc) still run.
 func fakeHome(t *testing.T, files map[string]string) string {
 	t.Helper()
 	home := t.TempDir()
@@ -189,6 +190,14 @@ func fakeHome(t *testing.T, files map[string]string) string {
 		}
 	}
 	t.Setenv("HOME", home)
+	for env, dir := range map[string]string{
+		"XDG_CONFIG_HOME": ".config",
+		"XDG_DATA_HOME":   ".local/share",
+		"XDG_STATE_HOME":  ".local/state",
+		"XDG_CACHE_HOME":  ".cache",
+	} {
+		t.Setenv(env, filepath.Join(home, filepath.FromSlash(dir)))
+	}
 	if old, ok := os.LookupEnv("ZDOTDIR"); ok {
 		os.Unsetenv("ZDOTDIR")
 		t.Cleanup(func() { os.Setenv("ZDOTDIR", old) })
@@ -221,10 +230,14 @@ func TestShellIntegrationUnixShells(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(strings.ReplaceAll(c.name, "/", "_"), func(t *testing.T) {
-			// The user's startup files must still run (and keep running first).
-			rc := "export SYRE_TEST_RC=sourced\nPS1='$ '\nPROMPT_COMMAND='SYRE_TEST_PC=1'\n"
+			// The user's startup files must still run (and keep running first). They
+			// define mytool: a missing command would reach the distribution's
+			// command-not-found handler, and Fedora's (PackageKit) stops to ask whether
+			// to install a package, so the command never ends.
+			tool := "mytool() { :; }\n"
+			rc := "export SYRE_TEST_RC=sourced\nPS1='$ '\nPROMPT_COMMAND='SYRE_TEST_PC=1'\n" + tool
 			fakeHome(t, map[string]string{
-				".zshrc":        "export SYRE_TEST_RC=sourced\nPS1='$ '\n",
+				".zshrc":        "export SYRE_TEST_RC=sourced\nPS1='$ '\n" + tool,
 				".zshenv":       "export SYRE_TEST_ENV=1\n",
 				".bash_profile": rc,
 			})
