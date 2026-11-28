@@ -143,7 +143,10 @@ test.describe('Mode UI (desktop)', () => {
       'aria-selected',
       'true',
     );
-    await expect(tabs.locator('[data-tab="commander"] [aria-label^="Close"]')).toHaveCount(0);
+    await expect(tabs.getByRole('button', { name: /^Close Commander/ })).toHaveCount(0);
+    // The tablist owns only its tabs (axe aria-required-children, SYR-WKJM6): close buttons
+    // and New session sit beside it.
+    await expect(tabs.getByRole('tablist').getByRole('button')).toHaveCount(0);
 
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     for (const [key, mode] of [
@@ -186,6 +189,23 @@ test.describe('Mode UI (desktop)', () => {
 
       const tab = page.getByTestId('command-tabs').locator(`[data-tab="${task.sid}"]`);
       await expect(tab.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+      // Its close button is named for it and sits over the tab's right end, on top.
+      const closeBtn = page
+        .getByTestId('command-tabs')
+        .getByRole('button', { name: /^Close mock · Tidy the release notes/ });
+      await expect(closeBtn).toHaveAttribute('data-testid', `close-tab-${task.sid}`);
+      const tb = (await tab.getByRole('tab').boundingBox())!;
+      const cb = (await closeBtn.boundingBox())!;
+      expect(cb.x).toBeGreaterThan(tb.x + tb.width / 2);
+      expect(cb.x + cb.width).toBeLessThanOrEqual(tb.x + tb.width);
+      expect(cb.y).toBeGreaterThanOrEqual(tb.y);
+      expect(cb.y + cb.height).toBeLessThanOrEqual(tb.y + tb.height);
+      expect(
+        await closeBtn.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === el;
+        }),
+      ).toBe(true);
       const strip = page.getByTestId('session-strip');
       await expect(strip).toContainText('GOAL');
       await expect(strip).toContainText('Tidy the release notes');

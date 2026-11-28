@@ -53,54 +53,64 @@ export const COMMANDER = 'commander';
       </aside>
 
       <main class="flex-1 min-w-0 flex flex-col overflow-hidden" aria-label="Conversations">
-        <div class="flex items-end gap-0.5 px-3 pt-2 shrink-0 border-b border-[var(--sy-hairline)] overflow-x-auto" role="tablist" aria-label="Conversations" data-testid="command-tabs" (keydown)="onTabKey($event)">
-          @for (t of tabs(); track t.id; let i = $index) {
-            <div class="group relative flex items-center shrink-0" [attr.data-tab]="t.id === commander ? 'commander' : t.sid">
-              <button
-                type="button"
-                role="tab"
-                class="sy-command-tab"
-                [id]="'sy-ctab-' + t.id"
-                [attr.aria-selected]="activeId() === t.id"
-                [attr.aria-controls]="'sy-cpanel-' + t.id"
-                [tabindex]="activeId() === t.id ? 0 : -1"
-                [class.pr-8]="t.id !== commander"
-                (click)="select(t.id)"
-              >
-                <app-icon [name]="t.icon" [size]="13" />
-                <span class="max-w-[200px] truncate">{{ t.label }}</span>
-                @if (t.attention) {
-                  <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
-                  <span class="sy-sr-only">(waiting for you)</span>
-                }
-              </button>
-              @if (t.id !== commander) {
+        <!-- The tablist owns only its tabs (axe aria-required-children), so each tab's close
+             button and New session are its siblings in one grid row. The tablist is a subgrid
+             spanning a column per tab, so close button i lands in tab i's column, over the
+             tab's right padding. -->
+        <div class="grid grid-flow-col auto-cols-max items-end justify-start gap-0.5 px-3 pt-2 shrink-0 border-b border-[var(--sy-hairline)] overflow-x-auto" data-testid="command-tabs">
+          <div class="grid grid-cols-subgrid items-end row-start-1" [style.grid-column]="'1 / span ' + tabs().length" role="tablist" aria-label="Conversations" (keydown)="onTabKey($event)">
+            @for (t of tabs(); track t.id) {
+              <div class="flex items-center" [attr.data-tab]="t.id === commander ? 'commander' : t.sid">
                 <button
                   type="button"
-                  class="sy-icon-btn sy-icon-btn-sm absolute right-1 top-1/2 -translate-y-1/2 !w-6 !h-6"
-                  tabindex="-1"
-                  [attr.aria-label]="'Close ' + t.label"
-                  [attr.data-testid]="'close-tab-' + t.sid"
-                  (click)="close(t.id)"
+                  role="tab"
+                  class="sy-command-tab"
+                  [id]="'sy-ctab-' + t.id"
+                  [attr.aria-selected]="activeId() === t.id"
+                  [attr.aria-controls]="'sy-cpanel-' + t.id"
+                  [tabindex]="activeId() === t.id ? 0 : -1"
+                  [class.pr-8]="t.id !== commander"
+                  (click)="select(t.id)"
                 >
-                  <app-icon name="close" [size]="11" />
+                  <app-icon [name]="t.icon" [size]="13" />
+                  <span class="max-w-[200px] truncate">{{ t.label }}</span>
+                  @if (t.attention) {
+                    <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
+                    <span class="sy-sr-only">(waiting for you)</span>
+                  }
                 </button>
-              }
-            </div>
+              </div>
+            }
+          </div>
+          @for (t of tabs(); track t.id; let i = $index) {
+            @if (t.id !== commander) {
+              <button
+                type="button"
+                class="sy-icon-btn sy-icon-btn-sm row-start-1 self-center justify-self-end mr-1 !w-6 !h-6"
+                [style.grid-column]="i + 1"
+                tabindex="-1"
+                [attr.aria-label]="'Close ' + t.label"
+                [attr.data-testid]="'close-tab-' + t.sid"                (click)="close(t.id)"
+              >
+                <app-icon name="close" [size]="11" />
+              </button>
+            }
           }
-          <sy-popover label="New session" placement="bottom-start" panelClass="w-[220px]">
-            <button type="button" syPopoverTrigger class="sy-icon-btn mb-1 ml-1" aria-label="New session" syTooltip="New agent chat or terminal" data-testid="command-new">
-              <app-icon name="plus" [size]="14" />
-            </button>
-            <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="ui.newSession('chat')">
-              <app-icon name="sparkle" [size]="14" />
-              <span class="sy-menu-label">New agent chat…</span>
-            </button>
-            <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="ui.newSession('terminal')">
-              <app-icon name="shell" [size]="14" />
-              <span class="sy-menu-label">New terminal…</span>
-            </button>
-          </sy-popover>
+          <div class="row-start-1" [style.grid-column]="tabs().length + 1">
+            <sy-popover label="New session" placement="bottom-start" panelClass="w-[220px]">
+              <button type="button" syPopoverTrigger class="sy-icon-btn mb-1 ml-1" aria-label="New session" syTooltip="New agent chat or terminal" data-testid="command-new">
+                <app-icon name="plus" [size]="14" />
+              </button>
+              <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="ui.newSession('chat')">
+                <app-icon name="sparkle" [size]="14" />
+                <span class="sy-menu-label">New agent chat…</span>
+              </button>
+              <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="ui.newSession('terminal')">
+                <app-icon name="shell" [size]="14" />
+                <span class="sy-menu-label">New terminal…</span>
+              </button>
+            </sy-popover>
+          </div>
         </div>
 
         <div class="flex-1 min-h-0 relative">
