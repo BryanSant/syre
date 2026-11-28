@@ -1,7 +1,6 @@
 # New session: a project-first work context (design)
 
-Status: proposal for review (SYR-H2N68). Nothing here is built yet; the follow-up
-tickets come after the review.
+Status: agreed 2026-11-28 (SYR-H2N68). Nothing here is built yet.
 
 ## Problem
 
@@ -109,19 +108,20 @@ Phone, one step per screen, a summary line that grows:
   `use_worktree`, so the work key, placement locality (SYR-WCH0N) and Run on (SYR-0M4QQ)
   all apply.
 
-## Questions for review
+## Review decisions (2026-11-28)
 
-1. Should "New task" create a ticket at once, or only when the session produces work?
-2. Branch naming: `<type>/<ticket-ref>` (feat/bug/chore from the ticket kind), or the
-   ticket ref alone?
-3. Is ⌥-click (plus a menu entry) the right escape from the one-click shell, or should the
-   one-click shell be the menu entry instead?
+1. "New task" creates the ticket when the session starts.
+2. Branches are named `<type>/<ticket-ref>` (feat/bug/chore from the ticket kind) for now.
+   Many teams already have a convention, so a configurable template with substitutions
+   comes later (its own ticket).
+3. ⌥-click plus a menu entry opens the dialog; a plain click stays the one-click shell.
 
-## Follow-up tickets (after review)
+## Follow-up tickets
 
-1. `<sy-work-context>` component with the five steps and skip rules (desktop).
-2. Entry points pass their context (the table above), including a Work on it button in the
-   ticket panel.
-3. New task creates a ticket with repo bindings before dispatch.
-4. Phone layout: one step per screen.
-5. e2e for each entry point's prefill and the one-click shell.
+1. SYR-K4JBS-work-context-ui: `<sy-work-context>` with the five steps and skip rules (desktop).
+2. SYR-AMPHF-work-context-entry: entry points pass their context (the table above),
+   including a Work on it button in the ticket panel; ⌥-click and the menu entry.
+3. SYR-177GB-work-context-task: New task creates a ticket with repo bindings before dispatch.
+4. SYR-F74TA-work-context-phone: phone layout, one step per screen.
+5. SYR-G6YRY-work-context-e2e: e2e for each entry point's prefill and the one-click shell.
+6. SYR-3XZER-branch-template: configurable branch-name template (later).

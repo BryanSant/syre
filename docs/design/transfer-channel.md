@@ -1,6 +1,6 @@
 # Fleet transfer channel (design)
 
-Status: proposal for review (SYR-5H78D, under SYR-PT1ZS). Nothing here is built yet.
+Status: agreed 2026-11-28 (SYR-5H78D, under SYR-PT1ZS). Nothing here is built yet.
 
 ## Problem
 
@@ -90,13 +90,12 @@ It does not probe ahead of time; the transfer's own connection is the probe, wit
 timeout and the relay as the fallback. Results feed placement later (prefer pairs that
 connect directly).
 
-## Questions for review
+## Review decisions (2026-11-28)
 
-1. Is sshd-only for direct transfers (relay otherwise) acceptable for the first cut, with
-   the built-in endpoint deferred?
-2. Should peer lines be added on first transfer (as above) or for every pair at join?
-3. Is a 10-minute grant expiry and a staging-then-move flow right for worktrees, or should
-   B unpack straight into a fresh worktree?
+1. Direct transfers use the system sshd only for now; everything else relays through the
+   hub. The built-in endpoint stays deferred.
+2. Peer lines are added on the first transfer between a pair, not for every pair at join.
+3. Grants expire after 10 minutes, and the receiver stages the data, then moves it into place.
 
 ## Follow-up tickets
 
