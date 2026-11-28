@@ -180,3 +180,125 @@ jobs:
           file: Containerfile
           platforms: linux/amd64,linux/arm64
           push: false
+
+  # The installers (install.sh, install.ps1) against a snapshot release built here and
+  # served over HTTP, in clean containers and on macOS and Windows runners. Separate from
+  # the test jobs above, and fast: the snapshot skips the web build (the embedded UI is
+  # a placeholder) and setup runs with --no-service (no systemd in a container; the
+  # services themselves are covered by syre setup's own tests and VM runs).
+  installers-release:
+    name: "Installers: Lint & Snapshot Release"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Lint install.sh
+        run: |
+          shellcheck -s sh install.sh test/install/*.sh
+          sh -n install.sh
+          dash -n install.sh
+
+      - name: Build snapshot release (no web build)
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean --skip=before
+
+      - name: Lay out v1, v2 and bad-checksum releases
+        run: python3 test/install/make_releases.py dist releases
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-releases
+          path: releases/
+          retention-days: 1
+
+  install-sh-linux:
+    name: "install.sh: ${{ matrix.image }}"
+    needs: installers-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:latest", "fedora:latest", "alpine:latest", "archlinux:latest"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-releases
+          path: releases/
+
+      - name: Serve the releases
+        run: |
+          python3 -m http.server 18765 -d releases >/dev/null 2>&1 &
+          for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:18765/v1/checksums.txt && exit 0; sleep 0.2; done
+          exit 1
+
+      - name: Run install.sh in a clean ${{ matrix.image }} container
+        env:
+          CONTAINER_ENGINE: docker
+        run: sh test/install/container-test.sh "docker.io/library/${{ matrix.image }}" http://127.0.0.1:18765
+
+  install-sh-macos:
+    name: "install.sh: ${{ matrix.os }}"
+    needs: installers-release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel] # Apple silicon and Intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-releases
+          path: releases/
+
+      - name: Serve the releases
+        run: |
+          python3 -m http.server 18765 -d releases >/dev/null 2>&1 &
+          for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:18765/v1/checksums.txt && exit 0; sleep 0.2; done
+          exit 1
+
+      - name: Run install.sh
+        run: sh test/install/install-sh-test.sh http://127.0.0.1:18765 --no-service --no-open
+
+  install-ps1-windows:
+    name: "install.ps1: windows-latest, ${{ matrix.shell }}"
+    needs: installers-release
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh] # Windows PowerShell 5.1 and PowerShell 7
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-releases
+          path: releases/
+
+      - name: Serve the releases
+        shell: pwsh
+        run: |
+          Start-Process python -ArgumentList '-m', 'http.server', '18765', '-d', 'releases' -WindowStyle Hidden
+          foreach ($i in 1..50) {
+            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18765/v1/checksums.txt | Out-Null; exit 0 } catch { Start-Sleep -Milliseconds 200 }
+          }
+          exit 1
+
+      - name: Run install.ps1
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File test/install/install-ps1-test.ps1 -Base http://127.0.0.1:18765

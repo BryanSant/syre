@@ -15,6 +15,7 @@ builds:
     goos:
       - linux
       - darwin
+      - windows
     goarch:
       - amd64
       - arm64
@@ -33,19 +34,29 @@ builds:
     goarch:
       - amd64
       - arm64
-    ignore:
-      - goos: windows
-        goarch: arm64
     ldflags:
       - -s -w -X main.version={{.Version}}
 
 archives:
+  # The one archive install.sh and install.ps1 download: syre and syred side by side,
+  # which is what `syre setup` installs from. The launcher icons (.desktop icons, .icns,
+  # .ico) are embedded in syre, so setup needs no other files.
   - id: syre-archive
     ids:
       - syre
+      - syred
     formats:
       - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
     name_template: "syre_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+  # syred alone, for machines that only run agents.
 
   - id: syred-archive
     ids:
@@ -60,6 +71,17 @@ archives:
 
 checksum:
   name_template: "checksums.txt"
+  extra_files:
+    - glob: ./install.sh
+    - glob: ./install.ps1
+
+# The installers are served from the latest release, so their stable URLs are
+#   https://github.com/BryanSant/syre/releases/latest/download/install.sh
+#   https://github.com/BryanSant/syre/releases/latest/download/install.ps1
+release:
+  extra_files:
+    - glob: ./install.sh
+    - glob: ./install.ps1
 
 changelog:
   sort: asc

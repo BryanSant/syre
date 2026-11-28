@@ -16,6 +16,28 @@ Syre cleanly decouples **LLM coordination** from **human observability** across 
 
 ---
 
+## Install
+
+Linux and macOS:
+
+```bash
+curl -fsSL https://github.com/BryanSant/syre/releases/latest/download/install.sh | sh
+```
+
+Windows (PowerShell 5.1 or 7, no admin rights):
+
+```powershell
+irm https://github.com/BryanSant/syre/releases/latest/download/install.ps1 | iex
+```
+
+Each downloads the release archive for your OS and CPU, checks its SHA-256 against the
+release's `checksums.txt`, and runs `syre setup`, which installs `syre` and `syred` for
+your user, starts the hub and this machine's `syred` at logon and adds a Syre launcher to
+your app menu, Spotlight or Start menu. Run it again to upgrade. Arguments go to `syre
+setup`: `curl … | sh -s -- --no-open`, or on Windows
+`& ([scriptblock]::Create((irm …/install.ps1))) --no-open`. `SYRE_VERSION=v1.2.3` installs
+that release, and `SYRE_NO_SETUP=1` installs the binaries only.
+
 ## Quick Start
 
 On a machine with Syre installed, one command starts everything and opens it:
