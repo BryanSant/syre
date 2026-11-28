@@ -34,14 +34,15 @@ const FOCUSABLE =
       [attr.aria-describedby]="describedBy() || null"
       (cancel)="onCancel($event)"
     >
+      <!-- The backdrop scrolls: a panel taller than the viewport (a phone, a short window)
+           starts at the top and scrolls instead of being cut off at both ends. my-auto
+           centers it while it fits. -->
       <div
-        class="sy-backdrop fixed inset-0 flex justify-center px-4"
-        [class.items-center]="align() === 'center'"
-        [class.items-start]="align() === 'top'"
+        class="sy-backdrop fixed inset-0 flex justify-center items-start overflow-y-auto px-4 py-4"
         [class.pt-[12vh]]="align() === 'top'"
         (click)="close.emit()"
       >
-        <div [class]="'sy-modal ' + panelClass()" (click)="$event.stopPropagation()">
+        <div [class]="'sy-modal ' + (align() === 'center' ? 'my-auto ' : '') + panelClass()" (click)="$event.stopPropagation()">
           <ng-content />
         </div>
       </div>
