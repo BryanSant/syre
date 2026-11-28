@@ -1,0 +1,522 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { Project, Repo, SessionKind, Ticket } from '../../core/models/syre.models';
+import { ApiClientService } from '../../core/services/api-client.service';
+import { FleetStore } from '../../core/state/fleet.store';
+import { TicketStore } from '../../core/state/ticket.store';
+import { IconComponent } from '../icon.component';
+import { MachineTargetPickerComponent } from '../machines/machine-target-picker.component';
+import {
+  WorkContext,
+  WorkContextSelection,
+  WorkStep,
+  checkoutPath,
+  defaultBranch,
+  guessProject,
+  hasRepo,
+  knownSteps,
+  machineForRepo,
+  parseTypedRepo,
+  recentProjectIds,
+  searchWorkItems,
+  stepViews,
+  summarySegments,
+} from './work-context-logic';
+
+/**
+ * The work context of a new session (docs/design/work-context.md, SYR-K4JBS): project,
+ * work item, repo(s), branch / worktree and machine. Steps the entry point's `context`
+ * already answers collapse into the summary line at the top, where each stays editable.
+ * Emits the resolved selection on every change.
+ */
+@Component({
+  selector: 'sy-work-context',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent, MachineTargetPickerComponent],
+  template: `
+    @if (summary().length > 0) {
+      <div class="flex flex-wrap items-center gap-1 pb-1 text-[12.5px]" data-testid="wc-summary" aria-label="Work context">
+        @for (s of summary(); track s.step; let last = $last) {
+          <button
+            type="button"
+            class="sy-btn sy-btn-sm max-w-full"
+            [attr.data-testid]="'wc-summary-' + s.step"
+            [attr.aria-label]="'Change ' + stepName[s.step] + ': ' + s.label"
+            (click)="edit(s.step)"
+          >
+            <span class="truncate text-[var(--sy-text)]">{{ s.label }}</span>
+          </button>
+          @if (!last) {
+            <app-icon name="chevron-right" [size]="12" class="text-[var(--sy-text-muted)]" />
+          }
+        }
+        <span class="flex-1"></span>
+        <button type="button" class="sy-btn sy-btn-sm" data-testid="wc-edit" (click)="editAll()">Edit</button>
+      </div>
+    }
+
+    <div class="grid grid-cols-1 md:grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 md:gap-y-3 text-[12px]">
+      @if (views().project === 'row') {
+        <label for="wc-project" class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]">Project</label>
+        <div class="flex flex-wrap items-center gap-2 min-w-0" data-testid="wc-project-row">
+          <select
+            id="wc-project"
+            class="sy-field sy-field-sm min-w-[12rem]"
+            data-testid="wc-project"
+            [value]="projectId()"
+            (change)="pickProject($any($event.target).value)"
+          >
+            <option value="" [selected]="projectId() === ''">No project</option>
+            @for (p of projects(); track p.id) {
+              <option [value]="p.id" [selected]="p.id === projectId()">{{ p.name }}</option>
+            }
+          </select>
+          @if (recent().length > 0) {
+            <span class="flex flex-wrap items-center gap-1 text-[11.5px] text-[var(--sy-text-muted)]">
+              Recent:
+              @for (p of recent(); track p.id) {
+                <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="p.id === projectId()" (click)="pickProject(p.id)">{{ p.name }}</button>
+              }
+              <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="projectId() === ''" (click)="pickProject('')">none</button>
+            </span>
+          }
+        </div>
+      }
+
+      @if (views().work === 'row') {
+        <label for="wc-work" class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]">Work</label>
+        <div class="min-w-0 space-y-1" data-testid="wc-work-row">
+          @if (ticket(); as t) {
+            <div class="flex items-center gap-2 min-w-0" data-testid="wc-work-picked">
+              <span class="font-mono-ide text-[var(--sy-text-secondary)]">{{ t.sid }}</span>
+              <span class="truncate text-[var(--sy-text)]">{{ t.title }}</span>
+              <button type="button" class="sy-btn sy-btn-sm" aria-label="Change work item" (click)="clearWork()">Change</button>
+            </div>
+          } @else if (newTaskTitle()) {
+            <div class="flex items-center gap-2 min-w-0" data-testid="wc-work-picked">
+              <span class="text-[var(--sy-text-muted)]">New task:</span>
+              <span class="truncate text-[var(--sy-text)]">{{ newTaskTitle() }}</span>
+              <button type="button" class="sy-btn sy-btn-sm" aria-label="Change work item" (click)="clearWork()">Change</button>
+            </div>
+          } @else {
+            <input
+              id="wc-work"
+              type="text"
+              class="sy-field sy-field-sm w-full"
+              data-testid="wc-work"
+              placeholder="Search {{ projectPrefix() }}… or type a new task"
+              autocomplete="off"
+              [value]="workQuery()"
+              (input)="workQuery.set($any($event.target).value)"
+              (keydown.enter)="$event.preventDefault(); pickFirstWork()"
+            />
+            <div class="flex flex-col" role="list" aria-label="Work items" data-testid="wc-work-options">
+              @for (t of workMatches(); track t.id) {
+                <button type="button" role="listitem" class="sy-menu-item items-center py-1" [attr.data-testid]="'wc-work-' + t.sid" (click)="pickTicket(t.id)">
+                  <span class="font-mono-ide text-[11.5px] text-[var(--sy-text-secondary)] shrink-0">{{ t.sid }}</span>
+                  <span class="truncate">{{ t.title }}</span>
+                  <span class="ml-auto text-[11px] text-[var(--sy-text-muted)] shrink-0">{{ t.kind }}</span>
+                </button>
+              }
+              @if (workQuery().trim()) {
+                <button type="button" role="listitem" class="sy-menu-item items-center py-1" data-testid="wc-new-task" (click)="pickNewTask()">
+                  <app-icon name="plus" [size]="12" />
+                  <span class="truncate">New task: “{{ workQuery().trim() }}”</span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+
+      @if (views().repo === 'row') {
+        <label for="wc-repo-input" class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]">{{ projectId() ? 'Repo' : 'Folder' }}</label>
+        <div class="min-w-0 space-y-1" data-testid="wc-repo-row">
+          <div class="flex flex-wrap items-center gap-1">
+            @for (r of candidateRepos(); track r.id) {
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm"
+                [attr.data-testid]="'wc-repo-' + r.name"
+                [attr.aria-pressed]="repoIds().includes(r.id)"
+                (click)="toggleRepo(r.id)"
+              >
+                <app-icon name="git-branch" [size]="12" />{{ r.name }}
+              </button>
+            }
+            @for (p of paths(); track p) {
+              <span class="sy-btn sy-btn-sm" aria-pressed="true" [attr.data-testid]="'wc-path-' + p">
+                <app-icon name="folder" [size]="12" /><span class="font-mono-ide max-w-[16rem] truncate">{{ p }}</span>
+                <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Remove ' + p" (click)="removePath(p)">
+                  <app-icon name="close" [size]="11" />
+                </button>
+              </span>
+            }
+            <input
+              id="wc-repo-input"
+              type="text"
+              class="sy-field sy-field-sm font-mono-ide flex-1 min-w-[12rem]"
+              data-testid="wc-repo-input"
+              [placeholder]="projectId() ? 'path, URL or ssh://…' : 'Home folder, or a path or ssh://machine/dir'"
+              autocomplete="off"
+              [value]="repoDraft()"
+              (input)="repoDraft.set($any($event.target).value); repoError.set('')"
+              (keydown.enter)="$event.preventDefault(); addTyped()"
+              (blur)="addTyped()"
+            />
+          </div>
+          @if (repoError()) {
+            <p class="m-0 text-[11.5px] text-[var(--sy-amber)]" role="alert" data-testid="wc-repo-error">{{ repoError() }}</p>
+          }
+        </div>
+      }
+
+      @if (views().branch === 'row') {
+        <label for="wc-branch" class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]">Branch</label>
+        <div class="flex flex-wrap items-center gap-3 min-w-0" data-testid="wc-branch-row">
+          <input
+            id="wc-branch"
+            type="text"
+            class="sy-field sy-field-sm font-mono-ide flex-1 min-w-[16rem]"
+            data-testid="wc-branch"
+            placeholder="feat/my-branch"
+            autocomplete="off"
+            [disabled]="!worktree()"
+            [value]="branch()"
+            (input)="branchPick.set($any($event.target).value)"
+          />
+          <label class="flex items-center gap-1.5 cursor-pointer text-[var(--sy-text-secondary)]">
+            <input type="checkbox" class="accent-[#6d8fbf]" data-testid="wc-no-worktree" [checked]="!worktree()" (change)="worktree.set(!$any($event.target).checked)" />
+            No worktree (work in the checkout)
+          </label>
+        </div>
+      }
+
+      <span class="md:pt-1.5 text-[11.5px] text-[var(--sy-text-muted)]" id="wc-where-label">Where</span>
+      <div class="flex flex-wrap items-center gap-2 min-w-0" data-testid="wc-where-row" aria-labelledby="wc-where-label" role="group">
+        <sy-machine-target-picker mode="host" [workerId]="workerId()" (workerChange)="workerPick.set($event)" />
+        @if (whereHint()) {
+          <span class="text-[11.5px]" [class.text-[var(--sy-text-muted)]]="!problem()" [class.text-[var(--sy-amber)]]="!!problem()" data-testid="wc-where-hint">{{ whereHint() }}</span>
+        }
+      </div>
+    </div>
+  `,
+})
+export class WorkContextComponent {
+  private readonly api = inject(ApiClientService);
+  private readonly fleet = inject(FleetStore);
+  private readonly tickets = inject(TicketStore);
+
+  /** What the entry point knows (SYR-AMPHF fills it); read once the dialog opens. */
+  readonly context = input<Partial<WorkContext>>({});
+  /** The session-defaults machine, used when neither the context nor a repo checkout says. */
+  readonly defaultWorkerId = input('');
+  readonly kind = input<SessionKind>('chat');
+  readonly selectionChange = output<WorkContextSelection>();
+
+  readonly stepName: Record<'project' | 'work' | 'repo', string> = { project: 'project', work: 'work item', repo: 'repo' };
+
+  // The user's answers; null = take the context's (or the derived default).
+  private readonly projectPick = signal<string | null>(null);
+  private readonly workPick = signal<{ ticketId: string; newTaskTitle: string } | null>(null);
+  private readonly repoPick = signal<{ repoIds: string[]; paths: string[] } | null>(null);
+  readonly branchPick = signal<string | null>(null);
+  readonly workerPick = signal<string | null>(null);
+  readonly worktree = signal(true);
+  /** Answered steps the user reopened from the summary line. */
+  private readonly editing = signal<ReadonlySet<WorkStep>>(new Set());
+
+  readonly workQuery = signal('');
+  readonly repoDraft = signal('');
+  readonly repoError = signal('');
+  /** Repo bindings of tickets, by ticket id (GET /api/tickets/{id}). */
+  private readonly bindings = signal<Record<string, string[]>>({});
+  private readonly fetched = new Map<string, Ticket>();
+  private readonly fetchedTick = signal(0);
+
+  /** Projects to pick from: the real ones, plus the default project once it holds work. */
+  readonly projects = computed<Project[]>(() => {
+    const repos = this.fleet.repos();
+    const tickets = this.tickets.tickets();
+    return this.fleet.projects().filter((p) => !p.is_default || repos.some((r) => r.project_id === p.id) || tickets.some((t) => t.project_id === p.id));
+  });
+  readonly recent = computed(() => {
+    const byId = new Map(this.projects().map((p) => [p.id, p]));
+    return recentProjectIds(this.fleet.tasks(), this.fleet.projects())
+      .map((id) => byId.get(id))
+      .filter((p): p is Project => !!p);
+  });
+
+  private readonly ctxTicket = computed(() => this.ticketById(this.context().ticketId ?? ''));
+
+  readonly projectId = computed(() => {
+    const pick = this.projectPick();
+    if (pick !== null) return pick;
+    return guessProject(this.context(), { ticket: this.ctxTicket(), repos: this.fleet.repos(), recent: this.recent().map((p) => p.id) });
+  });
+  readonly project = computed(() => this.fleet.projects().find((p) => p.id === this.projectId()) ?? null);
+  readonly projectPrefix = computed(() => {
+    const sid = this.tickets.tickets().find((t) => t.project_id === this.projectId())?.sid ?? '';
+    const dash = sid.indexOf('-');
+    return dash > 0 ? sid.slice(0, dash + 1) : 'tickets';
+  });
+
+  readonly ticketId = computed(() => (this.projectId() ? (this.workPick()?.ticketId ?? this.context().ticketId ?? '') : ''));
+  readonly newTaskTitle = computed(() => (this.projectId() ? (this.workPick()?.newTaskTitle ?? this.context().newTaskTitle ?? '').trim() : ''));
+  readonly ticket = computed(() => this.ticketById(this.ticketId()));
+
+  readonly projectRepos = computed(() => this.fleet.repos().filter((r) => r.project_id === this.projectId()));
+  /** The work item's repo bindings, else the project's repos. */
+  readonly candidateRepos = computed<Repo[]>(() => {
+    if (!this.projectId()) return [];
+    const bound = this.bindings()[this.ticketId()] ?? [];
+    const repos = this.fleet.repos();
+    const fromBindings = bound.map((id) => repos.find((r) => r.id === id)).filter((r): r is Repo => !!r);
+    return fromBindings.length > 0 ? fromBindings : this.projectRepos();
+  });
+
+  /** The context's candidates, for the skip rules (the entry point's work item or project). */
+  private readonly ctxCandidateIds = computed(() => {
+    const ctx = this.context();
+    const bound = this.bindings()[ctx.ticketId ?? ''] ?? [];
+    if (bound.length > 0) return bound;
+    const pid = guessProject(ctx, { ticket: this.ctxTicket(), repos: this.fleet.repos(), recent: [] });
+    return pid ? this.fleet.repos().filter((r) => r.project_id === pid).map((r) => r.id) : [];
+  });
+  readonly known = computed(() => knownSteps(this.context(), this.ctxCandidateIds()));
+
+  readonly repoIds = computed<string[]>(() => {
+    const pick = this.repoPick();
+    if (pick) return pick.repoIds;
+    const ctx = this.context();
+    if (this.fromContext() && ((ctx.repoIds?.length ?? 0) > 0 || (ctx.paths?.length ?? 0) > 0)) return ctx.repoIds ?? [];
+    const cands = this.candidateRepos();
+    return cands.length === 1 ? [cands[0].id] : [];
+  });
+  readonly paths = computed<string[]>(() => {
+    const pick = this.repoPick();
+    if (pick) return pick.paths;
+    return this.fromContext() ? (this.context().paths ?? []) : [];
+  });
+  /** False once the user picked another project or work item than the context's. */
+  private readonly fromContext = computed(() => {
+    const ctx = this.context();
+    const pick = this.projectPick();
+    if (pick !== null && pick !== guessProject(ctx, { ticket: this.ctxTicket(), repos: this.fleet.repos(), recent: [] })) return false;
+    const work = this.workPick();
+    return !work || (work.ticketId === (ctx.ticketId ?? '') && work.newTaskTitle === (ctx.newTaskTitle ?? ''));
+  });
+
+  readonly selectedRepos = computed(() => {
+    const repos = this.fleet.repos();
+    return this.repoIds()
+      .map((id) => repos.find((r) => r.id === id))
+      .filter((r): r is Repo => !!r);
+  });
+
+  readonly branch = computed(() => {
+    const pick = this.branchPick();
+    if (pick !== null) return pick;
+    const ctx = this.context();
+    if (ctx.branch !== undefined && this.fromContext()) return ctx.branch;
+    return defaultBranch(this.ticket(), this.newTaskTitle());
+  });
+
+  readonly workerId = computed(() => {
+    const pick = this.workerPick();
+    if (pick !== null) return pick;
+    const ctx = this.context().workerId;
+    if (ctx) return ctx;
+    // Checkout locality first (SYR-WCH0N), then the session defaults.
+    return machineForRepo(this.fleet.workers(), this.selectedRepos()[0], this.defaultWorkerId());
+  });
+  readonly worker = computed(() => this.fleet.workersById()[this.workerId()]);
+
+  readonly views = computed(() => {
+    // No checkout of the repo on the machine: open the repo step so a folder can be typed.
+    const editing = this.problem() ? new Set([...this.editing(), 'repo' as const]) : this.editing();
+    return stepViews({ projectId: this.projectId(), repoIds: this.repoIds(), paths: this.paths() }, this.known(), editing);
+  });
+  readonly summary = computed(() =>
+    summarySegments(this.views(), {
+      project: this.project(),
+      ticket: this.ticket(),
+      newTaskTitle: this.newTaskTitle(),
+      repos: this.selectedRepos(),
+      paths: this.paths(),
+    }),
+  );
+
+  readonly workMatches = computed(() => searchWorkItems(this.tickets.tickets(), this.projectId(), this.workQuery(), 6));
+
+  /** The folder the session starts in: the first repo's checkout on the machine, else the first folder, else home. */
+  readonly cwd = computed(() => {
+    const repo = this.selectedRepos()[0];
+    const typed = this.paths()[0]?.trim() ?? '';
+    if (repo) return checkoutPath(this.worker(), repo) || typed;
+    return typed || '~';
+  });
+
+  readonly problem = computed(() => {
+    const repo = this.selectedRepos()[0];
+    if (repo && !this.cwd()) {
+      const elsewhere = this.fleet
+        .workers()
+        .filter((w) => w.status === 'online' && !!checkoutPath(w, repo))
+        .map((w) => w.name);
+      const hint = elsewhere.length ? `${elsewhere.slice(0, 3).join(', ')} ${elsewhere.length === 1 ? 'has' : 'have'} one; pick it, or type its folder.` : 'Type its folder, or pick a machine that has one.';
+      return `No checkout of ${repo.name} on ${this.worker()?.name || 'this machine'}. ${hint}`;
+    }
+    return '';
+  });
+
+  readonly whereHint = computed(() => {
+    const p = this.problem();
+    if (p) return p;
+    const free = this.worker()?.facts?.disk_free_gb;
+    const freeText = free ? `${Math.round(free)} GB free` : '';
+    const repo = this.selectedRepos()[0];
+    const local = repo && checkoutPath(this.worker(), repo);
+    const parts = [local ? (this.selectedRepos().length > 1 ? `starts in ${repo.name}'s checkout` : 'checkout here') : '', freeText].filter(Boolean);
+    return parts.join(' · ');
+  });
+
+  readonly selection = computed<WorkContextSelection>(() => ({
+    projectId: this.projectId(),
+    ticketId: this.ticketId() || undefined,
+    newTaskTitle: this.newTaskTitle() || undefined,
+    repoIds: this.repoIds(),
+    paths: this.paths(),
+    branch: hasRepo({ repoIds: this.repoIds(), paths: this.paths() }) ? this.branch() : '',
+    worktree: this.worktree(),
+    workerId: this.workerId() || undefined,
+    kind: this.kind(),
+    cwd: this.cwd() || '~',
+    problem: this.problem(),
+  }));
+
+  constructor() {
+    effect(() => {
+      const sel = this.selection();
+      untracked(() => this.selectionChange.emit(sel));
+    });
+    effect(() => {
+      const ctx = this.context();
+      untracked(() => {
+        if (ctx.worktree === false) this.worktree.set(false);
+      });
+    });
+    // Load the work item's repo bindings (the context's and each one picked).
+    effect(() => {
+      const ids = [this.context().ticketId ?? '', this.ticketId()].filter(Boolean);
+      untracked(() => ids.forEach((id) => void this.loadTicket(id)));
+    });
+  }
+
+  private ticketById(id: string): Ticket | null {
+    if (!id) return null;
+    this.fetchedTick();
+    return this.tickets.bySid(id) ?? this.fetched.get(id) ?? null;
+  }
+
+  private readonly loading = new Set<string>();
+  private async loadTicket(id: string): Promise<void> {
+    if (this.loading.has(id)) return;
+    this.loading.add(id);
+    try {
+      const res = await this.api.getTicket(id);
+      if (!res?.ticket) return;
+      this.fetched.set(id, res.ticket);
+      this.fetchedTick.update((n) => n + 1);
+      const repoIds = (res.repo_bindings ?? []).map((b) => b.repo_id);
+      this.bindings.update((m) => ({ ...m, [id]: repoIds, [res.ticket.id]: repoIds }));
+    } catch {
+      // No bindings: the project's repos stand in.
+    }
+  }
+
+  edit(step: WorkStep): void {
+    this.editing.update((s) => new Set([...s, step]));
+  }
+
+  editAll(): void {
+    this.editing.set(new Set<WorkStep>(['project', 'work', 'repo']));
+  }
+
+  pickProject(id: string): void {
+    if (id === this.projectId()) return;
+    this.projectPick.set(id);
+    this.workPick.set({ ticketId: '', newTaskTitle: '' });
+    this.repoPick.set(null);
+    this.branchPick.set(null);
+    this.workQuery.set('');
+    this.repoError.set('');
+    // What came after the project was for the old one: ask again.
+    this.editing.update((s) => new Set([...s, 'project', 'work', 'repo']));
+  }
+
+  pickTicket(id: string): void {
+    this.workPick.set({ ticketId: id, newTaskTitle: '' });
+    this.afterWorkChange();
+  }
+
+  pickNewTask(): void {
+    const line = this.workQuery().trim();
+    if (!line) return;
+    this.workPick.set({ ticketId: '', newTaskTitle: line });
+    this.afterWorkChange();
+  }
+
+  /** Enter in the search: the exact ref, else the only match, else a new task. */
+  pickFirstWork(): void {
+    const q = this.workQuery().trim().toLowerCase();
+    if (!q) return;
+    const matches = this.workMatches();
+    const exact = matches.find((t) => t.sid.toLowerCase() === q);
+    if (exact) this.pickTicket(exact.id);
+    else if (matches.length === 1) this.pickTicket(matches[0].id);
+    else this.pickNewTask();
+  }
+
+  clearWork(): void {
+    this.workPick.set({ ticketId: '', newTaskTitle: '' });
+    this.afterWorkChange();
+  }
+
+  private afterWorkChange(): void {
+    this.workQuery.set('');
+    this.repoPick.set(null);
+    this.branchPick.set(null);
+    this.editing.update((s) => new Set([...s, 'work', 'repo']));
+  }
+
+  toggleRepo(id: string): void {
+    const ids = this.repoIds();
+    const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
+    this.repoPick.set({ repoIds: next, paths: this.paths() });
+  }
+
+  removePath(p: string): void {
+    this.repoPick.set({ repoIds: this.repoIds(), paths: this.paths().filter((x) => x !== p) });
+  }
+
+  addTyped(): void {
+    const raw = this.repoDraft().trim();
+    if (!raw) return;
+    const typed = parseTypedRepo(raw, { repos: this.projectId() ? this.projectRepos() : [], workers: this.fleet.workers(), projectName: this.project()?.name });
+    if (typed.kind === 'unknown') {
+      this.repoError.set(typed.error);
+      return;
+    }
+    if (typed.kind === 'repo') {
+      const ids = this.repoIds();
+      this.repoPick.set({ repoIds: ids.includes(typed.repoId) ? ids : [...ids, typed.repoId], paths: this.paths() });
+    } else {
+      const paths = this.paths();
+      this.repoPick.set({ repoIds: this.repoIds(), paths: paths.includes(typed.path) ? paths : [...paths, typed.path] });
+      if (typed.workerId) this.workerPick.set(typed.workerId);
+    }
+    this.repoDraft.set('');
+    this.repoError.set('');
+  }
+}

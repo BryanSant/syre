@@ -6,17 +6,20 @@ import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { ChatComposerComponent, ComposerSubmit } from '../features/chat/composer/chat-composer.component';
 import { ComposerSelection, emptySelection, findModel, normalizeSelection, pickDefaultAccount } from '../features/chat/composer/composer-logic';
-import { ContextBarComponent, ContextChange } from '../features/chat/composer/context-bar.component';
 import { ReloginService } from '../features/chat/relogin.service';
 import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
+import { WorkContextComponent } from '../shared/work-context/work-context.component';
+import { WorkContext, WorkContextSelection, dispatchFields } from '../shared/work-context/work-context-logic';
 
 /** What the session modal was opened for. */
 export interface SessionDispatchRequest {
   kind: SessionKind;
   worker: Worker | null;
   repo?: Repo | null;
+  /** What the entry point knows about the work (docs/design/work-context.md). */
+  context?: Partial<WorkContext>;
 }
 
 /**
@@ -29,11 +32,11 @@ import { TakeControlService } from '../modes/take-control.service';
   selector: 'app-session-dispatch-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TooltipDirective, ModalDialogComponent, ChatComposerComponent, ContextBarComponent],
+  imports: [IconComponent, TooltipDirective, ModalDialogComponent, ChatComposerComponent, WorkContextComponent],
   template: `
     <app-modal-dialog
       labelledBy="session-dispatch-title"
-      panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 space-y-5"
+      panelClass="w-full max-w-3xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 space-y-5"
       (close)="close.emit()"
     >
       <div class="flex items-center gap-3">
@@ -70,6 +73,15 @@ import { TakeControlService } from '../modes/take-control.service';
         </button>
       </div>
 
+      <sy-work-context
+        class="block"
+        data-testid="dispatch-work-context"
+        [context]="workContext"
+        [defaultWorkerId]="defaultWorkerId"
+        [kind]="sessionKind()"
+        (selectionChange)="onWorkContext($event)"
+      />
+
       @if (sessionKind() === 'chat') {
         @if (accounts().length > 0) {
           <sy-chat-composer
@@ -83,6 +95,7 @@ import { TakeControlService } from '../modes/take-control.service';
             [blockedReason]="submitting() ? 'Starting…' : ''"
             sendLabel="Start session"
             [hideSend]="true"
+            [showContext]="false"
             placeholder="What should the agent do? Leave empty for an interactive session"
             (submitted)="start($event)"
             (refreshAccounts)="agentAccounts.refresh(selection().workerId)"
@@ -108,15 +121,10 @@ import { TakeControlService } from '../modes/take-control.service';
                 }
               </select>
             </div>
-            <sy-context-bar [workerId]="selection().workerId" [cwd]="selection().cwd" [branch]="selection().branch" (changed)="onContext($event)" />
           </div>
         }
       } @else {
         <div class="space-y-3">
-          <div class="space-y-1.5">
-            <div class="text-[11.5px] text-[var(--sy-text-muted)] px-1">Where to open the shell</div>
-            <sy-context-bar [workerId]="selection().workerId" [cwd]="selection().cwd" [branch]="selection().branch" (changed)="onContext($event)" />
-          </div>
           @if (availableShells().length > 0) {
             <div>
               <label for="session-dispatch-shell" class="block text-[11.5px] text-[var(--sy-text-muted)] mb-1.5">Shell</label>
@@ -137,20 +145,8 @@ import { TakeControlService } from '../modes/take-control.service';
         </div>
       }
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[12px]">
-        <div>
-          <label for="session-dispatch-branch" class="block text-[11.5px] text-[var(--sy-text-muted)] mb-1.5">New worktree branch (optional)</label>
-          <input
-            id="session-dispatch-branch"
-            type="text"
-            data-testid="dispatch-branch"
-            class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 font-mono-ide text-[var(--sy-text)] placeholder-[#80828a] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
-            placeholder="feat/my-branch"
-            [value]="newBranch()"
-            (input)="newBranch.set($any($event.target).value)"
-          />
-        </div>
-        <label class="flex items-start gap-2.5 cursor-pointer sm:pt-6">
+      <div class="text-[12px]">
+        <label class="flex items-start gap-2.5 cursor-pointer">
           <input type="checkbox" class="mt-0.5 accent-[#6d8fbf]" data-testid="dispatch-sandboxed" [checked]="sandboxed()" (change)="sandboxed.set($any($event.target).checked)" />
           <span>
             <span class="block text-[var(--sy-text)]">Run sandboxed</span>
@@ -188,7 +184,12 @@ export class SessionDispatchModalComponent implements OnInit {
 
   readonly sessionKind = signal<SessionKind>('chat');
   readonly selection = signal<ComposerSelection>(emptySelection());
-  readonly newBranch = signal('');
+  /** The work context's answers: project, work item, repos, branch, machine and folder. */
+  readonly work = signal<WorkContextSelection | null>(null);
+  /** The request's context, handed to the work context once. */
+  workContext: Partial<WorkContext> = {};
+  /** The session-defaults machine (settings, last used). */
+  defaultWorkerId = '';
   readonly sandboxed = signal(false);
   readonly fallbackAgent = signal('claude');
   readonly selectedShell = signal('');
@@ -198,8 +199,6 @@ export class SessionDispatchModalComponent implements OnInit {
   /** Agent / model the shell's session defaults suggest (settings, last used). */
   private preferredAgent = '';
   private preferredModel = '';
-  /** The request's context; dropped once the user picks another machine or folder. */
-  private origin = { workerId: '', cwd: '', projectId: '', repoId: '' };
 
   /** Every agent account on the chosen machine (PTY sessions don't need chat support). */
   readonly accounts = computed(() => this.agentAccounts.accountsFor(this.selection().workerId));
@@ -234,7 +233,7 @@ export class SessionDispatchModalComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    const { kind, worker, repo } = this.request();
+    const { kind, worker, repo, context } = this.request();
     this.sessionKind.set(kind);
     this.sandboxed.set((this.fleet.settings().default_permission_mode || 'full_access') === 'sandboxed');
 
@@ -243,15 +242,13 @@ export class SessionDispatchModalComponent implements OnInit {
     this.preferredModel = resolved.model;
     if (resolved.agent) this.fallbackAgent.set(resolved.agent);
 
-    const cwd = '~';
-    const branch = repo?.default_branch || '';
-    this.origin = {
-      workerId: resolved.machine_id,
-      cwd,
-      projectId: repo?.project_id || '',
-      repoId: repo?.id || '',
+    this.defaultWorkerId = resolved.machine_id;
+    this.workContext = {
+      ...(repo ? { projectId: repo.project_id, repoIds: [repo.id] } : {}),
+      ...(worker ? { workerId: worker.id } : {}),
+      ...context,
     };
-    this.selection.set(this.seed({ ...emptySelection(), workerId: resolved.machine_id, cwd, branch }, this.accounts()));
+    this.selection.set(this.seed({ ...emptySelection(), workerId: context?.workerId || resolved.machine_id, cwd: '~' }, this.accounts()));
   }
 
   private seed(sel: ComposerSelection, accounts: AgentAccount[]): ComposerSelection {
@@ -274,14 +271,13 @@ export class SessionDispatchModalComponent implements OnInit {
     this.selection.set(next);
   }
 
-  onContext(c: ContextChange): void {
+  /** The work context changed: its machine and folder drive the composer's accounts. */
+  onWorkContext(w: WorkContextSelection): void {
+    this.work.set(w);
     const s = this.selection();
-    this.onSelection({
-      ...s,
-      workerId: c.workerId ?? s.workerId,
-      cwd: c.cwd ?? s.cwd,
-      branch: c.branch ?? (c.cwd !== undefined ? '' : s.branch),
-    });
+    const workerId = w.workerId || s.workerId;
+    if (workerId === s.workerId && w.cwd === s.cwd && (w.branch ?? '') === s.branch) return;
+    this.onSelection({ ...s, workerId, cwd: w.cwd, branch: w.branch ?? '' });
   }
 
   showRelogin(a: AgentAccount): void {
@@ -290,6 +286,7 @@ export class SessionDispatchModalComponent implements OnInit {
 
   canSubmit(): boolean {
     if (!this.selection().cwd.trim()) return false;
+    if (this.work()?.problem) return false;
     if (this.sessionKind() === 'chat') {
       if (this.accounts().length === 0) return !!this.fallbackAgent();
       const a = this.account();
@@ -315,14 +312,14 @@ export class SessionDispatchModalComponent implements OnInit {
     const sel = this.selection();
     const isChat = this.sessionKind() === 'chat';
     const account = isChat ? this.account() : null;
-    const sameContext = sel.workerId === this.origin.workerId && sel.cwd === this.origin.cwd;
-    const branch = this.newBranch().trim();
+    const where = dispatchFields(this.work() ?? { repoIds: [], paths: [], worktree: false, kind: this.sessionKind(), cwd: sel.cwd, problem: '', workerId: sel.workerId });
     const perm: PermissionMode = this.sandboxed() ? 'sandboxed' : 'full_access';
     try {
       const res = await this.api.createSession({
         worker_selector: sel.workerId ? { worker_id: sel.workerId } : undefined,
-        project_id: (sameContext && this.origin.projectId) || undefined,
-        repo_id: (sameContext && this.origin.repoId) || undefined,
+        project_id: where.project_id,
+        ticket_id: where.ticket_id,
+        repo_id: where.repo_id,
         session_kind: this.sessionKind(),
         agent: isChat ? account?.agent || this.fallbackAgent() : 'shell',
         account_id: account?.id || undefined,
@@ -330,9 +327,9 @@ export class SessionDispatchModalComponent implements OnInit {
         effort: (account && sel.effort) || undefined,
         approval_mode: (account && sel.approvalMode) || undefined,
         shell: !isChat && this.selectedShell() ? this.selectedShell() : undefined,
-        repo_path: sel.cwd.trim() || '~',
-        branch: branch || undefined,
-        use_worktree: !!branch,
+        repo_path: where.repo_path,
+        branch: where.branch,
+        use_worktree: where.use_worktree,
         prompt: isChat ? ev.text.trim() : '',
         mode: 'interactive',
         origin: 'direct',

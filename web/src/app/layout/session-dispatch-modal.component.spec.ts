@@ -2,10 +2,11 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, cursorAccount } from '../../testing/agent-chat.fixtures';
-import { Worker } from '../core/models/syre.models';
+import { Ticket, Worker } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { FleetStore } from '../core/state/fleet.store';
+import { TicketStore } from '../core/state/ticket.store';
 import { resetTooltipWarmState } from '../shared/tooltip.directive';
 import { SessionDispatchModalComponent, SessionDispatchRequest } from './session-dispatch-modal.component';
 
@@ -25,6 +26,20 @@ const worker = (id: string, name: string): Worker => ({
   last_seen_at: '',
 });
 
+const workTicket: Ticket = {
+  id: 't1',
+  sid: 'SYR-H2N68',
+  project_id: 'p1',
+  kind: 'feature',
+  title: 'Project-first New session flow',
+  acceptance: [],
+  labels: [],
+  priority: 'P2',
+  status: 'ready',
+  created_at: '',
+  updated_at: '',
+};
+
 @Component({
   standalone: true,
   imports: [SessionDispatchModalComponent],
@@ -39,16 +54,18 @@ import { TakeControlService } from '../modes/take-control.service';
 describe('SessionDispatchModalComponent (shared composer)', () => {
   let createSession: ReturnType<typeof vi.fn>;
   let setTaskControl: ReturnType<typeof vi.fn>;
+  let getTicket: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     resetTooltipWarmState();
     createSession = vi.fn(async () => ({ task_id: 'task-1', status: 'queued' }));
     setTaskControl = vi.fn(async () => ({ ok: true }));
+    getTicket = vi.fn(async () => ({ ticket: workTicket, blocked_by: [], repo_bindings: [{ ticket_id: 't1', repo_id: 'r1' }] }));
     TestBed.configureTestingModule({
       providers: [
         {
           provide: ApiClientService,
-          useValue: { createSession, setTaskControl, loadHolds: vi.fn(), listHolds: vi.fn(async () => ({ holds: [] })), setUnauthorizedHandler: vi.fn(), uploadAttachment: vi.fn(), listDirectory: vi.fn(async () => ({ entries: [] })) },
+          useValue: { createSession, setTaskControl, loadHolds: vi.fn(), listHolds: vi.fn(async () => ({ holds: [] })), setUnauthorizedHandler: vi.fn(), uploadAttachment: vi.fn(), listDirectory: vi.fn(async () => ({ entries: [] })), getTicket },
         },
       ],
     });
@@ -94,7 +111,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     expect($('[data-testid="context-machine"]').textContent).toContain('studio');
     // No attachments (the dispatch API has none) and no legacy selects.
     expect($('[aria-label="Attach file"]')).toBeNull();
-    expect(el.querySelector('select')).toBeNull();
+    expect(el.querySelector('select:not(#wc-project)')).toBeNull();
 
     $<HTMLButtonElement>('[data-testid="approval-chip"]').click();
     await render();
@@ -108,8 +125,15 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     const ta = $<HTMLTextAreaElement>('textarea');
     ta.value = 'Fix the flaky test';
     ta.dispatchEvent(new Event('input'));
-    $<HTMLInputElement>('[data-testid="dispatch-branch"]').value = 'feat/x';
-    $<HTMLInputElement>('[data-testid="dispatch-branch"]').dispatchEvent(new Event('input'));
+    // No project: the repo step is a folder; the branch appears once one is typed.
+    expect($('[data-testid="wc-branch"]')).toBeNull();
+    const folder = $<HTMLInputElement>('[data-testid="wc-repo-input"]');
+    folder.value = '~/src/app';
+    folder.dispatchEvent(new Event('input'));
+    folder.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await render();
+    $<HTMLInputElement>('[data-testid="wc-branch"]').value = 'feat/x';
+    $<HTMLInputElement>('[data-testid="wc-branch"]').dispatchEvent(new Event('input'));
     await render();
     $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
     await render();
@@ -124,7 +148,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       effort: 'high',
       approval_mode: 'acceptEdits',
       prompt: 'Fix the flaky test',
-      repo_path: '~',
+      repo_path: '~/src/app',
       branch: 'feat/x',
       use_worktree: true,
       mode: 'interactive',
@@ -244,5 +268,63 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     await render();
     expect($('[role="alert"]').textContent).toContain('No machine online');
     expect(host.closed).toBe(0);
+  });
+  describe('work context (SYR-K4JBS)', () => {
+    function seedProject() {
+      const fleet = TestBed.inject(FleetStore);
+      fleet.projects.set([{ id: 'p1', sid: 'p1', name: 'Syre', is_default: false, created_at: '' }]);
+      fleet.repos.set([
+        { id: 'r1', sid: 'r1', project_id: 'p1', name: 'syre', remote_url: 'github.com/acme/syre', created_at: '' },
+        { id: 'r2', sid: 'r2', project_id: 'p1', name: 'syre-web', remote_url: 'github.com/acme/syre-web', created_at: '' },
+      ]);
+      fleet.upsertWorker({
+        ...worker(FIXTURE_WORKER_ID, 'studio'),
+        facts: { cpu_cores: 8, ram_total_mb: 1, swap_total_mb: 0, swap_used_mb: 0, disk_total_gb: 100, disk_free_gb: 18, tmp_is_tmpfs: false, is_wsl: false, is_container: false, is_mac_container: false, is_vm: false, checkouts: [{ path: '/src/syre', remote_url: 'git@github.com:acme/syre.git' }] },
+      });
+      TestBed.inject(TicketStore).tickets.set([workTicket]);
+    }
+
+    it('from a ticket: the summary line, the derived branch, and the ticket, repo and checkout in the request', async () => {
+      seedProject();
+      const { $, el, render } = await setup({ kind: 'chat', worker: null, context: { ticketId: 't1' } });
+      await render();
+      const segments = Array.from(el.querySelectorAll('[data-testid^="wc-summary-"]')).map((b) => b.textContent?.trim());
+      expect(segments).toEqual(['Syre', 'SYR-H2N68 Project-first New session flow', 'syre']);
+      expect(el.querySelector('[data-testid="wc-project"]')).toBeNull();
+      expect($<HTMLInputElement>('[data-testid="wc-branch"]').value).toBe('feat/syr-h2n68-project-first-new');
+      expect($('[data-testid="wc-where-hint"]').textContent).toContain('checkout here · 18 GB free');
+      $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
+      await render();
+      expect(createSession.mock.calls[0][0]).toMatchObject({
+        project_id: 'p1',
+        ticket_id: 't1',
+        repo_id: 'r1',
+        repo_path: '/src/syre',
+        branch: 'feat/syr-h2n68-project-first-new',
+        use_worktree: true,
+        worker_selector: { worker_id: FIXTURE_WORKER_ID },
+      });
+    });
+
+    it('a repo without a checkout on the machine blocks Start and says why', async () => {
+      seedProject();
+      const { $, render } = await setup({ kind: 'terminal', worker: worker(FIXTURE_WORKER_ID, 'studio'), context: { projectId: 'p1', repoIds: ['r2'] } });
+      await render();
+      expect($('[data-testid="wc-where-hint"]').textContent).toContain('No checkout of syre-web on studio');
+      expect($<HTMLButtonElement>('[data-testid="dispatch-submit"]').disabled).toBe(true);
+    });
+
+    it('no worktree: the session works in the checkout', async () => {
+      seedProject();
+      const { $, render } = await setup({ kind: 'terminal', worker: null, context: { ticketId: 't1' } });
+      await render();
+      $<HTMLInputElement>('[data-testid="wc-no-worktree"]').click();
+      await render();
+      expect($<HTMLInputElement>('[data-testid="wc-branch"]').disabled).toBe(true);
+      $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
+      await render();
+      expect(createSession.mock.calls[0][0]).toMatchObject({ repo_path: '/src/syre', use_worktree: false, ticket_id: 't1' });
+      expect(createSession.mock.calls[0][0].branch).toBeUndefined();
+    });
   });
 });

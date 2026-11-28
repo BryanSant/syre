@@ -36,8 +36,9 @@ export class ModeUiStore {
   readonly firstRun = computed(() => this.fleetLoaded() && this.fleet.workers().length === 0);
   readonly onlineCount = computed(() => this.fleet.workers().filter((w) => w.status === 'online').length);
 
-  newSession(kind: SessionKind, worker: Worker | null = null): void {
-    this.sessionRequest.set({ kind, worker });
+  /** Opens the New session dialog; `context` is what the entry point knows about the work. */
+  newSession(kind: SessionKind, worker: Worker | null = null, context?: SessionDispatchRequest['context']): void {
+    this.sessionRequest.set({ kind, worker, ...(context ? { context } : {}) });
   }
 
   /** Opens a session in Command (a tab next to the commander). */

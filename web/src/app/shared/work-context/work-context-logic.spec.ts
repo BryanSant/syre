@@ -1,0 +1,238 @@
+import { describe, expect, it } from 'vitest';
+import { Project, Repo, Ticket, Worker } from '../../core/models/syre.models';
+import {
+  WorkContextSelection,
+  WorkStep,
+  branchType,
+  checkoutPath,
+  defaultBranch,
+  dispatchFields,
+  guessProject,
+  knownSteps,
+  machineForRepo,
+  parseTypedRepo,
+  recentProjectIds,
+  searchWorkItems,
+  slugify,
+  stepViews,
+  summarySegments,
+} from './work-context-logic';
+
+const project = (id: string, name: string, isDefault = false): Project => ({ id, sid: id, name, is_default: isDefault, created_at: '' });
+const repo = (id: string, name: string, projectId = 'p1', remote = `github.com/acme/${name}`): Repo => ({ id, sid: id, project_id: projectId, name, remote_url: remote, created_at: '' });
+const ticket = (over: Partial<Ticket> = {}): Ticket => ({
+  id: 't1',
+  sid: 'SYR-H2N68',
+  project_id: 'p1',
+  kind: 'feature',
+  title: 'Project-first New session flow',
+  acceptance: [],
+  labels: [],
+  priority: 'P2',
+  status: 'ready',
+  created_at: '',
+  updated_at: '',
+  ...over,
+});
+const worker = (id: string, name: string, checkouts: { path: string; remote_url: string }[] = [], status = 'online'): Worker => ({
+  id,
+  sid: id,
+  name,
+  host_group: 'default',
+  os: 'darwin',
+  arch: 'arm64',
+  isolation: 'host',
+  permission_mode: 'full_access',
+  agents: [],
+  tags: {},
+  max_concurrent: 4,
+  status,
+  last_seen_at: '',
+  facts: { cpu_cores: 8, ram_total_mb: 1, swap_total_mb: 0, swap_used_mb: 0, disk_total_gb: 100, disk_free_gb: 18, tmp_is_tmpfs: false, is_wsl: false, is_container: false, is_mac_container: false, is_vm: false, checkouts },
+});
+const none = new Set<WorkStep>();
+
+describe('work context skip rules', () => {
+  it('asks every step when the entry point knows nothing', () => {
+    expect(knownSteps({}, ['r1'])).toEqual({ project: false, work: false, repo: false });
+  });
+
+  it('skips project, work item and repo from a ticket with one repo binding', () => {
+    expect(knownSteps({ ticketId: 't1' }, ['r1'])).toEqual({ project: true, work: true, repo: true });
+  });
+
+  it('asks for the repo when the ticket has several candidates', () => {
+    expect(knownSteps({ ticketId: 't1' }, ['r1', 'r2'])).toEqual({ project: true, work: true, repo: false });
+  });
+
+  it('skips the project only, from a project with one repo (the work item is still open)', () => {
+    expect(knownSteps({ projectId: 'p1' }, ['r1'])).toEqual({ project: true, work: false, repo: false });
+  });
+
+  it('skips the repo (and its project) from a repo', () => {
+    expect(knownSteps({ repoIds: ['r1'] }, [])).toEqual({ project: true, work: false, repo: true });
+  });
+
+  it('counts a new task as an answered work item', () => {
+    expect(knownSteps({ projectId: 'p1', newTaskTitle: 'Fix it' }, ['r1'])).toMatchObject({ work: true, repo: true });
+  });
+
+  it('No project answers the project step and leaves no work item', () => {
+    expect(knownSteps({ projectId: '' }, [])).toEqual({ project: true, work: false, repo: false });
+  });
+
+  it('shows answered steps on the summary line, the rest as rows', () => {
+    const known = knownSteps({ ticketId: 't1' }, ['r1']);
+    expect(stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, known, none)).toEqual({
+      project: 'summary',
+      work: 'summary',
+      repo: 'summary',
+      branch: 'row',
+      where: 'row',
+    });
+  });
+
+  it('reopens a step edited from the summary line', () => {
+    const known = knownSteps({ ticketId: 't1' }, ['r1']);
+    expect(stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, known, new Set<WorkStep>(['work']))).toMatchObject({ project: 'summary', work: 'row', repo: 'summary' });
+  });
+
+  it('hides the work item with no project, and the branch until a repo or folder is known', () => {
+    const known = knownSteps({}, []);
+    expect(stepViews({ projectId: '', repoIds: [], paths: [] }, known, none)).toEqual({ project: 'row', work: 'hidden', repo: 'row', branch: 'hidden', where: 'row' });
+    expect(stepViews({ projectId: '', repoIds: [], paths: ['~'] }, known, none).branch).toBe('hidden');
+    expect(stepViews({ projectId: '', repoIds: [], paths: ['~/src/x'] }, known, none).branch).toBe('row');
+    expect(stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, known, none).branch).toBe('row');
+  });
+});
+
+describe('work context summary line', () => {
+  const views = stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, { project: true, work: true, repo: true }, none);
+
+  it('reads project › work item › repo', () => {
+    const segs = summarySegments(views, { project: project('p1', 'Syre'), ticket: ticket(), newTaskTitle: '', repos: [repo('r1', 'syre')], paths: [] });
+    expect(segs).toEqual([
+      { step: 'project', label: 'Syre' },
+      { step: 'work', label: 'SYR-H2N68 Project-first New session flow' },
+      { step: 'repo', label: 'syre' },
+    ]);
+  });
+
+  it('names a new task and several repos and folders', () => {
+    const segs = summarySegments(views, { project: project('p1', 'Syre'), ticket: null, newTaskTitle: ' Fix the flaky proctree test ', repos: [repo('r1', 'syre'), repo('r2', 'syre-web')], paths: ['~/src/x'] });
+    expect(segs.map((s) => s.label)).toEqual(['Syre', 'New task: Fix the flaky proctree test', 'syre, syre-web, ~/src/x']);
+  });
+
+  it('says No project, and leaves out steps that are asked', () => {
+    const v = stepViews({ projectId: '', repoIds: [], paths: [] }, { project: true, work: false, repo: false }, none);
+    expect(summarySegments(v, { project: null, ticket: null, newTaskTitle: '', repos: [], paths: [] })).toEqual([{ step: 'project', label: 'No project' }]);
+  });
+
+  it('is empty when nothing is known', () => {
+    const v = stepViews({ projectId: 'p1', repoIds: [], paths: [] }, { project: false, work: false, repo: false }, none);
+    expect(summarySegments(v, { project: project('p1', 'Syre'), ticket: null, newTaskTitle: '', repos: [], paths: [] })).toEqual([]);
+  });
+});
+
+describe('work context branch default', () => {
+  it('is <type>/<ticket-ref> with the type from the ticket kind', () => {
+    expect(defaultBranch(ticket())).toBe('feat/syr-h2n68-project-first-new');
+    expect(defaultBranch(ticket({ kind: 'bug', sid: 'SYR-ABCDE', title: 'Proctree test flakes' }))).toBe('bug/syr-abcde-proctree-test-flakes');
+    expect(defaultBranch(ticket({ kind: 'chore', sid: 'JK-1', title: 'Bump deps' }))).toBe('chore/jk-1-bump-deps');
+  });
+
+  it('maps containers and spikes to feat', () => {
+    for (const k of ['feature', 'epic', 'initiative', 'spike'] as const) expect(branchType(k)).toBe('feat');
+    expect(branchType('bug')).toBe('bug');
+    expect(branchType('chore')).toBe('chore');
+  });
+
+  it('is a slug of the line for a new task, and empty without a work item', () => {
+    expect(defaultBranch(null, 'Fix the flaky proctree test!')).toBe('fix-the-flaky-proctree-test');
+    expect(defaultBranch(null, '')).toBe('');
+  });
+
+  it('slugs are lower-case words, capped in words and length', () => {
+    expect(slugify('Café: UTF-8 & "quotes"')).toBe('cafe-utf-8-quotes');
+    expect(slugify('one two three four five')).toBe('one-two-three-four');
+    expect(slugify('internationalization-everywhere now')).toBe('internationalization');
+    expect(slugify('x'.repeat(30))).toBe('x'.repeat(24));
+    expect(slugify('   ')).toBe('');
+  });
+});
+
+describe('work context data', () => {
+  it('guesses the project: given, else the ticket’s or repo’s, else the most recent', () => {
+    const repos = [repo('r1', 'syre', 'p2')];
+    expect(guessProject({ projectId: '' }, { ticket: ticket(), repos, recent: ['p3'] })).toBe('');
+    expect(guessProject({ ticketId: 't1' }, { ticket: ticket(), repos, recent: ['p3'] })).toBe('p1');
+    expect(guessProject({ repoIds: ['r1'] }, { ticket: null, repos, recent: ['p3'] })).toBe('p2');
+    expect(guessProject({}, { ticket: null, repos, recent: ['p3'] })).toBe('p3');
+    expect(guessProject({}, { ticket: null, repos, recent: [] })).toBe('');
+  });
+
+  it('lists recent projects from sessions, newest first, without the default project', () => {
+    const projects = [project('p1', 'Syre'), project('p2', 'jk'), project('d', 'Default', true)];
+    const tasks = [
+      { project_id: 'p1', created_at: '2026-11-01' },
+      { project_id: 'd', created_at: '2026-11-05' },
+      { project_id: 'p2', created_at: '2026-11-03' },
+      { project_id: 'p1', created_at: '2026-11-04' },
+    ];
+    expect(recentProjectIds(tasks, projects)).toEqual(['p1', 'p2']);
+  });
+
+  it('searches open work items by ref or title', () => {
+    const list = [
+      ticket({ id: 'a', sid: 'SYR-AAAA1', title: 'Flaky proctree test', updated_at: '2' }),
+      ticket({ id: 'b', sid: 'SYR-BBBB2', title: 'Work context', updated_at: '3' }),
+      ticket({ id: 'c', sid: 'SYR-CCCC3', title: 'Old', status: 'done' }),
+      ticket({ id: 'd', sid: 'JK-1', title: 'Other project', project_id: 'p2' }),
+    ];
+    expect(searchWorkItems(list, 'p1', '').map((t) => t.id)).toEqual(['b', 'a']);
+    expect(searchWorkItems(list, 'p1', 'syr-aaaa1').map((t) => t.id)).toEqual(['a']);
+    expect(searchWorkItems(list, 'p1', 'context').map((t) => t.id)).toEqual(['b']);
+    expect(searchWorkItems(list, 'p1', 'old')).toEqual([]);
+  });
+
+  it('finds a machine’s checkout of a repo and prefers machines that have one', () => {
+    const r = repo('r1', 'syre', 'p1', 'https://github.com/acme/syre.git');
+    const a = worker('a', 'studio');
+    const b = worker('b', 'bocabox', [{ path: '/src/syre', remote_url: 'git@github.com:acme/syre.git' }]);
+    expect(checkoutPath(b, r)).toBe('/src/syre');
+    expect(checkoutPath(a, r)).toBe('');
+    expect(machineForRepo([a, b], r, 'a')).toBe('b');
+    expect(machineForRepo([a, b], r, 'b')).toBe('b');
+    expect(machineForRepo([a, worker('c', 'off', [{ path: '/x', remote_url: 'github.com/acme/syre' }], 'offline')], r, 'a')).toBe('a');
+    expect(machineForRepo([a, b], undefined, 'a')).toBe('a');
+  });
+
+  it('reads a typed path, ssh://machine/dir or forge URL', () => {
+    const deps = { repos: [repo('r1', 'syre')], workers: [worker('b', 'bocabox')], projectName: 'Syre' };
+    expect(parseTypedRepo('~/src/x', deps)).toEqual({ kind: 'path', path: '~/src/x' });
+    expect(parseTypedRepo('ssh://bocabox/home/me/src', deps)).toEqual({ kind: 'path', path: '/home/me/src', workerId: 'b' });
+    expect(parseTypedRepo('ssh://me@bocabox/~/src', deps)).toEqual({ kind: 'path', path: '~/src', workerId: 'b' });
+    expect(parseTypedRepo('git@github.com:acme/syre.git', deps)).toEqual({ kind: 'repo', repoId: 'r1' });
+    expect(parseTypedRepo('syre', deps)).toEqual({ kind: 'repo', repoId: 'r1' });
+    const unknown = parseTypedRepo('https://github.com/acme/other', deps);
+    expect(unknown.kind).toBe('unknown');
+    expect(unknown.kind === 'unknown' && unknown.error).toContain("Syre's repos");
+  });
+
+  it('fills the dispatch fields', () => {
+    const sel: WorkContextSelection = { projectId: 'p1', ticketId: 't1', repoIds: ['r1', 'r2'], paths: [], branch: ' feat/x ', worktree: true, workerId: 'b', kind: 'chat', cwd: '/src/syre', problem: '' };
+    expect(dispatchFields(sel)).toEqual({ worker_selector: { worker_id: 'b' }, project_id: 'p1', ticket_id: 't1', repo_id: 'r1', repo_path: '/src/syre', branch: 'feat/x', use_worktree: true });
+    // No worktree, or no branch: the session works in the checkout itself.
+    expect(dispatchFields({ ...sel, worktree: false })).toMatchObject({ branch: undefined, use_worktree: false });
+    expect(dispatchFields({ ...sel, branch: '' })).toMatchObject({ branch: undefined, use_worktree: false });
+    expect(dispatchFields({ projectId: '', repoIds: [], paths: [], worktree: true, kind: 'terminal', cwd: '', problem: '' })).toEqual({
+      worker_selector: undefined,
+      project_id: undefined,
+      ticket_id: undefined,
+      repo_id: undefined,
+      repo_path: '~',
+      branch: undefined,
+      use_worktree: false,
+    });
+  });
+});
