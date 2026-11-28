@@ -46,9 +46,9 @@ var openURL = func(link string) error {
 	return nil
 }
 
-// startHubProcess starts `syre serve` in dir, detached, logging to logFile (tests
-// replace it).
-var startHubProcess = func(dir, logFile string) error {
+// startHubProcess starts `syre serve` in dir, detached, with the config file hubConfig
+// when not "", logging to logFile (tests replace it).
+var startHubProcess = func(dir, hubConfig, logFile string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -58,7 +58,11 @@ var startHubProcess = func(dir, logFile string) error {
 		return err
 	}
 	defer logf.Close()
-	cmd := exec.Command(self, "serve")
+	args := []string{"serve"}
+	if hubConfig != "" {
+		args = append(args, "--config", hubConfig)
+	}
+	cmd := exec.Command(self, args...)
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = logf, logf
 	detach(cmd)
@@ -108,24 +112,29 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		fmt.Fprintf(logw, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
 	}
 
+	// After `syre setup` the hub's config says where it listens (another user's hub may
+	// hold the default port: SYR-X3J64); otherwise the hub records it once up.
+	hubConfig := setupHubConfig(dir)
+	if _, err := os.Stat(hubConfig); err != nil {
+		hubConfig = ""
+	}
 	local := loadLocalHub()
-	hubURL := cmpOrStr(local.URL, defaultHubURL)
+	hubURL := setupHubURL(hubConfig)
 	if !hubHealthy(ctx, hubURL) {
 		data := filepath.Join(dir, "hub")
-		if local.TokensFile != "" {
+		if local.TokensFile != "" && hubConfig == "" {
 			data = filepath.Dir(local.TokensFile) // where the hub ran before
 		}
 		if err := os.MkdirAll(data, 0o700); err != nil {
 			return err
 		}
 		logf("starting the hub in %s (log: %s)", data, filepath.Join(logs, "hub.log"))
-		if err := startHubProcess(data, filepath.Join(logs, "hub.log")); err != nil {
+		if err := startHubProcess(data, hubConfig, filepath.Join(logs, "hub.log")); err != nil {
 			return fmt.Errorf("start the hub: %w", err)
 		}
 		deadline := time.Now().Add(hubStartTimeout)
 		for {
-			// The hub records where it listens once it is up.
-			hubURL = cmpOrStr(loadLocalHub().URL, defaultHubURL)
+			hubURL = setupHubURL(hubConfig)
 			if hubHealthy(ctx, hubURL) {
 				break
 			}

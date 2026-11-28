@@ -270,8 +270,10 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 				"create   binaries  file     "+f.s.Bin.Syre,
 				"create   binaries  file     "+f.s.Bin.Syred,
 				"create   hub       dir      "+l.HubDir,
+				"use      hub       port     8420 (http://127.0.0.1:8420)",
 				"create   hub       file     "+l.HubConfigPath(),
 				"db_path: ",
+				`listen_addr: ":8420"`,
 				"create   hub       service  ",
 				"create   machine   service  ",
 				"then run `syre open`")
@@ -442,8 +444,12 @@ func TestSetupFlags(t *testing.T) {
 	if f.svc.installs != 0 || f.syred.installs != 0 || f.opens != 0 {
 		t.Errorf("--no-service/--no-open ignored: %d %d %d", f.svc.installs, f.syred.installs, f.opens)
 	}
-	if strings.Contains(out, "launcher") || strings.Contains(out, "hub ") {
+	if strings.Contains(out, "launcher") || strings.Contains(out, "hub       service") || strings.Contains(out, "machine") {
 		t.Errorf("unexpected parts:\n%s", out)
+	}
+	// `syre open` starts the hub on demand: with the config, so on setup's port.
+	if addr, ok := configListenAddr(f.s.Layout.HubConfigPath()); !ok || addr != ":8420" {
+		t.Errorf("hub config not written under --no-service: %q %v", addr, ok)
 	}
 	if _, err := os.Stat(f.s.Bin.Syre); err != nil {
 		t.Error("binaries not installed")
@@ -546,7 +552,8 @@ func TestStatusReportsEachPart(t *testing.T) {
 	}
 	out := f.out.String()
 	contains(t, out, "binaries  ok       file     "+f.s.Bin.Syre, "hub       ok       service", "machine   ok       service",
-		"launcher  missing  file     "+f.s.DesktopEntryPath(), "hub       running  process")
+		"launcher  missing  file     "+f.s.DesktopEntryPath(), "hub       running  process",
+		"hub       ok       port     8420 (http://127.0.0.1:8420)")
 	if strings.Contains(out, "command") {
 		t.Errorf("status lists commands:\n%s", out)
 	}

@@ -19,6 +19,7 @@ import (
 //
 //   - URL: --url, else $SYRE_URL, else the hub last signed in to with `syre login`,
 //     else the hub running on this machine (recorded by `syre serve` in local-hub.yaml),
+//     else the listen address in `syre setup`'s hub config (hub/hub.yaml),
 //     else http://127.0.0.1:8420.
 //   - Credential: --token, else $SYRE_TOKEN, else the device credential `syre login`
 //     saved for that URL (credentials.yaml), else, for a loopback URL only, the hub's
@@ -224,6 +225,9 @@ func resolveHub(urlFlag, tokenFlag, tokensFileFlag string) hubTarget {
 	default:
 		if h := loadLocalHub(); h.URL != "" {
 			t.URL = h.URL
+		} else if dir, err := configDir(); err == nil && configHubURL(setupHubConfig(dir)) != "" {
+			// `syre setup`'s hub, which may not be on the default port (SYR-X3J64).
+			t.URL = configHubURL(setupHubConfig(dir))
 		} else {
 			t.URL = defaultHubURL
 		}

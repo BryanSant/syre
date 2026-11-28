@@ -1,0 +1,220 @@
+package setup
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fakePorts says who holds each port; unlisted ports are free.
+type fakePorts map[int]PortHolder
+
+func (f fakePorts) Holder(_ context.Context, port int) PortHolder { return f[port] }
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func listenAddrOf(t *testing.T, f *fixture) string {
+	t.Helper()
+	addr, ok := configListenAddr(f.s.Layout.HubConfigPath())
+	if !ok {
+		t.Fatalf("no listen_addr in hub.yaml:\n%s", readFile(t, f.s.Layout.HubConfigPath()))
+	}
+	return addr
+}
+
+func TestHubPortDefaultWhenFree(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.s.Ports = fakePorts{}
+	out := f.run(t)
+	contains(t, out, "use      hub       port     8420 (http://127.0.0.1:8420)")
+	if got := listenAddrOf(t, f); got != ":8420" {
+		t.Fatalf("listen_addr %q", got)
+	}
+}
+
+func TestHubPortTakenByAnotherUsersHub(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			f := newFixture(t, goos)
+			ports := fakePorts{8420: PortOtherHub, 8421: PortOther}
+			f.s.Ports = ports
+
+			f.s.Opts.DryRun = true
+			out := f.run(t)
+			contains(t, out,
+				"use      hub       port     8422 (http://127.0.0.1:8422; 8420 is used by another Syre hub)",
+				`listen_addr: ":8422"`)
+			if _, err := os.Stat(f.s.Layout.HubConfigPath()); err == nil {
+				t.Fatal("dry run wrote hub.yaml")
+			}
+
+			f.s.Opts.DryRun = false
+			f.run(t)
+			if got := listenAddrOf(t, f); got != ":8422" {
+				t.Fatalf("listen_addr %q", got)
+			}
+			// The logon service runs the hub with that config.
+			_, def, err := f.svc.LogonServiceDefinition(f.s.HubService())
+			if err != nil || !strings.Contains(string(def), f.s.Layout.HubConfigPath()) {
+				t.Fatalf("hub service does not use hub.yaml: %v\n%s", err, def)
+			}
+
+			// Re-run: our hub now holds 8422 and 8420 has come free; the port stays.
+			ports[8422], ports[8420] = PortOwnHub, PortFree
+			f.runner.calls = nil
+			if goos == "windows" {
+				lnk := filepath.Join(f.s.Layout.StartMenuDir, "Syre.lnk")
+				_ = os.MkdirAll(f.s.Layout.StartMenuDir, 0o755)
+				_ = os.WriteFile(lnk, []byte("lnk"), 0o644)
+				f.runner.shortcuts = map[string]Shortcut{lnk: f.s.syreShortcut(lnk)}
+			}
+			out = f.run(t)
+			contains(t, out, "Everything is already set up.", "use      hub       port     8422 (http://127.0.0.1:8422)")
+			if got := listenAddrOf(t, f); got != ":8422" {
+				t.Fatalf("re-run moved the port to %q", got)
+			}
+		})
+	}
+}
+
+func TestHubPortTakenByAnotherProgram(t *testing.T) {
+	f := newFixture(t, "darwin")
+	f.s.Ports = fakePorts{8420: PortOther}
+	out := f.run(t)
+	contains(t, out, "8421 (http://127.0.0.1:8421; 8420 is used by another program)")
+	if got := listenAddrOf(t, f); got != ":8421" {
+		t.Fatalf("listen_addr %q", got)
+	}
+}
+
+func TestHubPortKeepsDefaultForOwnHub(t *testing.T) {
+	f := newFixture(t, "linux")
+	// A hub this user started earlier (`syre open`) holds 8420.
+	f.s.Ports = fakePorts{8420: PortOwnHub}
+	f.run(t)
+	if got := listenAddrOf(t, f); got != ":8420" {
+		t.Fatalf("listen_addr %q", got)
+	}
+}
+
+// oldHubConfig is what setup wrote before it pinned the port.
+func oldHubConfig(t *testing.T, f *fixture) {
+	t.Helper()
+	l := f.s.Layout
+	if err := os.MkdirAll(l.HubDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := "# Syre hub config written by `syre setup`; edit freely, setup keeps it.\ndb_path: \"" + filepath.Join(l.HubDir, "syre.db") + "\"\nmax_tokens_note: kept"
+	if err := os.WriteFile(l.HubConfigPath(), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHubPortPinnedInAnEarlierSetupsConfig(t *testing.T) {
+	t.Run("own hub keeps 8420", func(t *testing.T) {
+		f := newFixture(t, "linux")
+		f.run(t) // an earlier setup: services installed
+		oldHubConfig(t, f)
+		f.s.Ports = fakePorts{8420: PortOwnHub}
+		installs := f.svc.installs
+		out := f.run(t)
+		contains(t, out, "update   hub       file     "+f.s.Layout.HubConfigPath()+" (pin the hub's port: http://127.0.0.1:8420)")
+		if got := listenAddrOf(t, f); got != ":8420" {
+			t.Fatalf("listen_addr %q", got)
+		}
+		if f.svc.installs != installs {
+			t.Errorf("hub restarted although its port did not change:\n%s", out)
+		}
+		if cfg := readFile(t, f.s.Layout.HubConfigPath()); !strings.Contains(cfg, "max_tokens_note: kept") || !strings.Contains(cfg, "db_path:") {
+			t.Errorf("user's config not kept:\n%s", cfg)
+		}
+	})
+	t.Run("another user's hub moves it", func(t *testing.T) {
+		f := newFixture(t, "darwin")
+		f.run(t)
+		oldHubConfig(t, f)
+		f.s.Ports = fakePorts{8420: PortOtherHub}
+		installs := f.svc.installs
+		out := f.run(t)
+		contains(t, out, "restart on the new port")
+		if got := listenAddrOf(t, f); got != ":8421" {
+			t.Fatalf("listen_addr %q", got)
+		}
+		if f.svc.installs != installs+1 {
+			t.Errorf("hub not restarted on its new port:\n%s", out)
+		}
+	})
+}
+
+func TestHubPortPinnedButTaken(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.s.Ports = fakePorts{}
+	f.run(t)
+	// Our hub is stopped and someone else took its port: warn, don't move it.
+	f.s.Ports = fakePorts{8420: PortOtherHub}
+	out := f.run(t)
+	contains(t, out, "warning  hub       port     8420", "port 8420 is held by another Syre hub: change listen_addr in hub.yaml")
+	if got := listenAddrOf(t, f); got != ":8420" {
+		t.Fatalf("listen_addr %q", got)
+	}
+	f.out.Reset()
+	if err := f.s.Status(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, f.out.String(), "hub       warning  port     8420")
+}
+
+func TestHubPortStatusShowsChosenPort(t *testing.T) {
+	f := newFixture(t, "windows")
+	f.s.Ports = fakePorts{8420: PortOtherHub}
+	f.out.Reset()
+	if err := f.s.Status(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, f.out.String(), "hub       ok       port     8421 (http://127.0.0.1:8421; 8420 is used by another Syre hub)")
+}
+
+func TestHubPortNoneFree(t *testing.T) {
+	f := newFixture(t, "linux")
+	ports := fakePorts{}
+	for p := DefaultHubPort; p < DefaultHubPort+hubPortTries; p++ {
+		ports[p] = PortOther
+	}
+	f.s.Ports = ports
+	f.s.Opts.NoOpen = true
+	err := f.s.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "no free port for the hub in 8420-8519") {
+		t.Fatalf("err = %v", err)
+	}
+	if files := f.files(t); len(files) != 0 || f.svc.installs != 0 {
+		t.Errorf("setup went ahead without a port: %v, %d services", files, f.svc.installs)
+	}
+	// --dry-run reports it instead.
+	f.s.Opts.DryRun = true
+	contains(t, f.run(t), "warning  hub       port     no free port")
+}
+
+func TestPinPortKeepsTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.yaml")
+	if err := os.WriteFile(path, []byte("db_path: x.db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pinPort(path, ":8423"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, path); !strings.HasPrefix(got, "db_path: x.db\n") {
+		t.Fatalf("got:\n%s", got)
+	}
+	if addr, ok := configListenAddr(path); !ok || addr != ":8423" {
+		t.Fatalf("listen_addr %q %v", addr, ok)
+	}
+}

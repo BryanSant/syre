@@ -21,6 +21,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -144,6 +145,8 @@ type Setup struct {
 	Services Services
 	Syred    Syred
 	Hub      Hub
+	// Ports finds out who holds the hub's port (nil: every port is free).
+	Ports Ports
 	// Registry is the Windows registry (HKCU); nil elsewhere.
 	Registry Registry
 	// LookPath finds optional desktop tools (update-desktop-database, ...).
@@ -160,6 +163,8 @@ type Setup struct {
 	HubWait time.Duration
 
 	changed map[string]bool
+	// port is the hub's port, decided once per run (hubPort).
+	port *HubPort
 }
 
 // step manages one thing.
@@ -173,9 +178,12 @@ type step struct {
 	onChange string
 	// removeOnly: only uninstall acts on it (a part an earlier setup made optionally).
 	removeOnly bool
-	check      func(ctx context.Context) (State, string)
-	apply      func(ctx context.Context) error
-	remove     func(ctx context.Context) error
+	// always: set up even when its part is not (the hub's config, which `syre open`
+	// runs a hub with under --no-service too).
+	always bool
+	check  func(ctx context.Context) (State, string)
+	apply  func(ctx context.Context) error
+	remove func(ctx context.Context) error
 	// preview is the content --dry-run shows ("" for none).
 	preview func() string
 }
@@ -235,9 +243,12 @@ func (s *Setup) HubService() install.LogonService {
 
 // hubConfig is the hub config setup writes when there is none: the database (and so
 // the tokens file and secret key) in HubDir, where `syre open` runs a hub too.
-func (s *Setup) hubConfig() []byte {
+// listen_addr pins the port setup chose for it (SYR-X3J64).
+func (s *Setup) hubConfig(listenAddr string) []byte {
 	return []byte("# Syre hub config written by `syre setup`; edit freely, setup keeps it.\n" +
-		"db_path: " + yamlQuote(filepath.Join(s.Layout.HubDir, "syre.db")) + "\n")
+		"db_path: " + yamlQuote(filepath.Join(s.Layout.HubDir, "syre.db")) + "\n" +
+		"# The hub's port, chosen by `syre setup`; the CLI and `syre open` read it here.\n" +
+		"listen_addr: " + yamlQuote(listenAddr) + "\n")
 }
 
 func yamlQuote(v string) string {
@@ -259,7 +270,7 @@ func (s *Setup) plan() []*step {
 	hub := s.HubService()
 	steps = append(steps,
 		&step{
-			part: PartHub, kind: "dir", target: l.HubDir, data: true,
+			part: PartHub, kind: "dir", target: l.HubDir, data: true, always: true,
 			check: func(context.Context) (State, string) {
 				fi, err := os.Stat(l.HubDir)
 				if err != nil {
@@ -278,23 +289,88 @@ func (s *Setup) plan() []*step {
 			},
 			remove: func(context.Context) error { return s.removeAll(l.HubDir) },
 		},
-		&step{
-			part: PartHub, kind: "file", target: l.HubConfigPath(), data: true,
-			check: func(context.Context) (State, string) {
-				if _, err := os.Stat(l.HubConfigPath()); err != nil {
-					return Missing, "owner-only"
-				}
-				return OK, "" // the user may have edited it: setup keeps it
-			},
-			apply:   func(context.Context) error { return install.WriteSecretFile(l.HubConfigPath(), s.hubConfig()) },
-			remove:  func(context.Context) error { return removeIfExists(l.HubConfigPath()) },
-			preview: func() string { return string(s.hubConfig()) },
-		},
+		s.hubConfigStep(),
 		s.serviceStep(hub),
 		s.machineStep(),
 	)
 	steps = append(steps, s.launcherSteps()...)
 	return steps
+}
+
+// hubConfigStep writes the hub's config, or pins the port in one an earlier setup
+// wrote without it. Otherwise setup keeps the file: the user may have edited it.
+func (s *Setup) hubConfigStep() *step {
+	path := s.Layout.HubConfigPath()
+	return &step{
+		part: PartHub, kind: "file", target: path, data: true, always: true,
+		check: func(ctx context.Context) (State, string) {
+			p, err := s.hubPort(ctx)
+			if err != nil {
+				return Warn, err.Error()
+			}
+			if _, err := os.Stat(path); err != nil {
+				return Missing, "owner-only, hub on " + p.describe()
+			}
+			if !p.Pinned {
+				return Outdated, "pin the hub's port: " + p.describe()
+			}
+			if p.Conflict() {
+				return Warn, p.describe()
+			}
+			return OK, ""
+		},
+		apply: func(ctx context.Context) error {
+			p, err := s.hubPort(ctx)
+			if err != nil {
+				return err
+			}
+			if _, err := os.Stat(path); err == nil {
+				if p.Port != DefaultHubPort {
+					// The hub ran (or failed to) on the default port: restart it.
+					s.changed[changedPort] = true
+				}
+				return pinPort(path, p.ListenAddr)
+			}
+			return install.WriteSecretFile(path, s.hubConfig(p.ListenAddr))
+		},
+		remove: func(context.Context) error { return removeIfExists(path) },
+		preview: func() string {
+			p, err := s.hubPort(context.Background())
+			if err != nil {
+				return err.Error()
+			}
+			if _, err := os.Stat(path); err == nil {
+				return "listen_addr: " + yamlQuote(p.ListenAddr) + "\n"
+			}
+			return string(s.hubConfig(p.ListenAddr))
+		},
+	}
+}
+
+// changedPort marks (in Setup.changed) a port pinned in an existing hub config.
+const changedPort = "port"
+
+// portLine reports the hub's port (setup, --dry-run, --status).
+func (s *Setup) portLine(ctx context.Context, status bool) {
+	p, err := s.hubPort(ctx)
+	state, detail := OK, ""
+	if err != nil {
+		state, detail = Warn, err.Error()
+	} else {
+		detail = strconv.Itoa(p.Port) + " (" + p.describe() + ")"
+		if p.Pinned && p.Conflict() {
+			state = Warn
+		}
+	}
+	if status {
+		s.printf("%-9s %-8s %-8s %s\n", PartHub, state, "port", detail)
+		return
+	}
+	verb := "use"
+	if state == Warn {
+		verb = "warning"
+	}
+	s.printf("  %-8s %-9s %-8s %s\n", verb, PartHub, "port", detail)
 }
 
 // copyStep installs a binary.
@@ -353,6 +429,8 @@ func (s *Setup) serviceStep(def install.LogonService) *step {
 				return Outdated, st.Detail
 			case s.changed[PartBinaries]:
 				return Outdated, "restart on the new binaries"
+			case s.changed[changedPort]:
+				return Outdated, "restart on the new port"
 			case !st.Running:
 				return Outdated, "not running: " + st.Detail
 			}
@@ -491,12 +569,17 @@ func (s *Setup) Run(ctx context.Context) error {
 		s.ask()
 	}
 	s.changed = map[string]bool{}
+	s.port = nil
 	if s.Opts.DryRun {
 		s.printf("Dry run: nothing is changed. setup would:\n")
 	}
+	if _, err := s.hubPort(ctx); err != nil && !s.Opts.DryRun {
+		return err // a hub that cannot bind is no setup
+	}
+	s.portLine(ctx, false)
 	var warnings []string
 	for _, st := range s.plan() {
-		if !s.enabled(st.part) {
+		if !s.enabled(st.part) && !st.always {
 			continue
 		}
 		if st.removeOnly || (st.onChange != "" && !s.changed[st.onChange]) {
@@ -565,6 +648,8 @@ func (s *Setup) report(st *step, state State, detail string) {
 // Status is `syre setup --status`: every part and what state it is in.
 func (s *Setup) Status(ctx context.Context) error {
 	s.changed = map[string]bool{}
+	s.port = nil
+	s.portLine(ctx, true)
 	for _, st := range s.plan() {
 		if st.onChange != "" || st.removeOnly {
 			continue

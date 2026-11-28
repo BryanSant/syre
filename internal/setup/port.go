@@ -1,0 +1,181 @@
+package setup
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/BryanSant/syre/internal/install"
+	"gopkg.in/yaml.v3"
+)
+
+// The hub's port (SYR-X3J64). Every user who runs setup on a machine gets their own
+// hub, and only one of them can have the default port. Setup picks the port once and
+// pins it in hub.yaml (listen_addr), which the logon service runs with and `syre open`
+// and the CLI read, so a second user's hub moves aside instead of failing to bind.
+//
+// The rule: 8420 when it is free or this user's own hub already holds it (a previous
+// setup or `syre open`); otherwise the first free port above it (8421, 8422, ...). A
+// per-uid offset was considered and not chosen: Windows has no numeric uid, an offset
+// can land on another program's port anyway, and counting up from 8420 keeps the
+// first user on the documented default. Once in hub.yaml the port never changes on a
+// re-run; a pinned port another program took meanwhile is a warning, since moving a
+// hub breaks phones and links that know its URL.
+
+// DefaultHubPort is the hub's default port (config.DefaultPort).
+const DefaultHubPort = 8420
+
+// hubPortTries is how many ports from DefaultHubPort setup tries.
+const hubPortTries = 100
+
+// PortHolder is what listens on a TCP port of this machine.
+type PortHolder int
+
+const (
+	// PortFree: nothing listens; the hub can bind it.
+	PortFree PortHolder = iota
+	// PortOwnHub: this user's hub (it accepts this user's recovery key).
+	PortOwnHub
+	// PortOtherHub: a Syre hub this user cannot sign in to: another user's, or one run
+	// by hand with its data elsewhere (setup cannot tell them apart and moves aside
+	// from both).
+	PortOtherHub
+	// PortOther: some other program.
+	PortOther
+)
+
+func (h PortHolder) String() string {
+	switch h {
+	case PortFree:
+		return "free"
+	case PortOwnHub:
+		return "your hub"
+	case PortOtherHub:
+		return "another Syre hub"
+	}
+	return "another program"
+}
+
+// Ports finds out who holds a port on this machine.
+type Ports interface {
+	Holder(ctx context.Context, port int) PortHolder
+}
+
+// HubPort is the port setup gives the hub.
+type HubPort struct {
+	Port int
+	// Pinned: hub.yaml already has a listen_addr (setup keeps it).
+	Pinned bool
+	// ListenAddr is hub.yaml's listen_addr, or the one setup writes (":<port>": all
+	// interfaces, like the hub's default, so phones on the LAN reach it).
+	ListenAddr string
+	// Holder is who listens on Port now.
+	Holder PortHolder
+	// Note says why the port is not the default ("" when it is).
+	Note string
+}
+
+// URL is where a CLI on this machine reaches the hub.
+func (p HubPort) URL() string {
+	host, _, err := net.SplitHostPort(p.ListenAddr)
+	if ip := net.ParseIP(host); err != nil || host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(p.Port))
+}
+
+// Conflict reports a pinned port that something other than this user's hub holds.
+func (p HubPort) Conflict() bool { return p.Holder == PortOtherHub || p.Holder == PortOther }
+
+func (p HubPort) describe() string {
+	d := p.URL()
+	if p.Note != "" {
+		d += "; " + p.Note
+	}
+	if p.Pinned && p.Conflict() {
+		d += fmt.Sprintf("; port %d is held by %s: change listen_addr in hub.yaml", p.Port, p.Holder)
+	}
+	return d
+}
+
+// hubPort returns the port, deciding it on first use in a run.
+func (s *Setup) hubPort(ctx context.Context) (HubPort, error) {
+	if s.port != nil {
+		return *s.port, nil
+	}
+	p, err := s.choosePort(ctx)
+	if err != nil {
+		return p, err
+	}
+	s.port = &p
+	return p, nil
+}
+
+func (s *Setup) holder(ctx context.Context, port int) PortHolder {
+	if s.Ports == nil {
+		return PortFree
+	}
+	return s.Ports.Holder(ctx, port)
+}
+
+// choosePort applies the rule at the top of this file.
+func (s *Setup) choosePort(ctx context.Context) (HubPort, error) {
+	if addr, ok := configListenAddr(s.Layout.HubConfigPath()); ok {
+		_, ps, err := net.SplitHostPort(addr)
+		port, perr := strconv.Atoi(ps)
+		if err != nil || perr != nil || port <= 0 || port > 65535 {
+			return HubPort{}, fmt.Errorf("%s: listen_addr %q has no valid port", s.Layout.HubConfigPath(), addr)
+		}
+		return HubPort{Port: port, Pinned: true, ListenAddr: addr, Holder: s.holder(ctx, port)}, nil
+	}
+	first := s.holder(ctx, DefaultHubPort)
+	if first == PortFree || first == PortOwnHub {
+		return HubPort{Port: DefaultHubPort, ListenAddr: listenAddrFor(DefaultHubPort), Holder: first}, nil
+	}
+	for port := DefaultHubPort + 1; port < DefaultHubPort+hubPortTries; port++ {
+		if h := s.holder(ctx, port); h == PortFree {
+			return HubPort{
+				Port: port, ListenAddr: listenAddrFor(port), Holder: h,
+				Note: fmt.Sprintf("%d is used by %s", DefaultHubPort, first),
+			}, nil
+		}
+	}
+	return HubPort{}, fmt.Errorf("no free port for the hub in %d-%d (%d is used by %s); set listen_addr in %s",
+		DefaultHubPort, DefaultHubPort+hubPortTries-1, DefaultHubPort, first, s.Layout.HubConfigPath())
+}
+
+func listenAddrFor(port int) string { return ":" + strconv.Itoa(port) }
+
+// configListenAddr reads listen_addr from a hub config (false when the file or the key
+// is missing).
+func configListenAddr(path string) (string, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	var c struct {
+		ListenAddr string `yaml:"listen_addr"`
+	}
+	if yaml.Unmarshal(raw, &c) != nil || strings.TrimSpace(c.ListenAddr) == "" {
+		return "", false
+	}
+	return strings.TrimSpace(c.ListenAddr), true
+}
+
+// pinPort adds listen_addr to an existing hub config that has none, keeping the rest
+// of the file as the user left it.
+func pinPort(path, addr string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+		raw = append(raw, '\n')
+	}
+	raw = append(raw, []byte("# The hub's port, chosen by `syre setup`; the CLI and `syre open` read it here.\n"+
+		"listen_addr: "+yamlQuote(addr)+"\n")...)
+	return install.WriteSecretFile(path, raw)
+}

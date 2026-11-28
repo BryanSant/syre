@@ -12,16 +12,16 @@ import (
 )
 
 // stubOpen replaces the browser and the hub starter for one test.
-func stubOpen(t *testing.T, start func(dir, logFile string) error) *[]string {
+func stubOpen(t *testing.T, start func(dir, hubConfig, logFile string) error) *[]string {
 	t.Helper()
 	var opened []string
 	prevOpen, prevStart := openURL, startHubProcess
 	openURL = func(link string) error { opened = append(opened, link); return nil }
-	startHubProcess = func(dir, logFile string) error {
+	startHubProcess = func(dir, hubConfig, logFile string) error {
 		if start == nil {
 			t.Fatal("the hub was started although it was running")
 		}
-		return start(dir, logFile)
+		return start(dir, hubConfig, logFile)
 	}
 	t.Cleanup(func() { openURL, startHubProcess = prevOpen, prevStart })
 	return &opened
@@ -100,7 +100,7 @@ func TestOpenStartsHubWhenDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	var startedIn string
-	opened := stubOpen(t, func(d, logFile string) error {
+	opened := stubOpen(t, func(d, _, logFile string) error {
 		startedIn = d
 		localAuthHub(t, dir) // the "hub" comes up and records itself
 		return nil

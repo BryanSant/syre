@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -35,6 +36,8 @@ func newSetupCmd() *cobra.Command {
      (Windows, added to your Path).
   2. Create the hub's data directory and config (readable only by you) and start the
      hub at logon: a systemd user unit, a LaunchAgent or a logon Scheduled Task.
+     The hub gets port 8420, or the next free one when another user's hub (or
+     another program) has it; the port is kept in the config for later runs.
   3. Add this machine to the hub, which installs its syred (` + "`syred install`" + `).
   4. Install a launcher that runs ` + "`syre open`" + `: an app menu entry and icons (Linux),
      ~/Applications/Syre.app (macOS), a Start menu shortcut and an Apps & features
@@ -139,6 +142,7 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 		Services: in,
 		Syred:    setup.SystemSyred{Installer: in, Runner: runner, Exe: bin.Syred, Hostname: host},
 		Hub:      localHubAPI{hubConfig: layout.HubConfigPath()},
+		Ports:    systemPorts{tokensFiles: hubTokensFiles(layout)},
 		Registry: setup.SystemRegistry(),
 		LookPath: exec.LookPath,
 		PATH:     os.Getenv("PATH"),
@@ -165,23 +169,97 @@ type localHubAPI struct {
 	hubConfig string
 }
 
-// url is where the hub listens: what it recorded once up, else the listen address in
-// its config (a hub moved off :8420 must not be confused with another user's hub on
-// the default port), else the default.
-func (h localHubAPI) url() string {
+// url is where the setup hub listens (setupHubURL).
+func (h localHubAPI) url() string { return setupHubURL(h.hubConfig) }
+
+// setupHubURL is where the hub `syre setup` configured listens: the listen address in
+// its config, which setup pins (SYR-X3J64: a hub moved off :8420 must not be confused
+// with another user's hub on the default port), else what a hub on this machine
+// recorded once up, else the default.
+func setupHubURL(hubConfig string) string {
+	if u := configHubURL(hubConfig); u != "" {
+		return u
+	}
 	if u := loadLocalHub().URL; u != "" {
 		return u
 	}
-	if h.hubConfig != "" {
-		if _, err := os.Stat(h.hubConfig); err == nil {
-			if cfg, err := config.LoadControllerConfig(h.hubConfig); err == nil && cfg.ListenAddr != "" {
-				if u := listenURL(cfg.ListenAddr); u != "" {
-					return u
-				}
-			}
+	return defaultHubURL
+}
+
+// configHubURL is the loopback URL of the listen address in a hub config ("" when the
+// file or the address is missing).
+func configHubURL(hubConfig string) string {
+	if hubConfig == "" {
+		return ""
+	}
+	if _, err := os.Stat(hubConfig); err != nil {
+		return ""
+	}
+	cfg, err := config.LoadControllerConfig(hubConfig)
+	if err != nil || cfg.ListenAddr == "" {
+		return ""
+	}
+	return listenURL(cfg.ListenAddr)
+}
+
+// setupHubConfig is the config `syre setup` writes for the hub, in the CLI's config
+// directory cfgDir.
+func setupHubConfig(cfgDir string) string { return filepath.Join(cfgDir, "hub", "hub.yaml") }
+
+// hubTokensFiles are where this user's hub keeps its recovery key: next to the setup
+// hub's database (also where `syre open` runs a hub), and the one a hub on this
+// machine last recorded.
+func hubTokensFiles(l setup.Layout) []string {
+	files := []string{filepath.Join(l.HubDir, tokensFileName)}
+	if _, err := os.Stat(l.HubConfigPath()); err == nil {
+		if cfg, err := config.LoadControllerConfig(l.HubConfigPath()); err == nil {
+			files = append(files, resolveTokensFile(cfg))
 		}
 	}
-	return defaultHubURL
+	if f := loadLocalHub().TokensFile; f != "" {
+		files = append(files, f)
+	}
+	return files
+}
+
+// systemPorts is setup.Ports for this machine.
+type systemPorts struct {
+	// tokensFiles may hold this user's hub's recovery key.
+	tokensFiles []string
+}
+
+// Holder implements setup.Ports. A Syre hub on the port is this user's when it accepts
+// the recovery key from this user's tokens file (readable only by them); any other hub
+// belongs to another user (or another hub this user cannot sign in to).
+func (p systemPorts) Holder(ctx context.Context, port int) setup.PortHolder {
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	d := net.Dialer{Timeout: 500 * time.Millisecond}
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		// Nothing on loopback; the hub listens on all interfaces, so bind-test those.
+		ln, lerr := net.Listen("tcp", ":"+strconv.Itoa(port))
+		if lerr != nil {
+			return setup.PortOther
+		}
+		_ = ln.Close()
+		return setup.PortFree
+	}
+	_ = conn.Close()
+	url := "http://" + addr
+	if !hubHealthy(ctx, url) {
+		return setup.PortOther
+	}
+	for _, f := range p.tokensFiles {
+		saved, err := readTokensFile(f)
+		if err != nil || saved.RecoveryKey == "" {
+			continue
+		}
+		c := newHubClient(hubTarget{URL: url, Token: saved.RecoveryKey}, auditSourceCLI)
+		if _, err := c.FleetStatus(ctx); err == nil {
+			return setup.PortOwnHub
+		}
+	}
+	return setup.PortOtherHub
 }
 
 // listenURL is the loopback URL a CLI on this machine reaches a listen address at.
