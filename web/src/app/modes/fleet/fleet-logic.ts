@@ -56,6 +56,7 @@ export function directiveBadgeText(d: PolicyDirective): string {
 /** "strict", "adaptive", "passthrough" for a guardrail mode. */
 export function guardrailLabel(mode: string | undefined): string {
   if (mode === 'adaptive_strict') return 'strict';
+  if (mode === 'hermetic_container') return 'container';
   return mode || 'auto';
 }
 

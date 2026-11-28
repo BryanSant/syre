@@ -143,7 +143,7 @@ export interface MachineFacts {
   /** Guardrails (docs/design/guardrails.md). */
   is_desktop?: boolean;
   survival_reserve_mb?: number;
-  /** Effective mode: passthrough | adaptive | adaptive_strict. */
+  /** Effective mode: passthrough | adaptive | adaptive_strict | hermetic_container. */
   guardrail_mode?: string;
   /** auto | config | hub */
   guardrail_mode_source?: string;
@@ -432,6 +432,9 @@ export interface Project {
   merge_style?: MergeStyle;
   /** At most this many of the project's tasks and ticket runs at once (0/absent = no cap; SYR-WZGZ6). */
   max_concurrent?: number;
+  /** hermetic_container (SYR-4HJ5Q): sessions run in this image, or one built from this Containerfile in the repo. */
+  container_image?: string;
+  containerfile?: string;
   created_at: string;
 }
 

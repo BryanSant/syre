@@ -1097,6 +1097,8 @@ export class ApiClientService {
       delivery_mode?: string;
       merge_style?: string;
       max_concurrent?: number;
+      container_image?: string;
+      containerfile?: string;
     },
   ): Promise<Project> {
     return this.request(`/api/projects/${encodeURIComponent(id)}`, {

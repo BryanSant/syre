@@ -83,6 +83,18 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                   (change)="updateProjectCap(p, $any($event.target).value)"
                 />
               </label>
+              <label class="inline-flex items-center gap-1" title="Run this project's agent sessions in a container (Linux machines with Podman or Docker): an image such as fedora:45, or a Containerfile or Dockerfile path in the repo. The host's agent and its login are mounted in. Empty: off.">
+                <span>Container:</span>
+                <input
+                  type="text"
+                  class="sy-field sy-field-sm text-[11px] py-0.5 w-40"
+                  placeholder="off"
+                  [attr.aria-label]="'Container image or Containerfile for project ' + p.name"
+                  [attr.data-testid]="'project-container-' + p.sid"
+                  [value]="p.containerfile || p.container_image || ''"
+                  (change)="updateProjectContainer(p, $any($event.target).value)"
+                />
+              </label>
             </div>
             @if (form() === 'repo' && parentId() === p.id) {
               <form class="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2 rounded-[var(--sy-radius-md)] bg-black/20 p-3" (ngSubmit)="submit()">
@@ -222,6 +234,20 @@ export class ProjectsDialogComponent {
     if (!Number.isInteger(n) || n < 0) return;
     await this.run(async () => {
       this.fleet.upsertProject(await this.api.updateProject(p.id, { max_concurrent: n }));
+    });
+  }
+
+  /**
+   * hermetic_container (SYR-4HJ5Q): a path ending in Containerfile or Dockerfile is built
+   * from the repo; anything else is an image reference. Empty turns it off.
+   */
+  async updateProjectContainer(p: Project, raw: string): Promise<void> {
+    const v = raw.trim();
+    const isFile = /(^|\/)(Containerfile|Dockerfile)([.\w-]*)$/i.test(v);
+    await this.run(async () => {
+      this.fleet.upsertProject(
+        await this.api.updateProject(p.id, { container_image: isFile ? '' : v, containerfile: isFile ? v : '' }),
+      );
     });
   }
 

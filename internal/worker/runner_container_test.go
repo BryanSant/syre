@@ -7,12 +7,17 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
 // A task whose project names an image fails with a message saying why when this
 // machine can't run containers, instead of running on the host unisolated.
 func TestRunnerContainerTaskFailsClearlyWhereUnsupported(t *testing.T) {
+	// No container setup installed (another test's daemon may have installed one).
+	old := container.Default()
+	container.SetDefault(nil)
+	t.Cleanup(func() { container.SetDefault(old) })
 	rec := newStatusRecorder()
 	r := NewRunner(drivers.DefaultRegistry, false, nil, RunnerCallbacks{OnTaskStatus: rec.record}, nil)
 	err := r.StartTask(context.Background(), protocol.TaskStartPayload{

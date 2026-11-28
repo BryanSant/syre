@@ -223,6 +223,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
                 <option value="adaptive_strict">Strict</option>
                 <option value="adaptive">Adaptive</option>
                 <option value="passthrough">Passthrough</option>
+                <option value="hermetic_container" title="Every agent session runs in a container (Linux with Podman or Docker)">Container</option>
               </select>
             </label>
           }
