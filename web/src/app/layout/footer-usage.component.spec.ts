@@ -3,13 +3,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, cursorAccount } from '../../testing/agent-chat.fixtures';
 import { ApiClientService } from '../core/services/api-client.service';
 import { AgentAccountsStore, normalizeAccountsPayload } from '../core/state/agent-accounts.store';
+import { AgentUseStore, agentRanks } from '../core/state/agent-use.store';
 import { ReloginService } from '../features/chat/relogin.service';
 import { FooterAccountRow, FooterUsageComponent, entryFitClass, entryTooltip, footerEntries, footerStateLine, overflowChips } from './footer-usage.component';
 
 describe('footer usage', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [{ provide: ApiClientService, useValue: { setUnauthorizedHandler: vi.fn(), listAgentAccounts: vi.fn(), refreshAgentAccounts: vi.fn() } }],
+      providers: [
+        {
+          provide: ApiClientService,
+          useValue: {
+            setUnauthorizedHandler: vi.fn(),
+            listAgentAccounts: vi.fn(),
+            refreshAgentAccounts: vi.fn(),
+            // Cursor ran most through Syre lately, then Claude (SYR-EJN4F).
+            getAgentUse: vi.fn(async () => ({ days: 14, since: '', counts: { cursor: 9, claude: 5 } })),
+          },
+        },
+      ],
     });
   });
   afterEach(() => TestBed.resetTestingModule());
@@ -44,14 +56,17 @@ describe('footer usage', () => {
   }
 
   it('shows every account and every supported agent inline, most used first (SYR-S9Z25)', async () => {
-    const { el } = await setup();
+    const { el, fixture } = await setup();
+    await TestBed.inject(AgentUseStore).load();
+    fixture.detectChanges();
     const trigger = el.querySelector('[data-testid="footer-usage"]')!;
     const inline = Array.from(trigger.querySelectorAll('[data-usage-agent]')).map(
       (n) => n.getAttribute('data-usage-account') ?? 'agent:' + n.getAttribute('data-usage-agent'),
     );
-    // Claude 2 is out (100%), Cursor's Other Models at 82%, Claude at 42%; signed-out
-    // Codex has its own alert; agents nobody reports an account for come last.
-    expect(inline).toEqual(['claude2', 'cursor', 'claude', 'agent:grok', 'agent:agy', 'agent:copilot']);
+    // Most used agent first: Cursor, then Claude (Claude 2 is out at 100%, Claude at 42%);
+    // the agents never used follow in the stable fallback order. Signed-out Codex has
+    // its own alert.
+    expect(inline).toEqual(['cursor', 'claude2', 'claude', 'agent:agy', 'agent:grok', 'agent:copilot']);
     // Exhausted: the name is red and struck through, no "out"; screen readers get words (SYR-8EGC1).
     const c2 = trigger.querySelector('[data-usage-account="claude2"]')!;
     expect(c2.querySelector('[data-exhausted="true"]')!.className).toContain('line-through');
@@ -79,14 +94,19 @@ describe('footer usage', () => {
       state: '',
       windows: [],
     });
-    const e = footerEntries([row('claude', 'claude', 23), row('agy', 'agy', null), row('codex', 'codex', 10, 'logged_out')], new Set(['grok']));
+    const rows = [row('claude', 'claude', 23), row('agy', 'agy', null), row('codex', 'codex', 10, 'logged_out')];
+    const e = footerEntries(rows, new Set(['grok']), { claude: 3 });
     expect(e.map((x) => [x.label, x.reason])).toEqual([
       ['claude', ''],
       ['agy', 'no usage data'],
       ['Grok', 'not signed in'],
-      ['Cursor', 'not installed'],
       ['Copilot', 'not installed'],
+      ['Cursor', 'not installed'],
     ]);
+    // Nothing used yet: the stable fallback order, and the same input gives the same order.
+    const fallback = footerEntries(rows, new Set()).map((x) => x.agent);
+    expect(fallback).toEqual(['agy', 'claude', 'grok', 'copilot', 'cursor']);
+    expect(footerEntries(rows, new Set()).map((x) => x.agent)).toEqual(fallback);
   });
 
   it('tells a disabled agent or account in its tooltip, with the fallback and reason (SYR-H7Z9S)', () => {
@@ -97,11 +117,18 @@ describe('footer usage', () => {
     const rows: FooterAccountRow[] = [
       { workerId: 'w', host: 'h', account: { id: 'grok', agent: 'grok', label: 'Grok' } as FooterAccountRow['account'], health: 'exhausted', percent: 100, state: '', windows: [] },
     ];
-    const [grok, ...rest] = footerEntries(rows, new Set());
+    const all = footerEntries(rows, new Set());
+    const grok = all.find((e) => e.agent === 'grok')!;
+    const rest = all.filter((e) => e !== grok);
     expect(entryTooltip(grok, [grokOff], now)).toMatch(/^Account grok disabled until Mon 4:07.* → fallback Claude · seven-day usage window exhausted$/);
     const codex = rest.find((e) => e.agent === 'codex')!;
     expect(entryTooltip(codex, [codexOff], now)).toMatch(/^Codex disabled until Mon 4:07/);
     expect(entryTooltip(codex, [], now)).toBe('Codex: not installed');
+  });
+
+  it('ranks agents by use, ties in the fallback order', () => {
+    const r = agentRanks(['cursor', 'claude', 'agy', 'zeta', 'codex'], { codex: 4, cursor: 4, claude: 1 });
+    expect([...r.entries()].sort((a, b) => a[1] - b[1]).map(([a]) => a)).toEqual(['codex', 'cursor', 'claude', 'agy', 'zeta']);
   });
 
   it('collapses what does not fit into +N per breakpoint', () => {
@@ -126,7 +153,8 @@ describe('footer usage', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     const rows = Array.from(el.querySelectorAll('[data-account-row]'));
-    expect(rows.map((r) => r.getAttribute('data-account-row'))).toEqual(['claude', 'claude2', 'codex', 'cursor']);
+    // The popover lists accounts in the footer's order: most used agent first (SYR-EJN4F).
+    expect(rows.map((r) => r.getAttribute('data-account-row'))).toEqual(['cursor', 'claude', 'claude2', 'codex']);
     const c2 = el.querySelector('[data-account-row="claude2"]')!;
     expect(c2.getAttribute('data-health')).toBe('exhausted');
     expect(c2.querySelector('[data-testid="usage-state"]')!.textContent).toMatch(/Exhausted until .* \(weekly\)/);

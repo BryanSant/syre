@@ -328,3 +328,44 @@ func TestDesktopSubscriptionDeliversOverTheDevicesSocket(t *testing.T) {
 		t.Fatalf("Web Push used for a desktop subscription: %+v", rec.all())
 	}
 }
+
+// The footer orders agents by use (SYR-EJN4F): sessions started in the last 14 days
+// (no shells, no scratch) plus the user's agent-chat turns.
+func TestAgentUseCountsSessionsAndChatTurns(t *testing.T) {
+	cs := newChatServer(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for i, tk := range []store.Task{
+		{ID: "t-1", SID: "t-u1", Agent: "claude", Status: protocol.TaskStatusRunning, CreatedAt: now},
+		{ID: "t-2", SID: "t-u2", Agent: "claude", Status: protocol.TaskStatusRunning, CreatedAt: now},
+		{ID: "t-3", SID: "t-u3", Agent: "codex", Status: protocol.TaskStatusRunning, CreatedAt: now.Add(-20 * 24 * time.Hour)},
+		{ID: "t-4", SID: "t-u4", Agent: "shell", Status: protocol.TaskStatusRunning, CreatedAt: now},
+		{ID: "t-5", SID: "t-u5", Agent: "grok", Origin: "scratch", Status: protocol.TaskStatusRunning, CreatedAt: now},
+	} {
+		if err := cs.st.CreateTask(ctx, tk); err != nil {
+			t.Fatalf("task %d: %v", i, err)
+		}
+	}
+	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-1", SID: "c-u1", Backend: store.ChatBackendAgent, Agent: "agy", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"user", "assistant", "user", "user"} {
+		if _, err := cs.st.AppendChatMessage(ctx, store.ChatMessage{SessionID: "c-1", Role: role, Content: "x", CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, raw := cs.api(t, "GET", "/api/usage/agents", nil)
+	if code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	var got struct {
+		Days   int            `json:"days"`
+		Counts map[string]int `json:"counts"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Days != 14 || got.Counts["claude"] != 2 || got.Counts["agy"] != 3 || got.Counts["codex"] != 0 || got.Counts["shell"] != 0 || got.Counts["grok"] != 0 {
+		t.Fatalf("counts %s", raw)
+	}
+}

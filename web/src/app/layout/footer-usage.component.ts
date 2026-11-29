@@ -15,6 +15,7 @@ import {
   windowResetText,
 } from '../core/models/agent-usage';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
+import { AgentUseStore, agentRanks } from '../core/state/agent-use.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { ReloginService } from '../features/chat/relogin.service';
 import { IconComponent } from '../shared/icon.component';
@@ -48,28 +49,39 @@ export interface FooterEntry {
 }
 
 /**
- * The footer's entries (pure, for tests): accounts with a usage number, most used
- * first; then accounts with no usage data; then each supported agent no machine reports
- * an account for. Signed-out accounts have their own alert beside the footer, so they
- * are not repeated here. installed: the agents any machine has installed.
+ * The footer's entries (pure, for tests), most used agent first (SYR-EJN4F): agents
+ * ordered by how often they ran through Syre lately (use), ties and unused agents in a
+ * stable fallback order. Within an agent, accounts with a usage number come first (most
+ * used first), then those with no usage data. Each supported agent no machine reports
+ * an account for is listed muted. Signed-out accounts have their own alert beside the
+ * footer, so they are not repeated here. installed: the agents any machine has installed.
  */
-export function footerEntries(rows: FooterAccountRow[], installed: ReadonlySet<string>): FooterEntry[] {
+export function footerEntries(rows: FooterAccountRow[], installed: ReadonlySet<string>, use: Record<string, number> = {}): FooterEntry[] {
   const signedIn = rows.filter((r) => r.health !== 'logged_out');
-  const used = signedIn
-    .filter((r) => r.percent !== null)
-    .sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))
-    .map((r) => ({ key: r.workerId + '/' + r.account.id, agent: r.account.agent, label: r.account.label, row: r, reason: '' }));
-  const noData = signedIn
-    .filter((r) => r.percent === null)
-    .map((r) => ({ key: r.workerId + '/' + r.account.id, agent: r.account.agent, label: r.account.label, row: r, reason: 'no usage data' }));
+  const accounts: FooterEntry[] = signedIn.map((r) => ({
+    key: r.workerId + '/' + r.account.id,
+    agent: r.account.agent,
+    label: r.account.label,
+    row: r,
+    reason: r.percent === null ? 'no usage data' : '',
+  }));
   const withAccounts = new Set(rows.map((r) => r.account.agent));
-  const missing = SUPPORTED_AGENTS.filter((a) => !withAccounts.has(a)).map((a) => ({
+  const missing: FooterEntry[] = SUPPORTED_AGENTS.filter((a) => !withAccounts.has(a)).map((a) => ({
     key: 'agent/' + a,
     agent: a,
     label: providerAgentLabel(a),
     reason: installed.has(a) ? 'not signed in' : 'not installed',
   }));
-  return [...used, ...noData, ...missing];
+  const all = [...accounts, ...missing];
+  const rank = agentRanks(
+    all.map((e) => e.agent),
+    use,
+  );
+  const pct = (e: FooterEntry) => (e.row && e.row.percent !== null ? e.row.percent : -1);
+  return all
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => rank.get(a.e.agent)! - rank.get(b.e.agent)! || pct(b.e) - pct(a.e) || a.i - b.i)
+    .map(({ e }) => e);
 }
 
 /**
@@ -319,8 +331,22 @@ export class FooterUsageComponent {
   private readonly reloginSvc = inject(ReloginService);
   readonly open = signal(false);
 
-  readonly rows = computed<FooterAccountRow[]>(() =>
-    this.accounts.all().map(({ workerId, account }) => ({
+  constructor() {
+    this.use.start();
+  }
+
+  /** Every account, its agent most used first (SYR-EJN4F); the popover lists them so. */
+  readonly rows = computed<FooterAccountRow[]>(() => {
+    const list = this.accounts.all();
+    const rank = agentRanks(
+      list.map((a) => a.account.agent),
+      this.use.counts(),
+    );
+    return [...list]
+      .map((a, i) => ({ a, i }))
+      .sort((x, y) => rank.get(x.a.account.agent)! - rank.get(y.a.account.agent)! || x.i - y.i)
+      .map(({ a }) => a)
+      .map(({ workerId, account }) => ({
       workerId,
       host: this.fleet.workersById()[workerId]?.name || this.fleet.workersById()[workerId]?.sid || workerId,
       account,
@@ -328,13 +354,14 @@ export class FooterUsageComponent {
       percent: usedPercent(account),
       state: footerStateLine(account),
       windows: account.usage ?? [],
-    })),
-  );
+      }));
+  });
   readonly multiHost = computed(() => new Set(this.rows().map((r) => r.workerId)).size > 1);
   /** The agents any machine has installed. */
   private readonly installed = computed(() => new Set(this.fleet.workers().flatMap((w) => w.agents ?? [])));
   /** Every account and every supported agent, inline in the footer (SYR-S9Z25). */
-  readonly entries = computed(() => footerEntries(this.rows(), this.installed()));
+  private readonly use = inject(AgentUseStore);
+  readonly entries = computed(() => footerEntries(this.rows(), this.installed(), this.use.counts()));
   readonly overflow = computed(() => overflowChips(this.entries().length));
   readonly agentsWithoutAccounts = computed(() => this.entries().filter((e) => !e.row));
   readonly loggedOut = computed(() => this.rows().filter((r) => r.health === 'logged_out'));

@@ -327,6 +327,11 @@ export class ApiClientService {
   }
 
   /** Web Push: the hub's VAPID key and this device's subscriptions and prefs (SYR-Z15J6). */
+  /** How often each agent ran through Syre lately (SYR-EJN4F). */
+  getAgentUse(): Promise<{ days: number; since: string; counts: Record<string, number> }> {
+    return this.request('/api/usage/agents');
+  }
+
   getPushConfig(): Promise<{ public_key: string; endpoints: string[]; prefs: PushPrefs }> {
     return this.request('/api/push');
   }

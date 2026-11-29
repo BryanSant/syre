@@ -18,6 +18,9 @@ import { ApiClientService } from '../services/api-client.service';
 import { ActivityStore } from './activity.store';
 import { ControlStore } from './control.store';
 
+/** The agent order when nothing else decides: a new chat's guess, and the footer's ties. */
+export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'cursor', 'mock'];
+
 @Injectable({ providedIn: 'root' })
 export class FleetStore {
   private readonly api = inject(ApiClientService);
@@ -369,8 +372,7 @@ export class FleetStore {
       agent = s.last_used_agent;
       agentSource = 'last_used';
     } else {
-      const preferred = ['agy', 'claude', 'codex', 'grok', 'copilot', 'cursor', 'mock'];
-      agent = preferred.find((p) => availableAgents.includes(p)) || availableAgents[0] || 'claude';
+      agent = PREFERRED_AGENTS.find((p) => availableAgents.includes(p)) || availableAgents[0] || 'claude';
       agentSource = 'guess';
     }
 

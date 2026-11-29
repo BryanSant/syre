@@ -41,7 +41,9 @@ async function asDesktopApp(page: Page): Promise<void> {
             if (msg.type === 'permission' || msg.type === 'requestPermission') {
               setTimeout(() =>
                 window.dispatchEvent(
-                  new CustomEvent('syrehost', { detail: { type: 'permission', id: msg.id, state: 'granted' } }),
+                  new CustomEvent('syrehost', {
+                    detail: { type: 'permission', id: msg.id, state: 'granted' },
+                  }),
                 ),
               );
             }
@@ -77,7 +79,10 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
     test.skip(isMobile, 'the desktop app has no phone form');
   });
 
-  test('registers no service worker; a browser still gets the installable PWA', async ({ page, browser }) => {
+  test('registers no service worker; a browser still gets the installable PWA', async ({
+    page,
+    browser,
+  }) => {
     test.setTimeout(60_000);
     const env = loadEnv();
     await asDesktopApp(page);
@@ -85,7 +90,9 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
     // Angular registers the worker once the app is stable (at most 30 s); the app's
     // flag is decided at bootstrap, so a short wait is enough to see nothing appears.
     await page.waitForTimeout(1500);
-    expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+    expect(
+      await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
+    ).toBe(0);
 
     // The PWA is unchanged in a browser: the manifest is linked and served.
     const ctx = await browser.newContext();
@@ -98,9 +105,13 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
     expect((await res.json()).display).toBe('standalone');
     // And the browser registers the service worker the app leaves out.
     await expect
-      .poll(async () => tab.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), {
-        timeout: 40_000,
-      })
+      .poll(
+        async () =>
+          tab.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
+        {
+          timeout: 40_000,
+        },
+      )
       .toBeGreaterThan(0);
     await ctx.close();
   });
@@ -121,7 +132,9 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
     await box.getByTestId('push-test').click();
     await expect(box.getByTestId('push-test-result')).toContainText('Sent');
     await expect
-      .poll(async () => (await posted(page)).find((m) => m.type === 'notify' && m['title'] === 'Syre'))
+      .poll(async () =>
+        (await posted(page)).find((m) => m.type === 'notify' && m['title'] === 'Syre'),
+      )
       .toBeTruthy();
 
     // A session that waits: the hub's notification carries its path, and a click
@@ -150,7 +163,10 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
       .poll(
         async () => {
           note = (await posted(page)).find(
-            (m) => m.type === 'notify' && typeof m['url'] === 'string' && (m['url'] as string).startsWith('/command/'),
+            (m) =>
+              m.type === 'notify' &&
+              typeof m['url'] === 'string' &&
+              (m['url'] as string).startsWith('/command/'),
           );
           return !!note;
         },

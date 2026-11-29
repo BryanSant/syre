@@ -16,7 +16,11 @@ class FakeHostWindow extends EventTarget {
 
   constructor(bridge: 'webkit' | 'webview2' = 'webkit') {
     super();
-    this.__syreHost = Object.freeze({ platform: bridge === 'webkit' ? 'macos' : 'windows', bridge, version: '1.0.0' });
+    this.__syreHost = Object.freeze({
+      platform: bridge === 'webkit' ? 'macos' : 'windows',
+      bridge,
+      version: '1.0.0',
+    });
     const postMessage = (json: string) => {
       const msg = JSON.parse(json) as Record<string, unknown>;
       this.posted.push(msg);
@@ -40,7 +44,12 @@ function setup(win: unknown) {
     addPushSubscription: vi.fn(async () => ({ ok: true })),
     removePushSubscription: vi.fn(async () => ({ ok: true })),
   };
-  const sw = { isEnabled: false, requestSubscription: vi.fn(), unsubscribe: vi.fn(async () => undefined), subscription: { subscribe: vi.fn() } };
+  const sw = {
+    isEnabled: false,
+    requestSubscription: vi.fn(),
+    unsubscribe: vi.fn(async () => undefined),
+    subscription: { subscribe: vi.fn() },
+  };
   TestBed.configureTestingModule({
     providers: [
       { provide: HOST_WINDOW, useValue: win },
@@ -61,7 +70,12 @@ describe('HostService (SYR-MAZXQ)', () => {
     const host = TestBed.inject(HostService);
     expect(host.isDesktopApp).toBe(false);
     expect(await host.permission()).toBe('denied');
-    expect(hostInfo({ addEventListener: () => undefined, __syreHost: { platform: 'macos', bridge: 'other', version: '' } } as never)).toBeNull();
+    expect(
+      hostInfo({
+        addEventListener: () => undefined,
+        __syreHost: { platform: 'macos', bridge: 'other', version: '' },
+      } as never),
+    ).toBeNull();
   });
 
   it('posts notifications over the WebKit bridge with an app path only', () => {
@@ -69,10 +83,21 @@ describe('HostService (SYR-MAZXQ)', () => {
     setup(win);
     const host = TestBed.inject(HostService);
     expect(host.isDesktopApp).toBe(true);
-    host.notify({ title: 'claude finished', body: 'mac · repo', tag: 'session:t-1', url: '/command/t-1' });
+    host.notify({
+      title: 'claude finished',
+      body: 'mac · repo',
+      tag: 'session:t-1',
+      url: '/command/t-1',
+    });
     host.notify({ title: 'x', body: '', url: 'https://evil.example/' });
     expect(win.posted).toEqual([
-      { type: 'notify', title: 'claude finished', body: 'mac · repo', tag: 'session:t-1', url: '/command/t-1' },
+      {
+        type: 'notify',
+        title: 'claude finished',
+        body: 'mac · repo',
+        tag: 'session:t-1',
+        url: '/command/t-1',
+      },
       { type: 'notify', title: 'x', body: '', tag: '', url: '/' },
     ]);
   });
@@ -105,7 +130,10 @@ describe('window.open in the desktop app', () => {
   afterEach(() => TestBed.resetTestingModule());
 
   it('opens other sites outside the app, and the hub inside, also through a blank window', () => {
-    const win = new FakeHostWindow() as FakeHostWindow & { location: { origin: string }; open?: (u?: string) => unknown };
+    const win = new FakeHostWindow() as FakeHostWindow & {
+      location: { origin: string };
+      open?: (u?: string) => unknown;
+    };
     win.location = { origin: 'http://127.0.0.1:8420' };
     const { router } = setup(win);
     TestBed.inject(HostService);
@@ -164,7 +192,11 @@ describe('PushService in the desktop app', () => {
   it('knows a subscription the hub has for this app', async () => {
     const win = new FakeHostWindow();
     const { api } = setup(win);
-    api.getPushConfig.mockResolvedValue({ public_key: 'k', endpoints: [desktopEndpoint()], prefs: {} });
+    api.getPushConfig.mockResolvedValue({
+      public_key: 'k',
+      endpoints: [desktopEndpoint()],
+      prefs: {},
+    });
     const push = TestBed.inject(PushService);
     await push.load();
     expect(push.subscribed()).toBe(true);

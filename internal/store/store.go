@@ -797,6 +797,9 @@ type Store interface {
 
 	RecordUsage(ctx context.Context, u UsageEvent) error
 	GetUsageSummary(ctx context.Context) (UsageSummary, error)
+	// AgentUse counts how often each agent ran through Syre since a time: sessions
+	// started (not shells or scratch) plus turns the user sent in agent chats.
+	AgentUse(ctx context.Context, since time.Time) (map[string]int, error)
 	UpsertSubscriptionQuota(ctx context.Context, q SubscriptionQuota) error
 	ListSubscriptionQuotas(ctx context.Context) ([]SubscriptionQuota, error)
 

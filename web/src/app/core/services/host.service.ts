@@ -40,7 +40,9 @@ export const HOST_WINDOW = new InjectionToken<HostWindow | null>('HOST_WINDOW', 
 });
 
 /** The desktop app's info, or null in a browser. */
-export function hostInfo(w: HostWindow | null = typeof window === 'undefined' ? null : (window as unknown as HostWindow)): SyreHostInfo | null {
+export function hostInfo(
+  w: HostWindow | null = typeof window === 'undefined' ? null : (window as unknown as HostWindow),
+): SyreHostInfo | null {
   const h = w?.__syreHost;
   if (!h || typeof h !== 'object') return null;
   if (h.bridge !== 'webkit' && h.bridge !== 'webview2') return null;
@@ -114,7 +116,8 @@ export class HostService {
       void this.router.navigateByUrl(u.pathname + u.search + u.hash);
       return;
     }
-    if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:') this.openExternal(u.href);
+    if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:')
+      this.openExternal(u.href);
   }
 
   /** Shows a native notification; a click opens url in this window. */

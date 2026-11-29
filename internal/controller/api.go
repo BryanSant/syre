@@ -235,6 +235,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/ssh/hosts", s.requireBrowserAuth(s.handleSSHHosts))
 	s.mux.Handle("POST /api/ssh/bootstrap", s.requireBrowserAuth(s.handleSSHBootstrap))
 	s.mux.Handle("GET /api/usage", s.requireBrowserAuth(s.handleGetUsage))
+	s.mux.Handle("GET /api/usage/agents", s.requireBrowserAuth(s.handleAgentUse))
 	s.mux.Handle("POST /api/usage/quotas", s.requireBrowserAuth(s.handleUpsertQuotas))
 	s.mux.Handle("GET /api/autopilot", s.requireBrowserAuth(s.handleGetAutopilot))
 	s.mux.Handle("GET /api/projects", s.requireBrowserAuth(s.handleListProjects))
@@ -773,6 +774,22 @@ func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, usage)
+}
+
+// agentUseDays is the period the footer orders agents by (SYR-EJN4F).
+const agentUseDays = 14
+
+// handleAgentUse serves GET /api/usage/agents: how often each agent ran through Syre in
+// the last 14 days (sessions started plus agent-chat turns), across the fleet. The UI
+// orders agents by it.
+func (s *Server) handleAgentUse(w http.ResponseWriter, r *http.Request) {
+	since := time.Now().UTC().Add(-agentUseDays * 24 * time.Hour)
+	counts, err := s.store.AgentUse(r.Context(), since)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"days": agentUseDays, "since": since.Format(time.RFC3339), "counts": counts})
 }
 
 func applySavedCommanderSettings(orch *config.CommanderConfig, saved map[string]string, box *secrets.Box, logger *slog.Logger) {
