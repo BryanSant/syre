@@ -260,6 +260,13 @@ func (c *Capabilities) Exhausted(accountID string) (time.Time, bool) {
 	return until, !until.IsZero()
 }
 
+// Probing reports whether a probe runs now (it may start an agent session of its own).
+func (c *Capabilities) Probing() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.probing) > 0
+}
+
 // Cached assembles a report from cached results only (no probes); accounts never probed
 // are reported with AuthUnknown.
 func (c *Capabilities) Cached() protocol.AgentCapabilitiesReport {

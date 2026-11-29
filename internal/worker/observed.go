@@ -87,7 +87,9 @@ type observedConfig struct {
 	// Fresh snapshots processes and lists transcripts on every poll (tests).
 	Fresh bool
 	// IsManaged reports a process Syre runs (a task's agent, syred itself).
-	IsManaged   func(pid int) bool
+	IsManaged func(pid int) bool
+	// MayManage reports whether Syre runs an agent now (observe.Config.MayManage).
+	MayManage   func() bool
 	OffsetsPath string
 	Logger      *slog.Logger
 	// Grace overrides observe.DefaultGrace (tests).
@@ -103,6 +105,10 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 	isManaged := cfg.IsManaged
 	if isManaged == nil {
 		isManaged = func(int) bool { return false }
+	}
+	if !cfg.Fresh {
+		// One process listing per discovery pass, shared by the sources.
+		cfg.Procs = observe.SharedProcs(cfg.Procs, 50*time.Millisecond)
 	}
 	claude := &observe.ClaudeSource{Dirs: cfg.ClaudeDirs, Procs: cfg.Procs}
 	if cfg.Fresh {
@@ -134,6 +140,9 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 			if o.managed.Has(s) {
 				return true
 			}
+			if s.Cwd != "" && chat.IsProbeDir(s.Cwd) {
+				return true // a session syred's own capability probe opened
+			}
 			if s.PID > 0 && isManaged(s.PID) {
 				return true
 			}
@@ -144,6 +153,7 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 			}
 			return false
 		},
+		MayManage:   cfg.MayManage,
 		Emit:        o.handle,
 		OffsetsPath: cfg.OffsetsPath,
 		Grace:       cfg.Grace,
@@ -189,6 +199,23 @@ func (o *observedSessions) MarkManaged(agent, sessionID string) {
 func (o *observedSessions) Poll(ctx context.Context) {
 	o.reg.Poll(ctx)
 	o.sweep()
+}
+
+// Run runs the registry until ctx ends (observe.Registry.Run: passes when the agents'
+// stores change, not on a fixed tick). Each pass holds mu, ages sessions without a live
+// process and sends new events of transcripts being viewed; passes keep coming every
+// poll interval while one is.
+func (o *observedSessions) Run(ctx context.Context, mu sync.Locker, send func(protocol.ObservedEvents)) {
+	o.reg.Run(ctx, func(pass func()) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		pass()
+		o.sweep()
+		o.pollWatches(ctx, send)
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		return len(o.watches) > 0
+	})
 }
 
 func (o *observedSessions) handle(u observe.Update) {

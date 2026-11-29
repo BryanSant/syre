@@ -55,6 +55,8 @@ type ClaudeSource struct {
 	mu   sync.Mutex
 	cwds map[string]string // transcript path → cwd from its records
 	live map[string]string // sessions a live pid file reported at the last discovery → transcript
+	// left lists, by config dir, the pid files no running process owns, with their mtime.
+	left map[string]map[string]time.Time
 
 	listed map[string]*claudeListing // by config dir
 
@@ -295,9 +297,27 @@ func (c *ClaudeSource) livePidFiles(dir string) map[string]claudePidFile {
 	if len(files) == 0 {
 		return nil
 	}
-	var pfs []claudePidFile
+	type pidFile struct {
+		claudePidFile
+		path string
+		mod  time.Time
+	}
+	var pfs []pidFile
 	procs := c.procTable(false)
+	fresh := false
+	c.mu.Lock()
+	left := c.left[dir]
+	c.mu.Unlock()
+	nowLeft := map[string]time.Time{}
 	for _, f := range files {
+		info, err := os.Stat(f)
+		if err != nil {
+			continue
+		}
+		if at, ok := left[f]; ok && at.Equal(info.ModTime()) {
+			nowLeft[f] = at // left behind, unchanged since: not read again
+			continue
+		}
 		raw, err := os.ReadFile(f)
 		if err != nil {
 			continue
@@ -306,19 +326,26 @@ func (c *ClaudeSource) livePidFiles(dir string) map[string]claudePidFile {
 		if json.Unmarshal(raw, &pf) != nil || pf.PID <= 0 || pf.SessionID == "" {
 			continue
 		}
-		if _, known := procs[pf.PID]; !known && procs != nil {
-			procs = c.procTable(true) // a process newer than the snapshot
+		if _, known := procs[pf.PID]; !known && procs != nil && !fresh {
+			procs, fresh = c.procTable(true), true // a process newer than the snapshot
 		}
-		pfs = append(pfs, pf)
+		pfs = append(pfs, pidFile{pf, f, info.ModTime()})
 	}
 	if procs == nil {
 		return nil
 	}
 	out := map[string]claudePidFile{}
-	for _, pf := range pfs {
+	for _, e := range pfs {
+		pf := e.claudePidFile
 		p, ok := procs[pf.PID]
 		if !ok || p.Zombie {
-			continue // a file left by a process that died without cleaning up
+			// A file left by a process that died without cleaning up (a claude killed,
+			// as on Windows): remembered, so it doesn't force a process listing on every
+			// discovery. A new process reusing the PID writes the file again.
+			if fresh || p.Zombie {
+				nowLeft[e.path] = e.mod
+			}
+			continue
 		}
 		if p.Start.IsZero() {
 			c.Procs.Details(&p)
@@ -332,6 +359,12 @@ func (c *ClaudeSource) livePidFiles(dir string) map[string]claudePidFile {
 		pf.ancestors = ancestors(procs, pf.PID)
 		out[pf.SessionID] = pf
 	}
+	c.mu.Lock()
+	if c.left == nil {
+		c.left = map[string]map[string]time.Time{}
+	}
+	c.left[dir] = nowLeft
+	c.mu.Unlock()
 	return out
 }
 

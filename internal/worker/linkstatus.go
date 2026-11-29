@@ -90,6 +90,8 @@ type linkTracker struct {
 	downSince   time.Time // zero while connected or before the first attempt failed
 	lastSummary time.Time
 	wasUp       bool
+	// writtenSpool is the spool state last written to the file.
+	writtenSpool *protocol.SpoolStatus
 }
 
 func newLinkTracker(logger *slog.Logger, path, workerID, name, transport string) *linkTracker {
@@ -182,15 +184,19 @@ func (t *linkTracker) stopped() {
 	t.mu.Unlock()
 }
 
-// setSpool records the spool's state (written at most every 2 s unless it changed
-// shape: replaying, full).
+// setSpool records the spool's state: written when it differs from the state on file,
+// at most every 2 s unless it changed shape (replaying, full). An unchanged spool
+// writes nothing.
 func (t *linkTracker) setSpool(st *protocol.SpoolStatus) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	n := t.now()
-	prev := t.st.Spool
 	t.st.Spool = st
-	if prev != nil && st != nil && prev.Replaying == st.Replaying && prev.Full == st.Full && n.Sub(t.st.UpdatedAt) < 2*time.Second {
+	w := t.writtenSpool
+	if w != nil && st != nil && *w == *st {
+		return
+	}
+	if w != nil && st != nil && w.Replaying == st.Replaying && w.Full == st.Full && n.Sub(t.st.UpdatedAt) < 2*time.Second {
 		return
 	}
 	t.writeLocked(n)
@@ -213,6 +219,12 @@ func (t *linkTracker) writeLocked(n time.Time) {
 	raw, err := json.Marshal(t.st)
 	if err != nil {
 		return
+	}
+	if t.st.Spool != nil {
+		sp := *t.st.Spool
+		t.writtenSpool = &sp
+	} else {
+		t.writtenSpool = nil
 	}
 	dir := filepath.Dir(t.path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

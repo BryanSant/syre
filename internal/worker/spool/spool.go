@@ -180,8 +180,11 @@ type Spool struct {
 	writeErr  error
 	closed    bool
 	compactCh chan struct{}
-	stop      chan struct{}
-	done      chan struct{}
+	// syncCh wakes the background loop when something waits to be synced: an idle
+	// spool has no timer running.
+	syncCh chan struct{}
+	stop   chan struct{}
+	done   chan struct{}
 }
 
 // Open opens (or creates) the spool in opts.Dir, recovering from a crash: a torn record
@@ -217,6 +220,7 @@ func Open(opts Options) (*Spool, error) {
 		latest:    map[string]uint64{},
 		changed:   make(chan struct{}),
 		compactCh: make(chan struct{}, 1),
+		syncCh:    make(chan struct{}, 1),
 		stop:      make(chan struct{}),
 		done:      make(chan struct{}),
 	}
@@ -536,6 +540,9 @@ func (s *Spool) Append(class Class, key string, data []byte) (uint64, error) {
 		}
 		s.dirty = false
 	}
+	if s.dirty {
+		s.kickSyncLocked()
+	}
 	s.writeErr = nil
 	s.notifyLocked()
 	if s.overBudgetLocked() != "" {
@@ -644,6 +651,7 @@ func (s *Spool) Ack(seq uint64) {
 	}
 	s.meta.Acked = seq
 	s.metaDirty = true
+	s.kickSyncLocked()
 	kept := s.segs[:0]
 	for i, g := range s.segs {
 		active := i == len(s.segs)-1 && !g.sealed
@@ -690,10 +698,20 @@ func (s *Spool) syncLocked() {
 	}
 }
 
+// kickSyncLocked asks the background loop for a sync within SyncEvery.
+func (s *Spool) kickSyncLocked() {
+	select {
+	case s.syncCh <- struct{}{}:
+	default:
+	}
+}
+
 func (s *Spool) loop() {
 	defer close(s.done)
-	t := time.NewTicker(s.opts.SyncEvery)
-	defer t.Stop()
+	// The sync timer runs only while writes wait for it: an idle spool doesn't wake.
+	t := time.NewTimer(s.opts.SyncEvery)
+	t.Stop()
+	var pending <-chan time.Time
 	// Compaction runs when an append finds the spool over budget, at most this often.
 	const compactEvery = 5 * time.Second
 	var lastCompact time.Time
@@ -701,7 +719,13 @@ func (s *Spool) loop() {
 		select {
 		case <-s.stop:
 			return
-		case <-t.C:
+		case <-s.syncCh:
+			if pending == nil {
+				t.Reset(s.opts.SyncEvery)
+				pending = t.C
+			}
+		case <-pending:
+			pending = nil
 			s.Sync()
 		case <-s.compactCh:
 			if time.Since(lastCompact) < compactEvery {

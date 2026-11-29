@@ -79,7 +79,8 @@ func NewSessionDiscovery(homeDir string, isManaged func(pid int) bool, emit func
 	return sd
 }
 
-// Run polls the local hook inbox every 2s (tiny stat/read) and passive processes every 12s.
+// Run polls the local hook inbox every 2s (tiny stat/read) and passive processes every
+// 12s, and runs the observed sessions' registry (observedSessions.Run).
 // A SessionDiscovery is meant to outlive individual hub connections: run it once per
 // connection; the hook-file offset is kept, so events written while disconnected are
 // delivered on the next connection, and Resync re-announces known sessions.
@@ -91,7 +92,11 @@ func (s *SessionDiscovery) Run(ctx context.Context) {
 	// Pick up hook events written while disconnected, then scan processes right away so
 	// already-open local sessions appear as idle/working.
 	s.PollHookEvents(ctx)
-	s.PollObserved(ctx)
+	if s.observed != nil {
+		// The agents' own stores: watched, so this runs when they change (and on a slow
+		// safety tick), not on the hook inbox's tick.
+		go s.observed.Run(ctx, &s.opMu, s.sendObserved)
+	}
 	s.ScanPassiveProcesses(ctx)
 
 	hookTicker := time.NewTicker(2 * time.Second)
@@ -105,7 +110,6 @@ func (s *SessionDiscovery) Run(ctx context.Context) {
 			return
 		case <-hookTicker.C:
 			s.PollHookEvents(ctx)
-			s.PollObserved(ctx)
 		case <-procTicker.C:
 			s.ScanPassiveProcesses(ctx)
 		}

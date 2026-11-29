@@ -11,11 +11,22 @@ import (
 
 // Registry defaults.
 const (
+	// DefaultPollInterval is how often a source is discovered again while it can't be
+	// watched (no watcher, or one that failed), and while it has a live session whose end
+	// nothing reports (one without a known process).
 	DefaultPollInterval = 2 * time.Second
-	// DefaultGrace holds a newly found session back before its first report, so the
-	// chat manager or a hook can mark it managed first (a managed chat's session file
-	// appears before its session_ready reaches the daemon's bookkeeping).
-	DefaultGrace = 3 * time.Second
+	// DefaultSlowInterval is the safety net with watchers: every source is discovered
+	// again this often whatever they report.
+	DefaultSlowInterval = 20 * time.Second
+	// DefaultCheckInterval is how often live sessions' processes are checked (kill(pid,
+	// 0) or OpenProcess each, no process listing): an exit is seen within it.
+	DefaultCheckInterval = time.Second
+	// DefaultGrace holds back a new session that might be Syre's own, so the chat manager
+	// or a hook can mark it managed first (a managed chat's session file appears before
+	// its session_ready reaches the daemon's bookkeeping). A session whose process and
+	// parents are known needs none (Managed tells at once), nor does any while Syre runs
+	// no agent (Config.MayManage).
+	DefaultGrace = 1500 * time.Millisecond
 	// DefaultLookback is how far back the first discovery after start looks: sessions
 	// idle for longer are history, not activity.
 	DefaultLookback = 24 * time.Hour
@@ -27,28 +38,43 @@ type Config struct {
 	// Managed reports a session Syre runs itself (a chat's agent session id, a hook from
 	// inside a managed task, a managed process). Such sessions are never reported.
 	Managed func(Session) bool
+	// MayManage reports whether Syre runs an agent of its own now (a chat or a task).
+	// While it runs none, a new session can't be one of its own and none is held back.
+	// nil: it may.
+	MayManage func() bool
 	// Emit receives updates, in order per session.
 	Emit func(Update)
 	// OffsetsPath is where read offsets persist ("" keeps them in memory only).
 	OffsetsPath string
 
-	PollInterval time.Duration
-	// Grace is how long a new session waits before its first report (0: DefaultGrace;
-	// negative: none).
+	// PollInterval, SlowInterval and CheckInterval override the defaults above.
+	PollInterval, SlowInterval, CheckInterval time.Duration
+	// NoWatch makes Run poll every source every PollInterval, as without watchers.
+	NoWatch bool
+	// Grace is how long a new session that might be managed waits before its first
+	// report (0: DefaultGrace; negative: none).
 	Grace    time.Duration
 	Lookback time.Duration
 	Now      func() time.Time
 	Logger   *slog.Logger
+
+	// newWatcher and gone replace the OS watcher and the process check (tests).
+	newWatcher func() (dirWatcher, error)
+	gone       func(pid int) bool
 }
 
-// Registry polls the sources and reports observed sessions incrementally.
+// Registry discovers the sources' sessions and reports them incrementally.
 type Registry struct {
 	cfg     Config
 	offsets *offsetStore
 
 	mu       sync.Mutex
 	sessions map[string]*tracked
-	since    time.Time // discovery watermark
+	since    map[string]time.Time // discovery watermark, by agent
+	// graceAt is the earliest end of a grace still running (zero: none), and more lists
+	// the agents with a read cut short at its limit: Run polls them again soon.
+	graceAt time.Time
+	more    map[string]bool
 }
 
 type tracked struct {
@@ -70,6 +96,12 @@ func New(cfg Config) *Registry {
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = DefaultPollInterval
 	}
+	if cfg.SlowInterval <= 0 {
+		cfg.SlowInterval = DefaultSlowInterval
+	}
+	if cfg.CheckInterval <= 0 {
+		cfg.CheckInterval = DefaultCheckInterval
+	}
 	if cfg.Grace < 0 {
 		cfg.Grace = 0
 	} else if cfg.Grace == 0 {
@@ -87,47 +119,54 @@ func New(cfg Config) *Registry {
 	if cfg.Managed == nil {
 		cfg.Managed = func(Session) bool { return false }
 	}
-	r := &Registry{cfg: cfg, sessions: map[string]*tracked{}, since: cfg.Now().Add(-cfg.Lookback)}
+	if cfg.newWatcher == nil {
+		cfg.newWatcher = newDirWatcher
+	}
+	if cfg.gone == nil {
+		cfg.gone = pidGone
+	}
+	r := &Registry{cfg: cfg, sessions: map[string]*tracked{}, since: map[string]time.Time{}, more: map[string]bool{}}
 	r.offsets = loadOffsets(cfg.OffsetsPath, cfg.Logger)
 	return r
-}
-
-// Run polls until ctx ends.
-func (r *Registry) Run(ctx context.Context) {
-	t := time.NewTicker(r.cfg.PollInterval)
-	defer t.Stop()
-	for {
-		r.Poll(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
 }
 
 // discoverySlack re-lists a little before the watermark: a transcript written in the
 // same instant as the last discovery is not missed.
 const discoverySlack = 2 * time.Second
 
-// Poll runs one discovery and read pass.
-func (r *Registry) Poll(ctx context.Context) {
+// Poll discovers every source once and reads what changed.
+func (r *Registry) Poll(ctx context.Context) { r.poll(ctx, nil) }
+
+// poll discovers the sources named in only (nil: all), then reads each tracked session
+// that changed and reports what is new.
+func (r *Registry) poll(ctx context.Context, only map[string]bool) {
 	now := r.cfg.Now()
-	r.mu.Lock()
-	since := r.since
-	r.mu.Unlock()
 	for _, src := range r.cfg.Sources {
-		found, err := src.Discover(ctx, since.Add(-discoverySlack))
-		if err != nil {
-			r.cfg.Logger.Debug("observe: discover failed", "agent", src.Agent(), "err", err)
+		agent := src.Agent()
+		if only != nil && !only[agent] {
 			continue
 		}
+		r.mu.Lock()
+		since, ok := r.since[agent]
+		r.mu.Unlock()
+		if !ok {
+			since = now.Add(-r.cfg.Lookback)
+		}
+		found, err := src.Discover(ctx, since.Add(-discoverySlack))
+		if err != nil {
+			r.cfg.Logger.Debug("observe: discover failed", "agent", agent, "err", err)
+			continue
+		}
+		r.mu.Lock()
+		r.since[agent] = now
+		r.mu.Unlock()
 		for _, s := range found {
 			r.track(s, now)
 		}
 	}
 	r.mu.Lock()
-	r.since = now
+	r.graceAt = time.Time{}
+	clear(r.more)
 	list := make([]*tracked, 0, len(r.sessions))
 	for _, t := range r.sessions {
 		list = append(list, t)
@@ -186,8 +225,15 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		}
 		return
 	}
-	if now.Sub(t.firstSeen) < r.cfg.Grace {
-		return // give the managed markers time to arrive
+	if !t.reported && now.Sub(t.firstSeen) < r.cfg.Grace && r.mayBeManaged(s) {
+		// Give the managed markers time to arrive; Run looks again when the grace ends.
+		end := t.firstSeen.Add(r.cfg.Grace)
+		r.mu.Lock()
+		if r.graceAt.IsZero() || end.Before(r.graceAt) {
+			r.graceAt = end
+		}
+		r.mu.Unlock()
+		return
 	}
 	statusChanged := s.Status != t.status || s.Waiting != t.waiting || s.Alive != t.alive || s.Cwd != "" && s.Cwd != t.cwd
 	fileChanged := s.Size != t.readSize || !s.ModTime.Equal(t.readMod)
@@ -209,6 +255,10 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		// Only a read that reached the end counts as caught up; a capped read goes again.
 		if next >= s.Size {
 			t.readSize, t.readMod = s.Size, s.ModTime
+		} else if next > t.offset {
+			r.mu.Lock()
+			r.more[s.Agent] = true
+			r.mu.Unlock()
 		}
 		if next != t.offset {
 			t.offset = next
@@ -223,6 +273,15 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		}
 		r.emit(Update{Kind: UpdateEvents, Session: s, Events: evs})
 	}
+}
+
+// mayBeManaged reports whether s might still turn out to be Syre's own: Syre runs agents
+// now, and s's process or its parents are unknown (when known, Managed has decided).
+func (r *Registry) mayBeManaged(s Session) bool {
+	if r.cfg.MayManage != nil && !r.cfg.MayManage() {
+		return false
+	}
+	return s.PID <= 0 || len(s.Ancestors) == 0
 }
 
 func (r *Registry) source(agent string) Source {

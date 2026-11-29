@@ -304,6 +304,17 @@ func ScratchDir(prefix string) (string, error) {
 	return os.MkdirTemp(base, prefix)
 }
 
+// IsProbeDir reports whether dir is (inside) a scratch dir syred's own probes run
+// agents in (ACP capability probes, agy usage checks): sessions there are Syre's.
+func IsProbeDir(dir string) bool {
+	for _, part := range strings.FieldsFunc(dir, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if strings.HasPrefix(part, acpProbePrefix) || strings.HasPrefix(part, "syre-agy-usage-") {
+			return true
+		}
+	}
+	return false
+}
+
 // RunQuick runs a short CLI command (status checks) with the account env and returns
 // combined stdout (stderr discarded). The process group is killed on timeout.
 func RunQuick(ctx context.Context, binary string, args []string, env map[string]string, timeout time.Duration) (string, int, error) {

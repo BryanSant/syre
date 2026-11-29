@@ -3,6 +3,7 @@ package linkwatch
 import (
 	"context"
 	"net"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -36,6 +37,9 @@ type Watcher struct {
 	prev     time.Time
 	prevAddr string
 	started  bool
+	// addrCache is the last fingerprint and addrAt when it was taken (Windows).
+	addrCache string
+	addrAt    time.Time
 }
 
 func (w *Watcher) every() time.Duration {
@@ -52,9 +56,24 @@ func (w *Watcher) slack() time.Duration {
 	return DefaultWakeSlack
 }
 
+// windowsAddrEvery is how often the network is fingerprinted on Windows, where listing
+// the adapters (GetAdaptersAddresses) is the costliest part of an idle daemon's tick;
+// a wake from sleep is still seen on every tick.
+const windowsAddrEvery = 15 * time.Second
+
 func (w *Watcher) addrs() (string, error) {
 	if w.Addrs != nil {
 		return w.Addrs()
+	}
+	if runtime.GOOS == "windows" {
+		if !w.addrAt.IsZero() && time.Since(w.addrAt) < windowsAddrEvery {
+			return w.addrCache, nil
+		}
+		fp, err := AddrFingerprint()
+		if err == nil {
+			w.addrCache, w.addrAt = fp, time.Now()
+		}
+		return fp, err
 	}
 	return AddrFingerprint()
 }

@@ -301,6 +301,9 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			AgyDirs:     func() []observe.AgyDir { return observedAgyDirs(d.accounts) },
 			Procs:       osProcTable(),
 			IsManaged:   func(pid int) bool { return pid == self || d.runner.IsManagedPID(pid) },
+			MayManage: func() bool {
+				return len(d.runner.ActiveTaskIDs()) > 0 || len(d.activeChatIDs()) > 0 || d.caps != nil && d.caps.Probing()
+			},
 			OffsetsPath: filepath.Join(d.stateDir(), "observed-offsets.json"),
 			Logger:      logger,
 		}, d.discovery.emitIfChanged)
