@@ -125,6 +125,8 @@ func TestSetupHubURLPrefersSetupsPort(t *testing.T) {
 // even while another user's hub answers on the recorded/default address.
 func TestOpenUsesSetupsHubNotTheDefaultPort(t *testing.T) {
 	dir := isolateConfig(t)
+	cwd := t.TempDir() // wherever open runs from, the hub runs in its data dir (SYR-M11SV)
+	t.Chdir(cwd)
 	_, otherBase := authHub(t) // "another user's" hub, recorded as if it were ours
 	if err := recordLocalHub(strings.TrimPrefix(otherBase, "http://"), filepath.Join(dir, "other", tokensFileName)); err != nil {
 		t.Fatal(err)
@@ -144,8 +146,11 @@ func TestOpenUsesSetupsHubNotTheDefaultPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	var startedIn, startedWith string
-	stubOpen(t, func(d, hubConfig, _ string) error {
-		startedIn, startedWith = d, hubConfig
+	stubOpen(t, func(d string, args []string, _ string) error {
+		startedIn = d
+		if len(args) == 3 && args[0] == "serve" && args[1] == "--config" {
+			startedWith = args[2]
+		}
 		// Stand in for the hub coming up on setup's port: point the config there.
 		_, base := authHub(t)
 		tokens := filepath.Join(dir, "hub", tokensFileName)
@@ -167,4 +172,5 @@ func TestOpenUsesSetupsHubNotTheDefaultPort(t *testing.T) {
 	if strings.Contains(out.String(), otherBase) {
 		t.Fatalf("opened the other hub:\n%s", out.String())
 	}
+	emptyDir(t, cwd)
 }

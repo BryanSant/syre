@@ -25,6 +25,9 @@ import (
 const (
 	hubStartTimeout = 30 * time.Second
 	healthTimeout   = time.Second
+	// defaultOpenListen is where a hub `syre open` starts without setup's config
+	// listens: loopback, so nothing on the LAN sees a hub nobody configured.
+	defaultOpenListen = "127.0.0.1:8420"
 )
 
 // openURL opens a link with the desktop's default handler (tests replace it). With an
@@ -46,9 +49,9 @@ var openURL = func(link string) error {
 	return nil
 }
 
-// startHubProcess starts `syre serve` in dir, detached, with the config file hubConfig
-// when not "", logging to logFile (tests replace it).
-var startHubProcess = func(dir, hubConfig, logFile string) error {
+// startHubProcess runs `syre <args>` detached in dir, logging to logFile (tests replace
+// it).
+var startHubProcess = func(dir string, args []string, logFile string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -58,10 +61,6 @@ var startHubProcess = func(dir, hubConfig, logFile string) error {
 		return err
 	}
 	defer logf.Close()
-	args := []string{"serve"}
-	if hubConfig != "" {
-		args = append(args, "--config", hubConfig)
-	}
 	cmd := exec.Command(self, args...)
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = logf, logf
@@ -118,18 +117,32 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 	if _, err := os.Stat(hubConfig); err != nil {
 		hubConfig = ""
 	}
-	local := loadLocalHub()
 	hubURL := setupHubURL(hubConfig)
 	if !hubHealthy(ctx, hubURL) {
-		data := filepath.Join(dir, "hub")
-		if local.TokensFile != "" && hubConfig == "" {
-			data = filepath.Dir(local.TokensFile) // where the hub ran before
+		// The hub always starts in its data dir, never the caller's cwd (SYR-M11SV: a
+		// launch from a test's temp dir, or a stale local-hub.yaml, put the user's hub
+		// and its database there). With setup's config it runs exactly as the logon
+		// service does; without one, on loopback only.
+		data, err := hubDataDir()
+		if err != nil {
+			return err
 		}
 		if err := os.MkdirAll(data, 0o700); err != nil {
 			return err
 		}
+		args := []string{"serve"}
+		if hubConfig != "" {
+			args = append(args, "--config", hubConfig)
+		} else {
+			args = append(args, "--listen", defaultOpenListen)
+		}
 		logf("starting the hub in %s (log: %s)", data, filepath.Join(logs, "hub.log"))
-		if err := startHubProcess(data, hubConfig, filepath.Join(logs, "hub.log")); err != nil {
+		if hubConfig == "" {
+			logf("no hub config from syre setup, so the hub listens on %s, this machine only. "+
+				"For LAN or tailnet access, run syre setup, or set listen_addr (for example \":8420\") in %s",
+				defaultOpenListen, setupHubConfig(dir))
+		}
+		if err := startHubProcess(data, args, filepath.Join(logs, "hub.log")); err != nil {
 			return fmt.Errorf("start the hub: %w", err)
 		}
 		deadline := time.Now().Add(hubStartTimeout)

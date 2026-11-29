@@ -217,7 +217,13 @@ func detectIsolation() string {
 
 // LoadControllerConfig loads YAML (if path != "") and applies environment variable overrides.
 func LoadControllerConfig(path string) (ControllerConfig, error) {
-	cfg := DefaultControllerConfig()
+	return LoadControllerConfigOver(path, DefaultControllerConfig())
+}
+
+// LoadControllerConfigOver is LoadControllerConfig starting from cfg instead of
+// DefaultControllerConfig: `syre serve` passes defaults with an absolute DBPath in the
+// per-user data dir, so a config file or env var still overrides it (SYR-M11SV).
+func LoadControllerConfigOver(path string, cfg ControllerConfig) (ControllerConfig, error) {
 	if path != "" {
 		data, err := os.ReadFile(path)
 		if err != nil {

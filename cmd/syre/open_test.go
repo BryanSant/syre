@@ -12,16 +12,16 @@ import (
 )
 
 // stubOpen replaces the browser and the hub starter for one test.
-func stubOpen(t *testing.T, start func(dir, hubConfig, logFile string) error) *[]string {
+func stubOpen(t *testing.T, start func(dir string, args []string, logFile string) error) *[]string {
 	t.Helper()
 	var opened []string
 	prevOpen, prevStart := openURL, startHubProcess
 	openURL = func(link string) error { opened = append(opened, link); return nil }
-	startHubProcess = func(dir, hubConfig, logFile string) error {
+	startHubProcess = func(dir string, args []string, logFile string) error {
 		if start == nil {
 			t.Fatal("the hub was started although it was running")
 		}
-		return start(dir, hubConfig, logFile)
+		return start(dir, args, logFile)
 	}
 	t.Cleanup(func() { openURL, startHubProcess = prevOpen, prevStart })
 	return &opened
@@ -91,17 +91,20 @@ func TestOpenNoBrowserPrintsLink(t *testing.T) {
 
 func TestOpenStartsHubWhenDown(t *testing.T) {
 	dir := isolateConfig(t)
-	// A dead hub recorded from an earlier run: open starts one where it ran before.
+	// Started from a throwaway cwd (an e2e temp dir, SYR-M11SV), with a dead hub recorded
+	// there by an earlier run: the new hub still runs in the data dir, on loopback.
+	cwd := t.TempDir()
+	t.Chdir(cwd)
 	dead := httptest.NewServer(http.NotFoundHandler())
 	deadURL := dead.URL
 	dead.Close()
-	hubDir := filepath.Join(dir, "oldhub")
-	if err := recordLocalHub(strings.TrimPrefix(deadURL, "http://"), filepath.Join(hubDir, tokensFileName)); err != nil {
+	if err := recordLocalHub(strings.TrimPrefix(deadURL, "http://"), filepath.Join(cwd, tokensFileName)); err != nil {
 		t.Fatal(err)
 	}
 	var startedIn string
-	opened := stubOpen(t, func(d, _, logFile string) error {
-		startedIn = d
+	var startArgs []string
+	opened := stubOpen(t, func(d string, args []string, logFile string) error {
+		startedIn, startArgs = d, args
 		localAuthHub(t, dir) // the "hub" comes up and records itself
 		return nil
 	})
@@ -109,10 +112,17 @@ func TestOpenStartsHubWhenDown(t *testing.T) {
 	if err := runOpen(context.Background(), &out, openOptions{}); err != nil {
 		t.Fatalf("open: %v\n%s", err, out.String())
 	}
-	if startedIn != hubDir {
-		t.Fatalf("hub started in %q, want %q", startedIn, hubDir)
+	if want := filepath.Join(dir, "hub"); startedIn != want {
+		t.Fatalf("hub started in %q, want the data dir %q", startedIn, want)
+	}
+	if got := strings.Join(startArgs, " "); got != "serve --listen 127.0.0.1:8420" {
+		t.Fatalf("hub args %q, want loopback without a config", got)
+	}
+	if !strings.Contains(out.String(), "listen_addr") || !strings.Contains(out.String(), "syre setup") {
+		t.Fatalf("open should say how to reach the hub from the LAN or a tailnet:\n%s", out.String())
 	}
 	if len(*opened) != 1 || !strings.Contains((*opened)[0], "/pair/") {
 		t.Fatalf("opened %v", *opened)
 	}
+	emptyDir(t, cwd)
 }

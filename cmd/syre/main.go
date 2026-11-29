@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,7 +16,6 @@ import (
 	"text/tabwriter"
 
 	"github.com/BryanSant/syre/internal/auth"
-	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
@@ -82,7 +82,7 @@ func newServeCmd() *cobra.Command {
 			"`syre pair` for another link at any time; signed-in browsers can add devices\n" +
 			"from Settings → Devices.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := config.LoadControllerConfig(configPath)
+			cfg, err := loadServeConfig(configPath)
 			if err != nil {
 				return err
 			}
@@ -128,6 +128,10 @@ func newServeCmd() *cobra.Command {
 				logw = f
 			}
 			logger := logx.New(logw, slog.LevelInfo)
+			if cfg.DBPath == "" {
+				return errors.New("cannot find the per-user data dir for the hub's database: pass --db")
+			}
+			warnLegacyDB(cfg, logger)
 			if err := prepareServeConfig(&cfg, logger); err != nil {
 				return err
 			}
@@ -152,7 +156,11 @@ func newServeCmd() *cobra.Command {
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to controller YAML config")
 	cmd.Flags().StringVar(&listenAddr, "listen", "", "HTTP/WS listen address (default :8420, or 127.0.0.1:8420 with --no-auth)")
-	cmd.Flags().StringVar(&dbPath, "db", "syre.db", "SQLite database path")
+	dbHelp := "SQLite database path; the tokens file and secret key go next to it (default syre.db in the per-user data dir"
+	if def := defaultDBPath(); def != "" {
+		dbHelp += ", " + def
+	}
+	cmd.Flags().StringVar(&dbPath, "db", "", dbHelp+")")
 	cmd.Flags().StringVar(&recoveryKey, "recovery-key", "", "Emergency recovery key (default: generated into the tokens file, never printed)")
 	_ = cmd.Flags().MarkHidden("recovery-key")
 	cmd.Flags().StringVar(&tokensFile, "tokens-file", "", "File that keeps the recovery key, mode 0600 (default syre-tokens.yaml next to --db)")

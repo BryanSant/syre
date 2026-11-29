@@ -1,0 +1,140 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/secrets"
+)
+
+// emptyDir fails when dir holds anything.
+func emptyDir(t *testing.T, dir string) {
+	t.Helper()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ents) != 0 {
+		var names []string
+		for _, e := range ents {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("%s should stay empty, has %v", dir, names)
+	}
+}
+
+// A bare `syre serve` keeps its database, tokens file and secret key in the per-user
+// data dir, whatever its cwd (SYR-M11SV).
+func TestServeDefaultsToDataDirNotCwd(t *testing.T) {
+	cfgDir := isolateConfig(t)
+	t.Setenv("SYRE_DB_PATH", "")
+	t.Setenv(secrets.KeyEnv, "")
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+
+	cfg, err := loadServeConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(cfgDir, "hub")
+	if want := filepath.Join(data, "syre.db"); cfg.DBPath != want {
+		t.Fatalf("DBPath %q, want %q", cfg.DBPath, want)
+	}
+	cfg.ListenAddr = "127.0.0.1:0"
+	if err := prepareServeConfig(&cfg, discardLogger()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	up := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- runServe(ctx, cfg, discardLogger(), func(net.Addr) { close(up) }) }()
+	select {
+	case <-up:
+	case err := <-done:
+		cancel()
+		t.Fatalf("runServe: %v", err)
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("hub did not start")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"syre.db", tokensFileName, controller.SecretKeyFileName} {
+		if _, err := os.Stat(filepath.Join(data, f)); err != nil {
+			t.Errorf("%s not in the data dir: %v", f, err)
+		}
+	}
+	emptyDir(t, cwd)
+}
+
+// An explicit $SYRE_DB_PATH or db_path still wins, relative ones included.
+func TestServeExplicitDBStillWins(t *testing.T) {
+	cfgDir := isolateConfig(t)
+	t.Setenv("SYRE_DB_PATH", "rel/env.db")
+	cfg, err := loadServeConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DBPath != "rel/env.db" {
+		t.Fatalf("env: DBPath %q", cfg.DBPath)
+	}
+	t.Setenv("SYRE_DB_PATH", "")
+	yml := filepath.Join(cfgDir, "hub.yaml")
+	if err := os.WriteFile(yml, []byte("db_path: other.db\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = loadServeConfig(yml); err != nil || cfg.DBPath != "other.db" {
+		t.Fatalf("config: DBPath %q, %v", cfg.DBPath, err)
+	}
+}
+
+// An old cwd-relative syre.db is never adopted or moved, but the hub says where it is
+// and where the new database goes.
+func TestServeWarnsAboutOldRelativeDB(t *testing.T) {
+	cfgDir := isolateConfig(t)
+	t.Setenv("SYRE_DB_PATH", "")
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	if err := os.WriteFile(filepath.Join(cwd, "syre.db"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadServeConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	warnLegacyDB(cfg, slog.New(slog.NewTextHandler(&buf, nil)))
+	oldAbs, _ := filepath.Abs("syre.db")
+	newDB := filepath.Join(cfgDir, "hub", "syre.db")
+	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), oldAbs) || !strings.Contains(buf.String(), newDB) {
+		t.Fatalf("warning should name %s and %s, got %q", oldAbs, newDB, buf.String())
+	}
+	if b, _ := os.ReadFile(filepath.Join(cwd, "syre.db")); string(b) != "old" {
+		t.Fatal("the old database was touched")
+	}
+
+	// Once the data dir has a database, or with an explicit --db, nothing to say.
+	if err := os.MkdirAll(filepath.Dir(newDB), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newDB, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	buf.Reset()
+	warnLegacyDB(cfg, slog.New(slog.NewTextHandler(&buf, nil)))
+	cfg.DBPath = "syre.db"
+	warnLegacyDB(cfg, slog.New(slog.NewTextHandler(&buf, nil)))
+	if buf.Len() != 0 {
+		t.Fatalf("unexpected warning: %q", buf.String())
+	}
+}

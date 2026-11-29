@@ -195,7 +195,7 @@ func localTokensFile(flag string) string {
 	if h := loadLocalHub(); h.TokensFile != "" {
 		return h.TokensFile
 	}
-	db := "syre.db"
+	db := defaultDBPath()
 	if v := strings.TrimSpace(os.Getenv("SYRE_DB_PATH")); v != "" {
 		db = v
 	}

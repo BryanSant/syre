@@ -59,6 +59,17 @@ encrypted in the database. The master key is `syre-secret.key` next to the datab
 it), or supply it directly as base64 in `SYRE_SECRET_KEY`. Back the key file up together
 with the database: without it a saved API key cannot be decrypted and must be re-entered.
 
+Without `--db`, `db_path` or `SYRE_DB_PATH`, the database (and so the tokens file and the
+secret key) lives in the per-user data dir `syre setup` uses, never the directory the hub
+was started from: `~/Library/Application Support/syre/hub` on macOS,
+`~/.config/syre/hub` (`$XDG_CONFIG_HOME/syre/hub`) on Linux, `%APPDATA%\syre\hub` on
+Windows. A hub that finds a `syre.db` from an older version in its working directory says
+so in its log and leaves it alone; move it into the data dir, or pass `--db`, to keep it.
+
+`syre open` starts a hub that isn't running with `syre setup`'s `hub.yaml` when there is
+one, else on `127.0.0.1:8420` only. For LAN or tailnet access, run `syre setup` or set
+`listen_addr` in that `hub.yaml`.
+
 Authentication is never silently off: `--no-auth` is for isolated local development and
 binds to `127.0.0.1` by default.
 
