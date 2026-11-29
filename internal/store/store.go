@@ -146,8 +146,11 @@ type Project struct {
 	// ContainerImage / Containerfile opt the project into hermetic_container: its
 	// sessions run in this image (a reference), or in one built from this Containerfile
 	// (a path in the repo), with the host's agent and login mounted in (SYR-4HJ5Q).
-	ContainerImage string    `json:"container_image,omitempty"`
-	Containerfile  string    `json:"containerfile,omitempty"`
+	ContainerImage string `json:"container_image,omitempty"`
+	Containerfile  string `json:"containerfile,omitempty"`
+	// BranchTemplate names the branches Syre suggests for this project's work
+	// (internal/branchtpl; "" = the fleet default; SYR-3XZER).
+	BranchTemplate string    `json:"branch_template,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 }
 

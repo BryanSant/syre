@@ -387,7 +387,13 @@ export class WorkContextComponent {
     if (pick !== null) return pick;
     const ctx = this.context();
     if (ctx.branch !== undefined && this.fromContext()) return ctx.branch;
-    return defaultBranch(this.ticket(), this.newTaskTitle());
+    const project = this.fleet.projects().find((p) => p.id === this.projectId());
+    const settings = this.fleet.settings();
+    return defaultBranch(this.ticket(), this.newTaskTitle(), {
+      template: project?.branch_template || settings.branch_template || '',
+      user: settings.branch_user,
+      projectName: project?.name,
+    });
   });
 
   readonly workerId = computed(() => {

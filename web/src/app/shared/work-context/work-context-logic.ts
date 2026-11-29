@@ -1,6 +1,7 @@
 import { DispatchTaskRequest, Project, Repo, SessionKind, Task, Ticket, TicketKind, Worker } from '../../core/models/syre.models';
 import { normalizeRemoteUrl } from '../../core/state/activity-logic';
 import { ticketLabel } from '../../core/models/ticket-label';
+import { renderBranch } from './branch-template';
 
 /**
  * The work context of a new session (docs/design/work-context.md): which project, work
@@ -211,12 +212,42 @@ export function slugify(text: string, maxWords = 4, maxLen = 24): string {
   return out;
 }
 
+/** What a branch template needs besides the work item (SYR-3XZER). */
+export interface BranchTemplateContext {
+  /** The project's template, else the fleet's ('' = Syre's default). */
+  template?: string;
+  user?: string;
+  projectName?: string;
+  /** For a new task: today; a ticket uses its own creation day. */
+  today?: Date;
+}
+
 /**
- * The branch a work item suggests: `<type>/<ticket-ref>` for a ticket (its ID and a
- * short slug of its title, e.g. `feat/syr-h2n68-project-first-new`), a slug of the line
- * for a new task, nothing without a work item. A configurable template is SYR-3XZER.
+ * The branch a work item suggests. With a template (the project's, else the fleet's;
+ * SYR-3XZER) it is the template filled in, as Autopilot fills it (internal/branchtpl).
+ * Without one: `<type>/<ticket-ref>` for a ticket (its ID and a short slug of its title,
+ * e.g. `feat/syr-h2n68-project-first-new`), a slug of the line for a new task, nothing
+ * without a work item.
  */
-export function defaultBranch(ticket: Pick<Ticket, 'sid' | 'title' | 'kind'> | null, newTaskTitle = ''): string {
+export function defaultBranch(
+  ticket: (Pick<Ticket, 'sid' | 'title' | 'kind'> & Partial<Pick<Ticket, 'created_at' | 'display_id' | 'ref'>>) | null,
+  newTaskTitle = '',
+  tpl: BranchTemplateContext = {},
+): string {
+  if (tpl.template?.trim() && (ticket || newTaskTitle.trim())) {
+    const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const created = ticket?.created_at ? new Date(ticket.created_at) : null;
+    const b = renderBranch(tpl.template, {
+      type: ticket ? branchType(ticket.kind) : 'feat',
+      ref: ticket ? ticketLabel(ticket) : '',
+      sid: ticket?.sid ?? '',
+      slug: ticket ? slugify(ticket.title) : slugify(newTaskTitle),
+      user: tpl.user ?? '',
+      project: tpl.projectName ? slugify(tpl.projectName) : '',
+      date: created && !isNaN(created.getTime()) ? utcDay(created) : day(tpl.today ?? new Date()),
+    });
+    if (b) return b;
+  }
   if (ticket) {
     const ref = [ticket.sid.toLowerCase(), slugify(ticket.title)].filter(Boolean).join('-');
     return `${branchType(ticket.kind)}/${ref}`;
@@ -344,4 +375,9 @@ export function dispatchFields(
     branch: worktree ? branch : undefined,
     use_worktree: worktree,
   };
+}
+
+/** YYYY-MM-DD in UTC: the hub formats a ticket's creation day the same way. */
+function utcDay(d: Date): string {
+  return d.toISOString().slice(0, 10);
 }

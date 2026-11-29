@@ -118,7 +118,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts P
 		}
 		branch := strings.TrimSpace(br.binding.TargetBranch)
 		if branch == "" {
-			branch = "syre/" + tk.SID
+			branch = h.ticketBranch(ctx, tk)
 		}
 		repoPath := wtByRepo[br.repo.Name]
 		if repoPath == "" && workdirRoot != "" {

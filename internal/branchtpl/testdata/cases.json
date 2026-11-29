@@ -1,0 +1,19 @@
+[
+  {"tpl": "{type}/{ref}-{slug}", "vars": {"type": "feat", "ref": "SYR-A1B23", "slug": "fix-the-cache"}, "want": "feat/SYR-A1B23-fix-the-cache"},
+  {"tpl": "{user}/{ref}", "vars": {"user": "bryan", "ref": "PLAT-1043"}, "want": "bryan/PLAT-1043"},
+  {"tpl": "{user}/{ref}", "vars": {"ref": "PLAT-1043"}, "want": "PLAT-1043"},
+  {"tpl": "{ref}", "vars": {"ref": "tk-a1b2c"}, "want": "tk-a1b2c"},
+  {"tpl": "{type}/{ref}-{slug}", "vars": {"type": "bug", "slug": "crash-on-start"}, "want": "bug/crash-on-start"},
+  {"tpl": "{type}/{ref}-{slug}", "vars": {"type": "feat"}, "want": "feat"},
+  {"tpl": "", "vars": {"ref": "x"}, "want": ""},
+  {"tpl": "{ref}", "vars": {}, "want": ""},
+  {"tpl": "{project}/{sid}", "vars": {"project": "web-app", "sid": "tk-q9z8w"}, "want": "web-app/tk-q9z8w"},
+  {"tpl": "release/{date}-{sid}", "vars": {"sid": "tk-1", "date": "2026-11-29"}, "want": "release/2026-11-29-tk-1"},
+  {"tpl": "{user}/{slug}", "vars": {"user": "Ann Smith", "slug": "x"}, "want": "Ann-Smith/x"},
+  {"tpl": "{user}/{ref}", "vars": {"user": "a/b", "ref": "R..1"}, "want": "a-b/R-1"},
+  {"tpl": "feature/{ref}:{slug}", "vars": {"ref": "X-1", "slug": "y"}, "want": "feature/X-1-y"},
+  {"tpl": ".hidden/{ref}.lock", "vars": {"ref": "x"}, "want": "hidden/x"},
+  {"tpl": "a//{ref}//b/", "vars": {"ref": "c"}, "want": "a/c/b"},
+  {"tpl": "{ref}@{slug}", "vars": {"ref": "x", "slug": "y"}, "want": "x@y"},
+  {"tpl": "wip/{ref}~{slug}^", "vars": {"ref": "x", "slug": "y"}, "want": "wip/x-y"}
+]

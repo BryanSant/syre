@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"github.com/BryanSant/syre/internal/branchtpl"
 	"net/http"
 	"strconv"
 	"strings"
@@ -137,9 +138,19 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		// SYR-4HJ5Q). Setting one clears the other.
 		ContainerImage *string `json:"container_image"`
 		Containerfile  *string `json:"containerfile"`
+		// BranchTemplate names the branches Syre suggests ("" = the fleet default; SYR-3XZER).
+		BranchTemplate *string `json:"branch_template"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
+	}
+	if body.BranchTemplate != nil {
+		tpl := strings.TrimSpace(*body.BranchTemplate)
+		if err := branchtpl.Validate(tpl); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		proj.BranchTemplate = tpl
 	}
 	if body.ContainerImage != nil || body.Containerfile != nil {
 		image, file := proj.ContainerImage, proj.Containerfile

@@ -635,7 +635,7 @@ func (h *Hub) ticketChatBindings(ctx context.Context, ticketID, workerID string)
 		}
 		targetBranch := strings.TrimSpace(br.binding.TargetBranch)
 		if targetBranch == "" {
-			targetBranch = "syre/" + tk.SID
+			targetBranch = h.ticketBranch(ctx, tk)
 		}
 		var stackOn []string
 		if stack := h.resolveRepoStack(ctx, tk.ID, br.repo.ID, br.repo.Name, baseBranch); len(stack) > 0 {

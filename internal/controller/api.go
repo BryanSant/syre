@@ -850,6 +850,11 @@ type settingsResponse struct {
 	RetryLimit int `json:"retry_limit"`
 	// WorkspaceFolder is the fleet workspace folder as stored ("" until the user picks one).
 	WorkspaceFolder string `json:"workspace_folder"`
+	// BranchTemplate is the fleet's branch-name template ("" = Syre's default; SYR-3XZER).
+	BranchTemplate string `json:"branch_template"`
+	// BranchUser is what {user} means in a branch template: the OS user running the hub,
+	// the same for Autopilot's branches and the UI's suggestions.
+	BranchUser string `json:"branch_user"`
 	// CommanderPolicyWrites is tighten (default), confirm, or none.
 	CommanderPolicyWrites string `json:"commander_policy_writes"`
 	// OverrideSelfApprove lets the commander approve its own override requests (default
@@ -889,6 +894,8 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		DefaultModel:          saved["default_model"],
 		CommanderWorkerID:     saved[commanderWorkerSetting],
 		WorkspaceFolder:       saved[workspaceFolderSetting],
+		BranchTemplate:        saved[branchTemplateSetting],
+		BranchUser:            hubUser(),
 		RetryLimit:            s.hub.retryLimit(ctx),
 		LastUsedMachine:       saved["last_used_machine"],
 		LastUsedAgent:         saved["last_used_agent"],

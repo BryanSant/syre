@@ -154,6 +154,23 @@ describe('work context branch default', () => {
     expect(branchType('chore')).toBe('chore');
   });
 
+  it('follows a branch template when the project or fleet has one (SYR-3XZER)', () => {
+    const t = ticket({ kind: 'bug', sid: 'tk-a1b2c', title: 'Crash when the cache is empty', created_at: '2026-11-02T09:00:00Z' });
+    expect(defaultBranch(t, '', { template: '{type}/{ref}-{slug}' })).toBe('bug/tk-a1b2c-crash-when-the-cache');
+    // The tracker's ID is {ref}; Syre's own is {sid}.
+    const ka = { ...t, display_id: 'SYR-A1B23' };
+    expect(defaultBranch(ka, '', { template: '{user}/{ref}', user: 'bryan' })).toBe('bryan/SYR-A1B23');
+    expect(defaultBranch(ka, '', { template: '{project}/{sid}', projectName: 'Web App' })).toBe('web-app/tk-a1b2c');
+    // A ticket's date is its creation day (what Autopilot uses); a new task's is today.
+    expect(defaultBranch(t, '', { template: 'release/{date}-{sid}' })).toBe('release/2026-11-02-tk-a1b2c');
+    expect(defaultBranch(null, 'Spike the pager', { template: '{date}/{slug}', today: new Date(2026, 10, 29) })).toBe('2026-11-29/spike-the-pager');
+    // Empty variables drop out; a template that renders to nothing keeps the default.
+    expect(defaultBranch(t, '', { template: '{user}/{ref}' })).toBe('tk-a1b2c');
+    expect(defaultBranch(t, '', { template: '{user}' })).toBe('bug/tk-a1b2c-crash-when-the-cache');
+    // No work item: still nothing.
+    expect(defaultBranch(null, '', { template: '{type}/{slug}' })).toBe('');
+  });
+
   it('is a slug of the line for a new task, and empty without a work item', () => {
     expect(defaultBranch(null, 'Fix the flaky proctree test!')).toBe('fix-the-flaky-proctree-test');
     expect(defaultBranch(null, '')).toBe('');

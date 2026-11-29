@@ -439,6 +439,8 @@ export interface Project {
   /** hermetic_container (SYR-4HJ5Q): sessions run in this image, or one built from this Containerfile in the repo. */
   container_image?: string;
   containerfile?: string;
+  /** Branch-name template for this project's work ('' = the fleet's; SYR-3XZER). */
+  branch_template?: string;
   created_at: string;
 }
 
@@ -733,6 +735,10 @@ export interface AppSettings {
   commander_worker_id?: string;
   /** The fleet workspace folder, home-relative ('' until the user picks one; SYR-W3SVZ). */
   workspace_folder?: string;
+  /** The fleet's branch-name template ('' = Syre's default; SYR-3XZER). */
+  branch_template?: string;
+  /** What {user} means in a branch template (the hub's OS user). */
+  branch_user?: string;
   /** The Commander may approve its own break-glass override requests (default off). */
   override_self_approve?: boolean;
 }

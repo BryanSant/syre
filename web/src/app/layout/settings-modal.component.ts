@@ -1,5 +1,6 @@
 import { PeopleStore } from '../core/state/people.store';
 import { WorkspaceFolderInputComponent } from '../shared/machines/workspace-folder-input.component';
+import { BranchTemplateInputComponent } from '../shared/work-context/branch-template-input.component';
 import { MachineTargetPickerComponent } from '../shared/machines/machine-target-picker.component';
 import { Component, ElementRef, OnInit, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import type { DevicesView } from '../features/auth/devices-dialog.component';
@@ -23,7 +24,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 @Component({
   selector: 'app-settings-modal',
   standalone: true,
-  imports: [FormsModule, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, QuestionInsightsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, PolicyReportComponent],
+  imports: [FormsModule, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, PolicyReportComponent],
   template: `
     <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl max-h-[88vh] flex flex-col overflow-hidden" (close)="close.emit()">
       <div class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
@@ -257,6 +258,18 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           <sy-workspace-folder-input [value]="workspaceFolder()" (valueChange)="workspaceFolder.set($event)" />
           <p class="fs-11.5 text-[#8e9098] leading-relaxed">
             One folder in each machine's home. A Commander chat that may use several machines starts its work there; it is created on a machine the first time work lands on it. Each chat can pick another under its composer.
+          </p>
+          <!-- Branch names (SYR-3XZER) -->
+          <label class="block fs-12 text-[#d4d4d8] pt-2">Branch names</label>
+          <sy-branch-template-input
+            testId="settings-branch-template"
+            placeholder="{type}/{ref}-{slug}"
+            [value]="branchTemplate()"
+            [user]="branchUser()"
+            (valueChange)="branchTemplate.set($event)"
+          />
+          <p class="fs-11.5 text-[#8e9098] leading-relaxed">
+            The branch Syre suggests for new work, and the one Autopilot works on. A project can set its own in Projects. Empty: Syre's default.
           </p>
         </div>
 
@@ -540,6 +553,9 @@ export class SettingsModalComponent implements OnInit {
   readonly commanderPolicyWrites = signal('tighten');
   /** The fleet workspace folder ('' = the top suggestion). */
   readonly workspaceFolder = signal('');
+  /** The fleet's branch-name template ('' = Syre's default; SYR-3XZER). */
+  readonly branchTemplate = signal('');
+  readonly branchUser = signal('');
   /** The machine new Commander chats run on ('' = the hub's own). */
   readonly commanderHost = signal('');
   readonly overrideSelfApprove = signal(false);
@@ -586,6 +602,8 @@ export class SettingsModalComponent implements OnInit {
       this.commanderPolicyWrites.set(s.commander_policy_writes || 'tighten');
       this.commanderHost.set(s.commander_worker_id || '');
       this.workspaceFolder.set(s.workspace_folder || '');
+      this.branchTemplate.set(s.branch_template || '');
+      this.branchUser.set(s.branch_user || '');
       this.overrideSelfApprove.set(!!s.override_self_approve);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Failed to load settings');
@@ -647,6 +665,7 @@ export class SettingsModalComponent implements OnInit {
         commander_policy_writes: this.commanderPolicyWrites(),
         commander_worker_id: this.commanderHost(),
         workspace_folder: this.workspaceFolder(),
+        branch_template: this.branchTemplate(),
         override_self_approve: this.overrideSelfApprove(),
       });
       this.fleet.settings.set(updated);

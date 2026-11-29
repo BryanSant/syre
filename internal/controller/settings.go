@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/BryanSant/syre/internal/branchtpl"
 	"net/http"
 	"sort"
 	"strconv"
@@ -69,6 +70,9 @@ type SettingsUpdate struct {
 	// WorkspaceFolder is the home-relative folder used on every machine ("src"; "" =
 	// the top suggestion; SYR-W3SVZ).
 	WorkspaceFolder *string `json:"workspace_folder"`
+	// BranchTemplate is the fleet's branch-name template ("" = Syre's own default;
+	// a project's own template wins; SYR-3XZER).
+	BranchTemplate *string `json:"branch_template"`
 }
 
 // applySettings validates, persists and activates a settings change in one place:
@@ -130,6 +134,13 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 			return errInvalidSettings{fmt.Errorf("retry_limit must be 0 to %d", maxRetryLimitValue)}
 		}
 		updates[retryLimitSetting] = strconv.Itoa(*u.RetryLimit)
+	}
+	if u.BranchTemplate != nil {
+		tpl := strings.TrimSpace(*u.BranchTemplate)
+		if err := branchtpl.Validate(tpl); err != nil {
+			return errInvalidSettings{err}
+		}
+		updates[branchTemplateSetting] = tpl
 	}
 	if u.WorkspaceFolder != nil {
 		f, err := normalizeWorkspaceFolder(*u.WorkspaceFolder)

@@ -1,3 +1,4 @@
+import { BranchTemplateInputComponent } from '../../shared/work-context/branch-template-input.component';
 import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Project, Repo } from '../../core/models/syre.models';
@@ -16,7 +17,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
   selector: 'sy-projects-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ModalDialogComponent, IconComponent, TooltipDirective],
+  imports: [FormsModule, ModalDialogComponent, IconComponent, TooltipDirective, BranchTemplateInputComponent],
   template: `
     <app-modal-dialog labelledBy="sy-projects-title" panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 max-h-[86vh] overflow-y-auto" (close)="close.emit()">
       <div class="flex items-start gap-3 mb-4">
@@ -95,6 +96,18 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                   (change)="updateProjectContainer(p, $any($event.target).value)"
                 />
               </label>
+              <div class="basis-full" title="The branch Syre suggests for this project's work, and the one Autopilot works on (SYR-3XZER). Empty: the fleet's, from Settings.">
+                <span class="block mb-0.5">Branch names:</span>
+                <sy-branch-template-input
+                  [testId]="'project-branch-template-' + p.sid"
+                  [label]="'Branch name template for project ' + p.name"
+                  [placeholder]="fleetBranchTemplate() || '{type}/{ref}-{slug}'"
+                  [value]="p.branch_template || ''"
+                  [user]="fleet.settings().branch_user || ''"
+                  [projectName]="p.name"
+                  (valueChange)="updateProjectBranchTemplate(p, $event)"
+                />
+              </div>
             </div>
             @if (form() === 'repo' && parentId() === p.id) {
               <form class="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2 rounded-[var(--sy-radius-md)] bg-black/20 p-3" (ngSubmit)="submit()">
@@ -248,6 +261,17 @@ export class ProjectsDialogComponent {
       this.fleet.upsertProject(
         await this.api.updateProject(p.id, { container_image: isFile ? '' : v, containerfile: isFile ? v : '' }),
       );
+    });
+  }
+
+  /** The fleet's branch template: a project without its own uses it. */
+  fleetBranchTemplate(): string {
+    return this.fleet.settings().branch_template || '';
+  }
+
+  async updateProjectBranchTemplate(p: Project, v: string): Promise<void> {
+    await this.run(async () => {
+      this.fleet.upsertProject(await this.api.updateProject(p.id, { branch_template: v }));
     });
   }
 

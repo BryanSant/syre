@@ -306,6 +306,21 @@ test.describe('Work context (desktop)', () => {
     await closeDialog(page);
   });
 
+  test("a project's branch template names the suggested branch (SYR-3XZER)", async ({ page }) => {
+    const env = loadEnv();
+    await hub(env, 'PATCH', `/api/projects/${fx.project.id}`, { branch_template: '{project}/{ref}' });
+    try {
+      await signIn(page, env, `/work/${fx.feature.sid}`);
+      await ticketPanel(page).getByTestId('ticket-work-on-it').click();
+      const d = dialog(page);
+      await expect(d).toBeVisible();
+      await expect(d.getByTestId('wc-branch')).toHaveValue(`${slug(fx.project.name)}/${fx.feature.sid}`);
+      await closeDialog(page);
+    } finally {
+      await hub(env, 'PATCH', `/api/projects/${fx.project.id}`, { branch_template: '' });
+    }
+  });
+
   test('palette New agent chat… on a ticket prefills it; the branch type follows the ticket kind', async ({ page }) => {
     const env = loadEnv();
     await signIn(page, env, `/work/${fx.bug.sid}`);

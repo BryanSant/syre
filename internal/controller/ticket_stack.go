@@ -96,7 +96,7 @@ func (h *Hub) resolveRepoStack(ctx context.Context, ticketID, repoID, repoName, 
 		if h.isTaskMergedByDelivery(ctx, latest) {
 			continue
 		}
-		branch := recordedTaskRepoBranch(latest, repoID, repoName, matchedBinding.TargetBranch, blk.SID)
+		branch := recordedTaskRepoBranch(latest, repoID, repoName, matchedBinding.TargetBranch, h.ticketBranch(ctx, blk))
 		if branch == "" || (baseBranch != "" && branch == baseBranch) {
 			continue
 		}
@@ -184,8 +184,9 @@ func (h *Hub) isTaskMergedByDelivery(ctx context.Context, t store.Task) bool {
 	return rv.DeliveryStatus == store.DeliveryStatusDelivered && rv.DeliveryMode != store.DeliveryModeKeepBranch
 }
 
-// recordedTaskRepoBranch extracts the branch recorded for repoName/repoID on task t.
-func recordedTaskRepoBranch(t store.Task, repoID, repoName, bindingTarget, ticketSID string) string {
+// recordedTaskRepoBranch extracts the branch recorded for repoName/repoID on task t;
+// fallback (the ticket's own branch, Hub.ticketBranch) when nothing is recorded.
+func recordedTaskRepoBranch(t store.Task, repoID, repoName, bindingTarget, fallback string) string {
 	for _, wt := range t.Worktrees {
 		if wt.RepoName == repoName && strings.TrimSpace(wt.Branch) != "" {
 			return strings.TrimSpace(wt.Branch)
@@ -197,10 +198,7 @@ func recordedTaskRepoBranch(t store.Task, repoID, repoName, bindingTarget, ticke
 	if b := strings.TrimSpace(bindingTarget); b != "" {
 		return b
 	}
-	if ticketSID != "" {
-		return "syre/" + ticketSID
-	}
-	return ""
+	return fallback
 }
 
 // formatStackedPacketLine renders one repo's stacked line for DispatchPacket,
