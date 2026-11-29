@@ -241,12 +241,14 @@ func (s *Setup) HubService() install.LogonService {
 		// conhost --headless discards the console: the hub writes its own log.
 		argv = append(argv, "--log-file", l.HubLogPath())
 	}
+	name, label := install.HubServiceNames()
 	def := install.LogonService{
-		Name:        "syre-hub",
-		Label:       "dev.syre.hub",
+		Name:        name,
+		Label:       label,
 		Description: "Syre hub",
 		Argv:        argv,
 		WorkDir:     l.HubDir,
+		Home:        l.ConfigDir,
 	}
 	if l.GOOS == "darwin" {
 		def.LogPath = l.HubLogPath()

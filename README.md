@@ -57,6 +57,21 @@ a desktop launcher or dock shortcut at `syre open`; run again, it brings Syre ba
 Its log is `~/.syre/logs/open.log`. A bare `syre` in a terminal runs `syre open`;
 `syre help` lists the commands.
 
+To stop it again, for example before installing a new build:
+
+```bash
+syre stop          # this home's hub
+syred stop         # this home's syred
+syre stop --all    # both, including a syred you started by hand with syred run
+```
+
+They work the same whether you started the hub and syred by hand or `syre setup`'s logon
+services run them: a service is stopped through launchd, systemd or Task Scheduler and
+stays installed, and the next `syre open` or `syre serve` (or your next login) starts it
+again. Only this home's processes are touched (`SYRE_HOME=/var/tmp/syre-dev syre stop`
+stops that dev hub and nothing else), never another user's; with nothing running they
+say "not running" and exit 0.
+
 Everything per-user lives in the **Syre home**, `~/.syre` (`%USERPROFILE%\.syre` on
 Windows): the hub's database, tokens file, secret key and `hub.yaml`, the CLI's
 credentials and `local-hub.yaml`, `syred.yaml` and syred's state, and the logs. Nothing

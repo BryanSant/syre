@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/syrehome"
@@ -59,6 +60,8 @@ type launcher struct {
 	// connectTimeout bounds the wait for a started daemon's worker.hello.
 	connectTimeout time.Duration
 	dryRun         bool
+	// stopped reports a `syred stop` of this machine's syred (nil: its stop marker).
+	stopped func() bool
 
 	mu       sync.Mutex
 	inFlight map[string]bool // worker id -> a start is running
@@ -92,6 +95,16 @@ func envTrue(v string) bool {
 		return true
 	}
 	return false
+}
+
+// localStopped reports whether this machine's syred was stopped by `syred stop` or
+// `syre stop --all` (the stop marker in its home), so the hub does not restart it.
+func (l *launcher) localStopped() bool {
+	if l.stopped != nil {
+		return l.stopped()
+	}
+	_, ok := running.ReadStopped(syrehome.SyredStateDir(l.syredHome), running.KindSyred)
+	return ok
 }
 
 // begin claims the right to start workerID; false if a start is already running.

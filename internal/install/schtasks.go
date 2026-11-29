@@ -58,7 +58,7 @@ const HeadlessHint = "For headless use (start with nobody signed in), run `syred
 
 // TaskName is the Task Scheduler task name of an instance (in the root folder, where a
 // standard user may create tasks).
-func TaskName(instance string) string { return `\` + unitBase(instance) }
+func TaskName(instance string) string { return `\` + unitBase(instance) + ServiceSuffix() }
 
 // TaskXMLParams are the inputs to RenderTaskXML.
 type TaskXMLParams struct {

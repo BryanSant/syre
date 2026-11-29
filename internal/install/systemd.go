@@ -13,7 +13,7 @@ import (
 type systemdBackend struct{}
 
 // SystemdUnit is the unit file name of an instance.
-func SystemdUnit(instance string) string { return unitBase(instance) + ".service" }
+func SystemdUnit(instance string) string { return unitBase(instance) + ServiceSuffix() + ".service" }
 
 func (systemdBackend) unitPath(in *Installer, instance string) string {
 	return filepath.Join(in.Env.UnitDir, SystemdUnit(instance))
@@ -60,7 +60,7 @@ func RenderUnit(description string, argv []string, env map[string]string, workDi
 
 func (s systemdBackend) render(in *Installer, spec Spec) (string, []byte, error) {
 	argv := append([]string{spec.Exe}, runArgs(in.ConfigPath(spec.Instance), spec.ExtraArgs, "")...)
-	env := map[string]string{}
+	env := serviceEnv(map[string]string{})
 	if in.Env.PATH != "" {
 		env["PATH"] = in.Env.PATH
 	}

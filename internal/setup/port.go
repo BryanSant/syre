@@ -123,34 +123,42 @@ func (s *Setup) holder(ctx context.Context, port int) PortHolder {
 
 // choosePort applies the rule at the top of this file.
 func (s *Setup) choosePort(ctx context.Context) (HubPort, error) {
-	if addr, ok := configListenAddr(s.Layout.HubConfigPath()); ok {
+	return ChooseHubPort(ctx, s.holder, s.Layout.HubConfigPath(), s.Opts.LAN)
+}
+
+// ChooseHubPort applies the rule at the top of this file to the hub config at
+// hubConfig: setup uses it, and so does `syre open` without a hub config (SYR-264ZE),
+// so a first `syre open` on a shared machine never adopts another user's hub. holder
+// says who listens on a port; lan picks ":<port>" over "127.0.0.1:<port>".
+func ChooseHubPort(ctx context.Context, holder func(context.Context, int) PortHolder, hubConfig string, lan bool) (HubPort, error) {
+	if addr, ok := configListenAddr(hubConfig); ok {
 		_, ps, err := net.SplitHostPort(addr)
 		port, perr := strconv.Atoi(ps)
 		if err != nil || perr != nil || port <= 0 || port > 65535 {
-			return HubPort{}, fmt.Errorf("%s: listen_addr %q has no valid port", s.Layout.HubConfigPath(), addr)
+			return HubPort{}, fmt.Errorf("%s: listen_addr %q has no valid port", hubConfig, addr)
 		}
-		return HubPort{Port: port, Pinned: true, ListenAddr: addr, Holder: s.holder(ctx, port)}, nil
+		return HubPort{Port: port, Pinned: true, ListenAddr: addr, Holder: holder(ctx, port)}, nil
 	}
-	first := s.holder(ctx, DefaultHubPort)
+	first := holder(ctx, DefaultHubPort)
 	if first == PortFree || first == PortOwnHub {
-		return HubPort{Port: DefaultHubPort, ListenAddr: s.listenAddrFor(DefaultHubPort), Holder: first}, nil
+		return HubPort{Port: DefaultHubPort, ListenAddr: listenAddrFor(DefaultHubPort, lan), Holder: first}, nil
 	}
 	for port := DefaultHubPort + 1; port < DefaultHubPort+hubPortTries; port++ {
-		if h := s.holder(ctx, port); h == PortFree {
+		if h := holder(ctx, port); h == PortFree {
 			return HubPort{
-				Port: port, ListenAddr: s.listenAddrFor(port), Holder: h,
+				Port: port, ListenAddr: listenAddrFor(port, lan), Holder: h,
 				Note: fmt.Sprintf("%d is used by %s", DefaultHubPort, first),
 			}, nil
 		}
 	}
 	return HubPort{}, fmt.Errorf("no free port for the hub in %d-%d (%d is used by %s); set listen_addr in %s",
-		DefaultHubPort, DefaultHubPort+hubPortTries-1, DefaultHubPort, first, s.Layout.HubConfigPath())
+		DefaultHubPort, DefaultHubPort+hubPortTries-1, DefaultHubPort, first, hubConfig)
 }
 
 // listenAddrFor is the listen address setup writes for port: loopback, or all
 // interfaces with --lan.
-func (s *Setup) listenAddrFor(port int) string {
-	if s.Opts.LAN {
+func listenAddrFor(port int, lan bool) string {
+	if lan {
 		return ":" + strconv.Itoa(port)
 	}
 	return "127.0.0.1:" + strconv.Itoa(port)

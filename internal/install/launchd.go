@@ -17,10 +17,11 @@ type launchdBackend struct{}
 
 // LaunchdLabel is the launchd label of an instance.
 func LaunchdLabel(instance string) string {
+	sfx := strings.Replace(ServiceSuffix(), "-", ".", 1)
 	if instance == "" {
-		return LaunchdLabelPrefix
+		return LaunchdLabelPrefix + sfx
 	}
-	return LaunchdLabelPrefix + "." + instance
+	return LaunchdLabelPrefix + "." + instance + sfx
 }
 
 func (launchdBackend) plistPath(in *Installer, instance string) string {
@@ -80,7 +81,7 @@ func RenderPlist(label string, argv []string, env map[string]string, workDir, lo
 
 func (l launchdBackend) render(in *Installer, spec Spec) (string, []byte, error) {
 	argv := append([]string{spec.Exe}, runArgs(in.ConfigPath(spec.Instance), spec.ExtraArgs, "")...)
-	env := map[string]string{}
+	env := serviceEnv(map[string]string{})
 	if in.Env.PATH != "" {
 		env["PATH"] = in.Env.PATH
 	}

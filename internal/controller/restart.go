@@ -225,6 +225,11 @@ func (s *Server) onAttachFailed(ctx context.Context, w store.Worker, transport s
 		msg = err.Error()
 	}
 	due, changed := s.hub.restarts.failed(w.ID, classifyAttach(transport, err), msg)
+	if due && w.Launch == store.LaunchLocal && s.launch.localStopped() {
+		// `syred stop` stopped this machine's syred on purpose (SYR-9K2MB): it stays down
+		// until `syre open`, Add machine or `syred install` starts it again.
+		due = false
+	}
 	if due && !s.hub.IsWorkerConnected(w.ID) {
 		switch serr := s.startWorker(ctx, w); {
 		case errors.Is(serr, errAlreadyStarting):

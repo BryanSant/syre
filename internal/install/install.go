@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/running"
 )
 
 // BaseName is the name of the default (unnamed) instance: the unit, task and service
@@ -237,6 +239,11 @@ func (in *Installer) install(ctx context.Context, b backend, spec Spec) error {
 		return err
 	}
 	in.printf("Wrote config %s (readable only by you)\n", in.ConfigPath(spec.Instance))
+	if !spec.NoStart {
+		// Installing starts syred again after `syred stop` (on Windows the stop marker
+		// would make the task's syred exit at once).
+		running.ClearStopped(in.Env.ConfigDir, running.KindSyred)
+	}
 	return b.install(ctx, in, spec)
 }
 

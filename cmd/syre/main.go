@@ -13,12 +13,14 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/spf13/cobra"
 )
@@ -83,6 +85,7 @@ func newRootCmd() *cobra.Command {
 		newOpenCmd(),
 		newSetupCmd(),
 		newUninstallCmd(),
+		newStopCmd(),
 	)
 	return rootCmd
 }
@@ -130,10 +133,26 @@ func newServeCmd() *cobra.Command {
 		Long: "Start the hub. Unless --no-auth is set it prints a one-time sign-in link (and a QR\n" +
 			"code in a terminal): open it in a browser or scan it with a phone to sign in. Run\n" +
 			"`syre pair` for another link at any time; signed-in browsers can add devices\n" +
-			"from Settings → Devices.",
+			"from Settings → Devices.\n\n" +
+			"After `syre stop` stopped the hub's logon service (syre setup), syre serve starts\n" +
+			"that service again instead of running the hub in this terminal. `syre stop` stops\n" +
+			"a hub started with syre serve.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var notes []string
 			note := func(s string) { notes = append(notes, s) }
+			var hp *hubProcess
+			if home, err := configDir(); err == nil {
+				var done bool
+				var hpNote string
+				hp, done, hpNote = startHubProcessRecord(cmd.Context(), home, cmd.OutOrStdout())
+				if done {
+					return nil
+				}
+				defer hp.cleanup()
+				if hpNote != "" {
+					note(hpNote)
+				}
+			}
 			configPath = absPath(configPath, "--config", note)
 			cfg, err := loadServeConfig(configPath)
 			if err != nil {
@@ -201,7 +220,14 @@ func newServeCmd() *cobra.Command {
 			// --headless; ending the task ends only conhost, so stop with it.
 			ctx, stopWithHost := install.StopWithHeadlessHost(ctx)
 			defer stopWithHost()
+			if hp != nil {
+				// Windows has no SIGTERM: `syre stop` asks with a file (running.StopRequested).
+				var stopReq context.CancelFunc
+				ctx, stopReq = running.StopRequested(ctx, hp.home, running.KindHub, time.Second)
+				defer stopReq()
+			}
 			return runServe(ctx, cfg, logger, func(addr net.Addr) {
+				hp.listening(addr.String())
 				// Let the syre CLI on this machine find the hub and its tokens file.
 				if cfg.NoAuth {
 					return

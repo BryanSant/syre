@@ -129,6 +129,46 @@ place. Run `syre setup` or `syred install` again to rewrite them with the new pa
 
 `syre open` starts a hub that isn't running with a plain `syre serve` in the Syre home,
 so it uses `hub.yaml` when there is one and otherwise listens on `127.0.0.1:8420` only.
+Without a `hub.yaml`, a hub already answering on that port counts as this user's only if
+it accepts this home's recovery key, the same test `syre setup` uses: on a shared machine
+where another user's hub holds 8420, `syre open` gives this user's hub the next free port
+(8421, ...) and records it in `hub.yaml` as `listen_addr`, instead of talking to the other
+user's hub.
+
+### Stopping the hub and syred
+
+`syre stop` stops the hub of the Syre home, `syred stop` its syred, and `syre stop --all`
+both, including syred instances of the home started by hand with `syred run`. Each
+`syre serve` and `syred run` writes `<home>/run/hub-<pid>.json` or `syred-<pid>.json`
+when it starts, with its pid, the process start time the OS reports and the logon
+service that runs it, and removes it when it exits. The stop commands act only on those
+records: a pid whose start time no longer matches belongs to another program now and is
+left alone (the record is removed), and another home's or another user's processes have
+no record in this home. A hub started by an older syre has no record; `syre stop` says
+so when this home's hub (it accepts the home's recovery key) still answers.
+
+A process started by hand is asked to shut down cleanly (SIGTERM; on Windows a stop
+request file, `<record>.stop`, that it watches), given 10 seconds, then killed. One run
+by a logon service is stopped through its manager, so its keep-alive does not start it
+again, and the service stays installed:
+
+| OS | Stop | Started again by |
+|---|---|---|
+| macOS | `launchctl bootout gui/<uid>/<label>` (the plist stays) | `syre open` / `syre serve` (`launchctl bootstrap`, or `kickstart`), or the next login |
+| Linux | `systemctl --user stop <unit>` | `syre open` / `syre serve` (`systemctl --user start`), or the next boot or login of the user manager |
+| Windows | `schtasks /End` plus a stop marker | `syre open` / `syre serve` (`schtasks /Run`), the next logon (S4U tasks: the next boot) |
+
+Stopping a service leaves `<home>/run/hub.stopped` or `syred.stopped`. `syre open` and a
+`syre serve` run by hand read it and start the hub's service again rather than a second
+hub beside it. The hub does not restart a stopped syred on its own; `syre open`, Add
+machine or `syred install` (which removes the marker) start it. On Windows the task's
+every-minute keep-alive trigger keeps firing: the process it starts exits at once while
+the marker is newer than its logon session (for a task in session 0, the boot), so the
+task stays stopped until the next logon or `syre open`.
+
+`SYRE_SERVICE_SUFFIX=<slug>` (tests only) appends `-<slug>` to the service names `syred
+install` and `syre setup` register (`dev.syre.hub.<slug>`, `syred-<slug>.service`,
+`\syred-<slug>`), so a test can install services next to a real install.
 
 Authentication is never silently off: `--no-auth` is for isolated local development and
 binds to `127.0.0.1` by default.
@@ -384,6 +424,7 @@ starts it now. It takes the same flags as `syred run`:
 syred join https://syre-hub.example-tailnet.ts.net ABCD-EFGH   # join + install
 syred install --controller wss://syre-hub.example-tailnet.ts.net/ws/worker   # reinstall
 syred status        # installed? running? linked to the hub? where are the config and logs?
+syred stop          # stop it for now; the service stays installed (see "Stopping the hub and syred")
 syred uninstall     # stop it and remove the unit/agent/task and its config
 ```
 

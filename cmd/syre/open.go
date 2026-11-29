@@ -5,15 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/setup"
 	"github.com/spf13/cobra"
 )
 
@@ -85,7 +90,11 @@ func newOpenCmd() *cobra.Command {
 		Long: "Start the hub on this machine if it isn't running, make sure this machine's syred\n" +
 			"is up, and open Syre in the installed app or the default browser, signed in.\n" +
 			"Nothing to copy: the browser gets a single-use sign-in link that only works on\n" +
-			"this machine and expires in a minute. Run it again to bring Syre back up front.",
+			"this machine and expires in a minute. Run it again to bring Syre back up front.\n\n" +
+			"After `syre stop` stopped the hub's logon service, syre open starts that service\n" +
+			"again. Without a hub.yaml, a hub on port 8420 that does not accept this home's\n" +
+			"recovery key (another user's) is left alone: this home's hub gets the next free\n" +
+			"port, recorded in hub.yaml.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runOpen(cmd.Context(), cmd.OutOrStdout(), o)
@@ -120,6 +129,20 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		hubConfig = ""
 	}
 	hubURL := setupHubURL(hubConfig)
+	if hubConfig == "" {
+		// No hub config: the default port, or where this home's hub last ran, may be
+		// held by another user's hub, which this user cannot sign in to (SYR-264ZE). Use
+		// setup's rule: that hub is this user's only if it accepts their recovery key;
+		// otherwise this user's hub moves to a free port, kept in hub.yaml.
+		moved, err := ensureOwnHubPort(ctx, dir, hubURL)
+		if err != nil {
+			return err
+		}
+		if moved.URL != "" {
+			logf("%s; this home's hub listens on %s instead, recorded in %s", moved.Why, moved.URL, setupHubConfig(dir))
+			hubConfig, hubURL = setupHubConfig(dir), moved.URL
+		}
+	}
 	if !hubHealthy(ctx, hubURL) {
 		// The hub always starts in the Syre home, never the caller's cwd (SYR-M11SV: a
 		// launch from a test's temp dir, or a stale local-hub.yaml, put the user's hub
@@ -132,15 +155,27 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		if err := os.MkdirAll(data, 0o700); err != nil {
 			return err
 		}
-		args := []string{"serve"}
-		logf("starting the hub in %s (log: %s)", data, filepath.Join(logs, "hub.log"))
-		if configHubURL(hubConfig) == "" {
-			logf("no listen_addr in %s, so the hub listens on %s, this machine only. "+
-				"For LAN access, run syre setup --lan, or set listen_addr (for example \":8420\") there",
-				setupHubConfig(dir), defaultOpenListen)
+		// `syre stop` stopped the hub's logon service: start that again rather than a
+		// second hub beside it.
+		started, err := restartStoppedHub(ctx, dir, logw)
+		if err != nil {
+			logf("%v; starting the hub directly", err)
 		}
-		if err := startHubProcess(data, args, filepath.Join(logs, "hub.log")); err != nil {
-			return fmt.Errorf("start the hub: %w", err)
+		if len(started) > 0 {
+			for _, s := range started {
+				logf("starting the hub's %s again (syre stop had stopped it)", s)
+			}
+		} else {
+			args := []string{"serve"}
+			logf("starting the hub in %s (log: %s)", data, filepath.Join(logs, "hub.log"))
+			if configHubURL(hubConfig) == "" {
+				logf("no listen_addr in %s, so the hub listens on %s, this machine only. "+
+					"For LAN access, run syre setup --lan, or set listen_addr (for example \":8420\") there",
+					setupHubConfig(dir), defaultOpenListen)
+			}
+			if err := startHubProcess(data, args, filepath.Join(logs, "hub.log")); err != nil {
+				return fmt.Errorf("start the hub: %w", err)
+			}
 		}
 		deadline := time.Now().Add(hubStartTimeout)
 		for {
@@ -176,6 +211,53 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		return fmt.Errorf("open the browser: %w (sign in at %s within a minute)", err, pc.URL)
 	}
 	return nil
+}
+
+// openPorts tells who holds a port, for `syre open` in the home dir (tests replace it).
+var openPorts = func(dir string) setup.Ports {
+	return systemPorts{tokensFiles: hubTokensFiles(setup.Layout{HubDir: dir, ConfigDir: dir})}
+}
+
+// movedHub is where `syre open` put this home's hub, and why ("" URL: not moved).
+type movedHub struct{ URL, Why string }
+
+// ensureOwnHubPort applies setup's port rule (setup.ChooseHubPort) when the home has no
+// hub config: a port held by a hub that does not accept this user's recovery key, or by
+// another program, is not this user's hub, so it picks the first free port from the
+// default and writes it to <home>/hub.yaml as listen_addr, where `syre serve`, the CLI
+// and later runs find it. A free port, or this user's own hub, changes nothing.
+func ensureOwnHubPort(ctx context.Context, dir, hubURL string) (movedHub, error) {
+	_, ps, err := net.SplitHostPort(strings.TrimPrefix(hubURL, "http://"))
+	port, perr := strconv.Atoi(ps)
+	if err != nil || perr != nil || port <= 0 {
+		return movedHub{}, nil
+	}
+	ports := openPorts(dir)
+	h := ports.Holder(ctx, port)
+	if h == setup.PortFree || h == setup.PortOwnHub {
+		return movedHub{}, nil
+	}
+	path := setupHubConfig(dir)
+	p, err := setup.ChooseHubPort(ctx, ports.Holder, path, false)
+	if err != nil {
+		return movedHub{}, err
+	}
+	if p.Port == port {
+		return movedHub{}, nil
+	}
+	content := "# Syre hub config written by `syre open`; edit freely. `syre setup` keeps it.\n" +
+		"# The hub's address: port " + strconv.Itoa(port) + " was held by " + h.String() + " when `syre open` first\n" +
+		"# ran, so this home's hub got the next free port. The CLI and `syre open` read it here.\n" +
+		"# 127.0.0.1 is this machine only: use \":<port>\" for the LAN.\n" +
+		"listen_addr: \"" + p.ListenAddr + "\"\n"
+	if err := install.WriteSecretFile(path, []byte(content)); err != nil {
+		return movedHub{}, err
+	}
+	why := fmt.Sprintf("%s is %s", hubURL, h)
+	if h == setup.PortOtherHub {
+		why += " (a hub that does not accept this home's recovery key: another user's)"
+	}
+	return movedHub{URL: p.URL(), Why: why}, nil
 }
 
 // hubHealthy reports whether a hub answers at hubURL.

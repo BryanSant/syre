@@ -18,8 +18,10 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker"
@@ -64,7 +66,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newHookEventCmd())
 	rootCmd.AddCommand(newDaemonMCPCmd())
 	rootCmd.AddCommand(newMCPBridgeCmd())
-	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd())
+	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd(), newStopCmd())
 	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd(), newReceiveCmd())
 	rootCmd.AddCommand(newElevatedChildCmd())
 	return rootCmd
@@ -236,6 +238,18 @@ machine credential.`,
 
 // runWorker runs the daemon with cfg until it stops.
 func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error {
+	home := syrehome.StateDir()
+	instance := ""
+	if host, herr := os.Hostname(); herr == nil {
+		instance = install.InstanceFor(cfg.Name, host)
+	}
+	svc := running.DetectService(func(m string) string { return install.ServiceNameOf(running.KindSyred, m, instance) })
+	if svc != nil {
+		// A Windows task's keep-alive after `syred stop`: exit quietly (every minute).
+		if stop, _ := running.SuppressedByStop(home, running.KindSyred); stop {
+			return nil
+		}
+	}
 	var logOut io.Writer = os.Stderr
 	if o.logFile != "" {
 		f, err := openLogFile(o.logFile)
@@ -277,7 +291,26 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error
 	daemon.SetAllowSandboxShell(sandboxShell)
 	daemon.SetVersion(version)
 
-	err = runDaemon(daemon.Run)
+	// Record the process in its home, so `syred stop` and `syre stop --all` find it
+	// (SYR-9K2MB), and stop when one asks (on Windows, with a stop request file).
+	running.ClearStopped(home, running.KindSyred)
+	if home != "" {
+		rec := running.Self(running.KindSyred, home, svc)
+		rec.Instance = instance
+		if remove, werr := running.Write(rec); werr == nil {
+			defer remove()
+		} else {
+			logger.Warn("could not record the syred process; syred stop will not find it", "err", werr)
+		}
+	}
+	err = runDaemon(func(ctx context.Context) error {
+		if home != "" {
+			var cancel context.CancelFunc
+			ctx, cancel = running.StopRequested(ctx, home, running.KindSyred, time.Second)
+			defer cancel()
+		}
+		return daemon.Run(ctx)
+	})
 	if err != nil && err != context.Canceled {
 		return err
 	}

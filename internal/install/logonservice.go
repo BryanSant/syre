@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/running"
 )
 
 // LogonService is a per-user logon service other than a syred instance: the hub that
@@ -31,6 +33,10 @@ type LogonService struct {
 	LogPath string
 	// NoLinger skips `loginctl enable-linger` on Linux.
 	NoLinger bool
+	// Home is the Syre home of the hub it runs: installing the service starts it, so it
+	// removes the hub's stop marker there (`syre stop`; on Windows the marker would make
+	// the task's hub exit at once).
+	Home string
 }
 
 // LogonServiceState is what LogonServiceStatus found.
@@ -66,7 +72,7 @@ func (in *Installer) LogonServiceDefinition(def LogonService) (string, []byte, e
 	if len(def.Argv) == 0 || !isAbsAnyOS(def.Argv[0]) {
 		return "", nil, fmt.Errorf("service %s: program path %q is not absolute", def.Name, firstOr(def.Argv))
 	}
-	env := map[string]string{}
+	env := serviceEnv(map[string]string{})
 	if in.Env.PATH != "" {
 		env["PATH"] = in.Env.PATH
 	}
@@ -170,6 +176,7 @@ func (in *Installer) InstallLogonService(ctx context.Context, def LogonService) 
 	if err != nil {
 		return err
 	}
+	running.ClearStopped(def.Home, running.KindHub)
 	switch in.serviceGOOS() {
 	case "linux":
 		sb := systemdBackend{}
