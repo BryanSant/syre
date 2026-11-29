@@ -763,7 +763,48 @@ func restoreTarball(ctx context.Context, dir, file string) (restored, removed in
 			removed++
 		}
 	}
-	return restored, removed, nil
+	return restored, removed, checkoutUnchanged(ctx, dir)
+}
+
+// checkoutUnchanged checks out again the tracked files the tar rewrote with the same
+// content. Their bytes are the sender's, which on a machine whose git converts line
+// endings (core.autocrlf, the Git for Windows default) differ from what its own
+// checkout wrote, so git would list every one of them as modified though none is.
+func checkoutUnchanged(ctx context.Context, dir string) error {
+	stat, err := mgitRaw(ctx, dir, "ls-files", "-z", "--modified")
+	if err != nil || stat == "" {
+		return err
+	}
+	changed, err := mgitRaw(ctx, dir, "diff", "--no-ext-diff", "--name-only", "-z")
+	if err != nil {
+		return err
+	}
+	real := map[string]bool{}
+	for _, n := range strings.Split(changed, "\x00") {
+		real[n] = true
+	}
+	var same []string
+	size := 0
+	flush := func() error {
+		if len(same) == 0 {
+			return nil
+		}
+		_, err := mgitRaw(ctx, dir, append([]string{"--literal-pathspecs", "checkout", "-q", "--"}, same...)...)
+		same, size = same[:0], 0
+		return err
+	}
+	for _, n := range strings.Split(stat, "\x00") {
+		if n == "" || real[n] {
+			continue
+		}
+		same = append(same, n)
+		if size += len(n) + 1; size > 16<<10 { // well under Windows' command line limit
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+	}
+	return flush()
 }
 
 // removeForWrite clears target so a file or link can be created there; a directory

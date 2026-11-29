@@ -137,6 +137,31 @@ func TestMigrateApplyRestoresTheWork(t *testing.T) {
 	}
 }
 
+// On a machine whose git writes CRLF on checkout (core.autocrlf=true, the Git for
+// Windows default), the files the move didn't change are not reported as modified,
+// and keep the line endings that machine's checkout gives them.
+func TestMigrateApplyKeepsTheReceiversLineEndings(t *testing.T) {
+	f := newMigrateFixture(t)
+	gitRun(t, f.checkoutB, "config", "core.autocrlf", "true")
+	res := migrateApply(context.Background(), f.stateB, nil, f.payload())
+	if !res.OK {
+		t.Fatalf("apply: %s", res.Error)
+	}
+	var paths []string
+	for _, u := range res.Uncommitted {
+		paths = append(paths, u.Path)
+	}
+	if !slices.Equal(paths, []string{"f.txt", "gone.txt", "new.txt"}) {
+		t.Fatalf("uncommitted %+v", res.Uncommitted)
+	}
+	if b, _ := os.ReadFile(filepath.Join(res.WorktreePath, "file.txt")); string(b) != "v1\r\n" {
+		t.Fatalf("file.txt %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(res.WorktreePath, "f.txt")); string(b) != "committed\nwip\n" {
+		t.Fatalf("f.txt %q", b) // changed work keeps the sender's bytes
+	}
+}
+
 func TestMigrateApplyNeverOverwritesADivergedBranch(t *testing.T) {
 	f := newMigrateFixture(t)
 	gitRun(t, f.checkoutB, "commit", "-q", "--allow-empty", "-m", "other")
