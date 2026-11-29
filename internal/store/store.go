@@ -597,6 +597,8 @@ type Store interface {
 	// ListAttempts returns attempts for ticketID when it is set, otherwise for taskID,
 	// ordered by attempt number. One of the two ids is required.
 	ListAttempts(ctx context.Context, ticketID, taskID string) ([]Attempt, error)
+	// GetAttempt returns one attempt by its id (ErrNotFound when there is none).
+	GetAttempt(ctx context.Context, id string) (Attempt, error)
 	// ListAttemptsEndedSince returns attempts on any ticket or task that ended at or
 	// after since, oldest end first.
 	ListAttemptsEndedSince(ctx context.Context, since time.Time) ([]Attempt, error)

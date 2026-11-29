@@ -315,6 +315,15 @@ func (s *SQLiteStore) ListAttempts(ctx context.Context, ticketID, taskID string)
 	return out, rows.Err()
 }
 
+// GetAttempt implements store.Store.
+func (s *SQLiteStore) GetAttempt(ctx context.Context, id string) (store.Attempt, error) {
+	a, err := scanAttempt(s.db.QueryRowContext(ctx, `SELECT `+attemptSelect+` FROM attempts WHERE id = ?`, strings.TrimSpace(id)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.Attempt{}, store.ErrNotFound
+	}
+	return a, err
+}
+
 // ListAttemptsEndedSince returns attempts that ended at or after since, oldest end
 // first (ended_at is fixed-width UTC text, so it compares as a string).
 func (s *SQLiteStore) ListAttemptsEndedSince(ctx context.Context, since time.Time) ([]store.Attempt, error) {

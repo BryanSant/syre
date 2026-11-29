@@ -132,6 +132,8 @@ func (h *Hub) attemptEnded(ctx context.Context, ticketID, taskID string, n int) 
 		return
 	}
 	h.refreshWorkProfile(ctx, key, class)
+	a.WorkKey, a.MachineClass = key, class
+	h.learnFromAttempt(ctx, *a, key, class)
 }
 
 // refreshWorkProfile recomputes one profile from its recent attempts.

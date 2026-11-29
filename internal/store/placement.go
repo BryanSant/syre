@@ -43,6 +43,24 @@ func (r PlacementRule) Active(now time.Time) bool {
 	return r.EndedAt == nil && (r.ExpiresAt == nil || now.Before(*r.ExpiresAt))
 }
 
+// LearnedEvidence is the evidence of a learned rule (SYR-KX2YR), stored as a JSON
+// object in PlacementRule.Evidence: a run of the work key failed with a classified
+// failure on the source machine, was migrated, and succeeded on the target. Summary
+// says it in one line.
+type LearnedEvidence struct {
+	Summary            string `json:"summary"`
+	WorkKey            string `json:"work_key"`
+	FailureCategory    string `json:"failure_category"`
+	FailedAttemptID    string `json:"failed_attempt_id"`
+	SucceededAttemptID string `json:"succeeded_attempt_id"`
+	SourceMachine      string `json:"source_machine"`
+	SourceClass        string `json:"source_class,omitempty"`
+	TargetMachine      string `json:"target_machine"`
+	TargetClass        string `json:"target_class,omitempty"`
+	// ReviewBy is when the rule lapses unless it is learned again (its ExpiresAt).
+	ReviewBy time.Time `json:"review_by,omitzero"`
+}
+
 // PlacementLogEntry is one placement decision.
 type PlacementLogEntry struct {
 	ID       int64     `json:"id"`

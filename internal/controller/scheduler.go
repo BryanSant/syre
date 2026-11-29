@@ -115,9 +115,45 @@ func ruleTargets(r store.PlacementRule, w store.Worker, class func(store.Worker)
 	case store.RuleTargetMachine:
 		return strings.EqualFold(w.ID, t) || strings.EqualFold(w.SID, t) || strings.EqualFold(w.Name, t)
 	case store.RuleTargetClass:
-		return class != nil && t != "" && strings.HasPrefix(class(w), t)
+		return class != nil && classMatches(class(w), t)
 	}
 	return false
+}
+
+// classMatches reports whether machine class c (os/arch/RAM tier[/isolation]) is in
+// class target t: a prefix of it, or, when t ends in "+" after a RAM tier such as
+// linux/amd64/64g+, the same os/arch with that tier or a larger one (SYR-KX2YR).
+func classMatches(c, t string) bool {
+	if t == "" {
+		return false
+	}
+	base, atLeast := strings.CutSuffix(t, "+")
+	if !atLeast {
+		return strings.HasPrefix(c, t)
+	}
+	want, cs := strings.Split(base, "/"), strings.Split(c, "/")
+	if len(cs) < len(want) {
+		return false
+	}
+	last := len(want) - 1
+	for i := range last {
+		if cs[i] != want[i] {
+			return false
+		}
+	}
+	need, ok1 := ramTierGB(want[last])
+	have, ok2 := ramTierGB(cs[last])
+	return ok1 && ok2 && have >= need
+}
+
+// ramTierGB parses a class's RAM tier segment ("64g").
+func ramTierGB(seg string) (int, bool) {
+	n, ok := strings.CutSuffix(seg, "g")
+	if !ok {
+		return 0, false
+	}
+	v, err := strconv.Atoi(n)
+	return v, err == nil && v > 0
 }
 
 // placementWork is the scorer's view of work expected to peak at peakMB (0: no profile
