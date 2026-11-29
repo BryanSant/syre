@@ -178,6 +178,8 @@ type step struct {
 	onChange string
 	// removeOnly: only uninstall acts on it (a part an earlier setup made optionally).
 	removeOnly bool
+	// quiet: not reported while ok (a leftover that is already gone).
+	quiet bool
 	// always: set up even when its part is not (the hub's config, which `syre open`
 	// runs a hub with under --no-service too).
 	always bool
@@ -259,7 +261,9 @@ func yamlQuote(v string) string {
 func (s *Setup) plan() []*step {
 	var steps []*step
 	l := s.Layout
-	if !s.Bin.Managed {
+	if s.Bin.Managed {
+		steps = append(steps, s.packageSteps()...)
+	} else {
 		steps = append(steps,
 			s.copyStep(s.Bin.FromSyre, s.Bin.Syre),
 			s.copyStep(s.Bin.FromSyred, s.Bin.Syred),
@@ -576,6 +580,7 @@ func (s *Setup) Run(ctx context.Context) error {
 	if _, err := s.hubPort(ctx); err != nil && !s.Opts.DryRun {
 		return err // a hub that cannot bind is no setup
 	}
+	s.packageLine(false)
 	s.portLine(ctx, false)
 	var warnings []string
 	for _, st := range s.plan() {
@@ -594,7 +599,9 @@ func (s *Setup) Run(ctx context.Context) error {
 		if state == Warn {
 			warnings = append(warnings, fmt.Sprintf("%s: %s", st.target, detail))
 		}
-		s.report(st, state, detail)
+		if !(st.quiet && state == OK) {
+			s.report(st, state, detail)
+		}
 		if state == OK || state == Warn {
 			continue
 		}
@@ -649,6 +656,7 @@ func (s *Setup) report(st *step, state State, detail string) {
 func (s *Setup) Status(ctx context.Context) error {
 	s.changed = map[string]bool{}
 	s.port = nil
+	s.packageLine(true)
 	s.portLine(ctx, true)
 	for _, st := range s.plan() {
 		if st.onChange != "" || st.removeOnly {
@@ -657,6 +665,9 @@ func (s *Setup) Status(ctx context.Context) error {
 		state, detail := OK, ""
 		if st.check != nil {
 			state, detail = st.check(ctx)
+		}
+		if st.quiet && state == OK {
+			continue
 		}
 		line := fmt.Sprintf("%-9s %-8s %-8s %s", st.part, state, st.kind, st.target)
 		if detail != "" {
@@ -757,6 +768,14 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 		}
 	} else if !s.Opts.DryRun {
 		s.printf("Kept the hub's data in %s and the config in %s (`syre uninstall --purge` removes them).\n", s.Layout.HubDir, s.Layout.ConfigDir)
+	}
+	if s.Bin.Managed && !s.Opts.DryRun {
+		pkg := s.Bin.Package
+		msg := fmt.Sprintf("%s installed syre and syred, so they stay", pkg.Manager)
+		if pkg.Remove != "" {
+			msg += "; remove them with: " + pkg.Remove
+		}
+		s.printf("%s.\n", msg)
 	}
 	if !s.Opts.DryRun && s.Hub.Healthy(ctx) {
 		s.printf("A hub is still running (started by `syre open` or by hand); stop it to finish.\n")

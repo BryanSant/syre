@@ -49,7 +49,25 @@ func (s *Setup) afterLauncherRemoved(ctx context.Context) {
 func (s *Setup) pathStep() *step {
 	dir := s.Layout.BinDir
 	if s.Bin.Managed {
+		// The package manager puts its stable path on PATH (or the user did): setup
+		// only says when it is not, and leaves PATH alone (uninstall must not take
+		// WinGet\Links off it).
 		dir = filepath.Dir(s.Bin.Syre)
+		return &step{
+			part: PartPath, kind: "path", target: dir,
+			check: func(context.Context) (State, string) {
+				path := s.PATH
+				if s.Layout.GOOS == "windows" && s.Registry != nil {
+					if p, err := s.Registry.UserPath(); err == nil {
+						path += ";" + p
+					}
+				}
+				if onPath(s.Layout.GOOS, path, dir) {
+					return OK, ""
+				}
+				return Warn, "not on your PATH; " + s.Bin.Package.Manager + " normally puts it there (open a new terminal)"
+			},
+		}
 	}
 	if s.Layout.GOOS == "windows" {
 		return &step{
@@ -147,7 +165,38 @@ X-Syre-Generated=syre setup
 `)
 }
 
+// PackageDesktopEntry is the system-wide syre.desktop the .deb, .rpm and Arch packages
+// install (deploy/packaging/syre.desktop, kept equal by a test): setup's entry for
+// /usr/bin/syre, without the marker that says setup wrote it.
+func PackageDesktopEntry() []byte {
+	return bytes.Replace(DesktopEntry("/usr/bin/syre"), []byte("X-Syre-Generated=syre setup\n"), nil, 1)
+}
+
+// iconPaths are the user's hicolor icons the Linux launcher installs.
+func (s *Setup) iconPaths() []string {
+	var paths []string
+	for _, px := range iconSizes {
+		paths = append(paths, filepath.Join(s.iconTheme(), fmt.Sprintf("%dx%d", px, px), "apps", "syre.png"))
+	}
+	return append(paths, filepath.Join(s.iconTheme(), "scalable", "apps", "syre.svg"))
+}
+
 func (s *Setup) linuxLauncher() []*step {
+	if desktop := s.Bin.Package.DesktopFile; s.Bin.Managed && desktop != "" {
+		// The package ships the launcher and icons system-wide. A second, per-user
+		// syre.desktop would shadow it, so one an earlier setup made goes.
+		why := "the package's " + desktop + " replaces it"
+		var steps []*step
+		for _, p := range s.iconPaths() {
+			steps = append(steps, s.supersededStep(PartLauncher, p, "", why, false))
+		}
+		steps = append(steps,
+			s.supersededStep(PartLauncher, s.DesktopEntryPath(), "", why, false),
+			s.commandStep(PartLauncher, "update-desktop-database", s.applicationsDir()),
+			s.commandStep(PartLauncher, "gtk-update-icon-cache", "-f", "-t", s.iconTheme()),
+		)
+		return steps
+	}
 	var steps []*step
 	for _, px := range iconSizes {
 		px := px
@@ -427,6 +476,25 @@ func (s *Setup) windowsLauncher() []*step {
 			return OK, ""
 		}
 		steps = append(steps, desk)
+	}
+	if s.Bin.Managed {
+		// The package manager lists Syre in Apps & features itself (winget portable
+		// installs do), so an entry an earlier setup made goes.
+		reg := s.registryStep(UninstallKey, s.UninstallEntry)
+		reg.quiet = true
+		reg.check = func(context.Context) (State, string) {
+			if s.Registry == nil {
+				return OK, ""
+			}
+			if _, ok, err := s.Registry.Values(UninstallKey); err != nil || !ok {
+				return OK, ""
+			}
+			return Outdated, "remove: " + s.Bin.Package.Manager + " lists Syre in Apps & features"
+		}
+		reg.apply = reg.remove
+		reg.remove = nil
+		reg.preview = nil
+		return append(steps, reg)
 	}
 	steps = append(steps, s.registryStep(UninstallKey, s.UninstallEntry))
 	return steps

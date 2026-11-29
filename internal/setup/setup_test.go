@@ -582,7 +582,7 @@ func TestManagedInstallCopiesNothing(t *testing.T) {
 	f.s.Bin = Binaries{Syre: "/opt/syre/bin/syre", Syred: "/opt/syre/bin/syred", Managed: true}
 	f.s.Opts.DryRun = true
 	out := f.run(t)
-	if strings.Contains(out, "binaries") {
+	if strings.Contains(out, "binaries  file") || strings.Contains(out, "copy of") {
 		t.Errorf("managed install copies binaries:\n%s", out)
 	}
 	contains(t, out, "Exec=/opt/syre/bin/syre open", `ExecStart="/opt/syre/bin/syre" "serve"`)

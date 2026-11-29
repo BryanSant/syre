@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/elevate"
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/pkgmgr"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -536,6 +537,9 @@ func installedRunConfig(data []byte) (config.WorkerConfig, error) {
 
 // installExecutable is the absolute, symlink-resolved path of this syred binary,
 // which the definition will run. A binary from `go run` or a temp dir would vanish.
+// A package manager's versioned copy (Homebrew Cellar, mise installs, winget
+// Packages) is replaced by its stable path ($(brew --prefix)/bin, the mise shim, the
+// winget alias), so the service survives the next upgrade.
 func installExecutable() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -548,6 +552,7 @@ func installExecutable() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	exe = pkgmgr.StableSyred(pkgmgr.SystemEnv(), exe)
 	if strings.Contains(exe, "go-build") {
 		return "", fmt.Errorf("%s looks like a `go run` build that will be deleted; build or install syred first (go build ./cmd/syred) and run install from that binary", exe)
 	}

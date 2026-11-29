@@ -1,11 +1,16 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/BryanSant/syre/internal/pkgmgr"
 )
 
 // Layout is where setup puts things for one user on one OS. DefaultLayout fills it for
@@ -109,12 +114,11 @@ func DefaultLayout(goos, configDir string) (Layout, error) {
 // Binaries says which syre and syred the services and the launcher run, and whether
 // setup copies them there.
 //
-// The default (a downloaded archive, `make build`, or a later install.sh) copies the
-// running syre and the syred beside it into Layout.BinDir. A package manager install
-// (Homebrew, winget, mise, .deb/.rpm: later tickets) is Managed instead: the package
+// The default (a downloaded archive, `make build`, install.sh) copies the running syre
+// and the syred beside it into Layout.BinDir. A package manager install (Homebrew,
+// mise, winget, .deb/.rpm/Arch: internal/pkgmgr) is Managed instead: the package
 // manager owns the files and keeps them at a stable path across upgrades, so setup
 // neither copies nor removes them and points services and the launcher at that path.
-// Detecting such an install belongs in DetectManaged.
 type Binaries struct {
 	// Syre and Syred are the paths services and launchers run.
 	Syre, Syred string
@@ -122,13 +126,32 @@ type Binaries struct {
 	Managed bool
 	// FromSyre and FromSyred are the files copied to Syre and Syred (not Managed).
 	FromSyre, FromSyred string
+	// Package is the package manager's install (Managed only).
+	Package pkgmgr.Install
 }
 
-// DetectManaged reports a package-manager install of self and its stable paths. No
-// package manager is recognized yet: install.sh, Homebrew, winget, mise and native
-// packages (SYR-V6SGC, SYR-8JGT1, SYR-73XXN, SYR-W6RDS, SYR-B63CR) will teach it theirs,
-// e.g. a Homebrew Cellar path resolves to $(brew --prefix)/bin/syre.
-var DetectManaged = func(l Layout, self string) (Binaries, bool) { return Binaries{}, false }
+// DetectManaged reports a package-manager install of self (symlinks resolved) and its
+// stable paths. Tests replace it.
+var DetectManaged = func(l Layout, self string) (Binaries, bool) {
+	e := pkgmgr.SystemEnv()
+	e.GOOS, e.Home = l.GOOS, l.Home
+	e.LookPath = exec.LookPath
+	e.Run = func(name string, args ...string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return exec.CommandContext(ctx, name, args...).Run()
+	}
+	return FromPackage(e, self)
+}
+
+// FromPackage is DetectManaged for the package managers e describes.
+func FromPackage(e pkgmgr.Env, self string) (Binaries, bool) {
+	in, ok := pkgmgr.Detect(e, self)
+	if !ok {
+		return Binaries{}, false
+	}
+	return Binaries{Syre: in.Syre, Syred: in.Syred, Managed: true, Package: in}, true
+}
 
 // ResolveBinaries decides where the binaries come from and go for self, the running
 // syre.

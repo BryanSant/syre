@@ -33,7 +33,12 @@ func newSetupCmd() *cobra.Command {
 
   1. Copy syre and syred to a stable per-user place: ~/.local/bin (Linux),
      ~/Applications/Syre.app/Contents/MacOS (macOS), %LOCALAPPDATA%\Programs\Syre
-     (Windows, added to your Path).
+     (Windows, added to your Path). A syre that Homebrew, mise, winget or a .deb,
+     .rpm or Arch package installed stays where it is: the services and the
+     launcher run the package manager's stable path ($(brew --prefix)/bin, the
+     mise shims, WinGet\Links, /usr/bin), and a package's own .desktop file is
+     the launcher. Run setup again after upgrading the package to restart the
+     hub and syred on the new version.
   2. Create the hub's data directory and config (readable only by you) and start the
      hub at logon: a systemd user unit, a LaunchAgent or a logon Scheduled Task.
      The hub gets port 8420, or the next free one when another user's hub (or
