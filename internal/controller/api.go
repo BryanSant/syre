@@ -3,7 +3,9 @@ package controller
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -443,11 +445,20 @@ func (s *Server) requireBrowserAuth(next http.HandlerFunc) http.Handler {
 	})
 }
 
+// hubInstance is new each time the hub process starts: the desktop app reloads its page
+// when it reconnects to another instance (a restart, an upgrade).
+var hubInstance = func() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}()
+
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  "ok",
-		"version": s.version,
-		"time":    time.Now().UTC().Format(time.RFC3339),
+		"status":   "ok",
+		"version":  s.version,
+		"instance": hubInstance,
+		"time":     time.Now().UTC().Format(time.RFC3339),
 	})
 }
 

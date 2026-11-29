@@ -47,6 +47,9 @@ import { AuthService } from './auth.service';
 import { HubNotification, NotificationService } from './notification.service';
 
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
+
+/** Dispatched on window when the socket opens again after it was connected. */
+export const RECONNECTED_EVENT = 'syre:reconnected';
 type PtyListener = (ev: PtyFrameEvent) => void;
 
 /** After this many consecutive failed handshakes, re-check the session via /api/auth/me. */
@@ -196,6 +199,8 @@ export class SyreSocketService {
         for (const id of this.chatWatchers.keys()) void this.agentChat.catchUp(id);
         void this.controlStore.load();
         void this.questionsStore.load();
+        // The hub may be another instance now (restarted, upgraded): AppUpdateService checks.
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event(RECONNECTED_EVENT));
       }
       this.reportPresence();
       // A new socket starts with no subscriptions: re-subscribe the active chat session.

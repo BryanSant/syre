@@ -160,6 +160,28 @@ describe('ChatComposerComponent', () => {
     return { fixture, el, host: fixture.componentInstance, render, $ };
   }
 
+  it('keeps an unsent draft across a page reload (the desktop app reloads when the hub restarts)', async () => {
+    sessionStorage.clear();
+    const first = await setup();
+    const ta = first.$('textarea') as HTMLTextAreaElement;
+    ta.value = 'half a thought';
+    ta.dispatchEvent(new Event('input'));
+    await first.render();
+    first.fixture.destroy();
+    // A new page: the composer comes back with the text.
+    const again = await setup();
+    await again.render();
+    await new Promise((r) => setTimeout(r));
+    expect((again.$('textarea') as HTMLTextAreaElement).value).toBe('half a thought');
+    // Sent (cleared): nothing comes back.
+    again.fixture.debugElement.children[0].componentInstance.clear();
+    again.fixture.destroy();
+    const third = await setup();
+    await third.render();
+    expect((third.$('textarea') as HTMLTextAreaElement).value).toBe('');
+    sessionStorage.clear();
+  });
+
   it('lays out the prompt, control row and context bar with no hard-coded models', async () => {
     const { el, $ } = await setup();
     expect(($('textarea') as HTMLTextAreaElement).placeholder).toBe('Ask anything, @ to mention files, / for commands');

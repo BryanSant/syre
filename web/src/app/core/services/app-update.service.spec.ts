@@ -5,6 +5,7 @@ import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppUpdateService } from './app-update.service';
 import { HostService } from './host.service';
+import { RECONNECTED_EVENT } from './syre-socket.service';
 
 describe('AppUpdateService', () => {
   let versionUpdates: Subject<VersionEvent>;
@@ -64,7 +65,7 @@ describe('AppUpdateService', () => {
     expect(sw.checkForUpdate).not.toHaveBeenCalled();
   });
 
-  it('in the desktop app, offers a reload when the hub serves another version (SYR-MAZXQ)', async () => {
+  it('in the desktop app, reloads itself when it reconnects to another hub instance or version', async () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -72,22 +73,34 @@ describe('AppUpdateService', () => {
         { provide: HostService, useValue: { isDesktopApp: true } },
       ],
     });
-    let version = '1.0.0';
-    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ version }) }));
+    sessionStorage.clear();
+    let health = { version: '1.0.0', instance: 'a' };
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => health }));
     vi.stubGlobal('fetch', fetchMock);
     try {
       const svc = TestBed.inject(AppUpdateService);
+      const reloads = vi.fn();
+      svc.reloadPage = reloads;
       svc.start(destroyRef);
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      document.dispatchEvent(new Event('visibilitychange'));
+      // A reconnect to the same instance: nothing.
+      window.dispatchEvent(new Event(RECONNECTED_EVENT));
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(reloads).not.toHaveBeenCalled();
+      // The hub restarted (same version): a hard reload, no prompt.
+      health = { version: '1.0.0', instance: 'b' };
+      window.dispatchEvent(new Event(RECONNECTED_EVENT));
+      await vi.waitFor(() => expect(reloads).toHaveBeenCalledTimes(1));
       expect(svc.updateReady()).toBe(false);
-      version = '1.1.0';
+      // Again within a minute (a hub that keeps restarting): the prompt, not a loop.
+      health = { version: '1.1.0', instance: 'c' };
       document.dispatchEvent(new Event('visibilitychange'));
       await vi.waitFor(() => expect(svc.updateReady()).toBe(true));
+      expect(reloads).toHaveBeenCalledTimes(1);
       expect(sw.checkForUpdate).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
+      sessionStorage.clear();
     }
   });
 });

@@ -34,6 +34,9 @@ func SPAHandler() http.Handler {
 			cleanPath = "index.html"
 		}
 
+		if cleanPath == "index.html" {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		if f, err := sub.Open(cleanPath); err == nil {
 			stat, statErr := f.Stat()
 			_ = f.Close()
@@ -46,7 +49,9 @@ func SPAHandler() http.Handler {
 			}
 		}
 
-		// Fallback to index.html for Angular client-side routes.
+		// Fallback to index.html for Angular client-side routes. It names the current
+		// build's hashed bundles, so it is never cached: a reload gets the new UI.
+		w.Header().Set("Cache-Control", "no-cache")
 		if gz.serve(w, r, "index.html") {
 			return
 		}

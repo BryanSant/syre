@@ -1,6 +1,8 @@
 import { ALL_MACHINES, MachineTarget } from '../../../shared/machines/machine-target';
 import {
   ChangeDetectionStrategy,
+  effect,
+  untracked,
   Component,
   DestroyRef,
   ElementRef,
@@ -334,6 +336,16 @@ export class ChatComposerComponent {
   );
 
   constructor() {
+    // A draft kept across a page reload (the desktop app reloads itself when the hub
+    // restarts): restored once, when the composer knows its chat.
+    effect(() => {
+      const id = this.sessionId();
+      untracked(() => {
+        if (this.draft()) return;
+        const kept = loadDraft(id);
+        if (kept) queueMicrotask(() => this.setDraftText(kept));
+      });
+    });
     inject(DestroyRef).onDestroy(() => this.recognition?.abort());
   }
 
@@ -462,6 +474,7 @@ export class ChatComposerComponent {
   onInput(ev: Event): void {
     const el = ev.target as HTMLTextAreaElement;
     this.draft.set(el.value);
+    saveDraft(this.sessionId(), el.value);
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
   }
@@ -489,6 +502,7 @@ export class ChatComposerComponent {
   /** Called by the parent once the message was actually handed to the hub. */
   clear(): void {
     this.draft.set('');
+    saveDraft(this.sessionId(), '');
     this.attachments.set([]);
     this.uploadError.set('');
     const el = this.textarea()?.nativeElement;
@@ -544,5 +558,27 @@ export class ChatComposerComponent {
     if (size < 1024) return `${size}B`;
     if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)}KB`;
     return `${(size / (1024 * 1024)).toFixed(1)}MB`;
+  }
+}
+
+/** Where a chat's unsent text is kept across a reload (this window only). */
+function draftKey(sessionId: string): string {
+  return `syre.draft.${sessionId || 'new'}`;
+}
+
+function saveDraft(sessionId: string, text: string): void {
+  try {
+    if (text) sessionStorage.setItem(draftKey(sessionId), text);
+    else sessionStorage.removeItem(draftKey(sessionId));
+  } catch {
+    // storage unavailable: the draft lives in memory only
+  }
+}
+
+function loadDraft(sessionId: string): string {
+  try {
+    return sessionStorage.getItem(draftKey(sessionId)) ?? '';
+  } catch {
+    return '';
   }
 }
