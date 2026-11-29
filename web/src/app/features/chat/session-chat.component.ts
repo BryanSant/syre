@@ -7,6 +7,8 @@ import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { CommanderStore } from '../../core/state/commander.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ElicitationAnswer } from './transcript/elicitation-card.component';
+import { ActivityStore } from '../../core/state/activity.store';
+import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
 import { ChatTranscriptComponent } from './transcript/chat-transcript.component';
 
 /**
@@ -17,7 +19,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
   selector: 'sy-session-chat',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatTranscriptComponent, IconComponent],
+  imports: [BackgroundJobsComponent, ChatTranscriptComponent, IconComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     @if (session(); as s) {
@@ -41,6 +43,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         (stop)="agentChat.cancel(s.id)"
       />
       <form class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()" (submit)="$event.preventDefault(); send()">
+        <sy-background-jobs class="mx-auto" [class.max-w-3xl]="!compact()" [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
         <div class="mx-auto flex items-end gap-2 rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] px-3 py-2 shadow-[var(--sy-shadow-composer)]" [class.max-w-3xl]="!compact()">
           <label class="sy-sr-only" [attr.for]="inputId">Reply to {{ s.title || 'this agent' }}</label>
           <textarea
@@ -82,6 +85,7 @@ export class SessionChatComponent {
   private readonly orch = inject(CommanderStore);
   private readonly accounts = inject(AgentAccountsStore);
   private readonly socket = inject(SyreSocketService);
+  private readonly activityStore = inject(ActivityStore);
   private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
 
   private static seq = 0;
@@ -90,6 +94,7 @@ export class SessionChatComponent {
 
   readonly session = computed(() => this.orch.sessions().find((s) => s.id === this.chatId()) ?? null);
   readonly transcript = computed(() => this.agentChat.transcript(this.chatId()));
+  readonly activity = computed(() => this.activityStore.forChat(this.chatId()));
   readonly busy = computed(() => ['working', 'starting'].includes(this.transcript().status));
   readonly blocked = computed(() => this.transcript().status === 'suspended');
   readonly placeholder = computed(() =>

@@ -5,6 +5,7 @@ import { ChatSession } from '../../core/models/syre.models';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
+import { ActivityStore } from '../../core/state/activity.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
 import { FleetStore } from '../../core/state/fleet.store';
@@ -18,6 +19,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
 import { causeLine } from '../../core/models/control.models';
 import { SessionControlsComponent } from '../control/session-controls.component';
 import { KeepToggleComponent } from '../control/keep-toggle.component';
+import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
 import { ChatComposerComponent, ComposerSubmit } from './composer/chat-composer.component';
 import { ComposerSelection, emptySelection, normalizeSelection, pickDefaultAccount } from './composer/composer-logic';
 import { legacyItems } from './legacy-adapter';
@@ -64,6 +66,7 @@ export function chatTitleFrom(text: string): string {
     StatusPillComponent,
     ChatTranscriptComponent,
     ChatComposerComponent,
+    BackgroundJobsComponent,
     SessionControlsComponent,
     KeepToggleComponent,
   ],
@@ -263,6 +266,9 @@ export function chatTitleFrom(text: string): string {
       <!-- Composer -->
       <div class="px-3 sm:px-4 pb-3 pt-2 shrink-0">
         <div class="max-w-3xl mx-auto">
+          @if (active(); as a) {
+            <sy-background-jobs [activity]="activityStore.forChat(a.id)" sessionKind="chat" [sessionId]="a.id" />
+          }
           <sy-chat-composer
             [accounts]="composerAccounts()"
             [(selection)]="selection"
@@ -293,6 +299,7 @@ export class ChatViewComponent implements OnInit {
   readonly openNewTerminal = output<EntryContext>();
 
   readonly orch = inject(CommanderStore);
+  readonly activityStore = inject(ActivityStore);
   readonly agentChat = inject(AgentChatStore);
   readonly accounts = inject(AgentAccountsStore);
   private readonly fleet = inject(FleetStore);

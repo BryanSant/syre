@@ -1,0 +1,402 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { SessionActivity } from '../../../core/models/activity.models';
+import { ApiClientService } from '../../../core/services/api-client.service';
+import { askAvailability } from '../../../modes/fleet/fleet-logic';
+import { IconComponent } from '../../../shared/icon.component';
+import { spinnerStateOf } from '../../../shared/spinner-logic';
+import { TooltipDirective } from '../../../shared/tooltip.directive';
+import { JobRow, elapsedText, jobRows, jobsSummary, mergeJobs, visibleJobs } from './background-jobs-logic';
+
+/**
+ * The background-jobs dock (SYR-SWDVX): the shells and sub-agents a session runs beside
+ * its main loop, as rows just above the composer. A row shows what it is, a moving
+ * indicator while it runs, its state in words and how long it has run; it expands to the
+ * details and, for a shell, Ask to stop and Kill. A finished job shows so for a few
+ * seconds, then leaves. Nothing renders while nothing runs.
+ */
+@Component({
+  selector: 'sy-background-jobs',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent, TooltipDirective],
+  host: { class: 'block' },
+  template: `
+    @if (rows().length) {
+      <section class="sy-jobs" [attr.aria-label]="'Running in the background: ' + summary()" data-testid="background-jobs">
+        <ul class="m-0 p-0 list-none">
+          @for (r of view().shown; track r.key) {
+            <li class="sy-job" [attr.data-kind]="r.kind" [attr.data-state]="r.state" data-testid="background-job" [attr.data-key]="r.key">
+              <button type="button" class="sy-job-head" [attr.aria-expanded]="open() === r.key" [attr.aria-controls]="detailId(r)" (click)="toggle(r.key)">
+                <span class="sy-job-ind" [attr.data-state]="r.state" aria-hidden="true">
+                  @if (r.state === 'ended') {
+                    <app-icon name="check" [size]="9" />
+                  }
+                </span>
+                <app-icon class="sy-job-icon" [name]="r.kind === 'shell' ? 'shell' : 'sparkle'" [size]="12" />
+                <span class="sy-sr-only">{{ r.kind === 'shell' ? 'Shell' : 'Sub-agent' }}:</span>
+                <span class="sy-job-title" [class.sy-job-grow]="!r.line">{{ r.title }}</span>
+                @if (r.line) {
+                  <span class="sy-job-line">{{ r.line }}</span>
+                }
+                <span class="sy-job-word" data-testid="background-job-state">{{ r.word }}</span>
+                <span class="sy-job-age" [attr.aria-label]="'for ' + age(r)">{{ age(r) }}</span>
+                <app-icon class="sy-job-chev" name="chevron-right" [size]="11" />
+              </button>
+              @if (open() === r.key) {
+                <div class="sy-job-detail" [id]="detailId(r)" data-testid="background-job-detail">
+                  @if (r.shell; as sh) {
+                    <pre class="sy-job-cmd">{{ sh.command }}</pre>
+                    <dl class="sy-job-facts">
+                      @if (sh.summary && sh.summary !== sh.command) {
+                        <dt>Doing</dt>
+                        <dd>{{ sh.summary }}</dd>
+                      }
+                      <dt>State</dt>
+                      <dd>{{ r.word }}{{ r.state === 'busy' ? ' for ' + since(sh.since) : '' }}</dd>
+                      <dt>Started</dt>
+                      <dd>{{ clockTime(r.startedAt) }} ({{ age(r) }} ago)</dd>
+                      <dt>Process</dt>
+                      <dd>pid {{ sh.pid }}{{ sh.dangling ? ', still running after the session ended' : '' }}</dd>
+                    </dl>
+                    @if (r.state !== 'ended' && sessionId()) {
+                      <div class="flex flex-wrap gap-1.5">
+                        <button type="button" class="sy-btn sy-btn-sm" data-testid="background-job-ask" [disabled]="!ask().ok || pending()" [syTooltip]="ask().why" (click)="askStop(r)">Ask to stop</button>
+                        <button type="button" class="sy-btn sy-btn-sm sy-job-kill" data-testid="background-job-kill" [disabled]="pending()" [syTooltip]="'Kill pid ' + sh.pid + ' and everything it started'" (click)="kill(r)">Kill</button>
+                      </div>
+                    }
+                  } @else if (r.agent; as g) {
+                    <dl class="sy-job-facts">
+                      <dt>Task</dt>
+                      <dd>{{ r.title }}</dd>
+                      <dt>State</dt>
+                      <dd>{{ r.word }}{{ r.state !== 'ended' ? ' for ' + since(g.since) : '' }}</dd>
+                      @if (g.label) {
+                        <dt>Doing</dt>
+                        <dd class="sy-job-mono">{{ g.label }}</dd>
+                      }
+                      <dt>Running</dt>
+                      <dd>{{ age(r) }}</dd>
+                    </dl>
+                  }
+                  @if (note(); as n) {
+                    <p class="m-0 fs-11.5" [class.text-[var(--sy-red)]]="n.error" [class.text-[var(--sy-text-secondary)]]="!n.error" role="status">{{ n.text }}</p>
+                  }
+                </div>
+              }
+            </li>
+          }
+        </ul>
+        @if (view().hidden || showAll()) {
+          <button type="button" class="sy-jobs-more" data-testid="background-jobs-more" [attr.aria-expanded]="showAll()" (click)="showAll.set(!showAll())">
+            {{ showAll() ? 'Show fewer' : '+' + view().hidden + ' more' }}
+          </button>
+        }
+      </section>
+    }
+  `,
+  styles: `
+    .sy-jobs {
+      margin: 0 auto 6px;
+      border: 1px solid var(--sy-hairline);
+      border-radius: var(--sy-radius-lg);
+      background: var(--sy-surface-1);
+      overflow: hidden;
+      font-size: calc(var(--sy-fs) * 12);
+    }
+    .sy-job + .sy-job {
+      border-top: 1px solid var(--sy-hairline);
+    }
+    .sy-job-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+      min-height: max(30px, var(--sy-hit, 30px));
+      padding: 4px 10px;
+      background: none;
+      border: 0;
+      color: var(--sy-text);
+      text-align: left;
+      cursor: pointer;
+    }
+    .sy-job-head:hover {
+      background: var(--sy-raised);
+    }
+    .sy-job-head:focus-visible {
+      outline: 2px solid var(--sy-border-focus);
+      outline-offset: -2px;
+    }
+    .sy-job-ind {
+      position: relative;
+      flex: none;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1.5px solid var(--sy-text-muted);
+      opacity: 0.5;
+      display: grid;
+      place-items: center;
+    }
+    .sy-job-ind[data-state='busy'],
+    .sy-job-ind[data-state='working'] {
+      opacity: 1;
+      border-color: rgba(230, 232, 238, 0.25);
+      border-top-color: #e6e8ee;
+      animation: sy-job-spin 0.9s linear infinite;
+    }
+    .sy-job-ind[data-state='thinking'] {
+      opacity: 1;
+      border-color: var(--sy-violet);
+      animation: sy-job-breath 2s ease-in-out infinite;
+    }
+    .sy-job-ind[data-state='speaking'] {
+      opacity: 1;
+      border-color: #8fe0b0;
+      background: rgba(143, 224, 176, 0.35);
+    }
+    .sy-job-ind[data-state='asking'] {
+      opacity: 1;
+      border-color: var(--sy-amber);
+      background: var(--sy-amber);
+    }
+    .sy-job-ind[data-state='left'] {
+      opacity: 1;
+      border-color: var(--sy-amber);
+      border-style: dashed;
+    }
+    .sy-job-ind[data-state='ended'] {
+      opacity: 1;
+      border-color: var(--sy-green);
+      color: var(--sy-green);
+    }
+    .sy-job-icon {
+      flex: none;
+      color: var(--sy-text-secondary);
+    }
+    .sy-job-title {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sy-job-line {
+      flex: 1 1 0;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--sy-text-muted);
+      font: calc(var(--sy-fs) * 11) 'JetBrains Mono', ui-monospace, monospace;
+    }
+    .sy-job-grow {
+      flex: 1 1 auto;
+    }
+    .sy-job-word {
+      flex: none;
+      margin-left: auto;
+      color: var(--sy-text-secondary);
+      font-size: calc(var(--sy-fs) * 11.5);
+    }
+    .sy-job[data-state='ended'] .sy-job-word {
+      color: var(--sy-green);
+    }
+    .sy-job[data-state='asking'] .sy-job-word {
+      color: var(--sy-amber);
+    }
+    .sy-job-age {
+      flex: none;
+      min-width: 44px;
+      text-align: right;
+      color: var(--sy-text-muted);
+      font: calc(var(--sy-fs) * 11) 'JetBrains Mono', ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .sy-job-chev {
+      flex: none;
+      color: var(--sy-text-muted);
+      transition: transform 0.15s ease;
+    }
+    .sy-job-head[aria-expanded='true'] .sy-job-chev {
+      transform: rotate(90deg);
+    }
+    .sy-job[data-state='ended'] .sy-job-title,
+    .sy-job[data-state='idle'] .sy-job-title {
+      color: var(--sy-text-secondary);
+    }
+    .sy-job-detail {
+      display: grid;
+      gap: 8px;
+      padding: 2px 12px 10px 38px;
+    }
+    .sy-job-cmd {
+      margin: 0;
+      max-height: 9em;
+      overflow: auto;
+      padding: 6px 8px;
+      border-radius: var(--sy-radius-sm);
+      background: var(--sy-surface-0);
+      color: var(--sy-text);
+      font: calc(var(--sy-fs) * 11.5) / 1.45 'JetBrains Mono', ui-monospace, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .sy-job-facts {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 2px 12px;
+      margin: 0;
+    }
+    .sy-job-facts dt {
+      color: var(--sy-text-muted);
+    }
+    .sy-job-facts dd {
+      margin: 0;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      color: var(--sy-text-secondary);
+    }
+    .sy-job-mono {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+    }
+    .sy-job-kill {
+      color: #f3a3a3;
+    }
+    .sy-jobs-more {
+      display: block;
+      width: 100%;
+      padding: 4px 10px;
+      border: 0;
+      border-top: 1px solid var(--sy-hairline);
+      background: none;
+      color: var(--sy-text-secondary);
+      font-size: calc(var(--sy-fs) * 11.5);
+      text-align: left;
+      cursor: pointer;
+    }
+    .sy-jobs-more:hover {
+      background: var(--sy-raised);
+      color: var(--sy-text);
+    }
+    @keyframes sy-job-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @keyframes sy-job-breath {
+      0%,
+      100% {
+        opacity: 0.45;
+      }
+      50% {
+        opacity: 1;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .sy-job-ind {
+        animation: none !important;
+      }
+      .sy-job-chev {
+        transition: none;
+      }
+    }
+    @media (max-width: 480px) {
+      .sy-job-line {
+        display: none;
+      }
+    }
+  `,
+})
+export class BackgroundJobsComponent {
+  /** The session's live activity (ActivityStore.forChat / forTask). */
+  readonly activity = input<SessionActivity | null | undefined>(null);
+  /** The session, for Ask to stop and Kill; without an id the dock is read-only. */
+  readonly sessionKind = input<'task' | 'chat'>('chat');
+  readonly sessionId = input('');
+
+  private readonly api = inject(ApiClientService);
+  private static seq = 0;
+  private readonly uid = ++BackgroundJobsComponent.seq;
+
+  readonly now = signal(Date.now());
+  readonly rows = signal<JobRow[]>([]);
+  readonly open = signal<string | null>(null);
+  readonly showAll = signal(false);
+  readonly pending = signal(false);
+  readonly note = signal<{ text: string; error: boolean } | null>(null);
+
+  readonly view = computed(() => visibleJobs(this.rows(), this.showAll()));
+  readonly summary = computed(() => jobsSummary(this.rows()));
+  readonly ask = computed(() => {
+    const a = this.activity();
+    const state = spinnerStateOf(a ?? undefined);
+    return askAvailability({ kind: this.sessionKind(), done: !a || a.state === 'done', state });
+  });
+  /** Rows to time (live or lingering); a boolean, so the clock isn't restarted every tick. */
+  private readonly ticking = computed(() => this.rows().length > 0);
+
+  constructor() {
+    effect(() => {
+      const current = jobRows(this.activity(), untracked(this.now));
+      const now = this.now();
+      this.rows.set(mergeJobs(untracked(this.rows), current, now));
+    });
+    effect((onCleanup) => {
+      if (!this.ticking()) return;
+      const t = setInterval(() => this.now.set(Date.now()), 1000);
+      onCleanup(() => clearInterval(t));
+    });
+    // A row that left the dock can't stay open; a short list needs no "show fewer".
+    effect(() => {
+      const keys = new Set(this.rows().map((r) => r.key));
+      const o = untracked(this.open);
+      if (o && !keys.has(o)) this.open.set(null);
+      if (this.rows().length === 0) untracked(() => this.showAll.set(false));
+    });
+  }
+
+  toggle(key: string): void {
+    this.note.set(null);
+    this.open.set(this.open() === key ? null : key);
+  }
+
+  detailId(r: JobRow): string {
+    return `sy-job-${this.uid}-${r.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+  }
+
+  age(r: JobRow): string {
+    return elapsedText((r.endedAt ?? this.now()) - r.startedAt);
+  }
+
+  since(iso: string): string {
+    return elapsedText(this.now() - (Date.parse(iso) || this.now()));
+  }
+
+  clockTime(ms: number): string {
+    return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  }
+
+  async askStop(r: JobRow): Promise<void> {
+    const res = await this.act('ask', r);
+    if (res) this.note.set({ text: res.delivery === 'after_turn' ? 'The agent will be asked to stop it when its turn ends.' : 'Asked the agent to stop it.', error: false });
+  }
+
+  async kill(r: JobRow): Promise<void> {
+    if (!r.shell || !window.confirm(`Kill “${r.shell.command}” (pid ${r.shell.pid}) and every process it started?`)) return;
+    if (await this.act('kill', r)) this.note.set({ text: 'Killing it…', error: false });
+  }
+
+  private async act(action: 'ask' | 'kill', r: JobRow) {
+    if (!r.shell || !this.sessionId()) return null;
+    this.pending.set(true);
+    try {
+      return await this.api.shellAction(this.sessionKind(), this.sessionId(), action, [{ pid: r.shell.pid, started_at: r.shell.started_at }]);
+    } catch (e) {
+      this.note.set({ text: e instanceof Error ? e.message : String(e), error: true });
+      return null;
+    } finally {
+      this.pending.set(false);
+    }
+  }
+}
