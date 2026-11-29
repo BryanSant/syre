@@ -166,9 +166,17 @@ function Install-Syre {
                     }
                 }
             }
+            # A process's Path is spelled the way it was started, which can use 8.3
+            # short names (C:\Users\RUNNER~1\...); GetFullPath expands them, so both
+            # sides go through it before they are compared.
             $full = [IO.Path]::GetFullPath($dir).TrimEnd('\') + '\'
             Get-Process -Name syre, syred -ErrorAction SilentlyContinue |
-                Where-Object { $_.Path -and $_.Path.StartsWith($full, [StringComparison]::OrdinalIgnoreCase) } |
+                Where-Object {
+                    $p = $_.Path
+                    if (-not $p) { return $false }
+                    try { $p = [IO.Path]::GetFullPath($p) } catch { }
+                    $p.StartsWith($full, [StringComparison]::OrdinalIgnoreCase)
+                } |
                 ForEach-Object {
                     Say "stopping $($_.Name) (pid $($_.Id)) to upgrade it"
                     Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
