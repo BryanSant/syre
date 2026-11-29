@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Syre — self-hosted control plane for coding agents</title>
+  <meta name="description" content="Syre shows every coding agent session on every machine you own, places new work on the machine best able to finish it, and lets a commander agent run your backlog through MCP. One self-hosted binary, your own subscriptions. Pre-alpha, Apache 2.0." />
+  <meta property="og:title" content="Syre — every agent, every machine, one place" />
+  <meta property="og:description" content="A self-hosted control plane for coding agents across your desktops, mini PCs, Macs, VMs and containers." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://syre.dev/" />
+  <meta property="og:image" content="https://syre.dev/syre-logo.svg" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="theme-color" content="#0a1422" />
+  <link rel="icon" href="syre-logo.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* Syre's tokens: the shield's navy for ground, its blue for structure, the crown's gold for the one thing that matters. */
+    :root {
+      color-scheme: dark;
+      --ink: #0a1422;
+      --s1: #0f1d30;
+      --s2: #13253c;
+      --s3: #1a304c;
+      --line: #22395a;
+      --line-hi: #2f4c74;
+      --tx: #d3deeb;
+      --bright: #f4f7fb;
+      --mu: #93a7bf;
+      --dim: #6a7f99;
+      --blue: #2b9be0;
+      --blue-deep: #0168a2;
+      --blue-rgb: 43, 155, 224;
+      --gold: #f0bd55;
+      --gold-rgb: 240, 189, 85;
+      --ok: #4fca8f;
+      --ok-rgb: 79, 202, 143;
+      --warn: #f29b4b;
+      --err: #ef6f6f;
+      --vi: #a99bff;
+      --r-sm: 5px;
+      --r-md: 9px;
+      --r-lg: 16px;
+      --display: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif;
+      --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --nav-h: 60px;
+      --max: 1160px;
+      --gutter: clamp(16px, 4vw, 40px);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: calc(var(--nav-h) + 16px); -webkit-text-size-adjust: 100%; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    ::selection { background: rgba(var(--blue-rgb), 0.35); color: var(--bright); }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--ink);
+      color: var(--tx);
+      font-family: var(--sans);
+      font-size: 17px;
+      line-height: 1.6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    img, svg { display: block; max-width: 100%; }
+    a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:hover { color: var(--bright); }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
+    code { font-family: var(--mono); font-size: 0.88em; color: var(--bright); background: rgba(var(--blue-rgb), 0.1); border: 1px solid rgba(var(--blue-rgb), 0.18); padding: 0.05em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+    h1, h2, h3 { font-family: var(--display); color: var(--bright); margin: 0; letter-spacing: -0.02em; }
+    h1 { font-size: clamp(2.4rem, 5.6vw, 4.1rem); line-height: 1.02; font-weight: 800; }
+    h2 { font-size: clamp(1.8rem, 3.6vw, 2.7rem); line-height: 1.08; font-weight: 700; }
+    h3 { font-size: 1.32rem; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
+    p { margin: 0; }
+    .wrap { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
+    .skip { position: absolute; left: -9999px; top: 8px; z-index: 100; background: var(--gold); color: var(--ink); padding: 8px 14px; border-radius: var(--r-sm); font-weight: 600; }
+    .skip:focus { left: 12px; }
+
+    /* ---------- nav ---------- */
+    .nav { position: sticky; top: 0; z-index: 50; height: var(--nav-h); background: rgba(10, 20, 34, 0.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid rgba(34, 57, 90, 0.7); }
+    .nav-inner { height: 100%; display: flex; align-items: center; gap: 6px; max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--bright); text-decoration: none; margin-right: auto; min-width: 0; }
+    .brand img { width: 26px; height: 31px; flex: none; }
+    .brand b { font-family: var(--display); font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
+    .brand small { color: var(--dim); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .nav a.link { color: var(--mu); text-decoration: none; font-size: 0.93rem; padding: 8px 10px; border-radius: var(--r-sm); }
+    .nav a.link:hover { color: var(--bright); background: var(--s1); }
+    .gh { display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--r-sm); color: var(--mu); }
+    .gh:hover { color: var(--bright); background: var(--s1); }
+    .gh svg { width: 20px; height: 20px; fill: currentColor; }
+
+    .btn { display: inline-flex; align-items: center; gap: 8px; font: 600 0.95rem/1 var(--sans); text-decoration: none; border-radius: var(--r-md); padding: 11px 16px; border: 1px solid transparent; cursor: pointer; white-space: nowrap; }
+    .btn svg { width: 18px; height: 18px; fill: currentColor; }
+    .btn-gold { background: var(--gold); color: #1b1404; }
+    .btn-gold:hover { background: #f6cd77; color: #1b1404; }
+    .btn-line { color: var(--bright); border-color: var(--line-hi); background: transparent; }
+    .btn-line:hover { background: var(--s1); color: var(--bright); }
+    .btn-lg { padding: 14px 20px; font-size: 1rem; }
+    .nav .btn { margin-left: 6px; padding: 9px 14px; }
+
+    /* ---------- hero ---------- */
+    .hero { position: relative; padding: clamp(40px, 7vw, 88px) 0 clamp(48px, 7vw, 96px); overflow: hidden; }
+    .hero::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background:
+        radial-gradient(600px 380px at 82% 18%, rgba(var(--blue-rgb), 0.14), transparent 70%),
+        radial-gradient(420px 300px at 70% 85%, rgba(var(--gold-rgb), 0.06), transparent 70%);
+    }
+    .hero-inner { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: clamp(28px, 5vw, 64px); align-items: center; }
+    .status { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--mu); font-size: 0.9rem; margin-bottom: 22px; }
+    .status .pill { border: 1px solid rgba(var(--gold-rgb), 0.45); color: var(--gold); border-radius: 999px; padding: 2px 10px; font-weight: 600; font-size: 0.82rem; }
+    .hero h1 { max-width: 13ch; }
+    .hero-lede { margin-top: 22px; font-size: 1.12rem; color: var(--tx); max-width: 36rem; }
+    .punches { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 10px; }
+    .punches li { display: flex; gap: 12px; align-items: flex-start; color: var(--bright); font-weight: 500; }
+    .punches svg { flex: none; width: 22px; height: 22px; margin-top: 2px; fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+
+    .code-block { position: relative; background: #07101b; border: 1px solid var(--line); border-radius: var(--r-md); }
+    .code-block pre { margin: 0; padding: 14px 52px 14px 16px; overflow-x: auto; font: 0.9rem/1.6 var(--mono); color: var(--bright); }
+    .code-block pre code { background: none; border: 0; padding: 0; font-size: 1em; overflow-wrap: normal; }
+    .code-block .prompt { color: var(--gold); user-select: none; margin-right: 10px; }
+    .code-title { font: 500 0.78rem/1 var(--sans); color: var(--dim); padding: 11px 16px 0; }
+    .copy-btn { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--s1); color: var(--mu); cursor: pointer; }
+    .copy-btn:hover { color: var(--bright); border-color: var(--line-hi); }
+    .copy-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .copy-btn .icon-check { display: none; color: var(--ok); }
+    .copy-btn.copied .icon-copy { display: none; }
+    .copy-btn.copied .icon-check { display: block; }
+    .hero-install { margin-top: 26px; max-width: 34rem; }
+    .hero-fine { margin-top: 10px; color: var(--dim); font-size: 0.86rem; }
+
+    /* ---------- the fleet board (hero illustration) ---------- */
+    .board { background: linear-gradient(180deg, var(--s1), #0c1828); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(var(--blue-rgb), 0.05) inset; overflow: hidden; min-width: 0; }
+    .board-bar { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); font-size: 0.82rem; color: var(--mu); }
+    .board-bar img { width: 16px; height: 19px; }
+    .board-bar b { color: var(--bright); font-weight: 600; }
+    .board-bar .live { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 600; }
+    .board-bar .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(var(--ok-rgb), 0.18); }
+    .board-body { padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .commander { background: #07101b; border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; font: 0.8rem/1.55 var(--mono); min-height: 92px; }
+    .commander .who { color: var(--gold); font-weight: 600; }
+    .commander .line { display: block; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .commander .line .d { color: var(--dim); }
+    .commander .line .ok { color: var(--ok); }
+    .commander .line .t { color: var(--blue); }
+    .machines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .m { background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 11px 11px; transition: border-color 0.35s, box-shadow 0.35s; min-width: 0; }
+    .m.pick { border-color: rgba(var(--gold-rgb), 0.75); box-shadow: 0 0 0 3px rgba(var(--gold-rgb), 0.12); }
+    .m.skip-m { opacity: 0.62; transition: opacity 0.35s; }
+    .m-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+    .m-name { font: 600 0.86rem/1.2 var(--mono); color: var(--bright); white-space: nowrap; }
+    .m-os { font-size: 0.72rem; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+    .m-why { margin-left: auto; font-size: 0.68rem; color: var(--dim); white-space: nowrap; }
+    .m.pick .m-why { color: var(--gold); }
+    .meter { margin-top: 8px; height: 6px; border-radius: 3px; background: #0a1625; overflow: hidden; display: flex; }
+    .meter i { display: block; height: 100%; transition: width 0.6s ease; }
+    .meter .a { background: var(--blue); }
+    .meter .o { background: #4a5f7b; }
+    .m-meta { display: flex; justify-content: space-between; margin-top: 4px; font: 0.66rem/1.2 var(--mono); color: var(--dim); }
+    .sessions { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; min-height: 48px; }
+    .s { display: flex; align-items: center; gap: 7px; font: 0.7rem/1.2 var(--mono); color: var(--tx); background: #0c1a2b; border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; min-width: 0; transition: opacity 0.4s, transform 0.4s, border-color 0.4s; }
+    .s .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+    .s .dot.obs { background: transparent; border: 1.5px solid var(--vi); }
+    .s .dot.wait { background: var(--warn); }
+    .s .dot.done { background: var(--ok); }
+    .s .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .s .tag { margin-left: auto; color: var(--dim); flex: none; }
+    .s.enter { opacity: 0; transform: translateY(-6px); }
+    .s.new { border-color: rgba(var(--gold-rgb), 0.6); }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.72rem; color: var(--dim); padding: 0 2px; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+    .legend .dot.obs { background: transparent; border: 1.5px solid var(--vi); }
+    .legend .dot.done { background: var(--ok); }
+    .board-caption { font-size: 0.8rem; color: var(--dim); margin-top: 10px; text-align: center; }
+
+    /* ---------- sections ---------- */
+    .section { padding: clamp(64px, 9vw, 112px) 0; }
+    .section + .section { border-top: 1px solid rgba(34, 57, 90, 0.55); }
+    .section-head { max-width: 46rem; }
+    .section-head p { margin-top: 16px; color: var(--mu); font-size: 1.08rem; }
+
+    /* why */
+    .questions { margin-top: 44px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line); }
+    .q { padding: 26px 26px 6px 0; }
+    .q + .q { padding-left: 26px; border-left: 1px solid var(--line); }
+    .q .mark { font-family: var(--display); font-size: 2.6rem; line-height: 1; color: var(--gold); font-weight: 800; }
+    .q h3 { margin-top: 12px; }
+    .q p { margin-top: 10px; color: var(--mu); }
+    .answer { margin-top: 44px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; background: var(--s1); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: var(--r-md); padding: 22px 26px; }
+    .answer img { width: 44px; height: 52px; }
+    .answer p { color: var(--tx); font-size: 1.08rem; max-width: 60rem; }
+    .answer strong { color: var(--bright); }
+
+    /* features */
+    .rows { margin-top: 56px; display: grid; gap: clamp(56px, 7vw, 88px); }
+    .row { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: clamp(28px, 5vw, 64px); align-items: center; }
+    .row:nth-child(even) .row-copy { order: 2; }
+    .row-copy h3 { font-size: clamp(1.4rem, 2.4vw, 1.75rem); }
+    .row-copy p { margin-top: 14px; color: var(--mu); max-width: 34rem; }
+    .row-copy p strong { color: var(--tx); font-weight: 600; }
+    .avail { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .avail span { font-size: 0.78rem; border-radius: 999px; padding: 3px 10px; border: 1px solid var(--line); color: var(--mu); }
+    .avail .have { border-color: rgba(var(--ok-rgb), 0.45); color: var(--ok); }
+    .avail .soon { border-style: dashed; }
+    .viz { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; min-width: 0; }
+    .viz-title { font-size: 0.8rem; color: var(--dim); margin: 0 2px 10px; }
+    .term { background: #07101b; border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; font: 0.8rem/1.65 var(--mono); color: var(--tx); white-space: pre; overflow-x: auto; }
+    .term + .term { margin-top: 10px; }
+    .term .d { color: var(--dim); }
+    .term .k { color: var(--blue); }
+    .term .g { color: var(--gold); }
+    .term .ok { color: var(--ok); }
+    .term .er { color: var(--err); }
+    .term .vi { color: var(--vi); }
+    .xterm-mock .bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    .xterm-mock .ro { font-size: 0.76rem; color: var(--mu); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+    .xterm-mock .take { margin-left: auto; font: 600 0.78rem/1 var(--sans); color: #1b1404; background: var(--gold); border-radius: var(--r-sm); padding: 7px 10px; }
+    .platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .platforms div { background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 9px 11px; font-size: 0.84rem; color: var(--tx); }
+    .platforms div small { display: block; color: var(--dim); font-size: 0.74rem; }
+    .mem { display: grid; gap: 7px; }
+    .mem-bar { position: relative; height: 26px; border-radius: var(--r-sm); background: #07101b; border: 1px solid var(--line); display: flex; overflow: hidden; }
+    .mem-bar i { display: block; height: 100%; }
+    .mem-bar .s1b { background: rgba(var(--blue-rgb), 0.75); width: 30%; }
+    .mem-bar .s2b { background: rgba(var(--blue-rgb), 0.5); width: 22%; }
+    .mem-bar .s3b { background: #7a5a35; width: 18%; }
+    .mem-bar .oth { background: #3a4d66; width: 22%; }
+    .mem-bar .res { background: repeating-linear-gradient(135deg, rgba(var(--gold-rgb), 0.35) 0 6px, transparent 6px 12px); width: 8%; margin-left: auto; }
+    .mem-key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.76rem; color: var(--mu); }
+    .mem-key span { display: inline-flex; align-items: center; gap: 6px; }
+    .mem-key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+    /* install */
+    .install { margin-top: 48px; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 20px; align-items: start; }
+    .card { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: clamp(20px, 3vw, 28px); min-width: 0; }
+    .card h3 { display: flex; align-items: center; gap: 12px; }
+    .step { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 700 0.95rem/1 var(--display); color: #1b1404; background: var(--gold); }
+    .card p { margin-top: 12px; color: var(--mu); }
+    .card .code-block { margin-top: 14px; }
+    .checks { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; font-size: 0.94rem; }
+    .checks li { display: flex; gap: 10px; color: var(--tx); }
+    .checks svg { flex: none; width: 18px; height: 18px; margin-top: 3px; fill: none; stroke: var(--ok); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .stack { display: grid; gap: 20px; }
+    .fine { margin-top: 14px; font-size: 0.86rem; color: var(--dim); }
+
+    /* closer */
+    .closer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(24px, 5vw, 56px); align-items: center; background: radial-gradient(500px 260px at 15% 50%, rgba(var(--blue-rgb), 0.16), transparent 70%), var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: clamp(28px, 5vw, 56px); }
+    .closer img { width: clamp(84px, 12vw, 132px); height: auto; }
+    .closer p { margin-top: 12px; color: var(--mu); font-size: 1.08rem; max-width: 40rem; }
+
+    footer { border-top: 1px solid var(--line); padding: 28px 0 40px; margin-top: clamp(48px, 7vw, 88px); }
+    .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; font-size: 0.9rem; }
+    .foot .fb { display: flex; align-items: center; gap: 8px; color: var(--mu); margin-right: auto; }
+    .foot .fb img { width: 18px; height: 21px; }
+    .foot a { color: var(--mu); text-decoration: none; }
+    .foot a:hover { color: var(--bright); text-decoration: underline; }
+
+    /* ---------- responsive ---------- */
+    @media (max-width: 980px) {
+      .hero-inner { grid-template-columns: minmax(0, 1fr); }
+      .hero h1 { max-width: 16ch; }
+      .row, .install { grid-template-columns: minmax(0, 1fr); }
+      .row:nth-child(even) .row-copy { order: 0; }
+      .questions { grid-template-columns: minmax(0, 1fr); }
+      .q, .q + .q { padding: 22px 0 18px; border-left: 0; }
+      .q + .q { border-top: 1px solid var(--line); }
+    }
+    @media (max-width: 760px) {
+      .nav a.link.opt, .brand small { display: none; }
+    }
+    @media (max-width: 560px) {
+      body { font-size: 16px; }
+      .nav a.link { display: none; }
+      .machines { grid-template-columns: minmax(0, 1fr); }
+      .m:nth-child(n+3) .sessions { min-height: 0; }
+      .answer, .closer { grid-template-columns: minmax(0, 1fr); }
+      .platforms { grid-template-columns: minmax(0, 1fr); }
+      .hero-actions .btn { flex: 1 1 auto; justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="./" aria-label="Syre home">
+        <img src="syre-logo.svg" alt="" width="26" height="31" />
+        <b>Syre</b>
+        <small>control plane for coding agents</small>
+      </a>
+      <a class="link opt" href="#why">Why</a>
+      <a class="link opt" href="#features">Features</a>
+      <a class="link" href="https://github.com/BryanSant/syre/blob/main/README.md" target="_blank" rel="noopener noreferrer">Docs</a>
+      <a class="gh" href="https://github.com/BryanSant/syre" target="_blank" rel="noopener noreferrer" aria-label="Syre on GitHub">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
+      </a>
+      <a class="btn btn-gold" href="#install">Get Syre</a>
+    </div>
+  </header>
+
+  <main id="main">
+  <!-- ============================== HERO ============================== -->
+  <section class="hero">
+    <div class="wrap hero-inner">
+      <div class="hero-copy">
+        <div class="status"><span class="pill">Pre-alpha</span><span>Open source, Apache 2.0</span></div>
+        <h1>Every agent, on every machine, in one place.</h1>
+        <p class="hero-lede">
+          Your coding agents run on a desktop, a mini PC, a Mac, WSL and a few containers. Syre is the
+          self-hosted hub that shows all of that work as it happens, sends new work to the machine best able
+          to finish it, and keeps any one machine from being buried.
+        </p>
+        <ul class="punches">
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/></svg>See what every agent is doing, wherever it runs.</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11M4 17h7"/><path d="m15 4 3 3-3 3M11 14l3 3-3 3"/><path d="M18 7h2M14 17h6"/></svg>Place work where it fits: OS, tools, logins, headroom.</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>Run on your own subscriptions, on hardware you own.</li>
+        </ul>
+        <div class="hero-actions">
+          <a class="btn btn-gold btn-lg" href="#install">Install Syre</a>
+          <a class="btn btn-line btn-lg" href="https://github.com/BryanSant/syre" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
+            View on GitHub
+          </a>
+        </div>
+        <div class="hero-install code-block">
+          <pre><span class="prompt" aria-hidden="true">$</span><code>curl -fsSL https://syre.dev/install.sh | sh</code></pre>
+          <button type="button" class="copy-btn" aria-label="Copy install command">
+            <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <svg class="icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          </button>
+        </div>
+        <p class="hero-fine">Linux and macOS. On Windows, <a href="#install">use PowerShell</a>.</p>
+      </div>
+
+      <div>
+        <div class="board" id="board" role="img" aria-label="Illustration of the Syre fleet view: four machines with running and observed agent sessions. A commander dispatches a ticket, Syre places it on the machine with the right tools and the most headroom, and the session finishes with a short digest.">
+          <div class="board-bar" aria-hidden="true">
+            <img src="syre-logo.svg" alt="" />
+            <b>Fleet</b><span>4 machines</span>
+            <span class="live">live</span>
+          </div>
+          <div class="board-body" aria-hidden="true">
+            <div class="commander" id="cmd"></div>
+            <div class="machines">
+              <div class="m" id="m-desk">
+                <div class="m-head"><span class="m-name">desk</span><span class="m-os">Fedora, 24 threads</span><span class="m-why"></span></div>
+                <div class="meter"><i class="a" style="width:46%"></i><i class="o" style="width:14%"></i></div>
+                <div class="m-meta"><span>agents 46%</span><span>32 GB</span></div>
+                <div class="sessions">
+                  <div class="s"><span class="dot"></span><span class="lbl">claude · api-rate-limits</span><span class="tag">12m</span></div>
+                  <div class="s"><span class="dot obs"></span><span class="lbl">codex · started in a terminal</span><span class="tag">obs</span></div>
+                </div>
+              </div>
+              <div class="m" id="m-mini">
+                <div class="m-head"><span class="m-name">mini-pc</span><span class="m-os">Ubuntu, 20 threads</span><span class="m-why"></span></div>
+                <div class="meter"><i class="a" style="width:18%"></i><i class="o" style="width:6%"></i></div>
+                <div class="m-meta"><span>agents 18%</span><span>22 GB</span></div>
+                <div class="sessions">
+                  <div class="s"><span class="dot wait"></span><span class="lbl">grok · waiting for you</span><span class="tag">3m</span></div>
+                </div>
+              </div>
+              <div class="m" id="m-mac">
+                <div class="m-head"><span class="m-name">mac-mini</span><span class="m-os">macOS, M4</span><span class="m-why"></span></div>
+                <div class="meter"><i class="a" style="width:30%"></i><i class="o" style="width:22%"></i></div>
+                <div class="m-meta"><span>agents 30%</span><span>16 GB</span></div>
+                <div class="sessions">
+                  <div class="s"><span class="dot"></span><span class="lbl">claude · ios-widget</span><span class="tag">40m</span></div>
+                </div>
+              </div>
+              <div class="m" id="m-box">
+                <div class="m-head"><span class="m-name">box-1</span><span class="m-os">container, 10 GB</span><span class="m-why"></span></div>
+                <div class="meter"><i class="a" style="width:0%"></i><i class="o" style="width:4%"></i></div>
+                <div class="m-meta"><span>agents 0%</span><span>10 GB</span></div>
+                <div class="sessions"></div>
+              </div>
+            </div>
+            <div class="legend"><span><i class="dot"></i>started by Syre</span><span><i class="dot obs"></i>started by you, observed</span><span><i class="dot done"></i>done</span></div>
+          </div>
+        </div>
+        <p class="board-caption">Illustration of the fleet view</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== WHY ============================== -->
+  <section class="section" id="why" aria-labelledby="why-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="why-h">Agent work ends up everywhere. Nobody can say where.</h2>
+        <p>Use coding agents seriously and the work spreads across every machine you have. Some of it a commander started, some you started by hand in a terminal or a desktop app. Three simple questions stop having answers.</p>
+      </div>
+      <div class="questions">
+        <div class="q">
+          <div class="mark" aria-hidden="true">?</div>
+          <h3>What is running right now?</h3>
+          <p>Which agent, on which machine, doing what, and how much of that machine it is using.</p>
+        </div>
+        <div class="q">
+          <div class="mark" aria-hidden="true">?</div>
+          <h3>What else is loading that machine?</h3>
+          <p>The build you started, a video call, a stray dev server: load that isn't agent work, so it can't be blamed on an agent or ignored.</p>
+        </div>
+        <div class="q">
+          <div class="mark" aria-hidden="true">?</div>
+          <h3>Where should the next task go?</h3>
+          <p>Given what each machine can do, what is already checked out there, and what is already running on it.</p>
+        </div>
+      </div>
+      <div class="answer">
+        <img src="syre-logo.svg" alt="" width="44" height="52" />
+        <p><strong>Syre answers those questions, then acts on the answers.</strong> A small daemon, <code>syred</code>, runs on each machine and reports what it sees. The hub, <code>syre</code>, keeps the facts, the backlog and the history, and decides with deterministic rules wherever rules are enough, so models are woken only for judgment.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== FEATURES ============================== -->
+  <section class="section" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="features-h">One hub for the whole fleet.</h2>
+        <p>Syre is pre-alpha. Each part below says what works today and what is still on the roadmap.</p>
+      </div>
+      <div class="rows">
+
+        <article class="row">
+          <div class="row-copy">
+            <h3>See every session, including the ones you started yourself.</h3>
+            <p>Sessions Syre starts are <strong>managed</strong>: chat sessions for claude, codex, grok, agy, copilot and cursor, with streaming, permission prompts, usage limits and status. Sessions you start in a terminal are <strong>observed</strong>: syred notices them and shows them next to the rest, with their status.</p>
+            <p>Each machine reports its OS, CPU, memory, disk, tool versions and agent logins, and its load, live.</p>
+            <div class="avail"><span class="have">Managed sessions: today</span><span class="have">Observed sessions: today, more agents coming</span><span class="soon">Per-session process trees: roadmap</span></div>
+          </div>
+          <div class="viz" aria-hidden="true">
+            <div class="viz-title">Sessions, all machines</div>
+            <div class="term"><span class="k">desk</span>      claude   <span class="ok">working</span>   api-rate-limits     <span class="d">managed</span>
+<span class="k">desk</span>      codex    <span class="ok">working</span>   ~/src/billing       <span class="vi">observed</span>
+<span class="k">mini-pc</span>   grok     <span class="g">needs you</span> permission: rm -rf  <span class="d">managed</span>
+<span class="k">mac-mini</span>  claude   <span class="ok">working</span>   ios-widget          <span class="d">managed</span>
+<span class="k">mac-mini</span>  cursor   <span class="d">idle</span>      ~/src/site          <span class="vi">observed</span></div>
+          </div>
+        </article>
+
+        <article class="row">
+          <div class="row-copy">
+            <h3>Work goes to the machine best able to finish it.</h3>
+            <p>Hard requirements always hold: OS, installed tools and versions, logins, minimum free memory and disk. Among the machines that qualify, Syre ranks by free slots, disk and recency, and a task whose machine disappears goes back in the queue.</p>
+            <p>Next up: placement that learns how big each kind of work is, prefers machines that already have the repo checked out, respects subscription quotas, and explains every decision.</p>
+            <div class="avail"><span class="have">Eligibility and ranking: today</span><span class="soon">Learned profiles, locality, quotas: roadmap</span></div>
+          </div>
+          <div class="viz" aria-hidden="true">
+            <div class="viz-title">Placing SYR-42, needs: linux, go 1.27, claude login</div>
+            <div class="term"><span class="er">✗</span> mac-mini   <span class="d">not linux</span>
+<span class="er">✗</span> mini-pc    <span class="d">claude is not logged in</span>
+<span class="ok">✓</span> desk       <span class="d">eligible, 2 of 4 slots used</span>
+<span class="ok">✓</span> box-1      <span class="d">eligible, 0 of 2 slots used</span>
+<span class="g">→ box-1</span>      <span class="d">most free slots</span></div>
+          </div>
+        </article>
+
+        <article class="row">
+          <div class="row-copy">
+            <h3>A commander that reads digests, not terminal output.</h3>
+            <p>Tokens are the scarce resource, so state lives in Syre, not in a model's context. A commander, Syre's built-in Commander Chat or any agent over MCP (stdio or Streamable HTTP), checks capacity, dispatches work, steers running agents and gets back a short structured result: exit code, git diff stats and a summary. Never raw PTY output.</p>
+            <p>Autopilot, a backlog that runs itself with Go handling queues, leases, worktrees, retries and verification, is being built now.</p>
+            <div class="avail"><span class="have">Commander and MCP fleet tools: today</span><span class="soon">Autopilot: in progress</span></div>
+          </div>
+          <div class="viz" aria-hidden="true">
+            <div class="viz-title">What the commander gets back</div>
+            <div class="term"><span class="d">// get_task SYR-42</span>
+{ <span class="k">"status"</span>: <span class="ok">"done"</span>, <span class="k">"exit"</span>: 0,
+  <span class="k">"machine"</span>: "box-1", <span class="k">"agent"</span>: "claude",
+  <span class="k">"git"</span>: { <span class="k">"files"</span>: 4, <span class="k">"added"</span>: 118, <span class="k">"removed"</span>: 31 },
+  <span class="k">"summary"</span>: "Retry budget per account; tests pass." }</div>
+          </div>
+        </article>
+
+        <article class="row">
+          <div class="row-copy">
+            <h3>Watch any agent live. Take the keyboard when you need to.</h3>
+            <p>The web app is built into the <code>syre</code> binary and works on your phone. Open any session and its terminal streams live, read-only by default, so a stray keypress can't derail an agent. One explicit <strong>Take Control</strong> switches it to interactive.</p>
+            <p>Terminal output stays on the machine that made it and streams only while someone is watching, so an idle fleet sends nothing.</p>
+            <div class="avail"><span class="have">Today</span></div>
+          </div>
+          <div class="viz xterm-mock" aria-hidden="true">
+            <div class="bar"><span class="viz-title" style="margin:0">claude on mac-mini</span><span class="ro">Read-only</span><span class="take">Take Control</span></div>
+            <div class="term"><span class="d">●</span> Reading Sources/Widget/Timeline.swift
+<span class="d">●</span> Edit Timeline.swift <span class="ok">+24</span> <span class="er">-6</span>
+<span class="d">●</span> Bash xcodebuild test -scheme Widget
+  <span class="ok">Test Suite 'All tests' passed</span>
+<span class="g">&gt;</span> </div>
+          </div>
+        </article>
+
+        <article class="row">
+          <div class="row-copy">
+            <h3>Agents can use the machine. They can't take it down.</h3>
+            <p>Agent sessions share each machine down to a small survival reserve. Nothing is reserved or capped per session. When memory runs short, Syre sheds the newest, lowest-priority session and requeues it without spending a retry, then lets that machine cool off.</p>
+            <p>Each OS gets its own enforcement: one shared systemd slice on Linux, Job Objects on Windows, memory-pressure levels on macOS. syred and sshd stay responsive.</p>
+            <div class="avail"><span class="have">Today</span><span class="soon">Per-machine operator policy: roadmap</span></div>
+          </div>
+          <div class="viz" aria-hidden="true">
+            <div class="viz-title">desk, 32 GB</div>
+            <div class="mem">
+              <div class="mem-bar"><i class="s1b"></i><i class="s2b"></i><i class="s3b"></i><i class="oth"></i><i class="res"></i></div>
+              <div class="mem-key">
+                <span><i style="background:rgba(43,155,224,.75)"></i>agent sessions</span>
+                <span><i style="background:#7a5a35"></i>newest, shed first</span>
+                <span><i style="background:#3a4d66"></i>you and the system</span>
+                <span><i style="background:repeating-linear-gradient(135deg, rgba(240,189,85,.5) 0 3px, transparent 3px 6px)"></i>survival reserve</span>
+              </div>
+            </div>
+            <div class="term" style="margin-top:12px"><span class="g">shed</span>   grok SYR-51 <span class="d">(newest, lowest priority)</span>
+<span class="k">requeue</span> SYR-51 <span class="d">no retry spent</span>
+<span class="d">desk throttled for 30 minutes</span></div>
+          </div>
+        </article>
+
+        <article class="row">
+          <div class="row-copy">
+            <h3>One binary. Your machines, your subscriptions.</h3>
+            <p><code>syre</code> is the hub, CLI and web app; <code>syred</code> is the daemon. syred connects out to the hub, so machines behind NAT, in containers or on hotel Wi-Fi need no open ports. The hub listens on this machine only until you say otherwise, and pairs each browser, phone and CLI with its own revocable credential.</p>
+            <p>Agents run on the CLI logins you already have. API keys are optional.</p>
+            <div class="avail"><span class="have">Today</span></div>
+          </div>
+          <div class="viz" aria-hidden="true">
+            <div class="viz-title">Where syred runs</div>
+            <div class="platforms">
+              <div>Linux<small>amd64, arm64</small></div>
+              <div>macOS<small>Apple silicon, Intel</small></div>
+              <div>Windows<small>ConPTY, Job Objects</small></div>
+              <div>Containers and VMs<small>Podman, Docker, WSL</small></div>
+            </div>
+            <div class="term" style="margin-top:12px"><span class="d"># the hub prints a one-time sign-in link</span>
+Sign in: <span class="k">http://desk:8420/pair/7KQ2-M9TX</span> <span class="d">(10 min)</span></div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== INSTALL ============================== -->
+  <section class="section" id="install" aria-labelledby="install-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="install-h">Get Syre</h2>
+        <p>One command installs <code>syre</code> and <code>syred</code> for your user. No root, no admin rights. Run it again to upgrade.</p>
+      </div>
+      <div class="install">
+        <div class="card">
+          <h3><span class="step" aria-hidden="true">1</span>Install</h3>
+          <div class="code-block">
+            <div class="code-title">Linux and macOS</div>
+            <pre><code>curl -fsSL https://syre.dev/install.sh | sh</code></pre>
+            <button type="button" class="copy-btn" aria-label="Copy the Linux and macOS install command">
+              <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <svg class="icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+            </button>
+          </div>
+          <div class="code-block">
+            <div class="code-title">Windows PowerShell 5.1 or 7</div>
+            <pre><code>irm https://syre.dev/install.ps1 | iex</code></pre>
+            <button type="button" class="copy-btn" aria-label="Copy the Windows install command">
+              <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <svg class="icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+            </button>
+          </div>
+          <ul class="checks">
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Before it runs anything, the installer checks the release's <code>SHA256SUMS</code> against its signature, made with the release key whose public half is built into the installer, then checks the archive against <code>SHA256SUMS</code>.</span></li>
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>A bad signature or checksum stops the install. Nothing is unpacked or run.</span></li>
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Then it runs <code>syre setup</code>: the hub and this machine's syred start at logon, and Syre appears in your app menu, Spotlight or Start menu.</span></li>
+          </ul>
+          <p class="fine">Arguments go to <code>syre setup</code>: <code>curl … | sh -s -- --no-open</code>. <code>SYRE_VERSION=1.2.3</code> installs a specific release and <code>SYRE_NO_SETUP=1</code> installs the binaries only.</p>
+        </div>
+        <div class="stack">
+          <div class="card">
+            <h3><span class="step" aria-hidden="true">2</span>Open it</h3>
+            <p>One command starts the hub if it isn't running, starts this machine's syred, and opens Syre already signed in.</p>
+            <div class="code-block">
+              <pre><code>syre open</code></pre>
+              <button type="button" class="copy-btn" aria-label="Copy syre open">
+                <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <svg class="icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="card">
+            <h3><span class="step" aria-hidden="true">3</span>Add your machines</h3>
+            <p>Add Machine lists this machine first. Syre installs syred on others over SSH, or you run the installer there and point syred at your hub. Everything per-user lives in <code>~/.syre</code>.</p>
+            <p class="fine">More in the <a href="https://github.com/BryanSant/syre/blob/main/docs/deploy.md" target="_blank" rel="noopener noreferrer">deployment guide</a>.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== CLOSER ============================== -->
+  <section class="section" aria-labelledby="closer-h">
+    <div class="wrap">
+      <div class="closer">
+        <img src="syre-logo.svg" alt="" width="132" height="157" />
+        <div>
+          <h2 id="closer-h">Your fleet already exists. Now you can see it.</h2>
+          <p>Syre is pre-alpha and changing quickly. Install it on the machines you have, and tell us what it got wrong.</p>
+          <div class="hero-actions">
+            <a class="btn btn-gold btn-lg" href="#install">Install Syre</a>
+            <a class="btn btn-line btn-lg" href="https://github.com/BryanSant/syre/issues" target="_blank" rel="noopener noreferrer">Report an issue</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <span class="fb"><img src="syre-logo.svg" alt="" width="18" height="21" />Syre, Apache 2.0</span>
+      <a href="https://github.com/BryanSant/syre/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a>
+      <a href="https://github.com/BryanSant/syre/blob/main/docs/prd.md" target="_blank" rel="noopener noreferrer">Product requirements</a>
+      <a href="https://github.com/BryanSant/syre/blob/main/docs/deploy.md" target="_blank" rel="noopener noreferrer">Deployment</a>
+      <a href="https://github.com/BryanSant/syre" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
+  </footer>
+
+  <script>
+    /* Copy buttons. */
+    (function () {
+      function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+        return new Promise(function (resolve, reject) {
+          var ta = document.createElement("textarea");
+          ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.left = "-9999px";
+          document.body.appendChild(ta); ta.select();
+          try { document.execCommand("copy") ? resolve() : reject(new Error("copy failed")); }
+          catch (e) { reject(e); } finally { document.body.removeChild(ta); }
+        });
+      }
+      document.querySelectorAll(".code-block").forEach(function (block) {
+        var btn = block.querySelector(".copy-btn"), code = block.querySelector("code");
+        if (!btn || !code) return;
+        var label = btn.getAttribute("aria-label"), timer = null;
+        btn.addEventListener("click", function () {
+          copyText((code.textContent || "").trim()).then(function () {
+            btn.classList.add("copied"); btn.setAttribute("aria-label", "Copied");
+            clearTimeout(timer);
+            timer = setTimeout(function () { btn.classList.remove("copied"); btn.setAttribute("aria-label", label); }, 1600);
+          }).catch(function () { btn.setAttribute("title", "Copy failed"); });
+        });
+      });
+    })();
+
+    /* The fleet board: a commander dispatches a ticket, Syre rules out machines that can't run it, places it on
+       the one with the most headroom, the session runs, and finishes with a digest. Illustration only. */
+    (function () {
+      var board = document.getElementById("board");
+      var cmd = document.getElementById("cmd");
+      var ms = { desk: "m-desk", mini: "m-mini", mac: "m-mac", box: "m-box" };
+      Object.keys(ms).forEach(function (k) { ms[k] = document.getElementById(ms[k]); });
+      var box = ms.box, boxSessions = box.querySelector(".sessions");
+      var boxA = box.querySelector(".meter .a"), boxMeta = box.querySelector(".m-meta span");
+
+      function say(html) {
+        var d = document.createElement("span");
+        d.className = "line"; d.innerHTML = html;
+        cmd.appendChild(d);
+        while (cmd.children.length > 4) cmd.removeChild(cmd.firstChild);
+      }
+      function why(m, text, cls) {
+        m.querySelector(".m-why").textContent = text;
+        m.classList.remove("pick", "skip-m");
+        if (cls) m.classList.add(cls);
+      }
+      function reset() {
+        cmd.innerHTML = "";
+        Object.keys(ms).forEach(function (k) { why(ms[k], "", null); });
+        boxSessions.innerHTML = "";
+        boxA.style.width = "0%"; boxMeta.textContent = "agents 0%";
+      }
+      var chip = null;
+      function addChip() {
+        chip = document.createElement("div");
+        chip.className = "s enter new";
+        chip.innerHTML = '<span class="dot"></span><span class="lbl">claude · SYR-42 retry budget</span><span class="tag">0m</span>';
+        boxSessions.appendChild(chip);
+        void chip.offsetWidth;
+        chip.classList.remove("enter");
+      }
+
+      var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduce) {
+        say('<span class="who">commander ›</span> dispatch SYR-42 <span class="d">linux, go, claude</span>');
+        say('<span class="t">syre</span> placed on box-1 <span class="d">most free slots</span>');
+        say('<span class="ok">✓ SYR-42 done</span> <span class="d">exit 0 · 4 files · +118 −31</span>');
+        why(ms.box, "placed", "pick");
+        addChip(); chip.classList.remove("new");
+        chip.querySelector(".dot").className = "dot done"; chip.querySelector(".tag").textContent = "done";
+        boxA.style.width = "8%"; boxMeta.textContent = "agents 8%";
+        return;
+      }
+
+      var script = [
+        [900, function () { reset(); say('<span class="who">commander ›</span> dispatch SYR-42 <span class="d">needs linux, go, claude</span>'); }],
+        [900, function () { why(ms.mac, "not linux", "skip-m"); say('<span class="t">syre</span> mac-mini <span class="d">not linux</span>'); }],
+        [900, function () { why(ms.mini, "no claude login", "skip-m"); say('<span class="t">syre</span> mini-pc <span class="d">claude not logged in</span>'); }],
+        [900, function () { why(ms.desk, "2 of 4 slots", null); why(ms.box, "0 of 2 slots", null); }],
+        [800, function () { why(ms.box, "placed", "pick"); say('<span class="t">syre</span> placed on <span class="ok">box-1</span> <span class="d">most free slots</span>'); addChip(); boxA.style.width = "34%"; boxMeta.textContent = "agents 34%"; }],
+        [1600, function () { if (chip) chip.querySelector(".tag").textContent = "6m"; }],
+        [1200, function () {
+          if (chip) { chip.classList.remove("new"); chip.querySelector(".dot").className = "dot done"; chip.querySelector(".tag").textContent = "done"; }
+          boxA.style.width = "4%"; boxMeta.textContent = "agents 4%";
+          say('<span class="ok">✓ SYR-42 done</span> <span class="d">exit 0, 4 files, +118 −31</span>');
+        }],
+        [4200, function () {}]
+      ];
+
+      var step = 0, timer = null, visible = true;
+      function tick() {
+        timer = null;
+        if (!visible || document.hidden) return;
+        var s = script[step];
+        s[1]();
+        step = (step + 1) % script.length;
+        timer = setTimeout(tick, s[0]);
+      }
+      function resume() { if (!timer && visible && !document.hidden) timer = setTimeout(tick, 300); }
+      document.addEventListener("visibilitychange", resume);
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver(function (es) { visible = es[0].isIntersecting; resume(); }).observe(board);
+      }
+      resume();
+    })();
+  </script>
+</body>
+</html>

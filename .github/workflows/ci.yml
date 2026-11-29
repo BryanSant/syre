@@ -222,11 +222,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Lint install.sh
+      - name: Lint install.sh and tools/release
         run: |
-          shellcheck -s sh install.sh test/install/*.sh test/packages/*.sh
-          sh -n install.sh
-          dash -n install.sh
+          shellcheck -s sh hosting/public/install.sh test/install/*.sh test/packages/*.sh
+          shellcheck -x -P SCRIPTDIR tools/release/*.sh
+          sh -n hosting/public/install.sh
+          dash -n hosting/public/install.sh
 
       - name: Build snapshot release (no web build)
         uses: goreleaser/goreleaser-action@v6
@@ -234,7 +235,22 @@ jobs:
           version: "~> v2"
           args: release --snapshot --clean --skip=before
 
-      - name: Lay out v1, v2 and bad-checksum releases
+      - name: Release tools dry run (tools/release, throwaway key)
+        env:
+          SYRE_RELEASE_DRY_RUN: "1"
+        run: |
+          export SYRE_RELEASE_DRY_RUN_KEY="$RUNNER_TEMP/throwaway.pem"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$SYRE_RELEASE_DRY_RUN_KEY"
+          tools/release/stage.sh dist "$RUNNER_TEMP/out"
+          for step in sign upload pointer verify hosting github install-check; do
+            case $step in
+            sign | pointer) tools/release/publish.sh $step "$RUNNER_TEMP/out" "$SYRE_RELEASE_DRY_RUN_KEY" ;;
+            upload | verify | github) tools/release/publish.sh $step "$RUNNER_TEMP/out" ;;
+            *) tools/release/publish.sh $step ;;
+            esac
+          done
+
+      - name: Lay out signed v1, v2 and refused releases (throwaway key)
         run: python3 test/install/make_releases.py dist releases
 
       - uses: actions/upload-artifact@v4
@@ -309,7 +325,7 @@ jobs:
       - name: Serve the releases
         run: |
           python3 -m http.server 18765 -d releases >/dev/null 2>&1 &
-          for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:18765/v1/checksums.txt && exit 0; sleep 0.2; done
+          for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:18765/v1/latest/LATEST && exit 0; sleep 0.2; done
           exit 1
 
       - name: Run install.sh in a clean ${{ matrix.image }} container
@@ -337,7 +353,7 @@ jobs:
       - name: Serve the releases
         run: |
           python3 -m http.server 18765 -d releases >/dev/null 2>&1 &
-          for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:18765/v1/checksums.txt && exit 0; sleep 0.2; done
+          for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:18765/v1/latest/LATEST && exit 0; sleep 0.2; done
           exit 1
 
       - name: Run install.sh
@@ -365,7 +381,7 @@ jobs:
         run: |
           Start-Process python -ArgumentList '-m', 'http.server', '18765', '-d', 'releases' -WindowStyle Hidden
           foreach ($i in 1..50) {
-            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18765/v1/checksums.txt | Out-Null; exit 0 } catch { Start-Sleep -Milliseconds 200 }
+            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18765/v1/latest/LATEST | Out-Null; exit 0 } catch { Start-Sleep -Milliseconds 200 }
           }
           exit 1
 

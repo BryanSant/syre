@@ -56,6 +56,91 @@ jobs:
           SYRE_PUBLISH_AUR: ${{ vars.SYRE_PUBLISH_AUR }}
           AUR_KEY: ${{ secrets.AUR_KEY }}
 
+      # What tools/release/stage.sh lays out for syre.dev: the combined archives, goreleaser's
+      # checksums and the version it built.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: |
+            dist/syre_*.tar.gz
+            dist/syre_*.zip
+            dist/checksums.txt
+            dist/metadata.json
+          retention-days: 7
+
+  # syre.dev (SYR-G6163): the signed tree in gs://jumpkick/syre/releases/<version>/, the signed
+  # pointer that makes it live, the installers, and the signed sums on the GitHub release, the
+  # way smaq ships (tools/release/publish.sh, docs/deploy.md "Releasing"). On a tag it
+  # publishes; run by hand (no tag) it is a dry run with a throwaway key that prints every
+  # gsutil, firebase and gh command instead.
+  #
+  # Secrets: SYRE_RELEASE_RSA_KEY_PEM (JumpKick's release key, the one the installers trust)
+  # and SYRE_RELEASE_GCS_SA_JSON (a service account that writes gs://jumpkick/syre/ and
+  # deploys Firebase Hosting site syre in project jkbuild). vars.SYRE_SITE overrides the site
+  # the steps check (default https://syre.web.app, the same Firebase site as syre.dev).
+  publish:
+    name: Publish to syre.dev (signed)
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    env:
+      SYRE_SITE: ${{ vars.SYRE_SITE || 'https://syre.web.app' }}
+      SYRE_RELEASE_DRY_RUN: ${{ startsWith(github.ref, 'refs/tags/') && '0' || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist/
+
+      - name: Stage the release tree
+        run: tools/release/stage.sh dist dist/out
+
+      - name: Sign
+        env:
+          RELEASE_KEY: ${{ secrets.SYRE_RELEASE_RSA_KEY_PEM }}
+        run: |
+          umask 077
+          if [ "$SYRE_RELEASE_DRY_RUN" = 1 ]; then
+            openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/release.pem"
+            echo "SYRE_RELEASE_DRY_RUN_KEY=$RUNNER_TEMP/release.pem" >> "$GITHUB_ENV"
+          else
+            [ -n "$RELEASE_KEY" ] || { echo "SYRE_RELEASE_RSA_KEY_PEM is not set" >&2; exit 1; }
+            printf '%s\n' "$RELEASE_KEY" > "$RUNNER_TEMP/release.pem"
+          fi
+          tools/release/publish.sh sign dist/out "$RUNNER_TEMP/release.pem"
+
+      - uses: google-github-actions/auth@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          credentials_json: ${{ secrets.SYRE_RELEASE_GCS_SA_JSON }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+        if: startsWith(github.ref, 'refs/tags/')
+
+      - name: Upload, then the pointer (the release goes live)
+        run: |
+          tools/release/publish.sh upload dist/out
+          tools/release/publish.sh pointer dist/out "$RUNNER_TEMP/release.pem"
+          tools/release/publish.sh verify dist/out
+
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.pem"
+
+      - name: syre.dev (the installers, after the pointer they read)
+        run: tools/release/publish.sh hosting
+
+      - name: Signed sums on the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release/publish.sh github dist/out
+
+      - name: A clean install from syre.dev
+        run: tools/release/publish.sh install-check
+
   container:
     name: Build & Publish Multi-Arch syred Image
     runs-on: ubuntu-latest

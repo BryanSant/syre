@@ -3,7 +3,7 @@
 #
 #   install-ps1-test.ps1 -Base http://127.0.0.1:18765 [-BinariesOnly] [-SetupArgs --no-service,--no-open]
 #
-# Base serves make_releases.py's OUT (v1/, v2/, bad/). -BinariesOnly runs only the
+# Base serves make_releases.py's OUT (v1/, v2/, bad/, badsig/, old/, empty/). -BinariesOnly runs only the
 # SYRE_NO_SETUP=1 cases, into a throwaway directory, so it is safe on a machine with a
 # real Syre setup; without it the test also runs `syre setup` for this user (CI).
 param(
@@ -54,6 +54,25 @@ try {
     if (-not $failed) { Fail 'install with a bad checksum succeeded' }
     if (Test-Path -LiteralPath $dir) { Fail "a bad checksum still created $dir" }
     Pass 'checksum mismatch aborts and installs nothing'
+
+    # 1b. SHA256SUMS signed by another key, a pointer below the installer's floor, and a
+    #     site with nothing published yet.
+    foreach ($case in @(
+            @('badsig', "signature does not verify against Syre's release key", 'a bad SHA256SUMS signature'),
+            @('old', 'older than the', 'a rolled-back pointer'),
+            @('empty', 'no Syre release has been published', 'a site with no release'))) {
+        $failed = $false
+        try {
+            Invoke-Installer $case[0] @{ SYRE_NO_SETUP = '1'; SYRE_INSTALL_DIR = $dir }
+        } catch {
+            $failed = $true
+            Write-Host $_.Exception.Message
+            if ($_.Exception.Message -notmatch [regex]::Escape($case[1])) { Fail "no clear message for $($case[2]): $($_.Exception.Message)" }
+        }
+        if (-not $failed) { Fail "install from $($case[0]) succeeded" }
+        if (Test-Path -LiteralPath $dir) { Fail "$($case[2]) still created $dir" }
+        Pass "$($case[2]) aborts and installs nothing"
+    }
 
     # 2. SYRE_INSTALL_DIR needs SYRE_NO_SETUP.
     $failed = $false

@@ -28,3 +28,6 @@ internal/controller/webdist/*
 .vscode/
 *.swp
 .playwright-mcp/
+
+# Firebase Hosting deploy cache
+.firebase/

@@ -21,22 +21,26 @@ Syre cleanly decouples **LLM coordination** from **human observability** across 
 Linux and macOS:
 
 ```bash
-curl -fsSL https://github.com/BryanSant/syre/releases/latest/download/install.sh | sh
+curl -fsSL https://syre.dev/install.sh | sh
 ```
 
 Windows (PowerShell 5.1 or 7, no admin rights):
 
 ```powershell
-irm https://github.com/BryanSant/syre/releases/latest/download/install.ps1 | iex
+irm https://syre.dev/install.ps1 | iex
 ```
 
-Each downloads the release archive for your OS and CPU, checks its SHA-256 against the
-release's `checksums.txt`, and runs `syre setup`, which installs `syre` and `syred` for
+(Until syre.dev's DNS is live, use `https://syre.web.app/install.sh` and `install.ps1`.)
+Each reads the signed latest-release pointer, checks the release's `SHA256SUMS` against
+its signature (JumpKick's release key, built into the installer) and the archive for your
+OS and CPU against `SHA256SUMS`, and only then runs `syre setup`, which installs `syre` and `syred` for
 your user, starts the hub and this machine's `syred` at logon and adds a Syre launcher to
 your app menu, Spotlight or Start menu. Run it again to upgrade. Arguments go to `syre
 setup`: `curl … | sh -s -- --no-open`, or on Windows
-`& ([scriptblock]::Create((irm …/install.ps1))) --no-open`. `SYRE_VERSION=v1.2.3` installs
-that release, and `SYRE_NO_SETUP=1` installs the binaries only.
+`& ([scriptblock]::Create((irm …/install.ps1))) --no-open`. `SYRE_VERSION=1.2.3` installs
+that release, and `SYRE_NO_SETUP=1` installs the binaries only. The installers'
+source is `hosting/public/` (the one copy; syre.dev serves it, and each GitHub release
+carries it too).
 
 ## Quick Start
 
@@ -191,7 +195,32 @@ Before pushing a `v*` tag (which triggers `.github/workflows/release.yml`):
 2. Run the manual **[pre-release walkthrough](docs/walkthrough.md)** against the real agent
    CLIs on a real machine with no API key, and record the sign-off in the release ticket or
    PR. A failed required step blocks the release.
-3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Set both installers' floors to the new version: `RELEASE_FLOOR` in
+   `hosting/public/install.sh` and `$ReleaseFloor` in `hosting/public/install.ps1` (they
+   refuse a signed pointer older than their floor, a rollback). Commit.
+4. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+The workflow builds with GoReleaser (the GitHub release, the packages, the container), then
+publishes to syre.dev the way smaq does, with `tools/release/`:
+
+| Step | What |
+|---|---|
+| `stage.sh dist <out>` | `<out>/<version>/`: the combined `syre_<version>_<os>_<arch>` archives and `SHA256SUMS` |
+| `publish.sh sign <out> <key.pem>` | `SHA256SUMS.sig`, with JumpKick's release key (refuses any other) |
+| `publish.sh upload <out>` | `gs://jumpkick/syre/releases/<version>/` |
+| `publish.sh pointer <out> <key.pem>` | once the site serves every file as signed: the signed `latest/LATEST` (the release is live) |
+| `publish.sh verify <out>` | the pointer and sums as `https://syre.dev/releases` serves them |
+| `publish.sh hosting` | `firebase deploy` of `hosting/public` (site `syre`, project `jkbuild`) |
+| `publish.sh github <out>` | `SHA256SUMS` and its signature onto the GitHub release |
+| `publish.sh install-check` | `curl <site>/install.sh \| sh` from a clean home installs this version |
+
+It needs the repository secrets `SYRE_RELEASE_RSA_KEY_PEM` (the release key) and
+`SYRE_RELEASE_GCS_SA_JSON` (a service account that writes `gs://jumpkick/syre/` and deploys
+the Hosting site). The same steps run by hand from the machine that holds the key; prefix
+them with `SYRE_SITE=https://syre.web.app` until syre.dev's DNS is live. Run the workflow by
+hand (no tag), or set `SYRE_RELEASE_DRY_RUN=1` (and `SYRE_RELEASE_DRY_RUN_KEY` to a throwaway
+key) locally, for a dry run that prints every `gsutil`, `firebase` and `gh` command instead.
+Homebrew, winget and the AUR stay parked (`.goreleaser.yaml`).
 
 ## License
 

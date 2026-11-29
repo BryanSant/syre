@@ -3,7 +3,7 @@
 #
 #   install-sh-test.sh BASE_URL [syre setup args...]
 #
-# BASE_URL serves make_releases.py's OUT (v1/, v2/, bad/). The setup args go to every
+# BASE_URL serves make_releases.py's OUT (v1/, v2/, bad/, badsig/, old/, empty/). The setup args go to every
 # install (containers without systemd pass --no-service; all pass --no-open).
 set -eu
 
@@ -39,6 +39,25 @@ printf '%s\n' "$out"
 printf '%s\n' "$out" | grep -q "checksum mismatch" || fail "no clear checksum mismatch message"
 [ ! -e "$bindir/syre" ] || fail "a bad checksum still installed $bindir/syre"
 pass "checksum mismatch aborts and installs nothing"
+
+# expect_refusal ROOT MESSAGE WHAT: installing from ROOT fails with MESSAGE and installs nothing.
+expect_refusal() {
+	# No setup arguments: it must stop before setup runs.
+	if out=$(fetch "$base/$1/install.sh" | SYRE_DOWNLOAD_URL="$base/$1" sh -s -- --no-service --no-open 2>&1); then
+		printf '%s\n' "$out"
+		fail "install from $1 succeeded"
+	fi
+	printf '%s\n' "$out"
+	printf '%s\n' "$out" | grep -q "$2" || fail "no clear message for $3"
+	[ ! -e "$bindir/syre" ] || fail "$3 still installed $bindir/syre"
+	pass "$3 aborts and installs nothing"
+}
+
+# 1b. SHA256SUMS signed by another key, a pointer below the installer's floor, and a
+#     site with nothing published yet.
+expect_refusal badsig "signature does not verify against Syre's release key" "a bad SHA256SUMS signature"
+expect_refusal old "older than the" "a rolled-back pointer"
+expect_refusal empty "no Syre release has been published" "a site with no release"
 
 # 2. SYRE_INSTALL_DIR needs SYRE_NO_SETUP.
 if SYRE_INSTALL_DIR="$scratch/nope" SYRE_DOWNLOAD_URL="$base/v1" sh -c "$(fetch "$base/v1/install.sh")" 2>"$scratch/err"; then

@@ -72,19 +72,24 @@ archives:
 checksum:
   name_template: "checksums.txt"
   extra_files:
-    - glob: ./install.sh
-    - glob: ./install.ps1
+    - glob: ./hosting/public/install.sh
+    - glob: ./hosting/public/install.ps1
 
-# The installers are served from the latest release, so their stable URLs are
-#   https://github.com/BryanSant/syre/releases/latest/download/install.sh
-#   https://github.com/BryanSant/syre/releases/latest/download/install.ps1
+# The installers live in hosting/public/ and are served by syre.dev (firebase.json); a copy
+# rides along on each GitHub release. They install from the signed tree in
+# gs://jumpkick/syre/releases/<version>/ that tools/release/ makes from these archives
+# (SHA256SUMS + SHA256SUMS.sig, signed pointer latest/LATEST), not from this release.
+# The release workflow adds SHA256SUMS and its signature here too (publish.sh github).
 release:
   extra_files:
-    - glob: ./install.sh
-    - glob: ./install.ps1
+    - glob: ./hosting/public/install.sh
+    - glob: ./hosting/public/install.ps1
 
 # --- Package managers (SYR-8JGT1 Homebrew, SYR-73XXN winget, SYR-B63CR Linux packages;
 # SYR-W6RDS mise needs no publisher) ---
+#
+# Parked (SYR-G6163): Bryan's projects ship through signed install scripts on Firebase
+# plus GCS, like smaq; these channels stay off. Leave the SYRE_PUBLISH_* variables unset.
 #
 # Every publisher that writes outside this repo is off unless its SYRE_PUBLISH_* variable
 # is "true" in the release job: without it, `goreleaser release` still renders the cask,
