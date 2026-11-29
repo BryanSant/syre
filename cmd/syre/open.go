@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/spf13/cobra"
 )
@@ -19,15 +20,16 @@ import (
 // syre open (SYR-1TDWB): the one action a desktop launcher runs. It starts the hub if it
 // isn't running, makes sure this machine's syred is up, and opens the UI already signed
 // in, with nothing to copy or type. Run again while everything is up, it only opens the
-// UI (about a second). Its own log goes to <config dir>/logs/open.log, since a launcher
+// UI (about a second). Its own log goes to <home>/logs/open.log, since a launcher
 // shows no terminal.
 
 const (
 	hubStartTimeout = 30 * time.Second
 	healthTimeout   = time.Second
-	// defaultOpenListen is where a hub `syre open` starts without setup's config
-	// listens: loopback, so nothing on the LAN sees a hub nobody configured.
-	defaultOpenListen = "127.0.0.1:8420"
+	// defaultOpenListen is where a hub listens without a listen_addr in hub.yaml
+	// (config.DefaultListenAddr): loopback, so nothing on the LAN sees a hub nobody
+	// configured.
+	defaultOpenListen = config.DefaultListenAddr
 )
 
 // openURL opens a link with the desktop's default handler (tests replace it). With an
@@ -111,18 +113,18 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		fmt.Fprintf(logw, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
 	}
 
-	// After `syre setup` the hub's config says where it listens (another user's hub may
-	// hold the default port: SYR-X3J64); otherwise the hub records it once up.
+	// The hub's config, <home>/hub.yaml, says where it listens (another user's hub may
+	// hold the default port: SYR-X3J64); without one it listens on the default.
 	hubConfig := setupHubConfig(dir)
 	if _, err := os.Stat(hubConfig); err != nil {
 		hubConfig = ""
 	}
 	hubURL := setupHubURL(hubConfig)
 	if !hubHealthy(ctx, hubURL) {
-		// The hub always starts in its data dir, never the caller's cwd (SYR-M11SV: a
+		// The hub always starts in the Syre home, never the caller's cwd (SYR-M11SV: a
 		// launch from a test's temp dir, or a stale local-hub.yaml, put the user's hub
-		// and its database there). With setup's config it runs exactly as the logon
-		// service does; without one, on loopback only.
+		// and its database there). A plain `syre serve` reads <home>/hub.yaml, exactly
+		// as the logon service does, and without one listens on loopback only.
 		data, err := hubDataDir()
 		if err != nil {
 			return err
@@ -131,16 +133,11 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 			return err
 		}
 		args := []string{"serve"}
-		if hubConfig != "" {
-			args = append(args, "--config", hubConfig)
-		} else {
-			args = append(args, "--listen", defaultOpenListen)
-		}
 		logf("starting the hub in %s (log: %s)", data, filepath.Join(logs, "hub.log"))
-		if hubConfig == "" {
-			logf("no hub config from syre setup, so the hub listens on %s, this machine only. "+
-				"For LAN or tailnet access, run syre setup, or set listen_addr (for example \":8420\") in %s",
-				defaultOpenListen, setupHubConfig(dir))
+		if configHubURL(hubConfig) == "" {
+			logf("no listen_addr in %s, so the hub listens on %s, this machine only. "+
+				"For LAN access, run syre setup --lan, or set listen_addr (for example \":8420\") there",
+				setupHubConfig(dir), defaultOpenListen)
 		}
 		if err := startHubProcess(data, args, filepath.Join(logs, "hub.log")); err != nil {
 			return fmt.Errorf("start the hub: %w", err)

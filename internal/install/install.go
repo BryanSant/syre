@@ -64,8 +64,8 @@ func (ExecRunner) Run(ctx context.Context, stdin string, name string, args ...st
 // at a temp dir.
 type Env struct {
 	Home string
-	// ConfigDir holds the per-user syred config (0600): ~/.config/syre on Linux,
-	// ~/Library/Application Support/syre on macOS, %LOCALAPPDATA%\syre on Windows.
+	// ConfigDir holds the per-user syred configs (0600): the Syre home, ~/.syre
+	// (%USERPROFILE%\.syre), or $SYRE_STATE_DIR.
 	ConfigDir string
 	// LogDir holds log files for mechanisms without a journal (macOS, Windows).
 	LogDir string
@@ -197,9 +197,6 @@ func (in *Installer) ManagedBinPath() string {
 	}
 	if runtime.GOOS == "windows" {
 		local := filepath.Join(in.Env.Home, "AppData", "Local")
-		if in.Env.ConfigDir != "" {
-			local = filepath.Dir(in.Env.ConfigDir)
-		}
 		return filepath.Join(local, "Programs", "syred", "syred.exe")
 	}
 	return filepath.Join(in.Env.Home, ".local", "bin", "syred")

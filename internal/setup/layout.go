@@ -21,13 +21,14 @@ type Layout struct {
 	// BinDir is the stable per-user location of syre and syred: ~/.local/bin,
 	// ~/Applications/Syre.app/Contents/MacOS, %LOCALAPPDATA%\Programs\Syre.
 	BinDir string
-	// ConfigDir is the syre CLI's config dir (os.UserConfigDir()/syre): local-hub.yaml,
+	// ConfigDir is the Syre home (~/.syre, or --home / $SYRE_HOME): local-hub.yaml,
 	// credentials and `syre open`'s logs.
 	ConfigDir string
-	// HubDir holds the hub's database, tokens and secret key (owner-only), the same
-	// directory `syre open` starts a hub in.
+	// HubDir holds the hub's database, tokens, secret key and hub.yaml (owner-only),
+	// the same directory `syre open` starts a hub in: the Syre home too.
 	HubDir string
-	// LogDir holds the hub's log where there is no journal (macOS, Windows).
+	// LogDir holds the hub's log where there is no journal (macOS, Windows):
+	// <home>/logs.
 	LogDir string
 	// SystemdUserDir (Linux) and LaunchAgentsDir (macOS) hold service definitions.
 	SystemdUserDir  string
@@ -42,8 +43,8 @@ type Layout struct {
 	DesktopDir   string
 	// SystemRoot is %SystemRoot% (conhost.exe for the windowless shortcut).
 	SystemRoot string
-	// ExtraDataDirs are removed by --purge too: on Windows, %LOCALAPPDATA%\syre (syred's
-	// config and logs, the hub task's record).
+	// ExtraDataDirs are removed by --purge too: on Windows, %LOCALAPPDATA%\syre (where
+	// older versions kept syred's config and logs and the hub task's record).
 	ExtraDataDirs []string
 }
 
@@ -61,14 +62,14 @@ func (l Layout) HubConfigPath() string { return filepath.Join(l.HubDir, "hub.yam
 // HubLogPath is the hub service's log file (unused on Linux: the journal).
 func (l Layout) HubLogPath() string { return filepath.Join(l.LogDir, "hub.log") }
 
-// DefaultLayout returns the running user's layout. configDir is the syre CLI's config
-// directory.
+// DefaultLayout returns the running user's layout. configDir is the Syre home (or
+// $SYRE_CONFIG_DIR).
 func DefaultLayout(goos, configDir string) (Layout, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return Layout{}, fmt.Errorf("cannot determine your home directory: %v", err)
 	}
-	l := Layout{GOOS: goos, Home: home, ConfigDir: configDir, HubDir: filepath.Join(configDir, "hub")}
+	l := Layout{GOOS: goos, Home: home, ConfigDir: configDir, HubDir: configDir, LogDir: filepath.Join(configDir, "logs")}
 	switch goos {
 	case "linux":
 		l.BinDir = filepath.Join(home, ".local", "bin")
@@ -81,12 +82,10 @@ func DefaultLayout(goos, configDir string) (Layout, error) {
 			cfg = filepath.Join(home, ".config")
 		}
 		l.SystemdUserDir = filepath.Join(cfg, "systemd", "user")
-		l.LogDir = filepath.Join(configDir, "logs")
 	case "darwin":
 		l.AppDir = filepath.Join(home, "Applications", "Syre.app")
 		l.BinDir = filepath.Join(l.AppDir, "Contents", "MacOS")
 		l.LaunchAgentsDir = filepath.Join(home, "Library", "LaunchAgents")
-		l.LogDir = filepath.Join(home, "Library", "Logs", "syre")
 	case "windows":
 		local := os.Getenv("LOCALAPPDATA")
 		if local == "" {
@@ -103,7 +102,7 @@ func DefaultLayout(goos, configDir string) (Layout, error) {
 		if l.SystemRoot == "" {
 			l.SystemRoot = `C:\Windows`
 		}
-		l.LogDir = filepath.Join(configDir, "logs")
+		// Where older versions kept syred's config and logs and the hub task's record.
 		l.ExtraDataDirs = []string{filepath.Join(local, "syre")}
 	default:
 		return Layout{}, fmt.Errorf("syre setup is not supported on %s", goos)

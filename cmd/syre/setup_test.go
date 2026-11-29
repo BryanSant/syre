@@ -148,12 +148,10 @@ func TestOpenUsesSetupsHubNotTheDefaultPort(t *testing.T) {
 	var startedIn, startedWith string
 	stubOpen(t, func(d string, args []string, _ string) error {
 		startedIn = d
-		if len(args) == 3 && args[0] == "serve" && args[1] == "--config" {
-			startedWith = args[2]
-		}
+		startedWith = strings.Join(args, " ")
 		// Stand in for the hub coming up on setup's port: point the config there.
 		_, base := authHub(t)
-		tokens := filepath.Join(dir, "hub", tokensFileName)
+		tokens := filepath.Join(dir, tokensFileName)
 		if err := writeTokensFile(tokens, persistedTokens{RecoveryKey: "rk-test"}); err != nil {
 			t.Fatal(err)
 		}
@@ -166,8 +164,9 @@ func TestOpenUsesSetupsHubNotTheDefaultPort(t *testing.T) {
 	if err := runOpen(context.Background(), &out, openOptions{noBrowser: true}); err != nil {
 		t.Fatalf("open: %v\n%s", err, out.String())
 	}
-	if startedWith != cfg || startedIn != filepath.Join(dir, "hub") {
-		t.Fatalf("hub started in %q with %q, want %q with %q (the other user's hub was taken for ours)", startedIn, startedWith, filepath.Join(dir, "hub"), cfg)
+	// A plain serve reads the home's hub.yaml, as the logon service does.
+	if startedWith != "serve" || startedIn != dir {
+		t.Fatalf("hub started in %q with %q, want %q with \"serve\" (the other user's hub was taken for ours)", startedIn, startedWith, dir)
 	}
 	if strings.Contains(out.String(), otherBase) {
 		t.Fatalf("opened the other hub:\n%s", out.String())

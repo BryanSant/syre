@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,13 +20,13 @@ import (
 //
 //   - URL: --url, else $SYRE_URL, else the hub last signed in to with `syre login`,
 //     else the hub running on this machine (recorded by `syre serve` in local-hub.yaml),
-//     else the listen address in `syre setup`'s hub config (hub/hub.yaml),
+//     else the listen address in the hub's config (hub.yaml in the Syre home),
 //     else http://127.0.0.1:8420.
 //   - Credential: --token, else $SYRE_TOKEN, else the device credential `syre login`
 //     saved for that URL (credentials.yaml), else, for a loopback URL only, the hub's
 //     recovery key from its tokens file (readable only by the user running the hub).
 //
-// Both files live in the user config dir (os.UserConfigDir()/syre, or
+// Both files live in the Syre home (~/.syre, or --home / $SYRE_HOME, or
 // $SYRE_CONFIG_DIR) with mode 0600.
 
 const (
@@ -34,17 +35,9 @@ const (
 	defaultHubURL       = "http://127.0.0.1:8420"
 )
 
-// configDir is where the CLI keeps credentials.
-func configDir() (string, error) {
-	if d := strings.TrimSpace(os.Getenv("SYRE_CONFIG_DIR")); d != "" {
-		return d, nil
-	}
-	d, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(d, "syre"), nil
-}
+// configDir is where the CLI keeps credentials and the hub its data: the Syre home,
+// or $SYRE_CONFIG_DIR (internal/syrehome).
+func configDir() (string, error) { return syrehome.ConfigDir() }
 
 // savedCredential is one hub's device credential.
 type savedCredential struct {

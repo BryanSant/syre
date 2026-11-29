@@ -32,8 +32,7 @@ async function startHub(): Promise<Hub> {
       cwd: repoRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: subscriptionOnlyEnv({
-        SYRE_STATE_DIR: path.join(tmpDir, 'state'),
-        SYRE_CONFIG_DIR: path.join(tmpDir, 'config'),
+        SYRE_HOME: path.join(tmpDir, 'home'),
         SYRE_INSTALL_DRY_RUN: '1',
         SYRE_DISABLE_AGENT_DISCOVERY: '1',
       }),

@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,23 +15,56 @@ import (
 	"text/tabwriter"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/spf13/cobra"
 )
 
 var version = "dev"
 
 func main() {
+	if err := newRootCmd().Execute(); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", "syre", err)
+		os.Exit(1)
+	}
+}
+
+// stdinIsTerminal reports whether syre runs in a terminal (tests replace it).
+var stdinIsTerminal = func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) }
+
+// bareOpen is what a bare `syre` in a terminal runs: `syre open` (tests replace it).
+var bareOpen = func(ctx context.Context, out io.Writer) error { return runOpen(ctx, out, openOptions{}) }
+
+func newRootCmd() *cobra.Command {
+	var home string
 	rootCmd := &cobra.Command{
 		// Runtime errors are printed once, by main, without the usage text.
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Use:           "syre",
 		Short:         "Syre distributed agent control plane",
-		Version:       version,
+		Long: "Syre distributed agent control plane.\n\n" +
+			"Run in a terminal with no command, syre runs `syre open`: it starts the hub on\n" +
+			"this machine if needed and opens Syre, signed in. `syre help` lists the commands.\n\n" +
+			"Everything per-user lives in the Syre home, ~/.syre (%USERPROFILE%\\.syre on\n" +
+			"Windows); --home or $SYRE_HOME puts it elsewhere.",
+		Version: version,
+		Args:    cobra.NoArgs,
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			return setupHome(cmd, home, "syre")
+		},
+		// Bare `syre` in a terminal is `syre open` (SYR-EBTWV); otherwise, help.
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !stdinIsTerminal() {
+				return cmd.Help()
+			}
+			return bareOpen(cmd.Context(), cmd.OutOrStdout())
+		},
 	}
+	rootCmd.PersistentFlags().StringVar(&home, "home", "", "Syre home: where everything per-user lives (default ~/.syre, or $"+syrehome.Env+")")
 
 	rootCmd.AddCommand(
 		newServeCmd(),
@@ -52,11 +84,29 @@ func main() {
 		newSetupCmd(),
 		newUninstallCmd(),
 	)
+	return rootCmd
+}
 
-	if err := rootCmd.Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", "syre", err)
-		os.Exit(1)
+// setupHome applies --home, makes relative home overrides absolute, and moves an older
+// install's files into the default home (syrehome.MigrateDefault), logging to stderr.
+func setupHome(cmd *cobra.Command, home, prog string) error {
+	errw := cmd.ErrOrStderr()
+	for _, n := range syrehome.NormalizeEnv() {
+		fmt.Fprintf(errw, "%s: %s\n", prog, n)
 	}
+	if cmd.Flags().Changed("home") {
+		abs, rel, err := syrehome.Set(home)
+		if err != nil {
+			return err
+		}
+		if rel {
+			fmt.Fprintf(errw, "%s: --home %s is relative; using %s\n", prog, home, abs)
+		}
+	}
+	syrehome.MigrateDefault(func(format string, args ...any) {
+		fmt.Fprintf(errw, "%s: "+format+"\n", append([]any{prog}, args...)...)
+	})
+	return nil
 }
 
 func newServeCmd() *cobra.Command {
@@ -82,6 +132,9 @@ func newServeCmd() *cobra.Command {
 			"`syre pair` for another link at any time; signed-in browsers can add devices\n" +
 			"from Settings → Devices.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			var notes []string
+			note := func(s string) { notes = append(notes, s) }
+			configPath = absPath(configPath, "--config", note)
 			cfg, err := loadServeConfig(configPath)
 			if err != nil {
 				return err
@@ -113,6 +166,8 @@ func newServeCmd() *cobra.Command {
 			if cmd.Flags().Changed("allowed-origin") {
 				cfg.AllowedOrigins = allowedOrigins
 			}
+			absServePaths(&cfg, note)
+			logFile = absPath(logFile, "--log-file", note)
 
 			var logw io.Writer = os.Stderr
 			if logFile != "" {
@@ -128,15 +183,19 @@ func newServeCmd() *cobra.Command {
 				logw = f
 			}
 			logger := logx.New(logw, slog.LevelInfo)
-			if cfg.DBPath == "" {
-				return errors.New("cannot find the per-user data dir for the hub's database: pass --db")
+			for _, n := range notes {
+				logger.Info(n)
 			}
+			if cfg.DBPath == "" {
+				return errNoHome
+			}
+			logger.Info("Hub data: " + cfg.DBPath)
 			warnLegacyDB(cfg, logger)
 			if err := prepareServeConfig(&cfg, logger); err != nil {
 				return err
 			}
 
-			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
 			// Under `syre setup`'s Windows logon task the hub's parent is conhost
 			// --headless; ending the task ends only conhost, so stop with it.
@@ -154,9 +213,9 @@ func newServeCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to controller YAML config")
-	cmd.Flags().StringVar(&listenAddr, "listen", "", "HTTP/WS listen address (default :8420, or 127.0.0.1:8420 with --no-auth)")
-	dbHelp := "SQLite database path; the tokens file and secret key go next to it (default syre.db in the per-user data dir"
+	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to controller YAML config (default hub.yaml in the Syre home, when it exists)")
+	cmd.Flags().StringVar(&listenAddr, "listen", "", "HTTP/WS listen address (default "+config.DefaultListenAddr+", this machine only; e.g. :8420 for the LAN)")
+	dbHelp := "SQLite database path; the tokens file and secret key go next to it (default syre.db in the Syre home"
 	if def := defaultDBPath(); def != "" {
 		dbHelp += ", " + def
 	}

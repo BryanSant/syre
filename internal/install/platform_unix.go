@@ -8,6 +8,8 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+
+	"github.com/BryanSant/syre/internal/syrehome"
 )
 
 // DefaultEnv returns the current user's environment.
@@ -27,9 +29,13 @@ func DefaultEnv() (Env, error) {
 	} else {
 		env.User = os.Getenv("USER")
 	}
+	// Configs and logs live in the Syre home (SYR-EBTWV), next to syred's state.
+	env.ConfigDir = syrehome.StateDir()
+	if env.ConfigDir == "" {
+		return Env{}, fmt.Errorf("cannot determine the Syre home: set %s", syrehome.Env)
+	}
+	env.LogDir = filepath.Join(env.ConfigDir, "logs")
 	if runtime.GOOS == "darwin" {
-		env.ConfigDir = filepath.Join(home, "Library", "Application Support", "syre")
-		env.LogDir = filepath.Join(home, "Library", "Logs", "syre")
 		env.UnitDir = filepath.Join(home, "Library", "LaunchAgents")
 		return env, nil
 	}
@@ -37,8 +43,6 @@ func DefaultEnv() (Env, error) {
 	if cfg == "" || !filepath.IsAbs(cfg) {
 		cfg = filepath.Join(home, ".config")
 	}
-	env.ConfigDir = filepath.Join(cfg, "syre")
-	env.LogDir = filepath.Join(home, ".syre", "logs")
 	env.UnitDir = filepath.Join(cfg, "systemd", "user")
 	return env, nil
 }

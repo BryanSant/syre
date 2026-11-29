@@ -162,8 +162,8 @@ func newFixture(t *testing.T, goos string) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
-	cfg := filepath.Join(home, ".config", "syre")
-	l := Layout{GOOS: goos, Home: home, ConfigDir: cfg, HubDir: filepath.Join(cfg, "hub"), LogDir: filepath.Join(cfg, "logs")}
+	cfg := filepath.Join(home, ".syre")
+	l := Layout{GOOS: goos, Home: home, ConfigDir: cfg, HubDir: cfg, LogDir: filepath.Join(cfg, "logs")}
 	switch goos {
 	case "linux":
 		l.BinDir = filepath.Join(home, ".local", "bin")
@@ -173,7 +173,6 @@ func newFixture(t *testing.T, goos string) *fixture {
 		l.AppDir = filepath.Join(home, "Applications", "Syre.app")
 		l.BinDir = filepath.Join(l.AppDir, "Contents", "MacOS")
 		l.LaunchAgentsDir = filepath.Join(home, "Library", "LaunchAgents")
-		l.LogDir = filepath.Join(home, "Library", "Logs", "syre")
 	case "windows":
 		l.BinDir = filepath.Join(home, "AppData", "Local", "Programs", "Syre")
 		l.StartMenuDir = filepath.Join(home, "Start Menu", "Programs")
@@ -277,8 +276,7 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 				"create   hub       dir      "+l.HubDir,
 				"use      hub       port     8420 (http://127.0.0.1:8420)",
 				"create   hub       file     "+l.HubConfigPath(),
-				"db_path: ",
-				`listen_addr: ":8420"`,
+				`listen_addr: "127.0.0.1:8420"`,
 				"create   hub       service  ",
 				"create   machine   service  ",
 				"then run `syre open`")
@@ -286,7 +284,7 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 			case "linux":
 				contains(t, out,
 					filepath.Join(l.SystemdUserDir, "syre-hub.service"),
-					"ExecStart=\""+f.s.Bin.Syre+"\" \"serve\" \"--config\"",
+					"ExecStart=\""+f.s.Bin.Syre+"\" \"serve\"\n",
 					"warning  path",
 					filepath.Join(l.DataHome, "applications", "syre.desktop"),
 					"Exec="+f.s.Bin.Syre+" open",
@@ -453,7 +451,7 @@ func TestSetupFlags(t *testing.T) {
 		t.Errorf("unexpected parts:\n%s", out)
 	}
 	// `syre open` starts the hub on demand: with the config, so on setup's port.
-	if addr, ok := configListenAddr(f.s.Layout.HubConfigPath()); !ok || addr != ":8420" {
+	if addr, ok := configListenAddr(f.s.Layout.HubConfigPath()); !ok || addr != "127.0.0.1:8420" {
 		t.Errorf("hub config not written under --no-service: %q %v", addr, ok)
 	}
 	if _, err := os.Stat(f.s.Bin.Syre); err != nil {
@@ -509,8 +507,8 @@ func TestUninstallKeepsDataUnlessPurge(t *testing.T) {
 			}
 			left := f.files(t)
 			want := []string{
-				"home/.config/syre/hub/hub.yaml",
-				"home/.config/syre/hub/syre.db",
+				"home/.syre/hub.yaml",
+				"home/.syre/syre.db",
 			}
 			if strings.Join(left, "\n") != strings.Join(want, "\n") {
 				t.Errorf("uninstall left:\n%s\nwant:\n%s\n%s", strings.Join(left, "\n"), strings.Join(want, "\n"), f.out)

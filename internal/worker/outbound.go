@@ -1,11 +1,10 @@
 package worker
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/coder/websocket"
 )
 
@@ -100,17 +99,9 @@ func safeFileName(workerID string) string {
 }
 
 // StateDirEnv overrides syred's state directory (worker ID, machine ID, outbound
-// spool). Tests and side-by-side daemons use it to stay out of ~/.syre.
-const StateDirEnv = "SYRE_STATE_DIR"
+// spool). Tests and side-by-side daemons use it to stay out of the Syre home.
+const StateDirEnv = syrehome.StateDirEnv
 
-// defaultStateDir is syred's per-user state directory: $SYRE_STATE_DIR, else ~/.syre.
-func defaultStateDir() string {
-	if dir := strings.TrimSpace(os.Getenv(StateDirEnv)); dir != "" {
-		return dir
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ""
-	}
-	return filepath.Join(home, ".syre")
-}
+// defaultStateDir is syred's per-user state directory: $SYRE_STATE_DIR, else the Syre
+// home ($SYRE_HOME / --home, else ~/.syre).
+func defaultStateDir() string { return syrehome.StateDir() }

@@ -10,10 +10,10 @@ import (
 
 // prepareServeConfig finalizes the controller config before anything listens:
 // it fails closed on missing tokens (generating and persisting them silently unless --no-auth),
-// applies the auth-dependent default bind address, and warns about risky combinations.
+// applies the default (loopback) bind address, and warns about risky combinations.
 func prepareServeConfig(cfg *config.ControllerConfig, logger *slog.Logger) error {
 	if cfg.ListenAddr == "" {
-		cfg.ListenAddr = config.DefaultListenAddr(cfg.NoAuth)
+		cfg.ListenAddr = config.DefaultListenAddr
 	}
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("invalid controller config: %w", err)

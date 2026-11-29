@@ -167,11 +167,18 @@ func instanceOfConfig(name string) (string, bool) {
 		return "", false
 	case stem == BaseName:
 		return "", true
+	case strings.HasPrefix(stem, nohupPrefix):
+		// The nohup daemon's config (NohupBase) shares the directory: the Syre home
+		// holds both syred's state and the configs install writes (SYR-EBTWV).
+		return "", false
 	case strings.HasPrefix(stem, BaseName+"-"):
 		return strings.TrimPrefix(stem, BaseName+"-"), true
 	}
 	return "", false
 }
+
+// nohupPrefix starts NohupBase's names.
+const nohupPrefix = BaseName + "-nohup-"
 
 // NohupBase is the stem of the nohup daemon files for a worker name, in the state dir:
 // <base>.yaml (its config) and <base>.pid. Keyed by name, so hosts sharing a home
@@ -189,5 +196,5 @@ func NohupBase(name string) string {
 	if slug == "" {
 		slug = "worker"
 	}
-	return "syred-nohup-" + slug
+	return nohupPrefix + slug
 }

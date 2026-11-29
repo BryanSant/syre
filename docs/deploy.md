@@ -38,7 +38,7 @@ to sign in again; one left unused that long is signed out.
 - **The `syre` CLI.** On the hub's machine it needs nothing: it finds the local hub and
   its tokens file on its own. Elsewhere, `syre login https://hub:8420` prints a link and a
   code; approve it in a signed-in browser and the CLI saves its own credential (mode 0600) in
-  your user config directory (`~/.config/syre/credentials.yaml` on Linux). `syre
+  the Syre home (`~/.syre/credentials.yaml`). `syre
   logout` revokes it. `--token` / `SYRE_TOKEN` and `--url` / `SYRE_URL` override.
 - **MCP clients.** **Settings → Devices → Connect an MCP client** creates a credential that
   only works on `/mcp` (it cannot change where the LLM API key goes) and shows a ready-to-run
@@ -59,16 +59,64 @@ encrypted in the database. The master key is `syre-secret.key` next to the datab
 it), or supply it directly as base64 in `SYRE_SECRET_KEY`. Back the key file up together
 with the database: without it a saved API key cannot be decrypted and must be re-entered.
 
-Without `--db`, `db_path` or `SYRE_DB_PATH`, the database (and so the tokens file and the
-secret key) lives in the per-user data dir `syre setup` uses, never the directory the hub
-was started from: `~/Library/Application Support/syre/hub` on macOS,
-`~/.config/syre/hub` (`$XDG_CONFIG_HOME/syre/hub`) on Linux, `%APPDATA%\syre\hub` on
-Windows. A hub that finds a `syre.db` from an older version in its working directory says
-so in its log and leaves it alone; move it into the data dir, or pass `--db`, to keep it.
+### The Syre home
 
-`syre open` starts a hub that isn't running with `syre setup`'s `hub.yaml` when there is
-one, else on `127.0.0.1:8420` only. For LAN or tailnet access, run `syre setup` or set
-`listen_addr` in that `hub.yaml`.
+Everything per-user lives in one directory, the Syre home: `~/.syre`
+(`%USERPROFILE%\.syre` on Windows). It is flat:
+
+| File | What |
+|---|---|
+| `syre.db`, `syre-tokens.yaml`, `syre-secret.key` | the hub's database, recovery key and master key |
+| `hub.yaml` | the hub's config: `syre serve` reads it without `--config`, `syre setup` writes it |
+| `local-hub.yaml`, `credentials.yaml` | where the CLI finds the local hub, and `syre login`'s credentials |
+| `syred.yaml`, `syred-<name>.yaml` | the configs `syred install` writes |
+| `spool/`, `run/`, `scrollback/`, `worker-id-*`, ... | syred's state |
+| `logs/` | `open.log`, the hub's and syred's logs where there is no journal |
+
+Nothing needs a flag. A plain `syre serve` uses `~/.syre/syre.db` and listens on
+`127.0.0.1:8420`, this machine only; Tailscale Serve proxies to loopback, so a tailnet
+needs nothing more. LAN access is opt-in: `--listen :8420`, `listen_addr: ":8420"` in
+`hub.yaml`, or `syre setup --lan`. Another home comes only from `--home <dir>` (on `syre`
+and `syred`) or `SYRE_HOME`, never from the working directory; for development:
+
+```bash
+SYRE_HOME=/var/tmp/syre-dev bin/syre serve
+```
+
+opens `/var/tmp/syre-dev/syre.db` and reads `/var/tmp/syre-dev/hub.yaml` (put
+`public_url`, `listen_addr` and friends there). `SYRE_CONFIG_DIR` (the hub's and CLI's
+files) and `SYRE_STATE_DIR` (syred's state and the configs `syred install` writes)
+narrow it for one side; tests use them. The home is inherited by the syred a hub starts
+for its own machine, so a development hub that should keep using this machine's
+installed syred (state in `~/.syre`) also sets `SYRE_STATE_DIR=~/.syre`:
+
+```bash
+SYRE_HOME=/var/tmp/syre-dev SYRE_STATE_DIR=~/.syre bin/syre serve
+```
+
+`syred install` and `syre setup` put `--home <dir>` on the service's command line only
+when the home they use is not the default. A relative
+path given as a flag or env var is made absolute once at startup and logged; one in
+`hub.yaml` is relative to `hub.yaml`.
+
+A hub that finds a `syre.db` from an older version in its working directory says so in
+its log and leaves it alone; move it into the home, or pass `--db`, to keep it.
+
+**Upgrading an older install.** Older versions kept these files in the per-OS config dir
+(`~/Library/Application Support/syre`, `$XDG_CONFIG_HOME/syre` or `~/.config/syre`,
+`%APPDATA%\syre`, and syred's in `%LOCALAPPDATA%\syre`), with the hub's data in a `hub/`
+subdirectory. The first `syre` or `syred` run with the default home moves each file into
+`~/.syre` when the home lacks it, logs each move to stderr, leaves `README-syre-moved.txt`
+listing what went where, and re-points `hub.yaml` and `local-hub.yaml` at the moved files.
+It never overwrites a file, never removes the old directories (services may use them as
+their working directory), and leaves the hub's database where it is while it looks open
+(a `syre.db-wal` or `-shm` next to it): stop that hub and run `syre` again. Services
+registered by an older version (`syred run --config <old>/syred.yaml`, `syre serve --config
+<old>/hub/hub.yaml`) keep working: a path into a migrated directory resolves to its new
+place. Run `syre setup` or `syred install` again to rewrite them with the new paths.
+
+`syre open` starts a hub that isn't running with a plain `syre serve` in the Syre home,
+so it uses `hub.yaml` when there is one and otherwise listens on `127.0.0.1:8420` only.
 
 Authentication is never silently off: `--no-auth` is for isolated local development and
 binds to `127.0.0.1` by default.
@@ -352,9 +400,9 @@ several daemons (say, a normal and a `--sandbox` one) can run side by side; pass
 
 | OS | What `install` creates | Config | Logs |
 |---|---|---|---|
-| Linux | systemd user unit `~/.config/systemd/user/syred.service`, `systemctl --user enable` + restart; `loginctl enable-linger` so it runs while you are logged out (printed as a `sudo` command if polkit refuses; skip with `--no-linger`) | `~/.config/syre/syred.yaml` | `journalctl --user -u syred` |
-| macOS | LaunchAgent `~/Library/LaunchAgents/dev.syre.syred.plist` (`RunAtLoad`, `KeepAlive`), loaded with `launchctl bootstrap gui/$UID` | `~/Library/Application Support/syre/syred.yaml` | `~/Library/Logs/syre/syred.log` |
-| Windows | Scheduled Task `\syred`: at your logon, not elevated, no console window, no time limit, restarted within a minute if it exits | `%LOCALAPPDATA%\syre\syred.yaml` | `%LOCALAPPDATA%\syre\logs\syred.log` |
+| Linux | systemd user unit `~/.config/systemd/user/syred.service`, `systemctl --user enable` + restart; `loginctl enable-linger` so it runs while you are logged out (printed as a `sudo` command if polkit refuses; skip with `--no-linger`) | `~/.syre/syred.yaml` | `journalctl --user -u syred` |
+| macOS | LaunchAgent `~/Library/LaunchAgents/dev.syre.syred.plist` (`RunAtLoad`, `KeepAlive`), loaded with `launchctl bootstrap gui/$UID` | `~/.syre/syred.yaml` | `~/.syre/logs/syred.log` |
+| Windows | Scheduled Task `\syred`: at your logon, not elevated, no console window, no time limit, restarted within a minute if it exits | `%USERPROFILE%\.syre\syred.yaml` | `%USERPROFILE%\.syre\logs\syred.log` |
 
 The unit and the LaunchAgent record your current `PATH`, so agent CLIs installed under
 Homebrew, `~/.local/bin`, nvm and so on are found; re-run `install` after adding a new

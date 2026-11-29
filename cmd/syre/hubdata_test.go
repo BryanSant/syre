@@ -31,8 +31,8 @@ func emptyDir(t *testing.T, dir string) {
 	}
 }
 
-// A bare `syre serve` keeps its database, tokens file and secret key in the per-user
-// data dir, whatever its cwd (SYR-M11SV).
+// A bare `syre serve` keeps its database, tokens file and secret key in the Syre home,
+// whatever its cwd (SYR-M11SV, SYR-EBTWV).
 func TestServeDefaultsToDataDirNotCwd(t *testing.T) {
 	cfgDir := isolateConfig(t)
 	t.Setenv("SYRE_DB_PATH", "")
@@ -44,7 +44,7 @@ func TestServeDefaultsToDataDirNotCwd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := filepath.Join(cfgDir, "hub")
+	data := cfgDir
 	if want := filepath.Join(data, "syre.db"); cfg.DBPath != want {
 		t.Fatalf("DBPath %q, want %q", cfg.DBPath, want)
 	}
@@ -77,24 +77,38 @@ func TestServeDefaultsToDataDirNotCwd(t *testing.T) {
 	emptyDir(t, cwd)
 }
 
-// An explicit $SYRE_DB_PATH or db_path still wins, relative ones included.
+// An explicit $SYRE_DB_PATH or db_path still wins, relative ones included: an explicit
+// relative path is made absolute once at startup (and logged), one in hub.yaml is
+// relative to hub.yaml.
 func TestServeExplicitDBStillWins(t *testing.T) {
 	cfgDir := isolateConfig(t)
+	cwd := t.TempDir()
+	t.Chdir(cwd)
 	t.Setenv("SYRE_DB_PATH", "rel/env.db")
 	cfg, err := loadServeConfig("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DBPath != "rel/env.db" {
-		t.Fatalf("env: DBPath %q", cfg.DBPath)
+	var notes []string
+	absServePaths(&cfg, func(s string) { notes = append(notes, s) })
+	if want := filepath.Join(cwd, "rel", "env.db"); cfg.DBPath != want || len(notes) != 1 || !strings.Contains(notes[0], want) {
+		t.Fatalf("env: DBPath %q, notes %q, want %q", cfg.DBPath, notes, want)
 	}
 	t.Setenv("SYRE_DB_PATH", "")
-	yml := filepath.Join(cfgDir, "hub.yaml")
+	other := t.TempDir()
+	yml := filepath.Join(other, "hub.yaml")
 	if err := os.WriteFile(yml, []byte("db_path: other.db\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err = loadServeConfig(yml); err != nil || cfg.DBPath != "other.db" {
+	if cfg, err = loadServeConfig(yml); err != nil || cfg.DBPath != filepath.Join(other, "other.db") {
 		t.Fatalf("config: DBPath %q, %v", cfg.DBPath, err)
+	}
+	// Without --config the home's hub.yaml is read.
+	if err := os.WriteFile(filepath.Join(cfgDir, "hub.yaml"), []byte("db_path: mine.db\nlisten_addr: 127.0.0.1:9999\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = loadServeConfig(""); err != nil || cfg.DBPath != filepath.Join(cfgDir, "mine.db") || cfg.ListenAddr != "127.0.0.1:9999" {
+		t.Fatalf("home hub.yaml: %q %q, %v", cfg.DBPath, cfg.ListenAddr, err)
 	}
 }
 
@@ -115,7 +129,7 @@ func TestServeWarnsAboutOldRelativeDB(t *testing.T) {
 	var buf bytes.Buffer
 	warnLegacyDB(cfg, slog.New(slog.NewTextHandler(&buf, nil)))
 	oldAbs, _ := filepath.Abs("syre.db")
-	newDB := filepath.Join(cfgDir, "hub", "syre.db")
+	newDB := filepath.Join(cfgDir, "syre.db")
 	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), oldAbs) || !strings.Contains(buf.String(), newDB) {
 		t.Fatalf("warning should name %s and %s, got %q", oldAbs, newDB, buf.String())
 	}

@@ -12,6 +12,11 @@ import (
 // parseInstall parses args with install's flag set (which includes every run flag).
 func parseInstall(t *testing.T, args ...string) *pflag.FlagSet {
 	t.Helper()
+	// TestMain's $SYRE_STATE_DIR is a non-default home, which install passes on as
+	// --home (home_test.go covers that); these tests are about the run flags.
+	if os.Getenv("SYRE_STATE_DIR") != "" && os.Getenv("SYRE_HOME") == "" {
+		t.Setenv("SYRE_STATE_DIR", "")
+	}
 	cmd := newInstallCmd()
 	if err := cmd.Flags().Parse(args); err != nil {
 		t.Fatalf("parse %v: %v", args, err)

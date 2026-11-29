@@ -36,7 +36,7 @@ func TestHubPortDefaultWhenFree(t *testing.T) {
 	f.s.Ports = fakePorts{}
 	out := f.run(t)
 	contains(t, out, "use      hub       port     8420 (http://127.0.0.1:8420)")
-	if got := listenAddrOf(t, f); got != ":8420" {
+	if got := listenAddrOf(t, f); got != "127.0.0.1:8420" {
 		t.Fatalf("listen_addr %q", got)
 	}
 }
@@ -52,20 +52,20 @@ func TestHubPortTakenByAnotherUsersHub(t *testing.T) {
 			out := f.run(t)
 			contains(t, out,
 				"use      hub       port     8422 (http://127.0.0.1:8422; 8420 is used by another Syre hub)",
-				`listen_addr: ":8422"`)
+				`listen_addr: "127.0.0.1:8422"`)
 			if _, err := os.Stat(f.s.Layout.HubConfigPath()); err == nil {
 				t.Fatal("dry run wrote hub.yaml")
 			}
 
 			f.s.Opts.DryRun = false
 			f.run(t)
-			if got := listenAddrOf(t, f); got != ":8422" {
+			if got := listenAddrOf(t, f); got != "127.0.0.1:8422" {
 				t.Fatalf("listen_addr %q", got)
 			}
-			// The logon service runs the hub with that config.
-			_, def, err := f.svc.LogonServiceDefinition(f.s.HubService())
-			if err != nil || !strings.Contains(string(def), f.s.Layout.HubConfigPath()) {
-				t.Fatalf("hub service does not use hub.yaml: %v\n%s", err, def)
+			// The logon service runs a plain serve, which reads the home's hub.yaml.
+			hub := f.s.HubService()
+			if hub.Argv[1] != "serve" || strings.Contains(strings.Join(hub.Argv, " "), "--config") || hub.WorkDir != f.s.Layout.ConfigDir {
+				t.Fatalf("hub service %q in %q, want a plain serve in the home", hub.Argv, hub.WorkDir)
 			}
 
 			// Re-run: our hub now holds 8422 and 8420 has come free; the port stays.
@@ -79,10 +79,21 @@ func TestHubPortTakenByAnotherUsersHub(t *testing.T) {
 			}
 			out = f.run(t)
 			contains(t, out, "Everything is already set up.", "use      hub       port     8422 (http://127.0.0.1:8422)")
-			if got := listenAddrOf(t, f); got != ":8422" {
+			if got := listenAddrOf(t, f); got != "127.0.0.1:8422" {
 				t.Fatalf("re-run moved the port to %q", got)
 			}
 		})
+	}
+}
+
+// --lan opens the hub to the network; the default is this machine only.
+func TestHubPortLAN(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.s.Ports = fakePorts{8420: PortOther}
+	f.s.Opts.LAN = true
+	f.run(t)
+	if got := listenAddrOf(t, f); got != ":8421" {
+		t.Fatalf("listen_addr %q, want all interfaces", got)
 	}
 }
 
@@ -91,7 +102,7 @@ func TestHubPortTakenByAnotherProgram(t *testing.T) {
 	f.s.Ports = fakePorts{8420: PortOther}
 	out := f.run(t)
 	contains(t, out, "8421 (http://127.0.0.1:8421; 8420 is used by another program)")
-	if got := listenAddrOf(t, f); got != ":8421" {
+	if got := listenAddrOf(t, f); got != "127.0.0.1:8421" {
 		t.Fatalf("listen_addr %q", got)
 	}
 }
@@ -101,7 +112,7 @@ func TestHubPortKeepsDefaultForOwnHub(t *testing.T) {
 	// A hub this user started earlier (`syre open`) holds 8420.
 	f.s.Ports = fakePorts{8420: PortOwnHub}
 	f.run(t)
-	if got := listenAddrOf(t, f); got != ":8420" {
+	if got := listenAddrOf(t, f); got != "127.0.0.1:8420" {
 		t.Fatalf("listen_addr %q", got)
 	}
 }
@@ -128,7 +139,7 @@ func TestHubPortPinnedInAnEarlierSetupsConfig(t *testing.T) {
 		installs := f.svc.installs
 		out := f.run(t)
 		contains(t, out, "update   hub       file     "+f.s.Layout.HubConfigPath()+" (pin the hub's port: http://127.0.0.1:8420)")
-		if got := listenAddrOf(t, f); got != ":8420" {
+		if got := listenAddrOf(t, f); got != "127.0.0.1:8420" {
 			t.Fatalf("listen_addr %q", got)
 		}
 		if f.svc.installs != installs {
@@ -146,7 +157,7 @@ func TestHubPortPinnedInAnEarlierSetupsConfig(t *testing.T) {
 		installs := f.svc.installs
 		out := f.run(t)
 		contains(t, out, "restart on the new port")
-		if got := listenAddrOf(t, f); got != ":8421" {
+		if got := listenAddrOf(t, f); got != "127.0.0.1:8421" {
 			t.Fatalf("listen_addr %q", got)
 		}
 		if f.svc.installs != installs+1 {
@@ -163,7 +174,7 @@ func TestHubPortPinnedButTaken(t *testing.T) {
 	f.s.Ports = fakePorts{8420: PortOtherHub}
 	out := f.run(t)
 	contains(t, out, "warning  hub       port     8420", "port 8420 is held by another Syre hub: change listen_addr in hub.yaml")
-	if got := listenAddrOf(t, f); got != ":8420" {
+	if got := listenAddrOf(t, f); got != "127.0.0.1:8420" {
 		t.Fatalf("listen_addr %q", got)
 	}
 	f.out.Reset()

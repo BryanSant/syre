@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/elevate"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/pkgmgr"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -66,9 +67,9 @@ logins (profile, keychain, Credential Manager), and start it now.
   Linux    systemd user unit ~/.config/systemd/user/syred.service, enabled with
            systemctl --user enable; lingering is enabled when allowed (--no-linger to skip)
   macOS    LaunchAgent ~/Library/LaunchAgents/dev.syre.syred.plist in gui/<uid>,
-           logs in ~/Library/Logs/syre/
+           logs in ~/.syre/logs/
   Windows  Scheduled Task \syred (no console window), logs in
-           %LOCALAPPDATA%\syre\logs. Run elevated (an administrator over SSH, or
+           %USERPROFILE%\.syre\logs. Run elevated (an administrator over SSH, or
            an elevated terminal) it is an S4U task: it starts at boot and runs whether
            or not you are signed in, with no stored password. Otherwise it is a logon
            task that only runs while you are signed in. Or, with --service --user .\NAME, a
@@ -77,8 +78,8 @@ logins (profile, keychain, Credential Manager), and start it now.
            there; over SSH, connect as an administrator)
 
 The run flags given here (--controller, --name, --sandbox, --tag, ...) are written to a
-per-user config file readable only by you (0600, or a user-only ACL on Windows), which
-the daemon reads with --config. --config merges an existing YAML file into it.
+per-user config file in the Syre home, ~/.syre/syred.yaml, readable only by you (0600,
+or a user-only ACL on Windows), which the daemon reads with --config. --config merges an existing YAML file into it.
 
 Without --controller the daemon serves the hub on its local socket and the hub
 attaches to it (directly on its own machine, over SSH elsewhere): this is how the hub
@@ -460,7 +461,7 @@ func buildInstallConfig(fs *pflag.FlagSet) (config.WorkerConfig, []string, error
 		}
 		var err error
 		switch f.Name {
-		case "config", "log-file":
+		case "config", "log-file", "home":
 		case "controller":
 			cfg.ControllerURL, err = fs.GetString(f.Name)
 		case "id":
@@ -513,6 +514,8 @@ func buildInstallConfig(fs *pflag.FlagSet) (config.WorkerConfig, []string, error
 	if ferr != nil {
 		return cfg, nil, ferr
 	}
+	// A daemon installed with a non-default home (--home / $SYRE_HOME) keeps it.
+	extra = append(extra, syrehome.HomeArgs(syrehome.StateDir())...)
 	return cfg, extra, nil
 }
 

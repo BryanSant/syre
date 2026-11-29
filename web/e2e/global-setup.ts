@@ -54,12 +54,19 @@ export async function waitFor(
 const API_KEY_ENV =
   /^(ANTHROPIC_|OPENAI_|GEMINI_|GOOGLE_API_KEY$|GOOGLE_GENAI_|XAI_|GROK_|MISTRAL_|COHERE_|OPENROUTER_|SYRE_LLM_|CLAUDE_CODE_OAUTH_TOKEN$|CURSOR_API_KEY$|GH_TOKEN$|GITHUB_TOKEN$|COPILOT_)/;
 
+/**
+ * Where syre and syred keep per-user files (the Syre home, SYR-EBTWV). Each spawned process
+ * gets its own SYRE_HOME in a temp dir; one inherited from the developer's shell must not
+ * leak in, and the narrower overrides would split a test's home.
+ */
+const HOME_ENV = /^(SYRE_HOME|SYRE_CONFIG_DIR|SYRE_STATE_DIR)$/;
+
 export function subscriptionOnlyEnv(
   extra: Record<string, string> = {},
 ): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (!API_KEY_ENV.test(k)) env[k] = v;
+    if (!API_KEY_ENV.test(k) && !HOME_ENV.test(k)) env[k] = v;
   }
   return { ...env, ...extra };
 }
@@ -115,7 +122,8 @@ export function spawnJoin(
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: subscriptionOnlyEnv({
-      SYRE_STATE_DIR: stateDir,
+      // The daemon's whole Syre home (state, credential, config) is this test dir.
+      SYRE_HOME: stateDir,
       SYRE_DISABLE_AGENT_DISCOVERY: '1',
       SYRE_ALLOWED_ROOTS: allowed,
       SYRE_CHECKOUT_ROOTS: checkouts,
@@ -154,11 +162,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       stdio: ['ignore', 'pipe', 'pipe'],
       // GET /api/setup runs `syred id`, and adding this machine would run `syred
       // install`: keep the identity out of ~/.syre and never register a real service.
-      // Its own config dir too: a hub records where it listens (local-hub.yaml), and the
+      // Its own Syre home: a hub records where it listens (local-hub.yaml), and the
       // developer's own CLI and `syre open` must not end up pointing at this test hub.
       env: subscriptionOnlyEnv({
-        SYRE_STATE_DIR: path.join(tmpDir, 'hub-state'),
-        SYRE_CONFIG_DIR: path.join(tmpDir, 'hub-config'),
+        SYRE_HOME: path.join(tmpDir, 'hub-home'),
         SYRE_INSTALL_DRY_RUN: '1',
         SYRE_DISABLE_AGENT_DISCOVERY: '1',
       }),

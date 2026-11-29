@@ -27,8 +27,8 @@ func TestPrepareGeneratesAndPersistsTokensSilently(t *testing.T) {
 	if cfg.RecoveryKey == "" || !cfg.RecoveryKeyInTokensFile {
 		t.Fatalf("expected a generated recovery key, got %q", cfg.RecoveryKey)
 	}
-	if cfg.ListenAddr != ":8420" {
-		t.Fatalf("authenticated default listen = %q, want :8420", cfg.ListenAddr)
+	if cfg.ListenAddr != "127.0.0.1:8420" {
+		t.Fatalf("authenticated default listen = %q, want 127.0.0.1:8420 (loopback)", cfg.ListenAddr)
 	}
 	if strings.Contains(logBuf.String(), cfg.RecoveryKey) {
 		t.Fatal("generated tokens must never be printed")

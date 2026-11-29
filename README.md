@@ -43,14 +43,35 @@ that release, and `SYRE_NO_SETUP=1` installs the binaries only.
 On a machine with Syre installed, one command starts everything and opens it:
 
 ```bash
-syre open
+syre open        # or just: syre
 ```
 
 It starts the hub if it isn't running, starts this machine's `syred`, and opens Syre in
 the installed app or your default browser, already signed in. The sign-in link works only
 on this machine and expires in a minute; `syre open --no-browser` prints it instead. Point
 a desktop launcher or dock shortcut at `syre open`; run again, it brings Syre back up front.
-Its log is `<config dir>/logs/open.log`.
+Its log is `~/.syre/logs/open.log`. A bare `syre` in a terminal runs `syre open`;
+`syre help` lists the commands.
+
+Everything per-user lives in the **Syre home**, `~/.syre` (`%USERPROFILE%\.syre` on
+Windows): the hub's database, tokens file, secret key and `hub.yaml`, the CLI's
+credentials and `local-hub.yaml`, `syred.yaml` and syred's state, and the logs. Nothing
+needs a flag: the hub listens on `127.0.0.1:8420`, this machine only (Tailscale Serve
+proxies to loopback), and for the LAN you set `listen_addr: ":8420"` in `~/.syre/hub.yaml`
+or run `syre setup --lan`. `--home <dir>` (on `syre` and `syred`) or `SYRE_HOME=<dir>` puts
+the home elsewhere, for example a development hub:
+
+```bash
+SYRE_HOME=/var/tmp/syre-dev bin/syre serve   # /var/tmp/syre-dev/syre.db, hub.yaml, ...
+```
+
+(add `SYRE_STATE_DIR=~/.syre` to keep using this machine's installed syred: see
+[docs/deploy.md](docs/deploy.md#the-syre-home)).
+
+No path is ever taken relative to the working directory. An install from before the Syre
+home (`~/Library/Application Support/syre`, `~/.config/syre`, `%APPDATA%\syre` and
+`%LOCALAPPDATA%\syre`) moves into `~/.syre` the first time the new `syre` or `syred` runs;
+each move is logged, nothing is overwritten, and a `README-syre-moved.txt` stays behind.
 
 ### 1. Build Controller & Worker (with Embedded PWA)
 
@@ -82,10 +103,8 @@ Start the controller with auth on (the default; or `--trust-tailscale-headers` b
 Tailscale Serve):
 
 ```bash
-./bin/syre serve \
-  --listen :8420 \
-  --db /var/lib/syre/syre.db \
-  --public-url https://syre.tailnet.ts.net
+./bin/syre serve --public-url https://syre.tailnet.ts.net   # behind Tailscale Serve
+./bin/syre serve --listen :8420                              # or: open to the LAN
 ```
 
 Nobody copies a token to sign in. The hub prints one line, plus a QR code in a terminal:

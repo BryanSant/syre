@@ -11,8 +11,9 @@ import (
 
 // ControllerConfig holds configuration for the central syre hub.
 type ControllerConfig struct {
-	// ListenAddr is the HTTP listen address. Empty means DefaultListenAddr(NoAuth):
-	// all interfaces when auth is on, loopback only with --no-auth.
+	// ListenAddr is the HTTP listen address. Empty means DefaultListenAddr:
+	// 127.0.0.1:8420, this machine only (SYR-EBTWV). LAN or tailnet access is opt-in
+	// (Tailscale Serve proxies to loopback, so it needs nothing here).
 	ListenAddr string `yaml:"listen_addr"`
 	DBPath     string `yaml:"db_path"`
 	// RecoveryKey is the hidden emergency credential (Bearer token, or the login page's
@@ -58,14 +59,10 @@ type ForgesConfig struct {
 // DefaultPort is the controller's default TCP port.
 const DefaultPort = "8420"
 
-// DefaultListenAddr returns the listen address used when none is configured: loopback
-// only when authentication is disabled, all interfaces otherwise.
-func DefaultListenAddr(noAuth bool) string {
-	if noAuth {
-		return "127.0.0.1:" + DefaultPort
-	}
-	return ":" + DefaultPort
-}
+// DefaultListenAddr is the listen address used when none is configured: loopback
+// only, with or without authentication. A hub reachable from the LAN is opt-in
+// (--listen, listen_addr or `syre setup --lan`).
+const DefaultListenAddr = "127.0.0.1:" + DefaultPort
 
 // CommanderConfig configures the built-in Commander Chat LLM backend.
 type CommanderConfig struct {
@@ -181,6 +178,8 @@ type AgentAccountConfig struct {
 // DefaultControllerConfig returns sensible MVP defaults.
 func DefaultControllerConfig() ControllerConfig {
 	return ControllerConfig{
+		// `syre serve` replaces this with syre.db in the Syre home (an absolute path),
+		// so a hub never resolves it against its working directory.
 		DBPath:        "syre.db",
 		EnableMCPHTTP: true,
 		Commander: CommanderConfig{

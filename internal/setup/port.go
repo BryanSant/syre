@@ -69,8 +69,8 @@ type HubPort struct {
 	Port int
 	// Pinned: hub.yaml already has a listen_addr (setup keeps it).
 	Pinned bool
-	// ListenAddr is hub.yaml's listen_addr, or the one setup writes (":<port>": all
-	// interfaces, like the hub's default, so phones on the LAN reach it).
+	// ListenAddr is hub.yaml's listen_addr, or the one setup writes: "127.0.0.1:<port>",
+	// this machine only like the hub's default, or ":<port>" with --lan.
 	ListenAddr string
 	// Holder is who listens on Port now.
 	Holder PortHolder
@@ -133,12 +133,12 @@ func (s *Setup) choosePort(ctx context.Context) (HubPort, error) {
 	}
 	first := s.holder(ctx, DefaultHubPort)
 	if first == PortFree || first == PortOwnHub {
-		return HubPort{Port: DefaultHubPort, ListenAddr: listenAddrFor(DefaultHubPort), Holder: first}, nil
+		return HubPort{Port: DefaultHubPort, ListenAddr: s.listenAddrFor(DefaultHubPort), Holder: first}, nil
 	}
 	for port := DefaultHubPort + 1; port < DefaultHubPort+hubPortTries; port++ {
 		if h := s.holder(ctx, port); h == PortFree {
 			return HubPort{
-				Port: port, ListenAddr: listenAddrFor(port), Holder: h,
+				Port: port, ListenAddr: s.listenAddrFor(port), Holder: h,
 				Note: fmt.Sprintf("%d is used by %s", DefaultHubPort, first),
 			}, nil
 		}
@@ -147,7 +147,14 @@ func (s *Setup) choosePort(ctx context.Context) (HubPort, error) {
 		DefaultHubPort, DefaultHubPort+hubPortTries-1, DefaultHubPort, first, s.Layout.HubConfigPath())
 }
 
-func listenAddrFor(port int) string { return ":" + strconv.Itoa(port) }
+// listenAddrFor is the listen address setup writes for port: loopback, or all
+// interfaces with --lan.
+func (s *Setup) listenAddrFor(port int) string {
+	if s.Opts.LAN {
+		return ":" + strconv.Itoa(port)
+	}
+	return "127.0.0.1:" + strconv.Itoa(port)
+}
 
 // configListenAddr reads listen_addr from a hub config (false when the file or the key
 // is missing).

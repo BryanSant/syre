@@ -112,13 +112,14 @@ func TestOpenStartsHubWhenDown(t *testing.T) {
 	if err := runOpen(context.Background(), &out, openOptions{}); err != nil {
 		t.Fatalf("open: %v\n%s", err, out.String())
 	}
-	if want := filepath.Join(dir, "hub"); startedIn != want {
-		t.Fatalf("hub started in %q, want the data dir %q", startedIn, want)
+	if want := dir; startedIn != want {
+		t.Fatalf("hub started in %q, want the Syre home %q", startedIn, want)
 	}
-	if got := strings.Join(startArgs, " "); got != "serve --listen 127.0.0.1:8420" {
-		t.Fatalf("hub args %q, want loopback without a config", got)
+	// No flags: serve's defaults are the home's hub.yaml and loopback.
+	if got := strings.Join(startArgs, " "); got != "serve" {
+		t.Fatalf("hub args %q, want a plain serve", got)
 	}
-	if !strings.Contains(out.String(), "listen_addr") || !strings.Contains(out.String(), "syre setup") {
+	if !strings.Contains(out.String(), "listen_addr") || !strings.Contains(out.String(), "127.0.0.1:8420") || !strings.Contains(out.String(), "syre setup --lan") {
 		t.Fatalf("open should say how to reach the hub from the LAN or a tailnet:\n%s", out.String())
 	}
 	if len(*opened) != 1 || !strings.Contains((*opened)[0], "/pair/") {

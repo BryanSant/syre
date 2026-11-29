@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/BryanSant/syre/internal/syrehome"
 )
 
-// DefaultEnv returns the current user's environment. Config and logs go under
-// %LOCALAPPDATA%\syre, which is private to the user and does not roam.
+// DefaultEnv returns the current user's environment. Config, logs and the task record
+// go in the Syre home, %USERPROFILE%\.syre (SYR-EBTWV; older versions used
+// %LOCALAPPDATA%\syre).
 func DefaultEnv() (Env, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -23,7 +26,10 @@ func DefaultEnv() (Env, error) {
 	if err != nil {
 		return Env{}, err
 	}
-	dir := filepath.Join(local, "syre")
+	dir := syrehome.StateDir()
+	if dir == "" {
+		return Env{}, fmt.Errorf("cannot determine the Syre home: set %s", syrehome.Env)
+	}
 	return Env{
 		Home:       home,
 		ConfigDir:  dir,

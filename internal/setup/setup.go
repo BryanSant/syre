@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/syrehome"
 )
 
 // Parts of the setup, in the order setup applies them.
@@ -88,6 +89,10 @@ type Options struct {
 	DesktopShortcut bool
 	// Purge (uninstall): also remove the hub's data, the config and the logs.
 	Purge bool
+	// LAN: the hub listens on all interfaces (":<port>") instead of loopback, so
+	// phones and other machines on the network reach it. Applies when setup writes a
+	// new hub.yaml; an existing listen_addr is kept.
+	LAN bool
 }
 
 // Services registers per-user logon services (*install.Installer).
@@ -226,7 +231,12 @@ func (s *Setup) enabled(part string) bool {
 // HubService is the hub's logon service.
 func (s *Setup) HubService() install.LogonService {
 	l := s.Layout
-	argv := []string{s.Bin.Syre, "serve", "--config", l.HubConfigPath()}
+	// serve reads <home>/hub.yaml and keeps its data next to it; a non-default home
+	// (--home / $SYRE_HOME) is passed on.
+	argv := []string{s.Bin.Syre, "serve"}
+	if !sameDir(l.ConfigDir, filepath.Join(l.Home, syrehome.DirName)) {
+		argv = append(argv, "--home", l.ConfigDir)
+	}
 	if l.GOOS == "windows" {
 		// conhost --headless discards the console: the hub writes its own log.
 		argv = append(argv, "--log-file", l.HubLogPath())
@@ -244,13 +254,15 @@ func (s *Setup) HubService() install.LogonService {
 	return def
 }
 
-// hubConfig is the hub config setup writes when there is none: the database (and so
-// the tokens file and secret key) in HubDir, where `syre open` runs a hub too.
-// listen_addr pins the port setup chose for it (SYR-X3J64).
+// hubConfig is the hub config setup writes when there is none. The database (and so
+// the tokens file and secret key) is the hub's default, syre.db next to this file in
+// the Syre home. listen_addr pins the port setup chose for it (SYR-X3J64), on loopback
+// unless --lan (Tailscale Serve proxies to loopback, so a tailnet works without it).
 func (s *Setup) hubConfig(listenAddr string) []byte {
 	return []byte("# Syre hub config written by `syre setup`; edit freely, setup keeps it.\n" +
-		"db_path: " + yamlQuote(filepath.Join(s.Layout.HubDir, "syre.db")) + "\n" +
-		"# The hub's port, chosen by `syre setup`; the CLI and `syre open` read it here.\n" +
+		"# The hub keeps its database, tokens file and secret key next to this file.\n" +
+		"# The hub's address, chosen by `syre setup`; the CLI and `syre open` read it here.\n" +
+		"# 127.0.0.1 is this machine only: use \":<port>\" for the LAN.\n" +
 		"listen_addr: " + yamlQuote(listenAddr) + "\n")
 }
 
@@ -292,7 +304,9 @@ func (s *Setup) plan() []*step {
 				}
 				return install.RestrictDir(l.HubDir)
 			},
-			remove: func(context.Context) error { return s.removeAll(l.HubDir) },
+			// The Syre home also holds syred's state and the CLI's files: remove only
+			// the hub's data here (--purge removes the rest of the home at the end).
+			remove: func(context.Context) error { return s.removeHubData() },
 		},
 		s.hubConfigStep(),
 		s.serviceStep(hub),
@@ -768,7 +782,7 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 			}
 		}
 	} else if !s.Opts.DryRun {
-		s.printf("Kept the hub's data in %s and the config in %s (`syre uninstall --purge` removes them).\n", s.Layout.HubDir, s.Layout.ConfigDir)
+		s.printf("Kept the hub's data and the config in %s (`syre uninstall --purge` removes them).\n", s.Layout.ConfigDir)
 	}
 	if s.Bin.Managed && !s.Opts.DryRun {
 		pkg := s.Bin.Package
@@ -791,6 +805,31 @@ func (s *Setup) waitHubStopped(ctx context.Context) {
 	for s.Hub.Healthy(ctx) && time.Now().Before(deadline) && ctx.Err() == nil {
 		s.sleep(250 * time.Millisecond)
 	}
+}
+
+// sameDir reports whether a and b name the same directory path.
+func sameDir(a, b string) bool { return filepath.Clean(a) == filepath.Clean(b) }
+
+// HubDataFiles are the hub's data files in HubDir.
+var HubDataFiles = []string{"syre.db", "syre.db-wal", "syre.db-shm", "syre-tokens.yaml", "syre-secret.key"}
+
+// removeHubData removes the hub's data files, retrying like removeAll.
+func (s *Setup) removeHubData() error {
+	var errs []error
+	for _, name := range HubDataFiles {
+		p := filepath.Join(s.Layout.HubDir, name)
+		var err error
+		for i := 0; i < 20; i++ {
+			if err = removeIfExists(p); err == nil {
+				break
+			}
+			s.sleep(500 * time.Millisecond)
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // removeAll removes dir, retrying for a few seconds while a process that is exiting

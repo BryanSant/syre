@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -19,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -42,6 +44,7 @@ func main() {
 }
 
 func newRootCmd() *cobra.Command {
+	var home string
 	rootCmd := &cobra.Command{
 		// Runtime errors are printed once, by main, without the usage text.
 		SilenceUsage:  true,
@@ -49,7 +52,11 @@ func newRootCmd() *cobra.Command {
 		Use:           "syred",
 		Short:         "Syre cross-platform worker daemon",
 		Version:       version,
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			return setupHome(cmd, home)
+		},
 	}
+	rootCmd.PersistentFlags().StringVar(&home, "home", "", "Syre home: syred's state and config (default ~/.syre, or $"+syrehome.Env+")")
 
 	rootCmd.AddCommand(newRunCmd(), newIDCmd())
 	rootCmd.AddCommand(newDoctorCmd())
@@ -61,6 +68,32 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd(), newReceiveCmd())
 	rootCmd.AddCommand(newElevatedChildCmd())
 	return rootCmd
+}
+
+// setupHome applies --home, makes relative home overrides absolute, and moves an older
+// install's files into the default home (syrehome.MigrateDefault), logging to stderr.
+// Agent hooks run hook-event on every event: it skips the migration.
+func setupHome(cmd *cobra.Command, home string) error {
+	errw := cmd.ErrOrStderr()
+	for _, n := range syrehome.NormalizeEnv() {
+		fmt.Fprintf(errw, "syred: %s\n", n)
+	}
+	if cmd.Flags().Changed("home") {
+		abs, rel, err := syrehome.Set(home)
+		if err != nil {
+			return err
+		}
+		if rel {
+			fmt.Fprintf(errw, "syred: --home %s is relative; using %s\n", home, abs)
+		}
+	}
+	if cmd.Name() == "hook-event" {
+		return nil
+	}
+	syrehome.MigrateDefault(func(format string, args ...any) {
+		fmt.Fprintf(errw, "syred: "+format+"\n", args...)
+	})
+	return nil
 }
 
 // runOptions are the `run` flags. `install` and `id` accept the same set, so the config
@@ -103,6 +136,8 @@ func (o *runOptions) bind(fs *pflag.FlagSet) {
 
 // resolve loads the config file and overlays every explicitly set flag, then validates.
 func (o *runOptions) resolve(fs *pflag.FlagSet) (config.WorkerConfig, error) {
+	o.configPath = absFlagPath(o.configPath, "--config")
+	o.logFile = absFlagPath(o.logFile, "--log-file")
 	cfg, err := config.LoadWorkerConfig(o.configPath)
 	if err != nil {
 		return cfg, err
@@ -153,6 +188,26 @@ func (o *runOptions) resolve(fs *pflag.FlagSet) (config.WorkerConfig, error) {
 		return cfg, fmt.Errorf("invalid worker config: %w", err)
 	}
 	return cfg, nil
+}
+
+// absFlagPath makes a path flag absolute once, at startup, and maps a path in an old
+// config dir that was moved into the Syre home to its new place: a service an older
+// syred install registered runs `run --config <old>/syred.yaml` (syrehome.Moved).
+func absFlagPath(p, flag string) string {
+	if p == "" {
+		return p
+	}
+	if !filepath.IsAbs(p) {
+		if abs, err := filepath.Abs(p); err == nil {
+			fmt.Fprintf(os.Stderr, "syred: %s %s is relative; using %s\n", flag, p, abs)
+			p = abs
+		}
+	}
+	if moved := syrehome.Moved(p); moved != p {
+		fmt.Fprintf(os.Stderr, "syred: %s %s was moved to the Syre home; using %s (run syred install again to update the service)\n", flag, p, moved)
+		p = moved
+	}
+	return p
 }
 
 func newRunCmd() *cobra.Command {
