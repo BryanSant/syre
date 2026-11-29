@@ -217,6 +217,7 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 		cfg.ControllerURL = r.th.wsURL("/ws/worker")
 		cfg.WorkerID, cfg.Name, cfg.StateDir = id, name, state
 		cfg.CheckoutRoots = roots
+		cfg.EnableMockDriver = true // task migration runs a mock task (migrate_test.go)
 		d := newTestDaemon(t, cfg, drivers.DefaultRegistry, nil)
 		d.HeartbeatInterval, d.FactsInterval = time.Hour, time.Hour
 		ctx, cancel := context.WithCancel(context.Background())

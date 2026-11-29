@@ -257,7 +257,16 @@ type Attempt struct {
 	MachineClass string  `json:"machine_class,omitempty"`
 	PeakRSSMB    uint64  `json:"peak_rss_mb,omitzero"`
 	CPUSeconds   float64 `json:"cpu_s,omitzero"`
+	// Cause is why the attempt started: "" for a normal run, AttemptCauseMigration when
+	// the task moved to another machine (SYR-M7HZ5). PrevAttemptID is the attempt it
+	// continues; Detail a line about it (where it moved from, or why the move failed).
+	Cause         string `json:"cause,omitempty"`
+	PrevAttemptID string `json:"prev_attempt_id,omitempty"`
+	Detail        string `json:"detail,omitempty"`
 }
+
+// AttemptCauseMigration marks an attempt that a task migration started.
+const AttemptCauseMigration = "migration"
 
 // NormalizeAndValidateTicket fills default values for omitted fields and validates invariants.
 func NormalizeAndValidateTicket(t *Ticket) error {

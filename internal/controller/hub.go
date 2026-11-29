@@ -103,6 +103,8 @@ type browserClient struct {
 // Hub manages connected worker daemons, browser PWA subscribers,
 // ref-counted on-demand PTY streaming, task waiters, and stale worker reaping.
 type Hub struct {
+	// migrating marks tasks a migration is moving (migrate.go).
+	migrating migrations
 	// cross tracks in-flight cross-agent reviews (crossreview.go).
 	cross crossReviews
 	// shedCooldown keeps ticket runs off a machine that just shed one (guardrails.go).

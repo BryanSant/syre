@@ -391,6 +391,10 @@ type DispatchRequest struct {
 	// Seed stands in for the task id in the rotation of work with no profile yet.
 	DryRun bool   `json:"dry_run,omitzero"`
 	Seed   string `json:"seed,omitempty"`
+
+	// onCreated runs once the task row exists, before it is sent to its machine (task
+	// migration records the task's attempt there, ahead of anything the run reports).
+	onCreated func(context.Context, store.Task)
 }
 
 type DispatchResult struct {
@@ -743,6 +747,9 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 	s.hub.recordTaskTransition(ctx, task, "", cause, "")
 	s.hub.logPlacement(ctx, taskSubject(task.ID), workKey, deciderOf(cause), task.WorkerID, pout, placementWorkInfo{peak: peak})
+	if req.onCreated != nil {
+		req.onCreated(ctx, task)
+	}
 	if placement.Substitution != "" {
 		workerID := ""
 		if ok {

@@ -659,6 +659,10 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 			}
 		}
 	}
+	if p.Digest == nil && protocol.IsTerminalTaskStatus(p.Status) {
+		// Ended before it ran (a stop during setup): a migration's open attempt closes.
+		h.finishMigratedAttempt(ctx, cur, wc.id, protocol.RunDigest{}, p.Status, p.ExitCode)
+	}
 	cause := h.taskCauseForWorkerStatus(cur, p.Status, p.ExitCode)
 
 	wc.mu.Lock()

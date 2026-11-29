@@ -298,6 +298,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/tasks/{id}", s.requireBrowserAuth(s.byRef(ids.Task, s.handleGetTask)))
 	s.mux.Handle("POST /api/tasks/{id}/steer", s.requireBrowserAuth(s.byRef(ids.Task, s.handleSteerTask)))
 	s.mux.Handle("POST /api/tasks/{id}/cancel", s.requireBrowserAuth(s.byRef(ids.Task, s.handleCancelTask)))
+	s.mux.Handle("POST /api/tasks/{id}/migrate", s.requireBrowserAuth(s.byRef(ids.Task, s.handleMigrateTask)))
 	s.mux.Handle("POST /api/tasks/{id}/close", s.requireBrowserAuth(s.byRef(ids.Task, s.handleCloseTerminal)))
 	s.mux.Handle("GET /api/tasks/{id}/transcript", s.requireBrowserAuth(s.byRef(ids.Task, s.handleObservedTranscript)))
 	s.mux.Handle("GET /api/tasks/{id}/events", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskEvents)))

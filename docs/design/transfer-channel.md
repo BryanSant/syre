@@ -202,6 +202,48 @@ and `transfer_receive.go` (daemon), `internal/transfer/payload` (sender data) an
   duration, outcome, the refusal, and every path attempted or skipped with its reason.
   Probes are audited as `transfer.probe`.
 
+## Task migration (SYR-M7HZ5)
+
+Built in `internal/controller/migrate.go` (hub: `FleetService.MigrateTask`, `POST
+/api/tasks/{id}/migrate`) and `internal/worker/migrate.go` (daemon); the messages are in
+`internal/protocol/migrate.go`. A task moves from A to B in five steps:
+
+1. **Stop** the session on A (a cancel with the request's grace period) unless it already
+   ended. A's worktree is never touched by a migration, whatever happens later.
+2. **Capture**: `migrate.inspect` on A says what the work tree holds (branch, head, remote,
+   files changed since the task's base commit, uncommitted files). The branch goes as a
+   bundle through `MoveRepoState` (shared remote, then direct, then relay); a worktree
+   tarball follows only when there are uncommitted or untracked files.
+3. **Provision** on B, before the bundle moves: `migrate.checkout` uses the checkout B
+   reported, else clones A's remote (so the shared-remote path can carry the commits:
+   `MoveRequest.ReceiverRepo` names the fresh clone), else creates an empty repository
+   that keeps A's remote URL. `migrate.apply` then brings the commits in (from the staged
+   bundle, or the refs the remote path fetched), creates the branch or fast-forwards it,
+   adds `<checkout>/.syre-worktrees/<task sid>-m<attempt>`, writes the tarball's files
+   over it and deletes the tracked files A had deleted. It refuses entries into `.git`,
+   through a symlink, or outside the tree, and removes the staged data either way.
+   A branch with commits the moved one lacks is never overwritten; a branch checked out
+   in the user's own worktree is refused; one held by a stopped task's retained worktree
+   (moving back to a machine the task left) is shared.
+4. **Start** on B: a new task pinned to B in that worktree (same agent, model, mode,
+   origin, ticket and work key; not A's account), with a handoff note as its prompt: the
+   task, why it moved (and the failure category), the branch and head, the files changed,
+   the last updates of the previous session and its summary. No driver resumes its own
+   session on another machine (sessions live in each machine's own files), so the result
+   says a new session started (`resumed: false`).
+5. **Attempt**: a new attempt row, `cause = migration`, `prev_attempt_id` the task's
+   latest attempt, `detail` where it came from. It is the new task's next number for an
+   ad-hoc task (the lineage keeps counting: 1 on A, 2 on B) and the ticket's next for a
+   task on a ticket; it stays open until the new task ends.
+
+A failure at any step removes what was set up on B, records the attempt as failed
+(`failure_category = migration`, on the old task, with the stage and reason in `detail`),
+and leaves the old task stopped, where the user can migrate it again or requeue it.
+Each migration is one `task.migrate` or `task.migrate.failed` audit entry (moves, paths,
+bytes, attempt, files), an `action/migrate` fleet event on both tasks' timelines, and a
+`migration` task event on each task. Not yet: tasks that run as agent chats (ticket
+chats) and tasks with more than one repo.
+
 ## Review decisions (2026-11-28)
 
 1. Direct transfers use the system sshd only for now; everything else relays through the

@@ -95,6 +95,9 @@ type MoveRequest struct {
 	Paths []string `json:"paths,omitempty"`
 	// DirectTarget overrides the SSH target From uses to reach To.
 	DirectTarget string `json:"direct_target,omitempty"`
+	// ReceiverRepo is To's checkout of the repo's remote for the shared-remote path
+	// (default: the checkout To reported; task migration names one it just cloned).
+	ReceiverRepo string `json:"receiver_repo,omitempty"`
 }
 
 // handleMoveRepoState is POST /api/transfers: one move for an operator or tooling
@@ -396,6 +399,9 @@ func (h *Hub) MoveRepoState(ctx context.Context, req MoveRequest) (res MoveResul
 	in := pathInput{kind: req.Kind, remoteURL: prep.RemoteURL, directTarget: h.directTargetFor(ctx, to, req.DirectTarget), allowed: req.Paths}
 	if prep.RemoteURL != "" {
 		in.receiverCheckout, _ = h.WorkerCheckoutPath(ctx, to, prep.RemoteURL)
+		if req.ReceiverRepo != "" {
+			in.receiverCheckout = req.ReceiverRepo
+		}
 	}
 	if e, ok := h.cachedProbe(from, to); ok && !e.ok {
 		in.directUnreachable = true

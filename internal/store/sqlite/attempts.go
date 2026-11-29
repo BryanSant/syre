@@ -18,7 +18,7 @@ import (
 const attemptSelect = `id, ticket_id, task_id, chat_id, attempt, worker_id, account_id, agent, model,
 	queued_at, started_at, ended_at, queue_wait_s, duration_s, exit_code, status, failure_category,
 	verify_cmd, verify_exit, verify_passed, verify_failed, tokens_in, tokens_out, cost_usd, git_json, substitution,
-	work_key, machine_class, peak_rss_mb, cpu_s`
+	work_key, machine_class, peak_rss_mb, cpu_s, cause, prev_attempt_id, detail`
 
 // UpsertAttempt inserts or updates the row for (ticket, attempt) or, when the
 // attempt has no ticket, (task, attempt). A zero Attempt assigns the next number.
@@ -142,15 +142,17 @@ func insertAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) error {
 			queue_wait_s, duration_s, exit_code,
 			status, failure_category,
 			verify_cmd, verify_exit, verify_passed, verify_failed,
-			tokens_in, tokens_out, cost_usd, git_json, substitution
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			tokens_in, tokens_out, cost_usd, git_json, substitution,
+			cause, prev_attempt_id, detail
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, a.ID, nullString(a.TicketID), a.TaskID, nullString(a.ChatID), a.Attempt,
 		a.WorkerID, a.AccountID, a.Agent, a.Model,
 		optTime(a.QueuedAt), optTime(a.StartedAt), optTime(a.EndedAt),
 		nullInt64(a.QueueWaitS), nullInt64(a.DurationS), nullInt(a.ExitCode),
 		a.Status, a.FailureCategory,
 		a.VerifyCmd, nullInt(a.VerifyExit), nullInt(a.VerifyPassed), nullInt(a.VerifyFailed),
-		a.TokensIn, a.TokensOut, nullFloat(a.CostUSD), a.GitJSON, a.Substitution)
+		a.TokensIn, a.TokensOut, nullFloat(a.CostUSD), a.GitJSON, a.Substitution,
+		a.Cause, a.PrevAttemptID, a.Detail)
 	return err
 }
 
@@ -162,14 +164,16 @@ func updateAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) error {
 			queue_wait_s = ?, duration_s = ?, exit_code = ?,
 			status = ?, failure_category = ?,
 			verify_cmd = ?, verify_exit = ?, verify_passed = ?, verify_failed = ?,
-			tokens_in = ?, tokens_out = ?, cost_usd = ?, git_json = ?, substitution = ?
+			tokens_in = ?, tokens_out = ?, cost_usd = ?, git_json = ?, substitution = ?,
+			cause = ?, prev_attempt_id = ?, detail = ?
 		WHERE id = ?
 	`, a.TaskID, nullString(a.ChatID), a.WorkerID, a.AccountID, a.Agent, a.Model,
 		optTime(a.QueuedAt), optTime(a.StartedAt), optTime(a.EndedAt),
 		nullInt64(a.QueueWaitS), nullInt64(a.DurationS), nullInt(a.ExitCode),
 		a.Status, a.FailureCategory,
 		a.VerifyCmd, nullInt(a.VerifyExit), nullInt(a.VerifyPassed), nullInt(a.VerifyFailed),
-		a.TokensIn, a.TokensOut, nullFloat(a.CostUSD), a.GitJSON, a.Substitution, a.ID)
+		a.TokensIn, a.TokensOut, nullFloat(a.CostUSD), a.GitJSON, a.Substitution,
+		a.Cause, a.PrevAttemptID, a.Detail, a.ID)
 	return err
 }
 
@@ -240,6 +244,15 @@ func mergeAttempt(prev, next store.Attempt) store.Attempt {
 	}
 	if next.Substitution != "" {
 		out.Substitution = next.Substitution
+	}
+	if next.Cause != "" {
+		out.Cause = next.Cause
+	}
+	if next.PrevAttemptID != "" {
+		out.PrevAttemptID = next.PrevAttemptID
+	}
+	if next.Detail != "" {
+		out.Detail = next.Detail
 	}
 	if next.DurationS != nil {
 		out.DurationS = next.DurationS
@@ -337,6 +350,7 @@ func scanAttempt(sc attemptScanner) (store.Attempt, error) {
 		&a.VerifyCmd, &verifyExit, &verifyPassed, &verifyFailed, &a.TokensIn, &a.TokensOut, &cost, &a.GitJSON,
 		&a.Substitution,
 		&a.WorkKey, &a.MachineClass, &a.PeakRSSMB, &a.CPUSeconds,
+		&a.Cause, &a.PrevAttemptID, &a.Detail,
 	)
 	if err != nil {
 		return store.Attempt{}, err

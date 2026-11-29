@@ -158,36 +158,15 @@ func (h *Hub) finishTicketAttempt(ctx context.Context, tk store.Ticket, cs store
 // Ticket chats record their own rows from the chat event, so a later task.status
 // cannot overwrite review with completed.
 func (h *Hub) recordAdHocAttempt(ctx context.Context, task store.Task, workerID string, dig protocol.RunDigest, taskStatus string, exitCode *int) {
-	if task.ID == "" || h.taskIsSyreTicket(ctx, task.TicketID) {
+	if task.ID == "" {
+		return
+	}
+	if h.taskIsSyreTicket(ctx, task.TicketID) {
+		h.finishMigratedAttempt(ctx, task, workerID, dig, taskStatus, exitCode)
 		return
 	}
 	n := h.adHocAttemptNumber(ctx, task.ID, dig.Attempt)
-	status := dig.Status
-	switch status {
-	case store.AttemptReview, store.AttemptNeedsYou, store.AttemptFailed, store.AttemptCompleted, store.AttemptCanceled:
-	default:
-		switch taskStatus {
-		case protocol.TaskStatusCanceled:
-			status = store.AttemptCanceled
-		case protocol.TaskStatusFailed:
-			status = store.AttemptFailed
-		default:
-			status = store.AttemptCompleted
-		}
-	}
-	cat := ""
-	if dig.Failure != nil {
-		cat = dig.Failure.Category
-	}
-	if dig.Failure != nil && dig.Failure.Category == protocol.ErrKindCanceled {
-		status = store.AttemptCanceled
-	}
-	if status == store.AttemptFailed && cat == "" {
-		cat = protocol.ErrKindAgentError
-	}
-	if status == store.AttemptCanceled && cat == "" {
-		cat = protocol.ErrKindCanceled
-	}
+	status, cat := adHocAttemptOutcome(dig, taskStatus)
 	now := time.Now().UTC()
 	a := store.Attempt{
 		TaskID:          task.ID,
@@ -247,6 +226,73 @@ func (h *Hub) recordAdHocAttempt(ctx context.Context, task store.Task, workerID 
 		return
 	}
 	h.attemptEnded(ctx, "", task.ID, n)
+}
+
+// adHocAttemptOutcome is the attempt status and failure category of a run that
+// ended with taskStatus and dig.
+func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, string) {
+	status := dig.Status
+	switch status {
+	case store.AttemptReview, store.AttemptNeedsYou, store.AttemptFailed, store.AttemptCompleted, store.AttemptCanceled:
+	default:
+		switch taskStatus {
+		case protocol.TaskStatusCanceled:
+			status = store.AttemptCanceled
+		case protocol.TaskStatusFailed:
+			status = store.AttemptFailed
+		default:
+			status = store.AttemptCompleted
+		}
+	}
+	cat := ""
+	if dig.Failure != nil {
+		cat = dig.Failure.Category
+	}
+	if dig.Failure != nil && dig.Failure.Category == protocol.ErrKindCanceled {
+		status = store.AttemptCanceled
+	}
+	if status == store.AttemptFailed && cat == "" {
+		cat = protocol.ErrKindAgentError
+	}
+	if status == store.AttemptCanceled && cat == "" {
+		cat = protocol.ErrKindCanceled
+	}
+	return status, cat
+}
+
+// finishMigratedAttempt closes the attempt a migration opened for task (SYR-M7HZ5)
+// when the task ends: on a Syre ticket, whose chats record their own rows, and when a
+// task ends without a digest (stopped while it was being set up). Only a migration's
+// open row of this very task is written.
+func (h *Hub) finishMigratedAttempt(ctx context.Context, task store.Task, workerID string, dig protocol.RunDigest, taskStatus string, exitCode *int) {
+	ticketID := ""
+	if h.taskIsSyreTicket(ctx, task.TicketID) {
+		ticketID = task.TicketID
+	}
+	rows, err := h.store.ListAttempts(ctx, ticketID, task.ID)
+	if err != nil {
+		return
+	}
+	for _, r := range rows {
+		if r.TaskID != task.ID || r.Cause != store.AttemptCauseMigration || r.Status != "" {
+			continue
+		}
+		status, cat := adHocAttemptOutcome(dig, taskStatus)
+		now := time.Now().UTC()
+		a := store.Attempt{TicketID: ticketID, TaskID: task.ID, Attempt: r.Attempt, WorkerID: workerID,
+			Agent: dig.Agent, Model: dig.Model, Status: status, FailureCategory: cat, ExitCode: exitCode,
+			EndedAt: &now, GitJSON: attemptGitJSON(dig.Git)}
+		if dig.DurationS > 0 {
+			d := dig.DurationS
+			a.DurationS = &d
+		}
+		if _, err := h.store.UpsertAttempt(ctx, a); err != nil {
+			h.logger.Warn("record migrated attempt failed", "task_id", task.ID, "attempt", r.Attempt, "err", err)
+			return
+		}
+		h.attemptEnded(ctx, ticketID, task.ID, r.Attempt)
+		return
+	}
 }
 
 // markAttemptLost records the in-flight attempt as failed/lost.
