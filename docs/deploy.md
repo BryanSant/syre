@@ -583,6 +583,11 @@ Open the controller's HTTPS URL on a phone or desktop browser and use **Install 
 `/mcp` always go to the network, so a stale cache never serves fleet data. After a controller
 upgrade the PWA shows a "new version available" prompt.
 
+On the hub's own machine, the Syre app that `syre setup` installs takes the PWA's place
+(docs/design/desktop-app.md). An installed PWA there would be a second launcher that
+can't start the hub, so `syre setup --remove-pwa` removes the browser's app shim. The
+browser keeps the app until you also remove Syre in chrome://apps or edge://apps.
+
 ## 8. Data retention
 
 The hub bounds its own database; there is nothing to schedule. Running work and work

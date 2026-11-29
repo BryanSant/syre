@@ -50,10 +50,13 @@ On a machine with Syre installed, one command starts everything and opens it:
 syre open        # or just: syre
 ```
 
-It starts the hub if it isn't running, starts this machine's `syred`, and opens Syre in
-the installed app or your default browser, already signed in. The sign-in link works only
-on this machine and expires in a minute; `syre open --no-browser` prints it instead. Point
-a desktop launcher or dock shortcut at `syre open`; run again, it brings Syre back up front.
+It starts the hub if it isn't running, starts this machine's `syred`, and opens Syre
+already signed in. With the launcher `syre setup` installs, that is the Syre app: Syre in
+its own window with its own Dock or taskbar icon, in the web engine your OS ships
+(WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux), with native
+notifications. Without it, or with `syre open --browser`, Syre opens in your default
+browser. The sign-in link works only on this machine and expires in a minute;
+`syre open --no-browser` prints it instead. Run it again; it brings Syre back up front.
 Its log is `~/.syre/logs/open.log`. A bare `syre` in a terminal runs `syre open`;
 `syre help` lists the commands.
 
