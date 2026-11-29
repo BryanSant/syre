@@ -505,13 +505,18 @@ type Shortcut struct {
 	Path, Target, Arguments, WorkDir, Icon, Description string
 }
 
+// AppUserModelID is the Syre app's Windows AppUserModelID (SYR-MAZXQ): its toasts,
+// its taskbar button and the Start menu shortcut carry it, so they group as one app.
+const AppUserModelID = "Syre.Syre"
+
 // syreShortcut is the windowless launcher: conhost --headless hosts syre's console
-// without showing a window (the way syred's logon task runs).
+// without showing a window (the way syred's logon task runs), and runs the desktop app
+// (`syre app`, a WebView2 window: SYR-MAZXQ).
 func (s *Setup) syreShortcut(path string) Shortcut {
 	return Shortcut{
 		Path:        path,
 		Target:      s.conhost(),
-		Arguments:   "--headless " + windowsQuote(s.Bin.Syre) + " open",
+		Arguments:   "--headless " + windowsQuote(s.Bin.Syre) + " app",
 		WorkDir:     filepath.Dir(s.Bin.Syre),
 		Icon:        s.icoPath() + ",0",
 		Description: "Open Syre",
@@ -528,7 +533,29 @@ func windowsQuote(v string) string {
 // psQuote is a PowerShell single-quoted string literal.
 func psQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
 
-// shortcutScript writes sc with WScript.Shell (no COM bindings in Go needed).
+// lnkAppIDType sets a .lnk's System.AppUserModel.ID through IPropertyStore, which
+// WScript.Shell does not reach (C# for Add-Type, on one line).
+const lnkAppIDType = `using System; using System.Runtime.InteropServices; ` +
+	`public static class SyreLnk { ` +
+	`[ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink {} ` +
+	`[ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0000010b-0000-0000-C000-000000000046")] ` +
+	`interface IPersistFile { void GetClassID(out Guid c); [PreserveSig] int IsDirty(); ` +
+	`void Load([MarshalAs(UnmanagedType.LPWStr)] string f, uint m); void Save([MarshalAs(UnmanagedType.LPWStr)] string f, bool r); ` +
+	`void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string f); void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string f); } ` +
+	`[StructLayout(LayoutKind.Sequential, Pack = 4)] struct PKey { public Guid Fmt; public uint Pid; } ` +
+	`[StructLayout(LayoutKind.Explicit)] struct PropVariant { [FieldOffset(0)] public ushort Vt; [FieldOffset(8)] public IntPtr P; [FieldOffset(16)] public IntPtr Pad; } ` +
+	`[ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")] ` +
+	`interface IPropertyStore { void GetCount(out uint c); void GetAt(uint i, out PKey k); void GetValue(ref PKey k, out PropVariant v); ` +
+	`void SetValue(ref PKey k, ref PropVariant v); void Commit(); } ` +
+	`public static void SetAppID(string lnk, string id) { var o = new ShellLink(); ((IPersistFile)o).Load(lnk, 2); ` +
+	`var k = new PKey { Fmt = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Pid = 5 }; ` +
+	`var v = new PropVariant { Vt = 31, P = Marshal.StringToCoTaskMemUni(id) }; ` +
+	`try { var ps = (IPropertyStore)o; ps.SetValue(ref k, ref v); ps.Commit(); ((IPersistFile)o).Save(lnk, true); } ` +
+	`finally { Marshal.FreeCoTaskMem(v.P); } } }`
+
+// shortcutScript writes sc with WScript.Shell (no COM bindings in Go needed), then
+// gives it the app's AppUserModelID, so the pinned shortcut and the app's window share
+// one taskbar button. That part is best effort: the shortcut works without it.
 func shortcutScript(sc Shortcut) string {
 	return "$ErrorActionPreference='Stop'; " +
 		"New-Item -ItemType Directory -Force -Path (Split-Path -Parent " + psQuote(sc.Path) + ") | Out-Null; " +
@@ -538,7 +565,9 @@ func shortcutScript(sc Shortcut) string {
 		"$s.WorkingDirectory=" + psQuote(sc.WorkDir) + "; " +
 		"$s.IconLocation=" + psQuote(sc.Icon) + "; " +
 		"$s.Description=" + psQuote(sc.Description) + "; " +
-		"$s.WindowStyle=7; $s.Save()"
+		"$s.WindowStyle=7; $s.Save(); " +
+		"try { Add-Type -TypeDefinition " + psQuote(lnkAppIDType) + "; " +
+		"[SyreLnk]::SetAppID(" + psQuote(sc.Path) + ", " + psQuote(AppUserModelID) + ") } catch { }"
 }
 
 // readShortcutScript prints the shortcut's fields, one per line.

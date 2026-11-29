@@ -59,7 +59,9 @@ remote browsers and phones.
   Z), and so do reload (Cmd/Ctrl+R) and the inspector in development builds.
 - The app's web data (cookies, local storage) is its own, separate from any browser:
   - macOS: WKWebsiteDataStore.default, for the bundle.
-  - Windows: `%LOCALAPPDATA%\Syre\WebView2`.
+  - Windows: `<home>\app\WebView2` (window state in `<home>\app\window.json`). Not
+    `%LOCALAPPDATA%\Syre`: older syreds kept their files there, and every syre run with
+    the default home moves that directory's contents into the home.
   - Linux: `$XDG_DATA_HOME/syre/webkit` and `$XDG_CACHE_HOME/syre/webkit`.
 - The user agent gets a ` SyreDesktop/<version>` suffix, so hub logs show the client.
 

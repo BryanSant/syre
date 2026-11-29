@@ -328,7 +328,7 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 					"--log-file",
 					`create   path      registry HKCU\Environment\Path += `+l.BinDir,
 					filepath.Join(l.StartMenuDir, "Syre.lnk"),
-					"Arguments: --headless",
+					"Arguments: --headless "+windowsQuote(f.s.Bin.Syre)+" app\n",
 					`registry HKCU\`+UninstallKey,
 					`UninstallString = "`+f.s.Bin.Syre+` uninstall"`,
 					"NoModify = dword:1")
@@ -376,7 +376,11 @@ func TestSetupInstallsThenIsANoOp(t *testing.T) {
 				if !onPath("windows", f.reg.path, l.BinDir) {
 					t.Errorf("Path not updated: %q", f.reg.path)
 				}
-				contains(t, strings.Join(f.runner.calls, "\n"), "CreateShortcut", "conhost.exe", "Syre.lnk")
+				// The Start menu shortcut runs the desktop app, under the app's
+				// AppUserModelID.
+				contains(t, strings.Join(f.runner.calls, "\n"), "CreateShortcut", "conhost.exe", "Syre.lnk",
+					"$s.Arguments='--headless "+windowsQuote(f.s.Bin.Syre)+" app'",
+					"[SyreLnk]::SetAppID(", "'Syre.Syre')")
 			}
 
 			// Second run: nothing to do.

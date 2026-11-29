@@ -251,7 +251,7 @@ func TestWingetSetup(t *testing.T) {
 	if f.reg.path != pathBefore {
 		t.Errorf("Path changed: %q", f.reg.path)
 	}
-	contains(t, strings.Join(f.runner.calls, "\n"), "--headless "+alias+" open")
+	contains(t, strings.Join(f.runner.calls, "\n"), "--headless "+alias+" app")
 
 	// Uninstall must not take WinGet\Links off the Path.
 	f.out.Reset()
