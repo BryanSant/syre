@@ -353,7 +353,8 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     const chip = chat.getByTestId('account-chip');
     await expect(chip).toContainText('Out');
     const strip = page.getByTestId('fleet-strip');
-    await expect(strip.locator('[data-usage-account="mock"]')).toContainText('out');
+    await expect(strip.locator('[data-usage-account="mock"] [data-exhausted="true"]')).toBeVisible();
+    await expect(strip.locator('[data-usage-account="mock"]')).toContainText('usage exhausted');
     await strip.getByTestId('footer-usage').click();
     const usage = page.getByRole('dialog', { name: 'Subscription usage' });
     const mockRow = usage.locator('[data-account-row="mock"]');

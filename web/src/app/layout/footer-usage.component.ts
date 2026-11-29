@@ -115,6 +115,13 @@ export interface FooterAccountRow {
   windows: AgentRateLimit[];
 }
 
+/** An exhausted account in words, for screen readers (pure, for tests; SYR-8EGC1). */
+export function exhaustedLabel(a: AgentAccount, now = new Date()): string {
+  const w = bindingWindow(a.usage);
+  const reset = w ? formatResetTime(w.resets_at, now) : '';
+  return `${a.label}, usage exhausted${reset ? `, resets ${reset}` : ''}`;
+}
+
 /** The account state line for the footer (pure, for tests). */
 export function footerStateLine(a: AgentAccount, now = new Date()): string {
   const health = accountHealth(a);
@@ -153,16 +160,22 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
             [syTooltip]="tooltip(e)"
           >
             <app-icon [name]="e.agent" [size]="11" [class.opacity-50]="!!e.reason" />
-            <span [class.text-[#b4b6be]]="!e.reason" [class.text-[var(--sy-text-muted)]]="!!e.reason">{{ e.label }}</span>
+            <span
+              [class.text-[#b4b6be]]="!e.reason && e.row?.health !== 'exhausted'"
+              [class.text-[var(--sy-text-muted)]]="!!e.reason"
+              [class.text-[#f3a5a5]]="e.row?.health === 'exhausted'"
+              [class.line-through]="e.row?.health === 'exhausted'"
+              [attr.data-exhausted]="e.row?.health === 'exhausted' ? 'true' : null"
+              >{{ e.label }}</span
+            >
             @if (e.row && !e.reason) {
               <sy-usage-ring [percent]="e.row.percent ?? 0" [tone]="e.row.health" [size]="11" />
-              <span
-                class="font-mono-ide"
-                [class.text-[#f3a5a5]]="e.row.health === 'exhausted'"
-                [class.text-[#f0c27a]]="e.row.health === 'warning'"
-              >
-                {{ e.row.health === 'exhausted' ? 'out' : e.row.percent + '%' }}
-              </span>
+              @if (e.row.health === 'exhausted') {
+                <!-- SYR-8EGC1: the struck-through red name says it; screen readers get words. -->
+                <span class="sy-sr-only">{{ exhaustedText(e.row) }}</span>
+              } @else {
+                <span class="font-mono-ide" [class.text-[#f0c27a]]="e.row.health === 'warning'">{{ e.row.percent }}%</span>
+              }
             } @else {
               <span class="text-[var(--sy-text-muted)] opacity-70" data-testid="usage-muted-reason">{{ e.reason }}</span>
             }
@@ -194,7 +207,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
               <app-icon [name]="r.account.agent" [size]="14" />
               <span class="flex-1 min-w-0">
                 <span class="block truncate fs-12.5 font-medium text-[var(--sy-text)]">
-                  {{ r.account.label }}
+                  <span [class.line-through]="r.health === 'exhausted'" [class.text-[#f3a5a5]]="r.health === 'exhausted'" data-testid="usage-account-name">{{ r.account.label }}</span>
                   @if (billing(r.account); as b) {
                     <span class="font-normal text-[var(--sy-text-muted)]" data-testid="usage-plan">· {{ b }}</span>
                   }
@@ -225,7 +238,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
               <div class="mt-1.5 ml-[22px] space-y-1" data-testid="usage-windows">
                 @for (w of r.windows; track w.window) {
                   <div class="flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="usage-window" [attr.data-window]="w.window" [syTooltip]="resetText(w)">
-                    <span class="w-[110px] shrink-0 truncate">{{ displayName(w) }}</span>
+                    <span class="w-[110px] shrink-0 truncate" [class.line-through]="windowExhausted(w)" [class.text-[#f3a5a5]]="windowExhausted(w)">{{ displayName(w) }}</span>
                     <span class="h-1 flex-1 rounded-full bg-white/10 overflow-hidden">
                       <span
                         class="block h-full rounded-full"
@@ -235,7 +248,13 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                         [class.bg-[var(--sy-blue)]]="!windowExhausted(w) && windowPct(w) < 80"
                       ></span>
                     </span>
-                    <span class="w-[92px] shrink-0 text-right font-mono-ide">{{ windowExhausted(w) ? 'out ' + countdown(w.resets_at) : windowPct(w) + '%' }}</span>
+                    <span class="w-[92px] shrink-0 text-right font-mono-ide" [class.text-[#f3a5a5]]="windowExhausted(w)">
+                      @if (windowExhausted(w)) {
+                        <span class="sy-sr-only">exhausted, resets </span>{{ countdown(w.resets_at) || 'exhausted' }}
+                      } @else {
+                        {{ windowPct(w) }}%
+                      }
+                    </span>
                   </div>
                 }
                 @if (asOf(r.account); as ao) {
@@ -324,6 +343,11 @@ export class FooterUsageComponent {
     const u = this.fleet.usage();
     return (u.total_input_tokens + u.total_output_tokens).toLocaleString();
   });
+
+  /** "Grok, usage exhausted, resets Mon 4:07 AM": what the strikethrough means, as words. */
+  exhaustedText(r: FooterAccountRow): string {
+    return exhaustedLabel(r.account);
+  }
 
   tooltip(e: FooterEntry): string {
     return entryTooltip(e, this.fleet.directives());

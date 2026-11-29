@@ -52,7 +52,11 @@ describe('footer usage', () => {
     // Claude 2 is out (100%), Cursor's Other Models at 82%, Claude at 42%; signed-out
     // Codex has its own alert; agents nobody reports an account for come last.
     expect(inline).toEqual(['claude2', 'cursor', 'claude', 'agent:grok', 'agent:agy', 'agent:copilot']);
-    expect(trigger.querySelector('[data-usage-account="claude2"]')!.textContent).toContain('out');
+    // Exhausted: the name is red and struck through, no "out"; screen readers get words (SYR-8EGC1).
+    const c2 = trigger.querySelector('[data-usage-account="claude2"]')!;
+    expect(c2.querySelector('[data-exhausted="true"]')!.className).toContain('line-through');
+    expect(c2.textContent).not.toMatch(/\bout\b/);
+    expect(c2.querySelector('.sy-sr-only')!.textContent).toMatch(/^Claude 2, usage exhausted, resets /);
     expect(trigger.querySelector('[data-usage-account="claude"]')!.textContent).toContain('42%');
     const grok = trigger.querySelector('[data-usage-agent="grok"]')!;
     expect(grok.getAttribute('data-muted')).toBe('true');
