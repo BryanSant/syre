@@ -35,7 +35,10 @@ Each reads the signed latest-release pointer, checks the release's `SHA256SUMS` 
 its signature (JumpKick's release key, built into the installer) and the archive for your
 OS and CPU against `SHA256SUMS`, and only then runs `syre setup`, which installs `syre` and `syred` for
 your user, starts the hub and this machine's `syred` at logon and adds a Syre launcher to
-your app menu, Spotlight or Start menu. Run it again to upgrade. Arguments go to `syre
+your app menu, Spotlight or Start menu. It also puts `syre` on your PATH without admin
+rights: a link in `~/.local/bin` or `~/bin` when one is on PATH, else a marked block in
+your shell's startup files (bash, zsh, fish) that `syre uninstall` removes again; on
+Windows, your user Path. Run it again to upgrade. Arguments go to `syre
 setup`: `curl … | sh -s -- --no-open`, or on Windows
 `& ([scriptblock]::Create((irm …/install.ps1))) --no-open`. `SYRE_VERSION=1.2.3` installs
 that release, and `SYRE_NO_SETUP=1` installs the binaries only. The installers'

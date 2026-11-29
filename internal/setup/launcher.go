@@ -45,8 +45,18 @@ func (s *Setup) afterLauncherRemoved(ctx context.Context) {
 	}
 }
 
-// pathStep makes sure BinDir is on PATH: on Windows it adds it to the user's Path; on
-// Linux and macOS it warns (a shell profile is the user's to edit).
+// pathSteps put syre on the user's PATH: Windows adds BinDir to the user's Path; Linux
+// and macOS link it into a bin directory on PATH or add one (shellpath.go, SYR-3N286).
+// A package manager's install is left as it is.
+func (s *Setup) pathSteps() []*step {
+	if s.Bin.Managed || s.Layout.GOOS == "windows" {
+		return []*step{s.pathStep()}
+	}
+	return s.shellPathSteps()
+}
+
+// pathStep is the PATH step of a package manager's install (it only warns) and of
+// Windows (the user's Path).
 func (s *Setup) pathStep() *step {
 	dir := s.Layout.BinDir
 	if s.Bin.Managed {
@@ -111,19 +121,7 @@ func (s *Setup) pathStep() *step {
 			},
 		}
 	}
-	return &step{
-		part: PartPath, kind: "path", target: dir,
-		check: func(context.Context) (State, string) {
-			if onPath(s.Layout.GOOS, s.PATH, dir) {
-				return OK, ""
-			}
-			hint := fmt.Sprintf("not on your PATH; add it to use syre in a terminal: export PATH=%q:$PATH", dir)
-			if s.Layout.GOOS == "darwin" {
-				hint = fmt.Sprintf("not on your PATH; to use syre in a terminal, add it or run: ln -s %q /usr/local/bin/syre", s.Bin.Syre)
-			}
-			return Warn, hint
-		},
-	}
+	return &step{part: PartPath, kind: "path", target: dir} // not reached: shellPathSteps
 }
 
 // --- Linux: XDG desktop entry and hicolor icons ---

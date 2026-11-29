@@ -161,8 +161,17 @@ type Setup struct {
 	// LookPath finds optional desktop tools (update-desktop-database, ...), given a
 	// name on PATH or an absolute path (exec.LookPath).
 	LookPath func(string) (string, error)
-	// PATH is the user's PATH, to warn when BinDir is not on it (Linux, macOS).
+	// PATH is setup's own PATH (Linux, macOS): the fallback for LoginPATH.
 	PATH string
+	// LoginPATH returns the PATH a new terminal has (the login shell's; SYR-3N286);
+	// nil or "" falls back to PATH.
+	LoginPATH func() string
+	// Shell is the user's login shell ($SHELL), and ZDOTDIR zsh's config directory
+	// ("" = home): which startup files setup writes.
+	Shell, ZDOTDIR string
+	pathCache      *string
+	// pathEdited: a run changed a shell startup file (a new terminal sees it).
+	pathEdited bool
 	// Open runs `syre open` (the installed one).
 	Open func(ctx context.Context) error
 	// ScheduleDelete removes a running executable (and then its empty dir) after this
@@ -303,7 +312,7 @@ func (s *Setup) plan() []*step {
 			s.copyStep(s.Bin.FromSyred, s.Bin.Syred),
 		)
 	}
-	steps = append(steps, s.pathStep())
+	steps = append(steps, s.pathSteps()...)
 
 	hub := s.HubService()
 	steps = append(steps,
@@ -702,6 +711,10 @@ func (s *Setup) Run(ctx context.Context) error {
 		s.printf("Everything is already set up.\n")
 	} else {
 		s.printf("Syre is set up.\n")
+	}
+	if s.pathEdited {
+		d := s.pathExpr(s.localBin())
+		s.printf("syre is on your PATH in new terminals; in this one, run: export PATH=\"%s:$PATH\"\n", d)
 	}
 	for _, w := range warnings {
 		s.printf("Warning: %s\n", w)

@@ -148,20 +148,23 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 	in := &install.Installer{Runner: runner, Env: env, Out: out}
 	host, _ := os.Hostname()
 	return &setup.Setup{
-		Layout:   layout,
-		Bin:      bin,
-		Opts:     o,
-		Version:  version,
-		Out:      out,
-		In:       cmd.InOrStdin(),
-		Runner:   runner,
-		Services: in,
-		Syred:    setup.SystemSyred{Installer: in, Runner: runner, Exe: bin.Syred, Hostname: host},
-		Hub:      localHubAPI{hubConfig: layout.HubConfigPath(), ports: systemPorts{tokensFiles: hubTokensFiles(layout)}},
-		Ports:    systemPorts{tokensFiles: hubTokensFiles(layout)},
-		Registry: setup.SystemRegistry(),
-		LookPath: exec.LookPath,
-		PATH:     os.Getenv("PATH"),
+		Layout:    layout,
+		Bin:       bin,
+		Opts:      o,
+		Version:   version,
+		Out:       out,
+		In:        cmd.InOrStdin(),
+		Runner:    runner,
+		Services:  in,
+		Syred:     setup.SystemSyred{Installer: in, Runner: runner, Exe: bin.Syred, Hostname: host},
+		Hub:       localHubAPI{hubConfig: layout.HubConfigPath(), ports: systemPorts{tokensFiles: hubTokensFiles(layout)}},
+		Ports:     systemPorts{tokensFiles: hubTokensFiles(layout)},
+		Registry:  setup.SystemRegistry(),
+		LookPath:  exec.LookPath,
+		PATH:      os.Getenv("PATH"),
+		LoginPATH: loginShellPATH,
+		Shell:     os.Getenv("SHELL"),
+		ZDOTDIR:   os.Getenv("ZDOTDIR"),
 		Open: func(ctx context.Context) error {
 			return runInstalledOpen(ctx, bin.Syre, out)
 		},
@@ -352,4 +355,30 @@ func (h localHubAPI) LocalMachineOnline(ctx context.Context) bool {
 func (h localHubAPI) AddLocalMachine(ctx context.Context) error {
 	c := newHubClient(resolveHub(h.url(), "", ""), auditSourceCLI)
 	return friendlyAPIError(c.DoJSON(ctx, http.MethodPost, "/api/workers/local", struct{}{}, nil))
+}
+
+// loginShellPATH is the PATH a new terminal gets: the login shell's, asked for in a
+// login, interactive shell (rc files can add to it), with a short timeout. "" when it
+// can't be read (setup then uses its own PATH).
+func loginShellPATH() string {
+	sh := os.Getenv("SHELL")
+	if sh == "" || runtime.GOOS == "windows" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	const mark = "__SYRE_PATH__"
+	cmd := exec.CommandContext(ctx, sh, "-l", "-i", "-c", "printf '"+mark+"%s"+mark+"' \"$PATH\"")
+	cmd.Stdin = nil
+	out, err := cmd.Output()
+	if err != nil && len(out) == 0 {
+		return ""
+	}
+	s := string(out)
+	i := strings.Index(s, mark)
+	j := strings.LastIndex(s, mark)
+	if i < 0 || j <= i {
+		return ""
+	}
+	return s[i+len(mark) : j]
 }
