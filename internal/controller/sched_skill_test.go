@@ -1,0 +1,173 @@
+package controller
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/BryanSant/syre/internal/commander"
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+// The scheduler skill (SYR-BPFVN): the commander's playbook for the scheduling surface,
+// installed by syred for commander chats on agents that load skills.
+
+// schemaEnum is the enum of a property of one of the flat tool schemas.
+func schemaEnum(t *testing.T, schema map[string]any, prop string) []string {
+	t.Helper()
+	p, _ := schema["properties"].(map[string]any)[prop].(map[string]any)
+	raw, _ := p["enum"].([]any)
+	if len(raw) == 0 {
+		t.Fatalf("schema property %q has no enum", prop)
+	}
+	out := make([]string, 0, len(raw))
+	for _, v := range raw {
+		out = append(out, v.(string))
+	}
+	return out
+}
+
+func TestSchedulerSkillCoversTheSchedulingSurface(t *testing.T) {
+	md := commander.SchedulerSkillMD
+	front, body, ok := strings.Cut(strings.TrimPrefix(md, "---\n"), "\n---\n")
+	if !strings.HasPrefix(md, "---\n") || !ok {
+		t.Fatalf("SKILL.md has no frontmatter:\n%s", md)
+	}
+	if !strings.Contains(front, "name: "+commander.SchedulerSkillName+"\n") {
+		t.Errorf("frontmatter name is not %s:\n%s", commander.SchedulerSkillName, front)
+	}
+	if !strings.Contains(front, "description: ") || !strings.Contains(front, "Syre Commander") {
+		t.Errorf("frontmatter needs a description scoped to Syre Commander:\n%s", front)
+	}
+
+	// Every scheduling action on the surface, checked against the live schemas so a
+	// renamed or added action fails here.
+	want := map[string]bool{}
+	schedActions := []string{"dispatch", "explain", "migrate", "requeue"}
+	for _, a := range schedActions {
+		if !slices.Contains(schemaEnum(t, manageWorkSchema, "action"), a) {
+			t.Fatalf("manage_work has no action %q", a)
+		}
+		want["action="+a] = true
+	}
+	schedKinds := []string{"placement", "profile", "attempts", "rules", "events"}
+	for _, k := range schedKinds {
+		if !slices.Contains(schemaEnum(t, inspectSchema, "kind"), k) {
+			t.Fatalf("inspect has no kind %q", k)
+		}
+		want["kind="+k] = true
+	}
+	for _, d := range schemaEnum(t, fleetStatusSchema, "detail") {
+		if d != "summary" {
+			want["detail="+d] = true
+		}
+	}
+	for _, s := range schemaEnum(t, requestOverrideSchema, "scope") {
+		want["`"+s+"`"] = true
+	}
+	// The machine policy rules a policy override can lift, as the schema names them.
+	desc := requestOverrideSchema["properties"].(map[string]any)["rules"].(map[string]any)["description"].(string)
+	for _, r := range strings.Split(strings.TrimPrefix(desc, "policy: "), ", ") {
+		want[r] = true
+	}
+	for _, s := range []string{"fleet_status", "manage_work", "inspect", "request_override", "set_policy", "ask_user",
+		"duration_minutes", "extra_slots", "hold_id", "prev_attempt_id", "retry_limit", "note"} {
+		want[s] = true
+	}
+	// Every failure category an attempt can carry that calls for a response.
+	for _, c := range []string{protocol.ErrKindOOM, protocol.ErrKindDiskFull, protocol.ErrKindTimeout, protocol.ErrKindMissingTool,
+		protocol.ErrKindMemoryPressureShed, protocol.FailureHostMemoryFull, protocol.ErrKindLost, protocol.ErrKindUsageLimit,
+		protocol.ErrKindRateLimit, protocol.ErrKindAuth, protocol.ErrKindModel, protocol.ErrKindNotFound, protocol.ErrKindConflict,
+		protocol.ErrKindVerify, protocol.ErrKindAgentError, protocol.ErrKindExit, protocol.ErrKindProtocol, protocol.ErrKindOther,
+		protocol.ErrKindCanceled} {
+		want["`"+c+"`"] = true
+	}
+	for s := range want {
+		if !strings.Contains(body, s) {
+			t.Errorf("scheduler skill does not mention %s", s)
+		}
+	}
+	// Who writes rules: the user and Syre (learned rules).
+	for _, s := range []string{"The user writes rules", "Syre learns rules", "`learned`"} {
+		if !strings.Contains(body, s) {
+			t.Errorf("scheduler skill does not say %q", s)
+		}
+	}
+}
+
+// writeRuleRe finds a sentence that pairs a writing verb with placement rules.
+var writeRuleRe = regexp.MustCompile(`(?i)\b(write|writes|create|add|record|edit|edits|change|set|update|end|ends|delete|remove)\b[^.,;:()]{0,30}\brules?\b|\brules?\b[^.,;:()]{0,30}\b(write|create|add|record|edit|set|update|delete|remove)\b`)
+
+// TestSchedulerSkillNeverTellsTheAgentToWriteRules: rules are written by the user and
+// learned by Syre (docs/design/autopilot.md "Scheduling surface"); the commander only
+// reads them. Every sentence of the skill and of the scheduling prompts that pairs a
+// writing verb with rules must forbid it or give it to the user or Syre.
+func TestSchedulerSkillNeverTellsTheAgentToWriteRules(t *testing.T) {
+	allowed := regexp.MustCompile(`(?i)\b(never|no tool|don't|not|the user|syre learns|syre writes|syre prefers|lapses|ends it)\b`)
+	// The check itself catches what plan.md once asked for ("recording rules").
+	for _, bad := range []string{"Record a placement rule for the work key", "After a migration, add rules that prefer the bigger machine"} {
+		if !writeRuleRe.MatchString(bad) || allowed.MatchString(bad) {
+			t.Fatalf("the check misses %q", bad)
+		}
+	}
+	for name, text := range map[string]string{
+		"skill":                 commander.SchedulerSkillMD,
+		"SchedulingPrompt":      commander.SchedulingPrompt,
+		"SchedulingSkillPrompt": commander.SchedulingSkillPrompt,
+	} {
+		if strings.Contains(text, "/api/placement/rules") {
+			t.Errorf("%s names the rule-writing endpoint", name)
+		}
+		// Sentences: split on full stops, line breaks and table cells.
+		for _, sentence := range regexp.MustCompile(`[.\n|]`).Split(text, -1) {
+			if writeRuleRe.MatchString(sentence) && !allowed.MatchString(sentence) {
+				t.Errorf("%s tells the agent to write rules: %q", name, strings.TrimSpace(sentence))
+			}
+		}
+	}
+	// The pointer prompt keeps the rule on its own, before the skill is loaded.
+	if !strings.Contains(commander.SchedulingSkillPrompt, "never write rules") {
+		t.Error("SchedulingSkillPrompt lacks the never-write-rules rule")
+	}
+}
+
+func TestCommanderPromptPointsAtTheSkillOnlyWhereTheAgentLoadsIt(t *testing.T) {
+	if len(commander.SchedulingSkillPrompt) >= len(commander.SchedulingPrompt) {
+		t.Errorf("the skill pointer (%d bytes) should be shorter than the prompt it replaces (%d)",
+			len(commander.SchedulingSkillPrompt), len(commander.SchedulingPrompt))
+	}
+	for _, agent := range []string{"claude", "codex", "grok", "copilot", "cursor", "agy"} {
+		p := commander.AgentSystemPrompt(true, agent)
+		if !strings.Contains(p, commander.SchedulingSkillPrompt) || strings.Contains(p, commander.SchedulingPrompt) {
+			t.Errorf("%s: commander prompt should point at the skill instead of carrying the scheduling prompt", agent)
+		}
+		if sk := commander.CommanderSkills(agent); len(sk) != 1 || sk[0].Name != commander.SchedulerSkillName || sk[0].Content != commander.SchedulerSkillMD {
+			t.Errorf("%s: commander skills = %+v", agent, sk)
+		}
+	}
+	p := commander.AgentSystemPrompt(true, "mock")
+	if !strings.Contains(p, commander.SchedulingPrompt) || strings.Contains(p, "syre-scheduler") {
+		t.Error("an agent without skills should get the scheduling prompt folded in")
+	}
+	if len(commander.CommanderSkills("mock")) != 0 {
+		t.Error("an agent without skills got skills")
+	}
+}
+
+func TestCommanderChatOpenCarriesTheSchedulerSkill(t *testing.T) {
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+	_, open, _ := openChat(t, cs, w, b, map[string]any{"fleet_tools": true})
+	if len(open.Skills) != 1 || open.Skills[0].Name != commander.SchedulerSkillName || open.Skills[0].Content != commander.SchedulerSkillMD {
+		t.Fatalf("commander open skills = %+v", open.Skills)
+	}
+	if !strings.Contains(open.SystemPrompt, commander.SchedulingSkillPrompt) {
+		t.Errorf("commander prompt does not point at the skill: %q", open.SystemPrompt)
+	}
+	_, plain, _ := openChat(t, cs, w, b, map[string]any{"fleet_tools": false})
+	if len(plain.Skills) != 0 || strings.Contains(plain.SystemPrompt, "syre-scheduler") {
+		t.Fatalf("a plain agent chat got the scheduler skill: %+v", plain.Skills)
+	}
+}

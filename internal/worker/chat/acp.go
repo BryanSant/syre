@@ -260,7 +260,7 @@ func (s *acpSession) ecFor(conn *acpConn, phase string) errContext {
 // wantLaunchLocked is the launch the session's current settings call for. Caller holds
 // s.mu.
 func (s *acpSession) wantLaunchLocked() acpLaunch {
-	l := acpLaunch{Approval: s.launchApprovalLocked(), MCPConfig: s.mcpFile}
+	l := acpLaunch{Approval: s.launchApprovalLocked(), MCPConfig: s.mcpFile, PluginDir: s.opts.SkillPluginDir}
 	if s.ad.LaunchModel {
 		l.Model, l.Effort = s.model, s.effort
 	}
@@ -513,6 +513,10 @@ func (s *acpSession) sessionMeta() map[string]any {
 		for k, v := range s.ad.sessionMeta(approval) {
 			meta[k] = v
 		}
+	}
+	if s.ad.SkillsMeta && s.opts.SkillPluginDir != "" {
+		// Syre's skills for this session only (skills.go).
+		meta["pluginDirs"] = []string{s.opts.SkillPluginDir}
 	}
 	return meta
 }

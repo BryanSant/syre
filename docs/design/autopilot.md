@@ -252,8 +252,33 @@ skill (SYR-BPFVN):
   within `retry_limit`), `kind=profile` shows how the work behaves per class, `kind=placement`
   shows why it went where it did, and `kind=rules` shows what Syre is told to prefer.
 - Failure categories: `oom`, `disk_full` and `timeout` mean a bigger machine (migrate, or let the
-  retry pick a larger class); `usage_limit` and `rate_limit` mean another account or agent;
-  `auth`, `model`, `not_installed` and `missing_tool` mean the user (`ask_user`).
+  retry pick a larger class); `missing_tool` a machine whose facts list the tool, else the user;
+  `usage_limit` and `rate_limit` mean another account or agent; `auth`, `model` and
+  `not_installed` mean the user (`ask_user`).
+
+### Scheduler skill
+
+The long form is the scheduler skill (SYR-BPFVN),
+[`internal/commander/skills/syre-scheduler/SKILL.md`](../../internal/commander/skills/syre-scheduler/SKILL.md):
+reading the fleet snapshot, trusting or overriding the scheduler, a response per failure
+category, migrating and requeuing, reading rules, and requesting overrides. It never tells the
+agent to write rules: they are written by the user and learned by Syre (SYR-KX2YR).
+
+- Delivery: the hub sends it in every commander chat's `agent.chat.open` (`skills`), so the
+  skill always matches the hub's tools. syred writes it into a folder it owns,
+  `<state dir>/agent-plugins/syre/` (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`),
+  only when the content differs, and hands it to the agent per session: claude and copilot
+  `--plugin-dir`, grok `_meta.pluginDirs` on `session/new`, codex
+  `skills/extraRoots/set` on its app-server (claude, copilot and codex list it as
+  `syre:syre-scheduler`, the others as `syre-scheduler`). cursor (its ACP mode ignores `--plugin-dir`) and agy
+  (no per-session option) only read their user folders, so syred copies it to
+  `~/.cursor/skills/` and `~/.gemini/config/skills/`, marked as managed; its description limits
+  it to Syre Commander. Uninstalling syred removes the folder and the marked copies.
+- The split: on those agents the prompt carries `commander.SchedulingSkillPrompt` (leave
+  `machine` empty, load the skill before stepping in, policy and rules are the user's). Agents
+  without skills and the API-key backend get `commander.SchedulingPrompt`, the short form.
+- For the eval suite (SYR-5CG2N): `commander.SchedulerSkillName`, `commander.SchedulerSkillMD`,
+  `commander.CommanderSkills(agent)` and `chat.SkillPluginDir(stateDir)`.
 
 ## Token budgets as tests
 

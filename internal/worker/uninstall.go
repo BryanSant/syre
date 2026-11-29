@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/transferkey"
+	"github.com/BryanSant/syre/internal/worker/chat"
 	"gopkg.in/yaml.v3"
 )
 
@@ -456,6 +457,15 @@ func (u *Uninstaller) removeSharedIfLast(rep *UninstallReport, workerID string, 
 		} else if removed {
 			rep.Removed = append(rep.Removed, p)
 		}
+	}
+	// The agent chat skills syred installed (its plugin folder, and the copies in the
+	// cursor and agy user skill folders; SYR-BPFVN).
+	if dir != "" && u.Installer != nil && u.Installer.Env.Home != "" {
+		removed, err := chat.RemoveSkillCopies(chat.SkillPluginDir(dir), u.Installer.Env.Home)
+		if err != nil {
+			*errs = append(*errs, fmt.Errorf("remove the agent chat skills: %w", err))
+		}
+		rep.Removed = append(rep.Removed, removed...)
 	}
 
 	// 3. Managed syred binary (only if syred installed it and no other syred is running).

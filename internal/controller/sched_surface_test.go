@@ -393,14 +393,20 @@ func TestManageWorkMigrate(t *testing.T) {
 }
 
 func TestCommanderPromptDescribesSchedulingSurface(t *testing.T) {
-	p := commander.AgentSystemPrompt(true)
-	for _, want := range []string{"fleet_status detail=machines", "manage_work action=explain", "kind=placement", "kind=profile",
-		"kind=attempts", "kind=rules", "action=migrate", "action=requeue", "request_override", "set_policy only tightens"} {
-		if !strings.Contains(p, want) {
-			t.Errorf("commander prompt lacks %q", want)
+	// An agent without skills gets the scheduling prompt; one with skills gets the skill
+	// (and a pointer to it in the prompt). Either way the guidance covers the surface.
+	for agent, guidance := range map[string]string{
+		"mock":   commander.AgentSystemPrompt(true, "mock"),
+		"claude": commander.AgentSystemPrompt(true, "claude") + "\n" + commander.SchedulerSkillMD,
+	} {
+		for _, want := range []string{"fleet_status detail=machines", "manage_work action=explain", "kind=placement", "kind=profile",
+			"kind=attempts", "kind=rules", "action=migrate", "action=requeue", "request_override", "set_policy only tightens"} {
+			if !strings.Contains(guidance, want) {
+				t.Errorf("%s commander guidance lacks %q", agent, want)
+			}
 		}
 	}
-	if strings.Contains(commander.AgentSystemPrompt(false), "Scheduling") {
+	if strings.Contains(commander.AgentSystemPrompt(false, "claude"), "Scheduling") {
 		t.Error("a non-commander agent chat got the scheduling prompt")
 	}
 	for desc, kws := range map[string][]string{

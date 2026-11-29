@@ -347,6 +347,10 @@ func (s *claudeSession) argsLocked() ([]string, error) {
 	if s.opts.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", s.opts.SystemPrompt)
 	}
+	if s.opts.SkillPluginDir != "" {
+		// Syre's skills for this chat (skills.go), as a session-only plugin.
+		args = append(args, "--plugin-dir", s.opts.SkillPluginDir)
+	}
 	switch {
 	case s.hasTranscript:
 		args = append(args, "--resume", s.sessionID)

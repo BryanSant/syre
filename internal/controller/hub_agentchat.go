@@ -839,7 +839,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		Effort:         cs.Effort,
 		ApprovalMode:   cs.ApprovalMode,
 		AgentSessionID: cs.AgentSessionID,
-		SystemPrompt:   commander.AgentSystemPrompt(cs.FleetTools),
+		SystemPrompt:   commander.AgentSystemPrompt(cs.FleetTools, cs.Agent),
 	}
 	var workerPermMode store.PermissionMode
 	if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
@@ -875,6 +875,10 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 			}
 		}
 		return open, nil
+	}
+	if cs.FleetTools {
+		// The commander's playbooks (SYR-BPFVN), installed by syred for the agent.
+		open.Skills = commander.CommanderSkills(cs.Agent)
 	}
 	// The chat's MCP tools are relayed by syred over its link (SYR-DTN92): the agent
 	// never needs a network path to the hub. The bearer token only reaches this chat's

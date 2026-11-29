@@ -39,6 +39,9 @@ type acpLaunch struct {
 	// MCPConfig is the private file holding Syre's MCP servers for agents that take
 	// them at launch (see acpAdapter.launchMCP); "" = they go in session/new.
 	MCPConfig string
+	// PluginDir is syred's skill plugin folder (skills.go) for agents that take it as a
+	// launch flag (copilot: --plugin-dir); "" = none.
+	PluginDir string
 }
 
 type acpAdapter struct {
@@ -80,6 +83,9 @@ type acpAdapter struct {
 	// standard session/fork (grok: _x.ai/session/fork {sourceSessionId, sourceCwd,
 	// newCwd} -> {newSessionId}).
 	ForkMethod string
+	// SkillsMeta means the agent loads syred's skill plugin folder for one session from
+	// _meta.pluginDirs on session/new and session/load (grok).
+	SkillsMeta bool
 }
 
 func (a *acpAdapter) approval(id string) (acpApproval, bool) {
@@ -154,7 +160,7 @@ func ACPAgents() []string { return []string{"grok", "agy", "copilot", "cursor"} 
 // Model and effort switch live: session/set_model and set_config_option
 // "reasoning_effort" (efforts per model come from _meta.reasoningEfforts).
 var grokAdapter = &acpAdapter{
-	Agent: "grok", Label: "Grok", DefaultBinary: "grok", ForkMethod: "_x.ai/session/fork",
+	Agent: "grok", Label: "Grok", DefaultBinary: "grok", ForkMethod: "_x.ai/session/fork", SkillsMeta: true,
 	Approvals: []acpApproval{
 		{Mode: mode("plan", "Plan", "Read-only: Grok plans and asks before changing anything.", 0, "eye"), ACPMode: "plan", Launch: true},
 		{Mode: mode("default", "Ask", "Ask before edits and commands (unless grok's own config always approves).", 1, "hand"), ACPMode: "default", Launch: true},
@@ -277,6 +283,9 @@ var copilotAdapter = &acpAdapter{
 		}
 		if l.MCPConfig != "" {
 			out = append(out, "--additional-mcp-config", "@"+l.MCPConfig)
+		}
+		if l.PluginDir != "" {
+			out = append(out, "--plugin-dir", l.PluginDir)
 		}
 		return out
 	},

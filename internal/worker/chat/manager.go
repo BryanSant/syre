@@ -85,6 +85,12 @@ type ManagerOptions struct {
 	// ProvisionBindings, when set, provisions per-repo ticket worktrees before opening
 	// a ticket-backed chat engine.
 	ProvisionBindings func(ctx context.Context, ticketSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (ProvisionedWorktrees, error)
+	// SkillPluginDir is the folder AgentChatOpen.Skills are installed into (see
+	// skills.go; syred: SkillPluginDir(state dir)). Empty: skills are not installed.
+	SkillPluginDir string
+	// SkillHome is the home folder holding the user skill folders of agents that only
+	// read skills from there (cursor, agy). Empty: the user's home.
+	SkillHome string
 }
 
 // Manager owns every chat session on this worker: ChatID → engine session, per-chat Seq,
@@ -739,6 +745,28 @@ func (m *Manager) doOpen(c *chatState, o protocol.AgentChatOpen) {
 	// prompt, and starting here too made one failure surface twice (and launch twice).
 }
 
+// installSkills installs the chat's skills (AgentChatOpen.Skills) and returns the plugin
+// folder for the engine, or "" when there are none or they could not be written (the
+// chat still opens: its prompt keeps the rules that matter without the skill).
+func (m *Manager) installSkills(chatID string, o protocol.AgentChatOpen) string {
+	if len(o.Skills) == 0 || m.opts.SkillPluginDir == "" {
+		return ""
+	}
+	home := m.opts.SkillHome
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	changed, err := InstallSkills(m.opts.SkillPluginDir, home, o.Agent, o.Skills)
+	if err != nil {
+		m.log.Warn("agent chat: installing skills failed", "chat", chatID, "agent", o.Agent, "err", err)
+		return ""
+	}
+	if changed {
+		m.log.Info("agent chat: skills installed", "chat", chatID, "agent", o.Agent, "dir", m.opts.SkillPluginDir)
+	}
+	return m.opts.SkillPluginDir
+}
+
 // ensureOpen starts the engine session if none is running. It reports success; on
 // failure an EventError has been emitted (with turnID, if any).
 func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
@@ -852,6 +880,7 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		o.EngineWorktrees = append([]protocol.TaskWorktree(nil), c.worktrees...)
 	}
 	c.mu.Unlock()
+	o.SkillPluginDir = m.installSkills(c.id, o)
 
 	emit := func(ev protocol.AgentChatEvent) { m.onEngineEvent(c, gen, ev) }
 	ctx, cancel := context.WithTimeout(context.Background(), DefaultOpenTimeout)

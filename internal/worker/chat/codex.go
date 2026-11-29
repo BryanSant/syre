@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -696,6 +697,13 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 		return fail(s.eng.authError(s.acct, codexLabel(s.acct)+" is not signed in"))
 	}
 
+	if s.opts.SkillPluginDir != "" {
+		// Syre's skills for this chat (skills.go), as an extra skill root of this
+		// app-server only. An older codex without the method just goes without.
+		sctx, scancel := context.WithTimeout(ictx, 5*time.Second)
+		_, _ = conn.call(sctx, "skills/extraRoots/set", map[string]any{"extraRoots": []string{filepath.Join(s.opts.SkillPluginDir, "skills")}})
+		scancel()
+	}
 	s.mu.Lock()
 	approval, sandbox := codexMode(s.mode)
 	params := map[string]any{"cwd": cwd, "approvalPolicy": approval, "sandbox": sandbox}

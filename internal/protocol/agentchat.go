@@ -51,6 +51,13 @@ type AgentChatOpen struct {
 	// MCPServers are extra MCP servers exposed to the agent (e.g. Syre fleet tools and
 	// ask_user, served by the hub with a per-chat bearer token and relayed by syred).
 	MCPServers []AgentMCPServer `json:"mcp_servers,omitempty"`
+	// Skills are agent skills syred installs for this chat (the commander's scheduler
+	// skill, SYR-BPFVN): written idempotently into syred's Syre plugin folder and handed
+	// to the agent the way it loads skills (internal/worker/chat/skills.go).
+	Skills []AgentSkill `json:"skills,omitempty"`
+	// SkillPluginDir is filled by syred once Skills are installed: the Syre plugin folder
+	// (.claude-plugin/plugin.json, skills/<name>/SKILL.md). The hub does not send it.
+	SkillPluginDir string `json:"-"`
 	// ForkFrom marks a fork: when AgentSessionID is empty it starts this chat as a fork of another
 	// session of the same account: a copy of that conversation that runs independently
 	// (claude --resume X --fork-session, codex thread/fork, ACP session/fork). Used for
@@ -90,6 +97,13 @@ type AgentChatVerify struct {
 	// Empty means the ticket workdir (parent of the per-repo worktrees).
 	RepoName string `json:"repo_name,omitempty"`
 	Cmd      string `json:"cmd"`
+}
+
+// AgentSkill is one agent skill: Name is its folder (lower-case letters, digits and
+// dashes) and Content its whole SKILL.md, frontmatter included.
+type AgentSkill struct {
+	Name    string `json:"name"`
+	Content string `json:"content"`
 }
 
 // AgentMCPServer is a Streamable HTTP MCP server handed to the agent.
