@@ -88,8 +88,7 @@ func (c ServiceControl) Start(ctx context.Context, svc running.Service) error {
 		if !fileExists(plist) {
 			return fmt.Errorf("%s is no longer installed (no %s)", svc.Name, plist)
 		}
-		_, err := in.Runner.Run(ctx, "", "launchctl", "bootstrap", in.domain(), plist)
-		return err
+		return in.launchdBootstrap(ctx, svc.Name, plist)
 	case running.Systemd:
 		_, err := in.Runner.Run(ctx, "", "systemctl", "--user", "start", svc.Name)
 		return err

@@ -107,7 +107,7 @@ func (l launchdBackend) install(ctx context.Context, in *Installer, spec Spec) e
 		in.printf("Not loaded now (--no-start); launchd starts it at your next login.\n")
 		return nil
 	}
-	if _, err := in.Runner.Run(ctx, "", "launchctl", "bootstrap", in.domain(), path); err != nil {
+	if err := in.launchdBootstrap(ctx, label, path); err != nil {
 		return fmt.Errorf("load LaunchAgent: %w", err)
 	}
 	in.printf("Loaded %s into %s; logs: %s\n", label, in.domain(), in.LogPath(spec.Instance))

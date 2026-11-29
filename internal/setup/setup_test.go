@@ -40,6 +40,9 @@ type fakeServices struct {
 	installed map[string][]byte
 	installs  int
 	removes   int
+	// failNext: InstallLogonService fails this many more times (launchctl's
+	// "Bootstrap failed: 5").
+	failNext int
 }
 
 func (f *fakeServices) LogonServiceDefinition(d install.LogonService) (string, []byte, error) {
@@ -59,6 +62,11 @@ func (f *fakeServices) InstallLogonService(_ context.Context, d install.LogonSer
 	path, content, err := f.in.LogonServiceDefinition(d)
 	if err != nil {
 		return err
+	}
+	if f.failNext > 0 {
+		f.failNext--
+		delete(f.installed, path) // booted out, not loaded again
+		return fmt.Errorf("load LaunchAgent: Bootstrap failed: 5: Input/output error")
 	}
 	f.installs++
 	f.installed[path] = content
@@ -438,6 +446,41 @@ func TestSetupUpgradesBinariesAndRestartsServices(t *testing.T) {
 	}
 	if f.svc.installs != 2 || f.syred.installs != 2 {
 		t.Errorf("services not restarted: svc=%d syred=%d", f.svc.installs, f.syred.installs)
+	}
+}
+
+func TestSetupRestartsSyredAfterARunThatStoppedAtTheHub(t *testing.T) {
+	// SYR-APH9M: a run copies new binaries, then the hub fails to load. The next run
+	// finds the binaries current, but syred still runs the old ones: it restarts it.
+	f := newFixture(t, "linux")
+	f.run(t)
+	if err := os.WriteFile(f.s.Bin.FromSyre, []byte("binary syre v2"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.failNext = 1
+	f.out.Reset()
+	if err := f.s.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "Bootstrap failed") {
+		t.Fatalf("first run: %v\n%s", err, f.out)
+	}
+	if f.syred.installs != 1 {
+		t.Fatalf("syred restarted before the hub was back: %d", f.syred.installs)
+	}
+	if _, err := os.Stat(f.s.restartPendingPath()); err != nil {
+		t.Fatalf("no restart-pending marker: %v", err)
+	}
+	out := f.run(t)
+	contains(t, out, "restart on the new binaries")
+	if f.syred.installs != 2 {
+		t.Errorf("syred not restarted on the second run: %d\n%s", f.syred.installs, out)
+	}
+	if _, err := os.Stat(f.s.restartPendingPath()); !os.IsNotExist(err) {
+		t.Errorf("marker left after a finished run: %v", err)
+	}
+	// A third run has nothing to restart.
+	out = f.run(t)
+	contains(t, out, "Everything is already set up.")
+	if f.syred.installs != 2 {
+		t.Errorf("restarted again: %d", f.syred.installs)
 	}
 }
 

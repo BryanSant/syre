@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/BryanSant/syre/internal/running"
 )
@@ -139,6 +140,8 @@ type Installer struct {
 	// GOOS selects the mechanism of the LogonService functions (logonservice.go); "" is the
 	// running OS. Tests set it to render and drive other OSes' definitions.
 	GOOS string
+	// Sleep waits between launchctl retries (launchd_load.go); nil waits for real.
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // backend is one OS mechanism.

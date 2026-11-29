@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
 
@@ -634,6 +635,11 @@ func (s *Setup) Run(ctx context.Context) error {
 	}
 	s.changed = map[string]bool{}
 	s.port = nil
+	if s.restartPending() {
+		// An earlier run copied new binaries and stopped before the services restarted
+		// on them (SYR-APH9M): restart them now.
+		s.changed[PartBinaries] = true
+	}
 	if s.Opts.DryRun {
 		s.printf("Dry run: nothing is changed. setup would:\n")
 	}
@@ -675,6 +681,12 @@ func (s *Setup) Run(ctx context.Context) error {
 		if err := st.apply(ctx); err != nil {
 			return fmt.Errorf("%s %s: %w", st.part, st.target, err)
 		}
+		if st.part == PartBinaries {
+			s.markRestartPending()
+		}
+	}
+	if !s.Opts.DryRun {
+		s.clearRestartPending()
 	}
 	s.pwaLines(ctx, false)
 	if s.Opts.DryRun {
@@ -1117,3 +1129,25 @@ func copyExecutable(from, to string, windows bool) error {
 	}
 	return nil
 }
+
+// restartPendingPath is the marker a run leaves when it copied new binaries, removed once
+// a run finishes. A run that fails before the hub and syred restart on the new binaries
+// (a launchctl error, Ctrl-C) leaves it, so the next run restarts them even though the
+// binaries on disk are already current (SYR-APH9M).
+func (s *Setup) restartPendingPath() string {
+	return filepath.Join(running.RunDir(s.Layout.ConfigDir), "setup-restart-pending")
+}
+
+func (s *Setup) restartPending() bool {
+	_, err := os.Stat(s.restartPendingPath())
+	return err == nil
+}
+
+func (s *Setup) markRestartPending() {
+	p := s.restartPendingPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err == nil {
+		_ = os.WriteFile(p, []byte("syre setup copied new binaries; the hub and syred restart on them\n"), 0o600)
+	}
+}
+
+func (s *Setup) clearRestartPending() { _ = os.Remove(s.restartPendingPath()) }

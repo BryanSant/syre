@@ -212,7 +212,7 @@ func (in *Installer) InstallLogonService(ctx context.Context, def LogonService) 
 			return fmt.Errorf("write %s: %w", path, err)
 		}
 		in.printf("Wrote LaunchAgent %s\n", path)
-		if _, err := in.Runner.Run(ctx, "", "launchctl", "bootstrap", in.domain(), path); err != nil {
+		if err := in.launchdBootstrap(ctx, def.Label, path); err != nil {
 			return fmt.Errorf("load LaunchAgent: %w", err)
 		}
 		in.printf("Loaded %s into %s\n", def.Label, in.domain())
