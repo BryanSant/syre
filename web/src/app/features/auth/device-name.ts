@@ -57,9 +57,27 @@ export function codeFromPath(path: string, prefix: 'pair' | 'approve'): string {
  * launcher code from its own machine, so the mark grants nothing by itself.
  */
 export function isLauncherLink(hostname: string, hash: string): boolean {
-  if (hash !== '#launch') return false;
+  return hash === '#launch' && isLoopbackHost(hostname);
+}
+
+/** Whether the page is on this machine's own hub: 127.x, localhost or ::1. */
+export function isLoopbackHost(hostname: string): boolean {
   const h = hostname.replace(/^\[|\]$/g, '');
   return h === 'localhost' || h === '::1' || /^127\.\d+\.\d+\.\d+$/.test(h);
+}
+
+/**
+ * The link the launcher handles (SYR-RAA5X): `syre setup` registers the syre scheme,
+ * whose handler runs plain `syre open` and ignores the rest of the URL. That opens a
+ * #launch sign-in link, which the installed app's window picks up.
+ */
+export const LAUNCHER_URL = 'syre://open';
+
+/** "this Mac" on a Mac, else "this computer". */
+export function thisMachine(
+  ua: string = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+): string {
+  return /Mac OS X|Macintosh/.test(ua) && !/iPhone|iPad/.test(ua) ? 'this Mac' : 'this computer';
 }
 
 /** "4:59" for a countdown in milliseconds. */

@@ -64,6 +64,27 @@ export class AuthService {
     }
   }
 
+  /**
+   * Checks quietly whether this browser has been signed in elsewhere (another tab of the
+   * same origin redeemed a launcher link), and if so takes that session. No loading
+   * screen, and errors are ignored: it is polled while the login page waits.
+   */
+  async refreshSignedIn(): Promise<boolean> {
+    try {
+      const me = await this.api.getMe();
+      if (!me.authenticated) return false;
+      this.error.set('');
+      this.user.set(me.user);
+      this.device.set(me.device ?? null);
+      this.provider.set(me.provider || 'openai');
+      this.model.set(me.model || '');
+      this.authenticated.set(true);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   handleSessionExpired(): void {
     if (!this.authenticated()) return;
     this.authenticated.set(false);

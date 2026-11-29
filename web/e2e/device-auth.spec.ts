@@ -111,8 +111,12 @@ test.describe('Device sign-in (auth on)', () => {
     expect(hub.logs()).not.toContain(recoveryKey(hub));
     expect(hub.logs()).not.toMatch(/shown only|admin token/i);
 
-    // Signed out, the app explains how to sign in instead of asking for a token.
+    // Signed out, the app explains how to sign in instead of asking for a token. On
+    // this machine's own hub it offers the launcher first, the code a click away.
     await page.goto(hub.baseURL, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('sign-in-here')).toBeVisible();
+    await expect(page.getByLabel('Have a code?')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Use a code' }).click();
     await expect(page.getByLabel('Have a code?')).toBeVisible();
     await expect(page.locator('#token')).toHaveCount(0);
 
@@ -214,13 +218,26 @@ test.describe('Device sign-in (auth on)', () => {
     await phoneRow.getByTestId('revoke').click();
     await phoneRow.getByTestId('confirm-revoke').click();
     await expect(phoneRow).toHaveCount(0);
-    await expect(phone.getByLabel('Have a code?')).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByTestId('sign-in-here')).toBeVisible({ timeout: 15_000 });
     await expect(phone.getByRole('alert')).toContainText(/signed out/i);
     const status = await phone.evaluate(
       async () => (await fetch('/api/fleet', { credentials: 'same-origin' })).status,
     );
     expect(status).toBe(401);
     await phone.context().close();
+  });
+
+  test('Sign in on this machine waits for the launcher and takes its sign-in', async ({ page }) => {
+    // SYR-RAA5X. The button opens syre://open; headless Chromium has no handler for
+    // it, so nothing opens and the page says what to run instead.
+    await page.goto(hub.baseURL, { waitUntil: 'networkidle' });
+    await page.getByTestId('sign-in-here').click();
+    await expect(page.getByTestId('launch-hint')).toContainText('syre open', { timeout: 8000 });
+    // The launcher's link may land in another tab: this window takes the session.
+    const tab = await page.context().newPage();
+    await pairVia(tab, hub.signInURL, 'E2E launcher tab');
+    await expect(page.getByTestId('open-palette')).toBeVisible({ timeout: 10_000 });
+    await tab.close();
   });
 
   test('the recovery key is a fallback on the login page', async ({ page }) => {
