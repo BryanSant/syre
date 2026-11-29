@@ -1135,12 +1135,6 @@ func (r *Runner) TerminalLog(taskID string) (string, bool) {
 	return "", false
 }
 
-func (r *Runner) scrollbackDir() string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.scrollDir
-}
-
 // UnsubscribePty stops live PTY byte streaming while keeping the local ring buffer updated.
 func (r *Runner) UnsubscribePty(taskID string) {
 	r.mu.Lock()

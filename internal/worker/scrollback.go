@@ -75,13 +75,8 @@ func scrollbackPath(dir, taskID string) string {
 	return filepath.Join(dir, safeFileName(taskID)+".log")
 }
 
-// openScrollback starts (truncating) taskID's scrollback in dir with the default size;
-// nil when dir is empty or the file cannot be created (best effort).
-func openScrollback(dir, taskID string) *scrollback {
-	return openScrollbackSize(dir, taskID, 0)
-}
-
-// openScrollbackSize is openScrollback keeping about total bytes (0: the default).
+// openScrollbackSize starts (truncating) taskID's scrollback in dir, keeping about total
+// bytes (0: the default); nil when dir is empty or the file cannot be created (best effort).
 func openScrollbackSize(dir, taskID string, total int64) *scrollback {
 	if dir == "" || taskID == "" {
 		return nil
