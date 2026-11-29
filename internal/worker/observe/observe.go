@@ -93,4 +93,7 @@ type Update struct {
 	Kind    UpdateKind
 	Session Session
 	Events  []protocol.AgentChatEvent
+	// Carried marks the first report in this run of a session an earlier run read: the
+	// hub heard of it then, and Events hold only what was written since.
+	Carried bool
 }

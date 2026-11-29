@@ -552,7 +552,18 @@ type ExternalSessionPayload struct {
 	// Client is the app that started a transcript-observed session, when the agent
 	// records it (copilot: "vscode-agent-host", "github/cli", "github/acp", ...).
 	Client string `json:"client,omitempty"`
+	// Activity says whether a transcript-observed report carries new work: ActivityNew
+	// for a new prompt or step read since the session's previous report, ActivityNone
+	// otherwise. A session that ended by its own report is reopened on the hub only by
+	// ActivityNew. "" (hooks, process scans, older workers) reopens as before.
+	Activity string `json:"activity,omitempty"`
 }
+
+// ExternalSessionPayload.Activity values.
+const (
+	ActivityNew  = "new"
+	ActivityNone = "none"
+)
 
 type UsageBucket struct {
 	Provider     string `json:"provider"`

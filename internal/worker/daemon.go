@@ -304,6 +304,8 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			MayManage: func() bool {
 				return len(d.runner.ActiveTaskIDs()) > 0 || len(d.activeChatIDs()) > 0 || d.caps != nil && d.caps.Probing()
 			},
+			Probing:     func(agent string) bool { return d.caps != nil && d.caps.ProbingAgent(agent) },
+			ProbedAt:    func(agent string, t time.Time) bool { return d.caps != nil && d.caps.ProbedAt(agent, t) },
 			OffsetsPath: filepath.Join(d.stateDir(), "observed-offsets.json"),
 			Logger:      logger,
 		}, d.discovery.emitIfChanged)

@@ -25,6 +25,12 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		status = protocol.TaskStatusFailed
 	}
 
+	if !protocol.IsTerminalTaskStatus(status) {
+		if prev, err := h.store.GetExternalTask(ctx, workerID, p.ExternalID); err == nil && !externalReopens(prev, p) {
+			return // it ended, and nothing new happened since: it stays ended
+		}
+	}
+
 	gitJSON := ""
 	if len(p.ChangedFiles) > 0 {
 		if b, err := json.Marshal(protocol.GitSummary{DirtyFiles: p.ChangedFiles}, protocol.JSONOptions); err == nil {
@@ -97,4 +103,19 @@ func metaInt64(v any) int64 {
 	default:
 		return 0
 	}
+}
+
+// externalReopens reports whether a live report p may move the discovered session prev
+// out of an ended status. A session that ended by its own report (its agent exited) comes
+// back only with new work in it (a prompt or a step written since): a restarted worker
+// reading its old records again must not reopen it. One the hub ended itself (its worker
+// disconnected or reconnected) comes back whenever the worker reports it still open.
+func externalReopens(prev store.Task, p protocol.ExternalSessionPayload) bool {
+	if !protocol.IsTerminalTaskStatus(prev.Status) {
+		return true
+	}
+	if p.Source != "transcript" || p.Activity == "" || p.Activity == protocol.ActivityNew {
+		return true
+	}
+	return prev.Cause == nil || !strings.HasPrefix(prev.Cause.Source, "observed:")
 }

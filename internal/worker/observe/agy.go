@@ -62,6 +62,10 @@ type AgySource struct {
 	ProcTTL time.Duration
 	// LockProbe overrides agyLockProbe (tests).
 	LockProbe func(path string) agyLock
+	// ProbeDir reports a scratch dir Syre's own probes run agy in (agy -p /usage): an agy
+	// there is never matched to a conversation, so it can't lend its process (or its
+	// cwd) to one the user started. nil: none.
+	ProbeDir func(dir string) bool
 
 	mu         sync.Mutex
 	alive      map[string]string // conversations alive at the last discovery → .db
@@ -382,7 +386,7 @@ func (a *AgySource) interactive(fresh bool) []agentProc {
 	}
 	var out []agentProc
 	for _, p := range f.running() {
-		if !p.server {
+		if !p.server && (a.ProbeDir == nil || p.cwd == "" || !a.ProbeDir(p.cwd)) {
 			out = append(out, p)
 		}
 	}

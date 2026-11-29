@@ -60,7 +60,25 @@ type Capabilities struct {
 	// stick until ResetsAt even if a probe (which may lag) says otherwise.
 	overlays map[string]map[string]overlay
 	probing  map[string]chan struct{}
+	// runs are the recent probes, by agent: a session one leaves behind is Syre's own.
+	runs []probeRun
 }
+
+// probeRun is one probe of an agent's CLI; end is zero while it runs.
+type probeRun struct {
+	agent      string
+	start, end time.Time
+}
+
+// Probe runs are kept this long (and at most maxProbeRuns): long enough for the observed
+// sessions' registry to have seen whatever they left.
+const (
+	probeRunKeep = 10 * time.Minute
+	maxProbeRuns = 256
+	// probeRunSlack widens a run's end: a session file written just before the probe
+	// exits is first seen a moment later.
+	probeRunSlack = 3 * time.Second
+)
 
 type capEntry struct {
 	acct protocol.AgentAccount
@@ -267,6 +285,57 @@ func (c *Capabilities) Probing() bool {
 	return len(c.probing) > 0
 }
 
+// ProbingAgent reports whether a probe of agent's CLI runs now.
+func (c *Capabilities) ProbingAgent(agent string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, r := range c.runs {
+		if r.agent == agent && r.end.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+// ProbedAt reports whether a probe of agent's CLI ran at t.
+func (c *Capabilities) ProbedAt(agent string, t time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, r := range c.runs {
+		if r.agent == agent && !t.Before(r.start) && (r.end.IsZero() || !t.After(r.end.Add(probeRunSlack))) {
+			return true
+		}
+	}
+	return false
+}
+
+// beginRun records a probe of agent starting (c.mu held) and returns its start.
+func (c *Capabilities) beginRun(agent string) time.Time {
+	now := time.Now()
+	kept := c.runs[:0]
+	for _, r := range c.runs {
+		if r.end.IsZero() || now.Sub(r.end) < probeRunKeep {
+			kept = append(kept, r)
+		}
+	}
+	c.runs = kept
+	if len(c.runs) >= maxProbeRuns {
+		c.runs = append(c.runs[:0], c.runs[len(c.runs)-maxProbeRuns+1:]...)
+	}
+	c.runs = append(c.runs, probeRun{agent: agent, start: now})
+	return now
+}
+
+// endRun marks the run beginRun recorded for agent at start as ended (c.mu held).
+func (c *Capabilities) endRun(agent string, start time.Time) {
+	for i := range c.runs {
+		if r := &c.runs[i]; r.agent == agent && r.start.Equal(start) && r.end.IsZero() {
+			r.end = time.Now()
+			return
+		}
+	}
+}
+
 // Cached assembles a report from cached results only (no probes); accounts never probed
 // are reported with AuthUnknown.
 func (c *Capabilities) Cached() protocol.AgentCapabilitiesReport {
@@ -348,10 +417,12 @@ func (c *Capabilities) account(ctx context.Context, e AccountEntry, force bool) 
 		}
 		done := make(chan struct{})
 		c.probing[e.ID] = done
+		started := c.beginRun(e.Agent)
 		c.mu.Unlock()
 
 		res := c.probe(ctx, e)
 		c.mu.Lock()
+		c.endRun(e.Agent, started)
 		if prev, ok := c.cache[e.ID]; ok {
 			res = keepLastUsage(res, prev, c.opts.Now())
 		}

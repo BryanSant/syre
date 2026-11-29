@@ -42,6 +42,14 @@ type Config struct {
 	// While it runs none, a new session can't be one of its own and none is held back.
 	// nil: it may.
 	MayManage func() bool
+	// Probing reports whether Syre runs a probe of agent's CLI now (a usage, status or
+	// model check), and ProbedAt whether one ran at t. A probe can leave a session of its
+	// own that nothing ties to its process or its scratch dir (agy's ACP probe: no
+	// workspace, and the process is gone): a new session with neither a process nor a
+	// cwd waits while its agent is probed, and one first seen during a probe is the
+	// probe's. nil: never.
+	Probing  func(agent string) bool
+	ProbedAt func(agent string, t time.Time) bool
 	// Emit receives updates, in order per session.
 	Emit func(Update)
 	// OffsetsPath is where read offsets persist ("" keeps them in memory only).
@@ -89,6 +97,9 @@ type tracked struct {
 	cwd             string // the cwd last reported: one learnt later is reported too
 	reported        bool
 	managed         bool
+	// carried marks a session an earlier run read (its offset persisted): its first
+	// report in this run is flagged Carried.
+	carried bool
 }
 
 // New returns a registry; offsets persisted by an earlier run are loaded.
@@ -208,6 +219,7 @@ func (r *Registry) track(s Session, now time.Time) {
 		}
 		// A session read before this run is not new: no grace, it was reported then.
 		t.firstSeen = now.Add(-r.cfg.Grace)
+		t.carried = true
 	}
 	r.sessions[s.Key()] = t
 }
@@ -225,14 +237,19 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		}
 		return
 	}
+	if !t.reported && !t.carried && s.PID <= 0 && s.Cwd == "" {
+		// Nothing ties it to a process or a directory: it may be a probe's own.
+		if r.cfg.Probing != nil && r.cfg.Probing(s.Agent) && now.Sub(t.firstSeen) < maxProbeHold {
+			r.wakeAt(now.Add(probeRecheck))
+			return
+		}
+		if r.cfg.ProbedAt != nil && r.cfg.ProbedAt(s.Agent, t.firstSeen) {
+			return // looked at again when it changes: a cwd or process learnt later tells
+		}
+	}
 	if !t.reported && now.Sub(t.firstSeen) < r.cfg.Grace && r.mayBeManaged(s) {
 		// Give the managed markers time to arrive; Run looks again when the grace ends.
-		end := t.firstSeen.Add(r.cfg.Grace)
-		r.mu.Lock()
-		if r.graceAt.IsZero() || end.Before(r.graceAt) {
-			r.graceAt = end
-		}
-		r.mu.Unlock()
+		r.wakeAt(t.firstSeen.Add(r.cfg.Grace))
 		return
 	}
 	statusChanged := s.Status != t.status || s.Waiting != t.waiting || s.Alive != t.alive || s.Cwd != "" && s.Cwd != t.cwd
@@ -266,13 +283,30 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		}
 	}
 	if len(evs) > 0 || !t.reported || statusChanged {
+		carried := t.carried && !t.reported
 		t.reported = true
 		t.status, t.waiting, t.alive = s.Status, s.Waiting, s.Alive
 		if s.Cwd != "" {
 			t.cwd = s.Cwd
 		}
-		r.emit(Update{Kind: UpdateEvents, Session: s, Events: evs})
+		r.emit(Update{Kind: UpdateEvents, Session: s, Events: evs, Carried: carried})
 	}
+}
+
+// Probe holds: a session that may be a probe's own waits at most maxProbeHold for the
+// probe to end, looked at every probeRecheck.
+const (
+	maxProbeHold = 90 * time.Second
+	probeRecheck = 500 * time.Millisecond
+)
+
+// wakeAt makes Run look at the held sessions again by at.
+func (r *Registry) wakeAt(at time.Time) {
+	r.mu.Lock()
+	if r.graceAt.IsZero() || at.Before(r.graceAt) {
+		r.graceAt = at
+	}
+	r.mu.Unlock()
 }
 
 // mayBeManaged reports whether s might still turn out to be Syre's own: Syre runs agents

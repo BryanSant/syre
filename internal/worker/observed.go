@@ -89,7 +89,10 @@ type observedConfig struct {
 	// IsManaged reports a process Syre runs (a task's agent, syred itself).
 	IsManaged func(pid int) bool
 	// MayManage reports whether Syre runs an agent now (observe.Config.MayManage).
-	MayManage   func() bool
+	MayManage func() bool
+	// Probing and ProbedAt tell when Syre probes an agent's CLI (observe.Config).
+	Probing     func(agent string) bool
+	ProbedAt    func(agent string, t time.Time) bool
 	OffsetsPath string
 	Logger      *slog.Logger
 	// Grace overrides observe.DefaultGrace (tests).
@@ -127,7 +130,7 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 	}
 	copilot := &observe.CopilotSource{Dirs: cfg.CopilotDirs, Procs: cfg.Procs}
 	cursor := &observe.CursorSource{Dirs: cfg.CursorDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd}
-	agy := &observe.AgySource{Dirs: cfg.AgyDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd}
+	agy := &observe.AgySource{Dirs: cfg.AgyDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd, ProbeDir: chat.IsProbeDir}
 	if cfg.Fresh {
 		copilot.ProcTTL, cursor.ProcTTL, agy.ProcTTL = -1, -1, -1
 	}
@@ -154,6 +157,8 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 			return false
 		},
 		MayManage:   cfg.MayManage,
+		Probing:     cfg.Probing,
+		ProbedAt:    cfg.ProbedAt,
 		Emit:        o.handle,
 		OffsetsPath: cfg.OffsetsPath,
 		Grace:       cfg.Grace,
@@ -232,7 +237,7 @@ func (o *observedSessions) handle(u observe.Update) {
 		o.mu.Unlock()
 		if st != nil && st.emitted {
 			p := st.p
-			p.Status, p.Tool, p.ChangedFiles = "done", "", nil
+			p.Status, p.Tool, p.ChangedFiles, p.Activity = "done", "", nil, protocol.ActivityNone
 			o.emit(p)
 		}
 		return
@@ -244,6 +249,13 @@ func (o *observedSessions) handle(u observe.Update) {
 				return
 			}
 			delete(o.ended, key)
+		} else if u.Carried && !s.Live() && !resumed(u.Events) {
+			// Reported by an earlier run, no process holds it now and nothing new was
+			// written: it ended then, or while syred was down (the hub ended it on our
+			// hello). Only a new prompt brings it back.
+			o.markEnded(key, now)
+			o.mu.Unlock()
+			return
 		}
 		account := s.Account
 		if account == "" {
@@ -323,6 +335,10 @@ func (o *observedSessions) handle(u observe.Update) {
 		p.Status = recordStatusAt(p.Status, st.lastWrite, now)
 	}
 	out := *p
+	out.Activity = protocol.ActivityNone
+	if resumed(u.Events) {
+		out.Activity = protocol.ActivityNew
+	}
 	done := out.Status == protocol.ChatStatusDone
 	if done {
 		delete(o.st, key)
@@ -405,7 +421,7 @@ func (o *observedSessions) sweep() {
 		if status == st.p.Status {
 			continue
 		}
-		st.p.Status, st.p.Tool, st.p.ChangedFiles = status, "", nil
+		st.p.Status, st.p.Tool, st.p.ChangedFiles, st.p.Activity = status, "", nil, protocol.ActivityNone
 		if status == protocol.ChatStatusDone {
 			delete(o.st, key)
 			o.markEnded(key, now)

@@ -659,6 +659,9 @@ type Store interface {
 	// moved the ticket to running.
 	SetTaskTicketFrom(ctx context.Context, id, status string) error
 	GetTask(ctx context.Context, id string) (Task, error)
+	// GetExternalTask returns the discovered session keyed by (workerID, externalID);
+	// ErrNotFound when there is none.
+	GetExternalTask(ctx context.Context, workerID, externalID string) (Task, error)
 	ListTasks(ctx context.Context, status, workerID string, limit int) ([]Task, error)
 
 	// Task placement persistence and atomic scheduling transitions.

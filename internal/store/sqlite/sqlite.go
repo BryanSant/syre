@@ -915,6 +915,11 @@ func (s *SQLiteStore) GetTask(ctx context.Context, id string) (store.Task, error
 	return scanTask(row)
 }
 
+func (s *SQLiteStore) GetExternalTask(ctx context.Context, workerID, externalID string) (store.Task, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE worker_id = ? AND external_id = ?`, workerID, externalID)
+	return scanTask(row)
+}
+
 func (s *SQLiteStore) ListTasks(ctx context.Context, status, workerID string, limit int) ([]store.Task, error) {
 	if limit <= 0 {
 		limit = 50
