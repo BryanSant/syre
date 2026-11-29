@@ -59,7 +59,7 @@ func TestFrameErrors(t *testing.T) {
 		t.Fatalf("expected ErrFrameTooShort, got %v", err)
 	}
 	badType := make([]byte, FrameHeaderSize)
-	badType[0] = 0x04
+	badType[0] = 0x05
 	if _, _, _, err := DecodeFrame(badType); !errors.Is(err, ErrInvalidFrameType) {
 		t.Fatalf("expected ErrInvalidFrameType, got %v", err)
 	}
@@ -98,5 +98,23 @@ func TestFrameFitsUUIDTaskID(t *testing.T) {
 	}
 	if err := ValidateTaskID(id); err != nil {
 		t.Fatalf("ValidateTaskID(%q) = %v", id, err)
+	}
+}
+
+func TestSnapshotLinesRoundTrip(t *testing.T) {
+	frame, err := EncodeFrame(FramePtySnapshotLines, "t-1", SnapshotLines(1<<40, 3, []byte("$ ")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ft, id, payload, err := DecodeFrame(frame)
+	if err != nil || ft != FramePtySnapshotLines || id != "t-1" {
+		t.Fatalf("decode: %x %q %v", ft, id, err)
+	}
+	start, first, data, err := SplitSnapshotLines(payload)
+	if err != nil || start != 1<<40 || first != 3 || string(data) != "$ " {
+		t.Fatalf("split: %d %d %q %v", start, first, data, err)
+	}
+	if _, _, _, err := SplitSnapshotLines([]byte("short")); !errors.Is(err, ErrFrameTooShort) {
+		t.Fatalf("short payload: %v", err)
 	}
 }

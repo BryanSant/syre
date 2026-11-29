@@ -1142,11 +1142,30 @@ export interface PtyFrameEvent {
   frameType: number; // 0x01 snapshot, 0x02 data
   taskId: string;
   data: Uint8Array;
+  /** For a snapshot with line numbers (0x04): the line its first byte starts. */
+  startLine?: number;
+  /** For a snapshot with line numbers: the oldest line the worker retains. */
+  firstLine?: number;
 }
 
 export const FRAME_PTY_SNAPSHOT = 0x01;
 export const FRAME_PTY_DATA = 0x02;
 export const FRAME_PTY_STDIN = 0x03;
+/** A snapshot prefixed with two big-endian uint64 line numbers (SYR-HXACJ). */
+export const FRAME_PTY_SNAPSHOT_LINES = 0x04;
+export const FRAME_SNAPSHOT_LINES_SIZE = 16;
+
+/** A range of a terminal's scrollback, or a search's matches (GET /api/tasks/{id}/scrollback). */
+export interface TerminalScrollback {
+  first_line: number;
+  end_line: number;
+  bytes: number;
+  line: number;
+  lines?: string[];
+  matches?: number[];
+  more?: boolean;
+  error?: string;
+}
 export const FRAME_TASK_ID_SIZE = 36; // a UUIDv7 task id
 export const FRAME_HEADER_SIZE = 1 + FRAME_TASK_ID_SIZE;
 

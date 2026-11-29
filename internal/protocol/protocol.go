@@ -39,6 +39,10 @@ const (
 	MsgPtySubscribe   = "pty.subscribe"
 	MsgPtyUnsubscribe = "pty.unsubscribe"
 	MsgPtyResize      = "pty.resize"
+	// MsgPtyScrollback asks the worker that ran a task for a range of its terminal
+	// scrollback, or the lines matching a search (SYR-HXACJ); the reply has the same
+	// type and id.
+	MsgPtyScrollback = "pty.scrollback"
 
 	MsgChatSend  = "chat.send"
 	MsgChatDelta = "chat.delta"
@@ -710,6 +714,46 @@ type TaskEventPayload struct {
 
 type PtySubscribePayload struct {
 	TaskID string `json:"task_id"`
+	// Lines asks for the snapshot as FramePtySnapshotLines, which says where it sits in
+	// the scrollback so the client can page older lines in (SYR-HXACJ).
+	Lines bool `json:"lines,omitempty"`
+}
+
+const (
+	// ScrollbackMaxLines caps the lines of one scrollback range.
+	ScrollbackMaxLines = 5000
+	// ScrollbackMaxBytes caps the bytes of one scrollback range; a range stops early
+	// (More) rather than go over.
+	ScrollbackMaxBytes = 256 << 10
+	// ScrollbackMaxMatches caps a search's matches; the newest are kept.
+	ScrollbackMaxMatches = 1000
+)
+
+// PtyScrollbackRequest asks for lines [Line, Line+Count) of a task's terminal
+// scrollback, stopping before EndLine when it is set. Lines are numbered from the
+// task's first output: line n starts after its n-th newline. With Query set it searches
+// instead (case-insensitive, escape sequences ignored) and returns matching line numbers.
+type PtyScrollbackRequest struct {
+	TaskID  string `json:"task_id"`
+	Line    int64  `json:"line"`
+	Count   int    `json:"count,omitempty"`
+	EndLine int64  `json:"end_line,omitempty"`
+	Query   string `json:"query,omitempty"`
+}
+
+// PtyScrollbackResult is one range of scrollback, or a search's matches. FirstLine is
+// the oldest line retained and EndLine one past the newest (the line being written
+// counts); Lines are raw terminal bytes without their newline, starting at Line.
+type PtyScrollbackResult struct {
+	TaskID    string   `json:"task_id"`
+	FirstLine int64    `json:"first_line"`
+	EndLine   int64    `json:"end_line"`
+	Bytes     int64    `json:"bytes"`
+	Line      int64    `json:"line"`
+	Lines     []string `json:"lines,omitempty"`
+	Matches   []int64  `json:"matches,omitempty"`
+	More      bool     `json:"more,omitempty"`
+	Error     string   `json:"error,omitempty"`
 }
 
 type PtyUnsubscribePayload struct {

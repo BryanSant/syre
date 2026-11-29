@@ -90,7 +90,7 @@ func (h *Hub) handleBrowserMessage(ctx context.Context, c *browserClient, env pr
 		if err != nil || p.TaskID == "" {
 			return
 		}
-		h.subscribeBrowserPty(c, p.TaskID)
+		h.subscribeBrowserPty(c, p.TaskID, p.Lines)
 
 	case protocol.MsgPtyUnsubscribe:
 		p, err := protocol.DecodePayload[protocol.PtyUnsubscribePayload](env)
@@ -263,9 +263,10 @@ func (h *Hub) sendChatEvent(sessionID, msgType string, payload any) {
 	}
 }
 
-func (h *Hub) subscribeBrowserPty(c *browserClient, taskID string) {
+func (h *Hub) subscribeBrowserPty(c *browserClient, taskID string, lines bool) {
 	c.mu.Lock()
 	c.subs[taskID] = true
+	c.lineSnaps = c.lineSnaps || lines
 	c.mu.Unlock()
 
 	h.mu.Lock()
@@ -280,7 +281,7 @@ func (h *Hub) subscribeBrowserPty(c *browserClient, taskID string) {
 
 	if wc != nil {
 		// Always ask worker for pty.subscribe so the newly attached client gets the 0x01 snapshot.
-		h.sendWorkerJSON(wc, protocol.MsgPtySubscribe, protocol.PtySubscribePayload{TaskID: taskID})
+		h.sendWorkerJSON(wc, protocol.MsgPtySubscribe, protocol.PtySubscribePayload{TaskID: taskID, Lines: true})
 	}
 }
 

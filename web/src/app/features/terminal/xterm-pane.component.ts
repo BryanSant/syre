@@ -16,6 +16,14 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 import { FRAME_PTY_DATA, FRAME_PTY_SNAPSHOT } from '../../core/models/syre.models';
+import {
+  EMPTY_PAGER_VIEW,
+  LEGACY_SCROLLBACK,
+  PagerView,
+  TerminalPager,
+  posFromThumb,
+  thumbGeometry,
+} from './terminal-pager';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { FleetStore } from '../../core/state/fleet.store';
@@ -30,6 +38,55 @@ import { SessionControlsComponent } from '../control/session-controls.component'
   selector: 'app-xterm-pane',
   standalone: true,
   imports: [TooltipDirective, IconComponent, SessionControlsComponent],
+  styles: [
+    `
+      /* Our scrollbar spans the whole history; xterm's covers only its window. */
+      .sy-paged ::ng-deep .xterm .xterm-scrollable-element > .scrollbar.vertical {
+        display: none !important;
+      }
+      .sy-thumb {
+        background: rgba(255, 255, 255, 0.14);
+      }
+      .sy-rail:hover .sy-thumb,
+      .sy-thumb:active {
+        background: rgba(255, 255, 255, 0.26);
+      }
+      .sy-hrow {
+        white-space: pre;
+        overflow: hidden;
+      }
+      .sy-hrow-loading {
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.04) 30%, transparent 70%);
+      }
+      .sy-hrow-hit {
+        background: rgba(217, 160, 67, 0.22);
+      }
+      .sy-term-tools {
+        opacity: 0;
+        transition: opacity 120ms;
+      }
+      .sy-term-viewport:hover .sy-term-tools,
+      .sy-term-tools:focus-within,
+      .sy-term-tools-on {
+        opacity: 1;
+      }
+      .sy-tool {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 5px;
+        border: 1px solid #2a2c33;
+        background: #18191c;
+        color: #8e9098;
+        cursor: pointer;
+      }
+      .sy-tool:hover {
+        color: #ececed;
+      }
+    `,
+  ],
   template: `
     <div class="h-full w-full flex flex-col" [class.p-2]="framed()" [class.bg-[#111214]]="true">
       <!-- Herdr-style Framed Terminal Container -->
@@ -135,8 +192,100 @@ import { SessionControlsComponent } from '../control/session-controls.component'
           </div>
         }
 
-        <!-- Terminal Viewport -->
-        <div #termHost class="flex-1 min-h-0 w-full overflow-hidden relative bg-[#111214]"></div>
+        <!-- Terminal Viewport: live xterm, the paged-in history laid over it, one scrollbar (SYR-HXACJ) -->
+        <div
+          class="sy-term-viewport flex-1 min-h-0 w-full relative bg-[#111214]"
+          data-testid="terminal-viewport"
+          [attr.data-mode]="pv().mode"
+          [attr.data-buffer-lines]="pv().bufferLines"
+          [attr.data-history-lines]="pv().history"
+          [attr.data-total-lines]="pv().total"
+          [attr.data-cached-lines]="pv().cachedLines"
+          [attr.data-pos]="pv().pos"
+        >
+          <div #termHost class="absolute inset-0 overflow-hidden bg-[#111214]" [class.sy-paged]="pagedRail()"></div>
+
+          @if (pv().mode === 'history') {
+            <div
+              #historyEl
+              class="sy-history absolute inset-y-0 left-0 right-2.5 overflow-hidden bg-[#111214] text-[#e4e4e7] outline-none select-text"
+              tabindex="0"
+              data-testid="terminal-history"
+              [style.font-family]="fontFamily"
+              [style.font-size.px]="fontPx()"
+              [style.font-weight]="fontWeight"
+              [style.padding-top.px]="screenInset().top"
+              [style.padding-left.px]="screenInset().left"
+              (wheel)="onHistoryWheel($event)"
+              (keydown)="onHistoryKey($event)"
+            >
+              @for (row of pv().view; track $index) {
+                <div
+                  class="sy-hrow"
+                  [style.height.px]="rowPx()"
+                  [style.line-height.px]="rowPx()"
+                  [class.sy-hrow-loading]="row.loading"
+                  [class.sy-hrow-hit]="row.line >= 0 && row.line === pv().highlight"
+                  [attr.data-line]="row.line"
+                  >@for (seg of row.segments; track $index) {<span [style]="seg.style">{{ seg.text }}</span>}</div
+                >
+              }
+            </div>
+          }
+
+          @if (pagedRail()) {
+            <div
+              class="sy-rail absolute top-0 bottom-0 right-0 w-2.5 z-10"
+              data-testid="terminal-scrollbar"
+              (pointerdown)="onRailDown($event)"
+            >
+              <div
+                class="sy-thumb absolute left-0.5 right-0.5 rounded-full"
+                data-testid="terminal-scroll-thumb"
+                [style.top.px]="thumb().top"
+                [style.height.px]="thumb().height"
+                (pointerdown)="onThumbDown($event)"
+              ></div>
+            </div>
+          }
+
+          <div
+            class="sy-term-tools absolute top-1.5 right-4 z-20 flex items-center gap-1"
+            [class.sy-term-tools-on]="pv().mode === 'history' || findOpen()"
+          >
+            @if (findOpen()) {
+              <div class="flex items-center gap-1 rounded-md border border-[#2a2c33] bg-[#18191c] px-1.5 py-0.5">
+                <input
+                  #findInput
+                  class="w-40 bg-transparent fs-11 font-mono-ide text-[#ececed] outline-none placeholder:text-[#6b6d75]"
+                  placeholder="Find in scrollback"
+                  data-testid="term-find-input"
+                  [value]="findQuery()"
+                  (input)="findQuery.set($any($event.target).value)"
+                  (keydown)="onFindKey($event)"
+                />
+                <span class="fs-10 font-mono-ide text-[#8e9098] min-w-8 text-right" data-testid="term-find-count">{{ findLabel() }}</span>
+                <button type="button" class="sy-hit px-0.5 text-[#8e9098] hover:text-[#ececed]" (click)="closeFind()" aria-label="Close find">
+                  <app-icon name="x" [size]="11" />
+                </button>
+              </div>
+            }
+            <button type="button" class="sy-tool" data-testid="term-jump-start" aria-label="Jump to start" syTooltip="Jump to the first line" (click)="jumpToStart()">
+              <app-icon name="arrow-up-to-line" [size]="11" />
+            </button>
+            <button type="button" class="sy-tool" data-testid="term-find-open" aria-label="Find in scrollback" syTooltip="Find in the whole scrollback (⌘F / Ctrl+Shift+F)" (click)="openFind()">
+              <app-icon name="search" [size]="11" />
+            </button>
+            <button type="button" class="sy-tool" data-testid="term-copy-all" aria-label="Copy all output" [syTooltip]="copied() ? 'Copied' : 'Copy the whole scrollback'" (click)="copyAll()">
+              <app-icon [name]="copied() ? 'check' : 'copy'" [size]="11" />
+            </button>
+            @if (pv().mode === 'history') {
+              <button type="button" class="sy-tool" data-testid="term-to-live" aria-label="Back to live output" syTooltip="Back to live output" (click)="toLive()">
+                <app-icon name="arrow-down" [size]="11" />
+              </button>
+            }
+          </div>
+        </div>
 
         <!-- Mobile Touch Quick-Keys (only when Interactive on < 768px) -->
         @if (interactiveMode()) {
@@ -174,6 +323,33 @@ export class XtermPaneComponent implements OnDestroy {
   private readonly tabsStore = inject(TakenControlStore);
 
   private readonly termHost = viewChild<ElementRef<HTMLDivElement>>('termHost');
+  private readonly historyEl = viewChild<ElementRef<HTMLDivElement>>('historyEl');
+  private readonly findInput = viewChild<ElementRef<HTMLInputElement>>('findInput');
+
+  /** Pages history in and out of memory around the live terminal (SYR-HXACJ). */
+  private pager: TerminalPager | null = null;
+  private readonly pagerRef = signal<TerminalPager | null>(null);
+  readonly pv = computed<PagerView>(() => this.pagerRef()?.state() ?? EMPTY_PAGER_VIEW);
+  /** Our scrollbar replaces xterm's while history can be paged (not in a full-screen app). */
+  readonly pagedRail = computed(() => this.pv().enabled && !this.pv().alt);
+  private readonly trackPx = signal(0);
+  readonly rowPx = signal(16);
+  /** Where xterm draws its first cell inside the viewport, so history rows line up with it. */
+  readonly screenInset = signal({ top: 0, left: 0 });
+  readonly thumb = computed(() => {
+    const v = this.pv();
+    return thumbGeometry(v.total, v.rows, v.pos, this.trackPx());
+  });
+  readonly fontFamily = TERMINAL_FONT_FAMILY;
+  readonly fontWeight = TERMINAL_FONT_WEIGHT;
+  readonly fontPx = computed(() => clampFontSize(this.fleetStore.settings().terminal_font_size));
+  readonly findOpen = signal(false);
+  readonly findQuery = signal('');
+  private searched = '';
+  private matchIndex = -1;
+  readonly findLabel = signal('');
+  readonly copied = signal(false);
+  private drag: { startY: number; startTop: number } | null = null;
 
   readonly readOnlyToast = signal(false);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -286,15 +462,18 @@ export class XtermPaneComponent implements OnDestroy {
     this.unsubPty?.();
     this.unsubPty = null;
     term.reset();
+    this.pager?.onSnapshot();
     if (!taskId) return;
     this.unsubPty = this.socket.subscribePty(taskId, (ev) => {
+      const pager = this.pager;
       if (ev.frameType === FRAME_PTY_SNAPSHOT) {
         term.reset();
+        pager?.onSnapshot(ev.startLine, ev.firstLine);
         if (ev.data.byteLength > 0) {
-          term.write(ev.data);
+          term.write(ev.data, pager?.written(ev.data));
         }
       } else if (ev.frameType === FRAME_PTY_DATA) {
-        term.write(ev.data);
+        term.write(ev.data, pager?.written(ev.data));
       }
     });
     this.fitAndNotify();
@@ -314,7 +493,7 @@ export class XtermPaneComponent implements OnDestroy {
       // of Regular/Bold elsewhere in the UI.
       fontWeight: TERMINAL_FONT_WEIGHT,
       fontWeightBold: TERMINAL_FONT_WEIGHT_BOLD,
-      fontFamily: '"JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      fontFamily: TERMINAL_FONT_FAMILY,
       theme: {
         background: '#111214',
         foreground: '#e4e4e7',
@@ -329,7 +508,8 @@ export class XtermPaneComponent implements OnDestroy {
         cyan: '#56c2c6',
         white: '#d4d4d8',
       },
-      scrollback: 10000,
+      // The pager lowers this to TERMINAL_SCROLLBACK_BUDGET once the worker can page.
+      scrollback: LEGACY_SCROLLBACK,
     });
 
     const fitAddon = new FitAddon();
@@ -337,10 +517,28 @@ export class XtermPaneComponent implements OnDestroy {
     term.loadAddon(new WebLinksAddon());
     term.open(hostEl);
 
-
     this.term = term;
     this.fitAddon = fitAddon;
     fitAddon.fit();
+
+    const pager = new TerminalPager(term, (q) => this.api.terminalScrollback(this.taskId(), q));
+    this.pager = pager;
+    this.pagerRef.set(pager);
+    term.attachCustomWheelEventHandler((ev) => pager.onXtermWheel(ev));
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type === 'keydown' && isFindKey(ev)) {
+        ev.preventDefault();
+        this.openFind();
+        return false;
+      }
+      return true;
+    });
+    term.onScroll(() => {
+      pager.prefetchNearTop();
+      pager.queueRefresh();
+    });
+    term.onResize(() => pager.queueRefresh());
+    term.buffer.onBufferChange(() => pager.queueRefresh());
 
     // Glyphs rasterized before the Light web font arrives are cached in the
     // texture atlas at the fallback weight; redraw once it has loaded.
@@ -377,6 +575,14 @@ export class XtermPaneComponent implements OnDestroy {
       this.fitAddon.fit();
       const cols = this.term.cols;
       const rows = this.term.rows;
+      this.trackPx.set(this.termHost()?.nativeElement.clientHeight ?? 0);
+      const host = this.termHost()?.nativeElement.getBoundingClientRect();
+      const screen = this.term.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
+      if (host && screen) this.screenInset.set({ top: screen.top - host.top, left: screen.left - host.left });
+      if (this.pager) {
+        this.rowPx.set(this.pager.rowHeight());
+        this.pager.refresh();
+      }
       if (cols > 0 && rows > 0) {
         this.socket.sendPtyResize(this.taskId(), cols, rows);
       }
@@ -406,6 +612,149 @@ export class XtermPaneComponent implements OnDestroy {
     this.socket.sendPtyStdin(this.taskId(), seq);
   }
 
+  /** The history view's wheel: scrolls history, and back into xterm past its end. */
+  onHistoryWheel(ev: WheelEvent): void {
+    ev.preventDefault();
+    this.pager?.wheel(ev);
+  }
+
+  onHistoryKey(ev: KeyboardEvent): void {
+    const pager = this.pager;
+    if (!pager) return;
+    const rows = this.pv().rows;
+    const nav: Record<string, () => void> = {
+      PageUp: () => pager.scrollBy(-rows),
+      PageDown: () => pager.scrollBy(rows),
+      ArrowUp: () => pager.scrollBy(-1),
+      ArrowDown: () => pager.scrollBy(1),
+      Home: () => pager.jumpToStart(),
+      End: () => this.toLive(),
+      Escape: () => this.toLive(),
+    };
+    if (nav[ev.key]) {
+      ev.preventDefault();
+      nav[ev.key]();
+      return;
+    }
+    if (isFindKey(ev)) {
+      ev.preventDefault();
+      this.openFind();
+      return;
+    }
+    // Copying a selection stays in the history view; typing goes back to the terminal.
+    if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.key.length !== 1) return;
+    this.toLive();
+  }
+
+  /** The track: a click pages toward it; the thumb itself drags. */
+  onRailDown(ev: PointerEvent): void {
+    if (ev.target !== ev.currentTarget) return;
+    ev.preventDefault();
+    const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    const t = this.thumb();
+    const y = ev.clientY - rect.top;
+    const rows = this.pv().rows;
+    if (y < t.top) this.pager?.scrollBy(-rows);
+    else if (y > t.top + t.height) this.pager?.scrollBy(rows);
+  }
+
+  onThumbDown(ev: PointerEvent): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const el = ev.currentTarget as HTMLElement;
+    el.setPointerCapture?.(ev.pointerId);
+    this.drag = { startY: ev.clientY, startTop: this.thumb().top };
+    const move = (e: PointerEvent) => {
+      if (!this.drag) return;
+      const v = this.pv();
+      const t = this.thumb();
+      const top = this.drag.startTop + (e.clientY - this.drag.startY);
+      this.pager?.scrollTo(posFromThumb(top, v.total, v.rows, this.trackPx(), t.height));
+    };
+    const up = () => {
+      this.drag = null;
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  }
+
+  /** The first line the worker retains, paged in. */
+  jumpToStart(): void {
+    this.pager?.jumpToStart();
+    this.focusHistory();
+  }
+
+  toLive(): void {
+    this.pager?.toLive();
+    this.term?.focus();
+  }
+
+  private focusHistory(): void {
+    setTimeout(() => this.historyEl()?.nativeElement.focus({ preventScroll: true }));
+  }
+
+  openFind(): void {
+    this.findOpen.set(true);
+    setTimeout(() => {
+      const el = this.findInput()?.nativeElement;
+      el?.focus();
+      el?.select();
+    });
+  }
+
+  closeFind(): void {
+    this.findOpen.set(false);
+    this.findLabel.set('');
+    this.searched = '';
+    this.matchIndex = -1;
+    if (this.pv().mode !== 'history') this.term?.focus();
+  }
+
+  /** Enter finds the next older match (newest first), Shift+Enter the next newer. */
+  async onFindKey(ev: KeyboardEvent): Promise<void> {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      this.closeFind();
+      return;
+    }
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault();
+    const pager = this.pager;
+    const q = this.findQuery().trim();
+    if (!pager || !q) return;
+    if (q !== this.searched) {
+      this.searched = q;
+      this.findLabel.set('…');
+      const n = await pager.search(q);
+      this.matchIndex = n;
+      if (n === 0) {
+        this.findLabel.set('0/0');
+        return;
+      }
+    }
+    const n = pager.matchCount;
+    if (n === 0) return;
+    this.matchIndex = ev.shiftKey ? Math.min(n - 1, this.matchIndex + 1) : Math.max(0, this.matchIndex - 1);
+    this.findLabel.set(`${n - this.matchIndex}/${n}`);
+    await pager.showMatch(this.matchIndex);
+  }
+
+  /** Copies the whole retained scrollback, paged in from the worker. */
+  async copyAll(): Promise<void> {
+    const text = (await this.pager?.allText()) ?? '';
+    try {
+      await navigator.clipboard.writeText(text);
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 1500);
+    } catch {
+      // No clipboard permission: nothing to do.
+    }
+  }
+
   ngOnDestroy(): void {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     if (this.resizeDebounce) clearTimeout(this.resizeDebounce);
@@ -417,6 +766,15 @@ export class XtermPaneComponent implements OnDestroy {
 }
 
 export const DEFAULT_TERMINAL_FONT_SIZE = 13;
+
+export const TERMINAL_FONT_FAMILY =
+  '"JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+
+/** Cmd+F, or Ctrl+Shift+F (Ctrl+F alone is the shell's forward-char). */
+function isFindKey(ev: KeyboardEvent): boolean {
+  const f = ev.key === 'f' || ev.key === 'F';
+  return f && ((ev.metaKey && !ev.ctrlKey) || (ev.ctrlKey && ev.shiftKey));
+}
 
 /** Settings allow 10-24px; anything else (unset, corrupt) falls back to the default. */
 export const TERMINAL_FONT_WEIGHT = 300;

@@ -1,6 +1,9 @@
 package worker
 
-import "sync"
+import (
+	"bytes"
+	"sync"
+)
 
 // DefaultRingBufferSize is 512 KB per PTY session.
 const DefaultRingBufferSize = 512 * 1024
@@ -13,6 +16,10 @@ type RingBuffer struct {
 	cap   int
 	write int // next write index
 	full  bool
+	// lines counts the newlines ever written, so a snapshot knows its line number.
+	lines int64
+	// total counts the bytes ever written.
+	total int64
 }
 
 // NewRingBuffer creates a RingBuffer with the given byte capacity.
@@ -35,6 +42,8 @@ func (r *RingBuffer) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	r.lines += int64(bytes.Count(p, newline))
+	r.total += int64(len(p))
 	n := len(p)
 	if n >= r.cap {
 		// Keep only the trailing r.cap bytes.
@@ -66,7 +75,26 @@ func (r *RingBuffer) Write(p []byte) (int, error) {
 func (r *RingBuffer) Snapshot() []byte {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.snapshotLocked()
+}
 
+// SnapshotLines is Snapshot starting at a line (a buffer that wrapped drops its partial
+// first line) with the number of that line: lines count from the first byte written.
+func (r *RingBuffer) SnapshotLines() ([]byte, int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	snap := r.snapshotLocked()
+	if r.total > int64(r.cap) {
+		if i := bytes.IndexByte(snap, '\n'); i >= 0 {
+			snap = snap[i+1:]
+		}
+	}
+	return snap, r.lines - int64(bytes.Count(snap, newline))
+}
+
+var newline = []byte{'\n'}
+
+func (r *RingBuffer) snapshotLocked() []byte {
 	if !r.full {
 		if r.write == 0 {
 			return nil

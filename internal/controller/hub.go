@@ -100,6 +100,9 @@ type browserClient struct {
 	mu       sync.Mutex
 	subs     map[string]bool // subscribed task IDs (PTY)
 	chatSubs map[string]bool // chat session IDs this client receives events for
+	// lineSnaps: this client asked for snapshots with line numbers (SYR-HXACJ), so it
+	// gets FramePtySnapshotLines as the worker sent it rather than a plain snapshot.
+	lineSnaps bool
 	// foreground: the page is visible and focused (its presence reports), so this device
 	// shows alerts itself and gets no Web Push (SYR-Z15J6).
 	foreground bool
