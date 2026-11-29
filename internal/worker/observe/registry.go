@@ -60,6 +60,7 @@ type tracked struct {
 	// status and waiting are the live status last reported.
 	status, waiting string
 	alive           bool
+	cwd             string // the cwd last reported: one learnt later is reported too
 	reported        bool
 	managed         bool
 }
@@ -188,7 +189,7 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 	if now.Sub(t.firstSeen) < r.cfg.Grace {
 		return // give the managed markers time to arrive
 	}
-	statusChanged := s.Status != t.status || s.Waiting != t.waiting || s.Alive != t.alive
+	statusChanged := s.Status != t.status || s.Waiting != t.waiting || s.Alive != t.alive || s.Cwd != "" && s.Cwd != t.cwd
 	fileChanged := s.Size != t.readSize || !s.ModTime.Equal(t.readMod)
 	if t.reported && !fileChanged && !statusChanged {
 		return // unchanged since the last read
@@ -217,6 +218,9 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 	if len(evs) > 0 || !t.reported || statusChanged {
 		t.reported = true
 		t.status, t.waiting, t.alive = s.Status, s.Waiting, s.Alive
+		if s.Cwd != "" {
+			t.cwd = s.Cwd
+		}
 		r.emit(Update{Kind: UpdateEvents, Session: s, Events: evs})
 	}
 }

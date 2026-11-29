@@ -91,11 +91,17 @@ func newAgyFixture(t *testing.T, dir, id, cwd string) *agyFixture {
 			t.Fatal(err)
 		}
 	}
-	uri := "file://" + filepath.ToSlash(cwd)
-	if runtime.GOOS == "windows" {
-		uri = "file:///" + filepath.ToSlash(cwd)
+	// agy 1.5.19 writes no workspace into the blob (fields 2, 3, 6, 15, 18 and 25):
+	// cwd "" builds one like it.
+	blob := pb(2, "c0ffee", 3, pb(1, 1), 6, 1, 18, "default-cli-project", 25, 1)
+	if cwd != "" {
+		uri := "file://" + filepath.ToSlash(cwd)
+		if runtime.GOOS == "windows" {
+			uri = "file:///" + filepath.ToSlash(cwd)
+		}
+		blob = pb(1, pb(1, uri), 7, uri)
 	}
-	if _, err := db.Exec("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)", pb(1, pb(1, uri), 7, uri)); err != nil {
+	if _, err := db.Exec("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)", blob); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO gen_metadata VALUES (0, ?, 0)", pb(3, pb(2, "gemini-4-neon-high"))); err != nil {
@@ -157,6 +163,11 @@ func TestAgySourceReadsTheConversation(t *testing.T) {
 	// The tool finishes and the model answers: the rest of the turn, then its end.
 	f.step(2, 132, agyDone, agyToolStep(1795378596, call, "a.go\nb.go"), nil)
 	f.step(3, 15, agyDone, agyModelStep(1795378598, "Two files: a.go and b.go."), nil)
+	if evs, n, _ := src.Read(context.Background(), s, next); len(evs) != 0 || n != next {
+		t.Fatalf("an unchanged conversation read again: %d events, next %d", len(evs), n)
+	}
+	got, _ = src.Discover(context.Background(), time.Now().Add(-time.Hour)) // sees the change
+	s = got[0]
 	evs, next, err = src.Read(context.Background(), s, next)
 	if err != nil || next != 4 {
 		t.Fatalf("read on: next %d, %v", next, err)

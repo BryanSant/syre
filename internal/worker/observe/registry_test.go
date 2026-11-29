@@ -16,11 +16,12 @@ type fakeSource struct {
 	mu    sync.Mutex
 	files map[string]string // session id -> transcript
 	mod   map[string]time.Time
+	cwd   map[string]string
 	reads int
 }
 
 func newFake() *fakeSource {
-	return &fakeSource{files: map[string]string{}, mod: map[string]time.Time{}}
+	return &fakeSource{files: map[string]string{}, mod: map[string]time.Time{}, cwd: map[string]string{}}
 }
 
 func (f *fakeSource) Agent() string { return "fake" }
@@ -47,7 +48,7 @@ func (f *fakeSource) Discover(_ context.Context, since time.Time) ([]Session, er
 		if f.mod[id].Before(since) {
 			continue
 		}
-		out = append(out, Session{Agent: "fake", ID: id, Path: "/fake/" + id, Size: int64(len(body)), ModTime: f.mod[id]})
+		out = append(out, Session{Agent: "fake", ID: id, Path: "/fake/" + id, Size: int64(len(body)), ModTime: f.mod[id], Cwd: f.cwd[id]})
 	}
 	return out, nil
 }
@@ -134,6 +135,35 @@ func TestRegistryReadsIncrementallyAfterGrace(t *testing.T) {
 }
 
 // Acceptance: managed sessions are never double-reported.
+// A cwd the source learns after the first report (agy: from its process, once matched)
+// is reported although the transcript didn't change; losing it again is not a change.
+func TestRegistryReportsACwdLearntLater(t *testing.T) {
+	ctx := context.Background()
+	src, out, clk := newFake(), &sink{}, newClock()
+	r := New(Config{Sources: []Source{src}, Emit: out.emit, Now: clk.now, Grace: time.Second})
+	src.write("s1", "hello\n", clk.t)
+	r.Poll(ctx)
+	clk.add(time.Second)
+	r.Poll(ctx)
+	n := len(out.us)
+	src.mu.Lock()
+	src.cwd["s1"] = "/w"
+	src.mu.Unlock()
+	clk.add(time.Second)
+	r.Poll(ctx)
+	if len(out.us) != n+1 || out.us[n].Session.Cwd != "/w" {
+		t.Fatalf("cwd learnt later: %d updates, %+v", len(out.us)-n, out.us[len(out.us)-1].Session)
+	}
+	src.mu.Lock()
+	src.cwd["s1"] = ""
+	src.mu.Unlock()
+	clk.add(time.Second)
+	r.Poll(ctx)
+	if len(out.us) != n+1 {
+		t.Fatalf("losing the cwd was reported")
+	}
+}
+
 func TestRegistryNeverReportsManagedSessions(t *testing.T) {
 	ctx := context.Background()
 	src, out, clk := newFake(), &sink{}, newClock()

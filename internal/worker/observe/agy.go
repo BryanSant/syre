@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,7 +28,9 @@ type AgyDir struct {
 // each one in <dir>/conversations/<conversation id>.db, SQLite (WAL), written as the
 // conversation goes (checked on agy 1.5.19):
 //
-//   - trajectory_metadata_blob: protobuf; field 7 the workspace as a file URI;
+//   - trajectory_metadata_blob: protobuf; older agy wrote the workspace there as a file
+//     URI (field 7); 1.5.19 doesn't, and the workspace comes from history.jsonl
+//     (agyHistory);
 //   - steps(idx, step_type, status, step_payload, error_details, ...), one row per step,
 //     updated in place as it runs. status: 2 running (a tool), 8 generating (the model),
 //     3 done, 6 cancelled, 7 failed (error_details field 2 the message);
@@ -42,8 +45,14 @@ type AgyDir struct {
 //   - gen_metadata: per model call, naming the model ("gemini-4-neon").
 //
 // Chats Syre runs itself (`agy acp`) are stored here too, under their ACP session id:
-// the registry's managed set leaves them out. The agy process holding the database open
-// (or the only one in its cwd) marks a conversation alive.
+// the registry's managed set leaves them out.
+//
+// Liveness (SYR-X667E): agy holds an exclusive flock on <dir>/presence/<id>.lock while
+// the conversation is open, so a conversation is alive while that lock is held and done
+// once it is free. Where the lock can't be probed (Windows, an agy without presence
+// files) the agy process holding the database (Linux) or the one in the conversation's
+// cwd marks it alive, and one whose last step hasn't finished stays alive while an agy
+// runs. Each agy process is matched to one conversation at most.
 type AgySource struct {
 	Dirs      func() []AgyDir
 	Procs     CodexProcs
@@ -51,18 +60,67 @@ type AgySource struct {
 	OpenFiles func(pid int) []string
 	// ProcTTL overrides procTableTTL (negative: every time).
 	ProcTTL time.Duration
+	// LockProbe overrides agyLockProbe (tests).
+	LockProbe func(path string) agyLock
 
-	mu     sync.Mutex
-	alive  map[string]string // conversations alive at the last discovery → .db
-	cwds   map[string]string // .db → cwd
-	finder *procFinder
+	mu         sync.Mutex
+	alive      map[string]string // conversations alive at the last discovery → .db
+	hist       map[string]*agyHistory
+	meta       map[string]*agyDBMeta // .db → what was read from it
+	unfinished map[string]bool       // .db → its last step read had not finished
+	reads      map[string]agyReadMark
+	procCwds   map[string]string // .db → the cwd of the agy process matched to it
+	finder     *procFinder
+	// metaOpens counts database opens for metadata (tests).
+	metaOpens int
 }
+
+// agyLock is what a presence lock probe tells.
+type agyLock int
+
+const (
+	agyLockUnknown agyLock = iota
+	agyLockHeld
+	agyLockFree
+)
+
+// agyDBMeta is what discovery reads from a conversation's database: the blob's
+// workspace and when its first step was created. It is read again only when the
+// database changed (mod, size) and something is still missing.
+type agyDBMeta struct {
+	mod     time.Time
+	size    int64
+	cwd     string
+	created time.Time
+}
+
+// agyReadMark is the conversation as last read to its end: a Read of an unchanged
+// conversation from the same offset has nothing new and doesn't open it.
+type agyReadMark struct {
+	mod          time.Time
+	size         int64
+	offset, next int64
+}
+
+// agyCacheMax bounds the per-conversation caches.
+const agyCacheMax = 4096
 
 // agyReadMax caps the steps one Read turns into events.
 const agyReadMax = 500
 
 // Agent implements Source.
 func (a *AgySource) Agent() string { return "agy" }
+
+// agyConv is one conversation during a discovery.
+type agyConv struct {
+	s         Session
+	key       string
+	lockPath  string
+	candidate bool // changed within the window, or alive at the last discovery
+	wasAlive  bool
+	lock      agyLock
+	proc      *agentProc
+}
 
 // Discover implements Source. A conversation's change time is the later of its
 // database's and its WAL's; its size is their sum.
@@ -73,16 +131,15 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 	a.mu.Lock()
 	prevAlive := a.alive
 	a.mu.Unlock()
-	finder := a.procFinder()
-	procs := finder.running()
-	nowAlive := map[string]string{}
-	var out []Session
+	procs := a.interactive(false)
+	var convs []*agyConv
 	seen := map[string]bool{}
 	for _, d := range a.Dirs() {
 		if d.Dir == "" || seen[d.Dir] {
 			continue
 		}
 		seen[d.Dir] = true
+		hist := a.history(d.Dir)
 		files, _ := filepath.Glob(filepath.Join(d.Dir, "conversations", "*.db"))
 		for _, path := range files {
 			info, err := os.Stat(path)
@@ -101,29 +158,204 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 			id := strings.TrimSuffix(filepath.Base(path), ".db")
 			key := "agy/" + d.Account + "/" + id
 			_, wasAlive := prevAlive[key]
-			var cwd string
-			if !mod.Before(since) || wasAlive || len(procs) > 0 {
-				cwd = a.cwdOf(ctx, path)
+			c := &agyConv{key: key, wasAlive: wasAlive, candidate: !mod.Before(since) || wasAlive,
+				lockPath: filepath.Join(d.Dir, "presence", id+".lock"),
+				s:        Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Size: size, ModTime: mod}}
+			a.mu.Lock()
+			c.s.Cwd = hist.cwd(id, time.Time{})
+			a.mu.Unlock()
+			if c.s.Cwd == "" && (c.candidate || len(procs) > 0) {
+				m := a.dbMeta(ctx, path, mod, size)
+				a.mu.Lock()
+				c.s.Cwd = hist.cwd(id, m.created)
+				a.mu.Unlock()
+				if c.s.Cwd == "" {
+					c.s.Cwd = m.cwd
+				}
 			}
-			p := finder.holder(procs, func(f string) bool { return strings.HasPrefix(f, path) }, cwd)
-			if mod.Before(since) && p == nil && !wasAlive {
-				continue
+			if c.s.Cwd == "" {
+				a.mu.Lock()
+				c.s.Cwd = a.procCwds[path]
+				a.mu.Unlock()
 			}
-			s := Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Cwd: cwd, Size: size, ModTime: mod}
-			switch {
-			case p != nil:
-				nowAlive[key] = path
-				s.Alive, s.PID, s.Ancestors = true, p.pid, p.ancestors
-			case wasAlive:
-				s.Status = protocol.ChatStatusDone
-			}
-			out = append(out, s)
+			convs = append(convs, c)
 		}
+	}
+	a.match(convs, procs)
+
+	nowAlive := map[string]string{}
+	var out []Session
+	for _, c := range convs {
+		alive := false
+		switch c.lock {
+		case agyLockHeld:
+			alive = true
+		case agyLockUnknown:
+			a.mu.Lock()
+			unfinished := a.unfinished[c.s.Path]
+			a.mu.Unlock()
+			alive = c.proc != nil || c.wasAlive && unfinished && len(procs) > 0
+		}
+		if !alive && !c.candidate {
+			continue
+		}
+		s := c.s
+		switch {
+		case alive:
+			nowAlive[c.key] = s.Path
+			s.Alive = true
+			if c.proc != nil {
+				s.PID, s.Ancestors = c.proc.pid, c.proc.ancestors
+				if s.Cwd == "" && c.proc.cwd != "" {
+					s.Cwd = c.proc.cwd
+					a.mu.Lock()
+					if a.procCwds == nil || len(a.procCwds) > agyCacheMax {
+						a.procCwds = map[string]string{}
+					}
+					a.procCwds[s.Path] = s.Cwd // kept once the process is gone
+					a.mu.Unlock()
+				}
+			}
+		case c.wasAlive:
+			s.Status = protocol.ChatStatusDone
+		}
+		out = append(out, s)
 	}
 	a.mu.Lock()
 	a.alive = nowAlive
 	a.mu.Unlock()
 	return out, nil
+}
+
+// match decides which conversations an agy holds, setting each one's lock and proc:
+//
+//  1. candidates: the presence lock; then the process holding the database or lock open
+//     (where open files are listed); then, newest first, the only unmatched agy in the
+//     conversation's cwd;
+//  2. a candidate alive by its lock with no cwd: the only agy still unmatched (it
+//     started the conversation from a prompt history doesn't record);
+//  3. an agy still unmatched: the newest conversation in its cwd, if its lock is held
+//     (or can't be probed), as when syred starts while agy sits idle.
+//
+// A lock that is free means no agy holds the conversation, whatever its cwd.
+func (a *AgySource) match(convs []*agyConv, procs []agentProc) {
+	probe := a.LockProbe
+	if probe == nil {
+		probe = agyLockProbe
+	}
+	claimed := map[int]bool{}
+	claim := func(c *agyConv, p *agentProc) {
+		c.proc, claimed[p.pid] = p, true
+	}
+	// inCwd is the only unclaimed agy in cwd (nil: none or several).
+	inCwd := func(cwd string) *agentProc {
+		var found *agentProc
+		for i := range procs {
+			p := &procs[i]
+			if claimed[p.pid] || p.cwd == "" || !samePath(p.cwd, cwd) {
+				continue
+			}
+			if found != nil {
+				return nil // two in one dir: which conversation is whose is unknown
+			}
+			found = p
+		}
+		return found
+	}
+	var cands []*agyConv
+	for _, c := range convs {
+		if c.candidate {
+			c.lock = probe(c.lockPath)
+			cands = append(cands, c)
+		}
+	}
+	for _, c := range cands {
+		if c.lock == agyLockHeld && c.s.Cwd == "" {
+			// It may be matched to the only unmatched agy below, and the cached process list
+			// may be older than the conversation: an agy started since would be missing, and
+			// another (Syre's agy -p /usage, say) mistaken for it.
+			procs = a.interactive(true)
+			break
+		}
+	}
+	if len(procs) == 0 {
+		return
+	}
+	// Newest first: an agy in a dir is matched to the conversation it wrote last.
+	slices.SortStableFunc(cands, func(x, y *agyConv) int { return y.s.ModTime.Compare(x.s.ModTime) })
+	if a.OpenFiles != nil {
+		byOpen := slices.Clone(cands)
+		for _, c := range convs {
+			if !c.candidate {
+				byOpen = append(byOpen, c) // a file held open needs no probe
+			}
+		}
+		for _, c := range byOpen {
+			if c.lock == agyLockFree {
+				continue
+			}
+			for i := range procs {
+				p := &procs[i]
+				if claimed[p.pid] {
+					continue
+				}
+				if slices.ContainsFunc(p.open, func(f string) bool {
+					return strings.HasPrefix(f, c.s.Path) || f == c.lockPath
+				}) {
+					claim(c, p)
+					break
+				}
+			}
+		}
+	}
+	for _, c := range cands {
+		if c.proc != nil || c.lock == agyLockFree || c.s.Cwd == "" {
+			continue
+		}
+		if p := inCwd(c.s.Cwd); p != nil {
+			claim(c, p)
+		}
+	}
+	var noCwd []*agyConv
+	for _, c := range cands {
+		if c.proc == nil && c.lock == agyLockHeld && c.s.Cwd == "" {
+			noCwd = append(noCwd, c)
+		}
+	}
+	if len(noCwd) == 1 {
+		var free []*agentProc
+		for i := range procs {
+			if !claimed[procs[i].pid] {
+				free = append(free, &procs[i])
+			}
+		}
+		if len(free) == 1 {
+			claim(noCwd[0], free[0])
+		}
+	}
+	// Conversations that didn't change, for agy processes still unmatched.
+	var rest []*agyConv
+	for _, c := range convs {
+		if !c.candidate && c.s.Cwd != "" {
+			rest = append(rest, c)
+		}
+	}
+	slices.SortStableFunc(rest, func(x, y *agyConv) int { return y.s.ModTime.Compare(x.s.ModTime) })
+	for i := range procs {
+		p := &procs[i]
+		if claimed[p.pid] || p.cwd == "" {
+			continue
+		}
+		for _, c := range rest {
+			if c.proc != nil || !samePath(c.s.Cwd, p.cwd) {
+				continue
+			}
+			if c.lock = probe(c.lockPath); c.lock != agyLockFree {
+				claim(c, p)
+			}
+			break // only the newest in its cwd
+		}
+	}
 }
 
 func (a *AgySource) procFinder() *procFinder {
@@ -139,45 +371,88 @@ func (a *AgySource) procFinder() *procFinder {
 	return a.finder
 }
 
+// interactive lists the agy processes that aren't serving Syre (agy acp); fresh
+// lists them again even if the cached list is still fresh.
+func (a *AgySource) interactive(fresh bool) []agentProc {
+	f := a.procFinder()
+	if fresh {
+		f.mu.Lock()
+		f.at = time.Time{}
+		f.mu.Unlock()
+	}
+	var out []agentProc
+	for _, p := range f.running() {
+		if !p.server {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // isAgyName reports an agy executable.
 func isAgyName(name string) bool {
 	return strings.TrimSuffix(strings.ToLower(filepath.Base(filepath.ToSlash(name))), ".exe") == "agy"
 }
 
-// cwdOf reads the conversation's workspace (trajectory_metadata_blob field 7, a file
-// URI), cached once found.
-func (a *AgySource) cwdOf(ctx context.Context, path string) string {
+// history is dir's history.jsonl, brought up to date.
+func (a *AgySource) history(dir string) *agyHistory {
 	a.mu.Lock()
-	cwd, ok := a.cwds[path]
+	defer a.mu.Unlock()
+	h := a.hist[dir]
+	if h == nil {
+		if a.hist == nil {
+			a.hist = map[string]*agyHistory{}
+		}
+		h = &agyHistory{path: filepath.Join(dir, "history.jsonl")}
+		a.hist[dir] = h
+	}
+	h.update()
+	return h
+}
+
+// dbMeta reads the conversation's workspace from its blob (field 7, or 1.1, a file URI)
+// and its first step's creation time. Both are kept once found; the database is opened
+// again only after it changed while one is still missing.
+func (a *AgySource) dbMeta(ctx context.Context, path string, mod time.Time, size int64) agyDBMeta {
+	a.mu.Lock()
+	m, ok := a.meta[path]
 	a.mu.Unlock()
-	if ok {
-		return cwd
+	if ok && (m.cwd != "" && !m.created.IsZero() || m.mod.Equal(mod) && m.size == size) {
+		return *m
 	}
-	db, err := openReadOnlySQLite(path)
-	if err != nil {
-		return ""
+	if !ok {
+		m = &agyDBMeta{}
 	}
-	defer db.Close()
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	var blob []byte
-	if db.QueryRowContext(ctx, `SELECT data FROM trajectory_metadata_blob LIMIT 1`).Scan(&blob) != nil {
-		return ""
-	}
-	cwd = fileURIPath(pbString(blob, 7))
-	if cwd == "" {
-		cwd = fileURIPath(pbString(blob, 1, 1))
-	}
-	if cwd == "" {
-		return ""
+	next := *m
+	next.mod, next.size = mod, size
+	if db, err := openReadOnlySQLite(path); err == nil {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		if next.cwd == "" {
+			var blob []byte
+			if db.QueryRowContext(ctx, `SELECT data FROM trajectory_metadata_blob LIMIT 1`).Scan(&blob) == nil {
+				next.cwd = fileURIPath(pbString(blob, 7))
+				if next.cwd == "" {
+					next.cwd = fileURIPath(pbString(blob, 1, 1))
+				}
+			}
+		}
+		if next.created.IsZero() {
+			var p []byte
+			if db.QueryRowContext(ctx, `SELECT step_payload FROM steps ORDER BY idx LIMIT 1`).Scan(&p) == nil {
+				next.created = agyStepTime(p)
+			}
+		}
+		cancel()
+		db.Close()
 	}
 	a.mu.Lock()
-	if a.cwds == nil || len(a.cwds) > 4096 {
-		a.cwds = map[string]string{}
+	a.metaOpens++
+	if a.meta == nil || len(a.meta) > agyCacheMax {
+		a.meta = map[string]*agyDBMeta{}
 	}
-	a.cwds[path] = cwd
+	a.meta[path] = &next
 	a.mu.Unlock()
-	return cwd
+	return next
 }
 
 // fileURIPath is a file:// URI's local path ("" for anything else).
@@ -218,7 +493,17 @@ func agyFinished(status int) bool {
 // Read implements Source. The offset is the idx of the first step not yet finished
 // when last read: finished steps never change, so they are read once; an unfinished
 // one is reported as in progress and read again until it finishes.
+//
+// The offset counts steps, not bytes, so the registry never sees a read reach the end
+// and asks again every poll: a conversation that didn't change since it was last read
+// from this offset isn't opened again.
 func (a *AgySource) Read(ctx context.Context, s Session, offset int64) ([]protocol.AgentChatEvent, int64, error) {
+	a.mu.Lock()
+	mark, ok := a.reads[s.Path]
+	a.mu.Unlock()
+	if ok && mark.mod.Equal(s.ModTime) && mark.size == s.Size && (mark.offset == offset || mark.next == offset) {
+		return nil, offset, nil
+	}
 	db, err := openReadOnlySQLite(s.Path)
 	if err != nil {
 		return nil, offset, err
@@ -252,6 +537,20 @@ func (a *AgySource) Read(ctx context.Context, s Session, offset int64) ([]protoc
 			evs[i].Model = model
 		}
 	}
+	a.mu.Lock()
+	if a.reads == nil || len(a.reads) > agyCacheMax {
+		a.reads = map[string]agyReadMark{}
+	}
+	if a.unfinished == nil || len(a.unfinished) > agyCacheMax {
+		a.unfinished = map[string]bool{}
+	}
+	if len(steps) < agyReadMax { // read to the end: the next read waits for a change
+		a.reads[s.Path] = agyReadMark{mod: s.ModTime, size: s.Size, offset: offset, next: next}
+		a.unfinished[s.Path] = slices.ContainsFunc(steps, func(st agyStep) bool { return !agyFinished(st.Status) })
+	} else {
+		delete(a.reads, s.Path)
+	}
+	a.mu.Unlock()
 	return evs, next, nil
 }
 
