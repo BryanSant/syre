@@ -31,3 +31,6 @@ internal/controller/webdist/*
 
 # Firebase Hosting deploy cache
 .firebase/
+
+# The Linux desktop app host syre embeds (make linux-app)
+/cmd/syre/linuxapp/syre-app-linux-*

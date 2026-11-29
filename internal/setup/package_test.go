@@ -190,7 +190,7 @@ func TestPackageWithoutDesktopFileGetsUserLauncher(t *testing.T) {
 	f, e := managedFixture(t, "linux", "pacman-nodesktop")
 	f.run(t)
 	desk, err := os.ReadFile(f.s.DesktopEntryPath())
-	if err != nil || !strings.Contains(string(desk), "Exec="+filepath.Join(e.SystemBinDir, "syre")+" open") {
+	if err != nil || !strings.Contains(string(desk), "Exec="+filepath.Join(e.SystemBinDir, "syre")+" app") {
 		t.Errorf("launcher: %v\n%s", err, desk)
 	}
 }
@@ -204,7 +204,7 @@ func TestMiseSetupUsesShims(t *testing.T) {
 	out := f.run(t)
 	contains(t, out, "use      binaries  package  mise: "+shim)
 	desk, _ := os.ReadFile(f.s.DesktopEntryPath())
-	contains(t, string(desk), "Exec="+shim+" open")
+	contains(t, string(desk), "Exec="+shim+" app")
 	contains(t, string(f.svc.installed[filepath.Join(f.s.Layout.SystemdUserDir, "syre-hub.service")]), shim)
 	if _, err := os.Stat(filepath.Join(f.s.Layout.BinDir, "syre")); err == nil {
 		t.Error("copied syre")

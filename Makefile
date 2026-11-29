@@ -1,4 +1,4 @@
-.PHONY: all build web mac-launcher build-controller build-worker build-all test test-race test-e2e lint vuln clean dev-controller dev-worker
+.PHONY: all build web mac-launcher linux-app build-controller build-worker build-all test test-race test-e2e lint vuln clean dev-controller dev-worker
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
@@ -11,7 +11,7 @@ web:
 	cp -R web/dist/syre-web/browser/. internal/controller/webdist/
 	touch internal/controller/webdist/.gitkeep
 
-build-controller:
+build-controller: linux-app
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/syre ./cmd/syre
 
 build-worker:
@@ -19,7 +19,7 @@ build-worker:
 
 build: build-controller build-worker
 
-build-all: web
+build-all: web linux-app
 	mkdir -p dist
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o dist/syre-linux-amd64 ./cmd/syre
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o dist/syre-linux-arm64 ./cmd/syre
@@ -39,6 +39,13 @@ mac-launcher:
 		-o internal/setup/maclauncher/syre-launcher internal/setup/maclauncher/launcher.m
 	strip -x internal/setup/maclauncher/syre-launcher
 	codesign --force --sign - internal/setup/maclauncher/syre-launcher
+
+# The Linux desktop app's window (cmd/syre-app), which syre embeds for its own arch
+# (cmd/syre/linuxapp). It loads WebKitGTK at run time with purego, so it needs no cgo
+# and builds on any host; syre without it has no desktop app on Linux.
+linux-app:
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o cmd/syre/linuxapp/syre-app-linux-amd64 ./cmd/syre-app
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o cmd/syre/linuxapp/syre-app-linux-arm64 ./cmd/syre-app
 
 test:
 	go test ./...
@@ -65,5 +72,5 @@ dev-worker:
 	go run ./cmd/syred run --enable-mock-driver --controller ws://127.0.0.1:8420/ws/worker
 
 clean:
-	rm -rf bin dist web/dist internal/controller/webdist/*
+	rm -rf bin dist web/dist internal/controller/webdist/* cmd/syre/linuxapp/syre-app-linux-*
 	touch internal/controller/webdist/.gitkeep
