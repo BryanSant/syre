@@ -1,8 +1,9 @@
 import type { ChatScopeView, MachineTarget } from '../../shared/machines/machine-target';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, Signal, computed, inject, signal } from '@angular/core';
 import { AgentChatCreateRequest, AgentChatEvent, ChatStatus } from '../models/agent-chat.models';
 import { ChatSession } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
+import { ChatEventsQuery } from '../services/chat-protocol';
 import { ChatControlFrame, ChatTransportService } from '../services/chat-transport.service';
 import {
   TranscriptState,
@@ -14,9 +15,28 @@ import {
   emptyTranscript,
   isChatStatus,
   markAnswering,
+  refoldItems,
   removePendingUser,
+  transcriptText,
   unmarkAnswering,
 } from './chat-transcript';
+import {
+  CHAT_CHUNK,
+  CHAT_HOT_EVENTS,
+  CHAT_MAX_RESIDENT,
+  ChatEventsPage,
+  ChatWindow,
+  appendLive,
+  appendPage,
+  emptyWindow,
+  firstSeq,
+  lastSeq,
+  prependPage,
+  seekOffset,
+  trimWindow,
+  windowFromPage,
+  windowTotal,
+} from './chat-window';
 import { CHAT_NOT_CONNECTED_ERROR, CommanderStore, isAgentChat } from './commander.store';
 
 let turnCounter = 0;
@@ -28,9 +48,41 @@ export function newTurnId(): string {
 
 export { isAgentChat };
 
+/** Events replayed by one catch-up; a longer gap reloads the tail instead. */
+const CATCH_UP_LIMIT = 1000;
+/** Page size when Copy streams the whole history. */
+const COPY_PAGE = 5000;
+
+/** A chat transcript's paging counts: events paged out above and below, and what is resident. */
+export interface ChatPaging {
+  before: number;
+  after: number;
+  resident: number;
+  /** The fetch in flight, if any. */
+  loading: 'older' | 'newer' | 'seek' | null;
+}
+
+const NO_PAGING: ChatPaging = { before: 0, after: 0, resident: 0, loading: null };
+
+/** What a transcript view uses to page its chat's history in and out. */
+export interface TranscriptPager {
+  readonly state: Signal<ChatPaging>;
+  loadOlder(): Promise<void>;
+  loadNewer(): Promise<void>;
+  /** Replaces the window with the events around this position in the whole history. */
+  seek(index: number): Promise<void>;
+  jumpToEnd(): Promise<void>;
+  /** The viewport's position in the loaded window, 0 (top) to 1 (bottom). */
+  setFocus(fraction: number): void;
+  /** The whole conversation as text, fetched from the hub. */
+  copyText(): Promise<string>;
+}
+
 /**
  * Agent chat state: one TranscriptState per chat, fed by `agent.chat.event` frames and
- * REST catch-up (after_seq). Writes go through ChatTransportService.
+ * REST catch-up (after_seq). Only a window of each chat's events is resident (at most
+ * CHAT_MAX_RESIDENT); older and newer history pages in and out as the view scrolls.
+ * Writes go through ChatTransportService.
  */
 @Injectable({ providedIn: 'root' })
 export class AgentChatStore {
@@ -43,6 +95,17 @@ export class AgentChatStore {
   /** Commander chats' machines (where work may go), by chat ID (SYR-FJA2T). */
   readonly scopes = signal<Record<string, ChatScopeView>>({});
   private readonly loading = new Map<string, Promise<void>>();
+  /** Paging counts per chat, for the scroll surface (the events themselves are in windows). */
+  readonly paging = signal<Record<string, ChatPaging>>({});
+  /** Each chat's resident events (SYR-HXACJ); not a signal, the transcript is. */
+  private readonly windows = new Map<string, ChatWindow>();
+  /** Where each chat's viewport is, as a position in the whole history. */
+  private readonly focus = new Map<string, number>();
+  /** Chats with a page fetch in flight. */
+  private readonly busy = new Set<string>();
+  /** Bumped by a seek or jump, so pages fetched for the old position are dropped. */
+  private readonly gen = new Map<string, number>();
+  private readonly pagers = new Map<string, TranscriptPager>();
 
   transcript(chatId: string): TranscriptState {
     return this.transcripts()[chatId] ?? emptyTranscript(chatId, this.sessionStatus(chatId));
@@ -63,21 +126,33 @@ export class AgentChatStore {
     this.transcripts.update((m) => ({ ...m, [chatId]: fn(m[chatId] ?? emptyTranscript(chatId, this.sessionStatus(chatId))) }));
   }
 
-  /** Loads a chat's event log (the first time) or what was missed since (later). */
+  /** Loads a chat's newest events (the first time) or what was missed since (later). */
   async open(chatId: string): Promise<void> {
     return this.catchUp(chatId);
   }
 
-  /** Fetches events after the last applied seq (reconnect / gap recovery). */
+  /**
+   * Fetches events after the last applied seq (reconnect / gap recovery). A chat with no
+   * window yet loads its tail; a gap too long to replay reloads the tail.
+   */
   catchUp(chatId: string): Promise<void> {
     const inflight = this.loading.get(chatId);
     if (inflight) return inflight;
     const p = (async () => {
       try {
+        if (!this.windows.has(chatId)) {
+          await this.loadTail(chatId);
+          return;
+        }
         const after = this.transcripts()[chatId]?.lastSeq ?? 0;
-        const events = await this.api.listAgentChatEvents(chatId, after);
-        events.sort((a, b) => a.seq - b.seq);
-        this.update(chatId, (s) => applyEvents(s, events));
+        const page = await this.api.pageAgentChatEvents(chatId, { after, limit: CATCH_UP_LIMIT });
+        if (page.events.length >= CATCH_UP_LIMIT) {
+          await this.loadTail(chatId);
+          return;
+        }
+        for (const ev of [...page.events].sort((a, b) => a.seq - b.seq)) this.applyLive(chatId, ev);
+        const w = this.windows.get(chatId);
+        if (w && w.after > 0) this.setWindow(chatId, { ...w, after: Math.max(1, page.history.total - w.before - w.events.length) });
       } catch (err) {
         this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
         // Keep an (empty) transcript so the view renders.
@@ -100,10 +175,206 @@ export class AgentChatStore {
       void this.catchUp(ev.chat_id);
       return;
     }
-    this.update(ev.chat_id, (s) => applyEvent(s, ev));
+    this.applyLive(ev.chat_id, ev);
     if (ev.kind === 'status' && isChatStatus(ev.status)) {
       this.orch.sessions.update((list) => list.map((x) => (x.id === ev.chat_id ? { ...x, status: ev.status } : x)));
     }
+  }
+
+  // --- scrollback paging (SYR-HXACJ) ---------------------------------------------------
+
+  /** Paging state of a chat's transcript, for its scroll surface. */
+  pagingOf(chatId: string): ChatPaging {
+    return this.paging()[chatId] ?? NO_PAGING;
+  }
+
+  /** The pager a transcript view drives (one per chat, so inputs stay stable). */
+  pager(chatId: string): TranscriptPager {
+    let p = this.pagers.get(chatId);
+    if (!p) {
+      p = {
+        state: computed(() => this.pagingOf(chatId)),
+        loadOlder: () => this.loadOlder(chatId),
+        loadNewer: () => this.loadNewer(chatId),
+        seek: (index) => this.seek(chatId, index),
+        jumpToEnd: () => this.jumpToEnd(chatId),
+        setFocus: (f) => this.setFocus(chatId, f),
+        copyText: () => this.conversationText(chatId),
+      };
+      this.pagers.set(chatId, p);
+    }
+    return p;
+  }
+
+  /** Records where the viewport is in the loaded window (0 = top, 1 = bottom). */
+  setFocus(chatId: string, fraction: number): void {
+    const w = this.windows.get(chatId);
+    if (!w) return;
+    // At the very bottom of the live tail the focus follows new events down.
+    this.focus.set(chatId, fraction >= 1 && w.after === 0 ? Infinity : w.before + fraction * w.events.length);
+  }
+
+  /** Fetches the page above the window, unless one is loading or it starts at the beginning. */
+  async loadOlder(chatId: string): Promise<void> {
+    const w = this.windows.get(chatId);
+    if (!w || w.before <= 0 || this.busy.has(chatId)) return;
+    await this.fetchInto(chatId, 'older', { before: firstSeq(w), limit: CHAT_CHUNK }, (cur, page) =>
+      firstSeq(cur) === firstSeq(w) ? prependPage(cur, page) : null,
+    );
+  }
+
+  /** Fetches the page below the window, unless one is loading or it follows the tail. */
+  async loadNewer(chatId: string): Promise<void> {
+    const w = this.windows.get(chatId);
+    if (!w || w.after <= 0 || this.busy.has(chatId)) return;
+    await this.fetchInto(chatId, 'newer', { after: lastSeq(w), limit: CHAT_CHUNK }, (cur, page) =>
+      lastSeq(cur) === lastSeq(w) ? appendPage(cur, page) : null,
+    );
+  }
+
+  /** Replaces the window with the events around position index (a thumb drag or jump). */
+  async seek(chatId: string, index: number): Promise<void> {
+    const w = this.windows.get(chatId);
+    if (!w) return;
+    const offset = seekOffset(index, windowTotal(w));
+    this.focus.set(chatId, index);
+    if (offset === w.before && w.events.length >= Math.min(CHAT_HOT_EVENTS, windowTotal(w))) return;
+    this.gen.set(chatId, (this.gen.get(chatId) ?? 0) + 1);
+    this.busy.delete(chatId);
+    await this.fetchInto(chatId, 'seek', { offset, limit: CHAT_HOT_EVENTS }, (_cur, page) => windowFromPage(page));
+  }
+
+  /** Brings the window back to the live tail (Jump to latest). */
+  async jumpToEnd(chatId: string): Promise<void> {
+    const w = this.windows.get(chatId);
+    if (!w || w.after === 0) return;
+    this.gen.set(chatId, (this.gen.get(chatId) ?? 0) + 1);
+    this.busy.delete(chatId);
+    try {
+      await this.loadTail(chatId);
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
+    }
+  }
+
+  /**
+   * The whole conversation as plain text, for Copy. Pages through the full history from
+   * the hub (the window holds only part of it) and keeps none of it.
+   */
+  async conversationText(chatId: string): Promise<string> {
+    let state = emptyTranscript(chatId);
+    let after = 0;
+    for (;;) {
+      const page = await this.api.pageAgentChatEvents(chatId, { after, limit: COPY_PAGE });
+      state = applyEvents(state, [...page.events].sort((a, b) => a.seq - b.seq));
+      if (page.events.length < COPY_PAGE) break;
+      after = page.events[page.events.length - 1].seq;
+    }
+    return transcriptText(state.items);
+  }
+
+  /** Loads the newest events as the window, keeping live events that raced the fetch. */
+  private async loadTail(chatId: string): Promise<void> {
+    const gen = this.gen.get(chatId) ?? 0;
+    this.setLoading(chatId, 'seek');
+    try {
+      const page = await this.api.pageAgentChatEvents(chatId, { before: 0, limit: CHAT_HOT_EVENTS });
+      if ((this.gen.get(chatId) ?? 0) !== gen) return;
+      const w = this.withLiveTail(chatId, this.windows.get(chatId), windowFromPage(page));
+      const first = !this.transcripts()[chatId]?.lastSeq;
+      this.focus.set(chatId, Infinity);
+      this.setWindow(chatId, w);
+      this.update(chatId, (s) => {
+        if (!first) return { ...refoldItems(s, w.events, w.after === 0), lastSeq: Math.max(s.lastSeq, lastSeq(w)) };
+        // First load: the header (status, model…) comes from the newest events too.
+        const folded = applyEvents(emptyTranscript(chatId, s.status), w.events);
+        return { ...folded, items: [...folded.items, ...s.items.filter((i) => i.type === 'user' && i.pending)] };
+      });
+    } finally {
+      this.setLoading(chatId, null);
+    }
+  }
+
+  /** Fetches one page, merges it into the current window (merge returns null if stale), trims and refolds. */
+  private async fetchInto(
+    chatId: string,
+    kind: 'older' | 'newer' | 'seek',
+    q: ChatEventsQuery,
+    merge: (cur: ChatWindow, page: ChatEventsPage) => ChatWindow | null,
+  ): Promise<void> {
+    const gen = this.gen.get(chatId) ?? 0;
+    this.busy.add(chatId);
+    this.setLoading(chatId, kind);
+    try {
+      const page = await this.api.pageAgentChatEvents(chatId, q);
+      const cur = this.windows.get(chatId);
+      if (!cur || (this.gen.get(chatId) ?? 0) !== gen) return;
+      const merged = merge(cur, page);
+      if (!merged) return;
+      const next = this.trim(chatId, this.withLiveTail(chatId, cur, merged));
+      this.setWindow(chatId, next);
+      this.update(chatId, (s) => refoldItems(s, next.events, next.after === 0));
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
+    } finally {
+      if ((this.gen.get(chatId) ?? 0) === gen) {
+        this.busy.delete(chatId);
+        this.setLoading(chatId, null);
+      }
+    }
+  }
+
+  /**
+   * A window that reaches the stored end follows the live tail. Live events that arrived
+   * after the hub answered are added from the old window; if some are still missing, the
+   * window stays detached so the next page fetches them.
+   */
+  private withLiveTail(chatId: string, prev: ChatWindow | undefined, w: ChatWindow): ChatWindow {
+    if (w.after > 0) return w;
+    let out = w;
+    for (const ev of prev?.events ?? []) if (ev.seq > lastSeq(out)) out = appendLive(out, ev);
+    const missing = (this.transcripts()[chatId]?.lastSeq ?? 0) - lastSeq(out);
+    return missing > 0 && out.events.length ? { ...out, after: missing } : out;
+  }
+
+  /** Applies a live event: to the window and items when it follows the tail, else to the header only. */
+  private applyLive(chatId: string, ev: AgentChatEvent): void {
+    const w = this.windows.get(chatId);
+    const s = this.transcripts()[chatId] ?? emptyTranscript(chatId, this.sessionStatus(chatId));
+    if (ev.seq > 0 && ev.seq <= s.lastSeq) return;
+    if (!w || w.after === 0) {
+      let next = applyEvent(s, ev);
+      if (w && ev.seq > 0) {
+        let nw = appendLive(w, ev);
+        if (nw.events.length > CHAT_MAX_RESIDENT) {
+          nw = this.trim(chatId, nw);
+          next = refoldItems(next, nw.events, nw.after === 0);
+        }
+        this.setWindow(chatId, nw);
+      }
+      this.transcripts.update((m) => ({ ...m, [chatId]: next }));
+      return;
+    }
+    // Detached (the user is reading older history): keep the status current; the event
+    // is paged in with the rest when the window comes back down.
+    const next = applyEvent(s, ev);
+    this.transcripts.update((m) => ({ ...m, [chatId]: { ...next, items: s.items } }));
+    if (ev.seq > 0) this.setWindow(chatId, { ...w, after: w.after + 1 });
+  }
+
+  private trim(chatId: string, w: ChatWindow): ChatWindow {
+    const at = Math.min(this.focus.get(chatId) ?? Infinity, windowTotal(w));
+    const fraction = w.events.length ? (at - w.before) / w.events.length : 1;
+    return trimWindow(w, fraction);
+  }
+
+  private setWindow(chatId: string, w: ChatWindow): void {
+    this.windows.set(chatId, w);
+    this.paging.update((m) => ({ ...m, [chatId]: { ...(m[chatId] ?? NO_PAGING), before: w.before, after: w.after, resident: w.events.length } }));
+  }
+
+  private setLoading(chatId: string, loading: ChatPaging['loading']): void {
+    this.paging.update((m) => ({ ...m, [chatId]: { ...(m[chatId] ?? NO_PAGING), loading } }));
   }
 
   /**
@@ -121,6 +392,9 @@ export class AgentChatStore {
 
   /** A chat deleted elsewhere: remove it from the list and drop its transcript. */
   async onSessionDeleted(chatId: string): Promise<void> {
+    this.windows.delete(chatId);
+    this.pagers.delete(chatId);
+    this.focus.delete(chatId);
     if (this.transcripts()[chatId]) {
       this.transcripts.update((m) => {
         const next = { ...m };
@@ -235,6 +509,7 @@ export class AgentChatStore {
     const session: ChatSession = { backend: 'agent', ...req, ...created };
     this.orch.sessions.update((s) => [session, ...s.filter((x) => x.id !== session.id)]);
     this.transcripts.update((m) => ({ ...m, [session.id]: emptyTranscript(session.id, 'idle') }));
+    this.setWindow(session.id, emptyWindow());
     await this.orch.selectSession(session.id);
     return session;
   }

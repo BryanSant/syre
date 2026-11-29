@@ -59,7 +59,7 @@ import {
   ForgeKind,
   ForgeTokenSaveResult,
 } from '../models/forge.models';
-import { AgentChatCreateRequest, AgentChatEvent, AgentChatPatch } from '../models/agent-chat.models';
+import { AgentChatCreateRequest, AgentChatPatch } from '../models/agent-chat.models';
 import {
   ChatActionResult,
   FleetEventQuery,
@@ -80,7 +80,8 @@ import {
   QuestionSettings,
   QuestionView,
 } from '../models/question.models';
-import { CHAT_PROTOCOL } from './chat-protocol';
+import type { ChatEventsPage } from '../state/chat-window';
+import { CHAT_PROTOCOL, ChatEventsQuery } from './chat-protocol';
 
 /** One capped page from GET /api/tickets/{id}/inspect. */
 export interface InspectResult {
@@ -845,12 +846,12 @@ export class ApiClientService {
     });
   }
 
-  /** Persisted events of a chat after `afterSeq` (0 = all), oldest first. */
-  async listAgentChatEvents(chatId: string, afterSeq = 0): Promise<AgentChatEvent[]> {
-    const res = await this.request<{ events?: AgentChatEvent[] } | AgentChatEvent[]>(
-      CHAT_PROTOCOL.restEvents(chatId, afterSeq),
-    );
-    return Array.isArray(res) ? res : (res.events ?? []);
+  /** One page of a chat's events (after_seq, before_seq or offset), with where it sits. */
+  async pageAgentChatEvents(chatId: string, q: ChatEventsQuery): Promise<ChatEventsPage> {
+    const res = await this.request<Partial<ChatEventsPage>>(CHAT_PROTOCOL.restEventsPage(chatId, q));
+    const events = res.events ?? [];
+    const history = res.history ?? { first_seq: events[0]?.seq ?? 0, last_seq: events[events.length - 1]?.seq ?? 0, total: events.length };
+    return { events, offset: res.offset ?? 0, history };
   }
 
   patchAgentChat(chatId: string, patch: AgentChatPatch): Promise<ChatSession> {

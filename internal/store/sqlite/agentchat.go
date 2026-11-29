@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"math"
 	"strings"
 	"time"
 
@@ -52,16 +53,66 @@ func (s *SQLiteStore) AppendChatEvent(ctx context.Context, e store.ChatEvent) (b
 
 // ListChatEvents returns a chat's events with seq > afterSeq in seq order.
 func (s *SQLiteStore) ListChatEvents(ctx context.Context, chatID string, afterSeq int64, limit int) ([]store.ChatEvent, error) {
-	if limit <= 0 {
-		limit = defaultChatEventLimit
-	}
-	if limit > maxChatEventLimit {
-		limit = maxChatEventLimit
-	}
-	rows, err := s.db.QueryContext(ctx, `
+	return s.queryChatEvents(ctx, `
 		SELECT chat_id, seq, turn_id, kind, json, created_at
 		FROM chat_events WHERE chat_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?
-	`, chatID, afterSeq, limit)
+	`, chatID, afterSeq, clampChatEventLimit(limit))
+}
+
+// ListChatEventsBefore returns up to limit of a chat's newest events with seq <
+// beforeSeq (every event when beforeSeq <= 0), in seq order.
+func (s *SQLiteStore) ListChatEventsBefore(ctx context.Context, chatID string, beforeSeq int64, limit int) ([]store.ChatEvent, error) {
+	limit = clampChatEventLimit(limit)
+	if beforeSeq <= 0 {
+		beforeSeq = math.MaxInt64
+	}
+	return s.queryChatEvents(ctx, `
+		SELECT chat_id, seq, turn_id, kind, json, created_at FROM (
+			SELECT chat_id, seq, turn_id, kind, json, created_at
+			FROM chat_events WHERE chat_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?
+		) ORDER BY seq ASC
+	`, chatID, beforeSeq, limit)
+}
+
+// ListChatEventsAt returns up to limit of a chat's events starting at position offset
+// (0 is the oldest stored event), in seq order.
+func (s *SQLiteStore) ListChatEventsAt(ctx context.Context, chatID string, offset int64, limit int) ([]store.ChatEvent, error) {
+	limit = clampChatEventLimit(limit)
+	if offset < 0 {
+		offset = 0
+	}
+	return s.queryChatEvents(ctx, `
+		SELECT chat_id, seq, turn_id, kind, json, created_at
+		FROM chat_events WHERE chat_id = ? ORDER BY seq ASC LIMIT ? OFFSET ?
+	`, chatID, limit, offset)
+}
+
+// ChatEventSpan returns the first and last stored seq of a chat and how many events it has.
+func (s *SQLiteStore) ChatEventSpan(ctx context.Context, chatID string) (store.ChatEventSpan, error) {
+	var first, last sql.NullInt64
+	var sp store.ChatEventSpan
+	err := s.db.QueryRowContext(ctx, `SELECT MIN(seq), MAX(seq), COUNT(*) FROM chat_events WHERE chat_id = ?`, chatID).
+		Scan(&first, &last, &sp.Total)
+	sp.FirstSeq, sp.LastSeq = first.Int64, last.Int64
+	return sp, err
+}
+
+// CountChatEventsBefore returns how many of a chat's events have seq < beforeSeq.
+func (s *SQLiteStore) CountChatEventsBefore(ctx context.Context, chatID string, beforeSeq int64) (int64, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_events WHERE chat_id = ? AND seq < ?`, chatID, beforeSeq).Scan(&n)
+	return n, err
+}
+
+func clampChatEventLimit(limit int) int {
+	if limit <= 0 {
+		return defaultChatEventLimit
+	}
+	return min(limit, maxChatEventLimit)
+}
+
+func (s *SQLiteStore) queryChatEvents(ctx context.Context, query string, args ...any) ([]store.ChatEvent, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

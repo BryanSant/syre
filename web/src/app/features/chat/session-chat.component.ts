@@ -34,6 +34,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         [alternatives]="alternatives()"
         [compactedAt]="s.compacted_at"
         [compactedBefore]="s.compacted_before"
+        [pager]="agentChat.pager(s.id)"
         (answer)="respond($event)"
         (retry)="agentChat.retry(s)"
         (keepWaiting)="agentChat.dismissError(s.id, $event)"

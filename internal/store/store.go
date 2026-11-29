@@ -413,6 +413,13 @@ type ChatEvent struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// ChatEventSpan is the extent of a chat's stored events, so a client can size its scrollbar.
+type ChatEventSpan struct {
+	FirstSeq int64 `json:"first_seq"`
+	LastSeq  int64 `json:"last_seq"`
+	Total    int64 `json:"total"`
+}
+
 // AgentAccountRecord is one worker's agent account (JSON of protocol.AgentAccount).
 type AgentAccountRecord struct {
 	WorkerID  string    `json:"worker_id"`
@@ -783,6 +790,15 @@ type Store interface {
 	// reports whether the row was inserted.
 	AppendChatEvent(ctx context.Context, e ChatEvent) (bool, error)
 	ListChatEvents(ctx context.Context, chatID string, afterSeq int64, limit int) ([]ChatEvent, error)
+	// ListChatEventsBefore pages backwards: the newest limit events with seq < beforeSeq
+	// (from the end when beforeSeq <= 0), in seq order.
+	ListChatEventsBefore(ctx context.Context, chatID string, beforeSeq int64, limit int) ([]ChatEvent, error)
+	// ListChatEventsAt returns limit events from position offset (0 = oldest), in seq order.
+	ListChatEventsAt(ctx context.Context, chatID string, offset int64, limit int) ([]ChatEvent, error)
+	// ChatEventSpan reports a chat's first and last stored seq and its event count.
+	ChatEventSpan(ctx context.Context, chatID string) (ChatEventSpan, error)
+	// CountChatEventsBefore counts a chat's events with seq < beforeSeq.
+	CountChatEventsBefore(ctx context.Context, chatID string, beforeSeq int64) (int64, error)
 	MaxChatEventSeq(ctx context.Context, chatID string) (int64, error)
 	// CoalesceChatTurn replaces a finished turn's streamed deltas with complete
 	// events: message deltas are dropped when the turn has a message event (or

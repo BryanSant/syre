@@ -28,7 +28,15 @@ export const CHAT_PROTOCOL = {
   /** POST: create a chat ({title, worker_id, agent, account_id, model, effort, approval_mode, cwd, fleet_tools}). */
   restCreate: '/api/chat/sessions',
   restChat: (id: string) => `/api/chats/${encodeURIComponent(id)}`,
-  restEvents: (id: string, afterSeq: number) => `/api/chats/${encodeURIComponent(id)}/events?after_seq=${afterSeq}`,
+  /** One page: forward (after_seq), backward (before_seq; 0 = from the end) or by position (offset). */
+  restEventsPage: (id: string, q: ChatEventsQuery) => {
+    const p = new URLSearchParams();
+    if (q.before !== undefined) p.set('before_seq', String(q.before));
+    else if (q.offset !== undefined) p.set('offset', String(q.offset));
+    else p.set('after_seq', String(q.after ?? 0));
+    if (q.limit) p.set('limit', String(q.limit));
+    return `/api/chats/${encodeURIComponent(id)}/events?${p.toString()}`;
+  },
   restAccounts: '/api/agents/accounts',
   restAccountsRefresh: '/api/agents/accounts/refresh',
 
@@ -38,3 +46,11 @@ export const CHAT_PROTOCOL = {
    */
   userMessageKind: 'user_message',
 } as const;
+
+/** Which page of a chat's events to fetch: after a seq, before a seq (0 = the end), or at a position. */
+export interface ChatEventsQuery {
+  after?: number;
+  before?: number;
+  offset?: number;
+  limit?: number;
+}

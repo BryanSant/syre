@@ -2,13 +2,51 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_CHAT_ID, FIXTURE_WORKER_ID, claudeAccount, ev, resetSeq, sampleTurn } from '../../../testing/agent-chat.fixtures';
 import { FakeWebSocket } from '../../../testing/fake-websocket';
+import { AgentChatEvent } from '../models/agent-chat.models';
 import { ChatSession } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
-import { CHAT_PROTOCOL } from '../services/chat-protocol';
+import { CHAT_PROTOCOL, ChatEventsQuery } from '../services/chat-protocol';
 import { SyreSocketService } from '../services/syre-socket.service';
 import { AgentAccountsStore } from './agent-accounts.store';
 import { AgentChatStore } from './agent-chat.store';
+import { CHAT_HOT_EVENTS, CHAT_MAX_RESIDENT, ChatEventsPage } from './chat-window';
 import { CommanderStore } from './commander.store';
+
+/** A page as the hub returns it; total defaults to everything up to this page. */
+function page(events: AgentChatEvent[], offset = 0, total = offset + events.length): ChatEventsPage {
+  return { events, offset, history: { first_seq: 1, last_seq: events[events.length - 1]?.seq ?? 0, total } };
+}
+
+/** A hub holding `log`, answering the events API's after_seq / before_seq / offset queries. */
+function fakeHub(log: AgentChatEvent[]) {
+  return async (_id: string, q: ChatEventsQuery): Promise<ChatEventsPage> => {
+    const limit = q.limit ?? 1000;
+    let evs: AgentChatEvent[];
+    if (q.before !== undefined) {
+      const older = log.filter((e) => !q.before || e.seq < q.before);
+      evs = older.slice(Math.max(0, older.length - limit));
+    } else if (q.offset !== undefined) {
+      evs = log.slice(q.offset, q.offset + limit);
+    } else {
+      evs = log.filter((e) => e.seq > (q.after ?? 0)).slice(0, limit);
+    }
+    const offset = evs.length ? log.findIndex((e) => e.seq === evs[0].seq) : log.length;
+    return { events: evs, offset, history: { first_seq: log[0]?.seq ?? 0, last_seq: log[log.length - 1]?.seq ?? 0, total: log.length } };
+  };
+}
+
+/** n events of finished turns: user prompt, reply, turn end. */
+function longChat(n: number): AgentChatEvent[] {
+  resetSeq();
+  const out: AgentChatEvent[] = [];
+  for (let t = 0; out.length < n; t++) {
+    const turn = `turn-${t}`;
+    out.push(ev('user_message', { turn_id: turn, text: `question ${t}` }));
+    out.push(ev('message', { turn_id: turn, message_id: `m${t}`, text: `answer ${t}` }));
+    out.push(ev('turn_end', { turn_id: turn, stop_reason: 'end_turn' }));
+  }
+  return out.slice(0, n);
+}
 
 const chat: ChatSession = {
   id: FIXTURE_CHAT_ID,
@@ -26,7 +64,7 @@ const chat: ChatSession = {
 
 describe('AgentChatStore', () => {
   let restoreWs: () => void;
-  let listAgentChatEvents: ReturnType<typeof vi.fn>;
+  let pageAgentChatEvents: ReturnType<typeof vi.fn>;
   let store: AgentChatStore;
   let socket: SyreSocketService;
 
@@ -34,13 +72,13 @@ describe('AgentChatStore', () => {
     vi.useFakeTimers();
     resetSeq();
     restoreWs = FakeWebSocket.install();
-    listAgentChatEvents = vi.fn(async () => []);
+    pageAgentChatEvents = vi.fn(async () => page([]));
     TestBed.configureTestingModule({
       providers: [
         {
           provide: ApiClientService,
           useValue: {
-            listAgentChatEvents,
+            pageAgentChatEvents,
             setUnauthorizedHandler: vi.fn(),
             getFleet: vi.fn(async () => ({ workers: [], tasks: [] })),
             listAgentAccounts: vi.fn(async () => ({ accounts: [{ ...claudeAccount(), worker_id: FIXTURE_WORKER_ID }] })),
@@ -81,16 +119,16 @@ describe('AgentChatStore', () => {
 
   it('loads the log, then catches up after_seq on a gap and on reconnect', async () => {
     const events = sampleTurn();
-    listAgentChatEvents.mockResolvedValueOnce(events.slice(0, 5));
+    pageAgentChatEvents.mockResolvedValueOnce(page(events.slice(0, 5)));
     await store.open(FIXTURE_CHAT_ID);
-    expect(listAgentChatEvents).toHaveBeenLastCalledWith(FIXTURE_CHAT_ID, 0);
+    expect(pageAgentChatEvents).toHaveBeenLastCalledWith(FIXTURE_CHAT_ID, { before: 0, limit: CHAT_HOT_EVENTS });
     expect(store.transcript(FIXTURE_CHAT_ID).lastSeq).toBe(5);
 
     // seq 9 arrives while 6..8 were missed: fetch the gap instead of applying out of order.
-    listAgentChatEvents.mockResolvedValueOnce(events.slice(5, 9));
+    pageAgentChatEvents.mockResolvedValueOnce(page(events.slice(5, 9), 5));
     store.onEvent(events[8]);
     await vi.runAllTimersAsync();
-    expect(listAgentChatEvents).toHaveBeenLastCalledWith(FIXTURE_CHAT_ID, 5);
+    expect(pageAgentChatEvents).toHaveBeenLastCalledWith(FIXTURE_CHAT_ID, { after: 5, limit: 1000 });
     expect(store.transcript(FIXTURE_CHAT_ID).lastSeq).toBe(9);
 
     // Duplicates are ignored.
@@ -98,10 +136,126 @@ describe('AgentChatStore', () => {
     expect(store.transcript(FIXTURE_CHAT_ID).lastSeq).toBe(9);
 
     TestBed.inject(CommanderStore).activeSessionId.set(FIXTURE_CHAT_ID);
-    listAgentChatEvents.mockResolvedValueOnce(events.slice(9));
+    pageAgentChatEvents.mockResolvedValueOnce(page(events.slice(9), 9));
     await store.onReconnected();
-    expect(listAgentChatEvents).toHaveBeenLastCalledWith(FIXTURE_CHAT_ID, 9);
+    expect(pageAgentChatEvents).toHaveBeenLastCalledWith(FIXTURE_CHAT_ID, { after: 9, limit: 1000 });
     expect(store.transcript(FIXTURE_CHAT_ID).status).toBe('done');
+  });
+
+  describe('scrollback paging (SYR-HXACJ)', () => {
+    const N = 4998; // whole turns
+    let log: AgentChatEvent[];
+    beforeEach(() => {
+      log = longChat(N);
+      pageAgentChatEvents.mockImplementation(fakeHub(log));
+    });
+
+    const textOf = () =>
+      store
+        .transcript(FIXTURE_CHAT_ID)
+        .items.filter((i) => i.type === 'user')
+        .map((i) => (i.type === 'user' ? i.text : ''));
+
+    it('opens a long chat at its tail with the rest counted, not loaded', async () => {
+      await store.open(FIXTURE_CHAT_ID);
+      const p = store.pagingOf(FIXTURE_CHAT_ID);
+      expect(p).toEqual({ before: N - CHAT_HOT_EVENTS, after: 0, resident: CHAT_HOT_EVENTS, loading: null });
+      expect(store.transcript(FIXTURE_CHAT_ID).lastSeq).toBe(N);
+      expect(store.transcript(FIXTURE_CHAT_ID).status).toBe('done');
+    });
+
+    it('pages older chunks in while scrolling up and evicts the newest, staying under budget', async () => {
+      await store.open(FIXTURE_CHAT_ID);
+      const pager = store.pager(FIXTURE_CHAT_ID);
+      for (let i = 0; i < 60 && store.pagingOf(FIXTURE_CHAT_ID).before > 0; i++) {
+        pager.setFocus(0);
+        await pager.loadOlder();
+        const p = store.pagingOf(FIXTURE_CHAT_ID);
+        expect(p.resident).toBeLessThanOrEqual(CHAT_MAX_RESIDENT);
+        expect(p.before + p.resident + p.after).toBe(N);
+      }
+      const p = store.pagingOf(FIXTURE_CHAT_ID);
+      expect(p.before).toBe(0);
+      expect(p.after).toBeGreaterThan(0);
+      expect(textOf()[0]).toBe('question 0');
+
+      // And back down: newer chunks page in, the oldest are evicted, and it reattaches.
+      for (let i = 0; i < 60 && store.pagingOf(FIXTURE_CHAT_ID).after > 0; i++) {
+        pager.setFocus(1);
+        await pager.loadNewer();
+        expect(store.pagingOf(FIXTURE_CHAT_ID).resident).toBeLessThanOrEqual(CHAT_MAX_RESIDENT);
+      }
+      expect(store.pagingOf(FIXTURE_CHAT_ID).after).toBe(0);
+      expect(textOf().at(-1)).toBe(`question ${Math.floor((N - 1) / 3)}`);
+    });
+
+    it('evicts the oldest events as live events stream in at the tail', async () => {
+      await store.open(FIXTURE_CHAT_ID);
+      store.pager(FIXTURE_CHAT_ID).setFocus(1);
+      resetSeq(N);
+      for (let i = 0; i < 450; i++) {
+        const e = ev('notice', { text: `live ${i}` });
+        log.push(e);
+        store.onEvent(e);
+      }
+      const p = store.pagingOf(FIXTURE_CHAT_ID);
+      expect(p.resident).toBeLessThanOrEqual(CHAT_MAX_RESIDENT);
+      expect(p.after).toBe(0);
+      expect(p.before + p.resident).toBe(N + 450);
+      const items = store.transcript(FIXTURE_CHAT_ID).items;
+      expect(items.at(-1)).toMatchObject({ type: 'notice', text: 'live 449' });
+    });
+
+    it('while reading old history, live events update the status and count below without loading', async () => {
+      await store.open(FIXTURE_CHAT_ID);
+      await store.seek(FIXTURE_CHAT_ID, 0);
+      const before = store.transcript(FIXTURE_CHAT_ID).items;
+      const after0 = store.pagingOf(FIXTURE_CHAT_ID).after;
+      resetSeq(N);
+      const live = [ev('user_message', { turn_id: 'live', text: 'new prompt' }), ev('status', { turn_id: 'live', status: 'working' })];
+      log.push(...live);
+      for (const e of live) store.onEvent(e);
+      expect(store.transcript(FIXTURE_CHAT_ID).items).toBe(before);
+      expect(store.transcript(FIXTURE_CHAT_ID).status).toBe('working');
+      expect(store.pagingOf(FIXTURE_CHAT_ID).after).toBe(after0 + 2);
+
+      await store.jumpToEnd(FIXTURE_CHAT_ID);
+      expect(store.pagingOf(FIXTURE_CHAT_ID).after).toBe(0);
+      expect(textOf().at(-1)).toBe('new prompt');
+    });
+
+    it('seeks straight to a dragged-to position and to the first message', async () => {
+      await store.open(FIXTURE_CHAT_ID);
+      await store.seek(FIXTURE_CHAT_ID, 2500);
+      let p = store.pagingOf(FIXTURE_CHAT_ID);
+      expect(p.before).toBeLessThanOrEqual(2500);
+      expect(p.before + p.resident).toBeGreaterThan(2500);
+      expect(p.before + p.resident + p.after).toBe(N);
+      expect(pageAgentChatEvents).toHaveBeenCalledTimes(2);
+
+      await store.seek(FIXTURE_CHAT_ID, 0);
+      p = store.pagingOf(FIXTURE_CHAT_ID);
+      expect(p.before).toBe(0);
+      expect(textOf()[0]).toBe('question 0');
+    });
+
+    it('drops a page that a seek made stale', async () => {
+      await store.open(FIXTURE_CHAT_ID);
+      const older = store.loadOlder(FIXTURE_CHAT_ID);
+      const seek = store.seek(FIXTURE_CHAT_ID, 0);
+      await Promise.all([older, seek]);
+      const p = store.pagingOf(FIXTURE_CHAT_ID);
+      expect(p.before).toBe(0);
+      expect(p.resident).toBe(CHAT_HOT_EVENTS);
+    });
+
+    it('copies the whole conversation, not just the resident window', async () => {
+      await store.open(FIXTURE_CHAT_ID);
+      const text = await store.conversationText(FIXTURE_CHAT_ID);
+      expect(text.startsWith('You:\nquestion 0\n\nAgent:\nanswer 0')).toBe(true);
+      expect(text).toContain(`question ${Math.floor((N - 1) / 3)}`);
+      expect(store.pagingOf(FIXTURE_CHAT_ID).resident).toBe(CHAT_HOT_EVENTS);
+    });
   });
 
   it('sends chat.send with a turn id and an optimistic bubble; keeps the draft when offline', () => {

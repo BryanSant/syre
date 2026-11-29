@@ -209,18 +209,43 @@ func (s *Server) handleDeleteChatSession(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
-// handleChatEvents serves GET /api/chats/{id}/events?after_seq=&limit= for the
-// transcript and reconnect catch-up. Events are protocol.AgentChatEvent objects.
+// handleChatEvents serves GET /api/chats/{id}/events for the transcript and reconnect
+// catch-up. Events are protocol.AgentChatEvent objects, in seq order. A page is chosen by
+// one of after_seq (forward, the default), before_seq (backward; 0 means from the end) or
+// offset (by position, for a scrollbar drag), each with limit. The reply also carries the
+// chat's whole span (history) and the position of the first returned event (offset), so
+// the UI can size its scrollbar for events it has not loaded.
 func (s *Server) handleChatEvents(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	cs, err := s.store.GetChatSession(r.Context(), id)
+	ctx := r.Context()
+	cs, err := s.store.GetChatSession(ctx, id)
 	if err != nil {
 		writeChatError(w, err)
 		return
 	}
-	after, _ := strconv.ParseInt(r.URL.Query().Get("after_seq"), 10, 64)
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	evs, err := s.store.ListChatEvents(r.Context(), id, after, limit)
+	q := r.URL.Query()
+	after, _ := strconv.ParseInt(q.Get("after_seq"), 10, 64)
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	var evs []store.ChatEvent
+	switch {
+	case q.Has("before_seq"):
+		before, _ := strconv.ParseInt(q.Get("before_seq"), 10, 64)
+		evs, err = s.store.ListChatEventsBefore(ctx, id, before, limit)
+	case q.Has("offset"):
+		off, _ := strconv.ParseInt(q.Get("offset"), 10, 64)
+		evs, err = s.store.ListChatEventsAt(ctx, id, off, limit)
+	default:
+		evs, err = s.store.ListChatEvents(ctx, id, after, limit)
+	}
+	var span store.ChatEventSpan
+	if err == nil {
+		span, err = s.store.ChatEventSpan(ctx, id)
+	}
+	// Where the page sits in the whole history; an empty page sits at the end.
+	offset := span.Total
+	if err == nil && len(evs) > 0 {
+		offset, err = s.store.CountChatEventsBefore(ctx, id, evs[0].Seq)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -231,7 +256,7 @@ func (s *Server) handleChatEvents(w http.ResponseWriter, r *http.Request) {
 		out = append(out, jsontext.Value(e.JSON))
 		last = e.Seq
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": cs, "events": out, "last_seq": last})
+	writeJSON(w, http.StatusOK, map[string]any{"session": cs, "events": out, "last_seq": last, "offset": offset, "history": span})
 }
 
 func (s *Server) handleListAgentAccounts(w http.ResponseWriter, r *http.Request) {

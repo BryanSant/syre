@@ -324,6 +324,52 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
   }
 }
 
+/**
+ * Rebuilds a transcript's items from its resident events after the window moved (a page
+ * loaded or was evicted), keeping the header (status, model, lastSeq…) as it is. Local
+ * marks (an answer being sent, a dismissed error) carry over, and so do pending prompts
+ * when the window follows the tail.
+ */
+export function refoldItems(state: TranscriptState, events: AgentChatEvent[], atTail: boolean): TranscriptState {
+  const folded = applyEvents(emptyTranscript(state.chatId, state.status), events).items;
+  const prev = new Map(state.items.map((i) => [i.key, i]));
+  const items = folded.map((i) => {
+    const old = prev.get(i.key);
+    if (i.type === 'elicitation' && old?.type === 'elicitation' && old.state === 'answering' && i.state === 'pending') {
+      return { ...i, state: old.state, answer: old.answer };
+    }
+    if (i.type === 'error' && old?.type === 'error' && old.dismissed) return { ...i, dismissed: true };
+    return i;
+  });
+  if (atTail) items.push(...state.items.filter((i) => i.type === 'user' && i.pending));
+  return { ...state, items };
+}
+
+/** A conversation as plain text (Copy): prompts and replies, with tool calls and notices as one-liners. */
+export function transcriptText(items: TranscriptItem[]): string {
+  const out: string[] = [];
+  for (const i of items) {
+    switch (i.type) {
+      case 'user':
+        out.push(`You:\n${i.text}${i.files.length ? `\n[files: ${i.files.join(', ')}]` : ''}`);
+        break;
+      case 'assistant':
+        if (i.text) out.push(`Agent:\n${i.text}`);
+        break;
+      case 'tool':
+        out.push(`[tool] ${i.call.title || i.call.name}`);
+        break;
+      case 'notice':
+        out.push(`[note] ${i.text}`);
+        break;
+      case 'error':
+        out.push(`[error] ${i.error.message || i.error.kind}`);
+        break;
+    }
+  }
+  return out.join('\n\n') + (out.length ? '\n' : '');
+}
+
 /** Optimistically records the user's message before the hub echoes it. */
 export function addPendingUser(state: TranscriptState, turnId: string, text: string, files: string[] = []): TranscriptState {
   const item: UserItem = { type: 'user', key: `u:${turnId}`, turnId, text, files, at: new Date().toISOString(), pending: true };

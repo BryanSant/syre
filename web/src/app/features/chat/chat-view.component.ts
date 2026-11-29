@@ -206,6 +206,7 @@ export function chatTitleFrom(text: string): string {
           [alternatives]="alternatives()"
           [compactedAt]="s.compacted_at"
           [compactedBefore]="s.compacted_before"
+          [pager]="transcript() ? agentChat.pager(s.id) : null"
           (answer)="respond($event)"
           (retry)="retry()"
           (switchAccount)="switchTo($event)"

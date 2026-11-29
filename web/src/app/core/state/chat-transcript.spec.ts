@@ -15,7 +15,9 @@ import {
   endsWithQuestion,
   markAnswering,
   pendingElicitations,
+  refoldItems,
   removePendingUser,
+  transcriptText,
 } from './chat-transcript';
 
 function run(events = sampleTurn()): TranscriptState {
@@ -224,5 +226,41 @@ describe('transcript reducer', () => {
     expect(endsWithQuestion('Should I commit?')).toBe(true);
     expect(endsWithQuestion('Should I **commit?**')).toBe(true);
     expect(endsWithQuestion('Done.')).toBe(false);
+  });
+});
+
+describe('refolding a moved window (SYR-HXACJ)', () => {
+  beforeEach(() => resetSeq());
+
+  it('rebuilds items from the resident events, keeping the header and local marks', () => {
+    const events = [
+      ev('user_message', { text: 'first' }),
+      ev('elicitation', { elicitation: { id: 'el1', kind: 'question', title: 'Which?' } }),
+      ev('error', { error: { kind: 'timeout', message: 'slow' } }),
+      ev('user_message', { turn_id: 't2', text: 'second' }),
+    ];
+    let s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), events);
+    s = markAnswering(s, 'el1', 'A');
+    s = { ...s, items: s.items.map((i) => (i.type === 'error' ? { ...i, dismissed: true } : i)) };
+    s = addPendingUser(s, 't3', 'third');
+
+    // The first event was paged out; the window follows the tail.
+    const r = refoldItems(s, events.slice(1), true);
+    expect(r.lastSeq).toBe(s.lastSeq);
+    expect(r.status).toBe(s.status);
+    expect(r.items.map((i) => i.type)).toEqual(['elicitation', 'error', 'user', 'user']);
+    expect(r.items[0]).toMatchObject({ state: 'answering', answer: 'A' });
+    expect(r.items[1]).toMatchObject({ dismissed: true });
+    expect(r.items[3]).toMatchObject({ text: 'third', pending: true });
+    // Away from the tail, a pending prompt is not shown in the middle of old history.
+    expect(refoldItems(s, events.slice(0, 2), false).items.some((i) => i.type === 'user' && i.pending)).toBe(false);
+  });
+
+  it('formats a conversation as text for Copy', () => {
+    const text = transcriptText(run().items);
+    expect(text).toContain('You:\nRun the tests and fix failures');
+    expect(text).toContain('[tool] Run: go test ./...');
+    expect(text).toContain('Agent:\nAll tests pass. Want me to commit?');
+    expect(transcriptText([])).toBe('');
   });
 });

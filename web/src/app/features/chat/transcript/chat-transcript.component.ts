@@ -1,9 +1,12 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   afterRenderEffect,
   computed,
+  effect,
+  inject,
   input,
   output,
   signal,
@@ -11,7 +14,18 @@ import {
   viewChild,
 } from '@angular/core';
 import { AgentAccount, AgentRelogin, AgentTokenUsage, ChatStatus } from '../../../core/models/agent-chat.models';
-import { ElicitationItem, ErrorItem, TranscriptItem } from '../../../core/state/chat-transcript';
+import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
+import { ElicitationItem, ErrorItem, TranscriptItem, transcriptText } from '../../../core/state/chat-transcript';
+import {
+  DEFAULT_EVENT_PX,
+  ScrollState,
+  anchoredScrollTop,
+  measureEventPx,
+  scrollNeed,
+  seekTarget,
+  viewportFocus,
+  windowGeometry,
+} from '../../../core/state/chat-window';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
 import { ElicitationAnswer, ElicitationCardComponent } from './elicitation-card.component';
@@ -20,6 +34,12 @@ import { ToolCallCardComponent } from './tool-call-card.component';
 
 /** Distance from the bottom (px) that still counts as "following" the conversation. */
 export const STICK_THRESHOLD_PX = 64;
+/** A fetch slower than this shows placeholder rows where its events will go. */
+export const LATE_FETCH_MS = 150;
+/** Quiet time (ms) during a thumb drag before the dragged-to range is fetched. */
+const SEEK_DEBOUNCE_MS = 60;
+
+const UNPAGED: ChatPaging = { before: 0, after: 0, resident: 0, loading: null };
 
 export function formatTokens(n: number | undefined): string {
   if (!n) return '0';
@@ -40,6 +60,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
  * The conversation: user bubbles, streaming assistant text, collapsible thinking, tool
  * cards, plans, usage, error cards, and pending elicitations at the bottom. Follows new
  * output unless the user scrolled up, then offers "Jump to latest".
+ *
+ * With a pager (agent chats, SYR-HXACJ) only a window of the history is rendered:
+ * spacers sized from measured event heights stand in for the paged-out events above and
+ * below, so the scrollbar spans the whole conversation. Pages are fetched a few screens
+ * before the viewport reaches them, a drag far into a spacer fetches that range directly,
+ * and the item under the viewport top stays put when pages load or are evicted.
  */
 @Component({
   selector: 'sy-chat-transcript',
@@ -47,121 +73,217 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent],
   host: {
-    class: 'block relative min-h-0',
+    class: 'block relative min-h-0 group/transcript',
+    '[attr.data-resident-events]': 'paging().resident',
+    '[attr.data-paged-before]': 'paging().before',
+    '[attr.data-paged-after]': 'paging().after',
   },
+  styles: `
+    .sy-transcript-skeleton {
+      background-image: repeating-linear-gradient(
+        to bottom,
+        var(--sy-surface-1) 0 14px,
+        transparent 14px 26px,
+        var(--sy-surface-1) 26px 40px,
+        transparent 40px 72px
+      );
+      background-size: 70% 72px;
+      background-repeat: repeat-y;
+      opacity: 0.6;
+    }
+  `,
   template: `
     <div
       #scroller
-      class="h-full overflow-y-auto px-4 sm:px-6 py-6"
+      class="h-full overflow-y-auto px-4 sm:px-6 py-6 [overflow-anchor:none] outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
       role="log"
+      tabindex="0"
       aria-label="Conversation"
       aria-live="polite"
       aria-relevant="additions"
-      [attr.aria-busy]="status() === 'working'"
+      [attr.aria-busy]="status() === 'working' || paging().loading !== null"
       (scroll)="onScroll()"
+      (keydown)="onKey($event)"
     >
-      <div class="max-w-3xl mx-auto space-y-4">
-        @if (compactedAt()) {
-          <p
-            class="flex items-start gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12 leading-relaxed text-[var(--sy-text-muted)]"
-            data-testid="transcript-compacted"
-            role="note"
-          >
-            <app-icon name="info" [size]="13" />
-            <span>{{ compactedText() }}</span>
-          </p>
-        }
-        @for (it of flowItems(); track it.key) {
-          @switch (it.type) {
-            @case ('user') {
-              <div class="flex justify-end">
-                <div
-                  class="max-w-[85%] rounded-[18px] rounded-br-[6px] bg-[#25272d] px-4 py-2.5 fs-13.5 leading-relaxed text-[#f4f4f5]"
-                  [class.opacity-70]="it.pending"
-                  data-testid="user-bubble"
-                >
-                  @if (it.text) {
-                    <div class="whitespace-pre-wrap break-words">{{ it.text }}</div>
-                  }
-                  @if (it.files.length) {
-                    <div class="flex flex-wrap gap-1.5 pt-1.5">
-                      @for (f of it.files; track f) {
-                        <span class="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 fs-11 font-mono-ide text-[#c8cad0]">
-                          <app-icon name="paperclip" [size]="10" />
-                          <span class="max-w-[200px] truncate">{{ basename(f) }}</span>
-                        </span>
+      <div class="max-w-3xl mx-auto">
+        <div
+          aria-hidden="true"
+          data-testid="transcript-spacer-top"
+          [style.height.px]="geometry().topPx"
+          [class.sy-transcript-skeleton]="late()"
+        ></div>
+        <div #content class="space-y-4">
+          @if (compactedAt() && paging().before === 0) {
+            <p
+              class="flex items-start gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12 leading-relaxed text-[var(--sy-text-muted)]"
+              data-testid="transcript-compacted"
+              role="note"
+            >
+              <app-icon name="info" [size]="13" />
+              <span>{{ compactedText() }}</span>
+            </p>
+          }
+          @for (it of flowItems(); track it.key) {
+            <div class="sy-ti" [attr.data-key]="it.key">
+              @switch (it.type) {
+                @case ('user') {
+                  <div class="flex justify-end">
+                    <div
+                      class="max-w-[85%] rounded-[18px] rounded-br-[6px] bg-[#25272d] px-4 py-2.5 fs-13.5 leading-relaxed text-[#f4f4f5]"
+                      [class.opacity-70]="it.pending"
+                      data-testid="user-bubble"
+                    >
+                      @if (it.text) {
+                        <div class="whitespace-pre-wrap break-words">{{ it.text }}</div>
+                      }
+                      @if (it.files.length) {
+                        <div class="flex flex-wrap gap-1.5 pt-1.5">
+                          @for (f of it.files; track f) {
+                            <span class="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 fs-11 font-mono-ide text-[#c8cad0]">
+                              <app-icon name="paperclip" [size]="10" />
+                              <span class="max-w-[200px] truncate">{{ basename(f) }}</span>
+                            </span>
+                          }
+                        </div>
                       }
                     </div>
-                  }
-                </div>
-              </div>
-            }
-            @case ('assistant') {
-              <div
-                class="fs-13.5 leading-relaxed"
-                [class.pl-3]="questionTurns().has(it.turnId)"
-                [class.border-l-2]="questionTurns().has(it.turnId)"
-                [class.border-[var(--sy-amber)]]="questionTurns().has(it.turnId)"
-                data-testid="assistant-message"
-                [attr.data-streaming]="it.streaming"
-              >
-                <app-markdown-view [content]="it.text" />
-                @if (it.streaming) {
-                  <span class="inline-block h-3.5 w-1.5 translate-y-0.5 rounded-sm bg-[var(--sy-text-secondary)] sy-pulse" aria-hidden="true"></span>
+                  </div>
                 }
-              </div>
-            }
-            @case ('thought') {
-              <div class="fs-12">
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-sm -ml-2 gap-1.5 text-[var(--sy-text-muted)]"
-                  [attr.aria-expanded]="openThoughts().has(it.key)"
-                  (click)="toggleThought(it.key)"
-                >
-                  <app-icon name="brain" [size]="12" />
-                  {{ it.streaming ? 'Thinking…' : 'Thought' }}
-                  <span class="transition-transform" [class.rotate-90]="openThoughts().has(it.key)"><app-icon name="chevron-right" [size]="10" /></span>
-                </button>
-                @if (openThoughts().has(it.key)) {
-                  <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">{{ it.text }}</div>
+                @case ('assistant') {
+                  <div
+                    class="fs-13.5 leading-relaxed"
+                    [class.pl-3]="questionTurns().has(it.turnId)"
+                    [class.border-l-2]="questionTurns().has(it.turnId)"
+                    [class.border-[var(--sy-amber)]]="questionTurns().has(it.turnId)"
+                    data-testid="assistant-message"
+                    [attr.data-streaming]="it.streaming"
+                  >
+                    <app-markdown-view [content]="it.text" />
+                    @if (it.streaming) {
+                      <span class="inline-block h-3.5 w-1.5 translate-y-0.5 rounded-sm bg-[var(--sy-text-secondary)] sy-pulse" aria-hidden="true"></span>
+                    }
+                  </div>
                 }
-              </div>
-            }
-            @case ('tool') {
-              <sy-tool-call-card [call]="it.call" />
-            }
-            @case ('plan') {
-              <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-3.5 py-3" data-testid="plan">
-                <div class="mb-2 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
-                  <app-icon name="list-todo" [size]="12" />
-                  Plan
-                </div>
-                <ul class="space-y-1.5">
-                  @for (p of it.items; track $index) {
-                    <li class="flex items-start gap-2 fs-12.5">
-                      <span class="mt-0.5 shrink-0">
-                        @switch (p.status) {
-                          @case ('completed') {
-                            <span class="text-[var(--sy-green)]" role="img" aria-label="Done"><app-icon name="check-circle" [size]="13" /></span>
-                          }
-                          @case ('in_progress') {
-                            <span class="sy-spinner text-[var(--sy-blue)] mt-0.5" style="width: 11px; height: 11px" role="img" aria-label="In progress"></span>
-                          }
-                          @default {
-                            <span class="mt-[3px] block h-2.5 w-2.5 rounded-full border border-[var(--sy-text-muted)]" role="img" aria-label="To do"></span>
-                          }
-                        }
+                @case ('thought') {
+                  <div class="fs-12">
+                    <button
+                      type="button"
+                      class="sy-btn sy-btn-sm -ml-2 gap-1.5 text-[var(--sy-text-muted)]"
+                      [attr.aria-expanded]="openThoughts().has(it.key)"
+                      (click)="toggleThought(it.key)"
+                    >
+                      <app-icon name="brain" [size]="12" />
+                      {{ it.streaming ? 'Thinking…' : 'Thought' }}
+                      <span class="transition-transform" [class.rotate-90]="openThoughts().has(it.key)"><app-icon name="chevron-right" [size]="10" /></span>
+                    </button>
+                    @if (openThoughts().has(it.key)) {
+                      <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">{{ it.text }}</div>
+                    }
+                  </div>
+                }
+                @case ('tool') {
+                  <sy-tool-call-card [call]="it.call" />
+                }
+                @case ('plan') {
+                  <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-3.5 py-3" data-testid="plan">
+                    <div class="mb-2 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
+                      <app-icon name="list-todo" [size]="12" />
+                      Plan
+                    </div>
+                    <ul class="space-y-1.5">
+                      @for (p of it.items; track $index) {
+                        <li class="flex items-start gap-2 fs-12.5">
+                          <span class="mt-0.5 shrink-0">
+                            @switch (p.status) {
+                              @case ('completed') {
+                                <span class="text-[var(--sy-green)]" role="img" aria-label="Done"><app-icon name="check-circle" [size]="13" /></span>
+                              }
+                              @case ('in_progress') {
+                                <span class="sy-spinner text-[var(--sy-blue)] mt-0.5" style="width: 11px; height: 11px" role="img" aria-label="In progress"></span>
+                              }
+                              @default {
+                                <span class="mt-[3px] block h-2.5 w-2.5 rounded-full border border-[var(--sy-text-muted)]" role="img" aria-label="To do"></span>
+                              }
+                            }
+                          </span>
+                          <span [class.text-[var(--sy-text-muted)]]="p.status === 'completed'" [class.line-through]="p.status === 'completed'">{{ p.text }}</span>
+                        </li>
+                      }
+                    </ul>
+                  </div>
+                }
+                @case ('elicitation') {
+                  <sy-elicitation-card
+                    [item]="it"
+                    [accountLabel]="accountLabel()"
+                    [relogin]="relogin()"
+                    [workerId]="workerId()"
+                    [accountId]="accountId()"
+                    (answer)="answer.emit($event)"
+                  />
+                }
+                @case ('error') {
+                  <sy-error-card
+                    [error]="it.error"
+                    [agent]="agent()"
+                    [accountLabel]="accountLabel()"
+                    [workerId]="workerId()"
+                    [accountId]="accountId()"
+                    [relogin]="relogin()"
+                    [alternatives]="alternatives()"
+                    (retry)="retry.emit()"
+                    (switchAccount)="switchAccount.emit($event)"
+                    (keepWaiting)="keepWaiting.emit(it.key)"
+                    (stop)="stop.emit()"
+                  />
+                }
+                @case ('notice') {
+                  <div class="flex items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]" role="note" data-testid="chat-notice">
+                    <app-icon name="info" [size]="12" class="mt-[2px] shrink-0" />
+                    <span>{{ it.text }}</span>
+                  </div>
+                }
+                @case ('turn_end') {
+                  <div class="flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="turn-end">
+                    @if (it.repliedWithQuestion) {
+                      <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a]" data-testid="replied-question">
+                        <app-icon name="question" [size]="11" />
+                        Replied with a question
                       </span>
-                      <span [class.text-[var(--sy-text-muted)]]="p.status === 'completed'" [class.line-through]="p.status === 'completed'">{{ p.text }}</span>
-                    </li>
-                  }
-                </ul>
-              </div>
-            }
-            @case ('elicitation') {
+                    }
+                    @if (it.stopReason === 'cancelled') {
+                      <span>Stopped</span>
+                    } @else if (it.stopReason === 'max_tokens') {
+                      <span>Stopped at the output limit</span>
+                    } @else if (it.stopReason === 'refusal') {
+                      <span>The agent declined</span>
+                    }
+                    @if (it.usage) {
+                      <span class="font-mono-ide" data-testid="usage">{{ usage(it.usage) }}</span>
+                    }
+                  </div>
+                }
+              }
+            </div>
+          }
+
+          <!-- While the live tail is paged out below, its status and cards wait there. -->
+          @if (paging().after === 0 && status() === 'working' && !hasStreaming()) {
+            <div class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]" data-testid="working-indicator">
+              <span class="sy-spinner" style="width: 10px; height: 10px"></span>
+              {{ subtitle() || 'Working…' }}
+            </div>
+          } @else if (paging().after === 0 && status() === 'starting') {
+            <div class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]">
+              <span class="sy-spinner" style="width: 10px; height: 10px"></span>
+              Starting {{ accountLabel() || agent() || 'the agent' }}…
+            </div>
+          }
+
+          @if (paging().after === 0) {
+            @for (el of pendingCards(); track el.key) {
               <sy-elicitation-card
-                [item]="it"
+                [item]="el"
                 [accountLabel]="accountLabel()"
                 [relogin]="relogin()"
                 [workerId]="workerId()"
@@ -169,78 +291,48 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                 (answer)="answer.emit($event)"
               />
             }
-            @case ('error') {
-              @if (!it.dismissed) {
-                <sy-error-card
-                  [error]="it.error"
-                  [agent]="agent()"
-                  [accountLabel]="accountLabel()"
-                  [workerId]="workerId()"
-                  [accountId]="accountId()"
-                  [relogin]="relogin()"
-                  [alternatives]="alternatives()"
-                  (retry)="retry.emit()"
-                  (switchAccount)="switchAccount.emit($event)"
-                  (keepWaiting)="keepWaiting.emit(it.key)"
-                  (stop)="stop.emit()"
-                />
-              }
-            }
-            @case ('notice') {
-              <div class="flex items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]" role="note" data-testid="chat-notice">
-                <app-icon name="info" [size]="12" class="mt-[2px] shrink-0" />
-                <span>{{ it.text }}</span>
-              </div>
-            }
-            @case ('turn_end') {
-              @if (it.repliedWithQuestion || it.usage || it.stopReason !== 'end_turn') {
-                <div class="flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="turn-end">
-                  @if (it.repliedWithQuestion) {
-                    <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a]" data-testid="replied-question">
-                      <app-icon name="question" [size]="11" />
-                      Replied with a question
-                    </span>
-                  }
-                  @if (it.stopReason === 'cancelled') {
-                    <span>Stopped</span>
-                  } @else if (it.stopReason === 'max_tokens') {
-                    <span>Stopped at the output limit</span>
-                  } @else if (it.stopReason === 'refusal') {
-                    <span>The agent declined</span>
-                  }
-                  @if (it.usage) {
-                    <span class="font-mono-ide" data-testid="usage">{{ usage(it.usage) }}</span>
-                  }
-                </div>
-              }
-            }
           }
-        }
-
-        @if (status() === 'working' && !hasStreaming()) {
-          <div class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]" data-testid="working-indicator">
-            <span class="sy-spinner" style="width: 10px; height: 10px"></span>
-            {{ subtitle() || 'Working…' }}
-          </div>
-        } @else if (status() === 'starting') {
-          <div class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]">
-            <span class="sy-spinner" style="width: 10px; height: 10px"></span>
-            Starting {{ accountLabel() || agent() || 'the agent' }}…
-          </div>
-        }
-
-        @for (el of pendingCards(); track el.key) {
-          <sy-elicitation-card
-            [item]="el"
-            [accountLabel]="accountLabel()"
-            [relogin]="relogin()"
-            [workerId]="workerId()"
-            [accountId]="accountId()"
-            (answer)="answer.emit($event)"
-          />
-        }
+        </div>
+        <div
+          aria-hidden="true"
+          data-testid="transcript-spacer-bottom"
+          [style.height.px]="geometry().bottomPx"
+          [class.sy-transcript-skeleton]="late()"
+        ></div>
       </div>
     </div>
+
+    @if (items().length || paging().before) {
+      <div
+        class="absolute top-2 right-3 flex items-center gap-1 opacity-60 transition-opacity group-hover/transcript:opacity-100 focus-within:opacity-100"
+        role="toolbar"
+        aria-label="Conversation"
+      >
+        @if (!atTop()) {
+          <button
+            type="button"
+            class="sy-icon-btn sy-icon-btn-sm bg-[var(--sy-surface-2)]"
+            data-testid="jump-start"
+            aria-label="Jump to the first message"
+            title="Jump to the first message (Home)"
+            (click)="jumpToStart()"
+          >
+            <app-icon name="arrow-up" [size]="12" />
+          </button>
+        }
+        <button
+          type="button"
+          class="sy-icon-btn sy-icon-btn-sm bg-[var(--sy-surface-2)]"
+          data-testid="copy-conversation"
+          [attr.aria-label]="copied() ? 'Conversation copied' : 'Copy the whole conversation'"
+          [title]="copied() ? 'Copied' : 'Copy the whole conversation'"
+          [disabled]="copying()"
+          (click)="copyConversation()"
+        >
+          <app-icon [name]="copied() ? 'check' : 'copy'" [size]="12" />
+        </button>
+      </div>
+    }
 
     @if (!stuck()) {
       <button
@@ -270,7 +362,19 @@ export class ChatTranscriptComponent {
   readonly compactedAt = input<string | null | undefined>(null);
   readonly compactedBefore = input<string | null | undefined>(null);
 
+  /** Pages the history in and out (agent chats); without one every item is rendered. */
+  readonly pager = input<TranscriptPager | null>(null);
+
   readonly compactedText = computed(() => compactedNote(this.compactedAt(), this.compactedBefore()));
+  readonly paging = computed(() => this.pager()?.state() ?? UNPAGED);
+  /** Measured pixels per event, for sizing the spacers. */
+  readonly eventPx = signal(DEFAULT_EVENT_PX);
+  readonly geometry = computed(() => windowGeometry(this.paging().before, this.paging().after, this.eventPx()));
+  /** A fetch is taking long enough to show placeholder rows. */
+  readonly late = signal(false);
+  readonly atTop = signal(true);
+  readonly copied = signal(false);
+  readonly copying = signal(false);
 
   readonly answer = output<ElicitationAnswer>();
   readonly retry = output<void>();
@@ -282,16 +386,35 @@ export class ChatTranscriptComponent {
   readonly openThoughts = signal<Set<string>>(new Set());
 
   private readonly scrollerRef = viewChild<ElementRef<HTMLElement>>('scroller');
+  private readonly contentRef = viewChild<ElementRef<HTMLElement>>('content');
   private scroller(): HTMLElement | null {
     return this.scrollerRef()?.nativeElement ?? null;
   }
+
+  /** The item at the viewport top and its offset from it, kept while the window moves. */
+  private anchor: { key: string; offset: number } | null = null;
+  /** Where to scroll once a jump's page has rendered. */
+  private pendingScroll: 'top' | 'bottom' | null = null;
+  private lastTop = 0;
+  private lastTime = 0;
+  /** Scroll speed in px/ms (negative = up). */
+  private velocity = 0;
+  /** The next scroll event comes from our own scrollTop write, not the user. */
+  private programmatic = false;
+  private seekTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Pending elicitations render at the bottom; everything else in order. */
   readonly pendingCards = computed(() =>
     this.items().filter((i): i is ElicitationItem => i.type === 'elicitation' && (i.state === 'pending' || i.state === 'answering')),
   );
+  /** Items that render in the flow (pending elicitations, dismissed errors and bare turn ends don't). */
   readonly flowItems = computed(() =>
-    this.items().filter((i) => !(i.type === 'elicitation' && (i.state === 'pending' || i.state === 'answering'))),
+    this.items().filter((i) => {
+      if (i.type === 'elicitation') return !(i.state === 'pending' || i.state === 'answering');
+      if (i.type === 'error') return !i.dismissed;
+      if (i.type === 'turn_end') return i.repliedWithQuestion || !!i.usage || i.stopReason !== 'end_turn';
+      return true;
+    }),
   );
   readonly questionTurns = computed(
     () => new Set(this.items().filter((i) => i.type === 'turn_end' && i.repliedWithQuestion).map((i) => i.turnId)),
@@ -301,29 +424,217 @@ export class ChatTranscriptComponent {
   );
 
   constructor() {
-    // Follow new content while the user is at the bottom.
+    // After each render: follow new content while the user is at the bottom, otherwise
+    // keep the anchored item in place; re-measure, and fetch what the viewport nears.
     afterRenderEffect(() => {
       this.items();
       this.status();
-      if (untracked(() => this.stuck())) this.scrollToBottom();
+      this.geometry();
+      untracked(() => this.afterUpdate());
+    });
+    // Placeholders only for a fetch that is late.
+    let lateTimer: ReturnType<typeof setTimeout> | null = null;
+    effect(() => {
+      const loading = this.paging().loading;
+      untracked(() => {
+        if (lateTimer) clearTimeout(lateTimer);
+        lateTimer = null;
+        if (!loading) this.late.set(false);
+        else lateTimer = setTimeout(() => this.late.set(true), LATE_FETCH_MS);
+      });
+    });
+    inject(DestroyRef).onDestroy(() => {
+      if (lateTimer) clearTimeout(lateTimer);
+      if (this.seekTimer) clearTimeout(this.seekTimer);
     });
   }
 
   onScroll(): void {
     const el = this.scroller();
     if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    this.stuck.set(distance <= STICK_THRESHOLD_PX);
+    const now = performance.now();
+    const dt = now - this.lastTime;
+    if (this.programmatic || dt > 400) this.velocity = 0;
+    else if (dt > 0) this.velocity = this.velocity * 0.6 + ((el.scrollTop - this.lastTop) / dt) * 0.4;
+    this.programmatic = false;
+    this.lastTop = el.scrollTop;
+    this.lastTime = now;
+    if (!this.pendingScroll) {
+      const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+      this.stuck.set(this.paging().after === 0 && distance <= STICK_THRESHOLD_PX);
+    }
+    this.atTop.set(this.paging().before === 0 && el.scrollTop <= 4);
+    this.captureAnchor();
+    this.checkNeed();
   }
 
-  jumpToLatest(): void {
+  onKey(ev: KeyboardEvent): void {
+    if (ev.target !== this.scroller()) return;
+    if (ev.key === 'Home') {
+      ev.preventDefault();
+      void this.jumpToStart();
+    } else if (ev.key === 'End') {
+      ev.preventDefault();
+      void this.jumpToLatest();
+    }
+  }
+
+  async jumpToLatest(): Promise<void> {
     this.stuck.set(true);
+    const pager = this.pager();
+    if (pager && this.paging().after > 0) {
+      this.pendingScroll = 'bottom';
+      await pager.jumpToEnd();
+    }
     this.scrollToBottom();
+  }
+
+  /** Scrolls to the first message, paging it in when it is not loaded. */
+  async jumpToStart(): Promise<void> {
+    this.stuck.set(false);
+    this.anchor = null;
+    const pager = this.pager();
+    if (pager && this.paging().before > 0) {
+      this.pendingScroll = 'top';
+      await pager.seek(0);
+    }
+    this.pendingScroll = null;
+    this.setScrollTop(0);
+    this.atTop.set(this.paging().before === 0);
+  }
+
+  /** Copies the whole conversation, fetching what is paged out. */
+  async copyConversation(): Promise<void> {
+    this.copying.set(true);
+    try {
+      const pager = this.pager();
+      const text = pager ? await pager.copyText() : transcriptText(this.items());
+      await navigator.clipboard.writeText(text);
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 1500);
+    } finally {
+      this.copying.set(false);
+    }
+  }
+
+  private afterUpdate(): void {
+    const el = this.scroller();
+    if (!el) return;
+    const pg = this.paging();
+    if (this.pendingScroll === 'top' && pg.before === 0 && !pg.loading) {
+      this.pendingScroll = null;
+      this.setScrollTop(0);
+    } else if (this.pendingScroll === 'bottom' && pg.after === 0 && !pg.loading) {
+      this.pendingScroll = null;
+      this.stuck.set(true);
+      this.scrollToBottom();
+    } else if (this.stuck() && pg.after === 0) {
+      this.scrollToBottom();
+    } else {
+      this.restoreAnchor();
+    }
+    const content = this.contentRef()?.nativeElement;
+    if (content && this.pager()) {
+      const px = measureEventPx(this.eventPx(), content.offsetHeight, pg.resident);
+      if (px !== this.eventPx()) this.eventPx.set(px);
+    }
+    this.atTop.set(pg.before === 0 && el.scrollTop <= 4);
+    this.captureAnchor();
+    if (!this.pendingScroll) this.checkNeed();
+  }
+
+  private scrollState(): ScrollState | null {
+    const el = this.scroller();
+    const content = this.contentRef()?.nativeElement;
+    if (!el || !content) return null;
+    const pg = this.paging();
+    const contentTop = content.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+    return {
+      scrollTop: el.scrollTop,
+      clientHeight: el.clientHeight,
+      contentTop,
+      contentHeight: content.offsetHeight,
+      before: pg.before,
+      after: pg.after,
+      velocity: this.velocity,
+    };
+  }
+
+  /** Fetches the page the viewport is nearing, or the range it was dragged to. */
+  private checkNeed(): void {
+    const pager = this.pager();
+    const s = this.scrollState();
+    if (!pager || !s) return;
+    pager.setFocus(this.stuck() && s.after === 0 ? 1 : viewportFocus(s));
+    const need = scrollNeed(s);
+    if (need === 'seek') {
+      if (this.seekTimer) clearTimeout(this.seekTimer);
+      this.seekTimer = setTimeout(() => {
+        this.seekTimer = null;
+        const now = this.scrollState();
+        if (!now || scrollNeed(now) !== 'seek') return;
+        this.anchor = null;
+        void pager.seek(seekTarget(now, this.eventPx(), this.paging().resident));
+      }, SEEK_DEBOUNCE_MS);
+    } else if (need === 'older') {
+      void pager.loadOlder();
+    } else if (need === 'newer') {
+      void pager.loadNewer();
+    }
+  }
+
+  /** The items rendered in the flow, in order (wrappers carrying data-key). */
+  private itemEls(): HTMLElement[] {
+    const content = this.contentRef()?.nativeElement;
+    return content ? (Array.from(content.children).filter((c) => (c as HTMLElement).dataset['key']) as HTMLElement[]) : [];
+  }
+
+  /** Remembers the first item whose bottom is below the viewport top (binary search). */
+  private captureAnchor(): void {
+    const el = this.scroller();
+    const els = this.itemEls();
+    if (!el || !els.length || !this.pager()) {
+      this.anchor = null;
+      return;
+    }
+    const top = el.getBoundingClientRect().top;
+    let lo = 0;
+    let hi = els.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (els[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
+      else hi = mid;
+    }
+    const r = els[lo].getBoundingClientRect();
+    // The viewport is in a spacer, not on an item: nothing to hold in place.
+    if (r.bottom <= top || r.top > top + el.clientHeight) {
+      this.anchor = null;
+      return;
+    }
+    this.anchor = { key: els[lo].dataset['key'] ?? '', offset: r.top - top };
+  }
+
+  /** Moves the scroll position so the anchored item is where it was before the window moved. */
+  private restoreAnchor(): void {
+    const el = this.scroller();
+    const a = this.anchor;
+    if (!el || !a) return;
+    const target = this.itemEls().find((e) => e.dataset['key'] === a.key);
+    if (!target) return;
+    const offset = target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    if (Math.abs(offset - a.offset) >= 0.5) this.setScrollTop(anchoredScrollTop(el.scrollTop, a.offset, offset));
+  }
+
+  private setScrollTop(top: number): void {
+    const el = this.scroller();
+    if (!el || el.scrollTop === top) return;
+    this.programmatic = true;
+    el.scrollTop = top;
   }
 
   private scrollToBottom(): void {
     const el = this.scroller();
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) this.setScrollTop(el.scrollHeight);
   }
 
   toggleThought(key: string): void {
