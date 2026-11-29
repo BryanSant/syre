@@ -246,8 +246,12 @@ func TestHeatHistoryHourlyTier(t *testing.T) {
 	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", HostGroup: "g", OS: "linux", Arch: "amd64", Status: "online", LastSeenAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Date(2026, 6, 1, 12, 30, 0, 0, time.UTC)
-	old := now.Truncate(time.Hour).Add(-20 * time.Hour) // 16:00 the day before
+	// The hub's own vitalsLoop rolls up and prunes against the real clock, at start and
+	// at the top of each hour (SYR-ADP7T): a fixed date months back had its rows pruned
+	// by a pass that landed mid-test. Near the real clock, that pass does what this
+	// test's roll-ups do (they are idempotent), whenever it runs.
+	now := time.Now().UTC().Truncate(time.Hour).Add(30 * time.Minute)
+	old := now.Truncate(time.Hour).Add(-20 * time.Hour) // twenty hours back
 	// Twenty hours ago: written raw, rolled up, then pruned from the raw tier.
 	var batch []store.VitalsSample
 	for i := range 240 {
@@ -263,11 +267,14 @@ func TestHeatHistoryHourlyTier(t *testing.T) {
 	if _, err := th.st.RollupVitals(ctx, now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := th.st.RollupVitals(ctx, now); err != nil { // prunes the 16:00 raw rows
+	if _, err := th.st.RollupVitals(ctx, now); err != nil { // prunes the old hour's raw rows
 		t.Fatal(err)
 	}
+	// What vitalsLoop does at the top of an hour, against the real clock: it must not
+	// disturb the history this test reads.
+	th.h.rollupVitals(ctx, time.Now())
 	if raw, _ := th.st.ListVitals(ctx, old, old.Add(time.Hour)); len(raw) != 0 {
-		t.Fatalf("raw rows for 16:00 still there: %d", len(raw))
+		t.Fatalf("raw rows for the old hour still there: %d", len(raw))
 	}
 	res, err := th.h.HeatHistory(ctx, "24h", 48, now)
 	if err != nil {
@@ -279,7 +286,7 @@ func TestHeatHistoryHourlyTier(t *testing.T) {
 	s := res.Workers[0].Samples
 	at := func(t0 time.Time) *HeatPoint { return s[int(t0.Sub(res.Start)/time.Hour)] }
 	if p := at(old); p == nil || p.Score != 0.3 || p.Max != 0.9 || p.Cause != "gpu" {
-		t.Fatalf("16:00 point %+v", p)
+		t.Fatalf("old hour point %+v", p)
 	}
 	if p := at(recent); p == nil || p.Score != 0.5 || p.Max != 0.6 || p.Cause != "mem" {
 		t.Fatalf("recent point %+v", p)
