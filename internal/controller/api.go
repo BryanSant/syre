@@ -1396,6 +1396,12 @@ func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		OriginPatterns: s.originPatterns,
+		// Browsers offer permessage-deflate; take it, but compress each message on its own
+		// (SYR-3PQ3G). This socket mixes text an attacker can influence (repo content,
+		// terminal output) with what the user typed, so no compression context spans
+		// messages: a BREACH-style size probe can't build on earlier messages. Secrets
+		// (device tokens, the recovery key) never travel over it.
+		CompressionMode: websocket.CompressionNoContextTakeover,
 	})
 	if err != nil {
 		s.logger.Warn("accept client ws failed", "err", err)

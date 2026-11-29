@@ -1,23 +1,32 @@
 package controller
 
 import (
+	"bytes"
 	"embed"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
+	"sync"
+
+	"github.com/klauspost/compress/gzip"
 )
 
 //go:embed all:webdist
 var embeddedWebFS embed.FS
 
 // SPAHandler serves the embedded Angular PWA static assets with index.html SPA fallback.
+// Text assets go out gzip-compressed to browsers that accept it (SYR-3PQ3G): the PWA is
+// often used from a phone over cellular or Tailscale, and the JS bundles shrink 3-4x.
 func SPAHandler() http.Handler {
 	sub, err := fs.Sub(embeddedWebFS, "webdist")
 	if err != nil {
 		return http.NotFoundHandler()
 	}
 	fileServer := http.FileServer(http.FS(sub))
+	gz := &gzipCache{fsys: sub}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
@@ -29,12 +38,18 @@ func SPAHandler() http.Handler {
 			stat, statErr := f.Stat()
 			_ = f.Close()
 			if statErr == nil && !stat.IsDir() {
+				if gz.serve(w, r, cleanPath) {
+					return
+				}
 				fileServer.ServeHTTP(w, r)
 				return
 			}
 		}
 
 		// Fallback to index.html for Angular client-side routes.
+		if gz.serve(w, r, "index.html") {
+			return
+		}
 		indexBytes, err := fs.ReadFile(sub, "index.html")
 		if err != nil {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -46,4 +61,101 @@ func SPAHandler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(indexBytes)
 	})
+}
+
+// gzipMinSize is the smallest asset worth compressing.
+const gzipMinSize = 1024
+
+// compressibleExt are the asset types that compress well (images and fonts don't).
+var compressibleExt = map[string]bool{
+	".js": true, ".mjs": true, ".css": true, ".html": true, ".json": true, ".webmanifest": true,
+	".svg": true, ".txt": true, ".map": true, ".xml": true,
+}
+
+// gzipCache compresses each embedded text asset once, on first request, and keeps the
+// result: the embedded files never change while the hub runs.
+type gzipCache struct {
+	fsys fs.FS
+	mu   sync.Mutex
+	m    map[string][]byte // name -> gzip bytes (nil: not worth compressing)
+}
+
+// serve writes the gzip variant of name when the request accepts it; false means the
+// caller serves the plain file (a range request, no gzip in Accept-Encoding, an asset
+// that isn't text or is too small).
+func (c *gzipCache) serve(w http.ResponseWriter, r *http.Request, name string) bool {
+	ext := path.Ext(name)
+	if !compressibleExt[ext] {
+		return false
+	}
+	// Whatever is served, a cache must key it by Accept-Encoding.
+	w.Header().Add("Vary", "Accept-Encoding")
+	if r.Header.Get("Range") != "" || !acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		return false
+	}
+	body := c.get(name)
+	if body == nil {
+		return false
+	}
+	ctype := mime.TypeByExtension(ext)
+	if ext == ".webmanifest" {
+		ctype = "application/manifest+json"
+	}
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	h := w.Header()
+	h.Set("Content-Type", ctype)
+	h.Set("Content-Encoding", "gzip")
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
+	return true
+}
+
+func (c *gzipCache) get(name string) []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if body, ok := c.m[name]; ok {
+		return body
+	}
+	if c.m == nil {
+		c.m = map[string][]byte{}
+	}
+	raw, err := fs.ReadFile(c.fsys, name)
+	if err != nil || len(raw) < gzipMinSize {
+		c.m[name] = nil
+		return nil
+	}
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	_, _ = zw.Write(raw)
+	_ = zw.Close()
+	if buf.Len() >= len(raw) {
+		c.m[name] = nil
+		return nil
+	}
+	c.m[name] = buf.Bytes()
+	return c.m[name]
+}
+
+// acceptsGzip reports whether an Accept-Encoding header allows gzip (q=0 refuses it).
+func acceptsGzip(h string) bool {
+	for _, part := range strings.Split(h, ",") {
+		enc, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		enc = strings.ToLower(strings.TrimSpace(enc))
+		if enc != "gzip" && enc != "*" {
+			continue
+		}
+		q := strings.TrimSpace(params)
+		if v, ok := strings.CutPrefix(q, "q="); ok {
+			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f == 0 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
