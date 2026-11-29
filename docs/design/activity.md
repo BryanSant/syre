@@ -28,6 +28,7 @@ and what runs beside the main loop (see [Shells and sub-agents](#shells-and-sub-
 | `shells_busy` | how many of them run a command |
 | `shell_list` | up to 12 of them: `pid`, `command` (cleaned), `summary` (hub, nowline), `started_at`, `busy`, `since` (busy last changed), `dangling` |
 | `subagents` | running sub-agents: `id` (the parent's tool call id), `title`, `state` (thinking / working / speaking / asking), `label`, `since` |
+| `jobs` | shells and sub-agents as one list (SYR-G96YR), at most 16: `id` (the tool call, else `pid:<pid>:<start ms>`), `kind` (shell / agent), `title`, `command`, `summary` (hub), `state` (running / idle / done / failed / killed, or a sub-agent state), `label`, `started_at`, `since`, `ended_at`, `exit_code`, `agent_task_id`, `agent_type`, `background`, `pid` + `proc_started_at`, `dangling`, `has_output`, `source` (agent / process / both) |
 | `waiting` | the parent only waits on its sub-agents (every running tool call starts one) |
 
 `state` stays the parent loop's state, with one exception: a sub-agent waiting for the user
@@ -175,6 +176,34 @@ TerminateProcess). `POST …/shells/ask` asks the agent instead: typed into a ru
 task (steer), sent as a follow-up message to an idle chat, queued for a chat mid-turn and
 sent when its turn ends; a finished task or a suspended session can't be asked (409). Both
 are audited (`session.shell_kill`, `session.shell_ask`) and recorded in the fleet timeline.
+
+### Background jobs (SYR-G96YR, SYR-MVBMN)
+
+`jobs` merges what the agent reports with the process tree, so every agent gets the same
+rows (the chat dock above the composer reads it). syred matches a reported shell job to
+the process running its command (`activity.MergeJobs`: same command line, or the
+tracker's capped command a prefix of it, started no earlier than the call); a shell no
+job claims is a job of its own (`source: process`); finished jobs stay ~15 s with their
+result, then leave.
+
+- **Managed sessions:** the publisher builds `jobs` from `shell_list` and `subagents`.
+- **Observed claude sessions:** the transcript parser emits `job` events
+  (`observe.ClaudeEvents`): a Bash call with `run_in_background` or an Agent/Task call
+  starts one; the call's `toolUseResult` adds claude's id (`backgroundTaskId`, `agentId`)
+  and the result text the output file; a `<task-notification>` ends it (status and exit
+  code; "waiting on its own background work" doesn't), as does `TaskStop`. A foreground
+  Bash call moved to the background mid-run becomes a job when its result names an output
+  file. The observed session's agent process is a shell-tracker root (key `ext:<session
+  id>`), so its shells count too; sub-agents' state comes from their own transcripts
+  (`<session>/subagents/agent-<id>.jsonl`, `.meta.json` for type and `finished`). syred
+  sends shells and jobs apart from the status (`worker.external_session.jobs`); the hub
+  keeps them on the task's activity across status reports (sources hub, passive, hook
+  keep the known detail). Kill names the session by `external_id`.
+- **Detail on expand:** `GET /api/tasks/{id}/jobs/{job}` asks the worker
+  (`session.job.detail`): a shell's last 16 KB of output (redacted, escapes stripped; only
+  a file named like claude's own `…/claude-*/…/tasks/<task id>.output`), or a sub-agent's
+  prompt, type and latest 200 steps. Observed sessions only; the dock re-reads it every
+  3 s while the job runs.
 
 ### Rate limiting
 

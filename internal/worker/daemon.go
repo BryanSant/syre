@@ -948,6 +948,19 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			}
 			d.sendJSONWithID(protocol.MsgObservedTranscript, reqID, res)
 		}()
+	case protocol.MsgJobDetail:
+		req, err := protocol.DecodePayload[protocol.JobDetailRequest](env)
+		if err != nil {
+			return
+		}
+		reqID := env.ID
+		go func() {
+			res := protocol.JobDetail{JobID: req.JobID, Reason: "this machine doesn't read observed sessions"}
+			if obs := d.observed(); obs != nil {
+				res = obs.JobDetail(context.Background(), req)
+			}
+			d.sendJSONWithID(protocol.MsgJobDetail, reqID, res)
+		}()
 	case protocol.MsgProcessKill:
 		p, err := protocol.DecodePayload[protocol.ProcessKillPayload](env)
 		if err != nil {

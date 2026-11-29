@@ -1,0 +1,178 @@
+package worker
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/activity"
+	"github.com/BryanSant/syre/internal/worker/observe"
+)
+
+// jobsFixture is an observed claude session with its transcript folder, live.
+type jobsFixture struct {
+	o    *observedSessions
+	s    observe.Session
+	dir  string
+	now  time.Time
+	sent []protocol.ExternalSessionJobs
+}
+
+func newJobsFixture(t *testing.T) *jobsFixture {
+	t.Helper()
+	dir := t.TempDir()
+	f := &jobsFixture{dir: dir, now: time.Date(2026, 11, 29, 16, 0, 0, 0, time.UTC)}
+	f.s = observe.Session{Agent: "claude", ID: "sess1", Path: filepath.Join(dir, "sess1.jsonl"), Status: protocol.ChatStatusWorking}
+	f.o = &observedSessions{now: func() time.Time { return f.now }, st: map[string]*observedState{}}
+	f.o.st[f.s.Key()] = &observedState{p: protocol.ExternalSessionPayload{ExternalID: "sess1"}, live: true}
+	return f
+}
+
+func (f *jobsFixture) events(lines ...string) {
+	evs := observe.ClaudeEvents(f.s.ID, []byte(strings.Join(lines, "\n")+"\n"))
+	f.o.mu.Lock()
+	f.o.applyJobEvents(f.s, evs)
+	f.o.mu.Unlock()
+}
+
+func (f *jobsFixture) tick() []protocol.BackgroundJob {
+	f.sent = nil
+	f.o.tickJobs(func(m protocol.ExternalSessionJobs) { f.sent = append(f.sent, m) })
+	if len(f.sent) == 0 {
+		return nil
+	}
+	return f.sent[len(f.sent)-1].Jobs
+}
+
+func jobLines(jobs []protocol.BackgroundJob) string {
+	var out []string
+	for _, j := range jobs {
+		s := j.ID + " " + j.Kind + " " + j.State
+		if j.Label != "" {
+			s += " (" + j.Label + ")"
+		}
+		if j.PID > 0 {
+			s += " pid"
+		}
+		if j.ExitCode != nil {
+			s += " exit"
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, "\n")
+}
+
+const (
+	bgBash   = `{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tb","name":"Bash","input":{"command":"go test ./...","run_in_background":true}}]},"timestamp":"2026-11-29T16:00:00Z"}`
+	bgResult = `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tb","content":"Command running in background with ID: b1. Output is being written to: OUT. You will be notified."}]},"toolUseResult":{"backgroundTaskId":"b1"},"timestamp":"2026-11-29T16:00:01Z"}`
+	bgAgent  = `{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"ta","name":"Agent","input":{"description":"Survey code","prompt":"look around","run_in_background":true}}]},"timestamp":"2026-11-29T16:00:02Z"}`
+	agentRes = `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ta","content":"Async agent launched successfully."}]},"toolUseResult":{"isAsync":true,"agentId":"a7"},"timestamp":"2026-11-29T16:00:03Z"}`
+)
+
+func notification(task, tool, status, summary string) string {
+	return `{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>` + task +
+		`</task-id>\n<tool-use-id>` + tool + `</tool-use-id>\n<status>` + status + `</status>\n<summary>` + summary +
+		`</summary>\n</task-notification>"},"timestamp":"2026-11-29T16:00:30Z"}`
+}
+
+func TestObservedJobsLifecycle(t *testing.T) {
+	f := newJobsFixture(t)
+	out := filepath.Join(f.dir, "claude-501", "proj", "sess1", "tasks", "b1.output")
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, []byte("\x1b[32mok\x1b[0m  pkg/a\nFAIL pkg/b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The sub-agent's own transcript and meta, beside the session's.
+	sub := filepath.Join(f.dir, "sess1", "subagents")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	subLines := strings.Join([]string{
+		`{"type":"user","isSidechain":true,"message":{"role":"user","content":"look around"},"timestamp":"2026-11-29T16:00:02Z"}`,
+		`{"type":"assistant","isSidechain":true,"message":{"id":"s1","content":[{"type":"tool_use","id":"g1","name":"Grep","input":{"pattern":"SetShells"}}]},"timestamp":"2026-11-29T16:00:04Z"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(sub, "agent-a7.jsonl"), []byte(subLines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "agent-a7.meta.json"), []byte(`{"agentType":"Explore","toolUseId":"ta"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	f.events(bgBash, strings.Replace(bgResult, "OUT", out, 1), bgAgent, agentRes)
+	f.o.setShells("sess1", activity.Shells{Count: 2, Busy: 1, List: []protocol.ShellInfo{
+		{PID: 41, Command: "go test ./...", StartedAt: f.now.Add(200 * time.Millisecond), Busy: true},
+		{PID: 42, Command: "npx ng serve", StartedAt: f.now.Add(-time.Hour)},
+	}})
+	f.now = f.now.Add(5 * time.Second)
+	got := jobLines(f.tick())
+	want := "tb shell running pid\nta agent working (Search: SetShells)\npid:42:" +
+		itoa64(f.now.Add(-5*time.Second-time.Hour).UnixMilli()) + " shell idle pid"
+	if got != want {
+		t.Fatalf("jobs:\n%s\nwant:\n%s", got, want)
+	}
+	if f.sent[0].Shells != 2 || len(f.sent[0].ShellList) != 2 {
+		t.Fatalf("shells not reported: %+v", f.sent[0])
+	}
+	if f.tick() != nil {
+		t.Fatal("nothing changed, but a report was sent again")
+	}
+
+	// Detail: the shell's output (escapes gone), the sub-agent's prompt and steps.
+	d := f.o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "tb"})
+	if !d.Available || d.Output != "ok  pkg/a\nFAIL pkg/b\n" {
+		t.Fatalf("shell detail: %+v", d)
+	}
+	d = f.o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "ta"})
+	if !d.Available || d.Prompt != "look around" || d.AgentType != "Explore" || len(d.Events) != 1 || d.Events[0].ToolCall.Name != "Grep" {
+		t.Fatalf("agent detail: %+v", d)
+	}
+
+	// The shell fails and the agent finishes; both linger, then leave.
+	f.events(notification("b1", "tb", "failed", `Background command \"go test\" failed with exit code 1`),
+		notification("a7", "ta", "completed", `Agent \"Survey code\" finished`))
+	f.o.setShells("sess1", activity.Shells{Count: 1, List: []protocol.ShellInfo{{PID: 42, Command: "npx ng serve", StartedAt: f.now.Add(-5*time.Second - time.Hour)}}})
+	got = jobLines(f.tick())
+	if !strings.HasPrefix(got, "tb shell failed exit\nta agent done\n") {
+		t.Fatalf("after the notifications:\n%s", got)
+	}
+	f.now = f.now.Add(jobLinger)
+	if got := jobLines(f.tick()); strings.Contains(got, "tb ") || strings.Contains(got, "ta ") {
+		t.Fatalf("finished jobs still reported after lingering:\n%s", got)
+	}
+}
+
+func TestObservedJobsEndWithTheSession(t *testing.T) {
+	f := newJobsFixture(t)
+	f.events(bgAgent)
+	if got := jobLines(f.tick()); got != "ta agent running" {
+		t.Fatalf("jobs: %s", got)
+	}
+	delete(f.o.st, f.s.Key()) // the session ended
+	if got := jobLines(f.tick()); got != "ta agent killed" {
+		t.Fatalf("after the session ended: %q", got)
+	}
+}
+
+func TestObservedJobDetailRefusesOtherFiles(t *testing.T) {
+	f := newJobsFixture(t)
+	secret := filepath.Join(f.dir, "secret.txt")
+	if err := os.WriteFile(secret, []byte("token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.events(bgBash, strings.Replace(bgResult, "OUT", filepath.Join(f.dir, "tasks", "b1.output"), 1))
+	f.o.mu.Lock()
+	f.o.jobs["sess1"].jobs["tb"].outputFile = secret // what a forged record could name
+	f.o.mu.Unlock()
+	if d := f.o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "tb"}); d.Available || d.Output != "" {
+		t.Fatalf("read a file that isn't a claude output file: %+v", d)
+	}
+}
+
+func itoa64(n int64) string { return strconv.FormatInt(n, 10) }

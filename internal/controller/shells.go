@@ -106,6 +106,12 @@ func (h *Hub) killShells(ctx context.Context, taskID, chatID string, idents []pr
 		return ShellActionResult{}, fmt.Errorf("%s is not connected", h.workerLabel(ctx, workerID))
 	}
 	msg := protocol.SessionShellKill{TaskID: a.TaskID, ChatID: a.ChatID}
+	if a.TaskID != "" {
+		// An observed session's shells are tracked under its agent's own session id.
+		if t, err := h.store.GetTask(ctx, a.TaskID); err == nil && t.Origin == protocol.TaskOriginExternal {
+			msg.ExternalID = t.ExternalID
+		}
+	}
 	n := a.Shells
 	if len(idents) > 0 {
 		n = len(list)

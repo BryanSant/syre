@@ -108,6 +108,11 @@ type Shells struct {
 
 func (s Shells) apply(a *protocol.SessionActivity) {
 	a.Shells, a.ShellsBusy, a.ShellList = s.Count, s.Busy, s.List
+	// The same shells and sub-agents as one job list (the dock reads it).
+	a.Jobs = MergeJobs(nil, a.ShellList, a.Subagents)
+	if len(a.Jobs) == 0 {
+		a.Jobs = nil
+	}
 }
 
 // SetShells records the shells of session key (from the process poller) and publishes

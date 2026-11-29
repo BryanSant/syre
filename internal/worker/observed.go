@@ -58,6 +58,8 @@ type observedSessions struct {
 	ended   map[string]time.Time
 	known   map[string]observe.Session // by session id, for transcripts
 	watches map[string]*transcriptWatch
+	// jobs are observed sessions' background shells and sub-agents, by session id.
+	jobs map[string]*sessionJobs
 }
 
 type observedState struct {
@@ -311,6 +313,7 @@ func (o *observedSessions) handle(u observe.Update) {
 	}
 	st.live = s.Live()
 	st.pid = s.PID
+	o.applyJobEvents(s, u.Events)
 	st.lastWrite = s.ModTime
 	switch {
 	case s.Status != "":

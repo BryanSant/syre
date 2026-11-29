@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionActivity, ShellInfo, SubagentActivity } from '../../../core/models/activity.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import { BackgroundJobsComponent } from './background-jobs.component';
-import { JOB_LINGER_MS, elapsedText, jobRows, jobsSummary, mergeJobs, visibleJobs } from './background-jobs-logic';
+import { BackgroundJob } from '../../../core/models/activity.models';
+import { JOB_LINGER_MS, elapsedText, endedWord, jobRows, jobSteps, jobsSummary, mergeJobs, procOf, visibleJobs } from './background-jobs-logic';
 
 const NOW = Date.parse('2026-11-29T16:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -80,6 +81,68 @@ describe('background jobs logic', () => {
   });
 });
 
+const job = (id: string, o: Partial<BackgroundJob> = {}): BackgroundJob => ({
+  id,
+  kind: 'shell',
+  state: 'running',
+  started_at: iso(NOW - 60_000),
+  since: iso(NOW - 60_000),
+  ...o,
+});
+
+describe('background jobs from activity.jobs', () => {
+  it('prefers the reported jobs, in their order, with readable titles and results', () => {
+    const rows = jobRows(
+      activity({
+        shell_list: [shell(99)],
+        jobs: [
+          job('tb', { command: 'go test ./...', summary: 'running Go tests', pid: 41, proc_started_at: iso(NOW - 59_000) }),
+          job('ta', { kind: 'agent', title: 'Survey code', state: 'working', label: 'Search: SetShells' }),
+          job('tf', { command: 'make e2e', state: 'failed', exit_code: 2, ended_at: iso(NOW - 1000) }),
+          job('pid:42:1', { command: 'npx ng serve', state: 'idle', source: 'process' }),
+        ],
+      }),
+      NOW,
+    );
+    expect(rows.map((r) => [r.key, r.title, r.line, r.state, r.word])).toEqual([
+      ['job:tb', 'running Go tests', 'go test ./...', 'busy', 'running'],
+      ['job:ta', 'Survey code', 'Search: SetShells', 'working', 'working'],
+      ['job:tf', 'make e2e', '', 'ended', 'failed (exit 2)'],
+      ['job:pid:42:1', 'npx ng serve', '', 'idle', 'idle'],
+    ]);
+    expect(rows[2].failed).toBe(true);
+    expect(procOf(rows[0])).toEqual({ pid: 41, startedAt: iso(NOW - 59_000), command: 'go test ./...' });
+    expect(procOf(rows[1])).toBeNull();
+  });
+
+  it('words a finished job by its kind and exit code', () => {
+    expect(endedWord({ kind: 'shell', state: 'done', exit_code: 0 })).toBe('exited 0');
+    expect(endedWord({ kind: 'shell', state: 'failed' })).toBe('failed');
+    expect(endedWord({ kind: 'agent', state: 'done' })).toBe('finished');
+    expect(endedWord({ kind: 'agent', state: 'killed' })).toBe('stopped');
+  });
+
+  it('lets a job that arrives finished linger from when it finished', () => {
+    const rows = jobRows(activity({ jobs: [job('tb', { state: 'done', exit_code: 0, ended_at: iso(NOW - 2000) })] }), NOW);
+    expect(mergeJobs([], rows, NOW)).toHaveLength(1);
+    expect(mergeJobs([], rows, NOW - 2000 + JOB_LINGER_MS)).toHaveLength(0);
+  });
+
+  it('lists a sub-agent’s latest steps with their state', () => {
+    const ev = (seq: number, o: object) => ({ chat_id: '', seq, at: iso(NOW), ...o }) as never;
+    const { steps, hidden } = jobSteps(
+      [
+        ev(1, { kind: 'tool_call', tool_call: { id: 'g1', name: 'Grep', title: 'Search: SetShells', status: 'completed' } }),
+        ev(2, { kind: 'message', text: 'Found it.\nDetails follow.' }),
+        ev(3, { kind: 'tool_call', tool_call: { id: 'r1', name: 'Read', title: 'Read publisher.go', status: 'running' } }),
+      ],
+      2,
+    );
+    expect(hidden).toBe(true);
+    expect(steps.map((x) => `${x.mark} ${x.text}`)).toEqual(['¶ Found it.', '› Read publisher.go']);
+  });
+});
+
 describe('BackgroundJobsComponent', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -133,6 +196,24 @@ describe('BackgroundJobsComponent', () => {
     el.querySelector<HTMLButtonElement>('[data-testid="background-job-kill"]')!.click();
     await fixture.whenStable();
     expect(shellAction).toHaveBeenCalledWith('chat', 'c1', 'kill', [{ pid: 7, started_at: iso(NOW - 7000) }]);
+  });
+
+  it('reads an expanded job’s output on its machine in a session started outside Syre', async () => {
+    const jobDetail = vi.fn().mockResolvedValue({ job_id: 'tb', available: true, output: 'ok pkg/a\nFAIL pkg/b\n' });
+    TestBed.configureTestingModule({ imports: [BackgroundJobsComponent], providers: [{ provide: ApiClientService, useValue: { jobDetail } }] });
+    const fixture = TestBed.createComponent(BackgroundJobsComponent);
+    fixture.componentRef.setInput('activity', activity({ chat_id: undefined, task_id: 't1', jobs: [job('tb', { command: 'go test ./...', has_output: true })] }));
+    fixture.componentRef.setInput('sessionKind', 'task');
+    fixture.componentRef.setInput('sessionId', 't1');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    el.querySelector<HTMLButtonElement>('[data-testid="background-job"] button')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(jobDetail).toHaveBeenCalledWith('t1', 'tb');
+    expect(el.querySelector('[data-testid="background-job-output"]')?.textContent).toContain('FAIL pkg/b');
+    fixture.destroy();
   });
 
   it('marks a job that leaves the activity as finished instead of dropping it at once', () => {

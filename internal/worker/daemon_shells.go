@@ -2,6 +2,8 @@ package worker
 
 import (
 	"context"
+	"maps"
+	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -49,10 +51,32 @@ func (d *Daemon) shellRoots() map[string]int {
 }
 
 func (d *Daemon) pollShells() {
-	for key, s := range d.shells.Tick(d.shellRoots()) {
+	roots := d.shellRoots()
+	obs := d.observed()
+	if obs != nil {
+		maps.Copy(roots, obs.shellRoots())
+	}
+	for key, s := range d.shells.Tick(roots) {
+		if id, ok := strings.CutPrefix(key, protocol.ExternalShellKey("")); ok {
+			if obs != nil {
+				obs.setShells(id, s)
+			}
+			continue
+		}
 		d.activity.SetShells(key, s)
 	}
+	if obs != nil {
+		obs.tickJobs(func(m protocol.ExternalSessionJobs) { d.sendJSON(protocol.MsgExternalSessionJobs, m) })
+	}
 	d.pollTerminals(terminalSnapshot)
+}
+
+// observed is the daemon's reader of agents' own session stores, nil when off.
+func (d *Daemon) observed() *observedSessions {
+	if d.discovery == nil {
+		return nil
+	}
+	return d.discovery.observed
 }
 
 // terminalSnapshot reads the process table for terminals without shell integration

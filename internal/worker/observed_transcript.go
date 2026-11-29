@@ -67,6 +67,9 @@ func (o *observedSessions) readFrom(ctx context.Context, s observe.Session, offs
 			return out, offset, seq, turn, err
 		}
 		for _, ev := range evs {
+			if ev.Kind == protocol.EventJob {
+				continue // live activity (the jobs dock), not transcript
+			}
 			seq++
 			if ev.Kind == protocol.EventUserMessage {
 				turn = ev.MessageID

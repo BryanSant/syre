@@ -453,6 +453,8 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onWorkerQuotas(ctx, wc, env)
 	case protocol.MsgExternalSession:
 		h.onExternalSession(ctx, wc, env)
+	case protocol.MsgExternalSessionJobs:
+		h.onExternalSessionJobs(ctx, wc, env)
 	case protocol.MsgTaskStatus:
 		h.onTaskStatus(ctx, wc, env)
 	case protocol.MsgTaskEvent:

@@ -1,18 +1,20 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { SessionActivity } from '../../../core/models/activity.models';
+import { JobDetail, SessionActivity } from '../../../core/models/activity.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import { askAvailability } from '../../../modes/fleet/fleet-logic';
 import { IconComponent } from '../../../shared/icon.component';
 import { spinnerStateOf } from '../../../shared/spinner-logic';
 import { TooltipDirective } from '../../../shared/tooltip.directive';
-import { JobRow, elapsedText, jobRows, jobsSummary, mergeJobs, visibleJobs } from './background-jobs-logic';
+import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, jobRows, jobSteps, jobsSummary, mergeJobs, procOf, visibleJobs } from './background-jobs-logic';
 
 /**
  * The background-jobs dock (SYR-SWDVX): the shells and sub-agents a session runs beside
  * its main loop, as rows just above the composer. A row shows what it is, a moving
  * indicator while it runs, its state in words and how long it has run; it expands to the
- * details and, for a shell, Ask to stop and Kill. A finished job shows so for a few
- * seconds, then leaves. Nothing renders while nothing runs.
+ * details and, for a shell, Ask to stop and Kill. In a session started outside Syre an
+ * expanded job also shows what its machine can read (SYR-MVBMN): a shell's output so far,
+ * a sub-agent's prompt and steps, refreshed while it runs. A finished job shows its result
+ * for a few seconds, then leaves. Nothing renders while nothing runs.
  */
 @Component({
   selector: 'sy-background-jobs',
@@ -25,11 +27,11 @@ import { JobRow, elapsedText, jobRows, jobsSummary, mergeJobs, visibleJobs } fro
       <section class="sy-jobs" [attr.aria-label]="'Running in the background: ' + summary()" data-testid="background-jobs">
         <ul class="m-0 p-0 list-none">
           @for (r of view().shown; track r.key) {
-            <li class="sy-job" [attr.data-kind]="r.kind" [attr.data-state]="r.state" data-testid="background-job" [attr.data-key]="r.key">
+            <li class="sy-job" [attr.data-kind]="r.kind" [attr.data-state]="r.state" [attr.data-failed]="r.failed ? 'true' : null" data-testid="background-job" [attr.data-key]="r.key">
               <button type="button" class="sy-job-head" [attr.aria-expanded]="open() === r.key" [attr.aria-controls]="detailId(r)" (click)="toggle(r.key)">
-                <span class="sy-job-ind" [attr.data-state]="r.state" aria-hidden="true">
+                <span class="sy-job-ind" [attr.data-state]="r.state" [attr.data-failed]="r.failed ? 'true' : null" aria-hidden="true">
                   @if (r.state === 'ended') {
-                    <app-icon name="check" [size]="9" />
+                    <app-icon [name]="r.failed ? 'x' : 'check'" [size]="9" />
                   }
                 </span>
                 <app-icon class="sy-job-icon" [name]="r.kind === 'shell' ? 'shell' : 'sparkle'" [size]="12" />
@@ -44,7 +46,76 @@ import { JobRow, elapsedText, jobRows, jobsSummary, mergeJobs, visibleJobs } fro
               </button>
               @if (open() === r.key) {
                 <div class="sy-job-detail" [id]="detailId(r)" data-testid="background-job-detail">
-                  @if (r.shell; as sh) {
+                  @if (r.job; as j) {
+                    @if (j.kind === 'shell' && j.command) {
+                      <pre class="sy-job-cmd">{{ j.command }}</pre>
+                    }
+                    <dl class="sy-job-facts">
+                      @if (j.kind === 'shell' && j.summary && j.summary !== j.command && j.summary !== r.title) {
+                        <dt>Doing</dt>
+                        <dd>{{ j.summary }}</dd>
+                      }
+                      @if (j.kind === 'agent' && j.label) {
+                        <dt>Doing</dt>
+                        <dd class="sy-job-mono">{{ j.label }}</dd>
+                      }
+                      @if (j.agent_type) {
+                        <dt>Type</dt>
+                        <dd>{{ j.agent_type }}</dd>
+                      }
+                      <dt>State</dt>
+                      <dd>{{ r.word }}{{ r.state !== 'ended' ? ' for ' + since(j.since) : '' }}</dd>
+                      <dt>Started</dt>
+                      <dd>{{ clockTime(r.startedAt) }} ({{ age(r) }} ago)</dd>
+                      @if (j.pid) {
+                        <dt>Process</dt>
+                        <dd>pid {{ j.pid }}{{ j.dangling ? ', still running after the session ended' : '' }}</dd>
+                      }
+                    </dl>
+                    @if (canRead(r)) {
+                      @if (details()[r.key]; as d) {
+                        @if (d.data; as dd) {
+                          @if (!dd.available) {
+                            <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" data-testid="background-job-unavailable">{{ dd.reason }}</p>
+                          } @else if (j.kind === 'shell') {
+                            <div class="sy-job-sub">Output{{ dd.output_truncated ? ' (latest part)' : '' }}</div>
+                            <div class="sy-job-out" tabindex="0" [attr.aria-label]="'Output of ' + r.title"><pre data-testid="background-job-output">{{ dd.output || 'Nothing yet.' }}</pre></div>
+                          } @else {
+                            @if (dd.prompt) {
+                              <details class="sy-job-prompt">
+                                <summary>Prompt</summary>
+                                <pre>{{ dd.prompt }}</pre>
+                              </details>
+                            }
+                            @if (stepsOf(dd); as st) {
+                              <div class="sy-job-sub">Steps{{ st.hidden ? ' (latest ' + st.steps.length + ')' : '' }}</div>
+                              <ol class="sy-job-steps" data-testid="background-job-steps">
+                                @for (x of st.steps; track x.key) {
+                                  <li [attr.data-status]="x.status">
+                                    <span class="sy-job-step-mark" aria-hidden="true">{{ x.mark }}</span>
+                                    <span class="sy-sr-only">{{ x.words }}:</span>
+                                    <span class="sy-job-step-text" [class.sy-job-mono]="x.tool">{{ x.text }}</span>
+                                  </li>
+                                } @empty {
+                                  <li class="text-[var(--sy-text-muted)]">No steps yet.</li>
+                                }
+                              </ol>
+                            }
+                          }
+                        } @else if (d.error) {
+                          <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">{{ d.error }}</p>
+                        } @else {
+                          <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" role="status">Reading it on its machine…</p>
+                        }
+                      }
+                    }
+                    @if (j.kind === 'shell' && j.pid && r.state !== 'ended' && sessionId()) {
+                      <div class="flex flex-wrap gap-1.5">
+                        <button type="button" class="sy-btn sy-btn-sm" data-testid="background-job-ask" [disabled]="!ask().ok || pending()" [syTooltip]="ask().why" (click)="askStop(r)">Ask to stop</button>
+                        <button type="button" class="sy-btn sy-btn-sm sy-job-kill" data-testid="background-job-kill" [disabled]="pending()" [syTooltip]="'Kill pid ' + j.pid + ' and everything it started'" (click)="kill(r)">Kill</button>
+                      </div>
+                    }
+                  } @else if (r.shell; as sh) {
                     <pre class="sy-job-cmd">{{ sh.command }}</pre>
                     <dl class="sy-job-facts">
                       @if (sh.summary && sh.summary !== sh.command) {
@@ -263,6 +334,79 @@ import { JobRow, elapsedText, jobRows, jobsSummary, mergeJobs, visibleJobs } fro
     .sy-job-kill {
       color: #f3a3a3;
     }
+    .sy-job-ind[data-failed='true'],
+    .sy-job[data-failed='true'] .sy-job-word {
+      border-color: var(--sy-red);
+      color: var(--sy-red);
+    }
+    .sy-job-sub {
+      margin-bottom: -4px;
+      color: var(--sy-text-muted);
+      font-size: calc(var(--sy-fs) * 11);
+    }
+    .sy-job-out {
+      display: flex;
+      flex-direction: column-reverse;
+      max-height: 16em;
+      overflow: auto;
+      border-radius: var(--sy-radius-sm);
+      background: var(--sy-surface-0);
+    }
+    .sy-job-out:focus-visible {
+      outline: 2px solid var(--sy-border-focus);
+    }
+    .sy-job-out pre,
+    .sy-job-prompt pre {
+      margin: 0;
+      padding: 6px 8px;
+      color: var(--sy-text-secondary);
+      font: calc(var(--sy-fs) * 11) / 1.45 'JetBrains Mono', ui-monospace, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .sy-job-prompt summary {
+      cursor: pointer;
+      color: var(--sy-text-secondary);
+    }
+    .sy-job-prompt pre {
+      max-height: 12em;
+      overflow: auto;
+      border-radius: var(--sy-radius-sm);
+      background: var(--sy-surface-0);
+    }
+    .sy-job-steps {
+      display: grid;
+      gap: 2px;
+      margin: 0;
+      padding: 0;
+      max-height: 14em;
+      overflow: auto;
+      list-style: none;
+    }
+    .sy-job-steps li {
+      display: flex;
+      gap: 6px;
+      min-width: 0;
+      color: var(--sy-text-secondary);
+    }
+    .sy-job-step-mark {
+      flex: none;
+      width: 12px;
+      text-align: center;
+      color: var(--sy-text-muted);
+    }
+    .sy-job-steps li[data-status='failed'] .sy-job-step-mark {
+      color: var(--sy-red);
+    }
+    .sy-job-steps li[data-status='running'] .sy-job-step-mark {
+      color: var(--sy-text);
+    }
+    .sy-job-step-text {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .sy-jobs-more {
       display: block;
       width: 100%;
@@ -325,6 +469,8 @@ export class BackgroundJobsComponent {
   readonly showAll = signal(false);
   readonly pending = signal(false);
   readonly note = signal<{ text: string; error: boolean } | null>(null);
+  /** Detail read on the job's machine, by row key. */
+  readonly details = signal<Record<string, { data?: JobDetail; error?: string }>>({});
 
   readonly view = computed(() => visibleJobs(this.rows(), this.showAll()));
   readonly summary = computed(() => jobsSummary(this.rows()));
@@ -345,6 +491,18 @@ export class BackgroundJobsComponent {
     effect((onCleanup) => {
       if (!this.ticking()) return;
       const t = setInterval(() => this.now.set(Date.now()), 1000);
+      onCleanup(() => clearInterval(t));
+    });
+    // An open job's detail: read now, and again every few seconds while it runs.
+    effect((onCleanup) => {
+      const key = this.open();
+      const row = untracked(this.rows).find((r) => r.key === key);
+      if (!key || !row || !this.canRead(row)) return;
+      void this.loadDetail(row);
+      const t = setInterval(() => {
+        const cur = this.rows().find((r) => r.key === key);
+        if (cur && cur.state !== 'ended') void this.loadDetail(cur);
+      }, JOB_DETAIL_REFRESH_MS);
       onCleanup(() => clearInterval(t));
     });
     // A row that left the dock can't stay open; a short list needs no "show fewer".
@@ -377,21 +535,44 @@ export class BackgroundJobsComponent {
     return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   }
 
+  /** The job's machine can show more of it (a session started outside Syre). */
+  canRead(r: JobRow): boolean {
+    return !!r.job?.has_output && this.sessionKind() === 'task' && !!this.sessionId();
+  }
+
+  private async loadDetail(r: JobRow): Promise<void> {
+    if (!r.job) return;
+    try {
+      const data = await this.api.jobDetail(this.sessionId(), r.job.id);
+      this.details.update((d) => ({ ...d, [r.key]: { data } }));
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      this.details.update((d) => (d[r.key]?.data ? d : { ...d, [r.key]: { error } }));
+    }
+  }
+
+  /** A sub-agent's latest steps for the list: its tool calls (with their state) and replies. */
+  stepsOf(d: JobDetail): { steps: JobStep[]; hidden: boolean } {
+    return jobSteps(d.events ?? [], JOB_STEPS_SHOWN, !!d.events_truncated);
+  }
+
   async askStop(r: JobRow): Promise<void> {
     const res = await this.act('ask', r);
     if (res) this.note.set({ text: res.delivery === 'after_turn' ? 'The agent will be asked to stop it when its turn ends.' : 'Asked the agent to stop it.', error: false });
   }
 
   async kill(r: JobRow): Promise<void> {
-    if (!r.shell || !window.confirm(`Kill “${r.shell.command}” (pid ${r.shell.pid}) and every process it started?`)) return;
+    const p = procOf(r);
+    if (!p || !window.confirm(`Kill “${p.command}” (pid ${p.pid}) and every process it started?`)) return;
     if (await this.act('kill', r)) this.note.set({ text: 'Killing it…', error: false });
   }
 
   private async act(action: 'ask' | 'kill', r: JobRow) {
-    if (!r.shell || !this.sessionId()) return null;
+    const p = procOf(r);
+    if (!p || !this.sessionId()) return null;
     this.pending.set(true);
     try {
-      return await this.api.shellAction(this.sessionKind(), this.sessionId(), action, [{ pid: r.shell.pid, started_at: r.shell.started_at }]);
+      return await this.api.shellAction(this.sessionKind(), this.sessionId(), action, [{ pid: p.pid, started_at: p.startedAt }]);
     } catch (e) {
       this.note.set({ text: e instanceof Error ? e.message : String(e), error: true });
       return null;

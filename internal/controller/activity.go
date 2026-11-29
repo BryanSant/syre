@@ -51,6 +51,12 @@ func (h *Hub) sessionActivity(key string) (protocol.SessionActivity, bool) {
 
 // setActivity records a and broadcasts it when it differs from what browsers show.
 func (h *Hub) setActivity(a protocol.SessionActivity) {
+	h.storeActivity(a, keepsDetail(a.Source))
+}
+
+// storeActivity is setActivity; keepDetail keeps the shells and jobs already known (a
+// carries none of its own).
+func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 	if a.State == "" || (a.ChatID == "" && a.TaskID == "") {
 		return
 	}
@@ -71,6 +77,9 @@ func (h *Hub) setActivity(a protocol.SessionActivity) {
 		}
 		a.ShellList = list
 	}
+	if len(a.Jobs) > 0 {
+		a.Jobs = summarizeJobs(a.Jobs, h.activityDir(a))
+	}
 	key := a.Key()
 	h.activity.mu.Lock()
 	if h.activity.entries == nil {
@@ -85,10 +94,10 @@ func (h *Hub) setActivity(a protocol.SessionActivity) {
 			h.activity.mu.Unlock()
 			return // an older report (a re-send after reconnect)
 		}
-		if a.Source == protocol.ActivitySourceHub {
-			// The hub knows the session's state, not its processes: shells syred
-			// reported keep showing (they may outlive the session).
-			a.Shells, a.ShellsBusy, a.ShellList = prev.Shells, prev.ShellsBusy, prev.ShellList
+		if keepDetail {
+			// The report knows the session's state, not its processes: shells and jobs
+			// already reported keep showing (they may outlive the session).
+			a.Shells, a.ShellsBusy, a.ShellList, a.Jobs = prev.Shells, prev.ShellsBusy, prev.ShellList, prev.Jobs
 		}
 		if prev.State == a.State && prev.Tool == a.Tool && prev.Label == a.Label &&
 			prev.TokensPerSec == a.TokensPerSec && prev.Coarse == a.Coarse && prev.SameDetail(a) {

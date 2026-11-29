@@ -3,6 +3,7 @@ package observe
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -314,5 +315,61 @@ func TestClaudeEventsTaskNotification(t *testing.T) {
 	}
 	if k := kinds(evs); k[protocol.EventStatus] != 1 {
 		t.Fatalf("want one status:working for the woken agent, got %v", k)
+	}
+}
+
+// Background jobs as claude records them: a background Bash call (its result names the
+// task id and output file, a notification ends it), an Agent call, a call moved to the
+// background while it ran, TaskStop, and an agent that only waits on its own children
+// (SYR-MVBMN).
+func TestClaudeEventsJobs(t *testing.T) {
+	note := func(task, tool, status, summary string) string {
+		return `{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>` + task +
+			`</task-id>\n<tool-use-id>` + tool + `</tool-use-id>\n<status>` + status + `</status>\n<summary>` + summary + `</summary>\n</task-notification>"},"timestamp":"2026-11-20T10:01:00Z"}`
+	}
+	lines := strings.Join([]string{
+		`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tb","name":"Bash","input":{"command":"go test ./...","description":"Run the tests","run_in_background":true}}]},"timestamp":"2026-11-20T10:00:00Z"}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tb","content":"Command running in background with ID: b1. Output is being written to: /private/var/tmp/claude-502/x/tasks/b1.output. You will be notified."}]},"toolUseResult":{"stdout":"","backgroundTaskId":"b1"},"timestamp":"2026-11-20T10:00:01Z"}`,
+		`{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"ta","name":"Agent","input":{"description":"Survey code","prompt":"look","subagent_type":"Explore","run_in_background":"true"}}]},"timestamp":"2026-11-20T10:00:02Z"}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ta","content":[{"type":"text","text":"Async agent launched successfully."}]}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"a9"},"timestamp":"2026-11-20T10:00:03Z"}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tf","content":"Command running in background with ID: b2. Output is being written to: /tmp/claude-1/t/tasks/b2.output."}]},"toolUseResult":{"backgroundTaskId":"b2"},"timestamp":"2026-11-20T10:00:04Z"}`,
+		`{"type":"assistant","message":{"id":"m3","content":[{"type":"tool_use","id":"ts","name":"TaskStop","input":{"task_id":"b2"}}]},"timestamp":"2026-11-20T10:00:05Z"}`,
+		`{"type":"assistant","message":{"id":"m4","content":[{"type":"tool_use","id":"tx","name":"Bash","input":{"command":"ls"}}]},"timestamp":"2026-11-20T10:00:06Z"}`,
+		note("a9", "ta", "completed", `Agent \"Survey code\" is waiting on its own background work`),
+		note("b1", "tb", "failed", `Background command \"go test ./...\" failed with exit code 1`),
+		note("a9", "ta", "completed", `Agent \"Survey code\" finished`),
+		note("m1", "", "completed", `Monitor event: \"tick\"`),
+	}, "\n") + "\n"
+	var got []string
+	for _, ev := range ClaudeEvents("sid", []byte(lines)) {
+		if ev.Kind != protocol.EventJob {
+			continue
+		}
+		j := ev.Job
+		s := j.ToolCallID + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+		if j.ExitCode != nil {
+			s += fmt.Sprintf(" exit=%d", *j.ExitCode)
+		}
+		if j.OutputFile != "" {
+			s += " out=" + j.OutputFile
+		}
+		if j.Title != "" || j.Command != "" || j.AgentType != "" {
+			s += fmt.Sprintf(" %q %q %q bg=%v", j.Title, j.Command, j.AgentType, j.Background)
+		}
+		got = append(got, s)
+	}
+	want := []string{
+		`tb/ shell running "Run the tests" "go test ./..." "" bg=true`,
+		`tb/b1   out=/private/var/tmp/claude-502/x/tasks/b1.output`,
+		`ta/ agent running "Survey code" "" "Explore" bg=true`,
+		`ta/a9  `,
+		`tf/b2   out=/tmp/claude-1/t/tasks/b2.output`,
+		`/b2  killed`,
+		`ta/a9  `,
+		`tb/b1  failed exit=1`,
+		`ta/a9  done`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("job events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

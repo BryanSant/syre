@@ -4,6 +4,8 @@
  * internal/controller/heat.go; see docs/design/activity.md.
  */
 
+import { AgentChatEvent } from './agent-chat.models';
+
 /** What a session is doing right now. */
 export type ActivityState =
   | 'thinking'
@@ -54,10 +56,58 @@ export interface SessionActivity {
   shell_list?: ShellInfo[];
   /** Running sub-agents (claude Task calls), each with its own state. */
   subagents?: SubagentActivity[];
+  /**
+   * Background shells and sub-agents as one list (SYR-G96YR): what the agent reported
+   * matched with the process tree's shells; finished jobs stay a short while.
+   */
+  jobs?: BackgroundJob[];
   /** When the current state began. */
   since: string;
   /** When this was derived. */
   at: string;
+}
+
+export type BackgroundJobState = 'running' | 'idle' | 'done' | 'failed' | 'killed' | SubagentState;
+
+/** One background shell or sub-agent of a session (SessionActivity.jobs). */
+export interface BackgroundJob {
+  /** The tool call that started it, else "pid:<pid>:<start ms>". */
+  id: string;
+  kind: 'shell' | 'agent';
+  title?: string;
+  command?: string;
+  /** The shell's readable line (hub, internal/nowline). */
+  summary?: string;
+  state: BackgroundJobState;
+  /** What a running sub-agent does now. */
+  label?: string;
+  started_at: string;
+  since: string;
+  ended_at?: string;
+  exit_code?: number;
+  tool_call_id?: string;
+  agent_task_id?: string;
+  agent_type?: string;
+  background?: boolean;
+  pid?: number;
+  proc_started_at?: string;
+  dangling?: boolean;
+  /** Its output (shell) or transcript (sub-agent) can be read: GET /api/tasks/{id}/jobs/{job}. */
+  has_output?: boolean;
+  source?: 'agent' | 'process' | 'both';
+}
+
+/** A background job's detail (GET /api/tasks/{id}/jobs/{job}). */
+export interface JobDetail {
+  job_id: string;
+  available: boolean;
+  reason?: string;
+  output?: string;
+  output_truncated?: boolean;
+  prompt?: string;
+  agent_type?: string;
+  events?: AgentChatEvent[];
+  events_truncated?: boolean;
 }
 
 /** One shell process of a session (SessionActivity.shell_list). */

@@ -59,7 +59,7 @@ test.describe('Background jobs dock', () => {
     const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', { title: 'Dock check', agent: 'mock' });
     await page.goto(`${env.baseURL}/command/${chat.sid}`);
     await expect(page.getByTestId('session-reply')).toBeVisible();
-    await expect(page.locator('[data-testid="background-jobs"]:visible')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: /^Running in the background/ })).toHaveCount(0);
 
     const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
     const activity = (extra: Record<string, unknown>) =>
@@ -79,7 +79,7 @@ test.describe('Background jobs dock', () => {
       ],
     });
 
-    const dock = page.locator('[data-testid="background-jobs"]:visible');
+    const dock = page.getByRole('region', { name: /^Running in the background/ });
     await expect(dock).toBeVisible();
     await expect(dock).toHaveAttribute('aria-label', 'Running in the background: 3 shells, 2 running · 2 sub-agents');
     const rows = dock.getByTestId('background-job');
@@ -106,5 +106,85 @@ test.describe('Background jobs dock', () => {
     const a = rows.filter({ hasText: 'Survey the activity publisher' });
     await expect(a.getByTestId('background-job-state')).toHaveText('finished');
     await expect(a).toHaveCount(0, { timeout: 10_000 });
+  });
+});
+
+test.describe('Background jobs of an observed session', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('expanding a job shows what its machine reads: a shell’s output, a sub-agent’s steps', async ({ page }) => {
+    const env = loadEnv();
+    const sock = await proxySocket(page);
+    const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+    const now = new Date().toISOString();
+    await page.route(/\/api\/tasks\/obs-jobs-1\/transcript/, (route) =>
+      route.fulfill({ json: { external_id: 'sess-jobs', available: true, events: [] } }),
+    );
+    let output = 'ok   internal/store\n';
+    await page.route(/\/api\/tasks\/obs-jobs-1\/jobs\/tb$/, (route) =>
+      route.fulfill({ json: { job_id: 'tb', available: true, output } }),
+    );
+    await page.route(/\/api\/tasks\/obs-jobs-1\/jobs\/ta$/, (route) =>
+      route.fulfill({
+        json: {
+          job_id: 'ta',
+          available: true,
+          prompt: 'Find where shells are published.',
+          agent_type: 'Explore',
+          events: [
+            { chat_id: '', seq: 1, kind: 'tool_call', at: now, tool_call: { id: 'g1', name: 'Grep', title: 'Search: SetShells', status: 'completed' } },
+            { chat_id: '', seq: 2, kind: 'tool_call', at: now, tool_call: { id: 'r1', name: 'Read', title: 'Read publisher.go', status: 'running' } },
+          ],
+        },
+      }),
+    );
+
+    await page.goto(`${env.baseURL}/command`);
+    await page.getByRole('button', { name: 'Use recovery key' }).click();
+    await page.locator('#token').fill(env.adminToken);
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page.locator('#token')).toBeHidden();
+    sock.push('fleet.update', {
+      kind: 'task',
+      task: {
+        id: 'obs-jobs-1', sid: 't-obsjob', external_id: 'sess-jobs', worker_id: env.workerId, agent: 'claude', status: 'running',
+        origin: 'external', session_kind: 'chat', mode: 'interactive', workdir: '/tmp/obs', prompt: '', title: 'Release checks',
+        created_at: now, started_at: now,
+      },
+    });
+    await page.locator('[data-work-item="t-obsjob"] button').first().click();
+    await expect(page.getByTestId('observed-transcript')).toBeVisible();
+
+    const jobs = (shell: Record<string, unknown>) =>
+      sock.push('fleet.update', {
+        kind: 'activity',
+        activity: {
+          task_id: 'obs-jobs-1', worker_id: env.workerId, state: 'working', source: 'passive', coarse: true, since: ago(1), at: new Date().toISOString(),
+          jobs: [
+            { id: 'tb', kind: 'shell', command: 'go test -count=1 ./...', summary: 'running Go tests', started_at: ago(95), since: ago(95), has_output: true, source: 'both', pid: 4242, proc_started_at: ago(95), ...shell },
+            { id: 'ta', kind: 'agent', title: 'Survey the publisher', state: 'working', label: 'Read publisher.go', agent_type: 'Explore', started_at: ago(40), since: ago(5), has_output: true, background: true },
+          ],
+        },
+      });
+    jobs({ state: 'running' });
+
+    const dock = page.getByRole('region', { name: /^Running in the background/ });
+    await expect(dock.getByTestId('background-job')).toHaveCount(2);
+    const shell = dock.getByTestId('background-job').filter({ hasText: 'running Go tests' });
+    await shell.getByRole('button', { expanded: false }).click();
+    await expect(shell.getByTestId('background-job-output')).toHaveText('ok   internal/store');
+    // While it runs the output is read again.
+    output = 'ok   internal/store\nFAIL internal/worker\n';
+    await expect(shell.getByTestId('background-job-output')).toContainText('FAIL internal/worker', { timeout: 8_000 });
+
+    const agent = dock.getByTestId('background-job').filter({ hasText: 'Survey the publisher' });
+    await agent.getByRole('button', { expanded: false }).click();
+    await expect(agent.getByTestId('background-job-steps').locator('li')).toHaveText([/Search: SetShells/, /Read publisher\.go/]);
+    await expect(agent.getByTestId('background-job-detail')).toContainText('Explore');
+    await page.screenshot({ path: test.info().outputPath('observed-jobs.png') });
+
+    // The shell fails: its row says how.
+    jobs({ state: 'failed', exit_code: 1, ended_at: new Date().toISOString() });
+    await expect(shell.getByTestId('background-job-state')).toHaveText('failed (exit 1)');
   });
 });

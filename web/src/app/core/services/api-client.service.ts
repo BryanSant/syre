@@ -48,7 +48,7 @@ import {
   WakeLockStatus,
   Worker,
   AutonomyPolicy, PolicyReport, MetricSeries, ProcessKillResult, MachinePolicy, PlacementLogEntry, PushPrefs, TerminalScrollback } from '../models/syre.models';
-import { HeatHistory, ShellPolicySettings, ShellReminder } from '../models/activity.models';
+import { HeatHistory, JobDetail, ShellPolicySettings, ShellReminder } from '../models/activity.models';
 import { DevicesResponse, Device, LoginRequest, McpCredential, PairResponse, PairingCode } from '../models/device.models';
 import { Acceptance, DeliveryPlan, Review, ReviewDecision, ReviewResult } from '../models/review.models';
 import {
@@ -552,6 +552,11 @@ export class ApiClientService {
   /** An observed session's transcript, read on its machine (cached on the hub briefly). */
   getObservedTranscript(taskId: string): Promise<ObservedTranscriptResponse> {
     return this.request(`/api/tasks/${encodeURIComponent(taskId)}/transcript`);
+  }
+
+  /** One background job's detail, read on its machine: a shell's output, a sub-agent's steps. */
+  jobDetail(taskId: string, jobId: string): Promise<JobDetail> {
+    return this.request(`/api/tasks/${encodeURIComponent(taskId)}/jobs/${encodeURIComponent(jobId)}`);
   }
 
   /** A range of a terminal's scrollback read on its machine, or the lines matching q. */

@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -496,6 +498,9 @@ type claudeRecord struct {
 	IsAPIError       bool           `json:"isApiErrorMessage"`
 	Message          jsontext.Value `json:"message"`
 	AITitle          string         `json:"aiTitle"`
+	// ToolUseResult is the CLI's structured result of a tool call (a user record with
+	// one tool_result): backgroundTaskId for a background shell, agentId for an agent.
+	ToolUseResult jsontext.Value `json:"toolUseResult"`
 	// Origin says who wrote a user record: "human", or the CLI itself, e.g.
 	// "task-notification" when a background shell or agent finishes.
 	Origin struct {
@@ -537,6 +542,130 @@ func (m claudeRecMessage) blocks() []claudeRecBlock {
 		return []claudeRecBlock{{Type: "text", Text: text}}
 	}
 	return nil
+}
+
+// claudeStartJob is the job a tool call starts: a Bash call run in the background, or
+// an Agent (Task) call, foreground or background. nil for any other call.
+func claudeStartJob(b claudeRecBlock) *protocol.AgentJob {
+	var in struct {
+		Command      string         `json:"command"`
+		Description  string         `json:"description"`
+		SubagentType string         `json:"subagent_type"`
+		Background   jsontext.Value `json:"run_in_background"`
+	}
+	if json.Unmarshal(b.Input, &in) != nil {
+		return nil
+	}
+	bg := strings.Trim(string(in.Background), `" `) == "true"
+	switch b.Name {
+	case "Bash":
+		if !bg {
+			return nil
+		}
+		return &protocol.AgentJob{ToolCallID: b.ID, Kind: protocol.JobShell, Title: oneLineCut(in.Description, 160),
+			Command: redactCut(in.Command, claudeJobCommandMax), Background: true, Status: protocol.JobRunning}
+	case "Agent", "Task":
+		return &protocol.AgentJob{ToolCallID: b.ID, Kind: protocol.JobAgent, Title: oneLineCut(in.Description, 160),
+			AgentType: in.SubagentType, Background: bg, Status: protocol.JobRunning}
+	case "TaskStop", "KillShell", "KillBash":
+		// The agent stops one of its background jobs by the agent's own id.
+		var stop struct {
+			TaskID  string `json:"task_id"`
+			ShellID string `json:"shell_id"`
+		}
+		if json.Unmarshal(b.Input, &stop) != nil || stop.TaskID+stop.ShellID == "" {
+			return nil
+		}
+		return &protocol.AgentJob{TaskID: stop.TaskID + stop.ShellID, Status: protocol.JobKilled}
+	}
+	return nil
+}
+
+// claudeBackgroundOutput finds the output file in a background Bash call's result text.
+var claudeBackgroundOutput = regexp.MustCompile(`Output is being written to: (\S+?\.output)\b`)
+
+// claudeResultJob is what a tool call's result adds to its job: the background shell's
+// task id and output file, or the agent's id. nil when it adds nothing.
+func claudeResultJob(blocks []claudeRecBlock, result jsontext.Value) *protocol.AgentJob {
+	if len(result) == 0 {
+		return nil
+	}
+	var ids []string
+	for _, b := range blocks {
+		if b.Type == "tool_result" {
+			ids = append(ids, b.ToolUseID)
+		}
+	}
+	if len(ids) != 1 {
+		return nil // toolUseResult describes a record's only result
+	}
+	var res struct {
+		BackgroundTaskID string `json:"backgroundTaskId"`
+		AgentID          string `json:"agentId"`
+	}
+	if json.Unmarshal(result, &res) != nil {
+		return nil
+	}
+	switch {
+	case res.BackgroundTaskID != "":
+		j := &protocol.AgentJob{ToolCallID: ids[0], TaskID: res.BackgroundTaskID}
+		for _, b := range blocks {
+			if m := claudeBackgroundOutput.FindStringSubmatch(chat.ClaudeToolResultText(b.Content)); m != nil {
+				j.OutputFile = m[1]
+			}
+		}
+		return j
+	case res.AgentID != "":
+		return &protocol.AgentJob{ToolCallID: ids[0], TaskID: res.AgentID}
+	}
+	return nil
+}
+
+// claudeExitCode finds the exit code in a notification's summary.
+var claudeExitCode = regexp.MustCompile(`exit code (-?\d+)`)
+
+// claudeNotificationJobs is how each <task-notification> of a record ends a job. An
+// agent "waiting on its own background work" hasn't ended (no status); a Monitor's
+// events aren't jobs.
+func claudeNotificationJobs(text string) []*protocol.AgentJob {
+	var out []*protocol.AgentJob
+	for {
+		_, rest, ok := strings.Cut(text, "<task-notification>")
+		if !ok {
+			return out
+		}
+		block, after, _ := strings.Cut(rest, "</task-notification>")
+		text = after
+		summary := claudeTag(block, "summary")
+		if strings.HasPrefix(summary, "Monitor") {
+			continue
+		}
+		j := &protocol.AgentJob{ToolCallID: claudeTag(block, "tool-use-id"), TaskID: claudeTag(block, "task-id")}
+		if j.ToolCallID == "" && j.TaskID == "" {
+			continue
+		}
+		if m := claudeExitCode.FindStringSubmatch(summary); m != nil {
+			if n, err := strconv.Atoi(m[1]); err == nil {
+				j.ExitCode = &n
+			}
+		}
+		switch st := claudeTag(block, "status"); {
+		case strings.Contains(summary, "waiting on its own background work"):
+		case st == "completed" && (j.ExitCode == nil || *j.ExitCode == 0):
+			j.Status = protocol.JobDone
+		case st == "completed", st == "failed":
+			j.Status = protocol.JobFailed
+		case st == "killed", st == "stopped", st == "cancelled":
+			j.Status = protocol.JobKilled
+		}
+		out = append(out, j)
+	}
+}
+
+// oneLineCut is s's first line, trimmed and cut to max runes.
+func oneLineCut(s string, max int) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return chat.Truncate(strings.TrimSpace(s), max)
 }
 
 // claudeSystemNotification starts the preamble claude may put before a task notification.
@@ -602,6 +731,8 @@ const (
 	// command or description quoted in it.
 	claudeNoticeMax      = 500
 	claudeNoticeQuoteMax = 80
+	// claudeJobCommandMax bounds a background shell's command in a job event.
+	claudeJobCommandMax = 2000
 )
 
 // redactCut truncates s to max and removes secrets from what is kept. It cuts a little
@@ -630,6 +761,17 @@ const claudeInterrupted = "[Request interrupted by user"
 // Events carry the record's time and the session id; ChatID and Seq are left to the
 // consumer.
 func ClaudeEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
+	return claudeEvents(sessionID, lines, false)
+}
+
+// ClaudeSidechainEvents is ClaudeEvents for a sub-agent's own transcript
+// (<session>/subagents/agent-<id>.jsonl), whose records are all side-chain records: its
+// prompt, steps and replies.
+func ClaudeSidechainEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
+	return claudeEvents(sessionID, lines, true)
+}
+
+func claudeEvents(sessionID string, lines []byte, sidechain bool) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
 	tools := map[string]*protocol.AgentToolCall{}
 	status := ""
@@ -672,7 +814,7 @@ func ClaudeEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				turnEnd("end_turn", r.Timestamp)
 			}
 		case "user":
-			if r.IsMeta || r.IsSidechain || r.IsCompactSummary {
+			if r.IsMeta || r.IsSidechain && !sidechain || r.IsCompactSummary {
 				continue
 			}
 			var m claudeRecMessage
@@ -680,7 +822,11 @@ func ClaudeEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				continue
 			}
 			var prompt []string
-			for _, b := range m.blocks() {
+			blocks := m.blocks()
+			if j := claudeResultJob(blocks, r.ToolUseResult); j != nil {
+				add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, r.Timestamp)
+			}
+			for _, b := range blocks {
 				switch b.Type {
 				case "text":
 					prompt = append(prompt, b.Text)
@@ -710,6 +856,9 @@ func ClaudeEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				for _, n := range claudeTaskNotices(text) {
 					add(protocol.AgentChatEvent{Kind: protocol.EventNotice, MessageID: r.UUID, Text: redactCut(n, claudeNoticeMax)}, r.Timestamp)
 				}
+				for _, j := range claudeNotificationJobs(text) {
+					add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, r.Timestamp)
+				}
 				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
 			default:
 				add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: r.UUID,
@@ -717,7 +866,7 @@ func ClaudeEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
 			}
 		case "assistant":
-			if r.IsSidechain {
+			if r.IsSidechain && !sidechain {
 				continue
 			}
 			var m claudeRecMessage
@@ -746,6 +895,9 @@ func ClaudeEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 						if plan := chat.ClaudePlan(b.Input); plan != nil {
 							add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, r.Timestamp)
 						}
+					}
+					if j := claudeStartJob(b); j != nil {
+						add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, r.Timestamp)
 					}
 					tc := chat.ClaudeToolCall(b.ID, b.Name, b.Input)
 					tc.Input = chat.Redact(tc.Input)

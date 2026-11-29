@@ -177,7 +177,11 @@ const (
 	// may outlive its Task call and the turn), progress, done. Live activity only: the
 	// chat manager keeps it out of the transcript.
 	EventSubagent = "subagent"
-	EventError    = "error" // classified failure (Error)
+	// EventJob reports a background job's lifecycle as the agent's own records tell it
+	// (Job): a background shell or a sub-agent started, got its agent-side id or output
+	// file, or finished. Observed sessions only; never part of the transcript.
+	EventJob   = "job"
+	EventError = "error" // classified failure (Error)
 	// EventUserMessage is a prompt the user typed (Text, MessageID), and EventTitle the
 	// session title the agent derived (Text). Only observed sessions carry them: a
 	// managed chat's prompts come from the hub, and its title is the chat's.
@@ -218,6 +222,7 @@ type AgentChatEvent struct {
 
 	ToolCall    *AgentToolCall    `json:"tool_call,omitzero"`
 	Subagent    *AgentSubagent    `json:"subagent,omitzero"`
+	Job         *AgentJob         `json:"job,omitzero"`
 	Plan        []AgentPlanItem   `json:"plan,omitempty"`
 	Elicitation *AgentElicitation `json:"elicitation,omitzero"`
 	Usage       *AgentTokenUsage  `json:"usage,omitzero"`
@@ -267,6 +272,26 @@ type AgentSubagent struct {
 	Label string `json:"label,omitempty"`
 	// Background: it runs on after its Task call returns (and after the turn).
 	Background bool `json:"background,omitzero"`
+}
+
+// AgentJob is one step of a background job's life (EventJob). Fields the step doesn't
+// know are empty; a consumer merges steps by ToolCallID, else by TaskID.
+type AgentJob struct {
+	// ToolCallID is the tool call that started it; TaskID the agent's id for it
+	// (claude's background task id or agent id).
+	ToolCallID string `json:"tool_call_id,omitempty"`
+	TaskID     string `json:"task_id,omitempty"`
+	Kind       string `json:"kind,omitempty"` // JobShell or JobAgent, on start
+	Title      string `json:"title,omitempty"`
+	Command    string `json:"command,omitempty"`
+	AgentType  string `json:"agent_type,omitempty"`
+	Background bool   `json:"background,omitzero"`
+	// Status is JobRunning on start, a finished state (JobDone, JobFailed, JobKilled)
+	// at the end, "" for a step that only adds ids.
+	Status   string `json:"status,omitempty"`
+	ExitCode *int   `json:"exit_code,omitempty"`
+	// OutputFile is where a background shell's output goes (on the agent's machine).
+	OutputFile string `json:"output_file,omitempty"`
 }
 
 // AgentPlanItem is one entry of the agent's plan / todo list.
