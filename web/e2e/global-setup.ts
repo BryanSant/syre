@@ -46,6 +46,48 @@ export async function waitFor(
   throw new Error(`Timed out waiting for ${label}`);
 }
 
+/** The last lines each process printed, for the error when setup fails. */
+const outputTails = new Map<string, string[]>();
+
+/**
+ * Drains a child's stdout and stderr into a rolling tail. An unread pipe fills up and
+ * then blocks the process on its next log write, and its output is what explains a
+ * setup that times out (a syred that never registers).
+ */
+export function keepOutput(proc: ChildProcess, label: string, maxLines = 200): ChildProcess {
+  const tail: string[] = [];
+  outputTails.set(label, tail);
+  const take = (chunk: Buffer) => {
+    for (const line of chunk.toString().split('\n')) {
+      if (!line) continue;
+      tail.push(line);
+      if (tail.length > maxLines) tail.shift();
+    }
+  };
+  proc.stdout?.on('data', take);
+  proc.stderr?.on('data', take);
+  proc.on('exit', (code, signal) =>
+    take(Buffer.from(`[${label} exited: code=${code} signal=${signal}]`)),
+  );
+  return proc;
+}
+
+/** waitFor, but a timeout carries the tail of every process's output. */
+async function waitForWithOutput(
+  predicate: () => Promise<boolean>,
+  timeoutMs: number,
+  label: string,
+): Promise<void> {
+  try {
+    await waitFor(predicate, timeoutMs, label);
+  } catch (err) {
+    const tails = [...outputTails].map(
+      ([name, lines]) => `--- ${name} (last ${lines.length} lines) ---\n${lines.join('\n')}`,
+    );
+    throw new Error(`${(err as Error).message}\n${tails.join('\n')}`);
+  }
+}
+
 /**
  * The e2e stack must prove the subscription-first promise: nothing may work because an API
  * key happens to be in the developer's or CI runner's environment. Strip every provider key
@@ -120,7 +162,7 @@ export function spawnJoin(
     checkouts = allowed;
     args.push('--checkout-roots', checkouts);
   }
-  return spawn(syredBin, args, {
+  const proc = spawn(syredBin, args, {
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: subscriptionOnlyEnv({
@@ -131,6 +173,7 @@ export function spawnJoin(
       SYRE_CHECKOUT_ROOTS: checkouts,
     }),
   });
+  return keepOutput(proc, `syred join ${flagValue(extra, '--name') || path.basename(stateDir)}`);
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
@@ -175,9 +218,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       }),
     },
   );
-  procs.push(controller);
+  procs.push(keepOutput(controller, 'syre serve'));
 
-  await waitFor(
+  await waitForWithOutput(
     async () => {
       const res = await fetch(`${baseURL}/api/health`);
       return res.ok;
@@ -217,7 +260,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   // syred registers with its own persisted UUIDv7 identity; the hub mints its m- sid.
   let workerId = '';
   let workerSid = '';
-  await waitFor(
+  await waitForWithOutput(
     async () => {
       const res = await fetch(`${baseURL}/api/fleet`, {
         headers: { Cookie: cookieHeader },
@@ -232,7 +275,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       workerSid = w.sid;
       return true;
     },
-    10_000,
+    // A cold CI runner can take longer than 10s to start and register syred.
+    30_000,
     'syred worker registration',
   );
   if (
