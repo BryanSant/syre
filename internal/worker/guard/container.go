@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os/exec"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -38,17 +37,4 @@ func removeContainer(ref *ContainerRef, logger *slog.Logger) {
 	if _, err := runtimeCmd(ref, removeArgs(ref)...); err != nil && ref.Runtime == "podman" {
 		logger.Debug("guardrails: container remove failed", "container", ref.Name, "err", err)
 	}
-}
-
-// containerPID is the container's init process on the host (0 when not running).
-func containerPID(ref *ContainerRef) int {
-	if ref == nil {
-		return 0
-	}
-	out, err := runtimeCmd(ref, "inspect", "--format", "{{.State.Pid}}", ref.Name)
-	if err != nil {
-		return 0
-	}
-	pid, _ := strconv.Atoi(out)
-	return max(pid, 0)
 }

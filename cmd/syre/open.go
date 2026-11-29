@@ -212,10 +212,3 @@ func ensureLocalMachine(ctx context.Context, c *controller.RemoteFleetClient) st
 	}
 	return "starting this machine's syred"
 }
-
-func cmpOrStr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}

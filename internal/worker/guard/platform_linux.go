@@ -636,3 +636,16 @@ func hostTotalRAM() uint64 {
 	}
 	return v
 }
+
+// containerPID is the container's init process on the host (0 when not running).
+func containerPID(ref *ContainerRef) int {
+	if ref == nil {
+		return 0
+	}
+	out, err := runtimeCmd(ref, "inspect", "--format", "{{.State.Pid}}", ref.Name)
+	if err != nil {
+		return 0
+	}
+	pid, _ := strconv.Atoi(out)
+	return max(pid, 0)
+}

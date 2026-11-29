@@ -544,8 +544,8 @@ func TestMoveRepoStateViaSharedRemote(t *testing.T) {
 func TestMoveRepoStateAuditsFailures(t *testing.T) {
 	r := newTransferRig(t, nil)
 	res, err := r.move(t, protocol.TransferKindBundle, protocol.TransferPathDirect)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || res.Path != protocol.TransferPathDirect {
+		t.Fatalf("direct move before the refusal: %+v %v", res, err)
 	}
 	t.Setenv(fakeSSHDRefuseEnv, "1")
 	r.th.h.xfer.mu.Lock()
