@@ -803,9 +803,11 @@ func (m *migration) why(ctx context.Context, t store.Task) (string, string) {
 		if d := taskDigest(t); d != nil && d.Failure != nil {
 			category = d.Failure.Category
 		}
-		if category == "" && m.prev.Status == store.AttemptFailed {
-			category = m.prev.FailureCategory
-		}
+	}
+	// The attempt records the failure as soon as the run ends; the task's own status can
+	// trail it by a moment. A move in between still says why the run failed.
+	if category == "" && m.prev.Status == store.AttemptFailed {
+		category = m.prev.FailureCategory
 	}
 	reason := strings.TrimSpace(m.req.Reason)
 	if reason == "" {

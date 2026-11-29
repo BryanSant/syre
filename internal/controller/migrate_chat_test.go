@@ -104,6 +104,9 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 		f.RAMTotalMB = w.ramMB
 		raw, _ := json.Marshal(f, protocol.JSONOptions)
 		wk.FactsJSON = string(raw)
+		// The class is the RAM tier alone, also when the test itself runs in a
+		// container (a fleet box), where syred reports isolation "container".
+		wk.Isolation = ""
 		if err := r.st.UpsertWorker(ctx, wk); err != nil {
 			t.Fatal(err)
 		}
@@ -503,4 +506,20 @@ func TestMigrateRunningTaskRecordsTheFailureCategory(t *testing.T) {
 		t.Fatalf("learned rules %+v", got)
 	}
 	_, _ = r.th.svc.CancelTask(ctx, nt.ID)
+}
+
+// TestMigrateWhyUsesTheFailedAttemptBeforeTheTaskCatchesUp: the attempt records an oom
+// as the run ends; the task's own status trails it. A move in that window still tells
+// the agent on the new machine why the run failed.
+func TestMigrateWhyUsesTheFailedAttemptBeforeTheTaskCatchesUp(t *testing.T) {
+	m := &migration{fromName: "small", prev: store.Attempt{Status: store.AttemptFailed, FailureCategory: protocol.ErrKindOOM}}
+	reason, category := m.why(context.Background(), store.Task{Status: protocol.TaskStatusRunning})
+	if category != protocol.ErrKindOOM || reason != "the run on small failed with oom" {
+		t.Fatalf("reason %q, category %q", reason, category)
+	}
+	// A run that did not fail says nothing about failure.
+	m.prev = store.Attempt{} // still open
+	if _, category := m.why(context.Background(), store.Task{Status: protocol.TaskStatusRunning}); category != "" {
+		t.Fatalf("category %q for a running attempt", category)
+	}
 }
