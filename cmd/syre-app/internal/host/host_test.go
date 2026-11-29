@@ -1,0 +1,340 @@
+package host
+
+import (
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/desktop"
+	"github.com/godbus/dbus/v5"
+)
+
+func env(m map[string]string) Env { return func(k string) string { return m[k] } }
+
+func TestUserDirs(t *testing.T) {
+	d := UserDirs(env(nil), "/home/u")
+	if d.State != "/home/u/.local/state/syre" || d.Data != "/home/u/.local/share/syre/webkit" || d.Cache != "/home/u/.cache/syre/webkit" {
+		t.Errorf("defaults: %+v", d)
+	}
+	d = UserDirs(env(map[string]string{"XDG_STATE_HOME": "/s", "XDG_DATA_HOME": "/d", "XDG_CACHE_HOME": "relative"}), "/home/u")
+	if d.State != "/s/syre" || d.Data != "/d/syre/webkit" || d.Cache != "/home/u/.cache/syre/webkit" {
+		t.Errorf("XDG (a relative one is ignored): %+v", d)
+	}
+}
+
+func TestSocketPath(t *testing.T) {
+	a := SocketPath(env(map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}), "/home/u/.syre", 1000)
+	if !strings.HasPrefix(a, "/run/user/1000/syre-app-") || !strings.HasSuffix(a, ".sock") || len(filepath.Base(a)) != len("syre-app-.sock")+12 {
+		t.Errorf("socket %q", a)
+	}
+	if b := SocketPath(env(map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}), "/home/u/.syre/", 1000); b != a {
+		t.Errorf("a trailing slash names another socket: %q vs %q", b, a)
+	}
+	if b := SocketPath(env(map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}), "/var/tmp/other", 1000); b == a {
+		t.Errorf("two homes share socket %q", a)
+	}
+	if c := SocketPath(env(nil), "/home/u/.syre", 1000); filepath.Dir(c) != filepath.Clean(os.TempDir()) || !strings.Contains(c, "syre-app-1000-") {
+		t.Errorf("without XDG_RUNTIME_DIR: %q", c)
+	}
+}
+
+// shortDir is a directory short enough for a unix socket path (macOS's t.TempDir is
+// long).
+func shortDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("/var/tmp", "sa")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+func TestSingleInstance(t *testing.T) {
+	path := filepath.Join(shortDir(t), "s.sock")
+	ln, running, err := Claim(path)
+	if err != nil || running || ln == nil {
+		t.Fatalf("first Claim: %v %v %v", ln, running, err)
+	}
+	defer ln.Close()
+	var shows atomic.Int32
+	go Serve(ln, func() { shows.Add(1) })
+
+	_, running, err = Claim(path)
+	if err != nil || !running {
+		t.Fatalf("second Claim: running=%v err=%v", running, err)
+	}
+	if shows.Load() != 1 {
+		t.Errorf("shows = %d, want 1", shows.Load())
+	}
+	if st, _ := os.Stat(path); st == nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("socket mode: %v", st)
+	}
+
+	// Anything but "show" is ignored.
+	c, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = c.Write([]byte("quit\n"))
+	_ = c.Close()
+	time.Sleep(50 * time.Millisecond)
+	if shows.Load() != 1 {
+		t.Errorf("shows = %d after a bad command", shows.Load())
+	}
+}
+
+func TestClaimReplacesStaleSocket(t *testing.T) {
+	path := filepath.Join(shortDir(t), "s.sock")
+	// A crashed app leaves its socket file behind: nothing listens on it.
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	_ = ln.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("stale socket: %v", err)
+	}
+	ln2, running, err := Claim(path)
+	if err != nil || running {
+		t.Fatalf("Claim over a stale socket: running=%v err=%v", running, err)
+	}
+	_ = ln2.Close()
+}
+
+func TestWindowState(t *testing.T) {
+	path := StateFile(filepath.Join(t.TempDir(), "state", "syre"))
+	if s := LoadState(path); s.Width != DefaultWidth || s.Height != DefaultHeight || s.Placed {
+		t.Errorf("no file: %+v", s)
+	}
+	want := WindowState{Width: 900, Height: 700, X: 40, Y: 50, Placed: true, Maximized: true}
+	if err := SaveState(path, want); err != nil {
+		t.Fatal(err)
+	}
+	if s := LoadState(path); s != want {
+		t.Errorf("round trip: %+v, want %+v", s, want)
+	}
+	for _, bad := range []string{`{"width":10,"height":700}`, `{"width":900,"height":99999}`, `not json`} {
+		_ = os.WriteFile(path, []byte(bad), 0o600)
+		if s := LoadState(path); s.Width != DefaultWidth {
+			t.Errorf("%s: %+v", bad, s)
+		}
+	}
+	_ = os.WriteFile(path, []byte(`{"width":900,"height":700,"x":99999999,"y":5,"placed":true}`), 0o600)
+	if s := LoadState(path); s.Placed || s.Width != 900 {
+		t.Errorf("off-screen position kept: %+v", s)
+	}
+}
+
+type fakePage struct {
+	uri       string
+	evals     []string
+	presented int
+}
+
+func (p *fakePage) MainURI() string    { return p.uri }
+func (p *fakePage) Eval(script string) { p.evals = append(p.evals, script) }
+func (p *fakePage) Present()           { p.presented++ }
+
+type fakeNotifier struct{ got []desktop.Message }
+
+func (n *fakeNotifier) Notify(m desktop.Message) error { n.got = append(n.got, m); return nil }
+
+func TestBridge(t *testing.T) {
+	const origin = "http://127.0.0.1:8420"
+	page := &fakePage{uri: origin + "/command"}
+	notes := &fakeNotifier{}
+	var opened []string
+	b := &Bridge{Origin: origin, Page: page, Notifier: notes, OpenExternal: func(u string) error { opened = append(opened, u); return nil }}
+
+	b.Receive(`{"type":"notify","title":"Done","body":"t-1 finished","tag":"t-1","url":"/command/t-1"}`)
+	if len(notes.got) != 1 || notes.got[0].Tag != "t-1" || notes.got[0].URL != "/command/t-1" {
+		t.Errorf("notify: %+v", notes.got)
+	}
+	b.Receive(`{"type":"requestPermission","id":7}`)
+	b.Receive(`{"type":"permission","id":8}`)
+	if len(page.evals) != 2 || !strings.Contains(page.evals[0], `"id":7`) || !strings.Contains(page.evals[0], `"state":"granted"`) ||
+		!strings.Contains(page.evals[1], `"id":8`) || !strings.Contains(page.evals[0], "syrehost") {
+		t.Errorf("permission answers: %q", page.evals)
+	}
+	b.Receive(`{"type":"openExternal","url":"https://example.com/x"}`)
+	if len(opened) != 1 || opened[0] != "https://example.com/x" {
+		t.Errorf("openExternal: %q", opened)
+	}
+
+	// Rejected by ParseMessage.
+	for _, bad := range []string{
+		`{"type":"notify","title":"x","url":"https://evil.example/"}`,
+		`{"type":"openExternal","url":"file:///etc/passwd"}`,
+		`{"type":"nope"}`,
+		`{`,
+	} {
+		b.Receive(bad)
+	}
+	if len(notes.got) != 1 || len(opened) != 1 || len(page.evals) != 2 {
+		t.Errorf("a bad message got through: %+v %q %q", notes.got, opened, page.evals)
+	}
+
+	// Pages not on the hub's origin may not send anything.
+	for _, uri := range []string{"about:blank", "http://127.0.0.1:8421/", "https://example.com/"} {
+		page.uri = uri
+		b.Receive(`{"type":"openExternal","url":"https://example.com/y"}`)
+	}
+	if len(opened) != 1 {
+		t.Errorf("a message from another origin got through: %q", opened)
+	}
+	page.uri = origin + "/"
+	b.Origin = ""
+	b.Receive(`{"type":"openExternal","url":"https://example.com/y"}`)
+	if len(opened) != 1 {
+		t.Errorf("a message before sign-in got through: %q", opened)
+	}
+}
+
+func TestNotificationClicked(t *testing.T) {
+	page := &fakePage{uri: "http://127.0.0.1:8420/"}
+	b := &Bridge{Origin: "http://127.0.0.1:8420", Page: page}
+	b.NotificationClicked("/command/t-1")
+	if page.presented != 1 || len(page.evals) != 1 || !strings.Contains(page.evals[0], `"type":"open"`) || !strings.Contains(page.evals[0], `"url":"/command/t-1"`) {
+		t.Errorf("click: presented=%d %q", page.presented, page.evals)
+	}
+	b.NotificationClicked("//evil.example/")
+	b.NotificationClicked("")
+	if page.presented != 3 || len(page.evals) != 1 {
+		t.Errorf("a click without a path in the app: presented=%d %q", page.presented, page.evals)
+	}
+}
+
+func TestNavigate(t *testing.T) {
+	const o = "http://127.0.0.1:8420"
+	for _, c := range []struct {
+		req  Request
+		uri  string
+		want Step
+	}{
+		{Navigation, o + "/command", Step{Use: true}},
+		{Navigation, "about:blank", Step{Use: true}},
+		{NewWindow, o + "/command/t-1", Step{Load: o + "/command/t-1"}},
+		{Navigation, "https://github.com/x", Step{External: "https://github.com/x"}},
+		{NewWindow, "https://github.com/x", Step{External: "https://github.com/x"}},
+		{Navigation, "mailto:a@b.c", Step{External: "mailto:a@b.c"}},
+		{Navigation, "syre://open", Step{SignIn: true}},
+		{NewWindow, "syre://open", Step{SignIn: true}},
+		{Navigation, "file:///etc/passwd", Step{}},
+		{Navigation, "javascript:alert(1)", Step{}},
+		{NewWindow, "data:text/html,x", Step{}},
+	} {
+		if got := Navigate(o, c.req, c.uri); got != c.want {
+			t.Errorf("Navigate(%d, %q) = %+v, want %+v", c.req, c.uri, got, c.want)
+		}
+	}
+}
+
+func TestNavigateAction(t *testing.T) {
+	const o = "http://127.0.0.1:8420"
+	const linkClicked = 0
+	for _, c := range []struct {
+		req     Request
+		uri     string
+		navType int
+		gesture bool
+		want    Step
+	}{
+		// Link clicks are policed in any frame.
+		{Navigation, "https://github.com/x", linkClicked, true, Step{External: "https://github.com/x"}},
+		{Navigation, o + "/command", linkClicked, true, Step{Use: true}},
+		// "Other" with a gesture: a click handler's location change.
+		{Navigation, "https://github.com/x", NavOther, true, Step{External: "https://github.com/x"}},
+		// "Other" without a gesture may be an iframe: it goes ahead (the main frame's
+		// response is checked), except syre://.
+		{Navigation, "https://youtube.com/embed/x", NavOther, false, Step{Use: true}},
+		{Navigation, "data:text/html,x", NavOther, false, Step{Use: true}},
+		{Navigation, "syre://open", NavOther, false, Step{SignIn: true}},
+		// New windows are always policed.
+		{NewWindow, "https://github.com/x", NavOther, false, Step{External: "https://github.com/x"}},
+		{NewWindow, o + "/x", NavOther, false, Step{Load: o + "/x"}},
+	} {
+		if got := NavigateAction(o, c.req, c.uri, c.navType, c.gesture, true); got != c.want {
+			t.Errorf("NavigateAction(%d, %q, %d, %v) = %+v, want %+v", c.req, c.uri, c.navType, c.gesture, got, c.want)
+		}
+	}
+	// Without response checks (WebKitGTK before 2.40), every navigation is policed.
+	if got := NavigateAction(o, Navigation, "https://github.com/x", NavOther, false, false); got != (Step{External: "https://github.com/x"}) {
+		t.Errorf("NavigateAction without response checks: %+v", got)
+	}
+	if got := MainFrameResponse(o, "https://github.com/x"); got != (Step{External: "https://github.com/x"}) {
+		t.Errorf("MainFrameResponse external: %+v", got)
+	}
+	if got := MainFrameResponse(o, o+"/pair/abc"); got != (Step{Use: true}) {
+		t.Errorf("MainFrameResponse hub: %+v", got)
+	}
+	if got := MainFrameResponse("", ""); got != (Step{Use: true}) {
+		t.Errorf("MainFrameResponse without a URI: %+v", got)
+	}
+	if got := MainFrameResponse("", "about:blank"); got != (Step{Use: true}) {
+		t.Errorf("MainFrameResponse before sign-in: %+v", got)
+	}
+}
+
+type fakeBus struct {
+	calls []NotifyCall
+	next  uint32
+}
+
+func (b *fakeBus) Notify(c NotifyCall) (uint32, error) {
+	b.calls = append(b.calls, c)
+	if c.ReplacesID != 0 {
+		return c.ReplacesID, nil
+	}
+	b.next++
+	return b.next, nil
+}
+
+func TestNotifications(t *testing.T) {
+	bus := &fakeBus{}
+	type click struct{ url, token string }
+	var clicks []click
+	n := &Notifications{
+		OnClick: func(url, token string) { clicks = append(clicks, click{url, token}) },
+		Connect: func(*Notifications) (Bus, error) { return bus, nil },
+	}
+	_ = n.Notify(desktop.Message{Type: "notify", Title: "A", Body: "a", Tag: "t-1", URL: "/command/t-1"})
+	_ = n.Notify(desktop.Message{Type: "notify", Title: "B", Tag: "t-2", URL: "/command/t-2"})
+	_ = n.Notify(desktop.Message{Type: "notify", Title: "A again", Tag: "t-1", URL: "/command/t-1?again"})
+	_ = n.Notify(desktop.Message{Type: "notify", Title: "untagged"})
+	if len(bus.calls) != 4 || bus.calls[0].ReplacesID != 0 || bus.calls[1].ReplacesID != 0 ||
+		bus.calls[2].ReplacesID != 1 || bus.calls[3].ReplacesID != 0 || bus.calls[2].Summary != "A again" {
+		t.Fatalf("calls: %+v", bus.calls)
+	}
+
+	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".ActivationToken", Body: []any{uint32(1), "tok"}})
+	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".ActionInvoked", Body: []any{uint32(1), "default"}})
+	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".ActionInvoked", Body: []any{uint32(2), "other"}})
+	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".ActionInvoked", Body: []any{uint32(99), "default"}})
+	if len(clicks) != 1 || clicks[0] != (click{"/command/t-1?again", "tok"}) {
+		t.Errorf("clicks: %+v", clicks)
+	}
+
+	// Closed: the tag starts a new notification.
+	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".NotificationClosed", Body: []any{uint32(2), uint32(2)}})
+	_ = n.Notify(desktop.Message{Type: "notify", Title: "B again", Tag: "t-2"})
+	if last := bus.calls[len(bus.calls)-1]; last.ReplacesID != 0 {
+		t.Errorf("a closed notification was replaced: %+v", last)
+	}
+	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".ActionInvoked", Body: []any{uint32(2), "default"}})
+	if len(clicks) != 1 {
+		t.Errorf("a closed notification's click: %+v", clicks)
+	}
+}
+
+func TestNotificationsWithoutBus(t *testing.T) {
+	n := &Notifications{Connect: func(*Notifications) (Bus, error) { return nil, errors.New("no bus") }}
+	if err := n.Notify(desktop.Message{Type: "notify", Title: "x"}); err == nil {
+		t.Error("no error without a bus")
+	}
+}

@@ -89,7 +89,7 @@ func TestSchemeLinux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, string(desk), "Exec="+f.s.Bin.Syre+" open %u\n", "MimeType=x-scheme-handler/syre;\n")
+	contains(t, string(desk), "Exec="+f.s.Bin.Syre+" app %u\n", "MimeType=x-scheme-handler/syre;\n", "StartupWMClass=syre\n")
 	have, _ := os.ReadFile(mimeapps)
 	want := "[Default Applications]\ntext/html=firefox.desktop\nx-scheme-handler/syre=syre.desktop;\n\n[Added Associations]\nimage/png=gimp.desktop;\n"
 	if string(have) != want {

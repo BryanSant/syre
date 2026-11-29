@@ -147,8 +147,10 @@ func desktopQuote(arg string) string {
 	return strings.ReplaceAll(q, "%", "%%")
 }
 
-// DesktopEntry renders syre.desktop. It also handles syre:// URLs (SYR-RAA5X): the
-// desktop passes the URL as %u, one argument that `syre open` accepts and ignores.
+// DesktopEntry renders syre.desktop. It runs the desktop app, `syre app` (SYR-MAZXQ),
+// whose window's WM_CLASS and Wayland app_id are "syre" (StartupWMClass). It also
+// handles syre:// URLs (SYR-RAA5X): the desktop passes the URL as %u, one argument that
+// `syre app` accepts and ignores.
 func DesktopEntry(syre string) []byte {
 	return []byte(`[Desktop Entry]
 Type=Application
@@ -156,7 +158,7 @@ Version=1.5
 Name=Syre
 GenericName=Agent control plane
 Comment=Run and watch coding agents on your machines
-Exec=` + desktopQuote(syre) + ` open %u
+Exec=` + desktopQuote(syre) + ` app %u
 TryExec=` + syre + `
 Icon=syre
 Terminal=false
@@ -164,6 +166,7 @@ Categories=Development;
 Keywords=agents;claude;codex;
 MimeType=` + schemeMime + `;
 StartupNotify=false
+StartupWMClass=syre
 X-Syre-Generated=syre setup
 `)
 }

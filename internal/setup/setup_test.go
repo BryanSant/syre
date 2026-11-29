@@ -306,7 +306,7 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 					"ExecStart=\""+f.s.Bin.Syre+"\" \"serve\"\n",
 					"warning  path",
 					filepath.Join(l.DataHome, "applications", "syre.desktop"),
-					"Exec="+f.s.Bin.Syre+" open",
+					"Exec="+f.s.Bin.Syre+" app",
 					filepath.Join(l.DataHome, "icons", "hicolor", "48x48", "apps", "syre.png"),
 					filepath.Join(l.DataHome, "icons", "hicolor", "scalable", "apps", "syre.svg"),
 					"command  update-desktop-database",
@@ -360,7 +360,7 @@ func TestSetupInstallsThenIsANoOp(t *testing.T) {
 			switch goos {
 			case "linux":
 				desk, err := os.ReadFile(filepath.Join(l.DataHome, "applications", "syre.desktop"))
-				if err != nil || !strings.Contains(string(desk), "Exec="+f.s.Bin.Syre+" open") || !strings.Contains(string(desk), "Terminal=false") {
+				if err != nil || !strings.Contains(string(desk), "Exec="+f.s.Bin.Syre+" app") || !strings.Contains(string(desk), "Terminal=false") {
 					t.Errorf("desktop entry: %v\n%s", err, desk)
 				}
 				contains(t, strings.Join(f.runner.calls, "\n"), "update-desktop-database", "gtk-update-icon-cache")
@@ -642,7 +642,7 @@ func TestManagedInstallCopiesNothing(t *testing.T) {
 	if strings.Contains(out, "binaries  file") || strings.Contains(out, "copy of") {
 		t.Errorf("managed install copies binaries:\n%s", out)
 	}
-	contains(t, out, "Exec=/opt/syre/bin/syre open", `ExecStart="/opt/syre/bin/syre" "serve"`)
+	contains(t, out, "Exec=/opt/syre/bin/syre app", `ExecStart="/opt/syre/bin/syre" "serve"`)
 }
 
 func TestDesktopQuote(t *testing.T) {

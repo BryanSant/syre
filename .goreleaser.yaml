@@ -5,6 +5,7 @@ project_name: syre
 before:
   hooks:
     - make web
+    - make linux-app VERSION={{ .Version }}
 
 builds:
   - id: syre
