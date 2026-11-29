@@ -16,6 +16,10 @@ const (
 	// spaces the discoveries of a source whose store keeps changing (an agent at work).
 	watchDebounce = 100 * time.Millisecond
 	watchMinGap   = time.Second
+	// watchFollowUp is the gap allowed instead after a quiet spell: an agent starting a
+	// session writes a status file and then the transcript a moment later, and the
+	// second change shouldn't wait out the full gap.
+	watchFollowUp = 250 * time.Millisecond
 	// recentHot keeps a session written this recently in its own file watch, where a
 	// directory watch doesn't report appends (macOS).
 	recentHot = 10 * time.Minute
@@ -36,7 +40,7 @@ func (r *Registry) Run(ctx context.Context, around func(pass func()) bool) {
 		around = func(pass func()) bool { pass(); return false }
 	}
 	rs := &runState{r: r, watched: map[string]watchEntry{}, unwatched: map[string]bool{},
-		dirty: map[string]time.Time{}, resync: map[string]bool{}, last: map[string]time.Time{},
+		dirty: map[string]time.Time{}, resync: map[string]bool{}, last: map[string]time.Time{}, prev: map[string]time.Time{},
 		files: map[string]bool{}, goneSeen: map[int]bool{}}
 	if !r.cfg.NoWatch {
 		if w, err := r.cfg.newWatcher(); err != nil {
@@ -107,6 +111,7 @@ type runState struct {
 	dirty     map[string]time.Time // a change seen since the source's last discovery
 	resync    map[string]bool      // its directory set may have changed
 	last      map[string]time.Time // the source's last discovery
+	prev      map[string]time.Time // and the one before
 	lastFull  time.Time
 	lastPass  time.Time
 	lastCheck time.Time
@@ -239,7 +244,7 @@ func (rs *runState) next(now time.Time) time.Time {
 		}
 	}
 	for agent, t := range rs.dirty {
-		earlier(maxTime(t.Add(watchDebounce), rs.last[agent].Add(watchMinGap)))
+		earlier(maxTime(t.Add(watchDebounce), rs.nextEvent(agent)))
 	}
 	rs.r.mu.Lock()
 	graceAt := rs.r.graceAt
@@ -284,7 +289,7 @@ func (rs *runState) due(now time.Time) (map[string]bool, bool) {
 		}
 	}
 	for agent, t := range rs.dirty {
-		if !now.Before(t.Add(watchDebounce)) && !now.Before(rs.last[agent].Add(watchMinGap)) {
+		if !now.Before(t.Add(watchDebounce)) && !now.Before(rs.nextEvent(agent)) {
 			only[agent] = true
 		}
 	}
@@ -352,7 +357,7 @@ func (rs *runState) run(ctx context.Context, only map[string]bool, around func(p
 	for _, src := range rs.r.cfg.Sources {
 		agent := src.Agent()
 		if only == nil || only[agent] {
-			rs.last[agent] = now
+			rs.prev[agent], rs.last[agent] = rs.last[agent], now
 			delete(rs.dirty, agent)
 		}
 	}
@@ -390,6 +395,16 @@ func (rs *runState) watchHotFiles(now time.Time) {
 			}
 		}
 	}
+}
+
+// nextEvent is the earliest a change may discover agent again: watchMinGap after its
+// last discovery, or watchFollowUp when the one before that was a quiet spell earlier.
+func (rs *runState) nextEvent(agent string) time.Time {
+	last, prev := rs.last[agent], rs.prev[agent]
+	if last.Sub(prev) >= 2*watchMinGap {
+		return last.Add(watchFollowUp)
+	}
+	return last.Add(watchMinGap)
 }
 
 func maxTime(a, b time.Time) time.Time {
