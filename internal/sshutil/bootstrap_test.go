@@ -85,6 +85,12 @@ func TestSSHAndSCPArgvSeparateTargetWithDoubleDash(t *testing.T) {
 	if j := slices.Index(sargs, "-P"); j < 0 || j > k || sargs[j+1] != "2200" {
 		t.Fatalf("scp port option must precede --: %q", sargs)
 	}
+	if j := slices.Index(sargs, "Compression=yes"); j < 1 || j > k || sargs[j-1] != "-o" {
+		t.Fatalf("scp must compress the copy (SYR-ZJB0H): %q", sargs)
+	}
+	if slices.Contains(args, "Compression=yes") {
+		t.Fatalf("plain ssh commands stay uncompressed: %q", args)
+	}
 }
 
 func TestFingerprintSHA256(t *testing.T) {

@@ -148,8 +148,12 @@ func sshArgs(t Target, extraOpts []string, remoteCmd string) []string {
 }
 
 // scpArgs builds the scp argv, with "--" before the source and destination operands.
+// The copy is compressed (SYR-ZJB0H): syred is ~17 MB and about 7 MB compressed, which
+// matters on a slow uplink. ssh compresses on the fly, so the remote needs nothing to
+// unpack it, and the hash check still covers the plain binary.
 func scpArgs(t Target, extraOpts []string, src, remotePath string) []string {
 	args := append([]string{}, baseSSHOptions...)
+	args = append(args, "-o", "Compression=yes")
 	args = append(args, extraOpts...)
 	if t.Port != "" {
 		args = append(args, "-P", t.Port)
