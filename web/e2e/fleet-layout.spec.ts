@@ -165,10 +165,14 @@ test.describe('Fleet machine row layout', () => {
     const fallback = target === 'claude' ? 'codex' : 'claude';
     const until = new Date(Date.now() + 3 * 3600_000);
     until.setSeconds(0, 0);
-    const hh = String(until.getHours()).padStart(2, '0');
-    const mm = String(until.getMinutes()).padStart(2, '0');
+    // The browser's own locale formats the time, with the day unless it's today (SYR-H7Z9S).
+    const when = await page.evaluate((iso) => {
+      const d = new Date(iso);
+      const t = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${t}`;
+    }, until.toISOString());
     const names: Record<string, string> = { claude: 'Claude', codex: 'Codex', grok: 'Grok', agy: 'Antigravity', cursor: 'Cursor', copilot: 'Copilot', mock: 'Mock' };
-    const label = `${names[target] ?? target} disabled until ${hh}:${mm} → fallback ${names[fallback] ?? fallback}`;
+    const label = `${names[target] ?? target} disabled until ${when} → fallback ${names[fallback] ?? fallback}`;
     let id = '';
     try {
       const created = await page.evaluate(async (body) => {

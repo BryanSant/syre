@@ -4,7 +4,7 @@ import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, curso
 import { ApiClientService } from '../core/services/api-client.service';
 import { AgentAccountsStore, normalizeAccountsPayload } from '../core/state/agent-accounts.store';
 import { ReloginService } from '../features/chat/relogin.service';
-import { FooterAccountRow, FooterUsageComponent, entryFitClass, footerEntries, footerStateLine, overflowChips } from './footer-usage.component';
+import { FooterAccountRow, FooterUsageComponent, entryFitClass, entryTooltip, footerEntries, footerStateLine, overflowChips } from './footer-usage.component';
 
 describe('footer usage', () => {
   beforeEach(() => {
@@ -83,6 +83,21 @@ describe('footer usage', () => {
       ['Cursor', 'not installed'],
       ['Copilot', 'not installed'],
     ]);
+  });
+
+  it('tells a disabled agent or account in its tooltip, with the fallback and reason (SYR-H7Z9S)', () => {
+    const now = new Date(2026, 10, 28, 12, 0);
+    const until = new Date(2026, 10, 30, 4, 7).toISOString();
+    const grokOff = { id: 'g', sid: 'dr-g', kind: 'provider.disable', target: 'grok', until, reason: 'seven-day usage window exhausted', params: { scope: 'account' as const, fallback: 'claude' }, created_at: now.toISOString() };
+    const codexOff = { id: 'c', sid: 'dr-c', kind: 'provider.disable', target: 'codex', until, params: { scope: 'agent' as const }, created_at: now.toISOString() };
+    const rows: FooterAccountRow[] = [
+      { workerId: 'w', host: 'h', account: { id: 'grok', agent: 'grok', label: 'Grok' } as FooterAccountRow['account'], health: 'exhausted', percent: 100, state: '', windows: [] },
+    ];
+    const [grok, ...rest] = footerEntries(rows, new Set());
+    expect(entryTooltip(grok, [grokOff], now)).toMatch(/^Account grok disabled until Mon 4:07.* → fallback Claude · seven-day usage window exhausted$/);
+    const codex = rest.find((e) => e.agent === 'codex')!;
+    expect(entryTooltip(codex, [codexOff], now)).toMatch(/^Codex disabled until Mon 4:07/);
+    expect(entryTooltip(codex, [], now)).toBe('Codex: not installed');
   });
 
   it('collapses what does not fit into +N per breakpoint', () => {

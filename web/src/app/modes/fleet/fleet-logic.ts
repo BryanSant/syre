@@ -1,5 +1,6 @@
 import { HeatHistory, HeatSample, ProjectGroup, ShellInfo, SubagentActivity, WorkerHeat } from '../../core/models/activity.models';
 import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/syre.models';
+import { formatResetTime } from '../../core/models/agent-usage';
 import { heatLevelOf } from '../../core/state/activity-logic';
 import { WorkItem, occupiesSlot } from '../../core/state/work-logic';
 import { SessionActivity } from '../../core/models/activity.models';
@@ -100,13 +101,23 @@ export function providerAgentLabel(name: string): string {
   }
 }
 
-/** "Codex disabled until 14:00 → fallback Claude", or "Account claude2 disabled until 14:00". */
-export function providerDirectiveText(d: PolicyDirective): string {
-  const clock = d.until ? clockHHMM(d.until) : '';
-  const tail = clock ? ` until ${clock}` : '';
+/**
+ * "Codex disabled until Mon 4:07 AM → fallback Claude", or "Account claude2 disabled until
+ * 4:07 PM". The day and clock follow the user's locale, with a day unless it's today
+ * (SYR-H7Z9S: "04:07" alone was ambiguous days ahead).
+ */
+export function providerDirectiveText(d: PolicyDirective, now = Date.now()): string {
+  const when = d.until ? formatResetTime(d.until, new Date(now)) : '';
+  const tail = when ? ` until ${when}` : '';
   const fb = d.params?.fallback ? ` → fallback ${providerAgentLabel(d.params.fallback)}` : '';
   if (d.params?.scope === 'account') return `Account ${d.target} disabled${tail}${fb}`;
   return `${providerAgentLabel(d.target)} disabled${tail}${fb}`;
+}
+
+/** providerDirectiveText plus the directive's reason, for a tooltip. */
+export function providerDirectiveTooltip(d: PolicyDirective, now = Date.now()): string {
+  const reason = d.reason?.trim();
+  return providerDirectiveText(d, now) + (reason ? ` · ${reason}` : '');
 }
 
 function directiveStillActive(d: PolicyDirective, now: number): boolean {
@@ -125,7 +136,7 @@ export function providerDirectives(directives: readonly PolicyDirective[] | unde
 
 /** One line per active provider disable, for the fleet strip and the usage popover. */
 export function providerDirectiveLines(directives: readonly PolicyDirective[] | undefined, now = Date.now()): string[] {
-  return providerDirectives(directives, now).map(providerDirectiveText);
+  return providerDirectives(directives, now).map((d) => providerDirectiveText(d, now));
 }
 
 /** Agent-wide disables for agents this machine has installed. Account disables stay in usage. */
@@ -137,19 +148,35 @@ export function providerBadgesForWorker(
   const agents = new Set((worker.agents ?? []).map((a) => a.toLowerCase()));
   return providerDirectives(directives, now)
     .filter((d) => d.params?.scope !== 'account' && agents.has(d.target.toLowerCase()))
-    .map((d) => ({ id: d.id, text: providerDirectiveText(d) }));
+    .map((d) => ({ id: d.id, text: providerDirectiveText(d, now) }));
 }
 
 /**
- * The provider line for one account: an account-scoped disable wins, otherwise
- * an agent-wide disable of that account's agent. Empty when neither applies.
+ * The provider disable that applies to one account: an account-scoped disable wins,
+ * otherwise an agent-wide disable of that account's agent.
  */
-export function accountProviderNote(accountId: string, agent: string, directives: readonly PolicyDirective[] | undefined, now = Date.now()): string {
+export function accountProviderDirective(
+  accountId: string,
+  agent: string,
+  directives: readonly PolicyDirective[] | undefined,
+  now = Date.now(),
+): PolicyDirective | undefined {
   const list = providerDirectives(directives, now);
-  const account = list.find((d) => d.params?.scope === 'account' && d.target === accountId);
-  if (account) return providerDirectiveText(account);
-  const wide = list.find((d) => d.params?.scope !== 'account' && d.target.toLowerCase() === agent.toLowerCase());
-  return wide ? providerDirectiveText(wide) : '';
+  return (
+    list.find((d) => d.params?.scope === 'account' && d.target === accountId) ??
+    list.find((d) => d.params?.scope !== 'account' && d.target.toLowerCase() === agent.toLowerCase())
+  );
+}
+
+/** The provider line for one account (accountProviderDirective's text); "" when none applies. */
+export function accountProviderNote(accountId: string, agent: string, directives: readonly PolicyDirective[] | undefined, now = Date.now()): string {
+  const d = accountProviderDirective(accountId, agent, directives, now);
+  return d ? providerDirectiveText(d, now) : '';
+}
+
+/** An agent-wide disable of agent, for an agent with no account listed. */
+export function agentProviderDirective(agent: string, directives: readonly PolicyDirective[] | undefined, now = Date.now()): PolicyDirective | undefined {
+  return providerDirectives(directives, now).find((d) => d.params?.scope !== 'account' && d.target.toLowerCase() === agent.toLowerCase());
 }
 
 /** A machine's state badge (grey baseline; amber only for FULL). */

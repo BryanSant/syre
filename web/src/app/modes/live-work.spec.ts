@@ -1,3 +1,4 @@
+import { formatResetTime } from '../core/models/agent-usage';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { HeatHistory, SessionActivity } from '../core/models/activity.models';
@@ -26,6 +27,7 @@ import {
   accountProviderNote,
   directiveBadgeText,
   providerDirectiveText,
+  providerDirectiveTooltip,
   heatStrip,
   heatText,
   machineBadge,
@@ -343,10 +345,19 @@ describe('fleet machine rows', () => {
       id: 'a', sid: 'dr-a', kind: 'provider.disable', target: 'claude2', until: until.toISOString(),
       params: { scope: 'account', fallback: 'grok' }, created_at: iso(NOW),
     };
-    const agentLine = `Codex disabled until ${hh}:${mm} → fallback Claude`;
-    const accountLine = `Account claude2 disabled until ${hh}:${mm} → fallback Grok`;
-    expect(providerDirectiveText(disable)).toBe(agentLine);
-    expect(providerDirectiveText(acct)).toBe(accountLine);
+    // The day and clock follow the locale, with the day unless it's today (SYR-H7Z9S).
+    const when = formatResetTime(until.toISOString(), new Date(NOW));
+    expect(when).not.toBe(`${hh}:${mm}`);
+    const agentLine = `Codex disabled until ${when} → fallback Claude`;
+    const accountLine = `Account claude2 disabled until ${when} → fallback Grok`;
+    expect(providerDirectiveText(disable, NOW)).toBe(agentLine);
+    expect(providerDirectiveText(acct, NOW)).toBe(accountLine);
+    expect(providerDirectiveTooltip({ ...disable, reason: 'seven-day usage window exhausted' }, NOW)).toBe(
+      `${agentLine} · seven-day usage window exhausted`,
+    );
+    // Two days ahead, the line names the day.
+    const later = { ...disable, until: new Date(NOW + 50 * 3600_000).toISOString() };
+    expect(providerDirectiveText(later, NOW)).toMatch(/^Codex disabled until \w{3} /);
     const rows = machineRows({ workers: [worker('w1', 'desk')], tasks: [], groups: [], items: {}, allItems: [], heat: {}, now: NOW, directives: [disable, acct] });
     expect(rows[0].directiveBadges.map((b) => b.text)).toEqual([agentLine]);
     expect(accountProviderNote('claude2', 'claude', [disable, acct], NOW)).toBe(accountLine);

@@ -21,7 +21,15 @@ import { IconComponent } from '../shared/icon.component';
 import { PopoverComponent, PopoverTriggerDirective } from '../shared/popover.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
 import { UsageRingComponent } from '../shared/usage-ring.component';
-import { accountProviderNote, providerAgentLabel, providerDirectiveLines } from '../modes/fleet/fleet-logic';
+import {
+  accountProviderDirective,
+  accountProviderNote,
+  agentProviderDirective,
+  providerAgentLabel,
+  providerDirectiveLines,
+  providerDirectiveTooltip,
+} from '../modes/fleet/fleet-logic';
+import { PolicyDirective } from '../core/models/syre.models';
 
 /** The agents Syre supports: the footer lists each one, used or not (SYR-S9Z25). */
 export const SUPPORTED_AGENTS = ['claude', 'codex', 'grok', 'agy', 'cursor', 'copilot'] as const;
@@ -69,6 +77,19 @@ export function footerEntries(rows: FooterAccountRow[], installed: ReadonlySet<s
  * md, lg and xl breakpoints; the rest collapse into "+N", which opens the popover.
  */
 export const FOOTER_FITS = [2, 4, 6, 8] as const;
+
+/**
+ * An entry's tooltip (pure, for tests): a provider disable that applies, with its
+ * fallback and reason (SYR-H7Z9S); else the account's state line; else why it has none.
+ */
+export function entryTooltip(e: FooterEntry, directives: readonly PolicyDirective[] | undefined, now = new Date()): string {
+  const d = e.row
+    ? accountProviderDirective(e.row.account.id, e.agent, directives, now.getTime())
+    : agentProviderDirective(e.agent, directives, now.getTime());
+  if (d) return providerDirectiveTooltip(d, now.getTime());
+  if (e.row) return `${e.label}: ${footerStateLine(e.row.account, now)}`;
+  return `${e.label}: ${e.reason}`;
+}
 const FIT_CLASSES = ['inline-flex', 'hidden md:inline-flex', 'hidden lg:inline-flex', 'hidden xl:inline-flex', 'hidden 2xl:inline-flex'];
 const MORE_CLASSES = ['inline md:hidden', 'hidden md:inline lg:hidden', 'hidden lg:inline xl:hidden', 'hidden xl:inline 2xl:hidden'];
 
@@ -129,6 +150,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
             [attr.data-usage-account]="e.row ? e.row.account.id : null"
             [attr.data-usage-agent]="e.agent"
             [attr.data-muted]="e.reason ? 'true' : null"
+            [syTooltip]="tooltip(e)"
           >
             <app-icon [name]="e.agent" [size]="11" [class.opacity-50]="!!e.reason" />
             <span [class.text-[#b4b6be]]="!e.reason" [class.text-[var(--sy-text-muted)]]="!!e.reason">{{ e.label }}</span>
@@ -302,6 +324,10 @@ export class FooterUsageComponent {
     const u = this.fleet.usage();
     return (u.total_input_tokens + u.total_output_tokens).toLocaleString();
   });
+
+  tooltip(e: FooterEntry): string {
+    return entryTooltip(e, this.fleet.directives());
+  }
 
   fitClass(i: number): string {
     return entryFitClass(i);
