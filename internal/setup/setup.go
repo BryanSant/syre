@@ -149,7 +149,8 @@ type Setup struct {
 	Ports Ports
 	// Registry is the Windows registry (HKCU); nil elsewhere.
 	Registry Registry
-	// LookPath finds optional desktop tools (update-desktop-database, ...).
+	// LookPath finds optional desktop tools (update-desktop-database, ...), given a
+	// name on PATH or an absolute path (exec.LookPath).
 	LookPath func(string) (string, error)
 	// PATH is the user's PATH, to warn when BinDir is not on it (Linux, macOS).
 	PATH string
@@ -914,19 +915,15 @@ func (s *Setup) commandStep(part string, name string, args ...string) *step {
 	}
 }
 
-// runOptional runs a desktop tool when it is installed, ignoring failures.
+// runOptional runs a desktop tool when it is installed, ignoring failures. LookPath
+// finds it, by name on PATH or at its absolute path (lsregister), so a test that lays
+// out another OS decides what is installed there, not the host's file system.
 func (s *Setup) runOptional(ctx context.Context, name string, args ...string) {
-	exe := name
-	if !filepath.IsAbs(name) {
-		if s.LookPath == nil {
-			return
-		}
-		p, err := s.LookPath(name)
-		if err != nil {
-			return
-		}
-		exe = p
-	} else if _, err := os.Stat(name); err != nil {
+	if s.LookPath == nil {
+		return
+	}
+	exe, err := s.LookPath(name)
+	if err != nil {
 		return
 	}
 	if _, err := s.Runner.Run(ctx, "", exe, args...); err != nil {

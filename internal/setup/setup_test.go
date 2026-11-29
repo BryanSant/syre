@@ -207,11 +207,16 @@ func newFixture(t *testing.T, goos string) *fixture {
 	f.s = &Setup{
 		Layout: l, Bin: bin, Version: "1.2.3", Out: f.out,
 		Runner: f.runner, Services: f.svc, Syred: f.syred, Hub: f.hub, Registry: f.reg,
-		LookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
-		PATH:     "/usr/bin",
-		Open:     func(context.Context) error { f.opens++; return nil },
-		Sleep:    func(time.Duration) { f.hub.healthy = len(f.svc.installed) > 0 },
-		HubWait:  50 * time.Millisecond,
+		LookPath: func(name string) (string, error) {
+			if strings.HasPrefix(name, "/") { // lsregister's absolute path, on any host
+				return name, nil
+			}
+			return "/usr/bin/" + name, nil
+		},
+		PATH:    "/usr/bin",
+		Open:    func(context.Context) error { f.opens++; return nil },
+		Sleep:   func(time.Duration) { f.hub.healthy = len(f.svc.installed) > 0 },
+		HubWait: 50 * time.Millisecond,
 	}
 	return f
 }
