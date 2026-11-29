@@ -1,5 +1,6 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { SwUpdate, VersionReadyEvent } from '@angular/service-worker';
+import { HostService } from './host.service';
 
 /** How often to ask the service worker to look for a new build. */
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
@@ -13,6 +14,9 @@ const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 export class AppUpdateService {
   // Optional: absent in unit tests and when the service worker is not provided.
   private readonly swUpdate = inject(SwUpdate, { optional: true });
+  private readonly host = inject(HostService, { optional: true });
+  /** The hub's version this page loaded with (desktop app only). */
+  private loadedVersion = '';
 
   /** True once a new version has been downloaded and is ready to activate. */
   readonly updateReady = signal(false);
@@ -22,6 +26,11 @@ export class AppUpdateService {
   private started = false;
 
   start(destroyRef: DestroyRef): void {
+    if (!this.started && this.host?.isDesktopApp) {
+      this.started = true;
+      this.watchHubVersion(destroyRef);
+      return;
+    }
     const sw = this.swUpdate;
     if (this.started || !sw?.isEnabled) return;
     this.started = true;
@@ -57,10 +66,33 @@ export class AppUpdateService {
     }
   }
 
+  /**
+   * The desktop app (SYR-MAZXQ) has no service worker, and its page can stay open for
+   * days. A hub upgrade serves a new UI: the hub's version changes, so offer a reload.
+   */
+  private watchHubVersion(destroyRef: DestroyRef): void {
+    const look = async () => {
+      const v = await hubVersion();
+      if (!v) return;
+      if (!this.loadedVersion) this.loadedVersion = v;
+      else if (v !== this.loadedVersion) this.updateReady.set(true);
+    };
+    const timer = setInterval(() => void look(), CHECK_INTERVAL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void look();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    destroyRef.onDestroy(() => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    });
+    void look();
+  }
+
   /** Activates the downloaded version and reloads into it. */
   async reload(): Promise<void> {
     try {
-      if (this.updateReady()) await this.swUpdate?.activateUpdate();
+      if (this.updateReady() && this.swUpdate?.isEnabled) await this.swUpdate.activateUpdate();
     } finally {
       document.location.reload();
     }
@@ -68,5 +100,17 @@ export class AppUpdateService {
 
   dismiss(): void {
     this.updateReady.set(false);
+  }
+}
+
+/** The hub's version from /api/health ("" when it can't be read). */
+async function hubVersion(): Promise<string> {
+  try {
+    const res = await fetch('/api/health', { cache: 'no-store' });
+    if (!res.ok) return '';
+    const body = (await res.json()) as { version?: string };
+    return body.version ?? '';
+  } catch {
+    return '';
   }
 }

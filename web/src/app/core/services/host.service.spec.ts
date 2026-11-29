@@ -1,0 +1,173 @@
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { SwPush } from '@angular/service-worker';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiClientService } from './api-client.service';
+import { HOST_WINDOW, HostService, hostInfo, isAppPath } from './host.service';
+import { DESKTOP_NOTIFY_KEY, PushService, desktopEndpoint } from './push.service';
+
+/** A stand-in for the desktop app's web view: records posts, dispatches its events. */
+class FakeHostWindow extends EventTarget {
+  posted: Record<string, unknown>[] = [];
+  answer: string | null = 'granted';
+  __syreHost: unknown;
+  webkit?: unknown;
+  chrome?: unknown;
+
+  constructor(bridge: 'webkit' | 'webview2' = 'webkit') {
+    super();
+    this.__syreHost = Object.freeze({ platform: bridge === 'webkit' ? 'macos' : 'windows', bridge, version: '1.0.0' });
+    const postMessage = (json: string) => {
+      const msg = JSON.parse(json) as Record<string, unknown>;
+      this.posted.push(msg);
+      if ((msg['type'] === 'permission' || msg['type'] === 'requestPermission') && this.answer) {
+        queueMicrotask(() => this.emit({ type: 'permission', id: msg['id'], state: this.answer }));
+      }
+    };
+    if (bridge === 'webkit') this.webkit = { messageHandlers: { syre: { postMessage } } };
+    else this.chrome = { webview: { postMessage } };
+  }
+
+  emit(detail: unknown): void {
+    this.dispatchEvent(new CustomEvent('syrehost', { detail }));
+  }
+}
+
+function setup(win: unknown) {
+  const router = { navigateByUrl: vi.fn(async () => true) };
+  const api = {
+    getPushConfig: vi.fn(async () => ({ public_key: 'k', endpoints: [] as string[], prefs: {} })),
+    addPushSubscription: vi.fn(async () => ({ ok: true })),
+    removePushSubscription: vi.fn(async () => ({ ok: true })),
+  };
+  const sw = { isEnabled: false, requestSubscription: vi.fn(), unsubscribe: vi.fn(async () => undefined), subscription: { subscribe: vi.fn() } };
+  TestBed.configureTestingModule({
+    providers: [
+      { provide: HOST_WINDOW, useValue: win },
+      { provide: Router, useValue: router },
+      { provide: ApiClientService, useValue: api },
+      { provide: SwPush, useValue: sw },
+    ],
+  });
+  return { router, api, sw };
+}
+
+describe('HostService (SYR-MAZXQ)', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('is a plain browser without __syreHost', async () => {
+    setup({ addEventListener: () => undefined });
+    const host = TestBed.inject(HostService);
+    expect(host.isDesktopApp).toBe(false);
+    expect(await host.permission()).toBe('denied');
+    expect(hostInfo({ addEventListener: () => undefined, __syreHost: { platform: 'macos', bridge: 'other', version: '' } } as never)).toBeNull();
+  });
+
+  it('posts notifications over the WebKit bridge with an app path only', () => {
+    const win = new FakeHostWindow('webkit');
+    setup(win);
+    const host = TestBed.inject(HostService);
+    expect(host.isDesktopApp).toBe(true);
+    host.notify({ title: 'claude finished', body: 'mac · repo', tag: 'session:t-1', url: '/command/t-1' });
+    host.notify({ title: 'x', body: '', url: 'https://evil.example/' });
+    expect(win.posted).toEqual([
+      { type: 'notify', title: 'claude finished', body: 'mac · repo', tag: 'session:t-1', url: '/command/t-1' },
+      { type: 'notify', title: 'x', body: '', tag: '', url: '/' },
+    ]);
+  });
+
+  it('answers permission questions over WebView2', async () => {
+    const win = new FakeHostWindow('webview2');
+    setup(win);
+    const host = TestBed.inject(HostService);
+    expect(await host.requestPermission()).toBe('granted');
+    win.answer = 'denied';
+    expect(await host.permission()).toBe('denied');
+    expect(win.posted.map((m) => m['type'])).toEqual(['requestPermission', 'permission']);
+  });
+
+  it('opens a notification click in the window, only for app paths', () => {
+    const win = new FakeHostWindow();
+    const { router } = setup(win);
+    TestBed.inject(HostService);
+    win.emit({ type: 'open', url: '/command/t-1' });
+    win.emit({ type: 'open', url: '//evil.example/x' });
+    win.emit({ type: 'open', url: 'javascript:alert(1)' });
+    expect(router.navigateByUrl).toHaveBeenCalledTimes(1);
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/command/t-1');
+    expect(isAppPath('/inbox/c-1')).toBe(true);
+    expect(isAppPath('/\\evil')).toBe(false);
+  });
+});
+
+describe('window.open in the desktop app', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('opens other sites outside the app, and the hub inside, also through a blank window', () => {
+    const win = new FakeHostWindow() as FakeHostWindow & { location: { origin: string }; open?: (u?: string) => unknown };
+    win.location = { origin: 'http://127.0.0.1:8420' };
+    const { router } = setup(win);
+    TestBed.inject(HostService);
+    expect(win.open!('https://github.com/BryanSant/syre/pull/1')).toBeNull();
+    // xterm's link handler: window.open(), then location.href.
+    const w = win.open!() as { opener: unknown; location: { href: string } };
+    w.opener = null;
+    w.location.href = 'https://example.com/docs';
+    win.open!('http://127.0.0.1:8420/command/t-1?x=1');
+    win.open!('javascript:alert(1)');
+    expect(win.posted).toEqual([
+      { type: 'openExternal', url: 'https://github.com/BryanSant/syre/pull/1' },
+      { type: 'openExternal', url: 'https://example.com/docs' },
+    ]);
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/command/t-1?x=1');
+  });
+});
+
+describe('PushService in the desktop app', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('subscribes with a syre-desktop endpoint, no service worker, no install step', async () => {
+    const win = new FakeHostWindow();
+    const { api, sw } = setup(win);
+    const push = TestBed.inject(PushService);
+    expect(push.desktopApp).toBe(true);
+    expect(push.supported()).toBe(true);
+    expect(push.needsInstall()).toBe(false);
+    await push.enable();
+    const endpoint = desktopEndpoint();
+    expect(endpoint).toMatch(/^syre-desktop:[A-Za-z0-9-]{8,64}$/);
+    expect(api.addPushSubscription).toHaveBeenCalledWith({ endpoint }, {});
+    expect(sw.requestSubscription).not.toHaveBeenCalled();
+    expect(push.subscribed()).toBe(true);
+    expect(localStorage.getItem(DESKTOP_NOTIFY_KEY)).toBe('1');
+    // The endpoint is stable across loads.
+    expect(desktopEndpoint()).toBe(endpoint);
+    await push.disable();
+    expect(api.removePushSubscription).toHaveBeenCalledWith(endpoint);
+    expect(sw.unsubscribe).not.toHaveBeenCalled();
+    expect(localStorage.getItem(DESKTOP_NOTIFY_KEY)).toBeNull();
+  });
+
+  it('stays off when the OS denies notifications', async () => {
+    const win = new FakeHostWindow();
+    win.answer = 'denied';
+    const { api } = setup(win);
+    const push = TestBed.inject(PushService);
+    await push.enable();
+    expect(api.addPushSubscription).not.toHaveBeenCalled();
+    expect(push.subscribed()).toBe(false);
+    expect(push.error()).toContain('system settings');
+  });
+
+  it('knows a subscription the hub has for this app', async () => {
+    const win = new FakeHostWindow();
+    const { api } = setup(win);
+    api.getPushConfig.mockResolvedValue({ public_key: 'k', endpoints: [desktopEndpoint()], prefs: {} });
+    const push = TestBed.inject(PushService);
+    await push.load();
+    expect(push.subscribed()).toBe(true);
+    expect(push.permission()).toBe('granted');
+  });
+});

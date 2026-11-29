@@ -37,8 +37,13 @@ const CATEGORIES: { id: Category; label: string }[] = [
         </p>
       } @else if (!push.subscribed()) {
         <p class="m-0 text-[var(--sy-text-muted)]">
-          Get notified when a session waits for you, fails or finishes, and of questions that need
-          you, even with no Syre window open.
+          @if (push.desktopApp) {
+            Get notified when a session waits for you, fails or finishes, and of questions that
+            need you, while the Syre app runs.
+          } @else {
+            Get notified when a session waits for you, fails or finishes, and of questions that
+            need you, even with no Syre window open.
+          }
         </p>
         <button
           type="button"

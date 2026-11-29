@@ -42,7 +42,7 @@ import { FleetStore } from '../state/fleet.store';
 import { TicketStore } from '../state/ticket.store';
 import { CommanderStore } from '../state/commander.store';
 import { AuthService } from './auth.service';
-import { NotificationService } from './notification.service';
+import { HubNotification, NotificationService } from './notification.service';
 
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
 type PtyListener = (ev: PtyFrameEvent) => void;
@@ -398,6 +398,12 @@ export class SyreSocketService {
       case 'usage.update': {
         const p = env.payload as UsageSummary;
         if (p) this.fleetStore.setUsage(p);
+        break;
+      }
+      case 'notification': {
+        // The hub's delivery to the desktop app's subscription (SYR-MAZXQ); a browser
+        // gets Web Push instead and ignores this.
+        this.notifications.showHubNotification(env.payload as HubNotification);
         break;
       }
     }

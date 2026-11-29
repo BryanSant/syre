@@ -1,0 +1,201 @@
+import { Injectable, InjectionToken, inject } from '@angular/core';
+import { Router } from '@angular/router';
+
+/**
+ * The Syre desktop app (SYR-MAZXQ) shows this page in the OS's web view (WKWebView,
+ * WebView2, WebKitGTK) and, before any page script runs, defines window.__syreHost.
+ * This service is the one place that branches on it: the desktop app registers no
+ * service worker, never offers to install the PWA, and shows notifications through
+ * the app. A browser (the PWA, a tab, a phone) has no __syreHost and works as before.
+ * docs/design/desktop-app.md is the contract with the app.
+ */
+export interface SyreHostInfo {
+  platform: 'macos' | 'windows' | 'linux';
+  bridge: 'webkit' | 'webview2';
+  version: string;
+}
+
+/** A notification the app shows natively. url is a path in the app. */
+export interface HostNotification {
+  title: string;
+  body: string;
+  tag?: string;
+  url?: string;
+}
+
+export type HostPermission = NotificationPermission;
+
+interface HostWindow {
+  __syreHost?: SyreHostInfo;
+  location?: { origin: string };
+  open?: (url?: string | URL, target?: string, features?: string) => unknown;
+  webkit?: { messageHandlers?: { syre?: { postMessage(msg: string): void } } };
+  chrome?: { webview?: { postMessage(msg: string): void } };
+  addEventListener(type: string, listener: (ev: Event) => void): void;
+}
+
+/** The window the app injected into (tests provide another). */
+export const HOST_WINDOW = new InjectionToken<HostWindow | null>('HOST_WINDOW', {
+  factory: () => (typeof window === 'undefined' ? null : (window as unknown as HostWindow)),
+});
+
+/** The desktop app's info, or null in a browser. */
+export function hostInfo(w: HostWindow | null = typeof window === 'undefined' ? null : (window as unknown as HostWindow)): SyreHostInfo | null {
+  const h = w?.__syreHost;
+  if (!h || typeof h !== 'object') return null;
+  if (h.bridge !== 'webkit' && h.bridge !== 'webview2') return null;
+  return h;
+}
+
+/** A path in the app: "/command/t-1", never "//host" or a URL. */
+export function isAppPath(p: unknown): p is string {
+  return typeof p === 'string' && p.startsWith('/') && !p.startsWith('//') && !/[\\\r\n]/.test(p);
+}
+
+/** How long to wait for the app to answer a permission question. */
+const ANSWER_TIMEOUT_MS = 30_000;
+
+@Injectable({ providedIn: 'root' })
+export class HostService {
+  private readonly win = inject(HOST_WINDOW);
+  private readonly router = inject(Router);
+
+  /** The desktop app's info; null in a browser. */
+  readonly info: SyreHostInfo | null = hostInfo(this.win);
+  /** This page is the desktop app's window. */
+  readonly isDesktopApp = this.info !== null;
+
+  private nextId = 1;
+  private readonly pending = new Map<number, (state: HostPermission) => void>();
+
+  constructor() {
+    if (!this.isDesktopApp || !this.win) return;
+    this.win.addEventListener('syrehost', (ev) => this.onEvent((ev as CustomEvent).detail));
+    this.win.open = (url?: string | URL) => this.open(url);
+  }
+
+  /**
+   * window.open in the app: the hub's own pages open in this window, others in the
+   * default browser. A blank window.open() (xterm's link handler opens one, then sets
+   * its location) gets a stand-in whose location.href does the same, since the app
+   * has no second window.
+   */
+  open(url?: string | URL): unknown {
+    const raw = url === undefined ? '' : String(url);
+    if (raw && raw !== 'about:blank') {
+      this.openLink(raw);
+      return null;
+    }
+    const go = (u: string) => this.openLink(u);
+    return {
+      opener: null,
+      closed: false,
+      close: () => undefined,
+      focus: () => undefined,
+      location: {
+        set href(u: string) {
+          go(u);
+        },
+        assign: go,
+        replace: go,
+      },
+    };
+  }
+
+  /** Opens url: in this window when it is the hub's, else outside the app. */
+  openLink(url: string): void {
+    let u: URL;
+    try {
+      u = new URL(url, this.win?.location?.origin);
+    } catch {
+      return;
+    }
+    if (this.win?.location && u.origin === this.win.location.origin) {
+      void this.router.navigateByUrl(u.pathname + u.search + u.hash);
+      return;
+    }
+    if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:') this.openExternal(u.href);
+  }
+
+  /** Shows a native notification; a click opens url in this window. */
+  notify(n: HostNotification): void {
+    this.post({
+      type: 'notify',
+      title: n.title,
+      body: n.body,
+      tag: n.tag ?? '',
+      url: isAppPath(n.url) ? n.url : '/',
+    });
+  }
+
+  /** The app's notification permission. */
+  permission(): Promise<HostPermission> {
+    return this.ask('permission');
+  }
+
+  /** Asks the OS for notification permission (macOS prompts once; others grant). */
+  requestPermission(): Promise<HostPermission> {
+    return this.ask('requestPermission');
+  }
+
+  /** Opens an http(s) or mailto URL in the default browser. */
+  openExternal(url: string): void {
+    this.post({ type: 'openExternal', url });
+  }
+
+  private ask(type: 'permission' | 'requestPermission'): Promise<HostPermission> {
+    if (!this.isDesktopApp) return Promise.resolve('denied');
+    const id = this.nextId++;
+    return new Promise<HostPermission>((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        resolve('default');
+      }, ANSWER_TIMEOUT_MS);
+      this.pending.set(id, (state) => {
+        clearTimeout(timer);
+        resolve(state);
+      });
+      if (!this.post({ type, id })) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        resolve('denied');
+      }
+    });
+  }
+
+  private post(msg: Record<string, unknown>): boolean {
+    if (!this.info || !this.win) return false;
+    const json = JSON.stringify(msg);
+    try {
+      if (this.info.bridge === 'webkit') {
+        const h = this.win.webkit?.messageHandlers?.syre;
+        if (!h) return false;
+        h.postMessage(json);
+      } else {
+        const v = this.win.chrome?.webview;
+        if (!v) return false;
+        v.postMessage(json);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private onEvent(detail: unknown): void {
+    if (!detail || typeof detail !== 'object') return;
+    const d = detail as { type?: string; id?: number; state?: string; url?: unknown };
+    switch (d.type) {
+      case 'permission': {
+        const done = typeof d.id === 'number' ? this.pending.get(d.id) : undefined;
+        if (!done) return;
+        this.pending.delete(d.id!);
+        done(d.state === 'granted' || d.state === 'denied' ? d.state : 'default');
+        return;
+      }
+      case 'open':
+        if (isAppPath(d.url)) void this.router.navigateByUrl(d.url);
+        return;
+    }
+  }
+}

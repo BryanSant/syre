@@ -4,6 +4,7 @@ import { SwUpdate, VersionEvent } from '@angular/service-worker';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppUpdateService } from './app-update.service';
+import { HostService } from './host.service';
 
 describe('AppUpdateService', () => {
   let versionUpdates: Subject<VersionEvent>;
@@ -61,5 +62,32 @@ describe('AppUpdateService', () => {
     const svc = TestBed.inject(AppUpdateService);
     svc.start(destroyRef);
     expect(sw.checkForUpdate).not.toHaveBeenCalled();
+  });
+
+  it('in the desktop app, offers a reload when the hub serves another version (SYR-MAZXQ)', async () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SwUpdate, useValue: { ...sw, isEnabled: false } },
+        { provide: HostService, useValue: { isDesktopApp: true } },
+      ],
+    });
+    let version = '1.0.0';
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ version }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const svc = TestBed.inject(AppUpdateService);
+      svc.start(destroyRef);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(svc.updateReady()).toBe(false);
+      version = '1.1.0';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.waitFor(() => expect(svc.updateReady()).toBe(true));
+      expect(sw.checkForUpdate).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
