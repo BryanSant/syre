@@ -424,7 +424,6 @@ func TestMigrateTaskRefusals(t *testing.T) {
 		{"queued", mk(func(t *store.Task) { t.Status = protocol.TaskStatusQueued }), w2, "has not started"},
 		{"never placed", mk(func(t *store.Task) { t.WorkerID = "" }), w2, "has not run on a machine"},
 		{"terminal", mk(func(t *store.Task) { t.Agent = "shell" }), w2, "a terminal does not migrate"},
-		{"two repos", mk(func(t *store.Task) { t.Worktrees = []store.TaskWorktree{{RepoName: "a"}, {RepoName: "b"}} }), w2, "single-repo"},
 		{"not connected", mk(func(*store.Task) {}), w2, "not connected"},
 		{"no target", mk(func(*store.Task) {}), "", "name the machine"},
 	}
@@ -463,8 +462,8 @@ func TestHandoffNoteListsFilesAndUpdates(t *testing.T) {
 	for i := range files {
 		files[i] = protocol.MigrateFile{Path: "f" + string(rune('a'+i%26)), Status: "M"}
 	}
-	note := m.handoffNote(ctx, tk, protocol.MigrateInspectResult{Branch: "fix/p", Head: strings.Repeat("ab", 20), Committed: files,
-		Uncommitted: []protocol.MigrateFile{{Path: "x.go", Status: "??"}}})
+	note := m.handoffNote(ctx, tk, []*migrateRepo{{insp: protocol.MigrateInspectResult{Branch: "fix/p", Head: strings.Repeat("ab", 20), Committed: files,
+		Uncommitted: []protocol.MigrateFile{{Path: "x.go", Status: "??"}}}}})
 	for _, want := range []string{"task t-abc, which moved from machine a to b", "Why it moved: the run on a failed with oom.",
 		"Failure category of the last run: oom.", "fix the parser", "branch fix/p at abababababab, with the uncommitted",
 		"and 5 more", "uncommitted: x.go (untracked)", "- milestone: Read the parser", "- file edit: Edited parse.go",

@@ -155,19 +155,22 @@ type MigrateSummary struct {
 	TaskSID    string `json:"task_sid"`
 	NewTaskID  string `json:"new_task_id,omitempty"`
 	NewTaskSID string `json:"new_task_sid,omitempty"`
+	// NewChatSID is the ticket chat that carries on, for a migrated ticket chat.
+	NewChatSID string `json:"new_chat_sid,omitempty"`
 	From       string `json:"from"`
 	To         string `json:"to"`
 	Status     string `json:"status,omitempty"`
 	Attempt    int    `json:"attempt"`
 	Branch     string `json:"branch,omitempty"`
 	Moves      int    `json:"moves"`
+	Repos      int    `json:"repos,omitzero"`
 	Resumed    bool   `json:"resumed"`
 	ResumeNote string `json:"resume_note,omitempty"`
 }
 
 func (s *FleetService) summarizeMigration(ctx context.Context, r MigrateResult) MigrateSummary {
 	return MigrateSummary{
-		TaskSID: r.TaskSID, NewTaskID: r.NewTaskID, NewTaskSID: r.NewTaskSID,
+		TaskSID: r.TaskSID, NewTaskID: r.NewTaskID, NewTaskSID: r.NewTaskSID, NewChatSID: r.NewChatSID, Repos: len(r.Repos),
 		From: s.hub.workerLabel(ctx, r.From), To: s.hub.workerLabel(ctx, r.To),
 		Status: r.Status, Attempt: r.Attempt, Branch: r.Branch, Moves: len(r.Moves),
 		Resumed: r.Resumed, ResumeNote: r.ResumeNote,

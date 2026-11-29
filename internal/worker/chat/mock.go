@@ -516,6 +516,34 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
+	case strings.Contains(text, "mock_oom_until_moved"), strings.Contains(text, "mock_slow_until_moved"):
+		// Runs out of memory (or works until stopped) until a migration's handoff note
+		// says the work moved (task migration of a ticket chat, SYR-RWCFE); then it
+		// finishes the turn.
+		moved := strings.Contains(text, "moved from machine")
+		if !moved && strings.Contains(text, "mock_slow_until_moved") {
+			for i := 1; ; i++ {
+				if !s.sleep(ctx, 200*time.Millisecond) {
+					s.cancelled(turn)
+					return
+				}
+				s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: turn, MessageID: "m-" + turn, Text: "tick " + itoa(i) + " "})
+			}
+		}
+		if !moved {
+			code := 137
+			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
+				Kind: protocol.ErrKindOOM, Message: "mock ran out of memory (keyword \"mock_oom_until_moved\")", ExitCode: &code,
+			}})
+			return
+		}
+		if !s.deltas(ctx, turn, "m-"+turn, "Picked up the moved work and finished it.") {
+			s.cancelled(turn)
+			return
+		}
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+
 	case strings.Contains(text, "subagents"):
 		if !s.subagents(ctx, turn) {
 			s.cancelled(turn)

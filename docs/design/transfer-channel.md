@@ -241,8 +241,44 @@ A failure at any step removes what was set up on B, records the attempt as faile
 and leaves the old task stopped, where the user can migrate it again or requeue it.
 Each migration is one `task.migrate` or `task.migrate.failed` audit entry (moves, paths,
 bytes, attempt, files), an `action/migrate` fleet event on both tasks' timelines, and a
-`migration` task event on each task. Not yet: tasks that run as agent chats (ticket
-chats) and tasks with more than one repo.
+`migration` task event on each task.
+
+A `failure_category` given for a task that is still running is stored on the attempt
+the stop closes (failed with that category, not canceled), so a migration that then
+succeeds teaches a learned placement rule (SYR-KX2YR) like one after a failed run.
+
+### Ticket chats and multi-repo tasks (SYR-RWCFE)
+
+- **Ticket chats** (the lease path's runs, whose chat events own the ticket's attempt
+  rows) migrate through the same entry point (`MigrateTask`, the REST route, and
+  `manage_work action=migrate`, by task or ticket). Before anything else the ticket's
+  lease moves to the task that will carry on on B (`MoveTicketLease`: only when the
+  lease is free or the old task's, never a done ticket), so the old chat's cancelled
+  turn no longer drives the ticket and the scheduler can't restart it meanwhile; the
+  lease is renewed while the repos move. The chat on A is closed with the grace period
+  (waiting until it is no longer busy), its task ended as canceled, and its open attempt
+  closed here (canceled, or failed with the request's category). B gets a new task and a
+  new chat of the ticket (B's own account for the agent, no agent session: none resumes
+  across machines), the ticket's next attempt (cause migration, linked to the previous
+  one), and the handoff note as the chat's first message. The note's "last updates"
+  include the old chat's messages and tool calls.
+- **Multi-repo tasks**: each repo's work tree is inspected, provisioned, moved (bundle,
+  tarball) and applied in turn, and the result lists every repo (`repos`).
+- **Layout on B**: a ticket chat, and any task with several repos, gets the ticket
+  layout, `<workdir root>/.syre/tickets/<ticket sid>/<repo>` (a multi-repo task without a
+  ticket uses its task sid), where the chat's bindings find and reuse it. The hub
+  remembers each repo's checkout on B for the chat's bindings until B reports it. A
+  worktree of the same checkout already at that path (an earlier run of the ticket on
+  B) is reused: what it had uncommitted is stashed (`syre: left in ... by an earlier
+  run`), then it is reset to the moved commits and the tarball restored. Single-repo
+  PTY sessions keep `<checkout>/.syre-worktrees/<sid>-m<n>`.
+- **Rollback**: a failure in any repo sends `migrate.undo` to B for every repo set up so
+  far, newest first: the worktree it added (not one it reused), the branch it created,
+  and a checkout it created (`git init`, marked `syre.migrateCreated`); clones are
+  kept. A ticket chat's ticket gets its lease back when the old chat never stopped,
+  else it is released (to failed when it was running, otherwise to its prior status),
+  and the failed attempt (category migration, the stage and the repo in its detail) is
+  the ticket's next.
 
 ## Review decisions (2026-11-28)
 

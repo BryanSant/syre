@@ -18,6 +18,10 @@ const (
 	MsgMigrateCheckoutResult = "migrate.checkout.result"
 	MsgMigrateApply          = "migrate.apply"
 	MsgMigrateApplyResult    = "migrate.apply.result"
+	// migrate.undo (hub → B) removes what an apply set up when a later step fails: a
+	// multi-repo migration rolls back every repo (SYR-RWCFE).
+	MsgMigrateUndo       = "migrate.undo"
+	MsgMigrateUndoResult = "migrate.undo.result"
 )
 
 // ErrKindMigration is the failure category of an attempt whose migration failed.
@@ -90,18 +94,46 @@ type MigrateApplyPayload struct {
 	FetchedRef   string `json:"fetched_ref,omitempty"`
 	TarballPath  string `json:"tarball_path,omitempty"`
 	WorktreeName string `json:"worktree_name"`
+	// TicketDir, when set, lays the worktree out as ticket runs do (SYR-RWCFE):
+	// <workdir root>/.syre/tickets/<TicketDir>/<RepoName>, where a ticket chat on B finds
+	// it, instead of <checkout>/.syre-worktrees/<WorktreeName>. A worktree of this
+	// checkout already there (an earlier run of the ticket on B) is reused: its own
+	// uncommitted files are stashed first, then it is moved to Commit.
+	TicketDir string `json:"ticket_dir,omitempty"`
+	RepoName  string `json:"repo_name,omitempty"`
 }
 
 // MigrateApplyResult is the worktree B set up: Restored files written from the
 // tarball, Removed tracked files the sender had deleted, Uncommitted what git status
 // now shows there. CreatedBranch: the branch did not exist on B before.
 type MigrateApplyResult struct {
-	OK            bool          `json:"ok"`
-	Error         string        `json:"error,omitempty"`
-	WorktreePath  string        `json:"worktree_path,omitempty"`
-	Head          string        `json:"head,omitempty"`
-	CreatedBranch bool          `json:"created_branch,omitzero"`
-	Restored      int           `json:"restored,omitzero"`
-	Removed       int           `json:"removed,omitzero"`
-	Uncommitted   []MigrateFile `json:"uncommitted,omitempty"`
+	OK            bool   `json:"ok"`
+	Error         string `json:"error,omitempty"`
+	WorktreePath  string `json:"worktree_path,omitempty"`
+	Head          string `json:"head,omitempty"`
+	CreatedBranch bool   `json:"created_branch,omitzero"`
+	// Reused: the worktree was there already (TicketDir layout); Stashed names the stash
+	// that holds what it had uncommitted.
+	Reused      bool          `json:"reused,omitzero"`
+	Stashed     string        `json:"stashed,omitempty"`
+	Restored    int           `json:"restored,omitzero"`
+	Removed     int           `json:"removed,omitzero"`
+	Uncommitted []MigrateFile `json:"uncommitted,omitempty"`
+}
+
+// MigrateUndoPayload asks B to remove what an apply set up: the worktree (unless the
+// apply reused it), the branch when the apply created it, and the checkout when the
+// migration created it (an empty repository, not a clone).
+type MigrateUndoPayload struct {
+	Checkout       string `json:"checkout"`
+	WorktreePath   string `json:"worktree_path,omitempty"`
+	Branch         string `json:"branch,omitempty"`
+	DeleteBranch   bool   `json:"delete_branch,omitzero"`
+	RemoveCheckout bool   `json:"remove_checkout,omitzero"`
+}
+
+// MigrateUndoResult says whether the undo went through.
+type MigrateUndoResult struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
 }

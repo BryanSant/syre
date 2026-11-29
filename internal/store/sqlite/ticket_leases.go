@@ -149,6 +149,58 @@ func (s *SQLiteStore) ReleaseTicket(ctx context.Context, ticketID, nextStatus st
 	return cur, changed, nil
 }
 
+// MoveTicketLease hands the ticket's lease to taskID on workerID and sets status, when
+// the lease is free or held by fromTaskID; a done ticket is never taken. It reports false
+// when the ticket is not in that state (another task holds it, or it is done).
+func (s *SQLiteStore) MoveTicketLease(ctx context.Context, ticketID, fromTaskID, workerID, taskID, status string, now time.Time, ttl time.Duration) (store.Ticket, bool, error) {
+	if strings.TrimSpace(ticketID) == "" || strings.TrimSpace(workerID) == "" || strings.TrimSpace(taskID) == "" {
+		return store.Ticket{}, false, fmt.Errorf("%w: ticket_id, worker_id and task_id are required", store.ErrInvalidWork)
+	}
+	if status != store.TicketStatusRunning && status != store.TicketStatusNeedsYou {
+		return store.Ticket{}, false, fmt.Errorf("%w: a leased ticket is running or needs_you, not %q", store.ErrInvalidWork, status)
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	if ttl <= 0 {
+		ttl = store.DefaultTicketLeaseTTL
+	}
+	nowStr := formatTime(now)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return store.Ticket{}, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `
+		UPDATE tickets
+		SET status = ?,
+		    lease_worker_id = ?,
+		    lease_task_id = ?,
+		    lease_expires_at = ?,
+		    lease_heartbeat_at = ?,
+		    updated_at = ?
+		WHERE id = ?
+		  AND status != 'done'
+		  AND (lease_worker_id = '' OR lease_task_id = ?)
+	`, status, workerID, taskID, formatTime(now.Add(ttl)), nowStr, nowStr, ticketID, strings.TrimSpace(fromTaskID))
+	if err != nil {
+		return store.Ticket{}, false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return store.Ticket{}, false, nil
+	}
+	tk, err := scanTicket(tx.QueryRowContext(ctx, `SELECT `+ticketColumns+` FROM tickets WHERE id = ?`, ticketID))
+	if err != nil {
+		return store.Ticket{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return store.Ticket{}, false, err
+	}
+	return tk, true, nil
+}
+
 // RenewLeases extends lease_expires_at and lease_heartbeat_at for active leases held by workerID.
 func (s *SQLiteStore) RenewLeases(ctx context.Context, workerID string, ticketIDs []string, now time.Time, ttl time.Duration) (int, error) {
 	if strings.TrimSpace(workerID) == "" || len(ticketIDs) == 0 {

@@ -624,6 +624,10 @@ func (h *Hub) ticketChatBindings(ctx context.Context, ticketID, workerID string)
 		checkoutPath := ""
 		if workerID != "" {
 			checkoutPath, _ = h.WorkerCheckoutPath(ctx, workerID, br.repo.RemoteURL)
+			if checkoutPath == "" {
+				// A migrated chat's checkout, until the machine reports it (SYR-RWCFE).
+				checkoutPath = h.migrating.checkout(workerID, tk.ID, br.repo.Name)
+			}
 		}
 		baseBranch := strings.TrimSpace(br.binding.BaseBranch)
 		if baseBranch == "" {
