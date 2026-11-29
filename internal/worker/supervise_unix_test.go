@@ -141,7 +141,7 @@ func TestRunnerManagedPIDAndTaskEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(runner.ShutdownAll)
+	t.Cleanup(func() { runner.ShutdownAll(15 * time.Second) })
 
 	runner.mu.RLock()
 	pid := runner.tasks[id].pty.Pid()

@@ -80,7 +80,7 @@ func liveGrokSetup(t *testing.T) (string, *Runner, *statusRecorder, *liveEvents)
 	rec := newStatusRecorder()
 	ev := &liveEvents{ch: make(chan protocol.TaskEventPayload, 256)}
 	r := NewRunner(drivers.DefaultRegistry, false, nil, RunnerCallbacks{OnTaskStatus: rec.record, OnTaskEvent: ev.record, OnPtyFrame: ev.recordPty}, nil)
-	t.Cleanup(r.ShutdownAll)
+	t.Cleanup(func() { r.ShutdownAll(15 * time.Second) })
 	return workdir, r, rec, ev
 }
 

@@ -333,7 +333,7 @@ func (d *Daemon) WakeLock() *WakeLockManager {
 func (d *Daemon) shutdown() {
 	_ = d.mcp.Close()
 	d.shutdownChat()
-	d.runner.ShutdownAll()
+	d.runner.ShutdownAll(15 * time.Second)
 	d.wake.Shutdown()
 	if d.bgCancel != nil {
 		d.bgCancel()

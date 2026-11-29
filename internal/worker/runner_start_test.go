@@ -86,7 +86,7 @@ func TestRunnerRejectsDuplicateTaskID(t *testing.T) {
 	if err := r.StartTask(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(r.ShutdownAll)
+	t.Cleanup(func() { r.ShutdownAll(15 * time.Second) })
 	before := len(rec.snapshot())
 
 	err := r.StartTask(context.Background(), req)

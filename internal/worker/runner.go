@@ -53,6 +53,9 @@ type runningTask struct {
 	scroll       *scrollback
 	streamActive atomic.Bool
 	cancelFunc   context.CancelFunc
+	// done is closed when superviseTask has finished with the task (its process
+	// ended, its git summary taken and its final status sent).
+	done chan struct{}
 	// deadline is the task timeout; it does not run while the task is suspended.
 	deadline *taskDeadline
 
@@ -584,6 +587,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	}
 
 	rt := &runningTask{
+		done:             make(chan struct{}),
 		id:               req.TaskID,
 		ticketSID:        req.TicketSID,
 		agent:            req.Agent,
@@ -635,6 +639,9 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 }
 
 func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers.AgentDriver) {
+	if rt.done != nil {
+		defer close(rt.done)
+	}
 	defer func() {
 		rt.cancelFunc()
 		rt.deadline.stop()
@@ -1266,8 +1273,10 @@ func (r *Runner) ResumeTask(taskID string) error {
 	return nil
 }
 
-// ShutdownAll cancels all active tasks cleanly on daemon shutdown.
-func (r *Runner) ShutdownAll() {
+// ShutdownAll cancels all active tasks cleanly on daemon shutdown, and waits up to
+// wait for them to end: a task's last git summary and final status are taken after
+// its process exits, and must not outlive the daemon (its spool, its state dir).
+func (r *Runner) ShutdownAll(wait time.Duration) {
 	r.mu.RLock()
 	list := make([]*runningTask, 0, len(r.tasks))
 	for _, rt := range r.tasks {
@@ -1287,6 +1296,18 @@ func (r *Runner) ShutdownAll() {
 		ps.cancel()
 	}
 	r.mu.Unlock()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for _, rt := range list {
+		if rt.done == nil {
+			continue
+		}
+		select {
+		case <-rt.done:
+		case <-timer.C:
+			return
+		}
+	}
 }
 
 // resolveWorkdirRoot picks the base directory under which per-ticket workdirs
