@@ -185,6 +185,12 @@ func newMCPServer(backend FleetBackend, version string, orchSvc *commander.Servi
 		registerSetPolicyTool(srv, pb)
 	}
 
+	// Commander chats (confirm set) get a request_override tied to the chat
+	// (addChatControlTools); the external /mcp files requests with no chat.
+	if ob, ok := backend.(OverrideBackend); ok && confirm == nil {
+		registerRequestOverrideTool(srv, ob)
+	}
+
 	if ib, ok := backend.(InspectBackend); ok {
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "inspect",

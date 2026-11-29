@@ -170,7 +170,13 @@ func (s *Server) handleWorkProfiles(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"work_key": key, "profiles": list})
+	writeJSON(w, http.StatusOK, workProfilesView{WorkKey: key, Profiles: list})
+}
+
+// workProfilesView is a work key's profiles (GET /api/work-profiles, inspect kind=profile).
+type workProfilesView struct {
+	WorkKey  string              `json:"work_key"`
+	Profiles []store.WorkProfile `json:"profiles"`
 }
 
 // inspectProfile serves inspect kind=profile: target is a ticket or task (its work key)
@@ -190,7 +196,8 @@ func (s *FleetService) inspectProfile(ctx context.Context, req InspectRequest) (
 	res := InspectResult{Target: req.Target, Kind: req.Kind}
 	text := "No attempts of work key " + key + " have ended yet: its profile is unknown."
 	if len(list) > 0 {
-		b, err := json.Marshal(map[string]any{"work_key": key, "profiles": list}, protocol.JSONOptions)
+		// A struct, not a map: json v2 doesn't order map keys, and a page must be stable.
+		b, err := json.Marshal(workProfilesView{WorkKey: key, Profiles: list}, protocol.JSONOptions)
 		if err != nil {
 			return InspectResult{}, err
 		}

@@ -25,6 +25,11 @@ const (
 	InspectKindProfile = "profile"
 	// InspectKindPlacement returns where a task or ticket was placed and why (SYR-QY2TG).
 	InspectKindPlacement = "placement"
+	// InspectKindAttempts returns a ticket's or task's attempt lineage (SYR-QGCRG).
+	InspectKindAttempts = "attempts"
+	// InspectKindRules returns the placement rules, all or those covering a target's
+	// work (read-only; SYR-QGCRG).
+	InspectKindRules = "rules"
 
 	// InspectDefaultMaxLines is the page size when the caller omits max_lines.
 	InspectDefaultMaxLines = 200

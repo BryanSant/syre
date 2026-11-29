@@ -147,21 +147,17 @@ func (h *Hub) prunePlacementLog(ctx context.Context) {
 
 // --- REST ---------------------------------------------------------------------------
 
-// handleListPlacementRules serves GET /api/placement/rules[?all=1].
+// handleListPlacementRules serves GET /api/placement/rules[?all=1][&target=…]: the
+// active rules (all: ended and expired too), or those covering a task's, ticket's or
+// work key's work, the same answer as inspect kind=rules.
 func (s *Server) handleListPlacementRules(w http.ResponseWriter, r *http.Request) {
-	at := s.hub.directiveClock()
-	if r.URL.Query().Get("all") != "" {
-		at = time.Time{}
-	}
-	rules, err := s.store.ListPlacementRules(r.Context(), at)
+	q := r.URL.Query()
+	rules, err := s.service.PlacementRules(r.Context(), q.Get("target"), q.Get("all") != "")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeWorkError(w, err)
 		return
 	}
-	if rules == nil {
-		rules = []store.PlacementRule{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"rules": rules})
+	writeJSON(w, http.StatusOK, rules)
 }
 
 // handleCreatePlacementRule serves POST /api/placement/rules.

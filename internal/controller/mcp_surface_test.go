@@ -109,6 +109,7 @@ func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
 		"manage_work",
 		"memory",
 		"reply",
+		"request_override",
 		"set_policy",
 	}
 	if !slices.Equal(extNames, wantExt) {

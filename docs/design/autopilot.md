@@ -211,6 +211,50 @@ Target: about 10 tools with flat schemas (from 28 today). Old tools fold in as a
 Settings, fan-out, narration and git inspection move to the UI or into these actions. External
 `/mcp` gets the same surface. Schema size is budgeted (below).
 
+### Scheduling surface
+
+The scheduling capabilities (SYR-QGCRG) are actions on these tools, not tools of their own.
+Each answers the same over the hub's MCP (Commander chats, external `/mcp`) and over `syre mcp`,
+which calls the REST twin.
+
+| Capability | Commander call | REST twin | Use it to |
+|---|---|---|---|
+| Fleet snapshot | `fleet_status detail=machines` (or `machine=`) | `GET /api/fleet`, `GET /api/workers/{id}/facts` | read headroom, current load per session, machine policy and facts before choosing a machine |
+| Explain placement (dry run) | `manage_work action=explain`, items as for `dispatch` | `POST /api/placement/explain` | see where work would go and why (ranked machines, rejections, the rules that applied); nothing starts or is remembered |
+| Why it went there | `inspect kind=placement target=<task or ticket>` | `GET /api/tickets/{id}/inspect?kind=placement` | read the latest placements of a task or ticket and who decided |
+| Profiles | `inspect kind=profile target=<task, ticket or work key>` | `GET /api/work-profiles?target=` or `?work_key=` | see runs, success rate, duration and peak memory per machine class |
+| Attempts | `inspect kind=attempts target=<task or ticket>` | `GET /api/tasks/{id}/attempts`, `GET /api/tickets/{id}/attempts` | read each run's machine, agent, outcome, failure category, cause and `prev_attempt_id`. An ad-hoc task's lineage is followed back through the tasks it was migrated from |
+| Rules | `inspect kind=rules [target=<task, ticket or work key>]` | `GET /api/placement/rules[?target=]` | read the active placement rules, all of them or only those covering a piece of work, with machine names |
+| Requeue | `manage_work action=requeue items=[{id}]` | `POST /api/tickets/{id}/requeue`, `POST /api/tasks/{id}/requeue` | send a ticket back to ready, or an ad-hoc task stranded on a machine that went away back to the queue. A task that ended, or that its connected machine still runs, is refused: stop it or migrate it |
+| Migrate | `manage_work action=migrate items=[{id, machine, note}]` | `POST /api/tasks/{id}/migrate` | stop a task, move its branch and uncommitted work to `machine` and start it there with a handoff note (see transfer-channel.md, "Task migration"). `id` may be a ticket (its latest task); the result is a compact summary |
+| Break glass | `request_override(scope, …, duration_minutes, reason)` | `POST /api/overrides` | ask the user for a time-boxed exception: extra slots, a hold lifted, or machine policy rules suspended (`scope=policy`, `rules`) |
+
+Permissions:
+
+- Policy stays read-only. `fleet_status` shows machine policy but nothing on the surface edits it,
+  and `set_policy` only applies tightening directives (`commander_policy_writes`, above). Nothing
+  on the surface writes placement rules: the user writes them (UI, `POST /api/placement/rules`),
+  and Syre learns them from migrations (SYR-KX2YR). The Commander reads them with `kind=rules`.
+- Loosening goes through `request_override`, and only the user can decide it: no MCP tool approves
+  one, and MCP credentials can't reach the REST approve endpoint. `override_self_approve` (REST
+  only) covers a Commander chat's own requests. A request from external `/mcp` or `syre mcp` has
+  no chat, so it always waits for the user. Its decision shows in `inspect kind=events`.
+- Holds apply as they do to `control` and `reply`: an automatic requeue or migration is refused
+  by a hold on the session, and a migration also by a hold on the destination machine. The user's
+  own REST calls are not.
+
+When to use which, for the Commander's prompt (`commander.SchedulingPrompt`) and the scheduler
+skill (SYR-BPFVN):
+
+- Trust the scheduler: dispatch without `machine`. Choose a machine yourself only after
+  `fleet_status detail=machines` and `manage_work action=explain`.
+- Read before acting: `kind=attempts` shows what already happened (Syre retries tickets itself
+  within `retry_limit`), `kind=profile` shows how the work behaves per class, `kind=placement`
+  shows why it went where it did, and `kind=rules` shows what Syre is told to prefer.
+- Failure categories: `oom`, `disk_full` and `timeout` mean a bigger machine (migrate, or let the
+  retry pick a larger class); `usage_limit` and `rate_limit` mean another account or agent;
+  `auth`, `model`, `not_installed` and `missing_tool` mean the user (`ask_user`).
+
 ## Token budgets as tests
 
 Like ka's scenario budgets, CI asserts token counts (a fixed tokenizer approximation) for:

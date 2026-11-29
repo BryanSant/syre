@@ -125,7 +125,7 @@ that joined by hand.
 - **Stdio Bridge:** Configure your local desktop/CLI commander to run `syre mcp`. On the
   hub's machine it needs nothing else; elsewhere run `syre login https://hub:8420` once.
 
-Available MCP tools: `fleet_status`, `backlog`, `manage_work`, `control`, `set_policy`, `reply`, `inspect`, `memory`, `ask_commander`.
+Available MCP tools: `fleet_status`, `backlog`, `manage_work`, `control`, `set_policy`, `reply`, `inspect`, `memory`, `request_override`, `ask_commander`. The scheduling actions (explain, migrate, attempts, rules, ...) are listed in [docs/design/autopilot.md](docs/design/autopilot.md#scheduling-surface).
 
 ### 5. Built-in Commander Chat Configuration
 

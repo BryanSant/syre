@@ -229,7 +229,8 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 	if fleet != nil {
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "request_override",
-			Description: "Ask the user for a time-boxed exception to a limit or hold (scope: machine_slots, hold, session, machine). Returns immediately; enforced once approved.",
+			Description: requestOverrideDesc,
+			InputSchema: requestOverrideSchema,
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestOverrideInput) (*mcp.CallToolResult, any, error) {
 			o, err := h.createOverride(ctx, chatID, in)
 			if err != nil {

@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -176,13 +175,15 @@ func refuse(format string, a ...any) error {
 // The error is errMigrateRefused (wrapped) when nothing was done.
 func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req MigrateRequest) (MigrateResult, error) {
 	h := s.hub
-	taskID := resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(taskRef))
-	t, err := s.store.GetTask(ctx, taskID)
+	t, err := s.migrationTask(ctx, strings.TrimSpace(taskRef))
 	if err != nil {
 		return MigrateResult{}, fmt.Errorf("task %s: %w", taskRef, err)
 	}
 	from := t.WorkerID
-	to := resolveRef(ctx, s.store, ids.Machine, strings.TrimSpace(req.To))
+	to := ""
+	if ref := strings.TrimSpace(req.To); ref != "" {
+		to = h.resolveMachine(ctx, ref)
+	}
 	res := MigrateResult{TaskID: t.ID, TaskSID: t.SID, From: from, To: to, Moves: []MoveResult{}}
 	switch {
 	case to == "":
@@ -210,6 +211,9 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 		if !h.IsWorkerConnected(id) {
 			return res, refuse("machine %s is not connected", h.workerLabel(ctx, id))
 		}
+	}
+	if err := h.migrationHold(ctx, t, to); err != nil {
+		return res, err
 	}
 	if !h.migrating.begin(t.ID) {
 		return res, refuse("task %s is already being migrated", t.SID)

@@ -255,7 +255,7 @@ var (
 		"properties": map[string]any{
 			"action": map[string]any{
 				"type": "string",
-				"enum": []any{"create", "update", "cancel", "requeue", "dispatch", "create_project", "add_repo", "label", "unlabel", "group", "ungroup"},
+				"enum": []any{"create", "update", "cancel", "requeue", "dispatch", "explain", "migrate", "create_project", "add_repo", "label", "unlabel", "group", "ungroup"},
 			},
 			"items": map[string]any{
 				"type": "array",
@@ -321,7 +321,7 @@ var (
 		"type": "object",
 		"properties": map[string]any{
 			"target":    map[string]any{"type": "string"},
-			"kind":      map[string]any{"type": "string", "enum": []any{"digest", "diff_stat", "diff", "stderr", "log", "transcript", "file", "result", "events", "audit", "profile", "placement"}},
+			"kind":      map[string]any{"type": "string", "enum": []any{"digest", "diff_stat", "diff", "stderr", "log", "transcript", "file", "result", "events", "audit", "profile", "placement", "attempts", "rules"}},
 			"repo":      map[string]any{"type": "string"},
 			"path":      map[string]any{"type": "string"},
 			"max_lines": map[string]any{"type": "integer"},
@@ -342,6 +342,22 @@ var (
 		"required": []any{"action"},
 	}
 
+	requestOverrideSchema = map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"scope":            map[string]any{"type": "string", "enum": []any{"machine_slots", "hold", "session", "machine", "policy"}},
+			"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "policy: role, allowed_work, quiet_hours, max_sessions, max_load, reserve_cpu, min_free_ram"},
+			"machine":          map[string]any{"type": "string"},
+			"hold_id":          map[string]any{"type": "string"},
+			"task_id":          map[string]any{"type": "string"},
+			"chat_id":          map[string]any{"type": "string"},
+			"extra_slots":      map[string]any{"type": "integer"},
+			"duration_minutes": map[string]any{"type": "integer", "description": "1-1440, from approval"},
+			"reason":           map[string]any{"type": "string"},
+		},
+		"required": []any{"scope", "duration_minutes", "reason"},
+	}
+
 	setPolicySchema = map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -357,13 +373,14 @@ var (
 )
 
 const (
-	fleetStatusDesc = "Fleet summary grouped by capability (default) with directives and holds; per-machine facts, policy and current load (per session, agent vs other, user idle) when detail=machines or machine is set; load history of a session or machine with detail=history."
-	backlogDesc     = "Compact table of projects/repos, tickets (sid, title, status, lease, blockers), and ad-hoc tasks."
-	manageWorkDesc  = "Batch create/update/cancel/requeue tickets, dispatch tasks (kind, requirements), create projects/repos, or (un)label/(un)group machines (machine: a,b)."
-	controlDesc     = "Pause, resume, stop, drain, undrain, suspend, veto, or toggle autopilot at ticket, session, machine, project, or fleet scope. Resume/undrain require user confirmation."
-	replyDesc       = "Steer a running task/session or answer a delegated question (only via answer_question rules)."
-	memoryDesc      = "Save or recall concise fleet/project/session memory entries."
-	setPolicyDesc   = "Set a tightening policy directive (machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause). Loosening (directive=end, raising caps, a less strict guardrail mode) requires request_override."
+	fleetStatusDesc     = "Fleet summary grouped by capability (default) with directives and holds; per-machine facts, headroom, policy (read-only) and current load (per session, agent vs other, user idle) when detail=machines or machine is set; load history of a session or machine with detail=history."
+	backlogDesc         = "Compact table of projects/repos, tickets (sid, title, status, lease, blockers), and ad-hoc tasks."
+	manageWorkDesc      = "Batch create/update/cancel/requeue tickets or tasks; dispatch tasks (kind, requirements); explain (dispatch dry run: where and why, nothing starts); migrate (id, machine, note: move a task and its work to that machine); create projects/repos; (un)label/(un)group machines (machine: a,b)."
+	controlDesc         = "Pause, resume, stop, drain, undrain, suspend, veto, or toggle autopilot at ticket, session, machine, project, or fleet scope. Resume/undrain require user confirmation."
+	replyDesc           = "Steer a running task/session or answer a delegated question (only via answer_question rules)."
+	memoryDesc          = "Save or recall concise fleet/project/session memory entries."
+	requestOverrideDesc = "Break glass: ask the user for a time-boxed exception to a limit, hold or machine policy rules (scope: machine_slots, hold, session, machine, policy). Returns at once; applies only once the user approves."
+	setPolicyDesc       = "Set a tightening policy directive (machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause). Loosening (directive=end, raising caps, a less strict guardrail mode) requires request_override."
 )
 
 // --- FleetService implementation of SurfaceBackend ---
@@ -900,70 +917,35 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 
 	case "requeue":
 		for _, item := range in.Items {
-			ref := strings.TrimSpace(item.ID)
-			if ref == "" {
-				return out, errors.New("id is required for requeue")
-			}
-			tkID := resolveRef(ctx, s.store, ids.Ticket, ref)
-			if _, err := s.store.GetTicket(ctx, tkID); err == nil {
-				updated, err := s.hub.RequeueTicket(ctx, tkID, item.Note)
-				if err != nil {
-					return out, err
-				}
-				out.Results = append(out.Results, map[string]any{"id": updated.ID, "sid": updated.SID, "status": updated.Status})
-				continue
-			}
-			taskID := resolveRef(ctx, s.store, ids.Task, ref)
-			t, err := s.store.GetTask(ctx, taskID)
+			res, err := s.RequeueTask(ctx, item.ID, item.Note)
 			if err != nil {
 				return out, err
 			}
-			cause := causeFrom(ctx)
-			if _, err := s.store.RequeueTask(ctx, t.ID, "", false, cause); err != nil {
-				return out, err
-			}
-			s.hub.kickScheduler()
-			out.Results = append(out.Results, ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusQueued})
+			out.Results = append(out.Results, res)
 		}
 
-	case "dispatch":
+	case "dispatch", "explain":
 		for _, item := range in.Items {
 			projID, err := resolveProjID(item.Project)
 			if err != nil {
 				return out, err
 			}
-			req := DispatchRequest{
-				ProjectID:    projID,
-				Title:        item.Title,
-				Agent:        item.Agent,
-				Model:        item.Model,
-				Prompt:       item.Prompt,
-				Mode:         item.Mode,
-				Kind:         item.Kind,
-				WorkKey:      item.WorkKey,
-				Requirements: item.Requirements,
-			}
-			if m := strings.TrimSpace(item.Machine); m != "" {
-				resolved := s.hub.resolveMachine(ctx, m)
-				if _, err := s.store.GetWorker(ctx, resolved); err == nil {
-					req.WorkerSelector.WorkerID = resolved
-				} else {
-					req.WorkerSelector.Name = m
-				}
-			}
-			if r := strings.TrimSpace(item.Repo); r != "" {
-				if strings.HasPrefix(r, "/") || strings.HasPrefix(r, "~") || strings.HasPrefix(r, ".") || strings.ContainsAny(r, "/\\") {
-					req.RepoPath = r
-				} else if repo, rErr := s.resolveRepoInProject(ctx, projID, r); rErr == nil {
-					req.RepoID = repo.ID
-					req.RepoPath = "~"
-				} else {
-					req.RepoPath = r
-				}
-			} else {
-				req.RepoPath, req.CreateWorkdir = s.hub.defaultDispatchFolder(ctx)
-			}
+			req := s.dispatchRequestFor(ctx, projID, item)
+			req.DryRun = action == "explain"
 			res, err := s.DispatchTask(ctx, req)
+			if err != nil {
+				return out, err
+			}
+			if req.DryRun && res.Placement != nil {
+				out.Results = append(out.Results, res.Placement)
+				continue
+			}
+			out.Results = append(out.Results, res)
+		}
+
+	case "migrate":
+		for _, item := range in.Items {
+			res, err := s.migrateItem(ctx, item)
 			if err != nil {
 				return out, err
 			}
@@ -1573,13 +1555,19 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 			}
 			out.Results = append(out.Results, res)
 		case "requeue":
-			var res any
-			if err := c.doJSON(ctx, http.MethodPost, "/api/tickets/"+url.PathEscape(item.ID)+"/requeue", map[string]string{"note": item.Note}, &res); err != nil {
+			res, err := c.remoteRequeue(ctx, item)
+			if err != nil {
 				return out, err
 			}
 			out.Results = append(out.Results, res)
-		case "dispatch":
-			res, err := c.DispatchTask(ctx, DispatchRequest{
+		case "migrate":
+			res, err := c.remoteMigrate(ctx, item)
+			if err != nil {
+				return out, err
+			}
+			out.Results = append(out.Results, res)
+		case "dispatch", "explain":
+			req := DispatchRequest{
 				ProjectID:      item.Project,
 				Title:          item.Title,
 				Agent:          item.Agent,
@@ -1591,7 +1579,14 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 				WorkKey:        item.WorkKey,
 				Requirements:   item.Requirements,
 				WorkerSelector: WorkerSelector{WorkerID: item.Machine},
-			})
+			}
+			var res any
+			var err error
+			if action == "explain" {
+				res, err = c.remoteExplain(ctx, req)
+			} else {
+				res, err = c.DispatchTask(ctx, req)
+			}
 			if err != nil {
 				return out, err
 			}
@@ -1802,6 +1797,16 @@ func (c *RemoteFleetClient) Inspect(ctx context.Context, req InspectRequest) (In
 		res := InspectResult{Target: req.Target, Kind: kind}
 		applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 		return res, nil
+	case protocol.InspectKindAttempts:
+		if strings.TrimSpace(req.Target) == "" {
+			return InspectResult{}, errAttemptsTarget
+		}
+		return c.remoteInspect(ctx, kind, req)
+	case protocol.InspectKindRules:
+		if strings.TrimSpace(req.Target) == "" {
+			return c.remoteRules(ctx, req)
+		}
+		return c.remoteInspect(ctx, kind, req)
 	case protocol.InspectKindResult:
 		tr, err := c.GetTaskResult(ctx, req.Target, false, 0)
 		if err != nil {
@@ -1815,24 +1820,29 @@ func (c *RemoteFleetClient) Inspect(ctx context.Context, req InspectRequest) (In
 		applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 		return res, nil
 	default:
-		q := url.Values{}
-		q.Set("kind", kind)
-		if req.Repo != "" {
-			q.Set("repo", req.Repo)
-		}
-		if req.Path != "" {
-			q.Set("path", req.Path)
-		}
-		if req.MaxLines > 0 {
-			q.Set("max_lines", strconv.Itoa(req.MaxLines))
-		}
-		if req.Offset > 0 {
-			q.Set("offset", strconv.Itoa(req.Offset))
-		}
-		var res InspectResult
-		err := c.doJSON(ctx, http.MethodGet, "/api/tickets/"+url.PathEscape(req.Target)+"/inspect?"+q.Encode(), nil, &res)
-		return res, err
+		return c.remoteInspect(ctx, kind, req)
 	}
+}
+
+// remoteInspect is GET /api/tickets/{target}/inspect (the target may be a ticket or a task).
+func (c *RemoteFleetClient) remoteInspect(ctx context.Context, kind string, req InspectRequest) (InspectResult, error) {
+	q := url.Values{}
+	q.Set("kind", kind)
+	if req.Repo != "" {
+		q.Set("repo", req.Repo)
+	}
+	if req.Path != "" {
+		q.Set("path", req.Path)
+	}
+	if req.MaxLines > 0 {
+		q.Set("max_lines", strconv.Itoa(req.MaxLines))
+	}
+	if req.Offset > 0 {
+		q.Set("offset", strconv.Itoa(req.Offset))
+	}
+	var res InspectResult
+	err := c.doJSON(ctx, http.MethodGet, "/api/tickets/"+url.PathEscape(req.Target)+"/inspect?"+q.Encode(), nil, &res)
+	return res, err
 }
 
 // --- MCP Registration ---

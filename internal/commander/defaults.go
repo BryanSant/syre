@@ -31,6 +31,16 @@ Token Efficiency Rules:
 - Persist important cross-thread fleet context or task handoff notes with memory (action=save/recall), and rely on compact structured summaries rather than raw terminal output.
 Be concise, structured, and action-oriented.`
 
+// SchedulingPrompt tells the commander how to use Syre's scheduling surface
+// (SYR-QGCRG): when to trust placement, which inspect kinds answer which question, how
+// to respond to failures, and that operator policy is the user's.
+const SchedulingPrompt = `Scheduling (Syre places work itself; step in only when it can't, or the user asks):
+- Trust the scheduler: leave machine empty on dispatch. Before picking a machine yourself, read fleet_status detail=machines (headroom, load, policy) and manage_work action=explain (a dispatch dry run: where it would go and why; nothing starts).
+- Why it went where it did, or why it waits: inspect kind=placement. How the work behaves per machine class: kind=profile. Each run's machine, outcome, failure category and migrations: kind=attempts. Placement rules in force: kind=rules (read-only; the user and Syre write them).
+- After a failure: oom, disk_full and timeout need a bigger machine; usage_limit and rate_limit another account or agent; auth, model, not_installed and missing_tool the user (ask_user). Syre retries tickets itself up to retry_limit: read attempts before acting.
+- manage_work action=migrate (id, machine, note: why) moves a task with its branch and uncommitted work to another machine and starts it there. action=requeue sends unfinished work back for Syre to place again.
+- Operator policy (machine policy, rules, caps, quiet hours) is the user's; never work around it. set_policy only tightens. Anything that loosens (more slots, suspending a policy rule, lifting a hold) is request_override, which waits for the user's approval.`
+
 // AskUserPrompt tells an agent chat how to ask the user for a decision. Every
 // agent chat gets it, because the hub serves ask_user to every agent chat.
 const AskUserPrompt = `You are running inside Syre, which shows this conversation in a chat window and every question in the user's fleet-wide question queue (desktop and phone).
@@ -51,7 +61,7 @@ const OperatorProtocolPrompt = `Operator protocol (the user is always in charge)
 
 // agentFleetPrompt explains how the agent chat reaches the fleet tools.
 const agentFleetPrompt = `Your fleet tools are served by the "syre" MCP server (fleet_status, backlog, manage_work, control, set_policy, reply, inspect, memory, ask_user, answer_question, request_override). Use them to act on the fleet; your own shell and file tools only touch the machine you run on.
-Syre pushes compact board pulses ("[SYRE PULSE | ...]") automatically on actionable transitions (completions, failures, needs_you, followups, tickets needing decomposition, expiring directives, or an idle board) and delivers user actions, holds, open requests and vetoes as "[Syre]" notes (starting a turn if you are idle, or prepending them to your next prompt). Do not poll for status; use inspect (kind: digest, diff_stat, diff, stderr, log, transcript, file, result, events, audit) only to drill into a named ticket, task, or log. Explain to the user what is paused or blocked and ask whether to restart, wait or change plans. Vetoes are saved in memory (memory action=recall, scope project:<id>): never retry a vetoed approach without asking.
+Syre pushes compact board pulses ("[SYRE PULSE | ...]") automatically on actionable transitions (completions, failures, needs_you, followups, tickets needing decomposition, expiring directives, or an idle board) and delivers user actions, holds, open requests and vetoes as "[Syre]" notes (starting a turn if you are idle, or prepending them to your next prompt). Do not poll for status; use inspect (kind: digest, diff_stat, diff, stderr, log, transcript, file, result, events, audit, placement, profile, attempts, rules) only to drill into a named ticket, task, or log. Explain to the user what is paused or blocked and ask whether to restart, wait or change plans. Vetoes are saved in memory (memory action=recall, scope project:<id>): never retry a vetoed approach without asking.
 When the user delegates a question to you ("Let the commander decide"), decide it with answer_question: the option (or text) and a short rationale the user sees as the receipt.`
 
 // AgentSystemPrompt returns the system prompt appended to an agent chat's own
@@ -60,7 +70,7 @@ func AgentSystemPrompt(fleet bool) string {
 	if !fleet {
 		return strings.Join([]string{AskUserPrompt, OperatorProtocolPrompt}, "\n\n")
 	}
-	return strings.Join([]string{RolePrompt, agentFleetPrompt, AskUserPrompt, OperatorProtocolPrompt}, "\n\n")
+	return strings.Join([]string{RolePrompt, agentFleetPrompt, SchedulingPrompt, AskUserPrompt, OperatorProtocolPrompt}, "\n\n")
 }
 
 func normalizeProvider(p string) string {
