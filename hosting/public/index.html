@@ -84,7 +84,7 @@
     .nav { position: sticky; top: 0; z-index: 50; height: var(--nav-h); background: rgba(10, 20, 34, 0.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid rgba(34, 57, 90, 0.7); }
     .nav-inner { height: 100%; display: flex; align-items: center; gap: 6px; max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
     .brand { display: flex; align-items: center; gap: 10px; color: var(--bright); text-decoration: none; margin-right: auto; min-width: 0; }
-    .brand img { width: 26px; height: 31px; flex: none; }
+    .brand img { width: 31px; height: 31px; flex: none; }
     .brand b { font-family: var(--display); font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
     .brand small { color: var(--dim); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .nav a.link { color: var(--mu); text-decoration: none; font-size: 0.93rem; padding: 8px 10px; border-radius: var(--r-sm); }
@@ -137,7 +137,7 @@
     /* ---------- the fleet board (hero illustration) ---------- */
     .board { background: linear-gradient(180deg, var(--s1), #0c1828); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(var(--blue-rgb), 0.05) inset; overflow: hidden; min-width: 0; }
     .board-bar { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); font-size: 0.82rem; color: var(--mu); }
-    .board-bar img { width: 16px; height: 19px; }
+    .board-bar img { width: 19px; height: 19px; }
     .board-bar b { color: var(--bright); font-weight: 600; }
     .board-bar .live { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 600; }
     .board-bar .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(var(--ok-rgb), 0.18); }
@@ -193,7 +193,7 @@
     .q h3 { margin-top: 12px; }
     .q p { margin-top: 10px; color: var(--mu); }
     .answer { margin-top: 44px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; background: var(--s1); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: var(--r-md); padding: 22px 26px; }
-    .answer img { width: 44px; height: 52px; }
+    .answer img { width: 52px; height: 52px; }
     .answer p { color: var(--tx); font-size: 1.08rem; max-width: 60rem; }
     .answer strong { color: var(--bright); }
 
@@ -251,13 +251,13 @@
 
     /* closer */
     .closer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(24px, 5vw, 56px); align-items: center; background: radial-gradient(500px 260px at 15% 50%, rgba(var(--blue-rgb), 0.16), transparent 70%), var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: clamp(28px, 5vw, 56px); }
-    .closer img { width: clamp(84px, 12vw, 132px); height: auto; }
+    .closer img { width: clamp(100px, 14.3vw, 157px); height: auto; }
     .closer p { margin-top: 12px; color: var(--mu); font-size: 1.08rem; max-width: 40rem; }
 
     footer { border-top: 1px solid var(--line); padding: 28px 0 40px; margin-top: clamp(48px, 7vw, 88px); }
     .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; font-size: 0.9rem; }
     .foot .fb { display: flex; align-items: center; gap: 8px; color: var(--mu); margin-right: auto; }
-    .foot .fb img { width: 18px; height: 21px; }
+    .foot .fb img { width: 21px; height: 21px; }
     .foot a { color: var(--mu); text-decoration: none; }
     .foot a:hover { color: var(--bright); text-decoration: underline; }
 
@@ -290,7 +290,7 @@
   <header class="nav">
     <div class="nav-inner">
       <a class="brand" href="./" aria-label="Syre home">
-        <img src="syre-logo.svg" alt="" width="26" height="31" />
+        <img src="syre-logo.svg" alt="" width="31" height="31" />
         <b>Syre</b>
         <small>control plane for coding agents</small>
       </a>
@@ -413,7 +413,7 @@
         </div>
       </div>
       <div class="answer">
-        <img src="syre-logo.svg" alt="" width="44" height="52" />
+        <img src="syre-logo.svg" alt="" width="52" height="52" />
         <p><strong>Syre answers those questions, then acts on the answers.</strong> A small daemon, <code>syred</code>, runs on each machine and reports what it sees. The hub, <code>syre</code>, keeps the facts, the backlog and the history, and decides with deterministic rules wherever rules are enough, so models are woken only for judgment.</p>
       </div>
     </div>
@@ -602,7 +602,7 @@ Sign in: <span class="k">http://desk:8420/pair/7KQ2-M9TX</span> <span class="d">
   <section class="section" aria-labelledby="closer-h">
     <div class="wrap">
       <div class="closer">
-        <img src="syre-logo.svg" alt="" width="132" height="157" />
+        <img src="syre-logo.svg" alt="" width="157" height="157" />
         <div>
           <h2 id="closer-h">Your fleet already exists. Now you can properly command it.</h2>
           <p>Syre is pre-alpha and changing quickly. Install it on the machines you have, and tell us what it got wrong.</p>
@@ -618,7 +618,7 @@ Sign in: <span class="k">http://desk:8420/pair/7KQ2-M9TX</span> <span class="d">
 
   <footer>
     <div class="wrap foot">
-      <span class="fb"><img src="syre-logo.svg" alt="" width="18" height="21" />Syre, Apache 2.0</span>
+      <span class="fb"><img src="syre-logo.svg" alt="" width="21" height="21" />Syre, Apache 2.0</span>
       <a href="https://github.com/BryanSant/syre/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a>
       <a href="https://github.com/BryanSant/syre/blob/main/docs/prd.md" target="_blank" rel="noopener noreferrer">Product requirements</a>
       <a href="https://github.com/BryanSant/syre/blob/main/docs/deploy.md" target="_blank" rel="noopener noreferrer">Deployment</a>
