@@ -34,7 +34,8 @@ build-all: web
 # syre embeds, since syre itself builds without cgo on any host. Rebuild it on a Mac
 # after changing launcher.m and commit the result.
 mac-launcher:
-	clang -fobjc-arc -Os -mmacosx-version-min=11.0 -arch arm64 -arch x86_64 -framework Cocoa \
+	clang -fobjc-arc -Os -mmacosx-version-min=11.0 -arch arm64 -arch x86_64 \
+		-framework Cocoa -framework WebKit -framework UserNotifications \
 		-o internal/setup/maclauncher/syre-launcher internal/setup/maclauncher/launcher.m
 	strip -x internal/setup/maclauncher/syre-launcher
 	codesign --force --sign - internal/setup/maclauncher/syre-launcher

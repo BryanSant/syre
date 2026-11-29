@@ -60,13 +60,13 @@ func TestSchemeMac(t *testing.T) {
 }
 
 func TestMacLauncherIgnoresTheURL(t *testing.T) {
-	// The launcher's source runs plain `syre open` for a URL and never reads it.
+	// The launcher's source runs plain `syre open --json` for a URL and never reads it.
 	src, err := os.ReadFile(filepath.Join("maclauncher", "launcher.m"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(src)
-	contains(t, s, `t.arguments = @[ @"open" ];`, "kAEGetURL")
+	contains(t, s, `t.arguments = @[ @"open", @"--json" ];`, "kAEGetURL")
 	for _, read := range []string{"paramDescriptorForKeyword", "stringValue", "keyDirectObject"} {
 		if strings.Contains(s, read) {
 			t.Errorf("launcher.m reads the URL (%s)", read)

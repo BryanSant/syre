@@ -1,27 +1,70 @@
-// Syre.app's executable (SYR-RAA5X). `syre setup` writes the prebuilt universal binary
-// beside this file (syre-launcher, embedded in syre) to Syre.app/Contents/MacOS.
-// Rebuild it on a Mac with `make mac-launcher` after changing this file.
+// Syre.app's executable: the desktop app on macOS (SYR-MAZXQ, docs/design/desktop-app.md).
+// `syre setup` writes the prebuilt universal binary beside this file (syre-launcher,
+// embedded in syre) to Syre.app/Contents/MacOS. Rebuild it on a Mac with
+// `make mac-launcher` after changing this file.
 //
-// It runs `syre open` and nothing else. macOS delivers a syre:// URL to an app as an
-// Apple Event (kAEGetURL), never as an argument, and a second launch of a running app as
-// another event (kAEReopenApplication), so a shell script would miss both: this handles
-// them. Every way in runs the same plain `syre open`: the URL is never read, so nothing
-// in a link can change what runs. The launcher quits a few seconds after the last
-// request; `syre open` keeps running on its own.
+// It shows the hub's web UI in its own window, in WKWebView, signed in with the link
+// `syre open --json` prints (that also starts the hub and syred when needed). The window
+// only ever shows the hub's origin:
+//   - other http(s) and mailto links open in the default browser;
+//   - syre:// (the signed-out page's Sign in button) signs the window in again;
+//   - anything else is dropped.
+// The page talks to the app through the "syre" script message handler: native
+// notifications, the notification permission, and opening links outside. A
+// notification click brings the window forward on that session.
+//
+// Closing the window hides it: the app keeps running with its page connected, so
+// notifications still arrive. Cmd+Q quits. A launch, a Dock click or a syre:// URL
+// (an Apple Event: the URL is never read) shows the window.
 //
 // The syre it runs is Info.plist's SyreExecutable (a package manager's stable path) or,
 // without one, the syre beside this executable.
 
 #import <Cocoa/Cocoa.h>
+#import <UserNotifications/UserNotifications.h>
+#import <WebKit/WebKit.h>
 
-static const NSTimeInterval kCoalesce = 1.0; // requests this close together run once
-static const NSTimeInterval kLinger = 3.0;   // quit this long after the last request
+static NSString *const kHandler = @"syre";
+static const NSUInteger kMaxTitle = 200, kMaxBody = 1000, kMaxTag = 200, kMaxURL = 2048;
 
-@interface Launcher : NSObject <NSApplicationDelegate>
-@property(nonatomic) NSDate *last;
+typedef NS_ENUM(NSInteger, SyreAction) { SyreStay, SyreExternal, SyreLauncher, SyreIgnore };
+
+static NSString *Clip(id v, NSUInteger n) {
+  if (![v isKindOfClass:[NSString class]]) return @"";
+  NSString *s = v;
+  if (s.length <= n) return s;
+  NSRange r = [s rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, n)];
+  return [[s substringWithRange:NSMakeRange(0, MIN(r.length, n))] stringByAppendingString:@"…"];
+}
+
+// A path in the app: "/command/t-1", never "//host" or a URL.
+static BOOL IsAppPath(id v) {
+  if (![v isKindOfClass:[NSString class]]) return NO;
+  NSString *p = v;
+  return p.length > 0 && p.length <= kMaxURL && [p hasPrefix:@"/"] && ![p hasPrefix:@"//"] &&
+         [p rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"\\\r\n"]].location == NSNotFound;
+}
+
+static NSString *PortOf(NSString *scheme, NSNumber *port) {
+  if (port) return [NSString stringWithFormat:@"%@", port];
+  return [scheme.lowercaseString isEqualToString:@"https"] ? @"443" : @"80";
+}
+
+@interface SyreApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate,
+                               WKScriptMessageHandler, UNUserNotificationCenterDelegate>
+@property(nonatomic) NSWindow *window;
+@property(nonatomic) WKWebView *web;
+// The hub's origin ("http://127.0.0.1:8420"), from syre open --json.
+@property(nonatomic, copy) NSString *origin;
+@property(nonatomic) BOOL signingIn;
+// A page of the hub has loaded (else the window shows a status page).
+@property(nonatomic) BOOL loaded;
+// A notification clicked before the hub's page loaded.
+@property(nonatomic, copy) NSString *pendingOpen;
+@property(nonatomic) id<NSObject> activity;
 @end
 
-@implementation Launcher
+@implementation SyreApp
 
 - (NSString *)syre {
   NSString *p = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"SyreExecutable"];
@@ -30,39 +73,467 @@ static const NSTimeInterval kLinger = 3.0;   // quit this long after the last re
   return [dir stringByAppendingPathComponent:@"syre"];
 }
 
-- (void)open {
-  NSDate *now = [NSDate date];
-  if (!self.last || [now timeIntervalSinceDate:self.last] >= kCoalesce) {
-    NSTask *t = [[NSTask alloc] init];
-    t.executableURL = [NSURL fileURLWithPath:[self syre]];
-    t.arguments = @[ @"open" ];
-    NSError *err = nil;
-    if (![t launchAndReturnError:&err]) NSLog(@"syre-launcher: %@", err);
-  }
-  self.last = now;
-  [NSObject cancelPreviousPerformRequestsWithTarget:NSApp];
-  [NSApp performSelector:@selector(terminate:) withObject:nil afterDelay:kLinger];
+- (NSString *)version {
+  NSString *v = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+  return [v isKindOfClass:[NSString class]] ? v : @"0";
 }
+
+// The same script as desktop.InjectScript("macos", "webkit", version).
+- (NSString *)injectScript {
+  NSDictionary *info = @{@"bridge" : @"webkit", @"platform" : @"macos", @"version" : [self version]};
+  NSData *json = [NSJSONSerialization dataWithJSONObject:info options:NSJSONWritingSortedKeys error:nil];
+  NSString *s = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+  return [NSString stringWithFormat:@"if (window.top === window) { Object.defineProperty(window, '__syreHost', "
+                                    @"{ value: Object.freeze(%@), configurable: false, writable: false }); }",
+                                    s];
+}
+
+#pragma mark Launch
 
 - (void)applicationWillFinishLaunching:(NSNotification *)n {
-  [[NSAppleEventManager sharedAppleEventManager]
-      setEventHandler:self
-          andSelector:@selector(getURL:reply:)
-        forEventClass:kInternetEventClass
-           andEventID:kAEGetURL];
-}
-
-- (void)getURL:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
-  [self open]; // the URL is deliberately ignored
+  [[NSAppleEventManager sharedAppleEventManager] setEventHandler:self
+                                                     andSelector:@selector(getURL:reply:)
+                                                   forEventClass:kInternetEventClass
+                                                      andEventID:kAEGetURL];
+  // Set before launch finishes: a click on a notification can be what launched the app.
+  [UNUserNotificationCenter currentNotificationCenter].delegate = self;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
-  [self open]; // coalesced with a launch's own GetURL event
+  [self buildMenu];
+  [self buildWindow];
+  // The page must keep its socket while the window is hidden: no App Nap.
+  self.activity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                                                                 reason:@"Syre shows notifications from the hub"];
+  [self showWindow];
+  [self signIn];
+}
+
+- (void)getURL:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+  // syre://… from a browser: the URL is deliberately ignored.
+  [self showWindow];
+  if (!self.loaded) [self signIn];
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
-  [self open];
+  [self showWindow];
   return NO;
+}
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app {
+  return NO;
+}
+
+- (BOOL)windowShouldClose:(NSWindow *)w {
+  [w orderOut:nil];
+  return NO;
+}
+
+- (void)showWindow {
+  [self.window makeKeyAndOrderFront:nil];
+  [NSApp activateIgnoringOtherApps:YES];
+}
+
+#pragma mark Window
+
+- (void)buildWindow {
+  NSRect frame = NSMakeRect(0, 0, 1280, 820);
+  self.window = [[NSWindow alloc]
+      initWithContentRect:frame
+                styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
+                          NSWindowStyleMaskResizable
+                  backing:NSBackingStoreBuffered
+                    defer:NO];
+  self.window.title = @"Syre";
+  self.window.minSize = NSMakeSize(720, 480);
+  self.window.releasedWhenClosed = NO;
+  self.window.delegate = self;
+  self.window.tabbingMode = NSWindowTabbingModeDisallowed;
+  self.window.backgroundColor = [NSColor colorWithSRGBRed:0x11 / 255.0 green:0x12 / 255.0 blue:0x14 / 255.0 alpha:1];
+  [self.window center];
+  [self.window setFrameAutosaveName:@"SyreMain"];
+
+  WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+  cfg.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+  cfg.applicationNameForUserAgent = [@"SyreDesktop/" stringByAppendingString:[self version]];
+  WKUserContentController *ucc = [[WKUserContentController alloc] init];
+  [ucc addUserScript:[[WKUserScript alloc] initWithSource:[self injectScript]
+                                            injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                         forMainFrameOnly:YES]];
+  [ucc addScriptMessageHandler:self name:kHandler];
+  cfg.userContentController = ucc;
+
+  self.web = [[WKWebView alloc] initWithFrame:frame configuration:cfg];
+  self.web.navigationDelegate = self;
+  self.web.UIDelegate = self;
+  self.web.allowsBackForwardNavigationGestures = NO;
+  self.web.allowsMagnification = NO;
+  self.web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  if (@available(macOS 13.3, *)) {
+    // `defaults write dev.syre.app inspectable -bool YES` turns on the Web Inspector.
+    self.web.inspectable = [[NSUserDefaults standardUserDefaults] boolForKey:@"inspectable"];
+  }
+  self.window.contentView = self.web;
+}
+
+- (void)showStatus:(NSString *)title detail:(NSString *)detail retry:(BOOL)retry {
+  NSString *(^esc)(NSString *) = ^NSString *(NSString *s) {
+    s = [s stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
+    s = [s stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
+    return [s stringByReplacingOccurrencesOfString:@">" withString:@"&gt;"];
+  };
+  NSString *html = [NSString
+      stringWithFormat:
+          @"<!doctype html><meta charset=utf-8><style>html,body{height:100%%;margin:0;background:#111214;color:#ececed;"
+          @"font:14px -apple-system,system-ui,sans-serif}main{height:100%%;display:flex;flex-direction:column;"
+          @"align-items:center;justify-content:center;gap:10px;padding:0 32px;text-align:center}"
+          @"p{color:#8e9098;max-width:560px;white-space:pre-wrap;margin:0}a{color:#ececed;background:#26282e;"
+          @"padding:8px 16px;border-radius:8px;text-decoration:none;margin-top:8px}</style><main><h1 "
+          @"style='font-size:16px;font-weight:600;margin:0'>%@</h1><p>%@</p>%@</main>",
+          esc(title), esc(detail ?: @""), retry ? @"<a href='syre://open'>Try again</a>" : @""];
+  self.loaded = NO;
+  [self.web loadHTMLString:html baseURL:nil];
+}
+
+#pragma mark Sign-in
+
+// Runs `syre open --json` (it starts the hub and syred when needed) and loads its link.
+- (void)signIn {
+  if (self.signingIn) return;
+  self.signingIn = YES;
+  if (!self.loaded) [self showStatus:@"Starting Syre…" detail:nil retry:NO];
+  NSString *syre = [self syre];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    NSString *err = nil;
+    NSURL *link = nil;
+    NSString *origin = nil;
+    NSTask *t = [[NSTask alloc] init];
+    t.executableURL = [NSURL fileURLWithPath:syre];
+    t.arguments = @[ @"open", @"--json" ];
+    NSMutableDictionary *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
+    env[@"SYRE_APP"] = @"1";
+    t.environment = env;
+    NSPipe *outPipe = [NSPipe pipe], *errPipe = [NSPipe pipe];
+    t.standardOutput = outPipe;
+    t.standardError = errPipe;
+    t.standardInput = [NSFileHandle fileHandleWithNullDevice];
+    NSError *launchErr = nil;
+    if (![t launchAndReturnError:&launchErr]) {
+      err = [NSString stringWithFormat:@"Could not run %@: %@", syre, launchErr.localizedDescription];
+    } else {
+      NSData *out = [outPipe.fileHandleForReading readDataToEndOfFile];
+      NSData *errData = [errPipe.fileHandleForReading readDataToEndOfFile];
+      [t waitUntilExit];
+      NSString *outS = [[NSString alloc] initWithData:out encoding:NSUTF8StringEncoding] ?: @"";
+      for (NSString *line in [[outS componentsSeparatedByString:@"\n"] reverseObjectEnumerator]) {
+        NSData *d = [line dataUsingEncoding:NSUTF8StringEncoding];
+        id obj = d.length ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        if (![obj isKindOfClass:[NSDictionary class]] || ![obj[@"url"] isKindOfClass:[NSString class]]) continue;
+        NSURL *u = [NSURL URLWithString:obj[@"url"]];
+        NSString *o = [obj[@"origin"] isKindOfClass:[NSString class]] ? obj[@"origin"] : nil;
+        NSString *uo = u.host ? [NSString stringWithFormat:@"%@://%@%@", u.scheme.lowercaseString, u.host.lowercaseString,
+                                                           u.port ? [NSString stringWithFormat:@":%@", u.port] : @""]
+                              : nil;
+        if (u && uo && (!o || [o isEqualToString:uo])) {
+          link = u;
+          origin = uo;
+        }
+        break;
+      }
+      if (!link) {
+        NSString *e = [[[NSString alloc] initWithData:errData encoding:NSUTF8StringEncoding]
+            stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        err = e.length ? e : [NSString stringWithFormat:@"syre open exited with status %d", t.terminationStatus];
+      }
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+      self.signingIn = NO;
+      if (link) {
+        self.origin = origin;
+        [self.web loadRequest:[NSURLRequest requestWithURL:link]];
+      } else {
+        NSLog(@"syre-launcher: %@", err);
+        [self showStatus:@"Syre didn't start" detail:err retry:YES];
+      }
+    });
+  });
+}
+
+#pragma mark Navigation policy (desktop.Decide)
+
+- (BOOL)isHubURL:(NSURL *)u {
+  if (!self.origin) return NO;
+  NSURL *o = [NSURL URLWithString:self.origin];
+  NSString *s = u.scheme.lowercaseString;
+  if (!([s isEqualToString:@"http"] || [s isEqualToString:@"https"])) return NO;
+  return [o.scheme caseInsensitiveCompare:u.scheme] == NSOrderedSame && u.host &&
+         [o.host caseInsensitiveCompare:u.host] == NSOrderedSame &&
+         [PortOf(o.scheme, o.port) isEqualToString:PortOf(u.scheme, u.port)];
+}
+
+- (SyreAction)decide:(NSURL *)u {
+  NSString *scheme = u.scheme.lowercaseString;
+  if (!scheme) return SyreIgnore;
+  if ([scheme isEqualToString:@"about"]) {
+    NSString *r = u.resourceSpecifier;
+    return ([r isEqualToString:@"blank"] || [r isEqualToString:@"srcdoc"]) ? SyreStay : SyreIgnore;
+  }
+  if ([scheme isEqualToString:@"syre"]) return SyreLauncher;
+  if ([self isHubURL:u]) return SyreStay;
+  if ([scheme isEqualToString:@"mailto"]) return SyreExternal;
+  if (([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) && u.host.length) return SyreExternal;
+  return SyreIgnore;
+}
+
+- (void)act:(SyreAction)a url:(NSURL *)u {
+  switch (a) {
+    case SyreExternal:
+      [[NSWorkspace sharedWorkspace] openURL:u];
+      break;
+    case SyreLauncher:
+      [self signIn];
+      break;
+    default:
+      break;
+  }
+}
+
+- (void)webView:(WKWebView *)webView
+    decidePolicyForNavigationAction:(WKNavigationAction *)action
+                    decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+  if (action.targetFrame && !action.targetFrame.isMainFrame) {
+    decisionHandler(WKNavigationActionPolicyAllow); // subframes are not policed
+    return;
+  }
+  NSURL *u = action.request.URL;
+  SyreAction a = [self decide:u];
+  if (a == SyreStay) {
+    decisionHandler(WKNavigationActionPolicyAllow);
+    return;
+  }
+  decisionHandler(WKNavigationActionPolicyCancel);
+  [self act:a url:u];
+}
+
+// target=_blank and window.open: the app has one window.
+- (WKWebView *)webView:(WKWebView *)webView
+    createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+               forNavigationAction:(WKNavigationAction *)action
+                    windowFeatures:(WKWindowFeatures *)windowFeatures {
+  NSURL *u = action.request.URL;
+  SyreAction a = [self decide:u];
+  if (a == SyreStay && ![u.scheme.lowercaseString isEqualToString:@"about"]) {
+    [webView loadRequest:action.request];
+  } else {
+    [self act:a url:u];
+  }
+  return nil;
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+  if (![self isHubURL:webView.URL]) return;
+  self.loaded = YES;
+  if (self.pendingOpen) {
+    [self sendEvent:@{@"type" : @"open", @"url" : self.pendingOpen}];
+    self.pendingOpen = nil;
+  }
+}
+
+- (void)webView:(WKWebView *)webView
+    didFailProvisionalNavigation:(WKNavigation *)navigation
+                       withError:(NSError *)error {
+  // A navigation the policy cancelled is not a failure.
+  if ([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorCancelled) return;
+  if ([error.domain isEqualToString:@"WebKitErrorDomain"] && error.code == 102) return;
+  [self showStatus:@"Syre isn't answering" detail:error.localizedDescription retry:YES];
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+  if (self.loaded) [webView reload];
+  else [self signIn];
+}
+
+#pragma mark Page messages (desktop.ParseMessage)
+
+- (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)message {
+  if (![message.name isEqualToString:kHandler] || !message.frameInfo.isMainFrame) return;
+  WKSecurityOrigin *so = message.frameInfo.securityOrigin;
+  NSURL *o = self.origin ? [NSURL URLWithString:self.origin] : nil;
+  NSString *soPort = so.port ? [NSString stringWithFormat:@"%ld", (long)so.port] : PortOf(so.protocol, nil);
+  if (!o || [so.protocol caseInsensitiveCompare:o.scheme] != NSOrderedSame ||
+      [so.host caseInsensitiveCompare:o.host] != NSOrderedSame || ![soPort isEqualToString:PortOf(o.scheme, o.port)])
+    return; // only the hub's own page
+  if (![message.body isKindOfClass:[NSString class]]) return;
+  NSData *d = [message.body dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *m = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+  if (![m isKindOfClass:[NSDictionary class]] || ![m[@"type"] isKindOfClass:[NSString class]]) return;
+  NSString *type = m[@"type"];
+  id ident = [m[@"id"] isKindOfClass:[NSNumber class]] ? m[@"id"] : @0;
+  if ([type isEqualToString:@"notify"]) {
+    [self notify:m];
+  } else if ([type isEqualToString:@"permission"]) {
+    [self answerPermission:ident];
+  } else if ([type isEqualToString:@"requestPermission"]) {
+    UNAuthorizationOptions opts = UNAuthorizationOptionAlert | UNAuthorizationOptionSound | UNAuthorizationOptionBadge;
+    [[UNUserNotificationCenter currentNotificationCenter]
+        requestAuthorizationWithOptions:opts
+                      completionHandler:^(BOOL granted, NSError *error) {
+                        if (error) NSLog(@"syre-launcher: notifications: %@", error);
+                        [self answerPermission:ident];
+                      }];
+  } else if ([type isEqualToString:@"openExternal"]) {
+    NSString *s = [m[@"url"] isKindOfClass:[NSString class]] ? m[@"url"] : @"";
+    NSURL *u = s.length <= kMaxURL ? [NSURL URLWithString:s] : nil;
+    if (u && [self decide:u] == SyreExternal && ![self isHubURL:u]) [[NSWorkspace sharedWorkspace] openURL:u];
+  }
+}
+
+- (void)notify:(NSDictionary *)m {
+  NSString *title = Clip(m[@"title"], kMaxTitle);
+  if (!title.length) return;
+  UNMutableNotificationContent *c = [[UNMutableNotificationContent alloc] init];
+  c.title = title;
+  c.body = Clip(m[@"body"], kMaxBody);
+  c.sound = [UNNotificationSound defaultSound];
+  c.userInfo = @{@"url" : IsAppPath(m[@"url"]) ? m[@"url"] : @"/"};
+  NSString *tag = Clip(m[@"tag"], kMaxTag);
+  // The same tag replaces the earlier notification.
+  NSString *ident = tag.length ? tag : [[NSUUID UUID] UUIDString];
+  UNNotificationRequest *r = [UNNotificationRequest requestWithIdentifier:ident content:c trigger:nil];
+  [[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:r
+                                                         withCompletionHandler:^(NSError *error) {
+                                                           if (error) NSLog(@"syre-launcher: notify: %@", error);
+                                                         }];
+}
+
+- (void)answerPermission:(id)ident {
+  [[UNUserNotificationCenter currentNotificationCenter] getNotificationSettingsWithCompletionHandler:^(
+                                                            UNNotificationSettings *s) {
+    NSString *state = @"default";
+    switch (s.authorizationStatus) {
+      case UNAuthorizationStatusAuthorized:
+      case UNAuthorizationStatusProvisional:
+        state = @"granted";
+        break;
+      case UNAuthorizationStatusDenied:
+        state = @"denied";
+        break;
+      default:
+        break;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [self sendEvent:@{@"type" : @"permission", @"id" : ident, @"state" : state}];
+    });
+  }];
+}
+
+// desktop.EventScript: a "syrehost" CustomEvent on window.
+- (void)sendEvent:(NSDictionary *)detail {
+  NSData *json = [NSJSONSerialization dataWithJSONObject:detail options:0 error:nil];
+  if (!json) return;
+  NSString *s = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+  [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.dispatchEvent(new CustomEvent('syrehost', "
+                                                          @"{ detail: %@ }));",
+                                                          s]
+             completionHandler:nil];
+}
+
+#pragma mark Notifications
+
+// Shown even while the app is in front: the page only asks when the alert is useful.
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+       willPresentNotification:(UNNotification *)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
+  completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
+                    UNNotificationPresentationOptionSound);
+}
+
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+    didReceiveNotificationResponse:(UNNotificationResponse *)response
+             withCompletionHandler:(void (^)(void))completionHandler {
+  id url = response.notification.request.content.userInfo[@"url"];
+  NSString *path = IsAppPath(url) ? url : @"/";
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self showWindow];
+    if (self.loaded) [self sendEvent:@{@"type" : @"open", @"url" : path}];
+    else self.pendingOpen = path;
+    completionHandler();
+  });
+}
+
+#pragma mark Menu
+
+- (void)reloadPage:(id)sender {
+  if (self.loaded) [self.web reload];
+  else [self signIn];
+}
+
+- (void)zoomIn:(id)sender {
+  if (@available(macOS 11.0, *)) self.web.pageZoom = MIN(self.web.pageZoom + 0.1, 3.0);
+}
+
+- (void)zoomOut:(id)sender {
+  if (@available(macOS 11.0, *)) self.web.pageZoom = MAX(self.web.pageZoom - 0.1, 0.5);
+}
+
+- (void)actualSize:(id)sender {
+  if (@available(macOS 11.0, *)) self.web.pageZoom = 1.0;
+}
+
+static NSMenuItem *Item(NSString *title, SEL action, NSString *key, NSEventModifierFlags mods, id target) {
+  NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:key];
+  if (mods) i.keyEquivalentModifierMask = mods;
+  i.target = target;
+  return i;
+}
+
+- (void)buildMenu {
+  NSMenu *bar = [[NSMenu alloc] init];
+  const NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+
+  NSMenu *app = [[NSMenu alloc] initWithTitle:@"Syre"];
+  [app addItem:Item(@"About Syre", @selector(orderFrontStandardAboutPanel:), @"", 0, NSApp)];
+  [app addItem:[NSMenuItem separatorItem]];
+  [app addItem:Item(@"Hide Syre", @selector(hide:), @"h", cmd, NSApp)];
+  [app addItem:Item(@"Hide Others", @selector(hideOtherApplications:), @"h", cmd | NSEventModifierFlagOption, NSApp)];
+  [app addItem:Item(@"Show All", @selector(unhideAllApplications:), @"", 0, NSApp)];
+  [app addItem:[NSMenuItem separatorItem]];
+  [app addItem:Item(@"Quit Syre", @selector(terminate:), @"q", cmd, NSApp)];
+
+  NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
+  [edit addItem:Item(@"Undo", @selector(undo:), @"z", cmd, nil)];
+  [edit addItem:Item(@"Redo", @selector(redo:), @"z", cmd | NSEventModifierFlagShift, nil)];
+  [edit addItem:[NSMenuItem separatorItem]];
+  [edit addItem:Item(@"Cut", @selector(cut:), @"x", cmd, nil)];
+  [edit addItem:Item(@"Copy", @selector(copy:), @"c", cmd, nil)];
+  [edit addItem:Item(@"Paste", @selector(paste:), @"v", cmd, nil)];
+  [edit addItem:Item(@"Paste and Match Style", @selector(pasteAsPlainText:), @"v",
+                     cmd | NSEventModifierFlagOption | NSEventModifierFlagShift, nil)];
+  [edit addItem:Item(@"Select All", @selector(selectAll:), @"a", cmd, nil)];
+
+  NSMenu *view = [[NSMenu alloc] initWithTitle:@"View"];
+  [view addItem:Item(@"Reload", @selector(reloadPage:), @"r", cmd, self)];
+  [view addItem:[NSMenuItem separatorItem]];
+  [view addItem:Item(@"Actual Size", @selector(actualSize:), @"0", cmd, self)];
+  [view addItem:Item(@"Zoom In", @selector(zoomIn:), @"+", cmd, self)];
+  [view addItem:Item(@"Zoom Out", @selector(zoomOut:), @"-", cmd, self)];
+  [view addItem:[NSMenuItem separatorItem]];
+  [view addItem:Item(@"Enter Full Screen", @selector(toggleFullScreen:), @"f", cmd | NSEventModifierFlagControl, nil)];
+
+  NSMenu *win = [[NSMenu alloc] initWithTitle:@"Window"];
+  [win addItem:Item(@"Minimize", @selector(performMiniaturize:), @"m", cmd, nil)];
+  [win addItem:Item(@"Zoom", @selector(performZoom:), @"", 0, nil)];
+  [win addItem:Item(@"Close", @selector(performClose:), @"w", cmd, nil)];
+  [win addItem:[NSMenuItem separatorItem]];
+  [win addItem:Item(@"Bring All to Front", @selector(arrangeInFront:), @"", 0, NSApp)];
+
+  for (NSMenu *m in @[ app, edit, view, win ]) {
+    NSMenuItem *top = [[NSMenuItem alloc] initWithTitle:m.title action:nil keyEquivalent:@""];
+    top.submenu = m;
+    [bar addItem:top];
+  }
+  NSApp.mainMenu = bar;
+  NSApp.windowsMenu = win;
 }
 
 @end
@@ -70,7 +541,8 @@ static const NSTimeInterval kLinger = 3.0;   // quit this long after the last re
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     NSApplication *app = [NSApplication sharedApplication];
-    Launcher *d = [[Launcher alloc] init];
+    app.activationPolicy = NSApplicationActivationPolicyRegular;
+    SyreApp *d = [[SyreApp alloc] init];
     app.delegate = d;
     [app run];
   }

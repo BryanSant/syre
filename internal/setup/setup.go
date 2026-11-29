@@ -94,6 +94,9 @@ type Options struct {
 	// phones and other machines on the network reach it. Applies when setup writes a
 	// new hub.yaml; an existing listen_addr is kept.
 	LAN bool
+	// RemovePWA: remove a browser's installed-app shim for this hub (SYR-MAZXQ); the
+	// Syre app replaces it.
+	RemovePWA bool
 }
 
 // Services registers per-user logon services (*install.Installer).

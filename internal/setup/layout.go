@@ -45,6 +45,8 @@ type Layout struct {
 	ConfigHome string
 	// macOS: the app bundle, ~/Applications/Syre.app.
 	AppDir string
+	// macOS: /Applications, where an older copy of Syre.app may linger.
+	SystemAppsDir string
 	// Windows: the user's Start menu Programs folder and Desktop.
 	StartMenuDir string
 	DesktopDir   string
@@ -92,6 +94,7 @@ func DefaultLayout(goos, configDir string) (Layout, error) {
 		l.SystemdUserDir = filepath.Join(cfg, "systemd", "user")
 	case "darwin":
 		l.AppDir = filepath.Join(home, "Applications", "Syre.app")
+		l.SystemAppsDir = "/Applications"
 		l.BinDir = filepath.Join(l.AppDir, "Contents", "MacOS")
 		l.LaunchAgentsDir = filepath.Join(home, "Library", "LaunchAgents")
 	case "windows":

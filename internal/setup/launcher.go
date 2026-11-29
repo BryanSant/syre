@@ -447,7 +447,46 @@ func (s *Setup) macLauncher() []*step {
 		s.fileStep(PartLauncher, filepath.Join(app, "Contents", "MacOS", MacLauncherName), 0o755, MacLauncher, false),
 		// -f re-reads Info.plist, so an earlier Syre.app gains the syre:// scheme.
 		s.commandStep(PartLauncher, lsregister, "-f", app),
+		s.staleAppStep(),
 	}
+}
+
+// staleAppStep removes a copy of our own launcher outside AppDir (SYR-MAZXQ): a
+// Syre.app someone dragged to /Applications. Spotlight and the Dock would offer it
+// beside the real one, and it may run another syre. Only a bundle with our identifier
+// goes; removing one that needs an administrator is reported, not fatal.
+func (s *Setup) staleAppStep() *step {
+	target := ""
+	if s.Layout.SystemAppsDir != "" {
+		target = filepath.Join(s.Layout.SystemAppsDir, "Syre.app")
+	}
+	return &step{
+		part: PartLauncher, kind: "app", target: target, quiet: true,
+		check: func(context.Context) (State, string) {
+			if target == "" || target == s.Layout.AppDir || !isOurApp(target) {
+				return OK, ""
+			}
+			return Outdated, "remove: an older copy of " + s.Layout.AppDir
+		},
+		apply: func(ctx context.Context) error {
+			if err := os.RemoveAll(target); err != nil {
+				s.printf("  (could not remove %s: %v; remove it in the Finder)\n", target, err)
+				return nil
+			}
+			s.runOptional(ctx, lsregister, "-u", target)
+			return nil
+		},
+	}
+}
+
+// isOurApp reports whether app is a bundle with Syre.app's identifier.
+func isOurApp(app string) bool {
+	f, err := os.Open(filepath.Join(app, "Contents", "Info.plist"))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return plistString(f, "CFBundleIdentifier") == BundleID
 }
 
 // --- Windows: Start menu shortcut, icon and Apps & features entry ---

@@ -48,7 +48,7 @@ func TestSetupReportsAMacPWAShim(t *testing.T) {
 
 	out := f.run(t)
 	contains(t, out,
-		"  found    launcher  pwa      "+chrome+" (a browser's app for this hub, left as it is; open Syre.app instead",
+		"  found    launcher  pwa      "+chrome+" (a browser's app for this hub; Syre.app replaces it: `syre setup --remove-pwa` removes it, and Syre in chrome://apps)",
 		"  found    launcher  pwa      "+edge+" (")
 	for _, no := range []string{other, elsewhere} {
 		if strings.Contains(out, no) {
@@ -64,6 +64,30 @@ func TestSetupReportsAMacPWAShim(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains(t, f.out.String(), "launcher  found    pwa      "+chrome+" (")
+
+	// --remove-pwa (SYR-MAZXQ): the dry run says what would go; the real run removes
+	// this hub's shims only, and names the browser page that removes the app.
+	f.s.Opts.RemovePWA, f.s.Opts.DryRun = true, true
+	out = f.run(t)
+	contains(t, out, "  remove   launcher  pwa      "+chrome+" (and remove Syre in chrome://apps)",
+		"  remove   launcher  pwa      "+edge+" (and remove Syre in edge://apps)")
+	if _, err := os.Stat(chrome); err != nil {
+		t.Fatal("the dry run removed a PWA")
+	}
+	f.s.Opts.DryRun = false
+	out = f.run(t)
+	contains(t, out, "  removed  launcher  pwa      "+chrome+" (also remove Syre in chrome://apps, or the browser makes it again)")
+	for _, gone := range []string{chrome, edge} {
+		if _, err := os.Stat(gone); err == nil {
+			t.Errorf("%s left", gone)
+		}
+	}
+	for _, kept := range []string{other, elsewhere} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("%s removed", kept)
+		}
+	}
+	f.s.Opts.RemovePWA = false
 
 	// --no-launcher: setup leaves launchers to the user, so says nothing about them.
 	f.s.Opts.NoLauncher = true
@@ -86,7 +110,7 @@ func TestSetupReportsALinuxPWAShim(t *testing.T) {
 
 	out := f.run(t)
 	contains(t, out,
-		"  found    launcher  pwa      "+installed+" (a browser's app for this hub, left as it is; open Syre in your applications",
+		"  found    launcher  pwa      "+installed+" (a browser's app for this hub; Syre in your applications (syre.desktop) replaces it",
 		"  found    launcher  pwa      "+shortcut+" (")
 	if strings.Contains(out, unrelated) {
 		t.Errorf("reported an unrelated app:\n%s", out)
@@ -113,5 +137,28 @@ func TestIsHubURL(t *testing.T) {
 		if got := isHubURL(u, 8420); got != want {
 			t.Errorf("isHubURL(%q) = %v, want %v", u, got, want)
 		}
+	}
+}
+
+// A Syre.app someone copied to /Applications is ours too: setup removes it, and leaves
+// any other app named Syre.app alone (SYR-MAZXQ).
+func TestSetupRemovesAnOlderSyreAppCopy(t *testing.T) {
+	f := newFixture(t, "darwin")
+	f.s.Layout.SystemAppsDir = filepath.Join(f.s.Layout.Home, "SystemApplications")
+	stale := filepath.Join(f.s.Layout.SystemAppsDir, "Syre.app")
+	writeShim(t, filepath.Join(stale, "Contents", "Info.plist"),
+		"<plist><dict><key>CFBundleIdentifier</key><string>"+BundleID+"</string></dict></plist>")
+	out := f.run(t)
+	contains(t, out, "  update   launcher  app      "+stale+" (remove: an older copy of "+f.s.Layout.AppDir+")")
+	if _, err := os.Stat(stale); err == nil {
+		t.Fatal("the older copy is still there")
+	}
+	writeShim(t, filepath.Join(stale, "Contents", "Info.plist"),
+		"<plist><dict><key>CFBundleIdentifier</key><string>com.example.syre</string></dict></plist>")
+	if out := f.run(t); strings.Contains(out, stale) {
+		t.Errorf("touched another app:\n%s", out)
+	}
+	if _, err := os.Stat(stale); err != nil {
+		t.Fatal("removed another app")
 	}
 }

@@ -169,7 +169,10 @@ func (s *Setup) launcherName() string {
 	return "the Syre launcher"
 }
 
-// pwaLines reports each browser shim for this hub (setup and --status).
+// pwaLines reports each browser shim for this hub (setup and --status). With
+// --remove-pwa, setup removes the shim's file (SYR-MAZXQ). The browser keeps the app in
+// its profile and makes the shim again unless the app is also removed there, so setup
+// says where.
 func (s *Setup) pwaLines(ctx context.Context, status bool) {
 	if !s.enabled(PartLauncher) {
 		return
@@ -178,12 +181,42 @@ func (s *Setup) pwaLines(ctx context.Context, status bool) {
 	if err != nil {
 		return
 	}
+	removed := false
 	for _, shim := range s.PWAShims(p.Port) {
-		detail := "a browser's app for this hub, left as it is; open " + s.launcherName() + " instead: it signs in by itself"
+		apps := browserAppsPage(shim)
+		if !status && s.Opts.RemovePWA {
+			if s.Opts.DryRun {
+				s.printf("  %-8s %-9s %-8s %s (and remove Syre in %s)\n", "remove", PartLauncher, "pwa", shim, apps)
+				continue
+			}
+			if err := os.RemoveAll(shim); err != nil {
+				s.printf("  %-8s %-9s %-8s %s (could not remove: %v)\n", "found", PartLauncher, "pwa", shim, err)
+				continue
+			}
+			removed = true
+			s.printf("  %-8s %-9s %-8s %s (also remove Syre in %s, or the browser makes it again)\n", "removed", PartLauncher, "pwa", shim, apps)
+			continue
+		}
+		detail := "a browser's app for this hub; " + s.launcherName() + " replaces it: `syre setup --remove-pwa` removes it, and Syre in " + apps
 		if status {
 			s.printf("%-9s %-8s %-8s %s (%s)\n", PartLauncher, "found", "pwa", shim, detail)
 		} else {
 			s.printf("  %-8s %-9s %-8s %s (%s)\n", "found", PartLauncher, "pwa", shim, detail)
 		}
 	}
+	if removed {
+		s.afterLauncherRemoved(ctx)
+	}
+}
+
+// browserAppsPage is where the user removes the shim's app in its browser.
+func browserAppsPage(shim string) string {
+	name := strings.ToLower(filepath.Base(filepath.Dir(shim)) + " " + filepath.Base(shim))
+	switch {
+	case strings.Contains(name, "edge"):
+		return "edge://apps"
+	case strings.Contains(name, "brave"):
+		return "brave://apps"
+	}
+	return "chrome://apps"
 }

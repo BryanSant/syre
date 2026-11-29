@@ -79,6 +79,7 @@ a removed part and upgrades to the syre it is run from. ` + "`syre uninstall`" +
 	f.BoolVar(&o.Interactive, "interactive", false, "Ask before starting at logon, adding the launcher and opening Syre")
 	f.BoolVar(&o.DesktopShortcut, "desktop-shortcut", false, "Windows: also put a shortcut on the desktop")
 	f.BoolVar(&o.LAN, "lan", false, "Let the hub listen on every interface, so phones and machines on your network reach it (default: this machine only)")
+	f.BoolVar(&o.RemovePWA, "remove-pwa", false, "Remove a browser's installed Syre app (Chrome, Edge) for this hub: the Syre app replaces it")
 	f.BoolVar(&status, "status", false, "Report each part (binaries, hub service, syred service, launcher) and change nothing")
 	return cmd
 }

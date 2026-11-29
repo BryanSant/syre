@@ -68,7 +68,8 @@ const POLL_FOR_MS = 2 * 60_000;
               Nothing opened? Run
               <code class="font-mono-ide fs-11.5 text-[#ececed]">syre open</code> in a terminal.
               <code class="font-mono-ide fs-11.5 text-[#ececed]">syre setup</code> installs the
-              launcher.
+              launcher. The Syre app opened instead? Use it, or sign this browser in with
+              <code class="font-mono-ide fs-11.5 text-[#ececed]">syre open --browser</code>.
             </p>
           }
         } @else {
