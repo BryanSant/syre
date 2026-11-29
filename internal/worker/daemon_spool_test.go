@@ -381,7 +381,7 @@ func TestDaemonTracksTheHubsClock(t *testing.T) {
 	if got := clockskew.HubOffset(dir, "hub-1", time.Now()); clockskew.Abs(got-hubAhead) > time.Millisecond {
 		t.Fatalf("saved offset %v, want %v", got, hubAhead)
 	}
-	if got := d.hubNow().Sub(time.Now()); clockskew.Abs(got-hubAhead) > time.Second {
+	if got := time.Until(d.hubNow()); clockskew.Abs(got-hubAhead) > time.Second {
 		t.Fatalf("hubNow is %v ahead, want %v", got, hubAhead)
 	}
 }
