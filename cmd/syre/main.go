@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -22,13 +23,22 @@ import (
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
+	"github.com/BryanSant/syre/internal/winapp"
 	"github.com/spf13/cobra"
 )
 
 var version = "dev"
 
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
+	root := newRootCmd()
+	if runtime.GOOS == "windows" {
+		// A click on a toast while the Syre app is not running: Windows runs the app's
+		// activator command with -Embedding appended (SYR-MAZXQ).
+		if args, ok := winapp.EmbeddingArgs(os.Args[1:]); ok {
+			root.SetArgs(args)
+		}
+	}
+	if err := root.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", "syre", err)
 		os.Exit(1)
 	}

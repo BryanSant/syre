@@ -1,0 +1,44 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"unsafe"
+
+	"github.com/BryanSant/syre/internal/syrehome"
+)
+
+// A click on a toast while the app is not running runs the activator's command with
+// -Embedding appended: the app for the home that registered it, windowless.
+func TestActivatorCommand(t *testing.T) {
+	t.Setenv("SystemRoot", `C:\Windows`)
+	def, err := syrehome.Default()
+	if err != nil {
+		t.Skip(err)
+	}
+	got := activatorCommand(`C:\Program Files\Syre\syre.exe`, def)
+	if !strings.HasSuffix(got, `"C:\Program Files\Syre\syre.exe" app`) || strings.Contains(got, "--home") {
+		t.Errorf("default home: %s", got)
+	}
+	if strings.Contains(got, "conhost.exe") && !strings.HasPrefix(got, `C:\Windows\System32\conhost.exe --headless `) {
+		t.Errorf("conhost: %s", got)
+	}
+	got = activatorCommand(`C:\syre\syre.exe`, `D:\dev home`)
+	if !strings.HasSuffix(got, `C:\syre\syre.exe --home "D:\dev home" app`) {
+		t.Errorf("another home: %s", got)
+	}
+}
+
+// The COM handler's vtable is IUnknown plus Invoke, and QueryInterface hands back the
+// handler itself.
+func TestComHandler(t *testing.T) {
+	var gotA uintptr
+	h := newHandler(func(a uintptr, _ unsafe.Pointer) uintptr { gotA = a; return 7 })
+	var out unsafe.Pointer
+	if r := comCall(unsafe.Pointer(h), slotQueryInterface, 0, uintptr(unsafe.Pointer(&out))); r != 0 || out != unsafe.Pointer(h) {
+		t.Fatalf("QueryInterface = %#x, %p", r, out)
+	}
+	if r := comCall(unsafe.Pointer(h), 3, 42, 0); r != 7 || gotA != 42 {
+		t.Fatalf("Invoke = %d, a = %d", r, gotA)
+	}
+}
