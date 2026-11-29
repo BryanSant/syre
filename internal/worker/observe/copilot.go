@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,7 +31,11 @@ type CopilotDir struct {
 //   - events.jsonl, one event per line ({type, data, id, timestamp, parentId}):
 //     session.start (cwd), user.message, assistant.turn_start/turn_end (one per model
 //     call), assistant.message (text, the tool requests, phase), tool.execution_start
-//     and tool.execution_complete, session.usage_record, session.shutdown, hooks;
+//     and tool.execution_complete, permission.requested and permission.completed (an
+//     approval prompt: copilot writes both even when a rule answers it at once),
+//     session.usage_record, session.shutdown, hooks. Its other prompts
+//     (user_input.requested, elicitation.requested, exit_plan_mode.requested) are
+//     ephemeral, never written: the ask_user and exit_plan_mode tool calls stand in;
 //   - inuse.<pid>.hold, held by the running copilot: the session's process, as claude's
 //     sessions/<pid>.json (cross-platform, no open-file listing needed);
 //   - workspace.yaml, whose client_name names the app that started the session
@@ -267,6 +272,7 @@ type copilotData struct {
 	Success    *bool          `json:"success"`
 	Result     *struct {
 		Content string `json:"content"`
+		Kind    string `json:"kind"` // permission.completed: approved, denied-..., cancelled
 	} `json:"result"`
 	Error *struct {
 		Message string `json:"message"`
@@ -278,7 +284,72 @@ type copilotData struct {
 		CacheReadTokens int64  `json:"cacheReadTokens"`
 		CacheWrite      int64  `json:"cacheWriteTokens"`
 	} `json:"usage"`
+	// RequestID and PermissionRequest are permission.requested's prompt;
+	// permission.completed names the request it answers.
+	RequestID         string             `json:"requestId"`
+	PermissionRequest *copilotPermission `json:"permissionRequest"`
 }
+
+// copilotPermission is what a permission.requested prompt asks for. Kind is shell,
+// write, read, mcp, url, memory, custom-tool, hook, ...; each kind fills its own fields.
+type copilotPermission struct {
+	Kind            string `json:"kind"`
+	FullCommandText string `json:"fullCommandText"`
+	FileName        string `json:"fileName"`
+	Path            string `json:"path"`
+	URL             string `json:"url"`
+	ServerName      string `json:"serverName"`
+	ToolName        string `json:"toolName"`
+	ToolTitle       string `json:"toolTitle"`
+	Intention       string `json:"intention"`
+}
+
+// waiting says what the prompt waits for: "approve shell: make clean".
+func (p *copilotPermission) waiting() string {
+	what := cmpOr(p.FullCommandText, cmpOr(p.FileName, cmpOr(p.Path, p.URL)))
+	if what == "" && p.ServerName != "" {
+		what = p.ServerName + "/" + cmpOr(p.ToolTitle, p.ToolName)
+	}
+	what = cmpOr(what, cmpOr(p.ToolTitle, p.Intention))
+	w := "approve " + cmpOr(p.Kind, "tool")
+	if what != "" {
+		w += ": " + what
+	}
+	return copilotWaitingText(w)
+}
+
+// copilotPromptTool says what a tool call that blocks on the user waits for (ask_user
+// asks a question, exit_plan_mode asks to approve the plan); "" for other tools.
+func copilotPromptTool(name string, args jsontext.Value) string {
+	var a struct {
+		Message  string `json:"message"`  // ask_user's form
+		Question string `json:"question"` // its older question form
+		Summary  string `json:"summary"`
+	}
+	_ = json.Unmarshal(args, &a)
+	var w, what string
+	switch name {
+	case "ask_user":
+		w, what = "answer", cmpOr(a.Message, a.Question)
+	case "exit_plan_mode":
+		w, what = "approve plan", a.Summary
+	default:
+		return ""
+	}
+	if what != "" {
+		w += ": " + what
+	}
+	return copilotWaitingText(w)
+}
+
+// copilotWaitingText is Waiting text on one line, redacted and capped.
+func copilotWaitingText(s string) string {
+	return chat.Redact(chat.Truncate(strings.Join(strings.Fields(s), " "), 200))
+}
+
+// copilotPrompt is a prompt waiting for the user: a permission request (by request id)
+// or a prompting tool call ("tool:" + its call id), and what it waits for.
+type copilotPrompt struct{ id, what string }
 
 // copilotToolCall describes a tool call from its name and arguments.
 func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.AgentToolCall {
@@ -321,29 +392,56 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 //   - assistant.message: message (its text), with status working;
 //   - tool.execution_start/complete: tool_call running, then completed or failed with
 //     the result;
+//   - permission.requested: status needs_you, its Text saying what the prompt waits for;
+//     permission.completed: working again, unless the prompt was cancelled (the abort
+//     just before it ends the turn). An ask_user or exit_plan_mode tool call waits the
+//     same way, from its start to its completion;
 //   - assistant.turn_end after a final answer (no tool requests): turn_end, status idle
 //     (copilot ends a "turn" after every model call);
 //   - abort: turn_end cancelled, status idle; session.shutdown: status done;
 //   - session.usage_record: usage.
 func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
-	status, model := "", ""
+	status, waiting, model := "", "", ""
 	final := false
 	tools := map[string]*protocol.AgentToolCall{}
+	// prompts are the prompts still open in these lines, oldest first (copilot can ask
+	// about several tool calls at once).
+	var prompts []copilotPrompt
 	add := func(ev protocol.AgentChatEvent, at time.Time) {
 		ev.At, ev.AgentSessionID = at, sessionID
 		if ev.Model == "" {
 			ev.Model = model
 		}
 		if ev.Kind == protocol.EventStatus {
-			if ev.Status == status {
+			if ev.Status == status && ev.Text == waiting {
 				return
 			}
-			status = ev.Status
+			status, waiting = ev.Status, ev.Text
 		}
 		out = append(out, ev)
 	}
 	set := func(s string, at time.Time) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at) }
+	needsYou := func(at time.Time) {
+		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusNeedsYou, Text: prompts[0].what}, at)
+	}
+	drop := func(id string) bool {
+		n := len(prompts)
+		prompts = slices.DeleteFunc(prompts, func(p copilotPrompt) bool { return p.id == id })
+		return len(prompts) < n
+	}
+	// answered closes a prompt. While others are open the session still waits (on the
+	// oldest); otherwise it works again if it was waiting, or if the prompt was raised in
+	// an earlier read (status "").
+	answered := func(id string, at time.Time) {
+		drop(id)
+		switch {
+		case len(prompts) > 0:
+			needsYou(at)
+		case status == protocol.ChatStatusNeedsYou || status == "":
+			set(protocol.ChatStatusWorking, at)
+		}
+	}
 	turnEnd := func(reason string, at time.Time) {
 		if status == protocol.ChatStatusIdle || status == protocol.ChatStatusDone {
 			return
@@ -387,11 +485,28 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 			}
 			final = len(d.ToolRequests) == 0
 		case "tool.execution_start":
-			set(protocol.ChatStatusWorking, at)
+			if len(prompts) == 0 {
+				set(protocol.ChatStatusWorking, at)
+			}
 			tc := copilotToolCall(d.ToolCallID, d.ToolName, d.ToolTitle, d.Arguments)
 			tools[d.ToolCallID] = tc
 			cp := *tc
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
+			if what := copilotPromptTool(d.ToolName, d.Arguments); what != "" {
+				prompts = append(prompts, copilotPrompt{"tool:" + d.ToolCallID, what})
+				needsYou(at)
+			}
+		case "permission.requested":
+			if p := d.PermissionRequest; p != nil && d.RequestID != "" {
+				prompts = append(prompts, copilotPrompt{d.RequestID, p.waiting()})
+				needsYou(at)
+			}
+		case "permission.completed":
+			if d.Result != nil && d.Result.Kind == "cancelled" {
+				drop(d.RequestID) // Esc at the prompt: the abort before it ended the turn
+				continue
+			}
+			answered(d.RequestID, at)
 		case "tool.execution_complete":
 			tc := tools[d.ToolCallID]
 			if tc == nil {
@@ -409,11 +524,21 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				tc.Output = redactCut(d.Error.Message, chat.ClaudeOutputMax)
 			}
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
+			if slices.ContainsFunc(prompts, func(p copilotPrompt) bool { return p.id == "tool:"+d.ToolCallID }) {
+				answered("tool:"+d.ToolCallID, at)
+			}
+		case "human_response.recorded":
+			// The user answered a prompting tool call (written just before its completion,
+			// which carries no tool name: this one closes a prompt raised in an earlier read).
+			if d.ToolCallID != "" {
+				answered("tool:"+d.ToolCallID, at)
+			}
 		case "assistant.turn_end":
 			if final {
 				turnEnd("end_turn", at)
 			}
 		case "abort", "session.abort":
+			prompts = nil
 			turnEnd("cancelled", at)
 		case "session.usage_record":
 			if u := d.Usage; u != nil {
@@ -422,6 +547,7 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 						CacheReadTokens: u.CacheReadTokens, CacheCreateTokens: u.CacheWrite}}, at)
 			}
 		case "session.shutdown":
+			prompts = nil
 			turnEnd("end_turn", at)
 			set(protocol.ChatStatusDone, at)
 		}

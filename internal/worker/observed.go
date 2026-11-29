@@ -68,6 +68,8 @@ type observedState struct {
 	pid       int       // its process, when known
 	lastWrite time.Time // the transcript's mtime
 	emitted   bool
+	// recWaiting is what a needs_you status from the records waits for (its Text).
+	recWaiting string
 	// edits are the paths of edit tool calls still running, by tool call id: a result
 	// read in a later pass than its call carries no input.
 	edits map[string][]string
@@ -241,7 +243,7 @@ func (o *observedSessions) handle(u observe.Update) {
 		}
 		switch ev.Kind {
 		case protocol.EventStatus:
-			st.recStatus = ev.Status
+			st.recStatus, st.recWaiting = ev.Status, ev.Text
 		case protocol.EventTitle:
 			p.Summary, st.titled = ev.Text, true
 		case protocol.EventUserMessage:
@@ -280,8 +282,12 @@ func (o *observedSessions) handle(u observe.Update) {
 		p.Status = protocol.ChatStatusIdle
 	}
 	p.Waiting = ""
-	if p.Status == protocol.ChatStatusNeedsYou {
+	switch {
+	case p.Status != protocol.ChatStatusNeedsYou:
+	case s.Status != "":
 		p.Waiting = s.Waiting
+	default:
+		p.Waiting = st.recWaiting
 	}
 	if p.Status != protocol.ChatStatusWorking {
 		p.Tool = ""

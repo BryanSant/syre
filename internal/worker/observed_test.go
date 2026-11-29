@@ -307,3 +307,24 @@ func TestObservedSessionStaysEndedAfterLateRecords(t *testing.T) {
 		t.Fatalf("resumed: %+v", got)
 	}
 }
+
+// A session whose records say it waits (copilot's permission prompt) shows needs_you
+// with what it waits for, and working again once answered (SYR-PDFFZ).
+func TestObservedWaitingFromRecords(t *testing.T) {
+	var got []protocol.ExternalSessionPayload
+	o := newObservedSessions(observedConfig{}, func(p protocol.ExternalSessionPayload) { got = append(got, p) })
+	s := observe.Session{Agent: "copilot", ID: "c1", Cwd: "/w", Alive: true, ModTime: time.Now()}
+	status := func(st, text string) protocol.AgentChatEvent {
+		return protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: st, Text: text, At: time.Now()}
+	}
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		status(protocol.ChatStatusWorking, ""), status(protocol.ChatStatusNeedsYou, "approve shell: make clean"),
+	}})
+	if len(got) != 1 || got[0].Status != protocol.ChatStatusNeedsYou || got[0].Waiting != "approve shell: make clean" {
+		t.Fatalf("waiting: %+v", got)
+	}
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{status(protocol.ChatStatusWorking, "")}})
+	if len(got) != 2 || got[1].Status != protocol.ChatStatusWorking || got[1].Waiting != "" {
+		t.Fatalf("approved: %+v", got)
+	}
+}
