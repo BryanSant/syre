@@ -49,10 +49,24 @@ Vitals are sampled for the daemon's whole lifetime, connected or not (every 10 s
 session runs, otherwise every minute), so the gap has vitals too.
 
 **Terminal scrollback.** Each PTY task's output is written to
-`<state dir>/scrollback/<worker id>/<task id>.log` (two halves of 512 KiB, rotated), next to the
-in-memory ring buffer. A `pty.subscribe` for a task that is no longer running (it ended while
-the hub slept, or syred restarted) is answered with a snapshot from that file, so a
-re-attached terminal redraws. Files are pruned after 14 days and removed with the machine.
+`<state dir>/scrollback/<worker id>/<task id>.log` (two halves, rotated; 8 MiB in all by default,
+`scrollback.max_mb` in syred's config), next to the in-memory ring buffer. A `pty.subscribe` for a
+task that is no longer running (it ended while the hub slept, or syred restarted) is answered with
+a snapshot from that file, so a re-attached terminal redraws. Files are pruned after 14 days and
+removed with the machine.
+
+It is also the history a browser pages through (SYR-HXACJ). A tab's xterm keeps only 2,000 rows
+of scrollback; older lines are read by number with `GET /api/tasks/{id}/scrollback?line=&count=&end_line=`
+(or searched with `?q=`), which the hub relays to the worker as `pty.scrollback`. Line *n* starts
+after the task's *n*-th newline, and `<task id>.log.meta` keeps the line where the retained output
+starts, so numbers survive rotation and restarts. A subscribe with `lines: true` gets its snapshot
+as frame 0x04, prefixed with the line number of its first byte and of the oldest line kept; the
+hub turns it back into a plain 0x01 for a browser that did not ask. In the browser
+(`web/src/app/features/terminal/terminal-pager.ts`) the paged-in lines are drawn by a read-only
+history view over xterm, chunk by chunk around the viewport, with one scrollbar for the whole
+history; xterm itself stays the untouched live terminal. Swapping chunks into xterm instead
+(reset and write) was faster to draw but loses a running program's screen state and stalls live
+output, so it was not used.
 
 **Activity collapses.** Activity records carry their session as collapse key: a record
 superseded by a newer one with the same key is skipped when sent, so after an outage the hub

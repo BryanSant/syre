@@ -217,7 +217,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 		}
 		_, _ = h.setTaskStatus(ctx, at.TaskID, st, "", "", nil, causeWorker)
 		if hasSubs {
-			h.sendWorkerJSON(wc, protocol.MsgPtySubscribe, protocol.PtySubscribePayload{TaskID: at.TaskID})
+			h.sendWorkerJSON(wc, protocol.MsgPtySubscribe, protocol.PtySubscribePayload{TaskID: at.TaskID, Lines: true})
 		}
 	}
 
@@ -771,11 +771,12 @@ func (h *Hub) handleWorkerBinary(raw []byte) {
 	frameCopy := make([]byte, len(raw))
 	copy(frameCopy, raw)
 
+	snapshot := ft == protocol.FramePtySnapshot || ft == protocol.FramePtySnapshotLines
 	h.mu.Lock()
 	subs := h.ptySubs[taskID]
 	var targets []*browserClient
 	for c, needsSnap := range subs {
-		if ft == protocol.FramePtySnapshot {
+		if snapshot {
 			if needsSnap {
 				targets = append(targets, c)
 				subs[c] = false
@@ -787,9 +788,41 @@ func (h *Hub) handleWorkerBinary(raw []byte) {
 	h.mu.Unlock()
 
 	msg := wsFrame{msgType: websocket.MessageBinary, data: frameCopy}
+	var plain *wsFrame
 	for _, c := range targets {
+		if ft == protocol.FramePtySnapshotLines && !c.wantsLineSnaps() {
+			if plain == nil {
+				plain = &wsFrame{msgType: websocket.MessageBinary, data: plainSnapshot(frameCopy)}
+			}
+			h.sendBrowser(c, *plain)
+			continue
+		}
 		h.sendBrowser(c, msg)
 	}
+}
+
+// plainSnapshot turns a FramePtySnapshotLines frame into the FramePtySnapshot a browser
+// that did not ask for line numbers reads.
+func plainSnapshot(frame []byte) []byte {
+	_, taskID, payload, err := protocol.DecodeFrame(frame)
+	if err != nil {
+		return frame
+	}
+	_, _, data, err := protocol.SplitSnapshotLines(payload)
+	if err != nil {
+		data = nil
+	}
+	out, err := protocol.EncodeFrame(protocol.FramePtySnapshot, taskID, data)
+	if err != nil {
+		return frame
+	}
+	return out
+}
+
+func (c *browserClient) wantsLineSnaps() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lineSnaps
 }
 
 // RequestWorker sends a correlated control-plane RPC to a connected worker and awaits its reply.

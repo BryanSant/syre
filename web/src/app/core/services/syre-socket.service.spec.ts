@@ -82,6 +82,29 @@ describe('SyreSocketService', () => {
       expect(b.mock.calls[0][0].frameType).toBe(FRAME_PTY_SNAPSHOT);
     });
 
+    it('reads a snapshot with line numbers as a snapshot that carries them (SYR-HXACJ)', () => {
+      socket.connect();
+      const ws = FakeWebSocket.last;
+      ws.open();
+      const a = vi.fn();
+      socket.subscribePty('task-a', a);
+      const payload = new Uint8Array(16 + 2);
+      const view = new DataView(payload.buffer);
+      view.setBigUint64(0, 99_000n);
+      view.setBigUint64(8, 12n);
+      payload.set(new TextEncoder().encode('$ '), 16);
+      const buf = new Uint8Array(FRAME_HEADER_SIZE + payload.byteLength);
+      buf[0] = 0x04;
+      buf.set(new TextEncoder().encode('task-a'), 1);
+      buf.set(payload, FRAME_HEADER_SIZE);
+      ws.receive(buf.buffer);
+      const ev = a.mock.calls[0][0];
+      expect(ev.frameType).toBe(FRAME_PTY_SNAPSHOT);
+      expect(ev.startLine).toBe(99_000);
+      expect(ev.firstLine).toBe(12);
+      expect(new TextDecoder().decode(ev.data)).toBe('$ ');
+    });
+
     it('subscribes once per task, unsubscribes with the last listener, and resubscribes after reconnect', async () => {
       socket.connect();
       const ws = FakeWebSocket.last;
@@ -93,19 +116,19 @@ describe('SyreSocketService', () => {
           .sentJSON()
           .filter((e) => e.type.startsWith('pty.'))
           .map((e) => [e.type, e.payload]);
-      expect(pty(ws)).toEqual([['pty.subscribe', { task_id: 't1' }]]);
+      expect(pty(ws)).toEqual([['pty.subscribe', { task_id: 't1', lines: true }]]);
 
       ws.serverClose();
       await vi.advanceTimersByTimeAsync(1000);
       const ws2 = FakeWebSocket.last;
       ws2.open();
-      expect(pty(ws2)).toEqual([['pty.subscribe', { task_id: 't1' }]]);
+      expect(pty(ws2)).toEqual([['pty.subscribe', { task_id: 't1', lines: true }]]);
 
       off1();
       expect(pty(ws2)).toHaveLength(1);
       off2();
       expect(pty(ws2)).toEqual([
-        ['pty.subscribe', { task_id: 't1' }],
+        ['pty.subscribe', { task_id: 't1', lines: true }],
         ['pty.unsubscribe', { task_id: 't1' }],
       ]);
     });

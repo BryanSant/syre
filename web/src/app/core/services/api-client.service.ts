@@ -47,7 +47,7 @@ import {
   TicketRollup,
   WakeLockStatus,
   Worker,
-  AutonomyPolicy, PolicyReport, MetricSeries, ProcessKillResult, MachinePolicy, PlacementLogEntry, PushPrefs } from '../models/syre.models';
+  AutonomyPolicy, PolicyReport, MetricSeries, ProcessKillResult, MachinePolicy, PlacementLogEntry, PushPrefs, TerminalScrollback } from '../models/syre.models';
 import { HeatHistory, ShellPolicySettings, ShellReminder } from '../models/activity.models';
 import { DevicesResponse, Device, LoginRequest, McpCredential, PairResponse, PairingCode } from '../models/device.models';
 import { Acceptance, DeliveryPlan, Review, ReviewDecision, ReviewResult } from '../models/review.models';
@@ -551,6 +551,19 @@ export class ApiClientService {
   /** An observed session's transcript, read on its machine (cached on the hub briefly). */
   getObservedTranscript(taskId: string): Promise<ObservedTranscriptResponse> {
     return this.request(`/api/tasks/${encodeURIComponent(taskId)}/transcript`);
+  }
+
+  /** A range of a terminal's scrollback read on its machine, or the lines matching q. */
+  terminalScrollback(
+    taskId: string,
+    q: { line?: number; count?: number; endLine?: number; q?: string },
+  ): Promise<TerminalScrollback> {
+    const params = new URLSearchParams();
+    if (q.line !== undefined) params.set('line', String(Math.max(0, Math.floor(q.line))));
+    if (q.count !== undefined) params.set('count', String(q.count));
+    if (q.endLine !== undefined) params.set('end_line', String(Math.max(0, Math.floor(q.endLine))));
+    if (q.q) params.set('q', q.q);
+    return this.request(`/api/tasks/${encodeURIComponent(taskId)}/scrollback?${params}`);
   }
 
   /** Ends a user's terminal as closing its window would (its shell and job are hung up). */

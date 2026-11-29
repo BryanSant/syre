@@ -10,7 +10,9 @@ import {
   FRAME_HEADER_SIZE,
   FRAME_PTY_DATA,
   FRAME_PTY_SNAPSHOT,
+  FRAME_PTY_SNAPSHOT_LINES,
   FRAME_PTY_STDIN,
+  FRAME_SNAPSHOT_LINES_SIZE,
   FRAME_TASK_ID_SIZE,
   PolicyDirective,
   PolicyProposal,
@@ -201,7 +203,7 @@ export class SyreSocketService {
       this.syncChatSubscriptions();
       // Re-subscribe any open terminal panes after reconnect.
       for (const taskId of this.ptyListeners.keys()) {
-        this.sendJSON('pty.subscribe', { task_id: taskId });
+        this.sendJSON('pty.subscribe', { task_id: taskId, lines: true });
       }
     };
 
@@ -412,7 +414,13 @@ export class SyreSocketService {
   private handleBinaryFrame(raw: Uint8Array): void {
     if (raw.byteLength < FRAME_HEADER_SIZE) return;
     const frameType = raw[0];
-    if (frameType !== FRAME_PTY_SNAPSHOT && frameType !== FRAME_PTY_DATA) return;
+    if (
+      frameType !== FRAME_PTY_SNAPSHOT &&
+      frameType !== FRAME_PTY_DATA &&
+      frameType !== FRAME_PTY_SNAPSHOT_LINES
+    ) {
+      return;
+    }
 
     const idSlice = raw.subarray(1, FRAME_HEADER_SIZE);
     let end = idSlice.length;
@@ -424,7 +432,8 @@ export class SyreSocketService {
 
     const listeners = this.ptyListeners.get(taskId);
     if (!listeners) return;
-    const ev: PtyFrameEvent = { frameType, taskId, data };
+    const ev: PtyFrameEvent =
+      frameType === FRAME_PTY_SNAPSHOT_LINES ? decodeSnapshotLines(taskId, data) : { frameType, taskId, data };
     for (const fn of listeners) {
       fn(ev);
     }
@@ -440,7 +449,7 @@ export class SyreSocketService {
     set.add(listener);
 
     if (isFirst) {
-      this.sendJSON('pty.subscribe', { task_id: taskId });
+      this.sendJSON('pty.subscribe', { task_id: taskId, lines: true });
     }
 
     return () => {
@@ -529,4 +538,19 @@ export class SyreSocketService {
       return false;
     }
   }
+}
+
+/** Reads a snapshot with line numbers (0x04) as a snapshot event that carries them. */
+export function decodeSnapshotLines(taskId: string, payload: Uint8Array): PtyFrameEvent {
+  if (payload.byteLength < FRAME_SNAPSHOT_LINES_SIZE) {
+    return { frameType: FRAME_PTY_SNAPSHOT, taskId, data: payload };
+  }
+  const view = new DataView(payload.buffer, payload.byteOffset, FRAME_SNAPSHOT_LINES_SIZE);
+  return {
+    frameType: FRAME_PTY_SNAPSHOT,
+    taskId,
+    data: payload.subarray(FRAME_SNAPSHOT_LINES_SIZE),
+    startLine: Number(view.getBigUint64(0)),
+    firstLine: Number(view.getBigUint64(8)),
+  };
 }

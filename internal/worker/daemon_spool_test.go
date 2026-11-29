@@ -199,7 +199,7 @@ func TestSpoolClassification(t *testing.T) {
 
 func TestScrollbackRotatesAndRedraws(t *testing.T) {
 	dir := t.TempDir()
-	sb := openScrollback(dir, "task-1")
+	sb := openScrollbackSize(dir, "task-1", 1<<20)
 	if sb == nil {
 		t.Fatal("no scrollback")
 	}
@@ -219,7 +219,7 @@ func TestScrollbackRotatesAndRedraws(t *testing.T) {
 			total += fi.Size()
 		}
 	}
-	if total > 2*scrollbackHalf {
+	if total > 1<<20 {
 		t.Fatalf("scrollback grew to %d bytes", total)
 	}
 

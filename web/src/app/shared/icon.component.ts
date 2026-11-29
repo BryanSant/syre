@@ -382,6 +382,11 @@ import { AGENT_MARKS } from './agent-marks';
           <path d="M8 3v10M3.8 8.8 8 13l4.2-4.2"/>
         </svg>
       }
+      @case ('arrow-up-to-line') {
+        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
+          <path d="M3 2.5h10M8 13.5V5.5M3.8 9.7 8 5.5l4.2 4.2"/>
+        </svg>
+      }
       @case ('sparkle') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
           <path d="M8 2.2 9.3 6.7 13.8 8 9.3 9.3 8 13.8 6.7 9.3 2.2 8 6.7 6.7 8 2.2Z"/>

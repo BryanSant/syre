@@ -272,6 +272,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 
 	d.runner.SetMachineName(cfg.Name)
 	d.runner.SetScrollbackDir(scrollbackDir(d.stateDir(), cfg.WorkerID))
+	d.runner.SetScrollbackBytes(int64(cfg.Scrollback.MaxMB) << 20)
 
 	// Anything descending from syred itself (PTY tasks, chat engines and their helpers)
 	// is managed, not an external session.
@@ -1056,7 +1057,7 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		if err != nil {
 			return
 		}
-		d.runner.SubscribePty(p.TaskID)
+		d.runner.SubscribePtyLines(p.TaskID, p.Lines)
 
 	case protocol.MsgPtyUnsubscribe:
 		p, err := protocol.DecodePayload[protocol.PtyUnsubscribePayload](env)
@@ -1213,6 +1214,15 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 				host.Log = d.runner.TerminalLog
 			}
 			d.sendJSONWithID(protocol.MsgArtifactFetchResult, reqID, FetchArtifact(ctx, host, req))
+		}(env.ID, p)
+
+	case protocol.MsgPtyScrollback:
+		p, err := protocol.DecodePayload[protocol.PtyScrollbackRequest](env)
+		if err != nil {
+			return
+		}
+		go func(reqID string, req protocol.PtyScrollbackRequest) {
+			d.sendJSONWithID(protocol.MsgPtyScrollback, reqID, d.runner.ScrollbackRange(req))
 		}(env.ID, p)
 
 	case protocol.MsgFSList:

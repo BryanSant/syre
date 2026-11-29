@@ -96,6 +96,8 @@ type Runner struct {
 
 	// scrollDir holds each PTY task's on-disk scrollback ("": none; scrollback.go).
 	scrollDir string
+	// scrollBytes is the on-disk scrollback kept per task (0: DefaultScrollbackBytes).
+	scrollBytes int64
 	// machineName is the human-readable name of this worker machine (used in RunDigest).
 	machineName string
 }
@@ -119,6 +121,13 @@ func (r *Runner) SetScrollbackDir(dir string) {
 	r.scrollDir = dir
 	r.mu.Unlock()
 	go pruneScrollback(dir, scrollbackKeep)
+}
+
+// SetScrollbackBytes sets how much terminal output each task keeps on disk (0: the default).
+func (r *Runner) SetScrollbackBytes(n int64) {
+	r.mu.Lock()
+	r.scrollBytes = n
+	r.mu.Unlock()
 }
 
 // CommandHistory returns the in-memory history of commands run in Syre terminals
@@ -292,6 +301,7 @@ type pendingStart struct {
 	cancel    context.CancelFunc
 	canceled  bool // guarded by Runner.mu
 	subscribe bool // a pty.subscribe arrived during setup; guarded by Runner.mu
+	subLines  bool // that subscribe asked for line numbers (FramePtySnapshotLines)
 }
 
 // beginStart validates the task ID and claims it for a new start. It is cheap and must run
@@ -599,7 +609,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		startedAt:        time.Now().UTC(),
 		pty:              proc,
 		ring:             NewRingBuffer(DefaultRingBufferSize),
-		scroll:           openScrollback(r.scrollbackDir(), req.TaskID),
+		scroll:           r.openScrollback(req.TaskID),
 		cancelFunc:       cancel,
 		deadline:         deadline,
 		status:           protocol.TaskStatusRunning,
@@ -616,7 +626,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	r.tasks[req.TaskID] = rt
 	delete(r.starting, req.TaskID)
 	registered = true
-	wantSubscribe := ps.subscribe
+	wantSubscribe, wantLines := ps.subscribe, ps.subLines
 	canceledLate := ps.canceled
 	r.mu.Unlock()
 
@@ -627,7 +637,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		Worktrees:    taskWorktrees,
 	})
 	if wantSubscribe {
-		r.SubscribePty(req.TaskID)
+		r.SubscribePtyLines(req.TaskID, wantLines)
 	}
 	if canceledLate {
 		// A cancel raced with the final registration step.
@@ -1012,12 +1022,19 @@ func (l *lineSplitter) flush(emit func(string)) {
 
 // SubscribePty turns on live streaming for taskID and immediately emits a 0x01 snapshot frame.
 func (r *Runner) SubscribePty(taskID string) bool {
+	return r.SubscribePtyLines(taskID, false)
+}
+
+// SubscribePtyLines is SubscribePty; with lines set the snapshot is a
+// FramePtySnapshotLines that starts at a line and says its number (SYR-HXACJ).
+func (r *Runner) SubscribePtyLines(taskID string, lines bool) bool {
 	r.mu.Lock()
 	rt, ok := r.tasks[taskID]
 	if !ok {
 		// Remember a subscribe for a task still in setup; it is applied once the PTY exists.
 		if ps, starting := r.starting[taskID]; starting {
 			ps.subscribe = true
+			ps.subLines = lines
 			r.mu.Unlock()
 			return true
 		}
@@ -1027,22 +1044,69 @@ func (r *Runner) SubscribePty(taskID string) bool {
 	if !ok {
 		// An ended task (or one from before a syred restart): redraw its terminal
 		// from the on-disk scrollback.
-		snap := readScrollback(dir, taskID, DefaultRingBufferSize)
-		if len(snap) == 0 {
+		d := readScrollbackData(dir, taskID)
+		if len(d.data) == 0 {
 			return false
 		}
-		if r.callbacks.OnPtyFrame != nil {
-			r.callbacks.OnPtyFrame(protocol.FramePtySnapshot, taskID, snap)
-		}
+		snap, start := d.tail(DefaultRingBufferSize)
+		r.emitSnapshot(taskID, lines, snap, start, d.firstLine)
 		return true
 	}
 
-	snap := rt.ring.Snapshot()
-	if r.callbacks.OnPtyFrame != nil {
-		r.callbacks.OnPtyFrame(protocol.FramePtySnapshot, taskID, snap)
+	snap, start := rt.ring.SnapshotLines()
+	first := start
+	if rt.scroll != nil {
+		first = rt.scroll.firstLine()
 	}
+	if !lines {
+		snap = rt.ring.Snapshot()
+	}
+	r.emitSnapshot(taskID, lines, snap, start, first)
 	rt.streamActive.Store(true)
 	return true
+}
+
+func (r *Runner) emitSnapshot(taskID string, lines bool, snap []byte, start, first int64) {
+	if r.callbacks.OnPtyFrame == nil {
+		return
+	}
+	if lines {
+		r.callbacks.OnPtyFrame(protocol.FramePtySnapshotLines, taskID, protocol.SnapshotLines(start, first, snap))
+		return
+	}
+	r.callbacks.OnPtyFrame(protocol.FramePtySnapshot, taskID, snap)
+}
+
+// ScrollbackRange reads a range of a task's terminal scrollback, or searches it
+// (SYR-HXACJ): from disk when this daemon keeps scrollback, else from the live ring.
+func (r *Runner) ScrollbackRange(req protocol.PtyScrollbackRequest) protocol.PtyScrollbackResult {
+	if r == nil {
+		return protocol.PtyScrollbackResult{TaskID: req.TaskID, Error: "no terminal here"}
+	}
+	r.mu.RLock()
+	rt := r.tasks[req.TaskID]
+	dir := r.scrollDir
+	r.mu.RUnlock()
+	var d scrollbackData
+	switch {
+	case rt != nil && rt.scroll != nil:
+		d = rt.scroll.retained()
+	case rt != nil && rt.ring != nil:
+		d.data, d.firstLine = rt.ring.SnapshotLines()
+	default:
+		d = readScrollbackData(dir, req.TaskID)
+		if len(d.data) == 0 {
+			return protocol.PtyScrollbackResult{TaskID: req.TaskID, Error: "no scrollback for this terminal"}
+		}
+	}
+	return scrollbackRange(d, req)
+}
+
+func (r *Runner) openScrollback(taskID string) *scrollback {
+	r.mu.RLock()
+	dir, n := r.scrollDir, r.scrollBytes
+	r.mu.RUnlock()
+	return openScrollbackSize(dir, taskID, n)
 }
 
 // TerminalLog returns the retained terminal output for taskID: the live ring

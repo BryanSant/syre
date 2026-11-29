@@ -119,6 +119,10 @@ type WorkerConfig struct {
 	// is unreachable (docs/design/spool.md).
 	Spool SpoolConfig `yaml:"spool"`
 
+	// Scrollback bounds each terminal's output kept on disk, which browsers page through
+	// (SYR-HXACJ).
+	Scrollback ScrollbackConfig `yaml:"scrollback"`
+
 	// Credential is this machine's own hub credential (SYR-RK9YD). It is never part of
 	// the YAML config: syred keeps it in its state directory (worker.LoadCredential),
 	// next to its identity, and `syred join` or the hub puts it there.
@@ -159,6 +163,16 @@ type ProbeConfig struct {
 type SpoolConfig struct {
 	MaxMB      int `yaml:"max_mb"`
 	MaxAgeDays int `yaml:"max_age_days"`
+}
+
+// ScrollbackConfig is the on-disk terminal scrollback kept per task:
+//
+//	scrollback:
+//	  max_mb: 8   # default 8 (about 100k lines); at least 1
+//
+// A browser holds only a window of it and pages the rest in as the user scrolls back.
+type ScrollbackConfig struct {
+	MaxMB int `yaml:"max_mb"`
 }
 
 // AgentAccountConfig is one extra agent account in syred's YAML config:
