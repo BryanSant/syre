@@ -42,6 +42,8 @@ func (d *Daemon) runLocal(ctx context.Context) error {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 			OnPingReceived: func(context.Context, []byte) bool { lv.Received(); return true },
 			OnPongReceived: func(context.Context, []byte) { lv.Received() },
+			// The hub asks for deflate on ssh, not on the local socket (protocol.LinkCompresses).
+			CompressionMode: websocket.CompressionContextTakeover,
 		})
 		if err != nil {
 			d.logger.Warn("attach: websocket upgrade failed", "err", err)

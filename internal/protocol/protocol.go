@@ -1149,3 +1149,12 @@ type HostWakeLockState struct {
 	// Since is when the current lock was acquired (nil while inactive).
 	Since *time.Time `json:"since,omitzero"`
 }
+
+// LinkCompresses reports whether a worker link compresses its messages (SYR-SFYXV):
+// permessage-deflate with context takeover on ssh and outbound links, where JSON
+// (hello state, spool replays, transcripts, terminal output) shrinks 5-10x over a WAN
+// or tailnet; never on the local unix socket, where it would only cost CPU. The
+// accepting side always allows it, so the dialing side decides.
+func LinkCompresses(transport string) bool {
+	return transport == "ssh" || transport == "outbound"
+}

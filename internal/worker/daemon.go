@@ -597,6 +597,8 @@ func (d *Daemon) connectAndServe(daemonCtx, connCtx context.Context) error {
 		HTTPHeader:     headers,
 		OnPingReceived: func(context.Context, []byte) bool { lv.Received(); return true },
 		OnPongReceived: func(context.Context, []byte) { lv.Received() },
+		// An outbound link crosses a WAN or tailnet: deflate (protocol.LinkCompresses).
+		CompressionMode: websocket.CompressionContextTakeover,
 	})
 	dialCancel()
 	if err != nil {

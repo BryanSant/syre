@@ -1352,6 +1352,8 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
+		// An outbound syred asks for deflate (protocol.LinkCompresses).
+		CompressionMode: websocket.CompressionContextTakeover,
 	})
 	if err != nil {
 		s.logger.Warn("accept worker ws failed", "err", err)

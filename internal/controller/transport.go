@@ -439,8 +439,9 @@ func (a *attacher) attachOnce(ctx context.Context, w store.Worker) (up bool, err
 	}}
 	dialCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	ws, _, err := websocket.Dial(dialCtx, "ws://syred"+protocol.AttachPath, &websocket.DialOptions{
-		HTTPClient: hc,
-		HTTPHeader: http.Header{protocol.HubIDHeader: []string{hubID}, protocol.TransportHeader: []string{t}},
+		HTTPClient:      hc,
+		HTTPHeader:      http.Header{protocol.HubIDHeader: []string{hubID}, protocol.TransportHeader: []string{t}},
+		CompressionMode: linkCompression(t),
 	})
 	cancel()
 	if err != nil {
@@ -480,4 +481,13 @@ func (s *Server) startAttachers(ctx context.Context) {
 	for _, w := range workers {
 		s.attach.ensure(w)
 	}
+}
+
+// linkCompression is the dial side's deflate mode for a transport: compressed inside the
+// websocket on ssh (never ssh -C, which would compress twice), off on local.
+func linkCompression(transport string) websocket.CompressionMode {
+	if protocol.LinkCompresses(transport) {
+		return websocket.CompressionContextTakeover
+	}
+	return websocket.CompressionDisabled
 }
