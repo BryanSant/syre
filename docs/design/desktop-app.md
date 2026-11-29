@@ -94,6 +94,28 @@ messages from the hub's origin only:
 | `permission` | id, state (`granted`, `denied`, `default`) | the answer to permission or requestPermission |
 | `open` | url (a path in the app) | a notification was clicked. The host brings the window forward first |
 
+## Platform notes
+
+- **Linux.**
+  - Subframes: WebKitGTK does not say which frame a navigation targets. A navigation
+    with no user gesture (an iframe's src, a script's location change) goes ahead, but
+    a main-frame response that leaves the hub's origin is stopped
+    (`webkit_response_policy_decision_is_main_frame_main_resource`, WebKitGTK 2.40+)
+    and the URL opens outside. Link clicks and form posts are checked in every frame.
+  - window.open skips decide-policy, so the `create` signal applies the policy.
+  - WebKitGTK has no undo binding: the host maps Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y
+    when the page leaves them unhandled. Ctrl+Q quits.
+  - The window position is remembered only on X11 with GTK 3.
+  - With only DISPLAY set, the host forces GDK's X11 backend. Otherwise GDK would
+    connect to a Wayland session that DISPLAY doesn't name.
+- **Windows.**
+  - The WebView2 COM interfaces are bound by hand (`cmd/syre/app_com_windows.go`).
+    Only wailsapp/go-webview2's pure-Go loader is used, so no WebView2Loader.dll is
+    needed.
+  - A toast can't replace an earlier one with the same tag; go-toast can't set it.
+  - The app registers the toast activator itself, so a click starts it with
+    `-Embedding` if it isn't running.
+
 ## Notifications
 
 - **The PWA** keeps Web Push (service worker, VAPID) and the in-page Notification API.
