@@ -21,7 +21,67 @@ import { IconComponent } from '../shared/icon.component';
 import { PopoverComponent, PopoverTriggerDirective } from '../shared/popover.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
 import { UsageRingComponent } from '../shared/usage-ring.component';
-import { accountProviderNote, providerDirectiveLines } from '../modes/fleet/fleet-logic';
+import { accountProviderNote, providerAgentLabel, providerDirectiveLines } from '../modes/fleet/fleet-logic';
+
+/** The agents Syre supports: the footer lists each one, used or not (SYR-S9Z25). */
+export const SUPPORTED_AGENTS = ['claude', 'codex', 'grok', 'agy', 'cursor', 'copilot'] as const;
+
+/**
+ * One entry in the footer: an account with its usage, or a muted one that says why it has
+ * no number ("no usage data", "not signed in", "not installed").
+ */
+export interface FooterEntry {
+  key: string;
+  agent: string;
+  label: string;
+  row?: FooterAccountRow;
+  /** Why there is no usage number ("" when there is one). */
+  reason: string;
+}
+
+/**
+ * The footer's entries (pure, for tests): accounts with a usage number, most used
+ * first; then accounts with no usage data; then each supported agent no machine reports
+ * an account for. Signed-out accounts have their own alert beside the footer, so they
+ * are not repeated here. installed: the agents any machine has installed.
+ */
+export function footerEntries(rows: FooterAccountRow[], installed: ReadonlySet<string>): FooterEntry[] {
+  const signedIn = rows.filter((r) => r.health !== 'logged_out');
+  const used = signedIn
+    .filter((r) => r.percent !== null)
+    .sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))
+    .map((r) => ({ key: r.workerId + '/' + r.account.id, agent: r.account.agent, label: r.account.label, row: r, reason: '' }));
+  const noData = signedIn
+    .filter((r) => r.percent === null)
+    .map((r) => ({ key: r.workerId + '/' + r.account.id, agent: r.account.agent, label: r.account.label, row: r, reason: 'no usage data' }));
+  const withAccounts = new Set(rows.map((r) => r.account.agent));
+  const missing = SUPPORTED_AGENTS.filter((a) => !withAccounts.has(a)).map((a) => ({
+    key: 'agent/' + a,
+    agent: a,
+    label: providerAgentLabel(a),
+    reason: installed.has(a) ? 'not signed in' : 'not installed',
+  }));
+  return [...used, ...noData, ...missing];
+}
+
+/**
+ * How many entries fit the footer at each width: 2 on a phone, then 4, 6 and 8 from the
+ * md, lg and xl breakpoints; the rest collapse into "+N", which opens the popover.
+ */
+export const FOOTER_FITS = [2, 4, 6, 8] as const;
+const FIT_CLASSES = ['inline-flex', 'hidden md:inline-flex', 'hidden lg:inline-flex', 'hidden xl:inline-flex', 'hidden 2xl:inline-flex'];
+const MORE_CLASSES = ['inline md:hidden', 'hidden md:inline lg:hidden', 'hidden lg:inline xl:hidden', 'hidden xl:inline 2xl:hidden'];
+
+/** The breakpoint classes that show entry i (pure, for tests). */
+export function entryFitClass(i: number): string {
+  const tier = FOOTER_FITS.findIndex((n) => i < n);
+  return FIT_CLASSES[tier === -1 ? FIT_CLASSES.length - 1 : tier];
+}
+
+/** The "+N" counts per breakpoint, with the classes that show each (pure, for tests). */
+export function overflowChips(total: number): { more: number; cls: string }[] {
+  return FOOTER_FITS.map((fit, i) => ({ more: total - fit, cls: MORE_CLASSES[i] })).filter((c) => c.more > 0);
+}
 
 export interface FooterAccountRow {
   workerId: string;
@@ -62,23 +122,32 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
         data-testid="footer-usage"
       >
         <span class="sy-sr-only">Subscription usage:</span>
-        @if (summary().length > 0) {
-          @for (r of summary(); track r.workerId + r.account.id; let i = $index) {
-            <span class="items-center gap-1 shrink-0" [class.inline-flex]="i === 0" [class.hidden]="i > 0" [class.md:inline-flex]="i > 0" [attr.data-usage-account]="r.account.id">
-              <app-icon [name]="r.account.agent" [size]="11" />
-              <span class="text-[#b4b6be]">{{ r.account.label }}</span>
-              <sy-usage-ring [percent]="r.percent ?? 0" [tone]="r.health" [size]="11" />
+        @for (e of entries(); track e.key; let i = $index) {
+          <span
+            class="items-center gap-1 shrink-0"
+            [class]="fitClass(i)"
+            [attr.data-usage-account]="e.row ? e.row.account.id : null"
+            [attr.data-usage-agent]="e.agent"
+            [attr.data-muted]="e.reason ? 'true' : null"
+          >
+            <app-icon [name]="e.agent" [size]="11" [class.opacity-50]="!!e.reason" />
+            <span [class.text-[#b4b6be]]="!e.reason" [class.text-[var(--sy-text-muted)]]="!!e.reason">{{ e.label }}</span>
+            @if (e.row && !e.reason) {
+              <sy-usage-ring [percent]="e.row.percent ?? 0" [tone]="e.row.health" [size]="11" />
               <span
                 class="font-mono-ide"
-                [class.text-[#f3a5a5]]="r.health === 'exhausted'"
-                [class.text-[#f0c27a]]="r.health === 'warning'"
+                [class.text-[#f3a5a5]]="e.row.health === 'exhausted'"
+                [class.text-[#f0c27a]]="e.row.health === 'warning'"
               >
-                {{ r.health === 'exhausted' ? 'out' : r.percent + '%' }}
+                {{ e.row.health === 'exhausted' ? 'out' : e.row.percent + '%' }}
               </span>
-            </span>
-          }
-        } @else {
-          <span class="text-[var(--sy-text-muted)]">Usage</span>
+            } @else {
+              <span class="text-[var(--sy-text-muted)] opacity-70" data-testid="usage-muted-reason">{{ e.reason }}</span>
+            }
+          </span>
+        }
+        @for (c of overflow(); track c.cls) {
+          <span class="shrink-0 font-mono-ide text-[var(--sy-text-muted)]" [class]="c.cls" data-testid="usage-more">+{{ c.more }}</span>
         }
       </button>
 
@@ -168,6 +237,17 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
             No agent accounts reported yet. Connected machines report their signed-in agent CLIs here.
           </div>
         }
+        @for (e of agentsWithoutAccounts(); track e.key) {
+          <div class="rounded-[var(--sy-radius-md)] px-2 py-2 flex items-center gap-2" [attr.data-agent-row]="e.agent">
+            <app-icon [name]="e.agent" [size]="14" class="opacity-50" />
+            <span class="flex-1 min-w-0">
+              <span class="block truncate fs-12.5 font-medium text-[var(--sy-text-muted)]">{{ e.label }}</span>
+              <span class="block truncate fs-11.5 text-[var(--sy-text-muted)]" data-testid="usage-state">
+                {{ e.reason === 'not installed' ? 'Not installed on any machine' : 'Installed; no signed-in account reported' }}
+              </span>
+            </span>
+          </div>
+        }
       </div>
       @if (fleet.usage().total_requests > 0) {
         <div class="flex items-center justify-between border-t border-[var(--sy-hairline)] px-3.5 py-2 fs-11 text-[var(--sy-text-muted)]">
@@ -210,19 +290,22 @@ export class FooterUsageComponent {
     })),
   );
   readonly multiHost = computed(() => new Set(this.rows().map((r) => r.workerId)).size > 1);
-  /** Accounts with a usage number, shown inline in the footer (max 3, most used first). */
-  readonly summary = computed(() =>
-    this.rows()
-      .filter((r) => r.percent !== null && r.health !== 'logged_out')
-      .sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))
-      .slice(0, 3),
-  );
+  /** The agents any machine has installed. */
+  private readonly installed = computed(() => new Set(this.fleet.workers().flatMap((w) => w.agents ?? [])));
+  /** Every account and every supported agent, inline in the footer (SYR-S9Z25). */
+  readonly entries = computed(() => footerEntries(this.rows(), this.installed()));
+  readonly overflow = computed(() => overflowChips(this.entries().length));
+  readonly agentsWithoutAccounts = computed(() => this.entries().filter((e) => !e.row));
   readonly loggedOut = computed(() => this.rows().filter((r) => r.health === 'logged_out'));
   readonly providerLines = computed(() => providerDirectiveLines(this.fleet.directives()));
   readonly apiTokens = computed(() => {
     const u = this.fleet.usage();
     return (u.total_input_tokens + u.total_output_tokens).toLocaleString();
   });
+
+  fitClass(i: number): string {
+    return entryFitClass(i);
+  }
 
   providerNote(r: FooterAccountRow): string {
     return accountProviderNote(r.account.id, r.account.agent, this.fleet.directives());

@@ -4,7 +4,7 @@ import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, curso
 import { ApiClientService } from '../core/services/api-client.service';
 import { AgentAccountsStore, normalizeAccountsPayload } from '../core/state/agent-accounts.store';
 import { ReloginService } from '../features/chat/relogin.service';
-import { FooterUsageComponent, footerStateLine } from './footer-usage.component';
+import { FooterAccountRow, FooterUsageComponent, entryFitClass, footerEntries, footerStateLine, overflowChips } from './footer-usage.component';
 
 describe('footer usage', () => {
   beforeEach(() => {
@@ -43,15 +43,62 @@ describe('footer usage', () => {
     return { fixture, el, store };
   }
 
-  it('shows per-account usage inline, exhausted Claude 2 first, and a signed-out alert', async () => {
+  it('shows every account and every supported agent inline, most used first (SYR-S9Z25)', async () => {
     const { el } = await setup();
     const trigger = el.querySelector('[data-testid="footer-usage"]')!;
-    const inline = Array.from(trigger.querySelectorAll('[data-usage-account]')).map((n) => n.getAttribute('data-usage-account'));
-    expect(inline).toEqual(['claude2', 'cursor', 'claude']); // most used first: Cursor's Other Models is at 82%
+    const inline = Array.from(trigger.querySelectorAll('[data-usage-agent]')).map(
+      (n) => n.getAttribute('data-usage-account') ?? 'agent:' + n.getAttribute('data-usage-agent'),
+    );
+    // Claude 2 is out (100%), Cursor's Other Models at 82%, Claude at 42%; signed-out
+    // Codex has its own alert; agents nobody reports an account for come last.
+    expect(inline).toEqual(['claude2', 'cursor', 'claude', 'agent:grok', 'agent:agy', 'agent:copilot']);
     expect(trigger.querySelector('[data-usage-account="claude2"]')!.textContent).toContain('out');
     expect(trigger.querySelector('[data-usage-account="claude"]')!.textContent).toContain('42%');
+    const grok = trigger.querySelector('[data-usage-agent="grok"]')!;
+    expect(grok.getAttribute('data-muted')).toBe('true');
+    expect(grok.textContent).toContain('Grok');
+    expect(grok.textContent).toContain('not installed');
+    expect(trigger.querySelector('[data-usage-agent="agy"]')!.textContent).toContain('Antigravity');
     const alert = el.querySelector('[data-testid="footer-auth-alert"]')!;
     expect(alert.getAttribute('aria-label')).toContain('Codex');
+    // Six entries: "+4" on a phone, "+2" from md, none from lg.
+    expect(Array.from(trigger.querySelectorAll('[data-testid="usage-more"]')).map((n) => n.textContent!.trim())).toEqual(['+4', '+2']);
+  });
+
+  it('says why an agent has no number', () => {
+    const row = (agent: string, id: string, percent: number | null, health: FooterAccountRow['health'] = 'ok'): FooterAccountRow => ({
+      workerId: 'w1',
+      host: 'h',
+      account: { id, agent, label: id } as FooterAccountRow['account'],
+      health,
+      percent,
+      state: '',
+      windows: [],
+    });
+    const e = footerEntries([row('claude', 'claude', 23), row('agy', 'agy', null), row('codex', 'codex', 10, 'logged_out')], new Set(['grok']));
+    expect(e.map((x) => [x.label, x.reason])).toEqual([
+      ['claude', ''],
+      ['agy', 'no usage data'],
+      ['Grok', 'not signed in'],
+      ['Cursor', 'not installed'],
+      ['Copilot', 'not installed'],
+    ]);
+  });
+
+  it('collapses what does not fit into +N per breakpoint', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map(entryFitClass)).toEqual([
+      'inline-flex',
+      'inline-flex',
+      'hidden md:inline-flex',
+      'hidden md:inline-flex',
+      'hidden lg:inline-flex',
+      'hidden lg:inline-flex',
+      'hidden xl:inline-flex',
+      'hidden xl:inline-flex',
+      'hidden 2xl:inline-flex',
+    ]);
+    expect(overflowChips(2)).toEqual([]);
+    expect(overflowChips(9).map((c) => c.more)).toEqual([7, 5, 3, 1]);
   });
 
   it('lists every account with its state in the popover', async () => {
@@ -75,6 +122,8 @@ describe('footer usage', () => {
     expect(cursor.textContent).toContain('· Premium');
     expect(cursor.textContent).toMatch(/as of /); // the fixture's numbers are old
     expect(el.querySelector('[data-account-row="codex"]')!.textContent).toContain('Signed out');
+    // Agents with no account are listed too.
+    expect(el.querySelector('[data-agent-row="grok"]')!.textContent).toContain('Not installed on any machine');
   });
 
   it('opens the sign-in flow from the alert', async () => {
