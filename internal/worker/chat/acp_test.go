@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"encoding/json/v2"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -718,6 +717,20 @@ func TestACPProbe(t *testing.T) {
 	}
 }
 
+// The names grok gives cwds under ~/.grok/sessions, as seen on macOS and Windows.
+func TestGrokCwdDir(t *testing.T) {
+	for cwd, want := range map[string]string{
+		"/Users/bsant":               "%2FUsers%2Fbsant",
+		`C:\Users\bryan`:             "C%3A%5CUsers%5Cbryan",
+		`C:\Users\RUNNER~1\x`:        "C%3A%5CUsers%5CRUNNER~1%5Cx",
+		"/v/a b(c)~!'*;@=+&,$[x]-_.": "%2Fv%2Fa%20b%28c%29~%21%27%2A%3B%40%3D%2B%26%2C%24%5Bx%5D-_.",
+	} {
+		if got := GrokCwdDir(cwd); got != want {
+			t.Errorf("GrokCwdDir(%q) = %q, want %q", cwd, got, want)
+		}
+	}
+}
+
 func TestACPRemoveSessionFiles(t *testing.T) {
 	home := acpIsolateHome(t)
 	cwd := filepath.Join(t.TempDir(), acpProbePrefix+"x")
@@ -728,7 +741,10 @@ func TestACPRemoveSessionFiles(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(p, "meta.json"), []byte("{}"), 0o600)
 		return p
 	}
-	g := mk(filepath.Join(home, ".grok", "sessions", url.PathEscape(cwd), "sess-1"))
+	g := mk(filepath.Join(home, ".grok", "sessions", GrokCwdDir(cwd), "sess-1"))
+	if _, err := os.Stat(g); err != nil {
+		t.Fatal(err) // grok's folder for the cwd must be a valid name here (Windows: no ':')
+	}
 	c := mk(filepath.Join(home, ".cursor", "acp-sessions", "sess-1"))
 	cp := mk(filepath.Join(home, ".copilot", "session-state", "sess-1"))
 	other := mk(filepath.Join(home, ".cursor", "acp-sessions", "sess-2"))

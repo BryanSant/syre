@@ -10,7 +10,6 @@ package chat
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -195,10 +194,10 @@ var grokAdapter = &acpAdapter{
 		}
 		var out []string
 		for _, c := range cwdVariants(cwd) {
-			out = append(out, filepath.Join(root, "sessions", url.PathEscape(c), id))
+			out = append(out, filepath.Join(root, "sessions", GrokCwdDir(c), id))
 			if strings.Contains(filepath.Base(c), acpProbePrefix) {
 				// Our own scratch cwd: drop its whole folder (prompt_history.jsonl).
-				out = append(out, filepath.Join(root, "sessions", url.PathEscape(c)))
+				out = append(out, filepath.Join(root, "sessions", GrokCwdDir(c)))
 			}
 		}
 		return out
@@ -424,6 +423,25 @@ func parseCursorStatus(out string) (state, email, detail string) {
 const acpProbePrefix = "syre-acp-probe-"
 
 // cwdVariants returns cwd and its symlink-resolved form (/var/tmp vs /private/var/tmp).
+// GrokCwdDir is the folder name grok gives a cwd under <home>/sessions: every byte
+// but the RFC 3986 unreserved ones (A-Z a-z 0-9 - . _ ~) percent-encoded, so a
+// Windows cwd C:\x is C%3A%5Cx (url.PathEscape would keep the colon).
+func GrokCwdDir(cwd string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(cwd); i++ {
+		c := cwd[i]
+		if 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(hex[c>>4])
+		b.WriteByte(hex[c&15])
+	}
+	return b.String()
+}
+
 func cwdVariants(cwd string) []string {
 	out := []string{cwd}
 	if r, err := filepath.EvalSymlinks(cwd); err == nil && r != cwd {
@@ -457,7 +475,7 @@ func (a *acpAdapter) removeSessionFiles(acct Account, sessionID, cwd string) []s
 			removed = append(removed, p)
 			// Drop a per-cwd parent the session created (grok sessions/<cwd>/).
 			parent := filepath.Dir(p)
-			if strings.Contains(parent, url.PathEscape(acpProbePrefix)) || strings.Contains(parent, acpProbePrefix) {
+			if strings.Contains(parent, GrokCwdDir(acpProbePrefix)) || strings.Contains(parent, acpProbePrefix) {
 				_ = os.Remove(parent)
 			}
 		}

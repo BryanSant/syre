@@ -3,7 +3,6 @@ package observe
 import (
 	"context"
 	"encoding/json/v2"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,7 +67,7 @@ var storeCases = []storeCase{
 	}},
 	{"grok", func(t *testing.T, cwd string) func() Source {
 		home := t.TempDir()
-		dir := filepath.Join(home, "sessions", url.PathEscape(cwd), "01a1a399-a50b-7571-991b-0254cde1b95a")
+		dir := filepath.Join(home, "sessions", chat.GrokCwdDir(cwd), "01a1a399-a50b-7571-991b-0254cde1b95a")
 		raw, err := os.ReadFile("testdata/grok-updates.jsonl")
 		if err != nil {
 			t.Fatal(err)
