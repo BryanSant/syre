@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -300,6 +301,11 @@ func TestPrepareMountsAndCommand(t *testing.T) {
 }
 
 func TestPrepareSystemBinaryUsesImagesOwn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// The agent's path is a host path, and /bin/sh is neither absolute nor under /bin
+		// to Windows' path/filepath. Prepare never gets this far on Windows (Unsupported).
+		t.Skip("system binaries are Linux host paths; hermetic_container runs on Linux only")
+	}
 	withLinux(t)
 	imageExists = func(context.Context, protocol.ContainerRuntime, string) bool { return true }
 	t.Cleanup(func() { imageExists = defaultImageExists })

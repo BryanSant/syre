@@ -114,6 +114,7 @@ func TestHelloCarriesOnlyThePublicTransferKey(t *testing.T) {
 func TestReceiveStateDirInPeerLines(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir reads USERPROFILE on Windows
 	own := t.TempDir()
 	d := &Daemon{cfg: config.WorkerConfig{StateDir: own}}
 	if got := d.receiveStateDir(); got != own {

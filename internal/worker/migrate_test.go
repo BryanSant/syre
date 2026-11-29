@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -112,7 +113,8 @@ func TestMigrateApplyRestoresTheWork(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(wt, "f.txt")); string(b) != "committed\nwip\n" {
 		t.Fatalf("f.txt %q", b)
 	}
-	if fi, _ := os.Stat(filepath.Join(wt, "f.txt")); fi.Mode().Perm()&0o100 == 0 {
+	// Windows file systems have no exec bit to keep (os.Stat reports 0666 there).
+	if fi, _ := os.Stat(filepath.Join(wt, "f.txt")); runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0 {
 		t.Fatalf("f.txt lost its mode: %v", fi.Mode())
 	}
 	if _, err := os.Stat(filepath.Join(wt, "gone.txt")); !os.IsNotExist(err) {
