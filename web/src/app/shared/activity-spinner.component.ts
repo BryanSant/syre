@@ -44,7 +44,7 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeS
   template: `
     <span class="sy-sp-wrap" [syTooltip]="description()">
     @if (second(); as m2) {
-      <span class="sy-sp-second" aria-hidden="true" [style.background]="m2.fill.background" [style.animation-duration]="m2.fill.drift">{{ m2.initials }}</span>
+      <span class="sy-sp-second" aria-hidden="true" [style.background]="m2.fill.background" [style.--sy-fill]="m2.fill.background" [style.animation-duration]="m2.fill.drift">{{ m2.initials }}</span>
     }
     @if (state() === 'speaking') {
       <span class="sy-sp-ripple" aria-hidden="true"></span>
@@ -57,6 +57,7 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeS
       [class.sy-sp-neutral]="state() === 'done' || glyph()"
       [class.sy-sp-drift]="state() !== 'queued' && state() !== 'done' && state() !== 'idle' && !glyph()"
       [style.background]="avatarBg()"
+      [style.--sy-fill]="avatarBg()"
       [style.animation-duration]="first()?.fill?.drift ?? null"
     >
       @if (glyph()) {
@@ -232,10 +233,30 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeS
       text-transform: lowercase;
       overflow: hidden;
     }
+    /* The drifting heat gradient is a 3x-sized layer behind the initials that slides with
+       transform, so the compositor animates it. Animating background-position instead
+       repainted every avatar on the main thread at the display's refresh rate (~40% of a
+       core per open Syre tab on a 120 Hz Mac). The element's animation-duration (bound per
+       machine) is inherited by the layer. */
     .sy-sp-drift,
     .sy-sp-second {
-      background-size: 300% 300% !important;
+      background: transparent !important;
+      overflow: hidden;
+      isolation: isolate;
+    }
+    .sy-sp-drift::before,
+    .sy-sp-second::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: -100%;
+      width: 300%;
+      height: 300%;
+      z-index: -1;
+      background: var(--sy-fill);
+      will-change: transform;
       animation-name: sy-drift;
+      animation-duration: inherit;
       animation-timing-function: ease-in-out;
       animation-iteration-count: infinite;
       animation-direction: alternate;
@@ -306,10 +327,10 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeS
     }
     @keyframes sy-drift {
       0% {
-        background-position: 0% 50%;
+        transform: translateX(0);
       }
       100% {
-        background-position: 100% 50%;
+        transform: translateX(-66.6667%);
       }
     }
     @keyframes sy-breath {
@@ -354,8 +375,8 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeS
     @media (prefers-reduced-motion: reduce) {
       .sy-sp-ring,
       .sy-sp-ripple,
-      .sy-sp-drift,
-      .sy-sp-second,
+      .sy-sp-drift::before,
+      .sy-sp-second::before,
       .sy-sp-orbit,
       .sy-sp-dot,
       .sy-sp-shells {
@@ -437,6 +458,7 @@ export class ActivitySpinnerComponent {
     '[style.height.px]': 'size()',
     '[style.border-radius]': "shape() === 'square' ? '12px' : '50%'",
     '[style.background]': 'fill().background',
+    '[style.--sy-fill]': 'fill().background',
     '[style.animation-duration]': 'fill().drift',
     '[style.font-size.px]': 'size() * 0.3',
     '[class.sy-ha-drift]': 'heat() != null',
@@ -462,23 +484,39 @@ export class ActivitySpinnerComponent {
       width: 100%;
       height: 100%;
     }
+    /* Same compositor-only drift as the activity spinner's avatar. */
     :host(.sy-ha-drift) {
-      background-size: 300% 300% !important;
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+      background: transparent !important;
+    }
+    :host(.sy-ha-drift)::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: -100%;
+      width: 300%;
+      height: 300%;
+      z-index: -1;
+      background: var(--sy-fill);
+      will-change: transform;
       animation-name: sy-ha-drift;
+      animation-duration: inherit;
       animation-timing-function: ease-in-out;
       animation-iteration-count: infinite;
       animation-direction: alternate;
     }
     @keyframes sy-ha-drift {
       0% {
-        background-position: 0% 50%;
+        transform: translateX(0);
       }
       100% {
-        background-position: 100% 50%;
+        transform: translateX(-66.6667%);
       }
     }
     @media (prefers-reduced-motion: reduce) {
-      :host(.sy-ha-drift) {
+      :host(.sy-ha-drift)::before {
         animation: none !important;
       }
     }
