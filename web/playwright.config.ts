@@ -30,7 +30,7 @@ export default defineConfig({
         browserName: 'chromium',
         viewport: { width: 1440, height: 900 },
       },
-      testMatch: /(syre|autopilot|subscription-chat|human-control|questions|activity|modes|modes-first-run|shells|device-auth|machine-join|retention|shell-policy|fleet-layout|forges|deep-links|work-board|machine-resources|terminal-state|observed-transcript|machines-dialog|work-context|desktop-app|scrollback|terminal-scrollback)\.spec\.ts/,
+      testMatch: /(syre|autopilot|subscription-chat|human-control|questions|activity|modes|modes-first-run|shells|device-auth|machine-join|retention|shell-policy|fleet-layout|forges|deep-links|work-board|machine-resources|terminal-state|observed-transcript|machines-dialog|work-context|desktop-app|desktop-reload|scrollback|terminal-scrollback)\.spec\.ts/,
     },
     {
       name: 'mobile',
