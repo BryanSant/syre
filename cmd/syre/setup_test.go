@@ -94,6 +94,39 @@ func TestSystemPortsTellsWhoHoldsAPort(t *testing.T) {
 	}
 }
 
+// TestLocalHubHealthyIgnoresAnotherUsersHub: with nothing recorded, the hub on the
+// default port counts as this user's only when it accepts this user's recovery key;
+// otherwise `syre setup --status` on a fresh account reported another user's hub as
+// running.
+func TestLocalHubHealthyIgnoresAnotherUsersHub(t *testing.T) {
+	dir := isolateConfig(t)
+	ctx := context.Background()
+	mine := filepath.Join(dir, "hub", tokensFileName)
+	if err := writeTokensFile(mine, persistedTokens{RecoveryKey: "rk-test"}); err != nil {
+		t.Fatal(err)
+	}
+	theirs := filepath.Join(dir, "other", tokensFileName)
+	if err := writeTokensFile(theirs, persistedTokens{RecoveryKey: "rk-someone-else"}); err != nil {
+		t.Fatal(err)
+	}
+	_, base := authHub(t) // a hub whose recovery key is rk-test
+
+	own := localHubAPI{ports: systemPorts{tokensFiles: []string{mine}}}
+	other := localHubAPI{ports: systemPorts{tokensFiles: []string{theirs}}}
+	if !own.healthyAt(ctx, base, false) {
+		t.Error("own hub on the default port: not healthy")
+	}
+	if other.healthyAt(ctx, base, false) {
+		t.Error("another user's hub on the default port counted as this user's")
+	}
+	if !other.healthyAt(ctx, base, true) {
+		t.Error("a hub at the address hub.yaml records: not healthy")
+	}
+	if own.healthyAt(ctx, "http://127.0.0.1:1", false) {
+		t.Error("nothing listening: healthy")
+	}
+}
+
 // TestSetupHubURLPrefersSetupsPort: once setup pinned a port, the CLI and `syre open`
 // go there, not to the hub (another user's) on the default port.
 func TestSetupHubURLPrefersSetupsPort(t *testing.T) {

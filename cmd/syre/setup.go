@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -149,7 +150,7 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 		Runner:   runner,
 		Services: in,
 		Syred:    setup.SystemSyred{Installer: in, Runner: runner, Exe: bin.Syred, Hostname: host},
-		Hub:      localHubAPI{hubConfig: layout.HubConfigPath()},
+		Hub:      localHubAPI{hubConfig: layout.HubConfigPath(), ports: systemPorts{tokensFiles: hubTokensFiles(layout)}},
 		Ports:    systemPorts{tokensFiles: hubTokensFiles(layout)},
 		Registry: setup.SystemRegistry(),
 		LookPath: exec.LookPath,
@@ -175,6 +176,8 @@ func runInstalledOpen(ctx context.Context, syre string, out io.Writer) error {
 type localHubAPI struct {
 	// hubConfig is the config the setup hub runs with.
 	hubConfig string
+	// ports tells this user's hub from another user's on the default port.
+	ports systemPorts
 }
 
 // url is where the setup hub listens (setupHubURL).
@@ -285,7 +288,30 @@ func listenURL(addr string) string {
 	return "http://" + net.JoinHostPort(host, port)
 }
 
-func (h localHubAPI) Healthy(ctx context.Context) bool { return hubHealthy(ctx, h.url()) }
+// Healthy reports whether this user's hub answers. With no hub.yaml and no recorded
+// hub, the URL is the default port, which another user's hub may hold on a shared
+// machine (SYR-X3J64); that one counts only if it accepts this user's recovery key, so
+// `syre setup --status` on a fresh account does not report another user's hub as
+// running, nor `syre uninstall --purge` as "still running".
+func (h localHubAPI) Healthy(ctx context.Context) bool {
+	recorded := configHubURL(h.hubConfig) != "" || loadLocalHub().URL != ""
+	return h.healthyAt(ctx, h.url(), recorded)
+}
+
+func (h localHubAPI) healthyAt(ctx context.Context, url string, recorded bool) bool {
+	if !hubHealthy(ctx, url) {
+		return false
+	}
+	if recorded {
+		return true
+	}
+	_, ps, err := net.SplitHostPort(strings.TrimPrefix(url, "http://"))
+	port, perr := strconv.Atoi(ps)
+	if err != nil || perr != nil {
+		return false
+	}
+	return h.ports.Holder(ctx, port) == setup.PortOwnHub
+}
 
 func (h localHubAPI) LocalMachine(ctx context.Context) (bool, error) {
 	if !h.Healthy(ctx) {
