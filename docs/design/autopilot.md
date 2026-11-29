@@ -277,8 +277,13 @@ agent to write rules: they are written by the user and learned by Syre (SYR-KX2Y
 - The split: on those agents the prompt carries `commander.SchedulingSkillPrompt` (leave
   `machine` empty, load the skill before stepping in, policy and rules are the user's). Agents
   without skills and the API-key backend get `commander.SchedulingPrompt`, the short form.
-- For the eval suite (SYR-5CG2N): `commander.SchedulerSkillName`, `commander.SchedulerSkillMD`,
-  `commander.CommanderSkills(agent)` and `chat.SkillPluginDir(stateDir)`.
+- The eval suite (SYR-5CG2N), `TestSchedulingEval` in `internal/controller/sched_eval_test.go`
+  with the commander and report in `internal/eval/sched`, opens a real commander chat, installs
+  the skill its open carried with `chat.InstallSkills` into `chat.SkillPluginDir`, and plays
+  each scenario through the chat's relayed MCP server. The scripted commander takes its
+  responses from that installed SKILL.md (its failure category table), so changing the skill
+  changes the scores. `SYRE_SCHED_EVAL_COMMANDER=claude` plays the same scenarios with a real
+  agent instead (manual, off in CI); CI uploads the scored report (`sched-eval-report`).
 
 ## Token budgets as tests
 

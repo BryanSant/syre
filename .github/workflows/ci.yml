@@ -111,6 +111,29 @@ jobs:
       - name: Run Go race test suite
         run: go test -race -count=1 ./...
 
+      # The scheduling evaluation suite (SYR-5CG2N): scenarios on a synthetic fleet
+      # played by the scripted commander with the syre-scheduler skill installed (no
+      # LLM). It also runs in the race suite above; here it writes the scored report.
+      - name: Scheduling evaluation (mock commander, scored report)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        env:
+          SYRE_SCHED_EVAL_REPORT: ${{ runner.temp }}/sched-eval
+        run: |
+          status=0
+          go test -count=1 -run '^TestSchedulingEval$' ./internal/controller || status=$?
+          cat "$SYRE_SCHED_EVAL_REPORT/sched-eval.md" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+
+      - name: Upload scheduling evaluation report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sched-eval-report
+          path: ${{ runner.temp }}/sched-eval/
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Verify multi-OS / multi-arch builds
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/syre ./cmd/syred

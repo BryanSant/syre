@@ -30,7 +30,14 @@ type chatServer struct {
 
 func newChatServer(t *testing.T) *chatServer {
 	t.Helper()
-	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"))
+	return newChatServerAt(t, filepath.Join(t.TempDir(), "hub.db"))
+}
+
+// newChatServerAt is newChatServer on the SQLite file dbPath, so a test can restart the
+// hub on the same store.
+func newChatServerAt(t *testing.T, dbPath string) *chatServer {
+	t.Helper()
+	st, err := sqlite.Open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +45,7 @@ func newChatServer(t *testing.T) *chatServer {
 	cfg.NoAuth = true
 	srv := NewServer(cfg, st, nil, "test")
 	srv.hub.hostname = func() string { return "hub-host" }
-	th := &testHub{h: srv.hub, st: st, svc: srv.service, ts: httptest.NewServer(srv)}
+	th := &testHub{h: srv.hub, st: st, svc: srv.service, ts: httptest.NewServer(srv), dbPath: dbPath}
 	t.Cleanup(th.stop)
 	return &chatServer{testHub: th, srv: srv}
 }

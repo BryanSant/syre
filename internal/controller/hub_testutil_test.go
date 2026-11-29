@@ -25,6 +25,8 @@ type testHub struct {
 	svc    *FleetService
 	ts     *httptest.Server
 	dbPath string
+
+	stopOnce sync.Once
 }
 
 func newTestHub(t *testing.T) *testHub {
@@ -59,12 +61,16 @@ func newTestHubAt(t *testing.T, dbPath string) *testHub {
 	return th
 }
 
+// stop shuts the hub down and closes its store, once (a test that restarts the hub
+// stops it before its cleanup does).
 func (th *testHub) stop() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = th.h.Shutdown(ctx)
-	th.ts.Close()
-	_ = th.st.Close()
+	th.stopOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = th.h.Shutdown(ctx)
+		th.ts.Close()
+		_ = th.st.Close()
+	})
 }
 
 func (th *testHub) wsURL(path string) string {
