@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/desktop"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/spf13/cobra"
@@ -80,6 +82,14 @@ var startHubProcess = func(dir string, args []string, logFile string) error {
 
 type openOptions struct {
 	noBrowser bool
+	// json prints {"url","origin"} for the desktop app (SYR-MAZXQ), and logs only to
+	// open.log.
+	json bool
+	// browser opens the default browser even when the desktop app is installed.
+	browser bool
+	// fallback opens a Chromium-family browser's app window (--app), else the default
+	// browser: the desktop app's last resort when its web view can't start.
+	fallback bool
 }
 
 func newOpenCmd() *cobra.Command {
@@ -88,7 +98,7 @@ func newOpenCmd() *cobra.Command {
 		Use:   "open",
 		Short: "Start Syre if needed and open it, already signed in",
 		Long: "Start the hub on this machine if it isn't running, make sure this machine's syred\n" +
-			"is up, and open Syre in the installed app or the default browser, signed in.\n" +
+			"is up, and open Syre in the Syre app (or, without it, the default browser), signed in.\n" +
 			"Nothing to copy: the browser gets a single-use sign-in link that only works on\n" +
 			"this machine and expires in a minute. Run it again to bring Syre back up front.\n\n" +
 			"After `syre stop` stopped the hub's logon service, syre open starts that service\n" +
@@ -103,6 +113,11 @@ func newOpenCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&o.noBrowser, "no-browser", false, "Print the sign-in link instead of opening it")
+	cmd.Flags().BoolVar(&o.browser, "browser", false, "Open the default browser, even with the Syre app installed")
+	cmd.Flags().BoolVar(&o.json, "json", false, "Print the sign-in link and the hub's origin as JSON (the Syre app runs this)")
+	cmd.Flags().BoolVar(&o.fallback, "fallback", false, "Open a Chromium-family app window, else the default browser")
+	_ = cmd.Flags().MarkHidden("json")
+	_ = cmd.Flags().MarkHidden("fallback")
 	return cmd
 }
 
@@ -129,9 +144,17 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		return err
 	}
 	logw := out
+	if o.json {
+		// stdout is the link alone: the app reads it.
+		logw = io.Discard
+	}
 	if f, err := os.OpenFile(filepath.Join(logs, "open.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
 		defer f.Close()
-		logw = io.MultiWriter(out, f)
+		if o.json {
+			logw = f
+		} else {
+			logw = io.MultiWriter(out, f)
+		}
 	}
 	logf := func(format string, args ...any) {
 		fmt.Fprintf(logw, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
@@ -213,12 +236,39 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 	if note := ensureLocalMachine(ctx, client); note != "" {
 		logf("%s", note)
 	}
+	// The Syre app (SYR-MAZXQ) signs its own window in: start it, or bring it forward.
+	// The app's own `syre open --json` carries desktop.EnvApp, so it never loops back.
+	if !o.json && !o.noBrowser && !o.browser && !o.fallback && os.Getenv(desktop.EnvApp) == "" {
+		if started, err := startDesktopApp(dir); started {
+			logf("opening the Syre app")
+			return nil
+		} else if err != nil {
+			logf("the Syre app did not start (%v); opening the browser", err)
+		}
+	}
 	var pc controller.PairingCode
 	if err := client.DoJSON(ctx, http.MethodPost, "/api/pairing-codes", map[string]any{"launcher": true}, &pc); err != nil {
 		return friendlyAPIError(fmt.Errorf("sign-in link: %w", err))
 	}
+	if o.json {
+		b, err := json.Marshal(desktop.Link{URL: pc.URL, Origin: desktop.OriginOf(pc.URL)})
+		if err != nil {
+			return err
+		}
+		logf("signing the Syre app in at %s", hubURL)
+		fmt.Fprintln(out, string(b))
+		return nil
+	}
 	if o.noBrowser {
 		fmt.Fprintln(out, pc.URL)
+		return nil
+	}
+	if o.fallback {
+		how, err := desktop.Fallback(ctx, pc.URL)
+		if err != nil {
+			return fmt.Errorf("open the browser: %w (sign in at %s within a minute)", err, pc.URL)
+		}
+		logf("opening Syre at %s in %s", hubURL, how)
 		return nil
 	}
 	logf("opening Syre at %s", hubURL)

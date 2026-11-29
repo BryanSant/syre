@@ -1,0 +1,120 @@
+# The desktop app (SYR-MAZXQ)
+
+The launcher `syre setup` installs used to open the sign-in link in the default browser:
+a tab, next to any Chrome or Edge PWA shim for the same hub. Now the launcher is a small
+desktop app. It shows the hub's web UI in its own window, with its own Dock or taskbar
+icon, in the web engine the OS ships:
+
+| OS | Web view | Where |
+|---|---|---|
+| macOS | WKWebView | `Syre.app`, compiled from `internal/setup/maclauncher/launcher.m` (prebuilt, embedded in syre) |
+| Windows | WebView2 (Evergreen runtime, part of Windows 10/11) | `syre app`, in syre.exe (pure Go, no cgo) |
+| Linux | WebKitGTK: webkitgtk-6.0 (GTK 4), else webkit2gtk-4.1 or 4.0 (GTK 3) | `cmd/syre-app`, a separate binary embedded in syre, which `syre app` writes to `<home>/app/` and runs |
+
+The Linux host is separate because it loads WebKitGTK with purego, which makes a Go
+binary dynamically linked against libc; syre itself stays static.
+
+The browser PWA stays as it is: installable from any browser, and the main path for
+remote browsers and phones.
+
+## Starting
+
+- The launcher runs the app: Syre.app itself, `syre app` (Start menu shortcut and
+  syre.desktop).
+- `syre open` (a terminal, the syre:// scheme handler) starts the app when it is
+  installed, and else opens the default browser as before. `--browser` always opens the
+  browser. On macOS it starts Syre.app only for the default home: Launch Services
+  starts apps without the caller's environment.
+- The app signs its window in with `syre open --json`. That does everything syre open
+  does (it starts the hub and syred when needed) and then prints one line,
+  `{"url":"http://127.0.0.1:8420/pair/<code>#launch","origin":"http://127.0.0.1:8420"}`.
+  Its log goes only to `<home>/logs/open.log`. The app sets `SYRE_APP=1` in its
+  environment, and a syre open that sees it never starts the app (no loop).
+- Only one app runs per home. A second launch brings the first window forward (macOS:
+  Launch Services; Windows and Linux: the first instance's single-instance channel).
+- No web view (no WebView2 runtime, no WebKitGTK, no display): `syre open --fallback`.
+  It opens a Chromium-family browser's app window (`--app=<link>`, and on Linux
+  `--class=syre`, which groups the window under Syre's icon), and else the default
+  browser.
+
+## The window
+
+- **Only the hub's origin.** Every main-frame navigation and every new-window request
+  (target=_blank, window.open) goes through `desktop.Decide(origin, url)`:
+  - `stay`: the hub's own origin (same scheme, host and port), and `about:blank`. A
+    new-window request that stays loads in the same window.
+  - `external`: other http(s) and mailto. Cancel it and open it with the OS's default
+    handler.
+  - `launcher`: `syre://…` (the signed-out page's Sign in button). Cancel it and load a
+    fresh `syre open --json` link.
+  - `ignore`: anything else (javascript:, file:, data:, blob:…). Cancel it.
+  Subframes are not policed. Dropping a link or file on the window must not navigate
+  it. Back and forward swipes are off.
+- Closing the window:
+  - macOS hides it. The app stays in the Dock and keeps the page running, so
+    notifications still arrive. Cmd+Q quits, and a Dock click shows the window again.
+  - Windows hides it to the notification area (tray icon, with Open Syre and Quit).
+  - Linux quits, as GNOME apps do. Notifications arrive while the app runs.
+- Window size and position persist. Standard edit shortcuts work (Cmd/Ctrl+C, V, X, A,
+  Z), and so do reload (Cmd/Ctrl+R) and the inspector in development builds.
+- The app's web data (cookies, local storage) is its own, separate from any browser:
+  - macOS: WKWebsiteDataStore.default, for the bundle.
+  - Windows: `%LOCALAPPDATA%\Syre\WebView2`.
+  - Linux: `$XDG_DATA_HOME/syre/webkit` and `$XDG_CACHE_HOME/syre/webkit`.
+- The user agent gets a ` SyreDesktop/<version>` suffix, so hub logs show the client.
+
+## Host and page
+
+Before any page script runs in the main frame, the host injects
+`desktop.InjectScript(platform, bridge, version)`. It defines a frozen
+`window.__syreHost = {platform: "macos"|"windows"|"linux", bridge: "webkit"|"webview2", version}`.
+The web app's `HostService` is the only code that reads it.
+
+**Page to host.** One JSON string per message:
+- WebKit: `window.webkit.messageHandlers.syre.postMessage(json)`.
+- WebView2: `window.chrome.webview.postMessage(json)`.
+
+The host checks every message with `desktop.ParseMessage`. The bridge accepts these
+messages from the hub's origin only:
+
+| type | fields | host does |
+|---|---|---|
+| `notify` | title, body, tag, url (a path in the app) | shows a native notification; the same tag replaces the earlier one |
+| `permission` | id | answers `permission` with the current state |
+| `requestPermission` | id | asks the OS (macOS) or answers granted (Windows, Linux), then answers `permission` |
+| `openExternal` | url (http, https, mailto) | opens it with the OS's default handler |
+
+**Host to page.** The host evaluates `desktop.EventScript(detail)`, which dispatches a
+`syrehost` CustomEvent on `window`:
+
+| type | fields | when |
+|---|---|---|
+| `permission` | id, state (`granted`, `denied`, `default`) | the answer to permission or requestPermission |
+| `open` | url (a path in the app) | a notification was clicked. The host brings the window forward first |
+
+## Notifications
+
+- **The PWA** keeps Web Push (service worker, VAPID) and the in-page Notification API.
+- **The desktop app** registers no service worker and never offers to install the PWA.
+  Its notifications come from the hub's push pipeline with a desktop subscription:
+  - The endpoint is `syre-desktop:<random id>`, with no keys.
+  - The hub delivers each notification over that device's own sockets as a
+    `notification` message: `{category, title, body, url, tag}`.
+  - The page passes it to `notify`, and the host shows it natively:
+    - macOS: UNUserNotificationCenter.
+    - Windows: a toast, with the AppUserModelID `Syre.Syre`.
+    - Linux: `org.freedesktop.Notifications`.
+  - Categories, quiet hours, the presence rule (a focused window gets none) and the
+    test button work as for Web Push. The test reports "the Syre app is not running"
+    when no socket of the device is connected.
+
+## Setup
+
+- macOS: Syre.app's Info.plist has `SyreAppWindow` (syre open checks for it), no
+  LSUIElement (a Dock icon), and ATS allows http in web content.
+- Linux: syre.desktop runs `syre app %u` and has `StartupWMClass=syre`.
+- Windows: Syre.lnk runs `conhost --headless syre.exe app`. Toasts use the AUMID
+  `Syre.Syre`, registered under HKCU by the app itself.
+- Setup removes older copies of our own launcher, and reports a browser PWA shim for
+  this hub. `syre setup --remove-pwa` deletes the shim's file. The browser also has to
+  remove the app (chrome://apps, edge://apps), or it recreates the shim.

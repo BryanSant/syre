@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,9 @@ import (
 func stubOpen(t *testing.T, start func(dir string, args []string, logFile string) error) *[]string {
 	t.Helper()
 	var opened []string
+	prevApp := startDesktopApp
+	startDesktopApp = func(string) (bool, error) { return false, nil }
+	t.Cleanup(func() { startDesktopApp = prevApp })
 	prevOpen, prevStart := openURL, startHubProcess
 	openURL = func(link string) error { opened = append(opened, link); return nil }
 	startHubProcess = func(dir string, args []string, logFile string) error {
@@ -148,4 +152,56 @@ func TestOpenStartsHubWhenDown(t *testing.T) {
 		t.Fatalf("opened %v", *opened)
 	}
 	emptyDir(t, cwd)
+}
+
+// The desktop app (SYR-MAZXQ) reads one JSON line: the link and the hub's origin. The
+// log goes only to open.log.
+func TestOpenJSONPrintsTheLinkForTheApp(t *testing.T) {
+	dir := isolateConfig(t)
+	base := localAuthHub(t, dir)
+	opened := stubOpen(t, nil)
+	var out bytes.Buffer
+	if err := runOpen(context.Background(), &out, openOptions{json: true}); err != nil {
+		t.Fatal(err)
+	}
+	var link struct {
+		URL    string `json:"url"`
+		Origin string `json:"origin"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &link); err != nil {
+		t.Fatalf("not one JSON line: %q (%v)", out.String(), err)
+	}
+	if !strings.HasPrefix(link.URL, base+"/pair/") || !strings.HasSuffix(link.URL, "#launch") || link.Origin != base || len(*opened) != 0 {
+		t.Fatalf("link %+v, opened %v", link, *opened)
+	}
+	if log, _ := os.ReadFile(filepath.Join(dir, "logs", "open.log")); !strings.Contains(string(log), "signing the Syre app in") {
+		t.Fatalf("open.log: %q", log)
+	}
+}
+
+// With the app installed, syre open starts it (the app signs its own window in) and
+// mints no link; inside the app's own syre open, or with --browser, it never does.
+func TestOpenStartsTheAppWhenInstalled(t *testing.T) {
+	dir := isolateConfig(t)
+	localAuthHub(t, dir)
+	opened := stubOpen(t, nil)
+	apps := 0
+	startDesktopApp = func(string) (bool, error) { apps++; return true, nil }
+	var out bytes.Buffer
+	if err := runOpen(context.Background(), &out, openOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if apps != 1 || len(*opened) != 0 {
+		t.Fatalf("apps %d, opened %v", apps, *opened)
+	}
+	if err := runOpen(context.Background(), &out, openOptions{browser: true}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SYRE_APP", "1")
+	if err := runOpen(context.Background(), &out, openOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if apps != 1 || len(*opened) != 2 {
+		t.Fatalf("after --browser and inside the app: apps %d, opened %v", apps, *opened)
+	}
 }

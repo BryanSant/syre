@@ -83,6 +83,7 @@ func newRootCmd() *cobra.Command {
 		newLogsCmd(),
 		newPolicyCmd(),
 		newOpenCmd(),
+		newAppCmd(),
 		newSetupCmd(),
 		newUninstallCmd(),
 		newStopCmd(),

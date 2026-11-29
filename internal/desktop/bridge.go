@@ -1,0 +1,108 @@
+package desktop
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+// The page talks to the app with one JSON message channel: on WebKit (macOS, Linux)
+// window.webkit.messageHandlers.syre.postMessage(string), on WebView2
+// window.chrome.webview.postMessage(string). The app answers, and tells the page of
+// notification clicks, by dispatching a "syrehost" CustomEvent on window (EventScript).
+
+// Message types, page to app.
+const (
+	MsgNotify            = "notify"            // {title, body, tag, url}: show a native notification
+	MsgPermission        = "permission"        // {id}: answer with the notification permission
+	MsgRequestPermission = "requestPermission" // {id}: ask the user, then answer
+	MsgOpenExternal      = "openExternal"      // {url}: open in the default browser
+)
+
+// Event types, app to page.
+const (
+	EvPermission = "permission" // {id, state: granted|denied|default}
+	EvOpen       = "open"       // {url}: a path in the app (a notification click)
+)
+
+// Message is one message from the page.
+type Message struct {
+	Type  string `json:"type"`
+	ID    int    `json:"id,omitempty"`
+	Title string `json:"title,omitempty"`
+	Body  string `json:"body,omitempty"`
+	Tag   string `json:"tag,omitempty"`
+	URL   string `json:"url,omitempty"`
+}
+
+// Limits on what the page may send.
+const (
+	maxTitle = 200
+	maxBody  = 1000
+	maxTag   = 200
+	maxURL   = 2048
+)
+
+// ParseMessage decodes and checks a message from the page. A notify's url must be a
+// path in the app ("/command/t-1"), never another origin.
+func ParseMessage(raw string) (Message, error) {
+	var m Message
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return Message{}, fmt.Errorf("bad message: %w", err)
+	}
+	switch m.Type {
+	case MsgNotify:
+		if m.Title == "" {
+			return Message{}, errors.New("notify needs a title")
+		}
+		m.Title, m.Body, m.Tag = clip(m.Title, maxTitle), clip(m.Body, maxBody), clip(m.Tag, maxTag)
+		if m.URL != "" && !IsAppPath(m.URL) {
+			return Message{}, fmt.Errorf("notify url %q is not a path in the app", m.URL)
+		}
+	case MsgPermission, MsgRequestPermission:
+	case MsgOpenExternal:
+		if len(m.URL) > maxURL || Decide("", m.URL) != External {
+			return Message{}, fmt.Errorf("cannot open %q outside the app", m.URL)
+		}
+	default:
+		return Message{}, fmt.Errorf("unknown message %q", m.Type)
+	}
+	return m, nil
+}
+
+// IsAppPath reports whether p is a path on the app's own origin: "/x", not "//host".
+func IsAppPath(p string) bool {
+	return len(p) <= maxURL && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") &&
+		!strings.ContainsAny(p, "\\\r\n")
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[:n]
+	for !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s + "…"
+}
+
+// InjectScript is what the app runs in the main frame before any page script:
+// window.__syreHost tells the web app it is in the desktop app (its HostService).
+// platform is "macos", "windows" or "linux"; bridge is "webkit" or "webview2".
+func InjectScript(platform, bridge, version string) string {
+	info, _ := json.Marshal(map[string]string{"platform": platform, "bridge": bridge, "version": version})
+	return "if (window.top === window) { Object.defineProperty(window, '__syreHost', " +
+		"{ value: Object.freeze(" + string(info) + "), configurable: false, writable: false }); }"
+}
+
+// EventScript dispatches one "syrehost" event to the page (detail is JSON-encoded).
+func EventScript(detail any) string {
+	b, err := json.Marshal(detail)
+	if err != nil {
+		return ""
+	}
+	return "window.dispatchEvent(new CustomEvent('syrehost', { detail: " + string(b) + " }));"
+}

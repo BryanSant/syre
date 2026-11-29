@@ -337,8 +337,17 @@ func (s *Setup) linuxLauncher() []*step {
 // rest of the URL, so a link can only ever run plain `syre open`.
 const URLScheme = "syre"
 
+// MacAppWindowKey marks a Syre.app that shows Syre in its own window (SYR-MAZXQ): `syre
+// open` starts such an app instead of the browser. An older Syre.app ran plain `syre
+// open`, so starting it from syre open would loop.
+const MacAppWindowKey = "SyreAppWindow"
+
 // InfoPlist renders Syre.app's Info.plist. syre is the syre its launcher runs when that
 // is not the one beside it (a package manager's stable path), else "".
+//
+// Syre.app is a regular app with a Dock icon and a window (SYR-MAZXQ). App Transport
+// Security allows plain http in its web view: the page is the user's own hub, on
+// loopback unless they put it on the LAN.
 func InfoPlist(version, syre string) []byte {
 	esc := func(s string) string {
 		var e bytes.Buffer
@@ -391,9 +400,18 @@ func InfoPlist(version, syre string) []byte {
   <string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key>
   <string>11.0</string>
-  <key>LSUIElement</key>
-  <true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key>
+    <true/>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
   <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSSupportsAutomaticTermination</key>
+  <false/>
+  <key>` + MacAppWindowKey + `</key>
   <true/>
 ` + exe + `</dict>
 </plist>

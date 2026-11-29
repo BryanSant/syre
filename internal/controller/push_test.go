@@ -244,3 +244,87 @@ func TestRevokedDeviceLosesItsSubscriptions(t *testing.T) {
 		t.Fatalf("subscriptions left: %+v", subs)
 	}
 }
+
+// The desktop app (SYR-MAZXQ) subscribes with a syre-desktop: endpoint and no keys; the
+// hub delivers over the device's own sockets, honors its prefs and presence, and says
+// when the app isn't running.
+func TestDesktopSubscriptionDeliversOverTheDevicesSocket(t *testing.T) {
+	cs := newChatServer(t)
+	rec := &pushRecorder{}
+	cs.h.push.send = rec.send
+	ctx := context.Background()
+	if code, raw := cs.api(t, "POST", "/api/push/subscriptions", map[string]any{"endpoint": "syre-desktop:abc123"}); code != 200 {
+		t.Fatalf("desktop subscribe: %d %s", code, raw)
+	}
+	for _, bad := range []string{"syre-desktop:", "http://push.example/x", "syre-desktop:a b"} {
+		if code, _ := cs.api(t, "POST", "/api/push/subscriptions", map[string]any{"endpoint": bad}); code != http.StatusBadRequest {
+			t.Fatalf("%q accepted: %d", bad, code)
+		}
+	}
+	// No app running: the test notification is not delivered, and the reason is kept.
+	if code, raw := cs.api(t, "POST", "/api/push/test", nil); code != 200 || !strings.Contains(string(raw), `"sent":0`) {
+		t.Fatalf("test with no app: %d %s", code, raw)
+	}
+	subs, _ := cs.st.ListPushSubscriptions(ctx, "")
+	if len(subs) != 1 || subs[0].LastError != "the Syre app is not running" {
+		t.Fatalf("subscriptions: %+v", subs)
+	}
+	c := &browserClient{deviceID: "", cancel: func() {}, ctx: context.Background(), sendCh: make(chan wsFrame, 64),
+		subs: map[string]bool{}, chatSubs: map[string]bool{}}
+	cs.h.mu.Lock()
+	cs.h.clients[c] = struct{}{}
+	cs.h.mu.Unlock()
+	t.Cleanup(func() {
+		cs.h.mu.Lock()
+		delete(cs.h.clients, c)
+		cs.h.mu.Unlock()
+	})
+	// next returns the next notification frame, skipping the fleet broadcasts.
+	next := func(wait time.Duration) map[string]any {
+		t.Helper()
+		deadline := time.After(wait)
+		for {
+			select {
+			case f := <-c.sendCh:
+				var env struct {
+					Type    string         `json:"type"`
+					Payload map[string]any `json:"payload"`
+				}
+				if err := json.Unmarshal(f.data, &env); err != nil {
+					t.Fatalf("frame %s: %v", f.data, err)
+				}
+				if env.Type == "notification" {
+					return env.Payload
+				}
+			case <-deadline:
+				return nil
+			}
+		}
+	}
+	if code, raw := cs.api(t, "POST", "/api/push/test", nil); code != 200 || !strings.Contains(string(raw), `"sent":1`) {
+		t.Fatalf("test: %d %s", code, raw)
+	}
+	if n := next(3 * time.Second); n["title"] != "Syre" || n["url"] != "/" {
+		t.Fatalf("test notification: %+v", n)
+	}
+	if err := cs.st.CreateTask(ctx, store.Task{ID: "t-1", SID: "t-desk1", Agent: "claude", Title: "Fix the cache", Status: protocol.TaskStatusRunning}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusWaitingInput, "", "", nil, causeScheduler); err != nil {
+		t.Fatal(err)
+	}
+	if n := next(3 * time.Second); n["category"] != "waiting" || n["url"] != "/command/t-desk1" || n["tag"] != "session:t-1" {
+		t.Fatalf("waiting: %+v", n)
+	}
+	// The window is focused: it shows alerts itself.
+	c.mu.Lock()
+	c.foreground = true
+	c.mu.Unlock()
+	_, _ = cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
+	if n := next(300 * time.Millisecond); n != nil {
+		t.Fatalf("delivered to a focused window: %+v", n)
+	}
+	if len(rec.all()) != 0 {
+		t.Fatalf("Web Push used for a desktop subscription: %+v", rec.all())
+	}
+}

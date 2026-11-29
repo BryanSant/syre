@@ -26,6 +26,50 @@ import (
 // Browser presence (hub-local): {"visible": bool, "focused": bool}.
 const msgPresence = "presence"
 
+// The desktop app (SYR-MAZXQ) has no push service behind its web view: it subscribes
+// with an endpoint "syre-desktop:<id>" and no keys, and the hub delivers each
+// notification over that device's own sockets as a "notification" message
+// ({category, title, body, url, tag}), which the app shows natively. The app keeps its
+// page running while its window is closed, so the socket stays up. Categories, quiet
+// hours, presence and the test button work as for Web Push.
+const (
+	desktopEndpointPrefix = "syre-desktop:"
+	msgNotification       = "notification"
+)
+
+// isDesktopEndpoint reports whether endpoint is a desktop app's subscription.
+func isDesktopEndpoint(endpoint string) bool {
+	id, ok := strings.CutPrefix(endpoint, desktopEndpointPrefix)
+	return ok && id != "" && len(id) <= 64 && !strings.ContainsAny(id, " \t\r\n")
+}
+
+// desktopNotification is the "notification" message the desktop app receives.
+type desktopNotification struct {
+	Category string `json:"category"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	URL      string `json:"url"`
+	Tag      string `json:"tag,omitempty"`
+}
+
+// deliverDesktop sends m to every socket of the device (deviceID "": the sockets signed
+// in without a device, as with --no-auth); it reports how many got it. Only the desktop
+// app acts on the message.
+func (h *Hub) deliverDesktop(deviceID string, m pushMessage) int {
+	h.mu.RLock()
+	var targets []*browserClient
+	for c := range h.clients {
+		if c.deviceID == deviceID {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.RUnlock()
+	for _, c := range targets {
+		h.sendBrowserJSON(c, msgNotification, desktopNotification{Category: m.Category, Title: m.Title, Body: m.Body, URL: m.URL, Tag: m.Tag})
+	}
+	return len(targets)
+}
+
 type presencePayload struct {
 	Visible bool `json:"visible"`
 	Focused bool `json:"focused"`
@@ -189,6 +233,14 @@ func (h *Hub) notifyDevices(m pushMessage) {
 // sendPush delivers one notification to one subscription; a gone subscription
 // (404/410) is deleted. It reports whether the push service accepted it.
 func (h *Hub) sendPush(ctx context.Context, s store.PushSubscription, m pushMessage) bool {
+	if isDesktopEndpoint(s.Endpoint) {
+		if h.deliverDesktop(s.DeviceID, m) == 0 {
+			_ = h.store.RecordPushResult(ctx, s.Endpoint, time.Now().UTC(), "the Syre app is not running")
+			return false
+		}
+		_ = h.store.RecordPushResult(ctx, s.Endpoint, time.Now().UTC(), "")
+		return true
+	}
 	pub, priv, err := h.vapidKeys(ctx)
 	if err != nil {
 		h.logger.Warn("push: no VAPID keys", "err", err)
@@ -265,6 +317,7 @@ func (s *Server) handlePushConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 // handlePushSubscribe serves POST /api/push/subscriptions {endpoint, keys:{p256dh,auth}, prefs}.
+// The desktop app subscribes with a syre-desktop: endpoint and no keys.
 func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Endpoint string `json:"endpoint"`
@@ -277,7 +330,8 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if !strings.HasPrefix(body.Endpoint, "https://") || body.Keys.P256DH == "" || body.Keys.Auth == "" {
+	desktop := isDesktopEndpoint(body.Endpoint)
+	if !desktop && (!strings.HasPrefix(body.Endpoint, "https://") || body.Keys.P256DH == "" || body.Keys.Auth == "") {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a push subscription needs an https endpoint and its keys"})
 		return
 	}
