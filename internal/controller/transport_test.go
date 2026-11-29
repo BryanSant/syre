@@ -116,7 +116,16 @@ func (f *fakeDaemons) serve(id string, info protocol.WorkerInfo, c net.Conn) {
 				return
 			}
 		}
-	})}
+	}),
+		// The hub may hang up before a request reaches the handler (a dial cancelled
+		// mid-handshake): the listener must close then too, or Serve's Accept waits
+		// forever (a leaked goroutine).
+		ConnState: func(_ net.Conn, s http.ConnState) {
+			if s == http.StateClosed {
+				_ = ln.Close()
+			}
+		},
+	}
 	_ = srv.Serve(ln)
 }
 
