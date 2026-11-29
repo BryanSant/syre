@@ -14,6 +14,7 @@ type agentProc struct {
 	cwd       string
 	open      []string // files it holds open, where the OS lists them cheaply
 	ancestors []int
+	start     time.Time // zero where the process table doesn't carry it
 	// server marks a process serving another program (Syre's own chats: codex
 	// app-server, grok agent stdio): never matched to a session by cwd.
 	server bool
@@ -77,7 +78,7 @@ func (f *procFinder) running() []agentProc {
 		if parent, ok := byPID[p.PPID]; ok && is(parent) {
 			continue // a helper of the agent (its sandbox): the top process holds the session
 		}
-		ap := agentProc{pid: p.PID, ancestors: ancestors(byPID, p.PID)}
+		ap := agentProc{pid: p.PID, ancestors: ancestors(byPID, p.PID), start: p.Start}
 		if f.cwd != nil {
 			ap.cwd = f.cwd(p.PID)
 		}
@@ -93,6 +94,13 @@ func (f *procFinder) running() []agentProc {
 	f.list, f.at = out, time.Now()
 	f.mu.Unlock()
 	return out
+}
+
+// expire drops the cached list: the next running() lists the processes again.
+func (f *procFinder) expire() {
+	f.mu.Lock()
+	f.at = time.Time{}
+	f.mu.Unlock()
 }
 
 // holder is the process holding a file of the session open (holds reports one), else,

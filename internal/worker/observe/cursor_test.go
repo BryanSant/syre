@@ -245,7 +245,7 @@ func TestCursorDiscoverMarksTheHoldingProcessAlive(t *testing.T) {
 	if len(got) != 1 || !got[0].Alive || got[0].PID != 50 || len(got[0].Ancestors) == 0 || got[0].Ancestors[0] != 40 {
 		t.Fatalf("live: %+v", got)
 	}
-	delete(open, 50)
+	open[50] = []string{"/dev/null"} // still running, holding other files
 	got, _ = src.Discover(context.Background(), time.Now().Add(-time.Hour))
 	if len(got) != 1 || got[0].Alive || got[0].Status != protocol.ChatStatusDone {
 		t.Fatalf("after it let go: %+v", got)
@@ -269,6 +269,8 @@ func TestIsCursorProc(t *testing.T) {
 		{"node", []string{"node", "/u/.local/share/cursor-agent/versions/2026.11.22/index.js"}, true},
 		{"node", []string{"node", "server.js"}, false},
 		{"node-MainThread", []string{"/u/.local/bin/cursor-agent", "index.js"}, true}, // Linux
+		{"MainThread", []string{"/u/.local/bin/cursor-agent", "--use-system-ca", "/u/.local/share/cursor-agent/versions/1/index.js"}, true}, // Linux, 2026.11.22
+		{"MainThread", []string{"/usr/bin/node", "server.js"}, false},
 		{"Cursor", []string{"/Applications/Cursor.app/Contents/MacOS/Cursor"}, false},
 		{"zsh", []string{"zsh", "-c", "cursor-agent"}, false},
 	} {
@@ -296,5 +298,122 @@ func TestCursorDiscoverByCwdIgnoresTheWorkerServer(t *testing.T) {
 	got, _ := src.Discover(context.Background(), time.Now().Add(-time.Hour))
 	if len(got) != 1 || !got[0].Alive || got[0].PID != 50 {
 		t.Fatalf("live by cwd: %+v", got)
+	}
+}
+
+// cursorChatAt writes a chat whose meta.json records cwd and createdAtMs, with a store
+// last written at mod.
+func cursorChatAt(t *testing.T, home, id, cwd string, created, mod time.Time) string {
+	t.Helper()
+	dir := filepath.Join(home, "chats", "ws", id)
+	newCursorStore(t, filepath.Join(dir, "store.db"), "").add(cursorUser("hi "+id, ""))
+	b, _ := json.Marshal(map[string]any{"cwd": cwd, "createdAtMs": created.UnixMilli()})
+	writeFile(t, filepath.Join(dir, "meta.json"), string(b), time.Time{})
+	for _, f := range []string{"store.db", "store.db-wal"} {
+		_ = os.Chtimes(filepath.Join(dir, f), mod, mod)
+	}
+	return dir
+}
+
+// cursorAliveByID maps each session to its PID when alive, 0 when done, -1 otherwise.
+func cursorAliveByID(got []Session) map[string]int {
+	out := map[string]int{}
+	for _, s := range got {
+		switch {
+		case s.Alive:
+			out[s.ID] = s.PID
+		case s.Status == protocol.ChatStatusDone:
+			out[s.ID] = 0
+		default:
+			out[s.ID] = -1
+		}
+	}
+	return out
+}
+
+// A cursor-agent that hides its open files and cwd (Linux: non-dumpable) is matched to
+// the chat created since it started, and the chat goes done as soon as it exits, though
+// the process list is cached (SYR-GWCQM).
+func TestCursorDiscoverMatchesAHiddenProcessByStartTime(t *testing.T) {
+	home := t.TempDir()
+	t0 := time.Now().Add(-time.Minute)
+	cursorChatAt(t, home, "old", "/w", t0.Add(-time.Hour), t0.Add(-time.Hour))
+	cursorChatAt(t, home, "c1", "/w", t0.Add(10*time.Second), time.Now())
+	procs := &argvProcs{fakeProcs: fakeProcs{procs: []shells.Proc{
+		{PID: 1}, {PID: 40, PPID: 1, Name: "zsh"},
+		{PID: 50, PPID: 40, Name: "MainThread", Start: t0},
+		{PID: 51, PPID: 50, Name: "MainThread", Start: t0.Add(time.Second)}, // its worker-server
+	}}, argv: map[int][]string{
+		50: {"/u/.local/bin/cursor-agent", "--use-system-ca", "/u/.local/share/cursor-agent/versions/1/index.js"},
+		51: {"/u/.local/share/cursor-agent/versions/1/node", "/u/.local/share/cursor-agent/versions/1/index.js", "worker-server"},
+	}}
+	exited := map[int]bool{}
+	src := &CursorSource{Dirs: func() []CursorDir { return []CursorDir{{Dir: home}} }, Procs: procs,
+		OpenFiles: func(int) []string { return nil }, // fd: permission denied
+		Cwd: func(pid int) string {
+			if pid == 40 {
+				return "/w"
+			}
+			return "" // cwd: permission denied
+		},
+		Gone: func(pid int) bool { return exited[pid] }}
+	since := time.Now().Add(-10 * time.Minute)
+	got, _ := src.Discover(context.Background(), since)
+	if a := cursorAliveByID(got); len(a) != 1 || a["c1"] != 50 {
+		t.Fatalf("live: %v %+v", a, got)
+	}
+	// It exits: the next discovery sees it, within the cached list's TTL.
+	exited[50], exited[51] = true, true
+	procs.procs = procs.procs[:2]
+	got, _ = src.Discover(context.Background(), since)
+	if a := cursorAliveByID(got); len(a) != 1 || a["c1"] != 0 {
+		t.Fatalf("after exit: %v", a)
+	}
+}
+
+func TestCursorDiscoverMatchesHiddenProcessesToTheirOwnChats(t *testing.T) {
+	home := t.TempDir()
+	t0 := time.Now().Add(-10 * time.Minute)
+	cursorChatAt(t, home, "a", "/a", t0.Add(5*time.Second), time.Now())
+	cursorChatAt(t, home, "old", "/c", t0.Add(-48*time.Hour), t0.Add(-48*time.Hour))
+	procs := &argvProcs{fakeProcs: fakeProcs{procs: []shells.Proc{
+		{PID: 1}, {PID: 40, PPID: 1, Name: "zsh"}, {PID: 41, PPID: 1, Name: "zsh"}, {PID: 42, PPID: 1, Name: "zsh"},
+		{PID: 50, PPID: 40, Name: "MainThread", Start: t0},
+	}}, argv: map[int][]string{
+		50: {"/u/.local/bin/cursor-agent", "index.js"},
+		60: {"/u/.local/bin/cursor-agent", "index.js"},
+		70: {"/u/.local/bin/cursor-agent", "index.js", "--resume", "old"},
+	}}
+	cwds := map[int]string{40: "/a", 41: "/a", 42: "/c"}
+	src := &CursorSource{Dirs: func() []CursorDir { return []CursorDir{{Dir: home}} }, Procs: procs, ProcTTL: -1,
+		OpenFiles: func(int) []string { return nil }, Cwd: func(pid int) string { return cwds[pid] },
+		Gone: func(int) bool { return false }}
+	since := time.Now().Add(-time.Hour)
+	discover := func() map[string]int {
+		got, _ := src.Discover(context.Background(), since)
+		return cursorAliveByID(got)
+	}
+	if a := discover(); a["a"] != 50 {
+		t.Fatalf("a: %v", a)
+	}
+	// A second cursor-agent starts in the same dir and hasn't made its chat yet (the
+	// trust prompt): it doesn't take a, though a was written since it started.
+	procs.procs = append(procs.procs, shells.Proc{PID: 60, PPID: 41, Name: "MainThread", Start: time.Now().Add(-time.Minute)})
+	if a := discover(); a["a"] != 50 {
+		t.Fatalf("a while b starts: %v", a)
+	}
+	cursorChatAt(t, home, "b", "/a", time.Now().Add(-50*time.Second), time.Now())
+	if a := discover(); a["a"] != 50 || a["b"] != 60 {
+		t.Fatalf("a and b: %v", a)
+	}
+	// One resumes an old chat by id.
+	procs.procs = append(procs.procs, shells.Proc{PID: 70, PPID: 42, Name: "MainThread", Start: time.Now().Add(-time.Second)})
+	if a := discover(); a["a"] != 50 || a["b"] != 60 || a["old"] != 70 {
+		t.Fatalf("resumed: %v", a)
+	}
+	// b's process starts a new chat: b is left, done; the new one is alive.
+	cursorChatAt(t, home, "b2", "/a", time.Now(), time.Now())
+	if a := discover(); a["a"] != 50 || a["b"] != 0 || a["b2"] != 60 || a["old"] != 70 {
+		t.Fatalf("new chat: %v", a)
 	}
 }

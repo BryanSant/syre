@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -42,7 +44,9 @@ type CursorDir struct {
 // for each read and closed at once, so cursor-agent's writes and checkpoints are never
 // held up for long. Status comes from the records (a step without tool calls ends the
 // turn); the cursor-agent process holding store.db open (or the only one in the chat's
-// cwd) marks the chat alive. Permission prompts aren't recorded.
+// cwd) marks the chat alive. On Linux cursor-agent hides its open files and cwd, so its
+// processes are matched to chats by argv and start time instead (matchHidden).
+// Permission prompts aren't recorded.
 type CursorSource struct {
 	Dirs      func() []CursorDir
 	Procs     CodexProcs
@@ -51,10 +55,13 @@ type CursorSource struct {
 	// ProcTTL overrides procTableTTL (negative: every time).
 	ProcTTL time.Duration
 
+	// Gone reports that a process has exited, cheaply (nil: procGone).
+	Gone func(pid int) bool
+
 	mu     sync.Mutex
-	alive  map[string]string // chats alive at the last discovery → store.db
-	cwds   map[string]string // chat dir → cwd
-	titles map[string]string // session key → the title last reported
+	alive  map[string]int        // chats alive at the last discovery → their process
+	metas  map[string]cursorMeta // chat dir → its meta.json
+	titles map[string]string     // session key → the title last reported
 	finder *procFinder
 }
 
@@ -75,59 +82,223 @@ func (c *CursorSource) Discover(_ context.Context, since time.Time) ([]Session, 
 	prevAlive := c.alive
 	c.mu.Unlock()
 	finder := c.procFinder()
+	// A process that held a chat at the last discovery and has exited since: list the
+	// processes again, so its chat goes done now rather than when the list expires.
+	gone := c.Gone
+	if gone == nil {
+		gone = procGone
+	}
+	for _, pid := range prevAlive {
+		if pid > 0 && gone(pid) {
+			finder.expire()
+			break
+		}
+	}
 	procs := finder.running()
-	nowAlive := map[string]string{}
-	var out []Session
+	var chats []*cursorChat
 	seen := map[string]bool{}
 	for _, d := range c.Dirs() {
 		if d.Dir == "" || seen[d.Dir] {
 			continue
 		}
 		seen[d.Dir] = true
-		files, _ := filepath.Glob(filepath.Join(d.Dir, "chats", "*", "*", "store.db"))
-		for _, path := range files {
-			dir := filepath.Dir(path)
-			id := filepath.Base(dir)
-			info, err := os.Stat(path)
-			if err != nil || !info.Mode().IsRegular() {
+		// Every chat with a meta.json: one without a store yet (cursor-agent writes it on
+		// the first prompt) is no session, but still the chat its process is in.
+		// Sub-agents' chats have no meta.json: part of their parent's work.
+		metas, _ := filepath.Glob(filepath.Join(d.Dir, "chats", "*", "*", "meta.json"))
+		for _, m := range metas {
+			dir := filepath.Dir(m)
+			meta := c.metaOf(dir)
+			if meta.cwd == "" {
 				continue
 			}
-			mod, size := info.ModTime(), info.Size()
-			// An empty WAL holds no writes (a reader can leave one behind): only one with
-			// data counts as a change.
-			if w, err := os.Stat(path + "-wal"); err == nil && w.Size() > 0 {
-				size += w.Size()
-				if w.ModTime().After(mod) {
-					mod = w.ModTime()
+			ch := &cursorChat{account: d.Account, id: filepath.Base(dir), dir: dir, meta: meta}
+			path := filepath.Join(dir, "store.db")
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				ch.store, ch.mod, ch.size = path, info.ModTime(), info.Size()
+				// An empty WAL holds no writes (a reader can leave one behind): only one
+				// with data counts as a change.
+				if w, err := os.Stat(path + "-wal"); err == nil && w.Size() > 0 {
+					ch.size += w.Size()
+					if w.ModTime().After(ch.mod) {
+						ch.mod = w.ModTime()
+					}
 				}
 			}
-			key := "cursor/" + d.Account + "/" + id
-			cwd := c.cwdOf(dir)
-			if cwd == "" {
-				// A sub-agent's chat (its meta has subagentInfo, and there's no meta.json):
-				// part of its parent's work, not a session of its own.
-				continue
-			}
-			p := finder.holder(procs, func(f string) bool { return strings.HasPrefix(f, dir+string(filepath.Separator)) }, cwd)
-			_, wasAlive := prevAlive[key]
-			if mod.Before(since) && p == nil && !wasAlive {
-				continue
-			}
-			s := Session{Agent: "cursor", Account: d.Account, ID: id, Path: path, Cwd: cwd, Size: size, ModTime: mod}
-			switch {
-			case p != nil:
-				nowAlive[key] = path
-				s.Alive, s.PID, s.Ancestors = true, p.pid, p.ancestors
-			case wasAlive:
-				s.Status = protocol.ChatStatusDone
-			}
-			out = append(out, s)
+			chats = append(chats, ch)
 		}
+	}
+	for _, ch := range chats {
+		if ch.store != "" {
+			dir := ch.dir
+			ch.proc = finder.holder(procs, func(f string) bool { return strings.HasPrefix(f, dir+string(filepath.Separator)) }, ch.meta.cwd)
+		}
+	}
+	c.matchHidden(c.hiddenProcs(procs), chats, prevAlive)
+	nowAlive := map[string]int{}
+	var out []Session
+	for _, ch := range chats {
+		if ch.store == "" {
+			continue
+		}
+		key := ch.key()
+		p := ch.proc
+		_, wasAlive := prevAlive[key]
+		if ch.mod.Before(since) && p == nil && !wasAlive {
+			continue
+		}
+		s := Session{Agent: "cursor", Account: ch.account, ID: ch.id, Path: ch.store, Cwd: ch.meta.cwd, Size: ch.size, ModTime: ch.mod}
+		switch {
+		case p != nil:
+			nowAlive[key] = p.pid
+			s.Alive, s.PID, s.Ancestors = true, p.pid, p.ancestors
+		case wasAlive:
+			s.Status = protocol.ChatStatusDone
+		}
+		out = append(out, s)
 	}
 	c.mu.Lock()
 	c.alive = nowAlive
 	c.mu.Unlock()
 	return out, nil
+}
+
+// cursorChat is one chat dir a discovery found.
+type cursorChat struct {
+	account, id, dir string
+	meta             cursorMeta
+	store            string // store.db; "" before the chat's first prompt
+	mod              time.Time
+	size             int64
+	proc             *agentProc // the process the chat is alive in
+}
+
+func (ch *cursorChat) key() string { return "cursor/" + ch.account + "/" + ch.id }
+
+// hiddenProc is a cursor-agent process whose open files and cwd can't be read.
+type hiddenProc struct {
+	*agentProc
+	argv []string
+	cwd  string // its --workspace, else its parent's cwd; "" when unknown
+}
+
+// cursorCreatedSlack is how much earlier than its process's start a chat's createdAtMs
+// may be and still count as created by it (start times are in clock ticks).
+const cursorCreatedSlack = time.Second
+
+// hiddenProcs lists the interactive cursor-agent processes whose open files and cwd
+// can't be read. On Linux cursor-agent makes itself non-dumpable, so /proc/<pid>/fd and
+// cwd belong to root even for its own user; its stat and cmdline stay readable.
+func (c *CursorSource) hiddenProcs(procs []agentProc) []hiddenProc {
+	var out []hiddenProc
+	for i := range procs {
+		p := &procs[i]
+		if p.server || p.open != nil || p.cwd != "" {
+			continue
+		}
+		h := hiddenProc{agentProc: p, argv: c.Procs.Argv(p.pid)}
+		h.cwd = cursorWorkspaceArg(h.argv)
+		if h.cwd == "" && c.Cwd != nil && len(p.ancestors) > 0 {
+			// The shell that started it waits in the dir it was started from.
+			h.cwd = c.Cwd(p.ancestors[0])
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// cursorWorkspaceArg is the --workspace argv names ("" if none).
+func cursorWorkspaceArg(argv []string) string {
+	for i, a := range argv {
+		if v, ok := strings.CutPrefix(a, "--workspace="); ok {
+			return v
+		}
+		if a == "--workspace" && i+1 < len(argv) {
+			return argv[i+1]
+		}
+	}
+	return ""
+}
+
+// matchHidden gives each hidden process the chat it is in, among the chats no process
+// holds (SYR-GWCQM). A process keeps the chat it was in at the last discovery while it
+// runs, unless a chat was created in the same cwd since (it started a new one). Otherwise processes
+// go newest first, and each takes one chat, the first of:
+//
+//  1. the chat its argv names (--resume <chat id>);
+//  2. a chat created since it started, the newest, one in its cwd first;
+//  3. a chat in its cwd written since it started, the latest written (a chat resumed
+//     from inside cursor-agent).
+//
+// Going newest first, a chat created after two processes started goes to the later one:
+// the earlier one's own chat is older.
+func (c *CursorSource) matchHidden(hidden []hiddenProc, chats []*cursorChat, prev map[string]int) {
+	if len(hidden) == 0 {
+		return
+	}
+	sort.SliceStable(hidden, func(i, j int) bool { return hidden[i].start.After(hidden[j].start) })
+	taken := map[*cursorChat]bool{}
+	held := map[int]*cursorChat{} // pid → the chat it was in at the last discovery
+	for _, ch := range chats {
+		if ch.proc != nil {
+			taken[ch] = true
+		}
+	}
+	for _, ch := range chats {
+		if pid, ok := prev[ch.key()]; ok && !taken[ch] && held[pid] == nil {
+			for _, h := range hidden {
+				if h.pid == pid {
+					held[pid], taken[ch] = ch, true
+				}
+			}
+		}
+	}
+	for _, h := range hidden {
+		cur := held[h.pid]
+		var best *cursorChat
+		bestRank, bestAt := 0, time.Time{}
+		for _, ch := range chats {
+			if taken[ch] {
+				continue
+			}
+			created := !ch.meta.created.IsZero() && !h.start.IsZero() && !ch.meta.created.Before(h.start.Add(-cursorCreatedSlack))
+			sameDir := h.cwd != "" && samePath(h.cwd, ch.meta.cwd)
+			rank, at := 0, time.Time{}
+			switch {
+			case cur != nil:
+				// A new chat (none held it), in the same workspace.
+				_, wasHeld := prev[ch.key()]
+				if wasHeld || !created || !ch.meta.created.After(cur.meta.created) || !samePath(ch.meta.cwd, cur.meta.cwd) {
+					continue
+				}
+				rank, at = 4, ch.meta.created
+			case slices.Contains(h.argv, ch.id) || slices.Contains(h.argv, "--resume="+ch.id):
+				rank = 9
+			case created:
+				rank, at = 4, ch.meta.created
+			case sameDir && !h.start.IsZero() && ch.store != "" && !ch.mod.Before(h.start):
+				rank, at = 2, ch.mod
+			default:
+				continue
+			}
+			if rank < 9 && sameDir {
+				rank++
+			}
+			if best == nil || rank > bestRank || rank == bestRank && at.After(bestAt) {
+				best, bestRank, bestAt = ch, rank, at
+			}
+		}
+		switch {
+		case best != nil:
+			if cur != nil {
+				taken[cur] = false // it left that chat for a new one
+			}
+			taken[best] = true
+			best.proc = h.agentProc
+		case cur != nil:
+			cur.proc = h.agentProc
+		}
+	}
 }
 
 func (c *CursorSource) procFinder() *procFinder {
@@ -158,7 +329,8 @@ func isCursorProc(name string, argv func() []string) bool {
 	if base == "cursor-agent" {
 		return true
 	}
-	if base != "node" && !strings.HasPrefix(base, "node") {
+	// On Linux the name is the main thread's: "MainThread" for cursor-agent's node.
+	if base != "mainthread" && !strings.HasPrefix(base, "node") {
 		return false
 	}
 	a := argv()
@@ -170,31 +342,42 @@ func isCursorProc(name string, argv func() []string) bool {
 	return false
 }
 
-// cwdOf reads the chat's cwd from meta.json (cached once found).
-func (c *CursorSource) cwdOf(dir string) string {
+// cursorMeta is what a chat's meta.json tells.
+type cursorMeta struct {
+	cwd     string
+	created time.Time // zero if not recorded
+}
+
+// metaOf reads the chat's meta.json (cached once it names a cwd).
+func (c *CursorSource) metaOf(dir string) cursorMeta {
 	c.mu.Lock()
-	cwd, ok := c.cwds[dir]
+	m, ok := c.metas[dir]
 	c.mu.Unlock()
 	if ok {
-		return cwd
+		return m
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "meta.json"))
 	if err != nil || len(b) > 64<<10 {
-		return ""
+		return cursorMeta{}
 	}
-	var m struct {
-		Cwd string `json:"cwd"`
+	var raw struct {
+		Cwd       string `json:"cwd"`
+		CreatedAt int64  `json:"createdAtMs"`
 	}
-	if json.Unmarshal(b, &m) != nil || m.Cwd == "" {
-		return ""
+	if json.Unmarshal(b, &raw) != nil || raw.Cwd == "" {
+		return cursorMeta{}
+	}
+	m.cwd = raw.Cwd
+	if raw.CreatedAt > 0 {
+		m.created = time.UnixMilli(raw.CreatedAt)
 	}
 	c.mu.Lock()
-	if c.cwds == nil || len(c.cwds) > 4096 {
-		c.cwds = map[string]string{}
+	if c.metas == nil || len(c.metas) > 4096 {
+		c.metas = map[string]cursorMeta{}
 	}
-	c.cwds[dir] = m.Cwd
+	c.metas[dir] = m
 	c.mu.Unlock()
-	return m.Cwd
+	return m
 }
 
 // Read implements Source. The offset is the number of the conversation's messages

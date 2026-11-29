@@ -22,6 +22,9 @@ type procSource struct {
 // OSSource returns the process table of this machine.
 func OSSource() Source { return &procSource{root: "/proc"} }
 
+// ProcSourceAt reads the process table from a /proc laid out at root (tests).
+func ProcSourceAt(root string) Source { return &procSource{root: root} }
+
 func (s *procSource) bootTime() time.Time {
 	if !s.boot.IsZero() {
 		return s.boot
