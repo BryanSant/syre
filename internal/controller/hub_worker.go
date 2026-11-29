@@ -54,6 +54,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 	helloCtx, helloCancel := context.WithTimeout(connCtx, 15*time.Second)
 	msgType, raw, err := conn.Read(helloCtx)
 	helloCancel()
+	helloAt := time.Now()
 	if err != nil || msgType != websocket.MessageText {
 		_ = conn.Close(websocket.StatusProtocolError, "expected worker.hello")
 		return
@@ -107,6 +108,8 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 		Send:       func(ctx context.Context, t string, p any) error { return h.sendWorkerJSONCtx(ctx, wc, t, p) },
 		RemoteAddr: "syred:" + wc.id,
 	}
+	// The hello was stamped just before it was written: the first skew sample.
+	h.observeSkew(wc, env, helloAt)
 
 	// Register worker in SQLite and Hub.
 	now := time.Now().UTC()
@@ -334,6 +337,9 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 			if decErr != nil {
 				continue
 			}
+			if h.observeSkew(wc, env, time.Now()) {
+				h.broadcastWorker(ctx, wc.id)
+			}
 			h.handleWorkerEnvelope(ctx, wc, env)
 		}
 	}
@@ -496,8 +502,12 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		return
 	}
 	// A heartbeat replayed from the daemon's spool only carries history: its vitals are
-	// stored at their own time; its task list and load are stale.
-	if (!p.At.IsZero() && time.Since(p.At) > lateVitalsAfter) || (env.Seq != 0 && env.Seq <= wc.helloLastSeq && !wc.replayDone.Load()) {
+	// stored at their own time; its task list and load are stale. Which ones are replays
+	// is told by spool state, never by comparing the daemon's clock with the hub's, which
+	// may be minutes apart (SYR-Q73K8): one spooled before this connection's hello, while
+	// the replay runs, or one that waited in the daemon's queue past lateVitalsAfter by
+	// the daemon's own clock.
+	if heartbeatIsHistory(wc, env, p) {
 		h.storeLateVitals(ctx, wc, p, env.Seq)
 		return
 	}

@@ -85,6 +85,11 @@ type WorkerStatusView struct {
 	// ReconnectingAfterSleep is set while the hub, just woken from sleep, waits for this
 	// machine to re-attach (hub_wake.go).
 	ReconnectingAfterSleep bool `json:"reconnecting_after_sleep,omitzero"`
+	// ClockSkewMS is the connected machine's clock minus the hub's, in milliseconds
+	// (positive: fast); nil while it is not connected. ClockSkewWarn is set past
+	// clockskew.WarnAfter (SYR-Q73K8).
+	ClockSkewMS   *int64 `json:"clock_skew_ms,omitzero"`
+	ClockSkewWarn bool   `json:"clock_skew_warn,omitzero"`
 	// Policy is the machine policy the user set (nil: none). Read-only for MCP.
 	Policy *protocol.MachinePolicy `json:"policy,omitzero"`
 	// PolicyRefusing says why the machine's policy refuses new work right now (control-

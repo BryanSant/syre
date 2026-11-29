@@ -84,6 +84,8 @@ type Daemon struct {
 	// helloAt is when worker.hello was last written on a connection (zero if the last
 	// attempt never got that far). Only touched by the Run goroutine.
 	helloAt time.Time
+	// hubClock estimates the hub's clock against this machine's (daemon_clock.go).
+	hubClock hubClock
 
 	// directives is the hub's active policy for this machine (worker.directives).
 	dirMu sync.Mutex
@@ -821,6 +823,7 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 				d.logger.Warn("invalid json frame from controller", "err", decErr)
 				continue
 			}
+			d.observeHub(env.TS, time.Now())
 			if d.handleSpoolMessage(sc, env) {
 				continue
 			}

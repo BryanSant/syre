@@ -18,7 +18,8 @@ import (
 // MaxGrantTTL caps how long a grant is valid (design review decision 3).
 const MaxGrantTTL = 10 * time.Minute
 
-// clockSkew is how far a grant's issued_at may be ahead of the receiver's clock.
+// clockSkew is how far a grant's issued_at may be ahead of the receiver's idea of the
+// hub's time (Expect.Now): what is left of the skew after the offset is corrected for.
 const clockSkew = 2 * time.Minute
 
 // signingContext separates grant signatures from anything else the key could sign.
@@ -94,7 +95,11 @@ type Expect struct {
 	To        string
 	From      string
 	SenderKey string // "ssh-ed25519 AAAA..." from the peer line
-	Now       time.Time
+	// Now is the hub's time now: the grant's issued_at and not_after are stamped by the
+	// hub's clock, and the receiver's may be minutes off (SYR-Q73K8). A receiver passes
+	// its local time plus its measured offset to the hub (internal/clockskew). Zero: the
+	// local clock.
+	Now time.Time
 }
 
 // Verify checks sg's signature and that it authorizes exactly this transfer now. It

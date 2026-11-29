@@ -139,7 +139,11 @@ const (
 type Envelope struct {
 	// Seq is the daemon's spool sequence number of a spooled worker → hub message (0:
 	// not spooled). See spool.go.
-	Seq     uint64         `json:"seq,omitzero"`
+	Seq uint64 `json:"seq,omitzero"`
+	// Sent is when the daemon streamed a spooled record, on the daemon's clock (zero:
+	// not spooled, or a daemon from before SYR-Q73K8). Sent minus the payload's own
+	// time is how long the record waited, measured on one clock.
+	Sent    time.Time      `json:"sent,omitzero"`
 	Type    string         `json:"type"`
 	ID      string         `json:"id,omitempty"`
 	TS      time.Time      `json:"ts"`

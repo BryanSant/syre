@@ -217,6 +217,7 @@ func (d *Daemon) handleSpoolMessage(sc *spoolConn, env protocol.Envelope) bool {
 			return true
 		}
 		if p.HubID != "" {
+			d.hubClock.setHubID(p.HubID)
 			res, berr := d.spool.BindHub(p.HubID)
 			if berr != nil {
 				d.logger.Error("failed to bind outbound spool to hub", "hub_id", p.HubID, "err", berr)
@@ -303,7 +304,7 @@ func (d *Daemon) writeSpool(sc *spoolConn, write func(outboundMsg) error) (bool,
 		if stale {
 			return true, nil
 		}
-		if err := write(outboundMsg{msgType: websocket.MessageText, data: protocol.WithSeq(r.Data, r.Seq)}); err != nil {
+		if err := write(outboundMsg{msgType: websocket.MessageText, data: protocol.WithSeqSent(r.Data, r.Seq, time.Now())}); err != nil {
 			return false, err
 		}
 		d.spool.MarkSent(r.Seq)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/clockskew"
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/transfer/stage"
@@ -203,5 +204,9 @@ func verifyReceivedGrant(o ReceiveOptions, sg protocol.SignedTransferGrant, now 
 	if err != nil || senderKey == "" {
 		return peek, transferkey.ErrWrongKey
 	}
+	// The grant's times are the hub's: check them against the hub's clock as the daemon
+	// last measured it (SYR-Q73K8), so a machine whose clock is off still accepts a
+	// fresh grant and refuses an expired one.
+	now = now.Add(clockskew.HubOffset(o.StateDir, peek.HubID, now))
 	return transferkey.Verify(sg, transferkey.Expect{HubKey: hubKey, To: peek.To, From: o.From, SenderKey: senderKey, Now: now})
 }

@@ -117,8 +117,12 @@ So a replay after a reconnect, or after a hub crash, never duplicates chat event
 totals, task events, fleet timeline entries or vitals. The hub acks only seqs it has stored.
 One message may append several rows: only its first guarded write claims the seq.
 
-**Late vitals.** A heartbeat sampled more than 30 s ago, or one that is part of the replay, is
-stored at its own time and does not touch live heat or the active-task list: in the raw tier
+**Late vitals.** A heartbeat that is part of the replay (seq at or below the hello's last seq,
+before `caught_up`), or one that waited in syred's queue more than 30 s (`sent` minus its
+`at`, both on syred's clock), is stored at its own time, corrected by the machine's measured
+clock skew, and does not touch live heat or the active-task list. A heartbeat's age is never
+taken from the hub's clock: a machine whose clock is off would never count as alive
+(SYR-Q73K8). It goes into the raw tier
 (15 s buckets) while the raw tier still covers that hour (12 h, pruned on hour boundaries, so
 it is rolled up with the rest of its hour later); older samples are merged straight into the
 hourly roll-up (min / sample-weighted mean / max) and the complete day is recomputed; past the

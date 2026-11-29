@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/clockskew"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -359,5 +360,28 @@ func TestSpoolConnResetAfterArchiveResetsStaleCursorAndKicksHeartbeat(t *testing
 	}
 	if len(sent) != 2 || sent[1].Type != protocol.MsgWorkerHeartbeat || sent[1].Seq != 1 {
 		t.Fatalf("expected live heartbeat seq=1, got %+v", sent)
+	}
+	// Streamed records carry their send time, so the hub can tell how long one waited
+	// on this machine's clock alone (SYR-Q73K8).
+	if s := sent[1].Sent; s.IsZero() || time.Since(s) > time.Minute || time.Since(s) < 0 {
+		t.Fatalf("streamed record's sent stamp = %v", s)
+	}
+}
+
+// The daemon measures the hub's clock from the hub's messages and saves it for the
+// direct transfer receiver (SYR-Q73K8); its grant checks use hub time.
+func TestDaemonTracksTheHubsClock(t *testing.T) {
+	dir := t.TempDir()
+	d := &Daemon{logger: discardLogger()}
+	d.cfg.StateDir = dir
+	d.hubClock.setHubID("hub-1")
+	hubAhead := 114 * time.Second
+	now := time.Now()
+	d.observeHub(now.Add(hubAhead), now)
+	if got := clockskew.HubOffset(dir, "hub-1", time.Now()); clockskew.Abs(got-hubAhead) > time.Millisecond {
+		t.Fatalf("saved offset %v, want %v", got, hubAhead)
+	}
+	if got := d.hubNow().Sub(time.Now()); clockskew.Abs(got-hubAhead) > time.Second {
+		t.Fatalf("hubNow is %v ahead, want %v", got, hubAhead)
 	}
 }

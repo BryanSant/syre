@@ -20,6 +20,8 @@ import {
 import { DONE_FADE_MS, buildStory, queuedLabel } from './command/live-work-logic';
 import {
   askAvailability,
+  clockSkewNote,
+  clockSkewText,
   describeStrip,
   accountProviderNote,
   directiveBadgeText,
@@ -298,6 +300,16 @@ describe('fleet machine rows', () => {
     expect(machineBadge(worker('x', 'x', { max_concurrent: 1 }), 1)).toBe('FULL');
     expect(machineBadge(worker('x', 'x', { drained: true }), 0)).toBe('DRAINING');
     expect(machineBadge(worker('x', 'x', { status: 'offline', reconnecting_after_sleep: true }), 0)).toBe('RECONNECTING');
+  });
+
+  it('says how far a machine clock is off the hub, and warns only past the threshold', () => {
+    expect(clockSkewText(-114_000)).toBe('1m 54s slow');
+    expect(clockSkewText(600_000)).toBe('10m fast');
+    expect(clockSkewText(12_000)).toBe('12s fast');
+    expect(clockSkewText(300)).toBe('in sync with the hub');
+    expect(clockSkewNote(worker('x', 'x', { clock_skew_ms: -114_000, clock_skew_warn: true }))).toBe('clock 1m 54s slow: fix its time sync');
+    expect(clockSkewNote(worker('x', 'x', { clock_skew_ms: 12_000 }))).toBeUndefined();
+    expect(clockSkewNote(worker('x', 'x'))).toBeUndefined();
   });
 
   it('badges a machine with each active directive and hides one whose until has passed', () => {

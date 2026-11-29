@@ -24,8 +24,10 @@ import (
 // spoolAckEvery is how often the hub acknowledges applied records.
 const spoolAckEvery = time.Second
 
-// lateVitalsAfter: a heartbeat sampled longer ago than this is stored at its own time
-// (a replay), not folded into the machine's live bucket and heat.
+// lateVitalsAfter: a spooled heartbeat that waited in the daemon's queue longer than
+// this (Envelope.Sent minus its At, both on the daemon's clock) is stored at its own
+// time as history, not folded into the machine's live bucket and heat. It is never
+// compared with the hub's clock: the machine's may be off (SYR-Q73K8).
 const lateVitalsAfter = 30 * time.Second
 
 // workerSpool is one machine's applied spool state. mu also serializes applying the
@@ -316,7 +318,7 @@ func (h *Hub) storeLateVitals(ctx context.Context, wc *workerConn, p protocol.Wo
 	score, cause := rawHeat(comps)
 	m := p.Metrics
 	s := store.VitalsSample{
-		WorkerID: wc.id, At: p.At.UTC(), N: max(p.Samples, 1),
+		WorkerID: wc.id, At: wc.hubTime(p.At).UTC(), N: max(p.Samples, 1),
 		CPU: m.CPUPercent, Load: m.LoadAvg, Mem: float64(m.MemUsedMB), MemTotal: m.MemTotalMB, Swap: float64(m.SwapUsedMB),
 		Heat: clamp01(score), HeatMax: clamp01(score), Cause: cause, SpoolSeq: seq,
 	}
@@ -329,8 +331,20 @@ func (h *Hub) storeLateVitals(ctx context.Context, wc *workerConn, p protocol.Wo
 	}
 }
 
-// decorateSpool adds the machine's spool status and wake grace to its fleet view.
+// heartbeatIsHistory reports whether a heartbeat is a replay that only carries history
+// (onWorkerHeartbeat): spooled before this connection's hello and arriving while its
+// replay runs, or held in the daemon's queue longer than lateVitalsAfter, measured on
+// the daemon's clock alone.
+func heartbeatIsHistory(wc *workerConn, env protocol.Envelope, p protocol.WorkerHeartbeatPayload) bool {
+	if env.Seq != 0 && env.Seq <= wc.helloLastSeq && !wc.replayDone.Load() {
+		return true
+	}
+	return !env.Sent.IsZero() && !p.At.IsZero() && env.Sent.Sub(p.At) > lateVitalsAfter
+}
+
+// decorateSpool adds the machine's spool status, wake grace and clock skew to its fleet view.
 func (h *Hub) decorateSpool(v *WorkerStatusView) {
 	v.Spool = h.spoolStatusOf(v.ID)
 	v.ReconnectingAfterSleep = h.sleepWake.machineInGrace(v.ID, time.Now())
+	h.decorateSkew(v)
 }

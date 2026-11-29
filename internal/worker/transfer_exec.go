@@ -842,7 +842,7 @@ func (d *Daemon) verifyExpected(sg protocol.SignedTransferGrant, senderKey strin
 	if err != nil {
 		return g, transferkey.ErrBadSignature
 	}
-	return transferkey.Verify(sg, transferkey.Expect{HubKey: hubKey, To: d.cfg.WorkerID, From: g.From, SenderKey: senderKey})
+	return transferkey.Verify(sg, transferkey.Expect{HubKey: hubKey, To: d.cfg.WorkerID, From: g.From, SenderKey: senderKey, Now: d.hubNow()})
 }
 
 func (d *Daemon) transferExpect(p protocol.TransferExpectPayload) protocol.TransferExpectResult {
@@ -857,7 +857,7 @@ func (d *Daemon) transferExpect(p protocol.TransferExpectPayload) protocol.Trans
 	}
 	d.xfer.mu.Lock()
 	d.xfer.init()
-	now := time.Now()
+	now := d.hubNow() // grant times are the hub's
 	for id, e := range d.xfer.expected {
 		if now.After(e.grant.NotAfter) {
 			delete(d.xfer.expected, id)

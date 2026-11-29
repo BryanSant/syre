@@ -17,14 +17,14 @@ import (
 	"github.com/coder/websocket"
 )
 
-// sendSeq sends a spooled record (Envelope.Seq set) as syred does.
+// sendSeq sends a spooled record (Envelope.Seq and Sent set) as syred does.
 func (fw *fakeWorker) sendSeq(seq uint64, msgType string, payload any) {
 	fw.t.Helper()
 	raw, err := protocol.NewEnvelope(msgType, "", payload)
 	if err != nil {
 		fw.t.Fatal(err)
 	}
-	if err := fw.conn.Write(fw.ctx, websocket.MessageText, protocol.WithSeq(raw, seq)); err != nil {
+	if err := fw.conn.Write(fw.ctx, websocket.MessageText, protocol.WithSeqSent(raw, seq, time.Now())); err != nil {
 		fw.t.Fatalf("fake worker write %s: %v", msgType, err)
 	}
 }

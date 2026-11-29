@@ -93,13 +93,22 @@ type ActiveChatInfo struct {
 
 // WithSeq returns the encoded envelope env with "seq" set to seq (env must be a JSON
 // object as NewEnvelope produces, without a seq).
-func WithSeq(env []byte, seq uint64) []byte {
+func WithSeq(env []byte, seq uint64) []byte { return WithSeqSent(env, seq, time.Time{}) }
+
+// WithSeqSent is WithSeq that also sets "sent" to sent when it is not zero: when the
+// daemon streamed the record, on its own clock (Envelope.Sent).
+func WithSeqSent(env []byte, seq uint64, sent time.Time) []byte {
 	if len(env) < 2 || env[0] != '{' {
 		return env
 	}
-	out := make([]byte, 0, len(env)+24)
+	out := make([]byte, 0, len(env)+64)
 	out = append(out, `{"seq":`...)
 	out = strconv.AppendUint(out, seq, 10)
+	if !sent.IsZero() {
+		out = append(out, `,"sent":"`...)
+		out = sent.UTC().AppendFormat(out, time.RFC3339Nano)
+		out = append(out, '"')
+	}
 	if env[1] != '}' {
 		out = append(out, ',')
 	}

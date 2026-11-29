@@ -34,6 +34,7 @@ import {
   shellRows,
   shortAge,
   spoolNote,
+  clockSkewNote,
   stripTicks,
   subagentChip,
   subagentText,
@@ -301,6 +302,9 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                   }
                   @if (spoolNote(r.w); as note) {
                     <li class="sy-extra" [class.sy-extra-alert]="r.w.spool?.full" data-testid="machine-spool">{{ note }}</li>
+                  }
+                  @if (clockSkewNote(r.w); as note) {
+                    <li class="sy-extra sy-extra-alert" data-testid="machine-clock-skew" syTooltip="This machine's clock is off from the hub's. Deadlines the hub sets (transfer grants) are corrected for it, but fix its time sync.">{{ note }}</li>
                   }
                   @if (r.w.reconnecting_after_sleep) {
                     <li class="sy-extra" data-testid="machine-reconnecting">reconnecting after sleep…</li>
@@ -806,6 +810,7 @@ export class FleetModeComponent {
   }
   readonly transportHint = transportHint;
   readonly transportIcon = transportIcon;
+  readonly clockSkewNote = clockSkewNote;
 
   spoolNote(w: Worker): string | undefined {
     return spoolNote(w, Date.now());

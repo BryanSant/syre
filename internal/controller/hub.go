@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/clockskew"
 	"github.com/BryanSant/syre/internal/commander"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/mcprelay"
@@ -48,6 +49,10 @@ type workerConn struct {
 	helloLastSeq uint64
 	replayDone   atomic.Bool
 	replayDoneCh chan struct{}
+	// skew estimates the daemon's clock minus the hub's (hub_skew.go); skewBad is set
+	// while it is beyond clockskew.WarnAfter.
+	skew    clockskew.Estimator
+	skewBad atomic.Bool
 	// activeChats are the chats whose turn still runs on the daemon (from hello, or
 	// started on this connection while its spool replay is still in flight). Guarded by mu.
 	activeChats map[string]bool

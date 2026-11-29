@@ -194,6 +194,21 @@ export function spoolSummary(w: Worker, now: number): string | undefined {
   return parts.join(' · ');
 }
 
+/** "1m 54s slow", "10m fast", "in sync": a machine's clock against the hub's (SYR-Q73K8). */
+export function clockSkewText(ms: number): string {
+  const s = Math.round(Math.abs(ms) / 1000);
+  if (s < 1) return 'in sync with the hub';
+  const m = Math.floor(s / 60);
+  const amount = m ? (s % 60 ? `${m}m ${s % 60}s` : `${m}m`) : `${s}s`;
+  return `${amount} ${ms < 0 ? 'slow' : 'fast'}`;
+}
+
+/** What a machine row says about a clock off from the hub's; undefined while it is close. */
+export function clockSkewNote(w: Worker): string | undefined {
+  if (!w.clock_skew_warn || w.clock_skew_ms == null) return undefined;
+  return `clock ${clockSkewText(w.clock_skew_ms)}: fix its time sync`;
+}
+
 /** "45s", "5m", "2h": a short wait. */
 export function shortWait(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));

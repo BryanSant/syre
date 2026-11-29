@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/clockskew"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/transfer/encoding"
@@ -269,5 +270,49 @@ func TestReceiveProbe(t *testing.T) {
 	replies, err = session(t, f.opts(), receiveHello{Probe: true, HubID: recvHub, To: recvFrom}, nil)
 	if !errors.Is(err, transferkey.ErrWrongReceiver) || replies[0].Probe {
 		t.Fatalf("probe for another receiver: %v %+v", err, replies)
+	}
+}
+
+// A receiver whose clock is minutes off checks the grant on the hub's time, from the
+// offset the daemon saved (SYR-Q73K8): a fresh grant is accepted, an expired one is
+// still refused. Without a saved offset the local clock decides, and is wrong.
+func TestReceiveChecksGrantsOnHubTime(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		skew     time.Duration // local minus hub
+		unskewed error         // the refusal on the local clock alone
+	}{
+		{"10 minutes fast", 10 * time.Minute, transferkey.ErrExpired},
+		{"10 minutes slow", -10 * time.Minute, transferkey.ErrNotYetValid},
+		{"2 minutes slow", -2*time.Minute - 5*time.Second, transferkey.ErrNotYetValid},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newReceiveFixture(t)
+			enc := zstdOf(t, worktreeTar(t))
+			o := f.opts()
+			o.Now = func() time.Time { return time.Now().Add(c.skew) }
+
+			sg := f.grant(t, nil)
+			if _, err := session(t, o, receiveHello{Grant: &sg}, enc); !errors.Is(err, c.unskewed) {
+				t.Fatalf("on the local clock: err %v, want %v", err, c.unskewed)
+			}
+
+			if err := clockskew.Save(f.state, clockskew.Saved{HubID: recvHub, OffsetMS: (-c.skew).Milliseconds(), MeasuredAt: o.Now().UTC()}); err != nil {
+				t.Fatal(err)
+			}
+			sg = f.grant(t, nil)
+			replies, err := session(t, o, receiveHello{Grant: &sg}, enc)
+			if err != nil || len(replies) != 2 || !replies[0].Accepted {
+				t.Fatalf("on hub time: %v %+v", err, replies)
+			}
+
+			expired := f.grant(t, func(g *protocol.TransferGrant) {
+				g.IssuedAt = time.Now().Add(-9 * time.Minute)
+				g.NotAfter = time.Now().Add(-time.Second)
+			})
+			if _, err := session(t, o, receiveHello{Grant: &expired}, enc); !errors.Is(err, transferkey.ErrExpired) {
+				t.Fatalf("expired grant on hub time: err %v", err)
+			}
+		})
 	}
 }
