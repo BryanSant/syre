@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/syrehome"
 )
 
 // The hub starts syred itself on the machines it was told to manage: its own host
@@ -40,6 +41,8 @@ const InstallDryRunEnv = install.DryRunEnv
 
 // launcher holds the hub's process-starting dependencies; tests replace them.
 type launcher struct {
+	// syredHome is the Syre home of this machine's syred ("" = its default, ~/.syre).
+	syredHome string
 	// runner runs local commands (`syred id`, `syred install`).
 	runner install.Runner
 	// findSyred locates this machine's syred binary ("" when there is none).
@@ -61,17 +64,25 @@ type launcher struct {
 	inFlight map[string]bool // worker id -> a start is running
 }
 
-func newLauncher() *launcher {
+// newLauncher returns the hub's launcher. syredHome is the Syre home of this machine's
+// syred (hub.yaml syred_home / $SYRED_HOME): "" keeps that syred's default, ~/.syre.
+// The hub's own home is never passed on (SYR-9CXHJ): every local syred command runs
+// with syrehome.SyredEnv.
+func newLauncher(syredHome string) *launcher {
+	env := func() []string { return syrehome.SyredEnv(os.Environ(), syredHome) }
 	return &launcher{
-		runner:          install.ExecRunner{},
+		syredHome:       syredHome,
+		runner:          install.ExecRunner{Env: env},
 		findSyred:       func() string { return sshutil.FindSyred(runtime.GOOS, runtime.GOARCH) },
 		bootstrap:       sshutil.BootstrapRemoteWorker,
 		uninstallRemote: sshutil.UninstallRemote,
-		startChild:      startChildDaemon,
-		hostname:        func() string { h, _ := os.Hostname(); return h },
-		connectTimeout:  45 * time.Second,
-		dryRun:          envTrue(os.Getenv(InstallDryRunEnv)),
-		inFlight:        map[string]bool{},
+		startChild: func(ctx context.Context, exe string, args []string, stdin string) error {
+			return startChildDaemon(ctx, exe, args, stdin, env())
+		},
+		hostname:       func() string { h, _ := os.Hostname(); return h },
+		connectTimeout: 45 * time.Second,
+		dryRun:         envTrue(os.Getenv(InstallDryRunEnv)),
+		inFlight:       map[string]bool{},
 	}
 }
 
@@ -107,9 +118,11 @@ func (l *launcher) starting(workerID string) bool {
 	return l.inFlight[workerID]
 }
 
-// startChildDaemon runs syred as a child of the hub until ctx ends (dry-run mode).
-func startChildDaemon(ctx context.Context, exe string, args []string, stdin string) error {
+// startChildDaemon runs syred as a child of the hub until ctx ends (dry-run mode), with
+// environment env.
+func startChildDaemon(ctx context.Context, exe string, args []string, stdin string, env []string) error {
 	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Env = env
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 5 * time.Second

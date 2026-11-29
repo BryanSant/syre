@@ -86,16 +86,28 @@ SYRE_HOME=/var/tmp/syre-dev bin/syre serve
 opens `/var/tmp/syre-dev/syre.db` and reads `/var/tmp/syre-dev/hub.yaml` (put
 `public_url`, `listen_addr` and friends there). `SYRE_CONFIG_DIR` (the hub's and CLI's
 files) and `SYRE_STATE_DIR` (syred's state and the configs `syred install` writes)
-narrow it for one side; tests use them. The home is inherited by the syred a hub starts
-for its own machine, so a development hub that should keep using this machine's
-installed syred (state in `~/.syre`) also sets `SYRE_STATE_DIR=~/.syre`:
+narrow it for one side; tests use them.
+
+`syre` and `syred` each keep their own home, each `~/.syre` by default and each
+overridden only by its own `--home` or `SYRE_HOME`. A hub never passes its home to the
+syred it queries (`syred id`), installs (`syred install`) or runs for its own machine:
+that syred gets neither `SYRE_HOME`, `SYRE_CONFIG_DIR` nor `--home` from the hub, so the
+development hub above keeps using this machine's installed syred in `~/.syre` and never
+reinstalls it elsewhere. One explicit knob gives that syred another home, for an isolated
+development pair or a test:
 
 ```bash
-SYRE_HOME=/var/tmp/syre-dev SYRE_STATE_DIR=~/.syre bin/syre serve
+SYRE_HOME=/var/tmp/syre-dev SYRED_HOME=/var/tmp/syre-dev bin/syre serve
 ```
 
+or `syred_home: /var/tmp/syre-dev` in `hub.yaml` (relative to `hub.yaml`; `SYRED_HOME`
+wins). The hub dials that syred's socket in that home. `SYRE_STATE_DIR`, which names
+only syred's state, is passed on to it as set.
+
 `syred install` and `syre setup` put `--home <dir>` on the service's command line only
-when the home they use is not the default. A relative
+when the home they use is not the default. `syre setup` run with another home installs
+both services in it on purpose, so it also writes `syred_home` into that home's
+`hub.yaml`; the hub service then manages the syred setup installed. A relative
 path given as a flag or env var is made absolute once at startup and logged; one in
 `hub.yaml` is relative to `hub.yaml`.
 

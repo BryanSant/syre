@@ -65,7 +65,9 @@ the home elsewhere, for example a development hub:
 SYRE_HOME=/var/tmp/syre-dev bin/syre serve   # /var/tmp/syre-dev/syre.db, hub.yaml, ...
 ```
 
-(add `SYRE_STATE_DIR=~/.syre` to keep using this machine's installed syred: see
+`syre` and `syred` each have their own home: the hub never passes its home on to the syred
+it starts for this machine, so that dev hub keeps using the installed syred in `~/.syre`.
+To give that syred another home too, set `syred_home` in `hub.yaml` or `SYRED_HOME` (see
 [docs/deploy.md](docs/deploy.md#the-syre-home)).
 
 No path is ever taken relative to the working directory. An install from before the Syre

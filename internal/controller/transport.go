@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/coder/websocket"
 )
@@ -188,7 +189,8 @@ func newAttacher(s *Server) *attacher {
 			return sshutil.DialSSH(ctx, target, keyPath, workerID)
 		},
 		dialLocal: func(ctx context.Context, workerID string) (net.Conn, error) {
-			path := worker.LocalSocketPath("", workerID)
+			// This machine's syred keeps its own home, not the hub's (SYR-9CXHJ).
+			path := worker.LocalSocketPath(syrehome.SyredStateDir(s.launch.syredHome), workerID)
 			if path == "" {
 				return nil, errors.New("no local socket path")
 			}

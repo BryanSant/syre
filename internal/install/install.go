@@ -37,11 +37,17 @@ type Runner interface {
 }
 
 // ExecRunner runs commands with os/exec.
-type ExecRunner struct{}
+type ExecRunner struct {
+	// Env, when set, returns the commands' environment (nil inherits this process's).
+	Env func() []string
+}
 
 // Run implements Runner.
-func (ExecRunner) Run(ctx context.Context, stdin string, name string, args ...string) (string, error) {
+func (r ExecRunner) Run(ctx context.Context, stdin string, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if r.Env != nil {
+		cmd.Env = r.Env()
+	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}

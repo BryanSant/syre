@@ -27,6 +27,11 @@ type Layout struct {
 	// HubDir holds the hub's database, tokens, secret key and hub.yaml (owner-only),
 	// the same directory `syre open` starts a hub in: the Syre home too.
 	HubDir string
+	// SyredHome is the non-default Syre home setup installs this machine's syred with
+	// ("" for ~/.syre). Setup gives both services the same home (SYR-9CXHJ) and records
+	// this one in hub.yaml as syred_home, since a hub never passes its own home to the
+	// syred it manages.
+	SyredHome string
 	// LogDir holds the hub's log where there is no journal (macOS, Windows):
 	// <home>/logs.
 	LogDir string

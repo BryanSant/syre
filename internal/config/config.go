@@ -40,9 +40,14 @@ type ControllerConfig struct {
 	// AllowedOrigins lists extra browser origins (e.g. "http://localhost:4200" or a
 	// host pattern such as "*.example.ts.net") permitted to call the REST API and open
 	// /ws/client. The request's own Host is always allowed.
-	AllowedOrigins []string        `yaml:"allowed_origins"`
-	Commander      CommanderConfig `yaml:"commander"`
-	Forges         ForgesConfig    `yaml:"forges"`
+	AllowedOrigins []string `yaml:"allowed_origins"`
+	// SyredHome is the Syre home of the syred the hub starts, installs and queries on
+	// its own machine (SYR-9CXHJ; $SYRED_HOME overrides it). Empty, that syred uses its
+	// default, ~/.syre: a hub never passes its own home (--home, $SYRE_HOME) on. In
+	// hub.yaml a relative path is relative to the file.
+	SyredHome string          `yaml:"syred_home,omitempty"`
+	Commander CommanderConfig `yaml:"commander"`
+	Forges    ForgesConfig    `yaml:"forges"`
 }
 
 // ForgesConfig configures forge host overrides and OAuth device-flow client IDs.
@@ -257,6 +262,9 @@ func applyControllerEnv(cfg *ControllerConfig) {
 	}
 	if v := os.Getenv("SYRE_ALLOWED_ORIGINS"); v != "" {
 		cfg.AllowedOrigins = SplitList(v)
+	}
+	if v := strings.TrimSpace(os.Getenv("SYRED_HOME")); v != "" { // syrehome.SyredHomeEnv
+		cfg.SyredHome = v
 	}
 	if v := os.Getenv("SYRE_LLM_PROVIDER"); v != "" {
 		cfg.Commander.Provider = v

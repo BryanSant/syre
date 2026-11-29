@@ -30,6 +30,10 @@ const (
 	ConfigDirEnv = "SYRE_CONFIG_DIR"
 	// StateDirEnv narrows the home for syred's state and config.
 	StateDirEnv = "SYRE_STATE_DIR"
+	// SyredHomeEnv is the home a hub gives the syred it manages on its own machine
+	// (SYR-9CXHJ); nothing else reads it. A hub never passes its own home on: without
+	// this (or hub.yaml's syred_home) that syred keeps its default, ~/.syre.
+	SyredHomeEnv = "SYRED_HOME"
 	// DirName is the home's name in the user's home directory.
 	DirName = ".syre"
 )
@@ -83,7 +87,7 @@ func Set(dir string) (abs string, relative bool, err error) {
 // absolute once, at startup, and returns a line per change for the caller to log.
 func NormalizeEnv() []string {
 	var notes []string
-	for _, k := range []string{Env, ConfigDirEnv, StateDirEnv} {
+	for _, k := range []string{Env, ConfigDirEnv, StateDirEnv, SyredHomeEnv} {
 		v := strings.TrimSpace(os.Getenv(k))
 		if v == "" || filepath.IsAbs(v) {
 			continue
@@ -121,11 +125,52 @@ func StateDir() string {
 	return h
 }
 
+// SyredEnv is the environment for a syred a hub starts, installs or queries on its own
+// machine (SYR-9CXHJ): environ without the hub's home ($SYRE_HOME, $SYRE_CONFIG_DIR) and
+// without $SYRED_HOME, so that syred uses its own default, ~/.syre. syredHome, when set
+// (the hub's syred_home or $SYRED_HOME), becomes its $SYRE_HOME. $SYRE_STATE_DIR names
+// syred's state and none of the hub's files, so it is passed on as given: tests and the
+// e2e suite isolate a hub's syred with it.
+func SyredEnv(environ []string, syredHome string) []string {
+	out := make([]string, 0, len(environ)+1)
+	for _, kv := range environ {
+		k, _, _ := strings.Cut(kv, "=")
+		switch strings.ToUpper(k) {
+		case Env, ConfigDirEnv, SyredHomeEnv:
+			continue
+		}
+		out = append(out, kv)
+	}
+	if syredHome = strings.TrimSpace(syredHome); syredHome != "" {
+		out = append(out, Env+"="+syredHome)
+	}
+	return out
+}
+
+// SyredStateDir is the state directory of the syred a hub manages on its own machine,
+// where the hub dials its socket: $SYRE_STATE_DIR, else syredHome, else ~/.syre (""
+// when none is known). It is StateDir as seen by a syred run with SyredEnv.
+func SyredStateDir(syredHome string) string {
+	for _, v := range []string{os.Getenv(StateDirEnv), syredHome} {
+		if v = strings.TrimSpace(v); v != "" {
+			if abs, err := filepath.Abs(v); err == nil {
+				return abs
+			}
+			return v
+		}
+	}
+	def, err := Default()
+	if err != nil {
+		return ""
+	}
+	return def
+}
+
 // HomeArgs are the flags a service definition needs so that the part of the home it
 // uses is dir: none when dir is the default home, else --home <dir>. A hub service
-// passes ConfigDir(), a syred service StateDir(): a development hub run with
-// SYRE_HOME=<dev> SYRE_STATE_DIR=~/.syre installs this machine's syred in the default
-// home, exactly as `syred install` by hand would.
+// passes ConfigDir(), a syred service StateDir(). A hub never passes its own home to
+// the syred it installs (SyredEnv), so `SYRE_HOME=<dev> syre serve` installs this
+// machine's syred in the default home, exactly as `syred install` by hand would.
 func HomeArgs(dir string) []string {
 	if dir == "" {
 		return nil

@@ -229,3 +229,61 @@ func TestPinPortKeepsTheFile(t *testing.T) {
 		t.Fatalf("listen_addr %q %v", addr, ok)
 	}
 }
+
+// Setup run with a non-default home installs syred in that home too, and records it in
+// hub.yaml (syred_home), since the hub never passes its own home to the syred it manages
+// (SYR-9CXHJ).
+func TestSetupRecordsSyredHome(t *testing.T) {
+	t.Run("new config", func(t *testing.T) {
+		f := newFixture(t, "linux")
+		dev := filepath.Join(t.TempDir(), "syre-dev")
+		f.s.Layout.SyredHome = dev
+		f.run(t)
+		if got := configSyredHome(f.s.Layout.HubConfigPath()); got != dev {
+			t.Fatalf("syred_home %q, want %q:\n%s", got, dev, readFile(t, f.s.Layout.HubConfigPath()))
+		}
+		// A second run is a no-op.
+		installs := f.svc.installs
+		f.run(t)
+		if f.svc.installs != installs {
+			t.Errorf("hub restarted although nothing changed")
+		}
+	})
+	t.Run("default home writes none", func(t *testing.T) {
+		f := newFixture(t, "linux")
+		f.run(t)
+		if cfg := readFile(t, f.s.Layout.HubConfigPath()); strings.Contains(cfg, "syred_home") {
+			t.Fatalf("syred_home written for the default home:\n%s", cfg)
+		}
+	})
+	t.Run("existing config gets it and the hub restarts", func(t *testing.T) {
+		f := newFixture(t, "darwin")
+		f.run(t) // an earlier setup with the default home: listen_addr pinned
+		dev := filepath.Join(t.TempDir(), "syre-dev")
+		f.s.Layout.SyredHome = dev
+		installs := f.svc.installs
+		out := f.run(t)
+		contains(t, out, "record this machine's syred home: "+dev, "restart to manage the syred in "+dev)
+		if got := configSyredHome(f.s.Layout.HubConfigPath()); got != dev {
+			t.Fatalf("syred_home %q", got)
+		}
+		if cfg := readFile(t, f.s.Layout.HubConfigPath()); strings.Count(cfg, "listen_addr:") != 1 {
+			t.Fatalf("listen_addr duplicated:\n%s", cfg)
+		}
+		if f.svc.installs != installs+1 {
+			t.Errorf("hub not restarted:\n%s", out)
+		}
+	})
+	t.Run("one the user set is kept", func(t *testing.T) {
+		f := newFixture(t, "linux")
+		f.run(t)
+		if err := appendHubConfig(f.s.Layout.HubConfigPath(), "syred_home: /elsewhere\n"); err != nil {
+			t.Fatal(err)
+		}
+		f.s.Layout.SyredHome = filepath.Join(t.TempDir(), "syre-dev")
+		f.run(t)
+		if got := configSyredHome(f.s.Layout.HubConfigPath()); got != "/elsewhere" {
+			t.Fatalf("syred_home %q", got)
+		}
+	})
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/spf13/cobra"
 )
 
@@ -116,6 +117,11 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 	layout, err := setup.DefaultLayout(runtime.GOOS, cfgDir)
 	if err != nil {
 		return nil, err
+	}
+	// Setup installs syred (with this process's environment) in the same home as the
+	// hub; a non-default one goes into hub.yaml so the hub manages that syred.
+	if len(syrehome.HomeArgs(syrehome.StateDir())) > 0 {
+		layout.SyredHome = syrehome.StateDir()
 	}
 	self, err := os.Executable()
 	if err != nil {

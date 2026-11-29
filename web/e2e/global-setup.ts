@@ -57,9 +57,11 @@ const API_KEY_ENV =
 /**
  * Where syre and syred keep per-user files (the Syre home, SYR-EBTWV). Each spawned process
  * gets its own SYRE_HOME in a temp dir; one inherited from the developer's shell must not
- * leak in, and the narrower overrides would split a test's home.
+ * leak in, and the narrower overrides would split a test's home. A hub never passes its own
+ * SYRE_HOME to the syred it runs on its machine (SYR-9CXHJ): each hub sets SYRED_HOME too,
+ * or its `syred id` would create an identity in the developer's ~/.syre.
  */
-const HOME_ENV = /^(SYRE_HOME|SYRE_CONFIG_DIR|SYRE_STATE_DIR)$/;
+const HOME_ENV = /^(SYRE_HOME|SYRE_CONFIG_DIR|SYRE_STATE_DIR|SYRED_HOME)$/;
 
 export function subscriptionOnlyEnv(
   extra: Record<string, string> = {},
@@ -166,6 +168,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       // developer's own CLI and `syre open` must not end up pointing at this test hub.
       env: subscriptionOnlyEnv({
         SYRE_HOME: path.join(tmpDir, 'hub-home'),
+        // The hub's own syred (`syred id`, `syred install --dry-run`, the child daemon).
+        SYRED_HOME: path.join(tmpDir, 'hub-home'),
         SYRE_INSTALL_DRY_RUN: '1',
         SYRE_DISABLE_AGENT_DISCOVERY: '1',
       }),

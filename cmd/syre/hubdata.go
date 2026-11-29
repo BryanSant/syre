@@ -73,7 +73,8 @@ func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 		for _, f := range []struct {
 			p   *string
 			env string
-		}{{&cfg.DBPath, "SYRE_DB_PATH"}, {&cfg.TokensFile, "SYRE_TOKENS_FILE"}, {&cfg.SecretKeyFile, "SYRE_SECRET_KEY_FILE"}} {
+		}{{&cfg.DBPath, "SYRE_DB_PATH"}, {&cfg.TokensFile, "SYRE_TOKENS_FILE"}, {&cfg.SecretKeyFile, "SYRE_SECRET_KEY_FILE"},
+			{&cfg.SyredHome, syrehome.SyredHomeEnv}} {
 			if *f.p != "" && !filepath.IsAbs(*f.p) && strings.TrimSpace(os.Getenv(f.env)) == "" {
 				*f.p = filepath.Join(dir, *f.p)
 			}
@@ -108,6 +109,7 @@ func absServePaths(cfg *config.ControllerConfig, note func(string)) {
 	cfg.DBPath = absPath(cfg.DBPath, "the database path", note)
 	cfg.TokensFile = absPath(cfg.TokensFile, "the tokens file", note)
 	cfg.SecretKeyFile = absPath(cfg.SecretKeyFile, "the secret key file", note)
+	cfg.SyredHome = absPath(cfg.SyredHome, "syred_home", note)
 }
 
 // errNoHome is serve's error when neither the home nor --db is known.

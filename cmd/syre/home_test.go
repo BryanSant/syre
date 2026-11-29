@@ -109,6 +109,31 @@ func TestServeNoFlagsDefaults(t *testing.T) {
 	}
 }
 
+// The hub's syred home comes only from hub.yaml's syred_home (relative to the file) or
+// $SYRED_HOME, never from the hub's own home (SYR-9CXHJ).
+func TestServeSyredHome(t *testing.T) {
+	home := useHome(t)
+	t.Setenv(syrehome.SyredHomeEnv, "")
+	cfg, err := loadServeConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SyredHome != "" {
+		t.Fatalf("SyredHome %q without syred_home: the hub's home must not be passed on", cfg.SyredHome)
+	}
+	if err := os.WriteFile(filepath.Join(home, "hub.yaml"), []byte("syred_home: syred\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = loadServeConfig(""); err != nil || cfg.SyredHome != filepath.Join(home, "syred") {
+		t.Fatalf("SyredHome %q, %v; want it relative to hub.yaml", cfg.SyredHome, err)
+	}
+	other := t.TempDir()
+	t.Setenv(syrehome.SyredHomeEnv, other)
+	if cfg, err = loadServeConfig(""); err != nil || cfg.SyredHome != other {
+		t.Fatalf("SyredHome %q, %v; want $%s", cfg.SyredHome, err, syrehome.SyredHomeEnv)
+	}
+}
+
 // --home sets the home for the process (and its children), absolute.
 func TestHomeFlag(t *testing.T) {
 	useHome(t)

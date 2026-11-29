@@ -175,6 +175,41 @@ func configListenAddr(path string) (string, bool) {
 // pinPort adds listen_addr to an existing hub config that has none, keeping the rest
 // of the file as the user left it.
 func pinPort(path, addr string) error {
+	return appendHubConfig(path, portLines(addr))
+}
+
+func portLines(addr string) string {
+	return "# The hub's port, chosen by `syre setup`; the CLI and `syre open` read it here.\n" +
+		"listen_addr: " + yamlQuote(addr) + "\n"
+}
+
+// configSyredHome reads syred_home from a hub config ("" when the file or the key is
+// missing).
+func configSyredHome(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var c struct {
+		SyredHome string `yaml:"syred_home"`
+	}
+	if yaml.Unmarshal(raw, &c) != nil {
+		return ""
+	}
+	return strings.TrimSpace(c.SyredHome)
+}
+
+// syredHomeLines record the home of the syred setup installs, so the hub service
+// manages that one (SYR-9CXHJ: a hub never passes its own home to syred).
+func syredHomeLines(home string) string {
+	return "# The Syre home of this machine's syred, which `syre setup` installed with the\n" +
+		"# hub's home. Without it the hub would manage the syred in ~/.syre.\n" +
+		"syred_home: " + yamlQuote(home) + "\n"
+}
+
+// appendHubConfig adds lines to an existing hub config, keeping the rest of the file
+// as the user left it.
+func appendHubConfig(path, lines string) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -182,7 +217,6 @@ func pinPort(path, addr string) error {
 	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
 		raw = append(raw, '\n')
 	}
-	raw = append(raw, []byte("# The hub's port, chosen by `syre setup`; the CLI and `syre open` read it here.\n"+
-		"listen_addr: "+yamlQuote(addr)+"\n")...)
+	raw = append(raw, lines...)
 	return install.WriteSecretFile(path, raw)
 }

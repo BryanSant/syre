@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/syrehome"
 )
 
 // shutdownTimeout bounds how long shutdown waits for in-flight work to drain.
@@ -72,6 +73,9 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 
 	logger.Info("Listening on " + ln.Addr().String())
 	logger.Debug("controller config", "db", cfg.DBPath, "mcp_http", cfg.EnableMCPHTTP, "auth_enabled", !cfg.NoAuth)
+	if cfg.SyredHome != "" {
+		logger.Info("This machine's syred uses the Syre home " + cfg.SyredHome + " (syred_home / $" + syrehome.SyredHomeEnv + ")")
+	}
 	srv.SetListenAddr(ln.Addr().String())
 	if cfg.RecoveryKeyInTokensFile {
 		path := resolveTokensFile(cfg)

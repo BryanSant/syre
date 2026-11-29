@@ -101,3 +101,35 @@ func TestNormalizeEnv(t *testing.T) {
 		t.Fatalf("$%s = %q, notes %q", StateDirEnv, os.Getenv(StateDirEnv), notes)
 	}
 }
+
+// A hub's own home never reaches the syred it manages (SYR-9CXHJ); only the explicit
+// syred home does, and $SYRE_STATE_DIR (syred's own narrowing) passes through.
+func TestSyredEnv(t *testing.T) {
+	environ := []string{"PATH=/bin", "SYRE_HOME=/dev/hub", "SYRE_CONFIG_DIR=/dev/cfg", "SYRED_HOME=/dev/syred", "SYRE_STATE_DIR=/st", "SYRE_INSTALL_DRY_RUN=1"}
+	got := SyredEnv(environ, "")
+	want := []string{"PATH=/bin", "SYRE_STATE_DIR=/st", "SYRE_INSTALL_DRY_RUN=1"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("SyredEnv = %q, want %q", got, want)
+	}
+	got = SyredEnv(environ, "/dev/syred")
+	if !slices.Equal(got, append(want, "SYRE_HOME=/dev/syred")) {
+		t.Fatalf("SyredEnv with a syred home = %q", got)
+	}
+}
+
+func TestSyredStateDir(t *testing.T) {
+	home := clearEnv(t)
+	t.Setenv(Env, filepath.Join(home, "devhub"))
+	if got := SyredStateDir(""); got != filepath.Join(home, ".syre") {
+		t.Fatalf("SyredStateDir() = %q, want the default home, not the hub's", got)
+	}
+	knob := filepath.Join(home, "syred-dev")
+	if got := SyredStateDir(knob); got != knob {
+		t.Fatalf("SyredStateDir(knob) = %q", got)
+	}
+	st := filepath.Join(home, "state")
+	t.Setenv(StateDirEnv, st)
+	if got := SyredStateDir(knob); got != st {
+		t.Fatalf("SyredStateDir with $%s = %q", StateDirEnv, got)
+	}
+}

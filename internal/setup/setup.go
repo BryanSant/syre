@@ -263,7 +263,22 @@ func (s *Setup) hubConfig(listenAddr string) []byte {
 		"# The hub keeps its database, tokens file and secret key next to this file.\n" +
 		"# The hub's address, chosen by `syre setup`; the CLI and `syre open` read it here.\n" +
 		"# 127.0.0.1 is this machine only: use \":<port>\" for the LAN.\n" +
-		"listen_addr: " + yamlQuote(listenAddr) + "\n")
+		"listen_addr: " + yamlQuote(listenAddr) + "\n" + s.syredHomeConfig())
+}
+
+// syredHomeConfig is the syred_home a new hub config gets: the non-default home setup
+// installs this machine's syred with (Layout.SyredHome), else nothing.
+func (s *Setup) syredHomeConfig() string {
+	if h := s.Layout.SyredHome; h != "" {
+		return syredHomeLines(h)
+	}
+	return ""
+}
+
+// syredHomeMissing reports whether the existing hub config at path lacks the
+// syred_home a non-default home needs (one the user set is kept as it is).
+func (s *Setup) syredHomeMissing(path string) bool {
+	return s.Layout.SyredHome != "" && configSyredHome(path) == ""
 }
 
 func yamlQuote(v string) string {
@@ -333,6 +348,9 @@ func (s *Setup) hubConfigStep() *step {
 			if !p.Pinned {
 				return Outdated, "pin the hub's port: " + p.describe()
 			}
+			if s.syredHomeMissing(path) {
+				return Outdated, "record this machine's syred home: " + s.Layout.SyredHome
+			}
 			if p.Conflict() {
 				return Warn, p.describe()
 			}
@@ -344,11 +362,23 @@ func (s *Setup) hubConfigStep() *step {
 				return err
 			}
 			if _, err := os.Stat(path); err == nil {
-				if p.Port != DefaultHubPort {
-					// The hub ran (or failed to) on the default port: restart it.
-					s.changed[changedPort] = true
+				var add string
+				if !p.Pinned {
+					if p.Port != DefaultHubPort {
+						// The hub ran (or failed to) on the default port: restart it.
+						s.changed[changedPort] = true
+					}
+					add += portLines(p.ListenAddr)
 				}
-				return pinPort(path, p.ListenAddr)
+				if s.syredHomeMissing(path) {
+					// A running hub manages another syred until it restarts.
+					s.changed[changedSyredHome] = true
+					add += syredHomeLines(s.Layout.SyredHome)
+				}
+				if add == "" {
+					return nil
+				}
+				return appendHubConfig(path, add)
 			}
 			return install.WriteSecretFile(path, s.hubConfig(p.ListenAddr))
 		},
@@ -359,7 +389,14 @@ func (s *Setup) hubConfigStep() *step {
 				return err.Error()
 			}
 			if _, err := os.Stat(path); err == nil {
-				return "listen_addr: " + yamlQuote(p.ListenAddr) + "\n"
+				var add string
+				if !p.Pinned {
+					add += "listen_addr: " + yamlQuote(p.ListenAddr) + "\n"
+				}
+				if s.syredHomeMissing(path) {
+					add += "syred_home: " + yamlQuote(s.Layout.SyredHome) + "\n"
+				}
+				return add
 			}
 			return string(s.hubConfig(p.ListenAddr))
 		},
@@ -368,6 +405,10 @@ func (s *Setup) hubConfigStep() *step {
 
 // changedPort marks (in Setup.changed) a port pinned in an existing hub config.
 const changedPort = "port"
+
+// changedSyredHome marks (in Setup.changed) a syred_home added to an existing hub
+// config.
+const changedSyredHome = "syred_home"
 
 // portLine reports the hub's port (setup, --dry-run, --status).
 func (s *Setup) portLine(ctx context.Context, status bool) {
@@ -450,6 +491,8 @@ func (s *Setup) serviceStep(def install.LogonService) *step {
 				return Outdated, "restart on the new binaries"
 			case s.changed[changedPort]:
 				return Outdated, "restart on the new port"
+			case s.changed[changedSyredHome]:
+				return Outdated, "restart to manage the syred in " + s.Layout.SyredHome
 			case !st.Running:
 				return Outdated, "not running: " + st.Detail
 			}
