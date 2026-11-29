@@ -592,6 +592,7 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (str
 			project_id = excluded.project_id,
 			repo_id = CASE WHEN excluded.repo_id != '' THEN excluded.repo_id ELSE tasks.repo_id END,
 			model = CASE WHEN excluded.model != '' THEN excluded.model ELSE tasks.model END,
+			workdir = CASE WHEN tasks.workdir = '' THEN excluded.workdir ELSE tasks.workdir END,
 			effective_dir = CASE WHEN excluded.effective_dir != '' THEN excluded.effective_dir ELSE tasks.effective_dir END,
 			branch = CASE WHEN excluded.branch != '' THEN excluded.branch ELSE tasks.branch END,
 			client = CASE WHEN excluded.client != '' THEN excluded.client ELSE tasks.client END,

@@ -191,3 +191,33 @@ func TestUpsertExternalTaskStableIdentity(t *testing.T) {
 		t.Fatalf("external task = %+v, %v", got, err)
 	}
 }
+
+// A session first reported before its cwd was known (agy writes the conversation
+// before its workspace) gets the workdir from a later report; a known one stays.
+func TestUpsertExternalTaskFillsWorkdirLater(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	wid := ids.UUID()
+	if err := st.UpsertWorker(ctx, store.Worker{ID: wid, Name: "w", HostGroup: "w", OS: "linux", Arch: "amd64", Status: "online"}); err != nil {
+		t.Fatal(err)
+	}
+	ext := store.Task{WorkerID: wid, ExternalID: "agy:abc", Agent: "agy", Status: "running"}
+	id, _, err := st.UpsertExternalTask(ctx, ext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext.Workdir, ext.EffectiveDir = "/work", "/work"
+	if _, _, err := st.UpsertExternalTask(ctx, ext); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetTask(ctx, id); got.Workdir != "/work" || got.EffectiveDir != "/work" {
+		t.Fatalf("workdir = %q, effective %q; want /work", got.Workdir, got.EffectiveDir)
+	}
+	ext.Workdir, ext.EffectiveDir = "/elsewhere", ""
+	if _, _, err := st.UpsertExternalTask(ctx, ext); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetTask(ctx, id); got.Workdir != "/work" {
+		t.Fatalf("workdir = %q after a later report; want it kept as /work", got.Workdir)
+	}
+}
