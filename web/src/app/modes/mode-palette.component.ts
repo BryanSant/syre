@@ -7,6 +7,7 @@ import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { MODES } from '../app.routes';
 import { TicketStore } from '../core/state/ticket.store';
+import { ticketLabel } from '../core/models/ticket-label';
 import { ModeUiStore } from './mode-ui.store';
 import { EntryContext, viewContext, wantsDialog } from './session-entry';
 
@@ -114,6 +115,23 @@ export class ModePaletteComponent {
         sub: [it.sid, it.agent, it.machine, it.status].filter(Boolean).join(' · '),
         icon: it.sessionKind === 'terminal' ? 'shell' : it.agent,
         run: go(['/command', it.sid]),
+      });
+    }
+    // Tickets by the ID people know, with Syre's own after it, so either finds one (SYR-0Q9FS).
+    const open = this.tickets
+      .tickets()
+      .filter((t) => t.status !== 'done' && t.status !== 'canceled')
+      .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+      .slice(0, 60);
+    for (const t of open) {
+      const label = ticketLabel(t);
+      out.push({
+        id: `t-${t.id}`,
+        group: 'Tickets',
+        label: `${label} ${t.title}`,
+        sub: [label !== t.sid ? t.sid : '', t.status, t.priority].filter(Boolean).join(' · '),
+        icon: 'list-todo',
+        run: go(['/work', t.sid]),
       });
     }
     for (const w of this.fleet.workers()) {

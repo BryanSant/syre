@@ -114,3 +114,35 @@ test('Work board: a ticket blocked by another stays dimmed until that blocker is
   await expect(cardB.getByTestId('blocker-chip')).toHaveCount(0);
   await expect.poll(() => columnOf(cardB)).toBe('queued');
 });
+
+test('a ticket shows its external tracker ID, live, and either ID finds it (SYR-0Q9FS)', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the board is a desktop view');
+  const env = loadEnv();
+  await signIn(page, env);
+  const created = await api<{ id: string; sid: string } | { ticket: { id: string; sid: string } }>(page, 'POST', '/api/tickets', {
+    kind: 'feature',
+    title: 'Label by tracker ID',
+    priority: 'P2',
+    status: 'ready',
+  });
+  const ticket = 'ticket' in created ? created.ticket : created;
+  const card = page.locator(`[data-card="${ticket.sid}"]`);
+  await expect(card.getByTestId('card-label')).toHaveText(ticket.sid);
+
+  // The tracker links it: the open board shows the tracker's ID without a reload.
+  await api(page, 'POST', `/api/tickets/${ticket.id}/refs`, { tracker: 'ka', external_id: 'SYR-E2E01', url: 'https://example.com/SYR-E2E01' });
+  await expect(card.getByTestId('card-label')).toHaveText('SYR-E2E01');
+  await expect(card.getByTestId('card-label')).toHaveAttribute('title', `Syre ${ticket.sid} · ka`);
+
+  // /work/<external ID> opens it, and the panel names it by the tracker's ID.
+  await page.goto(`${env.baseURL}/work/SYR-E2E01`);
+  const panel = page.getByRole('complementary', { name: 'Review' }).getByTestId('ticket-panel');
+  await expect(panel).toHaveAttribute('data-ticket', ticket.sid);
+  await expect(panel.getByTestId('ticket-label')).toHaveText('SYR-E2E01');
+  await expect(panel.getByTestId('ticket-internal-id')).toContainText(ticket.sid);
+
+  // Renamed in the tracker: the new ID replaces the old one.
+  await api(page, 'DELETE', `/api/tickets/${ticket.id}/refs?tracker=ka&external_id=SYR-E2E01`);
+  await api(page, 'POST', `/api/tickets/${ticket.id}/refs`, { tracker: 'ka', external_id: 'SYR-E2E02' });
+  await expect(page.locator(`[data-card="${ticket.sid}"]`).getByTestId('card-label')).toHaveText('SYR-E2E02');
+});

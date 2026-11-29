@@ -505,6 +505,10 @@ export interface Ticket {
   orphan_policy?: string;
   created_at: string;
   updated_at: string;
+  /** What people call it: the primary external ref's ID, else sid (SYR-0Q9FS; ticketLabel). */
+  display_id?: string;
+  /** The primary external ref (most recently synced). */
+  ref?: ExternalRef;
 }
 
 export interface TicketComment {

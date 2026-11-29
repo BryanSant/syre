@@ -312,20 +312,32 @@ func (s *Syncer) markSynced(ctx context.Context, trackerID string, it Item, tk s
 
 func (s *Syncer) putRef(ctx context.Context, trackerID, ticketID string, it Item, synced time.Time, keepSynced bool) {
 	ref := store.ExternalRef{TicketID: ticketID, Tracker: trackerID, ExternalID: it.ExternalID, URL: it.URL, Version: it.Version, SyncedAt: synced}
-	if keepSynced {
-		if old, ok := s.refFor(ctx, trackerID, ticketID); ok {
-			ref.SyncedAt = old.SyncedAt
-		}
+	old, had := s.refFor(ctx, trackerID, ticketID)
+	if keepSynced && had {
+		ref.SyncedAt = old.SyncedAt
 	}
 	if err := s.Store.PutExternalRef(ctx, ref); err != nil {
 		s.logger().Warn("put external ref failed", "ticket", ticketID, "tracker", trackerID, "err", err)
+		return
+	}
+	// A new or renamed ref changes the ID people see (SYR-0Q9FS): tell the UI.
+	if !had || old.ExternalID != ref.ExternalID || old.URL != ref.URL {
+		s.emit(store.Ticket{ID: ticketID})
 	}
 }
 
+// emit broadcasts tk as the store has it now, so its display ID and primary ref are
+// current even when tk was read before its ref was written.
 func (s *Syncer) emit(tk store.Ticket) {
-	if s.OnTicket != nil {
-		s.OnTicket(tk)
+	if s.OnTicket == nil {
+		return
 	}
+	if fresh, err := s.Store.GetTicket(context.Background(), tk.ID); err == nil {
+		tk = fresh
+	} else if tk.SID == "" {
+		return
+	}
+	s.OnTicket(tk)
 }
 
 // push sends tickets Syre created or changed since their last sync. Containers go first
@@ -408,6 +420,9 @@ func (s *Syncer) push(ctx context.Context, t *store.Tracker, a Tracker) error {
 			if err := s.Store.PutExternalRef(ctx, ref); err != nil {
 				failed = append(failed, tk.SID+": "+err.Error())
 				continue
+			}
+			if prev, ok := extOf[tk.ID]; !ok || prev.ExternalID != ref.ExternalID || prev.URL != ref.URL {
+				s.emit(tk) // a newly pushed ticket now has its tracker's ID (SYR-0Q9FS)
 			}
 			extOf[tk.ID] = ref
 		}

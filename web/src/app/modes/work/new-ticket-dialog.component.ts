@@ -7,6 +7,7 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { isContainerKind } from './board-logic';
+import { ticketLabel } from '../../core/models/ticket-label';
 
 const KINDS: TicketKind[] = ['feature', 'bug', 'chore', 'spike', 'epic', 'initiative'];
 const PRIORITIES: TicketPriority[] = ['P0', 'P1', 'P2', 'P3'];
@@ -56,7 +57,7 @@ function errText(err: unknown): string {
             <select class="sy-field sy-field-sm w-full mt-0.5" data-testid="nt-parent" [value]="parentId()" (change)="parentId.set($any($event.target).value)">
               <option value="">None</option>
               @for (t of parents(); track t.id) {
-                <option [value]="t.id">{{ t.sid }} {{ t.title }}</option>
+                <option [value]="t.id">{{ labelOf(t) }} {{ t.title }}</option>
               }
             </select>
           </label>
@@ -91,7 +92,7 @@ function errText(err: unknown): string {
               @for (t of blockerChoices(); track t.id) {
                 <label class="flex items-center gap-2">
                   <input type="checkbox" [checked]="blockerIds().includes(t.id)" (change)="toggle(blockerIds, t.id, $any($event.target).checked)" />
-                  {{ t.sid }} {{ t.title }}
+                  {{ labelOf(t) }} {{ t.title }}
                 </label>
               }
               @if (blockerChoices().length === 0) {
@@ -127,6 +128,11 @@ function errText(err: unknown): string {
   `,
 })
 export class NewTicketDialogComponent {
+  /** A ticket's ID as people know it (SYR-0Q9FS). */
+  labelOf(t: Ticket): string {
+    return ticketLabel(t);
+  }
+
   readonly closed = output<void>();
   readonly fleet = inject(FleetStore);
   private readonly api = inject(ApiClientService);
@@ -232,7 +238,7 @@ export class NewTicketDialogComponent {
           this.tickets.upsert(ready);
         }
       } catch (err) {
-        this.error.set(`${ticket.sid} was created, but a link failed: ${errText(err)}`);
+        this.error.set(`${ticketLabel(ticket)} was created, but a link failed: ${errText(err)}`);
         this.busy.set(false);
         return;
       }

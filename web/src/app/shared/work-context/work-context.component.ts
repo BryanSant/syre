@@ -29,6 +29,7 @@ import {
   stepViews,
   summarySegments,
 } from './work-context-logic';
+import { ticketLabel, ticketMatchesId } from '../../core/models/ticket-label';
 
 /**
  * The work context of a new session (docs/design/work-context.md, SYR-K4JBS): project,
@@ -135,7 +136,7 @@ import {
         <div class="min-w-0 space-y-1" data-testid="wc-work-row">
           @if (ticket(); as t) {
             <div class="flex items-center gap-2 min-w-0" data-testid="wc-work-picked">
-              <span class="font-mono-ide text-[var(--sy-text-secondary)]">{{ t.sid }}</span>
+              <span class="font-mono-ide text-[var(--sy-text-secondary)]">{{ labelOf(t) }}</span>
               <span class="truncate text-[var(--sy-text)]">{{ t.title }}</span>
               <button type="button" class="sy-btn sy-btn-sm" aria-label="Change work item" (click)="clearWork()">Change</button>
             </div>
@@ -160,7 +161,7 @@ import {
             <div class="flex flex-col" role="list" aria-label="Work items" data-testid="wc-work-options">
               @for (t of workMatches(); track t.id) {
                 <button type="button" role="listitem" class="sy-menu-item items-center py-1" [attr.data-testid]="'wc-work-' + t.sid" (click)="pickTicket(t.id)">
-                  <span class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)] shrink-0">{{ t.sid }}</span>
+                  <span class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)] shrink-0">{{ labelOf(t) }}</span>
                   <span class="truncate">{{ t.title }}</span>
                   <span class="ml-auto fs-11 text-[var(--sy-text-muted)] shrink-0">{{ t.kind }}</span>
                 </button>
@@ -597,12 +598,16 @@ export class WorkContextComponent {
     if (this.phone()) this.next();
   }
 
+  labelOf(t: Ticket): string {
+    return ticketLabel(t);
+  }
+
   /** Enter in the search: the exact ref, else the only match, else a new task. */
   pickFirstWork(): void {
     const q = this.workQuery().trim().toLowerCase();
     if (!q) return;
     const matches = this.workMatches();
-    const exact = matches.find((t) => t.sid.toLowerCase() === q);
+    const exact = matches.find((t) => ticketMatchesId(t, q));
     if (exact) this.pickTicket(exact.id);
     else if (matches.length === 1) this.pickTicket(matches[0].id);
     else this.pickNewTask();

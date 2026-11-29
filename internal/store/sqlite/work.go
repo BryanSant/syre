@@ -332,9 +332,17 @@ func (s *SQLiteStore) DeleteRepo(ctx context.Context, id string) error {
 
 // --- Tickets ---
 
-const ticketColumns = `id, sid, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, orphan_policy, hints_json, verify_cmd, autonomy_json, attempt, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at`
+// primaryRefColumn selects a ticket's primary external ref (SYR-0Q9FS) as
+// "tracker<US>external_id<US>url" ("" when it has none): the most recently synced, then by
+// tracker and ID. tbl is how the query names the tickets table.
+func primaryRefColumn(tbl string) string {
+	return `COALESCE((SELECT r.tracker || char(31) || r.external_id || char(31) || r.url FROM external_refs r
+		WHERE r.ticket_id = ` + tbl + `.id ORDER BY r.synced_at DESC, r.tracker ASC, r.external_id ASC LIMIT 1), '')`
+}
 
-const ticketColumnsAliased = `t.id, t.sid, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.orphan_policy, t.hints_json, t.verify_cmd, t.autonomy_json, t.attempt, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at`
+var ticketColumns = `id, sid, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, orphan_policy, hints_json, verify_cmd, autonomy_json, attempt, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("tickets")
+
+var ticketColumnsAliased = `t.id, t.sid, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.orphan_policy, t.hints_json, t.verify_cmd, t.autonomy_json, t.attempt, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
 
 func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 	var (
@@ -350,13 +358,14 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 		leaseHeartbeatAt sql.NullString
 		createdAt        string
 		updatedAt        string
+		primaryRef       string
 	)
 	if err := scanner.Scan(
 		&t.ID, &t.SID, &t.ProjectID, &parentID, &t.Kind, &t.Title, &t.Body,
 		&acceptanceJSON, &labelsJSON, &t.Priority, &t.Status, &t.OrphanPolicy,
 		&hintsJSON, &t.VerifyCmd, &autonomyJSON, &t.Attempt,
 		&leaseWorkerID, &leaseTaskID, &leaseExpiresAt, &leaseHeartbeatAt,
-		&createdAt, &updatedAt,
+		&createdAt, &updatedAt, &primaryRef,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Ticket{}, store.ErrNotFound
@@ -364,6 +373,11 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 		return store.Ticket{}, err
 	}
 	t.ParentID = parentID.String
+	t.DisplayID = t.SID
+	if parts := strings.SplitN(primaryRef, "\x1f", 3); len(parts) == 3 && parts[1] != "" {
+		t.Ref = &store.ExternalRef{TicketID: t.ID, Tracker: parts[0], ExternalID: parts[1], URL: parts[2]}
+		t.DisplayID = parts[1]
+	}
 	if t.OrphanPolicy == "" {
 		t.OrphanPolicy = store.TicketOrphanPolicyRequeue
 	}
@@ -505,6 +519,7 @@ func (s *SQLiteStore) CreateTicket(ctx context.Context, t store.Ticket) (store.T
 	if err := tx.Commit(); err != nil {
 		return store.Ticket{}, err
 	}
+	t.DisplayID = t.SID // a new ticket has no external ref yet
 	return t, nil
 }
 

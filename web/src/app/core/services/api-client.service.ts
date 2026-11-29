@@ -39,6 +39,7 @@ import {
   Attempt,
   RunDigest,
   Ticket,
+  ExternalRef,
   TicketComment,
   TicketDigestLine,
   TicketEdge,
@@ -1171,7 +1172,7 @@ export class ApiClientService {
     return this.request(`/api/tickets${qs ? '?' + qs : ''}`);
   }
 
-  getTicket(id: string): Promise<{ ticket: Ticket; blocked_by: TicketEdge[]; repo_bindings: TicketRepoBinding[]; rollup?: TicketRollup; digest?: RunDigest }> {
+  getTicket(id: string): Promise<{ ticket: Ticket; blocked_by: TicketEdge[]; repo_bindings: TicketRepoBinding[]; external_refs?: ExternalRef[]; rollup?: TicketRollup; digest?: RunDigest }> {
     return this.request(`/api/tickets/${encodeURIComponent(id)}`);
   }
 

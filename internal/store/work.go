@@ -217,6 +217,24 @@ type Ticket struct {
 	Lease        *TicketLease     `json:"lease,omitzero"`
 	CreatedAt    time.Time        `json:"created_at"`
 	UpdatedAt    time.Time        `json:"updated_at"`
+	// DisplayID is what people call the ticket (SYR-0Q9FS): its primary external ref's
+	// ID (KanArtist SYR-A1B23, Jira PLAT-1043), else SID. Read with the ticket, so it is
+	// always the current ref; never stored. URLs, APIs and logs keep ID/SID.
+	DisplayID string `json:"display_id,omitempty"`
+	// Ref is the primary external ref: the most recently synced one (then by tracker
+	// and ID). Read with the ticket; ListExternalRefs has them all.
+	Ref *ExternalRef `json:"ref,omitzero"`
+}
+
+// TicketDisplayID is the ID shown to people: the primary external ref's, else SID.
+func TicketDisplayID(t Ticket) string {
+	if t.DisplayID != "" {
+		return t.DisplayID
+	}
+	if t.Ref != nil && t.Ref.ExternalID != "" {
+		return t.Ref.ExternalID
+	}
+	return t.SID
 }
 
 // Attempt is one loop iteration of a ticket or an ad-hoc task.

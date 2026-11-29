@@ -1,5 +1,6 @@
 import { Project, RunDigest, Task, Ticket, TicketDigestLine, TicketEdge, TicketRollup, TicketStatus, Worker } from '../../core/models/syre.models';
 import { WorkColumn, WorkItem } from '../../core/state/work-logic';
+import { ticketInternalNote, ticketLabel } from '../../core/models/ticket-label';
 
 /** Board column. Backlog is hidden until the user asks for it. */
 export type BoardColumn = 'backlog' | WorkColumn;
@@ -13,12 +14,18 @@ const CLOSED = new Set<TicketStatus>(['done', 'failed', 'canceled']);
 export interface BoardBlocker {
   id: string;
   sid: string;
+  /** The blocker's ID as people know it (ticketLabel). */
+  label: string;
 }
 
 /** One card on the Work board: a ticket, or an ad-hoc task/chat with no ticket. */
 export interface BoardCard {
   id: string;
   sid: string;
+  /** The ID shown on the card: a ticket's external ID (ticketLabel), a session's SID. */
+  label: string;
+  /** "Syre t-a1bxb · ka" when label is an external ID. */
+  labelNote?: string;
   kind: 'ticket' | 'task' | 'chat';
   title: string;
   column: BoardColumn;
@@ -133,7 +140,7 @@ export function unfinishedBlockers(ticketId: string, edges: readonly TicketEdge[
     if (e.ticket_id !== ticketId) continue;
     const b = byId[e.blocked_by_id];
     if (b?.status === 'done') continue;
-    out.push({ id: e.blocked_by_id, sid: b?.sid || e.blocked_by_id });
+    out.push({ id: e.blocked_by_id, sid: b?.sid || e.blocked_by_id, label: ticketLabel(b) || e.blocked_by_id });
   }
   return out;
 }
@@ -265,6 +272,8 @@ export function buildTicketBoard(inp: BoardInputs): TicketBoard {
       card: {
         id: t.id,
         sid: t.sid,
+        label: ticketLabel(t),
+        labelNote: ticketInternalNote(t),
         kind: 'ticket',
         title: t.title,
         column,
@@ -299,6 +308,7 @@ export function buildTicketBoard(inp: BoardInputs): TicketBoard {
       card: {
         id: it.id,
         sid: it.sid,
+        label: it.sid,
         kind: it.kind,
         title: it.title,
         column: it.column,

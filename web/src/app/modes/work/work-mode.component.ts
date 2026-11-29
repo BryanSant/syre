@@ -120,7 +120,7 @@ const LANE_KEY = 'syre.work.lanes';
                           @if (card.work) {
                             <sy-item-spinner [item]="card.work" [size]="20" [wordless]="true" class="shrink-0" />
                           }
-                          <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]">{{ card.sid }}</span>
+                          <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]" [attr.title]="card.labelNote || null" data-testid="card-label">{{ card.label }}</span>
                           @if (card.priority) {
                             <span class="fs-10 font-semibold text-[var(--sy-text-secondary)]" [class.text-[var(--sy-amber)]]="card.priority === 'P0'">{{ card.priority }}</span>
                           }
@@ -146,7 +146,7 @@ const LANE_KEY = 'syre.work.lanes';
                           @if (card.blockers.length) {
                             <span class="mt-1 flex flex-wrap gap-1">
                               @for (b of card.blockers; track b.id) {
-                                <span class="inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.sid }}</span>
+                                <span class="inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.label }}</span>
                               }
                             </span>
                           }
@@ -192,10 +192,10 @@ const LANE_KEY = 'syre.work.lanes';
                     </td>
                     <td>
                       <button type="button" class="sy-focusable text-left text-[var(--sy-text)] rounded-sm" (click)="$event.stopPropagation(); selectCard(card)">
-                        <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1.5">{{ card.sid }}</span>{{ card.title }}
+                        <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1.5" [attr.title]="card.labelNote || null">{{ card.label }}</span>{{ card.title }}
                       </button>
                       @for (b of card.blockers; track b.id) {
-                        <span class="ml-1.5 inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.sid }}</span>
+                        <span class="ml-1.5 inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.label }}</span>
                       }
                     </td>
                     <td class="text-[var(--sy-text-secondary)]">{{ card.priority === 'P0' || (card.work && work.isExpedited(card.id)) ? '⚑ ' : '' }}{{ card.laneName }}</td>

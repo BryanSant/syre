@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { Attempt, RunDigest, Ticket, TicketComment, TicketRepoBinding, TicketStatus } from '../../core/models/syre.models';
+import { Attempt, ExternalRef, RunDigest, Ticket, TicketComment, TicketRepoBinding, TicketStatus } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
@@ -11,6 +11,7 @@ import { compactDigest, isContainerKind } from './board-logic';
 import { Router } from '@angular/router';
 import { ModeUiStore } from '../mode-ui.store';
 import { ticketContext } from '../session-entry';
+import { ticketInternalNote, ticketLabel } from '../../core/models/ticket-label';
 
 const STATUSES: TicketStatus[] = ['backlog', 'ready', 'running', 'needs_you', 'review', 'done', 'failed', 'canceled'];
 
@@ -31,7 +32,11 @@ function errText(err: unknown): string {
   template: `
     <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3" data-testid="ticket-panel" [attr.data-ticket]="ticket().sid">
       <div class="flex items-center gap-2">
-        <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ ticket().sid }}</span>
+        @if (ticket().ref?.url; as url) {
+          <a class="font-mono-ide fs-11 text-[var(--sy-text-muted)] hover:underline" data-testid="ticket-label" [href]="url" target="_blank" rel="noopener noreferrer" [attr.title]="internalNote() || null">{{ label() }}</a>
+        } @else {
+          <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]" data-testid="ticket-label" [attr.title]="internalNote() || null">{{ label() }}</span>
+        }
         <span class="fs-10.5 font-semibold text-[var(--sy-text-secondary)]">{{ ticket().priority }}</span>
         <span class="fs-11 text-[var(--sy-text-muted)]">{{ ticket().status.replace('_', ' ') }}</span>
         <span class="flex-1"></span>
@@ -39,6 +44,21 @@ function errText(err: unknown): string {
           <app-icon name="close" [size]="12" />
         </button>
       </div>
+      @if (otherRefs().length || internalNote()) {
+        <div class="-mt-2 flex flex-wrap gap-x-2 fs-11 text-[var(--sy-text-muted)]" data-testid="ticket-refs">
+          @if (internalNote(); as note) {
+            <span data-testid="ticket-internal-id">{{ note }}</span>
+          }
+          @for (r of otherRefs(); track r.tracker + r.external_id) {
+            @if (r.url) {
+              <a class="font-mono-ide hover:underline" [href]="r.url" target="_blank" rel="noopener noreferrer">{{ r.external_id }}</a>
+            } @else {
+              <span class="font-mono-ide">{{ r.external_id }}</span>
+            }
+            <span>({{ r.tracker }})</span>
+          }
+        </div>
+      }
       <h2 class="m-0 fs-15 font-semibold leading-snug text-[var(--sy-text)]">{{ ticket().title }}</h2>
       <div class="flex">
         <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="ticket-work-on-it" (click)="workOnIt()">
@@ -113,7 +133,7 @@ function errText(err: unknown): string {
             <select class="sy-field sy-field-sm flex-1 min-w-[8rem]" data-testid="add-blocker" [value]="blockerPick()" (change)="blockerPick.set($any($event.target).value)">
               <option value="">Add a blocker…</option>
               @for (t of blockerChoices(); track t.id) {
-                <option [value]="t.id">{{ t.sid }} {{ t.title }}</option>
+                <option [value]="t.id">{{ labelOf(t) }} {{ t.title }}</option>
               }
             </select>
             <button type="button" class="sy-btn sy-btn-sm" data-testid="add-blocker-btn" [disabled]="!blockerPick() || busy()" (click)="addBlocker()">Add</button>
@@ -350,6 +370,7 @@ export class TicketPanelComponent {
         this.diffTruncated.set(false);
         this.diffNext.set(0);
         this.attempts.set([]);
+        this.refs.set([]);
         void this.reload(id);
       });
     });
@@ -377,7 +398,28 @@ export class TicketPanelComponent {
   }
 
   blockerSid(id: string): string {
-    return this.tickets.tickets().find((t) => t.id === id)?.sid || id;
+    return ticketLabel(this.tickets.tickets().find((t) => t.id === id)) || id;
+  }
+
+  /** Every external ref (GET /api/tickets/{id}); the primary one is the label. */
+  readonly refs = signal<ExternalRef[]>([]);
+  /** The refs besides the primary one, shown under the header. */
+  readonly otherRefs = computed(() => {
+    const primary = this.ticket().ref;
+    return this.refs().filter((r) => !(primary && r.tracker === primary.tracker && r.external_id === primary.external_id));
+  });
+
+  /** The ticket's ID as people know it (SYR-0Q9FS). */
+  label(): string {
+    return ticketLabel(this.ticket());
+  }
+
+  internalNote(): string {
+    return ticketInternalNote(this.ticket());
+  }
+
+  labelOf(t: Ticket): string {
+    return ticketLabel(t);
   }
 
   close(): void {
@@ -566,6 +608,7 @@ export class TicketPanelComponent {
       if (!local || local.updated_at <= detail.ticket.updated_at) this.tickets.upsert(detail.ticket);
       for (const edge of detail.blocked_by ?? []) this.tickets.upsertEdge(edge);
       this.repos.set(detail.repo_bindings ?? []);
+      this.refs.set(detail.external_refs ?? []);
       if (!this.diffRepo() && this.repos().length > 0) this.diffRepo.set(this.repoName(this.repos()[0].repo_id));
       this.digest.set(detail.digest ?? null);
       this.comments.set(comments.comments ?? []);

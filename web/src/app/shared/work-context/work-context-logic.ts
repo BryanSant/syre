@@ -1,5 +1,6 @@
 import { DispatchTaskRequest, Project, Repo, SessionKind, Task, Ticket, TicketKind, Worker } from '../../core/models/syre.models';
 import { normalizeRemoteUrl } from '../../core/state/activity-logic';
+import { ticketLabel } from '../../core/models/ticket-label';
 
 /**
  * The work context of a new session (docs/design/work-context.md): which project, work
@@ -102,7 +103,7 @@ export function summarySegments(
   const out: SummarySegment[] = [];
   if (views.project === 'summary') out.push({ step: 'project', label: parts.project?.name || 'No project' });
   if (views.work === 'summary') {
-    const label = parts.ticket ? `${parts.ticket.sid} ${parts.ticket.title}` : parts.newTaskTitle.trim() ? `New task: ${parts.newTaskTitle.trim()}` : '';
+    const label = parts.ticket ? `${ticketLabel(parts.ticket)} ${parts.ticket.title}` : parts.newTaskTitle.trim() ? `New task: ${parts.newTaskTitle.trim()}` : '';
     if (label) out.push({ step: 'work', label });
   }
   if (views.repo === 'summary') {
@@ -230,14 +231,15 @@ export function searchWorkItems(tickets: readonly Ticket[], projectId: string, q
   const pool = tickets.filter((t) => t.project_id === projectId && !closed.has(t.status));
   const scored = pool
     .map((t) => {
-      const sid = t.sid.toLowerCase();
+      // Either ID finds it: the external one people know, or Syre's (SYR-0Q9FS).
+      const ids = [t.sid, ticketLabel(t)].map((v) => v.toLowerCase());
       const title = t.title.toLowerCase();
       let score = 0;
       if (!q) score = 1;
-      else if (sid === q) score = 4;
-      else if (sid.startsWith(q)) score = 3;
+      else if (ids.includes(q)) score = 4;
+      else if (ids.some((v) => v.startsWith(q))) score = 3;
       else if (title.includes(q)) score = 2;
-      else if (sid.includes(q)) score = 1;
+      else if (ids.some((v) => v.includes(q))) score = 1;
       return { t, score };
     })
     .filter((x) => x.score > 0);

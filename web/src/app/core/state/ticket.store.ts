@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Task, Ticket, TicketComment, TicketDigestLine, TicketEdge, TicketRepoBinding } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
 import { digestLineFromJSON } from '../../modes/work/board-logic';
+import { ticketMatchesId } from '../models/ticket-label';
 
 /**
  * Tickets, blocked_by edges and the latest digest line for each ticket.
@@ -46,9 +47,10 @@ export class TicketStore {
     this.loaded.set(true);
   }
 
+  /** The ticket named by its internal SID or ID, or its external ID (SYR-0Q9FS). */
   bySid(sid: string): Ticket | undefined {
     if (!sid) return undefined;
-    return this.tickets().find((t) => t.sid === sid || t.id === sid);
+    return this.tickets().find((t) => t.sid === sid || t.id === sid) ?? this.tickets().find((t) => ticketMatchesId(t, sid));
   }
 
   upsert(ticket: Ticket): void {

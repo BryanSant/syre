@@ -942,6 +942,7 @@ func (s *Server) handlePutExternalRef(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
+	s.broadcastTicketByID(r.Context(), id)
 	writeJSON(w, http.StatusOK, ref)
 }
 
@@ -958,7 +959,16 @@ func (s *Server) handleRemoveExternalRef(w http.ResponseWriter, r *http.Request)
 		writeWorkError(w, err)
 		return
 	}
+	s.broadcastTicketByID(r.Context(), id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// broadcastTicketByID sends the ticket as stored now: its display ID follows its refs
+// (SYR-0Q9FS), so open boards show a new or removed ref at once.
+func (s *Server) broadcastTicketByID(ctx context.Context, id string) {
+	if tk, err := s.store.GetTicket(ctx, id); err == nil {
+		s.hub.broadcastFleetUpdate("ticket", tk)
+	}
 }
 
 // --- Cached Machine Facts & Commander Memory API ---
