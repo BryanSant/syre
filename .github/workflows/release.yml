@@ -47,6 +47,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NG_CLI_ANALYTICS: "false"
+          # Package-manager publishers (.goreleaser.yaml): each pushes only when its
+          # repository variable is "true"; unset, the files are only rendered in dist/.
+          SYRE_PUBLISH_HOMEBREW: ${{ vars.SYRE_PUBLISH_HOMEBREW }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          SYRE_PUBLISH_WINGET: ${{ vars.SYRE_PUBLISH_WINGET }}
+          WINGET_GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
+          SYRE_PUBLISH_AUR: ${{ vars.SYRE_PUBLISH_AUR }}
+          AUR_KEY: ${{ secrets.AUR_KEY }}
 
   container:
     name: Build & Publish Multi-Arch syred Image

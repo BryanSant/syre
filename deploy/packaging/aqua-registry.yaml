@@ -1,0 +1,22 @@
+# Draft of pkgs/BryanSant/syre/registry.yaml for aquaproj/aqua-registry (SYR-W6RDS).
+# Not submitted: it needs a published release with the combined syre_* archives. Then
+# `mise use -g aqua:BryanSant/syre` works, and a jdx/mise registry entry pointing at
+# aqua:BryanSant/syre (falling back to github:BryanSant/syre) makes `mise use -g syre`
+# work. Until then `mise use -g github:BryanSant/syre` picks the same archive by itself.
+packages:
+  - type: github_release
+    repo_owner: BryanSant
+    repo_name: syre
+    description: Self-hosted control plane for coding agents
+    asset: syre_{{trimV .Version}}_{{.OS}}_{{.Arch}}.{{.Format}}
+    format: tar.gz
+    overrides:
+      - goos: windows
+        format: zip
+    files:
+      - name: syre
+      - name: syred
+    checksum:
+      type: github_release
+      asset: checksums.txt
+      algorithm: sha256

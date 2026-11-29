@@ -83,6 +83,194 @@ release:
     - glob: ./install.sh
     - glob: ./install.ps1
 
+# --- Package managers (SYR-8JGT1 Homebrew, SYR-73XXN winget, SYR-B63CR Linux packages;
+# SYR-W6RDS mise needs no publisher) ---
+#
+# Every publisher that writes outside this repo is off unless its SYRE_PUBLISH_* variable
+# is "true" in the release job: without it, `goreleaser release` still renders the cask,
+# the winget manifests and the PKGBUILD into dist/ (check them there) but pushes nothing.
+# The .deb/.rpm/.pkg.tar.zst files are assets of this repo's own release, like the
+# archives. Each package installs the binaries only; the user runs `syre setup`, which
+# recognizes the package manager (internal/pkgmgr), copies nothing and points the
+# services and the launcher at the package manager's stable path.
+
+# Native Linux packages. Binaries in /usr/bin, the launcher and icons system-wide, the
+# licence; no system service: the hub and syred run per user, set up by `syre setup`
+# (which sees /usr/bin/syre is the package's and its .desktop file, so it makes no
+# second launcher). Icon and desktop caches are refreshed by the distributions' own
+# triggers/hooks (hicolor-icon-theme, desktop-file-utils), so no scripts.
+nfpms:
+  - id: syre-packages
+    package_name: syre
+    ids:
+      - syre
+      - syred
+    formats:
+      - deb
+      - rpm
+      - archlinux
+    file_name_template: "{{ .ConventionalFileName }}"
+    bindir: /usr/bin
+    vendor: Syre
+    homepage: https://github.com/BryanSant/syre
+    maintainer: Bryan Sant <BryanSant@users.noreply.github.com>
+    description: |-
+      Self-hosted control plane for coding agents.
+      syre is the hub and CLI, syred the machine daemon. Run `syre setup` as your
+      user to start them at logon.
+    license: Apache-2.0
+    section: devel
+    contents:
+      - src: deploy/packaging/syre.desktop
+        dst: /usr/share/applications/syre.desktop
+      - src: internal/setup/assets/syre.svg
+        dst: /usr/share/icons/hicolor/scalable/apps/syre.svg
+      - src: internal/setup/assets/syre-16.png
+        dst: /usr/share/icons/hicolor/16x16/apps/syre.png
+      - src: internal/setup/assets/syre-24.png
+        dst: /usr/share/icons/hicolor/24x24/apps/syre.png
+      - src: internal/setup/assets/syre-32.png
+        dst: /usr/share/icons/hicolor/32x32/apps/syre.png
+      - src: internal/setup/assets/syre-48.png
+        dst: /usr/share/icons/hicolor/48x48/apps/syre.png
+      - src: internal/setup/assets/syre-64.png
+        dst: /usr/share/icons/hicolor/64x64/apps/syre.png
+      - src: internal/setup/assets/syre-128.png
+        dst: /usr/share/icons/hicolor/128x128/apps/syre.png
+      - src: internal/setup/assets/syre-256.png
+        dst: /usr/share/icons/hicolor/256x256/apps/syre.png
+      - src: internal/setup/assets/syre-512.png
+        dst: /usr/share/icons/hicolor/512x512/apps/syre.png
+      - src: LICENSE
+        dst: /usr/share/doc/syre/copyright
+        packager: deb
+      - src: LICENSE
+        dst: /usr/share/licenses/syre/LICENSE
+        packager: rpm
+      # rpm removes only directories the package owns.
+      - dst: /usr/share/licenses/syre
+        type: dir
+        packager: rpm
+      - src: LICENSE
+        dst: /usr/share/licenses/syre/LICENSE
+        packager: archlinux
+    rpm:
+      summary: Self-hosted control plane for coding agents
+      group: Development/Tools
+    archlinux:
+      packager: Bryan Sant <BryanSant@users.noreply.github.com>
+
+# Homebrew: a cask (GoReleaser v2's replacement for `brews`) in the BryanSant/homebrew-tap
+# repo, for macOS and Linux (casks with `binary` artifacts work on Linuxbrew). Turn it
+# on with SYRE_PUBLISH_HOMEBREW=true and HOMEBREW_TAP_TOKEN (a fine-grained PAT with
+# contents:write on the tap). `brew install bryansant/tap/syre`.
+homebrew_casks:
+  - name: syre
+    ids:
+      - syre-archive
+    binaries:
+      - syre
+      - syred
+    repository:
+      owner: BryanSant
+      name: homebrew-tap
+      token: '{{ index .Env "HOMEBREW_TAP_TOKEN" }}'
+    directory: Casks
+    commit_author:
+      name: Bryan Sant
+      email: BryanSant@users.noreply.github.com
+    commit_msg_template: "syre {{ .Tag }}"
+    homepage: https://github.com/BryanSant/syre
+    description: Self-hosted control plane for coding agents
+    license: Apache-2.0
+    skip_upload: '{{ if eq (index .Env "SYRE_PUBLISH_HOMEBREW") "true" }}false{{ else }}true{{ end }}'
+    caveats: |
+      Run `syre setup` to start the hub and this machine's syred at logon and to add
+      Syre to your applications. After `brew upgrade`, run `syre setup` again: it
+      restarts them on the new version.
+    hooks:
+      post:
+        # Until the binaries are notarized (SYR-JJFHE), Gatekeeper would block them.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/syre", "{{ .StagedPath }}/syred"]
+          end
+
+# winget: a zip with nested portable syre.exe and syred.exe (winget puts aliases for
+# both in WinGet\Links, on PATH). Turn it on with SYRE_PUBLISH_WINGET=true and
+# WINGET_GITHUB_TOKEN (a classic PAT with public_repo, for the fork and the PR): it
+# pushes the manifests to a branch of BryanSant/winget-pkgs (a fork of
+# microsoft/winget-pkgs) and opens a PR against microsoft/winget-pkgs.
+winget:
+  - name: syre
+    ids:
+      - syre-archive
+    package_identifier: Syre.Syre
+    package_name: Syre
+    publisher: Syre
+    publisher_url: https://github.com/BryanSant/syre
+    publisher_support_url: https://github.com/BryanSant/syre/issues
+    author: Bryan Sant
+    homepage: https://github.com/BryanSant/syre
+    short_description: Self-hosted control plane for coding agents
+    description: |-
+      Syre is a self-hosted control plane for coding agents. syre is the hub and CLI,
+      syred the machine daemon. Run `syre setup` after installing to start them at
+      logon and add Syre to the Start menu.
+    license: Apache-2.0
+    license_url: https://github.com/BryanSant/syre/blob/main/LICENSE
+    copyright: Copyright Bryan Sant
+    release_notes_url: https://github.com/BryanSant/syre/releases/tag/{{ .Tag }}
+    installation_notes: Run `syre setup` to start Syre at logon and add it to the Start menu.
+    tags:
+      - agents
+      - developer-tools
+    commit_author:
+      name: Bryan Sant
+      email: BryanSant@users.noreply.github.com
+    commit_msg_template: "New version: Syre.Syre {{ .Version }}"
+    skip_upload: '{{ if eq (index .Env "SYRE_PUBLISH_WINGET") "true" }}false{{ else }}true{{ end }}'
+    repository:
+      owner: BryanSant
+      name: winget-pkgs
+      branch: "syre-{{ .Version }}"
+      token: '{{ index .Env "WINGET_GITHUB_TOKEN" }}'
+      pull_request:
+        enabled: true
+        draft: false
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
+
+# AUR: syre-bin, from the combined Linux archive. Turn it on with SYRE_PUBLISH_AUR=true
+# and AUR_KEY (the private SSH key registered on the AUR account that owns syre-bin).
+# It installs the binaries and the licence; the launcher comes from `syre setup` (the
+# archive carries no .desktop file; the .pkg.tar.zst release asset does).
+aurs:
+  - name: syre-bin
+    ids:
+      - syre-archive
+    homepage: https://github.com/BryanSant/syre
+    description: Self-hosted control plane for coding agents (prebuilt syre and syred)
+    license: Apache-2.0
+    maintainers:
+      - Bryan Sant <BryanSant@users.noreply.github.com>
+    provides:
+      - syre
+    conflicts:
+      - syre
+    private_key: '{{ index .Env "AUR_KEY" }}'
+    git_url: ssh://aur@aur.archlinux.org/syre-bin.git
+    commit_author:
+      name: Bryan Sant
+      email: BryanSant@users.noreply.github.com
+    skip_upload: '{{ if eq (index .Env "SYRE_PUBLISH_AUR") "true" }}false{{ else }}true{{ end }}'
+    package: |-
+      install -Dm755 ./syre "${pkgdir}/usr/bin/syre"
+      install -Dm755 ./syred "${pkgdir}/usr/bin/syred"
+      install -Dm644 ./LICENSE "${pkgdir}/usr/share/licenses/syre-bin/LICENSE"
+
 changelog:
   sort: asc
   filters:

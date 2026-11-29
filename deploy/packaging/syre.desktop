@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Syre
+GenericName=Agent control plane
+Comment=Run and watch coding agents on your machines
+Exec=/usr/bin/syre open
+TryExec=/usr/bin/syre
+Icon=syre
+Terminal=false
+Categories=Development;
+Keywords=agents;claude;codex;
+StartupNotify=false

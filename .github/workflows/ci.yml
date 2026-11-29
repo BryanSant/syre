@@ -201,7 +201,7 @@ jobs:
 
       - name: Lint install.sh
         run: |
-          shellcheck -s sh install.sh test/install/*.sh
+          shellcheck -s sh install.sh test/install/*.sh test/packages/*.sh
           sh -n install.sh
           dash -n install.sh
 
@@ -219,6 +219,52 @@ jobs:
           name: installer-releases
           path: releases/
           retention-days: 1
+
+      # The native packages and what the package-manager publishers would push
+      # (nothing is published from a snapshot): the cask, the winget manifests, the
+      # PKGBUILD.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-packages
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+            dist/syre_*_linux_amd64.tar.gz
+            dist/homebrew/
+            dist/winget/
+            dist/aur/
+          retention-days: 1
+
+  # The .deb, .rpm and Arch packages in clean containers: install, `syre setup` as a
+  # user recognizes the package (no copied binaries, no second launcher, replaces an
+  # earlier archive install), remove leaves nothing.
+  packages-linux:
+    name: "Packages: ${{ matrix.image }}"
+    needs: installers-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - docker.io/library/ubuntu:latest
+          - docker.io/library/debian:latest
+          - docker.io/library/fedora:latest
+          - registry.opensuse.org/opensuse/tumbleweed:latest
+          - docker.io/library/archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: snapshot-packages
+          path: dist/
+
+      - name: Install, set up and remove in ${{ matrix.image }}
+        env:
+          CONTAINER_ENGINE: docker
+        run: sh test/packages/container-test.sh "${{ matrix.image }}" dist
 
   install-sh-linux:
     name: "install.sh: ${{ matrix.image }}"
