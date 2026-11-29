@@ -5,7 +5,16 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { AgentAccountsStore, normalizeAccountsPayload } from '../core/state/agent-accounts.store';
 import { AgentUseStore, agentRanks } from '../core/state/agent-use.store';
 import { ReloginService } from '../features/chat/relogin.service';
-import { FooterAccountRow, FooterUsageComponent, entryFitClass, entryTooltip, footerEntries, footerStateLine, overflowChips } from './footer-usage.component';
+import {
+  FooterAccountRow,
+  FooterUsageComponent,
+  accountValue,
+  entryFitClass,
+  entryTooltip,
+  footerEntries,
+  footerStateLine,
+  overflowChips,
+} from './footer-usage.component';
 
 describe('footer usage', () => {
   beforeEach(() => {
@@ -124,6 +133,25 @@ describe('footer usage', () => {
     const codex = rest.find((e) => e.agent === 'codex')!;
     expect(entryTooltip(codex, [codexOff], now)).toMatch(/^Codex disabled until Mon 4:07/);
     expect(entryTooltip(codex, [], now)).toBe('Codex: not installed');
+  });
+
+  it('shows spend or credits as text for accounts with no window, never as a percent (SYR-RA3CW)', () => {
+    type A = FooterAccountRow['account'];
+    const api = { id: 'claude-api', agent: 'claude', label: 'Claude (API)', auth: { method: 'api_key' }, spend: { today_usd: 0.75, month_usd: 12.4 } } as A;
+    const credits = { id: 'codex', agent: 'codex', label: 'Codex', credits: { balance: '42.50' } } as A;
+    const unlimited = { id: 'codex2', agent: 'codex', label: 'Codex 2', credits: { unlimited: true } } as A;
+    const nothing = { id: 'agy', agent: 'agy', label: 'Antigravity' } as A;
+    expect([api, credits, unlimited, nothing].map(accountValue)).toEqual(['$12.40', '42.50 cr', 'unlimited', '']);
+    expect(accountValue({ ...api, spend: { today_usd: 1, month_usd: 140.2 } } as A)).toBe('$140');
+    const row = (account: A): FooterAccountRow => ({ workerId: 'w', host: 'h', account, health: 'ok', percent: null, state: '', windows: [] });
+    const e = footerEntries([row(api), row(credits), row(nothing)], new Set());
+    const byId = (id: string) => e.find((x) => x.row?.account.id === id)!;
+    expect(byId('claude-api')).toMatchObject({ value: '$12.40', reason: '' });
+    expect(byId('codex')).toMatchObject({ value: '42.50 cr', reason: '' });
+    expect(byId('agy')).toMatchObject({ reason: 'no usage data' });
+    expect(byId('agy').value).toBeUndefined();
+    expect(entryTooltip(byId('claude-api'), [])).toBe('Claude (API) · $0.75 today · $12.40 this month (API billing, as Syre counted it)');
+    expect(entryTooltip(byId('codex'), [])).toBe('Codex · 42.50 credits left');
   });
 
   it('ranks agents by use, ties in the fallback order', () => {

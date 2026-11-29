@@ -46,6 +46,21 @@ export interface FooterEntry {
   row?: FooterAccountRow;
   /** Why there is no usage number ("" when there is one). */
   reason: string;
+  /**
+   * For an account with no subscription window: what it spent this month as Syre counted
+   * ("$12.40", API-key accounts) or its credit balance ("12.40 cr"). Shown as text, never
+   * as a ring, so a percent always means a subscription window (SYR-RA3CW).
+   */
+  value?: string;
+}
+
+/** "$12.40" this month, or a credit balance, for an account with no window (pure). */
+export function accountValue(a: AgentAccount): string {
+  if (a.spend) return a.spend.month_usd >= 100 ? `$${a.spend.month_usd.toFixed(0)}` : `$${a.spend.month_usd.toFixed(2)}`;
+  if (a.credits?.unlimited) return 'unlimited';
+  const b = a.credits?.balance?.trim();
+  if (b) return `${b} cr`;
+  return '';
 }
 
 /**
@@ -58,13 +73,17 @@ export interface FooterEntry {
  */
 export function footerEntries(rows: FooterAccountRow[], installed: ReadonlySet<string>, use: Record<string, number> = {}): FooterEntry[] {
   const signedIn = rows.filter((r) => r.health !== 'logged_out');
-  const accounts: FooterEntry[] = signedIn.map((r) => ({
-    key: r.workerId + '/' + r.account.id,
-    agent: r.account.agent,
-    label: r.account.label,
-    row: r,
-    reason: r.percent === null ? 'no usage data' : '',
-  }));
+  const accounts: FooterEntry[] = signedIn.map((r) => {
+    const value = r.percent === null ? accountValue(r.account) : '';
+    return {
+      key: r.workerId + '/' + r.account.id,
+      agent: r.account.agent,
+      label: r.account.label,
+      row: r,
+      reason: r.percent === null && !value ? 'no usage data' : '',
+      ...(value ? { value } : {}),
+    };
+  });
   const withAccounts = new Set(rows.map((r) => r.account.agent));
   const missing: FooterEntry[] = SUPPORTED_AGENTS.filter((a) => !withAccounts.has(a)).map((a) => ({
     key: 'agent/' + a,
@@ -99,6 +118,11 @@ export function entryTooltip(e: FooterEntry, directives: readonly PolicyDirectiv
     ? accountProviderDirective(e.row.account.id, e.agent, directives, now.getTime())
     : agentProviderDirective(e.agent, directives, now.getTime());
   if (d) return providerDirectiveTooltip(d, now.getTime());
+  if (e.row && e.value) {
+    const a = e.row.account;
+    if (a.spend) return `${e.label} · ${spendText(a)} (API billing, as Syre counted it)`;
+    return a.credits?.unlimited ? `${e.label} · unlimited credits` : `${e.label} · ${a.credits?.balance} credits left`;
+  }
   if (e.row) return `${e.label}: ${footerStateLine(e.row.account, now)}`;
   return `${e.label}: ${e.reason}`;
 }
@@ -180,7 +204,9 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
               [attr.data-exhausted]="e.row?.health === 'exhausted' ? 'true' : null"
               >{{ e.label }}</span
             >
-            @if (e.row && !e.reason) {
+            @if (e.value) {
+              <span class="font-mono-ide rounded-[var(--sy-radius-sm)] bg-white/5 px-1 text-[#b4b6be]" data-testid="usage-value">{{ e.value }}</span>
+            } @else if (e.row && !e.reason) {
               <sy-usage-ring [percent]="e.row.percent ?? 0" [tone]="e.row.health" [size]="11" />
               @if (e.row.health === 'exhausted') {
                 <!-- SYR-8EGC1: the struck-through red name says it; screen readers get words. -->
