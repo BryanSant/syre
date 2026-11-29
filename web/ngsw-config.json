@@ -9,6 +9,7 @@
         "files": [
           "/favicon.ico",
           "/logo.svg",
+          "/agents/*.svg",
           "/index.html",
           "/manifest.webmanifest",
           "/*.css",

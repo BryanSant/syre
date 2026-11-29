@@ -275,7 +275,8 @@ dialog.sy-dialog::backdrop {
   }
   /* An icon's [size] is in desktop pixels; it scales with the text on touch screens.
      (--sy-icon is set by app-icon from its size input.) */
-  app-icon > svg {
+  app-icon > svg,
+  app-icon > img {
     width: calc(var(--sy-fs) * var(--sy-icon, 14));
     height: calc(var(--sy-fs) * var(--sy-icon, 14));
   }

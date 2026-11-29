@@ -1,4 +1,5 @@
-import { Component, input } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
+import { AGENT_MARKS } from './agent-marks';
 
 @Component({
   selector: 'app-icon',
@@ -8,42 +9,18 @@ import { Component, input } from '@angular/core';
   // screens (styles.css, app-icon > svg).
   host: { 'aria-hidden': 'true', '[style.--sy-icon]': 'size()' },
   template: `
+    @if (mark(); as m) {
+      @if (m.src) {
+        <img [src]="m.src" alt="" draggable="false" class="shrink-0" [attr.width]="size()" [attr.height]="size()" />
+      } @else {
+        <svg [attr.width]="size()" [attr.height]="size()" [attr.viewBox]="m.viewBox ?? '0 0 24 24'" class="shrink-0">
+          @for (p of m.paths; track $index) {
+            <path [attr.d]="p.d" [attr.fill]="p.fill ?? 'currentColor'" [attr.fill-rule]="p.rule ?? null" [attr.clip-rule]="p.rule ?? null" />
+          }
+        </svg>
+      }
+    } @else {
     @switch (name()) {
-      @case ('claude') {
-        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[#d97757]">
-          <path d="M8 1.5v13M2.4 4.75l11.2 6.5M13.6 4.75l-11.2 6.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-        </svg>
-      }
-      @case ('agy') {
-        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[#60a5fa]">
-          <path d="M8 2.2 13.4 13.4 8 10.6 2.6 13.4 8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-        </svg>
-      }
-      @case ('grok') {
-        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[#e4e4e7]">
-          <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.4"/>
-          <path d="M4.2 11.8 11.8 4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        </svg>
-      }
-      @case ('codex') {
-        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[#74d6a8]">
-          <path d="M8 2.2 13 5.1v5.8L8 13.8 3 10.9V5.1L8 2.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
-          <circle cx="8" cy="8" r="1.8" stroke="currentColor" stroke-width="1.3"/>
-        </svg>
-      }
-      @case ('copilot') {
-        <!-- Generic visor/goggles mark in GitHub purple (not the Copilot logo). -->
-        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[#a371f7]">
-          <path d="M2.2 9.2V7.4C2.2 4.6 4.8 2.8 8 2.8s5.8 1.8 5.8 4.6v1.8c0 2.4-2.6 4-5.8 4s-5.8-1.6-5.8-4Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
-          <rect x="4.2" y="6.2" width="7.6" height="3.4" rx="1.7" stroke="currentColor" stroke-width="1.25"/>
-          <path d="M6.3 7.4v1M9.7 7.4v1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-        </svg>
-      }
-      @case ('cursor') {
-        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[#a5b4fc]">
-          <path d="M3.2 2.8 12.8 7.5 8.2 9l-1.5 4.2-3.5-10.4Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
-        </svg>
-      }
       @case ('shell') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[#9ca3af]">
           <path d="M3 4.5 6.8 8 3 11.5M8.2 11.5H13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -416,6 +393,7 @@ import { Component, input } from '@angular/core';
         </svg>
       }
     }
+    }
   `,
 })
 export class IconComponent {
@@ -424,4 +402,6 @@ export class IconComponent {
   readonly size = input<number>(14);
   /** Filled variant (icons that support it, e.g. bookmark when on). */
   readonly filled = input(false);
+  /** The agent's own mark (agent-marks.ts), when the name is an agent. */
+  protected readonly mark = computed(() => AGENT_MARKS[this.name()] ?? null);
 }
