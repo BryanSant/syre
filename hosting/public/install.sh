@@ -95,9 +95,10 @@ syre_install() {
 		*) die "the release URL must be https:// (http:// only on loopback, or file:///): $1" ;;
 		esac
 	}
+	retries=2
 	if have curl; then
 		download() {
-			http_status=$(curl -fsSL --retry 2 --connect-timeout 15 --proto "$proto" --proto-redir "$proto" \
+			http_status=$(curl -fsSL --retry "$retries" --connect-timeout 10 --proto "$proto" --proto-redir "$proto" \
 				-o "$2" -w '%{http_code}' "$1" 2>"$tmp/curl.err")
 			case $? in
 			0) return 0 ;;
@@ -121,8 +122,12 @@ syre_install() {
 	# first PATH FILE: download $base/PATH, moving to the fallback site when the default
 	# one can't be reached at all (before syre.dev's DNS is live). Returns download's status.
 	first() {
+		# With a fallback, one try at the default site: an unreachable one shouldn't cost
+		# three connect timeouts.
+		[ -z "$fallback" ] || retries=0
 		download "$base/$1" "$2"
 		rc=$?
+		retries=2
 		if [ "$rc" -eq 2 ] && [ -n "$fallback" ]; then
 			say "$base is unreachable; trying $fallback"
 			base="$fallback"

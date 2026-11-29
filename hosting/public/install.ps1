@@ -107,6 +107,8 @@ function Install-Syre {
             $request = [Net.HttpWebRequest]::Create($uri)
             $request.AllowAutoRedirect = $false
             $request.UserAgent = 'syre-installer'
+            # Up to the response headers; an unreachable site shouldn't take the default 100 s.
+            $request.Timeout = 15000
             $response = $null
             try {
                 $response = $request.GetResponse()
