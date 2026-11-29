@@ -94,14 +94,29 @@ func newOpenCmd() *cobra.Command {
 			"After `syre stop` stopped the hub's logon service, syre open starts that service\n" +
 			"again. Without a hub.yaml, a hub on port 8420 that does not accept this home's\n" +
 			"recovery key (another user's) is left alone: this home's hub gets the next free\n" +
-			"port, recorded in hub.yaml.",
-		Args: cobra.NoArgs,
+			"port, recorded in hub.yaml.\n\n" +
+			"A syre:// URL as the one argument (Linux desktops pass the link they open) is\n" +
+			"ignored: syre open does the same thing whatever the link says.",
+		Args: openArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runOpen(cmd.Context(), cmd.OutOrStdout(), o)
 		},
 	}
 	cmd.Flags().BoolVar(&o.noBrowser, "no-browser", false, "Print the sign-in link instead of opening it")
 	return cmd
+}
+
+// openArgs accepts no argument or one syre: URL, which the desktop's scheme handler
+// passes (SYR-RAA5X). The URL is never read beyond its scheme: a link cannot change what
+// syre open does.
+func openArgs(_ *cobra.Command, args []string) error {
+	switch {
+	case len(args) == 0:
+		return nil
+	case len(args) == 1 && strings.HasPrefix(strings.ToLower(args[0]), setup.URLScheme+":"):
+		return nil
+	}
+	return fmt.Errorf("syre open takes no arguments (got %q)", strings.Join(args, " "))
 }
 
 func runOpen(ctx context.Context, out io.Writer, o openOptions) error {

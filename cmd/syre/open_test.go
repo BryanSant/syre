@@ -41,6 +41,28 @@ func localAuthHub(t *testing.T, dir string) string {
 	return base
 }
 
+func TestOpenArgsIgnoreASyreURL(t *testing.T) {
+	// A desktop's scheme handler passes the syre:// link (Linux %u); it changes nothing.
+	for _, ok := range [][]string{nil, {"syre://open"}, {"SYRE://open"}, {"syre://open/x?home=/tmp&no-browser=1"}, {"syre:"}} {
+		if err := openArgs(nil, ok); err != nil {
+			t.Errorf("openArgs(%q) = %v", ok, err)
+		}
+	}
+	for _, bad := range [][]string{{"http://x"}, {"open"}, {"syre://open", "syre://open"}} {
+		if err := openArgs(nil, bad); err == nil {
+			t.Errorf("openArgs(%q) accepted", bad)
+		}
+	}
+	// Whatever the URL holds, it stays one argument and sets no flag.
+	cmd := newOpenCmd()
+	if err := cmd.ParseFlags([]string{"syre://open --no-browser"}); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := cmd.Flags().GetBool("no-browser"); v || cmd.Flags().NArg() != 1 {
+		t.Errorf("a URL set --no-browser (%v) or split (%d args)", v, cmd.Flags().NArg())
+	}
+}
+
 func TestOpenWithRunningHubOpensSignedInLink(t *testing.T) {
 	dir := isolateConfig(t)
 	base := localAuthHub(t, dir)

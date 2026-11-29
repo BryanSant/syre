@@ -3,6 +3,7 @@ package setup
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/xml"
 	"fmt"
 	"os"
@@ -146,7 +147,8 @@ func desktopQuote(arg string) string {
 	return strings.ReplaceAll(q, "%", "%%")
 }
 
-// DesktopEntry renders syre.desktop.
+// DesktopEntry renders syre.desktop. It also handles syre:// URLs (SYR-RAA5X): the
+// desktop passes the URL as %u, one argument that `syre open` accepts and ignores.
 func DesktopEntry(syre string) []byte {
 	return []byte(`[Desktop Entry]
 Type=Application
@@ -154,15 +156,127 @@ Version=1.5
 Name=Syre
 GenericName=Agent control plane
 Comment=Run and watch coding agents on your machines
-Exec=` + desktopQuote(syre) + ` open
+Exec=` + desktopQuote(syre) + ` open %u
 TryExec=` + syre + `
 Icon=syre
 Terminal=false
 Categories=Development;
 Keywords=agents;claude;codex;
+MimeType=` + schemeMime + `;
 StartupNotify=false
 X-Syre-Generated=syre setup
 `)
+}
+
+// schemeMime is the syre:// scheme's MIME type on Linux.
+const schemeMime = "x-scheme-handler/" + URLScheme
+
+// MimeAppsPath is the user's mimeapps.list, where setup makes syre.desktop the default
+// handler of syre:// URLs.
+func (s *Setup) MimeAppsPath() string { return filepath.Join(s.Layout.ConfigHome, "mimeapps.list") }
+
+const mimeDefaults = "[Default Applications]"
+
+// mimeDefault is the desktop file mimeapps.list makes the default for mime, or "".
+func mimeDefault(list, mime string) string {
+	in := false
+	for _, line := range strings.Split(list, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") {
+			in = t == mimeDefaults
+			continue
+		}
+		if k, v, ok := strings.Cut(t, "="); in && ok && strings.TrimSpace(k) == mime {
+			first, _, _ := strings.Cut(strings.TrimSpace(v), ";")
+			return first
+		}
+	}
+	return ""
+}
+
+// setMimeDefault returns list with desktop the default for mime ("" desktop: no
+// default), keeping every other line.
+func setMimeDefault(list, mime, desktop string) string {
+	lines := strings.Split(strings.TrimRight(list, "\n"), "\n")
+	if list == "" {
+		lines = nil
+	}
+	var out []string
+	in, found, done := false, false, false
+	for _, line := range lines {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") {
+			if in && !done && desktop != "" {
+				// At the end of the section, before the blank lines that end it.
+				i := len(out)
+				for i > 0 && strings.TrimSpace(out[i-1]) == "" {
+					i--
+				}
+				out = append(out[:i], append([]string{mime + "=" + desktop + ";"}, out[i:]...)...)
+				done = true
+			}
+			in = t == mimeDefaults
+			found = found || in
+			out = append(out, line)
+			continue
+		}
+		if k, _, ok := strings.Cut(t, "="); in && ok && strings.TrimSpace(k) == mime {
+			continue
+		}
+		out = append(out, line)
+	}
+	if desktop != "" && !done {
+		if !found {
+			out = append(out, mimeDefaults)
+		}
+		out = append(out, mime+"="+desktop+";")
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.Join(out, "\n") + "\n"
+}
+
+// schemeDefaultStep makes syre.desktop (the user's or the package's) the default
+// handler of syre:// URLs in mimeapps.list; uninstall takes that line out again.
+func (s *Setup) schemeDefaultStep() *step {
+	path := s.MimeAppsPath()
+	const desktop = "syre.desktop"
+	read := func() string {
+		b, _ := os.ReadFile(path)
+		return string(b)
+	}
+	return &step{
+		part: PartLauncher, kind: "mime", target: path + " " + schemeMime,
+		check: func(context.Context) (State, string) {
+			switch mimeDefault(read(), schemeMime) {
+			case desktop:
+				return OK, ""
+			case "":
+				return Missing, ""
+			default:
+				return Outdated, ""
+			}
+		},
+		apply: func(context.Context) error {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return err
+			}
+			return writeAtomic(path, []byte(setMimeDefault(read(), schemeMime, desktop)), 0o644)
+		},
+		remove: func(context.Context) error {
+			have := read()
+			if mimeDefault(have, schemeMime) != desktop {
+				return nil
+			}
+			rest := setMimeDefault(have, schemeMime, "")
+			if t := strings.TrimSpace(rest); t == "" || t == mimeDefaults {
+				return removeIfExists(path) // only setup's line was in it
+			}
+			return writeAtomic(path, []byte(rest), 0o644)
+		},
+		preview: func() string { return mimeDefaults + "\n" + schemeMime + "=" + desktop + ";\n" },
+	}
 }
 
 // PackageDesktopEntry is the system-wide syre.desktop the .deb, .rpm and Arch packages
@@ -192,6 +306,7 @@ func (s *Setup) linuxLauncher() []*step {
 		}
 		steps = append(steps,
 			s.supersededStep(PartLauncher, s.DesktopEntryPath(), "", why, false),
+			s.schemeDefaultStep(),
 			s.commandStep(PartLauncher, "update-desktop-database", s.applicationsDir()),
 			s.commandStep(PartLauncher, "gtk-update-icon-cache", "-f", "-t", s.iconTheme()),
 		)
@@ -207,6 +322,7 @@ func (s *Setup) linuxLauncher() []*step {
 	steps = append(steps,
 		s.fileStep(PartLauncher, filepath.Join(s.iconTheme(), "scalable", "apps", "syre.svg"), 0o644, iconSVG, false),
 		s.fileStep(PartLauncher, s.DesktopEntryPath(), 0o644, func() []byte { return DesktopEntry(s.Bin.Syre) }, true),
+		s.schemeDefaultStep(),
 		s.commandStep(PartLauncher, "update-desktop-database", s.applicationsDir()),
 		s.commandStep(PartLauncher, "gtk-update-icon-cache", "-f", "-t", s.iconTheme()),
 		s.commandStep(PartLauncher, "xdg-desktop-menu", "forceupdate"),
@@ -216,8 +332,14 @@ func (s *Setup) linuxLauncher() []*step {
 
 // --- macOS: ~/Applications/Syre.app ---
 
-// InfoPlist renders Syre.app's Info.plist.
-func InfoPlist(version string) []byte {
+// URLScheme is the scheme the launcher handles (SYR-RAA5X): the signed-out page on a
+// loopback hub links to syre://open, which runs `syre open`. Every handler ignores the
+// rest of the URL, so a link can only ever run plain `syre open`.
+const URLScheme = "syre"
+
+// InfoPlist renders Syre.app's Info.plist. syre is the syre its launcher runs when that
+// is not the one beside it (a package manager's stable path), else "".
+func InfoPlist(version, syre string) []byte {
 	esc := func(s string) string {
 		var e bytes.Buffer
 		_ = xml.EscapeText(&e, []byte(s))
@@ -225,6 +347,10 @@ func InfoPlist(version string) []byte {
 	}
 	if version == "" {
 		version = "0"
+	}
+	exe := ""
+	if syre != "" {
+		exe = "  <key>SyreExecutable</key>\n  <string>" + esc(syre) + "</string>\n"
 	}
 	return []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -248,6 +374,17 @@ func InfoPlist(version string) []byte {
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>` + esc(version) + `</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>` + BundleID + `</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>` + URLScheme + `</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleVersion</key>
   <string>` + esc(version) + `</string>
   <key>LSApplicationCategoryType</key>
@@ -258,7 +395,7 @@ func InfoPlist(version string) []byte {
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
-</dict>
+` + exe + `</dict>
 </plist>
 `)
 }
@@ -267,31 +404,33 @@ func InfoPlist(version string) []byte {
 // ignores case, so it would be the syre binary beside it.
 const MacLauncherName = "syre-launcher"
 
-// MacLauncherScript is Syre.app's executable: it runs the syre beside it.
-func MacLauncherScript() []byte {
-	return []byte("#!/bin/sh\n# Syre.app's launcher, written by `syre setup`: open Syre, starting it if needed.\n" +
-		"exec \"$(dirname \"$0\")/syre\" open\n")
-}
+// macLauncherBinary is Syre.app's executable, maclauncher/launcher.m prebuilt by `make
+// mac-launcher` (syre itself builds without cgo, on any host). It runs `syre open` on a
+// launch, on another launch while it is still running, and on a syre:// URL: macOS
+// delivers the last two as Apple Events, which a shell script never sees.
+//
+//go:embed maclauncher/syre-launcher
+var macLauncherBinary []byte
+
+// MacLauncher is Syre.app's executable.
+func MacLauncher() []byte { return macLauncherBinary }
 
 func (s *Setup) macLauncher() []*step {
 	app := s.Layout.AppDir
-	steps := []*step{
-		s.fileStep(PartLauncher, filepath.Join(app, "Contents", "Info.plist"), 0o644, func() []byte { return InfoPlist(s.Version) }, true),
-		s.fileStep(PartLauncher, filepath.Join(app, "Contents", "PkgInfo"), 0o644, func() []byte { return []byte("APPL????") }, true),
-		s.fileStep(PartLauncher, filepath.Join(app, "Contents", "Resources", "Syre.icns"), 0o644, ICNS, false),
-		s.fileStep(PartLauncher, filepath.Join(app, "Contents", "MacOS", MacLauncherName), 0o755, MacLauncherScript, true),
-	}
+	syre := ""
 	if s.Bin.Managed {
 		// The binaries live elsewhere: the launcher runs the managed syre.
-		steps[3] = s.fileStep(PartLauncher, filepath.Join(app, "Contents", "MacOS", MacLauncherName), 0o755, func() []byte {
-			return []byte("#!/bin/sh\nexec " + shQuote(s.Bin.Syre) + " open\n")
-		}, true)
+		syre = s.Bin.Syre
 	}
-	steps = append(steps, s.commandStep(PartLauncher, lsregister, "-f", app))
-	return steps
+	return []*step{
+		s.fileStep(PartLauncher, filepath.Join(app, "Contents", "Info.plist"), 0o644, func() []byte { return InfoPlist(s.Version, syre) }, true),
+		s.fileStep(PartLauncher, filepath.Join(app, "Contents", "PkgInfo"), 0o644, func() []byte { return []byte("APPL????") }, true),
+		s.fileStep(PartLauncher, filepath.Join(app, "Contents", "Resources", "Syre.icns"), 0o644, ICNS, false),
+		s.fileStep(PartLauncher, filepath.Join(app, "Contents", "MacOS", MacLauncherName), 0o755, MacLauncher, false),
+		// -f re-reads Info.plist, so an earlier Syre.app gains the syre:// scheme.
+		s.commandStep(PartLauncher, lsregister, "-f", app),
+	}
 }
-
-func shQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
 
 // --- Windows: Start menu shortcut, icon and Apps & features entry ---
 
@@ -457,11 +596,94 @@ func (s *Setup) registryStep(key string, values func() map[string]any) *step {
 	}
 }
 
+// ProtocolKey is the syre:// URL scheme's key (under HKCU).
+const ProtocolKey = `Software\Classes\` + URLScheme
+
+// ProtocolKeys are the syre:// scheme's registry keys and values, parent first. The
+// command runs the windowless launcher's `syre open` with no "%1": the URL never
+// reaches syre.
+func (s *Setup) ProtocolKeys() []struct {
+	Key    string
+	Values map[string]any
+} {
+	command := `"` + s.conhost() + `" --headless "` + s.Bin.Syre + `" open`
+	return []struct {
+		Key    string
+		Values map[string]any
+	}{
+		{ProtocolKey, map[string]any{"": "URL:Syre", "URL Protocol": ""}},
+		{ProtocolKey + `\DefaultIcon`, map[string]any{"": s.icoPath() + ",0"}},
+		{ProtocolKey + `\shell\open\command`, map[string]any{"": command}},
+	}
+}
+
+// protocolStep registers the syre:// scheme; uninstall deletes its keys, deepest first
+// (a registry key with subkeys cannot be deleted).
+func (s *Setup) protocolStep() *step {
+	return &step{
+		part: PartLauncher, kind: "registry", target: `HKCU\` + ProtocolKey,
+		check: func(context.Context) (State, string) {
+			if s.Registry == nil {
+				return Warn, "no registry"
+			}
+			for i, k := range s.ProtocolKeys() {
+				have, ok, err := s.Registry.Values(k.Key)
+				if err != nil {
+					return Warn, err.Error()
+				}
+				if !ok {
+					if i == 0 {
+						return Missing, ""
+					}
+					return Outdated, k.Key
+				}
+				for name, v := range k.Values {
+					if fmt.Sprint(have[name]) != fmt.Sprint(v) {
+						return Outdated, k.Key
+					}
+				}
+			}
+			return OK, ""
+		},
+		apply: func(context.Context) error {
+			for _, k := range s.ProtocolKeys() {
+				if err := s.Registry.SetValues(k.Key, k.Values); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		remove: func(context.Context) error {
+			for _, k := range []string{`\shell\open\command`, `\shell\open`, `\shell`, `\DefaultIcon`, ""} {
+				if err := s.Registry.DeleteKey(ProtocolKey + k); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		preview: func() string {
+			var b strings.Builder
+			for _, k := range s.ProtocolKeys() {
+				b.WriteString(`[HKCU\` + k.Key + "]\n")
+				for _, name := range sortedKeys(k.Values) {
+					label := name
+					if label == "" {
+						label = "@"
+					}
+					b.WriteString(fmt.Sprintf("%s = %q\n", label, k.Values[name]))
+				}
+			}
+			return b.String()
+		},
+	}
+}
+
 func (s *Setup) windowsLauncher() []*step {
 	l := s.Layout
 	steps := []*step{
 		s.fileStep(PartLauncher, s.icoPath(), 0o644, ICO, false),
 		s.shortcutStep(s.syreShortcut(filepath.Join(l.StartMenuDir, "Syre.lnk"))),
+		s.protocolStep(),
 	}
 	if s.Opts.DesktopShortcut {
 		steps = append(steps, s.shortcutStep(s.syreShortcut(filepath.Join(l.DesktopDir, "Syre.lnk"))))

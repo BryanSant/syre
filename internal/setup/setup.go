@@ -676,6 +676,7 @@ func (s *Setup) Run(ctx context.Context) error {
 			return fmt.Errorf("%s %s: %w", st.part, st.target, err)
 		}
 	}
+	s.pwaLines(ctx, false)
 	if s.Opts.DryRun {
 		if !s.Opts.NoOpen {
 			s.printf("  then run `syre open`\n")
@@ -735,6 +736,7 @@ func (s *Setup) Status(ctx context.Context) error {
 		}
 		s.printf("%s\n", line)
 	}
+	s.pwaLines(ctx, true)
 	if s.Hub.Healthy(ctx) {
 		s.printf("%-9s %-8s %-8s %s\n", PartHub, "running", "process", "answers")
 	} else {

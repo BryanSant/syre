@@ -39,8 +39,10 @@ type Layout struct {
 	SystemdUserDir  string
 	LaunchAgentsDir string
 
-	// Linux: XDG data home (~/.local/share), for applications/ and icons/.
-	DataHome string
+	// Linux: XDG data home (~/.local/share), for applications/ and icons/, and config
+	// home (~/.config), for mimeapps.list.
+	DataHome   string
+	ConfigHome string
 	// macOS: the app bundle, ~/Applications/Syre.app.
 	AppDir string
 	// Windows: the user's Start menu Programs folder and Desktop.
@@ -86,6 +88,7 @@ func DefaultLayout(goos, configDir string) (Layout, error) {
 		if cfg == "" || !filepath.IsAbs(cfg) {
 			cfg = filepath.Join(home, ".config")
 		}
+		l.ConfigHome = cfg
 		l.SystemdUserDir = filepath.Join(cfg, "systemd", "user")
 	case "darwin":
 		l.AppDir = filepath.Join(home, "Applications", "Syre.app")

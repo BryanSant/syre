@@ -1,4 +1,4 @@
-.PHONY: all build web build-controller build-worker build-all test test-race test-e2e lint vuln clean dev-controller dev-worker
+.PHONY: all build web mac-launcher build-controller build-worker build-all test test-race test-e2e lint vuln clean dev-controller dev-worker
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
@@ -29,6 +29,15 @@ build-all: web
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o dist/syred-darwin-arm64 ./cmd/syred
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o dist/syred-darwin-amd64 ./cmd/syred
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o dist/syred-windows-amd64.exe ./cmd/syred
+
+# Syre.app's executable (internal/setup/maclauncher): a prebuilt universal binary that
+# syre embeds, since syre itself builds without cgo on any host. Rebuild it on a Mac
+# after changing launcher.m and commit the result.
+mac-launcher:
+	clang -fobjc-arc -Os -mmacosx-version-min=11.0 -arch arm64 -arch x86_64 -framework Cocoa \
+		-o internal/setup/maclauncher/syre-launcher internal/setup/maclauncher/launcher.m
+	strip -x internal/setup/maclauncher/syre-launcher
+	codesign --force --sign - internal/setup/maclauncher/syre-launcher
 
 test:
 	go test ./...

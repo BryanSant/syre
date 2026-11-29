@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -217,10 +218,13 @@ func TestHomebrewSetupOnMac(t *testing.T) {
 	brew := f.s.Bin.Syre
 	f.run(t)
 	l := f.s.Layout
-	script, err := os.ReadFile(filepath.Join(l.AppDir, "Contents", "MacOS", MacLauncherName))
-	if err != nil || string(script) != "#!/bin/sh\nexec '"+brew+"' open\n" {
-		t.Errorf("launcher script %v %q", err, script)
+	exe, err := os.ReadFile(filepath.Join(l.AppDir, "Contents", "MacOS", MacLauncherName))
+	if err != nil || !bytes.Equal(exe, MacLauncher()) {
+		t.Errorf("launcher %v (%d bytes)", err, len(exe))
 	}
+	// The launcher runs the managed syre, named in Info.plist.
+	info, _ := os.ReadFile(filepath.Join(l.AppDir, "Contents", "Info.plist"))
+	contains(t, string(info), "<key>SyreExecutable</key>\n  <string>"+brew+"</string>")
 	if _, err := os.Stat(filepath.Join(l.BinDir, "syre")); err == nil {
 		t.Error("copied syre into Syre.app")
 	}

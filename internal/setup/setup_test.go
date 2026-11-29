@@ -140,7 +140,17 @@ func (f *fakeRegistry) SetValues(key string, vals map[string]any) error {
 	f.keys[key] = vals
 	return nil
 }
-func (f *fakeRegistry) DeleteKey(key string) error { delete(f.keys, key); return nil }
+
+// DeleteKey refuses a key that has subkeys, as RegDeleteKey does.
+func (f *fakeRegistry) DeleteKey(key string) error {
+	for k := range f.keys {
+		if strings.HasPrefix(k, key+`\`) {
+			return fmt.Errorf("delete %s: it has subkey %s", key, k)
+		}
+	}
+	delete(f.keys, key)
+	return nil
+}
 func (f *fakeRegistry) UserPath() (string, error)  { return f.path, nil }
 func (f *fakeRegistry) SetUserPath(p string) error { f.path = p; return nil }
 
@@ -168,6 +178,7 @@ func newFixture(t *testing.T, goos string) *fixture {
 	case "linux":
 		l.BinDir = filepath.Join(home, ".local", "bin")
 		l.DataHome = filepath.Join(home, ".local", "share")
+		l.ConfigHome = filepath.Join(home, ".config")
 		l.SystemdUserDir = filepath.Join(home, ".config", "systemd", "user")
 	case "darwin":
 		l.AppDir = filepath.Join(home, "Applications", "Syre.app")
@@ -300,7 +311,7 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 					"<string>"+BundleID+"</string>",
 					filepath.Join(l.AppDir, "Contents", "Resources", "Syre.icns"),
 					filepath.Join(l.AppDir, "Contents", "MacOS", MacLauncherName),
-					`exec "$(dirname "$0")/syre" open`,
+					"<string>syre</string>",
 					"lsregister -f "+l.AppDir)
 			case "windows":
 				contains(t, out,
