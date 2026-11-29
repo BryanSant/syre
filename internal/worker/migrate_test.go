@@ -85,6 +85,9 @@ func newMigrateFixture(t *testing.T) migrateFixture {
 		t.Fatal(err)
 	}
 	gitRun(t, f.checkoutB, "init", "-q")
+	// CI runners have no global git identity: tests that commit in B need this one.
+	gitRun(t, f.checkoutB, "config", "user.email", "test@example.com")
+	gitRun(t, f.checkoutB, "config", "user.name", "Test")
 	return f
 }
 
