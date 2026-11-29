@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"html"
 	"io"
 	"os"
 	"path/filepath"
@@ -495,6 +496,11 @@ type claudeRecord struct {
 	IsAPIError       bool           `json:"isApiErrorMessage"`
 	Message          jsontext.Value `json:"message"`
 	AITitle          string         `json:"aiTitle"`
+	// Origin says who wrote a user record: "human", or the CLI itself, e.g.
+	// "task-notification" when a background shell or agent finishes.
+	Origin struct {
+		Kind string `json:"kind"`
+	} `json:"origin"`
 }
 
 type claudeRecMessage struct {
@@ -533,10 +539,69 @@ func (m claudeRecMessage) blocks() []claudeRecBlock {
 	return nil
 }
 
+// claudeSystemNotification starts the preamble claude may put before a task notification.
+const claudeSystemNotification = "[SYSTEM NOTIFICATION - NOT USER INPUT]"
+
+// isClaudeTaskNotification reports whether a user record's text is a notification the
+// CLI wrote about a background job (for records written before claude marked their origin).
+func isClaudeTaskNotification(text string) bool {
+	return strings.HasPrefix(text, "<task-notification>") ||
+		strings.HasPrefix(text, claudeSystemNotification) && strings.Contains(text, "<task-notification>")
+}
+
+// claudeTaskNotices turns the <task-notification> blocks of a user record into short
+// lines for the transcript: the CLI's own summary ("Background command "…" completed
+// (exit code 0)", "Agent "…" finished") with a long quoted command shortened, or
+// "Background task <status>" when it gives none.
+func claudeTaskNotices(text string) []string {
+	var out []string
+	for {
+		_, rest, ok := strings.Cut(text, "<task-notification>")
+		if !ok {
+			return out
+		}
+		block, after, _ := strings.Cut(rest, "</task-notification>")
+		text = after
+		line := claudeTag(block, "summary")
+		if line == "" {
+			line = strings.TrimSpace("Background task " + claudeTag(block, "status"))
+		}
+		out = append(out, shortenQuoted(line, claudeNoticeQuoteMax))
+	}
+}
+
+// claudeTag is the unescaped, trimmed text of the first <name>…</name> in s.
+func claudeTag(s, name string) string {
+	_, rest, ok := strings.Cut(s, "<"+name+">")
+	if !ok {
+		return ""
+	}
+	v, _, _ := strings.Cut(rest, "</"+name+">")
+	return strings.TrimSpace(html.UnescapeString(v))
+}
+
+// shortenQuoted cuts the first "quoted" part of s to max runes, keeping what follows.
+func shortenQuoted(s string, max int) string {
+	i := strings.IndexByte(s, '"')
+	j := strings.LastIndexByte(s, '"')
+	if i < 0 || j <= i {
+		return s
+	}
+	q := []rune(s[i+1 : j])
+	if len(q) <= max {
+		return s
+	}
+	return s[:i+1] + strings.TrimSpace(string(q[:max])) + "…" + s[j:]
+}
+
 // claudePromptMax and claudeMessageMax bound a prompt's and a reply's text in an event.
 const (
 	claudePromptMax  = 4000
 	claudeMessageMax = 64 << 10
+	// claudeNoticeMax bounds a task notification's line, and claudeNoticeQuoteMax the
+	// command or description quoted in it.
+	claudeNoticeMax      = 500
+	claudeNoticeQuoteMax = 80
 )
 
 // redactCut truncates s to max and removes secrets from what is kept. It cuts a little
@@ -551,6 +616,8 @@ const claudeInterrupted = "[Request interrupted by user"
 // ClaudeEvents turns transcript lines into normalized events:
 //
 //   - a typed prompt: user_message, then status working;
+//   - a task notification the CLI writes when a background shell or agent ends: notice
+//     (its summary), then status working, since it wakes the agent;
 //   - assistant content: message (text), tool_call running (tool_use), plan (TodoWrite),
 //     usage per message id (repeated for each content block of a message; the latest
 //     per MessageID counts);
@@ -638,6 +705,12 @@ func ClaudeEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				turnEnd("cancelled", r.Timestamp)
 			case strings.HasPrefix(text, "<command-name>"), strings.HasPrefix(text, "<local-command"):
 				// A slash command handled by the CLI itself, not a prompt.
+			case r.Origin.Kind == "task-notification" || isClaudeTaskNotification(text):
+				// The CLI tells the agent a background job ended; it wakes the agent.
+				for _, n := range claudeTaskNotices(text) {
+					add(protocol.AgentChatEvent{Kind: protocol.EventNotice, MessageID: r.UUID, Text: redactCut(n, claudeNoticeMax)}, r.Timestamp)
+				}
+				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
 			default:
 				add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: r.UUID,
 					Text: redactCut(text, claudePromptMax)}, r.Timestamp)

@@ -277,3 +277,42 @@ func TestClaudeSourceInRegistry(t *testing.T) {
 		t.Fatalf("second poll kinds = %v", k)
 	}
 }
+
+// A task notification the CLI writes when a background job ends is a notice, never a
+// prompt the user typed (SYR-377VA).
+func TestClaudeEventsTaskNotification(t *testing.T) {
+	long := strings.Repeat("x", 120)
+	shell := `<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>/var/tmp/b1.output</output-file>\n<status>completed</status>\n<summary>Background command \"sleep 1 &amp;&amp; ` + long + ` &gt; /dev/null\" completed (exit code 0)</summary>\n</task-notification>`
+	agent := `<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent \"Survey code\" finished</summary>\n<result>long report</result>\n</task-notification>`
+	bare := `<task-notification>\n<task-id>c1</task-id>\n<status>failed</status>\n</task-notification>`
+	lines := strings.Join([]string{
+		// Marked by its origin.
+		`{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"` + shell + `"},"uuid":"u1","timestamp":"2026-11-20T10:00:00Z"}`,
+		// The preamble some versions put first, with two notifications in one record.
+		`{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.\n` + agent + `\n` + bare + `"},"uuid":"u2","timestamp":"2026-11-20T10:00:01Z"}`,
+		// An older record with no origin.
+		`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"` + agent + `"}]},"uuid":"u3","timestamp":"2026-11-20T10:00:02Z"}`,
+	}, "\n") + "\n"
+	evs := ClaudeEvents("sid", []byte(lines))
+	var notices []string
+	for _, ev := range evs {
+		switch ev.Kind {
+		case protocol.EventUserMessage:
+			t.Fatalf("a task notification became a user message: %q", ev.Text)
+		case protocol.EventNotice:
+			notices = append(notices, ev.Text)
+		}
+	}
+	want := []string{
+		`Background command "sleep 1 && ` + long[:69] + `…" completed (exit code 0)`,
+		`Agent "Survey code" finished`,
+		`Background task failed`,
+		`Agent "Survey code" finished`,
+	}
+	if strings.Join(notices, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("notices:\n got %q\nwant %q", notices, want)
+	}
+	if k := kinds(evs); k[protocol.EventStatus] != 1 {
+		t.Fatalf("want one status:working for the woken agent, got %v", k)
+	}
+}
