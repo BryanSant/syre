@@ -252,6 +252,20 @@ func (t *table) topShells(root *Proc) []*Proc {
 				continue
 			}
 			seen[c.PID] = true
+			if IsShell(c.Name) && t.agentPlumbing(c) {
+				// Its own shells (grok's supervisor runs a watcher subshell) are plumbing
+				// too; the agent host's process under it is searched.
+				for _, gc := range t.children(c.PID) {
+					if IsShell(gc.Name) {
+						seen[gc.PID] = true
+						for _, d := range t.subtree(gc) {
+							seen[d.PID] = true
+						}
+					}
+				}
+				queue = append(queue, c)
+				continue
+			}
 			if IsShell(c.Name) {
 				out = append(out, c)
 				for _, d := range t.subtree(c) {
@@ -281,6 +295,19 @@ func (t *table) topShells(root *Proc) []*Proc {
 		}
 	}
 	return out
+}
+
+// agentPlumbing reports a shell an agent runs as its own machinery, not a command: grok
+// 2.0 starts its agent host under a /bin/sh -c supervisor script ($0
+// "grok-agent-host-supervisor"). Its tree is looked through, not counted: the agent
+// host's own shells under it are the commands.
+func (t *table) agentPlumbing(p *Proc) bool {
+	for _, a := range t.src.Argv(p.PID) {
+		if a == "grok-agent-host-supervisor" {
+			return true
+		}
+	}
+	return false
 }
 
 // busy reports whether the shell runs a command: a live non-shell process under it, or

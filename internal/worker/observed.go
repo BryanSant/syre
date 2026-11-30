@@ -547,7 +547,7 @@ func codexHomes(accounts *chat.AccountRegistry) []observe.CodexDir {
 			dir = filepath.Join(home, dir[2:])
 		}
 		dir = filepath.Clean(dir)
-		if seen[dir] || !dirExists(filepath.Join(dir, "sessions")) {
+		if seen[dir] || !dirExists(filepath.Join(dir, "sessions")) && !dirExists(filepath.Join(dir, "agent-host", "sessions")) {
 			return
 		}
 		seen[dir] = true

@@ -426,6 +426,16 @@ type cursorMessage struct {
 	ProviderOptions jsontext.Value `json:"providerOptions"`
 }
 
+// cursorBlobTable is where a store keeps its content-addressed blobs: cursor-agent's
+// store.db in blobs(id, data); grok 2.0's agent host (a Cursor agent host) in
+// cursorDiskKV(key, value) under "agentKv:blob:<id>".
+type cursorBlobTable struct{ table, idCol, dataCol, prefix string }
+
+var (
+	cursorStoreBlobs = cursorBlobTable{table: "blobs", idCol: "id", dataCol: "data"}
+	grokHostBlobs    = cursorBlobTable{table: "cursorDiskKV", idCol: "key", dataCol: "value", prefix: "agentKv:blob:"}
+)
+
 func readCursorStore(ctx context.Context, path string, offset, limit int) (cursorConversation, error) {
 	var conv cursorConversation
 	db, err := openReadOnlySQLite(path)
@@ -453,12 +463,21 @@ func readCursorStore(ctx context.Context, path string, offset, limit int) (curso
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		return conv, err
 	}
+	conv, err = readCursorBlobs(ctx, db, cursorStoreBlobs, meta.Root, offset, limit)
 	conv.title = meta.Name
-	if meta.Root == "" {
+	return conv, err
+}
+
+// readCursorBlobs reads a conversation from its root blob: the message blob ids in order
+// (cursorRootMessageIDs), then the messages from offset, at most limit of them.
+func readCursorBlobs(ctx context.Context, db *sql.DB, t cursorBlobTable, rootID string, offset, limit int) (cursorConversation, error) {
+	var conv cursorConversation
+	if rootID == "" {
 		return conv, nil
 	}
 	var root []byte
-	if err := db.QueryRowContext(ctx, `SELECT data FROM blobs WHERE id = ?`, meta.Root).Scan(&root); err != nil {
+	q := `SELECT ` + t.dataCol + ` FROM ` + t.table + ` WHERE ` + t.idCol + ` = ?`
+	if err := db.QueryRowContext(ctx, q, t.prefix+rootID).Scan(&root); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return conv, nil
 		}
@@ -476,9 +495,9 @@ func readCursorStore(ctx context.Context, path string, offset, limit int) (curso
 		part := conv.ids[i:min(len(conv.ids), i+chunk)]
 		args := make([]any, len(part))
 		for j, id := range part {
-			args[j] = id
+			args[j] = t.prefix + id
 		}
-		rows, err := db.QueryContext(ctx, `SELECT id, data FROM blobs WHERE id IN (?`+strings.Repeat(",?", len(part)-1)+`)`, args...)
+		rows, err := db.QueryContext(ctx, `SELECT `+t.idCol+`, `+t.dataCol+` FROM `+t.table+` WHERE `+t.idCol+` IN (?`+strings.Repeat(",?", len(part)-1)+`)`, args...)
 		if err != nil {
 			return conv, err
 		}
@@ -486,7 +505,7 @@ func readCursorStore(ctx context.Context, path string, offset, limit int) (curso
 			var id string
 			var data []byte
 			if rows.Scan(&id, &data) == nil {
-				blobs[id] = data
+				blobs[strings.TrimPrefix(id, t.prefix)] = data
 			}
 		}
 		rows.Close()

@@ -22,6 +22,9 @@ func TestPassiveAgentNames(t *testing.T) {
 		{"copilot", argv(), "copilot"},
 		{"cursor-agent", argv(), "cursor"},
 		{"grok", argv(), "grok"},
+		// grok 2.0 on macOS: named after the binary its symlink points to.
+		{"agent-host-2.0.5", argv("grok", "-m", "grok-4.6"), "grok"},
+		{"agent-host-2.0.5", argv("/opt/other/agent-host"), ""},
 		// cursor-agent's launcher: exec -a "$0" node index.js
 		{"node", argv("/home/u/.local/bin/cursor-agent", "--use-system-ca", "/home/u/.local/share/cursor-agent/versions/2026.11.22/index.js"), "cursor"},
 		{"node", argv("node", "/usr/lib/node_modules/@github/copilot/index.js"), "copilot"},

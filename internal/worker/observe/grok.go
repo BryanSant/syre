@@ -52,6 +52,11 @@ type GrokSource struct {
 	meta    map[string]grokMeta
 	replays map[string]*grokReplay
 	finder  *procFinder
+	// hostAlive and hostTitles are alive and the title last reported, for grok 2.0
+	// sessions (grok_host.go).
+	hostAlive  map[string]string
+	hostTitles map[string]string
+	hostJobs   map[string]map[string]bool // per session: its sub-agents → ended
 }
 
 type grokListing struct {
@@ -95,8 +100,9 @@ func (g *GrokSource) Discover(_ context.Context, since time.Time) ([]Session, er
 		return nil, nil
 	}
 	g.mu.Lock()
-	prevAlive := g.alive
+	prevAlive, prevHost := g.alive, g.hostAlive
 	g.mu.Unlock()
+	nowHost := map[string]string{}
 	finder := g.procFinder()
 	procs := finder.running()
 	nowAlive := map[string]string{}
@@ -135,9 +141,10 @@ func (g *GrokSource) Discover(_ context.Context, since time.Time) ([]Session, er
 			}
 			out = append(out, s)
 		}
+		out = append(out, g.discoverHost(d, since, finder, procs, prevHost, nowHost)...)
 	}
 	g.mu.Lock()
-	g.alive = nowAlive
+	g.alive, g.hostAlive = nowAlive, nowHost
 	g.mu.Unlock()
 	return out, nil
 }
@@ -223,7 +230,7 @@ func (g *GrokSource) procFinder() *procFinder {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.finder == nil {
-		g.finder = &procFinder{procs: g.Procs, cwd: g.Cwd, openFiles: g.OpenFiles, ttl: g.ProcTTL, isAgent: isGrokName,
+		g.finder = &procFinder{procs: g.Procs, cwd: g.Cwd, openFiles: g.OpenFiles, ttl: g.ProcTTL, isAgent: isGrokName, isAgentArgv: isGrokProc,
 			isServer: func(argv []string) bool {
 				// Syre's grok chats: grok agent [flags] stdio.
 				for i, a := range argv {
@@ -240,6 +247,22 @@ func (g *GrokSource) procFinder() *procFinder {
 // isGrokName reports a grok executable.
 func isGrokName(name string) bool {
 	return strings.TrimSuffix(strings.ToLower(filepath.Base(name)), ".exe") == "grok"
+}
+
+// isGrokProc reports a grok process. grok is a symlink to the binary it downloaded
+// (~/.grok/downloads/agent-host-2.0.5-macos-aarch64, grok-macos-aarch64), and macOS names
+// a process after the file it runs ("agent-host-2.0.5", truncated): such a process is
+// grok when it was started as grok (argv[0]).
+func isGrokProc(name string, argv func() []string) bool {
+	if isGrokName(name) {
+		return true
+	}
+	n := strings.ToLower(filepath.Base(name))
+	if !strings.HasPrefix(n, "agent-host") && !strings.HasPrefix(n, "grok") {
+		return false
+	}
+	a := argv()
+	return len(a) > 0 && isGrokName(a[0])
 }
 
 // metaOf reads a session's summary.json (again when it changed): cwd, title, model.
@@ -288,7 +311,10 @@ func (g *GrokSource) metaOf(dir string) grokMeta {
 }
 
 // Read implements Source.
-func (g *GrokSource) Read(_ context.Context, s Session, offset int64) ([]protocol.AgentChatEvent, int64, error) {
+func (g *GrokSource) Read(ctx context.Context, s Session, offset int64) ([]protocol.AgentChatEvent, int64, error) {
+	if isGrokHostSession(s) {
+		return g.readHost(ctx, s, offset)
+	}
 	chunk, next, err := readRecords(s.Path, offset, claudeReadMax)
 	if err != nil {
 		return nil, next, err

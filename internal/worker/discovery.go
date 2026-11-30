@@ -357,7 +357,9 @@ func passiveAgent(name string, argv func() []string) string {
 		return agent
 	}
 	rt := strings.TrimSuffix(strings.ToLower(base), ".exe")
-	if versionName(rt) {
+	if versionName(rt) || strings.HasPrefix(rt, "agent-host") || strings.HasPrefix(rt, "grok-") {
+		// (grok links to the binary it downloaded: ~/.grok/downloads/agent-host-2.0.5-macos-aarch64,
+		// grok-macos-aarch64; macOS names the process after it.)
 		// A versioned executable behind a symlink (~/.local/bin/claude →
 		// ~/.local/share/claude/versions/2.1.332): the OS names the process by the file,
 		// argv[0] by the command the user typed.

@@ -48,7 +48,9 @@ func (c *CodexSource) WatchDirs() []WatchDir {
 // ExpireProcs implements ProcExpirer.
 func (c *CodexSource) ExpireProcs() { c.procFinder().expire() }
 
-// WatchDirs implements Watched: sessions/<cwd>/<id>/updates.jsonl.
+// WatchDirs implements Watched: sessions/<cwd>/<id>/updates.jsonl (grok 1.x); for grok
+// 2.0 agent-host/sessions/<id>/ (meta.json, session.sqlite and its WAL) and
+// agent-host/session-leases/<id>.lock (taken while a grok runs the session).
 func (g *GrokSource) WatchDirs() []WatchDir {
 	if g.Dirs == nil {
 		return nil
@@ -56,7 +58,10 @@ func (g *GrokSource) WatchDirs() []WatchDir {
 	var out []WatchDir
 	for _, d := range g.Dirs() {
 		if d.Dir != "" {
-			out = append(out, WatchDir{Path: filepath.Join(d.Dir, "sessions"), Depth: 2})
+			host := grokHostDir(d.Dir)
+			out = append(out, WatchDir{Path: filepath.Join(d.Dir, "sessions"), Depth: 2},
+				WatchDir{Path: filepath.Join(host, "sessions"), Depth: 1},
+				WatchDir{Path: filepath.Join(host, "session-leases"), Files: true})
 		}
 	}
 	return out

@@ -403,3 +403,21 @@ func TestTrackerRereadsArgvCaughtBeforeExec(t *testing.T) {
 		t.Fatalf("settled command changed: %v", ch)
 	}
 }
+
+// grok 2.0 runs its agent host under a /bin/sh supervisor script: not a shell of the
+// session's, but the agent host's own shells under it are.
+func TestTrackerLooksThroughGrokSupervisor(t *testing.T) {
+	src := newFake()
+	src.add(200, 1, 200, "agent-host-2.0.5", 0, "grok", "-m", "grok-4.6")
+	src.add(201, 200, 200, "bash", 1, "/bin/sh", "-c", "\nsocket=$1\n...", "grok-agent-host-supervisor", "/h/.grok/agent-host/daemon-200.sock")
+	src.add(202, 201, 200, "node", 2, "/h/.grok/runtime/x/node/bin/node", "agent-host.js")
+	src.add(203, 201, 203, "sh", 2, "/bin/sh", "-c", "\ncommand -p cat || exit\ncommand -p sleep \"$stop_bound\" || exit\n") // its watcher
+	src.add(204, 203, 203, "cat", 2)
+	src.add(210, 202, 200, "zsh", 10, "/bin/zsh", "-c", "sleep 20; cat a.txt")
+	src.add(211, 210, 200, "sleep", 11)
+	tr, _, _, _ := newTracker(src)
+	got := tr.Tick(map[string]int{"obs:g": 200})["obs:g"]
+	if got.Count != 1 || !slices.Equal(pids(got.List), []int{210}) {
+		t.Fatalf("shells = %+v, want only the agent host's zsh", got.List)
+	}
+}
