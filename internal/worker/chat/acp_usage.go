@@ -60,7 +60,8 @@ func (e *acpEngine) withUsage(ctx context.Context, acct Account, key string, res
 	ent.mu.Lock()
 	defer ent.mu.Unlock()
 	now := time.Now()
-	if ent.at.IsZero() || now.Sub(ent.at) >= acpUsageTTL {
+	// Between polls (a login and model check, SYR-1KR5E) the last reading is used.
+	if UsageWanted(ctx) && (ent.at.IsZero() || now.Sub(ent.at) >= acpUsageTTL) {
 		prune := pruneNewProbeDirs(acct)
 		u := e.ad.usage(ctx, acct)
 		prune()
@@ -186,6 +187,8 @@ func (c *usageClient) do(ctx context.Context, key, method, u, body string, heade
 				wait = time.Minute
 			}
 		}
+		// Machines told the same wait don't all come back in the same second.
+		wait += randBetween(0, wait/4)
 		c.mu.Lock()
 		c.backoff[key] = now.Add(wait)
 		c.mu.Unlock()

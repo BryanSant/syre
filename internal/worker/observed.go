@@ -40,6 +40,9 @@ type observedSessions struct {
 	managed *observe.ManagedSet
 	emit    func(protocol.ExternalSessionPayload)
 	now     func() time.Time
+	// onUsage and onActive are observedConfig.OnUsage and OnActive.
+	onUsage  func(accountID string, usage []protocol.AgentRateLimit)
+	onActive func(accountID string)
 
 	sources []observe.Source
 	// claudeDirs lists claude's config dirs (sourcedAgents: claude has a source when any
@@ -102,10 +105,17 @@ type observedConfig struct {
 	// Grace overrides observe.DefaultGrace (tests).
 	Grace time.Duration
 	Now   func() time.Time
+	// OnUsage receives the subscription windows a session's records report (codex's
+	// token_count, claude's limit hits), by account id; OnActive is told an account's
+	// agent is at work in a session whose records just reported none (SYR-GXZ68,
+	// SYR-3GQ0B, SYR-MTW39). Both are called without locks held; nil: ignored.
+	OnUsage  func(accountID string, usage []protocol.AgentRateLimit)
+	OnActive func(accountID string)
 }
 
 func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionPayload)) *observedSessions {
-	o := &observedSessions{managed: &observe.ManagedSet{}, emit: emit, now: cfg.Now, st: map[string]*observedState{}}
+	o := &observedSessions{managed: &observe.ManagedSet{}, emit: emit, now: cfg.Now, st: map[string]*observedState{},
+		onUsage: cfg.OnUsage, onActive: cfg.OnActive}
 	if o.now == nil {
 		o.now = time.Now
 	}
@@ -275,6 +285,7 @@ func (o *observedSessions) handle(u observe.Update) {
 	}
 	p := &st.p
 	p.ChangedFiles = nil
+	var usage []protocol.AgentRateLimit
 	if s.Cwd != "" && s.Cwd != p.Cwd {
 		p.Cwd = s.Cwd
 		p.Branch = quickGitBranch(context.Background(), s.Cwd)
@@ -290,6 +301,10 @@ func (o *observedSessions) handle(u observe.Update) {
 			p.Model = ev.Model
 		}
 		switch ev.Kind {
+		case protocol.EventRateLimit:
+			if ev.RateLimit != nil {
+				usage = append(usage, *ev.RateLimit)
+			}
 		case protocol.EventStatus:
 			st.recStatus, st.recWaiting = ev.Status, ev.Text
 		case protocol.EventTitle:
@@ -359,9 +374,17 @@ func (o *observedSessions) handle(u observe.Update) {
 	// A session first seen already finished is history: nothing to show.
 	quiet := !st.emitted && done
 	st.emitted = true
+	account := p.Account
+	active := !done && now.Sub(st.lastWrite) < observedStaleWorking
 	o.mu.Unlock()
 	if !quiet {
 		o.emit(out)
+	}
+	switch {
+	case len(usage) > 0 && o.onUsage != nil:
+		o.onUsage(account, usage)
+	case active && o.onActive != nil:
+		o.onActive(account)
 	}
 }
 

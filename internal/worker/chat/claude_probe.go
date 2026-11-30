@@ -111,7 +111,7 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 	// A long-lived token cannot read /api/oauth/usage or get_usage (SYR-SC0PQ): its windows
 	// come from chats and from RefreshUsage.
 	tokenMode := auth.Method == "setup_token"
-	init, usage, initErr := e.probeInit(ctx, acct, auth.State == protocol.AuthOK && !tokenMode && e.usageDue(acct.ID))
+	init, usage, initErr := e.probeInit(ctx, acct, auth.State == protocol.AuthOK && !tokenMode && UsageWanted(ctx) && e.usageDue(acct.ID))
 	if initErr == nil && len(init.Models) > 0 {
 		out.Models, out.DefaultModel = claudeModels(init.Models)
 		out.ModelsSource = "discovered"
@@ -358,7 +358,8 @@ func (e *claudeEngine) usageDue(acctID string) bool {
 // A setup-token account never fetches: neither source works for it, so its windows are
 // only what its chats and RefreshUsage probes reported, with no error note.
 func (e *claudeEngine) usage(ctx context.Context, acct Account, fromCLI jsontext.Value, tokenMode bool) ([]protocol.AgentRateLimit, string) {
-	if !tokenMode && !e.usageDisabled() && e.usageDue(acct.ID) {
+	// Between polls (a login and model check, SYR-1KR5E) the cached numbers are used.
+	if !tokenMode && !e.usageDisabled() && UsageWanted(ctx) && e.usageDue(acct.ID) {
 		var limits []protocol.AgentRateLimit
 		note := ""
 		var err error
@@ -656,6 +657,14 @@ type claudeUsageBlock struct {
 }
 
 func (b *claudeUsageBlock) Error() string { return b.reason }
+
+// UsageBlockedUntil implements UsageBlocker: the usage endpoint asked this account to
+// wait (a 429's Retry-After, or a token that may not read usage) until then.
+func (e *claudeEngine) UsageBlockedUntil(accountID string) time.Time {
+	e.usageMu.Lock()
+	defer e.usageMu.Unlock()
+	return e.usageCache[accountID].blockedUntil
+}
 
 // claudeRetryAfter reads a Retry-After header (seconds or an HTTP date); 30 minutes
 // when absent or unreadable, at most a day.

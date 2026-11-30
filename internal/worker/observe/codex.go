@@ -347,6 +347,8 @@ type codexPayload struct {
 	Arguments  string         `json:"arguments"`
 	Output     jsontext.Value `json:"output"`
 	ResponseID string         `json:"response_id"`
+	// RateLimits is a token_count event's usage snapshot (SYR-GXZ68).
+	RateLimits jsontext.Value `json:"rate_limits"`
 	Usage      *struct {
 		InputTokens       int64 `json:"input_tokens"`
 		CachedInputTokens int64 `json:"cached_input_tokens"`
@@ -507,6 +509,7 @@ func codexOutputExitCode(s string) (int, bool) {
 //   - the model's tool calls: tool_call running, completed with their output (the
 //     cell polls of a long command, "wait", are not calls of their own);
 //   - token usage per response: usage;
+//   - the account's subscription windows (token_count rate_limits): rate_limit;
 //   - commands still running when their call returns, and sub-agents: job
 //     (codex_jobs.go).
 //
@@ -578,6 +581,14 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 				turnEnd("end_turn", at)
 			case "turn_aborted":
 				turnEnd("cancelled", at)
+			case "token_count":
+				// The account's subscription windows as of this response: the same
+				// numbers a managed chat's rateLimits notification carries.
+				for _, rl := range chat.CodexRolloutLimits(p.RateLimits) {
+					obs := at.UTC()
+					rl.ObservedAt = &obs
+					add(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, RateLimit: &rl}, at)
+				}
 			case "item_completed":
 				var it codexRecItem
 				if json.Unmarshal(p.Item, &it) != nil {

@@ -112,9 +112,11 @@ func TestUsageClientBacksOffAndCaps(t *testing.T) {
 	if _, err := c.Get(t.Context(), "acct-b", srv.URL+"/u", nil); err != nil {
 		t.Fatalf("other account: %v", err)
 	}
-	now = now.Add(121 * time.Second)
+	// The wait is Retry-After plus up to a quarter more, so machines told the same
+	// wait don't all come back together.
+	now = now.Add(151 * time.Second)
 	if _, err := c.Get(t.Context(), "acct-a", srv.URL+"/u", nil); err != nil {
-		t.Fatalf("after Retry-After: %v", err)
+		t.Fatalf("after Retry-After and its jitter: %v", err)
 	}
 }
 

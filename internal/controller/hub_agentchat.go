@@ -410,6 +410,7 @@ func (h *Hub) onAgentCapabilities(ctx context.Context, wc *workerConn, env proto
 		}
 	}
 	h.syncUsageDirectives(ctx, rep.Accounts)
+	h.shareUsage(ctx, wc.id, rep.Accounts)
 	// The prepaid balance comes from xAI over the network: read it off this path.
 	go func() {
 		if h.refreshXAIBalances(h.ctx, wc.id, rep.Accounts) {

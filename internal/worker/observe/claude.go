@@ -532,6 +532,7 @@ type claudeRecord struct {
 	IsSidechain      bool           `json:"isSidechain"`
 	IsCompactSummary bool           `json:"isCompactSummary"`
 	IsAPIError       bool           `json:"isApiErrorMessage"`
+	Error            string         `json:"error"` // an API error's kind: "rate_limit" for a usage limit hit
 	Message          jsontext.Value `json:"message"`
 	AITitle          string         `json:"aiTitle"`
 	// ToolUseResult is the CLI's structured result of a tool call (a user record with
@@ -927,6 +928,13 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 				continue
 			}
 			if r.IsAPIError {
+				if r.Error == "rate_limit" {
+					// A usage limit was hit: the text says which and when it resets
+					// (SYR-3GQ0B).
+					if rl, ok := claudeLimitHit(m, r.Timestamp); ok {
+						add(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, RateLimit: &rl}, r.Timestamp)
+					}
+				}
 				turnEnd("error", r.Timestamp)
 				continue
 			}
@@ -985,4 +993,22 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 		}
 	}
 	return out
+}
+
+// claudeLimitHit reads a rate_limit API error entry's text into an exhausted window,
+// observed at the entry's time.
+func claudeLimitHit(m claudeRecMessage, at time.Time) (protocol.AgentRateLimit, bool) {
+	var text []string
+	for _, b := range m.blocks() {
+		if b.Type == "text" {
+			text = append(text, b.Text)
+		}
+	}
+	rl, ok := chat.ClaudeLimitHit(strings.Join(text, " "), at)
+	if !ok {
+		return rl, false
+	}
+	obs := at.UTC()
+	rl.ObservedAt = &obs
+	return rl, true
 }

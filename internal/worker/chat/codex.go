@@ -366,6 +366,51 @@ func codexLimits(s *codexRateSnapshot) []protocol.AgentRateLimit {
 	return out
 }
 
+// codexRolloutRates is a rollout's token_count rate_limits: the snapshot the app-server
+// sends as account/rateLimits/updated, with snake_case names and the window length in
+// window_minutes (SYR-GXZ68).
+type codexRolloutRates struct {
+	LimitID   string `json:"limit_id"`
+	LimitName string `json:"limit_name"`
+	Primary   *struct {
+		UsedPercent   float64 `json:"used_percent"`
+		WindowMinutes *int64  `json:"window_minutes"`
+		ResetsAt      *int64  `json:"resets_at"`
+	} `json:"primary"`
+	Secondary *struct {
+		UsedPercent   float64 `json:"used_percent"`
+		WindowMinutes *int64  `json:"window_minutes"`
+		ResetsAt      *int64  `json:"resets_at"`
+	} `json:"secondary"`
+	PlanType             string  `json:"plan_type"`
+	RateLimitReachedType *string `json:"rate_limit_reached_type"`
+}
+
+// CodexRolloutLimits converts the rate_limits of a codex rollout's token_count record
+// into windows, named as the app-server's are: the default limit's as they are, another
+// limit's suffixed with its name ("five_hour_<name>"). nil when it holds none.
+func CodexRolloutLimits(raw []byte) []protocol.AgentRateLimit {
+	var r codexRolloutRates
+	if len(raw) == 0 || unmarshal(raw, &r) != nil {
+		return nil
+	}
+	snap := &codexRateSnapshot{LimitID: r.LimitID, PlanType: r.PlanType, RateLimitReachedType: r.RateLimitReachedType}
+	if w := r.Primary; w != nil {
+		snap.Primary = &codexRateWindow{UsedPercent: w.UsedPercent, WindowDurationMins: w.WindowMinutes, ResetsAt: w.ResetsAt}
+	}
+	if w := r.Secondary; w != nil {
+		snap.Secondary = &codexRateWindow{UsedPercent: w.UsedPercent, WindowDurationMins: w.WindowMinutes, ResetsAt: w.ResetsAt}
+	}
+	out := codexLimits(snap)
+	if r.LimitID != "" && r.LimitID != "codex" {
+		slug := codexLimitSlug(cmpOrStr(strings.TrimSpace(r.LimitName), r.LimitID))
+		for i := range out {
+			out[i].Window += "_" + slug
+		}
+	}
+	return out
+}
+
 // --- Probe --------------------------------------------------------------------------------
 
 func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAccount {
@@ -446,6 +491,9 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 	if out.Auth.State != protocol.AuthOK {
 		out.UsageNote = "Sign in to see usage."
 		return out
+	}
+	if !UsageWanted(ctx) {
+		return out // a login and model check between usage polls (SYR-1KR5E)
 	}
 	raw, err := conn.call(cctx, "account/rateLimits/read", nil)
 	if err != nil {

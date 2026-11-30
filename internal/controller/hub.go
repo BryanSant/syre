@@ -122,6 +122,8 @@ type Hub struct {
 	people peopleNames
 	// spend caches API-key accounts' cost (account_spend.go).
 	spend spendCache
+	// usageShare tracks usage readings passed between machines (usage_share.go).
+	usageShare usageShares
 	// xai holds Grok accounts' prepaid balances and secretBox seals their management keys
 	// (xai_balance.go); xaiBase and xaiHTTP are test seams.
 	xai       xaiBalances

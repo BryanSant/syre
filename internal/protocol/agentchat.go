@@ -32,6 +32,9 @@ const (
 	MsgAgentCapabilities = "agent.capabilities"
 	// MsgAgentCapabilitiesRefresh (hub->worker) asks for a fresh probe (optionally one account).
 	MsgAgentCapabilitiesRefresh = "agent.capabilities.refresh"
+	// MsgAgentUsageShared (hub->worker) passes on usage another machine read for the
+	// same subscription (AgentUsageShared, SYR-SJ418).
+	MsgAgentUsageShared = "agent.usage.shared"
 )
 
 // AgentChatOpen opens (or re-attaches to) an engine session for ChatID.
@@ -538,6 +541,16 @@ type AgentRelogin struct {
 // --- Capabilities ---------------------------------------------------------------------
 
 // AgentCapabilitiesReport lists every agent account on a worker.
+// AgentUsageShared is usage one machine read for a subscription, passed by the hub to
+// every other machine signed in to the same one: they take it as a rider (no poll of
+// their own needed) and show the same numbers. AccountID is the receiving machine's id
+// for the account.
+type AgentUsageShared struct {
+	AccountID  string           `json:"account_id"`
+	Usage      []AgentRateLimit `json:"usage"`
+	FromWorker string           `json:"from_worker,omitempty"`
+}
+
 type AgentCapabilitiesReport struct {
 	Accounts []AgentAccount `json:"accounts"`
 }

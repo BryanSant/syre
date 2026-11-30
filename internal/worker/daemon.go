@@ -136,6 +136,7 @@ type Daemon struct {
 	login      *login.Engine
 	capRefresh chan struct{} // re-probe and send capabilities
 	capPush    chan struct{} // send cached capabilities (chat usage changed)
+	usageWake  chan struct{} // an account's usage poll moved: re-arm the usage timer
 
 	// CapabilitiesInterval overrides DefaultCapabilitiesInterval (tests).
 	CapabilitiesInterval time.Duration
@@ -313,6 +314,8 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			ProbedAt:    func(agent string, t time.Time) bool { return d.caps != nil && d.caps.ProbedAt(agent, t) },
 			OffsetsPath: filepath.Join(d.stateDir(), "observed-offsets.json"),
 			Logger:      logger,
+			OnUsage:     d.onObservedUsage,
+			OnActive:    d.onObservedActive,
 		}, d.discovery.emitIfChanged)
 		d.discovery.sendObserved = func(p protocol.ObservedEvents) { d.sendJSON(protocol.MsgObservedEvents, p) }
 	}
