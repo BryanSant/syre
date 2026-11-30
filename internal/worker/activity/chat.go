@@ -78,9 +78,12 @@ type Chat struct {
 	subs      []*subagent       // running sub-agents, in start order
 	elicitSub map[string]string // elicitation id → sub-agent id
 	suspended bool
-	samples   []rateSample
-	tps       float64
-	seen      bool
+	// jobs are the background shells the agent reported (EventJob), in start order;
+	// finished ones stay jobLinger with their result.
+	jobs    []protocol.BackgroundJob
+	samples []rateSample
+	tps     float64
+	seen    bool
 }
 
 // NewChat returns a deriver for chatID.
@@ -98,6 +101,10 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.onSubagentEvent(ev.Subagent, now)
 		return c.state != "" && c.subsSig() != beforeSubs
 	}
+	if ev.Kind == protocol.EventJob {
+		return c.onJob(ev.Job, now) && c.state != ""
+	}
+	c.pruneJobs(now)
 	if ev.ParentToolCallID != "" && c.onSubagent(ev, now) {
 		subsChanged := c.subsSig() != beforeSubs
 		if c.view() != before {
@@ -607,6 +614,11 @@ func (c *Chat) Activity(now time.Time) protocol.SessionActivity {
 		Since:        c.since.UTC(),
 		At:           now.UTC(),
 	}
+	if len(c.jobs) > 0 {
+		// The reported jobs as they are: the publisher matches them with the process
+		// tree's shells (activity.MergeJobs).
+		a.Jobs = append([]protocol.BackgroundJob(nil), c.jobs...)
+	}
 	for _, s := range c.subs {
 		if len(a.Subagents) == protocol.MaxSubagents {
 			break
@@ -633,4 +645,56 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
+}
+
+// jobLinger is how long a finished background job stays reported with its result.
+const jobLinger = 15 * time.Second
+
+// onJob folds one step of a background job in (SYR-5N1G2); it reports a change.
+func (c *Chat) onJob(e *protocol.AgentJob, now time.Time) bool {
+	if e == nil {
+		return false
+	}
+	c.pruneJobs(now)
+	i := -1
+	for k, j := range c.jobs {
+		if e.ToolCallID != "" && j.ToolCallID == e.ToolCallID || e.TaskID != "" && j.AgentTaskID == e.TaskID {
+			i = k
+			break
+		}
+	}
+	if i < 0 {
+		if e.Kind == "" || len(c.jobs) >= protocol.MaxJobs {
+			return false // a step of a job whose start we never saw
+		}
+		id := firstNonEmpty(e.ToolCallID, e.TaskID)
+		c.jobs = append(c.jobs, protocol.BackgroundJob{ID: id, Kind: e.Kind, Title: e.Title, Command: e.Command,
+			AgentType: e.AgentType, Background: e.Background, State: protocol.JobRunning, StartedAt: now.UTC(),
+			Since: now.UTC(), ToolCallID: e.ToolCallID, AgentTaskID: e.TaskID})
+		i = len(c.jobs) - 1
+	}
+	j := &c.jobs[i]
+	if e.TaskID != "" {
+		j.AgentTaskID = e.TaskID
+	}
+	switch e.Status {
+	case protocol.JobDone, protocol.JobFailed, protocol.JobKilled:
+		j.State, j.Since, j.EndedAt = e.Status, now.UTC(), now.UTC()
+		if e.ExitCode != nil {
+			n := *e.ExitCode
+			j.ExitCode = &n
+		}
+	}
+	return true
+}
+
+// pruneJobs drops finished jobs that lingered.
+func (c *Chat) pruneJobs(now time.Time) {
+	keep := c.jobs[:0]
+	for _, j := range c.jobs {
+		if !j.Finished() || now.Sub(j.EndedAt) < jobLinger {
+			keep = append(keep, j)
+		}
+	}
+	c.jobs = keep
 }

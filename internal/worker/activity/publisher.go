@@ -52,7 +52,10 @@ type Publisher struct {
 }
 
 type pubEntry struct {
-	shells    Shells                   // latest shells from the process poller
+	shells Shells // latest shells from the process poller
+	// reported are the jobs the session's own activity reported (before merging with
+	// the shells), kept so a shells-only update merges them again.
+	reported  []protocol.BackgroundJob
 	sent      protocol.SessionActivity // last published
 	sentAt    time.Time
 	hasSent   bool
@@ -106,10 +109,10 @@ type Shells struct {
 	List        []protocol.ShellInfo
 }
 
-func (s Shells) apply(a *protocol.SessionActivity) {
+func (s Shells) apply(a *protocol.SessionActivity, reported []protocol.BackgroundJob) {
 	a.Shells, a.ShellsBusy, a.ShellList = s.Count, s.Busy, s.List
-	// The same shells and sub-agents as one job list (the dock reads it).
-	a.Jobs = MergeJobs(nil, a.ShellList, a.Subagents)
+	// The reported jobs, shells and sub-agents as one job list (the dock reads it).
+	a.Jobs = MergeJobs(reported, a.ShellList, a.Subagents)
 	if len(a.Jobs) == 0 {
 		a.Jobs = nil
 	}
@@ -164,6 +167,7 @@ func (p *Publisher) Update(a protocol.SessionActivity) {
 		e = &pubEntry{}
 		p.entries[key] = e
 	}
+	e.reported = a.Jobs // as the session reported them, before merging
 	out, ok := p.updateLocked(key, e, a, now)
 	p.mu.Unlock()
 	if ok {
@@ -174,7 +178,7 @@ func (p *Publisher) Update(a protocol.SessionActivity) {
 // updateLocked records a as e's latest activity; it returns the activity to send now,
 // if any (sent by the caller after unlocking).
 func (p *Publisher) updateLocked(key string, e *pubEntry, a protocol.SessionActivity, now time.Time) (protocol.SessionActivity, bool) {
-	e.shells.apply(&a)
+	e.shells.apply(&a, e.reported)
 	if e.hasSent && sameView(a, e.sent) && a.SameDetail(e.sent) && a.TokensPerSec == e.sent.TokensPerSec {
 		// Back to (or still at) what the hub shows: nothing to publish.
 		e.pending = nil

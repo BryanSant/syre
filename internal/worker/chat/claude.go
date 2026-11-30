@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -276,7 +277,10 @@ type claudeSession struct {
 	pending        map[string]*claudePending
 	// agentTasks maps claude's task ids of running sub-agents to their Task tool_use id
 	// (task events; background sub-agents outlive the turn).
-	agentTasks     map[string]string
+	agentTasks map[string]string
+	// shellTasks maps claude's task ids of running background shells to their Bash
+	// tool_use id (SYR-5N1G2).
+	shellTasks     map[string]string
 	lastActivity   time.Time
 	watchdogFired  bool
 	lastRejected   *protocol.AgentRateLimit
@@ -1169,10 +1173,11 @@ func (s *claudeSession) handleSystem(l *claudeLine) {
 	}
 }
 
-// handleTaskEvent maps claude's own task events for sub-agents (task_type local_agent) to
+// handleTaskEvent maps claude's own task events. Sub-agents (task_type local_agent) become
 // EventSubagent: they carry the sub-agent's description, say whether it runs in the
 // background (outliving its Task call and the turn), what it does meanwhile, and when it
-// ends. Background shells have task events too; only agents are reported.
+// ends. Background shells (local_bash) become EventJob (SYR-5N1G2): started with their
+// command, ended with their status, exit code and output file when claude says.
 func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 	var ev struct {
 		TaskID       string `json:"task_id"`
@@ -1182,6 +1187,8 @@ func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 		Description  string `json:"description"`
 		Background   bool   `json:"is_backgrounded"`
 		Status       string `json:"status"`
+		Summary      string `json:"summary"`
+		OutputFile   string `json:"output_file"`
 		Patch        struct {
 			Status string `json:"status"`
 		} `json:"patch"`
@@ -1192,6 +1199,22 @@ func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 	s.mu.Lock()
 	if s.agentTasks == nil {
 		s.agentTasks = map[string]string{}
+	}
+	if s.shellTasks == nil {
+		s.shellTasks = map[string]string{}
+	}
+	tid := ""
+	if s.turn != nil {
+		tid = s.turn.id
+	}
+	st := firstNonEmpty(ev.Status, ev.Patch.Status)
+	if l.Subtype == "task_started" && ev.TaskType == "local_bash" || l.Subtype != "task_started" && s.shellTasks[ev.TaskID] != "" {
+		job := s.shellTaskJob(l.Subtype, ev.TaskID, ev.ToolUseID, ev.Description, st, ev.Summary, ev.OutputFile)
+		s.mu.Unlock()
+		if job != nil {
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventJob, TurnID: tid, Job: job})
+		}
+		return
 	}
 	id := ev.ToolUseID
 	if id == "" {
@@ -1217,23 +1240,73 @@ func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 			sa.Label = ev.Description
 		}
 	default: // task_updated, task_notification
-		st := firstNonEmpty(ev.Status, ev.Patch.Status)
-		if _, ok := s.agentTasks[ev.TaskID]; !ok || (st != "completed" && st != "failed" && st != "killed" && st != "cancelled" && st != "stopped") {
+		if _, ok := s.agentTasks[ev.TaskID]; !ok || !taskEnded(st) {
 			s.mu.Unlock()
 			return
 		}
 		delete(s.agentTasks, ev.TaskID)
 		sa.Status = protocol.SubagentDone
 	}
-	tid := ""
-	if s.turn != nil {
-		tid = s.turn.id
-	}
 	s.mu.Unlock()
 	if sa.ID == "" {
 		return
 	}
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventSubagent, TurnID: tid, Subagent: sa})
+}
+
+// taskEnded reports a claude task status that ends the task.
+func taskEnded(st string) bool {
+	switch st {
+	case "completed", "failed", "killed", "cancelled", "stopped":
+		return true
+	}
+	return false
+}
+
+// claudeExitCode finds the exit code in a task's summary ("… failed with exit code 1").
+var claudeExitCode = regexp.MustCompile(`exit code (-?\d+)`)
+
+// shellTaskJob is the job step of a background shell's task event (s.mu held); nil when
+// it changes nothing.
+func (s *claudeSession) shellTaskJob(subtype, taskID, toolUseID, desc, status, summary, outputFile string) *protocol.AgentJob {
+	id := toolUseID
+	if id == "" {
+		id = s.shellTasks[taskID]
+	}
+	switch {
+	case subtype == "task_started":
+		s.shellTasks[taskID] = cmpOr(id, taskID)
+		return &protocol.AgentJob{ToolCallID: id, TaskID: taskID, Kind: protocol.JobShell, Command: Truncate(desc, 2000),
+			Background: true, Status: protocol.JobRunning, OutputFile: outputFile}
+	case !taskEnded(status):
+		if outputFile != "" {
+			return &protocol.AgentJob{ToolCallID: id, TaskID: taskID, OutputFile: outputFile}
+		}
+		return nil
+	}
+	delete(s.shellTasks, taskID)
+	j := &protocol.AgentJob{ToolCallID: id, TaskID: taskID, OutputFile: outputFile}
+	if m := claudeExitCode.FindStringSubmatch(summary); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			j.ExitCode = &n
+		}
+	}
+	switch {
+	case status == "killed" || status == "cancelled" || status == "stopped":
+		j.Status = protocol.JobKilled
+	case status == "failed" || j.ExitCode != nil && *j.ExitCode != 0:
+		j.Status = protocol.JobFailed
+	default:
+		j.Status = protocol.JobDone
+	}
+	return j
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func (s *claudeSession) handleStreamEvent(l *claudeLine) {
@@ -1760,11 +1833,17 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 		orphans = append(orphans, id)
 	}
 	s.agentTasks = nil
+	shells := s.shellTasks
+	s.shellTasks = nil
 	s.mu.Unlock()
 	s.failWaiters()
 	// Its sub-agents (background ones included) died with the process.
 	for _, id := range orphans {
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: &protocol.AgentSubagent{ID: id, Status: protocol.SubagentDone}})
+	}
+	// So did its background shells, as far as claude tracked them.
+	for task, id := range shells {
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: &protocol.AgentJob{ToolCallID: id, TaskID: task, Status: protocol.JobKilled}})
 	}
 	if closed || t == nil {
 		return // idle exit: the next Prompt restarts with --resume

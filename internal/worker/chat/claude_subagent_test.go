@@ -12,7 +12,8 @@ import (
 // TestClaudeTaskEvents: claude's own task events (sanitized from claude 2.1.331) become
 // EventSubagent: started with the description and whether it runs in the background,
 // progress after the turn, done on task_updated / task_notification, and done for every
-// running sub-agent when the process exits. Background shells' task events are ignored.
+// running sub-agent when the process exits. (Background shells' task events become jobs:
+// TestClaudeShellTaskEvents.)
 func TestClaudeTaskEvents(t *testing.T) {
 	e, l := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
 		p.send(`{"type":"system","subtype":"task_started","task_id":"a5229","tool_use_id":"toolu_A","description":"Count files","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent"}`)
@@ -50,6 +51,45 @@ func TestClaudeTaskEvents(t *testing.T) {
 	done, _ := rec.wait(t, isKind(protocol.EventSubagent))
 	if *done.Subagent != (protocol.AgentSubagent{ID: "toolu_A", Status: protocol.SubagentDone}) {
 		t.Fatalf("exit: %+v", done.Subagent)
+	}
+}
+
+// TestClaudeShellTaskEvents: a background shell's task events (task_type local_bash)
+// become EventJob (SYR-5N1G2): started with its command, ended with its status, exit
+// code and output file; one still running when claude exits is killed with it.
+func TestClaudeShellTaskEvents(t *testing.T) {
+	e, l := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
+		p.send(`{"type":"system","subtype":"task_started","task_id":"b0001","tool_use_id":"toolu_S","description":"go test ./...","task_type":"local_bash"}`)
+		p.send(`{"type":"system","subtype":"task_started","task_id":"b0002","tool_use_id":"toolu_T","description":"npm run dev","task_type":"local_bash"}`)
+		p.send(`{"type":"system","subtype":"task_notification","task_id":"b0001","tool_use_id":"toolu_S","status":"failed","output_file":"/tmp/claude-1/x/tasks/b0001.output","summary":"Background command \"go test ./...\" failed with exit code 1"}`)
+		p.send(`{"type":"result","subtype":"success","is_error":false,"result":"ok","stop_reason":"end_turn","session_id":"s"}`)
+	}})
+	rec := newCCRecorder()
+	s, err := e.Open(context.Background(), Account{ID: "claude"}, protocol.AgentChatOpen{Cwd: t.TempDir()}, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t", Text: "go"})
+	_, seen := rec.wait(t, isKind(protocol.EventTurnEnd))
+	var jobs []protocol.AgentJob
+	for _, ev := range seen {
+		if ev.Kind == protocol.EventJob {
+			jobs = append(jobs, *ev.Job)
+		}
+		if ev.Kind == protocol.EventSubagent {
+			t.Fatalf("a shell became a sub-agent: %+v", ev.Subagent)
+		}
+	}
+	if len(jobs) != 3 || jobs[0].Kind != protocol.JobShell || jobs[0].Command != "go test ./..." || jobs[0].Status != protocol.JobRunning ||
+		jobs[2].ToolCallID != "toolu_S" || jobs[2].Status != protocol.JobFailed || jobs[2].ExitCode == nil || *jobs[2].ExitCode != 1 ||
+		jobs[2].OutputFile != "/tmp/claude-1/x/tasks/b0001.output" {
+		t.Fatalf("job events %+v", jobs)
+	}
+	go l.last().exit(0, "")
+	killed, _ := rec.wait(t, isKind(protocol.EventJob))
+	if killed.Job.ToolCallID != "toolu_T" || killed.Job.Status != protocol.JobKilled {
+		t.Fatalf("exit: %+v", killed.Job)
 	}
 }
 

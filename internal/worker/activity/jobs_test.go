@@ -64,3 +64,45 @@ func TestMergeJobsCapsFinishedFirst(t *testing.T) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// A chat's reported background shells (SYR-5N1G2) come out of the activity as they are,
+// and the publisher merges them with the process tree's shells, also on a shells-only
+// update.
+func TestChatJobsMergeWithShells(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 16, 0, 0, 0, time.UTC)
+	c := NewChat("c1")
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, t0)
+	if !c.Observe(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: &protocol.AgentJob{ToolCallID: "tb", TaskID: "b1", Kind: protocol.JobShell, Command: "go test ./...", Status: protocol.JobRunning}}, t0) {
+		t.Fatal("a job start is a change")
+	}
+	a := c.Activity(t0)
+	if len(a.Jobs) != 1 || a.Jobs[0].ID != "tb" || a.Jobs[0].State != protocol.JobRunning {
+		t.Fatalf("reported jobs: %+v", a.Jobs)
+	}
+
+	var sent []protocol.SessionActivity
+	p := NewPublisher(PublisherOptions{Now: func() time.Time { return t0 }, AfterFunc: func(time.Duration, func()) Timer { return stopTimer{} }},
+		func(a protocol.SessionActivity) { sent = append(sent, a) })
+	p.Update(a)
+	p.SetShells("chat:c1", Shells{Count: 1, Busy: 1, List: []protocol.ShellInfo{{PID: 7, Command: "go test ./...", StartedAt: t0.Add(time.Second), Busy: true}}})
+	p.Flush("chat:c1")
+	last := sent[len(sent)-1]
+	if len(last.Jobs) != 1 || last.Jobs[0].PID != 7 || last.Jobs[0].Source != protocol.JobSourceBoth {
+		t.Fatalf("merged jobs: %+v", last.Jobs)
+	}
+
+	// It fails; the result stays a while, then the job leaves.
+	exit := 2
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: &protocol.AgentJob{TaskID: "b1", Status: protocol.JobFailed, ExitCode: &exit}}, t0.Add(time.Minute))
+	if j := c.Activity(t0.Add(time.Minute)).Jobs; len(j) != 1 || j[0].State != protocol.JobFailed || *j[0].ExitCode != 2 {
+		t.Fatalf("after it failed: %+v", j)
+	}
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, t0.Add(time.Minute+jobLinger))
+	if j := c.Activity(t0.Add(time.Minute + jobLinger)).Jobs; len(j) != 0 {
+		t.Fatalf("a finished job stayed past its linger: %+v", j)
+	}
+}
+
+type stopTimer struct{}
+
+func (stopTimer) Stop() bool { return true }

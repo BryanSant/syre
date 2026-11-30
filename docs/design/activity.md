@@ -186,7 +186,12 @@ tracker's capped command a prefix of it, started no earlier than the call); a sh
 job claims is a job of its own (`source: process`); finished jobs stay ~15 s with their
 result, then leave.
 
-- **Managed sessions:** the publisher builds `jobs` from `shell_list` and `subagents`.
+- **Managed sessions:** the publisher builds `jobs` from `shell_list` and `subagents`,
+  plus the jobs the chat reports: a managed claude chat's background shells come from
+  claude's own task events (`task_type: local_bash`: started with the command, ended by
+  `task_updated` / `task_notification` with status, exit code from the summary and the
+  output file; killed when claude exits), SYR-5N1G2. The publisher keeps the reported
+  list apart and merges it again on every shells update.
 - **Observed claude sessions:** the transcript parser emits `job` events
   (`observe.ClaudeEvents`): a Bash call with `run_in_background` or an Agent/Task call
   starts one; the call's `toolUseResult` adds claude's id (`backgroundTaskId`, `agentId`)
