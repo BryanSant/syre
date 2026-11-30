@@ -577,3 +577,14 @@ func TestDelegationReceiptAndOverride(t *testing.T) {
 		t.Fatal("rule not applied")
 	}
 }
+
+// Muse, like cursor and agy, ends an ask_user wait before its own MCP tool-call limit.
+func TestAskWaitHoldsMuseToItsToolLimit(t *testing.T) {
+	h := &Hub{}
+	if got := h.askWait("muse"); got != 55*time.Second {
+		t.Errorf("muse ask wait = %v, want 55s", got)
+	}
+	if got := h.askWait("claude"); got != h.askTimeout() {
+		t.Errorf("claude ask wait = %v, want the hub's %v", got, h.askTimeout())
+	}
+}

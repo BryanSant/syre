@@ -1,5 +1,6 @@
 /**
- * The agents' own marks (SYR-TFG0Q), so people recognize their agent at a glance.
+ * The agents' own marks (SYR-TFG0Q), so people recognize their agent at a glance. Muse has only a
+ * plain monogram (see its entry).
  *
  * Copilot's is GitHub's own Octicon. The others come from lobe-icons
  * (https://github.com/lobehub/lobe-icons, MIT; @lobehub/icons-static-svg 1.106.0), whose vector
@@ -53,4 +54,10 @@ export const AGENT_MARKS: Record<string, AgentMark> = {
   // Google Antigravity. Source: https://antigravity.google (Antigravity mark); lobe-icons
   // antigravity-color, served as web/public/agents/antigravity.svg.
   agy: { label: 'Antigravity (Google)', src: 'agents/antigravity.svg' },
+  // Muse Code (Meta). Syre's own neutral "M" monogram, not Meta's or Muse's logo: no
+  // vendor-faithful source was available, so this is a plain letter in the light tone of the
+  // one-color marks above. Replace it with the vendor's mark when one is sourced.
+  muse: { label: 'Muse Code', paths: [
+    { d: 'M4 19V5h3.2L12 12.4 16.8 5H20v14h-3V10.4l-4.8 7.2h-.4L7 10.4V19z', fill: '#f4f4f5', rule: 'nonzero' },
+  ] },
 };

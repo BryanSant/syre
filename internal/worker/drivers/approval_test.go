@@ -65,6 +65,14 @@ func TestLaunchOptionsApprovalAndEffortArgv(t *testing.T) {
 		{"copilot plan", &CopilotDriver{}, LaunchOptions{ApprovalMode: "plan", Effort: "medium", PermissionMode: full}, []string{"--mode=plan", "--reasoning-effort=medium"}},
 		{"copilot autopilot sandboxed", &CopilotDriver{}, LaunchOptions{ApprovalMode: "autopilot", PermissionMode: sandboxed}, []string{"--mode=autopilot", "--sandbox"}},
 		{"copilot allow-all", &CopilotDriver{}, LaunchOptions{ApprovalMode: "allow-all", PermissionMode: full}, []string{"--allow-all"}},
+		// muse
+		{"muse allowAll", &MuseDriver{}, LaunchOptions{ApprovalMode: "allowAll", Effort: "high", PermissionMode: sandboxed}, []string{"--yolo", "--reasoning-effort", "high"}},
+		{"muse onRequest full", &MuseDriver{}, LaunchOptions{ApprovalMode: "onRequest", PermissionMode: full}, []string{"--approval-mode", "on-request", "--disable-sandbox"}},
+		{"muse promptUnmatched sandboxed", &MuseDriver{}, LaunchOptions{ApprovalMode: "promptUnmatched", PermissionMode: sandboxed}, []string{"--approval-mode", "untrusted"}},
+		{"muse denyUnmatched sandboxed", &MuseDriver{}, LaunchOptions{ApprovalMode: "denyUnmatched", PermissionMode: sandboxed}, []string{"--approval-mode", "never"}},
+		{"muse fallback full", &MuseDriver{}, LaunchOptions{PermissionMode: full}, []string{"--yolo"}},
+		{"muse fallback sandboxed oneshot", &MuseDriver{}, LaunchOptions{PermissionMode: sandboxed}, []string{"--approval-mode", "never"}},
+		{"muse fallback sandboxed interactive", &MuseDriver{}, LaunchOptions{Mode: protocol.TaskModeInteractive, PermissionMode: sandboxed}, nil},
 	}
 	for _, c := range cases {
 		c.opts.TaskID = "t-" + strings.ReplaceAll(c.name, " ", "-")
@@ -81,7 +89,7 @@ func TestLaunchOptionsApprovalAndEffortArgv(t *testing.T) {
 
 func TestLaunchOptionsAccountEnvPassedThrough(t *testing.T) {
 	env := []string{"CLAUDE_CONFIG_DIR=/c2", "GROK_HOME=/g2"}
-	for _, d := range []AgentDriver{&ClaudeDriver{}, &CodexDriver{}, &GrokDriver{}, &AgyDriver{}, &CursorDriver{}, &CopilotDriver{}} {
+	for _, d := range []AgentDriver{&ClaudeDriver{}, &CodexDriver{}, &GrokDriver{}, &AgyDriver{}, &CursorDriver{}, &CopilotDriver{}, &MuseDriver{}} {
 		spec := d.BuildCommand(LaunchOptions{TaskID: "t-env-" + d.Name(), Prompt: "x", Mode: protocol.TaskModeOneshot, Env: env, AccountID: "acct2"})
 		for _, kv := range env {
 			if !slices.Contains(spec.Env, kv) {
@@ -92,13 +100,13 @@ func TestLaunchOptionsAccountEnvPassedThrough(t *testing.T) {
 }
 
 func TestApprovalModeFullAccess(t *testing.T) {
-	yes := map[string]string{"claude": "bypassPermissions", "grok": "bypassPermissions", "codex": "danger-full-access", "agy": "yolo", "cursor": "force", "copilot": "allow-all", "x": "full-access"}
+	yes := map[string]string{"claude": "bypassPermissions", "grok": "bypassPermissions", "codex": "danger-full-access", "agy": "yolo", "cursor": "force", "copilot": "allow-all", "muse": "allowAll", "x": "full-access"}
 	for agent, mode := range yes {
 		if !ApprovalModeFullAccess(agent, mode) {
 			t.Errorf("%s/%s should be full access", agent, mode)
 		}
 	}
-	for _, c := range [][2]string{{"claude", "acceptEdits"}, {"claude", ""}, {"codex", "auto"}, {"copilot", "autopilot"}, {"cursor", "plan"}} {
+	for _, c := range [][2]string{{"claude", "acceptEdits"}, {"claude", ""}, {"codex", "auto"}, {"copilot", "autopilot"}, {"cursor", "plan"}, {"muse", "onRequest"}} {
 		if ApprovalModeFullAccess(c[0], c[1]) {
 			t.Errorf("%s/%s should not be full access", c[0], c[1])
 		}

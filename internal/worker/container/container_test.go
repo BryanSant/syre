@@ -12,6 +12,24 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
+// Muse keeps its login in ~/.config/muse and its sessions in ~/.local/share/muse.
+func TestLoginMountsMuse(t *testing.T) {
+	home := t.TempDir()
+	for _, rel := range []string{".config/muse", ".local/share/muse"} {
+		if err := os.MkdirAll(filepath.Join(home, rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	for _, m := range loginMounts(home, "muse", nil) {
+		got = append(got, m.Source)
+	}
+	want := []string{filepath.Join(home, ".config/muse"), filepath.Join(home, ".local/share/muse")}
+	if !slices.Equal(got, want) {
+		t.Fatalf("muse login mounts = %v, want %v", got, want)
+	}
+}
+
 // pair reports whether flag is immediately followed by value in args.
 func pair(args []string, flag, value string) bool {
 	for i := 0; i+1 < len(args); i++ {

@@ -80,6 +80,19 @@ var storeCases = []storeCase{
 				OpenFiles: func(int) []string { return nil }, ListEvery: -1, ProcTTL: -1}
 		}
 	}},
+	{"muse", func(t *testing.T, cwd string) func() Source {
+		data := t.TempDir()
+		raw, err := os.ReadFile("testdata/muse/session.jsonl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(data, "sessions", "2026", "11", "30", "0a1b2c3d-1111-7222-8333-444455556666", "session.jsonl"),
+			strings.ReplaceAll(string(raw), "/work/proj", cwd), time.Now())
+		return func() Source {
+			return &MuseSource{Dirs: func() []MuseDir { return []MuseDir{{Dir: data}} }, Procs: noProcs(),
+				OpenFiles: func(int) []string { return nil }, ListEvery: -1, ProcTTL: -1}
+		}
+	}},
 	{"agy", func(t *testing.T, cwd string) func() Source {
 		dir := t.TempDir()
 		f := newAgyFixture(t, dir, "conv-1", cwd)

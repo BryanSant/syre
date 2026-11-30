@@ -596,7 +596,7 @@ func newHookEventCmd() *cobra.Command {
 			return worker.RecordHookEvent("", ev)
 		},
 	}
-	cmd.Flags().StringVar(&agent, "agent", "claude", "Agent name (claude, agy, codex, grok, copilot, cursor)")
+	cmd.Flags().StringVar(&agent, "agent", "claude", "Agent name (claude, agy, codex, grok, copilot, cursor, muse)")
 	cmd.Flags().StringVar(&event, "event", "working", "Hook event name or status")
 	cmd.Flags().StringVar(&sessionID, "session-id", "", "External session identifier")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Working directory (defaults to current directory)")

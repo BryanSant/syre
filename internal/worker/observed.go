@@ -50,6 +50,7 @@ type observedSessions struct {
 	copilotDirs func() []observe.CopilotDir
 	cursorDirs  func() []observe.CursorDir
 	agyDirs     func() []observe.AgyDir
+	museDirs    func() []observe.MuseDir
 
 	mu sync.Mutex
 	st map[string]*observedState // by Session.Key
@@ -85,6 +86,7 @@ type observedConfig struct {
 	CopilotDirs func() []observe.CopilotDir
 	CursorDirs  func() []observe.CursorDir
 	AgyDirs     func() []observe.AgyDir
+	MuseDirs    func() []observe.MuseDir
 	Procs       observe.CodexProcs
 	// Fresh snapshots processes and lists transcripts on every poll (tests).
 	Fresh bool
@@ -133,12 +135,14 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 	copilot := &observe.CopilotSource{Dirs: cfg.CopilotDirs, Procs: cfg.Procs}
 	cursor := &observe.CursorSource{Dirs: cfg.CursorDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd}
 	agy := &observe.AgySource{Dirs: cfg.AgyDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd, ProbeDir: chat.IsProbeDir}
+	muse := &observe.MuseSource{Dirs: cfg.MuseDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd}
 	if cfg.Fresh {
 		copilot.ProcTTL, cursor.ProcTTL, agy.ProcTTL = -1, -1, -1
+		muse.ProcTTL, muse.ListEvery = -1, -1
 	}
-	o.sources = []observe.Source{claude, codex, grok, copilot, cursor, agy}
+	o.sources = []observe.Source{claude, codex, grok, copilot, cursor, agy, muse}
 	o.claudeDirs, o.codexDirs, o.grokDirs, o.copilotDirs = cfg.ClaudeDirs, cfg.CodexDirs, cfg.GrokDirs, cfg.CopilotDirs
-	o.cursorDirs, o.agyDirs = cfg.CursorDirs, cfg.AgyDirs
+	o.cursorDirs, o.agyDirs, o.museDirs = cfg.CursorDirs, cfg.AgyDirs, cfg.MuseDirs
 	o.reg = observe.New(observe.Config{
 		Sources: o.sources,
 		Managed: func(s observe.Session) bool {
@@ -192,6 +196,9 @@ func (o *observedSessions) sourcedAgents() map[string]bool {
 	}
 	if o.agyDirs != nil && len(o.agyDirs()) > 0 {
 		out["agy"] = true
+	}
+	if o.museDirs != nil && len(o.museDirs()) > 0 {
+		out["muse"] = true
 	}
 	return out
 }
@@ -540,6 +547,49 @@ func codexHomes(accounts *chat.AccountRegistry) []observe.CodexDir {
 				add(name, m)
 			}
 		}
+	}
+	return out
+}
+
+// observedMuseDirs is replaced by tests, as observedClaudeDirs.
+var observedMuseDirs = museHomes
+
+// museHomes lists the data folder of every muse account with sessions in it: each extra
+// account's XDG_DATA_HOME/muse, syred's own XDG_DATA_HOME/muse, and ~/.local/share/muse.
+func museHomes(accounts *chat.AccountRegistry) []observe.MuseDir {
+	home, _ := os.UserHomeDir()
+	var out []observe.MuseDir
+	seen := map[string]bool{}
+	add := func(account, dir string) {
+		if dir == "" {
+			return
+		}
+		if strings.HasPrefix(dir, "~/") && home != "" {
+			dir = filepath.Join(home, dir[2:])
+		}
+		dir = filepath.Clean(dir)
+		if seen[dir] || !dirExists(filepath.Join(dir, "sessions")) {
+			return
+		}
+		seen[dir] = true
+		out = append(out, observe.MuseDir{Account: account, Dir: dir})
+	}
+	data := func(xdg string) string {
+		if xdg == "" {
+			return ""
+		}
+		return filepath.Join(xdg, "muse")
+	}
+	if accounts != nil {
+		for _, e := range accounts.List() {
+			if e.Agent == "muse" && !e.IsDefault {
+				add(e.ID, data(e.Env["XDG_DATA_HOME"]))
+			}
+		}
+	}
+	add("", data(os.Getenv("XDG_DATA_HOME")))
+	if home != "" {
+		add("", filepath.Join(home, ".local", "share", "muse"))
 	}
 	return out
 }

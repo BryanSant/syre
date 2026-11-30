@@ -69,6 +69,7 @@ func TestMain(m *testing.M) {
 	observedCopilotDirs = func(*chat.AccountRegistry) []observe.CopilotDir { return nil }
 	observedCursorDirs = func(*chat.AccountRegistry) []observe.CursorDir { return nil }
 	observedAgyDirs = func(*chat.AccountRegistry) []observe.AgyDir { return nil }
+	observedMuseDirs = func(*chat.AccountRegistry) []observe.MuseDir { return nil }
 	// A removed test daemon records the removal instead of uninstalling anything.
 	defaultSelfRemove = func(*Daemon) func(context.Context, string) (bool, error) {
 		return func(context.Context, string) (bool, error) { return false, nil }

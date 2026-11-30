@@ -86,7 +86,7 @@ func TestInstallSkillsIsIdempotentAndUpdatesInPlace(t *testing.T) {
 	}
 }
 
-func TestInstallSkillsCopiesIntoCursorAndAgyUserFolders(t *testing.T) {
+func TestInstallSkillsCopiesIntoCursorAgyAndMuseUserFolders(t *testing.T) {
 	plugin := filepath.Join(t.TempDir(), "agent-plugins", "syre")
 	home := t.TempDir()
 	// The user's own skill, which syred must never remove.
@@ -97,7 +97,7 @@ func TestInstallSkillsCopiesIntoCursorAndAgyUserFolders(t *testing.T) {
 	if err := os.WriteFile(own, []byte("---\nname: mine\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for agent, dir := range map[string]string{"cursor": ".cursor/skills", "agy": ".gemini/config/skills"} {
+	for agent, dir := range map[string]string{"cursor": ".cursor/skills", "agy": ".gemini/config/skills", "muse": ".config/muse/skills"} {
 		if _, err := InstallSkills(plugin, home, agent, []protocol.AgentSkill{{Name: "syre-scheduler", Content: testSkillV1}}); err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +116,7 @@ func TestInstallSkillsCopiesIntoCursorAndAgyUserFolders(t *testing.T) {
 		}
 	}
 	removed, err := RemoveSkillCopies(plugin, home)
-	if err != nil || len(removed) != 3 {
+	if err != nil || len(removed) != 4 {
 		t.Fatalf("removed %v, err %v", removed, err)
 	}
 	if _, err := os.Stat(own); err != nil {
@@ -230,8 +230,8 @@ func TestSkillPluginDirReachesEachAgent(t *testing.T) {
 	if log := readLog(t, logPath); !strings.Contains(log, `"pluginDirs":["/p/syre"]`) {
 		t.Errorf("grok session/new lacks pluginDirs: %s", log)
 	}
-	// cursor and agy read their user folders: no flag that their ACP mode ignores.
-	for _, ad := range []*acpAdapter{cursorAdapter, agyAdapter} {
+	// cursor, agy and muse read their user folders: no flag that their ACP mode ignores.
+	for _, ad := range []*acpAdapter{cursorAdapter, agyAdapter, museAdapter} {
 		if slices.Contains(ad.argv(acpLaunch{PluginDir: plugin}), "--plugin-dir") || ad.SkillsMeta {
 			t.Errorf("%s gets the plugin folder per session", ad.Agent)
 		}

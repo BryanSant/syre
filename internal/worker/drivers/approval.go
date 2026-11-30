@@ -32,6 +32,7 @@ var fullAccessModes = map[string][]string{
 	"agy":     {"full-access", "bypass", "yolo", "dangerously-skip-permissions"},
 	"cursor":  {"full-access", "force", "yolo"},
 	"copilot": {"full-access", "allow-all", "yolo"},
+	"muse":    {"full-access", "allowAll", "yolo"},
 }
 
 // ApprovalModeFullAccess reports whether mode gives the agent full access (never asks),

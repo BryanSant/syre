@@ -19,7 +19,7 @@ import { ActivityStore } from './activity.store';
 import { ControlStore } from './control.store';
 
 /** The agent order when nothing else decides: a new chat's guess, and the footer's ties. */
-export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'cursor', 'mock'];
+export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'cursor', 'muse', 'mock'];
 
 @Injectable({ providedIn: 'root' })
 export class FleetStore {
