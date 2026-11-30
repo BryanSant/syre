@@ -86,8 +86,10 @@ func TestSamplerSelfPercent(t *testing.T) {
 		t.Fatal(err)
 	}
 	pct := findSelf(t, smp.Procs).CPUPercent
-	// One goroutine busy the whole time is ~100% (plus the runtime's own threads).
-	if pct < 50 || pct > 100*float64(runtime.NumCPU()) {
+	// One goroutine busy the whole time is ~100% (plus the runtime's own threads). On a
+	// loaded CI runner under -race, with other packages testing alongside, it was seen at
+	// 34%: the floor only checks the sampler sees the burn at all.
+	if pct < 15 || pct > 100*float64(runtime.NumCPU()) {
 		t.Fatalf("self CPU = %.0f%%", pct)
 	}
 	// Cost can read 0 where a sample is quicker than the clock's resolution (Windows).
