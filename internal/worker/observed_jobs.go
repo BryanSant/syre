@@ -35,6 +35,9 @@ const (
 	// subagentLookEvery bounds how often a sub-agent's transcript is looked for or
 	// re-read.
 	subagentLookEvery = 2 * time.Second
+	// jobPollEvery bounds how often a running shell's output file is polled for its end,
+	// for an agent that registered a poller (observe.RegisterJobPoller).
+	jobPollEvery = 2 * time.Second
 	// subagentTailBytes is how much of a sub-agent's transcript is read for its state.
 	subagentTailBytes = 64 << 10
 	// jobOutputTail and jobDetailMaxEvents bound a job detail reply.
@@ -80,7 +83,12 @@ type observedJob struct {
 	// transcript is a sub-agent's transcript, once found; size its last read size.
 	transcript string
 	size       int64
-	lookedAt   time.Time
+	// lookedAt is when a sub-agent's transcript was last looked for or a shell's output
+	// file last polled.
+	lookedAt time.Time
+	// pollRunning: the agent's poller last saw this shell still running (its output file
+	// says so), so it isn't dropped for want of a matching process.
+	pollRunning bool
 }
 
 // jobsFor returns key's job state, creating it (o.mu held).
@@ -227,8 +235,9 @@ func (o *observedSessions) shellRoots() map[string]int {
 	return out
 }
 
-// tickJobs refreshes sub-agents from their transcripts, ends jobs of sessions that
-// ended, drops finished jobs once they lingered, and sends what changed.
+// tickJobs refreshes sub-agents from their transcripts and shells from their agent's
+// poller, ends jobs of sessions that ended, drops finished jobs once they lingered, and
+// sends what changed.
 func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 	now := o.now()
 	type look struct {
@@ -236,6 +245,13 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 		j  *observedJob
 	}
 	var looks []look
+	// polls are running shells whose agent's poller reads their output file for the end.
+	type poll struct {
+		look
+		agent, file string
+		job         protocol.BackgroundJob
+	}
+	var polls []poll
 	o.mu.Lock()
 	for _, sj := range o.jobs {
 		if st := o.findState(sj.extID); st != nil {
@@ -259,11 +275,39 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 				j.lookedAt = now
 				looks = append(looks, look{sj, j})
 			}
+			if j.job.Kind == protocol.JobShell && j.outputFile != "" && now.Sub(j.lookedAt) >= jobPollEvery && observe.HasJobPoller(sj.agent) {
+				j.lookedAt = now
+				polls = append(polls, poll{look{sj, j}, sj.agent, j.outputFile, j.job})
+			}
 		}
 	}
 	paths := make([]string, len(looks))
 	for i, l := range looks {
 		paths[i] = l.sj.path
+	}
+	o.mu.Unlock()
+
+	// Shells: poll outside the lock, apply under it.
+	type polled struct {
+		state string
+		exit  *int
+		ok    bool
+	}
+	pollResults := make([]polled, len(polls))
+	for i, p := range polls {
+		r := &pollResults[i]
+		r.state, r.exit, r.ok = observe.PollJob(p.agent, p.job, p.file)
+	}
+	o.mu.Lock()
+	for i, p := range polls {
+		r, j := pollResults[i], p.j
+		j.pollRunning = r.ok && r.state == protocol.JobRunning
+		switch {
+		case !r.ok || j.job.Finished():
+		case r.state == protocol.JobDone, r.state == protocol.JobFailed, r.state == protocol.JobKilled:
+			j.finish(r.state, r.exit, now)
+			p.sj.dirty = true
+		}
 	}
 	o.mu.Unlock()
 
@@ -331,7 +375,7 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 		for _, id := range sj.order {
 			j := sj.jobs[id]
 			drop := j.job.Finished() && now.Sub(j.job.EndedAt) >= jobLinger
-			if !drop && j.job.Kind == protocol.JobShell && !j.job.Finished() && now.Sub(j.job.StartedAt) >= jobOrphanAfter && !shellMatched(sj, j.job) {
+			if !drop && j.job.Kind == protocol.JobShell && !j.job.Finished() && now.Sub(j.job.StartedAt) >= jobOrphanAfter && !j.pollRunning && !shellMatched(sj, j.job) {
 				drop = true
 			}
 			if drop {

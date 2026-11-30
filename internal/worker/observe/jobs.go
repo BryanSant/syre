@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Background jobs' output files (SYR-MVBMN). A job event may name the file its shell
@@ -47,6 +49,46 @@ func MatchJobOutput(re *regexp.Regexp) JobOutputRule {
 		m := re.FindStringSubmatch(path)
 		return m != nil && m[1] == taskID
 	}
+}
+
+// Some agents never record when a background shell ends: cursor-agent writes the exit
+// code only into the shell's output file, so a chat that has gone quiet never says it.
+// Such an agent registers a poller (from an init function, like its output rule); syred
+// calls it every few seconds for each running shell job of that agent whose output file
+// the agent's rule accepts.
+
+// JobPoller reads a running job's output file (already accepted by the agent's rule) and
+// says what it shows: protocol.JobRunning, or a finished state (protocol.JobDone,
+// JobFailed, JobKilled) with the exit code when known. ok is false when it can't tell
+// (no such file yet, a shape it doesn't know).
+type JobPoller func(job protocol.BackgroundJob, outputFile string) (state string, exit *int, ok bool)
+
+var jobPollers = map[string]JobPoller{}
+
+// RegisterJobPoller sets agent's poller (from an init function).
+func RegisterJobPoller(agent string, p JobPoller) {
+	jobOutputMu.Lock()
+	defer jobOutputMu.Unlock()
+	jobPollers[agent] = p
+}
+
+// HasJobPoller reports whether agent registered a poller.
+func HasJobPoller(agent string) bool {
+	jobOutputMu.RLock()
+	defer jobOutputMu.RUnlock()
+	return jobPollers[agent] != nil
+}
+
+// PollJob asks agent's poller about its job whose output goes to outputFile. ok is false
+// without a poller, or when the agent's rule doesn't accept the file.
+func PollJob(agent string, job protocol.BackgroundJob, outputFile string) (state string, exit *int, ok bool) {
+	jobOutputMu.RLock()
+	p := jobPollers[agent]
+	jobOutputMu.RUnlock()
+	if p == nil || !JobOutputOK(agent, outputFile, job.AgentTaskID) {
+		return "", nil, false
+	}
+	return p(job, filepath.Clean(outputFile))
 }
 
 // claude writes a background shell's output to …/claude-<uid>/…/tasks/<task id>.output.
