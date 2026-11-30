@@ -766,6 +766,10 @@ func (s *acpSession) handle(method string, id jsontext.Value, params jsontext.Va
 		s.onUpdate(p.SessionID, &u)
 	case "session/request_permission":
 		s.onPermission(id, params)
+	case "_x.ai/session/update":
+		if id == nil {
+			s.onGrokUpdate(params)
+		}
 	default:
 		if id == nil {
 			return // unknown notification (_x.ai/..., github.com/copilot/...)

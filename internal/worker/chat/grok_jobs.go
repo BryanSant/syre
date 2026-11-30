@@ -1,0 +1,99 @@
+package chat
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"strings"
+
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+// grokJobCommandMax bounds a background shell's command in a job event.
+const grokJobCommandMax = 2000
+
+// grokTaskUpdate is grok's _x.ai/session/update for a background shell (SYR-KN6ZV):
+//
+//   - task_backgrounded {tool_call_id, task_id, command, cwd, output_file, description,
+//     background_reason}: a shell moved to the background (asked for, or by a timeout);
+//   - task_completed {task_snapshot {task_id, command, output_file, exit_code, signal,
+//     explicitly_killed, ...}, will_wake}: it ended.
+type grokTaskUpdate struct {
+	SessionUpdate string `json:"sessionUpdate"`
+	ToolCallID    string `json:"tool_call_id"`
+	TaskID        string `json:"task_id"`
+	Command       string `json:"command"`
+	OutputFile    string `json:"output_file"`
+	Description   string `json:"description"`
+	Snapshot      *struct {
+		TaskID           string `json:"task_id"`
+		ExitCode         *int   `json:"exit_code"`
+		ExplicitlyKilled bool   `json:"explicitly_killed"`
+	} `json:"task_snapshot"`
+}
+
+// GrokTaskJob turns the update of a grok _x.ai/session/update into the job step it
+// says: a running background shell for task_backgrounded; for task_completed the end of
+// that shell (killed when grok says it killed it, else failed on a non-zero or missing
+// exit code, else done). Any other update gives nil. Shared by the managed chat and the
+// observer.
+func GrokTaskJob(update jsontext.Value) *protocol.AgentJob {
+	var u grokTaskUpdate
+	if json.Unmarshal(update, &u) != nil {
+		return nil
+	}
+	switch u.SessionUpdate {
+	case "task_backgrounded":
+		if u.TaskID == "" {
+			return nil
+		}
+		title, _, _ := strings.Cut(strings.TrimSpace(u.Description), "\n")
+		return &protocol.AgentJob{ToolCallID: u.ToolCallID, TaskID: u.TaskID, Kind: protocol.JobShell,
+			Title:   Truncate(Redact(strings.TrimSpace(title)), 160),
+			Command: Redact(Truncate(u.Command, grokJobCommandMax)), Background: true,
+			Status: protocol.JobRunning, OutputFile: u.OutputFile}
+	case "task_completed":
+		s := u.Snapshot
+		if s == nil || s.TaskID == "" {
+			return nil
+		}
+		j := &protocol.AgentJob{TaskID: s.TaskID, Status: protocol.JobDone}
+		if s.ExitCode != nil {
+			n := *s.ExitCode
+			j.ExitCode = &n
+		}
+		switch {
+		case s.ExplicitlyKilled:
+			j.Status = protocol.JobKilled
+		case s.ExitCode == nil || *s.ExitCode != 0:
+			j.Status = protocol.JobFailed
+		}
+		return j
+	}
+	return nil
+}
+
+// onGrokUpdate handles grok's own session notifications (_x.ai/session/update) that
+// matter to the chat: background shells starting and ending. They outlive the turn, so
+// they go out between turns too; a session/load's replay is not followed (its jobs
+// ended long ago), nor are a sub-agent's.
+func (s *acpSession) onGrokUpdate(params jsontext.Value) {
+	var p struct {
+		SessionID string         `json:"sessionId"`
+		Update    jsontext.Value `json:"update"`
+	}
+	if unmarshal(params, &p) != nil {
+		return
+	}
+	j := GrokTaskJob(p.Update)
+	if j == nil {
+		return
+	}
+	s.mu.Lock()
+	own := s.children[p.SessionID] == nil && (p.SessionID == "" || p.SessionID == s.sessionID || s.sessionID == "" || s.connecting)
+	skip := s.loading || !own
+	s.mu.Unlock()
+	if skip {
+		return
+	}
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+}
