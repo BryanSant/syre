@@ -850,3 +850,15 @@ func TestTimeoutErrorDoesNotFailChat(t *testing.T) {
 		t.Fatalf("status after exit error = %q, want failed", cs.Status)
 	}
 }
+
+// A worker's report lists all its accounts: one it stops listing (an agent Syre dropped,
+// a removed config entry) leaves the hub instead of lingering in the footer.
+func TestAgentCapabilitiesDropUnreportedAccounts(t *testing.T) {
+	cs := newChatServer(t)
+	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true), claudeAccount("cursor", false))
+	fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true)}})
+	waitFor(t, 3*time.Second, "cursor dropped", func() bool {
+		recs, _ := cs.st.ListAgentAccounts(context.Background(), "w1")
+		return len(recs) == 1 && recs[0].AccountID == "claude"
+	})
+}

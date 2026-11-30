@@ -877,6 +877,8 @@ type Store interface {
 	// ListAgentAccounts lists one worker's accounts, or every worker's when workerID is "".
 	ListAgentAccounts(ctx context.Context, workerID string) ([]AgentAccountRecord, error)
 	DeleteAgentAccounts(ctx context.Context, workerID string) error
+	// DeleteAgentAccount removes one account of a worker.
+	DeleteAgentAccount(ctx context.Context, workerID, accountID string) error
 
 	RecordUsage(ctx context.Context, u UsageEvent) error
 	GetUsageSummary(ctx context.Context) (UsageSummary, error)

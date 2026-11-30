@@ -403,16 +403,30 @@ func (h *Hub) onAgentCapabilities(ctx context.Context, wc *workerConn, env proto
 		return
 	}
 	now := time.Now().UTC()
+	reported := map[string]bool{}
 	for _, a := range rep.Accounts {
 		if a.ID == "" {
 			continue
 		}
+		reported[a.ID] = true
 		b, err := json.Marshal(a, protocol.JSONOptions)
 		if err != nil {
 			continue
 		}
 		if err := h.store.UpsertAgentAccount(ctx, store.AgentAccountRecord{WorkerID: wc.id, AccountID: a.ID, JSON: string(b), UpdatedAt: now}); err != nil {
 			h.logger.Warn("store agent account failed", "worker_id", wc.id, "account_id", a.ID, "err", err)
+		}
+	}
+	// A report lists every account the worker has (unchecked ones too): one it no longer
+	// lists was removed (its agent uninstalled or dropped from Syre, or its config
+	// entry deleted), so it leaves the footer and pickers instead of lingering.
+	if stored, err := h.store.ListAgentAccounts(ctx, wc.id); err == nil {
+		for _, r := range stored {
+			if !reported[r.AccountID] {
+				if err := h.store.DeleteAgentAccount(ctx, wc.id, r.AccountID); err != nil {
+					h.logger.Warn("drop agent account failed", "worker_id", wc.id, "account_id", r.AccountID, "err", err)
+				}
+			}
 		}
 	}
 	h.syncUsageDirectives(ctx, rep.Accounts)

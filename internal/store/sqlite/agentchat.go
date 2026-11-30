@@ -424,6 +424,12 @@ func (s *SQLiteStore) DeleteAgentAccounts(ctx context.Context, workerID string) 
 	return err
 }
 
+// DeleteAgentAccount removes one account of a worker.
+func (s *SQLiteStore) DeleteAgentAccount(ctx context.Context, workerID, accountID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM agent_accounts WHERE worker_id = ? AND account_id = ?`, workerID, accountID)
+	return err
+}
+
 // UpsertChatToolDetail merges a tool call's detail into its row, within the chat's
 // budget (SYR-3K9GB).
 func (s *SQLiteStore) UpsertChatToolDetail(ctx context.Context, d store.ChatToolDetail, budget int64) (bool, error) {
