@@ -66,10 +66,14 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	// Use our own pipe instead of cmd.StdoutPipe: cmd.Wait runs in a goroutine as soon
+	// as Start returns, and StdoutPipe closes the read end inside Wait, racing with
+	// callers still draining stdout of a fast-exiting process.
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
+	cmd.Stdout = stdoutW
 	n := spec.StderrTail
 	if n <= 0 {
 		n = 16 << 10
@@ -77,12 +81,15 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 	tail := NewTailBuffer(n)
 	cmd.Stderr = tail
 	if err := cmd.Start(); err != nil {
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
 		if isNotFound(err) {
 			return nil, &NotInstalledError{Binary: spec.Binary, Err: err}
 		}
 		return nil, err
 	}
-	p := &Proc{Cmd: cmd, Stdin: stdin, Stdout: stdout, Stderr: tail, secrets: EnvSecrets(spec.Env), guard: attachGuard(launch, cmd), done: make(chan struct{}), exitCode: -1}
+	_ = stdoutW.Close()
+	p := &Proc{Cmd: cmd, Stdin: stdin, Stdout: stdoutR, Stderr: tail, secrets: EnvSecrets(spec.Env), guard: attachGuard(launch, cmd), done: make(chan struct{}), exitCode: -1}
 	go func() {
 		p.waitErr = cmd.Wait()
 		if cmd.ProcessState != nil {
@@ -327,6 +334,7 @@ func RunQuickIn(ctx context.Context, dir, binary string, args []string, env map[
 	if err != nil {
 		return "", -1, err
 	}
+	defer func() { _ = p.Stdout.Close() }()
 	_ = p.Stdin.Close()
 	type res struct {
 		b   []byte

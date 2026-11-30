@@ -412,10 +412,31 @@ func cursorProbePaths(root, cwd string) []string {
 	var out []string
 	for _, c := range cwdVariants(cwd) {
 		if strings.Contains(filepath.Base(c), acpProbePrefix) {
-			out = append(out, filepath.Join(root, "projects", strings.Trim(strings.ReplaceAll(c, "/", "-"), "-")))
+			out = append(out, filepath.Join(root, "projects", cursorProjectDir(c)))
 		}
 	}
 	return out
+}
+
+// cursorProjectDir encodes a workspace path as a single folder name under
+// ~/.cursor/projects/: path separators and drive colons become '-', trimmed of edges.
+func cursorProjectDir(cwd string) string {
+	var b strings.Builder
+	b.Grow(len(cwd))
+	prevDash := false
+	for i := 0; i < len(cwd); i++ {
+		c := cwd[i]
+		if c == '/' || c == '\\' || c == ':' {
+			if !prevDash {
+				b.WriteByte('-')
+				prevDash = true
+			}
+			continue
+		}
+		b.WriteByte(c)
+		prevDash = false
+	}
+	return strings.Trim(b.String(), "-")
 }
 
 // cursorStatus runs `cursor-agent status --format json`. It exits 0 whether or not the

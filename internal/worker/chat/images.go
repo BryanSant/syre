@@ -43,6 +43,8 @@ func imageMediaType(path string) string {
 }
 
 // fileURIToPath returns the local file path of a file:// URI, or "" for other schemes.
+// Paths keep forward slashes so POSIX URIs stay POSIX paths on Windows while Windows
+// drive URIs (file:///C:/...) still yield valid drive-letter paths (C:/...).
 func fileURIToPath(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if !strings.HasPrefix(strings.ToLower(raw), "file://") {
@@ -63,7 +65,7 @@ func fileURIToPath(raw string) string {
 	if len(p) >= 3 && p[0] == '/' && ((p[1] >= 'A' && p[1] <= 'Z') || (p[1] >= 'a' && p[1] <= 'z')) && p[2] == ':' {
 		p = p[1:]
 	}
-	return filepath.FromSlash(p)
+	return p
 }
 
 // inlineImageRef builds an AgentImage from inline base64 data and/or a local file path.

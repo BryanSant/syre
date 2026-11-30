@@ -204,9 +204,13 @@ func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Ticket, old store
 	if err != nil || nt.WorkerID != r.b || nt.TicketID != tk.ID || nt.SessionKind != "chat" || nt.WorkKey != old.WorkKey {
 		t.Fatalf("new task %+v %v", nt, err)
 	}
+	oldCS, _ := r.st.GetChatSessionByTaskID(ctx, old.ID)
 	cs, err := r.st.GetChatSessionByTaskID(ctx, nt.ID)
-	if err != nil || cs.ID != res.NewChatID || cs.WorkerID != r.b || cs.TicketID != tk.ID || cs.AgentSessionID != "" {
-		t.Fatalf("new chat %+v %v", cs, err)
+	// The new chat opens a fresh session on B (not resuming oldCS); under load B's
+	// worker may already have emitted its own new AgentSessionID before we read it.
+	if err != nil || cs.ID != res.NewChatID || cs.WorkerID != r.b || cs.TicketID != tk.ID ||
+		(cs.AgentSessionID != "" && cs.AgentSessionID == oldCS.AgentSessionID) {
+		t.Fatalf("new chat %+v (old %q) %v", cs, oldCS.AgentSessionID, err)
 	}
 	if res.Resumed || !strings.Contains(res.ResumeNote, "new session") {
 		t.Fatalf("resume %v %q", res.Resumed, res.ResumeNote)

@@ -2,10 +2,30 @@ package chat
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
+
+func init() {
+	switch os.Getenv("SYRE_FAKE_MUSE_USAGE") {
+	case "ok":
+		if !slices.Equal(os.Args[1:], []string{"usage", "--json"}) {
+			os.Exit(2)
+		}
+		b, err := os.ReadFile(os.Getenv("FAKE_MUSE_USAGE_FILE"))
+		if err != nil {
+			os.Exit(3)
+		}
+		_, _ = os.Stdout.Write(b)
+		os.Exit(0)
+	case "logged_out":
+		fmt.Println("not logged in")
+		os.Exit(1)
+	}
+}
 
 func TestParseMuseUsage(t *testing.T) {
 	raw, err := os.ReadFile("testdata/muse/usage.json")
@@ -47,22 +67,26 @@ func TestParseMuseUsageNothingObserved(t *testing.T) {
 }
 
 func TestMuseUsageRunsCLI(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "muse")
-	src, _ := filepath.Abs(filepath.Join("testdata", "muse", "usage.json"))
-	script := "#!/bin/sh\n[ \"$1 $2\" = \"usage --json\" ] || exit 2\ncat " + src + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	u := museUsage(context.Background(), Account{Binary: bin})
+	src, err := filepath.Abs(filepath.Join("testdata", "muse", "usage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := museUsage(context.Background(), Account{
+		Binary: exe,
+		Env:    map[string]string{"SYRE_FAKE_MUSE_USAGE": "ok", "FAKE_MUSE_USAGE_FILE": src},
+	})
 	if u.Err != nil || len(u.Windows) != 2 {
 		t.Fatalf("%+v", u)
 	}
-	out := "#!/bin/sh\necho 'not logged in'\nexit 1\n"
-	if err := os.WriteFile(bin, []byte(out), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if u := museUsage(context.Background(), Account{Binary: bin}); u.Note != "Not signed in to Muse" {
+	u = museUsage(context.Background(), Account{
+		Binary: exe,
+		Env:    map[string]string{"SYRE_FAKE_MUSE_USAGE": "logged_out"},
+	})
+	if u.Note != "Not signed in to Muse" {
 		t.Fatalf("%+v", u)
 	}
 }
