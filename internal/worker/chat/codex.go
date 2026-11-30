@@ -597,6 +597,12 @@ type codexSession struct {
 	retainedStderr string // stderr tail captured when the process is closed
 	stop           chan struct{}
 	stopOnce       sync.Once
+	// execs are the unified exec commands running (codex_jobs.go), by item id; subs
+	// maps a sub-agent's thread to the spawn call that started it, subsDone those that
+	// finished.
+	execs    map[string]*codexExec
+	subs     map[string]string
+	subsDone map[string]bool
 }
 
 func (s *codexSession) AgentSessionID() string {
@@ -1123,6 +1129,7 @@ func (s *codexSession) handleExit(gen, code int, stderr string) {
 	s.pending = map[string]*codexPending{}
 	closed := s.closed
 	s.mu.Unlock()
+	s.dropJobs()
 	if closed || t == nil {
 		return
 	}
@@ -1167,6 +1174,21 @@ type codexItem struct {
 	Query   string   `json:"query"`
 	Path    string   `json:"path"`
 	Summary []string `json:"summary"`
+	// commandExecution: the unified exec process running it (unifiedExecStartup).
+	ProcessID      *string `json:"processId"`
+	Source         string  `json:"source"`
+	CommandActions []struct {
+		Command string `json:"command"`
+	} `json:"commandActions"`
+	// collabAgentToolCall (Tool: spawnAgent, wait, closeAgent, …) and subAgentActivity.
+	ReceiverThreadIDs []string `json:"receiverThreadIds"`
+	Prompt            *string  `json:"prompt"`
+	AgentsStates      map[string]struct {
+		Status string `json:"status"`
+	} `json:"agentsStates"`
+	Kind          string `json:"kind"`
+	AgentThreadID string `json:"agentThreadId"`
+	AgentPath     string `json:"agentPath"`
 }
 
 type codexChange struct {
@@ -1220,6 +1242,31 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		}
 		return
 	}
+	if th := codexThreadOf(params); s.childThread(th) {
+		s.onChildNotify(t, th, method, params)
+		return
+	}
+	// Items and polls of commands and sub-agents that outlive the turn arrive after it.
+	switch method {
+	case "item/started", "item/completed":
+		var n struct {
+			Item codexItem `json:"item"`
+		}
+		if unmarshal(params, &n) != nil {
+			return
+		}
+		s.handleItem(t, n.Item, method == "item/completed")
+		return
+	case "item/commandExecution/terminalInteraction":
+		var n struct {
+			ItemID    string `json:"itemId"`
+			ProcessID string `json:"processId"`
+		}
+		if unmarshal(params, &n) == nil && n.ItemID+n.ProcessID != "" {
+			s.backgroundExecs(codexTurnID(t), n.ItemID, n.ProcessID)
+		}
+		return
+	}
 	if t == nil {
 		return
 	}
@@ -1243,6 +1290,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 			Delta  string `json:"delta"`
 		}
 		if unmarshal(params, &n) == nil && n.Delta != "" {
+			s.backgroundExecs(t.id, "", "") // the model speaks again: its calls returned
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: t.id, MessageID: n.ItemID, Text: n.Delta})
 		}
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
@@ -1251,16 +1299,9 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 			Delta  string `json:"delta"`
 		}
 		if unmarshal(params, &n) == nil && n.Delta != "" {
+			s.backgroundExecs(t.id, "", "")
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, TurnID: t.id, MessageID: n.ItemID, Text: n.Delta})
 		}
-	case "item/started", "item/completed":
-		var n struct {
-			Item codexItem `json:"item"`
-		}
-		if unmarshal(params, &n) != nil {
-			return
-		}
-		s.handleItem(t, n.Item, method == "item/completed")
 	case "turn/plan/updated":
 		var n struct {
 			Plan []struct {
@@ -1335,6 +1376,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		s.pending = map[string]*codexPending{}
 		usage, cancelled, errored := t.usage, t.cancelled, t.errored
 		s.mu.Unlock()
+		s.endTurnExecs(t)
 		if usage != nil {
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: t.id, Usage: usage})
 		}
@@ -1465,7 +1507,12 @@ func codexClassifyText(text string) (string, bool) {
 	return protocol.ErrKindOther, false
 }
 
+// handleItem shows an item of the chat's thread; t is nil after the turn (only its
+// jobs and sub-agents are followed then).
 func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
+	if !s.itemJobs(t, it, completed) || t == nil {
+		return
+	}
 	switch it.Type {
 	case "agentMessage":
 		if completed && it.Text != "" {
@@ -1478,6 +1525,9 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 	tc := codexToolCall(it)
 	if tc == nil {
 		return
+	}
+	if completed && it.Type == "subAgentActivity" {
+		tc.Status = "completed" // the item has no status of its own
 	}
 	s.mu.Lock()
 	if prev := t.items[it.ID]; prev != nil {
@@ -1560,8 +1610,16 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 	case "imageView":
 		tc.Name, tc.Kind, tc.Title = "view_image", "read", "View: "+it.Path
 		tc.Paths = []string{it.Path}
-	case "collabAgentToolCall", "subAgentActivity":
-		tc.Name, tc.Kind, tc.Title = it.Type, "think", "Sub-agent"
+	case "collabAgentToolCall":
+		tc.Name, tc.Kind, tc.Title = it.Type, "think", codexCollabTitle(it)
+		if it.Prompt != nil {
+			tc.Input = ccTruncate(*it.Prompt, claudeInputMax)
+		}
+	case "subAgentActivity":
+		if it.Kind != "started" {
+			return nil // its end, a message to it: the sub-agent's own state, no card
+		}
+		tc.Name, tc.Kind, tc.Title = it.Type, "think", "Sub-agent: "+codexAgentName(it.AgentPath)
 	default:
 		return nil
 	}
@@ -1607,10 +1665,11 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		{ID: "reject", Label: "Reject", Kind: "reject_once"},
 	}
 	var common struct {
-		ItemID  string  `json:"itemId"`
-		Reason  *string `json:"reason"`
-		Command *string `json:"command"`
-		Cwd     *string `json:"cwd"`
+		ThreadID string  `json:"threadId"`
+		ItemID   string  `json:"itemId"`
+		Reason   *string `json:"reason"`
+		Command  *string `json:"command"`
+		Cwd      *string `json:"cwd"`
 	}
 	_ = unmarshal(params, &common)
 	reason := ""
@@ -1705,7 +1764,8 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		tid = s.turn.id
 	}
 	s.mu.Unlock()
-	s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: tid, Elicitation: el})
+	// A sub-agent's request is shown as the sub-agent's.
+	s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: tid, ParentToolCallID: s.subOf(common.ThreadID), Elicitation: el})
 }
 
 // ProcessID is the app-server process id, 0 while none runs (ProcessIDer).
