@@ -53,6 +53,7 @@ async function heapMB(page: Page): Promise<number> {
 test('a 100k-line terminal keeps a bounded window and pages the rest in', async ({ page }) => {
   test.skip(process.platform === 'win32', 'seq');
   test.setTimeout(180_000);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const env = loadEnv();
   await page.goto(`${env.baseURL}/command`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
@@ -143,8 +144,27 @@ test('a 100k-line terminal keeps a bounded window and pages the rest in', async 
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+Shift+F');
     await page.getByTestId('term-find-input').fill('4242');
     await page.getByTestId('term-find-input').press('Enter');
-    await expect(page.getByTestId('term-find-count')).toHaveText(/^\d+\/\d+$/);
+    // 20 of 1..100,000 contain "4242" (4242, 14242, 24242, 34242, 42420-42429, …).
+    await expect(page.getByTestId('term-find-count')).toHaveText(/^\d+\/20$/);
     await expect(history.locator('.sy-hrow-hit')).toContainText('4242');
+    // Enter steps to the next match, still found in paged-out history.
+    const hitBefore = await history.locator('.sy-hrow-hit').innerText();
+    await page.getByTestId('term-find-input').press('Enter');
+    await expect(history.locator('.sy-hrow-hit')).not.toHaveText(hitBefore);
+    await expect(history.locator('.sy-hrow-hit')).toContainText('4242');
+
+    // Copy all takes the whole history from the worker, not just xterm's window.
+    await page.getByTestId('term-copy-all').click();
+    await expect
+      .poll(async () => (await page.evaluate(() => navigator.clipboard.readText())).includes('SEQ-DONE'), { timeout: 30_000 })
+      .toBe(true);
+    const copied = (await page.evaluate(() => navigator.clipboard.readText())).split('\n');
+    const nums = copied.filter((l) => /^\d+$/.test(l)).map(Number);
+    console.log(`scrollback: copy all gave ${copied.length} lines, ${(copied.join('\n').length / 1048576).toFixed(2)} MB`);
+    expect(nums.length).toBe(LINES);
+    nums.forEach((n, i) => {
+      if (n !== i + 1) throw new Error(`copied line ${i} is ${n}, want ${i + 1}`);
+    });
 
     // Memory stays within budget after paging around.
     expect(Number(await vp.getAttribute('data-buffer-lines'))).toBeLessThanOrEqual(BUFFER_BUDGET);
