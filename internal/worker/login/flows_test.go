@@ -16,6 +16,7 @@ import (
 func TestBuiltinFlowsValidAndRegistered(t *testing.T) {
 	flows := BuiltinFlows()
 	wantAgents := map[string]bool{
+		"agy":     false,
 		"claude":  false,
 		"codex":   false,
 		"copilot": false,
@@ -317,11 +318,66 @@ func TestBuiltinFlowGrokDeviceCode(t *testing.T) {
 	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
 }
 
+func TestBuiltinFlowAgyPasteCode(t *testing.T) {
+	fp := newFakePty()
+	var gotSpec LaunchSpec
+	events := make(chan protocol.AgentLoginEvent, 16)
+
+	eng := NewEngine(Options{
+		ResolveAccount: func(id string) (chat.Account, error) {
+			return chat.Account{ID: id, Agent: "agy", Binary: "/usr/local/bin/agy"}, nil
+		},
+		StartPty: func(_ context.Context, spec LaunchSpec) (Pty, error) {
+			gotSpec = spec
+			return fp, nil
+		},
+		StatusProbe: func(_ context.Context, acct chat.Account) protocol.AgentAccount {
+			return protocol.AgentAccount{
+				ID:    acct.ID,
+				Agent: acct.Agent,
+				Auth:  protocol.AgentAuthStatus{State: protocol.AuthOK, Email: "alice@example.com"},
+			}
+		},
+		OnEvent:     func(ev protocol.AgentLoginEvent) { events <- ev },
+		Flows:       BuiltinFlows(),
+		DisableShim: true,
+	})
+	defer eng.Shutdown()
+
+	loginID, err := eng.Start(protocol.AgentLoginStart{AccountID: "agy"})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	fp.EmitFixture(t, "agy_login.ansi")
+
+	urlEv := expectEvent(t, events, protocol.LoginEventURL, 5*time.Second)
+	wantURL := "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com&code_challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcclog+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fexperimentsandconfigs+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Faicode+openid&state=BBBBBBBBBBBBBBBBBBBBBB"
+	if urlEv.URL != wantURL {
+		t.Fatalf("url = %q, want %q", urlEv.URL, wantURL)
+	}
+	expectEvent(t, events, protocol.LoginEventNeedsCode, 5*time.Second)
+
+	if wantArgs := []string{"acp", "--login"}; !slices.Equal(gotSpec.Args, wantArgs) {
+		t.Fatalf("launch args = %v, want %v", gotSpec.Args, wantArgs)
+	}
+
+	if err := eng.SubmitCode(protocol.AgentLoginCode{LoginID: loginID, Code: "4/0A-FAKE-AUTH-CODE"}); err != nil {
+		t.Fatalf("SubmitCode: %v", err)
+	}
+	fp.WaitWrittenContains(t, "4/0A-FAKE-AUTH-CODE\r", 3*time.Second)
+	fp.Emit([]byte("\r\nLogged in as alice@example.com.\r\n"))
+	fp.Exit()
+
+	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
+}
+
 // Sanity-check that none of the fixture files accidentally contain the test runner's
 // real home directory or non-placeholder tokens.
 func TestLoginFixturesSanitized(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	for _, name := range []string{
+		"agy_login.ansi",
 		"claude_login.ansi",
 		"codex_login.ansi",
 		"copilot_login.ansi",

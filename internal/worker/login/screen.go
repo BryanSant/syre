@@ -10,9 +10,10 @@ import (
 	"github.com/charmbracelet/x/vt"
 )
 
-// Default VT dimensions: wide enough that long OAuth URLs never wrap across lines.
+// Default VT dimensions: wide enough that long OAuth URLs (e.g. Google's ~654-char
+// agy OAuth URL) never wrap across lines.
 const (
-	DefaultCols = 500
+	DefaultCols = 1000
 	DefaultRows = 40
 )
 
@@ -28,7 +29,7 @@ type Screen struct {
 	dirty bool
 }
 
-// NewScreen constructs a VT screen with cols x rows (defaulting to 500x40).
+// NewScreen constructs a VT screen with cols x rows (defaulting to 1000x40).
 func NewScreen(cols, rows int) *Screen {
 	if cols <= 0 {
 		cols = DefaultCols

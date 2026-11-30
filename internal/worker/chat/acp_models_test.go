@@ -373,6 +373,9 @@ func TestLoginCommandArgsTable(t *testing.T) {
 		{"cursor", "login", "login"},
 		{"grok", "login", "login"},
 		{"grok", "device_auth", "login --device-auth"},
+		{"agy", "login", "acp --login"},
+		{"agy", "acp_login", "acp --login"},
+		{"agy", "interactive", ""},
 	}
 	for _, tc := range cases {
 		got, ok := LoginCommandArgs(tc.agent, tc.launch)
