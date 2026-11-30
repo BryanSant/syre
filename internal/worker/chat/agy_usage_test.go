@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // The recorded output of agy 1.5.18's /usage (bocamacmini, 2026-11-28).
@@ -59,7 +60,7 @@ func TestParseAgyUsageUnknownBucketIsNotExhausted(t *testing.T) {
 // Copilot's plan quotas come back through the usage hook (SYR-PFBW5).
 func TestCopilotUsageFromPlanCache(t *testing.T) {
 	dir := t.TempDir()
-	cache := "// copilot cache\n" + `{"copilotUserCache":{"github.com:u":{"retrievedAt":"2026-11-27T20:00:00Z","response":{"quota_reset_date_utc":"2026-12-01T00:00:00Z",
+	cache := "// copilot cache\n" + `{"copilotUserCache":{"github.com:u":{"retrievedAt":"2026-11-27T20:00:00Z","response":{"copilot_plan":"individual","quota_reset_date_utc":"2026-12-01T00:00:00Z",
 	  "quota_snapshots":{"premium_interactions":{"entitlement":300,"percent_remaining":40,"unlimited":false},
 	                     "chat":{"entitlement":0,"percent_remaining":100,"unlimited":true}}}}}}`
 	if err := os.WriteFile(filepath.Join(dir, "copilot-user-cache.json"), []byte(cache), 0o600); err != nil {
@@ -72,6 +73,10 @@ func TestCopilotUsageFromPlanCache(t *testing.T) {
 	w := u.Windows[0]
 	if w.Window != "monthly_premium" || w.UsedPercent != 60 || w.ResetsAt == nil || w.Label == "" {
 		t.Fatalf("premium window: %+v", w)
+	}
+	// The cache's retrievedAt is the window's "as of" and copilot_plan the plan (SYR-E5DK7).
+	if w.ObservedAt == nil || !w.ObservedAt.Equal(time.Date(2026, 11, 27, 20, 0, 0, 0, time.UTC)) || u.Plan != "individual" {
+		t.Fatalf("as-of/plan: observed %v plan %q", w.ObservedAt, u.Plan)
 	}
 	if empty := copilotUsage(t.Context(), Account{ID: "copilot", Env: map[string]string{"COPILOT_CACHE_HOME": t.TempDir()}}); len(empty.Windows) != 0 || empty.Note == "" {
 		t.Fatalf("no cache: %+v", empty)

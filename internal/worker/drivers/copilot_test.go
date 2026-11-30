@@ -270,6 +270,24 @@ func TestReadCopilotQuotasPremium(t *testing.T) {
 	}
 }
 
+// A paid token-billed plan is expected to carry its monthly allowance in premium_interactions
+// (entitlement > 0, has_quota); only the Free-tier shape was captured, so this is a synthetic
+// guard that such a bucket is reported with the plan, reset and refresh time (SYR-E5DK7).
+func TestCopilotPlanUsagePaidShape(t *testing.T) {
+	cache := t.TempDir()
+	body := `{"copilotUserCache":{"v1:old":{"retrievedAt":"2026-11-01T00:00:00Z","response":{"copilot_plan":"free","quota_snapshots":{}}},` +
+		`"v1:a":{"retrievedAt":"2026-11-29T19:34:16.239Z","response":{"copilot_plan":"individual_pro","token_based_billing":true,"quota_reset_date_utc":"2026-12-01T00:00:00.000Z","quota_snapshots":{` +
+		`"premium_interactions":{"entitlement":1500,"remaining":1200,"percent_remaining":80,"unlimited":false,"has_quota":true,"token_based_billing":true}}}}}}`
+	if err := os.WriteFile(filepath.Join(cache, "copilot-user-cache.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	qs := CopilotPlanUsage([]string{"COPILOT_CACHE_HOME=" + cache})
+	if len(qs) != 1 || qs[0].Window != "premium" || qs[0].UsedPercent != 20 || qs[0].Plan != "individual_pro" ||
+		qs[0].ResetsAt == nil || qs[0].ObservedAt == nil || !qs[0].ObservedAt.Equal(time.Date(2026, 11, 29, 19, 34, 16, 239000000, time.UTC)) {
+		t.Fatalf("paid plan: %+v", qs)
+	}
+}
+
 func TestAgentHomeDirOverrides(t *testing.T) {
 	t.Setenv("COPILOT_HOME", "/from/daemon")
 	if got := agentHomeDir([]string{"COPILOT_HOME=/from/task"}, "COPILOT_HOME", ".copilot"); got != "/from/task" {

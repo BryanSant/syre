@@ -136,16 +136,18 @@ func agyGroupSlug(name string) string {
 // prompt (checked with 1.0.114), so it is never run.
 func copilotUsage(_ context.Context, acct Account) acpUsage {
 	var out []protocol.AgentRateLimit
+	plan := ""
 	for _, q := range drivers.CopilotPlanUsage(EnvList(acct)) {
-		rl := protocol.AgentRateLimit{Window: "monthly_" + q.Window, Label: q.Label, UsedPercent: math.Round(q.UsedPercent*10) / 10, ResetsAt: q.ResetsAt,
+		rl := protocol.AgentRateLimit{Window: "monthly_" + q.Window, Label: q.Label, UsedPercent: math.Round(q.UsedPercent*10) / 10, ResetsAt: q.ResetsAt, ObservedAt: q.ObservedAt,
 			State: claudePercentState(q.UsedPercent)}
 		if q.UsedPercent >= 100 {
 			rl.State = "exhausted"
 		}
 		out = append(out, rl)
+		plan = cmpOrString(plan, q.Plan)
 	}
 	if len(out) == 0 {
 		return acpUsage{Note: "Copilot hasn't cached its plan yet: it shows after a Copilot session"}
 	}
-	return acpUsage{Windows: out}
+	return acpUsage{Windows: out, Plan: plan}
 }
