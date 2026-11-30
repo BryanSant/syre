@@ -265,9 +265,15 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                 @if (providerNote(r); as note) {
                   <span class="block truncate fs-11 text-[#e9bd76]" data-testid="provider-directive">{{ note }}</span>
                 }
+                @if (r.health === 'unknown' && r.account.auth?.detail) {
+                  <!-- Why the state is unknown and how to fix it (e.g. a Keychain login Syre backs off from, SYR-SXR52). -->
+                  <span class="block whitespace-normal fs-11 text-[var(--sy-text-muted)]" data-testid="usage-auth-detail">{{ r.account.auth?.detail }}</span>
+                }
               </span>
               @if (r.health === 'logged_out') {
                 <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="relogin(r)">Sign in</button>
+              } @else if (r.health === 'unknown') {
+                <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="usage-check-again" [disabled]="accounts.refreshing()" (click)="accounts.refresh(r.workerId, r.account.id)">Check again</button>
               } @else if (r.percent !== null) {
                 <sy-usage-ring [percent]="r.percent" [tone]="r.health" [size]="16" />
               }

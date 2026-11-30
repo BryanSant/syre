@@ -201,6 +201,23 @@ describe('footer usage', () => {
     expect(el.querySelector('[data-agent-row="grok"]')!.textContent).toContain('Not installed on any machine');
   });
 
+  it('says why a login could not be checked and offers to check that account again (SYR-SXR52)', async () => {
+    const store = TestBed.inject(AgentAccountsStore);
+    const detail = "Syre couldn't read Cursor's login from the macOS Keychain (access was refused or it isn't signed in), so it won't check again until 21:40.";
+    store.applyWorkerAccounts(FIXTURE_WORKER_ID, [claudeAccount(), { ...cursorAccount(), usage: [], auth: { state: 'unknown', detail } }]);
+    const fixture = TestBed.createComponent(FooterUsageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-testid="footer-usage"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const cursor = el.querySelector('[data-account-row="cursor"]')!;
+    expect(cursor.querySelector('[data-testid="usage-auth-detail"]')?.textContent).toBe(detail);
+    (cursor.querySelector('[data-testid="usage-check-again"]') as HTMLButtonElement).click();
+    expect(TestBed.inject(ApiClientService).refreshAgentAccounts).toHaveBeenCalledWith({ worker_id: FIXTURE_WORKER_ID, account_id: 'cursor' });
+    expect(el.querySelector('[data-account-row="claude"] [data-testid="usage-check-again"]')).toBeNull();
+  });
+
   it('opens the sign-in flow from the alert', async () => {
     const { el } = await setup();
     (el.querySelector('[data-testid="footer-auth-alert"]') as HTMLButtonElement).click();

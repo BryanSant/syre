@@ -45,6 +45,9 @@ type CapabilitiesOptions struct {
 	// Sandboxed marks approval modes above protocol.SandboxMaxRisk as disabled (syred
 	// --sandbox refuses them).
 	Sandboxed bool
+	// KeychainLogin reports whether an account's CLI reads its login from the macOS
+	// Keychain (default AccountEntry.KeychainLogin): its failed probes back off.
+	KeychainLogin func(AccountEntry) bool
 }
 
 // Capabilities probes every account concurrently (with timeouts and per-account caching)
@@ -60,6 +63,8 @@ type Capabilities struct {
 	// stick until ResetsAt even if a probe (which may lag) says otherwise.
 	overlays map[string]map[string]overlay
 	probing  map[string]chan struct{}
+	// backoff holds keychain logins whose probes keep failing (SYR-SXR52).
+	backoff map[string]probeBackoff
 	// runs are the recent probes, by agent: a session one leaves behind is Syre's own.
 	runs []probeRun
 }
@@ -114,12 +119,16 @@ func NewCapabilities(opts CapabilitiesOptions) *Capabilities {
 	if opts.Engine == nil {
 		opts.Engine = func(string) (Engine, bool) { return nil, false }
 	}
+	if opts.KeychainLogin == nil {
+		opts.KeychainLogin = AccountEntry.KeychainLogin
+	}
 	c := &Capabilities{
 		opts:     opts,
 		cache:    map[string]capEntry{},
 		forcedAt: map[string]time.Time{},
 		overlays: map[string]map[string]overlay{},
 		probing:  map[string]chan struct{}{},
+		backoff:  map[string]probeBackoff{},
 	}
 	c.loadOverlays()
 	return c
@@ -208,7 +217,9 @@ func (c *Capabilities) Invalidate(id string) bool {
 }
 
 // Forget drops the cached result of one account (every account when id is ""), without
-// the rate limit of Invalidate: used for explicit user refreshes.
+// the rate limit of Invalidate: used for explicit user refreshes. Refreshing one account
+// also ends its keychain back-off; refreshing them all leaves backed-off accounts alone,
+// so a general refresh never brings the Keychain prompts back (SYR-SXR52).
 func (c *Capabilities) Forget(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -217,6 +228,7 @@ func (c *Capabilities) Forget(id string) {
 		return
 	}
 	delete(c.cache, id)
+	delete(c.backoff, id)
 }
 
 // NoteRateLimit records subscription window state seen in a chat for an account and
@@ -387,6 +399,11 @@ func (c *Capabilities) Report(ctx context.Context, force bool) protocol.AgentCap
 			delete(c.cache, id)
 		}
 	}
+	for id := range c.backoff {
+		if !keep[id] {
+			delete(c.backoff, id)
+		}
+	}
 	c.mu.Unlock()
 	return protocol.AgentCapabilitiesReport{Accounts: results}
 }
@@ -399,8 +416,15 @@ func (c *Capabilities) skeleton(e AccountEntry) protocol.AgentAccount {
 // account returns one account's capabilities from cache or a fresh probe. Concurrent
 // callers share one probe per account.
 func (c *Capabilities) account(ctx context.Context, e AccountEntry, force bool) protocol.AgentAccount {
+	keychain := c.opts.KeychainLogin(e)
 	for {
 		c.mu.Lock()
+		// A keychain login whose probes keep failing is not probed again until its back-off
+		// ends, whatever asked (SYR-SXR52).
+		if b, ok := c.backoff[e.ID]; ok && keychain && c.opts.Now().Before(b.until) {
+			c.mu.Unlock()
+			return b.last
+		}
 		if ent, ok := c.cache[e.ID]; ok && !force && c.opts.Now().Sub(ent.at) < c.opts.TTL {
 			c.mu.Unlock()
 			return ent.acct
@@ -426,12 +450,36 @@ func (c *Capabilities) account(ctx context.Context, e AccountEntry, force bool) 
 		if prev, ok := c.cache[e.ID]; ok {
 			res = keepLastUsage(res, prev, c.opts.Now())
 		}
+		if keychain {
+			res = c.noteKeychainLocked(ctx, e, res)
+		}
 		c.cache[e.ID] = capEntry{acct: res, at: c.opts.Now()}
 		delete(c.probing, e.ID)
 		close(done)
 		c.mu.Unlock()
 		return res
 	}
+}
+
+// noteKeychainLocked updates a keychain login's back-off from a probe result: a signed-in
+// result ends it, a failed one (not a cancelled probe) starts or lengthens it and says
+// so on the account. c.mu held.
+func (c *Capabilities) noteKeychainLocked(ctx context.Context, e AccountEntry, res protocol.AgentAccount) protocol.AgentAccount {
+	if res.Auth.State == protocol.AuthOK {
+		delete(c.backoff, e.ID)
+		return res
+	}
+	if ctx.Err() != nil {
+		return res
+	}
+	b := c.backoff[e.ID]
+	b.fails++
+	b.until = c.opts.Now().Add(keychainBackoff(b.fails))
+	res = withKeychainNote(res, e, b.until)
+	b.last = res
+	c.backoff[e.ID] = b
+	c.opts.Logger.Info("agent login in the Keychain could not be checked; backing off", "account", e.ID, "agent", e.Agent, "failures", b.fails, "until", b.until)
+	return res
 }
 
 func (c *Capabilities) failed(e AccountEntry, detail string) protocol.AgentAccount {

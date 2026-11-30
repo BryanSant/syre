@@ -54,7 +54,12 @@ func (e *acpEngine) Probe(ctx context.Context, acct Account) protocol.AgentAccou
 
 	ent.mu.Lock()
 	defer ent.mu.Unlock()
-	if !ent.at.IsZero() && time.Since(ent.at) < acpProbeTTL {
+	ttl := acpProbeTTL
+	if accountKeychainLogin(acct) {
+		// Each probe starts the CLI, which reads its login from the Keychain (SYR-SXR52).
+		ttl = acpKeychainProbeTTL
+	}
+	if !ent.at.IsZero() && time.Since(ent.at) < ttl {
 		return e.withUsage(ctx, acct, key, ent.res)
 	}
 	res := e.probe(ctx, acct)
