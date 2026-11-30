@@ -26,6 +26,7 @@ export type ToolView =
   | { shape: 'fetch'; url: string; query: string; output: string }
   | { shape: 'agent'; description: string; agentType: string; prompt: string; output: string }
   | { shape: 'skill'; skill: string; args: string; output: string }
+  | { shape: 'markdown'; output: string }
   | { shape: 'generic' };
 
 type Obj = Record<string, unknown>;
@@ -69,6 +70,7 @@ export function toolView(call: AgentToolCall): ToolView {
     const skill = str(input, 'skill', 'name', 'command').replace(/^\//, '');
     if (skill) return { shape: 'skill', skill, args: str(input, 'args', 'arguments'), output };
   }
+  if (isMcp(name) && looksLikeMarkdown(output)) return { shape: 'markdown', output };
   const subagentName = name === 'other' ? str(input, '_toolName', 'variant').toLowerCase() : name;
   if (/^(task|agent|spawn_agent|invoke_subagent|collabagenttoolcall|subagentactivity)$/.test(subagentName)) {
     const prompt = str(input, 'prompt', 'Prompt', 'message') || (input ? '' : (call.input ?? ''));
@@ -82,6 +84,16 @@ export function toolView(call: AgentToolCall): ToolView {
     };
   }
   return { shape: 'generic' };
+}
+
+/** An MCP tool: Claude's mcp__server__tool, Codex's server.tool. */
+function isMcp(name: string): boolean {
+  return name.startsWith('mcp__') || /^[\w-]+\.[\w-]+$/.test(name);
+}
+
+/** Output with a heading or a fenced code block, as Playwright's "### Result" sections. */
+export function looksLikeMarkdown(out: string): boolean {
+  return /^#{1,6} \S/m.test(out) || /^ {0,3}(```|~~~)/m.test(out);
 }
 
 // --- input parsing ----------------------------------------------------------------------

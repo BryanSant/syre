@@ -272,6 +272,11 @@ let nextId = 0;
                   </div>
                 }
               }
+              @case ('markdown') {
+                @if (v.shape === 'markdown') {
+                  <div class="max-h-96 overflow-auto rounded-[var(--sy-radius-md)] bg-black/20 p-2.5" data-testid="tool-markdown"><app-markdown-view [content]="v.output" /></div>
+                }
+              }
               @case ('skill') {
                 @if (v.shape === 'skill') {
                   <div class="space-y-2" data-testid="tool-skill">

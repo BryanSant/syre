@@ -416,6 +416,34 @@ describe('toolView: read, search, fetch, agent', () => {
     }
   });
 
+  it('MCP output written in markdown gets a markdown view', () => {
+    const out = '### Ran Playwright code\n```js\nawait page.goto("https://x.test");\n```\n### Page\n- Title: X';
+    for (const name of ['mcp__plugin_playwright_playwright__browser_navigate', 'playwright.browser_navigate']) {
+      const v = toolView({ id: 'x', name, kind: 'other', status: 'completed', input: '{"url":"https://x.test"}', output: out });
+      expect(v.shape, name).toBe('markdown');
+      if (v.shape === 'markdown') expect(v.output).toContain('### Page');
+    }
+    expect(toolView({ id: 'x', name: 'mcp__ka__ka_get', output: 'plain text, no markdown' }).shape).toBe('generic');
+    expect(toolView({ id: 'x', name: 'Frobnicate', output: '# heading' }).shape).toBe('generic');
+  });
+
+  it('the card renders MCP markdown as headings and code blocks, never as HTML', () => {
+    const fixture = TestBed.createComponent(ToolCallCardComponent);
+    fixture.componentRef.setInput('call', {
+      id: 'x',
+      name: 'mcp__playwright__browser_snapshot',
+      status: 'completed',
+      output: '### Result\n```js\nfoo()\n```\n<img src=x onerror=alert(1)>',
+    } as AgentToolCall);
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const box = el.querySelector('[data-testid="tool-markdown"]')!;
+    expect(box.querySelector('h1,h2,h3,h4,h5,h6')?.textContent).toContain('Result');
+    expect(box.querySelector('pre, code')).toBeTruthy();
+    expect(box.querySelector('img')).toBeNull();
+  });
+
   it('an unknown tool stays generic', () => {
     expect(toolView({ id: 'x', name: 'mcp__ka__ka_get', input: '{"id":"SYR-1"}' }).shape).toBe('generic');
   });
