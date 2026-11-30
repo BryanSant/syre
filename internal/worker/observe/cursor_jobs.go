@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -38,7 +39,7 @@ func init() {
 	// grok 2.0's agent host writes its shells' terminals here; grok 1.x's go to
 	// sessions/…/terminal/<id>.log (grok.go), which has no poller.
 	RegisterJobPoller("grok", func(_ protocol.BackgroundJob, file string) (string, *int, bool) {
-		if !cursorTerminalFile.MatchString(file) {
+		if !cursorTerminalFile.MatchString(filepath.ToSlash(file)) {
 			return "", nil, false
 		}
 		return cursorTerminalState(file)

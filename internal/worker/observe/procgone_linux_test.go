@@ -3,7 +3,6 @@
 package observe
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
 // fakeProc lays out /proc/<pid> the way Linux shows it to the process's own user:
