@@ -13,11 +13,11 @@ function render(name: string, size = 14): HTMLElement {
 
 describe('agent marks (SYR-TFG0Q)', () => {
   it('has a mark for every agent syre runs', () => {
-    expect(Object.keys(AGENT_MARKS).sort()).toEqual(['agy', 'claude', 'codex', 'copilot', 'cursor', 'grok']);
+    expect(Object.keys(AGENT_MARKS).sort()).toEqual(['agy', 'claude', 'codex', 'copilot', 'cursor', 'grok', 'muse']);
   });
 
   it('draws one-color and Claude marks inline, at the asked size', () => {
-    for (const name of ['claude', 'grok', 'codex', 'copilot', 'cursor']) {
+    for (const name of ['claude', 'grok', 'codex', 'copilot', 'cursor', 'muse']) {
       const svg = render(name, 16).querySelector('svg')!;
       expect(svg, name).toBeTruthy();
       expect(svg.getAttribute('width')).toBe('16');

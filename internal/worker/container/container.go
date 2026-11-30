@@ -255,6 +255,7 @@ var loginDirs = map[string][]string{
 	"cursor":  {".cursor", ".config/cursor"},
 	"copilot": {".copilot", ".config/github-copilot"},
 	"agy":     {".gemini"},
+	"muse":    {".config/muse", ".local/share/muse"},
 }
 
 func loginMounts(home, agent string, env []string) []Mount {

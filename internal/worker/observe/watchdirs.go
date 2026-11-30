@@ -121,3 +121,21 @@ func (a *AgySource) WatchDirs() []WatchDir {
 
 // ExpireProcs implements ProcExpirer.
 func (a *AgySource) ExpireProcs() { a.procFinder().expire() }
+
+// WatchDirs implements Watched: sessions/<yyyy>/<mm>/<dd>/<id>/ holds session.jsonl and the
+// .session.lock of the muse running it.
+func (m *MuseSource) WatchDirs() []WatchDir {
+	if m.Dirs == nil {
+		return nil
+	}
+	var out []WatchDir
+	for _, d := range m.Dirs() {
+		if d.Dir != "" {
+			out = append(out, WatchDir{Path: filepath.Join(d.Dir, "sessions"), Depth: 4})
+		}
+	}
+	return out
+}
+
+// ExpireProcs implements ProcExpirer.
+func (m *MuseSource) ExpireProcs() { m.procFinder().expire() }

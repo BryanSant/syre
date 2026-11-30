@@ -26,9 +26,11 @@ import (
 //	codex    app-server skills/extraRoots/set  (<folder>/skills; skill syre:<name>)
 //	cursor   ~/.cursor/skills/<name>           (its ACP mode ignores --plugin-dir)
 //	agy      ~/.gemini/config/skills/<name>    (no per-session skill option)
+//	muse     ~/.config/muse/skills/<name>      (no per-session skill option; `muse skills list`
+//	                                            shows it as a user skill, verified on 1.4.25)
 //
 // The first four are per session: nothing outside syred's folder changes and only the
-// commander chat sees the skill. cursor and agy only read skills from the user's own
+// commander chat sees the skill. cursor, agy and muse only read skills from the user's own
 // folder, so there the skill is copied in (and visible to the user's other sessions of
 // that agent; its description scopes it to Syre Commander). Every write happens only
 // when the content differs, so installing again is a no-op and a hub with newer content
@@ -56,6 +58,8 @@ func userSkillsDir(agent, home string) string {
 		return filepath.Join(home, ".cursor", "skills")
 	case "agy":
 		return filepath.Join(home, ".gemini", "config", "skills")
+	case "muse":
+		return filepath.Join(home, ".config", "muse", "skills")
 	}
 	return ""
 }
@@ -121,11 +125,11 @@ func withCopyMarker(content string) string {
 }
 
 // RemoveSkillCopies removes the skills syred copied into the user skill folders of
-// cursor and agy (the files that carry its marker) and the plugin folder pluginDir.
+// cursor, agy and muse (the files that carry its marker) and the plugin folder pluginDir.
 // It returns the paths it removed.
 func RemoveSkillCopies(pluginDir, home string) ([]string, error) {
 	var removed []string
-	for _, agent := range []string{"cursor", "agy"} {
+	for _, agent := range []string{"cursor", "agy", "muse"} {
 		dir := userSkillsDir(agent, home)
 		entries, err := os.ReadDir(dir)
 		if err != nil {

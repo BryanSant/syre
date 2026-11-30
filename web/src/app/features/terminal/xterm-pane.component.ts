@@ -375,6 +375,8 @@ export class XtermPaneComponent implements OnDestroy {
         return 'GitHub Copilot';
       case 'cursor':
         return 'Cursor Agent';
+      case 'muse':
+        return 'Muse Code';
       case 'shell':
         return 'Shell';
       case 'mock':

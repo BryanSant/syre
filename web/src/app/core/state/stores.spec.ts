@@ -148,6 +148,29 @@ describe('FleetStore (Zoneless Signals)', () => {
     expect(fleet.repos().length).toBe(0);
   });
 
+  it('guesses Muse over the mock agent when it is the best agent a machine has', () => {
+    TestBed.configureTestingModule({});
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker({
+      id: 'w-muse',
+      sid: 'w-muse-sid',
+      name: 'localhost',
+      host_group: 'localhost',
+      os: 'linux',
+      arch: 'amd64',
+      isolation: 'host',
+      permission_mode: 'full_access',
+      agents: ['shell', 'mock', 'muse'],
+      tags: { local: 'true' },
+      max_concurrent: 4,
+      status: 'online',
+      last_seen_at: new Date().toISOString(),
+    });
+    const r = fleet.resolveSessionDefaults();
+    expect(r.agent).toBe('muse');
+    expect(r.agent_source).toBe('guess');
+  });
+
   it('parses markdown, attachments and tool card task ids', () => {
     const blocks = parseMarkdown('# Summary\n\n- Check `main.go`\n\n```go\nfmt.Println("ok")\n```');
     expect(blocks.map((b) => b.kind)).toEqual(['heading', 'list', 'code']);

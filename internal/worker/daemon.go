@@ -303,6 +303,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			CopilotDirs: func() []observe.CopilotDir { return observedCopilotDirs(d.accounts) },
 			CursorDirs:  func() []observe.CursorDir { return observedCursorDirs(d.accounts) },
 			AgyDirs:     func() []observe.AgyDir { return observedAgyDirs(d.accounts) },
+			MuseDirs:    func() []observe.MuseDir { return observedMuseDirs(d.accounts) },
 			Procs:       osProcTable(),
 			IsManaged:   func(pid int) bool { return pid == self || d.runner.IsManagedPID(pid) },
 			MayManage: func() bool {
