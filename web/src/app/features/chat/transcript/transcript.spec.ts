@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_CHAT_ID, claudeAccount, ev, resetSeq, sampleTurn } from '../../../../testing/agent-chat.fixtures';
 import { AgentAccount, AgentChatError, ChatStatus } from '../../../core/models/agent-chat.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
+import type { ChatEventSearchResult } from '../../../core/services/chat-protocol';
+import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
 import { ElicitationItem, TranscriptItem, applyEvents, emptyTranscript } from '../../../core/state/chat-transcript';
 import { StatusPillComponent, statusLook } from '../status-pill.component';
 import { ChatTranscriptComponent, usageLine } from './chat-transcript.component';
@@ -80,6 +82,7 @@ describe('status pill', () => {
       workerId="w1"
       accountId="claude2"
       [alternatives]="alternatives()"
+      [pager]="pager()"
       (answer)="answers.push($event)"
       (retry)="retries = retries + 1"
       (switchAccount)="switched.push($event.id)"
@@ -92,6 +95,7 @@ class Host {
   readonly items = signal<TranscriptItem[]>([]);
   readonly status = signal<ChatStatus>('idle');
   readonly alternatives = signal<AgentAccount[]>([]);
+  readonly pager = signal<TranscriptPager | null>(null);
   answers: ElicitationAnswer[] = [];
   retries = 0;
   switched: string[] = [];
@@ -365,5 +369,111 @@ describe('ChatTranscriptComponent', () => {
     expect(copy[0].textContent).toContain('Copied');
     expect(copy[0].getAttribute('aria-label')).toBe('Answer copied');
     expect(copy[1].textContent).toContain('Copy');
+  });
+
+  it('finds across paged-out history, steps with Enter/Shift+Enter, seeks, highlights and unfolds (SYR-FHWRV)', async () => {
+    const pagedOutEvents = [
+      ev('user_message', { turn_id: 'early', text: 'Early Zephyr prompt' }),
+      ev('message', { turn_id: 'early', message_id: 'em1', text: 'Working on zephyr' }),
+      ev('tool_call', { turn_id: 'early', tool_call: { id: 'et1', name: 'Bash', status: 'completed', output: 'ok' } }),
+      ev('tool_call', { turn_id: 'early', tool_call: { id: 'et2', name: 'Bash', status: 'completed', output: 'ok' } }),
+      ev('message', { turn_id: 'early', message_id: 'em2', text: 'All done.' }),
+      ev('turn_end', { turn_id: 'early', stop_reason: 'end_turn' }),
+    ];
+    const tailEvents = [
+      ev('user_message', { turn_id: 'late', text: 'Late question' }),
+      ev('message', { turn_id: 'late', message_id: 'lm1', text: 'Late zephyr reply' }),
+      ev('turn_end', { turn_id: 'late', stop_reason: 'end_turn' }),
+    ];
+    const earlyItems = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), pagedOutEvents).items;
+    const tailItems = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), tailEvents).items;
+
+    const pagingState = signal<ChatPaging>({ before: 4000, after: 0, resident: tailEvents.length, loading: null });
+    const searchResult: ChatEventSearchResult = {
+      matches: [
+        { seq: pagedOutEvents[0].seq, offset: 0, kind: 'user_message', turn_id: 'early' },
+        { seq: pagedOutEvents[1].seq, offset: 1, kind: 'message', turn_id: 'early' },
+        { seq: tailEvents[1].seq, offset: 4001, kind: 'message', turn_id: 'late' },
+      ],
+      total: 3,
+    };
+    const search = vi.fn(async () => searchResult);
+    const seek = vi.fn(async (index: number) => {
+      if (index < 100) {
+        fixture.componentInstance.items.set(earlyItems);
+        pagingState.set({ before: 0, after: 4000, resident: pagedOutEvents.length, loading: null });
+      } else {
+        fixture.componentInstance.items.set(tailItems);
+        pagingState.set({ before: 4000, after: 0, resident: tailEvents.length, loading: null });
+      }
+    });
+    const pager: TranscriptPager = {
+      state: pagingState,
+      loadOlder: vi.fn(async () => undefined),
+      loadNewer: vi.fn(async () => undefined),
+      seek,
+      jumpToEnd: vi.fn(async () => undefined),
+      setFocus: vi.fn(),
+      copyText: vi.fn(async () => ''),
+      search,
+    };
+
+    const { fixture, el, render } = await setup(tailEvents);
+    fixture.componentInstance.pager.set(pager);
+    await render();
+
+    // Ctrl+F while the transcript has focus opens the find bar.
+    const scroller = el.querySelector('[role="log"]') as HTMLElement;
+    scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+    await render();
+    const input = el.querySelector('[data-testid="chat-find-input"]') as HTMLInputElement;
+    expect(input).toBeTruthy();
+
+    // Enter searches the whole conversation and lands on the newest match (1/3), already in memory.
+    input.value = 'zephyr';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await Promise.resolve();
+    await render();
+    expect(search).toHaveBeenCalledWith('zephyr', false);
+    expect(el.querySelector('[data-testid="chat-find-count"]')!.textContent).toBe('1/3');
+    expect(seek).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-find-hit="true"]')!.textContent).toContain('Late zephyr reply');
+
+    // Second Enter steps to 2/3 in paged-out history: seeks there, unfolds the turn's work, and highlights it.
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await Promise.resolve();
+    await render();
+    expect(seek).toHaveBeenCalledWith(1);
+    expect(el.querySelector('[data-testid="chat-find-count"]')!.textContent).toBe('2/3');
+    expect(el.querySelector('[data-find-hit="true"]')!.textContent).toContain('Working on zephyr');
+
+    // Third Enter steps to 3/3 (already paged in now, no extra seek).
+    seek.mockClear();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await Promise.resolve();
+    await render();
+    expect(seek).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="chat-find-count"]')!.textContent).toBe('3/3');
+    expect(el.querySelector('[data-find-hit="true"]')!.textContent).toContain('Early Zephyr prompt');
+
+    // Shift+Enter steps back to 2/3.
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
+    await Promise.resolve();
+    await render();
+    expect(el.querySelector('[data-testid="chat-find-count"]')!.textContent).toBe('2/3');
+    expect(el.querySelector('[data-find-hit="true"]')!.textContent).toContain('Working on zephyr');
+
+    // Toggling Tools re-queries with includeTools = true.
+    (el.querySelector('[data-testid="chat-find-tools"]') as HTMLButtonElement).click();
+    await Promise.resolve();
+    await render();
+    expect(search).toHaveBeenCalledWith('zephyr', true);
+
+    // Escape closes the find bar and clears the highlight.
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await render();
+    expect(el.querySelector('[data-testid="chat-find-bar"]')).toBeNull();
+    expect(el.querySelector('[data-find-hit="true"]')).toBeNull();
   });
 });

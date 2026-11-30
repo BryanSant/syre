@@ -3,7 +3,7 @@ import { Injectable, Signal, computed, inject, signal } from '@angular/core';
 import { AgentChatCreateRequest, AgentChatEvent, ChatStatus } from '../models/agent-chat.models';
 import { ChatSession } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
-import { ChatEventsQuery } from '../services/chat-protocol';
+import { ChatEventSearchResult, ChatEventsQuery } from '../services/chat-protocol';
 import { ChatControlFrame, ChatTransportService } from '../services/chat-transport.service';
 import {
   TranscriptState,
@@ -76,6 +76,8 @@ export interface TranscriptPager {
   setFocus(fraction: number): void;
   /** The whole conversation as text, fetched from the hub. */
   copyText(): Promise<string>;
+  /** Searches the whole stored conversation on the hub (SYR-FHWRV). */
+  search(query: string, includeTools?: boolean): Promise<ChatEventSearchResult>;
 }
 
 /**
@@ -200,6 +202,7 @@ export class AgentChatStore {
         jumpToEnd: () => this.jumpToEnd(chatId),
         setFocus: (f) => this.setFocus(chatId, f),
         copyText: () => this.conversationText(chatId),
+        search: (query, includeTools) => this.search(chatId, query, includeTools),
       };
       this.pagers.set(chatId, p);
     }
@@ -255,6 +258,13 @@ export class AgentChatStore {
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
     }
+  }
+
+  /** Searches the whole stored conversation on the hub, in seq order (oldest first). */
+  async search(chatId: string, query: string, includeTools = false): Promise<ChatEventSearchResult> {
+    const q = query.trim();
+    if (!q) return { matches: [], total: 0 };
+    return this.api.searchAgentChatEvents(chatId, q, includeTools);
   }
 
   /**

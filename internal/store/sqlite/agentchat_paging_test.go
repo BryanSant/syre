@@ -75,3 +75,54 @@ func TestChatEventsPageBackwards(t *testing.T) {
 		t.Fatalf("empty span = %+v", empty)
 	}
 }
+
+// SearchChatEvents finds case-insensitive matches across user text and agent prose
+// (coalescing live message deltas), leaves tool output out unless asked, and reports
+// each match's seq and 0-based position in the full event log.
+func TestSearchChatEvents(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	if err := st.CreateChatSession(ctx, store.ChatSession{ID: "c1", Title: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	appendEv(t, st, 2, "t1", protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: "Find the Needle here"})
+	appendEv(t, st, 4, "t1", protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: "tc1", Name: "Bash", Title: "grep needle", Status: "running"}})
+	appendEv(t, st, 6, "t1", protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: "tc1", Name: "Bash", Output: "needle in stdout", Status: "completed"}})
+	appendEv(t, st, 8, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: "m1", Text: "No match in this reply"})
+	appendEv(t, st, 10, "t1", protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"})
+	appendEv(t, st, 12, "t2", protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: "needle notice ignored"})
+	appendEv(t, st, 14, "t2", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: "m2", Text: "split nee"})
+	appendEv(t, st, 16, "t2", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: "m2", Text: "dle across deltas"})
+
+	res, err := st.SearchChatEvents(ctx, "c1", "needle", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []store.ChatEventMatch{
+		{Seq: 2, Offset: 0, Kind: protocol.EventUserMessage, TurnID: "t1"},
+		{Seq: 14, Offset: 6, Kind: protocol.EventMessageDelta, TurnID: "t2"},
+	}
+	if res.Total != 2 || !slices.Equal(res.Matches, want) {
+		t.Fatalf("default search = %+v, want %+v", res, want)
+	}
+
+	// Tool calls are included when asked and deduplicated per tool_call.id.
+	withTools, err := st.SearchChatEvents(ctx, "c1", "NEEDLE", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTools := []store.ChatEventMatch{
+		{Seq: 2, Offset: 0, Kind: protocol.EventUserMessage, TurnID: "t1"},
+		{Seq: 4, Offset: 1, Kind: protocol.EventToolCall, TurnID: "t1"},
+		{Seq: 14, Offset: 6, Kind: protocol.EventMessageDelta, TurnID: "t2"},
+	}
+	if withTools.Total != 3 || !slices.Equal(withTools.Matches, wantTools) {
+		t.Fatalf("tools search = %+v, want %+v", withTools, wantTools)
+	}
+
+	// Blank query returns empty matches, not an error.
+	blank, err := st.SearchChatEvents(ctx, "c1", "   ", false)
+	if err != nil || blank.Total != 0 || len(blank.Matches) != 0 {
+		t.Fatalf("blank search = %+v, %v", blank, err)
+	}
+}

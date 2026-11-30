@@ -257,6 +257,46 @@ test.describe('Chat scrollback', () => {
     expect(back.resident).toBeLessThanOrEqual(BUDGET);
     const heapBack = await heapMB(page);
 
+    // Find in chat searches the whole 5,001-event history (SYR-FHWRV): finding a turn
+    // near the start from the tail pages it in, scrolls it into view, highlights it, and
+    // stays under the chat budget.
+    await scroller.focus();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+f');
+    const findInput = transcript.getByTestId('chat-find-input');
+    await expect(findInput).toBeVisible();
+    await findInput.fill('Answer 3.');
+    await findInput.press('Enter');
+    await expect(transcript.getByTestId('chat-find-count')).toHaveText('1/1');
+    const earlyHit = transcript.locator('[data-find-hit="true"]');
+    await expect(earlyHit).toContainText('Answer 3.');
+    await expect(earlyHit).toBeInViewport();
+    const afterFindEarly = await probe(transcript);
+    expect(afterFindEarly.before).toBe(0);
+    expect(afterFindEarly.resident).toBeLessThanOrEqual(BUDGET);
+
+    // Multi-match search across the whole conversation steps with Enter and Shift+Enter.
+    // "Question 10" matches 10, 100..109, 1000..1099 = 111 turns.
+    await findInput.fill('Question 10');
+    await findInput.press('Enter');
+    await expect(transcript.getByTestId('chat-find-count')).toHaveText('1/111');
+    await expect(transcript.locator('[data-find-hit="true"]')).toContainText('Question 1099');
+    await findInput.press('Enter');
+    await expect(transcript.getByTestId('chat-find-count')).toHaveText('2/111');
+    await expect(transcript.locator('[data-find-hit="true"]')).toContainText('Question 1098');
+    await findInput.press('Shift+Enter');
+    await expect(transcript.getByTestId('chat-find-count')).toHaveText('1/111');
+    await expect(transcript.locator('[data-find-hit="true"]')).toContainText('Question 1099');
+    expect((await probe(transcript)).resident).toBeLessThanOrEqual(BUDGET);
+    await findInput.press('Escape');
+    await expect(transcript.getByTestId('chat-find-bar')).toBeHidden();
+    await expect(transcript.locator('[data-find-hit="true"]')).toHaveCount(0);
+
+    // Back to the tail before testing Jump to the first message.
+    await chat.getByTestId('jump-latest').click();
+    await expect(
+      chat.getByTestId('user-bubble').filter({ hasText: `Question ${TURNS - 1}` }),
+    ).toBeInViewport();
+
     // Jump to the first message from the tail.
     await transcript.getByTestId('jump-start').click();
     await expect(

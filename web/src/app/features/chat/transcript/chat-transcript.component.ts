@@ -16,6 +16,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { AgentAccount, AgentRelogin, AgentTokenUsage, ChatStatus } from '../../../core/models/agent-chat.models';
+import type { ChatEventMatch } from '../../../core/services/chat-protocol';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
 import { stripTerminal } from '../../../core/state/agent-text';
 import { ElicitationItem, ErrorItem, TranscriptItem, transcriptText } from '../../../core/state/chat-transcript';
@@ -86,6 +87,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
     '[attr.data-resident-events]': 'paging().resident',
     '[attr.data-paged-before]': 'paging().before',
     '[attr.data-paged-after]': 'paging().after',
+    '(keydown)': 'onHostKey($event)',
   },
   styles: `
     /* Each turn is one unit: a hairline and room above every turn but the first. */
@@ -93,6 +95,11 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
       border-top: 1px solid var(--sy-hairline);
       padding-top: 1.25rem;
       margin-top: 0.5rem;
+    }
+    .sy-find-hit {
+      background: rgba(217, 160, 67, 0.16);
+      border-radius: var(--sy-radius-md);
+      box-shadow: inset 2px 0 0 var(--sy-amber);
     }
     .sy-transcript-skeleton {
       background-image: repeating-linear-gradient(
@@ -227,7 +234,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
           }
 
           <ng-template #item let-it>
-            <div class="sy-ti" [attr.data-key]="it.key">
+            <div
+              class="sy-ti"
+              [attr.data-key]="it.key"
+              [class.sy-find-hit]="isActiveMatch(it)"
+              [attr.data-find-hit]="isActiveMatch(it) ? 'true' : null"
+            >
               @switch (it.type) {
                 @case ('user') {
                   <div class="flex justify-end">
@@ -385,12 +397,83 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
       </div>
     </div>
 
-    @if (items().length || paging().before) {
+    @if (items().length || paging().before || findOpen()) {
       <div
-        class="absolute top-2 right-3 flex items-center gap-1 opacity-60 transition-opacity group-hover/transcript:opacity-100 focus-within:opacity-100"
+        class="absolute top-2 right-3 z-20 flex items-center gap-1 opacity-60 transition-opacity group-hover/transcript:opacity-100 focus-within:opacity-100"
+        [class.opacity-100]="findOpen()"
         role="toolbar"
         aria-label="Conversation"
       >
+        @if (findOpen()) {
+          <div
+            class="flex items-center gap-1 rounded-md border border-[var(--sy-hairline)] bg-[var(--sy-surface-2)] px-2 py-0.5 shadow-[var(--sy-shadow-popover)]"
+            data-testid="chat-find-bar"
+            role="search"
+            aria-label="Find in conversation"
+          >
+            <input
+              #findInput
+              type="text"
+              class="w-44 bg-transparent fs-12 text-[var(--sy-text)] outline-none placeholder:text-[var(--sy-text-muted)]"
+              placeholder="Find in conversation"
+              data-testid="chat-find-input"
+              [value]="findQuery()"
+              (input)="onFindInput($any($event.target).value)"
+              (keydown)="onFindKey($event)"
+            />
+            <span
+              class="fs-11 font-mono-ide tabular-nums text-[var(--sy-text-muted)] min-w-9 text-right"
+              data-testid="chat-find-count"
+              aria-live="polite"
+            >{{ findLabel() }}</span>
+            <button
+              type="button"
+              class="rounded px-1.5 py-0.5 fs-10 font-medium transition-colors cursor-pointer sy-focusable"
+              [class.bg-[var(--sy-amber-soft)]]="findIncludeTools()"
+              [class.text-[var(--sy-amber)]]="findIncludeTools()"
+              [class.text-[var(--sy-text-muted)]]="!findIncludeTools()"
+              [class.hover:bg-[var(--sy-raised)]]="!findIncludeTools()"
+              data-testid="chat-find-tools"
+              [attr.aria-pressed]="findIncludeTools()"
+              title="Include tool calls and output"
+              (click)="toggleFindTools()"
+            >
+              Tools
+            </button>
+            <button
+              type="button"
+              class="sy-icon-btn sy-icon-btn-sm"
+              data-testid="chat-find-prev"
+              aria-label="Previous match"
+              title="Previous match (Enter)"
+              [disabled]="!findMatches().length"
+              (click)="stepFind(-1)"
+            >
+              <app-icon name="chevron-down" [size]="11" class="rotate-180" />
+            </button>
+            <button
+              type="button"
+              class="sy-icon-btn sy-icon-btn-sm"
+              data-testid="chat-find-next"
+              aria-label="Next match"
+              title="Next match (Shift+Enter)"
+              [disabled]="!findMatches().length"
+              (click)="stepFind(1)"
+            >
+              <app-icon name="chevron-down" [size]="11" />
+            </button>
+            <button
+              type="button"
+              class="sy-icon-btn sy-icon-btn-sm"
+              data-testid="chat-find-close"
+              aria-label="Close find"
+              title="Close (Esc)"
+              (click)="closeFind()"
+            >
+              <app-icon name="x" [size]="11" />
+            </button>
+          </div>
+        }
         @if (!atTop()) {
           <button
             type="button"
@@ -403,6 +486,16 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
             <app-icon name="arrow-up" [size]="12" />
           </button>
         }
+        <button
+          type="button"
+          class="sy-icon-btn sy-icon-btn-sm bg-[var(--sy-surface-2)]"
+          data-testid="chat-find-open"
+          aria-label="Find in conversation"
+          title="Find in conversation (⌘F / Ctrl+F)"
+          (click)="openFind()"
+        >
+          <app-icon name="search" [size]="12" />
+        </button>
         <button
           type="button"
           class="sy-icon-btn sy-icon-btn-sm bg-[var(--sy-surface-2)]"
@@ -461,6 +554,22 @@ export class ChatTranscriptComponent {
   readonly copied = signal(false);
   readonly copying = signal(false);
 
+  // Whole-conversation find bar (SYR-FHWRV).
+  readonly findOpen = signal(false);
+  readonly findQuery = signal('');
+  readonly findLabel = signal('');
+  readonly findIncludeTools = signal(false);
+  readonly findMatches = signal<Array<ChatEventMatch & { key?: string }>>([]);
+  readonly activeMatch = signal<{ seq: number; key?: string } | null>(null);
+  private readonly findNavTick = signal(0);
+  private findSearched = '';
+  private findSearchedTools = false;
+  private findTotal = 0;
+  private findIndex = -1;
+  private findReqGen = 0;
+  private findNavGen = 0;
+  private pendingMatch: { seq: number; key?: string } | null = null;
+
   readonly answer = output<ElicitationAnswer>();
   readonly retry = output<void>();
   readonly switchAccount = output<AgentAccount>();
@@ -472,6 +581,7 @@ export class ChatTranscriptComponent {
 
   private readonly scrollerRef = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly contentRef = viewChild<ElementRef<HTMLElement>>('content');
+  private readonly findInputRef = viewChild<ElementRef<HTMLInputElement>>('findInput');
   private scroller(): HTMLElement | null {
     return this.scrollerRef()?.nativeElement ?? null;
   }
@@ -521,7 +631,15 @@ export class ChatTranscriptComponent {
       this.items();
       this.status();
       this.geometry();
+      this.findNavTick();
+      this.turnFold();
       untracked(() => this.afterUpdate());
+    });
+    // Reset find state when switching to a different conversation.
+    effect(() => {
+      this.source()?.id;
+      this.pager();
+      untracked(() => this.resetFindState());
     });
     // Placeholders only for a fetch that is late.
     let lateTimer: ReturnType<typeof setTimeout> | null = null;
@@ -550,13 +668,20 @@ export class ChatTranscriptComponent {
     this.programmatic = false;
     this.lastTop = el.scrollTop;
     this.lastTime = now;
-    if (!this.pendingScroll) {
+    if (!this.pendingScroll && !this.pendingMatch) {
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
       this.stuck.set(this.paging().after === 0 && distance <= STICK_THRESHOLD_PX);
     }
     this.atTop.set(this.paging().before === 0 && el.scrollTop <= 4);
     this.captureAnchor();
-    this.checkNeed();
+    if (!this.pendingMatch) this.checkNeed();
+  }
+
+  onHostKey(ev: KeyboardEvent): void {
+    if ((ev.key === 'f' || ev.key === 'F') && (ev.metaKey || ev.ctrlKey) && !ev.altKey) {
+      ev.preventDefault();
+      this.openFind();
+    }
   }
 
   onKey(ev: KeyboardEvent): void {
@@ -568,6 +693,156 @@ export class ChatTranscriptComponent {
       ev.preventDefault();
       void this.jumpToLatest();
     }
+  }
+
+  openFind(): void {
+    this.findOpen.set(true);
+    setTimeout(() => {
+      const el = this.findInputRef()?.nativeElement;
+      el?.focus();
+      el?.select();
+    });
+  }
+
+  closeFind(): void {
+    this.findOpen.set(false);
+    this.resetFindState();
+    this.scroller()?.focus({ preventScroll: true });
+  }
+
+  onFindInput(value: string): void {
+    this.findQuery.set(value);
+    if (!value.trim()) {
+      this.resetFindState();
+    }
+  }
+
+  toggleFindTools(): void {
+    this.findIncludeTools.update((v) => !v);
+    if (this.findSearched) {
+      this.findSearched = '';
+      if (this.findQuery().trim()) void this.runFind(false);
+    }
+  }
+
+  /** Enter steps to the next older match (newest first), Shift+Enter to the next newer. */
+  onFindKey(ev: KeyboardEvent): void {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      this.closeFind();
+      return;
+    }
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault();
+    void this.runFind(ev.shiftKey);
+  }
+
+  /** Steps by -1 (older / Enter) or +1 (newer / Shift+Enter) across the current matches. */
+  stepFind(delta: -1 | 1): void {
+    const list = this.findMatches();
+    if (!list.length) return;
+    const n = list.length;
+    this.findIndex = this.findIndex < 0 ? (delta < 0 ? n - 1 : 0) : (this.findIndex + delta + n) % n;
+    this.findLabel.set(`${n - this.findIndex}/${this.findTotal}`);
+    void this.showMatch(list[this.findIndex]);
+  }
+
+  isActiveMatch(it: TranscriptItem): boolean {
+    const m = this.activeMatch();
+    if (!m) return false;
+    if (m.seq > 0 && 'seqs' in it && it.seqs?.includes(m.seq)) return true;
+    return !!m.key && it.key === m.key;
+  }
+
+  private async runFind(reverse: boolean): Promise<void> {
+    const q = this.findQuery().trim();
+    if (!q) {
+      this.resetFindState();
+      return;
+    }
+    const includeTools = this.findIncludeTools();
+    if (q !== this.findSearched || includeTools !== this.findSearchedTools) {
+      const req = ++this.findReqGen;
+      this.findSearched = q;
+      this.findSearchedTools = includeTools;
+      this.findLabel.set('…');
+      const pager = this.pager();
+      try {
+        const res = pager ? await pager.search(q, includeTools) : this.localSearch(q, includeTools);
+        if (req !== this.findReqGen || !this.findOpen()) return;
+        this.findMatches.set(res.matches);
+        this.findTotal = res.total;
+        this.findIndex = -1;
+        if (!res.matches.length) {
+          this.findLabel.set('0/0');
+          this.activeMatch.set(null);
+          this.pendingMatch = null;
+          return;
+        }
+      } catch {
+        if (req !== this.findReqGen) return;
+        this.findSearched = '';
+        this.findLabel.set('');
+        return;
+      }
+    }
+    this.stepFind(reverse ? 1 : -1);
+  }
+
+  /** Local fallback when the transcript has no pager (observed sessions, gallery). */
+  private localSearch(query: string, includeTools: boolean): { matches: Array<ChatEventMatch & { key?: string }>; total: number } {
+    const q = query.toLowerCase();
+    const matches: Array<ChatEventMatch & { key?: string }> = [];
+    this.items().forEach((it, offset) => {
+      const seq = 'seqs' in it && it.seqs?.length ? it.seqs[0] : 0;
+      if (it.type === 'user' && it.text.toLowerCase().includes(q)) {
+        matches.push({ seq, offset, kind: 'user_message', turn_id: it.turnId, key: it.key });
+      } else if (it.type === 'assistant' && it.text.toLowerCase().includes(q)) {
+        matches.push({ seq, offset, kind: 'message', turn_id: it.turnId, key: it.key });
+      } else if (
+        includeTools &&
+        it.type === 'tool' &&
+        [it.call.title, it.call.name, it.call.input, it.call.output].some((v) => v?.toLowerCase().includes(q))
+      ) {
+        matches.push({ seq, offset, kind: 'tool_call', turn_id: it.turnId, key: it.key });
+      }
+    });
+    return { matches, total: matches.length };
+  }
+
+  private async showMatch(m: ChatEventMatch & { key?: string }): Promise<void> {
+    const nav = ++this.findNavGen;
+    this.stuck.set(false);
+    this.anchor = null;
+    this.pendingMatch = { seq: m.seq, key: m.key };
+    this.activeMatch.set({ seq: m.seq, key: m.key });
+    const pager = this.pager();
+    if (pager && !this.findItemForMatch(m)) {
+      await pager.seek(m.offset);
+      if (nav !== this.findNavGen) return;
+    }
+    this.findNavTick.update((n) => n + 1);
+  }
+
+  private findItemForMatch(m: { seq: number; key?: string }): TranscriptItem | undefined {
+    if (m.seq > 0) {
+      const bySeq = this.items().find((i) => 'seqs' in i && i.seqs?.includes(m.seq));
+      if (bySeq) return bySeq;
+    }
+    return m.key ? this.items().find((i) => i.key === m.key) : undefined;
+  }
+
+  private resetFindState(): void {
+    this.findReqGen++;
+    this.findNavGen++;
+    this.findSearched = '';
+    this.findSearchedTools = false;
+    this.findTotal = 0;
+    this.findIndex = -1;
+    this.pendingMatch = null;
+    this.findMatches.set([]);
+    this.activeMatch.set(null);
+    this.findLabel.set('');
   }
 
   async jumpToLatest(): Promise<void> {
@@ -612,7 +887,24 @@ export class ChatTranscriptComponent {
     const el = this.scroller();
     if (!el) return;
     const pg = this.paging();
-    if (this.pendingScroll === 'top' && pg.before === 0 && !pg.loading) {
+    if (this.pendingMatch && !pg.loading) {
+      const item = this.findItemForMatch(this.pendingMatch);
+      if (item) {
+        const turn = this.turns().find((t) => t.work.includes(item));
+        if (turn && this.folded(turn)) {
+          this.turnFold.update((map) => new Map(map).set(turn.key, false));
+          return;
+        }
+        const target = this.itemEls().find((e) => e.dataset['key'] === item.key);
+        if (target) {
+          const er = target.getBoundingClientRect();
+          const sr = el.getBoundingClientRect();
+          const top = el.scrollTop + (er.top - sr.top) - Math.max(0, (el.clientHeight - er.height) / 2);
+          this.setScrollTop(Math.max(0, top));
+          this.pendingMatch = null;
+        }
+      }
+    } else if (this.pendingScroll === 'top' && pg.before === 0 && !pg.loading) {
       this.pendingScroll = null;
       this.setScrollTop(0);
     } else if (this.pendingScroll === 'bottom' && pg.after === 0 && !pg.loading) {
@@ -631,7 +923,7 @@ export class ChatTranscriptComponent {
     }
     this.atTop.set(pg.before === 0 && el.scrollTop <= 4);
     this.captureAnchor();
-    if (!this.pendingScroll) this.checkNeed();
+    if (!this.pendingScroll && !this.pendingMatch) this.checkNeed();
   }
 
   private scrollState(): ScrollState | null {

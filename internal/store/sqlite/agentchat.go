@@ -1,10 +1,12 @@
 package sqlite
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 const (
 	defaultChatEventLimit = 1000
 	maxChatEventLimit     = 5000
+	maxChatSearchMatches  = 5000
 )
 
 // AppendChatEvent stores one agent chat event. A duplicate (chat_id, seq) is
@@ -102,6 +105,148 @@ func (s *SQLiteStore) CountChatEventsBefore(ctx context.Context, chatID string, 
 	var n int64
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_events WHERE chat_id = ? AND seq < ?`, chatID, beforeSeq).Scan(&n)
 	return n, err
+}
+
+// SearchChatEvents scans a chat's stored events in seq order for a case-insensitive
+// substring match over user text and agent prose (plus tool calls when includeTools is
+// true). Uncoalesced message deltas of an in-flight turn are folded per message before
+// matching, and repeated updates of the same tool call are counted once.
+func (s *SQLiteStore) SearchChatEvents(ctx context.Context, chatID, query string, includeTools bool) (store.ChatEventSearchResult, error) {
+	res := store.ChatEventSearchResult{Matches: []store.ChatEventMatch{}}
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return res, nil
+	}
+	sqlQuery := `
+		SELECT seq, turn_id, kind,
+			CASE WHEN kind IN (?, ?, ?) THEN json ELSE '' END
+		FROM chat_events WHERE chat_id = ? ORDER BY seq ASC
+	`
+	args := []any{protocol.EventUserMessage, protocol.EventMessage, protocol.EventMessageDelta, chatID}
+	if includeTools {
+		sqlQuery = `
+			SELECT seq, turn_id, kind,
+				CASE WHEN kind IN (?, ?, ?, ?) THEN json ELSE '' END
+			FROM chat_events WHERE chat_id = ? ORDER BY seq ASC
+		`
+		args = []any{protocol.EventUserMessage, protocol.EventMessage, protocol.EventMessageDelta, protocol.EventToolCall, chatID}
+	}
+	rows, err := s.db.QueryContext(ctx, sqlQuery, args...)
+	if err != nil {
+		return res, err
+	}
+	defer rows.Close()
+
+	type searchPayload struct {
+		MessageID string `json:"message_id"`
+		Text      string `json:"text"`
+		ToolCall  *struct {
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+			Title  string `json:"title"`
+			Input  string `json:"input"`
+			Output string `json:"output"`
+		} `json:"tool_call"`
+	}
+	type deltaKey struct {
+		turnID    string
+		messageID string
+	}
+	type deltaAccum struct {
+		seq    int64
+		offset int64
+		turnID string
+		text   strings.Builder
+	}
+
+	var (
+		offset       int64
+		matches      []store.ChatEventMatch
+		deltas       map[deltaKey]*deltaAccum
+		matchedTools map[string]bool
+	)
+	for rows.Next() {
+		var seq int64
+		var turnID, kind, raw string
+		if err := rows.Scan(&seq, &turnID, &kind, &raw); err != nil {
+			return res, err
+		}
+		pos := offset
+		offset++
+		if raw == "" {
+			continue
+		}
+		var ev searchPayload
+		if json.Unmarshal([]byte(raw), &ev) != nil {
+			continue
+		}
+		switch kind {
+		case protocol.EventUserMessage:
+			if strings.Contains(strings.ToLower(ev.Text), q) {
+				matches = append(matches, store.ChatEventMatch{Seq: seq, Offset: pos, Kind: kind, TurnID: turnID})
+			}
+		case protocol.EventMessage:
+			if deltas != nil {
+				delete(deltas, deltaKey{turnID: turnID, messageID: ev.MessageID})
+			}
+			if strings.Contains(strings.ToLower(ev.Text), q) {
+				matches = append(matches, store.ChatEventMatch{Seq: seq, Offset: pos, Kind: kind, TurnID: turnID})
+			}
+		case protocol.EventMessageDelta:
+			if deltas == nil {
+				deltas = make(map[deltaKey]*deltaAccum)
+			}
+			k := deltaKey{turnID: turnID, messageID: ev.MessageID}
+			acc := deltas[k]
+			if acc == nil {
+				acc = &deltaAccum{seq: seq, offset: pos, turnID: turnID}
+				deltas[k] = acc
+			}
+			acc.text.WriteString(ev.Text)
+		case protocol.EventToolCall:
+			if !includeTools || ev.ToolCall == nil {
+				continue
+			}
+			tc := ev.ToolCall
+			if tc.ID != "" && matchedTools[tc.ID] {
+				continue
+			}
+			if strings.Contains(strings.ToLower(tc.Title), q) ||
+				strings.Contains(strings.ToLower(tc.Name), q) ||
+				strings.Contains(strings.ToLower(tc.Input), q) ||
+				strings.Contains(strings.ToLower(tc.Output), q) {
+				if tc.ID != "" {
+					if matchedTools == nil {
+						matchedTools = make(map[string]bool)
+					}
+					matchedTools[tc.ID] = true
+				}
+				matches = append(matches, store.ChatEventMatch{Seq: seq, Offset: pos, Kind: kind, TurnID: turnID})
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return res, err
+	}
+	addedDeltas := false
+	for _, acc := range deltas {
+		if strings.Contains(strings.ToLower(acc.text.String()), q) {
+			matches = append(matches, store.ChatEventMatch{Seq: acc.seq, Offset: acc.offset, Kind: protocol.EventMessageDelta, TurnID: acc.turnID})
+			addedDeltas = true
+		}
+	}
+	if addedDeltas {
+		slices.SortFunc(matches, func(a, b store.ChatEventMatch) int { return cmp.Compare(a.Seq, b.Seq) })
+	}
+	res.Total = len(matches)
+	if len(matches) > maxChatSearchMatches {
+		matches = matches[len(matches)-maxChatSearchMatches:]
+		res.Truncated = true
+	}
+	if matches != nil {
+		res.Matches = matches
+	}
+	return res, nil
 }
 
 func clampChatEventLimit(limit int) int {
