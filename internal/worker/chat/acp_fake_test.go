@@ -238,7 +238,37 @@ func (f *fakeAgent) dispatch(line []byte) {
 	}
 }
 
+// replay plays testdata/acp/<name>.jsonl: session/update frames ({sessionId, update}) and
+// permission requests ({sessionId, permission}); sessionId "PARENT" is the chat's session.
+func (f *fakeAgent) replay(name string) {
+	b, _ := os.ReadFile(filepath.Join(os.Getenv("FAKE_ACP_TESTDATA"), name+".jsonl"))
+	for _, line := range strings.Split(string(b), "\n") {
+		var fr struct {
+			SessionID  string         `json:"sessionId"`
+			Update     jsontext.Value `json:"update"`
+			Permission map[string]any `json:"permission"`
+		}
+		if json.Unmarshal([]byte(line), &fr) != nil {
+			continue
+		}
+		if fr.SessionID == "PARENT" {
+			fr.SessionID = f.session
+		}
+		if fr.Permission != nil {
+			fr.Permission["sessionId"] = fr.SessionID
+			f.request("session/request_permission", fr.Permission)
+			continue
+		}
+		f.send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": fr.SessionID, "update": fr.Update}})
+	}
+}
+
 func (f *fakeAgent) prompt(id jsontext.Value, params jsontext.Value) {
+	if name, ok := strings.CutPrefix(f.scenario, "replay:"); ok {
+		f.replay(name)
+		f.result(id, map[string]any{"stopReason": "end_turn"})
+		return
+	}
 	switch f.scenario {
 	case "basic", "":
 		f.chunk("agent_thought_chunk", "thinking…")
@@ -295,6 +325,27 @@ func (f *fakeAgent) prompt(id jsontext.Value, params jsontext.Value) {
 		f.chunk("agent_message_chunk", "about to fail")
 		fmt.Fprintln(os.Stderr, "fatal: model backend broke (Authorization: Bearer abcdefghijklmnopqrstuv)")
 		os.Exit(3)
+	case "subagent_edges":
+		other := func(sid string, u map[string]any) {
+			f.send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": sid, "update": u}})
+		}
+		text := func(s string) map[string]any { return map[string]any{"type": "text", "text": s} }
+		// A session nobody announced: dropped, and it can't announce sub-agents.
+		other("stray-session", map[string]any{"sessionUpdate": "agent_message_chunk", "content": text("stray")})
+		other("stray-session", map[string]any{"sessionUpdate": "subagent_spawned", "subagentSessionId": "nested-x",
+			"_meta": map[string]any{"cursor": map[string]any{"toolCallId": "call-x"}}})
+		other("nested-x", map[string]any{"sessionUpdate": "agent_message_chunk", "content": text("nested")})
+		f.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "call-task-2", "title": "Task: Long job", "kind": "other", "status": "pending"})
+		f.update(map[string]any{"sessionUpdate": "subagent_spawned", "subagentSessionId": "child-2", "name": "generalPurpose", "task": "Do a long job",
+			"_meta": map[string]any{"cursor": map[string]any{"toolCallId": "call-task-2", "agentId": "child-2"}}})
+		// The child's own mode, plan and message never reach the parent's state.
+		other("child-2", map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": "plan"})
+		other("child-2", map[string]any{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "child step", "status": "pending"}}})
+		f.chunk("agent_message_chunk", "parent ")
+		other("child-2", map[string]any{"sessionUpdate": "agent_message_chunk", "content": text("child")})
+		f.chunk("agent_message_chunk", "text")
+		time.Sleep(200 * time.Millisecond)
+		os.Exit(3) // the child is still running
 	case "exit0_auth":
 		fmt.Fprintln(os.Stderr, "Error: Authentication required. Please run 'agent login' first.")
 		os.Exit(0)

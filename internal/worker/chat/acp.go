@@ -95,6 +95,9 @@ func (e *acpEngine) start(ctx context.Context, acct Account, cwd string, l acpLa
 			// The agent uses its own file and terminal tools.
 			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
 			"terminal": false,
+			// Sub-agents report as child sessions (cursor: subagent_spawned, then
+			// session/update frames under the child's sessionId; see onUpdate).
+			"_meta": map[string]any{"subagents": true},
 		},
 		"clientInfo": map[string]any{"name": acpClientName, "title": "Syre", "version": "1"},
 	}, &c.init)
@@ -211,6 +214,9 @@ type acpSession struct {
 	stopWatch   chan struct{}
 	// watchdog settings, captured at Open.
 	wdAfter, wdTick time.Duration
+
+	// running sub-agent sessions by their sessionId (acp_subagent.go)
+	children map[string]*acpChild
 }
 
 // Open starts (or resumes) a session.
@@ -693,6 +699,15 @@ func (s *acpSession) fail(ce *protocol.AgentChatError) {
 func (s *acpSession) monitor(c *acpConn) {
 	<-c.proc.Done()
 	s.mu.Lock()
+	// Its sub-agents died with it.
+	ended := s.endChildrenLocked(func(ch *acpChild) bool { return ch.conn == c })
+	if !s.closed {
+		s.mu.Unlock()
+		for _, ev := range ended {
+			s.emitEv(ev)
+		}
+		s.mu.Lock()
+	}
 	if s.closed || s.conn != c {
 		s.mu.Unlock()
 		return
@@ -730,7 +745,7 @@ func (s *acpSession) handle(method string, id jsontext.Value, params jsontext.Va
 		if unmarshal(p.Update, &u) != nil {
 			return
 		}
-		s.onUpdate(&u)
+		s.onUpdate(p.SessionID, &u)
 	case "session/request_permission":
 		s.onPermission(id, params)
 	default:
@@ -748,8 +763,17 @@ func (s *acpSession) handle(method string, id jsontext.Value, params jsontext.Va
 	}
 }
 
-func (s *acpSession) onUpdate(u *acpUpdate) {
+// onUpdate applies one session/update of session sid: the chat's own session's, or a
+// sub-agent's (routed to it, never merged into the parent's turn).
+func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 	s.mu.Lock()
+	if evs, handled := s.onForeignUpdateLocked(sid, u); handled {
+		s.mu.Unlock()
+		for _, ev := range evs {
+			s.emitEv(ev)
+		}
+		return
+	}
 	switch u.SessionUpdate {
 	case "current_mode_update":
 		if s.sess.Modes == nil {
@@ -806,6 +830,7 @@ func (s *acpSession) onUpdate(u *acpUpdate) {
 		tc := t.toolCall(u)
 		cp := *tc
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})
+		evs = append(evs, s.onParentToolCallLocked(tc, u)...)
 	case "plan":
 		plan := make([]protocol.AgentPlanItem, 0, len(u.Entries))
 		for _, e := range u.Entries {
@@ -1003,6 +1028,11 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 		perm.options = append(perm.options, protocol.AgentElicitationOption{ID: o.OptionID, Label: o.Name, Kind: o.Kind})
 	}
 	s.perms[eid] = perm
+	// A sub-agent's request: the prompt names it (its frames carry its own sessionId).
+	parent := ""
+	if ch := s.children[p.SessionID]; ch != nil {
+		parent = ch.toolCall
+	}
 	turnID := ""
 	var flush []protocol.AgentChatEvent
 	if s.turn != nil {
@@ -1059,7 +1089,7 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 	for _, ev := range flush {
 		s.emitEv(ev)
 	}
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: turnID, Elicitation: &protocol.AgentElicitation{
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: turnID, ParentToolCallID: parent, Elicitation: &protocol.AgentElicitation{
 		ID: eid, Kind: protocol.ElicitPermission, Title: title, Detail: truncate(detail, acpToolTextMax), ToolCall: tc, Options: perm.options,
 	}})
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: turnID, Status: protocol.ChatStatusNeedsYou, Text: title})
@@ -1190,6 +1220,8 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 		delete(s.perms, id)
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: &protocol.AgentElicitation{ID: id, Kind: protocol.ElicitPermission}, Text: "cancelled"})
 	}
+	// Sub-agents end with the turn, unless they run in the background.
+	evs = append(evs, s.endChildrenLocked(func(ch *acpChild) bool { return !ch.background })...)
 	closed := s.closed
 	ec := s.ecFor(conn, "prompt")
 	cancelled := t.cancelled
