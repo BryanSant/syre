@@ -11,6 +11,7 @@ import (
 
 // Work whose requirements no machine meets is never placed (SYR-FSQP8).
 func TestRequirementMismatchIsNeverPlaced(t *testing.T) {
+	t.Parallel()
 	facts := func(f protocol.MachineFacts) string { raw, _ := json.Marshal(f); return string(raw) }
 	workers := []store.Worker{
 		{ID: "mac", OS: "darwin", Arch: "arm64", Status: "online", MaxConcurrent: 4, Agents: []string{"mock"},
@@ -62,6 +63,7 @@ func TestRequirementMismatchIsNeverPlaced(t *testing.T) {
 
 // A ticket's gpu hint is a requirement.
 func TestTicketGPUHintIsRequired(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	sel := th.h.ticketWorkerSelector(t.Context(), store.Ticket{Hints: store.TicketHints{GPU: true}})
 	if !sel.GPU {
@@ -71,6 +73,7 @@ func TestTicketGPUHintIsRequired(t *testing.T) {
 
 // An interactive machine in use holds the scheduler's and the Commander's work, not the user's.
 func TestInteractiveRoleGatesAutomaticWorkOnly(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := t.Context()
 	upsertBox(t, th.st, "w1", "desk")
@@ -97,6 +100,7 @@ func TestInteractiveRoleGatesAutomaticWorkOnly(t *testing.T) {
 // Dispatch ranks machines with the placement scorer: work known to peak at 8 GB goes
 // to the machine with room for it, though the other has more free slots (SYR-YCQQ1).
 func TestDispatchPlacesKnownWorkWhereItFits(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := t.Context()
 	small := testWorkerInfo("w-a-small", "small")

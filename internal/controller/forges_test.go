@@ -52,6 +52,7 @@ func newForgeTestServer(t *testing.T, cfgMod func(*config.ControllerConfig)) (*S
 }
 
 func TestForgeTokenEndpointsEncryptedAndAudited(t *testing.T) {
+	t.Parallel()
 	srv, cleanup := newForgeTestServer(t, nil)
 	defer cleanup()
 
@@ -131,6 +132,7 @@ func TestForgeTokenEndpointsEncryptedAndAudited(t *testing.T) {
 }
 
 func TestForgeDeviceFlowEndpoints(t *testing.T) {
+	t.Parallel()
 	var polls atomic.Int32
 	fakeOAuth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -238,6 +240,7 @@ func TestForgeDeviceFlowEndpoints(t *testing.T) {
 }
 
 func TestForgeDetectEndpoint(t *testing.T) {
+	t.Parallel()
 	fakeForgejo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/version" {
 			w.Header().Set("Content-Type", "application/json")
@@ -359,6 +362,7 @@ func TestForgeDetectEndpoint(t *testing.T) {
 }
 
 func TestForgeEndpointsRequireAuth(t *testing.T) {
+	t.Parallel()
 	srv, cleanup := newForgeTestServer(t, func(cfg *config.ControllerConfig) {
 		cfg.NoAuth = false
 		cfg.RecoveryKey = "test-recovery-key"

@@ -10,6 +10,7 @@ import (
 )
 
 func TestSetNarrationHeadlineAndNow(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.h.kaShowFn = func(_ context.Context, id string) ([]byte, error) {
@@ -77,6 +78,7 @@ func TestSetNarrationHeadlineAndNow(t *testing.T) {
 }
 
 func TestDetectTicket(t *testing.T) {
+	t.Parallel()
 	if got := detectTicket("", "fix SYR-2Q0CH and SYR-AAAAA"); got != "SYR-2Q0CH" {
 		t.Fatalf("got %q", got)
 	}

@@ -13,6 +13,7 @@ import (
 )
 
 func TestTicketRunOnLimitsDispatchAndJoinsTheChatScope(t *testing.T) {
+	t.Parallel()
 	cs, fws := scopeTestFleet(t)
 	ctx := context.Background()
 	tk, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Kind: store.TicketKindFeature, Title: "Fix it", Status: store.TicketStatusBacklog})
@@ -71,6 +72,7 @@ func TestTicketRunOnLimitsDispatchAndJoinsTheChatScope(t *testing.T) {
 }
 
 func TestTicketRunsOnlyWhereRunOnAllows(t *testing.T) {
+	t.Parallel()
 	cs, fws := scopeTestFleet(t)
 	ctx := context.Background()
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "RunOn"}); err != nil {

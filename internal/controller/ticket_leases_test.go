@@ -47,6 +47,7 @@ func createProjectAndRepo(t *testing.T, st store.Store, name string, autopilot, 
 }
 
 func TestSchedulerDispatchesReadyTicketOnlyWhenAutopilotEnabled(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -137,6 +138,7 @@ func TestSchedulerDispatchesReadyTicketOnlyWhenAutopilotEnabled(t *testing.T) {
 }
 
 func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	th.h.TicketLeaseTTL = 30 * time.Second
 	ctx := context.Background()
@@ -273,6 +275,7 @@ func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 }
 
 func TestTicketLeaseExpiryRequeuesAndRedispaches(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	th.h.TicketLeaseTTL = 10 * time.Second
 	ctx := context.Background()
@@ -333,6 +336,7 @@ func TestTicketLeaseExpiryRequeuesAndRedispaches(t *testing.T) {
 }
 
 func TestTicketLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "lease-rest.db"))
 	if err != nil {

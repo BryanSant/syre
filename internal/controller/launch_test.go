@@ -200,6 +200,7 @@ func (lt *launchTest) worker(t *testing.T, id string) store.Worker {
 }
 
 func TestSetupStatus(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	code, body := lt.do(t, http.MethodGet, "/api/setup")
 	local, _ := body["local"].(map[string]any)
@@ -237,6 +238,7 @@ func TestSetupStatus(t *testing.T) {
 }
 
 func TestAddLocalAttachesRunningDaemonWithoutInstall(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	// A daemon run by hand with a custom --name on this host, connected over loopback.
 	info := testWorkerInfo(otherID, "custom-name")
@@ -263,6 +265,7 @@ func TestAddLocalAttachesRunningDaemonWithoutInstall(t *testing.T) {
 }
 
 func TestAddLocalStartsSyredInstall(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	lt.runner.installFn = func([]string) error {
 		// The installed daemon comes up on its socket; the hub attaches.
@@ -304,6 +307,7 @@ func TestAddLocalStartsSyredInstall(t *testing.T) {
 }
 
 func TestAddLocalRecordsFailures(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	lt.runner.installFn = func([]string) error { return errors.New("launchctl bootstrap failed: 5") }
 	if code, _ := lt.do(t, http.MethodPost, "/api/workers/local"); code != http.StatusAccepted {
@@ -328,6 +332,7 @@ func TestAddLocalRecordsFailures(t *testing.T) {
 }
 
 func TestAddLocalDryRunNeverRegistersAService(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	lt.srv.launch.dryRun = true
 	var child []string
@@ -351,6 +356,7 @@ func TestAddLocalDryRunNeverRegistersAService(t *testing.T) {
 }
 
 func TestReconcilerClearsStaleLaunchStatesAndStartRetries(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	ctx := context.Background()
 	mk := func(id, name, launch, target string) {
@@ -414,6 +420,7 @@ func TestReconcilerClearsStaleLaunchStatesAndStartRetries(t *testing.T) {
 }
 
 func TestSSHBootstrapRecordsLaunch(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	lt.bootRes = func(o sshutil.BootstrapOptions) sshutil.BootstrapResult {
 		return sshutil.BootstrapResult{OK: true, Target: "me@box", RemoteOS: "windows", RemoteArch: "amd64", WorkerID: remoteID, Name: "box", StartDeferred: true}
@@ -453,6 +460,7 @@ func TestSSHBootstrapRecordsLaunch(t *testing.T) {
 }
 
 func TestWorkerMatchesSSHHost(t *testing.T) {
+	t.Parallel()
 	pc := sshutil.SSHHost{Alias: "pc", HostName: "pc"}
 	wsl := sshutil.SSHHost{Alias: "pc-wsl", HostName: "pc"}
 	installed := store.Worker{Name: "pc", HostGroup: "pc", SSHTarget: "pc"}
@@ -466,6 +474,7 @@ func TestWorkerMatchesSSHHost(t *testing.T) {
 }
 
 func TestIsLoopbackAddr(t *testing.T) {
+	t.Parallel()
 	if !isLoopbackAddr("127.0.0.1:5000") || !isLoopbackAddr("[::1]:5000") || isLoopbackAddr("10.0.0.2:5000") {
 		t.Fatal("isLoopbackAddr")
 	}

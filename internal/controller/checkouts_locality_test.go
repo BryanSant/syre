@@ -13,6 +13,7 @@ import (
 // Locality is preferred until the machine with the checkout is saturated: then work
 // spills to the other machines, least loaded first (SYR-WCH0N).
 func TestLocalityPreferredUntilSaturated(t *testing.T) {
+	t.Parallel()
 	local := store.Worker{ID: "w-local", Name: "local", Status: "online", MaxConcurrent: 2, Agents: []string{"mock"}}
 	remote := store.Worker{ID: "w-remote", Name: "remote", Status: "online", MaxConcurrent: 2, Agents: []string{"mock"}}
 	far := store.Worker{ID: "w-far", Name: "far", Status: "online", MaxConcurrent: 2, Agents: []string{"mock"}}
@@ -42,6 +43,7 @@ func TestLocalityPreferredUntilSaturated(t *testing.T) {
 // A machine with the checkout but no memory headroom for the work's expected peak is
 // saturated too: the ticket goes to the machine that has room.
 func TestTicketLocalityYieldsToHeadroom(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	if err := th.st.CreateProject(ctx, store.Project{Name: "Mem"}); err != nil {
@@ -101,6 +103,7 @@ func TestTicketLocalityYieldsToHeadroom(t *testing.T) {
 }
 
 func TestCheckoutsVisiblePerRepoAcrossMachines(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)

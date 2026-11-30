@@ -27,6 +27,7 @@ func serveOnce[Req any](t *testing.T, fw *fakeWorker, msgType string, reply func
 }
 
 func TestToolDetailStrippedStoredAndServed(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
@@ -129,6 +130,7 @@ func TestToolDetailStrippedStoredAndServed(t *testing.T) {
 }
 
 func TestObservedToolDetailRoute(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")

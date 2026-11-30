@@ -61,6 +61,7 @@ func peersOf(t *testing.T, env protocol.Envelope) map[string]string {
 
 // Registration at hello, the fleet's keys sent to every daemon, and rotation.
 func TestTransferKeyRegistrationAndRotation(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	pubA, privA := daemonKey(t, xferA)
@@ -147,6 +148,7 @@ func authorizedPair(t *testing.T) (*testHub, string) {
 
 // A grant is signed for one sender key and one receiver, expires, and is spent once.
 func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
+	t.Parallel()
 	th, pubA := authorizedPair(t)
 	ctx := context.Background()
 	fp := transferkey.Fingerprint(pubA)
@@ -215,6 +217,7 @@ func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
 
 // Removing a machine revokes its key and its grants, and the other daemons are told.
 func TestTransferKeyRevokedOnMachineRemoval(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	ctx := context.Background()
 	h := lt.srv.hub
@@ -272,6 +275,7 @@ func TestTransferKeyRevokedOnMachineRemoval(t *testing.T) {
 
 // A connected daemon hears that a removed machine's key is gone.
 func TestTransferPeersDropRemovedMachine(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	pubA, _ := daemonKey(t, xferA)
 	pubB, _ := daemonKey(t, xferB)
@@ -294,6 +298,7 @@ func TestTransferPeersDropRemovedMachine(t *testing.T) {
 
 // EnsurePeerLine asks the receiver to allow the sender's current key.
 func TestEnsurePeerLineAsksTheReceiver(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	pubA, _ := daemonKey(t, xferA)

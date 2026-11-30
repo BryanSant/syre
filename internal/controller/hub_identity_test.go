@@ -14,6 +14,7 @@ import (
 // The hub keys a worker by the UUID it sends in hello, mints its m- sid the first time it
 // sees it, and keeps that sid across reconnects (even if the name changes).
 func TestHubMintsMachineSIDOnFirstHelloAndKeepsIt(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	id := ids.UUID()
@@ -46,6 +47,7 @@ func TestHubMintsMachineSIDOnFirstHelloAndKeepsIt(t *testing.T) {
 }
 
 func TestDuplicateLiveConnectionIsTurnedAwayReconnectably(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	info := testWorkerInfo("w-dup", "dup")
 	first := th.connectWorker(t, info, nil, "w-dup")
@@ -66,6 +68,7 @@ func TestDuplicateLiveConnectionIsTurnedAwayReconnectably(t *testing.T) {
 }
 
 func TestDeadConnectionIsSupersededWithReconnectableCode(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	info := testWorkerInfo("w-stale", "stale")
 
@@ -96,6 +99,7 @@ func TestDeadConnectionIsSupersededWithReconnectableCode(t *testing.T) {
 }
 
 func TestWorkerCannotClaimOrUpdateAnotherWorkersTask(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 

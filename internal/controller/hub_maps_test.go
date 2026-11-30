@@ -15,6 +15,7 @@ func (th *testHub) taskWorkerLen() int {
 }
 
 func TestHubTaskMapsShrinkAfterTasksFinish(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")
@@ -50,6 +51,7 @@ func TestHubTaskMapsShrinkAfterTasksFinish(t *testing.T) {
 }
 
 func TestHubTaskMapsPrunedOnOrphanAndQueuedCancel(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")

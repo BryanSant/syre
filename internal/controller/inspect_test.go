@@ -14,6 +14,7 @@ import (
 )
 
 func TestInspect(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	const (

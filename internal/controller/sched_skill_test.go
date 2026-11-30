@@ -29,6 +29,7 @@ func schemaEnum(t *testing.T, schema map[string]any, prop string) []string {
 }
 
 func TestSchedulerSkillCoversTheSchedulingSurface(t *testing.T) {
+	t.Parallel()
 	md := commander.SchedulerSkillMD
 	front, body, ok := strings.Cut(strings.TrimPrefix(md, "---\n"), "\n---\n")
 	if !strings.HasPrefix(md, "---\n") || !ok {
@@ -104,6 +105,7 @@ var writeRuleRe = regexp.MustCompile(`(?i)\b(write|writes|create|add|record|edit
 // reads them. Every sentence of the skill and of the scheduling prompts that pairs a
 // writing verb with rules must forbid it or give it to the user or Syre.
 func TestSchedulerSkillNeverTellsTheAgentToWriteRules(t *testing.T) {
+	t.Parallel()
 	allowed := regexp.MustCompile(`(?i)\b(never|no tool|don't|not|the user|syre learns|syre writes|syre prefers|lapses|ends it)\b`)
 	// The check itself catches what plan.md once asked for ("recording rules").
 	for _, bad := range []string{"Record a placement rule for the work key", "After a migration, add rules that prefer the bigger machine"} {
@@ -133,6 +135,7 @@ func TestSchedulerSkillNeverTellsTheAgentToWriteRules(t *testing.T) {
 }
 
 func TestCommanderPromptPointsAtTheSkillOnlyWhereTheAgentLoadsIt(t *testing.T) {
+	t.Parallel()
 	if len(commander.SchedulingSkillPrompt) >= len(commander.SchedulingPrompt) {
 		t.Errorf("the skill pointer (%d bytes) should be shorter than the prompt it replaces (%d)",
 			len(commander.SchedulingSkillPrompt), len(commander.SchedulingPrompt))
@@ -156,6 +159,7 @@ func TestCommanderPromptPointsAtTheSkillOnlyWhereTheAgentLoadsIt(t *testing.T) {
 }
 
 func TestCommanderChatOpenCarriesTheSchedulerSkill(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)

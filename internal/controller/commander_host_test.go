@@ -9,6 +9,7 @@ import (
 )
 
 func TestCommanderChatsRunOnTheChosenMachine(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t) // the hub's hostname is "hub-host"
 	cs.connectWorker(t, testWorkerInfo("w-hub", "hub-host"), nil, "w-hub")
 	fw2 := cs.connectWorker(t, testWorkerInfo("w-2", "box-2"), nil, "w-2")

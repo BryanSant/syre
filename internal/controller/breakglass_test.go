@@ -36,6 +36,7 @@ func requestPolicyOverride(t *testing.T, cs *chatServer, minutes int) store.Over
 }
 
 func TestPolicyOverrideNeedsApprovalAndExpires(t *testing.T) {
+	t.Parallel()
 	cs, fw := breakGlassSetup(t)
 	ctx := context.Background()
 
@@ -116,6 +117,7 @@ func TestPolicyOverrideNeedsApprovalAndExpires(t *testing.T) {
 }
 
 func TestOverrideSelfApproveSetting(t *testing.T) {
+	t.Parallel()
 	cs, fw := breakGlassSetup(t)
 	ctx := context.Background()
 	if code, raw := cs.api(t, http.MethodPut, "/api/settings", map[string]any{"override_self_approve": true}); code != http.StatusOK {
@@ -139,6 +141,7 @@ func TestOverrideSelfApproveSetting(t *testing.T) {
 }
 
 func TestPolicyOverrideRulesValidated(t *testing.T) {
+	t.Parallel()
 	cs, _ := breakGlassSetup(t)
 	for _, rules := range [][]string{nil, {"bedtime"}} {
 		if _, err := cs.h.createOverride(commanderCtx("c"), "c", requestOverrideInput{

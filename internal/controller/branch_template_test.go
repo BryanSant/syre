@@ -14,6 +14,7 @@ import (
 // template, else the fleet's, else syre/<sid>; the same answer later (the date is the
 // ticket's), and bad templates are refused.
 func TestTicketBranchFollowsTheTemplates(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	created := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
@@ -66,6 +67,7 @@ func TestTicketBranchFollowsTheTemplates(t *testing.T) {
 }
 
 func TestBranchSlugMatchesTheWebUI(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Project-first New session flow":          "project-first-new",
 		"Crash when the cache is empty":           "crash-when-the-cache",

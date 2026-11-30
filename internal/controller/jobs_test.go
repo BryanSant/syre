@@ -12,6 +12,7 @@ import (
 // activity with readable shell summaries, and the session's next status report keeps
 // them.
 func TestObservedSessionJobsStayOnItsActivity(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")

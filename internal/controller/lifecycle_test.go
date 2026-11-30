@@ -10,6 +10,7 @@ import (
 )
 
 func TestWaitIdleTracksWebSocketHandlers(t *testing.T) {
+	t.Parallel()
 	srv, ts := newSecurityTestServer(t, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

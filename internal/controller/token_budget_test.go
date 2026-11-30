@@ -14,6 +14,7 @@ import (
 )
 
 func TestControllerTokenBudgets(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		budget int

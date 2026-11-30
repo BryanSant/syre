@@ -29,6 +29,7 @@ func nextActivity(t *testing.T, b *fakeWorker, key string, timeout time.Duration
 }
 
 func TestSessionActivityFlowsToBrowsersFromItsHostOnly(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	w1 := th.connectWorker(t, testWorkerInfo("w-1", "one"), nil, "w-1")
@@ -87,6 +88,7 @@ func TestSessionActivityFlowsToBrowsersFromItsHostOnly(t *testing.T) {
 }
 
 func TestTaskStatusActivityQueuedBlockedFailed(t *testing.T) {
+	t.Parallel()
 	h := &Hub{}
 	h.taskStatusActivity(store.Task{ID: "t1", Status: protocol.TaskStatusQueued})
 	if a, _ := h.sessionActivity("task:t1"); a.State != protocol.ActivityQueued || a.Coarse {
@@ -112,6 +114,7 @@ func TestTaskStatusActivityQueuedBlockedFailed(t *testing.T) {
 }
 
 func TestExternalActivityIsCoarse(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		p     protocol.ExternalSessionPayload
 		state string
@@ -140,6 +143,7 @@ func TestExternalActivityIsCoarse(t *testing.T) {
 }
 
 func TestHeartbeatReportsHeatToBrowsers(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	info := testWorkerInfo("w-h", "hot")
 	info.MaxConcurrent = 2
@@ -180,6 +184,7 @@ func TestHeartbeatReportsHeatToBrowsers(t *testing.T) {
 }
 
 func TestActivitySummaryShortensPathsAgainstTheCheckout(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	w := th.connectWorker(t, testWorkerInfo("w-1", "one"), nil, "w-1")

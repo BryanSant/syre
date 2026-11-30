@@ -32,6 +32,7 @@ import (
 //	SYRE_SCHED_EVAL_COMMANDER=claude SYRE_SCHED_EVAL_REPORT=/var/tmp/sched-eval \
 //	  go test ./internal/controller -run TestSchedulingEval -count=1 -timeout 60m -v
 func TestSchedulingEval(t *testing.T) {
+	t.Parallel()
 	mode := os.Getenv(sched.EnvCommander)
 	if mode == "" {
 		mode = "scripted"

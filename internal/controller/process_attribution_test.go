@@ -28,6 +28,7 @@ func exitEvents(t *testing.T, st store.Store) []store.FleetEvent {
 }
 
 func TestProcessExitOverSSHIsTheUserLikely(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "box")
@@ -53,6 +54,7 @@ func TestProcessExitOverSSHIsTheUserLikely(t *testing.T) {
 }
 
 func TestProcessExitAttributionAlternatives(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "box")
@@ -90,6 +92,7 @@ func TestProcessExitAttributionAlternatives(t *testing.T) {
 }
 
 func TestNamesProcess(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		cmd, name string
 		want      bool
@@ -108,6 +111,7 @@ func TestNamesProcess(t *testing.T) {
 }
 
 func TestKillProcessFromUI(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
@@ -146,6 +150,7 @@ func TestKillProcessFromUI(t *testing.T) {
 const liveSSHExit = `{"name":"nginx","pid":3160033,"started_at":"2026-11-27T20:44:11.42-05:00","after":"2026-11-27T20:45:28.532078552-05:00","before":"2026-11-27T20:45:33.542445313-05:00","ssh_shells":[{"pid":3165391,"name":"zsh","tty":"/dev/pts/1","last_input":"2026-11-28T01:45:29.317018297Z"}]}`
 
 func TestLiveSSHStopIsTheUserLikely(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	upsertBox(t, th.st, "w1", "bocabox")
 	var p protocol.ProcessExitPayload

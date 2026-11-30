@@ -9,6 +9,7 @@ import (
 )
 
 func TestFollowupsFiledToBacklogUnlessExpandScope(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 

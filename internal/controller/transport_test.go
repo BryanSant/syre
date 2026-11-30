@@ -166,6 +166,7 @@ func (lt *launchTest) addSSHWorker(t *testing.T, id, name, target string) store.
 // An SSH machine is attached by the hub (over SSH, faked here) and registers without
 // any machine credential; the hub identifies itself so syred knows its key line.
 func TestAttachSSHMachineWithoutCredential(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	w := lt.addSSHWorker(t, remoteID, "box", "me@box")
 	lt.daemons.up(testWorkerInfo(remoteID, "box"))
@@ -193,6 +194,7 @@ func TestAttachSSHMachineWithoutCredential(t *testing.T) {
 // The link is bound to the machine record: a daemon claiming another identity is
 // refused (policy violation) and registers as nothing; the hub keeps retrying.
 func TestAttachRejectsIdentityMismatch(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	w := lt.addSSHWorker(t, remoteID, "box", "me@box")
 	lt.daemons.upAs(remoteID, testWorkerInfo(otherID, "impostor"))
@@ -219,6 +221,7 @@ func TestAttachRejectsIdentityMismatch(t *testing.T) {
 // stops), runs `syred uninstall` over the user's SSH as well, records the result in
 // the audit log, and stops attaching.
 func TestRemoveSSHMachineUninstallsAndStopsAttaching(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	type call struct{ target, hub, worker string }
 	calls := make(chan call, 4)
@@ -429,6 +432,7 @@ func TestSSHTransportSurvivesDroppedLinkAndHubRestart(t *testing.T) {
 // A wake from sleep or a network change on the hub's machine drops every attach link and
 // redials at once, without waiting out the backoff.
 func TestAttachRedialsOnWakeOrNetworkChange(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	lt.srv.attach.minBackoff, lt.srv.attach.maxBackoff = time.Minute, time.Minute
 	w := lt.addSSHWorker(t, remoteID, "box", "me@box")
@@ -453,6 +457,7 @@ func TestAttachRedialsOnWakeOrNetworkChange(t *testing.T) {
 // noticed the drop before the watcher's tick) does not drop that fresh link: the hub
 // reconnects once, not twice. One whose link predates the change still redials.
 func TestAttachIgnoresChangeOlderThanItsLink(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	lt.srv.attach.minBackoff, lt.srv.attach.maxBackoff = time.Minute, time.Minute
 	w := lt.addSSHWorker(t, remoteID, "box", "me@box")

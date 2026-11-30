@@ -14,6 +14,7 @@ import (
 )
 
 func TestTicketMCPToolsOnlyOnTicketSessions(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
@@ -88,6 +89,7 @@ func TestTicketMCPToolsOnlyOnTicketSessions(t *testing.T) {
 }
 
 func TestTicketMCPToolsScoping(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
@@ -163,6 +165,7 @@ func TestTicketMCPToolsScoping(t *testing.T) {
 }
 
 func TestTicketMCPToolsPersistenceAndDigestMerge(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))

@@ -14,6 +14,7 @@ import (
 // A dependent's PR opens against its blocker's branch while the blocker's PR is open,
 // and is rebased and retargeted onto main once the blocker merges.
 func TestStackedPROpensOnBlockerBranchAndRetargetsAfterMerge(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")

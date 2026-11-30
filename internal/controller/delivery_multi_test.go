@@ -14,6 +14,7 @@ import (
 // A two-repo ticket delivers both repos; one repo conflicting is reported without
 // losing the other repo's merge.
 func TestDeliveryMultiRepoDirectReportsEachRepo(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	ctx := context.Background()

@@ -96,6 +96,7 @@ func operatorCmd(taskID, cmd string, exit int) protocol.OperatorCommandPayload {
 // --- cause model ---------------------------------------------------------------------------
 
 func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	w := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 
@@ -188,6 +189,7 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 // --- suspend / resume --------------------------------------------------------------------
 
 func TestSuspendResumeTaskPlacesAndReleasesHold(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	w := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	task := startTask(t, th.svc, w, commanderCtx("orch-1"), "w1", "work", nil)
@@ -234,6 +236,7 @@ func TestSuspendResumeTaskPlacesAndReleasesHold(t *testing.T) {
 }
 
 func TestChatSuspendResumeMidTurn(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
@@ -290,6 +293,7 @@ func TestChatSuspendResumeMidTurn(t *testing.T) {
 // --- drain and pause ------------------------------------------------------------------------
 
 func TestDrainAndPauseBlockDispatchAndSurviveRestart(t *testing.T) {
+	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "hub.db")
 	th := newTestHubAt(t, dbPath)
 	w := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
@@ -375,6 +379,7 @@ func TestDrainAndPauseBlockDispatchAndSurviveRestart(t *testing.T) {
 // --- holds -----------------------------------------------------------------------------------
 
 func TestHoldsRefuseAutomaticActionsUntilReleased(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	term := startTask(t, cs.svc, w, userCtx(), "w1", "", func(r *DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
@@ -444,6 +449,7 @@ func TestHoldsRefuseAutomaticActionsUntilReleased(t *testing.T) {
 
 // Taking control of a terminal holds it; handing back releases the hold.
 func TestTakeControlHoldsSession(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	task := startTask(t, cs.svc, w, commanderCtx("orch"), "w1", "x", nil)
@@ -465,6 +471,7 @@ func TestTakeControlHoldsSession(t *testing.T) {
 }
 
 func TestCreateHoldFromTheUI(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	task := startTask(t, cs.svc, w, commanderCtx("orch"), "w1", "x", nil)
@@ -512,6 +519,7 @@ func TestCreateHoldFromTheUI(t *testing.T) {
 // --- veto --------------------------------------------------------------------------------------
 
 func TestVetoCancelsAndIsRememberedForTheCommander(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	task := startTask(t, cs.svc, w, commanderCtx("orch"), "w1", "deploy to prod from the laptop", nil)
@@ -539,6 +547,7 @@ func TestVetoCancelsAndIsRememberedForTheCommander(t *testing.T) {
 // --- operator commands, requests and delivery -----------------------------------------------
 
 func TestOperatorCommandIngestion(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	w := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	other := th.connectWorker(t, testWorkerInfo("w2", "box2"), nil, "w2")
@@ -595,6 +604,7 @@ func TestOperatorCommandIngestion(t *testing.T) {
 }
 
 func TestAnalyzeCommand(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		cmd, verb, kind, name string
 		port                  int
@@ -637,6 +647,7 @@ func TestAnalyzeCommand(t *testing.T) {
 // An agent asks the user to restart nginx; the user does it in a Syre terminal: the
 // request is resolved (no hold) and the agent's tool call returns so it continues.
 func TestRequestUserActionResolvedByTerminalCommand(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.AskUserTimeout = 10 * time.Second
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
@@ -733,6 +744,7 @@ func TestRequestUserActionResolvedByTerminalCommand(t *testing.T) {
 }
 
 func TestUserRequestViewIncludesBlockingImpactAndContext(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
@@ -909,6 +921,7 @@ func decodeOpenFor(t *testing.T, cs *chatServer, chat store.ChatSession) protoco
 
 // release_hold needs the user's confirmation in the chat.
 func TestReleaseHoldToolAsksTheUser(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.AskUserTimeout = 10 * time.Second
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))

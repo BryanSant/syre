@@ -34,6 +34,7 @@ func (cs *chatServer) eventsPage(t *testing.T, chatID, query string) chatEventsP
 // The events API pages a long chat backwards from the end (before_seq), jumps to a
 // position (offset), and reports the chat's span and where each page sits in it.
 func TestChatEventsAPIPagesBackwards(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-long", Title: "long", Backend: store.ChatBackendAgent, Status: protocol.ChatStatusIdle}); err != nil {
@@ -83,6 +84,7 @@ func TestChatEventsAPIPagesBackwards(t *testing.T) {
 // GET /api/chats/{id}/events?q= searches a 5,001-event chat over user text and agent prose
 // (tool output off by default, enabled with tools=1) and returns exact seqs and offsets.
 func TestChatEventsAPISearch5k(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-5k", Title: "5k", Backend: store.ChatBackendAgent, Status: protocol.ChatStatusIdle}); err != nil {

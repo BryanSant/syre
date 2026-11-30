@@ -11,6 +11,7 @@ import (
 )
 
 func TestTrackerREST(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "tracked"}); err != nil {

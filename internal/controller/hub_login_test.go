@@ -76,6 +76,7 @@ func assertNoBrowserLoginEvent(t *testing.T, c *websocket.Conn, wait time.Durati
 // Sign-in URLs, codes, handover PTYs and completion events must be relayed strictly
 // to the requesting browser session, never broadcast to other connected browsers.
 func TestHubAgentLoginRelayScopedToRequestingSession(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 
@@ -210,6 +211,7 @@ func TestHubAgentLoginRelayScopedToRequestingSession(t *testing.T) {
 
 // Disconnecting the requesting browser cancels its active login so the worker kills the PTY.
 func TestHubAgentLoginBrowserDisconnectCancelsOnWorker(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 
@@ -237,6 +239,7 @@ func TestHubAgentLoginBrowserDisconnectCancelsOnWorker(t *testing.T) {
 // A second connection that reuses an active login's id is refused, so it can't take
 // over that login's URL and code.
 func TestHubAgentLoginIDInUseIsRefused(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 

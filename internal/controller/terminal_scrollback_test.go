@@ -16,6 +16,7 @@ import (
 // A browser's scrollback range goes through the hub to the worker that ran the task,
 // and the worker's answer comes back as is (SYR-HXACJ).
 func TestTerminalScrollbackRelaysToTheTasksWorker(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
@@ -76,6 +77,7 @@ func TestTerminalScrollbackRelaysToTheTasksWorker(t *testing.T) {
 // The hub asks workers for snapshots with line numbers and hands them on as sent to a
 // browser that asked for them, and as a plain snapshot to one that did not.
 func TestPtySnapshotLinesReachOnlyBrowsersThatAsked(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	th.h.mu.Lock()

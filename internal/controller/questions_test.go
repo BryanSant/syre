@@ -21,6 +21,7 @@ import (
 // --- validation -------------------------------------------------------------------------
 
 func TestValidateAskRejectsUnderSpecifiedQuestions(t *testing.T) {
+	t.Parallel()
 	good := askUserInput{
 		Question: "Accept the shortened exit criteria on SYR-2Q0CH?", Context: "SYR-2Q0CH 'Questions and steering'", WhyNow: "Closing waits on it",
 		Options:   []askOption{{Label: "Yes", Consequence: "Closes today", Recommended: true}, {Label: "No", Consequence: "Stays open"}},
@@ -72,6 +73,7 @@ func TestValidateAskRejectsUnderSpecifiedQuestions(t *testing.T) {
 }
 
 func TestParseDraft(t *testing.T) {
+	t.Parallel()
 	q := store.Question{AllowText: true, Options: []store.QuestionOption{{ID: "option_1", Label: "Yes"}, {ID: "option_2", Label: "No, keep the strict exit criteria"}}}
 	for in, want := range map[string]store.QuestionDraft{
 		"It covers the flow.\nDRAFT ANSWER: Yes":                            {OptionID: "option_1", Label: "Yes"},
@@ -94,6 +96,7 @@ func TestParseDraft(t *testing.T) {
 // --- queue ------------------------------------------------------------------------------
 
 func TestQuestionQueueOrderAndDedupe(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	orch := store.ChatSession{Title: "Commander", Backend: store.ChatBackendAgent, FleetTools: true, Agent: "claude"}
@@ -175,6 +178,7 @@ func TestQuestionQueueOrderAndDedupe(t *testing.T) {
 // --- references -------------------------------------------------------------------------
 
 func TestDetectRefsAndEnrichWithFakeKa(t *testing.T) {
+	t.Parallel()
 	refs := detectRefs("Accept the shortened exit criteria on JK-ABC12? See PR #123, internal/controller/questions.go:42 and t-7qk3m.", "c-w47xk")
 	var kinds []string
 	for _, r := range refs {
@@ -347,6 +351,7 @@ func (cs *chatServer) postQuestion(t *testing.T, q store.Question, action string
 func isPending(q store.Question) bool { return q.Pending() }
 
 func TestQuestionAnsweredInTurnAfterRejection(t *testing.T) {
+	t.Parallel()
 	cs, acct := mockFleet(t)
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 	cs.send(t, chat, "vague question")
@@ -384,6 +389,7 @@ func TestQuestionAnsweredInTurnAfterRejection(t *testing.T) {
 }
 
 func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
+	t.Parallel()
 	cs, acct := mockFleet(t)
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 
@@ -420,6 +426,7 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 }
 
 func TestSideConversationForkThenAnswerWithSummary(t *testing.T) {
+	t.Parallel()
 	cs, acct := mockFleet(t)
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 	cs.send(t, chat, "question")
@@ -476,6 +483,7 @@ func TestSideConversationForkThenAnswerWithSummary(t *testing.T) {
 }
 
 func TestSideConversationFallsBackToCommander(t *testing.T) {
+	t.Parallel()
 	cs, acct := mockFleet(t)
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 	cs.send(t, chat, "please remember the deploy freeze, then question")
@@ -525,6 +533,7 @@ func TestSideConversationFallsBackToCommander(t *testing.T) {
 }
 
 func TestDelegationReceiptAndOverride(t *testing.T) {
+	t.Parallel()
 	cs, acct := mockFleet(t)
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{"auto_delegate": []string{}, "delegation_grace_seconds": 1}); code != 200 {
 		t.Fatalf("settings: %d %s", code, raw)

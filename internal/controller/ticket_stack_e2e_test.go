@@ -17,6 +17,7 @@ import (
 )
 
 func TestTicketStackingEndToEndWithMockEngine(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 
@@ -174,6 +175,7 @@ func TestTicketStackingEndToEndWithMockEngine(t *testing.T) {
 }
 
 func TestTicketStackConflictMovesToNeedsYouWithDigestQuestion(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 

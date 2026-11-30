@@ -15,6 +15,7 @@ import (
 )
 
 func TestWorkModelRESTEndpoints(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "work-rest.db"))
 	if err != nil {

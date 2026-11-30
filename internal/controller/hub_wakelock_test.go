@@ -52,6 +52,7 @@ func expectWorkerWake(t *testing.T, browser *fakeWorker, workerID string, pred f
 }
 
 func TestHubFleetWakeLockRoutesAndBroadcasts(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	browser := th.dialBrowser(t)
 	w1 := th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
@@ -102,6 +103,7 @@ func TestHubFleetWakeLockRoutesAndBroadcasts(t *testing.T) {
 }
 
 func TestHubReappliesWakeLockOnReconnect(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	w := th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	w.send(protocol.MsgHostWakeLockState, protocol.HostWakeLockState{Method: "caffeinate"})
@@ -137,6 +139,7 @@ func TestHubReappliesWakeLockOnReconnect(t *testing.T) {
 }
 
 func TestWakeLockREST(t *testing.T) {
+	t.Parallel()
 	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "k.db"))
 	if err != nil {
 		t.Fatal(err)

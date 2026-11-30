@@ -40,6 +40,7 @@ func connectInMemoryMCP(t *testing.T, srv *mcp.Server) *mcp.ClientSession {
 }
 
 func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
@@ -139,6 +140,7 @@ func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
 }
 
 func TestFleetStatusSummary20MachineTokenBudgetAndDetail(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -219,6 +221,7 @@ func TestFleetStatusSummary20MachineTokenBudgetAndDetail(t *testing.T) {
 }
 
 func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -346,6 +349,7 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 }
 
 func TestReplyEnforcesAnswerQuestionRules(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.AskUserTimeout = 10 * time.Second
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))

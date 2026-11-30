@@ -35,6 +35,7 @@ func createQueuedTask(t *testing.T, st store.Store, id string, sel WorkerSelecto
 }
 
 func TestSchedulePendingConcurrentRunsNeverDoubleDispatch(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	info := testWorkerInfo("w-big", "big")
 	info.MaxConcurrent = 100
@@ -76,6 +77,7 @@ func TestSchedulePendingConcurrentRunsNeverDoubleDispatch(t *testing.T) {
 }
 
 func TestQueuedTaskKeepsSelectorConstraints(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -118,6 +120,7 @@ func TestQueuedTaskKeepsSelectorConstraints(t *testing.T) {
 }
 
 func TestQueuedPayloadSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	th1 := newTestHub(t)
 	ctx := context.Background()
 	noWorktree := false
@@ -168,6 +171,7 @@ func installStuckWorker(t *testing.T, th *testHub, id string) {
 }
 
 func TestFailedDispatchRevertsToQueued(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	installStuckWorker(t, th, "w-stuck")
 
@@ -194,6 +198,7 @@ func TestFailedDispatchRevertsToQueued(t *testing.T) {
 }
 
 func TestDirectDispatchSendFailureQueuesTask(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	installStuckWorker(t, th, "w-stuck")
 	res, err := th.svc.DispatchTask(context.Background(), DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "x"})
@@ -209,6 +214,7 @@ func TestDirectDispatchSendFailureQueuesTask(t *testing.T) {
 }
 
 func TestRequeuedTaskMovesToDifferentWorker(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -240,6 +246,7 @@ func TestRequeuedTaskMovesToDifferentWorker(t *testing.T) {
 }
 
 func TestPinnedRequeueWaitsForItsWorker(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	a := th.connectWorker(t, testWorkerInfo("w-a", "box-a"), nil, "w-a")

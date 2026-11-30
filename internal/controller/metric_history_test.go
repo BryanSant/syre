@@ -13,6 +13,7 @@ import (
 )
 
 func TestMetricHistoryFromHeartbeats(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
@@ -81,6 +82,7 @@ func TestMetricHistoryFromHeartbeats(t *testing.T) {
 }
 
 func TestRetentionPutKeepsUnsentMetricsPeriods(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	if err := cs.st.SetSettings(ctx, map[string]string{settingRetentionMetrics: "5", settingRetentionMetricsHour: "60"}); err != nil {
@@ -105,6 +107,7 @@ func TestRetentionPutKeepsUnsentMetricsPeriods(t *testing.T) {
 // Heartbeats tell browsers which chats are still open on the machine, so an idle open
 // chat stays listed as a live session.
 func TestHeartbeatReportsOpenChats(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	fw.send(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{At: time.Now().UTC(), ActiveChatIDs: []string{"c-open"},

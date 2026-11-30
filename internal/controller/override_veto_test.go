@@ -192,6 +192,7 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 // A hold override: denied (with a note, reported back) leaves the hold blocking;
 // approved lets the commander through until it expires; the hold itself stays.
 func TestOverrideHoldDeniedThenApprovedAndExpired(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	hd, ok := cs.h.holdAfterIntervention(userCtx(), causeFrom(userCtx()), holdSpec{scope: store.HoldScopeMachine, workerID: "w1", summary: "The user stopped everything on box"})
@@ -271,6 +272,7 @@ func TestOverrideHoldDeniedThenApprovedAndExpired(t *testing.T) {
 }
 
 func TestOverrideLifts(t *testing.T) {
+	t.Parallel()
 	session := store.Hold{ID: "h1", ScopeKind: store.HoldScopeSession, WorkerID: "w1", TaskID: "t1"}
 	machine := store.Hold{ID: "h2", ScopeKind: store.HoldScopeMachine, WorkerID: "w1"}
 	resource := store.Hold{ID: "h3", ScopeKind: store.HoldScopeResource, WorkerID: "w1", Resource: &store.Resource{Kind: "service", Name: "nginx"}}
@@ -426,6 +428,7 @@ func TestVetoEscalatesWhenNotAcknowledgedAndCanBeDismissed(t *testing.T) {
 // With nobody to tell (no commander, a task no chat dispatched) a veto is closed at
 // once instead of escalating.
 func TestVetoWithNoAgentToTellClosesAtOnce(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	task := startTask(t, cs.svc, w, userCtx(), "w1", "deploy", nil)

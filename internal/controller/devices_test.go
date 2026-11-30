@@ -122,6 +122,7 @@ type devicesList struct {
 }
 
 func TestPairingLinkSignsInADevice(t *testing.T) {
+	t.Parallel()
 	srv, base := newAuthTestServer(t)
 	cookie, pc := pairPhone(t, base)
 
@@ -173,6 +174,7 @@ func TestPairingLinkSignsInADevice(t *testing.T) {
 }
 
 func TestPairingCodeExpiresAndIsRateLimited(t *testing.T) {
+	t.Parallel()
 	srv, base := newAuthTestServer(t)
 	now := time.Now()
 	srv.auth = auth.NewManager(auth.Options{RecoveryKey: testRecoveryKey, Devices: srv.store, Now: func() time.Time { return now }})
@@ -196,6 +198,7 @@ func TestPairingCodeExpiresAndIsRateLimited(t *testing.T) {
 }
 
 func TestRevokeIsImmediateAndClosesSockets(t *testing.T) {
+	t.Parallel()
 	_, base := newAuthTestServer(t)
 	cookie, _ := pairPhone(t, base)
 
@@ -242,6 +245,7 @@ func TestRevokeIsImmediateAndClosesSockets(t *testing.T) {
 }
 
 func TestRenameAndLogout(t *testing.T) {
+	t.Parallel()
 	_, base := newAuthTestServer(t)
 	cookie, _ := pairPhone(t, base)
 	var list devicesList
@@ -264,6 +268,7 @@ func TestRenameAndLogout(t *testing.T) {
 }
 
 func TestRecoveryKeyLoginAndRotation(t *testing.T) {
+	t.Parallel()
 	srv, base := newAuthTestServer(t)
 	if resp, _ := call(t, http.MethodPost, base+"/api/auth/login", "", nil, `{"token":"wrong"}`, nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong recovery key: %d", resp.StatusCode)
@@ -299,6 +304,7 @@ func TestRecoveryKeyLoginAndRotation(t *testing.T) {
 }
 
 func TestCLIDeviceCodeLogin(t *testing.T) {
+	t.Parallel()
 	_, base := newAuthTestServer(t)
 	browser, _ := pairPhone(t, base)
 
@@ -374,6 +380,7 @@ func TestCLIDeviceCodeLogin(t *testing.T) {
 }
 
 func TestMCPCredentialIsMCPOnly(t *testing.T) {
+	t.Parallel()
 	_, base := newAuthTestServer(t)
 	tok := mintMCPCredential(t, base, testRecoveryKey)
 	if resp, _ := call(t, http.MethodGet, base+"/api/fleet", tok, nil, "", nil); resp.StatusCode != http.StatusForbidden {
@@ -386,6 +393,7 @@ func TestMCPCredentialIsMCPOnly(t *testing.T) {
 }
 
 func TestDeviceIdleDaysSetting(t *testing.T) {
+	t.Parallel()
 	srv, base := newAuthTestServer(t)
 	if resp, raw := call(t, http.MethodPut, base+"/api/settings", testRecoveryKey, nil, `{"device_idle_days":0}`, nil); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("idle 0: %d %s", resp.StatusCode, raw)
@@ -400,6 +408,7 @@ func TestDeviceIdleDaysSetting(t *testing.T) {
 }
 
 func TestBestBaseURL(t *testing.T) {
+	t.Parallel()
 	if u, lo := BestBaseURL(":8420", "https://syre.example.ts.net/"); u != "https://syre.example.ts.net" || lo {
 		t.Fatalf("public: %s %v", u, lo)
 	}
@@ -417,6 +426,7 @@ func TestBestBaseURL(t *testing.T) {
 // syre open's sign-in codes: issued only to this machine over loopback, valid a minute,
 // and redeemable only from this machine (not through a proxy that relays from loopback).
 func TestLauncherSignInCodeIsLocalOnly(t *testing.T) {
+	t.Parallel()
 	srv, base := newAuthTestServer(t)
 	post := func(path, body string, headers map[string]string) (*http.Response, string) {
 		req, _ := http.NewRequest(http.MethodPost, base+path, strings.NewReader(body))

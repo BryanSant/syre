@@ -8,6 +8,7 @@ import (
 )
 
 func TestSelectWorkerCapabilitiesAndIsolation(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	workers := []store.Worker{
 		{
@@ -91,6 +92,7 @@ func TestSelectWorkerCapabilitiesAndIsolation(t *testing.T) {
 }
 
 func TestSelectWorkerFactAwareRouting(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	workers := []store.Worker{
 		{

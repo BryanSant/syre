@@ -44,6 +44,7 @@ func decodeInto[T any](t *testing.T, raw []byte) T {
 }
 
 func TestMachineLabelsGroupsAndChatScopeREST(t *testing.T) {
+	t.Parallel()
 	cs, _ := scopeTestFleet(t)
 
 	// Labels: by machine ID or name; empty labels and unknown machines are refused.
@@ -128,6 +129,7 @@ func TestMachineLabelsGroupsAndChatScopeREST(t *testing.T) {
 }
 
 func TestCommanderScopeLimitsDispatchAndScheduler(t *testing.T) {
+	t.Parallel()
 	cs, fws := scopeTestFleet(t)
 	ctx := context.Background()
 	for _, id := range []string{"w-2", "w-3"} {
@@ -202,6 +204,7 @@ func TestCommanderScopeLimitsDispatchAndScheduler(t *testing.T) {
 }
 
 func TestCommanderLabelsGroupsAndSeesScopeOverMCP(t *testing.T) {
+	t.Parallel()
 	cs, _ := scopeTestFleet(t)
 	mkChat(t, cs.st, "c-1", true)
 	cmd := commanderCtx("c-1")

@@ -13,6 +13,7 @@ import (
 )
 
 func TestSSHBootstrapRejectsOptionInjection(t *testing.T) {
+	t.Parallel()
 	srv, ts := newSecurityTestServer(t, nil)
 	var boots []sshutil.BootstrapOptions
 	srv.launch.bootstrap = func(_ context.Context, o sshutil.BootstrapOptions) sshutil.BootstrapResult {

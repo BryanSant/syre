@@ -8,6 +8,7 @@ import (
 )
 
 func TestDecodeJSONBody(t *testing.T) {
+	t.Parallel()
 	type body struct {
 		Title string `json:"title"`
 	}
@@ -54,6 +55,7 @@ func TestDecodeJSONBody(t *testing.T) {
 }
 
 func TestWriteJSONWireFormat(t *testing.T) {
+	t.Parallel()
 	type item struct {
 		Name string   `json:"name"`
 		Tags []string `json:"tags"`

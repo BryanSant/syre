@@ -28,6 +28,7 @@ func cappedProject(t *testing.T, st store.Store, name string, limit int) store.P
 }
 
 func TestProjectCapHoldsQueuedAndAutomaticWork(t *testing.T) {
+	t.Parallel()
 	cs, _ := scopeTestFleet(t)
 	ctx := context.Background()
 	capped := cappedProject(t, cs.st, "Capped", 1)
@@ -92,6 +93,7 @@ func TestProjectCapHoldsQueuedAndAutomaticWork(t *testing.T) {
 }
 
 func TestProjectCapHoldsTicketRuns(t *testing.T) {
+	t.Parallel()
 	cs, _ := scopeTestFleet(t)
 	ctx := context.Background()
 	proj := cappedProject(t, cs.st, "Tickets", 1)

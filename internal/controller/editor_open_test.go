@@ -44,6 +44,7 @@ func (cs *chatServer) editorCall(t *testing.T, method, path string, body any, re
 }
 
 func TestOpenInEditorSessionFile(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	var mu sync.Mutex
@@ -134,6 +135,7 @@ func TestOpenInEditorSessionFile(t *testing.T) {
 }
 
 func TestOpenInEditorSavedSession(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	dir := t.TempDir()
 	cs.srv.cfgMu.Lock()

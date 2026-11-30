@@ -61,6 +61,7 @@ func doReq(t *testing.T, method, url string, body io.Reader, headers map[string]
 }
 
 func TestClientWSRejectsCrossOrigin(t *testing.T) {
+	t.Parallel()
 	_, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.AllowedOrigins = []string{"http://localhost:4200"}
 	})
@@ -107,6 +108,7 @@ func TestClientWSRejectsCrossOrigin(t *testing.T) {
 }
 
 func TestWorkerWSWithoutOriginStillAccepted(t *testing.T) {
+	t.Parallel()
 	srv, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = false
 		c.RecoveryKey = "admin"
@@ -130,6 +132,7 @@ func TestWorkerWSWithoutOriginStillAccepted(t *testing.T) {
 }
 
 func TestCSRFProtectionOnStateChangingAPI(t *testing.T) {
+	t.Parallel()
 	_, ts := newSecurityTestServer(t, nil)
 	body := `{"name":"Eng"}`
 
@@ -208,6 +211,7 @@ func TestCSRFProtectionOnStateChangingAPI(t *testing.T) {
 }
 
 func TestCSRFAllowsConfiguredOrigins(t *testing.T) {
+	t.Parallel()
 	_, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.PublicURL = "https://syre.example.ts.net"
 		c.AllowedOrigins = []string{"http://localhost:4200"}
@@ -228,6 +232,7 @@ func TestCSRFAllowsConfiguredOrigins(t *testing.T) {
 }
 
 func TestMCPRejectsCrossOrigin(t *testing.T) {
+	t.Parallel()
 	_, ts := newSecurityTestServer(t, nil)
 	resp := doReq(t, http.MethodPost, ts.URL+"/mcp", strings.NewReader(`{}`),
 		map[string]string{"Content-Type": "application/json", "Origin": "http://evil.example"})
@@ -237,6 +242,7 @@ func TestMCPRejectsCrossOrigin(t *testing.T) {
 }
 
 func TestRequestBodyLimits(t *testing.T) {
+	t.Parallel()
 	_, ts := newSecurityTestServer(t, nil)
 	big := `{"name":"` + strings.Repeat("a", maxJSONBodyBytes+10) + `"}`
 
@@ -278,6 +284,7 @@ func TestRequestBodyLimits(t *testing.T) {
 }
 
 func TestLoginThrottle(t *testing.T) {
+	t.Parallel()
 	srv, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = false
 		c.RecoveryKey = "right"

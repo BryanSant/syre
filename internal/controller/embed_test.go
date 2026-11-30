@@ -17,6 +17,7 @@ import (
 )
 
 func TestAcceptsGzip(t *testing.T) {
+	t.Parallel()
 	for h, want := range map[string]bool{
 		"gzip, deflate, br": true, "br;q=1.0, gzip;q=0.8": true, "*": true, "GZIP": true,
 		"": false, "br": false, "gzip;q=0": false, "identity": false,
@@ -30,6 +31,7 @@ func TestAcceptsGzip(t *testing.T) {
 // Text assets go out gzip-compressed with Vary when the browser accepts it (SYR-3PQ3G);
 // a range request, a browser without gzip and small or binary assets get the plain file.
 func TestSPAServesCompressedAssets(t *testing.T) {
+	t.Parallel()
 	h := SPAHandler()
 	get := func(path, enc string, hdr ...string) *http.Response {
 		t.Helper()
@@ -91,6 +93,7 @@ func TestSPAServesCompressedAssets(t *testing.T) {
 // The browser socket takes permessage-deflate but with no context across messages
 // (SYR-3PQ3G: BREACH), in both directions.
 func TestBrowserSocketCompressesEachMessageAlone(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
