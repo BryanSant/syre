@@ -9,6 +9,7 @@ import { SetupStore } from '../core/state/setup.store';
 import { TakenControlStore } from '../core/state/taken-control.store';
 import { CommanderStore } from '../core/state/commander.store';
 import { SessionNavService } from '../core/services/session-nav.service';
+import { FileViewerHostComponent } from '../shared/file-viewer/file-viewer-host.component';
 import { CommandTabsStore } from './command/command-tabs.store';
 import { ReloginDialogComponent } from '../features/chat/relogin-dialog.component';
 import { NeedsYouDialogComponent } from '../features/needs-you/needs-you-dialog.component';
@@ -49,12 +50,14 @@ import { machineContext, repoContext } from './session-entry';
     DevicesDialogComponent,
     ModalDialogComponent,
     IconComponent,
+    FileViewerHostComponent,
   ],
   host: { class: 'block h-dvh w-screen overflow-hidden bg-[var(--sy-bg-canvas)] text-[var(--sy-text)]' },
   template: `
     <router-outlet />
 
     <sy-relogin-dialog />
+    <sy-file-viewer-host />
     @if (needsYou.isOpen()) {
       <sy-needs-you-dialog />
     }

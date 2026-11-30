@@ -7,6 +7,7 @@ import {
   afterRenderEffect,
   computed,
   effect,
+  forwardRef,
   inject,
   input,
   output,
@@ -30,6 +31,8 @@ import {
   viewportFocus,
   windowGeometry,
 } from '../../../core/state/chat-window';
+import type { TranscriptSource } from '../../../core/models/file-view.models';
+import { TRANSCRIPT_HOST } from '../../../shared/file-viewer/transcript-source';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
 import { ElicitationAnswer, ElicitationCardComponent } from './elicitation-card.component';
@@ -76,6 +79,8 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet],
+  // Cards and file links below find the session through this (SYR-AGZBX).
+  providers: [{ provide: TRANSCRIPT_HOST, useExisting: forwardRef(() => ChatTranscriptComponent) }],
   host: {
     class: 'block relative min-h-0 group/transcript',
     '[attr.data-resident-events]': 'paging().resident',
@@ -426,6 +431,8 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   `,
 })
 export class ChatTranscriptComponent {
+  /** The chat or observed session this is, for paths and file viewers (SYR-AGZBX); null in the gallery. */
+  readonly source = input<TranscriptSource | null>(null);
   readonly items = input<TranscriptItem[]>([]);
   readonly status = input<ChatStatus>('idle');
   readonly subtitle = input('');

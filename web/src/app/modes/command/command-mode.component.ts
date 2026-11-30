@@ -15,6 +15,11 @@ import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { ModeUiStore } from '../mode-ui.store';
 import { CommandTabsStore } from './command-tabs.store';
+import { FileViewerComponent } from '../../shared/file-viewer/file-viewer.component';
+import { FileViewRequest } from '../../shared/file-viewer/file-view-model';
+import { PathComponent } from '../../shared/file-path/path.component';
+import { pathParts } from '../../shared/file-path/path-display';
+import { PathRootsStore } from '../../core/state/path-roots.store';
 import { FirstRunComponent } from './first-run.component';
 import { FleetStripComponent } from './fleet-strip.component';
 import { LiveWorkComponent } from './live-work.component';
@@ -46,6 +51,8 @@ export const COMMANDER = 'commander';
     PopoverComponent,
     PopoverTriggerDirective,
     ModalDialogComponent,
+    FileViewerComponent,
+    PathComponent,
   ],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
@@ -62,7 +69,7 @@ export const COMMANDER = 'commander';
         <div class="grid grid-flow-col auto-cols-max items-end justify-start gap-0.5 px-3 pt-2 shrink-0 border-b border-[var(--sy-hairline)] overflow-x-auto" data-testid="command-tabs">
           <div class="grid grid-cols-subgrid items-end row-start-1" [style.grid-column]="'1 / span ' + tabs().length" role="tablist" aria-label="Conversations" (keydown)="onTabKey($event)">
             @for (t of tabs(); track t.id) {
-              <div class="flex items-center" [attr.data-tab]="t.id === commander ? 'commander' : t.sid">
+              <div class="flex items-center" [attr.data-tab]="t.id === commander ? 'commander' : t.file ? 'file-' + t.id : t.sid">
                 <button
                   type="button"
                   role="tab"
@@ -75,7 +82,11 @@ export const COMMANDER = 'commander';
                   (click)="select(t.id)"
                 >
                   <app-icon [name]="t.icon" [size]="13" />
-                  <span class="max-w-[200px] truncate">{{ t.label }}</span>
+                  @if (t.file; as f) {
+                    <sy-path class="inline max-w-[220px] font-mono-ide" [path]="f.path" [roots]="rootsOf(f)" [chars]="30" />
+                  } @else {
+                    <span class="max-w-[200px] truncate">{{ t.label }}</span>
+                  }
                   @if (t.attention) {
                     <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
                     <span class="sy-sr-only">(waiting for you)</span>
@@ -92,7 +103,8 @@ export const COMMANDER = 'commander';
                 [style.grid-column]="i + 1"
                 tabindex="-1"
                 [attr.aria-label]="'Close ' + t.label"
-                [attr.data-testid]="'close-tab-' + t.sid"                (click)="close(t.id)"
+                [attr.data-testid]="'close-tab-' + (t.file ? 'file-' + t.id : t.sid)"
+                (click)="close(t.id)"
               >
                 <app-icon name="close" [size]="11" />
               </button>
@@ -129,7 +141,16 @@ export const COMMANDER = 'commander';
               <app-chat-view (openNewTerminal)="ui.newSession('terminal', null, $event)" />
             }
           </div>
-          @if (activeItem(); as it) {
+          @if (activeFile(); as f) {
+            <div role="tabpanel" [id]="'sy-cpanel-' + f.key" [attr.aria-labelledby]="'sy-ctab-' + f.key" class="absolute inset-0 flex">
+              <sy-file-viewer class="flex-1" [req]="f.req" [docked]="true" data-testid="file-viewer-tab" />
+            </div>
+          } @else if (fileParam()) {
+            <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-file-closed">
+              <span>That file tab has been closed.</span>
+              <button type="button" class="sy-btn sy-btn-soft" (click)="select(commander)">Back to the commander</button>
+            </div>
+          } @else if (activeItem(); as it) {
             <div role="tabpanel" [id]="'sy-cpanel-' + it.id" [attr.aria-labelledby]="'sy-ctab-' + it.id" class="absolute inset-0">
               <sy-session-tab [item]="it" />
             </div>
@@ -209,11 +230,20 @@ export class CommandModeComponent {
   private readonly api = inject(ApiClientService);
   private readonly orch = inject(CommanderStore);
   private readonly tabStore = inject(CommandTabsStore);
+  private readonly rootsStore = inject(PathRootsStore);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly chatView = viewChild(ChatViewComponent);
 
-  readonly sid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => routeSid(p.get('sid') ?? ''))), { initialValue: '' });
+  private readonly route = inject(ActivatedRoute);
+  readonly sid = toSignal(this.route.paramMap.pipe(map((p) => routeSid(p.get('sid') ?? ''))), { initialValue: '' });
+  /** A docked file viewer's key (/command?file=<key>, SYR-48ZVG). */
+  readonly fileParam = toSignal(this.route.queryParamMap.pipe(map((p) => p.get('file') ?? '')), { initialValue: '' });
+  readonly activeFile = computed(() => {
+    const key = this.fileParam();
+    const req = key ? this.tabStore.file(key) : null;
+    return req ? { key, req } : null;
+  });
   /** The welcome stays up after "Add this machine" until the user starts chatting. */
   private readonly welcomeDismissed = signal(false);
   private readonly sawFirstRun = signal(false);
@@ -230,6 +260,8 @@ export class CommandModeComponent {
     return this.orch.sessions().find((s) => s.sid === sid || s.id === sid) ?? null;
   });
   readonly activeId = computed(() => {
+    if (this.activeFile()) return this.activeFile()!.key;
+    if (this.fileParam()) return '';
     if (this.activeItem()) return this.activeItem()!.id;
     if (this.commanderChat()) return COMMANDER;
     return this.sid() ? '' : COMMANDER;
@@ -239,10 +271,16 @@ export class CommandModeComponent {
 
   readonly tabs = computed(() => {
     const byId = this.work.byId();
-    const out: Array<{ id: string; sid: string; label: string; icon: string; attention: boolean }> = [
+    const out: Array<{ id: string; sid: string; label: string; icon: string; attention: boolean; file?: FileViewRequest }> = [
       { id: COMMANDER, sid: '', label: 'Commander', icon: 'commander', attention: false },
     ];
-    for (const id of this.tabStore.ids()) {
+    for (const t of this.tabStore.tabs()) {
+      if (t.kind === 'file') {
+        const name = pathParts(t.req.path, null).name;
+        out.push({ id: t.key, sid: '', label: name, icon: t.req.mode === 'diff' ? 'file-edit' : 'file', attention: false, file: t.req });
+        continue;
+      }
+      const id = t.id;
       const it = byId[id];
       if (!it) continue;
       out.push({
@@ -276,7 +314,9 @@ export class CommandModeComponent {
       if (!this.ui.workLoaded()) return;
       const byId = this.work.byId();
       if (Object.keys(byId).length === 0) return;
-      untracked(() => this.tabStore.prune((id) => !!byId[id]));
+      // A file tab's session may be a commander chat, which the work list doesn't hold.
+      const chats = this.orch.sessions();
+      untracked(() => this.tabStore.prune((id) => !!byId[id] || chats.some((c) => c.id === id)));
     });
     inject(HotkeyService).register((action) => {
       if (action.kind === 'select-tab') {
@@ -300,6 +340,10 @@ export class CommandModeComponent {
       void this.router.navigate(['/command']);
       return;
     }
+    if (this.tabStore.file(id)) {
+      void this.router.navigate(['/command'], { queryParams: { file: id } });
+      return;
+    }
     const it = this.work.byId()[id];
     if (it) void this.router.navigate(['/command', it.sid]);
   }
@@ -317,6 +361,10 @@ export class CommandModeComponent {
    * its view; it keeps running.
    */
   close(id: string): void {
+    if (this.tabStore.file(id)) {
+      this.closeTab(id);
+      return;
+    }
     const it = this.work.byId()[id];
     if (it?.sessionKind === 'terminal' && it.live) {
       const a = this.work.taskActivity(id);
@@ -344,8 +392,14 @@ export class CommandModeComponent {
   }
 
   private closeTab(id: string): void {
-    const next = this.tabStore.close(id);
-    if (this.activeId() === id) this.select(next || COMMANDER);
+    const wasActive = this.activeId() === id;
+    const next = this.tabStore.closeTab(id);
+    if (wasActive) this.select(next ? (next.kind === 'session' ? next.id : next.key) : COMMANDER);
+  }
+
+  /** The roots a docked file's path is shown from. */
+  rootsOf(req: FileViewRequest) {
+    return this.rootsStore.peek(req.source);
   }
 
   /** Arrow keys move along the tabs, Home/End jump, Delete closes (not the commander). */

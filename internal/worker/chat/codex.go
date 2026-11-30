@@ -567,6 +567,8 @@ type codexTurn struct {
 	errored   bool
 	usage     *protocol.AgentTokenUsage
 	items     map[string]*protocol.AgentToolCall
+	// starts are the files of running file changes as read when they started (SYR-4BX4X).
+	starts map[string]map[string]fileState
 }
 
 type codexSession struct {
@@ -1529,8 +1531,14 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 	if completed && it.Type == "subAgentActivity" {
 		tc.Status = "completed" // the item has no status of its own
 	}
+	change := it.Type == "fileChange"
+	var reads map[string]fileState
+	if change && !completed {
+		reads = s.readChangeStarts(it)
+	}
 	s.mu.Lock()
-	if prev := t.items[it.ID]; prev != nil {
+	prev := t.items[it.ID]
+	if prev != nil {
 		if len(tc.Paths) == 0 {
 			tc.Paths = prev.Paths
 		}
@@ -1538,8 +1546,19 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 			tc.Input = prev.Input
 		}
 	}
+	var starts map[string]fileState
+	if change {
+		if t.starts == nil {
+			t.starts = map[string]map[string]fileState{}
+		}
+		if reads != nil && t.starts[it.ID] == nil {
+			t.starts[it.ID] = reads
+		}
+		starts = t.starts[it.ID]
+	}
 	if completed {
 		delete(t.items, it.ID)
+		delete(t.starts, it.ID)
 	} else {
 		t.items[it.ID] = tc
 	}
@@ -1547,7 +1566,64 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 	if tc.Output != "" {
 		tc.Output = ccTruncate(ccRedact(tc.Output, s.acct.Env), claudeOutputMax)
 	}
+	if change {
+		if prev == nil {
+			// The whole patch goes once, with the item's first event.
+			SetFullInput(tc, codexChangeDiffs(it), claudeInputMax, s.redact)
+		}
+		if completed && tc.Status == "completed" {
+			tc.Files = s.changeFiles(it, starts)
+		}
+	}
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: t.id, ToolCall: tc})
+}
+
+// redact removes the account's secrets and token-looking strings from s.
+func (s *codexSession) redact(v string) string { return ccRedact(v, s.acct.Env) }
+
+// codexChangeDiffs is a file change's whole patch, as its card's input shows it.
+func codexChangeDiffs(it codexItem) string {
+	diffs := make([]string, 0, len(it.Changes))
+	for _, c := range it.Changes {
+		diffs = append(diffs, c.Diff)
+	}
+	return strings.Join(diffs, "\n")
+}
+
+// readChangeStarts reads the files of a file change as it starts.
+func (s *codexSession) readChangeStarts(it codexItem) map[string]fileState {
+	if len(it.Changes) == 0 {
+		return nil
+	}
+	out := make(map[string]fileState, len(it.Changes))
+	for _, c := range it.Changes {
+		if p := absPath(c.Path, s.opts.Cwd); filepath.IsAbs(p) {
+			out[p] = readFileState(p)
+		}
+	}
+	return out
+}
+
+// changeFiles snapshots a completed file change's files: the start read is the before
+// when it differs from the file after (else unknown); an added file is created.
+func (s *codexSession) changeFiles(it codexItem, starts map[string]fileState) []protocol.AgentToolFile {
+	var out []protocol.AgentToolFile
+	seen := map[string]bool{}
+	for _, c := range it.Changes {
+		p := absPath(c.Path, s.opts.Cwd)
+		if !filepath.IsAbs(p) || seen[p] {
+			continue
+		}
+		seen[p] = true
+		start, ok := starts[p]
+		if !ok && c.Kind.Type == "add" {
+			start = fileState{known: true} // did not exist
+		}
+		if f, ok := snapshotFile(p, start, replaceBefore(start), s.redact); ok {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func codexStatus(st string) string {

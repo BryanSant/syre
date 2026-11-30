@@ -379,9 +379,12 @@ var (
 )
 
 // codexToolCall describes a model tool call from its name and input.
+// codexInputMax bounds an observed Codex call's card input.
+const codexInputMax = 4000
+
 func codexToolCall(id, name, input string) *protocol.AgentToolCall {
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
-		Input: chat.Redact(chat.Truncate(input, 4000))}
+		Input: chat.Redact(chat.Truncate(input, codexInputMax))}
 	if m := codexPatchRe.FindAllStringSubmatch(input, 20); len(m) > 0 {
 		for _, p := range m {
 			tc.Paths = append(tc.Paths, p[1])
@@ -535,9 +538,11 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 				working(at)
 				input := cmpOr(p.Input, p.Arguments)
 				tc := codexToolCall(p.CallID, p.Name, input)
+				chat.SetFullInput(tc, input, codexInputMax, chat.Redact)
 				tools[p.CallID] = tc
 				jobs.called(p.CallID, p.Name, input)
 				cp := *tc
+				tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
 			case "custom_tool_call_output", "function_call_output":
 				for _, j := range jobs.returned(p.CallID, codexOutputText(p.Output)) {

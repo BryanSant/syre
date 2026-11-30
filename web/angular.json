@@ -23,11 +23,20 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "editor.main.css",
+                "input": "node_modules/monaco-editor/min/vs/editor",
+                "output": "monaco"
               }
             ],
             "styles": [
               "src/styles.css"
-            ]
+            ],
+            "loader": {
+              ".css": "empty"
+            },
+            "namedChunks": true
           },
           "configurations": {
             "production": {

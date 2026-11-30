@@ -5,6 +5,7 @@ import { ChatTranscriptComponent } from '../features/chat/transcript/chat-transc
 import { ToolCallCardComponent } from '../features/chat/transcript/tool-call-card.component';
 import { toolView } from '../features/chat/transcript/tool-view';
 import { TOOL_FIXTURES } from '../../testing/agent-output.fixtures';
+import { FileViewerHostComponent } from '../shared/file-viewer/file-viewer-host.component';
 
 let seq = 0;
 function ev(kind: string, fields: Partial<AgentChatEvent> = {}): AgentChatEvent {
@@ -43,6 +44,8 @@ export function galleryEvents(): AgentChatEvent[] {
         '',
         '> A quote with ~~strike~~ and https://example.com',
         '',
+        'The cards come from [tool-view.ts](/Users/bsant/src/oss/syre/web/src/app/features/chat/transcript/tool-view.ts#L34).',
+        '',
         '```go',
         'func main() {\n\tprintln("exact  whitespace")\n}',
         '```',
@@ -67,7 +70,7 @@ export function galleryEvents(): AgentChatEvent[] {
   selector: 'sy-transcript-gallery',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatTranscriptComponent, ToolCallCardComponent],
+  imports: [ChatTranscriptComponent, ToolCallCardComponent, FileViewerHostComponent],
   host: { class: 'block h-screen overflow-y-auto bg-[var(--sy-bg)] text-[var(--sy-text)]' },
   template: `
     <div class="mx-auto max-w-3xl space-y-8 px-4 py-6">
@@ -105,6 +108,7 @@ export function galleryEvents(): AgentChatEvent[] {
         </section>
       }
     </div>
+    <sy-file-viewer-host />
   `,
 })
 export class TranscriptGalleryComponent {

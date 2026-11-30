@@ -27,6 +27,8 @@ type transcriptWatch struct {
 	seq     int64
 	turn    string
 	renewed time.Time
+	// detail holds the tool calls whose full input was left out (SYR-3K9GB).
+	detail map[string]bool
 }
 
 // remember keeps a session's location for transcript requests, also after it ends.
@@ -50,7 +52,9 @@ func (o *observedSessions) source(agent string) observe.Source {
 
 // readFrom reads s's transcript from offset to its end, numbering events after seq and
 // giving each the turn of the prompt before it.
-func (o *observedSessions) readFrom(ctx context.Context, s observe.Session, offset, seq int64, turn string) ([]protocol.AgentChatEvent, int64, int64, string, error) {
+// A tool call's full input stays here (served by ToolDetail): its events are marked
+// HasDetail, using and filling detail.
+func (o *observedSessions) readFrom(ctx context.Context, s observe.Session, offset, seq int64, turn string, detail map[string]bool) ([]protocol.AgentChatEvent, int64, int64, string, error) {
 	src := o.source(s.Agent)
 	if src == nil {
 		return nil, offset, seq, turn, os.ErrNotExist
@@ -75,6 +79,7 @@ func (o *observedSessions) readFrom(ctx context.Context, s observe.Session, offs
 				turn = ev.MessageID
 			}
 			ev.Seq, ev.TurnID = seq, turn
+			stripToolDetail(&ev, detail)
 			out = append(out, ev)
 		}
 		if next <= offset {
@@ -96,7 +101,8 @@ func (o *observedSessions) Transcript(ctx context.Context, req protocol.Observed
 		res.Reason = "this machine doesn't know that session's transcript (it isn't a session syred reads, or syred restarted since it ended)"
 		return res
 	}
-	evs, offset, seq, turn, err := o.readFrom(ctx, s, 0, 0, "")
+	detail := map[string]bool{}
+	evs, offset, seq, turn, err := o.readFrom(ctx, s, 0, 0, "", detail)
 	if err != nil && len(evs) == 0 {
 		res.Reason = "the session's transcript can't be read: " + err.Error()
 		return res
@@ -111,7 +117,7 @@ func (o *observedSessions) Transcript(ctx context.Context, req protocol.Observed
 		if o.watches == nil {
 			o.watches = map[string]*transcriptWatch{}
 		}
-		o.watches[req.ExternalID] = &transcriptWatch{s: s, offset: offset, seq: seq, turn: turn, renewed: o.now()}
+		o.watches[req.ExternalID] = &transcriptWatch{s: s, offset: offset, seq: seq, turn: turn, renewed: o.now(), detail: detail}
 		o.mu.Unlock()
 	}
 	return res
@@ -133,7 +139,7 @@ func (o *observedSessions) pollWatches(ctx context.Context, send func(protocol.O
 	}
 	o.mu.Unlock()
 	for i, w := range list {
-		evs, offset, seq, turn, _ := o.readFrom(ctx, w.s, w.offset, w.seq, w.turn)
+		evs, offset, seq, turn, _ := o.readFrom(ctx, w.s, w.offset, w.seq, w.turn, w.detail)
 		o.mu.Lock()
 		w.offset, w.seq, w.turn = offset, seq, turn
 		o.mu.Unlock()
@@ -141,4 +147,68 @@ func (o *observedSessions) pollWatches(ctx context.Context, send func(protocol.O
 			send(protocol.ObservedEvents{ExternalID: ids[i], Events: evs})
 		}
 	}
+}
+
+// stripToolDetail leaves a tool call's full input and snapshots out of a relayed event,
+// marking the calls that had a full input (in detail, so their later events are marked
+// too).
+func stripToolDetail(ev *protocol.AgentChatEvent, detail map[string]bool) {
+	if ev.Elicitation != nil && ev.Elicitation.ToolCall != nil {
+		if tc, ok := ev.Elicitation.ToolCall.StripDetail(); ok {
+			el := *ev.Elicitation
+			el.ToolCall = tc
+			ev.Elicitation = &el
+		}
+	}
+	if ev.ToolCall == nil {
+		return
+	}
+	full := ev.ToolCall.FullInput != ""
+	tc, _ := ev.ToolCall.StripDetail()
+	if full && detail != nil {
+		detail[tc.ID] = true
+	}
+	if full || detail[tc.ID] {
+		if tc == ev.ToolCall {
+			cp := *tc
+			tc = &cp
+		}
+		tc.HasDetail = true
+	}
+	ev.ToolCall = tc
+}
+
+// ToolDetail reads one tool call's full input from an observed session's own file.
+func (o *observedSessions) ToolDetail(ctx context.Context, req protocol.ObservedToolDetailRequest) protocol.ObservedToolDetail {
+	o.mu.Lock()
+	s, ok := o.known[req.ExternalID]
+	o.mu.Unlock()
+	if !ok {
+		return protocol.ObservedToolDetail{Reason: "this machine doesn't know that session (it isn't a session syred reads, or syred restarted since it ended)"}
+	}
+	src := o.source(s.Agent)
+	if src == nil || req.CallID == "" {
+		return protocol.ObservedToolDetail{Reason: "no such tool call"}
+	}
+	info, err := os.Stat(s.Path)
+	if err != nil {
+		return protocol.ObservedToolDetail{Reason: "the session's file can't be read: " + err.Error()}
+	}
+	s.Size = info.Size()
+	for offset := int64(0); offset < s.Size && ctx.Err() == nil; {
+		evs, next, err := src.Read(ctx, s, offset)
+		if err != nil {
+			break
+		}
+		for _, ev := range evs {
+			if tc := ev.ToolCall; tc != nil && tc.ID == req.CallID && tc.FullInput != "" {
+				return protocol.ObservedToolDetail{Found: true, Input: tc.FullInput, InputTruncated: tc.FullInputTruncated}
+			}
+		}
+		if next <= offset {
+			break
+		}
+		offset = next
+	}
+	return protocol.ObservedToolDetail{Reason: "no full input for that tool call"}
 }

@@ -13,7 +13,21 @@
           "/index.html",
           "/manifest.webmanifest",
           "/*.css",
-          "/*.js"
+          "/*.js",
+          "!/monaco-runtime-*.js",
+          "!/worker-*.js"
+        ]
+      }
+    },
+    {
+      "name": "editor",
+      "installMode": "lazy",
+      "updateMode": "lazy",
+      "resources": {
+        "files": [
+          "/monaco-runtime-*.js",
+          "/worker-*.js",
+          "/monaco/**"
         ]
       }
     }

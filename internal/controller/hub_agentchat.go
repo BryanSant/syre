@@ -215,6 +215,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	ev.ChatID = chatID
 	ev.Seq = rt.seq + 1
+	ev = h.keepToolDetail(ctx, chatID, ev)
 	raw, err := json.Marshal(ev, protocol.JSONOptions)
 	if err != nil {
 		return store.ChatSession{}, ev, false
@@ -355,6 +356,14 @@ func (h *Hub) onAgentChatEvent(ctx context.Context, wc *workerConn, env protocol
 	if err != nil || cs.Backend != store.ChatBackendAgent || cs.WorkerID != wc.id {
 		h.logger.Debug("dropping agent.chat.event for a chat this worker does not host", "chat_id", ev.ChatID, "worker_id", wc.id)
 		return
+	}
+	if el := ev.Elicitation; el != nil && el.ToolCall != nil {
+		// A prompt's tool call never carries detail into questions or the transcript.
+		if tc, had := el.ToolCall.StripDetail(); had {
+			cp := *el
+			cp.ToolCall = tc
+			ev.Elicitation = &cp
+		}
 	}
 	if ev.Kind == protocol.EventElicitation && ev.Elicitation != nil && cs.QuestionID == "" {
 		// The agent's own question or permission prompt: a question in the fleet queue,

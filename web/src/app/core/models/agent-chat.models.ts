@@ -74,6 +74,8 @@ export interface AgentToolCall {
   input?: string;
   output?: string;
   paths?: string[];
+  /** The hub holds this call's full input or file snapshots (GET .../tool-calls/{id}/detail). */
+  has_detail?: boolean;
 }
 
 export interface AgentPlanItem {

@@ -245,6 +245,8 @@ type claudeTurn struct {
 	// subOf maps a sub-agent's tool_use id to the parent's Task/Agent tool_use id, so its
 	// result and permission prompts are attributed to that sub-agent.
 	subOf map[string]string
+	// edits are the running edit-kind calls whose files are snapshotted on their result.
+	edits map[string]*claudeEdit
 }
 
 type claudeSession struct {
@@ -1369,12 +1371,31 @@ func (s *claudeSession) handleAssistant(l *claudeLine) {
 		parent = *l.ParentToolUseID
 	}
 	sub := parent != ""
+	// Read the files of edit calls now, before the CLI runs them (SYR-4BX4X).
+	var edits map[string]*claudeEdit
+	for _, b := range m.blocks() {
+		if b.Type != "tool_use" {
+			continue
+		}
+		if e := claudeEditStart(b.Name, b.Input, s.opts.Cwd); e != nil {
+			if edits == nil {
+				edits = map[string]*claudeEdit{}
+			}
+			edits[b.ID] = e
+		}
+	}
 	var events []protocol.AgentChatEvent
 	s.mu.Lock()
 	t := s.turn
 	if t == nil {
 		s.mu.Unlock()
 		return
+	}
+	for id, e := range edits {
+		if t.edits == nil {
+			t.edits = map[string]*claudeEdit{}
+		}
+		t.edits[id] = e
 	}
 	textAdded := false
 	for _, b := range m.blocks() {
@@ -1403,11 +1424,14 @@ func (s *claudeSession) handleAssistant(l *claudeLine) {
 			}
 			tc := claudeToolCall(b.ID, b.Name, b.Input)
 			tc.Status = "running"
+			SetFullInput(tc, string(b.Input), claudeInputMax, s.redact)
 			t.tools[b.ID] = tc
 			if sub {
 				t.subOf[b.ID] = parent
 			}
 			cp := *tc
+			// The full input goes once, with the call's start.
+			tc.FullInput, tc.FullInputTruncated = "", false
 			events = append(events, protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: t.id, ParentToolCallID: parent, ToolCall: &cp})
 		}
 	}
@@ -1426,6 +1450,7 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 		return
 	}
 	var events []protocol.AgentChatEvent
+	var snaps []pendingSnap
 	s.mu.Lock()
 	t := s.turn
 	if t == nil {
@@ -1449,13 +1474,31 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 		parent := t.subOf[b.ToolUseID]
 		delete(t.subOf, b.ToolUseID)
 		cp := *tc
+		if e := t.edits[b.ToolUseID]; e != nil {
+			delete(t.edits, b.ToolUseID)
+			if !b.IsError {
+				snaps = append(snaps, pendingSnap{len(events), e})
+			}
+		}
 		events = append(events, protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: t.id, ParentToolCallID: parent, ToolCall: &cp})
 	}
 	s.mu.Unlock()
+	for _, p := range snaps {
+		events[p.i].ToolCall.Files = p.e.files(s.redact)
+	}
 	for _, ev := range events {
 		s.emit(ev)
 	}
 }
+
+// pendingSnap is an edit whose files are read once the session lock is released.
+type pendingSnap struct {
+	i int // index of its event
+	e *claudeEdit
+}
+
+// redact removes the account's secrets and token-looking strings from s.
+func (s *claudeSession) redact(v string) string { return ccRedact(v, s.acct.Env) }
 
 // claudeToolResultText flattens a tool_result content (string or content blocks).
 func claudeToolResultText(raw jsontext.Value) string {

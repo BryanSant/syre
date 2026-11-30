@@ -844,6 +844,7 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 		}
 		tc := t.toolCall(u)
 		cp := *tc
+		tc.FullInput, tc.FullInputTruncated = "", false // sent once
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})
 		evs = append(evs, s.onParentToolCallLocked(tc, u)...)
 	case "plan":
@@ -922,7 +923,9 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 		}
 	}
 	if len(u.RawInput) > 0 && string(u.RawInput) != "null" {
-		tc.Input = truncate(compactJSON(u.RawInput), acpToolTextMax)
+		raw := compactJSON(u.RawInput)
+		tc.Input = truncate(raw, acpToolTextMax)
+		SetFullInput(tc, raw, acpToolTextMax, Redact)
 	}
 	if out := toolContentText(u.Content); out != "" {
 		tc.Output = truncate(out, acpToolTextMax)

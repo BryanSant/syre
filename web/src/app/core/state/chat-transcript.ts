@@ -477,6 +477,8 @@ function mergeToolCall(cur: AgentToolCall, upd: AgentToolCall): AgentToolCall {
     input: upd.input || cur.input,
     output: upd.output || cur.output,
     paths: upd.paths?.length ? upd.paths : cur.paths,
+    // Detail (full input, snapshots) may arrive with any of the call's events (SYR-3K9GB).
+    has_detail: upd.has_detail || cur.has_detail,
   };
 }
 

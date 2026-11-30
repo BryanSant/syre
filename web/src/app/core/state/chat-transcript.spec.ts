@@ -154,6 +154,15 @@ describe('transcript reducer', () => {
     expect(s.items[0]).toMatchObject({ text: 'see file', files: ['/tmp/x/a.png'] });
   });
 
+  it('keeps has_detail from whichever of a tool call’s events carries it (SYR-3K9GB)', () => {
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('tool_call', { turn_id: 't1', tool_call: { id: 'e1', name: 'Edit', kind: 'edit', status: 'running' } }),
+      ev('tool_call', { turn_id: 't1', tool_call: { id: 'e1', name: 'Edit', status: 'completed', has_detail: true } }),
+      ev('tool_call', { turn_id: 't1', tool_call: { id: 'e1', name: 'Edit', status: 'completed', output: 'ok' } }),
+    ]);
+    expect(ofType<ToolItem>(s, 'tool')[0].call.has_detail).toBe(true);
+  });
+
   describe('elicitation lifecycle', () => {
     const permission = () =>
       ev('elicitation', {

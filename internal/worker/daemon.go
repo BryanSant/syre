@@ -948,6 +948,19 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			}
 			d.sendJSONWithID(protocol.MsgObservedTranscript, reqID, res)
 		}()
+	case protocol.MsgObservedToolDetail:
+		req, err := protocol.DecodePayload[protocol.ObservedToolDetailRequest](env)
+		if err != nil {
+			return
+		}
+		reqID := env.ID
+		go func() {
+			res := protocol.ObservedToolDetail{Reason: "this machine doesn't read observed sessions"}
+			if obs := d.observed(); obs != nil {
+				res = obs.ToolDetail(context.Background(), req)
+			}
+			d.sendJSONWithID(protocol.MsgObservedToolDetail, reqID, res)
+		}()
 	case protocol.MsgJobDetail:
 		req, err := protocol.DecodePayload[protocol.JobDetailRequest](env)
 		if err != nil {
@@ -1245,6 +1258,24 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		}
 		go func(reqID string, req protocol.FSListRequest) {
 			d.sendJSONWithID(protocol.MsgFSListResult, reqID, d.handleFSList(req))
+		}(env.ID, p)
+
+	case protocol.MsgFSRoots:
+		p, err := protocol.DecodePayload[protocol.FSRootsRequest](env)
+		if err != nil {
+			return
+		}
+		go func(reqID string, req protocol.FSRootsRequest) {
+			d.sendJSONWithID(protocol.MsgFSRoots, reqID, fsRoots(req))
+		}(env.ID, p)
+
+	case protocol.MsgFSRead:
+		p, err := protocol.DecodePayload[protocol.FSReadRequest](env)
+		if err != nil {
+			return
+		}
+		go func(reqID string, req protocol.FSReadRequest) {
+			d.sendJSONWithID(protocol.MsgFSRead, reqID, fsRead(req, d.cfg.AllowedRoots))
 		}(env.ID, p)
 
 	case protocol.MsgWorktreeScan:

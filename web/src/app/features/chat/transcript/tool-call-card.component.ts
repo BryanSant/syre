@@ -1,9 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { AgentToolCall } from '../../../core/models/agent-chat.models';
 import { stripTerminal } from '../../../core/state/agent-text';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
+import { PathRootsStore } from '../../../core/state/path-roots.store';
+import { PathComponent } from '../../../shared/file-path/path.component';
+import { isWriteCall, viewerCall } from '../../../shared/file-viewer/file-view-model';
+import { FileViewerService } from '../../../shared/file-viewer/file-viewer.service';
+import { TRANSCRIPT_HOST } from '../../../shared/file-viewer/transcript-source';
 import { AnsiSpan, DiffLine, FileDiff, ToolView, ansiSpans, clipLines, shortCommand, tidyOutput, toolView } from './tool-view';
 
 export function toolIcon(kind: string | undefined, name = ''): string {
@@ -47,7 +52,7 @@ let nextId = 0;
   selector: 'sy-tool-call-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MarkdownViewComponent, NgTemplateOutlet],
+  imports: [IconComponent, MarkdownViewComponent, NgTemplateOutlet, PathComponent],
   styles: `
     .sy-term { background: #0d0e11; color: #c9cbd2; }
     .sy-ansi-black { color: #6b6e78; }
@@ -68,6 +73,10 @@ let nextId = 0;
     .sy-ansi-bright-white { color: #ffffff; }
     .sy-diff-add { background: rgba(63, 185, 80, 0.14); }
     .sy-diff-del { background: rgba(248, 81, 73, 0.14); }
+    .sy-open-file { display: flex; align-items: center; gap: 6px; min-width: 0; border: 0; padding: 0; background: transparent; color: var(--sy-text-secondary); cursor: pointer; text-align: left; }
+    .sy-open-file:hover { color: #9ec2f5; }
+    .sy-open-file:hover sy-path { text-decoration: underline; }
+    .sy-open-file:focus-visible { outline: none; box-shadow: var(--sy-focus-ring); border-radius: 4px; }
   `,
   template: `
     <ng-template #spans let-list>@for (s of list; track $index) {<span [class]="s.cls">{{ s.text }}</span>}</ng-template>
@@ -81,7 +90,7 @@ let nextId = 0;
         (click)="expanded.set(!expanded())"
       >
         <span class="text-[var(--sy-text-secondary)] shrink-0"><app-icon [name]="icon()" [size]="14" /></span>
-        <span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title">{{ header().text }}@if (header().strong) {<b class="font-semibold">{{ header().strong }}</b>}@if (header().code) {<code class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]">{{ header().code }}</code>}</span>
+        @if (header().path; as hp) {<span class="flex-1 min-w-0 flex items-baseline gap-1.5 text-[var(--sy-text)]" data-testid="tool-title"><span class="shrink-0">{{ header().text }} </span><sy-path class="flex-1 font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]" [path]="hp" [roots]="roots()" /></span>} @else {<span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title">{{ header().text }}@if (header().strong) {<b class="font-semibold">{{ header().strong }}</b>}@if (header().code) {<code class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]">{{ header().code }}</code>}</span>}
         @if (badge(); as b) {
           <span class="shrink-0 font-mono-ide fs-10.5" [class]="b.cls" data-testid="tool-badge">{{ b.text }}</span>
         }
@@ -135,7 +144,14 @@ let nextId = 0;
                   @for (f of v.files; track $index) {
                     <div class="overflow-hidden rounded-[var(--sy-radius-md)] bg-black/30" data-testid="tool-diff">
                       <div class="flex items-center gap-2 border-b border-white/5 px-2.5 py-1.5 fs-11">
-                        <span class="min-w-0 flex-1 truncate font-mono-ide text-[var(--sy-text-secondary)]" [title]="f.path">{{ f.path || 'file' }}</span>
+                        @if (f.path) {
+                          <button type="button" class="sy-open-file flex-1 font-mono-ide" data-testid="tool-open-file" [attr.aria-label]="'Open ' + f.path" (click)="openEdit(f.path)">
+                            <sy-path class="flex-1" [path]="filePath(f.path)" [roots]="roots()" />
+                            <app-icon name="eye" [size]="12" />
+                          </button>
+                        } @else {
+                          <span class="min-w-0 flex-1 truncate font-mono-ide text-[var(--sy-text-secondary)]">file</span>
+                        }
                         @if (f.created) {
                           <span class="text-[var(--sy-text-muted)]">new file</span>
                         }
@@ -174,7 +190,10 @@ let nextId = 0;
               @case ('read') {
                 @if (v.shape === 'read') {
                   <div class="flex flex-wrap items-baseline gap-2 fs-11" data-testid="tool-read">
-                    <span class="min-w-0 break-all font-mono-ide text-[var(--sy-text-secondary)]">{{ v.path }}</span>
+                    <button type="button" class="sy-open-file min-w-0 flex-1 font-mono-ide" data-testid="tool-open-file" [attr.aria-label]="'Open ' + v.path" (click)="openRead(v.path)">
+                      <sy-path class="flex-1" [path]="v.path" [roots]="roots()" />
+                      <app-icon name="eye" [size]="12" />
+                    </button>
                     @if (v.range) {
                       <span class="text-[var(--sy-text-muted)]">{{ v.range }}</span>
                     }
@@ -189,7 +208,7 @@ let nextId = 0;
                   <div class="flex flex-wrap items-baseline gap-2 fs-11" data-testid="tool-search">
                     <code class="rounded bg-black/30 px-1.5 py-0.5 font-mono-ide text-[#e4e4e7]">{{ v.pattern }}</code>
                     @if (v.path) {
-                      <span class="text-[var(--sy-text-muted)]">in <span class="font-mono-ide">{{ v.path }}</span></span>
+                      <span class="min-w-0 text-[var(--sy-text-muted)]">in <sy-path class="inline font-mono-ide" [path]="v.path" [roots]="roots()" [chars]="60" /></span>
                     }
                     @if (hits() !== null) {
                       <span class="text-[var(--sy-text-muted)]">{{ hits() }} {{ hits() === 1 ? 'result' : 'results' }}</span>
@@ -280,7 +299,7 @@ let nextId = 0;
       @if (call().paths?.length) {
         <div class="flex flex-wrap gap-1">
           @for (p of call().paths; track p) {
-            <span class="rounded-full bg-[var(--sy-raised)] px-2 py-0.5 font-mono-ide fs-10.5 text-[var(--sy-text-secondary)] max-w-full truncate">{{ p }}</span>
+            <sy-path class="inline rounded-full bg-[var(--sy-raised)] px-2 py-0.5 font-mono-ide fs-10.5 text-[var(--sy-text-secondary)]" [path]="p" [roots]="roots()" [chars]="56" />
           }
         </div>
       }
@@ -303,7 +322,12 @@ let nextId = 0;
   `,
 })
 export class ToolCallCardComponent {
+  private readonly host = inject(TRANSCRIPT_HOST, { optional: true });
+  private readonly rootsStore = inject(PathRootsStore);
+  private readonly viewer = inject(FileViewerService);
   readonly call = input.required<AgentToolCall>();
+  /** The session's repo roots, home and cwd, for showing paths (SYR-AGZBX). */
+  readonly roots = computed(() => this.rootsStore.peek(this.host?.source()));
   /** Starts expanded (the dev gallery). */
   readonly open = input(false);
   readonly expanded = linkedSignal(() => this.open());
@@ -323,7 +347,7 @@ export class ToolCallCardComponent {
    * or, when the agent gave none, "Shell command: " and the program it runs; the full
    * command and output are shown only when expanded. A skill names its skill.
    */
-  readonly header = computed<{ text: string; strong?: string; code?: string }>(() => {
+  readonly header = computed<{ text: string; strong?: string; code?: string; path?: string }>(() => {
     const v = this.view();
     const c = this.call();
     if (v.shape === 'shell') {
@@ -333,6 +357,9 @@ export class ToolCallCardComponent {
     }
     if (v.shape === 'skill') return { text: 'Using skill: ', strong: v.skill };
     if (v.shape === 'agent' && v.description) return { text: `Agent: ${v.description}` };
+    const titled = (c.title || '').match(/^(\w[\w ]*):\s+(.+)$/);
+    if (v.shape === 'read' && v.path) return { text: titled?.[1] ?? 'Read', path: v.path };
+    if (v.shape === 'edit' && v.files.length === 1 && v.files[0].path) return { text: titled?.[1] ?? 'Edit', path: this.filePath(v.files[0].path) };
     return { text: c.title || c.name };
   });
 
@@ -386,6 +413,23 @@ export class ToolCallCardComponent {
     const out = this.call().output ?? '';
     return stripTerminal(this.raw() ? out : tidyOutput(out));
   });
+
+  /** A diff's path without a move's "old → " prefix. */
+  filePath(p: string): string {
+    return p.split(' → ').pop() || p;
+  }
+
+  /** Opens an edit's file: a Write as the file it wrote, other edits as their change (SYR-YKPXR). */
+  openEdit(p: string): void {
+    const call = this.call();
+    this.viewer.open({ source: this.host?.source() ?? null, path: this.filePath(p), mode: isWriteCall(call) ? 'file' : 'diff', call: viewerCall(call) });
+  }
+
+  openRead(p: string): void {
+    const call = this.call();
+    const offset = Number(/"offset"\s*:\s*(\d+)/.exec(call.input ?? '')?.[1] ?? 0);
+    this.viewer.open({ source: this.host?.source() ?? null, path: p, mode: 'file', call: viewerCall(call), line: offset > 1 ? offset : undefined });
+  }
 
   spansOf(text: string): AnsiSpan[] {
     return ansiSpans(text);

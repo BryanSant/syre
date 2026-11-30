@@ -1,20 +1,27 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { Lexer, type Token, type Tokens } from 'marked';
 import { cleanProse } from '../core/state/agent-text';
 import { IconComponent } from './icon.component';
+import { PathRootsStore } from '../core/state/path-roots.store';
+import { PathComponent } from './file-path/path.component';
+import { FileViewerService } from './file-viewer/file-viewer.service';
+import { TRANSCRIPT_HOST } from './file-viewer/transcript-source';
 
 /**
  * Agent markdown is parsed by marked's GFM lexer and mapped to the small tree below,
  * which Angular templates render. No HTML string is ever built or injected: raw HTML in
- * the source is shown as text, and only http(s) links become anchors.
+ * the source is shown as text, and only http(s) links become anchors. Links to local
+ * files (`[x](/abs/path)`, `file://…`) become file chips (SYR-A55D7) that open the file
+ * viewer when the markdown sits in a transcript.
  */
 export type MdInline =
   | { kind: 'text'; text: string }
   | { kind: 'code'; text: string }
   | { kind: 'br' }
   | { kind: 'strong' | 'em' | 'del'; children: MdInline[] }
-  | { kind: 'link'; href: string; children: MdInline[] };
+  | { kind: 'link'; href: string; children: MdInline[] }
+  | { kind: 'file'; path: string; line?: number };
 
 export type MdAlign = 'left' | 'center' | 'right' | null;
 
@@ -37,14 +44,57 @@ export type MarkdownBlock =
 
 const SAFE_HREF = /^https?:\/\/[^\s"'<>]+$/i;
 
+/**
+ * A link target that names a local file: an absolute or home path, a Windows path, or a
+ * file:// URL, with an optional line (`#L10`, `#L10-L20`, `:10`, `:10:5`). null otherwise.
+ */
+export function fileTarget(href: string): { path: string; line?: number } | null {
+  let h = (href || '').trim();
+  if (!h) return null;
+  if (/^file:\/\//i.test(h)) {
+    h = h.replace(/^file:\/\/(localhost)?/i, '');
+    if (/^\/[A-Za-z]:[\\/]/.test(h)) h = h.slice(1);
+    try {
+      h = decodeURI(h);
+    } catch {
+      /* keep as is */
+    }
+  } else if (!/^(\/|~\/|[A-Za-z]:[\\/])/.test(h) || h.startsWith('//')) {
+    return null;
+  }
+  let line: number | undefined;
+  const frag = h.match(/#L(\d+)(?:-L?\d+)?$/i);
+  if (frag) {
+    line = Number(frag[1]);
+    h = h.slice(0, frag.index);
+  } else {
+    const pos = h.match(/:(\d+)(?::\d+)?$/);
+    if (pos && !/^[A-Za-z]:$/.test(h.slice(0, pos.index))) {
+      line = Number(pos[1]);
+      h = h.slice(0, pos.index);
+    }
+  }
+  h = h.replace(/#.*$/, '');
+  if (!h || h === '/' || h === '~/') return null;
+  return line ? { path: h, line } : { path: h };
+}
+
 @Component({
   selector: 'app-markdown-view',
   standalone: true,
-  imports: [IconComponent, NgTemplateOutlet],
+  imports: [IconComponent, NgTemplateOutlet, PathComponent],
   styles: `
     :host { display: block; }
     .md-blocks > * + * { margin-top: 0.625rem; }
     .md-li > .md-blocks > * + * { margin-top: 0.25rem; }
+    .md-file {
+      display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: bottom;
+      border: 0; border-radius: 6px; padding: 0 6px; margin: 0 1px;
+      background: #23252c; color: #c9cbd2; font-size: 0.9em; line-height: 1.6;
+    }
+    button.md-file { cursor: pointer; }
+    button.md-file:hover { background: #2c2f37; color: #ececed; }
+    button.md-file:focus-visible { outline: none; box-shadow: var(--sy-focus-ring); }
   `,
   template: `
     <ng-template #inline let-nodes>
@@ -55,6 +105,13 @@ const SAFE_HREF = /^https?:\/\/[^\s"'<>]+$/i;
           @case ('em') { <em class="italic"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></em> }
           @case ('del') { <del class="text-[#9a9ca4]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></del> }
           @case ('link') { <a [href]="n.href" target="_blank" rel="noopener noreferrer" class="text-[#7aa8e8] underline hover:text-[#9ec2f5]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></a> }
+          @case ('file') {
+            @if (canOpen()) {
+              <button type="button" class="md-file font-mono-ide" data-testid="md-file" [attr.aria-label]="'Open ' + n.path" (click)="openFile(n.path, n.line)"><app-icon name="file" [size]="11" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[#8a8c94]">:{{ n.line }}</span>}</button>
+            } @else {
+              <span class="md-file font-mono-ide" data-testid="md-file"><app-icon name="file" [size]="11" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[#8a8c94]">:{{ n.line }}</span>}</span>
+            }
+          }
           @case ('br') { <br /> }
           @default {<ng-container>{{ n.text }}</ng-container>}
         }
@@ -167,7 +224,17 @@ const SAFE_HREF = /^https?:\/\/[^\s"'<>]+$/i;
   `,
 })
 export class MarkdownViewComponent {
+  private readonly host = inject(TRANSCRIPT_HOST, { optional: true });
+  private readonly rootsStore = inject(PathRootsStore);
+  private readonly viewer = inject(FileViewerService);
   readonly content = input<string>('');
+  /** File chips open the viewer only inside a transcript (its session has the file). */
+  readonly canOpen = computed(() => !!this.host?.source());
+  readonly roots = computed(() => this.rootsStore.peek(this.host?.source()));
+
+  openFile(path: string, line?: number): void {
+    this.viewer.open({ source: this.host?.source() ?? null, path, mode: 'file', line });
+  }
   readonly copiedBlockId = signal<number | null>(null);
 
   readonly blocks = computed<MarkdownBlock[]>(() => parseMarkdown(this.content() || ''));
@@ -314,7 +381,9 @@ function mapInlines(tokens: Token[]): MdInline[] {
         break;
       case 'link': {
         const l = t as Tokens.Link;
+        const file = SAFE_HREF.test(l.href) ? null : fileTarget(l.href);
         if (SAFE_HREF.test(l.href)) out.push({ kind: 'link', href: l.href, children: mapInlines(l.tokens) });
+        else if (file) out.push({ kind: 'file', ...file });
         else pushText(l.raw);
         break;
       }

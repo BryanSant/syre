@@ -391,6 +391,8 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("PATCH /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleRenameChatSession)))
 	s.mux.Handle("DELETE /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleDeleteChatSession)))
 	s.mux.Handle("GET /api/chats/{id}/events", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleChatEvents)))
+	// File viewer: repo roots, tool call detail, current files (file_viewer.go).
+	s.registerFileViewerRoutes()
 	s.mux.Handle("GET /api/agents/accounts", s.requireBrowserAuth(s.handleListAgentAccounts))
 	s.mux.Handle("POST /api/agents/accounts/refresh", s.requireBrowserAuth(s.handleRefreshAgentAccounts))
 	s.mux.Handle("POST /api/attachments", s.requireBrowserAuth(s.handleUploadAttachment))

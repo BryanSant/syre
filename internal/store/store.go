@@ -416,6 +416,22 @@ type ChatEvent struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// ChatToolDetail is one tool call's detail kept apart from its chat events (SYR-3K9GB,
+// SYR-4BX4X): the edit call's full input and the files it changed (FilesJSON, a JSON
+// array of protocol.AgentToolFile). Seq is the chat event that first carried it.
+type ChatToolDetail struct {
+	ChatID         string
+	ToolCallID     string
+	Seq            int64
+	Input          string
+	InputTruncated bool
+	FilesJSON      string
+	UpdatedAt      time.Time
+}
+
+// ChatToolDetailBudget bounds the tool detail stored for one chat.
+const ChatToolDetailBudget = 64 << 20
+
 // ChatEventSpan is the extent of a chat's stored events, so a client can size its scrollbar.
 type ChatEventSpan struct {
 	FirstSeq int64 `json:"first_seq"`
@@ -803,6 +819,14 @@ type Store interface {
 	// CountChatEventsBefore counts a chat's events with seq < beforeSeq.
 	CountChatEventsBefore(ctx context.Context, chatID string, beforeSeq int64) (int64, error)
 	MaxChatEventSeq(ctx context.Context, chatID string) (int64, error)
+	// UpsertChatToolDetail merges d into the call's stored detail (a non-empty Input or
+	// FilesJSON replaces the stored one) unless that takes the chat past budget bytes.
+	// It reports whether the call has stored detail afterwards.
+	UpsertChatToolDetail(ctx context.Context, d ChatToolDetail, budget int64) (bool, error)
+	// GetChatToolDetail returns a call's detail (ErrNotFound when none is stored).
+	GetChatToolDetail(ctx context.Context, chatID, toolCallID string) (ChatToolDetail, error)
+	// HasChatToolDetail reports whether a call has stored detail.
+	HasChatToolDetail(ctx context.Context, chatID, toolCallID string) (bool, error)
 	// CoalesceChatTurn replaces a finished turn's streamed deltas with complete
 	// events: message deltas are dropped when the turn has a message event (or
 	// folded into one), thought deltas are folded into one thought_delta.

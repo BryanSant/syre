@@ -1,0 +1,446 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
+import type { CurrentFile, ToolCallDetail } from '../../core/models/file-view.models';
+import { PathRootsStore } from '../../core/state/path-roots.store';
+import { PathComponent } from '../file-path/path.component';
+import { pathParts } from '../file-path/path-display';
+import { IconComponent } from '../icon.component';
+import { languageFor } from './file-language';
+import {
+  FileViewRequest,
+  diffContent,
+  filesOf,
+  inputTruncated,
+  isEditCall,
+  isReadCall,
+  isWriteCall,
+  recordedFile,
+  snapshotNote,
+} from './file-view-model';
+import { FileViewerService, Loaded } from './file-viewer.service';
+import { MonacoViewComponent } from './monaco-view.component';
+
+const SPLIT_KEY = 'syre.file-viewer.split';
+
+function loadSplit(): boolean {
+  try {
+    return localStorage.getItem(SPLIT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+let nextId = 0;
+
+/**
+ * A file from the chat, read-only in Monaco (SYR-YKPXR): as the agent wrote, edited or
+ * read it, or the change an edit made as a diff (SYR-QXT2B), or the file as it is now
+ * (SYR-4BX4X). The same body is the dialog and a docked Command tab (SYR-48ZVG).
+ */
+@Component({
+  selector: 'sy-file-viewer',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent, MonacoViewComponent, PathComponent],
+  host: { class: 'flex flex-col min-h-0 min-w-0 bg-[var(--sy-surface-1)]' },
+  template: `
+    <header class="flex items-center gap-2 px-3 py-2 border-b border-[var(--sy-hairline)] shrink-0">
+      <span class="text-[var(--sy-text-secondary)] shrink-0"
+        ><app-icon [name]="showing() === 'diff' ? 'file-edit' : 'file'" [size]="14"
+      /></span>
+      <h2
+        [id]="titleId"
+        class="m-0 flex-1 min-w-0 fs-13 font-medium text-[var(--sy-text)] font-mono-ide"
+        data-testid="file-viewer-title"
+      >
+        <sy-path [path]="path()" [roots]="roots()" />
+      </h2>
+      @if (canDiff() && hasFile()) {
+        <div
+          class="flex shrink-0 rounded-[var(--sy-radius-sm)] bg-[var(--sy-raised)] p-0.5"
+          role="group"
+          aria-label="Show"
+        >
+          <button
+            type="button"
+            class="sy-fv-seg"
+            [attr.aria-pressed]="showing() === 'file'"
+            data-testid="file-viewer-show-file"
+            (click)="mode.set('file'); version.set('recorded')"
+          >
+            File
+          </button>
+          <button
+            type="button"
+            class="sy-fv-seg"
+            [attr.aria-pressed]="showing() === 'diff'"
+            data-testid="file-viewer-show-diff"
+            (click)="mode.set('diff'); version.set('recorded')"
+          >
+            Changes
+          </button>
+        </div>
+      }
+      @if (showing() === 'diff') {
+        <button
+          type="button"
+          class="sy-btn sy-btn-sm sy-btn-soft shrink-0 hidden sm:inline-flex"
+          [attr.aria-pressed]="split()"
+          data-testid="file-viewer-split"
+          (click)="toggleSplit()"
+        >
+          <app-icon name="split" [size]="12" /> Side by side
+        </button>
+      }
+      @if (!docked()) {
+        <button
+          type="button"
+          class="sy-btn sy-btn-sm sy-btn-soft shrink-0"
+          data-testid="file-viewer-dock"
+          (click)="dock.emit()"
+        >
+          <app-icon name="sidebar-right" [size]="12" /> Dock as tab
+        </button>
+        <button
+          type="button"
+          class="sy-icon-btn shrink-0"
+          aria-label="Close"
+          data-testid="file-viewer-close"
+          (click)="close.emit()"
+        >
+          <app-icon name="close" [size]="13" />
+        </button>
+      }
+    </header>
+
+    @if (files().length > 1) {
+      <nav
+        class="flex gap-1 overflow-x-auto px-3 py-1.5 border-b border-[var(--sy-hairline)] shrink-0"
+        aria-label="Files in this change"
+        data-testid="file-viewer-files"
+      >
+        @for (f of files(); track f) {
+          <button
+            type="button"
+            class="sy-fv-file"
+            [attr.aria-current]="f === path() ? 'true' : null"
+            (click)="selectFile(f)"
+          >
+            <sy-path [path]="f" [roots]="roots()" [chars]="40" />
+          </button>
+        }
+      </nav>
+    }
+
+    <div
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 fs-11.5 text-[var(--sy-text-secondary)] border-b border-[var(--sy-hairline)] shrink-0"
+      data-testid="file-viewer-bar"
+    >
+      @if (version() === 'current') {
+        <span class="text-[var(--sy-text)]">Current version</span>
+        <span class="text-[var(--sy-text-muted)]">the file as it is now on its machine</span>
+      } @else {
+        <span class="text-[var(--sy-text)]">{{ recordedLabel() }}</span>
+      }
+      @for (n of notes(); track n) {
+        <span
+          class="inline-flex items-center gap-1 text-[var(--sy-amber)]"
+          data-testid="file-viewer-note"
+          ><app-icon name="info" [size]="11" />{{ n }}</span
+        >
+      }
+      <span class="flex-1"></span>
+      @if (req().source && (hasRecorded() || version() === 'current')) {
+        <button
+          type="button"
+          class="sy-fv-link"
+          data-testid="file-viewer-version"
+          (click)="toggleVersion()"
+        >
+          {{
+            version() === 'current'
+              ? 'Show ' + recordedLabel().toLowerCase()
+              : 'Open current version'
+          }}
+        </button>
+      }
+    </div>
+
+    <div class="flex-1 min-h-0 relative">
+      @switch (body().kind) {
+        @case ('loading') {
+          <div
+            class="absolute inset-0 flex items-center justify-center fs-12 text-[var(--sy-text-muted)]"
+            role="status"
+          >
+            Loading…
+          </div>
+        }
+        @case ('message') {
+          <div
+            class="absolute inset-0 flex items-center justify-center p-6"
+            role="status"
+            data-testid="file-viewer-message"
+          >
+            <p class="m-0 max-w-md text-center fs-12.5 text-[var(--sy-text-secondary)]">
+              {{ body().text }}
+            </p>
+          </div>
+        }
+        @case ('diff') {
+          <sy-monaco-view
+            class="absolute inset-0"
+            mode="diff"
+            [original]="body().original ?? ''"
+            [modified]="body().modified ?? ''"
+            [language]="language()"
+            [sideBySide]="split()"
+            [foldUnchanged]="!!body().whole"
+            data-testid="file-viewer-diff"
+          />
+        }
+        @default {
+          <sy-monaco-view
+            class="absolute inset-0"
+            mode="file"
+            [text]="body().text ?? ''"
+            [language]="language()"
+            [firstLine]="body().firstLine ?? 1"
+            [line]="req().line"
+            data-testid="file-viewer-file"
+          />
+        }
+      }
+    </div>
+  `,
+  styles: `
+    .sy-fv-seg {
+      border: 0;
+      background: transparent;
+      color: var(--sy-text-secondary);
+      font-size: calc(var(--sy-fs) * 11.5);
+      padding: 2px 10px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .sy-fv-seg[aria-pressed='true'] {
+      background: var(--sy-surface-3);
+      color: var(--sy-text);
+    }
+    .sy-fv-seg:focus-visible,
+    .sy-fv-file:focus-visible,
+    .sy-fv-link:focus-visible {
+      outline: none;
+      box-shadow: var(--sy-focus-ring);
+    }
+    .sy-fv-file {
+      flex: 0 0 auto;
+      max-width: 22rem;
+      border: 0;
+      border-radius: var(--sy-radius-sm);
+      background: transparent;
+      color: var(--sy-text-secondary);
+      font-family: var(--sy-font-mono, ui-monospace, monospace);
+      font-size: calc(var(--sy-fs) * 11);
+      padding: 2px 8px;
+      cursor: pointer;
+    }
+    .sy-fv-file:hover {
+      background: var(--sy-raised);
+      color: var(--sy-text);
+    }
+    .sy-fv-file[aria-current='true'] {
+      background: var(--sy-raised-strong);
+      color: var(--sy-text);
+    }
+    .sy-fv-link {
+      border: 0;
+      background: transparent;
+      color: #7aa8e8;
+      cursor: pointer;
+      padding: 0;
+      font-size: inherit;
+    }
+    .sy-fv-link:hover {
+      color: #9ec2f5;
+      text-decoration: underline;
+    }
+  `,
+})
+export class FileViewerComponent {
+  private readonly viewer = inject(FileViewerService);
+  private readonly rootsStore = inject(PathRootsStore);
+
+  readonly req = input.required<FileViewRequest>();
+  /** In a Command tab: no dock or close buttons (the tab has its own close). */
+  readonly docked = input(false);
+  readonly close = output<void>();
+  readonly dock = output<void>();
+
+  readonly titleId = `sy-file-viewer-${++nextId}`;
+
+  readonly roots = computed(() => this.rootsStore.peek(this.req().source));
+  readonly detail = signal<Loaded<ToolCallDetail | null>>({ state: 'loading' });
+  readonly current = signal<Loaded<CurrentFile> | null>(null);
+  readonly path = linkedSignal(() => this.req().path);
+  readonly mode = linkedSignal(() => this.req().mode);
+  /** recorded: from the call; current: the file now. */
+  readonly version = linkedSignal<'recorded' | 'current'>(() =>
+    this.req().call ? 'recorded' : 'current',
+  );
+  readonly split = signal(loadSplit());
+  private currentSeq = 0;
+
+  private readonly det = computed(() => {
+    const d = this.detail();
+    return d.state === 'ok' ? d.value : null;
+  });
+  readonly files = computed(() => {
+    const list = filesOf(this.req().call, this.det());
+    return list.length ? list : [this.req().path];
+  });
+  readonly diff = computed(() => {
+    const call = this.req().call;
+    return call ? diffContent(call, this.det(), this.path()) : null;
+  });
+  readonly recorded = computed(() => {
+    const call = this.req().call;
+    return call ? recordedFile(call, this.det(), this.path()) : null;
+  });
+  readonly canDiff = computed(() => !!this.diff());
+  readonly hasFile = computed(() => !!this.recorded());
+  readonly hasRecorded = computed(() => this.canDiff() || this.hasFile());
+  /** What the recorded body shows: the diff when asked for and there is one, else the file. */
+  readonly showing = computed<'file' | 'diff'>(() => {
+    if (this.version() === 'current') return 'file';
+    if (this.mode() === 'diff' && this.canDiff()) return 'diff';
+    if (this.hasFile()) return 'file';
+    return this.canDiff() ? 'diff' : 'file';
+  });
+  readonly language = computed(() => languageFor(this.path()));
+
+  readonly recordedLabel = computed(() => {
+    const call = this.req().call;
+    if (this.showing() === 'diff')
+      return this.diff()?.whole ? 'The change, in the whole file' : 'The lines the edit changed';
+    if (isWriteCall(call)) return 'As written';
+    if (isReadCall(call)) return 'As read';
+    if (isEditCall(call)) return 'After the edit';
+    return 'As recorded';
+  });
+
+  readonly notes = computed<string[]>(() => {
+    const out: string[] = [];
+    const call = this.req().call;
+    if (this.version() === 'current' || !call) return out;
+    const det = this.det();
+    const note = snapshotNote(det, this.path());
+    if (note) out.push(note);
+    const rec = this.recorded();
+    if (this.showing() === 'file' && rec?.truncated) {
+      out.push(
+        rec.origin === 'read'
+          ? 'The read was cut short here; open the current version for the whole file.'
+          : 'Only the start of the file reached the hub.',
+      );
+    } else if (this.showing() === 'diff' && !this.diff()?.whole && inputTruncated(call, det)) {
+      out.push('The edit was cut short; only its start is shown.');
+    }
+    if (this.showing() === 'diff' && this.diff()?.created) out.push('New file');
+    return out;
+  });
+
+  readonly body = computed<{
+    kind: 'loading' | 'message' | 'file' | 'diff';
+    text?: string;
+    original?: string;
+    modified?: string;
+    whole?: boolean;
+    firstLine?: number;
+  }>(() => {
+    if (this.version() === 'current') {
+      const c = this.current();
+      if (!c || c.state === 'loading') return { kind: 'loading' };
+      if (c.state === 'error') return { kind: 'message', text: c.message };
+      if (c.value.binary)
+        return { kind: 'message', text: 'This is a binary file; it is not shown.' };
+      return { kind: 'file', text: c.value.content ?? '', firstLine: 1 };
+    }
+    if (this.detail().state === 'loading') return { kind: 'loading' };
+    if (this.showing() === 'diff') {
+      const d = this.diff()!;
+      return { kind: 'diff', original: d.original, modified: d.modified, whole: d.whole };
+    }
+    const r = this.recorded();
+    if (r) return { kind: 'file', text: r.text, firstLine: r.firstLine };
+    return {
+      kind: 'message',
+      text: this.req().source
+        ? 'This call doesn’t carry the file. Open the current version to see it.'
+        : 'This call doesn’t carry the file.',
+    };
+  });
+
+  constructor() {
+    // Fetch the call's detail (when the hub holds some) once per request.
+    effect(() => {
+      const req = this.req();
+      untracked(() => {
+        this.detail.set({ state: 'loading' });
+        this.viewer.detail(req).then(
+          (value) => {
+            if (this.req() === req) this.detail.set({ state: 'ok', value });
+          },
+          () => {
+            // The call's own input still shows what it can.
+            if (this.req() === req) this.detail.set({ state: 'ok', value: null });
+          },
+        );
+      });
+    });
+    // Load the current version when it is asked for (or is all there is).
+    effect(() => {
+      const want = this.version() === 'current';
+      // A relative path (Codex patches) is read from the session's cwd.
+      const path = pathParts(this.path(), this.roots()).absolute || this.path();
+      const req = this.req();
+      if (!want) return;
+      untracked(() => {
+        const seq = ++this.currentSeq;
+        this.current.set({ state: 'loading' });
+        void this.viewer.current(req, path).then((c) => {
+          // Only the latest ask lands (files switched, version toggled meanwhile).
+          if (seq === this.currentSeq) this.current.set(c);
+        });
+      });
+    });
+  }
+
+  selectFile(f: string): void {
+    this.path.set(f);
+  }
+
+  toggleVersion(): void {
+    this.version.set(this.version() === 'current' ? 'recorded' : 'current');
+  }
+
+  toggleSplit(): void {
+    const v = !this.split();
+    this.split.set(v);
+    try {
+      localStorage.setItem(SPLIT_KEY, v ? '1' : '0');
+    } catch {
+      // storage unavailable: the choice lasts for this page
+    }
+  }
+}

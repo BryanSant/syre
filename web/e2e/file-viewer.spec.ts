@@ -1,0 +1,142 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, Page, test } from '@playwright/test';
+import { E2E_STATE_FILE } from './global-setup';
+
+/**
+ * Files from the chat (SYR-X0SMK), end to end against the suite's hub and syred: the mock
+ * agent's "mock_edit_file" turn writes a file longer than the card's input cap into the
+ * chat's folder (a git repo in the e2e workspace), then edits it. The cards show the path
+ * from the repo (SYR-AGZBX); the Write opens whole in Monaco from the hub's full input and
+ * snapshot (SYR-3K9GB, SYR-YKPXR); the Edit opens as a whole-file diff (SYR-QXT2B,
+ * SYR-4BX4X); the current version comes from the machine; the viewer docks as a Command tab
+ * that survives a reload (SYR-48ZVG).
+ */
+
+interface E2EEnv {
+  baseURL: string;
+  adminToken: string;
+  workdir: string;
+}
+
+function loadEnv(): E2EEnv {
+  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
+}
+
+async function api<T>(page: Page, method: string, p: string, body?: unknown): Promise<T> {
+  return page.evaluate(
+    async ({ method, p, body }) => {
+      const res = await fetch(p, {
+        method,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`${method} ${p}: ${res.status} ${await res.text()}`);
+      return res.json();
+    },
+    { method, p, body },
+  ) as Promise<T>;
+}
+
+test.use({ serviceWorkers: 'block' });
+
+test('a written and edited file opens in the viewer, as a diff, as it is now, and docked', async ({ page }) => {
+  test.setTimeout(90_000);
+  const env = loadEnv();
+  const repo = path.join(env.workdir, 'fileviewer-repo');
+  fs.rmSync(repo, { recursive: true, force: true });
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['init', '-q', repo]);
+
+  await page.goto(env.baseURL);
+  await page.getByRole('button', { name: 'Use recovery key' }).click();
+  await page.locator('#token').fill(env.adminToken);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.locator('#token')).toBeHidden();
+
+  const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', {
+    title: 'File viewer check',
+    agent: 'mock',
+    cwd: repo,
+  });
+  await page.goto(`${env.baseURL}/command/${chat.sid}`);
+  const reply = page.getByTestId('session-reply');
+  await reply.fill('mock_edit_file please');
+  await reply.press('Enter');
+
+  // A completed tool card in the session's tab (the commander's hidden view may show the
+  // same chat), by its title's verb.
+  const card = (verb: string) =>
+    page
+      .locator('sy-session-tab sy-tool-call-card')
+      .filter({ has: page.locator('[data-tool-status="completed"]') })
+      .filter({ has: page.getByTestId('tool-title').filter({ hasText: new RegExp(`^${verb}\\b`) }) });
+  const write = card('Write');
+  const edit = card('Edit');
+  await expect(write).toHaveCount(1, { timeout: 20_000 });
+  await expect(edit).toHaveCount(1, { timeout: 20_000 });
+  const file = path.join(repo, 'mock-notes', 'plan.go');
+  expect(fs.readFileSync(file, 'utf8')).toContain('step 60: halfway there');
+
+  // The header shows the path from the repo; hover gives the absolute path.
+  const headerPath = write.getByTestId('tool-title').getByTestId('path-text');
+  await expect(headerPath).toHaveText('fileviewer-repo/mock-notes/plan.go');
+  await expect(headerPath).toHaveAttribute('title', file);
+
+  // The Write opens whole: the hub holds the full input and the snapshot after it.
+  await write.locator('button[aria-expanded]').click();
+  await write.getByTestId('tool-open-file').click();
+  const modal = page.getByTestId('file-viewer-modal');
+  await expect(modal.getByTestId('file-viewer-bar')).toContainText('As written');
+  await expect(modal.getByTestId('file-viewer-note')).toHaveCount(0);
+  await expect(modal.locator('.monaco-editor .view-lines')).toContainText('package notes', { timeout: 20_000 });
+  await modal.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
+  await expect(modal.locator('.monaco-editor .view-lines')).toContainText('step 120: keep going');
+  await expect(modal.getByTestId('file-viewer-title').getByTestId('path-text')).toHaveText('fileviewer-repo/mock-notes/plan.go');
+  await page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+
+  // The Edit opens as the change in the whole file (both sides snapshotted).
+  await edit.locator('button[aria-expanded]').click();
+  await edit.getByTestId('tool-open-file').click();
+  await expect(modal.getByTestId('file-viewer-bar')).toContainText('The change, in the whole file');
+  await expect(modal.locator('.monaco-diff-editor')).toBeVisible({ timeout: 20_000 });
+  await expect(modal.locator('.monaco-diff-editor')).toContainText('halfway there');
+  await page.screenshot({ path: test.info().outputPath('edit-diff.png') });
+
+  // The file as it is now, read from the machine.
+  fs.appendFileSync(file, '// appended after the edit\n');
+  await modal.getByTestId('file-viewer-version').click();
+  await expect(modal.getByTestId('file-viewer-bar')).toContainText('Current version');
+  await expect(modal.locator('.monaco-editor .view-lines')).toContainText('package notes');
+  await modal.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
+  await expect(modal.locator('.monaco-editor .view-lines')).toContainText('appended after the edit');
+  await modal.getByTestId('file-viewer-version').click();
+
+  // Docked: a Command tab with the short path, kept across a reload, closable.
+  await modal.getByTestId('file-viewer-dock').click();
+  await expect(modal).toHaveCount(0);
+  await expect(page).toHaveURL(/\/command\?file=/);
+  const tabs = page.getByTestId('command-tabs');
+  const fileTab = tabs.locator('[data-tab^="file-"] [role="tab"]');
+  await expect(fileTab).toHaveAttribute('aria-selected', 'true');
+  await expect(fileTab.getByTestId('path-text')).toContainText('plan.go');
+  await expect(page.getByTestId('file-viewer-tab').locator('.monaco-diff-editor')).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await expect(page.getByTestId('file-viewer-tab').locator('.monaco-diff-editor')).toContainText('halfway there', { timeout: 20_000 });
+
+  // Opening the same call again selects the docked tab instead of a dialog.
+  await tabs.locator(`[data-tab="${chat.sid}"] [role="tab"]`).click();
+  const editAgain = card('Edit');
+  await editAgain.locator('button[aria-expanded]').click();
+  await editAgain.getByTestId('tool-open-file').click();
+  await expect(page).toHaveURL(/\/command\?file=/);
+  await expect(modal).toHaveCount(0);
+
+  await page.locator('[data-testid^="close-tab-file-"]').click();
+  await expect(fileTab).toHaveCount(0);
+});

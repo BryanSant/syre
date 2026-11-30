@@ -272,3 +272,83 @@ func (s *SQLiteStore) DeleteAgentAccounts(ctx context.Context, workerID string) 
 	_, err := s.db.ExecContext(ctx, `DELETE FROM agent_accounts WHERE worker_id = ?`, workerID)
 	return err
 }
+
+// UpsertChatToolDetail merges a tool call's detail into its row, within the chat's
+// budget (SYR-3K9GB).
+func (s *SQLiteStore) UpsertChatToolDetail(ctx context.Context, d store.ChatToolDetail, budget int64) (bool, error) {
+	if d.UpdatedAt.IsZero() {
+		d.UpdatedAt = time.Now().UTC()
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var (
+		input, files string
+		trunc        bool
+		oldBytes     int64
+		exists       = true
+	)
+	err = tx.QueryRowContext(ctx, `SELECT input, input_truncated, files_json, bytes FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`,
+		d.ChatID, d.ToolCallID).Scan(&input, &trunc, &files, &oldBytes)
+	switch {
+	case err == sql.ErrNoRows:
+		exists = false
+	case err != nil:
+		return false, err
+	}
+	if d.Input != "" {
+		input, trunc = d.Input, d.InputTruncated
+	}
+	if d.FilesJSON != "" {
+		files = d.FilesJSON
+	}
+	if d.Input == "" && d.FilesJSON == "" {
+		return exists, nil
+	}
+	size := int64(len(input) + len(files))
+	var total int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(bytes), 0) FROM chat_tool_details WHERE chat_id = ?`, d.ChatID).Scan(&total); err != nil {
+		return false, err
+	}
+	if total-oldBytes+size > budget {
+		return exists, nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO chat_tool_details (chat_id, tool_call_id, seq, input, input_truncated, files_json, bytes, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (chat_id, tool_call_id) DO UPDATE SET
+			input = excluded.input, input_truncated = excluded.input_truncated,
+			files_json = excluded.files_json, bytes = excluded.bytes, updated_at = excluded.updated_at
+	`, d.ChatID, d.ToolCallID, d.Seq, input, boolInt(trunc), files, size, formatTime(d.UpdatedAt)); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// GetChatToolDetail returns a tool call's stored detail.
+func (s *SQLiteStore) GetChatToolDetail(ctx context.Context, chatID, toolCallID string) (store.ChatToolDetail, error) {
+	d := store.ChatToolDetail{ChatID: chatID, ToolCallID: toolCallID}
+	var at string
+	err := s.db.QueryRowContext(ctx, `SELECT seq, input, input_truncated, files_json, updated_at FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`,
+		chatID, toolCallID).Scan(&d.Seq, &d.Input, &d.InputTruncated, &d.FilesJSON, &at)
+	if err == sql.ErrNoRows {
+		return d, store.ErrNotFound
+	}
+	if err != nil {
+		return d, err
+	}
+	d.UpdatedAt = parseTime(at)
+	return d, nil
+}
+
+// HasChatToolDetail reports whether a tool call has stored detail.
+func (s *SQLiteStore) HasChatToolDetail(ctx context.Context, chatID, toolCallID string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`, chatID, toolCallID).Scan(&n)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}

@@ -1,13 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MarkdownViewComponent, MdInline, parseInline, parseMarkdown } from './markdown-view.component';
+import { MarkdownViewComponent, MdInline, fileTarget, parseInline, parseMarkdown } from './markdown-view.component';
 
 function flat(nodes: MdInline[]): MdInline[] {
   return nodes.flatMap((n) => ('children' in n ? [n, ...flat(n.children)] : [n]));
 }
 
 function plain(nodes: MdInline[]): string {
-  return nodes.map((n) => ('children' in n ? plain(n.children) : n.kind === 'br' ? '\n' : n.text)).join('');
+  return nodes.map((n) => ('children' in n ? plain(n.children) : n.kind === 'br' ? '\n' : 'text' in n ? n.text : '')).join('');
 }
 
 const HOSTILE = [
@@ -164,5 +164,44 @@ describe('markdown tokenizer', () => {
       root.querySelector('[href^="javascript" i], [src], [onerror], [onmouseover]'),
     ).toBeNull();
     expect(root.textContent).toContain('<a href="javascript:alert(1)">raw html</a>');
+  });
+});
+
+describe('file links (SYR-A55D7)', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('reads local paths and file:// URLs, with a line when given', () => {
+    expect(fileTarget('/Users/b/src/a.ts')).toEqual({ path: '/Users/b/src/a.ts' });
+    expect(fileTarget('file:///Users/b/My%20Notes/n.md')).toEqual({ path: '/Users/b/My Notes/n.md' });
+    expect(fileTarget('file:///C:/work/x.go')).toEqual({ path: 'C:/work/x.go' });
+    expect(fileTarget('/a/b.go#L12-L20')).toEqual({ path: '/a/b.go', line: 12 });
+    expect(fileTarget('/a/b.go:7:3')).toEqual({ path: '/a/b.go', line: 7 });
+    expect(fileTarget('~/notes.md')).toEqual({ path: '~/notes.md' });
+    expect(fileTarget('C:\\src\\a.cs')).toEqual({ path: 'C:\\src\\a.cs' });
+  });
+
+  it('is not a file for web, relative, protocol-relative or script targets', () => {
+    for (const h of ['https://x.example', '//evil.example/x', 'javascript:alert(1)', 'docs/a.md', 'mailto:a@b', '/', '']) {
+      expect(fileTarget(h), h).toBeNull();
+    }
+  });
+
+  it('turns [name](/abs/path) into a file chip, not an anchor', () => {
+    const toks = parseInline('see [tool-view.ts](/Users/b/src/syre/web/tool-view.ts#L5)');
+    expect(toks).toEqual([
+      { kind: 'text', text: 'see ' },
+      { kind: 'file', path: '/Users/b/src/syre/web/tool-view.ts', line: 5 },
+    ]);
+  });
+
+  it('renders a chip outside a transcript as text with the absolute path on hover', () => {
+    const fixture = TestBed.createComponent(MarkdownViewComponent);
+    fixture.componentRef.setInput('content', 'open [x](file:///etc/hosts)');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const chip = root.querySelector('[data-testid="md-file"]')!;
+    expect(chip.tagName).toBe('SPAN');
+    expect(root.querySelector('a')).toBeNull();
+    expect(chip.querySelector('[title]')?.getAttribute('title')).toBe('/etc/hosts');
   });
 });

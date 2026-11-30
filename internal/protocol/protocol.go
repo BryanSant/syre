@@ -65,8 +65,13 @@ const (
 	MsgArtifactFetch       = "artifact.fetch"
 	MsgArtifactFetchResult = "artifact.fetch.result"
 
-	MsgFSList             = "fs.list"
-	MsgFSListResult       = "fs.list.result"
+	MsgFSList       = "fs.list"
+	MsgFSListResult = "fs.list.result"
+	// MsgFSRoots and MsgFSRead (hub -> worker, answered with the same type and id) serve
+	// the file viewer (SYR-AGZBX, SYR-4BX4X): a session's repo roots and home, and one
+	// file's current content inside a session's folders.
+	MsgFSRoots            = "fs.roots"
+	MsgFSRead             = "fs.read"
 	MsgWorktreeScan       = "git.worktree.scan"
 	MsgWorktreeScanResult = "git.worktree.scan.result"
 	MsgFileUpload         = "file.upload"
@@ -1115,6 +1120,51 @@ type FSListResult struct {
 	ParentDir  string    `json:"parent_dir,omitempty"`
 	Entries    []FSEntry `json:"entries"`
 	Error      string    `json:"error,omitempty"`
+}
+
+// FSRootsRequest lists a session's folders (its cwd, workdir, worktrees).
+type FSRootsRequest struct {
+	Dirs []string `json:"dirs"`
+}
+
+// FSRoot is a git repo a session works in: Path its toplevel, Name the main repo's
+// folder name (also for a linked worktree).
+type FSRoot struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+}
+
+// FSRootsResult is the worker user's home and the repos of the requested folders.
+type FSRootsResult struct {
+	Home  string   `json:"home"`
+	Roots []FSRoot `json:"roots"`
+	Error string   `json:"error,omitempty"`
+}
+
+// FSReadRequest reads Path, which must resolve inside one of Roots.
+type FSReadRequest struct {
+	Path  string   `json:"path"`
+	Roots []string `json:"roots"`
+}
+
+// FS read failures (FSReadResult.Code).
+const (
+	FSReadOutside  = "outside"
+	FSReadNotFound = "not_found"
+	FSReadIsDir    = "is_dir"
+	FSReadInvalid  = "invalid"
+)
+
+// FSReadResult is a file's current content (redacted; up to ToolFileReadMax, else the
+// head and Truncated; none when Binary). Code classifies a failure (FSRead*), Error says it.
+type FSReadResult struct {
+	Path      string `json:"path"`
+	Content   string `json:"content,omitempty"`
+	Size      int64  `json:"size"`
+	Truncated bool   `json:"truncated"`
+	Binary    bool   `json:"binary"`
+	Code      string `json:"code,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 type WorktreeScanRequest struct {

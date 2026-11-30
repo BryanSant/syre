@@ -254,6 +254,53 @@ type AgentToolCall struct {
 	Input  string   `json:"input,omitempty"`  // truncated JSON/text
 	Output string   `json:"output,omitempty"` // truncated text
 	Paths  []string `json:"paths,omitempty"`
+	// HasDetail: the hub (or, for an observed session, its machine) holds the call's
+	// full input or file snapshots, served by the tool call's detail route (SYR-3K9GB).
+	HasDetail bool `json:"has_detail,omitzero"`
+
+	// FullInput, FullInputTruncated and Files travel worker -> hub only: the hub keeps
+	// them out of chat_events and browsers, stores them as the call's detail and sets
+	// HasDetail. FullInput is an edit-kind call's whole redacted input when Input is cut
+	// (up to ToolFullInputMax; past it the head, FullInputTruncated).
+	FullInput          string          `json:"full_input,omitempty"`
+	FullInputTruncated bool            `json:"full_input_truncated,omitzero"`
+	Files              []AgentToolFile `json:"files,omitempty"`
+}
+
+// Tool detail limits (SYR-3K9GB, SYR-4BX4X).
+const (
+	// ToolFullInputMax bounds AgentToolCall.FullInput.
+	ToolFullInputMax = 2 << 20
+	// ToolSnapshotMax bounds each side of an AgentToolFile.
+	ToolSnapshotMax = 1 << 20
+	// ToolFileReadMax bounds a file read for the viewer (FSReadResult).
+	ToolFileReadMax = 2 << 20
+)
+
+// AgentToolFile is one file an edit-kind call changed, as it was before and after the
+// call (SYR-4BX4X). HasBefore false: the before state is unknown (the viewer falls back
+// to the call's own fragments). Created: the file did not exist before (Before is "").
+// Truncated: a side was over ToolSnapshotMax and is left out. Binary: the file looks
+// binary; no content is kept.
+type AgentToolFile struct {
+	Path      string `json:"path"`
+	Before    string `json:"before,omitempty"`
+	After     string `json:"after,omitempty"`
+	HasBefore bool   `json:"has_before"`
+	HasAfter  bool   `json:"has_after"`
+	Created   bool   `json:"created"`
+	Truncated bool   `json:"truncated"`
+	Binary    bool   `json:"binary"`
+}
+
+// StripDetail returns tc without the worker-only detail fields, and whether it had any.
+func (tc *AgentToolCall) StripDetail() (*AgentToolCall, bool) {
+	if tc == nil || (tc.FullInput == "" && len(tc.Files) == 0 && !tc.FullInputTruncated) {
+		return tc, false
+	}
+	cp := *tc
+	cp.FullInput, cp.FullInputTruncated, cp.Files = "", false, nil
+	return &cp, true
 }
 
 // Sub-agent statuses (AgentSubagent.Status).
@@ -561,6 +608,25 @@ type ObservedTranscript struct {
 	Reason     string           `json:"reason,omitempty"`
 	Truncated  bool             `json:"truncated,omitzero"`
 	Events     []AgentChatEvent `json:"events,omitempty"`
+}
+
+// MsgObservedToolDetail (hub -> worker, answered with the same type and id) reads one
+// tool call's full input from an observed session's own file (SYR-3K9GB): the relayed
+// transcript leaves it out (AgentToolCall.HasDetail marks the calls that have one).
+const MsgObservedToolDetail = "observed.tool_detail"
+
+// ObservedToolDetailRequest names an observed session and one of its tool calls.
+type ObservedToolDetailRequest struct {
+	ExternalID string `json:"external_id"`
+	CallID     string `json:"call_id"`
+}
+
+// ObservedToolDetail is that call's full input; Found false when there is none (Reason).
+type ObservedToolDetail struct {
+	Found          bool   `json:"found"`
+	Reason         string `json:"reason,omitempty"`
+	Input          string `json:"input,omitempty"`
+	InputTruncated bool   `json:"input_truncated,omitzero"`
 }
 
 // ObservedEvents are an observed session's new events (daemon to hub, hub to browsers;

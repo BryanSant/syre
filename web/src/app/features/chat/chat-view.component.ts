@@ -201,6 +201,7 @@ export function chatTitleFrom(text: string): string {
           [items]="items()"
           [status]="status()"
           [subtitle]="subtitle()"
+          [source]="{ scope: 'chats', id: s.id }"
           [agent]="s.agent || ''"
           [accountLabel]="activeAccount()?.label || s.account_id || ''"
           [workerId]="s.worker_id || ''"

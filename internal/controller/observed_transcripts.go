@@ -92,7 +92,29 @@ func (h *Hub) fetchObservedTranscript(ctx context.Context, t store.Task) (protoc
 	if err != nil {
 		return protocol.ObservedTranscript{}, err
 	}
-	return protocol.DecodePayload[protocol.ObservedTranscript](env)
+	res, err := protocol.DecodePayload[protocol.ObservedTranscript](env)
+	stripObservedDetail(res.Events)
+	return res, err
+}
+
+// stripObservedDetail keeps tool call detail out of relayed observed events (the daemon
+// already leaves it out; this guards browsers against one that doesn't).
+func stripObservedDetail(evs []protocol.AgentChatEvent) {
+	for i := range evs {
+		if evs[i].ToolCall != nil {
+			if tc, had := evs[i].ToolCall.StripDetail(); had {
+				tc.HasDetail = true
+				evs[i].ToolCall = tc
+			}
+		}
+		if el := evs[i].Elicitation; el != nil && el.ToolCall != nil {
+			if tc, had := el.ToolCall.StripDetail(); had {
+				cp := *el
+				cp.ToolCall = tc
+				evs[i].Elicitation = &cp
+			}
+		}
+	}
 }
 
 // onObservedEvents relays a watched session's new events to browsers and appends them
@@ -102,6 +124,7 @@ func (h *Hub) onObservedEvents(wc *workerConn, env protocol.Envelope) {
 	if err != nil || len(p.Events) == 0 {
 		return
 	}
+	stripObservedDetail(p.Events)
 	h.transcripts.mu.Lock()
 	var taskID string
 	for _, e := range h.transcripts.byTask {

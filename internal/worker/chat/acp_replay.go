@@ -55,6 +55,7 @@ func (r *ACPReplay) Update(raw jsontext.Value) ([]protocol.AgentChatEvent, strin
 		evs = append(evs, r.flushMessage()...)
 		tc := r.turn.toolCall(&u)
 		cp := *tc
+		tc.FullInput, tc.FullInputTruncated = "", false // once
 		cp.Input, cp.Output = Redact(cp.Input), Redact(cp.Output)
 		if cp.Status == "pending" {
 			cp.Status = "running" // recorded, so started

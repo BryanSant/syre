@@ -187,6 +187,11 @@ func (s *SQLiteStore) compactChats(ctx context.Context, now, cutoff time.Time, l
 				c.id, c.lo, last.Int64); err != nil {
 				return res, err
 			}
+			// The tool calls' detail goes with their events.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM chat_tool_details WHERE chat_id = ? AND seq <= ?`,
+				c.id, last.Int64); err != nil {
+				return res, err
+			}
 		}
 		res.Rows += n
 		full := n == budget
@@ -343,6 +348,7 @@ const chatEventRowBytes = 700
 var storageKindOf = map[string]string{
 	"chat_messages":         store.StorageConversations,
 	"chat_events":           storageChatEvents,
+	"chat_tool_details":     store.StorageSessionDetail,
 	"task_events":           store.StorageTaskEvents,
 	"fleet_events":          store.StorageFleet,
 	"audit_log":             store.StorageFleet,

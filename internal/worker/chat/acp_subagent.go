@@ -69,6 +69,7 @@ func (s *acpSession) onForeignUpdateLocked(sid string, u *acpUpdate) ([]protocol
 		evs = append(evs, child.flush(t.id)...)
 		tc := t.toolCall(u)
 		cp := *tc
+		tc.FullInput, tc.FullInputTruncated = "", false // sent once
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: t.id, ParentToolCallID: parent, ToolCall: &cp})
 		evs = append(evs, s.onParentToolCallLocked(tc, u)...) // a nested sub-agent's Task call
 	}

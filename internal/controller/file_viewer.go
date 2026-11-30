@@ -1,0 +1,287 @@
+package controller
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
+)
+
+// The file viewer's hub side (SYR-AGZBX, SYR-3K9GB, SYR-4BX4X). An edit call's full
+// input and file snapshots come from the worker with the call's events; the hub keeps
+// them out of chat_events and browsers, stores them as the call's detail and marks the
+// call HasDetail. Browsers fetch the detail, a session's repo roots and a file's
+// current content through the routes below, for agent chats (scope chats) and tasks,
+// observed sessions included (scope tasks).
+
+const fileViewerTimeout = 15 * time.Second
+
+func (s *Server) registerFileViewerRoutes() {
+	for _, sc := range []struct {
+		prefix string
+		kind   ids.Kind
+		scope  func(*Server, context.Context, string) (fileScope, error)
+	}{
+		{"/api/chats/{id}", ids.Chat, (*Server).chatFileScope},
+		{"/api/tasks/{id}", ids.Task, (*Server).taskFileScope},
+	} {
+		scope := sc.scope
+		s.mux.Handle("GET "+sc.prefix+"/path-roots", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handlePathRoots))))
+		s.mux.Handle("GET "+sc.prefix+"/tool-calls/{callId}/detail", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleToolCallDetail))))
+		s.mux.Handle("GET "+sc.prefix+"/file", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleSessionFile))))
+	}
+}
+
+// fileScope is what the file viewer needs of a session: its machine, its folders and
+// where a tool call's detail is (the hub's store for a chat, the machine for an
+// observed session).
+type fileScope struct {
+	workerID string
+	cwd      string
+	dirs     []string
+	chatID   string
+	observed string // the observed session's external id
+}
+
+func (sc *fileScope) addDir(d string) {
+	d = strings.TrimSpace(d)
+	if d == "" {
+		return
+	}
+	for _, x := range sc.dirs {
+		if x == d {
+			return
+		}
+	}
+	sc.dirs = append(sc.dirs, d)
+}
+
+func (sc *fileScope) addTask(t store.Task) {
+	sc.addDir(t.EffectiveDir)
+	sc.addDir(t.Workdir)
+	for _, wt := range t.Worktrees {
+		sc.addDir(wt.WorktreePath)
+	}
+}
+
+func (s *Server) chatFileScope(ctx context.Context, id string) (fileScope, error) {
+	cs, err := s.store.GetChatSession(ctx, id)
+	if err != nil {
+		return fileScope{}, err
+	}
+	sc := fileScope{workerID: cs.WorkerID, cwd: cs.Cwd, chatID: cs.ID}
+	sc.addDir(cs.Cwd)
+	if cs.TaskID != "" {
+		if t, err := s.store.GetTask(ctx, cs.TaskID); err == nil {
+			sc.addTask(t)
+		}
+	}
+	return sc, nil
+}
+
+func (s *Server) taskFileScope(ctx context.Context, id string) (fileScope, error) {
+	t, err := s.store.GetTask(ctx, id)
+	if err != nil {
+		return fileScope{}, err
+	}
+	sc := fileScope{workerID: t.WorkerID, cwd: t.EffectiveDir}
+	if sc.cwd == "" {
+		sc.cwd = t.Workdir
+	}
+	sc.addTask(t)
+	if t.Origin == protocol.TaskOriginExternal && t.ExternalID != "" {
+		sc.observed = t.ExternalID
+	} else if cs, err := s.store.GetChatSessionByTaskID(ctx, t.ID); err == nil {
+		sc.chatID = cs.ID
+		sc.addDir(cs.Cwd)
+	}
+	return sc, nil
+}
+
+func (s *Server) fileViewerHandler(scope func(*Server, context.Context, string) (fileScope, error), next func(http.ResponseWriter, *http.Request, fileScope)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sc, err := scope(s, r.Context(), r.PathValue("id"))
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
+			return
+		case err != nil:
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		next(w, r, sc)
+	}
+}
+
+// workerRPC asks the session's machine, answering 503 itself when it is offline.
+func (s *Server) workerRPC(w http.ResponseWriter, r *http.Request, sc fileScope, msgType string, payload any) (protocol.Envelope, bool) {
+	if sc.workerID == "" || !s.hub.IsWorkerConnected(sc.workerID) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "machine offline"})
+		return protocol.Envelope{}, false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), fileViewerTimeout)
+	defer cancel()
+	env, err := s.hub.RequestWorker(ctx, sc.workerID, msgType, payload)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return protocol.Envelope{}, false
+	}
+	return env, true
+}
+
+// handlePathRoots serves GET /api/{chats,tasks}/{id}/path-roots.
+func (s *Server) handlePathRoots(w http.ResponseWriter, r *http.Request, sc fileScope) {
+	env, ok := s.workerRPC(w, r, sc, protocol.MsgFSRoots, protocol.FSRootsRequest{Dirs: sc.dirs})
+	if !ok {
+		return
+	}
+	res, err := protocol.DecodePayload[protocol.FSRootsResult](env)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	if res.Error != "" {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": res.Error})
+		return
+	}
+	if res.Roots == nil {
+		res.Roots = []protocol.FSRoot{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"home": res.Home, "cwd": sc.cwd, "roots": res.Roots})
+}
+
+// toolCallDetail is a tool call's detail as the browser gets it.
+type toolCallDetail struct {
+	Input          string                   `json:"input,omitempty"`
+	InputTruncated bool                     `json:"input_truncated"`
+	Files          []protocol.AgentToolFile `json:"files,omitempty"`
+}
+
+// handleToolCallDetail serves GET /api/{chats,tasks}/{id}/tool-calls/{callId}/detail.
+func (s *Server) handleToolCallDetail(w http.ResponseWriter, r *http.Request, sc fileScope) {
+	callID := r.PathValue("callId")
+	notFound := func() {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no detail for that tool call"})
+	}
+	switch {
+	case sc.observed != "":
+		env, ok := s.workerRPC(w, r, sc, protocol.MsgObservedToolDetail, protocol.ObservedToolDetailRequest{ExternalID: sc.observed, CallID: callID})
+		if !ok {
+			return
+		}
+		res, err := protocol.DecodePayload[protocol.ObservedToolDetail](env)
+		if err != nil || !res.Found {
+			notFound()
+			return
+		}
+		writeJSON(w, http.StatusOK, toolCallDetail{Input: res.Input, InputTruncated: res.InputTruncated})
+	case sc.chatID != "":
+		d, err := s.store.GetChatToolDetail(r.Context(), sc.chatID, callID)
+		if errors.Is(err, store.ErrNotFound) {
+			notFound()
+			return
+		}
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		out := toolCallDetail{Input: d.Input, InputTruncated: d.InputTruncated}
+		if d.FilesJSON != "" {
+			_ = json.Unmarshal([]byte(d.FilesJSON), &out.Files, protocol.JSONOptions)
+		}
+		writeJSON(w, http.StatusOK, out)
+	default:
+		notFound()
+	}
+}
+
+// handleSessionFile serves GET /api/{chats,tasks}/{id}/file?path=: the file as it is now
+// on the session's machine, only inside the session's folders.
+func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fileScope) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
+		return
+	}
+	if len(sc.dirs) == 0 {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
+		return
+	}
+	env, ok := s.workerRPC(w, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{Path: path, Roots: sc.dirs})
+	if !ok {
+		return
+	}
+	res, err := protocol.DecodePayload[protocol.FSReadResult](env)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	switch res.Code {
+	case "":
+	case protocol.FSReadOutside:
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
+		return
+	case protocol.FSReadNotFound:
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
+		return
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": res.Error})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"path": res.Path, "content": res.Content, "size": res.Size, "truncated": res.Truncated, "binary": res.Binary,
+	})
+}
+
+// keepToolDetail stores the detail a worker sent with a tool call event and leaves it
+// out of the event (which is stored and broadcast), marking the call HasDetail when its
+// detail is stored. An edit call's later events are marked from the store.
+func (h *Hub) keepToolDetail(ctx context.Context, chatID string, ev protocol.AgentChatEvent) protocol.AgentChatEvent {
+	if ev.Elicitation != nil && ev.Elicitation.ToolCall != nil {
+		if tc, had := ev.Elicitation.ToolCall.StripDetail(); had {
+			el := *ev.Elicitation
+			el.ToolCall = tc
+			ev.Elicitation = &el
+		}
+	}
+	tc := ev.ToolCall
+	if tc == nil || tc.ID == "" {
+		if tc != nil {
+			ev.ToolCall, _ = tc.StripDetail()
+		}
+		return ev
+	}
+	out, had := tc.StripDetail()
+	if !had {
+		if tc.Kind != "edit" {
+			return ev
+		}
+		cp := *tc
+		out = &cp
+	}
+	switch {
+	case had:
+		d := store.ChatToolDetail{ChatID: chatID, ToolCallID: tc.ID, Seq: ev.Seq, Input: tc.FullInput, InputTruncated: tc.FullInputTruncated}
+		if len(tc.Files) > 0 {
+			if b, err := json.Marshal(tc.Files, protocol.JSONOptions); err == nil {
+				d.FilesJSON = string(b)
+			}
+		}
+		ok, err := h.store.UpsertChatToolDetail(ctx, d, store.ChatToolDetailBudget)
+		if err != nil {
+			h.logger.Warn("store tool call detail failed", "chat_id", chatID, "tool_call_id", tc.ID, "err", err)
+		}
+		out.HasDetail = ok
+	default:
+		ok, _ := h.store.HasChatToolDetail(ctx, chatID, tc.ID)
+		out.HasDetail = ok
+	}
+	ev.ToolCall = out
+	return ev
+}

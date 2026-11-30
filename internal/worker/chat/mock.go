@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"os/exec"
@@ -544,6 +545,13 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
+	case strings.Contains(text, "mock_edit_file"):
+		if !s.editFile(ctx, turn) {
+			s.cancelled(turn)
+			return
+		}
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+
 	case strings.Contains(text, "subagents"):
 		if !s.subagents(ctx, turn) {
 			s.cancelled(turn)
@@ -748,6 +756,63 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 	}
+}
+
+// editFile runs the "mock_edit_file" turn (SYR-X0SMK e2e): a Write of a file longer than
+// the card's input cap in the chat's folder, then an Edit of it, each through the same
+// full-input and snapshot steps the Claude engine uses. False when cancelled.
+func (s *mockSession) editFile(ctx context.Context, turn string) bool {
+	// Only in a chat's own folder: never the home folder a chat without one runs in.
+	if s.opts.Cwd == "" {
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: turn, MessageID: "m-" + turn, Text: "No folder to write in."})
+		return true
+	}
+	path := filepath.Join(s.opts.Cwd, "mock-notes", "plan.go")
+	var b strings.Builder
+	b.WriteString("package notes\n\n// Plan is written by the mock agent.\nfunc Plan() []string {\n\treturn []string{\n")
+	for i := 1; i <= 120; i++ {
+		b.WriteString("\t\t\"step " + itoa(i) + ": keep going\",\n")
+	}
+	b.WriteString("\t}\n}\n")
+	content := b.String()
+	run := func(id, name string, input map[string]any, apply func() error) bool {
+		raw, _ := json.Marshal(input)
+		e := claudeEditStart(name, raw, s.opts.Cwd)
+		tc := claudeToolCall(id, name, raw)
+		tc.Status = "running"
+		SetFullInput(tc, string(raw), claudeInputMax, Redact)
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
+		if !s.sleep(ctx, s.eng.step()) {
+			return false
+		}
+		done := *tc
+		done.FullInput, done.FullInputTruncated = "", false
+		if err := apply(); err != nil {
+			done.Status, done.Output = "failed", err.Error()
+		} else {
+			done.Status, done.Output = "completed", "ok"
+			if e != nil {
+				done.Files = e.files(Redact)
+			}
+		}
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
+		return true
+	}
+	if !run("w-"+turn, "Write", map[string]any{"file_path": path, "content": content}, func() error {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(path, []byte(content), 0o644)
+	}) {
+		return false
+	}
+	return run("e-"+turn, "Edit", map[string]any{"file_path": path, "old_string": "step 60: keep going", "new_string": "step 60: halfway there"}, func() error {
+		cur, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, []byte(strings.Replace(string(cur), "step 60: keep going", "step 60: halfway there", 1)), 0o644)
+	})
 }
 
 // subagents runs the "subagents" turn: two Task calls whose sub-agents report their own

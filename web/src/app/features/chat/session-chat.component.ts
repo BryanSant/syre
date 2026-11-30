@@ -28,6 +28,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         [items]="transcript().items"
         [status]="transcript().status"
         [subtitle]="transcript().subtitle"
+        [source]="{ scope: 'chats', id: s.id }"
         [agent]="s.agent || ''"
         [accountLabel]="account()?.label || s.account_id || ''"
         [workerId]="s.worker_id || ''"

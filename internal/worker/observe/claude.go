@@ -902,8 +902,10 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool) []protocol.Age
 					tc := chat.ClaudeToolCall(b.ID, b.Name, b.Input)
 					tc.Input = chat.Redact(tc.Input)
 					tc.Status = "running"
+					chat.SetFullInput(tc, string(b.Input), chat.ClaudeInputMax, chat.Redact)
 					tools[b.ID] = tc
 					cp := *tc
+					tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
 					add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, Model: m.Model, ToolCall: &cp}, r.Timestamp)
 				}
 			}

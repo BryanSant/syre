@@ -195,7 +195,8 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(
       chat.getByTestId('assistant-message').filter({ hasText: 'Let me look at the files.' }),
     ).toBeVisible();
-    const tool = chat.locator('sy-tool-call-card').filter({ hasText: 'Read README.md' });
+    // The card shows the path from the chat's folder (SYR-AGZBX), so match the verb and file.
+    const tool = chat.locator('sy-tool-call-card').filter({ hasText: /Read\b.*README\.md/ });
     await expect(tool.locator('[data-tool-status]')).toHaveAttribute(
       'data-tool-status',
       'completed',

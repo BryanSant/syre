@@ -1,0 +1,169 @@
+package worker
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+func TestFSReadContainment(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "syre")
+	sibling := filepath.Join(base, "syre2")
+	for _, d := range []string{filepath.Join(root, "sub"), sibling} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(p, s string) {
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(root, "sub", "a.txt"), "hello")
+	write(filepath.Join(sibling, "secret.txt"), "no")
+	write(filepath.Join(root, "bin"), "a\x00b")
+	if err := os.Symlink(filepath.Join(sibling, "secret.txt"), filepath.Join(root, "escape")); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	roots := []string{root}
+
+	res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub", "a.txt"), Roots: roots}, nil)
+	if res.Code != "" || res.Content != "hello" || res.Size != 5 {
+		t.Fatalf("inside = %+v", res)
+	}
+	for name, path := range map[string]string{
+		"sibling prefix": filepath.Join(sibling, "secret.txt"),
+		"symlink escape": filepath.Join(root, "escape"),
+		"dot-dot":        filepath.Join(root, "sub") + string(filepath.Separator) + ".." + string(filepath.Separator) + ".." + string(filepath.Separator) + "syre2" + string(filepath.Separator) + "secret.txt",
+		"missing out":    filepath.Join(sibling, "nope.txt"),
+	} {
+		if res := fsRead(protocol.FSReadRequest{Path: path, Roots: roots}, nil); res.Code != protocol.FSReadOutside || res.Content != "" {
+			t.Errorf("%s: %+v", name, res)
+		}
+	}
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "nope.txt"), Roots: roots}, nil); res.Code != protocol.FSReadNotFound {
+		t.Errorf("missing = %+v", res)
+	}
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub"), Roots: roots}, nil); res.Code != protocol.FSReadIsDir {
+		t.Errorf("dir = %+v", res)
+	}
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "bin"), Roots: roots}, nil); !res.Binary || res.Content != "" {
+		t.Errorf("binary = %+v", res)
+	}
+	if res := fsRead(protocol.FSReadRequest{Path: "sub/a.txt", Roots: roots}, nil); res.Code != protocol.FSReadInvalid {
+		t.Errorf("relative = %+v", res)
+	}
+	// The daemon's allowed roots apply too.
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub", "a.txt"), Roots: roots}, []string{sibling}); res.Code != protocol.FSReadOutside {
+		t.Errorf("not allowed = %+v", res)
+	}
+	big := filepath.Join(root, "big.txt")
+	write(big, strings.Repeat("é", protocol.ToolFileReadMax))
+	if res := fsRead(protocol.FSReadRequest{Path: big, Roots: roots}, nil); !res.Truncated || len(res.Content) > protocol.ToolFileReadMax || !strings.HasPrefix(strings.Repeat("é", protocol.ToolFileReadMax), res.Content) {
+		t.Errorf("big: truncated %v, %d bytes", res.Truncated, len(res.Content))
+	}
+}
+
+func TestFSRootsWorktreeName(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	base := t.TempDir()
+	repo := filepath.Join(base, "myrepo")
+	if err := os.MkdirAll(filepath.Join(repo, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, repo, "init", "-q")
+	runGit(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
+	wt := filepath.Join(base, "tickets", "T1", "wt-folder")
+	runGit(t, repo, "worktree", "add", "-q", "-b", "feature", wt)
+	plain := filepath.Join(base, "plain")
+	if err := os.MkdirAll(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	res := fsRoots(protocol.FSRootsRequest{Dirs: []string{filepath.Join(repo, "sub"), wt, plain, wt}})
+	if res.Home == "" {
+		t.Error("no home")
+	}
+	resolvedRepo, _ := filepath.EvalSymlinks(repo)
+	resolvedWT, _ := filepath.EvalSymlinks(wt)
+	want := map[string]string{resolvedRepo: "myrepo", resolvedWT: "myrepo"}
+	if resolvedRepo != repo {
+		// t.TempDir under a symlink (macOS /var): both spellings are listed.
+		want[repo], want[wt] = "myrepo", "myrepo"
+	}
+	got := map[string]string{}
+	for _, r := range res.Roots {
+		if _, dup := got[r.Path]; dup {
+			t.Errorf("duplicate root %s", r.Path)
+		}
+		got[r.Path] = r.Name
+	}
+	if len(got) != len(want) {
+		t.Fatalf("roots = %+v, want %v", res.Roots, want)
+	}
+	for p, n := range want {
+		if got[p] != n {
+			t.Errorf("root %s = %q, want %q (all: %+v)", p, got[p], n, res.Roots)
+		}
+	}
+}
+
+func TestStripObservedToolDetail(t *testing.T) {
+	detail := map[string]bool{}
+	ev := protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: "c1", Kind: "edit", FullInput: "full"}}
+	stripToolDetail(&ev, detail)
+	if ev.ToolCall.FullInput != "" || !ev.ToolCall.HasDetail || !detail["c1"] {
+		t.Fatalf("start = %+v", ev.ToolCall)
+	}
+	// The call's later event (no full input) is marked too.
+	later := protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: "c1", Kind: "edit", Status: "completed"}}
+	orig := later.ToolCall
+	stripToolDetail(&later, detail)
+	if !later.ToolCall.HasDetail || orig.HasDetail {
+		t.Fatalf("later = %+v (original changed: %v)", later.ToolCall, orig.HasDetail)
+	}
+	other := protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: "c2", Kind: "read"}}
+	if stripToolDetail(&other, detail); other.ToolCall.HasDetail {
+		t.Fatal("unrelated call marked")
+	}
+}
+
+func TestObservedToolDetail(t *testing.T) {
+	h := newObsHarness(t, nil)
+	content := strings.Repeat("z", 3000)
+	lines := `{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"write it"},"uuid":"u1","timestamp":"2026-11-20T21:59:44.669Z","cwd":"/work/demo","sessionId":"s1"}
+{"parentUuid":"u1","isSidechain":false,"type":"assistant","message":{"id":"m1","role":"assistant","model":"m","content":[{"type":"tool_use","id":"tu1","name":"Write","input":{"file_path":"/work/demo/a.txt","content":"` + content + `"}}]},"uuid":"a1","timestamp":"2026-11-20T21:59:45.000Z","cwd":"/work/demo","sessionId":"s1"}
+{"parentUuid":"a1","isSidechain":false,"type":"user","message":{"role":"user","content":[{"tool_use_id":"tu1","type":"tool_result","content":"ok"}]},"uuid":"u2","timestamp":"2026-11-20T21:59:46.000Z","cwd":"/work/demo","sessionId":"s1"}
+`
+	h.write("projects/-work-demo/s1.jsonl", lines, h.now)
+	h.poll()
+	res := h.o.Transcript(t.Context(), protocol.ObservedTranscriptRequest{ExternalID: "s1"})
+	var calls []protocol.AgentToolCall
+	for _, ev := range res.Events {
+		if ev.ToolCall != nil {
+			calls = append(calls, *ev.ToolCall)
+		}
+	}
+	if len(calls) != 2 {
+		t.Fatalf("calls = %+v (%s)", calls, res.Reason)
+	}
+	for _, c := range calls {
+		if c.FullInput != "" || !c.HasDetail {
+			t.Fatalf("relayed call = %+v", c)
+		}
+	}
+	d := h.o.ToolDetail(t.Context(), protocol.ObservedToolDetailRequest{ExternalID: "s1", CallID: "tu1"})
+	if !d.Found || !strings.Contains(d.Input, content) {
+		t.Fatalf("detail = found %v, %d bytes (%s)", d.Found, len(d.Input), d.Reason)
+	}
+	if d := h.o.ToolDetail(t.Context(), protocol.ObservedToolDetailRequest{ExternalID: "s1", CallID: "nope"}); d.Found {
+		t.Fatal("unknown call found")
+	}
+}

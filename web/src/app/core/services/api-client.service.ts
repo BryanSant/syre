@@ -1,3 +1,4 @@
+import type { CurrentFile, PathRoots, ToolCallDetail, TranscriptSource } from '../models/file-view.models';
 import type { Person } from '../state/people.store';
 import type { WorkspaceFolders } from '../../shared/machines/workspace-folder';
 import type { ChatScopeView, MachineGroup, MachineTarget } from '../../shared/machines/machine-target';
@@ -960,6 +961,21 @@ export class ApiClientService {
     if (params.prefix) sp.set('prefix', params.prefix);
     if (params.dirsOnly === false) sp.set('dirs_only', 'false');
     return this.request(`/api/fs/list?${sp.toString()}`);
+  }
+
+  /** The repo roots, home and cwd a session's paths are shown from (SYR-AGZBX). */
+  getPathRoots(src: TranscriptSource): Promise<PathRoots> {
+    return this.request(`/api/${src.scope}/${encodeURIComponent(src.id)}/path-roots`);
+  }
+
+  /** A tool call's full input and file snapshots, when the hub holds them (SYR-3K9GB). */
+  getToolCallDetail(src: TranscriptSource, callId: string): Promise<ToolCallDetail> {
+    return this.request(`/api/${src.scope}/${encodeURIComponent(src.id)}/tool-calls/${encodeURIComponent(callId)}/detail`);
+  }
+
+  /** A file as it is now, from inside the session's folder (SYR-4BX4X). */
+  getCurrentFile(src: TranscriptSource, path: string): Promise<CurrentFile> {
+    return this.request(`/api/${src.scope}/${encodeURIComponent(src.id)}/file?path=${encodeURIComponent(path)}`);
   }
 
   /** First-run state and the hub's own machine (syred found / running). */
