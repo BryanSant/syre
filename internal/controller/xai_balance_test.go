@@ -47,7 +47,8 @@ func TestGrokAccountShowsPrepaidBalance(t *testing.T) {
 	xai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
-		_, _ = w.Write([]byte(`{"changes":[],"total":{"val":"1234"}}`))
+		// xAI's sign: $12.34 of credit left is -1234 (docs.x.ai management billing).
+		_, _ = w.Write([]byte(`{"changes":[{"changeOrigin":"PURCHASE","amount":{"val":"-1234"}}],"total":{"val":"-1234"}}`))
 	}))
 	defer xai.Close()
 
@@ -172,7 +173,7 @@ func TestXAICentsText(t *testing.T) {
 
 func TestXAIPrepaidCentsParsesNumberAndTimesOut(t *testing.T) {
 	xai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"total":{"val":-75}}`))
+		_, _ = w.Write([]byte(`{"total":{"val":75}}`)) // spent 75 cents past the credit
 	}))
 	defer xai.Close()
 	got, err := xaiPrepaidCents(context.Background(), xai.Client(), xai.URL, xaiCreds{TeamID: "t", Key: "k"})

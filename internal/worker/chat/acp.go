@@ -770,7 +770,9 @@ func (s *acpSession) handle(method string, id jsontext.Value, params jsontext.Va
 		s.onUpdate(p.SessionID, &u)
 	case "session/request_permission":
 		s.onPermission(id, params)
-	case "_x.ai/session/update":
+	case "_x.ai/session/update", "_x.ai/session_notification":
+		// grok's own notifications: _x.ai/session/update up to 1.0.x, renamed
+		// _x.ai/session_notification in 2.0 (unified channel), same updates.
 		if id == nil {
 			s.onGrokUpdate(params)
 		}

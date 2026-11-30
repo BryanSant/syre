@@ -152,6 +152,11 @@ func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 	if id == "" {
 		id = sj.byTask[e.TaskID]
 	}
+	if id == "" && e.Kind != "" {
+		// A job its agent reports with no tool call (grok's sub-agents): keyed by its own
+		// id, as the managed chat does (activity.Chat.onJob).
+		id = e.TaskID
+	}
 	j := sj.jobs[id]
 	if j == nil {
 		switch {
@@ -160,7 +165,7 @@ func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 		case e.Kind != "":
 			j = &observedJob{job: protocol.BackgroundJob{ID: id, Kind: e.Kind, Title: e.Title, Command: e.Command,
 				AgentType: e.AgentType, Background: e.Background, State: protocol.JobRunning,
-				StartedAt: ev.At, Since: ev.At, ToolCallID: id}}
+				StartedAt: ev.At, Since: ev.At, ToolCallID: e.ToolCallID}}
 		case e.OutputFile != "":
 			// A foreground Bash call sent to the background while it ran.
 			call := sj.bash[id]
@@ -486,6 +491,9 @@ func findSubagentTranscript(sessionPath string, j protocol.BackgroundJob) string
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
+	}
+	if j.ToolCallID == "" {
+		return "" // keyed by its own id only (grok's), with no tool call to match
 	}
 	metas, _ := filepath.Glob(filepath.Join(dir, "agent-*.meta.json"))
 	for _, m := range metas {

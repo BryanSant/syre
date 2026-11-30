@@ -107,8 +107,10 @@ func (h *Hub) deleteXAICreds(ctx context.Context, workerID, accountID string) er
 	return h.store.SetSettings(ctx, map[string]string{xaiSettingPrefix + xaiAccountKey(workerID, accountID): ""})
 }
 
-// xaiPrepaidCents reads the team's prepaid balance in USD cents. Its errors never
-// carry the key.
+// xaiPrepaidCents reads the team's prepaid credit left, in USD cents. xAI's total.val
+// is signed the other way (purchases negative, spend positive: $10 of credit left is
+// "-1000"), so it is negated: credit left is positive, an overdraft negative. Its errors
+// never carry the key.
 func xaiPrepaidCents(ctx context.Context, client *http.Client, base string, c xaiCreds) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, xaiBalanceTimeout)
 	defer cancel()
@@ -143,10 +145,10 @@ func xaiPrepaidCents(ctx context.Context, client *http.Client, base string, c xa
 	}
 	switch v := out.Total.Val.(type) {
 	case float64:
-		return int64(math.Round(v)), nil
+		return -int64(math.Round(v)), nil
 	case string:
 		if n, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
-			return int64(math.Round(n)), nil
+			return -int64(math.Round(n)), nil
 		}
 	}
 	return 0, errors.New("xAI balance response was not understood")

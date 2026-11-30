@@ -23,7 +23,8 @@
 **How.** Two different things:
 1. Grok CLI login (SuperGrok): `cli-chat-proxy.grok.com/v1/billing?format=credits` with the `auth.json` session token (shipped in `grok_usage.go`). `grok usage` is still not headless in 1.0.92 (it says "Run /usage inside grok"; `--json` help says it "needs Grok's background service"). That proxy serves session-token logins; nothing suggests it accepts an `XAI_API_KEY`. Not tested with a key (none on this host), so for API-key accounts it is unverified and probably does not work.
 2. API-key accounts bill on api.x.ai (free/promotional credits first, then prepaid credits, then an optional invoiced limit). The only documented balance is the Management API at `https://management-api.x.ai`:
-   - `GET /v1/billing/teams/{team_id}/prepaid/balance` returns `{changes[], total{val}}`, `total.val` in USD cents.
+   - `GET /v1/billing/teams/{team_id}/prepaid/balance` returns `{changes[], total{val}}`, `total.val` in USD cents as a string. **Signed from xAI's side**: a purchase is negative, spend positive (docs: "PURCHASE: `amount` field will be negative"; example: one $10 purchase, `total.val` `"-1000"`). So credit left is `-total.val` (checked 2026-11-30 against docs.grok.com/developers/rest-api-reference/management/billing; the endpoint answers 401 "use a valid management key" without one).
+   - `GET /auth/management-keys/validation` returns the management key's `teamId`, so the team ID need not be typed in.
    - `GET /v1/billing/teams/{team_id}/postpaid/spending-limits` returns `spendingLimits{hardSlOverride, hardSlAuto, effectiveHardSl, softSl, effectiveSl}` (each `{val}` in cents).
    - `POST /v1/billing/teams/{team_id}/usage` returns `timeSeries[]` and `limitReached`.
    - Also `/billing-info`, `/invoices`, `/postpaid/invoice/preview`.

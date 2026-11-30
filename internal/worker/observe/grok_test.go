@@ -254,14 +254,14 @@ func TestGrokJobOutputRule(t *testing.T) {
 	}
 }
 
-// testdata/grok-subagents.jsonl is grok's subagent_spawned / subagent_finished
-// notifications (shapes from the grok binary, ids replaced): two sub-agents, one ending
-// well and one with an error.
+// testdata/grok-subagents.jsonl is a real grok 1.0.92 sub-agent's subagent_spawned /
+// subagent_finished (ids replaced). A failed one ends failed.
 func TestGrokEventsSubagents(t *testing.T) {
 	raw, err := os.ReadFile("testdata/grok-subagents.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
+	raw = append(raw, `{"timestamp":2,"method":"_x.ai/session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"subagent_finished","subagent_id":"sub-2","status":"failed","error":"boom"}}}`+"\n"...)
 	var got []string
 	for _, ev := range GrokEvents("s1", raw) {
 		if ev.Kind != protocol.EventJob {
@@ -271,12 +271,31 @@ func TestGrokEventsSubagents(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s %s %s %q %s bg=%v", j.TaskID, j.Kind, j.Status, j.Title, j.AgentType, j.Background))
 	}
 	want := []string{
-		`sub-aaa-1 agent running "Survey the repo layout" general-purpose bg=true`,
-		`sub-bbb-2 agent running "Find the flaky test" explore bg=true`,
-		`sub-aaa-1  done ""  bg=false`,
-		`sub-bbb-2  failed ""  bg=false`,
+		`01a1a399-0000-7000-8000-000000000002 agent running "Read a.txt and b.txt" general-purpose bg=true`,
+		`01a1a399-0000-7000-8000-000000000002  done ""  bg=false`,
+		`sub-2  failed ""  bg=false`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("job events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A sub-agent's own session dir (summary.json session_kind "subagent") is not a session
+// of its own: its parent's job events show it.
+func TestGrokDiscoverSkipsSubagentSessions(t *testing.T) {
+	home := t.TempDir()
+	group := filepath.Join(home, "sessions", "%2Fwork%2Fdemo")
+	for id, kind := range map[string]string{"parent-1": "", "child-1": `,"session_kind":"subagent"`} {
+		dir := filepath.Join(group, id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(dir, "updates.jsonl"), []byte("{}\n"), 0o644)
+		os.WriteFile(filepath.Join(dir, "summary.json"), []byte(`{"info":{"cwd":"/work/demo"}`+kind+`}`), 0o644)
+	}
+	src := &GrokSource{Dirs: func() []GrokDir { return []GrokDir{{Dir: home}} }, Procs: &argvProcs{}, ListEvery: time.Hour, ProcTTL: -1}
+	got, _ := src.Discover(context.Background(), time.Now().Add(-time.Hour))
+	if len(got) != 1 || got[0].ID != "parent-1" {
+		t.Fatalf("discover: %+v", got)
 	}
 }

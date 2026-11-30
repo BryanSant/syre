@@ -213,3 +213,57 @@ func waitLive(t *testing.T, rec *evRecorder, pred func(protocol.AgentChatEvent) 
 	t.Fatal("live turn timed out")
 	return protocol.AgentChatEvent{}
 }
+
+// TestLiveGrokSubagentJob: a managed grok turn that runs a sub-agent reports it as a
+// sub-agent job, running and then ended (SYR-F1E85). Both grok 1.x
+// (_x.ai/session/update) and 2.0 (_x.ai/session_notification). Runs with
+// SYRE_LIVE_ACP=1 when the agents include grok.
+func TestLiveGrokSubagentJob(t *testing.T) {
+	found := false
+	for _, a := range liveAgents(t) {
+		found = found || a == "grok"
+	}
+	if !found {
+		t.Skip("grok not among SYRE_LIVE_ACP_AGENTS")
+	}
+	acct := liveAccount(t, "grok")
+	dir := acpLiveScratch(t, "grok")
+	for name, body := range map[string]string{"a.txt": "alpha\n", "b.txt": "beta\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eng, _ := NewACPEngine("grok")
+	rec := newRecorder()
+	s, err := eng.Open(context.Background(), acct, protocol.AgentChatOpen{ChatID: "live", Agent: "grok", Cwd: dir, ApprovalMode: "always-approve"}, rec.emit)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	sid := s.AgentSessionID()
+	t.Cleanup(func() {
+		_ = s.Close()
+		t.Logf("removed session files: %v", acpAdapters["grok"].removeSessionFiles(acct, sid, dir))
+	})
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "live-1",
+		Text: "Use your sub-agent tool to spawn one sub-agent that reads a.txt and b.txt and reports their contents. Do not read them yourself. Then tell me what it found."}); err != nil {
+		t.Fatal(err)
+	}
+	end := waitLive(t, rec, func(ev protocol.AgentChatEvent) bool {
+		return ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError
+	})
+	if end.Kind != protocol.EventTurnEnd {
+		logEvents(t, rec.all())
+		t.Fatalf("turn ended with %+v", end)
+	}
+	var started, ended bool
+	for _, ev := range rec.all() {
+		if j := ev.Job; ev.Kind == protocol.EventJob && j != nil {
+			t.Logf("job: %+v", *j)
+			started = started || j.Kind == protocol.JobAgent && j.Status == protocol.JobRunning
+			ended = ended || started && j.Kind == "" && j.Status == protocol.JobDone
+		}
+	}
+	if !started || !ended {
+		t.Fatalf("sub-agent job started=%v ended=%v", started, ended)
+	}
+}

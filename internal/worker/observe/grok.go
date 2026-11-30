@@ -63,6 +63,7 @@ type grokListing struct {
 type grokMeta struct {
 	mod               time.Time // summary.json's
 	cwd, title, model string
+	subagent          bool // session_kind "subagent": a sub-agent's own session, shown in its parent's
 }
 
 // grokReplay carries a session's replay across reads, while they continue each other.
@@ -115,6 +116,9 @@ func (g *GrokSource) Discover(_ context.Context, since time.Time) ([]Session, er
 			}
 			key := "grok/" + d.Account + "/" + id
 			m := g.metaOf(dir)
+			if m.subagent {
+				continue // its parent's subagent_spawned / subagent_finished show it
+			}
 			p := finder.holder(procs, func(f string) bool { return strings.HasPrefix(f, dir+string(filepath.Separator)) }, m.cwd)
 			_, wasAlive := prevAlive[key]
 			if info.ModTime().Before(since) && p == nil && !wasAlive {
@@ -259,9 +263,10 @@ func (g *GrokSource) metaOf(dir string) grokMeta {
 				} `json:"info"`
 				Title string `json:"session_summary"`
 				Model string `json:"current_model_id"`
+				Kind  string `json:"session_kind"`
 			}
 			if json.Unmarshal(raw, &s) == nil {
-				m.cwd, m.title, m.model = s.Info.Cwd, s.Title, s.Model
+				m.cwd, m.title, m.model, m.subagent = s.Info.Cwd, s.Title, s.Model, s.Kind == "subagent"
 			}
 		}
 	}

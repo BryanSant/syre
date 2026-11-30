@@ -12,19 +12,20 @@ import (
 // grokJobCommandMax bounds a background shell's command in a job event.
 const grokJobCommandMax = 2000
 
-// grokTaskUpdate is grok's _x.ai/session/update for a background shell (SYR-KN6ZV):
+// grokTaskUpdate is grok's _x.ai/session/update (grok 1.x; _x.ai/session_notification
+// from 2.0) for a background shell (SYR-KN6ZV):
 //
 //   - task_backgrounded {tool_call_id, task_id, command, cwd, output_file, description,
 //     background_reason}: a shell moved to the background (asked for, or by a timeout);
 //   - task_completed {task_snapshot {task_id, command, output_file, exit_code, signal,
 //     explicitly_killed, ...}, will_wake}: it ended.
 //
-// and for a sub-agent (SYR-F1E85; field names from the grok binary, no real session
-// with a sub-agent was at hand):
+// and for a sub-agent (SYR-F1E85; checked against grok 2.0.5's real frames):
 //
-//   - subagent_spawned {subagent_id, parent_session_id, spawner_session_id, subagent_type,
-//     description, ...}: a sub-agent started;
-//   - subagent_finished {subagent_id, output, error, duration_ms, tool_calls, ...}: it ended.
+//   - subagent_spawned {subagent_id, child_session_id, parent_session_id, parent_prompt_id,
+//     subagent_type, description, model, ...}: a sub-agent started;
+//   - subagent_finished {subagent_id, child_session_id, status (completed, ...), output,
+//     error, duration_ms, tool_calls, turns, ...}: it ended.
 type grokTaskUpdate struct {
 	SessionUpdate string `json:"sessionUpdate"`
 	ToolCallID    string `json:"tool_call_id"`
@@ -108,7 +109,8 @@ func GrokTaskJob(update jsontext.Value) *protocol.AgentJob {
 	return nil
 }
 
-// onGrokUpdate handles grok's own session notifications (_x.ai/session/update) that
+// onGrokUpdate handles grok's own session notifications (_x.ai/session/update, or
+// _x.ai/session_notification from grok 2.0) that
 // matter to the chat: background shells starting and ending. They outlive the turn, so
 // they go out between turns too; a session/load's replay is not followed (its jobs
 // ended long ago), nor are a sub-agent's.

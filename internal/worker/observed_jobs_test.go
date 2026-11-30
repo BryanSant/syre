@@ -254,3 +254,29 @@ func TestObservedJobsOrphansNeedVisibleShells(t *testing.T) {
 		t.Fatalf("an unmatched job stayed although the session's shells are visible: %q", got)
 	}
 }
+
+// A grok sub-agent (subagent_spawned / subagent_finished, with no tool call id) is a job
+// keyed by its own id, running and then done (SYR-F1E85). testdata is real grok 1.0.92.
+func TestObservedJobsGrokSubagent(t *testing.T) {
+	f := newJobsFixture(t)
+	f.s.Agent = "grok"
+	raw, err := os.ReadFile("observe/testdata/grok-subagents.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.SplitAfter(strings.TrimSpace(string(raw)), "\n")
+	apply := func(line string) {
+		f.o.mu.Lock()
+		f.o.applyJobEvents(f.s, observe.GrokEvents(f.s.ID, []byte(line+"\n")))
+		f.o.mu.Unlock()
+	}
+	const id = "01a1a399-0000-7000-8000-000000000002"
+	apply(lines[0])
+	if got := jobLines(f.tick()); got != id+" agent running" {
+		t.Fatalf("spawned: %q", got)
+	}
+	apply(lines[1])
+	if got := jobLines(f.tick()); got != id+" agent done" {
+		t.Fatalf("finished: %q", got)
+	}
+}
