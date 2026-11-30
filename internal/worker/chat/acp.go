@@ -891,6 +891,7 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 	if u.Title != nil && *u.Title != "" {
 		tc.Title = *u.Title
 	}
+	prevKind := tc.Kind
 	if u.Kind != nil && *u.Kind != "" {
 		tc.Kind = *u.Kind
 	}
@@ -903,23 +904,10 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 			tc.Status = *u.Status
 		}
 	}
-	if tc.Name == "" {
-		for _, k := range []string{"toolName", "tool_name", "name"} {
-			var n string
-			if raw, ok := u.Meta[k]; ok && unmarshal(raw, &n) == nil && n != "" {
-				tc.Name = n
-				break
-			}
-		}
-		if tc.Name == "" {
-			var cc struct {
-				ToolName string `json:"toolName"`
-			}
-			if raw, ok := u.Meta["claudeCode"]; ok && unmarshal(raw, &cc) == nil {
-				tc.Name = cc.ToolName
-			}
-		}
-		if tc.Name == "" {
+	if tc.Name == "" || tc.Name == prevKind {
+		if name := acpToolName(u); name != "" {
+			tc.Name = name
+		} else {
 			tc.Name = tc.Kind
 		}
 	}
@@ -952,6 +940,41 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 			tc.Paths = append(tc.Paths, l.Path)
 		}
 	}
+}
+
+// acpToolName returns the real tool name carried by an ACP tool_call / tool_call_update:
+// _meta.{toolName,tool_name,name}, _meta.claudeCode.toolName, or rawInput.{variant,_toolName}
+// (Grok puts the tool name in variant; Cursor over ACP puts it in _toolName).
+func acpToolName(u *acpUpdate) string {
+	for _, k := range []string{"toolName", "tool_name", "name"} {
+		var n string
+		if raw, ok := u.Meta[k]; ok && unmarshal(raw, &n) == nil && n != "" {
+			return n
+		}
+	}
+	if raw, ok := u.Meta["claudeCode"]; ok {
+		var cc struct {
+			ToolName string `json:"toolName"`
+		}
+		if unmarshal(raw, &cc) == nil && cc.ToolName != "" {
+			return cc.ToolName
+		}
+	}
+	if len(u.RawInput) > 0 && string(u.RawInput) != "null" {
+		var in struct {
+			Variant  jsontext.Value `json:"variant"`
+			ToolName jsontext.Value `json:"_toolName"`
+		}
+		if unmarshal(u.RawInput, &in) == nil {
+			for _, raw := range []jsontext.Value{in.Variant, in.ToolName} {
+				var n string
+				if len(raw) > 0 && unmarshal(raw, &n) == nil && n != "" {
+					return n
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func contains(xs []string, x string) bool {

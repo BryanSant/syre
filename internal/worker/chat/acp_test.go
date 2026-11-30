@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
@@ -834,5 +835,144 @@ func TestACPGrokApprovalViaSessionMeta(t *testing.T) {
 	})
 	if ready.AgentSessionID != s.AgentSessionID() {
 		t.Errorf("ready = %+v", ready)
+	}
+}
+
+func TestACPMergeToolCallNames(t *testing.T) {
+	strPtr := func(s string) *string { return &s }
+
+	cases := []struct {
+		name     string
+		updates  []acpUpdate
+		wantName string
+		wantKind string
+	}{
+		{
+			name: "grok rawInput.variant Bash",
+			updates: []acpUpdate{{
+				Kind:     strPtr("execute"),
+				RawInput: jsontext.Value(`{"variant":"Bash","command":"ls"}`),
+			}},
+			wantName: "Bash",
+			wantKind: "execute",
+		},
+		{
+			name: "grok rawInput.variant ReadFile",
+			updates: []acpUpdate{{
+				Kind:     strPtr("read"),
+				RawInput: jsontext.Value(`{"variant":"ReadFile","target_file":"/w/a.go"}`),
+			}},
+			wantName: "ReadFile",
+			wantKind: "read",
+		},
+		{
+			name: "grok rawInput.variant Grep",
+			updates: []acpUpdate{{
+				Kind:     strPtr("search"),
+				RawInput: jsontext.Value(`{"variant":"Grep","pattern":"mergeToolCall"}`),
+			}},
+			wantName: "Grep",
+			wantKind: "search",
+		},
+		{
+			name: "grok rawInput.variant SearchReplace",
+			updates: []acpUpdate{{
+				Kind:     strPtr("edit"),
+				RawInput: jsontext.Value(`{"variant":"SearchReplace","file_path":"/w/a.go","old_string":"a","new_string":"b"}`),
+			}},
+			wantName: "SearchReplace",
+			wantKind: "edit",
+		},
+		{
+			name: "cursor rawInput._toolName",
+			updates: []acpUpdate{{
+				Kind:     strPtr("other"),
+				RawInput: jsontext.Value(`{"_toolName":"task","prompt":"count"}`),
+			}},
+			wantName: "task",
+			wantKind: "other",
+		},
+		{
+			name: "meta toolName beats rawInput",
+			updates: []acpUpdate{{
+				Kind:     strPtr("execute"),
+				Meta:     map[string]jsontext.Value{"toolName": jsontext.Value(`"Shell"`)},
+				RawInput: jsontext.Value(`{"variant":"Bash","_toolName":"run"}`),
+			}},
+			wantName: "Shell",
+			wantKind: "execute",
+		},
+		{
+			name: "claudeCode meta beats rawInput",
+			updates: []acpUpdate{{
+				Kind:     strPtr("read"),
+				Meta:     map[string]jsontext.Value{"claudeCode": jsontext.Value(`{"toolName":"Read"}`)},
+				RawInput: jsontext.Value(`{"_toolName":"read_file"}`),
+			}},
+			wantName: "Read",
+			wantKind: "read",
+		},
+		{
+			name: "non-string variant falls through to _toolName",
+			updates: []acpUpdate{{
+				Kind:     strPtr("other"),
+				RawInput: jsontext.Value(`{"variant":{"nested":true},"_toolName":"Grep"}`),
+			}},
+			wantName: "Grep",
+			wantKind: "other",
+		},
+		{
+			name: "fallback to kind when no explicit name",
+			updates: []acpUpdate{{
+				Kind:     strPtr("execute"),
+				RawInput: jsontext.Value(`{"command":"ls"}`),
+			}},
+			wantName: "execute",
+			wantKind: "execute",
+		},
+		{
+			name: "later update upgrades fallback kind to variant",
+			updates: []acpUpdate{
+				{
+					Kind:     strPtr("other"),
+					RawInput: jsontext.Value(`{"command":"ls"}`),
+				},
+				{
+					Kind:     strPtr("execute"),
+					RawInput: jsontext.Value(`{"variant":"Bash","command":"ls"}`),
+				},
+				{
+					Status: strPtr("completed"),
+				},
+			},
+			wantName: "Bash",
+			wantKind: "execute",
+		},
+		{
+			name: "later update without rawInput preserves real name",
+			updates: []acpUpdate{
+				{
+					Kind:     strPtr("search"),
+					RawInput: jsontext.Value(`{"variant":"WebSearch"}`),
+				},
+				{
+					Status: strPtr("completed"),
+				},
+			},
+			wantName: "WebSearch",
+			wantKind: "search",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tc := &protocol.AgentToolCall{ID: "call-1", Status: "pending"}
+			for i := range c.updates {
+				mergeToolCall(tc, &c.updates[i])
+			}
+			if tc.Name != c.wantName || tc.Kind != c.wantKind {
+				t.Errorf("got Name=%q Kind=%q, want Name=%q Kind=%q", tc.Name, tc.Kind, c.wantName, c.wantKind)
+			}
+		})
 	}
 }

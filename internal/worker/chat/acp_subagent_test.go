@@ -56,6 +56,9 @@ func TestACPCursorSubagentRoutedBySession(t *testing.T) {
 			if child != (ev.ParentToolCallID == task) || !child && ev.ParentToolCallID != "" {
 				t.Errorf("tool call %q has parent %q", ev.ToolCall.ID, ev.ParentToolCallID)
 			}
+			if ev.ToolCall.ID == task && ev.ToolCall.Name != "task" {
+				t.Errorf("parent tool call name = %q, want %q", ev.ToolCall.Name, "task")
+			}
 		case protocol.EventSubagent:
 			subs = append(subs, *ev.Subagent)
 		case protocol.EventStatus:
