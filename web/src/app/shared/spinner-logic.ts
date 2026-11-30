@@ -31,6 +31,17 @@ export interface SpinnerMachine {
   /** 0..1, or null when unknown (offline, no heartbeat yet). */
   heat: number | null;
   cause?: HeatCause | string;
+  /** The machine's OS (darwin, windows, linux), for the OS mark (osMark spinners). */
+  os?: string;
+}
+
+/** The icon of a machine's OS mark ("os-darwin", "os-windows", "os-linux"); "" for others. */
+export function osMarkIcon(os: string | undefined): string {
+  const o = (os ?? '').toLowerCase();
+  if (o === 'darwin' || o === 'macos') return 'os-darwin';
+  if (o === 'windows') return 'os-windows';
+  if (o === 'linux') return 'os-linux';
+  return '';
 }
 
 /** The word shown next to (and spoken for) each state; colour is never the only signal. */
@@ -197,8 +208,8 @@ export function describeSpinner(
 }
 
 /** The machine as the avatar shows it, from a worker and its heat. */
-export function spinnerMachine(name: string, heat: WorkerHeat | undefined | null): SpinnerMachine {
-  return { name, heat: heat ? heat.score : null, cause: heat?.cause };
+export function spinnerMachine(name: string, heat: WorkerHeat | undefined | null, os?: string): SpinnerMachine {
+  return { name, heat: heat ? heat.score : null, cause: heat?.cause, ...(os ? { os } : {}) };
 }
 
 /** Speaking ripple period: faster with more output (1.5 s idle → 0.5 s at 80 tok/s). */

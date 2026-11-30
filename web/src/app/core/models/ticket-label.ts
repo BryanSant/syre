@@ -9,6 +9,14 @@ import { ExternalRef, Ticket } from './syre.models';
  */
 export type LabeledTicket = Pick<Ticket, 'sid'> & { display_id?: string; ref?: ExternalRef };
 
+/**
+ * An ID as people see it: uppercase (T-81WCJ, SYR-3N286). Links, routes and API paths
+ * keep the lowercase ID; lookups accept either case.
+ */
+export function displayId(id: string | null | undefined): string {
+  return (id ?? '').toUpperCase();
+}
+
 /** The ID people see: the primary external ref's, else the internal SID. */
 export function ticketLabel(t: LabeledTicket | null | undefined): string {
   if (!t) return '';

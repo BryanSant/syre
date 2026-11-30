@@ -5,6 +5,7 @@ import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { WorkItem, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent } from '../../shared/activity-spinner.component';
+import { AGENT_MARKS } from '../../shared/agent-marks';
 import { IconComponent } from '../../shared/icon.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { TerminalButtonComponent } from '../../shared/terminal-button.component';
@@ -134,7 +135,11 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
           [disabled]="!l.item"
           (click)="openLine(l)"
         >
-          <sy-spinner [state]="l.state" [machines]="l.machines" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" />
+          <span class="sy-lw-agent" [syTooltip]="agentTip(l)" data-testid="live-agent">
+            <app-icon [name]="agentIcon(l)" [size]="15" />
+            <span class="sy-sr-only">{{ agentName(l) }}:</span>
+          </span>
+          <sy-spinner [state]="l.state" [machines]="l.machines" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" [osMark]="true" />
           <span class="flex-1 min-w-0">
             <span class="block truncate fs-12.5 text-[var(--sy-text)]">{{ l.title }}</span>
             <span class="block truncate fs-11.5" [style.color]="colorOf(l)" [syTooltip]="l.nowTitle" data-testid="live-now">
@@ -144,9 +149,6 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
               }
             </span>
           </span>
-          @if (l.state !== 'asking') {
-            <span class="fs-11 text-[var(--sy-text-muted)] shrink-0 max-w-[72px] truncate" [syTooltip]="l.item?.observedClient ? l.agent + ' · started in ' + l.item?.observedClient : undefined">{{ l.agent }}</span>
-          }
         </button>
         @if (l.state === 'asking') {
           <button type="button" class="sy-focusable sy-lw-ask" data-testid="line-needs-you" [attr.aria-label]="'Needs you: ' + l.title" (click)="openNeedsYou(l)">→ Needs you</button>
@@ -155,6 +157,14 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
     </ng-template>
   `,
   styles: `
+    .sy-lw-agent {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      color: var(--sy-text-secondary);
+    }
     .sy-lw-project {
       padding: 10px 0 6px;
       border-top: 1px solid rgba(255, 255, 255, 0.05);
@@ -302,5 +312,20 @@ export class LiveWorkComponent {
     const e = this.needsYou.entryFor(l.id);
     if (e) this.needsYou.open(e.key);
     else this.openLine(l);
+  }
+
+  /** The agent's own mark (agent-marks), or the shell icon for a terminal. */
+  agentIcon(l: StoryLine): string {
+    return AGENT_MARKS[l.agent] ? l.agent : 'shell';
+  }
+
+  /** The agent's name, for screen readers and the mark's tooltip. */
+  agentName(l: StoryLine): string {
+    return AGENT_MARKS[l.agent]?.label ?? (l.agent || 'Agent');
+  }
+
+  agentTip(l: StoryLine): string {
+    const client = l.item?.observedClient;
+    return client ? `${this.agentName(l)} · started in ${client}` : this.agentName(l);
   }
 }

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { TooltipDirective } from './tooltip.directive';
-import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeSpinner, heatFill, machineInitials, orbitDots, rippleSeconds } from './spinner-logic';
+import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeSpinner, heatFill, machineInitials, orbitDots, osMarkIcon, rippleSeconds } from './spinner-logic';
 
 /**
  * The live-work spinner (signed-off design, style A). The avatar fill is the machine and
@@ -62,6 +62,8 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeS
     >
       @if (glyph()) {
         <app-icon [name]="agent() || 'shell'" [size]="glyphSize()" />
+      } @else if (osIcon(); as icon) {
+        <app-icon class="sy-sp-os" [name]="icon" [size]="glyphSize()" />
       } @else {
         {{ first()?.initials ?? '··' }}
       }
@@ -396,6 +398,8 @@ export class ActivitySpinnerComponent {
   readonly agent = input('');
   /** Show the agent's mark in the centre instead of machine initials. */
   readonly glyph = input(false);
+  /** The centre shows the machine's OS mark (Apple, Windows, Linux) instead of its initials, on the same heat fill. */
+  readonly osMark = input(false);
   readonly coarse = input(false);
   readonly tps = input<number | undefined>(undefined);
   readonly size = input(30);
@@ -416,6 +420,7 @@ export class ActivitySpinnerComponent {
   readonly first = computed(() => this.view()[0] ?? null);
   readonly second = computed(() => (this.glyph() ? null : (this.view()[1] ?? null)));
   readonly avatarBg = computed(() => (this.glyph() ? null : (this.first()?.fill.background ?? null)));
+  readonly osIcon = computed(() => (this.osMark() && !this.glyph() ? osMarkIcon(this.machines()[0]?.os) : ''));
   readonly glyphSize = computed(() => Math.max(9, Math.round(this.size() * 0.42)));
   readonly ripple = computed(() => `${rippleSeconds(this.tps())}s`);
 

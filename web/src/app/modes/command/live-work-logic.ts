@@ -81,7 +81,7 @@ export function terminalState(mi: WorkItem, a: SessionActivity | undefined): { s
 function machinesFor(workerId: string, inp: StoryInputs): SpinnerMachine[] {
   const w = workerId ? inp.workers[workerId] : undefined;
   if (!w) return [];
-  return [spinnerMachine(w.name, w.status === 'online' ? inp.heat[w.id] : null)];
+  return [spinnerMachine(w.name, w.status === 'online' ? inp.heat[w.id] : null, w.os)];
 }
 
 function doneAt(it: ActivityItem, mi: WorkItem | undefined): number {

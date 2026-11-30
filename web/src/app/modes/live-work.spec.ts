@@ -201,7 +201,7 @@ describe('live-work story', () => {
     expect(new Set(p.inFlight.map((l) => l.state))).toEqual(new Set(['asking', 'working', 'speaking']));
     const a = p.inFlight.find((l) => l.id === 'a')!;
     expect(a.now).toBe('Run: go test ./...');
-    expect(a.machines).toEqual([{ name: 'desk', heat: 0.58, cause: 'cpu' }]);
+    expect(a.machines).toEqual([{ name: 'desk', heat: 0.58, cause: 'cpu', os: 'linux' }]);
     expect(p.inFlight.find((l) => l.id === 'b')!.machines[0].heat).toBeNull();
     expect(p.queued.map((l) => l.id)).toEqual(['q1', 'q2']);
     expect(p.queued[0].machines).toEqual([]);
@@ -524,5 +524,26 @@ describe('machine roles (SYR-FSQP8)', () => {
     expect(roleBadge({ policy: { role: 'dedicated' } })).toBeNull();
     expect(roleBadge({ policy: { role: 'interactive' } })).toBe('INTERACTIVE');
     expect(roleBadge({ policy: { role: 'control_only' } })).toBe('CONTROL ONLY');
+  });
+});
+
+describe('live-work row marks (SYR-YCT3G)', () => {
+  it('maps a machine’s OS to its mark', async () => {
+    const { osMarkIcon } = await import('../shared/spinner-logic');
+    expect(['darwin', 'windows', 'linux', 'freebsd', undefined].map(osMarkIcon)).toEqual(['os-darwin', 'os-windows', 'os-linux', '', '']);
+  });
+
+  it('shows the OS mark instead of the initials when asked, on the same heat fill', () => {
+    const fixture = TestBed.createComponent(ActivitySpinnerComponent);
+    fixture.componentRef.setInput('state', 'working');
+    fixture.componentRef.setInput('machines', [{ name: 'BocaMacMini', heat: 0.4, os: 'darwin' }]);
+    fixture.detectChanges();
+    const avatar = () => (fixture.nativeElement as HTMLElement).querySelector('.sy-sp-avatar')!;
+    expect(avatar().textContent?.trim()).toMatch(/^[a-z]{2}$/);
+    fixture.componentRef.setInput('osMark', true);
+    fixture.detectChanges();
+    expect(avatar().querySelector('.sy-sp-os')).not.toBeNull();
+    expect(avatar().textContent?.trim()).toBe('');
+    expect((avatar() as HTMLElement).style.background).not.toBe('');
   });
 });

@@ -1,3 +1,4 @@
+import { displayId } from '../models/ticket-label';
 import {
   ActivityState,
   HEAT_HOT_AT,
@@ -148,7 +149,7 @@ export function taskTitle(t: Task): { text: string; source: NarrationSource } {
   }
   const p = firstLine(t.prompt);
   if (p) return { text: p, source: 'prompt' };
-  return { text: `${t.agent || 'agent'} ${t.sid || ''}`.trim(), source: 'agent' };
+  return { text: displayId(t.sid) || t.agent || 'agent', source: 'agent' };
 }
 
 /**
