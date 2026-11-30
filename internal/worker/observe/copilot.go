@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -268,12 +269,15 @@ type copilotData struct {
 	ToolRequests []struct {
 		ToolCallID string `json:"toolCallId"`
 	} `json:"toolRequests"`
-	ToolCallID string         `json:"toolCallId"`
-	ToolName   string         `json:"toolName"`
-	ToolTitle  string         `json:"toolTitle"`
-	Arguments  jsontext.Value `json:"arguments"`
-	Success    *bool          `json:"success"`
-	Result     *struct {
+	ToolCallID     string         `json:"toolCallId"`
+	ToolName       string         `json:"toolName"`
+	ToolTitle      string         `json:"toolTitle"`
+	Arguments      jsontext.Value `json:"arguments"`
+	Success        *bool          `json:"success"`
+	ShellExecution *struct {
+		ExitCode *int `json:"exitCode"`
+	} `json:"shellExecution"`
+	Result *struct {
 		Content string `json:"content"`
 		Kind    string `json:"kind"` // permission.completed: approved, denied-..., cancelled
 	} `json:"result"`
@@ -353,6 +357,19 @@ func copilotWaitingText(s string) string {
 // copilotPrompt is a prompt waiting for the user: a permission request (by request id)
 // or a prompting tool call ("tool:" + its call id), and what it waits for.
 type copilotPrompt struct{ id, what string }
+
+var copilotShellExitRe = regexp.MustCompile(`<shellId: [^>]*?exit code (-?\d+)>\s*$`)
+
+// copilotShellExitCode reads the exit code from a trailing "<shellId: … exit code N>"
+// marker when shellExecution.exitCode is absent.
+func copilotShellExitCode(s string) (int, bool) {
+	m := copilotShellExitRe.FindStringSubmatch(s)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	return n, err == nil
+}
 
 // copilotToolCall describes a tool call from its name and arguments.
 func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.AgentToolCall {
@@ -533,6 +550,20 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 			tc.Status = "completed"
 			if d.Success != nil && !*d.Success {
 				tc.Status = "failed"
+			}
+			if d.ShellExecution != nil && d.ShellExecution.ExitCode != nil {
+				n := *d.ShellExecution.ExitCode
+				tc.ExitCode = &n
+				if n != 0 {
+					tc.Status = "failed"
+				}
+			} else if tc.Kind == "execute" && d.Result != nil {
+				if code, ok := copilotShellExitCode(d.Result.Content); ok {
+					tc.ExitCode = &code
+					if code != 0 {
+						tc.Status = "failed"
+					}
+				}
 			}
 			switch {
 			case d.Result != nil:

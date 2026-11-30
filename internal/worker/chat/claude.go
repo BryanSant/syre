@@ -1469,7 +1469,16 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 		if b.IsError {
 			tc.Status = "failed"
 		}
-		tc.Output = ccTruncate(ccRedact(claudeToolResultText(b.Content), s.acct.Env), claudeOutputMax)
+		rawText := claudeToolResultText(b.Content)
+		if tc.Kind == "execute" || tc.Name == "tool" {
+			if code, ok := claudeToolExitCode(rawText); ok {
+				tc.ExitCode = &code
+				if code != 0 {
+					tc.Status = "failed"
+				}
+			}
+		}
+		tc.Output = ccTruncate(ccRedact(rawText, s.acct.Env), claudeOutputMax)
 		delete(t.tools, b.ToolUseID)
 		parent := t.subOf[b.ToolUseID]
 		delete(t.subOf, b.ToolUseID)
@@ -1499,6 +1508,19 @@ type pendingSnap struct {
 
 // redact removes the account's secrets and token-looking strings from s.
 func (s *claudeSession) redact(v string) string { return ccRedact(v, s.acct.Env) }
+
+// claudeExitCodeRe matches Claude Bash's leading "Exit code N" line (optionally wrapped
+// in <tool_use_error>).
+var claudeExitCodeRe = regexp.MustCompile(`^(?:<tool_use_error>\s*)?Exit code (-?\d+)(?:\r?\n|$)`)
+
+func claudeToolExitCode(text string) (int, bool) {
+	m := claudeExitCodeRe.FindStringSubmatch(strings.TrimLeft(text, " \t\r\n"))
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	return n, err == nil
+}
 
 // claudeToolResultText flattens a tool_result content (string or content blocks).
 func claudeToolResultText(raw jsontext.Value) string {

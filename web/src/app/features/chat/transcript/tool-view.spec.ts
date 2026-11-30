@@ -207,6 +207,17 @@ describe('toolView: shell', () => {
   it('reads Codex results that omit the exit code as unknown', () => {
     expect(shellResult('Script completed\nWall time 1.2 seconds\nOutput:\n{"chunk_id":"d","output":""}')).toEqual({ output: '', exitCode: null, known: true });
   });
+
+  it('prefers AgentToolCall.exit_code over parsing output text (SYR-QYAA4)', () => {
+    // Non-zero exit_code with plain output that carries no exit code in text (Codex live).
+    expect(
+      toolView({ id: 'c1', name: 'exec', kind: 'execute', status: 'failed', input: 'go test ./...', output: 'FAIL\tpkg', exit_code: 2 }),
+    ).toMatchObject({ shape: 'shell', command: 'go test ./...', output: 'FAIL\tpkg', exitCode: 2 });
+    // Explicit exit_code: 0 wins even if output text happens to look like another code.
+    expect(
+      toolView({ id: 'c2', name: 'Bash', kind: 'execute', status: 'completed', input: '{"command":"echo hi"}', output: 'Exit code 9\nhi', exit_code: 0 }),
+    ).toMatchObject({ shape: 'shell', output: 'hi', exitCode: 0 });
+  });
 });
 
 describe('toolView: edits', () => {

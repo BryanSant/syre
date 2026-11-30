@@ -41,7 +41,7 @@ export function toolView(call: AgentToolCall): ToolView {
     const shell = shellOf(input, call.input ?? '', call.title ?? '');
     if (shell.command) {
       const res = shellResult(call.output ?? '');
-      let exitCode = res.exitCode;
+      let exitCode = typeof call.exit_code === 'number' ? call.exit_code : res.exitCode;
       // Without a structured result, a completed call ran to a zero exit (a failed one
       // is reported as failed); a wrapped result that omits the code keeps it unknown.
       if (exitCode === null && !res.known && call.status === 'completed' && !BACKGROUND.test(res.output)) exitCode = 0;

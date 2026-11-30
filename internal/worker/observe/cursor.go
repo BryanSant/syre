@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -757,6 +758,14 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 				if json.Unmarshal(p.Result, &res) != nil {
 					res = string(p.Result)
 				}
+				if done.Kind == "execute" {
+					if code, ok := cursorOutputExitCode(res); ok {
+						done.ExitCode = &code
+						if code != 0 {
+							done.Status = "failed"
+						}
+					}
+				}
 				done.Output = chat.Redact(chat.Truncate(res, 4000))
 				var opts jsontext.Value
 				if results == 1 { // the message's options describe its only result
@@ -770,6 +779,19 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 		}
 	}
 	return out
+}
+
+var cursorExitCodeRe = regexp.MustCompile(`(?i)^Exit code:\s*(-?\d+)$`)
+
+// cursorOutputExitCode reads a finished Shell result's leading "Exit code: N" line.
+func cursorOutputExitCode(res string) (int, bool) {
+	line, _, _ := strings.Cut(res, "\n")
+	m := cursorExitCodeRe.FindStringSubmatch(strings.TrimSpace(line))
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	return n, err == nil
 }
 
 // cursorToolCall describes a cursor-agent tool call from its name and arguments.

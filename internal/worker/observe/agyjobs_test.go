@@ -147,13 +147,13 @@ func TestAgyEventsJobs(t *testing.T) {
 		t.Fatalf("agent start: %+v", agent)
 	}
 	// An async command's card ends with its task.
-	if c := calls["call_1"]; c.Status != "completed" || !strings.HasPrefix(c.Output, "Command exited with code 0.") || c.Title != "Run: sleep 12; echo ok" {
+	if c := calls["call_1"]; c.Status != "completed" || c.ExitCode == nil || *c.ExitCode != 0 || !strings.HasPrefix(c.Output, "Command exited with code 0.") || c.Title != "Run: sleep 12; echo ok" {
 		t.Fatalf("call_1: %+v", c)
 	}
-	if c := calls["call_7"]; c.Status != "failed" {
+	if c := calls["call_7"]; c.Status != "failed" || c.ExitCode != nil {
 		t.Fatalf("call_7: %+v", c)
 	}
-	if c := calls["call_8"]; c.Status != "completed" || !strings.Contains(c.Output, "build failed") {
+	if c := calls["call_8"]; c.Status != "failed" || c.ExitCode == nil || *c.ExitCode != 2 || !strings.Contains(c.Output, "build failed") {
 		t.Fatalf("call_8: %+v", c)
 	}
 	if !slices.ContainsFunc(evs, func(ev protocol.AgentChatEvent) bool {
