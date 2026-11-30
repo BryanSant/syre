@@ -85,6 +85,10 @@ type acpAdapter struct {
 	// SkillsMeta means the agent loads syred's skill plugin folder for one session from
 	// _meta.pluginDirs on session/new and session/load (grok).
 	SkillsMeta bool
+	// jobs, when set, makes a session's tracker that reads background shells and
+	// sub-agents from tool-call updates (copilot, whose ACP stream has no events of its
+	// own for them: copilot_jobs.go).
+	jobs func() acpJobTracker
 }
 
 func (a *acpAdapter) approval(id string) (acpApproval, bool) {
@@ -289,6 +293,7 @@ var copilotAdapter = &acpAdapter{
 		return out
 	},
 	launchMCP: copilotMCPConfig,
+	jobs:      newCopilotACPJobs,
 	FallbackModels: []protocol.AgentModel{{
 		ID: "auto", DisplayName: "Auto", IsDefault: true,
 		Description: "Copilot picks the model (the CLI lists no models headlessly).",

@@ -253,6 +253,9 @@ type copilotEvent struct {
 	Data      jsontext.Value `json:"data"`
 	ID        string         `json:"id"`
 	Timestamp time.Time      `json:"timestamp"`
+	// AgentID is set on a sub-agent's own records (its id), which copilot writes into
+	// the parent's events.jsonl; "" on the session's own.
+	AgentID string `json:"agentId"`
 }
 
 type copilotData struct {
@@ -399,7 +402,11 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 //   - assistant.turn_end after a final answer (no tool requests): turn_end, status idle
 //     (copilot ends a "turn" after every model call);
 //   - abort: turn_end cancelled, status idle; session.shutdown: status done;
-//   - session.usage_record: usage.
+//   - session.usage_record: usage;
+//   - background shells and sub-agents: job (copilotJobs).
+//
+// A sub-agent's records (agentId set) are in the same file: its tool calls and prompts
+// show, its messages and turns don't.
 func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
 	status, waiting, model := "", "", ""
@@ -454,11 +461,21 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 		if json.Unmarshal(line, &e) != nil {
 			continue
 		}
+		at := e.Timestamp
+		for _, j := range copilotJobs(e, tools) {
+			add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, at)
+		}
+		if e.AgentID != "" {
+			switch e.Type {
+			case "user.message", "assistant.message", "assistant.turn_start", "assistant.turn_end", "abort":
+				// A sub-agent's prompt, replies and turns are its own, not the session's.
+				continue
+			}
+		}
 		var d copilotData
 		if json.Unmarshal(e.Data, &d) != nil {
 			continue
 		}
-		at := e.Timestamp
 		switch e.Type {
 		case "session.model_change":
 			if d.NewModel != "" && d.NewModel != "auto" {

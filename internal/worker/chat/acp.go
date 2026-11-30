@@ -212,6 +212,7 @@ type acpSession struct {
 	loading     bool   // session/load replay in progress: drop replayed updates
 	sysPending  string
 	commands    []string
+	jobs        acpJobTracker // acpAdapter.jobs' tracker, made on first use (copilot_jobs.go)
 	closed      bool
 	dead        bool // process exited outside a turn
 	connecting  bool // connect is running: its own calls report an exit
@@ -804,8 +805,14 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 		return
 	}
 	t := s.turn
+	// Background jobs and sub-agents outlive the turn, so their steps go out between
+	// turns too (acpAdapter.jobs: copilot, SYR-DG0M2).
+	jobEvs := s.trackJobs(u)
 	if s.loading || t == nil {
 		s.mu.Unlock()
+		for _, ev := range jobEvs {
+			s.emitEv(ev)
+		}
 		return
 	}
 	t.lastEvent = time.Now()
@@ -843,7 +850,7 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan})
 	}
 	s.mu.Unlock()
-	for _, ev := range evs {
+	for _, ev := range append(evs, jobEvs...) {
 		ev.TurnID = turnID
 		s.emitEv(ev)
 	}

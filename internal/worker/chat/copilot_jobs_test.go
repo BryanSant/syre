@@ -1,0 +1,80 @@
+package chat
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+// testdata/copilot/acp-jobs.jsonl is copilot --acp 1.0.117's tool-call updates (redacted,
+// ids replaced): an async shell that exits 4, read by the read_bash copilot runs by itself
+// when it exits; one stopped with stop_bash; a sync shell (no job); a background sub-agent, a
+// read_agent of a wrong id, then of the right one (its result text as the CLI writes
+// it); and a sync sub-agent.
+func TestCopilotACPJobs(t *testing.T) {
+	raw, err := os.ReadFile("testdata/copilot/acp-jobs.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	// No turn is running: job steps go out between turns too.
+	s := &acpSession{ad: copilotAdapter, emit: func(ev protocol.AgentChatEvent) {
+		switch ev.Kind {
+		case protocol.EventJob:
+			j := ev.Job
+			line := "job " + j.ToolCallID + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+			if j.ExitCode != nil {
+				line += fmt.Sprintf(" exit=%d", *j.ExitCode)
+			}
+			if j.Command != "" {
+				line += fmt.Sprintf(" %q %q bg=%v", j.Title, j.Command, j.Background)
+			}
+			got = append(got, line)
+		case protocol.EventSubagent:
+			sa := ev.Subagent
+			got = append(got, fmt.Sprintf("sub %s %s %q bg=%v", sa.ID, sa.Status, sa.Title, sa.Background))
+		default:
+			got = append(got, "other "+ev.Kind)
+		}
+	}}
+	for line := range bytes.Lines(raw) {
+		var u acpUpdate
+		if err := unmarshal(line, &u); err != nil {
+			t.Fatal(err)
+		}
+		s.onUpdate(&u)
+	}
+	want := []string{
+		`job call_sh0/ shell running "Run the requested short sleep command" "sleep 2; exit 4" bg=true`,
+		`job call_sh0/0  `,
+		`job call_sh1/ shell running "Run the requested one-minute sleep" "sleep 60" bg=true`,
+		`job call_sh1/1  `,
+		`job /1  killed`,
+		`job /0  failed exit=4`,
+		`sub call_task_bg running "Reply with one word" bg=true`,
+		`sub call_task_bg done "" bg=false`,
+		`sub call_task_fg running "Reply ok" bg=false`,
+		`sub call_task_fg done "" bg=false`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Other ACP agents have no job tracker; a session/load replay tracks nothing.
+func TestACPJobsOnlyForCopilotLive(t *testing.T) {
+	u := &acpUpdate{SessionUpdate: "tool_call", ToolCallID: "c1", RawInput: []byte(`{"command":"sleep 9","mode":"async"}`)}
+	if evs := (&acpSession{ad: grokAdapter}).trackJobs(u); evs != nil {
+		t.Fatalf("grok: %+v", evs)
+	}
+	if evs := (&acpSession{ad: copilotAdapter, loading: true}).trackJobs(u); evs != nil {
+		t.Fatalf("replay: %+v", evs)
+	}
+	if evs := (&acpSession{ad: copilotAdapter}).trackJobs(u); len(evs) != 1 || evs[0].Job.Kind != protocol.JobShell {
+		t.Fatalf("copilot: %+v", evs)
+	}
+}
