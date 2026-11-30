@@ -892,8 +892,12 @@ export class ApiClientService {
     return this.request(CHAT_PROTOCOL.restAccounts);
   }
 
-  /** Asks workers to re-probe capabilities (optionally one worker / account). */
-  refreshAgentAccounts(req: { worker_id?: string; account_id?: string } = {}): Promise<unknown> {
+  /**
+   * Asks workers to re-probe capabilities (optionally one worker / account). usage reads a
+   * setup-token Claude account's 5-hour and weekly windows too: "auto" only when it has not
+   * reported for 30 minutes, "now" always (SYR-SC0PQ).
+   */
+  refreshAgentAccounts(req: { worker_id?: string; account_id?: string; usage?: 'auto' | 'now' } = {}): Promise<unknown> {
     return this.request(CHAT_PROTOCOL.restAccountsRefresh, {
       method: 'POST',
       body: JSON.stringify(req),

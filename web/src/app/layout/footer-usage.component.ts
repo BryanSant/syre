@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AgentAccount, AgentRateLimit } from '../core/models/agent-chat.models';
 import {
   accountHealth,
@@ -308,6 +308,13 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                 }
               </div>
             }
+            @if (isTokenAccount(r)) {
+              <!-- A long-lived token reads only the 5-hour and weekly windows; Refresh usage asks the CLI (SYR-SC0PQ). -->
+              <div class="mt-1.5 ml-[22px] flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]">
+                <span class="flex-1 min-w-0" data-testid="usage-token-note">{{ tokenNote }}</span>
+                <button type="button" class="sy-btn sy-btn-sm sy-btn-soft shrink-0" data-testid="usage-refresh-usage" [disabled]="accounts.refreshing()" (click)="refreshUsage(r)">Refresh usage</button>
+              </div>
+            }
             @if (spend(r.account); as sp) {
               <div class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]" data-testid="usage-spend">Spent {{ sp }}</div>
             }
@@ -365,6 +372,25 @@ export class FooterUsageComponent {
 
   constructor() {
     this.use.start();
+    // Opening the pane reads each setup-token account's usage once, unless it reported in
+    // the last 30 minutes (the worker decides; SYR-SC0PQ).
+    effect(() => {
+      if (!this.open()) return;
+      untracked(() => {
+        for (const r of this.rows()) if (this.isTokenAccount(r)) void this.accounts.refreshUsage(r.workerId, r.account.id, 'auto');
+      });
+    });
+  }
+
+  readonly tokenNote = '5-hour and weekly only (long-lived token)';
+
+  /** A signed-in Claude account that uses a long-lived setup token. */
+  isTokenAccount(r: FooterAccountRow): boolean {
+    return r.account.agent === 'claude' && r.account.auth?.method === 'setup_token' && r.health !== 'logged_out';
+  }
+
+  refreshUsage(r: FooterAccountRow): void {
+    void this.accounts.refreshUsage(r.workerId, r.account.id, 'now');
   }
 
   /** Every account, its agent most used first (SYR-EJN4F); the popover lists them so. */

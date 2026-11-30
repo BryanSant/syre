@@ -62,6 +62,20 @@ func (e *claudeEngine) recordStreamLimits(acctID string, limits []protocol.Agent
 	e.usageCache[acctID] = ent
 }
 
+// claudeStreamAt is when the account last reported any window in-stream (a chat's
+// rate_limit_event or a usage probe), zero when never.
+func (e *claudeEngine) claudeStreamAt(acctID string) time.Time {
+	e.usageMu.Lock()
+	defer e.usageMu.Unlock()
+	var last time.Time
+	for _, at := range e.usageCache[acctID].streamAt {
+		if at.After(last) {
+			last = at
+		}
+	}
+	return last
+}
+
 // --- Probe --------------------------------------------------------------------------------
 
 func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAccount {
@@ -94,7 +108,10 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 	out.Auth = auth.AgentAuthStatus
 	out.Plan = auth.plan
 
-	init, usage, initErr := e.probeInit(ctx, acct, auth.State == protocol.AuthOK && e.usageDue(acct.ID))
+	// A long-lived token cannot read /api/oauth/usage or get_usage (SYR-SC0PQ): its windows
+	// come from chats and from RefreshUsage.
+	tokenMode := auth.Method == "setup_token"
+	init, usage, initErr := e.probeInit(ctx, acct, auth.State == protocol.AuthOK && !tokenMode && e.usageDue(acct.ID))
 	if initErr == nil && len(init.Models) > 0 {
 		out.Models, out.DefaultModel = claudeModels(init.Models)
 		out.ModelsSource = "discovered"
@@ -118,7 +135,7 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 		out.UsageNote = "API billing: pay per token, no subscription windows."
 		return out
 	}
-	out.Usage, out.UsageNote = e.usage(ctx, acct, usage)
+	out.Usage, out.UsageNote = e.usage(ctx, acct, usage, tokenMode)
 	return out
 }
 
@@ -338,8 +355,10 @@ func (e *claudeEngine) usageDue(acctID string) bool {
 
 // usage returns the account's windows: a fresh fetch when due (get_usage from the probe
 // process, else the OAuth usage endpoint), merged with what sessions reported in-stream.
-func (e *claudeEngine) usage(ctx context.Context, acct Account, fromCLI jsontext.Value) ([]protocol.AgentRateLimit, string) {
-	if !e.usageDisabled() && e.usageDue(acct.ID) {
+// A setup-token account never fetches: neither source works for it, so its windows are
+// only what its chats and RefreshUsage probes reported, with no error note.
+func (e *claudeEngine) usage(ctx context.Context, acct Account, fromCLI jsontext.Value, tokenMode bool) ([]protocol.AgentRateLimit, string) {
+	if !tokenMode && !e.usageDisabled() && e.usageDue(acct.ID) {
 		var limits []protocol.AgentRateLimit
 		note := ""
 		var err error
@@ -374,7 +393,7 @@ func (e *claudeEngine) usage(ctx context.Context, acct Account, fromCLI jsontext
 	e.usageMu.Unlock()
 	merged := claudeMergeLimits(ent, e.now())
 	note := ent.note
-	if e.usageDisabled() {
+	if e.usageDisabled() && !tokenMode {
 		note = "Usage polling is disabled (" + claudeUsageDisableEnv + "); showing what chats report."
 	}
 	if len(merged) > 0 && note != "" && len(ent.limits) == 0 {
@@ -382,6 +401,9 @@ func (e *claudeEngine) usage(ctx context.Context, acct Account, fromCLI jsontext
 	}
 	if len(merged) == 0 && note == "" {
 		note = "No usage reported yet."
+		if tokenMode {
+			note = "No usage reported yet; use Refresh usage."
+		}
 	}
 	return merged, note
 }
@@ -670,4 +692,69 @@ func claudeAuthMode(reported string, acct Account) string {
 		return "api_key"
 	}
 	return reported
+}
+
+// --- Usage probe for setup-token accounts (SYR-SC0PQ) -----------------------------------
+
+const (
+	// claudeUsageProbeFresh is how recently an account must have reported a rate_limit_event
+	// for the automatic probe (the account pane opening) to be skipped.
+	claudeUsageProbeFresh   = 30 * time.Minute
+	claudeUsageProbeTimeout = 90 * time.Second
+)
+
+// claudeUsageProbeArgs is the trimmed one-turn probe: about 450 input tokens on Haiku
+// (the default system prompt alone is ~23k). It goes through the claude binary only;
+// Syre never calls the Messages API with the subscription token.
+func claudeUsageProbeArgs() []string {
+	return []string{
+		"-p", "ok", "--model", "haiku", "--output-format", "stream-json", "--verbose",
+		"--no-session-persistence", "--tools", "", "--system-prompt", "Reply ok.",
+		"--setting-sources", "", "--strict-mcp-config", "--max-turns", "1",
+	}
+}
+
+// RefreshUsage runs the trimmed probe turn for a setup-token account and records the
+// windows its rate_limit_event reports, like an in-stream event. With onlyIfStale (the
+// automatic probe) it does nothing when the account reported within 30 minutes or usage
+// polling is disabled. It reports whether a probe ran; other accounts are left alone.
+func (e *claudeEngine) RefreshUsage(ctx context.Context, acct Account, onlyIfStale bool) (bool, error) {
+	if claudeAuthMode("", acct) != "setup_token" {
+		return false, nil
+	}
+	if onlyIfStale {
+		if e.usageDisabled() {
+			return false, nil
+		}
+		if at := e.claudeStreamAt(acct.ID); !at.IsZero() && e.now().Sub(at) < claudeUsageProbeFresh {
+			return false, nil
+		}
+	}
+	cctx, cancel := context.WithTimeout(ctx, claudeUsageProbeTimeout)
+	defer cancel()
+	proc, err := e.launch(cctx, e.spec(acct, e.probeDir, claudeUsageProbeArgs()...))
+	if err != nil {
+		return false, err
+	}
+	defer proc.Kill()
+	_ = proc.Stdin().Close()
+	var limits []protocol.AgentRateLimit
+	sc := ccLineReader(proc.Stdout())
+	for sc.Scan() {
+		var l claudeLine
+		if unmarshal(sc.Bytes(), &l) != nil || l.Type != "rate_limit_event" || l.RateLimitInfo == nil {
+			continue
+		}
+		if got := claudeRateLimits(l.RateLimitInfo); len(got) > 0 {
+			limits = got
+		}
+	}
+	if len(limits) == 0 {
+		if cctx.Err() != nil {
+			return true, errors.New("the usage probe timed out")
+		}
+		return true, errors.New("the usage probe reported no rate limits")
+	}
+	e.recordStreamLimits(acct.ID, limits)
+	return true, nil
 }

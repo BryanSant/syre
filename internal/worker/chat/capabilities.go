@@ -246,6 +246,28 @@ func (c *Capabilities) ProbeAccount(ctx context.Context, accountID string) (prot
 	return c.account(ctx, e, true), true
 }
 
+// RefreshUsage runs an engine's on-demand usage probe for accountID (see UsageRefresher)
+// and reports whether one ran. The cached capabilities are left for the caller to refresh.
+func (c *Capabilities) RefreshUsage(ctx context.Context, accountID string, onlyIfStale bool) (bool, error) {
+	e, ok := c.opts.Accounts.Entry(accountID)
+	if !ok {
+		return false, ErrAccountNotFound
+	}
+	eng, ok := c.opts.Engine(e.Agent)
+	if !ok {
+		return false, nil
+	}
+	r, ok := eng.(UsageRefresher)
+	if !ok {
+		return false, nil
+	}
+	acct, err := c.opts.Accounts.Resolve(e.Agent, e.ID)
+	if err != nil {
+		return false, err
+	}
+	return r.RefreshUsage(ctx, acct, onlyIfStale)
+}
+
 // KnownEmail returns the last non-empty Auth.Email observed for accountID, if any.
 func (c *Capabilities) KnownEmail(accountID string) string {
 	c.mu.Lock()

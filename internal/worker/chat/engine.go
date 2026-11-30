@@ -104,3 +104,11 @@ func syreToolRunning(tools map[string]*protocol.AgentToolCall) bool {
 	}
 	return false
 }
+
+// UsageRefresher is implemented by engines that can read an account's subscription
+// windows on demand (Claude setup-token accounts, whose usage endpoint never answers).
+type UsageRefresher interface {
+	// RefreshUsage runs the probe and records the windows it reports. onlyIfStale skips it
+	// when the account reported recently. ran says whether a probe actually ran.
+	RefreshUsage(ctx context.Context, acct Account, onlyIfStale bool) (ran bool, err error)
+}

@@ -351,7 +351,7 @@ func TestClaudeUsageLimitFixture(t *testing.T) {
 	}
 	// Probe-side usage: the endpoint is unavailable for this setup token, so the cached
 	// stream windows show seven_day exhausted before the user sends anything else.
-	limits, note := e.usage(context.Background(), acct, nil)
+	limits, note := e.usage(context.Background(), acct, nil, false)
 	var seven *protocol.AgentRateLimit
 	for i := range limits {
 		if limits[i].Window == "seven_day" {

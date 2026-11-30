@@ -54,10 +54,10 @@ func TestClaudeAuthModes(t *testing.T) {
 	}
 }
 
-// Token mode: the CLI reports no usage, the endpoint answers 429 with Retry-After, and
-// the windows the account's own sessions report in-stream are what the user sees, with
-// when they were seen.
-func TestClaudeTokenUsageBacksOffAndShowsStreamWindows(t *testing.T) {
+// OAuth mode: when the CLI reports no usage the endpoint is asked; a 429 with Retry-After
+// is waited out, and the windows the account's own sessions report in-stream are shown,
+// with when they were seen.
+func TestClaudeUsageBacksOffAndShowsStreamWindows(t *testing.T) {
 	t.Setenv(claudeUsageDisableEnv, "")
 	if _, err := claudeParseCLIUsage(readModeFixture(t, "get_usage_token.json")); err == nil {
 		t.Fatal("token-mode get_usage parsed as windows")
@@ -77,7 +77,7 @@ func TestClaudeTokenUsageBacksOffAndShowsStreamWindows(t *testing.T) {
 	e.tokenReader = func(context.Context, Account) (string, error) { return "sk-ant-oat01-fake", nil }
 	acct := Account{ID: "claude2"}
 
-	limits, note := e.usage(context.Background(), acct, readModeFixture(t, "get_usage_token.json"))
+	limits, note := e.usage(context.Background(), acct, readModeFixture(t, "get_usage_token.json"), false)
 	if calls != 1 || len(limits) != 0 || !strings.Contains(note, "rate-limited (429) until") || strings.Contains(note, "sk-ant") {
 		t.Fatalf("first poll: calls %d limits %v note %q", calls, limits, note)
 	}
@@ -86,7 +86,7 @@ func TestClaudeTokenUsageBacksOffAndShowsStreamWindows(t *testing.T) {
 	if e.usageDue(acct.ID) {
 		t.Fatal("usage due inside Retry-After")
 	}
-	_, _ = e.usage(context.Background(), acct, nil)
+	_, _ = e.usage(context.Background(), acct, nil, false)
 	if calls != 1 {
 		t.Fatalf("asked again inside Retry-After: %d calls", calls)
 	}
@@ -99,7 +99,7 @@ func TestClaudeTokenUsageBacksOffAndShowsStreamWindows(t *testing.T) {
 	e.recordStreamLimits(acct.ID, claudeRateLimits(line.RateLimitInfo))
 	seen := now
 	now = now.Add(2 * time.Minute)
-	limits, _ = e.usage(context.Background(), acct, nil)
+	limits, _ = e.usage(context.Background(), acct, nil, false)
 	if len(limits) != 2 || limits[0].Window != "five_hour" || limits[1].Window != "seven_day" {
 		t.Fatalf("stream windows = %+v", limits)
 	}
