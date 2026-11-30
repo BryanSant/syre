@@ -157,3 +157,18 @@ func TestACPMergeToolCallExitCode(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexWebSearchCarriesItsAction(t *testing.T) {
+	var it codexItem
+	if err := unmarshal([]byte(`{"type":"webSearch","id":"w1","status":"completed","query":"q","action":{"type":"openPage","url":"https://example.com/a"}}`), &it); err != nil {
+		t.Fatal(err)
+	}
+	tc := codexToolCall(it)
+	if want := `{"action":{"type":"openPage","url":"https://example.com/a"}}`; tc.Output != want {
+		t.Fatalf("output = %q, want %q", tc.Output, want)
+	}
+	it.Action = nil
+	if tc := codexToolCall(it); tc.Output != "" {
+		t.Fatalf("output without an action = %q", tc.Output)
+	}
+}

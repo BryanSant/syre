@@ -272,6 +272,34 @@ let nextId = 0;
                   </div>
                 }
               }
+              @case ('websearch') {
+                @if (v.shape === 'websearch') {
+                  <div class="space-y-2 fs-11.5" data-testid="tool-websearch">
+                    @if (v.query) {
+                      <div class="text-[var(--sy-text-secondary)]">“{{ v.query }}”</div>
+                    }
+                    <ul class="space-y-1" data-testid="tool-sources">
+                      @for (s of v.sources; track s.url) {
+                        <li class="min-w-0">
+                          @if (safeUrl(s.url)) {
+                            <a [href]="s.url" target="_blank" rel="noopener noreferrer" class="block truncate text-[#7aa8e8] underline hover:text-[#9ec2f5]" [attr.title]="s.url">{{ s.title }}</a>
+                          } @else {
+                            <span class="block truncate font-mono-ide" [attr.title]="s.url">{{ s.title }}</span>
+                          }
+                        </li>
+                      }
+                    </ul>
+                    @if (v.output) {
+                      <div class="max-h-80 overflow-auto rounded-[var(--sy-radius-md)] bg-black/20 p-2.5"><app-markdown-view [content]="v.output" /></div>
+                    }
+                  </div>
+                }
+              }
+              @case ('markdown') {
+                @if (v.shape === 'markdown') {
+                  <div class="max-h-96 overflow-auto rounded-[var(--sy-radius-md)] bg-black/20 p-2.5" data-testid="tool-markdown"><app-markdown-view [content]="v.output" /></div>
+                }
+              }
               @case ('skill') {
                 @if (v.shape === 'skill') {
                   <div class="space-y-2" data-testid="tool-skill">
