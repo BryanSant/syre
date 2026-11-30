@@ -160,6 +160,13 @@ func TestCursorSourceReadsTheChatStore(t *testing.T) {
 	if len(evs) != 0 {
 		t.Fatalf("nothing new, but %+v", evs)
 	}
+	// A retitle in meta without new messages still emits EventTitle.
+	st.name = "Retitled chat"
+	st.add()
+	evs, _, err = src.Read(context.Background(), s, next2)
+	if err != nil || len(evs) != 1 || evs[0].Kind != protocol.EventTitle || evs[0].Text != "Retitled chat" {
+		t.Fatalf("retitle without new messages: %v, %+v", err, evs)
+	}
 	// A turn continued in a later read still ends.
 	st.add(cursorResult("t2", "Read", "package a"), cursorText("m3", "Clean."))
 	evs, _, _ = src.Read(context.Background(), s, next2)

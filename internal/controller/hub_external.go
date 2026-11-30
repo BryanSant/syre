@@ -59,6 +59,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		Origin:         protocol.TaskOriginExternal,
 		PermissionMode: store.PermissionFullAccess,
 		Status:         status,
+		Title:          p.Title,
 		Summary:        p.Summary,
 		GitSummaryJSON: gitJSON,
 		// Observed sessions change state on their own: the agent (or its user) drives them.

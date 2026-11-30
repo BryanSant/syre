@@ -65,7 +65,7 @@ type observedSessions struct {
 type observedState struct {
 	p         protocol.ExternalSessionPayload
 	recStatus string    // status from the records
-	titled    bool      // Summary is the agent's title, not a prompt
+	titled    bool      // Title is the agent's title, not a prompt
 	live      bool      // a live process publishes the status
 	pid       int       // its process, when known
 	lastWrite time.Time // the transcript's mtime
@@ -286,10 +286,12 @@ func (o *observedSessions) handle(u observe.Update) {
 		case protocol.EventStatus:
 			st.recStatus, st.recWaiting = ev.Status, ev.Text
 		case protocol.EventTitle:
-			p.Summary, st.titled = ev.Text, true
+			if title := firstLine(ev.Text, 160); title != "" {
+				p.Title, st.titled = title, true
+			}
 		case protocol.EventUserMessage:
-			if !st.titled {
-				p.Summary = firstLine(ev.Text, 160)
+			if !st.titled && p.Title == "" {
+				p.Title = firstLine(ev.Text, 160)
 			}
 		case protocol.EventToolCall:
 			tc := ev.ToolCall

@@ -3,8 +3,10 @@ package controller
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
 )
 
 // An observed session that ended by its own report stays ended when its worker reports
@@ -53,5 +55,59 @@ func TestObservedSessionStaysDoneWithoutNewActivity(t *testing.T) {
 	report("c", "done", protocol.ActivityNone)
 	if got := report("c", "idle", ""); got != protocol.TaskStatusIdle {
 		t.Fatalf("a report without activity did not reopen: %s", got)
+	}
+}
+
+func TestObservedSessionTitleRetitleAndPush(t *testing.T) {
+	th := newTestHub(t)
+	ctx := context.Background()
+	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
+
+	rec := &pushRecorder{}
+	th.h.push.send = rec.send
+	p256, auth := fakeBrowserKeys(t)
+	if err := th.st.UpsertPushSubscription(ctx, store.PushSubscription{
+		Endpoint: "https://push.example/dev", P256DH: p256, Auth: auth,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "claude-1", Agent: "claude", Cwd: "/w", Status: "working", Source: "transcript",
+		Title: "Run the demo unit tests",
+	})
+	task, err := th.st.GetExternalTask(ctx, "w-obs", "claude-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Title != "Run the demo unit tests" || task.Summary != "" {
+		t.Fatalf("initial task: title=%q summary=%q", task.Title, task.Summary)
+	}
+
+	// Retitling updates Task.Title live without touching Summary.
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "claude-1", Agent: "claude", Cwd: "/w", Status: "working", Source: "transcript",
+		Title: "Fix the failing demo tests",
+	})
+	task, err = th.st.GetExternalTask(ctx, "w-obs", "claude-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Title != "Fix the failing demo tests" || task.Summary != "" {
+		t.Fatalf("retitled task: title=%q summary=%q", task.Title, task.Summary)
+	}
+
+	// Completing the observed session pushes with the session's title.
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "claude-1", Agent: "claude", Cwd: "/w", Status: "done", Source: "transcript",
+		Title: "Fix the failing demo tests",
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for len(rec.all()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := rec.all()
+	if len(got) != 1 || got[0]["title"] != "Fix the failing demo tests is done" {
+		t.Fatalf("push notifications = %+v", got)
 	}
 }

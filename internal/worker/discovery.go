@@ -628,7 +628,7 @@ func (s *SessionDiscovery) cachedProcessCwd(ctx context.Context, p psEntry) stri
 func (s *SessionDiscovery) emitIfChanged(p protocol.ExternalSessionPayload) {
 	s.mu.Lock()
 	prev, exists := s.activeExternal[p.ExternalID]
-	changed := !exists || prev.Status != p.Status || prev.Tool != p.Tool || prev.Event != p.Event || prev.Cwd != p.Cwd || prev.Branch != p.Branch || prev.Model != p.Model || prev.Waiting != p.Waiting || len(p.ChangedFiles) > 0 || (p.Summary != "" && p.Summary != prev.Summary)
+	changed := !exists || prev.Status != p.Status || prev.Tool != p.Tool || prev.Event != p.Event || prev.Cwd != p.Cwd || prev.Branch != p.Branch || prev.Model != p.Model || prev.Waiting != p.Waiting || len(p.ChangedFiles) > 0 || (p.Title != "" && p.Title != prev.Title) || (p.Summary != "" && p.Summary != prev.Summary)
 	if changed {
 		s.activeExternal[p.ExternalID] = p
 	}

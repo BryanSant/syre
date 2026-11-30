@@ -584,9 +584,9 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (str
 		INSERT INTO tasks (
 			id, sid, external_id, worker_id, project_id, repo_id,
 			agent, model, session_kind, workdir, effective_dir, branch, mode, origin, permission_mode,
-			orphan_policy, prompt, status, summary, git_summary_json, exit_code, cause_json,
+			orphan_policy, title, prompt, status, summary, git_summary_json, exit_code, cause_json,
 			created_at, started_at, completed_at, client
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			cause_json = CASE WHEN excluded.status != tasks.status AND excluded.cause_json != '' THEN excluded.cause_json ELSE tasks.cause_json END,
 			project_id = excluded.project_id,
@@ -597,13 +597,14 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (str
 			branch = CASE WHEN excluded.branch != '' THEN excluded.branch ELSE tasks.branch END,
 			client = CASE WHEN excluded.client != '' THEN excluded.client ELSE tasks.client END,
 			status = excluded.status,
+			title = CASE WHEN excluded.title != '' THEN excluded.title ELSE tasks.title END,
 			summary = CASE WHEN excluded.summary != '' THEN excluded.summary ELSE tasks.summary END,
 			git_summary_json = CASE WHEN excluded.git_summary_json != '' THEN excluded.git_summary_json ELSE tasks.git_summary_json END,
 			completed_at = CASE WHEN excluded.completed_at IS NOT NULL THEN excluded.completed_at ELSE tasks.completed_at END,
 			compacted_at = CASE WHEN excluded.completed_at IS NULL THEN NULL ELSE tasks.compacted_at END
 	`, t.ID, t.SID, t.ExternalID, t.WorkerID, t.ProjectID, t.RepoID,
 		t.Agent, t.Model, t.SessionKind, t.Workdir, t.EffectiveDir, t.Branch, t.Mode, t.Origin, string(t.PermissionMode),
-		t.OrphanPolicy, t.Prompt, t.Status, t.Summary, t.GitSummaryJSON, t.ExitCode, causeJSON(t.Cause),
+		t.OrphanPolicy, t.Title, t.Prompt, t.Status, t.Summary, t.GitSummaryJSON, t.ExitCode, causeJSON(t.Cause),
 		formatTime(t.CreatedAt), startedAt, completedAt, t.Client)
 	if err != nil {
 		return "", "", err
