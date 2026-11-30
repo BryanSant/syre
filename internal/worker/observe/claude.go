@@ -55,9 +55,10 @@ type ClaudeSource struct {
 	// and list on every discovery).
 	ProcTTL, ListEvery time.Duration
 
-	mu   sync.Mutex
-	cwds map[string]string // transcript path → cwd from its records
-	live map[string]string // sessions a live pid file reported at the last discovery → transcript
+	mu    sync.Mutex
+	cwds  map[string]string                             // transcript path → cwd from its records
+	tools map[string]map[string]*protocol.AgentToolCall // transcript path → in-flight tool calls by id
+	live  map[string]string                             // sessions a live pid file reported at the last discovery → transcript
 	// left lists, by config dir, the pid files no running process owns, with their mtime.
 	left map[string]map[string]time.Time
 
@@ -430,13 +431,48 @@ func (c *ClaudeSource) cwdOf(path string) string {
 // claudeReadMax bounds one Read; a longer backlog is read over several polls.
 const claudeReadMax = 4 << 20
 
+// claudeToolsMax bounds how many unfinished tool calls are kept for one transcript
+// (an interrupted turn leaves calls with no result).
+const claudeToolsMax = 256
+
+func (c *ClaudeSource) takeTools(path string, reset bool) map[string]*protocol.AgentToolCall {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if reset {
+		delete(c.tools, path)
+		return map[string]*protocol.AgentToolCall{}
+	}
+	m := c.tools[path]
+	delete(c.tools, path)
+	if m == nil {
+		return map[string]*protocol.AgentToolCall{}
+	}
+	return m
+}
+
+func (c *ClaudeSource) putTools(path string, tools map[string]*protocol.AgentToolCall) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(tools) == 0 || len(tools) > claudeToolsMax {
+		delete(c.tools, path)
+		return
+	}
+	if c.tools == nil || len(c.tools) > 4096 {
+		c.tools = map[string]map[string]*protocol.AgentToolCall{}
+	}
+	c.tools[path] = tools
+}
+
 // Read implements Source.
 func (c *ClaudeSource) Read(_ context.Context, s Session, offset int64) ([]protocol.AgentChatEvent, int64, error) {
 	chunk, next, err := readRecords(s.Path, offset, claudeReadMax)
 	if err != nil || len(chunk) == 0 {
 		return nil, next, err
 	}
-	return ClaudeEvents(s.ID, chunk), next, nil
+	tools := c.takeTools(s.Path, offset == 0)
+	evs := claudeEvents(s.ID, chunk, false, tools)
+	c.putTools(s.Path, tools)
+	return evs, next, nil
 }
 
 // readRecords reads complete lines of path from offset, at most max bytes, and returns
@@ -761,19 +797,21 @@ const claudeInterrupted = "[Request interrupted by user"
 // Events carry the record's time and the session id; ChatID and Seq are left to the
 // consumer.
 func ClaudeEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
-	return claudeEvents(sessionID, lines, false)
+	return claudeEvents(sessionID, lines, false, nil)
 }
 
 // ClaudeSidechainEvents is ClaudeEvents for a sub-agent's own transcript
 // (<session>/subagents/agent-<id>.jsonl), whose records are all side-chain records: its
 // prompt, steps and replies.
 func ClaudeSidechainEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
-	return claudeEvents(sessionID, lines, true)
+	return claudeEvents(sessionID, lines, true, nil)
 }
 
-func claudeEvents(sessionID string, lines []byte, sidechain bool) []protocol.AgentChatEvent {
+func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[string]*protocol.AgentToolCall) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
-	tools := map[string]*protocol.AgentToolCall{}
+	if tools == nil {
+		tools = map[string]*protocol.AgentToolCall{}
+	}
 	status := ""
 	var lastAt time.Time
 	add := func(ev protocol.AgentChatEvent, at time.Time) {
@@ -833,7 +871,8 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool) []protocol.Age
 				case "tool_result":
 					tc := tools[b.ToolUseID]
 					if tc == nil {
-						tc = &protocol.AgentToolCall{ID: b.ToolUseID, Name: "tool"}
+						// Leave Name empty so the web merge keeps the name from the earlier tool_use.
+						tc = &protocol.AgentToolCall{ID: b.ToolUseID}
 					}
 					delete(tools, b.ToolUseID)
 					tc.Status = "completed"
@@ -841,7 +880,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool) []protocol.Age
 						tc.Status = "failed"
 					}
 					rawText := chat.ClaudeToolResultText(b.Content)
-					if tc.Kind == "execute" || tc.Name == "tool" {
+					if tc.Kind == "execute" || tc.Name == "" {
 						if code, ok := chat.ClaudeExitCode(rawText); ok {
 							tc.ExitCode = &code
 							if code != 0 {

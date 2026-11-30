@@ -373,3 +373,66 @@ func TestClaudeEventsJobs(t *testing.T) {
 		t.Fatalf("job events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// A tool_result read in a later Read than its tool_use keeps the call's name and fields,
+// and an unmatched result leaves Name empty rather than emitting "tool" (SYR-CR4RZ).
+func TestClaudeReadKeepsToolNameAcrossReads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s1.jsonl")
+	part1 := strings.Join([]string{
+		`{"type":"assistant","message":{"id":"m1","model":"x","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"false","description":"Fail loudly"}}]},"uuid":"a1","timestamp":"2026-11-20T10:00:00Z"}`,
+		`{"type":"assistant","message":{"id":"m2","model":"x","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/work/a.go"}}]},"uuid":"a2","timestamp":"2026-11-20T10:00:01Z"}`,
+	}, "\n") + "\n"
+	writeFile(t, path, part1, time.Time{})
+
+	src := &ClaudeSource{}
+	s := Session{Agent: "claude", ID: "s1", Path: path}
+	evs1, off1, err := src.Read(context.Background(), s, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs1) == 0 || off1 != int64(len(part1)) {
+		t.Fatalf("first read: %d events, off=%d", len(evs1), off1)
+	}
+
+	part2 := strings.Join([]string{
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Exit code 2\nboom"}]},"uuid":"u1","timestamp":"2026-11-20T10:00:02Z"}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"package main"}]},"uuid":"u2","timestamp":"2026-11-20T10:00:03Z"}`,
+	}, "\n") + "\n"
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(part2); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	evs2, _, err := src.Read(context.Background(), s, off1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t1 := lastToolCall(evs2, "t1")
+	if t1 == nil || t1.Name != "Bash" || t1.Kind != "execute" || t1.Status != "failed" || t1.ExitCode == nil || *t1.ExitCode != 2 {
+		t.Fatalf("t1 across reads = %+v", t1)
+	}
+	t2 := lastToolCall(evs2, "t2")
+	if t2 == nil || t2.Name != "Read" || t2.Kind != "read" || t2.Status != "completed" || len(t2.Paths) != 1 || t2.Paths[0] != "/work/a.go" {
+		t.Fatalf("t2 across reads = %+v", t2)
+	}
+
+	// After a restart (fresh ClaudeSource reading from off1), the unmatched result leaves
+	// Name empty instead of overwriting the card with "tool", and still parses exit code.
+	cold := &ClaudeSource{}
+	evsCold, _, err := cold.Read(context.Background(), s, off1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c1 := lastToolCall(evsCold, "t1")
+	if c1 == nil || c1.Name != "" || c1.Status != "failed" || c1.ExitCode == nil || *c1.ExitCode != 2 {
+		t.Fatalf("cold t1 = %+v", c1)
+	}
+	c2 := lastToolCall(evsCold, "t2")
+	if c2 == nil || c2.Name != "" || c2.Status != "completed" || c2.Output != "package main" {
+		t.Fatalf("cold t2 = %+v", c2)
+	}
+}

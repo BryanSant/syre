@@ -373,7 +373,7 @@ export function transcriptText(items: TranscriptItem[]): string {
         break;
       }
       case 'tool':
-        out.push(`[tool] ${i.call.title || i.call.name}`);
+        out.push(`[tool] ${i.call.title || i.call.name || 'tool'}`);
         break;
       case 'notice':
         out.push(`[note] ${i.text}`);
@@ -470,7 +470,8 @@ function finishTurn(items: TranscriptItem[], turnId: string): TranscriptItem[] {
 function mergeToolCall(cur: AgentToolCall, upd: AgentToolCall): AgentToolCall {
   return {
     ...cur,
-    name: upd.name || cur.name,
+    // Keep the call's real name when a later result carries no name or the generic "tool" fallback (SYR-CR4RZ).
+    name: upd.name && (upd.name !== 'tool' || !cur.name) ? upd.name : cur.name,
     kind: upd.kind || cur.kind,
     title: upd.title || cur.title,
     status: upd.status || cur.status,

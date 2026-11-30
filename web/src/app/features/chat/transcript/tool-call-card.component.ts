@@ -360,7 +360,7 @@ export class ToolCallCardComponent {
     const titled = (c.title || '').match(/^(\w[\w ]*):\s+(.+)$/);
     if (v.shape === 'read' && v.path) return { text: titled?.[1] ?? 'Read', path: v.path };
     if (v.shape === 'edit' && v.files.length === 1 && v.files[0].path) return { text: titled?.[1] ?? 'Edit', path: this.filePath(v.files[0].path) };
-    return { text: c.title || c.name };
+    return { text: c.title || c.name || 'tool' };
   });
 
   /** +added −removed for an edit; a non-zero exit for a shell call. */
