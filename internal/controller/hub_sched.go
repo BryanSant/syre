@@ -390,12 +390,3 @@ func (h *Hub) workerForTaskLocked(taskID string) *workerConn {
 	}
 	return h.workers[wid]
 }
-
-func (h *Hub) sendToTaskWorkerJSON(taskID, msgType string, payload any) {
-	h.mu.RLock()
-	wc := h.workerForTaskLocked(taskID)
-	h.mu.RUnlock()
-	if wc != nil {
-		h.sendWorkerJSON(wc, msgType, payload)
-	}
-}

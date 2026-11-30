@@ -187,11 +187,10 @@ func cleanURL(u string) string {
 //
 // An empty URI closes the hyperlink and is ignored.
 type osc8Collector struct {
-	state  int // 0=ground, 1=saw ESC, 2=in OSC, 3=in OSC saw ESC
-	buf    bytes.Buffer
-	links  []string
-	seen   map[string]bool
-	maxLen int
+	state int // 0=ground, 1=saw ESC, 2=in OSC, 3=in OSC saw ESC
+	buf   bytes.Buffer
+	links []string
+	seen  map[string]bool
 }
 
 const maxOSCLen = 8192
