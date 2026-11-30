@@ -617,6 +617,14 @@ select.sy-field option {
 .sy-tooltip[hidden] {
   display: none;
 }
+.sy-tooltip.sy-tooltip-multiline {
+  max-width: 360px;
+  border-radius: var(--sy-radius-md);
+  white-space: pre-line;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
 .sy-tooltip.sy-tooltip-animate {
   animation: sy-tooltip-up var(--sy-dur-fast) var(--sy-ease-out) both;
 }

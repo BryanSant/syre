@@ -1,0 +1,279 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChatSession, Task, Worker } from '../../core/models/syre.models';
+import { ApiClientService } from '../../core/services/api-client.service';
+import { CommanderStore } from '../../core/state/commander.store';
+import { FleetStore } from '../../core/state/fleet.store';
+import { WorkItem } from '../../core/state/work-logic';
+import { resetTooltipWarmState } from '../../shared/tooltip.directive';
+import { CommandModeComponent } from './command-mode.component';
+import { COMMAND_TABS_KEY, COMMAND_TABS_KEY_V1, CommandTabsStore } from './command-tabs.store';
+import {
+  TAB_LABEL_MAX,
+  disambiguateTabLabels,
+  sessionTabLabel,
+  sessionTabTooltip,
+  truncateTabLabel,
+} from './command-tab-labels';
+
+function workItem(over: Partial<WorkItem> = {}): WorkItem {
+  return {
+    id: 'task-1',
+    sid: 't-p11j6',
+    kind: 'task',
+    sessionKind: 'agent',
+    title: 'Fix login redirect',
+    agent: 'claude',
+    workerId: 'w1',
+    machine: 'bocaminipc',
+    projectKey: 'p:syre',
+    projectName: 'syre',
+    status: 'running',
+    column: 'running',
+    control: 'AUTO',
+    live: true,
+    stale: false,
+    observed: false,
+    origin: 'direct',
+    goal: 'Fix login redirect',
+    now: 'Working',
+    questions: 0,
+    hasChanges: false,
+    createdAt: '2026-11-30T00:00:00Z',
+    updatedAt: '2026-11-30T00:00:00Z',
+    ...over,
+  };
+}
+
+describe('command-tab-labels (SYR-54VXE)', () => {
+  it('agent tabs show only the session title without the agent name', () => {
+    expect(sessionTabLabel(workItem({ agent: 'claude', title: 'Fix login redirect' }))).toBe('Fix login redirect');
+    expect(sessionTabLabel(workItem({ agent: 'claude', title: 'claude · syre' }))).toBe('syre');
+    expect(
+      sessionTabLabel(
+        workItem({
+          kind: 'chat',
+          sessionKind: 'chat',
+          agent: 'codex',
+          title: 'codex chat',
+          projectName: 'syre',
+        }),
+      ),
+    ).toBe('syre');
+    expect(
+      sessionTabLabel(
+        workItem({
+          observed: true,
+          agent: 'claude',
+          title: 'syre',
+          projectName: 'syre',
+        }),
+      ),
+    ).toBe('syre');
+  });
+
+  it('terminal tabs keep the machine name without repeating it', () => {
+    expect(
+      sessionTabLabel(
+        workItem({
+          sessionKind: 'terminal',
+          agent: 'shell',
+          machine: 'bocaminipc',
+          title: 'bocaminipc terminal',
+        }),
+      ),
+    ).toBe('bocaminipc');
+    expect(
+      sessionTabLabel(
+        workItem({
+          sessionKind: 'terminal',
+          agent: 'shell',
+          machine: 'bocaminipc',
+          title: 'syre',
+        }),
+      ),
+    ).toBe('bocaminipc · syre');
+    expect(
+      sessionTabLabel(
+        workItem({
+          sessionKind: 'terminal',
+          agent: 'shell',
+          machine: '',
+          title: 'shell terminal',
+        }),
+      ),
+    ).toBe('shell terminal');
+  });
+
+  it('cuts long labels at 30 characters with an ellipsis', () => {
+    const longTitle = 'Refactor the session tab label formatting for all agent sessions';
+    const cut = truncateTabLabel(longTitle);
+    expect(cut.length).toBeLessThanOrEqual(TAB_LABEL_MAX);
+    expect(cut.endsWith('…')).toBe(true);
+    expect(sessionTabLabel(workItem({ title: longTitle }))).toBe(cut);
+  });
+
+  it('builds a hover tooltip with the full title, uppercase ID, machine and agent', () => {
+    const fullTitle =
+      'Refactor the session tab label formatting so every agent session shows what it is doing clearly';
+    const it = workItem({
+      sid: 't-p11j6',
+      machine: 'bocaminipc',
+      agent: 'claude',
+      title: fullTitle.slice(0, 59) + '…',
+      task: {
+        id: 'task-1',
+        sid: 't-p11j6',
+        worker_id: 'w1',
+        agent: 'claude',
+        title: fullTitle,
+        prompt: '',
+        status: 'running',
+        created_at: '2026-11-30T00:00:00Z',
+      } as Task,
+    });
+    expect(sessionTabTooltip(it)).toBe(`${fullTitle}\nT-P11J6 · bocaminipc · claude`);
+  });
+
+  it('adds the short uppercase ID only to open tabs that share a label', () => {
+    const tabs = disambiguateTabLabels([
+      { id: 'commander', sid: '', label: 'Commander' },
+      { id: '1', sid: 't-p11j6', label: 'syre' },
+      { id: '2', sid: 't-9k2m1', label: 'syre' },
+      { id: '3', sid: 't-abc12', label: 'Unique title' },
+      { id: '4', sid: 'c-111aa', label: 'Refactor the session tab labe…' },
+      { id: '5', sid: 'c-222bb', label: 'Refactor the session tab labe…' },
+    ]);
+    expect(tabs.map((t) => t.label)).toEqual([
+      'Commander',
+      'syre · T-P11J6',
+      'syre · T-9K2M1',
+      'Unique title',
+      'Refactor the session tab labe… · C-111AA',
+      'Refactor the session tab labe… · C-222BB',
+    ]);
+  });
+});
+
+describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
+  const worker: Worker = {
+    id: 'w1',
+    sid: 'm-w1',
+    name: 'bocaminipc',
+    host_group: 'lab',
+    os: 'linux',
+    arch: 'amd64',
+    isolation: 'host',
+    permission_mode: 'full_access',
+    agents: ['claude', 'codex', 'shell'],
+    tags: {},
+    max_concurrent: 4,
+    status: 'online',
+    last_seen_at: '2026-11-30T00:00:00Z',
+  } as Worker;
+
+  const task = (id: string, sid: string, over: Partial<Task> = {}): Task =>
+    ({
+      id,
+      sid,
+      worker_id: 'w1',
+      agent: 'claude',
+      title: 'Fix login',
+      prompt: '',
+      status: 'running',
+      origin: 'direct',
+      created_at: '2026-11-30T00:00:00Z',
+      ...over,
+    }) as Task;
+
+  beforeEach(() => {
+    localStorage.removeItem(COMMAND_TABS_KEY);
+    localStorage.removeItem(COMMAND_TABS_KEY_V1);
+    resetTooltipWarmState();
+    document.querySelectorAll('.sy-tooltip').forEach((n) => n.remove());
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        {
+          provide: ApiClientService,
+          useValue: {
+            setUnauthorizedHandler: vi.fn(),
+            getHeatHistory: vi.fn(async () => {
+              throw new Error('none');
+            }),
+            getWorkspaceFolders: vi.fn(async () => ({ folders: [] })),
+            listChatSessions: vi.fn(async () => ({ sessions: [] })),
+            listTasks: vi.fn(async () => ({ tasks: [] })),
+          },
+        },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    document.querySelectorAll('.sy-tooltip').forEach((n) => n.remove());
+    TestBed.resetTestingModule();
+  });
+
+  it('renders agent tabs without the agent name, keeps machine on terminals, truncates with tooltip, and disambiguates duplicates', () => {
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    const longA = 'Implement session tab labels without repeating the agent name anywhere';
+    const longB = 'Implement session tab labels without repeating the agent name in chats';
+    fleet.upsertTask(task('t1', 't-p11j6', { agent: 'claude', title: longA }));
+    fleet.upsertTask(task('t2', 't-9k2m1', { agent: 'codex', title: longB }));
+    fleet.upsertTask(
+      task('t3', 't-sh001', { agent: 'shell', session_kind: 'terminal', title: '' }),
+    );
+    TestBed.inject(CommanderStore).sessions.set([
+      {
+        id: 'c1',
+        sid: 'c-ab12c',
+        backend: 'agent',
+        agent: 'claude',
+        worker_id: 'w1',
+        title: 'Review release notes',
+        status: 'idle',
+        created_at: '2026-11-30T00:00:00Z',
+        updated_at: '2026-11-30T00:00:00Z',
+      } as ChatSession,
+    ]);
+
+    const tabStore = TestBed.inject(CommandTabsStore);
+    tabStore.add('t1');
+    tabStore.add('t2');
+    tabStore.add('t3');
+    tabStore.add('c1');
+
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const tabText = (attr: string) =>
+      el.querySelector(`[data-tab="${attr}"] [role="tab"]`)?.textContent?.trim() ?? '';
+
+    // Two long agent tabs with colliding truncated prefixes get disambiguated with uppercase SIDs, without agent names.
+    const t1Label = tabText('t-p11j6');
+    const t2Label = tabText('t-9k2m1');
+    expect(t1Label).toMatch(/… · T-P11J6$/);
+    expect(t2Label).toMatch(/… · T-9K2M1$/);
+    expect(t1Label.toLowerCase()).not.toContain('claude');
+    expect(t2Label.toLowerCase()).not.toContain('codex');
+
+    // Terminal tab keeps machine name.
+    expect(tabText('t-sh001')).toBe('bocaminipc');
+
+    // Agent chat tab shows only its title, not the agent name.
+    expect(tabText('c-ab12c')).toBe('Review release notes');
+    expect(tabText('c-ab12c').toLowerCase()).not.toContain('claude');
+
+    // Hovering a long tab shows the full title, uppercase ID, machine and agent in its tooltip.
+    const t1Btn = el.querySelector('[data-tab="t-p11j6"] [role="tab"]') as HTMLButtonElement;
+    const tipId = t1Btn.getAttribute('aria-describedby');
+    expect(tipId).toBeTruthy();
+    const tip = document.getElementById(tipId!)!;
+    expect(tip.classList.contains('sy-tooltip-multiline')).toBe(true);
+    expect(tip.textContent).toBe(`${longA}\nT-P11J6 · bocaminipc · claude`);
+  });
+});
