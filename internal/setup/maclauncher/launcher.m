@@ -162,6 +162,14 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
                                          forMainFrameOnly:YES]];
   [ucc addScriptMessageHandler:self name:kHandler];
   cfg.userContentController = ucc;
+  if (@available(macOS 15.0, *)) {
+    // No Apple Intelligence Writing Tools button over selected text, nor its menu items.
+    // The SDK declares writingToolsBehavior only for a macOS 15 deployment target, so set
+    // it through KVC; it is read once, when the web view is created below.
+    if ([cfg respondsToSelector:@selector(setWritingToolsBehavior:)]) {
+      [cfg setValue:@(NSWritingToolsBehaviorNone) forKey:@"writingToolsBehavior"];
+    }
+  }
 
   self.web = [[WKWebView alloc] initWithFrame:frame configuration:cfg];
   self.web.navigationDelegate = self;
