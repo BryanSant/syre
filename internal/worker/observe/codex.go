@@ -62,6 +62,9 @@ type CodexSource struct {
 	listed map[string]*claudeListing
 	alive  map[string]string // sessions alive at the last discovery → rollout path
 	finder *procFinder
+	// jobs is what Read keeps between chunks of a rollout (its commands in flight and
+	// background jobs), by rollout path.
+	jobs map[string]*codexJobState
 }
 
 type codexMeta struct {
@@ -294,7 +297,19 @@ func (c *CodexSource) Read(_ context.Context, s Session, offset int64) ([]protoc
 	if err != nil || len(chunk) == 0 {
 		return nil, next, err
 	}
-	return CodexEvents(s.ID, chunk), next, nil
+	c.mu.Lock()
+	if c.jobs == nil || len(c.jobs) > 1024 {
+		c.jobs = map[string]*codexJobState{}
+	}
+	st := c.jobs[s.Path]
+	if st == nil || offset == 0 {
+		st = &codexJobState{}
+		c.jobs[s.Path] = st
+	}
+	c.mu.Unlock()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return codexEvents(s.ID, chunk, st), next, nil
 }
 
 // codexRecord is one rollout line.
@@ -330,6 +345,19 @@ type codexRecItem struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	} `json:"content"`
+	// CommandExecution: its process (the unified exec session id), argv and parsed
+	// commands, and how it ended.
+	ProcessID string   `json:"process_id"`
+	Command   []string `json:"command"`
+	ParsedCmd []struct {
+		Cmd string `json:"cmd"`
+	} `json:"parsed_cmd"`
+	Status   string `json:"status"`
+	ExitCode *int   `json:"exit_code"`
+	// SubAgentActivity: what happened to which sub-agent thread.
+	Kind          string `json:"kind"`
+	AgentThreadID string `json:"agent_thread_id"`
+	AgentPath     string `json:"agent_path"`
 }
 
 func (it codexRecItem) text() string {
@@ -361,24 +389,7 @@ func codexToolCall(id, name, input string) *protocol.AgentToolCall {
 		tc.Kind, tc.Title = "edit", "Edit: "+strings.Join(tc.Paths, ", ")
 		return tc
 	}
-	var cmds []string
-	for _, m := range codexCmdRe.FindAllStringSubmatch(input, 5) {
-		var s string
-		if json.Unmarshal([]byte(`"`+m[1]+`"`), &s) != nil {
-			s = m[1]
-		}
-		cmds = append(cmds, s)
-	}
-	if len(cmds) == 0 && (name == "shell" || name == "exec_command") {
-		var a struct {
-			Cmd     string   `json:"cmd"`
-			Command []string `json:"command"`
-		}
-		if json.Unmarshal([]byte(input), &a) == nil {
-			cmds = append(cmds, cmpOr(a.Cmd, codexCommandLine(a.Command)))
-		}
-	}
-	if len(cmds) > 0 && cmds[0] != "" {
+	if cmds := codexExecCommands(name, input); len(cmds) > 0 {
 		tc.Kind = "execute"
 		tc.Title = "Run: " + chat.Redact(chat.Truncate(strings.Join(cmds, "; "), 200))
 	}
@@ -419,11 +430,18 @@ func codexOutputText(raw jsontext.Value) string {
 //   - the agent's messages (AgentMessage items, commentary or final answer): message;
 //   - the model's tool calls: tool_call running, completed with their output (the
 //     cell polls of a long command, "wait", are not calls of their own);
-//   - token usage per response: usage.
+//   - token usage per response: usage;
+//   - commands still running when their call returns, and sub-agents: job
+//     (codex_jobs.go).
 //
 // The model comes from turn_context records. Events carry the record's time and the
 // session id.
 func CodexEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
+	return codexEvents(sessionID, lines, &codexJobState{})
+}
+
+// codexEvents is CodexEvents with the job state kept from the rollout's earlier chunks.
+func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
 	status, model := "", ""
 	tools := map[string]*protocol.AgentToolCall{}
@@ -439,6 +457,11 @@ func CodexEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 			status = ev.Status
 		}
 		out = append(out, ev)
+	}
+	job := func(j *protocol.AgentJob, at time.Time) {
+		if j != nil {
+			add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, at)
+		}
 	}
 	working := func(at time.Time) {
 		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
@@ -497,6 +520,10 @@ func CodexEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 						add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: it.ID,
 							Text: redactCut(text, claudeMessageMax)}, at)
 					}
+				case "CommandExecution":
+					job(jobs.commandEnded(it), at)
+				case "SubAgentActivity":
+					job(jobs.subagent(it), at)
 				}
 			}
 		case "response_item":
@@ -506,11 +533,16 @@ func CodexEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 					continue
 				}
 				working(at)
-				tc := codexToolCall(p.CallID, p.Name, cmpOr(p.Input, p.Arguments))
+				input := cmpOr(p.Input, p.Arguments)
+				tc := codexToolCall(p.CallID, p.Name, input)
 				tools[p.CallID] = tc
+				jobs.called(p.CallID, p.Name, input)
 				cp := *tc
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
 			case "custom_tool_call_output", "function_call_output":
+				for _, j := range jobs.returned(p.CallID, codexOutputText(p.Output)) {
+					job(j, at)
+				}
 				tc := tools[p.CallID]
 				if tc == nil {
 					continue // a "wait" poll, or a call read in an earlier pass
