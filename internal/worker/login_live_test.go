@@ -21,6 +21,7 @@ import (
 //
 // Opt-in per agent (or SYRE_LIVE_LOGIN=1 for all):
 //
+//	SYRE_LIVE_AGY=1     go test ./internal/worker -run TestLiveLoginAgy -v
 //	SYRE_LIVE_CLAUDE=1  go test ./internal/worker -run TestLiveLoginClaude -v
 //	SYRE_LIVE_CODEX=1   go test ./internal/worker -run TestLiveLoginCodex -v
 //	SYRE_LIVE_COPILOT=1 go test ./internal/worker -run TestLiveLoginCopilot -v
@@ -46,35 +47,40 @@ func throwawayLoginEnv(t *testing.T) map[string]string {
 	tmp := t.TempDir()
 	for _, sub := range []string{
 		".config", ".local/share", ".local/state", ".cache",
-		".claude", ".codex", ".copilot", ".config/gh", ".cursor", ".grok",
+		".claude", ".codex", ".copilot", ".config/gh", ".cursor", ".gemini", ".grok",
 	} {
 		if err := os.MkdirAll(filepath.Join(tmp, sub), 0o700); err != nil {
 			t.Fatalf("mkdir %s: %v", sub, err)
 		}
 	}
 	return map[string]string{
-		"HOME":                            tmp,
-		"XDG_CONFIG_HOME":                 filepath.Join(tmp, ".config"),
-		"XDG_DATA_HOME":                   filepath.Join(tmp, ".local", "share"),
-		"XDG_STATE_HOME":                  filepath.Join(tmp, ".local", "state"),
-		"XDG_CACHE_HOME":                  filepath.Join(tmp, ".cache"),
-		"CLAUDE_CONFIG_DIR":               filepath.Join(tmp, ".claude"),
-		"CLAUDE_SECURESTORAGE_CONFIG_DIR": filepath.Join(tmp, ".claude"),
-		"CODEX_HOME":                      filepath.Join(tmp, ".codex"),
-		"COPILOT_HOME":                    filepath.Join(tmp, ".copilot"),
-		"GH_CONFIG_DIR":                   filepath.Join(tmp, ".config", "gh"),
-		"CURSOR_CONFIG_DIR":               filepath.Join(tmp, ".cursor"),
-		"GROK_HOME":                       filepath.Join(tmp, ".grok"),
-		"CLAUDE_CODE_OAUTH_TOKEN":         "",
-		"ANTHROPIC_API_KEY":               "",
-		"COPILOT_GITHUB_TOKEN":            "",
-		"GH_TOKEN":                        "",
-		"GITHUB_TOKEN":                    "",
-		"CURSOR_API_KEY":                  "",
-		"OPENAI_API_KEY":                  "",
-		"XAI_API_KEY":                     "",
-		"DISPLAY":                         "",
-		"WAYLAND_DISPLAY":                 "",
+		"HOME":                             tmp,
+		"XDG_CONFIG_HOME":                  filepath.Join(tmp, ".config"),
+		"XDG_DATA_HOME":                    filepath.Join(tmp, ".local", "share"),
+		"XDG_STATE_HOME":                   filepath.Join(tmp, ".local", "state"),
+		"XDG_CACHE_HOME":                   filepath.Join(tmp, ".cache"),
+		"CLAUDE_CONFIG_DIR":                filepath.Join(tmp, ".claude"),
+		"CLAUDE_SECURESTORAGE_CONFIG_DIR":  filepath.Join(tmp, ".claude"),
+		"CODEX_HOME":                       filepath.Join(tmp, ".codex"),
+		"COPILOT_HOME":                     filepath.Join(tmp, ".copilot"),
+		"GH_CONFIG_DIR":                    filepath.Join(tmp, ".config", "gh"),
+		"CURSOR_CONFIG_DIR":                filepath.Join(tmp, ".cursor"),
+		"GROK_HOME":                        filepath.Join(tmp, ".grok"),
+		"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1",
+		"DBUS_SESSION_BUS_ADDRESS":         "",
+		"GNOME_KEYRING_CONTROL":            "",
+		"GEMINI_API_KEY":                   "",
+		"AGY_ADC_AUTH":                     "",
+		"CLAUDE_CODE_OAUTH_TOKEN":          "",
+		"ANTHROPIC_API_KEY":                "",
+		"COPILOT_GITHUB_TOKEN":             "",
+		"GH_TOKEN":                         "",
+		"GITHUB_TOKEN":                     "",
+		"CURSOR_API_KEY":                   "",
+		"OPENAI_API_KEY":                   "",
+		"XAI_API_KEY":                      "",
+		"DISPLAY":                          "",
+		"WAYLAND_DISPLAY":                  "",
 	}
 }
 
@@ -163,6 +169,15 @@ func runLiveLoginTest(t *testing.T, envVar string, want liveLoginExpect) {
 				want.agent, gotURL, gotCode, gotNeedsCode)
 		}
 	}
+}
+
+func TestLiveLoginAgy(t *testing.T) {
+	runLiveLoginTest(t, "SYRE_LIVE_AGY", liveLoginExpect{
+		agent:         "agy",
+		binary:        "agy",
+		urlPrefix:     "https://accounts.google.com/o/oauth2/auth?",
+		wantNeedsCode: true,
+	})
 }
 
 func TestLiveLoginClaude(t *testing.T) {
