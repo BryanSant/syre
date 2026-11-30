@@ -1,6 +1,10 @@
 package observe
 
-import "testing"
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
 
 func TestJobOutputOK(t *testing.T) {
 	for _, c := range []struct {
@@ -18,8 +22,10 @@ func TestJobOutputOK(t *testing.T) {
 		{"claude", `C:claude-502\proj\tasks\b1.output`, "b1", false},                     // drive-relative
 		{"nobody", "/private/var/tmp/claude-502/proj/sess/tasks/b1.output", "b1", false}, // no rule
 	} {
-		if got := JobOutputOK(c.agent, c.path, c.task); got != c.want {
-			t.Errorf("JobOutputOK(%q, %q, %q) = %v, want %v", c.agent, c.path, c.task, got, c.want)
+		// A drive-letter path is absolute only on Windows; elsewhere it is relative and refused.
+		want := c.want && (runtime.GOOS == "windows" || !strings.Contains(c.path, ":"))
+		if got := JobOutputOK(c.agent, c.path, c.task); got != want {
+			t.Errorf("JobOutputOK(%q, %q, %q) = %v, want %v", c.agent, c.path, c.task, got, want)
 		}
 	}
 }

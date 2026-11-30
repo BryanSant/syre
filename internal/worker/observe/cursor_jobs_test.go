@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -165,8 +166,10 @@ func TestCursorJobOutputRule(t *testing.T) {
 		{"relative/projects/p/terminals/1.txt", "1", false},
 		{`C:projects\p\terminals\1.txt`, "1", false},
 	} {
-		if got := JobOutputOK("cursor", tc.path, tc.task); got != tc.ok {
-			t.Errorf("%s (%s): %v, want %v", tc.path, tc.task, got, tc.ok)
+		// A drive-letter path is absolute only on Windows; elsewhere it is relative and refused.
+		want := tc.ok && (runtime.GOOS == "windows" || !strings.Contains(tc.path, ":"))
+		if got := JobOutputOK("cursor", tc.path, tc.task); got != want {
+			t.Errorf("%s (%s): %v, want %v", tc.path, tc.task, got, want)
 		}
 	}
 	if !HasJobPoller("cursor") || HasJobPoller("claude") {

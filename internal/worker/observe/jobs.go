@@ -4,6 +4,7 @@ import (
 	stdpath "path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -54,7 +55,9 @@ func cleanAgentPath(p string) string {
 
 // JobOutputOK reports whether syred may read path as the output of agent's job taskID.
 func JobOutputOK(agent, path, taskID string) bool {
-	if path == "" || taskID == "" || !isAbsAgentPath(path) {
+	// Only a path that is absolute on this host: on Linux or macOS, a "C:\..." path
+	// would be opened relative to the current directory.
+	if path == "" || taskID == "" || !(filepath.IsAbs(path) || runtime.GOOS == "windows" && isAbsAgentPath(path)) {
 		return false
 	}
 	jobOutputMu.RLock()
