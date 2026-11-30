@@ -319,7 +319,7 @@ test('observed session Adopt when idle switches to adopted chat and Release show
   });
 
   // The adopted chat shows in its session tab and in the chat pane: both offer Release.
-  const release = page.getByTestId('session-release-chat').first();
+  const release = page.getByTestId('session-release-chat').filter({ visible: true }).first();
   await expect(release).toBeVisible({ timeout: 10_000 });
 
   // Click Release -> hub pushes released status -> generic Released banner with CLI hint & Re-adopt.

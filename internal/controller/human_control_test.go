@@ -150,6 +150,10 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 	code := 0
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: t2.ID, Status: protocol.TaskStatusCompleted, ExitCode: &code})
 	waitFor(t, 3*time.Second, "completed", func() bool { return mustTask(t, th.st, t2.ID).Status == protocol.TaskStatusCompleted })
+	waitFor(t, 3*time.Second, "completion event", func() bool {
+		e := taskEvents(t, th.st, t2.ID)
+		return len(e) > 0 && e[len(e)-1].ToStatus == protocol.TaskStatusCompleted
+	})
 	evs = taskEvents(t, th.st, t2.ID)
 	if evs[0].Cause.Actor != store.ActorCommander || evs[0].Cause.ActorID != "orch-1" || evs[0].ChatID != "orch-1" {
 		t.Fatalf("commander dispatch cause: %+v", evs[0])
