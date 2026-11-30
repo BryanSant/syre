@@ -73,7 +73,7 @@ type Options struct {
 	SessionTimeout time.Duration
 	// SelectTimeout bounds screen_pattern matching when selecting among flows (default 5 s).
 	SelectTimeout time.Duration
-	// Cols and Rows set the initial PTY and VT size (default 500x40).
+	// Cols and Rows set the initial PTY and VT size (default 1000x40).
 	Cols uint16
 	Rows uint16
 	// DisableShim skips creating the on-disk BROWSER shim (for unit tests).
