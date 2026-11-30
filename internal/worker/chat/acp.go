@@ -89,17 +89,21 @@ func (e *acpEngine) start(ctx context.Context, acct Account, cwd string, l acpLa
 	c.rpc = newRPCConn(proc.Stdout, proc.Stdin, handler)
 	ictx, cancel := context.WithTimeout(ctx, acpInitTimeout)
 	defer cancel()
+	caps := map[string]any{
+		// The agent uses its own file and terminal tools.
+		"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
+		"terminal": false,
+	}
+	if e.ad.Agent == "cursor" {
+		// Sub-agents report as child sessions (subagent_spawned, then session/update
+		// frames under the child's sessionId; see onUpdate). Only cursor is known to
+		// honour it; the other agents get the handshake they were tested with.
+		caps["_meta"] = map[string]any{"subagents": true}
+	}
 	err = c.rpc.Call(ictx, "initialize", map[string]any{
-		"protocolVersion": 1,
-		"clientCapabilities": map[string]any{
-			// The agent uses its own file and terminal tools.
-			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
-			"terminal": false,
-			// Sub-agents report as child sessions (cursor: subagent_spawned, then
-			// session/update frames under the child's sessionId; see onUpdate).
-			"_meta": map[string]any{"subagents": true},
-		},
-		"clientInfo": map[string]any{"name": acpClientName, "title": "Syre", "version": "1"},
+		"protocolVersion":    1,
+		"clientCapabilities": caps,
+		"clientInfo":         map[string]any{"name": acpClientName, "title": "Syre", "version": "1"},
 	}, &c.init)
 	if err != nil {
 		return c, err
