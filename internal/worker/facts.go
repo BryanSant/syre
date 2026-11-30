@@ -86,6 +86,7 @@ var defaultToolProbes = []toolProbe{
 	{name: "codex", bin: "codex", args: []string{"--version"}},
 	{name: "grok", bin: "grok", args: []string{"--version"}},
 	{name: "copilot", bin: "copilot", args: []string{"--version"}},
+	{name: "muse", bin: "muse", args: []string{"--version"}},
 	// cursor-agent is a Node bundle: `--version` takes over a second to start.
 	{name: "cursor", bin: "cursor-agent", args: []string{"--version"}, timeout: 3 * time.Second},
 }

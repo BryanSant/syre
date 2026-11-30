@@ -156,8 +156,11 @@ type acpCatalog struct {
 // buildCatalog maps an ACP session/new result to models with efforts.
 func buildCatalog(res *acpSessionResult) acpCatalog {
 	var cat acpCatalog
-	if res == nil || res.Models == nil || len(res.Models.AvailableModels) == 0 {
+	if res == nil {
 		return cat
+	}
+	if res.Models == nil || len(res.Models.AvailableModels) == 0 {
+		return buildConfigCatalog(res)
 	}
 	effortCfg, hasEffortCfg := findConfig(res.ConfigOptions, "reasoning_effort", "thought_level")
 	cur := res.Models.CurrentModelID
@@ -275,6 +278,41 @@ func buildCatalog(res *acpSessionResult) acpCatalog {
 		if e.Model.ID == cat.CurrentModel {
 			e.Model.IsDefault = true
 		}
+	}
+	return cat
+}
+
+// buildConfigCatalog maps an agent that lists its models only as a "model" config option
+// (muse: no models member in session/new; switched with session/set_config_option) to
+// models. The effort is the "thought_level" option's current value, fixed per model: muse
+// lists just that one level.
+func buildConfigCatalog(res *acpSessionResult) acpCatalog {
+	var cat acpCatalog
+	opt, ok := findConfig(res.ConfigOptions, "model")
+	if !ok || opt.Category != "model" {
+		return cat
+	}
+	eff := ""
+	if o, ok := findConfig(res.ConfigOptions, "thought_level"); ok {
+		eff = o.current()
+	}
+	cur := opt.current()
+	for _, v := range opt.Options {
+		e := acpModelEntry{
+			Model:       protocol.AgentModel{ID: v.Value, DisplayName: cmpOrString(v.Name, v.Value), Description: v.Description},
+			Variants:    map[string]string{"": v.Value},
+			FixedEffort: true,
+		}
+		if eff != "" {
+			e.Model.Efforts = []protocol.AgentEffort{mkEffort(eff, "")}
+			e.Model.DefaultEffort = eff
+			e.Variants[eff] = v.Value
+		}
+		if v.Value == cur {
+			cat.CurrentModel, cat.CurrentEffort = v.Value, eff
+			e.Model.IsDefault = true
+		}
+		cat.Entries = append(cat.Entries, e)
 	}
 	return cat
 }

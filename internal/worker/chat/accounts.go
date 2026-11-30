@@ -84,6 +84,12 @@ var knownAgents = []agentInfo{
 			"login":       {"login", "--device-code"},
 			"device_code": {"login", "--device-code"},
 		}},
+	// muse keeps its login in one file (MUSE_AUTH_PATH, default ~/.config/muse/auth.json; the
+	// macOS Keychain on a Mac); META_API_KEY overrides it.
+	{Agent: "muse", Binary: "muse", Label: "Muse", ConfigEnv: []string{"MUSE_AUTH_PATH"},
+		TokenEnv: "META_API_KEY", ClearEnv: []string{"META_API_KEY"}, KeychainBound: true,
+		Relogin:      "muse login",
+		LoginEntries: map[string][]string{"login": {"login"}}},
 }
 
 // LoginCommandArgs returns the fixed CLI arguments for an agent's named login entry

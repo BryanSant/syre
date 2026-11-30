@@ -583,6 +583,8 @@ func (s *acpSession) applyModel(ctx context.Context) error {
 	curID := ""
 	if hasModels {
 		curID = s.sess.Models.CurrentModelID
+	} else if o, ok := findConfig(s.sess.ConfigOptions, "model"); ok {
+		curID = o.current()
 	}
 	cfgs := s.sess.ConfigOptions
 	s.mu.Unlock()
