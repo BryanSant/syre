@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -126,7 +127,7 @@ func TestMuseInteractiveAdoptsItsOwnSession(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		log := []byte(`{"payload_type":"runtime.session.metadata","payload":{"kind":"metadata","record":{"workspace_root":"` + workspace + `"}}}` + "\n")
+		log := []byte(`{"payload_type":"runtime.session.metadata","payload":{"kind":"metadata","record":{"workspace_root":` + strconv.Quote(workspace) + `}}}` + "\n")
 		p := filepath.Join(dir, "session.jsonl")
 		if err := os.WriteFile(p, append(log, museFixture(t)...), 0o600); err != nil {
 			t.Fatal(err)

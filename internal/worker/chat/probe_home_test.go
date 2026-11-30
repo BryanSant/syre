@@ -99,4 +99,12 @@ func TestRemoveProbeDirsCursorAndGrok(t *testing.T) {
 	if got := cursorProbePaths(filepath.Join(home, ".cursor"), "/Users/b/src/x"); len(got) != 0 {
 		t.Errorf("non-probe cwd paths: %v", got)
 	}
+	// Windows paths with drive colons and backslashes become a single valid folder name.
+	winCwd := `C:\Users\runner\AppData\Local\Temp\` + acpProbePrefix + "win"
+	if got := cursorProjectDir(winCwd); got != "C-Users-runner-AppData-Local-Temp-"+acpProbePrefix+"win" {
+		t.Errorf("cursorProjectDir(%q) = %q", winCwd, got)
+	}
+	if got := cursorProjectDir("/private/var/tmp/" + acpProbePrefix + "1"); got != "private-var-tmp-"+acpProbePrefix+"1" {
+		t.Errorf("cursorProjectDir(unix) = %q", got)
+	}
 }

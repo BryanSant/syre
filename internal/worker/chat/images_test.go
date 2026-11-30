@@ -109,3 +109,23 @@ func TestCodexImageViewAndMCPImage(t *testing.T) {
 		t.Fatalf("mcp result = %q, %+v", out, imgs)
 	}
 }
+
+func TestFileURIToPath(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"file:///work/repo/diagram.png", "/work/repo/diagram.png"},
+		{"file://localhost/work/repo/diagram.png", "/work/repo/diagram.png"},
+		{"file:///C:/work/repo/diagram.png", "C:/work/repo/diagram.png"},
+		{"file:///c:/Users/dev/my%20shot.png", "c:/Users/dev/my shot.png"},
+		{"file://remote-host/share/diagram.png", ""},
+		{"https://example.com/diagram.png", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := fileURIToPath(tc.in); got != tc.want {
+			t.Errorf("fileURIToPath(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
