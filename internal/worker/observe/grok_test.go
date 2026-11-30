@@ -2,6 +2,7 @@ package observe
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,6 +200,55 @@ func TestCopilotClientName(t *testing.T) {
 	} {
 		if got := copilotClientName([]byte(in)); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+// testdata/grok-jobs.jsonl is grok's task_backgrounded / task_completed notifications
+// (shapes from real sessions, ids and paths replaced): a shell that exits 3, one killed
+// explicitly (no exit code), and one backgrounded by a timeout that exits 0.
+func TestGrokEventsJobs(t *testing.T) {
+	raw, err := os.ReadFile("testdata/grok-jobs.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ev := range GrokEvents("s1", raw) {
+		if ev.Kind != protocol.EventJob {
+			t.Fatalf("unexpected %s event", ev.Kind)
+		}
+		j := ev.Job
+		s := j.ToolCallID + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+		if j.ExitCode != nil {
+			s += fmt.Sprintf(" exit=%d", *j.ExitCode)
+		}
+		if j.Command != "" {
+			s += fmt.Sprintf(" %q %q bg=%v out=%s", j.Title, j.Command, j.Background, filepath.Base(j.OutputFile))
+		}
+		got = append(got, s)
+	}
+	const t1, t2 = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	want := []string{
+		`call-aaa-1/` + t1 + ` shell running "Wait then fail" "sleep 30; exit 3" bg=true out=call-aaa-1.log`,
+		`call-bbb-2/` + t2 + ` shell running "Long sleep" "sleep 600" bg=true out=call-bbb-2.log`,
+		`call-ccc-3/call-ccc-3 shell running "Run tests" "go test ./..." bg=true out=call-ccc-3.log`,
+		`/` + t1 + `  failed exit=3`,
+		`/` + t2 + `  killed`,
+		`/call-ccc-3  done exit=0`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("job events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestGrokJobOutputRule(t *testing.T) {
+	const ok = "/home/u/.grok/sessions/%2Fwork%2Fproj/s1/terminal/call-aaa-1.log"
+	if !JobOutputOK("grok", ok, "11111111-1111-4111-8111-111111111111") {
+		t.Fatal("grok terminal log refused")
+	}
+	for _, bad := range []string{"/etc/passwd", "/home/u/.grok/auth.json", "/home/u/.grok/sessions/g/s1/updates.jsonl", "/home/u/.grok/sessions/g/terminal/x.log"} {
+		if JobOutputOK("grok", bad, "11111111-1111-4111-8111-111111111111") {
+			t.Fatalf("%s accepted", bad)
 		}
 	}
 }

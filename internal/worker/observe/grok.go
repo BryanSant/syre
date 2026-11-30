@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,16 @@ type grokReplay struct {
 }
 
 const grokListEvery = 15 * time.Second
+
+func init() {
+	RegisterJobOutput("grok", func(path, _ string) bool { return grokTerminalFile.MatchString(path) })
+}
+
+// grokTerminalFile is a background shell's output file:
+// <home>/sessions/<url-encoded cwd>/<session id>/terminal/<tool call id>.log. It is named
+// after the shell's tool call, not its task id (which a job carries), so the rule takes
+// any file of that shape.
+var grokTerminalFile = regexp.MustCompile(`/sessions/[^/]+/[^/]+/terminal/[^/]+\.log$`)
 
 // Agent implements Source.
 func (g *GrokSource) Agent() string { return "grok" }
@@ -335,7 +346,9 @@ func GrokEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 //   - a prompt, the agent's messages, tool calls and plans (ACP updates, through the
 //     replay), with status working while they come;
 //   - turn_completed: what is pending, turn_end with its stop reason, usage, status idle;
-//   - a session_end hook: status done.
+//   - a session_end hook: status done;
+//   - task_backgrounded / task_completed: a background shell's start and end, as job
+//     events (SYR-KN6ZV).
 //
 // Thought chunks, hooks, retries and memory records produce nothing else.
 func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.AgentChatEvent {
@@ -374,6 +387,12 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 		case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan":
 			add(at, status(protocol.ChatStatusWorking))
 			add(at, evs...)
+			continue
+		}
+		if kind == "task_backgrounded" || kind == "task_completed" {
+			if j := chat.GrokTaskJob(r.Params.Update); j != nil {
+				add(at, protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+			}
 			continue
 		}
 		var u grokUpdate
