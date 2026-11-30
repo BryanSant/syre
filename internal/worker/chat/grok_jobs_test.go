@@ -56,3 +56,21 @@ func TestGrokACPJobsIgnored(t *testing.T) {
 		t.Fatalf("events: %+v", *got)
 	}
 }
+
+// subagent_spawned / subagent_finished become a sub-agent job and its end.
+func TestGrokACPSubagents(t *testing.T) {
+	s, got := grokJobSession("s1")
+	s.handle("_x.ai/session/update", nil, []byte(`{"sessionId":"s1","update":{"sessionUpdate":"subagent_spawned","subagent_id":"a1","subagent_type":"explore","description":"Look around"}}`))
+	s.handle("_x.ai/session/update", nil, []byte(`{"sessionId":"s1","update":{"sessionUpdate":"subagent_finished","subagent_id":"a1","output":"ok"}}`))
+	s.handle("_x.ai/session/update", nil, []byte(`{"sessionId":"s1","update":{"sessionUpdate":"subagent_spawned","description":"no id"}}`))
+	g := *got
+	if len(g) != 2 {
+		t.Fatalf("events: %+v", g)
+	}
+	if j := g[0].Job; j.TaskID != "a1" || j.Kind != protocol.JobAgent || j.Status != protocol.JobRunning || j.Title != "Look around" || j.AgentType != "explore" {
+		t.Fatalf("start: %+v", j)
+	}
+	if j := g[1].Job; j.TaskID != "a1" || j.Status != protocol.JobDone {
+		t.Fatalf("end: %+v", j)
+	}
+}

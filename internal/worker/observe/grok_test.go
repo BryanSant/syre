@@ -252,3 +252,30 @@ func TestGrokJobOutputRule(t *testing.T) {
 		}
 	}
 }
+
+// testdata/grok-subagents.jsonl is grok's subagent_spawned / subagent_finished
+// notifications (shapes from the grok binary, ids replaced): two sub-agents, one ending
+// well and one with an error.
+func TestGrokEventsSubagents(t *testing.T) {
+	raw, err := os.ReadFile("testdata/grok-subagents.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ev := range GrokEvents("s1", raw) {
+		if ev.Kind != protocol.EventJob {
+			t.Fatalf("unexpected %s event", ev.Kind)
+		}
+		j := ev.Job
+		got = append(got, fmt.Sprintf("%s %s %s %q %s bg=%v", j.TaskID, j.Kind, j.Status, j.Title, j.AgentType, j.Background))
+	}
+	want := []string{
+		`sub-aaa-1 agent running "Survey the repo layout" general-purpose bg=true`,
+		`sub-bbb-2 agent running "Find the flaky test" explore bg=true`,
+		`sub-aaa-1  done ""  bg=false`,
+		`sub-bbb-2  failed ""  bg=false`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("job events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

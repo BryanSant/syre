@@ -348,7 +348,8 @@ func GrokEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 //   - turn_completed: what is pending, turn_end with its stop reason, usage, status idle;
 //   - a session_end hook: status done;
 //   - task_backgrounded / task_completed: a background shell's start and end, as job
-//     events (SYR-KN6ZV).
+//     events (SYR-KN6ZV); subagent_spawned / subagent_finished likewise for a sub-agent
+//     (SYR-F1E85).
 //
 // Thought chunks, hooks, retries and memory records produce nothing else.
 func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.AgentChatEvent {
@@ -389,7 +390,7 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 			add(at, evs...)
 			continue
 		}
-		if kind == "task_backgrounded" || kind == "task_completed" {
+		if kind == "task_backgrounded" || kind == "task_completed" || kind == "subagent_spawned" || kind == "subagent_finished" {
 			if j := chat.GrokTaskJob(r.Params.Update); j != nil {
 				add(at, protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
 			}
