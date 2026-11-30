@@ -503,12 +503,12 @@ var museAdapter = &acpAdapter{
 	// --trust-workspace is required for muse acp to start session/new mcpServers (such as
 	// Syre's ask_user and commander tools) in workspaces the user has not previously trusted
 	// in the TUI; sandbox and approval rules stay on and trust is not persisted.
-	argv:            func(acpLaunch) []string { return []string{"acp", "--trust-workspace"} },
-	relogin:         func(bin string, _ *acpInitResult) string { return bin + " login" },
-	ReloginNote:     "Muse signs in with a code approved in the browser; META_API_KEY overrides the login.",
-	ReloginEnvKeys:  []string{"MUSE_AUTH_PATH"},
-	usage:           museUsage,
-	statusCheck:     museStatus,
+	argv:           func(acpLaunch) []string { return []string{"acp", "--trust-workspace"} },
+	relogin:        func(bin string, _ *acpInitResult) string { return bin + " login" },
+	ReloginNote:    "Muse signs in with a code approved in the browser; META_API_KEY overrides the login.",
+	ReloginEnvKeys: []string{"MUSE_AUTH_PATH"},
+	usage:          museUsage,
+	statusCheck:    museStatus,
 	sessionPaths: func(home string, env map[string]string, id, _ string) []string {
 		root := filepath.Join(home, ".local", "share", "muse")
 		if x := env["XDG_DATA_HOME"]; x != "" {

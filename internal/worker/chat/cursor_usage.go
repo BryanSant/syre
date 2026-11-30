@@ -1,12 +1,10 @@
 package chat
 
 // Cursor plan usage from api2.cursor.sh's DashboardService (SYR-3SR3E), else cursor.com's
-// dashboard API (SYR-621BR), with the login cursor-agent itself uses. The token is read per account: the file store
-// ($HOME/.cursor/auth.json, AGENT_CLI_CREDENTIAL_STORE=file), or the Linux keyring
-// (secret-tool), or on macOS the Keychain item cursor-agent writes. That item trusts
-// /usr/bin/security (checked 2026-11-28, like Claude Code's item, which the Claude probe
-// reads the same way), so the read needs no dialog. It is per macOS user, so only the
-// default account uses it.
+// dashboard API (SYR-621BR), with the login cursor-agent itself uses. The token is read per
+// account from the file store (AGENT_CLI_CREDENTIAL_STORE=file, which syred sets on macOS:
+// cursor_store.go), else the Linux keyring (secret-tool). Syre never reads the macOS
+// Keychain for it: each read could raise a dialog.
 
 import (
 	"context"
@@ -33,13 +31,20 @@ var cursorBase = "https://cursor.com"
 
 // cursorToken finds the account's access token; note explains when there is none.
 var cursorToken = func(ctx context.Context, acct Account) (token, note string) {
-	dir := accountDir(acct, "CURSOR_CONFIG_DIR", ".cursor")
-	if raw, err := os.ReadFile(filepath.Join(dir, "auth.json")); err == nil {
-		var f struct {
-			AccessToken string `json:"accessToken"`
-		}
-		if unmarshal(raw, &f) == nil && f.AccessToken != "" {
-			return f.AccessToken, ""
+	paths := []string{filepath.Join(accountDir(acct, "CURSOR_CONFIG_DIR", ".cursor"), "auth.json")}
+	if cursorDefaultLogin(acct) || strings.TrimSpace(acct.Env["HOME"]) != "" {
+		// The file store's own place, under HOME: the default login's, or an account's
+		// own HOME's. A second account on the default HOME never reads the first's.
+		paths = append(paths, cursorAuthFile(acct, runtime.GOOS))
+	}
+	for _, path := range paths {
+		if raw, err := os.ReadFile(path); err == nil {
+			var f struct {
+				AccessToken string `json:"accessToken"`
+			}
+			if unmarshal(raw, &f) == nil && f.AccessToken != "" {
+				return f.AccessToken, ""
+			}
 		}
 	}
 	// The keyrings below hold one login per OS user, not per account: use them only for
@@ -61,11 +66,7 @@ var cursorToken = func(ctx context.Context, acct Account) (token, note string) {
 		}
 		return "", "Cursor's sign-in isn't readable here (keyring locked?)"
 	case "darwin":
-		out, code, err := RunQuick(ctx, "security", []string{"find-generic-password", "-s", "cursor-access-token", "-a", "cursor-user", "-w"}, acct.Env, 10*time.Second)
-		if err == nil && code == 0 && strings.TrimSpace(out) != "" {
-			return strings.TrimSpace(out), ""
-		}
-		return "", "Cursor's sign-in isn't readable from the macOS Keychain: run cursor-agent login"
+		return "", "Not signed in to Cursor for Syre: sign in from Syre (Syre keeps Cursor's login in ~/.cursor/auth.json, not the Keychain)"
 	}
 	return "", "Cursor's sign-in isn't readable here"
 }
@@ -73,7 +74,7 @@ var cursorToken = func(ctx context.Context, acct Account) (token, note string) {
 // cursorDefaultLogin reports whether the account uses cursor-agent's default login: no
 // dir or HOME of its own and not the file store. Only that login lives in the OS keyring.
 func cursorDefaultLogin(acct Account) bool {
-	if strings.EqualFold(strings.TrimSpace(acct.Env["AGENT_CLI_CREDENTIAL_STORE"]), "file") {
+	if strings.EqualFold(strings.TrimSpace(acct.Env[cursorStoreEnv]), "file") {
 		return false
 	}
 	home, _ := os.UserHomeDir()

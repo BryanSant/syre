@@ -25,6 +25,7 @@ import (
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker"
+	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
 	"github.com/spf13/cobra"
@@ -260,6 +261,8 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error
 		logOut = f
 	}
 	logger := logx.New(logOut, slog.LevelInfo)
+	// cursor-agent keeps its login in a file, not the macOS Keychain: no dialogs.
+	chat.UseCursorFileCredentials()
 	if cfg.ControllerURL != "" && cfg.Credential == "" {
 		cfg.Credential, _ = worker.LoadCredential("", worker.WorkerIDFor(cfg))
 		if cfg.Credential == "" {

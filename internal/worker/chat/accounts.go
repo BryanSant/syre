@@ -398,6 +398,12 @@ func accountNote(e AccountEntry) string {
 	if e.tokenFile != "" || (info.TokenEnv != "" && e.Env[info.TokenEnv] != "") {
 		return ""
 	}
+	if e.Agent == "cursor" && cursorFileStore(e.Env) {
+		if strings.TrimSpace(e.Env["HOME"]) != "" {
+			return ""
+		}
+		return "On macOS Cursor keeps its login in $HOME/.cursor/auth.json, so this account uses the same sign-in as the default one unless it sets its own HOME" + tokenHint(info)
+	}
 	return info.Label + " keeps its login in the macOS Keychain, so per-directory accounts are not supported on macOS: this account uses the same sign-in as the default one" +
 		tokenHint(info)
 }

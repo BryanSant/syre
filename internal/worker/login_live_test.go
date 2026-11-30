@@ -65,6 +65,7 @@ func throwawayLoginEnv(t *testing.T) map[string]string {
 		"COPILOT_HOME":                     filepath.Join(tmp, ".copilot"),
 		"GH_CONFIG_DIR":                    filepath.Join(tmp, ".config", "gh"),
 		"CURSOR_CONFIG_DIR":                filepath.Join(tmp, ".cursor"),
+		"AGENT_CLI_CREDENTIAL_STORE":       "file", // as syred sets on macOS (no Keychain)
 		"GROK_HOME":                        filepath.Join(tmp, ".grok"),
 		"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1",
 		"DBUS_SESSION_BUS_ADDRESS":         "",

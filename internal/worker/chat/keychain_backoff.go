@@ -40,6 +40,9 @@ func keychainLogin(agent string, env map[string]string, hasTokenFile bool) bool 
 	if !ok || !info.KeychainBound || hasTokenFile {
 		return false
 	}
+	if agent == "cursor" && cursorFileStore(env) {
+		return false // its login is a file (cursor_store.go)
+	}
 	return info.TokenEnv == "" || env[info.TokenEnv] == ""
 }
 
