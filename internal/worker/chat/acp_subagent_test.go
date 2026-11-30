@@ -59,6 +59,9 @@ func TestACPCursorSubagentRoutedBySession(t *testing.T) {
 			if ev.ToolCall.ID == task && ev.ToolCall.Name != "task" {
 				t.Errorf("parent tool call name = %q, want %q", ev.ToolCall.Name, "task")
 			}
+			if ev.ToolCall.Status == "completed" && strings.HasPrefix(ev.ToolCall.Output, "{") {
+				t.Errorf("completed tool call %q leaked JSON rawOutput: %q", ev.ToolCall.ID, ev.ToolCall.Output)
+			}
 		case protocol.EventSubagent:
 			subs = append(subs, *ev.Subagent)
 		case protocol.EventStatus:

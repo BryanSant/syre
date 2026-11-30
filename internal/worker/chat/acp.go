@@ -916,11 +916,27 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 		tc.Input = TruncateJSON(raw, acpToolTextMax)
 		SetFullInput(tc, raw, acpToolTextMax, Redact)
 	}
-	out := toolContentText(u.Content)
+	content := extractToolContent(u.Content)
+	if len(content.diffs) > 0 && !hasEditInput(tc.Input) {
+		joined := strings.Join(content.diffs, "\n")
+		tc.Input = truncate(joined, acpToolTextMax)
+		SetFullInput(tc, joined, acpToolTextMax, Redact)
+	}
+	out := content.text
 	if out != "" {
 		tc.Output = truncate(out, acpToolTextMax)
 	} else if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
-		tc.Output = TruncateJSON(rawOutputText(u.RawOutput), acpToolTextMax)
+		text, kind := unwrapRawOutput(u.RawOutput)
+		switch kind {
+		case rawOutText:
+			tc.Output = truncate(text, acpToolTextMax)
+		case rawOutEmpty:
+			tc.Output = ""
+		case rawOutMetaOnly:
+			// Metadata-only envelope (e.g. {durationMs,isBackground}): keep any prior output.
+		default:
+			tc.Output = TruncateJSON(compactJSON(u.RawOutput), acpToolTextMax)
+		}
 	}
 	if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
 		if code, ok := rawOutputExitCode(u.RawOutput); ok {
@@ -934,6 +950,11 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 	}
 	if tc.ExitCode != nil && *tc.ExitCode != 0 && tc.Status == "completed" {
 		tc.Status = "failed"
+	}
+	for _, p := range content.diffPaths {
+		if !contains(tc.Paths, p) {
+			tc.Paths = append(tc.Paths, p)
+		}
 	}
 	for _, l := range u.Locations {
 		if l.Path != "" && !contains(tc.Paths, l.Path) {
@@ -998,18 +1019,6 @@ func compactJSON(raw jsontext.Value) string {
 		return string(v)
 	}
 	return string(raw)
-}
-
-func rawOutputText(raw jsontext.Value) string {
-	var o map[string]any
-	if unmarshal(raw, &o) == nil {
-		for _, k := range []string{"output", "stdout", "content", "text", "result"} {
-			if v, ok := o[k].(string); ok && v != "" {
-				return v
-			}
-		}
-	}
-	return compactJSON(raw)
 }
 
 // rawOutputExitCode reads a command's exit code from an ACP rawOutput object:
@@ -1096,42 +1105,6 @@ func blockText(raw jsontext.Value) string {
 		return b.Text
 	}
 	return ""
-}
-
-// toolContentText renders ToolCallContent[] (content blocks, diffs, terminals) as text.
-func toolContentText(raw jsontext.Value) string {
-	if len(raw) == 0 || raw[0] != '[' {
-		return ""
-	}
-	var items []acpContentBlock
-	if unmarshal(raw, &items) != nil {
-		return ""
-	}
-	var parts []string
-	for _, it := range items {
-		switch it.Type {
-		case "content":
-			if it.Content != nil && it.Content.Text != "" {
-				parts = append(parts, it.Content.Text)
-			} else if it.Content != nil && it.Content.URI != "" {
-				parts = append(parts, it.Content.URI)
-			}
-		case "diff":
-			parts = append(parts, diffSummary(it))
-		case "terminal":
-			parts = append(parts, "[terminal output]")
-		case "text":
-			parts = append(parts, it.Text)
-		}
-	}
-	return strings.Join(parts, "\n")
-}
-
-func diffSummary(d acpContentBlock) string {
-	if d.OldText == nil || *d.OldText == "" {
-		return fmt.Sprintf("created %s (%d lines)", d.Path, strings.Count(d.NewText, "\n")+1)
-	}
-	return fmt.Sprintf("edited %s (-%d +%d lines)", d.Path, strings.Count(*d.OldText, "\n")+1, strings.Count(d.NewText, "\n")+1)
 }
 
 func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {

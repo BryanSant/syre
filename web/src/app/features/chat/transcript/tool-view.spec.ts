@@ -186,6 +186,7 @@ describe('toolView: shell', () => {
     ).toEqual({ output: 'go build -o bin/syred ./cmd/syred', exitCode: 0, known: true });
     expect(shellResult('{"output":"a.txt\\nb.txt\\n","metadata":{"exit_code":0,"duration_seconds":0.1}}')).toMatchObject({ output: 'a.txt\nb.txt', exitCode: 0 });
     expect(shellResult('{"exitCode":2,"stdout":"out","stderr":"err"}')).toMatchObject({ output: 'out\nerr', exitCode: 2 });
+    expect(shellResult('{"type":"Bash","output":[104,105,10],"exit_code":0}')).toEqual({ output: 'hi', exitCode: 0, known: true });
   });
 
   it("Claude's <tool_use_error> shows as its message", () => {
@@ -307,6 +308,28 @@ describe('toolView: edits', () => {
     expect(codexPatch('*** Begin Patch\n*** Delete File: gone.txt\n*** End Patch')).toEqual([
       { path: 'gone.txt', lines: [], added: 0, removed: 0, created: false },
     ]);
+  });
+
+  it('Grok and ACP edits with unified diff output render the diff without duplicating it in output (SYR-CG12A)', () => {
+    const grok = toolView({
+      id: 'g1',
+      name: 'SearchReplace',
+      kind: 'edit',
+      input: '{"variant":"SearchReplace","file_path":"/work/calc.go","old_string":"return a - b","new_string":"return a + b"}',
+      output: '--- /work/calc.go\n+++ /work/calc.go\n@@ -1,1 +1,1 @@\n-return a - b\n+return a + b',
+      paths: ['/work/calc.go'],
+    });
+    expect(grok).toMatchObject({ shape: 'edit', output: '', files: [{ path: '/work/calc.go', added: 1, removed: 1 }] });
+
+    const acpOnlyOutput = toolView({
+      id: 'g2',
+      name: 'edit',
+      kind: 'edit',
+      input: '{"file_path":"/work/calc.go"}',
+      output: '--- /work/calc.go\n+++ /work/calc.go\n@@ -1,1 +1,1 @@\n-return a - b\n+return a + b',
+      paths: ['/work/calc.go'],
+    });
+    expect(acpOnlyOutput).toMatchObject({ shape: 'edit', output: '', files: [{ path: '/work/calc.go', added: 1, removed: 1 }] });
   });
 });
 

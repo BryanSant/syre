@@ -284,14 +284,18 @@ func (u *acpUpdate) subagentToolCallID() string {
 // acpContentBlock is one ContentBlock (text, image, resource, resource_link) or one
 // ToolCallContent (content, diff, terminal).
 type acpContentBlock struct {
-	Type    string           `json:"type"`
-	Text    string           `json:"text"`
-	Content *acpContentBlock `json:"content"` // ToolCallContent{type:"content"}
-	Path    string           `json:"path"`    // diff
-	OldText *string          `json:"oldText"`
-	NewText string           `json:"newText"`
-	URI     string           `json:"uri"`
-	Name    string           `json:"name"`
+	Type       string           `json:"type"`
+	Text       string           `json:"text"`
+	Content    *acpContentBlock `json:"content"` // ToolCallContent{type:"content"}
+	Path       string           `json:"path"`    // diff
+	OldText    *string          `json:"oldText"`
+	NewText    string           `json:"newText"`
+	TerminalID string           `json:"terminalId"` // terminal
+	Output     string           `json:"output"`     // terminal (inline output, if present)
+	Stdout     string           `json:"stdout"`     // terminal (inline stdout, if present)
+	Stderr     string           `json:"stderr"`     // terminal (inline stderr, if present)
+	URI        string           `json:"uri"`
+	Name       string           `json:"name"`
 }
 
 type acpPermissionParams struct {

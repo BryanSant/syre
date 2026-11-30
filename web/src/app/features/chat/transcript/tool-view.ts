@@ -49,7 +49,7 @@ export function toolView(call: AgentToolCall): ToolView {
     }
   }
   if (isEdit(name, kind)) {
-    const files = editFiles(name, input, call.input ?? '', call.paths ?? []);
+    const files = editFiles(name, input, call.input ?? '', call.paths ?? [], output);
     if (files.length) return { shape: 'edit', files, output: editOutput(output) };
   }
   if (kind === 'read' || /^(read|read_file|view|view_file|cat)$/.test(name)) {
@@ -240,10 +240,16 @@ export function shellResult(raw: string): { output: string; exitCode: number | n
       const ec = j['exit_code'] ?? j['exitCode'] ?? meta['exit_code'];
       if ('output' in j || 'stdout' in j || ec !== undefined) {
         if (typeof ec === 'number') exitCode = ec;
-        out =
-          typeof j['output'] === 'string'
-            ? j['output']
-            : [j['stdout'], j['stderr']].filter((x): x is string => typeof x === 'string' && x !== '').join('\n');
+        if (typeof j['output'] === 'string') {
+          out = j['output'];
+        } else if (Array.isArray(j['output']) && j['output'].every((b) => typeof b === 'number' && b >= 0 && b <= 255)) {
+          out = new TextDecoder().decode(Uint8Array.from(j['output'] as number[]));
+        } else {
+          out = [j['stdout'], j['stderr']].filter((x): x is string => typeof x === 'string' && x !== '').join('\n');
+          if (!out && typeof j['output_for_prompt'] === 'string') {
+            out = (j['output_for_prompt'] as string).replace(/^exit: -?\d+\r?\n?/, '');
+          }
+        }
         known = true;
       }
     } catch {
@@ -308,11 +314,11 @@ export function shortCommand(command: string): string {
 function isEdit(name: string, kind: string): boolean {
   return (
     kind === 'edit' ||
-    /^(edit|multiedit|write|create|str_replace|str_replace_editor|strreplace|search_replace|apply_patch|applypatch|patch|edit_file|write_file|replace_file_content|multi_replace_file_content|notebookedit|write_to_file)$/.test(name)
+    /^(edit|multiedit|write|create|str_replace|str_replace_editor|strreplace|search_replace|searchreplace|apply_patch|applypatch|patch|edit_file|write_file|replace_file_content|multi_replace_file_content|notebookedit|write_to_file)$/.test(name)
   );
 }
 
-function editFiles(name: string, input: Obj | null, raw: string, paths: string[]): FileDiff[] {
+function editFiles(name: string, input: Obj | null, raw: string, paths: string[], output = ''): FileDiff[] {
   if (!input && raw.trim().startsWith('"')) {
     try {
       raw = JSON.parse(raw.trim()) as string;
@@ -323,11 +329,13 @@ function editFiles(name: string, input: Obj | null, raw: string, paths: string[]
   if (!input) {
     if (raw.includes('*** Begin Patch') || /^\*\*\* (Update|Add|Delete) File: /m.test(raw)) return codexPatch(raw);
     if (/^(---|\+\+\+|@@) /m.test(raw)) return unifiedDiff(raw, paths);
+    if (/^(---|\+\+\+|@@) /m.test(output)) return unifiedDiff(output, paths);
     return [];
   }
   const path = str(input, 'file_path', 'path', 'target_file', 'TargetFile', 'Path', 'AbsolutePath', 'notebook_path') || paths[0] || '';
   const patch = str(input, 'patch', 'input', 'diff');
   if (patch && /^\*\*\* Begin Patch/m.test(patch)) return codexPatch(patch);
+  if (patch && /^(---|\+\+\+|@@) /m.test(patch)) return unifiedDiff(patch, paths);
   const edits = input['edits'] ?? input['ReplacementChunks'] ?? input['replacements'];
   if (Array.isArray(edits) && edits.length) {
     const lines: DiffLine[] = [];
@@ -343,6 +351,7 @@ function editFiles(name: string, input: Obj | null, raw: string, paths: string[]
   if (oldText || newText) return [summarise(path, lineDiff(oldText, newText))];
   const content = str(input, 'content', 'Content', 'file_text', 'CodeContent', 'code_edit', 'contents', 'new_source');
   if (content) return [{ ...summarise(path, splitLines(content).map((text) => ({ op: '+' as const, text }))), created: /write|create/.test(name) }];
+  if (/^(---|\+\+\+|@@) /m.test(output)) return unifiedDiff(output, paths);
   return [];
 }
 
@@ -463,6 +472,7 @@ function trimContext(lines: DiffLine[], ctx: number): DiffLine[] {
 /** Claude's "The file … has been updated. Here's the result of running `cat -n`…" adds nothing to a diff. */
 function editOutput(out: string): string {
   const t = out.trim();
+  if (/^(---|\+\+\+|@@) /m.test(t)) return '';
   if (
     /^(The file .* has been (updated|created)|File created successfully|Success\. Updated the following files|edited |created |Added \d+ file\(s\)|Made \d+ replacements? in|Created file\.|Applied \d+ edits? to)/i.test(t)
   )
