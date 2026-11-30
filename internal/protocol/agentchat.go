@@ -396,7 +396,9 @@ type AgentTokenUsage struct {
 // AgentRateLimit is one subscription window as reported by the CLI or a usage probe.
 // AgentCredits is a prepaid credit balance on top of the usage windows.
 type AgentCredits struct {
-	Balance   string `json:"balance,omitempty"`
+	Balance string `json:"balance,omitempty"`
+	// Currency is "USD" when Balance is dollars ("12.34", xAI prepaid); empty for credits.
+	Currency  string `json:"currency,omitempty"`
 	Unlimited bool   `json:"unlimited,omitzero"`
 }
 

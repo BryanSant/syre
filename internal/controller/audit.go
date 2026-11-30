@@ -35,6 +35,9 @@ const (
 	AuditForgeTokenSet    = "forge.token.set"
 	AuditForgeTokenDelete = "forge.token.delete"
 	AuditForgeDeviceAuth  = "forge.device.auth"
+	// xAI management keys for Grok balances (SYR-WKC7A).
+	AuditXAIKeySet    = "agent.xai_key.set"
+	AuditXAIKeyDelete = "agent.xai_key.delete"
 	// Review & delivery (SYR-H50YW).
 	AuditTaskReview  = "task.review"
 	AuditTaskDeliver = "task.deliver"

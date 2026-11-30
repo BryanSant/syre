@@ -26,6 +26,8 @@ describe('footer usage', () => {
             setUnauthorizedHandler: vi.fn(),
             listAgentAccounts: vi.fn(),
             refreshAgentAccounts: vi.fn(),
+            putXaiManagementKey: vi.fn(async () => ({})),
+            deleteXaiManagementKey: vi.fn(async () => ({})),
             // Cursor ran most through Syre lately, then Claude (SYR-EJN4F).
             getAgentUse: vi.fn(async () => ({ days: 14, since: '', counts: { cursor: 9, claude: 5 } })),
           },
@@ -238,6 +240,44 @@ describe('footer usage', () => {
     expect(el.querySelector('[data-account-row="claude"] [data-testid="usage-refresh-usage"]')).toBeNull();
     (row.querySelector('[data-testid="usage-refresh-usage"]') as HTMLButtonElement).click();
     expect(refresh).toHaveBeenLastCalledWith({ worker_id: FIXTURE_WORKER_ID, account_id: 'claude2', usage: 'now' });
+  });
+
+  it('shows a Grok prepaid dollar balance and sets or removes the xAI management key (SYR-WKC7A)', async () => {
+    type A = FooterAccountRow['account'];
+    const grok = { id: 'grok', agent: 'grok', label: 'Grok', credits: { balance: '12.34', currency: 'USD' }, spend: { today_usd: 1, month_usd: 9 } } as A;
+    expect(accountValue(grok)).toBe('$12.34 left');
+    const store = TestBed.inject(AgentAccountsStore);
+    const bare = { ...grok, credits: undefined, spend: undefined, auth: { state: 'ok' }, chat_supported: true, checked_at: '' } as unknown as A;
+    store.applyWorkerAccounts(FIXTURE_WORKER_ID, [bare]);
+    const api = TestBed.inject(ApiClientService);
+    const fixture = TestBed.createComponent(FooterUsageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-testid="footer-usage"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    // No key set: no balance and no error.
+    expect(el.querySelector('[data-testid="usage-credits"]')).toBeNull();
+    expect(el.querySelector('[data-testid="usage-balance-note"]')).toBeNull();
+    (el.querySelector('[data-testid="xai-key-add"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const set = (id: string, v: string) => {
+      const i = el.querySelector(`[data-testid="${id}"]`) as HTMLInputElement;
+      i.value = v;
+      i.dispatchEvent(new Event('input'));
+    };
+    set('xai-team-id', 'team-1');
+    set('xai-key-input', 'secret-key');
+    fixture.detectChanges();
+    (el.querySelector('[data-testid="xai-key-save"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(api.putXaiManagementKey).toHaveBeenCalledWith(FIXTURE_WORKER_ID, 'grok', 'team-1', 'secret-key');
+    // The hub's next report carries the balance and that a key is set.
+    store.applyWorkerAccounts(FIXTURE_WORKER_ID, [{ ...bare, xai_management_key: true, credits: { balance: '12.34', currency: 'USD' } }]);
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="usage-credits"]')?.textContent).toContain('Prepaid balance: $12.34');
+    (el.querySelector('[data-testid="xai-key-remove"]') as HTMLButtonElement).click();
+    expect(api.deleteXaiManagementKey).toHaveBeenCalledWith(FIXTURE_WORKER_ID, 'grok');
   });
 
   it('opens the sign-in flow from the alert', async () => {

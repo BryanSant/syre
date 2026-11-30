@@ -229,7 +229,11 @@ export interface AgentAccount {
   checked_at: string;
   chat_supported: boolean;
   /** The plan's prepaid credit balance, when it has one (codex). */
-  credits?: { balance?: string; unlimited?: boolean };
+  credits?: { balance?: string; unlimited?: boolean; currency?: string };
+  /** A management key is stored on the hub for this Grok account (never the key; SYR-WKC7A). */
+  xai_management_key?: boolean;
+  /** Why the xAI prepaid balance is missing, when a management key is set. */
+  balance_note?: string;
   /** An API-key account's cost so far (no subscription windows; SYR-BA6HV). */
   spend?: { today_usd: number; month_usd: number; as_of?: string };
 }

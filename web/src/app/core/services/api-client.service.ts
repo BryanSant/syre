@@ -904,6 +904,19 @@ export class ApiClientService {
     });
   }
 
+  /** Stores a Grok account's xAI management key on the hub (write-only; SYR-WKC7A). */
+  putXaiManagementKey(workerId: string, accountId: string, teamId: string, managementKey: string): Promise<unknown> {
+    return this.request('/api/agents/accounts/xai-management-key', {
+      method: 'PUT',
+      body: JSON.stringify({ worker_id: workerId, account_id: accountId, team_id: teamId, management_key: managementKey }),
+    });
+  }
+
+  deleteXaiManagementKey(workerId: string, accountId: string): Promise<unknown> {
+    const q = `worker_id=${encodeURIComponent(workerId)}&account_id=${encodeURIComponent(accountId)}`;
+    return this.request(`/api/agents/accounts/xai-management-key?${q}`, { method: 'DELETE' });
+  }
+
   async uploadAttachment(
     file: File,
     opts?: { workerId?: string; sessionId?: string }

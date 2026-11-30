@@ -113,6 +113,7 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	})
 	hub := NewHub(st, logger)
 	hub.publicURL = strings.TrimSpace(cfg.PublicURL)
+	hub.SetSecretBox(box)
 	svc := NewFleetService(st, hub)
 	orch := commander.NewService(cfg.Commander, st, svc)
 	orch.SetMaxTokens(cfg.Commander.MaxTokens)
@@ -400,6 +401,8 @@ func (s *Server) registerRoutes() {
 	s.registerSessionSaveRoutes()
 	s.mux.Handle("GET /api/agents/accounts", s.requireBrowserAuth(s.handleListAgentAccounts))
 	s.mux.Handle("POST /api/agents/accounts/refresh", s.requireBrowserAuth(s.handleRefreshAgentAccounts))
+	s.mux.Handle("PUT /api/agents/accounts/xai-management-key", s.requireBrowserAuth(s.handlePutXAIManagementKey))
+	s.mux.Handle("DELETE /api/agents/accounts/xai-management-key", s.requireBrowserAuth(s.handleDeleteXAIManagementKey))
 	s.mux.Handle("POST /api/attachments", s.requireBrowserAuth(s.handleUploadAttachment))
 
 	// WebSocket endpoints

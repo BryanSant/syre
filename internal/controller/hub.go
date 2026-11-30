@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/coder/websocket"
 )
@@ -121,6 +122,12 @@ type Hub struct {
 	people peopleNames
 	// spend caches API-key accounts' cost (account_spend.go).
 	spend spendCache
+	// xai holds Grok accounts' prepaid balances and secretBox seals their management keys
+	// (xai_balance.go); xaiBase and xaiHTTP are test seams.
+	xai       xaiBalances
+	secretBox *secrets.Box
+	xaiBase   string
+	xaiHTTP   *http.Client
 	// estimates caches running sessions' work keys and expected peaks (capacity.go).
 	estimates estimateCache
 	// trackers syncs external trackers into the work model (tracker_api.go).

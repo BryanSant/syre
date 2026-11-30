@@ -153,6 +153,10 @@ type AgentAccountView struct {
 	ExhaustedUntil  *time.Time `json:"exhausted_until,omitzero"`
 	// Spend is what an API-key account's chats cost (no subscription windows; SYR-BA6HV).
 	Spend *AccountSpend `json:"spend,omitzero"`
+	// XAIManagementKey says a management key is stored for this Grok account (never the key
+	// itself); BalanceNote says why its prepaid balance is missing (SYR-WKC7A).
+	XAIManagementKey bool   `json:"xai_management_key,omitzero"`
+	BalanceNote      string `json:"balance_note,omitempty"`
 }
 
 // --- event emission -------------------------------------------------------------
@@ -399,6 +403,12 @@ func (h *Hub) onAgentCapabilities(ctx context.Context, wc *workerConn, env proto
 		}
 	}
 	h.syncUsageDirectives(ctx, rep.Accounts)
+	// The prepaid balance comes from xAI over the network: read it off this path.
+	go func() {
+		if h.refreshXAIBalances(h.ctx, wc.id, rep.Accounts) {
+			h.broadcastAccounts(h.ctx, wc.id)
+		}
+	}()
 	views, _ := h.agentAccountViews(ctx, wc.id)
 	// The PWA applies account updates per worker: without worker_id it dropped them, so
 	// login/usage changes only showed after a reload (SYR-PYG35).
@@ -500,6 +510,7 @@ func (h *Hub) agentAccountViews(ctx context.Context, workerID string) ([]AgentAc
 			sp := h.accountSpend(ctx, r.WorkerID, a.ID)
 			v.Spend = &sp
 		}
+		h.applyXAIBalance(ctx, &v)
 		out = append(out, v)
 	}
 	return out, nil
