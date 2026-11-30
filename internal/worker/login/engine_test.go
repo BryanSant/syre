@@ -136,6 +136,19 @@ func loadExampleFlow(t *testing.T) *CompiledFlow {
 	return cf
 }
 
+// waitTerminated waits for the engine to Terminate the PTY. Terminate runs in the
+// session's cleanup, which can trail the final login event on a loaded machine.
+func waitTerminated(t *testing.T, p *fakePty, why string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !p.terminated.Load() {
+		if time.Now().After(deadline) {
+			t.Fatalf("expected PTY Terminate() to be called on %s", why)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func expectEvent(t *testing.T, ch <-chan protocol.AgentLoginEvent, kind string, timeout time.Duration) protocol.AgentLoginEvent {
 	t.Helper()
 	deadline := time.After(timeout)
@@ -481,15 +494,13 @@ func TestEngineCancelTimeoutAndSupersedeKillPty(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Start: %v", err)
 		}
-		expectEvent(t, events, protocol.LoginEventHandover, 2*time.Second)
+		expectEvent(t, events, protocol.LoginEventHandover, 10*time.Second)
 
 		if !eng.Cancel(protocol.AgentLoginCancel{LoginID: loginID}) {
 			t.Fatal("Cancel returned false")
 		}
-		expectEvent(t, events, protocol.LoginEventError, 2*time.Second)
-		if !fp.terminated.Load() {
-			t.Fatal("expected PTY Terminate() to be called on Cancel")
-		}
+		expectEvent(t, events, protocol.LoginEventError, 10*time.Second)
+		waitTerminated(t, fp, "Cancel")
 	})
 
 	t.Run("session timeout kills PTY", func(t *testing.T) {
@@ -512,13 +523,12 @@ func TestEngineCancelTimeoutAndSupersedeKillPty(t *testing.T) {
 		if _, err := eng.Start(protocol.AgentLoginStart{AccountID: "codex"}); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
-		ev := expectEvent(t, events, protocol.LoginEventError, 2*time.Second)
+		ev := expectEvent(t, events, protocol.LoginEventError, 10*time.Second)
 		if !strings.Contains(ev.Message, "timed out") {
 			t.Fatalf("expected timeout error, got %q", ev.Message)
 		}
-		if !fp.terminated.Load() {
-			t.Fatal("expected PTY Terminate() to be called on session timeout")
-		}
+		// The error event is emitted before the session's deferred cleanup kills the PTY.
+		waitTerminated(t, fp, "session timeout")
 	})
 
 	t.Run("new start supersedes pending login for same account", func(t *testing.T) {
@@ -547,7 +557,7 @@ func TestEngineCancelTimeoutAndSupersedeKillPty(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Start 1: %v", err)
 		}
-		expectEvent(t, events, protocol.LoginEventHandover, 2*time.Second)
+		expectEvent(t, events, protocol.LoginEventHandover, 10*time.Second)
 
 		id2, err := eng.Start(protocol.AgentLoginStart{AccountID: "codex"})
 		if err != nil {
@@ -558,7 +568,7 @@ func TestEngineCancelTimeoutAndSupersedeKillPty(t *testing.T) {
 		}
 
 		// First session must be killed and receive superseded error.
-		deadline := time.After(2 * time.Second)
+		deadline := time.After(10 * time.Second)
 		gotSuperseded := false
 		for !gotSuperseded {
 			select {
@@ -570,9 +580,7 @@ func TestEngineCancelTimeoutAndSupersedeKillPty(t *testing.T) {
 				t.Fatal("timed out waiting for superseded error on first login")
 			}
 		}
-		if !fp1.terminated.Load() {
-			t.Fatal("expected first PTY to be killed when superseded")
-		}
+		waitTerminated(t, fp1, "superseded")
 		if fp2.terminated.Load() {
 			t.Fatal("second PTY should still be alive")
 		}

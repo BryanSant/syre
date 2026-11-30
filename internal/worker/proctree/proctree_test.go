@@ -28,7 +28,8 @@ func waitAdvance(t *testing.T, path string, from int, timeout time.Duration) int
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("counter did not advance past %d within %s", from, timeout)
+	raw, err := os.ReadFile(path)
+	t.Fatalf("counter did not advance past %d within %s (file %q, read error %v)", from, timeout, raw, err)
 	return 0
 }
 
