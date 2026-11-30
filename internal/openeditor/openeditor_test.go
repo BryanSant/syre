@@ -2,6 +2,7 @@ package openeditor
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,7 +13,7 @@ func TestCommandDefaultsPerOS(t *testing.T) {
 		goos, path string
 		want       []string
 	}{
-		{"darwin", "/Users/u/a b.go", []string{"open", "/Users/u/a b.go"}},
+		{"darwin", "/Users/u/a b.go", []string{"open", "-t", "/Users/u/a b.go"}},
 		{"linux", "/home/u/a.go", []string{"xdg-open", "/home/u/a.go"}},
 		{"windows", `C:\Users\u\a b.go`, []string{"rundll32", "url.dll,FileProtocolHandler", `C:\Users\u\a b.go`}},
 		{"windows", `\\host\share\a.go`, []string{"rundll32", "url.dll,FileProtocolHandler", `\\host\share\a.go`}},
@@ -82,7 +83,7 @@ func TestSplitKeepsBackslashes(t *testing.T) {
 func TestLauncherStartsTheArgvDirectly(t *testing.T) {
 	var got []string
 	l := Launcher{GOOS: "darwin", Start: func(argv []string) error { got = argv; return nil }}
-	if err := l.Open("/a/b.go", 4); err != nil || !reflect.DeepEqual(got, []string{"open", "/a/b.go"}) {
+	if err := l.Open("/a/b.go", 4); err != nil || !reflect.DeepEqual(got, []string{"open", "-t", "/a/b.go"}) {
 		t.Fatalf("%q %v", got, err)
 	}
 	l.Command = "zed {path}:{line}"
@@ -105,5 +106,37 @@ func TestStartProcessReportsAMissingProgram(t *testing.T) {
 	err := startProcess([]string{"/nonexistent/syre-editor"})
 	if err == nil || !strings.Contains(err.Error(), "syre-editor") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestRunnableFilesAreRefusedByTheOSOpener(t *testing.T) {
+	for _, c := range []struct {
+		goos, path string
+		mode       os.FileMode
+		want       bool
+	}{
+		{"windows", `C:\repo\setup.EXE`, 0, true},
+		{"windows", `C:\repo\run.bat`, 0, true},
+		{"windows", `C:\repo\link.lnk`, 0, true},
+		{"windows", `C:\repo\main.go`, 0, false},
+		{"windows", `C:\repo.d\README`, 0, false},
+		{"linux", "/repo/app.desktop", 0o644, true},
+		{"linux", "/repo/tool.AppImage", 0o755, true},
+		{"linux", "/repo/build.sh", 0o755, true}, // executable bit
+		{"linux", "/repo/build.sh", 0o644, false},
+		{"linux", "/repo/main.go", 0o644, false},
+	} {
+		if got := Runnable(c.goos, c.path, c.mode); got != c.want {
+			t.Errorf("Runnable(%s, %q, %v) = %v, want %v", c.goos, c.path, c.mode, got, c.want)
+		}
+	}
+	started := false
+	l := Launcher{GOOS: "windows", Start: func([]string) error { started = true; return nil }}
+	if err := l.Open(`C:\repo\setup.exe`, 1); err == nil || started {
+		t.Fatalf("Open(setup.exe) = %v, started %v; want refused", err, started)
+	}
+	l.Command = "notepad {path}" // an editor.command opens anything: it is the user's own editor
+	if err := l.Open(`C:\repo\setup.exe`, 1); err != nil || !started {
+		t.Fatalf("Open with editor.command = %v, started %v", err, started)
 	}
 }

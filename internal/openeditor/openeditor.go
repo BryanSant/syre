@@ -6,6 +6,7 @@ package openeditor
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -52,7 +53,9 @@ func Command(goos, command, path string, line int) ([]string, error) {
 	}
 	switch goos {
 	case "darwin":
-		return []string{"open", path}, nil
+		// -t: the default text editor, never the file's own app (open would launch a
+		// .app, .command or .tool the agent wrote instead of opening it for editing).
+		return []string{"open", "-t", path}, nil
 	case "windows":
 		return []string{"rundll32", "url.dll,FileProtocolHandler", path}, nil
 	case "linux", "freebsd", "openbsd", "netbsd", "dragonfly", "solaris":
@@ -132,6 +135,19 @@ func (l Launcher) Open(path string, line int) error {
 	if err != nil {
 		return err
 	}
+	if strings.TrimSpace(l.Command) == "" && goos != "darwin" {
+		// The OS opener runs what it is given if the file is a program: refuse those, so
+		// "Open in editor" on a file an agent wrote can never start it.
+		var mode os.FileMode
+		if goos == runtime.GOOS {
+			if fi, err := os.Stat(path); err == nil {
+				mode = fi.Mode()
+			}
+		}
+		if Runnable(goos, path, mode) {
+			return errors.New("this file would run instead of opening; set editor.command to open it in your editor")
+		}
+	}
 	start := l.Start
 	if start == nil {
 		start = startProcess
@@ -146,4 +162,28 @@ func startProcess(argv []string) error {
 	}
 	go func() { _ = cmd.Wait() }() // reap it; an editor started in the foreground may run for hours
 	return nil
+}
+
+// runnableExt lists the extensions the Windows and Linux openers run rather than open.
+var runnableExt = map[string]bool{
+	".exe": true, ".com": true, ".bat": true, ".cmd": true, ".ps1": true, ".psm1": true,
+	".vbs": true, ".vbe": true, ".js": true, ".jse": true, ".wsf": true, ".wsh": true,
+	".msi": true, ".msp": true, ".msc": true, ".scr": true, ".pif": true, ".lnk": true,
+	".url": true, ".hta": true, ".cpl": true, ".jar": true, ".reg": true, ".inf": true,
+	".scf": true, ".application": true, ".appref-ms": true, ".appx": true, ".msix": true,
+	".gadget": true, ".desktop": true, ".appimage": true, ".run": true, ".deb": true, ".rpm": true,
+}
+
+// Runnable reports whether the OS default opener on goos would run path rather than
+// open it: a program or script by extension, or (outside Windows) an executable file.
+func Runnable(goos, path string, mode os.FileMode) bool {
+	name := path[strings.LastIndexAny(path, `/\`)+1:] // either separator: path may be from another OS
+	ext := ""
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		ext = strings.ToLower(name[i:])
+	}
+	if runnableExt[ext] {
+		return true
+	}
+	return goos != "windows" && mode.IsRegular() && mode&0o111 != 0
 }
