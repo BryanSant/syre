@@ -70,6 +70,9 @@ type CodexSource struct {
 
 type codexMeta struct {
 	cwd, model string
+	// parent is the thread that spawned this rollout's (a sub-agent's, tagged
+	// thread_spawn); "" for a session of its own.
+	parent string
 }
 
 // Agent implements Source.
@@ -122,6 +125,10 @@ func (c *CodexSource) Discover(_ context.Context, since time.Time) ([]Session, e
 			}
 			key := "codex/" + d.Account + "/" + id
 			m := c.metaOf(path)
+			if m.parent != "" && m.parent != id {
+				// A sub-agent's own rollout isn't a session: it is its parent's job.
+				continue
+			}
 			p := finder.holder(procs, func(f string) bool { return f == path }, m.cwd)
 			_, wasAlive := prevAlive[key]
 			if info.ModTime().Before(since) && p == nil && !wasAlive {
@@ -259,14 +266,23 @@ func (c *CodexSource) metaOf(path string) codexMeta {
 			continue
 		}
 		var p struct {
-			Cwd   string `json:"cwd"`
-			Model string `json:"model"`
+			Cwd            string `json:"cwd"`
+			Model          string `json:"model"`
+			ParentThreadID string `json:"parent_thread_id"`
+			Source         struct {
+				Subagent struct {
+					ThreadSpawn struct {
+						ParentThreadID string `json:"parent_thread_id"`
+					} `json:"thread_spawn"`
+				} `json:"subagent"`
+			} `json:"source"`
 		}
 		switch r.Type {
 		case "session_meta", "turn_context":
 			if json.Unmarshal(r.Payload, &p) == nil {
 				m.cwd = cmpOr(m.cwd, p.Cwd)
 				m.model = cmpOr(m.model, p.Model)
+				m.parent = cmpOr(m.parent, cmpOr(p.ParentThreadID, p.Source.Subagent.ThreadSpawn.ParentThreadID))
 			}
 		}
 		if m.cwd != "" && m.model != "" {

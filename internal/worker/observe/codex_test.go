@@ -199,3 +199,33 @@ func TestCodexSeesANewSessionBetweenFullListings(t *testing.T) {
 		t.Fatalf("new session not seen before the next full listing: %+v", got)
 	}
 }
+
+// A sub-agent's thread is written as a rollout of its own, tagged with its parent's
+// thread (thread_spawn): it is the parent's job, not a session.
+func TestCodexDiscoverSkipsSubagentRollouts(t *testing.T) {
+	home := t.TempDir()
+	const parent = "01a229f5-dede-7311-8bfe-c01ad9ac71e3"
+	const child = "01a229f5-e99f-7483-84f3-f1bc6edf7186"
+	const child2 = "01a229f5-e99f-7483-84f3-f1bc6edf7187"
+	writeRollout(t, home, parent, "/work/demo")
+	dir := filepath.Join(home, "sessions", "2026", "11", "28")
+	metas := map[string]string{
+		child: `{"timestamp":"2026-11-28T03:13:45Z","type":"session_meta","payload":{"session_id":"` + parent + `","id":"` + child +
+			`","parent_thread_id":"` + parent + `","cwd":"/work/demo","source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + parent +
+			`","depth":1,"agent_path":"/root/pong_only"}}},"thread_source":"subagent"}}`,
+		// Only the source names the parent.
+		child2: `{"timestamp":"2026-11-28T03:13:46Z","type":"session_meta","payload":{"id":"` + child2 + `","cwd":"/work/demo",` +
+			`"source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + parent + `"}}}}}`,
+	}
+	for id, meta := range metas {
+		body := meta + "\n" + `{"timestamp":"2026-11-28T03:13:47Z","type":"turn_context","payload":{"model":"gpt-6-luna","cwd":"/work/demo"}}` + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "rollout-2026-11-28T03-13-45-"+id+".jsonl"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := &CodexSource{Dirs: func() []CodexDir { return []CodexDir{{Dir: home}} }, ListEvery: -1, ProcTTL: -1}
+	got, err := src.Discover(context.Background(), time.Now().Add(-time.Hour))
+	if err != nil || len(got) != 1 || got[0].ID != parent {
+		t.Fatalf("discover: %+v %v", got, err)
+	}
+}
