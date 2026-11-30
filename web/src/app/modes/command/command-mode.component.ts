@@ -19,7 +19,6 @@ import { ModeUiStore } from '../mode-ui.store';
 import { CommandTabsStore } from './command-tabs.store';
 import { FileViewerComponent } from '../../shared/file-viewer/file-viewer.component';
 import { FileViewRequest } from '../../shared/file-viewer/file-view-model';
-import { PathComponent } from '../../shared/file-path/path.component';
 import { pathParts } from '../../shared/file-path/path-display';
 import { PathRootsStore } from '../../core/state/path-roots.store';
 import { FirstRunComponent } from './first-run.component';
@@ -68,7 +67,6 @@ function loginPtyIdFromTab(id: string): string {
     PopoverTriggerDirective,
     ModalDialogComponent,
     FileViewerComponent,
-    PathComponent,
     XtermPaneComponent,
   ],
   host: { class: 'flex flex-col h-full min-h-0' },
@@ -101,8 +99,8 @@ function loginPtyIdFromTab(id: string): string {
                   (click)="select(t.id)"
                 >
                   <app-icon [name]="t.icon" [size]="13" />
-                  @if (t.file; as f) {
-                    <sy-path class="inline max-w-[220px] font-mono-ide" [path]="f.path" [roots]="rootsOf(f)" [chars]="30" />
+                  @if (t.file) {
+                    <span class="max-w-[220px] truncate font-mono-ide">{{ t.label }}</span>
                   } @else {
                     <span class="max-w-[320px] truncate">{{ t.label }}</span>
                   }
@@ -333,8 +331,17 @@ export class CommandModeComponent {
     }> = [{ id: COMMANDER, sid: '', label: 'Commander', icon: 'commander', attention: false }];
     for (const t of this.tabStore.tabs()) {
       if (t.kind === 'file') {
-        const name = pathParts(t.req.path, null).name;
-        out.push({ id: t.key, sid: '', label: name, icon: t.req.mode === 'diff' ? 'file-edit' : 'file', attention: false, file: t.req });
+        // Basename only. Roots resolve a relative path so the tooltip is absolute (SYR-0FSFF).
+        const parts = pathParts(t.req.path, this.rootsStore.peek(t.req.source));
+        out.push({
+          id: t.key,
+          sid: '',
+          label: parts.name,
+          tooltip: parts.absolute,
+          icon: t.req.mode === 'diff' ? 'file-edit' : 'file',
+          attention: false,
+          file: t.req,
+        });
         continue;
       }
       const id = t.id;
@@ -474,11 +481,6 @@ export class CommandModeComponent {
     const wasActive = this.activeId() === id;
     const next = this.tabStore.closeTab(id);
     if (wasActive) this.select(next ? (next.kind === 'session' ? next.id : next.key) : COMMANDER);
-  }
-
-  /** The roots a docked file's path is shown from. */
-  rootsOf(req: FileViewRequest) {
-    return this.rootsStore.peek(req.source);
   }
 
   /** Arrow keys move along the tabs, Home/End jump, Delete closes (not the commander). */

@@ -212,6 +212,7 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
   });
 
   afterEach(() => {
+    localStorage.removeItem('syre.path-roots.v1');
     document.querySelectorAll('.sy-tooltip').forEach((n) => n.remove());
     TestBed.resetTestingModule();
   });
@@ -275,5 +276,62 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
     const tip = document.getElementById(tipId!)!;
     expect(tip.classList.contains('sy-tooltip-multiline')).toBe(true);
     expect(tip.textContent).toBe(`${longA}\nT-P11J6 · bocaminipc · claude`);
+  });
+
+  it('names a docked file tab by its file name and tooltips the absolute path', () => {
+    const roots = {
+      home: '/Users/bsant',
+      cwd: '/Users/bsant/src/oss/syre',
+      roots: [{ path: '/Users/bsant/src/oss/syre', name: 'syre' }],
+    };
+    localStorage.setItem('syre.path-roots.v1', JSON.stringify({ 'chats:c1': roots }));
+    const api = TestBed.inject(ApiClientService) as unknown as { getPathRoots: ReturnType<typeof vi.fn> };
+    api.getPathRoots = vi.fn(async () => roots);
+
+    const long = 'a-very-long-file-name-that-would-have-been-shortened-in-the-middle.ts';
+    const tabStore = TestBed.inject(CommandTabsStore);
+    tabStore.addFile('k1', {
+      source: { scope: 'chats', id: 'c1' },
+      path: '/Users/bsant/src/oss/syre/web/src/app/shared/file-viewer/file-viewer.component.ts',
+      mode: 'file',
+    });
+    tabStore.addFile('k2', {
+      source: null,
+      path: '/tmp/file-viewer.component.ts',
+      mode: 'file',
+    });
+    tabStore.addFile('k3', {
+      source: { scope: 'chats', id: 'c1' },
+      path: 'web/src/main.ts',
+      mode: 'file',
+    });
+    tabStore.addFile('k4', {
+      source: null,
+      path: `/tmp/${long}`,
+      mode: 'file',
+    });
+
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const tab = (key: string) => el.querySelector(`[data-tab="file-${key}"] [role="tab"]`) as HTMLButtonElement;
+    const label = (key: string) => tab(key).textContent?.trim() ?? '';
+    const tip = (key: string) => document.getElementById(tab(key).getAttribute('aria-describedby')!)!.textContent;
+
+    // Same basename twice: both stay the file name. The tooltip tells them apart.
+    expect(label('k1')).toBe('file-viewer.component.ts');
+    expect(label('k2')).toBe('file-viewer.component.ts');
+    expect(label('k1')).not.toContain('syre');
+    expect(tip('k1')).toBe('/Users/bsant/src/oss/syre/web/src/app/shared/file-viewer/file-viewer.component.ts');
+    expect(tip('k2')).toBe('/tmp/file-viewer.component.ts');
+
+    // A relative path is named by its file and the tooltip is resolved against the session cwd.
+    expect(label('k3')).toBe('main.ts');
+    expect(tip('k3')).toBe('/Users/bsant/src/oss/syre/web/src/main.ts');
+
+    // A long name is kept whole in the text and truncated at the end by the tab, not by cutting directories in.
+    expect(label('k4')).toBe(long);
+    expect(tab('k4').querySelector('span')?.classList.contains('truncate')).toBe(true);
+    expect(label('k4')).not.toContain('tmp');
   });
 });

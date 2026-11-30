@@ -95,7 +95,11 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   await modal.locator('.monaco-editor .view-lines').click();
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
   await expect(modal.locator('.monaco-editor .view-lines')).toContainText('step 120: keep going');
-  await expect(modal.getByTestId('file-viewer-title').getByTestId('path-text')).toHaveText('fileviewer-repo/mock-notes/plan.go');
+  // The dialog title is the file name; its tooltip is the absolute path (SYR-0FSFF).
+  const title = modal.getByTestId('file-viewer-title');
+  await expect(title).toHaveText('plan.go');
+  await expect(title).toHaveAttribute('aria-describedby', /sy-tooltip-/);
+  await expect(page.locator(`[id="${await title.getAttribute('aria-describedby')}"]`)).toHaveText(file);
   await page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
 
@@ -117,14 +121,16 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   await expect(modal.locator('.monaco-editor .view-lines')).toContainText('appended after the edit');
   await modal.getByTestId('file-viewer-version').click();
 
-  // Docked: a Command tab with the short path, kept across a reload, closable.
+  // Docked: a Command tab named for the file, kept across a reload, closable.
   await modal.getByTestId('file-viewer-dock').click();
   await expect(modal).toHaveCount(0);
   await expect(page).toHaveURL(/\/command\?file=/);
   const tabs = page.getByTestId('command-tabs');
   const fileTab = tabs.locator('[data-tab^="file-"] [role="tab"]');
   await expect(fileTab).toHaveAttribute('aria-selected', 'true');
-  await expect(fileTab.getByTestId('path-text')).toContainText('plan.go');
+  await expect(fileTab).toHaveText('plan.go');
+  await expect(fileTab).toHaveAttribute('aria-describedby', /sy-tooltip-/);
+  await expect(page.locator(`[id="${await fileTab.getAttribute('aria-describedby')}"]`)).toHaveText(file);
   await expect(page.getByTestId('file-viewer-tab').locator('.monaco-diff-editor')).toBeVisible({ timeout: 20_000 });
   await page.reload();
   await expect(page.getByTestId('file-viewer-tab').locator('.monaco-diff-editor')).toContainText('halfway there', { timeout: 20_000 });

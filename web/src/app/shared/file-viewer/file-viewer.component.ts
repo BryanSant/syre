@@ -15,6 +15,7 @@ import { PathRootsStore } from '../../core/state/path-roots.store';
 import { PathComponent } from '../file-path/path.component';
 import { pathParts } from '../file-path/path-display';
 import { IconComponent } from '../icon.component';
+import { TooltipDirective } from '../tooltip.directive';
 import { languageFor } from './file-language';
 import {
   FileViewRequest,
@@ -51,7 +52,7 @@ let nextId = 0;
   selector: 'sy-file-viewer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MonacoViewComponent, PathComponent],
+  imports: [IconComponent, MonacoViewComponent, PathComponent, TooltipDirective],
   host: { class: 'flex flex-col min-h-0 min-w-0 bg-[var(--sy-surface-1)]' },
   template: `
     <header class="flex items-center gap-2 px-3 py-2 border-b border-[var(--sy-hairline)] shrink-0">
@@ -60,10 +61,12 @@ let nextId = 0;
       /></span>
       <h2
         [id]="titleId"
-        class="m-0 flex-1 min-w-0 fs-13 font-medium text-[var(--sy-text)] font-mono-ide"
+        class="m-0 flex-1 min-w-0 truncate fs-13 font-medium text-[var(--sy-text)] font-mono-ide"
         data-testid="file-viewer-title"
+        [syTooltip]="titleParts().absolute"
+        syTooltipPlacement="bottom"
       >
-        <sy-path [path]="path()" [roots]="roots()" />
+        {{ titleParts().name }}
       </h2>
       @if (canDiff() && hasFile()) {
         <div
@@ -307,6 +310,8 @@ export class FileViewerComponent {
   readonly titleId = `sy-file-viewer-${++nextId}`;
 
   readonly roots = computed(() => this.rootsStore.peek(this.req().source));
+  /** The heading is the file name; its tooltip is the absolute path (SYR-0FSFF). */
+  readonly titleParts = computed(() => pathParts(this.path(), this.roots()));
   readonly detail = signal<Loaded<ToolCallDetail | null>>({ state: 'loading' });
   readonly current = signal<Loaded<CurrentFile> | null>(null);
   readonly path = linkedSignal(() => this.req().path);
