@@ -16,12 +16,14 @@ import {
   viewChild,
 } from '@angular/core';
 import { AgentAccount, AgentRelogin, AgentTokenUsage, ChatStatus } from '../../../core/models/agent-chat.models';
+import { ApiClientService } from '../../../core/services/api-client.service';
 import type { ChatEventMatch } from '../../../core/services/chat-protocol';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
 import { stripTerminal } from '../../../core/state/agent-text';
-import { ElicitationItem, ErrorItem, TranscriptItem, transcriptText } from '../../../core/state/chat-transcript';
+import { ElicitationItem, ErrorItem, TranscriptItem } from '../../../core/state/chat-transcript';
 import { TurnBlock, groupTurns, isFoldable, turnMarkdown, workSummary } from '../../../core/state/chat-turns';
 import { copyMarkdown } from '../../../shared/copy-markdown';
+import { ToastService } from '../../../shared/toast/toast.service';
 import {
   DEFAULT_EVENT_PX,
   ScrollState,
@@ -496,17 +498,19 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
         >
           <app-icon name="search" [size]="12" />
         </button>
-        <button
-          type="button"
-          class="sy-icon-btn sy-icon-btn-sm bg-[var(--sy-surface-2)]"
-          data-testid="copy-conversation"
-          [attr.aria-label]="copied() ? 'Conversation copied' : 'Copy the whole conversation'"
-          [title]="copied() ? 'Copied' : 'Copy the whole conversation'"
-          [disabled]="copying()"
-          (click)="copyConversation()"
-        >
-          <app-icon [name]="copied() ? 'check' : 'copy'" [size]="12" />
-        </button>
+        @if (source()) {
+          <button
+            type="button"
+            class="sy-icon-btn sy-icon-btn-sm bg-[var(--sy-surface-2)]"
+            data-testid="save-session"
+            [attr.aria-label]="saved() ? 'Session saved' : 'Save session'"
+            [title]="saving() ? 'Saving…' : saved() ? 'Saved' : 'Save session to ~/.syre/sessions'"
+            [disabled]="saving()"
+            (click)="saveSession()"
+          >
+            <app-icon [name]="saved() ? 'check' : 'save'" [size]="12" />
+          </button>
+        }
       </div>
     }
 
@@ -550,9 +554,12 @@ export class ChatTranscriptComponent {
   readonly geometry = computed(() => windowGeometry(this.paging().before, this.paging().after, this.eventPx()));
   /** A fetch is taking long enough to show placeholder rows. */
   readonly late = signal(false);
+  private readonly api = inject(ApiClientService);
+  private readonly toast = inject(ToastService);
+
   readonly atTop = signal(true);
-  readonly copied = signal(false);
-  readonly copying = signal(false);
+  readonly saved = signal(false);
+  readonly saving = signal(false);
 
   // Whole-conversation find bar (SYR-FHWRV).
   readonly findOpen = signal(false);
@@ -869,17 +876,22 @@ export class ChatTranscriptComponent {
     this.atTop.set(this.paging().before === 0);
   }
 
-  /** Copies the whole conversation, fetching what is paged out. */
-  async copyConversation(): Promise<void> {
-    this.copying.set(true);
+  /** Saves the whole session to ~/.syre/sessions on the hub without loading events into the browser. */
+  async saveSession(): Promise<void> {
+    const src = this.source();
+    if (!src || this.saving()) return;
+    this.saving.set(true);
     try {
-      const pager = this.pager();
-      const text = pager ? await pager.copyText() : transcriptText(this.items());
-      await navigator.clipboard.writeText(text);
-      this.copied.set(true);
-      setTimeout(() => this.copied.set(false), 1500);
+      const res =
+        src.scope === 'chats' ? await this.api.saveChat(src.id) : await this.api.saveTask(src.id);
+      this.saved.set(true);
+      setTimeout(() => this.saved.set(false), 1500);
+      this.toast.showSessionSaved(res);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not save session';
+      this.toast.showError('Could not save session', msg);
     } finally {
-      this.copying.set(false);
+      this.saving.set(false);
     }
   }
 

@@ -41,6 +41,16 @@ func defaultDBPath() string {
 	return filepath.Join(dir, defaultDBName)
 }
 
+// defaultSessionsDir is where saved sessions go without --sessions-dir or
+// $SYRE_SESSIONS_DIR ("" when the home is unknown).
+func defaultSessionsDir() string {
+	dir, err := hubDataDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "sessions")
+}
+
 // defaultHubConfig is <home>/hub.yaml when it exists ("" otherwise).
 func defaultHubConfig() string {
 	dir, err := configDir()
@@ -63,6 +73,7 @@ func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 	}
 	base := config.DefaultControllerConfig()
 	base.DBPath = defaultDBPath()
+	base.SessionsDir = defaultSessionsDir()
 	cfg, err := config.LoadControllerConfigOver(configPath, base)
 	if err != nil {
 		return cfg, err
@@ -74,7 +85,7 @@ func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 			p   *string
 			env string
 		}{{&cfg.DBPath, "SYRE_DB_PATH"}, {&cfg.TokensFile, "SYRE_TOKENS_FILE"}, {&cfg.SecretKeyFile, "SYRE_SECRET_KEY_FILE"},
-			{&cfg.SyredHome, syrehome.SyredHomeEnv}} {
+			{&cfg.SyredHome, syrehome.SyredHomeEnv}, {&cfg.SessionsDir, "SYRE_SESSIONS_DIR"}} {
 			if *f.p != "" && !filepath.IsAbs(*f.p) && strings.TrimSpace(os.Getenv(f.env)) == "" {
 				*f.p = filepath.Join(dir, *f.p)
 			}
@@ -110,6 +121,7 @@ func absServePaths(cfg *config.ControllerConfig, note func(string)) {
 	cfg.TokensFile = absPath(cfg.TokensFile, "the tokens file", note)
 	cfg.SecretKeyFile = absPath(cfg.SecretKeyFile, "the secret key file", note)
 	cfg.SyredHome = absPath(cfg.SyredHome, "syred_home", note)
+	cfg.SessionsDir = absPath(cfg.SessionsDir, "the sessions directory", note)
 }
 
 // errNoHome is serve's error when neither the home nor --db is known.

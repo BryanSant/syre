@@ -146,7 +146,10 @@ let nextId = 0;
       class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 fs-11.5 text-[var(--sy-text-secondary)] border-b border-[var(--sy-hairline)] shrink-0"
       data-testid="file-viewer-bar"
     >
-      @if (version() === 'current') {
+      @if (req().savedSession) {
+        <span class="text-[var(--sy-text)]">Saved session</span>
+        <span class="text-[var(--sy-text-muted)]">on the hub</span>
+      } @else if (version() === 'current') {
         <span class="text-[var(--sy-text)]">Current version</span>
         <span class="text-[var(--sy-text-muted)]">the file as it is now on its machine</span>
       } @else {

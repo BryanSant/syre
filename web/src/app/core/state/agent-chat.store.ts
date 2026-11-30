@@ -17,7 +17,6 @@ import {
   markAnswering,
   refoldItems,
   removePendingUser,
-  transcriptText,
   unmarkAnswering,
 } from './chat-transcript';
 import {
@@ -51,7 +50,6 @@ export { isAgentChat };
 /** Events replayed by one catch-up; a longer gap reloads the tail instead. */
 const CATCH_UP_LIMIT = 1000;
 /** Page size when Copy streams the whole history. */
-const COPY_PAGE = 5000;
 
 /** A chat transcript's paging counts: events paged out above and below, and what is resident. */
 export interface ChatPaging {
@@ -74,8 +72,6 @@ export interface TranscriptPager {
   jumpToEnd(): Promise<void>;
   /** The viewport's position in the loaded window, 0 (top) to 1 (bottom). */
   setFocus(fraction: number): void;
-  /** The whole conversation as text, fetched from the hub. */
-  copyText(): Promise<string>;
   /** Searches the whole stored conversation on the hub (SYR-FHWRV). */
   search(query: string, includeTools?: boolean): Promise<ChatEventSearchResult>;
 }
@@ -201,7 +197,6 @@ export class AgentChatStore {
         seek: (index) => this.seek(chatId, index),
         jumpToEnd: () => this.jumpToEnd(chatId),
         setFocus: (f) => this.setFocus(chatId, f),
-        copyText: () => this.conversationText(chatId),
         search: (query, includeTools) => this.search(chatId, query, includeTools),
       };
       this.pagers.set(chatId, p);
@@ -265,22 +260,6 @@ export class AgentChatStore {
     const q = query.trim();
     if (!q) return { matches: [], total: 0 };
     return this.api.searchAgentChatEvents(chatId, q, includeTools);
-  }
-
-  /**
-   * The whole conversation as plain text, for Copy. Pages through the full history from
-   * the hub (the window holds only part of it) and keeps none of it.
-   */
-  async conversationText(chatId: string): Promise<string> {
-    let state = emptyTranscript(chatId);
-    let after = 0;
-    for (;;) {
-      const page = await this.api.pageAgentChatEvents(chatId, { after, limit: COPY_PAGE });
-      state = applyEvents(state, [...page.events].sort((a, b) => a.seq - b.seq));
-      if (page.events.length < COPY_PAGE) break;
-      after = page.events[page.events.length - 1].seq;
-    }
-    return transcriptText(state.items);
   }
 
   /** Loads the newest events as the window, keeping live events that raced the fetch. */

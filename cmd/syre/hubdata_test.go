@@ -152,3 +152,25 @@ func TestServeWarnsAboutOldRelativeDB(t *testing.T) {
 		t.Fatalf("unexpected warning: %q", buf.String())
 	}
 }
+
+func TestServeSessionsDirDefaultAndEnv(t *testing.T) {
+	cfgDir := isolateConfig(t)
+	t.Setenv("SYRE_SESSIONS_DIR", "")
+	cfg, err := loadServeConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(cfgDir, "sessions"); cfg.SessionsDir != want {
+		t.Fatalf("default SessionsDir = %q, want %q", cfg.SessionsDir, want)
+	}
+
+	custom := filepath.Join(t.TempDir(), "custom-sessions")
+	t.Setenv("SYRE_SESSIONS_DIR", custom)
+	cfg2, err := loadServeConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg2.SessionsDir != custom {
+		t.Fatalf("env SessionsDir = %q, want %q", cfg2.SessionsDir, custom)
+	}
+}

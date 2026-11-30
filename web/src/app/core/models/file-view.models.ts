@@ -36,4 +36,12 @@ export interface CurrentFile {
   binary?: boolean;
 }
 
+/** POST /api/{chats,tasks}/{id}/save: a session saved to ~/.syre/sessions on the hub (SYR-3HRV2). */
+export interface SaveSessionResult {
+  path: string;
+  filename: string;
+  updated: boolean;
+  bytes: number;
+}
+
 export type { PathRoots };

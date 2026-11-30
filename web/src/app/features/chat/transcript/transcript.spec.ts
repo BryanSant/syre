@@ -3,7 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_CHAT_ID, claudeAccount, ev, resetSeq, sampleTurn } from '../../../../testing/agent-chat.fixtures';
 import { AgentAccount, AgentChatError, ChatStatus } from '../../../core/models/agent-chat.models';
+import type { TranscriptSource } from '../../../core/models/file-view.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
+import { ToastService } from '../../../shared/toast/toast.service';
 import type { ChatEventSearchResult } from '../../../core/services/chat-protocol';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
 import { ElicitationItem, TranscriptItem, applyEvents, emptyTranscript } from '../../../core/state/chat-transcript';
@@ -77,6 +79,7 @@ describe('status pill', () => {
       style="height: 300px"
       [items]="items()"
       [status]="status()"
+      [source]="source()"
       agent="claude"
       accountLabel="Claude 2"
       workerId="w1"
@@ -93,6 +96,7 @@ describe('status pill', () => {
 })
 class Host {
   readonly items = signal<TranscriptItem[]>([]);
+  readonly source = signal<TranscriptSource | null>({ scope: 'chats', id: 'chat-1' });
   readonly status = signal<ChatStatus>('idle');
   readonly alternatives = signal<AgentAccount[]>([]);
   readonly pager = signal<TranscriptPager | null>(null);
@@ -107,7 +111,17 @@ describe('ChatTranscriptComponent', () => {
   beforeEach(() => {
     resetSeq();
     TestBed.configureTestingModule({
-      providers: [{ provide: ApiClientService, useValue: { setUnauthorizedHandler: vi.fn(), createSession: vi.fn() } }],
+      providers: [
+        {
+          provide: ApiClientService,
+          useValue: {
+            setUnauthorizedHandler: vi.fn(),
+            createSession: vi.fn(),
+            saveChat: vi.fn(),
+            saveTask: vi.fn(),
+          },
+        },
+      ],
     });
   });
   afterEach(() => TestBed.resetTestingModule());
@@ -414,7 +428,6 @@ describe('ChatTranscriptComponent', () => {
       seek,
       jumpToEnd: vi.fn(async () => undefined),
       setFocus: vi.fn(),
-      copyText: vi.fn(async () => ''),
       search,
     };
 
@@ -475,5 +488,37 @@ describe('ChatTranscriptComponent', () => {
     await render();
     expect(el.querySelector('[data-testid="chat-find-bar"]')).toBeNull();
     expect(el.querySelector('[data-find-hit="true"]')).toBeNull();
+  });
+
+  it('replaces whole-conversation copy with Save and keeps per-turn copy (SYR-3HRV2)', async () => {
+    const { el, render } = await setup([
+      { chat_id: 'c', turn_id: 't1', seq: 1, kind: 'user_message', text: 'Hello', at: '2026-04-06T00:00:00Z' },
+      { chat_id: 'c', turn_id: 't1', seq: 2, kind: 'message', message_id: 'm1', text: 'Answer text', at: '2026-04-06T00:00:01Z' },
+      { chat_id: 'c', turn_id: 't1', seq: 3, kind: 'turn_end', stop_reason: 'end_turn', at: '2026-04-06T00:00:02Z' },
+    ]);
+
+    // Whole-conversation copy is gone; per-turn copy and Save are present.
+    expect(el.querySelector('[data-testid="copy-conversation"]')).toBeNull();
+    expect(el.querySelector('[data-testid="turn-copy"]')).toBeTruthy();
+    const saveBtn = el.querySelector('[data-testid="save-session"]') as HTMLButtonElement;
+    expect(saveBtn).toBeTruthy();
+
+    const api = TestBed.inject(ApiClientService);
+    const toast = TestBed.inject(ToastService);
+    const saveChat = vi.spyOn(api, 'saveChat').mockResolvedValue({
+      path: '/home/u/.syre/sessions/2026-11-30-hello-c-1.md',
+      filename: '2026-11-30-hello-c-1.md',
+      updated: false,
+      bytes: 128,
+    });
+
+    saveBtn.click();
+    await Promise.resolve();
+    await render();
+
+    expect(saveChat).toHaveBeenCalledWith('chat-1');
+    expect(toast.current()?.title).toBe('Session saved');
+    expect(toast.current()?.savedSession?.path).toBe('/home/u/.syre/sessions/2026-11-30-hello-c-1.md');
+    toast.dismiss();
   });
 });
