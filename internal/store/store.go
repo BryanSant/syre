@@ -439,6 +439,22 @@ type ChatEventSpan struct {
 	Total    int64 `json:"total"`
 }
 
+// ChatEventMatch is one search hit in a chat's stored events (SYR-FHWRV): its seq and
+// 0-based position in the chat's ordered events, so the UI can seek straight to it.
+type ChatEventMatch struct {
+	Seq    int64  `json:"seq"`
+	Offset int64  `json:"offset"`
+	Kind   string `json:"kind"`
+	TurnID string `json:"turn_id,omitempty"`
+}
+
+// ChatEventSearchResult is the result of searching a chat's stored events.
+type ChatEventSearchResult struct {
+	Matches   []ChatEventMatch `json:"matches"`
+	Total     int              `json:"total"`
+	Truncated bool             `json:"truncated,omitzero"`
+}
+
 // AgentAccountRecord is one worker's agent account (JSON of protocol.AgentAccount).
 type AgentAccountRecord struct {
 	WorkerID  string    `json:"worker_id"`
@@ -818,6 +834,10 @@ type Store interface {
 	ChatEventSpan(ctx context.Context, chatID string) (ChatEventSpan, error)
 	// CountChatEventsBefore counts a chat's events with seq < beforeSeq.
 	CountChatEventsBefore(ctx context.Context, chatID string, beforeSeq int64) (int64, error)
+	// SearchChatEvents returns matching events in seq order (oldest first) for a
+	// case-insensitive substring query over user messages and agent prose (and tool
+	// calls when includeTools is true).
+	SearchChatEvents(ctx context.Context, chatID, query string, includeTools bool) (ChatEventSearchResult, error)
 	MaxChatEventSeq(ctx context.Context, chatID string) (int64, error)
 	// UpsertChatToolDetail merges d into the call's stored detail (a non-empty Input or
 	// FilesJSON replaces the stored one) unless that takes the chat past budget bytes.

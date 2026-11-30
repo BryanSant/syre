@@ -65,6 +65,7 @@ const chat: ChatSession = {
 describe('AgentChatStore', () => {
   let restoreWs: () => void;
   let pageAgentChatEvents: ReturnType<typeof vi.fn>;
+  let searchAgentChatEvents: ReturnType<typeof vi.fn>;
   let store: AgentChatStore;
   let socket: SyreSocketService;
 
@@ -73,12 +74,14 @@ describe('AgentChatStore', () => {
     resetSeq();
     restoreWs = FakeWebSocket.install();
     pageAgentChatEvents = vi.fn(async () => page([]));
+    searchAgentChatEvents = vi.fn(async () => ({ matches: [], total: 0 }));
     TestBed.configureTestingModule({
       providers: [
         {
           provide: ApiClientService,
           useValue: {
             pageAgentChatEvents,
+            searchAgentChatEvents,
             setUnauthorizedHandler: vi.fn(),
             getFleet: vi.fn(async () => ({ workers: [], tasks: [] })),
             listAgentAccounts: vi.fn(async () => ({ accounts: [{ ...claudeAccount(), worker_id: FIXTURE_WORKER_ID }] })),
@@ -378,6 +381,26 @@ describe('AgentChatStore', () => {
       await vi.runAllTimersAsync();
       expect(orch.sessions()).toEqual([]);
       expect(orch.activeSessionId()).toBe('');
+    });
+  });
+
+  describe('chat search (SYR-FHWRV)', () => {
+    it('delegates whole-conversation search to the hub and skips blank queries', async () => {
+      searchAgentChatEvents.mockResolvedValue({
+        matches: [{ seq: 4, offset: 3, kind: 'user_message', turn_id: 't1' }],
+        total: 1,
+      });
+      const pager = store.pager(FIXTURE_CHAT_ID);
+      expect(await pager.search('   ')).toEqual({ matches: [], total: 0 });
+      expect(searchAgentChatEvents).not.toHaveBeenCalled();
+
+      const res = await pager.search('needle');
+      expect(searchAgentChatEvents).toHaveBeenCalledWith(FIXTURE_CHAT_ID, 'needle', false);
+      expect(res.total).toBe(1);
+      expect(res.matches[0].seq).toBe(4);
+
+      await pager.search('needle', true);
+      expect(searchAgentChatEvents).toHaveBeenCalledWith(FIXTURE_CHAT_ID, 'needle', true);
     });
   });
 });

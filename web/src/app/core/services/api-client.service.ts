@@ -82,7 +82,7 @@ import {
   QuestionView,
 } from '../models/question.models';
 import type { ChatEventsPage } from '../state/chat-window';
-import { CHAT_PROTOCOL, ChatEventsQuery } from './chat-protocol';
+import { CHAT_PROTOCOL, ChatEventSearchResult, ChatEventsQuery } from './chat-protocol';
 
 /** One capped page from GET /api/tickets/{id}/inspect. */
 export interface InspectResult {
@@ -871,6 +871,13 @@ export class ApiClientService {
     const events = res.events ?? [];
     const history = res.history ?? { first_seq: events[0]?.seq ?? 0, last_seq: events[events.length - 1]?.seq ?? 0, total: events.length };
     return { events, offset: res.offset ?? 0, history };
+  }
+
+  /** Searches a chat's whole stored history for a substring (SYR-FHWRV). */
+  async searchAgentChatEvents(chatId: string, q: string, includeTools = false): Promise<ChatEventSearchResult> {
+    const res = await this.request<Partial<ChatEventSearchResult>>(CHAT_PROTOCOL.restEventsSearch(chatId, q, includeTools));
+    const matches = res.matches ?? [];
+    return { matches, total: res.total ?? matches.length, truncated: res.truncated };
   }
 
   patchAgentChat(chatId: string, patch: AgentChatPatch): Promise<ChatSession> {

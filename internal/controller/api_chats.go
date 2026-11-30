@@ -209,8 +209,9 @@ func (s *Server) handleDeleteChatSession(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
-// handleChatEvents serves GET /api/chats/{id}/events for the transcript and reconnect
-// catch-up. Events are protocol.AgentChatEvent objects, in seq order. A page is chosen by
+// handleChatEvents serves GET /api/chats/{id}/events for the transcript, reconnect
+// catch-up, and whole-conversation search (q=, with optional tools=1; SYR-FHWRV).
+// Events are protocol.AgentChatEvent objects, in seq order. A page is chosen by
 // one of after_seq (forward, the default), before_seq (backward; 0 means from the end) or
 // offset (by position, for a scrollbar drag), each with limit. The reply also carries the
 // chat's whole span (history) and the position of the first returned event (offset), so
@@ -224,6 +225,16 @@ func (s *Server) handleChatEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if q.Has("q") {
+		includeTools := q.Get("tools") == "1" || strings.EqualFold(q.Get("tools"), "true")
+		res, err := s.store.SearchChatEvents(ctx, id, q.Get("q"), includeTools)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
 	after, _ := strconv.ParseInt(q.Get("after_seq"), 10, 64)
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	var evs []store.ChatEvent

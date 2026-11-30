@@ -79,3 +79,89 @@ func TestChatEventsAPIPagesBackwards(t *testing.T) {
 		t.Fatalf("empty forward page: %+v", end)
 	}
 }
+
+// GET /api/chats/{id}/events?q= searches a 5,001-event chat over user text and agent prose
+// (tool output off by default, enabled with tools=1) and returns exact seqs and offsets.
+func TestChatEventsAPISearch5k(t *testing.T) {
+	cs := newChatServer(t)
+	ctx := context.Background()
+	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-5k", Title: "5k", Backend: store.ChatBackendAgent, Status: protocol.ChatStatusIdle}); err != nil {
+		t.Fatal(err)
+	}
+	const turns = 1667 // 3 events each = 5,001 events
+	var seq int64
+	for i := 0; i < turns; i++ {
+		turnID := fmt.Sprintf("t-%d", i)
+		uText := fmt.Sprintf("Question %d", i)
+		if i == 1 {
+			uText = "Early Zephyr prompt"
+		}
+		aText := fmt.Sprintf("Answer %d.", i)
+		if i == 1665 {
+			aText = "Late zephyr reply"
+		}
+		evs := []protocol.AgentChatEvent{
+			{ChatID: "c-5k", TurnID: turnID, Seq: seq + 1, Kind: protocol.EventUserMessage, Text: uText},
+			{ChatID: "c-5k", TurnID: turnID, Seq: seq + 2, Kind: protocol.EventMessage, MessageID: fmt.Sprintf("m-%d", i), Text: aText},
+			{ChatID: "c-5k", TurnID: turnID, Seq: seq + 3, Kind: protocol.EventTurnEnd, StopReason: "end_turn"},
+		}
+		if i == 500 {
+			evs[2] = protocol.AgentChatEvent{
+				ChatID:   "c-5k",
+				TurnID:   turnID,
+				Seq:      seq + 3,
+				Kind:     protocol.EventToolCall,
+				ToolCall: &protocol.AgentToolCall{ID: "tc-500", Name: "Bash", Output: "zephyr in tool output", Status: "completed"},
+			}
+		}
+		for _, ev := range evs {
+			b, _ := json.Marshal(ev)
+			if _, err := cs.st.AppendChatEvent(ctx, store.ChatEvent{ChatID: "c-5k", Seq: ev.Seq, TurnID: ev.TurnID, Kind: ev.Kind, JSON: string(b)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		seq += 3
+	}
+
+	search := func(query string) store.ChatEventSearchResult {
+		t.Helper()
+		code, raw := cs.api(t, http.MethodGet, "/api/chats/c-5k/events?"+query, nil)
+		if code != http.StatusOK {
+			t.Fatalf("GET events?%s = %d %s", query, code, raw)
+		}
+		var out store.ChatEventSearchResult
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	// Default search finds user text and agent prose across all 5,001 events, excluding tool output.
+	res := search("q=zephyr")
+	if res.Total != 2 || len(res.Matches) != 2 {
+		t.Fatalf("search(zephyr) = %+v, want 2 matches", res)
+	}
+	if res.Matches[0].Seq != 4 || res.Matches[0].Offset != 3 || res.Matches[0].Kind != protocol.EventUserMessage {
+		t.Fatalf("first match = %+v, want seq=4 offset=3 user_message", res.Matches[0])
+	}
+	if res.Matches[1].Seq != 4997 || res.Matches[1].Offset != 4996 || res.Matches[1].Kind != protocol.EventMessage {
+		t.Fatalf("second match = %+v, want seq=4997 offset=4996 message", res.Matches[1])
+	}
+
+	// Seeking to the first match's offset returns that event in the page.
+	page := cs.eventsPage(t, "c-5k", fmt.Sprintf("offset=%d&limit=1", res.Matches[0].Offset))
+	if len(page.Events) != 1 || page.Events[0].Seq != res.Matches[0].Seq {
+		t.Fatalf("seek to match offset returned %+v", page.Events)
+	}
+
+	// tools=1 includes tool output too.
+	withTools := search("q=zephyr&tools=1")
+	if withTools.Total != 3 || len(withTools.Matches) != 3 || withTools.Matches[1].Kind != protocol.EventToolCall {
+		t.Fatalf("search(zephyr, tools=1) = %+v, want 3 matches including tool_call", withTools)
+	}
+
+	// Unknown chat returns 404.
+	if code, _ := cs.api(t, http.MethodGet, "/api/chats/missing/events?q=zephyr", nil); code != http.StatusNotFound {
+		t.Fatalf("missing chat search = %d, want 404", code)
+	}
+}

@@ -37,6 +37,12 @@ export const CHAT_PROTOCOL = {
     if (q.limit) p.set('limit', String(q.limit));
     return `/api/chats/${encodeURIComponent(id)}/events?${p.toString()}`;
   },
+  /** Whole-conversation search over stored events (user text + agent prose; tools optional). */
+  restEventsSearch: (id: string, q: string, includeTools = false) => {
+    const p = new URLSearchParams({ q });
+    if (includeTools) p.set('tools', '1');
+    return `/api/chats/${encodeURIComponent(id)}/events?${p.toString()}`;
+  },
   restAccounts: '/api/agents/accounts',
   restAccountsRefresh: '/api/agents/accounts/refresh',
 
@@ -53,4 +59,19 @@ export interface ChatEventsQuery {
   before?: number;
   offset?: number;
   limit?: number;
+}
+
+/** One search hit in a chat's stored events (SYR-FHWRV). */
+export interface ChatEventMatch {
+  seq: number;
+  offset: number;
+  kind: string;
+  turn_id?: string;
+}
+
+/** Response from GET /api/chats/{id}/events?q=. */
+export interface ChatEventSearchResult {
+  matches: ChatEventMatch[];
+  total: number;
+  truncated?: boolean;
 }

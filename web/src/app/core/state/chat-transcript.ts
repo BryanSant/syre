@@ -25,6 +25,8 @@ export interface UserItem {
   at: string;
   /** Sent by this browser and not yet echoed by the hub. */
   pending?: boolean;
+  /** Stored event seqs that produced this item (for find-in-chat highlight). */
+  seqs?: number[];
 }
 export interface AssistantItem {
   type: 'assistant';
@@ -34,6 +36,7 @@ export interface AssistantItem {
   text: string;
   streaming: boolean;
   at: string;
+  seqs?: number[];
 }
 export interface ThoughtItem {
   type: 'thought';
@@ -49,6 +52,7 @@ export interface ToolItem {
   turnId: string;
   call: AgentToolCall;
   at: string;
+  seqs?: number[];
 }
 export interface PlanItem {
   type: 'plan';
@@ -95,6 +99,7 @@ export interface NoticeItem {
   turnId: string;
   text: string;
   at: string;
+  seqs?: number[];
 }
 
 export type TranscriptItem =
@@ -174,7 +179,15 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         const idx = items.findIndex((i) => i.type === 'user' && i.pending && i.text.trim() === parsed.text.trim());
         if (idx >= 0) items = items.filter((_, n) => n !== idx);
       }
-      items.push(...notices, { type: 'user', key: `u:${turnId || ev.seq}`, turnId, text: parsed.text, files: parsed.files, at });
+      items.push(...notices, {
+        type: 'user',
+        key: `u:${turnId || ev.seq}`,
+        turnId,
+        text: parsed.text,
+        files: parsed.files,
+        at,
+        seqs: ev.seq > 0 ? [ev.seq] : undefined,
+      });
       return { ...s, items, currentTurnId: turnId, status: 'working', subtitle: '' };
     }
 
@@ -200,10 +213,10 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       const idx = findAssistant(items, turnId, ev.message_id);
       if (idx >= 0) {
         const cur = items[idx] as AssistantItem;
-        items[idx] = { ...cur, text: cur.text + (ev.text ?? ''), streaming: true };
+        items[idx] = { ...cur, text: cur.text + (ev.text ?? ''), streaming: true, seqs: withSeq(cur.seqs, ev.seq) };
       } else {
         const mid = ev.message_id || `live:${turnId}:${items.length}`;
-        items.push({ type: 'assistant', key: `a:${mid}`, turnId, messageId: mid, text: ev.text ?? '', streaming: true, at });
+        items.push({ type: 'assistant', key: `a:${mid}`, turnId, messageId: mid, text: ev.text ?? '', streaming: true, at, seqs: withSeq(undefined, ev.seq) });
       }
       return working({ ...s, items, currentTurnId: turnId || s.currentTurnId });
     }
@@ -212,10 +225,11 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       const items = closeThoughts(s.items, turnId);
       const idx = findAssistant(items, turnId, ev.message_id, true);
       if (idx >= 0) {
-        items[idx] = { ...(items[idx] as AssistantItem), text: ev.text ?? '', streaming: false };
+        const cur = items[idx] as AssistantItem;
+        items[idx] = { ...cur, text: ev.text ?? '', streaming: false, seqs: withSeq(cur.seqs, ev.seq) };
       } else {
         const mid = ev.message_id || `msg:${turnId}:${items.length}`;
-        items.push({ type: 'assistant', key: `a:${mid}`, turnId, messageId: mid, text: ev.text ?? '', streaming: false, at });
+        items.push({ type: 'assistant', key: `a:${mid}`, turnId, messageId: mid, text: ev.text ?? '', streaming: false, at, seqs: withSeq(undefined, ev.seq) });
       }
       return { ...s, items };
     }
@@ -240,10 +254,10 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       if (idx >= 0) {
         const cur = items[idx] as ToolItem;
         merged = mergeToolCall(cur.call, call);
-        items[idx] = { ...cur, call: merged };
+        items[idx] = { ...cur, call: merged, seqs: withSeq(cur.seqs, ev.seq) };
       } else {
         merged = { ...call, status: call.status || 'pending' };
-        items.push({ type: 'tool', key: `tc:${call.id}`, turnId, call: merged, at });
+        items.push({ type: 'tool', key: `tc:${call.id}`, turnId, call: merged, at, seqs: withSeq(undefined, ev.seq) });
       }
       const running = merged.status === 'running' || merged.status === 'pending';
       const next = { ...s, items };
@@ -433,6 +447,11 @@ export function endsWithQuestion(text: string): boolean {
 }
 
 // --- helpers ---------------------------------------------------------------------------
+
+function withSeq(cur: number[] | undefined, seq: number): number[] | undefined {
+  if (seq <= 0) return cur;
+  return cur ? [...cur, seq] : [seq];
+}
 
 function working(s: TranscriptState): TranscriptState {
   if (s.status === 'needs_you' || s.status === 'working') return s;
