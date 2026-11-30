@@ -35,6 +35,8 @@ func (s *Server) registerFileViewerRoutes() {
 		s.mux.Handle("GET "+sc.prefix+"/path-roots", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handlePathRoots))))
 		s.mux.Handle("GET "+sc.prefix+"/tool-calls/{callId}/detail", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleToolCallDetail))))
 		s.mux.Handle("GET "+sc.prefix+"/file", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleSessionFile))))
+		s.mux.Handle("GET "+sc.prefix+"/open-in-editor", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleEditorAvailable))))
+		s.mux.Handle("POST "+sc.prefix+"/open-in-editor", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleOpenInEditor))))
 	}
 }
 

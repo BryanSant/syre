@@ -47,6 +47,8 @@ func (s *Server) registerSessionSaveRoutes() {
 	s.mux.Handle("POST /api/chats/{id}/save", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleSaveChat)))
 	s.mux.Handle("POST /api/tasks/{id}/save", s.requireBrowserAuth(s.byRef(ids.Task, s.handleSaveTask)))
 	s.mux.Handle("GET /api/saved-sessions/{name}", s.requireBrowserAuth(s.handleGetSavedSession))
+	s.mux.Handle("GET /api/saved-sessions/{name}/open-in-editor", s.requireBrowserAuth(s.handleSavedEditorAvailable))
+	s.mux.Handle("POST /api/saved-sessions/{name}/open-in-editor", s.requireBrowserAuth(s.handleOpenSavedInEditor))
 }
 
 // sessionsDir returns the directory where saved sessions are written on the hub.

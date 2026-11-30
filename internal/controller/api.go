@@ -64,6 +64,9 @@ type Server struct {
 	orchChatMu sync.Mutex
 	// boundAddr is the address the HTTP server listens on (SetListenAddr; guarded by cfgMu).
 	boundAddr string
+	// openFile opens a file in the user's editor on the hub's machine (nil = openeditor
+	// with editor.command; tests replace it; editor_open.go).
+	openFile func(path string, line int) error
 	// launch starts syred on the hub's machine and on SSH hosts (launch.go).
 	launch *launcher
 	// machines holds machine-credential state (machine_auth.go).
