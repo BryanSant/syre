@@ -606,6 +606,7 @@ func agyModel(b []byte) string {
 //   - 132 tool call: tool_call running, then completed (with the result), failed (with
 //     the error) or cancelled; one that starts or ends a background job (agyCallJob)
 //     also a job event;
+//   - update_steps (a 132 step): also a plan event once it is done;
 //   - 101 message: the end of a background job (agyMessageJob), with the end of the
 //     async run_command's tool call;
 //   - everything else is skipped.
@@ -678,6 +679,11 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 			switch st.Status {
 			case agyDone:
 				tc.Status = "completed"
+				if tc.Name == "update_steps" {
+					if plan := agyPlan(pbBytes(st.Payload, 5, 4, 3)); plan != nil {
+						add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
+					}
+				}
 				rawOut := pbString(st.Payload, 140, 2, 1)
 				tc.Output = chat.Redact(chat.Truncate(rawOut, 4000))
 				if tc.Kind == "execute" {

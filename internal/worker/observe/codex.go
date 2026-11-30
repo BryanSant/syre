@@ -594,6 +594,11 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 				}
 				working(at)
 				input := cmpOr(p.Input, p.Arguments)
+				if p.Name == "update_plan" {
+					if plan := codexPlan(input); plan != nil {
+						add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
+					}
+				}
 				tc := codexToolCall(p.CallID, p.Name, input)
 				chat.SetFullInput(tc, input, codexInputMax, chat.Redact)
 				tools[p.CallID] = tc

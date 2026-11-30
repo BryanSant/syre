@@ -57,6 +57,8 @@ type CopilotSource struct {
 	clients map[string]string // session dir → client_name
 	table   map[int]shells.Proc
 	tableAt time.Time
+	// todos is each session's todo list, kept between chunks of its events.jsonl.
+	todos map[string]*copilotTodos
 }
 
 // Agent implements Source.
@@ -246,7 +248,17 @@ func (c *CopilotSource) Read(_ context.Context, s Session, offset int64) ([]prot
 	if err != nil || len(chunk) == 0 {
 		return nil, next, err
 	}
-	return CopilotEvents(s.ID, chunk), next, nil
+	c.mu.Lock()
+	if c.todos == nil || len(c.todos) > 1024 {
+		c.todos = map[string]*copilotTodos{}
+	}
+	td := c.todos[s.Path]
+	if td == nil || offset == 0 {
+		td = &copilotTodos{}
+		c.todos[s.Path] = td
+	}
+	c.mu.Unlock()
+	return copilotEvents(s.ID, chunk, td), next, nil
 }
 
 type copilotEvent struct {
@@ -427,11 +439,17 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 //     (copilot ends a "turn" after every model call);
 //   - abort: turn_end cancelled, status idle; session.shutdown: status done;
 //   - session.usage_record: usage;
+//   - sql calls that edit the todos table: plan (copilotTodos);
 //   - background shells and sub-agents: job (copilotJobs).
 //
 // A sub-agent's records (agentId set) are in the same file: its tool calls and prompts
 // show, its messages and turns don't.
 func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
+	return copilotEvents(sessionID, lines, &copilotTodos{})
+}
+
+// copilotEvents is CopilotEvents with the todo list kept from the file's earlier chunks.
+func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
 	status, waiting, model := "", "", ""
 	final := false
@@ -530,6 +548,7 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				set(protocol.ChatStatusWorking, at)
 			}
 			tc := copilotToolCall(d.ToolCallID, d.ToolName, d.ToolTitle, d.Arguments)
+			todos.start(d.ToolCallID, d.ToolName, d.Arguments)
 			tools[d.ToolCallID] = tc
 			cp := *tc
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: d.ParentToolCallID, ToolCall: &cp}, at)
@@ -579,6 +598,10 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				tc.Output = redactCut(d.Error.Message, chat.ClaudeOutputMax)
 			}
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: d.ParentToolCallID, ToolCall: tc}, at)
+			// A sub-agent's todos don't replace the session's plan card.
+			if plan := todos.done(d.ToolCallID, tc.Status == "completed"); plan != nil && d.ParentToolCallID == "" {
+				add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
+			}
 			if slices.ContainsFunc(prompts, func(p copilotPrompt) bool { return p.id == "tool:"+d.ToolCallID }) {
 				answered("tool:"+d.ToolCallID, at)
 			}
