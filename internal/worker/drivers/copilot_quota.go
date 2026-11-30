@@ -16,6 +16,10 @@ type copilotQuota struct {
 	WindowLabel string
 	UsedPercent float64
 	ResetAt     string // RFC 3339, "" if unknown
+	// Plan is copilot_plan ("individual", "business"...); RetrievedAt is when the CLI last
+	// refreshed the cache (zero if unknown), so a reader can say how old the numbers are.
+	Plan        string
+	RetrievedAt time.Time
 }
 
 // copilotCacheDir mirrors copilot's COPILOT_CACHE_HOME default (`copilot help environment`):
@@ -93,6 +97,7 @@ func readCopilotQuotas(cacheDir string) []copilotQuota {
 		CopilotUserCache map[string]struct {
 			RetrievedAt time.Time `json:"retrievedAt"`
 			Response    struct {
+				CopilotPlan       string                     `json:"copilot_plan"`
 				QuotaResetDateUTC string                     `json:"quota_reset_date_utc"`
 				QuotaSnapshots    map[string]copilotSnapshot `json:"quota_snapshots"`
 			} `json:"response"`
@@ -104,12 +109,13 @@ func readCopilotQuotas(cacheDir string) []copilotQuota {
 	// One entry per signed-in account; report the most recently refreshed one.
 	var (
 		latest    time.Time
+		plan      string
 		resetDate string
 		snaps     map[string]copilotSnapshot
 	)
 	for _, e := range cache.CopilotUserCache {
 		if snaps == nil || e.RetrievedAt.After(latest) {
-			latest, resetDate, snaps = e.RetrievedAt, e.Response.QuotaResetDateUTC, e.Response.QuotaSnapshots
+			latest, plan, resetDate, snaps = e.RetrievedAt, e.Response.CopilotPlan, e.Response.QuotaResetDateUTC, e.Response.QuotaSnapshots
 		}
 	}
 	names := make([]string, 0, len(snaps))
@@ -123,7 +129,7 @@ func readCopilotQuotas(cacheDir string) []copilotQuota {
 		if name == "completions" || s.Unlimited || s.Entitlement <= 0 || (s.HasQuota != nil && !*s.HasQuota) {
 			continue
 		}
-		q := copilotQuota{Label: "Copilot", WindowLabel: name, UsedPercent: 100 - s.PercentRemaining, ResetAt: resetDate}
+		q := copilotQuota{Label: "Copilot", WindowLabel: name, UsedPercent: 100 - s.PercentRemaining, ResetAt: resetDate, Plan: plan, RetrievedAt: latest}
 		switch name {
 		case "premium_interactions":
 			q.Label, q.WindowLabel = "Copilot Premium", "premium"
@@ -169,6 +175,8 @@ type PlanQuota struct {
 	Window      string // copilot: "premium" or "chat" (both reset monthly)
 	UsedPercent float64
 	ResetsAt    *time.Time
+	Plan        string     // copilot_plan, "" if unknown
+	ObservedAt  *time.Time // when the CLI last refreshed its cache, nil if unknown
 }
 
 // CopilotPlanUsage returns copilot's cached plan quotas for an account env (COPILOT_CACHE_HOME
@@ -176,7 +184,11 @@ type PlanQuota struct {
 func CopilotPlanUsage(env []string) []PlanQuota {
 	var out []PlanQuota
 	for _, q := range readCopilotQuotas(copilotCacheDir(env)) {
-		p := PlanQuota{Label: q.Label, Window: q.WindowLabel, UsedPercent: q.UsedPercent}
+		p := PlanQuota{Label: q.Label, Window: q.WindowLabel, UsedPercent: q.UsedPercent, Plan: q.Plan}
+		if !q.RetrievedAt.IsZero() {
+			at := q.RetrievedAt.UTC()
+			p.ObservedAt = &at
+		}
 		if q.ResetAt != "" {
 			if t, err := time.Parse(time.RFC3339, q.ResetAt); err == nil {
 				p.ResetsAt = &t
