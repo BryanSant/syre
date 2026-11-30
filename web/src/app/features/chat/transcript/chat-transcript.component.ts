@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -15,7 +16,10 @@ import {
 } from '@angular/core';
 import { AgentAccount, AgentRelogin, AgentTokenUsage, ChatStatus } from '../../../core/models/agent-chat.models';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
+import { stripTerminal } from '../../../core/state/agent-text';
 import { ElicitationItem, ErrorItem, TranscriptItem, transcriptText } from '../../../core/state/chat-transcript';
+import { TurnBlock, groupTurns, isFoldable, turnMarkdown, workSummary } from '../../../core/state/chat-turns';
+import { copyMarkdown } from '../../../shared/copy-markdown';
 import {
   DEFAULT_EVENT_PX,
   ScrollState,
@@ -71,7 +75,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   selector: 'sy-chat-transcript',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent],
+  imports: [IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet],
   host: {
     class: 'block relative min-h-0 group/transcript',
     '[attr.data-resident-events]': 'paging().resident',
@@ -79,6 +83,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
     '[attr.data-paged-after]': 'paging().after',
   },
   styles: `
+    /* Each turn is one unit: a hairline and room above every turn but the first. */
+    .sy-turn-next {
+      border-top: 1px solid var(--sy-hairline);
+      padding-top: 1.25rem;
+      margin-top: 0.5rem;
+    }
     .sy-transcript-skeleton {
       background-image: repeating-linear-gradient(
         to bottom,
@@ -112,7 +122,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
           [style.height.px]="geometry().topPx"
           [class.sy-transcript-skeleton]="late()"
         ></div>
-        <div #content class="space-y-4">
+        <div #content class="space-y-4" data-transcript-content>
           @if (compactedAt() && paging().before === 0) {
             <p
               class="flex items-start gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12 leading-relaxed text-[var(--sy-text-muted)]"
@@ -123,7 +133,95 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               <span>{{ compactedText() }}</span>
             </p>
           }
-          @for (it of flowItems(); track it.key) {
+          @for (t of turns(); track t.key) {
+            <section
+              class="sy-turn space-y-4"
+              [class.sy-turn-next]="!$first"
+              data-testid="turn"
+              [attr.data-turn]="t.key"
+              [attr.data-folded]="folded(t) ? 'true' : null"
+              [attr.aria-label]="turnLabel(t)"
+            >
+              @if (t.prompt) {
+                <ng-container *ngTemplateOutlet="item; context: { $implicit: t.prompt }" />
+              }
+              @if (foldable(t)) {
+                <div class="sy-ti" [attr.data-key]="'work:' + t.key">
+                  <button
+                    type="button"
+                    class="sy-btn sy-btn-sm -ml-2 gap-1.5 fs-12 text-[var(--sy-text-muted)]"
+                    data-testid="turn-work-toggle"
+                    [attr.aria-expanded]="!folded(t)"
+                    (click)="toggleTurn(t)"
+                  >
+                    <app-icon name="list-todo" [size]="12" />
+                    <span>{{ folded(t) ? 'Worked' : 'Hide work' }}</span>
+                    @if (workSummary(t); as ws) {
+                      <span class="text-[var(--sy-text-muted)]">· {{ ws }}</span>
+                    }
+                    <span class="transition-transform" [class.rotate-90]="!folded(t)"><app-icon name="chevron-right" [size]="10" /></span>
+                  </button>
+                </div>
+              }
+              @for (it of t.work; track it.key) {
+                @if (!folded(t) || !isFoldable(it)) {
+                  <ng-container *ngTemplateOutlet="item; context: { $implicit: it }" />
+                }
+              }
+              @if (t.answer) {
+                <ng-container *ngTemplateOutlet="item; context: { $implicit: t.answer }" />
+              }
+              @for (it of t.after; track it.key) {
+                <ng-container *ngTemplateOutlet="item; context: { $implicit: it }" />
+              }
+              @if (t.done) {
+                <div
+                  class="sy-ti flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]"
+                  [attr.data-key]="t.end?.key ?? 'foot:' + t.key"
+                  data-testid="turn-end"
+                >
+                  @if (t.end; as e) {
+                    @if (e.repliedWithQuestion) {
+                      <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a]" data-testid="replied-question">
+                        <app-icon name="question" [size]="11" />
+                        Replied with a question
+                      </span>
+                    }
+                    @if (e.stopReason === 'cancelled') {
+                      <span>Stopped</span>
+                    } @else if (e.stopReason === 'max_tokens') {
+                      <span>Stopped at the output limit</span>
+                    } @else if (e.stopReason === 'refusal') {
+                      <span>The agent declined</span>
+                    } @else if (e.stopReason === 'error') {
+                      <span>Ended with an error</span>
+                    }
+                    @if (e.usage) {
+                      <span class="font-mono-ide" data-testid="usage">{{ usage(e.usage) }}</span>
+                    }
+                  }
+                  @if (turnTime(t); as tt) {
+                    <time class="tabular-nums" [attr.datetime]="t.endedAt" [title]="tt.full">{{ tt.text }}</time>
+                  }
+                  @if (copyable(t)) {
+                    <button
+                      type="button"
+                      class="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[var(--sy-text-muted)] hover:bg-[var(--sy-raised)] hover:text-[var(--sy-text-secondary)] cursor-pointer sy-focusable"
+                      data-testid="turn-copy"
+                      [attr.aria-label]="copiedTurn() === t.key ? 'Answer copied' : 'Copy this answer as markdown'"
+                      title="Copy this answer (markdown)"
+                      (click)="copyTurn(t)"
+                    >
+                      <app-icon [name]="copiedTurn() === t.key ? 'check' : 'copy'" [size]="11" />
+                      <span aria-live="polite">{{ copiedTurn() === t.key ? 'Copied' : 'Copy' }}</span>
+                    </button>
+                  }
+                </div>
+              }
+            </section>
+          }
+
+          <ng-template #item let-it>
             <div class="sy-ti" [attr.data-key]="it.key">
               @switch (it.type) {
                 @case ('user') {
@@ -177,7 +275,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                       <span class="transition-transform" [class.rotate-90]="openThoughts().has(it.key)"><app-icon name="chevron-right" [size]="10" /></span>
                     </button>
                     @if (openThoughts().has(it.key)) {
-                      <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">{{ it.text }}</div>
+                      <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">{{ plain(it.text) }}</div>
                     }
                   </div>
                 }
@@ -243,29 +341,9 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                     <span>{{ it.text }}</span>
                   </div>
                 }
-                @case ('turn_end') {
-                  <div class="flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="turn-end">
-                    @if (it.repliedWithQuestion) {
-                      <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a]" data-testid="replied-question">
-                        <app-icon name="question" [size]="11" />
-                        Replied with a question
-                      </span>
-                    }
-                    @if (it.stopReason === 'cancelled') {
-                      <span>Stopped</span>
-                    } @else if (it.stopReason === 'max_tokens') {
-                      <span>Stopped at the output limit</span>
-                    } @else if (it.stopReason === 'refusal') {
-                      <span>The agent declined</span>
-                    }
-                    @if (it.usage) {
-                      <span class="font-mono-ide" data-testid="usage">{{ usage(it.usage) }}</span>
-                    }
-                  </div>
-                }
               }
             </div>
-          }
+          </ng-template>
 
           <!-- While the live tail is paged out below, its status and cards wait there. -->
           @if (paging().after === 0 && status() === 'working' && !hasStreaming()) {
@@ -407,15 +485,21 @@ export class ChatTranscriptComponent {
   readonly pendingCards = computed(() =>
     this.items().filter((i): i is ElicitationItem => i.type === 'elicitation' && (i.state === 'pending' || i.state === 'answering')),
   );
-  /** Items that render in the flow (pending elicitations, dismissed errors and bare turn ends don't). */
+  /** Items that render in the flow (pending elicitations and dismissed errors don't). */
   readonly flowItems = computed(() =>
     this.items().filter((i) => {
       if (i.type === 'elicitation') return !(i.state === 'pending' || i.state === 'answering');
       if (i.type === 'error') return !i.dismissed;
-      if (i.type === 'turn_end') return i.repliedWithQuestion || !!i.usage || i.stopReason !== 'end_turn';
       return true;
     }),
   );
+  /** The flow as turns: prompt, work, answer, and a footer once done (SYR-DCY8M). */
+  readonly turns = computed(() => groupTurns(this.flowItems()));
+  /** Turns the user folded or unfolded, overriding the default, by turn key. */
+  readonly turnFold = signal<Map<string, boolean>>(new Map());
+  readonly copiedTurn = signal<string | null>(null);
+  readonly isFoldable = isFoldable;
+  readonly workSummary = workSummary;
   readonly questionTurns = computed(
     () => new Set(this.items().filter((i) => i.type === 'turn_end' && i.repliedWithQuestion).map((i) => i.turnId)),
   );
@@ -583,10 +667,10 @@ export class ChatTranscriptComponent {
     }
   }
 
-  /** The items rendered in the flow, in order (wrappers carrying data-key). */
+  /** The items rendered in the flow, in order (wrappers carrying data-key, inside their turns). */
   private itemEls(): HTMLElement[] {
     const content = this.contentRef()?.nativeElement;
-    return content ? (Array.from(content.children).filter((c) => (c as HTMLElement).dataset['key']) as HTMLElement[]) : [];
+    return content ? Array.from(content.querySelectorAll<HTMLElement>('.sy-ti[data-key]')) : [];
   }
 
   /** Remembers the first item whose bottom is below the viewport top (binary search). */
@@ -635,6 +719,58 @@ export class ChatTranscriptComponent {
   private scrollToBottom(): void {
     const el = this.scroller();
     if (el) this.setScrollTop(el.scrollHeight);
+  }
+
+  /** A finished turn with an answer can fold its work (a tool call, or a few steps) into one line. */
+  foldable(t: TurnBlock): boolean {
+    return t.done && !!t.answer && (t.toolCount > 0 || t.foldable >= 2);
+  }
+
+  folded(t: TurnBlock): boolean {
+    if (!this.foldable(t)) return false;
+    return this.turnFold().get(t.key) ?? t.foldByDefault;
+  }
+
+  toggleTurn(t: TurnBlock): void {
+    const next = !this.folded(t);
+    this.turnFold.update((m) => new Map(m).set(t.key, next));
+  }
+
+  copyable(t: TurnBlock): boolean {
+    return [...t.work, ...(t.answer ? [t.answer] : []), ...t.after].some((i) => i.type === 'assistant' && i.text.trim());
+  }
+
+  /** Copies the turn's answer: its assistant messages as markdown, tool calls left out (SYR-KZWMF). */
+  async copyTurn(t: TurnBlock): Promise<void> {
+    const md = turnMarkdown(t);
+    if (!md) return;
+    try {
+      await copyMarkdown(md);
+    } catch {
+      return; // clipboard refused (no focus or permission): no confirmation
+    }
+    this.copiedTurn.set(t.key);
+    setTimeout(() => {
+      if (this.copiedTurn() === t.key) this.copiedTurn.set(null);
+    }, 1500);
+  }
+
+  turnTime(t: TurnBlock): { text: string; full: string } | null {
+    const d = new Date(t.endedAt);
+    if (Number.isNaN(d.getTime())) return null;
+    return {
+      text: d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+      full: d.toLocaleString(),
+    };
+  }
+
+  turnLabel(t: TurnBlock): string {
+    const p = t.prompt?.text.trim();
+    return p ? `Turn: ${p.length > 60 ? p.slice(0, 60) + '…' : p}` : 'Turn';
+  }
+
+  plain(text: string): string {
+    return stripTerminal(text);
   }
 
   toggleThought(key: string): void {

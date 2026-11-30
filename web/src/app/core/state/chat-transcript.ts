@@ -14,6 +14,7 @@ import {
   ChatStatus,
 } from '../models/agent-chat.models';
 import { CHAT_PROTOCOL } from '../services/chat-protocol';
+import { cleanProse, splitWrappers, stripTerminal } from './agent-text';
 
 export interface UserItem {
   type: 'user';
@@ -152,15 +153,28 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
 
   switch (ev.kind) {
     case CHAT_PROTOCOL.userMessageKind: {
-      const parsed = splitAttachments(ev.text ?? '');
+      // Wrappers the agent CLI wrote around its own notes are not the user's words: a
+      // task notification becomes a notice, the rest is dropped.
+      const clean = splitWrappers(stripTerminal(ev.text ?? ''));
+      const parsed = splitAttachments(clean.text);
+      const notices: TranscriptItem[] = clean.notices.map((text, n) => ({
+        type: 'notice',
+        key: `notice:${ev.seq || s.items.length}:${n}`,
+        turnId,
+        text,
+        at,
+      }));
+      if (!parsed.text && !parsed.files.length) {
+        return notices.length ? { ...s, items: [...s.items, ...notices] } : s;
+      }
       // Replace the optimistic copy: matched by turn id, or (if the hub assigned its own
       // turn id) by being the oldest pending prompt with the same text.
       let items = s.items.filter((i) => !(i.type === 'user' && i.pending && i.turnId === turnId));
       if (items.length === s.items.length) {
-        const idx = items.findIndex((i) => i.type === 'user' && i.pending && i.text === parsed.text);
+        const idx = items.findIndex((i) => i.type === 'user' && i.pending && i.text.trim() === parsed.text.trim());
         if (idx >= 0) items = items.filter((_, n) => n !== idx);
       }
-      items.push({ type: 'user', key: `u:${turnId || ev.seq}`, turnId, text: parsed.text, files: parsed.files, at });
+      items.push(...notices, { type: 'user', key: `u:${turnId || ev.seq}`, turnId, text: parsed.text, files: parsed.files, at });
       return { ...s, items, currentTurnId: turnId, status: 'working', subtitle: '' };
     }
 
@@ -353,9 +367,11 @@ export function transcriptText(items: TranscriptItem[]): string {
       case 'user':
         out.push(`You:\n${i.text}${i.files.length ? `\n[files: ${i.files.join(', ')}]` : ''}`);
         break;
-      case 'assistant':
-        if (i.text) out.push(`Agent:\n${i.text}`);
+      case 'assistant': {
+        const text = cleanProse(i.text);
+        if (text) out.push(`Agent:\n${text}`);
         break;
+      }
       case 'tool':
         out.push(`[tool] ${i.call.title || i.call.name}`);
         break;

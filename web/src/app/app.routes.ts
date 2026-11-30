@@ -1,5 +1,6 @@
 import { Route, UrlMatchResult, UrlSegment, Routes } from '@angular/router';
 import { resolveSidRoute, sidMatcher } from './core/routing/sid-links';
+import { DEV_ROUTES } from './dev/dev-routes';
 
 /** Phone widths get the watch-and-answer inbox; everything wider lands in Command. */
 export const PHONE_QUERY = '(max-width: 767px)';
@@ -55,6 +56,8 @@ const modeRoutes: Route[] = [
 ];
 
 export const routes: Routes = [
+  // Dev builds only (a production build has none).
+  ...DEV_ROUTES,
   // Sign-in links. Signed out, the app shows the pairing page for /pair/{code}; signed in
   // there is nothing to pair. /approve/{code} approves a `syre login` request.
   {

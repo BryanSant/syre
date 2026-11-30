@@ -78,6 +78,37 @@ describe('markdown tokenizer', () => {
     expect(p.kind === 'p' && p.inlines).toEqual([{ kind: 'text', text: 'Clean merge; all tests pass.' }]);
   });
 
+  it('renders a real Claude reply with no space before its first word (SYR-BBFEJ)', () => {
+    // The text block of an assistant record from a Claude 2.1 session file
+    // (2026-11-30T01:15:40Z), verbatim: it starts with "Clean", not a space. The old
+    // template's `@default { {{ t.text }} }` added the space inside a pre-wrap paragraph.
+    const record = JSON.parse(
+      '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Clean merge; all Go tests and lint pass. Pushing, closing the ticket, filing the one remaining gap as a follow-up, and removing the five merged worktrees and branches:"}],"stop_reason":"tool_use"}}',
+    );
+    const text: string = record.message.content[0].text;
+    const fixture = TestBed.createComponent(MarkdownViewComponent);
+    fixture.componentRef.setInput('content', `${text}\n\n**Bold**, then \`code\`.`);
+    fixture.detectChanges();
+    const ps = (fixture.nativeElement as HTMLElement).querySelectorAll('p');
+    expect(ps[0].textContent).toBe(text);
+    expect(ps[1].textContent).toBe('Bold, then code.');
+    expect(getComputedStyle(ps[0]).whiteSpace).not.toBe('pre-wrap');
+  });
+
+  it('never shows terminal escapes or agent wrappers in prose, but keeps code exact', () => {
+    const fixture = TestBed.createComponent(MarkdownViewComponent);
+    fixture.componentRef.setInput(
+      'content',
+      '\x1b[32mBuild ok\x1b[0m\r\n\r\n<system-reminder>\nhidden\n</system-reminder>\n\n```\n  two  spaces\tand tab\n```',
+    );
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('p')?.textContent).toBe('Build ok');
+    expect(root.textContent).not.toContain('hidden');
+    expect(root.textContent).not.toContain('\x1b');
+    expect(root.querySelector('pre code')?.textContent).toBe('  two  spaces\tand tab');
+  });
+
   it('renders a GFM table, as Claude wrote it, as a real table', () => {
     const src = [
       'Where every agent stands now:',

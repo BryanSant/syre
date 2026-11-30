@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, input, signal } from '@angular/core';
 import { Lexer, type Token, type Tokens } from 'marked';
+import { cleanProse } from '../core/state/agent-text';
 import { IconComponent } from './icon.component';
 
 /**
@@ -190,11 +191,13 @@ export class MarkdownViewComponent {
   }
 }
 
-/** Parses agent markdown (GFM, single newlines as line breaks) into renderable blocks. */
+/** Parses agent markdown (GFM, single newlines as line breaks) into renderable blocks, after cleanProse. */
 export function parseMarkdown(src: string): MarkdownBlock[] {
   let tokens: Token[];
   try {
-    tokens = Lexer.lex(src.replace(/\r\n?/g, '\n'), { gfm: true, breaks: true });
+    // Terminal escapes, CRLF and agent CLI wrappers never reach the lexer.
+    src = cleanProse(src);
+    tokens = Lexer.lex(src, { gfm: true, breaks: true });
   } catch {
     return src.trim() ? [{ id: 1, kind: 'p', inlines: [{ kind: 'text', text: src }] }] : [];
   }

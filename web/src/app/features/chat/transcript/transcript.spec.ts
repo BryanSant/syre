@@ -134,7 +134,7 @@ describe('ChatTranscriptComponent', () => {
     expect(el.textContent).toContain('Let me look at the test suite.');
     const tool = el.querySelector('[data-tool-status]')!;
     expect(tool.getAttribute('data-tool-status')).toBe('completed');
-    expect(tool.textContent).toContain('Run: go test ./...');
+    expect(tool.querySelector('[data-testid="tool-title"]')!.textContent).toContain('$ go test ./...');
     expect(el.querySelector('[data-testid="plan"]')!.textContent).toContain('Fix failures');
     expect(el.querySelector('[data-testid="assistant-message"]')!.textContent).toContain('Want me to commit?');
     expect(el.querySelector('[data-testid="replied-question"]')).toBeTruthy();
@@ -146,8 +146,13 @@ describe('ChatTranscriptComponent', () => {
     const btn = el.querySelector('[data-tool-status] button') as HTMLButtonElement;
     btn.click();
     await render();
+    // A shell call reads as the command and its output, with the raw JSON behind Raw.
+    expect(el.querySelector('[data-testid="tool-command"]')!.textContent).toBe('$ go test ./...');
+    expect(el.querySelector('[data-testid="tool-output"]')!.textContent).toContain('syre/internal');
+    expect(el.textContent).not.toContain('"command"');
+    (el.querySelector('[data-testid="tool-raw"]') as HTMLButtonElement).click();
+    await render();
     expect(el.textContent).toContain('"command": "go test ./..."');
-    expect(el.textContent).toContain('syre/internal');
   });
 
   it('puts a permission request at the bottom with its options and answers it', async () => {
@@ -173,7 +178,7 @@ describe('ChatTranscriptComponent', () => {
     // Rendered after the flowing items.
     const all = Array.from(el.querySelectorAll('[data-testid="assistant-message"], [data-elicitation-kind]'));
     expect(all.at(-1)!.getAttribute('data-elicitation-kind')).toBe('permission');
-    expect(cards[0].textContent).toContain('Run: rm -rf build');
+    expect(cards[0].textContent).toContain('$ rm -rf build');
     const deny = cards[0].querySelector('[data-option="reject_once"]') as HTMLButtonElement;
     expect(deny.classList.contains('sy-btn-danger')).toBe(true);
     (cards[0].querySelector('[data-option="allow_once"]') as HTMLButtonElement).click();
@@ -287,5 +292,76 @@ describe('ChatTranscriptComponent', () => {
     await render();
     expect(scroller.scrollTop).toBe(2000);
     expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+  });
+
+  /** Two finished turns: a long tool run with narration, then a short answer. */
+  function twoTurns() {
+    const tool = (id: string, cmd: string) =>
+      ev('tool_call', {
+        turn_id: 'a',
+        tool_call: { id, name: 'Bash', kind: 'execute', status: 'completed', input: JSON.stringify({ command: cmd }), output: 'ok' },
+      });
+    return [
+      ev('user_message', { turn_id: 'a', text: 'Build and test it' }),
+      ev('message', { turn_id: 'a', message_id: 'a1', text: 'Building first.' }),
+      tool('c1', 'make build'),
+      tool('c2', 'make test'),
+      ev('message', { turn_id: 'a', message_id: 'a2', text: '| Step | Result |\n|---|---|\n| build | ok |' }),
+      ev('turn_end', { turn_id: 'a', stop_reason: 'end_turn' }),
+      ev('user_message', { turn_id: 'b', text: 'Thanks' }),
+      ev('message', { turn_id: 'b', message_id: 'b1', text: 'You are welcome.' }),
+      ev('turn_end', { turn_id: 'b', stop_reason: 'end_turn' }),
+    ];
+  }
+
+  it('groups each turn: prompt, work folded to one line, the answer, a footer (SYR-DCY8M)', async () => {
+    const { el, render } = await setup(twoTurns());
+    const turns = el.querySelectorAll('[data-testid="turn"]');
+    expect(turns).toHaveLength(2);
+    expect(turns[0].querySelector('[data-testid="user-bubble"]')!.textContent).toContain('Build and test it');
+    // The finished long run is folded: the summary line, no tool cards, the answer visible.
+    expect(turns[0].getAttribute('data-folded')).toBe('true');
+    const toggle = turns[0].querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('2 tool calls');
+    expect(turns[0].querySelectorAll('sy-tool-call-card')).toHaveLength(0);
+    expect(turns[0].textContent).not.toContain('Building first.');
+    expect(turns[0].querySelector('table')).toBeTruthy();
+    expect(turns[0].querySelector('[data-testid="turn-end"]')).toBeTruthy();
+    // The short turn has nothing to fold.
+    expect(turns[1].querySelector('[data-testid="turn-work-toggle"]')).toBeNull();
+    // Unfolding shows the work in order.
+    toggle.click();
+    await render();
+    expect(turns[0].querySelectorAll('sy-tool-call-card')).toHaveLength(2);
+    expect(turns[0].textContent).toContain('Building first.');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('keeps a running turn unfolded and without a footer', async () => {
+    const { el } = await setup(twoTurns().slice(0, 4));
+    const turn = el.querySelector('[data-testid="turn"]')!;
+    expect(turn.querySelectorAll('sy-tool-call-card')).toHaveLength(2);
+    expect(turn.querySelector('[data-testid="turn-work-toggle"]')).toBeNull();
+    expect(turn.querySelector('[data-testid="turn-end"]')).toBeNull();
+  });
+
+  it("copies one turn's answer as markdown, tools left out, and says Copied (SYR-KZWMF)", async () => {
+    const writes: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (t: string) => void writes.push(t) },
+    });
+    const { el, render } = await setup(twoTurns());
+    const copy = el.querySelectorAll<HTMLButtonElement>('[data-testid="turn-copy"]');
+    expect(copy).toHaveLength(2);
+    expect(copy[0].tagName).toBe('BUTTON');
+    copy[0].click();
+    await new Promise((r) => setTimeout(r));
+    await render();
+    expect(writes).toEqual(['Building first.\n\n| Step | Result |\n|---|---|\n| build | ok |']);
+    expect(copy[0].textContent).toContain('Copied');
+    expect(copy[0].getAttribute('aria-label')).toBe('Answer copied');
+    expect(copy[1].textContent).toContain('Copy');
   });
 });

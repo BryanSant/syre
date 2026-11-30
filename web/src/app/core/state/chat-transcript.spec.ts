@@ -130,6 +130,22 @@ describe('transcript reducer', () => {
     expect(s.items.filter((i) => i.type === 'user')).toHaveLength(1);
   });
 
+  it('takes agent CLI wrappers out of a prompt: a task notification becomes a notice (SYR-BBFEJ)', () => {
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('user_message', {
+        turn_id: 't1',
+        text: 'Run the tests\n<system-reminder>\nplan mode\n</system-reminder>',
+      }),
+      ev('user_message', {
+        turn_id: 't2',
+        text: '<task-notification>\n<status>completed</status>\n<summary>Background command "make" completed (exit code 0)</summary>\n</task-notification>',
+      }),
+    ]);
+    expect(s.items.map((i) => i.type)).toEqual(['user', 'notice']);
+    expect(s.items[0]).toMatchObject({ text: 'Run the tests' });
+    expect(s.items[1]).toMatchObject({ text: 'Background command "make" completed (exit code 0)' });
+  });
+
   it('splits legacy attachment trailers into file chips', () => {
     const s = applyEvent(
       emptyTranscript(FIXTURE_CHAT_ID),

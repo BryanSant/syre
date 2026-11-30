@@ -189,7 +189,7 @@ test.describe('Chat scrollback', () => {
 
     // A page loading above the viewport does not move what the user is reading.
     const anchor = await scroller.evaluate((s) => {
-      const content = s.querySelector('[data-key]')!.parentElement!;
+      const content = s.querySelector<HTMLElement>('[data-transcript-content]')!;
       const top = content.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop;
       s.scrollTop = top + 900; // within the prefetch distance of the loaded top
       const first = Array.from(content.querySelectorAll<HTMLElement>('[data-key]')).find(

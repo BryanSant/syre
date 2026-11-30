@@ -1,0 +1,141 @@
+/**
+ * Groups transcript items into turns: the prompt, the agent's work (narration, tool calls,
+ * thinking, plans, notes) and its answer, closed by the turn's end. Pure; no Angular.
+ */
+import { cleanProse } from './agent-text';
+import { AssistantItem, TranscriptItem, TurnEndItem, UserItem } from './chat-transcript';
+
+/** Items a finished turn can fold into its one-line work summary. */
+const FOLDABLE = new Set<TranscriptItem['type']>(['tool', 'thought', 'plan', 'assistant', 'notice']);
+
+export interface TurnBlock {
+  /** Stable across re-renders and paging: the turn id, else the first item's key. */
+  key: string;
+  turnId: string;
+  prompt?: UserItem;
+  /** Everything between the prompt and the answer, in order. */
+  work: TranscriptItem[];
+  /** The turn's final assistant message, once the turn is done. */
+  answer?: AssistantItem;
+  /** Items after the answer (an error, a note), shown after it. */
+  after: TranscriptItem[];
+  end?: TurnEndItem;
+  /** The turn finished (it has a turn end, or a later turn started). */
+  done: boolean;
+  toolCount: number;
+  /** Work items that fold into the summary (the rest, such as errors, always show). */
+  foldable: number;
+  startedAt: string;
+  endedAt: string;
+  /** A finished turn with an answer and a long run of work folds by default. */
+  foldByDefault: boolean;
+}
+
+/** Folded by default when a finished turn's work has at least this many tool calls… */
+export const FOLD_MIN_TOOLS = 2;
+/** …or this many foldable items. */
+export const FOLD_MIN_ITEMS = 4;
+
+/**
+ * Splits items into turns. A turn starts at a prompt, or after the previous turn ended;
+ * a change of turn id also starts one, so a page that begins mid-turn still groups.
+ */
+export function groupTurns(items: TranscriptItem[]): TurnBlock[] {
+  const raw: TranscriptItem[][] = [];
+  let cur: TranscriptItem[] | null = null;
+  let ended = false;
+  for (const it of items) {
+    const last = cur?.[cur.length - 1];
+    const newTurn =
+      !cur ||
+      it.type === 'user' ||
+      (ended && it.type !== 'turn_end') ||
+      (!!it.turnId && !!last?.turnId && it.turnId !== last.turnId && it.type !== 'turn_end');
+    if (newTurn) {
+      cur = [];
+      raw.push(cur);
+      ended = false;
+    }
+    cur!.push(it);
+    if (it.type === 'turn_end') ended = true;
+  }
+  return raw.map((group, n) => toBlock(group, n < raw.length - 1));
+}
+
+function toBlock(group: TranscriptItem[], followed: boolean): TurnBlock {
+  const prompt = group[0].type === 'user' ? (group[0] as UserItem) : undefined;
+  const ends = group.filter((i): i is TurnEndItem => i.type === 'turn_end');
+  const end = ends[ends.length - 1];
+  const body = group.filter((i) => i !== prompt && i.type !== 'turn_end');
+  const done = !!end || followed;
+  let answerIdx = -1;
+  if (done) {
+    for (let k = body.length - 1; k >= 0; k--) {
+      const t = body[k].type;
+      if (t === 'assistant') {
+        answerIdx = k;
+        break;
+      }
+      if (t === 'tool' || t === 'thought') break; // the turn ended on work, not on an answer
+    }
+  }
+  const answer = answerIdx >= 0 ? (body[answerIdx] as AssistantItem) : undefined;
+  const work = answerIdx >= 0 ? body.slice(0, answerIdx) : body;
+  const after = answerIdx >= 0 ? body.slice(answerIdx + 1) : [];
+  const toolCount = work.filter((i) => i.type === 'tool').length;
+  const foldable = work.filter((i) => FOLDABLE.has(i.type)).length;
+  const first = group[0];
+  const turnId = group.find((i) => i.turnId)?.turnId ?? '';
+  const clean = !end || end.stopReason === 'end_turn' || end.stopReason === 'stop_sequence';
+  return {
+    key: `turn:${turnId || first.key}`,
+    turnId,
+    prompt,
+    work,
+    answer,
+    after,
+    end,
+    done,
+    toolCount,
+    foldable,
+    startedAt: first.at,
+    endedAt: (end ?? group[group.length - 1]).at,
+    foldByDefault: done && !!answer && clean && (toolCount >= FOLD_MIN_TOOLS || foldable >= FOLD_MIN_ITEMS),
+  };
+}
+
+/** Whether a work item folds into the summary line. */
+export function isFoldable(i: TranscriptItem): boolean {
+  return FOLDABLE.has(i.type);
+}
+
+/** The markdown a turn's Copy puts on the clipboard: its assistant messages, tools left out. */
+export function turnMarkdown(t: TurnBlock): string {
+  const msgs = [...t.work, ...(t.answer ? [t.answer] : []), ...t.after].filter((i): i is AssistantItem => i.type === 'assistant');
+  return msgs
+    .map((m) => cleanProse(m.text))
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** "4 tool calls · 2m 05s": what a folded turn did. */
+export function workSummary(t: TurnBlock): string {
+  const parts: string[] = [];
+  if (t.toolCount) parts.push(`${t.toolCount} tool ${t.toolCount === 1 ? 'call' : 'calls'}`);
+  const steps = t.foldable - t.toolCount;
+  if (steps > 0 && !t.toolCount) parts.push(`${steps} ${steps === 1 ? 'step' : 'steps'}`);
+  const d = duration(t.startedAt, t.endedAt);
+  if (d) parts.push(d);
+  return parts.join(' · ');
+}
+
+/** A short duration between two times ("" when unknown or under a second). */
+export function duration(from: string, to: string): string {
+  const ms = Date.parse(to) - Date.parse(from);
+  if (!Number.isFinite(ms) || ms < 1000) return '';
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+}
