@@ -4,15 +4,25 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { WorkItem, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
-import { ActivitySpinnerComponent } from '../../shared/activity-spinner.component';
+import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import { IconComponent } from '../../shared/icon.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { TerminalButtonComponent } from '../../shared/terminal-button.component';
-import { SpinnerLegendComponent } from '../../shared/spinner-legend.component';
 import { SPINNER_LABEL_COLORS, SPINNER_WORDS } from '../../shared/spinner-logic';
 import { ModeUiStore } from '../mode-ui.store';
-import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-logic';
+import { heatLevelOf } from '../../core/state/activity-logic';
+import { LiveWorkView, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, queuedLabel } from './live-work-logic';
+
+const VIEW_KEY = 'syre.liveWork.view';
+
+function loadView(): LiveWorkView {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'machine' ? 'machine' : 'project';
+  } catch {
+    return 'project';
+  }
+}
 
 /**
  * Command's left pane, "Live work": the project story. Per project its name, the
@@ -26,18 +36,22 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
   selector: 'sy-live-work',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TooltipDirective, TerminalButtonComponent, IconComponent, ActivitySpinnerComponent, SpinnerLegendComponent],
+  imports: [NgTemplateOutlet, TooltipDirective, TerminalButtonComponent, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
       <h2 class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-live-work-heading">Live work</h2>
       @if (!ui.firstRun()) {
-        <sy-spinner-legend />
+        <div class="sy-lw-seg" role="group" aria-label="Group live work by" data-testid="live-work-view">
+          @for (v of views; track v.id) {
+            <button type="button" class="sy-focusable sy-lw-seg-btn" [attr.aria-pressed]="view() === v.id" [attr.data-view]="v.id" (click)="setView(v.id)">{{ v.label }}</button>
+          }
+        </div>
       }
     </div>
     @if (ui.firstRun()) {
       <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="live-work-empty">
-        Every agent session on your machines shows up here, whether the commander started it or you did, grouped by project.
+        Every agent session on your machines shows up here, whether the commander started it or you did, grouped by project or machine.
       </p>
     } @else if (story().length === 0) {
       <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="live-work-empty">
@@ -49,11 +63,21 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
       </div>
     } @else {
       <nav class="flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-live-work-heading" data-testid="live-work">
-        @for (p of story(); track p.key) {
-          <section class="sy-lw-project" [attr.aria-labelledby]="'sy-lw-' + p.key" [attr.data-project]="p.name">
+        @for (p of groups(); track p.key) {
+          <section class="sy-lw-project" [attr.aria-labelledby]="'sy-lw-' + p.key" [attr.data-project]="view() === 'project' ? p.name : null" [attr.data-machine]="view() === 'machine' ? p.name : null">
             <div class="px-2 flex flex-col gap-[3px]">
-              <div class="flex items-baseline gap-2">
+              <div class="flex items-center gap-2">
+                @if (machineOf(p); as m) {
+                  @if (m.machine) {
+                    <sy-heat-avatar [machine]="m.machine" [size]="16" shape="round" />
+                  }
+                }
                 <h3 class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate" [id]="'sy-lw-' + p.key">{{ p.name }}</h3>
+                @if (machineOf(p); as m) {
+                  @if (statusText(m); as st) {
+                    <span class="fs-11 text-[var(--sy-text-muted)] shrink-0" data-testid="machine-status">{{ st }}</span>
+                  }
+                }
                 @if (p.total) {
                   <span class="ml-auto font-mono-ide fs-11 text-[var(--sy-text-muted)] shrink-0">{{ p.total }} {{ p.total === 1 ? 'task' : 'tasks' }}</span>
                 }
@@ -142,6 +166,9 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
           <sy-spinner [state]="l.state" [machines]="l.machines" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" [osMark]="true" />
           <span class="flex-1 min-w-0">
             <span class="block truncate fs-12.5 text-[var(--sy-text)]">{{ l.title }}</span>
+            @if (view() === 'machine' && l.project) {
+              <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">{{ l.project }}</span>
+            }
             <span class="block truncate fs-11.5" [style.color]="colorOf(l)" [syTooltip]="l.nowTitle" data-testid="live-now">
               <span class="sy-sr-only">{{ wordOf(l) }}: </span>{{ l.now }}
               @if (l.nowByCommander) {
@@ -164,6 +191,26 @@ import { StoryLine, StoryProject, buildStory, queuedLabel } from './live-work-lo
       justify-content: center;
       width: 16px;
       color: var(--sy-text-secondary);
+    }
+    .sy-lw-seg {
+      display: inline-flex;
+      padding: 2px;
+      gap: 2px;
+      border-radius: var(--sy-radius-md);
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .sy-lw-seg-btn {
+      padding: 2px 8px;
+      border: 0;
+      border-radius: var(--sy-radius-sm);
+      background: transparent;
+      color: var(--sy-text-secondary);
+      font-size: calc(var(--sy-fs) * 11.5);
+      cursor: pointer;
+    }
+    .sy-lw-seg-btn[aria-pressed='true'] {
+      background: var(--sy-blue-soft);
+      color: var(--sy-text);
     }
     .sy-lw-project {
       padding: 10px 0 6px;
@@ -274,9 +321,44 @@ export class LiveWorkComponent {
     });
   });
 
+  /** The grouping, a per-viewer preference that survives reloads. */
+  readonly view = signal<LiveWorkView>(loadView());
+  readonly views: { id: LiveWorkView; label: string }[] = [
+    { id: 'project', label: 'Project' },
+    { id: 'machine', label: 'Machine' },
+  ];
+
+  /** What the rail lists: projects, or the same lines regrouped by machine. */
+  readonly groups = computed<StoryGroup[]>(() =>
+    this.view() === 'machine' ? buildMachineStory(this.story(), { workers: this.fleet.workersById(), heat: this.fleet.heatByWorker() }) : this.story(),
+  );
+
   constructor() {
     const t = setInterval(() => this.now.set(Date.now()), 20_000);
     inject(DestroyRef).onDestroy(() => clearInterval(t));
+  }
+
+  setView(v: LiveWorkView): void {
+    this.view.set(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // storage unavailable: the choice holds for this visit
+    }
+  }
+
+  /** The machine behind a Machine-view group, or null for a project. */
+  machineOf(g: StoryGroup): StoryMachine | null {
+    return 'status' in g ? g : null;
+  }
+
+  /** "online · warm 55%", "offline", "not reporting"; blank for the unassigned group. */
+  statusText(m: StoryMachine): string {
+    if (m.status === 'offline') return 'offline';
+    if (m.status === 'unreported') return 'not reporting';
+    if (m.status === 'none') return '';
+    const h = m.machine?.heat;
+    return h == null ? 'online' : `online · ${heatLevelOf(h)} ${Math.round(h * 100)}%`;
   }
 
   isExpanded(key: string): boolean {
@@ -287,11 +369,11 @@ export class LiveWorkComponent {
     this.expanded.update((m) => ({ ...m, [key]: !m[key] }));
   }
 
-  queued(p: StoryProject): string {
+  queued(p: StoryGroup): string {
     return queuedLabel(p);
   }
 
-  barLabel(p: StoryProject): string {
+  barLabel(p: StoryGroup): string {
     const b = p.bar;
     return `${b.done} done today, ${b.running} running, ${b.needsYou} need you, ${b.queued} queued`;
   }
