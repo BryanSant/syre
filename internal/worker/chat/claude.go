@@ -1036,6 +1036,7 @@ type claudeContentBlock struct {
 	ToolUseID string         `json:"tool_use_id"`
 	Content   jsontext.Value `json:"content"`
 	IsError   bool           `json:"is_error"`
+	ToolName  string         `json:"tool_name"` // tool_reference blocks (ToolSearch results)
 }
 
 type claudeMessage struct {
@@ -1537,6 +1538,10 @@ func claudeToolResultText(raw jsontext.Value) string {
 				parts = append(parts, b.Text)
 			case "image":
 				parts = append(parts, "[image]")
+			case "tool_reference":
+				if b.ToolName != "" {
+					parts = append(parts, b.ToolName)
+				}
 			}
 		}
 		return strings.Join(parts, "\n")

@@ -805,3 +805,10 @@ func TestClaudeRespondRejectsUnknownOption(t *testing.T) {
 		t.Fatal("unknown permission option accepted")
 	}
 }
+
+func TestClaudeToolResultTextToolReferences(t *testing.T) {
+	raw := jsontext.Value(`[{"type":"tool_reference","tool_name":"mcp__a__one"},{"type":"tool_reference","tool_name":"WebSearch"},{"type":"tool_reference"}]`)
+	if got, want := claudeToolResultText(raw), "mcp__a__one\nWebSearch"; got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
