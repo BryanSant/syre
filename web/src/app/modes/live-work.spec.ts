@@ -18,7 +18,7 @@ import {
   spinnerStateOf,
   withDetail,
 } from '../shared/spinner-logic';
-import { DONE_FADE_MS, buildStory, queuedLabel } from './command/live-work-logic';
+import { DONE_FADE_MS, UNASSIGNED_KEY, buildMachineStory, buildStory, queuedLabel } from './command/live-work-logic';
 import {
   askAvailability,
   clockSkewNote,
@@ -72,6 +72,13 @@ function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] =
     now: NOW,
     today: NOW - 10 * 3600_000,
   });
+}
+
+function machineStoryFor(tasks: Task[], acts: SessionActivity[], workers = [worker('w1', 'desk'), worker('w2', 'mini-pc')]) {
+  const projects = storyFor(tasks, acts, [], workers);
+  const wById = Object.fromEntries(workers.map((w) => [w.id, w]));
+  const heat = { w1: { score: 0.58, raw: 0.6, level: 'warm' as const, cause: 'cpu' as const, updated_at: iso(NOW) } };
+  return { projects, machines: buildMachineStory(projects, { workers: wById, heat }) };
 }
 
 describe('spinner logic', () => {
@@ -286,6 +293,75 @@ describe('live-work story', () => {
     const lines = story.flatMap((p) => [...p.inFlight, ...p.done]);
     expect(lines.find((l) => l.id === 'open')?.state).toBe('idle');
     expect(lines.some((l) => l.id === 'closed')).toBe(false);
+  });
+});
+
+describe('live-work machine view (SYR-HQ2YG)', () => {
+  const ids = (ls: { key: string }[]) => ls.map((l) => l.key).sort();
+
+  it('regroups the project story by machine and lists the same items', () => {
+    const tasks = [
+      task('a', 'running'),
+      task('b', 'running', { worker_id: 'w2' }),
+      task('c', 'waiting_input'),
+      task('q1', 'queued', { worker_id: '' }),
+      task('d', 'completed', { completed_at: iso(NOW - 60_000) }),
+      task('o', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch' }),
+      task('sh', 'running', { agent: 'shell', session_kind: 'terminal', project_id: '', prompt: '', worker_id: 'w2' }),
+    ];
+    const { projects, machines } = machineStoryFor(tasks, [act('a', 'working'), act('b', 'speaking'), act('o', 'working', { coarse: true, source: 'hook' })]);
+    const all = (gs: { inFlight: { key: string }[]; queued: { key: string }[]; done: { key: string }[] }[]) => gs.flatMap((g) => [...g.inFlight, ...g.queued, ...g.done]);
+    expect(ids(all(machines))).toEqual(ids(all(projects)));
+    expect(machines.map((m) => m.name)).toEqual(['desk', 'mini-pc', 'No machine yet']);
+    const desk = machines[0];
+    expect(desk.status).toBe('online');
+    expect(desk.machine?.heat).toBe(0.58);
+    // a, c and the observed session o (a worker-less task defaults to w1) sit under desk; done 'd' too.
+    expect(desk.inFlight.map((l) => l.id).sort()).toEqual(['a', 'c', 'o']);
+    expect(desk.done.map((l) => l.id)).toEqual(['d']);
+    expect(desk.summary).toBe('3 in flight · 1 needs you · 1 done today');
+  });
+
+  it('puts unplaced work in a last "No machine yet" group', () => {
+    const { machines } = machineStoryFor([task('a', 'running'), task('q1', 'queued', { worker_id: '' }), task('q2', 'queued', { worker_id: '' })], [act('a', 'working')]);
+    const last = machines[machines.length - 1];
+    expect(last.key).toBe(UNASSIGNED_KEY);
+    expect(last.name).toBe('No machine yet');
+    expect(last.status).toBe('none');
+    expect(last.machine).toBeNull();
+    expect(last.queued.map((l) => l.id)).toEqual(['q1', 'q2']);
+    expect(last.summary).toBe('2 queued');
+    expect(queuedLabel(last)).toBe('2 queued · next: Task q1');
+  });
+
+  it('puts terminals and observed sessions under their machine, each row naming its project', () => {
+    const tasks = [
+      task('o', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch', worker_id: 'w2' }),
+      task('sh', 'running', { agent: 'shell', session_kind: 'terminal', project_id: '', prompt: '', worker_id: 'w2' }),
+      task('a', 'running'),
+    ];
+    const { machines } = machineStoryFor(tasks, [act('o', 'working', { coarse: true }), act('a', 'working')]);
+    expect(machines.map((m) => m.name)).toEqual(['desk', 'mini-pc']);
+    const mini = machines[1];
+    expect(mini.inFlight.map((l) => l.id).sort()).toEqual(['o', 'sh']);
+    expect(mini.inFlight.find((l) => l.id === 'sh')?.terminal).toBe(true);
+    expect(mini.inFlight.every((l) => l.project === 'Other work')).toBe(true);
+    expect(machines[0].inFlight[0].project).toBe('JumpKick');
+    expect(mini.bar.running).toBe(1); // the terminal is idle at its prompt
+  });
+
+  it('shows an offline machine as offline with no heat', () => {
+    const { machines } = machineStoryFor([task('b', 'running', { worker_id: 'w2' })], [], [worker('w1', 'desk'), worker('w2', 'mini-pc', { status: 'offline' })]);
+    expect(machines[0].status).toBe('offline');
+    expect(machines[0].machine?.heat).toBeNull();
+  });
+
+  it('marks a machine the hub no longer reports', () => {
+    const projects = storyFor([task('a', 'running')], [act('a', 'working')]);
+    const [m] = buildMachineStory(projects, { workers: {}, heat: {} });
+    expect(m.status).toBe('unreported');
+    expect(m.name).toBe('Unknown machine');
+    expect(m.inFlight.map((l) => l.id)).toEqual(['a']);
   });
 });
 

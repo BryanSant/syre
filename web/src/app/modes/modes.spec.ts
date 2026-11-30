@@ -624,6 +624,34 @@ describe('needs-you queue', () => {
       }
     });
 
+    it('live work toggles Project and Machine grouping and remembers the choice (SYR-HQ2YG)', async () => {
+      localStorage.removeItem('syre.liveWork.view');
+      TestBed.inject(FleetStore).upsertWorker(worker());
+      TestBed.inject(FleetStore).upsertTask(task('a', 'running'));
+      const { LiveWorkComponent } = await import('./command/live-work.component');
+      const fixture = TestBed.createComponent(LiveWorkComponent);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      const btn = (v: string) => root.querySelector<HTMLButtonElement>(`[data-testid="live-work-view"] [data-view="${v}"]`)!;
+      expect(btn('project').getAttribute('aria-pressed')).toBe('true');
+      expect(btn('machine').getAttribute('aria-pressed')).toBe('false');
+      expect(root.querySelector('[data-project]')).toBeTruthy();
+      expect(root.querySelector('[data-testid="live-project"]')).toBeNull();
+      btn('machine').click();
+      fixture.detectChanges();
+      expect(btn('machine').getAttribute('aria-pressed')).toBe('true');
+      expect(root.querySelector('[data-project]')).toBeNull();
+      expect(root.querySelector('[data-machine]')).toBeTruthy();
+      expect(root.querySelector('[data-testid="live-project"]')).toBeTruthy();
+      expect(localStorage.getItem('syre.liveWork.view')).toBe('machine');
+      fixture.destroy();
+      const again = TestBed.createComponent(LiveWorkComponent);
+      again.detectChanges();
+      expect(again.componentInstance.view()).toBe('machine');
+      again.destroy();
+      localStorage.removeItem('syre.liveWork.view');
+    });
+
     it('WorkStore counts working, queued and reviews from fleet and chats', async () => {
       const fleet = TestBed.inject(FleetStore);
       fleet.upsertWorker(worker());

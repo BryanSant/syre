@@ -29,6 +29,10 @@ export interface StoryLine {
   coarse: boolean;
   tps?: number;
   agent: string;
+  /** The worker it runs on; '' when not placed yet or run by the commander. */
+  workerId: string;
+  /** The project it belongs to (or "Other work"), for the Machine view's muted label. */
+  project: string;
   machines: SpinnerMachine[];
   /** Shells and sub-agents (compact badges on the spinner). */
   detail: SpinnerDetail | null;
@@ -52,7 +56,36 @@ export interface StoryProject {
   inFlight: StoryLine[];
   queued: StoryLine[];
   done: StoryLine[];
+  /** Done-today counts per worker id ('' = none), so the Machine view's bars agree. */
+  doneByWorker: Record<string, number>;
 }
+
+/** A machine's state in the Machine view's header. */
+export type MachineStatus = 'online' | 'offline' | 'unreported' | 'none';
+
+/** The Machine view's group: the same lines as the project story, keyed by worker. */
+export interface StoryMachine {
+  key: string;
+  name: string;
+  status: MachineStatus;
+  /** The machine as the heat avatar shows it; null for the unassigned group. */
+  machine: SpinnerMachine | null;
+  headline: string;
+  headlineByCommander: boolean;
+  bar: { done: number; running: number; needsYou: number; queued: number };
+  total: number;
+  summary: string;
+  inFlight: StoryLine[];
+  queued: StoryLine[];
+  done: StoryLine[];
+}
+
+export type StoryGroup = StoryProject | StoryMachine;
+
+export type LiveWorkView = 'project' | 'machine';
+
+export const UNASSIGNED_KEY = 'machine:none';
+export const UNASSIGNED_NAME = 'No machine yet';
 
 export interface StoryInputs {
   groups: readonly ProjectGroup[];
@@ -93,7 +126,7 @@ function isIdle(it: ActivityItem): boolean {
   return it.bucket === 'done' && it.alive;
 }
 
-function lineFor(it: ActivityItem, inp: StoryInputs): StoryLine {
+function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine {
   const mi = inp.items[it.id];
   let state = spinnerStateOf(it.activity, mi?.control);
   if (isIdle(it) && (state === 'done' || state === 'error')) state = 'idle';
@@ -121,6 +154,8 @@ function lineFor(it: ActivityItem, inp: StoryInputs): StoryLine {
     coarse: !!it.activity.coarse && it.observed,
     tps: it.activity.state === 'speaking' ? it.activity.tokens_per_sec : undefined,
     agent: it.agent || mi?.agent || '',
+    workerId: it.workerId || '',
+    project,
     machines: machinesFor(it.workerId, inp),
     detail,
     opacity,
@@ -144,6 +179,8 @@ function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
     state: t.state,
     coarse: !you,
     agent: 'terminal',
+    workerId: mi.workerId || '',
+    project: OTHER_WORK_NAME,
     machines: machinesFor(mi.workerId, inp),
     detail: null,
     opacity: 1,
@@ -166,23 +203,27 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     const queued: StoryLine[] = [];
     const done: StoryLine[] = [];
     let doneToday = 0;
+    const doneByWorker: Record<string, number> = {};
     for (const it of g.items) {
       if (isIdle(it)) {
         // Still open, between turns: listed for as long as the session exists.
-        inFlight.push(lineFor(it, inp));
+        inFlight.push(lineFor(it, g.name, inp));
         continue;
       }
       if (it.bucket === 'done') {
         const at = doneAt(it, inp.items[it.id]);
         // Only work Syre ran counts toward the bar (an idle observed session isn't "done").
-        if (at >= inp.today && !it.observed) doneToday++;
+        if (at >= inp.today && !it.observed) {
+          doneToday++;
+          doneByWorker[it.workerId || ''] = (doneByWorker[it.workerId || ''] ?? 0) + 1;
+        }
         // Shells still running after the end keep the line until they exit.
         const running = (it.activity.shells ?? 0) > 0 || !!it.activity.subagents?.length;
-        if ((inp.now - at < DONE_FADE_MS || running) && !it.observed) done.push(lineFor(it, inp));
+        if ((inp.now - at < DONE_FADE_MS || running) && !it.observed) done.push(lineFor(it, g.name, inp));
         continue;
       }
-      if (it.bucket === 'queued') queued.push(lineFor(it, inp));
-      else inFlight.push(lineFor(it, inp));
+      if (it.bucket === 'queued') queued.push(lineFor(it, g.name, inp));
+      else inFlight.push(lineFor(it, g.name, inp));
     }
     if (!inFlight.length && !queued.length && !done.length) continue;
     const needsYou = inFlight.filter((l) => l.state === 'asking').length;
@@ -198,6 +239,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       inFlight,
       queued,
       done,
+      doneByWorker,
     };
     if (g.key === OTHER_WORK_KEY) other = p;
     else out.push(p);
@@ -217,6 +259,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       inFlight: [],
       queued: [],
       done: [],
+      doneByWorker: {},
     };
     other.inFlight.push(...terms);
     other.bar.running += terms.filter((l) => l.state !== 'idle').length;
@@ -243,8 +286,73 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
   return out;
 }
 
+function barOf(inFlight: StoryLine[], queued: number, done: number): StoryProject['bar'] {
+  const needsYou = inFlight.filter((l) => l.state === 'asking').length;
+  const idle = inFlight.filter((l) => l.state === 'idle').length;
+  return { done, running: inFlight.length - needsYou - idle, needsYou, queued };
+}
+
+/** "3 in flight · 2 queued · 1 needs you · 2 done today" */
+function machineSummary(m: StoryMachine): string {
+  const active = m.inFlight.filter((l) => l.state !== 'idle').length;
+  const idle = m.inFlight.length - active;
+  const b = m.bar;
+  const parts: string[] = [];
+  if (active) parts.push(`${active} in flight`);
+  if (idle) parts.push(`${idle} idle`);
+  if (b.queued) parts.push(`${b.queued} queued`);
+  if (b.needsYou) parts.push(`${b.needsYou} need${b.needsYou === 1 ? 's' : ''} you`);
+  if (b.done) parts.push(`${b.done} done today`);
+  return parts.join(' · ') || 'nothing running';
+}
+
+/**
+ * The Machine view: the project story's own lines regrouped by worker, so both views list
+ * the same items. Unplaced work (queued, commander-run) goes in a last "No machine yet"
+ * group; observed sessions and terminals sit under the machine they run on.
+ */
+export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<StoryInputs, 'workers' | 'heat'>): StoryMachine[] {
+  const by = new Map<string, StoryMachine>();
+  const doneBy = new Map<string, number>();
+  const group = (workerId: string): StoryMachine => {
+    let m = by.get(workerId);
+    if (m) return m;
+    const w = workerId ? inp.workers[workerId] : undefined;
+    const status: MachineStatus = !workerId ? 'none' : !w ? 'unreported' : w.status === 'online' ? 'online' : 'offline';
+    m = {
+      key: workerId ? `machine:${workerId}` : UNASSIGNED_KEY,
+      name: w?.name || (workerId ? 'Unknown machine' : UNASSIGNED_NAME),
+      status,
+      machine: w ? spinnerMachine(w.name, w.status === 'online' ? inp.heat[w.id] : null, w.os) : null,
+      headline: '',
+      headlineByCommander: false,
+      bar: { done: 0, running: 0, needsYou: 0, queued: 0 },
+      total: 0,
+      summary: '',
+      inFlight: [],
+      queued: [],
+      done: [],
+    };
+    by.set(workerId, m);
+    return m;
+  };
+  for (const p of projects) {
+    for (const l of p.inFlight) group(l.workerId).inFlight.push(l);
+    for (const l of p.queued) group(l.workerId).queued.push(l);
+    for (const l of p.done) group(l.workerId).done.push(l);
+    for (const [w, n] of Object.entries(p.doneByWorker)) doneBy.set(w, (doneBy.get(w) ?? 0) + n);
+  }
+  return [...by.entries()].sort(([ak, a], [bk, b]) => (ak ? 0 : 1) - (bk ? 0 : 1) || a.name.localeCompare(b.name)).map(([k, m]) => {
+    m.bar = barOf(m.inFlight, m.queued.length, doneBy.get(k) ?? 0);
+    const b = m.bar;
+    m.total = b.done + b.running + b.needsYou + b.queued;
+    m.summary = machineSummary(m);
+    return m;
+  });
+}
+
 /** "▸ 7 queued · next: Eviction policy" */
-export function queuedLabel(p: StoryProject): string {
+export function queuedLabel(p: Pick<StoryGroup, 'queued'>): string {
   const next = p.queued[0];
   return `${p.queued.length} queued${next ? ` · next: ${next.title}` : ''}`;
 }
