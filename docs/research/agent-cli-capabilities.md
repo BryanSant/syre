@@ -259,7 +259,9 @@ process `agent-host-2.0.5` (argv[0] stays `grok`).
 - **Processes.** The TUI starts its agent host under a `/bin/sh -c` supervisor (`$0`
   `grok-agent-host-supervisor`) with a watcher subshell, then a node daemon that runs the
   tool shells.
-- **Open:** its MCP tool-call deadline (cursor-agent's was a fixed 60 s; grok 1.x's 6000 s).
+- **MCP tool-call deadline:** not cursor-agent's fixed 60 s. Measured over ACP with an HTTP
+  MCP tool that sleeps: 90 s and 200 s calls both completed (grok 1.x: 6000 s default), so
+  Syre sets no ask_user limit for grok.
 
 ## 5. agy (Google Antigravity CLI)
 

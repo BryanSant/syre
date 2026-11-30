@@ -563,7 +563,8 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 // undocumented so held to 120 s). ask_user returns "still open" just before them, so
 // the agent gets a clear answer instead of a timeout error. copilot needs none (its
 // worker passes the timeout in a launch MCP config); neither does grok (6000 s default,
-// not settable per session). See docs/research/agent-cli-capabilities.md.
+// not settable per session; grok 2.0, though it runs Cursor's agent host, measured
+// 2026-11-30 to wait 200 s without the cursor-agent 60 s cut). See docs/research/agent-cli-capabilities.md.
 var agentMCPCallLimits = map[string]time.Duration{
 	"agy":  170 * time.Second,
 	"muse": 120 * time.Second,
