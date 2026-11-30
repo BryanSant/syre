@@ -175,9 +175,10 @@ func (n *cursorNum) UnmarshalJSON(b []byte) error {
 // billingCycleEnd (Unix ms).
 func parseCursorConnectUsage(raw []byte) (acpUsage, error) {
 	var s struct {
-		BillingCycleEnd string      `json:"billingCycleEnd"`
-		PlanUsage       *cursorPool `json:"planUsage"`
-		SpendLimitUsage *struct {
+		BillingCycleStart string      `json:"billingCycleStart"`
+		BillingCycleEnd   string      `json:"billingCycleEnd"`
+		PlanUsage         *cursorPool `json:"planUsage"`
+		SpendLimitUsage   *struct {
 			LimitType       string    `json:"limitType"`
 			OverallUsed     cursorNum `json:"overallUsed"`
 			OverallLimit    cursorNum `json:"overallLimit"`
@@ -194,9 +195,15 @@ func parseCursorConnectUsage(raw []byte) (acpUsage, error) {
 		return acpUsage{}, errors.New("cursor current-period usage has no plan usage")
 	}
 	reset := cursorTime(s.BillingCycleEnd)
+	// The pools reset with the billing cycle: monthly on most plans, weekly on others
+	// (grok 2.0's merged Cursor plans, INCLUDED_USAGE_PERIOD_WEEKLY).
+	period := "monthly"
+	if start := cursorTime(s.BillingCycleStart); start != nil && reset != nil && reset.Sub(*start) <= 10*24*time.Hour {
+		period = "seven_day"
+	}
 	var u acpUsage
 	add := func(window, label string, pct float64) {
-		u.Windows = append(u.Windows, cursorWindow(window, label, pct, reset))
+		u.Windows = append(u.Windows, cursorWindow(strings.Replace(window, "monthly", period, 1), label, pct, reset))
 	}
 	sl := s.SpendLimitUsage
 	team := sl != nil && sl.LimitType == "team"

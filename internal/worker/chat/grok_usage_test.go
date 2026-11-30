@@ -51,3 +51,42 @@ func TestGrokLoginExpiredOrMissing(t *testing.T) {
 		t.Fatalf("no login: %+v", u)
 	}
 }
+
+// grok 2.0 signs in through Cursor ("cursor::session") and stops refreshing its auth.x.ai
+// login: usage comes from Cursor's DashboardService with the Cursor session, shaped like
+// the real answer of 2026-11-30 (weekly plan, merged).
+func TestGrokCursorSessionUsage(t *testing.T) {
+	f := &fakeCursorAPI2{usage: []byte(`{"billingCycleStart":"1796036836366","billingCycleEnd":"1796641636366","planUsage":{"autoPercentUsed":2.14,"totalPercentUsed":2.14},"spendLimitUsage":{"limitType":"user"},"displayThreshold":200,"enabled":true}`),
+		plan: []byte(`{"planInfo":{"planName":"Premium","includedUsagePeriod":"INCLUDED_USAGE_PERIOD_WEEKLY"},"isMerged":true}`)}
+	srv := f.serve(t)
+	withFakeCursor(t, srv, "unused")
+	home := t.TempDir()
+	past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+	later := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)
+	os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"cursor::session":{"key":"cur-key","user_id":"u","expires_at":"`+later+`"},"https://auth.x.ai::abc":{"key":"x-old","expires_at":"`+past+`"}}`), 0o600)
+	acct := Account{ID: "grok", Env: map[string]string{"GROK_HOME": home}}
+	if a, note := grokLogin(acct, time.Now()); a.Key != "cur-key" || !a.Cursor || note != "" {
+		t.Fatalf("login: %+v %q", a, note)
+	}
+	u := grokUsage(t.Context(), acct)
+	if u.Err != nil || u.Plan != "Premium" || len(u.Windows) == 0 || f.auth != "Bearer cur-key" {
+		t.Fatalf("usage: %+v auth ok=%v", u, f.auth == "Bearer cur-key")
+	}
+	// An expired Cursor session with no other login says so.
+	os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"cursor::session":{"key":"cur-key","expires_at":"`+past+`"}}`), 0o600)
+	if a, note := grokLogin(acct, time.Now()); a.Key != "" || !strings.Contains(note, "expired") {
+		t.Fatalf("expired: %+v %q", a, note)
+	}
+}
+
+// A 7-day billing cycle (weekly plans) gives weekly windows, a month monthly ones.
+func TestCursorConnectUsagePeriod(t *testing.T) {
+	week, err := parseCursorConnectUsage([]byte(`{"billingCycleStart":"1796036836366","billingCycleEnd":"1796641636366","planUsage":{"autoPercentUsed":2,"totalPercentUsed":2}}`))
+	if err != nil || week.Windows[0].Window != "seven_day" || week.Windows[1].Window != "seven_day_cursor_models" {
+		t.Fatalf("weekly: %+v %v", week.Windows, err)
+	}
+	month, err := parseCursorConnectUsage([]byte(`{"billingCycleStart":"1793964836366","billingCycleEnd":"1796641636366","planUsage":{"totalPercentUsed":2}}`))
+	if err != nil || month.Windows[0].Window != "monthly" {
+		t.Fatalf("monthly: %+v %v", month.Windows, err)
+	}
+}

@@ -1,8 +1,12 @@
 package chat
 
-// Grok plan usage (SYR-T6XCS) from the billing API grok's TUI uses
-// (cli-chat-proxy.grok.com), with the account's own login from $GROK_HOME/auth.json.
-// Syre never refreshes the token: the grok CLI owns it.
+// Grok plan usage (SYR-T6XCS) with the account's own login from $GROK_HOME/auth.json.
+// grok 1.x signs in at auth.x.ai: usage comes from the billing API its TUI uses
+// (cli-chat-proxy.grok.com). grok 2.0 (the unified channel) signs in through Cursor and
+// keeps a "cursor::session" login; that plan is a Cursor one (GetPlanInfo isMerged), read
+// from the same Cursor DashboardService as Cursor's own usage (checked 2026-11-30: the
+// proxy answers 401 to it, GetCurrentPeriodUsage answers the weekly plan use). Syre never
+// refreshes a token: the grok CLI owns it.
 
 import (
 	"context"
@@ -26,9 +30,15 @@ type grokAuth struct {
 	Key       string    `json:"key"`
 	UserID    string    `json:"user_id"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Cursor: a grok 2.0 login through Cursor (auth.json's "cursor::session").
+	Cursor bool `json:"-"`
 }
 
-// grokLogin picks the account's auth.x.ai login that is good for more than 5 minutes.
+// grokCursorLogin is auth.json's key for grok 2.0's login through Cursor.
+const grokCursorLogin = "cursor::session"
+
+// grokLogin picks the account's login that is good for more than 5 minutes: grok 2.0's
+// Cursor session first (grok 2.0 stops refreshing the auth.x.ai one), else auth.x.ai.
 func grokLogin(acct Account, now time.Time) (grokAuth, string) {
 	raw, err := os.ReadFile(filepath.Join(accountDir(acct, "GROK_HOME", ".grok"), "auth.json"))
 	if err != nil {
@@ -39,6 +49,13 @@ func grokLogin(acct Account, now time.Time) (grokAuth, string) {
 		return grokAuth{}, "Grok's auth.json is unreadable"
 	}
 	expired := false
+	if a, ok := all[grokCursorLogin]; ok && a.Key != "" {
+		if a.ExpiresAt.IsZero() || a.ExpiresAt.After(now.Add(5*time.Minute)) {
+			a.Cursor = true
+			return a, ""
+		}
+		expired = true
+	}
 	for k, a := range all {
 		if !strings.HasPrefix(k, "https://auth.x.ai") || a.Key == "" {
 			continue
@@ -58,6 +75,10 @@ func grokUsage(ctx context.Context, acct Account) acpUsage {
 	login, note := grokLogin(acct, time.Now())
 	if login.Key == "" {
 		return acpUsage{Note: note}
+	}
+	if login.Cursor {
+		u, _ := cursorConnectUsage(ctx, Account{ID: "grok-" + acct.ID}, login.Key)
+		return u
 	}
 	base := strings.TrimRight(cmpOrString(acct.Env["GROK_CLI_CHAT_PROXY_BASE_URL"], cmpOrString(os.Getenv("GROK_CLI_CHAT_PROXY_BASE_URL"), grokDefaultProxy)), "/")
 	h := http.Header{}
