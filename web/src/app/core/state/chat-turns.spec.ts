@@ -35,6 +35,24 @@ describe('groupTurns', () => {
     expect(turns[0].key).not.toBe(turns[1].key);
   });
 
+  it('gives turns and prompts that share a turn id unique keys, the first keeping the plain one (SYR-7V5JW)', () => {
+    const its = items(
+      [1, 2, 3].flatMap((n) => [
+        ev('user_message', { turn_id: 'same', text: `q${n}` }),
+        ev('message', { turn_id: 'same', message_id: `m${n}`, text: `a${n}` }),
+        ev('turn_end', { turn_id: 'same' }),
+      ]),
+    );
+    const users = its.filter((i) => i.type === 'user').map((i) => i.key);
+    expect(new Set(users).size).toBe(3);
+    expect(users[0]).toBe('u:same');
+    const turns = groupTurns(its);
+    expect(turns).toHaveLength(3);
+    expect(new Set(turns.map((t) => t.key)).size).toBe(3);
+    expect(turns[0].key).toBe('turn:same');
+    expect(new Set(its.map((i) => i.key)).size).toBe(its.length);
+  });
+
   it('a page that starts mid-turn groups by turn id, and a turn that ended on work has no answer', () => {
     const turns = groupTurns(
       items([

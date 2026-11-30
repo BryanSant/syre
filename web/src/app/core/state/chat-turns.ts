@@ -9,7 +9,7 @@ import { AssistantItem, TranscriptItem, TurnEndItem, UserItem } from './chat-tra
 const FOLDABLE = new Set<TranscriptItem['type']>(['tool', 'thought', 'plan', 'assistant', 'notice']);
 
 export interface TurnBlock {
-  /** Stable across re-renders and paging: the turn id, else the first item's key. */
+  /** Unique per block and stable across re-renders: the turn id, else the first item's key (see groupTurns). */
   key: string;
   turnId: string;
   prompt?: UserItem;
@@ -59,7 +59,16 @@ export function groupTurns(items: TranscriptItem[]): TurnBlock[] {
     cur!.push(it);
     if (it.type === 'turn_end') ended = true;
   }
-  return raw.map((group, n) => toBlock(group, n < raw.length - 1));
+  // Prompts can share a turn id (observed sessions, engines that reuse one id), so a key
+  // already taken gets the first item's key (unique per item) appended; the first block
+  // with that turn id keeps the plain key, so ordinary sessions keep stable keys.
+  const seen = new Set<string>();
+  return raw.map((group, n) => {
+    const block = toBlock(group, n < raw.length - 1);
+    if (seen.has(block.key)) block.key = `${block.key}:${group[0].key}`;
+    seen.add(block.key);
+    return block;
+  });
 }
 
 function toBlock(group: TranscriptItem[], followed: boolean): TurnBlock {

@@ -386,6 +386,28 @@ describe('ChatTranscriptComponent', () => {
     expect(copy[1].textContent).toContain('Copy');
   });
 
+  it('copying one of several turns that share a turn id says Copied on that turn only (SYR-7V5JW)', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } });
+    const events = [1, 2, 3].flatMap((n) => [
+      ev('user_message', { turn_id: 'same', text: `Question ${n}` }),
+      ev('message', { turn_id: 'same', message_id: `m${n}`, text: `Answer ${n}` }),
+      ev('turn_end', { turn_id: 'same' }),
+    ]);
+    const { el, render } = await setup(events);
+    const turns = el.querySelectorAll('[data-testid="turn"]');
+    expect(turns).toHaveLength(3);
+    expect(new Set([...turns].map((t) => t.getAttribute('data-turn'))).size).toBe(3);
+    const copy = el.querySelectorAll<HTMLButtonElement>('[data-testid="turn-copy"]');
+    copy[1].click();
+    await new Promise((r) => setTimeout(r));
+    await render();
+    expect([...copy].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Copy this answer as markdown',
+      'Answer copied',
+      'Copy this answer as markdown',
+    ]);
+  });
+
   it('finds across paged-out history, steps with Enter/Shift+Enter, seeks, highlights and unfolds (SYR-FHWRV)', async () => {
     const pagedOutEvents = [
       ev('user_message', { turn_id: 'early', text: 'Early Zephyr prompt' }),

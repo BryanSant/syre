@@ -183,9 +183,12 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         const idx = items.findIndex((i) => i.type === 'user' && i.pending && i.text.trim() === parsed.text.trim());
         if (idx >= 0) items = items.filter((_, n) => n !== idx);
       }
+      // Several prompts can carry one turn id; later ones add their seq so keys stay unique.
+      let key = turnId ? `u:${turnId}` : `u:${ev.seq || items.length}`;
+      if (items.some((i) => i.key === key)) key = `${key}:${ev.seq || items.length}`;
       items.push(...notices, {
         type: 'user',
-        key: `u:${turnId || ev.seq}`,
+        key,
         turnId,
         text: parsed.text,
         files: parsed.files,
