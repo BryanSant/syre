@@ -622,7 +622,7 @@ func migrateUndo(ctx context.Context, allowedRoots []string, p protocol.MigrateU
 	checkout = filepath.FromSlash(checkout)
 	if wt := strings.TrimSpace(p.WorktreePath); wt != "" {
 		ticketWT := false
-		if root, err := resolveWorkdirRoot("", allowedRoots); err == nil {
+		if root, err := peekWorkdirRoot("", allowedRoots); err == nil {
 			rel, rerr := filepath.Rel(filepath.Join(root, gitutil.MetaDir, gitutil.TicketsDir), wt)
 			ticketWT = rerr == nil && !strings.HasPrefix(rel, "..") && strings.Count(filepath.ToSlash(rel), "/") == 1
 		}

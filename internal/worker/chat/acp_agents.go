@@ -68,6 +68,9 @@ type acpAdapter struct {
 	UsageNote      string
 	// sessionPaths lists the files a session with this id/cwd leaves in the CLI's home.
 	sessionPaths func(home string, env map[string]string, sessionID, cwd string) []string
+	// probePaths lists the folders a probe in cwd leaves in the CLI's home whatever its
+	// session id (nil: none).
+	probePaths func(home string, env map[string]string, cwd string) []string
 	// statusCheck is an optional cheap CLI auth check (state, email, detail).
 	statusCheck func(ctx context.Context, acct Account) (state, email, detail string)
 	// usage is an optional plan-usage fetch (SYR-W1GXW): one vendor HTTP call or a short
@@ -199,13 +202,28 @@ var grokAdapter = &acpAdapter{
 		var out []string
 		for _, c := range cwdVariants(cwd) {
 			out = append(out, filepath.Join(root, "sessions", GrokCwdDir(c), id))
-			if strings.Contains(filepath.Base(c), acpProbePrefix) {
-				// Our own scratch cwd: drop its whole folder (prompt_history.jsonl).
-				out = append(out, filepath.Join(root, "sessions", GrokCwdDir(c)))
-			}
 		}
-		return out
+		return append(out, grokProbePaths(root, cwd)...)
 	},
+	probePaths: func(home string, env map[string]string, cwd string) []string {
+		root := env["GROK_HOME"]
+		if root == "" {
+			root = filepath.Join(home, ".grok")
+		}
+		return grokProbePaths(root, cwd)
+	},
+}
+
+// grokProbePaths is grok's whole sessions/<cwd> folder (prompt_history.jsonl) for a
+// probe's own scratch cwd.
+func grokProbePaths(root, cwd string) []string {
+	var out []string
+	for _, c := range cwdVariants(cwd) {
+		if strings.Contains(filepath.Base(c), acpProbePrefix) {
+			out = append(out, filepath.Join(root, "sessions", GrokCwdDir(c)))
+		}
+	}
+	return out
 }
 
 // agy: `agy acp [--dangerously-skip-permissions]`.
@@ -376,15 +394,27 @@ var cursorAdapter = &acpAdapter{
 		if root == "" {
 			root = filepath.Join(home, ".cursor")
 		}
-		out := []string{filepath.Join(root, "acp-sessions", id)}
-		for _, c := range cwdVariants(cwd) {
-			if strings.Contains(filepath.Base(c), acpProbePrefix) {
-				out = append(out, filepath.Join(root, "projects", strings.Trim(strings.ReplaceAll(c, "/", "-"), "-")))
-			}
+		return append([]string{filepath.Join(root, "acp-sessions", id)}, cursorProbePaths(root, cwd)...)
+	},
+	probePaths: func(home string, env map[string]string, cwd string) []string {
+		root := env["CURSOR_CONFIG_DIR"]
+		if root == "" {
+			root = filepath.Join(home, ".cursor")
 		}
-		return out
+		return cursorProbePaths(root, cwd)
 	},
 	statusCheck: cursorStatus,
+}
+
+// cursorProbePaths is cursor's projects/<cwd> folder for a probe's own scratch cwd.
+func cursorProbePaths(root, cwd string) []string {
+	var out []string
+	for _, c := range cwdVariants(cwd) {
+		if strings.Contains(filepath.Base(c), acpProbePrefix) {
+			out = append(out, filepath.Join(root, "projects", strings.Trim(strings.ReplaceAll(c, "/", "-"), "-")))
+		}
+	}
+	return out
 }
 
 // cursorStatus runs `cursor-agent status --format json`. It exits 0 whether or not the
