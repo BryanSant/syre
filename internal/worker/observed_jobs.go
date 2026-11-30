@@ -48,9 +48,11 @@ const (
 // sessionJobs is what syred knows of one observed session's background work.
 type sessionJobs struct {
 	extID string
-	// path is the session's transcript (sub-agents' transcripts sit beside it).
-	path string
-	live bool
+	// path is the session's transcript (sub-agents' transcripts sit beside it); agent
+	// is the session's agent.
+	path  string
+	agent string
+	live  bool
 	// order lists job ids by start; jobs holds them; byTask maps the agent's own id
 	// (background task / agent id) to the job id.
 	order  []string
@@ -70,6 +72,9 @@ type bashCall struct {
 }
 
 type observedJob struct {
+	// agent is the session's agent ("claude", "agy", …): its rule says which output
+	// files may be read (observe.JobOutputOK).
+	agent      string
 	job        protocol.BackgroundJob
 	outputFile string
 	// transcript is a sub-agent's transcript, once found; size its last read size.
@@ -106,7 +111,7 @@ func (o *observedSessions) applyJobEvents(s observe.Session, evs []protocol.Agen
 		}
 	}
 	if sj != nil {
-		sj.path, sj.live = s.Path, s.Live()
+		sj.path, sj.live, sj.agent = s.Path, s.Live(), s.Agent
 	}
 }
 
@@ -504,10 +509,6 @@ func readTail(path string, size, limit int64) ([]byte, error) {
 	return b, nil
 }
 
-// claudeOutputFile: a background shell's output file as claude names it, in its own
-// temporary folder (…/claude-<uid>/…/tasks/<task id>.output).
-var claudeOutputFile = regexp.MustCompile(`/claude-[^/]+/.*/tasks/([A-Za-z0-9_-]+)\.output$`)
-
 // ansiEscape matches terminal escape sequences in a shell's output.
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)`)
 
@@ -520,6 +521,7 @@ func (o *observedSessions) JobDetail(_ context.Context, req protocol.JobDetailRe
 	if sj := o.jobs[req.ExternalID]; sj != nil {
 		if p := sj.jobs[req.JobID]; p != nil {
 			j, found = *p, true
+			j.agent = sj.agent
 		}
 		if !found {
 			res.Reason = "Only the process is known for this shell: its output goes to the agent's terminal."
@@ -544,8 +546,7 @@ func (o *observedSessions) JobDetail(_ context.Context, req protocol.JobDetailRe
 
 func shellJobDetail(res protocol.JobDetail, j observedJob) protocol.JobDetail {
 	path := filepath.Clean(j.outputFile)
-	m := claudeOutputFile.FindStringSubmatch(filepath.ToSlash(path))
-	if path == "." || m == nil || m[1] != j.job.AgentTaskID {
+	if !observe.JobOutputOK(j.agent, j.outputFile, j.job.AgentTaskID) {
 		res.Reason = "The agent didn't say where this shell's output goes."
 		return res
 	}
