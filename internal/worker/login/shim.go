@@ -36,7 +36,10 @@ func newBrowserShim() (*browserShim, error) {
 	var scriptPath, content string
 	if runtime.GOOS == "windows" {
 		scriptPath = filepath.Join(dir, "browser.cmd")
-		content = fmt.Sprintf("@echo off\r\necho %%~1>>\"%s\"\r\n", urlFile)
+		// %1 keeps the caller's quotes, so a URL's & and ^ stay inside them instead of
+		// ending the command; the redirect comes first so a trailing digit is never read
+		// as a file handle. Watch strips the quotes.
+		content = fmt.Sprintf("@echo off\r\n>>\"%s\" echo %%1\r\n", urlFile)
 	} else {
 		scriptPath = filepath.Join(dir, "browser.sh")
 		escaped := strings.ReplaceAll(urlFile, "'", "'\\''")
@@ -81,7 +84,7 @@ func (s *browserShim) Watch(ctx context.Context, ch chan<- string) {
 			}
 			lines := strings.Split(strings.TrimRight(string(raw), "\r\n"), "\n")
 			for i := seenLines; i < len(lines); i++ {
-				u := strings.TrimSpace(strings.TrimRight(lines[i], "\r"))
+				u := strings.Trim(strings.TrimSpace(lines[i]), `"`)
 				if u == "" {
 					continue
 				}

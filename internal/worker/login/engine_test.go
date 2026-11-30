@@ -578,3 +578,16 @@ func TestEngineCancelTimeoutAndSupersedeKillPty(t *testing.T) {
 		}
 	})
 }
+
+func TestValidUserCodeRefusesControlCharacters(t *testing.T) {
+	for _, ok := range []string{"ABCD-1234", "a1b2c3#state-xyz_0", strings.Repeat("x", maxUserCodeLen)} {
+		if err := validUserCode(ok); err != nil {
+			t.Errorf("validUserCode(%q) = %v, want ok", ok, err)
+		}
+	}
+	for _, bad := range []string{"ABCD\r/logout", "a\nb", "x\x1b[A", "x\x03", "x\x7f", "x\u0085", strings.Repeat("x", maxUserCodeLen+1)} {
+		if err := validUserCode(bad); err == nil {
+			t.Errorf("validUserCode(%q) = nil, want an error", bad)
+		}
+	}
+}

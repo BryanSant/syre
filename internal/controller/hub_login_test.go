@@ -233,3 +233,31 @@ func TestHubAgentLoginBrowserDisconnectCancelsOnWorker(t *testing.T) {
 		t.Fatalf("unexpected cancel payload: %+v err=%v", gotCancel, err)
 	}
 }
+
+// A second connection that reuses an active login's id is refused, so it can't take
+// over that login's URL and code.
+func TestHubAgentLoginIDInUseIsRefused(t *testing.T) {
+	th := newTestHub(t)
+	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	requester := dialBrowser(t, ctx, th)
+	thief := dialBrowser(t, ctx, th)
+
+	loginID := ids.UUID()
+	sendBrowserMsg(t, ctx, requester, protocol.MsgAgentLoginStart, protocol.AgentLoginStart{LoginID: loginID, WorkerID: "w1", AccountID: "claude"})
+	fw.expect(protocol.MsgAgentLoginStart, 3*time.Second)
+
+	sendBrowserMsg(t, ctx, thief, protocol.MsgAgentLoginStart, protocol.AgentLoginStart{LoginID: loginID, WorkerID: "w1", AccountID: "claude"})
+	if ev := readBrowserLoginEvent(t, ctx, thief); ev.Kind != protocol.LoginEventError || ev.Message != "login_id is in use" {
+		t.Fatalf("thief got %+v, want a login_id is in use error", ev)
+	}
+
+	fw.send(protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{LoginID: loginID, AccountID: "claude", Kind: protocol.LoginEventURL, URL: "https://auth.example.test/x", At: time.Now().UTC()})
+	if ev := readBrowserLoginEvent(t, ctx, requester); ev.Kind != protocol.LoginEventURL {
+		t.Fatalf("requester got %+v, want its url event", ev)
+	}
+	assertNoBrowserLoginEvent(t, thief, 300*time.Millisecond)
+}

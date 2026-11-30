@@ -103,6 +103,18 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 	if h.loginSessions == nil {
 		h.loginSessions = map[string]*loginSession{}
 	}
+	if prev := h.loginSessions[loginID]; prev != nil && prev.client != c {
+		// Another connection's login: taking its id would route its URL and code here.
+		h.mu.Unlock()
+		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
+			LoginID:   loginID,
+			AccountID: accountID,
+			Kind:      protocol.LoginEventError,
+			Message:   "login_id is in use",
+			At:        time.Now().UTC(),
+		})
+		return
+	}
 	h.loginSessions[loginID] = ls
 	h.mu.Unlock()
 

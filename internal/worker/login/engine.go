@@ -224,6 +224,9 @@ func (e *Engine) SubmitCode(req protocol.AgentLoginCode) error {
 	if code == "" {
 		return errors.New("code is required")
 	}
+	if err := validUserCode(code); err != nil {
+		return err
+	}
 	select {
 	case s.codeCh <- code:
 		return nil
@@ -984,4 +987,21 @@ func defaultAgentVersion(ctx context.Context, acct chat.Account) string {
 	cmd.Stderr = &buf
 	_ = cmd.Run()
 	return strings.TrimSpace(buf.String())
+}
+
+// maxUserCodeLen bounds a pasted code; Claude's paste codes (code#state) are the longest.
+const maxUserCodeLen = 2048
+
+// validUserCode refuses a code that could do more than fill in the code field: control
+// characters (Enter, Esc, Ctrl-C...) would submit or steer the agent's own prompt.
+func validUserCode(code string) error {
+	if len(code) > maxUserCodeLen {
+		return errors.New("code is too long")
+	}
+	for _, r := range code {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return errors.New("code contains control characters")
+		}
+	}
+	return nil
 }
