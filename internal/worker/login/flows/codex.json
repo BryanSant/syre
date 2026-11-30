@@ -1,0 +1,36 @@
+{
+  "id": "codex-device-auth",
+  "agent": "codex",
+  "launch": "device_auth",
+  "screen_pattern": "https://auth\\.openai\\.com/codex/device|device code authorization",
+  "initial_state": "wait_device",
+  "extractors": {
+    "url": "https://auth\\.openai\\.com/codex/device[^\\s]*",
+    "user_code": "Enter this one-time code[^\\n]*\\n\\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,5})"
+  },
+  "states": {
+    "wait_device": {
+      "timeout_ms": 30000,
+      "transitions": [
+        {
+          "match": "Enter this one-time code[^\\n]*\\n\\s*[A-Z0-9]{4,5}-[A-Z0-9]{4,5}",
+          "emit": ["url", "code"],
+          "next": "wait_done"
+        },
+        {
+          "match": "(?i)successfully logged in|logged in using",
+          "done": true
+        }
+      ]
+    },
+    "wait_done": {
+      "timeout_ms": 540000,
+      "transitions": [
+        {
+          "match": "(?i)successfully logged in|logged in using",
+          "done": true
+        }
+      ]
+    }
+  }
+}

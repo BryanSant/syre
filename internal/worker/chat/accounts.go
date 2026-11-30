@@ -49,8 +49,11 @@ var knownAgents = []agentInfo{
 	{Agent: "claude", Binary: "claude", Label: "Claude",
 		ConfigEnv: []string{"CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"},
 		TokenEnv:  "CLAUDE_CODE_OAUTH_TOKEN", ClearEnv: []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
-		Relogin:      "claude auth login",
-		LoginEntries: map[string][]string{"login": {"auth", "login"}}},
+		Relogin: "claude auth login --claudeai",
+		LoginEntries: map[string][]string{
+			"login":    {"auth", "login", "--claudeai"},
+			"claudeai": {"auth", "login", "--claudeai"},
+		}},
 	{Agent: "codex", Binary: "codex", Label: "Codex", ConfigEnv: []string{"CODEX_HOME"},
 		Relogin: "codex login --device-auth",
 		LoginEntries: map[string][]string{
@@ -58,8 +61,11 @@ var knownAgents = []agentInfo{
 			"device_auth": {"login", "--device-auth"},
 		}},
 	{Agent: "grok", Binary: "grok", Label: "Grok", ConfigEnv: []string{"GROK_HOME"},
-		Relogin:      "grok login",
-		LoginEntries: map[string][]string{"login": {"login"}}},
+		Relogin: "grok login",
+		LoginEntries: map[string][]string{
+			"login":       {"login"},
+			"device_auth": {"login", "--device-auth"},
+		}},
 	{Agent: "agy", Binary: "agy", Label: "Antigravity", TokenEnv: "GEMINI_API_KEY",
 		ClearEnv: []string{"GEMINI_API_KEY"}, KeychainBound: true, Relogin: "agy",
 		LoginEntries: map[string][]string{"login": {}, "interactive": {}}},
@@ -69,8 +75,11 @@ var knownAgents = []agentInfo{
 		LoginEntries: map[string][]string{"login": {"login"}}},
 	{Agent: "copilot", Binary: "copilot", Label: "Copilot", ConfigEnv: []string{"COPILOT_HOME", "GH_CONFIG_DIR"},
 		TokenEnv: "COPILOT_GITHUB_TOKEN", ClearEnv: []string{"COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"},
-		KeychainBound: true, Relogin: "copilot login",
-		LoginEntries: map[string][]string{"login": {"login"}}},
+		KeychainBound: true, Relogin: "copilot login --device-code",
+		LoginEntries: map[string][]string{
+			"login":       {"login", "--device-code"},
+			"device_code": {"login", "--device-code"},
+		}},
 }
 
 // LoginCommandArgs returns the fixed CLI arguments for an agent's named login entry

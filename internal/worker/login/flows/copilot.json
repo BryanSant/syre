@@ -1,0 +1,36 @@
+{
+  "id": "copilot-device-code",
+  "agent": "copilot",
+  "launch": "device_code",
+  "screen_pattern": "https://[^\\s]+/login/device|enter code [A-Z0-9]{4}-[A-Z0-9]{4}",
+  "initial_state": "wait_device",
+  "extractors": {
+    "url": "https://[^\\s]+/login/device",
+    "user_code": "enter code\\s+([A-Z0-9]{4}-[A-Z0-9]{4})"
+  },
+  "states": {
+    "wait_device": {
+      "timeout_ms": 30000,
+      "transitions": [
+        {
+          "match": "enter code\\s+[A-Z0-9]{4}-[A-Z0-9]{4}",
+          "emit": ["url", "code"],
+          "next": "wait_done"
+        },
+        {
+          "match": "(?i)logged in as|successfully authenticated|authentication complete",
+          "done": true
+        }
+      ]
+    },
+    "wait_done": {
+      "timeout_ms": 540000,
+      "transitions": [
+        {
+          "match": "(?i)logged in as|successfully authenticated|authentication complete",
+          "done": true
+        }
+      ]
+    }
+  }
+}

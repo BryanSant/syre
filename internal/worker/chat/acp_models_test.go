@@ -325,3 +325,59 @@ func TestMergeEnv(t *testing.T) {
 		t.Errorf("MergeEnv = %v", got)
 	}
 }
+
+func TestACPTerminalAuthArgsAndForceDeviceCode(t *testing.T) {
+	init, _ := loadFixture(t, "copilot")
+	rawEng, err := NewACPEngine("copilot")
+	if err != nil {
+		t.Fatalf("NewACPEngine: %v", err)
+	}
+	eng := rawEng.(*acpEngine)
+	acct := Account{ID: "copilot", Agent: "copilot", Binary: "/usr/local/bin/copilot"}
+	eng.recordTerminalAuth(acct, &init)
+
+	args, ok := eng.TerminalAuthArgs(acct)
+	if !ok || strings.Join(args, " ") != "login" {
+		t.Fatalf("TerminalAuthArgs = (%v, %v), want ([login], true)", args, ok)
+	}
+	forced := ForceDeviceCodeArgs(args)
+	if strings.Join(forced, " ") != "login --device-code" {
+		t.Fatalf("ForceDeviceCodeArgs(%v) = %v", args, forced)
+	}
+	if got := ForceDeviceCodeArgs([]string{"login", "--web-flow"}); strings.Join(got, " ") != "login --device-code" {
+		t.Fatalf("ForceDeviceCodeArgs(web-flow) = %v", got)
+	}
+	if got := ForceDeviceCodeArgs([]string{"login", "--device-code"}); strings.Join(got, " ") != "login --device-code" {
+		t.Fatalf("ForceDeviceCodeArgs(idempotent) = %v", got)
+	}
+
+	// Unrelated binary name in terminal-auth is ignored (never run an arbitrary program).
+	other := Account{ID: "other", Agent: "copilot", Binary: "/usr/local/bin/other-bin"}
+	eng.recordTerminalAuth(other, &init)
+	if got, ok := eng.TerminalAuthArgs(other); ok {
+		t.Fatalf("expected mismatched binary to be ignored, got %v", got)
+	}
+}
+
+func TestLoginCommandArgsTable(t *testing.T) {
+	cases := []struct {
+		agent, launch string
+		want          string
+	}{
+		{"claude", "login", "auth login --claudeai"},
+		{"claude", "claudeai", "auth login --claudeai"},
+		{"codex", "login", "login --device-auth"},
+		{"codex", "device_auth", "login --device-auth"},
+		{"copilot", "login", "login --device-code"},
+		{"copilot", "device_code", "login --device-code"},
+		{"cursor", "login", "login"},
+		{"grok", "login", "login"},
+		{"grok", "device_auth", "login --device-auth"},
+	}
+	for _, tc := range cases {
+		got, ok := LoginCommandArgs(tc.agent, tc.launch)
+		if !ok || strings.Join(got, " ") != tc.want {
+			t.Errorf("LoginCommandArgs(%q, %q) = (%v, %v), want %q", tc.agent, tc.launch, got, ok, tc.want)
+		}
+	}
+}

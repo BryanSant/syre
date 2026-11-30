@@ -17,6 +17,24 @@ func (d *Daemon) initLogin() {
 		ResolveAccount: func(accountID string) (chat.Account, error) {
 			return d.accounts.Resolve("", accountID)
 		},
+		ResolveLoginArgs: func(acct chat.Account, launch string) ([]string, bool) {
+			if acct.Agent == "copilot" && (launch == "login" || launch == "device_code") && d.chat != nil {
+				if eng, ok := d.chat.Engine("copilot"); ok {
+					if tap, ok := eng.(chat.TerminalAuthProvider); ok {
+						if args, ok := tap.TerminalAuthArgs(acct); ok {
+							return chat.ForceDeviceCodeArgs(args), true
+						}
+					}
+				}
+			}
+			return chat.LoginCommandArgs(acct.Agent, launch)
+		},
+		ExpectedEmail: func(accountID string) string {
+			if d.caps != nil {
+				return d.caps.KnownEmail(accountID)
+			}
+			return ""
+		},
 		StartPty: func(ctx context.Context, spec login.LaunchSpec) (login.Pty, error) {
 			return StartPty(ctx, PtyStartOptions{
 				Binary: spec.Binary,
@@ -52,6 +70,7 @@ func (d *Daemon) initLogin() {
 				droppable: frameType == protocol.FramePtyData,
 			})
 		},
+		Flows:  login.BuiltinFlows(),
 		Logger: d.logger,
 	})
 }

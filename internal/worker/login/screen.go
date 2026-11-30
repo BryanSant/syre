@@ -121,13 +121,18 @@ func (s *Screen) Links() []string {
 var genericURLRe = regexp.MustCompile(`https?://[^\s"'<>]+`)
 
 // ExtractURL returns the best sign-in URL from (in priority order):
-//  1. shimURL (captured by the BROWSER shim),
+//  1. shimURL (captured by the BROWSER shim, matching re when set),
 //  2. OSC 8 hyperlinks collected from the raw stream (matching re when set),
 //  3. re applied to the VT-rendered screen text,
 //  4. fallback generic http(s) URL on the rendered screen.
 func (s *Screen) ExtractURL(re *regexp.Regexp, shimURL string) string {
 	if u := strings.TrimSpace(shimURL); u != "" {
-		return u
+		if re == nil {
+			return u
+		}
+		if m := extractMatch(re, u); m != "" {
+			return cleanURL(m)
+		}
 	}
 	links := s.Links()
 	if re != nil {

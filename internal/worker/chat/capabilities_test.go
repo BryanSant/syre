@@ -165,3 +165,31 @@ func TestCapabilitiesUsageOverlay(t *testing.T) {
 		t.Fatalf("usage = %+v", u)
 	}
 }
+
+func TestCapabilitiesKnownEmail(t *testing.T) {
+	home := isolateHome(t)
+	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "codex")})
+	loggedIn := true
+	caps := NewCapabilities(CapabilitiesOptions{
+		Accounts: accounts,
+		Status: func(_ context.Context, _ Account) protocol.AgentAccount {
+			if loggedIn {
+				return protocol.AgentAccount{Auth: protocol.AgentAuthStatus{State: protocol.AuthOK, Email: "alice@example.com"}}
+			}
+			return protocol.AgentAccount{Auth: protocol.AgentAuthStatus{State: protocol.AuthLoggedOut}}
+		},
+	})
+	if got := caps.KnownEmail("codex"); got != "" {
+		t.Fatalf("KnownEmail before probe = %q, want empty", got)
+	}
+	caps.Report(context.Background(), true)
+	if got := caps.KnownEmail("codex"); got != "alice@example.com" {
+		t.Fatalf("KnownEmail after signed-in probe = %q, want alice@example.com", got)
+	}
+	// Remains known even after a subsequent logged-out probe so re-login can verify identity.
+	loggedIn = false
+	caps.Report(context.Background(), true)
+	if got := caps.KnownEmail("codex"); got != "alice@example.com" {
+		t.Fatalf("KnownEmail after logged-out probe = %q, want alice@example.com", got)
+	}
+}

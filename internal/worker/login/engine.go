@@ -45,6 +45,13 @@ type Options struct {
 	// LoginArgs resolves (agent, launch) to fixed CLI args from Syre's agent table.
 	// Defaults to chat.LoginCommandArgs.
 	LoginArgs func(agent, launch string) ([]string, bool)
+	// ResolveLoginArgs, when set, resolves (acct, launch) to fixed CLI args before
+	// falling back to LoginArgs. Used e.g. for Copilot's ACP terminal-auth args.
+	ResolveLoginArgs func(acct chat.Account, launch string) ([]string, bool)
+	// ExpectedEmail, when set, returns the previously known email for an account
+	// (empty if unknown). If non-empty and the post-login StatusProbe reports a
+	// different email, sign-in fails with an identity mismatch error.
+	ExpectedEmail func(accountID string) string
 	// StartPty spawns the login process inside a PTY.
 	StartPty func(ctx context.Context, spec LaunchSpec) (Pty, error)
 	// StatusProbe runs the authoritative login status check for acct.
@@ -416,10 +423,11 @@ func (e *Engine) candidateFlows(ctx context.Context, acct chat.Account) []*Compi
 // --- per-login session ------------------------------------------------------------
 
 type session struct {
-	engine    *Engine
-	loginID   string
-	accountID string
-	acct      chat.Account
+	engine        *Engine
+	loginID       string
+	accountID     string
+	acct          chat.Account
+	expectedEmail string
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -487,12 +495,25 @@ func (s *session) run() {
 		s.engine.removeSession(s)
 	}()
 
+	if s.engine.opts.ExpectedEmail != nil {
+		s.expectedEmail = strings.TrimSpace(s.engine.opts.ExpectedEmail(s.accountID))
+	}
+
 	candidates := s.engine.candidateFlows(s.ctx, s.acct)
 	launchName := "login"
 	if len(candidates) > 0 {
 		launchName = candidates[0].Launch
 	}
-	launchArgs, ok := s.engine.opts.LoginArgs(s.acct.Agent, launchName)
+	var (
+		launchArgs []string
+		ok         bool
+	)
+	if s.engine.opts.ResolveLoginArgs != nil {
+		launchArgs, ok = s.engine.opts.ResolveLoginArgs(s.acct, launchName)
+	}
+	if !ok {
+		launchArgs, ok = s.engine.opts.LoginArgs(s.acct.Agent, launchName)
+	}
 	if !ok {
 		s.emitEvent(protocol.LoginEventError, func(ev *protocol.AgentLoginEvent) {
 			ev.Message = fmt.Sprintf("no login command registered for agent %q (%q)", s.acct.Agent, launchName)
@@ -723,6 +744,20 @@ func (s *session) runFlow(flow *CompiledFlow) (flowOutcome, string) {
 			ev.NeedsCode = true
 		})
 	}
+	acceptShimURL := func(u string) {
+		u = strings.TrimSpace(u)
+		if u == "" {
+			return
+		}
+		if flow.urlRe != nil {
+			u = cleanURL(extractMatch(flow.urlRe, u))
+			if u == "" {
+				return
+			}
+		}
+		lastShimURL = u
+		emitURL(u)
+	}
 
 	for {
 		st, ok := flow.states[stateName]
@@ -745,8 +780,7 @@ func (s *session) runFlow(flow *CompiledFlow) (flowOutcome, string) {
 					stepTimer.Stop()
 					return outcomeDone, ""
 				case u := <-s.shimURLCh:
-					lastShimURL = u
-					emitURL(u)
+					acceptShimURL(u)
 				case code := <-s.codeCh:
 					gotCode = code
 					waiting = false
@@ -778,8 +812,7 @@ func (s *session) runFlow(flow *CompiledFlow) (flowOutcome, string) {
 					stepTimer.Stop()
 					return outcomeDone, ""
 				case u := <-s.shimURLCh:
-					lastShimURL = u
-					emitURL(u)
+					acceptShimURL(u)
 				case <-s.screenCh:
 				case <-stepTimer.C:
 					return outcomeHandover, fmt.Sprintf("login step %q timed out; terminal ready for interactive sign-in", stateName)
@@ -854,8 +887,7 @@ func (s *session) runFlow(flow *CompiledFlow) (flowOutcome, string) {
 				stepTimer.Stop()
 				return outcomeDone, ""
 			case u := <-s.shimURLCh:
-				lastShimURL = u
-				emitURL(u)
+				acceptShimURL(u)
 			case <-s.screenCh:
 			case <-stepTimer.C:
 				return outcomeHandover, fmt.Sprintf("login step %q timed out; terminal ready for interactive sign-in", stateName)
@@ -937,6 +969,13 @@ func (s *session) finishWithProbe() {
 	}
 
 	if res.Auth.State == protocol.AuthOK || res.Auth.State == protocol.AuthExpiring {
+		if s.expectedEmail != "" && res.Auth.Email != "" && !strings.EqualFold(s.expectedEmail, res.Auth.Email) {
+			s.engine.opts.Logger.Warn("agent login signed in as unexpected identity", "login_id", s.loginID, "account_id", s.accountID)
+			s.emitEvent(protocol.LoginEventError, func(ev *protocol.AgentLoginEvent) {
+				ev.Message = fmt.Sprintf("signed in as %s, expected %s for account %s", res.Auth.Email, s.expectedEmail, s.accountID)
+			})
+			return
+		}
 		s.engine.opts.Logger.Info("agent login succeeded", "login_id", s.loginID, "account_id", s.accountID)
 		s.emitEvent(protocol.LoginEventDone, nil)
 		return
