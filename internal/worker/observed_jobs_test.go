@@ -227,3 +227,19 @@ func TestObservedJobsPollCursorTerminals(t *testing.T) {
 }
 
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
+
+// A running shell job no process matches is dropped after a minute only when the
+// session's shells are visible at all: an agent that runs commands outside its process
+// tree keeps its jobs until its records end them.
+func TestObservedJobsOrphansNeedVisibleShells(t *testing.T) {
+	f := newJobsFixture(t)
+	f.events(bgBash)
+	f.now = f.now.Add(2 * jobOrphanAfter)
+	if got := jobLines(f.tick()); got != "tb shell running" {
+		t.Fatalf("no shells seen: %q", got)
+	}
+	f.o.setShells("sess1", activity.Shells{Count: 1, List: []protocol.ShellInfo{{PID: 9, Command: "npm run dev", StartedAt: f.now}}})
+	if got := jobLines(f.tick()); strings.Contains(got, "tb ") {
+		t.Fatalf("an unmatched job stayed although the session's shells are visible: %q", got)
+	}
+}

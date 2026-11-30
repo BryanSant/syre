@@ -29,7 +29,9 @@ const (
 	// shows its result before it leaves.
 	jobLinger = 15 * time.Second
 	// jobOrphanAfter: a running shell job no process matched for this long is dropped
-	// (the session's records lost track of it: stopped some way they don't record). Its
+	// (the session's records lost track of it: stopped some way they don't record), but
+	// only when the session's shells are visible at all: an agent that runs commands
+	// outside its process tree (agy may) still gets its jobs, ended by its records. Its
 	// process, if any, still shows as a shell.
 	jobOrphanAfter = time.Minute
 	// subagentLookEvery bounds how often a sub-agent's transcript is looked for or
@@ -378,7 +380,7 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 		for _, id := range sj.order {
 			j := sj.jobs[id]
 			drop := j.job.Finished() && now.Sub(j.job.EndedAt) >= jobLinger
-			if !drop && j.job.Kind == protocol.JobShell && !j.job.Finished() && now.Sub(j.job.StartedAt) >= jobOrphanAfter && !j.pollRunning && !shellMatched(sj, j.job) {
+			if !drop && j.job.Kind == protocol.JobShell && !j.job.Finished() && now.Sub(j.job.StartedAt) >= jobOrphanAfter && !j.pollRunning && sj.shells.Count > 0 && !shellMatched(sj, j.job) {
 				drop = true
 			}
 			if drop {
