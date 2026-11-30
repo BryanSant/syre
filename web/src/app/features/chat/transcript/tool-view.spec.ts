@@ -361,6 +361,36 @@ describe('ToolCallCardComponent', () => {
     expect(el.textContent).not.toContain('"command"');
   });
 
+  it('collapsed, a shell card shows its description beside the icon and no command or output', () => {
+    const f = TestBed.createComponent(ToolCallCardComponent);
+    f.componentRef.setInput('call', CLAUDE_BASH);
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="tool-title"]')?.textContent).toBe('Run the web unit tests');
+    expect(el.querySelector('[data-testid="tool-command"]')).toBeNull();
+    expect(el.querySelector('[data-testid="tool-output"]')).toBeNull();
+    expect(el.textContent).not.toContain('npx ng test');
+  });
+
+  it('a Skill card names its skill: "Using skill: ka", the name in bold', () => {
+    const call: AgentToolCall = {
+      id: 'sk',
+      name: 'Skill',
+      kind: 'other',
+      title: 'Skill',
+      status: 'completed',
+      input: '{"skill":"ka","args":"SYR-77450"}',
+      output: 'Launching skill: ka',
+    };
+    expect(toolView(call)).toEqual({ shape: 'skill', skill: 'ka', args: 'SYR-77450', output: 'Launching skill: ka' });
+    const f = TestBed.createComponent(ToolCallCardComponent);
+    f.componentRef.setInput('call', call);
+    f.detectChanges();
+    const title = (f.nativeElement as HTMLElement).querySelector('[data-testid="tool-title"]')!;
+    expect(title.textContent).toBe('Using skill: ka');
+    expect(title.querySelector('b')?.textContent).toBe('ka');
+  });
+
   it('Raw shows the input JSON for any tool', async () => {
     const f = TestBed.createComponent(ToolCallCardComponent);
     f.componentRef.setInput('call', CODEX_EXEC_CELL);

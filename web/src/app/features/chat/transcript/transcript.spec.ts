@@ -134,7 +134,9 @@ describe('ChatTranscriptComponent', () => {
     expect(el.textContent).toContain('Let me look at the test suite.');
     const tool = el.querySelector('[data-tool-status]')!;
     expect(tool.getAttribute('data-tool-status')).toBe('completed');
-    expect(tool.querySelector('[data-testid="tool-title"]')!.textContent).toContain('$ go test ./...');
+    // Collapsed, a shell card shows what the call is for, never the command line.
+    expect(tool.querySelector('[data-testid="tool-title"]')!.textContent).toBe('Shell command');
+    expect(tool.textContent).not.toContain('go test');
     expect(el.querySelector('[data-testid="plan"]')!.textContent).toContain('Fix failures');
     expect(el.querySelector('[data-testid="assistant-message"]')!.textContent).toContain('Want me to commit?');
     expect(el.querySelector('[data-testid="replied-question"]')).toBeTruthy();

@@ -81,7 +81,7 @@ let nextId = 0;
         (click)="expanded.set(!expanded())"
       >
         <span class="text-[var(--sy-text-secondary)] shrink-0"><app-icon [name]="icon()" [size]="14" /></span>
-        <span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title">{{ header() }}</span>
+        <span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title">{{ header().text }}@if (header().strong) {<b class="font-semibold">{{ header().strong }}</b>}</span>
         @if (badge(); as b) {
           <span class="shrink-0 font-mono-ide fs-10.5" [class]="b.cls" data-testid="tool-badge">{{ b.text }}</span>
         }
@@ -240,6 +240,18 @@ let nextId = 0;
                   </div>
                 }
               }
+              @case ('skill') {
+                @if (v.shape === 'skill') {
+                  <div class="space-y-2" data-testid="tool-skill">
+                    @if (v.args) {
+                      <pre class="max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-black/30 p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ v.args }}</pre>
+                    }
+                    @if (v.output) {
+                      <div class="fs-11.5 text-[var(--sy-text-secondary)]">{{ clean(v.output) }}</div>
+                    }
+                  </div>
+                }
+              }
               @default {
                 <ng-container *ngTemplateOutlet="rawBody" />
               }
@@ -306,12 +318,17 @@ export class ToolCallCardComponent {
   readonly icon = computed(() => toolIcon(this.call().kind, this.call().name));
 
   /** A shell call reads by what it is for (its description); everything else by its title. */
-  readonly header = computed(() => {
+  /**
+   * The collapsed card's line. A shell call reads by what it is for (its description);
+   * the command and output are shown only when expanded. A skill names its skill.
+   */
+  readonly header = computed<{ text: string; strong?: string }>(() => {
     const v = this.view();
     const c = this.call();
-    if (v.shape === 'shell') return v.description || `$ ${v.command.split('\n')[0]}`;
-    if (v.shape === 'agent' && v.description) return `Agent: ${v.description}`;
-    return c.title || c.name;
+    if (v.shape === 'shell') return { text: v.description || 'Shell command' };
+    if (v.shape === 'skill') return { text: 'Using skill: ', strong: v.skill };
+    if (v.shape === 'agent' && v.description) return { text: `Agent: ${v.description}` };
+    return { text: c.title || c.name };
   });
 
   /** +added −removed for an edit; a non-zero exit for a shell call. */

@@ -25,6 +25,7 @@ export type ToolView =
   | { shape: 'search'; pattern: string; path: string; output: string }
   | { shape: 'fetch'; url: string; query: string; output: string }
   | { shape: 'agent'; description: string; agentType: string; prompt: string; output: string }
+  | { shape: 'skill'; skill: string; args: string; output: string }
   | { shape: 'generic' };
 
 type Obj = Record<string, unknown>;
@@ -63,6 +64,10 @@ export function toolView(call: AgentToolCall): ToolView {
     const url = str(input, 'url', 'Url', 'URL');
     const query = str(input, 'query', 'Query', 'search_term');
     if (url || query) return { shape: 'fetch', url, query, output };
+  }
+  if (name === 'skill') {
+    const skill = str(input, 'skill', 'name', 'command').replace(/^\//, '');
+    if (skill) return { shape: 'skill', skill, args: str(input, 'args', 'arguments'), output };
   }
   if (/^(task|agent|spawn_agent|invoke_subagent|collabagenttoolcall)$/.test(name)) {
     const prompt = str(input, 'prompt', 'Prompt', 'message') || (input ? '' : (call.input ?? ''));

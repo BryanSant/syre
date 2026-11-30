@@ -28,7 +28,8 @@ export interface ElicitationAnswer {
       <!-- A Syre question: the same card as the Questions panel (stays until answered). -->
       <div [attr.data-elicitation-kind]="el.kind" [attr.data-elicitation-state]="item().state" class="space-y-2">
         @if (el.tool_call) {
-          <sy-tool-call-card [call]="el.tool_call" />
+          <!-- Open: deciding needs the command or diff in view. -->
+          <sy-tool-call-card [call]="el.tool_call" [open]="true" />
         }
         <sy-question-card [question]="q" [compact]="true" />
       </div>
@@ -60,7 +61,8 @@ export interface ElicitationAnswer {
         </div>
 
         @if (el.tool_call) {
-          <sy-tool-call-card [call]="el.tool_call" />
+          <!-- Open: deciding needs the command or diff in view. -->
+          <sy-tool-call-card [call]="el.tool_call" [open]="true" />
         }
 
         @if (el.kind === 'auth') {
