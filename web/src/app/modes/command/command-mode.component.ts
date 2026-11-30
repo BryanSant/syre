@@ -7,6 +7,8 @@ import { WorkItem } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { CommanderStore } from '../../core/state/commander.store';
 import { ChatViewComponent } from '../../features/chat/chat-view.component';
+import { ReloginService } from '../../features/chat/relogin.service';
+import { XtermPaneComponent } from '../../features/terminal/xterm-pane.component';
 import { HotkeyService } from '../../layout/hotkey.service';
 import { IconComponent } from '../../shared/icon.component';
 import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
@@ -28,6 +30,19 @@ import { SessionTabComponent } from './session-tab.component';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 export const COMMANDER = 'commander';
+const LOGIN_TAB_PREFIX = 'login:';
+
+export function loginTabId(ptyId: string): string {
+  return `${LOGIN_TAB_PREFIX}${ptyId}`;
+}
+
+function isLoginTabId(id: string): boolean {
+  return id.startsWith(LOGIN_TAB_PREFIX);
+}
+
+function loginPtyIdFromTab(id: string): string {
+  return id.slice(LOGIN_TAB_PREFIX.length);
+}
 
 /**
  * 1 Command, the desktop default: chatting with the commander is the main job. Live
@@ -53,6 +68,7 @@ export const COMMANDER = 'commander';
     ModalDialogComponent,
     FileViewerComponent,
     PathComponent,
+    XtermPaneComponent,
   ],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
@@ -69,7 +85,7 @@ export const COMMANDER = 'commander';
         <div class="grid grid-flow-col auto-cols-max items-end justify-start gap-0.5 px-3 pt-2 shrink-0 border-b border-[var(--sy-hairline)] overflow-x-auto" data-testid="command-tabs">
           <div class="grid grid-cols-subgrid items-end row-start-1" [style.grid-column]="'1 / span ' + tabs().length" role="tablist" aria-label="Conversations" (keydown)="onTabKey($event)">
             @for (t of tabs(); track t.id) {
-              <div class="flex items-center" [attr.data-tab]="t.id === commander ? 'commander' : t.file ? 'file-' + t.id : t.sid">
+              <div class="flex items-center" [attr.data-tab]="t.id === commander ? 'commander' : t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid">
                 <button
                   type="button"
                   role="tab"
@@ -103,7 +119,7 @@ export const COMMANDER = 'commander';
                 [style.grid-column]="i + 1"
                 tabindex="-1"
                 [attr.aria-label]="'Close ' + t.label"
-                [attr.data-testid]="'close-tab-' + (t.file ? 'file-' + t.id : t.sid)"
+                [attr.data-testid]="'close-tab-' + (t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid)"
                 (click)="close(t.id)"
               >
                 <app-icon name="close" [size]="11" />
@@ -141,7 +157,28 @@ export const COMMANDER = 'commander';
               <app-chat-view (openNewTerminal)="ui.newSession('terminal', null, $event)" />
             }
           </div>
-          @if (activeFile(); as f) {
+          @if (activeHandover(); as h) {
+            <div role="tabpanel" [id]="'sy-cpanel-' + loginTabId(h.ptyId)" [attr.aria-labelledby]="'sy-ctab-' + loginTabId(h.ptyId)" class="absolute inset-0 flex flex-col" data-testid="login-handover-tab">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)] fs-12.5">
+                <app-icon name="key" [size]="14" class="text-[var(--sy-amber)] shrink-0" />
+                <span class="font-medium text-[var(--sy-text)]">Sign in · {{ h.label }}</span>
+                <span class="fs-12 text-[var(--sy-text-secondary)] flex-1 min-w-0 truncate">Finish signing in below; this terminal closes once the account is signed in.</span>
+                <button type="button" class="sy-btn sy-btn-sm" data-testid="login-handover-cancel" (click)="close(loginTabId(h.ptyId))">Cancel</button>
+              </div>
+              <div class="flex-1 min-h-0">
+                @defer (on immediate) {
+                  <app-xterm-pane class="block h-full" [taskId]="h.ptyId" [visible]="true" [embedded]="true" />
+                } @placeholder {
+                  <div class="h-full flex items-center justify-center fs-12 text-[var(--sy-text-muted)]" role="status">Loading terminal…</div>
+                }
+              </div>
+            </div>
+          } @else if (loginParam()) {
+            <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-login-closed">
+              <span>That sign-in terminal has closed.</span>
+              <button type="button" class="sy-btn sy-btn-soft" (click)="select(commander)">Back to the commander</button>
+            </div>
+          } @else if (activeFile(); as f) {
             <div role="tabpanel" [id]="'sy-cpanel-' + f.key" [attr.aria-labelledby]="'sy-ctab-' + f.key" class="absolute inset-0 flex">
               <sy-file-viewer class="flex-1" [req]="f.req" [docked]="true" data-testid="file-viewer-tab" />
             </div>
@@ -225,12 +262,14 @@ export const COMMANDER = 'commander';
 })
 export class CommandModeComponent {
   readonly commander = COMMANDER;
+  readonly loginTabId = loginTabId;
   readonly ui = inject(ModeUiStore);
   private readonly work = inject(WorkStore);
   private readonly api = inject(ApiClientService);
   private readonly orch = inject(CommanderStore);
   private readonly tabStore = inject(CommandTabsStore);
   private readonly rootsStore = inject(PathRootsStore);
+  private readonly relogin = inject(ReloginService);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly chatView = viewChild(ChatViewComponent);
@@ -243,6 +282,12 @@ export class CommandModeComponent {
     const key = this.fileParam();
     const req = key ? this.tabStore.file(key) : null;
     return req ? { key, req } : null;
+  });
+  /** A live login handover PTY id (/command?login=<ptyId>, SYR-0SQ9T). */
+  readonly loginParam = toSignal(this.route.queryParamMap.pipe(map((p) => p.get('login') ?? '')), { initialValue: '' });
+  readonly activeHandover = computed(() => {
+    const id = this.loginParam();
+    return id ? (this.relogin.handover(id) ?? null) : null;
   });
   /** The welcome stays up after "Add this machine" until the user starts chatting. */
   private readonly welcomeDismissed = signal(false);
@@ -260,6 +305,8 @@ export class CommandModeComponent {
     return this.orch.sessions().find((s) => s.sid === sid || s.id === sid) ?? null;
   });
   readonly activeId = computed(() => {
+    if (this.activeHandover()) return loginTabId(this.activeHandover()!.ptyId);
+    if (this.loginParam()) return '';
     if (this.activeFile()) return this.activeFile()!.key;
     if (this.fileParam()) return '';
     if (this.activeItem()) return this.activeItem()!.id;
@@ -271,7 +318,7 @@ export class CommandModeComponent {
 
   readonly tabs = computed(() => {
     const byId = this.work.byId();
-    const out: Array<{ id: string; sid: string; label: string; icon: string; attention: boolean; file?: FileViewRequest }> = [
+    const out: Array<{ id: string; sid: string; label: string; icon: string; attention: boolean; file?: FileViewRequest; loginPtyId?: string }> = [
       { id: COMMANDER, sid: '', label: 'Commander', icon: 'commander', attention: false },
     ];
     for (const t of this.tabStore.tabs()) {
@@ -289,6 +336,16 @@ export class CommandModeComponent {
         label: `${it.sessionKind === 'terminal' ? it.machine || 'terminal' : it.agent} · ${it.title}`,
         icon: it.sessionKind === 'terminal' ? 'shell' : it.agent,
         attention: it.control === 'ASKING',
+      });
+    }
+    for (const h of this.relogin.handovers()) {
+      out.push({
+        id: loginTabId(h.ptyId),
+        sid: '',
+        label: `Sign in · ${h.label}`,
+        icon: 'shell',
+        attention: false,
+        loginPtyId: h.ptyId,
       });
     }
     return out;
@@ -340,6 +397,10 @@ export class CommandModeComponent {
       void this.router.navigate(['/command']);
       return;
     }
+    if (isLoginTabId(id)) {
+      void this.router.navigate(['/command'], { queryParams: { login: loginPtyIdFromTab(id) } });
+      return;
+    }
     if (this.tabStore.file(id)) {
       void this.router.navigate(['/command'], { queryParams: { file: id } });
       return;
@@ -361,6 +422,13 @@ export class CommandModeComponent {
    * its view; it keeps running.
    */
   close(id: string): void {
+    if (isLoginTabId(id)) {
+      const ptyId = loginPtyIdFromTab(id);
+      const wasActive = this.activeId() === id;
+      this.relogin.cancelHandover(ptyId);
+      if (wasActive) this.select(COMMANDER);
+      return;
+    }
     if (this.tabStore.file(id)) {
       this.closeTab(id);
       return;

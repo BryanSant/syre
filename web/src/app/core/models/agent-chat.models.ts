@@ -159,6 +159,46 @@ export interface AgentRelogin {
   note?: string;
 }
 
+// --- Agent interactive sign-in (protocol/agentlogin.go) -----------------------------
+
+export type AgentLoginEventKind = 'url' | 'user_code' | 'needs_code' | 'done' | 'error' | 'handover';
+
+export interface AgentLoginStart {
+  login_id?: string;
+  worker_id?: string;
+  account_id: string;
+}
+
+export interface AgentLoginCode {
+  login_id?: string;
+  worker_id?: string;
+  account_id?: string;
+  code: string;
+}
+
+export interface AgentLoginCancel {
+  login_id?: string;
+  worker_id?: string;
+  account_id?: string;
+}
+
+/**
+ * One event streamed from the worker's sign-in engine. URL and user_code are
+ * sensitive: never store them in localStorage, logs, or console output.
+ */
+export interface AgentLoginEvent {
+  login_id: string;
+  worker_id?: string;
+  account_id: string;
+  kind: AgentLoginEventKind | (string & {});
+  url?: string;
+  user_code?: string;
+  needs_code?: boolean;
+  pty_id?: string;
+  message?: string;
+  at: string;
+}
+
 // --- Capabilities -------------------------------------------------------------------
 
 export interface AgentCapabilitiesReport {
