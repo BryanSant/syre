@@ -1,4 +1,4 @@
-import type { CurrentFile, PathRoots, ToolCallDetail, TranscriptSource } from '../models/file-view.models';
+import type { CurrentFile, PathRoots, SaveSessionResult, ToolCallDetail, TranscriptSource } from '../models/file-view.models';
 import type { Person } from '../state/people.store';
 import type { WorkspaceFolders } from '../../shared/machines/workspace-folder';
 import type { ChatScopeView, MachineGroup, MachineTarget } from '../../shared/machines/machine-target';
@@ -983,6 +983,21 @@ export class ApiClientService {
   /** A file as it is now, from inside the session's folder (SYR-4BX4X). */
   getCurrentFile(src: TranscriptSource, path: string): Promise<CurrentFile> {
     return this.request(`/api/${src.scope}/${encodeURIComponent(src.id)}/file?path=${encodeURIComponent(path)}`);
+  }
+
+  /** Saves a chat session as Markdown to ~/.syre/sessions on the hub (SYR-3HRV2). */
+  saveChat(chatId: string): Promise<SaveSessionResult> {
+    return this.request(`/api/chats/${encodeURIComponent(chatId)}/save`, { method: 'POST' });
+  }
+
+  /** Saves a terminal (or observed chat) task to ~/.syre/sessions on the hub (SYR-3HRV2). */
+  saveTask(taskId: string): Promise<SaveSessionResult> {
+    return this.request(`/api/tasks/${encodeURIComponent(taskId)}/save`, { method: 'POST' });
+  }
+
+  /** Reads a saved session file from ~/.syre/sessions on the hub for the Monaco viewer (SYR-3HRV2). */
+  getSavedSessionFile(filename: string): Promise<CurrentFile> {
+    return this.request(`/api/saved-sessions/${encodeURIComponent(filename)}`);
   }
 
   /** First-run state and the hub's own machine (syred found / running). */

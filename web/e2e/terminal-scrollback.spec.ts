@@ -153,18 +153,26 @@ test('a 100k-line terminal keeps a bounded window and pages the rest in', async 
     await expect(history.locator('.sy-hrow-hit')).not.toHaveText(hitBefore);
     await expect(history.locator('.sy-hrow-hit')).toContainText('4242');
 
-    // Copy all takes the whole history from the worker, not just xterm's window.
-    await page.getByTestId('term-copy-all').click();
-    await expect
-      .poll(async () => (await page.evaluate(() => navigator.clipboard.readText())).includes('SEQ-DONE'), { timeout: 30_000 })
-      .toBe(true);
-    const copied = (await page.evaluate(() => navigator.clipboard.readText())).split('\n');
-    const nums = copied.filter((l) => /^\d+$/.test(l)).map(Number);
-    console.log(`scrollback: copy all gave ${copied.length} lines, ${(copied.join('\n').length / 1048576).toFixed(2)} MB`);
+    // Copy all is replaced by Save: writes the whole retained scrollback (ANSI stripped)
+    // as .txt on the hub, shows a toast with the path, and opens it in the Monaco viewer.
+    await expect(page.getByTestId('term-copy-all')).toHaveCount(0);
+    await page.getByTestId('term-save').click();
+    const toast = page.getByTestId('session-saved-toast');
+    await expect(toast).toBeVisible({ timeout: 30_000 });
+    await expect(toast.getByTestId('toast-title')).toHaveText('Session saved');
+    const savedPath = (await toast.getByTestId('toast-open-file').innerText()).trim();
+    expect(savedPath).toMatch(/\.txt$/);
+    const savedLines = fs.readFileSync(savedPath, 'utf8').split('\n');
+    expect(savedLines.some((l) => l.includes('SEQ-DONE'))).toBe(true);
+    const nums = savedLines.filter((l) => /^\d+$/.test(l)).map(Number);
+    console.log(`scrollback: save gave ${savedLines.length} lines, ${(savedLines.join('\n').length / 1048576).toFixed(2)} MB`);
     expect(nums.length).toBe(LINES);
     nums.forEach((n, i) => {
-      if (n !== i + 1) throw new Error(`copied line ${i} is ${n}, want ${i + 1}`);
+      if (n !== i + 1) throw new Error(`saved line ${i} is ${n}, want ${i + 1}`);
     });
+    await toast.getByTestId('toast-open-file').click();
+    await expect(page.getByTestId('file-viewer-title')).toBeVisible();
+    await page.getByTestId('file-viewer-close').click();
 
     // Memory stays within budget after paging around.
     expect(Number(await vp.getAttribute('data-buffer-lines'))).toBeLessThanOrEqual(BUFFER_BUDGET);

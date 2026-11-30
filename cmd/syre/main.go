@@ -128,6 +128,7 @@ func newServeCmd() *cobra.Command {
 		configPath            string
 		listenAddr            string
 		dbPath                string
+		sessionsDir           string
 		recoveryKey           string
 		tokensFile            string
 		publicURL             string
@@ -174,6 +175,9 @@ func newServeCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("db") {
 				cfg.DBPath = dbPath
+			}
+			if cmd.Flags().Changed("sessions-dir") {
+				cfg.SessionsDir = sessionsDir
 			}
 			if cmd.Flags().Changed("recovery-key") {
 				cfg.RecoveryKey = recoveryKey
@@ -257,6 +261,11 @@ func newServeCmd() *cobra.Command {
 		dbHelp += ", " + def
 	}
 	cmd.Flags().StringVar(&dbPath, "db", "", dbHelp+")")
+	sessHelp := "Directory for saved sessions (default sessions/ in the Syre home"
+	if def := defaultSessionsDir(); def != "" {
+		sessHelp += ", " + def
+	}
+	cmd.Flags().StringVar(&sessionsDir, "sessions-dir", "", sessHelp+")")
 	cmd.Flags().StringVar(&recoveryKey, "recovery-key", "", "Emergency recovery key (default: generated into the tokens file, never printed)")
 	_ = cmd.Flags().MarkHidden("recovery-key")
 	cmd.Flags().StringVar(&tokensFile, "tokens-file", "", "File that keeps the recovery key, mode 0600 (default syre-tokens.yaml next to --db)")

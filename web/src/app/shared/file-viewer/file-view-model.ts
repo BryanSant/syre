@@ -19,7 +19,7 @@ export type ViewerCall = Pick<
 
 /** What to open: a path, how, and the call it came from (none for a link in agent text). */
 export interface FileViewRequest {
-  /** The session the file belongs to (null in the dev gallery: no hub calls). */
+  /** The session the file belongs to (null in the dev gallery or for a hub-saved session). */
   source: TranscriptSource | null;
   /** The path as the agent gave it (absolute, or relative to the session's cwd). */
   path: string;
@@ -27,6 +27,8 @@ export interface FileViewRequest {
   call?: ViewerCall;
   /** 1-based line to reveal. */
   line?: number;
+  /** Saved session filename on the hub (~/.syre/sessions/<savedSession>) (SYR-3HRV2). */
+  savedSession?: string;
 }
 
 /** One side-by-side-able change. whole: the full file before and after; else fragments. */
@@ -230,9 +232,14 @@ export function snapshotNote(detail: ToolCallDetail | null, path: string): strin
 
 /** A stable key for a request (a docked tab's id), from what identifies the view. */
 export function requestKey(r: FileViewRequest): string {
-  const s = [r.source?.scope ?? '', r.source?.id ?? '', r.call?.id ?? '', r.path, r.mode].join(
-    '\u0000',
-  );
+  const s = [
+    r.source?.scope ?? '',
+    r.source?.id ?? '',
+    r.call?.id ?? '',
+    r.savedSession ?? '',
+    r.path,
+    r.mode,
+  ].join('\u0000');
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);

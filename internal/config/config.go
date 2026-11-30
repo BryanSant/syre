@@ -45,9 +45,13 @@ type ControllerConfig struct {
 	// its own machine (SYR-9CXHJ; $SYRED_HOME overrides it). Empty, that syred uses its
 	// default, ~/.syre: a hub never passes its own home (--home, $SYRE_HOME) on. In
 	// hub.yaml a relative path is relative to the file.
-	SyredHome string          `yaml:"syred_home,omitempty"`
-	Commander CommanderConfig `yaml:"commander"`
-	Forges    ForgesConfig    `yaml:"forges"`
+	SyredHome string `yaml:"syred_home,omitempty"`
+	// SessionsDir is where saved sessions (chat Markdown, terminal text) are written
+	// on the hub (SYR-3HRV2). Empty defaults to <home>/sessions (~/.syre/sessions);
+	// overridable via --sessions-dir or $SYRE_SESSIONS_DIR.
+	SessionsDir string          `yaml:"sessions_dir,omitempty"`
+	Commander   CommanderConfig `yaml:"commander"`
+	Forges      ForgesConfig    `yaml:"forges"`
 }
 
 // ForgesConfig configures forge host overrides and OAuth device-flow client IDs.
@@ -279,6 +283,9 @@ func applyControllerEnv(cfg *ControllerConfig) {
 	}
 	if v := strings.TrimSpace(os.Getenv("SYRED_HOME")); v != "" { // syrehome.SyredHomeEnv
 		cfg.SyredHome = v
+	}
+	if v := strings.TrimSpace(os.Getenv("SYRE_SESSIONS_DIR")); v != "" {
+		cfg.SessionsDir = v
 	}
 	if v := os.Getenv("SYRE_LLM_PROVIDER"); v != "" {
 		cfg.Commander.Provider = v

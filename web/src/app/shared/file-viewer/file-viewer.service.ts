@@ -69,8 +69,15 @@ export class FileViewerService {
     return p;
   }
 
-  /** The file as it is now on the session's machine. */
+  /** The file as it is now on the session's machine (or a saved session on the hub). */
   async current(req: FileViewRequest, path: string): Promise<Loaded<CurrentFile>> {
+    if (req.savedSession) {
+      try {
+        return { state: 'ok', value: await this.api.getSavedSessionFile(req.savedSession) };
+      } catch (err) {
+        return { state: 'error', message: currentError(err) };
+      }
+    }
     if (!req.source)
       return {
         state: 'error',

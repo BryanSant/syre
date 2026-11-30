@@ -251,14 +251,6 @@ describe('AgentChatStore', () => {
       expect(p.before).toBe(0);
       expect(p.resident).toBe(CHAT_HOT_EVENTS);
     });
-
-    it('copies the whole conversation, not just the resident window', async () => {
-      await store.open(FIXTURE_CHAT_ID);
-      const text = await store.conversationText(FIXTURE_CHAT_ID);
-      expect(text.startsWith('You:\nquestion 0\n\nAgent:\nanswer 0')).toBe(true);
-      expect(text).toContain(`question ${Math.floor((N - 1) / 3)}`);
-      expect(store.pagingOf(FIXTURE_CHAT_ID).resident).toBe(CHAT_HOT_EVENTS);
-    });
   });
 
   it('sends chat.send with a turn id and an optimistic bubble; keeps the draft when offline', () => {

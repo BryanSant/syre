@@ -29,6 +29,7 @@ import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TakenControlStore } from '../../core/state/taken-control.store';
 import { IconComponent } from '../../shared/icon.component';
+import { ToastService } from '../../shared/toast/toast.service';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { causeLine } from '../../core/models/control.models';
 import { ControlStore } from '../../core/state/control.store';
@@ -276,8 +277,8 @@ import { SessionControlsComponent } from '../control/session-controls.component'
             <button type="button" class="sy-tool" data-testid="term-find-open" aria-label="Find in scrollback" syTooltip="Find in the whole scrollback (⌘F / Ctrl+Shift+F)" (click)="openFind()">
               <app-icon name="search" [size]="11" />
             </button>
-            <button type="button" class="sy-tool" data-testid="term-copy-all" aria-label="Copy all output" [syTooltip]="copied() ? 'Copied' : 'Copy the whole scrollback'" (click)="copyAll()">
-              <app-icon [name]="copied() ? 'check' : 'copy'" [size]="11" />
+            <button type="button" class="sy-tool" data-testid="term-save" [attr.aria-label]="saved() ? 'Session saved' : 'Save scrollback'" [syTooltip]="saving() ? 'Saving…' : saved() ? 'Saved' : 'Save scrollback to ~/.syre/sessions'" [disabled]="saving()" (click)="saveSession()">
+              <app-icon [name]="saved() ? 'check' : 'save'" [size]="11" />
             </button>
             @if (pv().mode === 'history') {
               <button type="button" class="sy-tool" data-testid="term-to-live" aria-label="Back to live output" syTooltip="Back to live output" (click)="toLive()">
@@ -347,8 +348,11 @@ export class XtermPaneComponent implements OnDestroy {
   readonly findQuery = signal('');
   private searched = '';
   private matchIndex = -1;
+  private readonly toast = inject(ToastService);
+
   readonly findLabel = signal('');
-  readonly copied = signal(false);
+  readonly saved = signal(false);
+  readonly saving = signal(false);
   private drag: { startY: number; startTop: number } | null = null;
 
   readonly readOnlyToast = signal(false);
@@ -743,15 +747,20 @@ export class XtermPaneComponent implements OnDestroy {
     await pager.showMatch(this.matchIndex);
   }
 
-  /** Copies the whole retained scrollback, paged in from the worker. */
-  async copyAll(): Promise<void> {
-    const text = (await this.pager?.allText()) ?? '';
+  /** Saves the whole retained scrollback (ANSI stripped) to ~/.syre/sessions on the hub. */
+  async saveSession(): Promise<void> {
+    if (this.saving()) return;
+    this.saving.set(true);
     try {
-      await navigator.clipboard.writeText(text);
-      this.copied.set(true);
-      setTimeout(() => this.copied.set(false), 1500);
-    } catch {
-      // No clipboard permission: nothing to do.
+      const res = await this.api.saveTask(this.taskId());
+      this.saved.set(true);
+      setTimeout(() => this.saved.set(false), 1500);
+      this.toast.showSessionSaved(res);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not save session';
+      this.toast.showError('Could not save session', msg);
+    } finally {
+      this.saving.set(false);
     }
   }
 

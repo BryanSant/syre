@@ -304,16 +304,31 @@ test.describe('Chat scrollback', () => {
     ).toBeInViewport();
     expect((await probe(transcript)).before).toBe(0);
 
-    // Copy takes the whole conversation, not just what is loaded.
-    await transcript.getByTestId('copy-conversation').click();
-    await expect(transcript.getByTestId('copy-conversation')).toHaveAttribute(
-      'aria-label',
-      'Conversation copied',
-    );
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toContain('You:\nThe very first question');
-    expect(copied).toContain(`You:\nQuestion ${TURNS - 1}`);
-    expect(copied.split('\nYou:\n').length).toBe(TURNS);
+    // Whole-conversation Copy is gone; Save streams the Markdown on the hub without
+    // loading events into the browser, shows a toast with the path, and opens it in Monaco.
+    await expect(transcript.getByTestId('copy-conversation')).toHaveCount(0);
+    const beforeSave = await probe(transcript);
+    await transcript.getByTestId('save-session').click();
+    const toast = page.getByTestId('session-saved-toast');
+    await expect(toast).toBeVisible();
+    await expect(toast.getByTestId('toast-title')).toHaveText('Session saved');
+    const savedPath = (await toast.getByTestId('toast-open-file').innerText()).trim();
+    expect(savedPath).toMatch(/\.md$/);
+    const savedMd = fs.readFileSync(savedPath, 'utf8');
+    expect(savedMd).toContain('## You\n\nThe very first question');
+    expect(savedMd).toContain(`## You\n\nQuestion ${TURNS - 1}`);
+    expect(savedMd.split('## You\n').length - 1).toBe(TURNS);
+    // Browser memory stayed unchanged across Save.
+    expect((await probe(transcript)).resident).toBe(beforeSave.resident);
+    // Clicking the toast path opens the saved file in the Monaco viewer.
+    await toast.getByTestId('toast-open-file').click();
+    await expect(page.getByTestId('file-viewer-title')).toBeVisible();
+    await page.getByTestId('file-viewer-close').click();
+    // Re-saving overwrites the same file and reports "(updated)".
+    await transcript.getByTestId('save-session').click();
+    await expect(toast.getByTestId('toast-title')).toHaveText('Session saved (updated)');
+    expect((await toast.getByTestId('toast-open-file').innerText()).trim()).toBe(savedPath);
+    await toast.getByTestId('toast-dismiss').click();
 
     // Live replies still stream in at the bottom of a paged chat.
     await chat.getByTestId('jump-latest').click();
