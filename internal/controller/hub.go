@@ -507,6 +507,15 @@ func (h *Hub) IsWorkerConnected(workerID string) bool {
 	return ok
 }
 
+// IsWorkerLocal reports whether the worker is connected from the hub's own machine
+// (over loopback or the local socket), so a file it names is a file on this machine.
+func (h *Hub) IsWorkerLocal(workerID string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	wc, ok := h.workers[workerID]
+	return ok && wc.loopback
+}
+
 // WorkerMetrics returns the most recently reported metrics for a worker, if any.
 func (h *Hub) WorkerMetrics(workerID string) *protocol.WorkerMetrics {
 	h.mu.RLock()

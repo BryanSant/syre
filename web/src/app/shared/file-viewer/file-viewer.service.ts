@@ -25,6 +25,7 @@ export class FileViewerService {
   readonly modal = signal<FileViewRequest | null>(null);
 
   private readonly details = new Map<string, Promise<ToolCallDetail | null>>();
+  private readonly editor = new Map<string, Promise<boolean>>();
 
   open(req: FileViewRequest): void {
     const key = requestKey(req);
@@ -69,6 +70,33 @@ export class FileViewerService {
     return p;
   }
 
+  /**
+   * Whether "Open in editor" shows for the request's files: the hub says so only for a
+   * browser on its own machine and a file on that machine (SYR-KQNW8). Asked once per
+   * session; an error means no.
+   */
+  editorAvailable(req: FileViewRequest): Promise<boolean> {
+    const base = editorBase(req);
+    if (!base) return Promise.resolve(false);
+    let p = this.editor.get(base);
+    if (!p) {
+      p = this.api.getEditorAvailable(base).catch(() => false);
+      this.editor.set(base, p);
+    }
+    return p;
+  }
+
+  /** Opens a file of the request in the user's editor on this machine; rejects with a sentence to show. */
+  async openInEditor(req: FileViewRequest, path: string, line?: number): Promise<void> {
+    const base = editorBase(req);
+    if (!base) throw new Error('This file is not on this machine.');
+    try {
+      await this.api.openInEditor(base, path, line);
+    } catch (err) {
+      throw new Error(editorError(err));
+    }
+  }
+
   /** The file as it is now on the session's machine (or a saved session on the hub). */
   async current(req: FileViewRequest, path: string): Promise<Loaded<CurrentFile>> {
     if (req.savedSession) {
@@ -89,6 +117,28 @@ export class FileViewerService {
       return { state: 'error', message: currentError(err) };
     }
   }
+}
+
+/** The hub route prefix that names the request's files, or null when it names none. */
+function editorBase(req: FileViewRequest): string | null {
+  if (req.savedSession) return `/api/saved-sessions/${encodeURIComponent(req.savedSession)}`;
+  if (req.source) return `/api/${req.source.scope}/${encodeURIComponent(req.source.id)}`;
+  return null;
+}
+
+function editorError(err: unknown): string {
+  if (err instanceof ApiError) {
+    switch (err.status) {
+      case 404:
+        return 'The file is not there any more.';
+      case 403:
+        return 'That file can’t be opened in an editor from here.';
+      case 503:
+        return 'The machine is offline.';
+    }
+    return err.message || 'The editor could not be opened.';
+  }
+  return 'The editor could not be opened.';
 }
 
 function currentError(err: unknown): string {

@@ -1000,6 +1000,21 @@ export class ApiClientService {
     return this.request(`/api/saved-sessions/${encodeURIComponent(filename)}`);
   }
 
+  /**
+   * Whether "Open in editor" shows for a session's files or a saved session: the browser is
+   * on the machine that holds them (SYR-KQNW8). `base` is /api/{chats,tasks}/{id} or
+   * /api/saved-sessions/{name}.
+   */
+  async getEditorAvailable(base: string): Promise<boolean> {
+    const r = await this.request<{ available: boolean }>(`${base}/open-in-editor`);
+    return r.available === true;
+  }
+
+  /** Opens a file of the session (or the saved session) in the user's editor on this machine (SYR-KQNW8). */
+  openInEditor(base: string, path: string, line?: number): Promise<{ ok: boolean }> {
+    return this.request(`${base}/open-in-editor`, { method: 'POST', body: JSON.stringify({ path, line: line ?? 0 }) });
+  }
+
   /** First-run state and the hub's own machine (syred found / running). */
   getSetup(): Promise<SetupStatus> {
     return this.request('/api/setup');

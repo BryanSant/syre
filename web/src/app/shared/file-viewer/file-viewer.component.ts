@@ -102,6 +102,17 @@ let nextId = 0;
           <app-icon name="split" [size]="12" /> Side by side
         </button>
       }
+      @if (editorOk()) {
+        <button
+          type="button"
+          class="sy-btn sy-btn-sm sy-btn-soft shrink-0"
+          data-testid="file-viewer-open-editor"
+          [disabled]="opening()"
+          (click)="openInEditor()"
+        >
+          <app-icon name="edit" [size]="12" /> Open in editor
+        </button>
+      }
       @if (!docked()) {
         <button
           type="button"
@@ -154,6 +165,9 @@ let nextId = 0;
         <span class="text-[var(--sy-text-muted)]">the file as it is now on its machine</span>
       } @else {
         <span class="text-[var(--sy-text)]">{{ recordedLabel() }}</span>
+      }
+      @if (editorError(); as e) {
+        <span class="text-[var(--sy-amber)]" role="alert" data-testid="file-viewer-editor-error">{{ e }}</span>
       }
       @for (n of notes(); track n) {
         <span
@@ -302,6 +316,10 @@ export class FileViewerComponent {
     this.req().call ? 'recorded' : 'current',
   );
   readonly split = signal(loadSplit());
+  /** "Open in editor" shows: this browser is on the machine that holds the files (SYR-KQNW8). */
+  readonly editorOk = signal(false);
+  readonly opening = signal(false);
+  readonly editorError = signal('');
   private currentSeq = 0;
 
   private readonly det = computed(() => {
@@ -395,6 +413,17 @@ export class FileViewerComponent {
   });
 
   constructor() {
+    // Ask the hub whether the button shows for this request's files.
+    effect(() => {
+      const req = this.req();
+      untracked(() => {
+        this.editorOk.set(false);
+        this.editorError.set('');
+        void this.viewer.editorAvailable(req).then((ok) => {
+          if (this.req() === req) this.editorOk.set(ok);
+        });
+      });
+    });
     // Fetch the call's detail (when the hub holds some) once per request.
     effect(() => {
       const req = this.req();
@@ -431,6 +460,20 @@ export class FileViewerComponent {
 
   selectFile(f: string): void {
     this.path.set(f);
+  }
+
+  /** Opens the shown file in the user's editor on this machine (SYR-KQNW8). */
+  async openInEditor(): Promise<void> {
+    this.opening.set(true);
+    this.editorError.set('');
+    try {
+      const path = pathParts(this.path(), this.roots()).absolute || this.path();
+      await this.viewer.openInEditor(this.req(), path, this.req().line);
+    } catch (err) {
+      this.editorError.set(err instanceof Error ? err.message : 'The editor could not be opened.');
+    } finally {
+      this.opening.set(false);
+    }
   }
 
   toggleVersion(): void {

@@ -14,7 +14,7 @@ describe('ToastHostComponent', () => {
     const open = vi.fn();
     TestBed.configureTestingModule({
       imports: [ToastHostComponent],
-      providers: [{ provide: FileViewerService, useValue: { open } }],
+      providers: [{ provide: FileViewerService, useValue: { open, editorAvailable: vi.fn().mockResolvedValue(false) } }],
     });
     const fixture = TestBed.createComponent(ToastHostComponent);
     const toast = TestBed.inject(ToastService);
@@ -49,7 +49,7 @@ describe('ToastHostComponent', () => {
   it('shows Session saved (updated) when overwriting and supports dismiss', () => {
     TestBed.configureTestingModule({
       imports: [ToastHostComponent],
-      providers: [{ provide: FileViewerService, useValue: { open: vi.fn() } }],
+      providers: [{ provide: FileViewerService, useValue: { open: vi.fn(), editorAvailable: vi.fn().mockResolvedValue(false) } }],
     });
     const fixture = TestBed.createComponent(ToastHostComponent);
     const toast = TestBed.inject(ToastService);
@@ -69,5 +69,59 @@ describe('ToastHostComponent', () => {
     (el.querySelector('[data-testid="toast-dismiss"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(el.querySelector('[data-testid="session-saved-toast"]')).toBeNull();
+  });
+
+  const saved = {
+    path: '/home/u/.syre/sessions/2026-11-30-demo-c-abc12.md',
+    filename: '2026-11-30-demo-c-abc12.md',
+    updated: false,
+    bytes: 512,
+  };
+
+  it('offers Open in editor when the hub says this browser may, and opens the saved file', async () => {
+    const openInEditor = vi.fn().mockResolvedValue(undefined);
+    const editorAvailable = vi.fn().mockResolvedValue(true);
+    TestBed.configureTestingModule({
+      imports: [ToastHostComponent],
+      providers: [{ provide: FileViewerService, useValue: { open: vi.fn(), editorAvailable, openInEditor } }],
+    });
+    const fixture = TestBed.createComponent(ToastHostComponent);
+    const el = fixture.nativeElement as HTMLElement;
+    TestBed.inject(ToastService).showSessionSaved(saved);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(editorAvailable).toHaveBeenCalledWith(
+      expect.objectContaining({ savedSession: saved.filename }),
+    );
+    const btn = el.querySelector('[data-testid="toast-open-editor"]') as HTMLButtonElement;
+    expect(btn.textContent).toContain('Open in editor');
+    btn.click();
+    await fixture.whenStable();
+    expect(openInEditor).toHaveBeenCalledWith(
+      expect.objectContaining({ savedSession: saved.filename }),
+      saved.path,
+    );
+  });
+
+  it('hides Open in editor on a browser that is not on the hub machine', async () => {
+    TestBed.configureTestingModule({
+      imports: [ToastHostComponent],
+      providers: [
+        {
+          provide: FileViewerService,
+          useValue: { open: vi.fn(), editorAvailable: vi.fn().mockResolvedValue(false) },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(ToastHostComponent);
+    TestBed.inject(ToastService).showSessionSaved(saved);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('[data-testid="toast-open-editor"]'),
+    ).toBeNull();
   });
 });

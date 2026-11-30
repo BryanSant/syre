@@ -52,6 +52,16 @@ type ControllerConfig struct {
 	SessionsDir string          `yaml:"sessions_dir,omitempty"`
 	Commander   CommanderConfig `yaml:"commander"`
 	Forges      ForgesConfig    `yaml:"forges"`
+	Editor      EditorConfig    `yaml:"editor"`
+}
+
+// EditorConfig configures "Open in editor" (SYR-KQNW8).
+type EditorConfig struct {
+	// Command replaces the OS default app, e.g. "code -g {path}:{line}" or "zed {path}".
+	// It is split into arguments and run directly (no shell); {path} and {line} are
+	// substituted, and a command with no {path} gets the path last. $SYRE_EDITOR_COMMAND
+	// overrides it. Empty opens the file in the OS default app.
+	Command string `yaml:"command,omitempty"`
 }
 
 // ForgesConfig configures forge host overrides and OAuth device-flow client IDs.
@@ -286,6 +296,9 @@ func applyControllerEnv(cfg *ControllerConfig) {
 	}
 	if v := strings.TrimSpace(os.Getenv("SYRE_SESSIONS_DIR")); v != "" {
 		cfg.SessionsDir = v
+	}
+	if v := strings.TrimSpace(os.Getenv("SYRE_EDITOR_COMMAND")); v != "" {
+		cfg.Editor.Command = v
 	}
 	if v := os.Getenv("SYRE_LLM_PROVIDER"); v != "" {
 		cfg.Commander.Provider = v

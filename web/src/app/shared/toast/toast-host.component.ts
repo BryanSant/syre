@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked } from '@angular/core';
+import type { FileViewRequest } from '../file-viewer/file-view-model';
 import { FileViewerService } from '../file-viewer/file-viewer.service';
 import { IconComponent } from '../icon.component';
 import { ToastItem, ToastService } from './toast.service';
@@ -44,6 +45,16 @@ import { ToastItem, ToastService } from './toast.service';
             >
               {{ saved.path }}
             </button>
+            @if (editorOk()) {
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm sy-btn-soft mt-1.5"
+                data-testid="toast-open-editor"
+                (click)="openEditor(t)"
+              >
+                <app-icon name="edit" [size]="12" /> Open in editor
+              </button>
+            }
           } @else if (t.detail) {
             <div class="mt-0.5 fs-11.5 text-[var(--sy-text-secondary)] break-words" data-testid="toast-detail">
               {{ t.detail }}
@@ -67,15 +78,40 @@ export class ToastHostComponent {
   readonly toast = inject(ToastService);
   private readonly viewer = inject(FileViewerService);
 
+  /** The Session saved toast offers Open in editor when the hub says this browser may (SYR-KQNW8). */
+  readonly editorOk = signal(false);
+
+  constructor() {
+    effect(() => {
+      const saved = this.toast.current()?.savedSession;
+      untracked(() => {
+        this.editorOk.set(false);
+        if (!saved) return;
+        void this.viewer.editorAvailable(savedRequest(saved)).then((ok) => {
+          if (this.toast.current()?.savedSession === saved) this.editorOk.set(ok);
+        });
+      });
+    });
+  }
+
+  openEditor(t: ToastItem): void {
+    const saved = t.savedSession;
+    if (!saved) return;
+    this.viewer.openInEditor(savedRequest(saved), saved.path).then(
+      () => this.toast.dismiss(),
+      (err: unknown) =>
+        this.toast.showError('Could not open the editor', err instanceof Error ? err.message : undefined),
+    );
+  }
+
   openSaved(t: ToastItem): void {
     const saved = t.savedSession;
     if (!saved) return;
     this.toast.dismiss();
-    this.viewer.open({
-      source: null,
-      path: saved.path,
-      mode: 'file',
-      savedSession: saved.filename,
-    });
+    this.viewer.open(savedRequest(saved));
   }
+}
+
+function savedRequest(saved: { path: string; filename: string }): FileViewRequest {
+  return { source: null, path: saved.path, mode: 'file', savedSession: saved.filename };
 }
