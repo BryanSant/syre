@@ -1,6 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MarkdownViewComponent, parseMarkdown, tokenizeInline } from './markdown-view.component';
+import { MarkdownViewComponent, MdInline, parseInline, parseMarkdown } from './markdown-view.component';
+
+function flat(nodes: MdInline[]): MdInline[] {
+  return nodes.flatMap((n) => ('children' in n ? [n, ...flat(n.children)] : [n]));
+}
+
+function plain(nodes: MdInline[]): string {
+  return nodes.map((n) => ('children' in n ? plain(n.children) : n.kind === 'br' ? '\n' : n.text)).join('');
+}
 
 const HOSTILE = [
   '[click](javascript:alert(1))',
@@ -21,7 +29,7 @@ describe('markdown tokenizer', () => {
 
   it('only ever produces http(s) link hrefs', () => {
     for (const src of HOSTILE) {
-      for (const tok of tokenizeInline(src)) {
+      for (const tok of flat(parseInline(src))) {
         if (tok.kind === 'link') {
           expect(tok.href, src).toMatch(/^https?:\/\/[^\s"'<>]+$/);
         }
@@ -30,27 +38,78 @@ describe('markdown tokenizer', () => {
   });
 
   it('keeps javascript:/data: links as plain text', () => {
-    const toks = tokenizeInline('[click](javascript:alert(1))');
+    const toks = parseInline('[click](javascript:alert(1))');
     expect(toks.every((t) => t.kind === 'text')).toBe(true);
-    expect(toks.map((t) => t.text).join('')).toBe('[click](javascript:alert(1))');
+    expect(plain(toks)).toBe('[click](javascript:alert(1))');
   });
 
   it('tokenizes ordinary inline markup', () => {
-    expect(tokenizeInline('a `b` **c** *d* [e](https://x.example/p)')).toEqual([
+    expect(parseInline('a `b` **c** *d* ~~x~~ [e](https://x.example/p) &amp; \\*')).toEqual([
       { kind: 'text', text: 'a ' },
       { kind: 'code', text: 'b' },
       { kind: 'text', text: ' ' },
-      { kind: 'bold', text: 'c' },
+      { kind: 'strong', children: [{ kind: 'text', text: 'c' }] },
       { kind: 'text', text: ' ' },
-      { kind: 'italic', text: 'd' },
+      { kind: 'em', children: [{ kind: 'text', text: 'd' }] },
       { kind: 'text', text: ' ' },
-      { kind: 'link', text: 'e', href: 'https://x.example/p' },
+      { kind: 'del', children: [{ kind: 'text', text: 'x' }] },
+      { kind: 'text', text: ' ' },
+      { kind: 'link', href: 'https://x.example/p', children: [{ kind: 'text', text: 'e' }] },
+      { kind: 'text', text: ' & *' },
     ]);
   });
 
   it('parses block structure', () => {
     const kinds = parseMarkdown('# H\n\n1. one\n2. two\n\n---\n\npara\nline').map((b) => b.kind);
-    expect(kinds).toEqual(['h1', 'ol', 'hr', 'p']);
+    expect(kinds).toEqual(['heading', 'list', 'hr', 'p']);
+  });
+
+  it('keeps nested lists, task items and blockquotes', () => {
+    const [list, quote] = parseMarkdown('- [x] done\n- [ ] todo\n  - child\n\n> quoted **bold**');
+    expect(list.kind).toBe('list');
+    if (list.kind !== 'list') return;
+    expect(list.items.map((i) => [i.task, i.checked])).toEqual([[true, true], [true, false]]);
+    expect(list.items[1].blocks.map((b) => b.kind)).toEqual(['text', 'list']);
+    expect(quote.kind).toBe('quote');
+  });
+
+  it('drops the leading space relayed text carries', () => {
+    const [p] = parseMarkdown(' Clean merge; all tests pass.');
+    expect(p.kind === 'p' && p.inlines).toEqual([{ kind: 'text', text: 'Clean merge; all tests pass.' }]);
+  });
+
+  it('renders a GFM table, as Claude wrote it, as a real table', () => {
+    const src = [
+      'Where every agent stands now:',
+      '',
+      ' | Agent | Background shells | Sub-agents |',
+      '|---|---|---|',
+      '| Claude | ✓ observed + managed, with output on expand | ✓ with steps on expand |',
+      '| Cursor | ✓ observed (end read from its terminal file); managed via the routing fix | ✓ (running/done) |',
+      '| Grok | process tree only (SYR-KN6ZV, Monday) | — |',
+    ].join('\n');
+    const blocks = parseMarkdown(src);
+    expect(blocks.map((b) => b.kind)).toEqual(['p', 'table']);
+    const table = blocks[1];
+    if (table.kind !== 'table') return;
+    expect(table.header.map(plain)).toEqual(['Agent', 'Background shells', 'Sub-agents']);
+    expect(table.rows.map((r) => plain(r[0]))).toEqual(['Claude', 'Cursor', 'Grok']);
+    expect(plain(table.rows[2][2])).toBe('—');
+
+    const fixture = TestBed.createComponent(MarkdownViewComponent);
+    fixture.componentRef.setInput('content', src + '\n\n|L|C|R|\n|:-|:-:|-:|\n|`a`|**b**|c|');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const tables = root.querySelectorAll('table');
+    expect(tables.length).toBe(2);
+    expect(tables[0].querySelectorAll('thead th').length).toBe(3);
+    expect(tables[0].querySelectorAll('tbody tr').length).toBe(3);
+    expect(root.textContent).not.toContain('|---');
+    const cells = tables[1].querySelectorAll('tbody td');
+    expect(cells[0].querySelector('code')?.textContent).toBe('a');
+    expect(cells[1].querySelector('strong')?.textContent).toBe('b');
+    expect(cells[1].classList).toContain('text-center');
+    expect(cells[2].classList).toContain('text-right');
   });
 
   it('renders hostile input with no javascript: hrefs and no injected elements', () => {

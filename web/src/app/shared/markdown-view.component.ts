@@ -1,91 +1,167 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, input, signal } from '@angular/core';
+import { Lexer, type Token, type Tokens } from 'marked';
 import { IconComponent } from './icon.component';
 
-export interface InlineToken {
-  kind: 'text' | 'bold' | 'italic' | 'code' | 'link';
-  text: string;
-  href?: string;
+/**
+ * Agent markdown is parsed by marked's GFM lexer and mapped to the small tree below,
+ * which Angular templates render. No HTML string is ever built or injected: raw HTML in
+ * the source is shown as text, and only http(s) links become anchors.
+ */
+export type MdInline =
+  | { kind: 'text'; text: string }
+  | { kind: 'code'; text: string }
+  | { kind: 'br' }
+  | { kind: 'strong' | 'em' | 'del'; children: MdInline[] }
+  | { kind: 'link'; href: string; children: MdInline[] };
+
+export type MdAlign = 'left' | 'center' | 'right' | null;
+
+export interface MdListItem {
+  task: boolean;
+  checked: boolean;
+  blocks: MarkdownBlock[];
 }
 
-export interface MarkdownBlock {
-  id: number;
-  kind: 'h1' | 'h2' | 'h3' | 'code' | 'ul' | 'ol' | 'hr' | 'p';
-  lang?: string;
-  raw?: string;
-  tokens?: InlineToken[];
-  items?: InlineToken[][];
-}
+export type MarkdownBlock =
+  | { id: number; kind: 'heading'; level: number; inlines: MdInline[] }
+  | { id: number; kind: 'p'; inlines: MdInline[] }
+  /** Inline content of a tight list item: rendered without paragraph spacing. */
+  | { id: number; kind: 'text'; inlines: MdInline[] }
+  | { id: number; kind: 'code'; lang: string; raw: string }
+  | { id: number; kind: 'hr' }
+  | { id: number; kind: 'quote'; blocks: MarkdownBlock[] }
+  | { id: number; kind: 'list'; ordered: boolean; start: number; items: MdListItem[] }
+  | { id: number; kind: 'table'; align: MdAlign[]; header: MdInline[][]; rows: MdInline[][][] };
+
+const SAFE_HREF = /^https?:\/\/[^\s"'<>]+$/i;
 
 @Component({
   selector: 'app-markdown-view',
   standalone: true,
   imports: [IconComponent, NgTemplateOutlet],
+  styles: `
+    :host { display: block; }
+    .md-blocks > * + * { margin-top: 0.625rem; }
+    .md-li > .md-blocks > * + * { margin-top: 0.25rem; }
+  `,
   template: `
-    <!-- Inline tokens (code / bold / italic / link / text), shared by every block kind. -->
-    <ng-template #inline let-tokens let-codeSize="codeSize">
-      @for (t of tokens; track $index) {
-        @switch (t.kind) {
-          @case ('code') { <code class="font-mono-ide rounded bg-[#23252c] px-1.5 py-0.5 text-[#d4d4d8]" [class]="codeSize">{{ t.text }}</code> }
-          @case ('bold') { <strong class="font-semibold text-[#f4f4f5]">{{ t.text }}</strong> }
-          @case ('italic') { <em class="italic">{{ t.text }}</em> }
-          @case ('link') { <a [href]="t.href" target="_blank" rel="noopener noreferrer" class="text-[#7aa8e8] underline hover:text-[#9ec2f5]">{{ t.text }}</a> }
-          @default { {{ t.text }} }
+    <ng-template #inline let-nodes>
+      @for (n of nodes; track $index) {
+        @switch (n.kind) {
+          @case ('code') { <code class="font-mono-ide rounded bg-[#23252c] px-1.5 py-0.5 text-[#d4d4d8] text-[0.9em]">{{ n.text }}</code> }
+          @case ('strong') { <strong class="font-semibold text-[#f4f4f5]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></strong> }
+          @case ('em') { <em class="italic"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></em> }
+          @case ('del') { <del class="text-[#9a9ca4]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></del> }
+          @case ('link') { <a [href]="n.href" target="_blank" rel="noopener noreferrer" class="text-[#7aa8e8] underline hover:text-[#9ec2f5]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></a> }
+          @case ('br') { <br /> }
+          @default {<ng-container>{{ n.text }}</ng-container>}
         }
       }
     </ng-template>
 
-    <div class="space-y-2.5 fs-13 text-[#e4e4e7] leading-relaxed break-words">
-      @for (block of blocks(); track block.id) {
-        @switch (block.kind) {
-          @case ('h1') {
-            <h1 class="fs-16 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'fs-12' }" /></h1>
-          }
-          @case ('h2') {
-            <h2 class="fs-14.5 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'fs-12' }" /></h2>
-          }
-          @case ('h3') {
-            <h3 class="fs-13.5 font-semibold text-[#ececed] pt-0.5"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'fs-12' }" /></h3>
-          }
-          @case ('hr') {
-            <hr class="border-[#26282f] my-1" />
-          }
-          @case ('code') {
-            <div class="rounded-lg border border-[#282a32] bg-[#101114] overflow-hidden">
-              <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#22242b] bg-[#15161a] fs-10.5 text-[#8a8c94]">
-                <span class="font-mono-ide">{{ block.lang || 'code' }}</span>
-                <button
-                  type="button"
-                  (click)="copyCode(block.id, block.raw || '')"
-                  [attr.aria-label]="'Copy ' + (block.lang || 'code') + ' block'"
-                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#24262e] text-[#9a9ca4] hover:text-[#ececed] transition cursor-pointer"
-                >
-                  <app-icon name="copy" [size]="11" />
-                  <span>{{ copiedBlockId() === block.id ? 'Copied' : 'Copy' }}</span>
-                </button>
+    <ng-template #blockList let-blocks>
+      <div class="md-blocks">
+        @for (block of blocks; track block.id) {
+          @switch (block.kind) {
+            @case ('heading') {
+              @switch (block.level) {
+                @case (1) { <h1 class="fs-16 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h1> }
+                @case (2) { <h2 class="fs-14.5 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h2> }
+                @case (3) { <h3 class="fs-13.5 font-semibold text-[#ececed] pt-0.5"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h3> }
+                @default { <h4 class="font-semibold text-[#ececed]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h4> }
+              }
+            }
+            @case ('hr') {
+              <hr class="border-[#26282f] my-1" />
+            }
+            @case ('code') {
+              <div class="rounded-lg border border-[#282a32] bg-[#101114] overflow-hidden">
+                <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#22242b] bg-[#15161a] fs-10.5 text-[#8a8c94]">
+                  <span class="font-mono-ide">{{ block.lang || 'code' }}</span>
+                  <button
+                    type="button"
+                    (click)="copyCode(block.id, block.raw)"
+                    [attr.aria-label]="'Copy ' + (block.lang || 'code') + ' block'"
+                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#24262e] text-[#9a9ca4] hover:text-[#ececed] transition cursor-pointer"
+                  >
+                    <app-icon name="copy" [size]="11" />
+                    <span>{{ copiedBlockId() === block.id ? 'Copied' : 'Copy' }}</span>
+                  </button>
+                </div>
+                <pre class="overflow-x-auto p-3 font-mono-ide fs-11.5 text-[#d4d4d8] leading-relaxed"><code>{{ block.raw }}</code></pre>
               </div>
-              <pre class="overflow-x-auto p-3 font-mono-ide fs-11.5 text-[#d4d4d8] leading-relaxed"><code>{{ block.raw }}</code></pre>
-            </div>
-          }
-          @case ('ul') {
-            <ul class="list-disc pl-5 space-y-1">
-              @for (item of block.items ?? []; track $index) {
-                <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item, codeSize: 'fs-11.5' }" /></li>
+            }
+            @case ('quote') {
+              <blockquote class="border-l-2 border-[#3a3d47] pl-3 text-[#b4b6bd]">
+                <ng-container *ngTemplateOutlet="blockList; context: { $implicit: block.blocks }" />
+              </blockquote>
+            }
+            @case ('list') {
+              @if (block.ordered) {
+                <ol class="list-decimal pl-5 space-y-1" [attr.start]="block.start === 1 ? null : block.start">
+                  @for (item of block.items; track $index) {
+                    <li class="md-li"><ng-container *ngTemplateOutlet="listItem; context: { $implicit: item }" /></li>
+                  }
+                </ol>
+              } @else {
+                <ul class="list-disc pl-5 space-y-1">
+                  @for (item of block.items; track $index) {
+                    <li class="md-li" [class.list-none]="item.task" [class.-ml-5]="item.task"><ng-container *ngTemplateOutlet="listItem; context: { $implicit: item }" /></li>
+                  }
+                </ul>
               }
-            </ul>
-          }
-          @case ('ol') {
-            <ol class="list-decimal pl-5 space-y-1">
-              @for (item of block.items ?? []; track $index) {
-                <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item, codeSize: 'fs-11.5' }" /></li>
-              }
-            </ol>
-          }
-          @default {
-            <p class="whitespace-pre-wrap"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.tokens ?? [], codeSize: 'fs-11.5' }" /></p>
+            }
+            @case ('table') {
+              <div class="max-w-full overflow-x-auto rounded-lg border border-[#282a32]" data-testid="md-table">
+                <table class="min-w-full border-collapse fs-12.5 leading-snug">
+                  <thead class="bg-[#15161a]">
+                    <tr>
+                      @for (cell of block.header; track $index) {
+                        <th class="px-3 py-1.5 font-semibold text-[#f4f4f5] border-b border-[#282a32] align-bottom" [class]="alignClass(block.align[$index])">
+                          <ng-container *ngTemplateOutlet="inline; context: { $implicit: cell }" />
+                        </th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of block.rows; track $index) {
+                      <tr class="border-t border-[#22242b] first:border-t-0">
+                        @for (cell of row; track $index) {
+                          <td class="px-3 py-1.5 align-top" [class]="alignClass(block.align[$index])">
+                            <ng-container *ngTemplateOutlet="inline; context: { $implicit: cell }" />
+                          </td>
+                        }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+            @case ('text') {
+              <div><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></div>
+            }
+            @default {
+              <p><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></p>
+            }
           }
         }
+      </div>
+    </ng-template>
+
+    <ng-template #listItem let-item>
+      @if (item.task) {
+        <div class="flex items-start gap-2">
+          <input type="checkbox" disabled [checked]="item.checked" class="mt-[0.3em] shrink-0 accent-[#7aa8e8]" [attr.aria-label]="item.checked ? 'Done' : 'Not done'" />
+          <div class="min-w-0 flex-1"><ng-container *ngTemplateOutlet="blockList; context: { $implicit: item.blocks }" /></div>
+        </div>
+      } @else {
+        <ng-container *ngTemplateOutlet="blockList; context: { $implicit: item.blocks }" />
       }
+    </ng-template>
+
+    <div class="fs-13 text-[#e4e4e7] leading-relaxed break-words">
+      <ng-container *ngTemplateOutlet="blockList; context: { $implicit: blocks() }" />
     </div>
   `,
 })
@@ -94,6 +170,10 @@ export class MarkdownViewComponent {
   readonly copiedBlockId = signal<number | null>(null);
 
   readonly blocks = computed<MarkdownBlock[]>(() => parseMarkdown(this.content() || ''));
+
+  alignClass(a: MdAlign): string {
+    return a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left';
+  }
 
   async copyCode(blockId: number, raw: string): Promise<void> {
     try {
@@ -110,131 +190,165 @@ export class MarkdownViewComponent {
   }
 }
 
+/** Parses agent markdown (GFM, single newlines as line breaks) into renderable blocks. */
 export function parseMarkdown(src: string): MarkdownBlock[] {
-  const lines = src.replace(/\r\n/g, '\n').split('\n');
-  const blocks: MarkdownBlock[] = [];
-  let nextId = 1;
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    // Blank line
-    if (!line.trim()) {
-      i++;
-      continue;
-    }
-
-    // Fenced code block
-    const fenceMatch = line.match(/^```([\w.+-]*)\s*$/);
-    if (fenceMatch) {
-      const lang = fenceMatch[1] || '';
-      const codeLines: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].startsWith('```')) {
-        codeLines.push(lines[i]);
-        i++;
-      }
-      if (i < lines.length && lines[i].startsWith('```')) {
-        i++;
-      }
-      blocks.push({ id: nextId++, kind: 'code', lang, raw: codeLines.join('\n') });
-      continue;
-    }
-
-    // Horizontal rule
-    if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line.trim())) {
-      blocks.push({ id: nextId++, kind: 'hr' });
-      i++;
-      continue;
-    }
-
-    // Headings
-    const hMatch = line.match(/^(#{1,3})\s+(.+)$/);
-    if (hMatch) {
-      const level = hMatch[1].length;
-      blocks.push({
-        id: nextId++,
-        kind: level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3',
-        tokens: tokenizeInline(hMatch[2]),
-      });
-      i++;
-      continue;
-    }
-
-    // Unordered list
-    if (/^\s*[-*+]\s+/.test(line)) {
-      const items: InlineToken[][] = [];
-      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-        items.push(tokenizeInline(lines[i].replace(/^\s*[-*+]\s+/, '')));
-        i++;
-      }
-      blocks.push({ id: nextId++, kind: 'ul', items });
-      continue;
-    }
-
-    // Ordered list
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items: InlineToken[][] = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        items.push(tokenizeInline(lines[i].replace(/^\s*\d+\.\s+/, '')));
-        i++;
-      }
-      blocks.push({ id: nextId++, kind: 'ol', items });
-      continue;
-    }
-
-    // Paragraph (gather consecutive non-special lines)
-    const paraLines: string[] = [line];
-    i++;
-    while (
-      i < lines.length &&
-      lines[i].trim() !== '' &&
-      !lines[i].startsWith('```') &&
-      !/^#{1,3}\s+/.test(lines[i]) &&
-      !/^\s*[-*+]\s+/.test(lines[i]) &&
-      !/^\s*\d+\.\s+/.test(lines[i]) &&
-      !/^(-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i].trim())
-    ) {
-      paraLines.push(lines[i]);
-      i++;
-    }
-    blocks.push({ id: nextId++, kind: 'p', tokens: tokenizeInline(paraLines.join('\n')) });
+  let tokens: Token[];
+  try {
+    tokens = Lexer.lex(src.replace(/\r\n?/g, '\n'), { gfm: true, breaks: true });
+  } catch {
+    return src.trim() ? [{ id: 1, kind: 'p', inlines: [{ kind: 'text', text: src }] }] : [];
   }
-
-  return blocks;
+  const ids = { next: 1 };
+  return mapBlocks(tokens, ids);
 }
 
-export function tokenizeInline(text: string): InlineToken[] {
-  const tokens: InlineToken[] = [];
-  const regex = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
+/** Parses one line of inline markdown. */
+export function parseInline(src: string): MdInline[] {
+  try {
+    return mapInlines(Lexer.lexInline(src, { gfm: true, breaks: true }));
+  } catch {
+    return [{ kind: 'text', text: src }];
+  }
+}
 
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      tokens.push({ kind: 'text', text: text.slice(lastIndex, match.index) });
-    }
-    const raw = match[0];
-    if (raw.startsWith('`') && raw.endsWith('`')) {
-      tokens.push({ kind: 'code', text: raw.slice(1, -1) });
-    } else if (raw.startsWith('**') && raw.endsWith('**')) {
-      tokens.push({ kind: 'bold', text: raw.slice(2, -2) });
-    } else if (raw.startsWith('*') && raw.endsWith('*')) {
-      tokens.push({ kind: 'italic', text: raw.slice(1, -1) });
-    } else if (raw.startsWith('[')) {
-      const m = raw.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
-      if (m) {
-        tokens.push({ kind: 'link', text: m[1], href: m[2] });
-      } else {
-        tokens.push({ kind: 'text', text: raw });
+function mapBlocks(tokens: Token[], ids: { next: number }): MarkdownBlock[] {
+  const out: MarkdownBlock[] = [];
+  for (const t of tokens) {
+    const id = ids.next++;
+    switch (t.type) {
+      case 'space':
+      case 'def':
+      case 'checkbox':
+        break;
+      case 'heading':
+        out.push({ id, kind: 'heading', level: (t as Tokens.Heading).depth, inlines: inlinesOf(t) });
+        break;
+      case 'paragraph':
+        out.push({ id, kind: 'p', inlines: trimLeading(inlinesOf(t)) });
+        break;
+      case 'text':
+        out.push({ id, kind: 'text', inlines: trimLeading(inlinesOf(t)) });
+        break;
+      case 'code': {
+        const c = t as Tokens.Code;
+        out.push({ id, kind: 'code', lang: (c.lang || '').split(/\s/)[0], raw: c.text });
+        break;
       }
+      case 'hr':
+        out.push({ id, kind: 'hr' });
+        break;
+      case 'blockquote':
+        out.push({ id, kind: 'quote', blocks: mapBlocks((t as Tokens.Blockquote).tokens, ids) });
+        break;
+      case 'list': {
+        const l = t as Tokens.List;
+        out.push({
+          id,
+          kind: 'list',
+          ordered: l.ordered,
+          start: typeof l.start === 'number' ? l.start : 1,
+          items: l.items.map((it) => ({
+            task: !!it.task,
+            checked: !!it.checked,
+            blocks: mapBlocks(it.tokens, ids),
+          })),
+        });
+        break;
+      }
+      case 'table': {
+        const tb = t as Tokens.Table;
+        out.push({
+          id,
+          kind: 'table',
+          align: tb.align.map((a) => a ?? null),
+          header: tb.header.map((c) => trimLeading(mapInlines(c.tokens))),
+          rows: tb.rows.map((r) => r.map((c) => trimLeading(mapInlines(c.tokens)))),
+        });
+        break;
+      }
+      default:
+        // html blocks and anything unknown: show the source as text, never parse it.
+        if ('raw' in t && t.raw.trim()) out.push({ id, kind: 'p', inlines: [{ kind: 'text', text: t.raw.trim() }] });
     }
-    lastIndex = match.index + raw.length;
   }
+  return out;
+}
 
-  if (lastIndex < text.length) {
-    tokens.push({ kind: 'text', text: text.slice(lastIndex) });
+function inlinesOf(t: Token): MdInline[] {
+  const nested = (t as { tokens?: Token[] }).tokens;
+  return nested ? mapInlines(nested) : [{ kind: 'text', text: decodeEntities((t as { text?: string }).text ?? '') }];
+}
+
+function mapInlines(tokens: Token[]): MdInline[] {
+  const out: MdInline[] = [];
+  const pushText = (text: string) => {
+    if (!text) return;
+    const last = out[out.length - 1];
+    if (last && last.kind === 'text') last.text += text;
+    else out.push({ kind: 'text', text });
+  };
+  for (const t of tokens) {
+    switch (t.type) {
+      case 'text': {
+        const nested = (t as Tokens.Text).tokens;
+        if (nested?.length) out.push(...mapInlines(nested));
+        else pushText(decodeEntities(t.text));
+        break;
+      }
+      case 'escape':
+        pushText(t.text);
+        break;
+      case 'codespan':
+        out.push({ kind: 'code', text: t.text });
+        break;
+      case 'br':
+        out.push({ kind: 'br' });
+        break;
+      case 'strong':
+      case 'em':
+      case 'del':
+        out.push({ kind: t.type, children: mapInlines((t as Tokens.Strong).tokens) });
+        break;
+      case 'link': {
+        const l = t as Tokens.Link;
+        if (SAFE_HREF.test(l.href)) out.push({ kind: 'link', href: l.href, children: mapInlines(l.tokens) });
+        else pushText(l.raw);
+        break;
+      }
+      case 'image': {
+        // Images are shown as a link to the image, never loaded inline.
+        const im = t as Tokens.Image;
+        if (SAFE_HREF.test(im.href)) out.push({ kind: 'link', href: im.href, children: [{ kind: 'text', text: im.text || im.href }] });
+        else pushText(im.raw);
+        break;
+      }
+      default:
+        // inline html and anything unknown: shown as its source text.
+        pushText(t.raw);
+    }
   }
-  return tokens;
+  return out;
+}
+
+/** Drops whitespace before the first visible character of a block (relayed text often carries it). */
+function trimLeading(nodes: MdInline[]): MdInline[] {
+  const first = nodes[0];
+  if (first?.kind === 'text') {
+    const text = first.text.replace(/^\s+/, '');
+    return text ? [{ kind: 'text', text }, ...nodes.slice(1)] : nodes.slice(1);
+  }
+  return nodes;
+}
+
+const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+function decodeEntities(s: string): string {
+  if (!s.includes('&')) return s;
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] === '#') {
+      const cp = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    }
+    return NAMED_ENTITIES[e.toLowerCase()] ?? m;
+  });
 }

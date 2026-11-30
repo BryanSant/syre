@@ -150,8 +150,8 @@ describe('FleetStore (Zoneless Signals)', () => {
 
   it('parses markdown, attachments and tool card task ids', () => {
     const blocks = parseMarkdown('# Summary\n\n- Check `main.go`\n\n```go\nfmt.Println("ok")\n```');
-    expect(blocks.map((b) => b.kind)).toEqual(['h1', 'ul', 'code']);
-    expect(blocks[2].lang).toBe('go');
+    expect(blocks.map((b) => b.kind)).toEqual(['heading', 'list', 'code']);
+    expect(blocks[2].kind === 'code' && blocks[2].lang).toBe('go');
 
     const parsedMsg = parseUserMessageWithAttachments(
       'Please inspect this log\n\n[Attached files on host]\n- /var/tmp/syre-attachments/sess1-1700000000-abcd1234-error.log'
