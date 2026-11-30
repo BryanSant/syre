@@ -418,6 +418,8 @@ type cursorMessage struct {
 	ID      string         `json:"id"`
 	Role    string         `json:"role"`
 	Content jsontext.Value `json:"content"`
+	// ProviderOptions: a tool message's carry what its result did (cursor_jobs.go).
+	ProviderOptions jsontext.Value `json:"providerOptions"`
 }
 
 func readCursorStore(ctx context.Context, path string, offset, limit int) (cursorConversation, error) {
@@ -615,7 +617,9 @@ func cursorTimestamp(s string) time.Time {
 //     user messages (rules, environment, reminders) and system ones are skipped;
 //   - assistant text: message; tool-call parts: tool_call running; a step without tool
 //     calls ends the turn (turn_end, status idle);
-//   - tool-result parts: tool_call completed (failed when marked an error).
+//   - tool-result parts: tool_call completed (failed when marked an error);
+//   - background shells and sub-agents: job events (cursor_jobs.go); a user message that
+//     tells the model a background job ended ends that job and is no prompt.
 //
 // Messages carry no times: events of a turn take its prompt's <timestamp>, and those
 // after the batch's last prompt take mod (the store's last write). A non-empty title
@@ -631,6 +635,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 	at := mod
 	status := ""
 	tools := map[string]*protocol.AgentToolCall{}
+	made := map[string]cursorToolUse{} // tool calls of this batch, for their results' jobs
 	add := func(ev protocol.AgentChatEvent) {
 		ev.At, ev.AgentSessionID = at, sessionID
 		if ev.Kind == protocol.EventStatus {
@@ -661,6 +666,19 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 					all.WriteString(p.Text)
 				}
 			}
+			// cursor-agent telling the model background jobs ended: their end, no prompt.
+			if jobs, ok := cursorNotificationJobs(all.String()); ok {
+				if i == last {
+					at = mod
+				}
+				for _, j := range jobs {
+					add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+				}
+				if cursorQueryRe.MatchString(all.String()) {
+					set(protocol.ChatStatusWorking) // the model takes a turn to report it
+				}
+				continue
+			}
 			q := cursorQueryRe.FindStringSubmatch(all.String())
 			if q == nil {
 				continue
@@ -686,11 +704,17 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 					b.WriteString(p.Text)
 				case "tool-call":
 					calls++
-					tc := cursorToolCall(p.ToolCallID, p.ToolName, p.Args)
+					var call cursorToolUse
+					call.name, call.args = cursorUnwrap(p.ToolName, p.Args)
+					made[p.ToolCallID] = call
+					tc := cursorToolCall(p.ToolCallID, call.name, call.args)
 					tools[p.ToolCallID] = tc
 					cp := *tc
 					set(protocol.ChatStatusWorking)
 					add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})
+					if j := cursorStartJob(p.ToolCallID, call); j != nil {
+						add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+					}
 				}
 			}
 			if t := strings.TrimSpace(b.String()); t != "" {
@@ -704,15 +728,26 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 				set(protocol.ChatStatusIdle)
 			}
 		case "tool":
+			results := 0
+			for _, p := range parts {
+				if p.Type == "tool-result" {
+					results++
+				}
+			}
 			for _, p := range parts {
 				if p.Type != "tool-result" {
 					continue
 				}
+				call, ok := made[p.ToolCallID]
+				if !ok {
+					call.name, _ = cursorUnwrap(p.ToolName, nil)
+				}
 				tc := tools[p.ToolCallID]
 				if tc == nil {
-					tc = cursorToolCall(p.ToolCallID, p.ToolName, nil)
+					tc = cursorToolCall(p.ToolCallID, call.name, nil)
 				}
 				delete(tools, p.ToolCallID)
+				delete(made, p.ToolCallID)
 				done := *tc
 				done.Status = "completed"
 				if p.IsError {
@@ -723,6 +758,13 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 					res = string(p.Result)
 				}
 				done.Output = chat.Redact(chat.Truncate(res, 4000))
+				var opts jsontext.Value
+				if results == 1 { // the message's options describe its only result
+					opts = m.ProviderOptions
+				}
+				if j := cursorResultJob(p, call, opts, res); j != nil {
+					add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+				}
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &done})
 			}
 		}

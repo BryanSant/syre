@@ -175,4 +175,55 @@ func TestObservedJobDetailRefusesOtherFiles(t *testing.T) {
 	}
 }
 
+// A cursor-agent background shell ends in its terminal file only: the cursor poller
+// reads it, and keeps the job while the file says it runs though no process matches
+// (cursor-agent's shells read their command from a wrapper's stdin).
+func TestObservedJobsPollCursorTerminals(t *testing.T) {
+	f := newJobsFixture(t)
+	f.s.Agent = "cursor"
+	term := filepath.Join(f.dir, ".cursor", "projects", "work-demo", "terminals", "334754.txt")
+	if err := os.MkdirAll(filepath.Dir(term), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	header := "---\npid: 1180\ncommand: \"sleep 90; exit 3\"\nstatus: running  \n---\n"
+	if err := os.WriteFile(term, []byte(header), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.o.mu.Lock()
+	f.o.applyJobEvents(f.s, []protocol.AgentChatEvent{{Kind: protocol.EventJob, At: f.now, Job: &protocol.AgentJob{
+		ToolCallID: "c1", TaskID: "334754", Kind: protocol.JobShell, Command: "sleep 90; exit 3", Background: true,
+		Status: protocol.JobRunning, OutputFile: term}}})
+	f.o.mu.Unlock()
+	f.o.setShells("sess1", activity.Shells{Count: 1, Busy: 1, List: []protocol.ShellInfo{
+		{PID: 1180, Command: "/bin/zsh -c IFS= builtin read -r -d '' __cursor_command <&5", StartedAt: f.now, Busy: true}}})
+	if got := jobLines(f.tick()); !strings.HasPrefix(got, "c1 shell running\n") {
+		t.Fatalf("jobs: %s", got)
+	}
+	f.now = f.now.Add(jobOrphanAfter + time.Second)
+	f.tick()
+	f.o.mu.Lock()
+	kept := f.o.jobs["sess1"].jobs["c1"] != nil
+	f.o.mu.Unlock()
+	if !kept {
+		t.Fatal("a shell its terminal file says runs was dropped for want of a process")
+	}
+	ended := strings.Replace(header, "running  ", "failed   ", 1) + "partial\n\n---\nexit_code: 3\nelapsed_ms: 90000\n---\n"
+	if err := os.WriteFile(term, []byte(ended), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(time.Second) // polled at most every jobPollEvery
+	if got := jobLines(f.tick()); strings.Contains(got, "c1 shell failed") {
+		t.Fatalf("polled again within %v: %s", jobPollEvery, got)
+	}
+	f.now = f.now.Add(jobPollEvery)
+	got := f.tick()
+	if len(got) == 0 || got[0].ID != "c1" || got[0].State != protocol.JobFailed || got[0].ExitCode == nil || *got[0].ExitCode != 3 {
+		t.Fatalf("after the shell ended: %s", jobLines(got))
+	}
+	d := f.o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "c1"})
+	if !d.Available || !strings.Contains(d.Output, "exit_code: 3") {
+		t.Fatalf("detail: %+v", d)
+	}
+}
+
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }

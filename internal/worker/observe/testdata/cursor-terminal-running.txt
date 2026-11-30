@@ -1,0 +1,9 @@
+---
+pid: 1180
+cwd: "/work/demo"
+command: "sleep 20; exit 3"
+title: "Background sleep 20 then exit 3"
+status: running
+started_at: 2026-11-30T00:59:37.213Z
+running_for_ms: 1
+---
