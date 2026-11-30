@@ -94,3 +94,67 @@ func TestCopilotTodosIgnoreOtherSQL(t *testing.T) {
 		t.Fatalf("plans = %v", plans)
 	}
 }
+
+func thoughtsOf(evs []protocol.AgentChatEvent) []string {
+	var out []string
+	for _, e := range evs {
+		if e.Kind == protocol.EventThoughtDelta {
+			out = append(out, e.Text)
+		}
+	}
+	return out
+}
+
+func TestGrokThoughtChunksBecomeOneThought(t *testing.T) {
+	upd := func(ts int, u string) string {
+		return fmt.Sprintf(`{"timestamp":%d,"method":"session/update","params":{"sessionId":"s1","update":%s}}`+"\n", ts, u)
+	}
+	lines := upd(1793746133, `{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hi"}}`) +
+		upd(1793746134, `{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"First "}}`) +
+		upd(1793746134, `{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"half."}}`) +
+		upd(1793746135, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"answer"}}`) +
+		upd(1793746136, `{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"   "}}`) +
+		upd(1793746137, `{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Second."}}`) +
+		upd(1793746138, `{"sessionUpdate":"turn_completed","prompt_id":"p1","stop_reason":"end_turn"}`)
+	evs := GrokEvents("s1", []byte(lines))
+	var kinds []string
+	for _, e := range evs {
+		if e.Kind != protocol.EventStatus {
+			kinds = append(kinds, e.Kind+":"+e.Text)
+		}
+	}
+	got := strings.Join(kinds, "|")
+	want := "user_message:hi|thought_delta:First half.|message:answer|thought_delta:Second."
+	if !strings.HasPrefix(got, want) {
+		t.Fatalf("events = %s\nwant %s", got, want)
+	}
+}
+
+func TestClaudeThinkingBecomesAThought(t *testing.T) {
+	lines := `{"type":"assistant","uuid":"u1","sessionId":"s1","timestamp":"2026-11-30T00:00:00Z","message":{"id":"m1","model":"claude-x","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"AAAA"}]}}` + "\n" +
+		`{"type":"assistant","uuid":"u2","sessionId":"s1","timestamp":"2026-11-30T00:00:01Z","message":{"id":"m1","model":"claude-x","role":"assistant","content":[{"type":"thinking","thinking":"Let me check the tests first.","signature":"BBBB"}]}}` + "\n"
+	got := thoughtsOf(ClaudeEvents("s1", []byte(lines)))
+	if len(got) != 1 || got[0] != "Let me check the tests first." {
+		t.Fatalf("thoughts = %q", got)
+	}
+}
+
+func TestCopilotReasoningBecomesAThought(t *testing.T) {
+	lines := `{"type":"assistant.message","timestamp":"2026-11-30T00:00:00Z","id":"e1","data":{"messageId":"m1","content":"Done.","toolRequests":[],"reasoningOpaque":"ZZZZ","reasoningText":"**Plan**\n\nReverse the word."}}` + "\n" +
+		`{"type":"assistant.message","timestamp":"2026-11-30T00:00:01Z","id":"e2","data":{"messageId":"m2","content":"Again.","toolRequests":[],"reasoningOpaque":"ZZZZ"}}` + "\n"
+	evs := CopilotEvents("s1", []byte(lines))
+	got := thoughtsOf(evs)
+	if len(got) != 1 || got[0] != "**Plan**\n\nReverse the word." {
+		t.Fatalf("thoughts = %q", got)
+	}
+	// The thought comes before the message it belongs to.
+	var order []string
+	for _, e := range evs {
+		if e.Kind == protocol.EventThoughtDelta || e.Kind == protocol.EventMessage {
+			order = append(order, e.Kind)
+		}
+	}
+	if strings.Join(order, " ") != "thought_delta message message" {
+		t.Fatalf("order = %v", order)
+	}
+}

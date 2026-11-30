@@ -351,7 +351,8 @@ func GrokEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 //     events (SYR-KN6ZV); subagent_spawned / subagent_finished likewise for a sub-agent
 //     (SYR-F1E85).
 //
-// Thought chunks, hooks, retries and memory records produce nothing else.
+// Its thought chunks come as one thought_delta each, before what follows them; hooks,
+// retries and memory records produce nothing else.
 func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
 	add := func(at time.Time, evs ...protocol.AgentChatEvent) {

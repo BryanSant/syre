@@ -272,13 +272,16 @@ type copilotEvent struct {
 }
 
 type copilotData struct {
-	Content      jsontext.Value `json:"content"`
-	MessageID    string         `json:"messageId"`
-	Model        string         `json:"model"`
-	NewModel     string         `json:"newModel"`
-	ChosenModel  string         `json:"chosenModel"`
-	Phase        string         `json:"phase"`
-	ToolRequests []struct {
+	Content     jsontext.Value `json:"content"`
+	MessageID   string         `json:"messageId"`
+	Model       string         `json:"model"`
+	NewModel    string         `json:"newModel"`
+	ChosenModel string         `json:"chosenModel"`
+	Phase       string         `json:"phase"`
+	// ReasoningText is an assistant.message's reasoning, in clear (reasoningOpaque is
+	// the encrypted form, which says nothing).
+	ReasoningText string `json:"reasoningText"`
+	ToolRequests  []struct {
 		ToolCallID string `json:"toolCallId"`
 	} `json:"toolRequests"`
 	ToolCallID       string         `json:"toolCallId"`
@@ -428,7 +431,8 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 // CopilotEvents turns events.jsonl lines into normalized events:
 //
 //   - user.message: user_message, status working;
-//   - assistant.message: message (its text), with status working;
+//   - assistant.message: thought_delta (its reasoning, when written in clear), then
+//     message (its text), with status working;
 //   - tool.execution_start/complete: tool_call running, then completed or failed with
 //     the result;
 //   - permission.requested: status needs_you, its Text saying what the prompt waits for;
@@ -537,6 +541,10 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			final = false
 		case "assistant.message":
 			model = cmpOr(d.Model, model)
+			if e.AgentID == "" && strings.TrimSpace(d.ReasoningText) != "" {
+				set(protocol.ChatStatusWorking, at)
+				add(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: redactCut(d.ReasoningText, claudeMessageMax)}, at)
+			}
 			var text string
 			if json.Unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
 				set(protocol.ChatStatusWorking, at)
