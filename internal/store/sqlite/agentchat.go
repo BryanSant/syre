@@ -350,16 +350,22 @@ func foldDeltas(ctx context.Context, tx *sql.Tx, chatID, turnID, deltaKind, into
 		return err
 	}
 	var text strings.Builder
+	var imgs []protocol.AgentImage
 	for _, r := range all {
 		var ev struct {
-			Text string `json:"text"`
+			Text   string                `json:"text"`
+			Images []protocol.AgentImage `json:"images"`
 		}
 		if json.Unmarshal([]byte(r.raw), &ev) == nil {
 			text.WriteString(ev.Text)
+			imgs = append(imgs, ev.Images...)
 		}
 	}
 	first["kind"] = intoKind
 	first["text"] = text.String()
+	if len(imgs) > 0 {
+		first["images"] = imgs
+	}
 	b, err := json.Marshal(first)
 	if err != nil {
 		return err
@@ -496,4 +502,56 @@ func (s *SQLiteStore) HasChatToolDetail(ctx context.Context, chatID, toolCallID 
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// PutChatImage stores an inline chat image within the chat's byte budget (SYR-5FQ0H).
+func (s *SQLiteStore) PutChatImage(ctx context.Context, img store.ChatImage, budget int64) (bool, error) {
+	if img.ChatID == "" || img.ImageID == "" || len(img.Data) == 0 {
+		return false, nil
+	}
+	if img.CreatedAt.IsZero() {
+		img.CreatedAt = time.Now().UTC()
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var existing int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM chat_images WHERE chat_id = ? AND image_id = ?`, img.ChatID, img.ImageID).Scan(&existing); err == nil {
+		return true, nil
+	} else if err != sql.ErrNoRows {
+		return false, err
+	}
+	size := int64(len(img.Data))
+	var total int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(bytes), 0) FROM chat_images WHERE chat_id = ?`, img.ChatID).Scan(&total); err != nil {
+		return false, err
+	}
+	if total+size > budget {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO chat_images (chat_id, image_id, seq, media_type, data, bytes, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+	`, img.ChatID, img.ImageID, img.Seq, img.MediaType, img.Data, size, formatTime(img.CreatedAt)); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// GetChatImage returns a stored inline chat image.
+func (s *SQLiteStore) GetChatImage(ctx context.Context, chatID, imageID string) (store.ChatImage, error) {
+	img := store.ChatImage{ChatID: chatID, ImageID: imageID}
+	var at string
+	err := s.db.QueryRowContext(ctx, `SELECT seq, media_type, data, created_at FROM chat_images WHERE chat_id = ? AND image_id = ?`,
+		chatID, imageID).Scan(&img.Seq, &img.MediaType, &img.Data, &at)
+	if err == sql.ErrNoRows {
+		return img, store.ErrNotFound
+	}
+	if err != nil {
+		return img, err
+	}
+	img.CreatedAt = parseTime(at)
+	return img, nil
 }

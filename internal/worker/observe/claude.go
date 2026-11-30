@@ -881,7 +881,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 					if b.IsError {
 						tc.Status = "failed"
 					}
-					rawText := chat.ClaudeToolResultText(b.Content)
+					rawText, imgs := chat.ClaudeToolResult(b.Content, tc.Paths)
 					if tc.Kind == "execute" || tc.Name == "" {
 						if code, ok := chat.ClaudeExitCode(rawText); ok {
 							tc.ExitCode = &code
@@ -891,6 +891,9 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 						}
 					}
 					tc.Output = redactCut(rawText, chat.ClaudeOutputMax)
+					if len(imgs) > 0 {
+						tc.Images = imgs
+					}
 					add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, r.Timestamp)
 				}
 			}

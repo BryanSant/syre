@@ -1295,6 +1295,15 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			d.sendJSONWithID(protocol.MsgFSRead, reqID, fsRead(req, d.cfg.AllowedRoots))
 		}(env.ID, p)
 
+	case protocol.MsgFSImage:
+		p, err := protocol.DecodePayload[protocol.FSImageRequest](env)
+		if err != nil {
+			return
+		}
+		go func(reqID string, req protocol.FSImageRequest) {
+			d.sendJSONWithID(protocol.MsgFSImage, reqID, fsImage(req, d.cfg.AllowedRoots))
+		}(env.ID, p)
+
 	case protocol.MsgWorktreeScan:
 		p, err := protocol.DecodePayload[protocol.WorktreeScanRequest](env)
 		if err != nil {

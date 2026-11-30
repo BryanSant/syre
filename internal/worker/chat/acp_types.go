@@ -306,6 +306,8 @@ type acpContentBlock struct {
 	Stderr     string           `json:"stderr"`     // terminal (inline stderr, if present)
 	URI        string           `json:"uri"`
 	Name       string           `json:"name"`
+	MimeType   string           `json:"mimeType"`
+	Data       string           `json:"data"`
 }
 
 type acpPermissionParams struct {

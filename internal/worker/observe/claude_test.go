@@ -436,3 +436,25 @@ func TestClaudeReadKeepsToolNameAcrossReads(t *testing.T) {
 		t.Fatalf("cold t2 = %+v", c2)
 	}
 }
+
+func TestClaudeReadPNGImageRef(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "img.jsonl")
+	lines := strings.Join([]string{
+		`{"type":"assistant","message":{"id":"m1","model":"x","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/work/repo/shot.png"}}]},"uuid":"a1","timestamp":"2026-11-20T10:00:00Z"}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}]},"uuid":"u1","timestamp":"2026-11-20T10:00:01Z"}`,
+	}, "\n") + "\n"
+	writeFile(t, path, lines, time.Time{})
+
+	src := &ClaudeSource{}
+	evs, _, err := src.Read(context.Background(), Session{Agent: "claude", ID: "img", Path: path}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc := lastToolCall(evs, "t1")
+	if tc == nil || tc.Name != "Read" || tc.Output != "" {
+		t.Fatalf("Read PNG tool call = %+v", tc)
+	}
+	if len(tc.Images) != 1 || tc.Images[0].Path != "/work/repo/shot.png" || tc.Images[0].MediaType != "image/png" || len(tc.Images[0].Data) != 0 {
+		t.Fatalf("Read PNG images = %+v", tc.Images)
+	}
+}

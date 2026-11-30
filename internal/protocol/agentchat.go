@@ -221,6 +221,7 @@ type AgentChatEvent struct {
 	Text             string `json:"text,omitempty"`
 
 	ToolCall    *AgentToolCall    `json:"tool_call,omitzero"`
+	Images      []AgentImage      `json:"images,omitempty"`
 	Subagent    *AgentSubagent    `json:"subagent,omitzero"`
 	Job         *AgentJob         `json:"job,omitzero"`
 	Plan        []AgentPlanItem   `json:"plan,omitempty"`
@@ -246,15 +247,16 @@ type AgentChatEvent struct {
 
 // AgentToolCall is a tool invocation shown as a card in the transcript.
 type AgentToolCall struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`             // e.g. Bash, Edit, read_file
-	Kind     string   `json:"kind,omitempty"`   // read, edit, execute, search, fetch, think, other
-	Title    string   `json:"title,omitempty"`  // human summary, e.g. "Run: go test ./..."
-	Status   string   `json:"status,omitempty"` // pending, running, completed, failed
-	Input    string   `json:"input,omitempty"`  // truncated JSON/text
-	Output   string   `json:"output,omitempty"` // truncated text
-	ExitCode *int     `json:"exit_code,omitzero"`
-	Paths    []string `json:"paths,omitempty"`
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`             // e.g. Bash, Edit, read_file
+	Kind     string       `json:"kind,omitempty"`   // read, edit, execute, search, fetch, think, other
+	Title    string       `json:"title,omitempty"`  // human summary, e.g. "Run: go test ./..."
+	Status   string       `json:"status,omitempty"` // pending, running, completed, failed
+	Input    string       `json:"input,omitempty"`  // truncated JSON/text
+	Output   string       `json:"output,omitempty"` // truncated text
+	ExitCode *int         `json:"exit_code,omitzero"`
+	Paths    []string     `json:"paths,omitempty"`
+	Images   []AgentImage `json:"images,omitempty"`
 	// HasDetail: the hub (or, for an observed session, its machine) holds the call's
 	// full input or file snapshots, served by the tool call's detail route (SYR-3K9GB).
 	HasDetail bool `json:"has_detail,omitzero"`
@@ -276,7 +278,49 @@ const (
 	ToolSnapshotMax = 1 << 20
 	// ToolFileReadMax bounds a file read for the viewer (FSReadResult).
 	ToolFileReadMax = 2 << 20
+	// ChatImageMax bounds an image read or cached for chat thumbnails (SYR-5FQ0H).
+	ChatImageMax = 5 << 20
 )
+
+// AgentImage is a reference to an image an agent read or returned (SYR-5FQ0H).
+// Browsers fetch it through GET /api/{chats,tasks}/{id}/image using ID (an inline
+// image stored by the hub) or Path (a file on the session's machine). Data travels
+// worker -> hub only: the hub strips it before storing or broadcasting the event.
+type AgentImage struct {
+	ID        string `json:"id,omitempty"`
+	Path      string `json:"path,omitempty"`
+	MediaType string `json:"media_type,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Size      int64  `json:"size,omitzero"`
+	TooLarge  bool   `json:"too_large,omitzero"`
+	Data      []byte `json:"data,omitempty"`
+}
+
+// StripImageData returns a copy of imgs without Data, and the images that carried Data.
+func StripImageData(imgs []AgentImage) (stripped []AgentImage, inline []AgentImage) {
+	if len(imgs) == 0 {
+		return imgs, nil
+	}
+	hasData := false
+	for _, img := range imgs {
+		if len(img.Data) > 0 {
+			hasData = true
+			break
+		}
+	}
+	if !hasData {
+		return imgs, nil
+	}
+	stripped = make([]AgentImage, len(imgs))
+	for i, img := range imgs {
+		if len(img.Data) > 0 {
+			inline = append(inline, img)
+			img.Data = nil
+		}
+		stripped[i] = img
+	}
+	return stripped, inline
+}
 
 // AgentToolFile is one file an edit-kind call changed, as it was before and after the
 // call (SYR-4BX4X). HasBefore false: the before state is unknown (the viewer falls back

@@ -221,6 +221,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	ev.ChatID = chatID
 	ev.Seq = rt.seq + 1
 	ev = h.keepToolDetail(ctx, chatID, ev)
+	ev = h.keepChatImages(ctx, chatID, ev)
 	raw, err := json.Marshal(ev, protocol.JSONOptions)
 	if err != nil {
 		return store.ChatSession{}, ev, false

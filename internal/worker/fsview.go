@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,6 +186,100 @@ func fsRead(req protocol.FSReadRequest, allowed []string) protocol.FSReadResult 
 	}
 	res.Content = chat.Redact(string(b))
 	return res
+}
+
+// fsImage reads a bounded image file inside req.Roots (and allowed, when set) for chat
+// thumbnails (SYR-5FQ0H). Only raster image types are served.
+func fsImage(req protocol.FSImageRequest, allowed []string) protocol.FSImageResult {
+	res := protocol.FSImageResult{Path: req.Path}
+	fail := func(code, msg string) protocol.FSImageResult {
+		res.Code, res.Error = code, msg
+		return res
+	}
+	path := strings.TrimSpace(req.Path)
+	if path == "" || !filepath.IsAbs(path) {
+		return fail(protocol.FSReadInvalid, "the path must be absolute")
+	}
+	path = filepath.Clean(path)
+	roots := resolveRoots(req.Roots)
+	if len(roots) == 0 {
+		return fail(protocol.FSReadOutside, "outside the session's folder")
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			if inside(path, roots) || inside(path, req.Roots) {
+				return fail(protocol.FSReadNotFound, "file not found")
+			}
+			return fail(protocol.FSReadOutside, "outside the session's folder")
+		}
+		return fail(protocol.FSReadInvalid, err.Error())
+	}
+	if !inside(resolved, roots) {
+		return fail(protocol.FSReadOutside, "outside the session's folder")
+	}
+	if len(allowed) > 0 && !inside(resolved, resolveRoots(allowed)) {
+		return fail(protocol.FSReadOutside, "outside the folders this machine allows")
+	}
+	fh, err := os.Open(resolved)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return fail(protocol.FSReadNotFound, "file not found")
+		}
+		return fail(protocol.FSReadInvalid, err.Error())
+	}
+	defer fh.Close()
+	st, err := fh.Stat()
+	if err != nil {
+		return fail(protocol.FSReadInvalid, err.Error())
+	}
+	if st.IsDir() {
+		return fail(protocol.FSReadIsDir, "that is a folder, not a file")
+	}
+	maxBytes := req.MaxBytes
+	if maxBytes <= 0 || maxBytes > protocol.ChatImageMax {
+		maxBytes = protocol.ChatImageMax
+	}
+	res.Size = st.Size()
+	if st.Size() > maxBytes {
+		return fail(protocol.FSReadTooLarge, "image exceeds size limit")
+	}
+	b, err := io.ReadAll(io.LimitReader(fh, maxBytes+1))
+	if err != nil {
+		return fail(protocol.FSReadInvalid, err.Error())
+	}
+	if int64(len(b)) > maxBytes {
+		res.Size = int64(len(b))
+		return fail(protocol.FSReadTooLarge, "image exceeds size limit")
+	}
+	mt := detectImageMIME(b, resolved)
+	if mt == "" {
+		return fail(protocol.FSReadInvalid, "not a supported image file")
+	}
+	res.MediaType = mt
+	res.Data = b
+	res.Size = int64(len(b))
+	return res
+}
+
+// detectImageMIME returns the MIME type of an allowed raster image, or "".
+func detectImageMIME(b []byte, path string) string {
+	if len(b) >= 12 && string(b[4:8]) == "ftyp" {
+		brand := string(b[8:12])
+		if brand == "avif" || brand == "avis" {
+			return "image/avif"
+		}
+	}
+	mt := http.DetectContentType(b)
+	switch mt {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon":
+		return mt
+	}
+	// Some ICO files aren't sniffed by net/http when truncated or non-standard.
+	if strings.EqualFold(filepath.Ext(path), ".ico") && len(b) >= 4 && b[0] == 0 && b[1] == 0 && b[2] == 1 && b[3] == 0 {
+		return "image/x-icon"
+	}
+	return ""
 }
 
 // resolveRoots is the roots that exist, resolved through their symlinks.

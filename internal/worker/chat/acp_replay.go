@@ -28,6 +28,7 @@ type ACPReplay struct {
 func NewACPReplay(prefix string) *ACPReplay {
 	r := &ACPReplay{}
 	r.turn.id = prefix
+	r.turn.replay = true
 	return r
 }
 
@@ -58,15 +59,20 @@ func (r *ACPReplay) Update(raw jsontext.Value) ([]protocol.AgentChatEvent, strin
 		return evs, u.SessionUpdate
 	case "agent_message_chunk":
 		evs = append(evs, r.flushPrompt()...)
-		text := blockText(u.Content)
-		if text == "" {
+		text, img := blockContent(u.Content, false)
+		if text == "" && img == nil {
 			break
 		}
 		if r.turn.msgID == "" {
 			r.n++
 			r.turn.msgID = fmt.Sprintf("%s-m%d", r.turn.id, r.n)
 		}
-		r.turn.text.WriteString(text)
+		if text != "" {
+			r.turn.text.WriteString(text)
+		}
+		if img != nil {
+			r.turn.images = mergeImages(r.turn.images, *img)
+		}
 	case "tool_call", "tool_call_update":
 		evs = append(evs, r.flushPrompt()...)
 		evs = append(evs, r.flushMessage()...)

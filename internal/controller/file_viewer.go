@@ -35,6 +35,7 @@ func (s *Server) registerFileViewerRoutes() {
 		s.mux.Handle("GET "+sc.prefix+"/path-roots", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handlePathRoots))))
 		s.mux.Handle("GET "+sc.prefix+"/tool-calls/{callId}/detail", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleToolCallDetail))))
 		s.mux.Handle("GET "+sc.prefix+"/file", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleSessionFile))))
+		s.mux.Handle("GET "+sc.prefix+"/image", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleSessionImage))))
 		s.mux.Handle("GET "+sc.prefix+"/open-in-editor", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleEditorAvailable))))
 		s.mux.Handle("POST "+sc.prefix+"/open-in-editor", s.requireBrowserAuth(s.byRef(sc.kind, s.fileViewerHandler(scope, s.handleOpenInEditor))))
 	}
@@ -239,6 +240,146 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 	writeJSON(w, http.StatusOK, map[string]any{
 		"path": res.Path, "content": res.Content, "size": res.Size, "truncated": res.Truncated, "binary": res.Binary,
 	})
+}
+
+// handleSessionImage serves GET /api/{chats,tasks}/{id}/image?id=|path=: either an
+// inline image stored by the hub for this chat (?id=) or a bounded image file inside
+// the session's folders on its machine (?path=) (SYR-5FQ0H).
+func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request, sc fileScope) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	switch {
+	case id != "":
+		if sc.chatID == "" {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
+			return
+		}
+		img, err := s.store.GetChatImage(r.Context(), sc.chatID, id)
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
+			return
+		}
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeImageResponse(w, img.MediaType, img.Data)
+	case path != "":
+		if len(sc.dirs) == 0 {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
+			return
+		}
+		env, ok := s.workerRPC(w, r, sc, protocol.MsgFSImage, protocol.FSImageRequest{
+			Path: path, Roots: sc.dirs, MaxBytes: protocol.ChatImageMax,
+		})
+		if !ok {
+			return
+		}
+		res, err := protocol.DecodePayload[protocol.FSImageResult](env)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		switch res.Code {
+		case "":
+		case protocol.FSReadOutside:
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
+			return
+		case protocol.FSReadNotFound:
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
+			return
+		case protocol.FSReadTooLarge:
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "image exceeds size limit"})
+			return
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": res.Error})
+			return
+		}
+		writeImageResponse(w, res.MediaType, res.Data)
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id or path is required"})
+	}
+}
+
+func writeImageResponse(w http.ResponseWriter, mediaType string, data []byte) {
+	if !isSafeImageMIME(mediaType) {
+		mediaType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", mediaType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func isSafeImageMIME(mt string) bool {
+	switch strings.ToLower(strings.TrimSpace(mt)) {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif", "image/x-icon", "image/vnd.microsoft.icon":
+		return true
+	}
+	return false
+}
+
+// keepChatImages strips inline image bytes from an incoming event before it is stored in
+// chat_events or broadcast to browsers, saving them in chat_images (SYR-5FQ0H).
+func (h *Hub) keepChatImages(ctx context.Context, chatID string, ev protocol.AgentChatEvent) protocol.AgentChatEvent {
+	storeList := func(imgs []protocol.AgentImage) []protocol.AgentImage {
+		stripped, inline := protocol.StripImageData(imgs)
+		if len(inline) == 0 {
+			return stripped
+		}
+		dropped := map[string]bool{}
+		tooLarge := map[string]bool{}
+		for _, img := range inline {
+			if img.ID == "" || !isSafeImageMIME(img.MediaType) {
+				dropped[img.ID] = true
+				continue
+			}
+			if int64(len(img.Data)) > protocol.ChatImageMax {
+				tooLarge[img.ID] = true
+				continue
+			}
+			ok, err := h.store.PutChatImage(ctx, store.ChatImage{
+				ChatID:    chatID,
+				ImageID:   img.ID,
+				Seq:       ev.Seq,
+				MediaType: img.MediaType,
+				Data:      img.Data,
+			}, store.ChatImageBudget)
+			if err != nil {
+				h.logger.Warn("store chat image failed", "chat_id", chatID, "image_id", img.ID, "err", err)
+			}
+			if !ok {
+				dropped[img.ID] = true
+			}
+		}
+		for i := range stripped {
+			if tooLarge[stripped[i].ID] {
+				stripped[i].ID = ""
+				stripped[i].TooLarge = true
+			} else if dropped[stripped[i].ID] {
+				stripped[i].ID = ""
+			}
+		}
+		return stripped
+	}
+	if len(ev.Images) > 0 {
+		ev.Images = storeList(ev.Images)
+	}
+	if ev.ToolCall != nil && len(ev.ToolCall.Images) > 0 {
+		cp := *ev.ToolCall
+		cp.Images = storeList(cp.Images)
+		ev.ToolCall = &cp
+	}
+	if ev.Elicitation != nil && ev.Elicitation.ToolCall != nil && len(ev.Elicitation.ToolCall.Images) > 0 {
+		el := *ev.Elicitation
+		cp := *el.ToolCall
+		cp.Images = storeList(cp.Images)
+		el.ToolCall = &cp
+		ev.Elicitation = &el
+	}
+	return ev
 }
 
 // keepToolDetail stores the detail a worker sent with a tool call event and leaves it

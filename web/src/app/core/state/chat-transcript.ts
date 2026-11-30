@@ -7,6 +7,7 @@ import {
   AgentChatError,
   AgentChatEvent,
   AgentElicitation,
+  AgentImage,
   AgentPlanItem,
   AgentRateLimit,
   AgentTokenUsage,
@@ -34,6 +35,7 @@ export interface AssistantItem {
   turnId: string;
   messageId: string;
   text: string;
+  images?: AgentImage[];
   streaming: boolean;
   at: string;
   seqs?: number[];
@@ -216,10 +218,26 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       const idx = findAssistant(items, turnId, ev.message_id);
       if (idx >= 0) {
         const cur = items[idx] as AssistantItem;
-        items[idx] = { ...cur, text: cur.text + (ev.text ?? ''), streaming: true, seqs: withSeq(cur.seqs, ev.seq) };
+        items[idx] = {
+          ...cur,
+          text: cur.text + (ev.text ?? ''),
+          images: mergeImages(cur.images, ev.images),
+          streaming: true,
+          seqs: withSeq(cur.seqs, ev.seq),
+        };
       } else {
         const mid = ev.message_id || `live:${turnId}:${items.length}`;
-        items.push({ type: 'assistant', key: `a:${mid}`, turnId, messageId: mid, text: ev.text ?? '', streaming: true, at, seqs: withSeq(undefined, ev.seq) });
+        items.push({
+          type: 'assistant',
+          key: `a:${mid}`,
+          turnId,
+          messageId: mid,
+          text: ev.text ?? '',
+          images: mergeImages(undefined, ev.images),
+          streaming: true,
+          at,
+          seqs: withSeq(undefined, ev.seq),
+        });
       }
       return working({ ...s, items, currentTurnId: turnId || s.currentTurnId });
     }
@@ -230,10 +248,26 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       const idx = findAssistant(items, turnId, ev.message_id, true);
       if (idx >= 0) {
         const cur = items[idx] as AssistantItem;
-        items[idx] = { ...cur, text: ev.text ?? '', streaming: false, seqs: withSeq(cur.seqs, ev.seq) };
+        items[idx] = {
+          ...cur,
+          text: ev.text ?? '',
+          images: mergeImages(cur.images, ev.images),
+          streaming: false,
+          seqs: withSeq(cur.seqs, ev.seq),
+        };
       } else {
         const mid = ev.message_id || `msg:${turnId}:${items.length}`;
-        items.push({ type: 'assistant', key: `a:${mid}`, turnId, messageId: mid, text: ev.text ?? '', streaming: false, at, seqs: withSeq(undefined, ev.seq) });
+        items.push({
+          type: 'assistant',
+          key: `a:${mid}`,
+          turnId,
+          messageId: mid,
+          text: ev.text ?? '',
+          images: mergeImages(undefined, ev.images),
+          streaming: false,
+          at,
+          seqs: withSeq(undefined, ev.seq),
+        });
       }
       return { ...s, items };
     }
@@ -589,9 +623,23 @@ function mergeToolCall(cur: AgentToolCall, upd: AgentToolCall): AgentToolCall {
     output: upd.output || cur.output,
     exit_code: upd.exit_code ?? cur.exit_code,
     paths: upd.paths?.length ? upd.paths : cur.paths,
+    images: mergeImages(cur.images, upd.images),
     // Detail (full input, snapshots) may arrive with any of the call's events (SYR-3K9GB).
     has_detail: upd.has_detail || cur.has_detail,
   };
+}
+
+function mergeImages(cur?: AgentImage[], next?: AgentImage[]): AgentImage[] | undefined {
+  if (!cur?.length) return next?.length ? [...next] : undefined;
+  if (!next?.length) return cur;
+  const out = [...cur];
+  for (const img of next) {
+    const dup = out.some(
+      (x) => (img.id && x.id === img.id) || (img.path && x.path === img.path),
+    );
+    if (!dup) out.push(img);
+  }
+  return out;
 }
 
 function findLastIndex<T>(arr: T[], pred: (v: T) => boolean): number {

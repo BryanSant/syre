@@ -4,8 +4,11 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"math"
+	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // ACP tool content extraction (SYR-CG12A): formats diff blocks as unified diffs, reads
@@ -16,10 +19,49 @@ type acpToolContent struct {
 	text      string
 	diffs     []string
 	diffPaths []string
+	images    []protocol.AgentImage
 }
 
-// extractToolContent parses ToolCallContent[] (content blocks, diffs, terminals).
-func extractToolContent(raw jsontext.Value) acpToolContent {
+// acpBlockImage extracts an image reference from an ACP image or resource_link block.
+func acpBlockImage(b *acpContentBlock, allowInline bool) (protocol.AgentImage, bool) {
+	if b == nil {
+		return protocol.AgentImage{}, false
+	}
+	switch b.Type {
+	case "image":
+		path := fileURIToPath(b.URI)
+		mt := b.MimeType
+		if mt == "" && path != "" {
+			mt = imageMediaType(path)
+		}
+		name := b.Name
+		if name == "" && path != "" {
+			name = filepath.Base(path)
+		}
+		return inlineImageRef(mt, b.Data, name, path, allowInline)
+	case "resource_link":
+		path := fileURIToPath(b.URI)
+		if path == "" {
+			return protocol.AgentImage{}, false
+		}
+		mt := b.MimeType
+		if mt == "" {
+			mt = imageMediaType(path)
+		}
+		if !isAllowedImageMIME(mt) {
+			return protocol.AgentImage{}, false
+		}
+		name := b.Name
+		if name == "" {
+			name = filepath.Base(path)
+		}
+		return protocol.AgentImage{Path: path, MediaType: mt, Name: name}, true
+	}
+	return protocol.AgentImage{}, false
+}
+
+// extractToolContent parses ToolCallContent[] (content blocks, diffs, terminals, images).
+func extractToolContent(raw jsontext.Value, allowInline bool) acpToolContent {
 	if len(raw) == 0 || raw[0] != '[' {
 		return acpToolContent{}
 	}
@@ -32,10 +74,18 @@ func extractToolContent(raw jsontext.Value) acpToolContent {
 	for _, it := range items {
 		switch it.Type {
 		case "content":
-			if it.Content != nil && it.Content.Text != "" {
+			if img, ok := acpBlockImage(it.Content, allowInline); ok {
+				res.images = mergeImages(res.images, img)
+			} else if it.Content != nil && it.Content.Text != "" {
 				parts = append(parts, it.Content.Text)
 			} else if it.Content != nil && it.Content.URI != "" {
 				parts = append(parts, it.Content.URI)
+			}
+		case "image", "resource_link":
+			if img, ok := acpBlockImage(&it, allowInline); ok {
+				res.images = mergeImages(res.images, img)
+			} else if it.URI != "" {
+				parts = append(parts, it.URI)
 			}
 		case "diff":
 			if it.Path != "" {
@@ -61,7 +111,7 @@ func extractToolContent(raw jsontext.Value) acpToolContent {
 
 // toolContentText renders ToolCallContent[] as text (used by copilot_jobs.go).
 func toolContentText(raw jsontext.Value) string {
-	return extractToolContent(raw).text
+	return extractToolContent(raw, false).text
 }
 
 // terminalBlockText extracts inline text from a terminal content block, or "" when the
