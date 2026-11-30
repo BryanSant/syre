@@ -192,7 +192,7 @@ test.describe('Mode UI (desktop)', () => {
       // Its close button is named for it and sits over the tab's right end, on top.
       const closeBtn = page
         .getByTestId('command-tabs')
-        .getByRole('button', { name: /^Close mock · Tidy the release notes/ });
+        .getByRole('button', { name: /^Close Tidy the release notes/ });
       await expect(closeBtn).toHaveAttribute('data-testid', `close-tab-${task.sid}`);
       const tb = (await tab.getByRole('tab').boundingBox())!;
       const cb = (await closeBtn.boundingBox())!;
