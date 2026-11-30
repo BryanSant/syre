@@ -14,6 +14,7 @@ import {
   windowDisplayName,
   windowResetText,
 } from '../core/models/agent-usage';
+import { ApiClientService } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { AgentUseStore, agentRanks } from '../core/state/agent-use.store';
 import { FleetStore } from '../core/state/fleet.store';
@@ -54,8 +55,14 @@ export interface FooterEntry {
   value?: string;
 }
 
+/** A dollar balance (xAI prepaid, SYR-WKC7A) such as "12.34", or '' (pure). */
+export function usdBalance(a: AgentAccount): string {
+  return a.credits?.currency === 'USD' ? (a.credits.balance?.trim() ?? '') : '';
+}
+
 /** "$12.40" this month, or a credit balance, for an account with no window (pure). */
 export function accountValue(a: AgentAccount): string {
+  if (usdBalance(a)) return `$${usdBalance(a)} left`;
   if (a.spend) return a.spend.month_usd >= 100 ? `$${a.spend.month_usd.toFixed(0)}` : `$${a.spend.month_usd.toFixed(2)}`;
   if (a.credits?.unlimited) return 'unlimited';
   const b = a.credits?.balance?.trim();
@@ -120,6 +127,7 @@ export function entryTooltip(e: FooterEntry, directives: readonly PolicyDirectiv
   if (d) return providerDirectiveTooltip(d, now.getTime());
   if (e.row && e.value) {
     const a = e.row.account;
+    if (usdBalance(a)) return `${e.label} · $${usdBalance(a)} prepaid balance left`;
     if (a.spend) return `${e.label} · ${spendText(a)} (API billing, as Syre counted it)`;
     return a.credits?.unlimited ? `${e.label} · unlimited credits` : `${e.label} · ${a.credits?.balance} credits left`;
   }
@@ -320,7 +328,37 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
             }
             @if (r.account.credits; as c) {
               <div class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]" data-testid="usage-credits">
-                Credits: {{ c.unlimited ? 'unlimited' : (c.balance ?? '0') }}
+                @if (c.currency === 'USD') {
+                  Prepaid balance: &#36;{{ c.balance ?? '0.00' }}
+                } @else {
+                  Credits: {{ c.unlimited ? 'unlimited' : (c.balance ?? '0') }}
+                }
+              </div>
+            }
+            @if (r.account.agent === 'grok') {
+              @if (r.account.balance_note) {
+                <div class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]" data-testid="usage-balance-note">{{ r.account.balance_note }}</div>
+              }
+              <div class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]">
+                @if (xaiForm()?.id === r.account.id + '@' + r.workerId) {
+                  <div class="flex flex-col gap-1" data-testid="xai-key-form">
+                    <input type="text" class="sy-input" placeholder="xAI team ID" aria-label="xAI team ID" data-testid="xai-team-id" autocomplete="off"
+                      [value]="xaiForm()!.team" (input)="xaiDraft('team', $any($event.target).value)" />
+                    <input type="password" class="sy-input" placeholder="xAI management key" aria-label="xAI management key" data-testid="xai-key-input" autocomplete="off"
+                      [value]="xaiForm()!.key" (input)="xaiDraft('key', $any($event.target).value)" />
+                    @if (xaiForm()!.error) {
+                      <span class="text-[#f3a5a5]" data-testid="xai-key-error">{{ xaiForm()!.error }}</span>
+                    }
+                    <span class="flex gap-2">
+                      <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="xai-key-save" [disabled]="xaiForm()!.saving || !xaiForm()!.team.trim() || !xaiForm()!.key.trim()" (click)="saveXaiKey(r)">Save</button>
+                      <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="xaiForm.set(null)">Cancel</button>
+                    </span>
+                  </div>
+                } @else if (r.account.xai_management_key) {
+                  <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="xai-key-remove" (click)="removeXaiKey(r)">Remove xAI management key</button>
+                } @else {
+                  <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="xai-key-add" (click)="openXaiForm(r)">Show prepaid balance</button>
+                }
               </div>
             }
           </div>
@@ -369,6 +407,9 @@ export class FooterUsageComponent {
   readonly fleet = inject(FleetStore);
   private readonly reloginSvc = inject(ReloginService);
   readonly open = signal(false);
+  private readonly api = inject(ApiClientService);
+  /** The open xAI management key form (one at a time); the key is dropped once saved. */
+  readonly xaiForm = signal<{ id: string; team: string; key: string; saving: boolean; error: string } | null>(null);
 
   constructor() {
     this.use.start();
@@ -387,6 +428,34 @@ export class FooterUsageComponent {
   /** A signed-in Claude account that uses a long-lived setup token. */
   isTokenAccount(r: FooterAccountRow): boolean {
     return r.account.agent === 'claude' && r.account.auth?.method === 'setup_token' && r.health !== 'logged_out';
+  }
+
+  openXaiForm(r: FooterAccountRow): void {
+    this.xaiForm.set({ id: r.account.id + '@' + r.workerId, team: '', key: '', saving: false, error: '' });
+  }
+
+  xaiDraft(field: 'team' | 'key', value: string): void {
+    this.xaiForm.update((f) => (f ? { ...f, [field]: value } : f));
+  }
+
+  async saveXaiKey(r: FooterAccountRow): Promise<void> {
+    const f = this.xaiForm();
+    if (!f || f.saving) return;
+    this.xaiForm.set({ ...f, saving: true, error: '' });
+    try {
+      await this.api.putXaiManagementKey(r.workerId, r.account.id, f.team.trim(), f.key.trim());
+      this.xaiForm.set(null);
+    } catch (e) {
+      this.xaiForm.set({ ...f, saving: false, error: e instanceof Error ? e.message : 'Could not save the key' });
+    }
+  }
+
+  async removeXaiKey(r: FooterAccountRow): Promise<void> {
+    try {
+      await this.api.deleteXaiManagementKey(r.workerId, r.account.id);
+    } catch {
+      /* the account list stays as it was */
+    }
   }
 
   refreshUsage(r: FooterAccountRow): void {
