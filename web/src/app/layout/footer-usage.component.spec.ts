@@ -75,7 +75,7 @@ describe('footer usage', () => {
     // Most used agent first: Cursor, then Claude (Claude 2 is out at 100%, Claude at 42%);
     // the agents never used follow in the stable fallback order. Signed-out Codex has
     // its own alert.
-    expect(inline).toEqual(['cursor', 'claude2', 'claude', 'agent:agy', 'agent:grok', 'agent:copilot']);
+    expect(inline).toEqual(['cursor', 'claude2', 'claude', 'agent:agy', 'agent:grok', 'agent:copilot', 'agent:muse']);
     // Exhausted: the name is red and struck through, no "out"; screen readers get words (SYR-8EGC1).
     const c2 = trigger.querySelector('[data-usage-account="claude2"]')!;
     expect(c2.querySelector('[data-exhausted="true"]')!.className).toContain('line-through');
@@ -89,8 +89,8 @@ describe('footer usage', () => {
     expect(trigger.querySelector('[data-usage-agent="agy"]')!.textContent).toContain('Antigravity');
     const alert = el.querySelector('[data-testid="footer-auth-alert"]')!;
     expect(alert.getAttribute('aria-label')).toContain('Codex');
-    // Six entries: "+4" on a phone, "+2" from md, none from lg.
-    expect(Array.from(trigger.querySelectorAll('[data-testid="usage-more"]')).map((n) => n.textContent!.trim())).toEqual(['+4', '+2']);
+    // Seven entries: "+5" on a phone, "+3" from md, "+1" from lg.
+    expect(Array.from(trigger.querySelectorAll('[data-testid="usage-more"]')).map((n) => n.textContent!.trim())).toEqual(['+5', '+3', '+1']);
   });
 
   it('says why an agent has no number', () => {
@@ -111,10 +111,11 @@ describe('footer usage', () => {
       ['Grok', 'not signed in'],
       ['Copilot', 'not installed'],
       ['Cursor', 'not installed'],
+      ['Muse', 'not installed'],
     ]);
     // Nothing used yet: the stable fallback order, and the same input gives the same order.
     const fallback = footerEntries(rows, new Set()).map((x) => x.agent);
-    expect(fallback).toEqual(['agy', 'claude', 'grok', 'copilot', 'cursor']);
+    expect(fallback).toEqual(['agy', 'claude', 'grok', 'copilot', 'cursor', 'muse']);
     expect(footerEntries(rows, new Set()).map((x) => x.agent)).toEqual(fallback);
   });
 

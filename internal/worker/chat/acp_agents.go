@@ -138,10 +138,11 @@ var acpAdapters = map[string]*acpAdapter{
 	"agy":     agyAdapter,
 	"copilot": copilotAdapter,
 	"cursor":  cursorAdapter,
+	"muse":    museAdapter,
 }
 
 // ACPAgents lists the agent names the ACP engine serves.
-func ACPAgents() []string { return []string{"grok", "agy", "copilot", "cursor"} }
+func ACPAgents() []string { return []string{"grok", "agy", "copilot", "cursor", "muse"} }
 
 // grok: `grok agent stdio` (`grok agent --always-approve stdio` for always-approve).
 //
@@ -451,6 +452,82 @@ func parseCursorStatus(out string) (state, email, detail string) {
 		return protocol.AuthOK, email, ""
 	case st.IsAuthenticated != nil, st.Status == "unauthenticated":
 		return protocol.AuthLoggedOut, "", st.Message
+	}
+	return protocol.AuthUnknown, "", ""
+}
+
+// muse: `muse acp` (Muse Code 1.4.25; ACP v1; it also speaks its own MSP via `muse serve`,
+// which Syre does not use).
+//
+// muse's ACP modes (session/set_mode, also config option "mode"); the approval mode is a
+// per-session choice, `muse acp` has no approval flag:
+//
+//	denyUnmatched   risk 0  refuse any action no permission rule covers
+//	promptUnmatched risk 1  ask unless a permission rule covers the action
+//	onRequest       risk 2  ask only when the action requires it (muse's default)
+//	allowAll        risk 4  run every action without asking
+//
+// session/new lists no models member: the models are the "model" config option, switched
+// with session/set_config_option (there is no session/set_model), and the one reasoning
+// effort it offers is the "thought_level" option (see buildConfigCatalog).
+var museAdapter = &acpAdapter{
+	Agent: "muse", Label: "Muse", DefaultBinary: "muse",
+	Approvals: []acpApproval{
+		{Mode: mode("denyUnmatched", "Deny unmatched", "Refuse any action no permission rule covers.", 0, "eye"), ACPMode: "denyUnmatched"},
+		{Mode: mode("promptUnmatched", "Ask", "Ask for approval when no permission rule covers the action.", 1, "hand"), ACPMode: "promptUnmatched"},
+		{Mode: mode("onRequest", "On request", "Ask for approval only when the action requires it.", 2, "shield-check"), ACPMode: "onRequest"},
+		{Mode: mode("allowAll", "Allow all", "Run every action without asking for approval.", 4, "shield-alert"), ACPMode: "allowAll"},
+	},
+	DefaultApproval: "onRequest",
+	argv:            func(acpLaunch) []string { return []string{"acp"} },
+	relogin:         func(bin string, _ *acpInitResult) string { return bin + " login" },
+	ReloginNote:     "Muse signs in with a code approved in the browser; META_API_KEY overrides the login.",
+	ReloginEnvKeys:  []string{"MUSE_AUTH_PATH"},
+	usage:           museUsage,
+	statusCheck:     museStatus,
+	sessionPaths: func(home string, env map[string]string, id, _ string) []string {
+		root := filepath.Join(home, ".local", "share", "muse")
+		if x := env["XDG_DATA_HOME"]; x != "" {
+			root = filepath.Join(x, "muse")
+		}
+		// sessions/<yyyy>/<mm>/<dd>/<id> and the MSP view copy sessions/.msp-view-*/<id>.
+		var out []string
+		for _, pat := range []string{
+			filepath.Join(root, "sessions", "*", "*", "*", id),
+			filepath.Join(root, "sessions", ".msp-view-*", id),
+		} {
+			m, _ := filepath.Glob(pat)
+			out = append(out, m...)
+		}
+		return out
+	},
+}
+
+// museStatus reads the login from `muse usage --json` (no model turn). A signed-in account
+// with nothing observed yet prints {"allowance":null,"reason":"no_allowance",...}; a
+// signed-out one is taken from the reason or the message.
+func museStatus(ctx context.Context, acct Account) (state, email, detail string) {
+	out, code, err := RunQuick(ctx, cmpOrString(acct.Binary, "muse"), append(append([]string{}, acct.ArgsPrefix...), "usage", "--json"), acct.Env, 10*time.Second)
+	if err != nil {
+		return protocol.AuthUnknown, "", ""
+	}
+	return parseMuseStatus(out, code)
+}
+
+func parseMuseStatus(out string, code int) (state, email, detail string) {
+	var o struct {
+		Reason string `json:"reason"`
+		Hint   string `json:"hint"`
+	}
+	if i := strings.IndexByte(out, '{'); i >= 0 && unmarshal([]byte(out[i:]), &o) == nil {
+		switch o.Reason {
+		case "not_logged_in", "logged_out", "unauthenticated":
+			return protocol.AuthLoggedOut, "", o.Hint
+		}
+		return protocol.AuthOK, "", ""
+	}
+	if low := strings.ToLower(out); code != 0 && strings.Contains(low, "log in") {
+		return protocol.AuthLoggedOut, "", ""
 	}
 	return protocol.AuthUnknown, "", ""
 }
