@@ -1,0 +1,5 @@
+[2J[H[1;36mExample Agent Sign-In[0m
+
+Click ]8;;https://auth.example.test/oauth/authorize?response_type=code&client_id=osc8-client&code_challenge=long-pkce-challenge-value-exceeding-eighty-columns-easily-0123456789abcdef&state=osc8-state-token\here to sign in]8;;\
+
+Enter code: [1;32mOSC8-4242[0m

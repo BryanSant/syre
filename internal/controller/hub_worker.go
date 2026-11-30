@@ -353,6 +353,9 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 		delete(h.workers, wModel.ID)
 	}
 	h.mu.Unlock()
+	if current {
+		h.cleanupWorkerLogins(wModel.ID)
+	}
 	if dead.Load() && current {
 		h.logger.Warn("link to "+wModel.Name+" is dead: nothing received for "+lv.Config().DeadAfter.String()+"; marking it offline", "worker_id", wModel.ID)
 		h.markLinkDead(wModel.ID)
@@ -465,6 +468,8 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onAgentChatEvent(ctx, wc, env)
 	case protocol.MsgAgentCapabilities:
 		h.onAgentCapabilities(ctx, wc, env)
+	case protocol.MsgAgentLoginEvent:
+		h.onAgentLoginEvent(wc, env)
 	case protocol.MsgOperatorCommand:
 		h.onOperatorCommand(ctx, wc, env)
 	case protocol.MsgProcessExit:

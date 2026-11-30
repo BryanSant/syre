@@ -231,6 +231,17 @@ func (c *Capabilities) Forget(id string) {
 	delete(c.backoff, id)
 }
 
+// ProbeAccount forgets the cached result (and keychain back-off) for accountID, runs a
+// fresh login/capabilities probe immediately, caches the result, and returns it.
+func (c *Capabilities) ProbeAccount(ctx context.Context, accountID string) (protocol.AgentAccount, bool) {
+	e, ok := c.opts.Accounts.Entry(accountID)
+	if !ok {
+		return protocol.AgentAccount{}, false
+	}
+	c.Forget(accountID)
+	return c.account(ctx, e, true), true
+}
+
 // NoteRateLimit records subscription window state seen in a chat for an account and
 // reports whether the account's reported usage changed (the caller then pushes a report).
 func (c *Capabilities) NoteRateLimit(accountID string, rl protocol.AgentRateLimit) bool {

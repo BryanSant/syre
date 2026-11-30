@@ -142,8 +142,10 @@ type Hub struct {
 	ptySubs         map[string]map[*browserClient]bool // taskID -> client -> needsSnapshot
 	waiters         map[string][]chan store.Task
 	rpcWaiters      map[string]chan protocol.Envelope
-	chatSessions    map[string]*chatSession // per-session turn serialization
-	agentChats      map[string]*agentChatRT // agent chat runtime state (seq, MCP token, ask_user)
+	chatSessions    map[string]*chatSession  // per-session turn serialization
+	agentChats      map[string]*agentChatRT  // agent chat runtime state (seq, MCP token, ask_user)
+	loginSessions   map[string]*loginSession // active agent login sessions (loginID -> owner)
+	loginPtys       map[string]*loginSession // handover login PTYs (ptyID -> owner)
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,
 	// resume) until the worker reports the resulting status; keyed by task id or "chat:"+id.
 	pendingCauses map[string]pendingCause

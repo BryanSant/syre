@@ -1,0 +1,74 @@
+{
+  "id": "example-device-paste",
+  "agent": "claude",
+  "launch": "login",
+  "version_range": ">=1.0.0 <3.0.0",
+  "screen_pattern": "Example Agent Sign-In",
+  "initial_state": "welcome",
+  "extractors": {
+    "url": "https://auth\\.example\\.test/oauth/authorize\\?[^\\s]+",
+    "user_code": "Enter code:\\s+([A-Z0-9]{4}-[A-Z0-9]{4})",
+    "needs_code": "Paste the authorization code below"
+  },
+  "states": {
+    "welcome": {
+      "timeout_ms": 2000,
+      "transitions": [
+        {
+          "match": "Accept terms\\? \\(y/n\\)",
+          "send": ["y", "Enter"],
+          "next": "welcome"
+        },
+        {
+          "match": "Press Enter to continue",
+          "send": ["Enter"],
+          "next": "auth_prompt"
+        }
+      ]
+    },
+    "auth_prompt": {
+      "timeout_ms": 2000,
+      "transitions": [
+        {
+          "match": "Paste the authorization code below",
+          "emit": ["url", "code", "needs_code"],
+          "next": "wait_code"
+        },
+        {
+          "match": "Enter code:",
+          "emit": ["url", "code"],
+          "next": "wait_paste_prompt"
+        }
+      ]
+    },
+    "wait_paste_prompt": {
+      "timeout_ms": 2000,
+      "transitions": [
+        {
+          "match": "Paste the authorization code below",
+          "emit": ["needs_code"],
+          "next": "wait_code"
+        },
+        {
+          "match": "Successfully logged in",
+          "done": true
+        }
+      ]
+    },
+    "wait_code": {
+      "wait_for_code": true,
+      "timeout_ms": 2000,
+      "send": ["{user_code}", "Enter"],
+      "next": "wait_done"
+    },
+    "wait_done": {
+      "timeout_ms": 2000,
+      "transitions": [
+        {
+          "match": "Successfully logged in",
+          "done": true
+        }
+      ]
+    }
+  }
+}

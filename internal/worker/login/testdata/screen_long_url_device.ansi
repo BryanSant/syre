@@ -1,0 +1,9 @@
+[2J[H[1;36mExample Agent Sign-In[0m
+
+Open the following URL in your browser to sign in:
+https://auth.example.test/oauth/authorize?response_type=code&client_id=syre-test-client-id-0123456789&redirect_uri=https%3A%2F%2Fauth.example.test%2Fcallback&scope=openid+profile+offline_access&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=secret-state-token-9876543210
+
+Enter code: [1;32mWXYZ-9876[0m
+
+Paste the authorization code below:
+> 

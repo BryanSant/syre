@@ -1,0 +1,68 @@
+package protocol
+
+import "time"
+
+// Agent sign-in: the worker drives an agent CLI's interactive login in a PTY,
+// extracts the sign-in URL and device/user code, accepts a pasted authorization
+// code when needed, and hands over the live PTY if a screen is not recognized.
+// Sign-in URLs and codes are transient: they are delivered only to the
+// requesting browser session and never spooled, logged or stored.
+const (
+	// MsgAgentLoginStart (browser -> hub -> worker) starts a sign-in flow for an account.
+	// A new start for the same account supersedes any pending login.
+	MsgAgentLoginStart = "agent.login.start"
+	// MsgAgentLoginCode (browser -> hub -> worker) submits a pasted authorization code.
+	MsgAgentLoginCode = "agent.login.code"
+	// MsgAgentLoginCancel (browser -> hub -> worker) cancels a pending sign-in and kills its PTY.
+	MsgAgentLoginCancel = "agent.login.cancel"
+	// MsgAgentLoginEvent (worker -> hub -> requesting browser) streams sign-in progress.
+	MsgAgentLoginEvent = "agent.login.event"
+)
+
+// AgentLoginEvent.Kind values.
+const (
+	LoginEventURL       = "url"
+	LoginEventUserCode  = "user_code"
+	LoginEventNeedsCode = "needs_code"
+	LoginEventDone      = "done"
+	LoginEventError     = "error"
+	LoginEventHandover  = "handover"
+)
+
+// AgentLoginStart requests a worker to run the sign-in flow for AccountID.
+type AgentLoginStart struct {
+	LoginID   string `json:"login_id,omitempty"`
+	WorkerID  string `json:"worker_id,omitempty"`
+	AccountID string `json:"account_id"`
+}
+
+// AgentLoginCode delivers a user-pasted authorization code to an active sign-in flow.
+type AgentLoginCode struct {
+	LoginID   string `json:"login_id,omitempty"`
+	WorkerID  string `json:"worker_id,omitempty"`
+	AccountID string `json:"account_id,omitempty"`
+	Code      string `json:"code"`
+}
+
+// AgentLoginCancel cancels an active sign-in flow and kills its PTY.
+type AgentLoginCancel struct {
+	LoginID   string `json:"login_id,omitempty"`
+	WorkerID  string `json:"worker_id,omitempty"`
+	AccountID string `json:"account_id,omitempty"`
+}
+
+// AgentLoginEvent is one event streamed from the worker's sign-in engine to the
+// requesting session. URL and UserCode are sensitive and must never be logged,
+// spooled, persisted or broadcast.
+type AgentLoginEvent struct {
+	LoginID   string    `json:"login_id"`
+	WorkerID  string    `json:"worker_id,omitempty"`
+	AccountID string    `json:"account_id"`
+	Kind      string    `json:"kind"`
+	URL       string    `json:"url,omitempty"`
+	UserCode  string    `json:"user_code,omitempty"`
+	NeedsCode bool      `json:"needs_code,omitempty"`
+	PtyID     string    `json:"pty_id,omitempty"`
+	Message   string    `json:"message,omitempty"`
+	At        time.Time `json:"at"`
+}
