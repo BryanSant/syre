@@ -68,9 +68,17 @@ func TestGrokEventsFromUpdates(t *testing.T) {
 		if ev.AgentSessionID != "s1" || ev.At.Year() < 2026 {
 			t.Fatalf("event without session or time: %+v", ev)
 		}
-		if ev.Kind == protocol.EventToolCall && ev.ToolCall.Status == "completed" && ev.ToolCall.Kind == "execute" &&
-			!strings.Contains(ev.ToolCall.Output, "Claude Code") {
-			t.Fatalf("command output: %q", ev.ToolCall.Output)
+		if ev.Kind == protocol.EventToolCall && ev.ToolCall.Status == "completed" && ev.ToolCall.Kind == "search" &&
+			ev.ToolCall.Name != "WebSearch" {
+			t.Fatalf("search tool name = %q, want WebSearch", ev.ToolCall.Name)
+		}
+		if ev.Kind == protocol.EventToolCall && ev.ToolCall.Status == "completed" && ev.ToolCall.Kind == "execute" {
+			if ev.ToolCall.Name != "Bash" {
+				t.Fatalf("execute tool name = %q, want Bash", ev.ToolCall.Name)
+			}
+			if !strings.Contains(ev.ToolCall.Output, "Claude Code") {
+				t.Fatalf("command output: %q", ev.ToolCall.Output)
+			}
 		}
 		if ev.Kind == protocol.EventUsage && (ev.Usage.CacheReadTokens != 49024 || ev.Usage.InputTokens != 77199-49024) {
 			t.Fatalf("usage: %+v", ev.Usage)
