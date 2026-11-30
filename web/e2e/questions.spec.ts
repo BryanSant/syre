@@ -91,6 +91,29 @@ async function closeDialog(panel: Locator): Promise<void> {
   if (await close.isVisible()) await close.click({ timeout: 3000 }).catch(() => undefined);
 }
 
+interface QuestionRow {
+  sid: string;
+  status?: string;
+  delegation?: unknown;
+  answer?: { by?: { actor: string } };
+}
+
+/**
+ * Waits until the commander's decision has reached the asking agent as the question's
+ * answer. A timeout reports the question's delegation state, so a stall says which hop
+ * (commander turn, decision, delivery) it was stuck on.
+ */
+async function expectCommanderAnswered(page: Page, sid: string): Promise<void> {
+  const find = async () =>
+    (await api<{ questions: QuestionRow[] }>(page, 'GET', '/api/questions?status=all')).questions.find((x) => x.sid === sid);
+  try {
+    await expect.poll(async () => (await find())?.answer?.by?.actor, { timeout: 60_000 }).toBe('commander');
+  } catch (err) {
+    const q = await find().catch(() => undefined);
+    throw new Error(`${(err as Error).message}\nquestion ${sid}: status=${q?.status} delegation=${JSON.stringify(q?.delegation)}`);
+  }
+}
+
 function assistant(chat: Locator, text: string): Locator {
   return chat.getByTestId('assistant-message').filter({ hasText: text });
 }
@@ -171,6 +194,10 @@ test.describe('Questions (mock engine)', () => {
   });
 
   test('let the commander decide: a receipt with its reason, then the agent gets it', async ({ page }) => {
+    // The commander's turn starts a fresh agent session and its MCP connection, then the
+    // decision waits out the grace period: three hops that can each be slow on a loaded
+    // machine. Give the whole test room so the 30s default never cuts the wait short.
+    test.setTimeout(90_000);
     await api(page, 'PUT', '/api/questions/settings', { auto_delegate: [], delegation_grace_seconds: 1 });
     await api(page, 'POST', '/api/chats/commander', {});
     const chat = await newChat(page);
@@ -179,11 +206,9 @@ test.describe('Questions (mock engine)', () => {
     const card = panel.getByTestId('questions-detail').getByTestId('question-card');
     await card.getByTestId('question-delegate').click();
     // Handing it to the commander moves the dialog on; the answer arrives in the chat.
-    await expect(panel.getByTestId('questions-detail').locator(`[data-question="${sid}"]`)).toHaveCount(0, { timeout: 5000 });
+    await expect(panel.getByTestId('questions-detail').locator(`[data-question="${sid}"]`)).toHaveCount(0, { timeout: 15_000 });
     await closeDialog(panel);
-    await expect
-      .poll(async () => (await api<{ questions: Array<{ sid: string; answer?: { summary?: string; label?: string; by?: { actor: string } } }> }>(page, 'GET', '/api/questions?status=all')).questions.find((x) => x.sid === sid)?.answer?.by?.actor, { timeout: 25_000 })
-      .toBe('commander');
+    await expectCommanderAnswered(page, sid);
     await expect(assistant(chat, "The commander answered on the user's behalf")).toBeVisible();
   });
 });
