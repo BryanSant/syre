@@ -76,6 +76,7 @@ export class TooltipDirective implements OnDestroy {
       this.doc.body.appendChild(this.tip);
     }
     this.tip.textContent = text;
+    this.tip.classList.toggle('sy-tooltip-multiline', text.includes('\n'));
     const label = (el.getAttribute('aria-label') ?? '').trim();
     if (label && label.toLowerCase() === text.toLowerCase()) {
       this.unlinkDescribedBy();

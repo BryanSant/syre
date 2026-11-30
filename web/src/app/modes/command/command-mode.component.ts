@@ -27,6 +27,7 @@ import { FleetStripComponent } from './fleet-strip.component';
 import { LiveWorkComponent } from './live-work.component';
 import { NeedsYouRailComponent } from './needs-you-rail.component';
 import { SessionTabComponent } from './session-tab.component';
+import { disambiguateTabLabels, sessionTabLabel, sessionTabTooltip } from './command-tab-labels';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 export const COMMANDER = 'commander';
@@ -95,13 +96,15 @@ function loginPtyIdFromTab(id: string): string {
                   [attr.aria-controls]="'sy-cpanel-' + t.id"
                   [tabindex]="activeId() === t.id ? 0 : -1"
                   [class.sy-command-tab-closable]="t.id !== commander"
+                  [syTooltip]="t.tooltip"
+                  syTooltipPlacement="bottom"
                   (click)="select(t.id)"
                 >
                   <app-icon [name]="t.icon" [size]="13" />
                   @if (t.file; as f) {
                     <sy-path class="inline max-w-[220px] font-mono-ide" [path]="f.path" [roots]="rootsOf(f)" [chars]="30" />
                   } @else {
-                    <span class="max-w-[200px] truncate">{{ t.label }}</span>
+                    <span class="max-w-[320px] truncate">{{ t.label }}</span>
                   }
                   @if (t.attention) {
                     <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
@@ -318,9 +321,16 @@ export class CommandModeComponent {
 
   readonly tabs = computed(() => {
     const byId = this.work.byId();
-    const out: Array<{ id: string; sid: string; label: string; icon: string; attention: boolean; file?: FileViewRequest; loginPtyId?: string }> = [
-      { id: COMMANDER, sid: '', label: 'Commander', icon: 'commander', attention: false },
-    ];
+    const out: Array<{
+      id: string;
+      sid: string;
+      label: string;
+      tooltip?: string;
+      icon: string;
+      attention: boolean;
+      file?: FileViewRequest;
+      loginPtyId?: string;
+    }> = [{ id: COMMANDER, sid: '', label: 'Commander', icon: 'commander', attention: false }];
     for (const t of this.tabStore.tabs()) {
       if (t.kind === 'file') {
         const name = pathParts(t.req.path, null).name;
@@ -333,7 +343,8 @@ export class CommandModeComponent {
       out.push({
         id,
         sid: it.sid,
-        label: `${it.sessionKind === 'terminal' ? it.machine || 'terminal' : it.agent} · ${it.title}`,
+        label: sessionTabLabel(it),
+        tooltip: sessionTabTooltip(it),
         icon: it.sessionKind === 'terminal' ? 'shell' : it.agent,
         attention: it.control === 'ASKING',
       });
@@ -348,7 +359,7 @@ export class CommandModeComponent {
         loginPtyId: h.ptyId,
       });
     }
-    return out;
+    return disambiguateTabLabels(out);
   });
 
   constructor() {
