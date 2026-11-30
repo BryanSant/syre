@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
 )
@@ -42,6 +43,11 @@ type grokTask struct {
 	grokHome    string
 	lastMessage string // last complete assistant message segment
 	pending     strings.Builder
+	// grok 2.0 (grok_host.go): usage.json's last change, turns and per-model totals seen.
+	host     bool
+	usageMod time.Time
+	turns    int
+	usage    map[string][4]int64
 }
 
 func (d *GrokDriver) Name() string { return "grok" }
@@ -176,12 +182,22 @@ func (d *GrokDriver) WatchTelemetry(ctx context.Context, opts WatchOptions, emit
 		}
 		if logPath == "" {
 			if logPath = findSessionLog(t.grokHome, t.sessionID); logPath == "" {
+				if logPath = findHostTranscript(t.grokHome, t.sessionID); logPath != "" {
+					t.host = true // grok 2.0
+				}
+			}
+			if logPath == "" {
 				if t.interactive && !trustPrompted && grokTrustPromptShown(opts.RingSnapshot) {
 					trustPrompted = true
 					emit(TelemetryEvent{Kind: "waiting_input", Message: grokTrustPrompt + " (answer y to proceed)"})
 				}
 				return
 			}
+		}
+		if t.host {
+			offset = tailJSONL(logPath, offset, func(line []byte) { d.parseHostLine(t, line, emit) })
+			d.pollHostUsage(t, emit)
+			return
 		}
 		offset = d.pollUpdates(t, logPath, offset, emit)
 	}

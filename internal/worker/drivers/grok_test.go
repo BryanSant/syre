@@ -283,3 +283,38 @@ func TestGrokTrustPromptFromRing(t *testing.T) {
 		t.Fatalf("oneshot task must not scan the ring: %+v", events)
 	}
 }
+
+// grok 2.0 writes no updates.jsonl: the task's session is read from its agent transcript
+// (tool calls, the reply) and usage.json (the turn's tokens). Fixtures are a real grok
+// 2.0.5 --single run.
+func TestGrokHostTelemetry(t *testing.T) {
+	grokHome := t.TempDir()
+	d := &GrokDriver{}
+	d.BuildCommand(LaunchOptions{TaskID: "h", Prompt: "x", Mode: protocol.TaskModeOneshot, Env: []string{"GROK_HOME=" + grokHome}})
+	sid := d.sessionFor("h")
+	tdir := filepath.Join(grokHome, "agent-host", "projects", "private-var-tmp-scratch", "agent-transcripts", sid)
+	sdir := filepath.Join(grokHome, "agent-host", "sessions", sid)
+	for _, dir := range []string{tdir, sdir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(tdir, sid+".jsonl"), readGrokFixture(t, "host.transcript.jsonl"), 0o600)
+	os.WriteFile(filepath.Join(sdir, "usage.json"), readGrokFixture(t, "host.usage.json"), 0o600)
+	events := runGrokWatch(t, d, "h")
+	if want := []string{"tool_call", "usage", "milestone"}; !slices.Equal(kinds(events), want) {
+		t.Fatalf("event kinds = %v, want %v: %+v", kinds(events), want, events)
+	}
+	if events[0].Message != "Run: cat a.txt" {
+		t.Fatalf("tool event: %+v", events[0])
+	}
+	if u := events[1]; u.Meta["model"] != "grok-4.6" || u.Meta["input_tokens"] != int64(34658) || u.Meta["output_tokens"] != int64(82) {
+		t.Fatalf("usage: %+v", u)
+	}
+	if events[2].Message != "Turn completed" {
+		t.Fatalf("milestone: %+v", events[2])
+	}
+	if got := d.ExtractSummary(context.Background(), SummaryOptions{TaskID: "h"}); got != "alpha" {
+		t.Fatalf("summary = %q, want alpha", got)
+	}
+}

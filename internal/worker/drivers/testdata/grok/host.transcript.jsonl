@@ -1,0 +1,3 @@
+{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Monday, Nov 30, 2026, 2:37 PM (UTC-7)</timestamp>\n<user_query>\nRun the shell command: cat a.txt  then reply with the output.\n</user_query>"}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"I'll run `cat a.txt` and share the output."},{"type":"tool_use","id":"call-eba5a983-237e-4140-b3fc-189902bf966d-0\nfc_2c724ab0-5b0d-4bbb-a3b7-b00bd709ff35_0","name":"Shell","input":{"command":"cat a.txt","description":"Print contents of a.txt"}}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"alpha"}]}}
