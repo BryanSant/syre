@@ -182,6 +182,9 @@ func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 		j.outputFile = e.OutputFile
 		j.job.HasOutput = true
 	}
+	if e.PID > 0 {
+		j.job.PID = e.PID // the process tree's shell with this pid is this job's (MergeJobs)
+	}
 	switch e.Status {
 	case protocol.JobDone, protocol.JobFailed, protocol.JobKilled:
 		j.finish(e.Status, e.ExitCode, ev.At)

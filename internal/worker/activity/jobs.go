@@ -89,10 +89,20 @@ func capJobs(jobs []protocol.BackgroundJob) []protocol.BackgroundJob {
 	return jobs
 }
 
-// matchShell finds the unused shell running j's command: the same command line, or the
-// process's capped command a prefix of it. When several match, the oldest that started
-// no earlier than the job (less a second of clock skew) wins.
+// matchShell finds the unused shell running j: the process the agent named (j.PID), else
+// the one running j's command (the same command line, or the process's capped command a
+// prefix of it). When several match, the oldest that started no earlier than the job
+// (less a second of clock skew) wins.
 func matchShell(j protocol.BackgroundJob, shells []protocol.ShellInfo, used []bool) int {
+	if j.PID > 0 {
+		// The agent named the shell's process (cursor runs commands through a shell
+		// whose command line is its own wrapper, not the command).
+		for i, sh := range shells {
+			if !used[i] && sh.PID == j.PID {
+				return i
+			}
+		}
+	}
 	want := normCommand(j.Command)
 	if want == "" {
 		return -1

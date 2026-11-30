@@ -106,3 +106,16 @@ func TestChatJobsMergeWithShells(t *testing.T) {
 type stopTimer struct{}
 
 func (stopTimer) Stop() bool { return true }
+
+// A shell the agent named by pid (cursor) is matched whatever its command line: cursor
+// runs commands through a shell whose own command line is a read loop.
+func TestMergeJobsByPID(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 16, 0, 0, 0, time.UTC)
+	got := MergeJobs(
+		[]protocol.BackgroundJob{{ID: "tc", Kind: protocol.JobShell, Command: "sleep 5; exit 2", State: protocol.JobRunning, StartedAt: t0, PID: 4242}},
+		[]protocol.ShellInfo{{PID: 4242, Command: "zsh -c IFS= builtin read -r line <&5", StartedAt: t0, Busy: true}},
+		nil)
+	if len(got) != 1 || got[0].ID != "tc" || got[0].Source != protocol.JobSourceBoth || got[0].Command != "sleep 5; exit 2" {
+		t.Fatalf("jobs: %+v", got)
+	}
+}

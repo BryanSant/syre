@@ -292,6 +292,9 @@ type AgentJob struct {
 	ExitCode *int   `json:"exit_code,omitempty"`
 	// OutputFile is where a background shell's output goes (on the agent's machine).
 	OutputFile string `json:"output_file,omitempty"`
+	// PID is the shell's process when the agent says (cursor): the process tree's shell
+	// with that pid is this job's, whatever its command line looks like.
+	PID int `json:"pid,omitzero"`
 }
 
 // AgentPlanItem is one entry of the agent's plan / todo list.

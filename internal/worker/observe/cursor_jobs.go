@@ -118,6 +118,7 @@ type cursorResultOptions struct {
 				Success struct {
 					Command string         `json:"command"`
 					ShellID jsontext.Value `json:"shellId"`
+					PID     int            `json:"pid"`
 					AgentID string         `json:"agentId"`
 				} `json:"success"`
 				IsBackground    bool   `json:"isBackground"`
@@ -173,7 +174,7 @@ func cursorResultJob(p cursorPart, call cursorToolUse, opts jsontext.Value, text
 		cmd := cmpOr(a.Command, out.Success.Command)
 		return &protocol.AgentJob{ToolCallID: id, TaskID: shellID, Kind: protocol.JobShell,
 			Title: oneLineCut(a.Description, 160), Command: redactCut(cmd, claudeJobCommandMax),
-			Background: true, Status: protocol.JobRunning, OutputFile: file}
+			Background: true, Status: protocol.JobRunning, OutputFile: file, PID: out.Success.PID}
 	case strings.EqualFold(name, "task"):
 		if p.IsError || o.Cursor.Result.IsError {
 			if a.background() {
