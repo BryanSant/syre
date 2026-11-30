@@ -218,6 +218,30 @@ describe('work items (work-logic)', () => {
     expect(by['o'].observedClient).toBe('VS Code');
     expect(by['r'].observedClient).toBeUndefined(); // only observed sessions carry it
   });
+
+  it('orders task title and GOAL as title -> prompt -> ticket -> project name, never agent name', () => {
+    const items = buildWorkItems(
+      inputs({
+        tasks: [
+          task('obs-titled', 'running', { origin: 'external', agent: 'claude', prompt: '', title: 'Run the demo unit tests' }),
+          task('obs-prompt', 'running', { origin: 'external', agent: 'copilot', prompt: 'Fix the flaky test\nmore details', title: '' }),
+          task('obs-ticket', 'running', { origin: 'external', agent: 'cursor', prompt: '', title: '', ticket_title: 'Add dark mode' }),
+          task('obs-bare', 'running', { origin: 'external', agent: 'claude', prompt: '', title: '', workdir: '/src/syre' }),
+          task('obs-done', 'completed', { origin: 'external', agent: 'claude', prompt: '', title: 'Fix login', summary: '' }),
+          task('obs-done-sum', 'completed', { origin: 'external', agent: 'claude', prompt: '', title: 'Fix login', summary: 'All 42 tests pass' }),
+        ],
+      }),
+    );
+    const by = Object.fromEntries(items.map((i) => [i.id, i]));
+    expect(by['obs-titled']).toMatchObject({ title: 'Run the demo unit tests', goal: 'Run the demo unit tests' });
+    expect(by['obs-prompt']).toMatchObject({ title: 'Fix the flaky test', goal: 'Fix the flaky test' });
+    expect(by['obs-ticket']).toMatchObject({ title: 'Add dark mode', goal: 'Add dark mode' });
+    expect(by['obs-bare']).toMatchObject({ title: 'syre', goal: 'syre' });
+    expect(by['obs-bare'].title).not.toContain('claude');
+    expect(by['obs-bare'].goal).not.toContain('claude');
+    expect(by['obs-done']).toMatchObject({ title: 'Fix login', goal: 'Fix login', now: 'Finished' });
+    expect(by['obs-done-sum']).toMatchObject({ title: 'Fix login', goal: 'Fix login', now: 'All 42 tests pass' });
+  });
 });
 
 describe('needs-you queue', () => {

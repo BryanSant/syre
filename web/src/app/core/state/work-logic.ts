@@ -249,13 +249,21 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else if (t.origin === 'commander' || t.parent_chat_id) control = 'ORCH';
     else control = 'AUTO';
     const proj = taskProject(t, inp.projects, inp.repos);
-    const goal = firstLine(t.prompt) || (isShell(t) ? 'Terminal' : `${t.agent} session`);
+    const shell = isShell(t);
+    const title =
+      firstLine(t.title, 60) ||
+      firstLine(t.prompt, 60) ||
+      firstLine(t.ticket_title, 60) ||
+      (shell ? `${w?.name ?? 'shell'} terminal` : proj.name);
+    const goal =
+      firstLine(t.prompt) ||
+      (shell ? 'Terminal' : firstLine(t.title) || firstLine(t.ticket_title) || proj.name);
     out.push({
       id: t.id,
       sid: t.sid,
       kind: 'task',
-      sessionKind: isShell(t) ? 'terminal' : 'agent',
-      title: firstLine(t.title, 60) || firstLine(t.prompt, 60) || (isShell(t) ? `${w?.name ?? 'shell'} terminal` : `${t.agent} · ${proj.name}`),
+      sessionKind: shell ? 'terminal' : 'agent',
+      title,
       agent: t.agent,
       workerId: t.worker_id,
       machine: w?.name ?? '',

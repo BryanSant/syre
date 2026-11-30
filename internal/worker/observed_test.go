@@ -90,7 +90,7 @@ func TestObservedClaudeLiveStatus(t *testing.T) {
 	p := got[0]
 	if p.ExternalID != "s1" || p.Agent != "claude" || p.Account != "claude2" || p.Source != "transcript" ||
 		p.Status != "needs_you" || p.Waiting != "approve Bash" || p.Cwd != "/work/demo" ||
-		p.Model != "claude-fable-5-2" || p.Summary != "Run the demo unit tests" {
+		p.Model != "claude-fable-5-2" || p.Title != "Run the demo unit tests" || p.Summary != "" {
 		t.Fatalf("payload = %+v", p)
 	}
 
@@ -303,8 +303,49 @@ func TestObservedSessionStaysEndedAfterLateRecords(t *testing.T) {
 	}
 	// Resumed with a new prompt: shown again.
 	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{ev(protocol.EventUserMessage, "", "again"), ev(protocol.EventStatus, protocol.ChatStatusWorking, "")}})
-	if len(got) != 3 || got[2].Status != protocol.ChatStatusWorking || got[2].Summary != "again" {
+	if len(got) != 3 || got[2].Status != protocol.ChatStatusWorking || got[2].Title != "again" || got[2].Summary != "" {
 		t.Fatalf("resumed: %+v", got)
+	}
+}
+
+func TestObservedSessionTitleAndRetitle(t *testing.T) {
+	var got []protocol.ExternalSessionPayload
+	disc := NewSessionDiscovery(t.TempDir(), nil, func(p protocol.ExternalSessionPayload) { got = append(got, p) })
+	o := newObservedSessions(observedConfig{}, disc.emitIfChanged)
+	s := observe.Session{Agent: "claude", ID: "s-title", Cwd: "/w", Alive: true, ModTime: time.Now()}
+	ev := func(kind, status, text string) protocol.AgentChatEvent {
+		return protocol.AgentChatEvent{Kind: kind, Status: status, Text: text, At: time.Now()}
+	}
+
+	// First prompt sets Title (not Summary); a second prompt does not overwrite it.
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventUserMessage, "", "First prompt\nsecond line"),
+		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
+	}})
+	if len(got) != 1 || got[0].Title != "First prompt" || got[0].Summary != "" {
+		t.Fatalf("first prompt: %+v", got)
+	}
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventUserMessage, "", "Follow-up prompt"),
+	}})
+	if len(got) != 1 || got[0].Title != "First prompt" {
+		t.Fatalf("follow-up prompt overwrote title: %+v", got)
+	}
+
+	// Agent ai-title replaces the prompt title and emits even with no status change.
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventTitle, "", "Fix login redirect"),
+	}})
+	if len(got) != 2 || got[1].Title != "Fix login redirect" || got[1].Summary != "" {
+		t.Fatalf("ai-title: %+v", got)
+	}
+
+	// A live retitle from the agent updates Title again.
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventTitle, "", "Fix OAuth redirect"),
+	}})
+	if len(got) != 3 || got[2].Title != "Fix OAuth redirect" || got[2].Summary != "" {
+		t.Fatalf("retitle: %+v", got)
 	}
 }
 

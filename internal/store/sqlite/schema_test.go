@@ -221,3 +221,36 @@ func TestUpsertExternalTaskFillsWorkdirLater(t *testing.T) {
 		t.Fatalf("workdir = %q after a later report; want it kept as /work", got.Workdir)
 	}
 }
+
+func TestUpsertExternalTaskTitleAndRetitle(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	wid := ids.UUID()
+	if err := st.UpsertWorker(ctx, store.Worker{ID: wid, Name: "w", HostGroup: "w", OS: "linux", Arch: "amd64", Status: "online"}); err != nil {
+		t.Fatal(err)
+	}
+	ext := store.Task{WorkerID: wid, ExternalID: "claude:t1", Agent: "claude", Status: "running", Title: "Initial title"}
+	id, _, err := st.UpsertExternalTask(ctx, ext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetTask(ctx, id); got.Title != "Initial title" || got.Summary != "" {
+		t.Fatalf("initial = title %q summary %q", got.Title, got.Summary)
+	}
+	// A later report with no title preserves the existing title.
+	ext.Title = ""
+	if _, _, err := st.UpsertExternalTask(ctx, ext); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetTask(ctx, id); got.Title != "Initial title" {
+		t.Fatalf("empty update clobbered title: %q", got.Title)
+	}
+	// A retitle updates the stored title.
+	ext.Title = "Updated title"
+	if _, _, err := st.UpsertExternalTask(ctx, ext); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetTask(ctx, id); got.Title != "Updated title" {
+		t.Fatalf("retitle = %q, want Updated title", got.Title)
+	}
+}

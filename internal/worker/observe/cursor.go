@@ -388,11 +388,6 @@ func (c *CursorSource) Read(ctx context.Context, s Session, offset int64) ([]pro
 	if err != nil {
 		return nil, offset, err
 	}
-	if conv.total <= int(offset) {
-		// Nothing new, or cursor-agent rewrote the history shorter (a summary): keep
-		// going from its end.
-		return nil, int64(conv.total), nil
-	}
 	title := ""
 	c.mu.Lock()
 	if conv.title != "" && conv.title != "New Agent" && c.titles[s.Key()] != conv.title {
@@ -402,6 +397,14 @@ func (c *CursorSource) Read(ctx context.Context, s Session, offset int64) ([]pro
 		title, c.titles[s.Key()] = conv.title, conv.title
 	}
 	c.mu.Unlock()
+	if conv.total <= int(offset) {
+		// Nothing new, or cursor-agent rewrote the history shorter (a summary): keep
+		// going from its end, still reporting a retitle if the name changed.
+		if title != "" {
+			return []protocol.AgentChatEvent{{Kind: protocol.EventTitle, Text: chat.Truncate(title, 200), At: s.ModTime, AgentSessionID: s.ID}}, int64(conv.total), nil
+		}
+		return nil, int64(conv.total), nil
+	}
 	evs := CursorEvents(s.ID, title, conv.messages, s.ModTime)
 	return evs, offset + int64(len(conv.ids)), nil
 }
