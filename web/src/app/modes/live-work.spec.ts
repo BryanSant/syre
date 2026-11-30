@@ -5,7 +5,7 @@ import { HeatHistory, SessionActivity } from '../core/models/activity.models';
 import { ChatSession, PolicyDirective, Project, Task, Worker } from '../core/models/syre.models';
 import { groupWork } from '../core/state/activity-logic';
 import { WorkItem, buildWorkItems } from '../core/state/work-logic';
-import { ActivitySpinnerComponent } from '../shared/activity-spinner.component';
+import { ActivitySpinnerComponent, HeatAvatarComponent } from '../shared/activity-spinner.component';
 import {
   activityPhrase,
   describeDetail,
@@ -545,5 +545,23 @@ describe('live-work row marks (SYR-YCT3G)', () => {
     expect(avatar().querySelector('.sy-sp-os')).not.toBeNull();
     expect(avatar().textContent?.trim()).toBe('');
     expect((avatar() as HTMLElement).style.background).not.toBe('');
+  });
+});
+
+describe('Fleet machine avatar OS mark', () => {
+  it('shows the OS mark instead of the initials when asked, falling back to initials for an unknown OS', () => {
+    const fixture = TestBed.createComponent(HeatAvatarComponent);
+    fixture.componentRef.setInput('machine', { name: 'BocaMacMini', heat: 0.4, os: 'darwin' });
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent?.trim()).toMatch(/^[a-z]{2}$/i);
+    fixture.componentRef.setInput('osMark', true);
+    fixture.detectChanges();
+    expect(el.querySelector('.sy-ha-os')).not.toBeNull();
+    expect(el.textContent?.trim()).toBe('');
+    fixture.componentRef.setInput('machine', { name: 'BocaMacMini', heat: 0.4, os: 'plan9' });
+    fixture.detectChanges();
+    expect(el.querySelector('.sy-ha-os')).toBeNull();
+    expect(el.textContent?.trim()).toMatch(/^[a-z]{2}$/i);
   });
 });

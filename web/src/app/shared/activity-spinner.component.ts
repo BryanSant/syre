@@ -451,6 +451,7 @@ export class ActivitySpinnerComponent {
 /**
  * The machine's heat avatar on its own (Fleet rows, the footer machine list): the same
  * drifting fill without an activity ring. Rounded square at Fleet size, a dot in the footer.
+ * With `osMark` the centre shows the machine's OS mark instead of its initials (Fleet).
  */
 @Component({
   selector: 'sy-heat-avatar',
@@ -468,8 +469,8 @@ export class ActivitySpinnerComponent {
     '[style.font-size.px]': 'size() * 0.3',
     '[class.sy-ha-drift]': 'heat() != null',
   },
-  imports: [TooltipDirective],
-  template: `<span class="sy-ha-wrap" [syTooltip]="title()">@if (showInitials()) {<span aria-hidden="true">{{ initials() }}</span>}</span>`,
+  imports: [IconComponent, TooltipDirective],
+  template: `<span class="sy-ha-wrap" [syTooltip]="title()">@if (osIcon(); as icon) {<app-icon class="sy-ha-os" aria-hidden="true" [name]="icon" [size]="osSize()" />} @else if (showInitials()) {<span aria-hidden="true">{{ initials() }}</span>}</span>`,
   styles: `
     :host {
       display: inline-flex;
@@ -481,6 +482,10 @@ export class ActivitySpinnerComponent {
       color: #fff;
       text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
       vertical-align: middle;
+    }
+    .sy-ha-os {
+      display: inline-flex;
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
     }
     .sy-ha-wrap {
       display: flex;
@@ -532,9 +537,13 @@ export class HeatAvatarComponent {
   readonly size = input(44);
   readonly shape = input<'square' | 'round'>('round');
   readonly label = input('');
+  /** The centre shows the machine's OS mark (Apple, Windows, Linux) instead of its initials; initials when the OS is unknown. */
+  readonly osMark = input(false);
   readonly heat = computed(() => this.machine().heat);
   readonly fill = computed(() => heatFill(this.machine().heat));
   readonly initials = computed(() => machineInitials(this.machine().name));
   readonly showInitials = computed(() => this.size() >= 20);
+  readonly osIcon = computed(() => (this.osMark() && this.size() >= 20 ? osMarkIcon(this.machine().os) : ''));
+  readonly osSize = computed(() => Math.round(this.size() * 0.45));
   readonly title = computed(() => this.label() || describeMachine(this.machine()));
 }

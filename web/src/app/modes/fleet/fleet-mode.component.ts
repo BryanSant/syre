@@ -144,7 +144,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
               [attr.data-machine]="r.w.sid"
             >
               <div class="flex gap-3 items-start min-w-0">
-                <sy-heat-avatar [machine]="machineOf(r)" [size]="44" shape="square" />
+                <sy-heat-avatar [machine]="machineOf(r)" [size]="44" shape="square" [osMark]="true" />
                 <div class="sy-minfo min-w-0 flex-1 flex flex-col gap-[3px]">
                   <!-- The name gets the room: badges wrap under it rather than cut it off. -->
                   <div class="sy-mtitle">
@@ -792,7 +792,7 @@ export class FleetModeComponent {
   }
 
   machineOf(r: MachineRow) {
-    return spinnerMachine(r.w.name, r.heat);
+    return spinnerMachine(r.w.name, r.heat, r.w.os);
   }
 
   heatColor(r: MachineRow): string {

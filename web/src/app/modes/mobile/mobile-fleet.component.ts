@@ -27,7 +27,7 @@ import { heatLevelOf } from '../../core/state/activity-logic';
     <ul class="m-0 p-0 list-none" data-testid="mobile-fleet">
       @for (m of machines(); track m.id) {
         <li class="grid grid-cols-[28px_minmax(0,1fr)_auto_96px] items-center gap-2.5 px-4 py-2.5 border-b border-[var(--sy-hairline)] fs-14" [attr.data-machine]="m.name">
-          <sy-heat-avatar [machine]="m.machine" [size]="28" />
+          <sy-heat-avatar [machine]="m.machine" [size]="28" [osMark]="true" />
           <span class="truncate">{{ m.name }}</span>
           <span class="fs-12.5" [style.color]="m.heatColor">{{ m.heatWord }}</span>
           <span class="text-right fs-12.5" [class.text-[var(--sy-amber)]]="m.tone === 'warn'" [class.text-[var(--sy-text-muted)]]="m.tone !== 'warn'">{{ m.note }}</span>
@@ -69,7 +69,7 @@ export class MobileFleetComponent {
       return {
         id: w.id,
         name: w.name,
-        machine: spinnerMachine(w.name, h),
+        machine: spinnerMachine(w.name, h, w.os),
         heatWord: h ? `${heatLevelOf(h.score)} ${Math.round(h.score * 100)}%` : w.status === 'online' ? '' : 'offline',
         heatColor: heatTextColor(h ? h.score : null),
         tone: label.tone,
