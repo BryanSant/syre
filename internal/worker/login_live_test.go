@@ -217,10 +217,11 @@ func TestLiveLoginCursor(t *testing.T) {
 }
 
 func TestLiveLoginGrok(t *testing.T) {
-	runLiveLoginTest(t, "SYRE_LIVE_GROK", liveLoginExpect{
-		agent:     "grok",
-		binary:    "grok",
-		urlPrefix: "https://accounts.x.ai/oauth2/device",
-		wantCode:  true,
-	})
+	// grok 1.x signs in with an x.ai device code; grok 2.0 (the unified channel) through
+	// a cursor.com link with no code, after picking "Sign in with Grok".
+	want := liveLoginExpect{agent: "grok", binary: "grok", urlPrefix: "https://accounts.x.ai/oauth2/device", wantCode: true}
+	if out, _ := exec.Command("grok", "--version").Output(); strings.Contains(string(out), "[unified]") {
+		want = liveLoginExpect{agent: "grok", binary: "grok", urlPrefix: "https://cursor.com/api/auth/login?"}
+	}
+	runLiveLoginTest(t, "SYRE_LIVE_GROK", want)
 }

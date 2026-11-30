@@ -1,0 +1,8 @@
+[5F[J✓ Sign in with Grok
+[?25hOpen this URL in a browser to sign in:
+
+  https://cursor.com/api/auth/login?redirect_uri=%2FloginDeepControl%3Fchallenge%3DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%26uuid%3D00000000-0000-4000-8000-000000000001%26mode%3Dlogin%26redirectTarget%3Dcli%26surface%3Dgrok-build%26unified_login%3D1%26signInStarted%3D1&force_login=true
+
+This sign-in goes through Cursor, so some pages may say Cursor.
+
+Waiting for the sign-in to finish...

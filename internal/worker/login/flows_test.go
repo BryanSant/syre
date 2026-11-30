@@ -478,6 +478,9 @@ func TestLoginFixturesSanitized(t *testing.T) {
 		"copilot_login.ansi",
 		"cursor_login.ansi",
 		"grok_login.ansi",
+		"grok2_picker.ansi",
+		"grok2_picker_grok.ansi",
+		"grok2_url.ansi",
 	} {
 		raw, err := os.ReadFile("testdata/" + name)
 		if err != nil {
@@ -487,4 +490,44 @@ func TestLoginFixturesSanitized(t *testing.T) {
 			t.Errorf("fixture %s contains user home path", name)
 		}
 	}
+}
+
+// grok 2.0 (the unified channel) first asks for a sign-in method, then prints a cursor.com
+// URL (no device code). The flow picks "Sign in with Grok" and emits the URL. Fixtures are
+// grok 2.0.5's real output (challenge and uuid replaced).
+func TestBuiltinFlowGrokUnifiedPickerAndURL(t *testing.T) {
+	fp := newFakePty()
+	events := make(chan protocol.AgentLoginEvent, 16)
+	eng := NewEngine(Options{
+		ResolveAccount: func(id string) (chat.Account, error) {
+			return chat.Account{ID: id, Agent: "grok", Binary: "/usr/local/bin/grok"}, nil
+		},
+		StartPty: func(_ context.Context, spec LaunchSpec) (Pty, error) { return fp, nil },
+		StatusProbe: func(_ context.Context, acct chat.Account) protocol.AgentAccount {
+			return protocol.AgentAccount{ID: acct.ID, Agent: acct.Agent, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}
+		},
+		OnEvent:     func(ev protocol.AgentLoginEvent) { events <- ev },
+		Flows:       BuiltinFlows(),
+		DisableShim: true,
+	})
+	defer eng.Shutdown()
+	if _, err := eng.Start(protocol.AgentLoginStart{AccountID: "grok"}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	fp.EmitFixture(t, "grok2_picker.ansi") // ▶ Sign in with Cursor
+	fp.WaitWrittenContains(t, "\x1b[B", 5*time.Second)
+	fp.EmitFixture(t, "grok2_picker_grok.ansi") // ▶ Sign in with Grok
+	fp.WaitWrittenContains(t, "\r", 5*time.Second)
+	fp.EmitFixture(t, "grok2_url.ansi")
+	urlEv := expectEvent(t, events, protocol.LoginEventURL, 5*time.Second)
+	want := "https://cursor.com/api/auth/login?redirect_uri=%2FloginDeepControl%3Fchallenge%3DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%26uuid%3D00000000-0000-4000-8000-000000000001%26mode%3Dlogin%26redirectTarget%3Dcli%26surface%3Dgrok-build%26unified_login%3D1%26signInStarted%3D1&force_login=true"
+	if urlEv.URL != want {
+		t.Fatalf("url = %q, want %q", urlEv.URL, want)
+	}
+	if w := fp.Written(); strings.Count(w, "\x1b[B") != 1 {
+		t.Fatalf("keys sent = %q, want one Down", w)
+	}
+	fp.Emit([]byte("\r\nSigned in as someone@example.com\r\n"))
+	fp.Exit()
+	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
 }
