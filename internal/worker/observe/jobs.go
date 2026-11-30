@@ -1,8 +1,10 @@
 package observe
 
 import (
+	stdpath "path"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -31,16 +33,34 @@ func RegisterJobOutput(agent string, rule JobOutputRule) {
 	jobOutputRules[agent] = rule
 }
 
+// isAbsAgentPath reports whether p is an absolute path in either Unix (/...) or Windows
+// (C:\..., C:/..., \\...) form: agents on Windows may write either style.
+func isAbsAgentPath(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) || filepath.IsAbs(p) {
+		return true
+	}
+	return len(p) >= 3 && (p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z') && p[1] == ':' && (p[2] == '/' || p[2] == '\\')
+}
+
+// cleanAgentPath returns p cleaned and slash-separated, keeping any Windows drive prefix
+// so ".." cannot escape past the drive root.
+func cleanAgentPath(p string) string {
+	s := strings.ReplaceAll(p, `\`, "/")
+	if len(s) >= 3 && (s[0] >= 'A' && s[0] <= 'Z' || s[0] >= 'a' && s[0] <= 'z') && s[1] == ':' && s[2] == '/' {
+		return s[:2] + stdpath.Clean(s[2:])
+	}
+	return stdpath.Clean(s)
+}
+
 // JobOutputOK reports whether syred may read path as the output of agent's job taskID.
 func JobOutputOK(agent, path, taskID string) bool {
-	if path == "" || taskID == "" {
+	if path == "" || taskID == "" || !isAbsAgentPath(path) {
 		return false
 	}
 	jobOutputMu.RLock()
 	rule := jobOutputRules[agent]
 	jobOutputMu.RUnlock()
-	clean := filepath.ToSlash(filepath.Clean(path))
-	return rule != nil && filepath.IsAbs(path) && rule(clean, taskID)
+	return rule != nil && rule(cleanAgentPath(path), taskID)
 }
 
 // MatchJobOutput is a rule from a pattern whose first group must equal the job's id.

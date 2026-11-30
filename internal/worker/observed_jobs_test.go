@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -105,7 +106,7 @@ func TestObservedJobsLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.events(bgBash, strings.Replace(bgResult, "OUT", out, 1), bgAgent, agentRes)
+	f.events(bgBash, strings.Replace(bgResult, "OUT", jsonEscape(t, out), 1), bgAgent, agentRes)
 	f.o.setShells("sess1", activity.Shells{Count: 2, Busy: 1, List: []protocol.ShellInfo{
 		{PID: 41, Command: "go test ./...", StartedAt: f.now.Add(200 * time.Millisecond), Busy: true},
 		{PID: 42, Command: "npx ng serve", StartedAt: f.now.Add(-time.Hour)},
@@ -166,7 +167,7 @@ func TestObservedJobDetailRefusesOtherFiles(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.events(bgBash, strings.Replace(bgResult, "OUT", filepath.Join(f.dir, "tasks", "b1.output"), 1))
+	f.events(bgBash, strings.Replace(bgResult, "OUT", jsonEscape(t, filepath.Join(f.dir, "tasks", "b1.output")), 1))
 	f.o.mu.Lock()
 	f.o.jobs["sess1"].jobs["tb"].outputFile = secret // what a forged record could name
 	f.o.mu.Unlock()
@@ -227,6 +228,16 @@ func TestObservedJobsPollCursorTerminals(t *testing.T) {
 }
 
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
+
+// jsonEscape escapes s for embedding inside a JSON string literal (e.g. Windows paths).
+func jsonEscape(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b[1 : len(b)-1])
+}
 
 // A running shell job no process matches is dropped after a minute only when the
 // session's shells are visible at all: an agent that runs commands outside its process

@@ -97,6 +97,14 @@ func TestCursorResultJobFromTextAlone(t *testing.T) {
 	if j == nil || j.TaskID != "42" || j.Kind != protocol.JobShell || j.OutputFile != "/home/dev/.cursor/projects/p/terminals/42.txt" || j.Command != "make watch" {
 		t.Fatalf("job: %+v", j)
 	}
+	winText := "Background command started successfully.\r\nShell ID: 42\r\nPID: 7\r\nCommand: make watch\r\nOutput will be written to C:\\Users\\dev\\.cursor\\projects\\p\\terminals\\42.txt. Don't mention Shell ID to the user."
+	if j := cursorResultJob(p, cursorToolUse{name: "Shell", args: []byte(`{"command":"make watch"}`)}, nil, winText); j == nil || j.OutputFile != `C:\Users\dev\.cursor\projects\p\terminals\42.txt` {
+		t.Fatalf("windows text job: %+v", j)
+	}
+	winOpts := []byte(`{"cursor":{"highLevelToolCallResult":{"output":{"isBackground":true,"terminalsFolder":"C:\\Users\\dev\\.cursor\\projects\\p\\terminals","success":{"shellId":"42","command":"make watch"}}}}}`)
+	if j := cursorResultJob(p, cursorToolUse{name: "Shell"}, winOpts, ""); j == nil || j.OutputFile != `C:\Users\dev\.cursor\projects\p\terminals\42.txt` {
+		t.Fatalf("windows opts job: %+v", j)
+	}
 	if j := cursorResultJob(p, cursorToolUse{name: "Shell"}, nil, "Exit code: 0\n\nShell ID: 3"); j != nil {
 		t.Fatalf("a foreground shell's result made a job: %+v", j)
 	}
@@ -125,6 +133,7 @@ func TestCursorTerminalState(t *testing.T) {
 		{filepath.Join("testdata", "cursor-terminal-running.txt"), protocol.JobRunning, -1, true},
 		{filepath.Join("testdata", "cursor-terminal-failed.txt"), protocol.JobFailed, 2, true},
 		{write("big.txt", big), protocol.JobDone, 0, true},
+		{write("crlf.txt", "---\r\npid: 1\r\nstatus: failed\r\n---\r\nboom\r\n\r\n---\r\nexit_code: 2\r\n---\r\n"), protocol.JobFailed, 2, true},
 		{write("killed.txt", "---\npid: 1\nstatus: killed\n---\npartial\n"), protocol.JobKilled, -1, true},
 		{write("odd.txt", "---\nstatus: whatever\n---\n\n---\nexit_code: 5\n---\n"), protocol.JobFailed, 5, true},
 		{write("garbage.txt", "hello"), "", -1, false},
@@ -147,10 +156,14 @@ func TestCursorJobOutputRule(t *testing.T) {
 		ok         bool
 	}{
 		{"/home/dev/.cursor/projects/work-demo/terminals/334754.txt", "334754", true},
+		{`C:\Users\dev\.cursor\projects\work-demo\terminals\334754.txt`, "334754", true},
+		{`C:/Users/dev/.cursor/projects/work-demo/terminals/334754.txt`, "334754", true},
 		{"/home/dev/.cursor/projects/work-demo/terminals/334754.txt", "1", false},
 		{"/home/dev/.cursor/projects/work-demo/terminals/../../../.ssh/334754.txt", "334754", false},
+		{`C:\Users\dev\.cursor\projects\work-demo\terminals\..\..\..\.ssh\334754.txt`, "334754", false},
 		{"/home/dev/secret/334754.txt", "334754", false},
 		{"relative/projects/p/terminals/1.txt", "1", false},
+		{`C:projects\p\terminals\1.txt`, "1", false},
 	} {
 		if got := JobOutputOK("cursor", tc.path, tc.task); got != tc.ok {
 			t.Errorf("%s (%s): %v, want %v", tc.path, tc.task, got, tc.ok)
