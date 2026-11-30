@@ -444,6 +444,65 @@ describe('toolView: read, search, fetch, agent', () => {
     expect(box.querySelector('img')).toBeNull();
   });
 
+  it('web searches list their sources, for Claude, Grok and Codex', () => {
+    const claude = toolView({
+      id: 'a',
+      name: 'WebSearch',
+      kind: 'fetch',
+      input: '{"query":"angular signals"}',
+      output:
+        'Web search results for query: "angular signals"\n\nLinks: [{"title":"Signals","url":"https://angular.dev/guide/signals"},{"title":"Blog","url":"https://blog.example/s"}]\n\nSignals are reactive.\n\nREMINDER: You MUST include the sources above.',
+    });
+    expect(claude.shape).toBe('websearch');
+    if (claude.shape === 'websearch') {
+      expect(claude.query).toBe('angular signals');
+      expect(claude.sources).toEqual([
+        { title: 'Signals', url: 'https://angular.dev/guide/signals' },
+        { title: 'Blog', url: 'https://blog.example/s' },
+      ]);
+      expect(claude.output).toBe('Signals are reactive.');
+    }
+    const grok = toolView({
+      id: 'b',
+      name: 'WebSearch',
+      kind: 'search',
+      input: '{"query":"go 1.26"}',
+      output: '{"action":{"type":"search","query":"go 1.26","sources":[{"url":"https://go.dev/doc/go1.26","title":"Go 1.26"},{"url":"https://go.dev/blog"}]}}',
+    });
+    expect(grok.shape).toBe('websearch');
+    if (grok.shape === 'websearch') expect(grok.sources.map((s) => s.title)).toEqual(['Go 1.26', 'https://go.dev/blog']);
+    const codex = toolView({
+      id: 'c',
+      name: 'web_search',
+      kind: 'fetch',
+      title: 'Search the web: x',
+      output: '{"action":{"type":"openPage","url":"https://example.com/a"}}',
+    });
+    expect(codex.shape).toBe('websearch');
+    if (codex.shape === 'websearch') expect(codex.sources).toEqual([{ title: 'https://example.com/a', url: 'https://example.com/a' }]);
+    // No sources: the old views.
+    expect(toolView({ id: 'd', name: 'WebSearch', kind: 'fetch', input: '{"query":"q"}', output: 'plain' }).shape).toBe('fetch');
+  });
+
+  it('the card links http(s) sources only, with rel noopener noreferrer', () => {
+    const fixture = TestBed.createComponent(ToolCallCardComponent);
+    fixture.componentRef.setInput('call', {
+      id: 'x',
+      name: 'WebSearch',
+      kind: 'fetch',
+      status: 'completed',
+      input: '{"query":"q"}',
+      output: 'Links: [{"title":"Ok","url":"https://ok.test/a"},{"title":"Bad","url":"javascript:alert(1)"}]',
+    } as AgentToolCall);
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    const anchors = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="tool-sources"] a'));
+    expect(anchors.length).toBe(1);
+    expect(anchors[0].getAttribute('href')).toBe('https://ok.test/a');
+    expect(anchors[0].getAttribute('rel')).toBe('noopener noreferrer');
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="tool-sources"] li').length).toBe(2);
+  });
+
   it('an unknown tool stays generic', () => {
     expect(toolView({ id: 'x', name: 'mcp__ka__ka_get', input: '{"id":"SYR-1"}' }).shape).toBe('generic');
   });

@@ -27,7 +27,13 @@ export type ToolView =
   | { shape: 'agent'; description: string; agentType: string; prompt: string; output: string }
   | { shape: 'skill'; skill: string; args: string; output: string }
   | { shape: 'markdown'; output: string }
+  | { shape: 'websearch'; query: string; sources: WebSource[]; output: string }
   | { shape: 'generic' };
+
+export interface WebSource {
+  title: string;
+  url: string;
+}
 
 type Obj = Record<string, unknown>;
 
@@ -56,6 +62,12 @@ export function toolView(call: AgentToolCall): ToolView {
   if (kind === 'read' || /^(read|read_file|view|view_file|cat)$/.test(name)) {
     const path = str(input, 'file_path', 'path', 'target_file', 'AbsolutePath', 'Path', 'notebook_path') || call.paths?.[0] || '';
     if (path) return { shape: 'read', path, range: readRange(input), output: stripReadNumbers(output) };
+  }
+  if (kind === 'fetch' || kind === 'search' || /^(websearch|web_search|search_web)$/.test(name)) {
+    const found = webSearchSources(output);
+    if (found.sources.length) {
+      return { shape: 'websearch', query: str(input, 'query', 'Query', 'search_term') || found.query, sources: found.sources, output: found.text };
+    }
   }
   if (kind === 'search' || /^(grep|glob|search|find|find_by_name|grep_search|file_search|codebase_search)$/.test(name)) {
     const pattern = str(input, 'pattern', 'glob_pattern', 'query', 'Query', 'Pattern', 'regex', 'glob');
@@ -94,6 +106,62 @@ function isMcp(name: string): boolean {
 /** Output with a heading or a fenced code block, as Playwright's "### Result" sections. */
 export function looksLikeMarkdown(out: string): boolean {
   return /^#{1,6} \S/m.test(out) || /^ {0,3}(```|~~~)/m.test(out);
+}
+
+/**
+ * The sources of a web search, from each agent's output: Claude's 'Links: [{title, url}]'
+ * after "Web search results for query"; Grok's {"action": {"sources": [...]}} envelope;
+ * Codex's {"action": {"type": "openPage", "url"}} item. text is what is left to read
+ * (Claude's summary).
+ */
+export function webSearchSources(out: string): { sources: WebSource[]; query: string; text: string } {
+  const sources: WebSource[] = [];
+  const seen = new Set<string>();
+  const add = (v: unknown) => {
+    const o = typeof v === 'string' ? { url: v } : v && typeof v === 'object' ? (v as Obj) : null;
+    const url = o && typeof o['url'] === 'string' ? o['url'].trim() : '';
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    const title = o && typeof o['title'] === 'string' ? o['title'].trim() : '';
+    sources.push({ title: title || url, url });
+  };
+  let query = '';
+  let text = out;
+  // Claude: one "Links: [json]" line per search.
+  text = text.replace(/^Links: (\[.*\])[ \t]*$/gm, (line, json: string) => {
+    try {
+      const list = JSON.parse(json) as unknown;
+      if (!Array.isArray(list)) return line;
+      list.forEach(add);
+      return '';
+    } catch {
+      return line;
+    }
+  });
+  if (sources.length) {
+    query = text.match(/^Web search results for query: "(.*)"$/m)?.[1] ?? '';
+    text = text.replace(/^Web search results for query:.*$/m, '').replace(/^\s*REMINDER:[\s\S]*$/m, '').replace(/\n{3,}/g, '\n\n').trim();
+    return { sources, query, text };
+  }
+  // Grok and Codex: a JSON envelope with an action.
+  const t = out.trim();
+  if (t.startsWith('{')) {
+    try {
+      const action = ((JSON.parse(t) as Obj)['action'] ?? null) as Obj | null;
+      if (action && typeof action === 'object') {
+        const list = action['sources'];
+        if (Array.isArray(list)) list.forEach(add);
+        add({ url: action['url'] });
+        const q = action['query'];
+        if (typeof q === 'string') query = q;
+        else if (Array.isArray(action['queries'])) query = (action['queries'] as unknown[]).filter((x) => typeof x === 'string').join(', ');
+        if (sources.length) return { sources, query, text: '' };
+      }
+    } catch {
+      /* not an envelope */
+    }
+  }
+  return { sources: [], query: '', text: out };
 }
 
 // --- input parsing ----------------------------------------------------------------------

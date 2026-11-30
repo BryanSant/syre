@@ -1176,6 +1176,8 @@ type codexItem struct {
 	Query   string   `json:"query"`
 	Path    string   `json:"path"`
 	Summary []string `json:"summary"`
+	// webSearch: what the search did (search with queries, openPage or findInPage with a url).
+	Action jsontext.Value `json:"action"`
 	// commandExecution: the unified exec process running it (unifiedExecStartup).
 	ProcessID      *string `json:"processId"`
 	Source         string  `json:"source"`
@@ -1687,6 +1689,9 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		tc.Input = TruncateJSON(string(it.Arguments), claudeInputMax)
 	case "webSearch":
 		tc.Name, tc.Kind, tc.Title = "web_search", "fetch", "Search the web: "+it.Query
+		if len(it.Action) > 0 && string(it.Action) != "null" {
+			tc.Output = `{"action":` + string(it.Action) + `}`
+		}
 	case "imageView":
 		tc.Name, tc.Kind, tc.Title = "view_image", "read", "View: "+it.Path
 		tc.Paths = []string{it.Path}
