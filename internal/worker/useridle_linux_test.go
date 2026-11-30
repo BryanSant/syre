@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"strconv"
 	"testing"
 	"time"
 )
@@ -25,5 +24,3 @@ func TestParseLogindIdle(t *testing.T) {
 		}
 	}
 }
-
-func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
