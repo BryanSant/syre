@@ -26,7 +26,7 @@ import {
   UsageSummary,
   Worker,
 } from '../models/syre.models';
-import { AgentAccount } from '../models/agent-chat.models';
+import { AgentAccount, AgentLoginCancel, AgentLoginCode, AgentLoginEvent, AgentLoginStart } from '../models/agent-chat.models';
 import { SessionActivity, ShellReminder } from '../models/activity.models';
 import { Review } from '../models/review.models';
 import { Device } from '../models/device.models';
@@ -51,6 +51,7 @@ export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
 /** Dispatched on window when the socket opens again after it was connected. */
 export const RECONNECTED_EVENT = 'syre:reconnected';
 type PtyListener = (ev: PtyFrameEvent) => void;
+type AgentLoginListener = (ev: AgentLoginEvent) => void;
 
 /** After this many consecutive failed handshakes, re-check the session via /api/auth/me. */
 export const HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK = 3;
@@ -148,6 +149,7 @@ export class SyreSocketService {
   }
 
   private readonly ptyListeners = new Map<string, Set<PtyListener>>();
+  private readonly agentLoginListeners = new Set<AgentLoginListener>();
   private readonly encoder = new TextEncoder();
   private readonly decoder = new TextDecoder();
 
@@ -414,6 +416,14 @@ export class SyreSocketService {
         this.notifications.showHubNotification(env.payload as HubNotification);
         break;
       }
+      case 'agent.login.event': {
+        const ev = env.payload as AgentLoginEvent | undefined;
+        if (!ev) break;
+        for (const fn of this.agentLoginListeners) {
+          fn(ev);
+        }
+        break;
+      }
     }
   }
 
@@ -483,6 +493,26 @@ export class SyreSocketService {
 
   sendPtyResize(taskId: string, cols: number, rows: number): void {
     this.sendJSON('pty.resize', { task_id: taskId, cols, rows });
+  }
+
+  /** Subscribes to transient agent.login.event frames for the requesting session. */
+  onAgentLoginEvent(listener: AgentLoginListener): () => void {
+    this.agentLoginListeners.add(listener);
+    return () => {
+      this.agentLoginListeners.delete(listener);
+    };
+  }
+
+  startAgentLogin(req: AgentLoginStart): boolean {
+    return this.sendJSON('agent.login.start', req);
+  }
+
+  submitAgentLoginCode(req: AgentLoginCode): boolean {
+    return this.sendJSON('agent.login.code', req);
+  }
+
+  cancelAgentLogin(req: AgentLoginCancel): boolean {
+    return this.sendJSON('agent.login.cancel', req);
   }
 
   get isOpen(): boolean {

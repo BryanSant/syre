@@ -356,4 +356,48 @@ describe('SyreSocketService', () => {
       expect(api['getMe']).not.toHaveBeenCalled();
     });
   });
+
+  describe('agent login (SYR-0SQ9T)', () => {
+    it('sends agent.login.start/code/cancel and dispatches agent.login.event frames', () => {
+      socket.connect();
+      const ws = FakeWebSocket.last;
+      ws.open();
+
+      const seen: unknown[] = [];
+      const unsub = socket.onAgentLoginEvent((ev) => seen.push(ev));
+
+      expect(socket.startAgentLogin({ login_id: 'l1', worker_id: 'w1', account_id: 'codex' })).toBe(true);
+      expect(socket.submitAgentLoginCode({ login_id: 'l1', worker_id: 'w1', account_id: 'codex', code: 'XYZ-123' })).toBe(true);
+      expect(socket.cancelAgentLogin({ login_id: 'l1', worker_id: 'w1', account_id: 'codex' })).toBe(true);
+
+      const sent = ws
+        .sentJSON()
+        .filter((e) => e.type.startsWith('agent.login.'))
+        .map((e) => [e.type, e.payload]);
+      expect(sent).toEqual([
+        ['agent.login.start', { login_id: 'l1', worker_id: 'w1', account_id: 'codex' }],
+        ['agent.login.code', { login_id: 'l1', worker_id: 'w1', account_id: 'codex', code: 'XYZ-123' }],
+        ['agent.login.cancel', { login_id: 'l1', worker_id: 'w1', account_id: 'codex' }],
+      ]);
+
+      ws.receiveJSON('agent.login.event', {
+        login_id: 'l1',
+        account_id: 'codex',
+        kind: 'user_code',
+        user_code: 'ABCD-1234',
+        at: '2026-11-29T00:00:00Z',
+      });
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ login_id: 'l1', kind: 'user_code', user_code: 'ABCD-1234' });
+
+      unsub();
+      ws.receiveJSON('agent.login.event', {
+        login_id: 'l1',
+        account_id: 'codex',
+        kind: 'done',
+        at: '2026-11-29T00:00:01Z',
+      });
+      expect(seen).toHaveLength(1);
+    });
+  });
 });
