@@ -731,7 +731,7 @@ func agyToolCall(p []byte) *protocol.AgentToolCall { return agyCallFrom(pbBytes(
 func agyCallFrom(call []byte) *protocol.AgentToolCall {
 	id, name, args := pbString(call, 1), pbString(call, 2), pbBytes(call, 3)
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
-		Input: chat.Redact(chat.Truncate(string(args), 4000))}
+		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
 		CommandLine string `json:"CommandLine"`
 		Path        string `json:"Path"`

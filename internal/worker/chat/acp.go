@@ -924,13 +924,13 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 	}
 	if len(u.RawInput) > 0 && string(u.RawInput) != "null" {
 		raw := compactJSON(u.RawInput)
-		tc.Input = truncate(raw, acpToolTextMax)
+		tc.Input = TruncateJSON(raw, acpToolTextMax)
 		SetFullInput(tc, raw, acpToolTextMax, Redact)
 	}
 	if out := toolContentText(u.Content); out != "" {
 		tc.Output = truncate(out, acpToolTextMax)
 	} else if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
-		tc.Output = truncate(rawOutputText(u.RawOutput), acpToolTextMax)
+		tc.Output = TruncateJSON(rawOutputText(u.RawOutput), acpToolTextMax)
 	}
 	for _, l := range u.Locations {
 		if l.Path != "" && !contains(tc.Paths, l.Path) {

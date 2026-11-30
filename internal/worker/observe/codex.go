@@ -384,7 +384,7 @@ const codexInputMax = 4000
 
 func codexToolCall(id, name, input string) *protocol.AgentToolCall {
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
-		Input: chat.Redact(chat.Truncate(input, codexInputMax))}
+		Input: chat.Redact(chat.TruncateJSON(input, codexInputMax))}
 	if m := codexPatchRe.FindAllStringSubmatch(input, 20); len(m) > 0 {
 		for _, p := range m {
 			tc.Paths = append(tc.Paths, p[1])

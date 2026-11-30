@@ -1969,7 +1969,7 @@ func claudeToolCall(id, name string, input jsontext.Value) *protocol.AgentToolCa
 		}
 		return ""
 	}
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Kind: "other", Input: ccTruncate(string(input), claudeInputMax)}
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Kind: "other", Input: TruncateJSON(string(input), claudeInputMax)}
 	firstLine := func(s string) string {
 		s = strings.TrimSpace(s)
 		if i := strings.IndexByte(s, '\n'); i >= 0 {

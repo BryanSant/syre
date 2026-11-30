@@ -1672,7 +1672,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 	case "mcpToolCall":
 		tc.Name, tc.Kind = it.Server+"."+it.Tool, "other"
 		tc.Title = it.Server + ": " + it.Tool
-		tc.Input = ccTruncate(string(it.Arguments), claudeInputMax)
+		tc.Input = TruncateJSON(string(it.Arguments), claudeInputMax)
 		if it.Error != nil {
 			tc.Output = it.Error.Message
 		} else if len(it.Result) > 0 && string(it.Result) != "null" {
@@ -1680,7 +1680,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		}
 	case "dynamicToolCall":
 		tc.Name, tc.Kind, tc.Title = it.Tool, "other", it.Tool
-		tc.Input = ccTruncate(string(it.Arguments), claudeInputMax)
+		tc.Input = TruncateJSON(string(it.Arguments), claudeInputMax)
 	case "webSearch":
 		tc.Name, tc.Kind, tc.Title = "web_search", "fetch", "Search the web: "+it.Query
 	case "imageView":

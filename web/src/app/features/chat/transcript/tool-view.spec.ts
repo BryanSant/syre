@@ -272,9 +272,20 @@ describe('toolView: edits', () => {
     expect(co).toMatchObject({ shape: 'edit', files: [{ path: '/w/plan.md', added: 1, created: true }] });
     const ag = toolView({ id: 'a', name: 'edit_file', kind: 'edit', input: '{"Path":"/w/p.go","Target":"\\tA = 1","Replacement":"\\tA = 1\\n\\tB = 2"}', output: 'Created At: x\nCompleted At: y\nMade 1 replacement in /w/p.go' });
     expect(ag).toMatchObject({ shape: 'edit', files: [{ path: '/w/p.go', added: 1, removed: 0 }], output: '' });
-    // 93% of Claude Write inputs are longer than the worker keeps: the JSON is cut mid-string.
+    // 93% of Claude Write inputs are longer than the worker keeps: historical ones were cut mid-string.
     const cut = toolView({ id: 'w', name: 'Write', kind: 'edit', input: '{"file_path":"/w/big.go","content":"package big\\n\\nfunc A() {}\\nfunc B() {\\n\\tretu' });
     expect(cut).toMatchObject({ shape: 'edit', files: [{ path: '/w/big.go', added: 5, created: true }] });
+  });
+
+  it('Write of a 50 KB file cut inside content stays valid JSON and renders its path and start as a diff', () => {
+    const start = Array.from({ length: 40 }, (_, i) => `line ${i + 1}: const x${i + 1} = ${i + 1};`).join('\n') + '…';
+    const input = JSON.stringify({ content: start, file_path: '/w/fifty-kb.ts' });
+    expect(() => JSON.parse(input)).not.toThrow();
+    const v = toolView({ id: 'w50', name: 'Write', kind: 'edit', input });
+    if (v.shape !== 'edit') throw new Error(v.shape);
+    expect(v.files[0]).toMatchObject({ path: '/w/fifty-kb.ts', added: 40, removed: 0, created: true });
+    expect(v.files[0].lines[0]).toEqual({ op: '+', text: 'line 1: const x1 = 1;' });
+    expect(v.files[0].lines[39].text.endsWith('…')).toBe(true);
   });
 
   it('keeps context to three lines either side of a change', () => {

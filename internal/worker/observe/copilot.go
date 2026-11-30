@@ -357,7 +357,7 @@ type copilotPrompt struct{ id, what string }
 // copilotToolCall describes a tool call from its name and arguments.
 func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.AgentToolCall {
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: cmpOr(title, name),
-		Input: chat.Redact(chat.Truncate(string(args), 4000))}
+		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
 		Command string `json:"command"`
 		Path    string `json:"path"`

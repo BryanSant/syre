@@ -775,7 +775,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 // cursorToolCall describes a cursor-agent tool call from its name and arguments.
 func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCall {
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
-		Input: chat.Redact(chat.Truncate(string(args), 4000))}
+		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
 		Command    string `json:"command"`
 		Path       string `json:"path"`
