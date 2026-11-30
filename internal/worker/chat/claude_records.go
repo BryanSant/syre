@@ -27,6 +27,11 @@ func ClaudePlan(input jsontext.Value) []protocol.AgentPlanItem { return claudePl
 // ClaudeToolResultText flattens a tool_result content (a string or content blocks).
 func ClaudeToolResultText(raw jsontext.Value) string { return claudeToolResultText(raw) }
 
+// ClaudeToolResult extracts text and path-based image references from a tool_result.
+func ClaudeToolResult(raw jsontext.Value, paths []string) (string, []protocol.AgentImage) {
+	return claudeToolResult(raw, paths, "", false)
+}
+
 // ClaudeExitCode extracts a Bash tool_result's leading "Exit code N", if present.
 func ClaudeExitCode(text string) (int, bool) { return claudeToolExitCode(text) }
 

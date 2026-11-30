@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/digest"
@@ -1027,16 +1028,24 @@ type claudeUnifiedWind struct {
 	Status      string   `json:"status"`
 }
 
+type claudeImageSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type"`
+	Data      string `json:"data"`
+	URL       string `json:"url"`
+}
+
 type claudeContentBlock struct {
-	Type      string         `json:"type"`
-	Text      string         `json:"text"`
-	ID        string         `json:"id"`
-	Name      string         `json:"name"`
-	Input     jsontext.Value `json:"input"`
-	ToolUseID string         `json:"tool_use_id"`
-	Content   jsontext.Value `json:"content"`
-	IsError   bool           `json:"is_error"`
-	ToolName  string         `json:"tool_name"` // tool_reference blocks (ToolSearch results)
+	Type      string             `json:"type"`
+	Text      string             `json:"text"`
+	ID        string             `json:"id"`
+	Name      string             `json:"name"`
+	Input     jsontext.Value     `json:"input"`
+	ToolUseID string             `json:"tool_use_id"`
+	Content   jsontext.Value     `json:"content"`
+	IsError   bool               `json:"is_error"`
+	ToolName  string             `json:"tool_name"` // tool_reference blocks (ToolSearch results)
+	Source    *claudeImageSource `json:"source"`    // image blocks
 }
 
 type claudeMessage struct {
@@ -1470,7 +1479,7 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 		if b.IsError {
 			tc.Status = "failed"
 		}
-		rawText := claudeToolResultText(b.Content)
+		rawText, imgs := claudeToolResult(b.Content, tc.Paths, s.opts.Cwd, true)
 		if tc.Kind == "execute" || tc.Name == "tool" {
 			if code, ok := claudeToolExitCode(rawText); ok {
 				tc.ExitCode = &code
@@ -1480,6 +1489,9 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 			}
 		}
 		tc.Output = ccTruncate(ccRedact(rawText, s.acct.Env), claudeOutputMax)
+		if len(imgs) > 0 {
+			tc.Images = mergeImages(tc.Images, imgs...)
+		}
 		delete(t.tools, b.ToolUseID)
 		parent := t.subOf[b.ToolUseID]
 		delete(t.subOf, b.ToolUseID)
@@ -1525,28 +1537,59 @@ func claudeToolExitCode(text string) (int, bool) {
 
 // claudeToolResultText flattens a tool_result content (string or content blocks).
 func claudeToolResultText(raw jsontext.Value) string {
+	text, _ := claudeToolResult(raw, nil, "", false)
+	return text
+}
+
+// claudeToolResult extracts text and image references from a tool_result content.
+// When a path from paths lies inside cwd, only the path reference is emitted (no bytes).
+// Otherwise, when allowInline is true and the block carries base64 data, the image bytes
+// are attached for the hub to strip and cache (up to protocol.ChatImageMax).
+func claudeToolResult(raw jsontext.Value, paths []string, cwd string, allowInline bool) (string, []protocol.AgentImage) {
 	var str string
 	if unmarshal(raw, &str) == nil {
-		return str
+		return str, nil
 	}
 	var bs []claudeContentBlock
-	if unmarshal(raw, &bs) == nil {
-		var parts []string
-		for _, b := range bs {
-			switch b.Type {
-			case "text":
-				parts = append(parts, b.Text)
-			case "image":
-				parts = append(parts, "[image]")
-			case "tool_reference":
-				if b.ToolName != "" {
-					parts = append(parts, b.ToolName)
+	if unmarshal(raw, &bs) != nil {
+		return "", nil
+	}
+	var parts []string
+	var imgs []protocol.AgentImage
+	imgIdx := 0
+	for _, b := range bs {
+		switch b.Type {
+		case "text":
+			parts = append(parts, b.Text)
+		case "image":
+			path := ""
+			if imgIdx < len(paths) {
+				path = paths[imgIdx]
+			}
+			imgIdx++
+			mt, data := "", ""
+			if b.Source != nil {
+				mt = b.Source.MediaType
+				if b.Source.Type == "base64" {
+					data = b.Source.Data
 				}
 			}
+			inline := allowInline
+			if path != "" && cwd != "" && gitutil.PathContains(cwd, path) {
+				inline = false // file is inside the session folder: fetch via worker
+			}
+			if img, ok := inlineImageRef(mt, data, "", path, inline); ok {
+				imgs = mergeImages(imgs, img)
+			} else {
+				parts = append(parts, "[image]")
+			}
+		case "tool_reference":
+			if b.ToolName != "" {
+				parts = append(parts, b.ToolName)
+			}
 		}
-		return strings.Join(parts, "\n")
 	}
-	return ""
+	return strings.Join(parts, "\n"), imgs
 }
 
 // claudeFailingTerminal lists result terminal_reason values that mean the turn failed.

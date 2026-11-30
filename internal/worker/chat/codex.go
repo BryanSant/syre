@@ -1682,7 +1682,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		if it.Error != nil {
 			tc.Output = it.Error.Message
 		} else if len(it.Result) > 0 && string(it.Result) != "null" {
-			tc.Output = codexMCPResultText(it.Result)
+			tc.Output, tc.Images = codexMCPResult(it.Result)
 		}
 	case "dynamicToolCall":
 		tc.Name, tc.Kind, tc.Title = it.Tool, "other", it.Tool
@@ -1694,7 +1694,14 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		}
 	case "imageView":
 		tc.Name, tc.Kind, tc.Title = "view_image", "read", "View: "+it.Path
-		tc.Paths = []string{it.Path}
+		if it.Path != "" {
+			tc.Paths = []string{it.Path}
+			tc.Images = []protocol.AgentImage{{
+				Path:      it.Path,
+				MediaType: imageMediaType(it.Path),
+				Name:      filepath.Base(it.Path),
+			}}
+		}
 	case "collabAgentToolCall":
 		tc.Name, tc.Kind, tc.Title = it.Type, "think", codexCollabTitle(it)
 		if it.Prompt != nil {
@@ -1711,23 +1718,31 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 	return tc
 }
 
-func codexMCPResultText(raw jsontext.Value) string {
+func codexMCPResult(raw jsontext.Value) (string, []protocol.AgentImage) {
 	var r struct {
 		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Data     string `json:"data"`
+			MimeType string `json:"mimeType"`
 		} `json:"content"`
 	}
 	if unmarshal(raw, &r) == nil && len(r.Content) > 0 {
 		var parts []string
+		var imgs []protocol.AgentImage
 		for _, c := range r.Content {
-			if c.Type == "text" {
+			switch c.Type {
+			case "text":
 				parts = append(parts, c.Text)
+			case "image":
+				if img, ok := inlineImageRef(c.MimeType, c.Data, "", "", true); ok {
+					imgs = mergeImages(imgs, img)
+				}
 			}
 		}
-		return strings.Join(parts, "\n")
+		return strings.Join(parts, "\n"), imgs
 	}
-	return string(raw)
+	return string(raw), nil
 }
 
 // --- server requests ------------------------------------------------------------------------

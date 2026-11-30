@@ -119,6 +119,7 @@ describe('ChatTranscriptComponent', () => {
             createSession: vi.fn(),
             saveChat: vi.fn(),
             saveTask: vi.fn(),
+            getPathRoots: vi.fn(async () => ({ home: '', cwd: '', roots: [] })),
           },
         },
       ],
@@ -549,5 +550,43 @@ describe('ChatTranscriptComponent', () => {
     expect(toast.current()?.title).toBe('Session saved');
     expect(toast.current()?.savedSession?.path).toBe('/home/u/.syre/sessions/2026-11-30-hello-c-1.md');
     toast.dismiss();
+  });
+
+  it('renders thumbnails for a Claude Read of a PNG and ACP image content (SYR-5FQ0H)', async () => {
+    const { el } = await setup([
+      { chat_id: 'chat-1', turn_id: 't1', seq: 1, kind: 'user_message', text: 'Inspect shot.png', at: '2026-04-06T00:00:00Z' },
+      {
+        chat_id: 'chat-1',
+        turn_id: 't1',
+        seq: 2,
+        kind: 'tool_call',
+        at: '2026-04-06T00:00:01Z',
+        tool_call: {
+          id: 'tu1',
+          name: 'Read',
+          kind: 'read',
+          title: 'Read: /work/repo/shot.png',
+          status: 'completed',
+          input: '{"file_path":"/work/repo/shot.png"}',
+          paths: ['/work/repo/shot.png'],
+          images: [{ path: '/work/repo/shot.png', media_type: 'image/png', name: 'shot.png' }],
+        },
+      },
+      {
+        chat_id: 'chat-1',
+        turn_id: 't1',
+        seq: 3,
+        kind: 'message',
+        message_id: 'm1',
+        text: 'Here is the rendered diagram:',
+        images: [{ id: 'acpimg1', media_type: 'image/png', name: 'diagram.png' }],
+        at: '2026-04-06T00:00:02Z',
+      },
+      { chat_id: 'chat-1', turn_id: 't1', seq: 4, kind: 'turn_end', stop_reason: 'end_turn', at: '2026-04-06T00:00:03Z' },
+    ]);
+
+    const thumbs = [...el.querySelectorAll<HTMLImageElement>('[data-testid="chat-image-thumb"]')].map((img) => img.getAttribute('src'));
+    expect(thumbs).toContain('/api/chats/chat-1/image?path=%2Fwork%2Frepo%2Fshot.png');
+    expect(thumbs).toContain('/api/chats/chat-1/image?id=acpimg1');
   });
 });

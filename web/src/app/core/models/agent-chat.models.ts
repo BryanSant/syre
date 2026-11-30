@@ -51,6 +51,7 @@ export interface AgentChatEvent {
   text?: string;
 
   tool_call?: AgentToolCall;
+  images?: AgentImage[];
   plan?: AgentPlanItem[];
   elicitation?: AgentElicitation;
   usage?: AgentTokenUsage;
@@ -78,8 +79,19 @@ export interface AgentToolCall {
   output?: string;
   exit_code?: number;
   paths?: string[];
+  images?: AgentImage[];
   /** The hub holds this call's full input or file snapshots (GET .../tool-calls/{id}/detail). */
   has_detail?: boolean;
+}
+
+/** A reference to an image an agent read or returned (fetched through GET .../image). */
+export interface AgentImage {
+  id?: string;
+  path?: string;
+  media_type?: string;
+  name?: string;
+  size?: number;
+  too_large?: boolean;
 }
 
 export interface AgentPlanItem {

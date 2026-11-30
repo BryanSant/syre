@@ -432,6 +432,21 @@ type ChatToolDetail struct {
 // ChatToolDetailBudget bounds the tool detail stored for one chat.
 const ChatToolDetailBudget = 64 << 20
 
+// ChatImage is one inline image kept apart from its chat events (SYR-5FQ0H), served by
+// GET /api/{chats,tasks}/{id}/image?id=<ImageID>. Seq is the chat event that first
+// carried it, so compaction drops it with its event.
+type ChatImage struct {
+	ChatID    string
+	ImageID   string
+	Seq       int64
+	MediaType string
+	Data      []byte
+	CreatedAt time.Time
+}
+
+// ChatImageBudget bounds the inline images stored for one chat.
+const ChatImageBudget = 32 << 20
+
 // ChatEventSpan is the extent of a chat's stored events, so a client can size its scrollbar.
 type ChatEventSpan struct {
 	FirstSeq int64 `json:"first_seq"`
@@ -847,6 +862,11 @@ type Store interface {
 	GetChatToolDetail(ctx context.Context, chatID, toolCallID string) (ChatToolDetail, error)
 	// HasChatToolDetail reports whether a call has stored detail.
 	HasChatToolDetail(ctx context.Context, chatID, toolCallID string) (bool, error)
+	// PutChatImage stores an inline image unless that takes the chat past budget bytes.
+	// It reports whether the image is stored afterwards.
+	PutChatImage(ctx context.Context, img ChatImage, budget int64) (bool, error)
+	// GetChatImage returns a stored inline image (ErrNotFound when absent).
+	GetChatImage(ctx context.Context, chatID, imageID string) (ChatImage, error)
 	// CoalesceChatTurn replaces a finished turn's streamed deltas with complete
 	// events: message deltas are dropped when the turn has a message event (or
 	// folded into one), thought deltas are folded into one thought_delta.

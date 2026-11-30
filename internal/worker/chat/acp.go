@@ -187,9 +187,11 @@ type acpTurn struct {
 	msgN      int
 	msgID     string
 	text      strings.Builder
+	images    []protocol.AgentImage
 	lastEvent time.Time
 	cancelled bool
 	timedOut  bool
+	replay    bool
 	tools     map[string]*protocol.AgentToolCall
 }
 
@@ -843,16 +845,25 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 	var evs []protocol.AgentChatEvent
 	switch u.SessionUpdate {
 	case "agent_message_chunk":
-		text := blockText(u.Content)
-		if text == "" {
+		text, img := blockContent(u.Content, true)
+		if text == "" && img == nil {
 			break
 		}
 		if t.msgID == "" {
 			t.msgN++
 			t.msgID = fmt.Sprintf("%s-m%d", t.id, t.msgN)
 		}
-		t.text.WriteString(text)
-		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: t.msgID, Text: text})
+		ev := protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: t.msgID, Text: text}
+		if text != "" {
+			t.text.WriteString(text)
+		}
+		if img != nil {
+			ev.Images = []protocol.AgentImage{*img}
+			ref := *img
+			ref.Data = nil // sent once on the delta; final EventMessage carries the ref
+			t.images = mergeImages(t.images, ref)
+		}
+		evs = append(evs, ev)
 	case "agent_thought_chunk":
 		if text := blockText(u.Content); text != "" {
 			evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: text})
@@ -863,6 +874,10 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 		}
 		tc := t.toolCall(u)
 		cp := *tc
+		if len(tc.Images) > 0 {
+			cp.Images = append([]protocol.AgentImage(nil), tc.Images...)
+			clearImageData(tc.Images) // sent once
+		}
 		tc.FullInput, tc.FullInputTruncated = "", false // sent once
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})
 		evs = append(evs, s.onParentToolCallLocked(tc, u)...)
@@ -885,9 +900,10 @@ func (t *acpTurn) flushMessage() (protocol.AgentChatEvent, bool) {
 	if t.msgID == "" {
 		return protocol.AgentChatEvent{}, false
 	}
-	ev := protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: t.id, MessageID: t.msgID, Text: t.text.String()}
+	ev := protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: t.id, MessageID: t.msgID, Text: t.text.String(), Images: t.images}
 	t.msgID = ""
 	t.text.Reset()
+	t.images = nil
 	return ev, true
 }
 
@@ -900,12 +916,16 @@ func (t *acpTurn) toolCall(u *acpUpdate) *protocol.AgentToolCall {
 		tc = &protocol.AgentToolCall{ID: u.ToolCallID, Status: "pending"}
 		t.tools[u.ToolCallID] = tc
 	}
-	mergeToolCall(tc, u)
+	mergeToolCallOpts(tc, u, !t.replay)
 	return tc
 }
 
 // mergeToolCall applies a tool_call / tool_call_update (or a permission's toolCall).
 func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
+	mergeToolCallOpts(tc, u, true)
+}
+
+func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImages bool) {
 	if u.Title != nil && *u.Title != "" {
 		tc.Title = *u.Title
 	}
@@ -937,7 +957,10 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 		tc.Input = TruncateJSON(raw, acpToolTextMax)
 		SetFullInput(tc, raw, acpToolTextMax, Redact)
 	}
-	content := extractToolContent(u.Content)
+	content := extractToolContent(u.Content, allowInlineImages)
+	if len(content.images) > 0 {
+		tc.Images = mergeImages(tc.Images, content.images...)
+	}
 	if len(content.diffs) > 0 && !hasEditInput(tc.Input) {
 		joined := strings.Join(content.diffs, "\n")
 		tc.Input = truncate(joined, acpToolTextMax)
@@ -1135,6 +1158,30 @@ func blockText(raw jsontext.Value) string {
 		return b.Text
 	}
 	return ""
+}
+
+// blockContent extracts text and/or an image reference from one ContentBlock (text,
+// image, or resource_link). Non-image resource_links become a markdown link or URI.
+func blockContent(raw jsontext.Value, allowInline bool) (string, *protocol.AgentImage) {
+	var b acpContentBlock
+	if unmarshal(raw, &b) != nil {
+		return "", nil
+	}
+	switch b.Type {
+	case "text", "":
+		return b.Text, nil
+	case "image", "resource_link":
+		if img, ok := acpBlockImage(&b, allowInline); ok {
+			return "", &img
+		}
+		if b.Type == "resource_link" && b.URI != "" {
+			if b.Name != "" {
+				return "[" + b.Name + "](" + b.URI + ")", nil
+			}
+			return b.URI, nil
+		}
+	}
+	return "", nil
 }
 
 func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {

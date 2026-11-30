@@ -1,8 +1,10 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -168,5 +170,82 @@ func TestObservedToolDetailRoute(t *testing.T) {
 	stripObservedDetail(evs)
 	if evs[0].ToolCall.FullInput != "" || !evs[0].ToolCall.HasDetail {
 		t.Fatalf("relayed: %+v", evs[0].ToolCall)
+	}
+}
+
+func TestChatImagesStrippedStoredAndServed(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
+	chat := store.ChatSession{ID: "c-img", Title: "img", Backend: store.ChatBackendAgent, WorkerID: "w1", Agent: "claude", Status: protocol.ChatStatusWorking, Cwd: "/work/repo"}
+	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, Seq: 1, Kind: protocol.EventToolCall, TurnID: "t1",
+		ToolCall: &protocol.AgentToolCall{
+			ID: "tu1", Name: "screenshot", Kind: "other", Status: "completed",
+			Images: []protocol.AgentImage{{ID: "abc123", MediaType: "image/png", Name: "shot.png", Size: int64(len(png)), Data: png}},
+		},
+	})
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, Seq: 2, Kind: protocol.EventMessage, TurnID: "t1", MessageID: "m1", Text: "Here it is",
+		Images: []protocol.AgentImage{{ID: "def456", MediaType: "image/png", Size: int64(len(png)), Data: png}},
+	})
+	waitFor(t, 3*time.Second, "image events stored", func() bool {
+		evs, _ := cs.st.ListChatEvents(ctx, chat.ID, 0, 10)
+		return len(evs) == 2
+	})
+	evs, _ := cs.st.ListChatEvents(ctx, chat.ID, 0, 10)
+	for i, e := range evs {
+		if strings.Contains(e.JSON, `"data"`) {
+			t.Fatalf("event %d stored raw image data: %s", i, e.JSON)
+		}
+	}
+	if !strings.Contains(evs[0].JSON, `"id":"abc123"`) || !strings.Contains(evs[1].JSON, `"id":"def456"`) {
+		t.Fatalf("stored events missing image refs: %+v", evs)
+	}
+
+	// Inline image served from hub store with safe headers.
+	resp, err := http.Get(cs.ts.URL + "/api/chats/" + chat.ID + "/image?id=abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" || resp.Header.Get("X-Content-Type-Options") != "nosniff" || !bytes.Equal(body, png) {
+		t.Fatalf("inline image response: status=%d ct=%q nosniff=%q body=%x", resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("X-Content-Type-Options"), body)
+	}
+	if code, _ := cs.api(t, http.MethodGet, "/api/chats/"+chat.ID+"/image?id=missing", nil); code != http.StatusNotFound {
+		t.Fatalf("missing inline image: %d", code)
+	}
+
+	// Path-backed image proxied to worker with status mapping.
+	for _, c := range []struct {
+		res  protocol.FSImageResult
+		code int
+	}{
+		{protocol.FSImageResult{Path: "/work/repo/shot.png", MediaType: "image/png", Data: png, Size: int64(len(png))}, http.StatusOK},
+		{protocol.FSImageResult{Code: protocol.FSReadOutside, Error: "out"}, http.StatusForbidden},
+		{protocol.FSImageResult{Code: protocol.FSReadNotFound, Error: "nope"}, http.StatusNotFound},
+		{protocol.FSImageResult{Code: protocol.FSReadTooLarge, Error: "big"}, http.StatusRequestEntityTooLarge},
+		{protocol.FSImageResult{Code: protocol.FSReadInvalid, Error: "bad"}, http.StatusBadRequest},
+	} {
+		reqs := serveOnce(t, fw, protocol.MsgFSImage, func(protocol.FSImageRequest) any { return c.res })
+		code, raw := cs.api(t, http.MethodGet, "/api/chats/"+chat.ID+"/image?path="+url.QueryEscape("/work/repo/shot.png"), nil)
+		if req := <-reqs; req.Path != "/work/repo/shot.png" || len(req.Roots) != 1 || req.MaxBytes != protocol.ChatImageMax {
+			t.Fatalf("image request: %+v", req)
+		}
+		if code != c.code {
+			t.Fatalf("%+v: status %d %s", c.res, code, raw)
+		}
+		if code == http.StatusOK && !bytes.Equal(raw, png) {
+			t.Fatalf("path image bytes mismatch")
+		}
+	}
+	if code, _ := cs.api(t, http.MethodGet, "/api/chats/"+chat.ID+"/image", nil); code != http.StatusBadRequest {
+		t.Fatalf("no query: %d", code)
 	}
 }

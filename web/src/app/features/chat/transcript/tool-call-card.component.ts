@@ -10,6 +10,7 @@ import { PathComponent } from '../../../shared/file-path/path.component';
 import { isWriteCall, viewerCall } from '../../../shared/file-viewer/file-view-model';
 import { FileViewerService } from '../../../shared/file-viewer/file-viewer.service';
 import { TRANSCRIPT_HOST } from '../../../shared/file-viewer/transcript-source';
+import { ChatImagesComponent } from './chat-images.component';
 import { AnsiSpan, DiffLine, FileDiff, ToolView, ansiSpans, clipLines, shortCommand, tidyOutput, toolView } from './tool-view';
 
 export function toolIcon(kind: string | undefined, name = ''): string {
@@ -54,7 +55,7 @@ let nextId = 0;
   selector: 'sy-tool-call-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MarkdownViewComponent, NgTemplateOutlet, PathComponent],
+  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, NgTemplateOutlet, PathComponent],
   styles: `
     .sy-term { background: #0d0e11; color: #c9cbd2; }
     .sy-ansi-black { color: #6b6e78; }
@@ -124,6 +125,11 @@ let nextId = 0;
           <app-icon name="chevron-right" [size]="11" />
         </span>
       </button>
+      @if (call().images?.length && !raw()) {
+        <div class="px-3 pb-2.5" [class.pt-0.5]="!expanded()">
+          <sy-chat-images [images]="call().images!" />
+        </div>
+      }
       @if (expanded()) {
         <div [id]="bodyId" class="px-3 pb-3 space-y-2">
           @if (!raw()) {
@@ -370,7 +376,7 @@ let nextId = 0;
           <pre class="max-h-72 overflow-auto rounded-[var(--sy-radius-md)] bg-black/30 p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ rawOutput() }}</pre>
         </div>
       }
-      @if (!call().input && !call().output && !call().paths?.length) {
+      @if (!call().input && !call().output && !call().paths?.length && !call().images?.length) {
         <div class="fs-11.5 text-[var(--sy-text-muted)]">No details reported.</div>
       }
     </ng-template>
@@ -434,6 +440,8 @@ export class ToolCallCardComponent {
     if (ec !== null && ec !== 0) return { text: `exit ${ec}`, cls: 'text-[var(--sy-red)]' };
     const n = this.children().length;
     if (n > 0) return { text: `${n} ${n === 1 ? 'step' : 'steps'}`, cls: 'text-[var(--sy-text-muted)]' };
+    const imgs = this.call().images?.length ?? 0;
+    if (imgs > 0) return { text: `${imgs} ${imgs === 1 ? 'image' : 'images'}`, cls: 'text-[var(--sy-text-muted)]' };
     return null;
   });
 

@@ -393,4 +393,39 @@ describe('refolding a moved window (SYR-HXACJ)', () => {
     expect(parent?.call.status).toBe('cancelled');
     expect(parent?.children?.[0].call.status).toBe('cancelled');
   });
+
+  it('merges image references on tool calls and assistant messages without duplicating (SYR-5FQ0H)', () => {
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'r1', name: 'Read', kind: 'read', status: 'running', input: '{"file_path":"/work/repo/shot.png"}', paths: ['/work/repo/shot.png'] },
+      }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: {
+          id: 'r1',
+          name: 'Read',
+          kind: 'read',
+          status: 'completed',
+          images: [{ path: '/work/repo/shot.png', media_type: 'image/png', name: 'shot.png' }],
+        },
+      }),
+      ev('message_delta', {
+        turn_id: 't1',
+        message_id: 'm1',
+        text: 'Preview: ',
+        images: [{ id: 'img1', media_type: 'image/png', name: 'acp.png' }],
+      }),
+      ev('message', {
+        turn_id: 't1',
+        message_id: 'm1',
+        text: 'Preview: done',
+        images: [{ id: 'img1', media_type: 'image/png', name: 'acp.png' }],
+      }),
+    ]);
+    const tool = s.items.find((i) => i.type === 'tool');
+    expect(tool?.call.images).toEqual([{ path: '/work/repo/shot.png', media_type: 'image/png', name: 'shot.png' }]);
+    const msg = s.items.find((i) => i.type === 'assistant');
+    expect(msg?.images).toEqual([{ id: 'img1', media_type: 'image/png', name: 'acp.png' }]);
+  });
 });

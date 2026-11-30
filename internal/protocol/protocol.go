@@ -67,11 +67,13 @@ const (
 
 	MsgFSList       = "fs.list"
 	MsgFSListResult = "fs.list.result"
-	// MsgFSRoots and MsgFSRead (hub -> worker, answered with the same type and id) serve
-	// the file viewer (SYR-AGZBX, SYR-4BX4X): a session's repo roots and home, and one
-	// file's current content inside a session's folders.
+	// MsgFSRoots, MsgFSRead and MsgFSImage (hub -> worker, answered with the same type
+	// and id) serve the file viewer (SYR-AGZBX, SYR-4BX4X) and chat image thumbnails
+	// (SYR-5FQ0H): a session's repo roots and home, one text file's current content, and
+	// one bounded image file inside a session's folders.
 	MsgFSRoots            = "fs.roots"
 	MsgFSRead             = "fs.read"
+	MsgFSImage            = "fs.image"
 	MsgWorktreeScan       = "git.worktree.scan"
 	MsgWorktreeScanResult = "git.worktree.scan.result"
 	MsgFileUpload         = "file.upload"
@@ -1148,12 +1150,13 @@ type FSReadRequest struct {
 	Roots []string `json:"roots"`
 }
 
-// FS read failures (FSReadResult.Code).
+// FS read failures (FSReadResult.Code, FSImageResult.Code).
 const (
 	FSReadOutside  = "outside"
 	FSReadNotFound = "not_found"
 	FSReadIsDir    = "is_dir"
 	FSReadInvalid  = "invalid"
+	FSReadTooLarge = "too_large"
 )
 
 // FSReadResult is a file's current content (redacted; up to ToolFileReadMax, else the
@@ -1164,6 +1167,24 @@ type FSReadResult struct {
 	Size      int64  `json:"size"`
 	Truncated bool   `json:"truncated"`
 	Binary    bool   `json:"binary"`
+	Code      string `json:"code,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// FSImageRequest reads an image file at Path (which must resolve inside one of Roots)
+// up to MaxBytes (default ChatImageMax).
+type FSImageRequest struct {
+	Path     string   `json:"path"`
+	Roots    []string `json:"roots"`
+	MaxBytes int64    `json:"max_bytes,omitzero"`
+}
+
+// FSImageResult is an image file's bytes and MIME type, or a failure Code (FSRead*).
+type FSImageResult struct {
+	Path      string `json:"path"`
+	MediaType string `json:"media_type,omitempty"`
+	Data      []byte `json:"data,omitempty"`
+	Size      int64  `json:"size"`
 	Code      string `json:"code,omitempty"`
 	Error     string `json:"error,omitempty"`
 }

@@ -167,3 +167,59 @@ func TestObservedToolDetail(t *testing.T) {
 		t.Fatal("unknown call found")
 	}
 }
+
+func TestFSImageContainmentAndCap(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "repo")
+	sibling := filepath.Join(base, "other")
+	for _, d := range []string{root, sibling} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	png := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+		0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
+		0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+		0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+		0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+		0x42, 0x60, 0x82,
+	}
+	shot := filepath.Join(root, "shot.png")
+	if err := os.WriteFile(shot, png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sibling, "secret.png"), png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "not.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "xss.svg"), []byte("<svg><script>alert(1)</script></svg>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	roots := []string{root}
+
+	res := fsImage(protocol.FSImageRequest{Path: shot, Roots: roots}, nil)
+	if res.Code != "" || res.MediaType != "image/png" || len(res.Data) != len(png) || res.Size != int64(len(png)) {
+		t.Fatalf("valid png = %+v", res)
+	}
+	if res := fsImage(protocol.FSImageRequest{Path: shot, Roots: roots, MaxBytes: 10}, nil); res.Code != protocol.FSReadTooLarge {
+		t.Errorf("too large = %+v", res)
+	}
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(sibling, "secret.png"), Roots: roots}, nil); res.Code != protocol.FSReadOutside {
+		t.Errorf("outside = %+v", res)
+	}
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "nope.png"), Roots: roots}, nil); res.Code != protocol.FSReadNotFound {
+		t.Errorf("missing = %+v", res)
+	}
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "not.txt"), Roots: roots}, nil); res.Code != protocol.FSReadInvalid {
+		t.Errorf("text file = %+v", res)
+	}
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "xss.svg"), Roots: roots}, nil); res.Code != protocol.FSReadInvalid {
+		t.Errorf("svg file = %+v", res)
+	}
+}

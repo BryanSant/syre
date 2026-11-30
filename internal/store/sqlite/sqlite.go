@@ -1180,6 +1180,10 @@ func (s *SQLiteStore) DeleteChatSession(ctx context.Context, id string) error {
 		_ = tx.Rollback()
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM chat_images WHERE chat_id = ?`, id); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM chat_sessions WHERE id = ?`, id)
 	if err != nil {
 		_ = tx.Rollback()

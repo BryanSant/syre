@@ -38,6 +38,7 @@ import type { TranscriptSource } from '../../../core/models/file-view.models';
 import { TRANSCRIPT_HOST } from '../../../shared/file-viewer/transcript-source';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
+import { ChatImagesComponent } from './chat-images.component';
 import { ElicitationAnswer, ElicitationCardComponent } from './elicitation-card.component';
 import { ErrorCardComponent } from './error-card.component';
 import { ToolCallCardComponent } from './tool-call-card.component';
@@ -81,7 +82,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   selector: 'sy-chat-transcript',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet],
+  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet],
   // Cards and file links below find the session through this (SYR-AGZBX).
   providers: [{ provide: TRANSCRIPT_HOST, useExisting: forwardRef(() => ChatTranscriptComponent) }],
   host: {
@@ -275,7 +276,14 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                     data-testid="assistant-message"
                     [attr.data-streaming]="it.streaming"
                   >
-                    <app-markdown-view [content]="it.text" />
+                    @if (it.text) {
+                      <app-markdown-view [content]="it.text" />
+                    }
+                    @if (it.images?.length) {
+                      <div [class.mt-2]="!!it.text">
+                        <sy-chat-images [images]="it.images!" />
+                      </div>
+                    }
                     @if (it.streaming) {
                       <span class="inline-block h-3.5 w-1.5 translate-y-0.5 rounded-sm bg-[var(--sy-text-secondary)] sy-pulse" aria-hidden="true"></span>
                     }
