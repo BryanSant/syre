@@ -73,6 +73,7 @@ export interface AgentToolCall {
   status?: ToolStatus;
   input?: string;
   output?: string;
+  exit_code?: number;
   paths?: string[];
   /** The hub holds this call's full input or file snapshots (GET .../tool-calls/{id}/detail). */
   has_detail?: boolean;

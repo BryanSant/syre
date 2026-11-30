@@ -678,7 +678,16 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 			switch st.Status {
 			case agyDone:
 				tc.Status = "completed"
-				tc.Output = chat.Redact(chat.Truncate(pbString(st.Payload, 140, 2, 1), 4000))
+				rawOut := pbString(st.Payload, 140, 2, 1)
+				tc.Output = chat.Redact(chat.Truncate(rawOut, 4000))
+				if tc.Kind == "execute" {
+					if code, ok := agyOutputExitCode(rawOut); ok {
+						tc.ExitCode = &code
+						if code != 0 {
+							tc.Status = "failed"
+						}
+					}
+				}
 			case agyFailed:
 				tc.Status = "failed"
 				tc.Output = chat.Redact(chat.Truncate(pbString(st.Error, 2), 4000))
@@ -722,6 +731,19 @@ func agyUsage(p []byte) *protocol.AgentTokenUsage {
 		return nil
 	}
 	return &protocol.AgentTokenUsage{InputTokens: int64(in), OutputTokens: int64(out)}
+}
+
+// agyOutputExitCode reads the exit code from a run_command output's header
+// ("Command exited with code N.", optionally preceded by Created At / Completed At or a
+// truncation banner, and always before "Command output:").
+func agyOutputExitCode(s string) (int, bool) {
+	head, _, _ := strings.Cut(s, "\nCommand output:")
+	m := agyExitCode.FindStringSubmatch(head)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	return n, err == nil
 }
 
 // agyToolCall describes a type-132 step's tool call (status running).

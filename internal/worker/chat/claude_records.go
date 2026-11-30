@@ -27,6 +27,9 @@ func ClaudePlan(input jsontext.Value) []protocol.AgentPlanItem { return claudePl
 // ClaudeToolResultText flattens a tool_result content (a string or content blocks).
 func ClaudeToolResultText(raw jsontext.Value) string { return claudeToolResultText(raw) }
 
+// ClaudeExitCode extracts a Bash tool_result's leading "Exit code N", if present.
+func ClaudeExitCode(text string) (int, bool) { return claudeToolExitCode(text) }
+
 // Redact removes token-looking strings from s.
 func Redact(s string) string { return ccRedact(s, nil) }
 

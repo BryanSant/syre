@@ -371,7 +371,8 @@ export class ToolCallCardComponent {
       const del = v.files.reduce((n, f) => n + f.removed, 0);
       return { text: `+${add} −${del}`, cls: 'text-[var(--sy-text-muted)]' };
     }
-    if (v.shape === 'shell' && v.exitCode !== null && v.exitCode !== 0) return { text: `exit ${v.exitCode}`, cls: 'text-[var(--sy-red)]' };
+    const ec = v.shape === 'shell' ? v.exitCode : (this.call().exit_code ?? null);
+    if (ec !== null && ec !== 0) return { text: `exit ${ec}`, cls: 'text-[var(--sy-red)]' };
     return null;
   });
 

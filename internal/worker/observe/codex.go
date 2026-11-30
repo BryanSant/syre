@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -426,6 +427,52 @@ func codexOutputText(raw jsontext.Value) string {
 	return ""
 }
 
+var (
+	codexHeaderExitRe = regexp.MustCompile(`(?i)^(?:Process exited with code|Exit code:?) (-?\d+)$`)
+	codexHeaderLineRe = regexp.MustCompile(`(?i)^(?:Chunk ID:|Wall time:?|Original token count:|Script (?:completed|running))`)
+)
+
+// codexOutputExitCode reads the exit code from a Codex rollout's shell/exec output:
+// unified-exec header lines ("Process exited with code N" / "Exit code: N"), a code-mode
+// cell's JSON body after "Output:", or a legacy shell JSON envelope's metadata.exit_code.
+func codexOutputExitCode(s string) (int, bool) {
+	rest := s
+	for {
+		line, after, hasNL := strings.Cut(rest, "\n")
+		trimmed := strings.TrimSpace(line)
+		if m := codexHeaderExitRe.FindStringSubmatch(trimmed); m != nil {
+			n, err := strconv.Atoi(m[1])
+			return n, err == nil
+		}
+		if strings.EqualFold(trimmed, "Output:") {
+			rest = after
+			break
+		}
+		if !hasNL || !codexHeaderLineRe.MatchString(trimmed) {
+			break
+		}
+		rest = after
+	}
+	t := strings.TrimSpace(rest)
+	if len(t) >= 2 && t[0] == '{' && t[len(t)-1] == '}' {
+		var env struct {
+			ExitCode *int `json:"exit_code"`
+			Metadata *struct {
+				ExitCode *int `json:"exit_code"`
+			} `json:"metadata"`
+		}
+		if json.Unmarshal([]byte(t), &env) == nil {
+			if env.ExitCode != nil {
+				return *env.ExitCode, true
+			}
+			if env.Metadata != nil && env.Metadata.ExitCode != nil {
+				return *env.Metadata.ExitCode, true
+			}
+		}
+	}
+	return 0, false
+}
+
 // CodexEvents turns rollout lines into normalized events:
 //
 //   - a turn starts: status working; it completes or is aborted: turn_end, status idle;
@@ -545,7 +592,8 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 				tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
 			case "custom_tool_call_output", "function_call_output":
-				for _, j := range jobs.returned(p.CallID, codexOutputText(p.Output)) {
+				rawOut := codexOutputText(p.Output)
+				for _, j := range jobs.returned(p.CallID, rawOut) {
 					job(j, at)
 				}
 				tc := tools[p.CallID]
@@ -554,7 +602,15 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 				}
 				delete(tools, p.CallID)
 				tc.Status = "completed"
-				tc.Output = redactCut(codexOutputText(p.Output), chat.ClaudeOutputMax)
+				tc.Output = redactCut(rawOut, chat.ClaudeOutputMax)
+				if tc.Kind == "execute" || tc.Name == "exec" || tc.Name == "exec_command" || tc.Name == "shell" || tc.Name == "write_stdin" {
+					if code, ok := codexOutputExitCode(rawOut); ok {
+						tc.ExitCode = &code
+						if code != 0 {
+							tc.Status = "failed"
+						}
+					}
+				}
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
 			}
 		case "token_usage_record":

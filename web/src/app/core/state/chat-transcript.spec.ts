@@ -288,4 +288,16 @@ describe('refolding a moved window (SYR-HXACJ)', () => {
     expect(text).toContain('Agent:\nAll tests pass. Want me to commit?');
     expect(transcriptText([])).toBe('');
   });
+
+  it('merges tool call exit_code including zero without clobbering it (SYR-QYAA4)', () => {
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('tool_call', { tool_call: { id: 't1', name: 'exec', kind: 'execute', status: 'running', input: 'echo ok' } }),
+      ev('tool_call', { tool_call: { id: 't1', name: 'exec', status: 'completed', output: 'ok', exit_code: 0 } }),
+      ev('tool_call', { tool_call: { id: 't1', name: 'exec', status: 'completed' } }),
+      ev('tool_call', { tool_call: { id: 't2', name: 'exec', kind: 'execute', status: 'failed', output: 'err', exit_code: 3 } }),
+    ]);
+    const tools = s.items.filter((i) => i.type === 'tool');
+    expect(tools[0].call.exit_code).toBe(0);
+    expect(tools[1].call.exit_code).toBe(3);
+  });
 });

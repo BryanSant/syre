@@ -246,14 +246,15 @@ type AgentChatEvent struct {
 
 // AgentToolCall is a tool invocation shown as a card in the transcript.
 type AgentToolCall struct {
-	ID     string   `json:"id"`
-	Name   string   `json:"name"`             // e.g. Bash, Edit, read_file
-	Kind   string   `json:"kind,omitempty"`   // read, edit, execute, search, fetch, think, other
-	Title  string   `json:"title,omitempty"`  // human summary, e.g. "Run: go test ./..."
-	Status string   `json:"status,omitempty"` // pending, running, completed, failed
-	Input  string   `json:"input,omitempty"`  // truncated JSON/text
-	Output string   `json:"output,omitempty"` // truncated text
-	Paths  []string `json:"paths,omitempty"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`             // e.g. Bash, Edit, read_file
+	Kind     string   `json:"kind,omitempty"`   // read, edit, execute, search, fetch, think, other
+	Title    string   `json:"title,omitempty"`  // human summary, e.g. "Run: go test ./..."
+	Status   string   `json:"status,omitempty"` // pending, running, completed, failed
+	Input    string   `json:"input,omitempty"`  // truncated JSON/text
+	Output   string   `json:"output,omitempty"` // truncated text
+	ExitCode *int     `json:"exit_code,omitzero"`
+	Paths    []string `json:"paths,omitempty"`
 	// HasDetail: the hub (or, for an observed session, its machine) holds the call's
 	// full input or file snapshots, served by the tool call's detail route (SYR-3K9GB).
 	HasDetail bool `json:"has_detail,omitzero"`

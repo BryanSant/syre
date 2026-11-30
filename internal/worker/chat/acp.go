@@ -14,6 +14,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -927,10 +928,24 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 		tc.Input = TruncateJSON(raw, acpToolTextMax)
 		SetFullInput(tc, raw, acpToolTextMax, Redact)
 	}
-	if out := toolContentText(u.Content); out != "" {
+	out := toolContentText(u.Content)
+	if out != "" {
 		tc.Output = truncate(out, acpToolTextMax)
 	} else if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
 		tc.Output = TruncateJSON(rawOutputText(u.RawOutput), acpToolTextMax)
+	}
+	if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
+		if code, ok := rawOutputExitCode(u.RawOutput); ok {
+			tc.ExitCode = &code
+		}
+	}
+	if tc.ExitCode == nil && tc.Kind == "execute" && out != "" {
+		if code, ok := acpContentExitCode(out); ok {
+			tc.ExitCode = &code
+		}
+	}
+	if tc.ExitCode != nil && *tc.ExitCode != 0 && tc.Status == "completed" {
+		tc.Status = "failed"
 	}
 	for _, l := range u.Locations {
 		if l.Path != "" && !contains(tc.Paths, l.Path) {
@@ -972,6 +987,80 @@ func rawOutputText(raw jsontext.Value) string {
 		}
 	}
 	return compactJSON(raw)
+}
+
+// rawOutputExitCode reads a command's exit code from an ACP rawOutput object:
+// Cursor/generic {"exitCode": N}, Grok Bash {"exit_code": N}, metadata.exit_code /
+// metadata.exitCode, and Copilot's contents[].{type:"shell_exit", exitCode: N}.
+func rawOutputExitCode(raw jsontext.Value) (int, bool) {
+	var o struct {
+		ExitCode  *int `json:"exitCode"`
+		ExitCode2 *int `json:"exit_code"`
+		Metadata  *struct {
+			ExitCode  *int `json:"exitCode"`
+			ExitCode2 *int `json:"exit_code"`
+		} `json:"metadata"`
+		Contents []struct {
+			Type     string `json:"type"`
+			ExitCode *int   `json:"exitCode"`
+		} `json:"contents"`
+	}
+	if unmarshal(raw, &o) != nil {
+		return 0, false
+	}
+	switch {
+	case o.ExitCode != nil:
+		return *o.ExitCode, true
+	case o.ExitCode2 != nil:
+		return *o.ExitCode2, true
+	case o.Metadata != nil && o.Metadata.ExitCode != nil:
+		return *o.Metadata.ExitCode, true
+	case o.Metadata != nil && o.Metadata.ExitCode2 != nil:
+		return *o.Metadata.ExitCode2, true
+	}
+	for _, c := range o.Contents {
+		if c.Type == "shell_exit" && c.ExitCode != nil {
+			return *c.ExitCode, true
+		}
+	}
+	return 0, false
+}
+
+var (
+	acpHeaderExitRe  = regexp.MustCompile(`(?i)^(?:Command exited with code (-?\d+)\.?|Exit code:? (-?\d+))$`)
+	acpShellIDExitRe = regexp.MustCompile(`<shellId: [^>]*?exit code (-?\d+)>\s*$`)
+)
+
+// acpContentExitCode reads an execute tool call's exit code from its content text when
+// rawOutput didn't carry one (e.g. Antigravity's "Command exited with code N." header or
+// Copilot's trailing "<shellId: … exit code N>").
+func acpContentExitCode(out string) (int, bool) {
+	rest := out
+	for range 2 {
+		if !strings.HasPrefix(rest, "Created At:") && !strings.HasPrefix(rest, "Completed At:") {
+			break
+		}
+		_, after, ok := strings.Cut(rest, "\n")
+		if !ok {
+			break
+		}
+		rest = after
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	line = strings.TrimSpace(line)
+	if m := acpHeaderExitRe.FindStringSubmatch(line); m != nil {
+		raw := m[1]
+		if raw == "" {
+			raw = m[2]
+		}
+		n, err := strconv.Atoi(raw)
+		return n, err == nil
+	}
+	if m := acpShellIDExitRe.FindStringSubmatch(out); m != nil {
+		n, err := strconv.Atoi(m[1])
+		return n, err == nil
+	}
+	return 0, false
 }
 
 // blockText extracts text from one ContentBlock.

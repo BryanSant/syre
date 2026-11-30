@@ -168,6 +168,13 @@ func agyMessageJob(sessionID string, p []byte) (*protocol.AgentJob, *protocol.Ag
 			// again: its card ends here.
 			tc = agyCallFrom(call)
 			tc.Status, tc.Output = "completed", chat.Redact(chat.Truncate(strings.TrimSpace(result), 4000))
+			if j.ExitCode != nil {
+				n := *j.ExitCode
+				tc.ExitCode = &n
+				if n != 0 {
+					tc.Status = "failed"
+				}
+			}
 			if j.Status == protocol.JobKilled {
 				tc.Status = "failed"
 			}

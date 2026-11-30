@@ -840,7 +840,16 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool) []protocol.Age
 					if b.IsError {
 						tc.Status = "failed"
 					}
-					tc.Output = redactCut(chat.ClaudeToolResultText(b.Content), chat.ClaudeOutputMax)
+					rawText := chat.ClaudeToolResultText(b.Content)
+					if tc.Kind == "execute" || tc.Name == "tool" {
+						if code, ok := chat.ClaudeExitCode(rawText); ok {
+							tc.ExitCode = &code
+							if code != 0 {
+								tc.Status = "failed"
+							}
+						}
+					}
+					tc.Output = redactCut(rawText, chat.ClaudeOutputMax)
 					add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, r.Timestamp)
 				}
 			}

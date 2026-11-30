@@ -1648,8 +1648,12 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		if it.AggregatedOutput != nil {
 			tc.Output = *it.AggregatedOutput
 		}
-		if it.ExitCode != nil && *it.ExitCode != 0 && tc.Status == "completed" {
-			tc.Status = "failed"
+		if it.ExitCode != nil {
+			n := *it.ExitCode
+			tc.ExitCode = &n
+			if n != 0 && tc.Status == "completed" {
+				tc.Status = "failed"
+			}
 		}
 		if it.ExitCode != nil && tc.Output == "" && tc.Status != "running" {
 			tc.Output = fmt.Sprintf("exit code %d", *it.ExitCode)
