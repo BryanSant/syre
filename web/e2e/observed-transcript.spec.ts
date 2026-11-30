@@ -318,10 +318,12 @@ test('observed session Adopt when idle switches to adopted chat and Release show
     observed_adopt: { task_id: 'obs-e2e-adopt', state: 'adopted', chat_id: 'chat-e2e-adopted', chat_sid: 'c-adopte2e' },
   });
 
-  await expect(page.getByTestId('session-release-chat')).toBeVisible({ timeout: 10_000 });
+  // The adopted chat shows in its session tab and in the chat pane: both offer Release.
+  const release = page.getByTestId('session-release-chat').first();
+  await expect(release).toBeVisible({ timeout: 10_000 });
 
   // Click Release -> hub pushes released status -> generic Released banner with CLI hint & Re-adopt.
-  await page.getByTestId('session-release-chat').click();
+  await release.click();
   push('fleet.update', { kind: 'chat_session', chat_session: { ...adoptedChat, status: 'released' } });
   const banner = page.getByTestId('chat-released-banner');
   await expect(banner).toBeVisible({ timeout: 10_000 });

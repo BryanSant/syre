@@ -108,6 +108,8 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 	w.expect(protocol.MsgTaskCancel, 3*time.Second)
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: task.ID, Status: protocol.TaskStatusCanceled})
 	waitFor(t, 3*time.Second, "canceled", func() bool { return mustTask(t, th.st, task.ID).Status == protocol.TaskStatusCanceled })
+	// The status lands before its transition event: wait for the event too (flaky under -race).
+	waitFor(t, 3*time.Second, "cancel event", func() bool { return len(taskEvents(t, th.st, task.ID)) >= 3 })
 
 	evs := taskEvents(t, th.st, task.ID)
 	type tr struct{ from, to, actor, source string }
