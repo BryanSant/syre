@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
@@ -17,6 +18,13 @@ const grokJobCommandMax = 2000
 //     background_reason}: a shell moved to the background (asked for, or by a timeout);
 //   - task_completed {task_snapshot {task_id, command, output_file, exit_code, signal,
 //     explicitly_killed, ...}, will_wake}: it ended.
+//
+// and for a sub-agent (SYR-F1E85; field names from the grok binary, no real session
+// with a sub-agent was at hand):
+//
+//   - subagent_spawned {subagent_id, parent_session_id, spawner_session_id, subagent_type,
+//     description, ...}: a sub-agent started;
+//   - subagent_finished {subagent_id, output, error, duration_ms, tool_calls, ...}: it ended.
 type grokTaskUpdate struct {
 	SessionUpdate string `json:"sessionUpdate"`
 	ToolCallID    string `json:"tool_call_id"`
@@ -24,6 +32,12 @@ type grokTaskUpdate struct {
 	Command       string `json:"command"`
 	OutputFile    string `json:"output_file"`
 	Description   string `json:"description"`
+	SubagentID    string `json:"subagent_id"`
+	SubagentType  string `json:"subagent_type"`
+	Label         string `json:"label"`
+	Task          string `json:"task"`
+	Error         any    `json:"error"`
+	Status        string `json:"status"`
 	Snapshot      *struct {
 		TaskID           string `json:"task_id"`
 		ExitCode         *int   `json:"exit_code"`
@@ -32,7 +46,9 @@ type grokTaskUpdate struct {
 }
 
 // GrokTaskJob turns the update of a grok _x.ai/session/update into the job step it
-// says: a running background shell for task_backgrounded; for task_completed the end of
+// says: a running sub-agent (JobAgent, titled by its description) for subagent_spawned
+// and its end for subagent_finished (failed when grok reports an error or a failed
+// status, else done); a running background shell for task_backgrounded; for task_completed the end of
 // that shell (killed when grok says it killed it, else failed on a non-zero or missing
 // exit code, else done). Any other update gives nil. Shared by the managed chat and the
 // observer.
@@ -42,6 +58,26 @@ func GrokTaskJob(update jsontext.Value) *protocol.AgentJob {
 		return nil
 	}
 	switch u.SessionUpdate {
+	case "subagent_spawned":
+		if u.SubagentID == "" {
+			return nil
+		}
+		title, _, _ := strings.Cut(strings.TrimSpace(cmp.Or(u.Description, u.Task, u.Label, u.SubagentType)), "\n")
+		return &protocol.AgentJob{TaskID: u.SubagentID, Kind: protocol.JobAgent,
+			Title:     Truncate(Redact(strings.TrimSpace(title)), 160),
+			AgentType: u.SubagentType, Background: true, Status: protocol.JobRunning}
+	case "subagent_finished":
+		if u.SubagentID == "" {
+			return nil
+		}
+		j := &protocol.AgentJob{TaskID: u.SubagentID, Status: protocol.JobDone}
+		switch st := strings.ToLower(u.Status); {
+		case st == "cancelled" || st == "canceled" || st == "killed":
+			j.Status = protocol.JobKilled
+		case st == "failed" || st == "error" || (u.Error != nil && u.Error != "" && u.Error != false):
+			j.Status = protocol.JobFailed
+		}
+		return j
 	case "task_backgrounded":
 		if u.TaskID == "" {
 			return nil
