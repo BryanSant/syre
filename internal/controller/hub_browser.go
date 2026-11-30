@@ -503,6 +503,8 @@ func (h *Hub) broadcastFleetUpdate(kind string, item any) {
 		p.ChatScope = item
 	case "person":
 		p.Person = item
+	case "observed_adopt":
+		p.ObservedAdopt = item
 	case "ticket_deleted", "space_deleted", "worker_deleted", "workspace_deleted", "project_deleted", "repo_deleted", "worktree_deleted", "chat_session_deleted", "device_revoked":
 		if id, ok := item.(string); ok {
 			p.DeletedID = id

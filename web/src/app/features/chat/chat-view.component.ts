@@ -18,8 +18,10 @@ import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { causeLine } from '../../core/models/control.models';
 import { SessionControlsComponent } from '../control/session-controls.component';
+import { ReleaseButtonComponent } from '../control/release-button.component';
 import { KeepToggleComponent } from '../control/keep-toggle.component';
 import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
+import { ReleasedBannerComponent } from './released-banner.component';
 import { ChatComposerComponent, ComposerSubmit } from './composer/chat-composer.component';
 import { ComposerSelection, emptySelection, normalizeSelection, pickDefaultAccount } from './composer/composer-logic';
 import { legacyItems } from './legacy-adapter';
@@ -68,6 +70,8 @@ export function chatTitleFrom(text: string): string {
     ChatComposerComponent,
     BackgroundJobsComponent,
     SessionControlsComponent,
+    ReleaseButtonComponent,
+    ReleasedBannerComponent,
     KeepToggleComponent,
   ],
   template: `
@@ -167,6 +171,9 @@ export function chatTitleFrom(text: string): string {
 
         @if (active(); as s) {
           @if (!renaming()) {
+            @if (isAgent() && s.agent_session_id) {
+              <sy-release-button [chatId]="s.id" [status]="status()" [hasAgentSession]="true" [compact]="true" />
+            }
             <sy-keep-toggle kind="chat" [id]="s.id" [keep]="!!s.keep" [compact]="true" />
           }
         }
@@ -268,28 +275,53 @@ export function chatTitleFrom(text: string): string {
       <div class="px-3 sm:px-4 pb-3 pt-2 shrink-0">
         <div class="max-w-3xl mx-auto">
           @if (active(); as a) {
-            <sy-background-jobs [activity]="activityStore.forChat(a.id)" sessionKind="chat" [sessionId]="a.id" />
+            @if (status() === 'released' || a.status === 'released') {
+              <sy-released-banner [chatId]="a.id" [sessionId]="a.agent_session_id || ''" [cwd]="a.cwd || ''" />
+            } @else {
+              <sy-background-jobs [activity]="activityStore.forChat(a.id)" sessionKind="chat" [sessionId]="a.id" />
+              <sy-chat-composer
+                [accounts]="composerAccounts()"
+                [(selection)]="selection"
+                [mode]="isApiChat() ? 'api' : 'agent'"
+                [busy]="busy()"
+                [contextLocked]="!!active()"
+                [scopeMode]="isCommanderChat()"
+                [scope]="scope()"
+                (scopeChange)="onScopeChange($event)"
+                [workFolder]="workFolder()"
+                (workFolderChange)="onWorkFolderChange($event)"
+                [sessionId]="orch.activeSessionId()"
+                [approvalNote]="active() ? 'Changes apply live when the agent supports it, otherwise from the next turn.' : ''"
+                [blockedReason]="creating() ? 'Starting the chat…' : status() === 'suspended' ? 'Suspended: resume the chat to continue' : ''"
+                (submitted)="submit($event)"
+                (stop)="stopTurn()"
+                (controlChange)="onControlChange($event)"
+                (refreshAccounts)="accounts.refresh(selection().workerId)"
+                (showRelogin)="showRelogin($event)"
+              />
+            }
+          } @else {
+            <sy-chat-composer
+              [accounts]="composerAccounts()"
+              [(selection)]="selection"
+              [mode]="isApiChat() ? 'api' : 'agent'"
+              [busy]="busy()"
+              [contextLocked]="false"
+              [scopeMode]="isCommanderChat()"
+              [scope]="scope()"
+              (scopeChange)="onScopeChange($event)"
+              [workFolder]="workFolder()"
+              (workFolderChange)="onWorkFolderChange($event)"
+              [sessionId]="orch.activeSessionId()"
+              [approvalNote]="''"
+              [blockedReason]="creating() ? 'Starting the chat…' : ''"
+              (submitted)="submit($event)"
+              (stop)="stopTurn()"
+              (controlChange)="onControlChange($event)"
+              (refreshAccounts)="accounts.refresh(selection().workerId)"
+              (showRelogin)="showRelogin($event)"
+            />
           }
-          <sy-chat-composer
-            [accounts]="composerAccounts()"
-            [(selection)]="selection"
-            [mode]="isApiChat() ? 'api' : 'agent'"
-            [busy]="busy()"
-            [contextLocked]="!!active()"
-            [scopeMode]="isCommanderChat()"
-            [scope]="scope()"
-            (scopeChange)="onScopeChange($event)"
-            [workFolder]="workFolder()"
-            (workFolderChange)="onWorkFolderChange($event)"
-            [sessionId]="orch.activeSessionId()"
-            [approvalNote]="active() ? 'Changes apply live when the agent supports it, otherwise from the next turn.' : ''"
-            [blockedReason]="creating() ? 'Starting the chat…' : status() === 'suspended' ? 'Suspended: resume the chat to continue' : ''"
-            (submitted)="submit($event)"
-            (stop)="stopTurn()"
-            (controlChange)="onControlChange($event)"
-            (refreshAccounts)="accounts.refresh(selection().workerId)"
-            (showRelogin)="showRelogin($event)"
-          />
         </div>
       </div>
     </div>

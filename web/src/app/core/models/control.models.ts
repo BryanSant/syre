@@ -347,3 +347,45 @@ export function isTimelineEvent(ev: FleetEvent): boolean {
   if (ev.cause?.actor === 'user') return true;
   return ev.kind !== 'status';
 }
+
+// --- Observed Adopt & Chat Release (SYR-JN03G, SYR-HY0DX) ---
+
+export type AdoptMode = 'auto' | 'interrupt' | 'when_idle';
+
+export interface AdoptObservedResult {
+  ok: boolean;
+  state: 'adopted' | 'waiting' | 'conflict' | 'cannot_stop' | (string & {});
+  task_id?: string;
+  chat_id?: string;
+  chat_sid?: string;
+  live?: boolean;
+  pid?: number;
+  status?: string;
+  active_jobs?: number;
+  lock_held?: boolean;
+  can_stop?: boolean;
+  stopped_pid?: number;
+  reason?: string;
+}
+
+export interface ObservedAdoptUpdate {
+  task_id: string;
+  state: 'waiting' | 'adopted' | 'canceled' | 'failed' | (string & {});
+  chat_id?: string;
+  chat_sid?: string;
+  reason?: string;
+}
+
+export interface ReleaseChatResult {
+  ok: boolean;
+  chat_id: string;
+  chat_sid?: string;
+  status?: string;
+  session_id?: string;
+  cwd?: string;
+  agent?: string;
+  cli_command?: string;
+  env?: Record<string, string>;
+  conflict?: boolean;
+  reason?: string;
+}

@@ -112,8 +112,13 @@ test('an observed session tab shows its transcript and follows it live', async (
     ],
   });
   await expect(transcript).toContainText('Found it: the TTL is in seconds, not ms.');
-  // Read-only: no composer in the tab.
+  // Read-only: no composer in the tab, no broken managed controls (SYR-DP2K9), and Adopt is shown (SYR-JN03G).
   await expect(page.getByTestId('observed-transcript').locator('textarea')).toHaveCount(0);
+  await expect(page.getByTestId('session-suspend')).toHaveCount(0);
+  await expect(page.getByTestId('session-cancel')).toHaveCount(0);
+  await expect(page.getByTestId('session-veto')).toHaveCount(0);
+  await expect(page.getByTestId('session-hold-btn')).toHaveCount(0);
+  await expect(page.getByTestId('session-adopt')).toBeVisible();
 });
 
 test('the machine list shows managed and observed sessions; an observed one opens read-only', async ({
@@ -189,4 +194,138 @@ test('the machine list shows managed and observed sessions; an observed one open
   const transcript = page.getByTestId('observed-transcript');
   await expect(transcript).toContainText('Started in a terminal outside Syre');
   await expect(transcript.locator('textarea')).toHaveCount(0);
+});
+
+test('observed session Adopt when idle switches to adopted chat and Release shows generic banner', async ({
+  page,
+}) => {
+  const env = loadEnv();
+  let client: WebSocketRoute | null = null;
+  await page.routeWebSocket(/\/ws\/client/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => ws.send(m));
+    client = ws;
+  });
+  const push = (type: string, payload: unknown) =>
+    client?.send(JSON.stringify({ type, payload, ts: new Date().toISOString() }));
+  const now = new Date().toISOString();
+
+  await page.route(/\/api\/tasks\/obs-e2e-adopt\/transcript/, (route) =>
+    route.fulfill({
+      json: {
+        external_id: 'sess-e2e-adopt',
+        available: true,
+        events: [
+          { chat_id: '', seq: 1, kind: 'user_message', turn_id: 'u1', message_id: 'u1', text: 'Investigate lock contention', at: now },
+        ],
+      },
+    }),
+  );
+  await page.route(/\/api\/tasks\/obs-e2e-adopt\/adopt$/, async (route) => {
+    const body = route.request().postDataJSON() as { mode?: string } | null;
+    if (body?.mode === 'when_idle') {
+      await route.fulfill({
+        status: 202,
+        json: { ok: true, state: 'waiting', task_id: 'obs-e2e-adopt', live: true, pid: 7777, status: 'working', can_stop: true },
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 409,
+      json: { ok: false, state: 'conflict', task_id: 'obs-e2e-adopt', live: true, pid: 7777, status: 'working', can_stop: true, reason: 'Session is working' },
+    });
+  });
+  await page.route(/\/api\/chats\/chat-e2e-adopted\/events/, (route) =>
+    route.fulfill({ json: { events: [], history: { first_seq: 0, last_seq: 0, total: 0 }, offset: 0 } }),
+  );
+  await page.route(/\/api\/chats\/chat-e2e-adopted\/release$/, (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        chat_id: 'chat-e2e-adopted',
+        chat_sid: 'c-adopte2e',
+        status: 'released',
+        session_id: 'sess-e2e-adopt',
+        cwd: '/tmp/obs',
+        agent: 'claude',
+        cli_command: 'cd /tmp/obs && claude --resume sess-e2e-adopt',
+      },
+    }),
+  );
+
+  await page.goto(`${env.baseURL}/command`);
+  await page.getByRole('button', { name: 'Use recovery key' }).click();
+  await page.locator('#token').fill(env.adminToken);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.locator('#token')).toBeHidden();
+  await expect.poll(() => client !== null).toBe(true);
+
+  push('fleet.update', {
+    kind: 'task',
+    task: {
+      id: 'obs-e2e-adopt',
+      sid: 't-adopte2e',
+      external_id: 'sess-e2e-adopt',
+      worker_id: env.workerId,
+      agent: 'claude',
+      status: 'running',
+      origin: 'external',
+      session_kind: 'chat',
+      mode: 'interactive',
+      workdir: '/tmp/obs',
+      prompt: '',
+      title: 'Lock investigation',
+      created_at: now,
+      started_at: now,
+    },
+  });
+
+  const line = page.locator('[data-work-item="t-adopte2e"] button').first();
+  await expect(line).toBeVisible({ timeout: 10_000 });
+  await line.click();
+
+  // Click Adopt -> live working popover -> click Adopt when idle -> armed Waiting to adopt…
+  await page.getByTestId('session-adopt').click();
+  await expect(page.getByTestId('adopt-popover')).toContainText('PID 7777');
+  await expect(page.getByTestId('adopt-interrupt')).toBeVisible();
+  await page.getByTestId('adopt-when-idle').click();
+  await expect(page.getByTestId('adopt-waiting')).toBeVisible();
+
+  // Hub pushes the adopted chat and completion update -> tab switches automatically.
+  const adoptedChat = {
+    id: 'chat-e2e-adopted',
+    sid: 'c-adopte2e',
+    title: 'Lock investigation',
+    backend: 'agent',
+    provider: '',
+    model: '',
+    worker_id: env.workerId,
+    agent: 'claude',
+    account_id: 'claude',
+    cwd: '/tmp/obs',
+    agent_session_id: 'sess-e2e-adopt',
+    status: 'idle',
+    fleet_tools: false,
+    suspended_by: '',
+    keep: false,
+    created_at: now,
+    updated_at: now,
+  };
+  push('fleet.update', { kind: 'chat_session', chat_session: adoptedChat });
+  push('fleet.update', {
+    kind: 'observed_adopt',
+    observed_adopt: { task_id: 'obs-e2e-adopt', state: 'adopted', chat_id: 'chat-e2e-adopted', chat_sid: 'c-adopte2e' },
+  });
+
+  await expect(page.getByTestId('session-release-chat')).toBeVisible({ timeout: 10_000 });
+
+  // Click Release -> hub pushes released status -> generic Released banner with CLI hint & Re-adopt.
+  await page.getByTestId('session-release-chat').click();
+  push('fleet.update', { kind: 'chat_session', chat_session: { ...adoptedChat, status: 'released' } });
+  const banner = page.getByTestId('chat-released-banner');
+  await expect(banner).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId('released-session-id')).toContainText('sess-e2e-adopt');
+  await expect(page.getByTestId('released-cli-command')).toContainText('claude --resume sess-e2e-adopt');
+  await expect(page.getByTestId('chat-readopt')).toBeVisible();
 });

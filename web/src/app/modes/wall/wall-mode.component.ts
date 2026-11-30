@@ -4,8 +4,10 @@ import { WorkItem } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { SessionChatComponent } from '../../features/chat/session-chat.component';
+import { AdoptButtonComponent } from '../../features/control/adopt-button.component';
 import { SessionControlsComponent } from '../../features/control/session-controls.component';
 import { XtermPaneComponent } from '../../features/terminal/xterm-pane.component';
+import { ObservedTranscriptComponent } from '../command/observed-transcript.component';
 import { IconComponent } from '../../shared/icon.component';
 import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -50,7 +52,9 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
     PopoverTriggerDirective,
     ControlLabelComponent,
     SessionControlsComponent,
+    AdoptButtonComponent,
     SessionChatComponent,
+    ObservedTranscriptComponent,
     XtermPaneComponent,
   ],
   host: { class: 'flex flex-col h-full min-h-0' },
@@ -157,6 +161,8 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
             <div class="flex-1 min-h-0">
               @if (t.item.kind === 'chat') {
                 <sy-session-chat class="h-full" [chatId]="t.item.id" [compact]="true" />
+              } @else if (t.item.observed && t.item.sessionKind !== 'terminal') {
+                <sy-observed-transcript class="block h-full" [taskId]="t.item.id" [agent]="t.item.agent" />
               } @else {
                 @defer (on immediate) {
                   <app-xterm-pane class="block h-full" [taskId]="t.item.id" [visible]="true" [bare]="true" />
@@ -166,7 +172,11 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
               }
             </div>
             <footer class="flex flex-wrap items-center gap-1 px-2.5 py-1.5 shrink-0 border-t border-[var(--sy-hairline)]">
-              <sy-session-controls [kind]="t.item.kind" [sessionId]="t.item.id" [status]="t.item.status" [showHold]="t.item.live" [compact]="compactControls()" />
+              @if (!t.item.observed) {
+                <sy-session-controls [kind]="t.item.kind" [sessionId]="t.item.id" [status]="t.item.status" [showHold]="t.item.live" [compact]="compactControls()" />
+              } @else if (t.item.sessionKind !== 'terminal') {
+                <sy-adopt-button [taskId]="t.item.id" [agent]="t.item.agent" [status]="t.item.status" [compact]="compactControls()" />
+              }
               @if (t.item.kind === 'task' && t.item.live && !t.item.observed) {
                 <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="takeControl.has(t.item.id)" [attr.data-testid]="'take-control-' + t.item.sid" (click)="takeControl.toggle(t.item.id)">
                   <app-icon [name]="takeControl.has(t.item.id) ? 'unlock' : 'hand'" [size]="11" />

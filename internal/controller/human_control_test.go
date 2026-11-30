@@ -965,3 +965,44 @@ func TestReleaseHoldToolAsksTheUser(t *testing.T) {
 		t.Fatalf("release note: %+v", rel)
 	}
 }
+
+func TestExternalTaskRefusesManagedControls(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	w := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
+	w.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
+		ExternalID: "ext-ctrl-1",
+		Agent:      "claude",
+		Cwd:        "/tmp/repo",
+		Status:     "working",
+		Source:     "transcript",
+		Title:      "External session",
+	})
+	var ext store.Task
+	waitFor(t, 3*time.Second, "external task recorded", func() bool {
+		got, err := th.st.GetExternalTask(context.Background(), "w1", "ext-ctrl-1")
+		if err != nil {
+			return false
+		}
+		ext = got
+		return true
+	})
+
+	if _, err := th.h.SuspendTask(userCtx(), ext.ID); err == nil {
+		t.Fatal("expected SuspendTask to refuse external session")
+	}
+	if _, err := th.svc.CancelTask(userCtx(), ext.ID); err == nil {
+		t.Fatal("expected CancelTask to refuse external session")
+	}
+	if _, err := th.h.VetoTask(userCtx(), ext.ID, "wrong_approach", "stop"); err == nil {
+		t.Fatal("expected VetoTask to refuse external session")
+	}
+	// Task stays running, no hold created, no commander veto memory recorded.
+	got := mustTask(t, th.st, ext.ID)
+	if got.Status != protocol.TaskStatusRunning {
+		t.Fatalf("external task status changed to %q, want running", got.Status)
+	}
+	if hs := activeHolds(t, th.st); len(hs) != 0 {
+		t.Fatalf("unexpected holds after refused external controls: %+v", hs)
+	}
+}

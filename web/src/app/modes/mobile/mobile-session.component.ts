@@ -10,6 +10,7 @@ import { ControlStore } from '../../core/state/control.store';
 import { formatSince } from '../../core/state/questions-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { sessionActions } from '../../features/control/session-controls.component';
+import { AdoptButtonComponent } from '../../features/control/adopt-button.component';
 import { shortWhen } from '../../features/control/pause-everything.component';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
@@ -27,7 +28,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
   selector: 'sy-mobile-session',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, RouterLink, IconComponent, ControlLabelComponent, ModalDialogComponent, NeedsYouItemComponent],
+  imports: [DisplayIdPipe, RouterLink, IconComponent, ControlLabelComponent, ModalDialogComponent, NeedsYouItemComponent, AdoptButtonComponent],
   host: { class: 'flex flex-col h-full min-h-0 overflow-y-auto' },
   template: `
     <div class="px-4 pt-4 pb-1">
@@ -59,21 +60,26 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       </dl>
 
       <div class="grid grid-cols-2 gap-2 px-4 pt-4" role="group" aria-label="Controls">
-        @if (actions().resume) {
-          <button type="button" class="sy-btn sy-btn-soft h-[44px] text-[var(--sy-violet)]" data-testid="mobile-resume-session" [disabled]="busy()" (click)="resume()">Resume</button>
-        } @else {
-          <button type="button" class="sy-btn sy-btn-soft h-[44px]" data-testid="mobile-suspend" [disabled]="busy() || !actions().suspend" (click)="suspend()">Suspend</button>
+        @if (!it.observed) {
+          @if (actions().resume) {
+            <button type="button" class="sy-btn sy-btn-soft h-[44px] text-[var(--sy-violet)]" data-testid="mobile-resume-session" [disabled]="busy()" (click)="resume()">Resume</button>
+          } @else {
+            <button type="button" class="sy-btn sy-btn-soft h-[44px]" data-testid="mobile-suspend" [disabled]="busy() || !actions().suspend" (click)="suspend()">Suspend</button>
+          }
+          @if (it.hold; as h) {
+            <button type="button" class="sy-btn sy-btn-soft h-[44px] text-[#e6b763]" data-testid="mobile-release" [disabled]="control.isBusy(h.id)" (click)="control.releaseHold(h)">Release hold</button>
+          } @else {
+            <button type="button" class="sy-btn sy-btn-soft h-[44px]" data-testid="mobile-hold" [disabled]="busy() || !it.live" (click)="control.holdSession(it.kind, it.id)">Hold</button>
+          }
+          <button type="button" class="sy-btn h-[44px] bg-[var(--sy-red-soft)] text-[#f3a3a3]" data-testid="mobile-veto" [disabled]="busy() || !(actions().veto || it.column === 'review')" (click)="vetoing.set(true)">Veto…</button>
         }
-        @if (it.hold; as h) {
-          <button type="button" class="sy-btn sy-btn-soft h-[44px] text-[#e6b763]" data-testid="mobile-release" [disabled]="control.isBusy(h.id)" (click)="control.releaseHold(h)">Release hold</button>
-        } @else {
-          <button type="button" class="sy-btn sy-btn-soft h-[44px]" data-testid="mobile-hold" [disabled]="busy() || !it.live" (click)="control.holdSession(it.kind, it.id)">Hold</button>
-        }
-        <button type="button" class="sy-btn h-[44px] bg-[var(--sy-red-soft)] text-[#f3a3a3]" data-testid="mobile-veto" [disabled]="busy() || !(actions().veto || it.column === 'review')" (click)="vetoing.set(true)">Veto…</button>
-        @if (it.column === 'review') {
+        @if (!it.observed && it.column === 'review') {
           <button type="button" class="sy-btn sy-btn-soft h-[44px]" data-testid="mobile-approve" [disabled]="approving()" (click)="approve()">Approve</button>
-        } @else {
+        } @else if (it.observed && it.sessionKind !== 'terminal') {
+          <sy-adopt-button class="justify-center" [taskId]="it.id" [agent]="it.agent" [status]="it.status" />
           <a class="sy-btn sy-btn-soft h-[44px] no-underline" [routerLink]="['/command', it.sid]">Open full view</a>
+        } @else {
+          <a class="sy-btn sy-btn-soft h-[44px] no-underline" [class.col-span-2]="it.observed" [routerLink]="['/command', it.sid]">Open full view</a>
         }
       </div>
       @if (reviewNote()) {

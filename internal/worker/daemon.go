@@ -974,6 +974,30 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			}
 			d.sendJSONWithID(protocol.MsgObservedToolDetail, reqID, res)
 		}()
+	case protocol.MsgObservedAdopt:
+		req, err := protocol.DecodePayload[protocol.ObservedAdoptRequest](env)
+		if err != nil {
+			return
+		}
+		reqID := env.ID
+		go func() {
+			ctx, cancel := context.WithTimeout(daemonCtx, 45*time.Second)
+			defer cancel()
+			res := d.handleObservedAdopt(ctx, req)
+			d.sendJSONWithID(protocol.MsgObservedAdopt, reqID, res)
+		}()
+	case protocol.MsgAgentChatRelease:
+		req, err := protocol.DecodePayload[protocol.AgentChatReleaseRequest](env)
+		if err != nil {
+			return
+		}
+		reqID := env.ID
+		go func() {
+			ctx, cancel := context.WithTimeout(daemonCtx, 60*time.Second)
+			defer cancel()
+			res := d.handleChatRelease(ctx, req)
+			d.sendJSONWithID(protocol.MsgAgentChatRelease, reqID, res)
+		}()
 	case protocol.MsgJobDetail:
 		req, err := protocol.DecodePayload[protocol.JobDetailRequest](env)
 		if err != nil {

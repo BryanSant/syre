@@ -265,9 +265,10 @@ type Hub struct {
 	blocks   blockLog
 	recent   recentActions
 	// transcripts are observed sessions' transcripts being viewed (memory only).
-	transcripts transcriptCache
-	ports       portsCache
-	checkouts   checkoutState
+	transcripts   transcriptCache
+	pendingAdopts pendingAdoptState
+	ports         portsCache
+	checkouts     checkoutState
 	// retention is the history compaction state (retention.go). RetentionEvery is how
 	// often a bounded pass runs (0 disables the loop) after RetentionStartDelay;
 	// RetentionBatch and RetentionPause size the batches and the yield between them;

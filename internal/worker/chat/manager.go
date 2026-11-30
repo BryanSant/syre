@@ -460,6 +460,83 @@ func (m *Manager) CloseChat(chatID string) {
 	m.enqueue(c, func() { m.closeSession(c, "closed by hub") })
 }
 
+// CloseChatWait ends the chat's engine process and waits until the session has closed
+// (releasing any exclusive session locks) or ctx expires. When cancelTurn is true and a
+// turn is running, it cancels the turn and waits up to grace before closing.
+func (m *Manager) CloseChatWait(ctx context.Context, chatID string, cancelTurn bool, grace time.Duration) error {
+	if grace <= 0 {
+		grace = time.Duration(protocol.DefaultStopGraceS) * time.Second
+	}
+	maxGrace := time.Duration(protocol.MaxStopGraceS) * time.Second
+	if grace > maxGrace {
+		grace = maxGrace
+	}
+	c := m.chat(chatID, false)
+	if c == nil {
+		return nil
+	}
+	done := make(chan struct{})
+	m.enqueue(c, func() {
+		c.mu.Lock()
+		sess := c.sess
+		turnActive := c.turnActive
+		gen := c.gen
+		c.mu.Unlock()
+		if sess == nil {
+			close(done)
+			return
+		}
+		m.thawForClose(c, sess)
+		if !cancelTurn || !turnActive {
+			m.closeSession(c, "released by hub")
+			close(done)
+			return
+		}
+		m.doControl(c, protocol.AgentChatControl{ChatID: chatID, Cancel: true})
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			deadline := time.NewTimer(grace)
+			defer deadline.Stop()
+			tick := time.NewTicker(25 * time.Millisecond)
+			defer tick.Stop()
+			for {
+				c.mu.Lock()
+				finished := c.gen != gen || !c.turnActive || c.sess == nil
+				c.mu.Unlock()
+				if finished {
+					break
+				}
+				select {
+				case <-deadline.C:
+					goto closeNow
+				case <-ctx.Done():
+					goto closeNow
+				case <-m.stop:
+					goto closeNow
+				case <-tick.C:
+				}
+			}
+		closeNow:
+			m.enqueue(c, func() {
+				defer close(done)
+				c.mu.Lock()
+				same := c.gen == gen && c.sess != nil
+				c.mu.Unlock()
+				if same {
+					m.closeSession(c, "released by hub")
+				}
+			})
+		}()
+	})
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // StopChat performs a graceful stop of an agent chat: thaws if suspended, cancels any
 // in-flight turn, waits up to grace (default 10s, max 300s) for the turn to end, and
 // then closes the session (killing the engine process group / job object if still alive).

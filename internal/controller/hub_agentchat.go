@@ -250,6 +250,12 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if before.Status == protocol.ChatStatusSuspended && cs.SuspendedBy != "" && o.cause == nil {
 		cs.Status = protocol.ChatStatusSuspended
 	}
+	// A released chat stays released against late idle close events from the engine we
+	// just shut down.
+	if before.Status == protocol.ChatStatusReleased && o.fromWorker != nil &&
+		ev.Kind == protocol.EventStatus && ev.Status == protocol.ChatStatusIdle {
+		cs.Status = protocol.ChatStatusReleased
+	}
 	var transition *store.Cause
 	if cs.Status != before.Status {
 		c := h.chatEventCause(ctx, cs, ev, o)
@@ -977,6 +983,17 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 			Retryable: true,
 		}
 		h.hubError(ctx, cs.ID, e)
+		return errors.New(e.Message)
+	}
+	if cs.Status == protocol.ChatStatusReleased {
+		e := protocol.AgentChatError{
+			Kind:      protocol.ErrKindOther,
+			Message:   "This session was released from Syre so another client can open it. Re-adopt it to send messages here.",
+			Retryable: false,
+		}
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &e}, emitOpts{
+			update: func(s *store.ChatSession) { s.Status = protocol.ChatStatusReleased },
+		})
 		return errors.New(e.Message)
 	}
 	wc := h.workerConnFor(cs.WorkerID)

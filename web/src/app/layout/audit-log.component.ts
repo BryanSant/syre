@@ -19,6 +19,8 @@ export const AUDIT_ACTIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'task.release_control', label: 'Release control' },
   { id: 'task.steer', label: 'Steer' },
   { id: 'task.cancel', label: 'Cancel' },
+  { id: 'chat.adopt', label: 'Adopt session' },
+  { id: 'chat.release', label: 'Release session' },
   { id: 'git.commit', label: 'Git commit' },
   { id: 'worker.remove', label: 'Remove host' },
   { id: 'worker.restart', label: 'Restart syred' },

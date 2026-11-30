@@ -326,6 +326,9 @@ func (h *Hub) VetoTask(ctx context.Context, taskID, reason, note string) (Action
 	if err != nil {
 		return ActionResult{}, err
 	}
+	if t.Origin == protocol.TaskOriginExternal {
+		return ActionResult{}, fmt.Errorf("task %s was started outside Syre: observed sessions cannot be vetoed", t.SID)
+	}
 	label, err := vetoLabel(reason)
 	if err != nil {
 		return ActionResult{}, err

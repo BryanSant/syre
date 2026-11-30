@@ -355,6 +355,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 	h.mu.Unlock()
 	if current {
 		h.cleanupWorkerLogins(wModel.ID)
+		h.cancelWorkerPendingAdopts(wModel.ID, "Machine disconnected")
 	}
 	if dead.Load() && current {
 		h.logger.Warn("link to "+wModel.Name+" is dead: nothing received for "+lv.Config().DeadAfter.String()+"; marking it offline", "worker_id", wModel.ID)

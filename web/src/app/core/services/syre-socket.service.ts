@@ -38,7 +38,8 @@ import { AuditStore } from '../state/audit.store';
 import { QuestionView } from '../models/question.models';
 import { QuestionsStore } from '../state/questions.store';
 import { ControlStore } from '../state/control.store';
-import { FleetEvent, FleetPause, Hold, OverrideRequest, UserRequest, Veto } from '../models/control.models';
+import { FleetEvent, FleetPause, Hold, ObservedAdoptUpdate, OverrideRequest, UserRequest, Veto } from '../models/control.models';
+import { SessionHandoffStore } from '../state/session-handoff.store';
 import { CHAT_PROTOCOL } from './chat-protocol';
 import { FleetStore } from '../state/fleet.store';
 import { TicketStore } from '../state/ticket.store';
@@ -69,6 +70,7 @@ export class SyreSocketService {
   private readonly commanderStore = inject(CommanderStore);
   private readonly auditStore = inject(AuditStore);
   private readonly controlStore = inject(ControlStore);
+  private readonly handoffStore = inject(SessionHandoffStore);
   private readonly questionsStore = inject(QuestionsStore);
   private readonly agentChat = inject(AgentChatStore);
   private readonly observed = inject(ObservedTranscriptStore);
@@ -196,6 +198,7 @@ export class SyreSocketService {
       this.state.set('connected');
       void this.fleetStore.refresh();
       void this.agentAccounts.load();
+      void this.handoffStore.loadPendingAdopts();
       if (isReconnect) {
         void this.commanderStore.onReconnected();
         void this.agentChat.onReconnected();
@@ -297,6 +300,7 @@ export class SyreSocketService {
           machine_groups?: MachineGroup[];
           chat_scope?: ChatScopeView;
           person?: Person;
+          observed_adopt?: ObservedAdoptUpdate;
         } | undefined;
         if (!p) return;
         if (p.kind === 'worker' && p.worker) {
@@ -347,6 +351,8 @@ export class SyreSocketService {
           this.fleetStore.applyMachineLabels(p.worker_id, p.labels ?? []);
         } else if (p.kind === 'person' && p.person) {
           this.people.apply(p.person);
+        } else if (p.kind === 'observed_adopt' && p.observed_adopt) {
+          this.handoffStore.applyAdoptUpdate(p.observed_adopt);
         } else if (p.kind === 'machine_groups') {
           this.fleetStore.applyMachineGroups(p.machine_groups ?? []);
         } else if (p.kind === 'chat_scope' && p.chat_scope) {

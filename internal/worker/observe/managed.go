@@ -29,6 +29,21 @@ func (ms *ManagedSet) Mark(agent, sessionID string) {
 	ms.m[agent+"/"+sessionID] = struct{}{}
 }
 
+// Unmark removes agent's session id from the managed set (including any wildcard-agent
+// mark) so the observe pipeline can pick it up again if another client resumes it.
+func (ms *ManagedSet) Unmark(agent, sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	if ms.m == nil {
+		return
+	}
+	delete(ms.m, agent+"/"+sessionID)
+	delete(ms.m, "/"+sessionID)
+}
+
 // Has reports whether s was marked managed.
 func (ms *ManagedSet) Has(s Session) bool {
 	ms.mu.Lock()

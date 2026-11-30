@@ -104,25 +104,27 @@ import { displayId } from '../../core/models/ticket-label';
         @if (decision(); as d) {
           <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" data-testid="review-decision">{{ d }}</p>
         }
-        @if (it.column === 'review') {
-          @if (approvePreview(); as preview) {
-            <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" data-testid="review-delivery-action">{{ preview }}</p>
-          }
-          <div class="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Decision">
-            <button type="button" class="sy-btn sy-btn-sm bg-[var(--sy-green-soft)] text-[#a8dbb3]" data-testid="review-approve" [disabled]="sending()" (click)="approve(it)">
-              <app-icon name="check" [size]="11" />
-              Approve
-            </button>
-            <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="review-request-changes" [attr.aria-expanded]="changing()" (click)="changing.set(!changing())">Request changes</button>
-            <sy-session-controls [kind]="it.kind" [sessionId]="it.id" [status]="it.status" [vetoAlways]="true" />
-          </div>
-        } @else {
-          <div class="flex flex-wrap items-center gap-1.5 pt-1">
-            <sy-session-controls [kind]="it.kind" [sessionId]="it.id" [status]="it.status" [showHold]="it.live" />
-            @if (it.live) {
-              <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="changing.set(!changing())" [attr.aria-expanded]="changing()">Steer…</button>
+        @if (!it.observed) {
+          @if (it.column === 'review') {
+            @if (approvePreview(); as preview) {
+              <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" data-testid="review-delivery-action">{{ preview }}</p>
             }
-          </div>
+            <div class="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Decision">
+              <button type="button" class="sy-btn sy-btn-sm bg-[var(--sy-green-soft)] text-[#a8dbb3]" data-testid="review-approve" [disabled]="sending()" (click)="approve(it)">
+                <app-icon name="check" [size]="11" />
+                Approve
+              </button>
+              <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="review-request-changes" [attr.aria-expanded]="changing()" (click)="changing.set(!changing())">Request changes</button>
+              <sy-session-controls [kind]="it.kind" [sessionId]="it.id" [status]="it.status" [vetoAlways]="true" />
+            </div>
+          } @else {
+            <div class="flex flex-wrap items-center gap-1.5 pt-1">
+              <sy-session-controls [kind]="it.kind" [sessionId]="it.id" [status]="it.status" [showHold]="it.live" />
+              @if (it.live) {
+                <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="changing.set(!changing())" [attr.aria-expanded]="changing()">Steer…</button>
+              }
+            </div>
+          }
         }
 
         @if (changing()) {

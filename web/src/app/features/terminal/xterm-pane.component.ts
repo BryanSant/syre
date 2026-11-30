@@ -177,7 +177,9 @@ import { SessionControlsComponent } from '../control/session-controls.component'
               </button>
 
               @if (task(); as t) {
-                <sy-session-controls kind="task" [sessionId]="t.id" [status]="t.status" [compact]="true" />
+                @if (t.origin !== 'external') {
+                  <sy-session-controls kind="task" [sessionId]="t.id" [status]="t.status" [compact]="true" />
+                }
               }
             </div>
           </div>

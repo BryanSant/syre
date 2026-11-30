@@ -87,6 +87,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 			h.recordTaskTransition(ctx, updated, prev, *t.Cause, "")
 		}
 		h.broadcastFleetUpdate("task", updated)
+		h.onExternalSessionAdoptCheck(taskID, updated.Status)
 	}
 	if a, ok := externalActivity(taskID, workerID, p); ok {
 		h.setActivity(a)

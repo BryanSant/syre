@@ -9,6 +9,7 @@ import { IconComponent } from '../../shared/icon.component';
 import { ElicitationAnswer } from './transcript/elicitation-card.component';
 import { ActivityStore } from '../../core/state/activity.store';
 import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
+import { ReleasedBannerComponent } from './released-banner.component';
 import { ChatTranscriptComponent } from './transcript/chat-transcript.component';
 
 /**
@@ -19,7 +20,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
   selector: 'sy-session-chat',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BackgroundJobsComponent, ChatTranscriptComponent, IconComponent],
+  imports: [BackgroundJobsComponent, ChatTranscriptComponent, IconComponent, ReleasedBannerComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     @if (session(); as s) {
@@ -43,35 +44,41 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         (keepWaiting)="agentChat.dismissError(s.id, $event)"
         (stop)="agentChat.cancel(s.id)"
       />
-      <form class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()" (submit)="$event.preventDefault(); send()">
-        <sy-background-jobs class="mx-auto" [class.max-w-3xl]="!compact()" [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
-        <div class="mx-auto flex items-end gap-2 rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] px-3 py-2 shadow-[var(--sy-shadow-composer)]" [class.max-w-3xl]="!compact()">
-          <label class="sy-sr-only" [attr.for]="inputId">Reply to {{ s.title || 'this agent' }}</label>
-          <textarea
-            #box
-            [id]="inputId"
-            rows="1"
-            data-testid="session-reply"
-            class="flex-1 resize-none bg-transparent fs-13 leading-relaxed text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none max-h-32"
-            [placeholder]="placeholder()"
-            [disabled]="blocked()"
-            [value]="draft()"
-            (input)="draft.set($any($event.target).value)"
-            (keydown)="onKey($event)"
-          ></textarea>
-          @if (busy()) {
-            <button type="button" class="sy-icon-btn sy-icon-btn-sm sy-btn-danger" aria-label="Stop the turn" (click)="agentChat.cancel(s.id)">
-              <app-icon name="stop" [size]="11" />
-            </button>
-          }
-          <button type="submit" class="sy-send-btn !h-[max(1.75rem,var(--sy-hit))] !w-[max(1.75rem,var(--sy-hit))]" aria-label="Send reply" [disabled]="!draft().trim() || blocked()">
-            <app-icon name="send-up" [size]="13" />
-          </button>
+      @if (released()) {
+        <div class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
+          <sy-released-banner class="mx-auto" [class.max-w-3xl]="!compact()" [chatId]="s.id" [sessionId]="s.agent_session_id || ''" [cwd]="s.cwd || ''" />
         </div>
-        @if (error()) {
-          <p role="alert" class="mt-1 fs-11.5 text-[#f3a5a5]">{{ error() }}</p>
-        }
-      </form>
+      } @else {
+        <form class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()" (submit)="$event.preventDefault(); send()">
+          <sy-background-jobs class="mx-auto" [class.max-w-3xl]="!compact()" [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
+          <div class="mx-auto flex items-end gap-2 rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] px-3 py-2 shadow-[var(--sy-shadow-composer)]" [class.max-w-3xl]="!compact()">
+            <label class="sy-sr-only" [attr.for]="inputId">Reply to {{ s.title || 'this agent' }}</label>
+            <textarea
+              #box
+              [id]="inputId"
+              rows="1"
+              data-testid="session-reply"
+              class="flex-1 resize-none bg-transparent fs-13 leading-relaxed text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none max-h-32"
+              [placeholder]="placeholder()"
+              [disabled]="blocked()"
+              [value]="draft()"
+              (input)="draft.set($any($event.target).value)"
+              (keydown)="onKey($event)"
+            ></textarea>
+            @if (busy()) {
+              <button type="button" class="sy-icon-btn sy-icon-btn-sm sy-btn-danger" aria-label="Stop the turn" (click)="agentChat.cancel(s.id)">
+                <app-icon name="stop" [size]="11" />
+              </button>
+            }
+            <button type="submit" class="sy-send-btn !h-[max(1.75rem,var(--sy-hit))] !w-[max(1.75rem,var(--sy-hit))]" aria-label="Send reply" [disabled]="!draft().trim() || blocked()">
+              <app-icon name="send-up" [size]="13" />
+            </button>
+          </div>
+          @if (error()) {
+            <p role="alert" class="mt-1 fs-11.5 text-[#f3a5a5]">{{ error() }}</p>
+          }
+        </form>
+      }
     } @else {
       <p class="p-4 fs-12.5 text-[var(--sy-text-muted)]">This chat no longer exists.</p>
     }
@@ -97,7 +104,8 @@ export class SessionChatComponent {
   readonly transcript = computed(() => this.agentChat.transcript(this.chatId()));
   readonly activity = computed(() => this.activityStore.forChat(this.chatId()));
   readonly busy = computed(() => ['working', 'starting'].includes(this.transcript().status));
-  readonly blocked = computed(() => this.transcript().status === 'suspended');
+  readonly released = computed(() => this.transcript().status === 'released' || this.session()?.status === 'released');
+  readonly blocked = computed(() => this.transcript().status === 'suspended' || this.released());
   readonly placeholder = computed(() =>
     this.blocked() ? 'Suspended: resume it to reply' : `Reply to ${this.session()?.agent || 'this agent'}…`,
   );

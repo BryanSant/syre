@@ -1134,6 +1134,9 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 	if err != nil {
 		return ActionResult{}, err
 	}
+	if t.Origin == protocol.TaskOriginExternal {
+		return ActionResult{}, fmt.Errorf("task %s was started outside Syre: observed sessions cannot be canceled from Syre", t.SID)
+	}
 	if protocol.IsTerminalTaskStatus(t.Status) {
 		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: t.Status}, nil
 	}

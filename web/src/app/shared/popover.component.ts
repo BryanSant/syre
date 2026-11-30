@@ -88,6 +88,8 @@ export class PopoverComponent implements OnDestroy {
   readonly placement = input<PopoverPlacement>('top-start');
   readonly panelClass = input('');
   readonly closeOnSelect = input(true);
+  /** When true, the host controls [(open)] programmatically (e.g. after an async check). */
+  readonly manualToggle = input(false);
   readonly closed = output<void>();
 
   readonly panelId = `sy-popover-${++nextId}`;
@@ -113,8 +115,10 @@ export class PopoverComponent implements OnDestroy {
       if (!trig) return;
       trig.setAttribute('aria-haspopup', this.role() === 'dialog' ? 'dialog' : this.role());
       trig.setAttribute('aria-controls', this.panelId);
-      trig.addEventListener('click', this.onTriggerClick);
-      onCleanup(() => trig.removeEventListener('click', this.onTriggerClick));
+      if (!this.manualToggle()) {
+        trig.addEventListener('click', this.onTriggerClick);
+        onCleanup(() => trig.removeEventListener('click', this.onTriggerClick));
+      }
     });
     effect(() => {
       const isOpen = this.open();

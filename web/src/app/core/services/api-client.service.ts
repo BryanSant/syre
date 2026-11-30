@@ -62,6 +62,8 @@ import {
 } from '../models/forge.models';
 import { AgentChatCreateRequest, AgentChatPatch } from '../models/agent-chat.models';
 import {
+  AdoptMode,
+  AdoptObservedResult,
   ChatActionResult,
   FleetEventQuery,
   FleetEventsResponse,
@@ -69,6 +71,7 @@ import {
   FleetPauseResult,
   Hold,
   OverrideRequest,
+  ReleaseChatResult,
   TaskActionResult,
   UserRequest,
   Veto,
@@ -619,6 +622,45 @@ export class ApiClientService {
       method: 'POST',
       body: JSON.stringify({ reason, note: note || undefined }),
     });
+  }
+
+  async adoptObservedTask(taskId: string, mode: AdoptMode = 'auto'): Promise<AdoptObservedResult> {
+    const res = await this.send(
+      `/api/tasks/${encodeURIComponent(taskId)}/adopt`,
+      { method: 'POST', body: JSON.stringify({ mode }) },
+      { acceptStatuses: [409] },
+    );
+    return (await res.json()) as AdoptObservedResult;
+  }
+
+  cancelPendingAdopt(taskId: string): Promise<{ ok: boolean; task_id: string; canceled: boolean }> {
+    return this.request(`/api/tasks/${encodeURIComponent(taskId)}/adopt`, { method: 'DELETE' });
+  }
+
+  listPendingAdopts(): Promise<{ task_ids: string[] }> {
+    return this.request('/api/observed/adopts');
+  }
+
+  async releaseChat(chatId: string, force = false): Promise<ReleaseChatResult> {
+    const res = await this.send(
+      `/api/chats/${encodeURIComponent(chatId)}/release`,
+      { method: 'POST', body: JSON.stringify({ force }) },
+      { acceptStatuses: [409] },
+    );
+    return (await res.json()) as ReleaseChatResult;
+  }
+
+  chatReleaseHint(chatId: string): Promise<ReleaseChatResult> {
+    return this.request(`/api/chats/${encodeURIComponent(chatId)}/release-hint`);
+  }
+
+  async readoptChat(chatId: string, mode: 'auto' | 'interrupt' = 'auto'): Promise<AdoptObservedResult> {
+    const res = await this.send(
+      `/api/chats/${encodeURIComponent(chatId)}/readopt`,
+      { method: 'POST', body: JSON.stringify({ mode }) },
+      { acceptStatuses: [409] },
+    );
+    return (await res.json()) as AdoptObservedResult;
   }
 
   setWorkerDrained(workerId: string, drained: boolean): Promise<WorkerControlResult> {

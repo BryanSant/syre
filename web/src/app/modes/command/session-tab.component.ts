@@ -1,10 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { Router } from '@angular/router';
 import { sidUrl } from '../../core/routing/sid-links';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
+import { SessionHandoffStore } from '../../core/state/session-handoff.store';
 import { WorkItem } from '../../core/state/work-logic';
 import { WallStore } from '../wall/wall.store';
 import { SessionChatComponent } from '../../features/chat/session-chat.component';
+import { AdoptButtonComponent } from '../../features/control/adopt-button.component';
+import { ReleaseButtonComponent } from '../../features/control/release-button.component';
 import { SessionControlsComponent } from '../../features/control/session-controls.component';
 import { KeepToggleComponent } from '../../features/control/keep-toggle.component';
 import { WorkStore } from '../../core/state/work.store';
@@ -28,7 +32,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
   selector: 'sy-session-tab',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, NgTemplateOutlet, ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, KeepToggleComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective],
+  imports: [DisplayIdPipe, NgTemplateOutlet, ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, AdoptButtonComponent, ReleaseButtonComponent, KeepToggleComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective],
   host: { class: 'flex flex-col min-h-0 h-full' },
   template: `
     @let it = item();
@@ -43,7 +47,11 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       }
       <!-- The session's actions: here on a wide screen, along the bottom on a phone. -->
       <ng-template #actions>
-        <sy-session-controls [kind]="it.kind" [sessionId]="it.id" [status]="it.status" [showHold]="it.live" />
+        @if (!it.observed) {
+          <sy-session-controls [kind]="it.kind" [sessionId]="it.id" [status]="it.status" [showHold]="it.live" />
+        } @else if (it.sessionKind !== 'terminal') {
+          <sy-adopt-button [taskId]="it.id" [agent]="it.agent" [status]="it.status" />
+        }
         @if (it.kind === 'chat' && (it.status === 'working' || it.status === 'starting' || it.status === 'needs_you')) {
           <button type="button" class="sy-btn sy-btn-sm sy-btn-danger" data-testid="session-stop-turn" (click)="agentChat.cancel(it.id)" aria-label="Stop the turn">
             <app-icon name="stop" [size]="10" />
@@ -63,6 +71,9 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
             <app-icon [name]="hasControl() ? 'unlock' : 'hand'" [size]="11" />
             {{ hasControl() ? 'Hand back' : 'Take control' }}
           </button>
+        }
+        @if (it.kind === 'chat' && it.chat?.agent_session_id) {
+          <sy-release-button [chatId]="it.id" [status]="it.status" [hasAgentSession]="true" />
         }
         @if (it.sid) {
           <button
@@ -127,10 +138,27 @@ export class SessionTabComponent {
   readonly takeControl = inject(TakeControlService);
   readonly wall = inject(WallStore);
   readonly work = inject(WorkStore);
+  private readonly handoff = inject(SessionHandoffStore);
+  private readonly router = inject(Router);
   readonly hasControl = computed(() => this.takeControl.has(this.item().id));
   readonly pinned = computed(() => this.wall.isPinned(this.item().id));
   readonly copiedLink = signal(false);
   readonly phone = phoneSignal();
+
+  constructor() {
+    // If an armed "Adopt when idle" finishes while this observed tab is open, switch to
+    // the newly adopted Syre chat automatically.
+    effect(() => {
+      const done = this.handoff.lastAdopted();
+      const it = untracked(() => this.item());
+      if (done && done.state === 'adopted' && done.task_id === it.id) {
+        const target = done.chat_sid || done.chat_id;
+        if (target) {
+          untracked(() => void this.router.navigate(['/command', target]));
+        }
+      }
+    });
+  }
 
   async copyLink(sid: string): Promise<void> {
     try {

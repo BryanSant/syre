@@ -205,6 +205,7 @@ const (
 	ChatStatusDone      = "done"      // last turn ended normally
 	ChatStatusFailed    = "failed"    // last turn failed (see Error)
 	ChatStatusCancelled = "cancelled" // last turn was cancelled by the user
+	ChatStatusReleased  = "released"  // Syre closed its engine so another client can open it
 )
 
 // AgentChatEvent is the single normalized event stream for every agent CLI.
@@ -695,4 +696,72 @@ type ObservedEvents struct {
 	ExternalID string           `json:"external_id"`
 	TaskID     string           `json:"task_id,omitempty"`
 	Events     []AgentChatEvent `json:"events"`
+}
+
+// Observed session Adopt & Chat Release (SYR-JN03G, SYR-HY0DX).
+const (
+	// MsgObservedAdopt (hub -> worker, answered with the same type and id) inspects an
+	// observed session's live process/lock state and, when allowed (not live, or ForceStop
+	// on a standalone CLI PID), stops the process, waits for lock release and marks the
+	// session managed so Syre can resume it as an Agent Chat.
+	MsgObservedAdopt = "observed.adopt"
+	// MsgAgentChatRelease (hub -> worker, answered with the same type and id) closes a
+	// managed chat's headless engine (waiting for process exit and lock release), unmarks
+	// its agent session id from the observed ManagedSet, and returns CLI resume hints.
+	MsgAgentChatRelease = "agent.chat.release"
+)
+
+// ObservedAdoptRequest inspects or adopts an observed session on a worker.
+type ObservedAdoptRequest struct {
+	ExternalID string `json:"external_id"`
+	Agent      string `json:"agent,omitempty"`
+	// ForceStop asks the daemon to terminate a live standalone CLI PID and wait for
+	// exit + lock release. When false, a live process/lock returns OK=false with Live=true.
+	ForceStop bool `json:"force_stop,omitzero"`
+	// StopGraceS bounds waiting for the CLI process to exit (default 5s).
+	StopGraceS int `json:"stop_grace_s,omitzero"`
+}
+
+// ObservedAdoptResult reports live state and/or completion of an observed adopt step.
+type ObservedAdoptResult struct {
+	OK         bool   `json:"ok"`
+	ExternalID string `json:"external_id"`
+	Agent      string `json:"agent,omitempty"`
+	Account    string `json:"account,omitempty"`
+	Cwd        string `json:"cwd,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Client     string `json:"client,omitempty"`
+	Live       bool   `json:"live,omitzero"`
+	PID        int    `json:"pid,omitzero"`
+	Status     string `json:"status,omitempty"` // idle, working, needs_you, done
+	ActiveJobs int    `json:"active_jobs,omitzero"`
+	LockHeld   bool   `json:"lock_held,omitzero"`
+	CanStop    bool   `json:"can_stop,omitzero"`
+	StoppedPID int    `json:"stopped_pid,omitzero"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+// AgentChatReleaseRequest asks a worker to close a chat's engine, release its locks,
+// unmark it from observed ManagedSet, and return CLI resume hints.
+type AgentChatReleaseRequest struct {
+	ChatID         string `json:"chat_id"`
+	Agent          string `json:"agent,omitempty"`
+	AccountID      string `json:"account_id,omitempty"`
+	AgentSessionID string `json:"agent_session_id,omitempty"`
+	Cwd            string `json:"cwd,omitempty"`
+	CancelTurn     bool   `json:"cancel_turn,omitzero"`
+	GraceS         int    `json:"grace_s,omitzero"`
+	// HintOnly builds the CLI resume hint without closing any running engine (used to
+	// render the Released banner after a page reload).
+	HintOnly bool `json:"hint_only,omitzero"`
+}
+
+// AgentChatReleaseResult carries the release outcome and generic/CLI resume hints.
+type AgentChatReleaseResult struct {
+	OK         bool              `json:"ok"`
+	Error      string            `json:"error,omitempty"`
+	SessionID  string            `json:"session_id,omitempty"`
+	Cwd        string            `json:"cwd,omitempty"`
+	CLICommand string            `json:"cli_command,omitempty"`
+	Env        map[string]string `json:"env,omitempty"` // non-secret account profile env only
 }

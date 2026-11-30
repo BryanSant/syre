@@ -219,6 +219,22 @@ func (o *observedSessions) MarkManaged(agent, sessionID string) {
 	o.managed.Mark(agent, sessionID)
 }
 
+// UnmarkManaged releases an agent session id so the observe pipeline will report it again
+// if another client resumes it (SYR-HY0DX).
+func (o *observedSessions) UnmarkManaged(agent, sessionID string) {
+	o.managed.Unmark(agent, sessionID)
+	if sessionID == "" {
+		return
+	}
+	o.mu.Lock()
+	for k := range o.ended {
+		if k == sessionID || strings.HasSuffix(k, ":"+sessionID) || strings.HasSuffix(k, "/"+sessionID) {
+			delete(o.ended, k)
+		}
+	}
+	o.mu.Unlock()
+}
+
 // Poll runs one discovery and read pass, then ages sessions without a live process.
 func (o *observedSessions) Poll(ctx context.Context) {
 	o.reg.Poll(ctx)

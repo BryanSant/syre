@@ -33,7 +33,8 @@ export type ChatStatus =
   | 'done'
   | 'failed'
   | 'cancelled'
-  | 'suspended';
+  | 'suspended'
+  | 'released';
 
 export interface AgentChatEvent {
   chat_id: string;

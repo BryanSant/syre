@@ -23,6 +23,8 @@ export function statusLook(status: ChatStatus | string): PillLook {
       return { label: 'Cancelled', cls: 'text-[#b4b6be] bg-[var(--sy-raised)]', dot: 'hollow' };
     case 'suspended':
       return { label: 'Suspended', cls: 'text-[var(--sy-violet)] bg-[var(--sy-violet-soft)]', dot: 'pause' };
+    case 'released':
+      return { label: 'Released', cls: 'text-[#b4b6be] bg-[var(--sy-raised)]', dot: 'hollow' };
     default:
       return { label: 'Ready', cls: 'text-[#b4b6be] bg-[var(--sy-raised)]', dot: 'hollow' };
   }
