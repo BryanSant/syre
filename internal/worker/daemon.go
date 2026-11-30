@@ -27,6 +27,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/login"
 	"github.com/BryanSant/syre/internal/worker/observe"
 	"github.com/BryanSant/syre/internal/worker/procs"
 	"github.com/BryanSant/syre/internal/worker/shells"
@@ -132,6 +133,7 @@ type Daemon struct {
 	accounts   *chat.AccountRegistry
 	chat       *chat.Manager
 	caps       *chat.Capabilities
+	login      *login.Engine
 	capRefresh chan struct{} // re-probe and send capabilities
 	capPush    chan struct{} // send cached capabilities (chat usage changed)
 
@@ -289,6 +291,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 	})
 
 	d.initChat()
+	d.initLogin()
 
 	if d.discovery != nil {
 		// Sessions in the agents' own stores (claude's transcripts), whoever started them.
@@ -333,6 +336,7 @@ func (d *Daemon) WakeLock() *WakeLockManager {
 // every exit path.
 func (d *Daemon) shutdown() {
 	_ = d.mcp.Close()
+	d.shutdownLogin()
 	d.shutdownChat()
 	d.runner.ShutdownAll(15 * time.Second)
 	d.wake.Shutdown()
@@ -821,7 +825,9 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 			}
 			if ft == protocol.FramePtyStdin {
 				if err := d.runner.WriteStdin(taskID, payload); err != nil {
-					d.logger.Debug("write stdin failed", "task_id", taskID, "err", err)
+					if d.login == nil || d.login.WriteStdin(taskID, payload) != nil {
+						d.logger.Debug("write stdin failed", "task_id", taskID, "err", err)
+					}
 				}
 			}
 
@@ -926,6 +932,9 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		return
 	}
 	if d.handleChatMessage(env) {
+		return
+	}
+	if d.handleLoginMessage(env) {
 		return
 	}
 	if d.handleTransferMessage(daemonCtx, env) {
@@ -1083,7 +1092,9 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		if err != nil {
 			return
 		}
-		d.runner.SubscribePtyLines(p.TaskID, p.Lines)
+		if !d.runner.SubscribePtyLines(p.TaskID, p.Lines) && d.login != nil {
+			d.login.SubscribePty(p.TaskID)
+		}
 
 	case protocol.MsgPtyUnsubscribe:
 		p, err := protocol.DecodePayload[protocol.PtyUnsubscribePayload](env)
@@ -1091,13 +1102,18 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			return
 		}
 		d.runner.UnsubscribePty(p.TaskID)
+		if d.login != nil {
+			d.login.UnsubscribePty(p.TaskID)
+		}
 
 	case protocol.MsgPtyResize:
 		p, err := protocol.DecodePayload[protocol.PtyResizePayload](env)
 		if err != nil {
 			return
 		}
-		_ = d.runner.ResizePty(p.TaskID, p.Cols, p.Rows)
+		if err := d.runner.ResizePty(p.TaskID, p.Cols, p.Rows); err != nil && d.login != nil {
+			_ = d.login.ResizePty(p.TaskID, p.Cols, p.Rows)
+		}
 
 	case protocol.MsgGitInspect:
 		p, err := protocol.DecodePayload[protocol.GitInspectRequest](env)

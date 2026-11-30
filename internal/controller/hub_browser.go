@@ -71,7 +71,7 @@ func (h *Hub) ServeBrowserConn(ctx context.Context, conn *websocket.Conn, user s
 			if decErr != nil || ft != protocol.FramePtyStdin {
 				continue
 			}
-			h.forwardStdinToWorker(taskID, data)
+			h.forwardStdinToWorker(client, taskID, data)
 
 		case websocket.MessageText:
 			env, decErr := protocol.DecodeEnvelope(data)
@@ -104,7 +104,21 @@ func (h *Hub) handleBrowserMessage(ctx context.Context, c *browserClient, env pr
 		if err != nil || p.TaskID == "" {
 			return
 		}
-		h.sendToTaskWorkerJSON(p.TaskID, protocol.MsgPtyResize, p)
+		h.mu.RLock()
+		wc, isLogin, allowed := h.loginPtyWorkerLocked(c, p.TaskID)
+		if !isLogin {
+			wc = h.workerForTaskLocked(p.TaskID)
+		}
+		h.mu.RUnlock()
+		if isLogin && !allowed {
+			return
+		}
+		if wc != nil {
+			h.sendWorkerJSON(wc, protocol.MsgPtyResize, p)
+		}
+
+	case protocol.MsgAgentLoginStart, protocol.MsgAgentLoginCode, protocol.MsgAgentLoginCancel:
+		h.handleAgentLoginBrowserMessage(ctx, c, env)
 
 	case protocol.MsgChatSend:
 		h.handleChatSend(ctx, c, env)
@@ -264,20 +278,27 @@ func (h *Hub) sendChatEvent(sessionID, msgType string, payload any) {
 }
 
 func (h *Hub) subscribeBrowserPty(c *browserClient, taskID string, lines bool) {
-	c.mu.Lock()
-	c.subs[taskID] = true
-	c.lineSnaps = c.lineSnaps || lines
-	c.mu.Unlock()
-
 	h.mu.Lock()
+	wc, isLogin, allowed := h.loginPtyWorkerLocked(c, taskID)
+	if isLogin && !allowed {
+		h.mu.Unlock()
+		return
+	}
+	if !isLogin {
+		wc = h.workerForTaskLocked(taskID)
+	}
 	subs, ok := h.ptySubs[taskID]
 	if !ok {
 		subs = make(map[*browserClient]bool)
 		h.ptySubs[taskID] = subs
 	}
 	subs[c] = true // Request fresh snapshot delivery for this client
-	wc := h.workerForTaskLocked(taskID)
 	h.mu.Unlock()
+
+	c.mu.Lock()
+	c.subs[taskID] = true
+	c.lineSnaps = c.lineSnaps || lines
+	c.mu.Unlock()
 
 	if wc != nil {
 		// Always ask worker for pty.subscribe so the newly attached client gets the 0x01 snapshot.
@@ -296,7 +317,13 @@ func (h *Hub) unsubscribeBrowserPty(c *browserClient, taskID string) {
 		delete(subs, c)
 		if len(subs) == 0 {
 			delete(h.ptySubs, taskID)
-			notifyWorker = h.workerForTaskLocked(taskID)
+			if wc, isLogin, allowed := h.loginPtyWorkerLocked(c, taskID); isLogin {
+				if allowed {
+					notifyWorker = wc
+				}
+			} else {
+				notifyWorker = h.workerForTaskLocked(taskID)
+			}
 		}
 	}
 	h.mu.Unlock()
@@ -345,16 +372,23 @@ func (h *Hub) cleanupBrowserClient(c *browserClient) {
 	for _, tid := range subIDs {
 		h.unsubscribeBrowserPty(c, tid)
 	}
+	h.cleanupClientLogins(c)
 
 	h.mu.Lock()
 	delete(h.clients, c)
 	h.mu.Unlock()
 }
 
-func (h *Hub) forwardStdinToWorker(taskID string, rawFrame []byte) {
+func (h *Hub) forwardStdinToWorker(c *browserClient, taskID string, rawFrame []byte) {
 	h.mu.RLock()
-	wc := h.workerForTaskLocked(taskID)
+	wc, isLogin, allowed := h.loginPtyWorkerLocked(c, taskID)
+	if !isLogin {
+		wc = h.workerForTaskLocked(taskID)
+	}
 	h.mu.RUnlock()
+	if isLogin && !allowed {
+		return
+	}
 	if wc == nil {
 		return
 	}

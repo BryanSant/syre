@@ -38,6 +38,10 @@ type agentInfo struct {
 	KeychainBound bool
 	// Relogin is the interactive re-login command.
 	Relogin string
+	// LoginEntries maps declarative login flow "launch" names to CLI arguments passed
+	// after the agent binary (and ArgsPrefix). Flows name an entry here and never
+	// choose the executable or arbitrary flags.
+	LoginEntries map[string][]string
 }
 
 // knownAgents lists the agent CLIs syred discovers accounts for.
@@ -45,19 +49,44 @@ var knownAgents = []agentInfo{
 	{Agent: "claude", Binary: "claude", Label: "Claude",
 		ConfigEnv: []string{"CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"},
 		TokenEnv:  "CLAUDE_CODE_OAUTH_TOKEN", ClearEnv: []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
-		Relogin: "claude auth login"},
+		Relogin:      "claude auth login",
+		LoginEntries: map[string][]string{"login": {"auth", "login"}}},
 	{Agent: "codex", Binary: "codex", Label: "Codex", ConfigEnv: []string{"CODEX_HOME"},
-		Relogin: "codex login --device-auth"},
+		Relogin: "codex login --device-auth",
+		LoginEntries: map[string][]string{
+			"login":       {"login", "--device-auth"},
+			"device_auth": {"login", "--device-auth"},
+		}},
 	{Agent: "grok", Binary: "grok", Label: "Grok", ConfigEnv: []string{"GROK_HOME"},
-		Relogin: "grok login"},
+		Relogin:      "grok login",
+		LoginEntries: map[string][]string{"login": {"login"}}},
 	{Agent: "agy", Binary: "agy", Label: "Antigravity", TokenEnv: "GEMINI_API_KEY",
-		ClearEnv: []string{"GEMINI_API_KEY"}, KeychainBound: true, Relogin: "agy"},
+		ClearEnv: []string{"GEMINI_API_KEY"}, KeychainBound: true, Relogin: "agy",
+		LoginEntries: map[string][]string{"login": {}, "interactive": {}}},
 	{Agent: "cursor", Binary: "cursor-agent", Label: "Cursor", ConfigEnv: []string{"CURSOR_CONFIG_DIR"},
 		TokenEnv: "CURSOR_API_KEY", ClearEnv: []string{"CURSOR_API_KEY"}, KeychainBound: true,
-		Relogin: "cursor-agent login"},
+		Relogin:      "cursor-agent login",
+		LoginEntries: map[string][]string{"login": {"login"}}},
 	{Agent: "copilot", Binary: "copilot", Label: "Copilot", ConfigEnv: []string{"COPILOT_HOME", "GH_CONFIG_DIR"},
 		TokenEnv: "COPILOT_GITHUB_TOKEN", ClearEnv: []string{"COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"},
-		KeychainBound: true, Relogin: "copilot login"},
+		KeychainBound: true, Relogin: "copilot login",
+		LoginEntries: map[string][]string{"login": {"login"}}},
+}
+
+// LoginCommandArgs returns the fixed CLI arguments for an agent's named login entry
+// (e.g. "login"). Returning ok=false means the agent or entry is not in Syre's table.
+func LoginCommandArgs(agent, launch string) ([]string, bool) {
+	info, ok := lookupAgent(agent)
+	if !ok {
+		return nil, false
+	}
+	args, ok := info.LoginEntries[launch]
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, len(args))
+	copy(out, args)
+	return out, true
 }
 
 func lookupAgent(agent string) (agentInfo, bool) {
