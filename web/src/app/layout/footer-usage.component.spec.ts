@@ -218,6 +218,28 @@ describe('footer usage', () => {
     expect(el.querySelector('[data-account-row="claude"] [data-testid="usage-check-again"]')).toBeNull();
   });
 
+  it('reads a setup-token account\'s usage when the pane opens and on Refresh usage (SYR-SC0PQ)', async () => {
+    const store = TestBed.inject(AgentAccountsStore);
+    store.applyWorkerAccounts(FIXTURE_WORKER_ID, [claudeAccount(), claude2Account({ usage: [] })]);
+    const refresh = TestBed.inject(ApiClientService).refreshAgentAccounts as ReturnType<typeof vi.fn>;
+    const fixture = TestBed.createComponent(FooterUsageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(refresh).not.toHaveBeenCalled(); // closed: no probe
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-testid="footer-usage"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    // Only the setup-token account, once.
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith({ worker_id: FIXTURE_WORKER_ID, account_id: 'claude2', usage: 'auto' });
+    const row = el.querySelector('[data-account-row="claude2"]')!;
+    expect(row.querySelector('[data-testid="usage-token-note"]')?.textContent).toContain('5-hour and weekly only (long-lived token)');
+    expect(el.querySelector('[data-account-row="claude"] [data-testid="usage-refresh-usage"]')).toBeNull();
+    (row.querySelector('[data-testid="usage-refresh-usage"]') as HTMLButtonElement).click();
+    expect(refresh).toHaveBeenLastCalledWith({ worker_id: FIXTURE_WORKER_ID, account_id: 'claude2', usage: 'now' });
+  });
+
   it('opens the sign-in flow from the alert', async () => {
     const { el } = await setup();
     (el.querySelector('[data-testid="footer-auth-alert"]') as HTMLButtonElement).click();

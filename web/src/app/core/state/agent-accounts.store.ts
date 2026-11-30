@@ -95,6 +95,18 @@ export class AgentAccountsStore {
     }
   }
 
+  /**
+   * Reads a setup-token account's usage through the worker's claude binary. The windows
+   * arrive with the worker's next accounts report, not in this response.
+   */
+  async refreshUsage(workerId: string, accountId: string, mode: 'auto' | 'now'): Promise<void> {
+    try {
+      await this.api.refreshAgentAccounts({ worker_id: workerId, account_id: accountId, usage: mode });
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : 'Usage refresh failed');
+    }
+  }
+
   /** fleet.update {kind: agent_accounts, worker_id, accounts}. */
   applyWorkerAccounts(workerId: string, accounts: AgentAccount[]): void {
     if (!workerId) return;

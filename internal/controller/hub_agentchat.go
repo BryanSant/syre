@@ -90,6 +90,7 @@ type chatCloseRequest struct {
 // agentCapabilitiesRefresh is the agent.capabilities.refresh payload.
 type agentCapabilitiesRefresh struct {
 	AccountID string `json:"account_id,omitempty"`
+	Usage     string `json:"usage,omitempty"` // "auto" | "now": also read a setup-token account's usage
 }
 
 // askAnswer ends a pending ask_user or request_user_action call.
@@ -1423,7 +1424,7 @@ func (h *Hub) handleAgentChatBrowserMessage(ctx context.Context, c *browserClien
 
 // RefreshAgentCapabilities asks one worker (or every connected worker when
 // workerID is "") to re-probe its accounts. It returns the workers asked.
-func (h *Hub) RefreshAgentCapabilities(workerID, accountID string) ([]string, error) {
+func (h *Hub) RefreshAgentCapabilities(workerID, accountID, usage string) ([]string, error) {
 	h.mu.RLock()
 	targets := map[string]*workerConn{}
 	if workerID != "" {
@@ -1441,7 +1442,7 @@ func (h *Hub) RefreshAgentCapabilities(workerID, accountID string) ([]string, er
 	}
 	ids := make([]string, 0, len(targets))
 	for id, wc := range targets {
-		if h.sendWorkerJSON(wc, protocol.MsgAgentCapabilitiesRefresh, agentCapabilitiesRefresh{AccountID: accountID}) {
+		if h.sendWorkerJSON(wc, protocol.MsgAgentCapabilitiesRefresh, agentCapabilitiesRefresh{AccountID: accountID, Usage: usage}) {
 			ids = append(ids, id)
 		}
 	}

@@ -247,6 +247,9 @@ func (d *Daemon) capabilitiesLoop(ctx context.Context) {
 // capabilitiesRefreshRequest is the optional payload of agent.capabilities.refresh.
 type capabilitiesRefreshRequest struct {
 	AccountID string `json:"account_id,omitempty"`
+	// Usage asks for the account's usage windows to be read too (setup-token Claude
+	// accounts): "auto" only when it has not reported for 30 minutes, "now" always.
+	Usage string `json:"usage,omitempty"`
 }
 
 // handleChatMessage routes agent chat messages. It never blocks the read loop: the
@@ -315,6 +318,10 @@ func (d *Daemon) handleChatMessage(env protocol.Envelope) bool {
 		if len(env.Payload) > 0 {
 			_ = json.Unmarshal(env.Payload, &req)
 		}
+		if req.Usage != "" && req.AccountID != "" {
+			go d.refreshAccountUsage(req.AccountID, req.Usage == "auto")
+			break
+		}
 		// An explicit refresh always re-probes (it bypasses the failure rate limit).
 		d.caps.Forget(req.AccountID)
 		d.requestCapabilities()
@@ -322,6 +329,21 @@ func (d *Daemon) handleChatMessage(env protocol.Envelope) bool {
 		return false
 	}
 	return true
+}
+
+// refreshAccountUsage runs the account's usage probe (a setup-token Claude account has no
+// usage endpoint) and, when one ran, re-probes the account so its windows reach the hub.
+func (d *Daemon) refreshAccountUsage(accountID string, onlyIfStale bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	ran, err := d.caps.RefreshUsage(ctx, accountID, onlyIfStale)
+	if err != nil {
+		d.logger.Warn("usage probe failed", "account", accountID, "err", err)
+	}
+	if ran || !onlyIfStale {
+		d.caps.Forget(accountID)
+		d.requestCapabilities()
+	}
 }
 
 // shutdownChat closes every agent chat engine.

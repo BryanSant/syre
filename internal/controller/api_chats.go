@@ -283,11 +283,16 @@ func (s *Server) handleRefreshAgentAccounts(w http.ResponseWriter, r *http.Reque
 	var body struct {
 		WorkerID  string `json:"worker_id"`
 		AccountID string `json:"account_id"`
+		Usage     string `json:"usage"` // "auto" | "now" (setup-token Claude accounts)
 	}
 	if requestHasBody(r) && !decodeJSON(w, r, &body) {
 		return
 	}
-	ids, err := s.hub.RefreshAgentCapabilities(strings.TrimSpace(body.WorkerID), strings.TrimSpace(body.AccountID))
+	if body.Usage != "" && body.Usage != "auto" && body.Usage != "now" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "usage must be auto or now"})
+		return
+	}
+	ids, err := s.hub.RefreshAgentCapabilities(strings.TrimSpace(body.WorkerID), strings.TrimSpace(body.AccountID), body.Usage)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
