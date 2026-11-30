@@ -4,7 +4,7 @@ import { AgentToolCall } from '../../../core/models/agent-chat.models';
 import { stripTerminal } from '../../../core/state/agent-text';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
-import { AnsiSpan, DiffLine, FileDiff, ToolView, ansiSpans, clipLines, tidyOutput, toolView } from './tool-view';
+import { AnsiSpan, DiffLine, FileDiff, ToolView, ansiSpans, clipLines, shortCommand, tidyOutput, toolView } from './tool-view';
 
 export function toolIcon(kind: string | undefined, name = ''): string {
   switch (kind) {
@@ -81,7 +81,7 @@ let nextId = 0;
         (click)="expanded.set(!expanded())"
       >
         <span class="text-[var(--sy-text-secondary)] shrink-0"><app-icon [name]="icon()" [size]="14" /></span>
-        <span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title">{{ header().text }}@if (header().strong) {<b class="font-semibold">{{ header().strong }}</b>}</span>
+        <span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title">{{ header().text }}@if (header().strong) {<b class="font-semibold">{{ header().strong }}</b>}@if (header().code) {<code class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]">{{ header().code }}</code>}</span>
         @if (badge(); as b) {
           <span class="shrink-0 font-mono-ide fs-10.5" [class]="b.cls" data-testid="tool-badge">{{ b.text }}</span>
         }
@@ -319,13 +319,18 @@ export class ToolCallCardComponent {
 
   /** A shell call reads by what it is for (its description); everything else by its title. */
   /**
-   * The collapsed card's line. A shell call reads by what it is for (its description);
-   * the command and output are shown only when expanded. A skill names its skill.
+   * The collapsed card's line. A shell call reads by what it is for (its description),
+   * or, when the agent gave none, "Shell command: " and the program it runs; the full
+   * command and output are shown only when expanded. A skill names its skill.
    */
-  readonly header = computed<{ text: string; strong?: string }>(() => {
+  readonly header = computed<{ text: string; strong?: string; code?: string }>(() => {
     const v = this.view();
     const c = this.call();
-    if (v.shape === 'shell') return { text: v.description || 'Shell command' };
+    if (v.shape === 'shell') {
+      if (v.description) return { text: v.description };
+      const short = shortCommand(v.command);
+      return short ? { text: 'Shell command: ', code: short } : { text: 'Shell command' };
+    }
     if (v.shape === 'skill') return { text: 'Using skill: ', strong: v.skill };
     if (v.shape === 'agent' && v.description) return { text: `Agent: ${v.description}` };
     return { text: c.title || c.name };

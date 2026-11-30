@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { AgentToolCall } from '../../../core/models/agent-chat.models';
 import { ToolCallCardComponent } from './tool-call-card.component';
-import { ansiSpans, clipLines, codexPatch, lineDiff, parseInput, shellResult, toolView } from './tool-view';
+import { ansiSpans, clipLines, codexPatch, lineDiff, parseInput, shellResult, shortCommand, toolView } from './tool-view';
 
 /**
  * Tool calls as the worker emits them (internal/worker/chat/claude.go claudeToolCall,
@@ -370,6 +370,33 @@ describe('ToolCallCardComponent', () => {
     expect(el.querySelector('[data-testid="tool-command"]')).toBeNull();
     expect(el.querySelector('[data-testid="tool-output"]')).toBeNull();
     expect(el.textContent).not.toContain('npx ng test');
+  });
+
+  it('shortCommand names what a command runs, without its setup', () => {
+    const cases: [string, string][] = [
+      ['make build', 'make build'],
+      ['ls -la', 'ls'],
+      ['cd web && npx ng test --watch=false', 'npx ng test'],
+      ['git -C /w/repo status --short', 'git status'],
+      ['/bin/zsh -lc ls', 'ls'],
+      ["bash -lc 'cd /w && go test ./...'", 'go test'],
+      ['FOO=1 sudo npm run build', 'npm run build'],
+      ['timeout 30 uv run pytest -q', 'uv run pytest'],
+      ['sleep 20; echo done; exit 2', 'sleep'],
+      ['du -x -d 1 -h ~/.local/share | sort -h', 'du'],
+      ['./scripts/release.sh v1', 'release.sh v1'],
+      ['cd /w', ''],
+    ];
+    for (const [cmd, short] of cases) expect(shortCommand(cmd), cmd).toBe(short);
+  });
+
+  it('a shell card without a description says "Shell command: <program>" (Codex)', () => {
+    const f = TestBed.createComponent(ToolCallCardComponent);
+    f.componentRef.setInput('call', CODEX_EXEC_FN);
+    f.detectChanges();
+    const title = (f.nativeElement as HTMLElement).querySelector('[data-testid="tool-title"]')!;
+    expect(title.textContent).toBe('Shell command: make build');
+    expect(title.querySelector('code')?.textContent).toBe('make build');
   });
 
   it('a Skill card names its skill: "Using skill: ka", the name in bold', () => {

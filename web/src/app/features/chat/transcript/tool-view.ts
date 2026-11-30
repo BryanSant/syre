@@ -259,6 +259,50 @@ export function shellResult(raw: string): { output: string; exitCode: number | n
   return { output: out.replace(/\s+$/, ''), exitCode, known };
 }
 
+/** Runners whose next word names what runs (`npx ng`, `npm run build`, `uv run pytest`). */
+const RUNNERS = new Set(['npx', 'bunx', 'pnpx', 'npm', 'pnpm', 'yarn', 'bun', 'uv', 'poetry', 'cargo', 'go', 'docker', 'podman', 'kubectl', 'gh', 'git']);
+/** Prefixes that say how a command runs, not what it is. */
+const PREFIXES = new Set(['sudo', 'time', 'env', 'nice', 'nohup', 'exec', 'command', 'timeout']);
+/** Steps that set up a command line rather than do its work. */
+const SETUP = /^(cd|pushd|popd|export|set|source|\.|true|unset|ulimit|umask)$/;
+
+/**
+ * A few words naming what a command runs, for a card whose agent gave no description:
+ * `cd web && npx ng test --watch=false` → `npx ng test`, `git -C repo status` → `git status`.
+ */
+export function shortCommand(command: string): string {
+  let cmd = command.trim();
+  // `bash -lc '<script>'` and friends: the script.
+  const wrapped = cmd.match(/^(?:\S*\/)?(?:ba|z|da|k)?sh\s+-l?c\s+(?:(['"])([\s\S]*)\1|([\s\S]+?))\s*$/);
+  if (wrapped) cmd = wrapped[2] ?? wrapped[3];
+  const steps = cmd.split(/\n|&&|\|\||;|\|/).map((x) => x.trim()).filter(Boolean);
+  for (const step of steps) {
+    const words = step.split(/\s+/).filter((w) => !/^\w+=/.test(w)); // VAR=value
+    while (words.length && PREFIXES.has(words[0])) {
+      words.shift();
+      if (words[0] && /^-/.test(words[0])) words.shift(); // `timeout 30`, `nice -n`
+      if (words[0] && /^\d+[smh]?$/.test(words[0])) words.shift();
+    }
+    if (!words.length || SETUP.test(words[0])) continue;
+    const prog = words[0].replace(/^.*\//, '').replace(/^['"]|['"]$/g, '');
+    const out = [prog];
+    const rest = words.slice(1);
+    // Skip option pairs such as `git -C dir` or `go -C dir` before the subcommand.
+    while (rest.length && /^-/.test(rest[0])) {
+      if (/^-[A-Za-z]$/.test(rest[0])) rest.shift();
+      rest.shift();
+    }
+    const word = (w: string | undefined) => !!w && /^[A-Za-z][\w:.-]*$/.test(w);
+    if (word(rest[0])) {
+      out.push(rest[0]);
+      if (RUNNERS.has(prog) && ['run', 'exec', 'x'].includes(rest[0]) && word(rest[1])) out.push(rest[1]);
+      else if (['npx', 'bunx', 'pnpx'].includes(prog) && word(rest[1])) out.push(rest[1]);
+    }
+    return out.join(' ');
+  }
+  return '';
+}
+
 // --- edits ----------------------------------------------------------------------------
 
 function isEdit(name: string, kind: string): boolean {
