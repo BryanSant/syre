@@ -372,12 +372,107 @@ func TestBuiltinFlowAgyPasteCode(t *testing.T) {
 	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
 }
 
+func TestBuiltinFlowAgyUnrecognizedScreenHandsOverPty(t *testing.T) {
+	fp := newFakePty()
+	var gotSpec LaunchSpec
+	events := make(chan protocol.AgentLoginEvent, 16)
+	frames := make(chan struct {
+		ft   byte
+		id   string
+		data []byte
+	}, 16)
+
+	eng := NewEngine(Options{
+		ResolveAccount: func(id string) (chat.Account, error) {
+			return chat.Account{ID: id, Agent: "agy", Binary: "/usr/local/bin/agy"}, nil
+		},
+		StartPty: func(_ context.Context, spec LaunchSpec) (Pty, error) {
+			gotSpec = spec
+			return fp, nil
+		},
+		StatusProbe: func(_ context.Context, acct chat.Account) protocol.AgentAccount {
+			return protocol.AgentAccount{
+				ID:    acct.ID,
+				Agent: acct.Agent,
+				Auth:  protocol.AgentAuthStatus{State: protocol.AuthOK, Email: "alice@example.com"},
+			}
+		},
+		OnEvent: func(ev protocol.AgentLoginEvent) { events <- ev },
+		OnPtyFrame: func(ft byte, id string, data []byte) {
+			frames <- struct {
+				ft   byte
+				id   string
+				data []byte
+			}{ft, id, append([]byte(nil), data...)}
+		},
+		Flows:         BuiltinFlows(),
+		SelectTimeout: 100 * time.Millisecond,
+		DisableShim:   true,
+	})
+	defer eng.Shutdown()
+
+	if _, err := eng.Start(protocol.AgentLoginStart{AccountID: "agy"}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	fp.EmitFixture(t, "agy_unrecognized.ansi")
+
+	evHandover := expectEvent(t, events, protocol.LoginEventHandover, 5*time.Second)
+	if evHandover.PtyID == "" {
+		t.Fatal("expected non-empty PtyID on handover")
+	}
+	if err := protocol.ValidateTaskID(evHandover.PtyID); err != nil {
+		t.Fatalf("handover PtyID %q is not valid for binary PTY frames: %v", evHandover.PtyID, err)
+	}
+	if wantArgs := []string{"acp", "--login"}; !slices.Equal(gotSpec.Args, wantArgs) {
+		t.Fatalf("launch args = %v, want %v", gotSpec.Args, wantArgs)
+	}
+
+	// Verify the live PTY is attachable, interactive, and completes via status probe.
+	if !eng.SubscribePty(evHandover.PtyID) {
+		t.Fatal("SubscribePty returned false for live handover PTY")
+	}
+	select {
+	case f := <-frames:
+		if f.ft != protocol.FramePtySnapshot || f.id != evHandover.PtyID {
+			t.Fatalf("expected snapshot frame for %s, got type=%d id=%s", evHandover.PtyID, f.ft, f.id)
+		}
+		if !strings.Contains(string(f.data), "Antigravity CLI update available") {
+			t.Fatalf("snapshot missing unrecognized screen text: %q", string(f.data))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for handover snapshot")
+	}
+
+	if err := eng.ResizePty(evHandover.PtyID, 120, 40); err != nil {
+		t.Fatalf("ResizePty: %v", err)
+	}
+	if err := eng.WriteStdin(evHandover.PtyID, []byte("n\r")); err != nil {
+		t.Fatalf("WriteStdin: %v", err)
+	}
+	fp.WaitWrittenContains(t, "n\r", 2*time.Second)
+
+	fp.Emit([]byte("\r\nLogged in as alice@example.com.\r\n"))
+	select {
+	case f := <-frames:
+		if f.ft != protocol.FramePtyData || !strings.Contains(string(f.data), "Logged in as alice@example.com.") {
+			t.Fatalf("unexpected live frame: type=%d data=%q", f.ft, string(f.data))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for live handover output")
+	}
+
+	fp.Exit()
+	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
+}
+
 // Sanity-check that none of the fixture files accidentally contain the test runner's
 // real home directory or non-placeholder tokens.
 func TestLoginFixturesSanitized(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	for _, name := range []string{
 		"agy_login.ansi",
+		"agy_unrecognized.ansi",
 		"claude_login.ansi",
 		"codex_login.ansi",
 		"copilot_login.ansi",
