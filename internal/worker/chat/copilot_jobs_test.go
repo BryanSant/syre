@@ -46,7 +46,7 @@ func TestCopilotACPJobs(t *testing.T) {
 		if err := unmarshal(line, &u); err != nil {
 			t.Fatal(err)
 		}
-		s.onUpdate(&u)
+		s.onUpdate("", &u) // the chat's own session
 	}
 	want := []string{
 		`job call_sh0/ shell running "Run the requested short sleep command" "sleep 2; exit 4" bg=true`,
@@ -76,5 +76,29 @@ func TestACPJobsOnlyForCopilotLive(t *testing.T) {
 	}
 	if evs := (&acpSession{ad: copilotAdapter}).trackJobs(u); len(evs) != 1 || evs[0].Job.Kind != protocol.JobShell {
 		t.Fatalf("copilot: %+v", evs)
+	}
+}
+
+// A replayed history (session/load on resume) starts no jobs: they ended long ago.
+func TestCopilotACPJobsNotFromReplay(t *testing.T) {
+	raw, err := os.ReadFile("testdata/copilot/acp-jobs.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	s := &acpSession{ad: copilotAdapter, loading: true, emit: func(ev protocol.AgentChatEvent) {
+		if ev.Kind == protocol.EventJob || ev.Kind == protocol.EventSubagent {
+			n++
+		}
+	}}
+	for line := range bytes.Lines(raw) {
+		var u acpUpdate
+		if err := unmarshal(line, &u); err != nil {
+			t.Fatal(err)
+		}
+		s.onUpdate("", &u)
+	}
+	if n != 0 {
+		t.Fatalf("%d job events from a replayed history", n)
 	}
 }

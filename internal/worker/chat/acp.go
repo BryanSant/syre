@@ -806,8 +806,12 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 	}
 	t := s.turn
 	// Background jobs and sub-agents outlive the turn, so their steps go out between
-	// turns too (acpAdapter.jobs: copilot, SYR-DG0M2).
-	jobEvs := s.trackJobs(u)
+	// turns too (acpAdapter.jobs: copilot, SYR-DG0M2). A replayed history (session/load)
+	// isn't tracked: its jobs ended long ago.
+	var jobEvs []protocol.AgentChatEvent
+	if !s.loading {
+		jobEvs = s.trackJobs(u)
+	}
 	if s.loading || t == nil {
 		s.mu.Unlock()
 		for _, ev := range jobEvs {
