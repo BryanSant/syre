@@ -8,15 +8,20 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
+// thoughtMax bounds a replayed thought's text.
+const thoughtMax = 20000
+
 // ACPReplay turns a recorded stream of ACP session updates (an agent's own session log,
 // such as grok's updates.jsonl) into normalized events, as a live ACP chat emits them but
 // message-level: an agent message's chunks coalesce into one message, closed by the next
 // tool call, prompt or the end of the turn; a tool call's updates merge into one call,
-// emitted on each change. Tool input and output are redacted.
+// emitted on each change; thought chunks coalesce into one thought, closed by whatever
+// comes next. Tool input and output are redacted.
 type ACPReplay struct {
-	turn   acpTurn
-	n      int // messages so far, for message ids
-	prompt strings.Builder
+	turn    acpTurn
+	n       int // messages so far, for message ids
+	prompt  strings.Builder
+	thought strings.Builder
 }
 
 // NewACPReplay starts a replay; prefix keeps its message ids apart from other sessions'.
@@ -34,6 +39,18 @@ func (r *ACPReplay) Update(raw jsontext.Value) ([]protocol.AgentChatEvent, strin
 		return nil, ""
 	}
 	var evs []protocol.AgentChatEvent
+	if u.SessionUpdate == "agent_thought_chunk" {
+		if text := blockText(u.Content); strings.TrimSpace(text) != "" || r.thought.Len() > 0 {
+			evs = append(evs, r.flushPrompt()...)
+			evs = append(evs, r.flushMessage()...)
+			r.thought.WriteString(text)
+		}
+		return evs, u.SessionUpdate
+	}
+	switch u.SessionUpdate {
+	case "user_message_chunk", "agent_message_chunk", "tool_call", "tool_call_update", "plan":
+		evs = append(evs, r.flushThought()...)
+	}
 	switch u.SessionUpdate {
 	case "user_message_chunk":
 		evs = append(evs, r.flushMessage()...)
@@ -79,7 +96,8 @@ func (r *ACPReplay) Update(raw jsontext.Value) ([]protocol.AgentChatEvent, strin
 // calls that never finished (reported failed when the turn was cancelled or failed,
 // else completed).
 func (r *ACPReplay) Flush(stopReason string) []protocol.AgentChatEvent {
-	evs := append(r.flushPrompt(), r.flushMessage()...)
+	evs := append(r.flushThought(), r.flushPrompt()...)
+	evs = append(evs, r.flushMessage()...)
 	for id, tc := range r.turn.tools {
 		delete(r.turn.tools, id)
 		cp := *tc
@@ -91,6 +109,17 @@ func (r *ACPReplay) Flush(stopReason string) []protocol.AgentChatEvent {
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})
 	}
 	return evs
+}
+
+// flushThought reports the thought chunks gathered so far as one thought (blank ones
+// carry nothing).
+func (r *ACPReplay) flushThought() []protocol.AgentChatEvent {
+	text := strings.TrimSpace(r.thought.String())
+	r.thought.Reset()
+	if text == "" {
+		return nil
+	}
+	return []protocol.AgentChatEvent{{Kind: protocol.EventThoughtDelta, Text: Truncate(Redact(text), thoughtMax)}}
 }
 
 func (r *ACPReplay) flushPrompt() []protocol.AgentChatEvent {

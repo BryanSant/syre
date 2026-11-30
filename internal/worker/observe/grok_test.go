@@ -20,7 +20,7 @@ func grokSummary(evs []protocol.AgentChatEvent) []string {
 		switch ev.Kind {
 		case protocol.EventStatus:
 			s += ":" + ev.Status
-		case protocol.EventUserMessage, protocol.EventMessage, protocol.EventTitle:
+		case protocol.EventUserMessage, protocol.EventMessage, protocol.EventTitle, protocol.EventThoughtDelta:
 			s += ":" + firstWords(ev.Text, 6)
 		case protocol.EventToolCall:
 			s += ":" + ev.ToolCall.Status + ":" + ev.ToolCall.Kind + ":" + firstWords(ev.ToolCall.Title, 4)
@@ -49,6 +49,7 @@ func TestGrokEventsFromUpdates(t *testing.T) {
 	want := []string{
 		"status:working",
 		"user_message:Run the curl|bash command to install",
+		"thought_delta:Running the curl|bash command to install",
 		"message:I'll look up the current official",
 		"tool_call:running:search:Web search:",
 		"tool_call:completed:search:Web search:",

@@ -135,3 +135,57 @@ func TestCopilotPermissionsInParallel(t *testing.T) {
 		"working", "needs_you: approve shell: make a", "needs_you: approve write: /work/demo/b.txt", "working",
 		"needs_you: approve mcp: github/Create issue", "working")
 }
+
+// A permission prompt shows a read-only card with the tool and its command, resolved by
+// the answer; one cut short by Esc is resolved too.
+func TestCopilotPermissionShowsACard(t *testing.T) {
+	for _, tc := range []struct{ marker, outcome string }{
+		{"syre-perm-b", "approved"}, {"syre-perm-d", ""}, {"syre-perm-c", "cancelled"},
+	} {
+		var asked, resolved []protocol.AgentChatEvent
+		for _, ev := range CopilotEvents("c1", copilotSequence(t, tc.marker)) {
+			switch ev.Kind {
+			case protocol.EventElicitation:
+				asked = append(asked, ev)
+			case protocol.EventElicitationOK:
+				resolved = append(resolved, ev)
+			}
+		}
+		if len(asked) != 1 || len(resolved) != 1 {
+			t.Fatalf("%s: asked %d, resolved %d", tc.marker, len(asked), len(resolved))
+		}
+		el, call := asked[0].Elicitation, asked[0].Elicitation.ToolCall
+		cmd := "touch " + tc.marker + ".txt && echo made-" + tc.marker[len(tc.marker)-1:]
+		if el.Kind != protocol.ElicitPermission || el.ID == "" || len(el.Options) != 0 || el.AllowText {
+			t.Fatalf("%s: elicitation = %+v", tc.marker, el)
+		}
+		if el.Detail != "Create the requested file and print confirmation" {
+			t.Fatalf("%s: detail = %q", tc.marker, el.Detail)
+		}
+		if call == nil || call.Kind != "execute" || call.Title != "Run: "+cmd || !strings.Contains(call.Input, cmd) {
+			t.Fatalf("%s: tool call = %+v", tc.marker, call)
+		}
+		if resolved[0].Elicitation.ID != el.ID {
+			t.Fatalf("%s: resolved %q, asked %q", tc.marker, resolved[0].Elicitation.ID, el.ID)
+		}
+		if tc.outcome != "" && resolved[0].Text != tc.outcome {
+			t.Fatalf("%s: outcome %q", tc.marker, resolved[0].Text)
+		}
+	}
+}
+
+// A prompt left open when the session aborts or ends is resolved with it.
+func TestCopilotOpenPromptResolvesOnAbort(t *testing.T) {
+	lines := []byte(`{"type":"permission.requested","data":{"requestId":"r1","permissionRequest":{"kind":"write","fileName":"/work/demo/b.txt","intention":"Write b"}},"timestamp":"2026-11-28T17:34:09.200Z"}
+{"type":"abort","data":{},"timestamp":"2026-11-28T17:34:10.000Z"}
+`)
+	var kinds []string
+	for _, ev := range CopilotEvents("c1", lines) {
+		if ev.Kind == protocol.EventElicitation || ev.Kind == protocol.EventElicitationOK {
+			kinds = append(kinds, ev.Kind+":"+ev.Elicitation.ID)
+		}
+	}
+	if strings.Join(kinds, " ") != "elicitation:r1 elicitation_resolved:r1" {
+		t.Fatalf("kinds = %v", kinds)
+	}
+}

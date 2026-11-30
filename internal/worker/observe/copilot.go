@@ -57,6 +57,8 @@ type CopilotSource struct {
 	clients map[string]string // session dir → client_name
 	table   map[int]shells.Proc
 	tableAt time.Time
+	// todos is each session's todo list, kept between chunks of its events.jsonl.
+	todos map[string]*copilotTodos
 }
 
 // Agent implements Source.
@@ -246,7 +248,17 @@ func (c *CopilotSource) Read(_ context.Context, s Session, offset int64) ([]prot
 	if err != nil || len(chunk) == 0 {
 		return nil, next, err
 	}
-	return CopilotEvents(s.ID, chunk), next, nil
+	c.mu.Lock()
+	if c.todos == nil || len(c.todos) > 1024 {
+		c.todos = map[string]*copilotTodos{}
+	}
+	td := c.todos[s.Path]
+	if td == nil || offset == 0 {
+		td = &copilotTodos{}
+		c.todos[s.Path] = td
+	}
+	c.mu.Unlock()
+	return copilotEvents(s.ID, chunk, td), next, nil
 }
 
 type copilotEvent struct {
@@ -260,13 +272,16 @@ type copilotEvent struct {
 }
 
 type copilotData struct {
-	Content      jsontext.Value `json:"content"`
-	MessageID    string         `json:"messageId"`
-	Model        string         `json:"model"`
-	NewModel     string         `json:"newModel"`
-	ChosenModel  string         `json:"chosenModel"`
-	Phase        string         `json:"phase"`
-	ToolRequests []struct {
+	Content     jsontext.Value `json:"content"`
+	MessageID   string         `json:"messageId"`
+	Model       string         `json:"model"`
+	NewModel    string         `json:"newModel"`
+	ChosenModel string         `json:"chosenModel"`
+	Phase       string         `json:"phase"`
+	// ReasoningText is an assistant.message's reasoning, in clear (reasoningOpaque is
+	// the encrypted form, which says nothing).
+	ReasoningText string `json:"reasoningText"`
+	ToolRequests  []struct {
 		ToolCallID string `json:"toolCallId"`
 	} `json:"toolRequests"`
 	ToolCallID       string         `json:"toolCallId"`
@@ -302,6 +317,7 @@ type copilotData struct {
 // write, read, mcp, url, memory, custom-tool, hook, ...; each kind fills its own fields.
 type copilotPermission struct {
 	Kind            string `json:"kind"`
+	ToolCallID      string `json:"toolCallId"`
 	FullCommandText string `json:"fullCommandText"`
 	FileName        string `json:"fileName"`
 	Path            string `json:"path"`
@@ -324,6 +340,45 @@ func (p *copilotPermission) waiting() string {
 		w += ": " + what
 	}
 	return copilotWaitingText(w)
+}
+
+// elicitation is the read-only card for the prompt: what Copilot asks to do (the tool
+// and its command, file or URL) with no way to answer it from here.
+func (p *copilotPermission) elicitation(id string) *protocol.AgentElicitation {
+	name, title := "tool", ""
+	args := map[string]string{}
+	switch p.Kind {
+	case "shell":
+		name, title = "bash", "Run a shell command"
+		args["command"] = p.FullCommandText
+	case "write":
+		name, title = "edit", "Write "+cmpOr(p.FileName, p.Path)
+		args["path"] = cmpOr(p.FileName, p.Path)
+	case "read":
+		name, title = "view", "Read "+cmpOr(p.Path, p.FileName)
+		args["path"] = cmpOr(p.Path, p.FileName)
+	case "url":
+		name, title = "web_fetch", "Fetch "+p.URL
+		args["url"] = p.URL
+	case "mcp":
+		name = cmpOr(p.ToolName, p.ToolTitle)
+		title = "Use " + p.ServerName + "/" + cmpOr(p.ToolTitle, p.ToolName)
+	default:
+		name, title = cmpOr(p.ToolName, p.Kind), "Approve "+cmpOr(p.Kind, "tool")
+	}
+	raw, _ := json.Marshal(args)
+	callID := cmpOr(p.ToolCallID, id)
+	tc := copilotToolCall(callID, name, "", raw)
+	tc.Status = "pending"
+	if len(args) == 0 {
+		tc.Input = ""
+	}
+	return &protocol.AgentElicitation{
+		ID: id, Kind: protocol.ElicitPermission,
+		Title:    copilotWaitingText(title),
+		Detail:   chat.Redact(chat.Truncate(p.Intention, 500)),
+		ToolCall: tc,
+	}
 }
 
 // copilotPromptTool says what a tool call that blocks on the user waits for (ask_user
@@ -357,7 +412,12 @@ func copilotWaitingText(s string) string {
 
 // copilotPrompt is a prompt waiting for the user: a permission request (by request id)
 // or a prompting tool call ("tool:" + its call id), and what it waits for.
-type copilotPrompt struct{ id, what string }
+type copilotPrompt struct {
+	id, what string
+	// perm marks a permission request, which has a card to resolve (not a prompting
+	// tool call, whose own card ends with the call).
+	perm bool
+}
 
 var copilotShellExitRe = regexp.MustCompile(`<shellId: [^>]*?exit code (-?\d+)>\s*$`)
 
@@ -416,22 +476,31 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 // CopilotEvents turns events.jsonl lines into normalized events:
 //
 //   - user.message: user_message, status working;
-//   - assistant.message: message (its text), with status working;
+//   - assistant.message: thought_delta (its reasoning, when written in clear), then
+//     message (its text), with status working;
 //   - tool.execution_start/complete: tool_call running, then completed or failed with
 //     the result;
 //   - permission.requested: status needs_you, its Text saying what the prompt waits for;
-//     permission.completed: working again, unless the prompt was cancelled (the abort
+//     the same event carries an elicitation (the tool and its command, read-only: it
+//     is answered in the agent's own terminal) that permission.completed (or the end of
+//     the session) resolves; permission.completed: working again, unless the prompt was cancelled (the abort
 //     just before it ends the turn). An ask_user or exit_plan_mode tool call waits the
 //     same way, from its start to its completion;
 //   - assistant.turn_end after a final answer (no tool requests): turn_end, status idle
 //     (copilot ends a "turn" after every model call);
 //   - abort: turn_end cancelled, status idle; session.shutdown: status done;
 //   - session.usage_record: usage;
+//   - sql calls that edit the todos table: plan (copilotTodos);
 //   - background shells and sub-agents: job (copilotJobs).
 //
 // A sub-agent's records (agentId set) are in the same file: its tool calls and prompts
 // show, its messages and turns don't.
 func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
+	return copilotEvents(sessionID, lines, &copilotTodos{})
+}
+
+// copilotEvents is CopilotEvents with the todo list kept from the file's earlier chunks.
+func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
 	status, waiting, model := "", "", ""
 	final := false
@@ -471,6 +540,24 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 			needsYou(at)
 		case status == protocol.ChatStatusNeedsYou || status == "":
 			set(protocol.ChatStatusWorking, at)
+		}
+	}
+	// resolve closes a permission request's card; outcome is copilot's result kind
+	// (approved, denied-..., cancelled), "" when it names none.
+	resolved := map[string]bool{}
+	resolve := func(id, outcome string, at time.Time) {
+		if resolved[id] {
+			return // Esc aborts first, and its cancelled completion follows
+		}
+		resolved[id] = true
+		add(protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Text: outcome,
+			Elicitation: &protocol.AgentElicitation{ID: id, Kind: protocol.ElicitPermission}}, at)
+	}
+	resolveOpen := func(at time.Time) {
+		for _, p := range prompts {
+			if p.perm {
+				resolve(p.id, "cancelled", at)
+			}
 		}
 	}
 	turnEnd := func(reason string, at time.Time) {
@@ -519,6 +606,10 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 			final = false
 		case "assistant.message":
 			model = cmpOr(d.Model, model)
+			if e.AgentID == "" && strings.TrimSpace(d.ReasoningText) != "" {
+				set(protocol.ChatStatusWorking, at)
+				add(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: redactCut(d.ReasoningText, claudeMessageMax)}, at)
+			}
 			var text string
 			if json.Unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
 				set(protocol.ChatStatusWorking, at)
@@ -530,20 +621,27 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				set(protocol.ChatStatusWorking, at)
 			}
 			tc := copilotToolCall(d.ToolCallID, d.ToolName, d.ToolTitle, d.Arguments)
+			todos.start(d.ToolCallID, d.ToolName, d.Arguments)
 			tools[d.ToolCallID] = tc
 			cp := *tc
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: d.ParentToolCallID, ToolCall: &cp}, at)
 			if what := copilotPromptTool(d.ToolName, d.Arguments); what != "" {
-				prompts = append(prompts, copilotPrompt{"tool:" + d.ToolCallID, what})
+				prompts = append(prompts, copilotPrompt{id: "tool:" + d.ToolCallID, what: what})
 				needsYou(at)
 			}
 		case "permission.requested":
 			if p := d.PermissionRequest; p != nil && d.RequestID != "" {
-				prompts = append(prompts, copilotPrompt{d.RequestID, p.waiting()})
+				prompts = append(prompts, copilotPrompt{id: d.RequestID, what: p.waiting(), perm: true})
+				add(protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: p.elicitation(d.RequestID)}, at)
 				needsYou(at)
 			}
 		case "permission.completed":
-			if d.Result != nil && d.Result.Kind == "cancelled" {
+			outcome := ""
+			if d.Result != nil {
+				outcome = d.Result.Kind
+			}
+			resolve(d.RequestID, outcome, at)
+			if outcome == "cancelled" {
 				drop(d.RequestID) // Esc at the prompt: the abort before it ended the turn
 				continue
 			}
@@ -579,6 +677,10 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				tc.Output = redactCut(d.Error.Message, chat.ClaudeOutputMax)
 			}
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: d.ParentToolCallID, ToolCall: tc}, at)
+			// A sub-agent's todos don't replace the session's plan card.
+			if plan := todos.done(d.ToolCallID, tc.Status == "completed"); plan != nil && d.ParentToolCallID == "" {
+				add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
+			}
 			if slices.ContainsFunc(prompts, func(p copilotPrompt) bool { return p.id == "tool:"+d.ToolCallID }) {
 				answered("tool:"+d.ToolCallID, at)
 			}
@@ -593,6 +695,7 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 				turnEnd("end_turn", at)
 			}
 		case "abort", "session.abort":
+			resolveOpen(at)
 			prompts = nil
 			turnEnd("cancelled", at)
 		case "session.usage_record":
@@ -602,6 +705,7 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 						CacheReadTokens: u.CacheReadTokens, CacheCreateTokens: u.CacheWrite}}, at)
 			}
 		case "session.shutdown":
+			resolveOpen(at)
 			prompts = nil
 			turnEnd("end_turn", at)
 			set(protocol.ChatStatusDone, at)

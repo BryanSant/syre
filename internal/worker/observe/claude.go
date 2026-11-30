@@ -560,6 +560,7 @@ type claudeRecMessage struct {
 type claudeRecBlock struct {
 	Type      string         `json:"type"`
 	Text      string         `json:"text"`
+	Thinking  string         `json:"thinking"`
 	ID        string         `json:"id"`
 	Name      string         `json:"name"`
 	Input     jsontext.Value `json:"input"`
@@ -785,7 +786,8 @@ const claudeInterrupted = "[Request interrupted by user"
 //   - a typed prompt: user_message, then status working;
 //   - a task notification the CLI writes when a background shell or agent ends: notice
 //     (its summary), then status working, since it wakes the agent;
-//   - assistant content: message (text), tool_call running (tool_use), plan (TodoWrite),
+//   - assistant content: message (text), thought_delta (thinking text, none when the
+//     thinking is redacted), tool_call running (tool_use), plan (TodoWrite),
 //     usage per message id (repeated for each content block of a message; the latest
 //     per MessageID counts);
 //   - tool results: tool_call completed or failed;
@@ -936,6 +938,13 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 					add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
 					add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: r.UUID, Model: m.Model,
 						Text: redactCut(b.Text, claudeMessageMax)}, r.Timestamp)
+				case "thinking":
+					// Redacted thinking is written with an empty text: nothing to show.
+					if strings.TrimSpace(b.Thinking) == "" {
+						continue
+					}
+					add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
+					add(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: redactCut(b.Thinking, claudeMessageMax)}, r.Timestamp)
 				case "tool_use":
 					usedTool = true
 					add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
