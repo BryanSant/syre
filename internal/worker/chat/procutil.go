@@ -89,7 +89,7 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 		return nil, err
 	}
 	_ = stdoutW.Close()
-	p := &Proc{Cmd: cmd, Stdin: stdin, Stdout: stdoutR, Stderr: tail, secrets: EnvSecrets(spec.Env), guard: attachGuard(launch, cmd), done: make(chan struct{}), exitCode: -1}
+	p := &Proc{Cmd: cmd, Stdin: stdin, Stdout: &eofCloser{f: stdoutR}, Stderr: tail, secrets: EnvSecrets(spec.Env), guard: attachGuard(launch, cmd), done: make(chan struct{}), exitCode: -1}
 	go func() {
 		p.waitErr = cmd.Wait()
 		if cmd.ProcessState != nil {
@@ -359,4 +359,25 @@ func RunQuickIn(ctx context.Context, dir, binary string, args []string, env map[
 		p.Kill(0)
 		return "", -1, ctx.Err()
 	}
+}
+
+// eofCloser is a pipe read end that closes itself once the child's output is drained, so
+// a caller that reads to EOF and never calls Close doesn't keep the descriptor open.
+type eofCloser struct {
+	f    *os.File
+	once sync.Once
+}
+
+func (e *eofCloser) Read(b []byte) (int, error) {
+	n, err := e.f.Read(b)
+	if err != nil {
+		_ = e.Close()
+	}
+	return n, err
+}
+
+func (e *eofCloser) Close() error {
+	var err error
+	e.once.Do(func() { err = e.f.Close() })
+	return err
 }
