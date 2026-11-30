@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -122,6 +123,7 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 	if init != nil {
 		out.Version = init.version()
 		out.Fork = out.Fork || init.AgentCapabilities.SessionCapabilities.Fork.set
+		e.recordTerminalAuth(acct, init)
 	}
 	if verCh != nil {
 		if v := <-verCh; out.Version == "" && len(v) < 80 {
@@ -259,4 +261,63 @@ func (ec errContext) classifyPlain(err error) *protocol.AgentChatError {
 		return ec.classify(pe.err)
 	}
 	return ec.classify(err)
+}
+
+// recordTerminalAuth stores the safe login subcommand arguments advertised by an ACP
+// agent's _meta["terminal-auth"] when the advertised command matches the account's own
+// binary (never an arbitrary program).
+func (e *acpEngine) recordTerminalAuth(acct Account, init *acpInitResult) {
+	if init == nil {
+		return
+	}
+	wantBase := filepath.Base(e.binary(acct))
+	for _, m := range init.AuthMethods {
+		cmd, args, ok := m.terminalAuthParts()
+		if !ok || len(args) == 0 {
+			continue
+		}
+		if wantBase != "" && filepath.Base(cmd) != wantBase {
+			continue
+		}
+		cp := append([]string(nil), args...)
+		e.probeMu.Lock()
+		if e.terminalAuth == nil {
+			e.terminalAuth = map[string][]string{}
+		}
+		e.terminalAuth[probeKey(acct)] = cp
+		e.probeMu.Unlock()
+		return
+	}
+}
+
+// TerminalAuthArgs returns the login arguments advertised via ACP _meta["terminal-auth"]
+// during the most recent probe of acct, if any.
+func (e *acpEngine) TerminalAuthArgs(acct Account) ([]string, bool) {
+	e.probeMu.Lock()
+	defer e.probeMu.Unlock()
+	args, ok := e.terminalAuth[probeKey(acct)]
+	if !ok || len(args) == 0 {
+		return nil, false
+	}
+	return append([]string(nil), args...), true
+}
+
+// ForceDeviceCodeArgs returns args with --web-flow removed and --device-code appended
+// if not already present (used for Copilot login).
+func ForceDeviceCodeArgs(args []string) []string {
+	out := make([]string, 0, len(args)+1)
+	hasDeviceCode := false
+	for _, a := range args {
+		if a == "--web-flow" {
+			continue
+		}
+		if a == "--device-code" {
+			hasDeviceCode = true
+		}
+		out = append(out, a)
+	}
+	if !hasDeviceCode {
+		out = append(out, "--device-code")
+	}
+	return out
 }

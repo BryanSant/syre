@@ -85,21 +85,31 @@ type acpAuthMethod struct {
 	Meta        map[string]jsontext.Value `json:"_meta"`
 }
 
-// terminalAuth returns the login command an agent advertises via _meta["terminal-auth"]
-// (copilot: {command, args, label}).
-func (m acpAuthMethod) terminalAuth() (string, bool) {
+// terminalAuthParts returns the command and args an agent advertises via
+// _meta["terminal-auth"] (copilot: {command, args, label}).
+func (m acpAuthMethod) terminalAuthParts() (string, []string, bool) {
 	raw, ok := m.Meta["terminal-auth"]
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
 	var ta struct {
 		Command string   `json:"command"`
 		Args    []string `json:"args"`
 	}
 	if unmarshal(raw, &ta) != nil || ta.Command == "" {
+		return "", nil, false
+	}
+	return ta.Command, ta.Args, true
+}
+
+// terminalAuth returns the login command an agent advertises via _meta["terminal-auth"]
+// (copilot: {command, args, label}).
+func (m acpAuthMethod) terminalAuth() (string, bool) {
+	cmd, args, ok := m.terminalAuthParts()
+	if !ok {
 		return "", false
 	}
-	return strings.TrimSpace(ta.Command + " " + strings.Join(ta.Args, " ")), true
+	return strings.TrimSpace(cmd + " " + strings.Join(args, " ")), true
 }
 
 type acpSessionResult struct {

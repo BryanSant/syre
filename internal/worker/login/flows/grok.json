@@ -1,0 +1,36 @@
+{
+  "id": "grok-device-code",
+  "agent": "grok",
+  "launch": "login",
+  "screen_pattern": "https://accounts\\.x\\.ai/oauth2/device|Confirm this code in your browser",
+  "initial_state": "wait_device",
+  "extractors": {
+    "url": "https://accounts\\.x\\.ai/oauth2/device[^\\s]*",
+    "user_code": "Confirm this code in your browser:\\s+([A-Z0-9]{4}-[A-Z0-9]{4})"
+  },
+  "states": {
+    "wait_device": {
+      "timeout_ms": 30000,
+      "transitions": [
+        {
+          "match": "Confirm this code in your browser:\\s+[A-Z0-9]{4}-[A-Z0-9]{4}",
+          "emit": ["url", "code"],
+          "next": "wait_done"
+        },
+        {
+          "match": "(?i)successfully logged in|signed in as|authentication complete",
+          "done": true
+        }
+      ]
+    },
+    "wait_done": {
+      "timeout_ms": 540000,
+      "transitions": [
+        {
+          "match": "(?i)successfully logged in|signed in as|authentication complete",
+          "done": true
+        }
+      ]
+    }
+  }
+}

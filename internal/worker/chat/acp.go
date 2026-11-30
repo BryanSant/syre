@@ -41,20 +41,32 @@ const (
 	acpClientName  = "syre"
 )
 
+// TerminalAuthProvider is optionally implemented by engines that learn login
+// arguments from an agent's ACP initialize metadata (_meta["terminal-auth"]).
+type TerminalAuthProvider interface {
+	TerminalAuthArgs(acct Account) ([]string, bool)
+}
+
 // NewACPEngine returns the engine for one ACP agent (grok, agy, copilot, cursor).
 func NewACPEngine(agent string) (Engine, error) {
 	ad, ok := acpAdapters[agent]
 	if !ok {
 		return nil, fmt.Errorf("acp: unknown agent %q", agent)
 	}
-	return &acpEngine{ad: ad, probes: map[string]*acpProbeEntry{}, usages: map[string]*acpUsageEntry{}}, nil
+	return &acpEngine{
+		ad:           ad,
+		probes:       map[string]*acpProbeEntry{},
+		terminalAuth: map[string][]string{},
+		usages:       map[string]*acpUsageEntry{},
+	}, nil
 }
 
 type acpEngine struct {
 	ad *acpAdapter
 
-	probeMu sync.Mutex
-	probes  map[string]*acpProbeEntry
+	probeMu      sync.Mutex
+	probes       map[string]*acpProbeEntry
+	terminalAuth map[string][]string
 
 	usageMu sync.Mutex
 	usages  map[string]*acpUsageEntry

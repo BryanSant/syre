@@ -1,0 +1,65 @@
+{
+  "id": "claude-oauth-paste",
+  "agent": "claude",
+  "launch": "claudeai",
+  "screen_pattern": "https://claude\\.(?:ai|com)/oauth/authorize|Paste code here|Opening browser to sign in",
+  "initial_state": "wait_url",
+  "extractors": {
+    "url": "https://claude\\.ai/oauth/authorize\\?[^\\s]+",
+    "needs_code": "Paste code here"
+  },
+  "states": {
+    "wait_url": {
+      "timeout_ms": 30000,
+      "transitions": [
+        {
+          "match": "Paste code here",
+          "emit": ["url", "needs_code"],
+          "next": "wait_code"
+        },
+        {
+          "match": "https://claude\\.ai/oauth/authorize\\?",
+          "emit": ["url"],
+          "next": "wait_paste"
+        },
+        {
+          "match": "(?i)logged in|login successful",
+          "done": true
+        }
+      ]
+    },
+    "wait_paste": {
+      "timeout_ms": 30000,
+      "transitions": [
+        {
+          "match": "Paste code here",
+          "emit": ["url", "needs_code"],
+          "next": "wait_code"
+        },
+        {
+          "match": "(?i)logged in|login successful",
+          "done": true
+        }
+      ]
+    },
+    "wait_code": {
+      "wait_for_code": true,
+      "timeout_ms": 540000,
+      "send": ["{user_code}", "Enter"],
+      "next": "wait_done"
+    },
+    "wait_done": {
+      "timeout_ms": 60000,
+      "transitions": [
+        {
+          "match": "(?i)logged in|login successful",
+          "done": true
+        },
+        {
+          "match": "(?i)invalid code|try again|authentication failed",
+          "handover": true
+        }
+      ]
+    }
+  }
+}

@@ -65,6 +65,9 @@ type Capabilities struct {
 	probing  map[string]chan struct{}
 	// backoff holds keychain logins whose probes keep failing (SYR-SXR52).
 	backoff map[string]probeBackoff
+	// knownEmails remembers the last non-empty Auth.Email seen for each account so
+	// post-login verification can detect signing into the wrong identity.
+	knownEmails map[string]string
 	// runs are the recent probes, by agent: a session one leaves behind is Syre's own.
 	runs []probeRun
 }
@@ -123,12 +126,13 @@ func NewCapabilities(opts CapabilitiesOptions) *Capabilities {
 		opts.KeychainLogin = AccountEntry.KeychainLogin
 	}
 	c := &Capabilities{
-		opts:     opts,
-		cache:    map[string]capEntry{},
-		forcedAt: map[string]time.Time{},
-		overlays: map[string]map[string]overlay{},
-		probing:  map[string]chan struct{}{},
-		backoff:  map[string]probeBackoff{},
+		opts:        opts,
+		cache:       map[string]capEntry{},
+		forcedAt:    map[string]time.Time{},
+		overlays:    map[string]map[string]overlay{},
+		probing:     map[string]chan struct{}{},
+		backoff:     map[string]probeBackoff{},
+		knownEmails: map[string]string{},
 	}
 	c.loadOverlays()
 	return c
@@ -240,6 +244,13 @@ func (c *Capabilities) ProbeAccount(ctx context.Context, accountID string) (prot
 	}
 	c.Forget(accountID)
 	return c.account(ctx, e, true), true
+}
+
+// KnownEmail returns the last non-empty Auth.Email observed for accountID, if any.
+func (c *Capabilities) KnownEmail(accountID string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.knownEmails[accountID]
 }
 
 // NoteRateLimit records subscription window state seen in a chat for an account and
@@ -465,6 +476,9 @@ func (c *Capabilities) account(ctx context.Context, e AccountEntry, force bool) 
 			res = c.noteKeychainLocked(ctx, e, res)
 		}
 		c.cache[e.ID] = capEntry{acct: res, at: c.opts.Now()}
+		if res.Auth.Email != "" {
+			c.knownEmails[e.ID] = res.Auth.Email
+		}
 		delete(c.probing, e.ID)
 		close(done)
 		c.mu.Unlock()
