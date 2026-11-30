@@ -41,11 +41,16 @@ type AgyDir struct {
 //     it asks for); one with no tool calls ends the turn;
 //     132 a tool call (5.4: 1 id, 2 name, 3 JSON args; 140.1 key/value args with
 //     toolSummary, 140.2.1 the result);
-//     101 reminders agy injects, 17 engine errors it retries, 23 unknown: skipped;
+//     101 messages agy injects: reminders (skipped) and background jobs' ends (see
+//     agyjobs.go); 17 engine errors it retries, 23 unknown: skipped;
 //   - gen_metadata: per model call, naming the model ("gemini-4-neon").
 //
 // Chats Syre runs itself (`agy acp`) are stored here too, under their ACP session id:
 // the registry's managed set leaves them out.
+//
+// A sub-agent's conversation (invoke_subagent) is stored here too, its blob naming the
+// conversation that started it (field 5): it isn't a session of its own but a job of
+// its parent's (agyjobs.go), so it is left out.
 //
 // Liveness (SYR-X667E): agy holds an exclusive flock on <dir>/presence/<id>.lock while
 // the conversation is open, so a conversation is alive while that lock is held and done
@@ -89,12 +94,13 @@ const (
 )
 
 // agyDBMeta is what discovery reads from a conversation's database: the blob's
-// workspace and when its first step was created. It is read again only when the
-// database changed (mod, size) and something is still missing.
+// workspace and parent (a sub-agent's) and when its first step was created. It is read
+// again only when the database changed (mod, size) and something is still missing.
 type agyDBMeta struct {
 	mod     time.Time
 	size    int64
 	cwd     string
+	parent  string
 	created time.Time
 }
 
@@ -169,7 +175,12 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 			c.s.Cwd = hist.cwd(id, time.Time{})
 			a.mu.Unlock()
 			if c.s.Cwd == "" && (c.candidate || len(procs) > 0) {
+				// history.jsonl only knows the conversations a user prompted: a sub-agent's is
+				// found here, and isn't a session (it is its parent's job).
 				m := a.dbMeta(ctx, path, mod, size)
+				if m.parent != "" && m.parent != id {
+					continue
+				}
 				a.mu.Lock()
 				c.s.Cwd = hist.cwd(id, m.created)
 				a.mu.Unlock()
@@ -438,6 +449,7 @@ func (a *AgySource) dbMeta(ctx context.Context, path string, mod time.Time, size
 				if next.cwd == "" {
 					next.cwd = fileURIPath(pbString(blob, 1, 1))
 				}
+				next.parent = pbString(blob, 5)
 			}
 		}
 		if next.created.IsZero() {
@@ -592,11 +604,15 @@ func agyModel(b []byte) string {
 //     turn (turn_end, status idle), cancelled ends it cancelled; still generating:
 //     status working;
 //   - 132 tool call: tool_call running, then completed (with the result), failed (with
-//     the error) or cancelled;
+//     the error) or cancelled; one that starts or ends a background job (agyCallJob)
+//     also a job event;
+//   - 101 message: the end of a background job (agyMessageJob), with the end of the
+//     async run_command's tool call;
 //   - everything else is skipped.
 //
 // Reading stops at the first unfinished step: the steps after it are read once it
-// finishes, so nothing is reported twice.
+// finishes, so nothing is reported twice. A run_command gone async counts as finished:
+// it runs on while the model goes on, and its end comes as a message.
 func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.AgentChatEvent, int64) {
 	var out []protocol.AgentChatEvent
 	status := ""
@@ -613,8 +629,21 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 	}
 	for _, st := range steps {
 		at := agyStepTime(st.Payload)
-		done := agyFinished(st.Status)
+		// A command gone async stays running until it ends while the conversation goes
+		// on: it is read once, and its end comes as a message (agyMessageJob).
+		done := agyFinished(st.Status) || agyBackgrounded(st)
 		switch st.Type {
+		case 101:
+			if !done {
+				break
+			}
+			j, tc := agyMessageJob(sessionID, st.Payload)
+			if tc != nil {
+				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
+			}
+			if j != nil {
+				add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, at)
+			}
 		case 14:
 			if !done {
 				break
@@ -660,6 +689,9 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
 			}
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
+			if j := agyCallJob(sessionID, st, tc); j != nil {
+				add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, at)
+			}
 		}
 		if !done {
 			return out, next
@@ -693,8 +725,10 @@ func agyUsage(p []byte) *protocol.AgentTokenUsage {
 }
 
 // agyToolCall describes a type-132 step's tool call (status running).
-func agyToolCall(p []byte) *protocol.AgentToolCall {
-	call := pbBytes(p, 5, 4)
+func agyToolCall(p []byte) *protocol.AgentToolCall { return agyCallFrom(pbBytes(p, 5, 4)) }
+
+// agyCallFrom describes a tool call (1 id, 2 name, 3 JSON args), status running.
+func agyCallFrom(call []byte) *protocol.AgentToolCall {
 	id, name, args := pbString(call, 1), pbString(call, 2), pbBytes(call, 3)
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
 		Input: chat.Redact(chat.Truncate(string(args), 4000))}
