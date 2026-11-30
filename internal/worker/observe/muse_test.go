@@ -168,3 +168,40 @@ func TestMuseWatchDirs(t *testing.T) {
 		t.Fatalf("watch dirs: %+v", w)
 	}
 }
+
+func TestMuseApprovalAndUserInputStatus(t *testing.T) {
+	lines := strings.Join([]string{
+		`{"recorded_at":1,"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"started","prompt":"go"}}}`,
+		// LLM judge approves without human intervention -> stays working.
+		`{"recorded_at":2,"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"requested","presentation_phase":"automated_reviewing"}}}`,
+		`{"recorded_at":3,"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"automated_review_completed","status":"approved"}}}`,
+		`{"recorded_at":4,"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"decision_applied"}}}`,
+		// LLM judge escalates -> needs_you, then decision_applied -> working.
+		`{"recorded_at":5,"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"requested","presentation_phase":"automated_reviewing"}}}`,
+		`{"recorded_at":6,"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"automated_review_completed","status":"escalated"}}}`,
+		`{"recorded_at":7,"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"decision_applied"}}}`,
+		// Direct human_pending -> needs_you, then settled -> working.
+		`{"recorded_at":8,"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"requested","presentation_phase":"human_pending"}}}`,
+		`{"recorded_at":9,"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"decision_applied"}}}`,
+		// User input prompt -> needs_you, then settled -> working.
+		`{"recorded_at":10,"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"user_input_prompt_requested"}}}`,
+		`{"recorded_at":11,"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"user_input_prompt_settled"}}}`,
+	}, "\n") + "\n"
+
+	evs := MuseEvents("s1", []byte(lines))
+	var statuses []string
+	for _, ev := range evs {
+		if ev.Kind == protocol.EventStatus {
+			statuses = append(statuses, ev.Status)
+		}
+	}
+	want := []string{
+		protocol.ChatStatusWorking,
+		protocol.ChatStatusNeedsYou, protocol.ChatStatusWorking,
+		protocol.ChatStatusNeedsYou, protocol.ChatStatusWorking,
+		protocol.ChatStatusNeedsYou, protocol.ChatStatusWorking,
+	}
+	if strings.Join(statuses, ",") != strings.Join(want, ",") {
+		t.Fatalf("statuses = %v, want %v", statuses, want)
+	}
+}

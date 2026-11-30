@@ -42,7 +42,8 @@ type MuseDir struct {
 //
 // muse publishes no live status, so status comes from the records, and the muse process
 // holding the session's files (or the only interactive muse in its cwd) marks it alive, as
-// for codex. A permission prompt's record shape is not known, so needs_you is not visible.
+// for codex. Human-pending approval records (payload kind "approval") and
+// user_input_prompt_requested set needs_you until resolved.
 type MuseSource struct {
 	Dirs      func() []MuseDir
 	Procs     CodexProcs
@@ -316,13 +317,15 @@ type museRecord struct {
 type museRunPayload struct {
 	Kind  string `json:"kind"`
 	Event struct {
-		Kind      string `json:"kind"`
-		MessageID string `json:"message_id"`
-		Prompt    string `json:"prompt"`
-		Text      string `json:"text"`
-		Terminal  string `json:"terminal"`
-		Model     string `json:"model"`
-		ToolCalls []struct {
+		Kind              string `json:"kind"`
+		MessageID         string `json:"message_id"`
+		Prompt            string `json:"prompt"`
+		Text              string `json:"text"`
+		Terminal          string `json:"terminal"`
+		Model             string `json:"model"`
+		PresentationPhase string `json:"presentation_phase"`
+		Status            string `json:"status"`
+		ToolCalls         []struct {
 			Name   string         `json:"name"`
 			Args   jsontext.Value `json:"args"`
 			CallID string         `json:"call_id"`
@@ -429,14 +432,40 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 			continue
 		}
 		var p museRunPayload
-		if json.Unmarshal(r.Payload, &p) != nil || p.Kind != "run" {
+		if json.Unmarshal(r.Payload, &p) != nil {
 			continue
 		}
 		ev := p.Event
+		if p.Kind == "approval" {
+			switch ev.Kind {
+			case "requested":
+				if ev.PresentationPhase == "" || ev.PresentationPhase == "human_pending" {
+					status(protocol.ChatStatusNeedsYou, at)
+				}
+			case "automated_review_completed":
+				if ev.Status != "" && ev.Status != "approved" {
+					status(protocol.ChatStatusNeedsYou, at)
+				}
+			case "decision_applied", "already_terminal":
+				if st.status == protocol.ChatStatusNeedsYou {
+					status(protocol.ChatStatusWorking, at)
+				}
+			}
+			continue
+		}
+		if p.Kind != "run" {
+			continue
+		}
 		switch ev.Kind {
 		case "started":
 			if text := strings.TrimSpace(ev.Prompt); text != "" {
 				add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: redactCut(text, claudePromptMax)}, at)
+				status(protocol.ChatStatusWorking, at)
+			}
+		case "user_input_prompt_requested":
+			status(protocol.ChatStatusNeedsYou, at)
+		case "user_input_prompt_settled":
+			if st.status == protocol.ChatStatusNeedsYou {
 				status(protocol.ChatStatusWorking, at)
 			}
 		case "assistant_message_committed":

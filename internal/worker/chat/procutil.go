@@ -330,9 +330,16 @@ func RunQuick(ctx context.Context, binary string, args []string, env map[string]
 
 // RunQuickIn is RunQuick in working directory dir ("" inherits syred's).
 func RunQuickIn(ctx context.Context, dir, binary string, args []string, env map[string]string, timeout time.Duration) (string, int, error) {
+	out, _, code, err := RunQuickBoth(ctx, dir, binary, args, env, timeout)
+	return out, code, err
+}
+
+// RunQuickBoth runs a short CLI command and returns stdout, the redacted stderr tail,
+// and the exit code. The process group is killed on timeout.
+func RunQuickBoth(ctx context.Context, dir, binary string, args []string, env map[string]string, timeout time.Duration) (string, string, int, error) {
 	p, err := StartProc(ProcSpec{Binary: binary, Args: args, Env: env, Dir: dir, StderrTail: 4 << 10})
 	if err != nil {
-		return "", -1, err
+		return "", "", -1, err
 	}
 	defer func() { _ = p.Stdout.Close() }()
 	_ = p.Stdin.Close()
@@ -354,10 +361,10 @@ func RunQuickIn(ctx context.Context, dir, binary string, args []string, env map[
 		case <-ctx.Done():
 		}
 		p.Kill(0)
-		return string(r.b), p.ExitCode(), r.err
+		return string(r.b), p.StderrTail(4 << 10), p.ExitCode(), r.err
 	case <-ctx.Done():
 		p.Kill(0)
-		return "", -1, ctx.Err()
+		return "", "", -1, ctx.Err()
 	}
 }
 

@@ -39,22 +39,22 @@ func init() {
 // {stream, sequence, payload_type, payload}; a run's events are payload_type
 // "runtime.session" with payload {kind:"run", event:{kind:...}}: assistant_message_committed
 // (text), assistant_tool_calls_committed (tool_calls[{name, args, call_id}]), model_completed
-// (model, usage) and terminal (terminal: completed | ...).
-//
-// A permission prompt is not recognised: muse's approval record shape is not known, so an
-// interactive task waiting for approval shows no needs-input state.
+// (model, usage), user_input_prompt_requested, and terminal (terminal: completed | ...).
+// Approval prompts arrive as payload {kind:"approval", event:{kind:...}}: "requested" with
+// presentation_phase "human_pending" (or "automated_review_completed" with status != "approved").
 type MuseDriver struct {
 	mu    sync.Mutex
 	tasks map[string]*museTask
 }
 
 type museTask struct {
-	sessionID   string // "" for an interactive task until its session is found
-	interactive bool
-	dataDir     string
-	startedAt   time.Time
-	workdir     string
-	lastMessage string
+	sessionID    string // "" for an interactive task until its session is found
+	interactive  bool
+	dataDir      string
+	startedAt    time.Time
+	workdir      string
+	lastMessage  string
+	approvalTool map[string]string // pending_action_id -> tool_name
 }
 
 func (d *MuseDriver) Name() string { return "muse" }
@@ -302,15 +302,19 @@ type museRecord struct {
 	Payload     jsontext.Value `json:"payload"`
 }
 
-// museRunPayload is the payload of a run record.
+// museRunPayload is the payload of a run or approval record.
 type museRunPayload struct {
 	Kind  string `json:"kind"`
 	Event struct {
-		Kind      string `json:"kind"`
-		Text      string `json:"text"`
-		Terminal  string `json:"terminal"`
-		Model     string `json:"model"`
-		ToolCalls []struct {
+		Kind              string `json:"kind"`
+		Text              string `json:"text"`
+		Terminal          string `json:"terminal"`
+		Model             string `json:"model"`
+		PendingActionID   string `json:"pending_action_id"`
+		ToolName          string `json:"tool_name"`
+		PresentationPhase string `json:"presentation_phase"`
+		Status            string `json:"status"`
+		ToolCalls         []struct {
 			Name   string         `json:"name"`
 			Args   jsontext.Value `json:"args"`
 			CallID string         `json:"call_id"`
@@ -332,10 +336,51 @@ func (d *MuseDriver) parseLine(t *museTask, raw []byte, emit func(TelemetryEvent
 		return
 	}
 	var p museRunPayload
-	if unmarshal(rec.Payload, &p) != nil || p.Kind != "run" {
+	if unmarshal(rec.Payload, &p) != nil {
 		return
 	}
 	ev := p.Event
+	if p.Kind == "approval" {
+		switch ev.Kind {
+		case "requested":
+			if ev.PendingActionID != "" && ev.ToolName != "" {
+				d.mu.Lock()
+				if t.approvalTool == nil {
+					t.approvalTool = map[string]string{}
+				}
+				t.approvalTool[ev.PendingActionID] = ev.ToolName
+				d.mu.Unlock()
+			}
+			if ev.PresentationPhase == "" || ev.PresentationPhase == "human_pending" {
+				msg := "muse is waiting for approval"
+				if ev.ToolName != "" {
+					msg = "muse needs approval for " + ev.ToolName
+				}
+				emit(TelemetryEvent{Kind: "waiting_input", Message: msg})
+			}
+		case "automated_review_completed":
+			if ev.Status != "" && ev.Status != "approved" {
+				d.mu.Lock()
+				tool := t.approvalTool[ev.PendingActionID]
+				d.mu.Unlock()
+				msg := "muse is waiting for approval"
+				if tool != "" {
+					msg = "muse needs approval for " + tool
+				}
+				emit(TelemetryEvent{Kind: "waiting_input", Message: msg})
+			}
+		case "decision_applied", "already_terminal":
+			if ev.PendingActionID != "" {
+				d.mu.Lock()
+				delete(t.approvalTool, ev.PendingActionID)
+				d.mu.Unlock()
+			}
+		}
+		return
+	}
+	if p.Kind != "run" {
+		return
+	}
 	switch ev.Kind {
 	case "assistant_message_committed":
 		if s := strings.TrimSpace(ev.Text); s != "" {
@@ -349,6 +394,8 @@ func (d *MuseDriver) parseLine(t *museTask, raw []byte, emit func(TelemetryEvent
 				emit(museToolEvent(c.Name, museArgs(c.Args)))
 			}
 		}
+	case "user_input_prompt_requested":
+		emit(TelemetryEvent{Kind: "waiting_input", Message: "muse is asking a question"})
 	case "model_completed":
 		if u := ev.Usage; u != nil && (u.InputTokens > 0 || u.OutputTokens > 0) {
 			emit(museUsageEvent(ev.Model, u.InputTokens, u.OutputTokens, max(u.CachedTokens, u.CacheReadTokens)))

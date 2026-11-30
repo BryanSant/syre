@@ -210,3 +210,36 @@ func TestMuseToolEvent(t *testing.T) {
 		}
 	}
 }
+
+func TestMuseApprovalAndUserInputTelemetry(t *testing.T) {
+	d := &MuseDriver{}
+	task := &museTask{interactive: true}
+	var got []TelemetryEvent
+	emit := func(ev TelemetryEvent) { got = append(got, ev) }
+
+	// Automated review that approves must not emit waiting_input.
+	d.parseLine(task, []byte(`{"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"requested","pending_action_id":"a1","tool_name":"bash","presentation_phase":"automated_reviewing"}}}`), emit)
+	d.parseLine(task, []byte(`{"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"automated_review_completed","pending_action_id":"a1","status":"approved"}}}`), emit)
+	d.parseLine(task, []byte(`{"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"decision_applied","pending_action_id":"a1"}}}`), emit)
+	if len(got) != 0 {
+		t.Fatalf("auto-approved emitted %+v", got)
+	}
+
+	// Automated review that escalates emits waiting_input naming the tool.
+	d.parseLine(task, []byte(`{"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"requested","pending_action_id":"a2","tool_name":"bash","presentation_phase":"automated_reviewing"}}}`), emit)
+	d.parseLine(task, []byte(`{"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"automated_review_completed","pending_action_id":"a2","status":"escalated"}}}`), emit)
+	// Direct human_pending request emits waiting_input immediately.
+	d.parseLine(task, []byte(`{"payload_type":"runtime.session","payload":{"kind":"approval","event":{"kind":"requested","pending_action_id":"a3","tool_name":"write_file","presentation_phase":"human_pending"}}}`), emit)
+	// User input prompt emits waiting_input.
+	d.parseLine(task, []byte(`{"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"user_input_prompt_requested"}}}`), emit)
+
+	want := []string{"muse needs approval for bash", "muse needs approval for write_file", "muse is asking a question"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d events: %+v", len(got), got)
+	}
+	for i, w := range want {
+		if got[i].Kind != "waiting_input" || got[i].Message != w {
+			t.Errorf("event[%d] = %+v, want waiting_input %q", i, got[i], w)
+		}
+	}
+}

@@ -1,16 +1,15 @@
 /**
- * The agents' own marks (SYR-TFG0Q), so people recognize their agent at a glance. Muse has only a
- * plain monogram (see its entry).
+ * The agents' own marks (SYR-TFG0Q), so people recognize their agent at a glance.
  *
  * Copilot's is GitHub's own Octicon. The others come from lobe-icons
- * (https://github.com/lobehub/lobe-icons, MIT; @lobehub/icons-static-svg 1.106.0), whose vector
+ * (https://github.com/lobehub/lobe-icons, MIT; @lobehub/icons-static-svg 1.106.0 / 1.107.0), whose vector
  * marks are faithful to each vendor's logo: each was compared with the vendor's own favicon. They identify which agent runs a session (nominative
  * use) and are drawn unaltered: proportions and brand colors as published, one-color marks in
  * the light tone the vendors use on dark backgrounds (Syre's UI is dark).
  *
- * A mark with `src` is a multi-color logo drawn with blur filters: it is shown as an <img> so the
- * browser rasterizes it once instead of re-running filters for every row (and its ids can't
- * collide). The file lives in web/public/agents/.
+ * A mark with `src` is a multi-color or gradient logo (filters or gradient `<defs>`): it is shown
+ * as an <img> so the browser rasterizes it once instead of re-running filters for every row (and
+ * its ids can't collide). The file lives in web/public/agents/.
  */
 export interface AgentMarkPath {
   d: string;
@@ -54,10 +53,7 @@ export const AGENT_MARKS: Record<string, AgentMark> = {
   // Google Antigravity. Source: https://antigravity.google (Antigravity mark); lobe-icons
   // antigravity-color, served as web/public/agents/antigravity.svg.
   agy: { label: 'Antigravity (Google)', src: 'agents/antigravity.svg' },
-  // Muse Code (Meta). Syre's own neutral "M" monogram, not Meta's or Muse's logo: no
-  // vendor-faithful source was available, so this is a plain letter in the light tone of the
-  // one-color marks above. Replace it with the vendor's mark when one is sourced.
-  muse: { label: 'Muse Code', paths: [
-    { d: 'M4 19V5h3.2L12 12.4 16.8 5H20v14h-3V10.4l-4.8 7.2h-.4L7 10.4V19z', fill: '#f4f4f5', rule: 'nonzero' },
-  ] },
+  // Muse Code (Meta). Source: Meta Muse mark (verified against Wikimedia Muse_icon.svg);
+  // lobe-icons muse-color (@lobehub/icons-static-svg 1.107.0), served as web/public/agents/muse.svg.
+  muse: { label: 'Muse Code (Meta)', src: 'agents/muse.svg' },
 };

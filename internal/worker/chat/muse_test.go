@@ -63,7 +63,7 @@ func TestMuseApprovalModes(t *testing.T) {
 	if got := ad.approvalForACPMode("allowAll", "onRequest"); got != "allowAll" {
 		t.Errorf("approvalForACPMode = %q", got)
 	}
-	if got := ad.argv(acpLaunch{Approval: "allowAll"}); !slices.Equal(got, []string{"acp"}) {
+	if got := ad.argv(acpLaunch{Approval: "allowAll"}); !slices.Equal(got, []string{"acp", "--trust-workspace"}) {
 		t.Errorf("argv = %v", got)
 	}
 }
@@ -81,8 +81,8 @@ func TestACPControlMuseModelAndMode(t *testing.T) {
 		return ev.Kind == protocol.EventSessionReady && ev.Model == "muse-wonder-1.0" && ev.ApprovalMode == "denyUnmatched"
 	})
 	log := readLog(t, logPath)
-	if !strings.Contains(log, "argv acp") {
-		t.Errorf("muse not launched as `acp`: %s", log)
+	if !strings.Contains(log, "argv acp --trust-workspace") {
+		t.Errorf("muse not launched as `acp --trust-workspace`: %s", log)
 	}
 	for _, want := range []string{`"configId":"model"`, `"value":"muse-wonder-1.0"`, `"modeId":"denyUnmatched"`} {
 		if !strings.Contains(log, want) {
@@ -101,8 +101,10 @@ func TestParseMuseStatus(t *testing.T) {
 		want      string
 	}{
 		{"signed in, nothing observed", `{"allowance":null,"hint":null,"reason":"no_allowance","schemaVersion":1}`, 0, protocol.AuthOK},
+		{"signed in with api key", `{"allowance":null,"hint":null,"reason":"api_key","schemaVersion":1}`, 0, protocol.AuthOK},
 		{"signed in with usage", mustRead(t, "testdata/muse/usage.json"), 0, protocol.AuthOK},
 		{"reason not_logged_in", `{"allowance":null,"hint":"Run muse login","reason":"not_logged_in","schemaVersion":1}`, 1, protocol.AuthLoggedOut},
+		{"real muse 1.4.25 logged-out stderr", "\nmuse usage: not logged in: run `muse login` first", 1, protocol.AuthLoggedOut},
 		{"message", "You are not signed in. Please log in with `muse login`.", 1, protocol.AuthLoggedOut},
 		{"unrecognised", "boom", 2, protocol.AuthUnknown},
 		{"empty", "", 0, protocol.AuthUnknown},
@@ -112,6 +114,14 @@ func TestParseMuseStatus(t *testing.T) {
 				t.Errorf("state = %q, want %q", got, tc.want)
 			}
 		})
+	}
+	// End-to-end check: logged-out muse prints only to stderr with empty stdout.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := museStatus(context.Background(), Account{Binary: exe, Env: map[string]string{"SYRE_FAKE_MUSE_USAGE": "logged_out_stderr"}}); got != protocol.AuthLoggedOut {
+		t.Errorf("museStatus logged_out_stderr = %q, want %q", got, protocol.AuthLoggedOut)
 	}
 }
 

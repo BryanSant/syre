@@ -500,7 +500,10 @@ var museAdapter = &acpAdapter{
 		{Mode: mode("allowAll", "Allow all", "Run every action without asking for approval.", 4, "shield-alert"), ACPMode: "allowAll"},
 	},
 	DefaultApproval: "onRequest",
-	argv:            func(acpLaunch) []string { return []string{"acp"} },
+	// --trust-workspace is required for muse acp to start session/new mcpServers (such as
+	// Syre's ask_user and commander tools) in workspaces the user has not previously trusted
+	// in the TUI; sandbox and approval rules stay on and trust is not persisted.
+	argv:            func(acpLaunch) []string { return []string{"acp", "--trust-workspace"} },
 	relogin:         func(bin string, _ *acpInitResult) string { return bin + " login" },
 	ReloginNote:     "Muse signs in with a code approved in the browser; META_API_KEY overrides the login.",
 	ReloginEnvKeys:  []string{"MUSE_AUTH_PATH"},
@@ -525,14 +528,14 @@ var museAdapter = &acpAdapter{
 }
 
 // museStatus reads the login from `muse usage --json` (no model turn). A signed-in account
-// with nothing observed yet prints {"allowance":null,"reason":"no_allowance",...}; a
-// signed-out one is taken from the reason or the message.
+// prints JSON on stdout (e.g. {"allowance":null,"reason":"no_allowance",...}); a signed-out
+// one exits 1 with `muse usage: not logged in: run `muse login` first` on stderr.
 func museStatus(ctx context.Context, acct Account) (state, email, detail string) {
-	out, code, err := RunQuick(ctx, cmpOrString(acct.Binary, "muse"), append(append([]string{}, acct.ArgsPrefix...), "usage", "--json"), acct.Env, 10*time.Second)
+	out, errOut, code, err := RunQuickBoth(ctx, "", cmpOrString(acct.Binary, "muse"), append(append([]string{}, acct.ArgsPrefix...), "usage", "--json"), acct.Env, 10*time.Second)
 	if err != nil {
 		return protocol.AuthUnknown, "", ""
 	}
-	return parseMuseStatus(out, code)
+	return parseMuseStatus(out+"\n"+errOut, code)
 }
 
 func parseMuseStatus(out string, code int) (state, email, detail string) {
@@ -547,7 +550,7 @@ func parseMuseStatus(out string, code int) (state, email, detail string) {
 		}
 		return protocol.AuthOK, "", ""
 	}
-	if low := strings.ToLower(out); code != 0 && strings.Contains(low, "log in") {
+	if low := strings.ToLower(out); code != 0 && (strings.Contains(low, "not logged in") || strings.Contains(low, "log in") || strings.Contains(low, "muse login")) {
 		return protocol.AuthLoggedOut, "", ""
 	}
 	return protocol.AuthUnknown, "", ""

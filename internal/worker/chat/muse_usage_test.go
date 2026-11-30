@@ -24,6 +24,9 @@ func init() {
 	case "logged_out":
 		fmt.Println("not logged in")
 		os.Exit(1)
+	case "logged_out_stderr":
+		fmt.Fprintln(os.Stderr, "muse usage: not logged in: run `muse login` first")
+		os.Exit(1)
 	}
 }
 
@@ -88,5 +91,13 @@ func TestMuseUsageRunsCLI(t *testing.T) {
 	})
 	if u.Note != "Not signed in to Muse" {
 		t.Fatalf("%+v", u)
+	}
+	// Real Muse 1.4.25 writes the logged-out message to stderr with empty stdout.
+	u = museUsage(context.Background(), Account{
+		Binary: exe,
+		Env:    map[string]string{"SYRE_FAKE_MUSE_USAGE": "logged_out_stderr"},
+	})
+	if u.Err != nil || u.Note != "Not signed in to Muse" {
+		t.Fatalf("stderr logged out: %+v", u)
 	}
 }

@@ -558,16 +558,16 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 
 // agentMCPCallLimits are MCP tool-call limits agents impose that Syre can't raise
 // from the session (cursor-agent: the MCP SDK's fixed 60 s; Antigravity: 180 s unless
-// its user config says otherwise; muse: a per-server tool_timeout_sec in its settings,
-// whose default isn't documented, so it is held to cursor's). ask_user returns "still
-// open" just before them, so the agent gets a clear answer instead of a timeout error.
-// copilot needs none (its worker passes the timeout in a launch MCP config); neither does
-// grok (6000 s default, not settable per session). See
-// docs/research/agent-cli-capabilities.md.
+// its user config says otherwise; muse: per-server tool_timeout_sec in settings,
+// verified live on 1.4.25 to wait past 135 s without timing out, upper bound
+// undocumented so held to 120 s). ask_user returns "still open" just before them, so
+// the agent gets a clear answer instead of a timeout error. copilot needs none (its
+// worker passes the timeout in a launch MCP config); neither does grok (6000 s default,
+// not settable per session). See docs/research/agent-cli-capabilities.md.
 var agentMCPCallLimits = map[string]time.Duration{
 	"cursor": 55 * time.Second,
 	"agy":    170 * time.Second,
-	"muse":   55 * time.Second,
+	"muse":   120 * time.Second,
 }
 
 // askWait is how long ask_user waits for the user in a chat of agent.

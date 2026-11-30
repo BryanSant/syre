@@ -17,7 +17,7 @@ describe('agent marks (SYR-TFG0Q)', () => {
   });
 
   it('draws one-color and Claude marks inline, at the asked size', () => {
-    for (const name of ['claude', 'grok', 'codex', 'copilot', 'cursor', 'muse']) {
+    for (const name of ['claude', 'grok', 'codex', 'copilot', 'cursor']) {
       const svg = render(name, 16).querySelector('svg')!;
       expect(svg, name).toBeTruthy();
       expect(svg.getAttribute('width')).toBe('16');
@@ -27,12 +27,14 @@ describe('agent marks (SYR-TFG0Q)', () => {
     expect(render('copilot').querySelector('svg')!.getAttribute('viewBox')).toBe('0 0 16 16');
   });
 
-  it('shows Antigravity as an image (its blur filters are rasterized once)', () => {
-    const el = render('agy', 12);
-    expect(el.querySelector('svg')).toBeNull();
-    const img = el.querySelector('img')!;
-    expect(img.getAttribute('src')).toBe('agents/antigravity.svg');
-    expect(img.getAttribute('alt')).toBe('');
+  it('shows Antigravity and Muse as images (their filters/gradients stay isolated)', () => {
+    for (const [name, src] of [['agy', 'agents/antigravity.svg'], ['muse', 'agents/muse.svg']]) {
+      const el = render(name, 12);
+      expect(el.querySelector('svg'), name).toBeNull();
+      const img = el.querySelector('img')!;
+      expect(img.getAttribute('src')).toBe(src);
+      expect(img.getAttribute('alt')).toBe('');
+    }
   });
 
   it("keeps Syre's own icons for everything else", () => {

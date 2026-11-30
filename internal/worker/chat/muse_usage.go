@@ -30,6 +30,7 @@ type museUsageBlock struct {
 type museSubscription struct {
 	ObservedAtMs int64  `json:"observedAtMs"`
 	Tier         string `json:"tier"`
+	TierName     string `json:"tierName"`
 	Window       *struct {
 		museUsageBlock
 		WindowDurationMins int `json:"windowDurationMins"`
@@ -49,13 +50,14 @@ type museUsageOut struct {
 func museUsage(ctx context.Context, acct Account) acpUsage {
 	bin := cmpOrString(acct.Binary, "muse")
 	args := append(append([]string(nil), acct.ArgsPrefix...), "usage", "--json")
-	out, code, err := RunQuick(ctx, bin, args, acct.Env, 10*time.Second)
+	out, errOut, code, err := RunQuickBoth(ctx, "", bin, args, acct.Env, 10*time.Second)
 	if err != nil {
 		return acpUsage{Err: errors.New("muse usage did not run")}
 	}
 	u, perr := parseMuseUsage([]byte(out))
 	if perr != nil {
-		if code != 0 && strings.Contains(strings.ToLower(out), "not logged in") {
+		combined := strings.ToLower(out + "\n" + errOut)
+		if code != 0 && (strings.Contains(combined, "not logged in") || strings.Contains(combined, "muse login")) {
 			return acpUsage{Note: "Not signed in to Muse"}
 		}
 		return acpUsage{Err: perr}
@@ -74,14 +76,18 @@ func parseMuseUsage(raw []byte) (acpUsage, error) {
 	}
 	if sub == nil {
 		switch o.Reason {
-		case "", "no_allowance":
+		case "":
 			return acpUsage{Note: "Muse has not reported usage yet"}, nil
+		case "no_allowance":
+			return acpUsage{Note: "No subscription allowance on this Muse account"}, nil
+		case "api_key":
+			return acpUsage{Note: "API-key Muse accounts have no subscription allowance"}, nil
 		case "not_logged_in", "logged_out", "unauthenticated":
 			return acpUsage{Note: "Not signed in to Muse"}, nil
 		}
 		return acpUsage{Note: cmpOrString(o.Hint, "Muse reported no usage: "+o.Reason)}, nil
 	}
-	u := acpUsage{Plan: sub.Tier}
+	u := acpUsage{Plan: cmpOrString(sub.TierName, sub.Tier)}
 	add := func(window string, b museUsageBlock) {
 		if b.UsedPercent == nil {
 			return
