@@ -178,6 +178,12 @@ type emitOpts struct {
 func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o emitOpts) (protocol.AgentChatEvent, bool) {
 	ctx = context.WithoutCancel(ctx)
 	cs, out, ok := h.emitChatEventLocked(ctx, chatID, ev, o)
+	if ok && out.Kind == eventUserMessage && cs.QuestionID == "" {
+		h.closeProseQuestionsOnTurnStart(ctx, chatID, out.Text, causeFrom(ctx))
+	}
+	if ok && out.Kind == protocol.EventTurnEnd && cs.QuestionID == "" {
+		h.detectAndCreateProseQuestion(ctx, cs, out)
+	}
 	if ok && cs.TicketID != "" && cs.QuestionID == "" {
 		h.syncTicketFromChatEvent(ctx, cs, out)
 	}

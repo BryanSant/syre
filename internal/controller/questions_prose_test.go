@@ -1,0 +1,343 @@
+package controller
+
+import (
+	"context"
+	"encoding/json/v2"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
+)
+
+func TestDetectProseQuestion(t *testing.T) {
+	t.Parallel()
+
+	longCompletion := strings.Repeat("All tests pass and the refactor is complete across every package. ", 5)
+
+	cases := []struct {
+		name        string
+		text        string
+		wantMatch   bool
+		wantRule    string
+		wantPrompt  string
+		wantContext string // substring expected in Context ("" means Context must be empty)
+	}{
+		{
+			name:       "simple trailing question",
+			text:       "Want me to go ahead?",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "Want me to go ahead?",
+		},
+		{
+			name:        "question followed by reasoning in same paragraph",
+			text:        "Should I continue? I think it is the correct thing to do.",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Should I continue?",
+			wantContext: "I think it is the correct thing to do.",
+		},
+		{
+			name:        "question followed by reasoning in next paragraph",
+			text:        "Should I continue?\n\nI think it is the correct thing to do.",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Should I continue?",
+			wantContext: "I think it is the correct thing to do.",
+		},
+		{
+			name:        "question followed by numbered option list",
+			text:        "Which approach do you prefer?\n\n1. Option A — keep the old format\n2. Option B — migrate all rows",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Which approach do you prefer?",
+			wantContext: "2. Option B",
+		},
+		{
+			name:        "question followed by list and trailing recommendation",
+			text:        "Which approach do you prefer?\n\n- Option A: fast\n- Option B: thorough\n\nI recommend Option A.",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Which approach do you prefer?",
+			wantContext: "I recommend Option A.",
+		},
+		{
+			name:       "bold markdown question",
+			text:       "I prepared the patch.\n\n**Should I commit and push?**",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "Should I commit and push?",
+		},
+		{
+			name:        "question followed by parenthetical aside",
+			text:        "Want me to push? (I can also open a PR.)",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Want me to push?",
+			wantContext: "open a PR",
+		},
+		{
+			name:       "whole parenthetical question at end",
+			text:       "(Should I also update the docs?)",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "(Should I also update the docs?)",
+		},
+		{
+			name:       "handoff without question mark: let me know",
+			text:       "I found two ways to fix this. Let me know how you'd like to proceed.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Let me know how you'd like to proceed.",
+		},
+		{
+			name:       "handoff without question mark: please confirm",
+			text:       "The migration drops the legacy index. Please confirm before I run it.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Please confirm before I run it.",
+		},
+		{
+			name:       "handoff without question mark: waiting for approval",
+			text:       "Everything is staged. Waiting for your approval to deploy.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Waiting for your approval to deploy.",
+		},
+		{
+			name:       "handoff without question mark: reply with",
+			text:       "Reply with 1 or 2 to continue.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Reply with 1 or 2 to continue.",
+		},
+		{
+			name:       "handoff without question mark: go-ahead",
+			text:       "Give me the go-ahead and I will merge the PR.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Give me the go-ahead and I will merge the PR.",
+		},
+		{
+			name:      "plain declarative completion",
+			text:      "All tests pass and the change is ready.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in fenced code block",
+			text:      "Updated the interface:\n\n```ts\ninterface Foo {\n  bar?: string;\n  ok: boolean;\n}\n```\n\nDone.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in inline code",
+			text:      "Changed `foo?: string` and `a ? b : c` to match the new schema.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in URL query string",
+			text:      "Opened https://example.com/pr/123?tab=files&w=1 — all checks are green.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in markdown link target",
+			text:      "See [the PR diff](https://example.com/pr/123?w=1) for full details.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in blockquote",
+			text:      "> Should we fix this flaky test?\n\nFixed the race condition and verified with 50 runs.",
+			wantMatch: false,
+		},
+		{
+			name:      "early rhetorical question followed by long completion paragraph",
+			text:      "Why did the build fail? Because the lockfile was stale.\n\n" + longCompletion,
+			wantMatch: false,
+		},
+		{
+			name:      "mid-sentence parenthetical question",
+			text:      "I fixed the flaky test (why did it fail? race condition) and all checks pass.",
+			wantMatch: false,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, ok := detectProseQuestion(c.text)
+			if ok != c.wantMatch {
+				t.Fatalf("detectProseQuestion(%q) matched=%v (%+v), want %v", c.text, ok, got, c.wantMatch)
+			}
+			if !c.wantMatch {
+				return
+			}
+			if got.Rule != c.wantRule {
+				t.Errorf("rule = %q, want %q", got.Rule, c.wantRule)
+			}
+			if got.Prompt != c.wantPrompt {
+				t.Errorf("prompt = %q, want %q", got.Prompt, c.wantPrompt)
+			}
+			if c.wantContext != "" && !strings.Contains(got.Context, c.wantContext) {
+				t.Errorf("context = %q, want substring %q", got.Context, c.wantContext)
+			}
+		})
+	}
+}
+
+func TestProseQuestionLifecycle(t *testing.T) {
+	ctx := context.Background()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "worker-prose", "prose-box", claudeAccount("claude", true))
+	chat := cs.createChat(t, map[string]any{"title": "prose test"})
+
+	// 1. A turn ending with a prose question (even followed by reasoning) creates a Needs-you prose question.
+	turn1 := "turn-prose-1"
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{
+		Kind:   protocol.EventMessage,
+		TurnID: turn1,
+		Text:   "Should I continue? I think it is the correct thing to do.",
+	}, emitOpts{})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{
+		Kind:       protocol.EventTurnEnd,
+		TurnID:     turn1,
+		StopReason: "end_turn",
+	}, emitOpts{})
+
+	qs, err := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	if err != nil || len(qs) != 1 {
+		t.Fatalf("expected 1 open prose question, got %d (err=%v)", len(qs), err)
+	}
+	q := qs[0]
+	if q.Source != store.QuestionSourceProse || q.Prompt != "Should I continue?" || !q.AllowText {
+		t.Fatalf("unexpected prose question: %+v", q)
+	}
+	if !strings.Contains(q.Context, "I think it is the correct thing to do.") {
+		t.Fatalf("expected context to carry reasoning, got %q", q.Context)
+	}
+	if q.Category != "prose:question_mark" {
+		t.Fatalf("category = %q, want prose:question_mark", q.Category)
+	}
+	view := cs.h.questionView(ctx, cs.h.newViewContext(), q, false)
+	if view.TurnID != turn1 {
+		t.Fatalf("view.TurnID = %q, want %q", view.TurnID, turn1)
+	}
+
+	// 2. Sending a direct user reply in the chat auto-closes the prose question as answered (delivered via chat).
+	cs.send(t, chat, "Yes, go ahead")
+	gotQ, err := cs.st.GetQuestion(ctx, q.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQ.Status != store.QuestionAnswered || gotQ.Answer == nil || gotQ.Answer.Delivery != store.DeliveryChat || gotQ.Answer.DeliveredAt == nil {
+		t.Fatalf("expected prose question auto-answered via chat, got status=%q answer=%+v", gotQ.Status, gotQ.Answer)
+	}
+	_ = w.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+	_ = w.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
+
+	// 3. A second turn with a prose question answered via the REST API delivers the reply as a normal chat turn.
+	turn2 := "turn-prose-2"
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{
+		Kind:   protocol.EventMessage,
+		TurnID: turn2,
+		Text:   "Let me know how you'd like to proceed.",
+	}, emitOpts{})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{
+		Kind:       protocol.EventTurnEnd,
+		TurnID:     turn2,
+		StopReason: "end_turn",
+	}, emitOpts{})
+
+	qs, _ = cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	if len(qs) != 1 || qs[0].Category != "prose:handoff_phrase" {
+		t.Fatalf("expected 1 handoff prose question, got %+v", qs)
+	}
+	q2 := qs[0]
+
+	code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q2.ID+"/answer", map[string]any{"text": "Proceed with option 1"})
+	var answered QuestionView
+	_ = json.Unmarshal(raw, &answered)
+	if code != http.StatusOK || answered.Status != store.QuestionAnswered || answered.Answer == nil || answered.Answer.Delivery != store.DeliveryChat {
+		t.Fatalf("answer API: code=%d raw=%s", code, raw)
+	}
+	_ = w.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+	promptEnv := w.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
+	promptPayload, err := protocol.DecodePayload[protocol.AgentChatPrompt](promptEnv)
+	if err != nil || promptPayload.Text != "Proceed with option 1" {
+		t.Fatalf("expected chat prompt with user answer, got %+v (err=%v)", promptPayload, err)
+	}
+
+	// 4. Dismissing a prose question closes it as dismissed without messaging the agent and updates metrics.
+	turn3 := "turn-prose-3"
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{
+		Kind:   protocol.EventMessage,
+		TurnID: turn3,
+		Text:   "Hope that helps — any other questions?",
+	}, emitOpts{})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{
+		Kind:       protocol.EventTurnEnd,
+		TurnID:     turn3,
+		StopReason: "end_turn",
+	}, emitOpts{})
+
+	qs, _ = cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	if len(qs) != 1 {
+		t.Fatalf("expected 1 open prose question, got %d", len(qs))
+	}
+	q3 := qs[0]
+	code, raw = cs.api(t, http.MethodPost, "/api/questions/"+q3.ID+"/dismiss", nil)
+	var dismissed QuestionView
+	_ = json.Unmarshal(raw, &dismissed)
+	if code != http.StatusOK || dismissed.Status != store.QuestionDismissed {
+		t.Fatalf("dismiss API: code=%d raw=%s", code, raw)
+	}
+
+	code, raw = cs.api(t, http.MethodGet, "/api/questions/metrics?days=7", nil)
+	var metrics QuestionMetrics
+	_ = json.Unmarshal(raw, &metrics)
+	if code != http.StatusOK || metrics.ProseDetected != 3 || metrics.ProseDismissed != 1 {
+		t.Fatalf("metrics: code=%d prose_detected=%d prose_dismissed=%d raw=%s", code, metrics.ProseDetected, metrics.ProseDismissed, raw)
+	}
+
+	// 5. Explicit ask_user questions cannot be dismissed, and suppress duplicate prose detection.
+	askQ, err := cs.st.CreateQuestion(ctx, store.Question{
+		ChatID: chat.ID, WorkerID: chat.WorkerID, Agent: chat.Agent,
+		Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
+		Prompt: "Pick a branch?", AllowText: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, raw = cs.api(t, http.MethodPost, "/api/questions/"+askQ.ID+"/dismiss", nil)
+	if code != http.StatusBadRequest {
+		t.Fatalf("expected 400 dismissing ask_user question, got %d (%s)", code, raw)
+	}
+	// A turn_end while ask_user is open must not create a second prose question.
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "turn-4", Text: "Which branch should I use?"}, emitOpts{})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "turn-4", StopReason: "end_turn"}, emitOpts{})
+	openQs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	if len(openQs) != 1 || openQs[0].ID != askQ.ID {
+		t.Fatalf("expected only the existing ask_user question to remain open, got %+v", openQs)
+	}
+
+	// 6. Cancelled turns and hidden side-conversation chats never create prose questions.
+	chat2 := cs.createChat(t, map[string]any{"title": "cancel test"})
+	cs.h.emitChatEvent(ctx, chat2.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "tc", Text: "Want me to go ahead?"}, emitOpts{})
+	cs.h.emitChatEvent(ctx, chat2.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "tc", StopReason: "cancelled"}, emitOpts{})
+	if open2, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat2.ID, Statuses: []string{store.QuestionOpen}}); len(open2) != 0 {
+		t.Fatalf("cancelled turn should not create prose question, got %+v", open2)
+	}
+
+	hidden := store.ChatSession{
+		ID: "chat-hidden-prose", Backend: store.ChatBackendAgent, WorkerID: "worker-prose",
+		Agent: "claude", AccountID: "claude", QuestionID: askQ.ID,
+	}
+	if err := cs.st.CreateChatSession(ctx, hidden); err != nil {
+		t.Fatal(err)
+	}
+	cs.h.emitChatEvent(ctx, hidden.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "th", Text: "Want me to explain more?"}, emitOpts{})
+	cs.h.emitChatEvent(ctx, hidden.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "th", StopReason: "end_turn"}, emitOpts{})
+	if openH, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: hidden.ID, Statuses: []string{store.QuestionOpen}}); len(openH) != 0 {
+		t.Fatalf("hidden side-conversation chat should not create prose question, got %+v", openH)
+	}
+}

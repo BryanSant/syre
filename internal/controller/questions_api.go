@@ -22,6 +22,7 @@ import (
 //	POST /api/questions/{id}/ask      {text}        "Ask about this" (side conversation)
 //	POST /api/questions/{id}/delegate               "Let the commander decide"
 //	POST /api/questions/{id}/snooze   {minutes}     (0 = unsnooze)
+//	POST /api/questions/{id}/dismiss                dismiss a prose question ("not waiting on me")
 //	GET  /api/questions/metrics?days=7
 //	GET/PUT /api/questions/settings
 //
@@ -37,6 +38,7 @@ func (s *Server) registerQuestionRoutes() {
 	s.mux.Handle("POST /api/questions/{id}/ask", s.requireBrowserAuth(s.byRef(ids.Question, s.handleAskAboutQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/delegate", s.requireBrowserAuth(s.byRef(ids.Question, s.handleDelegateQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/snooze", s.requireBrowserAuth(s.byRef(ids.Question, s.handleSnoozeQuestion)))
+	s.mux.Handle("POST /api/questions/{id}/dismiss", s.requireBrowserAuth(s.byRef(ids.Question, s.handleDismissQuestion)))
 }
 
 // questionQueue returns the queue: pending questions (and, with all, recent closed
@@ -154,6 +156,19 @@ func (s *Server) handleSnoozeQuestion(w http.ResponseWriter, r *http.Request) {
 	s.questionResponse(w, r, q, err)
 }
 
+func (s *Server) handleDismissQuestion(w http.ResponseWriter, r *http.Request) {
+	q, err := s.hub.dismissQuestion(r.Context(), r.PathValue("id"))
+	if err == nil {
+		s.hub.recordAudit(r.Context(), store.AuditEvent{
+			Action:   "question.dismiss",
+			WorkerID: q.WorkerID,
+			Message:  fmt.Sprintf("Dismissed prose question %s", q.SID),
+			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "category": q.Category, "prompt": oneLine(q.Prompt, 240)}),
+		})
+	}
+	s.questionResponse(w, r, q, err)
+}
+
 func (s *Server) handleGetQuestionSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.hub.questionSettings(r.Context()))
 }
@@ -183,6 +198,8 @@ type QuestionMetrics struct {
 	Delegated                int     `json:"delegated"`
 	DelegationOverrides      int     `json:"delegation_overrides"`
 	Rejected                 int     `json:"rejected"` // under-specified ask_user calls sent back
+	ProseDetected            int     `json:"prose_detected"`
+	ProseDismissed           int     `json:"prose_dismissed"`
 	Open                     int     `json:"open"`
 	MedianBlockedSeconds     float64 `json:"median_blocked_seconds"`
 	P90BlockedSeconds        float64 `json:"p90_blocked_seconds"`
@@ -230,6 +247,12 @@ func (h *Hub) questionMetrics(ctx context.Context, days int) (QuestionMetrics, e
 		a := agent(q.Agent)
 		out.Asked++
 		a.Asked++
+		if q.Source == store.QuestionSourceProse {
+			out.ProseDetected++
+			if q.Status == store.QuestionDismissed {
+				out.ProseDismissed++
+			}
+		}
 		clarified := false
 		if q.Thread != nil {
 			clarified = h.threadHasUserMessages(ctx, q.ID)

@@ -14,6 +14,7 @@ const (
 	QuestionDelegated = "delegated" // waiting for the commander to decide
 	QuestionExpired   = "expired"   // the agent no longer needs an answer (its prompt went away)
 	QuestionCancelled = "cancelled" // the user stopped the turn, the chat was deleted, ...
+	QuestionDismissed = "dismissed" // user dismissed a heuristic prose question ("not waiting on me")
 )
 
 // Question kinds.
@@ -26,6 +27,7 @@ const (
 const (
 	QuestionSourceAskUser     = "ask_user"    // Syre's ask_user MCP tool (validated)
 	QuestionSourceElicitation = "elicitation" // the agent's own prompt (permission, AskUserQuestion, ACP)
+	QuestionSourceProse       = "prose"       // detected from the closing prose of a completed turn
 )
 
 // Answer delivery paths.
@@ -33,6 +35,7 @@ const (
 	DeliveryTool   = "tool"   // returned to the agent's pending tool call
 	DeliveryWorker = "worker" // forwarded to the agent's own pending prompt
 	DeliveryNote   = "note"   // the tool call was abandoned: told before the agent's next turn
+	DeliveryChat   = "chat"   // sent as a normal user turn in the chat (prose question)
 )
 
 // QuestionOption is one choice with what happens if the user picks it.

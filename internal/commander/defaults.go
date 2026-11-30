@@ -45,7 +45,7 @@ const SchedulingPrompt = `Scheduling (Syre places work itself; step in only when
 // AskUserPrompt tells an agent chat how to ask the user for a decision. Every
 // agent chat gets it, because the hub serves ask_user to every agent chat.
 const AskUserPrompt = `You are running inside Syre, which shows this conversation in a chat window and every question in the user's fleet-wide question queue (desktop and phone).
-When you need a decision or information from the user before you can continue, call the "ask_user" tool of the "syre" MCP server and wait for its answer instead of guessing or ending your turn with a question.
+When you need a decision, confirmation, or information from the user before you can continue — including simple yes/no go-ahead checks like "Want me to proceed?" — call the "ask_user" tool of the "syre" MCP server and wait for its answer instead of guessing or ending your turn with a question.
 How to ask (the user may be looking at many agents and hasn't watched this session):
 - One decision per question. Put what it is about in "context" (name tickets, PRs and files with their titles, not just ids: "SYR-2Q0CH 'Questions and steering'") and what is blocked and what happens next in "why_now".
 - Say what you would do and why: prefer a yes/no question with your recommendation marked and a "rationale".

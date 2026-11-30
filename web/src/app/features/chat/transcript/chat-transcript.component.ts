@@ -16,12 +16,14 @@ import {
   viewChild,
 } from '@angular/core';
 import { AgentAccount, AgentRelogin, AgentTokenUsage, ChatStatus } from '../../../core/models/agent-chat.models';
+import { QuestionView } from '../../../core/models/question.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import type { ChatEventMatch } from '../../../core/services/chat-protocol';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
 import { stripTerminal } from '../../../core/state/agent-text';
 import { ElicitationItem, ErrorItem, TranscriptItem } from '../../../core/state/chat-transcript';
 import { TurnBlock, groupTurns, isFoldable, turnMarkdown, workSummary } from '../../../core/state/chat-turns';
+import { QuestionsStore } from '../../../core/state/questions.store';
 import { copyMarkdown } from '../../../shared/copy-markdown';
 import { ToastService } from '../../../shared/toast/toast.service';
 import {
@@ -196,11 +198,23 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                   data-testid="turn-end"
                 >
                   @if (t.end; as e) {
-                    @if (e.repliedWithQuestion) {
-                      <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a]" data-testid="replied-question">
-                        <app-icon name="question" [size]="11" />
-                        Replied with a question
-                      </span>
+                    @if (questionTurnKeys().has(t.key)) {
+                      @if (openProseQuestion(); as pq) {
+                        <button
+                          type="button"
+                          class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a] hover:brightness-110 cursor-pointer sy-focusable"
+                          data-testid="replied-question"
+                          (click)="questions.open(pq.id)"
+                        >
+                          <app-icon name="question" [size]="11" />
+                          Replied with a question
+                        </button>
+                      } @else {
+                        <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a]" data-testid="replied-question">
+                          <app-icon name="question" [size]="11" />
+                          Replied with a question
+                        </span>
+                      }
                     }
                     @if (e.stopReason === 'cancelled') {
                       <span>Stopped</span>
@@ -270,9 +284,9 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                 @case ('assistant') {
                   <div
                     class="fs-13.5 leading-relaxed"
-                    [class.pl-3]="questionTurns().has(it.turnId)"
-                    [class.border-l-2]="questionTurns().has(it.turnId)"
-                    [class.border-[var(--sy-amber)]]="questionTurns().has(it.turnId)"
+                    [class.pl-3]="questionAnswerKeys().has(it.key)"
+                    [class.border-l-2]="questionAnswerKeys().has(it.key)"
+                    [class.border-[var(--sy-amber)]]="questionAnswerKeys().has(it.key)"
                     data-testid="assistant-message"
                     [attr.data-streaming]="it.streaming"
                   >
@@ -564,6 +578,7 @@ export class ChatTranscriptComponent {
   readonly late = signal(false);
   private readonly api = inject(ApiClientService);
   private readonly toast = inject(ToastService);
+  readonly questions = inject(QuestionsStore);
 
   readonly atTop = signal(true);
   readonly saved = signal(false);
@@ -632,9 +647,49 @@ export class ChatTranscriptComponent {
   readonly copiedTurn = signal<string | null>(null);
   readonly isFoldable = isFoldable;
   readonly workSummary = workSummary;
-  readonly questionTurns = computed(
-    () => new Set(this.items().filter((i) => i.type === 'turn_end' && i.repliedWithQuestion).map((i) => i.turnId)),
-  );
+  /** Open hub-detected prose question for this chat, if any (SYR-EN0RH). */
+  readonly openProseQuestion = computed<QuestionView | null>(() => {
+    const src = this.source();
+    if (!src || src.scope !== 'chats') return null;
+    return this.questions.pending().find((q) => q.chat_id === src.id && q.source === 'prose') ?? null;
+  });
+  /**
+   * Turns highlighted in amber as "Replied with a question" (SYR-EN0RH).
+   * For hub-backed chats, driven strictly by the hub's open prose question so the
+   * transcript never contradicts an empty Needs you rail and clears once answered or
+   * dismissed. Offline/gallery previews (source === null) fall back to the latest turn.
+   */
+  readonly questionTurnKeys = computed<Set<string>>(() => {
+    const src = this.source();
+    const list = this.turns();
+    if (src?.scope === 'chats') {
+      const q = this.openProseQuestion();
+      if (!q) return new Set();
+      if (q.turn_id) {
+        const match = list.find((t) => t.done && (t.end?.turnId === q.turn_id || t.answer?.turnId === q.turn_id));
+        if (match) return new Set([match.key]);
+      }
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].done) return new Set([list[i].key]);
+      }
+      return new Set();
+    }
+    if (!src) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].done) return list[i].end?.repliedWithQuestion ? new Set([list[i].key]) : new Set();
+      }
+    }
+    return new Set();
+  });
+  readonly questionAnswerKeys = computed<Set<string>>(() => {
+    const keys = this.questionTurnKeys();
+    if (keys.size === 0) return new Set();
+    const out = new Set<string>();
+    for (const t of this.turns()) {
+      if (keys.has(t.key) && t.answer) out.add(t.answer.key);
+    }
+    return out;
+  });
   readonly hasStreaming = computed(() =>
     this.items().some((i) => (i.type === 'assistant' || i.type === 'thought') && i.streaming),
   );

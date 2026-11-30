@@ -800,6 +800,10 @@ export class ApiClientService {
     return this.request(`/api/questions/${encodeURIComponent(id)}/snooze`, { method: 'POST', body: JSON.stringify({ minutes }) });
   }
 
+  dismissQuestion(id: string): Promise<QuestionView> {
+    return this.request(`/api/questions/${encodeURIComponent(id)}/dismiss`, { method: 'POST', body: '{}' });
+  }
+
   questionMetrics(days = 7): Promise<QuestionMetrics> {
     return this.request(`/api/questions/metrics?days=${days}`);
   }

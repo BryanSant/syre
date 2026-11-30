@@ -9,6 +9,7 @@ import { ToastService } from '../../../shared/toast/toast.service';
 import type { ChatEventSearchResult } from '../../../core/services/chat-protocol';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
 import { ElicitationItem, TranscriptItem, applyEvents, emptyTranscript } from '../../../core/state/chat-transcript';
+import { QuestionsStore } from '../../../core/state/questions.store';
 import { StatusPillComponent, statusLook } from '../status-pill.component';
 import { ChatTranscriptComponent, usageLine } from './chat-transcript.component';
 import { ElicitationAnswer } from './elicitation-card.component';
@@ -158,8 +159,54 @@ describe('ChatTranscriptComponent', () => {
     expect(tool.textContent).not.toContain('./...');
     expect(el.querySelector('[data-testid="plan"]')!.textContent).toContain('Fix failures');
     expect(el.querySelector('[data-testid="assistant-message"]')!.textContent).toContain('Want me to commit?');
-    expect(el.querySelector('[data-testid="replied-question"]')).toBeTruthy();
+    // Hub-backed chats only show the amber "Replied with a question" indicator when an open prose question exists.
+    expect(el.querySelector('[data-testid="replied-question"]')).toBeNull();
     expect(el.querySelector('[data-testid="usage"]')!.textContent).toContain('1.2k in · 340 out · 9.0k cached');
+  });
+
+  it('syncs the amber "Replied with a question" badge with the hub open prose question and clears when closed (SYR-EN0RH)', async () => {
+    const { el, render } = await setup();
+    const questions = TestBed.inject(QuestionsStore);
+    const now = new Date().toISOString();
+
+    expect(el.querySelector('[data-testid="replied-question"]')).toBeNull();
+    expect(el.querySelector('[data-testid="assistant-message"]')!.classList.contains('border-l-2')).toBe(false);
+
+    // Hub pushes an open prose question for this chat's turn.
+    questions.apply({
+      id: 'q-prose-1',
+      sid: 'q-p1',
+      chat_id: 'chat-1',
+      turn_id: 't1',
+      kind: 'question',
+      source: 'prose',
+      prompt: 'Want me to commit?',
+      allow_text: true,
+      status: 'open',
+      blocked_since: now,
+      ask_count: 1,
+      impact: 0,
+      messages: [],
+      created_at: now,
+      updated_at: now,
+    });
+    await render();
+
+    const badge = el.querySelector('[data-testid="replied-question"]') as HTMLButtonElement;
+    expect(badge).not.toBeNull();
+    expect(badge.textContent).toContain('Replied with a question');
+    expect(el.querySelector('[data-testid="assistant-message"]')!.classList.contains('border-l-2')).toBe(true);
+
+    // Clicking the badge opens the Needs you dialog on that prose question.
+    badge.click();
+    expect(questions.panelOpen()).toBe(true);
+    expect(questions.selectedId()).toBe('q-prose-1');
+
+    // Dismissing or answering clears the amber badge and border immediately.
+    questions.apply({ ...questions.question('q-prose-1')!, status: 'dismissed' });
+    await render();
+    expect(el.querySelector('[data-testid="replied-question"]')).toBeNull();
+    expect(el.querySelector('[data-testid="assistant-message"]')!.classList.contains('border-l-2')).toBe(false);
   });
 
   it('expands a tool card to show input and output', async () => {

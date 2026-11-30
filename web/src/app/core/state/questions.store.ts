@@ -182,6 +182,15 @@ export class QuestionsStore {
     return ok;
   }
 
+  async dismiss(q: QuestionView): Promise<boolean> {
+    const ok = await this.run(q.id, 'Could not dismiss the question', () => this.api.dismissQuestion(q.id));
+    if (ok) {
+      this.recent.update((s) => new Set(s).add(q.id));
+      this.acted.set({ id: q.id, at: Date.now() });
+    }
+    return ok;
+  }
+
   /** Whether the user can (still) answer: pending, or a commander answer to override. */
   canAnswer(q: QuestionView): boolean {
     if (isPending(q)) return true;

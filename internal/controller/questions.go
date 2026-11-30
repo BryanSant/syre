@@ -898,6 +898,9 @@ func (h *Hub) deliverAnswer(ctx context.Context, q store.Question) {
 			h.logger.Warn("could not forward an answer to the worker", "question", cur.SID)
 		}
 		return
+	case store.QuestionSourceProse:
+		h.deliverProseAnswer(ctx, q)
+		return
 	}
 	elID := questionElicitationID(q.ID)
 	rt := h.chatRT(q.ChatID)
@@ -1037,6 +1040,9 @@ func (h *Hub) endChatQuestions(ctx context.Context, chatID string, cancel bool, 
 				status = store.QuestionExpired
 			}
 			h.closeQuestion(ctx, q.ID, status, why)
+			continue
+		}
+		if q.Source == store.QuestionSourceProse {
 			continue
 		}
 		h.markAbandoned(ctx, q.ID)
@@ -1313,6 +1319,7 @@ func (h *Hub) ticketCommented(ctx context.Context, ticketID string) {
 // QuestionView is a question with what the UI shows around it.
 type QuestionView struct {
 	store.Question
+	TurnID       string                  `json:"turn_id,omitempty"` // prose questions: turn that ended with the question
 	ChatSID      string                  `json:"chat_sid,omitempty"`
 	ChatTitle    string                  `json:"chat_title,omitempty"`
 	MachineName  string                  `json:"machine_name,omitempty"`
@@ -1393,6 +1400,12 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 	if q.Kind == store.QuestionKindPermission {
 		impact++ // the agent is frozen mid-action
 	}
+	if q.Source == store.QuestionSourceProse {
+		out.TurnID = strings.TrimPrefix(q.ElicitationID, proseTurnPrefix)
+		if impact > 0 {
+			impact-- // explicit blocking tool calls sort ahead of guessed prose questions
+		}
+	}
 	out.Impact = impact
 	out.GroupLabel = out.ChatTitle
 	for _, r := range q.Refs {
@@ -1462,6 +1475,9 @@ func (h *Hub) questionForChatElicitation(ctx context.Context, chatID, elicitatio
 		return ""
 	}
 	for _, q := range qs {
+		if q.Source == store.QuestionSourceProse {
+			continue
+		}
 		if q.ElicitationID == elicitationID && q.ElicitationID != "" {
 			return q.ID
 		}

@@ -4,7 +4,7 @@
  * internal/store/questions.go and controller.QuestionView.
  */
 
-export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'cancelled';
+export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'cancelled' | 'dismissed';
 
 export interface QuestionOption {
   id: string;
@@ -39,7 +39,7 @@ export interface QuestionAnswer {
   summary?: string;
   by: QuestionCause;
   at: string;
-  delivery?: 'tool' | 'worker' | 'note' | (string & {});
+  delivery?: 'tool' | 'worker' | 'note' | 'chat' | (string & {});
   delivered_at?: string;
   correction?: boolean;
   preparing?: boolean;
@@ -97,7 +97,7 @@ export interface Question {
   agent?: string;
   account_id?: string;
   kind: 'question' | 'permission' | (string & {});
-  source: 'ask_user' | 'elicitation' | (string & {});
+  source: 'ask_user' | 'elicitation' | 'prose' | (string & {});
   elicitation_id?: string;
   prompt: string;
   context?: string;
@@ -126,6 +126,7 @@ export interface Question {
 
 /** A question with what the UI shows around it (GET /api/questions). */
 export interface QuestionView extends Question {
+  turn_id?: string;
   chat_sid?: string;
   chat_title?: string;
   machine_name?: string;
@@ -162,6 +163,8 @@ export interface QuestionMetrics {
   delegated: number;
   delegation_overrides: number;
   rejected: number;
+  prose_detected?: number;
+  prose_dismissed?: number;
   open: number;
   median_blocked_seconds: number;
   p90_blocked_seconds: number;

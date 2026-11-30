@@ -60,7 +60,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       <div class="space-y-1">
         <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">
           <app-icon [name]="q.kind === 'permission' ? 'hand' : 'question'" [size]="12" />
-          {{ q.kind === 'permission' ? 'Permission needed' : 'Question' }}
+          {{ q.kind === 'permission' ? 'Permission needed' : q.source === 'prose' ? 'Replied with a question' : 'Question' }}
           <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">{{ q.sid | displayId }}</span>
           @if (q.ask_count > 1) {
             <span class="normal-case tracking-normal font-normal text-[var(--sy-text-muted)]" syTooltip="The agent asked this again; it's the same question">asked {{ q.ask_count }}×</span>
@@ -208,6 +208,18 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
               }
             </sy-popover>
           }
+          @if (q.source === 'prose' && pending()) {
+            <button
+              type="button"
+              class="sy-btn sy-btn-sm"
+              data-testid="question-dismiss"
+              [disabled]="store.isBusy(q.id)"
+              (click)="store.dismiss(q)"
+              syTooltip="Clear this from Needs you without sending a message to the agent"
+            >
+              Not waiting on me
+            </button>
+          }
           @if (compact()) {
             <span class="flex-1"></span>
             <button type="button" class="sy-btn sy-btn-sm" data-testid="question-open-queue" (click)="store.open(q.id)">Open in Needs you</button>
@@ -270,6 +282,8 @@ export class QuestionCardComponent {
         return 'Cancelled: the turn was stopped.';
       case 'expired':
         return 'No longer needed: the agent moved on.';
+      case 'dismissed':
+        return 'Dismissed: not waiting on you.';
     }
     return '';
   });

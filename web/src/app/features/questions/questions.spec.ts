@@ -123,6 +123,7 @@ describe('questions UI', () => {
       }),
       delegateQuestion: vi.fn(async (id: string) => ({ ...store.question(id)!, status: 'delegated', delegation: { state: 'pending', requested_at: '', requested_by: { actor: 'user' } } })),
       snoozeQuestion: vi.fn(async (id: string) => store.question(id)!),
+      dismissQuestion: vi.fn(async (id: string) => ({ ...store.question(id)!, status: 'dismissed' as const })),
     };
     TestBed.configureTestingModule({ providers: [{ provide: ApiClientService, useValue: api }] });
     store = TestBed.inject(QuestionsStore);
@@ -253,5 +254,50 @@ describe('questions UI', () => {
     byTestId(root, 'thread-use-draft')!.click();
     await settle(fixture);
     expect(api['answerQuestion']).toHaveBeenCalledWith('a', { option_id: 'option_1', text: undefined });
+  });
+
+  it('prose question card offers one-click Dismiss while ask_user/elicitation cards never do (SYR-EN0RH)', async () => {
+    // ask_user card must not show Dismiss.
+    store.apply(q({ id: 'ask-1', source: 'ask_user' }));
+    const askFix = TestBed.createComponent(QuestionCardComponent);
+    askFix.componentRef.setInput('question', store.question('ask-1')!);
+    await settle(askFix);
+    expect(byTestId(askFix.nativeElement as HTMLElement, 'question-dismiss')).toBeNull();
+
+    // elicitation card must not show Dismiss.
+    store.apply(q({ id: 'el-1', source: 'elicitation', kind: 'permission' }));
+    askFix.componentRef.setInput('question', store.question('el-1')!);
+    await settle(askFix);
+    expect(byTestId(askFix.nativeElement as HTMLElement, 'question-dismiss')).toBeNull();
+
+    // prose card shows "Replied with a question", open free-text input, and "Not waiting on me".
+    store.apply(
+      q({
+        id: 'prose-1',
+        source: 'prose',
+        prompt: 'Should I continue?',
+        context: 'Should I continue? I think it is the correct thing to do.',
+        options: [],
+        allow_text: true,
+      }),
+    );
+    const proseFix = TestBed.createComponent(QuestionCardComponent);
+    proseFix.componentRef.setInput('question', store.question('prose-1')!);
+    await settle(proseFix);
+    const root = proseFix.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Replied with a question');
+    expect(byTestId(root, 'question-other-input')).not.toBeNull();
+    const dismissBtn = byTestId(root, 'question-dismiss') as HTMLButtonElement;
+    expect(dismissBtn).not.toBeNull();
+
+    dismissBtn.click();
+    await settle(proseFix);
+    expect(api['dismissQuestion']).toHaveBeenCalledWith('prose-1');
+    expect(store.acted()?.id).toBe('prose-1');
+    expect(store.pending().some((x) => x.id === 'prose-1')).toBe(false);
+
+    proseFix.componentRef.setInput('question', store.question('prose-1')!);
+    await settle(proseFix);
+    expect(byTestId(root, 'question-receipt')!.textContent).toContain('Dismissed: not waiting on you.');
   });
 });
