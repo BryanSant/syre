@@ -84,6 +84,7 @@ func waitForAccountDefaultModel(t *testing.T, svc *FleetService, workerID, agent
 }
 
 func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -225,6 +226,7 @@ func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
 }
 
 func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -329,6 +331,7 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 }
 
 func TestControllerRestartTaskReadoption(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -436,6 +439,7 @@ func (m *mockLLMProvider) Complete(_ context.Context, _, _ string, _ []commander
 }
 
 func TestCommanderChatToolLoop(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "chat.db"))
 	if err != nil {
@@ -472,6 +476,7 @@ func TestCommanderChatToolLoop(t *testing.T) {
 }
 
 func TestSettingsPersistenceAndLiveGitRPC(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -572,6 +577,7 @@ func TestSettingsPersistenceAndLiveGitRPC(t *testing.T) {
 }
 
 func TestRemoteFSListAndDeleteWorkerAPI(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -677,6 +683,7 @@ func TestRemoteFSListAndDeleteWorkerAPI(t *testing.T) {
 }
 
 func TestTaxonomyAPIAndUnifiedSessionCascade(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -851,6 +858,7 @@ func (p *capturingLLMProvider) Complete(_ context.Context, _, system string, msg
 }
 
 func TestMachineFactsCachingDaemonFirstToolsAndCommanderMemory(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -949,6 +957,7 @@ func TestMachineFactsCachingDaemonFirstToolsAndCommanderMemory(t *testing.T) {
 }
 
 func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -1056,6 +1065,7 @@ func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
 }
 
 func TestFullControlMCPToolsAndProgressNotifications(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -1136,6 +1146,7 @@ func TestFullControlMCPToolsAndProgressNotifications(t *testing.T) {
 }
 
 func TestChatSessionRenameDeleteAndAttachments(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -1226,6 +1237,7 @@ func TestChatSessionRenameDeleteAndAttachments(t *testing.T) {
 }
 
 func TestDuplicateIdentityAndCleanRemoval(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -1345,6 +1357,7 @@ func TestDuplicateIdentityAndCleanRemoval(t *testing.T) {
 // TestAuditLogEndToEndWithRealWorker drives Take Control and steer over REST
 // against a real syred (mock driver) and reads them back from GET /api/audit.
 func TestAuditLogEndToEndWithRealWorker(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

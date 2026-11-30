@@ -13,6 +13,7 @@ import (
 )
 
 func TestNormalizeProjectContainer(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		image, file         string
 		wantImage, wantFile string
@@ -56,6 +57,7 @@ func setWorkerFacts(t *testing.T, st store.Store, id string, f protocol.MachineF
 var podmanFacts = protocol.MachineFacts{ContainerRuntimes: []protocol.ContainerRuntime{{Name: "podman", Path: "/usr/bin/podman", Rootless: true}}}
 
 func TestProjectContainerREST(t *testing.T) {
+	t.Parallel()
 	cs, _ := scopeTestFleet(t)
 	p := cappedProject(t, cs.st, "Hermetic", 0)
 	path := "/api/projects/" + p.ID
@@ -83,6 +85,7 @@ func TestProjectContainerREST(t *testing.T) {
 }
 
 func TestDispatchOfContainerProjectGoesToARuntimeAndCarriesTheImage(t *testing.T) {
+	t.Parallel()
 	cs, fws := scopeTestFleet(t)
 	ctx := context.Background()
 	hermetic := cappedProject(t, cs.st, "Hermetic", 0)
@@ -132,6 +135,7 @@ func rejectReason(t *testing.T, cs *chatServer, id string, sel WorkerSelector) s
 }
 
 func TestHermeticGuardrailsDirective(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	upsertBox(t, th.st, "lin", "lin")
 	upsertBox(t, th.st, "bare", "bare")

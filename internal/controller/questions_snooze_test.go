@@ -102,6 +102,7 @@ func questionPrompt(q store.Question) *protocol.AgentElicitation {
 }
 
 func TestSnoozeNotWokenByInTurnStreaming(t *testing.T) {
+	t.Parallel()
 	cs, chat, q := snoozeFixture(t)
 	// ask_user shows the question in the chat (needs_you).
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: questionPrompt(q)})
@@ -122,6 +123,7 @@ func TestSnoozeNotWokenByInTurnStreaming(t *testing.T) {
 }
 
 func TestSnoozeWokenByNewTurn(t *testing.T) {
+	t.Parallel()
 	cs, chat, q := snoozeFixture(t)
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"})
 	cs.snooze(t, q)
@@ -130,6 +132,7 @@ func TestSnoozeWokenByNewTurn(t *testing.T) {
 }
 
 func TestSnoozeWokenWhenSessionWaitsOnUser(t *testing.T) {
+	t.Parallel()
 	cs, chat, q := snoozeFixture(t)
 	cs.snooze(t, q)
 	// Another prompt (a permission request) puts the chat into needs_you.
@@ -139,6 +142,7 @@ func TestSnoozeWokenWhenSessionWaitsOnUser(t *testing.T) {
 }
 
 func TestSnoozeWokenByReaskAndNewQuestion(t *testing.T) {
+	t.Parallel()
 	cs, chat, q := snoozeFixture(t)
 	cs.snooze(t, q)
 	again := cs.askSame(t, chat)
@@ -163,6 +167,7 @@ func TestSnoozeWokenByReaskAndNewQuestion(t *testing.T) {
 }
 
 func TestSnoozeWokenByTicketComment(t *testing.T) {
+	t.Parallel()
 	cs, chat, q := snoozeFixture(t)
 	cs.snooze(t, q)
 	code, raw := cs.api(t, http.MethodPost, "/api/tickets/"+chat.TicketID+"/comments", map[string]any{"body": "Ship it after the review."})
@@ -177,6 +182,7 @@ func TestSnoozeWokenByTicketComment(t *testing.T) {
 // Live check with the mock engine: the agent's ask_user gives up waiting, the user
 // snoozes the question, then sends the agent a new message: the question comes back.
 func TestSnoozeWokenByMockSessionActivity(t *testing.T) {
+	t.Parallel()
 	cs, acct := mockFleet(t)
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 	cs.h.AskUserTimeout = 300 * time.Millisecond

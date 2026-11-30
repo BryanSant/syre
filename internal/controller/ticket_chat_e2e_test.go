@@ -80,6 +80,7 @@ func startTicketTestDaemon(t *testing.T, cs *chatServer, workdirRoot string) (*w
 }
 
 func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 

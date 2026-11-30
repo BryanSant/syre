@@ -12,6 +12,7 @@ import (
 )
 
 func TestRetryDecisionPerCategory(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		cat   string
 		used  int
@@ -41,6 +42,7 @@ func TestRetryDecisionPerCategory(t *testing.T) {
 // A guardrails shed is not a failure of the work: it never spends a retry, and it is
 // told apart from oom (SYR-SNAYZ keeps requeueing sheds on its own path).
 func TestShedNeverSpendsTheRetryBudget(t *testing.T) {
+	t.Parallel()
 	attempts := []store.Attempt{
 		{Attempt: 1, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindMemoryPressureShed},
 		{Attempt: 2, Status: store.AttemptFailed, FailureCategory: protocol.FailureHostMemoryFull},
@@ -59,6 +61,7 @@ func TestShedNeverSpendsTheRetryBudget(t *testing.T) {
 }
 
 func TestOOMRetriesOnALargerMachineThenAsks(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	info := func(id string, ramMB uint64) protocol.WorkerInfo {

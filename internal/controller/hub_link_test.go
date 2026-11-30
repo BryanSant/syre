@@ -12,6 +12,7 @@ import (
 // TestHubDetectsSilentWorker: a daemon that stops answering (it neither sends nor reads,
 // so pings go unanswered) is dropped after LinkDead and marked offline at once.
 func TestHubDetectsSilentWorker(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	th.h.LinkQuiet = 50 * time.Millisecond
 	th.h.LinkDead = 300 * time.Millisecond
@@ -35,6 +36,7 @@ func TestHubDetectsSilentWorker(t *testing.T) {
 // TestHubKeepsQuietButLiveWorker: a daemon that sends nothing but answers pings stays
 // connected and online.
 func TestHubKeepsQuietButLiveWorker(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	th.h.LinkQuiet = 50 * time.Millisecond
 	th.h.LinkDead = 300 * time.Millisecond
@@ -52,6 +54,7 @@ func TestHubKeepsQuietButLiveWorker(t *testing.T) {
 // TestHubWorkerPortsOnDemand: the hub asks the daemon for its ports and caches the
 // answer; with the daemon gone it serves the cached list.
 func TestHubWorkerPortsOnDemand(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	const id = "ports-worker"
 	fw := th.connectWorker(t, testWorkerInfo(id, "ports"), nil, id)

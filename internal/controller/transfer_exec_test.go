@@ -135,6 +135,7 @@ func forcedCommand(line string) (string, bool) {
 }
 
 func TestSelectPaths(t *testing.T) {
+	t.Parallel()
 	bundle, wt := protocol.TransferKindBundle, protocol.TransferKindWorktree
 	R, D, L := protocol.TransferPathRemote, protocol.TransferPathDirect, protocol.TransferPathRelay
 	cases := []struct {
@@ -188,28 +189,36 @@ func gitT(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// newTransferRig starts a hub and two syreds, A (with a repo) and B, and puts a fake
-// ssh first on PATH. checkoutsB are B's checkout roots.
+// installFakeSSH puts a fake ssh first on PATH and gives the hub a fixed known_hosts line
+// for the receiver. TestMain does it once for the whole package: both are process-wide,
+// so a test that set them itself could not run in parallel with the others.
+func installFakeSSH(dir string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	shim := filepath.Join(dir, "ssh-shim")
+	if err := os.MkdirAll(shim, 0o755); err != nil {
+		return err
+	}
+	script := "#!/bin/sh\n" + fakeSSHDEnv + "=1 exec '" + exe + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(shim, "ssh"), []byte(script), 0o755); err != nil {
+		return err
+	}
+	os.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	knownHostsFor = func(context.Context, string) []string {
+		return []string{"receiver.test ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"}
+	}
+	return nil
+}
+
+// newTransferRig starts a hub and two syreds, A (with a repo) and B (the fake ssh from
+// installFakeSSH carries the transfer). checkoutsB are B's checkout roots.
 func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake ssh is a shell script")
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	shim := t.TempDir()
-	script := "#!/bin/sh\n" + fakeSSHDEnv + "=1 exec '" + exe + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(shim, "ssh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
-	old := knownHostsFor
-	knownHostsFor = func(context.Context, string) []string {
-		return []string{"receiver.test ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"}
-	}
-	t.Cleanup(func() { knownHostsFor = old })
 
 	r := &transferRig{th: newTestHub(t), a: ids.UUID(), b: ids.UUID(), stateA: t.TempDir(), stateB: t.TempDir(), repoA: t.TempDir()}
 	start := func(id, name, state string, roots []string) {
@@ -322,6 +331,7 @@ func checkStagedBundle(t *testing.T, r *transferRig, res MoveResult) {
 // A direct transfer (ssh with A's key, forced to syred receive) of a bundle, which
 // goes as it is, and of a worktree tarball, which goes zstd-encoded; both audited.
 func TestMoveRepoStateDirect(t *testing.T) {
+	t.Parallel()
 	r := newTransferRig(t, nil)
 
 	res, err := r.move(t, protocol.TransferKindBundle)
@@ -417,6 +427,7 @@ func TestMoveRepoStateRelaysWhenDirectIsBlocked(t *testing.T) {
 
 // A peer line missing on B (sshd refuses A's key) also falls back to the relay.
 func TestMoveRepoStateRelaysWithoutAPeerLine(t *testing.T) {
+	t.Parallel()
 	r := newTransferRig(t, nil)
 	if _, err := r.move(t, protocol.TransferKindBundle, protocol.TransferPathDirect); err != nil {
 		t.Fatal(err)
@@ -498,6 +509,7 @@ func (r *transferRig) moveNoPeerLine(t *testing.T) (MoveResult, error) {
 // under refs/syre/transfer/<id>/, B fetches them into its checkout, and the remote
 // keeps nothing afterwards.
 func TestMoveRepoStateViaSharedRemote(t *testing.T) {
+	t.Parallel()
 	origin := filepath.Join(t.TempDir(), "origin.git")
 	if err := os.MkdirAll(origin, 0o755); err != nil {
 		t.Fatal(err)
@@ -566,6 +578,7 @@ func TestMoveRepoStateAuditsFailures(t *testing.T) {
 
 // Only the machine a relay was arranged from may open it or feed it chunks.
 func TestRelayOnlyForItsSender(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	pubC, _ := daemonKey(t, xferB)
 	infoC := testWorkerInfo(xferB, "c")

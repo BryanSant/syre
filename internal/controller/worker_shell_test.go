@@ -17,6 +17,7 @@ import (
 )
 
 func TestWorkerDefaultShellAndTerminalDispatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	st, err := sqlite.Open(ctx, filepath.Join(dir, "hub.db"))
@@ -123,6 +124,7 @@ func TestWorkerDefaultShellAndTerminalDispatch(t *testing.T) {
 }
 
 func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	st, err := sqlite.Open(ctx, filepath.Join(dir, "hub.db"))

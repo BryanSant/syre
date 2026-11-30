@@ -69,6 +69,7 @@ func getSettings(t *testing.T, baseURL, adminToken string) (settingsResponse, st
 }
 
 func TestMCPSettingsToolsRemovedAndRESTNeverLeaksKey(t *testing.T) {
+	t.Parallel()
 	_, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = false
 		c.RecoveryKey = "admin-tok"
@@ -92,6 +93,7 @@ func TestMCPSettingsToolsRemovedAndRESTNeverLeaksKey(t *testing.T) {
 }
 
 func TestRESTSettingsValidation(t *testing.T) {
+	t.Parallel()
 	_, ts := newSecurityTestServer(t, nil)
 	for _, body := range []string{
 		`{"llm_provider":"antropic"}`,
@@ -121,6 +123,7 @@ func TestRESTSettingsValidation(t *testing.T) {
 }
 
 func TestInvalidSavedProviderIgnoredAtStartup(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "syre.db"))
 	if err != nil {
@@ -142,6 +145,7 @@ func TestInvalidSavedProviderIgnoredAtStartup(t *testing.T) {
 // TestCreateChatSessionDuringSettingsUpdate exercises the cfgMu read in
 // handleCreateChatSession against concurrent writers (run with -race).
 func TestCreateChatSessionDuringSettingsUpdate(t *testing.T) {
+	t.Parallel()
 	_, ts := newSecurityTestServer(t, nil)
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
@@ -165,6 +169,7 @@ func TestCreateChatSessionDuringSettingsUpdate(t *testing.T) {
 }
 
 func TestConfigProvidersMatchCommander(t *testing.T) {
+	t.Parallel()
 	if !slices.Equal(config.SupportedProviders, commander.SupportedProviders) {
 		t.Fatalf("config.SupportedProviders %v != commander.SupportedProviders %v", config.SupportedProviders, commander.SupportedProviders)
 	}
@@ -176,6 +181,7 @@ func TestConfigProvidersMatchCommander(t *testing.T) {
 }
 
 func TestEffectiveModelHasNoBuiltInDefault(t *testing.T) {
+	t.Parallel()
 	if got := effectiveModel(config.CommanderConfig{Provider: "anthropic"}); got != "" {
 		t.Fatalf("got %q", got)
 	}

@@ -14,6 +14,7 @@ import (
 // An API-key account shows what its chats cost instead of subscription windows; a
 // subscription account (interactive or long-lived token) shows none (SYR-BA6HV).
 func TestAPIKeyAccountShowsSpend(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	cs.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")

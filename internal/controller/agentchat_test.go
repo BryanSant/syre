@@ -139,6 +139,7 @@ func mustSession(t *testing.T, st store.Store, id string) store.ChatSession {
 }
 
 func TestAgentChatRoundTripPersistenceAndResume(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	chat := cs.createChat(t, map[string]any{"title": "hello"})
@@ -234,6 +235,7 @@ func TestAgentChatRoundTripPersistenceAndResume(t *testing.T) {
 }
 
 func TestAgentChatLoggedOutRefusalAndExhaustedHint(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	out := claudeAccount("claude2", false)
 	out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Relogin: &protocol.AgentRelogin{Command: "claude /login", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude2"}}}
@@ -303,6 +305,7 @@ func TestAgentChatLoggedOutRefusalAndExhaustedHint(t *testing.T) {
 }
 
 func TestExplicitChatKeepsUsageHeldAccount(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	resets := time.Now().Add(2 * time.Hour).UTC()
 	tired := func(id string) protocol.AgentAccount {
@@ -339,6 +342,7 @@ func TestExplicitChatKeepsUsageHeldAccount(t *testing.T) {
 }
 
 func TestAgentCapabilitiesBroadcastAndRefresh(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	b := cs.dialBrowser(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
@@ -411,6 +415,7 @@ func toolText(res *mcp.CallToolResult) string {
 }
 
 func TestAskUserBlocksUntilAnswerAndTokenAuth(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
@@ -536,6 +541,7 @@ func TestAskUserBlocksUntilAnswerAndTokenAuth(t *testing.T) {
 // A chat's MCP token only reaches its own chat's tools, and only through the link of
 // the machine the chat runs on; the hub serves no per-chat MCP over HTTP (SYR-DTN92).
 func TestRelayedChatMCPAuthIsolation(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w1 := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	w2 := cs.connectAgentWorker(t, "w2", "pc", claudeAccount("claude", true))
@@ -614,6 +620,7 @@ func TestRelayedChatMCPAuthIsolation(t *testing.T) {
 }
 
 func TestChatTokenSurvivesHubRestartViaHash(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
@@ -635,6 +642,7 @@ func TestChatTokenSurvivesHubRestartViaHash(t *testing.T) {
 }
 
 func TestChatControlPatchAndAudit(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true), claudeAccount("claude2", false))
 	b := cs.dialBrowser(t)
@@ -690,6 +698,7 @@ func TestChatControlPatchAndAudit(t *testing.T) {
 }
 
 func TestDefaultAgentTargetSelection(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	grok := protocol.AgentAccount{ID: "grok", Agent: "grok", IsDefault: true, ChatSupported: true, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}
@@ -709,6 +718,7 @@ func TestDefaultAgentTargetSelection(t *testing.T) {
 }
 
 func TestDefaultTargetSkipsExhaustedAccount(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	resets := time.Now().Add(time.Hour)
 	c2 := claudeAccount("claude2", true) // default but exhausted
@@ -726,6 +736,7 @@ func TestDefaultTargetSkipsExhaustedAccount(t *testing.T) {
 }
 
 func TestCommanderIsAgentChatWithFleetTools(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	code, raw := cs.api(t, http.MethodPost, "/api/chats/commander", nil)
@@ -777,6 +788,7 @@ func TestCommanderIsAgentChatWithFleetTools(t *testing.T) {
 }
 
 func TestDispatchAccountChecksAndFields(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	out := claudeAccount("claude2", false)
 	out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Relogin: &protocol.AgentRelogin{Command: "claude /login"}}
@@ -811,6 +823,7 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 }
 
 func TestValidClientTurnID(t *testing.T) {
+	t.Parallel()
 	for _, ok := range []string{"0b5c2f1e-1a2b-4c3d-9e8f-001122334455", "turn_12345678"} {
 		if !validClientTurnID(ok) {
 			t.Errorf("%q rejected", ok)
@@ -826,6 +839,7 @@ func TestValidClientTurnID(t *testing.T) {
 // The worker's watchdog reports a quiet turn as a timeout error but keeps the turn
 // running: the chat must not be shown as failed.
 func TestTimeoutErrorDoesNotFailChat(t *testing.T) {
+	t.Parallel()
 	cs := store.ChatSession{Status: protocol.ChatStatusWorking}
 	applyEventToSession(&cs, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &protocol.AgentChatError{Kind: protocol.ErrKindTimeout, Message: "no progress"}})
 	if cs.Status != protocol.ChatStatusWorking {

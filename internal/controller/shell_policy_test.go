@@ -38,6 +38,7 @@ func putShellPolicy(t *testing.T, cs *chatServer, p ShellPolicySettings) {
 }
 
 func TestShellPolicySettingsRoundTrip(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	code, raw := cs.api(t, http.MethodGet, "/api/settings/shells", nil)
 	if code != http.StatusOK || !strings.Contains(string(raw), `"mode":"remind"`) || !strings.Contains(string(raw), `"idle_minutes":30`) {
@@ -63,6 +64,7 @@ func TestShellPolicySettingsRoundTrip(t *testing.T) {
 // Remind (default): one Needs-you item per session after the idle period, Keep running
 // snoozes it, and it goes when the shells do.
 func TestShellPolicyRemindsOncePerSession(t *testing.T) {
+	t.Parallel()
 	cs, w, _, taskID := shellHub(t)
 	ctx := context.Background()
 	since := endedWithShells(t, cs, taskID, protocol.TaskStatusCompleted)
@@ -116,6 +118,7 @@ func TestShellPolicyRemindsOncePerSession(t *testing.T) {
 
 // Kill all from the reminder clears it right away.
 func TestShellPolicyKillClearsReminder(t *testing.T) {
+	t.Parallel()
 	cs, w, _, taskID := shellHub(t)
 	since := endedWithShells(t, cs, taskID, protocol.TaskStatusCompleted)
 	cs.h.shellPolicyTick(context.Background(), since.Add(31*time.Minute))
@@ -133,6 +136,7 @@ func TestShellPolicyKillClearsReminder(t *testing.T) {
 
 // Stop after idle kills (audit-logged, attributed to the policy), never when pinned.
 func TestShellPolicyStopAfterIdle(t *testing.T) {
+	t.Parallel()
 	cs, w, _, taskID := shellHub(t)
 	ctx := context.Background()
 	putShellPolicy(t, cs, ShellPolicySettings{Mode: ShellPolicyStop, IdleMinutes: 10})
@@ -199,6 +203,7 @@ func TestShellPolicyStopAfterIdle(t *testing.T) {
 // Ask the agent: one follow-up shortly after the session ends with shells left (once per
 // set of shells); an ended task can't be asked, so it reminds instead.
 func TestShellPolicyAsksTheAgentOnce(t *testing.T) {
+	t.Parallel()
 	cs, w, _, taskID := shellHub(t)
 	ctx := context.Background()
 	putShellPolicy(t, cs, ShellPolicySettings{Mode: ShellPolicyAsk, IdleMinutes: 30})
@@ -226,6 +231,7 @@ func TestShellPolicyAsksTheAgentOnce(t *testing.T) {
 }
 
 func TestShellPolicyAskFallsBackForEndedTasks(t *testing.T) {
+	t.Parallel()
 	cs, w, _, taskID := shellHub(t)
 	ctx := context.Background()
 	putShellPolicy(t, cs, ShellPolicySettings{Mode: ShellPolicyAsk, IdleMinutes: 30})
@@ -243,6 +249,7 @@ func TestShellPolicyAskFallsBackForEndedTasks(t *testing.T) {
 
 // A per-project mode wins over the global one.
 func TestShellPolicyProjectOverride(t *testing.T) {
+	t.Parallel()
 	cs, w, _, taskID := shellHub(t)
 	ctx := context.Background()
 	task, err := cs.st.GetTask(ctx, taskID)
@@ -263,6 +270,7 @@ func TestShellPolicyProjectOverride(t *testing.T) {
 }
 
 func TestShellsTitleAndMinutes(t *testing.T) {
+	t.Parallel()
 	if got := shellsTitle(1, "Fix login"); got != "1 shell left running by Fix login" {
 		t.Fatal(got)
 	}

@@ -14,6 +14,7 @@ import (
 // work brings it back. One the hub ended itself (its worker reconnected) comes back
 // whenever the worker still reports it open.
 func TestObservedSessionStaysDoneWithoutNewActivity(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
@@ -59,6 +60,7 @@ func TestObservedSessionStaysDoneWithoutNewActivity(t *testing.T) {
 }
 
 func TestObservedSessionTitleRetitleAndPush(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")

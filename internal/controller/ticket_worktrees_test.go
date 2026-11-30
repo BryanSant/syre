@@ -14,6 +14,7 @@ import (
 )
 
 func TestProjectForPathAndExternalSessionInference(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -76,6 +77,7 @@ func TestProjectForPathAndExternalSessionInference(t *testing.T) {
 }
 
 func TestTicketPlacementLocalityPreference(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -195,6 +197,7 @@ gotOpen:
 }
 
 func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 

@@ -204,6 +204,7 @@ func callTool(t *testing.T, sess *mcp.ClientSession, name string, args map[strin
 }
 
 func TestAuditTaskControlActionsRecordUser(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	e.seedTask(t, "t1", "w1")
@@ -310,6 +311,7 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 }
 
 func TestAuditGitCommitWorkerRemovalAndWakeLock(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	e.seedTask(t, "t1", "w1")
@@ -366,6 +368,7 @@ func TestAuditGitCommitWorkerRemovalAndWakeLock(t *testing.T) {
 }
 
 func TestAuditSettingsRecordKeysNeverSecrets(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	const restSecret = "sk-rest-super-secret"
 
@@ -413,6 +416,7 @@ func TestAuditSettingsRecordKeysNeverSecrets(t *testing.T) {
 }
 
 func TestAuditAPIFiltersPagingAndAuth(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	base := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
@@ -498,6 +502,7 @@ func TestAuditAPIFiltersPagingAndAuth(t *testing.T) {
 }
 
 func TestAuditEventsBroadcastToBrowsers(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	browser := th.dialBrowser(t)
 	waitFor(t, 3*time.Second, "browser registered", func() bool { return th.clientCount() == 1 })
@@ -525,6 +530,7 @@ func TestAuditEventsBroadcastToBrowsers(t *testing.T) {
 }
 
 func TestAuditActorDefaults(t *testing.T) {
+	t.Parallel()
 	if a := auditActorFrom(context.Background()); a.User != "system" {
 		t.Fatalf("default actor = %+v", a)
 	}

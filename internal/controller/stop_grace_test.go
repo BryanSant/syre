@@ -42,6 +42,7 @@ func connectStopWorker(t *testing.T, th *testHub, id, name string) *fakeWorker {
 }
 
 func TestControlStopScopesWithGrace(t *testing.T) {
+	t.Parallel()
 	ctx := userCtx()
 
 	t.Run("session_task_and_chat", func(t *testing.T) {

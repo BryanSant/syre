@@ -17,6 +17,7 @@ import (
 )
 
 func TestTaskDigestStoredAndExposed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "digest.db"))
 	if err != nil {

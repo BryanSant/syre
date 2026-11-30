@@ -19,6 +19,7 @@ import (
 )
 
 func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.PulseDebounce = 80 * time.Millisecond
 	ctx := context.Background()
@@ -177,6 +178,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 }
 
 func TestAutopilotPrecedenceFleetPauseAndProjectPause(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := withAuditActor(context.Background(), "tester", auditSourceREST)
 
@@ -249,6 +251,7 @@ func TestAutopilotPrecedenceFleetPauseAndProjectPause(t *testing.T) {
 }
 
 func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "autopilot-api.db"))
 	if err != nil {
@@ -385,6 +388,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 // A dependent waiting on a blocker in review keeps Play on; marking the blocker done
 // dispatches the dependent without anyone pressing Play again (live-run regression).
 func TestAutopilotStaysOnWhileDependentWaitsOnReview(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.PulseDebounce = 80 * time.Millisecond
 	ctx := context.Background()

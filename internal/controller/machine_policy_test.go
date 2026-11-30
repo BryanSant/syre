@@ -21,6 +21,7 @@ func setPolicy(t *testing.T, cs *chatServer, machine string, p protocol.MachineP
 }
 
 func TestMachinePolicyRESTAuditAndPush(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
@@ -79,6 +80,7 @@ func TestMachinePolicyRESTAuditAndPush(t *testing.T) {
 }
 
 func TestSchedulerRespectsMachinePolicy(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	info := testWorkerInfo("w1", "box")
@@ -120,6 +122,7 @@ func TestSchedulerRespectsMachinePolicy(t *testing.T) {
 }
 
 func TestMachinePolicyMemoryAndLoad(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "box")

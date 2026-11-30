@@ -27,6 +27,7 @@ func readPacketGolden(t *testing.T, name string) string {
 }
 
 func TestResolveVerifySteps(t *testing.T) {
+	t.Parallel()
 	repos := []verifyRepo{{Name: "api", Cmd: "go test ./pkg/auth/..."}, {Name: "web", Cmd: ""}}
 	steps := resolveVerifySteps("", "make test", repos)
 	line := formatVerifyLine(steps)
@@ -54,6 +55,7 @@ func TestResolveVerifySteps(t *testing.T) {
 }
 
 func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -130,6 +132,7 @@ func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
 }
 
 func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -290,6 +293,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 }
 
 func TestDispatchPacketTokenCapTrimming(t *testing.T) {
+	t.Parallel()
 	// Case 1: Long objective trimmed first while contracts remain intact.
 	p1 := protocol.DispatchPacket{
 		TicketSID:  "tk-cap1",
@@ -344,6 +348,7 @@ func TestDispatchPacketTokenCapTrimming(t *testing.T) {
 }
 
 func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
@@ -402,6 +407,7 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 }
 
 func TestTicketPacketAndCommentsREST(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "rest.db"))
 	if err != nil {
@@ -491,6 +497,7 @@ func TestTicketPacketAndCommentsREST(t *testing.T) {
 }
 
 func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -91,6 +92,12 @@ func TestMain(m *testing.M) {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	os.Setenv(secrets.KeyEnv, base64.StdEncoding.EncodeToString(key))
+	if runtime.GOOS != "windows" {
+		if err := installFakeSSH(dir); err != nil {
+			fmt.Fprintln(os.Stderr, "install fake ssh:", err)
+			os.Exit(1)
+		}
+	}
 	code := m.Run()
 	code = reportLeaksAtExit(code)
 	os.RemoveAll(dir)

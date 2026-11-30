@@ -1368,11 +1368,11 @@ func (r *Runner) ShutdownAll(wait time.Duration) {
 	}
 }
 
-// resolveWorkdirRoot picks the base directory under which per-ticket workdirs
+// peekWorkdirRoot names the base directory under which per-ticket workdirs
 // (<root>/.syre/tickets/<ticket sid>/<repo name>) and clones
-// (<root>/.syre/clones/<repo name>) live.
-func (r *Runner) resolveWorkdirRoot(requested string) (string, error) {
-	return resolveWorkdirRoot(requested, r.allowedRoots)
+// (<root>/.syre/clones/<repo name>) live, without creating the default folder.
+func (r *Runner) peekWorkdirRoot() (string, error) {
+	return peekWorkdirRoot("", r.allowedRoots)
 }
 
 func (r *Runner) failTask(taskID, effectiveDir, reason string) {

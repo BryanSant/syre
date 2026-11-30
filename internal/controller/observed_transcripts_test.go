@@ -13,6 +13,7 @@ import (
 )
 
 func TestObservedTranscriptFetchRelayAndPurge(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")

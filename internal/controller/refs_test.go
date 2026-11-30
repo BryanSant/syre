@@ -19,6 +19,7 @@ import (
 // API paths, query parameters and bodies accept an entity's id or its sid, and responses
 // carry both.
 func TestAPIAcceptsIDOrSID(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "refs.db"))
 	if err != nil {

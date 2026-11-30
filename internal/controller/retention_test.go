@@ -16,6 +16,7 @@ import (
 )
 
 func TestRetentionSettingsBoundsAndText(t *testing.T) {
+	t.Parallel()
 	r := retentionFromSettings(map[string]string{
 		settingRetentionDetail: "45", settingRetentionFleet: "9999", settingRetentionUsage: "x",
 	})
@@ -44,6 +45,7 @@ func TestRetentionSettingsBoundsAndText(t *testing.T) {
 // hub with an injected clock: a pass compacts old finished work in bounded batches,
 // leaves pinned work alone, and is audit-logged.
 func TestCompactionPassAndStorageAPI(t *testing.T) {
+	t.Parallel()
 	srv, ts := newSecurityTestServer(t, nil)
 	ctx := context.Background()
 	st := srv.store
@@ -140,6 +142,7 @@ func TestCompactionPassAndStorageAPI(t *testing.T) {
 // TestPeriodicPassIsBounded checks a scheduled pass stops at its batch budget and the
 // next pass carries on.
 func TestPeriodicPassIsBounded(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)

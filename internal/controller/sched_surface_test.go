@@ -107,6 +107,7 @@ func newSchedFleet(t *testing.T) *schedFleet {
 }
 
 func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
+	t.Parallel()
 	f := newSchedFleet(t)
 	cs := f.cs
 	direct, remote := schedSessions(t, cs)
@@ -226,6 +227,7 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 // queue; a task that ended, or that its connected machine still runs, is refused; a
 // hold on the session refuses the Commander but not the user.
 func TestManageWorkRequeueTask(t *testing.T) {
+	t.Parallel()
 	f := newSchedFleet(t)
 	cs := f.cs
 	ctx := t.Context()
@@ -281,6 +283,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 // override_self_approve on (that applies only to a Commander chat's own requests), and
 // no MCP tool can decide it.
 func TestRequestOverrideOnExternalMCPWaitsForTheUser(t *testing.T) {
+	t.Parallel()
 	f := newSchedFleet(t)
 	cs := f.cs
 	if err := cs.st.SetSettings(t.Context(), map[string]string{overrideSelfApproveSetting: "true"}); err != nil {
@@ -327,6 +330,7 @@ func TestRequestOverrideOnExternalMCPWaitsForTheUser(t *testing.T) {
 // Rules and machine policy stay read-only: set_policy takes only directives, and
 // manage_work has no rule action.
 func TestSchedulingRulesStayReadOnly(t *testing.T) {
+	t.Parallel()
 	f := newSchedFleet(t)
 	direct, _ := schedSessions(t, f.cs)
 	for _, c := range []struct {
@@ -358,6 +362,7 @@ func TestSchedulingRulesStayReadOnly(t *testing.T) {
 // manage_work action=migrate moves a running task to the other machine and answers
 // with a compact summary; a hold on the session refuses the Commander first.
 func TestManageWorkMigrate(t *testing.T) {
+	t.Parallel()
 	r := newMigrateRig(t, false, false)
 	ctx := context.Background()
 	commanderCtx := withAuditActor(ctx, "commander", auditSourceCommander)
@@ -393,6 +398,7 @@ func TestManageWorkMigrate(t *testing.T) {
 }
 
 func TestCommanderPromptDescribesSchedulingSurface(t *testing.T) {
+	t.Parallel()
 	// An agent without skills gets the scheduling prompt; one with skills gets the skill
 	// (and a pointer to it in the prompt). Either way the guidance covers the surface.
 	for agent, guidance := range map[string]string{

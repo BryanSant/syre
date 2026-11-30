@@ -126,6 +126,7 @@ func (f *fakeForge) CompareURL(r forge.Repo, head, base string) string {
 }
 
 func TestDeliverySettingsAndOverrides(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
 
@@ -192,6 +193,7 @@ func TestDeliverySettingsAndOverrides(t *testing.T) {
 }
 
 func TestDeliveryModeKeepBranch(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	_ = e.th.st.SetSettings(ctx, map[string]string{deliveryModeSetting: store.DeliveryModeKeepBranch})
@@ -214,6 +216,7 @@ func TestDeliveryModeKeepBranch(t *testing.T) {
 }
 
 func TestDeliveryModeDirectConflictReturnsTaskToAgent(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	ctx := context.Background()
@@ -253,6 +256,7 @@ func TestDeliveryModeDirectConflictReturnsTaskToAgent(t *testing.T) {
 }
 
 func TestDeliveryModePRMergeOpensOnReviewAndMergesWithFallback(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
@@ -318,6 +322,7 @@ func TestDeliveryModePRMergeOpensOnReviewAndMergesWithFallback(t *testing.T) {
 }
 
 func TestDeliveryModePRMergeNoCredentialFallbackShowsCompareURL(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
@@ -354,6 +359,7 @@ func TestDeliveryModePRMergeNoCredentialFallbackShowsCompareURL(t *testing.T) {
 }
 
 func TestDeliveryModePROpenForkPathAndTrackingAndCommentDedupe(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
@@ -450,6 +456,7 @@ func TestDeliveryModePROpenForkPathAndTrackingAndCommentDedupe(t *testing.T) {
 }
 
 func TestDeliveryModeDirectPassesTaskSIDAndSurfacesMergeMessage(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	ctx := context.Background()

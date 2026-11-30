@@ -47,6 +47,7 @@ func helloLike() []byte {
 // accepting side (the hub's /ws/worker, syred's attach socket) allows it, the dialing
 // side asks per transport. A hello-sized payload round-trips intact and much smaller.
 func TestWorkerLinkCompressionPerTransport(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		transport string
 		want      bool

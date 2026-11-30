@@ -16,6 +16,7 @@ import (
 )
 
 func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	sessDir := t.TempDir()
 	cs.srv.cfgMu.Lock()
@@ -249,6 +250,7 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 }
 
 func TestSaveChatStreams5kEvents(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	sessDir := t.TempDir()
 	cs.srv.cfgMu.Lock()
@@ -312,6 +314,7 @@ func TestSaveChatStreams5kEvents(t *testing.T) {
 }
 
 func TestSaveTerminalScrollbackStripsANSIAndPages(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	sessDir := t.TempDir()
 	cs.srv.cfgMu.Lock()

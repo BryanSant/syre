@@ -75,6 +75,7 @@ func subscribe(t *testing.T, cs *chatServer, endpoint string, prefs map[string]a
 
 // A real, encrypted push reaches the push service with VAPID auth and the session's topic.
 func TestPushTestNotificationIsEncryptedWithVAPID(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	var got *http.Request
 	var gotBody []byte
@@ -119,6 +120,7 @@ func TestPushTestNotificationIsEncryptedWithVAPID(t *testing.T) {
 }
 
 func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	rec := &pushRecorder{}
 	cs.h.push.send = rec.send
@@ -187,6 +189,7 @@ func asJSON(v any) string {
 }
 
 func TestPushQuestionsP1AtOnceOthersAfterThreshold(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	rec := &pushRecorder{}
 	cs.h.push.send = rec.send
@@ -228,6 +231,7 @@ func TestPushQuestionsP1AtOnceOthersAfterThreshold(t *testing.T) {
 }
 
 func TestRevokedDeviceLosesItsSubscriptions(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -249,6 +253,7 @@ func TestRevokedDeviceLosesItsSubscriptions(t *testing.T) {
 // hub delivers over the device's own sockets, honors its prefs and presence, and says
 // when the app isn't running.
 func TestDesktopSubscriptionDeliversOverTheDevicesSocket(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	rec := &pushRecorder{}
 	cs.h.push.send = rec.send
@@ -332,6 +337,7 @@ func TestDesktopSubscriptionDeliversOverTheDevicesSocket(t *testing.T) {
 // The footer orders agents by use (SYR-EJN4F): sessions started in the last 14 days
 // (no shells, no scratch) plus the user's agent-chat turns.
 func TestAgentUseCountsSessionsAndChatTurns(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	now := time.Now().UTC()

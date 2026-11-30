@@ -11,6 +11,7 @@ import (
 )
 
 func TestDispatchSetsWorkKeyAndRemembersRequirements(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	// No machine is online: the tasks queue, keeping their key and requirements.
@@ -58,6 +59,7 @@ func TestDispatchSetsWorkKeyAndRemembersRequirements(t *testing.T) {
 }
 
 func TestWorkRequirementsKeepTheSelectorsOwn(t *testing.T) {
+	t.Parallel()
 	sel := WorkerSelector{OS: "darwin", RequiredTools: map[string]string{"go": "1.25"}}
 	WorkRequirements{OS: "linux", Arch: "arm64", Tools: map[string]string{"go": "1.26", "docker": ""}, Virtualization: "bare_metal"}.apply(&sel)
 	if sel.OS != "darwin" || sel.Arch != "arm64" || sel.RequiredTools["go"] != "1.25" || sel.RequiredTools["docker"] != "" ||
@@ -69,6 +71,7 @@ func TestWorkRequirementsKeepTheSelectorsOwn(t *testing.T) {
 
 // A capability a machine declares with a probe is selectable like any tool (SYR-M7F13).
 func TestDeclaredProbeIsSelectable(t *testing.T) {
+	t.Parallel()
 	facts := func(tools map[string]string) string {
 		raw, _ := json.Marshal(protocol.MachineFacts{Tools: tools})
 		return string(raw)

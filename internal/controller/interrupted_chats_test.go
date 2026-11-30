@@ -13,6 +13,7 @@ import (
 // a chat the scheduler is still opening on it: a ticket run created as starting just
 // before the replay ended used to fail with "Lost the connection" (SYR-DZBS6).
 func TestFailInterruptedChatsSparesStartingChats(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	now := time.Now().UTC()

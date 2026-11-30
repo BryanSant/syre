@@ -61,7 +61,9 @@ func (e *acpEngine) withUsage(ctx context.Context, acct Account, key string, res
 	defer ent.mu.Unlock()
 	now := time.Now()
 	if ent.at.IsZero() || now.Sub(ent.at) >= acpUsageTTL {
+		prune := pruneNewProbeDirs(acct)
 		u := e.ad.usage(ctx, acct)
+		prune()
 		ent.at = now
 		switch {
 		case u.Err == nil && len(u.Windows) > 0:

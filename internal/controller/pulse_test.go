@@ -18,6 +18,7 @@ import (
 )
 
 func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.PulseDebounce = 120 * time.Millisecond
 	cs.h.pulseNow = func() time.Time { return time.Date(2026, 11, 25, 14, 32, 0, 0, time.Local) }
@@ -131,6 +132,7 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 }
 
 func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.PulseDebounce = 80 * time.Millisecond
 	ctx := context.Background()
@@ -216,6 +218,7 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 }
 
 func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.PulseDebounce = 80 * time.Millisecond
 	ctx := context.Background()
@@ -284,6 +287,7 @@ func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
 }
 
 func TestPulseDebounceSetting(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 
@@ -303,6 +307,7 @@ func TestPulseDebounceSetting(t *testing.T) {
 }
 
 func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh verify commands")
 	}

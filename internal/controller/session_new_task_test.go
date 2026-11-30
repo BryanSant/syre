@@ -30,6 +30,7 @@ func newTaskProject(t *testing.T, st store.Store) (store.Project, []store.Repo) 
 // "New task" in the New session dialog: the hub creates the ticket in the project with
 // the chosen repo bindings, then dispatches the session on it (SYR-177GB).
 func TestSessionNewTaskCreatesTicketWithBindingsAndDispatchesOnIt(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.connectWorker(t, testWorkerInfo("w-1", "one"), nil, "w-1")
 	ctx := context.Background()
@@ -84,6 +85,7 @@ func TestSessionNewTaskCreatesTicketWithBindingsAndDispatchesOnIt(t *testing.T) 
 
 // A dispatch that fails after the ticket was created keeps the ticket and says so.
 func TestSessionNewTaskDispatchFailureKeepsTicket(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.connectWorker(t, testWorkerInfo("w-1", "one"), nil, "w-1")
 	ctx := context.Background()
@@ -126,6 +128,7 @@ func TestSessionNewTaskDispatchFailureKeepsTicket(t *testing.T) {
 
 // A new task needs a project, and a validation failure creates nothing.
 func TestSessionNewTaskNeedsProject(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	code, raw := cs.api(t, http.MethodPost, "/api/sessions", map[string]any{
@@ -141,6 +144,7 @@ func TestSessionNewTaskNeedsProject(t *testing.T) {
 }
 
 func TestKindFromBranch(t *testing.T) {
+	t.Parallel()
 	for branch, want := range map[string]string{
 		"":                       store.TicketKindFeature,
 		"fix-the-flaky-test":     store.TicketKindFeature,

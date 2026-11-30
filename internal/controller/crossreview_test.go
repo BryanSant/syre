@@ -12,6 +12,7 @@ import (
 )
 
 func TestParseReviewVerdict(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		in      string
 		approve bool
@@ -32,6 +33,7 @@ func TestParseReviewVerdict(t *testing.T) {
 // With cross_review on, a passing run goes to a reviewer; changes requested go back to
 // the author, and the second review approves, so the ticket ends in review.
 func TestCrossReviewChangesThenApproveEndToEnd(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh verify commands")
 	}

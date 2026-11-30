@@ -97,6 +97,7 @@ func (e *acpEngine) baseAccount(acct Account) protocol.AgentAccount {
 
 func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccount {
 	out := e.baseAccount(acct)
+	defer pruneNewProbeDirs(acct)()
 
 	// Optional cheap CLI status check, in parallel with the ACP handshake.
 	type status struct{ state, email, detail string }
@@ -211,6 +212,7 @@ func (e *acpEngine) probeACP(ctx context.Context, acct Account) (*acpSessionResu
 		return nil, nil, err
 	}
 	defer os.RemoveAll(dir)
+	defer e.ad.removeProbeDirs(acct, dir)
 
 	// Agent requests during a probe (none expected) are refused.
 	var self atomic.Pointer[acpConn]

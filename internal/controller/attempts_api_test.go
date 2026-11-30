@@ -18,6 +18,7 @@ import (
 )
 
 func TestListTicketAttemptsREST(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "attempts.db"))
 	if err != nil {

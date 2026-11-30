@@ -1679,7 +1679,7 @@ func (d *Daemon) refreshFacts(ctx context.Context) protocol.MachineFacts {
 		f.HomeFolders = surveyHome(home, d.checkoutRoots())
 	}
 	if f.WorkdirRoot == "" && d.runner != nil {
-		if root, err := d.runner.resolveWorkdirRoot(""); err == nil {
+		if root, err := d.runner.peekWorkdirRoot(); err == nil {
 			f.WorkdirRoot = root
 		}
 	}

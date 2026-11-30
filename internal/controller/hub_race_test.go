@@ -13,6 +13,7 @@ import (
 // dispatched to the same worker. Run under -race: the facts handler reads the
 // active-task count that DispatchToWorker writes (SYR-FVR3K).
 func TestWorkerFactsDuringDispatchRace(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	info := testWorkerInfo("w-race", "race-box")
 	info.MaxConcurrent = 500

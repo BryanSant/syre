@@ -9,6 +9,7 @@ import (
 )
 
 func TestHeatLevelThresholds(t *testing.T) {
+	t.Parallel()
 	cases := map[float64]string{0: HeatCool, 0.39: HeatCool, 0.4: HeatWarm, 0.75: HeatWarm, 0.751: HeatHot, 1: HeatHot}
 	for score, want := range cases {
 		if got := HeatLevel(score); got != want {
@@ -18,6 +19,7 @@ func TestHeatLevelThresholds(t *testing.T) {
 }
 
 func TestHeatComponentsAndCause(t *testing.T) {
+	t.Parallel()
 	gpu := 90.0
 	cases := []struct {
 		name      string
@@ -46,6 +48,7 @@ func TestHeatComponentsAndCause(t *testing.T) {
 }
 
 func TestSmoothHeatEWMA(t *testing.T) {
+	t.Parallel()
 	if got := SmoothHeat(0, false, 0.9, 0); got != 0.9 {
 		t.Fatalf("first sample = %v, want it as is", got)
 	}
@@ -72,6 +75,7 @@ func TestSmoothHeatEWMA(t *testing.T) {
 }
 
 func TestHubHeatFollowsHeartbeatsAndSchedulerFull(t *testing.T) {
+	t.Parallel()
 	h := &Hub{}
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	m := &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 3000, MemTotalMB: 10000}

@@ -128,6 +128,7 @@ const (
 )
 
 func TestWorkerCredentialAuthAndRevoke(t *testing.T) {
+	t.Parallel()
 	srv, ts, _ := newMachineAuthServer(t)
 	credA := testMachineCredential(t, srv, wA)
 	credB := testMachineCredential(t, srv, wB)
@@ -192,6 +193,7 @@ func joinBody(code, workerID string) string {
 }
 
 func TestMachineJoinWithCode(t *testing.T) {
+	t.Parallel()
 	srv, ts, now := newMachineAuthServer(t)
 
 	code, body := apiCall(t, ts, http.MethodPost, "/api/machines/join-codes", "", machineAdminTok)
@@ -270,6 +272,7 @@ func TestMachineJoinWithCode(t *testing.T) {
 }
 
 func TestMachineJoinIsRateLimited(t *testing.T) {
+	t.Parallel()
 	srv, ts, now := newMachineAuthServer(t)
 	for i := range srv.machines.joinIP.FreeAttempts + 1 {
 		if code, _ := apiCall(t, ts, http.MethodPost, "/api/machines/join", joinBody("AAAA-AAAA", wA), ""); code != http.StatusUnauthorized {
@@ -289,6 +292,7 @@ func TestMachineJoinIsRateLimited(t *testing.T) {
 }
 
 func TestJoinCodesAreCapped(t *testing.T) {
+	t.Parallel()
 	_, ts, _ := newMachineAuthServer(t)
 	for range maxActiveJoinCodes {
 		if code, _ := apiCall(t, ts, http.MethodPost, "/api/machines/join-codes", "", machineAdminTok); code != http.StatusCreated {
@@ -301,6 +305,7 @@ func TestJoinCodesAreCapped(t *testing.T) {
 }
 
 func TestRotateMachineCredentials(t *testing.T) {
+	t.Parallel()
 	srv, ts, _ := newMachineAuthServer(t)
 	ctx := context.Background()
 	const local = "0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a03"
@@ -356,12 +361,14 @@ func TestRotateMachineCredentials(t *testing.T) {
 }
 
 func TestNoAuthHubAcceptsWorkersWithoutCredential(t *testing.T) {
+	t.Parallel()
 	srv, ts := newSecurityTestServer(t, nil) // --no-auth
 	dialWorker(t, ts, "", wA)
 	waitFor(t, 3*time.Second, "worker online", func() bool { return srv.hub.IsWorkerConnected(wA) })
 }
 
 func TestJoinHubURL(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSecurityTestServer(t, nil)
 	srv.SetListenAddr("0.0.0.0:8420")
 	r := httptest.NewRequest(http.MethodPost, "/api/machines/join-codes", nil)

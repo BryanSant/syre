@@ -15,6 +15,7 @@ import (
 )
 
 func TestDispatchOrderPutsExpeditedFirst(t *testing.T) {
+	t.Parallel()
 	// ListTasks order: newest first.
 	tasks := []store.Task{{ID: "d"}, {ID: "c"}, {ID: "b"}, {ID: "a"}}
 	ids := func(ts []store.Task) []string {
@@ -33,6 +34,7 @@ func TestDispatchOrderPutsExpeditedFirst(t *testing.T) {
 }
 
 func TestExpeditedQueuedTaskIsPlacedFirst(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	base := time.Now().Add(-time.Minute).UTC()
@@ -130,6 +132,7 @@ func answerGitRPCs(w *fakeWorker, info protocol.GitInfoResult, mergeFn func(prot
 }
 
 func TestReviewApproveDirectLocalOnlyRecordsDecisionAndTimeline(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	ctx := context.Background()
@@ -175,6 +178,7 @@ func TestReviewApproveDirectLocalOnlyRecordsDecisionAndTimeline(t *testing.T) {
 }
 
 func TestReviewRequestChangesOnFinishedWorkStartsAFollowUp(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	_ = e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	ctx := context.Background()
@@ -200,6 +204,7 @@ func TestReviewRequestChangesOnFinishedWorkStartsAFollowUp(t *testing.T) {
 }
 
 func TestReviewRequestChangesOnARunningTaskSteersIt(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	e.seedTask(t, "t1", "w1") // running on w1
@@ -221,6 +226,7 @@ func TestReviewRequestChangesOnARunningTaskSteersIt(t *testing.T) {
 }
 
 func TestReviewOfflineMachineIsRecordedAsOffline(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	if err := e.th.st.UpsertWorker(ctx, store.Worker{ID: "w9", Name: "far", HostGroup: "g", OS: "linux", Arch: "amd64", Status: "offline", LastSeenAt: time.Now()}); err != nil {
@@ -240,6 +246,7 @@ func TestReviewOfflineMachineIsRecordedAsOffline(t *testing.T) {
 }
 
 func TestReviewAndExpediteValidation(t *testing.T) {
+	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	if err := e.th.st.CreateTask(ctx, store.Task{ID: "t1", Agent: "mock", Workdir: "/r", Prompt: "x", Status: protocol.TaskStatusCompleted}); err != nil {
@@ -275,6 +282,7 @@ func TestReviewAndExpediteValidation(t *testing.T) {
 }
 
 func TestTaskAcceptanceComesFromTheTicketElseThePrompt(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.h.kaShowFn = func(_ context.Context, id string) ([]byte, error) {

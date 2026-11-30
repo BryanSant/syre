@@ -14,6 +14,7 @@ import (
 // score, an avoid rule loses to a worse one, a require rule narrows, and a machine the
 // policy refuses is never chosen whatever the rules say. Every placement is logged.
 func TestPlacementRulesBeatScoresNeverPolicy(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := t.Context()
 	small := testWorkerInfo("w-a-small", "small")
@@ -102,6 +103,7 @@ func TestPlacementRulesBeatScoresNeverPolicy(t *testing.T) {
 }
 
 func TestPlacementRuleScopes(t *testing.T) {
+	t.Parallel()
 	sc := placementScope{ProjectID: "p1", ProjectSID: "p-abcde", Repo: "api", Branch: "main", WorkKey: "p-abcde/tk-1/api/test"}
 	for _, c := range []struct {
 		kind, value string
@@ -122,6 +124,7 @@ func TestPlacementRuleScopes(t *testing.T) {
 // A dry run says where work would go, the same as the real dispatch of the same
 // inputs, and creates nothing (SYR-QY2TG).
 func TestExplainPlacementMatchesRealPlacement(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := t.Context()
 	cs.connectWorker(t, testWorkerInfo("w-z-big", "big"), nil, "w-z-big")
@@ -174,6 +177,7 @@ func TestExplainPlacementMatchesRealPlacement(t *testing.T) {
 // Subscription-aware placement (SYR-NCEHE): an exhausted account is avoided until its
 // reset; same-vendor accounts share the work by the quota they have left.
 func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	resets := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
 	acct := func(id string, def bool, used float64, exhausted bool) protocol.AgentAccount {
@@ -224,6 +228,7 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 }
 
 func TestPlacementSpreadsAcrossAccountsByQuotaLeft(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	acct := func(used float64) protocol.AgentAccount {
 		return protocol.AgentAccount{ID: "claude", Agent: "claude", IsDefault: true, ChatSupported: true,

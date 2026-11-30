@@ -15,6 +15,7 @@ import (
 // TestRemoteClientPassesCSRFGuard checks that state-changing CLI calls get past
 // the hub's guard (no 403/415) and that errors surface as *APIError.
 func TestRemoteClientPassesCSRFGuard(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "syre.db"))
 	if err != nil {

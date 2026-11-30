@@ -32,6 +32,7 @@ func setWorkerGuardFacts(t *testing.T, st store.Store, id, baseMode string) {
 }
 
 func TestMachineGuardrailsDirectiveValidation(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	upsertBox(t, th.st, "w1", "box")
 	if _, err := th.h.CreateDirective(userCtx(), DirectiveInput{Kind: store.DirectiveMachineGuardrails, Target: "w1"}); err == nil {
@@ -50,6 +51,7 @@ func TestMachineGuardrailsDirectiveValidation(t *testing.T) {
 }
 
 func TestSetPolicyGuardrailsTightenFreelyLoosenWithApproval(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	upsertBox(t, th.st, "w1", "box")
 	setWorkerGuardFacts(t, th.st, "w1", "adaptive")
@@ -78,6 +80,7 @@ func TestSetPolicyGuardrailsTightenFreelyLoosenWithApproval(t *testing.T) {
 }
 
 func TestShedCooldownBacksOff(t *testing.T) {
+	t.Parallel()
 	var c shedCooldowns
 	t0 := time.Unix(1_700_000_000, 0)
 	want := []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 32 * time.Minute, time.Hour, time.Hour}
@@ -107,6 +110,7 @@ func TestShedCooldownBacksOff(t *testing.T) {
 }
 
 func TestThrottleAfterShed(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "box") // MaxConcurrent 4
@@ -143,6 +147,7 @@ func TestThrottleAfterShed(t *testing.T) {
 // has the guardrails shed it mid-turn, and checks the hub requeues it without failing
 // it, throttles the machine, and hands it to the user after the third shed.
 func TestTicketShedRequeuesEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	workdirRoot := t.TempDir()
@@ -275,6 +280,7 @@ func TestTicketShedRequeuesEndToEnd(t *testing.T) {
 // A hub restart rebuilds shed cooldowns from the attempts table: a machine that shed
 // twice still backs off, one that finished a run after its shed does not.
 func TestShedCooldownsSurviveRestart(t *testing.T) {
+	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "hub.db")
 	th := newTestHubAt(t, dbPath)
 	ctx := context.Background()

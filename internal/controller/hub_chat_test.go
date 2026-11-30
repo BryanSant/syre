@@ -84,6 +84,7 @@ func waitSignal(t *testing.T, ch <-chan struct{}, what string) {
 }
 
 func TestChatEventsGoOnlyToSessionSubscribers(t *testing.T) {
+	t.Parallel()
 	th, prov := newChatTestHub(t)
 	sender := th.dialBrowser(t)
 	other := th.dialBrowser(t)
@@ -110,6 +111,7 @@ func TestChatEventsGoOnlyToSessionSubscribers(t *testing.T) {
 }
 
 func TestChatTurnsAreSerializedPerSession(t *testing.T) {
+	t.Parallel()
 	th, prov := newChatTestHub(t)
 	c := th.dialBrowser(t)
 	for i := 0; i < 3; i++ {
@@ -137,6 +139,7 @@ func TestChatTurnsAreSerializedPerSession(t *testing.T) {
 }
 
 func TestChatTurnsBeyondLimitAreRejected(t *testing.T) {
+	t.Parallel()
 	th, prov := newChatTestHub(t)
 	c := th.dialBrowser(t)
 	for i := 0; i < maxChatTurnsPerSession+1; i++ {
@@ -153,6 +156,7 @@ func TestChatTurnsBeyondLimitAreRejected(t *testing.T) {
 }
 
 func TestChatTurnCanceledWhenClientDisconnects(t *testing.T) {
+	t.Parallel()
 	th, prov := newChatTestHub(t)
 	c := th.dialBrowser(t)
 	c.send(protocol.MsgChatSend, protocol.ChatSendPayload{SessionID: "s1", Content: "long"})
@@ -162,6 +166,7 @@ func TestChatTurnCanceledWhenClientDisconnects(t *testing.T) {
 }
 
 func TestChatTurnCanceledOnShutdownAndTimeout(t *testing.T) {
+	t.Parallel()
 	th, prov := newChatTestHub(t)
 	c := th.dialBrowser(t)
 	c.send(protocol.MsgChatSend, protocol.ChatSendPayload{SessionID: "s1", Content: "long"})

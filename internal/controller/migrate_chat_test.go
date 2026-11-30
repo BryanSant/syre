@@ -36,21 +36,6 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake ssh is a shell script")
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	shim := t.TempDir()
-	script := "#!/bin/sh\n" + fakeSSHDEnv + "=1 exec '" + exe + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(shim, "ssh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
-	old := knownHostsFor
-	knownHostsFor = func(context.Context, string) []string {
-		return []string{"receiver.test ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"}
-	}
-	t.Cleanup(func() { knownHostsFor = old })
 
 	evalDir := func() string {
 		d, err := filepath.EvalSymlinks(t.TempDir())
@@ -272,6 +257,7 @@ func ticketAttempt(t *testing.T, st store.Store, ticketID string, n int) store.A
 // learns "prefer <os>/<arch>/64g+" for the work key, and the next dispatch of the
 // work key goes to big.
 func TestMigrateTicketChatAfterOOMTeachesTheLargerClass(t *testing.T) {
+	t.Parallel()
 	r := newChatMigrateRig(t, "app")
 	ctx := context.Background()
 	tk, task := r.runTicket(t, "Train the model (mock_oom_until_moved)")
@@ -348,6 +334,7 @@ func TestMigrateTicketChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 // attempt records the request's failure category, so the success on big teaches a
 // rule.
 func TestMigrateRunningTicketChatKeepsTheTicketRunning(t *testing.T) {
+	t.Parallel()
 	r := newChatMigrateRig(t, "app")
 	ctx := context.Background()
 	tk, task := r.runTicket(t, "Long job (mock_slow_until_moved)")
@@ -392,6 +379,7 @@ func TestMigrateRunningTicketChatKeepsTheTicketRunning(t *testing.T) {
 // ticket layout on big. When the second repo fails on big, the first one's worktree
 // and branch there are rolled back, the ticket is given back, and a retry moves both.
 func TestMigrateMultiRepoTicketChatRollsBackEveryRepo(t *testing.T) {
+	t.Parallel()
 	r := newChatMigrateRig(t, "app", "lib")
 	ctx := context.Background()
 	tk, task := r.runTicket(t, "Change both (mock_oom_until_moved)")
@@ -482,6 +470,7 @@ func TestMigrateMultiRepoTicketChatRollsBackEveryRepo(t *testing.T) {
 // A still-running PTY session migrated with a failure category: the attempt its stop
 // closed records the category, so the success on B teaches a rule (SYR-KX2YR's gap).
 func TestMigrateRunningTaskRecordsTheFailureCategory(t *testing.T) {
+	t.Parallel()
 	r := newMigrateRig(t, false, false)
 	ctx := context.Background()
 	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full", FailureCategory: protocol.ErrKindDiskFull})
@@ -512,6 +501,7 @@ func TestMigrateRunningTaskRecordsTheFailureCategory(t *testing.T) {
 // as the run ends; the task's own status trails it. A move in that window still tells
 // the agent on the new machine why the run failed.
 func TestMigrateWhyUsesTheFailedAttemptBeforeTheTaskCatchesUp(t *testing.T) {
+	t.Parallel()
 	m := &migration{fromName: "small", prev: store.Attempt{Status: store.AttemptFailed, FailureCategory: protocol.ErrKindOOM}}
 	reason, category := m.why(context.Background(), store.Task{Status: protocol.TaskStatusRunning})
 	if category != protocol.ErrKindOOM || reason != "the run on small failed with oom" {

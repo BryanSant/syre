@@ -52,6 +52,7 @@ func auditMessages(ev []store.AuditEvent) string {
 // Removing the hub's own machine runs `syred uninstall --worker <id>` locally and
 // records what it did.
 func TestRemoveLocalMachineRunsSyredUninstall(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	if _, err := lt.st.EnsureWorker(context.Background(), store.Worker{ID: localID, Name: "hubhost", Launch: store.LaunchLocal}); err != nil {
 		t.Fatal(err)
@@ -82,6 +83,7 @@ func TestRemoveLocalMachineRunsSyredUninstall(t *testing.T) {
 // An unreachable ssh machine is retried with backoff until it works; a machine added
 // again in the meantime is never uninstalled; after 30 days the hub gives up.
 func TestRemoveSSHMachineRetriesWhenUnreachable(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	clock := &testClock{now: time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)}
 	lt.srv.removals.clock = clock.get
@@ -151,6 +153,7 @@ func TestRemoveSSHMachineRetriesWhenUnreachable(t *testing.T) {
 
 // A removed machine that is added again before the retry is not uninstalled.
 func TestReaddedMachineIsNotUninstalled(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	called := make(chan string, 4)
 	lt.srv.launch.uninstallRemote = func(_ context.Context, target, _, _ string) (string, error) {
@@ -177,6 +180,7 @@ func TestReaddedMachineIsNotUninstalled(t *testing.T) {
 // A manual machine removed while offline is told to uninstall itself (4001) when it
 // reconnects with its old credential, exactly once; a wrong secret gets nothing.
 func TestRemoveOfflineManualMachineUninstallsOnReconnect(t *testing.T) {
+	t.Parallel()
 	srv, ts, _ := newMachineAuthServer(t)
 	credA := testMachineCredential(t, srv, wA)
 	a, _ := dialWorker(t, ts, credA, wA)
@@ -227,6 +231,7 @@ func TestRemoveOfflineManualMachineUninstallsOnReconnect(t *testing.T) {
 
 // A connected manual machine gets 4001 and removes itself; nothing stays pending.
 func TestRemoveConnectedManualMachine(t *testing.T) {
+	t.Parallel()
 	srv, ts, _ := newMachineAuthServer(t)
 	credA := testMachineCredential(t, srv, wA)
 	a, _ := dialWorker(t, ts, credA, wA)
@@ -246,6 +251,7 @@ func TestRemoveConnectedManualMachine(t *testing.T) {
 }
 
 func TestSummarizeUninstall(t *testing.T) {
+	t.Parallel()
 	out := "Disabled syred.service\nRemoved /x/syred.service\nRemoved the systemd user unit for box\nKept the agent hooks: still used by host on this account\n"
 	if got := summarizeUninstall(out); got != "Removed the systemd user unit for box; Kept the agent hooks: still used by host on this account" {
 		t.Fatalf("summary = %q", got)

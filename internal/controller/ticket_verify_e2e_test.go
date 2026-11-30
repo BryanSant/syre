@@ -15,6 +15,7 @@ import (
 )
 
 func TestFormatVerifyRepairPromptTokenBudget(t *testing.T) {
+	t.Parallel()
 	var longTail []string
 	for i := 0; i < 40; i++ {
 		longTail = append(longTail, "pkg/auth/handler_test.go:42: expected status 200 OK but got 500 Internal Server Error on iteration")
@@ -43,6 +44,7 @@ func TestFormatVerifyRepairPromptTokenBudget(t *testing.T) {
 }
 
 func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh verify commands")
 	}

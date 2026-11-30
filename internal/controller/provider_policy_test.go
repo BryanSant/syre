@@ -52,6 +52,7 @@ func providerDirectives(t *testing.T, st store.Store) []store.Directive {
 }
 
 func TestTicketFallbackSubstitution(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
@@ -79,6 +80,7 @@ func TestTicketFallbackSubstitution(t *testing.T) {
 }
 
 func TestPinnedTicketWaitsAndPulse(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
@@ -122,6 +124,7 @@ func TestPinnedTicketWaitsAndPulse(t *testing.T) {
 }
 
 func TestUnpinnedTaskPicksAnotherAgent(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveProviderDisable, Target: "codex"})
 	info := testWorkerInfo("w1", "box")
@@ -138,6 +141,7 @@ func TestUnpinnedTaskPicksAnotherAgent(t *testing.T) {
 }
 
 func TestUsageHeldTaskKeepsRequestedAgent(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	resets := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
 	info := testWorkerInfo("w1", "box")
@@ -163,6 +167,7 @@ func TestUsageHeldTaskKeepsRequestedAgent(t *testing.T) {
 }
 
 func TestAutoPlacementSkipsUsageHeldAgent(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
@@ -192,6 +197,7 @@ func TestAutoPlacementSkipsUsageHeldAgent(t *testing.T) {
 }
 
 func TestPinnedTicketWaitsOnUsageWindow(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
@@ -223,6 +229,7 @@ func TestPinnedTicketWaitsOnUsageWindow(t *testing.T) {
 }
 
 func TestUsageDirectivesCreateDedupeAndEnd(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
@@ -287,6 +294,7 @@ func TestUsageDirectivesCreateDedupeAndEnd(t *testing.T) {
 }
 
 func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "box")

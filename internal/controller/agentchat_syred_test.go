@@ -20,6 +20,7 @@ import (
 // chat engine). The mock engine reacts to prompt keywords: "permission", "ask",
 // "fail auth", "limit", "crash", "slow".
 func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

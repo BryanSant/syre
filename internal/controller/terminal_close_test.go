@@ -12,6 +12,7 @@ import (
 )
 
 func TestCloseTerminalHangsUpAndPlacesNoHold(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	info := testWorkerInfo("w1", "box")

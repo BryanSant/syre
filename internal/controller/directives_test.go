@@ -75,6 +75,7 @@ func countContaining(ss []string, sub string) int {
 }
 
 func TestDirectiveExpiryTiming(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "box")
@@ -175,6 +176,7 @@ func TestDirectiveExpiryTiming(t *testing.T) {
 }
 
 func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	info := testWorkerInfo("w1", "box")
@@ -235,6 +237,7 @@ func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
 }
 
 func TestSchedulerCapsThrottledMachines(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	info := testWorkerInfo("w1", "box")
@@ -288,6 +291,7 @@ func TestSchedulerCapsThrottledMachines(t *testing.T) {
 }
 
 func TestSchedulerIgnoresDirectivePastUntil(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	start := time.Date(2026, 11, 25, 14, 0, 0, 0, time.UTC)
@@ -311,6 +315,7 @@ func TestSchedulerIgnoresDirectivePastUntil(t *testing.T) {
 }
 
 func TestAutopilotPauseStopsTicketDispatch(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
@@ -358,6 +363,7 @@ func TestAutopilotPauseStopsTicketDispatch(t *testing.T) {
 }
 
 func TestDirectiveSuspendResumeOnPause(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	w := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	task := startTask(t, th.svc, w, userCtx(), "w1", "work", nil)
@@ -440,6 +446,7 @@ func TestDirectiveSuspendResumeOnPause(t *testing.T) {
 }
 
 func TestHelloPushesDirectivesAndResuspends(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	info := testWorkerInfo("w1", "box")
 	w := th.connectWorker(t, info, nil, "w1")
@@ -471,6 +478,7 @@ func TestHelloPushesDirectivesAndResuspends(t *testing.T) {
 }
 
 func TestDirectiveRESTAuditAndFleet(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	upsertBox(t, cs.st, "w1", "box")
@@ -561,6 +569,7 @@ func TestDirectiveRESTAuditAndFleet(t *testing.T) {
 }
 
 func TestBoardPulseFleetLineUsesDirectives(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	loc := time.Local

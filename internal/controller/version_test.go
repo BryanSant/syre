@@ -14,6 +14,7 @@ import (
 )
 
 func TestVersionMismatch(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		ctrl, worker string
 		want         bool
@@ -41,6 +42,7 @@ func TestVersionMismatch(t *testing.T) {
 // Server and checks that the version from worker.hello reaches GET /api/fleet
 // (and survives the heartbeat/facts re-broadcast paths via the store).
 func TestWorkerVersionFlowsToFleetAPI(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

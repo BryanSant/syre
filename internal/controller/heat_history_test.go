@@ -14,6 +14,7 @@ import (
 )
 
 func TestBucketHeat(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	cell := func(m int, avg, mx float64, cause string) heatCell {
 		return heatCell{at: start.Add(time.Duration(m) * time.Minute), n: 4, sum: avg * 4, max: mx, cause: cause}
@@ -59,6 +60,7 @@ func TestBucketHeat(t *testing.T) {
 }
 
 func TestHeatWindow(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 1, 1, 10, 7, 30, 0, time.UTC)
 	cases := []struct {
 		rng       time.Duration
@@ -99,6 +101,7 @@ func TestHeatWindow(t *testing.T) {
 }
 
 func TestVitalsBucketAccumulates(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 1, 1, 10, 0, 1, 0, time.UTC)
 	gpu := 60.0
 	m1 := &protocol.WorkerMetrics{CPUPercent: 20, LoadAvg: 1, MemUsedMB: 1000, MemTotalMB: 8000, SwapUsedMB: 10, GPUPercent: &gpu}
@@ -121,6 +124,7 @@ func TestVitalsBucketAccumulates(t *testing.T) {
 }
 
 func TestFleetHeatEndpoint(t *testing.T) {
+	t.Parallel()
 	srv, ts := newSecurityTestServer(t, nil)
 	ctx := context.Background()
 	st := srv.store
@@ -241,6 +245,7 @@ func TestFleetHeatEndpoint(t *testing.T) {
 // TestHeatHistoryHourlyTier: 24h reads hourly roll-ups for hours that left the raw tier
 // and sums raw samples for recent hours (including ones not rolled up yet).
 func TestHeatHistoryHourlyTier(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", HostGroup: "g", OS: "linux", Arch: "amd64", Status: "online", LastSeenAt: time.Now()}); err != nil {
@@ -294,6 +299,7 @@ func TestHeatHistoryHourlyTier(t *testing.T) {
 }
 
 func TestFleetHeatRequiresAuth(t *testing.T) {
+	t.Parallel()
 	_, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = false
 		c.RecoveryKey = "admin"
@@ -305,6 +311,7 @@ func TestFleetHeatRequiresAuth(t *testing.T) {
 }
 
 func TestVitalsBucketFlushedAndKeptAcrossShutdown(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", HostGroup: "g", OS: "linux", Arch: "amd64", Status: "online", LastSeenAt: time.Now()}); err != nil {

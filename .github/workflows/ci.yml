@@ -111,7 +111,7 @@ jobs:
       # internal/controller takes about 9 minutes under -race on a hosted runner, right at
       # go test's default 10m limit per package (SYR-9M88Q tracks making it faster).
       - name: Run Go race test suite
-        run: go test -race -count=1 -timeout 20m ./...
+        run: go test -race -count=1 -timeout 10m ./...
 
       # The scheduling evaluation suite (SYR-5CG2N): scenarios on a synthetic fleet
       # played by the scripted commander with the syre-scheduler skill installed (no

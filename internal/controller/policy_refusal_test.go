@@ -9,6 +9,7 @@ import (
 )
 
 func TestPolicyRefusalOnTheMachineView(t *testing.T) {
+	t.Parallel()
 	noon := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	m := &protocol.WorkerMetrics{MemTotalMB: 16384, MemUsedMB: 14000, LoadAvg: 1}
 	f := &protocol.MachineFacts{CPUCores: 8, SurvivalReserveMB: 1024}

@@ -50,16 +50,23 @@ func resolveWorkdirRoot(requested string, allowedRoots []string) (string, error)
 	return resolveWorkdirRootAllowHome(requested, allowedRoots, !testing.Testing())
 }
 
+// peekWorkdirRoot is resolveWorkdirRoot for reporting only: the default folder is named
+// but not created, so ~/src exists only once something is first put there (SYR-F5AC0).
+func peekWorkdirRoot(requested string, allowedRoots []string) (string, error) {
+	return resolveWorkdirRootOpts(requested, allowedRoots, !testing.Testing(), false)
+}
+
 func resolveWorkdirRootAllowHome(requested string, allowedRoots []string, allowHome bool) (string, error) {
+	return resolveWorkdirRootOpts(requested, allowedRoots, allowHome, true)
+}
+
+func resolveWorkdirRootOpts(requested string, allowedRoots []string, allowHome, create bool) (string, error) {
 	if strings.TrimSpace(requested) != "" {
 		return gitutil.ValidateWorkdir(requested, allowedRoots)
 	}
 	if len(allowedRoots) > 0 {
 		root := gitutil.ExpandHome(allowedRoots[0])
-		if err := os.MkdirAll(root, 0o755); err != nil {
-			return "", err
-		}
-		return gitutil.ValidateWorkdir(root, allowedRoots)
+		return ensureWorkdirRoot(root, allowedRoots, create)
 	}
 	if !allowHome {
 		return "", fmt.Errorf("workdir root is unset; the ~/src default is disabled under test")
@@ -68,7 +75,18 @@ func resolveWorkdirRootAllowHome(requested string, allowedRoots []string, allowH
 	if err != nil || home == "" {
 		return os.TempDir(), nil
 	}
-	root := filepath.Join(home, "src")
+	return ensureWorkdirRoot(filepath.Join(home, "src"), allowedRoots, create)
+}
+
+// ensureWorkdirRoot creates root (when create) and validates it. Without create a missing
+// root is returned as it is.
+func ensureWorkdirRoot(root string, allowedRoots []string, create bool) (string, error) {
+	if !create {
+		if _, err := os.Stat(root); err != nil {
+			return root, nil
+		}
+		return gitutil.ValidateWorkdir(root, allowedRoots)
+	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", err
 	}

@@ -22,6 +22,7 @@ func shellList() []protocol.ShellInfo {
 }
 
 func TestActivityShellsAndSubagents(t *testing.T) {
+	t.Parallel()
 	h := &Hub{}
 	base := time.Now().UTC().Add(-time.Minute)
 	a := protocol.SessionActivity{TaskID: "t1", State: protocol.ActivityThinking, At: base,
@@ -74,6 +75,7 @@ func shellHub(t *testing.T) (*chatServer, *fakeWorker, *fakeWorker, string) {
 }
 
 func TestKillShellsVerifiesAndAudits(t *testing.T) {
+	t.Parallel()
 	cs, w, _, taskID := shellHub(t)
 
 	// A pid the session doesn't list (or a stale start time) is refused.
@@ -125,6 +127,7 @@ func TestKillShellsVerifiesAndAudits(t *testing.T) {
 }
 
 func TestAskStopShellsTask(t *testing.T) {
+	t.Parallel()
 	cs, w, _, taskID := shellHub(t)
 	code, raw := cs.api(t, http.MethodPost, "/api/tasks/"+taskID+"/shells/ask", ShellAction{Shells: []protocol.ShellIdent{{PID: 4200, StartedAt: shellStart.Add(time.Minute)}}})
 	if code != http.StatusOK || !strings.Contains(string(raw), `"delivery":"now"`) {
@@ -149,6 +152,7 @@ func TestAskStopShellsTask(t *testing.T) {
 }
 
 func TestAskStopShellsChatQueuesDuringATurn(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)

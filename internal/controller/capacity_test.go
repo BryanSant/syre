@@ -12,6 +12,7 @@ import (
 )
 
 func TestWorkerHeadroomFromMetricsPolicyAndProfiles(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	upsertBox(t, cs.st, "w1", "box")

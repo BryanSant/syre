@@ -110,6 +110,7 @@ func (d *directTicketHarness) lastComment(t *testing.T, id string) string {
 var someChanges = &protocol.GitSummary{Commits: []string{"abc123 Speed up the board"}, DiffStat: "2 files changed, 10 insertions(+)"}
 
 func TestDirectTicketSessionWithChangesMovesToReview(t *testing.T) {
+	t.Parallel()
 	d := newDirectTicketHarness(t)
 	res := d.start(t, "Speed up the board load", "")
 	d.wantStatus(t, res.TicketID, store.TicketStatusRunning)
@@ -125,6 +126,7 @@ func TestDirectTicketSessionWithChangesMovesToReview(t *testing.T) {
 }
 
 func TestDirectTicketSessionWithoutChangesGoesBackToBacklog(t *testing.T) {
+	t.Parallel()
 	d := newDirectTicketHarness(t)
 	res := d.start(t, "Look into the flaky test", "")
 
@@ -138,6 +140,7 @@ func TestDirectTicketSessionWithoutChangesGoesBackToBacklog(t *testing.T) {
 // An interactive session's exit code is no verdict on the ticket: never failed, but
 // needs you so it shows.
 func TestDirectTicketSessionFailedWithoutChangesNeedsYou(t *testing.T) {
+	t.Parallel()
 	d := newDirectTicketHarness(t)
 	res := d.start(t, "Try the thing", "")
 
@@ -150,6 +153,7 @@ func TestDirectTicketSessionFailedWithoutChangesNeedsYou(t *testing.T) {
 
 // Changes are reviewed however the session ended.
 func TestDirectTicketSessionFailedWithChangesMovesToReview(t *testing.T) {
+	t.Parallel()
 	d := newDirectTicketHarness(t)
 	res := d.start(t, "Try the thing", "")
 	d.end(t, res.TaskID, protocol.TaskStatusFailed, 1, &protocol.GitSummary{DirtyFiles: []string{"main.go"}})
@@ -157,6 +161,7 @@ func TestDirectTicketSessionFailedWithChangesMovesToReview(t *testing.T) {
 }
 
 func TestDirectTicketSessionCanceledGoesBackWhereItCameFrom(t *testing.T) {
+	t.Parallel()
 	d := newDirectTicketHarness(t)
 	ctx := context.Background()
 
@@ -182,6 +187,7 @@ func TestDirectTicketSessionCanceledGoesBackWhereItCameFrom(t *testing.T) {
 // Reopening a ticket in review: running again while the new session lasts, back to
 // review when it ends, with or without new changes.
 func TestDirectTicketSessionReopenedFromReview(t *testing.T) {
+	t.Parallel()
 	d := newDirectTicketHarness(t)
 	first := d.start(t, "Speed up the board load", "")
 	d.end(t, first.TaskID, protocol.TaskStatusCompleted, 0, someChanges)
@@ -199,6 +205,7 @@ func TestDirectTicketSessionReopenedFromReview(t *testing.T) {
 // Two sessions on one ticket: the ticket moves when the last one ends, and the changes
 // of either count.
 func TestDirectTicketSessionWaitsForTheLastSession(t *testing.T) {
+	t.Parallel()
 	d := newDirectTicketHarness(t)
 	first := d.start(t, "Pair on it", "")
 	second := d.start(t, "", first.TicketID) // already running: joins, remembers nothing
@@ -215,6 +222,7 @@ func TestDirectTicketSessionWaitsForTheLastSession(t *testing.T) {
 // What the user or autopilot did meanwhile wins: a ticket moved off running, or one that
 // holds a lease, is left alone.
 func TestDirectTicketSessionLeavesMovedOrLeasedTickets(t *testing.T) {
+	t.Parallel()
 	d := newDirectTicketHarness(t)
 	ctx := context.Background()
 

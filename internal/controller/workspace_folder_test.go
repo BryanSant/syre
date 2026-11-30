@@ -10,6 +10,7 @@ import (
 )
 
 func TestNormalizeWorkspaceFolder(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"":                  "",
 		"~":                 "",
@@ -30,6 +31,7 @@ func TestNormalizeWorkspaceFolder(t *testing.T) {
 }
 
 func TestWorkspaceFolderSuggestionsSettingAndDispatch(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	info := func(id, name string, folders ...protocol.HomeFolder) protocol.WorkerInfo {
 		wi := testWorkerInfo(id, name)

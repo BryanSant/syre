@@ -10,6 +10,7 @@ import (
 )
 
 func TestWakeGuardDetectsJumpsAndTracksGrace(t *testing.T) {
+	t.Parallel()
 	var g wakeGuard
 	t0 := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 	linked := func() []string { return []string{"a", "b"} }
@@ -58,6 +59,7 @@ func simulateWake(t *testing.T, h *Hub, d time.Duration) {
 // have not had a chance to re-attach), but real-time deadlines still fire; once the
 // grace is over, a machine that did not come back is handled as before.
 func TestWakeGraceDefersLostActionsButNotDeadlines(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	h := th.h
 	h.ReapInterval = 30 * time.Millisecond
@@ -115,6 +117,7 @@ func TestWakeGraceDefersLostActionsButNotDeadlines(t *testing.T) {
 
 // A machine that re-attaches ends its own wake grace at once.
 func TestWakeGraceEndsWhenMachineReattaches(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	h := th.h
 	h.WakeGrace = time.Minute

@@ -128,6 +128,7 @@ func (r *learnRig) learned(t *testing.T, all bool) []store.PlacementRule {
 // evidence, the next dispatch of the work key goes to the large class, and
 // explain_placement cites the rule.
 func TestLearnedRuleFromSuccessfulMigration(t *testing.T) {
+	t.Parallel()
 	r := newLearnRig(t)
 	if got := r.explain(t); got.WorkerID != "w-small" || len(got.Detail.Rules) != 0 {
 		t.Fatalf("before learning, by score: %s, rules %v", got.WorkerID, got.Detail.Rules)
@@ -187,6 +188,7 @@ func TestLearnedRuleFromSuccessfulMigration(t *testing.T) {
 // Nothing is learned from a migration whose previous run did not fail with a
 // classified failure, nor from a migrated run that failed.
 func TestNoLearnedRuleWithoutClassifiedFailure(t *testing.T) {
+	t.Parallel()
 	r := newLearnRig(t)
 	prev := r.fail(t, r.task(t, "w-small"), protocol.ErrKindAgentError)
 	nt, _ := r.migrateTo(t, prev, "w-big")
@@ -207,6 +209,7 @@ func TestNoLearnedRuleWithoutClassifiedFailure(t *testing.T) {
 // The same lesson learned twice is one rule; a classified failure on the learned
 // class ends it; and it lapses at its review date.
 func TestLearnedRuleNoDuplicatesWeakensAndExpires(t *testing.T) {
+	t.Parallel()
 	r := newLearnRig(t)
 	learn := func(to string) {
 		t.Helper()
@@ -248,6 +251,7 @@ func TestLearnedRuleNoDuplicatesWeakensAndExpires(t *testing.T) {
 // A failure that does not point at RAM learns the machine, not a class; a failure on
 // another machine leaves the rule alone.
 func TestLearnedRuleMachineTargetForDiskFull(t *testing.T) {
+	t.Parallel()
 	r := newLearnRig(t)
 	nt, _ := r.migrateTo(t, r.fail(t, r.task(t, "w-small"), protocol.ErrKindDiskFull), "w-huge")
 	r.finish(t, nt, store.AttemptCompleted)
@@ -265,6 +269,7 @@ func TestLearnedRuleMachineTargetForDiskFull(t *testing.T) {
 }
 
 func TestClassMatchesAtLeastTier(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		class, target string
 		want          bool

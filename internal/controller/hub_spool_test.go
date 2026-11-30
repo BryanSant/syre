@@ -112,6 +112,7 @@ func appliedSeq(th *testHub, id string) uint64 {
 // A replay of records the hub already applied changes nothing, for every record type:
 // on the same hub (a reconnect) and after a hub restart (applied seqs come from SQLite).
 func TestSpoolReplayIsIdempotent(t *testing.T) {
+	t.Parallel()
 	dbPath := t.TempDir() + "/hub.db"
 	th := newTestHubAt(t, dbPath)
 	ctx := context.Background()
@@ -189,6 +190,7 @@ func TestSpoolReplayIsIdempotent(t *testing.T) {
 // The in-transaction guard: an append-style write of a record whose seq is already stored
 // as applied is refused, even when the hub's memory lost track (a crash).
 func TestSpoolGuardRefusesAppliedRecords(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.connectWorker(t, testWorkerInfo("w-g", "g"), nil, "w-g").close()
@@ -239,6 +241,7 @@ func TestSpoolGuardRefusesAppliedRecords(t *testing.T) {
 // A chat whose turn still runs on the daemon is not failed on reconnect; one whose turn
 // did not survive is failed only once the replay delivered every event it had.
 func TestReconnectKeepsRunningChatsAndFailsAfterReplay(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	const wid = "w-chat"
@@ -276,6 +279,7 @@ func TestReconnectKeepsRunningChatsAndFailsAfterReplay(t *testing.T) {
 // Vitals sampled while the hub slept are stored at their original time, in the tier
 // that holds that time: raw while the raw tier still covers it, else hourly / daily.
 func TestLateVitalsTierPlacement(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.connectWorker(t, testWorkerInfo("w-v", "v"), nil, "w-v").close()
@@ -330,6 +334,7 @@ func TestLateVitalsTierPlacement(t *testing.T) {
 // of replaying it when it connects to hub B (a different hub or a reset database), then
 // continue live on hub B under a fresh epoch.
 func TestSpoolDoesNotReplayAcrossHubs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	thA := newTestHub(t)
 	thB := newTestHub(t)

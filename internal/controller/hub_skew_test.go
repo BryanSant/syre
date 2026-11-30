@@ -77,6 +77,7 @@ func workerOf(t *testing.T, th *testHub, id string) store.Worker {
 // (SYR-Q73K8: bocaminipc, 114 s slow, was dropped every 2 min 45 s). Its skew shows in
 // the fleet view with a warning.
 func TestSkewedMachineStaysOnline(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		skew time.Duration
@@ -147,6 +148,7 @@ func TestSkewedMachineStaysOnline(t *testing.T) {
 // syred's own clock are stored at their own time, hub-relative, and do not count as
 // the machine being alive.
 func TestReplayedHeartbeatsStayHistoryWithSkew(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	const wid = "w-replay"

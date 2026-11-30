@@ -20,6 +20,7 @@ func seedRunningTask(t *testing.T, th *testHub, id, workerID, orphanPolicy strin
 }
 
 func TestTasksMissingFromHelloAreReconciledAfterGrace(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	th.h.LostTaskGrace = 300 * time.Millisecond
 
@@ -66,6 +67,7 @@ func TestTasksMissingFromHelloAreReconciledAfterGrace(t *testing.T) {
 }
 
 func TestTasksVanishingFromHeartbeatAreReconciledAfterGrace(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	th.h.LostTaskGrace = 300 * time.Millisecond
 

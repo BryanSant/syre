@@ -12,6 +12,7 @@ import (
 )
 
 func TestTicketApprovalModeSelectionAndSandboxCap(t *testing.T) {
+	t.Parallel()
 	claudeModes := []protocol.AgentApprovalMode{
 		{ID: "plan", Risk: 0},
 		{ID: "default", Risk: 1},
@@ -70,6 +71,7 @@ func TestTicketApprovalModeSelectionAndSandboxCap(t *testing.T) {
 }
 
 func TestBuildChatOpenTicketApprovalAndProjectOverride(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 
@@ -181,6 +183,7 @@ func TestBuildChatOpenTicketApprovalAndProjectOverride(t *testing.T) {
 }
 
 func TestTicketMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX git repo fixtures")
 	}

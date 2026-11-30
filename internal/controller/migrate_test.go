@@ -232,6 +232,7 @@ func migrateAudits(t *testing.T, st store.Store, action string) []map[string]any
 // Without a shared remote: B has no checkout, so it gets a new repository; the bundle
 // and the tarball go directly over ssh, and the task carries on on B.
 func TestMigrateTaskWithoutASharedRemote(t *testing.T) {
+	t.Parallel()
 	r := newMigrateRig(t, false, false)
 	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full"})
 	if err != nil {
@@ -279,6 +280,7 @@ func TestMigrateTaskWithoutASharedRemote(t *testing.T) {
 // With a shared remote: B clones it (no checkout yet), and the commits go through the
 // remote; only the uncommitted files take the transfer channel.
 func TestMigrateTaskOverASharedRemote(t *testing.T) {
+	t.Parallel()
 	r := newMigrateRig(t, true, false)
 	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full"})
 	if err != nil {
@@ -304,6 +306,7 @@ func TestMigrateTaskOverASharedRemote(t *testing.T) {
 // A move that fails on B leaves A's worktree as it was, drops B's partial setup,
 // records the attempt as failed with the reason, and a later migration still works.
 func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
+	t.Parallel()
 	r := newMigrateRig(t, false, false)
 	ctx := context.Background()
 	// B already has a checkout where the new repo would go, with a feature/move that
@@ -362,6 +365,7 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 // A task on a Syre ticket records the migration as the ticket's next attempt, which
 // its end on B closes.
 func TestMigrateTicketTaskUsesTheTicketsAttempts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := newMigrateRig(t, false, true)
 	tk, _ := r.th.st.GetTicket(ctx, r.task.TicketID)
@@ -391,6 +395,7 @@ func TestMigrateTicketTaskUsesTheTicketsAttempts(t *testing.T) {
 
 // What is refused before anything happens.
 func TestMigrateTaskRefusals(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	mkWorker := func(name string) string {
@@ -445,6 +450,7 @@ func TestMigrateTaskRefusals(t *testing.T) {
 }
 
 func TestHandoffNoteListsFilesAndUpdates(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	tk := store.Task{ID: ids.UUID(), SID: "t-abc", Agent: "mock", Prompt: "fix the parser", Summary: "half way", Status: protocol.TaskStatusFailed,

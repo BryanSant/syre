@@ -23,6 +23,7 @@ func newTestTracker(c *testClock) *restartTracker {
 // A daemon that is down is due after three failed attaches in a row, then restarts
 // back off 1, 2, 5 and then 10 minutes; attaching ends the outage.
 func TestRestartTrackerBackoff(t *testing.T) {
+	t.Parallel()
 	c := &testClock{now: time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)}
 	tr := newTestTracker(c)
 	const id = "w1"
@@ -80,6 +81,7 @@ func TestRestartTrackerBackoff(t *testing.T) {
 
 // A daemon failing for over a minute is due even with fewer failures (slow dials).
 func TestRestartTrackerWindow(t *testing.T) {
+	t.Parallel()
 	c := &testClock{now: time.Unix(1_800_000_000, 0)}
 	tr := newTestTracker(c)
 	if due, _ := tr.failed("w", sshutil.AttachDaemonDown, "down"); due {
@@ -94,6 +96,7 @@ func TestRestartTrackerWindow(t *testing.T) {
 // An unreachable host is never restarted (only re-dialed), and failures of another
 // kind do not count toward a restart; the startup hold delays restarts.
 func TestRestartTrackerUnreachableAndHold(t *testing.T) {
+	t.Parallel()
 	c := &testClock{now: time.Unix(1_800_000_000, 0)}
 	tr := newTestTracker(c)
 	for range 10 {
@@ -131,6 +134,7 @@ func TestRestartTrackerUnreachableAndHold(t *testing.T) {
 }
 
 func TestClassifyAttachTransports(t *testing.T) {
+	t.Parallel()
 	if f := classifyAttach(TransportLocal, errDaemonSocket{errors.New("connect: connection refused")}); f != sshutil.AttachDaemonDown {
 		t.Fatalf("local socket dial = %s", f)
 	}
@@ -181,6 +185,7 @@ func (lt *launchTest) enableRestarts() *testClock {
 // The hub's own syred dies: the attach loop restarts it with `syred install`
 // (once per outage, never a second daemon), audit-logs it and re-adopts the daemon.
 func TestRestartLocalDaemonThatDied(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	lt.enableRestarts()
 	lt.runner.installFn = func([]string) error {
@@ -228,6 +233,7 @@ func TestRestartLocalDaemonThatDied(t *testing.T) {
 // A down SSH daemon whose restart keeps failing is retried on the backoff schedule,
 // with one start in flight at a time, and the machine view says so.
 func TestRestartSSHDaemonBacksOffAndShowsState(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	clock := lt.enableRestarts()
 	var inFlight, maxInFlight atomic.Int32
@@ -298,6 +304,7 @@ func TestRestartSSHDaemonBacksOffAndShowsState(t *testing.T) {
 
 // A host ssh cannot reach is re-dialed, never restarted, and shown as unreachable.
 func TestUnreachableSSHHostIsNotRestarted(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	clock := lt.enableRestarts()
 	var dials atomic.Int32
@@ -323,6 +330,7 @@ func TestUnreachableSSHHostIsNotRestarted(t *testing.T) {
 
 // Restarts never run for a machine the hub stopped dialing (removed).
 func TestRemovedMachineForgetsOutage(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	lt.enableRestarts()
 	lt.srv.attach.dialSSH = func(context.Context, string, string, string) (net.Conn, error) {
