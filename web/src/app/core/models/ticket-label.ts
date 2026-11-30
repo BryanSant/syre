@@ -20,14 +20,26 @@ export function displayId(id: string | null | undefined): string {
 /** The ID people see: the primary external ref's, else the internal SID. */
 export function ticketLabel(t: LabeledTicket | null | undefined): string {
   if (!t) return '';
+  const label = t.display_id || t.ref?.external_id || t.sid;
+  // The internal ID (the hub's display_id falls back to it) shows uppercase; an external
+  // one as its tracker writes it.
+  return label.toLowerCase() === t.sid.toLowerCase() ? displayId(label) : label;
+}
+
+/**
+ * The ticket's ID as data, not display: the external ref as the tracker writes it, else
+ * the internal SID as stored (lowercase). For branch names and other machine-facing text.
+ */
+export function ticketRef(t: LabeledTicket | null | undefined): string {
+  if (!t) return '';
   return t.display_id || t.ref?.external_id || t.sid;
 }
 
-/** "Syre t-a1bxb" for a tooltip when the label is an external ID; "" otherwise. */
+/** "Syre T-A1BXB" for a tooltip when the label is an external ID; "" otherwise. */
 export function ticketInternalNote(t: LabeledTicket | null | undefined): string {
   if (!t) return '';
   const label = ticketLabel(t);
-  return label !== t.sid ? `Syre ${t.sid}${t.ref?.tracker ? ` · ${t.ref.tracker}` : ''}` : '';
+  return label !== displayId(t.sid) ? `Syre ${displayId(t.sid)}${t.ref?.tracker ? ` · ${t.ref.tracker}` : ''}` : '';
 }
 
 /**

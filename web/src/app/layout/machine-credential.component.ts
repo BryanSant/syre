@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
 import { MachineCredentialInfo, Worker } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
+import { DisplayIdPipe } from '../shared/display-id.pipe';
 
 const SOURCE_LABELS: Record<string, string> = {
   join: 'joined with a code',
@@ -26,6 +27,7 @@ export function ago(iso: string | undefined, now = Date.now()): string {
  */
 @Component({
   selector: 'app-machine-credential',
+  imports: [DisplayIdPipe],
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -44,7 +46,7 @@ export function ago(iso: string | undefined, now = Date.now()): string {
         @if (i.active.length > 0) {
           @for (c of i.active; track c.id) {
             <div class="text-[#c8cad0]">
-              <span class="font-mono-ide">{{ c.sid }}</span>
+              <span class="font-mono-ide">{{ c.sid | displayId }}</span>
               <span class="text-[#86888f]"> · {{ sourceLabel(c.source) }} · issued {{ ago(c.created_at) }} · last used {{ ago(c.last_used_at) }}</span>
             </div>
           }

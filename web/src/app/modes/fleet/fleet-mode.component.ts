@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterRenderEffect, computed, effect, inject, signal, untracked } from '@angular/core';
+import { routeSid } from '../../core/routing/sid-links';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
@@ -47,6 +48,7 @@ import {
   MACHINE_ROLES,
 } from './fleet-logic';
 import { SubagentActivity } from '../../core/models/activity.models';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 const WAKE_REASON = 'Keep Awake from the Syre dashboard';
 
@@ -62,7 +64,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
   selector: 'sy-fleet-mode',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TooltipDirective, ActivitySpinnerComponent, HeatAvatarComponent, SpinnerLegendComponent],
+  imports: [DisplayIdPipe, IconComponent, TooltipDirective, ActivitySpinnerComponent, HeatAvatarComponent, SpinnerLegendComponent],
   host: { class: 'block h-full overflow-y-auto' },
   template: `
     <div class="px-4 py-3 flex flex-col gap-2.5 max-w-[1500px]">
@@ -124,7 +126,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       }
       @if (missingSid()) {
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3 py-2 fs-12.5 text-[var(--sy-text-secondary)]" role="status" data-testid="fleet-not-found">
-          <span>No machine {{ missingSid() }} here (it may have been removed).</span>
+          <span>No machine {{ missingSid() | displayId }} here (it may have been removed).</span>
           <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="clearSelection()">Show all machines</button>
         </div>
       }
@@ -347,7 +349,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
           <ul class="m-0 p-0 list-none flex flex-col gap-1.5">
             @for (q of queue(); track q.id) {
               <li class="flex flex-wrap items-center gap-x-3 gap-y-1 fs-12.5" [attr.data-queued]="q.sid">
-                <span class="font-mono-ide text-[var(--sy-text-muted)]">{{ q.sid }}</span>
+                <span class="font-mono-ide text-[var(--sy-text-muted)]">{{ q.sid | displayId }}</span>
                 <span class="text-[var(--sy-text)]">{{ q.title }}</span>
                 @for (why of q.reasons; track $index) {
                   @if (!$first) {
@@ -667,7 +669,7 @@ export class FleetModeComponent {
   readonly colors = SPINNER_LABEL_COLORS;
   readonly words = SPINNER_WORDS;
 
-  readonly selectedSid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('sid') ?? '')), { initialValue: '' });
+  readonly selectedSid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => routeSid(p.get('sid') ?? ''))), { initialValue: '' });
   readonly selectedWorker = computed(() => {
     const sid = this.selectedSid();
     return sid ? (this.fleet.workers().find((w) => w.sid === sid || w.id === sid) ?? null) : null;

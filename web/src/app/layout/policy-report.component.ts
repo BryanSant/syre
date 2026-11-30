@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { PolicyReport } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
+import { DisplayIdPipe } from '../shared/display-id.pipe';
 
 /** Plain names of the rules and directives a report row can be about. */
 const RULE_LABELS: Record<string, string> = {
@@ -27,6 +28,7 @@ export function ruleLabel(rule: string): string {
  */
 @Component({
   selector: 'sy-policy-report',
+  imports: [DisplayIdPipe],
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -59,7 +61,7 @@ export function ruleLabel(rule: string): string {
             <ul class="m-0 list-none space-y-1.5 px-3 pb-3">
               @for (o of overrides(); track o.id) {
                 <li class="fs-11.5 text-[#d4d4d8]">
-                  <span class="font-mono-ide text-[#8e9098]">{{ o.sid }}</span> {{ o.status }}{{ o.use_count ? ', used ' + o.use_count + '×' : '' }}:
+                  <span class="font-mono-ide text-[#8e9098]">{{ o.sid | displayId }}</span> {{ o.status }}{{ o.use_count ? ', used ' + o.use_count + '×' : '' }}:
                   <span class="text-[#a1a3ab]">{{ o.reason }}</span>
                 </li>
               }

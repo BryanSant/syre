@@ -199,7 +199,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
     // Signed in with the recovery key, this browser is a device of its own: "<name> (dv-…)".
     await expect(takeRow).toContainText(/\(dv-[0-9a-z]{5,12}\)/);
     await expect(takeRow).toContainText(env.workerName);
-    await expect(takeRow).toContainText(taskSid);
+    await expect(takeRow).toContainText(taskSid.toUpperCase());
     await expect(takeRow).not.toContainText(taskId);
 
     // A new action appears without reopening (fleet.update "audit").

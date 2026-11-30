@@ -84,7 +84,7 @@ describe('WorkModeComponent board', () => {
     const blocked = el.querySelector('[data-card="t-b"]') as HTMLElement;
     expect(blocked.getAttribute('data-blocked')).toBe('true');
     expect(blocked.classList.contains('sy-work-card-blocked')).toBe(true);
-    expect(blocked.querySelector('[data-testid="blocker-chip"]')?.textContent).toContain('blocked by t-a');
+    expect(blocked.querySelector('[data-testid="blocker-chip"]')?.textContent).toContain('blocked by T-A');
     expect(blocked.closest('[data-cell]')?.getAttribute('data-cell')).toBe('queued');
 
     (el.querySelector('[data-testid="show-backlog"]') as HTMLButtonElement).click();

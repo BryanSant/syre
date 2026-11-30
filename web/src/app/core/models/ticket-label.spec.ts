@@ -9,12 +9,13 @@ describe('ticket labels (SYR-0Q9FS)', () => {
   it('names a ticket by its external ID, else the internal one', () => {
     expect(ticketLabel(ka)).toBe('SYR-A1B23');
     expect(ticketLabel(jiraOnlyRef)).toBe('PLAT-1043'); // no display_id from an older hub: the ref
-    expect(ticketLabel(plain)).toBe('t-q9z8w');
+    expect(ticketLabel(plain)).toBe('T-Q9Z8W');
+    expect(ticketLabel({ ...plain, display_id: 't-q9z8w' })).toBe('T-Q9Z8W'); // the hub's fallback display_id
     expect(ticketLabel(null)).toBe('');
   });
 
   it('keeps the internal ID findable when the label is external', () => {
-    expect(ticketInternalNote(ka)).toBe('Syre t-a1bxb · ka');
+    expect(ticketInternalNote(ka)).toBe('Syre T-A1BXB · ka');
     expect(ticketInternalNote(plain)).toBe('');
   });
 

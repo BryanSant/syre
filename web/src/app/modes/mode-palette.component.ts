@@ -10,6 +10,7 @@ import { TicketStore } from '../core/state/ticket.store';
 import { ticketLabel } from '../core/models/ticket-label';
 import { ModeUiStore } from './mode-ui.store';
 import { EntryContext, viewContext, wantsDialog } from './session-entry';
+import { displayId } from '../core/models/ticket-label';
 
 interface Item {
   id: string;
@@ -112,7 +113,7 @@ export class ModePaletteComponent {
         id: `s-${it.id}`,
         group: 'Sessions',
         label: it.title,
-        sub: [it.sid, it.agent, it.machine, it.status].filter(Boolean).join(' · '),
+        sub: [displayId(it.sid), it.agent, it.machine, it.status].filter(Boolean).join(' · '),
         icon: it.sessionKind === 'terminal' ? 'shell' : it.agent,
         run: go(['/command', it.sid]),
       });
@@ -129,13 +130,13 @@ export class ModePaletteComponent {
         id: `t-${t.id}`,
         group: 'Tickets',
         label: `${label} ${t.title}`,
-        sub: [label !== t.sid ? t.sid : '', t.status, t.priority].filter(Boolean).join(' · '),
+        sub: [label !== displayId(t.sid) ? displayId(t.sid) : '', t.status, t.priority].filter(Boolean).join(' · '),
         icon: 'list-todo',
         run: go(['/work', t.sid]),
       });
     }
     for (const w of this.fleet.workers()) {
-      out.push({ id: `m-${w.id}`, group: 'Machines', label: w.name, sub: `${w.sid} · ${w.status}`, icon: 'server', run: go(['/fleet', w.sid]) });
+      out.push({ id: `m-${w.id}`, group: 'Machines', label: w.name, sub: `${displayId(w.sid)} · ${w.status}`, icon: 'server', run: go(['/fleet', w.sid]) });
     }
     const act = (id: string, label: string, icon: string, run: () => void): Item => ({ id, group: 'Actions', label, icon, run });
     out.push(

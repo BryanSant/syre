@@ -1,6 +1,6 @@
 import { DispatchTaskRequest, Project, Repo, SessionKind, Task, Ticket, TicketKind, Worker } from '../../core/models/syre.models';
 import { normalizeRemoteUrl } from '../../core/state/activity-logic';
-import { ticketLabel } from '../../core/models/ticket-label';
+import { ticketLabel, ticketRef } from '../../core/models/ticket-label';
 import { renderBranch } from './branch-template';
 
 /**
@@ -239,7 +239,7 @@ export function defaultBranch(
     const created = ticket?.created_at ? new Date(ticket.created_at) : null;
     const b = renderBranch(tpl.template, {
       type: ticket ? branchType(ticket.kind) : 'feat',
-      ref: ticket ? ticketLabel(ticket) : '',
+      ref: ticket ? ticketRef(ticket) : '', // a branch name, not display
       sid: ticket?.sid ?? '',
       slug: ticket ? slugify(ticket.title) : slugify(newTaskTitle),
       user: tpl.user ?? '',

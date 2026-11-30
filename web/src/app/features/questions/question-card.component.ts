@@ -6,6 +6,7 @@ import { IconComponent } from '../../shared/icon.component';
 import { MarkdownViewComponent } from '../../shared/markdown-view.component';
 import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 /**
  * One question (PRD §5.8b): who asks and what is waiting, the question, its CONTEXT · WHY
@@ -18,7 +19,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
   selector: 'sy-question-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MarkdownViewComponent, TooltipDirective, PopoverComponent, PopoverTriggerDirective],
+  imports: [DisplayIdPipe, IconComponent, MarkdownViewComponent, TooltipDirective, PopoverComponent, PopoverTriggerDirective],
   host: { class: 'block' },
   template: `
     @let q = question();
@@ -60,7 +61,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
         <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">
           <app-icon [name]="q.kind === 'permission' ? 'hand' : 'question'" [size]="12" />
           {{ q.kind === 'permission' ? 'Permission needed' : 'Question' }}
-          <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">{{ q.sid }}</span>
+          <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">{{ q.sid | displayId }}</span>
           @if (q.ask_count > 1) {
             <span class="normal-case tracking-normal font-normal text-[var(--sy-text-muted)]" syTooltip="The agent asked this again; it's the same question">asked {{ q.ask_count }}×</span>
           }

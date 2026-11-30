@@ -15,6 +15,7 @@ import { TakeControlService } from '../take-control.service';
 import { ItemSpinnerComponent } from '../item-spinner.component';
 import { phoneSignal } from '../media';
 import { WALL_LAYOUTS, WALL_SOFT_CAP, WallStore, pageCount, pageOf, tilesPerPage } from './wall.store';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 interface Tile {
   item: WorkItem;
@@ -42,7 +43,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
   selector: 'sy-wall-mode',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ItemSpinnerComponent, 
+  imports: [DisplayIdPipe, ItemSpinnerComponent, 
     IconComponent,
     TooltipDirective,
     PopoverComponent,
@@ -79,7 +80,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
             <app-icon [name]="it.sessionKind === 'terminal' ? 'shell' : it.agent" [size]="13" />
             <span class="flex-1 min-w-0">
               <span class="sy-menu-label block truncate">{{ it.title }}</span>
-              <span class="sy-menu-desc block truncate">{{ it.sid }} · {{ it.machine }} · {{ it.status }}</span>
+              <span class="sy-menu-desc block truncate">{{ it.sid | displayId }} · {{ it.machine }} · {{ it.status }}</span>
             </span>
           </button>
         }
@@ -118,7 +119,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
             <header class="flex items-center gap-2 px-3 h-9 max-md:h-auto max-md:flex-wrap max-md:gap-y-0 shrink-0 border-b border-[var(--sy-hairline)] fs-12.5">
               <sy-item-spinner [item]="t.item" [size]="22" class="shrink-0" />
               <sy-control-label [label]="t.item.control" />
-              <span class="font-mono-ide fs-11 max-md:order-11 text-[var(--sy-text-muted)]">{{ t.item.sid }}</span>
+              <span class="font-mono-ide fs-11 max-md:order-11 text-[var(--sy-text-muted)]">{{ t.item.sid | displayId }}</span>
               <span class="truncate min-w-0 max-md:order-11">{{ t.item.sessionKind === 'terminal' ? 'terminal' : t.item.agent }} · {{ t.item.machine }}</span>
               <span class="flex-1"></span>
               <!-- On a phone: the actions on the first line, the details on a second. -->

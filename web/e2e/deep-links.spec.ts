@@ -90,7 +90,7 @@ test.describe('PWA deep links by sid (desktop)', () => {
         const tab = p1.getByTestId('command-tabs').locator(`[data-tab="${task.sid}"] [role="tab"]`);
         await expect(tab).toBeVisible();
         await expect(tab).toHaveAttribute('aria-selected', 'true');
-        await expect(p1.getByTestId('session-strip')).toContainText(task.sid);
+        await expect(p1.getByTestId('session-strip')).toContainText(task.sid.toUpperCase());
 
         // Copy link action on the session tab copies origin + '/' + sid.
         await p1.getByTestId('copy-session-link').click();
@@ -114,6 +114,25 @@ test.describe('PWA deep links by sid (desktop)', () => {
         await expect(p2.getByTestId('command-tabs').locator(`[data-tab="${task.sid}"] [role="tab"]`)).toHaveAttribute('aria-selected', 'true');
       } finally {
         await ctx2.close();
+      }
+
+      // 2b. IDs are shown uppercase (SYR-B98N4): a pasted /T-XXXXX link and /command/T-XXXXX
+      // open the same session, the short link lands on the lowercase route, and the API
+      // finds the task by its uppercase ID.
+      const ctx2b = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      try {
+        const p2b = await ctx2b.newPage();
+        const upper = task.sid.toUpperCase();
+        await signIn(p2b, env, `/${upper}`);
+        await expect(p2b).toHaveURL(new RegExp(`/command/${task.sid}$`));
+        await expect(p2b.getByTestId('command-tabs').locator(`[data-tab="${task.sid}"] [role="tab"]`)).toHaveAttribute('aria-selected', 'true');
+        await p2b.goto(`${env.baseURL}/command/${upper}`);
+        await expect(p2b.getByTestId('command-tabs').locator(`[data-tab="${task.sid}"] [role="tab"]`)).toHaveAttribute('aria-selected', 'true');
+        await expect(p2b.getByTestId('session-strip')).toContainText(upper);
+        const status = await p2b.evaluate(async (id) => (await fetch(`/api/tasks/${id}`, { credentials: 'same-origin' })).status, upper);
+        expect(status).toBe(200);
+      } finally {
+        await ctx2b.close();
       }
 
       // 3. Fresh context: mode-agnostic /<chatSid> redirects to /command/<chatSid> and opens the chat tab.
@@ -146,13 +165,13 @@ test.describe('PWA deep links by sid (desktop)', () => {
 
       // 5. Unknown sids show clear not-found states instead of silently dropping.
       await page.goto(`${env.baseURL}/command/t-nope99`);
-      await expect(page.getByTestId('command-not-found')).toContainText('t-nope99');
+      await expect(page.getByTestId('command-not-found')).toContainText('T-NOPE99');
 
       await page.goto(`${env.baseURL}/fleet/m-nope99`);
-      await expect(page.getByTestId('fleet-not-found')).toContainText('m-nope99');
+      await expect(page.getByTestId('fleet-not-found')).toContainText('M-NOPE99');
 
       await page.goto(`${env.baseURL}/work/t-nope99`);
-      await expect(page.getByTestId('work-not-found')).toContainText('t-nope99');
+      await expect(page.getByTestId('work-not-found')).toContainText('T-NOPE99');
     } finally {
       await api(page, 'POST', `/api/tasks/${task.id}/cancel`).catch(() => undefined);
       await api(page, 'DELETE', `/api/chat/sessions/${chat.id}`).catch(() => undefined);

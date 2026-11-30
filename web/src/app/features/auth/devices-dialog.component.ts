@@ -28,6 +28,7 @@ import {
   mcpJsonSnippet,
   whereFrom,
 } from './devices-logic';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 export type DevicesView = 'list' | 'add' | 'mcp';
 
@@ -39,7 +40,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
   selector: 'sy-devices-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, IconComponent, ModalDialogComponent, PushSettingsComponent],
+  imports: [DisplayIdPipe, FormsModule, IconComponent, ModalDialogComponent, PushSettingsComponent],
   template: `
     <app-modal-dialog
       labelledBy="devices-title"
@@ -146,7 +147,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                       </div>
                     }
                     <div class="mt-0.5 fs-11.5 text-[var(--sy-text-muted)] truncate">
-                      {{ kindLabel(d.kind) }} · {{ d.sid }} · used {{ ago(d.last_used_at) }}
+                      {{ kindLabel(d.kind) }} · {{ d.sid | displayId }} · used {{ ago(d.last_used_at) }}
                       @if (whereFrom(d)) {
                         · {{ whereFrom(d) }}
                       }

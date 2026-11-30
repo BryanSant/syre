@@ -1,4 +1,5 @@
 import { DOCUMENT } from '@angular/common';
+import { routeSid } from '../../core/routing/sid-links';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -19,6 +20,7 @@ import { ItemSpinnerComponent } from '../item-spinner.component';
 import { TicketPanelComponent } from './ticket-panel.component';
 import { NewTicketDialogComponent } from './new-ticket-dialog.component';
 import { BoardCard, BoardColumn, SwimlaneBy, buildTicketBoard, defaultLaneBy } from './board-logic';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 export const COLUMN_LABELS: Record<BoardColumn, string> = {
   backlog: 'Backlog',
@@ -41,7 +43,7 @@ const LANE_KEY = 'syre.work.lanes';
   selector: 'sy-work-mode',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent],
+  imports: [DisplayIdPipe, ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <div class="flex flex-wrap items-center gap-3 px-4 pt-3 pb-2 fs-12.5 shrink-0">
@@ -77,7 +79,7 @@ const LANE_KEY = 'syre.work.lanes';
 
     @if (missingSid()) {
       <div class="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3 py-2 fs-12.5 text-[var(--sy-text-secondary)] shrink-0" role="status" data-testid="work-not-found">
-        <span>No work item {{ missingSid() }} here (it may have been removed).</span>
+        <span>No work item {{ missingSid() | displayId }} here (it may have been removed).</span>
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="clear()">Clear</button>
       </div>
     }
@@ -314,7 +316,7 @@ export class WorkModeComponent {
   private readonly router = inject(Router);
   readonly labels = COLUMN_LABELS;
 
-  readonly sid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('sid') ?? '')), { initialValue: '' });
+  readonly sid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => routeSid(p.get('sid') ?? ''))), { initialValue: '' });
   readonly view = signal<'board' | 'list'>(isPhoneWidth() ? 'list' : loadView());
   readonly laneChoice = signal<SwimlaneBy | null>(loadLane());
   readonly showBacklog = signal(false);

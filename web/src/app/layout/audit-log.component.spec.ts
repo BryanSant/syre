@@ -76,7 +76,7 @@ describe('AuditLogComponent', () => {
     expect(first.textContent).toContain('alpha');
     expect(first.querySelector('time')?.getAttribute('datetime')).toBe(ev(2).created_at);
     const taskBtn = first.querySelector('button') as HTMLButtonElement;
-    expect(taskBtn.getAttribute('aria-label')).toBe('Open task syre · t1');
+    expect(taskBtn.getAttribute('aria-label')).toBe('Open task syre · T1');
     expect(second.textContent).toContain('Settings change');
     expect(second.textContent).toContain('fleet');
     expect(root.querySelector('[role="status"]')?.textContent).toContain('2 events');
@@ -163,7 +163,7 @@ describe('AuditLogComponent', () => {
     expect(openTask).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }));
 
     // The task link shows the sid; filtering to an unloaded task uses the sid too.
-    expect(rows(root)[1].textContent).toContain('t-0ldtk');
+    expect(rows(root)[1].textContent).toContain('T-0LDTK');
     cmp.openTask(old);
     expect(cmp.taskFilter()).toBe('t-0ldtk');
     expect(listAudit).toHaveBeenLastCalledWith(expect.objectContaining({ task_id: 't-0ldtk' }));

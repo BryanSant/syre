@@ -59,6 +59,7 @@ export const HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK = 3;
 const SIGNED_OUT_CLOSE_CODE = 1008;
 
 import { ObservedEventsPush, ObservedTranscriptStore } from '../state/observed-transcript.store';
+import { displayId } from '../../core/models/ticket-label';
 @Injectable({ providedIn: 'root' })
 export class SyreSocketService {
   private readonly fleetStore = inject(FleetStore);
@@ -301,7 +302,7 @@ export class SyreSocketService {
         } else if (p.kind === 'task' && p.task) {
           const prev = this.fleetStore.tasksById()[p.task.id];
           const worker = this.fleetStore.workersById()[p.task.worker_id];
-          const workerName = worker?.name || worker?.sid || p.task.worker_id;
+          const workerName = worker?.name || displayId(worker?.sid) || p.task.worker_id;
           this.fleetStore.upsertTask(p.task);
           this.ticketStore.applyTaskDigest(p.task);
           this.notifications.notifyTaskTransition(prev?.status, p.task, workerName);

@@ -67,3 +67,19 @@ func TestLowEntropy(t *testing.T) {
 		}
 	}
 }
+
+// The UI shows IDs uppercase; a pasted one names the same record (SYR-B98N4).
+func TestNormalize(t *testing.T) {
+	for in, want := range map[string]string{
+		"T-81WCJ":                              "t-81wcj",
+		"t-81wcj":                              "t-81wcj",
+		"C-YvP2F":                              "c-yvp2f",
+		"SYR-3N286":                            "SYR-3N286", // an external ref, not ours
+		"0193b6a2-7c1e-7a3b-9c2d-1e2f3a4b5c6d": "0193b6a2-7c1e-7a3b-9c2d-1e2f3a4b5c6d",
+		"":                                     "",
+	} {
+		if got := Normalize(in); got != want {
+			t.Errorf("Normalize(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

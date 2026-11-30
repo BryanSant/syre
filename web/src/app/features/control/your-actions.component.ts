@@ -6,6 +6,8 @@ import { CommanderStore } from '../../core/state/commander.store';
 import { SessionNavService } from '../../core/services/session-nav.service';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { shortWhen } from './pause-everything.component';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
+import { displayId } from '../../core/models/ticket-label';
 
 const KIND_LABELS: Record<string, string> = {
   action: 'Action',
@@ -25,7 +27,7 @@ const KIND_LABELS: Record<string, string> = {
   selector: 'sy-your-actions',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TooltipDirective],
+  imports: [DisplayIdPipe, TooltipDirective],
   host: { class: 'block' },
   template: `
     <section aria-labelledby="sy-your-actions-heading" data-testid="your-actions">
@@ -80,9 +82,9 @@ const KIND_LABELS: Record<string, string> = {
                     type="button"
                     class="font-mono-ide text-[#7aa2d6] hover:text-[#a8c6ee] underline underline-offset-2 cursor-pointer"
                     (click)="openTask(ev)"
-                    [attr.aria-label]="'Open task ' + sid"
+                    [attr.aria-label]="'Open task ' + (sid | displayId)"
                   >
-                    {{ sid }}
+                    {{ sid | displayId }}
                   </button>
                 }
                 @if (chatSid(ev); as sid) {
@@ -90,9 +92,9 @@ const KIND_LABELS: Record<string, string> = {
                     type="button"
                     class="font-mono-ide text-[#7aa2d6] hover:text-[#a8c6ee] underline underline-offset-2 cursor-pointer"
                     (click)="openChat(ev)"
-                    [attr.aria-label]="'Open chat ' + sid"
+                    [attr.aria-label]="'Open chat ' + (sid | displayId)"
                   >
-                    {{ sid }}
+                    {{ sid | displayId }}
                   </button>
                 }
                 @if (undoId(ev); as id) {
@@ -157,7 +159,7 @@ export class YourActionsComponent {
   machine(ev: FleetEvent): string {
     if (!ev.worker_id || this.workerId()) return '';
     const w = this.fleet.workersById()[ev.worker_id];
-    return w?.name || w?.sid || '';
+    return w?.name || displayId(w?.sid) || '';
   }
 
   taskSid(ev: FleetEvent): string {

@@ -17,6 +17,7 @@ import { phoneSignal } from '../media';
 import { TakeControlService } from '../take-control.service';
 import { ObservedTranscriptComponent } from './observed-transcript.component';
 import { PlacementWhyComponent } from './placement-why.component';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 /**
  * An agent session as a Command tab: the GOAL / NOW strip with its controls, and the
@@ -27,7 +28,7 @@ import { PlacementWhyComponent } from './placement-why.component';
   selector: 'sy-session-tab',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, KeepToggleComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective],
+  imports: [DisplayIdPipe, NgTemplateOutlet, ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, KeepToggleComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective],
   host: { class: 'flex flex-col min-h-0 h-full' },
   template: `
     @let it = item();
@@ -36,7 +37,7 @@ import { PlacementWhyComponent } from './placement-why.component';
       <sy-control-label [label]="it.control" />
       <span class="min-w-0 max-w-[40%] truncate"><span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1">GOAL</span>{{ it.goal }}</span>
       <span class="min-w-0 flex-1 truncate" aria-live="polite" [syTooltip]="it.nowTitle"><span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1">NOW</span>{{ it.now }}</span>
-      <span class="hidden xl:inline font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ it.sid }} · {{ it.machine }}</span>
+      <span class="hidden xl:inline font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ it.sid | displayId }} · {{ it.machine }}</span>
       @if (it.observed) {
         <span class="fs-11.5 text-[var(--sy-text-muted)]" data-testid="session-observed">observed: started {{ it.observedClient ? 'in ' + it.observedClient : 'outside Syre' }}</span>
       }

@@ -18,11 +18,13 @@ import { MachineResourcesComponent } from './machine-resources.component';
 import { diskText, formatMB, osText } from '../shared/machines/machine-specs';
 import { LabelChipsComponent } from '../shared/machines/label-chips.component';
 import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-editor.component';
+import { DisplayIdPipe } from '../shared/display-id.pipe';
+import { displayId } from '../core/models/ticket-label';
 
 @Component({
   selector: 'app-machine-detail-modal',
   standalone: true,
-  imports: [IconComponent, ModalDialogComponent, TooltipDirective, TerminalButtonComponent, HoldsRequestsComponent, YourActionsComponent, MachineCredentialComponent, MachineResourcesComponent, LabelChipsComponent, MachinePolicyEditorComponent],
+  imports: [DisplayIdPipe, IconComponent, ModalDialogComponent, TooltipDirective, TerminalButtonComponent, HoldsRequestsComponent, YourActionsComponent, MachineCredentialComponent, MachineResourcesComponent, LabelChipsComponent, MachinePolicyEditorComponent],
   template: `
     <app-modal-dialog labelledBy="machine-detail-title" panelClass="w-full max-w-[580px] rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 space-y-5 max-h-[88vh] overflow-y-auto" (close)="close.emit()">
       <!-- Header -->
@@ -110,7 +112,7 @@ import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-
       <div class="flex items-center justify-between gap-2 rounded-lg bg-[#141518] px-3 py-2.5 fs-11">
         <div class="min-w-0">
           <span class="text-[#86888f] mr-2">Worker ID</span>
-          <span class="font-mono-ide text-[#c8cad0] break-all" [syTooltip]="worker().id">{{ worker().sid || worker().id }}</span>
+          <span class="font-mono-ide text-[#c8cad0] break-all" [syTooltip]="worker().id">{{ (worker().sid | displayId) || worker().id }}</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           @if (worker().sid) {
@@ -886,7 +888,7 @@ export class MachineDetailModalComponent {
 
   async copyWorkerId(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(this.worker().sid || this.worker().id);
+      await navigator.clipboard.writeText(displayId(this.worker().sid) || this.worker().id); // as shown; lookups take any case
       this.copiedId.set(true);
       setTimeout(() => this.copiedId.set(false), 1600);
     } catch {

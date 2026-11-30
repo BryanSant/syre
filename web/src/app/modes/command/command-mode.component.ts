@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, afterNextRender, computed, effect, inject, signal, untracked, viewChild, Injector } from '@angular/core';
+import { routeSid } from '../../core/routing/sid-links';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
@@ -19,6 +20,7 @@ import { FleetStripComponent } from './fleet-strip.component';
 import { LiveWorkComponent } from './live-work.component';
 import { NeedsYouRailComponent } from './needs-you-rail.component';
 import { SessionTabComponent } from './session-tab.component';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 export const COMMANDER = 'commander';
 
@@ -32,7 +34,7 @@ export const COMMANDER = 'commander';
   selector: 'sy-command-mode',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [DisplayIdPipe, 
     ChatViewComponent,
     LiveWorkComponent,
     NeedsYouRailComponent,
@@ -133,11 +135,11 @@ export const COMMANDER = 'commander';
             </div>
           } @else if (loadingSid()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-loading-sid">
-              <span>Loading session {{ loadingSid() }}…</span>
+              <span>Loading session {{ loadingSid() | displayId }}…</span>
             </div>
           } @else if (missingSid()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-not-found">
-              <span>No session {{ missingSid() }} here (it may have been removed).</span>
+              <span>No session {{ missingSid() | displayId }} here (it may have been removed).</span>
               <button type="button" class="sy-btn sy-btn-soft" (click)="select(commander)">Back to the commander</button>
             </div>
           }
@@ -211,7 +213,7 @@ export class CommandModeComponent {
   private readonly injector = inject(Injector);
   private readonly chatView = viewChild(ChatViewComponent);
 
-  readonly sid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('sid') ?? '')), { initialValue: '' });
+  readonly sid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => routeSid(p.get('sid') ?? ''))), { initialValue: '' });
   /** The welcome stays up after "Add this machine" until the user starts chatting. */
   private readonly welcomeDismissed = signal(false);
   private readonly sawFirstRun = signal(false);

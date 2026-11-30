@@ -55,6 +55,7 @@ func (s *SQLiteStore) ResolveID(ctx context.Context, kind ids.Kind, ref string) 
 	if ref == "" {
 		return "", store.ErrNotFound
 	}
+	ref = ids.Normalize(ref) // T-81WCJ names t-81wcj
 	col := "id"
 	if k, _, ok := ids.Parse(ref); ok {
 		if k != kind {

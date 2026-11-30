@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,6 +33,10 @@ func TestDevicesLifecycle(t *testing.T) {
 	}
 	if id, err := st.ResolveID(ctx, ids.Device, d.SID); err != nil || id != d.ID {
 		t.Fatalf("ResolveID(sid) = %q, %v", id, err)
+	}
+	// The UI shows IDs uppercase: a pasted one resolves too (SYR-B98N4).
+	if id, err := st.ResolveID(ctx, ids.Device, strings.ToUpper(d.SID)); err != nil || id != d.ID {
+		t.Fatalf("ResolveID(SID) = %q, %v", id, err)
 	}
 	got, err := st.GetDeviceBySecretHash(ctx, "hash-1")
 	if err != nil || got.ID != d.ID || !got.LastUsedAt.Equal(t0) || got.RevokedAt != nil {

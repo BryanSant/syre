@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RotationResponse } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
+import { DisplayIdPipe } from '../shared/display-id.pipe';
 
 /**
  * Settings → Security: "Rotate machine credentials" (SYR-W1YRP). Machines that joined by
@@ -9,6 +10,7 @@ import { ApiClientService } from '../core/services/api-client.service';
  */
 @Component({
   selector: 'app-machine-credentials-security',
+  imports: [DisplayIdPipe],
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -59,7 +61,7 @@ import { ApiClientService } from '../core/services/api-client.service';
             <ul class="space-y-1">
               @for (m of r.results; track m.worker_id) {
                 <li class="flex items-center justify-between gap-2 rounded bg-[#141518] px-2.5 py-1.5">
-                  <span class="text-[#e4e4e7] truncate">{{ m.name }} <span class="font-mono-ide text-[#86888f]">{{ m.worker_sid }}</span></span>
+                  <span class="text-[#e4e4e7] truncate">{{ m.name }} <span class="font-mono-ide text-[#86888f]">{{ m.worker_sid | displayId }}</span></span>
                   <span [class.text-[#f09595]]="m.action === 'failed'" [class.text-[#d9a043]]="m.action !== 'failed'">
                     {{ m.action === 'failed' ? 'failed: ' + m.error : 'needs a new join code' }}
                   </span>

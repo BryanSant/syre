@@ -75,7 +75,7 @@ describe('ManualJoinComponent', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await vi.waitFor(() => expect(fixture.componentInstance.joined()?.name).toBe('laptop'));
     fixture.detectChanges();
-    expect(el.querySelector('[data-testid="joined-machine"]')?.textContent).toContain('m-abcde');
+    expect(el.querySelector('[data-testid="joined-machine"]')?.textContent).toContain('M-ABCDE');
     expect(el.querySelector('[data-testid="joined-state"]')?.textContent).toContain('connecting');
   });
 });

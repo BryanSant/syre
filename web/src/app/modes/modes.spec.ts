@@ -243,8 +243,8 @@ describe('needs-you queue', () => {
     expect(overrideTitle(override('a'), 'mac')).toBe('Allow 1 extra session on mac for 30m');
     expect(overrideTitle(override('a', { extra_slots: 2, duration_seconds: 3600 }), 'mac')).toBe('Allow 2 extra sessions on mac for 1h');
     const hold = { id: 'h1', sid: 'h-1', scope_kind: 'machine', summary: 'The user stopped everything on mac', cause: { actor: 'user', confidence: 'certain' }, created_at: '' };
-    expect(overrideTitle(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Lift hold h-1 on mac for 30m');
-    expect(overrideScope(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Hold h-1 on mac: The user stopped everything on mac');
+    expect(overrideTitle(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Lift hold H-1 on mac for 30m');
+    expect(overrideScope(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Hold H-1 on mac: The user stopped everything on mac');
     expect(overrideScope(override('a'), 'mac')).toBe('mac: 1 more session at once than its slot limit');
     expect(overrideScope(override('c', { scope_kind: 'machine' }), 'mac')).toBe('Every machine and resource hold on mac');
   });

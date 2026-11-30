@@ -100,7 +100,7 @@ test('Work board: a ticket blocked by another stays dimmed until that blocker is
   await expect.poll(() => columnOf(cardB)).toBe('queued');
   await expect(cardB).toHaveAttribute('data-blocked', 'true');
   await expect(cardB).toHaveClass(/sy-work-card-blocked/);
-  await expect(cardB.getByTestId('blocker-chip')).toHaveText(`blocked by ${sidA}`);
+  await expect(cardB.getByTestId('blocker-chip')).toHaveText(`blocked by ${sidA.toUpperCase()}`);
 
   await cardA.click();
   const panel = page.locator('aside[aria-label="Review"]').getByTestId('ticket-panel');
@@ -127,19 +127,19 @@ test('a ticket shows its external tracker ID, live, and either ID finds it (SYR-
   });
   const ticket = 'ticket' in created ? created.ticket : created;
   const card = page.locator(`[data-card="${ticket.sid}"]`);
-  await expect(card.getByTestId('card-label')).toHaveText(ticket.sid);
+  await expect(card.getByTestId('card-label')).toHaveText(ticket.sid.toUpperCase());
 
   // The tracker links it: the open board shows the tracker's ID without a reload.
   await api(page, 'POST', `/api/tickets/${ticket.id}/refs`, { tracker: 'ka', external_id: 'SYR-E2E01', url: 'https://example.com/SYR-E2E01' });
   await expect(card.getByTestId('card-label')).toHaveText('SYR-E2E01');
-  await expect(card.getByTestId('card-label')).toHaveAttribute('title', `Syre ${ticket.sid} · ka`);
+  await expect(card.getByTestId('card-label')).toHaveAttribute('title', `Syre ${ticket.sid.toUpperCase()} · ka`);
 
   // /work/<external ID> opens it, and the panel names it by the tracker's ID.
   await page.goto(`${env.baseURL}/work/SYR-E2E01`);
   const panel = page.getByRole('complementary', { name: 'Review' }).getByTestId('ticket-panel');
   await expect(panel).toHaveAttribute('data-ticket', ticket.sid);
   await expect(panel.getByTestId('ticket-label')).toHaveText('SYR-E2E01');
-  await expect(panel.getByTestId('ticket-internal-id')).toContainText(ticket.sid);
+  await expect(panel.getByTestId('ticket-internal-id')).toContainText(ticket.sid.toUpperCase());
 
   // Renamed in the tracker: the new ID replaces the old one.
   await api(page, 'DELETE', `/api/tickets/${ticket.id}/refs?tracker=ka&external_id=SYR-E2E01`);

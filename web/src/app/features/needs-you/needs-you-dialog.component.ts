@@ -15,6 +15,8 @@ import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { QuestionCardComponent } from '../questions/question-card.component';
 import { SideConversationComponent } from '../questions/side-conversation.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
+import { displayId } from '../../core/models/ticket-label';
 
 /**
  * The one Needs-you dialog every page opens: a carousel over the whole queue that starts on
@@ -29,7 +31,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
   selector: 'sy-needs-you-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ModalDialogComponent, IconComponent, QuestionCardComponent, SideConversationComponent, ReviewPanelComponent, TooltipDirective],
+  imports: [DisplayIdPipe, ModalDialogComponent, IconComponent, QuestionCardComponent, SideConversationComponent, ReviewPanelComponent, TooltipDirective],
   template: `
     <app-modal-dialog
       labelledBy="sy-needs-you-heading"
@@ -129,7 +131,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                           <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">
                             <app-icon name="hand" [size]="12" />
                             Action requested
-                            <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">{{ e.sid }}</span>
+                            <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">{{ e.sid | displayId }}</span>
                           </div>
                           <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ r.description }}</h3>
                           <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" data-testid="request-impact">{{ requestImpactLine(r) }}</p>
@@ -151,7 +153,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                     @case ('policy') {
                       @let p = e.policy!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-policy" [attr.data-policy]="e.sid">
-                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The commander wants to change policy · {{ e.sid }}</div>
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The commander wants to change policy · {{ e.sid | displayId }}</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ p.summary || e.title }}</h3>
                         @if (p.reason) {
                           <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="policy-reason">{{ p.reason }}</p>
@@ -173,7 +175,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                     @case ('override') {
                       @let o = e.override!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-override" [attr.data-override]="e.sid">
-                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The commander asks for an override · {{ e.sid }}</div>
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The commander asks for an override · {{ e.sid | displayId }}</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
                         <dl class="sy-ny-facts m-0 fs-12.5">
                           <dt>Scope</dt>
@@ -520,7 +522,7 @@ export class NeedsYouDialogComponent {
     const machine = o.worker_id ? this.fleet.workersById()[o.worker_id]?.name : undefined;
     const hold = this.control.holds().find((h) => h.id === o.hold_id);
     const session = e.sessionId ? this.work.byId()[e.sessionId] : undefined;
-    return overrideScope(o, machine, hold, session ? `${session.sid} (${session.title})` : undefined);
+    return overrideScope(o, machine, hold, session ? `${displayId(session.sid)} (${session.title})` : undefined);
   }
 
   noteFor(key: string): string {

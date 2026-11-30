@@ -11,6 +11,8 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { IconComponent } from '../../shared/icon.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { shortWhen } from './pause-everything.component';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
+import { displayId } from '../../core/models/ticket-label';
 
 /**
  * Active holds and open agent requests, fleet-wide or for one machine. Holds block
@@ -21,7 +23,7 @@ import { shortWhen } from './pause-everything.component';
   selector: 'sy-holds-requests',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TooltipDirective],
+  imports: [DisplayIdPipe, IconComponent, TooltipDirective],
   host: { class: 'block space-y-3' },
   template: `
     <section aria-labelledby="sy-holds-heading" data-testid="holds-list">
@@ -49,7 +51,7 @@ import { shortWhen } from './pause-everything.component';
                 <div class="text-[var(--sy-text)] break-words">{{ h.summary || scopeText(h) }}</div>
                 <div class="fs-10.5 text-[var(--sy-text-muted)] mt-0.5">
                   {{ scopeText(h) }} · {{ actor(h) }} ·
-                  <span class="font-mono-ide">{{ h.sid }}</span> · {{ when(h.created_at) }}
+                  <span class="font-mono-ide">{{ h.sid | displayId }}</span> · {{ when(h.created_at) }}
                 </div>
               </div>
               <button
@@ -94,7 +96,7 @@ import { shortWhen } from './pause-everything.component';
               @if (resource(r); as res) {
                 · {{ res }}
               }
-              · <span class="font-mono-ide">{{ r.sid }}</span> · {{ when(r.created_at) }}
+              · <span class="font-mono-ide">{{ r.sid | displayId }}</span> · {{ when(r.created_at) }}
             </div>
             <div class="flex justify-end gap-1.5 mt-1.5">
               <button
@@ -145,7 +147,7 @@ export class HoldsRequestsComponent {
   machineName(id: string | undefined): string {
     if (!id) return 'fleet';
     const w = this.fleet.workersById()[id];
-    return w?.name || w?.sid || id;
+    return w?.name || displayId(w?.sid) || id;
   }
 
   scopeText(h: Hold): string {
@@ -157,7 +159,7 @@ export class HoldsRequestsComponent {
         return `machine ${host}`;
       default: {
         const t = h.task_id ? this.fleet.tasksById()[h.task_id] : undefined;
-        return `session ${t?.sid || h.task_id || h.chat_id || ''} on ${host}`.trim();
+        return `session ${displayId(t?.sid) || h.task_id || h.chat_id || ''} on ${host}`.trim();
       }
     }
   }

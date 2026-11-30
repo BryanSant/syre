@@ -293,7 +293,7 @@ test.describe('Work context (desktop)', () => {
     await expect(d).toBeVisible();
     await expect(d.getByTestId('dispatch-kind-chat')).toHaveAttribute('aria-pressed', 'true');
     await expect(d.getByTestId('wc-summary-project')).toHaveText(fx.project.name);
-    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${fx.feature.sid} ${fx.feature.title}`);
+    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${fx.feature.sid.toUpperCase()} ${fx.feature.title}`);
     await expect(d.getByTestId('wc-summary-repo')).toHaveText(fx.repo.name);
     await expect(d.getByTestId('wc-project-row')).toHaveCount(0);
     await expect(d.getByTestId('wc-work-row')).toHaveCount(0);
@@ -329,7 +329,7 @@ test.describe('Work context (desktop)', () => {
 
     const d = dialog(page);
     await expect(d.getByTestId('wc-summary-project')).toHaveText(fx.project.name);
-    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${fx.bug.sid} ${fx.bug.title}`);
+    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${fx.bug.sid.toUpperCase()} ${fx.bug.title}`);
     // The palette passes the ticket; its single repo binding answers the repo step.
     await expect(d.getByTestId('wc-summary-repo')).toHaveText(fx.repo.name);
     await expect(d.getByTestId('wc-work-row')).toHaveCount(0);
@@ -595,7 +595,7 @@ test.describe('Work context (phone)', () => {
     const d = dialog(page);
     await expect(d).toBeVisible();
     await expect(d.getByTestId('wc-summary-project')).toHaveText(project.name);
-    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${t.sid} ${t.title}`);
+    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${t.sid.toUpperCase()} ${t.title}`);
     await expect(d.getByTestId('wc-project-row')).toHaveCount(0);
     await expect(d.getByTestId('wc-work-row')).toHaveCount(0);
     await expect(d.getByTestId('wc-branch')).toHaveValue(`bug/${t.sid.toLowerCase()}-${slug(t.title)}`);

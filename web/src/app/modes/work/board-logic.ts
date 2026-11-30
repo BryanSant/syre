@@ -1,3 +1,4 @@
+import { displayId } from '../../core/models/ticket-label';
 import { Project, RunDigest, Task, Ticket, TicketDigestLine, TicketEdge, TicketRollup, TicketStatus, Worker } from '../../core/models/syre.models';
 import { WorkColumn, WorkItem } from '../../core/state/work-logic';
 import { ticketInternalNote, ticketLabel } from '../../core/models/ticket-label';
@@ -308,7 +309,7 @@ export function buildTicketBoard(inp: BoardInputs): TicketBoard {
       card: {
         id: it.id,
         sid: it.sid,
-        label: it.sid,
+        label: displayId(it.sid),
         kind: it.kind,
         title: it.title,
         column: it.column,

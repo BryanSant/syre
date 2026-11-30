@@ -4,6 +4,7 @@ import { JoinCode, JoinCodeStatus } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
 import { FleetStore } from '../core/state/fleet.store';
 import { IconComponent } from '../shared/icon.component';
+import { DisplayIdPipe } from '../shared/display-id.pipe';
 
 /** How often the Manual tab checks whether its code was used. */
 const POLL_MS = 2000;
@@ -33,7 +34,7 @@ export function expiresIn(expiresAt: string, now: number): string {
   selector: 'app-manual-join',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, IconComponent],
+  imports: [DisplayIdPipe, FormsModule, IconComponent],
   template: `
     <div class="space-y-3 fs-12" data-testid="manual-join">
       <p class="fs-11.5 text-[#8e9098] leading-relaxed">
@@ -92,7 +93,7 @@ export function expiresIn(expiresAt: string, now: number): string {
             <div class="flex items-center gap-2 min-w-0">
               <app-icon name="server" [size]="14" class="text-[#8a8c94]" />
               <span class="fs-12.5 font-medium text-[#e4e4e7] truncate">{{ m.name }}</span>
-              <span class="font-mono-ide fs-11 text-[#86888f]">{{ m.sid }}</span>
+              <span class="font-mono-ide fs-11 text-[#86888f]">{{ m.sid | displayId }}</span>
             </div>
             @if (m.online) {
               <span class="inline-flex items-center gap-1.5 fs-11 text-[#8fd49d]" data-testid="joined-state">

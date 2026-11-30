@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { routeSid } from '../../core/routing/sid-links';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
@@ -16,6 +17,7 @@ import { ControlLabelComponent } from '../control-label.component';
 import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.component';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { ModeUiStore } from '../mode-ui.store';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 /**
  * A session on a phone: what it is doing and why, its question with the options to tap,
@@ -25,7 +27,7 @@ import { ModeUiStore } from '../mode-ui.store';
   selector: 'sy-mobile-session',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, IconComponent, ControlLabelComponent, ModalDialogComponent, NeedsYouItemComponent],
+  imports: [DisplayIdPipe, RouterLink, IconComponent, ControlLabelComponent, ModalDialogComponent, NeedsYouItemComponent],
   host: { class: 'flex flex-col h-full min-h-0 overflow-y-auto' },
   template: `
     <div class="px-4 pt-4 pb-1">
@@ -39,7 +41,7 @@ import { ModeUiStore } from '../mode-ui.store';
         <sy-control-label [label]="it.control" />
         <h1 class="m-0 fs-15 font-semibold truncate">{{ it.sessionKind === 'terminal' ? 'terminal' : it.agent }} · {{ it.title }}</h1>
       </div>
-      <div class="px-4 pt-1 fs-12.5 text-[var(--sy-text-secondary)]">{{ it.sid }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'commander' ? ' by the commander' : '' }}</div>
+      <div class="px-4 pt-1 fs-12.5 text-[var(--sy-text-secondary)]">{{ it.sid | displayId }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'commander' ? ' by the commander' : '' }}</div>
 
       @if (entry(); as e) {
         <div class="mx-4 mt-4" data-testid="mobile-session-needs-you"><sy-needs-you-item [entry]="e" /></div>
@@ -116,9 +118,9 @@ import { ModeUiStore } from '../mode-ui.store';
         </app-modal-dialog>
       }
     } @else if (!ui.workLoaded()) {
-      <p class="px-4 pt-4 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-session-loading">Loading session {{ sid() }}…</p>
+      <p class="px-4 pt-4 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-session-loading">Loading session {{ sid() | displayId }}…</p>
     } @else {
-      <p class="px-4 pt-4 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-session-not-found">No session {{ sid() }} here (it may have been removed).</p>
+      <p class="px-4 pt-4 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="mobile-session-not-found">No session {{ sid() | displayId }} here (it may have been removed).</p>
     }
   `,
 })
@@ -129,7 +131,7 @@ export class MobileSessionComponent {
   private readonly agentChat = inject(AgentChatStore);
   readonly reasons = VETO_REASONS;
 
-  readonly sid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('sid') ?? '')), { initialValue: '' });
+  readonly sid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => routeSid(p.get('sid') ?? ''))), { initialValue: '' });
   readonly item = computed(() => this.work.bySid(this.sid()) ?? null);
   private readonly needsYou = inject(NeedsYouStore);
   readonly entry = computed(() => {

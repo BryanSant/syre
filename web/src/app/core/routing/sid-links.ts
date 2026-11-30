@@ -32,9 +32,12 @@ export interface ParsedSid {
   suffix: string;
 }
 
-/** Splits a user-facing short ID (e.g. `t-7qk3m`, `m-k4n8p`) into its kind prefix and suffix. */
+/**
+ * Splits a user-facing short ID (e.g. `t-7qk3m`, `m-k4n8p`) into its kind prefix and suffix.
+ * Any case: the UI shows IDs uppercase (T-7QK3M), so a pasted one is the same ID.
+ */
 export function parseSid(value: string): ParsedSid | null {
-  const m = SID_RE.exec(value);
+  const m = SID_RE.exec(value.toLowerCase());
   if (!m) return null;
   const prefix = m[1];
   if (!SID_PREFIX_SET.has(prefix)) return null;
@@ -48,6 +51,7 @@ export function parseSid(value: string): ParsedSid | null {
 export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}): string | null {
   const parsed = parseSid(sid);
   if (!parsed) return null;
+  sid = sid.toLowerCase(); // routes and links are lowercase
   const phone = options.phone === true;
   switch (parsed.prefix) {
     case 't':
@@ -71,6 +75,14 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
     case 'pc':
       return phone ? '/inbox' : '/command';
   }
+}
+
+/**
+ * A route's sid in the form records carry: lowercase when it is a short ID in any case
+ * (/command/T-7QK3M opens t-7qk3m), else unchanged.
+ */
+export function routeSid(value: string): string {
+  return parseSid(value) ? value.toLowerCase() : value;
 }
 
 /** Builds a shareable mode-agnostic short link (`<origin>/<sid>`). */

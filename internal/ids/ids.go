@@ -129,6 +129,18 @@ func Parse(id string) (Kind, string, bool) {
 	return "", "", false
 }
 
+// Normalize returns ref in the stored form when it is a user-facing ID in any case:
+// the UI shows IDs uppercase (T-81WCJ), so a pasted one names the same record as
+// t-81wcj. Anything else (a UUID, an external ref) is returned unchanged.
+func Normalize(ref string) string {
+	if low := strings.ToLower(ref); low != ref {
+		if _, _, ok := Parse(low); ok {
+			return low
+		}
+	}
+	return ref
+}
+
 // Valid reports whether id is a well-formed ID of kind k.
 func Valid(k Kind, id string) bool {
 	got, _, ok := Parse(id)

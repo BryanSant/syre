@@ -8,6 +8,7 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { AuditStore } from '../core/state/audit.store';
 import { FleetStore, basenamePath } from '../core/state/fleet.store';
 import { SessionNavService } from '../core/services/session-nav.service';
+import { displayId } from '../core/models/ticket-label';
 
 /** Page size for GET /api/audit. */
 export const AUDIT_PAGE_SIZE = 50;
@@ -363,7 +364,7 @@ export class AuditLogComponent implements OnInit {
   hostName(ev: AuditEvent): string {
     const workerId = ev.worker_id ?? '';
     const w = this.fleet.workersById()[workerId];
-    return w?.name || `machine ${w?.sid || ev.worker_sid || workerId}`;
+    return w?.name || `machine ${displayId(w?.sid || ev.worker_sid) || workerId}`;
   }
 
   taskLabel(ev: AuditEvent): string {
@@ -371,7 +372,7 @@ export class AuditLogComponent implements OnInit {
     const t = this.fleet.tasksById()[taskId];
     const sid = t?.sid || ev.task_sid || taskId;
     const name = t ? basenamePath(t.workdir) || t.agent : '';
-    return name ? `${name} · ${sid}` : sid;
+    return name ? `${name} · ${displayId(sid)}` : displayId(sid);
   }
 
   actionLabel(action: string): string {

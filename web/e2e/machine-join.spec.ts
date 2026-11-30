@@ -70,7 +70,8 @@ test.describe('Manual machine join', () => {
     await expect(joined).toContainText(name, { timeout: 15_000 });
     await expect(modal.getByTestId('joined-state')).toHaveText(/Online/, { timeout: 15_000 });
     await shot(page, 'add-machine-manual-joined.png');
-    const sid = (await joined.locator('.font-mono-ide').textContent())!.trim();
+    // Shown uppercase (SYR-B98N4); test ids and routes use the lowercase ID.
+    const sid = (await joined.locator('.font-mono-ide').textContent())!.trim().toLowerCase();
     await page.keyboard.press('Escape');
     await expect(modal).toBeHidden();
 

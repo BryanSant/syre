@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, UrlSegment } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPhoneWidth } from '../../app.routes';
-import { parseSid, resolveSidRoute, SID_PREFIXES, sidMatcher, sidUrl } from './sid-links';
+import { parseSid, resolveSidRoute, SID_PREFIXES, sidMatcher, sidUrl, routeSid } from './sid-links';
 
 @Component({ standalone: true, template: '' })
 class DummyComponent {}
@@ -35,11 +35,19 @@ describe('sid-links', () => {
         'x-7qk3m',
         'foo-7qk3m',
         't-7qk_3m',
-        'T-7qk3m',
         't-7qk3m/extra',
       ]) {
         expect(parseSid(bad), bad).toBeNull();
       }
+    });
+  });
+
+  describe('any case (SYR-B98N4)', () => {
+    it('reads an uppercase ID as the same ID and routes it lowercase', () => {
+      expect(parseSid('T-7QK3M')).toEqual({ prefix: 't', suffix: '7qk3m' });
+      expect(resolveSidRoute('T-7QK3M', { phone: false })).toBe('/command/t-7qk3m');
+      expect(routeSid('C-YVP2F')).toBe('c-yvp2f');
+      expect(routeSid('SYR-3N286')).toBe('SYR-3N286');
     });
   });
 

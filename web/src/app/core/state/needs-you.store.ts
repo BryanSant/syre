@@ -9,6 +9,7 @@ import { QuestionsStore } from './questions.store';
 import { formatSince, isSnoozed } from './questions-logic';
 import { WorkItem } from './work-logic';
 import { WorkStore } from './work.store';
+import { displayId } from '../../core/models/ticket-label';
 
 /** How long an answered item's receipt shows before the dialog moves on. */
 export const ADVANCE_DELAY_MS = 1200;
@@ -70,7 +71,7 @@ export function overrideTitle(o: OverrideRequest, machine?: string, hold?: Hold)
       return `Allow ${n} extra session${n === 1 ? '' : 's'} on ${where} for ${dur}`;
     }
     case 'hold':
-      return hold ? `Lift hold ${hold.sid} on ${where} for ${dur}` : `Lift a hold on ${where} for ${dur}`;
+      return hold ? `Lift hold ${displayId(hold.sid)} on ${where} for ${dur}` : `Lift a hold on ${where} for ${dur}`;
     case 'session':
       return `Lift the holds on a session on ${where} for ${dur}`;
     case 'machine':
@@ -88,7 +89,7 @@ export function overrideScope(o: OverrideRequest, machine?: string, hold?: Hold,
       return `${where}: ${n} more session${n === 1 ? '' : 's'} at once than its slot limit`;
     }
     case 'hold':
-      return hold ? `Hold ${hold.sid} on ${where}: ${hold.summary}` : `A hold on ${where}`;
+      return hold ? `Hold ${displayId(hold.sid)} on ${where}: ${hold.summary}` : `A hold on ${where}`;
     case 'session':
       return `The holds on ${session || 'one session'} (${where})`;
     case 'machine':

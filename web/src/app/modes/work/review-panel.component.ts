@@ -15,6 +15,8 @@ import { IconComponent } from '../../shared/icon.component';
 import { ControlLabelComponent } from '../control-label.component';
 import { WallStore } from '../wall/wall.store';
 import { receiptsFor } from './review-logic';
+import { DisplayIdPipe } from '../../shared/display-id.pipe';
+import { displayId } from '../../core/models/ticket-label';
 
 /**
  * Work's side panel for the selected card: summary, receipts against acceptance, and the
@@ -24,13 +26,13 @@ import { receiptsFor } from './review-logic';
   selector: 'sy-review-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, ControlLabelComponent, SessionControlsComponent, KeepToggleComponent],
+  imports: [DisplayIdPipe, IconComponent, ControlLabelComponent, SessionControlsComponent, KeepToggleComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     @if (item(); as it) {
       <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3" data-testid="review-panel" [attr.data-item]="it.sid">
         <div class="flex items-center gap-2">
-          <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ it.sid }}</span>
+          <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ it.sid | displayId }}</span>
           <sy-control-label [label]="it.control" />
           <span class="flex-1"></span>
           @if (it.sid) {
@@ -369,7 +371,7 @@ export class ReviewPanelComponent {
         else if (res.delivered === 'follow_up') {
           await this.fleet.refresh();
           const sid = res.follow_up_task_sid || this.fleet.tasksById()[res.follow_up_task_id ?? '']?.sid;
-          sent = `Started ${sid ?? 'a follow-up session'} with your changes.`;
+          sent = `Started ${sid ? displayId(sid) : 'a follow-up session'} with your changes.`;
         }
         this.message.set([sent, deliveryOutcomeLine(res.review)].filter(Boolean).join(' '));
       } else if (it.live && it.task) {
