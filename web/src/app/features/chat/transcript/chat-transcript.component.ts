@@ -285,7 +285,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                   </div>
                 }
                 @case ('tool') {
-                  <sy-tool-call-card [call]="it.call" />
+                  <sy-tool-call-card [call]="it.call" [children]="it.children ?? []" />
                 }
                 @case ('plan') {
                   <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-3.5 py-3" data-testid="plan">

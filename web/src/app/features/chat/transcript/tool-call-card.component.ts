@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { AgentToolCall } from '../../../core/models/agent-chat.models';
 import { stripTerminal } from '../../../core/state/agent-text';
+import type { ToolItem } from '../../../core/state/chat-transcript';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
 import { PathRootsStore } from '../../../core/state/path-roots.store';
@@ -32,6 +33,7 @@ export function toolIcon(kind: string | undefined, name = ''): string {
   if (/read|view|cat/.test(n)) return 'file';
   if (/grep|glob|search|find/.test(n)) return 'search';
   if (/fetch|web|http/.test(n)) return 'globe';
+  if (/^(task|agent|spawn_agent|invoke_subagent|collabagenttoolcall|subagentactivity)$/.test(n)) return 'brain';
   return 'wrench';
 }
 
@@ -81,7 +83,12 @@ let nextId = 0;
   template: `
     <ng-template #spans let-list>@for (s of list; track $index) {<span [class]="s.cls">{{ s.text }}</span>}</ng-template>
 
-    <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] fs-12" [attr.data-tool-status]="call().status" [attr.data-tool-shape]="view().shape">
+    <div
+      class="rounded-[var(--sy-radius-lg)] fs-12"
+      [class]="nested() ? 'bg-black/25 border border-[var(--sy-hairline)]' : 'bg-[var(--sy-surface-1)]'"
+      [attr.data-tool-status]="call().status"
+      [attr.data-tool-shape]="view().shape"
+    >
       <button
         type="button"
         class="sy-hit flex w-full items-center gap-2.5 rounded-[var(--sy-radius-lg)] px-3 py-2 text-left cursor-pointer hover:bg-[var(--sy-raised)] transition-colors sy-focusable"
@@ -250,11 +257,17 @@ let nextId = 0;
                         <div class="max-h-56 overflow-auto rounded-[var(--sy-radius-md)] border-l-2 border-[var(--sy-hairline)] pl-3 text-[var(--sy-text-secondary)]"><app-markdown-view [content]="v.prompt" /></div>
                       </div>
                     }
+                    @if (children().length) {
+                      <ng-container *ngTemplateOutlet="nestedSteps" />
+                    }
                     @if (v.output) {
                       <div>
                         <div class="mb-1 fs-10.5 uppercase tracking-wide text-[var(--sy-text-muted)]">Result</div>
                         <div class="max-h-96 overflow-auto"><app-markdown-view [content]="v.output" /></div>
                       </div>
+                    }
+                    @if (!v.prompt && !v.output && !children().length) {
+                      <div class="fs-11.5 text-[var(--sy-text-muted)]">No details reported.</div>
                     }
                   </div>
                 }
@@ -275,6 +288,9 @@ let nextId = 0;
                 <ng-container *ngTemplateOutlet="rawBody" />
               }
             }
+            @if (v.shape !== 'agent' && children().length) {
+              <ng-container *ngTemplateOutlet="nestedSteps" />
+            }
           } @else {
             <ng-container *ngTemplateOutlet="rawBody" />
           }
@@ -294,6 +310,17 @@ let nextId = 0;
         </div>
       }
     </div>
+
+    <ng-template #nestedSteps>
+      <div data-testid="tool-children">
+        <div class="mb-1 fs-10.5 uppercase tracking-wide text-[var(--sy-text-muted)]">Steps ({{ children().length }})</div>
+        <div class="border-l-2 border-[var(--sy-hairline)] pl-2.5 space-y-1.5">
+          @for (ch of children(); track ch.key) {
+            <sy-tool-call-card [call]="ch.call" [children]="ch.children ?? []" [nested]="true" />
+          }
+        </div>
+      </div>
+    </ng-template>
 
     <ng-template #rawBody>
       @if (call().paths?.length) {
@@ -326,6 +353,10 @@ export class ToolCallCardComponent {
   private readonly rootsStore = inject(PathRootsStore);
   private readonly viewer = inject(FileViewerService);
   readonly call = input.required<AgentToolCall>();
+  /** Sub-agent tool calls nested under this call (parent_tool_call_id === call.id). */
+  readonly children = input<ToolItem[]>([]);
+  /** Rendered inside a parent tool card. */
+  readonly nested = input(false);
   /** The session's repo roots, home and cwd, for showing paths (SYR-AGZBX). */
   readonly roots = computed(() => this.rootsStore.peek(this.host?.source()));
   /** Starts expanded (the dev gallery). */
@@ -373,6 +404,8 @@ export class ToolCallCardComponent {
     }
     const ec = v.shape === 'shell' ? v.exitCode : (this.call().exit_code ?? null);
     if (ec !== null && ec !== 0) return { text: `exit ${ec}`, cls: 'text-[var(--sy-red)]' };
+    const n = this.children().length;
+    if (n > 0) return { text: `${n} ${n === 1 ? 'step' : 'steps'}`, cls: 'text-[var(--sy-text-muted)]' };
     return null;
   });
 

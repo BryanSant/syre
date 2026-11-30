@@ -30,10 +30,11 @@ describe('transcript gallery (SYR-XBS8G)', () => {
     expect(el.querySelector('[data-testid="chat-notice"]')?.textContent).toContain('make test');
   });
 
-  it('formats shell and edit calls from every agent that has them', () => {
+  it('formats shell, edit and agent calls from every agent that has them', () => {
     const by = (shape: string) => [...new Set(TOOL_FIXTURES.filter((f) => toolView(f.call).shape === shape).map((f) => f.agent.split(/[- ]/)[0]))].sort();
     expect(by('shell')).toEqual(['agy', 'claude', 'codex', 'copilot', 'cursor', 'grok']);
     expect(by('edit')).toEqual(['acp', 'agy', 'claude', 'codex', 'copilot', 'grok']);
+    expect(by('agent')).toEqual(['agy', 'claude', 'codex', 'cursor']);
   });
 
   it('a formatted shell card never shows its input JSON', () => {

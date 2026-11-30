@@ -911,6 +911,9 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 			tc.Name = tc.Kind
 		}
 	}
+	if (tc.Kind == "" || tc.Kind == "other") && isACPSubagentTool(tc.Name) {
+		tc.Kind = "think"
+	}
 	if len(u.RawInput) > 0 && string(u.RawInput) != "null" {
 		raw := compactJSON(u.RawInput)
 		tc.Input = TruncateJSON(raw, acpToolTextMax)
@@ -940,6 +943,15 @@ func mergeToolCall(tc *protocol.AgentToolCall, u *acpUpdate) {
 			tc.Paths = append(tc.Paths, l.Path)
 		}
 	}
+}
+
+// isACPSubagentTool reports whether an ACP tool name launches a sub-agent.
+func isACPSubagentTool(name string) bool {
+	switch strings.ToLower(name) {
+	case "task", "agent", "spawn_agent", "invoke_subagent":
+		return true
+	}
+	return false
 }
 
 // acpToolName returns the real tool name carried by an ACP tool_call / tool_call_update:

@@ -802,13 +802,14 @@ func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCal
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
 		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
-		Command    string `json:"command"`
-		Path       string `json:"path"`
-		FilePath   string `json:"file_path"`
-		TargetFile string `json:"target_file"`
-		Pattern    string `json:"pattern"`
-		Glob       string `json:"glob_pattern"`
-		URL        string `json:"url"`
+		Command     string `json:"command"`
+		Path        string `json:"path"`
+		FilePath    string `json:"file_path"`
+		TargetFile  string `json:"target_file"`
+		Pattern     string `json:"pattern"`
+		Glob        string `json:"glob_pattern"`
+		URL         string `json:"url"`
+		Description string `json:"description"`
 	}
 	_ = json.Unmarshal(args, &a)
 	path := cmpOr(a.Path, cmpOr(a.FilePath, a.TargetFile))
@@ -839,6 +840,11 @@ func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCal
 		tc.Kind = "fetch"
 		if a.URL != "" {
 			tc.Title = "Fetch: " + chat.Truncate(a.URL, 200)
+		}
+	case "task", "agent":
+		tc.Kind = "think"
+		if a.Description != "" {
+			tc.Title = "Agent: " + chat.Truncate(a.Description, 200)
 		}
 	}
 	return tc
