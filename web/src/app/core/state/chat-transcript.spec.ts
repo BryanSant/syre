@@ -300,4 +300,18 @@ describe('refolding a moved window (SYR-HXACJ)', () => {
     expect(tools[0].call.exit_code).toBe(0);
     expect(tools[1].call.exit_code).toBe(3);
   });
+
+  it('keeps the original tool name when a later result has an empty or fallback name (SYR-CR4RZ)', () => {
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('tool_call', { tool_call: { id: 't1', name: 'Bash', kind: 'execute', title: 'Run tests', status: 'running', input: '{"command":"go test"}' } }),
+      ev('tool_call', { tool_call: { id: 't1', name: '', status: 'completed', output: 'ok' } }),
+      ev('tool_call', { tool_call: { id: 't2', name: 'Read', kind: 'read', title: 'Read main.go', status: 'running' } }),
+      ev('tool_call', { tool_call: { id: 't2', name: 'tool', status: 'completed', output: 'package main' } }),
+      ev('tool_call', { tool_call: { id: 't3', name: '', status: 'completed', output: 'orphan' } }),
+    ]);
+    const tools = s.items.filter((i) => i.type === 'tool');
+    expect(tools[0].call).toMatchObject({ id: 't1', name: 'Bash', kind: 'execute', title: 'Run tests', status: 'completed', output: 'ok' });
+    expect(tools[1].call).toMatchObject({ id: 't2', name: 'Read', kind: 'read', title: 'Read main.go', status: 'completed', output: 'package main' });
+    expect(transcriptText([tools[2]]).trim()).toBe('[tool] tool');
+  });
 });
