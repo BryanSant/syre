@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -204,6 +205,7 @@ var grokAdapter = &acpAdapter{
 		for _, c := range cwdVariants(cwd) {
 			out = append(out, filepath.Join(root, "sessions", GrokCwdDir(c), id))
 		}
+		out = append(out, grokHostSessionPaths(root, id)...)
 		return append(out, grokProbePaths(root, cwd)...)
 	},
 	probePaths: func(home string, env map[string]string, cwd string) []string {
@@ -216,13 +218,44 @@ var grokAdapter = &acpAdapter{
 }
 
 // grokProbePaths is grok's whole sessions/<cwd> folder (prompt_history.jsonl) for a
-// probe's own scratch cwd.
+// probe's own scratch cwd, and grok 2.0's agent-host/projects/<cwd slug> folder.
 func grokProbePaths(root, cwd string) []string {
 	var out []string
 	for _, c := range cwdVariants(cwd) {
 		if strings.Contains(filepath.Base(c), acpProbePrefix) {
-			out = append(out, filepath.Join(root, "sessions", GrokCwdDir(c)))
+			out = append(out, filepath.Join(root, "sessions", GrokCwdDir(c)),
+				filepath.Join(root, "agent-host", "projects", grokHostSlug(c)))
 		}
+	}
+	return out
+}
+
+// grokHostSlug is grok 2.0's agent-host/projects folder name for a cwd: the path without
+// its leading separator, separators turned to '-' (/private/var/tmp/x: private-var-tmp-x).
+func grokHostSlug(cwd string) string {
+	return strings.ReplaceAll(strings.Trim(filepath.ToSlash(cwd), "/"), "/", "-")
+}
+
+// grokHostSessionPaths lists what a grok 2.0 session (the unified channel's agent host)
+// leaves under agent-host/: its sessions/<id> store, its lease and writer locks, its
+// agent transcript dir, and the same for each sub-agent the transcript names.
+func grokHostSessionPaths(root, id string) []string {
+	host := filepath.Join(root, "agent-host")
+	ids := []string{id}
+	transcripts, _ := filepath.Glob(filepath.Join(host, "projects", "*", "agent-transcripts", id))
+	for _, t := range transcripts {
+		subs, _ := filepath.Glob(filepath.Join(t, "subagents", "*"))
+		for _, s := range subs {
+			if c := strings.TrimSuffix(filepath.Base(s), ".jsonl"); safeSessionID.MatchString(c) && !slices.Contains(ids, c) {
+				ids = append(ids, c)
+			}
+		}
+	}
+	out := append([]string(nil), transcripts...)
+	for _, i := range ids {
+		out = append(out, filepath.Join(host, "sessions", i),
+			filepath.Join(host, "session-leases", i+".lock"),
+			filepath.Join(host, "session-writers", i+".lock"))
 	}
 	return out
 }
