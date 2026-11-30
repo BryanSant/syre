@@ -42,6 +42,9 @@ export interface AgentChatEvent {
   kind: AgentEventKind;
   at: string;
 
+  /** Parent tool call that started this sub-agent's event, when any. */
+  parent_tool_call_id?: string;
+
   status?: ChatStatus | string;
   agent_session_id?: string;
   message_id?: string;

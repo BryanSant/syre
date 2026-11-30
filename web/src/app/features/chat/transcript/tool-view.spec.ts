@@ -365,6 +365,57 @@ describe('toolView: read, search, fetch, agent', () => {
     ).toEqual({ shape: 'agent', description: 'Find callers', agentType: 'Explore', prompt: 'Find **all** callers', output: 'Found 3.' });
   });
 
+  it("every agent's sub-agent call uses the agent card view (SYR-YY6DS)", () => {
+    const cases: { label: string; call: AgentToolCall; desc: string; agentType?: string }[] = [
+      {
+        label: 'Cursor Task',
+        call: { id: 'c1', name: 'Task', kind: 'think', title: 'Agent: Check callers', input: '{"description":"Check callers","prompt":"Find callers","subagent_type":"generalPurpose"}' },
+        desc: 'Check callers',
+        agentType: 'generalPurpose',
+      },
+      {
+        label: 'ACP Task (legacy name=other)',
+        call: { id: 'c2', name: 'other', kind: 'other', title: 'Task: Count files', input: '{"_toolName":"task","description":"Count files","prompt":"Run ls"}' },
+        desc: 'Count files',
+      },
+      {
+        label: 'Codex observed spawn_agent',
+        call: { id: 'c3', name: 'spawn_agent', kind: 'think', title: 'Agent: pong_only', input: '{"task_name":"pong_only","message":"Reply pong"}' },
+        desc: 'pong_only',
+      },
+      {
+        label: 'Codex live collabAgentToolCall',
+        call: { id: 'c4', name: 'collabAgentToolCall', kind: 'think', title: 'Start a sub-agent', input: 'Reply pong' },
+        desc: 'Start a sub-agent',
+      },
+      {
+        label: 'Codex live subAgentActivity',
+        call: { id: 'c5', name: 'subAgentActivity', kind: 'think', title: 'Sub-agent: pong_only' },
+        desc: 'pong_only',
+      },
+      {
+        label: 'agy invoke_subagent',
+        call: { id: 'c6', name: 'invoke_subagent', kind: 'think', title: 'Agent: Code Reviewer', input: '{"Prompt":"Review code","Role":"Code Reviewer","TypeName":"research"}' },
+        desc: 'Code Reviewer',
+        agentType: 'research',
+      },
+      {
+        label: 'Copilot task',
+        call: { id: 'c7', name: 'task', kind: 'think', title: 'Agent: Reply ok', input: '{"description":"Reply ok","prompt":"Say ok","agent_type":"general-purpose"}' },
+        desc: 'Reply ok',
+        agentType: 'general-purpose',
+      },
+    ];
+    for (const c of cases) {
+      const v = toolView(c.call);
+      expect(v.shape, c.label).toBe('agent');
+      if (v.shape === 'agent') {
+        expect(v.description, c.label).toBe(c.desc);
+        if (c.agentType) expect(v.agentType, c.label).toBe(c.agentType);
+      }
+    }
+  });
+
   it('an unknown tool stays generic', () => {
     expect(toolView({ id: 'x', name: 'mcp__ka__ka_get', input: '{"id":"SYR-1"}' }).shape).toBe('generic');
   });
@@ -498,5 +549,46 @@ describe('ToolCallCardComponent', () => {
     el.querySelector<HTMLButtonElement>('[data-testid="tool-show-all"]')!.click();
     f.detectChanges();
     expect(out()).toContain('line 40');
+  });
+
+  it('shows a step count when collapsed and renders nested sub-agent steps inside the Agent card (SYR-YY6DS)', () => {
+    const f = TestBed.createComponent(ToolCallCardComponent);
+    f.componentRef.setInput('call', {
+      id: 'ag1',
+      name: 'Agent',
+      kind: 'think',
+      title: 'Agent: Run tests',
+      status: 'completed',
+      input: '{"description":"Run tests","prompt":"Run go test"}',
+      output: 'All tests passed.',
+    });
+    f.componentRef.setInput('children', [
+      {
+        type: 'tool',
+        key: 'tc:sub1',
+        turnId: 't1',
+        call: { id: 'sub1', name: 'Bash', kind: 'execute', title: 'Run: go test', status: 'completed', input: '{"command":"go test"}', output: 'PASS' },
+        at: '2026-11-29T00:00:01Z',
+      },
+      {
+        type: 'tool',
+        key: 'tc:sub2',
+        turnId: 't1',
+        call: { id: 'sub2', name: 'Read', kind: 'read', title: 'Read: main.go', status: 'completed', input: '{"file_path":"/w/main.go"}' },
+        at: '2026-11-29T00:00:02Z',
+      },
+    ]);
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="tool-badge"]')?.textContent).toBe('2 steps');
+    expect(el.querySelector('[data-testid="tool-children"]')).toBeNull();
+
+    // Expanding the Agent card reveals the nested steps inside it.
+    el.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+    f.detectChanges();
+    const childrenEl = el.querySelector('[data-testid="tool-children"]');
+    expect(childrenEl).toBeTruthy();
+    expect(childrenEl!.textContent).toContain('Steps (2)');
+    expect(childrenEl!.querySelectorAll('sy-tool-call-card')).toHaveLength(2);
   });
 });

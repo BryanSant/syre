@@ -51,6 +51,8 @@ export interface ToolItem {
   key: string;
   turnId: string;
   call: AgentToolCall;
+  /** Sub-agent tool calls nested under this call (parent_tool_call_id === call.id). */
+  children?: ToolItem[];
   at: string;
   seqs?: number[];
 }
@@ -209,6 +211,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
     }
 
     case AGENT_EVENT.messageDelta: {
+      if (ev.parent_tool_call_id) return s;
       const items = closeThoughts(s.items, turnId);
       const idx = findAssistant(items, turnId, ev.message_id);
       if (idx >= 0) {
@@ -222,6 +225,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
     }
 
     case AGENT_EVENT.message: {
+      if (ev.parent_tool_call_id) return s;
       const items = closeThoughts(s.items, turnId);
       const idx = findAssistant(items, turnId, ev.message_id, true);
       if (idx >= 0) {
@@ -235,6 +239,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
     }
 
     case AGENT_EVENT.thoughtDelta: {
+      if (ev.parent_tool_call_id) return s;
       const items = [...s.items];
       const last = items[items.length - 1];
       if (last && last.type === 'thought' && last.streaming && last.turnId === turnId) {
@@ -248,6 +253,23 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
     case AGENT_EVENT.toolCall: {
       const call = ev.tool_call;
       if (!call?.id) return s;
+      const parentId = ev.parent_tool_call_id || '';
+      const applyRunning = (items: TranscriptItem[], merged: AgentToolCall): TranscriptState => {
+        const running = merged.status === 'running' || merged.status === 'pending';
+        const next = { ...s, items };
+        if (running) {
+          next.subtitle = merged.title || merged.name;
+          if (next.status !== 'needs_you') next.status = 'working';
+        }
+        return next;
+      };
+      if (parentId) {
+        const nested = upsertNestedTool(s.items, parentId, call, turnId, at);
+        if (nested) return applyRunning(nested.items, nested.merged);
+      }
+      const existing = updateExistingNestedTool(s.items, call);
+      if (existing) return applyRunning(existing.items, existing.merged);
+
       const items = closeThoughts(s.items, turnId);
       const idx = items.findIndex((i) => i.type === 'tool' && i.call.id === call.id);
       let merged: AgentToolCall;
@@ -259,13 +281,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         merged = { ...call, status: call.status || 'pending' };
         items.push({ type: 'tool', key: `tc:${call.id}`, turnId, call: merged, at, seqs: withSeq(undefined, ev.seq) });
       }
-      const running = merged.status === 'running' || merged.status === 'pending';
-      const next = { ...s, items };
-      if (running) {
-        next.subtitle = merged.title || merged.name;
-        if (next.status !== 'needs_you') next.status = 'working';
-      }
-      return next;
+      return applyRunning(items, merged);
     }
 
     case AGENT_EVENT.plan: {
@@ -474,9 +490,7 @@ function closeThoughts(items: TranscriptItem[], turnId: string): TranscriptItem[
 function finishTurn(items: TranscriptItem[], turnId: string): TranscriptItem[] {
   return items.map((i) => {
     if ((i.type === 'assistant' || i.type === 'thought') && i.streaming) return { ...i, streaming: false };
-    if (i.type === 'tool' && i.turnId === turnId && (i.call.status === 'running' || i.call.status === 'pending')) {
-      return { ...i, call: { ...i.call, status: 'cancelled' } };
-    }
+    if (i.type === 'tool') return finishToolItem(i, turnId);
     // A Syre question stays open after the agent's turn ends (the answer is delivered
     // as a note); the hub resolves its card when it is answered or cancelled.
     if (i.type === 'elicitation' && (i.state === 'pending' || i.state === 'answering') && i.turnId === turnId && !i.elicitation.question_id) {
@@ -484,6 +498,83 @@ function finishTurn(items: TranscriptItem[], turnId: string): TranscriptItem[] {
     }
     return i;
   });
+}
+
+function finishToolItem(item: ToolItem, turnId: string): ToolItem {
+  const cancelSelf = item.turnId === turnId && (item.call.status === 'running' || item.call.status === 'pending');
+  const nextChildren = item.children?.map((c) => finishToolItem(c, turnId));
+  const childrenChanged = nextChildren ? nextChildren.some((c, n) => c !== item.children![n]) : false;
+  if (!cancelSelf && !childrenChanged) return item;
+  return {
+    ...item,
+    ...(cancelSelf ? { call: { ...item.call, status: 'cancelled' } } : {}),
+    ...(childrenChanged ? { children: nextChildren } : {}),
+  };
+}
+
+/** Inserts or updates a sub-agent tool call under its parent tool item (recursively). */
+function upsertNestedTool(
+  items: TranscriptItem[],
+  parentId: string,
+  call: AgentToolCall,
+  turnId: string,
+  at: string,
+): { items: TranscriptItem[]; merged: AgentToolCall } | null {
+  for (let n = 0; n < items.length; n++) {
+    const it = items[n];
+    if (it.type !== 'tool') continue;
+    if (it.call.id === parentId) {
+      const children = [...(it.children ?? [])];
+      const ci = children.findIndex((c) => c.call.id === call.id);
+      let merged: AgentToolCall;
+      if (ci >= 0) {
+        merged = mergeToolCall(children[ci].call, call);
+        children[ci] = { ...children[ci], call: merged };
+      } else {
+        merged = { ...call, status: call.status || 'pending' };
+        children.push({ type: 'tool', key: `tc:${call.id}`, turnId, call: merged, at });
+      }
+      const next = [...items];
+      next[n] = { ...it, children };
+      return { items: next, merged };
+    }
+    if (it.children?.length) {
+      const sub = upsertNestedTool(it.children, parentId, call, turnId, at);
+      if (sub) {
+        const next = [...items];
+        next[n] = { ...it, children: sub.items as ToolItem[] };
+        return { items: next, merged: sub.merged };
+      }
+    }
+  }
+  return null;
+}
+
+/** Updates a tool call that is already nested under a parent (e.g. an update without parent_tool_call_id). */
+function updateExistingNestedTool(
+  items: TranscriptItem[],
+  call: AgentToolCall,
+  inChild = false,
+): { items: TranscriptItem[]; merged: AgentToolCall } | null {
+  for (let n = 0; n < items.length; n++) {
+    const it = items[n];
+    if (it.type !== 'tool') continue;
+    if (inChild && it.call.id === call.id) {
+      const merged = mergeToolCall(it.call, call);
+      const next = [...items];
+      next[n] = { ...it, call: merged };
+      return { items: next, merged };
+    }
+    if (it.children?.length) {
+      const sub = updateExistingNestedTool(it.children, call, true);
+      if (sub) {
+        const next = [...items];
+        next[n] = { ...it, children: sub.items as ToolItem[] };
+        return { items: next, merged: sub.merged };
+      }
+    }
+  }
+  return null;
 }
 
 function mergeToolCall(cur: AgentToolCall, upd: AgentToolCall): AgentToolCall {

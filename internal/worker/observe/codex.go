@@ -396,6 +396,16 @@ func codexToolCall(id, name, input string) *protocol.AgentToolCall {
 	if cmds := codexExecCommands(name, input); len(cmds) > 0 {
 		tc.Kind = "execute"
 		tc.Title = "Run: " + chat.Redact(chat.Truncate(strings.Join(cmds, "; "), 200))
+		return tc
+	}
+	if name == "spawn_agent" {
+		tc.Kind = "think"
+		var a struct {
+			TaskName string `json:"task_name"`
+		}
+		if json.Unmarshal([]byte(input), &a) == nil && a.TaskName != "" {
+			tc.Title = "Agent: " + chat.Truncate(a.TaskName, 200)
+		}
 	}
 	return tc
 }

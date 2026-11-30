@@ -759,6 +759,7 @@ func agyCallFrom(call []byte) *protocol.AgentToolCall {
 		Path        string `json:"Path"`
 		Query       string `json:"query"`
 		Summary     string `json:"toolSummary"`
+		Role        string `json:"Role"`
 	}
 	_ = json.Unmarshal(jsontext.Value(args), &a)
 	if a.Summary != "" {
@@ -789,6 +790,11 @@ func agyCallFrom(call []byte) *protocol.AgentToolCall {
 		}
 	case "update_steps":
 		tc.Kind = "think"
+	case "invoke_subagent":
+		tc.Kind = "think"
+		if a.Role != "" && a.Summary == "" {
+			tc.Title = "Agent: " + chat.Truncate(a.Role, 200)
+		}
 	}
 	return tc
 }

@@ -69,17 +69,17 @@ export function toolView(call: AgentToolCall): ToolView {
     const skill = str(input, 'skill', 'name', 'command').replace(/^\//, '');
     if (skill) return { shape: 'skill', skill, args: str(input, 'args', 'arguments'), output };
   }
-  if (/^(task|agent|spawn_agent|invoke_subagent|collabagenttoolcall)$/.test(name)) {
+  const subagentName = name === 'other' ? str(input, '_toolName', 'variant').toLowerCase() : name;
+  if (/^(task|agent|spawn_agent|invoke_subagent|collabagenttoolcall|subagentactivity)$/.test(subagentName)) {
     const prompt = str(input, 'prompt', 'Prompt', 'message') || (input ? '' : (call.input ?? ''));
-    if (prompt || output) {
-      return {
-        shape: 'agent',
-        description: str(input, 'description') || (call.title ?? '').replace(/^(Agent|Sub-agent): /, ''),
-        agentType: str(input, 'subagent_type', 'agent_type'),
-        prompt,
-        output: agentResult(output),
-      };
-    }
+    const titleDesc = call.title && call.title.toLowerCase() !== name ? call.title.replace(/^(Agent|Sub-agent|Task): /i, '') : '';
+    return {
+      shape: 'agent',
+      description: str(input, 'description', 'task_name', 'Role') || titleDesc,
+      agentType: str(input, 'subagent_type', 'agent_type', 'TypeName'),
+      prompt,
+      output: agentResult(output),
+    };
   }
   return { shape: 'generic' };
 }

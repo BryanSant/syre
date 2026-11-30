@@ -476,4 +476,33 @@ describe('ChatTranscriptComponent', () => {
     expect(el.querySelector('[data-testid="chat-find-bar"]')).toBeNull();
     expect(el.querySelector('[data-find-hit="true"]')).toBeNull();
   });
+
+  it('nests sub-agent tool calls inside the parent Agent card instead of the parent turn (SYR-YY6DS)', async () => {
+    const { el, render } = await setup([
+      ev('user_message', { turn_id: 't1', text: 'Inspect the codebase' }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'ag-1', name: 'Agent', kind: 'think', title: 'Agent: Scan repo', status: 'running', input: '{"description":"Scan repo","prompt":"List files"}' },
+      }),
+      ev('tool_call', {
+        turn_id: 't1',
+        parent_tool_call_id: 'ag-1',
+        tool_call: { id: 'ch-1', name: 'Bash', kind: 'execute', title: 'Run: ls', status: 'completed', input: '{"command":"ls"}', output: 'main.go' },
+      }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'ag-1', name: 'Agent', status: 'completed', output: 'Found main.go.' },
+      }),
+      ev('message', { turn_id: 't1', message_id: 'm1', text: 'Done.' }),
+      ev('turn_end', { turn_id: 't1', stop_reason: 'end_turn' }),
+    ]);
+    const topCards = el.querySelectorAll('[data-testid="turn"] > .sy-ti > sy-tool-call-card');
+    expect(topCards).toHaveLength(1);
+    expect(topCards[0].querySelector('[data-testid="tool-badge"]')?.textContent).toBe('1 step');
+    expect(el.querySelector('[data-testid="tool-children"]')).toBeNull();
+
+    topCards[0].querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+    await render();
+    expect(topCards[0].querySelectorAll('[data-testid="tool-children"] sy-tool-call-card')).toHaveLength(1);
+  });
 });

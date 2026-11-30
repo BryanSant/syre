@@ -269,12 +269,13 @@ type copilotData struct {
 	ToolRequests []struct {
 		ToolCallID string `json:"toolCallId"`
 	} `json:"toolRequests"`
-	ToolCallID     string         `json:"toolCallId"`
-	ToolName       string         `json:"toolName"`
-	ToolTitle      string         `json:"toolTitle"`
-	Arguments      jsontext.Value `json:"arguments"`
-	Success        *bool          `json:"success"`
-	ShellExecution *struct {
+	ToolCallID       string         `json:"toolCallId"`
+	ParentToolCallID string         `json:"parentToolCallId"`
+	ToolName         string         `json:"toolName"`
+	ToolTitle        string         `json:"toolTitle"`
+	Arguments        jsontext.Value `json:"arguments"`
+	Success          *bool          `json:"success"`
+	ShellExecution   *struct {
 		ExitCode *int `json:"exitCode"`
 	} `json:"shellExecution"`
 	Result *struct {
@@ -376,8 +377,9 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: cmpOr(title, name),
 		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
-		Command string `json:"command"`
-		Path    string `json:"path"`
+		Command     string `json:"command"`
+		Path        string `json:"path"`
+		Description string `json:"description"`
 	}
 	_ = json.Unmarshal(args, &a)
 	switch name {
@@ -402,6 +404,11 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 		tc.Kind = "search"
 	case "web_fetch", "fetch":
 		tc.Kind = "fetch"
+	case "task", "agent":
+		tc.Kind = "think"
+		if a.Description != "" && title == "" {
+			tc.Title = "Agent: " + chat.Truncate(a.Description, 200)
+		}
 	}
 	return tc
 }
@@ -525,7 +532,7 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 			tc := copilotToolCall(d.ToolCallID, d.ToolName, d.ToolTitle, d.Arguments)
 			tools[d.ToolCallID] = tc
 			cp := *tc
-			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
+			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: d.ParentToolCallID, ToolCall: &cp}, at)
 			if what := copilotPromptTool(d.ToolName, d.Arguments); what != "" {
 				prompts = append(prompts, copilotPrompt{"tool:" + d.ToolCallID, what})
 				needsYou(at)
@@ -571,7 +578,7 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 			case d.Error != nil:
 				tc.Output = redactCut(d.Error.Message, chat.ClaudeOutputMax)
 			}
-			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
+			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: d.ParentToolCallID, ToolCall: tc}, at)
 			if slices.ContainsFunc(prompts, func(p copilotPrompt) bool { return p.id == "tool:"+d.ToolCallID }) {
 				answered("tool:"+d.ToolCallID, at)
 			}

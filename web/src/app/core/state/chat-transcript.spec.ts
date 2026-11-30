@@ -314,4 +314,83 @@ describe('refolding a moved window (SYR-HXACJ)', () => {
     expect(tools[1].call).toMatchObject({ id: 't2', name: 'Read', kind: 'read', title: 'Read main.go', status: 'completed', output: 'package main' });
     expect(transcriptText([tools[2]]).trim()).toBe('[tool] tool');
   });
+
+  it('nests sub-agent tool calls under their parent card instead of mixing into the parent turn (SYR-YY6DS)', () => {
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('user_message', { turn_id: 't1', text: 'Check the repo' }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'agent-1', name: 'Agent', kind: 'think', title: 'Agent: Inspect files', status: 'running', input: '{"description":"Inspect files","prompt":"List files"}' },
+      }),
+      ev('thought_delta', { turn_id: 't1', parent_tool_call_id: 'agent-1', text: 'Sub-agent thinking' }),
+      ev('message_delta', { turn_id: 't1', parent_tool_call_id: 'agent-1', text: 'Sub-agent chatter' }),
+      ev('tool_call', {
+        turn_id: 't1',
+        parent_tool_call_id: 'agent-1',
+        tool_call: { id: 'sub-1', name: 'Bash', kind: 'execute', title: 'Run: ls', status: 'running', input: '{"command":"ls"}' },
+      }),
+      ev('tool_call', {
+        turn_id: 't1',
+        parent_tool_call_id: 'agent-1',
+        tool_call: { id: 'sub-1', name: 'Bash', status: 'completed', output: 'a.go\nb.go' },
+      }),
+      // Nested sub-agent inside agent-1, plus an update that omits parent_tool_call_id.
+      ev('tool_call', {
+        turn_id: 't1',
+        parent_tool_call_id: 'agent-1',
+        tool_call: { id: 'agent-2', name: 'Task', kind: 'think', title: 'Agent: Inner', status: 'running' },
+      }),
+      ev('tool_call', {
+        turn_id: 't1',
+        parent_tool_call_id: 'agent-2',
+        tool_call: { id: 'sub-2', name: 'Read', kind: 'read', title: 'Read: a.go', status: 'running' },
+      }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'sub-2', name: 'Read', status: 'completed', output: 'package a' },
+      }),
+      // Sub-agent permission prompt still surfaces at top level.
+      ev('elicitation', {
+        turn_id: 't1',
+        parent_tool_call_id: 'agent-1',
+        elicitation: { id: 'el-sub', kind: 'permission', title: 'Sub-agent asks: Allow Write?' },
+      }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'agent-1', name: 'Agent', status: 'completed', output: 'Found 2 files.' },
+      }),
+    ]);
+
+    const tools = s.items.filter((i) => i.type === 'tool');
+    expect(tools).toHaveLength(1);
+    expect(tools[0].call.id).toBe('agent-1');
+    expect(tools[0].children?.map((c) => c.call.id)).toEqual(['sub-1', 'agent-2']);
+    expect(tools[0].children?.[0].call).toMatchObject({ status: 'completed', output: 'a.go\nb.go' });
+    expect(tools[0].children?.[1].children?.map((c) => c.call.id)).toEqual(['sub-2']);
+    expect(tools[0].children?.[1].children?.[0].call).toMatchObject({ status: 'completed', output: 'package a' });
+    // Sub-agent chatter did not leak into top-level thoughts or assistant messages.
+    expect(s.items.some((i) => i.type === 'thought' || i.type === 'assistant')).toBe(false);
+    // Sub-agent elicitation stays pending at the top level.
+    expect(pendingElicitations(s).map((e) => e.elicitation.id)).toEqual(['el-sub']);
+  });
+
+  it('keeps an orphaned child tool call visible when its parent is paged out, and cancels running children on turn_end (SYR-YY6DS)', () => {
+    const orphan = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('tool_call', {
+        turn_id: 't1',
+        parent_tool_call_id: 'missing-parent',
+        tool_call: { id: 'sub-orphan', name: 'Read', kind: 'read', status: 'completed', output: 'hi' },
+      }),
+    ]);
+    expect(orphan.items.filter((i) => i.type === 'tool').map((t) => t.call.id)).toEqual(['sub-orphan']);
+
+    const cancelled = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('tool_call', { turn_id: 't1', tool_call: { id: 'p1', name: 'Agent', kind: 'think', status: 'running' } }),
+      ev('tool_call', { turn_id: 't1', parent_tool_call_id: 'p1', tool_call: { id: 'c1', name: 'Bash', kind: 'execute', status: 'running' } }),
+      ev('turn_end', { turn_id: 't1', stop_reason: 'cancelled' }),
+    ]);
+    const parent = cancelled.items.find((i) => i.type === 'tool');
+    expect(parent?.call.status).toBe('cancelled');
+    expect(parent?.children?.[0].call.status).toBe('cancelled');
+  });
 });

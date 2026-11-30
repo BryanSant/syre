@@ -884,13 +884,13 @@ func TestACPMergeToolCallNames(t *testing.T) {
 			wantKind: "edit",
 		},
 		{
-			name: "cursor rawInput._toolName",
+			name: "cursor rawInput._toolName task upgrades to think",
 			updates: []acpUpdate{{
 				Kind:     strPtr("other"),
 				RawInput: jsontext.Value(`{"_toolName":"task","prompt":"count"}`),
 			}},
 			wantName: "task",
-			wantKind: "other",
+			wantKind: "think",
 		},
 		{
 			name: "meta toolName beats rawInput",
