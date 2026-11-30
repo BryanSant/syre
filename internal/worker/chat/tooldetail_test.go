@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +36,16 @@ func runEdit(t *testing.T, name, input, path string, before *string, after strin
 
 func ptr(s string) *string { return &s }
 
+// jsonQuote encodes s as a JSON string literal (escaping Windows backslashes).
+func jsonQuote(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func TestClaudeEditSnapshots(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.txt")
@@ -47,7 +58,7 @@ func TestClaudeEditSnapshots(t *testing.T) {
 
 	// The start read raced the tool (it already saw the edit): reverse-applied.
 	writeFile(t, path, "x\nNEW\ny\n")
-	e := claudeEditStart("Edit", jsontext.Value(`{"file_path":"`+path+`","old_string":"old","new_string":"NEW"}`), "")
+	e := claudeEditStart("Edit", jsontext.Value(`{"file_path":`+jsonQuote(t, path)+`,"old_string":"old","new_string":"NEW"}`), "")
 	fs = e.files(noRedact)
 	if len(fs) != 1 || !fs[0].HasBefore || fs[0].Before != "x\nold\ny\n" {
 		t.Fatalf("reverse = %+v", fs)
@@ -55,7 +66,7 @@ func TestClaudeEditSnapshots(t *testing.T) {
 
 	// Ambiguous reverse (the new text occurs twice) with a raced read: unknown.
 	writeFile(t, path, "NEW NEW")
-	e = claudeEditStart("Edit", jsontext.Value(`{"file_path":"`+path+`","old_string":"old","new_string":"NEW"}`), "")
+	e = claudeEditStart("Edit", jsontext.Value(`{"file_path":`+jsonQuote(t, path)+`,"old_string":"old","new_string":"NEW"}`), "")
 	if fs = e.files(noRedact); len(fs) != 1 || fs[0].HasBefore || !fs[0].HasAfter {
 		t.Fatalf("ambiguous = %+v", fs)
 	}
@@ -68,7 +79,7 @@ func TestClaudeEditSnapshots(t *testing.T) {
 	}
 	// MultiEdit reversed in order when the read raced.
 	writeFile(t, path, "one TWO three")
-	e = claudeEditStart("MultiEdit", jsontext.Value(`{"file_path":"`+path+`","edits":[{"old_string":"1","new_string":"one"},{"old_string":"one 2","new_string":"one TWO"}]}`), "")
+	e = claudeEditStart("MultiEdit", jsontext.Value(`{"file_path":`+jsonQuote(t, path)+`,"edits":[{"old_string":"1","new_string":"one"},{"old_string":"one 2","new_string":"one TWO"}]}`), "")
 	if fs = e.files(noRedact); fs[0].Before != "1 2 three" || !fs[0].HasBefore {
 		t.Fatalf("multiedit reverse = %+v", fs)
 	}
@@ -77,7 +88,7 @@ func TestClaudeEditSnapshots(t *testing.T) {
 func TestClaudeWriteSnapshots(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "w.txt")
-	in := `{"file_path":"` + path + `","content":"new"}`
+	in := `{"file_path":` + jsonQuote(t, path) + `,"content":"new"}`
 
 	fs := runEdit(t, "Write", in, path, nil, "new")
 	if len(fs) != 1 || !fs[0].Created || !fs[0].HasBefore || fs[0].Before != "" || fs[0].After != "new" {
@@ -97,7 +108,7 @@ func TestClaudeWriteSnapshots(t *testing.T) {
 func TestSnapshotLimits(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "big.txt")
-	in := `{"file_path":"` + path + `","content":"x"}`
+	in := `{"file_path":` + jsonQuote(t, path) + `,"content":"x"}`
 	big := strings.Repeat("x", protocol.ToolSnapshotMax+1)
 
 	fs := runEdit(t, "Write", in, path, ptr("small"), big)

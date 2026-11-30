@@ -47,7 +47,7 @@ var cursorTerminalFile = regexp.MustCompile(`/projects/[^/]+/terminals/([0-9]+)\
 
 var (
 	cursorShellIDText   = regexp.MustCompile(`(?m)^Shell ID: ([0-9]+)\s*$`)
-	cursorShellOutText  = regexp.MustCompile(`Output will be written to (/\S+?/terminals/[0-9]+\.txt)`)
+	cursorShellOutText  = regexp.MustCompile(`Output will be written to ((?:[A-Za-z]:[/\\]|/)[^\r\n]+?[/\\]terminals[/\\][0-9]+\.txt)`)
 	cursorAgentIDText   = regexp.MustCompile(`Agent ID: ([0-9A-Za-z-]+)`)
 	cursorNotifyExit    = regexp.MustCompile(`exit_code=(-?[0-9]+)`)
 	cursorNotifyTaskTag = regexp.MustCompile(`(?s)<task>(.*?)</task>`)
@@ -156,8 +156,12 @@ func cursorResultJob(p cursorPart, call cursorToolUse, opts jsontext.Value, text
 		}
 		shellID := strings.Trim(string(out.Success.ShellID), `" `)
 		file := ""
-		if out.IsBackground && validShellID(shellID) && strings.HasPrefix(out.TerminalsFolder, "/") {
-			file = strings.TrimSuffix(out.TerminalsFolder, "/") + "/" + shellID + ".txt"
+		if out.IsBackground && validShellID(shellID) && isAbsAgentPath(out.TerminalsFolder) {
+			sep := "/"
+			if strings.Contains(out.TerminalsFolder, `\`) {
+				sep = `\`
+			}
+			file = strings.TrimRight(out.TerminalsFolder, `/\`) + sep + shellID + ".txt"
 		}
 		if !out.IsBackground || !validShellID(shellID) {
 			// No options (an older cursor-agent, or several results in one message): the
@@ -309,6 +313,7 @@ func cursorTerminalState(path string) (state string, exit *int, ok bool) {
 // cursorTerminalBlock parses the "---"-fenced block of "key: value" lines at the start
 // (first) or the end of s.
 func cursorTerminalBlock(s string, first bool) (map[string]string, bool) {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
 	var body string
 	if first {
 		rest, found := strings.CutPrefix(s, "---\n")

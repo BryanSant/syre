@@ -618,7 +618,7 @@ func claudeStartJob(b claudeRecBlock) *protocol.AgentJob {
 }
 
 // claudeBackgroundOutput finds the output file in a background Bash call's result text.
-var claudeBackgroundOutput = regexp.MustCompile(`Output is being written to: (\S+?\.output)\b`)
+var claudeBackgroundOutput = regexp.MustCompile(`Output is being written to: ([^\r\n]+?\.output)\b`)
 
 // claudeResultJob is what a tool call's result adds to its job: the background shell's
 // task id and output file, or the agent's id. nil when it adds nothing.
