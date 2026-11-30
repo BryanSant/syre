@@ -29,9 +29,8 @@ type procFinder struct {
 	openFiles func(pid int) []string
 	ttl       time.Duration // 0: procTableTTL; negative: list on every call
 	isAgent   func(name string) bool
-	// isAgentArgv, when set, replaces isAgent for agents that run as a script of a
-	// JavaScript runtime (cursor-agent is node): argv is read only when the name alone
-	// can't tell.
+	// isAgentArgv, when set, replaces isAgent for agents whose process name alone can't
+	// tell (grok runs as its downloaded binary's name): argv is read only then.
 	isAgentArgv func(name string, argv func() []string) bool
 	isServer    func(argv []string) bool
 

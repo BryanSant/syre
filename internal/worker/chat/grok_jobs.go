@@ -127,7 +127,7 @@ func (s *acpSession) onGrokUpdate(params jsontext.Value) {
 		return
 	}
 	s.mu.Lock()
-	own := s.children[p.SessionID] == nil && (p.SessionID == "" || p.SessionID == s.sessionID || s.sessionID == "" || s.connecting)
+	own := p.SessionID == "" || p.SessionID == s.sessionID || s.sessionID == "" || s.connecting
 	skip := s.loading || !own
 	s.mu.Unlock()
 	if skip {

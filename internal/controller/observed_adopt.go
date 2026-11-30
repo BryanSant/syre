@@ -116,22 +116,9 @@ func adoptEligibleAgent(agent string) (bool, string) {
 	switch strings.ToLower(strings.TrimSpace(agent)) {
 	case "claude", "codex", "grok", "agy", "copilot", "muse", "mock":
 		return true, ""
-	case "cursor":
-		return false, "Cursor CLI chats use a separate store from Cursor ACP and cannot be adopted yet."
 	default:
 		return false, fmt.Sprintf("%s does not support adopting observed sessions.", cmp.Or(agent, "This agent"))
 	}
-}
-
-func isIDEClient(client string) bool {
-	c := strings.ToLower(strings.TrimSpace(client))
-	if c == "" {
-		return false
-	}
-	return strings.HasPrefix(c, "vscode") ||
-		strings.Contains(c, "desktop") ||
-		strings.Contains(c, "cowork") ||
-		strings.Contains(c, "ide")
 }
 
 // --- Adopt (observed session -> managed Agent Chat) ------------------------------------
@@ -852,8 +839,6 @@ func fallbackCLIResumeHint(agent, sessionID, cwd string) string {
 		cmd = "agy -c " + shellQuoteSimple(sessionID)
 	case "copilot":
 		cmd = "copilot --resume " + shellQuoteSimple(sessionID)
-	case "cursor":
-		cmd = "cursor-agent --resume " + shellQuoteSimple(sessionID)
 	default:
 		return ""
 	}

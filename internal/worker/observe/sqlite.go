@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	_ "modernc.org/sqlite" // agents' own session stores (cursor-agent, agy) are SQLite
+	_ "modernc.org/sqlite" // agents' own session stores (grok 2.0, agy) are SQLite
 )
 
 // openReadOnlySQLite opens another program's SQLite database for one short read,

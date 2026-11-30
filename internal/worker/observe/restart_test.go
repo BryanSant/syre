@@ -57,11 +57,11 @@ var storeCases = []storeCase{
 			return &CopilotSource{Dirs: func() []CopilotDir { return []CopilotDir{{Dir: home}} }, Procs: noProcs(), ProcTTL: -1}
 		}
 	}},
-	{"cursor", func(t *testing.T, cwd string) func() Source {
+	{"grok 2.0", func(t *testing.T, cwd string) func() Source {
 		home := t.TempDir()
-		cursorChatAt(t, home, "c-1", cwd, time.Now().Add(-time.Minute), time.Now())
+		grokHostSession(t, home, "71ddaba2-aba1-43fd-bdbc-0552fdc1768f", "T", cwd, cursorUser("hi", ""), cursorText("a", "hello"))
 		return func() Source {
-			return &CursorSource{Dirs: func() []CursorDir { return []CursorDir{{Dir: home}} }, Procs: noProcs(), ProcTTL: -1,
+			return &GrokSource{Dirs: func() []GrokDir { return []GrokDir{{Dir: home}} }, Procs: noProcs(), ListEvery: -1, ProcTTL: -1,
 				OpenFiles: func(int) []string { return nil }}
 		}
 	}},

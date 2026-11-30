@@ -59,7 +59,7 @@ func TestGrokCursorSessionUsage(t *testing.T) {
 	f := &fakeCursorAPI2{usage: []byte(`{"billingCycleStart":"1796036836366","billingCycleEnd":"1796641636366","planUsage":{"autoPercentUsed":2.14,"totalPercentUsed":2.14},"spendLimitUsage":{"limitType":"user"},"displayThreshold":200,"enabled":true}`),
 		plan: []byte(`{"planInfo":{"planName":"Premium","includedUsagePeriod":"INCLUDED_USAGE_PERIOD_WEEKLY"},"isMerged":true}`)}
 	srv := f.serve(t)
-	withFakeCursor(t, srv, "unused")
+	withFakeCursor(t, srv)
 	home := t.TempDir()
 	past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
 	later := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)

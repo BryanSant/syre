@@ -3,9 +3,9 @@ package chat
 // Per-agent adapters for the ACP engine: launch argv, approval-mode mapping, relogin
 // commands, model fallbacks and the session files a probe leaves behind.
 //
-// Verified on macOS (2026-11-23) against grok 1.0.92, agy 1.5.14, copilot 1.0.114 and
-// cursor-agent 2026.11.22 with initialize + session/new + set_mode/set_model/
-// set_config_option/session/close (no prompts).
+// Verified on macOS (2026-11-23) against grok 1.0.92, agy 1.5.14 and copilot 1.0.114
+// with initialize + session/new + set_mode/set_model/set_config_option/session/close (no
+// prompts). cursor-agent is gone: grok 2.0 (Grok Build) replaced it.
 
 import (
 	"context"
@@ -138,12 +138,11 @@ var acpAdapters = map[string]*acpAdapter{
 	"grok":    grokAdapter,
 	"agy":     agyAdapter,
 	"copilot": copilotAdapter,
-	"cursor":  cursorAdapter,
 	"muse":    museAdapter,
 }
 
 // ACPAgents lists the agent names the ACP engine serves.
-func ACPAgents() []string { return []string{"grok", "agy", "copilot", "cursor", "muse"} }
+func ACPAgents() []string { return []string{"grok", "agy", "copilot", "muse"} }
 
 // grok: `grok agent stdio` (`grok agent --always-approve stdio` for always-approve).
 //
@@ -230,10 +229,26 @@ func grokProbePaths(root, cwd string) []string {
 	return out
 }
 
-// grokHostSlug is grok 2.0's agent-host/projects folder name for a cwd: the path without
-// its leading separator, separators turned to '-' (/private/var/tmp/x: private-var-tmp-x).
+// grokHostSlug is grok 2.0's agent-host/projects folder name for a cwd (the Cursor agent
+// host's encoding): path separators and drive colons become one '-', trimmed of edges
+// (/private/var/tmp/x: private-var-tmp-x; C:\Users\x: C-Users-x).
 func grokHostSlug(cwd string) string {
-	return strings.ReplaceAll(strings.Trim(filepath.ToSlash(cwd), "/"), "/", "-")
+	var b strings.Builder
+	b.Grow(len(cwd))
+	prevDash := false
+	for i := 0; i < len(cwd); i++ {
+		c := cwd[i]
+		if c == '/' || c == '\\' || c == ':' {
+			if !prevDash {
+				b.WriteByte('-')
+				prevDash = true
+			}
+			continue
+		}
+		b.WriteByte(c)
+		prevDash = false
+	}
+	return strings.Trim(b.String(), "-")
 }
 
 // grokHostSessionPaths lists what a grok 2.0 session (the unified channel's agent host)
@@ -386,128 +401,6 @@ func copilotMCPConfig(servers []protocol.AgentMCPServer) ([]byte, error) {
 		m[s.Name] = srv{Type: "http", URL: s.URL, Headers: s.Headers, Tools: []string{"*"}, Timeout: s.ToolTimeoutSeconds * 1000}
 	}
 	return marshalLine(map[string]any{"mcpServers": m})
-}
-
-// cursor: `cursor-agent [--force] acp`.
-//
-// cursor's ACP modes (session/set_mode): agent, plan, ask.
-//
-//	ask          risk 0  set_mode ask (Q&A, no edits or commands)
-//	plan         risk 0  set_mode plan (read-only planning)
-//	agent        risk 1  set_mode agent (asks per the cli-config allowlist)
-//	full-access  risk 4  launch --force (= --yolo, run everything not denied), set_mode agent
-//
-// Models: one bracket id per model; only listed ids are accepted (a bracket id with a
-// different effort is "Invalid model value"), so effort is fixed per entry. Note:
-// session/set_model and --model persist to ~/.cursor/cli-config.json (Cursor's own
-// behaviour), so a model picked in a chat becomes the CLI's default.
-var cursorAdapter = &acpAdapter{
-	Agent: "cursor", Label: "Cursor", DefaultBinary: "cursor-agent",
-	Approvals: []acpApproval{
-		{Mode: mode("ask", "Ask", "Q&A only: no edits or command execution.", 0, "eye"), ACPMode: "ask"},
-		{Mode: mode("plan", "Plan", "Read-only planning and design before implementation.", 0, "eye"), ACPMode: "plan"},
-		{Mode: mode("agent", "Agent", "Full agent; asks before commands outside the allowlist.", 1, "hand"), ACPMode: "agent"},
-		{Mode: mode("full-access", "Full access", "Run everything not explicitly denied (--force).", 4, "shield-alert"), ACPMode: "agent", Launch: true},
-	},
-	DefaultApproval: "agent",
-	VersionArgs:     []string{"--version"},
-	argv: func(l acpLaunch) []string {
-		if l.Approval == "full-access" {
-			return []string{"--force", "acp"}
-		}
-		return []string{"acp"}
-	},
-	relogin: func(bin string, _ *acpInitResult) string {
-		return bin + " login"
-	},
-	ReloginNote:    "Set NO_OPEN_BROWSER=1 to print the login URL instead of opening a browser.",
-	ReloginEnvKeys: []string{"CURSOR_CONFIG_DIR", "AGENT_CLI_CREDENTIAL_STORE", "CURSOR_DATA_DIR"},
-	usage:          cursorUsage,
-	sessionPaths: func(home string, env map[string]string, id, cwd string) []string {
-		root := env["CURSOR_CONFIG_DIR"]
-		if root == "" {
-			root = filepath.Join(home, ".cursor")
-		}
-		return append([]string{filepath.Join(root, "acp-sessions", id)}, cursorProbePaths(root, cwd)...)
-	},
-	probePaths: func(home string, env map[string]string, cwd string) []string {
-		root := env["CURSOR_CONFIG_DIR"]
-		if root == "" {
-			root = filepath.Join(home, ".cursor")
-		}
-		return cursorProbePaths(root, cwd)
-	},
-	statusCheck: cursorStatus,
-}
-
-// cursorProbePaths is cursor's projects/<cwd> folder for a probe's own scratch cwd.
-func cursorProbePaths(root, cwd string) []string {
-	var out []string
-	for _, c := range cwdVariants(cwd) {
-		if strings.Contains(filepath.Base(c), acpProbePrefix) {
-			out = append(out, filepath.Join(root, "projects", cursorProjectDir(c)))
-		}
-	}
-	return out
-}
-
-// cursorProjectDir encodes a workspace path as a single folder name under
-// ~/.cursor/projects/: path separators and drive colons become '-', trimmed of edges.
-func cursorProjectDir(cwd string) string {
-	var b strings.Builder
-	b.Grow(len(cwd))
-	prevDash := false
-	for i := 0; i < len(cwd); i++ {
-		c := cwd[i]
-		if c == '/' || c == '\\' || c == ':' {
-			if !prevDash {
-				b.WriteByte('-')
-				prevDash = true
-			}
-			continue
-		}
-		b.WriteByte(c)
-		prevDash = false
-	}
-	return strings.Trim(b.String(), "-")
-}
-
-// cursorStatus runs `cursor-agent status --format json`. It exits 0 whether or not the
-// user is logged in, so only the JSON decides.
-func cursorStatus(ctx context.Context, acct Account) (state, email, detail string) {
-	out, _, err := RunQuick(ctx, acct.Binary, append(append([]string{}, acct.ArgsPrefix...), "status", "--format", "json"), acct.Env, 20*time.Second)
-	if err != nil {
-		return protocol.AuthUnknown, "", ""
-	}
-	return parseCursorStatus(out)
-}
-
-func parseCursorStatus(out string) (state, email, detail string) {
-	i := strings.IndexByte(out, '{')
-	if i < 0 {
-		return protocol.AuthUnknown, "", ""
-	}
-	var st struct {
-		Status          string `json:"status"`
-		IsAuthenticated *bool  `json:"isAuthenticated"`
-		Message         string `json:"message"`
-		UserInfo        *struct {
-			Email string `json:"email"`
-		} `json:"userInfo"`
-	}
-	if unmarshal([]byte(out[i:]), &st) != nil {
-		return protocol.AuthUnknown, "", ""
-	}
-	if st.UserInfo != nil {
-		email = st.UserInfo.Email
-	}
-	switch {
-	case st.IsAuthenticated != nil && *st.IsAuthenticated, st.Status == "authenticated":
-		return protocol.AuthOK, email, ""
-	case st.IsAuthenticated != nil, st.Status == "unauthenticated":
-		return protocol.AuthLoggedOut, "", st.Message
-	}
-	return protocol.AuthUnknown, "", ""
 }
 
 // muse: `muse acp` (Muse Code 1.4.25; ACP v1; it also speaks its own MSP via `muse serve`,

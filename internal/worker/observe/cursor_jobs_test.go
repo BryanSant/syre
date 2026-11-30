@@ -151,16 +151,16 @@ func TestCursorTerminalState(t *testing.T) {
 	}
 }
 
-func TestCursorJobOutputRule(t *testing.T) {
+func TestGrokHostJobOutputRule(t *testing.T) {
 	for _, tc := range []struct {
 		path, task string
 		ok         bool
 	}{
-		{"/home/dev/.cursor/projects/work-demo/terminals/334754.txt", "334754", true},
+		{"/home/dev/.grok/agent-host/projects/work-demo/terminals/334754.txt", "334754", true},
 		{`C:\Users\dev\.cursor\projects\work-demo\terminals\334754.txt`, "334754", true},
-		{`C:/Users/dev/.cursor/projects/work-demo/terminals/334754.txt`, "334754", true},
-		{"/home/dev/.cursor/projects/work-demo/terminals/334754.txt", "1", false},
-		{"/home/dev/.cursor/projects/work-demo/terminals/../../../.ssh/334754.txt", "334754", false},
+		{`C:/Users/dev/.grok/agent-host/projects/work-demo/terminals/334754.txt`, "334754", true},
+		{"/home/dev/.grok/agent-host/projects/work-demo/terminals/334754.txt", "1", false},
+		{"/home/dev/.grok/agent-host/projects/work-demo/terminals/../../../.ssh/334754.txt", "334754", false},
 		{`C:\Users\dev\.cursor\projects\work-demo\terminals\..\..\..\.ssh\334754.txt`, "334754", false},
 		{"/home/dev/secret/334754.txt", "334754", false},
 		{"relative/projects/p/terminals/1.txt", "1", false},
@@ -168,11 +168,11 @@ func TestCursorJobOutputRule(t *testing.T) {
 	} {
 		// A drive-letter path is absolute only on Windows; elsewhere it is relative and refused.
 		want := tc.ok && (runtime.GOOS == "windows" || !strings.Contains(tc.path, ":"))
-		if got := JobOutputOK("cursor", tc.path, tc.task); got != want {
+		if got := JobOutputOK("grok", tc.path, tc.task); got != want {
 			t.Errorf("%s (%s): %v, want %v", tc.path, tc.task, got, want)
 		}
 	}
-	if !HasJobPoller("cursor") || HasJobPoller("claude") {
-		t.Fatal("cursor registers a job poller, claude none")
+	if !HasJobPoller("grok") || HasJobPoller("claude") {
+		t.Fatal("grok registers a job poller, claude none")
 	}
 }

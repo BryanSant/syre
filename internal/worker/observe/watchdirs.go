@@ -92,23 +92,6 @@ func (c *CopilotSource) ExpireProcs() {
 	c.mu.Unlock()
 }
 
-// WatchDirs implements Watched: chats/<workspace>/<id>/ holds meta.json and store.db.
-func (c *CursorSource) WatchDirs() []WatchDir {
-	if c.Dirs == nil {
-		return nil
-	}
-	var out []WatchDir
-	for _, d := range c.Dirs() {
-		if d.Dir != "" {
-			out = append(out, WatchDir{Path: filepath.Join(d.Dir, "chats"), Depth: 2})
-		}
-	}
-	return out
-}
-
-// ExpireProcs implements ProcExpirer.
-func (c *CursorSource) ExpireProcs() { c.procFinder().expire() }
-
 // WatchDirs implements Watched: conversations/<id>.db, and presence/<id>.lock.
 func (a *AgySource) WatchDirs() []WatchDir {
 	if a.Dirs == nil {

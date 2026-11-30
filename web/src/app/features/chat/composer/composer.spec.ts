@@ -6,7 +6,7 @@ import {
   claude2Account,
   claudeAccount,
   codexLoggedOut,
-  cursorAccount,
+  grokAccount,
 } from '../../../../testing/agent-chat.fixtures';
 import { AgentAccount } from '../../../core/models/agent-chat.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
@@ -73,8 +73,8 @@ describe('composer logic', () => {
     sel = selectModel(sel, claude, 'opus');
     sel = { ...sel, effort: 'max', approvalMode: 'bypassPermissions' };
     // Cursor has neither opus nor efforts, and other approval ids.
-    const cur = normalizeSelection(sel, cursorAccount());
-    expect(cur).toMatchObject({ accountId: 'cursor', model: 'auto', effort: '', approvalMode: 'ask' });
+    const cur = normalizeSelection(sel, grokAccount());
+    expect(cur).toMatchObject({ accountId: 'grok', model: 'auto', effort: '', approvalMode: 'ask' });
     // Claude 2 shares the model list: keep the choices.
     const c2 = normalizeSelection(sel, claude2Account());
     expect(c2).toMatchObject({ accountId: 'claude2', model: 'opus', effort: 'max', approvalMode: 'bypassPermissions' });
@@ -88,17 +88,17 @@ describe('composer logic', () => {
   });
 
   it('picks a healthy default account, honoring preferences', () => {
-    const list = [claudeAccount(), claude2Account(), codexLoggedOut(), cursorAccount()];
+    const list = [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()];
     expect(pickDefaultAccount(list)?.id).toBe('claude');
-    expect(pickDefaultAccount(list, { agent: 'cursor' })?.id).toBe('cursor');
+    expect(pickDefaultAccount(list, { agent: 'grok' })?.id).toBe('grok');
     expect(pickDefaultAccount(list, { accountId: 'claude2' })?.id).toBe('claude2');
     expect(pickDefaultAccount([claude2Account()])?.id).toBe('claude2');
   });
 
   it('prefers Claude over an alphabetically earlier agent when nothing was chosen', () => {
     // Seen live: a new chat defaulted to Antigravity ("agy" sorts first).
-    const agy = { ...cursorAccount(), id: 'agy', agent: 'agy', label: 'Antigravity' };
-    expect(pickDefaultAccount([agy, cursorAccount(), claudeAccount()])?.id).toBe('claude');
+    const agy = { ...grokAccount(), id: 'agy', agent: 'agy', label: 'Antigravity' };
+    expect(pickDefaultAccount([agy, grokAccount(), claudeAccount()])?.id).toBe('claude');
   });
 
   it('formats the trigger and tones full access amber', () => {
@@ -124,7 +124,7 @@ describe('composer logic', () => {
   `,
 })
 class Host {
-  readonly accounts = signal<AgentAccount[]>([claudeAccount(), claude2Account(), codexLoggedOut(), cursorAccount()]);
+  readonly accounts = signal<AgentAccount[]>([claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()]);
   readonly selection = signal<ComposerSelection>(
     normalizeSelection({ ...emptySelection(), workerId: FIXTURE_WORKER_ID }, claudeAccount()),
   );
@@ -249,11 +249,11 @@ describe('ChatComposerComponent', () => {
     $<HTMLButtonElement>('[data-testid="account-chip"]').click();
     await render();
     const rows = Array.from(el.querySelectorAll('[data-account]')).map((r) => r.getAttribute('data-account'));
-    expect(rows).toEqual(['claude', 'claude2', 'codex', 'cursor']);
-    (el.querySelector('[data-account="cursor"]') as HTMLButtonElement).click();
+    expect(rows).toEqual(['claude', 'claude2', 'codex', 'grok']);
+    (el.querySelector('[data-account="grok"]') as HTMLButtonElement).click();
     await render();
-    expect(host.selection()).toMatchObject({ accountId: 'cursor', model: 'auto', effort: '', approvalMode: 'ask' });
-    expect(host.changes.at(-1)).toMatchObject({ accountId: 'cursor', model: 'auto' });
+    expect(host.selection()).toMatchObject({ accountId: 'grok', model: 'auto', effort: '', approvalMode: 'ask' });
+    expect(host.changes.at(-1)).toMatchObject({ accountId: 'grok', model: 'auto' });
     expect($('[data-testid="model-trigger"]').textContent?.trim()).toBe('Auto');
     $<HTMLButtonElement>('[data-testid="approval-chip"]').click();
     await render();

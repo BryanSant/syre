@@ -22,7 +22,7 @@ runs **one long-lived engine process per chat** and normalizes its output into
 | Agent | Engine | Launch | Signals we get |
 |---|---|---|---|
 | claude (any account) | `claudeEngine` | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages [--resume ID] --model M --effort E --permission-mode X --permission-prompt-tool stdio --mcp-config <json>` | `initialize` control request → models + efforts + account; `stream_event` deltas; `assistant` / `user` (tool_use / tool_result); `result` (is_error, terminal_reason, usage, cost); `rate_limit_event` (status, resetsAt, rateLimitType, utilization); `control_request can_use_tool` (permission elicitation); control requests `set_permission_mode`, `set_model`, `interrupt` |
-| grok, agy, copilot, cursor | `acpEngine` | `grok agent stdio`, `agy acp`, `copilot --acp`, `cursor-agent acp` | `initialize` (authMethods), `session/new` (sessionId, models with efforts, modes/configOptions), `session/prompt` → `session/update` (agent_message_chunk, agent_thought_chunk, tool_call, tool_call_update, plan), `session/request_permission` (elicitation), stopReason; `session/load` / resume; `session/set_mode`, `session/set_model`; JSON-RPC errors (auth required) |
+| grok, agy, copilot, muse | `acpEngine` | `grok agent stdio`, `agy acp`, `copilot --acp`, `muse acp` | `initialize` (authMethods), `session/new` (sessionId, models with efforts, modes/configOptions), `session/prompt` → `session/update` (agent_message_chunk, agent_thought_chunk, tool_call, tool_call_update, plan), `session/request_permission` (elicitation), stopReason; `session/load` / resume; `session/set_mode`, `session/set_model`; JSON-RPC errors (auth required) |
 | codex | `codexEngine` | `codex app-server` | `account/read`, `model/list`, `account/rateLimits/read` + `account/rateLimits/updated`, thread/turn events, approval requests (exec/patch) |
 | mock | `mockEngine` | in-process | deterministic events for tests (accounts, models, elicitations, errors) |
 
@@ -115,7 +115,6 @@ the user can cancel or wait). "Working" also shows the latest tool-call title as
   | grok | per-server `tool_timeout_sec` in `~/.grok/config.toml` (no session-level knob confirmed) | none; the note fallback covers it |
   | copilot | per-server `timeout` (ms) in its own MCP config; no deadline on tool calls by default (inferred) | none needed |
   | agy | 180 s (`timeoutSeconds` in its `mcp_config.json` only) | the hub returns "still open" after 170 s |
-  | cursor-agent | 60 s fixed (MCP SDK default; no override for HTTP servers) | the hub returns "still open" after 55 s |
 
   While a Syre tool (`ask_user`, `request_user_action`) runs, the engines' no-progress
   watchdog stays quiet.

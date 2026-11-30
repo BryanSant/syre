@@ -337,7 +337,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
     }
   },
   {
-    "agent": "cursor",
+    "agent": "grok",
     "source": "real file",
     "label": "Shell",
     "call": {
@@ -351,7 +351,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
     }
   },
   {
-    "agent": "cursor",
+    "agent": "grok",
     "source": "real file",
     "label": "Shell background",
     "call": {
@@ -365,7 +365,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
     }
   },
   {
-    "agent": "cursor",
+    "agent": "grok",
     "source": "real file",
     "label": "Read",
     "call": {
@@ -382,7 +382,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
     }
   },
   {
-    "agent": "cursor",
+    "agent": "grok",
     "source": "real file",
     "label": "Grep (output wrapped in <workspace_result>)",
     "call": {
@@ -396,7 +396,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
     }
   },
   {
-    "agent": "cursor",
+    "agent": "grok",
     "source": "real file",
     "label": "Glob",
     "call": {
@@ -410,7 +410,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
     }
   },
   {
-    "agent": "cursor",
+    "agent": "grok",
     "source": "real file",
     "label": "Task sub-agent",
     "call": {
@@ -1019,7 +1019,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
     }
   },
   {
-    "agent": "cursor-live (ACP)",
+    "agent": "grok-live (ACP)",
     "source": "testdata",
     "label": "execute via ACP (rawOutput has empty stdout, so output is the raw JSON)",
     "call": {
@@ -1033,7 +1033,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
     }
   },
   {
-    "agent": "cursor-live (ACP)",
+    "agent": "grok-live (ACP)",
     "source": "testdata",
     "label": "Task via ACP",
     "call": {
@@ -1047,7 +1047,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
     }
   },
   {
-    "agent": "acp-live (grok/agy/copilot/cursor)",
+    "agent": "acp-live (grok/agy/copilot)",
     "source": "constructed-from-code",
     "label": "edit with diff content (diff collapsed to a summary)",
     "call": {

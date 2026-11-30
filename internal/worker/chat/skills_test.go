@@ -86,18 +86,18 @@ func TestInstallSkillsIsIdempotentAndUpdatesInPlace(t *testing.T) {
 	}
 }
 
-func TestInstallSkillsCopiesIntoCursorAgyAndMuseUserFolders(t *testing.T) {
+func TestInstallSkillsCopiesIntoAgyAndMuseUserFolders(t *testing.T) {
 	plugin := filepath.Join(t.TempDir(), "agent-plugins", "syre")
 	home := t.TempDir()
 	// The user's own skill, which syred must never remove.
-	own := filepath.Join(home, ".cursor", "skills", "mine", "SKILL.md")
+	own := filepath.Join(home, ".gemini", "config", "skills", "mine", "SKILL.md")
 	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(own, []byte("---\nname: mine\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for agent, dir := range map[string]string{"cursor": ".cursor/skills", "agy": ".gemini/config/skills", "muse": ".config/muse/skills"} {
+	for agent, dir := range map[string]string{"agy": ".gemini/config/skills", "muse": ".config/muse/skills"} {
 		if _, err := InstallSkills(plugin, home, agent, []protocol.AgentSkill{{Name: "syre-scheduler", Content: testSkillV1}}); err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +116,7 @@ func TestInstallSkillsCopiesIntoCursorAgyAndMuseUserFolders(t *testing.T) {
 		}
 	}
 	removed, err := RemoveSkillCopies(plugin, home)
-	if err != nil || len(removed) != 4 {
+	if err != nil || len(removed) != 3 {
 		t.Fatalf("removed %v, err %v", removed, err)
 	}
 	if _, err := os.Stat(own); err != nil {
@@ -149,16 +149,16 @@ func (e *skillsEngine) Open(_ context.Context, _ Account, o protocol.AgentChatOp
 func TestManagerInstallsChatSkillsBeforeTheEngineStarts(t *testing.T) {
 	plugin := filepath.Join(t.TempDir(), "agent-plugins", "syre")
 	home := t.TempDir()
-	eng := &skillsEngine{agent: "cursor"}
+	eng := &skillsEngine{agent: "agy"}
 	tm := newTestManager(t, func(o *ManagerOptions) {
-		o.Engines = map[string]Engine{"cursor": eng}
+		o.Engines = map[string]Engine{"agy": eng}
 		o.Accounts = staticResolver{}
 		o.SkillPluginDir, o.SkillHome = plugin, home
 	})
 	cwd := t.TempDir()
-	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: "cursor", Cwd: cwd,
+	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: "agy", Cwd: cwd,
 		Skills: []protocol.AgentSkill{{Name: "syre-scheduler", Content: testSkillV1}}})
-	tm.Open(protocol.AgentChatOpen{ChatID: "c2", Agent: "cursor", Cwd: cwd})
+	tm.Open(protocol.AgentChatOpen{ChatID: "c2", Agent: "agy", Cwd: cwd})
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "hi"})
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c2", TurnID: "t2", Text: "hi"})
 	waitUntil(t, "both engines opened", func() bool {
@@ -177,7 +177,7 @@ func TestManagerInstallsChatSkillsBeforeTheEngineStarts(t *testing.T) {
 	}
 	for _, p := range []string{
 		filepath.Join(plugin, "skills", "syre-scheduler", "SKILL.md"),
-		filepath.Join(home, ".cursor", "skills", "syre-scheduler", "SKILL.md"),
+		filepath.Join(home, ".gemini", "config", "skills", "syre-scheduler", "SKILL.md"),
 	} {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("not installed: %v", err)
@@ -230,8 +230,8 @@ func TestSkillPluginDirReachesEachAgent(t *testing.T) {
 	if log := readLog(t, logPath); !strings.Contains(log, `"pluginDirs":["/p/syre"]`) {
 		t.Errorf("grok session/new lacks pluginDirs: %s", log)
 	}
-	// cursor, agy and muse read their user folders: no flag that their ACP mode ignores.
-	for _, ad := range []*acpAdapter{cursorAdapter, agyAdapter, museAdapter} {
+	// agy and muse read their user folders: no flag that their ACP mode ignores.
+	for _, ad := range []*acpAdapter{agyAdapter, museAdapter} {
 		if slices.Contains(ad.argv(acpLaunch{PluginDir: plugin}), "--plugin-dir") || ad.SkillsMeta {
 			t.Errorf("%s gets the plugin folder per session", ad.Agent)
 		}

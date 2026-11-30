@@ -2,6 +2,11 @@
 > usage/quota, multiple accounts, headless mode, approval modes and effort levels.
 > Gathered read-only on one macOS host; personal account details removed. Versions drift:
 > re-verify flags against `--help` before relying on them.
+>
+> **2026-11-30: cursor-agent is gone.** Cursor became Grok Build: grok 2.0 (the "unified"
+> channel, rolled out by xAI) replaces cursor-agent, runs Cursor's agent host and speaks
+> Cursor's formats. Syre dropped cursor-agent support; see "4b. grok 2.0" below. The
+> cursor-agent section (6) is kept as history.
 
 # Syre: subscription-first agent CLI research (macOS, 2026-11-22/23)
 
@@ -221,6 +226,41 @@ GROK_HOME=<empty> grok -p "…" --output-format json →
 - `summary.json` holds `info.cwd`, `session_summary` (the generated title), `current_model_id` and timestamps. `active_sessions.json` stayed `[]` during a headless run.
 - Versions before about September 2026 wrote no `turn_completed`. Permission prompts are not written.
 
+## 4b. grok 2.0 (Grok Build, the unified channel; checked 2026-11-30)
+
+Same binary as grok 1.0.96 stable (`grok --version`: `2.0.5 (…, public 1.0.96) [unified]`);
+`~/.grok/channel-switch.json` (`"channel": "unified"`, `"rollout": true`) records the switch,
+and `grok` links to `~/.grok/downloads/agent-host-2.0.5-<os>-<arch>`, so macOS names the
+process `agent-host-2.0.5` (argv[0] stays `grok`).
+
+- **Login.** `grok login` opens a picker: "Sign in with Cursor" / "Sign in with Grok". Both go
+  through cursor.com (`https://cursor.com/api/auth/login?…surface=grok-build&unified_login=1…`,
+  no device code); success prints "Signed in as" / "Logged in as". It honours `BROWSER`.
+  `~/.grok/auth.json` gains a `cursor::session` entry; the `https://auth.x.ai` one is no
+  longer refreshed. No Keychain: grok's own login is that file, and its embedded Cursor
+  worker runs with `AGENT_CLI_CREDENTIAL_STORE=memory` + `CURSOR_AUTH_TOKEN`.
+- **Usage.** The plan is a merged Cursor plan (`GetPlanInfo` `isMerged`): Cursor's
+  `DashboardService/GetCurrentPeriodUsage` with the `cursor::session` key gives it (weekly
+  on Premium). cli-chat-proxy.grok.com answers that key 401.
+- **ACP** (`grok agent stdio`). Plain model ids (grok-4.7, claude-opus-5-5, gpt-5.5, …) and
+  a `reasoning_effort` config option. grok's own notifications moved from
+  `_x.ai/session/update` to `_x.ai/session_notification` (same updates: subagent_spawned /
+  subagent_finished, task_backgrounded / task_completed, turn_completed). A sub-agent's
+  thoughts and tool calls stream as `session/update` under its own sessionId.
+- **Sessions.** No `sessions/<cwd>/<id>/updates.jsonl` any more. Under `~/.grok/agent-host/`:
+  `sessions/<id>/` (`meta.json`: sessionId, workspacePaths, title, latestRootBlobIdHex;
+  `session.sqlite`: content-addressed blobs in `cursorDiskKV` under `agentKv:blob:<id>`,
+  the cursor-agent message format; `usage.json`; `grok-session-model`),
+  `session-leases/<id>.lock` (held by the grok process running it; first line its pid),
+  `projects/<cwd slug>/agent-transcripts/<id>/<id>.jsonl` (appended live; sub-agents under
+  `subagents/<child>/`, ending `{"type":"turn_ended"}`), and `projects/<slug>/terminals/<n>.txt`
+  for background shells. A sub-agent's Task call reaches the store only when it ends.
+  `--session-id` is still honoured by `--single` and the TUI.
+- **Processes.** The TUI starts its agent host under a `/bin/sh -c` supervisor (`$0`
+  `grok-agent-host-supervisor`) with a watcher subshell, then a node daemon that runs the
+  tool shells.
+- **Open:** its MCP tool-call deadline (cursor-agent's was a fixed 60 s; grok 1.x's 6000 s).
+
 ## 5. agy (Google Antigravity CLI)
 
 **Binary/version.** `/opt/homebrew/bin/agy` (Mach-O, about 229 MB). `agy --version` → `1.5.14`. Data in `~/.gemini/antigravity-cli/` (settings.json, history.jsonl, conversations/, `log/cli-*.log`). Shared config in `~/.gemini/config/` (hooks.json, mcp_config.json, skills).
@@ -265,7 +305,7 @@ GROK_HOME=<empty> grok -p "…" --output-format json →
 
 **Verdict (built, SYR-EE2KX).** The observed agy source reads all of the above through syred's SQLite driver. Over the 80 local conversations it reads in 1.2 s: 95 prompts, 197 replies, about 4,900 tool calls, 198 turn ends, usage and models. Live it shows running, idle at the turn's end, and done when agy exits. Field numbers are not a public contract: the decoder takes what parses and skips the rest.
 
-## 6. cursor-agent
+## 6. cursor-agent (history: replaced by grok 2.0 on 2026-11-30, no longer supported)
 
 **Binary/version.** `/opt/homebrew/bin/cursor-agent` → `/opt/homebrew/Caskroom/cursor-cli/2026.11.19-f005e9d/dist-package/cursor-agent` (bash launcher plus bundled node and JS). `--version` → `2026.11.19-f005e9d`. `cursor-agent about` reports CLI Version `2026.11.22-e9042b2`, Subscription Tier <tier>, Model Auto.
 

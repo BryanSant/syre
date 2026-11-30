@@ -110,7 +110,7 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 		}()
 	}
 
-	// Agents whose initialize carries no version (cursor) get it from --version.
+	// Agents whose initialize carries no version get it from --version.
 	var verCh chan string
 	if len(e.ad.VersionArgs) > 0 {
 		verCh = make(chan string, 1)

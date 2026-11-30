@@ -99,14 +99,14 @@ func TestClaudeJSONLParserAndUsageDeltas(t *testing.T) {
 }
 
 // syred advertises and `syred doctor` lists every driver in the default registry.
-func TestDefaultRegistryIncludesCopilotAndCursor(t *testing.T) {
-	for name, bin := range map[string]string{"copilot": "copilot", "cursor": "cursor-agent"} {
+func TestDefaultRegistryIncludesCopilot(t *testing.T) {
+	for name, bin := range map[string]string{"copilot": "copilot"} {
 		d, ok := DefaultRegistry.Get(name)
 		if !ok {
 			t.Fatalf("%s driver not registered", name)
 		}
 		spec := d.BuildCommand(LaunchOptions{Prompt: "x", Mode: protocol.TaskModeOneshot})
-		// An installed CLI may be found as cursor-agent.exe or a .cmd shim on Windows.
+		// An installed CLI may be found as copilot.exe or a .cmd shim on Windows.
 		base := filepath.Base(spec.Binary)
 		if got := strings.TrimSuffix(base, filepath.Ext(base)); got != bin {
 			t.Fatalf("%s binary = %q, want %s", name, spec.Binary, bin)

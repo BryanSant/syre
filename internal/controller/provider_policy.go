@@ -18,7 +18,7 @@ const AuditPlacementSubstitute = "placement.substitute"
 // knownProviderAgents are the agent names a provider.disable target can mean
 // as an agent-wide disable. Account ids that collide with these names are
 // agent-wide unless scope is explicitly account.
-var knownProviderAgents = []string{"claude", "codex", "grok", "agy", "cursor", "copilot", "muse", "mock"}
+var knownProviderAgents = []string{"claude", "codex", "grok", "agy", "copilot", "muse", "mock"}
 
 func canonicalAgent(name string) (string, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
@@ -38,8 +38,6 @@ func providerAgentLabel(name string) string {
 		return "Grok"
 	case "agy":
 		return "Antigravity"
-	case "cursor":
-		return "Cursor"
 	case "copilot":
 		return "Copilot"
 	case "muse":

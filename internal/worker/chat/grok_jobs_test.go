@@ -49,7 +49,6 @@ func TestGrokACPJobsIgnored(t *testing.T) {
 	s.loading = true
 	s.handle("_x.ai/session/update", nil, []byte(grokStart))
 	s.loading = false
-	s.children = map[string]*acpChild{"s1-sub": {}}
 	s.handle("_x.ai/session/update", nil, []byte(`{"sessionId":"s1-sub","update":{"sessionUpdate":"task_backgrounded","task_id":"t-9"}}`))
 	s.handle("_x.ai/session/update", []byte(`1`), []byte(grokStart))
 	if len(*got) != 0 {

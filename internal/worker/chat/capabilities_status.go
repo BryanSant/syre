@@ -61,17 +61,6 @@ func CLIStatus(ctx context.Context, acct Account) protocol.AgentAccount {
 		case err == nil:
 			a.Auth.State = protocol.AuthLoggedOut
 		}
-	case "cursor":
-		out, _, _ := runStatus(ctx, acct, "status", "--format", "json")
-		var st struct {
-			IsAuthenticated *bool `json:"isAuthenticated"`
-		}
-		if unmarshal(out, &st) == nil && st.IsAuthenticated != nil {
-			a.Auth.State = protocol.AuthLoggedOut
-			if *st.IsAuthenticated {
-				a.Auth.State = protocol.AuthOK
-			}
-		}
 	case "grok":
 		// `grok models` exits 0 either way; the first line says whether we are logged in.
 		out, _, _ := runStatus(ctx, acct, "models")

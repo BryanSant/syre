@@ -20,7 +20,6 @@ func TestBuiltinFlowsValidAndRegistered(t *testing.T) {
 		"claude":  false,
 		"codex":   false,
 		"copilot": false,
-		"cursor":  false,
 		"grok":    false,
 	}
 	for _, f := range flows {
@@ -231,48 +230,6 @@ func TestBuiltinFlowCopilotDeviceCode(t *testing.T) {
 	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
 }
 
-func TestBuiltinFlowCursorBrowserLink(t *testing.T) {
-	fp := newFakePty()
-	var gotSpec LaunchSpec
-	events := make(chan protocol.AgentLoginEvent, 16)
-
-	eng := NewEngine(Options{
-		ResolveAccount: func(id string) (chat.Account, error) {
-			return chat.Account{ID: id, Agent: "cursor", Binary: "/usr/local/bin/cursor-agent"}, nil
-		},
-		StartPty: func(_ context.Context, spec LaunchSpec) (Pty, error) {
-			gotSpec = spec
-			return fp, nil
-		},
-		StatusProbe: func(_ context.Context, acct chat.Account) protocol.AgentAccount {
-			return protocol.AgentAccount{ID: acct.ID, Agent: acct.Agent, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}
-		},
-		OnEvent:     func(ev protocol.AgentLoginEvent) { events <- ev },
-		Flows:       BuiltinFlows(),
-		DisableShim: true,
-	})
-	defer eng.Shutdown()
-
-	if _, err := eng.Start(protocol.AgentLoginStart{AccountID: "cursor"}); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	fp.EmitFixture(t, "cursor_login.ansi")
-
-	urlEv := expectEvent(t, events, protocol.LoginEventURL, 5*time.Second)
-	wantURL := "https://cursor.com/loginDeepControl?challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&uuid=00000000-0000-4000-8000-000000000001&mode=login&redirectTarget=cli&supportsSelectedTeamLogin=true"
-	if urlEv.URL != wantURL {
-		t.Fatalf("url = %q, want %q", urlEv.URL, wantURL)
-	}
-	if wantArgs := []string{"login"}; !slices.Equal(gotSpec.Args, wantArgs) {
-		t.Fatalf("launch args = %v, want %v", gotSpec.Args, wantArgs)
-	}
-
-	fp.Emit([]byte("\r\nLogin successful!\r\n"))
-	fp.Exit()
-	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
-}
-
 func TestBuiltinFlowGrokDeviceCode(t *testing.T) {
 	fp := newFakePty()
 	var gotSpec LaunchSpec
@@ -476,7 +433,6 @@ func TestLoginFixturesSanitized(t *testing.T) {
 		"claude_login.ansi",
 		"codex_login.ansi",
 		"copilot_login.ansi",
-		"cursor_login.ansi",
 		"grok_login.ansi",
 		"grok2_picker.ansi",
 		"grok2_picker_grok.ansi",

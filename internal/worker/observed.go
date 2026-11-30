@@ -51,7 +51,6 @@ type observedSessions struct {
 	codexDirs   func() []observe.CodexDir
 	grokDirs    func() []observe.GrokDir
 	copilotDirs func() []observe.CopilotDir
-	cursorDirs  func() []observe.CursorDir
 	agyDirs     func() []observe.AgyDir
 	museDirs    func() []observe.MuseDir
 
@@ -87,7 +86,6 @@ type observedConfig struct {
 	CodexDirs   func() []observe.CodexDir
 	GrokDirs    func() []observe.GrokDir
 	CopilotDirs func() []observe.CopilotDir
-	CursorDirs  func() []observe.CursorDir
 	AgyDirs     func() []observe.AgyDir
 	MuseDirs    func() []observe.MuseDir
 	Procs       observe.CodexProcs
@@ -143,16 +141,15 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 		grok.ProcTTL, grok.ListEvery = -1, -1
 	}
 	copilot := &observe.CopilotSource{Dirs: cfg.CopilotDirs, Procs: cfg.Procs}
-	cursor := &observe.CursorSource{Dirs: cfg.CursorDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd}
 	agy := &observe.AgySource{Dirs: cfg.AgyDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd, ProbeDir: chat.IsProbeDir}
 	muse := &observe.MuseSource{Dirs: cfg.MuseDirs, Procs: cfg.Procs, OpenFiles: processOpenFiles, Cwd: procCwd}
 	if cfg.Fresh {
-		copilot.ProcTTL, cursor.ProcTTL, agy.ProcTTL = -1, -1, -1
+		copilot.ProcTTL, agy.ProcTTL = -1, -1
 		muse.ProcTTL, muse.ListEvery = -1, -1
 	}
-	o.sources = []observe.Source{claude, codex, grok, copilot, cursor, agy, muse}
+	o.sources = []observe.Source{claude, codex, grok, copilot, agy, muse}
 	o.claudeDirs, o.codexDirs, o.grokDirs, o.copilotDirs = cfg.ClaudeDirs, cfg.CodexDirs, cfg.GrokDirs, cfg.CopilotDirs
-	o.cursorDirs, o.agyDirs, o.museDirs = cfg.CursorDirs, cfg.AgyDirs, cfg.MuseDirs
+	o.agyDirs, o.museDirs = cfg.AgyDirs, cfg.MuseDirs
 	o.reg = observe.New(observe.Config{
 		Sources: o.sources,
 		Managed: func(s observe.Session) bool {
@@ -200,9 +197,6 @@ func (o *observedSessions) sourcedAgents() map[string]bool {
 	}
 	if o.copilotDirs != nil && len(o.copilotDirs()) > 0 {
 		out["copilot"] = true
-	}
-	if o.cursorDirs != nil && len(o.cursorDirs()) > 0 {
-		out["cursor"] = true
 	}
 	if o.agyDirs != nil && len(o.agyDirs()) > 0 {
 		out["agy"] = true
@@ -709,43 +703,6 @@ func copilotHomes(accounts *chat.AccountRegistry) []observe.CopilotDir {
 
 // osProcTable is the process table observed sources check PIDs against.
 func osProcTable() observe.CodexProcs { return shells.OSSource() }
-
-// observedCursorDirs is replaced by tests, as observedClaudeDirs.
-var observedCursorDirs = cursorHomes
-
-// cursorHomes lists the config dir of every cursor-agent account with chats in it: each
-// extra account's CURSOR_CONFIG_DIR, syred's own CURSOR_CONFIG_DIR, and ~/.cursor.
-func cursorHomes(accounts *chat.AccountRegistry) []observe.CursorDir {
-	home, _ := os.UserHomeDir()
-	var out []observe.CursorDir
-	seen := map[string]bool{}
-	add := func(account, dir string) {
-		if dir == "" {
-			return
-		}
-		if strings.HasPrefix(dir, "~/") && home != "" {
-			dir = filepath.Join(home, dir[2:])
-		}
-		dir = filepath.Clean(dir)
-		if seen[dir] || !dirExists(filepath.Join(dir, "chats")) {
-			return
-		}
-		seen[dir] = true
-		out = append(out, observe.CursorDir{Account: account, Dir: dir})
-	}
-	if accounts != nil {
-		for _, e := range accounts.List() {
-			if e.Agent == "cursor" && !e.IsDefault {
-				add(e.ID, e.Env["CURSOR_CONFIG_DIR"])
-			}
-		}
-	}
-	add("", os.Getenv("CURSOR_CONFIG_DIR"))
-	if home != "" {
-		add("", filepath.Join(home, ".cursor"))
-	}
-	return out
-}
 
 // observedAgyDirs is replaced by tests, as observedClaudeDirs.
 var observedAgyDirs = agyHomes

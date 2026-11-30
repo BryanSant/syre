@@ -54,8 +54,6 @@ const skillPluginManifest = `{"name":"syre","version":"1.0.0","description":"Ski
 // skills ("" for agents that do).
 func userSkillsDir(agent, home string) string {
 	switch agent {
-	case "cursor":
-		return filepath.Join(home, ".cursor", "skills")
 	case "agy":
 		return filepath.Join(home, ".gemini", "config", "skills")
 	case "muse":
@@ -125,11 +123,11 @@ func withCopyMarker(content string) string {
 }
 
 // RemoveSkillCopies removes the skills syred copied into the user skill folders of
-// cursor, agy and muse (the files that carry its marker) and the plugin folder pluginDir.
+// agy and muse (the files that carry its marker) and the plugin folder pluginDir.
 // It returns the paths it removed.
 func RemoveSkillCopies(pluginDir, home string) ([]string, error) {
 	var removed []string
-	for _, agent := range []string{"cursor", "agy", "muse"} {
+	for _, agent := range []string{"agy", "muse"} {
 		dir := userSkillsDir(agent, home)
 		entries, err := os.ReadDir(dir)
 		if err != nil {

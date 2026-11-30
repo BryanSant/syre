@@ -140,7 +140,7 @@ func TestCommanderPromptPointsAtTheSkillOnlyWhereTheAgentLoadsIt(t *testing.T) {
 		t.Errorf("the skill pointer (%d bytes) should be shorter than the prompt it replaces (%d)",
 			len(commander.SchedulingSkillPrompt), len(commander.SchedulingPrompt))
 	}
-	for _, agent := range []string{"claude", "codex", "grok", "copilot", "cursor", "agy"} {
+	for _, agent := range []string{"claude", "codex", "grok", "copilot", "agy"} {
 		p := commander.AgentSystemPrompt(true, agent)
 		if !strings.Contains(p, commander.SchedulingSkillPrompt) || strings.Contains(p, commander.SchedulingPrompt) {
 			t.Errorf("%s: commander prompt should point at the skill instead of carrying the scheduling prompt", agent)

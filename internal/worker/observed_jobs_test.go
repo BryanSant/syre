@@ -179,10 +179,10 @@ func TestObservedJobDetailRefusesOtherFiles(t *testing.T) {
 // A cursor-agent background shell ends in its terminal file only: the cursor poller
 // reads it, and keeps the job while the file says it runs though no process matches
 // (cursor-agent's shells read their command from a wrapper's stdin).
-func TestObservedJobsPollCursorTerminals(t *testing.T) {
+func TestObservedJobsPollGrokHostTerminals(t *testing.T) {
 	f := newJobsFixture(t)
-	f.s.Agent = "cursor"
-	term := filepath.Join(f.dir, ".cursor", "projects", "work-demo", "terminals", "334754.txt")
+	f.s.Agent = "grok"
+	term := filepath.Join(f.dir, ".grok", "agent-host", "projects", "work-demo", "terminals", "334754.txt")
 	if err := os.MkdirAll(filepath.Dir(term), 0o755); err != nil {
 		t.Fatal(err)
 	}

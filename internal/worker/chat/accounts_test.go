@@ -35,7 +35,7 @@ func TestAccountsDefaults(t *testing.T) {
 	home := isolateHome(t)
 	r := NewAccountRegistry(AccountOptions{
 		HomeDir: home, DisableWrappers: true,
-		LookPath: fakeBins("/bin", "claude", "cursor-agent", "agy", "codex", "grok", "copilot"),
+		LookPath: fakeBins("/bin", "claude", "agy", "codex", "grok", "copilot"),
 	})
 	var ids []string
 	for _, e := range r.List() {
@@ -44,12 +44,12 @@ func TestAccountsDefaults(t *testing.T) {
 			t.Errorf("default account = %+v", e)
 		}
 	}
-	if want := []string{"claude", "codex", "grok", "agy", "cursor", "copilot"}; !slices.Equal(ids, want) {
+	if want := []string{"claude", "codex", "grok", "agy", "copilot"}; !slices.Equal(ids, want) {
 		t.Fatalf("ids = %v, want %v", ids, want)
 	}
-	cur, _ := r.Entry("cursor")
-	if cur.Agent != "cursor" || cur.Binary != filepath.Join("/bin", "cursor-agent") || cur.Label != "Cursor" {
-		t.Fatalf("cursor = %+v", cur)
+	cp, _ := r.Entry("copilot")
+	if cp.Agent != "copilot" || cp.Binary != filepath.Join("/bin", "copilot") || cp.Label != "Copilot" {
+		t.Fatalf("copilot = %+v", cp)
 	}
 	acct, err := r.Resolve("claude", "")
 	if err != nil || acct.ID != "claude" || len(acct.Env) != 0 {

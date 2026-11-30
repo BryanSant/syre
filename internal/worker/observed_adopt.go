@@ -35,8 +35,6 @@ func AdoptEligibleAgent(agent string) (bool, string) {
 	switch strings.ToLower(strings.TrimSpace(agent)) {
 	case "claude", "codex", "grok", "agy", "copilot", "muse", "mock":
 		return true, ""
-	case "cursor":
-		return false, "Cursor CLI chats use a separate store from Cursor ACP and cannot be adopted yet."
 	default:
 		return false, fmt.Sprintf("%s does not support adopting observed sessions.", cmp.Or(agent, "This agent"))
 	}
@@ -325,9 +323,6 @@ func BuildCLIResumeHint(agent string, acct chat.Account, sessionID, cwd string) 
 	case "copilot":
 		args = bin + " --resume " + shellQuote(sessionID)
 		envKeys = []string{"COPILOT_HOME"}
-	case "cursor":
-		args = bin + " --resume " + shellQuote(sessionID)
-		envKeys = []string{"CURSOR_CONFIG_DIR"}
 	default:
 		// muse and unknown agents have no verified CLI resume flag; return empty command
 		// so the caller still displays the generic session_id and cwd.
@@ -364,10 +359,5 @@ func resumeBinary(agent string, acct chat.Account) string {
 			return b
 		}
 	}
-	switch agent {
-	case "cursor":
-		return "cursor-agent"
-	default:
-		return agent
-	}
+	return agent
 }

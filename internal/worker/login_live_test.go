@@ -208,14 +208,6 @@ func TestLiveLoginCopilot(t *testing.T) {
 	})
 }
 
-func TestLiveLoginCursor(t *testing.T) {
-	runLiveLoginTest(t, "SYRE_LIVE_CURSOR", liveLoginExpect{
-		agent:     "cursor",
-		binary:    "cursor-agent",
-		urlPrefix: "https://cursor.com/loginDeepControl?",
-	})
-}
-
 func TestLiveLoginGrok(t *testing.T) {
 	// grok 1.x signs in with an x.ai device code; grok 2.0 (the unified channel) through
 	// a cursor.com link with no code, after picking "Sign in with Grok".

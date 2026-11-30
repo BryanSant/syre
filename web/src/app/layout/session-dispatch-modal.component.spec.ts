@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, cursorAccount } from '../../testing/agent-chat.fixtures';
+import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, grokAccount } from '../../testing/agent-chat.fixtures';
 import { Ticket, Worker } from '../core/models/syre.models';
 import { ApiClientService, ApiError } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
@@ -75,7 +75,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     vi.spyOn(fleet, 'refresh').mockResolvedValue();
     vi.spyOn(fleet, 'loadSettings').mockResolvedValue();
     const accounts = TestBed.inject(AgentAccountsStore);
-    accounts.byWorker.set({ [FIXTURE_WORKER_ID]: [claudeAccount(), claude2Account(), codexLoggedOut(), cursorAccount()] });
+    accounts.byWorker.set({ [FIXTURE_WORKER_ID]: [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()] });
   });
 
   afterEach(() => {
@@ -172,11 +172,11 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     const { $, el, render } = await setup();
     $<HTMLButtonElement>('[data-testid="account-chip"]').click();
     await render();
-    (el.querySelector('[data-account="cursor"]') as HTMLButtonElement).click();
+    (el.querySelector('[data-account="grok"]') as HTMLButtonElement).click();
     await render();
     $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
     await render();
-    expect(createSession.mock.calls[0][0]).toMatchObject({ agent: 'cursor', account_id: 'cursor', model: 'auto', approval_mode: 'ask' });
+    expect(createSession.mock.calls[0][0]).toMatchObject({ agent: 'grok', account_id: 'grok', model: 'auto', approval_mode: 'ask' });
     expect(createSession.mock.calls[0][0].effort).toBeUndefined();
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claude2Account, claudeAccount, codexLoggedOut, cursorAccount, agyAccount, copilotAccount } from '../../../testing/agent-chat.fixtures';
+import { claude2Account, claudeAccount, codexLoggedOut, grokAccount, agyAccount, copilotAccount } from '../../../testing/agent-chat.fixtures';
 import { accountHealth, alternativeAccounts, billingLabel, bindingWindow, formatCountdown, formatResetTime, isCycleWindow, outOfUsageText, spendText, usageAsOf, usedPercent, windowDisplayName, windowName, windowResetText } from './agent-usage';
 
 describe('agent usage helpers', () => {
@@ -26,12 +26,12 @@ describe('agent usage helpers', () => {
     expect(accountHealth(claudeAccount({ usage: [{ window: 'five_hour', used_percent: 85 }] }))).toBe('warning');
     expect(accountHealth(claudeAccount())).toBe('ok');
     expect(accountHealth(codexLoggedOut())).toBe('logged_out');
-    expect(usedPercent(cursorAccount({ usage: undefined, usage_note: 'Cursor keeps its sign-in in the macOS Keychain' }))).toBeNull();
-    expect(usedPercent(cursorAccount())).toBe(82); // its fullest pool
+    expect(usedPercent(grokAccount({ usage: undefined, usage_note: 'Not signed in to Grok' }))).toBeNull();
+    expect(usedPercent(grokAccount())).toBe(82); // its fullest pool
   });
 
   it('suggests other usable accounts of the same agent only', () => {
-    const all = [claudeAccount(), claude2Account(), codexLoggedOut(), cursorAccount()];
+    const all = [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()];
     expect(alternativeAccounts(claude2Account(), all).map((a) => a.id)).toEqual(['claude']);
     expect(alternativeAccounts(claudeAccount(), all)).toEqual([]); // claude2 is exhausted
     expect(alternativeAccounts(codexLoggedOut(), all)).toEqual([]);
@@ -60,7 +60,7 @@ describe('agent usage helpers', () => {
 
   it('names vendor buckets, dates billing-cycle resets and marks stale numbers (SYR-AWKXV)', () => {
     const now = new Date('2026-11-28T06:00:00Z');
-    const cursor = cursorAccount();
+    const cursor = grokAccount();
     expect(cursor.usage!.map(windowDisplayName)).toEqual(['Plan total', 'Cursor Models', 'Other Models']);
     expect(windowResetText(cursor.usage![0], now)).toMatch(/^resets (Dec 1|Nov 30)$/);
     const agy = agyAccount();

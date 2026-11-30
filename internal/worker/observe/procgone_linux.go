@@ -12,7 +12,7 @@ import (
 var procRoot = "/proc"
 
 // procGone reports that pid has exited: no /proc/<pid>/stat, or a zombie. stat stays
-// readable for a process that hides its cwd and fd (cursor-agent is non-dumpable), so
+// readable for a process that hides its cwd and fd (a non-dumpable one), so
 // this is a cheap check that needs no full process listing.
 func procGone(pid int) bool {
 	raw, err := os.ReadFile(procRoot + "/" + strconv.Itoa(pid) + "/stat")

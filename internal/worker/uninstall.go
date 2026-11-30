@@ -459,7 +459,7 @@ func (u *Uninstaller) removeSharedIfLast(rep *UninstallReport, workerID string, 
 		}
 	}
 	// The agent chat skills syred installed (its plugin folder, and the copies in the
-	// cursor and agy user skill folders; SYR-BPFVN).
+	// agy and muse user skill folders; SYR-BPFVN).
 	if dir != "" && u.Installer != nil && u.Installer.Env.Home != "" {
 		removed, err := chat.RemoveSkillCopies(chat.SkillPluginDir(dir), u.Installer.Env.Home)
 		if err != nil {

@@ -67,7 +67,6 @@ func TestMain(m *testing.M) {
 	observedCodexDirs = func(*chat.AccountRegistry) []observe.CodexDir { return nil }
 	observedGrokDirs = func(*chat.AccountRegistry) []observe.GrokDir { return nil }
 	observedCopilotDirs = func(*chat.AccountRegistry) []observe.CopilotDir { return nil }
-	observedCursorDirs = func(*chat.AccountRegistry) []observe.CursorDir { return nil }
 	observedAgyDirs = func(*chat.AccountRegistry) []observe.AgyDir { return nil }
 	observedMuseDirs = func(*chat.AccountRegistry) []observe.MuseDir { return nil }
 	// A removed test daemon records the removal instead of uninstalling anything.

@@ -34,7 +34,7 @@ import {
 import { PolicyDirective } from '../core/models/syre.models';
 
 /** The agents Syre supports: the footer lists each one, used or not (SYR-S9Z25). */
-export const SUPPORTED_AGENTS = ['claude', 'codex', 'grok', 'agy', 'cursor', 'copilot', 'muse'] as const;
+export const SUPPORTED_AGENTS = ['claude', 'codex', 'grok', 'agy', 'copilot', 'muse'] as const;
 
 /**
  * One entry in the footer: an account with its usage, or a muted one that says why it has

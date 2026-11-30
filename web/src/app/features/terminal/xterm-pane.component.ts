@@ -372,11 +372,9 @@ export class XtermPaneComponent implements OnDestroy {
       case 'agy':
         return 'Antigravity';
       case 'grok':
-        return 'Grok';
+        return 'Grok Build';
       case 'copilot':
         return 'GitHub Copilot';
-      case 'cursor':
-        return 'Cursor Agent';
       case 'muse':
         return 'Muse Code';
       case 'shell':

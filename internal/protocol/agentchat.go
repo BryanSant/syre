@@ -3,10 +3,10 @@ package protocol
 import "time"
 
 // Agent chat: chatting with a subscription-backed agent CLI (claude, codex, grok, agy,
-// cursor, copilot) through its structured headless protocol, never a TTY:
+// copilot, muse) through its structured headless protocol, never a TTY:
 //
 //   - claude: `-p --input-format stream-json --output-format stream-json` (persistent)
-//   - grok, agy, copilot, cursor: Agent Client Protocol (ACP) over stdio (persistent)
+//   - grok, agy, copilot, muse: Agent Client Protocol (ACP) over stdio (persistent)
 //   - codex: `codex app-server` JSON-RPC (persistent)
 //
 // syred owns one engine process per chat session, normalizes everything the CLI emits
@@ -40,7 +40,7 @@ const (
 // AgentChatOpen opens (or re-attaches to) an engine session for ChatID.
 type AgentChatOpen struct {
 	ChatID       string `json:"chat_id"`
-	Agent        string `json:"agent"`      // driver name: claude, codex, grok, agy, cursor, copilot, mock
+	Agent        string `json:"agent"`      // driver name: claude, codex, grok, agy, copilot, muse, mock
 	AccountID    string `json:"account_id"` // worker-local account id; "" = the agent's default account
 	Cwd          string `json:"cwd"`
 	Model        string `json:"model,omitempty"`
@@ -388,7 +388,7 @@ type AgentJob struct {
 	ExitCode *int   `json:"exit_code,omitempty"`
 	// OutputFile is where a background shell's output goes (on the agent's machine).
 	OutputFile string `json:"output_file,omitempty"`
-	// PID is the shell's process when the agent says (cursor): the process tree's shell
+	// PID is the shell's process when the agent says (grok 2.0): the process tree's shell
 	// with that pid is this job's, whatever its command line looks like.
 	PID int `json:"pid,omitzero"`
 }
@@ -582,7 +582,7 @@ type AgentAccount struct {
 	Usage           []AgentRateLimit    `json:"usage,omitempty"`
 	// Credits is the plan's prepaid balance, when it has one (codex: credits.balance).
 	Credits *AgentCredits `json:"credits,omitzero"`
-	// UsageNote explains missing usage (e.g. "Cursor exposes usage only in its TUI").
+	// UsageNote explains missing usage (e.g. "Not signed in to Grok").
 	UsageNote string    `json:"usage_note,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
 	// ChatSupported is false when this agent has no structured headless protocol.

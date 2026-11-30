@@ -7,7 +7,7 @@
 // label as the line's hover title. It understands the label shapes every engine Syre
 // drives produces (docs/design/activity.md): claude stream-json titles ("Run: …",
 // "Read: …", "Search: …"), codex items ("Run: …", "Edit: a, b") and PTY lines ("exec …",
-// "Edited …"), ACP titles from grok, copilot, cursor-agent and agy/gemini, PTY session-log
+// "Edited …"), ACP titles from grok, copilot and agy/gemini, PTY session-log
 // labels ("Bash: …", "view", "search_replace: …") and observed-session hooks.
 package nowline
 

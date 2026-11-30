@@ -267,28 +267,7 @@ type acpUpdate struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 	} `json:"availableCommands"`
-	// subagent_spawned / subagent_state_update (cursor, when the client advertises
-	// clientCapabilities._meta.subagents): the child's own session id, its type name,
-	// its task (the prompt's start) and its state; _meta.cursor.toolCallId is the
-	// parent's tool call that started it.
-	SubagentSessionID string `json:"subagentSessionId"`
-	Name              string `json:"name"`
-	Task              string `json:"task"`
-	State             string `json:"state"`
-
 	Meta map[string]jsontext.Value `json:"_meta"`
-}
-
-// subagentToolCallID is the parent's tool call that started the sub-agent of a
-// subagent_spawned / subagent_state_update (_meta.cursor.toolCallId).
-func (u *acpUpdate) subagentToolCallID() string {
-	var m struct {
-		ToolCallID string `json:"toolCallId"`
-	}
-	if raw, ok := u.Meta["cursor"]; ok {
-		_ = unmarshal(raw, &m)
-	}
-	return m.ToolCallID
 }
 
 // acpContentBlock is one ContentBlock (text, image, resource, resource_link) or one

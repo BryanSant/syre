@@ -73,10 +73,6 @@ var knownAgents = []agentInfo{
 			"acp_login":   {"acp", "--login"},
 			"interactive": {},
 		}},
-	{Agent: "cursor", Binary: "cursor-agent", Label: "Cursor", ConfigEnv: []string{"CURSOR_CONFIG_DIR"},
-		TokenEnv: "CURSOR_API_KEY", ClearEnv: []string{"CURSOR_API_KEY"}, KeychainBound: true,
-		Relogin:      "cursor-agent login",
-		LoginEntries: map[string][]string{"login": {"login"}}},
 	{Agent: "copilot", Binary: "copilot", Label: "Copilot", ConfigEnv: []string{"COPILOT_HOME", "GH_CONFIG_DIR"},
 		TokenEnv: "COPILOT_GITHUB_TOKEN", ClearEnv: []string{"COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"},
 		KeychainBound: true, Relogin: "copilot login --device-code",
@@ -397,12 +393,6 @@ func accountNote(e AccountEntry) string {
 	}
 	if e.tokenFile != "" || (info.TokenEnv != "" && e.Env[info.TokenEnv] != "") {
 		return ""
-	}
-	if e.Agent == "cursor" && cursorFileStore(e.Env) {
-		if strings.TrimSpace(e.Env["HOME"]) != "" {
-			return ""
-		}
-		return "On macOS Cursor keeps its login in $HOME/.cursor/auth.json, so this account uses the same sign-in as the default one unless it sets its own HOME" + tokenHint(info)
 	}
 	return info.Label + " keeps its login in the macOS Keychain, so per-directory accounts are not supported on macOS: this account uses the same sign-in as the default one" +
 		tokenHint(info)

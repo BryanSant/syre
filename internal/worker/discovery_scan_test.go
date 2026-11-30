@@ -20,18 +20,14 @@ func TestPassiveAgentNames(t *testing.T) {
 		{"claude", argv(), "claude"},
 		{"/usr/local/bin/codex", argv(), "codex"},
 		{"copilot", argv(), "copilot"},
-		{"cursor-agent", argv(), "cursor"},
 		{"grok", argv(), "grok"},
 		// grok 2.0 on macOS: named after the binary its symlink points to.
 		{"agent-host-2.0.5", argv("grok", "-m", "grok-4.6"), "grok"},
 		{"agent-host-2.0.5", argv("/opt/other/agent-host"), ""},
-		// cursor-agent's launcher: exec -a "$0" node index.js
-		{"node", argv("/home/u/.local/bin/cursor-agent", "--use-system-ca", "/home/u/.local/share/cursor-agent/versions/2026.11.22/index.js"), "cursor"},
 		{"node", argv("node", "/usr/lib/node_modules/@github/copilot/index.js"), "copilot"},
 		{"2.1.332", argv("/Users/u/.local/bin/claude", "--resume"), "claude"},
 		{"2.1.332", argv("claude"), "claude"},
 		{"1.2.3", argv("/opt/other/thing"), ""},
-		{"node-MainThread", argv("/home/u/.local/bin/cursor-agent", "-e", "x"), "cursor"},
 		{"MainThread", argv("copilot", "-p", "hi"), "copilot"},
 		{"MainThread", argv("/usr/bin/something"), ""},
 		// An editor's Copilot language server is not the copilot CLI.
@@ -62,7 +58,7 @@ func TestPassiveAgentNames(t *testing.T) {
 				name string
 				argv func() []string
 				want string
-			}{"node.exe", argv(`node.exe`, `C:\Users\u\AppData\Local\cursor-agent\versions\1\index.js`), "cursor"},
+			}{"node.exe", argv(`node.exe`, `C:\Users\u\AppData\Roaming\npm\node_modules\@github\copilot\index.js`), "copilot"},
 		)
 	}
 	for _, c := range cases {
@@ -94,12 +90,12 @@ func TestPassiveScanReadsTheProcessTable(t *testing.T) {
 			{PID: 100, PPID: 1, Name: "node", Start: start, CPU: time.Second, CPUKnown: true},
 			{PID: 200, PPID: 1, Name: "bash"},
 		},
-		argv: map[int][]string{100: {"/home/u/.local/bin/cursor-agent", "/home/u/.local/share/cursor-agent/versions/1/index.js"}},
+		argv: map[int][]string{100: {"node", "/usr/lib/node_modules/@github/copilot/index.js"}},
 	}
 	disc.procs = tbl
 	disc.ScanPassiveProcesses(context.Background())
 	got := log.all()
-	if len(got) != 1 || got[0].Agent != "cursor" || got[0].Status != "idle" || got[0].Cwd != "/repo" {
+	if len(got) != 1 || got[0].Agent != "copilot" || got[0].Status != "idle" || got[0].Cwd != "/repo" {
 		t.Fatalf("first scan: %+v", got)
 	}
 	// Busy since the last scan (CPU time grew a lot): working.

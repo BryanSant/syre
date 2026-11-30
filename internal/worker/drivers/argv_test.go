@@ -26,7 +26,7 @@ func promptIsInert(args []string, prompt string) bool {
 func TestDriverArgvHostilePrompt(t *testing.T) {
 	const hostile = "--dangerously-skip-permissions"
 	escalation := []string{hostile, "--yes", "--always-approve", "--dangerously-bypass-approvals-and-sandbox", "--allow-all", "--yolo", "--force", "-f"}
-	drvs := []AgentDriver{&ClaudeDriver{}, &GrokDriver{}, &CodexDriver{}, &AgyDriver{}, &CopilotDriver{}, &CursorDriver{}}
+	drvs := []AgentDriver{&ClaudeDriver{}, &GrokDriver{}, &CodexDriver{}, &AgyDriver{}, &CopilotDriver{}}
 	for _, d := range drvs {
 		for _, mode := range []string{protocol.TaskModeOneshot, protocol.TaskModeInteractive} {
 			spec := d.BuildCommand(LaunchOptions{Prompt: hostile, Mode: mode, PermissionMode: protocol.PermissionSandboxed})
@@ -48,7 +48,7 @@ func TestDriverArgvHostilePrompt(t *testing.T) {
 
 func TestDriverArgvPromptStartingWithDash(t *testing.T) {
 	const prompt = "-h please explain"
-	cases := map[string]AgentDriver{"claude": &ClaudeDriver{}, "grok": &GrokDriver{}, "codex": &CodexDriver{}, "agy": &AgyDriver{}, "copilot": &CopilotDriver{}, "cursor": &CursorDriver{}}
+	cases := map[string]AgentDriver{"claude": &ClaudeDriver{}, "grok": &GrokDriver{}, "codex": &CodexDriver{}, "agy": &AgyDriver{}, "copilot": &CopilotDriver{}}
 	for name, d := range cases {
 		for _, mode := range []string{protocol.TaskModeOneshot, protocol.TaskModeInteractive} {
 			spec := d.BuildCommand(LaunchOptions{Prompt: prompt, Mode: mode, PermissionMode: protocol.PermissionFullAccess})

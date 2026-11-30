@@ -7,7 +7,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// Keychain-bound logins (SYR-SXR52). On macOS some agent CLIs (cursor-agent, copilot, agy)
+// Keychain-bound logins (SYR-SXR52). On macOS some agent CLIs (copilot, agy, muse)
 // read their login from a Keychain item every time they start. When the item doesn't
 // trust the reader (the CLI updated itself into a new, unsigned binary), each start
 // raises a modal "wants to use your confidential information" prompt; Cancel makes the
@@ -39,9 +39,6 @@ func keychainLogin(agent string, env map[string]string, hasTokenFile bool) bool 
 	info, ok := lookupAgent(agent)
 	if !ok || !info.KeychainBound || hasTokenFile {
 		return false
-	}
-	if agent == "cursor" && cursorFileStore(env) {
-		return false // its login is a file (cursor_store.go)
 	}
 	return info.TokenEnv == "" || env[info.TokenEnv] == ""
 }

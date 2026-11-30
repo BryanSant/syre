@@ -379,7 +379,7 @@ func (rs *runState) watchHotFiles(now time.Time) {
 		}
 		want[s.path] = true
 		if _, err := os.Stat(s.path + "-wal"); err == nil {
-			want[s.path+"-wal"] = true // a SQLite store (cursor, agy) grows its WAL
+			want[s.path+"-wal"] = true // a SQLite store (grok 2.0, agy) grows its WAL
 		}
 	}
 	for p := range rs.files {

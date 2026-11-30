@@ -100,7 +100,7 @@ func Unsupported(goos, agent string) error {
 }
 
 // keychainAgents keep their macOS login in the keychain.
-var keychainAgents = map[string]bool{"claude": true, "cursor": true, "copilot": true}
+var keychainAgents = map[string]bool{"claude": true, "copilot": true}
 
 // Resolve is the image that applies to a session: the project's, else the machine's
 // when its mode is hermetic_container. nil means the session runs as before.
@@ -252,7 +252,6 @@ var loginDirs = map[string][]string{
 	"claude":  {".claude", ".claude.json"},
 	"codex":   {".codex"},
 	"grok":    {".grok"},
-	"cursor":  {".cursor", ".config/cursor"},
 	"copilot": {".copilot", ".config/github-copilot"},
 	"agy":     {".gemini"},
 	"muse":    {".config/muse", ".local/share/muse"},

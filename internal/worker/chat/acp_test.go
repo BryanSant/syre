@@ -257,7 +257,7 @@ func TestACPPermissionRoundTrip(t *testing.T) {
 }
 
 func TestACPCancel(t *testing.T) {
-	s, rec, logPath := openFake(t, fakeOpts{agent: "cursor", fixture: "cursor", scenario: "cancel"}, protocol.AgentChatOpen{})
+	s, rec, logPath := openFake(t, fakeOpts{agent: "grok", fixture: "grok", scenario: "cancel"}, protocol.AgentChatOpen{})
 	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "go"}); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,6 @@ func TestACPCancelResolvesPendingPermission(t *testing.T) {
 func TestACPAuthRequiredOnOpen(t *testing.T) {
 	for _, tc := range []struct{ agent, fixture, scenario string }{
 		{"grok", "grok_logged_out", ""},
-		{"cursor", "cursor_logged_out", ""},
 		{"grok", "grok", "init_auth"},
 	} {
 		t.Run(tc.fixture+tc.scenario, func(t *testing.T) {
@@ -364,7 +363,7 @@ func TestACPTurnErrorsClassified(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.scenario, func(t *testing.T) {
-			s, rec, _ := openFake(t, fakeOpts{agent: "cursor", fixture: "cursor", scenario: tc.scenario}, protocol.AgentChatOpen{})
+			s, rec, _ := openFake(t, fakeOpts{agent: "grok", fixture: "grok", scenario: tc.scenario}, protocol.AgentChatOpen{})
 			_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "go"})
 			e := rec.waitKind(t, protocol.EventError).Error
 			if e.Kind != tc.kind {
@@ -609,7 +608,7 @@ func TestACPResume(t *testing.T) {
 		t.Errorf("resume not used:\n%s", log)
 	}
 	// A missing session falls back to session/new with a note.
-	_, rec2, logPath2 := openFake(t, fakeOpts{agent: "cursor", fixture: "cursor"}, protocol.AgentChatOpen{AgentSessionID: "missing"})
+	_, rec2, logPath2 := openFake(t, fakeOpts{agent: "copilot", fixture: "copilot"}, protocol.AgentChatOpen{AgentSessionID: "missing"})
 	rec2.wait(t, "fallback note", func(ev protocol.AgentChatEvent) bool { return strings.Contains(ev.Text, "Could not resume") })
 	if log := readLog(t, logPath2); !strings.Contains(log, "session/load") || !strings.Contains(log, "session/new") {
 		t.Errorf("fallback missing:\n%s", log)
@@ -702,10 +701,9 @@ func TestACPProbe(t *testing.T) {
 		t.Errorf("probe traffic:\n%s", log)
 	}
 
-	lo, _ := fakeAccount(t, fakeOpts{agent: "cursor", fixture: "cursor_logged_out"})
-	lo.ID = "cursor-lo"
-	ceng, _ := NewACPEngine("cursor")
-	got = ceng.Probe(context.Background(), lo)
+	lo, _ := fakeAccount(t, fakeOpts{agent: "grok", fixture: "grok_logged_out"})
+	lo.ID = "grok-lo"
+	got = eng.Probe(context.Background(), lo)
 	if got.Auth.State != protocol.AuthLoggedOut || got.Auth.Relogin == nil || !strings.HasSuffix(got.Auth.Relogin.Command, " login") {
 		t.Fatalf("logged-out probe = %+v", got.Auth)
 	}
@@ -746,13 +744,11 @@ func TestACPRemoveSessionFiles(t *testing.T) {
 	if _, err := os.Stat(g); err != nil {
 		t.Fatal(err) // grok's folder for the cwd must be a valid name here (Windows: no ':')
 	}
-	c := mk(filepath.Join(home, ".cursor", "acp-sessions", "sess-1"))
 	cp := mk(filepath.Join(home, ".copilot", "session-state", "sess-1"))
-	other := mk(filepath.Join(home, ".cursor", "acp-sessions", "sess-2"))
+	other := mk(filepath.Join(home, ".copilot", "session-state", "sess-2"))
 	grokAdapter.removeSessionFiles(acct, "sess-1", cwd)
-	cursorAdapter.removeSessionFiles(acct, "sess-1", cwd)
 	copilotAdapter.removeSessionFiles(acct, "sess-1", cwd)
-	for _, p := range []string{g, filepath.Dir(g), c, cp} {
+	for _, p := range []string{g, filepath.Dir(g), cp} {
 		if _, err := os.Stat(p); err == nil {
 			t.Errorf("%s not removed", p)
 		}
@@ -760,7 +756,7 @@ func TestACPRemoveSessionFiles(t *testing.T) {
 	if _, err := os.Stat(other); err != nil {
 		t.Error("unrelated session removed")
 	}
-	if got := cursorAdapter.removeSessionFiles(acct, "../etc", cwd); got != nil {
+	if got := copilotAdapter.removeSessionFiles(acct, "../etc", cwd); got != nil {
 		t.Errorf("unsafe id accepted: %v", got)
 	}
 }
@@ -778,7 +774,6 @@ func TestACPApprovalArgv(t *testing.T) {
 			"skip-permissions": "acp --dangerously-skip-permissions",
 		},
 		"copilot": {"plan": "--acp", "agent": "--acp", "allow-all": "--acp", "autopilot": "--acp"},
-		"cursor":  {"ask": "acp", "plan": "acp", "agent": "acp", "full-access": "--force acp"},
 	}
 	for agent, modes := range cases {
 		ad := acpAdapters[agent]
@@ -884,7 +879,7 @@ func TestACPMergeToolCallNames(t *testing.T) {
 			wantKind: "edit",
 		},
 		{
-			name: "cursor rawInput._toolName task upgrades to think",
+			name: "rawInput._toolName task upgrades to think",
 			updates: []acpUpdate{{
 				Kind:     strPtr("other"),
 				RawInput: jsontext.Value(`{"_toolName":"task","prompt":"count"}`),

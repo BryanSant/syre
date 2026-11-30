@@ -82,7 +82,10 @@ type grokReplay struct {
 const grokListEvery = 15 * time.Second
 
 func init() {
-	RegisterJobOutput("grok", func(path, _ string) bool { return grokTerminalFile.MatchString(path) })
+	cursorOutput := MatchJobOutput(cursorTerminalFile) // grok 2.0: agent-host/projects/<slug>/terminals/<id>.txt
+	RegisterJobOutput("grok", func(path, taskID string) bool {
+		return grokTerminalFile.MatchString(path) || cursorOutput(path, taskID)
+	})
 }
 
 // grokTerminalFile is a background shell's output file:

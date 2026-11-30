@@ -1,7 +1,7 @@
 package observe
 
 // A schema-less protobuf wire reader for agents' undocumented records (agy's steps,
-// cursor-agent's root blob). Field numbers aren't a public contract: callers take what
+// grok 2.0's root blob). Field numbers aren't a public contract: callers take what
 // parses and treat anything else as absent.
 
 // pbValue is one field occurrence: Bytes for length-delimited fields, Int for varints

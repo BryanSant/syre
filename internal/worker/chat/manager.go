@@ -89,7 +89,7 @@ type ManagerOptions struct {
 	// skills.go; syred: SkillPluginDir(state dir)). Empty: skills are not installed.
 	SkillPluginDir string
 	// SkillHome is the home folder holding the user skill folders of agents that only
-	// read skills from there (cursor, agy). Empty: the user's home.
+	// read skills from there (agy, muse). Empty: the user's home.
 	SkillHome string
 }
 

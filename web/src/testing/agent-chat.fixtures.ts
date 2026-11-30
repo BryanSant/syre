@@ -110,16 +110,17 @@ export function codexLoggedOut(over: Partial<AgentAccount> = {}): AgentAccount {
   };
 }
 
-export function cursorAccount(over: Partial<AgentAccount> = {}): AgentAccount {
+/** Grok Build (grok 2.0): a merged Cursor plan, so Cursor's pools. */
+export function grokAccount(over: Partial<AgentAccount> = {}): AgentAccount {
   return {
-    id: 'cursor',
-    agent: 'cursor',
-    label: 'Cursor',
+    id: 'grok',
+    agent: 'grok',
+    label: 'Grok',
     is_default: true,
-    auth: { state: 'ok', method: 'keychain' },
+    auth: { state: 'ok', method: 'oauth' },
     models: [
-      { id: 'auto', display_name: 'Auto', description: 'Cursor picks the model', is_default: true },
-      { id: 'composer-2', display_name: 'Composer 2', description: "Cursor's own coding model" },
+      { id: 'auto', display_name: 'Auto', description: 'Grok picks the model', is_default: true },
+      { id: 'composer-2', display_name: 'Composer 2', description: 'Its own coding model' },
     ],
     default_model: 'auto',
     approval_modes: [
@@ -174,7 +175,7 @@ export function copilotAccount(over: Partial<AgentAccount> = {}): AgentAccount {
 }
 
 export function workerAccounts(workerId = FIXTURE_WORKER_ID): WorkerAgentAccount[] {
-  return [claudeAccount(), claude2Account(), codexLoggedOut(), cursorAccount()].map((a) => ({
+  return [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()].map((a) => ({
     ...a,
     worker_id: workerId,
   }));

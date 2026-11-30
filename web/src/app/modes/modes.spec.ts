@@ -225,7 +225,7 @@ describe('work items (work-logic)', () => {
         tasks: [
           task('obs-titled', 'running', { origin: 'external', agent: 'claude', prompt: '', title: 'Run the demo unit tests' }),
           task('obs-prompt', 'running', { origin: 'external', agent: 'copilot', prompt: 'Fix the flaky test\nmore details', title: '' }),
-          task('obs-ticket', 'running', { origin: 'external', agent: 'cursor', prompt: '', title: '', ticket_title: 'Add dark mode' }),
+          task('obs-ticket', 'running', { origin: 'external', agent: 'grok', prompt: '', title: '', ticket_title: 'Add dark mode' }),
           task('obs-bare', 'running', { origin: 'external', agent: 'claude', prompt: '', title: '', workdir: '/src/syre' }),
           task('obs-done', 'completed', { origin: 'external', agent: 'claude', prompt: '', title: 'Fix login', summary: '' }),
           task('obs-done-sum', 'completed', { origin: 'external', agent: 'claude', prompt: '', title: 'Fix login', summary: 'All 42 tests pass' }),

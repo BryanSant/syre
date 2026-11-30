@@ -325,27 +325,18 @@ func (f *fakeAgent) prompt(id jsontext.Value, params jsontext.Value) {
 		f.chunk("agent_message_chunk", "about to fail")
 		fmt.Fprintln(os.Stderr, "fatal: model backend broke (Authorization: Bearer abcdefghijklmnopqrstuv)")
 		os.Exit(3)
-	case "subagent_edges":
+	case "foreign_frames":
 		other := func(sid string, u map[string]any) {
 			f.send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": sid, "update": u}})
 		}
 		text := func(s string) map[string]any { return map[string]any{"type": "text", "text": s} }
-		// A session nobody announced: dropped, and it can't announce sub-agents.
-		other("stray-session", map[string]any{"sessionUpdate": "agent_message_chunk", "content": text("stray")})
-		other("stray-session", map[string]any{"sessionUpdate": "subagent_spawned", "subagentSessionId": "nested-x",
-			"_meta": map[string]any{"cursor": map[string]any{"toolCallId": "call-x"}}})
-		other("nested-x", map[string]any{"sessionUpdate": "agent_message_chunk", "content": text("nested")})
-		f.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "call-task-2", "title": "Task: Long job", "kind": "other", "status": "pending"})
-		f.update(map[string]any{"sessionUpdate": "subagent_spawned", "subagentSessionId": "child-2", "name": "generalPurpose", "task": "Do a long job",
-			"_meta": map[string]any{"cursor": map[string]any{"toolCallId": "call-task-2", "agentId": "child-2"}}})
-		// The child's own mode, plan and message never reach the parent's state.
-		other("child-2", map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": "plan"})
-		other("child-2", map[string]any{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "child step", "status": "pending"}}})
+		// A sub-agent's own session (grok 2.0 streams it under the sub-agent's id): dropped.
 		f.chunk("agent_message_chunk", "parent ")
-		other("child-2", map[string]any{"sessionUpdate": "agent_message_chunk", "content": text("child")})
+		other("child-session", map[string]any{"sessionUpdate": "agent_message_chunk", "content": text("child")})
+		other("child-session", map[string]any{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "child step", "status": "pending"}}})
+		other("child-session", map[string]any{"sessionUpdate": "tool_call", "toolCallId": "child-call", "title": "read_file", "status": "pending"})
 		f.chunk("agent_message_chunk", "text")
-		time.Sleep(200 * time.Millisecond)
-		os.Exit(3) // the child is still running
+		f.result(id, map[string]any{"stopReason": "end_turn"})
 	case "exit0_auth":
 		fmt.Fprintln(os.Stderr, "Error: Authentication required. Please run 'agent login' first.")
 		os.Exit(0)

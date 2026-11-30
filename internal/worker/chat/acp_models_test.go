@@ -125,38 +125,6 @@ func TestACPCatalogAgy(t *testing.T) {
 	}
 }
 
-func TestACPCatalogCursor(t *testing.T) {
-	init, res := loadFixture(t, "cursor")
-	if init.AgentCapabilities.SessionCapabilities.Close.set || !init.AgentCapabilities.LoadSession {
-		t.Errorf("cursor caps = %+v", init.AgentCapabilities)
-	}
-	cat := buildCatalog(res)
-	ms := cat.Models()
-	if len(ms) != 42 || cat.CurrentModel != "default" {
-		t.Fatalf("%d models, current %q", len(ms), cat.CurrentModel)
-	}
-	if m := modelByID(t, ms, "default"); m.DisplayName != "Auto" || !m.IsDefault || len(m.Efforts) != 0 {
-		t.Errorf("auto = %+v", m)
-	}
-	opus := modelByID(t, ms, "claude-opus-5-5")
-	if opus.DisplayName != "Claude Opus 5.5" || opus.DefaultEffort != "medium" || opus.ContextTokens != 300000 {
-		t.Errorf("opus = %+v", opus)
-	}
-	if m := modelByID(t, ms, "gemini-4-neon"); m.DisplayName != "Gemini 4 Neon" || m.DefaultEffort != "high" {
-		t.Errorf("neon = %+v", m)
-	}
-	if m := modelByID(t, ms, "grok-4.7"); m.DisplayName != "Grok 4.7" || m.DefaultEffort != "xhigh" {
-		t.Errorf("grok-4.7 = %+v", m)
-	}
-	if m := modelByID(t, ms, "gpt-5.5"); m.DefaultEffort != "medium" {
-		t.Errorf("gpt-5.5 = %+v", m)
-	}
-	sel, _ := cat.resolve("claude-opus-5-5", "high")
-	if sel.ModelID != "claude-opus-5-5[context=300k,effort=medium,fast=false]" || sel.Effort != "medium" || sel.Note == "" {
-		t.Errorf("resolve = %+v", sel)
-	}
-}
-
 func TestACPCopilotFixture(t *testing.T) {
 	init, res := loadFixture(t, "copilot")
 	if cmd, ok := init.AuthMethods[0].terminalAuth(); !ok || !strings.HasSuffix(cmd, "copilot login") {
@@ -189,7 +157,7 @@ func TestACPCopilotFixture(t *testing.T) {
 }
 
 func TestACPModesMatchFixtures(t *testing.T) {
-	for _, agent := range []string{"agy", "cursor"} {
+	for _, agent := range []string{"agy"} {
 		_, res := loadFixture(t, agent)
 		for _, ap := range acpAdapters[agent].Approvals {
 			found := false
@@ -217,13 +185,6 @@ func TestEffortParsing(t *testing.T) {
 		if b != want[0] || e != want[1] {
 			t.Errorf("splitEffortSuffix(%q) = %q,%q", in, b, e)
 		}
-	}
-	base, params, ok := parseBracketModel("grok-4.7[context=256k,reasoning_effort=xhigh,fast=false]")
-	if !ok || base != "grok-4.7" || bracketEffort(params) != "xhigh" || parseTokenCount(params["context"]) != 256000 {
-		t.Errorf("bracket = %s %v", base, params)
-	}
-	if _, p, _ := parseBracketModel("gpt-5.5[context=272k,reasoning=medium]"); bracketEffort(p) != "medium" {
-		t.Errorf("reasoning param = %v", p)
 	}
 	if got := stripEffortFromName("Gemini 4 Neon  Extra High", "xhigh"); got != "Gemini 4 Neon" {
 		t.Errorf("strip = %q", got)
@@ -273,9 +234,9 @@ func TestClassifyAndUsageWindow(t *testing.T) {
 }
 
 func TestClassifyErrors(t *testing.T) {
-	ec := errContext{ad: cursorAdapter, acct: Account{Label: "Cursor", Binary: "/opt/bin/cursor-agent", Env: map[string]string{"CURSOR_API_KEY": "key-abcdefgh123", "CURSOR_CONFIG_DIR": "/c"}}}
-	e := ec.classify(&rpcError{Code: -32000, Message: "Authentication required", Data: jsontext.Value(`{"message":"Please run 'agent login' first"}`)})
-	if e.Kind != protocol.ErrKindAuth || e.Relogin.Command != "cursor-agent login" || e.Relogin.Env["CURSOR_CONFIG_DIR"] != "/c" || e.Relogin.Env["CURSOR_API_KEY"] != "" {
+	ec := errContext{ad: grokAdapter, acct: Account{Label: "Grok", Binary: "/opt/bin/grok", Env: map[string]string{"XAI_API_KEY": "key-abcdefgh123", "GROK_HOME": "/g"}}}
+	e := ec.classify(&rpcError{Code: -32000, Message: "Authentication required", Data: jsontext.Value(`{"message":"Please run 'grok login' first"}`)})
+	if e.Kind != protocol.ErrKindAuth || e.Relogin.Command != "grok login" || e.Relogin.Env["GROK_HOME"] != "/g" || e.Relogin.Env["XAI_API_KEY"] != "" {
 		t.Errorf("auth = %+v %+v", e, e.Relogin)
 	}
 	if e := ec.classify(&rpcError{Code: -32602, Message: "Invalid params", Data: jsontext.Value(`{"message":"Invalid model value: x"}`)}); e.Kind != protocol.ErrKindModel {
@@ -302,20 +263,6 @@ func TestRedactSecrets(t *testing.T) {
 	}
 	if s := EnvSecrets(map[string]string{"GH_TOKEN": "t1", "HOME": "/h", "XAI_API_KEY": "k"}); len(s) != 2 {
 		t.Errorf("EnvSecrets = %v", s)
-	}
-}
-
-func TestParseCursorStatus(t *testing.T) {
-	st, email, _ := parseCursorStatus(`{"status":"authenticated","isAuthenticated":true,"userInfo":{"email":"a@example.com"}}`)
-	if st != protocol.AuthOK || email != "a@example.com" {
-		t.Errorf("ok = %s %s", st, email)
-	}
-	st, _, detail := parseCursorStatus("noise\n{\n \"status\": \"unauthenticated\",\n \"isAuthenticated\": false,\n \"message\": \"Not logged in\"\n}")
-	if st != protocol.AuthLoggedOut || detail != "Not logged in" {
-		t.Errorf("logged out = %s %s", st, detail)
-	}
-	if st, _, _ := parseCursorStatus("garbage"); st != protocol.AuthUnknown {
-		t.Errorf("garbage = %s", st)
 	}
 }
 
@@ -370,7 +317,6 @@ func TestLoginCommandArgsTable(t *testing.T) {
 		{"codex", "device_auth", "login --device-auth"},
 		{"copilot", "login", "login --device-code"},
 		{"copilot", "device_code", "login --device-code"},
-		{"cursor", "login", "login"},
 		{"grok", "login", "login"},
 		{"grok", "device_auth", "login --device-auth"},
 		{"agy", "login", "acp --login"},

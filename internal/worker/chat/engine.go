@@ -54,7 +54,7 @@ type Emit func(protocol.AgentChatEvent)
 // Engine knows how to talk to one agent CLI family.
 type Engine interface {
 	// Agent is the driver name this engine serves (claude, grok, ...). One engine type may
-	// serve several agents (the ACP engine serves grok, agy, copilot, cursor).
+	// serve several agents (the ACP engine serves grok, agy, copilot, muse).
 	Agent() string
 
 	// Probe reports the account's capabilities without sending a model prompt: login

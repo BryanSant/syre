@@ -523,7 +523,7 @@ type WorkerHeartbeatPayload struct {
 }
 
 type SubscriptionQuota struct {
-	Provider    string     `json:"provider"`               // "claude" | "agy" | "codex" | "grok" | "cursor"
+	Provider    string     `json:"provider"`               // "claude" | "agy" | "codex" | "grok"
 	Label       string     `json:"label"`                  // "Claude", "Antigravity", "Codex", "Grok", "Cursor Models"
 	WindowLabel string     `json:"window_label,omitempty"` // "5h", "8h", "7d", ""
 	UsedPercent float64    `json:"used_percent"`           // 0..100
@@ -541,7 +541,7 @@ type WorkerQuotasPayload struct {
 // (discovered via agent hooks or lightweight passive process/transcript inspection).
 type ExternalSessionPayload struct {
 	ExternalID   string   `json:"external_id"` // stable per-host session key (e.g. "pid-1234" or hook session id)
-	Agent        string   `json:"agent"`       // "claude" | "agy" | "codex" | "grok" | "copilot" | "cursor"
+	Agent        string   `json:"agent"`       // "claude" | "agy" | "codex" | "grok" | "copilot" | "muse"
 	Model        string   `json:"model,omitempty"`
 	Cwd          string   `json:"cwd"`
 	Branch       string   `json:"branch,omitempty"`

@@ -42,7 +42,6 @@ func probeHomeDirs(acct Account) []string {
 		filepath.Join(home, ".local", "state"),
 		filepath.Join(home, ".local", "state", "gh"),
 		filepath.Join(home, ".gemini"),
-		pick("CURSOR_CONFIG_DIR", ".cursor"),
 		pick("GROK_HOME", ".grok"),
 		pick("COPILOT_HOME", ".copilot"),
 	}

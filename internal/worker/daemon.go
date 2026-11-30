@@ -302,7 +302,6 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			CodexDirs:   func() []observe.CodexDir { return observedCodexDirs(d.accounts) },
 			GrokDirs:    func() []observe.GrokDir { return observedGrokDirs(d.accounts) },
 			CopilotDirs: func() []observe.CopilotDir { return observedCopilotDirs(d.accounts) },
-			CursorDirs:  func() []observe.CursorDir { return observedCursorDirs(d.accounts) },
 			AgyDirs:     func() []observe.AgyDir { return observedAgyDirs(d.accounts) },
 			MuseDirs:    func() []observe.MuseDir { return observedMuseDirs(d.accounts) },
 			Procs:       osProcTable(),

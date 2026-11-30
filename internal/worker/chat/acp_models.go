@@ -1,14 +1,11 @@
 package chat
 
-// Model and effort discovery from ACP session/new results. Agents encode effort three ways:
+// Model and effort discovery from ACP session/new results. Agents encode effort two ways:
 //
 //   - grok: one model per id, efforts in _meta.reasoningEfforts; effort is switched with the
 //     "reasoning_effort" config option (category thought_level).
 //   - agy: effort baked into the id suffix (gemini-4-neon-high, claude-opus-5-5-low); the
 //     variants are grouped into one model and effort is switched by set_model on the variant.
-//   - cursor: one id per model with bracket parameters (claude-opus-5-5[context=300k,
-//     effort=medium,fast=false]). Cursor accepts only the listed ids, so the effort shown is
-//     the fixed default of that entry and cannot be changed over ACP.
 
 import (
 	"regexp"
@@ -86,33 +83,6 @@ func splitEffortSuffix(id string) (base, effort string) {
 	return m[1], normalizeEffort(m[2])
 }
 
-// parseBracketModel splits "claude-opus-5-5[context=300k,effort=high]" into the base id
-// and its parameters.
-func parseBracketModel(id string) (base string, params map[string]string, ok bool) {
-	i := strings.IndexByte(id, '[')
-	if i <= 0 || !strings.HasSuffix(id, "]") {
-		return id, nil, false
-	}
-	params = map[string]string{}
-	for _, kv := range strings.Split(id[i+1:len(id)-1], ",") {
-		k, v, _ := strings.Cut(strings.TrimSpace(kv), "=")
-		if k != "" {
-			params[k] = v
-		}
-	}
-	return id[:i], params, true
-}
-
-// bracketEffort returns the effort parameter of a bracket model id, if any.
-func bracketEffort(params map[string]string) string {
-	for _, k := range []string{"effort", "reasoning_effort", "reasoning"} {
-		if v := params[k]; v != "" {
-			return normalizeEffort(v)
-		}
-	}
-	return ""
-}
-
 var parenSuffixRe = regexp.MustCompile(`\s*\(([^)]*)\)\s*$`)
 
 // stripEffortFromName removes a trailing effort word from a display name:
@@ -141,7 +111,7 @@ type acpModelEntry struct {
 	Variants map[string]string
 	// EffortConfig is the config option id that switches effort (grok "reasoning_effort").
 	EffortConfig string
-	// FixedEffort means the effort cannot be changed (cursor bracket ids).
+	// FixedEffort means the effort cannot be changed over ACP.
 	FixedEffort bool
 }
 
@@ -205,37 +175,6 @@ func buildCatalog(res *acpSessionResult) acpCatalog {
 				if hasEffortCfg && effortCfg.current() != "" {
 					cat.CurrentEffort = effortCfg.current()
 				}
-			}
-			add(e)
-
-		case strings.Contains(m.ModelID, "["):
-			// cursor: bracket parameters; effort fixed per listed id.
-			base, params, _ := parseBracketModel(m.ModelID)
-			eff := bracketEffort(params)
-			name := stripEffortFromName(m.Name, eff)
-			if base == "default" && name == "" {
-				name = "Auto"
-			}
-			e := acpModelEntry{
-				Model:       protocol.AgentModel{ID: base, DisplayName: name, Description: m.Description},
-				Variants:    map[string]string{"": m.ModelID},
-				FixedEffort: true,
-			}
-			if eff != "" {
-				e.Model.Efforts = []protocol.AgentEffort{mkEffort(eff, "")}
-				e.Model.DefaultEffort = eff
-				e.Variants[eff] = m.ModelID
-			}
-			if ctx := params["context"]; ctx != "" {
-				e.Model.ContextTokens = parseTokenCount(ctx)
-			}
-			if _, dup := index[base]; dup {
-				// Two entries with the same base: keep both, distinguished by the full id.
-				e.Model.ID = m.ModelID
-			}
-			if m.ModelID == cur {
-				cat.CurrentModel = e.Model.ID
-				cat.CurrentEffort = eff
 			}
 			add(e)
 
@@ -319,25 +258,6 @@ func buildConfigCatalog(res *acpSessionResult) acpCatalog {
 
 func sortEfforts(es []protocol.AgentEffort) {
 	sort.SliceStable(es, func(i, j int) bool { return effortRank(es[i].ID) < effortRank(es[j].ID) })
-}
-
-func parseTokenCount(s string) int64 {
-	s = strings.ToLower(strings.TrimSpace(s))
-	mult := int64(1)
-	switch {
-	case strings.HasSuffix(s, "k"):
-		mult, s = 1000, strings.TrimSuffix(s, "k")
-	case strings.HasSuffix(s, "m"):
-		mult, s = 1000000, strings.TrimSuffix(s, "m")
-	}
-	var n int64
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return 0
-		}
-		n = n*10 + int64(c-'0')
-	}
-	return n * mult
 }
 
 // Models returns the user-facing model list.

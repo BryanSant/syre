@@ -30,11 +30,11 @@ func TestKeychainLogin(t *testing.T) {
 		tokFile bool
 		want    bool
 	}{
-		{"cursor", nil, false, true},
 		{"copilot", nil, false, true},
 		{"agy", nil, false, true},
-		{"cursor", map[string]string{"CURSOR_API_KEY": "k"}, false, false}, // its own token
-		{"cursor", nil, true, false},                                       // a token file
+		{"copilot", map[string]string{"COPILOT_GITHUB_TOKEN": "k"}, false, false}, // its own token
+		{"copilot", nil, true, false}, // a token file
+		{"grok", nil, false, false},
 		{"claude", nil, false, false},
 		{"codex", nil, false, false},
 	}
@@ -44,8 +44,8 @@ func TestKeychainLogin(t *testing.T) {
 		}
 	}
 	keychainOS = "linux"
-	if keychainLogin("cursor", nil, false) {
-		t.Error("linux: cursor's login is not in a Keychain")
+	if keychainLogin("copilot", nil, false) {
+		t.Error("linux: copilot's login is not in a Keychain")
 	}
 }
 
@@ -71,30 +71,30 @@ func (e *keychainEngine) Open(context.Context, Account, protocol.AgentChatOpen, 
 func TestCapabilitiesKeychainBackoff(t *testing.T) {
 	home := isolateHome(t)
 	clock := newFakeClock()
-	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "cursor-agent")})
-	eng := &keychainEngine{agent: "cursor"}
+	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "copilot")})
+	eng := &keychainEngine{agent: "copilot"}
 	caps := NewCapabilities(CapabilitiesOptions{
 		Accounts:      accounts,
-		Engine:        func(agent string) (Engine, bool) { return eng, agent == "cursor" },
+		Engine:        func(agent string) (Engine, bool) { return eng, agent == "copilot" },
 		Now:           clock.Now,
-		KeychainLogin: func(e AccountEntry) bool { return e.Agent == "cursor" },
+		KeychainLogin: func(e AccountEntry) bool { return e.Agent == "copilot" },
 	})
 	ctx := context.Background()
-	cursor := func(rep protocol.AgentCapabilitiesReport) protocol.AgentAccount {
+	copilotAcct := func(rep protocol.AgentCapabilitiesReport) protocol.AgentAccount {
 		for _, a := range rep.Accounts {
-			if a.Agent == "cursor" {
+			if a.Agent == "copilot" {
 				return a
 			}
 		}
-		t.Fatalf("no cursor account in %+v", rep.Accounts)
+		t.Fatalf("no copilot account in %+v", rep.Accounts)
 		return protocol.AgentAccount{}
 	}
 
-	a := cursor(caps.Report(ctx, false))
+	a := copilotAcct(caps.Report(ctx, false))
 	if eng.calls.Load() != 1 {
 		t.Fatalf("first report: %d probes, want 1", eng.calls.Load())
 	}
-	if !strings.Contains(a.Auth.Detail, "macOS Keychain") || !strings.Contains(a.Auth.Detail, "cursor-agent login") || !strings.Contains(a.Auth.Detail, "status failed") {
+	if !strings.Contains(a.Auth.Detail, "macOS Keychain") || !strings.Contains(a.Auth.Detail, "copilot login") || !strings.Contains(a.Auth.Detail, "status failed") {
 		t.Fatalf("detail = %q: want the Keychain note, the fix and the CLI's own message", a.Auth.Detail)
 	}
 
@@ -104,7 +104,7 @@ func TestCapabilitiesKeychainBackoff(t *testing.T) {
 	caps.Report(ctx, false)
 	caps.Report(ctx, true)
 	caps.Forget("")
-	caps.Invalidate("cursor")
+	caps.Invalidate("copilot")
 	caps.Report(ctx, false)
 	if n := eng.calls.Load(); n != 1 {
 		t.Fatalf("probes during the back-off = %d, want 1", n)
@@ -124,8 +124,8 @@ func TestCapabilitiesKeychainBackoff(t *testing.T) {
 
 	// Refreshing this account is an explicit recheck: it probes now; success ends it.
 	eng.ok.Store(true)
-	caps.Forget("cursor")
-	if a := cursor(caps.Report(ctx, false)); a.Auth.State != protocol.AuthOK || strings.Contains(a.Auth.Detail, "Keychain") {
+	caps.Forget("copilot")
+	if a := copilotAcct(caps.Report(ctx, false)); a.Auth.State != protocol.AuthOK || strings.Contains(a.Auth.Detail, "Keychain") {
 		t.Fatalf("after recheck: %+v", a.Auth)
 	}
 	if n := eng.calls.Load(); n != 3 {
@@ -142,11 +142,11 @@ func TestCapabilitiesKeychainBackoff(t *testing.T) {
 func TestCapabilitiesNoBackoffForOtherLogins(t *testing.T) {
 	home := isolateHome(t)
 	clock := newFakeClock()
-	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "cursor-agent")})
-	eng := &keychainEngine{agent: "cursor"}
+	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "copilot")})
+	eng := &keychainEngine{agent: "copilot"}
 	caps := NewCapabilities(CapabilitiesOptions{
 		Accounts:      accounts,
-		Engine:        func(agent string) (Engine, bool) { return eng, agent == "cursor" },
+		Engine:        func(agent string) (Engine, bool) { return eng, agent == "copilot" },
 		Now:           clock.Now,
 		KeychainLogin: func(AccountEntry) bool { return false },
 	})

@@ -74,7 +74,7 @@ func MatchJobOutput(re *regexp.Regexp) JobOutputRule {
 	}
 }
 
-// Some agents never record when a background shell ends: cursor-agent writes the exit
+// Some agents never record when a background shell ends: grok 2.0 writes the exit
 // code only into the shell's output file, so a chat that has gone quiet never says it.
 // Such an agent registers a poller (from an init function, like its output rule); syred
 // calls it every few seconds for each running shell job of that agent whose output file

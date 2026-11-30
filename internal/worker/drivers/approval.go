@@ -30,7 +30,6 @@ var fullAccessModes = map[string][]string{
 	"grok":    {"bypassPermissions"},
 	"codex":   {"full-access", "danger-full-access", "yolo"},
 	"agy":     {"full-access", "bypass", "yolo", "dangerously-skip-permissions"},
-	"cursor":  {"full-access", "force", "yolo"},
 	"copilot": {"full-access", "allow-all", "yolo"},
 	"muse":    {"full-access", "allowAll", "yolo"},
 }

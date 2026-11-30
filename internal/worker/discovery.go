@@ -319,20 +319,17 @@ func normalizeHookStatus(ev string) string {
 
 // passiveAgentBinaries maps an agent CLI's executable name to the agent.
 var passiveAgentBinaries = map[string]string{
-	"claude":       "claude",
-	"agy":          "agy",
-	"codex":        "codex",
-	"grok":         "grok",
-	"copilot":      "copilot",
-	"cursor-agent": "cursor",
+	"claude":  "claude",
+	"agy":     "agy",
+	"codex":   "codex",
+	"grok":    "grok",
+	"copilot": "copilot",
 }
 
 // passiveScriptAgents finds agents that run as a script of a JavaScript runtime, by a
-// marker in its first arguments: cursor-agent's launcher execs node with argv[0] set to
-// its own path and versions/<v>/index.js; an npm-installed copilot runs
+// marker in its first arguments: an npm-installed copilot runs
 // node .../@github/copilot/index.js (not @github/copilot-language-server, an editor's).
 var passiveScriptAgents = []struct{ marker, agent string }{
-	{"/cursor-agent", "cursor"},
 	{"@github/copilot/", "copilot"},
 }
 

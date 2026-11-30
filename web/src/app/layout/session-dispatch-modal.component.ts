@@ -256,7 +256,7 @@ export class SessionDispatchModalComponent implements OnInit {
   readonly fallbackAgents = computed(() => {
     const w = this.fleet.workersById()[this.selection().workerId];
     const detected = (w?.agents ?? []).filter((a) => a !== 'shell');
-    return Array.from(new Set([...detected, 'claude', 'codex', 'grok', 'copilot', 'cursor', 'agy']));
+    return Array.from(new Set([...detected, 'claude', 'codex', 'grok', 'copilot', 'agy']));
   });
 
   constructor() {

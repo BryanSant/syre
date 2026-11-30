@@ -35,8 +35,12 @@ import (
 // its own (Discover skips it).
 
 func init() {
-	RegisterJobOutput("cursor", MatchJobOutput(cursorTerminalFile))
-	RegisterJobPoller("cursor", func(_ protocol.BackgroundJob, file string) (string, *int, bool) {
+	// grok 2.0's agent host writes its shells' terminals here; grok 1.x's go to
+	// sessions/…/terminal/<id>.log (grok.go), which has no poller.
+	RegisterJobPoller("grok", func(_ protocol.BackgroundJob, file string) (string, *int, bool) {
+		if !cursorTerminalFile.MatchString(file) {
+			return "", nil, false
+		}
 		return cursorTerminalState(file)
 	})
 }

@@ -55,7 +55,7 @@ var (
 
 // BuiltinChatEngines returns the chat engines syred registers at startup: claude
 // (stream-json), codex (app-server) and, with --enable-mock-driver, the mock engine.
-// The ACP engine (grok, agy, copilot, cursor) is added by registerACPEngines.
+// The ACP engine (grok, agy, copilot, muse) is added by registerACPEngines.
 var BuiltinChatEngines = func(cfg config.WorkerConfig, logger *slog.Logger) map[string]chat.Engine {
 	engines := map[string]chat.Engine{
 		"claude": chat.NewClaudeEngine(),

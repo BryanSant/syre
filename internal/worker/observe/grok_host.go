@@ -294,7 +294,7 @@ func (g *GrokSource) readHost(ctx context.Context, s Session, offset int64) ([]p
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	conv, err := readCursorBlobs(ctx, db, grokHostBlobs, m.Root, int(offset), cursorReadMax)
+	conv, err := readCursorBlobs(ctx, db, m.Root, int(offset), cursorReadMax)
 	if err != nil {
 		return nil, offset, err
 	}

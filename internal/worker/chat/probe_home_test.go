@@ -22,7 +22,7 @@ func TestPruneNewProbeDirs(t *testing.T) {
 	prune := pruneNewProbeDirs(acct)
 	// What a probe's CLIs create: empty folders, and one with a file in it.
 	mkdir(".gemini", "antigravity-cli", "brain")
-	mkdir(".cursor", "projects", "private-var-tmp-syre-acp-probe-cursor-1")
+	mkdir(".gemini", "projects", "private-var-tmp-syre-acp-probe-1")
 	mkdir(".config")
 	gh := mkdir(".local", "state", "gh")
 	copilot := mkdir(".copilot", "session-state")
@@ -31,7 +31,7 @@ func TestPruneNewProbeDirs(t *testing.T) {
 	}
 	prune()
 
-	for _, p := range []string{".gemini", ".cursor", ".config", ".local"} {
+	for _, p := range []string{".gemini", ".config", ".local"} {
 		if exists(filepath.Join(home, p)) {
 			t.Errorf("%s left behind", p)
 		}
@@ -64,30 +64,28 @@ func TestPruneNewProbeDirsKeepsExistingContents(t *testing.T) {
 	}
 }
 
-func TestRemoveProbeDirsCursorAndGrok(t *testing.T) {
+func TestRemoveProbeDirsGrok(t *testing.T) {
 	home := t.TempDir()
 	cwd := filepath.Join(t.TempDir(), acpProbePrefix+"x")
 	if err := os.MkdirAll(cwd, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	acct := Account{Env: map[string]string{"HOME": home}}
-	cp := cursorProbePaths(filepath.Join(home, ".cursor"), cwd)
 	gp := grokProbePaths(filepath.Join(home, ".grok"), cwd)
-	if len(cp) == 0 || len(gp) == 0 {
+	if len(gp) == 0 {
 		t.Fatal("no probe paths for a probe cwd")
 	}
-	for _, p := range append(append([]string{}, cp...), gp...) {
+	for _, p := range gp {
 		if err := os.MkdirAll(p, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	other := filepath.Join(home, ".cursor", "projects", "my-real-project")
+	other := filepath.Join(home, ".grok", "agent-host", "projects", "my-real-project")
 	if err := os.MkdirAll(other, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cursorAdapter.removeProbeDirs(acct, cwd)
 	grokAdapter.removeProbeDirs(acct, cwd)
-	for _, p := range append(append([]string{}, cp...), gp...) {
+	for _, p := range gp {
 		if _, err := os.Stat(p); err == nil {
 			t.Errorf("%s not removed", p)
 		}
@@ -96,15 +94,15 @@ func TestRemoveProbeDirsCursorAndGrok(t *testing.T) {
 		t.Error("a real project folder was removed")
 	}
 	// A non-probe cwd yields nothing to remove.
-	if got := cursorProbePaths(filepath.Join(home, ".cursor"), "/Users/b/src/x"); len(got) != 0 {
+	if got := grokProbePaths(filepath.Join(home, ".grok"), "/Users/b/src/x"); len(got) != 0 {
 		t.Errorf("non-probe cwd paths: %v", got)
 	}
 	// Windows paths with drive colons and backslashes become a single valid folder name.
 	winCwd := `C:\Users\runner\AppData\Local\Temp\` + acpProbePrefix + "win"
-	if got := cursorProjectDir(winCwd); got != "C-Users-runner-AppData-Local-Temp-"+acpProbePrefix+"win" {
-		t.Errorf("cursorProjectDir(%q) = %q", winCwd, got)
+	if got := grokHostSlug(winCwd); got != "C-Users-runner-AppData-Local-Temp-"+acpProbePrefix+"win" {
+		t.Errorf("grokHostSlug(%q) = %q", winCwd, got)
 	}
-	if got := cursorProjectDir("/private/var/tmp/" + acpProbePrefix + "1"); got != "private-var-tmp-"+acpProbePrefix+"1" {
-		t.Errorf("cursorProjectDir(unix) = %q", got)
+	if got := grokHostSlug("/private/var/tmp/" + acpProbePrefix + "1"); got != "private-var-tmp-"+acpProbePrefix+"1" {
+		t.Errorf("grokHostSlug(unix) = %q", got)
 	}
 }

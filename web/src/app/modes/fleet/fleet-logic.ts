@@ -88,8 +88,6 @@ export function providerAgentLabel(name: string): string {
       return 'Grok';
     case 'agy':
       return 'Antigravity';
-    case 'cursor':
-      return 'Cursor';
     case 'copilot':
       return 'Copilot';
     case 'muse':

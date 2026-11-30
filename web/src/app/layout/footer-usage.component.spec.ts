@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, cursorAccount } from '../../testing/agent-chat.fixtures';
+import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, grokAccount } from '../../testing/agent-chat.fixtures';
 import { ApiClientService } from '../core/services/api-client.service';
 import { AgentAccountsStore, normalizeAccountsPayload } from '../core/state/agent-accounts.store';
 import { AgentUseStore, agentRanks } from '../core/state/agent-use.store';
@@ -29,7 +29,7 @@ describe('footer usage', () => {
             putXaiManagementKey: vi.fn(async () => ({})),
             deleteXaiManagementKey: vi.fn(async () => ({})),
             // Cursor ran most through Syre lately, then Claude (SYR-EJN4F).
-            getAgentUse: vi.fn(async () => ({ days: 14, since: '', counts: { cursor: 9, claude: 5 } })),
+            getAgentUse: vi.fn(async () => ({ days: 14, since: '', counts: { grok: 9, claude: 5 } })),
           },
         },
       ],
@@ -48,16 +48,16 @@ describe('footer usage', () => {
         now,
       ),
     ).toMatch(/^Exhausted until Tue 3:40.* \(weekly\)$/);
-    expect(footerStateLine(cursorAccount({ usage: undefined, usage_note: 'Cursor keeps its sign-in in the macOS Keychain' }), now)).toBe(
-      'Not available: Cursor keeps its sign-in in the macOS Keychain',
+    expect(footerStateLine(grokAccount({ usage: undefined, usage_note: 'Not signed in to Grok' }), now)).toBe(
+      'Not available: Not signed in to Grok',
     );
-    expect(footerStateLine(cursorAccount(), now)).toMatch(/^82% of Other Models · resets /);
+    expect(footerStateLine(grokAccount(), now)).toMatch(/^82% of Other Models · resets /);
     expect(footerStateLine(codexLoggedOut(), now)).toBe('Signed out');
   });
 
   async function setup() {
     const store = TestBed.inject(AgentAccountsStore);
-    store.applyWorkerAccounts(FIXTURE_WORKER_ID, [claudeAccount(), claude2Account(), codexLoggedOut(), cursorAccount()]);
+    store.applyWorkerAccounts(FIXTURE_WORKER_ID, [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()]);
     const fixture = TestBed.createComponent(FooterUsageComponent);
     document.body.appendChild(fixture.nativeElement);
     fixture.detectChanges();
@@ -74,25 +74,25 @@ describe('footer usage', () => {
     const inline = Array.from(trigger.querySelectorAll('[data-usage-agent]')).map(
       (n) => n.getAttribute('data-usage-account') ?? 'agent:' + n.getAttribute('data-usage-agent'),
     );
-    // Most used agent first: Cursor, then Claude (Claude 2 is out at 100%, Claude at 42%);
+    // Most used agent first: Grok, then Claude (Claude 2 is out at 100%, Claude at 42%);
     // the agents never used follow in the stable fallback order. Signed-out Codex has
     // its own alert.
-    expect(inline).toEqual(['cursor', 'claude2', 'claude', 'agent:agy', 'agent:grok', 'agent:copilot', 'agent:muse']);
+    expect(inline).toEqual(['grok', 'claude2', 'claude', 'agent:agy', 'agent:copilot', 'agent:muse']);
     // Exhausted: the name is red and struck through, no "out"; screen readers get words (SYR-8EGC1).
     const c2 = trigger.querySelector('[data-usage-account="claude2"]')!;
     expect(c2.querySelector('[data-exhausted="true"]')!.className).toContain('line-through');
     expect(c2.textContent).not.toMatch(/\bout\b/);
     expect(c2.querySelector('.sy-sr-only')!.textContent).toMatch(/^Claude 2, usage exhausted, resets /);
     expect(trigger.querySelector('[data-usage-account="claude"]')!.textContent).toContain('42%');
-    const grok = trigger.querySelector('[data-usage-agent="grok"]')!;
-    expect(grok.getAttribute('data-muted')).toBe('true');
-    expect(grok.textContent).toContain('Grok');
-    expect(grok.textContent).toContain('not installed');
+    const copilot = trigger.querySelector('[data-usage-agent="copilot"]')!;
+    expect(copilot.getAttribute('data-muted')).toBe('true');
+    expect(copilot.textContent).toContain('Copilot');
+    expect(copilot.textContent).toContain('not installed');
     expect(trigger.querySelector('[data-usage-agent="agy"]')!.textContent).toContain('Antigravity');
     const alert = el.querySelector('[data-testid="footer-auth-alert"]')!;
     expect(alert.getAttribute('aria-label')).toContain('Codex');
-    // Seven entries: "+5" on a phone, "+3" from md, "+1" from lg.
-    expect(Array.from(trigger.querySelectorAll('[data-testid="usage-more"]')).map((n) => n.textContent!.trim())).toEqual(['+5', '+3', '+1']);
+    // Six entries: "+4" on a phone, "+2" from md, none from lg.
+    expect(Array.from(trigger.querySelectorAll('[data-testid="usage-more"]')).map((n) => n.textContent!.trim())).toEqual(['+4', '+2']);
   });
 
   it('says why an agent has no number', () => {
@@ -112,12 +112,11 @@ describe('footer usage', () => {
       ['agy', 'no usage data'],
       ['Grok', 'not signed in'],
       ['Copilot', 'not installed'],
-      ['Cursor', 'not installed'],
       ['Muse', 'not installed'],
     ]);
     // Nothing used yet: the stable fallback order, and the same input gives the same order.
     const fallback = footerEntries(rows, new Set()).map((x) => x.agent);
-    expect(fallback).toEqual(['agy', 'claude', 'grok', 'copilot', 'cursor', 'muse']);
+    expect(fallback).toEqual(['agy', 'claude', 'grok', 'copilot', 'muse']);
     expect(footerEntries(rows, new Set()).map((x) => x.agent)).toEqual(fallback);
   });
 
@@ -158,8 +157,8 @@ describe('footer usage', () => {
   });
 
   it('ranks agents by use, ties in the fallback order', () => {
-    const r = agentRanks(['cursor', 'claude', 'agy', 'zeta', 'codex'], { codex: 4, cursor: 4, claude: 1 });
-    expect([...r.entries()].sort((a, b) => a[1] - b[1]).map(([a]) => a)).toEqual(['codex', 'cursor', 'claude', 'agy', 'zeta']);
+    const r = agentRanks(['copilot', 'claude', 'agy', 'zeta', 'codex'], { codex: 4, copilot: 4, claude: 1 });
+    expect([...r.entries()].sort((a, b) => a[1] - b[1]).map(([a]) => a)).toEqual(['codex', 'copilot', 'claude', 'agy', 'zeta']);
   });
 
   it('collapses what does not fit into +N per breakpoint', () => {
@@ -185,39 +184,39 @@ describe('footer usage', () => {
     await fixture.whenStable();
     const rows = Array.from(el.querySelectorAll('[data-account-row]'));
     // The popover lists accounts in the footer's order: most used agent first (SYR-EJN4F).
-    expect(rows.map((r) => r.getAttribute('data-account-row'))).toEqual(['cursor', 'claude', 'claude2', 'codex']);
+    expect(rows.map((r) => r.getAttribute('data-account-row'))).toEqual(['grok', 'claude', 'claude2', 'codex']);
     const c2 = el.querySelector('[data-account-row="claude2"]')!;
     expect(c2.getAttribute('data-health')).toBe('exhausted');
     expect(c2.querySelector('[data-testid="usage-state"]')!.textContent).toMatch(/Exhausted until .* \(weekly\)/);
     // Both windows are listed for Claude 2.
     expect(c2.textContent).toContain('5-hour');
     expect(c2.textContent).toContain('Weekly');
-    // Cursor lists each pool by its vendor name, with the billing-cycle reset as a date.
-    const cursor = el.querySelector('[data-account-row="cursor"]')!;
-    const pools = Array.from(cursor.querySelectorAll('[data-testid="usage-window"]')).map((w) => w.getAttribute('data-window'));
+    // Grok (a Cursor plan) lists each pool by its vendor name, with the billing-cycle reset as a date.
+    const grokRow = el.querySelector('[data-account-row="grok"]')!;
+    const pools = Array.from(grokRow.querySelectorAll('[data-testid="usage-window"]')).map((w) => w.getAttribute('data-window'));
     expect(pools).toEqual(['monthly', 'monthly_cursor_models', 'monthly_other_models']);
-    expect(cursor.textContent).toContain('Other Models');
-    expect(cursor.textContent).toContain('· Premium');
-    expect(cursor.textContent).toMatch(/as of /); // the fixture's numbers are old
+    expect(grokRow.textContent).toContain('Other Models');
+    expect(grokRow.textContent).toContain('· Premium');
+    expect(grokRow.textContent).toMatch(/as of /); // the fixture's numbers are old
     expect(el.querySelector('[data-account-row="codex"]')!.textContent).toContain('Signed out');
     // Agents with no account are listed too.
-    expect(el.querySelector('[data-agent-row="grok"]')!.textContent).toContain('Not installed on any machine');
+    expect(el.querySelector('[data-agent-row="copilot"]')!.textContent).toContain('Not installed on any machine');
   });
 
   it('says why a login could not be checked and offers to check that account again (SYR-SXR52)', async () => {
     const store = TestBed.inject(AgentAccountsStore);
-    const detail = "Syre couldn't read Cursor's login from the macOS Keychain (access was refused or it isn't signed in), so it won't check again until 21:40.";
-    store.applyWorkerAccounts(FIXTURE_WORKER_ID, [claudeAccount(), { ...cursorAccount(), usage: [], auth: { state: 'unknown', detail } }]);
+    const detail = "Syre couldn't read Copilot's login from the macOS Keychain (access was refused or it isn't signed in), so it won't check again until 21:40.";
+    store.applyWorkerAccounts(FIXTURE_WORKER_ID, [claudeAccount(), { ...grokAccount(), usage: [], auth: { state: 'unknown', detail } }]);
     const fixture = TestBed.createComponent(FooterUsageComponent);
     fixture.detectChanges();
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
     (el.querySelector('[data-testid="footer-usage"]') as HTMLButtonElement).click();
     fixture.detectChanges();
-    const cursor = el.querySelector('[data-account-row="cursor"]')!;
-    expect(cursor.querySelector('[data-testid="usage-auth-detail"]')?.textContent).toBe(detail);
-    (cursor.querySelector('[data-testid="usage-check-again"]') as HTMLButtonElement).click();
-    expect(TestBed.inject(ApiClientService).refreshAgentAccounts).toHaveBeenCalledWith({ worker_id: FIXTURE_WORKER_ID, account_id: 'cursor' });
+    const grokRow = el.querySelector('[data-account-row="grok"]')!;
+    expect(grokRow.querySelector('[data-testid="usage-auth-detail"]')?.textContent).toBe(detail);
+    (grokRow.querySelector('[data-testid="usage-check-again"]') as HTMLButtonElement).click();
+    expect(TestBed.inject(ApiClientService).refreshAgentAccounts).toHaveBeenCalledWith({ worker_id: FIXTURE_WORKER_ID, account_id: 'grok' });
     expect(el.querySelector('[data-account-row="claude"] [data-testid="usage-check-again"]')).toBeNull();
   });
 

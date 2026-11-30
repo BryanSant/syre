@@ -126,7 +126,7 @@ describe('AdoptButtonComponent', () => {
     });
     const f = TestBed.createComponent(AdoptButtonComponent);
     f.componentRef.setInput('taskId', 't-cur');
-    f.componentRef.setInput('agent', 'cursor');
+    f.componentRef.setInput('agent', 'shell');
     f.componentRef.setInput('status', 'running');
     await settle(f);
 
