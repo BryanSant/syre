@@ -403,8 +403,15 @@ func TestControllerRestartTaskReadoption(t *testing.T) {
 	waitForWorkerOnline(t, srv2.Service(), "worker-restart-1")
 
 	// Steer the re-adopted task via Controller #2 to prove end-to-end re-adoption works.
-	if _, err := srv2.Service().SteerTask(ctx, disp.TaskID, "exit", true); err != nil {
-		t.Fatalf("SteerTask after restart failed: %v", err)
+	// The worker shows online a moment before its hello's tasks are re-adopted.
+	var steerErr error
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, steerErr = srv2.Service().SteerTask(ctx, disp.TaskID, "exit", true); steerErr == nil || time.Now().After(deadline) {
+			break
+		}
+	}
+	if steerErr != nil {
+		t.Fatalf("SteerTask after restart failed: %v", steerErr)
 	}
 	res, err := srv2.Service().GetTaskResult(ctx, disp.TaskID, true, 10)
 	if err != nil || res.Status != protocol.TaskStatusCompleted {
