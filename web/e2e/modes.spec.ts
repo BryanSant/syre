@@ -127,12 +127,25 @@ test.describe('Mode UI (desktop)', () => {
     await signIn(page, env);
     await expect(page).toHaveURL(/\/command$/);
     const nav = page.getByRole('navigation', { name: 'Modes' });
-    await expect(nav.getByRole('link')).toHaveText([
-      /1\s*Command/,
-      /2\s*Work/,
-      /3\s*Fleet/,
-      /4\s*Wall/,
-    ]);
+    // The Activity Bar's links are icons, named by aria-label, with keys 1–4.
+    const links = nav.getByRole('link');
+    await expect(links).toHaveCount(4);
+    for (const [i, [label, key]] of [
+      ['Command', '1'],
+      ['Work', '2'],
+      ['Fleet', '3'],
+      ['Wall', '4'],
+    ].entries()) {
+      await expect(links.nth(i)).toHaveAccessibleName(label);
+      await expect(links.nth(i)).toHaveAttribute('aria-keyshortcuts', key);
+    }
+    // Settings sits at the Activity Bar's foot; the status bar spans the window below it.
+    await expect(nav.getByRole('button', { name: 'Settings' })).toBeVisible();
+    const navBox = (await nav.boundingBox())!;
+    const stripBox = (await page.getByTestId('fleet-strip').boundingBox())!;
+    expect(stripBox.x).toBeLessThanOrEqual(navBox.x);
+    expect(Math.abs(stripBox.y - (navBox.y + navBox.height))).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId('connection-dot')).toBeVisible();
     await expect(nav.locator('[data-mode="command"]')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: RUNNING');
     await expect(page.getByTestId('pause-everything')).toBeVisible();
