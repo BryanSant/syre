@@ -97,7 +97,10 @@ export class ModalDialogComponent implements OnDestroy {
   private focusInitial(panel: HTMLElement): void {
     for (const selector of ['[autofocus], [data-dialog-focus]', FOCUSABLE]) {
       for (const target of panel.querySelectorAll<HTMLElement>(selector)) {
-        if (target.closest('header, [data-dialog-header], [hidden], [inert]') || target.matches(':disabled')) continue;
+        // Only the dialog's own header counts: a dialog opened from the page banner (a
+        // <header>, e.g. Pause all) sits inside it.
+        const skip = target.closest('header, [data-dialog-header], [hidden], [inert]');
+        if ((skip && panel.contains(skip)) || target.matches(':disabled')) continue;
         if (target.checkVisibility?.({ visibilityProperty: true }) === false) continue;
         target.focus({ preventScroll: true });
         if (panel.ownerDocument.activeElement === target) return;

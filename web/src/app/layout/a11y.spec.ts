@@ -32,6 +32,22 @@ class HostComponent {
   readonly explicitFocus = signal(true);
 }
 
+/** A dialog opened from the page banner (a <header>), as Pause all's is. */
+@Component({
+  standalone: true,
+  imports: [ModalDialogComponent],
+  template: `
+    <header>
+      <app-modal-dialog labelledBy="b">
+        <h2 id="b">Pause everything?</h2>
+        <button id="cancel" type="button" autofocus>Cancel</button>
+        <button id="ok" type="button">Pause everything</button>
+      </app-modal-dialog>
+    </header>
+  `,
+})
+class BannerHostComponent {}
+
 describe('accessibility', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -62,6 +78,15 @@ describe('accessibility', () => {
 
       expect(document.activeElement?.id).toBe('first');
       expect(fixture.nativeElement.querySelector('#close').tabIndex).toBe(0);
+    });
+
+    it('focuses [autofocus] in a dialog opened from inside the page banner', async () => {
+      const fixture = TestBed.createComponent(BannerHostComponent);
+      document.body.appendChild(fixture.nativeElement);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.activeElement?.id).toBe('cancel');
+      fixture.nativeElement.remove();
     });
 
     it('is a labelled modal dialog, focuses [autofocus], closes on Escape and restores focus', async () => {
