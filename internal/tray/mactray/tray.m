@@ -169,7 +169,7 @@ static NSString *Str(id v) { return [v isKindOfClass:[NSString class]] ? v : @""
   if (@available(macOS 11.0, *)) go.hasDestructiveAction = YES;
   go.keyEquivalent = @"";
   NSModalResponse r = [a runModal];
-  Send(@{@"type" : @"confirmed", @"id" : msg[@"id"] ?: @0, @"ok" : @(r == NSAlertSecondButtonReturn)});
+  Send(@{@"type" : @"confirmed", @"id" : msg[@"id"] ?: @0, @"ok" : (r == NSAlertSecondButtonReturn ? @YES : @NO)});
 }
 
 @end

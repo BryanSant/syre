@@ -33,6 +33,7 @@ func BuildMenu(s Snapshot, canOpen bool) []Item {
 		if canOpen {
 			items = append(items,
 				Item{ID: ItemOpen, Title: "Open Syre", Default: true},
+				sep,
 				Item{ID: ItemSettings, Title: "Settings…"},
 			)
 			upd := "Check for Updates…"

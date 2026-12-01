@@ -25,6 +25,9 @@ func TestBuildMenuHub(t *testing.T) {
 	if !items[0].Default {
 		t.Error("Open Syre is not the default item")
 	}
+	if !items[1].Separator || items[2].Title != "Settings…" {
+		t.Errorf("no divider between Open Syre and Settings…: %s", got)
+	}
 }
 
 func TestBuildMenuSpoke(t *testing.T) {

@@ -250,11 +250,20 @@ func NewProvider(home, exe string) *Provider {
 }
 
 func (p *Provider) exec(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return p.execIn(ctx, false, name, args...)
+}
+
+// execIn is exec; own runs the command in its own session (process group), so stopping
+// the service that runs the tray does not kill it part way.
+func (p *Provider) execIn(ctx context.Context, own bool, name string, args ...string) ([]byte, error) {
 	if p.run != nil {
 		return p.run(ctx, name, args...)
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	hideWindow(cmd)
+	if own {
+		detach(cmd)
+	}
 	return cmd.Output()
 }
 
@@ -316,7 +325,7 @@ func (p *Provider) Open(path string) error {
 func QuitPrompt(s Snapshot) (title, message, confirm string) {
 	if s.Mode == ModeHub {
 		title, confirm = "Quit Syre?", "Quit Syre"
-		message = "This stops the Syre hub and this machine's syred. No new work is scheduled or run on any machine until Syre starts again."
+		message = "This stops Syre and all its background services on this machine. No new work is scheduled or run on any machine until Syre starts again."
 	} else {
 		title, confirm = "Quit Syred?", "Quit Syred"
 		message = "This stops syred on this machine. The hub schedules no new work here until it starts again."
@@ -335,18 +344,20 @@ func QuitPrompt(s Snapshot) (title, message, confirm string) {
 }
 
 // Quit stops the home's processes through their services, so nothing restarts them:
-// `syre stop --all` on a hub machine, `syred stop` on a spoke.
+// `syre stop --all` on a hub machine, `syred stop` on a spoke. The tray is a child of the
+// hub (or syred), so the stop runs in its own session: stopping the hub's launchd job
+// kills its whole process group, and the stop must live on to stop syred too.
 func (p *Provider) Quit(ctx context.Context, s Snapshot) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	if s.Mode == ModeHub && p.Bin.Syre != "" {
-		_, err := p.exec(ctx, p.Bin.Syre, "stop", "--all")
+		_, err := p.execIn(ctx, true, p.Bin.Syre, "stop", "--all")
 		return err
 	}
 	if p.Bin.Syred == "" {
 		return errors.New("no syred beside the tray")
 	}
-	_, err := p.exec(ctx, p.Bin.Syred, "stop")
+	_, err := p.execIn(ctx, true, p.Bin.Syred, "stop")
 	return err
 }
 

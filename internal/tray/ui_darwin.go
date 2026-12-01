@@ -57,12 +57,12 @@ func (macUI) Run(ctx context.Context, p *Provider) error {
 		return err
 	}
 	helper := filepath.Join(dir, "syre-tray")
-	icon1, icon2 := filepath.Join(dir, "tray-18.png"), filepath.Join(dir, "tray-36.png")
+	icon1, icon2 := filepath.Join(dir, "tray-15.png"), filepath.Join(dir, "tray-30.png")
 	for _, f := range []struct {
 		path string
 		b    []byte
 		mode os.FileMode
-	}{{helper, macHelper, 0o755}, {icon1, TemplatePNG(18), 0o644}, {icon2, TemplatePNG(36), 0o644}} {
+	}{{helper, macHelper, 0o755}, {icon1, TemplatePNG(15), 0o644}, {icon2, TemplatePNG(30), 0o644}} {
 		if err := writeIfChanged(f.path, f.b, f.mode); err != nil {
 			return err
 		}
