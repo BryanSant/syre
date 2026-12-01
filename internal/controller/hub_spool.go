@@ -173,7 +173,7 @@ func (h *Hub) handleWorkerEnvelope(ctx context.Context, wc *workerConn, env prot
 // once (rather than with the next acknowledgement).
 func spoolPersistNow(msgType string) bool {
 	switch msgType {
-	case protocol.MsgTaskStatus, protocol.MsgExternalSession, protocol.MsgOperatorCommand:
+	case protocol.MsgTaskStatus, protocol.MsgExternalSession, protocol.MsgOperatorCommand, protocol.MsgWorkerUpdateStatus:
 		return true
 	}
 	return false
@@ -210,6 +210,7 @@ func (h *Hub) finishReplay(ctx context.Context, wc *workerConn, dups uint64) {
 	close(wc.replayDoneCh)
 	h.logger.Info("machine finished replaying what it spooled", "worker_id", wc.id, "skipped_duplicates", dups)
 	h.failInterruptedChats(context.WithoutCancel(ctx), wc)
+	h.updates.onWorkerCurrent(context.WithoutCancel(ctx), wc)
 	h.ackSpool(ctx, wc)
 	h.broadcastWorker(ctx, wc.id)
 }

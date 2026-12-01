@@ -252,8 +252,10 @@ type Hub struct {
 	// chatMCP serves a chat's MCP endpoint for a request syred relayed over
 	// workerID's link (the Server's serveRelayedChatMCP); nil answers 503.
 	chatMCP func(w http.ResponseWriter, r *http.Request, workerID string)
-	// version is reported by per-chat MCP servers.
+	// version is reported by per-chat MCP servers (and is what machines update to).
 	version string
+	// updates is the self-update state (update.go).
+	updates *updateMgr
 
 	// questions is the question queue's in-memory state (questions.go).
 	questions questionState
@@ -371,6 +373,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 		OnTicket:  func(tk store.Ticket) { h.broadcastFleetUpdate("ticket", tk) },
 	}
 	h.goBackground(h.trackers.Run)
+	h.updates = newUpdateMgr(h)
 	return h
 }
 

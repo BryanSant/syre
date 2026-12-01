@@ -528,7 +528,7 @@ func (h *Hub) schedulingWorkers(ctx context.Context) []store.Worker {
 	}
 	out := make([]store.Worker, 0, len(all))
 	for _, w := range all {
-		if h.IsWorkerConnected(w.ID) && !w.Drained {
+		if h.acceptsNewWork(w.ID) && !w.Drained {
 			out = append(out, w)
 		}
 	}

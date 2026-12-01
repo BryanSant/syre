@@ -1,0 +1,27 @@
+//go:build !windows
+
+package selfupdate
+
+import (
+	"errors"
+	"syscall"
+)
+
+func spawnDetached(name string, args ...string) error {
+	cmd := spawnPlain(name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+func execSelf(exe string, argv, env []string) error { return syscall.Exec(exe, argv, env) }
+
+func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
+}

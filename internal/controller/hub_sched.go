@@ -118,7 +118,7 @@ func (h *Hub) schedulableWorkers(ctx context.Context) ([]store.Worker, map[strin
 	// accept nothing new.
 	workers := make([]store.Worker, 0, len(all))
 	for _, w := range all {
-		if h.IsWorkerConnected(w.ID) && !w.Drained {
+		if h.acceptsNewWork(w.ID) && !w.Drained {
 			workers = append(workers, w)
 		}
 	}

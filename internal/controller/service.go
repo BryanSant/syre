@@ -556,6 +556,11 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			earlier = append(earlier, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: "drained"})
 			continue
 		}
+		if s.hub.updates.closed(w.ID) {
+			// Updating Syre (update.go): new work waits until it is back on the new version.
+			earlier = append(earlier, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: "updating"})
+			continue
+		}
 		if isAutomatic(cause) {
 			hold, held, ov := s.hub.holdVerdict(ctx, holdCheck{workerID: w.ID, text: req.Prompt})
 			if held {

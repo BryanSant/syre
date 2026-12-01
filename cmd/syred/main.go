@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/running"
+	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker"
@@ -69,6 +70,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd(), newStopCmd())
 	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd(), newReceiveCmd())
 	rootCmd.AddCommand(newElevatedChildCmd())
+	rootCmd.AddCommand(selfupdate.NewRestartAfterCmd())
 	return rootCmd
 }
 
@@ -290,6 +292,10 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error
 	}
 	daemon.SetAllowSandboxShell(sandboxShell)
 	daemon.SetVersion(version)
+	daemon.SetRestartContext(worker.RestartContext{Home: home, Service: svc})
+	if exe, xerr := selfupdate.Executable(); xerr == nil {
+		selfupdate.CleanupOld(exe) // the binary an update on Windows renamed aside
+	}
 
 	// Record the process in its home, so `syred stop` and `syre stop --all` find it
 	// (SYR-9K2MB), and stop when one asks (on Windows, with a stop request file).
@@ -311,6 +317,16 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error
 		}
 		return daemon.Run(ctx)
 	})
+	if r := daemon.PendingRestart(); r != nil {
+		// A self-update swapped the binary (SYR-8S8HF): restart on it. Under launchd or
+		// systemd exiting is enough; otherwise a helper or an exec starts the new one.
+		logger.Info("restarting on the updated syred")
+		if _, rerr := r.Prepare(); rerr != nil {
+			logger.Error("could not restart on the updated syred; start it again by hand", "err", rerr)
+			return rerr
+		}
+		return nil
+	}
 	if err != nil && err != context.Canceled {
 		return err
 	}

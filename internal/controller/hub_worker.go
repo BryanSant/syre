@@ -253,6 +253,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 		"agents", wModel.Agents,
 		"readopted_tasks", readopted,
 	)
+	h.updates.onWorkerHello(ctx, wc, wModel.Version)
 	helloView := toWorkerView(wModel, wc.activeCount(), nil)
 	helloView.Facts = hello.Worker.Facts
 	h.broadcastFleetUpdate("worker", helloView)
@@ -262,6 +263,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 	// every spooled event is in (finishReplay).
 	if wc.replayDone.Load() {
 		h.failInterruptedChats(ctx, wc)
+		h.updates.onWorkerCurrent(ctx, wc)
 	}
 
 	// Active directives for this machine, then re-suspend if a suspend_running
@@ -479,6 +481,10 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onObservedEvents(wc, env)
 	case protocol.MsgSessionActivity:
 		h.onSessionActivity(ctx, wc, env)
+	case protocol.MsgWorkerUpdateStatus:
+		h.updates.onStatus(ctx, wc, env)
+	case protocol.MsgWorkerUpdateChunkRequest:
+		h.updates.onChunkRequest(wc, env)
 	}
 }
 
@@ -636,6 +642,18 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 	}
 	if cur.WorkerID == "" {
 		_ = h.store.UpdateTaskAssignment(ctx, p.TaskID, wc.id, "")
+	}
+	if protocol.IsTerminalTaskStatus(p.Status) && h.updates.taskStoppedByUpdate(p.TaskID) {
+		// A Syre update stopped it (update.go): a task that restarts on its own goes back
+		// to the queue; any other says why it ended.
+		if cur.OrphanPolicy == protocol.OrphanPolicyRequeue {
+			h.forgetTask(p.TaskID)
+			if h.requeueOrphan(ctx, cur, "requeued after a Syre update") {
+				h.kickScheduler()
+			}
+			return // requeued, or failed with the hold that keeps it from requeueing
+		}
+		p.Summary = "Stopped by a Syre update; restart it to run it again."
 	}
 	if p.EffectiveDir != "" {
 		_ = h.store.UpdateTaskAssignment(ctx, p.TaskID, wc.id, p.EffectiveDir)

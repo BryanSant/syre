@@ -73,6 +73,12 @@ func spoolClass(msgType string, payload any) (spool.Class, string, bool) {
 		return spool.ClassActivity, key, true
 	case protocol.MsgWorkerHeartbeat:
 		return spool.ClassVitals, "", true
+	case protocol.MsgWorkerUpdateStatus:
+		// The report sent just before an update restarts syred must reach the hub after
+		// the restart too; progress is live state.
+		if p, ok := payload.(protocol.WorkerUpdateStatus); ok && (p.State == protocol.UpdateStateStopping || p.State == protocol.UpdateStateRestarting || p.State == protocol.UpdateStateFailed) {
+			return spool.ClassFinalStatus, "", true
+		}
 	}
 	return 0, "", false
 }

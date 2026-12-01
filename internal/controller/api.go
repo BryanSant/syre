@@ -296,6 +296,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/sessions", s.requireBrowserAuth(s.handleCreateTask))
 	s.mux.Handle("GET /api/settings", s.requireBrowserAuth(s.handleGetSettings))
 	s.mux.Handle("PUT /api/settings", s.requireBrowserAuth(s.handleUpdateSettings))
+	s.registerUpdateRoutes()
 	s.registerForgeRoutes()
 	s.mux.Handle("GET /api/git/inspect", s.requireBrowserAuth(s.handleGitInspect))
 	s.mux.Handle("POST /api/git/commit", s.requireBrowserAuth(s.handleGitCommit))

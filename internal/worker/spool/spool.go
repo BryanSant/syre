@@ -628,6 +628,13 @@ func (s *Spool) MarkSent(seq uint64) {
 	s.mu.Unlock()
 }
 
+// Sent reports whether every record written so far was handed to a hub.
+func (s *Spool) Sent() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sent >= s.last
+}
+
 // Resumed records that a hub applied every record up to applied: newer records were
 // never applied, so compaction may touch those not sent again since.
 func (s *Spool) Resumed(applied uint64) {

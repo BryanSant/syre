@@ -9,13 +9,23 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/BryanSant/syre/internal/syrehome"
+)
+
+// serveUpdateHost, when set, tells the hub how it runs so it can update itself (the
+// serve command sets it; tests leave it nil). pendingRestart receives the restart an
+// update asked for, run once the hub has shut down.
+var (
+	serveUpdateHost *controller.UpdateHost
+	pendingRestart  *selfupdate.Restarter
 )
 
 // shutdownTimeout bounds how long shutdown waits for in-flight work to drain.
@@ -54,6 +64,13 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	}
 
 	srv := controller.NewServer(cfg, st, logger, version)
+	if serveUpdateHost != nil {
+		host := *serveUpdateHost
+		if host.DataDir == "" {
+			host.DataDir = filepath.Dir(cfg.DBPath)
+		}
+		srv.ConfigureUpdates(host)
+	}
 	var bg sync.WaitGroup
 	bg.Go(func() { srv.Hub().RunReaper(lifeCtx) })
 
@@ -89,6 +106,8 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	if onListening != nil {
 		onListening(ln.Addr())
 	}
+	// Up and serving: confirm an update to its rollback watch.
+	srv.UpdateStarted()
 
 	var runErr error
 	select {
@@ -97,6 +116,9 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 		if e != nil && !errors.Is(e, http.ErrServerClosed) {
 			runErr = e
 		}
+	case r := <-srv.RestartRequested():
+		// A self-update swapped the binary (update.go): shut down, then restart on it.
+		pendingRestart = r
 	}
 
 	logger.Info("syre controller shutting down")

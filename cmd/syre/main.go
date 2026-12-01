@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/running"
+	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/winapp"
 	"github.com/spf13/cobra"
@@ -97,6 +98,7 @@ func newRootCmd() *cobra.Command {
 		newSetupCmd(),
 		newUninstallCmd(),
 		newStopCmd(),
+		selfupdate.NewRestartAfterCmd(),
 	)
 	return rootCmd
 }
@@ -241,7 +243,13 @@ func newServeCmd() *cobra.Command {
 				ctx, stopReq = running.StopRequested(ctx, hp.home, running.KindHub, time.Second)
 				defer stopReq()
 			}
-			return runServe(ctx, cfg, logger, func(addr net.Addr) {
+			if hp != nil {
+				serveUpdateHost = &controller.UpdateHost{Home: hp.home, Service: hp.rec.Service}
+			}
+			if exe, xerr := selfupdate.Executable(); xerr == nil {
+				selfupdate.CleanupOld(exe) // the binary an update on Windows renamed aside
+			}
+			err = runServe(ctx, cfg, logger, func(addr net.Addr) {
 				hp.listening(addr.String())
 				// Let the syre CLI on this machine find the hub and its tokens file.
 				if cfg.NoAuth {
@@ -251,6 +259,17 @@ func newServeCmd() *cobra.Command {
 					logger.Debug("could not record the local hub for the CLI", "err", err)
 				}
 			})
+			if r := pendingRestart; r != nil {
+				// Restart on the updated binary: exiting is enough under launchd or systemd;
+				// otherwise a helper or an exec starts it (selfupdate).
+				logger.Info("restarting on the updated syre")
+				if _, rerr := r.Prepare(); rerr != nil {
+					logger.Error("could not restart on the updated syre; start it again by hand", "err", rerr)
+					return rerr
+				}
+				return nil
+			}
+			return err
 		},
 	}
 

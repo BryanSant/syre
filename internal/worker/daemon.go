@@ -23,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/linkwatch"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/worker/activity"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -69,6 +70,14 @@ type Daemon struct {
 
 	// version is syred's build version, reported as WorkerInfo.Version.
 	version string
+
+	// upd is the self-update in progress (daemon_update.go); restartCtx says how this
+	// process was started, pendingRestart is the restart an update asked for, and
+	// stopRun ends Run so the update can restart the process.
+	upd            updater
+	restartCtx     RestartContext
+	pendingRestart *selfupdate.Restarter
+	stopRun        context.CancelFunc
 
 	// spool keeps every hub-bound message that matters on disk until the hub applied it
 	// (daemon_spool.go); nil when it could not be opened.
@@ -451,6 +460,8 @@ var errLinkDead = errors.New("no traffic from the hub")
 // Active tasks stay alive across transient controller disconnects and are re-adopted on reconnect.
 func (d *Daemon) Run(ctx context.Context) error {
 	defer d.link.stopped()
+	ctx, d.stopRun = context.WithCancel(ctx)
+	defer d.stopRun()
 	if d.finishPendingRemoval(ctx) {
 		d.shutdown()
 		return nil
@@ -467,6 +478,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		defer d.bgWG.Done()
 		d.spoolDisconnectedLoop(bgCtx)
 	}()
+	d.bgWG.Go(func() { d.confirmUpdateLoop(bgCtx) })
 	if strings.TrimSpace(d.cfg.ControllerURL) == "" {
 		return d.runLocal(ctx)
 	}
@@ -944,6 +956,9 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		return
 	}
 	if d.handleMigrateMessage(daemonCtx, env) {
+		return
+	}
+	if d.handleUpdateMessage(env) {
 		return
 	}
 	switch env.Type {
