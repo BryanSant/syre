@@ -2,12 +2,15 @@ package selfupdate
 
 import (
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/BryanSant/syre/internal/running"
+	"github.com/spf13/cobra"
 )
 
 func TestReplaceExecutable(t *testing.T) {
@@ -144,5 +147,48 @@ func TestWatchKeepsConfirmedUpdate(t *testing.T) {
 	}
 	if _, err := os.Stat(prev); err == nil {
 		t.Fatal("previous copy kept after a confirmed update")
+	}
+}
+
+// TestRestartAfterArgsParse runs the helper with exactly the arguments Prepare passes,
+// under a root command that (like syre's) has a persistent --home flag: a helper whose
+// flags clash exits at once, and an update on Windows never starts the new binary.
+func TestRestartAfterArgsParse(t *testing.T) {
+	dir := t.TempDir()
+	prev, target, ok := filepath.Join(dir, "prev"), filepath.Join(dir, "target"), filepath.Join(dir, "ok")
+	_ = os.WriteFile(prev, []byte("old"), 0o755)
+	_ = os.WriteFile(target, []byte("new"), 0o755)
+	_ = Confirm(ok, "0.6.0")
+	var args []string
+	r := Restarter{Exe: target, Args: []string{"serve", "--home", "x"}, Home: dir,
+		Service: &running.Service{Mechanism: running.Systemd, Name: "syre.service"},
+		Watch:   &Watch{Version: "0.6.0", Confirm: ok, Previous: prev, Target: target, RolledBack: filepath.Join(dir, "rb"), Kind: running.KindHub, Timeout: 5 * time.Second},
+		Spawn:   func(_ string, a ...string) error { args = a; return nil }}
+	if _, err := r.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range args { // the old process: one that is gone (not this test)
+		if i > 0 && args[i-1] == "--pid" {
+			args[i] = "999999"
+		}
+	}
+	root := &cobra.Command{Use: "syre"}
+	var home string
+	root.PersistentFlags().StringVar(&home, "home", "", "")
+	root.PersistentPreRunE = func(*cobra.Command, []string) error {
+		if root.PersistentFlags().Changed("home") && home == "" {
+			return errors.New("--home is empty")
+		}
+		return nil
+	}
+	root.AddCommand(NewRestartAfterCmd())
+	root.SetArgs(args)
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	if err := root.Execute(); err != nil {
+		t.Fatalf("restart-after %v: %v", args, err)
+	}
+	if _, err := os.Stat(prev); err == nil {
+		t.Fatal("the confirmed update's previous binary was kept: the helper did not run")
 	}
 }

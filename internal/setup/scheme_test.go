@@ -59,18 +59,22 @@ func TestSchemeMac(t *testing.T) {
 	contains(t, strings.Join(f.runner.calls, "\n"), "lsregister -u "+l.AppDir)
 }
 
-func TestMacLauncherIgnoresTheURL(t *testing.T) {
-	// The launcher's source runs plain `syre open --json` for a URL and never reads it.
+func TestMacLauncherReadsOnlyDeepLinks(t *testing.T) {
+	// The launcher signs in with plain `syre open --json` whatever a URL says. The only
+	// part of a syre:// URL it reads is a deep link from a fixed list (syre://open/updates,
+	// /settings, /fleet/<sid>; SYR-4X3J3), through DeepLinkPath and nowhere else.
 	src, err := os.ReadFile(filepath.Join("maclauncher", "launcher.m"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(src)
 	contains(t, s, `t.arguments = @[ @"open", @"--json" ];`, "kAEGetURL")
-	for _, read := range []string{"paramDescriptorForKeyword", "stringValue", "keyDirectObject"} {
-		if strings.Contains(s, read) {
-			t.Errorf("launcher.m reads the URL (%s)", read)
-		}
+	contains(t, s, `for (NSString *allowed in @[ @"/updates", @"/settings" ])`, `[p hasPrefix:@"/fleet/"] && p.length < 64 && IsAppPath(p)`)
+	if n := strings.Count(s, "keyDirectObject"); n != 1 {
+		t.Errorf("launcher.m reads the URL %d times; only getURL may, through DeepLinkPath", n)
+	}
+	if !strings.Contains(s, "DeepLinkPath([[event paramDescriptorForKeyword:keyDirectObject] stringValue])") {
+		t.Error("getURL reads the URL other than through DeepLinkPath")
 	}
 }
 

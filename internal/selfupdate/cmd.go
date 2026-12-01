@@ -50,7 +50,7 @@ func NewRestartAfterCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.IntVar(&h.PID, "pid", 0, "The process to wait for")
 	f.StringVar(&service, "service", "", "The service to start, as <mechanism>:<name>")
-	f.StringVar(&h.Home, "home", "", "The Syre home")
+	f.StringVar(&h.Home, "run-home", "", "The Syre home whose processes it restarts")
 	f.BoolVar(&h.WatchOnly, "watch-only", false, "Only watch the update; the process restarts by itself")
 	f.IntVar(&h.ExecPID, "exec-pid", 0, "The pid an exec'd process keeps")
 	f.StringVar(&w.Confirm, "confirm", "", "The file the new binary confirms in")

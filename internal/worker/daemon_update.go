@@ -292,7 +292,7 @@ func (d *Daemon) confirmUpdateLoop(ctx context.Context) {
 	}
 	if rb, ok := selfupdate.TakeRollBack(d.updateRolledBackPath()); ok {
 		d.logger.Warn("an update did not start and was rolled back", "version", rb.Version, "reason", rb.Reason)
-		d.sendUpdateStatus(protocol.WorkerUpdateStatus{Version: rb.Version, State: protocol.UpdateStateFailed,
+		d.sendUpdateStatus(protocol.WorkerUpdateStatus{Version: rb.Version, State: protocol.UpdateStateFailed, RolledBack: true,
 			Error: "syred " + rb.Version + " did not start on this machine (" + rb.Reason + "); it was rolled back to " + cmpOr(d.version, "the previous version")})
 	}
 	t := time.NewTimer(updateConfirmAfter)

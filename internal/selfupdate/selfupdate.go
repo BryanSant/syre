@@ -176,7 +176,7 @@ func (r Restarter) Prepare() (exit bool, err error) {
 	}
 	if r.Watch != nil && (plan == PlanExit || plan == PlanExec) {
 		// Nothing else starts a helper on these paths: start one that only watches.
-		args := append([]string{"restart-after", "--pid", strconv.Itoa(os.Getpid()), "--watch-only", "--home", r.Home}, r.Watch.args()...)
+		args := append([]string{"restart-after", "--pid", strconv.Itoa(os.Getpid()), "--watch-only", "--run-home", r.Home}, r.Watch.args()...)
 		if r.Service != nil {
 			args = append(args, "--service", r.Service.Mechanism+":"+r.Service.Name)
 		}
@@ -203,7 +203,7 @@ func (r Restarter) Prepare() (exit bool, err error) {
 		}
 		return false, nil // tests only: a real exec does not return
 	}
-	args := []string{"restart-after", "--pid", strconv.Itoa(os.Getpid()), "--home", r.Home}
+	args := []string{"restart-after", "--pid", strconv.Itoa(os.Getpid()), "--run-home", r.Home}
 	args = append(args, r.Watch.args()...)
 	if r.Service != nil {
 		args = append(args, "--service", r.Service.Mechanism+":"+r.Service.Name)

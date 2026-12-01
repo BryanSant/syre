@@ -88,4 +88,7 @@ type WorkerUpdateStatus struct {
 	Interrupted []SessionActivity `json:"interrupted,omitempty"`
 	// InterruptedTasks are terminal tasks (PTY sessions) the update stopped.
 	InterruptedTasks []string `json:"interrupted_tasks,omitempty"`
+	// RolledBack (UpdateStateFailed): the new version did not start and the old one was
+	// put back; the hub does not try that version again on its own.
+	RolledBack bool `json:"rolled_back,omitzero"`
 }

@@ -157,6 +157,9 @@ type machineUpdate struct {
 	since       time.Time
 	retryAt     time.Time
 	version     string // the version this state is about
+	// forced: Update now asked for this machine; it starts without waiting for idle
+	// (once: cleared when it starts).
+	forced bool
 }
 
 type queuedSend struct {
@@ -186,7 +189,6 @@ type updateMgr struct {
 	stopped  map[string]bool         // task ids an update stopped
 	// notesPending: some interrupted chat may wait to resume (update.notes is set).
 	notesPending bool
-	forceAll     bool // "Update now": don't wait for idle machines
 	kick         chan struct{}
 	// now and checkEvery are replaced by tests.
 	now        func() time.Time
@@ -875,7 +877,6 @@ func (h *Hub) acceptsNewWork(workerID string) bool {
 func (u *updateMgr) advanceMachines(ctx context.Context) {
 	u.mu.Lock()
 	if len(u.machines) == 0 {
-		u.forceAll = false
 		u.mu.Unlock()
 		return
 	}
@@ -883,7 +884,6 @@ func (u *updateMgr) advanceMachines(ctx context.Context) {
 	for id := range u.machines {
 		ids = append(ids, id)
 	}
-	force := u.forceAll
 	u.mu.Unlock()
 	st := u.settings(ctx)
 	deadline := u.windowStart(ctx).Add(time.Duration(st.DeadlineMinutes) * time.Minute)
@@ -897,13 +897,16 @@ func (u *updateMgr) advanceMachines(ctx context.Context) {
 			u.mu.Unlock()
 			continue
 		}
-		state, since, retryAt := m.state, m.since, m.retryAt
+		state, since, retryAt, force := m.state, m.since, m.retryAt, m.forced
 		u.mu.Unlock()
 		switch state {
 		case MachineUpdateFailed:
-			if !retryAt.IsZero() && u.now().After(retryAt) && u.h.IsWorkerConnected(id) {
+			if (force || (!retryAt.IsZero() && u.now().After(retryAt))) && u.h.IsWorkerConnected(id) {
 				u.setMachine(id, MachineUpdateWaiting, "", 0, 0)
 				changed = true
+				if force {
+					u.startMachine(ctx, id)
+				}
 			}
 		case MachineUpdateRestarting, MachineUpdateUpdating:
 			if u.now().Sub(since) > updateRestartWait && !u.h.IsWorkerConnected(id) {
@@ -958,6 +961,11 @@ func (u *updateMgr) failMachine(id, why string, retry time.Duration) {
 
 // startMachine sends worker.update to a machine, staging its platform's archive first.
 func (u *updateMgr) startMachine(ctx context.Context, id string) {
+	u.mu.Lock()
+	if m := u.machines[id]; m != nil {
+		m.forced = false
+	}
+	u.mu.Unlock()
 	w, err := u.h.store.GetWorker(ctx, id)
 	if err != nil {
 		return
@@ -1010,7 +1018,11 @@ func (u *updateMgr) startMachine(ctx context.Context, id string) {
 // hub itself is behind, checks and applies at once.
 func (u *updateMgr) UpdateNow(ctx context.Context) {
 	u.mu.Lock()
-	u.forceAll = true
+	for _, m := range u.machines {
+		if m.state == MachineUpdateWaiting || m.state == MachineUpdateFailed {
+			m.forced = true
+		}
+	}
 	u.mu.Unlock()
 	u.CheckNow()
 	u.advanceMachines(ctx)
@@ -1091,7 +1103,12 @@ func (u *updateMgr) onStatus(ctx context.Context, wc *workerConn, env protocol.E
 		u.setMachine(wc.id, MachineUpdateUnsupported, st.Error, 0, 0)
 		u.flushQueued(ctx, wc.id)
 	case protocol.UpdateStateFailed:
-		u.failMachine(wc.id, st.Error, updateRetryAfter)
+		retry := updateRetryAfter
+		if st.RolledBack {
+			// That version does not start there: only Update now tries it again.
+			retry = 0
+		}
+		u.failMachine(wc.id, st.Error, retry)
 	}
 	u.broadcast()
 }

@@ -20,6 +20,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("SYRE_STATE_DIR", dir)
+	// A hub these tests start never finds (and installs, restarting it) the developer's
+	// real syred on PATH.
+	os.Setenv("SYRE_SYRED_PATH", dir+"/no-syred")
 	os.Setenv("SYRE_ATTACHMENTS_DIR", dir+"/attachments")
 	os.Setenv("SYRE_DISABLE_AGENT_DISCOVERY", "1")
 	work := dir + "/work"

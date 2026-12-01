@@ -497,7 +497,18 @@ func syredFileName(targetOS, targetArch string) string {
 // on the controller machine, or "". It looks next to the running syre executable,
 // then in dist/ and bin/ of the working directory, and, for this machine's own
 // platform, on PATH.
+// SyredPathEnv names the syred binary the hub uses, instead of looking for one.
+const SyredPathEnv = "SYRE_SYRED_PATH"
+
 func FindSyred(targetOS, targetArch string) string {
+	if p, ok := os.LookupEnv(SyredPathEnv); ok {
+		// Set: this syred only (tests set a path that does not exist, so a hub they start
+		// never installs or restarts the developer's real syred).
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p
+		}
+		return ""
+	}
 	cross := syredFileName(targetOS, targetArch)
 	native := targetOS == runtime.GOOS && targetArch == runtime.GOARCH
 	plain := "syred"

@@ -120,7 +120,9 @@ When the machine reconnects on the new version:
 
 A machine that does not come back within 4 minutes, comes back on the old version, or
 reports a failure is marked failed and tried again after 15 minutes; its waiting prompts
-are sent to the old version meanwhile. Offline machines update when they reconnect.
+are sent to the old version meanwhile. A machine whose rollback watch put the old syred
+back (the new one did not start there) is not retried on its own: only Update now tries
+that version again. Offline machines update when they reconnect.
 
 ## Surfaces
 

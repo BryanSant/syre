@@ -270,3 +270,36 @@ func TestUpdateRecordsAndTakesNotes(t *testing.T) {
 		t.Fatal("stopped task not recorded once")
 	}
 }
+
+func TestUpdateNowRetriesRolledBackMachineOnce(t *testing.T) {
+	site := updateSite(t)
+	linux := release.Platform{OS: "linux", Arch: "amd64"}
+	if err := site.Publish("0.6.0", []release.Platform{linux}, map[string][]byte{"syre": []byte("h"), "syred": []byte("d")}, true); err != nil {
+		t.Fatal(err)
+	}
+	th := updateHub(t, site, "0.6.0")
+	u := th.h.updates
+	ctx := context.Background()
+	info := testWorkerInfo("w-rb", "rb")
+	info.Version = "0.5.0"
+	fw := th.connectWorker(t, info, nil, "w-rb")
+	waitFor(t, 3*time.Second, "machine waiting", func() bool { return machineState(u, "w-rb") == MachineUpdateWaiting })
+	u.advanceMachines(ctx)
+	fw.expect(protocol.MsgWorkerUpdate, 5*time.Second)
+	fw.send(protocol.MsgWorkerUpdateStatus, protocol.WorkerUpdateStatus{Version: "0.6.0", State: protocol.UpdateStateFailed, Error: "did not start", RolledBack: true})
+	waitFor(t, 3*time.Second, "failed", func() bool { return machineState(u, "w-rb") == MachineUpdateFailed })
+	if u.closed("w-rb") {
+		t.Fatal("a machine whose update rolled back takes no work")
+	}
+	u.now = func() time.Time { return time.Now().Add(time.Hour) }
+	u.advanceMachines(ctx)
+	if envs := fw.drain(protocol.MsgWorkerUpdate, 300*time.Millisecond); len(envs) > 0 {
+		t.Fatal("a rolled-back version was retried on its own")
+	}
+	u.UpdateNow(ctx)
+	fw.expect(protocol.MsgWorkerUpdate, 5*time.Second)
+	u.advanceMachines(ctx)
+	if envs := fw.drain(protocol.MsgWorkerUpdate, 300*time.Millisecond); len(envs) > 0 {
+		t.Fatal("Update now retried more than once")
+	}
+}

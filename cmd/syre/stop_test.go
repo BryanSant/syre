@@ -126,6 +126,14 @@ func TestOpenDoesNotAdoptAnotherUsersHub(t *testing.T) {
 	}
 	t.Cleanup(func() { openPorts = prevPorts })
 
+	// Nothing of this home's answers on the port it moves to (a developer's own hub may
+	// really listen on 8421).
+	prevHealthy := hubHealthy
+	hubHealthy = func(ctx context.Context, u string) bool {
+		return !strings.HasSuffix(u, ":8421") && prevHealthy(ctx, u)
+	}
+	t.Cleanup(func() { hubHealthy = prevHealthy })
+
 	errStub := errors.New("stub: no hub")
 	var started bool
 	opened := stubOpen(t, func(string, []string, string) error { started = true; return errStub })

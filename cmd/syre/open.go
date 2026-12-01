@@ -346,7 +346,10 @@ func ensureOwnHubPort(ctx context.Context, dir, hubURL string) (movedHub, error)
 }
 
 // hubHealthy reports whether a hub answers at hubURL.
-func hubHealthy(ctx context.Context, hubURL string) bool {
+// hubHealthy reports whether a hub answers at hubURL (tests replace it).
+var hubHealthy = probeHubHealthy
+
+func probeHubHealthy(ctx context.Context, hubURL string) bool {
 	hctx, cancel := context.WithTimeout(ctx, healthTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(hctx, http.MethodGet, hubURL+"/api/health", nil)
