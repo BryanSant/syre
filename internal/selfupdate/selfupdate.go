@@ -335,7 +335,7 @@ func (h Helper) watch(ctx context.Context, alive func(int) bool) error {
 			return nil // superseded by a newer update
 		}
 		if Confirmed(w.Confirm, w.Version) {
-			_ = os.Remove(w.Previous)
+			removeSelfCopy(w.Previous)
 			if w.DBBackup != "" {
 				_ = os.Remove(w.DBBackup)
 			}

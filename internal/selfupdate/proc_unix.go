@@ -4,6 +4,7 @@ package selfupdate
 
 import (
 	"errors"
+	"os"
 	"syscall"
 )
 
@@ -15,6 +16,10 @@ func spawnDetached(name string, args ...string) error {
 	}
 	return cmd.Process.Release()
 }
+
+// removeSelfCopy removes the saved old binary the helper runs from (Unix unlinks a
+// running file).
+func removeSelfCopy(path string) { _ = os.Remove(path) }
 
 func execSelf(exe string, argv, env []string) error { return syscall.Exec(exe, argv, env) }
 

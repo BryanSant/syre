@@ -4,8 +4,10 @@ package selfupdate
 
 import (
 	"errors"
+	"os"
 	"syscall"
 
+	"github.com/BryanSant/syre/internal/install"
 	"golang.org/x/sys/windows"
 )
 
@@ -27,6 +29,15 @@ func spawnDetached(name string, args ...string) error {
 		}
 	}
 	return cmd.Process.Release()
+}
+
+// removeSelfCopy removes the saved old binary the helper runs from: Windows cannot
+// delete a running .exe, so a detached cmd.exe deletes it once the helper has exited.
+func removeSelfCopy(path string) {
+	if os.Remove(path) == nil {
+		return
+	}
+	_ = install.ScheduleDeleteOnExit(path, "")
 }
 
 func execSelf(string, []string, []string) error {

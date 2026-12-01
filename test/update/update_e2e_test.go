@@ -154,6 +154,55 @@ func tail(s string, n int) string {
 	return s
 }
 
+// brokenSyred builds a syred that passes the update's --version check and then does
+// not start (it exits at once).
+func (e *env) brokenSyred(version string) []byte {
+	e.t.Helper()
+	dir := filepath.Join(e.root, "broken")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	src := "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n" +
+		"\tif len(os.Args) > 1 && os.Args[1] == \"--version\" {\n\t\tfmt.Println(\"syred version " + version + "\")\n\t\treturn\n\t}\n\tos.Exit(1)\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module broken\n\ngo 1.21\n"), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	bin := filepath.Join(dir, release.ExeName("syred", e.plat))
+	cmd := exec.Command("go", "build", "-o", bin, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS=")
+	if o, err := cmd.CombinedOutput(); err != nil {
+		e.t.Fatalf("build the broken syred: %v\n%s", err, o)
+	}
+	raw, err := os.ReadFile(bin)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return raw
+}
+
+// waitGone waits for dir to hold no files.
+func (e *env) waitGone(dir string, d time.Duration) {
+	e.t.Helper()
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) == 0 {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	entries, _ := os.ReadDir(dir)
+	var names []string
+	for _, en := range entries {
+		names = append(names, en.Name())
+	}
+	e.t.Fatalf("%s still holds %v: a rollback watch did not confirm", dir, names)
+}
+
 func (e *env) version(name string) string {
 	out, _ := exec.Command(filepath.Join(e.inst, release.ExeName(name, e.plat)), "--version").CombinedOutput()
 	return strings.TrimSpace(string(out))
@@ -226,13 +275,13 @@ func TestSelfUpdateEndToEnd(t *testing.T) {
 		t.Fatalf("installed syred reports %q", v)
 	}
 
+	// Both rollback watches confirm and remove their saved old binaries (on Windows a
+	// moment after they exit).
+	e.waitGone(filepath.Join(e.home, "updates", "previous"), 30*time.Second)
+
 	// A release whose syred does not start: it comes back on 0.9.1 and the hub says so.
 	v3 := e.build("0.9.2", filepath.Join(root, "v3"))
-	if runtime.GOOS == "windows" {
-		t.Log("rollback half skipped on Windows (needs a broken .exe)")
-		return
-	}
-	v3["syred"] = []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'syred version 0.9.2'; exit 0; fi\nexit 1\n")
+	v3["syred"] = e.brokenSyred("0.9.2")
 	if err := site.Publish("0.9.2", []release.Platform{e.plat}, v3, true); err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +294,14 @@ func TestSelfUpdateEndToEnd(t *testing.T) {
 	}
 	if v := e.version("syred"); !strings.Contains(v, "0.9.1") {
 		t.Fatalf("after the rollback syred reports %q", v)
+	}
+	// The helper that rolled back runs from the saved old binary: on Windows it can be
+	// removed only once the helper has exited.
+	prev := filepath.Join(e.home, "updates", "previous")
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if os.RemoveAll(prev) == nil {
+			break
+		}
 	}
 	if os.Getenv("SYRE_E2E_DEBUG") != "" {
 		time.Sleep(25 * time.Second)
