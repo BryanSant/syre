@@ -52,7 +52,7 @@ interface ImageEntry {
       @for (e of entries(); track e.key) {
         @if (e.img.too_large) {
           <div
-            class="inline-flex items-center gap-1.5 rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-black/20 px-2.5 py-1.5 fs-11 text-[var(--sy-text-muted)]"
+            class="inline-flex items-center gap-1.5 rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-card)] px-2.5 py-1.5 fs-11 text-[var(--sy-text-muted)]"
             data-testid="chat-image-too-large"
           >
             <app-icon name="file" [size]="12" />
@@ -63,7 +63,7 @@ interface ImageEntry {
           <figure class="m-0 inline-flex flex-col gap-1 max-w-[320px]">
             <button
               type="button"
-              class="group relative block overflow-hidden rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-black/30 p-0 cursor-zoom-in sy-focusable"
+              class="group relative block overflow-hidden rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-well)] p-0 cursor-zoom-in sy-focusable"
               [attr.aria-label]="'View ' + e.label"
               data-testid="chat-image-btn"
               (click)="preview.set({ url: e.url!, label: e.label })"
@@ -85,7 +85,7 @@ interface ImageEntry {
           </figure>
         } @else {
           <div
-            class="inline-flex items-center gap-1.5 rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-black/20 px-2.5 py-1.5 fs-11 text-[var(--sy-text-muted)]"
+            class="inline-flex items-center gap-1.5 rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-card)] px-2.5 py-1.5 fs-11 text-[var(--sy-text-muted)]"
             data-testid="chat-image-unavailable"
           >
             <app-icon name="file" [size]="12" />

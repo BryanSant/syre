@@ -139,7 +139,7 @@ function errText(err: unknown): string {
             <button type="button" class="sy-btn sy-btn-sm" data-testid="add-blocker-btn" [disabled]="!blockerPick() || busy()" (click)="addBlocker()">Add</button>
           </div>
           @if (blockerError()) {
-            <p class="m-0 mt-1 fs-12 text-[#f3a5a5]" role="alert" data-testid="blocker-error">{{ blockerError() }}</p>
+            <p class="m-0 mt-1 fs-12 text-[var(--sy-red)]" role="alert" data-testid="blocker-error">{{ blockerError() }}</p>
           }
         </section>
       }
@@ -148,7 +148,7 @@ function errText(err: unknown): string {
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Run on</h3>
         <sy-machine-target-picker mode="scope" hint="Where this ticket's work may run" [value]="runOn()" (valueChange)="setRunOn($event)" />
         @if (runOnError()) {
-          <p class="m-0 mt-1 fs-12 text-[#f3a5a5]" role="alert">{{ runOnError() }}</p>
+          <p class="m-0 mt-1 fs-12 text-[var(--sy-red)]" role="alert">{{ runOnError() }}</p>
         }
       </section>
 
@@ -256,7 +256,7 @@ function errText(err: unknown): string {
       </section>
 
       @if (error()) {
-        <p class="m-0 fs-12 text-[#f3a5a5]" role="alert" data-testid="ticket-error">{{ error() }}</p>
+        <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert" data-testid="ticket-error">{{ error() }}</p>
       }
 
       <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--sy-hairline)]">

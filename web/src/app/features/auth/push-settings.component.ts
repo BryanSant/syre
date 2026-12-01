@@ -126,7 +126,7 @@ const CATEGORIES: { id: Category; label: string }[] = [
         }
       }
       @if (push.error()) {
-        <p class="m-0 text-[#f09595]" role="alert" data-testid="push-error">{{ push.error() }}</p>
+        <p class="m-0 text-[var(--sy-red)]" role="alert" data-testid="push-error">{{ push.error() }}</p>
       }
     </section>
   `,

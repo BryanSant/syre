@@ -67,7 +67,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
             <button type="button" class="sy-btn sy-btn-soft h-[44px]" data-testid="mobile-suspend" [disabled]="busy() || !actions().suspend" (click)="suspend()">Suspend</button>
           }
           @if (it.hold; as h) {
-            <button type="button" class="sy-btn sy-btn-soft h-[44px] text-[#e6b763]" data-testid="mobile-release" [disabled]="control.isBusy(h.id)" (click)="control.releaseHold(h)">Release hold</button>
+            <button type="button" class="sy-btn sy-btn-soft h-[44px] text-[var(--sy-amber)]" data-testid="mobile-release" [disabled]="control.isBusy(h.id)" (click)="control.releaseHold(h)">Release hold</button>
           } @else {
             <button type="button" class="sy-btn sy-btn-soft h-[44px]" data-testid="mobile-hold" [disabled]="busy() || !it.live" (click)="control.holdSession(it.kind, it.id)">Hold</button>
           }
@@ -98,7 +98,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       <ul class="m-0 px-4 pb-6 list-none space-y-1.5" data-testid="mobile-receipts">
         @for (e of receipts(); track e.id) {
           <li class="flex gap-2.5 fs-13">
-            <span class="text-[#8fcb9b]" aria-hidden="true">✓</span>
+            <span class="text-[var(--sy-green)]" aria-hidden="true">✓</span>
             <time class="font-mono-ide fs-11.5 text-[var(--sy-text-muted)] shrink-0" [attr.datetime]="e.created_at">{{ when(e.created_at) }}</time>
             <span class="break-words">{{ e.summary }}</span>
           </li>

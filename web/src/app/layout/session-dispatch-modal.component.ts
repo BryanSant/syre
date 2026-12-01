@@ -125,7 +125,7 @@ import { TakeControlService } from '../modes/take-control.service';
               <label for="session-dispatch-agent" class="block fs-11.5 text-[var(--sy-text-muted)] mb-1.5">Agent</label>
               <select
                 id="session-dispatch-agent"
-                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:bg-[var(--sy-focus-bg)]"
                 [value]="fallbackAgent()"
                 (change)="fallbackAgent.set($any($event.target).value)"
               >
@@ -144,7 +144,7 @@ import { TakeControlService } from '../modes/take-control.service';
               <select
                 id="session-dispatch-shell"
                 data-testid="dispatch-shell"
-                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:bg-[var(--sy-focus-bg)]"
                 [value]="selectedShell()"
                 (change)="selectedShell.set($any($event.target).value)"
               >

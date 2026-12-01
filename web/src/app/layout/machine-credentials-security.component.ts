@@ -14,12 +14,12 @@ import { DisplayIdPipe } from '../shared/display-id.pipe';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3" data-testid="security-machine-credentials">
-      <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Security</div>
+    <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-3" data-testid="security-machine-credentials">
+      <div class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Security</div>
       <div class="flex items-start justify-between gap-3">
         <div>
-          <div class="fs-12.5 text-[#e4e4e7]">Rotate machine credentials</div>
-          <p class="fs-11.5 text-[#8e9098] leading-relaxed mt-0.5">
+          <div class="fs-12.5 text-[var(--sy-text)]">Rotate machine credentials</div>
+          <p class="fs-11.5 text-[var(--sy-text-muted)] leading-relaxed mt-0.5">
             Machines that joined with a code are disconnected and need a new code. Machines the hub installs itself are
             not affected.
           </p>
@@ -48,20 +48,20 @@ import { DisplayIdPipe } from '../shared/display-id.pipe';
         </div>
       }
       @if (error()) {
-        <div role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 fs-11.5 text-[#f09595]">{{ error() }}</div>
+        <div role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 fs-11.5 text-[var(--sy-red)]">{{ error() }}</div>
       }
       @if (result(); as r) {
         <div class="space-y-1.5 fs-11.5" role="status" data-testid="rotation-result">
           @if (r.results.length === 0) {
-            <div class="text-[#8fd49d]">No machines joined with a code; nothing to rotate.</div>
+            <div class="text-[var(--sy-green)]">No machines joined with a code; nothing to rotate.</div>
           } @else {
-            <div class="text-[#c8cad0]">
+            <div class="text-[var(--sy-text)]">
               {{ r.needs_join }} machine(s) need a new join code (Add machine → Manual){{ r.failed ? ', ' + r.failed + ' failed' : '' }}:
             </div>
             <ul class="space-y-1">
               @for (m of r.results; track m.worker_id) {
-                <li class="flex items-center justify-between gap-2 rounded bg-[#141518] px-2.5 py-1.5">
-                  <span class="text-[#e4e4e7] truncate">{{ m.name }} <span class="font-mono-ide text-[#86888f]">{{ m.worker_sid | displayId }}</span></span>
+                <li class="flex items-center justify-between gap-2 rounded bg-[var(--sy-surface-1)] px-2.5 py-1.5">
+                  <span class="text-[var(--sy-text)] truncate">{{ m.name }} <span class="font-mono-ide text-[var(--sy-text-muted)]">{{ m.worker_sid | displayId }}</span></span>
                   <span [class.text-[#f09595]]="m.action === 'failed'" [class.text-[#d9a043]]="m.action !== 'failed'">
                     {{ m.action === 'failed' ? 'failed: ' + m.error : 'needs a new join code' }}
                   </span>

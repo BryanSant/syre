@@ -122,7 +122,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   template: `
     <div
       #scroller
-      class="h-full overflow-y-auto px-4 sm:px-6 py-6 [overflow-anchor:none] outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+      class="h-full overflow-y-auto px-4 sm:px-6 py-6 [overflow-anchor:none] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
       role="log"
       tabindex="0"
       aria-label="Conversation"
@@ -271,7 +271,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                       @if (it.files.length) {
                         <div class="flex flex-wrap gap-1.5 pt-1.5">
                           @for (f of it.files; track f) {
-                            <span class="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 fs-11 font-mono-ide text-[#c8cad0]">
+                            <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-card)] px-2 py-0.5 fs-11 font-mono-ide text-[var(--sy-text)]">
                               <app-icon name="paperclip" [size]="10" />
                               <span class="max-w-[200px] truncate">{{ basename(f) }}</span>
                             </span>

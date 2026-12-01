@@ -121,7 +121,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
     }
     .sy-inbox-row:focus-visible {
       outline: none;
-      box-shadow: var(--sy-focus-ring);
+      background-color: var(--sy-focus-bg);
       border-radius: var(--sy-radius-sm);
     }
     .sy-ptag {

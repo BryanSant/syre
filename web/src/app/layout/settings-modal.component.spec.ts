@@ -51,7 +51,7 @@ describe('SettingsModalComponent layout', () => {
     expect(nav.classList).toContain('md:block');
 
     const ids = Array.from(nav.querySelectorAll<HTMLButtonElement>('button')).map((b) => b.dataset['section']!);
-    expect(ids).toEqual(['session', 'delivery', 'forges', 'devices', 'executor', 'name', 'workspace', 'policy', 'shells', 'editor', 'storage', 'llm', 'questions', 'security', 'updates']);
+    expect(ids).toEqual(['appearance', 'session', 'delivery', 'forges', 'devices', 'executor', 'name', 'workspace', 'policy', 'shells', 'editor', 'storage', 'llm', 'questions', 'security', 'updates']);
     const column = root.querySelector('[data-testid="settings-sections"]')!;
     const els = ids.map((id) => column.querySelector(`#settings-${id}`));
     els.forEach((el, i) => expect(el, ids[i]).toBeTruthy());
@@ -72,7 +72,7 @@ describe('SettingsModalComponent layout', () => {
     const target = root.querySelector<HTMLElement>('#settings-storage')!;
     target.scrollIntoView = scroll;
 
-    expect(root.querySelector('[aria-current="true"]')?.getAttribute('data-section')).toBe('session');
+    expect(root.querySelector('[aria-current="true"]')?.getAttribute('data-section')).toBe('appearance');
     root.querySelector<HTMLButtonElement>('[data-section="storage"]')!.click();
     fixture.detectChanges();
 
@@ -93,6 +93,36 @@ describe('SettingsModalComponent layout', () => {
     expect(scroll.mock.contexts).toContain(root.querySelector('#settings-forges'));
     expect(root.querySelector('[aria-current="true"]')?.getAttribute('data-section')).toBe('forges');
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    fixture.nativeElement.remove();
+  });
+
+  it('shows a prominent theme toggle defaulting to System and switching Light/Dark immediately', async () => {
+    localStorage.clear();
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const toggle = root.querySelector('[data-testid="theme-toggle"]')!;
+    expect(toggle.getAttribute('role')).toBe('radiogroup');
+
+    const systemBtn = toggle.querySelector<HTMLButtonElement>('[data-theme-option="system"]')!;
+    const lightBtn = toggle.querySelector<HTMLButtonElement>('[data-theme-option="light"]')!;
+    const darkBtn = toggle.querySelector<HTMLButtonElement>('[data-theme-option="dark"]')!;
+
+    expect(systemBtn.getAttribute('aria-checked')).toBe('true');
+
+    lightBtn.click();
+    fixture.detectChanges();
+    expect(lightBtn.getAttribute('aria-checked')).toBe('true');
+    expect(document.documentElement.dataset['theme']).toBe('light');
+
+    darkBtn.click();
+    fixture.detectChanges();
+    expect(darkBtn.getAttribute('aria-checked')).toBe('true');
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+
+    systemBtn.click();
+    fixture.detectChanges();
+    expect(systemBtn.getAttribute('aria-checked')).toBe('true');
+    localStorage.clear();
     fixture.nativeElement.remove();
   });
 });

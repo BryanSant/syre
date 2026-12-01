@@ -63,7 +63,7 @@ import { IconComponent } from '../../shared/icon.component';
     }
     .sy-ny-item:focus-visible {
       outline: none;
-      box-shadow: var(--sy-focus-ring);
+      background-color: var(--sy-focus-bg);
     }
     .sy-ny-dim {
       opacity: 0.6;

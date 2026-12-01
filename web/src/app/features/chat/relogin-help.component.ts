@@ -15,7 +15,7 @@ import { ReloginService } from './relogin.service';
     <div class="space-y-2.5">
       @if (command()) {
         <div class="fs-11.5 text-[var(--sy-text-secondary)]">Run this on {{ hostName() }}:</div>
-        <div class="flex items-center gap-1 rounded-[var(--sy-radius-md)] bg-black/30 pl-3 pr-1 py-1">
+        <div class="flex items-center gap-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] pl-3 pr-1 py-1">
           <code class="flex-1 min-w-0 truncate font-mono-ide fs-12 text-[#e6e6e8]" data-testid="relogin-command">{{ command() }}</code>
           <button
             type="button"
@@ -46,7 +46,7 @@ import { ReloginService } from './relogin.service';
         }
       </div>
       @if (error()) {
-        <div role="alert" class="fs-11.5 text-[#f3a5a5]">{{ error() }}</div>
+        <div role="alert" class="fs-11.5 text-[var(--sy-red)]">{{ error() }}</div>
       }
     </div>
   `,

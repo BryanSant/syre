@@ -246,7 +246,7 @@ let nextId = 0;
       }
     </div>
 
-    <div class="flex-1 min-h-0 relative focus-visible:-outline-offset-1" data-dialog-focus tabindex="-1" role="region" aria-label="File content" [syContextMenu]="fileContextMenu">
+    <div class="flex-1 min-h-0 relative focus-visible:outline-none" data-dialog-focus tabindex="-1" role="region" aria-label="File content" [syContextMenu]="fileContextMenu">
       @switch (body().kind) {
         @case ('loading') {
           <div
@@ -375,7 +375,7 @@ let nextId = 0;
     .sy-fv-file:focus-visible,
     .sy-fv-link:focus-visible {
       outline: none;
-      box-shadow: var(--sy-focus-ring);
+      background-color: var(--sy-focus-bg);
     }
     .sy-fv-file {
       flex: 0 0 auto;

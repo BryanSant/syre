@@ -53,11 +53,11 @@ interface PeriodField {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 fs-12" data-testid="settings-storage" aria-labelledby="sy-storage-title">
+    <section class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-3 fs-12" data-testid="settings-storage" aria-labelledby="sy-storage-title">
       <div class="flex items-baseline justify-between gap-2">
-        <div id="sy-storage-title" class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Storage</div>
+        <div id="sy-storage-title" class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Storage</div>
         @if (data(); as d) {
-          <span class="fs-10.5 text-[#8e9098]" [title]="d.stats.path">{{ d.stats.method === 'dbstat' ? 'Measured' : 'Estimated' }} {{ measuredAgo() }}</span>
+          <span class="fs-10.5 text-[var(--sy-text-muted)]" [title]="d.stats.path">{{ d.stats.method === 'dbstat' ? 'Measured' : 'Estimated' }} {{ measuredAgo() }}</span>
         }
       </div>
 
@@ -65,9 +65,9 @@ interface PeriodField {
         <div class="flex flex-wrap items-baseline gap-x-5 gap-y-1" data-testid="storage-size">
           <div>
             <span class="fs-18 font-semibold text-[var(--sy-text)]" data-testid="storage-total">{{ fmt(d.stats.file_bytes + d.stats.wal_bytes) }}</span>
-            <span class="ml-1 text-[#8e9098]">database</span>
+            <span class="ml-1 text-[var(--sy-text-muted)]">database</span>
           </div>
-          <span class="text-[#a1a3ab]">file {{ fmt(d.stats.file_bytes) }} · WAL {{ fmt(d.stats.wal_bytes) }} · free inside {{ fmt(d.stats.free_bytes) }}</span>
+          <span class="text-[var(--sy-text-secondary)]">file {{ fmt(d.stats.file_bytes) }} · WAL {{ fmt(d.stats.wal_bytes) }} · free inside {{ fmt(d.stats.free_bytes) }}</span>
         </div>
 
         <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--sy-surface-2)]" role="img" [attr.aria-label]="barLabel()">
@@ -79,28 +79,28 @@ interface PeriodField {
           @for (k of d.stats.breakdown; track k.kind) {
             <li class="flex items-center gap-2" [attr.data-kind]="k.kind" [syTooltip]="hint(k.kind)">
               <span class="inline-block h-2 w-2 shrink-0 rounded-full" [style.background]="color(k.kind)"></span>
-              <span class="flex-1 text-[#d4d4d8]">{{ k.label }}</span>
+              <span class="flex-1 text-[var(--sy-text)]">{{ k.label }}</span>
               <span class="font-mono-ide fs-11 text-[var(--sy-text)]">{{ fmt(k.bytes) }}</span>
             </li>
           }
         </ul>
 
         <div class="pt-1" data-testid="storage-retention-text">
-          <div class="mb-1 fs-11 text-[#8e9098]">What is kept</div>
+          <div class="mb-1 fs-11 text-[var(--sy-text-muted)]">What is kept</div>
           <ul class="m-0 space-y-1 pl-4 list-disc marker:text-[#5b5e66]">
             @for (line of d.retention_text; track $index) {
-              <li class="fs-12 leading-relaxed text-[#d4d4d8]">{{ line }}</li>
+              <li class="fs-12 leading-relaxed text-[var(--sy-text)]">{{ line }}</li>
             }
           </ul>
-          <p class="m-0 mt-1 fs-11 text-[#8e9098]">Deleting a chat, task, project or machine deletes its history.</p>
+          <p class="m-0 mt-1 fs-11 text-[var(--sy-text-muted)]">Deleting a chat, task, project or machine deletes its history.</p>
         </div>
 
-        <details class="rounded-[var(--sy-radius-md)] bg-black/20" data-testid="storage-retention-edit">
-          <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[#a1a3ab] hover:text-[#ececed]">Change retention periods</summary>
+        <details class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)]" data-testid="storage-retention-edit">
+          <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">Change retention periods</summary>
           <div class="px-3 pb-3 space-y-2">
             @for (f of fields; track f.key) {
               <label class="flex items-center gap-2">
-                <span class="flex-1 text-[#d4d4d8]">{{ f.label }}</span>
+                <span class="flex-1 text-[var(--sy-text)]">{{ f.label }}</span>
                 <input
                   type="number"
                   class="sy-field sy-field-sm w-20 font-mono-ide"
@@ -110,7 +110,7 @@ interface PeriodField {
                   [value]="draft()[f.key]"
                   (input)="setDraft(f.key, $any($event.target).value)"
                 />
-                <span class="w-24 fs-10.5 text-[#8e9098]">days ({{ d.bounds[f.key].Min }}–{{ d.bounds[f.key].Max }})</span>
+                <span class="w-24 fs-10.5 text-[var(--sy-text-muted)]">days ({{ d.bounds[f.key].Min }}–{{ d.bounds[f.key].Max }})</span>
               </label>
             }
             <div class="flex items-center gap-2 pt-1">
@@ -123,17 +123,17 @@ interface PeriodField {
           </div>
         </details>
       } @else if (!error()) {
-        <p class="m-0 text-[#8e9098]">Measuring…</p>
+        <p class="m-0 text-[var(--sy-text-muted)]">Measuring…</p>
       }
 
       <div class="flex flex-wrap items-center gap-2 pt-1">
         <button type="button" class="sy-btn sy-btn-sm" data-testid="compact-now" [disabled]="running()" (click)="compactNow()">
           {{ running() ? 'Compacting…' : 'Compact now' }}
         </button>
-        <span class="fs-11 text-[#a1a3ab]" aria-live="polite" data-testid="compact-status">{{ runText() }}</span>
+        <span class="fs-11 text-[var(--sy-text-secondary)]" aria-live="polite" data-testid="compact-status">{{ runText() }}</span>
       </div>
       @if (error()) {
-        <p class="m-0 fs-11.5 text-[#f3a5a5]" role="alert">{{ error() }}</p>
+        <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">{{ error() }}</p>
       }
     </section>
   `,

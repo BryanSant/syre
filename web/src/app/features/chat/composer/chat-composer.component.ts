@@ -55,7 +55,7 @@ export interface ComposerSubmit {
     <form
       class="relative rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-1)] transition-shadow"
       [class.shadow-[var(--sy-shadow-composer)]]="!dragOver()"
-      [class.shadow-[0_0_0_1.5px_#6d8fbf]]="dragOver()"
+      [class.bg-[var(--sy-focus-bg)]]="dragOver()"
       (submit)="$event.preventDefault(); submit()"
       (dragover)="allowAttachments() && onDragOver($event)"
       (dragleave)="dragOver.set(false)"
@@ -98,7 +98,7 @@ export interface ComposerSubmit {
 
       <!-- Attachments -->
       @if (speechError()) {
-        <div role="alert" class="flex items-center gap-2 px-4 pt-3 fs-11.5 text-[#f3a5a5]" data-testid="speech-error">
+        <div role="alert" class="flex items-center gap-2 px-4 pt-3 fs-11.5 text-[var(--sy-red)]" data-testid="speech-error">
           <app-icon name="mic" [size]="12" />
           <span class="flex-1">{{ speechError() }}</span>
           <button type="button" class="sy-icon-btn sy-icon-btn-sm !w-[max(1.25rem,var(--sy-hit))] !h-[max(1.25rem,var(--sy-hit))]" aria-label="Dismiss" (click)="speechError.set('')">
@@ -126,7 +126,7 @@ export interface ComposerSubmit {
             </span>
           }
           @if (uploadError()) {
-            <span role="alert" class="fs-11.5 text-[#f3a5a5]">{{ uploadError() }}</span>
+            <span role="alert" class="fs-11.5 text-[var(--sy-red)]">{{ uploadError() }}</span>
           }
         </div>
       }
@@ -137,7 +137,7 @@ export interface ComposerSubmit {
         [id]="inputId"
         rows="2"
         data-testid="composer-input"
-        class="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 fs-13.5 leading-relaxed text-[var(--sy-text)] placeholder-[#80828a] focus-visible:-outline-offset-1 max-h-[40vh]"
+        class="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 fs-13.5 leading-relaxed text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] focus-visible:outline-none max-h-[40vh]"
         [placeholder]="placeholder()"
         [value]="draft()"
         (input)="onInput($event)"

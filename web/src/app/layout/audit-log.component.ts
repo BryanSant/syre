@@ -123,7 +123,7 @@ const BUILTIN_USERS = ['token', 'mcp', 'executor'];
         />
       </div>
       <div class="col-span-2 flex items-center justify-between pt-0.5">
-        <span class="fs-10 text-[#86888f]" role="status" aria-live="polite">{{ statusText() }}</span>
+        <span class="fs-10 text-[var(--sy-text-muted)]" role="status" aria-live="polite">{{ statusText() }}</span>
         @if (hasFilters()) {
           <button
             type="button"
@@ -139,12 +139,12 @@ const BUILTIN_USERS = ['token', 'mcp', 'executor'];
 
     <div class="flex-1 min-h-0 overflow-y-auto">
       @if (error()) {
-        <div role="alert" class="m-3 rounded-md bg-[#e05d5d]/10 px-3 py-2.5 fs-11 text-[#f09595]">
+        <div role="alert" class="m-3 rounded-md bg-[#e05d5d]/10 px-3 py-2.5 fs-11 text-[var(--sy-red)]">
           {{ error() }}
         </div>
       }
       @if (!loading() && events().length === 0 && !error()) {
-        <div class="px-4 py-3 fs-11.5 text-[#86888f]">
+        <div class="px-4 py-3 fs-11.5 text-[var(--sy-text-muted)]">
           {{ hasFilters() ? 'No audit events match these filters.' : 'No operator actions recorded yet.' }}
         </div>
       }
@@ -157,8 +157,8 @@ const BUILTIN_USERS = ['token', 'mcp', 'executor'];
             <col />
             <col class="w-[90px]" />
           </colgroup>
-          <thead class="sticky top-0 z-10 bg-[#16171a]">
-            <tr class="text-left fs-10 uppercase tracking-wider text-[#8a8c94]">
+          <thead class="sticky top-0 z-10 bg-[var(--sy-bg-chrome)]">
+            <tr class="text-left fs-10 uppercase tracking-wider text-[var(--sy-text-muted)]">
               <th scope="col" class="px-3 py-2 font-medium">Time</th>
               <th scope="col" class="px-1.5 py-2 font-medium">User</th>
               <th scope="col" class="px-1.5 py-2 font-medium">Action</th>
@@ -168,26 +168,26 @@ const BUILTIN_USERS = ['token', 'mcp', 'executor'];
           <tbody>
             @for (ev of events(); track ev.id) {
               <tr class="align-top border-t border-white/[0.04] hover:bg-white/[0.03]" [attr.data-audit-id]="ev.id">
-                <td class="px-3 py-2 font-mono-ide fs-10 text-[#86888f]">
+                <td class="px-3 py-2 font-mono-ide fs-10 text-[var(--sy-text-muted)]">
                   <time [attr.datetime]="ev.created_at" [syTooltip]="fullTime(ev.created_at)">{{ shortTime(ev.created_at) }}</time>
                 </td>
-                <td class="px-1.5 py-2 text-[#d4d4d8] truncate" [syTooltip]="ev.user + (ev.source ? ' via ' + ev.source : '')">
+                <td class="px-1.5 py-2 text-[var(--sy-text)] truncate" [syTooltip]="ev.user + (ev.source ? ' via ' + ev.source : '')">
                   {{ people.nameOf(ev.user) }}
                 </td>
                 <td class="px-1.5 py-2">
                   <div class="font-medium text-[#d9a043] truncate">{{ actionLabel(ev.action) }}</div>
                   @if (ev.action === 'machine.policy') {
                     @for (line of policyLines(ev.meta_json); track line) {
-                      <div class="fs-10 text-[#c8cad0] break-words" data-testid="audit-policy-change">{{ line }}</div>
+                      <div class="fs-10 text-[var(--sy-text)] break-words" data-testid="audit-policy-change">{{ line }}</div>
                     }
                   }
                   @if (ev.message) {
-                    <div class="fs-10 text-[#8e9098] break-words line-clamp-2" [syTooltip]="ev.message">{{ ev.message }}</div>
+                    <div class="fs-10 text-[var(--sy-text-muted)] break-words line-clamp-2" [syTooltip]="ev.message">{{ ev.message }}</div>
                   }
                 </td>
                 <td class="px-3 py-2 min-w-0">
                   @if (ev.worker_id) {
-                    <div class="truncate text-[#d4d4d8]" [syTooltip]="ev.worker_sid || ev.worker_id">{{ hostName(ev) }}</div>
+                    <div class="truncate text-[var(--sy-text)]" [syTooltip]="ev.worker_sid || ev.worker_id">{{ hostName(ev) }}</div>
                   }
                   @if (ev.task_id) {
                     <button
@@ -195,7 +195,7 @@ const BUILTIN_USERS = ['token', 'mcp', 'executor'];
                       (click)="openTask(ev)"
                       [attr.aria-label]="'Open task ' + taskLabel(ev)"
                       [syTooltip]="ev.task_sid || ev.task_id"
-                      class="max-w-full truncate font-mono-ide fs-10 text-[#7aa2d6] hover:text-[#a8c6ee] underline underline-offset-2 cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#4a668a] rounded-sm"
+                      class="max-w-full truncate font-mono-ide fs-10 text-[#7aa2d6] hover:text-[#a8c6ee] underline underline-offset-2 cursor-pointer focus-visible:outline-none focus-visible:bg-[var(--sy-focus-bg)] rounded-sm"
                     >
                       {{ taskLabel(ev) }}
                     </button>

@@ -275,7 +275,7 @@ const LANE_KEY = 'syre.work.lanes';
     }
     .sy-work-card:focus-visible {
       outline: none;
-      box-shadow: var(--sy-focus-ring);
+      background-color: var(--sy-focus-bg);
     }
     .sy-work-card-selected {
       box-shadow: inset 0 0 0 1px var(--sy-blue);

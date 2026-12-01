@@ -225,7 +225,7 @@ const COLUMNS: Column[] = [
       </table>
     </div>
     @if (error()) {
-      <p role="alert" class="m-0 fs-11.5 text-[#f09595]">{{ error() }}</p>
+      <p role="alert" class="m-0 fs-11.5 text-[var(--sy-red)]">{{ error() }}</p>
     }
   `,
 })

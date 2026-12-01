@@ -117,7 +117,7 @@ function errText(err: unknown): string {
           <sy-machine-target-picker mode="scope" hint="Where this ticket's work may run" [value]="runOn()" (valueChange)="runOn.set($event)" />
         </div>
         @if (error()) {
-          <p class="m-0 fs-12 text-[#f3a5a5]" role="alert" data-testid="new-ticket-error">{{ error() }}</p>
+          <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert" data-testid="new-ticket-error">{{ error() }}</p>
         }
         <div class="flex justify-end gap-1.5 pt-1">
           <button type="button" class="sy-btn sy-btn-sm" (click)="closed.emit()">Cancel</button>

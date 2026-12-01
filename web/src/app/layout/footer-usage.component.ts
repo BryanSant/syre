@@ -213,7 +213,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
               >{{ e.label }}</span
             >
             @if (e.value) {
-              <span class="font-mono-ide rounded-[var(--sy-radius-sm)] bg-white/5 px-1 text-[#b4b6be]" data-testid="usage-value">{{ e.value }}</span>
+              <span class="font-mono-ide rounded-[var(--sy-radius-sm)] bg-[var(--sy-raised)] px-1 text-[var(--sy-text-secondary)]" data-testid="usage-value">{{ e.value }}</span>
             } @else if (e.row && !e.reason) {
               <sy-usage-ring [percent]="e.row.percent ?? 0" [tone]="e.row.health" [size]="11" />
               @if (e.row.health === 'exhausted') {
@@ -248,7 +248,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
       @if (providerLines().length) {
         <div class="px-3.5 pb-2 space-y-1" data-testid="usage-provider-directives">
           @for (line of providerLines(); track line) {
-            <p class="m-0 fs-11.5 text-[#e9bd76]" data-testid="provider-directive-line">{{ line }}</p>
+            <p class="m-0 fs-11.5 text-[var(--sy-amber)]" data-testid="provider-directive-line">{{ line }}</p>
           }
         </div>
       }
@@ -277,7 +277,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                   {{ r.state }}
                 </span>
                 @if (providerNote(r); as note) {
-                  <span class="block truncate fs-11 text-[#e9bd76]" data-testid="provider-directive">{{ note }}</span>
+                  <span class="block truncate fs-11 text-[var(--sy-amber)]" data-testid="provider-directive">{{ note }}</span>
                 }
                 @if (r.health === 'unknown' && r.account.auth?.detail) {
                   <!-- Why the state is unknown and how to fix it (e.g. a Keychain login Syre backs off from, SYR-SXR52). -->
@@ -297,7 +297,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                 @for (w of r.windows; track w.window) {
                   <div class="flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="usage-window" [attr.data-window]="w.window" [syTooltip]="resetText(w)">
                     <span class="w-[110px] shrink-0 truncate" [class.line-through]="windowExhausted(w)" [class.text-[#f3a5a5]]="windowExhausted(w)">{{ displayName(w) }}</span>
-                    <span class="h-1 flex-1 rounded-full bg-white/10 overflow-hidden">
+                    <span class="h-1 flex-1 rounded-full bg-[var(--sy-raised-strong)] overflow-hidden">
                       <span
                         class="block h-full rounded-full"
                         [style.width.%]="windowPct(w)"
@@ -353,7 +353,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                     <input type="password" class="sy-input" placeholder="xAI management key" aria-label="xAI management key" data-testid="xai-key-input" autocomplete="off"
                       [value]="xaiForm()!.key" (input)="xaiDraft('key', $any($event.target).value)" />
                     @if (xaiForm()!.error) {
-                      <span class="text-[#f3a5a5]" data-testid="xai-key-error">{{ xaiForm()!.error }}</span>
+                      <span class="text-[var(--sy-red)]" data-testid="xai-key-error">{{ xaiForm()!.error }}</span>
                     }
                     <span class="flex gap-2">
                       <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="xai-key-save" [disabled]="xaiForm()!.saving || !xaiForm()!.team.trim() || !xaiForm()!.key.trim()" (click)="saveXaiKey(r)">Save</button>

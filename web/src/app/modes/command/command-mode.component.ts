@@ -294,7 +294,7 @@ function loginPtyIdFromTab(id: string): string {
     }
     .sy-command-tab:focus-visible {
       outline: none;
-      box-shadow: var(--sy-focus-ring);
+      background-color: var(--sy-focus-bg);
     }
     .sy-command-tab-crown {
       height: calc(var(--sy-fs) * 13);

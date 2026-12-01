@@ -3,6 +3,7 @@ import { deepLinkFromSearch } from './core/routing/deep-link';
 import { NavigationError, Router, RouterOutlet } from '@angular/router';
 import { AppUpdateService } from './core/services/app-update.service';
 import { AuthService } from './core/services/auth.service';
+import { ThemeService } from './core/services/theme.service';
 import { codeFromPath, isLauncherLink } from './features/auth/device-name';
 import { LoginViewComponent } from './features/auth/login-view.component';
 import { PairViewComponent } from './features/auth/pair-view.component';
@@ -14,7 +15,7 @@ import { ContextMenuHostComponent } from './shared/context-menu/context-menu-hos
   imports: [LoginViewComponent, PairViewComponent, RouterOutlet, ContextMenuHostComponent],
   template: `
     @if (auth.loading()) {
-      <div class="h-screen w-screen flex items-center justify-center bg-[#111214] text-[#8e9098] fs-13 font-mono-ide" role="status">
+      <div class="h-screen w-screen flex items-center justify-center bg-[var(--sy-bg-canvas)] text-[var(--sy-text-muted)] fs-13 font-mono-ide" role="status">
         Connecting to Syre...
       </div>
     } @else if (!auth.authenticated()) {
@@ -27,9 +28,9 @@ import { ContextMenuHostComponent } from './shared/context-menu/context-menu-hos
       <!-- Modes and the classic shell are lazy route chunks: the login screen doesn't pay for them. -->
       <router-outlet />
       @if (routeLoadFailed()) {
-        <div class="fixed inset-0 z-[70] flex flex-col gap-3 items-center justify-center bg-[#111214] text-[#f09595] fs-13" role="alert">
+        <div class="fixed inset-0 z-[70] flex flex-col gap-3 items-center justify-center bg-[var(--sy-bg-canvas)] text-[var(--sy-red)] fs-13" role="alert">
           <span>Syre failed to load. The hub may have been upgraded.</span>
-          <button type="button" (click)="updates.reload()" class="rounded-md border border-[#2c2e36] px-3 py-1.5 text-[#ececed] cursor-pointer">Reload</button>
+          <button type="button" (click)="updates.reload()" class="rounded-md border border-[var(--sy-border)] px-3 py-1.5 text-[var(--sy-text)] cursor-pointer">Reload</button>
         </div>
       }
     }
@@ -37,16 +38,16 @@ import { ContextMenuHostComponent } from './shared/context-menu/context-menu-hos
     @if (updates.updateReady() || updates.unrecoverable()) {
       <div
         role="alert"
-        class="fixed bottom-10 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 rounded-lg border border-[#2d3039] bg-[#1b1c20] px-4 py-2.5 fs-12 text-[#e4e4e7] shadow-2xl"
+        class="fixed bottom-10 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 rounded-lg border border-[var(--sy-border)] bg-[var(--sy-surface-2)] px-4 py-2.5 fs-12 text-[var(--sy-text)] shadow-2xl"
       >
         <span>
           {{ updates.unrecoverable() ? 'This version of Syre can no longer run. Reload to continue.' : 'A new version of Syre is available.' }}
         </span>
-        <button type="button" (click)="updates.reload()" class="rounded-md bg-[#ececed] hover:bg-white px-3 py-1 font-medium text-[#111214] cursor-pointer">
+        <button type="button" (click)="updates.reload()" class="sy-btn sy-btn-primary sy-btn-sm">
           Reload
         </button>
         @if (!updates.unrecoverable()) {
-          <button type="button" (click)="updates.dismiss()" aria-label="Dismiss update notice" class="text-[#8e9098] hover:text-[#ececed] cursor-pointer">Later</button>
+          <button type="button" (click)="updates.dismiss()" aria-label="Dismiss update notice" class="text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] cursor-pointer">Later</button>
         }
       </div>
     }
@@ -57,6 +58,7 @@ import { ContextMenuHostComponent } from './shared/context-menu/context-menu-hos
 export class App implements OnInit {
   readonly auth = inject(AuthService);
   readonly updates = inject(AppUpdateService);
+  private readonly theme = inject(ThemeService);
   private readonly destroyRef = inject(DestroyRef);
   /** A lazy route chunk failed to load (usually: the hub was upgraded under this page). */
   readonly routeLoadFailed = signal(false);

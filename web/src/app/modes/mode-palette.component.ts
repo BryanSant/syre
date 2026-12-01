@@ -33,7 +33,7 @@ interface Item {
   template: `
     <app-modal-dialog label="Search and commands" align="top" panelClass="w-full max-w-xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] overflow-hidden" (close)="close.emit()">
       <div class="p-2.5 border-b border-[var(--sy-hairline)]">
-        <div class="flex items-center gap-2.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 h-10 has-[:focus-visible]:shadow-[var(--sy-focus-ring)]">
+        <div class="flex items-center gap-2.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 h-10 has-[:focus-visible]:bg-[var(--sy-surface-2)]">
           <app-icon name="search" [size]="15" />
           <input
             type="text"

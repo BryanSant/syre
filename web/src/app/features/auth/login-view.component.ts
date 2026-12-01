@@ -28,13 +28,13 @@ const POLL_FOR_MS = 2 * 60_000;
   standalone: true,
   imports: [FormsModule],
   template: `
-    <main class="min-h-dvh w-screen flex items-center justify-center bg-[#111214] px-4 py-8">
-      <div class="w-full max-w-sm rounded-xl border border-[#26282e] bg-[#18191c] p-6 shadow-2xl">
+    <main class="min-h-dvh w-screen flex items-center justify-center bg-[var(--sy-bg-canvas)] px-4 py-8">
+      <div class="w-full max-w-sm rounded-xl border border-[var(--sy-border)] bg-[#18191c] p-6 shadow-2xl">
         <div class="flex items-center gap-3 mb-5">
           <img src="logo.svg" alt="" class="h-9 w-9 rounded-lg" />
           <div>
-            <h1 class="fs-15 font-semibold tracking-tight text-[#ececed]">Syre</h1>
-            <p class="fs-12 text-[#8e9098]">Sign in this device</p>
+            <h1 class="fs-15 font-semibold tracking-tight text-[var(--sy-text)]">Syre</h1>
+            <p class="fs-12 text-[var(--sy-text-muted)]">Sign in this device</p>
           </div>
         </div>
 
@@ -56,45 +56,45 @@ const POLL_FOR_MS = 2 * 60_000;
           >
             Sign in on {{ machine }}
           </button>
-          <p class="mt-2.5 fs-12 leading-relaxed text-[#8e9098]">
+          <p class="mt-2.5 fs-12 leading-relaxed text-[var(--sy-text-muted)]">
             Syre's launcher signs this window in. Nothing to copy or type.
           </p>
           @if (nothingOpened()) {
             <p
               role="status"
               data-testid="launch-hint"
-              class="mt-3 rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 fs-12 leading-relaxed text-[#c4c5ca]"
+              class="mt-3 rounded-lg border border-[var(--sy-border)] bg-[var(--sy-bg-canvas)] px-3 py-2 fs-12 leading-relaxed text-[#c4c5ca]"
             >
               Nothing opened? Run
-              <code class="font-mono-ide fs-11.5 text-[#ececed]">syre open</code> in a terminal.
-              <code class="font-mono-ide fs-11.5 text-[#ececed]">syre setup</code> installs the
+              <code class="font-mono-ide fs-11.5 text-[var(--sy-text)]">syre open</code> in a terminal.
+              <code class="font-mono-ide fs-11.5 text-[var(--sy-text)]">syre setup</code> installs the
               launcher. The Syre app opened instead? Use it, or sign this browser in with
-              <code class="font-mono-ide fs-11.5 text-[#ececed]">syre open --browser</code>.
+              <code class="font-mono-ide fs-11.5 text-[var(--sy-text)]">syre open --browser</code>.
             </p>
           }
         } @else {
           <ol class="space-y-2.5 fs-12.5 leading-relaxed text-[#c4c5ca] list-none p-0 m-0">
             <li class="flex gap-2.5">
-              <span class="text-[#8e9098] font-mono-ide">1</span
+              <span class="text-[var(--sy-text-muted)] font-mono-ide">1</span
               ><span
-                >Open the <b class="text-[#ececed] font-medium">Sign in</b> link that
-                <code class="font-mono-ide fs-11.5 text-[#ececed]">syre serve</code> printed, or
+                >Open the <b class="text-[var(--sy-text)] font-medium">Sign in</b> link that
+                <code class="font-mono-ide fs-11.5 text-[var(--sy-text)]">syre serve</code> printed, or
                 scan its QR code.</span
               >
             </li>
             <li class="flex gap-2.5">
-              <span class="text-[#8e9098] font-mono-ide">2</span
+              <span class="text-[var(--sy-text-muted)] font-mono-ide">2</span
               ><span
                 >Need a new one? Run
-                <code class="font-mono-ide fs-11.5 text-[#ececed]">syre pair</code> on the hub, or
-                use <b class="text-[#ececed] font-medium">Add a device</b> on a signed-in
+                <code class="font-mono-ide fs-11.5 text-[var(--sy-text)]">syre pair</code> on the hub, or
+                use <b class="text-[var(--sy-text)] font-medium">Add a device</b> on a signed-in
                 device.</span
               >
             </li>
           </ol>
 
           <form (ngSubmit)="useCode()" class="mt-5 space-y-2" aria-label="Sign in with a code">
-            <label for="pair-code" class="block fs-11 font-medium text-[#8e9098]"
+            <label for="pair-code" class="block fs-11 font-medium text-[var(--sy-text-muted)]"
               >Have a code?</label
             >
             <div class="flex gap-2">
@@ -108,7 +108,7 @@ const POLL_FOR_MS = 2 * 60_000;
                 autocapitalize="characters"
                 spellcheck="false"
                 maxlength="12"
-                class="min-w-0 flex-1 rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 fs-14 tracking-[0.2em] uppercase text-[#ececed] placeholder-[#5e6068] font-mono-ide focus:border-[#4a668a] focus:outline-none"
+                class="min-w-0 flex-1 rounded-lg border border-[var(--sy-border)] bg-[var(--sy-bg-canvas)] px-3 py-2 fs-14 tracking-[0.2em] uppercase text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] font-mono-ide focus:bg-[var(--sy-field-bg-focus)] focus:outline-none"
               />
               <button
                 type="submit"
@@ -124,19 +124,19 @@ const POLL_FOR_MS = 2 * 60_000;
         @if (auth.error()) {
           <div
             role="alert"
-            class="mt-4 rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 fs-12 text-[#f09595]"
+            class="mt-4 rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 fs-12 text-[var(--sy-red)]"
           >
             {{ auth.error() }}
           </div>
         }
 
-        <div class="mt-5 border-t border-[#26282e] pt-4">
+        <div class="mt-5 border-t border-[var(--sy-border)] pt-4">
           @if (!showCode()) {
             <button
               type="button"
               (click)="showCode.set(true)"
               data-testid="use-code"
-              class="fs-12 text-[#8e9098] hover:text-[#ececed] underline-offset-2 hover:underline cursor-pointer"
+              class="fs-12 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] underline-offset-2 hover:underline cursor-pointer"
             >
               Use a code
             </button>
@@ -146,7 +146,7 @@ const POLL_FOR_MS = 2 * 60_000;
             <button
               type="button"
               (click)="showCode.set(true); showRecovery.set(true)"
-              class="fs-12 text-[#8e9098] hover:text-[#ececed] underline-offset-2 hover:underline cursor-pointer"
+              class="fs-12 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] underline-offset-2 hover:underline cursor-pointer"
             >
               Use recovery key
             </button>
@@ -157,7 +157,7 @@ const POLL_FOR_MS = 2 * 60_000;
               aria-label="Sign in with the recovery key"
             >
               <div>
-                <label for="token" class="block fs-11 font-medium text-[#8e9098] mb-1.5"
+                <label for="token" class="block fs-11 font-medium text-[var(--sy-text-muted)] mb-1.5"
                   >Recovery key</label
                 >
                 <input
@@ -167,7 +167,7 @@ const POLL_FOR_MS = 2 * 60_000;
                   [ngModel]="token()"
                   (ngModelChange)="token.set($event)"
                   autocomplete="current-password"
-                  class="w-full rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 fs-13 text-[#ececed] placeholder-[#5e6068] font-mono-ide focus:border-[#4a668a] focus:outline-none"
+                  class="w-full rounded-lg border border-[var(--sy-border)] bg-[var(--sy-bg-canvas)] px-3 py-2 fs-13 text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] font-mono-ide focus:bg-[var(--sy-field-bg-focus)] focus:outline-none"
                 />
                 <p class="mt-1.5 fs-11 leading-snug text-[#7c7e86]">
                   For emergencies. It is <code class="font-mono-ide">recovery_key</code> in the
@@ -177,7 +177,7 @@ const POLL_FOR_MS = 2 * 60_000;
               <button
                 type="submit"
                 [disabled]="submitting() || !token().trim()"
-                class="w-full rounded-lg border border-[#2c2e36] hover:border-[#4a4d57] disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[#ececed] transition cursor-pointer"
+                class="w-full rounded-lg border border-[var(--sy-border)] hover:border-[#4a4d57] disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[var(--sy-text)] transition cursor-pointer"
               >
                 {{ submitting() ? 'Signing in...' : 'Sign In' }}
               </button>

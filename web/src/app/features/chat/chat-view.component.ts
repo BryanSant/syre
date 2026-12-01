@@ -85,7 +85,7 @@ export function chatTitleFrom(text: string): string {
               id="sy-chat-rename"
               type="text"
               autofocus
-              class="h-8 w-[240px] rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 fs-12.5 text-[var(--sy-text)] outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+              class="h-8 w-[240px] rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 fs-12.5 text-[var(--sy-text)] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
               [value]="renameDraft()"
               (input)="renameDraft.set($any($event.target).value)"
               (keydown.escape)="renaming.set(false)"
@@ -253,7 +253,7 @@ export function chatTitleFrom(text: string): string {
 
       @if (hostBanner(); as b) {
         <div class="max-w-3xl w-full mx-auto px-4">
-          <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[#e6b763]" data-testid="executor-host-banner">
+          <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[var(--sy-amber)]" data-testid="executor-host-banner">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ b }}</span>
           </div>

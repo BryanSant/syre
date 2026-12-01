@@ -13,15 +13,15 @@ import { DeviceEditor, LINK_EDITORS, loadDeviceEditor, saveDeviceEditor, validHo
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 fs-12" data-testid="settings-editor" aria-labelledby="sy-editor-title">
-      <div id="sy-editor-title" class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Editor</div>
+    <section class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-3 fs-12" data-testid="settings-editor" aria-labelledby="sy-editor-title">
+      <div id="sy-editor-title" class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Editor</div>
       @if (s(); as st) {
-        <p class="m-0 fs-11.5 text-[#8e9098]">
+        <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">
           What “Open in editor” starts on the hub’s machine. Files on other machines open over SSH in editors that can
           (VS Code with Remote-SSH, Cursor, Windsurf, Zed, Kate, Neovim), otherwise as a read-only copy.
         </p>
         <div class="grid grid-cols-[1fr_auto] items-center gap-2">
-          <label for="sy-editor-app" class="text-[#d4d4d8]">On the hub’s machine</label>
+          <label for="sy-editor-app" class="text-[var(--sy-text)]">On the hub’s machine</label>
           <select id="sy-editor-app" class="sy-field sy-field-sm w-64" data-testid="editor-app" [value]="app()" (change)="pickApp($any($event.target).value)">
             <option value="auto" [selected]="app() === 'auto'">Automatic ({{ autoName() }})</option>
             @for (e of st.detected; track e.id) {
@@ -45,7 +45,7 @@ import { DeviceEditor, LINK_EDITORS, loadDeviceEditor, saveDeviceEditor, validHo
               [readOnly]="!st.local"
               (input)="command.set($any($event.target).value)"
             />
-            <p class="m-0 fs-11 text-[#8e9098]">
+            <p class="m-0 fs-11 text-[var(--sy-text-muted)]">
               Run directly, without a shell. {{ '{' }}path{{ '}' }} and {{ '{' }}line{{ '}' }} are filled in; with no {{ '{' }}path{{ '}' }}, the path goes last.
               @if (!st.local) {
                 It can be changed only from a browser on the hub’s machine.
@@ -55,14 +55,14 @@ import { DeviceEditor, LINK_EDITORS, loadDeviceEditor, saveDeviceEditor, validHo
         }
         <div class="flex items-center gap-2">
           <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="editor-save" [disabled]="saving() || !dirty()" (click)="save()">Save</button>
-          <span class="fs-11.5 text-[#8e9098]" data-testid="editor-resolved">Opens in {{ st.resolved.name }}</span>
+          <span class="fs-11.5 text-[var(--sy-text-muted)]" data-testid="editor-resolved">Opens in {{ st.resolved.name }}</span>
         </div>
 
         @if (remoteMachines().length) {
-          <details class="rounded-[var(--sy-radius-md)] bg-black/20" data-testid="editor-machines">
-            <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[#a1a3ab] hover:text-[#ececed]">SSH hosts for remote opens</summary>
+          <details class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)]" data-testid="editor-machines">
+            <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">SSH hosts for remote opens</summary>
             <div class="px-3 pb-3 space-y-2">
-              <p class="m-0 fs-11 text-[#8e9098]">
+              <p class="m-0 fs-11 text-[var(--sy-text-muted)]">
                 The hub uses your own ssh setup (~/.ssh/config, keys, agent).
                 @if (!st.local) {
                   Hosts can be changed only from a browser on the hub’s machine.
@@ -70,7 +70,7 @@ import { DeviceEditor, LINK_EDITORS, loadDeviceEditor, saveDeviceEditor, validHo
               </p>
               @for (m of remoteMachines(); track m.worker_id) {
                 <div class="grid grid-cols-[8rem_1fr_auto_auto] items-center gap-2" [attr.data-testid]="'editor-machine-' + m.worker_id">
-                  <span class="truncate text-[#d4d4d8]">{{ m.name }}</span>
+                  <span class="truncate text-[var(--sy-text)]">{{ m.name }}</span>
                   <input
                     class="sy-field sy-field-sm font-mono-ide"
                     [attr.aria-label]="'SSH host for ' + m.name"
@@ -82,7 +82,7 @@ import { DeviceEditor, LINK_EDITORS, loadDeviceEditor, saveDeviceEditor, validHo
                   <button type="button" class="sy-btn sy-btn-sm" [disabled]="!st.local || hostDraft()[m.worker_id] === undefined" (click)="saveHost(m)">Save</button>
                   <button type="button" class="sy-btn sy-btn-sm" [attr.data-testid]="'editor-test-' + m.worker_id" [disabled]="testing()[m.worker_id]" (click)="test(m)">Test</button>
                   @if (tests()[m.worker_id]; as r) {
-                    <span class="col-span-4 fs-11" [class]="r.ok ? 'text-[#8fd49d]' : 'text-[var(--sy-amber)]'" role="status">{{ r.text }}</span>
+                    <span class="col-span-4 fs-11" [class]="r.ok ? 'text-[var(--sy-green)]' : 'text-[var(--sy-amber)]'" role="status">{{ r.text }}</span>
                   }
                 </div>
               }
@@ -91,18 +91,18 @@ import { DeviceEditor, LINK_EDITORS, loadDeviceEditor, saveDeviceEditor, validHo
         }
 
         @if (!st.local) {
-          <div class="rounded-[var(--sy-radius-md)] bg-black/20 p-3 space-y-2" data-testid="editor-device">
-            <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">This device</div>
-            <p class="m-0 fs-11 text-[#8e9098]">This browser isn’t on the hub’s machine, so files open in this device’s own editor through its link. Saved in this browser only.</p>
+          <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] p-3 space-y-2" data-testid="editor-device">
+            <div class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">This device</div>
+            <p class="m-0 fs-11 text-[var(--sy-text-muted)]">This browser isn’t on the hub’s machine, so files open in this device’s own editor through its link. Saved in this browser only.</p>
             <div class="grid grid-cols-[1fr_auto] items-center gap-2">
-              <label for="sy-editor-device-app" class="text-[#d4d4d8]">Open files with</label>
+              <label for="sy-editor-device-app" class="text-[var(--sy-text)]">Open files with</label>
               <select id="sy-editor-device-app" class="sy-field sy-field-sm w-56" data-testid="editor-device-app" (change)="setDevice({ app: $any($event.target).value })">
                 <option value="" [selected]="!device().app">Not set</option>
                 @for (e of linkEditors; track e.id) {
                   <option [value]="e.id" [selected]="device().app === e.id">{{ e.name }}</option>
                 }
               </select>
-              <label for="sy-editor-device-machine" class="text-[#d4d4d8]">This device is</label>
+              <label for="sy-editor-device-machine" class="text-[var(--sy-text)]">This device is</label>
               <select id="sy-editor-device-machine" class="sy-field sy-field-sm w-56" data-testid="editor-device-machine" (change)="setDevice({ machineId: $any($event.target).value })">
                 <option value="" [selected]="!device().machineId">Not a fleet machine</option>
                 @for (m of st.machines; track m.worker_id) {
@@ -111,13 +111,13 @@ import { DeviceEditor, LINK_EDITORS, loadDeviceEditor, saveDeviceEditor, validHo
               </select>
             </div>
             @if (device().app && device().app !== 'download') {
-              <details class="rounded-[var(--sy-radius-md)] bg-black/20">
-                <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[#a1a3ab] hover:text-[#ececed]">SSH hosts as this device knows them</summary>
+              <details class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)]">
+                <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">SSH hosts as this device knows them</summary>
                 <div class="px-3 pb-3 space-y-1.5">
                   @for (m of st.machines; track m.worker_id) {
                     @if (m.worker_id !== device().machineId) {
                       <label class="grid grid-cols-[8rem_1fr] items-center gap-2">
-                        <span class="truncate text-[#d4d4d8]">{{ m.name }}</span>
+                        <span class="truncate text-[var(--sy-text)]">{{ m.name }}</span>
                         <input class="sy-field sy-field-sm font-mono-ide" [placeholder]="m.ssh_host" [value]="device().hosts[m.worker_id] || ''" (change)="setDeviceHost(m.worker_id, $any($event.target).value)" />
                       </label>
                     }
@@ -131,10 +131,10 @@ import { DeviceEditor, LINK_EDITORS, loadDeviceEditor, saveDeviceEditor, validHo
           </div>
         }
         @if (error()) {
-          <p class="m-0 fs-11.5 text-[#f09595]" role="alert" data-testid="editor-error">{{ error() }}</p>
+          <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert" data-testid="editor-error">{{ error() }}</p>
         }
       } @else if (error()) {
-        <p class="m-0 fs-11.5 text-[#f09595]" role="alert">{{ error() }}</p>
+        <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">{{ error() }}</p>
       }
     </section>
   `,

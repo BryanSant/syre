@@ -18,7 +18,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
     @if (open()) {
       <div class="mt-1 w-full rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12 space-y-1" data-testid="placement-explanation" role="region" aria-label="Placement">
         @if (error()) {
-          <p class="m-0 text-[#f09595]" role="alert">{{ error() }}</p>
+          <p class="m-0 text-[var(--sy-red)]" role="alert">{{ error() }}</p>
         } @else if (!entry()) {
           <p class="m-0 text-[var(--sy-text-muted)]">{{ loading() ? 'Loading…' : 'No placement recorded for this session.' }}</p>
         } @else {

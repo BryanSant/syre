@@ -75,7 +75,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
             </button>
           </div>
           @if (error()) {
-            <p role="alert" class="mt-1 fs-11.5 text-[#f3a5a5]">{{ error() }}</p>
+            <p role="alert" class="mt-1 fs-11.5 text-[var(--sy-red)]">{{ error() }}</p>
           }
         </form>
       }

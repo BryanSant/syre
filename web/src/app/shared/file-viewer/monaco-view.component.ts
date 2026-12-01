@@ -12,6 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import type * as Monaco from 'monaco-editor/editor/editor.api';
+import { ThemeService } from '../../core/services/theme.service';
 import { MonacoRuntime, loadMonaco } from './monaco-loader';
 
 const FONT =
@@ -85,6 +86,7 @@ export class MonacoViewComponent {
       );
     });
     // Re-render on any input change once Monaco is there.
+    const theme = inject(ThemeService);
     effect(() => {
       this.mode();
       this.text();
@@ -95,9 +97,17 @@ export class MonacoViewComponent {
       this.line();
       this.sideBySide();
       this.foldUnchanged();
-      if (this.state() === 'ready') untracked(() => this.render());
+      const dark = theme.isDark();
+      if (this.state() === 'ready') {
+        untracked(() => {
+          this.render(dark);
+        });
+      }
     });
+    this.themeSvc = theme;
   }
+
+  private readonly themeSvc: ThemeService;
 
   /** Currently selected text in the active Monaco editor (or diff pane), or ''. */
   selectedText(): string {
@@ -115,10 +125,12 @@ export class MonacoViewComponent {
     return '';
   }
 
-  private render(): void {
+  private render(dark = this.themeSvc.isDark()): void {
     const m = this.m;
     if (!m) return;
     const { monaco } = m;
+    const themeName = dark ? m.THEME : m.THEME_LIGHT;
+    monaco.editor.setTheme(themeName);
     const host = this.hostRef().nativeElement;
     const mode = this.mode();
     const lang = this.language();
@@ -151,7 +163,7 @@ export class MonacoViewComponent {
       if (mode === 'diff') {
         this.diff = monaco.editor.createDiffEditor(host, {
           ...common,
-          theme: m.THEME,
+          theme: themeName,
           originalEditable: false,
           renderSideBySide: this.sideBySide(),
           useInlineViewWhenSpaceIsLimited: true,
@@ -160,7 +172,7 @@ export class MonacoViewComponent {
           enableSplitViewResizing: true,
         });
       } else {
-        this.editor = monaco.editor.create(host, { ...common, theme: m.THEME, lineNumbers: 'on' });
+        this.editor = monaco.editor.create(host, { ...common, theme: themeName, lineNumbers: 'on' });
       }
     }
     if (mode === 'diff' && this.diff) {

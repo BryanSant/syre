@@ -16,33 +16,33 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
   template: `
     <form novalidate class="flex flex-col gap-2.5 fs-11.5" data-testid="machine-policy" (submit)="$event.preventDefault(); save()">
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        <label class="flex flex-col gap-0.5 text-[#86888f]">
+        <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
           <span>Max sessions</span>
           <input type="number" min="0" step="1" class="sy-field sy-field-sm" data-testid="policy-max-sessions" placeholder="no limit" [value]="d().maxSessions" (input)="set('maxSessions', $any($event.target).value)" />
         </label>
-        <label class="flex flex-col gap-0.5 text-[#86888f]">
+        <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
           <span>Max load average</span>
           <input type="number" min="0" step="0.1" class="sy-field sy-field-sm" data-testid="policy-max-load" placeholder="no limit" [value]="d().maxLoad" (input)="set('maxLoad', $any($event.target).value)" />
         </label>
-        <label class="flex flex-col gap-0.5 text-[#86888f]">
+        <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
           <span>Cores kept for you</span>
           <input type="number" min="0" step="0.5" class="sy-field sy-field-sm" data-testid="policy-reserve-cpu" placeholder="none" [value]="d().reserveCpu" (input)="set('reserveCpu', $any($event.target).value)" />
         </label>
-        <label class="flex flex-col gap-0.5 text-[#86888f]">
+        <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
           <span>Free RAM (MB)</span>
           <input type="number" min="0" step="256" class="sy-field sy-field-sm" data-testid="policy-min-free-ram" placeholder="none" [value]="d().minFreeRamMb" (input)="set('minFreeRamMb', $any($event.target).value)" />
         </label>
-        <label class="flex flex-col gap-0.5 text-[#86888f]">
+        <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
           <span>Reserved RAM (MB)</span>
           <input type="number" min="0" step="256" class="sy-field sy-field-sm" data-testid="policy-reserve-ram" placeholder="none" [value]="d().reserveRamMb" (input)="set('reserveRamMb', $any($event.target).value)" />
         </label>
       </div>
-      <p class="m-0 text-[#86888f]">RAM kept free comes on top of the guardrails' survival reserve, never instead of it.</p>
+      <p class="m-0 text-[var(--sy-text-muted)]">RAM kept free comes on top of the guardrails' survival reserve, never instead of it.</p>
 
       <fieldset class="flex flex-wrap items-center gap-3 m-0 p-0 border-0">
-        <legend class="text-[#86888f] mb-1">Runs</legend>
+        <legend class="text-[var(--sy-text-muted)] mb-1">Runs</legend>
         @for (c of workClasses; track c.id) {
-          <label class="inline-flex items-center gap-1.5 text-[#c8cad0]">
+          <label class="inline-flex items-center gap-1.5 text-[var(--sy-text)]">
             <input type="checkbox" [attr.data-testid]="'policy-work-' + c.id" [checked]="workOn(c.id)" (change)="toggleWork(c.id, $any($event.target).checked)" />
             {{ c.label }}
           </label>
@@ -50,11 +50,11 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
       </fieldset>
 
       <fieldset class="flex flex-col gap-1.5 m-0 p-0 border-0" data-testid="policy-quiet-hours">
-        <legend class="text-[#86888f] mb-1">Quiet hours: no new work</legend>
+        <legend class="text-[var(--sy-text-muted)] mb-1">Quiet hours: no new work</legend>
         @for (w of d().quietHours; track $index; let i = $index) {
           <div class="flex flex-wrap items-center gap-1.5">
             <input type="time" class="sy-field sy-field-sm" [attr.aria-label]="'Quiet window ' + (i + 1) + ' start'" [attr.data-testid]="'quiet-start-' + i" [value]="w.start" (input)="setWindow(i, 'start', $any($event.target).value)" />
-            <span class="text-[#86888f]">to</span>
+            <span class="text-[var(--sy-text-muted)]">to</span>
             <input type="time" class="sy-field sy-field-sm" [attr.aria-label]="'Quiet window ' + (i + 1) + ' end'" [attr.data-testid]="'quiet-end-' + i" [value]="w.end" (input)="setWindow(i, 'end', $any($event.target).value)" />
             <span class="flex gap-0.5" role="group" [attr.aria-label]="'Days of quiet window ' + (i + 1)">
               @for (day of days; track day) {
@@ -67,7 +67,7 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" class="sy-btn sy-btn-sm" data-testid="quiet-add" (click)="addWindow()">Add quiet hours</button>
           @if (d().quietHours.length) {
-            <label class="inline-flex items-center gap-1.5 text-[#86888f]">
+            <label class="inline-flex items-center gap-1.5 text-[var(--sy-text-muted)]">
               Time zone
               <select class="sy-field sy-field-sm max-w-[200px]" data-testid="policy-time-zone" [value]="d().timeZone" (change)="set('timeZone', $any($event.target).value)">
                 @for (z of zones; track z) {
@@ -75,7 +75,7 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
                 }
               </select>
             </label>
-            <span class="text-[#86888f]">No days picked: every day.</span>
+            <span class="text-[var(--sy-text-muted)]">No days picked: every day.</span>
           }
         </div>
       </fieldset>
@@ -83,11 +83,11 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
       <div class="flex items-center gap-2">
         <button type="submit" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="policy-save" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save policy' }}</button>
         @if (saved()) {
-          <span class="text-[#8fd49d]" role="status" data-testid="policy-saved">Saved</span>
+          <span class="text-[var(--sy-green)]" role="status" data-testid="policy-saved">Saved</span>
         }
       </div>
       @if (error()) {
-        <p role="alert" class="m-0 text-[#f09595]" data-testid="policy-error">{{ error() }}</p>
+        <p role="alert" class="m-0 text-[var(--sy-red)]" data-testid="policy-error">{{ error() }}</p>
       }
     </form>
   `,

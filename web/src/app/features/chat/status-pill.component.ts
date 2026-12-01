@@ -18,15 +18,15 @@ export function statusLook(status: ChatStatus | string): PillLook {
     case 'done':
       return { label: 'Done', cls: 'text-[#9fd8ab] bg-[var(--sy-green-soft)]', dot: 'solid' };
     case 'failed':
-      return { label: 'Failed', cls: 'text-[#f3a5a5] bg-[var(--sy-red-soft)]', dot: 'solid' };
+      return { label: 'Failed', cls: 'text-[var(--sy-red)] bg-[var(--sy-red-soft)]', dot: 'solid' };
     case 'cancelled':
-      return { label: 'Cancelled', cls: 'text-[#b4b6be] bg-[var(--sy-raised)]', dot: 'hollow' };
+      return { label: 'Cancelled', cls: 'text-[var(--sy-text-secondary)] bg-[var(--sy-raised)]', dot: 'hollow' };
     case 'suspended':
       return { label: 'Suspended', cls: 'text-[var(--sy-violet)] bg-[var(--sy-violet-soft)]', dot: 'pause' };
     case 'released':
-      return { label: 'Released', cls: 'text-[#b4b6be] bg-[var(--sy-raised)]', dot: 'hollow' };
+      return { label: 'Released', cls: 'text-[var(--sy-text-secondary)] bg-[var(--sy-raised)]', dot: 'hollow' };
     default:
-      return { label: 'Ready', cls: 'text-[#b4b6be] bg-[var(--sy-raised)]', dot: 'hollow' };
+      return { label: 'Ready', cls: 'text-[var(--sy-text-secondary)] bg-[var(--sy-raised)]', dot: 'hollow' };
   }
 }
 

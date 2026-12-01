@@ -115,7 +115,7 @@ let nextListId = 0;
       .sy-label-x:focus-visible,
       .sy-label-add:focus-visible {
         outline: none;
-        box-shadow: var(--sy-focus-ring);
+        background-color: var(--sy-focus-bg);
       }
     `,
   ],

@@ -33,7 +33,7 @@ let nextPickerId = 0;
             [placeholder]="placeholder()"
             autocomplete="off"
             spellcheck="false"
-            class="w-full rounded-md border border-[#2c2e36] bg-[#111214] px-2.5 py-2 font-mono-ide fs-12 text-[#ececed] placeholder-[#5e6068] focus:border-[#4a668a] focus:outline-none"
+            class="w-full rounded-md border border-[var(--sy-border)] bg-[var(--sy-bg-canvas)] px-2.5 py-2 font-mono-ide fs-12 text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] focus:bg-[var(--sy-field-bg-focus)] focus:outline-none"
           />
         </div>
 
@@ -42,8 +42,8 @@ let nextPickerId = 0;
           (click)="toggleBrowse()"
           syTooltip="Browse remote machine folders"
           class="sy-btn shrink-0"
-          [class.border-[#4a668a]]="browseOpen()"
-          [class.text-[#ececed]]="browseOpen()"
+          [class.bg-[var(--sy-raised-strong)]]="browseOpen()"
+          [class.text-[var(--sy-text)]]="browseOpen()"
         >
           <app-icon name="folder" [size]="13" />
           <span>Browse</span>
@@ -53,11 +53,11 @@ let nextPickerId = 0;
       <!-- Type-ahead Suggestions Dropdown -->
       @if (suggestionsOpen() && !browseOpen() && (suggestions().length > 0 || loadingSuggestions())) {
         <div
-          class="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg bg-[#18191d] shadow-lg overflow-hidden"
+          class="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg bg-[var(--sy-surface-1)] shadow-lg overflow-hidden"
           (mousedown)="$event.preventDefault()"
         >
           @if (loadingSuggestions() && suggestions().length === 0) {
-            <div class="px-3 py-2 fs-11 text-[#8a8c94]">Searching remote host...</div>
+            <div class="px-3 py-2 fs-11 text-[var(--sy-text-muted)]">Searching remote host...</div>
           } @else {
             <div class="max-h-48 overflow-y-auto py-1" role="listbox" [id]="listboxId" aria-label="Matching folders">
               @for (entry of suggestions(); track entry.path; let i = $index) {
@@ -91,7 +91,7 @@ let nextPickerId = 0;
       <!-- Inline Remote Host Folder Browser -->
       @if (browseOpen()) {
         <div class="mt-2 rounded-lg bg-[#131418] overflow-hidden">
-          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-white/[0.06] bg-[#17181d]">
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-[var(--sy-border-subtle)] bg-[#17181d]">
             <div class="flex items-center gap-1.5 min-w-0">
               @if (browseParent()) {
                 <button
@@ -103,7 +103,7 @@ let nextPickerId = 0;
                   ..
                 </button>
               }
-              <span class="font-mono-ide fs-11 text-[#b4b6be] truncate" [syTooltip]="browseCurrentDir()">
+              <span class="font-mono-ide fs-11 text-[var(--sy-text-secondary)] truncate" [syTooltip]="browseCurrentDir()">
                 {{ browseCurrentDir() || value() || '~' }}
               </span>
             </div>
@@ -111,7 +111,7 @@ let nextPickerId = 0;
               <button
                 type="button"
                 (click)="selectCurrentBrowseDir()"
-                class="rounded bg-[#262933] hover:bg-[#313542] px-2 py-0.5 fs-10 font-medium text-[#ececed] transition cursor-pointer"
+                class="rounded bg-[#262933] hover:bg-[#313542] px-2 py-0.5 fs-10 font-medium text-[var(--sy-text)] transition cursor-pointer"
               >
                 Use folder
               </button>
@@ -127,11 +127,11 @@ let nextPickerId = 0;
           </div>
 
           @if (browseError()) {
-            <div class="px-3 py-2.5 fs-11 text-[#f09595]">{{ browseError() }}</div>
+            <div class="px-3 py-2.5 fs-11 text-[var(--sy-red)]">{{ browseError() }}</div>
           } @else if (loadingBrowse()) {
-            <div class="px-3 py-3 fs-11 text-[#8a8c94]">Listing remote directories...</div>
+            <div class="px-3 py-3 fs-11 text-[var(--sy-text-muted)]">Listing remote directories...</div>
           } @else if (browseEntries().length === 0) {
-            <div class="px-3 py-3 fs-11 text-[#86888f]">No subdirectories here.</div>
+            <div class="px-3 py-3 fs-11 text-[var(--sy-text-muted)]">No subdirectories here.</div>
           } @else {
             <div class="max-h-44 overflow-y-auto py-1">
               @for (entry of browseEntries(); track entry.path) {
@@ -147,7 +147,7 @@ let nextPickerId = 0;
                       [class.text-[#69b879]]="entry.is_git_repo"
                       [class.text-[#8a8c94]]="!entry.is_git_repo"
                     />
-                    <span class="font-mono-ide fs-11 text-[#d4d4d8] group-hover:text-[#f4f4f5] truncate">{{ entry.name }}</span>
+                    <span class="font-mono-ide fs-11 text-[var(--sy-text)] group-hover:text-[#f4f4f5] truncate">{{ entry.name }}</span>
                     @if (entry.is_git_repo) {
                       <span class="rounded bg-[#69b879]/15 px-1 py-0.5 fs-9 font-mono-ide text-[#8cd49b] shrink-0">git</span>
                     }

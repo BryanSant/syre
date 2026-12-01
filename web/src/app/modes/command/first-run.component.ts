@@ -61,7 +61,7 @@ export const FIRST_RUN_SUGGESTIONS = [
             </button>
           </div>
           @if (error()) {
-            <p role="alert" class="m-0 fs-12.5 text-[#f3a5a5]">{{ error() }}</p>
+            <p role="alert" class="m-0 fs-12.5 text-[var(--sy-red)]">{{ error() }}</p>
           }
           <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]">
             or <button type="button" class="underline text-[var(--sy-blue)] hover:text-[#cfe2ff]" data-testid="first-run-ssh" (click)="ui.openMachines('add')">add another machine over SSH</button>

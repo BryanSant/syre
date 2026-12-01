@@ -30,7 +30,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       </div>
 
       @if (error()) {
-        <p role="alert" class="m-0 mb-3 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f3a5a5]">{{ error() }}</p>
+        <p role="alert" class="m-0 mb-3 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">{{ error() }}</p>
       }
 
       @if (form() === 'project') {
@@ -110,7 +110,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
               </div>
             </div>
             @if (form() === 'repo' && parentId() === p.id) {
-              <form class="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2 rounded-[var(--sy-radius-md)] bg-black/20 p-3" (ngSubmit)="submit()">
+              <form class="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] p-3" (ngSubmit)="submit()">
                 <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">Remote URL
                   <input name="remote_url" class="sy-field sy-field-sm font-mono-ide" autofocus placeholder="https://github.com/org/repo.git" [ngModel]="remoteUrl()" (ngModelChange)="remoteUrl.set($event)" />
                 </label>

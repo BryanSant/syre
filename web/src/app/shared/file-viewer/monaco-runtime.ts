@@ -44,6 +44,7 @@ import 'monaco-editor/languages/definitions/clojure/register';
 import 'monaco-editor/languages/definitions/dockerfile/register';
 
 export const THEME = 'syre-dark';
+export const THEME_LIGHT = 'syre-light';
 
 (self as unknown as { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = {
   getWorker: () =>
@@ -107,7 +108,38 @@ monaco.editor.defineTheme(THEME, {
     'diffEditor.removedLineBackground': '#f851491f',
     'diffEditor.diagonalFill': '#ffffff0d',
     'diffEditor.unchangedRegionBackground': '#16171a',
-    focusBorder: '#4a668a',
+    focusBorder: '#00000000',
+  },
+});
+
+monaco.editor.defineTheme(THEME_LIGHT, {
+  base: 'vs',
+  inherit: true,
+  rules: [],
+  colors: {
+    'editor.background': '#f5f6f8',
+    'editor.foreground': '#16171a',
+    'editorGutter.background': '#f5f6f8',
+    'editorLineNumber.foreground': '#8e929c',
+    'editorLineNumber.activeForeground': '#4e5159',
+    'editor.lineHighlightBackground': '#00000008',
+    'editor.lineHighlightBorder': '#00000000',
+    'editor.selectionBackground': '#add6ff80',
+    'editor.inactiveSelectionBackground': '#e5ebf1',
+    'editorIndentGuide.background1': '#00000010',
+    'editorWidget.background': '#ffffff',
+    'editorWidget.border': '#d8dbe2',
+    'editorStickyScroll.background': '#eceef2',
+    'scrollbarSlider.background': '#00000024',
+    'scrollbarSlider.hoverBackground': '#00000038',
+    'scrollbarSlider.activeBackground': '#0000004d',
+    'diffEditor.insertedTextBackground': '#227a3c29',
+    'diffEditor.removedTextBackground': '#c4323229',
+    'diffEditor.insertedLineBackground': '#227a3c17',
+    'diffEditor.removedLineBackground': '#c4323217',
+    'diffEditor.diagonalFill': '#00000010',
+    'diffEditor.unchangedRegionBackground': '#eceef2',
+    focusBorder: '#00000000',
   },
 });
 

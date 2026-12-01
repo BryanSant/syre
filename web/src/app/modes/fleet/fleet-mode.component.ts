@@ -122,7 +122,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
         </div>
       }
       @if (wakeError()) {
-        <p role="alert" class="m-0 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f3a5a5]">{{ wakeError() }}</p>
+        <p role="alert" class="m-0 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">{{ wakeError() }}</p>
       }
       @if (missingSid()) {
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3 py-2 fs-12.5 text-[var(--sy-text-secondary)]" role="status" data-testid="fleet-not-found">

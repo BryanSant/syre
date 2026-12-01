@@ -12,22 +12,22 @@ import { defaultDeviceName } from './device-name';
   standalone: true,
   imports: [FormsModule],
   template: `
-    <main class="min-h-dvh w-screen flex items-center justify-center bg-[#111214] px-4 py-8">
+    <main class="min-h-dvh w-screen flex items-center justify-center bg-[var(--sy-bg-canvas)] px-4 py-8">
       <form
         (ngSubmit)="submit()"
-        class="w-full max-w-sm rounded-xl border border-[#26282e] bg-[#18191c] p-6 shadow-2xl space-y-5"
+        class="w-full max-w-sm rounded-xl border border-[var(--sy-border)] bg-[#18191c] p-6 shadow-2xl space-y-5"
         aria-labelledby="pair-title"
       >
         <div class="flex items-center gap-3">
           <img src="logo.svg" alt="" class="h-9 w-9 rounded-lg" />
           <div>
-            <h1 id="pair-title" class="fs-15 font-semibold tracking-tight text-[#ececed]">
+            <h1 id="pair-title" class="fs-15 font-semibold tracking-tight text-[var(--sy-text)]">
               Sign in to Syre
             </h1>
-            <p class="fs-12 text-[#8e9098]">
+            <p class="fs-12 text-[var(--sy-text-muted)]">
               Code
               <span
-                class="font-mono-ide tracking-[0.15em] text-[#ececed]"
+                class="font-mono-ide tracking-[0.15em] text-[var(--sy-text)]"
                 data-testid="pair-code"
                 >{{ code() }}</span
               >
@@ -36,7 +36,7 @@ import { defaultDeviceName } from './device-name';
         </div>
 
         <div>
-          <label for="device-name" class="block fs-11 font-medium text-[#8e9098] mb-1.5"
+          <label for="device-name" class="block fs-11 font-medium text-[var(--sy-text-muted)] mb-1.5"
             >Name this device</label
           >
           <input
@@ -46,7 +46,7 @@ import { defaultDeviceName } from './device-name';
             (ngModelChange)="name.set($event)"
             maxlength="60"
             autocomplete="off"
-            class="w-full rounded-lg border border-[#2c2e36] bg-[#111214] px-3 py-2 fs-14 text-[#ececed] focus:border-[#4a668a] focus:outline-none"
+            class="w-full rounded-lg border border-[var(--sy-border)] bg-[var(--sy-bg-canvas)] px-3 py-2 fs-14 text-[var(--sy-text)] focus:bg-[var(--sy-field-bg-focus)] focus:outline-none"
           />
           <p class="mt-1.5 fs-11 leading-snug text-[#7c7e86]">
             Shown in Settings → Devices, where you can revoke it. It stays signed in while you use
@@ -57,7 +57,7 @@ import { defaultDeviceName } from './device-name';
         @if (auth.error()) {
           <div
             role="alert"
-            class="rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 fs-12 text-[#f09595]"
+            class="rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 fs-12 text-[var(--sy-red)]"
           >
             {{ auth.error() }}
           </div>
@@ -74,7 +74,7 @@ import { defaultDeviceName } from './device-name';
           <button
             type="button"
             (click)="cancel.emit()"
-            class="fs-12 text-[#8e9098] hover:text-[#ececed] cursor-pointer"
+            class="fs-12 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] cursor-pointer"
           >
             Cancel
           </button>

@@ -87,22 +87,22 @@ interface Chart {
     `,
   ],
   template: `
-    <section class="rounded-lg bg-[#141518] p-3 space-y-3 fs-11.5" data-testid="machine-resources" aria-labelledby="machine-resources-title">
+    <section class="rounded-lg bg-[var(--sy-surface-1)] p-3 space-y-3 fs-11.5" data-testid="machine-resources" aria-labelledby="machine-resources-title">
       <div class="flex items-center justify-between gap-2">
-        <span id="machine-resources-title" class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Resources</span>
-        <span class="fs-10.5 text-[#86888f]" data-testid="machine-idle">{{ idleText() }}</span>
+        <span id="machine-resources-title" class="fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Resources</span>
+        <span class="fs-10.5 text-[var(--sy-text-muted)]" data-testid="machine-idle">{{ idleText() }}</span>
       </div>
 
       @if (load(); as l) {
         <div class="grid grid-cols-2 gap-2" data-testid="machine-split">
           @for (m of splits(); track m.label) {
             <div class="space-y-1">
-              <div class="text-[#a1a3ab]">{{ m.label }}</div>
-              <div class="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-white/[0.05]" role="img" [attr.aria-label]="m.aria">
+              <div class="text-[var(--sy-text-secondary)]">{{ m.label }}</div>
+              <div class="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[var(--sy-raised)]" role="img" [attr.aria-label]="m.aria">
                 <div class="h-full rounded-l-full" [style.width.%]="m.agentPct" style="background:var(--series-agent)"></div>
                 <div class="h-full rounded-r-full" [style.width.%]="m.otherPct" style="background:var(--series-other)"></div>
               </div>
-              <div class="flex justify-between fs-10.5 text-[#d4d4d8]">
+              <div class="flex justify-between fs-10.5 text-[var(--sy-text)]">
                 <span><span class="inline-block h-2 w-2 rounded-full align-middle" style="background:var(--series-agent)"></span> Agents {{ m.agentText }}</span>
                 <span>Other {{ m.otherText }} <span class="inline-block h-2 w-2 rounded-full align-middle" style="background:var(--series-other)"></span></span>
               </div>
@@ -110,23 +110,23 @@ interface Chart {
           }
         </div>
         @if (l.unreported) {
-          <p class="m-0 fs-10.5 text-[#86888f]">{{ l.unreported }} processes of other users aren't counted (macOS reports them only to root).</p>
+          <p class="m-0 fs-10.5 text-[var(--sy-text-muted)]">{{ l.unreported }} processes of other users aren't counted (macOS reports them only to root).</p>
         }
 
         @if (sessions().length) {
           <table class="w-full text-left fs-11" data-testid="machine-sessions">
             <caption class="sr-only">Sessions on this machine</caption>
-            <thead class="fs-10 uppercase tracking-wider text-[#8a8c94]">
+            <thead class="fs-10 uppercase tracking-wider text-[var(--sy-text-muted)]">
               <tr><th class="py-1 font-medium">Session</th><th class="py-1 text-right font-medium">CPU</th><th class="py-1 text-right font-medium">Memory</th><th class="py-1 text-right font-medium">Peak</th><th class="py-1 text-right font-medium">Procs</th></tr>
             </thead>
             <tbody>
               @for (s of sessions(); track sessionKey(s)) {
                 <tr class="border-t border-white/5">
-                  <td class="py-1 pr-2 text-[#d4d4d8] truncate max-w-[180px]">{{ sessionLabel(s) }}</td>
-                  <td class="py-1 text-right font-mono-ide text-[#ececed]" [title]="cpuTitle(s.cpu_percent)">{{ cpuPct(s.cpu_percent) | number: '1.0-1' }}%</td>
-                  <td class="py-1 text-right font-mono-ide text-[#ececed]">{{ mb(s.rss_mb) }}</td>
-                  <td class="py-1 text-right font-mono-ide text-[#a1a3ab]">{{ mb(s.peak_rss_mb) }}</td>
-                  <td class="py-1 text-right font-mono-ide text-[#a1a3ab]">{{ s.procs }}@if (s.orphans) {<span title="Kept by lineage: they outlived their parent or session"> ({{ s.orphans }} left over)</span>}</td>
+                  <td class="py-1 pr-2 text-[var(--sy-text)] truncate max-w-[180px]">{{ sessionLabel(s) }}</td>
+                  <td class="py-1 text-right font-mono-ide text-[var(--sy-text)]" [title]="cpuTitle(s.cpu_percent)">{{ cpuPct(s.cpu_percent) | number: '1.0-1' }}%</td>
+                  <td class="py-1 text-right font-mono-ide text-[var(--sy-text)]">{{ mb(s.rss_mb) }}</td>
+                  <td class="py-1 text-right font-mono-ide text-[var(--sy-text-secondary)]">{{ mb(s.peak_rss_mb) }}</td>
+                  <td class="py-1 text-right font-mono-ide text-[var(--sy-text-secondary)]">{{ s.procs }}@if (s.orphans) {<span title="Kept by lineage: they outlived their parent or session"> ({{ s.orphans }} left over)</span>}</td>
                 </tr>
               }
             </tbody>
@@ -135,13 +135,13 @@ interface Chart {
 
         @if (topOther().length) {
           <div class="space-y-1" data-testid="machine-top-other">
-            <div class="fs-10 uppercase tracking-wider text-[#8a8c94]">Busiest other processes</div>
+            <div class="fs-10 uppercase tracking-wider text-[var(--sy-text-muted)]">Busiest other processes</div>
             <ul class="m-0 list-none space-y-1 p-0">
               @for (p of topOther(); track p.pid) {
                 <li class="flex items-center gap-2">
-                  <span class="min-w-0 flex-1 truncate text-[#d4d4d8]">{{ p.name }} <span class="font-mono-ide text-[#86888f]">{{ p.pid }}</span></span>
-                  <span class="font-mono-ide text-[#ececed]" [title]="cpuTitle(p.cpu_percent)">{{ cpuPct(p.cpu_percent) | number: '1.0-1' }}%</span>
-                  <span class="w-16 text-right font-mono-ide text-[#a1a3ab]">{{ mb(p.rss_mb) }}</span>
+                  <span class="min-w-0 flex-1 truncate text-[var(--sy-text)]">{{ p.name }} <span class="font-mono-ide text-[var(--sy-text-muted)]">{{ p.pid }}</span></span>
+                  <span class="font-mono-ide text-[var(--sy-text)]" [title]="cpuTitle(p.cpu_percent)">{{ cpuPct(p.cpu_percent) | number: '1.0-1' }}%</span>
+                  <span class="w-16 text-right font-mono-ide text-[var(--sy-text-secondary)]">{{ mb(p.rss_mb) }}</span>
                   @if (confirmPid() === p.pid) {
                     <button type="button" class="sy-btn sy-btn-sm sy-btn-danger" data-testid="process-kill-confirm" [disabled]="killing()" (click)="kill(p)">Stop {{ p.name }}</button>
                     <button type="button" class="sy-btn sy-btn-sm" (click)="confirmPid.set(null)">Cancel</button>
@@ -157,12 +157,12 @@ interface Chart {
           </div>
         }
       } @else {
-        <p class="m-0 text-[#86888f]">No load sample yet: the machine reports one with its next heartbeat.</p>
+        <p class="m-0 text-[var(--sy-text-muted)]">No load sample yet: the machine reports one with its next heartbeat.</p>
       }
 
       <div class="space-y-2" data-testid="machine-history">
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-3 fs-10.5 text-[#d4d4d8]" aria-label="Legend">
+          <div class="flex items-center gap-3 fs-10.5 text-[var(--sy-text)]" aria-label="Legend">
             <span><span class="mr-1 inline-block h-[2px] w-3 align-middle" style="background:var(--series-agent)"></span>Agents</span>
             <span><span class="mr-1 inline-block h-[2px] w-3 align-middle" style="background:var(--series-other)"></span>Other</span>
           </div>
@@ -173,13 +173,13 @@ interface Chart {
           </div>
         </div>
         @if (historyError()) {
-          <p class="m-0 text-[#f09595]" role="alert">{{ historyError() }}</p>
+          <p class="m-0 text-[var(--sy-red)]" role="alert">{{ historyError() }}</p>
         } @else if (!charts()[0].points.length) {
-          <p class="m-0 text-[#86888f]" data-testid="machine-history-empty">No history for this range yet.</p>
+          <p class="m-0 text-[var(--sy-text-muted)]" data-testid="machine-history-empty">No history for this range yet.</p>
         } @else {
           @for (c of charts(); track c.title; let ci = $index) {
             <figure class="m-0 space-y-1" [attr.data-testid]="'load-chart-' + ci">
-              <figcaption class="fs-10.5 text-[#a1a3ab]">{{ c.title }}</figcaption>
+              <figcaption class="fs-10.5 text-[var(--sy-text-secondary)]">{{ c.title }}</figcaption>
               <div class="relative">
                 <svg [attr.viewBox]="'0 0 ' + w + ' ' + h" class="block w-full" role="img" [attr.aria-label]="c.title + ', agents and other, ' + range()"
                   (pointermove)="hover(ci, $event)" (pointerleave)="hoverAt.set(null)">
@@ -206,9 +206,9 @@ interface Chart {
                 </svg>
                 @if (hoverAt(); as hv) {
                   @if (hv.chart === ci) {
-                    <div class="pointer-events-none absolute top-0 rounded-md bg-black/80 px-2 py-1 fs-10.5 text-[#ececed] shadow" data-testid="load-tooltip"
+                    <div class="pointer-events-none absolute top-0 rounded-md bg-black/80 px-2 py-1 fs-10.5 text-[var(--sy-text)] shadow" data-testid="load-tooltip"
                       [style.left.%]="tooltipLeft(c, hv.i)">
-                      <div class="text-[#a1a3ab]">{{ timeLabel(c.points[hv.i].t) }}</div>
+                      <div class="text-[var(--sy-text-secondary)]">{{ timeLabel(c.points[hv.i].t) }}</div>
                       <div><strong>{{ c.unit(c.points[hv.i].agent) }}</strong> agents</div>
                       <div><strong>{{ c.unit(c.points[hv.i].other) }}</strong> other</div>
                     </div>
@@ -218,12 +218,12 @@ interface Chart {
             </figure>
           }
           <details class="fs-10.5">
-            <summary class="cursor-pointer text-[#a1a3ab]">Show as a table</summary>
+            <summary class="cursor-pointer text-[var(--sy-text-secondary)]">Show as a table</summary>
             <table class="mt-1 w-full text-left font-mono-ide" data-testid="load-table">
-              <thead class="text-[#8a8c94]"><tr><th>Time</th><th class="text-right">Agent CPU</th><th class="text-right">Other CPU</th><th class="text-right">Agent mem</th><th class="text-right">Other mem</th></tr></thead>
+              <thead class="text-[var(--sy-text-muted)]"><tr><th>Time</th><th class="text-right">Agent CPU</th><th class="text-right">Other CPU</th><th class="text-right">Agent mem</th><th class="text-right">Other mem</th></tr></thead>
               <tbody>
                 @for (row of tableRows(); track row.t) {
-                  <tr class="text-[#d4d4d8]"><td>{{ timeLabel(row.t) }}</td><td class="text-right">{{ row.agentCpu }}</td><td class="text-right">{{ row.otherCpu }}</td><td class="text-right">{{ row.agentMem }}</td><td class="text-right">{{ row.otherMem }}</td></tr>
+                  <tr class="text-[var(--sy-text)]"><td>{{ timeLabel(row.t) }}</td><td class="text-right">{{ row.agentCpu }}</td><td class="text-right">{{ row.otherCpu }}</td><td class="text-right">{{ row.agentMem }}</td><td class="text-right">{{ row.otherMem }}</td></tr>
                 }
               </tbody>
             </table>

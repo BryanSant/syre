@@ -26,6 +26,7 @@ import {
 } from './terminal-pager';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
+import { ThemeService } from '../../core/services/theme.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TakenControlStore } from '../../core/state/taken-control.store';
 import { IconComponent } from '../../shared/icon.component';
@@ -95,7 +96,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
     <div class="h-full w-full flex flex-col" [class.p-2]="framed()" [class.bg-[#111214]]="true">
       <!-- Herdr-style Framed Terminal Container -->
       <div
-        class="flex flex-col flex-1 min-h-0 w-full bg-[#111214] overflow-hidden transition-colors"
+        class="flex flex-col flex-1 min-h-0 w-full bg-[var(--sy-bg-canvas)] overflow-hidden transition-colors"
         [class.rounded-lg]="framed()"
         [class.border]="framed()"
         [class.border-[#4a668a]]="framed() && interactiveMode() && task()?.status !== 'waiting_input'"
@@ -107,18 +108,18 @@ import { SessionControlsComponent } from '../control/session-controls.component'
           <div class="h-8 flex items-center justify-between gap-2 px-3 border-b border-[#22242a] bg-[#151619] shrink-0">
             <div class="flex items-center gap-2 min-w-0 fs-12">
               <app-icon [name]="task()?.agent || 'shell'" [size]="13" />
-              <span class="font-medium text-[#e4e4e7] shrink-0">{{ displayAgent() }}</span>
-              <span class="font-mono-ide fs-11 text-[#8a8c94] truncate">
+              <span class="font-medium text-[var(--sy-text)] shrink-0">{{ displayAgent() }}</span>
+              <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)] truncate">
                 {{ task()?.effective_dir || task()?.workdir }}
               </span>
               @if (task()?.branch) {
-                <span class="hidden sm:inline-flex items-center gap-1 fs-11 font-mono-ide text-[#8e9098] shrink-0">
+                <span class="hidden sm:inline-flex items-center gap-1 fs-11 font-mono-ide text-[var(--sy-text-muted)] shrink-0">
                   <app-icon name="git-branch" [size]="11" />
                   {{ task()?.branch }}
                 </span>
               }
               @if (task()?.model) {
-                <span class="hidden md:inline-block rounded px-1.5 py-0.5 fs-10 font-mono-ide bg-white/[0.05] text-[#9a9ca4] shrink-0">
+                <span class="hidden md:inline-block rounded px-1.5 py-0.5 fs-10 font-mono-ide bg-[var(--sy-raised)] text-[var(--sy-text-secondary)] shrink-0">
                   {{ task()?.model }}
                 </span>
               }
@@ -127,7 +128,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
             <div class="flex items-center gap-1.5 shrink-0">
               <!-- Live Status Pill -->
               @if (task()?.status === 'waiting_input') {
-                <span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[#d9a043]/15 text-[#e6b763]">
+                <span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[#d9a043]/15 text-[var(--sy-amber)]">
                   <span class="h-1.5 w-1.5 rounded-full bg-[#d9a043] animate-pulse"></span>
                   Needs you
                 </span>
@@ -153,7 +154,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
               }
               @if (hold(); as h) {
                 <span
-                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[var(--sy-amber-soft)] text-[#e6b763]"
+                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[var(--sy-amber-soft)] text-[var(--sy-amber)]"
                   data-testid="session-hold"
                   [syTooltip]="h.summary + ' — automatic actions are blocked until it is released'"
                 >
@@ -190,7 +191,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
 
         <!-- Subtle Read-Only Toast Hint -->
         @if (readOnlyToast()) {
-          <div class="px-3 py-1.5 bg-[#1e1d18] border-b border-[#d9a043]/30 fs-11 text-[#e6b763] flex items-center justify-between shrink-0">
+          <div class="px-3 py-1.5 bg-[#1e1d18] border-b border-[#d9a043]/30 fs-11 text-[var(--sy-amber)] flex items-center justify-between shrink-0">
             <span>Read-Only observation mode — click <strong>Read-Only</strong> to take interactive control.</span>
             <button type="button" (click)="toggleInteractive()" class="sy-hit underline font-medium ml-2 cursor-pointer">
               Take Control
@@ -200,7 +201,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
 
         <!-- Terminal Viewport: live xterm, the paged-in history laid over it, one scrollbar (SYR-HXACJ) -->
         <div
-          class="sy-term-viewport flex-1 min-h-0 w-full relative bg-[#111214]"
+          class="sy-term-viewport flex-1 min-h-0 w-full relative bg-[var(--sy-bg-canvas)]"
           data-testid="terminal-viewport"
           [syContextMenu]="terminalContextMenu"
           [attr.data-mode]="pv().mode"
@@ -210,12 +211,12 @@ import { SessionControlsComponent } from '../control/session-controls.component'
           [attr.data-cached-lines]="pv().cachedLines"
           [attr.data-pos]="pv().pos"
         >
-          <div #termHost class="absolute inset-0 overflow-hidden bg-[#111214]" [class.sy-paged]="pagedRail()"></div>
+          <div #termHost class="absolute inset-0 overflow-hidden bg-[var(--sy-bg-canvas)]" [class.sy-paged]="pagedRail()"></div>
 
           @if (pv().mode === 'history') {
             <div
               #historyEl
-              class="sy-history absolute inset-y-0 left-0 right-2.5 overflow-hidden bg-[#111214] text-[#e4e4e7] outline-none select-text"
+              class="sy-history absolute inset-y-0 left-0 right-2.5 overflow-hidden bg-[var(--sy-bg-canvas)] text-[var(--sy-text)] outline-none select-text"
               tabindex="0"
               data-testid="terminal-history"
               [style.font-family]="fontFamily"
@@ -264,15 +265,15 @@ import { SessionControlsComponent } from '../control/session-controls.component'
               <div class="flex items-center gap-1 rounded-md border border-[#2a2c33] bg-[#18191c] px-1.5 py-0.5">
                 <input
                   #findInput
-                  class="w-40 bg-transparent fs-11 font-mono-ide text-[#ececed] outline-none placeholder:text-[#6b6d75]"
+                  class="w-40 bg-transparent fs-11 font-mono-ide text-[var(--sy-text)] outline-none placeholder:text-[#6b6d75]"
                   placeholder="Find in scrollback"
                   data-testid="term-find-input"
                   [value]="findQuery()"
                   (input)="findQuery.set($any($event.target).value)"
                   (keydown)="onFindKey($event)"
                 />
-                <span class="fs-10 font-mono-ide text-[#8e9098] min-w-8 text-right" data-testid="term-find-count">{{ findLabel() }}</span>
-                <button type="button" class="sy-hit px-0.5 text-[#8e9098] hover:text-[#ececed]" (click)="closeFind()" aria-label="Close find">
+                <span class="fs-10 font-mono-ide text-[var(--sy-text-muted)] min-w-8 text-right" data-testid="term-find-count">{{ findLabel() }}</span>
+                <button type="button" class="sy-hit px-0.5 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]" (click)="closeFind()" aria-label="Close find">
                   <app-icon name="x" [size]="11" />
                 </button>
               </div>
@@ -296,17 +297,17 @@ import { SessionControlsComponent } from '../control/session-controls.component'
 
         <!-- Mobile Touch Quick-Keys (only when Interactive on < 768px) -->
         @if (interactiveMode()) {
-          <div class="md:hidden flex items-center justify-around gap-1.5 px-2 py-1.5 border-t border-[#22242a] bg-[#16171a] shrink-0">
-            <button type="button" (click)="sendKey('\x03')" class="sy-hit flex-1 rounded bg-[#222328] active:bg-[#d9a043]/25 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[#e6b763]">
+          <div class="md:hidden flex items-center justify-around gap-1.5 px-2 py-1.5 border-t border-[#22242a] bg-[var(--sy-bg-chrome)] shrink-0">
+            <button type="button" (click)="sendKey('\x03')" class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-[#d9a043]/25 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[var(--sy-amber)]">
               Ctrl+C
             </button>
-            <button type="button" (click)="sendKey('\x1b')" class="sy-hit flex-1 rounded bg-[#222328] active:bg-white/10 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[#ececed]">
+            <button type="button" (click)="sendKey('\x1b')" class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-white/10 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[var(--sy-text)]">
               Esc
             </button>
-            <button type="button" (click)="sendKey('\t')" class="sy-hit flex-1 rounded bg-[#222328] active:bg-white/10 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[#ececed]">
+            <button type="button" (click)="sendKey('\t')" class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-white/10 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[var(--sy-text)]">
               Tab
             </button>
-            <button type="button" (click)="sendKey('\r')" class="sy-hit flex-1 rounded bg-[#4a668a]/30 active:bg-[#4a668a]/50 border border-[#4a668a]/60 py-1.5 fs-11 font-mono-ide text-[#ececed]">
+            <button type="button" (click)="sendKey('\r')" class="sy-hit flex-1 rounded bg-[#4a668a]/30 active:bg-[#4a668a]/50 border border-[#4a668a]/60 py-1.5 fs-11 font-mono-ide text-[var(--sy-text)]">
               Enter
             </button>
           </div>
@@ -456,6 +457,7 @@ export class XtermPaneComponent implements OnDestroy {
 
   private term: Terminal | null = null;
   private webgl: WebglAddon | null = null;
+  private readonly theme = inject(ThemeService);
   /** Set once xterm is created so effects can react to it (afterNextRender runs after them). */
   private readonly termReady = signal<Terminal | null>(null);
   private fitAddon: FitAddon | null = null;
@@ -463,9 +465,47 @@ export class XtermPaneComponent implements OnDestroy {
   private resizeDebounce: ReturnType<typeof setTimeout> | null = null;
   private unsubPty: (() => void) | null = null;
 
+  private static readonly DARK_THEME = {
+    background: '#111214',
+    foreground: '#e4e4e7',
+    cursor: '#d4d4d8',
+    selectionBackground: '#4a668a55',
+    black: '#18191c',
+    red: '#e05d5d',
+    green: '#69b879',
+    yellow: '#d9a043',
+    blue: '#60a5fa',
+    magenta: '#b894f6',
+    cyan: '#56c2c6',
+    white: '#d4d4d8',
+  };
+
+  private static readonly LIGHT_THEME = {
+    background: '#f5f6f8',
+    foreground: '#16171a',
+    cursor: '#16171a',
+    selectionBackground: '#1a66c233',
+    black: '#16171a',
+    red: '#c43232',
+    green: '#227a3c',
+    yellow: '#a36508',
+    blue: '#1a66c2',
+    magenta: '#614bc7',
+    cyan: '#0e7490',
+    white: '#e4e6eb',
+  };
+
   constructor() {
     afterNextRender(() => {
       this.initTerminal();
+    });
+
+    effect(() => {
+      const term = this.termReady();
+      const dark = this.theme.isDark();
+      if (term) {
+        term.options.theme = dark ? XtermPaneComponent.DARK_THEME : XtermPaneComponent.LIGHT_THEME;
+      }
     });
 
     effect(() => {
@@ -557,20 +597,7 @@ export class XtermPaneComponent implements OnDestroy {
       fontWeight: TERMINAL_FONT_WEIGHT,
       fontWeightBold: TERMINAL_FONT_WEIGHT_BOLD,
       fontFamily: TERMINAL_FONT_FAMILY,
-      theme: {
-        background: '#111214',
-        foreground: '#e4e4e7',
-        cursor: '#d4d4d8',
-        selectionBackground: '#4a668a55',
-        black: '#18191c',
-        red: '#e05d5d',
-        green: '#69b879',
-        yellow: '#d9a043',
-        blue: '#60a5fa',
-        magenta: '#b894f6',
-        cyan: '#56c2c6',
-        white: '#d4d4d8',
-      },
+      theme: this.theme.isDark() ? XtermPaneComponent.DARK_THEME : XtermPaneComponent.LIGHT_THEME,
       // The pager lowers this to TERMINAL_SCROLLBACK_BUDGET once the worker can page.
       scrollback: LEGACY_SCROLLBACK,
     });

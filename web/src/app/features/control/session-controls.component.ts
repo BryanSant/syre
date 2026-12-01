@@ -108,7 +108,7 @@ export function sessionActions(
       @if (hold(); as h) {
         <button
           type="button"
-          class="sy-btn sy-btn-sm text-[#e6b763]"
+          class="sy-btn sy-btn-sm text-[var(--sy-amber)]"
           data-testid="session-release-hold"
           [disabled]="control.isBusy(h.id)"
           (click)="control.releaseHold(h)"

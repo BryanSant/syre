@@ -141,7 +141,7 @@ import { displayId } from '../../core/models/ticket-label';
           <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" role="status" data-testid="review-message">{{ message() }}</p>
         }
         @if (error()) {
-          <p class="m-0 fs-12 text-[#f3a5a5]" role="alert">{{ error() }}</p>
+          <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">{{ error() }}</p>
         }
 
         <div class="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--sy-hairline)]">

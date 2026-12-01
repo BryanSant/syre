@@ -57,7 +57,7 @@ let nextId = 0;
       }
     </datalist>
     @if (problem()) {
-      <p class="m-0 fs-11.5 text-[#f09595]" role="alert" data-testid="workspace-folder-error">
+      <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert" data-testid="workspace-folder-error">
         {{ problem() }}
       </p>
     } @else {
@@ -71,7 +71,7 @@ let nextId = 0;
       }
       @if (warning(); as w) {
         <div
-          class="flex flex-wrap items-center gap-2 fs-11.5 text-[#e6b763]"
+          class="flex flex-wrap items-center gap-2 fs-11.5 text-[var(--sy-amber)]"
           data-testid="workspace-folder-warning"
         >
           <span>{{ w }}</span>

@@ -33,7 +33,7 @@ let nextId = 0;
       </button>
 
       <div class="p-2 pb-1">
-        <div class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-black/25 px-2.5 h-8">
+        <div class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] px-2.5 h-8">
           <app-icon name="search" [size]="13" class="text-[var(--sy-text-muted)]" />
           <input
             type="text"
@@ -46,7 +46,7 @@ let nextId = 0;
             [attr.aria-expanded]="true"
             [attr.aria-activedescendant]="activeId()"
             placeholder="Search models..."
-            class="flex-1 min-w-0 bg-transparent fs-12.5 text-[var(--sy-text)] placeholder-[#80828a] outline-none"
+            class="flex-1 min-w-0 bg-transparent fs-12.5 text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] outline-none"
             [value]="query()"
             (input)="onQuery($event)"
             (keydown)="onSearchKey($event)"
@@ -84,12 +84,12 @@ let nextId = 0;
       @if (efforts().length > 0) {
         <div class="flex items-center gap-2 px-3 py-2.5 border-t border-[var(--sy-hairline)]" data-testid="effort-row">
           <span class="fs-11.5 text-[var(--sy-text-muted)] shrink-0" [id]="effortLabelId">Effort</span>
-          <div role="radiogroup" [attr.aria-labelledby]="effortLabelId" class="flex flex-1 flex-wrap gap-0.5 rounded-[var(--sy-radius-md)] bg-black/25 p-0.5" (keydown)="onEffortKey($event)">
+          <div role="radiogroup" [attr.aria-labelledby]="effortLabelId" class="flex flex-1 flex-wrap gap-0.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] p-0.5" (keydown)="onEffortKey($event)">
             @for (e of efforts(); track e.id) {
               <button
                 type="button"
                 role="radio"
-                class="sy-hit flex-1 min-w-[max(40px,var(--sy-hit))] rounded-[6px] px-1.5 py-1 fs-11.5 transition-colors cursor-pointer outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+                class="sy-hit flex-1 min-w-[max(40px,var(--sy-hit))] rounded-[6px] px-1.5 py-1 fs-11.5 transition-colors cursor-pointer outline-none focus-visible:bg-[var(--sy-focus-bg)]"
                 [class.bg-[var(--sy-raised-strong)]]="e.id === effort()"
                 [class.text-[var(--sy-text)]]="e.id === effort()"
                 [class.font-semibold]="e.id === effort()"

@@ -227,7 +227,7 @@ export interface MachinesDialogState {
         }
       }
       @if (error()) {
-        <p role="alert" class="m-0 fs-12 text-[#f09595]" data-testid="machines-error">
+        <p role="alert" class="m-0 fs-12 text-[var(--sy-red)]" data-testid="machines-error">
           {{ error() }}
         </p>
       }

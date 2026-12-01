@@ -92,7 +92,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
               </button>
             </div>
             @if (store.error()) {
-              <p role="alert" class="mb-3 rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[#f09595]">
+              <p role="alert" class="mb-3 rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[var(--sy-red)]">
                 {{ store.error() }}
               </p>
             }
@@ -140,7 +140,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                         }
                         @if (d.expired) {
                           <span
-                            class="shrink-0 rounded-full bg-[#e05d5d]/15 px-2 py-0.5 fs-10.5 text-[#f09595]"
+                            class="shrink-0 rounded-full bg-[#e05d5d]/15 px-2 py-0.5 fs-10.5 text-[var(--sy-red)]"
                             >Expired</span
                           >
                         }
@@ -163,7 +163,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                         role="group"
                         aria-label="Confirm revoke"
                       >
-                        <span class="text-[#f09595]">{{
+                        <span class="text-[var(--sy-red)]">{{
                           d.current
                             ? 'Sign this browser out now?'
                             : 'Revoke ' + d.name + '? It is signed out at once.'
@@ -195,7 +195,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                       </button>
                       <button
                         type="button"
-                        class="sy-btn sy-btn-sm text-[#f09595]"
+                        class="sy-btn sy-btn-sm text-[var(--sy-red)]"
                         [attr.aria-label]="'Revoke ' + d.name"
                         data-testid="revoke"
                         (click)="confirmId.set(d.id)"
@@ -225,14 +225,14 @@ export type DevicesView = 'list' | 'add' | 'mcp';
               data-testid="add-device-panel"
             >
               @if (pairError()) {
-                <p role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[#f09595]">
+                <p role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[var(--sy-red)]">
                   {{ pairError() }}
                 </p>
               }
               @if (paired(); as p) {
                 <div
                   role="status"
-                  class="flex items-center gap-2 max-w-full whitespace-nowrap rounded-lg bg-[#69b879]/10 px-4 py-3 text-[#8fd49d]"
+                  class="flex items-center gap-2 max-w-full whitespace-nowrap rounded-lg bg-[#69b879]/10 px-4 py-3 text-[var(--sy-green)]"
                   data-testid="paired-notice"
                 >
                   <app-icon name="check-circle" [size]="15" />
@@ -267,7 +267,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                 </div>
                 <div class="flex items-center gap-2 max-w-full">
                   <code
-                    class="truncate rounded-md bg-black/30 px-2.5 py-1.5 font-mono-ide fs-11.5"
+                    class="truncate rounded-md bg-[var(--sy-surface-well)] px-2.5 py-1.5 font-mono-ide fs-11.5"
                     data-testid="pair-link"
                     >{{ c.url }}</code
                   >
@@ -319,7 +319,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                   </button>
                 </form>
                 @if (mcpError()) {
-                  <p role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[#f09595]">
+                  <p role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[var(--sy-red)]">
                     {{ mcpError() }}
                   </p>
                 }
@@ -342,7 +342,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                     </button>
                   </div>
                   <pre
-                    class="m-0 whitespace-pre-wrap break-all rounded-md bg-black/30 p-2.5 font-mono-ide fs-11.5"
+                    class="m-0 whitespace-pre-wrap break-all rounded-md bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11.5"
                     data-testid="mcp-claude-command"
                     >{{ claudeCommand() }}</pre>
                 </div>
@@ -361,7 +361,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                     </button>
                   </div>
                   <pre
-                    class="m-0 whitespace-pre-wrap break-all rounded-md bg-black/30 p-2.5 font-mono-ide fs-11.5"
+                    class="m-0 whitespace-pre-wrap break-all rounded-md bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11.5"
                     >{{ jsonSnippet() }}</pre>
                 </div>
                 <button type="button" class="sy-btn" (click)="mcp.set(null); view.set('list')">

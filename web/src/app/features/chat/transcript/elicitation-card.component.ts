@@ -50,7 +50,7 @@ export interface ElicitationAnswer {
         <div class="flex items-start gap-2.5">
           <span class="mt-0.5 text-[var(--sy-amber)] shrink-0"><app-icon [name]="icon()" [size]="15" /></span>
           <div class="flex-1 min-w-0">
-            <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">{{ kicker() }}</div>
+            <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">{{ kicker() }}</div>
             <h2 [id]="titleId" class="fs-13 font-semibold text-[var(--sy-text)] leading-snug">{{ headline() }}</h2>
             @if (el.detail) {
               <div class="mt-1 fs-12 text-[var(--sy-text-secondary)]">
@@ -95,7 +95,7 @@ export interface ElicitationAnswer {
               [id]="textId"
               type="text"
               data-testid="elicitation-text"
-              class="flex-1 min-w-0 h-8 rounded-[var(--sy-radius-md)] bg-black/30 px-3 fs-12.5 text-[var(--sy-text)] placeholder-[#8a8c94] outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+              class="flex-1 min-w-0 h-8 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] px-3 fs-12.5 text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
               placeholder="Type an answer…"
               [value]="text()"
               (input)="text.set($any($event.target).value)"

@@ -83,7 +83,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
               }
             </div>
           } @else if (error()) {
-            <p class="m-0 fs-12 text-[#f3a5a5]" role="alert">{{ error() }}</p>
+            <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">{{ error() }}</p>
           }
         </sy-popover>
       </div>

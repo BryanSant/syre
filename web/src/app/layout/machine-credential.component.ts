@@ -31,9 +31,9 @@ export function ago(iso: string | undefined, now = Date.now()): string {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11 space-y-2" aria-labelledby="machine-credential-heading" data-testid="machine-credential">
+    <section class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11 space-y-2" aria-labelledby="machine-credential-heading" data-testid="machine-credential">
       <div class="flex items-center justify-between gap-2">
-        <h4 id="machine-credential-heading" class="text-[#86888f]">Credential</h4>
+        <h4 id="machine-credential-heading" class="text-[var(--sy-text-muted)]">Credential</h4>
         @if (info(); as i) {
           @if (i.active.length > 0 && !confirming()) {
             <button type="button" class="sy-btn sy-btn-sm sy-btn-danger" (click)="confirming.set(true)" data-testid="revoke-credential">
@@ -45,20 +45,20 @@ export function ago(iso: string | undefined, now = Date.now()): string {
       @if (info(); as i) {
         @if (i.active.length > 0) {
           @for (c of i.active; track c.id) {
-            <div class="text-[#c8cad0]">
+            <div class="text-[var(--sy-text)]">
               <span class="font-mono-ide">{{ c.sid | displayId }}</span>
-              <span class="text-[#86888f]"> · {{ sourceLabel(c.source) }} · issued {{ ago(c.created_at) }} · last used {{ ago(c.last_used_at) }}</span>
+              <span class="text-[var(--sy-text-muted)]"> · {{ sourceLabel(c.source) }} · issued {{ ago(c.created_at) }} · last used {{ ago(c.last_used_at) }}</span>
             </div>
           }
         } @else {
-          <div class="text-[#c8cad0]" data-testid="credential-none">
+          <div class="text-[var(--sy-text)]" data-testid="credential-none">
             No active credential. Join it again with a code from Add machine → Manual.
           </div>
         }
       } @else if (error()) {
-        <div class="text-[#f09595]">{{ error() }}</div>
+        <div class="text-[var(--sy-red)]">{{ error() }}</div>
       } @else {
-        <div class="text-[#86888f]">Loading...</div>
+        <div class="text-[var(--sy-text-muted)]">Loading...</div>
       }
       @if (confirming()) {
         <div class="rounded-md bg-[#e05d5d]/10 p-2.5 space-y-2" role="alertdialog" aria-label="Confirm revoking the credential">

@@ -90,26 +90,26 @@ export function fileTarget(href: string): { path: string; line?: number } | null
     .md-file {
       display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: bottom;
       border: 0; border-radius: 6px; padding: 0 6px; margin: 0 1px;
-      background: #23252c; color: #c9cbd2; font-size: 0.9em; line-height: 1.6;
+      background: var(--sy-raised); color: var(--sy-text); font-size: 0.9em; line-height: 1.6;
     }
     button.md-file { cursor: pointer; }
-    button.md-file:hover { background: #2c2f37; color: #ececed; }
-    button.md-file:focus-visible { outline: none; box-shadow: var(--sy-focus-ring); }
+    button.md-file:hover { background: var(--sy-raised-strong); color: var(--sy-text); }
+    button.md-file:focus-visible { outline: none; background-color: var(--sy-focus-bg); }
   `,
   template: `
     <ng-template #inline let-nodes>
       @for (n of nodes; track $index) {
         @switch (n.kind) {
-          @case ('code') { <code class="font-mono-ide rounded bg-[#23252c] px-1.5 py-0.5 text-[#d4d4d8] text-[0.9em]">{{ n.text }}</code> }
-          @case ('strong') { <strong class="font-semibold text-[#f4f4f5]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></strong> }
+          @case ('code') { <code class="font-mono-ide rounded bg-[var(--sy-raised)] px-1.5 py-0.5 text-[var(--sy-text)] text-[0.9em]">{{ n.text }}</code> }
+          @case ('strong') { <strong class="font-semibold text-[var(--sy-text)]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></strong> }
           @case ('em') { <em class="italic"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></em> }
-          @case ('del') { <del class="text-[#9a9ca4]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></del> }
-          @case ('link') { <a [href]="n.href" target="_blank" rel="noopener noreferrer" class="text-[#7aa8e8] underline hover:text-[#9ec2f5]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></a> }
+          @case ('del') { <del class="text-[var(--sy-text-secondary)]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></del> }
+          @case ('link') { <a [href]="n.href" target="_blank" rel="noopener noreferrer" class="text-[var(--sy-blue)] underline hover:opacity-80"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></a> }
           @case ('file') {
             @if (canOpen()) {
-              <button type="button" class="md-file font-mono-ide" data-testid="md-file" [attr.aria-label]="'Open ' + n.path" (click)="openFile(n.path, n.line)"><app-icon name="file" [size]="11" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[#8a8c94]">:{{ n.line }}</span>}</button>
+              <button type="button" class="md-file font-mono-ide" data-testid="md-file" [attr.aria-label]="'Open ' + n.path" (click)="openFile(n.path, n.line)"><app-icon name="file" [size]="11" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[var(--sy-text-muted)]">:{{ n.line }}</span>}</button>
             } @else {
-              <span class="md-file font-mono-ide" data-testid="md-file"><app-icon name="file" [size]="11" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[#8a8c94]">:{{ n.line }}</span>}</span>
+              <span class="md-file font-mono-ide" data-testid="md-file"><app-icon name="file" [size]="11" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[var(--sy-text-muted)]">:{{ n.line }}</span>}</span>
             }
           }
           @case ('br') { <br /> }
@@ -126,8 +126,8 @@ export function fileTarget(href: string): { path: string; line?: number } | null
               @switch (block.level) {
                 @case (1) { <h1 class="fs-16 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h1> }
                 @case (2) { <h2 class="fs-14.5 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h2> }
-                @case (3) { <h3 class="fs-13.5 font-semibold text-[#ececed] pt-0.5"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h3> }
-                @default { <h4 class="font-semibold text-[#ececed]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h4> }
+                @case (3) { <h3 class="fs-13.5 font-semibold text-[var(--sy-text)] pt-0.5"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h3> }
+                @default { <h4 class="font-semibold text-[var(--sy-text)]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h4> }
               }
             }
             @case ('hr') {
@@ -135,19 +135,19 @@ export function fileTarget(href: string): { path: string; line?: number } | null
             }
             @case ('code') {
               <div class="rounded-lg border border-[#282a32] bg-[#101114] overflow-hidden">
-                <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#22242b] bg-[#15161a] fs-10.5 text-[#8a8c94]">
+                <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#22242b] bg-[#15161a] fs-10.5 text-[var(--sy-text-muted)]">
                   <span class="font-mono-ide">{{ block.lang || 'code' }}</span>
                   <button
                     type="button"
                     (click)="copyCode(block.id, block.raw)"
                     [attr.aria-label]="'Copy ' + (block.lang || 'code') + ' block'"
-                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#24262e] text-[#9a9ca4] hover:text-[#ececed] transition cursor-pointer"
+                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#24262e] text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] transition cursor-pointer"
                   >
                     <app-icon name="copy" [size]="11" />
                     <span>{{ copiedBlockId() === block.id ? 'Copied' : 'Copy' }}</span>
                   </button>
                 </div>
-                <pre class="overflow-x-auto p-3 font-mono-ide fs-11.5 text-[#d4d4d8] leading-relaxed"><code>{{ block.raw }}</code></pre>
+                <pre class="overflow-x-auto p-3 font-mono-ide fs-11.5 text-[var(--sy-text)] leading-relaxed"><code>{{ block.raw }}</code></pre>
               </div>
             }
             @case ('quote') {
@@ -218,7 +218,7 @@ export function fileTarget(href: string): { path: string; line?: number } | null
       }
     </ng-template>
 
-    <div class="fs-13 text-[#e4e4e7] leading-relaxed break-words">
+    <div class="fs-13 text-[var(--sy-text)] leading-relaxed break-words">
       <ng-container *ngTemplateOutlet="blockList; context: { $implicit: blocks() }" />
     </div>
   `,

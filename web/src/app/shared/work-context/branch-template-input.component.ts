@@ -26,7 +26,7 @@ import { BRANCH_VARS, branchTemplateError, renderBranch } from './branch-templat
         (keydown.enter)="commit()"
       />
       @if (error(); as e) {
-        <p class="m-0 fs-11 text-[#f09595]" role="alert" [attr.data-testid]="testId() + '-error'">{{ e }}</p>
+        <p class="m-0 fs-11 text-[var(--sy-red)]" role="alert" [attr.data-testid]="testId() + '-error'">{{ e }}</p>
       } @else if (preview(); as p) {
         <p class="m-0 fs-11 text-[var(--sy-text-muted)]" [attr.data-testid]="testId() + '-preview'">
           e.g. <code class="font-mono-ide text-[var(--sy-text-secondary)]">{{ p }}</code>

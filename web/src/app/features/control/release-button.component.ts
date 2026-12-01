@@ -49,7 +49,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
               A turn is still in progress. Releasing now will stop it and close Syre's engine so another tool can open this session.
             </p>
             @if (error()) {
-              <p class="m-0 fs-11.5 text-[#f3a5a5]" role="alert">{{ error() }}</p>
+              <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">{{ error() }}</p>
             }
             <div class="flex justify-end gap-1.5 pt-0.5">
               <button type="button" class="sy-btn sy-btn-sm" (click)="closePopover()">Cancel</button>
@@ -64,7 +64,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
               </button>
             </div>
           } @else if (error()) {
-            <p class="m-0 fs-12 text-[#f3a5a5]" role="alert">{{ error() }}</p>
+            <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">{{ error() }}</p>
             <div class="flex justify-end">
               <button type="button" class="sy-btn sy-btn-sm" (click)="closePopover()">Close</button>
             </div>

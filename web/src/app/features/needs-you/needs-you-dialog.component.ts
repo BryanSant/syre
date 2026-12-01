@@ -75,7 +75,7 @@ import { displayId } from '../../core/models/ticket-label';
         </header>
 
         @if (questions.error() || control.error()) {
-          <div role="alert" class="px-4 py-2 fs-12 text-[#f3a5a5] bg-[var(--sy-red-soft)] shrink-0" data-testid="questions-error">{{ questions.error() || control.error() }}</div>
+          <div role="alert" class="px-4 py-2 fs-12 text-[var(--sy-red)] bg-[var(--sy-red-soft)] shrink-0" data-testid="questions-error">{{ questions.error() || control.error() }}</div>
         }
 
         <div class="flex flex-1 min-h-0" (touchstart)="onTouchStart($event)" (touchend)="onTouchEnd($event)">
@@ -128,7 +128,7 @@ import { displayId } from '../../core/models/ticket-label';
                           }
                         </header>
                         <div class="space-y-1">
-                          <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">
+                          <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">
                             <app-icon name="hand" [size]="12" />
                             Action requested
                             <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">{{ e.sid | displayId }}</span>
@@ -146,14 +146,14 @@ import { displayId } from '../../core/models/ticket-label';
                             <button type="button" class="sy-btn sy-btn-soft h-10" [attr.data-testid]="'request-decline-' + e.sid" [disabled]="control.isBusy(r.id)" (click)="resolve(e, 'declined')">Decline</button>
                           </div>
                         } @else {
-                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status" data-testid="request-resolved">{{ resolved()[e.key] === 'declined' ? 'Declined' : 'Done' }}: the agent was told.</p>
+                          <p class="m-0 fs-12.5 text-[var(--sy-green)]" role="status" data-testid="request-resolved">{{ resolved()[e.key] === 'declined' ? 'Declined' : 'Done' }}: the agent was told.</p>
                         }
                       </article>
                     }
                     @case ('policy') {
                       @let p = e.policy!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-policy" [attr.data-policy]="e.sid">
-                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The executor wants to change policy · {{ e.sid | displayId }}</div>
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">The executor wants to change policy · {{ e.sid | displayId }}</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ p.summary || e.title }}</h3>
                         @if (p.reason) {
                           <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="policy-reason">{{ p.reason }}</p>
@@ -168,14 +168,14 @@ import { displayId } from '../../core/models/ticket-label';
                             <button type="button" class="sy-btn sy-btn-soft h-10" data-testid="policy-deny" [disabled]="control.isBusy(p.id)" (click)="decidePolicy(e, 'deny')">Deny</button>
                           </div>
                         } @else {
-                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status" data-testid="policy-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the change {{ decided()[e.key] === 'deny' ? 'was not applied' : 'is in effect' }}.</p>
+                          <p class="m-0 fs-12.5 text-[var(--sy-green)]" role="status" data-testid="policy-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the change {{ decided()[e.key] === 'deny' ? 'was not applied' : 'is in effect' }}.</p>
                         }
                       </article>
                     }
                     @case ('override') {
                       @let o = e.override!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-override" [attr.data-override]="e.sid">
-                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The executor asks for an override · {{ e.sid | displayId }}</div>
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">The executor asks for an override · {{ e.sid | displayId }}</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
                         <dl class="sy-ny-facts m-0 fs-12.5">
                           <dt>Scope</dt>
@@ -206,7 +206,7 @@ import { displayId } from '../../core/models/ticket-label';
                           </div>
                           <p class="m-0 fs-12 text-[var(--sy-text-muted)]">Syre enforces an approved override until it expires, counts whether it was used, and tells the executor your decision either way.</p>
                         } @else {
-                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status" data-testid="override-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the executor was told.</p>
+                          <p class="m-0 fs-12.5 text-[var(--sy-green)]" role="status" data-testid="override-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the executor was told.</p>
                         }
                       </article>
                     }
@@ -225,14 +225,14 @@ import { displayId } from '../../core/models/ticket-label';
                           <p class="m-0 fs-13 text-[var(--sy-text-secondary)]">“{{ veto(e).note }}”</p>
                         }
                         <ol class="m-0 p-0 list-none space-y-1 fs-12.5" data-testid="veto-steps">
-                          <li><span class="text-[#8fcb9b]" aria-hidden="true">✓</span> Sent and enforced: its processes were stopped and it is on hold</li>
+                          <li><span class="text-[var(--sy-green)]" aria-hidden="true">✓</span> Sent and enforced: its processes were stopped and it is on hold</li>
                           @if (v.delivered_at) {
-                            <li><span class="text-[#8fcb9b]" aria-hidden="true">✓</span> Told to {{ v.delivered_to || 'the agent' }} at {{ clock(v.delivered_at) }}</li>
+                            <li><span class="text-[var(--sy-green)]" aria-hidden="true">✓</span> Told to {{ v.delivered_to || 'the agent' }} at {{ clock(v.delivered_at) }}</li>
                           } @else {
                             <li><span class="text-[var(--sy-text-muted)]" aria-hidden="true">○</span> Waiting to tell the executor (or the vetoed chat) on its next turn</li>
                           }
                           @if (!e.pending) {
-                            <li data-testid="veto-resolved"><span class="text-[#8fcb9b]" aria-hidden="true">✓</span> {{ dismissedHere()[e.key] ? 'Dismissed by you' : 'Acknowledged by the agent on its next turn' }}</li>
+                            <li data-testid="veto-resolved"><span class="text-[var(--sy-green)]" aria-hidden="true">✓</span> {{ dismissedHere()[e.key] ? 'Dismissed by you' : 'Acknowledged by the agent on its next turn' }}</li>
                           } @else if (late) {
                             <li><span class="text-[#f3a3a3]" aria-hidden="true">!</span> Not acknowledged by {{ clock(v.ack_deadline) }}: the agent has not finished a turn with the veto yet. Check the session, or dismiss this once you are sure it got the message.</li>
                           } @else {
@@ -254,7 +254,7 @@ import { displayId } from '../../core/models/ticket-label';
                     @case ('shells') {
                       @let r = e.shells!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-shells" [attr.data-shells]="e.sid">
-                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">Shells left running</div>
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">Shells left running</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
                         <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]">{{ e.meta }}</p>
                         @if (r.shell_list?.length) {
@@ -277,7 +277,7 @@ import { displayId } from '../../core/models/ticket-label';
                           </div>
                           <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">Change what Syre does about shells left running in Settings → Shells left running.</p>
                         } @else {
-                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status">Done.</p>
+                          <p class="m-0 fs-12.5 text-[var(--sy-green)]" role="status">Done.</p>
                         }
                       </article>
                     }
@@ -349,7 +349,7 @@ import { displayId } from '../../core/models/ticket-label';
     }
     .sy-ny-dot:focus-visible {
       outline: none;
-      box-shadow: var(--sy-focus-ring);
+      background-color: var(--sy-focus-bg);
     }
     .sy-ny-slide {
       animation: sy-ny-in 220ms var(--sy-ease-out) both;

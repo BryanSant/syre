@@ -63,7 +63,7 @@ function capitalize(s: string): string {
           } @else if (percent() !== null) {
             <sy-usage-ring [percent]="percent()!" [tone]="health()" [size]="13" />
             @if (health() === 'exhausted') {
-              <span class="text-[#f3a5a5] font-medium">Out</span>
+              <span class="text-[var(--sy-red)] font-medium">Out</span>
             } @else if (health() === 'warning') {
               <span class="font-mono-ide fs-11">{{ percent() }}%</span>
             }

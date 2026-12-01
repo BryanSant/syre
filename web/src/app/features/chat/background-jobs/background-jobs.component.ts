@@ -195,7 +195,8 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
       background: var(--sy-raised);
     }
     .sy-job-head:focus-visible {
-      outline: 1px solid var(--sy-focus-color);
+      outline: none;
+      background-color: var(--sy-focus-bg);
       outline-offset: -1px;
     }
     .sy-job-ind {
@@ -353,7 +354,8 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
       background: var(--sy-surface-0);
     }
     .sy-job-out:focus-visible {
-      outline: 1px solid var(--sy-focus-color);
+      outline: none;
+      background-color: var(--sy-focus-bg);
     }
     .sy-job-out pre,
     .sy-job-prompt pre {

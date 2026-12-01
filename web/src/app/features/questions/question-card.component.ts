@@ -58,7 +58,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       }
 
       <div class="space-y-1">
-        <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">
+        <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">
           <app-icon [name]="q.kind === 'permission' ? 'hand' : 'question'" [size]="12" />
           {{ q.kind === 'permission' ? 'Permission needed' : q.source === 'prose' ? 'Replied with a question' : 'Question' }}
           <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">{{ q.sid | displayId }}</span>
@@ -76,7 +76,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       </div>
 
       @if (q.context || q.why_now) {
-        <section class="rounded-[var(--sy-radius-md)] bg-black/20 px-3 py-2.5 space-y-2 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="question-context">
+        <section class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] px-3 py-2.5 space-y-2 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="question-context">
           <div class="fs-10 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Context · Why now</div>
           @if (q.context) {
             <app-markdown-view [content]="q.context" />
@@ -149,7 +149,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
                 }
                 <span class="fs-13 font-medium text-[var(--sy-text)]">{{ o.label }}</span>
                 @if (o.recommended) {
-                  <span class="rounded-full bg-[var(--sy-green-soft)] px-1.5 py-px fs-10 font-semibold text-[#8fcb9b]">Recommended</span>
+                  <span class="rounded-full bg-[var(--sy-green-soft)] px-1.5 py-px fs-10 font-semibold text-[var(--sy-green)]">Recommended</span>
                 }
               </span>
               @if (o.consequence) {

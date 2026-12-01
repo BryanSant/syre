@@ -77,7 +77,7 @@ interface ActiveDeviceFlow {
   template: `
     <section
       id="settings-forges"
-      class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 fs-12"
+      class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-3 fs-12"
       data-testid="settings-forges"
       aria-labelledby="sy-forges-title"
     >
@@ -99,14 +99,14 @@ interface ActiveDeviceFlow {
       @if (loading()) {
         <p class="m-0 text-[var(--sy-text-muted)]">Loading forges…</p>
       } @else if (forges().length === 0) {
-        <p class="m-0 rounded-[var(--sy-radius-md)] bg-black/20 px-3 py-2.5 fs-11.5 text-[var(--sy-text-muted)]" data-testid="forges-empty">
+        <p class="m-0 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] px-3 py-2.5 fs-11.5 text-[var(--sy-text-muted)]" data-testid="forges-empty">
           No forge hosts seen yet. Add a host below, or connect a repo with a git remote.
         </p>
       } @else {
         <ul class="m-0 p-0 list-none space-y-2" data-testid="forges-list">
           @for (f of forges(); track f.host) {
             <li
-              class="rounded-[var(--sy-radius-md)] bg-black/25 border border-[var(--sy-hairline)] p-3 space-y-2.5"
+              class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] border border-[var(--sy-hairline)] p-3 space-y-2.5"
               [attr.data-forge-host]="f.host"
             >
               <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -152,7 +152,7 @@ interface ActiveDeviceFlow {
                 @if (isStored(f.credential_source)) {
                   <button
                     type="button"
-                    class="sy-btn sy-btn-sm text-[#f09595]"
+                    class="sy-btn sy-btn-sm text-[var(--sy-red)]"
                     data-testid="forge-remove-btn"
                     syTooltip="Delete the stored token from the hub"
                     (click)="askRemove(f.host)"
@@ -227,7 +227,7 @@ interface ActiveDeviceFlow {
                   data-testid="forge-remove-confirm-panel"
                   role="alert"
                 >
-                  <span class="fs-11.5 text-[#f3a5a5]">
+                  <span class="fs-11.5 text-[var(--sy-red)]">
                     Remove the stored token for <span class="font-mono-ide">{{ f.host }}</span>?
                   </span>
                   <div class="flex items-center gap-1.5">
@@ -352,7 +352,7 @@ interface ActiveDeviceFlow {
         <p class="m-0 fs-11.5 text-[var(--sy-green)]" role="status" data-testid="forge-notice">{{ notice() }}</p>
       }
       @if (error()) {
-        <p class="m-0 fs-11.5 text-[#f3a5a5]" role="alert" data-testid="forge-error">{{ error() }}</p>
+        <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert" data-testid="forge-error">{{ error() }}</p>
       }
     </section>
   `,

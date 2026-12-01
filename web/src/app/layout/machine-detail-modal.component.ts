@@ -30,16 +30,16 @@ import { displayId } from '../core/models/ticket-label';
       <!-- Header -->
       <div data-dialog-header class="flex items-start justify-between gap-3">
         <div class="flex items-start gap-3 min-w-0">
-          <div class="h-9 w-9 rounded-lg bg-[#141518] flex items-center justify-center shrink-0">
+          <div class="h-9 w-9 rounded-lg bg-[var(--sy-surface-1)] flex items-center justify-center shrink-0">
             <app-icon
               [name]="worker().isolation === 'container' ? 'container' : worker().os === 'darwin' ? 'monitor' : 'server'"
               [size]="16"
-              class="text-[#b4b6be]"
+              class="text-[var(--sy-text-secondary)]"
             />
           </div>
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
-              <h3 class="fs-15 font-semibold text-[#ececed] truncate" id="machine-detail-title">{{ worker().name }}</h3>
+              <h3 class="fs-15 font-semibold text-[var(--sy-text)] truncate" id="machine-detail-title">{{ worker().name }}</h3>
               <span
                 class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 fs-10.5 font-medium"
                 [class.bg-[#69b879]/15]="worker().status === 'online'"
@@ -55,7 +55,7 @@ import { displayId } from '../core/models/ticket-label';
                 {{ worker().status }}
               </span>
             </div>
-            <div class="fs-11.5 text-[#8e9098] font-mono-ide mt-0.5 truncate">
+            <div class="fs-11.5 text-[var(--sy-text-muted)] font-mono-ide mt-0.5 truncate">
               {{ worker().os }}/{{ worker().arch }} · {{ worker().isolation }} · {{ worker().host_group }}
             </div>
             <div class="mt-1.5" data-testid="machine-labels">
@@ -69,7 +69,7 @@ import { displayId } from '../core/models/ticket-label';
               />
             </div>
             @if (labelError()) {
-              <div role="alert" class="fs-11 text-[#f09595] mt-1">{{ labelError() }}</div>
+              <div role="alert" class="fs-11 text-[var(--sy-red)] mt-1">{{ labelError() }}</div>
             }
           </div>
         </div>
@@ -86,8 +86,8 @@ import { displayId } from '../core/models/ticket-label';
 
       <!-- Core Identity & Runtime Grid -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 fs-11">
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5">
-          <div class="text-[#86888f] fs-10">Permission</div>
+        <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5">
+          <div class="text-[var(--sy-text-muted)] fs-10">Permission</div>
           <div
             class="font-mono-ide mt-0.5 font-medium"
             [class.text-[#d9a043]]="worker().permission_mode === 'full_access'"
@@ -96,23 +96,23 @@ import { displayId } from '../core/models/ticket-label';
             {{ worker().permission_mode }}
           </div>
         </div>
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5">
-          <div class="text-[#86888f] fs-10">Active / Slots</div>
-          <div class="font-mono-ide mt-0.5 text-[#e4e4e7]">
+        <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5">
+          <div class="text-[var(--sy-text-muted)] fs-10">Active / Slots</div>
+          <div class="font-mono-ide mt-0.5 text-[var(--sy-text)]">
             {{ activeSessionsCount() }} / {{ worker().max_concurrent }}
           </div>
         </div>
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5">
-          <div class="text-[#86888f] fs-10">Last Seen</div>
-          <div class="font-mono-ide mt-0.5 text-[#d4d4d8] truncate">{{ lastSeenLabel() }}</div>
+        <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5">
+          <div class="text-[var(--sy-text-muted)] fs-10">Last Seen</div>
+          <div class="font-mono-ide mt-0.5 text-[var(--sy-text)] truncate">{{ lastSeenLabel() }}</div>
         </div>
       </div>
 
       <!-- Worker ID row -->
-      <div class="flex items-center justify-between gap-2 rounded-lg bg-[#141518] px-3 py-2.5 fs-11">
+      <div class="flex items-center justify-between gap-2 rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11">
         <div class="min-w-0">
-          <span class="text-[#86888f] mr-2">Worker ID</span>
-          <span class="font-mono-ide text-[#c8cad0] break-all" [syTooltip]="worker().id">{{ (worker().sid | displayId) || worker().id }}</span>
+          <span class="text-[var(--sy-text-muted)] mr-2">Worker ID</span>
+          <span class="font-mono-ide text-[var(--sy-text)] break-all" [syTooltip]="worker().id">{{ (worker().sid | displayId) || worker().id }}</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           @if (worker().sid) {
@@ -120,7 +120,7 @@ import { displayId } from '../core/models/ticket-label';
               type="button"
               (click)="copyMachineLink()"
               data-testid="copy-machine-link"
-              class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 fs-10.5 text-[#c8cad0] transition cursor-pointer"
+              class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 fs-10.5 text-[var(--sy-text)] transition cursor-pointer"
             >
               <app-icon [name]="copiedLink() ? 'check' : 'link'" [size]="10" />
               <span>{{ copiedLink() ? 'Copied' : 'Copy link' }}</span>
@@ -129,7 +129,7 @@ import { displayId } from '../core/models/ticket-label';
           <button
             type="button"
             (click)="copyWorkerId()"
-            class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 fs-10.5 text-[#c8cad0] transition cursor-pointer"
+            class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 fs-10.5 text-[var(--sy-text)] transition cursor-pointer"
           >
             <app-icon name="copy" [size]="10" />
             <span>{{ copiedId() ? 'Copied' : 'Copy' }}</span>
@@ -138,12 +138,12 @@ import { displayId } from '../core/models/ticket-label';
       </div>
 
       <!-- Machine control: drain, suspend all, stop all; holds and requests here (PRD §5.8a) -->
-      <section class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11 space-y-2.5" aria-labelledby="machine-control-heading" data-testid="machine-control">
+      <section class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11 space-y-2.5" aria-labelledby="machine-control-heading" data-testid="machine-control">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <div class="flex items-center gap-2">
-            <h4 id="machine-control-heading" class="text-[#86888f]">Control</h4>
+            <h4 id="machine-control-heading" class="text-[var(--sy-text-muted)]">Control</h4>
             @if (worker().drained) {
-              <span class="rounded-full px-2 py-0.5 fs-10.5 font-medium bg-[var(--sy-amber-soft)] text-[#e6b763]" data-testid="machine-drained">
+              <span class="rounded-full px-2 py-0.5 fs-10.5 font-medium bg-[var(--sy-amber-soft)] text-[var(--sy-amber)]" data-testid="machine-drained">
                 Drained: no new work
               </span>
             }
@@ -204,12 +204,12 @@ import { displayId } from '../core/models/ticket-label';
         }
         @for (b of directiveRows(); track b.id) {
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[#c8cad0]">{{ b.text }}</span>
+            <span class="text-[var(--sy-text)]">{{ b.text }}</span>
             <button type="button" class="sy-btn sy-btn-sm" data-testid="directive-end" [disabled]="directiveBusy()" (click)="endDirective(b.id)">End</button>
           </div>
         }
         <form class="flex flex-wrap items-end gap-2" (submit)="$event.preventDefault(); createDirective()">
-          <label class="flex flex-col gap-0.5 text-[#86888f]">
+          <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
             <span>Policy</span>
             <select class="sy-field sy-field-sm" data-testid="directive-kind" [value]="directiveKind()" (change)="directiveKind.set($any($event.target).value)">
               <option value="machine.pause">Pause</option>
@@ -219,7 +219,7 @@ import { displayId } from '../core/models/ticket-label';
             </select>
           </label>
           @if (directiveKind() === 'machine.guardrails') {
-            <label class="flex flex-col gap-0.5 text-[#86888f]">
+            <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
               <span>Mode</span>
               <select class="sy-field sy-field-sm" data-testid="directive-guardrails" [value]="directiveGuardrails()" (change)="directiveGuardrails.set($any($event.target).value)">
                 <option value="adaptive_strict">Strict</option>
@@ -230,32 +230,32 @@ import { displayId } from '../core/models/ticket-label';
             </label>
           }
           @if (directiveKind() === 'machine.pause') {
-            <label class="flex items-center gap-1 text-[#c8cad0] pb-1">
+            <label class="flex items-center gap-1 text-[var(--sy-text)] pb-1">
               <input type="checkbox" data-testid="directive-suspend" [checked]="directiveSuspend()" (change)="directiveSuspend.set($any($event.target).checked)" />
               Suspend running
             </label>
           }
           @if (directiveKind() === 'machine.throttle') {
-            <label class="flex flex-col gap-0.5 text-[#86888f]">
+            <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
               <span>Max</span>
               <input type="number" min="0" class="sy-field sy-field-sm w-16" data-testid="directive-max" [value]="directiveMax()" (input)="directiveMax.set($any($event.target).value)" />
             </label>
           }
-          <label class="flex flex-col gap-0.5 text-[#86888f]">
+          <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
             <span>Until</span>
             <input type="datetime-local" class="sy-field sy-field-sm" data-testid="directive-until" [value]="directiveUntil()" (input)="directiveUntil.set($any($event.target).value)" />
           </label>
-          <label class="flex flex-col gap-0.5 text-[#86888f] min-w-[8rem] flex-1">
+          <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)] min-w-[8rem] flex-1">
             <span>Reason</span>
             <input type="text" class="sy-field sy-field-sm w-full" data-testid="directive-reason" [value]="directiveReason()" (input)="directiveReason.set($any($event.target).value)" />
           </label>
           <button type="submit" class="sy-btn sy-btn-sm" data-testid="directive-create" [disabled]="directiveBusy()">Set</button>
         </form>
         @if (directiveError()) {
-          <div role="alert" class="text-[#f09595]">{{ directiveError() }}</div>
+          <div role="alert" class="text-[var(--sy-red)]">{{ directiveError() }}</div>
         }
         <div class="flex flex-wrap items-center gap-2" data-testid="machine-role-row">
-          <label class="flex items-center gap-1.5 text-[#86888f]" for="machine-role-select">Role</label>
+          <label class="flex items-center gap-1.5 text-[var(--sy-text-muted)]" for="machine-role-select">Role</label>
           <select
             id="machine-role-select"
             class="sy-field sy-field-sm"
@@ -268,16 +268,16 @@ import { displayId } from '../core/models/ticket-label';
               <option [value]="r.id" [selected]="r.id === role()">{{ r.label }}</option>
             }
           </select>
-          <span class="text-[#86888f] min-w-0 flex-1" data-testid="machine-role-hint">{{ roleHint() }}</span>
+          <span class="text-[var(--sy-text-muted)] min-w-0 flex-1" data-testid="machine-role-hint">{{ roleHint() }}</span>
         </div>
         @if (roleError()) {
-          <div role="alert" class="text-[#f09595]" data-testid="machine-role-error">{{ roleError() }}</div>
+          <div role="alert" class="text-[var(--sy-red)]" data-testid="machine-role-error">{{ roleError() }}</div>
         }
         @if (worker().policy_refusing; as r) {
-          <div class="rounded-md bg-[var(--sy-amber-soft)] px-2.5 py-1.5 text-[#e6b763]" role="status" data-testid="machine-policy-refusing">Policy refuses new work: {{ r.message }}</div>
+          <div class="rounded-md bg-[var(--sy-amber-soft)] px-2.5 py-1.5 text-[var(--sy-amber)]" role="status" data-testid="machine-policy-refusing">Policy refuses new work: {{ r.message }}</div>
         }
         <details class="rounded-md bg-white/[0.02] px-2.5 py-2" data-testid="machine-policy-section">
-          <summary class="cursor-pointer text-[#c8cad0]">Policy: limits, quiet hours, allowed work</summary>
+          <summary class="cursor-pointer text-[var(--sy-text)]">Policy: limits, quiet hours, allowed work</summary>
           <div class="pt-2">
             <sy-machine-policy-editor [worker]="worker()" />
           </div>
@@ -288,15 +288,15 @@ import { displayId } from '../core/models/ticket-label';
 
       <!-- How the hub starts syred here, and the last attempt -->
       @if (worker().launch; as launch) {
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11 space-y-1.5" data-testid="worker-launch">
+        <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11 space-y-1.5" data-testid="worker-launch">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
-              <span class="text-[#86888f] mr-2">Started by the hub</span>
-              <span class="font-mono-ide text-[#c8cad0] break-all">{{ launchLabel() }}</span>
+              <span class="text-[var(--sy-text-muted)] mr-2">Started by the hub</span>
+              <span class="font-mono-ide text-[var(--sy-text)] break-all">{{ launchLabel() }}</span>
             </div>
             @if (worker().status !== 'online') {
               @if (worker().launch_state === 'starting') {
-                <span class="inline-flex items-center gap-1.5 fs-10.5 text-[#c8cad0] shrink-0" data-testid="worker-launch-starting">
+                <span class="inline-flex items-center gap-1.5 fs-10.5 text-[var(--sy-text)] shrink-0" data-testid="worker-launch-starting">
                   <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin"></span>
                   Starting syred...
                 </span>
@@ -315,13 +315,13 @@ import { displayId } from '../core/models/ticket-label';
             }
           </div>
           @if (windowsStart()) {
-            <div class="fs-11 text-[#86888f] break-words" data-testid="worker-windows-start">{{ windowsStart() }}</div>
+            <div class="fs-11 text-[var(--sy-text-muted)] break-words" data-testid="worker-windows-start">{{ windowsStart() }}</div>
           }
           @if (worker().status !== 'online' && worker().restart) {
-            <div class="fs-11 text-[#e6b763] break-words" data-testid="worker-restart-state">{{ restartText() }}</div>
+            <div class="fs-11 text-[var(--sy-amber)] break-words" data-testid="worker-restart-state">{{ restartText() }}</div>
           }
           @if (worker().status !== 'online' && worker().launch_state === 'failed' && worker().launch_error) {
-            <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-2.5 py-1.5 fs-11 text-[#f09595] break-words" data-testid="worker-launch-error">
+            <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-2.5 py-1.5 fs-11 text-[var(--sy-red)] break-words" data-testid="worker-launch-error">
               {{ worker().launch_error }}
             </div>
           }
@@ -330,12 +330,12 @@ import { displayId } from '../core/models/ticket-label';
 
       <!-- syred version row -->
       <div
-        class="flex items-center justify-between gap-2 rounded-lg bg-[#141518] px-3 py-2.5 fs-11"
+        class="flex items-center justify-between gap-2 rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11"
         data-testid="worker-version"
       >
         <div class="min-w-0">
-          <span class="text-[#86888f] mr-2">syred version</span>
-          <span class="font-mono-ide text-[#c8cad0] break-all">{{ versionLabel() }}</span>
+          <span class="text-[var(--sy-text-muted)] mr-2">syred version</span>
+          <span class="font-mono-ide text-[var(--sy-text)] break-all">{{ versionLabel() }}</span>
         </div>
         @if (versionMismatch()) {
           <span
@@ -351,12 +351,12 @@ import { displayId } from '../core/models/ticket-label';
       <!-- Clock against the hub's (SYR-Q73K8) -->
       @if (worker().clock_skew_ms != null) {
         <div
-          class="flex items-center justify-between gap-2 rounded-lg bg-[#141518] px-3 py-2.5 fs-11"
+          class="flex items-center justify-between gap-2 rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11"
           data-testid="worker-clock-skew"
         >
           <div class="min-w-0">
-            <span class="text-[#86888f] mr-2" syTooltip="This machine's clock against the hub's, measured from the messages syred sends">Clock</span>
-            <span class="font-mono-ide text-[#c8cad0]">{{ clockSkewLabel() }}</span>
+            <span class="text-[var(--sy-text-muted)] mr-2" syTooltip="This machine's clock against the hub's, measured from the messages syred sends">Clock</span>
+            <span class="font-mono-ide text-[var(--sy-text)]">{{ clockSkewLabel() }}</span>
           </div>
           @if (worker().clock_skew_warn) {
             <span
@@ -373,16 +373,16 @@ import { displayId } from '../core/models/ticket-label';
 
       <!-- Outbound spool: what syred keeps for the hub until it is applied -->
       @if (spoolLine(); as line) {
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11 space-y-1.5" data-testid="worker-spool">
+        <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11 space-y-1.5" data-testid="worker-spool">
           <div class="min-w-0">
-            <span class="text-[#86888f] mr-2" syTooltip="syred keeps transcripts, task events, statuses, usage and vitals on disk until the hub applied them, so nothing is lost while the hub sleeps">Spool</span>
-            <span class="font-mono-ide text-[#c8cad0] break-words">{{ line }}</span>
+            <span class="text-[var(--sy-text-muted)] mr-2" syTooltip="syred keeps transcripts, task events, statuses, usage and vitals on disk until the hub applied them, so nothing is lost while the hub sleeps">Spool</span>
+            <span class="font-mono-ide text-[var(--sy-text)] break-words">{{ line }}</span>
           </div>
           @if (worker().reconnecting_after_sleep) {
-            <div class="text-[#c8cad0]" data-testid="worker-reconnecting">The hub just woke from sleep: reconnecting…</div>
+            <div class="text-[var(--sy-text)]" data-testid="worker-reconnecting">The hub just woke from sleep: reconnecting…</div>
           }
           @if (worker().spool?.full) {
-            <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-2.5 py-1.5 fs-11 text-[#f09595] break-words" data-testid="worker-spool-full">
+            <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-2.5 py-1.5 fs-11 text-[var(--sy-red)] break-words" data-testid="worker-spool-full">
               Spool full ({{ worker().spool?.full_reason }}): vitals and activity are no longer kept ({{ worker().spool?.dropped ?? 0 }} dropped). Transcripts, task events, statuses and questions still are.
             </div>
           }
@@ -391,24 +391,24 @@ import { displayId } from '../core/models/ticket-label';
 
       <!-- Live Telemetry Metrics -->
       @if (worker().metrics; as m) {
-        <div class="rounded-lg bg-[#141518] p-3 space-y-2 fs-11.5">
-          <div class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Live Telemetry</div>
+        <div class="rounded-lg bg-[var(--sy-surface-1)] p-3 space-y-2 fs-11.5">
+          <div class="fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Live Telemetry</div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-ide fs-11">
             <div>
-              <span class="text-[#86888f] block fs-10">CPU</span>
-              <span class="text-[#ececed]">{{ m.cpu_percent.toFixed(0) }}%</span>
+              <span class="text-[var(--sy-text-muted)] block fs-10">CPU</span>
+              <span class="text-[var(--sy-text)]">{{ m.cpu_percent.toFixed(0) }}%</span>
             </div>
             <div>
-              <span class="text-[#86888f] block fs-10">Memory</span>
-              <span class="text-[#ececed]">{{ formatMB(m.mem_used_mb) }} / {{ formatMB(m.mem_total_mb) }}</span>
+              <span class="text-[var(--sy-text-muted)] block fs-10">Memory</span>
+              <span class="text-[var(--sy-text)]">{{ formatMB(m.mem_used_mb) }} / {{ formatMB(m.mem_total_mb) }}</span>
             </div>
             <div>
-              <span class="text-[#86888f] block fs-10">Load Avg</span>
-              <span class="text-[#ececed]">{{ m.load_avg.toFixed(2) }}</span>
+              <span class="text-[var(--sy-text-muted)] block fs-10">Load Avg</span>
+              <span class="text-[var(--sy-text)]">{{ m.load_avg.toFixed(2) }}</span>
             </div>
             <div>
-              <span class="text-[#86888f] block fs-10">Open Ports</span>
-              <span class="text-[#ececed]">{{ ports() === null ? '…' : ports()!.length }}</span>
+              <span class="text-[var(--sy-text-muted)] block fs-10">Open Ports</span>
+              <span class="text-[var(--sy-text)]">{{ ports() === null ? '…' : ports()!.length }}</span>
             </div>
           </div>
         </div>
@@ -418,24 +418,24 @@ import { displayId } from '../core/models/ticket-label';
       <sy-machine-resources [worker]="worker()" />
 
       @if (ports()?.length) {
-        <div class="rounded-lg bg-[#141518] p-3 space-y-1.5 fs-11.5" data-testid="machine-ports">
+        <div class="rounded-lg bg-[var(--sy-surface-1)] p-3 space-y-1.5 fs-11.5" data-testid="machine-ports">
           <div class="flex items-center justify-between gap-2">
-            <span class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Listening ports</span>
-            <span class="fs-10 text-[#86888f]" [syTooltip]="'Listed on the machine when Details opens, then every 5 minutes'">{{ portsNote() }}</span>
+            <span class="fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Listening ports</span>
+            <span class="fs-10 text-[var(--sy-text-muted)]" [syTooltip]="'Listed on the machine when Details opens, then every 5 minutes'">{{ portsNote() }}</span>
           </div>
           <ul class="m-0 p-0 list-none flex flex-wrap gap-1.5 font-mono-ide">
             @for (p of ports()!; track p.port + (p.address ?? '')) {
-              <li class="rounded bg-white/[0.05] px-1.5 py-0.5 text-[#d4d4d8]">{{ p.port }}@if (p.process) {<span class="text-[#86888f]"> {{ p.process }}</span>}</li>
+              <li class="rounded bg-[var(--sy-raised)] px-1.5 py-0.5 text-[var(--sy-text)]">{{ p.port }}@if (p.process) {<span class="text-[var(--sy-text-muted)]"> {{ p.process }}</span>}</li>
             }
           </ul>
         </div>
       }
 
       <!-- How syred reaches the hub; only an outbound machine has a credential -->
-      <div class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11" data-testid="worker-transport">
-        <span class="text-[#86888f] mr-2">Transport</span>
-        <span class="font-mono-ide text-[#c8cad0]">{{ transport() }}</span>
-        <div class="text-[#86888f] mt-1">{{ transportHint() }}</div>
+      <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11" data-testid="worker-transport">
+        <span class="text-[var(--sy-text-muted)] mr-2">Transport</span>
+        <span class="font-mono-ide text-[var(--sy-text)]">{{ transport() }}</span>
+        <div class="text-[var(--sy-text-muted)] mt-1">{{ transportHint() }}</div>
       </div>
       @if (transport() === 'outbound') {
         <app-machine-credential [worker]="worker()" />
@@ -443,50 +443,50 @@ import { displayId } from '../core/models/ticket-label';
 
       <!-- Cached Machine Facts -->
       @if (worker().facts; as f) {
-        <div class="rounded-lg bg-[#141518] p-3 space-y-2 fs-11.5">
+        <div class="rounded-lg bg-[var(--sy-surface-1)] p-3 space-y-2 fs-11.5">
           <div class="flex items-center justify-between">
-            <span class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Machine Facts</span>
-            <span class="font-mono-ide fs-10 text-[#86888f]">{{ f.virtualization || worker().isolation }}</span>
+            <span class="fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Machine Facts</span>
+            <span class="font-mono-ide fs-10 text-[var(--sy-text-muted)]">{{ f.virtualization || worker().isolation }}</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 fs-11">
             @if (f.os_name || f.os_version) {
               <div class="truncate">
-                <span class="text-[#86888f]">OS: </span>
-                <span class="text-[#d4d4d8]">{{ osText(worker()) }}</span>
+                <span class="text-[var(--sy-text-muted)]">OS: </span>
+                <span class="text-[var(--sy-text)]">{{ osText(worker()) }}</span>
               </div>
             }
             @if (f.cpu_model || f.cpu_cores) {
               <div class="truncate">
-                <span class="text-[#86888f]">CPU: </span>
-                <span class="text-[#d4d4d8]">{{ f.cpu_cores }}c {{ f.cpu_model }}</span>
+                <span class="text-[var(--sy-text-muted)]">CPU: </span>
+                <span class="text-[var(--sy-text)]">{{ f.cpu_cores }}c {{ f.cpu_model }}</span>
               </div>
             }
             @if (f.disk_total_gb) {
               <div>
-                <span class="text-[#86888f]">Disk: </span>
-                <span class="font-mono-ide text-[#d4d4d8]">{{ diskText(worker()) }}</span>
+                <span class="text-[var(--sy-text-muted)]">Disk: </span>
+                <span class="font-mono-ide text-[var(--sy-text)]">{{ diskText(worker()) }}</span>
               </div>
             }
             @if (f.ram_total_mb) {
               <div>
-                <span class="text-[#86888f]">RAM / Swap: </span>
-                <span class="font-mono-ide text-[#d4d4d8]">{{ formatMB(f.ram_total_mb) }} / {{ formatMB(f.swap_total_mb) }}</span>
+                <span class="text-[var(--sy-text-muted)]">RAM / Swap: </span>
+                <span class="font-mono-ide text-[var(--sy-text)]">{{ formatMB(f.ram_total_mb) }} / {{ formatMB(f.swap_total_mb) }}</span>
               </div>
             }
             @if (f.guardrail_mode) {
               <div class="truncate" data-testid="machine-guardrails" title="Agent work may use RAM down to the survival reserve; the newest session is shed if the machine drops below it.">
-                <span class="text-[#86888f]">Guardrails: </span>
-                <span class="text-[#d4d4d8]">{{ guardrailLabel(f.guardrail_mode) }}</span>
-                <span class="text-[#86888f]"> ({{ f.guardrail_mode_source }}, {{ f.guardrail_mechanism }}) · reserve </span>
-                <span class="font-mono-ide text-[#d4d4d8]">{{ formatMB(f.survival_reserve_mb || 0) }}</span>
+                <span class="text-[var(--sy-text-muted)]">Guardrails: </span>
+                <span class="text-[var(--sy-text)]">{{ guardrailLabel(f.guardrail_mode) }}</span>
+                <span class="text-[var(--sy-text-muted)]"> ({{ f.guardrail_mode_source }}, {{ f.guardrail_mechanism }}) · reserve </span>
+                <span class="font-mono-ide text-[var(--sy-text)]">{{ formatMB(f.survival_reserve_mb || 0) }}</span>
               </div>
             }
           </div>
           @if (toolEntries().length > 0) {
             <div class="flex flex-wrap gap-1 pt-1">
               @for (entry of toolEntries(); track entry.name) {
-                <span class="rounded bg-[#1e2027] px-1.5 py-0.5 fs-10 font-mono-ide text-[#a1a3ab]">
-                  {{ entry.name }}@if (entry.version) { <span class="text-[#86888f]"> {{ entry.version }}</span> }
+                <span class="rounded bg-[#1e2027] px-1.5 py-0.5 fs-10 font-mono-ide text-[var(--sy-text-secondary)]">
+                  {{ entry.name }}@if (entry.version) { <span class="text-[var(--sy-text-muted)]"> {{ entry.version }}</span> }
                 </span>
               }
             </div>
@@ -496,18 +496,18 @@ import { displayId } from '../core/models/ticket-label';
 
       <!-- Terminal Shell Default -->
       @if (availableShells().length > 0) {
-        <div class="rounded-lg bg-[#141518] px-3 py-2.5 fs-11.5 space-y-1.5" data-testid="machine-shell-section">
+        <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11.5 space-y-1.5" data-testid="machine-shell-section">
           <div class="flex items-center justify-between gap-3">
             <div>
-              <label for="machine-default-shell" class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94] block">
+              <label for="machine-default-shell" class="fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] block">
                 Default Terminal Shell
               </label>
-              <span class="fs-11 text-[#86888f]">Used when opening a new terminal on this machine.</span>
+              <span class="fs-11 text-[var(--sy-text-muted)]">Used when opening a new terminal on this machine.</span>
             </div>
             <select
               id="machine-default-shell"
               data-testid="machine-default-shell"
-              class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-2.5 py-1.5 fs-12 text-[var(--sy-text)] focus:outline-none focus-visible:shadow-[var(--sy-focus-ring)] disabled:opacity-50"
+              class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-2.5 py-1.5 fs-12 text-[var(--sy-text)] focus:outline-none focus-visible:bg-[var(--sy-focus-bg)] disabled:opacity-50"
               [disabled]="savingShell()"
               [value]="worker().default_shell || ''"
               (change)="onDefaultShellChange($any($event.target).value)"
@@ -519,12 +519,12 @@ import { displayId } from '../core/models/ticket-label';
             </select>
           </div>
           @if (hasGitBash()) {
-            <div class="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+            <div class="flex items-center justify-between gap-3 pt-2 border-t border-[var(--sy-border-subtle)]">
               <div>
-                <label for="machine-agents-use-git-bash" class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94] block">
+                <label for="machine-agents-use-git-bash" class="fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] block">
                   Agents use Git Bash
                 </label>
-                <span class="fs-11 text-[#86888f]">Point supported Windows agent CLIs (Claude, Grok) at Git Bash instead of PowerShell.</span>
+                <span class="fs-11 text-[var(--sy-text-muted)]">Point supported Windows agent CLIs (Claude, Grok) at Git Bash instead of PowerShell.</span>
               </div>
               <input
                 id="machine-agents-use-git-bash"
@@ -545,10 +545,10 @@ import { displayId } from '../core/models/ticket-label';
 
       <!-- Installed Agents -->
       <div class="space-y-1.5">
-        <div class="fs-10.5 font-semibold uppercase tracking-wider text-[#8a8c94]">Installed Agents</div>
+        <div class="fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Installed Agents</div>
         <div class="flex flex-wrap gap-1.5">
           @for (a of worker().agents; track a) {
-            <span class="inline-flex items-center gap-1.5 rounded-md bg-[#141518] px-2 py-1 fs-11 font-mono-ide text-[#d4d4d8]">
+            <span class="inline-flex items-center gap-1.5 rounded-md bg-[var(--sy-surface-1)] px-2 py-1 fs-11 font-mono-ide text-[var(--sy-text)]">
               <app-icon [name]="a" [size]="11" />
               <span>{{ a }}</span>
             </span>
@@ -591,7 +591,7 @@ import { displayId } from '../core/models/ticket-label';
         </div>
       } @else {
         <!-- Footer Actions -->
-        <div class="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+        <div class="flex items-center justify-between gap-2 pt-2 border-t border-[var(--sy-border-subtle)]">
           <button
             type="button"
             (click)="confirmRemove.set(true)"

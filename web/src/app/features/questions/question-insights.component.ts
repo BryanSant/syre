@@ -14,8 +14,8 @@ import { formatDuration } from '../../core/state/questions-logic';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 fs-12" data-testid="question-insights" aria-labelledby="sy-q-insights">
-      <div id="sy-q-insights" class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Questions · last 7 days</div>
+    <section class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-3 fs-12" data-testid="question-insights" aria-labelledby="sy-q-insights">
+      <div id="sy-q-insights" class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Questions · last 7 days</div>
       @if (metrics(); as m) {
         <dl class="grid grid-cols-3 gap-2" data-testid="question-metrics">
           <div><dt class="fs-10.5 text-[var(--sy-text-muted)]">Asked</dt><dd class="fs-15 font-semibold text-[var(--sy-text)]" data-metric="asked">{{ m.asked }}</dd></div>
@@ -51,7 +51,7 @@ import { formatDuration } from '../../core/state/questions-logic';
       }
 
       <fieldset class="space-y-1.5 pt-1">
-        <legend class="fs-11 text-[#8e9098] mb-1">Let the executor decide automatically (off by default)</legend>
+        <legend class="fs-11 text-[var(--sy-text-muted)] mb-1">Let the executor decide automatically (off by default)</legend>
         @for (c of categories; track c.id) {
           <label class="flex items-start gap-2 cursor-pointer">
             <input type="checkbox" class="mt-0.5" [attr.data-testid]="'auto-delegate-' + c.id" [checked]="isAuto(c.id)" (change)="toggle(c.id, $any($event.target).checked)" />

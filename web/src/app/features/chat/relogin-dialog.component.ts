@@ -90,8 +90,8 @@ function makeLoginId(): string {
                   <div class="fs-11.5 text-[var(--sy-text-secondary)]">
                     {{ url() ? '2. Enter this code on the sign-in page:' : 'Enter this code on the sign-in page:' }}
                   </div>
-                  <div class="flex items-center gap-1 rounded-[var(--sy-radius-md)] bg-black/30 pl-3 pr-1 py-1.5">
-                    <code class="flex-1 min-w-0 truncate font-mono-ide fs-14 font-semibold tracking-wider text-[#ececed]" data-testid="relogin-user-code">{{ userCode() }}</code>
+                  <div class="flex items-center gap-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] pl-3 pr-1 py-1.5">
+                    <code class="flex-1 min-w-0 truncate font-mono-ide fs-14 font-semibold tracking-wider text-[var(--sy-text)]" data-testid="relogin-user-code">{{ userCode() }}</code>
                     <button
                       type="button"
                       class="sy-icon-btn sy-icon-btn-sm"
@@ -119,7 +119,7 @@ function makeLoginId(): string {
                       autocapitalize="off"
                       spellcheck="false"
                       data-testid="relogin-code-input"
-                      class="flex-1 min-w-0 h-8 rounded-[var(--sy-radius-md)] bg-black/30 px-3 font-mono-ide fs-12.5 text-[var(--sy-text)] placeholder-[#8a8c94] outline-none focus-visible:shadow-[var(--sy-focus-ring)]"
+                      class="flex-1 min-w-0 h-8 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] px-3 font-mono-ide fs-12.5 text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
                       placeholder="Paste code…"
                       [value]="codeInput()"
                       (input)="codeInput.set($any($event.target).value)"
@@ -138,7 +138,7 @@ function makeLoginId(): string {
               }
 
               @if (codeError()) {
-                <div role="alert" class="fs-11.5 text-[#f3a5a5]">{{ codeError() }}</div>
+                <div role="alert" class="fs-11.5 text-[var(--sy-red)]">{{ codeError() }}</div>
               }
 
               <div class="flex items-center gap-2 fs-11.5 text-[var(--sy-text-muted)]" role="status">

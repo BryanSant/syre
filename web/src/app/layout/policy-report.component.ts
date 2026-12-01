@@ -32,44 +32,44 @@ export function ruleLabel(rule: string): string {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3 fs-12" data-testid="policy-report" aria-labelledby="sy-policy-report-title">
-      <div id="sy-policy-report-title" class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Policy report · last 7 days</div>
+    <section class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-3 fs-12" data-testid="policy-report" aria-labelledby="sy-policy-report-title">
+      <div id="sy-policy-report-title" class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Policy report · last 7 days</div>
       @if (error()) {
         <p class="m-0 fs-11.5 text-[#f0a3a3]" role="alert">{{ error() }}</p>
       } @else if (report(); as r) {
-        <p class="m-0 fs-11.5 text-[#a1a3ab]" data-testid="policy-report-summary">{{ summary() }}</p>
+        <p class="m-0 fs-11.5 text-[var(--sy-text-secondary)]" data-testid="policy-report-summary">{{ summary() }}</p>
         @if (rows().length) {
           <table class="w-full text-left fs-11.5" data-testid="policy-report-rows">
-            <thead class="fs-10.5 uppercase tracking-wider text-[#8e9098]">
+            <thead class="fs-10.5 uppercase tracking-wider text-[var(--sy-text-muted)]">
               <tr><th class="py-1 font-medium">Machine</th><th class="py-1 font-medium">Rule</th><th class="py-1 font-medium text-right">Blocked</th><th class="py-1 font-medium">Overrides</th></tr>
             </thead>
             <tbody>
               @for (row of rows(); track row.worker_id + row.rule) {
                 <tr class="border-t border-white/5 align-top">
-                  <td class="py-1.5 pr-2 text-[#d4d4d8]">{{ row.worker_name || row.worker_id }}</td>
-                  <td class="py-1.5 pr-2 text-[#d4d4d8]" [attr.title]="row.last_message || null">{{ label(row.rule) }}</td>
-                  <td class="py-1.5 pr-2 text-right font-mono-ide text-[#ececed]">{{ row.blocks }}</td>
-                  <td class="py-1.5 text-[#a1a3ab]">{{ overrideText(row) }}</td>
+                  <td class="py-1.5 pr-2 text-[var(--sy-text)]">{{ row.worker_name || row.worker_id }}</td>
+                  <td class="py-1.5 pr-2 text-[var(--sy-text)]" [attr.title]="row.last_message || null">{{ label(row.rule) }}</td>
+                  <td class="py-1.5 pr-2 text-right font-mono-ide text-[var(--sy-text)]">{{ row.blocks }}</td>
+                  <td class="py-1.5 text-[var(--sy-text-secondary)]">{{ overrideText(row) }}</td>
                 </tr>
               }
             </tbody>
           </table>
         }
         @if (overrides().length) {
-          <details class="rounded-[var(--sy-radius-md)] bg-black/20" data-testid="policy-report-overrides">
-            <summary class="cursor-pointer list-none px-3 py-2 fs-11.5 text-[#a1a3ab]">Override requests ({{ overrides().length }})</summary>
+          <details class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)]" data-testid="policy-report-overrides">
+            <summary class="cursor-pointer list-none px-3 py-2 fs-11.5 text-[var(--sy-text-secondary)]">Override requests ({{ overrides().length }})</summary>
             <ul class="m-0 list-none space-y-1.5 px-3 pb-3">
               @for (o of overrides(); track o.id) {
-                <li class="fs-11.5 text-[#d4d4d8]">
-                  <span class="font-mono-ide text-[#8e9098]">{{ o.sid | displayId }}</span> {{ o.status }}{{ o.use_count ? ', used ' + o.use_count + '×' : '' }}:
-                  <span class="text-[#a1a3ab]">{{ o.reason }}</span>
+                <li class="fs-11.5 text-[var(--sy-text)]">
+                  <span class="font-mono-ide text-[var(--sy-text-muted)]">{{ o.sid | displayId }}</span> {{ o.status }}{{ o.use_count ? ', used ' + o.use_count + '×' : '' }}:
+                  <span class="text-[var(--sy-text-secondary)]">{{ o.reason }}</span>
                 </li>
               }
             </ul>
           </details>
         }
       } @else {
-        <p class="m-0 fs-11.5 text-[#8e9098]">Loading…</p>
+        <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">Loading…</p>
       }
     </section>
   `,
