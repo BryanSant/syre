@@ -81,7 +81,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
               class="sy-btn sy-btn-sm sy-btn-soft"
               [attr.aria-checked]="range() === r.id"
               [class.!bg-[var(--sy-blue-soft)]]="range() === r.id"
-              [class.!text-[#cfe2ff]]="range() === r.id"
+              [class.!text-[var(--sy-blue)]]="range() === r.id"
               [attr.data-range]="r.id"
               (click)="range.set(r.id)"
             >
@@ -96,7 +96,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
             class="sy-btn sy-btn-sm sy-btn-soft ml-1"
             data-testid="keep-awake-all"
             [attr.aria-pressed]="allAwake()"
-            [class.text-[#e6b763]]="allAwake()"
+            [class.text-[var(--sy-amber)]]="allAwake()"
             (click)="setWakeAll(!allAwake())"
             syTooltip="Keep every machine awake (caffeinate on macOS, systemd-inhibit on Linux, the Windows execution state), including machines that connect later"
           >
@@ -195,7 +195,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                         class="sy-btn sy-btn-sm"
                         [attr.aria-pressed]="wakeOn(r.w)"
                         [attr.data-testid]="'keep-awake-' + r.w.sid"
-                        [class.text-[#e6b763]]="wakeOn(r.w)"
+                        [class.text-[var(--sy-amber)]]="wakeOn(r.w)"
                         (click)="setWake(r.w, !wakeOn(r.w))"
                         [syTooltip]="wakeTip(r.w)"
                       >
@@ -287,7 +287,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                             </div>
                           }
                           @if (notes()[s.key]; as n) {
-                            <p class="m-0 fs-11.5" [class.text-[#f3a5a5]]="n.error" [class.text-[var(--sy-text-secondary)]]="!n.error" role="status" data-testid="shell-note">{{ n.text }}</p>
+                            <p class="m-0 fs-11.5" [class.text-[var(--sy-red)]]="n.error" [class.text-[var(--sy-text-secondary)]]="!n.error" role="status" data-testid="shell-note">{{ n.text }}</p>
                           }
                         </div>
                       }
@@ -368,7 +368,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
   `,
   styles: `
     :host {
-      --sy-spinner-hole: #1c1d21;
+      --sy-spinner-hole: var(--sy-surface-2);
     }
     .sy-machine {
       display: grid;
@@ -377,6 +377,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       padding: 12px 14px;
       border-radius: var(--sy-radius-lg);
       background: var(--sy-surface-1);
+      box-shadow: inset 0 0 0 1px var(--sy-border-subtle);
     }
     @media (max-width: 900px) {
       .sy-machine {
@@ -396,7 +397,8 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       min-width: 230px;
       max-width: 320px;
       border-radius: 10px;
-      background: #1c1d21;
+      background: var(--sy-surface-2);
+      box-shadow: inset 0 0 0 1px var(--sy-border-subtle);
     }
     .sy-sess-li-wide {
       flex: 1 1 380px;
@@ -406,7 +408,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       opacity: 0.7;
     }
     .sy-sess-li:has(.sy-sess-left) {
-      box-shadow: inset 0 0 0 1px rgba(224, 168, 76, 0.25);
+      box-shadow: inset 0 0 0 1px rgba(224, 168, 76, 0.4);
     }
     .sy-sess-detail {
       display: grid;
@@ -417,17 +419,17 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       font: 11px/1.5 'JetBrains Mono', ui-monospace, monospace;
       padding: 1px 8px;
       border-radius: 10px;
-      background: rgba(230, 232, 238, 0.08);
-      color: #ececed;
+      background: var(--sy-raised);
+      color: var(--sy-text);
       white-space: nowrap;
     }
     .sy-chip-sub {
-      background: rgba(185, 168, 255, 0.12);
-      color: #c9bcff;
+      background: var(--sy-violet-soft);
+      color: var(--sy-violet);
     }
     .sy-chip-left {
-      background: rgba(224, 168, 76, 0.14);
-      color: #e9c27f;
+      background: var(--sy-amber-soft);
+      color: var(--sy-amber);
     }
     .sy-row {
       display: flex;
@@ -533,7 +535,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       cursor: pointer;
     }
     .sy-sess:hover:not(:disabled) {
-      background: #222328;
+      background: var(--sy-bg-hover);
     }
     .sy-sess:disabled {
       cursor: default;
@@ -545,20 +547,20 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       border-radius: 10px;
       font-size: calc(var(--sy-fs) * 12);
       color: var(--sy-text-secondary);
-      background: rgba(255, 255, 255, 0.04);
+      background: var(--sy-surface-card);
     }
     .sy-extra-free {
       background: transparent;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 0 0 1px var(--sy-border);
     }
     .sy-extra-alert {
-      color: #f09595;
+      color: var(--sy-red);
       background: var(--sy-red-soft);
     }
     .sy-extra-next {
       background: transparent;
-      box-shadow: inset 0 0 0 1px rgba(224, 168, 76, 0.4);
-      color: #e9c27f;
+      box-shadow: inset 0 0 0 1px var(--sy-amber);
+      color: var(--sy-amber);
     }
     .sy-strip {
       display: flex;
@@ -566,13 +568,14 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       gap: 1px;
       height: 10px;
       border-radius: 3px;
+      background: var(--sy-surface-well);
       overflow: hidden;
     }
     .sy-strip > span {
       flex: 1;
     }
     .sy-nodata {
-      background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0 3px, transparent 3px 6px);
+      background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--sy-text) 18%, transparent) 0 3px, transparent 3px 6px);
     }
     .sy-badge {
       display: inline-flex;
@@ -581,33 +584,33 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       font-family: 'JetBrains Mono', ui-monospace, monospace;
       font-size: calc(var(--sy-fs) * 10.5);
       color: var(--sy-text-muted);
-      background: rgba(255, 255, 255, 0.05);
+      background: var(--sy-raised);
       white-space: nowrap;
     }
     .sy-badge[data-badge='FULL'] {
-      color: #1b1406;
+      color: #ffffff;
       background: var(--sy-amber);
     }
     .sy-badge[data-badge='DRAINING'],
     .sy-badge[data-badge='ROLE'],
     .sy-badge[data-badge='DIRECTIVE'] {
-      color: #9ec5ff;
+      color: var(--sy-blue);
       background: transparent;
       box-shadow: inset 0 0 0 1px var(--sy-blue);
     }
     .sy-badge[data-badge='OFFLINE'],
     .sy-badge[data-badge='RECONNECTING'],
     .sy-badge[data-badge='STARTING'] {
-      background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0 4px, transparent 4px 8px);
+      background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--sy-text) 12%, transparent) 0 4px, transparent 4px 8px);
     }
     .sy-badge[data-badge='VERSION'] {
-      color: #e9c27f;
+      color: var(--sy-amber);
       background: transparent;
-      box-shadow: inset 0 0 0 1px rgba(224, 168, 76, 0.5);
+      box-shadow: inset 0 0 0 1px var(--sy-amber);
     }
     .sy-badge[data-badge='IDLE'] {
       background: transparent;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 0 0 1px var(--sy-border);
     }
     .sy-minfo {
       container: sy-minfo / inline-size;

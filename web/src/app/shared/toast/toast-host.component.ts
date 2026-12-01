@@ -27,8 +27,8 @@ import { ToastItem, ToastService } from './toast.service';
       >
         <span
           class="mt-0.5 shrink-0"
-          [class.text-[#6dd39b]]="t.kind === 'success'"
-          [class.text-[#f3a5a5]]="t.kind === 'error'"
+          [class.text-[var(--sy-green)]]="t.kind === 'success'"
+          [class.text-[var(--sy-red)]]="t.kind === 'error'"
         >
           <app-icon [name]="t.kind === 'success' ? 'check-circle' : 'alert'" [size]="15" />
         </span>
@@ -39,7 +39,7 @@ import { ToastItem, ToastService } from './toast.service';
           @if (t.savedSession; as saved) {
             <button
               type="button"
-              class="mt-0.5 block max-w-full text-left font-mono-ide fs-11.5 text-[#7aa8e8] hover:text-[#9ec2f5] underline decoration-dotted break-all bg-transparent border-0 p-0 cursor-pointer"
+              class="mt-0.5 block max-w-full text-left font-mono-ide fs-11.5 text-[var(--sy-blue)] hover:opacity-80 underline decoration-dotted break-all bg-transparent border-0 p-0 cursor-pointer"
               data-testid="toast-open-file"
               (click)="openSaved(t)"
             >

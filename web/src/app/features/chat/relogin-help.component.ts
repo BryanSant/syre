@@ -16,7 +16,7 @@ import { ReloginService } from './relogin.service';
       @if (command()) {
         <div class="fs-11.5 text-[var(--sy-text-secondary)]">Run this on {{ hostName() }}:</div>
         <div class="flex items-center gap-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] pl-3 pr-1 py-1">
-          <code class="flex-1 min-w-0 truncate font-mono-ide fs-12 text-[#e6e6e8]" data-testid="relogin-command">{{ command() }}</code>
+          <code class="flex-1 min-w-0 truncate font-mono-ide fs-12 text-[var(--sy-text)]" data-testid="relogin-command">{{ command() }}</code>
           <button
             type="button"
             class="sy-icon-btn sy-icon-btn-sm"

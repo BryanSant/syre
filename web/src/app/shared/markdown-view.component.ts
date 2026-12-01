@@ -124,8 +124,8 @@ export function fileTarget(href: string): { path: string; line?: number } | null
           @switch (block.kind) {
             @case ('heading') {
               @switch (block.level) {
-                @case (1) { <h1 class="fs-16 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h1> }
-                @case (2) { <h2 class="fs-14.5 font-semibold text-[#f4f4f5] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h2> }
+                @case (1) { <h1 class="fs-16 font-semibold text-[var(--sy-text)] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h1> }
+                @case (2) { <h2 class="fs-14.5 font-semibold text-[var(--sy-text)] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h2> }
                 @case (3) { <h3 class="fs-13.5 font-semibold text-[var(--sy-text)] pt-0.5"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h3> }
                 @default { <h4 class="font-semibold text-[var(--sy-text)]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h4> }
               }
@@ -151,7 +151,7 @@ export function fileTarget(href: string): { path: string; line?: number } | null
               </div>
             }
             @case ('quote') {
-              <blockquote class="border-l-2 border-[#3a3d47] pl-3 text-[#b4b6bd]">
+              <blockquote class="border-l-2 border-[var(--sy-border)] pl-3 text-[var(--sy-text-secondary)]">
                 <ng-container *ngTemplateOutlet="blockList; context: { $implicit: block.blocks }" />
               </blockquote>
             }
@@ -176,7 +176,7 @@ export function fileTarget(href: string): { path: string; line?: number } | null
                   <thead class="bg-[#15161a]">
                     <tr>
                       @for (cell of block.header; track $index) {
-                        <th class="px-3 py-1.5 font-semibold text-[#f4f4f5] border-b border-[#282a32] align-bottom" [class]="alignClass(block.align[$index])">
+                        <th class="px-3 py-1.5 font-semibold text-[var(--sy-text)] border-b border-[var(--sy-hairline)] align-bottom" [class]="alignClass(block.align[$index])">
                           <ng-container *ngTemplateOutlet="inline; context: { $implicit: cell }" />
                         </th>
                       }

@@ -215,7 +215,7 @@ import { displayId } from '../../core/models/ticket-label';
                       @let late = escalated(v);
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-red-soft)] p-4 space-y-3" data-testid="needs-you-veto" [attr.data-veto]="v.sid" [attr.data-veto-status]="late ? 'escalated' : v.status">
                         <div class="flex items-center gap-2">
-                          <span class="fs-10.5 font-semibold uppercase tracking-wide text-[#f3a3a3]">Veto · {{ veto(e).reason }}</span>
+                          <span class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-red)]">Veto · {{ veto(e).reason }}</span>
                           @if (late && e.pending) {
                             <span class="sy-badge sy-ny-late" data-testid="veto-escalated">Not acknowledged</span>
                           }

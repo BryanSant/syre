@@ -154,6 +154,11 @@ type app struct {
 	pendingURL string       // a toast click waiting for the page
 
 	toasts chan desktop.Message
+
+	// Custom title bar & Windows 11 Snap Layouts (HTMAXBUTTON), UI thread only.
+	maxBtnRect struct{ x, y, w, h float64 }
+	maxBtnDown bool
+	subProc    uintptr
 }
 
 func (a *app) openLog(out io.Writer) {
@@ -310,6 +315,9 @@ func (a *app) createWindow() error {
 		return fmt.Errorf("syre app: CreateWindowEx: %w", err)
 	}
 	a.hwnd = windows.HWND(hwnd)
+	extendFrame(a.hwnd)
+	procSetWindowPos.Call(uintptr(a.hwnd), 0, 0, 0, 0, 0,
+		swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate)
 
 	// The first ShowWindow of a process takes the show state its starter asked for
 	// (`syre open` starts the app hidden, the shortcut minimized): spend it here.
@@ -403,9 +411,46 @@ func (a *app) windowProc(hwnd windows.HWND, m uint32, w, l uintptr) uintptr {
 		// The tray's Quit Syre stopped the hub: leave too.
 		a.quit()
 		return 0
+	case wmNcCalcSize:
+		if w != 0 {
+			params := *(**ncCalcSizeParams)(unsafe.Pointer(&l))
+			if isZoomed(hwnd) {
+				if work, ok := monitorWorkArea(hwnd); ok {
+					params.Rgrc[0] = work
+				} else {
+					b := frameBorderPx(hwnd)
+					params.Rgrc[0].Left += b
+					params.Rgrc[0].Top += b
+					params.Rgrc[0].Right -= b
+					params.Rgrc[0].Bottom -= b
+				}
+			}
+			return 0
+		}
+	case wmNcHitTest:
+		if ht, ok := a.hitTest(hwnd, l); ok {
+			return ht
+		}
+	case wmNcLButtonDown:
+		if w == htMaxButton {
+			a.maxBtnDown = true
+			return 0
+		}
+	case wmNcLButtonUp:
+		if w == htMaxButton {
+			down := a.maxBtnDown
+			a.maxBtnDown = false
+			if down {
+				a.WindowMaximize()
+			}
+			return 0
+		}
 	case wmSize:
 		if w != sizeMinimized {
 			a.resizeWebView()
+		}
+		if a.loaded && (w == sizeMaximized || w == sizeRestored) {
+			a.Eval(winapp.WindowStateEvent(w == sizeMaximized))
 		}
 		return 0
 	case wmMove:
@@ -439,4 +484,131 @@ func (a *app) windowProc(hwnd windows.HWND, m uint32, w, l uintptr) uintptr {
 	}
 	r, _, _ := procDefWindowProcW.Call(uintptr(hwnd), uintptr(m), w, l)
 	return r
+}
+
+// hitTest implements resize borders, Windows 11 Snap Layouts (HTMAXBUTTON over the
+// web-drawn maximize button), and caption dragging for the extended client frame.
+func (a *app) hitTest(hwnd windows.HWND, l uintptr) (uintptr, bool) {
+	if ht, ok := a.resizeHitTest(hwnd, l); ok {
+		return ht, true
+	}
+	if a.isInMaxButton(hwnd, l) {
+		return htMaxButton, true
+	}
+
+	// WebView2's IsNonClientRegionSupportEnabled forwards WM_NCHITTEST to us for
+	// app-region: drag areas; returning HTCAPTION enables native drag, double-click
+	// maximize, Aero Snap, and the right-click system menu.
+	pt := a.clientPoint(hwnd, l)
+	scale := float64(getDpi(hwnd)) / 96.0
+	if pt.Y >= 0 && pt.Y < int32(56*scale) {
+		return htCaption, true
+	}
+	return htClient, true
+}
+
+func (a *app) clientPoint(hwnd windows.HWND, l uintptr) point {
+	pt := point{X: int32(int16(l & 0xFFFF)), Y: int32(int16((l >> 16) & 0xFFFF))}
+	procScreenToClient.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&pt)))
+	return pt
+}
+
+func (a *app) resizeHitTest(hwnd windows.HWND, l uintptr) (uintptr, bool) {
+	if isZoomed(hwnd) {
+		return 0, false
+	}
+	pt := a.clientPoint(hwnd, l)
+	cr := clientRect(hwnd)
+	b := frameBorderPx(hwnd)
+	if b < 6 {
+		b = 6
+	}
+	left := pt.X < b
+	right := pt.X >= cr.Right-b
+	top := pt.Y < b
+	bottom := pt.Y >= cr.Bottom-b
+	switch {
+	case top && left:
+		return htTopLeft, true
+	case top && right:
+		return htTopRight, true
+	case bottom && left:
+		return htBottomLeft, true
+	case bottom && right:
+		return htBottomRight, true
+	case left:
+		return htLeft, true
+	case right:
+		return htRight, true
+	case top:
+		return htTop, true
+	case bottom:
+		return htBottom, true
+	}
+	return 0, false
+}
+
+func (a *app) isInMaxButton(hwnd windows.HWND, l uintptr) bool {
+	if a.maxBtnRect.w <= 0 || a.maxBtnRect.h <= 0 {
+		return false
+	}
+	pt := a.clientPoint(hwnd, l)
+	scale := float64(getDpi(hwnd)) / 96.0
+	x0 := int32(a.maxBtnRect.x * scale)
+	y0 := int32(a.maxBtnRect.y * scale)
+	x1 := int32((a.maxBtnRect.x + a.maxBtnRect.w) * scale)
+	y1 := int32((a.maxBtnRect.y + a.maxBtnRect.h) * scale)
+	return pt.X >= x0 && pt.X < x1 && pt.Y >= y0 && pt.Y < y1
+}
+
+// subclassWebViewChild subclasses WebView2's in-process Chrome_WidgetWin_0 child HWND
+// so WM_NCHITTEST returns HTTRANSPARENT over the maximize button and resize borders,
+// letting a.hwnd return HTMAXBUTTON for Windows 11 Snap Layouts.
+func (a *app) subclassWebViewChild() {
+	child := findChildWindow(a.hwnd, "Chrome_WidgetWin_0")
+	if child == 0 || procSetWindowSubclass.Find() != nil {
+		return
+	}
+	if a.subProc == 0 {
+		a.subProc = windows.NewCallback(a.webViewChildProc)
+	}
+	procSetWindowSubclass.Call(uintptr(child), a.subProc, 1, 0)
+}
+
+func (a *app) webViewChildProc(hwnd windows.HWND, m uint32, w, l, _, _ uintptr) uintptr {
+	if m == wmNcHitTest {
+		if _, ok := a.resizeHitTest(a.hwnd, l); ok {
+			return htTransparent
+		}
+		if a.isInMaxButton(a.hwnd, l) {
+			return htTransparent
+		}
+	}
+	r, _, _ := procDefSubclassProc.Call(uintptr(hwnd), uintptr(m), w, l)
+	return r
+}
+
+// --- winapp.WindowHost ---
+
+func (a *app) WindowDrag() {
+	procReleaseCapture.Call()
+	procSendMessageW.Call(uintptr(a.hwnd), wmNcLButtonDown, htCaption, 0)
+}
+
+func (a *app) WindowDoubleClick() { a.WindowMaximize() }
+
+func (a *app) WindowMinimize() { showWindow(a.hwnd, swMinimize) }
+
+func (a *app) WindowMaximize() {
+	if isZoomed(a.hwnd) {
+		showWindow(a.hwnd, swRestore)
+	} else {
+		showWindow(a.hwnd, swShowMaximized)
+	}
+}
+
+func (a *app) WindowClose() { postMessage(a.hwnd, wmClose, 0, 0) }
+
+func (a *app) SetMaxButtonRect(x, y, w, h float64) {
+	a.maxBtnRect = struct{ x, y, w, h float64 }{x: x, y: y, w: w, h: h}
 }

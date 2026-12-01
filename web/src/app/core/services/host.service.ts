@@ -13,8 +13,8 @@ export interface SyreHostInfo {
   platform: 'macos' | 'windows' | 'linux';
   bridge: 'webkit' | 'webview2';
   version: string;
-  /** The page draws the window's title bar (macOS so far, SYR-M0SX9). */
-  titleBar?: { style: 'overlay'; insetLeft: number };
+  /** The page draws the window's title bar (macOS and Windows). */
+  titleBar?: { style: 'overlay'; insetLeft: number; controls?: 'windows' };
 }
 
 /**
@@ -93,6 +93,10 @@ export class HostService {
       ? { insetLeft: Math.max(0, Number(this.info.titleBar.insetLeft) || 0), fullScreen: false }
       : null,
   );
+  /** True when the page renders Windows caption buttons (minimize, maximize, close). */
+  readonly windowControls = this.info?.titleBar?.controls === 'windows';
+  /** True when the desktop window is currently maximized (Windows). */
+  readonly maximized = signal(false);
 
   private nextId = 1;
   private readonly pending = new Map<number, (state: HostPermission) => void>();
@@ -122,6 +126,49 @@ export class HostService {
     ro.observe(el);
     send();
     return () => ro.disconnect();
+  }
+
+  /**
+   * Reports the Windows maximize button's viewport rect (CSS px) so the Win32 host
+   * can return HTMAXBUTTON from WM_NCHITTEST for Windows 11 Snap Layouts.
+   */
+  observeMaxButton(btn: HTMLElement, header: HTMLElement): () => void {
+    if (!this.windowControls) return () => undefined;
+    let prev = '';
+    const send = () => {
+      const r = btn.getBoundingClientRect();
+      const x = Math.round(r.left);
+      const y = Math.round(r.top);
+      const width = Math.round(r.width);
+      const height = Math.round(r.height);
+      const key = `${x},${y},${width},${height}`;
+      if (width > 0 && height > 0 && key !== prev) {
+        prev = key;
+        this.post({ type: 'maxButtonRect', x, y, width, height });
+      }
+    };
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(send) : null;
+    ro?.observe(btn);
+    ro?.observe(header);
+    const onResize = () => send();
+    this.win?.addEventListener('resize', onResize);
+    send();
+    return () => {
+      ro?.disconnect();
+      (this.win as unknown as Window | null)?.removeEventListener?.('resize', onResize);
+    };
+  }
+
+  minimizeWindow(): void {
+    this.post({ type: 'windowMinimize' });
+  }
+
+  maximizeWindow(): void {
+    this.post({ type: 'windowMaximize' });
+  }
+
+  closeWindow(): void {
+    this.post({ type: 'windowClose' });
   }
 
   /**
@@ -270,9 +317,10 @@ export class HostService {
         return;
       case 'window': {
         if (!this.titleBar()) return;
-        const w = detail as { insetLeft?: unknown; fullScreen?: unknown };
+        const w = detail as { insetLeft?: unknown; fullScreen?: unknown; maximized?: unknown };
         const inset = typeof w.insetLeft === 'number' && w.insetLeft >= 0 ? Math.min(w.insetLeft, 400) : 0;
         this.titleBar.set({ insetLeft: inset, fullScreen: w.fullScreen === true });
+        if (typeof w.maximized === 'boolean') this.maximized.set(w.maximized);
         return;
       }
     }

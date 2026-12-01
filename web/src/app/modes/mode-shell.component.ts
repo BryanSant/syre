@@ -68,10 +68,10 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
   imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, TooltipDirective, PauseEverythingComponent, PausedBannerComponent, FleetStripComponent, UpdateBannerComponent],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
-    <header #header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" data-testid="mode-header" [attr.data-sy-titlebar]="host.titleBar() ? '' : null" [style.padding-left.px]="titleBarInset()">
-      <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1" [class.md:hidden]="host.isDesktopApp" aria-label="Syre home">
-        @if (!host.isDesktopApp) {
-          <img src="logo.svg" width="20" height="20" alt="" />
+    <header #header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" [class.!pr-0]="host.windowControls" data-testid="mode-header" [attr.data-sy-titlebar]="host.titleBar() ? '' : null" [style.padding-left.px]="titleBarInset()">
+      <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1" [class.md:hidden]="host.isDesktopApp && !host.windowControls" aria-label="Syre home">
+        @if (!host.isDesktopApp || host.windowControls) {
+          <img src="logo.svg" width="22" height="22" alt="" />
         }
         <!-- Below md the status bar is hidden, so the connection dot stays here. -->
         <span class="md:hidden h-2 w-2 rounded-full" [class.bg-[var(--sy-green)]]="healthy()" [class.bg-[var(--sy-text-muted)]]="!healthy()" aria-hidden="true"></span>
@@ -85,7 +85,7 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
 
       <div class="flex-1 hidden md:flex justify-center min-w-0">
         <button type="button" class="sy-focusable flex items-center gap-2 w-full max-w-[380px] h-8 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 fs-12.5 text-[var(--sy-text-muted)] hover:bg-[var(--sy-surface-2)]" data-testid="open-palette" aria-keyshortcuts="Meta+K Control+K" (click)="ui.paletteOpen.set(true)">
-          <span class="sy-kbd">⌘K</span>
+          <span class="sy-kbd">{{ paletteShortcut }}</span>
           <span class="truncate">Search work, machines, or run a command</span>
         </button>
       </div>
@@ -133,6 +133,32 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
       <button type="button" class="sy-icon-btn md:hidden" aria-label="Settings" syTooltip="Settings" (click)="ui.settingsOpen.set(true)">
         <app-icon name="settings" [size]="16" />
       </button>
+      @if (host.windowControls) {
+        <div class="flex items-stretch h-full shrink-0 ml-1" data-testid="win-controls">
+          <button type="button" class="sy-win-btn" aria-label="Minimize" (click)="host.minimizeWindow()">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+              <path d="M1 5h8" stroke="currentColor" stroke-width="1" />
+            </svg>
+          </button>
+          <button #winMaxBtn type="button" class="sy-win-btn sy-win-max" [attr.aria-label]="host.maximized() ? 'Restore' : 'Maximize'" (click)="host.maximizeWindow()">
+            @if (host.maximized()) {
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                <rect x="1.5" y="3" width="5.5" height="5.5" stroke="currentColor" stroke-width="1" />
+                <path d="M3 3V1.5h5.5V7H7" stroke="currentColor" stroke-width="1" />
+              </svg>
+            } @else {
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                <rect x="1.5" y="1.5" width="7" height="7" stroke="currentColor" stroke-width="1" />
+              </svg>
+            }
+          </button>
+          <button type="button" class="sy-win-btn sy-win-close" aria-label="Close" (click)="host.closeWindow()">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+              <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.1" />
+            </svg>
+          </button>
+        </div>
+      }
     </header>
 
     <div class="flex flex-1 min-h-0 min-w-0">
@@ -238,8 +264,47 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
       outline-offset: -1px;
     }
     .sy-activity-item.sy-activity-active {
+      color: var(--sy-activity-active-fg);
+      background-color: var(--sy-activity-active-bg);
+      box-shadow: inset 3px 0 0 var(--sy-accent-tab);
+    }
+    header[data-sy-titlebar] {
+      -webkit-app-region: drag;
+      app-region: drag;
+    }
+    header[data-sy-titlebar] a,
+    header[data-sy-titlebar] button,
+    header[data-sy-titlebar] input,
+    header[data-sy-titlebar] [role='button'],
+    header[data-sy-titlebar] [data-sy-no-drag] {
+      -webkit-app-region: no-drag;
+      app-region: no-drag;
+    }
+    /* Windows 11 Snap Layouts: let WebView2 forward hit-testing to Win32 HTMAXBUTTON. */
+    header[data-sy-titlebar] .sy-win-max {
+      -webkit-app-region: drag;
+      app-region: drag;
+    }
+    .sy-win-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 46px;
+      height: 100%;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--sy-text-secondary);
+      cursor: default;
+      transition: background-color 100ms ease, color 100ms ease;
+    }
+    .sy-win-btn:hover {
+      background-color: var(--sy-raised-strong);
       color: var(--sy-text);
-      box-shadow: inset 2px 0 0 var(--sy-accent-tab);
+    }
+    .sy-win-close:hover {
+      background-color: #c42b1c;
+      color: #ffffff;
     }
   `,
 })
@@ -255,6 +320,7 @@ export class ModeShellComponent {
   private readonly router = inject(Router);
   readonly host = inject(HostService);
   private readonly header = viewChild<ElementRef<HTMLElement>>('header');
+  private readonly winMaxBtn = viewChild<ElementRef<HTMLElement>>('winMaxBtn');
   /** Room for the window's buttons when the desktop app's title bar is this header. */
   readonly titleBarInset = computed(() => {
     const t = this.host.titleBar();
@@ -262,6 +328,7 @@ export class ModeShellComponent {
   });
   readonly modes = MODES;
   private readonly apple = isApplePlatform();
+  readonly paletteShortcut = shortcutLabel('k', false, this.apple);
 
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -328,6 +395,8 @@ export class ModeShellComponent {
     afterNextRender(() => {
       const el = this.header()?.nativeElement;
       if (el && this.host.titleBar()) destroy.onDestroy(this.host.observeTitleBar(el));
+      const maxBtn = this.winMaxBtn()?.nativeElement;
+      if (el && maxBtn && this.host.windowControls) destroy.onDestroy(this.host.observeMaxButton(maxBtn, el));
     });
   }
 }

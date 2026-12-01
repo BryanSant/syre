@@ -64,7 +64,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
             class="sy-btn sy-btn-sm"
             data-testid="take-control"
             [attr.aria-pressed]="hasControl()"
-            [class.text-[#cfe2ff]]="hasControl()"
+            [class.text-[var(--sy-blue)]]="hasControl()"
             (click)="takeControl.toggle(it.id)"
             [syTooltip]="hasControl() ? 'Hand the terminal back to the agent' : 'Type into this terminal yourself; nothing automatic touches it meanwhile'"
           >

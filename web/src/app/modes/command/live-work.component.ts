@@ -86,7 +86,7 @@ function loadView(): LiveWorkView {
                 }
               </div>
               @if (p.headline) {
-                <p class="m-0 fs-12.5 leading-snug text-[#c9cbd1]" data-testid="project-headline">
+                <p class="m-0 fs-12.5 leading-snug text-[var(--sy-text-secondary)]" data-testid="project-headline">
                   {{ p.headline }}
                   @if (p.headlineByExecutor) {
                     <span class="fs-11 text-[var(--sy-text-muted)]" syTooltip="Headline written by the executor" aria-hidden="true">✦</span>

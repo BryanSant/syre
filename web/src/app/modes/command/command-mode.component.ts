@@ -305,6 +305,9 @@ function loginPtyIdFromTab(id: string): string {
     .sy-command-tab[aria-selected='true'] .sy-command-tab-crown {
       opacity: 1;
     }
+    :host-context([data-theme='light']) .sy-command-tab-crown {
+      filter: invert(1);
+    }
   `,
 })
 export class CommandModeComponent {

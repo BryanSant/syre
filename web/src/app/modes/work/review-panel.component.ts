@@ -64,7 +64,7 @@ import { displayId } from '../../core/models/ticket-label';
             <ul class="m-0 p-0 list-none space-y-1" data-testid="acceptance">
               @for (a of acceptance(); track $index) {
                 <li class="flex gap-2 fs-12.5">
-                  <span [class.text-[#8fcb9b]]="a.done" [class.text-[var(--sy-text-muted)]]="!a.done" aria-hidden="true">{{ a.done ? '✓' : '○' }}</span>
+                  <span [class.text-[var(--sy-green)]]="a.done" [class.text-[var(--sy-text-muted)]]="!a.done" aria-hidden="true">{{ a.done ? '✓' : '○' }}</span>
                   <span class="break-words"><span class="sy-sr-only">{{ a.done ? 'Done: ' : 'Open: ' }}</span>{{ a.text }}</span>
                 </li>
               }
@@ -78,7 +78,7 @@ import { displayId } from '../../core/models/ticket-label';
             <ul class="m-0 p-0 list-none space-y-1" data-testid="review-receipts">
               @for (r of receipts(); track $index) {
                 <li class="flex gap-2 fs-12.5">
-                  <span class="shrink-0" [class.text-[#8fcb9b]]="r.kind !== 'summary'" [class.text-[var(--sy-text-muted)]]="r.kind === 'summary'" aria-hidden="true">{{ r.kind === 'summary' ? '¶' : '✓' }}</span>
+                  <span class="shrink-0" [class.text-[var(--sy-green)]]="r.kind !== 'summary'" [class.text-[var(--sy-text-muted)]]="r.kind === 'summary'" aria-hidden="true">{{ r.kind === 'summary' ? '¶' : '✓' }}</span>
                   <span class="break-words" [class.font-mono-ide]="r.kind === 'commit' || r.kind === 'diff'" [class.fs-12]="r.kind === 'commit' || r.kind === 'diff'">{{ r.text }}</span>
                 </li>
               }
@@ -110,7 +110,7 @@ import { displayId } from '../../core/models/ticket-label';
               <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" data-testid="review-delivery-action">{{ preview }}</p>
             }
             <div class="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Decision">
-              <button type="button" class="sy-btn sy-btn-sm bg-[var(--sy-green-soft)] text-[#a8dbb3]" data-testid="review-approve" [disabled]="sending()" (click)="approve(it)">
+              <button type="button" class="sy-btn sy-btn-sm bg-[var(--sy-green-soft)] text-[var(--sy-green)]" data-testid="review-approve" [disabled]="sending()" (click)="approve(it)">
                 <app-icon name="check" [size]="11" />
                 Approve
               </button>

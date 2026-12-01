@@ -26,7 +26,7 @@ describe('agent marks (SYR-TFG0Q)', () => {
       const paths = Array.from(svg.querySelectorAll('path'));
       expect(paths.length, name).toBeGreaterThan(0);
       for (const p of paths) {
-        expect(p.getAttribute('fill'), name).toBe('#f4f4f5');
+        expect(p.getAttribute('fill'), name).toBe('currentColor');
       }
     }
     expect(render('copilot').querySelector('svg')!.getAttribute('viewBox')).toBe('0 0 16 16');

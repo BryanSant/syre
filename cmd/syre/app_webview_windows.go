@@ -100,11 +100,13 @@ func (a *app) controllerCompleted(code uintptr, ctl unsafe.Pointer) uintptr {
 			return 0
 		}
 	}
-	if err := comPutString(wv, wvAddScriptOnDocumentCreated, desktop.InjectScript("windows", "webview2", version), 0); err != nil {
+	titleBar := map[string]any{"style": "overlay", "insetLeft": 0, "controls": "windows"}
+	if err := comPutString(wv, wvAddScriptOnDocumentCreated, desktop.InjectScriptWithTitleBar("windows", "webview2", version, titleBar), 0); err != nil {
 		a.fail(fmt.Errorf("WebView2 setup: %w", err))
 		return 0
 	}
 	a.resizeWebView()
+	a.subclassWebViewChild()
 	_ = comPutBool(ctl, ctlPutIsVisible, true)
 	a.focusWebView()
 	if a.pendingNav != "" {
@@ -135,6 +137,9 @@ func (a *app) configure() {
 	}
 	if s6 := comQuery(s, iidSettings6); s6 != nil {
 		_ = comPutBool(s6, set6PutIsSwipeNavigation, false)
+	}
+	if s9 := comQuery(s, iidSettings9); s9 != nil {
+		_ = comPutBool(s9, set9PutIsNonClientRegionSupportEnabled, true)
 	}
 	if c4 := comQuery(a.controller, iidController4); c4 != nil {
 		_ = comPutBool(c4, ctl4PutAllowExternalDrop, false)
@@ -306,6 +311,7 @@ func (a *app) navigationCompleted(_ uintptr, args unsafe.Pointer) uintptr {
 		return 0
 	}
 	a.loaded = true
+	a.Eval(winapp.WindowStateEvent(isZoomed(a.hwnd)))
 	if a.pendingURL != "" {
 		url := a.pendingURL
 		a.pendingURL = ""

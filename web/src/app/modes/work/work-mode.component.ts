@@ -21,6 +21,7 @@ import { TicketPanelComponent } from './ticket-panel.component';
 import { NewTicketDialogComponent } from './new-ticket-dialog.component';
 import { BoardCard, BoardColumn, SwimlaneBy, buildTicketBoard, defaultLaneBy } from './board-logic';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
+import { isApplePlatform, shortcutLabel } from '../../layout/hotkey.service';
 
 export const COLUMN_LABELS: Record<BoardColumn, string> = {
   backlog: 'Backlog',
@@ -58,7 +59,7 @@ const LANE_KEY = 'syre.work.lanes';
         <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="view() === 'board'" data-testid="view-board" (click)="setView('board')">Board</button>
         <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="view() === 'list'" data-testid="view-list" (click)="setView('list')">List</button>
       </div>
-      <span class="sy-kbd" aria-hidden="true">⌘B</span>
+      <span class="sy-kbd" aria-hidden="true">{{ toggleViewShortcut }}</span>
       <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="showBacklog()" data-testid="show-backlog" (click)="showBacklog.set(!showBacklog())">Backlog</button>
       <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="showClosed()" data-testid="show-closed" (click)="showClosed.set(!showClosed())">Failed &amp; canceled</button>
       <sy-autopilot-control />
@@ -310,6 +311,7 @@ const LANE_KEY = 'syre.work.lanes';
   `,
 })
 export class WorkModeComponent {
+  readonly toggleViewShortcut = shortcutLabel('b', false, isApplePlatform());
   readonly work = inject(WorkStore);
   readonly ui = inject(ModeUiStore);
   private readonly needsYou = inject(NeedsYouStore);

@@ -13,7 +13,7 @@ const SAMPLE: SpinnerMachine = { name: 'desk', heat: 0.35, cause: 'cpu' };
   imports: [ActivitySpinnerComponent, PopoverComponent, PopoverTriggerDirective],
   template: `
     <sy-popover label="What the spinners mean" role="dialog" placement="bottom-end" [closeOnSelect]="false" panelClass="w-[320px] p-3 !rounded-[var(--sy-radius-lg)]">
-      <button type="button" syPopoverTrigger class="sy-focusable rounded-sm fs-11.5 text-[#9ec5ff] hover:text-[#cfe2ff] hover:underline" data-testid="spinner-legend">what the spinners mean</button>
+      <button type="button" syPopoverTrigger class="sy-focusable rounded-sm fs-11.5 text-[var(--sy-blue)] hover:opacity-80 hover:underline" data-testid="spinner-legend">what the spinners mean</button>
       <p class="m-0 mb-2.5 fs-12 leading-snug text-[var(--sy-text-secondary)]">The fill is the machine and how loaded it is (light blue → amber → red). The ring is what the agent is doing.</p>
       <ul class="m-0 p-0 list-none grid grid-cols-2 gap-x-3 gap-y-2">
         @for (s of states; track s.word) {

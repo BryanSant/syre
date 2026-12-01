@@ -33,7 +33,7 @@ export const FIRST_RUN_SUGGESTIONS = [
       </p>
 
       @if (online()) {
-        <div class="flex items-center gap-2 whitespace-nowrap rounded-[var(--sy-radius-lg)] bg-[var(--sy-green-soft)] px-4 py-3.5 fs-13.5 text-[#cdebd3]" role="status" data-testid="first-run-online">
+        <div class="flex items-center gap-2 whitespace-nowrap rounded-[var(--sy-radius-lg)] bg-[var(--sy-green-soft)] px-4 py-3.5 fs-13.5 text-[var(--sy-green)]" role="status" data-testid="first-run-online">
           <app-icon name="check" [size]="13" />
           <span class="min-w-0 truncate">{{ online()!.name }} is online. Ask the executor for anything below.</span>
         </div>

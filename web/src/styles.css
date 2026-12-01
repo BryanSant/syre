@@ -43,9 +43,14 @@
   --sy-green-soft: rgba(105, 184, 121, 0.13);
   --sy-blue-soft: rgba(106, 174, 250, 0.13);
   --sy-accent-tab: #0365b3; /* logo median blue lifted to 3:1 contrast on dark chrome */
+  --sy-activity-active-bg: rgba(255, 255, 255, 0.09);
+  --sy-activity-active-fg: #ffffff;
   /* Suspended (frozen by the user / Pause everything) */
   --sy-violet: #b4a7f5;
   --sy-violet-soft: rgba(180, 167, 245, 0.14);
+  --sy-heat-cool: #9ec5ff;
+  --sy-heat-warm: #e9c27f;
+  --sy-heat-hot: #f3a3a3;
 
   /* Component surface & control tokens */
   --sy-primary-bg: #e6e6e8;
@@ -123,64 +128,69 @@
 }
 
 :root[data-theme='light'] {
-  --sy-bg-canvas: #f5f6f8;
-  --sy-bg-chrome: #eceef2;
+  --sy-bg-canvas: #eef0f5;
+  --sy-bg-chrome: #d8dce6;
   --sy-bg-surface: #ffffff;
   --sy-bg-elevated: #ffffff;
-  --sy-bg-hover: #e5e7ec;
-  --sy-surface-0: #f5f6f8;
-  --sy-surface-1: #eceef2;
+  --sy-bg-hover: #cfd5e0;
+  --sy-surface-0: #eef0f5;
+  --sy-surface-1: #dfe2ea;
   --sy-surface-2: #ffffff;
-  --sy-surface-3: #e4e6eb;
-  --sy-surface-card: rgba(0, 0, 0, 0.035);
-  --sy-surface-well: rgba(0, 0, 0, 0.055);
-  --sy-raised: rgba(0, 0, 0, 0.05);
-  --sy-raised-strong: rgba(0, 0, 0, 0.09);
-  --sy-pressed: rgba(0, 0, 0, 0.13);
-  --sy-border: #d8dbe2;
-  --sy-border-subtle: rgba(0, 0, 0, 0.07);
-  --sy-hairline: rgba(0, 0, 0, 0.09);
+  --sy-surface-3: #d0d5e0;
+  --sy-surface-card: rgba(0, 0, 0, 0.06);
+  --sy-surface-well: rgba(0, 0, 0, 0.084);
+  --sy-raised: rgba(0, 0, 0, 0.075);
+  --sy-raised-strong: rgba(0, 0, 0, 0.132);
+  --sy-pressed: rgba(0, 0, 0, 0.188);
+  --sy-border: #bdc4d0;
+  --sy-border-subtle: rgba(0, 0, 0, 0.112);
+  --sy-hairline: rgba(0, 0, 0, 0.148);
+  --sy-activity-active-bg: rgba(3, 101, 179, 0.14);
+  --sy-activity-active-fg: #035596;
 
-  --sy-text: #16171a;
-  --sy-text-secondary: #4e5159;
-  --sy-text-muted: #646770;
+  --sy-text: #111318;
+  --sy-text-secondary: #353840;
+  --sy-text-muted: #4b4f58;
 
-  --sy-green: #227a3c;
-  --sy-amber: #a36508;
-  --sy-red: #c43232;
-  --sy-blue: #1a66c2;
-  --sy-amber-soft: rgba(163, 101, 8, 0.12);
-  --sy-red-soft: rgba(196, 50, 50, 0.11);
-  --sy-green-soft: rgba(34, 122, 60, 0.11);
-  --sy-blue-soft: rgba(26, 102, 194, 0.11);
+  --sy-green: #1b6b33;
+  --sy-amber: #8f5600;
+  --sy-red: #b82626;
+  --sy-blue: #1558ad;
+  --sy-amber-soft: rgba(143, 86, 0, 0.12);
+  --sy-red-soft: rgba(184, 38, 38, 0.11);
+  --sy-green-soft: rgba(27, 107, 51, 0.11);
+  --sy-blue-soft: rgba(21, 88, 173, 0.11);
   --sy-accent-tab: #0365b3;
-  --sy-violet: #614bc7;
-  --sy-violet-soft: rgba(97, 75, 199, 0.12);
+  --sy-violet: #553ec2;
+  --sy-violet-soft: rgba(85, 62, 194, 0.12);
+  --sy-heat-cool: #1558ad;
+  --sy-heat-warm: #8f5600;
+  --sy-heat-hot: #b82626;
 
   --sy-primary-bg: #1c1d21;
   --sy-primary-bg-hover: #000000;
   --sy-primary-fg: #ffffff;
-  --sy-danger-fg: #c43232;
-  --sy-danger-fg-hover: #9e2222;
-  --sy-amber-fg-hover: #7d4c05;
+  --sy-danger-fg: #b82626;
+  --sy-danger-fg-hover: #8f1b1b;
+  --sy-amber-fg-hover: #704200;
   --sy-field-bg: rgba(0, 0, 0, 0.045);
   --sy-field-bg-hover: rgba(0, 0, 0, 0.07);
   --sy-field-bg-focus: rgba(0, 0, 0, 0.1);
-  --sy-field-placeholder: #787b84;
+  --sy-field-placeholder: #5a5e68;
   --sy-menu-bg: rgba(255, 255, 255, 0.97);
-  --sy-menu-desc: #5b5e67;
-  --sy-menu-reason: #8f5a0a;
+  --sy-menu-desc: #464a54;
+  --sy-menu-reason: #7d4c05;
   --sy-backdrop-bg: rgba(17, 18, 20, 0.28);
   --sy-modal-shadow: 0 16px 40px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.08);
   --sy-context-menu-shadow:
     0 8px 24px rgba(0, 0, 0, 0.14),
     0 1px 3px rgba(0, 0, 0, 0.08),
     0 0 0 1px rgba(0, 0, 0, 0.08);
-  --sy-scrollbar-thumb: rgba(0, 0, 0, 0.16);
-  --sy-scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
-  --sy-kbd-bg: #eceef2;
-  --sy-kbd-border: #d0d4dc;
-  --sy-kbd-fg: #4e5159;
+  --sy-scrollbar-thumb: rgba(0, 0, 0, 0.2);
+  --sy-scrollbar-thumb-hover: rgba(0, 0, 0, 0.34);
+  --sy-kbd-bg: #d8dce6;
+  --sy-kbd-border: #b9c0cc;
+  --sy-kbd-fg: #2b2e35;
   --sy-tip-bg: #1e1f24;
   --sy-tip-fg: #f5f6f8;
 

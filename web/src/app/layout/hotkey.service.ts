@@ -33,14 +33,15 @@ export type HotkeyAction =
 /**
  * Maps a keydown to a shell shortcut, or null.
  *
- * ⌘/Ctrl+K and ⌘/Ctrl+Shift+P open the palette. Tab switching (⌘1-9) and ⌘W require
- * the Meta key alone (never Ctrl) so terminal Ctrl+W / Ctrl+digits keep reaching the PTY.
+ * ⌘/Ctrl+K and ⌘/Ctrl+Shift+P open the palette. Tab switching (1-9) and close-tab (W)
+ * use ⌘ (Meta) on Apple platforms and Ctrl on Windows/Linux.
  */
-export function resolveHotkey(ev: KeyboardEvent): HotkeyAction | null {
+export function resolveHotkey(ev: KeyboardEvent, apple: boolean = isApplePlatform()): HotkeyAction | null {
   const key = ev.key.toLowerCase();
   const meta = ev.metaKey || ev.ctrlKey;
-  if (meta && (key === 'k' || (ev.shiftKey && key === 'p'))) return { kind: 'palette' };
-  if (ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+  if (meta && !ev.altKey && (key === 'k' || (ev.shiftKey && key === 'p'))) return { kind: 'palette' };
+  const primary = apple ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
+  if (primary && !ev.altKey && !ev.shiftKey) {
     if (ev.key >= '1' && ev.key <= '9') return { kind: 'select-tab', index: Number(ev.key) - 1 };
     if (key === 'w') return { kind: 'close-tab' };
   }
@@ -62,6 +63,10 @@ export class HotkeyService {
   private listening = false;
 
   private readonly onKeyDown = (ev: KeyboardEvent): void => {
+    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'p') {
+      ev.preventDefault();
+      return;
+    }
     const action = resolveHotkey(ev);
     if (!action) return;
     for (const handler of this.handlers) {

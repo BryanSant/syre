@@ -10,13 +10,13 @@ interface PillLook {
 export function statusLook(status: ChatStatus | string): PillLook {
   switch (status) {
     case 'starting':
-      return { label: 'Starting', cls: 'text-[#a9c9f7] bg-[var(--sy-blue-soft)]', dot: 'pulse' };
+      return { label: 'Starting', cls: 'text-[var(--sy-blue)] bg-[var(--sy-blue-soft)]', dot: 'pulse' };
     case 'working':
-      return { label: 'Working', cls: 'text-[#a9c9f7] bg-[var(--sy-blue-soft)]', dot: 'spin' };
+      return { label: 'Working', cls: 'text-[var(--sy-blue)] bg-[var(--sy-blue-soft)]', dot: 'spin' };
     case 'needs_you':
-      return { label: 'Needs you', cls: 'text-[#f0c27a] bg-[var(--sy-amber-soft)]', dot: 'pulse' };
+      return { label: 'Needs you', cls: 'text-[var(--sy-amber)] bg-[var(--sy-amber-soft)]', dot: 'pulse' };
     case 'done':
-      return { label: 'Done', cls: 'text-[#9fd8ab] bg-[var(--sy-green-soft)]', dot: 'solid' };
+      return { label: 'Done', cls: 'text-[var(--sy-green)] bg-[var(--sy-green-soft)]', dot: 'solid' };
     case 'failed':
       return { label: 'Failed', cls: 'text-[var(--sy-red)] bg-[var(--sy-red-soft)]', dot: 'solid' };
     case 'cancelled':

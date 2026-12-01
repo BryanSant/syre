@@ -33,6 +33,7 @@ import { IconComponent } from '../../shared/icon.component';
 import { ToastService } from '../../shared/toast/toast.service';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ContextMenuDirective } from '../../shared/context-menu/context-menu.directive';
+import { isApplePlatform, resolveHotkey } from '../../layout/hotkey.service';
 import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
 import { ContextMenuService } from '../../shared/context-menu/context-menu.service';
 import { causeLine } from '../../core/models/control.models';
@@ -281,7 +282,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
             <button type="button" class="sy-tool" data-testid="term-jump-start" aria-label="Jump to start" syTooltip="Jump to the first line" (click)="jumpToStart()">
               <app-icon name="arrow-up-to-line" [size]="11" />
             </button>
-            <button type="button" class="sy-tool" data-testid="term-find-open" aria-label="Find in scrollback" syTooltip="Find in the whole scrollback (⌘F / Ctrl+Shift+F)" (click)="openFind()">
+            <button type="button" class="sy-tool" data-testid="term-find-open" aria-label="Find in scrollback" [syTooltip]="'Find in the whole scrollback (' + findShortcut + ')'" (click)="openFind()">
               <app-icon name="search" [size]="11" />
             </button>
             <button type="button" class="sy-tool" data-testid="term-save" [attr.aria-label]="saved() ? 'Session saved' : 'Save scrollback'" [syTooltip]="saving() ? 'Saving…' : saved() ? 'Saved' : 'Save scrollback to ~/.syre/sessions'" [disabled]="saving()" (click)="saveSession()">
@@ -317,6 +318,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
   `,
 })
 export class XtermPaneComponent implements OnDestroy {
+  readonly findShortcut = isApplePlatform() ? '⌘F' : 'Ctrl+Shift+F';
   readonly taskId = input.required<string>();
   readonly visible = input<boolean>(true);
   readonly embedded = input<boolean>(false);
@@ -620,6 +622,10 @@ export class XtermPaneComponent implements OnDestroy {
         ev.preventDefault();
         this.openFind();
         return false;
+      }
+      if (ev.type === 'keydown') {
+        const hk = resolveHotkey(ev);
+        if (hk && hk.kind !== 'escape') return false;
       }
       return true;
     });

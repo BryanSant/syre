@@ -171,7 +171,7 @@ export class PauseEverythingComponent {
     @if (control.error(); as err) {
       <div
         role="alert"
-        class="flex items-center gap-2 px-3.5 py-1.5 bg-[var(--sy-red-soft)] fs-12 text-[#f6c0c0] shrink-0"
+        class="flex items-center gap-2 px-3.5 py-1.5 bg-[var(--sy-red-soft)] fs-12 text-[var(--sy-red)] shrink-0"
         data-testid="control-error"
       >
         <app-icon name="alert" [size]="12" />

@@ -47,7 +47,7 @@ const DESCRIPTIONS: Record<ControlLabel, string> = {
       white-space: nowrap;
     }
     .sy-ann-orch {
-      color: #c9cbd1;
+      color: var(--sy-text);
       background: var(--sy-raised-strong);
     }
     .sy-ann-asking {
@@ -69,12 +69,12 @@ const DESCRIPTIONS: Record<ControlLabel, string> = {
     }
     .sy-ann-stale {
       color: var(--sy-text-muted);
-      background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.09) 0 4px, transparent 4px 8px);
+      background: repeating-linear-gradient(135deg, var(--sy-raised) 0 4px, transparent 4px 8px);
     }
     .sy-ann-queued {
       color: var(--sy-text-muted);
       background: transparent;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 0 0 1px var(--sy-raised-strong);
     }
     .sy-ann-done {
       color: #a8dbb3;
@@ -83,11 +83,26 @@ const DESCRIPTIONS: Record<ControlLabel, string> = {
     .sy-ann-stopped {
       color: var(--sy-text-muted);
       background: transparent;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 0 0 1px var(--sy-raised-strong);
     }
     .sy-ann-failed {
       color: #f3a3a3;
       background: var(--sy-red-soft);
+    }
+    :host-context([data-theme='light']) .sy-ann-asking {
+      color: #ffffff;
+    }
+    :host-context([data-theme='light']) .sy-ann-held {
+      color: var(--sy-blue);
+    }
+    :host-context([data-theme='light']) .sy-ann-suspended {
+      color: #ffffff;
+    }
+    :host-context([data-theme='light']) .sy-ann-done {
+      color: #145328;
+    }
+    :host-context([data-theme='light']) .sy-ann-failed {
+      color: #991b1b;
     }
   `,
 })

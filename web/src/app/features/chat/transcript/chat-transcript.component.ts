@@ -26,6 +26,7 @@ import { TurnBlock, groupTurns, isFoldable, turnMarkdown, workSummary } from '..
 import { QuestionsStore } from '../../../core/state/questions.store';
 import { copyMarkdown } from '../../../shared/copy-markdown';
 import { ToastService } from '../../../shared/toast/toast.service';
+import { isApplePlatform, shortcutLabel } from '../../../layout/hotkey.service';
 import {
   DEFAULT_EVENT_PX,
   ScrollState,
@@ -515,7 +516,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
           class="sy-icon-btn sy-icon-btn-sm bg-[var(--sy-surface-2)]"
           data-testid="chat-find-open"
           aria-label="Find in conversation"
-          title="Find in conversation (⌘F / Ctrl+F)"
+          [title]="'Find in conversation (' + findShortcut + ')'"
           (click)="openFind()"
         >
           <app-icon name="search" [size]="12" />
@@ -550,6 +551,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   `,
 })
 export class ChatTranscriptComponent {
+  readonly findShortcut = shortcutLabel('f', false, isApplePlatform());
   /** The chat or observed session this is, for paths and file viewers (SYR-AGZBX); null in the gallery. */
   readonly source = input<TranscriptSource | null>(null);
   readonly items = input<TranscriptItem[]>([]);

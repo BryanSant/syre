@@ -151,6 +151,17 @@ type Host interface {
 	OpenExternal(url string) error
 }
 
+// WindowHost is an optional interface a Host implements when the page draws the
+// window's title bar (custom caption controls, drag, and Win11 Snap Layouts).
+type WindowHost interface {
+	WindowDrag()
+	WindowDoubleClick()
+	WindowMinimize()
+	WindowMaximize()
+	WindowClose()
+	SetMaxButtonRect(x, y, w, h float64)
+}
+
 // ErrNotHub: a message from a page that is not the hub's (a subframe from elsewhere,
 // or the window before it signed in).
 var ErrNotHub = errors.New("message not from the hub's origin")
@@ -175,8 +186,42 @@ func HandleMessage(origin, source, raw string, h Host) error {
 		h.Eval(PermissionEvent(m.ID))
 	case desktop.MsgOpenExternal:
 		return h.OpenExternal(m.URL)
+	case desktop.MsgWindowDrag:
+		if wh, ok := h.(WindowHost); ok {
+			wh.WindowDrag()
+		}
+	case desktop.MsgWindowDoubleClick:
+		if wh, ok := h.(WindowHost); ok {
+			wh.WindowDoubleClick()
+		}
+	case desktop.MsgWindowMinimize:
+		if wh, ok := h.(WindowHost); ok {
+			wh.WindowMinimize()
+		}
+	case desktop.MsgWindowMaximize:
+		if wh, ok := h.(WindowHost); ok {
+			wh.WindowMaximize()
+		}
+	case desktop.MsgWindowClose:
+		if wh, ok := h.(WindowHost); ok {
+			wh.WindowClose()
+		}
+	case desktop.MsgMaxButtonRect:
+		if wh, ok := h.(WindowHost); ok {
+			wh.SetMaxButtonRect(m.X, m.Y, m.Width, m.Height)
+		}
 	}
 	return nil
+}
+
+// WindowStateEvent tells the page whether the Windows window is maximized.
+func WindowStateEvent(maximized bool) string {
+	return desktop.EventScript(map[string]any{
+		"type":       desktop.EvWindow,
+		"insetLeft":  0,
+		"fullScreen": false,
+		"maximized":  maximized,
+	})
 }
 
 // PermissionEvent answers permission and requestPermission.

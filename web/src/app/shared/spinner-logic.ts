@@ -60,19 +60,19 @@ export const SPINNER_WORDS: Record<SpinnerState, string> = {
   error: 'error',
 };
 
-/** Text colour of the line next to a spinner, by state (mockup LC table, ≥ 4.5:1 on chrome). */
+/** Text colour of the line next to a spinner, by state (≥ 4.5:1 on chrome in both themes). */
 export const SPINNER_LABEL_COLORS: Record<SpinnerState, string> = {
-  thinking: '#c9bcff',
-  working: '#c9cbd1',
-  waiting: '#9a9ca4',
-  speaking: '#a8e8c2',
-  asking: '#e9c27f',
-  held: '#9ec5ff',
-  you: '#9ec5ff',
-  queued: '#8f9199',
-  idle: '#9a9ca4',
-  done: '#8f9199',
-  error: '#f3a3a3',
+  thinking: 'var(--sy-violet)',
+  working: 'var(--sy-text-secondary)',
+  waiting: 'var(--sy-text-muted)',
+  speaking: 'var(--sy-green)',
+  asking: 'var(--sy-amber)',
+  held: 'var(--sy-blue)',
+  you: 'var(--sy-blue)',
+  queued: 'var(--sy-text-muted)',
+  idle: 'var(--sy-text-muted)',
+  done: 'var(--sy-text-muted)',
+  error: 'var(--sy-red)',
 };
 
 /**
@@ -190,7 +190,7 @@ export function agentDisplayName(agent: string | undefined): string {
 export function heatTextColor(h: number | null): string {
   if (h == null) return 'var(--sy-text-muted)';
   const l = loadLevelOf(h);
-  return l === 'light' ? '#9ec5ff' : l === 'medium' ? '#e9c27f' : '#f3a3a3';
+  return l === 'light' ? 'var(--sy-heat-cool)' : l === 'medium' ? 'var(--sy-heat-warm)' : 'var(--sy-heat-hot)';
 }
 
 /** "desk · medium 55% · cpu" (or "desk · no load data"). */

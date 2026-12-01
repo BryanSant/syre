@@ -71,15 +71,15 @@ let nextPickerId = 0;
                   (click)="pickSuggestion(entry)"
                   class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left fs-12 transition cursor-pointer"
                   [class.bg-[#272a33]]="activeIdx() === i"
-                  [class.text-[#f4f4f5]]="activeIdx() === i"
-                  [class.text-[#c8cad0]]="activeIdx() !== i"
+                  [class.text-[var(--sy-text)]]="activeIdx() === i"
+                  [class.text-[var(--sy-text-secondary)]]="activeIdx() !== i"
                 >
                   <div class="flex items-center gap-2 min-w-0">
-                    <app-icon [name]="entry.is_git_repo ? 'git-branch' : 'folder'" [size]="12" [class.text-[#69b879]]="entry.is_git_repo" [class.text-[#8a8c94]]="!entry.is_git_repo" />
+                    <app-icon [name]="entry.is_git_repo ? 'git-branch' : 'folder'" [size]="12" [class.text-[var(--sy-green)]]="entry.is_git_repo" [class.text-[var(--sy-text-muted)]]="!entry.is_git_repo" />
                     <span class="font-mono-ide truncate">{{ entry.path }}</span>
                   </div>
                   @if (entry.is_git_repo) {
-                    <span class="rounded bg-[#69b879]/15 px-1.5 py-0.5 fs-9 font-mono-ide text-[#8cd49b] shrink-0">git</span>
+                    <span class="rounded bg-[var(--sy-green-soft)] px-1.5 py-0.5 fs-9 font-mono-ide text-[var(--sy-green)] shrink-0">git</span>
                   }
                 </button>
               }

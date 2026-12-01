@@ -205,9 +205,9 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
           >
             <app-icon [name]="e.agent" [size]="11" [class.opacity-50]="!!e.reason" />
             <span
-              [class.text-[#b4b6be]]="!e.reason && e.row?.health !== 'exhausted'"
+              [class.text-[var(--sy-text-secondary)]]="!e.reason && e.row?.health !== 'exhausted'"
               [class.text-[var(--sy-text-muted)]]="!!e.reason"
-              [class.text-[#f3a5a5]]="e.row?.health === 'exhausted'"
+              [class.text-[var(--sy-red)]]="e.row?.health === 'exhausted'"
               [class.line-through]="e.row?.health === 'exhausted'"
               [attr.data-exhausted]="e.row?.health === 'exhausted' ? 'true' : null"
               >{{ e.label }}</span
@@ -220,10 +220,10 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                 <!-- SYR-8EGC1: the struck-through red name says it; screen readers get words. -->
                 <span class="sy-sr-only">{{ exhaustedText(e.row) }}</span>
               } @else {
-                <span class="font-mono-ide" [class.text-[#f0c27a]]="e.row.health === 'warning'">{{ e.row.percent }}%</span>
+                <span class="font-mono-ide" [class.text-[var(--sy-amber)]]="e.row.health === 'warning'">{{ e.row.percent }}%</span>
               }
             } @else {
-              <span class="text-[var(--sy-text-muted)] opacity-70" data-testid="usage-muted-reason">{{ e.reason }}</span>
+              <span class="text-[var(--sy-text-muted)]" data-testid="usage-muted-reason">{{ e.reason }}</span>
             }
           </span>
         } @empty {
@@ -259,7 +259,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
               <app-icon [name]="r.account.agent" [size]="14" />
               <span class="flex-1 min-w-0">
                 <span class="block truncate fs-12.5 font-medium text-[var(--sy-text)]">
-                  <span [class.line-through]="r.health === 'exhausted'" [class.text-[#f3a5a5]]="r.health === 'exhausted'" data-testid="usage-account-name">{{ r.account.label }}</span>
+                  <span [class.line-through]="r.health === 'exhausted'" [class.text-[var(--sy-red)]]="r.health === 'exhausted'" data-testid="usage-account-name">{{ r.account.label }}</span>
                   @if (billing(r.account); as b) {
                     <span class="font-normal text-[var(--sy-text-muted)]" data-testid="usage-plan">· {{ b }}</span>
                   }
@@ -269,8 +269,8 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                 </span>
                 <span
                   class="block truncate fs-11.5"
-                  [class.text-[#f3a5a5]]="r.health === 'exhausted' || r.health === 'logged_out'"
-                  [class.text-[#f0c27a]]="r.health === 'warning'"
+                  [class.text-[var(--sy-red)]]="r.health === 'exhausted' || r.health === 'logged_out'"
+                  [class.text-[var(--sy-amber)]]="r.health === 'warning'"
                   [class.text-[var(--sy-text-muted)]]="r.health === 'ok' || r.health === 'unknown'"
                   data-testid="usage-state"
                 >
@@ -296,7 +296,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
               <div class="mt-1.5 ml-[22px] space-y-1" data-testid="usage-windows">
                 @for (w of r.windows; track w.window) {
                   <div class="flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="usage-window" [attr.data-window]="w.window" [syTooltip]="resetText(w)">
-                    <span class="w-[110px] shrink-0 truncate" [class.line-through]="windowExhausted(w)" [class.text-[#f3a5a5]]="windowExhausted(w)">{{ displayName(w) }}</span>
+                    <span class="w-[110px] shrink-0 truncate" [class.line-through]="windowExhausted(w)" [class.text-[var(--sy-red)]]="windowExhausted(w)">{{ displayName(w) }}</span>
                     <span class="h-1 flex-1 rounded-full bg-[var(--sy-raised-strong)] overflow-hidden">
                       <span
                         class="block h-full rounded-full"
@@ -306,7 +306,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                         [class.bg-[var(--sy-blue)]]="!windowExhausted(w) && windowPct(w) < 80"
                       ></span>
                     </span>
-                    <span class="w-[92px] shrink-0 text-right font-mono-ide" [class.text-[#f3a5a5]]="windowExhausted(w)">
+                    <span class="w-[92px] shrink-0 text-right font-mono-ide" [class.text-[var(--sy-red)]]="windowExhausted(w)">
                       @if (windowExhausted(w)) {
                         <span class="sy-sr-only">exhausted, resets </span>{{ countdown(w.resets_at) || 'exhausted' }}
                       } @else {

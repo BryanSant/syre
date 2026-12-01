@@ -22,12 +22,12 @@ import { AGENT_MARKS } from './agent-marks';
     } @else {
     @switch (name()) {
       @case ('shell') {
-        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[#9ca3af]">
+        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[var(--sy-text-secondary)]">
           <path d="M3 4.5 6.8 8 3 11.5M8.2 11.5H13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       }
       @case ('mock') {
-        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[#a78bfa]">
+        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0 text-[var(--sy-violet)]">
           <path d="M9.2 1.8 3.8 9h4l-.8 5.2L12.4 7h-4l.8-5.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
         </svg>
       }

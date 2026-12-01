@@ -50,7 +50,7 @@ let pickerId = 0;
               <app-icon [name]="iconOf(m)" [size]="15" />
             </span>
             <span class="flex-1 min-w-0">
-              <span class="sy-menu-label block" [class.text-[#f0c27a]]="amber">{{ m.label }}</span>
+              <span class="sy-menu-label block" [class.text-[var(--sy-amber)]]="amber">{{ m.label }}</span>
               @if (m.description) {
                 <span class="sy-menu-desc block">{{ m.description }}</span>
               }

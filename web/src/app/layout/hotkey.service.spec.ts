@@ -8,27 +8,30 @@ function key(init: KeyboardEventInit): KeyboardEvent {
 }
 
 describe('resolveHotkey', () => {
-  it('maps palette and tab shortcuts', () => {
-    expect(resolveHotkey(key({ key: 'k', metaKey: true }))).toEqual({ kind: 'palette' });
-    expect(resolveHotkey(key({ key: 'K', ctrlKey: true }))).toEqual({ kind: 'palette' });
-    expect(resolveHotkey(key({ key: 'P', metaKey: true, shiftKey: true }))).toEqual({
+  it('maps palette and Apple tab shortcuts', () => {
+    expect(resolveHotkey(key({ key: 'k', metaKey: true }), true)).toEqual({ kind: 'palette' });
+    expect(resolveHotkey(key({ key: 'K', ctrlKey: true }), true)).toEqual({ kind: 'palette' });
+    expect(resolveHotkey(key({ key: 'P', metaKey: true, shiftKey: true }), true)).toEqual({
       kind: 'palette',
     });
-    expect(resolveHotkey(key({ key: 'j', ctrlKey: true }))).toBeNull();
-    expect(resolveHotkey(key({ key: '3', metaKey: true }))).toEqual({
+    expect(resolveHotkey(key({ key: 'j', ctrlKey: true }), true)).toBeNull();
+    expect(resolveHotkey(key({ key: '3', metaKey: true }), true)).toEqual({
       kind: 'select-tab',
       index: 2,
     });
-    expect(resolveHotkey(key({ key: 'w', metaKey: true }))).toEqual({ kind: 'close-tab' });
-    expect(resolveHotkey(key({ key: '\\', metaKey: true }))).toBeNull();
-    expect(resolveHotkey(key({ key: 'Escape' }))).toEqual({ kind: 'escape' });
+    expect(resolveHotkey(key({ key: 'w', metaKey: true }), true)).toEqual({ kind: 'close-tab' });
+    expect(resolveHotkey(key({ key: '\\', metaKey: true }), true)).toBeNull();
+    expect(resolveHotkey(key({ key: 'Escape' }), true)).toEqual({ kind: 'escape' });
   });
 
-  it('leaves Ctrl+W, Ctrl+\\ and Ctrl+digits to the terminal', () => {
-    expect(resolveHotkey(key({ key: 'w', ctrlKey: true }))).toBeNull();
-    expect(resolveHotkey(key({ key: '\\', ctrlKey: true }))).toBeNull();
-    expect(resolveHotkey(key({ key: '1', ctrlKey: true }))).toBeNull();
-    expect(resolveHotkey(key({ key: 'a' }))).toBeNull();
+  it('uses Ctrl+1-9 and Ctrl+W on Windows/Linux and leaves Ctrl on Apple to the terminal', () => {
+    expect(resolveHotkey(key({ key: 'w', ctrlKey: true }), true)).toBeNull();
+    expect(resolveHotkey(key({ key: '1', ctrlKey: true }), true)).toBeNull();
+    expect(resolveHotkey(key({ key: 'w', ctrlKey: true }), false)).toEqual({ kind: 'close-tab' });
+    expect(resolveHotkey(key({ key: '1', ctrlKey: true }), false)).toEqual({ kind: 'select-tab', index: 0 });
+    expect(resolveHotkey(key({ key: 'w', metaKey: true }), false)).toBeNull();
+    expect(resolveHotkey(key({ key: '\\', ctrlKey: true }), false)).toBeNull();
+    expect(resolveHotkey(key({ key: 'a' }), false)).toBeNull();
   });
 });
 

@@ -64,7 +64,7 @@ export interface ComposerSubmit {
     >
       @if (dragOver()) {
         <div class="absolute inset-0 z-10 rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-1)]/95 flex items-center justify-center pointer-events-none">
-          <span class="inline-flex items-center gap-2 fs-12.5 text-[#a9c9f7]">
+          <span class="inline-flex items-center gap-2 fs-12.5 text-[var(--sy-blue)]">
             <app-icon name="paperclip" [size]="14" />
             Drop files to attach them on {{ machineLabel() }}
           </span>
@@ -76,9 +76,9 @@ export interface ComposerSubmit {
         <div
           class="flex flex-wrap items-center gap-2 mx-2 mt-2 rounded-[var(--sy-radius-lg)] px-3 py-2 fs-12"
           [class.bg-[var(--sy-red-soft)]]="w.kind === 'logged_out'"
-          [class.text-[#f6c0c0]]="w.kind === 'logged_out'"
+          [class.text-[var(--sy-red)]]="w.kind === 'logged_out'"
           [class.bg-[var(--sy-amber-soft)]]="w.kind !== 'logged_out'"
-          [class.text-[#f3d29b]]="w.kind !== 'logged_out'"
+          [class.text-[var(--sy-amber)]]="w.kind !== 'logged_out'"
           role="status"
           data-testid="composer-warning"
         >

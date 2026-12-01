@@ -101,8 +101,8 @@ function capitalize(s: string): string {
             </span>
             <span
               class="sy-menu-desc block truncate"
-              [class.!text-[#f3a5a5]]="h === 'logged_out' || h === 'exhausted'"
-              [class.!text-[#f0c27a]]="h === 'warning'"
+              [class.!text-[var(--sy-red)]]="h === 'logged_out' || h === 'exhausted'"
+              [class.!text-[var(--sy-amber)]]="h === 'warning'"
             >
               {{ stateLine(a) }}
             </span>

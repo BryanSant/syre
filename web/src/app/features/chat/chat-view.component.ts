@@ -261,7 +261,7 @@ export function chatTitleFrom(text: string): string {
       }
       @if (bannerError()) {
         <div class="max-w-3xl w-full mx-auto px-4">
-          <div role="alert" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f6c0c0]">
+          <div role="alert" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ bannerError() }}</span>
             <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Dismiss" (click)="clearErrors()">

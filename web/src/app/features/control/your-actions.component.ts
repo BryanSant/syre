@@ -80,7 +80,7 @@ const KIND_LABELS: Record<string, string> = {
                 @if (taskSid(ev); as sid) {
                   <button
                     type="button"
-                    class="font-mono-ide text-[#7aa2d6] hover:text-[#a8c6ee] underline underline-offset-2 cursor-pointer"
+                    class="font-mono-ide text-[var(--sy-blue)] hover:opacity-80 underline underline-offset-2 cursor-pointer"
                     (click)="openTask(ev)"
                     [attr.aria-label]="'Open task ' + (sid | displayId)"
                   >
@@ -90,7 +90,7 @@ const KIND_LABELS: Record<string, string> = {
                 @if (chatSid(ev); as sid) {
                   <button
                     type="button"
-                    class="font-mono-ide text-[#7aa2d6] hover:text-[#a8c6ee] underline underline-offset-2 cursor-pointer"
+                    class="font-mono-ide text-[var(--sy-blue)] hover:opacity-80 underline underline-offset-2 cursor-pointer"
                     (click)="openChat(ev)"
                     [attr.aria-label]="'Open chat ' + (sid | displayId)"
                   >

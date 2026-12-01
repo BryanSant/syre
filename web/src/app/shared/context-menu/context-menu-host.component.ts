@@ -74,7 +74,7 @@ export const CONTEXT_MENU_LEAVE_MS = 120;
                 <span class="sy-menu-label truncate font-normal">{{ entry.label }}</span>
               </span>
               @if (entry.shortcut) {
-                <span class="shrink-0 fs-11 font-mono-ide text-[#7c7e88]">{{ entry.shortcut }}</span>
+                <span class="shrink-0 fs-11 font-mono-ide text-[var(--sy-text-muted)]">{{ entry.shortcut }}</span>
               }
             </button>
           }

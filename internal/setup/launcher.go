@@ -568,7 +568,9 @@ func shortcutScript(sc Shortcut) string {
 		"$s.Description=" + psQuote(sc.Description) + "; " +
 		"$s.WindowStyle=7; $s.Save(); " +
 		"try { Add-Type -TypeDefinition " + psQuote(lnkAppIDType) + "; " +
-		"[SyreLnk]::SetAppID(" + psQuote(sc.Path) + ", " + psQuote(AppUserModelID) + ") } catch { }"
+		"[SyreLnk]::SetAppID(" + psQuote(sc.Path) + ", " + psQuote(AppUserModelID) + ") } catch { }; " +
+		"try { Add-Type -Namespace SyreShell -Name Notify -MemberDefinition '[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int e, uint f, IntPtr i1, IntPtr i2);'; " +
+		"[SyreShell.Notify]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero) } catch { }"
 }
 
 // readShortcutScript prints the shortcut's fields, one per line.

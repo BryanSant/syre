@@ -23,6 +23,10 @@ const (
 	// double-clicked, with the left button.
 	MsgWindowDrag        = "windowDrag"        // move the window with the mouse
 	MsgWindowDoubleClick = "windowDoubleClick" // zoom or minimize, as the OS is set
+	MsgWindowMinimize    = "windowMinimize"    // minimize the window
+	MsgWindowMaximize    = "windowMaximize"    // toggle maximize / restore
+	MsgWindowClose       = "windowClose"       // close (hide) the window
+	MsgMaxButtonRect     = "maxButtonRect"     // {x, y, width, height}: maximize button bounds (CSS px) for Win11 Snap Layouts
 	MsgTitleBarHeight    = "titleBarHeight"    // {height}: the page's title bar, CSS px
 	MsgPaste             = "paste"             // paste clipboard into the focused element (macOS WKWebView)
 )
@@ -42,7 +46,10 @@ type Message struct {
 	Body  string `json:"body,omitempty"`
 	Tag   string `json:"tag,omitempty"`
 	URL   string `json:"url,omitempty"`
-	// Height is a titleBarHeight's, in CSS pixels.
+	// Geometry in CSS pixels (titleBarHeight uses Height; maxButtonRect uses X, Y, Width, Height).
+	X      float64 `json:"x,omitempty"`
+	Y      float64 `json:"y,omitempty"`
+	Width  float64 `json:"width,omitempty"`
 	Height float64 `json:"height,omitempty"`
 }
 
@@ -70,7 +77,12 @@ func ParseMessage(raw string) (Message, error) {
 		if m.URL != "" && !IsAppPath(m.URL) {
 			return Message{}, fmt.Errorf("notify url %q is not a path in the app", m.URL)
 		}
-	case MsgPermission, MsgRequestPermission, MsgWindowDrag, MsgWindowDoubleClick, MsgPaste:
+	case MsgPermission, MsgRequestPermission, MsgWindowDrag, MsgWindowDoubleClick,
+		MsgWindowMinimize, MsgWindowMaximize, MsgWindowClose, MsgPaste:
+	case MsgMaxButtonRect:
+		if m.X < 0 || m.Y < 0 || m.Width < 0 || m.Height < 0 || m.Width > 400 || m.Height > 200 {
+			return Message{}, fmt.Errorf("maxButtonRect (%v,%v,%v,%v) is out of range", m.X, m.Y, m.Width, m.Height)
+		}
 	case MsgTitleBarHeight:
 		if m.Height < 20 || m.Height > 120 {
 			return Message{}, fmt.Errorf("title bar height %v is out of range", m.Height)
@@ -106,9 +118,22 @@ func clip(s string, n int) string {
 // window.__syreHost tells the web app it is in the desktop app (its HostService).
 // platform is "macos", "windows" or "linux"; bridge is "webkit" or "webview2".
 func InjectScript(platform, bridge, version string) string {
-	info, _ := json.Marshal(map[string]string{"platform": platform, "bridge": bridge, "version": version})
+	return InjectScriptWithTitleBar(platform, bridge, version, nil)
+}
+
+// InjectScriptWithTitleBar is like InjectScript, with an optional titleBar descriptor
+// (e.g. {"style": "overlay", "insetLeft": 0, "controls": "windows"}).
+func InjectScriptWithTitleBar(platform, bridge, version string, titleBar map[string]any) string {
+	m := map[string]any{"platform": platform, "bridge": bridge, "version": version}
+	if titleBar != nil {
+		m["titleBar"] = titleBar
+	}
+	info, _ := json.Marshal(m)
 	return "if (window.top === window) { Object.defineProperty(window, '__syreHost', " +
-		"{ value: Object.freeze(" + string(info) + "), configurable: false, writable: false }); }"
+		"{ value: Object.freeze(" + string(info) + "), configurable: false, writable: false }); " +
+		"window.addEventListener('keydown', function(e) { " +
+		"if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key && e.key.toLowerCase() === 'p') { e.preventDefault(); } " +
+		"}, true); }"
 }
 
 // EventScript dispatches one "syrehost" event to the page (detail is JSON-encoded).
