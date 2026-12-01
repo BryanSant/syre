@@ -13,7 +13,13 @@ func detach(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
+	// CREATE_NO_WINDOW and DETACHED_PROCESS are mutually exclusive on Windows; when
+	// hideWindow already requested a windowless console, keep it so console children
+	// inherit it instead of allocating visible terminal windows.
+	if cmd.SysProcAttr.CreationFlags&windows.CREATE_NO_WINDOW == 0 {
+		cmd.SysProcAttr.CreationFlags |= windows.DETACHED_PROCESS
+	}
 	cmd.SysProcAttr.HideWindow = true
 }
 
@@ -34,12 +40,13 @@ func startDetached(mk func() *exec.Cmd) {
 	_ = cmd.Process.Release()
 }
 
-// hideWindow keeps a console program the tray runs (syre tray-status) from flashing a
-// console window.
+// hideWindow keeps a console program the tray runs (syre tray-status, syre stop) from
+// flashing a console window.
 func hideWindow(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
+	cmd.SysProcAttr.CreationFlags &^= windows.DETACHED_PROCESS
 	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
 	cmd.SysProcAttr.HideWindow = true
 }

@@ -7,6 +7,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// hideWindow keeps a console child (such as schtasks) from flashing a console/terminal
+// window when invoked from a console-less process like the system tray or desktop app.
+func hideWindow(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
+	cmd.SysProcAttr.HideWindow = true
+}
+
 // spawnDetached starts name in a new process group, detached from this console, and
 // does not wait for it.
 func spawnDetached(name string, args ...string) error {

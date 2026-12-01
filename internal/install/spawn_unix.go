@@ -8,6 +8,8 @@ import (
 	"syscall"
 )
 
+func hideWindow(*exec.Cmd) {}
+
 // spawnDetached starts name in its own session and does not wait for it.
 func spawnDetached(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
