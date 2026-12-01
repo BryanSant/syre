@@ -261,6 +261,31 @@ test.describe('Mode UI (desktop)', () => {
           return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === el;
         }),
       ).toBe(true);
+
+      const tabs = page.getByTestId('command-tabs');
+      const viewport = tabs.locator('.sy-tab-viewport');
+      const left = tabs.getByRole('button', { name: 'Scroll tabs left' });
+      const right = tabs.getByRole('button', { name: 'Scroll tabs right' });
+      await expect(right).toBeHidden();
+      await tabs.evaluate((el, width) => {
+        el.style.width = `${width - 20}px`;
+      }, await viewport.locator(':scope > div').evaluate((el) => el.clientWidth));
+      await expect(tabs.locator('button[aria-label="Scroll tabs right"]')).toBeAttached();
+      await viewport.evaluate((el) => { el.scrollLeft = 0; });
+      await expect(right).toBeVisible();
+      await expect(left).toBeHidden();
+      await expect(viewport).toHaveCSS('scrollbar-width', 'none');
+      await expect(viewport).toHaveCSS('overflow-y', 'hidden');
+      await right.click();
+      await expect(right).toBeHidden();
+      await expect(left).toBeVisible();
+      await left.click();
+      await expect(left).toBeHidden();
+      await expect(right).toBeVisible();
+      await expect(tab.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+      await tabs.evaluate((el) => { el.style.removeProperty('width'); });
+      await expect(right).toBeHidden();
+
       const strip = page.getByTestId('session-strip');
       await expect(strip).toContainText('GOAL');
       await expect(strip).toContainText('Tidy the release notes');

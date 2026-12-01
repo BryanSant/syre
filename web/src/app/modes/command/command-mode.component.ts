@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, afterNextRender, computed, effect, inject, signal, untracked, viewChild, Injector } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild, Injector } from '@angular/core';
 import { routeSid } from '../../core/routing/sid-links';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -81,80 +81,96 @@ function loginPtyIdFromTab(id: string): string {
       }
 
       <main class="flex-1 min-w-0 flex flex-col overflow-hidden" aria-label="Conversations">
-        <!-- The tablist owns only its tabs (axe aria-required-children), so each tab's close
-             button and New session are its siblings in one grid row. The tablist is a subgrid
-             spanning a column per tab, so close button i lands in tab i's column, over the
-             tab's right padding. -->
-        <div class="grid grid-flow-col auto-cols-max items-end justify-start gap-0.5 px-3 pt-2 shrink-0 border-b border-[var(--sy-hairline)] overflow-x-auto" data-testid="command-tabs">
-          <div class="grid grid-cols-subgrid items-end row-start-1" [style.grid-column]="'1 / span ' + tabs().length" role="tablist" aria-label="Conversations" (keydown)="onTabKey($event)">
-            @for (t of tabs(); track t.id) {
-              <div class="flex items-center" [attr.data-tab]="t.id === executor ? 'executor' : t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid" [syContextMenu]="tabMenuFor(t)">
-                <button
-                  type="button"
-                  role="tab"
-                  class="sy-command-tab"
-                  [id]="'sy-ctab-' + t.id"
-                  [attr.aria-selected]="activeId() === t.id"
-                  [attr.aria-controls]="'sy-cpanel-' + t.id"
-                  [tabindex]="activeId() === t.id ? 0 : -1"
-                  [class.sy-command-tab-closable]="t.id !== executor"
-                  [syTooltip]="t.tooltip"
-                  syTooltipPlacement="bottom"
-                  (click)="select(t.id)"
-                >
-                  @if (t.id === executor) {
-                    <img src="crown.svg" alt="" draggable="false" aria-hidden="true" class="sy-command-tab-crown shrink-0" />
-                  } @else {
-                    <app-icon [name]="t.icon" [size]="13" />
-                  }
-                  @if (t.file) {
-                    <span class="max-w-[220px] truncate font-mono-ide">{{ t.label }}</span>
-                  } @else {
-                    <span class="max-w-[320px] truncate">{{ t.label }}</span>
-                  }
-                  @if (t.attention) {
-                    <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
-                    <span class="sy-sr-only">(waiting for you)</span>
-                  }
-                </button>
-              </div>
-            }
-          </div>
-          @for (t of tabs(); track t.id; let i = $index) {
-            @if (t.id !== executor) {
-              <button
-                type="button"
-                class="sy-icon-btn sy-tab-close row-start-1 self-center justify-self-end mr-1"
-                [style.grid-column]="i + 1"
-                tabindex="-1"
-                [attr.aria-label]="'Close ' + t.label"
-                [attr.data-testid]="'close-tab-' + (t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid)"
-                (click)="close(t.id)"
-              >
-                <app-icon name="close" [size]="11" />
-              </button>
-            }
+        <div #tabStrip class="flex items-end shrink-0 border-b border-[var(--sy-hairline)]" data-testid="command-tabs">
+          @if (tabsOverflow()) {
+            <button type="button" class="sy-icon-btn sy-tab-scroll" [class.invisible]="!canScrollTabsLeft()"
+                    aria-label="Scroll tabs left" (click)="scrollTabs(-1)">
+              <app-icon name="chevron-right" [size]="14" class="rotate-180" />
+            </button>
           }
-          <div class="row-start-1" [style.grid-column]="tabs().length + 1">
-            <sy-popover label="New session" placement="bottom-start" panelClass="w-[220px]">
-              <button type="button" syPopoverTrigger class="sy-icon-btn mb-1 ml-1" aria-label="New session" syTooltip="New agent chat or terminal" data-testid="command-new">
-                <app-icon name="plus" [size]="14" />
-              </button>
-              <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="ui.newSession('chat')">
-                <app-icon name="sparkle" [size]="14" />
-                <span class="sy-menu-label">New agent chat…</span>
-              </button>
-              <button type="button" role="menuitem" class="sy-menu-item items-center" data-testid="command-new-terminal" (click)="ui.terminal($event)">
-                <app-icon name="shell" [size]="14" />
-                <span class="sy-menu-label">New terminal</span>
-              </button>
-              <button type="button" role="menuitem" class="sy-menu-item items-center" data-testid="command-terminal-in-project" (click)="ui.newSession('terminal')">
-                <app-icon name="project" [size]="14" />
-                <span class="sy-menu-label">Terminal in a project…</span>
-                <span class="sy-kbd ml-auto" aria-hidden="true">⌥</span>
-              </button>
-            </sy-popover>
+          <div #tabViewport class="sy-tab-viewport flex-1 min-w-0" (scroll)="updateTabOverflow()">
+            <!-- The tablist owns only its tabs (axe aria-required-children), so each tab's close
+                 button and New session are its siblings in one grid row. The tablist is a subgrid
+                 spanning a column per tab, so close button i lands in tab i's column, over the
+                 tab's right padding. -->
+            <div class="grid grid-flow-col auto-cols-max items-end w-max gap-0.5 px-3 pt-2" #tabTrack>
+              <div class="grid grid-cols-subgrid items-end row-start-1" [style.grid-column]="'1 / span ' + tabs().length" role="tablist" aria-label="Conversations" (keydown)="onTabKey($event)">
+                @for (t of tabs(); track t.id) {
+                  <div class="flex items-center" [attr.data-tab]="t.id === executor ? 'executor' : t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid" [syContextMenu]="tabMenuFor(t)">
+                    <button
+                      type="button"
+                      role="tab"
+                      class="sy-command-tab"
+                      [id]="'sy-ctab-' + t.id"
+                      [attr.aria-selected]="activeId() === t.id"
+                      [attr.aria-controls]="'sy-cpanel-' + t.id"
+                      [tabindex]="activeId() === t.id ? 0 : -1"
+                      [class.sy-command-tab-closable]="t.id !== executor"
+                      [syTooltip]="t.tooltip"
+                      syTooltipPlacement="bottom"
+                      (click)="select(t.id)"
+                    >
+                      @if (t.id === executor) {
+                        <img src="crown.svg" alt="" draggable="false" aria-hidden="true" class="sy-command-tab-crown shrink-0" />
+                      } @else {
+                        <app-icon [name]="t.icon" [size]="13" />
+                      }
+                      @if (t.file) {
+                        <span class="max-w-[220px] truncate font-mono-ide">{{ t.label }}</span>
+                      } @else {
+                        <span class="max-w-[320px] truncate">{{ t.label }}</span>
+                      }
+                      @if (t.attention) {
+                        <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
+                        <span class="sy-sr-only">(waiting for you)</span>
+                      }
+                    </button>
+                  </div>
+                }
+              </div>
+              @for (t of tabs(); track t.id; let i = $index) {
+                @if (t.id !== executor) {
+                  <button
+                    type="button"
+                    class="sy-icon-btn sy-tab-close row-start-1 self-center justify-self-end mr-1"
+                    [style.grid-column]="i + 1"
+                    tabindex="-1"
+                    [attr.aria-label]="'Close ' + t.label"
+                    [attr.data-testid]="'close-tab-' + (t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid)"
+                    (click)="close(t.id)"
+                  >
+                    <app-icon name="close" [size]="11" />
+                  </button>
+                }
+              }
+              <div class="row-start-1" [style.grid-column]="tabs().length + 1">
+                <sy-popover label="New session" placement="bottom-start" panelClass="w-[220px]">
+                  <button type="button" syPopoverTrigger class="sy-icon-btn mb-1 ml-1" aria-label="New session" syTooltip="New agent chat or terminal" data-testid="command-new">
+                    <app-icon name="plus" [size]="14" />
+                  </button>
+                  <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="ui.newSession('chat')">
+                    <app-icon name="sparkle" [size]="14" />
+                    <span class="sy-menu-label">New agent chat…</span>
+                  </button>
+                  <button type="button" role="menuitem" class="sy-menu-item items-center" data-testid="command-new-terminal" (click)="ui.terminal($event)">
+                    <app-icon name="shell" [size]="14" />
+                    <span class="sy-menu-label">New terminal</span>
+                  </button>
+                  <button type="button" role="menuitem" class="sy-menu-item items-center" data-testid="command-terminal-in-project" (click)="ui.newSession('terminal')">
+                    <app-icon name="project" [size]="14" />
+                    <span class="sy-menu-label">Terminal in a project…</span>
+                    <span class="sy-kbd ml-auto" aria-hidden="true">⌥</span>
+                  </button>
+                </sy-popover>
+              </div>
+            </div>
           </div>
+          @if (tabsOverflow()) {
+            <button type="button" class="sy-icon-btn sy-tab-scroll" [class.invisible]="!canScrollTabsRight()"
+                    aria-label="Scroll tabs right" (click)="scrollTabs(1)">
+              <app-icon name="chevron-right" [size]="14" />
+            </button>
+          }
         </div>
 
         <div class="flex-1 min-h-0 relative">
@@ -231,6 +247,18 @@ function loginPtyIdFromTab(id: string): string {
     }
   `,
   styles: `
+    .sy-tab-viewport {
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+    }
+    .sy-tab-viewport::-webkit-scrollbar {
+      display: none;
+    }
+    .sy-tab-scroll {
+      flex: none;
+      margin-bottom: 0.25rem;
+    }
     .sy-command-tab {
       display: flex;
       align-items: center;
@@ -430,7 +458,57 @@ export class CommandModeComponent {
     return disambiguateTabLabels(out);
   });
 
+  private readonly tabStrip = viewChild.required<ElementRef<HTMLElement>>('tabStrip');
+  private readonly tabViewport = viewChild.required<ElementRef<HTMLElement>>('tabViewport');
+  private readonly tabTrack = viewChild.required<ElementRef<HTMLElement>>('tabTrack');
+  readonly tabsOverflow = signal(false);
+  readonly canScrollTabsLeft = signal(false);
+  readonly canScrollTabsRight = signal(false);
+
+  updateTabOverflow(): void {
+    const viewport = this.tabViewport().nativeElement;
+    const track = this.tabTrack().nativeElement;
+    this.tabsOverflow.set(track.offsetWidth > this.tabStrip().nativeElement.clientWidth);
+    this.canScrollTabsLeft.set(viewport.scrollLeft > 0.5);
+    this.canScrollTabsRight.set(viewport.scrollWidth - viewport.clientWidth - viewport.scrollLeft > 0.5);
+  }
+
+  scrollTabs(direction: -1 | 1): void {
+    const viewport = this.tabViewport().nativeElement;
+    viewport.scrollLeft += direction * Math.max(1, viewport.clientWidth * 0.8);
+  }
+
   constructor() {
+    const destroyRef = inject(DestroyRef);
+    afterNextRender(() => {
+      this.updateTabOverflow();
+      if (typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(() => this.updateTabOverflow());
+      observer.observe(this.tabViewport().nativeElement);
+      observer.observe(this.tabTrack().nativeElement);
+      destroyRef.onDestroy(() => observer.disconnect());
+    });
+
+    let revealedTab: HTMLElement | null = null;
+    let hadOverflow = false;
+    afterRenderEffect(() => {
+      this.tabs(); // A routed tab can be added after its ID becomes active.
+      const overflow = this.tabsOverflow();
+      const viewport = this.tabViewport().nativeElement;
+      const tab = viewport.ownerDocument.getElementById('sy-ctab-' + this.activeId());
+      if (tab && (tab !== revealedTab || overflow !== hadOverflow)) {
+        const viewportBounds = viewport.getBoundingClientRect();
+        const tabBounds = tab.getBoundingClientRect();
+        if (tabBounds.left < viewportBounds.left || tabBounds.width > viewportBounds.width) {
+          viewport.scrollLeft += tabBounds.left - viewportBounds.left;
+        } else if (tabBounds.right > viewportBounds.right) {
+          viewport.scrollLeft += tabBounds.right - viewportBounds.right;
+        }
+      }
+      revealedTab = tab;
+      hadOverflow = overflow;
+    });
+
     // Opening /command/<sid> opens that session as a tab (or selects it in the executor).
     effect(() => {
       const it = this.activeItem();
