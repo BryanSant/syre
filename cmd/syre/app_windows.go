@@ -305,8 +305,9 @@ func (a *app) createWindow() error {
 		return fmt.Errorf("syre app: RegisterClassEx: %w", err)
 	}
 	w, h := winapp.DefaultWindow.Width, winapp.DefaultWindow.Height
+	// The native caption displays the class icon and window controls without a title.
 	hwnd, _, err := procCreateWindowExW.Call(0,
-		uintptr(unsafe.Pointer(utf16(a.inst.Class))), uintptr(unsafe.Pointer(utf16("Syre"))),
+		uintptr(unsafe.Pointer(utf16(a.inst.Class))), 0,
 		wsOverlappedWindow, cwUseDefault, cwUseDefault, uintptr(w), uintptr(h), 0, 0, inst, 0)
 	if hwnd == 0 {
 		return fmt.Errorf("syre app: CreateWindowEx: %w", err)
