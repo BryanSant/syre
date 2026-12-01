@@ -210,6 +210,11 @@ export class HostService {
     this.post({ type: 'openExternal', url });
   }
 
+  /** Triggers a native paste into the focused element (macOS WKWebView, avoids WebKit's Paste pill). */
+  paste(): void {
+    this.post({ type: 'paste' });
+  }
+
   private ask(type: 'permission' | 'requestPermission'): Promise<HostPermission> {
     if (!this.isDesktopApp) return Promise.resolve('denied');
     const id = this.nextId++;

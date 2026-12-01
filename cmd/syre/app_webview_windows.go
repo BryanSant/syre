@@ -115,9 +115,9 @@ func (a *app) controllerCompleted(code uintptr, ctl unsafe.Pointer) uintptr {
 	return 0
 }
 
-// configure applies the app's settings: no status bar, no dropping files or links
-// onto the window (that would navigate it), no swipe navigation, and the user agent
-// suffix. Developer tools only in development builds.
+// configure applies the app's settings: no status bar, no built-in context menus,
+// no dropping files or links onto the window (that would navigate it), no swipe
+// navigation, and the user agent suffix. Developer tools only in development builds.
 func (a *app) configure() {
 	s, err := comGetPtr(a.webview, wvGetSettings)
 	if err != nil || s == nil {
@@ -126,6 +126,7 @@ func (a *app) configure() {
 	}
 	_ = comPutBool(s, setPutIsStatusBarEnabled, false)
 	_ = comPutBool(s, setPutAreDevToolsEnabled, version == "dev")
+	_ = comPutBool(s, setPutAreDefaultContextMenusEnabled, false)
 	if s2 := comQuery(s, iidSettings2); s2 != nil {
 		ua, err := comGetString(s2, set2GetUserAgent)
 		if err == nil && ua != "" && !strings.Contains(ua, "SyreDesktop/") {

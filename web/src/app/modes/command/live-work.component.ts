@@ -8,6 +8,9 @@ import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/acti
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import { IconComponent } from '../../shared/icon.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
+import { ContextMenuDirective } from '../../shared/context-menu/context-menu.directive';
+import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
+import { ContextMenuService } from '../../shared/context-menu/context-menu.service';
 import { TerminalButtonComponent } from '../../shared/terminal-button.component';
 import { SPINNER_LABEL_COLORS, SPINNER_WORDS } from '../../shared/spinner-logic';
 import { ModeUiStore } from '../mode-ui.store';
@@ -36,7 +39,7 @@ function loadView(): LiveWorkView {
   selector: 'sy-live-work',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TooltipDirective, TerminalButtonComponent, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent],
+  imports: [NgTemplateOutlet, TooltipDirective, TerminalButtonComponent, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent, ContextMenuDirective],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
@@ -151,7 +154,7 @@ function loadView(): LiveWorkView {
     }
 
     <ng-template #lineTpl let-l>
-      <div class="sy-lw-line" [class.sy-lw-active]="activeId() === l.id" [attr.data-work-item]="l.sid" [attr.data-state]="l.state">
+      <div class="sy-lw-line" [class.sy-lw-active]="activeId() === l.id" [attr.data-work-item]="l.sid" [attr.data-state]="l.state" [syContextMenu]="lineMenuFor(l)">
         <button
           type="button"
           class="sy-focusable sy-lw-open"
@@ -297,6 +300,46 @@ export class LiveWorkComponent {
   readonly activeId = input('');
   readonly open = output<WorkItem>();
   readonly ui = inject(ModeUiStore);
+  private readonly contextMenu = inject(ContextMenuService);
+
+  lineMenuFor(l: StoryLine): ContextMenuProvider {
+    return () => {
+      const items: ContextMenuEntry[] = [
+        {
+          id: 'lw-open',
+          label: 'Open Session',
+          disabled: !l.item,
+          action: () => this.openLine(l),
+        },
+      ];
+      if (l.state === 'asking') {
+        items.push({
+          id: 'lw-needs-you',
+          label: 'Respond (Needs You)',
+          icon: 'bell',
+          action: () => this.openNeedsYou(l),
+        });
+      }
+      items.push(
+        { type: 'separator' },
+        {
+          id: 'lw-copy-title',
+          label: 'Copy Title',
+          icon: 'copy',
+          action: () => this.contextMenu.copyText(l.title),
+        },
+      );
+      if (l.sid) {
+        items.push({
+          id: 'lw-copy-sid',
+          label: 'Copy Session ID',
+          icon: 'link',
+          action: () => this.contextMenu.copyText(l.sid!),
+        });
+      }
+      return items;
+    };
+  }
   private readonly work = inject(WorkStore);
   private readonly fleet = inject(FleetStore);
   private readonly needsYou = inject(NeedsYouStore);

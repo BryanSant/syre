@@ -31,6 +31,9 @@ import { TakenControlStore } from '../../core/state/taken-control.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ToastService } from '../../shared/toast/toast.service';
 import { TooltipDirective } from '../../shared/tooltip.directive';
+import { ContextMenuDirective } from '../../shared/context-menu/context-menu.directive';
+import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
+import { ContextMenuService } from '../../shared/context-menu/context-menu.service';
 import { causeLine } from '../../core/models/control.models';
 import { ControlStore } from '../../core/state/control.store';
 import { SessionControlsComponent } from '../control/session-controls.component';
@@ -38,7 +41,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
 @Component({
   selector: 'app-xterm-pane',
   standalone: true,
-  imports: [TooltipDirective, IconComponent, SessionControlsComponent],
+  imports: [TooltipDirective, IconComponent, SessionControlsComponent, ContextMenuDirective],
   styles: [
     `
       /* Our scrollbar spans the whole history; xterm's covers only its window. */
@@ -199,6 +202,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
         <div
           class="sy-term-viewport flex-1 min-h-0 w-full relative bg-[#111214]"
           data-testid="terminal-viewport"
+          [syContextMenu]="terminalContextMenu"
           [attr.data-mode]="pv().mode"
           [attr.data-buffer-lines]="pv().bufferLines"
           [attr.data-history-lines]="pv().history"
@@ -324,6 +328,59 @@ export class XtermPaneComponent implements OnDestroy {
   private readonly api = inject(ApiClientService);
   private readonly fleetStore = inject(FleetStore);
   private readonly tabsStore = inject(TakenControlStore);
+  private readonly contextMenu = inject(ContextMenuService);
+
+  readonly terminalContextMenu: ContextMenuProvider = () => {
+    const selection = this.term?.getSelection() || window.getSelection?.()?.toString() || '';
+    const interactive = this.interactiveMode();
+    const inHistory = this.pv().mode === 'history';
+    const items: ContextMenuEntry[] = [
+      {
+        id: 'term-copy',
+        label: 'Copy',
+        icon: 'copy',
+        disabled: !selection,
+        action: () => this.contextMenu.copyText(selection),
+      },
+      {
+        id: 'term-paste',
+        label: 'Paste',
+        disabled: !interactive,
+        action: () => {
+          const ta = this.term?.textarea ?? null;
+          this.term?.focus();
+          this.contextMenu.pasteInto(ta, (text) => this.sendKey(text));
+        },
+      },
+      {
+        id: 'term-select-all',
+        label: 'Select All',
+        disabled: !this.term,
+        action: () => this.term?.selectAll(),
+      },
+      { type: 'separator' },
+      {
+        id: 'term-find',
+        label: 'Find in Scrollback',
+        icon: 'search',
+        action: () => this.openFind(),
+      },
+      {
+        id: 'term-clear',
+        label: 'Clear Terminal',
+        disabled: !this.term || inHistory,
+        action: () => this.term?.clear(),
+      },
+      {
+        id: 'term-save',
+        label: 'Save Scrollback',
+        icon: 'save',
+        disabled: this.saving(),
+        action: () => this.saveSession(),
+      },
+    ];
+    return items;
+  };
 
   private readonly termHost = viewChild<ElementRef<HTMLDivElement>>('termHost');
   private readonly historyEl = viewChild<ElementRef<HTMLDivElement>>('historyEl');

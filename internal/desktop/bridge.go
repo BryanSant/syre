@@ -24,6 +24,7 @@ const (
 	MsgWindowDrag        = "windowDrag"        // move the window with the mouse
 	MsgWindowDoubleClick = "windowDoubleClick" // zoom or minimize, as the OS is set
 	MsgTitleBarHeight    = "titleBarHeight"    // {height}: the page's title bar, CSS px
+	MsgPaste             = "paste"             // paste clipboard into the focused element (macOS WKWebView)
 )
 
 // Event types, app to page.
@@ -69,7 +70,7 @@ func ParseMessage(raw string) (Message, error) {
 		if m.URL != "" && !IsAppPath(m.URL) {
 			return Message{}, fmt.Errorf("notify url %q is not a path in the app", m.URL)
 		}
-	case MsgPermission, MsgRequestPermission, MsgWindowDrag, MsgWindowDoubleClick:
+	case MsgPermission, MsgRequestPermission, MsgWindowDrag, MsgWindowDoubleClick, MsgPaste:
 	case MsgTitleBarHeight:
 		if m.Height < 20 || m.Height > 120 {
 			return Message{}, fmt.Errorf("title bar height %v is out of range", m.Height)

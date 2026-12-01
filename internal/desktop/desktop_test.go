@@ -88,7 +88,7 @@ func TestParseMessage(t *testing.T) {
 			t.Errorf("ParseMessage(%s) accepted", bad)
 		}
 	}
-	for _, ok := range []string{`{"type":"windowDrag"}`, `{"type":"windowDoubleClick"}`, `{"type":"titleBarHeight","height":39}`} {
+	for _, ok := range []string{`{"type":"windowDrag"}`, `{"type":"windowDoubleClick"}`, `{"type":"titleBarHeight","height":39}`, `{"type":"paste"}`} {
 		if _, err := ParseMessage(ok); err != nil {
 			t.Errorf("ParseMessage(%s): %v", ok, err)
 		}

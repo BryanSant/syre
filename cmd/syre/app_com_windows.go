@@ -49,13 +49,14 @@ const (
 	wvAddNewWindowRequested      = 44
 
 	// ICoreWebView2Settings (… Settings6)
-	setPutIsStatusBarEnabled = 10
-	setPutAreDevToolsEnabled = 12
-	set2GetUserAgent         = 21
-	set2PutUserAgent         = 22
-	set6PutIsSwipeNavigation = 32
-	iidSettings2             = "{ee9a0f68-f46c-4e32-ac23-ef8cac224d2a}"
-	iidSettings6             = "{11cb3acd-9bc8-43b8-83bf-f40753714f87}"
+	setPutIsStatusBarEnabled            = 10
+	setPutAreDevToolsEnabled            = 12
+	setPutAreDefaultContextMenusEnabled = 14
+	set2GetUserAgent                    = 21
+	set2PutUserAgent                    = 22
+	set6PutIsSwipeNavigation            = 32
+	iidSettings2                        = "{ee9a0f68-f46c-4e32-ac23-ef8cac224d2a}"
+	iidSettings6                        = "{11cb3acd-9bc8-43b8-83bf-f40753714f87}"
 
 	// Event args
 	navStartGetURI      = 3

@@ -9,9 +9,13 @@ import {
   output,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import type { CurrentFile, ToolCallDetail } from '../../core/models/file-view.models';
 import { PathRootsStore } from '../../core/state/path-roots.store';
+import { ContextMenuDirective } from '../context-menu/context-menu.directive';
+import { ContextMenuEntry, ContextMenuProvider } from '../context-menu/context-menu.models';
+import { ContextMenuService } from '../context-menu/context-menu.service';
 import { PathComponent } from '../file-path/path.component';
 import { pathParts } from '../file-path/path-display';
 import { IconComponent } from '../icon.component';
@@ -52,7 +56,7 @@ let nextId = 0;
   selector: 'sy-file-viewer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MonacoViewComponent, PathComponent, TooltipDirective],
+  imports: [IconComponent, MonacoViewComponent, PathComponent, TooltipDirective, ContextMenuDirective],
   host: { class: 'flex flex-col min-h-0 min-w-0 bg-[var(--sy-surface-1)]' },
   template: `
     <header class="flex items-center gap-2 px-3 py-2 border-b border-[var(--sy-hairline)] shrink-0">
@@ -196,7 +200,7 @@ let nextId = 0;
       }
     </div>
 
-    <div class="flex-1 min-h-0 relative">
+    <div class="flex-1 min-h-0 relative" [syContextMenu]="fileContextMenu">
       @switch (body().kind) {
         @case ('loading') {
           <div
@@ -300,6 +304,8 @@ let nextId = 0;
 export class FileViewerComponent {
   private readonly viewer = inject(FileViewerService);
   private readonly rootsStore = inject(PathRootsStore);
+  private readonly contextMenu = inject(ContextMenuService);
+  private readonly monacoView = viewChild(MonacoViewComponent);
 
   readonly req = input.required<FileViewRequest>();
   /** In a Command tab: no dock or close buttons (the tab has its own close). */
@@ -308,6 +314,70 @@ export class FileViewerComponent {
   readonly dock = output<void>();
 
   readonly titleId = `sy-file-viewer-${++nextId}`;
+
+  readonly fileContextMenu: ContextMenuProvider = () => {
+    const items: ContextMenuEntry[] = [];
+    const selected = this.monacoView()?.selectedText() || window.getSelection?.()?.toString() || '';
+    if (selected) {
+      items.push({
+        id: 'file-copy-selection',
+        label: 'Copy',
+        icon: 'copy',
+        action: () => this.contextMenu.copyText(selected),
+      });
+    }
+    const parts = this.titleParts();
+    if (parts.absolute) {
+      items.push({
+        id: 'file-copy-path',
+        label: 'Copy Path',
+        icon: 'copy',
+        action: () => this.contextMenu.copyText(parts.absolute),
+      });
+    }
+    if (parts.name && parts.name !== parts.absolute) {
+      items.push({
+        id: 'file-copy-name',
+        label: 'Copy File Name',
+        icon: 'file',
+        action: () => this.contextMenu.copyText(parts.name),
+      });
+    }
+    const body = this.body();
+    const fullText = body.kind === 'diff' ? body.modified : body.text;
+    if (fullText) {
+      items.push({
+        id: 'file-copy-all',
+        label: 'Copy File Contents',
+        icon: 'copy',
+        action: () => this.contextMenu.copyText(fullText),
+      });
+    }
+    if (this.editorOk()) {
+      items.push(
+        { type: 'separator' },
+        {
+          id: 'file-open-editor',
+          label: 'Open in Editor',
+          icon: 'edit',
+          disabled: this.opening(),
+          action: () => this.openInEditor(),
+        },
+      );
+    }
+    if (this.canDiff() && this.hasFile()) {
+      items.push({
+        id: 'file-toggle-diff',
+        label: this.showing() === 'diff' ? 'Show Full File' : 'Show Changes',
+        icon: this.showing() === 'diff' ? 'file' : 'file-edit',
+        action: () => {
+          this.mode.set(this.showing() === 'diff' ? 'file' : 'diff');
+          this.version.set('recorded');
+        },
+      });
+    }
+    return items;
+  };
 
   readonly roots = computed(() => this.rootsStore.peek(this.req().source));
   /** The heading is the file name; its tooltip is the absolute path (SYR-0FSFF). */

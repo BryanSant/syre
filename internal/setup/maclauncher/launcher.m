@@ -60,6 +60,31 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
   return [scheme.lowercaseString isEqualToString:@"https"] ? @"443" : @"80";
 }
 
+@interface SyreWebView : WKWebView
+@end
+
+@implementation SyreWebView
+- (void)willOpenMenu:(NSMenu *)menu withEvent:(NSEvent *)event {
+  // Suppress all built-in browser context menu items; Syre renders its own menu.
+  // When Web Inspector is enabled (`defaults write dev.syre.app inspectable -bool YES`),
+  // Option+Right-Click keeps only "Inspect Element".
+  BOOL keepInspect = NO;
+  if (@available(macOS 13.3, *)) {
+    keepInspect = self.inspectable && ((event.modifierFlags & NSEventModifierFlagOption) != 0);
+  }
+  if (!keepInspect) {
+    [menu removeAllItems];
+    return;
+  }
+  for (NSInteger i = menu.numberOfItems - 1; i >= 0; i--) {
+    NSMenuItem *item = [menu itemAtIndex:i];
+    if (![item.identifier isEqualToString:@"WKMenuItemIdentifierInspectElement"]) {
+      [menu removeItemAtIndex:i];
+    }
+  }
+}
+@end
+
 @interface SyreApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate,
                                WKScriptMessageHandler, UNUserNotificationCenterDelegate>
 @property(nonatomic) NSWindow *window;
@@ -296,11 +321,12 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
     }
   }
 
-  self.web = [[WKWebView alloc] initWithFrame:frame configuration:cfg];
+  self.web = [[SyreWebView alloc] initWithFrame:frame configuration:cfg];
   self.web.navigationDelegate = self;
   self.web.UIDelegate = self;
   self.web.allowsBackForwardNavigationGestures = NO;
   self.web.allowsMagnification = NO;
+  self.web.allowsLinkPreview = NO;
   self.web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   if (@available(macOS 13.3, *)) {
     // `defaults write dev.syre.app inspectable -bool YES` turns on the Web Inspector.
@@ -541,6 +567,8 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
     NSString *s = [m[@"url"] isKindOfClass:[NSString class]] ? m[@"url"] : @"";
     NSURL *u = s.length <= kMaxURL ? [NSURL URLWithString:s] : nil;
     if (u && [self decide:u] == SyreExternal && ![self isHubURL:u]) [[NSWorkspace sharedWorkspace] openURL:u];
+  } else if ([type isEqualToString:@"paste"]) {
+    [NSApp sendAction:@selector(paste:) to:nil from:nil];
   }
 }
 

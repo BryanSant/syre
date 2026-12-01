@@ -153,6 +153,10 @@ var (
 		webkitWebViewReload(theApp.view)
 		return 0
 	})
+	// Suppress WebKitGTK's built-in context menu (Syre renders its own). Returning
+	// TRUE (1) tells WebKitGTK the menu was handled; works for both 6.0 (4 args) and
+	// 4.x (5 args) since unused register args are ignored.
+	cbContextMenu = purego.NewCallback(func(_, _, _, _, _ uintptr) uintptr { return 1 })
 )
 
 func gbool(b bool) uintptr {
@@ -257,6 +261,7 @@ func (a *app) start(lib webkitLib) error {
 	connect(a.view, "decide-policy", cbDecidePolicy)
 	connect(a.view, "create", cbCreate)
 	connect(a.view, "web-process-terminated", cbProcessTerminated)
+	connect(a.view, "context-menu", cbContextMenu)
 	if lib.gtk4 {
 		ctrl := gtkEventControllerKeyNew()
 		gtkEventControllerSetPropagationPhase(ctrl, gtkPhaseCapture)

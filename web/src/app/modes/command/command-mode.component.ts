@@ -13,6 +13,9 @@ import { HotkeyService } from '../../layout/hotkey.service';
 import { IconComponent } from '../../shared/icon.component';
 import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
+import { ContextMenuDirective } from '../../shared/context-menu/context-menu.directive';
+import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
+import { ContextMenuService } from '../../shared/context-menu/context-menu.service';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { ModeUiStore } from '../mode-ui.store';
@@ -66,6 +69,7 @@ function loginPtyIdFromTab(id: string): string {
     ModalDialogComponent,
     FileViewerComponent,
     XtermPaneComponent,
+    ContextMenuDirective,
   ],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
@@ -84,7 +88,7 @@ function loginPtyIdFromTab(id: string): string {
         <div class="grid grid-flow-col auto-cols-max items-end justify-start gap-0.5 px-3 pt-2 shrink-0 border-b border-[var(--sy-hairline)] overflow-x-auto" data-testid="command-tabs">
           <div class="grid grid-cols-subgrid items-end row-start-1" [style.grid-column]="'1 / span ' + tabs().length" role="tablist" aria-label="Conversations" (keydown)="onTabKey($event)">
             @for (t of tabs(); track t.id) {
-              <div class="flex items-center" [attr.data-tab]="t.id === executor ? 'executor' : t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid">
+              <div class="flex items-center" [attr.data-tab]="t.id === executor ? 'executor' : t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid" [syContextMenu]="tabMenuFor(t)">
                 <button
                   type="button"
                   role="tab"
@@ -286,6 +290,49 @@ export class CommandModeComponent {
   private readonly rootsStore = inject(PathRootsStore);
   private readonly relogin = inject(ReloginService);
   private readonly router = inject(Router);
+  private readonly contextMenu = inject(ContextMenuService);
+
+  tabMenuFor(t: { id: string; label: string; sid?: string }): ContextMenuProvider {
+    return () => {
+      const items: ContextMenuEntry[] = [];
+      if (t.id !== EXECUTOR) {
+        items.push({
+          id: 'tab-close',
+          label: 'Close Tab',
+          icon: 'close',
+          action: () => this.close(t.id),
+        });
+      }
+      const otherClosable = this.tabs().filter((other) => other.id !== EXECUTOR && other.id !== t.id);
+      if (otherClosable.length > 0) {
+        items.push({
+          id: 'tab-close-others',
+          label: 'Close Other Tabs',
+          action: () => {
+            for (const other of otherClosable) this.close(other.id);
+          },
+        });
+      }
+      items.push(
+        { type: 'separator' },
+        {
+          id: 'tab-copy-title',
+          label: 'Copy Title',
+          icon: 'copy',
+          action: () => this.contextMenu.copyText(t.label),
+        },
+      );
+      if (t.sid) {
+        items.push({
+          id: 'tab-copy-sid',
+          label: 'Copy Session ID',
+          icon: 'link',
+          action: () => this.contextMenu.copyText(t.sid!),
+        });
+      }
+      return items;
+    };
+  }
   private readonly injector = inject(Injector);
   private readonly chatView = viewChild(ChatViewComponent);
 

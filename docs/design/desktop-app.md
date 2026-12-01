@@ -57,6 +57,14 @@ remote browsers and phones.
   - Linux quits, as GNOME apps do. Notifications arrive while the app runs.
 - Window size and position persist. Standard edit shortcuts work (Cmd/Ctrl+C, V, X, A,
   Z), and so do reload (Cmd/Ctrl+R) and the inspector in development builds.
+- **Native context menus are suppressed** (SYR-G0PEH): the web app renders Syre's own
+  right-click menu, and the underlying webview never shows browser chrome menus
+  (including on status/error pages):
+  - macOS: `SyreWebView` (`WKWebView` subclass) overrides `willOpenMenu:withEvent:` to
+    strip all items (Option+Right-Click keeps `WKMenuItemIdentifierInspectElement` when
+    `inspectable` is enabled); `allowsLinkPreview` is off.
+  - Windows: `ICoreWebView2Settings::put_AreDefaultContextMenusEnabled(false)`.
+  - Linux: WebKitGTK's `context-menu` signal returns `TRUE`.
 - The app's web data (cookies, local storage) is its own, separate from any browser:
   - macOS: WKWebsiteDataStore.default, for the bundle.
   - Windows: `<home>\app\WebView2` (window state in `<home>\app\window.json`). Not
@@ -88,6 +96,7 @@ messages from the hub's origin only:
 | `windowDrag` | | moves the window with the mouse (title bar, below) |
 | `windowDoubleClick` | | zooms or minimizes the window, as the OS is set (title bar, below) |
 | `titleBarHeight` | height (CSS px, 20–120) | centers the window's buttons in the page's title bar |
+| `paste` | | triggers native AppKit `paste:` into the focused element (macOS WKWebView, avoids WebKit's Paste permission pill) |
 
 **Host to page.** The host evaluates `desktop.EventScript(detail)`, which dispatches a
 `syrehost` CustomEvent on `window`:

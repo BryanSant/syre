@@ -99,6 +99,22 @@ export class MonacoViewComponent {
     });
   }
 
+  /** Currently selected text in the active Monaco editor (or diff pane), or ''. */
+  selectedText(): string {
+    const read = (ed: Monaco.editor.IStandaloneCodeEditor | Monaco.editor.ICodeEditor | null | undefined): string => {
+      if (!ed) return '';
+      const sel = ed.getSelection();
+      const model = ed.getModel();
+      if (!sel || sel.isEmpty() || !model) return '';
+      return model.getValueInRange(sel);
+    };
+    if (this.editor) return read(this.editor);
+    if (this.diff) {
+      return read(this.diff.getModifiedEditor()) || read(this.diff.getOriginalEditor());
+    }
+    return '';
+  }
+
   private render(): void {
     const m = this.m;
     if (!m) return;

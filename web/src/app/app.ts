@@ -5,11 +5,12 @@ import { AuthService } from './core/services/auth.service';
 import { codeFromPath, isLauncherLink } from './features/auth/device-name';
 import { LoginViewComponent } from './features/auth/login-view.component';
 import { PairViewComponent } from './features/auth/pair-view.component';
+import { ContextMenuHostComponent } from './shared/context-menu/context-menu-host.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [LoginViewComponent, PairViewComponent, RouterOutlet],
+  imports: [LoginViewComponent, PairViewComponent, RouterOutlet, ContextMenuHostComponent],
   template: `
     @if (auth.loading()) {
       <div class="h-screen w-screen flex items-center justify-center bg-[#111214] text-[#8e9098] fs-13 font-mono-ide" role="status">
@@ -48,6 +49,8 @@ import { PairViewComponent } from './features/auth/pair-view.component';
         }
       </div>
     }
+
+    <sy-context-menu-host />
   `,
 })
 export class App implements OnInit {
