@@ -45,7 +45,7 @@ function makeLoginId(): string {
         panelClass="w-full max-w-md rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 space-y-4 shadow-[var(--sy-shadow-popover)]"
         (close)="cancel()"
       >
-        <div class="flex items-start gap-3">
+        <div data-dialog-header class="flex items-start gap-3">
           <span class="mt-0.5 text-[var(--sy-red)]"><app-icon name="key" [size]="16" /></span>
           <div class="flex-1 min-w-0">
             <h2 id="sy-relogin-title" class="fs-14 font-semibold text-[var(--sy-text)]">{{ req.label }} needs you to sign in again</h2>

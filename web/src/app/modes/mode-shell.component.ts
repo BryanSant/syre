@@ -233,8 +233,8 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
       color: var(--sy-text);
     }
     .sy-activity-item:focus-visible {
-      outline: none;
-      box-shadow: inset 0 0 0 2px var(--sy-accent-tab);
+      outline: 1px solid var(--sy-focus-color);
+      outline-offset: -1px;
     }
     .sy-activity-item.sy-activity-active {
       color: var(--sy-text);

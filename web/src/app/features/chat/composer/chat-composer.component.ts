@@ -137,7 +137,7 @@ export interface ComposerSubmit {
         [id]="inputId"
         rows="2"
         data-testid="composer-input"
-        class="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 fs-13.5 leading-relaxed text-[var(--sy-text)] placeholder-[#80828a] outline-none max-h-[40vh]"
+        class="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 fs-13.5 leading-relaxed text-[var(--sy-text)] placeholder-[#80828a] focus-visible:-outline-offset-1 max-h-[40vh]"
         [placeholder]="placeholder()"
         [value]="draft()"
         (input)="onInput($event)"

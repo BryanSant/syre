@@ -28,7 +28,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
   imports: [FormsModule, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, PolicyReportComponent],
   template: `
     <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl max-h-[88vh] flex flex-col overflow-hidden" (close)="close.emit()">
-      <div class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
+      <div data-dialog-header class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
         <div>
           <h3 class="fs-15 font-semibold text-[#ececed]" id="settings-title">Settings</h3>
           <p class="fs-12 text-[#8e9098]">
@@ -58,7 +58,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           </ul>
         </nav>
 
-        <div #scroller class="flex-1 min-w-0 overflow-y-auto px-6 md:pl-2 pb-4 space-y-4" data-testid="settings-sections" (scroll)="onScroll()">
+        <div #scroller data-dialog-focus tabindex="-1" role="region" aria-label="Settings content" class="focus-visible:-outline-offset-1 flex-1 min-w-0 overflow-y-auto px-6 md:pl-2 pb-4 space-y-4" data-testid="settings-sections" (scroll)="onScroll()">
         <!-- Session, Terminal & Fleet Defaults -->
         <div id="settings-session" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 space-y-3.5">
           <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">

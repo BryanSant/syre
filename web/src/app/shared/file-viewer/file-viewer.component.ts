@@ -200,7 +200,7 @@ let nextId = 0;
       }
     </div>
 
-    <div class="flex-1 min-h-0 relative" [syContextMenu]="fileContextMenu">
+    <div class="flex-1 min-h-0 relative focus-visible:-outline-offset-1" data-dialog-focus tabindex="-1" role="region" aria-label="File content" [syContextMenu]="fileContextMenu">
       @switch (body().kind) {
         @case ('loading') {
           <div

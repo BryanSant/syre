@@ -1,6 +1,12 @@
 @import "tailwindcss";
 @import "@xterm/xterm/css/xterm.css";
 
+@layer base {
+  :focus-visible {
+    outline: 1px solid var(--sy-focus-color);
+  }
+}
+
 :root {
   /* Surfaces, by elevation */
   --sy-bg-canvas: #111214;
@@ -17,7 +23,6 @@
   --sy-pressed: rgba(255, 255, 255, 0.14);
   --sy-border: #26282e;
   --sy-border-subtle: rgba(255, 255, 255, 0.06);
-  --sy-border-focus: #4a668a;
   --sy-hairline: rgba(255, 255, 255, 0.07);
 
   /* Text */
@@ -61,7 +66,8 @@
   --sy-shadow-composer: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06);
 
   /* Focus */
-  --sy-focus-ring: 0 0 0 2px var(--sy-bg-canvas), 0 0 0 4px #6d8fbf;
+  --sy-focus-color: #6d8fbf;
+  --sy-focus-ring: 0 0 0 1px var(--sy-focus-color);
 
   /* Motion */
   --sy-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -191,6 +197,10 @@ html, body {
   backdrop-filter: blur(2.5px);
   -webkit-backdrop-filter: blur(2.5px);
   animation: sy-backdrop-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sy-modal:focus {
+  outline: none;
 }
 
 .sy-modal {
@@ -451,11 +461,10 @@ dialog.sy-dialog::backdrop {
 .sy-field:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.065);
 }
-.sy-field:focus,
 .sy-field:focus-visible {
   outline: none;
   background: rgba(255, 255, 255, 0.065);
-  box-shadow: 0 0 0 1.5px #6d8fbf;
+  box-shadow: var(--sy-focus-ring);
 }
 .sy-field:disabled {
   opacity: 0.5;

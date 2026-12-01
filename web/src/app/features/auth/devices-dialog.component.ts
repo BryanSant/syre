@@ -47,7 +47,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
       panelClass="w-full max-w-xl max-h-[88vh] flex flex-col rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] overflow-hidden"
       (close)="close.emit()"
     >
-      <div class="flex items-center gap-2 px-4 h-12 shrink-0 border-b border-[var(--sy-hairline)]">
+      <div data-dialog-header class="flex items-center gap-2 px-4 h-12 shrink-0 border-b border-[var(--sy-hairline)]">
         @if (view() !== 'list') {
           <button
             type="button"

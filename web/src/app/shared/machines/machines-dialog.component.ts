@@ -43,7 +43,7 @@ export interface MachinesDialogState {
       [panelClass]="(mode() === 'add' ? 'max-w-[600px] ' : 'max-w-[980px] ') + 'w-full rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 sm:p-6 max-h-[88vh] overflow-y-auto flex flex-col gap-4'"
       (close)="close()"
     >
-      <div class="flex items-start justify-between gap-3">
+      <div data-dialog-header class="flex items-start justify-between gap-3">
         <div class="min-w-0">
           @if (mode() === 'add') {
             <button

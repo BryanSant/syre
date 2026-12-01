@@ -70,7 +70,7 @@ import { TakeControlService } from '../modes/take-control.service';
           </button>
         </div>
       </ng-template>
-      <div class="flex items-center gap-3 max-md:flex-wrap max-md:gap-y-2">
+      <div data-dialog-header class="flex items-center gap-3 max-md:flex-wrap max-md:gap-y-2">
         <h2 id="session-dispatch-title" class="fs-15 font-semibold text-[var(--sy-text)] whitespace-nowrap">New session</h2>
         @if (!phone()) {
           <ng-container *ngTemplateOutlet="kindToggle" />

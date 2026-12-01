@@ -9,16 +9,15 @@ import {
   viewChild,
 } from '@angular/core';
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = ':is(a[href], button, input:not([type="hidden"]), select, textarea, [tabindex], [contenteditable="true"]):not(:disabled):not([tabindex="-1"])';
 
 /**
  * Accessible modal shell built on the native <dialog> element.
  *
  * `showModal()` gives dialog semantics, aria-modal behaviour and a focus trap (the
- * rest of the page becomes inert). On open, focus moves to the first `[autofocus]`
- * element (or the first focusable one); on close it returns to whatever was focused
- * before. Escape and backdrop clicks emit `close`; the parent removes the component.
+ * rest of the page becomes inert). Initial focus goes to an explicit target or
+ * the first available control outside the dialog header. On close, focus returns
+ * to the opener. Escape and backdrop clicks emit `close`.
  */
 @Component({
   selector: 'app-modal-dialog',
@@ -42,7 +41,7 @@ const FOCUSABLE =
         [class.pt-[12vh]]="align() === 'top'"
         (click)="close.emit()"
       >
-        <div [class]="'sy-modal ' + (align() === 'center' ? 'my-auto ' : '') + panelClass()" (click)="$event.stopPropagation()">
+        <div #panel tabindex="-1" [class]="'sy-modal ' + (align() === 'center' ? 'my-auto ' : '') + panelClass()" (click)="$event.stopPropagation()">
           <ng-content />
         </div>
       </div>
@@ -62,6 +61,7 @@ export class ModalDialogComponent implements OnDestroy {
   readonly close = output<void>();
 
   private readonly dialogRef = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private readonly panelRef = viewChild.required<ElementRef<HTMLElement>>('panel');
   private readonly previouslyFocused: HTMLElement | null =
     typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -70,12 +70,21 @@ export class ModalDialogComponent implements OnDestroy {
   constructor() {
     afterNextRender(() => {
       const dialog = this.dialogRef().nativeElement;
+      const panel = this.panelRef().nativeElement;
       if (typeof dialog.showModal === 'function') {
-        if (!dialog.open) dialog.showModal();
+        if (!dialog.open) {
+          // Give native dialog opening a safe target before checking body visibility.
+          panel.setAttribute('autofocus', '');
+          try {
+            dialog.showModal();
+          } finally {
+            panel.removeAttribute('autofocus');
+          }
+        }
       } else {
         dialog.setAttribute('open', '');
       }
-      this.focusInitial(dialog);
+      this.focusInitial(panel);
     });
   }
 
@@ -85,11 +94,16 @@ export class ModalDialogComponent implements OnDestroy {
     this.close.emit();
   }
 
-  private focusInitial(dialog: HTMLDialogElement): void {
-    const target =
-      dialog.querySelector<HTMLElement>('[autofocus]') ??
-      dialog.querySelector<HTMLElement>(FOCUSABLE);
-    target?.focus();
+  private focusInitial(panel: HTMLElement): void {
+    for (const selector of ['[autofocus], [data-dialog-focus]', FOCUSABLE]) {
+      for (const target of panel.querySelectorAll<HTMLElement>(selector)) {
+        if (target.closest('header, [data-dialog-header], [hidden], [inert]') || target.matches(':disabled')) continue;
+        if (target.checkVisibility?.({ visibilityProperty: true }) === false) continue;
+        target.focus({ preventScroll: true });
+        if (panel.ownerDocument.activeElement === target) return;
+      }
+    }
+    panel.focus({ preventScroll: true });
   }
 
   ngOnDestroy(): void {

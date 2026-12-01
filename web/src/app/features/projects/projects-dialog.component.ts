@@ -20,7 +20,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
   imports: [FormsModule, ModalDialogComponent, IconComponent, TooltipDirective, BranchTemplateInputComponent],
   template: `
     <app-modal-dialog labelledBy="sy-projects-title" panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 max-h-[86vh] overflow-y-auto" (close)="close.emit()">
-      <div class="flex items-start gap-3 mb-4">
+      <div data-dialog-header class="flex items-start gap-3 mb-4">
         <div class="flex-1">
           <h2 id="sy-projects-title" class="m-0 fs-15 font-semibold">Projects and repos</h2>
           <p class="m-0 mt-1 fs-12 text-[var(--sy-text-secondary)]">Each project owns its repository registry and delivery defaults.</p>

@@ -28,7 +28,7 @@ import { displayId } from '../core/models/ticket-label';
   template: `
     <app-modal-dialog labelledBy="machine-detail-title" panelClass="w-full max-w-[580px] rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 space-y-5 max-h-[88vh] overflow-y-auto" (close)="close.emit()">
       <!-- Header -->
-      <div class="flex items-start justify-between gap-3">
+      <div data-dialog-header class="flex items-start justify-between gap-3">
         <div class="flex items-start gap-3 min-w-0">
           <div class="h-9 w-9 rounded-lg bg-[#141518] flex items-center justify-center shrink-0">
             <app-icon

@@ -14,15 +14,22 @@ import { ModalDialogComponent } from '../shared/modal-dialog.component';
     <button id="opener" type="button">open</button>
     @if (open()) {
       <app-modal-dialog labelledBy="t" (close)="open.set(false)">
-        <h3 id="t">Title</h3>
+        <div data-dialog-header>
+          <h3 id="t">Title</h3>
+          <button id="close" type="button">Close</button>
+        </div>
+        <button type="button" hidden>Hidden</button>
         <button id="first" type="button">first</button>
-        <input id="auto" autofocus />
+        @if (explicitFocus()) {
+          <input id="auto" autofocus />
+        }
       </app-modal-dialog>
     }
   `,
 })
 class HostComponent {
   readonly open = signal(false);
+  readonly explicitFocus = signal(true);
 }
 
 describe('accessibility', () => {
@@ -46,6 +53,17 @@ describe('accessibility', () => {
   });
 
   describe('ModalDialogComponent', () => {
+    it('starts at the first available body control and keeps the header tabbable', async () => {
+      const fixture = TestBed.createComponent(HostComponent);
+      fixture.componentInstance.explicitFocus.set(false);
+      fixture.componentInstance.open.set(true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(document.activeElement?.id).toBe('first');
+      expect(fixture.nativeElement.querySelector('#close').tabIndex).toBe(0);
+    });
+
     it('is a labelled modal dialog, focuses [autofocus], closes on Escape and restores focus', async () => {
       const fixture = TestBed.createComponent(HostComponent);
       document.body.appendChild(fixture.nativeElement);

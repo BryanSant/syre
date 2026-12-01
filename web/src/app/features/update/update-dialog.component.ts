@@ -44,7 +44,7 @@ export function machineLine(m: UpdateMachine, current: string): string {
       panelClass="w-full max-w-lg rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 space-y-4 shadow-[var(--sy-shadow-popover)]"
       (close)="close.emit()"
     >
-      <div class="flex items-start gap-3">
+      <div data-dialog-header class="flex items-start gap-3">
         <span class="mt-0.5 text-[var(--sy-blue)]"><app-icon name="release" [size]="16" /></span>
         <div class="flex-1 min-w-0">
           <h2 id="sy-update-title" class="fs-14 font-semibold text-[var(--sy-text)]">Software update</h2>
