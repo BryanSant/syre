@@ -165,8 +165,8 @@ func TestHeartbeatReportsHeatToBrowsers(t *testing.T) {
 			continue
 		}
 		hh := p.Worker.Heat
-		// load 7 on 8 cores dominates CPU 20 %.
-		if hh.Cause != HeatCauseCPU || hh.Raw != 0.875 || hh.Level == "" {
+		// CPU 20 % is used directly; LoadAvg 7 on 8 cores does not inflate CPU heat.
+		if hh.Cause != HeatCauseCPU || hh.Raw != 0.2 || hh.Level == "" {
 			t.Fatalf("heat %+v", hh)
 		}
 		fs, err := th.svc.FleetStatus(context.Background())
@@ -174,7 +174,7 @@ func TestHeartbeatReportsHeatToBrowsers(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, v := range fs.Workers {
-			if v.ID == "w-h" && (v.Heat == nil || v.Heat.Raw != 0.875) {
+			if v.ID == "w-h" && (v.Heat == nil || v.Heat.Raw != 0.2) {
 				t.Fatalf("fleet status heat %+v", v.Heat)
 			}
 		}

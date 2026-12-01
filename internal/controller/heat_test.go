@@ -32,7 +32,7 @@ func TestHeatComponentsAndCause(t *testing.T) {
 	}{
 		{"idle", &protocol.WorkerMetrics{CPUPercent: 5, MemUsedMB: 3000, MemTotalMB: 10000}, 8, 0, 4, HeatCauseCPU, 0.05},
 		{"cpu", &protocol.WorkerMetrics{CPUPercent: 80, MemUsedMB: 3000, MemTotalMB: 10000}, 8, 1, 4, HeatCauseCPU, 0.8},
-		{"load over cores", &protocol.WorkerMetrics{CPUPercent: 40, LoadAvg: 12, MemUsedMB: 3000, MemTotalMB: 10000}, 8, 0, 4, HeatCauseCPU, 1},
+		{"load does not inflate cpu", &protocol.WorkerMetrics{CPUPercent: 40, LoadAvg: 12, MemUsedMB: 3000, MemTotalMB: 10000}, 8, 0, 4, HeatCauseCPU, 0.4},
 		{"memory", &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 9000, MemTotalMB: 10000}, 8, 0, 4, HeatCauseMem, (0.9 - 0.3) / 0.65},
 		{"memory and swap", &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 8500, MemTotalMB: 10000, SwapUsedMB: 1000, SwapTotalMB: 2000}, 8, 0, 4, HeatCauseMem, 1},
 		{"gpu", &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 3000, MemTotalMB: 10000, GPUPercent: &gpu}, 8, 0, 4, HeatCauseGPU, 0.9},

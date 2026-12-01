@@ -36,6 +36,11 @@ func TestHeadroomCPUOnWindowsAndUnknown(t *testing.T) {
 	if h.CPU == nil || *h.CPU != 4 {
 		t.Fatalf("windows cpu: %+v", h.CPU)
 	}
+	// Real CPUPercent takes precedence over inflated LoadAvg (e.g. macOS).
+	h, _ = Compute(Inputs{TotalRAMMB: 16384, AvailRAMMB: 8000, CPUs: 8, LoadAvg: 5, CPUPercent: 25})
+	if h.CPU == nil || *h.CPU != 6 {
+		t.Fatalf("cpu percent over loadavg: %+v", h.CPU)
+	}
 	h, _ = Compute(Inputs{TotalRAMMB: 16384, AvailRAMMB: 8000, CPUs: 8, LoadAvg: -1})
 	if h.CPU != nil {
 		t.Fatalf("unknown load: %v", *h.CPU)

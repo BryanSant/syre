@@ -123,7 +123,7 @@ interface Chart {
               @for (s of sessions(); track sessionKey(s)) {
                 <tr class="border-t border-white/5">
                   <td class="py-1 pr-2 text-[#d4d4d8] truncate max-w-[180px]">{{ sessionLabel(s) }}</td>
-                  <td class="py-1 text-right font-mono-ide text-[#ececed]">{{ s.cpu_percent | number: '1.0-0' }}%</td>
+                  <td class="py-1 text-right font-mono-ide text-[#ececed]" [title]="cpuTitle(s.cpu_percent)">{{ cpuPct(s.cpu_percent) | number: '1.0-1' }}%</td>
                   <td class="py-1 text-right font-mono-ide text-[#ececed]">{{ mb(s.rss_mb) }}</td>
                   <td class="py-1 text-right font-mono-ide text-[#a1a3ab]">{{ mb(s.peak_rss_mb) }}</td>
                   <td class="py-1 text-right font-mono-ide text-[#a1a3ab]">{{ s.procs }}@if (s.orphans) {<span title="Kept by lineage: they outlived their parent or session"> ({{ s.orphans }} left over)</span>}</td>
@@ -140,7 +140,7 @@ interface Chart {
               @for (p of topOther(); track p.pid) {
                 <li class="flex items-center gap-2">
                   <span class="min-w-0 flex-1 truncate text-[#d4d4d8]">{{ p.name }} <span class="font-mono-ide text-[#86888f]">{{ p.pid }}</span></span>
-                  <span class="font-mono-ide text-[#ececed]">{{ p.cpu_percent | number: '1.0-0' }}%</span>
+                  <span class="font-mono-ide text-[#ececed]" [title]="cpuTitle(p.cpu_percent)">{{ cpuPct(p.cpu_percent) | number: '1.0-1' }}%</span>
                   <span class="w-16 text-right font-mono-ide text-[#a1a3ab]">{{ mb(p.rss_mb) }}</span>
                   @if (confirmPid() === p.pid) {
                     <button type="button" class="sy-btn sy-btn-sm sy-btn-danger" data-testid="process-kill-confirm" [disabled]="killing()" (click)="kill(p)">Stop {{ p.name }}</button>
@@ -254,6 +254,7 @@ export class MachineResourcesComponent {
   readonly pad = PAD;
 
   readonly load = computed<MachineLoad | undefined>(() => this.worker().metrics?.load);
+  readonly cores = computed(() => Math.max(1, this.worker().facts?.cpu_cores ?? 1));
   readonly sessions = computed(() => [...(this.load()?.sessions ?? [])].sort((a, b) => b.cpu_percent - a.cpu_percent));
   readonly topOther = computed(() => this.load()?.top_other ?? []);
   readonly idleText = computed(() => formatIdle(this.load()?.user_idle_s, this.load()?.user_idle_source));
@@ -261,7 +262,7 @@ export class MachineResourcesComponent {
   readonly splits = computed(() => {
     const l = this.load();
     if (!l) return [];
-    const cores = Math.max(1, this.worker().facts?.cpu_cores ?? 1);
+    const cores = this.cores();
     const totalCPU = cores * 100;
     const totalMem = Math.max(1, this.worker().metrics?.mem_total_mb ?? l.agent_rss_mb + l.other_rss_mb);
     const pct = (v: number, total: number) => Math.min(100, (100 * v) / total);
@@ -287,10 +288,11 @@ export class MachineResourcesComponent {
 
   readonly charts = computed<Chart[]>(() => {
     const id = this.worker().id;
-    const cpu = joinSeries(this.series(), id, 'cpu_avg');
+    const cores = this.cores();
+    const cpu = joinSeries(this.series(), id, 'cpu_avg').map((p) => ({ t: p.t, agent: p.agent / cores, other: p.other / cores }));
     const mem = joinSeries(this.series(), id, 'rss_avg_mb');
     return [
-      { title: 'CPU (100% = one core)', unit: (v) => `${Math.round(v)}%`, points: cpu, max: niceMax(Math.max(0, ...cpu.flatMap((p) => [p.agent, p.other]))) },
+      { title: 'CPU (% of machine)', unit: (v) => `${Math.round(v)}%`, points: cpu, max: niceMax(Math.max(0, ...cpu.flatMap((p) => [p.agent, p.other]))) },
       { title: 'Memory', unit: (v) => formatMB(v), points: mem, max: niceMax(Math.max(0, ...mem.flatMap((p) => [p.agent, p.other]))) },
     ];
   });
@@ -325,6 +327,14 @@ export class MachineResourcesComponent {
     } catch (err) {
       this.historyError.set(err instanceof Error ? err.message : 'Could not load the history');
     }
+  }
+
+  cpuPct(raw: number): number {
+    return raw / this.cores();
+  }
+
+  cpuTitle(raw: number): string {
+    return `${(raw / 100).toFixed(2)} of ${this.cores()} cores (${Math.round(raw)}% of 1 core)`;
   }
 
   mb(v: number): string {

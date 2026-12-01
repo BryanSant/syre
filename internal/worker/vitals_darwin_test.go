@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -70,5 +71,32 @@ func TestVitalsDarwinMatchesVMStat(t *testing.T) {
 	}
 	if uint64(diff) > m.MemTotalMB/10 {
 		t.Fatalf("sysctl and vm_stat disagree by %d MB (> 10%% of RAM)", diff)
+	}
+}
+
+func TestVitalsDarwinHostCPUTicks(t *testing.T) {
+	s := newVitalsSampler()
+	var m protocol.WorkerMetrics
+	s.sample(&m)
+	if !s.hasPrev {
+		t.Fatal("expected prevTicks to be recorded")
+	}
+	prev := s.prevTicks
+	// XNU updates HOST_CPU_LOAD_INFO at ~1 Hz; wait up to 2s for a tick advance.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+		m = protocol.WorkerMetrics{}
+		s.sample(&m)
+		if s.hasLastCPU {
+			break
+		}
+	}
+	t.Logf("darwin ticks %v -> %v, cpu %.1f%% (load %.2f)", prev, s.prevTicks, m.CPUPercent, m.LoadAvg)
+	if !s.hasLastCPU || s.prevTicks == prev {
+		t.Fatalf("host CPU ticks did not advance within 2s: %v", prev)
+	}
+	if m.CPUPercent < 0 || m.CPUPercent > 100 {
+		t.Fatalf("cpu %v out of range", m.CPUPercent)
 	}
 }

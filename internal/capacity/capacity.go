@@ -43,8 +43,9 @@ type Inputs struct {
 	// PolicyReserveMB is what the machine policy keeps free on top (min free + the
 	// user's reservation).
 	PolicyReserveMB int
-	// CPUs is the core count; LoadAvg the 1-minute load (< 0 unknown, 0 on Windows,
-	// where CPUPercent stands in); ReserveCPU the policy's cores kept for the user.
+	// CPUs is the core count; CPUPercent is total CPU utilization (0..100); LoadAvg is
+	// the 1-minute load average (< 0 unknown, used only as a fallback when CPUPercent is 0);
+	// ReserveCPU is the policy's cores kept for the user.
 	CPUs       int
 	LoadAvg    float64
 	CPUPercent float64
@@ -93,10 +94,10 @@ func Compute(in Inputs) (Headroom, bool) {
 	if in.CPUs > 0 {
 		busy := -1.0
 		switch {
+		case in.CPUPercent > 0:
+			busy = in.CPUPercent / 100 * float64(in.CPUs)
 		case in.LoadAvg > 0:
 			busy = in.LoadAvg
-		case in.LoadAvg == 0 && in.CPUPercent > 0: // Windows: no load average
-			busy = in.CPUPercent / 100 * float64(in.CPUs)
 		case in.LoadAvg == 0:
 			busy = 0
 		}

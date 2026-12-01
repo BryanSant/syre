@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
 )
 
@@ -24,9 +25,19 @@ const (
 	footprintOffset       = 16 + 7*8
 )
 
-// machTick converts rusage times to nanoseconds: they are mach absolute time units,
-// which are nanoseconds on Intel and 125/3 ns (a 24 MHz timebase) on Apple silicon.
+// machTick converts rusage times (mach absolute time units) to nanoseconds, queried
+// once from mach_timebase_info via purego (falling back to 125/3 ns on arm64, 1 ns on amd64).
 var machTick = func() float64 {
+	if lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LAZY|purego.RTLD_LOCAL); err == nil {
+		if sym, err := purego.Dlsym(lib, "mach_timebase_info"); err == nil {
+			var fn func(info unsafe.Pointer) int32
+			purego.RegisterFunc(&fn, sym)
+			var tb struct{ numer, denom uint32 }
+			if fn(unsafe.Pointer(&tb)) == 0 && tb.denom > 0 {
+				return float64(tb.numer) / float64(tb.denom)
+			}
+		}
+	}
 	if runtime.GOARCH == "arm64" {
 		return 125.0 / 3.0
 	}

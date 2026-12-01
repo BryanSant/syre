@@ -92,11 +92,7 @@ func clamp01(v float64) float64 {
 func HeatComponents(m *protocol.WorkerMetrics, cores, active, maxConcurrent int) map[string]float64 {
 	c := map[string]float64{}
 	if m != nil {
-		cpu := m.CPUPercent / 100
-		if cores > 0 && m.LoadAvg > 0 {
-			cpu = math.Max(cpu, m.LoadAvg/float64(cores))
-		}
-		c[HeatCauseCPU] = clamp01(cpu)
+		c[HeatCauseCPU] = clamp01(m.CPUPercent / 100)
 		if m.MemTotalMB > 0 {
 			used := float64(m.MemUsedMB) / float64(m.MemTotalMB)
 			mem := (used - 0.30) / 0.65

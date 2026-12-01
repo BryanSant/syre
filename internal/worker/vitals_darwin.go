@@ -5,18 +5,70 @@ package worker
 import (
 	"encoding/binary"
 	"runtime"
+	"sync"
+	"unsafe"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
 )
 
-// vitalsSampler reads macOS vitals with sysctl(3) only: no subprocess, a dozen system
-// calls (~tens of µs). CPU % is the 1-minute load average over the core count (a real
-// per-tick CPU % needs host_statistics, i.e. cgo).
+// Mach host_statistics(HOST_CPU_LOAD_INFO) constants from <mach/host_info.h>.
+const (
+	hostCPULoadInfo      = 3
+	hostCPULoadInfoCount = 4
+	cpuStateUser         = 0
+	cpuStateSystem       = 1
+	cpuStateIdle         = 2
+	cpuStateNice         = 3
+)
+
+var (
+	machOnce           sync.Once
+	machHostSelf       func() uint32
+	machHostStatistics func(host uint32, flavor int32, info unsafe.Pointer, count *uint32) int32
+	machOK             bool
+)
+
+func initMach() {
+	machOnce.Do(func() {
+		lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LAZY|purego.RTLD_LOCAL)
+		if err != nil {
+			return
+		}
+		selfSym, err1 := purego.Dlsym(lib, "mach_host_self")
+		statSym, err2 := purego.Dlsym(lib, "host_statistics")
+		if err1 != nil || err2 != nil {
+			return
+		}
+		purego.RegisterFunc(&machHostSelf, selfSym)
+		purego.RegisterFunc(&machHostStatistics, statSym)
+		machOK = true
+	})
+}
+
+func readHostCPUTicks() ([hostCPULoadInfoCount]uint32, bool) {
+	initMach()
+	var ticks [hostCPULoadInfoCount]uint32
+	if !machOK {
+		return ticks, false
+	}
+	count := uint32(hostCPULoadInfoCount)
+	kr := machHostStatistics(machHostSelf(), hostCPULoadInfo, unsafe.Pointer(&ticks[0]), &count)
+	return ticks, kr == 0 && count == hostCPULoadInfoCount
+}
+
+// vitalsSampler reads macOS vitals without spawning a subprocess or requiring cgo:
+// host_statistics(HOST_CPU_LOAD_INFO) via purego for tick-based CPU % (matching
+// Activity Monitor's 100% - Idle%), and sysctl(3) for load average, memory, and swap.
 type vitalsSampler struct {
-	cores    float64
-	pageSize uint64
-	memTotal uint64 // bytes
+	cores      float64
+	pageSize   uint64
+	memTotal   uint64 // bytes
+	prevTicks  [hostCPULoadInfoCount]uint32
+	hasPrev    bool
+	lastCPU    float64
+	hasLastCPU bool
 }
 
 func newVitalsSampler() *vitalsSampler {
@@ -36,6 +88,24 @@ func (s *vitalsSampler) sample(m *protocol.WorkerMetrics) {
 			m.LoadAvg = float64(ld) / float64(fscale)
 			m.CPUPercent = loadPercent(m.LoadAvg, s.cores)
 		}
+	}
+	if cur, ok := readHostCPUTicks(); ok {
+		if s.hasPrev {
+			busy := uint64(cur[cpuStateUser]-s.prevTicks[cpuStateUser]) +
+				uint64(cur[cpuStateSystem]-s.prevTicks[cpuStateSystem]) +
+				uint64(cur[cpuStateNice]-s.prevTicks[cpuStateNice])
+			idle := uint64(cur[cpuStateIdle] - s.prevTicks[cpuStateIdle])
+			if total := busy + idle; total > 0 {
+				s.lastCPU = min(100, float64(busy)/float64(total)*100)
+				s.hasLastCPU = true
+				m.CPUPercent = s.lastCPU
+			} else if s.hasLastCPU {
+				// XNU updates HOST_CPU_LOAD_INFO at ~1 Hz; keep the last tick reading
+				// rather than falling back to LoadAvg if sampled twice inside a tick.
+				m.CPUPercent = s.lastCPU
+			}
+		}
+		s.prevTicks, s.hasPrev = cur, true
 	}
 	m.MemTotalMB = s.memTotal / (1 << 20)
 	m.MemUsedMB = s.memUsed() / (1 << 20)

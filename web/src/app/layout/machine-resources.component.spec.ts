@@ -59,9 +59,11 @@ describe('MachineResourcesComponent', () => {
     expect(el.querySelector('[data-testid="machine-idle"]')!.textContent).toContain('Idle 10 min');
     const row = el.querySelector('[data-testid="machine-sessions"] tbody tr')!.textContent!;
     expect(row).toContain('Build release');
-    expect(row).toContain('180%');
+    expect(row).toContain('22.5%');
     expect(row).toContain('1 left over');
-    expect(el.querySelector('[data-testid="machine-top-other"]')!.textContent).toContain('nginx');
+    const topOther = el.querySelector('[data-testid="machine-top-other"]')!.textContent!;
+    expect(topOther).toContain('nginx');
+    expect(topOther).toContain('1.5%');
   });
 
   it('draws both series from history, one chart per measure', async () => {
