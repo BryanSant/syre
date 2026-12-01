@@ -48,6 +48,19 @@ import { AGENT_MARKS } from './agent-marks';
           <path d="M10 2.5v11" stroke="currentColor" stroke-width="1.3"/>
         </svg>
       }
+      <!-- The -on variants fill the side panel, for VS Code's "panel showing" layout buttons. -->
+      @case ('sidebar-left-on') {
+        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0">
+          <rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.3"/>
+          <path d="M4 2.5h2v11H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z" fill="currentColor"/>
+        </svg>
+      }
+      @case ('sidebar-right-on') {
+        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0">
+          <rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.3"/>
+          <path d="M10 2.5h2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-2Z" fill="currentColor"/>
+        </svg>
+      }
       @case ('search') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0">
           <circle cx="7.2" cy="7.2" r="4.5" stroke="currentColor" stroke-width="1.35"/>

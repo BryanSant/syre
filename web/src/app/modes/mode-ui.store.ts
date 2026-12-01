@@ -9,6 +9,34 @@ import type { MachinesDialogState, MachinesMode } from '../shared/machines/machi
 import { QuickShellService } from './quick-shell.service';
 import { wantsDialog } from './session-entry';
 
+export type PanelSide = 'left' | 'right';
+
+/** A mode's side panel and the narrowest breakpoint it shows at. */
+export interface ModePanel {
+  label: string;
+  min: 'md' | 'lg';
+}
+
+/**
+ * The side panels each mode has, like VS Code's primary (left) and secondary (right)
+ * side bars. The header's layout buttons show and hide them.
+ */
+export const MODE_PANELS: Readonly<Record<string, Partial<Record<PanelSide, ModePanel>>>> = {
+  command: { left: { label: 'Live work', min: 'lg' }, right: { label: 'Needs you', min: 'md' } },
+  work: { right: { label: 'Review', min: 'lg' } },
+};
+
+const HIDDEN_PANELS_KEY = 'syre.panels.hidden';
+
+function loadHiddenPanels(): ReadonlySet<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIDDEN_PANELS_KEY) || '[]') as unknown;
+    return new Set(Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
 /**
  * Page-level UI state shared by the modes: which global dialogs are open and whether the
  * first fleet snapshot has arrived (so first run never flashes for a fleet that exists).
@@ -34,10 +62,35 @@ export class ModeUiStore {
   readonly auditOpen = signal(false);
   /** Settings → Devices, opened on a view (list, Add a device, Connect an MCP client). */
   readonly devicesOpen = signal<DevicesView | null>(null);
+  /** Side panels the user hid, as "<mode>:<side>"; remembered across visits. */
+  readonly hiddenPanels = signal<ReadonlySet<string>>(loadHiddenPanels());
 
   /** No machines at all once the fleet has loaded: first run. */
   readonly firstRun = computed(() => this.fleetLoaded() && this.fleet.workers().length === 0);
   readonly onlineCount = computed(() => this.fleet.workers().filter((w) => w.status === 'online').length);
+
+  /** Whether `mode`'s `side` panel is showing (it has one and the user hasn't hidden it). */
+  panelOpen(mode: string, side: PanelSide): boolean {
+    return !!MODE_PANELS[mode]?.[side] && !this.hiddenPanels().has(`${mode}:${side}`);
+  }
+
+  togglePanel(mode: string, side: PanelSide): void {
+    this.setPanel(mode, side, !this.panelOpen(mode, side));
+  }
+
+  setPanel(mode: string, side: PanelSide, open: boolean): void {
+    const key = `${mode}:${side}`;
+    if (open === !this.hiddenPanels().has(key)) return;
+    const next = new Set(this.hiddenPanels());
+    if (open) next.delete(key);
+    else next.add(key);
+    this.hiddenPanels.set(next);
+    try {
+      localStorage.setItem(HIDDEN_PANELS_KEY, JSON.stringify([...next]));
+    } catch {
+      // storage unavailable: the choice holds for this visit
+    }
+  }
 
   /** Opens the New session dialog; `context` is what the entry point knows about the work. */
   newSession(kind: SessionKind, worker: Worker | null = null, context?: SessionDispatchRequest['context']): void {

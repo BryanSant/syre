@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { routeSid } from '../../core/routing/sid-links';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
@@ -212,13 +212,15 @@ const LANE_KEY = 'syre.work.lanes';
         }
       </main>
 
-      <aside class="hidden lg:flex flex-col w-[400px] shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]" aria-label="Review">
-        @if (selectedTicket(); as tk) {
-          <sy-ticket-panel class="flex-1" [ticket]="tk" />
-        } @else {
-          <sy-review-panel class="flex-1" [item]="selectedWork()" />
-        }
-      </aside>
+      @if (ui.panelOpen('work', 'right')) {
+        <aside class="hidden lg:flex flex-col w-[400px] shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]" aria-label="Review">
+          @if (selectedTicket(); as tk) {
+            <sy-ticket-panel class="flex-1" [ticket]="tk" />
+          } @else {
+            <sy-review-panel class="flex-1" [item]="selectedWork()" />
+          }
+        </aside>
+      }
     </div>
 
     @if (selectedTicket(); as tk) {
@@ -364,6 +366,10 @@ export class WorkModeComponent {
   readonly overCapacity = computed(() => this.cap() > 0 && this.countOf('running') > this.cap());
 
   constructor() {
+    // Opening a card reveals the Review panel if the user hid it (as VS Code reveals a view).
+    effect(() => {
+      if (this.sid()) untracked(() => this.ui.setPanel('work', 'right', true));
+    });
     const doc = inject(DOCUMENT);
     const onKey = (ev: KeyboardEvent) => {
       const target = ev.target as HTMLElement | null;

@@ -18,7 +18,7 @@ import { IconComponent } from '../shared/icon.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
 import { MODES } from '../app.routes';
 import { FleetStripComponent } from './command/fleet-strip.component';
-import { ModeUiStore } from './mode-ui.store';
+import { MODE_PANELS, ModeUiStore } from './mode-ui.store';
 
 /** Keys 1–4 switch modes unless the user is typing or a dialog is open. */
 export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'target' | 'defaultPrevented'>): string | null {
@@ -33,8 +33,9 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
  * The frame around every desktop mode, laid out like VS Code: the top bar (Syre mark,
  * search, needs-you count, fleet state, Pause all; the desktop app's title bar), the
  * left-most Activity Bar for modes 1 Command / 2 Work / 3 Fleet / 4 Wall (keys 1–4) with
- * Settings at its foot, and the full-width status bar (connection, machines, usage). Work, Fleet and Wall also get
- * the one-line status banner; Command has its Needs-you rail instead.
+ * Settings at its foot, and the full-width status bar (connection, machines, usage). The
+ * header's layout buttons show and hide the mode's side panels (MODE_PANELS). Work, Fleet
+ * and Wall also get the one-line status banner; Command has its Needs-you rail instead.
  */
 @Component({
   selector: 'sy-mode-shell',
@@ -80,6 +81,26 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
       <span class="hidden sm:inline font-mono-ide fs-11.5" data-testid="fleet-state" [class.text-[var(--sy-violet)]]="control.paused()" [class.text-[var(--sy-text-muted)]]="!control.paused()">{{ fleetState() }}</span>
       @if (!ui.firstRun()) {
         <sy-pause-everything />
+      }
+      <!-- VS Code's layout buttons: show or hide this mode's side panels. Each shows at the
+           widths its panel does (below them the panel is a drawer or absent). -->
+      @if (layoutButtons().length) {
+        <div role="group" aria-label="Layout" class="hidden md:flex items-center gap-0.5" data-testid="layout-buttons">
+          @for (b of layoutButtons(); track b.side) {
+            <button
+              type="button"
+              class="sy-icon-btn sy-layout-btn"
+              [class]="b.cls"
+              [attr.aria-label]="b.label + ' panel'"
+              [attr.aria-pressed]="b.open"
+              [attr.data-panel]="b.side"
+              [syTooltip]="(b.open ? 'Hide ' : 'Show ') + b.label"
+              (click)="ui.togglePanel(mode(), b.side)"
+            >
+              <app-icon [name]="'sidebar-' + b.side + (b.open ? '-on' : '')" [size]="16" />
+            </button>
+          }
+        </div>
       }
       <!-- md and up: Settings is at the foot of the Activity Bar. -->
       <button type="button" class="sy-icon-btn md:hidden" aria-label="Settings" syTooltip="Settings" (click)="ui.settingsOpen.set(true)">
@@ -157,6 +178,13 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
     <sy-fleet-strip />
   `,
   styles: `
+    /* Like VS Code, only the filled icon says the panel is showing: pressed keeps the
+       unpressed color, with no raised background. */
+    .sy-layout-btn[aria-pressed='true']:not(:hover) {
+      background: transparent;
+      box-shadow: none;
+      color: var(--sy-text-secondary);
+    }
     .sy-activity-item {
       position: relative;
       flex-shrink: 0;
@@ -212,6 +240,18 @@ export class ModeShellComponent {
     ),
     { initialValue: this.router.url },
   );
+  /** The current mode's id, from the first URL segment. */
+  readonly mode = computed(() => this.url().split(/[/?#]/)[1] ?? '');
+  readonly layoutButtons = computed(() => {
+    const mode = this.mode();
+    const panels = MODE_PANELS[mode] ?? {};
+    return (['left', 'right'] as const).flatMap((side) => {
+      const p = panels[side];
+      // Tailwind reads these classes from this file, so they stay literal.
+      const cls = p?.min === 'lg' ? 'hidden lg:inline-flex' : '';
+      return p ? [{ side, label: p.label, cls, open: this.ui.panelOpen(mode, side) }] : [];
+    });
+  });
   readonly showBanner = computed(() => !this.url().startsWith('/command') && !this.ui.firstRun());
   readonly counts = this.work.counts;
   readonly total = computed(() => this.fleet.workers().length);

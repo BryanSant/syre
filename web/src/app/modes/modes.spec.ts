@@ -18,6 +18,7 @@ import { HoldsRequestsComponent } from '../features/control/holds-requests.compo
 import { NeedsYouDialogComponent } from '../features/needs-you/needs-you-dialog.component';
 import { NeedsYouItemComponent } from '../features/needs-you/needs-you-item.component';
 import { modeForKey, ModeShellComponent } from './mode-shell.component';
+import { ModeUiStore } from './mode-ui.store';
 import { pageCount, pageOf, tilesPerPage, WallStore } from './wall/wall.store';
 import { suggestTiles } from './wall/wall-mode.component';
 import { receiptsFor } from './work/review-logic';
@@ -804,5 +805,59 @@ describe('mode shell', () => {
 
     fixture.destroy();
     TestBed.resetTestingModule();
+  });
+
+  it('has VS Code layout buttons that show and hide the mode\'s side panels and remember it', async () => {
+    @Component({ standalone: true, template: '' })
+    class DummyModeComponent {}
+    localStorage.removeItem('syre.panels.hidden');
+
+    await TestBed.configureTestingModule({
+      imports: [ModeShellComponent],
+      providers: [
+        provideRouter(MODES.map((m) => ({ path: m.id, component: DummyModeComponent }))),
+        { provide: ApiClientService, useValue: { get: vi.fn(), post: vi.fn(), setUnauthorizedHandler: vi.fn() } },
+      ],
+    }).compileComponents();
+
+    const router = TestBed.inject(Router);
+    const ui = TestBed.inject(ModeUiStore);
+    await router.navigate(['/command']);
+    const fixture = TestBed.createComponent(ModeShellComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const buttons = () => Array.from(el.querySelectorAll<HTMLButtonElement>('[data-testid="layout-buttons"] button'));
+    expect(buttons().map((b) => [b.dataset['panel'], b.getAttribute('aria-label'), b.getAttribute('aria-pressed')])).toEqual([
+      ['left', 'Live work panel', 'true'],
+      ['right', 'Needs you panel', 'true'],
+    ]);
+    // Each shows at the widths its panel does: Live work from lg, Needs you from md.
+    expect(buttons()[0].className).toContain('lg:inline-flex');
+    expect(buttons()[1].className).not.toContain('lg:inline-flex');
+
+    buttons()[0].click();
+    fixture.detectChanges();
+    expect(ui.panelOpen('command', 'left')).toBe(false);
+    expect(ui.panelOpen('command', 'right')).toBe(true);
+    expect(buttons()[0].getAttribute('aria-pressed')).toBe('false');
+    expect(JSON.parse(localStorage.getItem('syre.panels.hidden')!)).toEqual(['command:left']);
+
+    // Work has only the Review panel on the right; Fleet has none.
+    await router.navigate(['/work']);
+    fixture.detectChanges();
+    expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['Review panel']);
+    await router.navigate(['/fleet']);
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="layout-buttons"]')).toBeNull();
+
+    ui.togglePanel('command', 'left');
+    expect(localStorage.getItem('syre.panels.hidden')).toBe('[]');
+
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    localStorage.removeItem('syre.panels.hidden');
   });
 });

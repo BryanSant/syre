@@ -47,7 +47,7 @@ function loginPtyIdFromTab(id: string): string {
  * 1 Command, the desktop default: chatting with the executor is the main job. Live
  * work on the left, the conversation tabs in the centre (the executor pinned, any
  * agent session as another tab), the one Needs-you area on the right, the fleet/quota
- * strip at the bottom. On a fresh hub the executor tab is the welcome.
+ * strip at the bottom. The header's layout buttons hide either side panel. On a fresh hub the executor tab is the welcome.
  */
 @Component({
   selector: 'sy-command-mode',
@@ -70,9 +70,11 @@ function loginPtyIdFromTab(id: string): string {
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <div class="flex flex-1 min-h-0">
-      <aside class="hidden lg:flex flex-col w-[320px] xl:w-[340px] shrink-0 bg-[var(--sy-bg-chrome)] border-r border-[var(--sy-hairline)]" aria-label="Live work">
-        <sy-live-work class="flex-1" [activeId]="activeId()" (open)="openItem($event)" />
-      </aside>
+      @if (ui.panelOpen('command', 'left')) {
+        <aside class="hidden lg:flex flex-col w-[320px] xl:w-[340px] shrink-0 bg-[var(--sy-bg-chrome)] border-r border-[var(--sy-hairline)]" aria-label="Live work">
+          <sy-live-work class="flex-1" [activeId]="activeId()" (open)="openItem($event)" />
+        </aside>
+      }
 
       <main class="flex-1 min-w-0 flex flex-col overflow-hidden" aria-label="Conversations">
         <!-- The tablist owns only its tabs (axe aria-required-children), so each tab's close
@@ -207,9 +209,11 @@ function loginPtyIdFromTab(id: string): string {
         </div>
       </main>
 
-      <aside class="hidden md:flex flex-col w-[300px] lg:w-[332px] shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]" aria-label="Needs you">
-        <sy-needs-you-rail class="flex-1" />
-      </aside>
+      @if (ui.panelOpen('command', 'right')) {
+        <aside class="hidden md:flex flex-col w-[300px] lg:w-[332px] shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]" aria-label="Needs you">
+          <sy-needs-you-rail class="flex-1" />
+        </aside>
+      }
     </div>
     @if (confirmClose(); as c) {
       <app-modal-dialog labelledBy="close-terminal-title" describedBy="close-terminal-text" panelClass="w-full max-w-sm rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 space-y-3" (close)="confirmClose.set(null)">

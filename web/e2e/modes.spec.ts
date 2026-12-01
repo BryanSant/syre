@@ -182,6 +182,45 @@ test.describe('Mode UI (desktop)', () => {
     await expect(page).toHaveURL(/\/fleet$/);
   });
 
+  test('the header\'s layout buttons hide and show the side panels, like VS Code\'s', async ({
+    page,
+  }) => {
+    const env = loadEnv();
+    await signIn(page, env, '/command');
+    const layout = page.getByRole('group', { name: 'Layout' });
+    const left = layout.getByRole('button', { name: 'Live work panel' });
+    const right = layout.getByRole('button', { name: 'Needs you panel' });
+    const liveWork = page.getByRole('complementary', { name: 'Live work' });
+    await expect(left).toHaveAttribute('aria-pressed', 'true');
+    await expect(right).toHaveAttribute('aria-pressed', 'true');
+    await expect(liveWork).toBeVisible();
+    await expect(rail(page)).toBeVisible();
+
+    await left.click();
+    await expect(left).toHaveAttribute('aria-pressed', 'false');
+    await expect(liveWork).toHaveCount(0);
+    await right.click();
+    await expect(rail(page)).toHaveCount(0);
+    // The conversation takes the room, and the choice survives a reload.
+    await page.reload();
+    await expect(left).toHaveAttribute('aria-pressed', 'false');
+    await expect(liveWork).toHaveCount(0);
+    await expect(rail(page)).toHaveCount(0);
+
+    // Work's Review panel is its own; Fleet has no side panels.
+    await page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name: 'Work' }).click();
+    await expect(layout.getByRole('button')).toHaveCount(1);
+    await expect(layout.getByRole('button', { name: 'Review panel' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name: 'Fleet' }).click();
+    await expect(layout).toHaveCount(0);
+
+    await page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name: 'Command' }).click();
+    await left.click();
+    await right.click();
+    await expect(liveWork).toBeVisible();
+    await expect(rail(page)).toBeVisible();
+  });
+
   test('Command: a session opens as a closable tab with GOAL/NOW and controls; holds land in the rail', async ({
     page,
   }) => {
