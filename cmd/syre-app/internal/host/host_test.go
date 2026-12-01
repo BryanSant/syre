@@ -338,3 +338,86 @@ func TestNotificationsWithoutBus(t *testing.T) {
 		t.Error("no error without a bus")
 	}
 }
+
+func TestSupportsGTK4TitleBar(t *testing.T) {
+	env := func(m map[string]string) func(string) string {
+		return func(k string) string { return m[k] }
+	}
+	for _, tc := range []struct {
+		name string
+		vars map[string]string
+		want bool
+	}{
+		{"gnome", map[string]string{"XDG_CURRENT_DESKTOP": "GNOME"}, true},
+		{"ubuntu gnome", map[string]string{"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}, true},
+		{"pop gnome", map[string]string{"XDG_CURRENT_DESKTOP": "pop:GNOME"}, true},
+		{"budgie gnome", map[string]string{"XDG_CURRENT_DESKTOP": "Budgie:GNOME"}, true},
+		{"budgie solo", map[string]string{"XDG_CURRENT_DESKTOP": "Budgie"}, true},
+		{"pantheon", map[string]string{"XDG_CURRENT_DESKTOP": "Pantheon"}, true},
+		{"gnome flashback excluded", map[string]string{"XDG_CURRENT_DESKTOP": "GNOME-Flashback:GNOME"}, false},
+		{"kde", map[string]string{"XDG_CURRENT_DESKTOP": "KDE"}, false},
+		{"xfce", map[string]string{"XDG_CURRENT_DESKTOP": "XFCE"}, false},
+		{"sway", map[string]string{"XDG_CURRENT_DESKTOP": "sway"}, false},
+		{"hyprland", map[string]string{"XDG_CURRENT_DESKTOP": "Hyprland"}, false},
+		{"cosmic", map[string]string{"XDG_CURRENT_DESKTOP": "COSMIC"}, false},
+		{"gtk csd disabled", map[string]string{"XDG_CURRENT_DESKTOP": "GNOME", "GTK_CSD": "0"}, false},
+		{"syre csd disabled", map[string]string{"XDG_CURRENT_DESKTOP": "GNOME", "SYRE_APP_CSD": "0"}, false},
+		{"syre csd forced", map[string]string{"XDG_CURRENT_DESKTOP": "KDE", "SYRE_APP_CSD": "1"}, true},
+		{"session fallback gnome", map[string]string{"XDG_SESSION_DESKTOP": "gnome-wayland"}, true},
+		{"session fallback ubuntu", map[string]string{"XDG_SESSION_DESKTOP": "ubuntu"}, true},
+		{"session fallback budgie", map[string]string{"XDG_SESSION_DESKTOP": "budgie-desktop"}, true},
+		{"session fallback pantheon", map[string]string{"XDG_SESSION_DESKTOP": "pantheon"}, true},
+		{"session fallback plasma", map[string]string{"XDG_SESSION_DESKTOP": "plasma"}, false},
+		{"empty env", map[string]string{}, false},
+	} {
+		if got := SupportsGTK4TitleBar(env(tc.vars)); got != tc.want {
+			t.Errorf("%s: SupportsGTK4TitleBar(%v) = %v, want %v", tc.name, tc.vars, got, tc.want)
+		}
+	}
+}
+
+func TestParseDoubleClickAction(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want DoubleClickAction
+	}{
+		{"", DoubleClickToggleMaximize},
+		{"toggle-maximize", DoubleClickToggleMaximize},
+		{"toggle-maximize-horizontally", DoubleClickToggleMaximize},
+		{"toggle-maximize-vertically", DoubleClickToggleMaximize},
+		{"minimize", DoubleClickMinimize},
+		{"none", DoubleClickNone},
+		{"menu", DoubleClickNone},
+	} {
+		if got := ParseDoubleClickAction(tc.in); got != tc.want {
+			t.Errorf("ParseDoubleClickAction(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestBridgeTitleBarMessages(t *testing.T) {
+	var drags, dblClicks int
+	var heights []float64
+	p := &fakePage{uri: "about:blank"}
+	b := &Bridge{
+		Page:              p,
+		WindowDrag:        func() { drags++ },
+		WindowDoubleClick: func() { dblClicks++ },
+		TitleBarHeight:    func(h float64) { heights = append(heights, h) },
+	}
+	// Drag and double-click work on the status page (no origin yet).
+	b.Receive(`{"type":"windowDrag"}`)
+	b.Receive(`{"type":"windowDoubleClick"}`)
+	// titleBarHeight requires the hub's origin.
+	b.Receive(`{"type":"titleBarHeight","height":48}`)
+	if drags != 1 || dblClicks != 1 || len(heights) != 0 {
+		t.Fatalf("before sign-in: drags=%d dbl=%d heights=%v", drags, dblClicks, heights)
+	}
+
+	b.Origin = "http://127.0.0.1:8420"
+	p.uri = "http://127.0.0.1:8420/command"
+	b.Receive(`{"type":"titleBarHeight","height":48}`)
+	if len(heights) != 1 || heights[0] != 48 {
+		t.Fatalf("heights = %v, want [48]", heights)
+	}
+}

@@ -45,7 +45,8 @@ var (
 	gObjectUnref        func(obj uintptr)
 	// g_object_new(type, name1, value1, name2, value2, NULL): C varargs, which take
 	// the same registers as fixed arguments on amd64 (AL = 0) and Linux arm64.
-	gObjectNew2 func(gtype uintptr, name1 string, value1 uintptr, name2 string, value2 uintptr, end uintptr) uintptr
+	gObjectNew2   func(gtype uintptr, name1 string, value1 uintptr, name2 string, value2 uintptr, end uintptr) uintptr
+	gObjectGetPtr func(obj uintptr, prop string, out *uintptr, end uintptr)
 
 	gtkWindowSetTitle       func(win uintptr, title string)
 	gtkWindowSetIconName    func(win uintptr, name string)
@@ -64,6 +65,35 @@ var (
 	gtkEventControllerKeyNew              func() uintptr
 	gtkEventControllerSetPropagationPhase func(ctrl uintptr, phase int32)
 	gtkWidgetAddController                func(w, ctrl uintptr)
+
+	// GTK 4 overlay title bar (GNOME, Budgie, Pantheon).
+	gtkWindowSetTitlebar        func(win, titlebar uintptr)
+	gtkWindowUnmaximize         func(win uintptr)
+	gtkWindowMinimize           func(win uintptr)
+	gtkWindowIsFullscreen       func(win uintptr) int32
+	gtkBoxNew                   func(orientation, spacing int32) uintptr
+	gtkOverlayNew               func() uintptr
+	gtkOverlaySetChild          func(overlay, child uintptr)
+	gtkOverlayAddOverlay        func(overlay, widget uintptr)
+	gtkWindowControlsNew        func(side int32) uintptr
+	gtkWindowControlsGetEmpty   func(controls uintptr) int32
+	gtkWidgetSetVisible         func(w uintptr, visible int32)
+	gtkWidgetSetHalign          func(w uintptr, align int32)
+	gtkWidgetSetValign          func(w uintptr, align int32)
+	gtkWidgetSetMarginTop       func(w uintptr, margin int32)
+	gtkWidgetSetMarginStart     func(w uintptr, margin int32)
+	gtkWidgetSetMarginEnd       func(w uintptr, margin int32)
+	gtkWidgetMeasure            func(w uintptr, orientation, forSize int32, min, nat, minBase, natBase *int32)
+	gtkSettingsGetDefault       func() uintptr
+	gtkNativeGetSurface         func(native uintptr) uintptr
+	gtkEventControllerLegacyNew func() uintptr
+	gdkEventGetEventType        func(event uintptr) int32
+	gdkButtonEventGetButton     func(event uintptr) uint32
+	gdkEventGetDevice           func(event uintptr) uintptr
+	gdkEventGetTime             func(event uintptr) uint32
+	gdkEventGetPosition         func(event uintptr, x, y *float64) int32
+	gdkToplevelBeginMove        func(toplevel, device uintptr, button int32, x, y float64, timestamp uint32)
+	webkitWebViewGetZoomLevel   func(view uintptr) float64
 
 	// GTK 3.
 	gtk3InitCheck         func(argc, argv uintptr) int32
@@ -122,16 +152,24 @@ var (
 
 // WebKit enums.
 const (
-	policyNavigationAction = 0 // WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION
-	policyNewWindowAction  = 1 // WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION
-	policyResponse         = 2 // WEBKIT_POLICY_DECISION_TYPE_RESPONSE
-	injectTopFrame         = 1 // WEBKIT_USER_CONTENT_INJECT_TOP_FRAME
-	injectAtDocumentStart  = 0 // WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START
-	cookieStorageSQLite    = 1 // WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE
-	gtkPhaseCapture        = 1 // GTK_PHASE_CAPTURE
-	gdkShiftMask           = 1 << 0
-	gdkControlMask         = 1 << 2
-	gConnectAfter          = 1 // G_CONNECT_AFTER
+	policyNavigationAction   = 0 // WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION
+	policyNewWindowAction    = 1 // WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION
+	policyResponse           = 2 // WEBKIT_POLICY_DECISION_TYPE_RESPONSE
+	injectTopFrame           = 1 // WEBKIT_USER_CONTENT_INJECT_TOP_FRAME
+	injectAtDocumentStart    = 0 // WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START
+	cookieStorageSQLite      = 1 // WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE
+	gtkPhaseCapture          = 1 // GTK_PHASE_CAPTURE
+	gtkOrientationHorizontal = 0 // GTK_ORIENTATION_HORIZONTAL
+	gtkOrientationVertical   = 1 // GTK_ORIENTATION_VERTICAL
+	gtkPackStart             = 0 // GTK_PACK_START
+	gtkPackEnd               = 1 // GTK_PACK_END
+	gtkAlignStart            = 1 // GTK_ALIGN_START
+	gtkAlignEnd              = 2 // GTK_ALIGN_END
+	gdkButtonPress           = 2 // GDK_BUTTON_PRESS (GTK 4)
+	gdkShiftMask             = 1 << 0
+	gdkControlMask           = 1 << 2
+	gConnectAfter            = 1 // G_CONNECT_AFTER
+	webkitLoadFinished       = 3 // WEBKIT_LOAD_FINISHED
 )
 
 // hasResponseCheck: webkit_response_policy_decision_is_main_frame_main_resource
@@ -141,6 +179,9 @@ var hasResponseCheck bool
 // hasEvaluateJavascript: webkit_web_view_evaluate_javascript (6.0, 4.x from 2.40);
 // older 4.x only has run_javascript.
 var hasEvaluateJavascript bool
+
+// hasGTK4Overlay: all GTK 4 symbols needed for the overlay title bar resolved.
+var hasGTK4Overlay bool
 
 // loadWebKit loads the first WebKitGTK that works ($SYRE_APP_WEBKIT forces one).
 func loadWebKit() (webkitLib, error) {
@@ -220,6 +261,35 @@ func bind(h uintptr, lib webkitLib) error {
 		reg(&webkitRegisterScriptMessageHandler6, "webkit_user_content_manager_register_script_message_handler")
 		reg(&webkitNetworkSessionNew, "webkit_network_session_new")
 		reg(&webkitNetworkSessionGetCookieManager, "webkit_network_session_get_cookie_manager")
+
+		hasGTK4Overlay = optional(&gObjectGetPtr, "g_object_get") &&
+			optional(&gtkWindowSetTitlebar, "gtk_window_set_titlebar") &&
+			optional(&gtkWindowUnmaximize, "gtk_window_unmaximize") &&
+			optional(&gtkWindowMinimize, "gtk_window_minimize") &&
+			optional(&gtkWindowIsFullscreen, "gtk_window_is_fullscreen") &&
+			optional(&gtkBoxNew, "gtk_box_new") &&
+			optional(&gtkOverlayNew, "gtk_overlay_new") &&
+			optional(&gtkOverlaySetChild, "gtk_overlay_set_child") &&
+			optional(&gtkOverlayAddOverlay, "gtk_overlay_add_overlay") &&
+			optional(&gtkWindowControlsNew, "gtk_window_controls_new") &&
+			optional(&gtkWindowControlsGetEmpty, "gtk_window_controls_get_empty") &&
+			optional(&gtkWidgetSetVisible, "gtk_widget_set_visible") &&
+			optional(&gtkWidgetSetHalign, "gtk_widget_set_halign") &&
+			optional(&gtkWidgetSetValign, "gtk_widget_set_valign") &&
+			optional(&gtkWidgetSetMarginTop, "gtk_widget_set_margin_top") &&
+			optional(&gtkWidgetSetMarginStart, "gtk_widget_set_margin_start") &&
+			optional(&gtkWidgetSetMarginEnd, "gtk_widget_set_margin_end") &&
+			optional(&gtkWidgetMeasure, "gtk_widget_measure") &&
+			optional(&gtkSettingsGetDefault, "gtk_settings_get_default") &&
+			optional(&gtkNativeGetSurface, "gtk_native_get_surface") &&
+			optional(&gtkEventControllerLegacyNew, "gtk_event_controller_legacy_new") &&
+			optional(&gdkEventGetEventType, "gdk_event_get_event_type") &&
+			optional(&gdkButtonEventGetButton, "gdk_button_event_get_button") &&
+			optional(&gdkEventGetDevice, "gdk_event_get_device") &&
+			optional(&gdkEventGetTime, "gdk_event_get_time") &&
+			optional(&gdkEventGetPosition, "gdk_event_get_position") &&
+			optional(&gdkToplevelBeginMove, "gdk_toplevel_begin_move")
+		optional(&webkitWebViewGetZoomLevel, "webkit_web_view_get_zoom_level")
 	} else {
 		reg(&gtk3InitCheck, "gtk_init_check")
 		reg(&gtk3WindowNew, "gtk_window_new")

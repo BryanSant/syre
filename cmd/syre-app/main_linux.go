@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"html"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -118,6 +119,21 @@ type app struct {
 	view   uintptr
 	bridge *host.Bridge
 
+	// Overlay title bar state (GTK 4 on GNOME/Budgie/Pantheon).
+	overlay        bool
+	controlsStart  uintptr
+	controlsEnd    uintptr
+	titleBarHeight float64
+	lastInsetLeft  int
+	lastInsetRight int
+	lastFullScreen bool
+	lastPress      struct {
+		device uintptr
+		x, y   float64
+		time   uint32
+		ok     bool
+	}
+
 	statePath string
 	signedIn  bool // the window got a sign-in link
 	signingIn bool
@@ -125,6 +141,12 @@ type app struct {
 	mu    sync.Mutex
 	queue []func()
 }
+
+const (
+	defaultTitleBarHeight = 48.0 // mode-shell header (h-12 / 3rem) until titleBarHeight arrives
+	titleBarEdgeMargin    = 6    // px between window edge and GtkWindowControls
+	titleBarInnerGap      = 8    // px between GtkWindowControls and web header controls
+)
 
 // the app, for the C callbacks.
 var theApp *app
@@ -165,6 +187,15 @@ var (
 	// TRUE (1) tells WebKitGTK the menu was handled; works for both 6.0 (4 args) and
 	// 4.x (5 args) since unused register args are ignored.
 	cbContextMenu = purego.NewCallback(func(_, _, _, _, _ uintptr) uintptr { return 1 })
+	// GTK 4 overlay title bar callbacks.
+	cbLegacyEvent    = purego.NewCallback(func(_, event, _ uintptr) uintptr { theApp.onLegacyEvent(event); return 0 })
+	cbTitleBarNotify = purego.NewCallback(func(_, _, _ uintptr) uintptr { theApp.layoutTitleBar(true, false); return 0 })
+	cbLoadChanged    = purego.NewCallback(func(_, event, _ uintptr) uintptr {
+		if int(event) == webkitLoadFinished {
+			theApp.layoutTitleBar(true, true)
+		}
+		return 0
+	})
 )
 
 func gbool(b bool) uintptr {
@@ -219,8 +250,36 @@ func (a *app) start(lib webkitLib) error {
 		gtkWindowMaximize(a.win)
 	}
 
+	a.titleBarHeight = defaultTitleBarHeight
+	a.overlay = lib.gtk4 && hasGTK4Overlay && host.SupportsGTK4TitleBar(os.Getenv)
+	var titleBarCfg map[string]any
+	if a.overlay {
+		// Hidden empty titlebar keeps GTK 4 CSD (rounded corners, drop shadow,
+		// resize borders) while taking 0px at the top of the window.
+		emptyTitlebar := gtkBoxNew(gtkOrientationHorizontal, 0)
+		gtkWidgetSetVisible(emptyTitlebar, 0)
+		gtkWindowSetTitlebar(a.win, emptyTitlebar)
+
+		a.controlsStart = gtkWindowControlsNew(gtkPackStart)
+		gtkWidgetSetHalign(a.controlsStart, gtkAlignStart)
+		gtkWidgetSetValign(a.controlsStart, gtkAlignStart)
+		gtkWidgetSetMarginStart(a.controlsStart, titleBarEdgeMargin)
+
+		a.controlsEnd = gtkWindowControlsNew(gtkPackEnd)
+		gtkWidgetSetHalign(a.controlsEnd, gtkAlignEnd)
+		gtkWidgetSetValign(a.controlsEnd, gtkAlignStart)
+		gtkWidgetSetMarginEnd(a.controlsEnd, titleBarEdgeMargin)
+
+		a.layoutTitleBar(false, false)
+		titleBarCfg = map[string]any{
+			"style":      "overlay",
+			"insetLeft":  a.lastInsetLeft,
+			"insetRight": a.lastInsetRight,
+		}
+	}
+
 	ucm := webkitUserContentManagerNew()
-	script := webkitUserScriptNew(desktop.InjectScript("linux", "webkit", version), injectTopFrame, injectAtDocumentStart, 0, 0)
+	script := webkitUserScriptNew(desktop.InjectScriptWithTitleBar("linux", "webkit", version, titleBarCfg), injectTopFrame, injectAtDocumentStart, 0, 0)
 	webkitUserContentManagerAddScript(ucm, script)
 	webkitUserScriptUnref(script)
 	connect(ucm, "script-message-received::syre", cbScriptMessage)
@@ -262,8 +321,11 @@ func (a *app) start(lib webkitLib) error {
 				a.bridge.NotificationClicked(url)
 			})
 		}),
-		OpenExternal: desktop.OpenDefault,
-		Logf:         logf,
+		OpenExternal:      desktop.OpenDefault,
+		WindowDrag:        a.windowDrag,
+		WindowDoubleClick: a.windowDoubleClick,
+		TitleBarHeight:    a.setTitleBarHeight,
+		Logf:              logf,
 	}
 
 	connect(a.view, "decide-policy", cbDecidePolicy)
@@ -279,7 +341,29 @@ func (a *app) start(lib webkitLib) error {
 		connect(after, "key-pressed", cbKeyUnhandled4)
 		gtkWidgetAddController(a.win, after)
 		connect(a.win, "close-request", cbCloseRequest4)
-		gtkWindowSetChild(a.win, a.view)
+		if a.overlay {
+			legacy := gtkEventControllerLegacyNew()
+			gtkEventControllerSetPropagationPhase(legacy, gtkPhaseCapture)
+			connect(legacy, "event", cbLegacyEvent)
+			gtkWidgetAddController(a.view, legacy)
+
+			overlay := gtkOverlayNew()
+			gtkOverlaySetChild(overlay, a.view)
+			gtkOverlayAddOverlay(overlay, a.controlsStart)
+			gtkOverlayAddOverlay(overlay, a.controlsEnd)
+			gtkWindowSetChild(a.win, overlay)
+
+			connect(a.controlsStart, "notify::empty", cbTitleBarNotify)
+			connect(a.controlsEnd, "notify::empty", cbTitleBarNotify)
+			connect(a.win, "notify::fullscreened", cbTitleBarNotify)
+			connect(a.view, "notify::zoom-level", cbTitleBarNotify)
+			connect(a.view, "load-changed", cbLoadChanged)
+			if settings := gtkSettingsGetDefault(); settings != 0 {
+				connect(settings, "notify::gtk-decoration-layout", cbTitleBarNotify)
+			}
+		} else {
+			gtkWindowSetChild(a.win, a.view)
+		}
 		gtkWindowPresent(a.win)
 	} else {
 		connect(a.win, "key-press-event", cbKeyPress3)
@@ -288,9 +372,9 @@ func (a *app) start(lib webkitLib) error {
 		gtkContainerAdd(a.win, a.view)
 		gtkWidgetShowAll(a.win)
 	}
-	logf("WebKitGTK %s (%s), version %s", lib.api, lib.file, version)
+	logf("WebKitGTK %s (%s), version %s, overlay=%v", lib.api, lib.file, version, a.overlay)
 
-	webkitWebViewLoadHTML(a.view, statusPage("Starting Syre…", ""), "about:blank")
+	webkitWebViewLoadHTML(a.view, statusPage("Starting Syre…", "", a.overlay), "about:blank")
 	a.signIn()
 	return nil
 }
@@ -329,7 +413,7 @@ func (a *app) signIn() {
 			if err != nil {
 				logf("sign-in: %v", err)
 				if !a.signedIn {
-					webkitWebViewLoadHTML(a.view, statusPage("Syre could not start", err.Error()+"\n\nPress Ctrl+R to try again."), "about:blank")
+					webkitWebViewLoadHTML(a.view, statusPage("Syre could not start", err.Error()+"\n\nPress Ctrl+R to try again.", a.overlay), "about:blank")
 				}
 				return
 			}
@@ -525,11 +609,145 @@ func truncate(s string, n int) string {
 	return s[:n] + "…"
 }
 
+// onLegacyEvent captures the last left-button press on the web view (in the capture
+// phase, before WebKitGTK consumes it) so windowDrag has the device, surface
+// coordinates and Wayland/X11 timestamp that gdk_toplevel_begin_move requires.
+func (a *app) onLegacyEvent(event uintptr) {
+	if event == 0 || gdkEventGetEventType(event) != gdkButtonPress {
+		return
+	}
+	if gdkButtonEventGetButton(event) != 1 {
+		return
+	}
+	var x, y float64
+	if gdkEventGetPosition(event, &x, &y) == 0 {
+		return
+	}
+	a.lastPress.device = gdkEventGetDevice(event)
+	a.lastPress.x = x
+	a.lastPress.y = y
+	a.lastPress.time = gdkEventGetTime(event)
+	a.lastPress.ok = a.lastPress.device != 0
+}
+
+// windowDrag starts an interactive window move from the last captured press.
+func (a *app) windowDrag() {
+	if !a.overlay || !a.lastPress.ok || a.lastPress.device == 0 {
+		return
+	}
+	surface := gtkNativeGetSurface(a.win)
+	if surface == 0 {
+		return
+	}
+	gdkToplevelBeginMove(surface, a.lastPress.device, 1, a.lastPress.x, a.lastPress.y, a.lastPress.time)
+}
+
+// windowDoubleClick applies the desktop's gtk-titlebar-double-click action.
+func (a *app) windowDoubleClick() {
+	if !a.overlay {
+		return
+	}
+	var setting string
+	if s := gtkSettingsGetDefault(); s != 0 {
+		var p uintptr
+		gObjectGetPtr(s, "gtk-titlebar-double-click", &p, 0)
+		if p != 0 {
+			setting = goString(p)
+			gFree(p)
+		}
+	}
+	switch host.ParseDoubleClickAction(setting) {
+	case host.DoubleClickToggleMaximize:
+		if gtkWindowIsMaximized(a.win) != 0 {
+			gtkWindowUnmaximize(a.win)
+		} else {
+			gtkWindowMaximize(a.win)
+		}
+	case host.DoubleClickMinimize:
+		gtkWindowMinimize(a.win)
+	}
+}
+
+func (a *app) setTitleBarHeight(h float64) {
+	if !a.overlay || h == a.titleBarHeight {
+		return
+	}
+	a.titleBarHeight = h
+	a.layoutTitleBar(true, false)
+}
+
+func (a *app) zoomLevel() float64 {
+	if a.view != 0 && webkitWebViewGetZoomLevel != nil {
+		if z := webkitWebViewGetZoomLevel(a.view); z > 0 {
+			return z
+		}
+	}
+	return 1
+}
+
+// layoutTitleBar positions GtkWindowControls vertically within the page's title bar,
+// computes CSS-pixel insets for each side that has buttons, and notifies the page
+// when the insets or fullscreen state change (or when force is true, on page load).
+func (a *app) layoutTitleBar(notify, force bool) {
+	if !a.overlay {
+		return
+	}
+	fullScreen := gtkWindowIsFullscreen(a.win) != 0
+	var insetLeft, insetRight int
+	if fullScreen {
+		gtkWidgetSetVisible(a.controlsStart, 0)
+		gtkWidgetSetVisible(a.controlsEnd, 0)
+	} else {
+		zoom := a.zoomLevel()
+		barPx := a.titleBarHeight * zoom
+		place := func(ctrl uintptr) int {
+			if ctrl == 0 || gtkWindowControlsGetEmpty(ctrl) != 0 {
+				if ctrl != 0 {
+					gtkWidgetSetVisible(ctrl, 0)
+				}
+				return 0
+			}
+			gtkWidgetSetVisible(ctrl, 1)
+			var minW, natW, minH, natH int32
+			gtkWidgetMeasure(ctrl, gtkOrientationHorizontal, -1, &minW, &natW, nil, nil)
+			gtkWidgetMeasure(ctrl, gtkOrientationVertical, -1, &minH, &natH, nil, nil)
+			marginTop := int32(math.Round((barPx - float64(natH)) / 2))
+			if marginTop < 0 {
+				marginTop = 0
+			}
+			gtkWidgetSetMarginTop(ctrl, marginTop)
+			if natW <= 0 {
+				return 0
+			}
+			return int(math.Ceil(float64(natW+titleBarEdgeMargin+titleBarInnerGap) / zoom))
+		}
+		insetLeft = place(a.controlsStart)
+		insetRight = place(a.controlsEnd)
+	}
+
+	changed := insetLeft != a.lastInsetLeft || insetRight != a.lastInsetRight || fullScreen != a.lastFullScreen
+	a.lastInsetLeft = insetLeft
+	a.lastInsetRight = insetRight
+	a.lastFullScreen = fullScreen
+	if notify && a.view != 0 && (changed || force) {
+		page{a}.Eval(desktop.EventScript(map[string]any{
+			"type":       desktop.EvWindow,
+			"insetLeft":  insetLeft,
+			"insetRight": insetRight,
+			"fullScreen": fullScreen,
+		}))
+	}
+}
+
 // statusPage is the window's page while it signs in, or when it could not.
-func statusPage(title, detail string) string {
+func statusPage(title, detail string, overlay bool) string {
 	body := ""
 	if detail != "" {
 		body = "<p>" + strings.ReplaceAll(html.EscapeString(detail), "\n", "<br>") + "</p>"
+	}
+	dragScript := ""
+	if overlay {
+		dragScript = `<script>addEventListener('mousedown',e=>{if(e.button===0&&e.clientY<39){e.preventDefault();webkit.messageHandlers.syre.postMessage(JSON.stringify({type:e.detail===2?'windowDoubleClick':'windowDrag'}))}})</script>`
 	}
 	return `<!doctype html><html><head><meta charset="utf-8"><title>Syre</title><style>
 :root { color-scheme: light dark; }
@@ -537,5 +755,5 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-it
   justify-content: center; font: 15px system-ui, sans-serif; background: Canvas; color: CanvasText; }
 h1 { font-size: 18px; font-weight: 600; margin: 0 0 8px; }
 p { max-width: 36em; margin: 0 24px; text-align: center; opacity: .75; }
-</style></head><body><h1>` + html.EscapeString(title) + `</h1>` + body + `</body></html>`
+</style></head><body>` + dragScript + `<h1>` + html.EscapeString(title) + `</h1>` + body + `</body></html>`
 }

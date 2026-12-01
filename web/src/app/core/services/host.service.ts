@@ -13,18 +13,24 @@ export interface SyreHostInfo {
   platform: 'macos' | 'windows' | 'linux';
   bridge: 'webkit' | 'webview2';
   version: string;
-  /** The page draws the window's title bar (macOS and Windows). */
-  titleBar?: { style: 'overlay'; insetLeft: number; controls?: 'windows' };
+  /** The page draws the window's title bar (macOS, Windows, and Linux GTK 4). */
+  titleBar?: { style: 'overlay'; insetLeft?: number; insetRight?: number; controls?: 'windows' };
 }
 
 /**
  * The window's title bar, when the page draws it: the element marked
- * data-sy-titlebar is the bar, and insetLeft CSS pixels at its left are the
- * window's own buttons (0 in full screen, where the OS shows its own bar).
+ * data-sy-titlebar is the bar, and insetLeft/insetRight CSS pixels at its
+ * edges are the window's own buttons (0 in full screen, where the OS shows
+ * its own bar).
  */
 export interface TitleBarState {
   insetLeft: number;
+  insetRight: number;
   fullScreen: boolean;
+}
+
+function clampInset(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, 400) : 0;
 }
 
 /** Pressing these inside the title bar uses them; anything else moves the window. */
@@ -90,7 +96,11 @@ export class HostService {
   /** The title bar the page draws; null when the window has the OS's own. */
   readonly titleBar = signal<TitleBarState | null>(
     this.info?.titleBar?.style === 'overlay'
-      ? { insetLeft: Math.max(0, Number(this.info.titleBar.insetLeft) || 0), fullScreen: false }
+      ? {
+          insetLeft: clampInset(this.info.titleBar.insetLeft),
+          insetRight: clampInset(this.info.titleBar.insetRight),
+          fullScreen: false,
+        }
       : null,
   );
   /** True when the page renders Windows caption buttons (minimize, maximize, close). */
@@ -317,9 +327,12 @@ export class HostService {
         return;
       case 'window': {
         if (!this.titleBar()) return;
-        const w = detail as { insetLeft?: unknown; fullScreen?: unknown; maximized?: unknown };
-        const inset = typeof w.insetLeft === 'number' && w.insetLeft >= 0 ? Math.min(w.insetLeft, 400) : 0;
-        this.titleBar.set({ insetLeft: inset, fullScreen: w.fullScreen === true });
+        const w = detail as { insetLeft?: unknown; insetRight?: unknown; fullScreen?: unknown; maximized?: unknown };
+        this.titleBar.set({
+          insetLeft: clampInset(w.insetLeft),
+          insetRight: clampInset(w.insetRight),
+          fullScreen: w.fullScreen === true,
+        });
         if (typeof w.maximized === 'boolean') this.maximized.set(w.maximized);
         return;
       }

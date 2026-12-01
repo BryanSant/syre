@@ -68,7 +68,7 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
   imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, TooltipDirective, PauseEverythingComponent, PausedBannerComponent, FleetStripComponent, UpdateBannerComponent],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
-    <header #header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" [class.!pr-0]="host.windowControls" data-testid="mode-header" [attr.data-sy-titlebar]="host.titleBar() ? '' : null" [style.padding-left.px]="titleBarInset()">
+    <header #header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" [class.!pr-0]="host.windowControls" data-testid="mode-header" [attr.data-sy-titlebar]="host.titleBar() ? '' : null" [style.padding-left.px]="titleBarInset()" [style.padding-right.px]="titleBarInsetRight()">
       <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1" [class.md:hidden]="host.isDesktopApp && !host.windowControls" aria-label="Syre home">
         @if (!host.isDesktopApp || host.windowControls) {
           <img src="logo.svg" width="22" height="22" alt="" />
@@ -325,6 +325,10 @@ export class ModeShellComponent {
   readonly titleBarInset = computed(() => {
     const t = this.host.titleBar();
     return t && !t.fullScreen && t.insetLeft > 0 ? t.insetLeft : null;
+  });
+  readonly titleBarInsetRight = computed(() => {
+    const t = this.host.titleBar();
+    return t && !t.fullScreen && t.insetRight > 0 ? t.insetRight : null;
   });
   readonly modes = MODES;
   private readonly apple = isApplePlatform();

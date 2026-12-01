@@ -35,7 +35,7 @@ const (
 const (
 	EvPermission = "permission" // {id, state: granted|denied|default}
 	EvOpen       = "open"       // {url}: a path in the app (a notification click)
-	EvWindow     = "window"     // {insetLeft, fullScreen}: where the window's buttons are
+	EvWindow     = "window"     // {insetLeft, insetRight, fullScreen}: where the window's buttons are
 )
 
 // Message is one message from the page.

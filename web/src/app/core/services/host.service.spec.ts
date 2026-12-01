@@ -160,13 +160,27 @@ describe('the title bar the page draws (SYR-JZ082)', () => {
     const win = overlayWindow();
     setup(win);
     const host = TestBed.inject(HostService);
-    expect(host.titleBar()).toEqual({ insetLeft: 84, fullScreen: false });
-    win.emit({ type: 'window', insetLeft: 70, fullScreen: false });
-    expect(host.titleBar()).toEqual({ insetLeft: 70, fullScreen: false });
-    win.emit({ type: 'window', insetLeft: 0, fullScreen: true });
-    expect(host.titleBar()).toEqual({ insetLeft: 0, fullScreen: true });
-    win.emit({ type: 'window', insetLeft: 'x' });
-    expect(host.titleBar()).toEqual({ insetLeft: 0, fullScreen: false });
+    expect(host.titleBar()).toEqual({ insetLeft: 84, insetRight: 0, fullScreen: false });
+    win.emit({ type: 'window', insetLeft: 70, insetRight: 44, fullScreen: false });
+    expect(host.titleBar()).toEqual({ insetLeft: 70, insetRight: 44, fullScreen: false });
+    win.emit({ type: 'window', insetLeft: 0, insetRight: 0, fullScreen: true });
+    expect(host.titleBar()).toEqual({ insetLeft: 0, insetRight: 0, fullScreen: true });
+    win.emit({ type: 'window', insetLeft: 'x', insetRight: -5 });
+    expect(host.titleBar()).toEqual({ insetLeft: 0, insetRight: 0, fullScreen: false });
+  });
+
+  it('supports right-only and split insets on init (Linux GNOME / Pantheon)', () => {
+    const win = new FakeHostWindow('webkit') as FakeHostWindow & { document?: Document };
+    win.__syreHost = Object.freeze({
+      platform: 'linux',
+      bridge: 'webkit',
+      version: '1.0.0',
+      titleBar: { style: 'overlay', insetLeft: 38, insetRight: 42 },
+    });
+    win.document = document;
+    setup(win);
+    const host = TestBed.inject(HostService);
+    expect(host.titleBar()).toEqual({ insetLeft: 38, insetRight: 42, fullScreen: false });
   });
 
   it("drags from the bar's empty space, never from its controls", () => {

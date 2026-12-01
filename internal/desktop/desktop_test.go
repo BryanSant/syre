@@ -107,6 +107,13 @@ func TestScripts(t *testing.T) {
 	if !strings.Contains(s, `"platform":"linux"`) || !strings.Contains(s, `"bridge":"webkit"`) || !strings.Contains(s, "__syreHost") {
 		t.Fatalf("inject: %s", s)
 	}
+	if strings.Contains(s, `"titleBar"`) {
+		t.Fatalf("inject without titleBar should omit titleBar: %s", s)
+	}
+	tb := InjectScriptWithTitleBar("linux", "webkit", "1.2.3", map[string]any{"style": "overlay", "insetLeft": 0, "insetRight": 44})
+	if !strings.Contains(tb, `"style":"overlay"`) || !strings.Contains(tb, `"insetRight":44`) {
+		t.Fatalf("inject with titleBar: %s", tb)
+	}
 	e := EventScript(map[string]any{"type": EvOpen, "url": "/command/t-1'); alert(1); ('"})
 	if !strings.Contains(e, `"url":"/command/t-1'); alert(1); ('"`) || !strings.HasPrefix(e, "window.dispatchEvent(new CustomEvent('syrehost', { detail: {") {
 		t.Fatalf("event: %s", e)

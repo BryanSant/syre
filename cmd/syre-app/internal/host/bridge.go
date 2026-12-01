@@ -25,11 +25,14 @@ type Notifier interface {
 type Bridge struct {
 	// Origin is the hub's origin (desktop.Link.Origin): the only one whose pages may
 	// send messages. Empty before the window is signed in.
-	Origin       string
-	Page         Page
-	Notifier     Notifier
-	OpenExternal func(string) error
-	Logf         func(format string, args ...any)
+	Origin            string
+	Page              Page
+	Notifier          Notifier
+	OpenExternal      func(string) error
+	WindowDrag        func()
+	WindowDoubleClick func()
+	TitleBarHeight    func(float64)
+	Logf              func(format string, args ...any)
 }
 
 // Permission is what the Linux app answers permission and requestPermission with:
@@ -37,15 +40,29 @@ type Bridge struct {
 const Permission = "granted"
 
 // Receive handles one message from the page. A message from a page not on the hub's
-// origin, or one desktop.ParseMessage rejects, is dropped.
+// origin, or one desktop.ParseMessage rejects, is dropped, except windowDrag and
+// windowDoubleClick which are accepted from the main frame regardless of origin (so
+// the status page can drag the window).
 func (b *Bridge) Receive(raw string) {
-	if b.Origin == "" || desktop.OriginOf(b.Page.MainURI()) != b.Origin {
-		b.logf("dropped a message from %q (not %s)", b.Page.MainURI(), b.Origin)
-		return
-	}
 	m, err := desktop.ParseMessage(raw)
 	if err != nil {
 		b.logf("dropped a message: %v", err)
+		return
+	}
+	switch m.Type {
+	case desktop.MsgWindowDrag:
+		if b.WindowDrag != nil {
+			b.WindowDrag()
+		}
+		return
+	case desktop.MsgWindowDoubleClick:
+		if b.WindowDoubleClick != nil {
+			b.WindowDoubleClick()
+		}
+		return
+	}
+	if b.Origin == "" || desktop.OriginOf(b.Page.MainURI()) != b.Origin {
+		b.logf("dropped a message from %q (not %s)", b.Page.MainURI(), b.Origin)
 		return
 	}
 	switch m.Type {
@@ -63,6 +80,10 @@ func (b *Bridge) Receive(raw string) {
 			if err := b.OpenExternal(m.URL); err != nil {
 				b.logf("open %s: %v", m.URL, err)
 			}
+		}
+	case desktop.MsgTitleBarHeight:
+		if b.TitleBarHeight != nil {
+			b.TitleBarHeight(m.Height)
 		}
 	}
 }

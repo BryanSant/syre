@@ -105,31 +105,40 @@ messages from the hub's origin only:
 |---|---|---|
 | `permission` | id, state (`granted`, `denied`, `default`) | the answer to permission or requestPermission |
 | `open` | url (a path in the app) | a notification was clicked. The host brings the window forward first |
-| `window` | insetLeft (CSS px), fullScreen | the title bar's buttons moved: page load, zoom, full screen |
+| `window` | insetLeft, insetRight (CSS px), fullScreen | the title bar's buttons moved: page load, zoom, layout change, full screen |
 
-## The title bar (SYR-M0SX9)
+## The title bar (SYR-M0SX9, SYR-QM9RW, SYR-N02RF)
 
-On macOS the page draws the window's title bar, as VS Code does. Windows (SYR-E6VEG)
-and Linux (SYR-4DJHK) keep the OS's bar for now.
+On macOS — and on Linux when running under GTK 4 (`webkitgtk-6.0`) on a desktop
+where client-side decorations are native (GNOME, Budgie, Pantheon, detected via
+`XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP`, respecting `GTK_CSD=0` and
+`SYRE_APP_CSD=0`) — the page draws the window's title bar, as VS Code does.
+Windows (SYR-E6VEG), Linux GTK 3, and other Linux desktops keep the OS's bar.
 
-- `__syreHost.titleBar = {style: "overlay", insetLeft}` says so. Without it the page
-  lays out as in a browser.
-- The window has a full-size content view and a transparent, hidden title. Its title
-  stays set for the Window menu and Mission Control.
+- `__syreHost.titleBar = {style: "overlay", insetLeft, insetRight}` says so.
+  Without it the page lays out as in a browser.
+- On macOS, the window has a full-size content view and a transparent, hidden
+  title. Its title stays set for the Window menu and Mission Control.
+- On Linux (GTK 4), the window sets a hidden empty titlebar widget (preserving
+  CSD shadows, resize borders, and rounded corners), wraps the `WebKitWebView`
+  in a `GtkOverlay`, and floats native `GtkWindowControls` (`GTK_PACK_START`
+  and `GTK_PACK_END`) over the top corners so `gtk-decoration-layout` (right,
+  left, or Pantheon's split `close:maximize`) is respected automatically.
 - The page's top bar (the mode shell's header) carries `data-sy-titlebar`. It is
   3rem, so its height follows the font size, and the page reports it with
-  `titleBarHeight` whenever it changes (39 CSS px until then). The host centers the
-  traffic lights in it: height × page zoom points, re-laid after every resize and
-  full-screen change, as Electron does.
-- The page leaves `insetLeft` CSS px at the bar's left for the buttons. A `window`
-  event updates it when the page zoom changes, and sets it to 0 in full screen,
-  where macOS shows its own bar.
-- WKWebView has no `app-region: drag`. Instead, a left press on the bar that misses
-  its controls (links, buttons, inputs, `[data-sy-no-drag]`) posts `windowDrag`. The
-  button is still down when it arrives, and the host calls
-  `performWindowDragWithEvent:` with the current event (Tauri does the same). A
-  double click posts `windowDoubleClick`, and the host follows
-  `AppleActionOnDoubleClick`.
+  `titleBarHeight` whenever it changes (39 CSS px on macOS, 48 CSS px on Linux
+  until then). The host centers the window controls in it: height × page zoom
+  points, re-laid after every resize, layout, zoom, and full-screen change.
+- The page leaves `insetLeft` and `insetRight` CSS px at the bar's edges for the
+  buttons. A `window` event updates them when page zoom or `gtk-decoration-layout`
+  changes, and sets both to 0 in full screen, where the OS shows its own bar.
+- WKWebView and WebKitGTK have no `app-region: drag`. Instead, a left press on
+  the bar that misses its controls (links, buttons, inputs, `[data-sy-no-drag]`)
+  posts `windowDrag`. On macOS the host calls `performWindowDragWithEvent:` with
+  the current event; on Linux GTK 4 a capture-phase `GtkEventControllerLegacy`
+  records the pointer press's device, surface coordinates, and timestamp for
+  `gdk_toplevel_begin_move`. A double click posts `windowDoubleClick`, following
+  `AppleActionOnDoubleClick` on macOS and `gtk-titlebar-double-click` on Linux.
 - A page with no `data-sy-titlebar` bar (sign-in, approval) drags from its top 28 px.
   The host's own status page has a 39 px drag strip.
 - The two window messages are accepted from the main frame whatever its origin (the
