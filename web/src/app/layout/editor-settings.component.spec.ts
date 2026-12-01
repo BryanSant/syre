@@ -66,6 +66,21 @@ describe('EditorSettingsComponent', () => {
     expect(api['setEditorSettings']).toHaveBeenCalledWith('custom', 'subl {path}:{line}');
   });
 
+  it('keeps a choice made while a save is in flight', async () => {
+    let finish!: (v: EditorSettings) => void;
+    api['setEditorSettings'].mockImplementation(() => new Promise<EditorSettings>((r) => (finish = r)));
+    const { fixture, root } = await setup();
+    pick(root, 'editor-app', 'system');
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('[data-testid="editor-save"]')!.click();
+    pick(root, 'editor-app', 'custom');
+    finish(settings({ app: 'system', resolved: { kind: 'system', name: 'the system default app' } }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="editor-command"]')).not.toBeNull();
+    expect(fixture.componentInstance.app()).toBe('custom');
+  });
+
   it('marks a chosen editor that is no longer installed, and tests a machine over SSH', async () => {
     api['getEditorSettings'].mockResolvedValue(settings({ app: 'sublime' }));
     const { fixture, root } = await setup();

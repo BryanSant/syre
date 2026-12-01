@@ -61,11 +61,13 @@ test('Settings → Editor picks the editor the hub opens files in', async ({ pag
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
+  await expect(page.locator('app-chat-view')).toBeVisible();
 
   const before = await api<EditorSettings>(page, 'GET', '/api/settings/editor');
   expect(before.local).toBe(true);
   try {
     await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByTestId('settings-nav')).toBeVisible();
     await page.getByTestId('settings-nav').getByRole('button', { name: 'Editor' }).click();
     const sec = page.getByTestId('settings-editor');
     await expect(sec).toBeVisible();
@@ -75,6 +77,8 @@ test('Settings → Editor picks the editor the hub opens files in', async ({ pag
     await sec.getByTestId('editor-app').selectOption('system');
     await sec.getByTestId('editor-save').click();
     await expect(sec.getByTestId('editor-resolved')).toHaveText('Opens in the system default app');
+    // With no editor installed (CI), Automatic already reads so: wait for the save itself.
+    await expect.poll(async () => (await api<EditorSettings>(page, 'GET', '/api/settings/editor')).app).toBe('system');
 
     await sec.getByTestId('editor-app').selectOption('custom');
     await sec.getByTestId('editor-command').fill('myedit --goto {path}:{line}');

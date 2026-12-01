@@ -193,9 +193,14 @@ export class EditorSettingsComponent implements OnInit {
     if (!st) return;
     this.saving.set(true);
     this.error.set('');
+    const app = this.app();
+    const command = this.command();
     try {
-      const custom = this.app() === 'custom';
-      this.apply(await this.api.setEditorSettings(this.app(), custom && st.local ? this.command().trim() : undefined));
+      const saved = await this.api.setEditorSettings(app, app === 'custom' && st.local ? command.trim() : undefined);
+      this.s.set(saved);
+      // Keep what the user changed while the save was in flight.
+      if (this.app() === app) this.app.set(saved.app);
+      if (this.command() === command) this.command.set(saved.command);
     } catch (err) {
       this.error.set(message(err, 'The editor could not be saved.'));
     } finally {
