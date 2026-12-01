@@ -1,50 +1,99 @@
 {
-  "hosting": {
-    "site": "syre",
-    "public": "hosting/public",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
-    "cleanUrls": true,
-    "trailingSlash": false,
-    "headers": [
-      {
-        "source": "/install.sh",
-        "headers": [
-          { "key": "Content-Type", "value": "text/x-shellscript; charset=utf-8" },
-          { "key": "Cache-Control", "value": "no-cache, max-age=0" }
-        ]
-      },
-      {
-        "source": "/install.ps1",
-        "headers": [
-          { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
-          { "key": "Cache-Control", "value": "no-cache, max-age=0" }
-        ]
-      },
-      {
-        "source": "**",
-        "headers": [
-          { "key": "X-Content-Type-Options", "value": "nosniff" },
-          { "key": "Referrer-Policy", "value": "no-referrer-when-downgrade" }
-        ]
-      }
-    ],
-    "redirects": [
-      {
-        "source": "/releases",
-        "destination": "https://storage.googleapis.com/jumpkick/syre/releases/",
-        "type": 302
-      },
-      {
-        "source": "/releases/:path*",
-        "destination": "https://storage.googleapis.com/jumpkick/syre/releases/:path*",
-        "type": 302
-      }
-    ],
-    "rewrites": [
-      {
-        "source": "**",
-        "destination": "/index.html"
-      }
-    ]
-  }
+  "hosting": [
+    {
+      "site": "syredev",
+      "public": "hosting/public",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "cleanUrls": true,
+      "trailingSlash": false,
+      "headers": [
+        {
+          "source": "/install.sh",
+          "headers": [
+            { "key": "Content-Type", "value": "text/x-shellscript; charset=utf-8" },
+            { "key": "Cache-Control", "value": "no-cache, max-age=0" }
+          ]
+        },
+        {
+          "source": "/install.ps1",
+          "headers": [
+            { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+            { "key": "Cache-Control", "value": "no-cache, max-age=0" }
+          ]
+        },
+        {
+          "source": "**",
+          "headers": [
+            { "key": "X-Content-Type-Options", "value": "nosniff" },
+            { "key": "Referrer-Policy", "value": "no-referrer-when-downgrade" }
+          ]
+        }
+      ],
+      "redirects": [
+        {
+          "source": "/releases",
+          "destination": "https://storage.googleapis.com/jumpkick/syre/releases/",
+          "type": 302
+        },
+        {
+          "source": "/releases/:path*",
+          "destination": "https://storage.googleapis.com/jumpkick/syre/releases/:path*",
+          "type": 302
+        }
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    {
+      "site": "syresh",
+      "public": "hosting/public",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "index.html", "syre-logo.svg"],
+      "cleanUrls": true,
+      "trailingSlash": false,
+      "headers": [
+        {
+          "source": "/install.sh",
+          "headers": [
+            { "key": "Content-Type", "value": "text/x-shellscript; charset=utf-8" },
+            { "key": "Cache-Control", "value": "no-cache, max-age=0" }
+          ]
+        },
+        {
+          "source": "/install.ps1",
+          "headers": [
+            { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+            { "key": "Cache-Control", "value": "no-cache, max-age=0" }
+          ]
+        },
+        {
+          "source": "**",
+          "headers": [
+            { "key": "X-Content-Type-Options", "value": "nosniff" },
+            { "key": "Referrer-Policy", "value": "no-referrer-when-downgrade" }
+          ]
+        }
+      ],
+      "redirects": [
+        {
+          "regex": "^/$",
+          "destination": "https://syre.dev",
+          "type": 301
+        },
+        {
+          "regex": "^/(i|in|ins|inst|insta|instal|install|install\\.|install\\.s|install\\.p|install\\.ps)$",
+          "destination": "https://syre.dev",
+          "type": 301
+        },
+        {
+          "regex": "^/([^i]|i[^n]|in[^s]|ins[^t]|inst[^a]|insta[^l]|instal[^l]|install[^.]|install\\.([^sp]|s[^h]|sh.|p[^s]|ps[^1]|ps1.)).*$",
+          "destination": "https://syre.dev",
+          "type": 301
+        }
+      ]
+    }
+  ]
 }
