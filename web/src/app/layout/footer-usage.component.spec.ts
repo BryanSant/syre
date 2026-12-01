@@ -4,6 +4,8 @@ import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, grokA
 import { ApiClientService } from '../core/services/api-client.service';
 import { AgentAccountsStore, normalizeAccountsPayload } from '../core/state/agent-accounts.store';
 import { AgentUseStore, agentRanks } from '../core/state/agent-use.store';
+import { FleetStore } from '../core/state/fleet.store';
+import { Worker } from '../core/models/syre.models';
 import { ReloginService } from '../features/chat/relogin.service';
 import {
   FooterAccountRow,
@@ -55,7 +57,9 @@ describe('footer usage', () => {
     expect(footerStateLine(codexLoggedOut(), now)).toBe('Signed out');
   });
 
-  async function setup() {
+  async function setup(agents: string[] = ['claude', 'codex', 'grok', 'agy', 'copilot', 'shell']) {
+    const fleet = TestBed.inject(FleetStore);
+    fleet.workers.set([{ id: FIXTURE_WORKER_ID, sid: 'w-fix', name: 'box', status: 'online', agents } as Worker]);
     const store = TestBed.inject(AgentAccountsStore);
     store.applyWorkerAccounts(FIXTURE_WORKER_ID, [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()]);
     const fixture = TestBed.createComponent(FooterUsageComponent);
@@ -63,10 +67,45 @@ describe('footer usage', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    return { fixture, el, store };
+    return { fixture, el, store, fleet };
   }
 
-  it('shows every account and every supported agent inline, most used first (SYR-S9Z25)', async () => {
+  it('shows "No agents yet" when no machines or agents are configured, then populates once discovered', async () => {
+    const fixture = TestBed.createComponent(FooterUsageComponent);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const trigger = el.querySelector('[data-testid="footer-usage"]')!;
+    expect(trigger.querySelector('[data-testid="footer-no-agents"]')?.textContent?.trim()).toBe('No agents yet');
+    expect(trigger.querySelectorAll('[data-usage-agent]')).toHaveLength(0);
+    // Opening the popover shows no phantom "not installed" agent rows.
+    (trigger as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('[data-agent-row]')).toHaveLength(0);
+
+    // Once a machine connects and reports discovered agents, only those appear (not shell or undiscovered agents).
+    const fleet = TestBed.inject(FleetStore);
+    fleet.workers.set([{ id: FIXTURE_WORKER_ID, sid: 'w-fix', name: 'box', status: 'online', agents: ['claude', 'shell'] } as Worker]);
+    fixture.detectChanges();
+    expect(trigger.querySelector('[data-testid="footer-no-agents"]')).toBeNull();
+    const inline = Array.from(trigger.querySelectorAll('[data-usage-agent]')).map((n) => n.getAttribute('data-usage-agent'));
+    expect(inline).toEqual(['claude']);
+    expect(trigger.querySelector('[data-usage-agent="claude"]')?.textContent).toContain('not signed in');
+  });
+
+  it('does not show "No agents yet" when the only account is signed out', async () => {
+    const store = TestBed.inject(AgentAccountsStore);
+    store.applyWorkerAccounts(FIXTURE_WORKER_ID, [codexLoggedOut()]);
+    const fixture = TestBed.createComponent(FooterUsageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="footer-no-agents"]')).toBeNull();
+    expect(el.querySelector('[data-testid="footer-auth-alert"]')).not.toBeNull();
+  });
+
+  it('shows configured accounts and discovered agents inline, most used first', async () => {
     const { el, fixture } = await setup();
     await TestBed.inject(AgentUseStore).load();
     fixture.detectChanges();
@@ -75,9 +114,9 @@ describe('footer usage', () => {
       (n) => n.getAttribute('data-usage-account') ?? 'agent:' + n.getAttribute('data-usage-agent'),
     );
     // Most used agent first: Grok, then Claude (Claude 2 is out at 100%, Claude at 42%);
-    // the agents never used follow in the stable fallback order. Signed-out Codex has
-    // its own alert.
-    expect(inline).toEqual(['grok', 'claude2', 'claude', 'agent:agy', 'agent:copilot', 'agent:muse']);
+    // discovered agents without accounts follow in the stable fallback order. Signed-out
+    // Codex has its own alert. Undiscovered agents (e.g. Muse) and shell are omitted.
+    expect(inline).toEqual(['grok', 'claude2', 'claude', 'agent:agy', 'agent:copilot']);
     // Exhausted: the name is red and struck through, no "out"; screen readers get words (SYR-8EGC1).
     const c2 = trigger.querySelector('[data-usage-account="claude2"]')!;
     expect(c2.querySelector('[data-exhausted="true"]')!.className).toContain('line-through');
@@ -87,15 +126,17 @@ describe('footer usage', () => {
     const copilot = trigger.querySelector('[data-usage-agent="copilot"]')!;
     expect(copilot.getAttribute('data-muted')).toBe('true');
     expect(copilot.textContent).toContain('Copilot');
-    expect(copilot.textContent).toContain('not installed');
+    expect(copilot.textContent).toContain('not signed in');
     expect(trigger.querySelector('[data-usage-agent="agy"]')!.textContent).toContain('Antigravity');
+    expect(trigger.querySelector('[data-usage-agent="muse"]')).toBeNull();
+    expect(trigger.querySelector('[data-usage-agent="shell"]')).toBeNull();
     const alert = el.querySelector('[data-testid="footer-auth-alert"]')!;
     expect(alert.getAttribute('aria-label')).toContain('Codex');
-    // Six entries: "+4" on a phone, "+2" from md, none from lg.
-    expect(Array.from(trigger.querySelectorAll('[data-testid="usage-more"]')).map((n) => n.textContent!.trim())).toEqual(['+4', '+2']);
+    // Five entries: "+3" on a phone, "+1" from md, none from lg.
+    expect(Array.from(trigger.querySelectorAll('[data-testid="usage-more"]')).map((n) => n.textContent!.trim())).toEqual(['+3', '+1']);
   });
 
-  it('says why an agent has no number', () => {
+  it('says why a discovered agent has no number and omits undiscovered agents', () => {
     const row = (agent: string, id: string, percent: number | null, health: FooterAccountRow['health'] = 'ok'): FooterAccountRow => ({
       workerId: 'w1',
       host: 'h',
@@ -105,19 +146,19 @@ describe('footer usage', () => {
       state: '',
       windows: [],
     });
+    expect(footerEntries([], new Set())).toEqual([]);
+    expect(footerEntries([], new Set(['shell']))).toEqual([]);
     const rows = [row('claude', 'claude', 23), row('agy', 'agy', null), row('codex', 'codex', 10, 'logged_out')];
-    const e = footerEntries(rows, new Set(['grok']), { claude: 3 });
+    const e = footerEntries(rows, new Set(['grok', 'shell']), { claude: 3 });
     expect(e.map((x) => [x.label, x.reason])).toEqual([
       ['claude', ''],
       ['agy', 'no usage data'],
       ['Grok', 'not signed in'],
-      ['Copilot', 'not installed'],
-      ['Muse', 'not installed'],
     ]);
     // Nothing used yet: the stable fallback order, and the same input gives the same order.
-    const fallback = footerEntries(rows, new Set()).map((x) => x.agent);
-    expect(fallback).toEqual(['agy', 'claude', 'grok', 'copilot', 'muse']);
-    expect(footerEntries(rows, new Set()).map((x) => x.agent)).toEqual(fallback);
+    const fallback = footerEntries(rows, new Set(['grok', 'copilot'])).map((x) => x.agent);
+    expect(fallback).toEqual(['agy', 'claude', 'grok', 'copilot']);
+    expect(footerEntries(rows, new Set(['grok', 'copilot'])).map((x) => x.agent)).toEqual(fallback);
   });
 
   it('tells a disabled agent or account in its tooltip, with the fallback and reason (SYR-H7Z9S)', () => {
@@ -128,13 +169,13 @@ describe('footer usage', () => {
     const rows: FooterAccountRow[] = [
       { workerId: 'w', host: 'h', account: { id: 'grok', agent: 'grok', label: 'Grok' } as FooterAccountRow['account'], health: 'exhausted', percent: 100, state: '', windows: [] },
     ];
-    const all = footerEntries(rows, new Set());
+    const all = footerEntries(rows, new Set(['codex']));
     const grok = all.find((e) => e.agent === 'grok')!;
     const rest = all.filter((e) => e !== grok);
     expect(entryTooltip(grok, [grokOff], now)).toMatch(/^Account grok disabled until Mon 4:07.* → fallback Claude · seven-day usage window exhausted$/);
     const codex = rest.find((e) => e.agent === 'codex')!;
     expect(entryTooltip(codex, [codexOff], now)).toMatch(/^Codex disabled until Mon 4:07/);
-    expect(entryTooltip(codex, [], now)).toBe('Codex: not installed');
+    expect(entryTooltip(codex, [], now)).toBe('Codex: not signed in');
   });
 
   it('shows spend or credits as text for accounts with no window, never as a percent (SYR-RA3CW)', () => {
@@ -199,8 +240,9 @@ describe('footer usage', () => {
     expect(grokRow.textContent).toContain('· Premium');
     expect(grokRow.textContent).toMatch(/as of /); // the fixture's numbers are old
     expect(el.querySelector('[data-account-row="codex"]')!.textContent).toContain('Signed out');
-    // Agents with no account are listed too.
-    expect(el.querySelector('[data-agent-row="copilot"]')!.textContent).toContain('Not installed on any machine');
+    // Discovered agents with no account are listed too; undiscovered agents are not.
+    expect(el.querySelector('[data-agent-row="copilot"]')!.textContent).toContain('Installed; no signed-in account reported');
+    expect(el.querySelector('[data-agent-row="muse"]')).toBeNull();
   });
 
   it('says why a login could not be checked and offers to check that account again (SYR-SXR52)', async () => {

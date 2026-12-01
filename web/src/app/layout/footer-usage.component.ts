@@ -33,12 +33,9 @@ import {
 } from '../modes/fleet/fleet-logic';
 import { PolicyDirective } from '../core/models/syre.models';
 
-/** The agents Syre supports: the footer lists each one, used or not (SYR-S9Z25). */
-export const SUPPORTED_AGENTS = ['claude', 'codex', 'grok', 'agy', 'copilot', 'muse'] as const;
-
 /**
  * One entry in the footer: an account with its usage, or a muted one that says why it has
- * no number ("no usage data", "not signed in", "not installed").
+ * no number ("no usage data", "not signed in").
  */
 export interface FooterEntry {
   key: string;
@@ -74,9 +71,10 @@ export function accountValue(a: AgentAccount): string {
  * The footer's entries (pure, for tests), most used agent first (SYR-EJN4F): agents
  * ordered by how often they ran through Syre lately (use), ties and unused agents in a
  * stable fallback order. Within an agent, accounts with a usage number come first (most
- * used first), then those with no usage data. Each supported agent no machine reports
- * an account for is listed muted. Signed-out accounts have their own alert beside the
- * footer, so they are not repeated here. installed: the agents any machine has installed.
+ * used first), then those with no usage data. Only agents discovered on a machine or
+ * configured with an account are listed; installed agents with no account are listed
+ * muted ("not signed in"). Signed-out accounts have their own alert beside the footer,
+ * so they are not repeated here. installed: the agents any machine has installed.
  */
 export function footerEntries(rows: FooterAccountRow[], installed: ReadonlySet<string>, use: Record<string, number> = {}): FooterEntry[] {
   const signedIn = rows.filter((r) => r.health !== 'logged_out');
@@ -92,12 +90,14 @@ export function footerEntries(rows: FooterAccountRow[], installed: ReadonlySet<s
     };
   });
   const withAccounts = new Set(rows.map((r) => r.account.agent));
-  const missing: FooterEntry[] = SUPPORTED_AGENTS.filter((a) => !withAccounts.has(a)).map((a) => ({
-    key: 'agent/' + a,
-    agent: a,
-    label: providerAgentLabel(a),
-    reason: installed.has(a) ? 'not signed in' : 'not installed',
-  }));
+  const missing: FooterEntry[] = [...installed]
+    .filter((a) => a && a !== 'shell' && !withAccounts.has(a))
+    .map((a) => ({
+      key: 'agent/' + a,
+      agent: a,
+      label: providerAgentLabel(a),
+      reason: 'not signed in',
+    }));
   const all = [...accounts, ...missing];
   const rank = agentRanks(
     all.map((e) => e.agent),
@@ -226,6 +226,12 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
               <span class="text-[var(--sy-text-muted)] opacity-70" data-testid="usage-muted-reason">{{ e.reason }}</span>
             }
           </span>
+        } @empty {
+          @if (rows().length === 0) {
+            <span class="text-[var(--sy-text-muted)]" data-testid="footer-no-agents">No agents yet</span>
+          } @else {
+            <span class="text-[var(--sy-text-muted)]">Usage</span>
+          }
         }
         @for (c of overflow(); track c.cls) {
           <span class="shrink-0 font-mono-ide text-[var(--sy-text-muted)]" [class]="c.cls" data-testid="usage-more">+{{ c.more }}</span>
@@ -373,7 +379,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
             <span class="flex-1 min-w-0">
               <span class="block truncate fs-12.5 font-medium text-[var(--sy-text-muted)]">{{ e.label }}</span>
               <span class="block truncate fs-11.5 text-[var(--sy-text-muted)]" data-testid="usage-state">
-                {{ e.reason === 'not installed' ? 'Not installed on any machine' : 'Installed; no signed-in account reported' }}
+                Installed; no signed-in account reported
               </span>
             </span>
           </div>
@@ -484,9 +490,11 @@ export class FooterUsageComponent {
       }));
   });
   readonly multiHost = computed(() => new Set(this.rows().map((r) => r.workerId)).size > 1);
-  /** The agents any machine has installed. */
-  private readonly installed = computed(() => new Set(this.fleet.workers().flatMap((w) => w.agents ?? [])));
-  /** Every account and every supported agent, inline in the footer (SYR-S9Z25). */
+  /** The agents any machine has installed (excluding the plain shell driver). */
+  private readonly installed = computed(
+    () => new Set(this.fleet.workers().flatMap((w) => w.agents ?? []).filter((a) => a && a !== 'shell')),
+  );
+  /** Every configured account and every discovered agent across the fleet, inline in the footer. */
   private readonly use = inject(AgentUseStore);
   readonly entries = computed(() => footerEntries(this.rows(), this.installed(), this.use.counts()));
   readonly overflow = computed(() => overflowChips(this.entries().length));
