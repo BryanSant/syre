@@ -1,7 +1,8 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { UrlSegment } from '@angular/router';
+import { provideRouter, Router, UrlSegment } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { modeMatcher } from '../app.routes';
+import { modeMatcher, MODES } from '../app.routes';
 import { Hold, OverrideRequest, Veto, formatDuration } from '../core/models/control.models';
 import { ChatSession, PolicyProposal, Task, Worker } from '../core/models/syre.models';
 import { QuestionView } from '../core/models/question.models';
@@ -16,7 +17,7 @@ import { WorkStore } from '../core/state/work.store';
 import { HoldsRequestsComponent } from '../features/control/holds-requests.component';
 import { NeedsYouDialogComponent } from '../features/needs-you/needs-you-dialog.component';
 import { NeedsYouItemComponent } from '../features/needs-you/needs-you-item.component';
-import { modeForKey } from './mode-shell.component';
+import { modeForKey, ModeShellComponent } from './mode-shell.component';
 import { pageCount, pageOf, tilesPerPage, WallStore } from './wall/wall.store';
 import { suggestTiles } from './wall/wall-mode.component';
 import { receiptsFor } from './work/review-logic';
@@ -749,5 +750,50 @@ describe('mode shell', () => {
     expect(m([seg('command'), seg('t-abc12')])?.posParams?.['sid'].path).toBe('t-abc12');
     expect(m([seg('work')])).toBeNull();
     expect(m([seg('command'), seg('a'), seg('b')])).toBeNull();
+  });
+
+  it('renders modes as a left-most VS Code-style Activity Bar outside the top header', async () => {
+    @Component({ standalone: true, template: '' })
+    class DummyModeComponent {}
+
+    await TestBed.configureTestingModule({
+      imports: [ModeShellComponent],
+      providers: [
+        provideRouter(MODES.map((m) => ({ path: m.id, component: DummyModeComponent }))),
+        { provide: ApiClientService, useValue: { get: vi.fn(), post: vi.fn(), setUnauthorizedHandler: vi.fn() } },
+      ],
+    }).compileComponents();
+
+    const router = TestBed.inject(Router);
+    await router.navigate(['/work']);
+
+    const fixture = TestBed.createComponent(ModeShellComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const header = el.querySelector('[data-testid="mode-header"]')!;
+    const bar = el.querySelector<HTMLElement>('[data-testid="activity-bar"]')!;
+    expect(bar).toBeTruthy();
+    expect(bar.getAttribute('aria-label')).toBe('Modes');
+    expect(header.contains(bar)).toBe(false);
+
+    const links = Array.from(bar.querySelectorAll<HTMLAnchorElement>('a[data-mode]'));
+    expect(links.map((a) => a.getAttribute('data-mode'))).toEqual(['command', 'work', 'fleet', 'wall']);
+    expect(links.map((a) => a.getAttribute('aria-label'))).toEqual(['Command', 'Work', 'Fleet', 'Wall']);
+    expect(links.map((a) => a.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4']);
+    for (const link of links) {
+      const svg = link.querySelector('svg');
+      expect(svg).toBeTruthy();
+      expect(svg?.getAttribute('width')).toBe('24');
+      expect(svg?.getAttribute('height')).toBe('24');
+    }
+
+    expect(bar.querySelector('[data-mode="work"]')?.getAttribute('aria-current')).toBe('page');
+    expect(bar.querySelector('[data-mode="command"]')?.getAttribute('aria-current')).toBeNull();
+
+    fixture.destroy();
+    TestBed.resetTestingModule();
   });
 });

@@ -28,10 +28,10 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
 }
 
 /**
- * The frame around every desktop mode: the syre mark, modes 1 Command / 2 Work /
- * 3 Fleet / 4 Wall (keys 1–4), search, the needs-you count, fleet state and the quiet
- * Pause all. Work, Fleet and Wall also get the one-line status banner; Command has its
- * Needs-you rail instead.
+ * The frame around every desktop mode: the top bar (syre mark, search, needs-you count,
+ * fleet state, Pause all and Settings) and the left-most VS Code-style Activity Bar for
+ * modes 1 Command / 2 Work / 3 Fleet / 4 Wall (keys 1–4). Work, Fleet and Wall also get
+ * the one-line status banner; Command has its Needs-you rail instead.
  */
 @Component({
   selector: 'sy-mode-shell',
@@ -51,22 +51,6 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
           Inbox
         </a>
       }
-      <nav aria-label="Modes" class="hidden md:flex items-center gap-0.5">
-        @for (m of modes; track m.id) {
-          <a
-            [routerLink]="['/', m.id]"
-            routerLinkActive="sy-mode-active"
-            #rla="routerLinkActive"
-            [attr.aria-current]="rla.isActive ? 'page' : null"
-            [attr.aria-keyshortcuts]="m.key"
-            [attr.data-mode]="m.id"
-            class="sy-mode-link"
-          >
-            <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ m.key }}</span>
-            {{ m.label }}
-          </a>
-        }
-      </nav>
 
       <div class="flex-1 hidden md:flex justify-center min-w-0">
         <button type="button" class="sy-focusable flex items-center gap-2 w-full max-w-[380px] h-8 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 fs-12.5 text-[var(--sy-text-muted)] hover:bg-[var(--sy-surface-2)]" data-testid="open-palette" aria-keyshortcuts="Meta+K Control+K" (click)="ui.paletteOpen.set(true)">
@@ -98,60 +82,84 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
       </button>
     </header>
 
-    <sy-paused-banner />
+    <div class="flex flex-1 min-h-0 min-w-0">
+      <nav
+        aria-label="Modes"
+        class="hidden md:flex flex-col items-center w-12 shrink-0 bg-[var(--sy-bg-chrome)] border-r border-[var(--sy-hairline)] select-none"
+        data-testid="activity-bar"
+      >
+        @for (m of modes; track m.id) {
+          <a
+            [routerLink]="['/', m.id]"
+            routerLinkActive="sy-activity-active"
+            #rla="routerLinkActive"
+            [attr.aria-label]="m.label"
+            [attr.aria-current]="rla.isActive ? 'page' : null"
+            [attr.aria-keyshortcuts]="m.key"
+            [attr.data-mode]="m.id"
+            [syTooltip]="m.label + ' (' + m.key + ')'"
+            syTooltipPlacement="right"
+            class="sy-activity-item"
+          >
+            <app-icon [name]="m.icon" [size]="24" />
+          </a>
+        }
+      </nav>
 
-    @if (showBanner()) {
-      <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1 px-4 py-1.5 fs-12.5 shrink-0 border-b border-[var(--sy-hairline)]" [class.bg-[var(--sy-amber-soft)]]="needsYou.count() > 0" data-testid="status-banner" role="status">
-        @if (needsYou.count() > 0) {
-          <button type="button" class="sy-hit font-semibold text-[var(--sy-text)] hover:underline cursor-pointer" (click)="needsYou.open()">▲ {{ needsYou.count() }} need{{ needsYou.count() === 1 ? 's' : '' }} you</button>
-        } @else {
-          <span class="text-[var(--sy-text-secondary)]">Nothing needs you</span>
+      <div class="flex flex-col flex-1 min-w-0 min-h-0">
+        <sy-paused-banner />
+
+        @if (showBanner()) {
+          <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1 px-4 py-1.5 fs-12.5 shrink-0 border-b border-[var(--sy-hairline)]" [class.bg-[var(--sy-amber-soft)]]="needsYou.count() > 0" data-testid="status-banner" role="status">
+            @if (needsYou.count() > 0) {
+              <button type="button" class="sy-hit font-semibold text-[var(--sy-text)] hover:underline cursor-pointer" (click)="needsYou.open()">▲ {{ needsYou.count() }} need{{ needsYou.count() === 1 ? 's' : '' }} you</button>
+            } @else {
+              <span class="text-[var(--sy-text-secondary)]">Nothing needs you</span>
+            }
+            <span>{{ counts().working }} working</span>
+            <span class="text-[var(--sy-text-muted)]" aria-hidden="true">·</span>
+            <span>{{ counts().queued }} queued</span>
+            @if (counts().review) {
+              <span class="text-[var(--sy-text-muted)]" aria-hidden="true">·</span>
+              <span>{{ counts().review }} ready for review</span>
+            }
+            @if (counts().held) {
+              <span class="text-[var(--sy-text-muted)]" aria-hidden="true">·</span>
+              <span>{{ counts().held }} held or suspended</span>
+            }
+            <span class="text-[var(--sy-text-muted)]" aria-hidden="true">·</span>
+            <span>fleet {{ ui.onlineCount() }}/{{ total() }} up</span>
+          </div>
         }
-        <span>{{ counts().working }} working</span>
-        <span class="text-[var(--sy-text-muted)]" aria-hidden="true">·</span>
-        <span>{{ counts().queued }} queued</span>
-        @if (counts().review) {
-          <span class="text-[var(--sy-text-muted)]" aria-hidden="true">·</span>
-          <span>{{ counts().review }} ready for review</span>
-        }
-        @if (counts().held) {
-          <span class="text-[var(--sy-text-muted)]" aria-hidden="true">·</span>
-          <span>{{ counts().held }} held or suspended</span>
-        }
-        <span class="text-[var(--sy-text-muted)]" aria-hidden="true">·</span>
-        <span>fleet {{ ui.onlineCount() }}/{{ total() }} up</span>
+
+        <div class="flex-1 min-h-0 relative">
+          <router-outlet />
+        </div>
       </div>
-    }
-
-    <div class="flex-1 min-h-0 relative">
-      <router-outlet />
     </div>
   `,
   styles: `
-    .sy-mode-link {
-      display: inline-flex;
+    .sy-activity-item {
+      position: relative;
+      display: flex;
       align-items: center;
-      gap: 6px;
-      height: 30px;
-      padding: 0 10px;
-      border-radius: var(--sy-radius-sm);
-      color: var(--sy-text-secondary);
-      font-size: calc(var(--sy-fs) * 13);
-      font-weight: 500;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      color: var(--sy-text-muted);
       text-decoration: none;
+      transition: color var(--sy-dur-fast) var(--sy-ease-out);
     }
-    .sy-mode-link:hover {
-      background: var(--sy-raised);
+    .sy-activity-item:hover {
       color: var(--sy-text);
     }
-    .sy-mode-link:focus-visible {
+    .sy-activity-item:focus-visible {
       outline: none;
-      box-shadow: var(--sy-focus-ring);
+      box-shadow: inset 0 0 0 2px var(--sy-accent-tab);
     }
-    .sy-mode-link.sy-mode-active {
-      background: var(--sy-raised-strong);
+    .sy-activity-item.sy-activity-active {
       color: var(--sy-text);
-      box-shadow: inset 0 -2px 0 var(--sy-accent-tab);
+      box-shadow: inset 2px 0 0 var(--sy-accent-tab);
     }
   `,
 })

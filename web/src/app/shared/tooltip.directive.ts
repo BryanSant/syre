@@ -42,7 +42,7 @@ export function resetTooltipWarmState(): void {
 export class TooltipDirective implements OnDestroy {
   readonly syTooltip = input<string | null | undefined>('');
   /** Preferred side; flips when it would leave the viewport. */
-  readonly syTooltipPlacement = input<'top' | 'bottom'>('top');
+  readonly syTooltipPlacement = input<'top' | 'bottom' | 'right'>('top');
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly doc = inject(DOCUMENT);
@@ -156,7 +156,17 @@ export class TooltipDirective implements OnDestroy {
     const tipH = this.tip.offsetHeight || 24;
     const vh = this.doc.defaultView?.innerHeight ?? 800;
     const vw = this.doc.defaultView?.innerWidth ?? 1200;
-    let below = this.syTooltipPlacement() === 'bottom';
+    const placement = this.syTooltipPlacement();
+    if (placement === 'right') {
+      const cy = Math.min(Math.max(r.top + r.height / 2, tipH / 2 + 6), vh - tipH / 2 - 6);
+      this.tip.style.left = `${Math.min(r.right + gap, vw - (this.tip.offsetWidth || 0) - 6)}px`;
+      this.tip.style.top = `${cy}px`;
+      this.tip.classList.remove('sy-tooltip-below');
+      this.tip.classList.add('sy-tooltip-right');
+      return;
+    }
+    this.tip.classList.remove('sy-tooltip-right');
+    let below = placement === 'bottom';
     if (!below && r.top - gap - tipH < 4) below = true;
     else if (below && r.bottom + gap + tipH > vh - 4) below = false;
     const tipW = this.tip.offsetWidth || 0;

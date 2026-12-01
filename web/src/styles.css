@@ -596,6 +596,16 @@ select.sy-field option {
     transform: translate(-50%, 0);
   }
 }
+@keyframes sy-tooltip-right {
+  from {
+    opacity: 0;
+    transform: translate(-5px, -50%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+}
 .sy-tooltip {
   position: fixed;
   z-index: 1000;
@@ -630,6 +640,12 @@ select.sy-field option {
 }
 .sy-tooltip.sy-tooltip-below.sy-tooltip-animate {
   animation-name: sy-tooltip-down;
+}
+.sy-tooltip.sy-tooltip-right {
+  transform: translate(0, -50%);
+}
+.sy-tooltip.sy-tooltip-right.sy-tooltip-animate {
+  animation-name: sy-tooltip-right;
 }
 
 /* ---------- Spinner ---------- */

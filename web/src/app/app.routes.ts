@@ -25,11 +25,11 @@ export function modeMatcher(mode: string): (segments: UrlSegment[]) => UrlMatchR
 
 const modeShell = () => import('./modes/mode-shell.component').then((m) => m.ModeShellComponent);
 
-export const MODES: ReadonlyArray<{ id: 'command' | 'work' | 'fleet' | 'wall'; key: string; label: string }> = [
-  { id: 'command', key: '1', label: 'Command' },
-  { id: 'work', key: '2', label: 'Work' },
-  { id: 'fleet', key: '3', label: 'Fleet' },
-  { id: 'wall', key: '4', label: 'Wall' },
+export const MODES: ReadonlyArray<{ id: 'command' | 'work' | 'fleet' | 'wall'; key: string; label: string; icon: string }> = [
+  { id: 'command', key: '1', label: 'Command', icon: 'activity-command' },
+  { id: 'work', key: '2', label: 'Work', icon: 'activity-work' },
+  { id: 'fleet', key: '3', label: 'Fleet', icon: 'activity-fleet' },
+  { id: 'wall', key: '4', label: 'Wall', icon: 'activity-wall' },
 ];
 
 const modeRoutes: Route[] = [

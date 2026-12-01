@@ -104,7 +104,7 @@ export class ModePaletteComponent {
       id: `mode-${m.id}`,
       group: 'Modes',
       label: `Go to ${m.label}`,
-      icon: m.id === 'command' ? 'executor' : m.id === 'work' ? 'list-todo' : m.id === 'fleet' ? 'server' : 'split',
+      icon: m.icon,
       keys: m.key,
       run: go(['/', m.id]),
     }));
