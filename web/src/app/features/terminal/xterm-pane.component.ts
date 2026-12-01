@@ -91,10 +91,28 @@ import { SessionControlsComponent } from '../control/session-controls.component'
       .sy-tool:hover {
         color: #ececed;
       }
+      /* Force dark tokens inside the terminal pane (e.g. Windows workers in light mode). */
+      .sy-term-dark {
+        --sy-bg-canvas: #111214;
+        --sy-bg-chrome: #16171a;
+        --sy-bg-elevated: #222328;
+        --sy-text: #ececed;
+        --sy-text-secondary: #9a9ca4;
+        --sy-text-muted: #8f9199;
+        --sy-scrollbar-thumb: rgba(255, 255, 255, 0.1);
+        --sy-scrollbar-thumb-hover: rgba(255, 255, 255, 0.18);
+        color-scheme: dark;
+      }
     `,
   ],
   template: `
-    <div class="h-full w-full flex flex-col" [class.p-2]="framed()" [class.bg-[#111214]]="true">
+    <div
+      class="h-full w-full flex flex-col"
+      [class.p-2]="framed()"
+      [class.bg-[#111214]]="true"
+      [class.sy-term-dark]="darkTheme()"
+      [attr.data-term-theme]="darkTheme() ? 'dark' : 'light'"
+    >
       <!-- Herdr-style Framed Terminal Container -->
       <div
         class="flex flex-col flex-1 min-h-0 w-full bg-[var(--sy-bg-canvas)] overflow-hidden transition-colors"
@@ -320,6 +338,8 @@ import { SessionControlsComponent } from '../control/session-controls.component'
 export class XtermPaneComponent implements OnDestroy {
   readonly findShortcut = isApplePlatform() ? '⌘F' : 'Ctrl+Shift+F';
   readonly taskId = input.required<string>();
+  /** Optional worker ID for non-task PTYs (e.g. login handover). */
+  readonly workerId = input<string | undefined>(undefined);
   readonly visible = input<boolean>(true);
   readonly embedded = input<boolean>(false);
   /** No frame header (the host shows its own, e.g. a Wall tile); Take Control still applies. */
@@ -422,9 +442,13 @@ export class XtermPaneComponent implements OnDestroy {
 
   readonly task = computed(() => this.fleetStore.tasksById()[this.taskId()]);
   readonly worker = computed(() => {
-    const wid = this.task()?.worker_id;
+    const wid = this.workerId() || this.task()?.worker_id;
     return wid ? this.fleetStore.workersById()[wid] : undefined;
   });
+  /** PowerShell and other Windows shells assume a dark terminal background. */
+  readonly darkTheme = computed(
+    () => this.theme.isDark() || this.worker()?.os?.toLowerCase() === 'windows',
+  );
   readonly displayAgent = computed(() => {
     switch (this.task()?.agent) {
       case 'claude':
@@ -504,7 +528,7 @@ export class XtermPaneComponent implements OnDestroy {
 
     effect(() => {
       const term = this.termReady();
-      const dark = this.theme.isDark();
+      const dark = this.darkTheme();
       if (term) {
         term.options.theme = dark ? XtermPaneComponent.DARK_THEME : XtermPaneComponent.LIGHT_THEME;
       }
@@ -599,7 +623,7 @@ export class XtermPaneComponent implements OnDestroy {
       fontWeight: TERMINAL_FONT_WEIGHT,
       fontWeightBold: TERMINAL_FONT_WEIGHT_BOLD,
       fontFamily: TERMINAL_FONT_FAMILY,
-      theme: this.theme.isDark() ? XtermPaneComponent.DARK_THEME : XtermPaneComponent.LIGHT_THEME,
+      theme: this.darkTheme() ? XtermPaneComponent.DARK_THEME : XtermPaneComponent.LIGHT_THEME,
       // The pager lowers this to TERMINAL_SCROLLBACK_BUDGET once the worker can page.
       scrollback: LEGACY_SCROLLBACK,
     });

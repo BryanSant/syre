@@ -192,7 +192,7 @@ function loginPtyIdFromTab(id: string): string {
               </div>
               <div class="flex-1 min-h-0">
                 @defer (on immediate) {
-                  <app-xterm-pane class="block h-full" [taskId]="h.ptyId" [visible]="true" [embedded]="true" />
+                  <app-xterm-pane class="block h-full" [taskId]="h.ptyId" [workerId]="h.workerId" [visible]="true" [embedded]="true" />
                 } @placeholder {
                   <div class="h-full flex items-center justify-center fs-12 text-[var(--sy-text-muted)]" role="status">Loading terminal…</div>
                 }
