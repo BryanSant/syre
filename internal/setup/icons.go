@@ -9,7 +9,10 @@ import (
 
 // The Syre icon (web/public/logo.svg on a square transparent canvas), rendered once to
 // PNG at the sizes the desktops ask for. setup writes them as hicolor theme icons on
-// Linux, wraps them in an .icns on macOS and an .ico on Windows.
+// Linux and wraps them in an .ico on Windows. macOS gets its own squircle-backed PNGs
+// (syre-mac-*.png: an 824x824 continuous-corner squircle on a 1024x1024 canvas with the
+// shield filling it to minor padding) so macOS does not shrink the bare transparent
+// shield inside a fallback rounded-square plate.
 //
 //go:embed assets/*.png assets/syre.svg
 var assets embed.FS
@@ -20,6 +23,15 @@ var iconSizes = []int{16, 24, 32, 48, 64, 128, 256, 512}
 // iconPNG returns the embedded PNG of size px.
 func iconPNG(px int) []byte {
 	b, err := assets.ReadFile(fmt.Sprintf("assets/syre-%d.png", px))
+	if err != nil {
+		panic(err) // embedded at build time
+	}
+	return b
+}
+
+// macIconPNG returns the embedded macOS squircle PNG of size px.
+func macIconPNG(px int) []byte {
+	b, err := assets.ReadFile(fmt.Sprintf("assets/syre-mac-%d.png", px))
 	if err != nil {
 		panic(err) // embedded at build time
 	}
@@ -45,15 +57,15 @@ var icnsTypes = []struct {
 	{"icp5", 32}, {"ic12", 64}, // 32, 32@2x
 	{"ic07", 128}, {"ic13", 256}, // 128, 128@2x
 	{"ic08", 256}, {"ic14", 512}, // 256, 256@2x
-	{"ic09", 512},
+	{"ic09", 512}, {"ic10", 1024}, // 512, 512@2x
 }
 
-// ICNS builds a macOS .icns file from the embedded PNGs (every element PNG-encoded,
-// which macOS 10.7 and later read).
+// ICNS builds a macOS .icns file from the embedded macOS squircle PNGs (every element
+// PNG-encoded, which macOS 10.7 and later read).
 func ICNS() []byte {
 	var body bytes.Buffer
 	for _, t := range icnsTypes {
-		png := iconPNG(t.px)
+		png := macIconPNG(t.px)
 		body.WriteString(t.typ)
 		_ = binary.Write(&body, binary.BigEndian, uint32(8+len(png)))
 		body.Write(png)
