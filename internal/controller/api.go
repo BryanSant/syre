@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/sshutil"
@@ -64,9 +65,16 @@ type Server struct {
 	orchChatMu sync.Mutex
 	// boundAddr is the address the HTTP server listens on (SetListenAddr; guarded by cfgMu).
 	boundAddr string
-	// openFile opens a file in the user's editor on the hub's machine (nil = openeditor
-	// with editor.command; tests replace it; editor_open.go).
-	openFile func(path string, line int) error
+	// editorStart starts an editor's argv and editorDetect lists the installed editors
+	// (nil = openeditor's own; tests replace them; editor_open.go).
+	editorStart  func(argv []string) error
+	editorDetect func() []openeditor.Installed
+	// sshProbes caches whether machines answer over SSH, for remote opens; sshProbeFn
+	// replaces the probe in tests (editor_settings.go).
+	sshProbes  sshProbeCache
+	sshProbeFn func(ctx context.Context, host string) error
+	// remoteCopyDir overrides where read-only copies of remote files go (tests).
+	remoteCopyDir string
 	// launch starts syred on the hub's machine and on SSH hosts (launch.go).
 	launch *launcher
 	// machines holds machine-credential state (machine_auth.go).
@@ -336,6 +344,10 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/shells/reminders", s.requireBrowserAuth(s.handleListShellReminders))
 	s.mux.Handle("GET /api/settings/shells", s.requireBrowserAuth(s.handleGetShellPolicy))
 	s.mux.Handle("PUT /api/settings/shells", s.requireBrowserAuth(s.handlePutShellPolicy))
+	s.mux.Handle("GET /api/settings/editor", s.requireBrowserAuth(http.HandlerFunc(s.handleGetEditorSettings)))
+	s.mux.Handle("PUT /api/settings/editor", s.requireBrowserAuth(http.HandlerFunc(s.handlePutEditorSettings)))
+	s.mux.Handle("PUT /api/workers/{id}/ssh-host", s.requireBrowserAuth(s.byRef(ids.Machine, s.handlePutWorkerSSHHost)))
+	s.mux.Handle("POST /api/workers/{id}/ssh-test", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleTestWorkerSSH)))
 	s.mux.Handle("GET /api/reviews", s.requireBrowserAuth(s.handleListReviews))
 	s.mux.Handle("GET /api/audit", s.requireBrowserAuth(s.handleListAudit))
 	// Transfer execution (SYR-M32P9): move repo state between machines, probe a pair.

@@ -31,6 +31,11 @@ export class ToastService {
     );
   }
 
+  /** A passing note (how a file opened in the editor). */
+  showInfo(title: string, detail?: string): void {
+    this.show({ kind: 'success', title, detail }, 6000);
+  }
+
   showError(title: string, detail?: string): void {
     this.show({ kind: 'error', title, detail }, 6000);
   }

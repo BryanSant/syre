@@ -82,22 +82,22 @@ func TestSplitKeepsBackslashes(t *testing.T) {
 
 func TestLauncherStartsTheArgvDirectly(t *testing.T) {
 	var got []string
-	l := Launcher{GOOS: "darwin", Start: func(argv []string) error { got = argv; return nil }}
-	if err := l.Open("/a/b.go", 4); err != nil || !reflect.DeepEqual(got, []string{"open", "-t", "/a/b.go"}) {
+	l := Launcher{GOOS: "darwin", Detect: none, Start: func(argv []string) error { got = argv; return nil }}
+	if _, err := l.Open("/a/b.go", 4); err != nil || !reflect.DeepEqual(got, []string{"open", "-t", "/a/b.go"}) {
 		t.Fatalf("%q %v", got, err)
 	}
 	l.Command = "zed {path}:{line}"
-	if err := l.Open("/a/b.go", 4); err != nil || !reflect.DeepEqual(got, []string{"zed", "/a/b.go:4"}) {
+	if _, err := l.Open("/a/b.go", 4); err != nil || !reflect.DeepEqual(got, []string{"zed", "/a/b.go:4"}) {
 		t.Fatalf("%q %v", got, err)
 	}
 	boom := errors.New("boom")
 	l.Start = func([]string) error { return boom }
-	if err := l.Open("/a/b.go", 1); !errors.Is(err, boom) {
+	if _, err := l.Open("/a/b.go", 1); !errors.Is(err, boom) {
 		t.Fatalf("%v", err)
 	}
 	called := false
 	l.Start = func([]string) error { called = true; return nil }
-	if err := l.Open("rel.go", 1); err == nil || called {
+	if _, err := l.Open("rel.go", 1); err == nil || called {
 		t.Fatal("a relative path was started")
 	}
 }
@@ -131,12 +131,14 @@ func TestRunnableFilesAreRefusedByTheOSOpener(t *testing.T) {
 		}
 	}
 	started := false
-	l := Launcher{GOOS: "windows", Start: func([]string) error { started = true; return nil }}
-	if err := l.Open(`C:\repo\setup.exe`, 1); err == nil || started {
+	l := Launcher{GOOS: "windows", Detect: none, Start: func([]string) error { started = true; return nil }}
+	if _, err := l.Open(`C:\repo\setup.exe`, 1); err == nil || started {
 		t.Fatalf("Open(setup.exe) = %v, started %v; want refused", err, started)
 	}
 	l.Command = "notepad {path}" // an editor.command opens anything: it is the user's own editor
-	if err := l.Open(`C:\repo\setup.exe`, 1); err != nil || !started {
+	if _, err := l.Open(`C:\repo\setup.exe`, 1); err != nil || !started {
 		t.Fatalf("Open with editor.command = %v, started %v", err, started)
 	}
 }
+
+func none() []Installed { return nil }

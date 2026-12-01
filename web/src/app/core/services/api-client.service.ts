@@ -1,4 +1,4 @@
-import type { CurrentFile, PathRoots, SaveSessionResult, ToolCallDetail, TranscriptSource } from '../models/file-view.models';
+import type { CurrentFile, EditorAvailability, EditorOpenResult, EditorSettings, PathRoots, SaveSessionResult, ToolCallDetail, TranscriptSource } from '../models/file-view.models';
 import type { UpdateSettings, UpdateStatus } from '../models/update.models';
 import type { Person } from '../state/people.store';
 import type { WorkspaceFolders } from '../../shared/machines/workspace-folder';
@@ -1081,18 +1081,36 @@ export class ApiClientService {
   }
 
   /**
-   * Whether "Open in editor" shows for a session's files or a saved session: the browser is
-   * on the machine that holds them (SYR-KQNW8). `base` is /api/{chats,tasks}/{id} or
-   * /api/saved-sessions/{name}.
+   * Whether the hub opens a session's files (or a saved session) in an editor for this
+   * browser, and which machine holds them (SYR-KQNW8, SYR-6AWRA). `base` is
+   * /api/{chats,tasks}/{id} or /api/saved-sessions/{name}.
    */
-  async getEditorAvailable(base: string): Promise<boolean> {
-    const r = await this.request<{ available: boolean }>(`${base}/open-in-editor`);
-    return r.available === true;
+  getEditorAvailable(base: string): Promise<EditorAvailability> {
+    return this.request<EditorAvailability>(`${base}/open-in-editor`);
   }
 
-  /** Opens a file of the session (or the saved session) in the user's editor on this machine (SYR-KQNW8). */
-  openInEditor(base: string, path: string, line?: number): Promise<{ ok: boolean }> {
+  /** Opens a file of the session (or the saved session) in the user's editor on the hub's machine. */
+  openInEditor(base: string, path: string, line?: number): Promise<EditorOpenResult> {
     return this.request(`${base}/open-in-editor`, { method: 'POST', body: JSON.stringify({ path, line: line ?? 0 }) });
+  }
+
+  /** Settings → Editor (SYR-1KFC1). */
+  getEditorSettings(): Promise<EditorSettings> {
+    return this.request('/api/settings/editor');
+  }
+
+  setEditorSettings(app: string, command?: string): Promise<EditorSettings> {
+    return this.request('/api/settings/editor', { method: 'PUT', body: JSON.stringify(command === undefined ? { app } : { app, command }) });
+  }
+
+  /** A machine's SSH host for remote opens ("" = its default; SYR-X4DDA). */
+  setMachineSSHHost(workerId: string, sshHost: string): Promise<EditorSettings> {
+    return this.request(`/api/workers/${encodeURIComponent(workerId)}/ssh-host`, { method: 'PUT', body: JSON.stringify({ ssh_host: sshHost }) });
+  }
+
+  /** Whether the hub reaches the machine over SSH now. */
+  testMachineSSH(workerId: string): Promise<{ ok: boolean; host: string; error?: string }> {
+    return this.request(`/api/workers/${encodeURIComponent(workerId)}/ssh-test`, { method: 'POST' });
   }
 
   /** First-run state and the hub's own machine (syred found / running). */

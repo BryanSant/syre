@@ -64,6 +64,7 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	}
 
 	srv := controller.NewServer(cfg, st, logger, version)
+	go srv.PruneRemoteCopies() // read-only copies of other machines' files, after 7 days
 	if serveUpdateHost != nil {
 		host := *serveUpdateHost
 		if host.DataDir == "" {

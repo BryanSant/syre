@@ -38,6 +38,7 @@ import {
   snapshotFor,
 } from './file-view-model';
 import { FileViewerService, Loaded } from './file-viewer.service';
+import { ToastService } from '../toast/toast.service';
 import { MonacoViewComponent } from './monaco-view.component';
 
 const SPLIT_KEY = 'syre.file-viewer.split';
@@ -412,6 +413,7 @@ let nextId = 0;
 })
 export class FileViewerComponent {
   private readonly viewer = inject(FileViewerService);
+  private readonly toast = inject(ToastService);
   private readonly rootsStore = inject(PathRootsStore);
   private readonly contextMenu = inject(ContextMenuService);
   private readonly monacoView = viewChild(MonacoViewComponent);
@@ -500,7 +502,7 @@ export class FileViewerComponent {
     this.req().call ? 'recorded' : 'current',
   );
   readonly split = signal(loadSplit());
-  /** "Open in editor" shows: this browser is on the machine that holds the files (SYR-KQNW8). */
+  /** "Open in editor" shows: the hub opens it for this browser, or this device's editor does (SYR-KQNW8, SYR-6AWRA). */
   readonly editorOk = signal(false);
   readonly opening = signal(false);
   readonly editorError = signal('');
@@ -690,13 +692,14 @@ export class FileViewerComponent {
     this.path.set(f);
   }
 
-  /** Opens the shown file in the user's editor on this machine (SYR-KQNW8). */
+  /** Opens the shown file in the user's editor (SYR-KQNW8). */
   async openInEditor(): Promise<void> {
     this.opening.set(true);
     this.editorError.set('');
     try {
       const path = pathParts(this.path(), this.roots()).absolute || this.path();
-      await this.viewer.openInEditor(this.req(), path, this.req().line);
+      const note = await this.viewer.openInEditor(this.req(), path, this.req().line);
+      if (note) this.toast.showInfo(note);
     } catch (err) {
       this.editorError.set(err instanceof Error ? err.message : 'The editor could not be opened.');
     } finally {

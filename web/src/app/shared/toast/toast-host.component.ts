@@ -98,7 +98,7 @@ export class ToastHostComponent {
     const saved = t.savedSession;
     if (!saved) return;
     this.viewer.openInEditor(savedRequest(saved), saved.path).then(
-      () => this.toast.dismiss(),
+      (note) => (note ? this.toast.showInfo(note) : this.toast.dismiss()),
       (err: unknown) =>
         this.toast.showError('Could not open the editor', err instanceof Error ? err.message : undefined),
     );

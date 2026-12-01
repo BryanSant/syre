@@ -20,13 +20,14 @@ import { QuestionInsightsComponent } from '../features/questions/question-insigh
 import { ForgeSettingsComponent } from './forge-settings.component';
 import { StorageSettingsComponent } from './storage-settings.component';
 import { ShellPolicySettingsComponent } from './shell-policy-settings.component';
+import { EditorSettingsComponent } from './editor-settings.component';
 import { PolicyReportComponent } from './policy-report.component';
 import { MachineCredentialsSecurityComponent } from './machine-credentials-security.component';
 
 @Component({
   selector: 'app-settings-modal',
   standalone: true,
-  imports: [FormsModule, IconComponent, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, PolicyReportComponent],
+  imports: [FormsModule, IconComponent, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, EditorSettingsComponent, PolicyReportComponent],
   template: `
     <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl max-h-[88vh] flex flex-col overflow-hidden" (close)="close.emit()">
       <div data-dialog-header class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
@@ -307,6 +308,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
         <!-- Shells left running by finished sessions (SYR-DCEZV) -->
         <sy-shell-policy-settings id="settings-shells" class="block" />
+        <sy-editor-settings id="settings-editor" class="block" />
 
         <!-- Storage: size, breakdown, retention, Compact now (SYR-CSCWP) -->
         <sy-storage-settings id="settings-storage" class="block" />
@@ -484,6 +486,7 @@ export class SettingsModalComponent implements OnInit {
     { id: 'workspace', label: 'Fleet' },
     { id: 'policy', label: 'Policy' },
     { id: 'shells', label: 'Shells' },
+    { id: 'editor', label: 'Editor' },
     { id: 'storage', label: 'Storage' },
     { id: 'llm', label: 'API key' },
     { id: 'questions', label: 'Questions' },

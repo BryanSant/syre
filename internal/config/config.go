@@ -57,12 +57,18 @@ type ControllerConfig struct {
 	Editor      EditorConfig   `yaml:"editor" toml:"editor"`
 }
 
-// EditorConfig configures "Open in editor" (SYR-KQNW8).
+// EditorConfig configures "Open in editor" (SYR-KQNW8, SYR-1KFC1). Settings → Editor
+// overrides both fields.
 type EditorConfig struct {
-	// Command replaces the OS default app, e.g. "code -g {path}:{line}" or "zed {path}".
-	// It is split into arguments and run directly (no shell); {path} and {line} are
-	// substituted, and a command with no {path} gets the path last. $SYRE_EDITOR_COMMAND
-	// overrides it. Empty opens the file in the OS default app.
+	// App is the editor: "auto" (default: the first installed of VS Code, Cursor,
+	// Notepad++, Neovide, Neovim Qt, Sublime Text, Zed, the JetBrains IDEs, Windsurf and
+	// Kate, else the OS default app), an editor ID ("vscode", "zed", ...), "system" (the
+	// OS default app) or "custom" (Command).
+	App string `yaml:"app,omitempty" toml:"app,omitempty"`
+	// Command is the custom editor, e.g. "code -g {path}:{line}" or "zed {path}". It is
+	// split into arguments and run directly (no shell); {path} and {line} are
+	// substituted, and a command with no {path} gets the path last. With App empty, a
+	// Command means "custom". $SYRE_EDITOR_COMMAND overrides it.
 	Command string `yaml:"command,omitempty" toml:"command,omitempty"`
 }
 

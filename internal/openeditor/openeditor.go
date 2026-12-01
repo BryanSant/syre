@@ -1,6 +1,7 @@
-// Package openeditor opens a file on this machine in the user's own editor (SYR-KQNW8):
-// the OS default app, or the program of an optional editor.command. It never runs a
-// shell: the program is started directly with an argument list.
+// Package openeditor opens a file in the user's own editor (SYR-KQNW8, SYR-5P4BG): a
+// detected editor (VS Code, Cursor, ...), the OS default app, or the program of an
+// optional editor.command, on this machine or, for editors that can, on an SSH host. It
+// never runs a shell: the program is started directly with an argument list.
 package openeditor
 
 import (
@@ -115,39 +116,190 @@ func Split(s string) ([]string, error) {
 	return args, nil
 }
 
-// Launcher starts programs; tests replace Start.
+// Editor choices (editor.app): Automatic picks the first detected editor (then the OS
+// default), an editor ID picks that editor (Automatic when it is not installed), System
+// default is the OS's own app and Custom runs editor.command.
+const (
+	AppAuto   = "auto"
+	AppSystem = "system"
+	AppCustom = "custom"
+)
+
+// ErrNoRemote reports that the chosen editor cannot open a file over SSH.
+var ErrNoRemote = errors.New("the editor cannot open files over SSH")
+
+// Resolved is what an open starts: a detected editor, the OS default app or the custom
+// command.
+type Resolved struct {
+	// Kind is "editor", AppSystem or AppCustom.
+	Kind string
+	// Editor is the editor started when Kind is "editor".
+	Editor Installed
+}
+
+// Name is the editor's name for messages ("Visual Studio Code", "the system default app").
+func (r Resolved) Name() string {
+	switch r.Kind {
+	case "editor":
+		return r.Editor.Name
+	case AppCustom:
+		return "your editor command"
+	}
+	return "the system default app"
+}
+
+// Launcher starts programs; tests replace Detect and Start.
 type Launcher struct {
 	// GOOS is the operating system to launch for ("" = this one).
 	GOOS string
-	// Command is the optional editor.command.
+	// App is the editor choice: "" or AppAuto, an editor ID, AppSystem or AppCustom.
+	App string
+	// Command is editor.command, used for AppCustom (and when App is "" and Command is
+	// set, as $SYRE_EDITOR_COMMAND alone does).
 	Command string
+	// Detect lists the installed editors (nil = DetectCached).
+	Detect func() []Installed
 	// Start starts argv directly, without a shell (nil = start it and reap it in the background).
 	Start func(argv []string) error
+	// Home is the home folder extensions are looked for in (nil = os.UserHomeDir).
+	Home string
 }
 
-// Open opens path (at line) in the editor.
-func (l Launcher) Open(path string, line int) error {
-	goos := l.GOOS
-	if goos == "" {
-		goos = runtime.GOOS
+func (l Launcher) goos() string {
+	if l.GOOS != "" {
+		return l.GOOS
 	}
-	argv, err := Command(goos, l.Command, path, line)
-	if err != nil {
-		return err
+	return runtime.GOOS
+}
+
+// Resolve reports what Open would start.
+func (l Launcher) Resolve() (Resolved, error) {
+	app := strings.TrimSpace(l.App)
+	cmd := strings.TrimSpace(l.Command)
+	switch {
+	case app == AppCustom || (app == "" && cmd != ""):
+		if cmd == "" {
+			return Resolved{}, errors.New("the custom editor command is empty")
+		}
+		return Resolved{Kind: AppCustom}, nil
+	case app == AppSystem:
+		return Resolved{Kind: AppSystem}, nil
 	}
-	if strings.TrimSpace(l.Command) == "" && goos != "darwin" {
-		// The OS opener runs what it is given if the file is a program: refuse those, so
-		// "Open in editor" on a file an agent wrote can never start it.
-		var mode os.FileMode
-		if goos == runtime.GOOS {
-			if fi, err := os.Stat(path); err == nil {
-				mode = fi.Mode()
+	detect := l.Detect
+	if detect == nil {
+		detect = DetectCached
+	}
+	list := detect()
+	if app != "" && app != AppAuto {
+		for _, e := range list {
+			if e.ID == app {
+				return Resolved{Kind: "editor", Editor: e}, nil
 			}
 		}
-		if Runnable(goos, path, mode) {
-			return errors.New("this file would run instead of opening; set editor.command to open it in your editor")
+		// Not installed (any more): fall through to Automatic.
+	}
+	if len(list) > 0 {
+		return Resolved{Kind: "editor", Editor: list[0]}, nil
+	}
+	return Resolved{Kind: AppSystem}, nil
+}
+
+// Open opens path (at line) in the editor and reports what it started.
+func (l Launcher) Open(path string, line int) (Resolved, error) {
+	goos := l.goos()
+	r, err := l.Resolve()
+	if err != nil {
+		return r, err
+	}
+	var argv []string
+	switch r.Kind {
+	case "editor":
+		argv, err = editorArgv(goos, r.Editor, path, line)
+	case AppCustom:
+		argv, err = Command(goos, l.Command, path, line)
+	default:
+		argv, err = Command(goos, "", path, line)
+		if err == nil && goos != "darwin" {
+			// The OS opener runs what it is given if the file is a program: refuse those, so
+			// "Open in editor" on a file an agent wrote can never start it.
+			var mode os.FileMode
+			if goos == runtime.GOOS {
+				if fi, err := os.Stat(path); err == nil {
+					mode = fi.Mode()
+				}
+			}
+			if Runnable(goos, path, mode) {
+				return r, errors.New("this file would run instead of opening; choose an editor in Settings to open it")
+			}
 		}
 	}
+	if err != nil {
+		return r, err
+	}
+	return r, l.start(argv)
+}
+
+// OpenRemote opens path (in remoteGOOS's form) on the SSH host in the chosen editor, or
+// returns ErrNoRemote when that editor cannot (the caller then opens a copy).
+func (l Launcher) OpenRemote(host, remoteGOOS, path string, line int) (Resolved, error) {
+	r, err := l.Resolve()
+	if err != nil {
+		return r, err
+	}
+	home := l.Home
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if r.Kind != "editor" || !r.Editor.CanRemote(home) {
+		return r, ErrNoRemote
+	}
+	if !validRemoteHost(host) {
+		return r, fmt.Errorf("invalid SSH host %q", host)
+	}
+	if line <= 0 {
+		line = 1
+	}
+	rp := RemotePath(remoteGOOS, path)
+	if !strings.HasPrefix(rp, "/") || strings.ContainsRune(rp, 0) {
+		return r, errors.New("the file path is not absolute")
+	}
+	argv := append([]string{r.Editor.Program}, r.Editor.remote(host, rp, line)...)
+	return r, l.start(argv)
+}
+
+// validRemoteHost accepts an ssh destination ([user@]host, an ssh_config alias) that
+// can never be read as an option or break out of a URL.
+func validRemoteHost(h string) bool {
+	if h == "" || len(h) > 255 || strings.HasPrefix(h, "-") {
+		return false
+	}
+	for _, r := range h {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case strings.ContainsRune("._-@:[]", r):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func editorArgv(goos string, e Installed, path string, line int) ([]string, error) {
+	if !isAbs(goos, path) || strings.ContainsRune(path, 0) {
+		return nil, errors.New("the file path is not absolute")
+	}
+	if line <= 0 {
+		line = 1
+	}
+	argv := []string{e.Program}
+	for _, a := range e.args {
+		a = strings.ReplaceAll(a, "{path}", path)
+		argv = append(argv, strings.ReplaceAll(a, "{line}", strconv.Itoa(line)))
+	}
+	return argv, nil
+}
+
+func (l Launcher) start(argv []string) error {
 	start := l.Start
 	if start == nil {
 		start = startProcess
@@ -157,6 +309,11 @@ func (l Launcher) Open(path string, line int) error {
 
 func startProcess(argv []string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
+	detach(cmd)
+	if runtime.GOOS != "windows" && os.Getenv("PATH") == "" {
+		// Editor CLIs are often scripts (#!/usr/bin/env bash); a service may run with no PATH.
+		cmd.Env = append(os.Environ(), "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("could not start %s: %w", filepath.Base(argv[0]), err)
 	}

@@ -248,10 +248,8 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 		}
 		s.serveFileBytes(w, r, sc, path, res, false)
 	case "download":
-		if !res.Binary {
-			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "downloads are available for binary files"})
-			return
-		}
+		// Any file: the original bytes, not the viewer's redacted text (Open in editor's
+		// download for a browser with no editor URL, SYR-6AWRA).
 		s.serveFileBytes(w, r, sc, path, res, true)
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{
