@@ -24,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/syrehome"
+	"github.com/BryanSant/syre/internal/tray"
 	"github.com/BryanSant/syre/internal/winapp"
 	"github.com/spf13/cobra"
 )
@@ -99,6 +100,8 @@ func newRootCmd() *cobra.Command {
 		newUninstallCmd(),
 		newStopCmd(),
 		selfupdate.NewRestartAfterCmd(),
+		newTrayCmd(),
+		newTrayStatusCmd(),
 	)
 	return rootCmd
 }
@@ -251,6 +254,14 @@ func newServeCmd() *cobra.Command {
 			}
 			err = runServe(ctx, cfg, logger, func(addr net.Addr) {
 				hp.listening(addr.String())
+				if hp != nil {
+					if exe, xerr := selfupdate.Executable(); xerr == nil {
+						// After a self-update: what setup installed besides the binaries.
+						refreshAfterUpdate(hp.home, exe, logger)
+						// The menu bar / tray icon for this home (SYR-RREKJ).
+						tray.Launch(hp.home, exe, hp.rec.Service)
+					}
+				}
 				// Let the syre CLI on this machine find the hub and its tokens file.
 				if cfg.NoAuth {
 					return

@@ -69,6 +69,10 @@ type Instance struct {
 
 // InstanceFor names home's objects. Windows paths are case-insensitive, so
 // C:\Users\A\.syre and c:\users\a\.syre\ are the same app.
+// MsgQuit (WM_APP+4), posted to the app's window, quits the app: the tray's Quit Syre
+// sends it after stopping the hub (SYR-VSAQ6).
+const MsgQuit = 0x8000 + 4
+
 func InstanceFor(home string) Instance {
 	clean := strings.ToLower(strings.TrimRight(path.Clean(strings.ReplaceAll(home, `\`, "/")), "/"))
 	sum := sha256.Sum256([]byte(clean))

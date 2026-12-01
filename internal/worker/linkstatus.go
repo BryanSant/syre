@@ -46,8 +46,19 @@ type LinkStatus struct {
 	// Attempts counts failed attempts since the link was last up.
 	Attempts int `json:"attempts,omitzero"`
 	// Spool is the outbound spool's state (nil without a spool).
-	Spool     *protocol.SpoolStatus `json:"spool,omitzero"`
-	UpdatedAt time.Time             `json:"updated_at"`
+	Spool *protocol.SpoolStatus `json:"spool,omitzero"`
+	// Load is the machine's latest vitals and slots, for the tray (syred tray-status).
+	Load      *LinkLoad `json:"load,omitzero"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// LinkLoad is the machine's load as the tray shows it: its latest metrics, CPU cores,
+// and active sessions out of max_concurrent.
+type LinkLoad struct {
+	Metrics *protocol.WorkerMetrics `json:"metrics,omitzero"`
+	Cores   int                     `json:"cores,omitzero"`
+	Active  int                     `json:"active"`
+	Max     int                     `json:"max"`
 }
 
 // LinkStatusPath is where the daemon with workerID keeps its link state ("" without a
@@ -197,6 +208,18 @@ func (t *linkTracker) setSpool(st *protocol.SpoolStatus) {
 		return
 	}
 	if w != nil && st != nil && w.Replaying == st.Replaying && w.Full == st.Full && n.Sub(t.st.UpdatedAt) < 2*time.Second {
+		return
+	}
+	t.writeLocked(n)
+}
+
+// setLoad records the machine's load, written at most every 10 s.
+func (t *linkTracker) setLoad(l LinkLoad) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := t.now()
+	t.st.Load = &l
+	if n.Sub(t.st.UpdatedAt) < 10*time.Second {
 		return
 	}
 	t.writeLocked(n)

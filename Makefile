@@ -1,4 +1,4 @@
-.PHONY: all build web mac-launcher linux-app build-controller build-worker build-all test test-race test-e2e lint vuln clean dev-controller dev-worker
+.PHONY: all build web mac-launcher mac-tray linux-app build-controller build-worker build-all test test-race test-e2e lint vuln clean dev-controller dev-worker
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
@@ -39,6 +39,15 @@ mac-launcher:
 		-o internal/setup/maclauncher/syre-launcher internal/setup/maclauncher/launcher.m
 	strip -x internal/setup/maclauncher/syre-launcher
 	codesign --force --sign - internal/setup/maclauncher/syre-launcher
+
+# The macOS menu bar icon (internal/tray/mactray): a prebuilt universal helper that syre and
+# syred embed, the same way. Rebuild it on a Mac after changing tray.m and commit the result.
+mac-tray:
+	clang -fobjc-arc -Os -mmacosx-version-min=11.0 -arch arm64 -arch x86_64 \
+		-framework Cocoa \
+		-o internal/tray/mactray/syre-tray internal/tray/mactray/tray.m
+	strip -x internal/tray/mactray/syre-tray
+	codesign --force --sign - internal/tray/mactray/syre-tray
 
 # The Linux desktop app's window (cmd/syre-app), which syre embeds for its own arch
 # (cmd/syre/linuxapp). It loads WebKitGTK at run time with purego, so it needs no cgo

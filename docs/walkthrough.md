@@ -146,6 +146,41 @@ out on purpose (for example a spare `claude2` profile).
       times, and **Refresh** updates them. Numbers roughly match what the CLIs themselves
       report (`claude /usage`, `codex /status`, ...).
 
+## 11. Self-update (SYR-2KH66)
+
+Needs two releases on a test site (or the real one): the previous version installed, the
+new one published. With a staging site, point the hub at it with `SYRE_SITE` in its service
+environment (or `SYRE_DOWNLOAD_URL=file:///…` for a local tree).
+
+- [ ] Start an idle chat, a chat mid-turn running a long shell command with a background
+      shell (`npm run dev`, `sleep 600 &`), and a terminal task. Add a remote machine and the
+      Windows host (bocaminipc).
+- [ ] **Check for Updates…** (Syre menu on macOS, tray on Windows/Linux, ⌘K): the dialog
+      checks at once, shows the new version and what each machine would interrupt.
+- [ ] The hub restarts on the new version by itself; the page reconnects; the banner
+      shows the machines updating with the countdown.
+- [ ] Idle machines update at once; the busy one waits. **Update now** updates it.
+- [ ] A prompt sent to a machine while it updates says it waits, and is answered once
+      the machine is back.
+- [ ] The idle chat resumes silently; the interrupted chat gets a note naming the
+      command, the background shell and any sub-agent, and continues on its own.
+- [ ] The terminal task says "Stopped by a Syre update".
+- [ ] `syre --version` and `syred --version` on every machine report the new version;
+      Syre.app's menu matches the new release.
+- [ ] Rollback: publish a release whose syred exits at once (or `chmod -x` the staged
+      binary on a test machine): the machine comes back on the old version within about
+      2 minutes and the dialog shows the failure.
+
+## 12. Tray / menu bar icon
+
+- [ ] macOS menu bar, Windows notification area, and a Linux panel (GNOME with the
+      AppIndicator extension or KDE) each show one crown per home, light and dark themes.
+- [ ] Hub machine: Open Syre, Settings…, Check for Updates…, the machines with heat and
+      slots (a click opens the machine), Quit Syre….
+- [ ] A spoke (syred only) shows its hub link, its own heat and slots, Quit Syred….
+- [ ] Quit asks first (Cancel is the default); confirming stops the services and they
+      stay stopped (no respawn); the icon goes away.
+
 ## Sign-off
 
 Record the result in the release ticket or PR before tagging:
@@ -153,8 +188,8 @@ Record the result in the release ticket or PR before tagging:
 ```
 Walkthrough for vX.Y.Z on <machine>, <date>, by <name>
 CLIs tested: claude, claude2, codex, ...   Skipped (not installed): ...
-Sections 1-10: pass | fail (details) | skipped (reason)
+Sections 1-12: pass | fail (details) | skipped (reason)
 ```
 
-A failure in sections 1-6, 8 (when a signed-out account is available), 9 or 10 blocks the
-release. Section 7 is required only when an exhausted account is available.
+A failure in sections 1-6, 8 (when a signed-out account is available), 9, 10, 11 or 12
+blocks the release. Section 7 is required only when an exhausted account is available.

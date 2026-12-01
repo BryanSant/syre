@@ -880,6 +880,11 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 		}
 		m.Load = d.load.Load()
 		d.lastMetrics.Store(m)
+		cores := 0
+		if f, ok := d.cachedFacts(); ok {
+			cores = f.CPUCores
+		}
+		d.link.setLoad(LinkLoad{Metrics: m, Cores: cores, Active: len(ids), Max: d.cfg.MaxConcurrent})
 		d.sendJSON(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{
 			ActiveTaskIDs: ids,
 			ActiveChatIDs: chatIDs,

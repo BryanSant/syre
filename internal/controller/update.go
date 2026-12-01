@@ -184,8 +184,10 @@ type updateMgr struct {
 	machines map[string]*machineUpdate
 	queued   map[string][]queuedSend // worker id → prompts waiting for it
 	stopped  map[string]bool         // task ids an update stopped
-	forceAll bool                    // "Update now": don't wait for idle machines
-	kick     chan struct{}
+	// notesPending: some interrupted chat may wait to resume (update.notes is set).
+	notesPending bool
+	forceAll     bool // "Update now": don't wait for idle machines
+	kick         chan struct{}
 	// now and checkEvery are replaced by tests.
 	now        func() time.Time
 	checkEvery time.Duration
@@ -387,6 +389,9 @@ func (u *updateMgr) CheckNow() {
 
 // loop checks for releases and moves machine updates along until ctx ends.
 func (u *updateMgr) loop(ctx context.Context) {
+	u.mu.Lock()
+	u.notesPending = len(u.loadNotes(ctx)) > 0 // notes from before a hub restart
+	u.mu.Unlock()
 	first := time.NewTimer(updateFirstCheck)
 	defer first.Stop()
 	tick := time.NewTicker(updateTick)
@@ -656,9 +661,19 @@ func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error 
 			RolledBack: filepath.Join(dir, "update-rolledback-hub"), Kind: running.KindHub, Timeout: 2 * time.Minute,
 		}
 		_ = os.Remove(r.Watch.Confirm)
+		// The new hub refreshes what `syre setup` installed besides the binaries (Syre.app's
+		// launcher, the desktop entries) once it runs: SetupPendingFile.
+		_ = os.WriteFile(SetupPendingFile(host.Home), []byte(s.version+"\n"), 0o600)
 	}
 	u.requestRestart(r, s.version)
 	return nil
+}
+
+// SetupPendingFile is the marker an update leaves for the new hub: run `syre setup
+// --no-open --no-service` once, so the launcher and desktop integration match the new
+// binary (the installers always run setup on an upgrade).
+func SetupPendingFile(home string) string {
+	return filepath.Join(running.RunDir(home), "update-setup-pending")
 }
 
 // applyPackage updates a hub a package manager installed through that package manager.
@@ -779,39 +794,58 @@ func (u *updateMgr) machineOutdated(version string) bool {
 	return release.Updatable(u.h.version) && release.Updatable(version) && release.Normalize(version) != hv
 }
 
-// onWorkerHello records a (re)connected syred's version.
-func (u *updateMgr) onWorkerHello(ctx context.Context, wc *workerConn, version string) {
+// onWorkerHello records a (re)connected syred's version. It runs on the hello path, so
+// it only updates memory; the broadcast goes in the background.
+func (u *updateMgr) onWorkerHello(_ context.Context, wc *workerConn, version string) {
 	u.mu.Lock()
 	m := u.machines[wc.id]
+	changed := false
 	if !u.machineOutdated(version) {
-		delete(u.machines, wc.id)
-		u.mu.Unlock()
 		if m != nil {
+			delete(u.machines, wc.id)
+			changed = true
 			u.h.logger.Info("machine is on the hub's version", "worker_id", wc.id, "version", version)
 		}
-		u.broadcast()
-		return
-	}
-	if m == nil || m.version != u.version() {
-		m = &machineUpdate{state: MachineUpdateWaiting, since: u.now(), version: u.version()}
-		u.machines[wc.id] = m
+	} else if m == nil || m.version != u.version() {
+		u.machines[wc.id] = &machineUpdate{state: MachineUpdateWaiting, since: u.now(), version: u.version()}
+		changed = true
 	} else if m.state == MachineUpdateRestarting || m.state == MachineUpdateUpdating {
 		// It came back on the old version: the update did not take.
 		m.state, m.detail, m.retryAt = MachineUpdateFailed, "syred came back on "+version+"; the update is retried later", u.now().Add(updateRetryAfter)
+		changed = true
 	}
 	u.mu.Unlock()
-	u.broadcast()
+	if changed {
+		u.h.goBackground(func(context.Context) { u.broadcast() })
+	}
 }
 
 // onWorkerCurrent runs once a machine's replay is done: on the hub's version it gets
-// what waited for it (queued prompts, interrupted chats to resume).
-func (u *updateMgr) onWorkerCurrent(ctx context.Context, wc *workerConn) {
-	w, err := u.h.store.GetWorker(ctx, wc.id)
-	if err != nil || u.machineOutdated(w.Version) {
+// what waited for it (queued prompts, interrupted chats to resume), in the background.
+func (u *updateMgr) onWorkerCurrent(_ context.Context, wc *workerConn) {
+	id := wc.id
+	u.mu.Lock()
+	pending := len(u.queued[id]) > 0
+	u.mu.Unlock()
+	if !pending && !u.hasNotes() {
 		return
 	}
-	u.resumeInterrupted(ctx, wc.id)
-	u.flushQueued(ctx, wc.id)
+	u.h.goBackground(func(ctx context.Context) {
+		w, err := u.h.store.GetWorker(ctx, id)
+		if err != nil || u.machineOutdated(w.Version) {
+			return
+		}
+		u.resumeInterrupted(ctx, id)
+		u.flushQueued(ctx, id)
+	})
+}
+
+// hasNotes reports whether any chat waits to resume after an update (a cheap check:
+// the hello path calls it).
+func (u *updateMgr) hasNotes() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.notesPending
 }
 
 // closed reports whether a machine takes no new work because it is (about to be)
@@ -1075,13 +1109,16 @@ func (u *updateMgr) recordInterrupted(ctx context.Context, workerID string, st p
 	if len(st.Interrupted) == 0 {
 		return
 	}
-	notes := u.loadNotes(ctx)
+	machine := u.h.workerLabel(ctx, workerID)
 	at := u.now()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	notes := u.loadNotes(ctx)
 	for _, a := range st.Interrupted {
 		if a.ChatID == "" {
 			continue
 		}
-		notes[a.ChatID] = interruptNote(a, st.Version, at, u.h.workerLabel(ctx, workerID))
+		notes[a.ChatID] = interruptNote(a, st.Version, at, machine)
 	}
 	u.saveNotes(ctx, notes)
 }
@@ -1095,15 +1132,21 @@ func (u *updateMgr) loadNotes(ctx context.Context) map[string]string {
 	return notes
 }
 
+// saveNotes stores the notes; callers hold u.mu or call it where no other goroutine
+// touches notesPending at the same time (it is a hint, re-read on the next check).
 func (u *updateMgr) saveNotes(ctx context.Context, notes map[string]string) {
 	raw, _ := json.Marshal(notes)
 	_ = u.h.store.SetSettings(ctx, map[string]string{updateNotesSetting: string(raw)})
+	u.notesPending = len(notes) > 0
 }
 
 // takeNote returns and forgets the update note of a chat ("" when none).
 func (u *updateMgr) takeNote(ctx context.Context, chatID string) string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if !u.notesPending {
+		return ""
+	}
 	notes := u.loadNotes(ctx)
 	n, ok := notes[chatID]
 	if !ok {

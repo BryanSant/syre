@@ -1,0 +1,427 @@
+// Package tray is Syre's system tray / menu bar icon (SYR-RREKJ): one crown icon per
+// Syre home while syre or syred runs, on macOS (an NSStatusItem helper), Windows (a
+// notification-area icon) and Linux (a StatusNotifierItem with a dbusmenu).
+//
+// The shared core here keeps the platform shells thin and auth-free:
+//
+//   - `syre serve` and `syred run` call Launch, which starts `<binary> tray` detached
+//     when there is a desktop session and no tray runs for the home yet;
+//   - the tray process holds <home>/run/tray.lock (one icon per home), and exits once
+//     neither the hub nor syred of the home runs;
+//   - the menu's content comes from `syre tray-status --json` (a hub machine: the
+//     fleet, each machine's heat and filled slots) or `syred tray-status --json` (a
+//     spoke: this machine and its hub link), run each time the menu opens;
+//   - its actions run `syre open [--path …]`, and Quit runs `syre stop --all` or
+//     `syred stop` (after a confirmation) so the service managers don't restart them.
+package tray
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/BryanSant/syre/internal/running"
+	"github.com/BryanSant/syre/internal/syrehome"
+)
+
+// Modes of a snapshot.
+const (
+	ModeHub   = "hub"
+	ModeSpoke = "spoke"
+)
+
+// Machine is one machine row of the menu.
+type Machine struct {
+	Name      string  `json:"name"`
+	SID       string  `json:"sid,omitempty"`
+	Status    string  `json:"status"`
+	HeatScore float64 `json:"heat_score"`
+	HeatLevel string  `json:"heat_level,omitempty"` // cool | warm | hot
+	HeatCause string  `json:"heat_cause,omitempty"`
+	Active    int     `json:"active"`
+	Max       int     `json:"max"`
+}
+
+// Snapshot is what the menu shows: `syre tray-status --json` / `syred tray-status
+// --json` print it.
+type Snapshot struct {
+	Mode string `json:"mode"`
+	// HubConnected and HubHost: a spoke's link to its hub.
+	HubConnected bool   `json:"hub_connected"`
+	HubHost      string `json:"hub_host,omitempty"`
+	// Machines: the fleet (hub), or this machine (spoke).
+	Machines []Machine `json:"machines"`
+	// ActiveTotal sums the machines' active sessions.
+	ActiveTotal int `json:"active_total"`
+	// UpdateAvailable names a newer release the hub found ("" when none; hub only).
+	UpdateAvailable string `json:"update_available,omitempty"`
+	Error           string `json:"error,omitempty"`
+}
+
+// Sort orders machines by name and fills ActiveTotal.
+func (s *Snapshot) Sort() {
+	sort.Slice(s.Machines, func(i, j int) bool { return strings.ToLower(s.Machines[i].Name) < strings.ToLower(s.Machines[j].Name) })
+	s.ActiveTotal = 0
+	for _, m := range s.Machines {
+		s.ActiveTotal += m.Active
+	}
+}
+
+// HeatDot is the coloured status dot of a heat level.
+func HeatDot(level, status string) string {
+	if status != "" && status != "online" {
+		return "⚪"
+	}
+	switch level {
+	case "hot":
+		return "🔴"
+	case "warm":
+		return "🟠"
+	}
+	return "🟢"
+}
+
+// MachineLine is a machine row: "● name    3/4  42%".
+func MachineLine(m Machine) string {
+	slots := fmt.Sprintf("%d/%d", m.Active, m.Max)
+	if m.Max <= 0 {
+		slots = fmt.Sprintf("%d", m.Active)
+	}
+	if m.Status != "" && m.Status != "online" {
+		return fmt.Sprintf("%s %s — %s", HeatDot(m.HeatLevel, m.Status), m.Name, m.Status)
+	}
+	return fmt.Sprintf("%s %s — %s slots · %d%% load", HeatDot(m.HeatLevel, m.Status), m.Name, slots, int(m.HeatScore*100+0.5))
+}
+
+// LinkLine is a spoke's hub link row.
+func LinkLine(s Snapshot) string {
+	host := s.HubHost
+	if host == "" {
+		host = "the hub"
+	}
+	if s.HubConnected {
+		return "Connected to " + host
+	}
+	return "Not connected to " + host
+}
+
+// --- the per-home lock and liveness ------------------------------------------------
+
+// LockPath is the tray lock of home.
+func LockPath(home string) string { return filepath.Join(running.RunDir(home), "tray.lock") }
+
+// ErrLocked: another tray holds the home's lock.
+var ErrLocked = errors.New("a tray already runs for this Syre home")
+
+// Lock takes home's tray lock; release frees it. ErrLocked when another tray holds it.
+func Lock(home string) (release func(), err error) {
+	if err := os.MkdirAll(running.RunDir(home), 0o700); err != nil {
+		return nil, err
+	}
+	rel, err := lockFile(LockPath(home))
+	if err != nil {
+		return nil, err
+	}
+	var once sync.Once
+	return func() { once.Do(rel) }, nil
+}
+
+// Locked reports whether a tray holds home's lock now.
+func Locked(home string) bool {
+	release, err := Lock(home)
+	if err != nil {
+		return errors.Is(err, ErrLocked)
+	}
+	release()
+	return false
+}
+
+// Alive reports whether the hub or syred of home runs.
+func Alive(home string) (hub, syred bool) {
+	return len(running.Running(running.OSProcs{}, home, running.KindHub)) > 0,
+		len(running.Running(running.OSProcs{}, home, running.KindSyred)) > 0
+}
+
+// --- launching ------------------------------------------------------------------------
+
+// DisableEnv=1 keeps syre serve and syred run from starting a tray.
+const DisableEnv = "SYRE_NO_TRAY"
+
+// WantsTray reports whether a process of this home may start a tray: the default home
+// (a development or test home never gets one), not disabled, and a desktop session.
+func WantsTray(svc *running.Service) bool {
+	if syrehome.Overridden() || os.Getenv(DisableEnv) == "1" || underTest() {
+		return false
+	}
+	if svc != nil && svc.Mechanism == running.WinSvc {
+		return false // session 0 has no desktop
+	}
+	return desktopSession()
+}
+
+// underTest reports whether this is a `go test` binary (which must never start a tray:
+// `<test binary> tray` would run the tests again).
+func underTest() bool {
+	b := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	return strings.HasSuffix(b, ".test")
+}
+
+// Launch starts `<exe> tray` detached for home when WantsTray and no tray runs yet.
+// The tray process itself takes the lock, so two launches at once still make one icon.
+func Launch(home, exe string, svc *running.Service) {
+	if home == "" || !WantsTray(svc) || Locked(home) {
+		return
+	}
+	spawn(exe, svc)
+}
+
+// spawn starts `<exe> tray` detached. Under a systemd user unit it starts in its own
+// scope: the unit's cgroup is killed when the unit stops, and the tray must outlive the
+// process that started it (the hub stopping must not take the icon while syred runs).
+func spawn(exe string, svc *running.Service) {
+	name, args := exe, []string{"tray"}
+	if svc != nil && svc.Mechanism == running.Systemd {
+		if sr, err := exec.LookPath("systemd-run"); err == nil {
+			name, args = sr, []string{"--user", "--scope", "--collect", "--quiet", exe, "tray"}
+		}
+	}
+	startDetached(func() *exec.Cmd {
+		cmd := exec.Command(name, args...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
+		return cmd
+	})
+}
+
+// exeStamp identifies the binary on disk (an update replaces it).
+func exeStamp(exe string) string {
+	fi, err := os.Stat(exe)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d-%d", fi.Size(), fi.ModTime().UnixNano())
+}
+
+// --- the status provider -------------------------------------------------------------
+
+// Binaries are the syre and syred next to the tray's binary ("" when absent).
+type Binaries struct{ Syre, Syred string }
+
+// FindBinaries looks for syre and syred beside exe.
+func FindBinaries(exe string) Binaries {
+	dir := filepath.Dir(exe)
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".exe"
+	}
+	var b Binaries
+	for _, n := range []string{"syre", "syred"} {
+		p := filepath.Join(dir, n+ext)
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			if n == "syre" {
+				b.Syre = p
+			} else {
+				b.Syred = p
+			}
+		}
+	}
+	return b
+}
+
+// Provider reads snapshots and runs the menu's actions.
+type Provider struct {
+	Home string
+	Bin  Binaries
+	// run runs a command and returns its stdout (tests replace it).
+	run func(ctx context.Context, name string, args ...string) ([]byte, error)
+}
+
+// NewProvider returns the provider for home and the binaries beside exe.
+func NewProvider(home, exe string) *Provider {
+	return &Provider{Home: home, Bin: FindBinaries(exe)}
+}
+
+func (p *Provider) exec(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if p.run != nil {
+		return p.run(ctx, name, args...)
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	hideWindow(cmd)
+	return cmd.Output()
+}
+
+// HubMode reports whether the menu is the hub's: this home runs a hub and syre is here.
+func (p *Provider) HubMode() bool {
+	hub, _ := Alive(p.Home)
+	return hub && p.Bin.Syre != ""
+}
+
+// Snapshot reads the current snapshot (hub or spoke).
+func (p *Provider) Snapshot(ctx context.Context) Snapshot {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	bin, mode := p.Bin.Syred, ModeSpoke
+	if p.HubMode() {
+		bin, mode = p.Bin.Syre, ModeHub
+	}
+	if bin == "" {
+		return Snapshot{Mode: mode, Error: "syre and syred are not next to the tray"}
+	}
+	out, err := p.exec(ctx, bin, "tray-status", "--json")
+	var s Snapshot
+	if jerr := json.Unmarshal(out, &s); jerr != nil {
+		msg := "could not read the status"
+		if err != nil {
+			msg += ": " + err.Error()
+		}
+		return Snapshot{Mode: mode, Error: msg}
+	}
+	if s.Mode == "" {
+		s.Mode = mode
+	}
+	return s
+}
+
+// CanOpen reports whether the menu offers Open Syre, Settings and Check for Updates…
+// (a hub machine: spokes are managed by their hub).
+func (p *Provider) CanOpen(s Snapshot) bool { return s.Mode == ModeHub && p.Bin.Syre != "" }
+
+// Open runs `syre open [--path path]`.
+func (p *Provider) Open(path string) error {
+	if p.Bin.Syre == "" {
+		return errors.New("no syre beside the tray")
+	}
+	args := []string{"open"}
+	if path != "" {
+		args = append(args, "--path", path)
+	}
+	cmd := exec.Command(p.Bin.Syre, args...)
+	hideWindow(cmd)
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// QuitPrompt is the confirmation a Quit shows for s.
+func QuitPrompt(s Snapshot) (title, message, confirm string) {
+	if s.Mode == ModeHub {
+		title, confirm = "Quit Syre?", "Quit Syre"
+		message = "This stops the Syre hub and this machine's syred. No new work is scheduled or run on any machine until Syre starts again."
+	} else {
+		title, confirm = "Quit Syred?", "Quit Syred"
+		message = "This stops syred on this machine. The hub schedules no new work here until it starts again."
+	}
+	if s.ActiveTotal > 0 && s.Mode == ModeSpoke {
+		message += fmt.Sprintf(" %d running session(s) here will stop.", s.ActiveTotal)
+	} else if s.Mode == ModeHub {
+		for _, m := range s.Machines {
+			if m.Active > 0 {
+				message += " Sessions running on this machine stop too."
+				break
+			}
+		}
+	}
+	return title, message, confirm
+}
+
+// Quit stops the home's processes through their services, so nothing restarts them:
+// `syre stop --all` on a hub machine, `syred stop` on a spoke.
+func (p *Provider) Quit(ctx context.Context, s Snapshot) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if s.Mode == ModeHub && p.Bin.Syre != "" {
+		_, err := p.exec(ctx, p.Bin.Syre, "stop", "--all")
+		return err
+	}
+	if p.Bin.Syred == "" {
+		return errors.New("no syred beside the tray")
+	}
+	_, err := p.exec(ctx, p.Bin.Syred, "stop")
+	return err
+}
+
+// --- running the tray -----------------------------------------------------------------
+
+// UI is a platform tray shell. Run shows the icon until ctx ends, then removes it.
+type UI interface {
+	Run(ctx context.Context, p *Provider) error
+}
+
+// Options run the tray.
+type Options struct {
+	Home string
+	Exe  string
+	// Every is how often liveness is checked (default 3 s).
+	Every time.Duration
+}
+
+// gone is how many liveness checks in a row must find nothing before the tray exits
+// (about 30 s: long enough for an update's restart).
+const gone = 10
+
+// Run is `syre tray` / `syred tray`: take the home's lock, show the icon, and exit once
+// neither the hub nor syred of the home runs.
+func Run(ctx context.Context, o Options) error {
+	if o.Home == "" {
+		return errors.New("no Syre home")
+	}
+	release, err := Lock(o.Home)
+	if errors.Is(err, ErrLocked) {
+		return nil // one icon per home: another tray shows it
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	every := o.Every
+	if every <= 0 {
+		every = 3 * time.Second
+	}
+	stamp := exeStamp(o.Exe)
+	replaced := false
+	go func() {
+		misses := 0
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			if s := exeStamp(o.Exe); stamp != "" && s != "" && s != stamp {
+				// An update replaced the binary: hand over to a tray on the new one.
+				replaced = true
+				cancel()
+				return
+			}
+			if hub, syred := Alive(o.Home); hub || syred {
+				misses = 0
+				continue
+			}
+			// A while in a row: a restart (an update) takes a moment.
+			if misses++; misses >= gone {
+				cancel()
+				return
+			}
+		}
+	}()
+	err = newUI().Run(ctx, NewProvider(o.Home, o.Exe))
+	if replaced {
+		release()
+		spawn(o.Exe, nil)
+	}
+	return err
+}

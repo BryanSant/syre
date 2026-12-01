@@ -38,7 +38,11 @@ your user, starts the hub and this machine's `syred` at logon and adds a Syre la
 your app menu, Spotlight or Start menu. It also puts `syre` on your PATH without admin
 rights: a link in `~/.local/bin` or `~/bin` when one is on PATH, else a marked block in
 your shell's startup files (bash, zsh, fish) that `syre uninstall` removes again; on
-Windows, your user Path. Run it again to upgrade. Arguments go to `syre
+Windows, your user Path. After that Syre keeps itself up to date: the hub installs each
+new release from syre.dev and then updates every machine's syred, letting busy machines
+finish their work first ([docs/design/self-update.md](docs/design/self-update.md));
+**Check for Updates…** is in the Syre menu (macOS), the tray icon and ⌘K. Running the
+installer again also upgrades. Arguments go to `syre
 setup`: `curl … | sh -s -- --no-open`, or on Windows
 `& ([scriptblock]::Create((irm …/install.ps1))) --no-open`. `SYRE_VERSION=1.2.3` installs
 that release, and `SYRE_NO_SETUP=1` installs the binaries only. The installers'
@@ -198,6 +202,14 @@ export SYRE_LLM_API_KEY=...
 
 ---
 
+## Menu bar / tray icon
+
+While the hub or syred runs, a crown sits in the macOS menu bar, the Windows notification
+area or a Linux panel: Open Syre, Settings, Check for Updates…, each machine's load and
+filled slots, and Quit (which stops the services so they don't restart). A machine that
+only runs syred shows its own load and its hub link. `SYRE_NO_TRAY=1` turns it off.
+See [docs/design/tray.md](docs/design/tray.md).
+
 ## Deployment Templates
 
 See **[docs/deploy.md](docs/deploy.md)** for a full production guide: HTTPS via Tailscale Serve (or Caddy/Nginx), the controller as a systemd service, and workers under systemd, launchd, Podman Quadlet and Windows.
@@ -220,6 +232,11 @@ Before pushing a `v*` tag (which triggers `.github/workflows/release.yml`):
    `hosting/public/install.sh` and `$ReleaseFloor` in `hosting/public/install.ps1` (they
    refuse a signed pointer older than their floor, a rollback). Commit.
 4. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+Once the signed pointer moves, every hub on an earlier release installs the new one by
+itself and then updates its machines (docs/design/self-update.md). A broken release is
+rolled back on each hub that cannot start it, but publish the fix as a new version. The
+update protocol (`worker.update`) is frozen: change it only by adding optional fields.
 
 The workflow builds with GoReleaser (the GitHub release, the packages, the container), then
 publishes to syre.dev the way smaq does, with `tools/release/`:

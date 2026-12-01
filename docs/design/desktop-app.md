@@ -53,7 +53,7 @@ remote browsers and phones.
 - Closing the window:
   - macOS hides it. The app stays in the Dock and keeps the page running, so
     notifications still arrive. Cmd+Q quits, and a Dock click shows the window again.
-  - Windows hides it to the notification area (tray icon, with Open Syre and Quit).
+  - Windows hides it; the Start menu shortcut, `syre open` or the tray's Open Syre shows it again, and the tray's Quit Syre quits it (docs/design/tray.md).
   - Linux quits, as GNOME apps do. Notifications arrive while the app runs.
 - Window size and position persist. Standard edit shortcuts work (Cmd/Ctrl+C, V, X, A,
   Z), and so do reload (Cmd/Ctrl+R) and the inspector in development builds.

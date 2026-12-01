@@ -36,16 +36,8 @@ var (
 	procLoadImageW                    = user32.NewProc("LoadImageW")
 	procLoadCursorW                   = user32.NewProc("LoadCursorW")
 	procGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
-	procCreatePopupMenu               = user32.NewProc("CreatePopupMenu")
-	procAppendMenuW                   = user32.NewProc("AppendMenuW")
-	procTrackPopupMenu                = user32.NewProc("TrackPopupMenu")
-	procDestroyMenu                   = user32.NewProc("DestroyMenu")
-	procSetMenuDefaultItem            = user32.NewProc("SetMenuDefaultItem")
-	procGetCursorPos                  = user32.NewProc("GetCursorPos")
-	procRegisterWindowMessageW        = user32.NewProc("RegisterWindowMessageW")
 	procMonitorFromRect               = user32.NewProc("MonitorFromRect")
 	procSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
-	procShellNotifyIconW              = shell32.NewProc("Shell_NotifyIconW")
 	procSetCurrentProcessAppID        = shell32.NewProc("SetCurrentProcessExplicitAppUserModelID")
 	procGetModuleHandleW              = kernel32.NewProc("GetModuleHandleW")
 	procGetConsoleWindow              = kernel32.NewProc("GetConsoleWindow")
@@ -70,12 +62,8 @@ const (
 	wmNull          = 0x0000
 	wmApp           = 0x8000
 
-	wmTray = wmApp + 1 // the tray icon's callback
 	wmRun  = wmApp + 2 // run the queued funcs on the UI thread
 	wmShow = wmApp + 3 // a second `syre app`: show the window
-
-	ninSelect    = 0x0400 // WM_USER
-	ninKeySelect = ninSelect | 1
 
 	wsOverlappedWindow = 0x00CF0000
 	cwUseDefault       = ^uintptr(0x7FFFFFFF) // CW_USEDEFAULT (int 0x80000000)
@@ -97,25 +85,6 @@ const (
 	smCySmIcon     = 50
 
 	idcArrow = 32512
-
-	mfString    = 0x0000
-	mfSeparator = 0x0800
-
-	tpmRightButton = 0x0002
-	tpmBottomAlign = 0x0020
-	tpmReturnCmd   = 0x0100
-
-	nimAdd        = 0
-	nimModify     = 1
-	nimDelete     = 2
-	nimSetVersion = 4
-	nifMessage    = 0x01
-	nifIcon       = 0x02
-	nifTip        = 0x04
-	nifShowTip    = 0x80
-	nifGUID       = 0x20
-
-	notifyIconVersion4 = 4
 
 	swpNoZOrder   = 0x0004
 	swpNoActivate = 0x0010
@@ -173,23 +142,6 @@ type minMaxInfo struct {
 }
 
 // notifyIconData is NOTIFYICONDATAW (Vista and later).
-type notifyIconData struct {
-	Size            uint32
-	Wnd             windows.HWND
-	ID              uint32
-	Flags           uint32
-	CallbackMessage uint32
-	Icon            windows.Handle
-	Tip             [128]uint16
-	State           uint32
-	StateMask       uint32
-	Info            [256]uint16
-	Version         uint32
-	InfoTitle       [64]uint16
-	InfoFlags       uint32
-	GUIDItem        windows.GUID
-	BalloonIcon     windows.Handle
-}
 
 func utf16(s string) *uint16 {
 	p, _ := windows.UTF16PtrFromString(s)

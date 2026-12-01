@@ -64,7 +64,7 @@ func readRegString(hive winapp.Hive, key, name string) (string, bool) {
 // there into the home.)
 func appDataDir(home string) string { return filepath.Join(home, "app") }
 
-// runAppWindow shows Syre in a WebView2 window until the user quits from the tray.
+// runAppWindow shows Syre in a WebView2 window until the tray's Quit Syre or logoff.
 func runAppWindow(ctx context.Context, out io.Writer, dir string) error {
 	if !desktopAppAvailable(dir) {
 		return errNoWebView
@@ -126,16 +126,14 @@ func showRunningApp(inst winapp.Instance) error {
 
 // app is one running desktop app.
 type app struct {
-	ctx               context.Context
-	home, data        string
-	state, ico        string
-	inst              winapp.Instance
-	hwnd              windows.HWND
-	wndProc           uintptr
-	tray              notifyIconData
-	taskbarCreatedMsg uint32
-	quitting          bool
-	runErr            error
+	ctx        context.Context
+	home, data string
+	state, ico string
+	inst       winapp.Instance
+	hwnd       windows.HWND
+	wndProc    uintptr
+	quitting   bool
+	runErr     error
 
 	logMu   sync.Mutex
 	logw    io.Writer
@@ -210,7 +208,6 @@ func (a *app) run() error {
 	if err := a.createWindow(); err != nil {
 		return err
 	}
-	a.addTray()
 	a.setupToasts()
 	a.logf("syre app %s: WebView2 %s, home %s", version, webViewVersion(), a.home)
 
@@ -313,7 +310,6 @@ func (a *app) createWindow() error {
 		return fmt.Errorf("syre app: CreateWindowEx: %w", err)
 	}
 	a.hwnd = windows.HWND(hwnd)
-	a.taskbarCreatedMsg = registerWindowMessage("TaskbarCreated")
 
 	// The first ShowWindow of a process takes the show state its starter asked for
 	// (`syre open` starts the app hidden, the shortcut minimized): spend it here.
@@ -341,11 +337,6 @@ func (a *app) onScreen(s winapp.WindowState) bool {
 	return m != 0
 }
 
-func registerWindowMessage(name string) uint32 {
-	r, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(utf16(name))))
-	return uint32(r)
-}
-
 func (a *app) saveWindowState() {
 	wp, ok := placement(a.hwnd)
 	if !ok {
@@ -371,14 +362,15 @@ func (a *app) showWindowFront() {
 	a.focusWebView()
 }
 
-// hide closes the window to the tray: the page keeps running, so its socket stays up
-// and notifications still arrive.
+// hide closes the window: the page keeps running, so its socket stays up and
+// notifications still arrive. The Start menu shortcut, `syre open` or the tray's Open
+// Syre shows it again; the tray's Quit Syre quits it (winapp.MsgQuit).
 func (a *app) hide() {
 	a.saveWindowState()
 	showWindow(a.hwnd, swHide)
 }
 
-// quit leaves the app (the tray's Quit, or Windows logging off).
+// quit leaves the app (the tray's Quit Syre, or Windows logging off).
 func (a *app) quit() {
 	if a.quitting {
 		return
@@ -391,7 +383,6 @@ func (a *app) quit() {
 }
 
 func (a *app) destroy() {
-	a.removeTray()
 	a.closeWebView()
 	procDestroyWindow.Call(uintptr(a.hwnd))
 }
@@ -408,21 +399,9 @@ func (a *app) windowProc(hwnd windows.HWND, m uint32, w, l uintptr) uintptr {
 			a.openInPage(path)
 		}
 		return 0
-	case wmTray:
-		switch loWord(l) {
-		case wmLButtonUp, ninSelect, ninKeySelect:
-			a.showWindowFront()
-		case wmRButtonUp, wmContextMenu:
-			a.trayMenu()
-		}
-		return 0
-	case wmCommand:
-		switch loWord(w) {
-		case menuOpen:
-			a.showWindowFront()
-		case menuQuit:
-			a.quit()
-		}
+	case winapp.MsgQuit:
+		// The tray's Quit Syre stopped the hub: leave too.
+		a.quit()
 		return 0
 	case wmSize:
 		if w != sizeMinimized {
@@ -457,66 +436,7 @@ func (a *app) windowProc(hwnd windows.HWND, m uint32, w, l uintptr) uintptr {
 	case wmDestroy:
 		procPostQuitMessage.Call(0)
 		return 0
-	default:
-		if m == a.taskbarCreatedMsg && m != 0 {
-			// Explorer restarted: the tray icon is gone with it.
-			a.addTray()
-		}
 	}
 	r, _, _ := procDefWindowProcW.Call(uintptr(hwnd), uintptr(m), w, l)
 	return r
-}
-
-// --- The tray icon ---
-
-const (
-	menuOpen = 1
-	menuQuit = 2
-)
-
-func (a *app) addTray() {
-	a.tray = notifyIconData{
-		Size:            uint32(unsafe.Sizeof(notifyIconData{})),
-		Wnd:             a.hwnd,
-		ID:              1,
-		Flags:           nifMessage | nifIcon | nifTip | nifShowTip,
-		CallbackMessage: wmTray,
-		Icon:            loadIcon(a.ico, systemMetric(smCxSmIcon), systemMetric(smCySmIcon)),
-	}
-	tip, _ := windows.UTF16FromString("Syre")
-	copy(a.tray.Tip[:], tip)
-	if r, _, err := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&a.tray))); r == 0 {
-		a.logf("tray icon: %v", err)
-	}
-	a.tray.Version = notifyIconVersion4
-	procShellNotifyIconW.Call(nimSetVersion, uintptr(unsafe.Pointer(&a.tray)))
-}
-
-func (a *app) removeTray() {
-	if a.tray.Size != 0 {
-		procShellNotifyIconW.Call(nimDelete, uintptr(unsafe.Pointer(&a.tray)))
-		a.tray.Size = 0
-	}
-}
-
-func (a *app) trayMenu() {
-	menu, _, _ := procCreatePopupMenu.Call()
-	if menu == 0 {
-		return
-	}
-	defer procDestroyMenu.Call(menu)
-	procAppendMenuW.Call(menu, mfString, menuOpen, uintptr(unsafe.Pointer(utf16("Open Syre"))))
-	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
-	procAppendMenuW.Call(menu, mfString, menuQuit, uintptr(unsafe.Pointer(utf16("Quit"))))
-	procSetMenuDefaultItem.Call(menu, menuOpen, 0) // bold, as the click does
-	var pt point
-	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
-	// The menu closes when the user clicks elsewhere only if the window is in front.
-	procSetForegroundWindow.Call(uintptr(a.hwnd))
-	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmRightButton|tpmBottomAlign|tpmReturnCmd,
-		uintptr(pt.X), uintptr(pt.Y), 0, uintptr(a.hwnd), 0)
-	postMessage(a.hwnd, wmNull, 0, 0)
-	if cmd != 0 {
-		postMessage(a.hwnd, wmCommand, cmd, 0)
-	}
 }

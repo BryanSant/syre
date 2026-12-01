@@ -25,6 +25,7 @@ import (
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/transferkey"
+	"github.com/BryanSant/syre/internal/tray"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
@@ -70,7 +71,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd(), newStopCmd())
 	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd(), newReceiveCmd())
 	rootCmd.AddCommand(newElevatedChildCmd())
-	rootCmd.AddCommand(selfupdate.NewRestartAfterCmd())
+	rootCmd.AddCommand(selfupdate.NewRestartAfterCmd(), newTrayCmd(), newTrayStatusCmd())
 	return rootCmd
 }
 
@@ -295,6 +296,8 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error
 	daemon.SetRestartContext(worker.RestartContext{Home: home, Service: svc})
 	if exe, xerr := selfupdate.Executable(); xerr == nil {
 		selfupdate.CleanupOld(exe) // the binary an update on Windows renamed aside
+		// The menu bar / tray icon for this home (SYR-RREKJ), unless one runs already.
+		tray.Launch(home, exe, svc)
 	}
 
 	// Record the process in its home, so `syred stop` and `syre stop --all` find it

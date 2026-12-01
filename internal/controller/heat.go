@@ -61,6 +61,10 @@ type WorkerHeat struct {
 }
 
 // HeatLevel maps a score to cool / warm / hot.
+// RawHeat is the unsmoothed score of components and its dominant cause (syred's tray
+// computes its own machine's heat with it).
+func RawHeat(c map[string]float64) (float64, string) { return rawHeat(c) }
+
 func HeatLevel(score float64) string {
 	switch {
 	case score > HeatHotAt:
