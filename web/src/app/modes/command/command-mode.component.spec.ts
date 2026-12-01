@@ -334,4 +334,16 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
     expect(tab('k4').querySelector('span')?.classList.contains('truncate')).toBe(true);
     expect(label('k4')).not.toContain('tmp');
   });
+
+  it('uses crown.svg for the Commander tab icon', () => {
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const cmdTab = el.querySelector('[data-tab="commander"] [role="tab"]') as HTMLButtonElement;
+    const img = cmdTab.querySelector('img');
+    expect(img).toBeTruthy();
+    expect(img?.getAttribute('src')).toBe('crown.svg');
+    expect(img?.getAttribute('alt')).toBe('');
+    expect(cmdTab.querySelector('app-icon')).toBeNull();
+  });
 });

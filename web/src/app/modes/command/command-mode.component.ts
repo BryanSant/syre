@@ -98,7 +98,11 @@ function loginPtyIdFromTab(id: string): string {
                   syTooltipPlacement="bottom"
                   (click)="select(t.id)"
                 >
-                  <app-icon [name]="t.icon" [size]="13" />
+                  @if (t.id === commander) {
+                    <img src="crown.svg" alt="" draggable="false" aria-hidden="true" class="sy-command-tab-crown shrink-0" />
+                  } @else {
+                    <app-icon [name]="t.icon" [size]="13" />
+                  }
                   @if (t.file) {
                     <span class="max-w-[220px] truncate font-mono-ide">{{ t.label }}</span>
                   } @else {
@@ -258,6 +262,15 @@ function loginPtyIdFromTab(id: string): string {
     .sy-command-tab:focus-visible {
       outline: none;
       box-shadow: var(--sy-focus-ring);
+    }
+    .sy-command-tab-crown {
+      height: calc(var(--sy-fs) * 13);
+      width: auto;
+      opacity: 0.72;
+    }
+    .sy-command-tab:hover .sy-command-tab-crown,
+    .sy-command-tab[aria-selected='true'] .sy-command-tab-crown {
+      opacity: 1;
     }
   `,
 })
