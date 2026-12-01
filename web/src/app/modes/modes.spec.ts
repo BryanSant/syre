@@ -793,6 +793,15 @@ describe('mode shell', () => {
     expect(bar.querySelector('[data-mode="work"]')?.getAttribute('aria-current')).toBe('page');
     expect(bar.querySelector('[data-mode="command"]')?.getAttribute('aria-current')).toBeNull();
 
+    // VS Code's layout: Syre mark, Settings at the Activity Bar's foot, and the status
+    // bar as the shell's last row, under the Activity Bar, with the connection dot first.
+    expect(el.querySelector('[aria-label="Syre home"]')!.textContent!.trim()).toBe('Syre');
+    expect(bar.lastElementChild!.getAttribute('data-testid')).toBe('activity-settings');
+    expect(bar.lastElementChild!.getAttribute('aria-label')).toBe('Settings');
+    const strip = el.querySelector(':scope > sy-fleet-strip')!;
+    expect(strip).toBeTruthy();
+    expect(strip.querySelector('footer > [data-testid="connection-dot"]')!.getAttribute('aria-label')).toBe('Not connected to the hub');
+
     fixture.destroy();
     TestBed.resetTestingModule();
   });

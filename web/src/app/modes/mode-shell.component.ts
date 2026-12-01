@@ -17,6 +17,7 @@ import { PauseEverythingComponent, PausedBannerComponent, shortWhen } from '../f
 import { IconComponent } from '../shared/icon.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
 import { MODES } from '../app.routes';
+import { FleetStripComponent } from './command/fleet-strip.component';
 import { ModeUiStore } from './mode-ui.store';
 
 /** Keys 1–4 switch modes unless the user is typing or a dialog is open. */
@@ -29,22 +30,24 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
 }
 
 /**
- * The frame around every desktop mode: the top bar (syre mark, search, needs-you count,
- * fleet state, Pause all and Settings) and the left-most VS Code-style Activity Bar for
- * modes 1 Command / 2 Work / 3 Fleet / 4 Wall (keys 1–4). Work, Fleet and Wall also get
+ * The frame around every desktop mode, laid out like VS Code: the top bar (Syre mark,
+ * search, needs-you count, fleet state, Pause all; the desktop app's title bar), the
+ * left-most Activity Bar for modes 1 Command / 2 Work / 3 Fleet / 4 Wall (keys 1–4) with
+ * Settings at its foot, and the full-width status bar (connection, machines, usage). Work, Fleet and Wall also get
  * the one-line status banner; Command has its Needs-you rail instead.
  */
 @Component({
   selector: 'sy-mode-shell',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, TooltipDirective, PauseEverythingComponent, PausedBannerComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, TooltipDirective, PauseEverythingComponent, PausedBannerComponent, FleetStripComponent],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <header #header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" data-testid="mode-header" [attr.data-sy-titlebar]="host.titleBar() ? '' : null" [style.padding-left.px]="titleBarInset()">
       <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1 fs-14 font-semibold tracking-tight text-[var(--sy-text)] no-underline" aria-label="Syre home">
-        <span class="h-2 w-2 rounded-full" [class.bg-[var(--sy-green)]]="healthy()" [class.bg-[var(--sy-text-muted)]]="!healthy()" aria-hidden="true"></span>
-        syre
+        <!-- Below md the status bar is hidden, so the connection dot stays here. -->
+        <span class="md:hidden h-2 w-2 rounded-full" [class.bg-[var(--sy-green)]]="healthy()" [class.bg-[var(--sy-text-muted)]]="!healthy()" aria-hidden="true"></span>
+        Syre
       </a>
       @if (phone()) {
         <a routerLink="/inbox" class="sy-btn sy-btn-sm !h-[44px]" data-testid="back-to-inbox">
@@ -78,8 +81,9 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
       @if (!ui.firstRun()) {
         <sy-pause-everything />
       }
-      <button type="button" class="sy-icon-btn" aria-label="Settings" syTooltip="Settings" (click)="ui.settingsOpen.set(true)">
-        <app-icon name="settings" [size]="15" />
+      <!-- md and up: Settings is at the foot of the Activity Bar. -->
+      <button type="button" class="sy-icon-btn md:hidden" aria-label="Settings" syTooltip="Settings" (click)="ui.settingsOpen.set(true)">
+        <app-icon name="settings" [size]="16" />
       </button>
     </header>
 
@@ -105,6 +109,17 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
             <app-icon [name]="m.icon" [size]="24" />
           </a>
         }
+        <button
+          type="button"
+          class="sy-activity-item mt-auto"
+          aria-label="Settings"
+          syTooltip="Settings"
+          syTooltipPlacement="right"
+          data-testid="activity-settings"
+          (click)="ui.settingsOpen.set(true)"
+        >
+          <app-icon name="settings" [size]="22" />
+        </button>
       </nav>
 
       <div class="flex flex-col flex-1 min-w-0 min-h-0">
@@ -138,10 +153,17 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
         </div>
       </div>
     </div>
+
+    <sy-fleet-strip />
   `,
   styles: `
     .sy-activity-item {
       position: relative;
+      flex-shrink: 0;
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;

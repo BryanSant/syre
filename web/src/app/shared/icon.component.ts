@@ -163,8 +163,8 @@ import { AGENT_MARKS } from './agent-marks';
       }
       @case ('settings') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 16 16" fill="none" class="shrink-0">
-          <circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.3"/>
-          <path d="M8 2v1.4M8 12.6V14M2 8h1.4M12.6 8H14M3.8 3.8l1 1M11.2 11.2l1 1M12.2 3.8l-1 1M4.8 11.2l-1 1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+          <path d="M6.97 3.21 L7.13 1.56 L8.87 1.56 L9.03 3.21 L10.66 3.88 L11.94 2.83 L13.17 4.06 L12.12 5.34 L12.79 6.97 L14.44 7.13 L14.44 8.87 L12.79 9.03 L12.12 10.66 L13.17 11.94 L11.94 13.17 L10.66 12.12 L9.03 12.79 L8.87 14.44 L7.13 14.44 L6.97 12.79 L5.34 12.12 L4.06 13.17 L2.83 11.94 L3.88 10.66 L3.21 9.03 L1.56 8.87 L1.56 7.13 L3.21 6.97 L3.88 5.34 L2.83 4.06 L4.06 2.83 L5.34 3.88Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+          <circle cx="8" cy="8" r="2.1" stroke="currentColor" stroke-width="1.2"/>
         </svg>
       }
       @case ('copy') {

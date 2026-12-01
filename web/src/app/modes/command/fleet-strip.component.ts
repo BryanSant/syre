@@ -1,13 +1,16 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { FleetStore } from '../../core/state/fleet.store';
+import { TooltipDirective } from '../../shared/tooltip.directive';
+import { ModeUiStore } from '../mode-ui.store';
 import { machineLoadLabel, occupiesSlot } from '../../core/state/work-logic';
 import { FooterUsageComponent } from '../../layout/footer-usage.component';
 import { HeatAvatarComponent } from '../../shared/activity-spinner.component';
 import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
 
 /**
- * Command's bottom strip: each machine's heat and load (its heat avatar, slots, heat %),
+ * The status bar along the bottom of every mode: the connection dot, each machine's heat and load (its heat avatar, slots, heat %),
  * and each subscription's usage (the usage popover has the windows and sign-in). A
  * disabled agent or account says so in its usage entry's tooltip (SYR-H7Z9S).
  */
@@ -15,10 +18,18 @@ import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
   selector: 'sy-fleet-strip',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, HeatAvatarComponent, FooterUsageComponent],
+  imports: [RouterLink, HeatAvatarComponent, FooterUsageComponent, TooltipDirective],
   host: { class: 'hidden md:block shrink-0' },
   template: `
     <footer class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1 fs-12 text-[var(--sy-text-secondary)] bg-[var(--sy-bg-chrome)] border-t border-[var(--sy-hairline)]" aria-label="Fleet and quota" data-testid="fleet-strip">
+      <span
+        class="inline-flex items-center justify-center w-3 h-4"
+        role="img"
+        [attr.aria-label]="connection().label"
+        [syTooltip]="connection().label"
+        data-testid="connection-dot"
+        ><span class="h-2 w-2 rounded-full" [class.bg-[var(--sy-green)]]="connection().ok" [class.bg-[var(--sy-text-muted)]]="!connection().ok"></span
+      ></span>
       @if (machines().length === 0) {
         <span class="text-[var(--sy-text-muted)]">No machines yet</span>
       }
@@ -39,6 +50,17 @@ import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
 })
 export class FleetStripComponent {
   private readonly fleet = inject(FleetStore);
+  private readonly socket = inject(SyreSocketService);
+  private readonly ui = inject(ModeUiStore);
+
+  /** Green when the hub is connected and a machine is online. */
+  readonly connection = computed(() => {
+    const s = this.socket.state();
+    if (s !== 'connected') return { ok: false, label: s === 'connecting' ? 'Connecting to the hub…' : 'Not connected to the hub' };
+    const n = this.ui.onlineCount();
+    if (n === 0) return { ok: false, label: 'Connected to the hub; no machine online' };
+    return { ok: true, label: `Connected to the hub; ${n} machine${n === 1 ? '' : 's'} online` };
+  });
 
   readonly machines = computed(() => {
     const running = new Map<string, number>();

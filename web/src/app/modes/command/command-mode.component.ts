@@ -22,7 +22,6 @@ import { FileViewRequest } from '../../shared/file-viewer/file-view-model';
 import { pathParts } from '../../shared/file-path/path-display';
 import { PathRootsStore } from '../../core/state/path-roots.store';
 import { FirstRunComponent } from './first-run.component';
-import { FleetStripComponent } from './fleet-strip.component';
 import { LiveWorkComponent } from './live-work.component';
 import { NeedsYouRailComponent } from './needs-you-rail.component';
 import { SessionTabComponent } from './session-tab.component';
@@ -60,7 +59,6 @@ function loginPtyIdFromTab(id: string): string {
     NeedsYouRailComponent,
     SessionTabComponent,
     FirstRunComponent,
-    FleetStripComponent,
     IconComponent,
     TooltipDirective,
     PopoverComponent,
@@ -213,7 +211,6 @@ function loginPtyIdFromTab(id: string): string {
         <sy-needs-you-rail class="flex-1" />
       </aside>
     </div>
-    <sy-fleet-strip />
     @if (confirmClose(); as c) {
       <app-modal-dialog labelledBy="close-terminal-title" describedBy="close-terminal-text" panelClass="w-full max-w-sm rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 space-y-3" (close)="confirmClose.set(null)">
         <h3 id="close-terminal-title" class="m-0 fs-14 font-semibold text-[var(--sy-text)]">Terminate this shell?</h3>
