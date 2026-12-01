@@ -28,12 +28,15 @@ func serveOnce[Req any](t *testing.T, fw *fakeWorker, msgType string, reply func
 	return got
 }
 
+// The chats in these tests are idle: a working chat created right after the worker
+// registers races the hello path's sweep of interrupted turns (failInterruptedChats),
+// which would add a "lost the connection" error as event 1.
 func TestToolDetailStrippedStoredAndServed(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
-	chat := store.ChatSession{ID: "c-fv", Title: "fv", Backend: store.ChatBackendAgent, WorkerID: "w1", Agent: "claude", Status: protocol.ChatStatusWorking, Cwd: "/work/repo"}
+	chat := store.ChatSession{ID: "c-fv", Title: "fv", Backend: store.ChatBackendAgent, WorkerID: "w1", Agent: "claude", Status: protocol.ChatStatusIdle, Cwd: "/work/repo"}
 	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +181,7 @@ func TestChatImagesStrippedStoredAndServed(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
-	chat := store.ChatSession{ID: "c-img", Title: "img", Backend: store.ChatBackendAgent, WorkerID: "w1", Agent: "claude", Status: protocol.ChatStatusWorking, Cwd: "/work/repo"}
+	chat := store.ChatSession{ID: "c-img", Title: "img", Backend: store.ChatBackendAgent, WorkerID: "w1", Agent: "claude", Status: protocol.ChatStatusIdle, Cwd: "/work/repo"}
 	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
