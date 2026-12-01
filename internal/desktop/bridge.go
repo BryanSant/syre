@@ -19,12 +19,18 @@ const (
 	MsgPermission        = "permission"        // {id}: answer with the notification permission
 	MsgRequestPermission = "requestPermission" // {id}: ask the user, then answer
 	MsgOpenExternal      = "openExternal"      // {url}: open in the default browser
+	// The page draws the title bar (SYR-M0SX9): its empty space was pressed, or
+	// double-clicked, with the left button.
+	MsgWindowDrag        = "windowDrag"        // move the window with the mouse
+	MsgWindowDoubleClick = "windowDoubleClick" // zoom or minimize, as the OS is set
+	MsgTitleBarHeight    = "titleBarHeight"    // {height}: the page's title bar, CSS px
 )
 
 // Event types, app to page.
 const (
 	EvPermission = "permission" // {id, state: granted|denied|default}
 	EvOpen       = "open"       // {url}: a path in the app (a notification click)
+	EvWindow     = "window"     // {insetLeft, fullScreen}: where the window's buttons are
 )
 
 // Message is one message from the page.
@@ -35,6 +41,8 @@ type Message struct {
 	Body  string `json:"body,omitempty"`
 	Tag   string `json:"tag,omitempty"`
 	URL   string `json:"url,omitempty"`
+	// Height is a titleBarHeight's, in CSS pixels.
+	Height float64 `json:"height,omitempty"`
 }
 
 // Limits on what the page may send.
@@ -61,7 +69,11 @@ func ParseMessage(raw string) (Message, error) {
 		if m.URL != "" && !IsAppPath(m.URL) {
 			return Message{}, fmt.Errorf("notify url %q is not a path in the app", m.URL)
 		}
-	case MsgPermission, MsgRequestPermission:
+	case MsgPermission, MsgRequestPermission, MsgWindowDrag, MsgWindowDoubleClick:
+	case MsgTitleBarHeight:
+		if m.Height < 20 || m.Height > 120 {
+			return Message{}, fmt.Errorf("title bar height %v is out of range", m.Height)
+		}
 	case MsgOpenExternal:
 		if len(m.URL) > maxURL || Decide("", m.URL) != External {
 			return Message{}, fmt.Errorf("cannot open %q outside the app", m.URL)

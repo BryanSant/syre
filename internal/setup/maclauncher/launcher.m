@@ -17,6 +17,10 @@
 // notifications still arrive. Cmd+Q quits. A launch, a Dock click or a syre:// URL
 // (an Apple Event: the URL is never read) shows the window.
 //
+// The window has no visible title bar (SYR-JZ082): the web view fills it, the traffic
+// lights sit over the page's 48px top bar, and the page asks the app to drag or zoom the
+// window when the bar's empty space is pressed (windowDrag, windowDoubleClick).
+//
 // The syre it runs is Info.plist's SyreExecutable (a package manager's stable path) or,
 // without one, the syre beside this executable.
 
@@ -26,6 +30,12 @@
 
 static NSString *const kHandler = @"syre";
 static const NSUInteger kMaxTitle = 200, kMaxBody = 1000, kMaxTag = 200, kMaxURL = 2048;
+// The page's top bar is this many CSS pixels tall until the page says otherwise
+// (titleBarHeight: it follows the font size); the traffic lights are centered in it.
+static const CGFloat kTitleBarHeight = 39;
+// Points from the window's left edge to the close button, and from the zoom button to
+// the page content beside it.
+static const CGFloat kLightsLeft = 18, kLightsGap = 14;
 
 typedef NS_ENUM(NSInteger, SyreAction) { SyreStay, SyreExternal, SyreLauncher, SyreIgnore };
 
@@ -62,6 +72,10 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
 // A notification clicked before the hub's page loaded.
 @property(nonatomic, copy) NSString *pendingOpen;
 @property(nonatomic) id<NSObject> activity;
+// The window is in full screen: no traffic lights over the page.
+@property(nonatomic) BOOL fullScreen;
+// The page's top bar height in CSS pixels.
+@property(nonatomic) CGFloat barHeight;
 @end
 
 @implementation SyreApp
@@ -78,9 +92,15 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
   return [v isKindOfClass:[NSString class]] ? v : @"0";
 }
 
-// The same script as desktop.InjectScript("macos", "webkit", version).
+// desktop.InjectScript("macos", "webkit", version) plus titleBar: the page draws the
+// title bar and leaves insetLeft CSS pixels for the traffic lights.
 - (NSString *)injectScript {
-  NSDictionary *info = @{@"bridge" : @"webkit", @"platform" : @"macos", @"version" : [self version]};
+  NSDictionary *info = @{
+    @"bridge" : @"webkit",
+    @"platform" : @"macos",
+    @"version" : [self version],
+    @"titleBar" : @{@"style" : @"overlay", @"insetLeft" : @([self lightsInset])},
+  };
   NSData *json = [NSJSONSerialization dataWithJSONObject:info options:NSJSONWritingSortedKeys error:nil];
   NSString *s = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
   return [NSString stringWithFormat:@"if (window.top === window) { Object.defineProperty(window, '__syreHost', "
@@ -124,6 +144,108 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
   return NO;
 }
 
+#pragma mark Title bar
+
+- (CGFloat)zoomFactor {
+  if (@available(macOS 11.0, *)) return self.web ? self.web.pageZoom : 1.0;
+  return 1.0;
+}
+
+- (NSArray<NSButton *> *)lights {
+  NSButton *c = [self.window standardWindowButton:NSWindowCloseButton];
+  NSButton *m = [self.window standardWindowButton:NSWindowMiniaturizeButton];
+  NSButton *z = [self.window standardWindowButton:NSWindowZoomButton];
+  return (c && m && z) ? @[ c, m, z ] : @[];
+}
+
+// The CSS pixels the page leaves at its top bar's left for the traffic lights.
+- (CGFloat)lightsInset {
+  NSArray<NSButton *> *b = [self lights];
+  CGFloat right = b.count ? NSMaxX(b.lastObject.frame) : 70;
+  return ceil((right + kLightsGap) / [self zoomFactor]);
+}
+
+// Centers the traffic lights in the page's top bar, whose height in points follows
+// the page zoom. AppKit puts them back at its own spot on some window changes, so
+// this runs after each (as Electron does). The titlebar container is the buttons'
+// grandparent; it only draws them, clicks elsewhere in it reach the web view.
+- (void)layoutLights {
+  NSArray<NSButton *> *b = [self lights];
+  if (b.count != 3 || self.fullScreen) return;
+  NSView *container = b[0].superview.superview;
+  if (!container) return;
+  CGFloat h = round((self.barHeight > 0 ? self.barHeight : kTitleBarHeight) * [self zoomFactor]);
+  NSRect cf = container.frame;
+  cf.size.height = h;
+  cf.origin.y = NSHeight(self.window.frame) - h;
+  container.frame = cf;
+  CGFloat w = NSWidth(b[0].frame);
+  CGFloat gap = NSMinX(b[1].frame) - NSMaxX(b[0].frame);
+  if (gap <= 0 || gap > 20) gap = 6;
+  for (NSUInteger i = 0; i < 3; i++) {
+    NSRect f = b[i].frame;
+    f.origin.x = kLightsLeft + i * (w + gap);
+    f.origin.y = round((h - NSHeight(f)) / 2);
+    b[i].frame = f;
+  }
+}
+
+// Tells the page where the traffic lights are and whether the window is full screen.
+- (void)sendWindowState {
+  [self sendEvent:@{
+    @"type" : @"window",
+    @"fullScreen" : @(self.fullScreen),
+    @"insetLeft" : @(self.fullScreen ? 0 : [self lightsInset]),
+  }];
+}
+
+- (void)windowDidResize:(NSNotification *)n {
+  [self layoutLights];
+}
+
+- (void)windowDidBecomeKey:(NSNotification *)n {
+  [self layoutLights];
+}
+
+- (void)windowWillEnterFullScreen:(NSNotification *)n {
+  self.fullScreen = YES;
+  [self sendWindowState];
+}
+
+- (void)windowDidExitFullScreen:(NSNotification *)n {
+  self.fullScreen = NO;
+  [self layoutLights];
+  [self sendWindowState];
+}
+
+// The page's top bar was pressed where it has no control: move the window with the
+// mouse. The message arrives while the button is still down, so the current event is
+// that press (or the drag it started).
+- (void)dragWindow {
+  NSEvent *e = NSApp.currentEvent;
+  if (!e || self.fullScreen) return;
+  switch (e.type) {
+    case NSEventTypeLeftMouseDown:
+    case NSEventTypeLeftMouseDragged:
+      [self.window performWindowDragWithEvent:e];
+      break;
+    default:
+      break;
+  }
+}
+
+// A double click on the top bar does what System Settings says (Desktop & Dock,
+// "Double-click a window's title bar to"): zoom, minimize or nothing.
+- (void)titleBarDoubleClick {
+  NSString *action = [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleActionOnDoubleClick"];
+  if ([action isEqualToString:@"None"]) return;
+  if ([action isEqualToString:@"Minimize"]) {
+    [self.window performMiniaturize:nil];
+  } else if (!self.fullScreen) {
+    [self.window performZoom:nil];
+  }
+}
+
 - (BOOL)windowShouldClose:(NSWindow *)w {
   [w orderOut:nil];
   return NO;
@@ -141,10 +263,12 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
   self.window = [[NSWindow alloc]
       initWithContentRect:frame
                 styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
-                          NSWindowStyleMaskResizable
+                          NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
                   backing:NSBackingStoreBuffered
                     defer:NO];
-  self.window.title = @"Syre";
+  self.window.title = @"Syre"; // the Window menu and Mission Control still show it
+  self.window.titlebarAppearsTransparent = YES;
+  self.window.titleVisibility = NSWindowTitleHidden;
   self.window.minSize = NSMakeSize(720, 480);
   self.window.releasedWhenClosed = NO;
   self.window.delegate = self;
@@ -152,6 +276,7 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
   self.window.backgroundColor = [NSColor colorWithSRGBRed:0x11 / 255.0 green:0x12 / 255.0 blue:0x14 / 255.0 alpha:1];
   [self.window center];
   [self.window setFrameAutosaveName:@"SyreMain"];
+  [self layoutLights]; // before injectScript reads where the buttons are
 
   WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
   cfg.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
@@ -182,6 +307,7 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
     self.web.inspectable = [[NSUserDefaults standardUserDefaults] boolForKey:@"inspectable"];
   }
   self.window.contentView = self.web;
+  [self layoutLights];
 }
 
 - (void)showStatus:(NSString *)title detail:(NSString *)detail retry:(BOOL)retry {
@@ -196,7 +322,11 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
           @"font:14px -apple-system,system-ui,sans-serif}main{height:100%%;display:flex;flex-direction:column;"
           @"align-items:center;justify-content:center;gap:10px;padding:0 32px;text-align:center}"
           @"p{color:#8e9098;max-width:560px;white-space:pre-wrap;margin:0}a{color:#ececed;background:#26282e;"
-          @"padding:8px 16px;border-radius:8px;text-decoration:none;margin-top:8px}</style><main><h1 "
+          @"padding:8px 16px;border-radius:8px;text-decoration:none;margin-top:8px}"
+          @"#bar{position:fixed;top:0;left:0;right:0;height:39px}</style>"
+          @"<div id=bar></div><script>document.getElementById('bar').addEventListener('mousedown',function(e){"
+          @"if(e.button===0)window.webkit.messageHandlers.syre.postMessage(JSON.stringify({type:e.detail===2?"
+          @"'windowDoubleClick':'windowDrag'}))})</script><main><h1 "
           @"style='font-size:16px;font-weight:600;margin:0'>%@</h1><p>%@</p>%@</main>",
           esc(title), esc(detail ?: @""), retry ? @"<a href='syre://open'>Try again</a>" : @""];
   self.loaded = NO;
@@ -341,6 +471,7 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
   if (![self isHubURL:webView.URL]) return;
   self.loaded = YES;
+  [self sendWindowState];
   if (self.pendingOpen) {
     [self sendEvent:@{@"type" : @"open", @"url" : self.pendingOpen}];
     self.pendingOpen = nil;
@@ -365,6 +496,17 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
 
 - (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)message {
   if (![message.name isEqualToString:kHandler] || !message.frameInfo.isMainFrame) return;
+  // Moving the window is harmless, and the status page (no origin) needs it too; the
+  // main frame only ever shows the hub, that page or about:blank.
+  NSString *wtype = [message.body isKindOfClass:[NSString class]] ? [self windowMessageType:message.body] : nil;
+  if ([wtype isEqualToString:@"windowDrag"]) {
+    [self dragWindow];
+    return;
+  }
+  if ([wtype isEqualToString:@"windowDoubleClick"]) {
+    [self titleBarDoubleClick];
+    return;
+  }
   WKSecurityOrigin *so = message.frameInfo.securityOrigin;
   NSURL *o = self.origin ? [NSURL URLWithString:self.origin] : nil;
   NSString *soPort = so.port ? [NSString stringWithFormat:@"%ld", (long)so.port] : PortOf(so.protocol, nil);
@@ -389,11 +531,25 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
                         if (error) NSLog(@"syre-launcher: notifications: %@", error);
                         [self answerPermission:ident];
                       }];
+  } else if ([type isEqualToString:@"titleBarHeight"]) {
+    double h = [m[@"height"] isKindOfClass:[NSNumber class]] ? [m[@"height"] doubleValue] : 0;
+    if (h >= 20 && h <= 120 && h != self.barHeight) {
+      self.barHeight = h;
+      [self layoutLights];
+    }
   } else if ([type isEqualToString:@"openExternal"]) {
     NSString *s = [m[@"url"] isKindOfClass:[NSString class]] ? m[@"url"] : @"";
     NSURL *u = s.length <= kMaxURL ? [NSURL URLWithString:s] : nil;
     if (u && [self decide:u] == SyreExternal && ![self isHubURL:u]) [[NSWorkspace sharedWorkspace] openURL:u];
   }
+}
+
+- (NSString *)windowMessageType:(NSString *)body {
+  if (body.length > 64) return nil;
+  NSData *d = [body dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *m = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+  if (![m isKindOfClass:[NSDictionary class]] || ![m[@"type"] isKindOfClass:[NSString class]]) return nil;
+  return m[@"type"];
 }
 
 - (void)notify:(NSDictionary *)m {
@@ -478,14 +634,23 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
 
 - (void)zoomIn:(id)sender {
   if (@available(macOS 11.0, *)) self.web.pageZoom = MIN(self.web.pageZoom + 0.1, 3.0);
+  [self zoomChanged];
 }
 
 - (void)zoomOut:(id)sender {
   if (@available(macOS 11.0, *)) self.web.pageZoom = MAX(self.web.pageZoom - 0.1, 0.5);
+  [self zoomChanged];
 }
 
 - (void)actualSize:(id)sender {
   if (@available(macOS 11.0, *)) self.web.pageZoom = 1.0;
+  [self zoomChanged];
+}
+
+// The top bar's height in points and the inset in CSS pixels both follow the zoom.
+- (void)zoomChanged {
+  [self layoutLights];
+  [self sendWindowState];
 }
 
 static NSMenuItem *Item(NSString *title, SEL action, NSString *key, NSEventModifierFlags mods, id target) {

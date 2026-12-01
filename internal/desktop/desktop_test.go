@@ -83,6 +83,16 @@ func TestParseMessage(t *testing.T) {
 	if m, err := ParseMessage(`{"type":"openExternal","url":"https://github.com/"}`); err != nil || m.URL != "https://github.com/" {
 		t.Fatalf("openExternal: %+v %v", m, err)
 	}
+	for _, bad := range []string{`{"type":"titleBarHeight"}`, `{"type":"titleBarHeight","height":500}`} {
+		if _, err := ParseMessage(bad); err == nil {
+			t.Errorf("ParseMessage(%s) accepted", bad)
+		}
+	}
+	for _, ok := range []string{`{"type":"windowDrag"}`, `{"type":"windowDoubleClick"}`, `{"type":"titleBarHeight","height":39}`} {
+		if _, err := ParseMessage(ok); err != nil {
+			t.Errorf("ParseMessage(%s): %v", ok, err)
+		}
+	}
 	if m, err := ParseMessage(`{"type":"requestPermission","id":7}`); err != nil || m.ID != 7 {
 		t.Fatalf("requestPermission: %+v %v", m, err)
 	}

@@ -85,6 +85,9 @@ messages from the hub's origin only:
 | `permission` | id | answers `permission` with the current state |
 | `requestPermission` | id | asks the OS (macOS) or answers granted (Windows, Linux), then answers `permission` |
 | `openExternal` | url (http, https, mailto) | opens it with the OS's default handler |
+| `windowDrag` | | moves the window with the mouse (title bar, below) |
+| `windowDoubleClick` | | zooms or minimizes the window, as the OS is set (title bar, below) |
+| `titleBarHeight` | height (CSS px, 20–120) | centers the window's buttons in the page's title bar |
 
 **Host to page.** The host evaluates `desktop.EventScript(detail)`, which dispatches a
 `syrehost` CustomEvent on `window`:
@@ -93,6 +96,36 @@ messages from the hub's origin only:
 |---|---|---|
 | `permission` | id, state (`granted`, `denied`, `default`) | the answer to permission or requestPermission |
 | `open` | url (a path in the app) | a notification was clicked. The host brings the window forward first |
+| `window` | insetLeft (CSS px), fullScreen | the title bar's buttons moved: page load, zoom, full screen |
+
+## The title bar (SYR-M0SX9)
+
+On macOS the page draws the window's title bar, as VS Code does. Windows (SYR-E6VEG)
+and Linux (SYR-4DJHK) keep the OS's bar for now.
+
+- `__syreHost.titleBar = {style: "overlay", insetLeft}` says so. Without it the page
+  lays out as in a browser.
+- The window has a full-size content view and a transparent, hidden title. Its title
+  stays set for the Window menu and Mission Control.
+- The page's top bar (the mode shell's header) carries `data-sy-titlebar`. It is
+  3rem, so its height follows the font size, and the page reports it with
+  `titleBarHeight` whenever it changes (39 CSS px until then). The host centers the
+  traffic lights in it: height × page zoom points, re-laid after every resize and
+  full-screen change, as Electron does.
+- The page leaves `insetLeft` CSS px at the bar's left for the buttons. A `window`
+  event updates it when the page zoom changes, and sets it to 0 in full screen,
+  where macOS shows its own bar.
+- WKWebView has no `app-region: drag`. Instead, a left press on the bar that misses
+  its controls (links, buttons, inputs, `[data-sy-no-drag]`) posts `windowDrag`. The
+  button is still down when it arrives, and the host calls
+  `performWindowDragWithEvent:` with the current event (Tauri does the same). A
+  double click posts `windowDoubleClick`, and the host follows
+  `AppleActionOnDoubleClick`.
+- A page with no `data-sy-titlebar` bar (sign-in, approval) drags from its top 28 px.
+  The host's own status page has a 39 px drag strip.
+- The two window messages are accepted from the main frame whatever its origin (the
+  status page has none). The main frame only ever shows the hub, that page or
+  `about:blank`, and moving the window is harmless.
 
 ## Platform notes
 

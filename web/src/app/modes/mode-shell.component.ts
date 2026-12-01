@@ -1,10 +1,11 @@
 import { PeopleStore } from '../core/state/people.store';
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, inject, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from '../core/services/auth.service';
+import { HostService } from '../core/services/host.service';
 import { SyreSocketService } from '../core/services/syre-socket.service';
 import { ControlStore } from '../core/state/control.store';
 import { FleetStore } from '../core/state/fleet.store';
@@ -40,7 +41,7 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
   imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, TooltipDirective, PauseEverythingComponent, PausedBannerComponent],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
-    <header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" data-testid="mode-header">
+    <header #header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" data-testid="mode-header" [attr.data-sy-titlebar]="host.titleBar() ? '' : null" [style.padding-left.px]="titleBarInset()">
       <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1 fs-14 font-semibold tracking-tight text-[var(--sy-text)] no-underline" aria-label="Syre home">
         <span class="h-2 w-2 rounded-full" [class.bg-[var(--sy-green)]]="healthy()" [class.bg-[var(--sy-text-muted)]]="!healthy()" aria-hidden="true"></span>
         syre
@@ -173,6 +174,13 @@ export class ModeShellComponent {
   private readonly people = inject(PeopleStore);
   private readonly socket = inject(SyreSocketService);
   private readonly router = inject(Router);
+  readonly host = inject(HostService);
+  private readonly header = viewChild<ElementRef<HTMLElement>>('header');
+  /** Room for the window's buttons when the desktop app's title bar is this header. */
+  readonly titleBarInset = computed(() => {
+    const t = this.host.titleBar();
+    return t && !t.fullScreen && t.insetLeft > 0 ? t.insetLeft : null;
+  });
   readonly modes = MODES;
 
   private readonly url = toSignal(
@@ -209,6 +217,12 @@ export class ModeShellComponent {
       void this.router.navigate(['/', mode]);
     };
     doc.addEventListener('keydown', onKey);
-    inject(DestroyRef).onDestroy(() => doc.removeEventListener('keydown', onKey));
+    const destroy = inject(DestroyRef);
+    destroy.onDestroy(() => doc.removeEventListener('keydown', onKey));
+    // The desktop app centers the window's buttons in this header.
+    afterNextRender(() => {
+      const el = this.header()?.nativeElement;
+      if (el && this.host.titleBar()) destroy.onDestroy(this.host.observeTitleBar(el));
+    });
   }
 }

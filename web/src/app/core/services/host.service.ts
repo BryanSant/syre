@@ -1,4 +1,4 @@
-import { Injectable, InjectionToken, inject } from '@angular/core';
+import { Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
 /**
@@ -13,7 +13,26 @@ export interface SyreHostInfo {
   platform: 'macos' | 'windows' | 'linux';
   bridge: 'webkit' | 'webview2';
   version: string;
+  /** The page draws the window's title bar (macOS so far, SYR-M0SX9). */
+  titleBar?: { style: 'overlay'; insetLeft: number };
 }
+
+/**
+ * The window's title bar, when the page draws it: the element marked
+ * data-sy-titlebar is the bar, and insetLeft CSS pixels at its left are the
+ * window's own buttons (0 in full screen, where the OS shows its own bar).
+ */
+export interface TitleBarState {
+  insetLeft: number;
+  fullScreen: boolean;
+}
+
+/** Pressing these inside the title bar uses them; anything else moves the window. */
+const TITLEBAR_INTERACTIVE =
+  'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], [contenteditable], [data-sy-no-drag]';
+
+/** Without a data-sy-titlebar bar (sign-in pages), the top this many pixels drag. */
+const BARE_TITLEBAR_PX = 28;
 
 /** A notification the app shows natively. url is a path in the app. */
 export interface HostNotification {
@@ -31,6 +50,7 @@ interface HostWindow {
   open?: (url?: string | URL, target?: string, features?: string) => unknown;
   webkit?: { messageHandlers?: { syre?: { postMessage(msg: string): void } } };
   chrome?: { webview?: { postMessage(msg: string): void } };
+  document?: { querySelector(selector: string): unknown };
   addEventListener(type: string, listener: (ev: Event) => void): void;
 }
 
@@ -67,6 +87,13 @@ export class HostService {
   /** This page is the desktop app's window. */
   readonly isDesktopApp = this.info !== null;
 
+  /** The title bar the page draws; null when the window has the OS's own. */
+  readonly titleBar = signal<TitleBarState | null>(
+    this.info?.titleBar?.style === 'overlay'
+      ? { insetLeft: Math.max(0, Number(this.info.titleBar.insetLeft) || 0), fullScreen: false }
+      : null,
+  );
+
   private nextId = 1;
   private readonly pending = new Map<number, (state: HostPermission) => void>();
 
@@ -74,6 +101,43 @@ export class HostService {
     if (!this.isDesktopApp || !this.win) return;
     this.win.addEventListener('syrehost', (ev) => this.onEvent((ev as CustomEvent).detail));
     this.win.open = (url?: string | URL) => this.open(url);
+    if (this.titleBar()) this.win.addEventListener('mousedown', (ev) => this.onTitleBarPress(ev as MouseEvent));
+  }
+
+  /**
+   * Tells the app the title bar's height whenever it changes (it follows the font
+   * size), so the window's buttons stay centered in it. Returns the stop function.
+   */
+  observeTitleBar(el: HTMLElement): () => void {
+    if (!this.titleBar() || typeof ResizeObserver === 'undefined') return () => undefined;
+    let sent = 0;
+    const send = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0 && h !== sent) {
+        sent = h;
+        this.post({ type: 'titleBarHeight', height: h });
+      }
+    };
+    const ro = new ResizeObserver(send);
+    ro.observe(el);
+    send();
+    return () => ro.disconnect();
+  }
+
+  /**
+   * A press in the title bar's empty space moves the window; a double click zooms or
+   * minimizes it (the app follows the OS setting). The app reads the press from the
+   * OS, so this only says where it landed.
+   */
+  private onTitleBarPress(ev: MouseEvent): void {
+    if (ev.button !== 0 || ev.defaultPrevented) return;
+    const t = ev.target as Element | null;
+    if (!t?.closest) return;
+    const bar = t.closest('[data-sy-titlebar]');
+    if (!bar && (ev.clientY >= BARE_TITLEBAR_PX || this.win?.document?.querySelector('[data-sy-titlebar]'))) return;
+    if (t.closest(TITLEBAR_INTERACTIVE)) return;
+    ev.preventDefault(); // no text selection
+    this.post({ type: ev.detail === 2 ? 'windowDoubleClick' : 'windowDrag' });
   }
 
   /**
@@ -199,6 +263,13 @@ export class HostService {
       case 'open':
         if (isAppPath(d.url)) void this.router.navigateByUrl(d.url);
         return;
+      case 'window': {
+        if (!this.titleBar()) return;
+        const w = detail as { insetLeft?: unknown; fullScreen?: unknown };
+        const inset = typeof w.insetLeft === 'number' && w.insetLeft >= 0 ? Math.min(w.insetLeft, 400) : 0;
+        this.titleBar.set({ insetLeft: inset, fullScreen: w.fullScreen === true });
+        return;
+      }
     }
   }
 }

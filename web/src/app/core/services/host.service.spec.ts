@@ -126,6 +126,107 @@ describe('HostService (SYR-MAZXQ)', () => {
   });
 });
 
+describe('the title bar the page draws (SYR-JZ082)', () => {
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    document.body.innerHTML = '';
+  });
+
+  function overlayWindow() {
+    const win = new FakeHostWindow('webkit') as FakeHostWindow & { document?: Document };
+    win.__syreHost = Object.freeze({
+      platform: 'macos',
+      bridge: 'webkit',
+      version: '1.0.0',
+      titleBar: { style: 'overlay', insetLeft: 84 },
+    });
+    win.document = document;
+    return win;
+  }
+
+  function press(win: EventTarget, target: Element, init: MouseEventInit = {}) {
+    const ev = new MouseEvent('mousedown', { button: 0, detail: 1, cancelable: true, ...init });
+    Object.defineProperty(ev, 'target', { value: target });
+    win.dispatchEvent(ev);
+    return ev;
+  }
+
+  it('has none in a browser or without titleBar', () => {
+    setup(new FakeHostWindow('webkit'));
+    expect(TestBed.inject(HostService).titleBar()).toBeNull();
+  });
+
+  it('starts from the injected inset and follows window events', () => {
+    const win = overlayWindow();
+    setup(win);
+    const host = TestBed.inject(HostService);
+    expect(host.titleBar()).toEqual({ insetLeft: 84, fullScreen: false });
+    win.emit({ type: 'window', insetLeft: 70, fullScreen: false });
+    expect(host.titleBar()).toEqual({ insetLeft: 70, fullScreen: false });
+    win.emit({ type: 'window', insetLeft: 0, fullScreen: true });
+    expect(host.titleBar()).toEqual({ insetLeft: 0, fullScreen: true });
+    win.emit({ type: 'window', insetLeft: 'x' });
+    expect(host.titleBar()).toEqual({ insetLeft: 0, fullScreen: false });
+  });
+
+  it("drags from the bar's empty space, never from its controls", () => {
+    const win = overlayWindow();
+    setup(win);
+    TestBed.inject(HostService);
+    document.body.innerHTML =
+      '<header data-sy-titlebar><span id="text">3 working</span><button id="btn"><svg id="icon"></svg></button></header><main id="main"></main>';
+    const $ = (id: string) => document.getElementById(id)!;
+
+    expect(press(win, $('text')).defaultPrevented).toBe(true);
+    press(win, $('text'), { detail: 2 });
+    press(win, $('icon'));
+    press(win, $('main'), { clientY: 4 }); // the page has a bar, so the top is just content
+    press(win, $('text'), { button: 2 });
+    expect(win.posted).toEqual([{ type: 'windowDrag' }, { type: 'windowDoubleClick' }]);
+  });
+
+  it("reports the bar's height once per change", () => {
+    const ros: ResizeObserverCallback[] = [];
+    const orig = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        ros.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const win = overlayWindow();
+      setup(win);
+      const host = TestBed.inject(HostService);
+      let h = 39;
+      const el = { getBoundingClientRect: () => ({ height: h }) } as unknown as HTMLElement;
+      host.observeTitleBar(el);
+      ros[0]([], {} as ResizeObserver);
+      h = 44.4;
+      ros[0]([], {} as ResizeObserver);
+      expect(win.posted).toEqual([
+        { type: 'titleBarHeight', height: 39 },
+        { type: 'titleBarHeight', height: 44 },
+      ]);
+    } finally {
+      globalThis.ResizeObserver = orig;
+    }
+  });
+
+  it('drags from the top of a page without a bar', () => {
+    const win = overlayWindow();
+    setup(win);
+    TestBed.inject(HostService);
+    document.body.innerHTML = '<main id="main"><a id="link" href="/">x</a></main>';
+    press(win, document.getElementById('main')!, { clientY: 10 });
+    press(win, document.getElementById('main')!, { clientY: 40 });
+    press(win, document.getElementById('link')!, { clientY: 10 });
+    expect(win.posted).toEqual([{ type: 'windowDrag' }]);
+  });
+});
+
 describe('window.open in the desktop app', () => {
   afterEach(() => TestBed.resetTestingModule());
 
