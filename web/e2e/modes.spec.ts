@@ -748,8 +748,9 @@ test.describe('Mode UI (desktop)', () => {
     expect(fs).toBe('13.5px');
     const send = (await chat.getByTestId('send-button').boundingBox())!;
     expect(send.width).toBe(32);
-    const settings = (await page.getByRole('button', { name: 'Settings' }).boundingBox())!;
-    expect(settings.height).toBe(30);
+    // An icon button (Settings is a 48px Activity Bar item, so use New session).
+    const iconBtn = (await page.getByTestId('command-new').boundingBox())!;
+    expect(iconBtn.height).toBe(30);
   });
 });
 
