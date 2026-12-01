@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=-/etc/syre/syred.env
-ExecStart=/usr/local/bin/syred run --config /etc/syre/syred.yaml
+ExecStart=/usr/local/bin/syred run --config /etc/syre/syred.toml
 Restart=always
 RestartSec=3
 KillMode=mixed

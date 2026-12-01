@@ -75,7 +75,7 @@ func TestBootstrapUsesSyredInstall(t *testing.T) {
 		t.Fatalf("want syred id, install-hooks, then install; got %q", cmds)
 	}
 	for _, c := range cmds {
-		if strings.Contains(c, "systemctl") || strings.Contains(c, "nohup") || strings.Contains(c, "worker.yaml") {
+		if strings.Contains(c, "systemctl") || strings.Contains(c, "nohup") || strings.Contains(c, "worker.toml") {
 			t.Fatalf("bootstrap must leave the service to syred install, ran %q", c)
 		}
 	}
@@ -169,14 +169,14 @@ func TestBootstrapFallsBackToNohupWithoutUserSystemd(t *testing.T) {
 	if indexOf(cmds, " uninstall") >= 0 {
 		t.Fatalf("the nohup fallback must not run uninstall: %q", cmds)
 	}
-	cfg := indexOf(cmds, "syred-nohup-box.yaml.tmp")
+	cfg := indexOf(cmds, "syred-nohup-box.toml.tmp")
 	start := indexOf(cmds, "nohup /home/me/.local/bin/syred run -c")
 	if cfg < 0 || start < 0 || !(cfg < start) || !strings.Contains(cmds[start], "syred-nohup-box.pid") {
 		t.Fatalf("nohup fallback sequence wrong: %q", cmds)
 	}
 	for i, c := range f.calls {
 		// The nohup daemon serves the hub on its local socket too: no controller URL.
-		if strings.Contains(c[len(c)-1], "syred-nohup-box.yaml.tmp") && strings.Contains(string(f.stdins[i]), "controller") {
+		if strings.Contains(c[len(c)-1], "syred-nohup-box.toml.tmp") && strings.Contains(string(f.stdins[i]), "controller") {
 			t.Fatalf("nohup config must not carry a controller URL, got %q", f.stdins[i])
 		}
 	}

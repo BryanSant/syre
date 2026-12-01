@@ -9,7 +9,7 @@
     <string>/usr/local/bin/syred</string>
     <string>run</string>
     <string>--config</string>
-    <string>/etc/syre/syred.yaml</string>
+    <string>/etc/syre/syred.toml</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>

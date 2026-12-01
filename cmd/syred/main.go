@@ -122,7 +122,7 @@ type runOptions struct {
 }
 
 func (o *runOptions) bind(fs *pflag.FlagSet) {
-	fs.StringVarP(&o.configPath, "config", "c", "", "Path to worker YAML config file")
+	fs.StringVarP(&o.configPath, "config", "c", "", "Path to worker TOML config file")
 	fs.StringVar(&o.controllerURL, "controller", "", "Hub WebSocket URL to connect out to (joined machines); empty: serve the hub on the local socket")
 	fs.StringVar(&o.workerID, "id", "", "Stable worker id, a UUID (defaults to the persisted identity in ~/.syre/worker-id-<name>-<isolation>)")
 	fs.StringVar(&o.name, "name", "", "Worker display name (defaults to hostname)")
@@ -527,7 +527,7 @@ func newDoctorCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to worker YAML config file")
+	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to worker TOML config file")
 	cmd.Flags().StringVar(&controllerURL, "controller", "", "Hub WebSocket URL to check (default: the config's; empty: local socket)")
 	cmd.Flags().BoolVar(&sandbox, "sandbox", false, "Check with sandboxed permission posture")
 	cmd.Flags().BoolVar(&enableMockDriver, "enable-mock-driver", false, "Include mock driver in output")
@@ -667,7 +667,7 @@ Token:     --token, else $SYRE_TOKEN. With neither set, requests are sent
 			return controller.RunMCPStdio(ctx, client, version)
 		},
 	}
-	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to worker YAML config file")
+	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to worker TOML config file")
 	cmd.Flags().StringVar(&controllerURL, "controller", "", "Syre hub URL (default $SYRE_URL, else the worker config controller_url)")
 	cmd.Flags().StringVar(&token, "token", "", "Syre hub device credential for /api calls (default $SYRE_TOKEN; machine credentials are not accepted there)")
 	return cmd

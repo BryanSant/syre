@@ -91,10 +91,10 @@ func TestBuildInstallConfigRejectsBadTag(t *testing.T) {
 }
 
 func TestValidateInstalledConfig(t *testing.T) {
-	if cfg, err := installedRunConfig([]byte("controller_url: ws://h/ws/worker\n")); err != nil || cfg.MaxConcurrent != 2 || cfg.Name == "" {
+	if cfg, err := installedRunConfig([]byte("controller_url = \"ws://h/ws/worker\"\n")); err != nil || cfg.MaxConcurrent != 2 || cfg.Name == "" {
 		t.Errorf("valid config rejected or defaults missing: %+v %v", cfg, err)
 	}
-	if _, err := installedRunConfig([]byte("isolation: bogus\n")); err == nil {
+	if _, err := installedRunConfig([]byte("isolation = \"bogus\"\n")); err == nil {
 		t.Error("invalid isolation accepted")
 	}
 }

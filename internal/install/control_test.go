@@ -31,7 +31,7 @@ func TestServiceSuffixNamesServices(t *testing.T) {
 	}
 	// The config file keeps its name: only service names change.
 	in := &Installer{Env: Env{ConfigDir: "/h"}}
-	if got := in.ConfigPath(""); got != filepath.Join("/h", "syred.yaml") {
+	if got := in.ConfigPath(""); got != filepath.Join("/h", "syred.toml") {
 		t.Fatalf("config %q", got)
 	}
 	// Definitions pass the suffix on, so a hub run by its service names syred the same.

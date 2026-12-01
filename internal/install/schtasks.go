@@ -335,7 +335,7 @@ func (s schtasksBackend) status(ctx context.Context, in *Installer, instance str
 		Mechanism:      "Task Scheduler task",
 		Name:           name,
 		DefinitionPath: name,
-		ConfigPath:     in.ConfigPath(instance),
+		ConfigPath:     in.InstalledConfigPath(instance),
 		LogPath:        in.LogPath(instance),
 	}
 	out, err := in.Runner.Run(ctx, "", "schtasks", "/Query", "/TN", name, "/FO", "CSV", "/NH")

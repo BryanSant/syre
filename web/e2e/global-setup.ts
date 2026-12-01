@@ -207,7 +207,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       stdio: ['ignore', 'pipe', 'pipe'],
       // GET /api/setup runs `syred id`, and adding this machine would run `syred
       // install`: keep the identity out of ~/.syre and never register a real service.
-      // Its own Syre home: a hub records where it listens (local-hub.yaml), and the
+      // Its own Syre home: a hub records where it listens (local-hub.json), and the
       // developer's own CLI and `syre open` must not end up pointing at this test hub.
       env: subscriptionOnlyEnv({
         SYRE_HOME: path.join(tmpDir, 'hub-home'),

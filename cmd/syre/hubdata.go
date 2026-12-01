@@ -19,12 +19,12 @@ import (
 // lives in the Syre home (SYR-EBTWV): ~/.syre, or --home / $SYRE_HOME (or
 // $SYRE_CONFIG_DIR), flat:
 //
-//	<home>/syre.db, syre-tokens.yaml, syre-secret.key   the hub's data
-//	<home>/hub.yaml                                      read by `syre serve` without --config
+//	<home>/syre.db, syre-tokens.json, syre-secret.key   the hub's data
+//	<home>/hub.toml                                      read by `syre serve` without --config
 //
 // No default is ever relative, and a relative path given explicitly (a flag, an env
-// var) is made absolute once at startup and logged; one in hub.yaml is relative to
-// hub.yaml.
+// var) is made absolute once at startup and logged; one in hub.toml is relative to
+// hub.toml.
 
 const defaultDBName = "syre.db"
 
@@ -51,7 +51,7 @@ func defaultSessionsDir() string {
 	return filepath.Join(dir, "sessions")
 }
 
-// defaultHubConfig is <home>/hub.yaml when it exists ("" otherwise).
+// defaultHubConfig is <home>/hub.toml when it exists ("" otherwise).
 func defaultHubConfig() string {
 	dir, err := configDir()
 	if err != nil {
@@ -65,7 +65,7 @@ func defaultHubConfig() string {
 }
 
 // loadServeConfig loads the hub config with the per-user default database. Without
-// configPath it reads <home>/hub.yaml when there is one. With no default (no home
+// configPath it reads <home>/hub.toml when there is one. With no default (no home
 // directory) DBPath stays "" unless the config, env or a flag sets it.
 func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 	if configPath == "" {

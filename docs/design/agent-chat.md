@@ -168,17 +168,18 @@ failure: classification looks at the stream, not just the exit code.
 ## Accounts (multiple subscriptions)
 
 `AgentAccount` = one agent CLI + an environment profile. syred discovers each installed
-CLI's default account and loads extras from its YAML config:
+CLI's default account and loads extras from its TOML config:
 
-```yaml
-accounts:
-  - id: claude2
-    agent: claude
-    label: Claude 2
-    env:
-      CLAUDE_CONFIG_DIR: ~/.claude2
-      CLAUDE_SECURESTORAGE_CONFIG_DIR: ~/.claude2
-    token_file: ~/.claude2-oauth-token     # → CLAUDE_CODE_OAUTH_TOKEN (0600 enforced)
+```toml
+[[accounts]]
+id = "claude2"
+agent = "claude"
+label = "Claude 2"
+token_file = "~/.claude2-oauth-token" # CLAUDE_CODE_OAUTH_TOKEN (0600 enforced)
+
+[accounts.env]
+CLAUDE_CONFIG_DIR = "~/.claude2"
+CLAUDE_SECURESTORAGE_CONFIG_DIR = "~/.claude2"
 ```
 
 An importer recognizes wrapper scripts like `claude2` (exec of claude with

@@ -143,7 +143,7 @@ func (l launchdBackend) status(ctx context.Context, in *Installer, instance stri
 		Mechanism:      "launchd LaunchAgent (" + in.domain() + ")",
 		Name:           label,
 		DefinitionPath: l.plistPath(in, instance),
-		ConfigPath:     in.ConfigPath(instance),
+		ConfigPath:     in.InstalledConfigPath(instance),
 		LogPath:        in.LogPath(instance),
 	}
 	st.Installed = fileExists(st.DefinitionPath)

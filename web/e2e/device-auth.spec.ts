@@ -64,8 +64,8 @@ async function stopHub(hub: Hub): Promise<void> {
 }
 
 function recoveryKey(hub: Hub): string {
-  const raw = fs.readFileSync(path.join(hub.tmpDir, 'syre-tokens.yaml'), 'utf8');
-  return /recovery_key:\s*(\S+)/.exec(raw)?.[1] ?? '';
+  const raw = fs.readFileSync(path.join(hub.tmpDir, 'syre-tokens.json'), 'utf8');
+  return JSON.parse(raw).recovery_key;
 }
 
 /** Opens a pairing link, names the device and signs in. */

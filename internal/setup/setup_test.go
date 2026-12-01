@@ -296,7 +296,7 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 				"create   hub       dir      "+l.HubDir,
 				"use      hub       port     8420 (http://127.0.0.1:8420)",
 				"create   hub       file     "+l.HubConfigPath(),
-				`listen_addr: "127.0.0.1:8420"`,
+				`listen_addr = "127.0.0.1:8420"`,
 				"create   hub       service  ",
 				"create   machine   service  ",
 				"then run `syre open`")
@@ -566,7 +566,7 @@ func TestUninstallKeepsDataUnlessPurge(t *testing.T) {
 			}
 			left := f.files(t)
 			want := []string{
-				"home/.syre/hub.yaml",
+				"home/.syre/hub.toml",
 				"home/.syre/syre.db",
 			}
 			if strings.Join(left, "\n") != strings.Join(want, "\n") {

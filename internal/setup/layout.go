@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/pkgmgr"
 )
 
@@ -21,15 +22,15 @@ type Layout struct {
 	// BinDir is the stable per-user location of syre and syred: ~/.local/bin,
 	// ~/Applications/Syre.app/Contents/MacOS, %LOCALAPPDATA%\Programs\Syre.
 	BinDir string
-	// ConfigDir is the Syre home (~/.syre, or --home / $SYRE_HOME): local-hub.yaml,
+	// ConfigDir is the Syre home (~/.syre, or --home / $SYRE_HOME): local-hub.json,
 	// credentials and `syre open`'s logs.
 	ConfigDir string
-	// HubDir holds the hub's database, tokens, secret key and hub.yaml (owner-only),
+	// HubDir holds the hub's database, tokens, secret key and hub.toml (owner-only),
 	// the same directory `syre open` starts a hub in: the Syre home too.
 	HubDir string
 	// SyredHome is the non-default Syre home setup installs this machine's syred with
 	// ("" for ~/.syre). Setup gives both services the same home (SYR-9CXHJ) and records
-	// this one in hub.yaml as syred_home, since a hub never passes its own home to the
+	// this one in hub.toml as syred_home, since a hub never passes its own home to the
 	// syred it manages.
 	SyredHome string
 	// LogDir holds the hub's log where there is no journal (macOS, Windows):
@@ -66,7 +67,12 @@ func (l Layout) Exe(name string) string {
 }
 
 // HubConfigPath is the hub config setup writes.
-func (l Layout) HubConfigPath() string { return filepath.Join(l.HubDir, "hub.yaml") }
+func (l Layout) HubConfigPath() string { return filepath.Join(l.HubDir, "hub.toml") }
+
+// ExistingHubConfigPath also finds a hub configured by an older release.
+func (l Layout) ExistingHubConfigPath() string {
+	return config.LegacyPath(l.HubConfigPath(), filepath.Join(l.HubDir, "hub.yaml"))
+}
 
 // HubLogPath is the hub service's log file (unused on Linux: the journal).
 func (l Layout) HubLogPath() string { return filepath.Join(l.LogDir, "hub.log") }

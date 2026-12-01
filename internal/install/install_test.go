@@ -239,25 +239,32 @@ func TestMarshalWorkerConfigIsSparse(t *testing.T) {
 		Sandbox:       true,
 		Tags:          map[string]string{"gpu": "yes"},
 		AllowedRoots:  []string{"/src"},
+		Accounts: []config.AgentAccountConfig{
+			{ID: "first", Agent: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/first"}},
+			{ID: "second", Agent: "claude"},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(data)
-	for _, want := range []string{"controller_url: wss://hub/ws/worker", "sandbox: true", "gpu: \"yes\"", "- /src"} {
+	for _, want := range []string{"controller_url = ", "sandbox = true", "gpu = ", "allowed_roots = ", "[[accounts]]", "[accounts.env]"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("config missing %q:\n%s", want, s)
 		}
 	}
 	// Unset fields must be absent so run's defaults (hostname as name, 2 slots) apply.
-	for _, absent := range []string{"smc_never_persisted", "credential", "name:", "max_concurrent:", "isolation:", "worker_id:", "enable_mock_driver:"} {
+	for _, absent := range []string{"smc_never_persisted", "credential", "name =", "max_concurrent =", "isolation =", "worker_id =", "enable_mock_driver =", "[spool]", "[scrollback]"} {
 		if strings.Contains(s, absent) {
 			t.Errorf("config should omit %q:\n%s", absent, s)
 		}
 	}
 	back, err := ParseWorkerConfig(data)
 	if err != nil || back.Tags["gpu"] != "yes" {
-		t.Errorf("round trip = %+v, %v", back, err)
+		t.Fatalf("round trip = %+v, %v", back, err)
+	}
+	if len(back.Accounts) != 2 || back.Accounts[0].Env["CLAUDE_CONFIG_DIR"] != "/first" || back.Accounts[1].ID != "second" {
+		t.Errorf("round trip accounts = %+v", back.Accounts)
 	}
 }
 

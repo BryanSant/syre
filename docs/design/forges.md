@@ -47,7 +47,7 @@ All adapters implement the shared `forge.Client` contract in `internal/forge/for
 (`git@host:owner/repo.git`) remotes (preserving nested GitLab group paths in `Repo.Owner`)
 and resolves the forge kind in order:
 
-1. **Per-host override** (`forges.hosts` in controller YAML config).
+1. **Per-host override** (`forges.hosts` in hub TOML config).
 2. **Well-known hosts**: `github.com` → GitHub, `gitlab.com` → GitLab, `codeberg.org` →
    Forgejo.
 3. **Version-endpoint probing** (with a short timeout, default 3s) for unknown hosts:

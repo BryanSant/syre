@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"io"
 	"log/slog"
 	"os"
@@ -10,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/config"
-	"gopkg.in/yaml.v3"
 )
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -44,10 +44,10 @@ func TestPrepareGeneratesAndPersistsTokensSilently(t *testing.T) {
 	}
 	var saved persistedTokens
 	raw, _ := os.ReadFile(path)
-	if err := yaml.Unmarshal(raw, &saved); err != nil {
+	if err := json.Unmarshal(raw, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if saved.RecoveryKey != cfg.RecoveryKey || !strings.Contains(string(raw), "recovery_key:") || strings.Contains(string(raw), "fleet") {
+	if saved.RecoveryKey != cfg.RecoveryKey || !strings.Contains(string(raw), `"recovery_key":`) || strings.Contains(string(raw), "fleet") {
 		t.Fatal("persisted tokens differ from the in-memory config")
 	}
 
@@ -132,5 +132,55 @@ func TestIsLoopbackListenAddr(t *testing.T) {
 		if got := isLoopbackListenAddr(addr); got != want {
 			t.Errorf("isLoopbackListenAddr(%q) = %v, want %v", addr, got, want)
 		}
+	}
+}
+
+func TestPrepareMigratesLegacyRecoveryKey(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.DefaultControllerConfig()
+	cfg.DBPath = filepath.Join(dir, "syre.db")
+	if err := os.WriteFile(filepath.Join(dir, "syre-tokens.yaml"), []byte("recovery_key: old-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureAuthTokens(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, tokensFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved persistedTokens
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RecoveryKey != "old-key" || saved.RecoveryKey != cfg.RecoveryKey {
+		t.Fatal("legacy recovery key was not preserved")
+	}
+}
+
+func TestLocalHubReadsLegacyAndWritesJSON(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SYRE_CONFIG_DIR", dir)
+	legacy := filepath.Join(dir, "local-hub.yaml")
+	if err := os.WriteFile(legacy, []byte("url: http://127.0.0.1:8421\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadLocalHub().URL; got != "http://127.0.0.1:8421" {
+		t.Fatalf("legacy hub URL = %q", got)
+	}
+	tokens := filepath.Join(dir, tokensFileName)
+	if err := recordLocalHub("127.0.0.1:8422", tokens); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "local-hub.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got localHub
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.URL != "http://127.0.0.1:8422" || got.TokensFile != tokens || loadLocalHub() != got {
+		t.Fatalf("recorded hub = %+v", got)
 	}
 }

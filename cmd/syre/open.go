@@ -33,7 +33,7 @@ import (
 const (
 	hubStartTimeout = 30 * time.Second
 	healthTimeout   = time.Second
-	// defaultOpenListen is where a hub listens without a listen_addr in hub.yaml
+	// defaultOpenListen is where a hub listens without a listen_addr in hub.toml
 	// (config.DefaultListenAddr): loopback, so nothing on the LAN sees a hub nobody
 	// configured.
 	defaultOpenListen = config.DefaultListenAddr
@@ -105,9 +105,9 @@ func newOpenCmd() *cobra.Command {
 			"Nothing to copy: the browser gets a single-use sign-in link that only works on\n" +
 			"this machine and expires in a minute. Run it again to bring Syre back up front.\n\n" +
 			"After `syre stop` stopped the hub's logon service, syre open starts that service\n" +
-			"again. Without a hub.yaml, a hub on port 8420 that does not accept this home's\n" +
+			"again. Without a hub.toml, a hub on port 8420 that does not accept this home's\n" +
 			"recovery key (another user's) is left alone: this home's hub gets the next free\n" +
-			"port, recorded in hub.yaml.\n\n" +
+			"port, recorded in hub.toml.\n\n" +
 			"A syre:// URL as the one argument (Linux desktops pass the link they open) is\n" +
 			"ignored: syre open does the same thing whatever the link says.",
 		Args: openArgs,
@@ -167,7 +167,7 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		fmt.Fprintf(logw, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
 	}
 
-	// The hub's config, <home>/hub.yaml, says where it listens (another user's hub may
+	// The hub's config, <home>/hub.toml, says where it listens (another user's hub may
 	// hold the default port: SYR-X3J64); without one it listens on the default.
 	hubConfig := setupHubConfig(dir)
 	if _, err := os.Stat(hubConfig); err != nil {
@@ -178,7 +178,7 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		// No hub config: the default port, or where this home's hub last ran, may be
 		// held by another user's hub, which this user cannot sign in to (SYR-264ZE). Use
 		// setup's rule: that hub is this user's only if it accepts their recovery key;
-		// otherwise this user's hub moves to a free port, kept in hub.yaml.
+		// otherwise this user's hub moves to a free port, kept in hub.toml.
 		moved, err := ensureOwnHubPort(ctx, dir, hubURL)
 		if err != nil {
 			return err
@@ -190,8 +190,8 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 	}
 	if !hubHealthy(ctx, hubURL) {
 		// The hub always starts in the Syre home, never the caller's cwd (SYR-M11SV: a
-		// launch from a test's temp dir, or a stale local-hub.yaml, put the user's hub
-		// and its database there). A plain `syre serve` reads <home>/hub.yaml, exactly
+		// launch from a test's temp dir, or a stale local-hub.json, put the user's hub
+		// and its database there). A plain `syre serve` reads <home>/hub.toml, exactly
 		// as the logon service does, and without one listens on loopback only.
 		data, err := hubDataDir()
 		if err != nil {
@@ -309,7 +309,7 @@ type movedHub struct{ URL, Why string }
 // ensureOwnHubPort applies setup's port rule (setup.ChooseHubPort) when the home has no
 // hub config: a port held by a hub that does not accept this user's recovery key, or by
 // another program, is not this user's hub, so it picks the first free port from the
-// default and writes it to <home>/hub.yaml as listen_addr, where `syre serve`, the CLI
+// default and writes it to <home>/hub.toml as listen_addr, where `syre serve`, the CLI
 // and later runs find it. A free port, or this user's own hub, changes nothing.
 func ensureOwnHubPort(ctx context.Context, dir, hubURL string) (movedHub, error) {
 	_, ps, err := net.SplitHostPort(strings.TrimPrefix(hubURL, "http://"))
@@ -322,20 +322,28 @@ func ensureOwnHubPort(ctx context.Context, dir, hubURL string) (movedHub, error)
 	if h == setup.PortFree || h == setup.PortOwnHub {
 		return movedHub{}, nil
 	}
-	path := setupHubConfig(dir)
-	p, err := setup.ChooseHubPort(ctx, ports.Holder, path, false)
+	source := setupHubConfig(dir)
+	path := filepath.Join(dir, hubConfigName)
+	p, err := setup.ChooseHubPort(ctx, ports.Holder, source, false)
 	if err != nil {
 		return movedHub{}, err
 	}
-	if p.Port == port {
+	if p.Pinned || p.Port == port {
 		return movedHub{}, nil
 	}
 	content := "# Syre hub config written by `syre open`; edit freely. `syre setup` keeps it.\n" +
 		"# The hub's address: port " + strconv.Itoa(port) + " was held by " + h.String() + " when `syre open` first\n" +
 		"# ran, so this home's hub got the next free port. The CLI and `syre open` read it here.\n" +
 		"# 127.0.0.1 is this machine only: use \":<port>\" for the LAN.\n" +
-		"listen_addr: \"" + p.ListenAddr + "\"\n"
-	if err := install.WriteSecretFile(path, []byte(content)); err != nil {
+		"listen_addr = \"" + p.ListenAddr + "\"\n"
+	if _, err := os.Stat(source); err == nil {
+		err = setup.PinHubPort(source, path, p.ListenAddr)
+		if err != nil {
+			return movedHub{}, err
+		}
+	} else if !os.IsNotExist(err) {
+		return movedHub{}, err
+	} else if err := install.WriteSecretFile(path, []byte(content)); err != nil {
 		return movedHub{}, err
 	}
 	why := fmt.Sprintf("%s is %s", hubURL, h)

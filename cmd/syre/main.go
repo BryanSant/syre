@@ -284,7 +284,7 @@ func newServeCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to controller YAML config (default hub.yaml in the Syre home, when it exists)")
+	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to controller TOML config (default hub.toml in the Syre home, when it exists)")
 	cmd.Flags().StringVar(&listenAddr, "listen", "", "HTTP/WS listen address (default "+config.DefaultListenAddr+", this machine only; e.g. :8420 for the LAN)")
 	dbHelp := "SQLite database path; the tokens file and secret key go next to it (default syre.db in the Syre home"
 	if def := defaultDBPath(); def != "" {
@@ -298,7 +298,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sessionsDir, "sessions-dir", "", sessHelp+")")
 	cmd.Flags().StringVar(&recoveryKey, "recovery-key", "", "Emergency recovery key (default: generated into the tokens file, never printed)")
 	_ = cmd.Flags().MarkHidden("recovery-key")
-	cmd.Flags().StringVar(&tokensFile, "tokens-file", "", "File that keeps the recovery key, mode 0600 (default syre-tokens.yaml next to --db)")
+	cmd.Flags().StringVar(&tokensFile, "tokens-file", "", "File that keeps the recovery key, mode 0600 (default syre-tokens.json next to --db)")
 	cmd.Flags().BoolVar(&noAuth, "no-auth", false, "Disable authentication (isolated local development only; binds to loopback by default)")
 	cmd.Flags().BoolVar(&trustTailscaleHeaders, "trust-tailscale-headers", false, "Trust Tailscale-User-Login headers from Tailscale Serve (honored only from loopback peers)")
 	cmd.Flags().BoolVar(&enableMCPHTTP, "enable-mcp-http", true, "Enable Streamable HTTP/SSE MCP endpoint at /mcp")

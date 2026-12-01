@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/install"
-	"gopkg.in/yaml.v3"
+	"github.com/pelletier/go-toml/v2"
 )
 
 // BootstrapOptions controls 1-click SSH syred installation/startup on a remote host.
@@ -98,21 +98,21 @@ func (s *session) scp(ctx context.Context, src, remotePath string) error {
 	return err
 }
 
-// nohupConfigFile is the YAML a POSIX host without a systemd user manager (a container,
+// nohupConfigFile is the TOML a POSIX host without a systemd user manager (a container,
 // WSL without systemd) runs syred from, under nohup.
 type nohupConfigFile struct {
-	Name             string `yaml:"name"`
-	HostGroup        string `yaml:"host_group"`
-	Sandbox          bool   `yaml:"sandbox"`
-	EnableMockDriver bool   `yaml:"enable_mock_driver"`
+	Name             string `toml:"name"`
+	HostGroup        string `toml:"host_group"`
+	Sandbox          bool   `toml:"sandbox"`
+	EnableMockDriver bool   `toml:"enable_mock_driver"`
 }
 
 // writeNohupConfigCmd reads the config from stdin and writes it, readable only by the
-// user, to ~/.syre/<base>.yaml. The nohup files are keyed by the worker name
+// user, to ~/.syre/<base>.toml. The nohup files are keyed by the worker name
 // (install.NohupBase): hosts sharing a home directory each have their own.
 func writeNohupConfigCmd(base string) string {
-	f := `"$HOME/.syre/` + base + `.yaml"`
-	tmp := `"$HOME/.syre/` + base + `.yaml.tmp"`
+	f := `"$HOME/.syre/` + base + `.toml"`
+	tmp := `"$HOME/.syre/` + base + `.toml.tmp"`
 	return `umask 077 && mkdir -p "$HOME/.syre" && chmod 700 "$HOME/.syre" && ` +
 		`cat > ` + tmp + ` && chmod 600 ` + tmp + ` && mv -f ` + tmp + ` ` + f
 }
@@ -120,8 +120,8 @@ func writeNohupConfigCmd(base string) string {
 // nohupStartCmd (re)starts the nohup daemon recorded in its pid file.
 func nohupStartCmd(exe, base string) string {
 	return `PIDF="$HOME/.syre/` + base + `.pid"
-CFG="$HOME/.syre/` + base + `.yaml"
-if [ -f "$PIDF" ]; then OLD=$(cat "$PIDF"); if ps -p "$OLD" -o args= 2>/dev/null | grep -q "syred.* run -c $CFG"; then kill "$OLD"; sleep 1; fi; fi
+CFG="$HOME/.syre/` + base + `.toml"
+if [ -f "$PIDF" ]; then OLD=$(cat "$PIDF"); if ps -p "$OLD" -o args= 2>/dev/null | grep -F "syred" | grep -F -e " run -c $CFG" -e " run -c ${CFG%.toml}.yaml" >/dev/null; then kill "$OLD"; sleep 1; fi; fi
 nohup ` + shQuote(exe) + ` run -c "$CFG" </dev/null >>"$HOME/.syre/` + base + `.log" 2>&1 &
 echo $! > "$PIDF"`
 }
@@ -343,7 +343,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		// failed before writing anything: on a home shared with the container's host,
 		// the config and unit names belong to the host's own syred.)
 		base := install.NohupBase(name)
-		cfg, merr := yaml.Marshal(nohupConfigFile{
+		cfg, merr := toml.Marshal(nohupConfigFile{
 			Name: name, HostGroup: name,
 			Sandbox: opts.Sandbox, EnableMockDriver: opts.EnableMock,
 		})
@@ -351,7 +351,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("render worker config: %v", merr))
 		}
 		if _, err := sess.ssh(ctx, writeNohupConfigCmd(base), cfg); err != nil {
-			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("write ~/.syre/%s.yaml failed: %v", base, err))
+			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("write ~/.syre/%s.toml failed: %v", base, err))
 		}
 		if _, err := sess.ssh(ctx, nohupStartCmd(exe, base), nil); err != nil {
 			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("start syred failed: %v", err))

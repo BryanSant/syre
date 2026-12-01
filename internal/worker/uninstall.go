@@ -21,7 +21,6 @@ import (
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker/chat"
-	"gopkg.in/yaml.v3"
 )
 
 // Removing a machine uninstalls syred from it (SYR-AV0YT, SYR-RVNBH). Both the hub
@@ -33,7 +32,7 @@ import (
 // Several hosts can share one home directory (a container, its siblings and its host),
 // so ~/.syre, the syred config directory, the managed binary and
 // ~/.claude/settings.json are shared. What belongs to an identity is found by worker id,
-// never by "the default instance": each installed config (syred*.yaml in the config
+// never by "the default instance": each installed config (syred*.toml in the config
 // directory, and the nohup configs in the state directory) names the worker it runs,
 // whose id is in worker-id-<name>-<isolation>. Shared files (hooks, hook-events.jsonl,
 // orphaned spools, managed binary, and empty syre directories) go only when no other
@@ -152,7 +151,13 @@ func (u *Uninstaller) installed() ([]installedIdentity, error) {
 		out = append(out, installedIdentity{workerID: id, name: cfg.Name, instance: c.Instance, config: c.Path, service: true})
 	}
 	if dir != "" {
-		matches, _ := filepath.Glob(filepath.Join(dir, "syred-nohup-*.yaml"))
+		matches, _ := filepath.Glob(filepath.Join(dir, "syred-nohup-*.toml"))
+		legacy, _ := filepath.Glob(filepath.Join(dir, "syred-nohup-*.yaml"))
+		for _, p := range legacy {
+			if _, err := os.Stat(strings.TrimSuffix(p, ".yaml") + ".toml"); os.IsNotExist(err) {
+				matches = append(matches, p)
+			}
+		}
 		for _, p := range matches {
 			cfg, _ := readWorkerConfig(p)
 			id, _ := lookupWorkerIDIn(dir, cfg)
@@ -171,7 +176,7 @@ func readWorkerConfig(path string) (config.WorkerConfig, error) {
 	if err != nil {
 		return cfg, err
 	}
-	err = yaml.Unmarshal(data, &cfg)
+	err = config.Decode(path, data, &cfg)
 	return cfg, err
 }
 
@@ -651,7 +656,7 @@ func (u *Uninstaller) identityState(workerID string) []string {
 // removeNohup stops a nohup daemon (unless it is this process) and removes its config,
 // pid, and log files.
 func (u *Uninstaller) removeNohup(it installedIdentity) ([]string, error) {
-	stem := strings.TrimSuffix(it.config, ".yaml")
+	stem := strings.TrimSuffix(it.config, filepath.Ext(it.config))
 	pidPath := stem + ".pid"
 	if !u.Self {
 		if raw, err := os.ReadFile(pidPath); err == nil {
@@ -661,7 +666,7 @@ func (u *Uninstaller) removeNohup(it installedIdentity) ([]string, error) {
 					procArgs = psArgs
 				}
 				// Only a syred run from this very config: the pid may have been reused.
-				if args, err := procArgs(pid); err == nil && strings.Contains(args, "syred") && strings.Contains(args, it.config) {
+				if args, err := procArgs(pid); err == nil && strings.Contains(args, "syred") && (strings.Contains(args, stem+".toml") || strings.Contains(args, stem+".yaml")) {
 					kill := u.Kill
 					if kill == nil {
 						kill = terminate
@@ -673,7 +678,7 @@ func (u *Uninstaller) removeNohup(it installedIdentity) ([]string, error) {
 			}
 		}
 	}
-	for _, p := range []string{it.config, pidPath} {
+	for _, p := range []string{stem + ".toml", stem + ".yaml", pidPath} {
 		if _, err := removeIfExists(p); err != nil {
 			return nil, err
 		}

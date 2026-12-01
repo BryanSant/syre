@@ -135,7 +135,7 @@ func (a *sharedAccount) identity(name string) string {
 func (a *sharedAccount) service(instance, name string) string {
 	a.t.Helper()
 	p := a.in.ConfigPath(instance)
-	if err := install.WriteSecretFile(p, []byte("name: "+name+"\n")); err != nil {
+	if err := install.WriteSecretFile(p, []byte("name = "+strconv.Quote(name)+"\n")); err != nil {
 		a.t.Fatal(err)
 	}
 	return p

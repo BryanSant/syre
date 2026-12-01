@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -92,7 +93,7 @@ type Options struct {
 	Purge bool
 	// LAN: the hub listens on all interfaces (":<port>") instead of loopback, so
 	// phones and other machines on the network reach it. Applies when setup writes a
-	// new hub.yaml; an existing listen_addr is kept.
+	// new hub.toml; an existing listen_addr is kept.
 	LAN bool
 	// RemovePWA: remove a browser's installed-app shim for this hub (SYR-MAZXQ); the
 	// Syre app replaces it.
@@ -244,7 +245,7 @@ func (s *Setup) enabled(part string) bool {
 // HubService is the hub's logon service.
 func (s *Setup) HubService() install.LogonService {
 	l := s.Layout
-	// serve reads <home>/hub.yaml and keeps its data next to it; a non-default home
+	// serve reads <home>/hub.toml and keeps its data next to it; a non-default home
 	// (--home / $SYRE_HOME) is passed on.
 	argv := []string{s.Bin.Syre, "serve"}
 	if !sameDir(l.ConfigDir, filepath.Join(l.Home, syrehome.DirName)) {
@@ -278,7 +279,7 @@ func (s *Setup) hubConfig(listenAddr string) []byte {
 		"# The hub keeps its database, tokens file and secret key next to this file.\n" +
 		"# The hub's address, chosen by `syre setup`; the CLI and `syre open` read it here.\n" +
 		"# 127.0.0.1 is this machine only: use \":<port>\" for the LAN.\n" +
-		"listen_addr: " + yamlQuote(listenAddr) + "\n" + s.syredHomeConfig())
+		"listen_addr = " + tomlQuote(listenAddr) + "\n" + s.syredHomeConfig())
 }
 
 // syredHomeConfig is the syred_home a new hub config gets: the non-default home setup
@@ -296,8 +297,9 @@ func (s *Setup) syredHomeMissing(path string) bool {
 	return s.Layout.SyredHome != "" && configSyredHome(path) == ""
 }
 
-func yamlQuote(v string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v) + `"`
+func tomlQuote(v string) string {
+	raw, _ := json.Marshal(v)
+	return string(raw)
 }
 
 // plan returns every step setup manages, in apply order.
@@ -357,13 +359,17 @@ func (s *Setup) hubConfigStep() *step {
 			if err != nil {
 				return Warn, err.Error()
 			}
-			if _, err := os.Stat(path); err != nil {
+			source := s.Layout.ExistingHubConfigPath()
+			if _, err := os.Stat(source); err != nil {
 				return Missing, "owner-only, hub on " + p.describe()
+			}
+			if source != path {
+				return Outdated, "migrate the hub config to TOML"
 			}
 			if !p.Pinned {
 				return Outdated, "pin the hub's port: " + p.describe()
 			}
-			if s.syredHomeMissing(path) {
+			if s.syredHomeMissing(source) {
 				return Outdated, "record this machine's syred home: " + s.Layout.SyredHome
 			}
 			if p.Conflict() {
@@ -376,7 +382,8 @@ func (s *Setup) hubConfigStep() *step {
 			if err != nil {
 				return err
 			}
-			if _, err := os.Stat(path); err == nil {
+			source := s.Layout.ExistingHubConfigPath()
+			if _, err := os.Stat(source); err == nil {
 				var add string
 				if !p.Pinned {
 					if p.Port != DefaultHubPort {
@@ -385,31 +392,34 @@ func (s *Setup) hubConfigStep() *step {
 					}
 					add += portLines(p.ListenAddr)
 				}
-				if s.syredHomeMissing(path) {
+				if s.syredHomeMissing(source) {
 					// A running hub manages another syred until it restarts.
 					s.changed[changedSyredHome] = true
 					add += syredHomeLines(s.Layout.SyredHome)
 				}
-				if add == "" {
+				if add == "" && source == path {
 					return nil
 				}
-				return appendHubConfig(path, add)
+				return updateHubConfig(source, path, add)
 			}
 			return install.WriteSecretFile(path, s.hubConfig(p.ListenAddr))
 		},
-		remove: func(context.Context) error { return removeIfExists(path) },
+		remove: func(context.Context) error {
+			return errors.Join(removeIfExists(path), removeIfExists(filepath.Join(s.Layout.HubDir, "hub.yaml")))
+		},
 		preview: func() string {
 			p, err := s.hubPort(context.Background())
 			if err != nil {
 				return err.Error()
 			}
-			if _, err := os.Stat(path); err == nil {
+			source := s.Layout.ExistingHubConfigPath()
+			if _, err := os.Stat(source); err == nil {
 				var add string
 				if !p.Pinned {
-					add += "listen_addr: " + yamlQuote(p.ListenAddr) + "\n"
+					add += "listen_addr = " + tomlQuote(p.ListenAddr) + "\n"
 				}
-				if s.syredHomeMissing(path) {
-					add += "syred_home: " + yamlQuote(s.Layout.SyredHome) + "\n"
+				if s.syredHomeMissing(source) {
+					add += "syred_home = " + tomlQuote(s.Layout.SyredHome) + "\n"
 				}
 				return add
 			}
@@ -596,7 +606,7 @@ func (s *Setup) machineStep() *step {
 
 // waitHub waits for the hub to answer this CLI: healthy, and the fleet readable. A
 // hub that just started answers /api/health a moment before it has recorded where its
-// tokens are (local-hub.yaml), which the CLI needs to sign in.
+// tokens are (local-hub.json), which the CLI needs to sign in.
 func (s *Setup) waitHub(ctx context.Context) error {
 	deadline := time.Now().Add(s.hubWait())
 	for {
@@ -886,7 +896,7 @@ func (s *Setup) waitHubStopped(ctx context.Context) {
 func sameDir(a, b string) bool { return filepath.Clean(a) == filepath.Clean(b) }
 
 // HubDataFiles are the hub's data files in HubDir.
-var HubDataFiles = []string{"syre.db", "syre.db-wal", "syre.db-shm", "syre-tokens.yaml", "syre-secret.key"}
+var HubDataFiles = []string{"syre.db", "syre.db-wal", "syre.db-shm", "syre-tokens.json", "syre-tokens.yaml", "syre-secret.key"}
 
 // removeHubData removes the hub's data files, retrying like removeAll.
 func (s *Setup) removeHubData() error {

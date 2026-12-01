@@ -173,7 +173,7 @@ func (s systemdBackend) status(ctx context.Context, in *Installer, instance stri
 		Mechanism:      "systemd user unit",
 		Name:           unit,
 		DefinitionPath: s.unitPath(in, instance),
-		ConfigPath:     in.ConfigPath(instance),
+		ConfigPath:     in.InstalledConfigPath(instance),
 		LogPath:        "journalctl --user -u " + unit,
 	}
 	st.Installed = fileExists(st.DefinitionPath)

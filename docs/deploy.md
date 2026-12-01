@@ -33,18 +33,18 @@ to sign in again; one left unused that long is signed out.
   (also in ⌘K) shows a QR code, the link and the code, and the new device appears in the list
   as soon as it signs in. On the hub's machine, `syre pair` prints a fresh link any time
   (for a systemd service: `sudo -u syre syre pair --url http://127.0.0.1:8420
-  --tokens-file /var/lib/syre/syre-tokens.yaml`; with `journalctl -u syre` you also
+  --tokens-file /var/lib/syre/syre-tokens.json`; with `journalctl -u syre` you also
   see the startup link).
 - **The `syre` CLI.** On the hub's machine it needs nothing: it finds the local hub and
   its tokens file on its own. Elsewhere, `syre login https://hub:8420` prints a link and a
   code; approve it in a signed-in browser and the CLI saves its own credential (mode 0600) in
-  the Syre home (`~/.syre/credentials.yaml`). `syre
+  the Syre home (`~/.syre/credentials.json`). `syre
   logout` revokes it. `--token` / `SYRE_TOKEN` and `--url` / `SYRE_URL` override.
 - **MCP clients.** **Settings → Devices → Connect an MCP client** creates a credential that
   only works on `/mcp` (it cannot change where the LLM API key goes) and shows a ready-to-run
   `claude mcp add --transport http …` command and a JSON snippet for other clients.
 - **Recovery key.** For emergencies and automation the hub keeps a recovery key in
-  `syre-tokens.yaml` next to the database (mode 0600, `--tokens-file` to move it). It is
+  `syre-tokens.json` next to the database (mode 0600, `--tokens-file` to move it). It is
   never printed. It works as `Authorization: Bearer <key>` and on the login page under
   *Use recovery key* (which signs that browser in as a new device). Replace it with
   `syre token rotate recovery` on the hub's machine; signed-in devices are unaffected.
@@ -66,24 +66,24 @@ Everything per-user lives in one directory, the Syre home: `~/.syre`
 
 | File | What |
 |---|---|
-| `syre.db`, `syre-tokens.yaml`, `syre-secret.key` | the hub's database, recovery key and master key |
-| `hub.yaml` | the hub's config: `syre serve` reads it without `--config`, `syre setup` writes it |
-| `local-hub.yaml`, `credentials.yaml` | where the CLI finds the local hub, and `syre login`'s credentials |
-| `syred.yaml`, `syred-<name>.yaml` | the configs `syred install` writes |
+| `syre.db`, `syre-tokens.json`, `syre-secret.key` | the hub's database, recovery key and master key |
+| `hub.toml` | the hub's config: `syre serve` reads it without `--config`, `syre setup` writes it |
+| `local-hub.json`, `credentials.json` | where the CLI finds the local hub, and `syre login`'s credentials |
+| `syred.toml`, `syred-<name>.toml` | the configs `syred install` writes |
 | `spool/`, `run/`, `scrollback/`, `worker-id-*`, ... | syred's state |
 | `logs/` | `open.log`, the hub's and syred's logs where there is no journal |
 
 Nothing needs a flag. A plain `syre serve` uses `~/.syre/syre.db` and listens on
 `127.0.0.1:8420`, this machine only; Tailscale Serve proxies to loopback, so a tailnet
-needs nothing more. LAN access is opt-in: `--listen :8420`, `listen_addr: ":8420"` in
-`hub.yaml`, or `syre setup --lan`. Another home comes only from `--home <dir>` (on `syre`
+needs nothing more. LAN access is opt-in: `--listen :8420`, `listen_addr = ":8420"` in
+`hub.toml`, or `syre setup --lan`. Another home comes only from `--home <dir>` (on `syre`
 and `syred`) or `SYRE_HOME`, never from the working directory; for development:
 
 ```bash
 SYRE_HOME=/var/tmp/syre-dev bin/syre serve
 ```
 
-opens `/var/tmp/syre-dev/syre.db` and reads `/var/tmp/syre-dev/hub.yaml` (put
+opens `/var/tmp/syre-dev/syre.db` and reads `/var/tmp/syre-dev/hub.toml` (put
 `public_url`, `listen_addr` and friends there). `SYRE_CONFIG_DIR` (the hub's and CLI's
 files) and `SYRE_STATE_DIR` (syred's state and the configs `syred install` writes)
 narrow it for one side; tests use them.
@@ -100,16 +100,16 @@ development pair or a test:
 SYRE_HOME=/var/tmp/syre-dev SYRED_HOME=/var/tmp/syre-dev bin/syre serve
 ```
 
-or `syred_home: /var/tmp/syre-dev` in `hub.yaml` (relative to `hub.yaml`; `SYRED_HOME`
+or `syred_home = "/var/tmp/syre-dev"` in `hub.toml` (relative to `hub.toml`; `SYRED_HOME`
 wins). The hub dials that syred's socket in that home. `SYRE_STATE_DIR`, which names
 only syred's state, is passed on to it as set.
 
 `syred install` and `syre setup` put `--home <dir>` on the service's command line only
 when the home they use is not the default. `syre setup` run with another home installs
 both services in it on purpose, so it also writes `syred_home` into that home's
-`hub.yaml`; the hub service then manages the syred setup installed. A relative
+`hub.toml`; the hub service then manages the syred setup installed. A relative
 path given as a flag or env var is made absolute once at startup and logged; one in
-`hub.yaml` is relative to `hub.yaml`.
+`hub.toml` is relative to `hub.toml`.
 
 A hub that finds a `syre.db` from an older version in its working directory says so in
 its log and leaves it alone; move it into the home, or pass `--db`, to keep it.
@@ -119,7 +119,7 @@ its log and leaves it alone; move it into the home, or pass `--db`, to keep it.
 `%APPDATA%\syre`, and syred's in `%LOCALAPPDATA%\syre`), with the hub's data in a `hub/`
 subdirectory. The first `syre` or `syred` run with the default home moves each file into
 `~/.syre` when the home lacks it, logs each move to stderr, leaves `README-syre-moved.txt`
-listing what went where, and re-points `hub.yaml` and `local-hub.yaml` at the moved files.
+listing what went where, and re-points `hub.toml` and `local-hub.json` at the moved files.
 It never overwrites a file, never removes the old directories (services may use them as
 their working directory), and leaves the hub's database where it is while it looks open
 (a `syre.db-wal` or `-shm` next to it): stop that hub and run `syre` again. Services
@@ -128,12 +128,17 @@ registered by an older version (`syred run --config <old>/syred.yaml`, `syre ser
 place. Run `syre setup` or `syred install` again to rewrite them with the new paths.
 
 `syre open` starts a hub that isn't running with a plain `syre serve` in the Syre home,
-so it uses `hub.yaml` when there is one and otherwise listens on `127.0.0.1:8420` only.
-Without a `hub.yaml`, a hub already answering on that port counts as this user's only if
+so it uses `hub.toml` when there is one and otherwise listens on `127.0.0.1:8420` only.
+Without a `hub.toml`, a hub already answering on that port counts as this user's only if
 it accepts this home's recovery key, the same test `syre setup` uses: on a shared machine
 where another user's hub holds 8420, `syre open` gives this user's hub the next free port
-(8421, ...) and records it in `hub.yaml` as `listen_addr`, instead of talking to the other
+(8421, ...) and records it in `hub.toml` as `listen_addr`, instead of talking to the other
 user's hub.
+
+New configs use TOML. Existing YAML configs still load. `syre setup` copies
+an existing `hub.yaml` to `hub.toml`, and `syred install --config <old.yaml>`
+merges an existing worker config into the new service's TOML file. A hub starting
+with a legacy default tokens file copies the recovery key into `syre-tokens.json`.
 
 ### Stopping the hub and syred
 
@@ -181,15 +186,16 @@ sudo install -m 0755 syre /usr/local/bin/syre
 sudo install -d -m 0750 -o root -g syre /etc/syre
 ```
 
-`/etc/syre/syre.yaml`:
+`/etc/syre/syre.toml`:
 
-```yaml
-listen_addr: 127.0.0.1:8420        # loopback only; Tailscale Serve / the proxy fronts it
-db_path: /var/lib/syre/syre.db
-public_url: https://syre-hub.example-tailnet.ts.net
-trust_tailscale_headers: true      # only with Tailscale Serve (section 3)
-executor:
-  provider: anthropic              # openai | anthropic | gemini
+```toml
+listen_addr = "127.0.0.1:8420"     # loopback, behind Tailscale Serve or a proxy
+db_path = "/var/lib/syre/syre.db"
+public_url = "https://syre-hub.example-tailnet.ts.net"
+trust_tailscale_headers = true     # for Tailscale Serve (section 3)
+
+[executor]
+provider = "anthropic"             # openai, anthropic, or gemini
 ```
 
 `/etc/syre/syre.env` (mode 0640, group `syre`) holds secrets:
@@ -198,7 +204,7 @@ executor:
 ANTHROPIC_API_KEY=...
 ```
 
-The recovery key is generated into `/var/lib/syre/syre-tokens.yaml` on first start.
+The recovery key is generated into `/var/lib/syre/syre-tokens.json` on first start.
 Sign in with the link the service logs (`journalctl -u syre | grep 'Sign in'`).
 
 Install [`deploy/systemd/syre.service`](../deploy/systemd/syre.service) to
@@ -364,24 +370,26 @@ machines` (or **Settings → Security**) revokes the credentials of every machin
 by hand (`--machine <sid>` for one) and lists them as needing a new code. syred without
 a credential exits with a pointer to `syred join`, unless the hub runs `--no-auth`.
 
-```yaml
+```toml
+# /etc/syre/syred.toml
+controller_url = "wss://syre-hub.example-tailnet.ts.net/ws/worker"
+name = "bocabox"
+max_concurrent = 2
+# sandbox = true          # opt-in: no YOLO/skip-permissions flags, shell driver refused
+# allowed_roots = ["/home/me/src"]
 
-```yaml
-# /etc/syre/syred.yaml
-controller_url: wss://syre-hub.example-tailnet.ts.net/ws/worker
-name: bocabox
-max_concurrent: 2
-# sandbox: true          # opt-in: no YOLO/skip-permissions flags, shell driver refused
-# allowed_roots: [/home/me/src]
-# spool:                 # what syred keeps for the hub while it is unreachable
-#   max_mb: 256          # default 256
-#   max_age_days: 14     # default 14
-# probes:                # capabilities beyond the built-in tool list; each joins the
-#   - name: xcode        # machine's tools, so work can require it (tools: {xcode: "26"})
-#     command: [xcodebuild, -version]
-#     version_regex: 'Xcode (\d+\.\d+)'
-#   - name: android-sdk  # a path that exists: "installed"
-#     path: ~/Android/Sdk/platform-tools/adb
+# [spool]                 # what syred keeps while the hub is unreachable
+# max_mb = 256
+# max_age_days = 14
+
+# [[probes]]              # tools beyond the built-in list, available to work requirements
+# name = "xcode"
+# command = ["xcodebuild", "-version"]
+# version_regex = 'Xcode (\d+\.\d+)'
+
+# [[probes]]
+# name = "android-sdk"
+# path = "~/Android/Sdk/platform-tools/adb"
 ```
 
 GPUs are detected without configuration: NVIDIA through `nvidia-smi` (also under WSL), AMD
@@ -443,7 +451,7 @@ The flags (`--controller`, `--name`, `--sandbox`, `--tag`, `--allowed-roots`, ..
 written to a per-user config file that only you can read (mode 0600; on Windows an ACL
 granting only you and SYSTEM), and the daemon is started with `--config <that file>`. The
 machine credential stays in `~/.syre`, never in the config, unit, plist or task
-definition. `--config file.yaml` merges an existing config into the installed one.
+definition. `--config file.toml` merges an existing config into the installed one.
 `--dry-run` prints what would be installed. Re-running `install` updates the instance in
 place.
 
@@ -453,9 +461,9 @@ several daemons (say, a normal and a `--sandbox` one) can run side by side; pass
 
 | OS | What `install` creates | Config | Logs |
 |---|---|---|---|
-| Linux | systemd user unit `~/.config/systemd/user/syred.service`, `systemctl --user enable` + restart; `loginctl enable-linger` so it runs while you are logged out (printed as a `sudo` command if polkit refuses; skip with `--no-linger`) | `~/.syre/syred.yaml` | `journalctl --user -u syred` |
-| macOS | LaunchAgent `~/Library/LaunchAgents/dev.syre.syred.plist` (`RunAtLoad`, `KeepAlive`), loaded with `launchctl bootstrap gui/$UID` | `~/.syre/syred.yaml` | `~/.syre/logs/syred.log` |
-| Windows | Scheduled Task `\syred`: at your logon, not elevated, no console window, no time limit, restarted within a minute if it exits | `%USERPROFILE%\.syre\syred.yaml` | `%USERPROFILE%\.syre\logs\syred.log` |
+| Linux | systemd user unit `~/.config/systemd/user/syred.service`, `systemctl --user enable` + restart; `loginctl enable-linger` so it runs while you are logged out (printed as a `sudo` command if polkit refuses; skip with `--no-linger`) | `~/.syre/syred.toml` | `journalctl --user -u syred` |
+| macOS | LaunchAgent `~/Library/LaunchAgents/dev.syre.syred.plist` (`RunAtLoad`, `KeepAlive`), loaded with `launchctl bootstrap gui/$UID` | `~/.syre/syred.toml` | `~/.syre/logs/syred.log` |
+| Windows | Scheduled Task `\syred`: at your logon, not elevated, no console window, no time limit, restarted within a minute if it exits | `%USERPROFILE%\.syre\syred.toml` | `%USERPROFILE%\.syre\logs\syred.log` |
 
 The unit and the LaunchAgent record your current `PATH`, so agent CLIs installed under
 Homebrew, `~/.local/bin`, nvm and so on are found; re-run `install` after adding a new

@@ -83,20 +83,20 @@ stops that dev hub and nothing else), never another user's; with nothing running
 say "not running" and exit 0.
 
 Everything per-user lives in the **Syre home**, `~/.syre` (`%USERPROFILE%\.syre` on
-Windows): the hub's database, tokens file, secret key and `hub.yaml`, the CLI's
-credentials and `local-hub.yaml`, `syred.yaml` and syred's state, and the logs. Nothing
+Windows): the hub's database, tokens file, secret key and `hub.toml`, the CLI's
+credentials and `local-hub.json`, `syred.toml` and syred's state, and the logs. Nothing
 needs a flag: the hub listens on `127.0.0.1:8420`, this machine only (Tailscale Serve
-proxies to loopback), and for the LAN you set `listen_addr: ":8420"` in `~/.syre/hub.yaml`
+proxies to loopback), and for the LAN you set `listen_addr = ":8420"` in `~/.syre/hub.toml`
 or run `syre setup --lan`. `--home <dir>` (on `syre` and `syred`) or `SYRE_HOME=<dir>` puts
 the home elsewhere, for example a development hub:
 
 ```bash
-SYRE_HOME=/var/tmp/syre-dev bin/syre serve   # /var/tmp/syre-dev/syre.db, hub.yaml, ...
+SYRE_HOME=/var/tmp/syre-dev bin/syre serve   # /var/tmp/syre-dev/syre.db, hub.toml, ...
 ```
 
 `syre` and `syred` each have their own home: the hub never passes its home on to the syred
 it starts for this machine, so that dev hub keeps using the installed syred in `~/.syre`.
-To give that syred another home too, set `syred_home` in `hub.yaml` or `SYRED_HOME` (see
+To give that syred another home too, set `syred_home` in `hub.toml` or `SYRED_HOME` (see
 [docs/deploy.md](docs/deploy.md#the-syre-home)).
 
 No path is ever taken relative to the working directory. An install from before the Syre
@@ -179,7 +179,7 @@ Available MCP tools: `fleet_status`, `backlog`, `manage_work`, `control`, `set_p
 
 ### 5. Built-in Executor Chat Configuration
 
-Set environment variables (or `executor:` in controller YAML):
+Set environment variables (or `[executor]` in `hub.toml`):
 
 ```bash
 # OpenAI / OpenRouter / xAI / Ollama / vLLM

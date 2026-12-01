@@ -8,20 +8,21 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/install"
-	"gopkg.in/yaml.v3"
+	"github.com/pelletier/go-toml/v2"
 )
 
 // The hub's port (SYR-X3J64). Every user who runs setup on a machine gets their own
 // hub, and only one of them can have the default port. Setup picks the port once and
-// pins it in hub.yaml (listen_addr), which the logon service runs with and `syre open`
+// pins it in hub.toml (listen_addr), which the logon service runs with and `syre open`
 // and the CLI read, so a second user's hub moves aside instead of failing to bind.
 //
 // The rule: 8420 when it is free or this user's own hub already holds it (a previous
 // setup or `syre open`); otherwise the first free port above it (8421, 8422, ...). A
 // per-uid offset was considered and not chosen: Windows has no numeric uid, an offset
 // can land on another program's port anyway, and counting up from 8420 keeps the
-// first user on the documented default. Once in hub.yaml the port never changes on a
+// first user on the documented default. Once in hub.toml the port never changes on a
 // re-run; a pinned port another program took meanwhile is a warning, since moving a
 // hub breaks phones and links that know its URL.
 
@@ -67,9 +68,9 @@ type Ports interface {
 // HubPort is the port setup gives the hub.
 type HubPort struct {
 	Port int
-	// Pinned: hub.yaml already has a listen_addr (setup keeps it).
+	// Pinned: hub.toml already has a listen_addr (setup keeps it).
 	Pinned bool
-	// ListenAddr is hub.yaml's listen_addr, or the one setup writes: "127.0.0.1:<port>",
+	// ListenAddr is hub.toml's listen_addr, or the one setup writes: "127.0.0.1:<port>",
 	// this machine only like the hub's default, or ":<port>" with --lan.
 	ListenAddr string
 	// Holder is who listens on Port now.
@@ -96,7 +97,7 @@ func (p HubPort) describe() string {
 		d += "; " + p.Note
 	}
 	if p.Pinned && p.Conflict() {
-		d += fmt.Sprintf("; port %d is held by %s: change listen_addr in hub.yaml", p.Port, p.Holder)
+		d += fmt.Sprintf("; port %d is held by %s: change listen_addr in hub.toml", p.Port, p.Holder)
 	}
 	return d
 }
@@ -123,7 +124,7 @@ func (s *Setup) holder(ctx context.Context, port int) PortHolder {
 
 // choosePort applies the rule at the top of this file.
 func (s *Setup) choosePort(ctx context.Context) (HubPort, error) {
-	return ChooseHubPort(ctx, s.holder, s.Layout.HubConfigPath(), s.Opts.LAN)
+	return ChooseHubPort(ctx, s.holder, s.Layout.ExistingHubConfigPath(), s.Opts.LAN)
 }
 
 // ChooseHubPort applies the rule at the top of this file to the hub config at
@@ -172,23 +173,17 @@ func configListenAddr(path string) (string, bool) {
 		return "", false
 	}
 	var c struct {
-		ListenAddr string `yaml:"listen_addr"`
+		ListenAddr string `yaml:"listen_addr" toml:"listen_addr"`
 	}
-	if yaml.Unmarshal(raw, &c) != nil || strings.TrimSpace(c.ListenAddr) == "" {
+	if config.Decode(path, raw, &c) != nil || strings.TrimSpace(c.ListenAddr) == "" {
 		return "", false
 	}
 	return strings.TrimSpace(c.ListenAddr), true
 }
 
-// pinPort adds listen_addr to an existing hub config that has none, keeping the rest
-// of the file as the user left it.
-func pinPort(path, addr string) error {
-	return appendHubConfig(path, portLines(addr))
-}
-
 func portLines(addr string) string {
 	return "# The hub's port, chosen by `syre setup`; the CLI and `syre open` read it here.\n" +
-		"listen_addr: " + yamlQuote(addr) + "\n"
+		"listen_addr = " + tomlQuote(addr) + "\n"
 }
 
 // configSyredHome reads syred_home from a hub config ("" when the file or the key is
@@ -199,9 +194,9 @@ func configSyredHome(path string) string {
 		return ""
 	}
 	var c struct {
-		SyredHome string `yaml:"syred_home"`
+		SyredHome string `yaml:"syred_home" toml:"syred_home"`
 	}
-	if yaml.Unmarshal(raw, &c) != nil {
+	if config.Decode(path, raw, &c) != nil {
 		return ""
 	}
 	return strings.TrimSpace(c.SyredHome)
@@ -212,19 +207,36 @@ func configSyredHome(path string) string {
 func syredHomeLines(home string) string {
 	return "# The Syre home of this machine's syred, which `syre setup` installed with the\n" +
 		"# hub's home. Without it the hub would manage the syred in ~/.syre.\n" +
-		"syred_home: " + yamlQuote(home) + "\n"
+		"syred_home = " + tomlQuote(home) + "\n"
 }
 
-// appendHubConfig adds lines to an existing hub config, keeping the rest of the file
-// as the user left it.
-func appendHubConfig(path, lines string) error {
-	raw, err := os.ReadFile(path)
+// updateHubConfig adds root keys ahead of any TOML tables. A legacy source
+// is converted into a separate TOML file, leaving the old file available to services.
+func updateHubConfig(source, path, lines string) error {
+	raw, err := os.ReadFile(source)
 	if err != nil {
 		return err
 	}
-	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
-		raw = append(raw, '\n')
+	if source != path {
+		var values map[string]any
+		if err := config.Decode(source, raw, &values); err != nil {
+			return err
+		}
+		raw, err = toml.Marshal(values)
+		if err != nil {
+			return err
+		}
 	}
-	raw = append(raw, lines...)
+	raw = append([]byte(lines), raw...)
+	var values map[string]any
+	if err := toml.Unmarshal(raw, &values); err != nil {
+		return err
+	}
 	return install.WriteSecretFile(path, raw)
+}
+
+// PinHubPort updates an existing config without losing other settings, or migrates
+// a legacy config to the preferred path as part of the update.
+func PinHubPort(source, path, addr string) error {
+	return updateHubConfig(source, path, portLines(addr))
 }

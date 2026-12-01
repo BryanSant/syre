@@ -9,17 +9,23 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
-	"gopkg.in/yaml.v3"
 )
 
 // tokensFileName is the default name of the hub's token file, stored next to the
 // SQLite database.
-const tokensFileName = "syre-tokens.yaml"
+const tokensFileName = "syre-tokens.json"
+
+func existingTokensPath(path string) string {
+	if filepath.Base(path) == tokensFileName {
+		return config.LegacyPath(path, filepath.Join(filepath.Dir(path), "syre-tokens.yaml"))
+	}
+	return path
+}
 
 // persistedTokens is the tokens file: the hidden recovery key (never printed).
 // Machines have their own credentials (syred join), so there is no fleet token.
 type persistedTokens struct {
-	RecoveryKey string `yaml:"recovery_key,omitempty"`
+	RecoveryKey string `yaml:"recovery_key,omitempty" json:"recovery_key,omitempty"`
 }
 
 // resolveTokensFile returns the path used to persist the hub's tokens.
@@ -33,11 +39,15 @@ func resolveTokensFile(cfg config.ControllerConfig) string {
 // readTokensFile reads the tokens file; a missing file is empty, not an error.
 // A file readable by others is tightened to 0600.
 func readTokensFile(path string) (persistedTokens, error) {
+	return readTokensAt(existingTokensPath(path))
+}
+
+func readTokensAt(path string) (persistedTokens, error) {
 	var saved persistedTokens
 	raw, err := os.ReadFile(path)
 	switch {
 	case err == nil:
-		if err := yaml.Unmarshal(raw, &saved); err != nil {
+		if err := decodeState(path, raw, &saved); err != nil {
 			return saved, fmt.Errorf("parse tokens file %s: %w", path, err)
 		}
 		if info, statErr := os.Stat(path); statErr == nil && info.Mode().Perm()&0o077 != 0 {
@@ -64,7 +74,8 @@ func ensureAuthTokens(cfg *config.ControllerConfig) error {
 		return nil
 	}
 	path := resolveTokensFile(*cfg)
-	saved, err := readTokensFile(path)
+	source := existingTokensPath(path)
+	saved, err := readTokensAt(source)
 	if err != nil {
 		return err
 	}
@@ -90,7 +101,7 @@ func ensureAuthTokens(cfg *config.ControllerConfig) error {
 	if err := fill(&cfg.RecoveryKey, &saved.RecoveryKey, "recovery key"); err != nil {
 		return err
 	}
-	if !generated {
+	if !generated && path == source {
 		return nil
 	}
 	return writeTokensFile(path, saved)
@@ -108,26 +119,5 @@ func rotateRecoveryKeyInFile(path, newKey string) error {
 }
 
 func writeTokensFile(path string, t persistedTokens) error {
-	data, err := yaml.Marshal(t)
-	if err != nil {
-		return err
-	}
-	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return fmt.Errorf("create tokens dir: %w", err)
-		}
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("write tokens file: %w", err)
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("chmod tokens file: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("persist tokens file: %w", err)
-	}
-	return nil
+	return writePrivateJSON(path, t)
 }

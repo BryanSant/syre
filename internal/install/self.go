@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/config"
 )
 
 // A daemon the hub removed uninstalls its own registration (SYR-AV0YT). The usual
@@ -136,8 +138,8 @@ type InstalledConfig struct {
 	Path     string
 }
 
-// InstalledConfigs lists the instance configs in the config directory (syred.yaml,
-// syred-<instance>.yaml): every instance `syred install` registered and
+// InstalledConfigs lists the instance configs in the config directory (syred.toml,
+// syred-<instance>.toml, and legacy YAML): every instance `syred install` registered and
 // `syred uninstall` has not removed.
 func (in *Installer) InstalledConfigs() ([]InstalledConfig, error) {
 	entries, err := os.ReadDir(in.Env.ConfigDir)
@@ -147,23 +149,31 @@ func (in *Installer) InstalledConfigs() ([]InstalledConfig, error) {
 		}
 		return nil, err
 	}
+	return installedConfigs(in.Env.ConfigDir, entries), nil
+}
+
+func installedConfigs(dir string, entries []os.DirEntry) []InstalledConfig {
 	var out []InstalledConfig
 	for _, e := range entries {
 		instance, ok := instanceOfConfig(e.Name())
 		if e.IsDir() || !ok {
 			continue
 		}
-		out = append(out, InstalledConfig{Instance: instance, Path: filepath.Join(in.Env.ConfigDir, e.Name())})
+		path := filepath.Join(dir, e.Name())
+		if path == existingConfigPath(filepath.Join(dir, unitBase(instance)+".toml")) {
+			out = append(out, InstalledConfig{Instance: instance, Path: path})
+		}
 	}
-	return out, nil
+	return out
 }
 
-// instanceOfConfig maps an instance config file name (syred.yaml,
-// syred-<instance>.yaml) to its instance.
+// instanceOfConfig maps an instance config file name (syred.toml,
+// syred-<instance>.toml, or legacy YAML) to its instance.
 func instanceOfConfig(name string) (string, bool) {
-	stem, ok := strings.CutSuffix(name, ".yaml")
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
 	switch {
-	case !ok:
+	case ext != ".toml" && ext != ".yaml":
 		return "", false
 	case stem == BaseName:
 		return "", true
@@ -181,7 +191,7 @@ func instanceOfConfig(name string) (string, bool) {
 const nohupPrefix = BaseName + "-nohup-"
 
 // NohupBase is the stem of the nohup daemon files for a worker name, in the state dir:
-// <base>.yaml (its config) and <base>.pid. Keyed by name, so hosts sharing a home
+// <base>.toml (its config) and <base>.pid. Keyed by name, so hosts sharing a home
 // directory (a container and its siblings) never share them.
 func NohupBase(name string) string {
 	var b strings.Builder
@@ -197,4 +207,12 @@ func NohupBase(name string) string {
 		slug = "worker"
 	}
 	return nohupPrefix + slug
+}
+
+func legacyConfigPath(path string) string {
+	return strings.TrimSuffix(path, ".toml") + ".yaml"
+}
+
+func existingConfigPath(path string) string {
+	return config.LegacyPath(path, legacyConfigPath(path))
 }

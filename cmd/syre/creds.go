@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,27 +12,29 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/syrehome"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // How the syre CLI finds a hub and a credential without anyone copying a token:
 //
 //   - URL: --url, else $SYRE_URL, else the hub last signed in to with `syre login`,
-//     else the hub running on this machine (recorded by `syre serve` in local-hub.yaml),
-//     else the listen address in the hub's config (hub.yaml in the Syre home),
+//     else the hub running on this machine (recorded by `syre serve` in local-hub.json),
+//     else the listen address in the hub's config (hub.toml in the Syre home),
 //     else http://127.0.0.1:8420.
 //   - Credential: --token, else $SYRE_TOKEN, else the device credential `syre login`
-//     saved for that URL (credentials.yaml), else, for a loopback URL only, the hub's
+//     saved for that URL (credentials.json), else, for a loopback URL only, the hub's
 //     recovery key from its tokens file (readable only by the user running the hub).
 //
 // Both files live in the Syre home (~/.syre, or --home / $SYRE_HOME, or
 // $SYRE_CONFIG_DIR) with mode 0600.
 
 const (
-	credentialsFileName = "credentials.yaml"
-	localHubFileName    = "local-hub.yaml"
+	credentialsFileName = "credentials.json"
+	localHubFileName    = "local-hub.json"
 	defaultHubURL       = "http://127.0.0.1:8420"
 )
 
@@ -41,23 +44,23 @@ func configDir() (string, error) { return syrehome.ConfigDir() }
 
 // savedCredential is one hub's device credential.
 type savedCredential struct {
-	Token     string    `yaml:"token"`
-	DeviceSID string    `yaml:"device,omitempty"`
-	Name      string    `yaml:"name,omitempty"`
-	SavedAt   time.Time `yaml:"saved_at,omitempty"`
+	Token     string    `yaml:"token" json:"token"`
+	DeviceSID string    `yaml:"device,omitempty" json:"device,omitempty"`
+	Name      string    `yaml:"name,omitempty" json:"name,omitempty"`
+	SavedAt   time.Time `yaml:"saved_at,omitempty" json:"saved_at,omitzero"`
 }
 
 // credentialsFile maps hub URLs to device credentials.
 type credentialsFile struct {
 	// Current is the hub commands use when no --url or $SYRE_URL is given.
-	Current string                     `yaml:"current,omitempty"`
-	Hubs    map[string]savedCredential `yaml:"hubs,omitempty"`
+	Current string                     `yaml:"current,omitempty" json:"current,omitempty"`
+	Hubs    map[string]savedCredential `yaml:"hubs,omitempty" json:"hubs,omitempty"`
 }
 
 // localHub is what `syre serve` records so the CLI on the same machine finds it.
 type localHub struct {
-	URL        string `yaml:"url"`
-	TokensFile string `yaml:"tokens_file"`
+	URL        string `yaml:"url" json:"url"`
+	TokensFile string `yaml:"tokens_file" json:"tokens_file"`
 }
 
 // normalizeHubURL canonicalizes a hub URL for use as a key ("hub:8420" → "http://hub:8420").
@@ -90,36 +93,28 @@ func isLoopbackURL(raw string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func readYAMLFile(path string, v any) error {
+// decodeState supports JSON and state files written by older Syre versions.
+func decodeState(path string, raw []byte, dst any) error {
+	if filepath.Ext(path) == ".json" {
+		return json.Unmarshal(raw, dst)
+	}
+	return yaml.Unmarshal(raw, dst)
+}
+
+func readStateFile(path string, v any) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	return yaml.Unmarshal(raw, v)
+	return decodeState(path, raw, v)
 }
 
-// writePrivateYAML writes v to path atomically with mode 0600 (dir 0700).
-func writePrivateYAML(path string, v any) error {
-	data, err := yaml.Marshal(v)
+func writePrivateJSON(path string, v any) error {
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return install.WriteSecretFile(path, append(data, '\n'))
 }
 
 func loadCredentials() (credentialsFile, string, error) {
@@ -129,7 +124,7 @@ func loadCredentials() (credentialsFile, string, error) {
 		return c, "", err
 	}
 	path := filepath.Join(dir, credentialsFileName)
-	if err := readYAMLFile(path, &c); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := readStateFile(config.LegacyPath(path, filepath.Join(dir, "credentials.yaml")), &c); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return c, path, fmt.Errorf("read %s: %w", path, err)
 	}
 	if c.Hubs == nil {
@@ -139,7 +134,7 @@ func loadCredentials() (credentialsFile, string, error) {
 }
 
 func saveCredentials(c credentialsFile, path string) error {
-	if err := writePrivateYAML(path, c); err != nil {
+	if err := writePrivateJSON(path, c); err != nil {
 		return fmt.Errorf("save credentials: %w", err)
 	}
 	return nil
@@ -148,7 +143,8 @@ func saveCredentials(c credentialsFile, path string) error {
 func loadLocalHub() localHub {
 	var h localHub
 	if dir, err := configDir(); err == nil {
-		_ = readYAMLFile(filepath.Join(dir, localHubFileName), &h)
+		path := config.LegacyPath(filepath.Join(dir, localHubFileName), filepath.Join(dir, "local-hub.yaml"))
+		_ = readStateFile(path, &h)
 	}
 	return h
 }
@@ -172,7 +168,7 @@ func recordLocalHub(listenAddr, tokensFile string) error {
 	if abs, err := filepath.Abs(tokensFile); err == nil {
 		tokensFile = abs
 	}
-	return writePrivateYAML(filepath.Join(dir, localHubFileName), localHub{
+	return writePrivateJSON(filepath.Join(dir, localHubFileName), localHub{
 		URL: "http://" + net.JoinHostPort(host, port), TokensFile: tokensFile,
 	})
 }

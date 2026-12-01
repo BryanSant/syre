@@ -44,7 +44,7 @@ func serviceDir() string {
 }
 
 func serviceConfigPath(instance string) string {
-	return filepath.Join(serviceDir(), unitBase(instance)+".yaml")
+	return filepath.Join(serviceDir(), unitBase(instance)+".toml")
 }
 
 func serviceLogPath(instance string) string {
@@ -305,7 +305,8 @@ func (in *Installer) removeService(ctx context.Context, instance string, self bo
 			}
 		}
 	}
-	paths := []string{serviceConfigPath(instance)}
+	path := serviceConfigPath(instance)
+	paths := []string{path, legacyConfigPath(path)}
 	if !keepMarker {
 		paths = append(paths, serviceMarkerPath(instance))
 	}
@@ -353,15 +354,10 @@ func (in *Installer) ServiceConfigs() ([]InstalledConfig, error) {
 		return nil, err
 	}
 	var out []InstalledConfig
-	for _, e := range entries {
-		instance, ok := instanceOfConfig(e.Name())
-		if e.IsDir() || !ok {
-			continue
+	for _, c := range installedConfigs(serviceDir(), entries) {
+		if m, ok := readServiceMarker(c.Instance); ok && strings.EqualFold(m.AccountSID, me) {
+			out = append(out, c)
 		}
-		if m, ok := readServiceMarker(instance); !ok || !strings.EqualFold(m.AccountSID, me) {
-			continue
-		}
-		out = append(out, InstalledConfig{Instance: instance, Path: filepath.Join(serviceDir(), e.Name())})
 	}
 	return out, nil
 }
@@ -395,7 +391,7 @@ func (in *Installer) ServiceStatus(_ context.Context, instance string) (Status, 
 		Mechanism:      "Windows service",
 		Name:           name,
 		DefinitionPath: name,
-		ConfigPath:     serviceConfigPath(instance),
+		ConfigPath:     existingConfigPath(serviceConfigPath(instance)),
 		LogPath:        serviceLogPath(instance),
 	}
 	// SC_MANAGER_CONNECT and query-only service access work without elevation.

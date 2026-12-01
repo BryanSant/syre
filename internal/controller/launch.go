@@ -68,7 +68,7 @@ type launcher struct {
 }
 
 // newLauncher returns the hub's launcher. syredHome is the Syre home of this machine's
-// syred (hub.yaml syred_home / $SYRED_HOME): "" keeps that syred's default, ~/.syre.
+// syred (hub.toml syred_home / $SYRED_HOME): "" keeps that syred's default, ~/.syre.
 // The hub's own home is never passed on (SYR-9CXHJ): every local syred command runs
 // with syrehome.SyredEnv.
 func newLauncher(syredHome string) *launcher {

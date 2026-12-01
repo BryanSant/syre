@@ -11,6 +11,7 @@
 *.db-wal
 syre-secret.key
 syre-tokens.yaml
+syre-tokens.json
 .syre-worktrees/
 
 # Frontend build & deps

@@ -26,7 +26,7 @@ func listenAddrOf(t *testing.T, f *fixture) string {
 	t.Helper()
 	addr, ok := configListenAddr(f.s.Layout.HubConfigPath())
 	if !ok {
-		t.Fatalf("no listen_addr in hub.yaml:\n%s", readFile(t, f.s.Layout.HubConfigPath()))
+		t.Fatalf("no listen_addr in hub.toml:\n%s", readFile(t, f.s.Layout.HubConfigPath()))
 	}
 	return addr
 }
@@ -52,9 +52,9 @@ func TestHubPortTakenByAnotherUsersHub(t *testing.T) {
 			out := f.run(t)
 			contains(t, out,
 				"use      hub       port     8422 (http://127.0.0.1:8422; 8420 is used by another Syre hub)",
-				`listen_addr: "127.0.0.1:8422"`)
+				`listen_addr = "127.0.0.1:8422"`)
 			if _, err := os.Stat(f.s.Layout.HubConfigPath()); err == nil {
-				t.Fatal("dry run wrote hub.yaml")
+				t.Fatal("dry run wrote hub.toml")
 			}
 
 			f.s.Opts.DryRun = false
@@ -62,7 +62,7 @@ func TestHubPortTakenByAnotherUsersHub(t *testing.T) {
 			if got := listenAddrOf(t, f); got != "127.0.0.1:8422" {
 				t.Fatalf("listen_addr %q", got)
 			}
-			// The logon service runs a plain serve, which reads the home's hub.yaml.
+			// The logon service runs a plain serve, which reads the home's hub.toml.
 			hub := f.s.HubService()
 			if hub.Argv[1] != "serve" || strings.Contains(strings.Join(hub.Argv, " "), "--config") || hub.WorkDir != f.s.Layout.ConfigDir {
 				t.Fatalf("hub service %q in %q, want a plain serve in the home", hub.Argv, hub.WorkDir)
@@ -124,7 +124,7 @@ func oldHubConfig(t *testing.T, f *fixture) {
 	if err := os.MkdirAll(l.HubDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	old := "# Syre hub config written by `syre setup`; edit freely, setup keeps it.\ndb_path: \"" + filepath.Join(l.HubDir, "syre.db") + "\"\nmax_tokens_note: kept"
+	old := "# Syre hub config written by `syre setup`; edit freely, setup keeps it.\ndb_path = \"" + filepath.Join(l.HubDir, "syre.db") + "\"\nmax_tokens_note = \"kept\""
 	if err := os.WriteFile(l.HubConfigPath(), []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestHubPortPinnedInAnEarlierSetupsConfig(t *testing.T) {
 		if f.svc.installs != installs {
 			t.Errorf("hub restarted although its port did not change:\n%s", out)
 		}
-		if cfg := readFile(t, f.s.Layout.HubConfigPath()); !strings.Contains(cfg, "max_tokens_note: kept") || !strings.Contains(cfg, "db_path:") {
+		if cfg := readFile(t, f.s.Layout.HubConfigPath()); !strings.Contains(cfg, "max_tokens_note = \"kept\"") || !strings.Contains(cfg, "db_path =") {
 			t.Errorf("user's config not kept:\n%s", cfg)
 		}
 	})
@@ -173,7 +173,7 @@ func TestHubPortPinnedButTaken(t *testing.T) {
 	// Our hub is stopped and someone else took its port: warn, don't move it.
 	f.s.Ports = fakePorts{8420: PortOtherHub}
 	out := f.run(t)
-	contains(t, out, "warning  hub       port     8420", "port 8420 is held by another Syre hub: change listen_addr in hub.yaml")
+	contains(t, out, "warning  hub       port     8420", "port 8420 is held by another Syre hub: change listen_addr in hub.toml")
 	if got := listenAddrOf(t, f); got != "127.0.0.1:8420" {
 		t.Fatalf("listen_addr %q", got)
 	}
@@ -215,14 +215,15 @@ func TestHubPortNoneFree(t *testing.T) {
 }
 
 func TestPinPortKeepsTheFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "hub.yaml")
-	if err := os.WriteFile(path, []byte("db_path: x.db"), 0o600); err != nil {
+	path := filepath.Join(t.TempDir(), "hub.toml")
+	const original = "db_path = \"x.db\"\n\n[executor]\nprovider = \"openai\""
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := pinPort(path, ":8423"); err != nil {
+	if err := PinHubPort(path, path, ":8423"); err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, path); !strings.HasPrefix(got, "db_path: x.db\n") {
+	if got := readFile(t, path); !strings.HasSuffix(got, original) {
 		t.Fatalf("got:\n%s", got)
 	}
 	if addr, ok := configListenAddr(path); !ok || addr != ":8423" {
@@ -231,7 +232,7 @@ func TestPinPortKeepsTheFile(t *testing.T) {
 }
 
 // Setup run with a non-default home installs syred in that home too, and records it in
-// hub.yaml (syred_home), since the hub never passes its own home to the syred it manages
+// hub.toml (syred_home), since the hub never passes its own home to the syred it manages
 // (SYR-9CXHJ).
 func TestSetupRecordsSyredHome(t *testing.T) {
 	t.Run("new config", func(t *testing.T) {
@@ -267,7 +268,7 @@ func TestSetupRecordsSyredHome(t *testing.T) {
 		if got := configSyredHome(f.s.Layout.HubConfigPath()); got != dev {
 			t.Fatalf("syred_home %q", got)
 		}
-		if cfg := readFile(t, f.s.Layout.HubConfigPath()); strings.Count(cfg, "listen_addr:") != 1 {
+		if cfg := readFile(t, f.s.Layout.HubConfigPath()); strings.Count(cfg, "listen_addr =") != 1 {
 			t.Fatalf("listen_addr duplicated:\n%s", cfg)
 		}
 		if f.svc.installs != installs+1 {
@@ -277,7 +278,7 @@ func TestSetupRecordsSyredHome(t *testing.T) {
 	t.Run("one the user set is kept", func(t *testing.T) {
 		f := newFixture(t, "linux")
 		f.run(t)
-		if err := appendHubConfig(f.s.Layout.HubConfigPath(), "syred_home: /elsewhere\n"); err != nil {
+		if err := updateHubConfig(f.s.Layout.HubConfigPath(), f.s.Layout.HubConfigPath(), "syred_home = \"/elsewhere\"\n"); err != nil {
 			t.Fatal(err)
 		}
 		f.s.Layout.SyredHome = filepath.Join(t.TempDir(), "syre-dev")
@@ -286,4 +287,26 @@ func TestSetupRecordsSyredHome(t *testing.T) {
 			t.Fatalf("syred_home %q", got)
 		}
 	})
+}
+
+func TestSetupMigratesLegacyHubConfig(t *testing.T) {
+	f := newFixture(t, "linux")
+	l := f.s.Layout
+	if err := os.MkdirAll(l.HubDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(l.HubDir, "hub.yaml")
+	const original = "listen_addr: '127.0.0.1:8423'\ndb_path: custom.db\nexecutor:\n  provider: anthropic\n"
+	if err := os.WriteFile(legacy, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.run(t)
+	if got := listenAddrOf(t, f); got != "127.0.0.1:8423" {
+		t.Fatalf("listen_addr = %q", got)
+	}
+	got := readFile(t, l.HubConfigPath())
+	contains(t, got, "db_path = ", "custom.db", "[executor]", "anthropic")
+	if got := readFile(t, legacy); got != original {
+		t.Fatalf("legacy config changed: %q", got)
+	}
 }

@@ -12,7 +12,7 @@ Allow about 30 minutes. Keep prompts tiny: every one of them uses real subscript
 
 - [ ] Use a real machine where the agent CLIs are installed and signed in the normal way
       (`claude`, `codex`, `grok`, `agy`, `copilot`, `muse`, plus any extra accounts
-      such as `claude2` configured under `accounts:` in `syred.yaml`). Note which ones
+      such as `claude2` configured under `[[accounts]]` in `syred.toml`). Note which ones
       are installed; every installed one is tested below.
 - [ ] No API key anywhere. In the shells that start `syre` and `syred`:
       `env | grep -iE 'api_key|SYRE_LLM_|ANTHROPIC_|OPENAI_|GEMINI_'` prints nothing, and

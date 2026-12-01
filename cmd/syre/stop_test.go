@@ -104,9 +104,9 @@ type fakeOpenPorts map[int]setup.PortHolder
 
 func (f fakeOpenPorts) Holder(_ context.Context, port int) setup.PortHolder { return f[port] }
 
-// SYR-264ZE: with no hub.yaml, `syre open` does not adopt a hub that does not accept
+// SYR-264ZE: with no hub.toml, `syre open` does not adopt a hub that does not accept
 // this user's recovery key (another user's hub on the default port of a shared
-// machine). It gives this user's hub the next free port and records it in hub.yaml.
+// machine). It gives this user's hub the next free port and records it in hub.toml.
 func TestOpenDoesNotAdoptAnotherUsersHub(t *testing.T) {
 	dir := isolateConfig(t)
 	// Another user's hub answers where this home would look for its hub (the default
@@ -146,15 +146,15 @@ func TestOpenDoesNotAdoptAnotherUsersHub(t *testing.T) {
 		t.Fatalf("opened another user's hub: %v", *opened)
 	}
 	raw, rerr := os.ReadFile(setupHubConfig(dir))
-	if rerr != nil || !strings.Contains(string(raw), `listen_addr: "127.0.0.1:8421"`) {
-		t.Fatalf("hub.yaml: %q %v", raw, rerr)
+	if rerr != nil || !strings.Contains(string(raw), `listen_addr = "127.0.0.1:8421"`) {
+		t.Fatalf("hub.toml: %q %v", raw, rerr)
 	}
 	if !strings.Contains(out.String(), "another Syre hub") || !strings.Contains(out.String(), "127.0.0.1:8421") {
 		t.Fatalf("open should say why the hub moved:\n%s", out.String())
 	}
 }
 
-// This user's own hub on the default port, with no hub.yaml, is used as before.
+// This user's own hub on the default port, with no hub.toml, is used as before.
 func TestOpenKeepsOwnHubWithoutConfig(t *testing.T) {
 	dir := isolateConfig(t)
 	base := localAuthHub(t, dir)
@@ -170,7 +170,7 @@ func TestOpenKeepsOwnHubWithoutConfig(t *testing.T) {
 		t.Fatalf("opened %v", *opened)
 	}
 	if _, err := os.Stat(setupHubConfig(dir)); err == nil {
-		t.Fatal("hub.yaml written for this user's own hub")
+		t.Fatal("hub.toml written for this user's own hub")
 	}
 }
 

@@ -41,12 +41,12 @@ func newSetupCmd() *cobra.Command {
      mise shims, WinGet\Links, /usr/bin), and a package's own .desktop file is
      the launcher. Run setup again after upgrading the package to restart the
      hub and syred on the new version.
-  2. Create the Syre home, ~/.syre, and the hub's config in it, hub.yaml (readable
+  2. Create the Syre home, ~/.syre, and the hub's config in it, hub.toml (readable
      only by you), and start the hub at logon: a systemd user unit, a LaunchAgent
      or a logon Scheduled Task. The hub listens on 127.0.0.1 (this machine only;
      Tailscale Serve works with that), or on every interface with --lan, at port
      8420, or the next free one when another user's hub (or another program) has
-     it; the address is kept in hub.yaml for later runs.
+     it; the address is kept in hub.toml for later runs.
   3. Add this machine to the hub, which installs its syred (` + "`syred install`" + `).
   4. Install a launcher that runs ` + "`syre open`" + `: an app menu entry and icons (Linux),
      ~/Applications/Syre.app (macOS), a Start menu shortcut and an Apps & features
@@ -120,7 +120,7 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 		return nil, err
 	}
 	// Setup installs syred (with this process's environment) in the same home as the
-	// hub; a non-default one goes into hub.yaml so the hub manages that syred.
+	// hub; a non-default one goes into hub.toml so the hub manages that syred.
 	if len(syrehome.HomeArgs(syrehome.StateDir())) > 0 {
 		layout.SyredHome = syrehome.StateDir()
 	}
@@ -213,6 +213,9 @@ func configHubURL(hubConfig string) string {
 	if hubConfig == "" {
 		return ""
 	}
+	if filepath.Base(hubConfig) == hubConfigName {
+		hubConfig = setupHubConfig(filepath.Dir(hubConfig))
+	}
 	if _, err := os.Stat(hubConfig); err != nil {
 		return ""
 	}
@@ -225,20 +228,20 @@ func configHubURL(hubConfig string) string {
 
 // setupHubConfig is the hub's config in the Syre home cfgDir: `syre serve` reads it
 // without --config, and `syre setup` writes it.
-func setupHubConfig(cfgDir string) string { return filepath.Join(cfgDir, hubConfigName) }
+func setupHubConfig(cfgDir string) string {
+	return (setup.Layout{HubDir: cfgDir}).ExistingHubConfigPath()
+}
 
 // hubConfigName is the hub config's name in the Syre home.
-const hubConfigName = "hub.yaml"
+const hubConfigName = "hub.toml"
 
 // hubTokensFiles are where this user's hub keeps its recovery key: next to the setup
 // hub's database (also where `syre open` runs a hub), and the one a hub on this
 // machine last recorded.
 func hubTokensFiles(l setup.Layout) []string {
 	files := []string{filepath.Join(l.HubDir, tokensFileName)}
-	if _, err := os.Stat(l.HubConfigPath()); err == nil {
-		if cfg, err := loadServeConfig(l.HubConfigPath()); err == nil {
-			files = append(files, resolveTokensFile(cfg))
-		}
+	if cfg, err := loadServeConfig(l.ExistingHubConfigPath()); err == nil {
+		files = append(files, resolveTokensFile(cfg))
 	}
 	if f := loadLocalHub().TokensFile; f != "" {
 		files = append(files, f)
@@ -298,7 +301,7 @@ func listenURL(addr string) string {
 	return "http://" + net.JoinHostPort(host, port)
 }
 
-// Healthy reports whether this user's hub answers. With no hub.yaml and no recorded
+// Healthy reports whether this user's hub answers. With no hub.toml and no recorded
 // hub, the URL is the default port, which another user's hub may hold on a shared
 // machine (SYR-X3J64); that one counts only if it accepts this user's recovery key, so
 // `syre setup --status` on a fresh account does not report another user's hub as

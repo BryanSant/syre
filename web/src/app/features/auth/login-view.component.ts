@@ -171,7 +171,7 @@ const POLL_FOR_MS = 2 * 60_000;
                 />
                 <p class="mt-1.5 fs-11 leading-snug text-[#7c7e86]">
                   For emergencies. It is <code class="font-mono-ide">recovery_key</code> in the
-                  hub's <code class="font-mono-ide">syre-tokens.yaml</code>.
+                  hub's <code class="font-mono-ide">syre-tokens.json</code>.
                 </p>
               </div>
               <button

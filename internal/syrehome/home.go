@@ -5,9 +5,9 @@
 //
 // The layout is flat:
 //
-//	<home>/syre.db, syre-tokens.yaml, syre-secret.key, hub.yaml   the hub
-//	<home>/local-hub.yaml, credentials.yaml                        the syre CLI
-//	<home>/syred.yaml, syred-<instance>.yaml                       `syred install`
+//	<home>/syre.db, syre-tokens.json, syre-secret.key, hub.toml   the hub
+//	<home>/local-hub.json, credentials.json                        the syre CLI
+//	<home>/syred.toml, syred-<instance>.toml                       `syred install`
 //	<home>/spool, run, scrollback, worker-id-*, logs, ...          syred's state
 //
 // $SYRE_CONFIG_DIR (the hub and CLI files) and $SYRE_STATE_DIR (syred's state and
@@ -32,7 +32,7 @@ const (
 	StateDirEnv = "SYRE_STATE_DIR"
 	// SyredHomeEnv is the home a hub gives the syred it manages on its own machine
 	// (SYR-9CXHJ); nothing else reads it. A hub never passes its own home on: without
-	// this (or hub.yaml's syred_home) that syred keeps its default, ~/.syre.
+	// this (or hub.toml's syred_home) that syred keeps its default, ~/.syre.
 	SyredHomeEnv = "SYRED_HOME"
 	// DirName is the home's name in the user's home directory.
 	DirName = ".syre"

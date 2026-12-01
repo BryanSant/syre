@@ -257,7 +257,7 @@ func copyFile(src, dst string, perm fs.FileMode) error {
 func rewriteMovedPaths(old, home string, moved []Move) {
 	for _, m := range moved {
 		switch filepath.Base(m.To) {
-		case "hub.yaml", "local-hub.yaml":
+		case "hub.toml", "hub.yaml", "local-hub.json", "local-hub.yaml":
 		default:
 			continue
 		}

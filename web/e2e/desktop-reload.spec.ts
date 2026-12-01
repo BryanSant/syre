@@ -69,7 +69,7 @@ test.describe('Desktop app reload (hub restart)', () => {
         });
         (window as unknown as Record<string, unknown>)['webkit'] = { messageHandlers: { syre: { postMessage() {} } } };
       });
-      const key = /recovery_key:\s*(\S+)/.exec(fs.readFileSync(path.join(tmpDir, 'syre-tokens.yaml'), 'utf8'))?.[1] ?? '';
+      const { recovery_key: key } = JSON.parse(fs.readFileSync(path.join(tmpDir, 'syre-tokens.json'), 'utf8'));
       await page.goto(baseURL);
       await page.getByRole('button', { name: 'Use recovery key' }).click();
       await page.locator('#token').fill(key);

@@ -120,7 +120,7 @@ func TestLocalHubHealthyIgnoresAnotherUsersHub(t *testing.T) {
 		t.Error("another user's hub on the default port counted as this user's")
 	}
 	if !other.healthyAt(ctx, base, true) {
-		t.Error("a hub at the address hub.yaml records: not healthy")
+		t.Error("a hub at the address hub.toml records: not healthy")
 	}
 	if own.healthyAt(ctx, "http://127.0.0.1:1", false) {
 		t.Error("nothing listening: healthy")
@@ -138,7 +138,7 @@ func TestSetupHubURLPrefersSetupsPort(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cfg, []byte("db_path: x.db\nlisten_addr: \":8421\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfg, []byte("db_path = \"x.db\"\nlisten_addr = \":8421\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := resolveHub("", "", ""); got.URL != "http://127.0.0.1:8421" {
@@ -175,7 +175,7 @@ func TestOpenUsesSetupsHubNotTheDefaultPort(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cfg, []byte("listen_addr: \"127.0.0.1:"+strconv.Itoa(freePort)+"\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfg, []byte("listen_addr = \"127.0.0.1:"+strconv.Itoa(freePort)+"\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var startedIn, startedWith string
@@ -191,13 +191,13 @@ func TestOpenUsesSetupsHubNotTheDefaultPort(t *testing.T) {
 		if err := recordLocalHub(strings.TrimPrefix(base, "http://"), tokens); err != nil {
 			t.Fatal(err)
 		}
-		return os.WriteFile(cfg, []byte("listen_addr: \""+strings.TrimPrefix(base, "http://")+"\"\n"), 0o600)
+		return os.WriteFile(cfg, []byte("listen_addr = \""+strings.TrimPrefix(base, "http://")+"\"\n"), 0o600)
 	})
 	var out bytes.Buffer
 	if err := runOpen(context.Background(), &out, openOptions{noBrowser: true}); err != nil {
 		t.Fatalf("open: %v\n%s", err, out.String())
 	}
-	// A plain serve reads the home's hub.yaml, as the logon service does.
+	// A plain serve reads the home's hub.toml, as the logon service does.
 	if startedWith != "serve" || startedIn != dir {
 		t.Fatalf("hub started in %q with %q, want %q with \"serve\" (the other user's hub was taken for ours)", startedIn, startedWith, dir)
 	}
