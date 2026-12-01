@@ -263,22 +263,36 @@ test.describe('Mode UI (desktop)', () => {
       ).toBe(true);
 
       const tabs = page.getByTestId('command-tabs');
+      const executorTab = tabs.getByRole('tab', { name: 'Executor' });
       const viewport = tabs.locator('.sy-tab-viewport');
       const left = tabs.getByRole('button', { name: 'Scroll tabs left' });
       const right = tabs.getByRole('button', { name: 'Scroll tabs right' });
       await expect(right).toBeHidden();
+      const totalWidth = await tabs.evaluate((el) => {
+        const pinned = el.querySelector('[role="tablist"]') as HTMLElement;
+        const track = el.querySelector('.sy-tab-viewport > div') as HTMLElement;
+        return pinned.offsetWidth + track.clientWidth;
+      });
       await tabs.evaluate((el, width) => {
         el.style.width = `${width - 20}px`;
-      }, await viewport.locator(':scope > div').evaluate((el) => el.clientWidth));
+      }, totalWidth);
       await expect(tabs.locator('button[aria-label="Scroll tabs right"]')).toBeAttached();
       await viewport.evaluate((el) => { el.scrollLeft = 0; });
       await expect(right).toBeVisible();
       await expect(left).toBeHidden();
       await expect(viewport).toHaveCSS('scrollbar-width', 'none');
       await expect(viewport).toHaveCSS('overflow-y', 'hidden');
+      const execBoxBefore = (await executorTab.boundingBox())!;
       await right.click();
       await expect(right).toBeHidden();
       await expect(left).toBeVisible();
+      await expect(executorTab).toBeVisible();
+      const execBoxAfter = (await executorTab.boundingBox())!;
+      const leftBox = (await left.boundingBox())!;
+      const viewportBox = (await viewport.boundingBox())!;
+      expect(execBoxAfter.x).toBeCloseTo(execBoxBefore.x, 1);
+      expect(leftBox.x).toBeGreaterThanOrEqual(execBoxAfter.x + execBoxAfter.width - 1);
+      expect(leftBox.x + leftBox.width).toBeLessThanOrEqual(viewportBox.x + 1);
       await left.click();
       await expect(left).toBeHidden();
       await expect(right).toBeVisible();

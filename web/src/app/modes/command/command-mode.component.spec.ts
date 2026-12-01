@@ -346,4 +346,43 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
     expect(img?.getAttribute('alt')).toBe('');
     expect(cmdTab.querySelector('app-icon')).toBeNull();
   });
+
+  it('pins the Executor tab to the left of the scroll-left button and outside the scroll viewport', () => {
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    fleet.upsertTask(task('t1', 't-p11j6', { title: 'First task' }));
+    fleet.upsertTask(task('t2', 't-9k2m1', { title: 'Second task' }));
+
+    const tabStore = TestBed.inject(CommandTabsStore);
+    tabStore.add('t1');
+    tabStore.add('t2');
+
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const strip = el.querySelector('[data-testid="command-tabs"]') as HTMLElement;
+    const tablist = strip.querySelector('[role="tablist"]') as HTMLElement;
+    const execTab = strip.querySelector('[data-tab="executor"] [role="tab"]') as HTMLElement;
+    const viewport = strip.querySelector('.sy-tab-viewport') as HTMLElement;
+
+    // Executor lives in the pinned tablist outside the scrollable viewport; other tabs live inside the viewport and are aria-owned by the tablist.
+    expect(tablist.contains(execTab)).toBe(true);
+    expect(viewport.contains(execTab)).toBe(false);
+    expect(tablist.getAttribute('aria-owns')).toBe('sy-ctab-t1 sy-ctab-t2');
+    expect(viewport.querySelector('#sy-ctab-t1')).toBeTruthy();
+    expect(viewport.querySelector('#sy-ctab-t2')).toBeTruthy();
+    // Tablist still owns no non-tab buttons (close/scroll/new).
+    expect(tablist.querySelectorAll('button:not([role="tab"])').length).toBe(0);
+
+    // When overflowing, DOM order is: pinned Executor, Scroll tabs left (<), viewport, Scroll tabs right (>).
+    fixture.componentInstance.tabsOverflow.set(true);
+    fixture.detectChanges();
+    const children = Array.from(strip.children);
+    const leftBtn = strip.querySelector('button[aria-label="Scroll tabs left"]') as HTMLElement;
+    const rightBtn = strip.querySelector('button[aria-label="Scroll tabs right"]') as HTMLElement;
+    expect(children.indexOf(tablist)).toBeLessThan(children.indexOf(leftBtn));
+    expect(children.indexOf(leftBtn)).toBeLessThan(children.indexOf(viewport));
+    expect(children.indexOf(viewport)).toBeLessThan(children.indexOf(rightBtn));
+  });
 });
