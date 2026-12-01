@@ -78,9 +78,17 @@ func run() int {
 		return fallback(*syre, err.Error())
 	}
 	if ln != nil {
+		home, _ := syrehome.Home()
 		go host.Serve(ln, func() {
 			logf("another launch: showing the window")
-			a.onMain(func() { a.present("") })
+			a.onMain(func() {
+				// `syre open --path` (the tray) left a deep link for the running app.
+				if path := desktop.TakeOpenPath(home); path != "" {
+					a.bridge.NotificationClicked(path)
+					return
+				}
+				a.present("")
+			})
 		})
 	}
 	gMainLoopRun(a.loop)

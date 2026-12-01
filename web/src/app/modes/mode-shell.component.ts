@@ -18,6 +18,7 @@ import { IconComponent } from '../shared/icon.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
 import { MODES } from '../app.routes';
 import { FleetStripComponent } from './command/fleet-strip.component';
+import { UpdateBannerComponent } from '../features/update/update-banner.component';
 import { ariaShortcut, isApplePlatform, shortcutLabel } from '../layout/hotkey.service';
 import { MODE_PANELS, ModeUiStore, PanelSide } from './mode-ui.store';
 
@@ -64,7 +65,7 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
   selector: 'sy-mode-shell',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, TooltipDirective, PauseEverythingComponent, PausedBannerComponent, FleetStripComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, TooltipDirective, PauseEverythingComponent, PausedBannerComponent, FleetStripComponent, UpdateBannerComponent],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <header #header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" data-testid="mode-header" [attr.data-sy-titlebar]="host.titleBar() ? '' : null" [style.padding-left.px]="titleBarInset()">
@@ -171,6 +172,7 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
 
       <div class="flex flex-col flex-1 min-w-0 min-h-0">
         <sy-paused-banner />
+        <sy-update-banner />
 
         @if (showBanner()) {
           <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1 px-4 py-1.5 fs-12.5 shrink-0 border-b border-[var(--sy-hairline)]" [class.bg-[var(--sy-amber-soft)]]="needsYou.count() > 0" data-testid="status-banner" role="status">

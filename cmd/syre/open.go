@@ -90,6 +90,9 @@ type openOptions struct {
 	// fallback opens a Chromium-family browser's app window (--app), else the default
 	// browser: the desktop app's last resort when its web view can't start.
 	fallback bool
+	// path is a deep link to open (/updates, /settings, /fleet/<sid>; SYR-4X3J3): the
+	// tray's menu items.
+	path string
 }
 
 func newOpenCmd() *cobra.Command {
@@ -116,6 +119,7 @@ func newOpenCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&o.browser, "browser", false, "Open the default browser, even with the Syre app installed")
 	cmd.Flags().BoolVar(&o.json, "json", false, "Print the sign-in link and the hub's origin as JSON (the Syre app runs this)")
 	cmd.Flags().BoolVar(&o.fallback, "fallback", false, "Open a Chromium-family app window, else the default browser")
+	cmd.Flags().StringVar(&o.path, "path", "", "Open Syre on this page: /updates, /settings or /fleet/<machine>")
 	_ = cmd.Flags().MarkHidden("json")
 	_ = cmd.Flags().MarkHidden("fallback")
 	return cmd
@@ -135,6 +139,9 @@ func openArgs(_ *cobra.Command, args []string) error {
 }
 
 func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
+	if o.path != "" && desktop.DeepLink(o.path) == "" {
+		return fmt.Errorf("--path %q: Syre opens /updates, /settings or /fleet/<machine>", o.path)
+	}
 	dir, err := configDir()
 	if err != nil {
 		return err
@@ -239,7 +246,12 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 	// The Syre app (SYR-MAZXQ) signs its own window in: start it, or bring it forward.
 	// The app's own `syre open --json` carries desktop.EnvApp, so it never loops back.
 	if !o.json && !o.noBrowser && !o.browser && !o.fallback && os.Getenv(desktop.EnvApp) == "" {
-		if started, err := startDesktopApp(dir); started {
+		if o.path != "" {
+			// The running app takes it when it shows its window; a starting one when it
+			// signs in (below, with --json).
+			_ = desktop.WriteOpenPath(dir, o.path)
+		}
+		if started, err := startDesktopApp(dir, o.path); started {
 			logf("opening the Syre app")
 			return nil
 		} else if err != nil {
@@ -250,6 +262,14 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 	if err := client.DoJSON(ctx, http.MethodPost, "/api/pairing-codes", map[string]any{"launcher": true}, &pc); err != nil {
 		return friendlyAPIError(fmt.Errorf("sign-in link: %w", err))
 	}
+	link := pc.URL
+	if o.json {
+		// A deep link left for the app (the tray started it): it opens once signed in.
+		link = desktop.WithNext(link, desktop.TakeOpenPath(dir))
+	} else {
+		link = desktop.WithNext(link, o.path)
+	}
+	pc.URL = link
 	if o.json {
 		b, err := json.Marshal(desktop.Link{URL: pc.URL, Origin: desktop.OriginOf(pc.URL)})
 		if err != nil {

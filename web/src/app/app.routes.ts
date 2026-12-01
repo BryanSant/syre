@@ -1,4 +1,5 @@
-import { Route, UrlMatchResult, UrlSegment, Routes } from '@angular/router';
+import { Injector, inject } from '@angular/core';
+import { CanActivateFn, Route, Router, UrlMatchResult, UrlSegment, Routes } from '@angular/router';
 import { resolveSidRoute, sidMatcher } from './core/routing/sid-links';
 import { DEV_ROUTES } from './dev/dev-routes';
 
@@ -20,6 +21,21 @@ export function modeMatcher(mode: string): (segments: UrlSegment[]) => UrlMatchR
     const posParams: Record<string, UrlSegment> = {};
     if (segments[1]) posParams['sid'] = segments[1];
     return { consumed: segments, posParams };
+  };
+}
+
+/** A guard that opens a global dialog and lands on the default mode instead. */
+export function openDialog(which: 'updates' | 'settings'): CanActivateFn {
+  return () => {
+    const injector = inject(Injector);
+    const target = inject(Router).parseUrl(isPhoneWidth() ? '/inbox' : '/command');
+    // Loaded lazily: the store imports modules that import this file.
+    return import('./modes/mode-ui.store').then(({ ModeUiStore }) => {
+      const ui = injector.get(ModeUiStore);
+      if (which === 'updates') ui.updatesOpen.set(true);
+      else ui.openSettings();
+      return target;
+    });
   };
 }
 
@@ -97,6 +113,10 @@ export const routes: Routes = [
         title: 'Session · Syre',
         loadComponent: () => import('./modes/mobile/mobile-session.component').then((m) => m.MobileSessionComponent),
       },
+      // Deep links the native menus and tray open (syre open --path /updates, /settings):
+      // open the dialog over the default mode.
+      { path: 'updates', canActivate: [openDialog('updates')], children: [] },
+      { path: 'settings', canActivate: [openDialog('settings')], children: [] },
       { path: '', loadComponent: modeShell, children: modeRoutes },
     ],
   },

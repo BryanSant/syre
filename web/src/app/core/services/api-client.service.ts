@@ -1,4 +1,5 @@
 import type { CurrentFile, PathRoots, SaveSessionResult, ToolCallDetail, TranscriptSource } from '../models/file-view.models';
+import type { UpdateSettings, UpdateStatus } from '../models/update.models';
 import type { Person } from '../state/people.store';
 import type { WorkspaceFolders } from '../../shared/machines/workspace-folder';
 import type { ChatScopeView, MachineGroup, MachineTarget } from '../../shared/machines/machine-target';
@@ -251,6 +252,22 @@ export class ApiClientService {
   /** Redeems a pairing code (/pair/{code}); the hub sets the session cookie. */
   pair(code: string, name: string): Promise<PairResponse> {
     return this.request('/api/auth/pair', { method: 'POST', body: JSON.stringify({ code, name }) });
+  }
+
+  getUpdate(): Promise<UpdateStatus> {
+    return this.request<UpdateStatus>('/api/update');
+  }
+
+  checkUpdate(): Promise<UpdateStatus> {
+    return this.request<UpdateStatus>('/api/update/check', { method: 'POST' });
+  }
+
+  applyUpdate(): Promise<UpdateStatus> {
+    return this.request<UpdateStatus>('/api/update/apply', { method: 'POST' });
+  }
+
+  putUpdateSettings(settings: UpdateSettings): Promise<UpdateStatus> {
+    return this.request<UpdateStatus>('/api/update/settings', { method: 'PUT', body: JSON.stringify(settings) });
   }
 
   listDevices(): Promise<DevicesResponse> {

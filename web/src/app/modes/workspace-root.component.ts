@@ -27,6 +27,8 @@ import { DevicesDialogComponent } from '../features/auth/devices-dialog.componen
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { IconComponent } from '../shared/icon.component';
 import { ModeUiStore } from './mode-ui.store';
+import { UpdateDialogComponent } from '../features/update/update-dialog.component';
+import { UpdateStore } from '../core/state/update.store';
 import { machineContext, repoContext } from './session-entry';
 
 /**
@@ -53,6 +55,7 @@ import { machineContext, repoContext } from './session-entry';
     IconComponent,
     FileViewerHostComponent,
     ToastHostComponent,
+    UpdateDialogComponent,
   ],
   host: { class: 'block h-dvh w-screen overflow-hidden bg-[var(--sy-bg-canvas)] text-[var(--sy-text)]' },
   template: `
@@ -77,6 +80,7 @@ import { machineContext, repoContext } from './session-entry';
         [focusSection]="ui.settingsSection()"
         (close)="ui.closeSettings()"
         (openDevices)="ui.closeSettings(); ui.devicesOpen.set($event)"
+        (openUpdates)="ui.closeSettings(); ui.updatesOpen.set(true)"
       />
     }
     @if (ui.sessionRequest(); as req) {
@@ -110,6 +114,9 @@ import { machineContext, repoContext } from './session-entry';
     @if (ui.paletteOpen()) {
       <sy-mode-palette (close)="ui.paletteOpen.set(false)" />
     }
+    @if (ui.updatesOpen()) {
+      <sy-update-dialog (close)="ui.updatesOpen.set(false)" />
+    }
   `,
 })
 export class WorkspaceRootComponent implements OnInit, OnDestroy {
@@ -128,6 +135,7 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
   private readonly commandTabs = inject(CommandTabsStore);
   private readonly nav = inject(SessionNavService);
   private readonly router = inject(Router);
+  private readonly updates = inject(UpdateStore);
 
   readonly inspectedWorker = computed(() => {
     const id = this.ui.inspectedWorkerId();
@@ -171,6 +179,7 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
       .catch(() => undefined)
       .finally(() => this.ui.chatsLoaded.set(true));
     void this.setup.load();
+    void this.updates.load();
     this.socket.connect();
   }
 

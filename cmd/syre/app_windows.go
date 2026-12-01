@@ -403,6 +403,10 @@ func (a *app) windowProc(hwnd windows.HWND, m uint32, w, l uintptr) uintptr {
 		return 0
 	case wmShow:
 		a.showWindowFront()
+		// `syre open --path` (the tray) left a deep link for the running app.
+		if path := desktop.TakeOpenPath(a.home); path != "" {
+			a.openInPage(path)
+		}
 		return 0
 	case wmTray:
 		switch loWord(l) {

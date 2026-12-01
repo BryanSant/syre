@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
+import { deepLinkFromSearch } from '../../core/routing/deep-link';
 
 /**
  * The /pair/{code} route for a browser that is already signed in: there is nothing to
@@ -15,6 +16,7 @@ import { Router } from '@angular/router';
 export class PairRedirectComponent {
   constructor() {
     const router = inject(Router);
-    queueMicrotask(() => void router.navigateByUrl('/', { replaceUrl: true }));
+    const next = typeof location === 'undefined' ? null : deepLinkFromSearch(location.search);
+    queueMicrotask(() => void router.navigateByUrl(next ?? '/', { replaceUrl: true }));
   }
 }

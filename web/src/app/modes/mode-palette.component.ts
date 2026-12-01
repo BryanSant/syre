@@ -151,6 +151,7 @@ export class ModePaletteComponent {
       act('add-machine', 'Add a machine…', 'server', () => this.ui.openMachines('add')),
       act('machines', 'Machines…', 'server', () => this.ui.openMachines()),
       act('settings', 'Settings', 'settings', () => this.ui.openSettings()),
+      act('updates', 'Check for Updates…', 'release', () => this.ui.updatesOpen.set(true)),
       {
         id: 'forges',
         group: 'Actions',

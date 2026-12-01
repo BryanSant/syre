@@ -1,4 +1,6 @@
 import { PeopleStore, Person } from '../state/people.store';
+import { UpdateStore } from '../state/update.store';
+import type { UpdateStatus } from '../models/update.models';
 import type { ChatScopeView, MachineGroup } from '../../shared/machines/machine-target';
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import {
@@ -79,6 +81,7 @@ export class SyreSocketService {
   private readonly notifications = inject(NotificationService);
   private readonly auth = inject(AuthService);
   private readonly devices = inject(DevicesStore);
+  private readonly updates = inject(UpdateStore);
 
   readonly state = signal<ConnectionState>('disconnected');
 
@@ -420,6 +423,10 @@ export class SyreSocketService {
         // The hub's delivery to the desktop app's subscription (SYR-MAZXQ); a browser
         // gets Web Push instead and ignores this.
         this.notifications.showHubNotification(env.payload as HubNotification);
+        break;
+      }
+      case 'update.status': {
+        this.updates.apply(env.payload as UpdateStatus);
         break;
       }
       case 'agent.login.event': {

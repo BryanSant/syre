@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { deepLinkFromSearch } from './core/routing/deep-link';
 import { NavigationError, Router, RouterOutlet } from '@angular/router';
 import { AppUpdateService } from './core/services/app-update.service';
 import { AuthService } from './core/services/auth.service';
@@ -77,10 +78,13 @@ export class App implements OnInit {
     void this.router.navigateByUrl(`/pair/${code}`);
   }
 
+  /** A deep link the sign-in link carried (?next=, from the tray): opened once signed in. */
+  private readonly next = typeof location === 'undefined' ? null : deepLinkFromSearch(location.search);
+
   /** Paired (or cancelled): drop the code from the address bar and open the app. */
   leavePairing(): void {
     this.pairCode.set('');
-    void this.router.navigateByUrl('/', { replaceUrl: true });
+    void this.router.navigateByUrl(this.next ?? '/', { replaceUrl: true });
   }
 
   ngOnInit(): void {

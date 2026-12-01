@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/BryanSant/syre/internal/desktop"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
@@ -31,13 +32,18 @@ func macApp(dir string) (string, bool) {
 	return l.AppDir, true
 }
 
-// startDesktopApp opens Syre.app, which signs its window in (tests replace it).
-var startDesktopApp = func(dir string) (bool, error) {
+// startDesktopApp opens Syre.app, which signs its window in (tests replace it). A deep
+// link goes to it as syre://open<path> (launcher.m reads only the allowed ones).
+var startDesktopApp = func(dir, path string) (bool, error) {
 	app, ok := macApp(dir)
 	if !ok {
 		return false, nil
 	}
-	if err := exec.Command("open", app).Run(); err != nil {
+	args := []string{app}
+	if desktop.DeepLink(path) != "" {
+		args = []string{"-a", app, setup.URLScheme + "://open" + path}
+	}
+	if err := exec.Command("open", args...).Run(); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -45,7 +51,7 @@ var startDesktopApp = func(dir string) (bool, error) {
 
 // runAppWindow hands over to Syre.app: on macOS the window is Syre.app's own.
 func runAppWindow(_ context.Context, _ io.Writer, dir string) error {
-	started, err := startDesktopApp(dir)
+	started, err := startDesktopApp(dir, "")
 	if started {
 		return nil
 	}

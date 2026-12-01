@@ -17,7 +17,7 @@ func stubOpen(t *testing.T, start func(dir string, args []string, logFile string
 	t.Helper()
 	var opened []string
 	prevApp := startDesktopApp
-	startDesktopApp = func(string) (bool, error) { return false, nil }
+	startDesktopApp = func(string, string) (bool, error) { return false, nil }
 	t.Cleanup(func() { startDesktopApp = prevApp })
 	prevOpen, prevStart := openURL, startHubProcess
 	openURL = func(link string) error { opened = append(opened, link); return nil }
@@ -186,7 +186,7 @@ func TestOpenStartsTheAppWhenInstalled(t *testing.T) {
 	localAuthHub(t, dir)
 	opened := stubOpen(t, nil)
 	apps := 0
-	startDesktopApp = func(string) (bool, error) { apps++; return true, nil }
+	startDesktopApp = func(string, string) (bool, error) { apps++; return true, nil }
 	var out bytes.Buffer
 	if err := runOpen(context.Background(), &out, openOptions{}); err != nil {
 		t.Fatal(err)

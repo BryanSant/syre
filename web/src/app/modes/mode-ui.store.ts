@@ -53,6 +53,8 @@ export class ModeUiStore {
   readonly workLoaded = computed(() => this.fleetLoaded() && this.chatsLoaded());
   readonly paletteOpen = signal(false);
   readonly settingsOpen = signal(false);
+  /** The Update dialog (Check for Updates…; SYR-AXR9K). */
+  readonly updatesOpen = signal(false);
   readonly settingsSection = signal<'forges' | 'executor' | null>(null);
   /** The Machines dialog and the mode it shows (browse, select, add); null when closed. */
   readonly machinesDialog = signal<MachinesDialogState | null>(null);
@@ -144,5 +146,6 @@ export class ModeUiStore {
     this.projectsOpen.set(false);
     this.auditOpen.set(false);
     this.devicesOpen.set(null);
+    this.updatesOpen.set(false);
   }
 }

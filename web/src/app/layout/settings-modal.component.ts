@@ -1,4 +1,5 @@
 import { PeopleStore } from '../core/state/people.store';
+import { UpdateStore } from '../core/state/update.store';
 import { WorkspaceFolderInputComponent } from '../shared/machines/workspace-folder-input.component';
 import { BranchTemplateInputComponent } from '../shared/work-context/branch-template-input.component';
 import { MachineTargetPickerComponent } from '../shared/machines/machine-target-picker.component';
@@ -385,6 +386,15 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         <sy-question-insights id="settings-questions" class="block" />
 
         <app-machine-credentials-security id="settings-security" class="block" />
+
+        <!-- Software update (SYR-AXR9K) -->
+        <div id="settings-updates" class="rounded-[var(--sy-radius-lg)] bg-black/20 p-4 flex items-center gap-3" data-testid="settings-updates">
+          <div class="flex-1 min-w-0">
+            <div class="fs-11 font-semibold uppercase tracking-wider text-[#8e9098]">Software update</div>
+            <p class="mt-1 fs-12 text-[#a1a3ab]">Syre {{ updates.status()?.current || '' }}. Syre updates itself and every machine when a new version is published.</p>
+          </div>
+          <button type="button" class="sy-btn sy-btn-sm" data-testid="settings-check-updates" (click)="openUpdates.emit()">Check for Updates…</button>
+        </div>
         </div>
        </div>
 
@@ -426,6 +436,9 @@ export class SettingsModalComponent implements OnInit {
   readonly close = output<void>();
   /** Opens Settings → Devices on a view. */
   readonly openDevices = output<DevicesView>();
+  /** Check for Updates… (SYR-AXR9K). */
+  readonly openUpdates = output<void>();
+  readonly updates = inject(UpdateStore);
   /** How long machine vitals and heat are kept (fixed tiers on the hub). */
 
   private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -472,6 +485,7 @@ export class SettingsModalComponent implements OnInit {
     { id: 'llm', label: 'API key' },
     { id: 'questions', label: 'Questions' },
     { id: 'security', label: 'Security' },
+    { id: 'updates', label: 'Updates' },
   ]);
   /** The section the column is showing, highlighted in the nav. */
   readonly activeSection = signal('session');

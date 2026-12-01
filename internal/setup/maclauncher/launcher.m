@@ -8,6 +8,8 @@
 // only ever shows the hub's origin:
 //   - other http(s) and mailto links open in the default browser;
 //   - syre:// (the signed-out page's Sign in button) signs the window in again;
+//     syre://open/<path> (the tray, `syre open --path`) also opens <path> in the window,
+//     for the few deep links that exist (/updates, /settings);
 //   - anything else is dropped.
 // The page talks to the app through the "syre" script message handler: native
 // notifications, the notification permission, and opening links outside. A
@@ -154,10 +156,47 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
   [self signIn];
 }
 
+// DeepLinkPath is the in-app path of syre://open/<path> for the deep links the tray and
+// `syre open --path` use; nil for any other URL (which only shows the window).
+static NSString *DeepLinkPath(NSString *raw) {
+  NSURL *u = [NSURL URLWithString:raw ?: @""];
+  if (![u.scheme.lowercaseString isEqualToString:@"syre"] || ![u.host.lowercaseString isEqualToString:@"open"]) return nil;
+  NSString *p = u.path ?: @"";
+  for (NSString *allowed in @[ @"/updates", @"/settings" ]) {
+    if ([p isEqualToString:allowed]) return p;
+  }
+  if ([p hasPrefix:@"/fleet/"] && p.length < 64 && IsAppPath(p)) return p;
+  return nil;
+}
+
 - (void)getURL:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
-  // syre://… from a browser: the URL is deliberately ignored.
+  // syre://… from a browser or the tray: only the allowed deep links are read.
+  NSString *path = DeepLinkPath([[event paramDescriptorForKeyword:keyDirectObject] stringValue]);
+  if (path) {
+    [self openAppPath:path];
+    return;
+  }
   [self showWindow];
   if (!self.loaded) [self signIn];
+}
+
+// openAppPath shows the window on an in-app path (once the page has loaded).
+- (void)openAppPath:(NSString *)path {
+  [self showWindow];
+  if (self.loaded) {
+    [self sendEvent:@{@"type" : @"open", @"url" : path}];
+  } else {
+    self.pendingOpen = path;
+    [self signIn];
+  }
+}
+
+- (void)checkForUpdates:(id)sender {
+  [self openAppPath:@"/updates"];
+}
+
+- (void)openSettings:(id)sender {
+  [self openAppPath:@"/settings"];
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
@@ -694,6 +733,9 @@ static NSMenuItem *Item(NSString *title, SEL action, NSString *key, NSEventModif
 
   NSMenu *app = [[NSMenu alloc] initWithTitle:@"Syre"];
   [app addItem:Item(@"About Syre", @selector(orderFrontStandardAboutPanel:), @"", 0, NSApp)];
+  [app addItem:Item(@"Check for Updates…", @selector(checkForUpdates:), @"", 0, self)];
+  [app addItem:[NSMenuItem separatorItem]];
+  [app addItem:Item(@"Settings…", @selector(openSettings:), @",", cmd, self)];
   [app addItem:[NSMenuItem separatorItem]];
   [app addItem:Item(@"Hide Syre", @selector(hide:), @"h", cmd, NSApp)];
   [app addItem:Item(@"Hide Others", @selector(hideOtherApplications:), @"h", cmd | NSEventModifierFlagOption, NSApp)];
