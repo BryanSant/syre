@@ -317,7 +317,9 @@ func TestVitalsBucketFlushedAndKeptAcrossShutdown(t *testing.T) {
 	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", HostGroup: "g", OS: "linux", Arch: "amd64", Status: "online", LastSeenAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	t0 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	// Near the real clock: the hub's vitalsLoop prunes old raw rows at start, and a
+	// fixed date months back lost its rows when that pass landed mid-test (SYR-ADP7T).
+	t0 := time.Now().UTC().Truncate(time.Hour)
 	m := &protocol.WorkerMetrics{CPUPercent: 40, MemUsedMB: 1000, MemTotalMB: 10000}
 	th.h.updateHeat("w1", m, 8, 0, 4, t0)
 	th.h.updateHeat("w1", m, 8, 0, 4, t0.Add(10*time.Second))
