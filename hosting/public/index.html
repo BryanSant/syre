@@ -15,7 +15,7 @@
   <link rel="icon" href="syre-logo.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Kings&display=swap" rel="stylesheet" />
   <style>
     /* Syre's tokens: the shield's navy for ground, its blue for structure, the crown's gold for the one thing that matters. */
     :root {
@@ -43,9 +43,9 @@
       --r-sm: 5px;
       --r-md: 9px;
       --r-lg: 16px;
-      --display: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif;
+      --display: "Kings", "Instrument Sans", system-ui, sans-serif;
       --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-      --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       --nav-h: 60px;
       --max: 1160px;
       --gutter: clamp(16px, 4vw, 40px);
@@ -71,10 +71,10 @@
     a:hover { color: var(--bright); }
     :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
     code { font-family: var(--mono); font-size: 0.88em; color: var(--bright); background: rgba(var(--blue-rgb), 0.1); border: 1px solid rgba(var(--blue-rgb), 0.18); padding: 0.05em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
-    h1, h2, h3 { font-family: var(--display); color: var(--bright); margin: 0; letter-spacing: -0.02em; }
-    h1 { font-size: clamp(2.4rem, 5.6vw, 4.1rem); line-height: 1.02; font-weight: 800; }
-    h2 { font-size: clamp(1.8rem, 3.6vw, 2.7rem); line-height: 1.08; font-weight: 700; }
-    h3 { font-size: 1.32rem; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
+    h1, h2, h3 { font-family: var(--display); color: var(--bright); margin: 0; font-weight: 400; letter-spacing: -0.02em; }
+    h1 { font-size: clamp(2.4rem, 5.6vw, 4.1rem); line-height: 1.02; }
+    h2 { font-size: clamp(1.8rem, 3.6vw, 2.7rem); line-height: 1.08; }
+    h3 { font-size: 1.32rem; line-height: 1.25; letter-spacing: -0.01em; }
     p { margin: 0; }
     .wrap { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
     .skip { position: absolute; left: -9999px; top: 8px; z-index: 100; background: var(--gold); color: var(--ink); padding: 8px 14px; border-radius: var(--r-sm); font-weight: 600; }
@@ -85,7 +85,7 @@
     .nav-inner { height: 100%; display: flex; align-items: center; gap: 6px; max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
     .brand { display: flex; align-items: center; gap: 10px; color: var(--bright); text-decoration: none; margin-right: auto; min-width: 0; }
     .brand img { width: 31px; height: 31px; flex: none; }
-    .brand b { font-family: var(--display); font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
+    .brand b { font-family: var(--display); font-size: 1.3rem; font-weight: 400; letter-spacing: -0.02em; }
     .brand small { color: var(--dim); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .nav a.link { color: var(--mu); text-decoration: none; font-size: 0.93rem; padding: 8px 10px; border-radius: var(--r-sm); }
     .nav a.link:hover { color: var(--bright); background: var(--s1); }
@@ -189,7 +189,7 @@
     .questions { margin-top: 44px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line); }
     .q { padding: 26px 26px 6px 0; }
     .q + .q { padding-left: 26px; border-left: 1px solid var(--line); }
-    .q .mark { font-family: var(--display); font-size: 2.6rem; line-height: 1; color: var(--gold); font-weight: 800; }
+    .q .mark { font-family: var(--display); font-size: 2.6rem; line-height: 1; color: var(--gold); font-weight: 400; }
     .q h3 { margin-top: 12px; }
     .q p { margin-top: 10px; color: var(--mu); }
     .answer { margin-top: 44px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; background: var(--s1); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: var(--r-md); padding: 22px 26px; }
@@ -240,7 +240,7 @@
     .install { margin-top: 48px; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 20px; align-items: start; }
     .card { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: clamp(20px, 3vw, 28px); min-width: 0; }
     .card h3 { display: flex; align-items: center; gap: 12px; }
-    .step { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 700 0.95rem/1 var(--display); color: #1b1404; background: var(--gold); }
+    .step { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 400 0.95rem/1 var(--display); color: #1b1404; background: var(--gold); }
     .card p { margin-top: 12px; color: var(--mu); }
     .card .code-block { margin-top: 14px; }
     .checks { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; font-size: 0.94rem; }
