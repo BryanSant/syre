@@ -1,9 +1,10 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { provideRouter } from '@angular/router';
 import { HOST_WINDOW } from '../../core/services/host.service';
 import { ContextMenuDirective } from './context-menu.directive';
-import { ContextMenuHostComponent } from './context-menu-host.component';
+import { CONTEXT_MENU_LEAVE_MS, ContextMenuHostComponent } from './context-menu-host.component';
 import { ContextMenuEntry, normalizeMenuEntries } from './context-menu.models';
 import { ContextMenuService } from './context-menu.service';
 
@@ -85,6 +86,46 @@ describe('ContextMenu', () => {
     fixture.detectChanges();
     expect(fixture.componentInstance.lastAction).toBe('one');
     expect(service.state()).toBeNull();
+  });
+
+  it('grows away from the click point and fades out before it is removed', () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, service } = setup('macos');
+      const zone = fixture.nativeElement.querySelector('#custom-zone') as HTMLElement;
+      const panel = () => fixture.nativeElement.querySelector('[role="menu"]') as HTMLElement | null;
+      zone.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 }));
+      fixture.detectChanges();
+
+      // Opened below-right of the click: the click is the panel's top-left corner.
+      const first = panel()!;
+      expect(first.classList).toContain('sy-context-menu');
+      expect(first.style.transformOrigin).toBe('0px 0px');
+      expect(first.classList).not.toContain('sy-menu-up');
+
+      service.close();
+      fixture.detectChanges();
+      expect(panel()).toBe(first);
+      expect(first.classList).toContain('sy-menu-leaving');
+      vi.advanceTimersByTime(CONTEXT_MENU_LEAVE_MS + 1);
+      fixture.detectChanges();
+      expect(panel()).toBeNull();
+
+      // Reopening mid-fade replaces the fading panel with a fresh one that animates in.
+      zone.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 }));
+      fixture.detectChanges();
+      service.close();
+      fixture.detectChanges();
+      zone.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 90 }));
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelectorAll('[role="menu"]').length).toBe(1);
+      expect(panel()!.classList).not.toContain('sy-menu-leaving');
+      vi.advanceTimersByTime(CONTEXT_MENU_LEAVE_MS + 1);
+      fixture.detectChanges();
+      expect(panel()).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('supports keyboard navigation (ArrowDown, Enter, Escape) and skips disabled items', () => {

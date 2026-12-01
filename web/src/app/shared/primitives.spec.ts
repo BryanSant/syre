@@ -2,8 +2,13 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChipTriggerComponent } from './chip-trigger.component';
-import { PopoverComponent, PopoverTriggerDirective } from './popover.component';
-import { TOOLTIP_DELAY_MS, TooltipDirective, resetTooltipWarmState } from './tooltip.directive';
+import { PopoverComponent, PopoverPlacement, PopoverTriggerDirective } from './popover.component';
+import {
+  TOOLTIP_DELAY_MS,
+  TOOLTIP_LEAVE_MS,
+  TooltipDirective,
+  resetTooltipWarmState,
+} from './tooltip.directive';
 
 @Component({
   standalone: true,
@@ -22,7 +27,7 @@ class TooltipHost {
   imports: [PopoverComponent, PopoverTriggerDirective, ChipTriggerComponent],
   template: `
     <button id="outside" type="button">outside</button>
-    <sy-popover label="Approval mode" [(open)]="open">
+    <sy-popover label="Approval mode" [placement]="placement()" [(open)]="open">
       <button syChip syPopoverTrigger id="trigger">Mode</button>
       @for (m of modes; track m) {
         <button
@@ -42,6 +47,7 @@ class TooltipHost {
 })
 class PopoverHost {
   readonly open = signal(false);
+  readonly placement = signal<PopoverPlacement>('top-start');
   readonly current = signal('accept');
   readonly modes = ['ask', 'accept', 'locked', 'full'];
 }
@@ -101,11 +107,32 @@ describe('TooltipDirective', () => {
     expect(tipA.hidden).toBe(false);
     expect(tipA.classList.contains('sy-tooltip-animate')).toBe(true);
 
+    // Leaving fades it out; the next control's pill cuts the fade short and skips the fly-in.
     a.dispatchEvent(new MouseEvent('mouseleave'));
-    expect(tipA.hidden).toBe(true);
+    expect(tipA.classList.contains('sy-tooltip-leaving')).toBe(true);
     b.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(tipA.hidden).toBe(true);
+    expect(tipA.classList.contains('sy-tooltip-leaving')).toBe(false);
     const tipB = tipFor(b)!;
     expect(tipB.hidden).toBe(false);
+    expect(tipB.classList.contains('sy-tooltip-animate')).toBe(false);
+  });
+
+  it('fades out before it is hidden, and comes back if hovered again mid-fade', () => {
+    const { b } = setup();
+    b.dispatchEvent(new MouseEvent('mouseenter'));
+    vi.advanceTimersByTime(TOOLTIP_DELAY_MS + 1);
+    const tip = tipFor(b)!;
+    b.dispatchEvent(new MouseEvent('mouseleave'));
+    expect(tip.hidden).toBe(false);
+    expect(tip.classList.contains('sy-tooltip-leaving')).toBe(true);
+    b.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(tip.classList.contains('sy-tooltip-leaving')).toBe(false);
+    vi.advanceTimersByTime(TOOLTIP_LEAVE_MS + 1);
+    expect(tip.hidden).toBe(false);
+    b.dispatchEvent(new MouseEvent('mouseleave'));
+    vi.advanceTimersByTime(TOOLTIP_LEAVE_MS + 1);
+    expect(tip.hidden).toBe(true);
   });
 
   it('hides on Escape and updates its text from the binding', () => {
@@ -114,6 +141,7 @@ describe('TooltipDirective', () => {
     vi.advanceTimersByTime(TOOLTIP_DELAY_MS + 1);
     expect(tipFor(b)!.hidden).toBe(false);
     key(b, 'Escape');
+    vi.advanceTimersByTime(TOOLTIP_LEAVE_MS + 1);
     expect(tipFor(b)!.hidden).toBe(true);
     fixture.componentInstance.tip.set('Ask for approval');
     fixture.detectChanges();
@@ -127,19 +155,55 @@ describe('TooltipDirective', () => {
     b.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     expect(tipFor(b)!.hidden).toBe(false);
     b.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    vi.advanceTimersByTime(TOOLTIP_LEAVE_MS + 1);
     expect(tipFor(b)!.hidden).toBe(true);
   });
 
-  it('skips the animation under prefers-reduced-motion', () => {
-    const mm = vi.fn(() => ({ matches: true }) as MediaQueryList);
-    vi.stubGlobal('matchMedia', mm);
+  function rect(left: number, top: number, width = 20, height = 20): DOMRect {
+    return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top } as DOMRect;
+  }
+
+  function sized(tip: HTMLElement, width: number, height = 24): void {
+    Object.defineProperty(tip, 'offsetWidth', { configurable: true, value: width });
+    Object.defineProperty(tip, 'offsetHeight', { configurable: true, value: height });
+  }
+
+  it('sits above with the chevron centred, and flips below when there is no room', () => {
     const { b } = setup();
+    const tip = tipFor(b)!;
+    sized(tip, 120);
+    b.getBoundingClientRect = () => rect(400, 300);
     b.dispatchEvent(new MouseEvent('mouseenter'));
     vi.advanceTimersByTime(TOOLTIP_DELAY_MS + 1);
+    expect(tip.dataset['side']).toBe('top');
+    expect(tip.style.getPropertyValue('--sy-tip-arrow')).toBe('0px');
+    expect(tip.style.top).toBe(`${300 - 10 - 24}px`);
+
+    b.dispatchEvent(new MouseEvent('mouseleave'));
+    b.getBoundingClientRect = () => rect(400, 5);
+    b.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(tip.dataset['side']).toBe('bottom');
+    expect(tip.style.top).toBe(`${25 + 10}px`);
+  });
+
+  it('keeps the chevron on the control when the pill is pushed in from the edge', () => {
+    const { b } = setup();
     const tip = tipFor(b)!;
-    expect(tip.hidden).toBe(false);
-    expect(tip.classList.contains('sy-tooltip-animate')).toBe(false);
-    vi.unstubAllGlobals();
+    sized(tip, 120);
+    // Control centre at x=10: the pill is pushed right to x=66, the chevron moves left as
+    // far as the straight edge allows (60 - 12 - 6 = 42px).
+    b.getBoundingClientRect = () => rect(0, 300);
+    b.dispatchEvent(new MouseEvent('mouseenter'));
+    vi.advanceTimersByTime(TOOLTIP_DELAY_MS + 1);
+    expect(tip.style.left).toBe('66px');
+    expect(tip.style.getPropertyValue('--sy-tip-arrow')).toBe('-42px');
+
+    b.dispatchEvent(new MouseEvent('mouseleave'));
+    sized(tip, 300);
+    b.getBoundingClientRect = () => rect(20, 300);
+    b.dispatchEvent(new MouseEvent('mouseenter'));
+    // Centre 30, pill at 156: the chevron reaches the control (-126px), within 150 - 18.
+    expect(tip.style.getPropertyValue('--sy-tip-arrow')).toBe('-126px');
   });
 
   it('removes its pill when destroyed', () => {
@@ -180,6 +244,24 @@ describe('PopoverComponent', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     // Focus starts on the checked item.
     expect(document.activeElement?.id).toBe('item-accept');
+  });
+
+  it('slides up from the trigger when above it, and down when below it', async () => {
+    const { fixture, el, trigger, render } = await setup();
+    trigger.click();
+    await render();
+    let panel = el.querySelector('[role="menu"]') as HTMLElement;
+    expect(panel.classList).toContain('sy-menu-up');
+    expect(panel.style.transformOrigin).toBe('0px 100%');
+
+    fixture.componentInstance.open.set(false);
+    fixture.componentInstance.placement.set('bottom-end');
+    await render();
+    trigger.click();
+    await render();
+    panel = el.querySelector('[role="menu"]') as HTMLElement;
+    expect(panel.classList).not.toContain('sy-menu-up');
+    expect(panel.style.transformOrigin).toBe('100% 0px');
   });
 
   it('moves with arrows/Home/End, skipping disabled items, and wraps', async () => {

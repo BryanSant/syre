@@ -68,6 +68,9 @@
   --sy-dur-fast: 120ms;
   --sy-dur-base: 160ms;
   --sy-dur-slow: 220ms;
+  /* Tooltips and context menus: the fly-in, and the quicker fade-out. */
+  --sy-dur-pop: 200ms;
+  --sy-dur-exit: 120ms;
 
   /* Sizing. Text, icons and controls are written at their desktop size and scale with
      these tokens on touch screens and phones (below), so components need no per-device
@@ -174,17 +177,6 @@ html, body {
   }
 }
 
-@keyframes sy-popover-up {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.975);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @keyframes sy-slide-up {
   from {
     transform: translateY(100%);
@@ -237,14 +229,6 @@ dialog.sy-dialog::backdrop {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-.sy-popover {
-  background: rgba(22, 23, 27, 0.94);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(255, 255, 255, 0.06);
-  animation: sy-popover-up 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .sy-drawer-bottom {
@@ -504,7 +488,41 @@ select.sy-field option {
   -webkit-backdrop-filter: blur(14px);
   box-shadow: var(--sy-shadow-popover);
   color: var(--sy-text);
-  animation: sy-popover-up var(--sy-dur-base) var(--sy-ease-out) both;
+  /* Below its anchor by default: starts a little higher and drops into place. */
+  --sy-menu-dy: -6px;
+  animation: sy-menu-in var(--sy-dur-pop) var(--sy-ease-out) both;
+}
+/* Above its anchor (a picker over the composer, the footer's usage panel, a right-click
+   menu flipped above the click): starts a little lower and rises into place. */
+.sy-menu.sy-menu-up {
+  --sy-menu-dy: 6px;
+}
+/* A closing right-click menu fades out (pickers close at once). */
+.sy-menu.sy-menu-leaving {
+  pointer-events: none;
+  animation: sy-menu-out var(--sy-dur-exit) ease-in both;
+}
+/* Menus and pickers fade in while sliding away from what opened them (--sy-menu-dy is
+   where they start: toward the anchor) and growing slightly from the anchor's corner (the
+   transform-origin popover.component and context-menu-host set). */
+@keyframes sy-menu-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--sy-menu-dy);
+    scale: 0.97;
+  }
+}
+@keyframes sy-menu-out {
+  to {
+    opacity: 0;
+  }
+}
+/* The right-click menu: the same dark pane with a softer shadow. */
+.sy-menu.sy-context-menu {
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.3),
+    0 1px 3px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 .sy-menu-item {
   display: flex;
@@ -575,77 +593,102 @@ select.sy-field option {
   color: var(--sy-text-muted);
 }
 
-/* ---------- Tooltip ---------- */
-@keyframes sy-tooltip-up {
+/* ---------- Tooltip ----------
+   A light pill with a chevron pointing at its control. It fades in while flying a few
+   pixels away from the control (opposite the chevron) and fades back toward it on hide.
+   tooltip.directive.ts sets data-side and --sy-tip-arrow (the chevron's offset from the
+   centre when the pill is pushed sideways to stay on screen). */
+@keyframes sy-tooltip-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 5px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
+    translate: var(--sy-tip-dx) var(--sy-tip-dy);
   }
 }
-@keyframes sy-tooltip-down {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -5px);
-  }
+@keyframes sy-tooltip-out {
   to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-}
-@keyframes sy-tooltip-right {
-  from {
     opacity: 0;
-    transform: translate(-5px, -50%);
-  }
-  to {
-    opacity: 1;
-    transform: translate(0, -50%);
+    translate: var(--sy-tip-dx) var(--sy-tip-dy);
   }
 }
 .sy-tooltip {
+  --sy-tip-bg: #ececee;
+  --sy-tip-arrow: 0px;
+  /* Where the pill starts from: toward the control. */
+  --sy-tip-dx: 0px;
+  --sy-tip-dy: 5px;
   position: fixed;
   z-index: 1000;
   pointer-events: none;
   max-width: 280px;
   padding: 5px 10px;
   border-radius: var(--sy-radius-pill);
-  background: #ececee;
+  background: var(--sy-tip-bg);
   color: #141518;
   font-size: calc(var(--sy-fs) * 11.5);
   font-weight: 500;
   line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  /* drop-shadow (not box-shadow) so the chevron shares the pill's shadow. */
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.38));
   transform: translate(-50%, 0);
 }
 .sy-tooltip[hidden] {
   display: none;
 }
+.sy-tooltip-text {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The chevron: a 12x6 triangle in the pill's colour, centred on the control. */
+.sy-tooltip::after {
+  content: '';
+  position: absolute;
+  left: calc(50% + var(--sy-tip-arrow));
+  top: calc(100% - 0.5px);
+  width: 12px;
+  height: 6px;
+  margin-left: -6px;
+  background: var(--sy-tip-bg);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.sy-tooltip[data-side='bottom'] {
+  --sy-tip-dy: -5px;
+}
+.sy-tooltip[data-side='bottom']::after {
+  top: auto;
+  bottom: calc(100% - 0.5px);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.sy-tooltip[data-side='right'] {
+  --sy-tip-dx: -5px;
+  --sy-tip-dy: 0px;
+  transform: translate(0, -50%);
+}
+.sy-tooltip[data-side='right']::after {
+  left: auto;
+  right: calc(100% - 0.5px);
+  top: calc(50% + var(--sy-tip-arrow));
+  width: 6px;
+  height: 12px;
+  margin: -6px 0 0;
+  clip-path: polygon(100% 0, 100% 100%, 0 50%);
+}
 .sy-tooltip.sy-tooltip-multiline {
   max-width: 360px;
   border-radius: var(--sy-radius-md);
+}
+.sy-tooltip.sy-tooltip-multiline .sy-tooltip-text {
   white-space: pre-line;
   overflow: visible;
   text-overflow: clip;
   overflow-wrap: anywhere;
 }
 .sy-tooltip.sy-tooltip-animate {
-  animation: sy-tooltip-up var(--sy-dur-fast) var(--sy-ease-out) both;
+  animation: sy-tooltip-in var(--sy-dur-pop) var(--sy-ease-out) both;
 }
-.sy-tooltip.sy-tooltip-below.sy-tooltip-animate {
-  animation-name: sy-tooltip-down;
-}
-.sy-tooltip.sy-tooltip-right {
-  transform: translate(0, -50%);
-}
-.sy-tooltip.sy-tooltip-right.sy-tooltip-animate {
-  animation-name: sy-tooltip-right;
+.sy-tooltip.sy-tooltip-leaving {
+  animation: sy-tooltip-out var(--sy-dur-exit) ease-in both;
 }
 
 /* ---------- Spinner ---------- */
@@ -682,9 +725,6 @@ select.sy-field option {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sy-menu,
-  .sy-tooltip,
-  .sy-tooltip.sy-tooltip-animate,
   .sy-pulse,
   .sy-mic-recording,
   .sy-btn,
@@ -693,10 +733,25 @@ select.sy-field option {
   .sy-send-btn,
   .sy-backdrop,
   .sy-modal,
-  .sy-popover,
   .sy-drawer-bottom {
     animation: none !important;
     transition: none !important;
+  }
+  /* Tooltips, menus and pickers still fade, without moving. */
+  @keyframes sy-tooltip-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes sy-tooltip-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes sy-menu-in {
+    from {
+      opacity: 0;
+    }
   }
 }
 
@@ -737,5 +792,8 @@ select.sy-field option {
     max-height: 70vh;
     margin: 0;
     overflow-y: auto;
+    /* A sheet always rises from the bottom edge. */
+    --sy-menu-dy: 10px;
+    transform-origin: 50% 100% !important;
   }
 }

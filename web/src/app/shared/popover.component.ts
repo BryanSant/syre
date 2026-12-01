@@ -6,6 +6,7 @@ import {
   ElementRef,
   OnDestroy,
   afterRenderEffect,
+  computed,
   contentChild,
   effect,
   inject,
@@ -38,6 +39,9 @@ const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemradio"],[role="menuitemc
  *   <button role="menuitemradio" class="sy-menu-item">…</button>
  * </sy-popover>
  * ```
+ *
+ * It fades in while sliding away from the trigger: up when placed above it, down when
+ * placed below (on phones it is a bottom sheet and always rises).
  *
  * Keyboard: ArrowDown/ArrowUp on the trigger open it; inside a menu the arrows, Home and
  * End move between items, Enter/Space activate (native buttons), Escape closes and returns
@@ -73,6 +77,8 @@ const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemradio"],[role="menuitemc
         [class.mt-2]="placement().startsWith('bottom')"
         [class.left-0]="placement().endsWith('start')"
         [class.right-0]="placement().endsWith('end')"
+        [class.sy-menu-up]="placement().startsWith('top')"
+        [style.transform-origin]="origin()"
         (click)="onPanelClick($event)"
         (keydown)="onPanelKeydown($event)"
       >
@@ -93,6 +99,11 @@ export class PopoverComponent implements OnDestroy {
   readonly closed = output<void>();
 
   readonly panelId = `sy-popover-${++nextId}`;
+  /** The panel grows from its corner nearest the trigger as it slides in (styles.css). */
+  readonly origin = computed(() => {
+    const p = this.placement();
+    return `${p.endsWith('start') ? '0' : '100%'} ${p.startsWith('top') ? '100%' : '0'}`;
+  });
   private readonly trigger = contentChild(PopoverTriggerDirective);
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
