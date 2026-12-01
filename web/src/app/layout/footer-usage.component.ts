@@ -178,7 +178,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
   return `${usedPercent(a)}% of ${name || 'usage'}${reset ? ` · resets ${reset}` : ''}`;
 }
 
-/** Footer: per-account subscription usage, plus an alert for signed-out accounts. */
+/** Footer: per-account usage (subscriptions and API keys), plus an alert for signed-out accounts. */
 @Component({
   selector: 'sy-footer-usage',
   standalone: true,
@@ -186,14 +186,14 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
   imports: [PopoverComponent, PopoverTriggerDirective, IconComponent, UsageRingComponent, TooltipDirective],
   host: { class: 'flex items-center gap-1 min-w-0' },
   template: `
-    <sy-popover label="Subscription usage" role="dialog" placement="top-start" panelClass="w-[360px] max-w-[92vw] !p-0" [closeOnSelect]="false" [(open)]="open">
+    <sy-popover label="Usage" role="dialog" placement="top-start" panelClass="w-[360px] max-w-[92vw] !p-0" [closeOnSelect]="false" [(open)]="open">
       <button
         type="button"
         syPopoverTrigger
         class="sy-btn sy-btn-sm !h-[max(1.5rem,var(--sy-hit))] !px-2 gap-2 min-w-0"
         data-testid="footer-usage"
       >
-        <span class="sy-sr-only">Subscription usage:</span>
+        <span class="sy-sr-only">Usage:</span>
         @for (e of entries(); track e.key; let i = $index) {
           <span
             class="items-center gap-1 shrink-0"
@@ -239,7 +239,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
       </button>
 
       <div class="flex items-center justify-between px-3.5 pt-3 pb-2">
-        <span class="fs-12.5 font-semibold text-[var(--sy-text)]">Subscription usage</span>
+        <span class="fs-12.5 font-semibold text-[var(--sy-text)]">Usage</span>
         <button type="button" class="sy-btn sy-btn-sm" [disabled]="accounts.refreshing()" (click)="accounts.refresh()">
           <app-icon name="refresh" [size]="12" />
           {{ accounts.refreshing() ? 'Checking…' : 'Refresh' }}

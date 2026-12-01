@@ -5,7 +5,7 @@ import { E2E_STATE_FILE } from './global-setup';
 /**
  * The core flow in the mode UI against the suite's hub and mock worker: sign in (a bad
  * token is refused), see the machine, open a live session's terminal (snapshot replay,
- * read-only until you take control), ⌘K, subscription usage, machine details and the
+ * read-only until you take control), ⌘K, usage, machine details and the
  * audit log. Desktop runs it in Command and Fleet; a phone goes through the inbox.
  */
 
@@ -126,7 +126,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
     await expect.poll(() => taskStatus(page, taskId), { timeout: 10_000 }).toBe('completed');
 
     if (isMobile) {
-      // 4. Subscription usage on a phone: the read-only fleet's quota list, inside 390px.
+      // 4. Usage on a phone: the read-only fleet's quota list, inside 390px.
       await page.goto(`${env.baseURL}/inbox/fleet`);
       const quota = page.getByTestId('mobile-quota');
       await expect(quota.getByText('Mock', { exact: true })).toBeVisible();
@@ -148,12 +148,12 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
     await page.keyboard.press('Escape');
     await expect(palette).toBeHidden();
 
-    // 5. Subscription usage in Command's fleet strip.
+    // 5. Usage in Command's fleet strip.
     const strip = page.getByTestId('fleet-strip');
     await strip.getByTestId('footer-usage').click();
-    await expect(page.getByRole('dialog', { name: 'Subscription usage' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Usage', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog', { name: 'Subscription usage' })).toBeHidden();
+    await expect(page.getByRole('dialog', { name: 'Usage', exact: true })).toBeHidden();
 
     // 6. Machine details from Fleet, with the inline "Are you sure?" removal prompt.
     await page.goto(`${env.baseURL}/fleet`);

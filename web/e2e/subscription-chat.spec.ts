@@ -310,7 +310,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     const strip = page.getByTestId('fleet-strip');
     await expect(strip.getByTestId('footer-usage')).toContainText('Mock');
     await strip.getByTestId('footer-usage').click();
-    const popover = page.getByRole('dialog', { name: 'Subscription usage' });
+    const popover = page.getByRole('dialog', { name: 'Usage', exact: true });
     await expect(popover).toBeVisible();
     await expect(popover.locator('[data-account-row="mock"]')).toContainText('Mock');
     const mock2 = popover.locator('[data-account-row="mock2"]');
@@ -357,7 +357,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(strip.locator('[data-usage-account="mock"] [data-exhausted="true"]')).toBeVisible();
     await expect(strip.locator('[data-usage-account="mock"]')).toContainText('usage exhausted');
     await strip.getByTestId('footer-usage').click();
-    const usage = page.getByRole('dialog', { name: 'Subscription usage' });
+    const usage = page.getByRole('dialog', { name: 'Usage', exact: true });
     const mockRow = usage.locator('[data-account-row="mock"]');
     await expect(mockRow).toHaveAttribute('data-health', 'exhausted');
     await expect(mockRow.getByTestId('usage-state')).toContainText(
