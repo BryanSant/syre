@@ -215,6 +215,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         SYRED_HOME: path.join(tmpDir, 'hub-home'),
         SYRE_INSTALL_DRY_RUN: '1',
         SYRE_DISABLE_AGENT_DISCOVERY: '1',
+        // Check for Updates reads an empty local release site, never syre.dev.
+        SYRE_DOWNLOAD_URL: 'file://' + path.join(tmpDir, 'releases'),
       }),
     },
   );

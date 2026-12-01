@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -1467,6 +1468,17 @@ func (s *SQLiteStore) DeleteMemory(ctx context.Context, scope, key string) error
 	n, _ := res.RowsAffected()
 	if n == 0 {
 		return store.ErrNotFound
+	}
+	return nil
+}
+
+// BackupTo writes a consistent copy of the database to path (VACUUM INTO): the hub
+// keeps one before a self-update, so a rollback can restore it (SYR-Y59BQ). An existing
+// file at path is replaced.
+func (s *SQLiteStore) BackupTo(ctx context.Context, path string) error {
+	_ = os.Remove(path)
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+		return fmt.Errorf("back up the database to %s: %w", path, err)
 	}
 	return nil
 }

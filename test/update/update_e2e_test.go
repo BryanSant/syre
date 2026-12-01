@@ -246,4 +246,10 @@ func TestSelfUpdateEndToEnd(t *testing.T) {
 	if v := e.version("syred"); !strings.Contains(v, "0.9.1") {
 		t.Fatalf("after the rollback syred reports %q", v)
 	}
+	if os.Getenv("SYRE_E2E_DEBUG") != "" {
+		time.Sleep(25 * time.Second)
+		s, _ := e.status()
+		t.Logf("status 25 s after the rollback: %+v", s)
+		e.dumpLogs()
+	}
 }

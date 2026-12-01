@@ -717,6 +717,8 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 	}
 	d.linkMCPRelay(connCtx, queues)
 	d.link.up(peer.transport, peer.addr)
+	// Up and linked to the hub: the binary works, confirm an update at once.
+	d.confirmUpdate()
 	d.logger.Debug("worker.hello sent",
 		"worker_id", d.cfg.WorkerID,
 		"agents", hello.Worker.Agents,

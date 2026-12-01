@@ -60,5 +60,7 @@ func NewRestartAfterCmd() *cobra.Command {
 	f.StringVar(&w.RolledBack, "rolled-back", "", "Where a rollback is recorded")
 	f.StringVar(&w.Kind, "kind", "", "hub or syred")
 	f.DurationVar(&w.Timeout, "timeout", 2*time.Minute, "How long the new binary has to confirm")
+	f.StringVar(&w.DBBackup, "db-backup", "", "The database copy a rollback restores")
+	f.StringVar(&w.DB, "db", "", "The database a rollback restores")
 	return cmd
 }

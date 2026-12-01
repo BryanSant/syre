@@ -44,9 +44,10 @@ var (
 
 // updater is the daemon's self-update state.
 type updater struct {
-	mu      sync.Mutex
-	version string // the update in progress ("" when none)
-	chunks  chan protocol.WorkerUpdateChunk
+	mu          sync.Mutex
+	version     string // the update in progress ("" when none)
+	chunks      chan protocol.WorkerUpdateChunk
+	confirmOnce sync.Once
 }
 
 // RestartContext tells the daemon how it was started, so an update can restart it.
@@ -302,7 +303,18 @@ func (d *Daemon) confirmUpdateLoop(ctx context.Context) {
 		return
 	case <-t.C:
 	}
-	_ = selfupdate.Confirm(d.updateConfirmPath(), release.Normalize(d.version))
+	d.confirmUpdate()
+}
+
+// confirmUpdate tells a rollback watch this binary works: when the hub link comes up,
+// or after updateConfirmAfter without a crash (a hub that is away).
+func (d *Daemon) confirmUpdate() {
+	if d.restartCtx.Home == "" {
+		return
+	}
+	d.upd.confirmOnce.Do(func() {
+		_ = selfupdate.Confirm(d.updateConfirmPath(), release.Normalize(d.version))
+	})
 }
 
 // updateConfirmAfter is how long a freshly started syred runs before it confirms an

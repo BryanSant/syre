@@ -33,6 +33,8 @@ export interface UpdateSettings {
 }
 
 export interface UpdateStatus {
+  /** Grows with every change: the newest wins over a late request answer. */
+  rev: number;
   current: string;
   latest?: string;
   available: boolean;

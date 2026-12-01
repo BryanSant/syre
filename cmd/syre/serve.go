@@ -69,6 +69,7 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 		if host.DataDir == "" {
 			host.DataDir = filepath.Dir(cfg.DBPath)
 		}
+		host.DBPath = cfg.DBPath
 		srv.ConfigureUpdates(host)
 	}
 	var bg sync.WaitGroup

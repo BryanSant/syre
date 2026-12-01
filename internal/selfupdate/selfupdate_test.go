@@ -192,3 +192,56 @@ func TestRestartAfterArgsParse(t *testing.T) {
 		t.Fatal("the confirmed update's previous binary was kept: the helper did not run")
 	}
 }
+
+func TestWatchRestoresDatabaseOnRollback(t *testing.T) {
+	dir := t.TempDir()
+	target, prev := filepath.Join(dir, "syre"), filepath.Join(dir, "syre.prev")
+	db, backup := filepath.Join(dir, "syre.db"), filepath.Join(dir, "syre.db.bak")
+	_ = os.WriteFile(target, []byte("new"), 0o755)
+	_ = os.WriteFile(prev, []byte("old"), 0o755)
+	_ = os.WriteFile(db, []byte("migrated"), 0o600)
+	_ = os.WriteFile(db+"-wal", []byte("stale"), 0o600)
+	_ = os.WriteFile(backup, []byte("before"), 0o600)
+	h := Helper{
+		Service:   &running.Service{Mechanism: running.Systemd, Name: "syre.service"},
+		Services:  &fakeServices{},
+		WatchOnly: true, Alive: func(int) bool { return false },
+		Watch: &Watch{Version: "0.6.0", Confirm: filepath.Join(dir, "ok"), Previous: prev, Target: target,
+			RolledBack: filepath.Join(dir, "rb"), Kind: running.KindHub, Timeout: 300 * time.Millisecond,
+			DBBackup: backup, DB: db},
+	}
+	if err := h.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(db); string(got) != "before" {
+		t.Fatalf("database = %q, want the backup", got)
+	}
+	if _, err := os.Stat(db + "-wal"); err == nil {
+		t.Fatal("a stale WAL was left beside the restored database")
+	}
+}
+
+// A watch whose target a newer update replaced stands down instead of rolling the newer
+// update back to its own (older) previous binary.
+func TestWatchStandsDownWhenSuperseded(t *testing.T) {
+	dir := t.TempDir()
+	target, prev := filepath.Join(dir, "syred"), filepath.Join(dir, "syred.prev")
+	_ = os.WriteFile(target, []byte("v2"), 0o755)
+	_ = os.WriteFile(prev, []byte("v1"), 0o755)
+	h := Helper{WatchOnly: true, Alive: func(int) bool { return false },
+		Watch: &Watch{Version: "0.6.0", Confirm: filepath.Join(dir, "ok"), Previous: prev, Target: target,
+			RolledBack: filepath.Join(dir, "rb"), Kind: running.KindSyred, Timeout: 1500 * time.Millisecond}}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		_ = os.WriteFile(target, []byte("v3"), 0o755) // the next update
+	}()
+	if err := h.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "v3" {
+		t.Fatalf("target = %q, want the newer update kept", got)
+	}
+	if _, ok := TakeRollBack(filepath.Join(dir, "rb")); ok {
+		t.Fatal("a superseded watch recorded a rollback")
+	}
+}

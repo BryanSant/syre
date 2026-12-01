@@ -95,6 +95,8 @@ type UpdateHost struct {
 	DataDir string
 	// Service runs the hub (nil: started by hand).
 	Service *running.Service
+	// DBPath is the hub's database: copied before a self-update, restored on a rollback.
+	DBPath string
 }
 
 // UpdateMachine is one machine's update state in UpdateStatus.
@@ -124,6 +126,9 @@ type UpdateSettings struct {
 
 // UpdateStatus is GET /api/update and the update.status message.
 type UpdateStatus struct {
+	// Rev grows with every change: a client keeps the newest it saw (a request's answer
+	// can arrive after a newer pushed status).
+	Rev       uint64     `json:"rev"`
 	Current   string     `json:"current"`
 	Latest    string     `json:"latest,omitempty"`
 	Available bool       `json:"available"`
@@ -199,8 +204,9 @@ type updateMgr struct {
 	applyHub func(ctx context.Context, s *stagedRelease) error
 	// exe is the running hub binary (tests replace it).
 	exe func() (string, error)
-	// lastBroadcast throttles progress broadcasts.
+	// lastBroadcast throttles progress broadcasts; rev numbers the statuses.
 	lastBroadcast time.Time
+	rev           uint64
 }
 
 func newUpdateMgr(h *Hub) *updateMgr {
@@ -316,6 +322,7 @@ func (u *updateMgr) Status(ctx context.Context) UpdateStatus {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	out := UpdateStatus{
+		Rev:       u.rev,
 		Current:   u.version(),
 		Latest:    u.latest,
 		Phase:     u.phase,
@@ -354,6 +361,7 @@ func (u *updateMgr) Status(ctx context.Context) UpdateStatus {
 func (u *updateMgr) broadcast() {
 	u.mu.Lock()
 	u.lastBroadcast = u.now()
+	u.rev++
 	u.mu.Unlock()
 	ctx, cancel := context.WithTimeout(u.h.ctx, 5*time.Second)
 	defer cancel()
@@ -649,6 +657,19 @@ func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error 
 	if err := selfupdate.SavePrevious(exe, prev); err != nil {
 		return fmt.Errorf("keep a copy of the running syre: %w", err)
 	}
+	// The new hub may migrate the database: keep a consistent copy for a rollback.
+	u.mu.Lock()
+	dbPath := u.host.DBPath
+	u.mu.Unlock()
+	dbBackup := ""
+	if b, ok := u.h.store.(interface {
+		BackupTo(context.Context, string) error
+	}); ok && dbPath != "" {
+		dbBackup = filepath.Join(u.dataDir(), "updates", "previous", "syre.db")
+		if err := b.BackupTo(ctx, dbBackup); err != nil {
+			return err
+		}
+	}
 	if err := selfupdate.ReplaceExecutable(newBin, exe); err != nil {
 		return fmt.Errorf("replace %s: %w", exe, err)
 	}
@@ -661,6 +682,7 @@ func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error 
 		r.Watch = &selfupdate.Watch{
 			Version: s.version, Confirm: filepath.Join(dir, "update-ok-hub"), Previous: prev, Target: exe,
 			RolledBack: filepath.Join(dir, "update-rolledback-hub"), Kind: running.KindHub, Timeout: selfupdate.WatchTimeout(),
+			DBBackup: dbBackup, DB: dbPath,
 		}
 		_ = os.Remove(r.Watch.Confirm)
 		// The new hub refreshes what `syre setup` installed besides the binaries (Syre.app's

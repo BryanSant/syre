@@ -6,6 +6,7 @@ import { UpdateStore, busyLine, clock, secondsUntil } from './update.store';
 import { machineLine } from '../../features/update/update-dialog.component';
 
 const status = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
+  rev: 0,
   current: '0.6.0',
   available: false,
   phase: 'up_to_date',
@@ -68,6 +69,13 @@ describe('UpdateStore', () => {
     expect(store.pending().map((m) => m.worker_id)).toEqual(['a']);
     expect(store.closed().map((m) => m.worker_id)).toEqual(['a']);
     store.apply(status());
+  });
+
+  it('keeps the newest status when a late answer arrives', () => {
+    const store = TestBed.inject(UpdateStore);
+    store.apply(status({ rev: 5, phase: 'no_release' }));
+    store.apply(status({ rev: 4, phase: 'checking' }));
+    expect(store.status()?.phase).toBe('no_release');
   });
 
   it('checks, updates now and saves settings through the hub', async () => {

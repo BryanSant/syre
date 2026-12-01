@@ -64,6 +64,9 @@ export class UpdateStore {
 
   apply(st: UpdateStatus | null | undefined): void {
     if (!st) return;
+    // A request's answer can arrive after a newer pushed status: keep the newest.
+    const cur = this.status();
+    if (cur && typeof st.rev === 'number' && typeof cur.rev === 'number' && st.rev < cur.rev) return;
     this.status.set(st);
     this.tick(!!st.deadline || st.machines.some((m) => CLOSED.has(m.state)));
   }
