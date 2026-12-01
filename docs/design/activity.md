@@ -1,6 +1,6 @@
-# Live work data: session activity, machine heat, project narration (design)
+# Live work data: session activity, machine load, project narration (design)
 
-Status: active (pre-alpha). Tickets: SYR-NAYVC (activity), SYR-RJ8P7 (heat), SYR-H5BXK
+Status: active (pre-alpha). Tickets: SYR-NAYVC (activity), SYR-RJ8P7 (load), SYR-H5BXK
 (narration), SYR-ZAY87 (shells and sub-agents), SYR-G8WA3 (vitals heartbeat, link liveness), SYR-WY5F2 (machine history retention), under the UI rebuild SYR-88NN9. This is the data layer only; the Work, Command
 and Fleet modes render it.
 
@@ -256,7 +256,7 @@ mapping (unit-tested with fake engines) and should be confirmed live when those 
 `WorkStore.taskActivity(id)` / `chatActivity(id)` fall back to a coarse state from the task or
 chat status, so every session has one.
 
-## Machine heat
+## Machine load
 
 One smoothed 0..1 score per machine with its dominant cause, computed by the hub from the
 heartbeat metrics (`internal/controller/heat.go`):
@@ -269,9 +269,9 @@ heartbeat metrics (`internal/controller/heat.go`):
 | `slots` | active tasks / max_concurrent (the scheduler's limit; ≤ 0 counts as 1, as in the scheduler) |
 
 Raw score = the maximum component; `cause` = that component. The score is an EWMA with a 30 s
-time constant (α = 1 − e^(−Δt/30 s) per heartbeat), so a 10 s spike stays cool and a minute at
-full load is hot. **A machine the scheduler considers full (active ≥ max_concurrent) is shown hot
-immediately** (`full: true`, cause `slots`). Levels: **cool < 0.4, warm 0.4–0.75, hot > 0.75**.
+time constant (α = 1 − e^(−Δt/30 s) per heartbeat), so a 10 s spike stays light and a minute at
+full load is heavy. **A machine the scheduler considers full (active ≥ max_concurrent) is shown heavy
+immediately** (`full: true`, cause `slots`). Levels: **light < 0.4, medium 0.4–0.75, heavy > 0.75**.
 
 Exposed as `Worker.heat` (`score`, `raw`, `level`, `cause`, `components`, `full`, `updated_at`)
 in worker updates and `GET /api/fleet`, and as `FleetStore.heatByWorker` (online workers only).
@@ -338,14 +338,14 @@ Out of the heartbeat:
 
 ### Machine history and retention (SYR-WY5F2)
 
-For the Fleet heat strips (12h / 24h / 3d / 1w) and future vitals views the hub keeps every
-machine's vitals and heat in three tiers (`internal/controller/heat_history.go`,
+For the Fleet load strips (12h / 24h / 3d / 1w) and future vitals views the hub keeps every
+machine's vitals and load in three tiers (`internal/controller/heat_history.go`,
 `internal/store/sqlite/vitals.go`):
 
 | Tier | Table | Resolution | Kept |
 |---|---|---|---|
-| raw | `machine_vitals` | one row per 15 s bucket: the mean of its heartbeats (CPU %, load, memory and swap MB, memory total, GPU % when any heartbeat had it), mean and max smoothed heat, cause at the max, sample count `n` | 12 hours |
-| hourly | `machine_vitals_rollup` (period 3600) | min / sample-weighted mean / max per metric, cause at the heat max, `n` | 30 days |
+| raw | `machine_vitals` | one row per 15 s bucket: the mean of its heartbeats (CPU %, load, memory and swap MB, memory total, GPU % when any heartbeat had it), mean and max smoothed load, cause at the max, sample count `n` | 12 hours |
+| hourly | `machine_vitals_rollup` (period 3600) | min / sample-weighted mean / max per metric, cause at the load max, `n` | 30 days |
 | daily | `machine_vitals_rollup` (period 86400, UTC days) | the same, from the hourly rows | 365 days |
 
 That bounds a machine at ~2.9k raw + 720 hourly + 365 daily rows, however old it is.
@@ -377,12 +377,12 @@ one hour hourly), so the hub may return **fewer points than asked**: 24h gives 2
 gives 36 (2 h steps), 1w at 48 gives 42 (4 h steps). `end` is the end of the step-aligned
 (unix epoch) bucket holding the current 15 s / hour, so points stay put between polls, and
 `start` = `end` − points × step. Every machine's `samples` has the same length, oldest first;
-each aggregates the buckets starting in it (`score` = sample-weighted mean heat, `max` = the
-highest heat, `cause` = the cause at it, 3 decimals) or is `null` with no data (offline, or
+each aggregates the buckets starting in it (`score` = sample-weighted mean load, `max` = the
+highest load, `cause` = the cause at it, 3 decimals) or is `null` with no data (offline, or
 before history began). Buckets not yet written are included, so a live machine's last point is
 never empty. Every known machine is listed (in `ListWorkers` order), even with all nulls. The
 Fleet strips draw as many cells as the response has points; the retention sentence is the
-tooltip of the "Heat over the last" label and is repeated in Settings → Machine history.
+tooltip of the "Load over the last" label and is repeated in Settings → Machine history.
 
 ## Project narration
 
@@ -409,8 +409,11 @@ tooltip of the "Heat over the last" label and is repeated in Settings → Machin
 
 The signed-off design (SYR-K2GAD) renders all three with one **spinner**
 (`web/src/app/shared/activity-spinner.component.ts`, logic in `spinner-logic.ts`): the avatar
-fill is the machine (its initials on a slowly drifting gradient by heat, cool blue/teal →
-amber → red, hot drifts faster), the ring around it is the activity.
+fill is the machine (a slowly drifting gradient by load, light blue/teal →
+amber → red, heavy drifts faster), the ring around it is the activity. In Live work, the
+machine's OS mark sits to the left (with a multi-line tooltip showing hostname, agent, load
+level, slots, free memory and normalized free CPU) and the agent's mark sits inside the load
+circle (with a focused activity tooltip).
 
 | Ring state | Comes from | Ring |
 |---|---|---|
@@ -430,7 +433,7 @@ avatar's bottom-left (its outline pulses while any shell is busy, still when idl
 **four sub-agent dots orbiting the ring** (one turn per 9 s) in their own state colours
 (violet breathing = thinking, white blinking = working, green = speaking, amber = asking),
 "+N" top-right beyond four. Any sub-agent asking turns the whole ring amber with the "?"
-badge. Counts appear only when non-zero; the hover text adds them ("desk · warm 55% · cpu —
+badge. Counts appear only when non-zero; the hover text adds them ("desk · medium 55% · cpu —
 thinking · 3 shells (2 busy) · 2 sub-agents"). Fleet session cards spell it out: chips
 "❯ 3 shells · 2 busy" / "◉ 2 sub-agents" ("❯ 2 shells left running" after the end), a row per
 shell (command, how long it has run a command or "idle", **Ask to stop** / **Kill** with a
@@ -443,7 +446,7 @@ shell left running").
 Observed sessions (`coarse` and started outside Syre) draw the ring at half strength. A
 second machine peeks out behind the first (the component supports it; no task reports a
 second machine yet). The hover tooltip and the accessible name say the activity word, the
-machine(s), heat % and cause; every caller also shows a text label, never colour alone.
+machine(s), load % and cause; every caller also shows a text label, never colour alone.
 `prefers-reduced-motion` stops all animation (static rings and fills; no orbit, no pulse, no blink). Fleet rows put the
 agent's mark in the centre instead of initials, since the row is the machine.
 

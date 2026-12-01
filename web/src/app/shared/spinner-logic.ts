@@ -1,6 +1,7 @@
 import { ActivityState, HeatCause, SessionActivity, SubagentState, WorkerHeat } from '../core/models/activity.models';
-import { heatLevelOf } from '../core/state/activity-logic';
+import { loadLevelOf } from '../core/state/activity-logic';
 import { ControlLabel } from '../core/state/work-logic';
+import { AGENT_MARKS } from './agent-marks';
 
 /**
  * The live-work spinner (signed-off design, style A): the avatar fill is the machine and how
@@ -176,21 +177,45 @@ export function heatSolid(h: number | null): string | null {
   return stopFor(h)[1][1];
 }
 
-/** "cool" / "warm" / "hot" text colour (≥ 4.5:1). */
-export function heatTextColor(h: number | null): string {
-  if (h == null) return 'var(--sy-text-muted)';
-  const l = heatLevelOf(h);
-  return l === 'cool' ? '#9ec5ff' : l === 'warm' ? '#e9c27f' : '#f3a3a3';
+/** Short human-readable agent name ("Antigravity", "Claude", "Terminal"). */
+export function agentDisplayName(agent: string | undefined): string {
+  if (!agent) return '';
+  if (agent === 'shell' || agent === 'terminal') return 'Terminal';
+  const label = AGENT_MARKS[agent]?.label;
+  if (label) return label.replace(/\s*\([^)]*\)\s*$/, '');
+  return agent;
 }
 
-/** "desk · warm 55% · cpu" (or "desk · no heat data"). */
+/** "light" / "medium" / "heavy" text colour (≥ 4.5:1). */
+export function heatTextColor(h: number | null): string {
+  if (h == null) return 'var(--sy-text-muted)';
+  const l = loadLevelOf(h);
+  return l === 'light' ? '#9ec5ff' : l === 'medium' ? '#e9c27f' : '#f3a3a3';
+}
+
+/** "desk · medium 55% · cpu" (or "desk · no load data"). */
 export function describeMachine(m: SpinnerMachine): string {
-  if (m.heat == null) return `${m.name} · no heat data`;
-  return `${m.name} · ${heatLevelOf(m.heat)} ${Math.round(m.heat * 100)}%${m.cause ? ` · ${m.cause}` : ''}`;
+  if (m.heat == null) return `${m.name} · no load data`;
+  return `${m.name} · ${loadLevelOf(m.heat)} ${Math.round(m.heat * 100)}%${m.cause ? ` · ${m.cause}` : ''}`;
 }
 
 /**
- * The hover text and accessible name: "desk · warm 55% · cpu — thinking · 3 shells (2
+ * Focused activity tooltip for an agent-in-load-circle spinner:
+ * "Antigravity · thinking · 3 shells (2 busy) · 2 sub-agents".
+ */
+export function describeActivity(
+  state: SpinnerState,
+  opts: { coarse?: boolean; tps?: number; agent?: string; detail?: SpinnerDetail | null } = {},
+): string {
+  let word = SPINNER_WORDS[state];
+  if (state === 'speaking' && opts.tps) word += ` ${Math.round(opts.tps)} tok/s`;
+  if (opts.coarse) word += ' (observed, coarse)';
+  const who = agentDisplayName(opts.agent);
+  return [who, word, describeDetail(opts.detail)].filter(Boolean).join(' · ');
+}
+
+/**
+ * The hover text and accessible name: "desk · medium 55% · cpu — thinking · 3 shells (2
  * busy) · 2 sub-agents" (the machine, then what the agent does).
  */
 export function describeSpinner(

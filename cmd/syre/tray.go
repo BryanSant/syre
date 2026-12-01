@@ -43,7 +43,7 @@ func newTrayStatusCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:    "tray-status",
-		Short:  "Print what the tray shows: the fleet's machines, their heat and filled slots",
+		Short:  "Print what the tray shows: the fleet's machines, their load and filled slots",
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

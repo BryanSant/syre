@@ -175,9 +175,9 @@ environment (or `SYRE_DOWNLOAD_URL=file:///…` for a local tree).
 
 - [ ] macOS menu bar, Windows notification area, and a Linux panel (GNOME with the
       AppIndicator extension or KDE) each show one crown per home, light and dark themes.
-- [ ] Hub machine: Open Syre, Settings…, Check for Updates…, the machines with heat and
+- [ ] Hub machine: Open Syre, Settings…, Check for Updates…, the machines with load and
       slots (a click opens the machine), Quit Syre….
-- [ ] A spoke (syred only) shows its hub link, its own heat and slots, Quit Syred….
+- [ ] A spoke (syred only) shows its hub link, its own load and slots, Quit Syred….
 - [ ] Quit asks first (Cancel is the default); confirming stops the services and they
       stay stopped (no respawn); the icon goes away.
 

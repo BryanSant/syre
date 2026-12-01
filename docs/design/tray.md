@@ -10,12 +10,12 @@ the Windows notification area, or a Linux panel (StatusNotifierItem).
 1. Open Syre (also a left click on Windows and Linux)
 2. Settings…
 3. Check for Updates… (or "Update to Syre X…" when the hub found one)
-4. Machines: each with a heat dot (🟢 cool, 🟠 warm, 🔴 hot, ⚪ offline), filled slots and
+4. Machines: each with a load dot (🟢 light, 🟠 medium, 🔴 heavy, ⚪ offline), filled slots and
    load. A click opens it in Fleet.
 5. Quit Syre…
 
 **Spoke** (syred only; its hub runs elsewhere): the hub link ("Connected to desk"), this
-machine's heat and slots, and Quit Syred…. Spokes are managed by their hub, so they have
+machine's load and slots, and Quit Syred…. Spokes are managed by their hub, so they have
 no Open, Settings or Check for Updates.
 
 **Quit** asks first (a native warning; Cancel is the default), then runs `syre stop --all`
@@ -40,8 +40,8 @@ Syre app window.
   margin covers an update's restart). When an update replaces its binary, it hands over to
   a tray on the new one.
 - **Status**: the menu shows `syre tray-status --json` (the fleet, from this machine's hub,
-  with each machine's smoothed heat and `active/max`, plus a pending update) or `syred
-  tray-status --json` (this machine's link state file: the hub link, heat computed from its
+  with each machine's smoothed load and `active/max`, plus a pending update) or `syred
+  tray-status --json` (this machine's link state file: the hub link, load computed from its
   latest vitals, slots). It is refreshed every 10 s and when the menu opens. The tray itself
   holds no credentials.
 - **Actions**: `syre open [--path /settings | /updates | /fleet/<sid>]`. The path reaches the

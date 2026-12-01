@@ -72,7 +72,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
         <h2 id="sy-fleet-machines" class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Machines · {{ rows().length }}</h2>
         <span class="hidden lg:inline text-[var(--sy-text-secondary)]">Each row is a machine, with the project work running on it.</span>
         <span class="flex-1"></span>
-        <span class="text-[var(--sy-text-secondary)] cursor-help underline decoration-dotted decoration-[var(--sy-text-muted)] underline-offset-2" id="sy-heat-range-label" [syTooltip]="retention()" data-testid="heat-retention">Heat over the last</span>
+        <span class="text-[var(--sy-text-secondary)] cursor-help underline decoration-dotted decoration-[var(--sy-text-muted)] underline-offset-2" id="sy-heat-range-label" [syTooltip]="retention()" data-testid="heat-retention">Load over the last</span>
         <div class="inline-flex gap-1" role="radiogroup" aria-labelledby="sy-heat-range-label">
           @for (r of ranges; track r.id) {
             <button
@@ -322,7 +322,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                       <span [class.sy-nodata]="!c.color" [style.background]="c.color"></span>
                     }
                   </span>
-                  <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] w-[110px] shrink-0">heat · last {{ range() }}</span>
+                  <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] w-[110px] shrink-0">load · last {{ range() }}</span>
                 </div>
               </div>
             </section>

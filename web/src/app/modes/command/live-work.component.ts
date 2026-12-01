@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { FleetStore } from '../../core/state/fleet.store';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
-import { WorkItem, startOfToday } from '../../core/state/work-logic';
+import { WorkItem, occupiesSlot, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
 import { AGENT_MARKS } from '../../shared/agent-marks';
@@ -12,10 +12,10 @@ import { ContextMenuDirective } from '../../shared/context-menu/context-menu.dir
 import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
 import { ContextMenuService } from '../../shared/context-menu/context-menu.service';
 import { TerminalButtonComponent } from '../../shared/terminal-button.component';
-import { SPINNER_LABEL_COLORS, SPINNER_WORDS } from '../../shared/spinner-logic';
+import { SPINNER_LABEL_COLORS, SPINNER_WORDS, osMarkIcon } from '../../shared/spinner-logic';
 import { ModeUiStore } from '../mode-ui.store';
-import { heatLevelOf } from '../../core/state/activity-logic';
-import { LiveWorkView, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, queuedLabel } from './live-work-logic';
+import { loadLevelOf } from '../../core/state/activity-logic';
+import { LiveWorkView, MachineOsTooltip, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, queuedLabel } from './live-work-logic';
 
 const VIEW_KEY = 'syre.liveWork.view';
 
@@ -162,11 +162,16 @@ function loadView(): LiveWorkView {
           [disabled]="!l.item"
           (click)="openLine(l)"
         >
-          <span class="sy-lw-agent" [syTooltip]="agentTip(l)" data-testid="live-agent">
-            <app-icon [name]="agentIcon(l)" [size]="15" />
-            <span class="sy-sr-only">{{ agentName(l) }}:</span>
+          @let tip = osTip(l);
+          <span class="sy-lw-os" [syTooltipTitle]="tip.title" [syTooltip]="tip.body" data-testid="live-os">
+            @if (osIcon(l); as icon) {
+              <app-icon [name]="icon" [size]="15" />
+            } @else {
+              <app-icon name="monitor" [size]="14" class="opacity-45" />
+            }
+            <span class="sy-sr-only">{{ tip.title }}:</span>
           </span>
-          <sy-spinner [state]="l.state" [machines]="l.machines" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" [osMark]="true" />
+          <sy-spinner [state]="l.state" [machines]="l.machines" [agent]="agentIcon(l)" [agentMark]="true" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" />
           <span class="flex-1 min-w-0">
             <span class="block truncate fs-12.5 text-[var(--sy-text)]">{{ l.title }}</span>
             @if (view() === 'machine' && l.project) {
@@ -187,7 +192,7 @@ function loadView(): LiveWorkView {
     </ng-template>
   `,
   styles: `
-    .sy-lw-agent {
+    .sy-lw-os {
       display: inline-flex;
       flex: none;
       align-items: center;
@@ -395,13 +400,22 @@ export class LiveWorkComponent {
     return 'status' in g ? g : null;
   }
 
-  /** "online · warm 55%", "offline", "not reporting"; blank for the unassigned group. */
+  /** Active slot count per worker, matching FleetStripComponent. */
+  private readonly slotsByWorker = computed(() => {
+    const running = new Map<string, number>();
+    for (const t of this.fleet.tasks()) {
+      if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
+    }
+    return running;
+  });
+
+  /** "online · medium 55%", "offline", "not reporting"; blank for the unassigned group. */
   statusText(m: StoryMachine): string {
     if (m.status === 'offline') return 'offline';
     if (m.status === 'unreported') return 'not reporting';
     if (m.status === 'none') return '';
     const h = m.machine?.heat;
-    return h == null ? 'online' : `online · ${heatLevelOf(h)} ${Math.round(h * 100)}%`;
+    return h == null ? 'online' : `online · ${loadLevelOf(h)} ${Math.round(h * 100)}%`;
   }
 
   isExpanded(key: string): boolean {
@@ -439,18 +453,21 @@ export class LiveWorkComponent {
     else this.openLine(l);
   }
 
+  /** The machine's OS mark ("os-darwin", "os-windows", "os-linux"), or "" if unknown/unplaced. */
+  osIcon(l: StoryLine): string {
+    return osMarkIcon(l.machines[0]?.os);
+  }
+
+  /** Multi-line machine + agent tooltip shown when hovering the OS icon. */
+  osTip(l: StoryLine): MachineOsTooltip {
+    const w = l.workerId ? this.fleet.workersById()[l.workerId] : undefined;
+    const h = w && w.status === 'online' ? this.fleet.heatByWorker()[w.id] : undefined;
+    const active = w ? (this.slotsByWorker().get(w.id) ?? w.active_tasks ?? 0) : 0;
+    return formatMachineOsTooltip(w, h, l.agent, active);
+  }
+
   /** The agent's own mark (agent-marks), or the shell icon for a terminal. */
   agentIcon(l: StoryLine): string {
     return AGENT_MARKS[l.agent] ? l.agent : 'shell';
-  }
-
-  /** The agent's name, for screen readers and the mark's tooltip. */
-  agentName(l: StoryLine): string {
-    return AGENT_MARKS[l.agent]?.label ?? (l.agent || 'Agent');
-  }
-
-  agentTip(l: StoryLine): string {
-    const client = l.item?.observedClient;
-    return client ? `${this.agentName(l)} · started in ${client}` : this.agentName(l);
   }
 }

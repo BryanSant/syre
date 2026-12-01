@@ -51,6 +51,8 @@ export function resetTooltipWarmState(): void {
 })
 export class TooltipDirective implements OnDestroy {
   readonly syTooltip = input<string | null | undefined>('');
+  /** Optional bold header line rendered above the tooltip text. */
+  readonly syTooltipTitle = input<string | null | undefined>('');
   /** Preferred side; flips when it would leave the viewport. */
   readonly syTooltipPlacement = input<'top' | 'bottom' | 'right'>('top');
 
@@ -58,6 +60,7 @@ export class TooltipDirective implements OnDestroy {
   private readonly doc = inject(DOCUMENT);
   readonly id = `sy-tooltip-${++nextId}`;
   private tip: HTMLElement | null = null;
+  private titleEl: HTMLElement | null = null;
   private text: HTMLElement | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private leaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -65,14 +68,15 @@ export class TooltipDirective implements OnDestroy {
 
   constructor() {
     effect(() => {
+      const title = (this.syTooltipTitle() ?? '').trim();
       const text = (this.syTooltip() ?? '').trim();
-      this.sync(text);
+      this.sync(title, text);
     });
   }
 
-  private sync(text: string): void {
+  private sync(title: string, text: string): void {
     const el = this.host.nativeElement;
-    if (!text) {
+    if (!title && !text) {
       this.removeTip();
       this.unlinkDescribedBy();
       return;
@@ -83,16 +87,25 @@ export class TooltipDirective implements OnDestroy {
       this.tip.className = 'sy-tooltip';
       this.tip.setAttribute('role', 'tooltip');
       this.tip.hidden = true;
+      this.titleEl = this.doc.createElement('span');
+      this.titleEl.className = 'sy-tooltip-title';
+      this.titleEl.hidden = true;
+      this.tip.appendChild(this.titleEl);
       // The pill draws the chevron (::after), so it can't clip; the inner span truncates.
       this.text = this.doc.createElement('span');
       this.text.className = 'sy-tooltip-text';
       this.tip.appendChild(this.text);
       this.doc.body.appendChild(this.tip);
     }
+    this.titleEl!.textContent = title;
+    this.titleEl!.hidden = !title;
     this.text!.textContent = text;
-    this.tip.classList.toggle('sy-tooltip-multiline', text.includes('\n'));
+    this.text!.hidden = !text;
+    const multiline = text.includes('\n') || (!!title && !!text);
+    this.tip.classList.toggle('sy-tooltip-multiline', multiline);
+    const combined = [title, text].filter(Boolean).join('\n');
     const label = (el.getAttribute('aria-label') ?? '').trim();
-    if (label && label.toLowerCase() === text.toLowerCase()) {
+    if (label && label.toLowerCase() === combined.toLowerCase()) {
       this.unlinkDescribedBy();
     } else {
       this.linkDescribedBy();
@@ -233,6 +246,7 @@ export class TooltipDirective implements OnDestroy {
     this.clearLeave();
     this.tip?.remove();
     this.tip = null;
+    this.titleEl = null;
     this.text = null;
   }
 

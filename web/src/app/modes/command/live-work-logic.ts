@@ -1,8 +1,9 @@
 import { OTHER_WORK_KEY, OTHER_WORK_NAME, ProjectGroup, WorkItem as ActivityItem, WorkerHeat } from '../../core/models/activity.models';
 import { Worker } from '../../core/models/syre.models';
 import { SessionActivity } from '../../core/models/activity.models';
+import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem } from '../../core/state/work-logic';
-import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
+import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
  * Command's "Live work" story (signed-off design): per project its name, the executor's
@@ -355,4 +356,57 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
 export function queuedLabel(p: Pick<StoryGroup, 'queued'>): string {
   const next = p.queued[0];
   return `${p.queued.length} queued${next ? ` · next: ${next.title}` : ''}`;
+}
+
+export interface MachineOsTooltip {
+  title: string;
+  body: string;
+}
+
+/** Format free memory from MiB ("12 GiB free", "4.2 GiB free", "512 MiB free"). */
+export function formatFreeMem(totalMB: number, usedMB: number): string {
+  const freeMB = Math.max(0, totalMB - usedMB);
+  const freeGiB = freeMB / 1024;
+  if (freeGiB >= 10) return `${Math.round(freeGiB)} GiB free`;
+  if (freeGiB >= 1) return `${freeGiB.toFixed(1)} GiB free`;
+  return `${Math.round(freeMB)} MiB free`;
+}
+
+/**
+ * Multi-line tooltip for the OS icon in Live Work:
+ *   Daybreak · Antigravity
+ *   Load: light · Slots: 1 of 4 used
+ *   Mem: 12 GiB free · CPU: 82% free
+ *
+ * WorkerMetrics.cpu_percent is already normalized 0..100 across all cores, so
+ * 0% free means all cores are maxed out.
+ */
+export function formatMachineOsTooltip(
+  worker: Worker | undefined,
+  heat: WorkerHeat | undefined,
+  agent: string,
+  activeSlots: number,
+): MachineOsTooltip {
+  const agentLabel = agentDisplayName(agent) || 'Agent';
+  if (!worker) {
+    return { title: agentLabel, body: 'Not placed on a machine yet' };
+  }
+  const title = `${worker.name} · ${agentLabel}`;
+  if (worker.status !== 'online') {
+    return { title, body: 'Offline' };
+  }
+  const loadWord = heat ? loadLevelOf(heat.score) : 'unknown';
+  const maxSlots = worker.max_concurrent || 1;
+  const lines = [`Load: ${loadWord} · Slots: ${activeSlots} of ${maxSlots} used`];
+  const m = worker.metrics;
+  if (m) {
+    const parts: string[] = [];
+    if (m.mem_total_mb > 0) {
+      parts.push(`Mem: ${formatFreeMem(m.mem_total_mb, m.mem_used_mb)}`);
+    }
+    const cpuFree = Math.round(Math.max(0, Math.min(100, 100 - m.cpu_percent)));
+    parts.push(`CPU: ${cpuFree}% free`);
+    if (parts.length) lines.push(parts.join(' · '));
+  }
+  return { title, body: lines.join('\n') };
 }

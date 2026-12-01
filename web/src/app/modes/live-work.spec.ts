@@ -8,6 +8,7 @@ import { WorkItem, buildWorkItems } from '../core/state/work-logic';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../shared/activity-spinner.component';
 import {
   activityPhrase,
+  describeActivity,
   describeDetail,
   describeSpinner,
   heatFill,
@@ -18,7 +19,7 @@ import {
   spinnerStateOf,
   withDetail,
 } from '../shared/spinner-logic';
-import { DONE_FADE_MS, UNASSIGNED_KEY, buildMachineStory, buildStory, queuedLabel } from './command/live-work-logic';
+import { DONE_FADE_MS, UNASSIGNED_KEY, buildMachineStory, buildStory, formatMachineOsTooltip, queuedLabel } from './command/live-work-logic';
 import {
   askAvailability,
   clockSkewNote,
@@ -68,7 +69,7 @@ function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] =
     items: Object.fromEntries(items.map((i) => [i.id, i])),
     allItems: items,
     workers: wById,
-    heat: { w1: { score: 0.58, raw: 0.6, level: 'warm', cause: 'cpu', updated_at: iso(NOW) } },
+    heat: { w1: { score: 0.58, raw: 0.6, level: 'medium', cause: 'cpu', updated_at: iso(NOW) } },
     now: NOW,
     today: NOW - 10 * 3600_000,
   });
@@ -77,7 +78,7 @@ function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] =
 function machineStoryFor(tasks: Task[], acts: SessionActivity[], workers = [worker('w1', 'desk'), worker('w2', 'mini-pc')]) {
   const projects = storyFor(tasks, acts, [], workers);
   const wById = Object.fromEntries(workers.map((w) => [w.id, w]));
-  const heat = { w1: { score: 0.58, raw: 0.6, level: 'warm' as const, cause: 'cpu' as const, updated_at: iso(NOW) } };
+  const heat = { w1: { score: 0.58, raw: 0.6, level: 'medium' as const, cause: 'cpu' as const, updated_at: iso(NOW) } };
   return { projects, machines: buildMachineStory(projects, { workers: wById, heat }) };
 }
 
@@ -109,8 +110,9 @@ describe('spinner logic', () => {
     expect(describeDetail(d)).toBe('3 shells (2 busy) · 2 sub-agents');
     // The mockup's hover text.
     expect(describeSpinner('thinking', [{ name: 'desk', heat: 0.55, cause: 'cpu' }], { detail: d })).toBe(
-      'desk · warm 55% · cpu — thinking · 3 shells (2 busy) · 2 sub-agents',
+      'desk · medium 55% · cpu — thinking · 3 shells (2 busy) · 2 sub-agents',
     );
+    expect(describeActivity('thinking', { agent: 'agy', detail: d })).toBe('Antigravity · thinking · 3 shells (2 busy) · 2 sub-agents');
     // Done: shells left running and background sub-agents stay.
     expect(spinnerDetailOf({ state: 'done', shells: 1, subagents: [{ id: 'a', state: 'working', since: '' }] })).toEqual({ shells: 1, shellsBusy: 0, subs: ['working'] });
     // Four dots, then "+N".
@@ -138,7 +140,7 @@ describe('spinner logic', () => {
     expect(el.querySelector('.sy-sp-shells-busy')).not.toBeNull();
     expect(el.querySelectorAll('.sy-sp-dot').length).toBe(4);
     expect(el.querySelector('[data-testid="spinner-more"]')?.textContent?.trim()).toBe('+1');
-    expect(el.getAttribute('aria-label')).toBe('desk · warm 55% · cpu — waiting on sub-agents · 3 shells (2 busy) · 5 sub-agents');
+    expect(el.getAttribute('aria-label')).toBe('desk · medium 55% · cpu — waiting on sub-agents · 3 shells (2 busy) · 5 sub-agents');
     // Idle shells: a still badge; none: no badge.
     f.componentRef.setInput('detail', { shells: 1, shellsBusy: 0, subs: [] });
     await f.whenStable();
@@ -157,7 +159,7 @@ describe('spinner logic', () => {
     expect(heatFill(0.1).drift).toBe('14s');
     expect(heatFill(0.97).drift).toBe('4.5s');
     expect(heatFill(null).drift).toBe('0s');
-    expect(describeSpinner('working', [{ name: 'desk', heat: 0.55, cause: 'cpu' }])).toBe('desk · warm 55% · cpu — working');
+    expect(describeSpinner('working', [{ name: 'desk', heat: 0.55, cause: 'cpu' }])).toBe('desk · medium 55% · cpu — working');
     expect(describeSpinner('queued', [])).toBe('queued · not placed yet');
     expect(describeSpinner('speaking', [{ name: 'mac', heat: 0.9 }], { tps: 38.4 })).toContain('writing 38 tok/s');
     expect(activityPhrase('thinking', undefined, undefined, 0)).toBe('thinking…');
@@ -179,10 +181,53 @@ describe('spinner logic', () => {
     await f.whenStable();
     const el = f.nativeElement as HTMLElement;
     expect(el.getAttribute('role')).toBe('img');
-    expect(el.getAttribute('aria-label')).toBe('desk · cool 30% · cpu + gpu-box · hot 93% · gpu — asks you');
+    expect(el.getAttribute('aria-label')).toBe('desk · light 30% · cpu + gpu-box · heavy 93% · gpu — asks you');
     expect(el.querySelector('.sy-sp-badge')?.textContent).toBe('?');
     expect(el.querySelector('.sy-sp-second')?.textContent?.trim()).toBe('gb');
     expect(el.querySelector('.sy-sp-avatar')?.textContent?.trim()).toBe('dk');
+  });
+
+  it('renders agentMark inside the load gradient with a focused activity tooltip', async () => {
+    const f = TestBed.createComponent(ActivitySpinnerComponent);
+    f.componentRef.setInput('state', 'thinking');
+    f.componentRef.setInput('agent', 'agy');
+    f.componentRef.setInput('agentMark', true);
+    f.componentRef.setInput('machines', [{ name: 'Daybreak', heat: 0.29, cause: 'cpu', os: 'linux' }]);
+    f.componentRef.setInput('detail', { shells: 0, shellsBusy: 0, subs: ['working', 'thinking'] });
+    await f.whenStable();
+    const el = f.nativeElement as HTMLElement;
+    const avatar = el.querySelector('.sy-sp-avatar') as HTMLElement;
+    expect(avatar.classList.contains('sy-sp-neutral')).toBe(false);
+    expect(avatar.classList.contains('sy-sp-drift')).toBe(true);
+    expect(avatar.querySelector('.sy-sp-agent')).not.toBeNull();
+    expect(el.getAttribute('aria-label')).toBe('Antigravity · thinking · 2 sub-agents');
+  });
+
+  it('formats the multi-line OS machine tooltip with normalized free CPU and memory', () => {
+    const w: Worker = {
+      ...worker('w1', 'Daybreak'),
+      max_concurrent: 4,
+      metrics: { cpu_percent: 18, mem_used_mb: 20480, mem_total_mb: 32768, load_avg: 1.2 },
+    };
+    const tip = formatMachineOsTooltip(w, { score: 0.29, raw: 0.29, level: 'light', cause: 'cpu', updated_at: '' }, 'agy', 1);
+    expect(tip.title).toBe('Daybreak · Antigravity');
+    expect(tip.body).toBe('Load: light · Slots: 1 of 4 used\nMem: 12 GiB free · CPU: 82% free');
+
+    // All cores maxed out (100% CPU used) -> 0% CPU free.
+    const maxed: Worker = { ...w, metrics: { cpu_percent: 100, mem_used_mb: 32256, mem_total_mb: 32768, load_avg: 16 } };
+    const maxedTip = formatMachineOsTooltip(maxed, { score: 0.95, raw: 1, level: 'heavy', cause: 'cpu', updated_at: '' }, 'claude', 4);
+    expect(maxedTip.title).toBe('Daybreak · Claude');
+    expect(maxedTip.body).toBe('Load: heavy · Slots: 4 of 4 used\nMem: 512 MiB free · CPU: 0% free');
+
+    // Offline and unplaced fallbacks.
+    expect(formatMachineOsTooltip({ ...w, status: 'offline' }, undefined, 'agy', 0)).toEqual({
+      title: 'Daybreak · Antigravity',
+      body: 'Offline',
+    });
+    expect(formatMachineOsTooltip(undefined, undefined, 'agy', 0)).toEqual({
+      title: 'Antigravity',
+      body: 'Not placed on a machine yet',
+    });
   });
 });
 
@@ -374,7 +419,7 @@ describe('fleet machine rows', () => {
     const rows = machineRows({ workers, tasks, groups, items: Object.fromEntries(items.map((i) => [i.id, i])), allItems: items, heat: {}, now: NOW });
     expect(rows[0]).toMatchObject({ badge: 'OK', running: 1, free: 2, next: 'Task q', load: 'cpu 45% · mem 70% · load 3.2' });
     expect(rows[0].sessions.map((s) => [s.title, s.project, s.state])).toEqual([['Task a', 'JumpKick', 'thinking']]);
-    expect(rows[1]).toMatchObject({ badge: 'OFFLINE', free: 0, load: '', heatText: 'no heat data while offline' });
+    expect(rows[1]).toMatchObject({ badge: 'OFFLINE', free: 0, load: '', heatText: 'no load data while offline' });
     expect(machineBadge(worker('x', 'x', { max_concurrent: 1 }), 1)).toBe('FULL');
     expect(machineBadge(worker('x', 'x', { drained: true }), 0)).toBe('DRAINING');
     expect(machineBadge(worker('x', 'x', { status: 'offline', reconnecting_after_sleep: true }), 0)).toBe('RECONNECTING');
@@ -493,13 +538,13 @@ describe('fleet machine rows', () => {
     expect(askAvailability({ kind: 'chat', done: true, state: 'done' })).toMatchObject({ ok: true });
   });
 
-  it('describes heat with the dominant cause first', () => {
+  it('describes load with the dominant cause first', () => {
     const w = worker('w1', 'mac');
-    expect(heatText(w, { score: 0.88, raw: 0.9, level: 'hot', cause: 'cpu', components: { cpu: 0.88, mem: 0.71, slots: 0.5 }, updated_at: '' })).toBe('hot 88% · cpu 88% · mem 71%');
-    expect(heatText(w, undefined)).toBe('no heat data yet');
+    expect(heatText(w, { score: 0.88, raw: 0.9, level: 'heavy', cause: 'cpu', components: { cpu: 0.88, mem: 0.71, slots: 0.5 }, updated_at: '' })).toBe('heavy 88% · cpu 88% · mem 71%');
+    expect(heatText(w, undefined)).toBe('no load data yet');
   });
 
-  it('builds the heat strip from history with no-data gaps', () => {
+  it('builds the load strip from history with no-data gaps', () => {
     const h: HeatHistory = {
       range: '12h',
       start: iso(NOW - 12 * 3600_000),
@@ -509,9 +554,9 @@ describe('fleet machine rows', () => {
     };
     const cells = heatStrip(h, 'w1', 4);
     expect(cells.map((c) => c.color === null)).toEqual([true, false, false, true]);
-    expect(describeStrip('desk', cells, '12 hours')).toBe('desk heat over the last 12 hours: mostly cool, peak hot 91% (gpu); no data for 50% of it');
+    expect(describeStrip('desk', cells, '12 hours')).toBe('desk load over the last 12 hours: mostly light, peak heavy 91% (gpu); no data for 50% of it');
     expect(heatStrip(null, 'w1', 3).every((c) => c.color === null)).toBe(true);
-    expect(describeStrip('desk', heatStrip(null, 'w1', 3), '12 hours')).toBe('desk: no heat history for the last 12 hours');
+    expect(describeStrip('desk', heatStrip(null, 'w1', 3), '12 hours')).toBe('desk: no load history for the last 12 hours');
   });
 
   it('sizes the heat strip to the points the hub returned (hourly ranges have fewer)', () => {

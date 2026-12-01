@@ -24,11 +24,11 @@ import (
 // HeatTau, ~30 s) so the colour drifts rather than flickers; a full machine is never shown
 // cooler than hot. Levels: cool < 0.4, warm 0.4–0.75, hot > 0.75.
 
-// Heat levels and thresholds.
+// Load levels and thresholds.
 const (
-	HeatCool = "cool"
-	HeatWarm = "warm"
-	HeatHot  = "hot"
+	HeatCool = "light"
+	HeatWarm = "medium"
+	HeatHot  = "heavy"
 
 	HeatWarmAt = 0.4
 	HeatHotAt  = 0.75

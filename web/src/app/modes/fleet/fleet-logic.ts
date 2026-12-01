@@ -317,10 +317,10 @@ export function transportHint(w: Worker): string {
 }
 
 
-/** "hot · cpu 88% · mem 71%" (the dominant cause first), or why there is none. */
+/** "heavy · cpu 88% · mem 71%" (the dominant cause first), or why there is none. */
 export function heatText(w: Worker, heat: WorkerHeat | undefined): string {
-  if (w.status !== 'online') return 'no heat data while offline';
-  if (!heat) return 'no heat data yet';
+  if (w.status !== 'online') return 'no load data while offline';
+  if (!heat) return 'no load data yet';
   const comps = heat.components ?? {};
   const order = [heat.cause, ...(['cpu', 'mem', 'gpu', 'slots'] as const).filter((c) => c !== heat.cause)];
   const parts = order
@@ -591,11 +591,11 @@ export function heatStrip(history: HeatHistory | null, workerId: string, points 
   });
 }
 
-/** "desk heat over the last 12 hours: mostly warm, peak hot 91% (cpu); no data for 25%". */
+/** "desk load over the last 12 hours: mostly medium, peak heavy 91% (cpu); no data for 25%". */
 export function describeStrip(name: string, cells: readonly StripCell[], rangeTitle: string): string {
   const have = cells.filter((c) => c.sample);
-  if (!have.length) return `${name}: no heat history for the last ${rangeTitle}`;
-  const counts = { cool: 0, warm: 0, hot: 0 };
+  if (!have.length) return `${name}: no load history for the last ${rangeTitle}`;
+  const counts = { light: 0, medium: 0, heavy: 0 };
   let peak = have[0].sample!;
   for (const c of have) {
     counts[heatLevelOf(c.sample!.max)]++;
@@ -603,7 +603,7 @@ export function describeStrip(name: string, cells: readonly StripCell[], rangeTi
   }
   const mostly = (Object.keys(counts) as Array<keyof typeof counts>).reduce((a, b) => (counts[b] > counts[a] ? b : a));
   const gap = cells.length - have.length;
-  const parts = [`${name} heat over the last ${rangeTitle}: mostly ${mostly}, peak ${heatLevelOf(peak.max)} ${Math.round(peak.max * 100)}% (${peak.cause})`];
+  const parts = [`${name} load over the last ${rangeTitle}: mostly ${mostly}, peak ${heatLevelOf(peak.max)} ${Math.round(peak.max * 100)}% (${peak.cause})`];
   if (gap) parts.push(`no data for ${Math.round((gap / cells.length) * 100)}% of it`);
   return parts.join('; ');
 }
@@ -649,8 +649,8 @@ export function queueReasons(tasks: readonly Task[], workers: readonly Worker[],
     const n = running.get(w.id) ?? 0;
     const cap = w.max_concurrent || 1;
     if (n >= cap) {
-      const hot = w.heat && heatLevelOf(w.heat.score) === 'hot' && w.heat.cause !== 'slots' ? ' and hot' : '';
-      return { text: `${w.name} FULL (${n}/${cap})${hot}`, tone: 'warn' };
+      const heavy = w.heat && heatLevelOf(w.heat.score) === 'heavy' && w.heat.cause !== 'slots' ? ' and heavy' : '';
+      return { text: `${w.name} FULL (${n}/${cap})${heavy}`, tone: 'warn' };
     }
     return null;
   };

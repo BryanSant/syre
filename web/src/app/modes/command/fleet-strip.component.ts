@@ -40,7 +40,7 @@ import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
           [class.text-[var(--sy-amber)]]="m.tone === 'warn'"
           [class.text-[var(--sy-text-muted)]]="m.tone === 'stale'"
           [class.text-[var(--sy-text-secondary)]]="m.tone === 'muted'"
-          ><span aria-hidden="true" class="inline-flex"><sy-heat-avatar [machine]="m.machine" [size]="14" /></span>{{ m.text }}@if (m.heatPct !== null) {<span class="font-mono-ide fs-11" [style.color]="m.heatColor">{{ m.heatPct }}%<span class="sy-sr-only"> heat</span></span>}</a
+          ><span aria-hidden="true" class="inline-flex"><sy-heat-avatar [machine]="m.machine" [size]="14" /></span>{{ m.text }}@if (m.heatPct !== null) {<span class="font-mono-ide fs-11" [style.color]="m.heatColor">{{ m.heatPct }}%<span class="sy-sr-only"> load</span></span>}</a
         >
       }
       <span class="flex-1"></span>

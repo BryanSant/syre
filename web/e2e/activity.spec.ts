@@ -109,7 +109,7 @@ test('activity states and machine heat reach the browser', async ({ page }) => {
   expect(snap.activity?.find((a) => a.chat_id === chat.id)?.state).toBe('done');
   const w = snap.workers.find((x) => x.id === env.workerId);
   expect(w?.status).toBe('online');
-  expect(w?.heat?.level).toMatch(/^(cool|warm|hot)$/);
+  expect(w?.heat?.level).toMatch(/^(light|medium|heavy)$/);
   expect(w?.heat?.score).toBeGreaterThanOrEqual(0);
   expect(['cpu', 'mem', 'gpu', 'slots']).toContain(w?.heat?.cause);
 });

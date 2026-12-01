@@ -39,7 +39,7 @@ func TestSpokeTraySnapshot(t *testing.T) {
 		t.Fatalf("snapshot %+v", s)
 	}
 	m := s.Machines[0]
-	if m.Name != "pi" || m.Active != 1 || m.Max != 2 || m.HeatLevel != "hot" || s.ActiveTotal != 1 {
+	if m.Name != "pi" || m.Active != 1 || m.Max != 2 || m.HeatLevel != "heavy" || s.ActiveTotal != 1 {
 		t.Fatalf("machine %+v", m)
 	}
 }

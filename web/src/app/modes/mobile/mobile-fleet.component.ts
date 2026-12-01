@@ -7,7 +7,7 @@ import { machineLoadLabel, occupiesSlot } from '../../core/state/work-logic';
 import { IconComponent } from '../../shared/icon.component';
 import { HeatAvatarComponent } from '../../shared/activity-spinner.component';
 import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
-import { heatLevelOf } from '../../core/state/activity-logic';
+import { loadLevelOf } from '../../core/state/activity-logic';
 
 /** Read-only fleet and quota summary for a phone. */
 @Component({
@@ -70,7 +70,7 @@ export class MobileFleetComponent {
         id: w.id,
         name: w.name,
         machine: spinnerMachine(w.name, h, w.os),
-        heatWord: h ? `${heatLevelOf(h.score)} ${Math.round(h.score * 100)}%` : w.status === 'online' ? '' : 'offline',
+        heatWord: h ? `${loadLevelOf(h.score)} ${Math.round(h.score * 100)}%` : w.status === 'online' ? '' : 'offline',
         heatColor: heatTextColor(h ? h.score : null),
         tone: label.tone,
         note: label.text.slice(w.name.length).trim() || `${n}/${w.max_concurrent || '∞'}`,

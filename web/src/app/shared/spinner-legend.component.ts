@@ -14,7 +14,7 @@ const SAMPLE: SpinnerMachine = { name: 'desk', heat: 0.35, cause: 'cpu' };
   template: `
     <sy-popover label="What the spinners mean" role="dialog" placement="bottom-end" [closeOnSelect]="false" panelClass="w-[320px] p-3 !rounded-[var(--sy-radius-lg)]">
       <button type="button" syPopoverTrigger class="sy-focusable rounded-sm fs-11.5 text-[#9ec5ff] hover:text-[#cfe2ff] hover:underline" data-testid="spinner-legend">what the spinners mean</button>
-      <p class="m-0 mb-2.5 fs-12 leading-snug text-[var(--sy-text-secondary)]">The fill is the machine and how hot it runs (cool blue → amber → red). The ring is what the agent is doing.</p>
+      <p class="m-0 mb-2.5 fs-12 leading-snug text-[var(--sy-text-secondary)]">The fill is the machine and how loaded it is (light blue → amber → red). The ring is what the agent is doing.</p>
       <ul class="m-0 p-0 list-none grid grid-cols-2 gap-x-3 gap-y-2">
         @for (s of states; track s.word) {
           <li class="flex items-center gap-2 fs-12">
@@ -27,7 +27,7 @@ const SAMPLE: SpinnerMachine = { name: 'desk', heat: 0.35, cause: 'cpu' };
         @for (h of heats; track h) {
           <sy-spinner state="working" [machines]="[{ name: 'machine', heat: h, cause: 'cpu' }]" [size]="22" />
         }
-        <span>cool → hot</span>
+        <span>light → heavy</span>
       </div>
     </sy-popover>
   `,

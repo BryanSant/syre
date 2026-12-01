@@ -45,7 +45,7 @@ type Machine struct {
 	SID       string  `json:"sid,omitempty"`
 	Status    string  `json:"status"`
 	HeatScore float64 `json:"heat_score"`
-	HeatLevel string  `json:"heat_level,omitempty"` // cool | warm | hot
+	HeatLevel string  `json:"heat_level,omitempty"` // light | medium | heavy
 	HeatCause string  `json:"heat_cause,omitempty"`
 	Active    int     `json:"active"`
 	Max       int     `json:"max"`
@@ -76,15 +76,15 @@ func (s *Snapshot) Sort() {
 	}
 }
 
-// HeatDot is the coloured status dot of a heat level.
+// HeatDot is the coloured status dot of a load level.
 func HeatDot(level, status string) string {
 	if status != "" && status != "online" {
 		return "⚪"
 	}
 	switch level {
-	case "hot":
+	case "heavy", "hot":
 		return "🔴"
-	case "warm":
+	case "medium", "warm":
 		return "🟠"
 	}
 	return "🟢"

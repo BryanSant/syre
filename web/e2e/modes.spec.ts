@@ -684,7 +684,7 @@ test.describe('Mode UI (desktop)', () => {
       // The heat strip follows the range picker.
       const strip = row.getByTestId('heat-strip');
       await expect(strip).toHaveAttribute('aria-label', /last 12 hours/);
-      const ranges = page.getByRole('radiogroup', { name: 'Heat over the last' });
+      const ranges = page.getByRole('radiogroup', { name: 'Load over the last' });
       await expect(ranges.locator('[data-range="12h"]')).toHaveAttribute('aria-checked', 'true');
       for (const [id, title] of [
         ['24h', '24 hours'],

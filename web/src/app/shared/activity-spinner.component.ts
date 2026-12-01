@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { TooltipDirective } from './tooltip.directive';
-import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeSpinner, heatFill, machineInitials, orbitDots, osMarkIcon, rippleSeconds } from './spinner-logic';
+import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describeMachine, describeSpinner, heatFill, machineInitials, orbitDots, osMarkIcon, rippleSeconds } from './spinner-logic';
 
 /**
  * The live-work spinner (signed-off design, style A). The avatar fill is the machine and
@@ -62,6 +62,8 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeS
     >
       @if (glyph()) {
         <app-icon [name]="agent() || 'shell'" [size]="glyphSize()" />
+      } @else if (agentMark()) {
+        <app-icon class="sy-sp-agent" [name]="agent() || 'shell'" [size]="glyphSize()" />
       } @else if (osIcon(); as icon) {
         <app-icon class="sy-sp-os" [name]="icon" [size]="glyphSize()" />
       } @else {
@@ -235,6 +237,15 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeMachine, describeS
       text-transform: lowercase;
       overflow: hidden;
     }
+    .sy-sp-os,
+    .sy-sp-agent {
+      display: inline-flex;
+      color: #fff;
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+    }
+    .sy-sp-agent svg {
+      color: #fff;
+    }
     /* The drifting heat gradient is a 3x-sized layer behind the initials that slides with
        transform, so the compositor animates it. Animating background-position instead
        repainted every avatar on the main thread at the display's refresh rate (~40% of a
@@ -396,9 +407,11 @@ export class ActivitySpinnerComponent {
   readonly machines = input<readonly SpinnerMachine[]>([]);
   /** The agent (for the glyph and the accessible name). */
   readonly agent = input('');
-  /** Show the agent's mark in the centre instead of machine initials. */
+  /** Show the agent's mark in the centre on a neutral grey fill (Fleet rows). */
   readonly glyph = input(false);
-  /** The centre shows the machine's OS mark (Apple, Windows, Linux) instead of its initials, on the same heat fill. */
+  /** Show the agent's mark in the centre on the machine's load fill (Live work), with a focused activity tooltip. */
+  readonly agentMark = input(false);
+  /** The centre shows the machine's OS mark (Apple, Windows, Linux) instead of its initials, on the same load fill. */
   readonly osMark = input(false);
   readonly coarse = input(false);
   readonly tps = input<number | undefined>(undefined);
@@ -441,11 +454,13 @@ export class ActivitySpinnerComponent {
     }
   });
 
-  readonly description = computed(
-    () =>
-      this.label() ||
-      describeSpinner(this.state(), this.machines(), { coarse: this.coarse(), tps: this.tps(), agent: this.glyph() ? this.agent() : '', detail: this.detail() }),
-  );
+  readonly description = computed(() => {
+    if (this.label()) return this.label();
+    if (this.agentMark()) {
+      return describeActivity(this.state(), { coarse: this.coarse(), tps: this.tps(), agent: this.agent(), detail: this.detail() });
+    }
+    return describeSpinner(this.state(), this.machines(), { coarse: this.coarse(), tps: this.tps(), agent: this.glyph() ? this.agent() : '', detail: this.detail() });
+  });
 }
 
 /**

@@ -42,7 +42,7 @@ func newTrayStatusCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:    "tray-status",
-		Short:  "Print what the tray shows on this machine: its heat, filled slots and hub link",
+		Short:  "Print what the tray shows on this machine: its load, filled slots and hub link",
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

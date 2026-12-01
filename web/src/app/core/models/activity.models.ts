@@ -173,7 +173,8 @@ export interface SubagentActivity {
   since: string;
 }
 
-export type HeatLevel = 'cool' | 'warm' | 'hot';
+export type LoadLevel = 'light' | 'medium' | 'heavy';
+export type HeatLevel = LoadLevel | 'cool' | 'warm' | 'hot';
 export type HeatCause = 'cpu' | 'mem' | 'gpu' | 'slots';
 
 /** A machine's smoothed 0..1 load score (Worker.heat). */

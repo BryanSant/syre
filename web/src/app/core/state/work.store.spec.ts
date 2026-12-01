@@ -87,11 +87,11 @@ describe('activity logic', () => {
     expect(g.items[0].nowTitle).toBe(raw);
   });
 
-  it('maps heat scores to levels at the documented thresholds', () => {
-    expect(heatLevelOf(0.39)).toBe('cool');
-    expect(heatLevelOf(0.4)).toBe('warm');
-    expect(heatLevelOf(0.75)).toBe('warm');
-    expect(heatLevelOf(0.76)).toBe('hot');
+  it('maps load scores to levels at the documented thresholds', () => {
+    expect(heatLevelOf(0.39)).toBe('light');
+    expect(heatLevelOf(0.4)).toBe('medium');
+    expect(heatLevelOf(0.75)).toBe('medium');
+    expect(heatLevelOf(0.76)).toBe('heavy');
   });
 
   it('normalizes git remote URLs and resolves projectForPath via reported checkouts', () => {
@@ -239,12 +239,12 @@ describe('WorkStore + ActivityStore', () => {
   });
 
   it('exposes heat per online worker in the fleet store', () => {
-    const heat = { score: 0.8, raw: 0.9, level: 'hot' as const, cause: 'cpu' as const, updated_at: '' };
+    const heat = { score: 0.8, raw: 0.9, level: 'heavy' as const, cause: 'cpu' as const, updated_at: '' };
     fleet.upsertWorker({ id: 'w1', name: 'w1', host_group: 'w1', status: 'online', heat } as Worker);
     expect(fleet.heatByWorker()['w1']).toEqual(heat);
     // An update without heat (facts, wake lock) keeps it.
     fleet.upsertWorker({ id: 'w1', name: 'w1', host_group: 'w1', status: 'online' } as Worker);
-    expect(fleet.heatByWorker()['w1']?.level).toBe('hot');
+    expect(fleet.heatByWorker()['w1']?.level).toBe('heavy');
     fleet.upsertWorker({ id: 'w1', name: 'w1', host_group: 'w1', status: 'offline' } as Worker);
     expect(fleet.heatByWorker()['w1']).toBeUndefined();
   });

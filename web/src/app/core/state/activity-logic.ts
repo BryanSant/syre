@@ -3,7 +3,7 @@ import {
   ActivityState,
   HEAT_HOT_AT,
   HEAT_WARM_AT,
-  HeatLevel,
+  LoadLevel,
   NarrationSource,
   OTHER_WORK_KEY,
   OTHER_WORK_NAME,
@@ -125,11 +125,13 @@ export function emptyCounts(): WorkCounts {
   return { running: 0, queued: 0, needs_you: 0, blocked: 0, done: 0, failed: 0 };
 }
 
-export function heatLevelOf(score: number): HeatLevel {
-  if (score > HEAT_HOT_AT) return 'hot';
-  if (score >= HEAT_WARM_AT) return 'warm';
-  return 'cool';
+export function loadLevelOf(score: number): LoadLevel {
+  if (score > HEAT_HOT_AT) return 'heavy';
+  if (score >= HEAT_WARM_AT) return 'medium';
+  return 'light';
 }
+
+export const heatLevelOf = loadLevelOf;
 
 export function firstLine(s: string | undefined | null, max = 120): string {
   const line = (s ?? '')
