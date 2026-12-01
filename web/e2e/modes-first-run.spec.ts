@@ -133,7 +133,7 @@ test.describe('Mode UI first run', () => {
     await page.getByTestId('first-run-ssh').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: /Add (your first|a) machine/ })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Esc: close dialog' }).click();
+    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await expect.poll(async () => (await api<{ needs_setup: boolean }>(page, '/api/setup')).needs_setup).toBe(false);

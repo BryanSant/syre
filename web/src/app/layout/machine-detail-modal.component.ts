@@ -77,10 +77,10 @@ import { displayId } from '../core/models/ticket-label';
         <button
           type="button"
           (click)="close.emit()"
-          aria-label="Esc: close dialog"
-          class="fs-11 text-[#86888f] hover:text-[#ececed] transition cursor-pointer shrink-0 pt-0.5"
+          aria-label="Close dialog"
+          class="sy-icon-btn shrink-0"
         >
-          Esc
+          <app-icon name="close" [size]="13" />
         </button>
       </div>
 

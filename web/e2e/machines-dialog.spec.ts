@@ -113,7 +113,7 @@ test.describe('Machines dialog and Executor scope', () => {
     await shot(page, 'machines-add.png');
     await dialog.getByTestId('machines-back').click();
     await expect(dialog.getByRole('heading', { name: 'Machines' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Esc: close dialog' }).click();
+    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 

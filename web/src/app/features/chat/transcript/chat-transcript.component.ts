@@ -491,7 +491,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               class="sy-icon-btn sy-icon-btn-sm"
               data-testid="chat-find-close"
               aria-label="Close find"
-              title="Close (Esc)"
+              title="Close find"
               (click)="closeFind()"
             >
               <app-icon name="x" [size]="11" />

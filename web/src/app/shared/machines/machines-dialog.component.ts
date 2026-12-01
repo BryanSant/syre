@@ -97,10 +97,10 @@ export interface MachinesDialogState {
           <button
             type="button"
             (click)="close()"
-            aria-label="Esc: close dialog"
-            class="fs-11 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] pl-2"
+            aria-label="Close dialog"
+            class="sy-icon-btn shrink-0"
           >
-            Esc
+            <app-icon name="close" [size]="13" />
           </button>
         </div>
       </div>

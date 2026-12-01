@@ -12,6 +12,7 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { AuthService } from '../core/services/auth.service';
 import { NotificationService } from '../core/services/notification.service';
 import { FleetStore } from '../core/state/fleet.store';
+import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { defaultModel, effortsFor, findModel } from '../features/chat/composer/composer-logic';
@@ -25,7 +26,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 @Component({
   selector: 'app-settings-modal',
   standalone: true,
-  imports: [FormsModule, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, PolicyReportComponent],
+  imports: [FormsModule, IconComponent, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, PolicyReportComponent],
   template: `
     <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl max-h-[88vh] flex flex-col overflow-hidden" (close)="close.emit()">
       <div data-dialog-header class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
@@ -35,7 +36,9 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             Saved on the hub and applied right away.
           </p>
         </div>
-        <button type="button" (click)="close.emit()" aria-label="Esc: close dialog" class="sy-kbd sy-hit max-md:hidden cursor-pointer hover:text-[#ececed]">Esc</button>
+        <button type="button" class="sy-icon-btn shrink-0" aria-label="Close dialog" (click)="close.emit()">
+          <app-icon name="close" [size]="13" />
+        </button>
       </div>
 
       <form (ngSubmit)="save()" class="flex-1 min-h-0 flex flex-col fs-12">
