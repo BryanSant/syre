@@ -34,6 +34,7 @@ type env struct {
 	home  string
 	url   string
 	procs []*exec.Cmd
+	logs  []*os.File
 }
 
 func repoRoot(t *testing.T) string {
@@ -85,7 +86,11 @@ func (e *env) start(name string, args ...string) {
 		"SYRE_HOME="+e.home, "SYRED_HOME="+e.home, "SYRE_DOWNLOAD_URL="+e.site.URL(),
 		"SYRE_NO_TRAY=1", "SYRE_UPDATE_WATCH_SECONDS=20", "SYRE_DISABLE_AGENT_DISCOVERY=1",
 		"SYRE_SYRED_PATH="+filepath.Join(e.root, "no-local-syred"))
-	log, _ := os.Create(filepath.Join(e.root, name+".log"))
+	log, err := os.Create(filepath.Join(e.root, name+".log"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.logs = append(e.logs, log)
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
 		e.t.Fatal(err)
@@ -224,6 +229,10 @@ func (e *env) stopAll() {
 	}
 	for _, c := range e.procs {
 		_, _ = c.Process.Wait()
+	}
+	// Windows cannot remove a file this process still has open.
+	for _, f := range e.logs {
+		_ = f.Close()
 	}
 }
 
