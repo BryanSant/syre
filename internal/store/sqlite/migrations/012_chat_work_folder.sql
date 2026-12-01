@@ -1,4 +1,4 @@
--- A Commander chat's own workspace folder (SYR-W3SVZ): home-relative, "/" between parts,
+-- An Executor chat's own workspace folder (SYR-W3SVZ): home-relative, "/" between parts,
 -- overriding the fleet workspace folder for work the chat sends to several machines. No
 -- row means the fleet default.
 

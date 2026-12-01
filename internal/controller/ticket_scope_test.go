@@ -51,13 +51,13 @@ func TestTicketRunOnLimitsDispatchAndJoinsTheChatScope(t *testing.T) {
 		t.Fatalf("placement log = %+v", logs)
 	}
 
-	// From a Commander chat both hold: the overlap is the only choice, no overlap is refused.
+	// From an Executor chat both hold: the overlap is the only choice, no overlap is refused.
 	mkChat(t, cs.st, "c-1", true)
 	if err := cs.st.SetChatScope(ctx, "c-1", store.MachineTarget{Kind: store.TargetMachines, IDs: []string{"w-1", "w-3"}}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		res, err := cs.svc.DispatchTask(commanderCtx("c-1"), req(WorkerSelector{}))
+		res, err := cs.svc.DispatchTask(executorCtx("c-1"), req(WorkerSelector{}))
 		if err != nil || res.WorkerID != "w-3" {
 			t.Fatalf("chat + ticket dispatch %d: %+v %v", i, res, err)
 		}
@@ -66,7 +66,7 @@ func TestTicketRunOnLimitsDispatchAndJoinsTheChatScope(t *testing.T) {
 	if err := cs.st.SetChatScope(ctx, "c-1", store.MachineTarget{Kind: store.TargetMachine, ID: "w-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.svc.DispatchTask(commanderCtx("c-1"), req(WorkerSelector{})); err == nil || !strings.Contains(err.Error(), "this chat's machines (box-1) and ticket "+tk.SID+"'s Run on (2 machines) share no machine") {
+	if _, err := cs.svc.DispatchTask(executorCtx("c-1"), req(WorkerSelector{})); err == nil || !strings.Contains(err.Error(), "this chat's machines (box-1) and ticket "+tk.SID+"'s Run on (2 machines) share no machine") {
 		t.Fatalf("no overlap: %v", err)
 	}
 }

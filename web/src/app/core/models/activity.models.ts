@@ -240,7 +240,7 @@ export interface WorkCounts {
 }
 
 /** Where a narration line came from. */
-export type NarrationSource = 'commander' | 'activity' | 'title' | 'ticket' | 'prompt' | 'agent' | 'counts' | 'project';
+export type NarrationSource = 'executor' | 'activity' | 'title' | 'ticket' | 'prompt' | 'agent' | 'counts' | 'project';
 
 /** One task or chat in the live-work views. */
 export interface WorkItem {
@@ -251,7 +251,7 @@ export interface WorkItem {
   agent: string;
   /** Short name: task title, ticket title, the prompt's first line or the chat title. */
   title: string;
-  /** The one-line "now": the commander's narration, else the live tool label, else facts. */
+  /** The one-line "now": the executor's narration, else the live tool label, else facts. */
   now: string;
   nowSource: NarrationSource;
   /** The full tool line behind a summarised now (hover title); absent when not working. */
@@ -274,7 +274,7 @@ export interface ProjectGroup {
   key: string;
   projectId: string | null;
   name: string;
-  /** The commander's headline, else a line made from facts; never blank. */
+  /** The executor's headline, else a line made from facts; never blank. */
   headline: string;
   headlineSource: NarrationSource;
   counts: WorkCounts;

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/commander"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -33,7 +33,7 @@ func newBlockingProvider() *blockingProvider {
 
 func (p *blockingProvider) Name() string { return "blocking-test" }
 
-func (p *blockingProvider) Complete(ctx context.Context, _, _ string, _ []commander.Message, _ []commander.ToolDef, onDelta func(string)) (commander.Message, error) {
+func (p *blockingProvider) Complete(ctx context.Context, _, _ string, _ []executor.Message, _ []executor.ToolDef, onDelta func(string)) (executor.Message, error) {
 	p.mu.Lock()
 	p.active++
 	if p.active > p.maxActive {
@@ -51,10 +51,10 @@ func (p *blockingProvider) Complete(ctx context.Context, _, _ string, _ []comman
 	}
 	select {
 	case <-p.release:
-		return commander.Message{Role: "assistant", Content: "done"}, nil
+		return executor.Message{Role: "assistant", Content: "done"}, nil
 	case <-ctx.Done():
 		p.canceled <- struct{}{}
-		return commander.Message{}, ctx.Err()
+		return executor.Message{}, ctx.Err()
 	}
 }
 
@@ -67,10 +67,10 @@ func (p *blockingProvider) max() int {
 func newChatTestHub(t *testing.T) (*testHub, *blockingProvider) {
 	t.Helper()
 	th := newTestHub(t)
-	orch := commander.NewService(config.CommanderConfig{Provider: "test", Model: "m", APIKey: "k"}, th.st, th.svc)
+	orch := executor.NewService(config.ExecutorConfig{Provider: "test", Model: "m", APIKey: "k"}, th.st, th.svc)
 	prov := newBlockingProvider()
 	orch.SetProvider(prov)
-	th.h.SetCommander(orch)
+	th.h.SetExecutor(orch)
 	return th, prov
 }
 

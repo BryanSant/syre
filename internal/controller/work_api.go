@@ -982,7 +982,7 @@ func (s *Server) broadcastTicketByID(ctx context.Context, id string) {
 	}
 }
 
-// --- Cached Machine Facts & Commander Memory API ---
+// --- Cached Machine Facts & Executor Memory API ---
 
 func (s *Server) handleGetWorkerFacts(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")

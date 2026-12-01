@@ -423,7 +423,7 @@ func TestIncrementalVacuumShrinksFile(t *testing.T) {
 }
 
 // TestStorageStatsSplitsConversationsFromSessionDetail: agent-chat transcript events
-// (the kinds compaction keeps) count as conversations with the commander transcripts;
+// (the kinds compaction keeps) count as conversations with the executor transcripts;
 // tool calls and other streamed events are session detail. The split follows content
 // length, rows are exact.
 func TestStorageStatsSplitsConversationsFromSessionDetail(t *testing.T) {

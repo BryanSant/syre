@@ -275,7 +275,7 @@ describe('control components', () => {
       created_at: new Date().toISOString(),
       kind: 'directive',
       action: 'created',
-      cause: { actor: 'user', source: 'commander', confidence: 'certain' },
+      cause: { actor: 'user', source: 'executor', confidence: 'certain' },
       summary: 'Directive dr-1 (provider.disable) created on Codex',
       meta_json: JSON.stringify({ directive_id: 'd1', provenance: 'user' }),
     });
@@ -291,7 +291,7 @@ describe('control components', () => {
     const fixture = TestBed.createComponent(YourActionsComponent);
     await settle(fixture);
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.textContent).toContain('You via Commander');
+    expect(root.textContent).toContain('You via Executor');
     const undos = root.querySelectorAll('[data-testid="directive-undo"]');
     expect(undos).toHaveLength(1);
     (undos[0] as HTMLButtonElement).click();

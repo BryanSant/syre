@@ -11,7 +11,7 @@ import "time"
 const (
 	QuestionOpen      = "open"
 	QuestionAnswered  = "answered"
-	QuestionDelegated = "delegated" // waiting for the commander to decide
+	QuestionDelegated = "delegated" // waiting for the executor to decide
 	QuestionExpired   = "expired"   // the agent no longer needs an answer (its prompt went away)
 	QuestionCancelled = "cancelled" // the user stopped the turn, the chat was deleted, ...
 	QuestionDismissed = "dismissed" // user dismissed a heuristic prose question ("not waiting on me")
@@ -82,21 +82,21 @@ type QuestionAnswer struct {
 
 // Delegation states.
 const (
-	DelegationPending    = "pending"    // waiting for the commander
-	DelegationDecided    = "decided"    // the commander chose; held briefly so the user can override
+	DelegationPending    = "pending"    // waiting for the executor
+	DelegationDecided    = "decided"    // the executor chose; held briefly so the user can override
 	DelegationDelivered  = "delivered"  // sent to the agent
-	DelegationOverridden = "overridden" // the user replaced the commander's choice
-	DelegationFailed     = "failed"     // no commander could decide; back in the user's queue
+	DelegationOverridden = "overridden" // the user replaced the executor's choice
+	DelegationFailed     = "failed"     // no executor could decide; back in the user's queue
 )
 
-// QuestionDelegation is the receipt of "Let the commander decide".
+// QuestionDelegation is the receipt of "Let the executor decide".
 type QuestionDelegation struct {
 	State       string    `json:"state"`
 	RequestedAt time.Time `json:"requested_at"`
 	RequestedBy Cause     `json:"requested_by"`
 	Auto        bool      `json:"auto,omitzero"` // by an auto-delegate rule
 	ChatID      string    `json:"chat_id,omitempty"`
-	// SentAt is when the question was handed to the commander (a turn started).
+	// SentAt is when the question was handed to the executor (a turn started).
 	SentAt    *time.Time `json:"sent_at,omitzero"`
 	OptionID  string     `json:"option_id,omitempty"`
 	Label     string     `json:"label,omitempty"`
@@ -110,8 +110,8 @@ type QuestionDelegation struct {
 
 // Thread answerers.
 const (
-	AnswererFork      = "fork"      // a read-only fork of the asking agent's session
-	AnswererCommander = "commander" // the commander's agent with a context pack
+	AnswererFork     = "fork"     // a read-only fork of the asking agent's session
+	AnswererExecutor = "executor" // the executor's agent with a context pack
 )
 
 // QuestionThread is the side conversation ("Ask about this") attached to a question.

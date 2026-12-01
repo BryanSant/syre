@@ -373,7 +373,7 @@ export class ApiClientService {
     return this.request(`/api/workers/${encodeURIComponent(id)}/policy`, { method: 'PUT', body: JSON.stringify(policy) });
   }
 
-  // --- Operator labels, machine groups, Commander chat scope (SYR-FJA2T) ---
+  // --- Operator labels, machine groups, Executor chat scope (SYR-FJA2T) ---
 
   addMachineLabel(workerId: string, label: string): Promise<{ worker_id: string; labels: string[] }> {
     return this.request(`/api/workers/${encodeURIComponent(workerId)}/labels`, { method: 'POST', body: JSON.stringify({ label }) });
@@ -418,7 +418,7 @@ export class ApiClientService {
     return this.request(`/api/chats/${encodeURIComponent(chatId)}/work-folder`);
   }
 
-  /** A Commander chat's own workspace folder ('' = the fleet default). */
+  /** An Executor chat's own workspace folder ('' = the fleet default). */
   setChatWorkFolder(chatId: string, folder: string): Promise<{ chat_id: string; folder: string; effective: string }> {
     return this.request(`/api/chats/${encodeURIComponent(chatId)}/work-folder`, { method: 'PUT', body: JSON.stringify({ folder }) });
   }
@@ -432,7 +432,7 @@ export class ApiClientService {
     return this.request(`/api/tickets/${encodeURIComponent(ticketId)}/scope`, { method: 'PUT', body: JSON.stringify(scope) });
   }
 
-  /** Where a Commander chat may send work; applies to its next dispatch. */
+  /** Where an Executor chat may send work; applies to its next dispatch. */
   setChatScope(chatId: string, scope: MachineTarget): Promise<ChatScopeView> {
     return this.request(`/api/chats/${encodeURIComponent(chatId)}/scope`, { method: 'PUT', body: JSON.stringify(scope) });
   }
@@ -597,7 +597,7 @@ export class ApiClientService {
     return this.request(`/api/tasks/${encodeURIComponent(taskId)}/resume`, { method: 'POST' });
   }
 
-  /** Cancels the task and records why, so the commander does not simply retry it. */
+  /** Cancels the task and records why, so the executor does not simply retry it. */
   vetoTask(taskId: string, reason: VetoReason, note?: string): Promise<TaskActionResult> {
     return this.request(`/api/tasks/${encodeURIComponent(taskId)}/veto`, {
       method: 'POST',
@@ -877,7 +877,7 @@ export class ApiClientService {
     return this.request('/api/chat/sessions');
   }
 
-  createChatSession(title = 'Commander Session'): Promise<ChatSession> {
+  createChatSession(title = 'Executor Session'): Promise<ChatSession> {
     return this.request('/api/chat/sessions', {
       method: 'POST',
       body: JSON.stringify({ title }),

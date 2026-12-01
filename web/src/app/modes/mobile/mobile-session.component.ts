@@ -42,7 +42,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
         <sy-control-label [label]="it.control" />
         <h1 class="m-0 fs-15 font-semibold truncate">{{ it.sessionKind === 'terminal' ? 'terminal' : it.agent }} · {{ it.title }}</h1>
       </div>
-      <div class="px-4 pt-1 fs-12.5 text-[var(--sy-text-secondary)]">{{ it.sid | displayId }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'commander' ? ' by the commander' : '' }}</div>
+      <div class="px-4 pt-1 fs-12.5 text-[var(--sy-text-secondary)]">{{ it.sid | displayId }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'executor' ? ' by the executor' : '' }}</div>
 
       @if (entry(); as e) {
         <div class="mx-4 mt-4" data-testid="mobile-session-needs-you"><sy-needs-you-item [entry]="e" /></div>
@@ -111,7 +111,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
         <app-modal-dialog labelledBy="sy-mveto-title" panelClass="!fixed !inset-x-0 !bottom-0 w-full rounded-t-[22px] bg-[var(--sy-surface-2)] p-5 pb-7" (close)="vetoing.set(false)">
           <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true"></div>
           <h2 id="sy-mveto-title" class="m-0 fs-16 font-semibold">Veto: why?</h2>
-          <p class="mt-1 mb-3 fs-13 text-[var(--sy-text-secondary)]">It stops, and the commander remembers not to retry it the same way.</p>
+          <p class="mt-1 mb-3 fs-13 text-[var(--sy-text-secondary)]">It stops, and the executor remembers not to retry it the same way.</p>
           <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Veto reason">
             @for (r of reasons; track r.id) {
               <button type="button" role="radio" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-checked]="reason() === r.id" [class.!bg-[var(--sy-red-soft)]]="reason() === r.id" (click)="reason.set(r.id)">{{ r.label }}</button>

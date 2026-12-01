@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Syre — self-hosted control plane for coding agents</title>
-  <meta name="description" content="Syre shows every coding agent session on every machine you own, places new work on the machine best able to finish it, and lets a commander agent run your backlog through MCP. One self-hosted binary, your own subscriptions. Pre-alpha, Apache 2.0." />
+  <meta name="description" content="Syre shows every coding agent session on every machine you own, places new work on the machine best able to finish it, and lets an executor agent run your backlog through MCP. One self-hosted binary, your own subscriptions. Pre-alpha, Apache 2.0." />
   <meta property="og:title" content="Syre — every agent, every machine, one place" />
   <meta property="og:description" content="A self-hosted control plane for coding agents across your desktops, mini PCs, Macs, VMs and containers." />
   <meta property="og:type" content="website" />
@@ -142,12 +142,12 @@
     .board-bar .live { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 600; }
     .board-bar .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(var(--ok-rgb), 0.18); }
     .board-body { padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-    .commander { background: #07101b; border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; font: 0.8rem/1.55 var(--mono); min-height: 92px; }
-    .commander .who { color: var(--gold); font-weight: 600; }
-    .commander .line { display: block; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .commander .line .d { color: var(--dim); }
-    .commander .line .ok { color: var(--ok); }
-    .commander .line .t { color: var(--blue); }
+    .executor { background: #07101b; border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; font: 0.8rem/1.55 var(--mono); min-height: 92px; }
+    .executor .who { color: var(--gold); font-weight: 600; }
+    .executor .line { display: block; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .executor .line .d { color: var(--dim); }
+    .executor .line .ok { color: var(--ok); }
+    .executor .line .t { color: var(--blue); }
     .machines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .m { background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 11px 11px; transition: border-color 0.35s, box-shadow 0.35s; min-width: 0; }
     .m.pick { border-color: rgba(var(--gold-rgb), 0.75); box-shadow: 0 0 0 3px rgba(var(--gold-rgb), 0.12); }
@@ -339,14 +339,14 @@
       </div>
 
       <div>
-        <div class="board" id="board" role="img" aria-label="Illustration of the Syre fleet view: four machines with running and observed agent sessions. A commander dispatches a ticket, Syre places it on the machine with the right tools and the most headroom, and the session finishes with a short digest.">
+        <div class="board" id="board" role="img" aria-label="Illustration of the Syre fleet view: four machines with running and observed agent sessions. An executor dispatches a ticket, Syre places it on the machine with the right tools and the most headroom, and the session finishes with a short digest.">
           <div class="board-bar" aria-hidden="true">
             <img src="syre-logo.svg" alt="" />
             <b>Fleet</b><span>4 machines</span>
             <span class="live">live</span>
           </div>
           <div class="board-body" aria-hidden="true">
-            <div class="commander" id="cmd"></div>
+            <div class="executor" id="cmd"></div>
             <div class="machines">
               <div class="m" id="m-desk">
                 <div class="m-head"><span class="m-name">desk</span><span class="m-os">Fedora, 24 threads</span><span class="m-why"></span></div>
@@ -393,7 +393,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2 id="why-h">Agent work ends up everywhere. Nobody can say where.</h2>
-        <p>Use coding agents seriously and the work spreads across every machine you have. Some of it a commander started, some you started by hand in a terminal or a desktop app. Three simple questions stop having answers.</p>
+        <p>Use coding agents seriously and the work spreads across every machine you have. Some of it an executor started, some you started by hand in a terminal or a desktop app. Three simple questions stop having answers.</p>
       </div>
       <div class="questions">
         <div class="q">
@@ -464,13 +464,13 @@
 
         <article class="row">
           <div class="row-copy">
-            <h3>A commander that reads digests, not terminal output.</h3>
-            <p>Tokens are the scarce resource, so state lives in Syre, not in a model's context. A commander, Syre's built-in Commander Chat or any agent over MCP (stdio or Streamable HTTP), checks capacity, dispatches work, steers running agents and gets back a short structured result: exit code, git diff stats and a summary. Never raw PTY output.</p>
+            <h3>An executor that reads digests, not terminal output.</h3>
+            <p>Tokens are the scarce resource, so state lives in Syre, not in a model's context. An executor, Syre's built-in Executor Chat or any agent over MCP (stdio or Streamable HTTP), checks capacity, dispatches work, steers running agents and gets back a short structured result: exit code, git diff stats and a summary. Never raw PTY output.</p>
             <p>Autopilot, a backlog that runs itself with Go handling queues, leases, worktrees, retries and verification, is being built now.</p>
-            <div class="avail"><span class="have">Commander and MCP fleet tools: today</span><span class="soon">Autopilot: in progress</span></div>
+            <div class="avail"><span class="have">Executor and MCP fleet tools: today</span><span class="soon">Autopilot: in progress</span></div>
           </div>
           <div class="viz" aria-hidden="true">
-            <div class="viz-title">What the commander gets back</div>
+            <div class="viz-title">What the executor gets back</div>
             <div class="term"><span class="d">// get_task SYR-42</span>
 { <span class="k">"status"</span>: <span class="ok">"done"</span>, <span class="k">"exit"</span>: 0,
   <span class="k">"machine"</span>: "box-1", <span class="k">"agent"</span>: "claude",
@@ -653,7 +653,7 @@ Sign in: <span class="k">http://desk:8420/pair/7KQ2-M9TX</span> <span class="d">
       });
     })();
 
-    /* The fleet board: a commander dispatches a ticket, Syre rules out machines that can't run it, places it on
+    /* The fleet board: an executor dispatches a ticket, Syre rules out machines that can't run it, places it on
        the one with the most headroom, the session runs, and finishes with a digest. Illustration only. */
     (function () {
       var board = document.getElementById("board");
@@ -692,7 +692,7 @@ Sign in: <span class="k">http://desk:8420/pair/7KQ2-M9TX</span> <span class="d">
 
       var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (reduce) {
-        say('<span class="who">commander ›</span> dispatch SYR-42 <span class="d">linux, go, claude</span>');
+        say('<span class="who">executor ›</span> dispatch SYR-42 <span class="d">linux, go, claude</span>');
         say('<span class="t">syre</span> placed on box-1 <span class="d">most free slots</span>');
         say('<span class="ok">✓ SYR-42 done</span> <span class="d">exit 0 · 4 files · +118 −31</span>');
         why(ms.box, "placed", "pick");
@@ -703,7 +703,7 @@ Sign in: <span class="k">http://desk:8420/pair/7KQ2-M9TX</span> <span class="d">
       }
 
       var script = [
-        [900, function () { reset(); say('<span class="who">commander ›</span> dispatch SYR-42 <span class="d">needs linux, go, claude</span>'); }],
+        [900, function () { reset(); say('<span class="who">executor ›</span> dispatch SYR-42 <span class="d">needs linux, go, claude</span>'); }],
         [900, function () { why(ms.mac, "not linux", "skip-m"); say('<span class="t">syre</span> mac-mini <span class="d">not linux</span>'); }],
         [900, function () { why(ms.mini, "no claude login", "skip-m"); say('<span class="t">syre</span> mini-pc <span class="d">claude not logged in</span>'); }],
         [900, function () { why(ms.desk, "2 of 4 slots", null); why(ms.box, "0 of 2 slots", null); }],

@@ -5,7 +5,7 @@ Status: agreed 2026-11-28 (SYR-H2N68). Nothing here is built yet.
 ## Problem
 
 The New session dialog (`web/src/app/layout/session-dispatch-modal.component.ts`) asks for
-a machine, a folder and an optional "New worktree branch". Opened from the Commander's
+a machine, a folder and an optional "New worktree branch". Opened from the Executor's
 Terminal button, nothing says which project, ticket or repo that branch is for, so the
 field is a guess. People think in projects and work items, not in folders and branches.
 
@@ -14,8 +14,8 @@ field is a guess. People think in projects and work items, not in folders and br
 | Entry point | Where | Knows | Asks |
 |---|---|---|---|
 | Live work: Agent chat / Terminal | Command, left rail | nothing | everything, defaults from recent use |
-| Commander tab `+` menu | Command, tabs | nothing | as above |
-| Commander chat header: Terminal | Command, chat header | the chat's machines (scope) and folder | project (optional) |
+| Executor tab `+` menu | Command, tabs | nothing | as above |
+| Executor chat header: Terminal | Command, chat header | the chat's machines (scope) and folder | project (optional) |
 | Palette: New agent chat… / New terminal… | everywhere (⌘K) | the current view: a selected project or ticket on Work, a machine on Fleet | what the view doesn't say |
 | Work: New task | Work, header | the board's project filter (if one) | work item, repo |
 | Ticket panel: Work on it (new) | Work, ticket panel | project, ticket, its repo bindings | where (machine), agent |

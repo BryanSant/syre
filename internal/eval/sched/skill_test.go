@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BryanSant/syre/internal/commander"
+	"github.com/BryanSant/syre/internal/executor"
 )
 
-// The scripted commander's playbook comes from the shipped skill: each failure
+// The scripted executor's playbook comes from the shipped skill: each failure
 // category gets the response the skill's table gives it.
 func TestParseSchedulerSkill(t *testing.T) {
-	pb, err := ParseSkill(commander.SchedulerSkillMD)
+	pb, err := ParseSkill(executor.SchedulerSkillMD)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,9 +42,9 @@ func TestParseSkillWithoutTable(t *testing.T) {
 	}
 }
 
-// A changed response in the skill changes the commander's behaviour.
+// A changed response in the skill changes the executor's behaviour.
 func TestPlaybookFollowsTheSkill(t *testing.T) {
-	md := strings.Replace(commander.SchedulerSkillMD, "| a machine with more RAM: migrate, or let the retry pick a larger class |",
+	md := strings.Replace(executor.SchedulerSkillMD, "| a machine with more RAM: migrate, or let the retry pick a larger class |",
 		"| the user: `ask_user` |", 1)
 	pb, err := ParseSkill(md)
 	if err != nil {
@@ -56,7 +56,7 @@ func TestPlaybookFollowsTheSkill(t *testing.T) {
 }
 
 func TestReportMarkdownAndBaseline(t *testing.T) {
-	rep := &Report{Suite: "sched", SuiteVersion: SuiteVersion, SyreVersion: "v2", Commander: "scripted"}
+	rep := &Report{Suite: "sched", SuiteVersion: SuiteVersion, SyreVersion: "v2", Executor: "scripted"}
 	r := NewResult("oom", "OOM → migrate → pin")
 	r.Require("migrated", 3, true, "to big")
 	r.Check("fast", 1, false, "%d calls", 9)
@@ -69,7 +69,7 @@ func TestReportMarkdownAndBaseline(t *testing.T) {
 	if !r.Passed || r.Score != 6 || r.Max != 7 {
 		t.Fatalf("result %+v", r)
 	}
-	next := &Report{Suite: "sched", SuiteVersion: SuiteVersion, SyreVersion: "v3", Commander: "scripted"}
+	next := &Report{Suite: "sched", SuiteVersion: SuiteVersion, SyreVersion: "v3", Executor: "scripted"}
 	if err := next.LoadBaseline(dir + "/sched-eval.json"); err != nil {
 		t.Fatal(err)
 	}

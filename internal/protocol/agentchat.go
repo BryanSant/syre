@@ -49,12 +49,12 @@ type AgentChatOpen struct {
 	// AgentSessionID resumes the CLI's own session (claude session_id, ACP sessionId,
 	// codex thread id) when the engine process was restarted.
 	AgentSessionID string `json:"agent_session_id,omitempty"`
-	// SystemPrompt is appended to the agent's own system prompt (e.g. commander role).
+	// SystemPrompt is appended to the agent's own system prompt (e.g. executor role).
 	SystemPrompt string `json:"system_prompt,omitempty"`
 	// MCPServers are extra MCP servers exposed to the agent (e.g. Syre fleet tools and
 	// ask_user, served by the hub with a per-chat bearer token and relayed by syred).
 	MCPServers []AgentMCPServer `json:"mcp_servers,omitempty"`
-	// Skills are agent skills syred installs for this chat (the commander's scheduler
+	// Skills are agent skills syred installs for this chat (the executor's scheduler
 	// skill, SYR-BPFVN): written idempotently into syred's Syre plugin folder and handed
 	// to the agent the way it loads skills (internal/worker/chat/skills.go).
 	Skills []AgentSkill `json:"skills,omitempty"`

@@ -24,7 +24,7 @@ func TestResolveCwd(t *testing.T) {
 			t.Errorf("ResolveCwd(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	// Seen live: the commander chat (cwd "~") failed with "claude is not installed".
+	// Seen live: the executor chat (cwd "~") failed with "claude is not installed".
 	if _, err := ResolveCwd(filepath.Join(home, "missing")); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("missing dir error = %v", err)
 	}

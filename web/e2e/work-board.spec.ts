@@ -75,7 +75,7 @@ test('Work board: a ticket blocked by another stays dimmed until that blocker is
   const titleB = `Store ${stamp}`;
 
   // Binding a repo before the ticket is ready keeps it off the decomposition
-  // pulse, so the shared commander is free for the rest of the suite.
+  // pulse, so the shared executor is free for the rest of the suite.
   const projects = await api<{ projects: Array<{ id: string; is_default?: boolean }> }>(page, 'GET', '/api/projects');
   const project = projects.projects.find((p) => p.is_default) ?? projects.projects[0];
   await api(page, 'POST', `/api/projects/${project.id}/repos`, {

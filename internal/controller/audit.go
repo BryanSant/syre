@@ -52,11 +52,11 @@ const (
 
 // Audit sources: the path an action arrived through.
 const (
-	auditSourceREST      = "rest"
-	auditSourceCLI       = "cli"
-	auditSourceWS        = "ws"
-	auditSourceMCP       = "mcp"
-	auditSourceCommander = "commander"
+	auditSourceREST     = "rest"
+	auditSourceCLI      = "cli"
+	auditSourceWS       = "ws"
+	auditSourceMCP      = "mcp"
+	auditSourceExecutor = "executor"
 )
 
 // clientKindHeader optionally labels first-party API clients ("cli", "mcp") so the

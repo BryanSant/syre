@@ -128,7 +128,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 			},
 		},
 		{
-			name:   "full_commander_tool_schema",
+			name:   "full_executor_tool_schema",
 			budget: tokenbudget.ToolSchemas,
 			render: func(t *testing.T) string {
 				cs := newChatServer(t)
@@ -138,7 +138,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 				tok := strings.TrimPrefix(open.MCPServers[0].Headers["Authorization"], "Bearer ")
 				sess, err := connectChatMCP(t, w.mcpURL(open.MCPServers[0]), tok)
 				if err != nil {
-					t.Fatalf("connect commander MCP: %v", err)
+					t.Fatalf("connect executor MCP: %v", err)
 				}
 				defer sess.Close()
 				listed, err := sess.ListTools(context.Background(), nil)

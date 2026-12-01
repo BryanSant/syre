@@ -36,7 +36,7 @@ import {
   windowFromPage,
   windowTotal,
 } from './chat-window';
-import { CHAT_NOT_CONNECTED_ERROR, CommanderStore, isAgentChat } from './commander.store';
+import { CHAT_NOT_CONNECTED_ERROR, ExecutorStore, isAgentChat } from './executor.store';
 
 let turnCounter = 0;
 export function newTurnId(): string {
@@ -86,11 +86,11 @@ export interface TranscriptPager {
 export class AgentChatStore {
   private readonly api = inject(ApiClientService);
   private readonly transport = inject(ChatTransportService);
-  private readonly orch = inject(CommanderStore);
+  private readonly orch = inject(ExecutorStore);
 
   readonly transcripts = signal<Record<string, TranscriptState>>({});
   readonly error = signal('');
-  /** Commander chats' machines (where work may go), by chat ID (SYR-FJA2T). */
+  /** Executor chats' machines (where work may go), by chat ID (SYR-FJA2T). */
   readonly scopes = signal<Record<string, ChatScopeView>>({});
   private readonly loading = new Map<string, Promise<void>>();
   /** Paging counts per chat, for the scroll surface (the events themselves are in windows). */
@@ -478,7 +478,7 @@ export class AgentChatStore {
     this.scopes.update((m) => ({ ...m, [v.chat_id]: v }));
   }
 
-  /** Loads a Commander chat's machines once (later changes arrive over the socket). */
+  /** Loads an Executor chat's machines once (later changes arrive over the socket). */
   async loadScope(chatId: string): Promise<void> {
     if (!chatId || this.scopes()[chatId]) return;
     try {

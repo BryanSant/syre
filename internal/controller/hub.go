@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/clockskew"
-	"github.com/BryanSant/syre/internal/commander"
+	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -158,9 +158,9 @@ type Hub struct {
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,
 	// resume) until the worker reports the resulting status; keyed by task id or "chat:"+id.
 	pendingCauses map[string]pendingCause
-	// delivery batches fleet events for the commander chat (see delivery.go).
+	// delivery batches fleet events for the executor chat (see delivery.go).
 	delivery deliveryState
-	// pulse batches actionable autopilot/board triggers for commanders (see pulse.go).
+	// pulse batches actionable autopilot/board triggers for executors (see pulse.go).
 	pulse         pulseState
 	autopilot     autopilotRuntimeState
 	PulseDebounce time.Duration
@@ -171,7 +171,7 @@ type Hub struct {
 	// wake holds desired and reported host wake lock (Keep Awake) state.
 	wake hostWakeLocks
 
-	orch *commander.Service
+	orch *executor.Service
 
 	// Hub lifetime: ctx is canceled by Shutdown; wg tracks background goroutines
 	// (scheduler runs, delayed reconciliation checks, chat turns, the reaper).
@@ -237,13 +237,13 @@ type Hub struct {
 	// exceed that flush and a heartbeat round-trip.
 	LostTaskGrace time.Duration
 
-	// ChatTurnTimeout bounds one commander chat turn, including the time it
+	// ChatTurnTimeout bounds one executor chat turn, including the time it
 	// waits behind an earlier turn of the same session (default 15m).
 	ChatTurnTimeout time.Duration
 
 	// AskUserTimeout bounds how long the ask_user MCP tool waits (default 30m).
 	AskUserTimeout time.Duration
-	// hostname returns this machine's hostname (the default commander prefers
+	// hostname returns this machine's hostname (the default executor prefers
 	// a worker on the hub's own machine); replaceable in tests.
 	hostname func() string
 	// chatFleetBackend, when set, serves the fleet tools on per-chat MCP endpoints
@@ -401,8 +401,8 @@ func (h *Hub) deliveryService() *FleetService {
 	return h.deliverySvc
 }
 
-// SetCommander attaches the built-in Commander Chat service to the Hub.
-func (h *Hub) SetCommander(o *commander.Service) {
+// SetExecutor attaches the built-in Executor Chat service to the Hub.
+func (h *Hub) SetExecutor(o *executor.Service) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.orch = o

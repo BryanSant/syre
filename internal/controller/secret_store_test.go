@@ -57,7 +57,7 @@ func TestLLMAPIKeyEncryptedAtRest(t *testing.T) {
 	srv2, closeStore2 := secretTestServer(t, dbPath)
 	defer closeStore2()
 	srv2.cfgMu.RLock()
-	got := srv2.cfg.Commander.APIKey
+	got := srv2.cfg.Executor.APIKey
 	srv2.cfgMu.RUnlock()
 	if got != key {
 		t.Fatalf("restarted controller API key = %q, want the saved key", got)
@@ -85,8 +85,8 @@ func TestPlaintextAPIKeyMigratedOnStartup(t *testing.T) {
 	}
 	srv.cfgMu.RLock()
 	defer srv.cfgMu.RUnlock()
-	if srv.cfg.Commander.APIKey != "sk-legacy-plain" {
-		t.Fatalf("migrated key not usable: %q", srv.cfg.Commander.APIKey)
+	if srv.cfg.Executor.APIKey != "sk-legacy-plain" {
+		t.Fatalf("migrated key not usable: %q", srv.cfg.Executor.APIKey)
 	}
 }
 

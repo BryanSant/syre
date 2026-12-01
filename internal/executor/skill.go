@@ -1,4 +1,4 @@
-package commander
+package executor
 
 import (
 	_ "embed"
@@ -6,9 +6,9 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// The scheduler skill (SYR-BPFVN): the commander's playbook for Syre's scheduling
+// The scheduler skill (SYR-BPFVN): the executor's playbook for Syre's scheduling
 // surface. It is the long form of SchedulingPrompt. The hub sends it in every
-// commander chat's agent.chat.open (protocol.AgentChatOpen.Skills) and syred installs
+// executor chat's agent.chat.open (protocol.AgentChatOpen.Skills) and syred installs
 // it for the agent (internal/worker/chat/skills.go): as a plugin skill for claude,
 // copilot and grok (shown as syre:syre-scheduler in claude, copilot and codex), as an extra
 // skill root for codex, and in the user skill folder for agy and muse. The chat's
@@ -23,7 +23,7 @@ const SchedulerSkillName = "syre-scheduler"
 //go:embed skills/syre-scheduler/SKILL.md
 var SchedulerSkillMD string
 
-// SchedulingSkillPrompt is the scheduling part of the commander prompt for agents that
+// SchedulingSkillPrompt is the scheduling part of the executor prompt for agents that
 // load skills. It keeps the rules that must hold even before the skill is loaded (trust
 // the scheduler, policy and rules are the user's) and points at the skill for the rest.
 const SchedulingSkillPrompt = `Scheduling (Syre places work itself; step in only when it can't, or the user asks): leave machine empty on dispatch. Before you pick or change a machine, explain a placement, respond to a failed or stranded run, migrate or requeue work, read placement rules or ask for an exception, load the syre-scheduler skill and follow it.
@@ -32,20 +32,20 @@ Operator policy (machine policy, placement rules, caps, quiet hours) is the user
 // skillAgents are the agent chat drivers syred installs skills for.
 var skillAgents = map[string]bool{"claude": true, "codex": true, "grok": true, "copilot": true, "agy": true, "muse": true}
 
-// AgentLoadsSkills reports whether syred installs the commander's skills for agent,
+// AgentLoadsSkills reports whether syred installs the executor's skills for agent,
 // so its prompt can point at them instead of carrying them.
 func AgentLoadsSkills(agent string) bool { return skillAgents[agent] }
 
-// CommanderSkills are the skills a commander chat on agent gets (none for an agent
+// ExecutorSkills are the skills an executor chat on agent gets (none for an agent
 // without skills: its prompt carries SchedulingPrompt instead).
-func CommanderSkills(agent string) []protocol.AgentSkill {
+func ExecutorSkills(agent string) []protocol.AgentSkill {
 	if !AgentLoadsSkills(agent) {
 		return nil
 	}
 	return []protocol.AgentSkill{{Name: SchedulerSkillName, Content: SchedulerSkillMD}}
 }
 
-// schedulingPromptFor is the scheduling part of the commander prompt on agent.
+// schedulingPromptFor is the scheduling part of the executor prompt on agent.
 func schedulingPromptFor(agent string) string {
 	if AgentLoadsSkills(agent) {
 		return SchedulingSkillPrompt

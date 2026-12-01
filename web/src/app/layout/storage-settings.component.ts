@@ -19,7 +19,7 @@ const KIND_COLORS: Record<string, string> = {
 /** What each breakdown kind holds (the line's tooltip). */
 export const KIND_HINTS: Record<string, string> = {
   conversations:
-    'Agent chat conversations (your prompts, the agent’s replies, questions and errors) plus commander transcripts. Compaction keeps these.',
+    'Agent chat conversations (your prompts, the agent’s replies, questions and errors) plus executor transcripts. Compaction keeps these.',
   session_detail:
     'Tool calls with their output, reasoning, plans and other streamed events of agent chats. Compaction drops these from finished work after the detail period.',
   task_events: 'Events of tasks: tool calls and file edits (dropped by compaction), milestones and outcomes (kept).',

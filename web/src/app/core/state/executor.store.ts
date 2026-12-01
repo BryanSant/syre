@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { ChatMessage, ChatSession, ChatToolCard } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
 
-/** Is this a subscription-agent chat (vs the optional API-key commander)? */
+/** Is this a subscription-agent chat (vs the optional API-key executor)? */
 export function isAgentChat(s: ChatSession | undefined | null): boolean {
   return !!s && (s.backend === 'agent' || (!s.backend && !!s.agent));
 }
@@ -13,7 +13,7 @@ export const CHAT_CONNECTION_LOST_ERROR =
   'Connection to the hub was lost while waiting for a reply. The conversation will refresh when it reconnects.';
 
 @Injectable({ providedIn: 'root' })
-export class CommanderStore {
+export class ExecutorStore {
   private readonly api = inject(ApiClientService);
 
   readonly sessions = signal<ChatSession[]>([]);
@@ -52,7 +52,7 @@ export class CommanderStore {
   }
 
   /**
-   * Loads the chat list without opening one, so views other than the commander chat
+   * Loads the chat list without opening one, so views other than the executor chat
    * (Live work, Fleet, Work, Wall, the phone inbox) know every chat on a direct load.
    */
   async loadSessions(): Promise<void> {
@@ -86,7 +86,7 @@ export class CommanderStore {
 
   /**
    * Inserts or merges a session pushed by the hub (fleet.update chat_session): chats created
-   * in another tab, by the CLI or by the commander appear without a reload. New chats go
+   * in another tab, by the CLI or by the executor appear without a reload. New chats go
    * to the top; known ones keep their place.
    */
   upsertSession(session: ChatSession): void {

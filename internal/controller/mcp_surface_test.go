@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	commanderSchemaMaxTokens     = tokenbudget.ToolSchemas
+	executorSchemaMaxTokens      = tokenbudget.ToolSchemas
 	fleetStatus20MachineMaxToken = tokenbudget.FleetStatus20
 )
 
@@ -39,7 +39,7 @@ func connectInMemoryMCP(t *testing.T, srv *mcp.Server) *mcp.ClientSession {
 	return sess
 }
 
-func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
+func TestExecutorToolListAndSchemaTokenBudget(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
@@ -48,7 +48,7 @@ func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
 	tok := strings.TrimPrefix(open.MCPServers[0].Headers["Authorization"], "Bearer ")
 	sess, err := connectChatMCP(t, w.mcpURL(open.MCPServers[0]), tok)
 	if err != nil {
-		t.Fatalf("connect commander MCP: %v", err)
+		t.Fatalf("connect executor MCP: %v", err)
 	}
 	defer sess.Close()
 
@@ -62,7 +62,7 @@ func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
 	}
 	slices.Sort(gotNames)
 
-	wantCommander := []string{
+	wantExecutor := []string{
 		"answer_question",
 		"ask_user",
 		"backlog",
@@ -75,8 +75,8 @@ func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
 		"request_override",
 		"set_policy",
 	}
-	if !slices.Equal(gotNames, wantCommander) {
-		t.Fatalf("commander tool list = %v, want %v", gotNames, wantCommander)
+	if !slices.Equal(gotNames, wantExecutor) {
+		t.Fatalf("executor tool list = %v, want %v", gotNames, wantExecutor)
 	}
 
 	raw, err := json.Marshal(listed.Tools, protocol.JSONOptions)
@@ -84,13 +84,13 @@ func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
 		t.Fatalf("marshal tools: %v", err)
 	}
 	tokens := protocol.EstimateTokens(string(raw))
-	t.Logf("Commander serialized tool schemas: %d chars, %d tokens (budget <= %d)", len(raw), tokens, commanderSchemaMaxTokens)
-	if tokens > commanderSchemaMaxTokens {
-		t.Fatalf("commander tool schemas = %d tokens (%d chars), exceeds budget %d", tokens, len(raw), commanderSchemaMaxTokens)
+	t.Logf("Executor serialized tool schemas: %d chars, %d tokens (budget <= %d)", len(raw), tokens, executorSchemaMaxTokens)
+	if tokens > executorSchemaMaxTokens {
+		t.Fatalf("executor tool schemas = %d tokens (%d chars), exceeds budget %d", tokens, len(raw), executorSchemaMaxTokens)
 	}
 
-	// External /mcp surface (with commander service attached) has the 8 core tools + ask_commander.
-	extSrv := NewMCPServer(cs.svc, "test", cs.srv.Commander())
+	// External /mcp surface (with executor service attached) has the 8 core tools + ask_executor.
+	extSrv := NewMCPServer(cs.svc, "test", cs.srv.Executor())
 	extSess := connectInMemoryMCP(t, extSrv)
 	extListed, err := extSess.ListTools(context.Background(), nil)
 	if err != nil {
@@ -102,7 +102,7 @@ func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
 	}
 	slices.Sort(extNames)
 	wantExt := []string{
-		"ask_commander",
+		"ask_executor",
 		"backlog",
 		"control",
 		"fleet_status",
@@ -117,7 +117,7 @@ func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
 		t.Fatalf("external /mcp tool list = %v, want %v", extNames, wantExt)
 	}
 
-	// API-key commander backend ToolDefinitions matches the exact 8 core fleet tools.
+	// API-key executor backend ToolDefinitions matches the exact 8 core fleet tools.
 	defs := cs.svc.ToolDefinitions()
 	apiNames := make([]string, 0, len(defs))
 	for _, d := range defs {
@@ -135,7 +135,7 @@ func TestCommanderToolListAndSchemaTokenBudget(t *testing.T) {
 		"set_policy",
 	}
 	if !slices.Equal(apiNames, wantAPI) {
-		t.Fatalf("API-key commander tool list = %v, want %v", apiNames, wantAPI)
+		t.Fatalf("API-key executor tool list = %v, want %v", apiNames, wantAPI)
 	}
 }
 
@@ -393,7 +393,7 @@ func TestReplyEnforcesAnswerQuestionRules(t *testing.T) {
 		return false
 	})
 
-	// Commander calling reply on a non-delegated question MUST be refused.
+	// Executor calling reply on a non-delegated question MUST be refused.
 	res, err := cmdrSess.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "reply",
 		Arguments: map[string]any{"target": q.SID, "message": "Yes"},

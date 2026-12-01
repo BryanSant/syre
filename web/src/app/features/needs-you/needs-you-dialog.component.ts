@@ -21,10 +21,10 @@ import { displayId } from '../../core/models/ticket-label';
 /**
  * The one Needs-you dialog every page opens: a carousel over the whole queue that starts on
  * the item you picked, shows where you are ("2 of 5" and a strip of dots), and moves on to
- * the next unanswered item once you answer (or snooze, or let the commander decide).
+ * the next unanswered item once you answer (or snooze, or let the executor decide).
  * Questions get the full card with Ask about this inside it; requests, override requests,
  * vetoes and reviews their own body in the same shell. j/k or arrows (swipe on a phone) move, 1–9 pick an
- * option, ? asks, o hands it to the commander; Esc or × close and focus goes back to
+ * option, ? asks, o hands it to the executor; Esc or × close and focus goes back to
  * where you came from. On a phone it is a full-screen sheet.
  */
 @Component({
@@ -110,8 +110,8 @@ import { displayId } from '../../core/models/ticket-label';
                       >
                         <header class="flex flex-wrap items-center gap-x-2 gap-y-1 fs-11.5 text-[var(--sy-text-muted)]">
                           <span class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)]">
-                            <app-icon [name]="r.commander ? 'commander' : 'hand'" [size]="13" />
-                            <span class="font-medium">{{ r.commander ? 'Commander' : 'Agent' }}</span>
+                            <app-icon [name]="r.executor ? 'executor' : 'hand'" [size]="13" />
+                            <span class="font-medium">{{ r.executor ? 'Executor' : 'Agent' }}</span>
                           </span>
                           @if (r.chat_title) {
                             <span>·</span><span class="truncate max-w-[220px]" [syTooltip]="r.chat_sid || ''">{{ r.chat_title }}</span>
@@ -153,12 +153,12 @@ import { displayId } from '../../core/models/ticket-label';
                     @case ('policy') {
                       @let p = e.policy!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-policy" [attr.data-policy]="e.sid">
-                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The commander wants to change policy · {{ e.sid | displayId }}</div>
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The executor wants to change policy · {{ e.sid | displayId }}</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ p.summary || e.title }}</h3>
                         @if (p.reason) {
                           <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="policy-reason">{{ p.reason }}</p>
                         }
-                        <p class="m-0 fs-12 text-[var(--sy-text-muted)]">Approving applies it, attributed to you via Commander. You can undo it from Your actions.</p>
+                        <p class="m-0 fs-12 text-[var(--sy-text-muted)]">Approving applies it, attributed to you via Executor. You can undo it from Your actions.</p>
                         @if (e.pending) {
                           <div class="flex flex-wrap gap-2">
                             <button type="button" class="sy-btn sy-btn-primary h-10" data-testid="policy-approve" [disabled]="control.isBusy(p.id)" (click)="decidePolicy(e, 'approve')">
@@ -175,7 +175,7 @@ import { displayId } from '../../core/models/ticket-label';
                     @case ('override') {
                       @let o = e.override!;
                       <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-override" [attr.data-override]="e.sid">
-                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The commander asks for an override · {{ e.sid | displayId }}</div>
+                        <div class="fs-10.5 font-semibold uppercase tracking-wide text-[#e9bd76]">The executor asks for an override · {{ e.sid | displayId }}</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
                         <dl class="sy-ny-facts m-0 fs-12.5">
                           <dt>Scope</dt>
@@ -191,8 +191,8 @@ import { displayId } from '../../core/models/ticket-label';
                           <input
                             type="text"
                             class="sy-field w-full fs-12.5"
-                            placeholder="Note for the commander (optional)"
-                            aria-label="Note for the commander (optional)"
+                            placeholder="Note for the executor (optional)"
+                            aria-label="Note for the executor (optional)"
                             data-testid="override-note"
                             [value]="noteFor(e.key)"
                             (input)="setNote(e.key, $any($event.target).value)"
@@ -204,9 +204,9 @@ import { displayId } from '../../core/models/ticket-label';
                             </button>
                             <button type="button" class="sy-btn sy-btn-soft h-10" data-testid="override-deny" [disabled]="control.isBusy(o.id)" (click)="decide(e, 'deny')">Deny</button>
                           </div>
-                          <p class="m-0 fs-12 text-[var(--sy-text-muted)]">Syre enforces an approved override until it expires, counts whether it was used, and tells the commander your decision either way.</p>
+                          <p class="m-0 fs-12 text-[var(--sy-text-muted)]">Syre enforces an approved override until it expires, counts whether it was used, and tells the executor your decision either way.</p>
                         } @else {
-                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status" data-testid="override-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the commander was told.</p>
+                          <p class="m-0 fs-12.5 text-[#8fcb9b]" role="status" data-testid="override-decided">{{ decided()[e.key] === 'deny' ? 'Denied' : 'Approved' }}: the executor was told.</p>
                         }
                       </article>
                     }
@@ -229,7 +229,7 @@ import { displayId } from '../../core/models/ticket-label';
                           @if (v.delivered_at) {
                             <li><span class="text-[#8fcb9b]" aria-hidden="true">✓</span> Told to {{ v.delivered_to || 'the agent' }} at {{ clock(v.delivered_at) }}</li>
                           } @else {
-                            <li><span class="text-[var(--sy-text-muted)]" aria-hidden="true">○</span> Waiting to tell the commander (or the vetoed chat) on its next turn</li>
+                            <li><span class="text-[var(--sy-text-muted)]" aria-hidden="true">○</span> Waiting to tell the executor (or the vetoed chat) on its next turn</li>
                           }
                           @if (!e.pending) {
                             <li data-testid="veto-resolved"><span class="text-[#8fcb9b]" aria-hidden="true">✓</span> {{ dismissedHere()[e.key] ? 'Dismissed by you' : 'Acknowledged by the agent on its next turn' }}</li>
@@ -439,7 +439,7 @@ export class NeedsYouDialogComponent {
   private touch: { x: number; y: number } | null = null;
 
   constructor() {
-    // Answering, snoozing or handing a question to the commander moves on.
+    // Answering, snoozing or handing a question to the executor moves on.
     effect(() => {
       const a = this.questions.acted();
       if (!a) return;
@@ -490,8 +490,8 @@ export class NeedsYouDialogComponent {
 
   requestImpactLine(r: UserRequest): string {
     const machine = this.requestMachine(r);
-    const target = r.commander
-      ? 'Blocking the commander'
+    const target = r.executor
+      ? 'Blocking the executor'
       : r.chat_title
         ? `Blocking ${r.chat_title}`
         : machine

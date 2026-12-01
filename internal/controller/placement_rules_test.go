@@ -208,9 +208,9 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 			return true
 		})
 	}
-	// claude (the default) is spent; claude2 has room: the Commander's task runs on claude2.
+	// claude (the default) is spent; claude2 has room: the Executor's task runs on claude2.
 	report(acct("claude", true, 100, true), acct("claude2", false, 30, false))
-	res, err := th.svc.DispatchTask(commanderCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "x"})
+	res, err := th.svc.DispatchTask(executorCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "x"})
 	if err != nil || res.WorkerID != "w1" {
 		t.Fatalf("dispatch: %+v %v", res, err)
 	}
@@ -219,9 +219,9 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 		t.Fatalf("task.start account %q: %v", start.AccountID, err)
 	}
 
-	// Both spent: the Commander's next task waits for a reset instead of being rejected.
+	// Both spent: the Executor's next task waits for a reset instead of being rejected.
 	report(acct("claude", true, 100, true), acct("claude2", false, 100, true))
-	res, err = th.svc.DispatchTask(commanderCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "y"})
+	res, err = th.svc.DispatchTask(executorCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "y"})
 	if err != nil || res.WorkerID != "" || res.Status != protocol.TaskStatusQueued {
 		t.Fatalf("both exhausted: %+v %v", res, err)
 	}
@@ -247,7 +247,7 @@ func TestPlacementSpreadsAcrossAccountsByQuotaLeft(t *testing.T) {
 	waitFor(t, 3*time.Second, "accounts stored", func() bool {
 		return len(th.h.workerAccounts(t.Context(), "w-a")) == 1 && len(th.h.workerAccounts(t.Context(), "w-b")) == 1
 	})
-	res, err := th.svc.DispatchTask(commanderCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "z"})
+	res, err := th.svc.DispatchTask(executorCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "z"})
 	if err != nil || res.WorkerID != "w-b" {
 		t.Fatalf("placed on %q (want w-b, its account has more left): %v", res.WorkerID, err)
 	}

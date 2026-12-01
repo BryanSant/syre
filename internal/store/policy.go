@@ -10,8 +10,8 @@ const (
 	PolicyProposalDenied   = "denied"
 )
 
-// PolicyProposal is one Commander set_policy change held for the user when
-// commander_policy_writes is confirm.
+// PolicyProposal is one Executor set_policy change held for the user when
+// executor_policy_writes is confirm.
 type PolicyProposal struct {
 	ID        string          `json:"id"`
 	SID       string          `json:"sid"`

@@ -117,12 +117,12 @@
       "name": "Gemini 4 Hydrogen (Low)"
      },
      {
-      "modelId": "gemini-pro-commander-neon",
-      "name": "Commander (Neon)"
+      "modelId": "gemini-pro-executor-neon",
+      "name": "Executor (Neon)"
      },
      {
-      "modelId": "gemini-pro-commander-g1-pro",
-      "name": "Commander (Argon)"
+      "modelId": "gemini-pro-executor-g1-pro",
+      "name": "Executor (Argon)"
      },
      {
       "modelId": "gemini-3.8-flash-high",
@@ -213,12 +213,12 @@
        "name": "Gemini 4 Hydrogen"
       },
       {
-       "value": "gemini-pro-commander-neon",
-       "name": "Commander (Neon)"
+       "value": "gemini-pro-executor-neon",
+       "name": "Executor (Neon)"
       },
       {
-       "value": "gemini-pro-commander-g1-pro",
-       "name": "Commander (Argon)"
+       "value": "gemini-pro-executor-g1-pro",
+       "name": "Executor (Argon)"
       },
       {
        "value": "gemini-3.8-flash",

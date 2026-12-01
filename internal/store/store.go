@@ -114,7 +114,7 @@ const (
 	LaunchStateFailed   = "failed"
 )
 
-// MemoryEntry persists compact Commander fleet/thread/project state in SQLite across context resets.
+// MemoryEntry persists compact Executor fleet/thread/project state in SQLite across context resets.
 type MemoryEntry struct {
 	ID        string    `json:"id"`
 	Scope     string    `json:"scope"` // "fleet" | "session:<id>" | "project:<id>"
@@ -131,7 +131,7 @@ type Project struct {
 	SID       string `json:"sid"`
 	Name      string `json:"name"`
 	IsDefault bool   `json:"is_default"`
-	// Headline is the project's current goal as the commander states it ("" = none;
+	// Headline is the project's current goal as the executor states it ("" = none;
 	// the UI falls back to facts). HeadlineAt is when it was set.
 	Headline        string         `json:"headline,omitempty"`
 	HeadlineAt      *time.Time     `json:"headline_at,omitzero"`
@@ -183,7 +183,7 @@ type Task struct {
 	EffectiveDir       string         `json:"effective_dir"`
 	Branch             string         `json:"branch"`
 	Mode               string         `json:"mode"`            // "oneshot" | "interactive"
-	Origin             string         `json:"origin"`          // "commander" | "direct" | "scratch"
+	Origin             string         `json:"origin"`          // "executor" | "direct" | "scratch"
 	PermissionMode     PermissionMode `json:"permission_mode"` // "full_access" | "sandboxed"
 	OrphanPolicy       string         `json:"orphan_policy"`   // "fail" | "requeue"
 	Prompt             string         `json:"prompt"`
@@ -199,9 +199,9 @@ type Task struct {
 	Cause *Cause `json:"cause,omitzero"`
 	// SuspendedBy is "user" or "pause" while the task is suspended ("" otherwise).
 	SuspendedBy string `json:"suspended_by"`
-	// ParentChatID is the chat (commander or agent) that dispatched the task.
+	// ParentChatID is the chat (executor or agent) that dispatched the task.
 	ParentChatID string `json:"parent_chat_id,omitempty"`
-	// Title is a short name for the task; Narration the commander's one-line "now"
+	// Title is a short name for the task; Narration the executor's one-line "now"
 	// (NarrationAt when it was set); TicketID/TicketTitle the ka ticket it works on.
 	Title       string     `json:"title,omitempty"`
 	Narration   string     `json:"narration,omitempty"`
@@ -262,7 +262,7 @@ type AuditEvent struct {
 	ID        int64     `json:"id"`
 	CreatedAt time.Time `json:"created_at"`
 	User      string    `json:"user"`
-	Source    string    `json:"source,omitempty"` // "rest" | "ws" | "mcp" | "commander" | "cli" | "legacy"
+	Source    string    `json:"source,omitempty"` // "rest" | "ws" | "mcp" | "executor" | "cli" | "legacy"
 	Action    string    `json:"action"`           // e.g. "task.steer", "task.cancel", "task.take_control"
 	WorkerID  string    `json:"worker_id,omitempty"`
 	WorkerSID string    `json:"worker_sid,omitempty"`
@@ -353,7 +353,7 @@ type AuditFilter struct {
 }
 
 // Chat backends: an agent CLI on a worker (subscription, the default) or the
-// optional API-key commander.
+// optional API-key executor.
 const (
 	ChatBackendAgent = "agent"
 	ChatBackendAPI   = "api"
@@ -391,7 +391,7 @@ type ChatSession struct {
 	// NotesCursor is the last fleet event id delivered to this chat as a note.
 	NotesCursor int64 `json:"-"`
 	// QuestionID marks a hidden side-conversation chat answering about that question;
-	// ForkOf is the chat whose agent session it forked ("" for the commander fallback).
+	// ForkOf is the chat whose agent session it forked ("" for the executor fallback).
 	QuestionID string `json:"question_id,omitempty"`
 	ForkOf     string `json:"fork_of,omitempty"`
 	// TaskID / TicketID link an agent chat session to the task and/or ticket it works on.
@@ -943,7 +943,7 @@ type Store interface {
 	// was already ended (the timer and the reaper may both pass).
 	EndDirective(ctx context.Context, id, by string, at time.Time) (bool, error)
 
-	// Policy proposals: Commander set_policy changes waiting for the user (confirm mode).
+	// Policy proposals: Executor set_policy changes waiting for the user (confirm mode).
 	CreatePolicyProposal(ctx context.Context, p PolicyProposal) (PolicyProposal, error)
 	GetPolicyProposal(ctx context.Context, id string) (PolicyProposal, error)
 	ListPolicyProposals(ctx context.Context, f PolicyProposalFilter) ([]PolicyProposal, error)

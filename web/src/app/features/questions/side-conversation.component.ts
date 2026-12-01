@@ -19,7 +19,7 @@ import { MarkdownViewComponent } from '../../shared/markdown-view.component';
 
 /**
  * "Ask about this" (PRD §5.8b): a side conversation with a read-only fork of the asking
- * agent (or the commander when it can't fork). Shows who answers and on which account,
+ * agent (or the executor when it can't fork). Shows who answers and on which account,
  * the thread, the answerer's draft answer ("Use this answer"), a follow-up input with
  * dictation, and the ORIGINAL OPTIONS pinned at the bottom (still answerable).
  */
@@ -60,7 +60,7 @@ import { MarkdownViewComponent } from '../../shared/markdown-view.component';
       @if (q.thread?.status === 'working') {
         <div class="flex items-center gap-2 fs-11.5 text-[var(--sy-text-muted)]" role="status" data-testid="thread-working">
           <span class="sy-spinner" style="width: 10px; height: 10px"></span>
-          {{ q.thread?.answerer === 'commander' ? 'The commander is answering…' : 'The agent is answering…' }}
+          {{ q.thread?.answerer === 'executor' ? 'The executor is answering…' : 'The agent is answering…' }}
         </div>
       }
       @if (q.thread?.status === 'failed') {
@@ -151,10 +151,10 @@ export class SideConversationComponent {
     const t = q.thread;
     const where = [q.thread_account_label || t?.account_id || q.account_label, q.thread_machine_name || q.machine_name].filter(Boolean).join(' on ');
     if (!t || t.discarded) {
-      return `Answered by a read-only copy of the asking agent${where ? ` (${where})` : ''}, or the commander if it can't be copied.`;
+      return `Answered by a read-only copy of the asking agent${where ? ` (${where})` : ''}, or the executor if it can't be copied.`;
     }
     if (t.answerer === 'fork') return `Read-only copy of ${q.agent || 'the agent'}'s session · ${where}`;
-    return `The commander (${t.agent || 'agent'} · ${where})${t.note ? ` — ${t.note}` : ''}`;
+    return `The executor (${t.agent || 'agent'} · ${where})${t.note ? ` — ${t.note}` : ''}`;
   });
 
   constructor() {

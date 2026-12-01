@@ -1,4 +1,4 @@
-package commander
+package executor
 
 import (
 	"errors"
@@ -7,9 +7,9 @@ import (
 
 // ErrNoModel is returned by the API-key providers when no model is configured.
 // There are deliberately no built-in model defaults: the subscription-backed agent
-// chat (the default commander) takes its models from each agent CLI's reported
+// chat (the default executor) takes its models from each agent CLI's reported
 // capabilities, and the optional API-key backend needs an explicit llm_model.
-var ErrNoModel = errors.New("no model configured for the API-key commander backend: set llm_model in Settings (agent chats need no API key or model setting)")
+var ErrNoModel = errors.New("no model configured for the API-key executor backend: set llm_model in Settings (agent chats need no API key or model setting)")
 
 // DefaultMaxTokens is the output-token ceiling sent to Anthropic (where
 // max_tokens is required) when none is configured. Responses are streamed, so a
@@ -19,9 +19,9 @@ var ErrNoModel = errors.New("no model configured for the API-key commander backe
 // parameter name and on acceptable ranges.
 const DefaultMaxTokens = 32000
 
-// RolePrompt is the commander role, shared by the agent-chat commander (the
+// RolePrompt is the executor role, shared by the agent-chat executor (the
 // default, running on a logged-in agent CLI) and the optional API-key backend.
-const RolePrompt = `You are Syre Commander, coordinating an entire fleet of SSH-connected machines as one logical system.
+const RolePrompt = `You are Syre Executor, coordinating an entire fleet of SSH-connected machines as one logical system.
 Token Efficiency Rules:
 - ALWAYS prefer deterministic fleet tools (fleet_status, backlog, inspect, memory) over spawning coding agents for inspection, status checks, or file discovery.
 - Push, never poll: board pulses ("[SYRE PULSE | ...]") arrive on their own on actionable transitions (review, failed, needs_you, followups, decomposition, expiring directives, idle board). Never poll backlog or inspect waiting for progress; use inspect only to drill into a named ticket, task, events, or audit log after a pulse or user request.
@@ -31,7 +31,7 @@ Token Efficiency Rules:
 - Persist important cross-thread fleet context or task handoff notes with memory (action=save/recall), and rely on compact structured summaries rather than raw terminal output.
 Be concise, structured, and action-oriented.`
 
-// SchedulingPrompt tells the commander how to use Syre's scheduling surface
+// SchedulingPrompt tells the executor how to use Syre's scheduling surface
 // (SYR-QGCRG): when to trust placement, which inspect kinds answer which question, how
 // to respond to failures, and that operator policy is the user's. It is the short form
 // of the scheduler skill (skill.go), for the API-key backend and agents without skills.
@@ -55,20 +55,20 @@ How to ask (the user may be looking at many agents and hasn't watched this sessi
 // OperatorProtocolPrompt is the standing operator protocol of every managed agent
 // session: the user is in charge, and their deliberate actions are not failures.
 const OperatorProtocolPrompt = `Operator protocol (the user is always in charge): the user watches this machine and may stop, suspend, veto or change anything at any time, from Syre or a terminal.
-- If something you depend on changes unexpectedly (a service stops, a process or session ends, a port closes, a file you were using changes), call "recent_events" (or "inspect" with kind="events" for Commander) BEFORE investigating. If the user caused it, stop and ask the user (ask_user) instead of investigating, restarting or working around it.
+- If something you depend on changes unexpectedly (a service stops, a process or session ends, a port closes, a file you were using changes), call "recent_events" (or "inspect" with kind="events" for Executor) BEFORE investigating. If the user caused it, stop and ask the user (ask_user) instead of investigating, restarting or working around it.
 - Notes that start with "[Syre]" before a message tell you what the user did since your last turn; treat them the same way.
-- When you need the user to DO something you cannot or must not do yourself (e.g. restart a service without sudo), call "request_user_action" (or "ask_user" for Commander) and wait for it instead of finding another way.
+- When you need the user to DO something you cannot or must not do yourself (e.g. restart a service without sudo), call "request_user_action" (or "ask_user" for Executor) and wait for it instead of finding another way.
 - A tool error saying a scope is "on hold" means the user intervened there: do not retry; ask the user.`
 
 // agentFleetPrompt explains how the agent chat reaches the fleet tools.
 const agentFleetPrompt = `Your fleet tools are served by the "syre" MCP server (fleet_status, backlog, manage_work, control, set_policy, reply, inspect, memory, ask_user, answer_question, request_override). Use them to act on the fleet; your own shell and file tools only touch the machine you run on.
 Syre pushes compact board pulses ("[SYRE PULSE | ...]") automatically on actionable transitions (completions, failures, needs_you, followups, tickets needing decomposition, expiring directives, or an idle board) and delivers user actions, holds, open requests and vetoes as "[Syre]" notes (starting a turn if you are idle, or prepending them to your next prompt). Do not poll for status; use inspect (kind: digest, diff_stat, diff, stderr, log, transcript, file, result, events, audit, placement, profile, attempts, rules) only to drill into a named ticket, task, or log. Explain to the user what is paused or blocked and ask whether to restart, wait or change plans. Vetoes are saved in memory (memory action=recall, scope project:<id>): never retry a vetoed approach without asking.
-When the user delegates a question to you ("Let the commander decide"), decide it with answer_question: the option (or text) and a short rationale the user sees as the receipt.`
+When the user delegates a question to you ("Let the executor decide"), decide it with answer_question: the option (or text) and a short rationale the user sees as the receipt.`
 
 // AgentSystemPrompt returns the system prompt appended to an agent chat's own
-// prompt. fleet selects the commander role (fleet tools available); agent is the chat's
+// prompt. fleet selects the executor role (fleet tools available); agent is the chat's
 // driver, which decides whether the scheduling guidance is the scheduler skill
-// (CommanderSkills) or this prompt.
+// (ExecutorSkills) or this prompt.
 func AgentSystemPrompt(fleet bool, agent string) string {
 	if !fleet {
 		return strings.Join([]string{AskUserPrompt, OperatorProtocolPrompt}, "\n\n")

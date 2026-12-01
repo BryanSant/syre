@@ -54,7 +54,7 @@ CREATE TABLE projects (
     sid           TEXT NOT NULL UNIQUE,
     name          TEXT NOT NULL,
     is_default    INTEGER NOT NULL DEFAULT 0,
-    -- headline is the project's current goal, set by the commander (set_narration).
+    -- headline is the project's current goal, set by the executor (set_narration).
     headline      TEXT NOT NULL DEFAULT '',
     headline_at   TEXT,
     -- Verification and autonomy defaults (docs/design/work.md).
@@ -189,7 +189,7 @@ CREATE TABLE tasks (
     selector_json      TEXT NOT NULL DEFAULT '',
     project_id         TEXT NOT NULL DEFAULT '00000000-0000-7000-8000-000000000001',
     repo_id            TEXT NOT NULL DEFAULT '',
-    origin             TEXT NOT NULL DEFAULT 'commander',
+    origin             TEXT NOT NULL DEFAULT 'executor',
     session_kind       TEXT NOT NULL DEFAULT 'chat',
     agent              TEXT NOT NULL,
     model              TEXT NOT NULL DEFAULT '',
@@ -213,10 +213,10 @@ CREATE TABLE tasks (
     cause_json         TEXT NOT NULL DEFAULT '',
     -- suspended_by: '' | 'user' | 'pause' (Resume after Pause everything only restores 'pause').
     suspended_by       TEXT NOT NULL DEFAULT '',
-    -- parent_chat_id is the commander/agent chat that dispatched the task ('' otherwise).
+    -- parent_chat_id is the executor/agent chat that dispatched the task ('' otherwise).
     parent_chat_id     TEXT NOT NULL DEFAULT '',
     -- title is a short name for the task (dispatch_task title); narration is the
-    -- commander's one-line "now" for it (set_narration).
+    -- executor's one-line "now" for it (set_narration).
     title              TEXT NOT NULL DEFAULT '',
     narration          TEXT NOT NULL DEFAULT '',
     narration_at       TEXT,
@@ -277,7 +277,7 @@ CREATE TABLE chat_sessions (
     notes_cursor     INTEGER NOT NULL DEFAULT 0,
     -- Side-conversation answerers (hidden chats): question_id is the question the chat
     -- answers about; fork_of is the chat whose agent session it forked ('' for the
-    -- commander fallback). Hidden chats never appear in the chat list.
+    -- executor fallback). Hidden chats never appear in the chat list.
     question_id      TEXT NOT NULL DEFAULT '',
     fork_of          TEXT NOT NULL DEFAULT '',
     -- Optional linkage when this chat session works on a task / ticket.
@@ -478,7 +478,7 @@ CREATE TABLE subscription_quotas (
 );
 CREATE INDEX idx_sub_quotas_provider ON subscription_quotas(provider);
 
-CREATE TABLE commander_memory (
+CREATE TABLE executor_memory (
     id         TEXT PRIMARY KEY, -- UUIDv7; rows are upserted on (scope, mem_key)
     scope      TEXT NOT NULL, -- 'fleet' | 'session:<id>' | 'project:<id>'
     mem_key    TEXT NOT NULL,
@@ -487,7 +487,7 @@ CREATE TABLE commander_memory (
     updated_at TEXT NOT NULL,
     UNIQUE(scope, mem_key)
 );
-CREATE INDEX idx_orch_memory_scope ON commander_memory(scope, updated_at DESC);
+CREATE INDEX idx_orch_memory_scope ON executor_memory(scope, updated_at DESC);
 
 CREATE TABLE settings (
     key        TEXT PRIMARY KEY,
@@ -526,7 +526,7 @@ CREATE TABLE fleet_events (
     created_at   TEXT NOT NULL,
     kind         TEXT NOT NULL, -- status | action | hold | request | veto | notice | directive | pulse
     action       TEXT NOT NULL DEFAULT '',
-    actor_kind   TEXT NOT NULL, -- user | commander | agent | scheduler | system | unknown
+    actor_kind   TEXT NOT NULL, -- user | executor | agent | scheduler | system | unknown
     actor_source TEXT NOT NULL DEFAULT '',
     actor_id     TEXT NOT NULL DEFAULT '',
     confidence   TEXT NOT NULL DEFAULT '',
@@ -697,13 +697,13 @@ CREATE TABLE review_seen_comments (
 -- The Default project (ids.DefaultProjectID, sid ids.DefaultProjectSID) is seeded by
 -- EnsureDefaultProject.
 
--- Override requests (break-glass): a commander asks the user for a time-boxed
+-- Override requests (break-glass): an executor asks the user for a time-boxed
 -- exception to a slot limit or hold. Approved ones are enforced until expires_at and
 -- measured (use_count).
 CREATE TABLE override_requests (
     id               TEXT PRIMARY KEY,
     sid              TEXT NOT NULL UNIQUE, -- o-…
-    chat_id          TEXT NOT NULL DEFAULT '', -- the requesting commander chat
+    chat_id          TEXT NOT NULL DEFAULT '', -- the requesting executor chat
     scope_kind       TEXT NOT NULL, -- machine_slots | hold | session | machine
     worker_id        TEXT NOT NULL DEFAULT '',
     task_id          TEXT NOT NULL DEFAULT '',
@@ -737,7 +737,7 @@ CREATE TABLE directives (
     target      TEXT NOT NULL, -- worker id (machine.*) or project id (autopilot.pause)
     params_json TEXT NOT NULL DEFAULT '{}',
     until       TEXT, -- expiry; NULL means until someone ends it
-    provenance  TEXT NOT NULL, -- user | commander | system
+    provenance  TEXT NOT NULL, -- user | executor | system
     actor       TEXT NOT NULL DEFAULT '',
     reason      TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,

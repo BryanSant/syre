@@ -16,13 +16,13 @@ import (
 )
 
 const (
-	commanderPolicyWritesSetting = "commander_policy_writes"
-	policyWritesTighten          = "tighten"
-	policyWritesConfirm          = "confirm"
-	policyWritesNone             = "none"
+	executorPolicyWritesSetting = "executor_policy_writes"
+	policyWritesTighten         = "tighten"
+	policyWritesConfirm         = "confirm"
+	policyWritesNone            = "none"
 )
 
-// PolicyBackend is the set_policy surface on the Commander and external /mcp.
+// PolicyBackend is the set_policy surface on the Executor and external /mcp.
 type PolicyBackend interface {
 	SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error)
 }
@@ -50,8 +50,8 @@ type SetPolicyInput struct {
 }
 
 // SetPolicyResult is a successful tool result. Loosens is true when the change
-// was not applied and the Commander must call request_override. Pending is set
-// when commander_policy_writes is confirm.
+// was not applied and the Executor must call request_override. Pending is set
+// when executor_policy_writes is confirm.
 type SetPolicyResult struct {
 	Applied *store.Directive      `json:"applied,omitempty"`
 	Pending *store.PolicyProposal `json:"pending,omitempty"`
@@ -77,7 +77,7 @@ func registerSetPolicyTool(srv *mcp.Server, backend PolicyBackend) {
 	})
 }
 
-func (h *Hub) commanderPolicyWrites(ctx context.Context) string {
+func (h *Hub) executorPolicyWrites(ctx context.Context) string {
 	if h == nil || h.store == nil {
 		return policyWritesTighten
 	}
@@ -85,7 +85,7 @@ func (h *Hub) commanderPolicyWrites(ctx context.Context) string {
 	if err != nil {
 		return policyWritesTighten
 	}
-	switch strings.ToLower(strings.TrimSpace(saved[commanderPolicyWritesSetting])) {
+	switch strings.ToLower(strings.TrimSpace(saved[executorPolicyWritesSetting])) {
 	case policyWritesConfirm:
 		return policyWritesConfirm
 	case policyWritesNone:
@@ -100,17 +100,17 @@ func normalizePolicyWrites(v string) (string, error) {
 	case policyWritesTighten, policyWritesConfirm, policyWritesNone:
 		return strings.ToLower(strings.TrimSpace(v)), nil
 	default:
-		return "", fmt.Errorf("commander_policy_writes must be tighten, confirm, or none")
+		return "", fmt.Errorf("executor_policy_writes must be tighten, confirm, or none")
 	}
 }
 
-// commanderActsFor is the user a Commander action is attributed to: the
+// executorActsFor is the user an Executor action is attributed to: the
 // authenticated caller when that is a real user, otherwise the most recently
 // used device's owner, otherwise "local".
-func (h *Hub) commanderActsFor(ctx context.Context) string {
+func (h *Hub) executorActsFor(ctx context.Context) string {
 	if a, ok := ctx.Value(auditActorKey{}).(auditActor); ok {
 		u := strings.TrimSpace(a.User)
-		if u != "" && u != "commander" && u != "system" && !strings.HasPrefix(u, "agent-chat:") {
+		if u != "" && u != "executor" && u != "system" && !strings.HasPrefix(u, "agent-chat:") {
 			return u
 		}
 	}
@@ -133,23 +133,23 @@ func (h *Hub) commanderActsFor(ctx context.Context) string {
 	return "local"
 }
 
-func (h *Hub) commanderPolicyCause(ctx context.Context) store.Cause {
+func (h *Hub) executorPolicyCause(ctx context.Context) store.Cause {
 	return store.Cause{
 		Actor:      store.ActorUser,
-		Source:     store.SourceCommander,
-		ActorID:    h.commanderActsFor(ctx),
+		Source:     store.SourceExecutor,
+		ActorID:    h.executorActsFor(ctx),
 		Confidence: store.ConfidenceCertain,
 	}
 }
 
 // SetPolicy applies a tightening directive, holds it for approval, or tells the
-// Commander to call request_override when the change would loosen policy.
+// Executor to call request_override when the change would loosen policy.
 func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error) {
 	if h == nil || h.store == nil {
 		return SetPolicyResult{}, errors.New("policy is unavailable")
 	}
-	if h.commanderPolicyWrites(ctx) == policyWritesNone {
-		return SetPolicyResult{}, errors.New("commander_policy_writes is none: set_policy is read-only")
+	if h.executorPolicyWrites(ctx) == policyWritesNone {
+		return SetPolicyResult{}, errors.New("executor_policy_writes is none: set_policy is read-only")
 	}
 	kind := strings.ToLower(strings.TrimSpace(in.Directive))
 	if kind == "end" {
@@ -175,8 +175,8 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 			Message: "Raising a cap loosens operator policy. Call request_override and ask the user to approve it.",
 		}, nil
 	}
-	cause := h.commanderPolicyCause(ctx)
-	if h.commanderPolicyWrites(ctx) == policyWritesConfirm {
+	cause := h.executorPolicyCause(ctx)
+	if h.executorPolicyWrites(ctx) == policyWritesConfirm {
 		p, err := h.proposePolicy(ctx, prepared, cause)
 		if err != nil {
 			return SetPolicyResult{}, err
@@ -356,7 +356,7 @@ func policyProposalSummary(d store.Directive, loc *time.Location) string {
 }
 
 // ApprovePolicyProposal applies a pending confirm-mode change with the cause
-// captured when the Commander asked.
+// captured when the Executor asked.
 func (h *Hub) ApprovePolicyProposal(ctx context.Context, id string) (store.Directive, error) {
 	p, err := h.policyProposal(ctx, id)
 	if err != nil {
@@ -366,7 +366,7 @@ func (h *Hub) ApprovePolicyProposal(ctx context.Context, id string) (store.Direc
 		return store.Directive{}, errors.New("proposal is not pending")
 	}
 	cause := store.Cause{
-		Actor: store.ActorUser, Source: store.SourceCommander, ActorID: p.ActorID, Confidence: store.ConfidenceCertain,
+		Actor: store.ActorUser, Source: store.SourceExecutor, ActorID: p.ActorID, Confidence: store.ConfidenceCertain,
 	}
 	d, err := h.CreateDirective(withCause(ctx, cause), DirectiveInput{
 		Kind: p.Kind, Target: p.Target, Until: p.Until, Reason: p.Reason, Params: p.Params,

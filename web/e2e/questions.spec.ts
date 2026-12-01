@@ -5,9 +5,9 @@ import { E2E_STATE_FILE } from './global-setup';
 /**
  * Questions and steering (SYR-2Q0CH, PRD §5.8b) against the mock engine, which calls
  * Syre's ask_user over MCP like a real agent ("question"), forks its session for side
- * conversations and decides delegated questions as the commander. Desktop and phone
+ * conversations and decides delegated questions as the executor. Desktop and phone
  * (390px): answer via an option, via free text, after a side conversation, and by letting
- * the commander decide.
+ * the executor decide.
  */
 
 interface E2EEnv {
@@ -99,15 +99,15 @@ interface QuestionRow {
 }
 
 /**
- * Waits until the commander's decision has reached the asking agent as the question's
+ * Waits until the executor's decision has reached the asking agent as the question's
  * answer. A timeout reports the question's delegation state, so a stall says which hop
- * (commander turn, decision, delivery) it was stuck on.
+ * (executor turn, decision, delivery) it was stuck on.
  */
-async function expectCommanderAnswered(page: Page, sid: string): Promise<void> {
+async function expectExecutorAnswered(page: Page, sid: string): Promise<void> {
   const find = async () =>
     (await api<{ questions: QuestionRow[] }>(page, 'GET', '/api/questions?status=all')).questions.find((x) => x.sid === sid);
   try {
-    await expect.poll(async () => (await find())?.answer?.by?.actor, { timeout: 60_000 }).toBe('commander');
+    await expect.poll(async () => (await find())?.answer?.by?.actor, { timeout: 60_000 }).toBe('executor');
   } catch (err) {
     const q = await find().catch(() => undefined);
     throw new Error(`${(err as Error).message}\nquestion ${sid}: status=${q?.status} delegation=${JSON.stringify(q?.delegation)}`);
@@ -193,23 +193,23 @@ test.describe('Questions (mock engine)', () => {
     await expect(assistant(chat, 'Side conversation: The user asked what SYR-2Q0CH is')).toBeVisible();
   });
 
-  test('let the commander decide: a receipt with its reason, then the agent gets it', async ({ page }) => {
-    // The commander's turn starts a fresh agent session and its MCP connection, then the
+  test('let the executor decide: a receipt with its reason, then the agent gets it', async ({ page }) => {
+    // The executor's turn starts a fresh agent session and its MCP connection, then the
     // decision waits out the grace period: three hops that can each be slow on a loaded
     // machine. Give the whole test room so the 30s default never cuts the wait short.
     test.setTimeout(90_000);
     await api(page, 'PUT', '/api/questions/settings', { auto_delegate: [], delegation_grace_seconds: 1 });
-    await api(page, 'POST', '/api/chats/commander', {});
+    await api(page, 'POST', '/api/chats/executor', {});
     const chat = await newChat(page);
     const sid = await askQuestion(chat);
     const panel = await openQueue(page, sid);
     const card = panel.getByTestId('questions-detail').getByTestId('question-card');
     await card.getByTestId('question-delegate').click();
-    // Handing it to the commander moves the dialog on; the answer arrives in the chat.
+    // Handing it to the executor moves the dialog on; the answer arrives in the chat.
     await expect(panel.getByTestId('questions-detail').locator(`[data-question="${sid}"]`)).toHaveCount(0, { timeout: 15_000 });
     await closeDialog(panel);
-    await expectCommanderAnswered(page, sid);
-    await expect(assistant(chat, "The commander answered on the user's behalf")).toBeVisible();
+    await expectExecutorAnswered(page, sid);
+    await expect(assistant(chat, "The executor answered on the user's behalf")).toBeVisible();
   });
 });
 
@@ -249,7 +249,7 @@ test.describe('Questions on a phone (390px)', () => {
     if (await sheet.isVisible()) await sheet.getByTestId('thread-close').click().catch(() => undefined);
     await closeDialog(panel);
     await expect(page.locator(`[data-testid="mobile-needs-you"] [data-question="${sid}"]`)).toHaveCount(0);
-    // Back in the commander chat, the agent got the answer.
+    // Back in the executor chat, the agent got the answer.
     await page.goBack();
     await expect(page).toHaveURL(/\/command$/);
     await expect(assistant(chat, 'Side conversation:')).toBeVisible();

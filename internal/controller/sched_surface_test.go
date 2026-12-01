@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/commander"
+	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -82,7 +82,7 @@ func newSchedFleet(t *testing.T) *schedFleet {
 
 	mk := func(sid, worker, status string) store.Task {
 		tk := store.Task{ID: ids.UUID(), SID: sid, WorkerID: worker, Agent: "mock", Status: status, Prompt: "train",
-			Workdir: "/src/train", EffectiveDir: "/src/train", Mode: "oneshot", Origin: "commander", WorkKey: "ml/train",
+			Workdir: "/src/train", EffectiveDir: "/src/train", Mode: "oneshot", Origin: "executor", WorkKey: "ml/train",
 			PermissionMode: store.PermissionFullAccess, OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
 		if err := cs.st.CreateTask(ctx, tk); err != nil {
 			t.Fatal(err)
@@ -225,17 +225,17 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 
 // Requeue of an ad-hoc task: work stranded on a machine that went away goes back to the
 // queue; a task that ended, or that its connected machine still runs, is refused; a
-// hold on the session refuses the Commander but not the user.
+// hold on the session refuses the Executor but not the user.
 func TestManageWorkRequeueTask(t *testing.T) {
 	t.Parallel()
 	f := newSchedFleet(t)
 	cs := f.cs
 	ctx := t.Context()
-	commanderCtx := withAuditActor(ctx, "commander", auditSourceCommander)
+	executorCtx := withAuditActor(ctx, "executor", auditSourceExecutor)
 	upsertBox(t, cs.st, "w-gone", "gone")
 	mk := func(sid, worker string) store.Task {
 		tk := store.Task{ID: ids.UUID(), SID: sid, WorkerID: worker, Agent: "mock", Status: protocol.TaskStatusRunning, Prompt: "x",
-			Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "commander", PermissionMode: store.PermissionFullAccess,
+			Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "executor", PermissionMode: store.PermissionFullAccess,
 			OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
 		if err := cs.st.CreateTask(ctx, tk); err != nil {
 			t.Fatal(err)
@@ -244,7 +244,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 	}
 
 	stranded := mk("t-strand", "w-gone")
-	res, err := cs.svc.ManageWork(commanderCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: stranded.SID}}})
+	res, err := cs.svc.ManageWork(executorCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: stranded.SID}}})
 	if err != nil || len(res.Results) != 1 {
 		t.Fatalf("requeue stranded: %v %+v", err, res)
 	}
@@ -256,7 +256,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 	}
 
 	running := mk("t-rnng1", "w-a-small")
-	if _, err := cs.svc.ManageWork(commanderCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: running.SID}}}); err == nil ||
+	if _, err := cs.svc.ManageWork(executorCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: running.SID}}}); err == nil ||
 		!errors.Is(err, errRequeueRefused) || !strings.Contains(err.Error(), "stop it (control) or migrate it") {
 		t.Fatalf("requeue of a running task: %v", err)
 	}
@@ -269,9 +269,9 @@ func TestManageWorkRequeueTask(t *testing.T) {
 		Summary: "The user stopped it", Cause: store.Cause{Actor: store.ActorUser, Confidence: store.ConfidenceCertain}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.svc.ManageWork(commanderCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: held.SID}}}); err == nil ||
+	if _, err := cs.svc.ManageWork(executorCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: held.SID}}}); err == nil ||
 		!strings.Contains(err.Error(), "hold") {
-		t.Fatalf("commander requeue past a hold: %v", err)
+		t.Fatalf("executor requeue past a hold: %v", err)
 	}
 	// The user's own requeue (REST) is not refused by their hold.
 	if code, raw := cs.api(t, http.MethodPost, "/api/tasks/"+held.SID+"/requeue", nil); code != http.StatusOK {
@@ -280,7 +280,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 }
 
 // request_override on the external /mcp: the request waits for the user, even with
-// override_self_approve on (that applies only to a Commander chat's own requests), and
+// override_self_approve on (that applies only to an Executor chat's own requests), and
 // no MCP tool can decide it.
 func TestRequestOverrideOnExternalMCPWaitsForTheUser(t *testing.T) {
 	t.Parallel()
@@ -349,8 +349,8 @@ func TestSchedulingRulesStayReadOnly(t *testing.T) {
 	if err != nil || len(rules) != 1 {
 		t.Fatalf("rules changed: %+v %v", rules, err)
 	}
-	// With commander_policy_writes=none even tightening is refused.
-	if err := f.cs.st.SetSettings(t.Context(), map[string]string{commanderPolicyWritesSetting: policyWritesNone}); err != nil {
+	// With executor_policy_writes=none even tightening is refused.
+	if err := f.cs.st.SetSettings(t.Context(), map[string]string{executorPolicyWritesSetting: policyWritesNone}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := direct.CallTool(t.Context(), &mcp.CallToolParams{Name: "set_policy", Arguments: map[string]any{"target": "big", "directive": "machine.drain"}})
@@ -360,18 +360,18 @@ func TestSchedulingRulesStayReadOnly(t *testing.T) {
 }
 
 // manage_work action=migrate moves a running task to the other machine and answers
-// with a compact summary; a hold on the session refuses the Commander first.
+// with a compact summary; a hold on the session refuses the Executor first.
 func TestManageWorkMigrate(t *testing.T) {
 	t.Parallel()
 	r := newMigrateRig(t, false, false)
 	ctx := context.Background()
-	commanderCtx := withAuditActor(ctx, "commander", auditSourceCommander)
+	executorCtx := withAuditActor(ctx, "executor", auditSourceExecutor)
 	hd, err := r.th.st.CreateHold(ctx, store.Hold{ScopeKind: store.HoldScopeSession, TaskID: r.task.ID, WorkerID: r.a,
 		Summary: "The user paused it", Cause: store.Cause{Actor: store.ActorUser, Confidence: store.ConfidenceCertain}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.th.svc.ManageWork(commanderCtx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver"}}})
+	_, err = r.th.svc.ManageWork(executorCtx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver"}}})
 	if !errors.Is(err, errMigrateRefused) || !strings.Contains(err.Error(), "hold") {
 		t.Fatalf("migrate past a hold: %v", err)
 	}
@@ -382,7 +382,7 @@ func TestManageWorkMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mctx, cancel := context.WithTimeout(commanderCtx, 2*time.Minute)
+	mctx, cancel := context.WithTimeout(executorCtx, 2*time.Minute)
 	defer cancel()
 	res, err := r.th.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver", Note: "the disk is full"}}})
 	if err != nil {
@@ -397,23 +397,23 @@ func TestManageWorkMigrate(t *testing.T) {
 	}
 }
 
-func TestCommanderPromptDescribesSchedulingSurface(t *testing.T) {
+func TestExecutorPromptDescribesSchedulingSurface(t *testing.T) {
 	t.Parallel()
 	// An agent without skills gets the scheduling prompt; one with skills gets the skill
 	// (and a pointer to it in the prompt). Either way the guidance covers the surface.
 	for agent, guidance := range map[string]string{
-		"mock":   commander.AgentSystemPrompt(true, "mock"),
-		"claude": commander.AgentSystemPrompt(true, "claude") + "\n" + commander.SchedulerSkillMD,
+		"mock":   executor.AgentSystemPrompt(true, "mock"),
+		"claude": executor.AgentSystemPrompt(true, "claude") + "\n" + executor.SchedulerSkillMD,
 	} {
 		for _, want := range []string{"fleet_status detail=machines", "manage_work action=explain", "kind=placement", "kind=profile",
 			"kind=attempts", "kind=rules", "action=migrate", "action=requeue", "request_override", "set_policy only tightens"} {
 			if !strings.Contains(guidance, want) {
-				t.Errorf("%s commander guidance lacks %q", agent, want)
+				t.Errorf("%s executor guidance lacks %q", agent, want)
 			}
 		}
 	}
-	if strings.Contains(commander.AgentSystemPrompt(false, "claude"), "Scheduling") {
-		t.Error("a non-commander agent chat got the scheduling prompt")
+	if strings.Contains(executor.AgentSystemPrompt(false, "claude"), "Scheduling") {
+		t.Error("a non-executor agent chat got the scheduling prompt")
 	}
 	for desc, kws := range map[string][]string{
 		manageWorkDesc:         {"explain", "migrate", "requeue"},

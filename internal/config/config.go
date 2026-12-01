@@ -49,10 +49,10 @@ type ControllerConfig struct {
 	// SessionsDir is where saved sessions (chat Markdown, terminal text) are written
 	// on the hub (SYR-3HRV2). Empty defaults to <home>/sessions (~/.syre/sessions);
 	// overridable via --sessions-dir or $SYRE_SESSIONS_DIR.
-	SessionsDir string          `yaml:"sessions_dir,omitempty"`
-	Commander   CommanderConfig `yaml:"commander"`
-	Forges      ForgesConfig    `yaml:"forges"`
-	Editor      EditorConfig    `yaml:"editor"`
+	SessionsDir string         `yaml:"sessions_dir,omitempty"`
+	Executor    ExecutorConfig `yaml:"executor"`
+	Forges      ForgesConfig   `yaml:"forges"`
+	Editor      EditorConfig   `yaml:"editor"`
 }
 
 // EditorConfig configures "Open in editor" (SYR-KQNW8).
@@ -83,8 +83,8 @@ const DefaultPort = "8420"
 // (--listen, listen_addr or `syre setup --lan`).
 const DefaultListenAddr = "127.0.0.1:" + DefaultPort
 
-// CommanderConfig configures the built-in Commander Chat LLM backend.
-type CommanderConfig struct {
+// ExecutorConfig configures the built-in Executor Chat LLM backend.
+type ExecutorConfig struct {
 	Provider    string `yaml:"provider"`     // "openai", "anthropic", "gemini"
 	BaseURL     string `yaml:"base_url"`     // Optional custom OpenAI-compatible / proxy URL
 	APIKey      string `yaml:"api_key"`      // Or read from env
@@ -215,7 +215,7 @@ func DefaultControllerConfig() ControllerConfig {
 		// so a hub never resolves it against its working directory.
 		DBPath:        "syre.db",
 		EnableMCPHTTP: true,
-		Commander: CommanderConfig{
+		Executor: ExecutorConfig{
 			Provider: "openai",
 		},
 	}
@@ -301,22 +301,22 @@ func applyControllerEnv(cfg *ControllerConfig) {
 		cfg.Editor.Command = v
 	}
 	if v := os.Getenv("SYRE_LLM_PROVIDER"); v != "" {
-		cfg.Commander.Provider = v
+		cfg.Executor.Provider = v
 	}
 	if v := os.Getenv("SYRE_LLM_BASE_URL"); v != "" {
-		cfg.Commander.BaseURL = v
+		cfg.Executor.BaseURL = v
 	}
 	if v := os.Getenv("SYRE_LLM_API_KEY"); v != "" {
-		cfg.Commander.APIKey = v
+		cfg.Executor.APIKey = v
 	}
 	if v := os.Getenv("SYRE_LLM_MODEL"); v != "" {
-		cfg.Commander.Model = v
+		cfg.Executor.Model = v
 	}
 	if v := os.Getenv("SYRE_LLM_MAX_TOKENS"); v != "" {
 		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-			cfg.Commander.MaxTokens = n
+			cfg.Executor.MaxTokens = n
 		} else {
-			cfg.Commander.MaxTokens = -1 // rejected by Validate
+			cfg.Executor.MaxTokens = -1 // rejected by Validate
 		}
 	}
 	if v := os.Getenv("SYRE_GITHUB_CLIENT_ID"); v != "" {
@@ -326,18 +326,18 @@ func applyControllerEnv(cfg *ControllerConfig) {
 		cfg.Forges.GitLabClientID = strings.TrimSpace(v)
 	}
 	// Fallback provider-specific API keys if SYRE_LLM_API_KEY is unset.
-	if cfg.Commander.APIKey == "" {
-		switch strings.ToLower(cfg.Commander.Provider) {
+	if cfg.Executor.APIKey == "" {
+		switch strings.ToLower(cfg.Executor.Provider) {
 		case "anthropic":
-			cfg.Commander.APIKey = os.Getenv("ANTHROPIC_API_KEY")
+			cfg.Executor.APIKey = os.Getenv("ANTHROPIC_API_KEY")
 		case "gemini":
 			if v := os.Getenv("GEMINI_API_KEY"); v != "" {
-				cfg.Commander.APIKey = v
+				cfg.Executor.APIKey = v
 			} else {
-				cfg.Commander.APIKey = os.Getenv("GOOGLE_API_KEY")
+				cfg.Executor.APIKey = os.Getenv("GOOGLE_API_KEY")
 			}
 		default:
-			cfg.Commander.APIKey = os.Getenv("OPENAI_API_KEY")
+			cfg.Executor.APIKey = os.Getenv("OPENAI_API_KEY")
 		}
 	}
 }

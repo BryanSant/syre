@@ -11,7 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// Agent skills from the hub (AgentChatOpen.Skills, SYR-BPFVN: the commander's scheduler
+// Agent skills from the hub (AgentChatOpen.Skills, SYR-BPFVN: the executor's scheduler
 // skill). syred keeps them in one folder it owns, laid out as a plugin:
 //
 //	<state dir>/agent-plugins/syre/.claude-plugin/plugin.json
@@ -30,9 +30,9 @@ import (
 //	                                            shows it as a user skill, verified on 1.4.25)
 //
 // The first four are per session: nothing outside syred's folder changes and only the
-// commander chat sees the skill. cursor, agy and muse only read skills from the user's own
+// executor chat sees the skill. cursor, agy and muse only read skills from the user's own
 // folder, so there the skill is copied in (and visible to the user's other sessions of
-// that agent; its description scopes it to Syre Commander). Every write happens only
+// that agent; its description scopes it to Syre Executor). Every write happens only
 // when the content differs, so installing again is a no-op and a hub with newer content
 // updates it in place. RemoveSkillCopies takes the user-folder copies out again.
 

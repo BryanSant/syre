@@ -10,7 +10,7 @@ import { SyreSocketService } from '../services/syre-socket.service';
 import { AgentAccountsStore } from './agent-accounts.store';
 import { AgentChatStore } from './agent-chat.store';
 import { CHAT_HOT_EVENTS, CHAT_MAX_RESIDENT, ChatEventsPage } from './chat-window';
-import { CommanderStore } from './commander.store';
+import { ExecutorStore } from './executor.store';
 
 /** A page as the hub returns it; total defaults to everything up to this page. */
 function page(events: AgentChatEvent[], offset = 0, total = offset + events.length): ChatEventsPage {
@@ -92,7 +92,7 @@ describe('AgentChatStore', () => {
     });
     store = TestBed.inject(AgentChatStore);
     socket = TestBed.inject(SyreSocketService);
-    TestBed.inject(CommanderStore).sessions.set([chat]);
+    TestBed.inject(ExecutorStore).sessions.set([chat]);
   });
 
   afterEach(() => {
@@ -117,7 +117,7 @@ describe('AgentChatStore', () => {
     const t = store.transcript(FIXTURE_CHAT_ID);
     expect(t.status).toBe('done');
     expect(t.items.map((i) => i.type)).toEqual(['user', 'thought', 'tool', 'plan', 'assistant', 'turn_end']);
-    expect(TestBed.inject(CommanderStore).sessions()[0].status).toBe('done');
+    expect(TestBed.inject(ExecutorStore).sessions()[0].status).toBe('done');
   });
 
   it('loads the log, then catches up after_seq on a gap and on reconnect', async () => {
@@ -138,7 +138,7 @@ describe('AgentChatStore', () => {
     store.onEvent(events[3]);
     expect(store.transcript(FIXTURE_CHAT_ID).lastSeq).toBe(9);
 
-    TestBed.inject(CommanderStore).activeSessionId.set(FIXTURE_CHAT_ID);
+    TestBed.inject(ExecutorStore).activeSessionId.set(FIXTURE_CHAT_ID);
     pageAgentChatEvents.mockResolvedValueOnce(page(events.slice(9), 9));
     await store.onReconnected();
     expect(pageAgentChatEvents).toHaveBeenLastCalledWith(FIXTURE_CHAT_ID, { after: 9, limit: 1000 });
@@ -286,7 +286,7 @@ describe('AgentChatStore', () => {
       { chat_id: FIXTURE_CHAT_ID, session_id: FIXTURE_CHAT_ID, cancel: true },
       { chat_id: FIXTURE_CHAT_ID, session_id: FIXTURE_CHAT_ID, model: 'opus', effort: 'high' },
     ]);
-    expect(TestBed.inject(CommanderStore).sessions()[0]).toMatchObject({ model: 'opus', effort: 'high' });
+    expect(TestBed.inject(ExecutorStore).sessions()[0]).toMatchObject({ model: 'opus', effort: 'high' });
   });
 
   it('retries the last user message', () => {
@@ -315,7 +315,7 @@ describe('AgentChatStore', () => {
 
     it('adds chats created elsewhere to the top and merges updates in place', () => {
       const ws = connect();
-      const orch = TestBed.inject(CommanderStore);
+      const orch = TestBed.inject(ExecutorStore);
       ws.receiveJSON('fleet.update', { kind: CHAT_PROTOCOL.fleetChatSessionKind, chat_session: other });
       expect(orch.sessions().map((s) => s.id)).toEqual(['chat-other', FIXTURE_CHAT_ID]);
       expect(store.statusOf('chat-other')).toBe('working');
@@ -334,7 +334,7 @@ describe('AgentChatStore', () => {
 
     it('updates the status of chats that are not open, even with a cached transcript', async () => {
       const ws = connect();
-      const orch = TestBed.inject(CommanderStore);
+      const orch = TestBed.inject(ExecutorStore);
       ws.receiveJSON('fleet.update', { kind: CHAT_PROTOCOL.fleetChatSessionKind, chat_session: other });
       await store.open('chat-other');
       orch.activeSessionId.set(FIXTURE_CHAT_ID);
@@ -346,7 +346,7 @@ describe('AgentChatStore', () => {
 
     it("leaves the open chat's status to its event stream", () => {
       const ws = connect();
-      const orch = TestBed.inject(CommanderStore);
+      const orch = TestBed.inject(ExecutorStore);
       orch.activeSessionId.set(FIXTURE_CHAT_ID);
       store.send(chat, 'hi');
       expect(store.statusOf(FIXTURE_CHAT_ID)).toBe('working');
@@ -357,7 +357,7 @@ describe('AgentChatStore', () => {
 
     it('removes deleted chats and their transcript, selecting another when the open one goes', async () => {
       const ws = connect();
-      const orch = TestBed.inject(CommanderStore);
+      const orch = TestBed.inject(ExecutorStore);
       ws.receiveJSON('fleet.update', { kind: CHAT_PROTOCOL.fleetChatSessionKind, chat_session: other });
       await store.open('chat-other');
       orch.activeSessionId.set('chat-other');

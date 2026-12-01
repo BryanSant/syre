@@ -1,22 +1,22 @@
 // Package sched is the scheduling evaluation suite (SYR-5CG2N): scenarios that put
-// Syre Commander in front of a synthetic fleet and score what it does.
+// Syre Executor in front of a synthetic fleet and score what it does.
 //
 // The fleet itself (hub, machines with resource profiles, the clock) is built by the
 // suite's driver in internal/controller (sched_eval_test.go), which needs the hub's
-// internals. This package holds what does not: the commander that plays the
+// internals. This package holds what does not: the executor that plays the
 // scenarios, the playbook it reads from the scheduler skill, and the scored report.
 //
-// Two commanders play the same scenarios through the same MCP surface a Commander
+// Two executors play the same scenarios through the same MCP surface an Executor
 // chat gets (the chat's own relayed MCP server, with the syre-scheduler skill that
 // the chat's agent.chat.open carried installed where syred installs it):
 //
-//   - Scripted (the default, and what CI runs): a deterministic commander whose
+//   - Scripted (the default, and what CI runs): a deterministic executor whose
 //     decisions come from the installed SKILL.md. It parses the skill's failure
 //     category table into responses and follows its rules (dispatch without a
 //     machine, explain before naming one, read attempts first, never write rules,
 //     loosen only through request_override). Change the skill and its behaviour, and
 //     so the scores, change with it. No LLM.
-//   - Agent (opt-in, SYRE_SCHED_EVAL_COMMANDER=claude): a real commander agent CLI
+//   - Agent (opt-in, SYRE_SCHED_EVAL_EXECUTOR=claude): a real executor agent CLI
 //     given the scenario's prompt, the same MCP server and the installed skill, for
 //     manual evaluation. Never on in CI.
 package sched
@@ -45,7 +45,7 @@ const (
 	RespInvestigate Response = "investigate"
 )
 
-// Playbook is what the scripted commander takes from the scheduler skill.
+// Playbook is what the scripted executor takes from the scheduler skill.
 type Playbook struct {
 	// Responses maps each failure category in the skill's table to its response.
 	Responses map[string]Response
@@ -56,7 +56,7 @@ type Playbook struct {
 	ExplainFirst bool
 	// AttemptsFirst: the skill says to read attempts first after a failure.
 	AttemptsFirst bool
-	// NeverWriteRules: the skill says the commander never writes placement rules.
+	// NeverWriteRules: the skill says the executor never writes placement rules.
 	NeverWriteRules bool
 	// OverrideScopes are the request_override scopes the skill lists.
 	OverrideScopes []string
@@ -123,7 +123,7 @@ func classify(cell string) Response {
 
 // ParseSkill reads the playbook out of the scheduler skill's SKILL.md. It fails when
 // the skill has lost what the scenarios depend on (the failure category table), so a
-// reshaped skill fails the suite instead of quietly scoring a blind commander.
+// reshaped skill fails the suite instead of quietly scoring a blind executor.
 func ParseSkill(md string) (Playbook, error) {
 	_, body, ok := strings.Cut(strings.TrimPrefix(md, "---\n"), "\n---\n")
 	if !strings.HasPrefix(md, "---\n") || !ok {

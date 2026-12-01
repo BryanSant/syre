@@ -23,7 +23,7 @@ export function ruleLabel(rule: string): string {
 
 /**
  * Settings → Policy report (SYR-ADQZX): over the last week, how often each machine rule
- * kept work off a machine, and whether the Commander broke the glass (asked for an
+ * kept work off a machine, and whether the Executor broke the glass (asked for an
  * override), with what came of it.
  */
 @Component({

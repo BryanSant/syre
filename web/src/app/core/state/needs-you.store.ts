@@ -134,7 +134,7 @@ export function nextPendingKey(order: readonly string[], pending: readonly strin
 }
 
 /**
- * Everything that wants the user — questions, agents' requests, the commander's override
+ * Everything that wants the user — questions, agents' requests, the executor's override
  * requests, vetoes the agent has not acknowledged yet, reviews ready — as one list of
  * entries, and the one dialog that opens on any of them and walks the queue.
  */
@@ -154,7 +154,7 @@ export class NeedsYouStore {
   /** Vetoes the agent has not acknowledged yet (they resolve themselves once it does). */
   readonly vetoes = computed(() => this.control.vetoes());
   readonly reviews = computed(() => this.work.reviews());
-  /** Override requests (break-glass) from the commander, waiting for a decision. */
+  /** Override requests (break-glass) from the executor, waiting for a decision. */
   readonly overrides = computed(() => this.control.overrides());
   /** Confirm-mode policy changes waiting for the user. */
   readonly proposals = computed(() => this.control.proposals());
@@ -202,7 +202,7 @@ export class NeedsYouStore {
         kind: 'override',
         tag: 'P2',
         title: overrideTitle(o, machine, holds.find((h) => h.id === o.hold_id)),
-        meta: ['override', 'commander', machine, formatDuration(o.duration_seconds), ago(o.created_at)].filter(Boolean).join(' · '),
+        meta: ['override', 'executor', machine, formatDuration(o.duration_seconds), ago(o.created_at)].filter(Boolean).join(' · '),
         at: o.created_at,
         sid: o.sid,
         pending: true,
@@ -216,7 +216,7 @@ export class NeedsYouStore {
         kind: 'policy',
         tag: 'P2',
         title: p.summary || `${p.kind} on ${p.target}`,
-        meta: ['policy', 'commander', ago(p.created_at)].filter(Boolean).join(' · '),
+        meta: ['policy', 'executor', ago(p.created_at)].filter(Boolean).join(' · '),
         at: p.created_at,
         sid: p.sid,
         pending: p.status === 'pending',
@@ -261,7 +261,7 @@ export class NeedsYouStore {
   readonly empty = computed(() => this.count() === 0 && this.holds().length === 0);
 
   private questionEntry(q: QuestionView): NeedsYouEntry {
-    const who = q.commander ? 'commander' : q.agent || 'agent';
+    const who = q.executor ? 'executor' : q.agent || 'agent';
     return {
       key: `q:${q.id}`,
       kind: 'question',
@@ -283,7 +283,7 @@ export class NeedsYouStore {
     names: Record<string, { name?: string } | undefined>,
   ): NeedsYouEntry {
     const machine = r.machine_name || names[r.worker_id]?.name;
-    const who = r.commander ? 'commander' : undefined;
+    const who = r.executor ? 'executor' : undefined;
     return {
       key: `r:${r.id}`,
       kind: 'request',
@@ -452,7 +452,7 @@ export class NeedsYouStore {
     return this.control.dismissVeto(v);
   }
 
-  /** Approves or denies an override request; the commander is told either way. */
+  /** Approves or denies an override request; the executor is told either way. */
   decideOverride(o: OverrideRequest, decision: 'approve' | 'deny', note?: string): Promise<boolean> {
     return this.control.decideOverride(o, decision, note?.trim() || undefined);
   }

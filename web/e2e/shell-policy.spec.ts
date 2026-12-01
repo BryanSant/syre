@@ -125,7 +125,7 @@ test.describe('Shells left running', () => {
       repo_path: env.workdir,
       prompt: 'Leave a dev server running BG_SHELL=300 SLEEP=3',
       mode: 'oneshot',
-      origin: 'commander',
+      origin: 'executor',
     });
     const id = res.task_id;
     await expect

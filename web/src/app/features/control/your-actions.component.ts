@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 import { FleetEvent, actorLabel, directiveUndoId, sourceLabel } from '../../core/models/control.models';
 import { ControlStore } from '../../core/state/control.store';
 import { FleetStore } from '../../core/state/fleet.store';
-import { CommanderStore } from '../../core/state/commander.store';
+import { ExecutorStore } from '../../core/state/executor.store';
 import { SessionNavService } from '../../core/services/session-nav.service';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { shortWhen } from './pause-everything.component';
@@ -125,7 +125,7 @@ export class YourActionsComponent {
   readonly control = inject(ControlStore);
   private readonly fleet = inject(FleetStore);
   private readonly nav = inject(SessionNavService);
-  private readonly orch = inject(CommanderStore);
+  private readonly orch = inject(ExecutorStore);
 
   readonly events = computed(() => {
     const wid = this.workerId();

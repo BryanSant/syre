@@ -9,7 +9,7 @@ import { ActivityStore } from '../../core/state/activity.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
 import { FleetStore } from '../../core/state/fleet.store';
-import { CommanderStore, isAgentChat } from '../../core/state/commander.store';
+import { ExecutorStore, isAgentChat } from '../../core/state/executor.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ModeUiStore } from '../../modes/mode-ui.store';
 import { EntryContext, chatTerminalContext } from '../../modes/session-entry';
@@ -97,7 +97,7 @@ export function chatTitleFrom(text: string): string {
           <sy-popover label="Chats" placement="bottom-start" panelClass="w-[340px] max-h-[420px] overflow-y-auto" [(open)]="switcherOpen">
             <button type="button" syPopoverTrigger class="sy-btn gap-2 -ml-1.5 max-w-[38vw] sm:max-w-[min(46vw,320px)]" data-testid="chat-switcher" [attr.aria-label]="'Chat: ' + title()">
               @if (active(); as s) {
-                <app-icon [name]="s.agent || 'commander'" [size]="14" />
+                <app-icon [name]="s.agent || 'executor'" [size]="14" />
               }
               <span class="truncate fs-13 font-semibold text-[var(--sy-text)]">{{ title() }}</span>
               <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" class="shrink-0 opacity-70">
@@ -120,7 +120,7 @@ export function chatTitleFrom(text: string): string {
                 [attr.data-chat]="s.id"
                 (click)="select(s)"
               >
-                <app-icon [name]="s.agent || 'commander'" [size]="14" />
+                <app-icon [name]="s.agent || 'executor'" [size]="14" />
                 <span class="flex-1 min-w-0">
                   <span class="sy-menu-label block truncate">{{ s.title }}</span>
                   <span class="sy-menu-desc block truncate">{{ sessionSubtitle(s) }}</span>
@@ -152,16 +152,16 @@ export function chatTitleFrom(text: string): string {
             @if (causeText()) {
               <span class="hidden lg:inline truncate fs-11 text-[var(--sy-text-muted)]" data-testid="header-cause">{{ causeText() }}</span>
             }
-            @if (commanderHostName(); as host) {
+            @if (executorHostName(); as host) {
               <button
                 type="button"
                 class="hidden md:inline-flex items-center gap-1 truncate fs-11 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]"
-                data-testid="commander-host"
-                syTooltip="The machine this Commander runs on. Change it in Settings → Commander"
-                (click)="ui.openSettings('commander')"
+                data-testid="executor-host"
+                syTooltip="The machine this Executor runs on. Change it in Settings → Executor"
+                (click)="ui.openSettings('executor')"
               >
                 <app-icon name="server" [size]="11" />
-                Commander on {{ host }}
+                Executor on {{ host }}
               </button>
             }
           }
@@ -253,7 +253,7 @@ export function chatTitleFrom(text: string): string {
 
       @if (hostBanner(); as b) {
         <div class="max-w-3xl w-full mx-auto px-4">
-          <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[#e6b763]" data-testid="commander-host-banner">
+          <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[#e6b763]" data-testid="executor-host-banner">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ b }}</span>
           </div>
@@ -285,7 +285,7 @@ export function chatTitleFrom(text: string): string {
                 [mode]="isApiChat() ? 'api' : 'agent'"
                 [busy]="busy()"
                 [contextLocked]="!!active()"
-                [scopeMode]="isCommanderChat()"
+                [scopeMode]="isExecutorChat()"
                 [scope]="scope()"
                 (scopeChange)="onScopeChange($event)"
                 [workFolder]="workFolder()"
@@ -307,7 +307,7 @@ export function chatTitleFrom(text: string): string {
               [mode]="isApiChat() ? 'api' : 'agent'"
               [busy]="busy()"
               [contextLocked]="false"
-              [scopeMode]="isCommanderChat()"
+              [scopeMode]="isExecutorChat()"
               [scope]="scope()"
               (scopeChange)="onScopeChange($event)"
               [workFolder]="workFolder()"
@@ -331,7 +331,7 @@ export class ChatViewComponent implements OnInit {
   /** Terminal in the header: opens the New session dialog with the chat's machine and folder. */
   readonly openNewTerminal = output<EntryContext>();
 
-  readonly orch = inject(CommanderStore);
+  readonly orch = inject(ExecutorStore);
   readonly activityStore = inject(ActivityStore);
   readonly agentChat = inject(AgentChatStore);
   readonly accounts = inject(AgentAccountsStore);
@@ -354,7 +354,7 @@ export class ChatViewComponent implements OnInit {
     return s ? (this.chatFolders()[s.id] ?? this.fleetFolder()) : this.pendingFolder() || this.fleetFolder();
   });
 
-  /** A new Commander chat's machines, saved once the chat exists. */
+  /** A new Executor chat's machines, saved once the chat exists. */
   readonly pendingScope = signal<MachineTarget>(ALL_MACHINES);
   readonly selection = signal<ComposerSelection>(emptySelection());
   private draftSeeded = false;
@@ -371,37 +371,37 @@ export class ChatViewComponent implements OnInit {
   readonly ui = inject(ModeUiStore);
   private readonly api = inject(ApiClientService);
 
-  /** The machine an open Commander chat runs on (read-only; set in Settings, SYR-CNMDK). */
-  readonly commanderHostName = computed(() => {
+  /** The machine an open Executor chat runs on (read-only; set in Settings, SYR-CNMDK). */
+  readonly executorHostName = computed(() => {
     const s = this.active();
     if (!s || !isAgentChat(s) || !s.fleet_tools) return '';
     return this.fleet.workersById()[s.worker_id ?? '']?.name || s.worker_id || '';
   });
 
-  /** The Commander's machine is offline, or the chosen one was and this chat fell back. */
+  /** The Executor's machine is offline, or the chosen one was and this chat fell back. */
   readonly hostBanner = computed(() => {
     const s = this.active();
     if (!s || !isAgentChat(s) || !s.fleet_tools) return '';
     const byId = this.fleet.workersById();
     const host = byId[s.worker_id ?? ''];
-    if (host && host.status !== 'online') return `${host.name} is offline: the Commander can't run until it is back.`;
-    const chosen = this.fleet.settings().commander_worker_id;
+    if (host && host.status !== 'online') return `${host.name} is offline: the Executor can't run until it is back.`;
+    const chosen = this.fleet.settings().executor_worker_id;
     const want = chosen ? byId[chosen] : undefined;
     if (want && host && want.id !== host.id && want.status !== 'online') {
-      return `${want.name} (Settings → Commander) is offline, so this chat runs on ${host.name}.`;
+      return `${want.name} (Settings → Executor) is offline, so this chat runs on ${host.name}.`;
     }
     return '';
   });
 
-  /** Where a new Commander chat will run: the chosen machine while it is online. */
-  private readonly commanderDraftHost = computed(() => {
+  /** Where a new Executor chat will run: the chosen machine while it is online. */
+  private readonly executorDraftHost = computed(() => {
     if (!this.fleetTools()) return '';
-    const chosen = this.fleet.settings().commander_worker_id;
+    const chosen = this.fleet.settings().executor_worker_id;
     return chosen && this.fleet.workersById()[chosen]?.status === 'online' ? chosen : '';
   });
 
-  /** A Commander chat (fleet tools on): its machine chip is where its work may go (SYR-FJA2T). */
-  readonly isCommanderChat = computed(() => {
+  /** An Executor chat (fleet tools on): its machine chip is where its work may go (SYR-FJA2T). */
+  readonly isExecutorChat = computed(() => {
     const s = this.active();
     return s ? isAgentChat(s) && !!s.fleet_tools : this.fleetTools();
   });
@@ -412,13 +412,13 @@ export class ChatViewComponent implements OnInit {
   /** What the header's Terminal knows: the chat's machine(s) and folder (docs/design/work-context.md). */
   terminalContext(): EntryContext {
     const s = this.active();
-    const commander = this.isCommanderChat();
+    const executor = this.isExecutorChat();
     const workers = this.fleet.workersById();
     return chatTerminalContext({
-      commander,
+      executor,
       scope: this.scope(),
       scopeMachineIds: s ? this.agentChat.scopes()[s.id]?.machine_ids : undefined,
-      folder: commander ? this.workFolder() : this.selection().cwd,
+      folder: executor ? this.workFolder() : this.selection().cwd,
       workerId: this.selection().workerId,
       online: (id) => workers[id]?.status === 'online',
     });
@@ -468,7 +468,7 @@ export class ChatViewComponent implements OnInit {
   readonly bannerError = computed(() => this.agentChat.error() || this.orch.error());
 
   constructor() {
-    // A Commander chat's machines (later changes arrive over the socket) and folder.
+    // An Executor chat's machines (later changes arrive over the socket) and folder.
     effect(() => {
       const s = this.active();
       if (s && isAgentChat(s) && s.fleet_tools) {
@@ -511,7 +511,7 @@ export class ChatViewComponent implements OnInit {
       const loaded = this.accounts.loaded();
       const byWorker = this.accounts.byWorker();
       this.fleet.workers();
-      this.commanderDraftHost();
+      this.executorDraftHost();
       if (s) {
         this.draftSeeded = false;
         return;
@@ -528,11 +528,11 @@ export class ChatViewComponent implements OnInit {
     const cur = this.selection();
     const curAccounts = this.accounts.accountsFor(cur.workerId);
     // Keep a valid user choice; re-seed when nothing is chosen or it vanished.
-    const host = this.commanderDraftHost();
+    const host = this.executorDraftHost();
     if (this.draftSeeded && cur.accountId && curAccounts.some((a) => a.id === cur.accountId) && (!host || cur.workerId === host)) return;
     const last = loadLastSelection();
     const settings = this.fleet.settings();
-    // A new Commander chat runs where Settings → Commander says (SYR-CNMDK).
+    // A new Executor chat runs where Settings → Executor says (SYR-CNMDK).
     let workerId = (host && this.accounts.accountsFor(host).length ? host : '') || cur.workerId || last.workerId || this.fleet.resolveSessionDefaults().machine_id || '';
     if (haveAccounts && this.accounts.accountsFor(workerId).length === 0) {
       workerId = this.accounts.all()[0]?.workerId ?? workerId;
@@ -560,7 +560,7 @@ export class ChatViewComponent implements OnInit {
   }
 
   sessionSubtitle(s: ChatSession): string {
-    if (!isAgentChat(s)) return 'API-key commander';
+    if (!isAgentChat(s)) return 'API-key executor';
     const acct = s.worker_id ? this.accounts.find(s.worker_id, s.account_id || '') : undefined;
     const host = s.worker_id ? this.fleet.workersById()[s.worker_id]?.name : '';
     return [acct?.label || s.account_id || s.agent, host].filter(Boolean).join(' · ');
@@ -624,7 +624,7 @@ export class ChatViewComponent implements OnInit {
     }
   }
 
-  /** A Commander chat's workspace folder: saved now for a chat, kept for a new one. */
+  /** An Executor chat's workspace folder: saved now for a chat, kept for a new one. */
   async onWorkFolderChange(folder: string): Promise<void> {
     const s = this.active();
     if (!s) {
@@ -639,7 +639,7 @@ export class ChatViewComponent implements OnInit {
     }
   }
 
-  /** Where a Commander chat may send work: saved now for a chat, kept for a new one. */
+  /** Where an Executor chat may send work: saved now for a chat, kept for a new one. */
   async onScopeChange(t: MachineTarget): Promise<void> {
     const s = this.active();
     if (!s) {

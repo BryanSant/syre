@@ -21,7 +21,7 @@ export interface MachineGroup {
   created_at?: string;
 }
 
-/** A Commander chat's machines as the hub reports them. */
+/** An Executor chat's machines as the hub reports them. */
 export interface ChatScopeView {
   chat_id: string;
   scope: MachineTarget;

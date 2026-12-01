@@ -303,34 +303,34 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 		Target: "codex", Directive: store.DirectiveProviderDisable, Until: until.Format(time.RFC3339), Reason: "quiet",
 		Constraints: &PolicyConstraints{Fallback: "claude"},
 	}
-	res, err := th.h.SetPolicy(commanderCtx("chat-1"), in)
+	res, err := th.h.SetPolicy(executorCtx("chat-1"), in)
 	if err != nil || res.Loosens || res.Pending != nil || res.Applied == nil {
 		t.Fatalf("tighten: %+v %v", res, err)
 	}
 	d := *res.Applied
-	if d.Provenance != store.ProvenanceUser || d.Actor != "local" || d.Params.Fallback != "claude" || !strings.Contains(res.Message, "the user via Commander") {
+	if d.Provenance != store.ProvenanceUser || d.Actor != "local" || d.Params.Fallback != "claude" || !strings.Contains(res.Message, "the user via Executor") {
 		t.Fatalf("applied: %+v %q", d, res.Message)
 	}
-	if got := describeActor(th.h.commanderPolicyCause(commanderCtx(""))); got != "the user via Commander" {
+	if got := describeActor(th.h.executorPolicyCause(executorCtx(""))); got != "the user via Executor" {
 		t.Fatalf("describeActor: %q", got)
 	}
 	evs, err := th.st.ListFleetEvents(ctx, store.FleetEventFilter{Kind: store.EventKindDirective, Limit: 10})
-	if err != nil || len(evs) == 0 || evs[0].Cause.Actor != store.ActorUser || evs[0].Cause.Source != store.SourceCommander || evs[0].Action != "created" {
+	if err != nil || len(evs) == 0 || evs[0].Cause.Actor != store.ActorUser || evs[0].Cause.Source != store.SourceExecutor || evs[0].Action != "created" {
 		t.Fatalf("receipt: %+v %v", evs, err)
 	}
 	audits, err := th.st.ListAudit(ctx, store.AuditFilter{Action: AuditDirectiveCreate, Limit: 10})
-	if err != nil || len(audits) != 1 || audits[0].Cause == nil || audits[0].Cause.Actor != store.ActorUser || audits[0].Cause.Source != store.SourceCommander || audits[0].Cause.ActorID != "local" {
+	if err != nil || len(audits) != 1 || audits[0].Cause == nil || audits[0].Cause.Actor != store.ActorUser || audits[0].Cause.Source != store.SourceExecutor || audits[0].Cause.ActorID != "local" {
 		t.Fatalf("audit cause: %+v %v", audits, err)
 	}
 
-	endRes, err := th.h.SetPolicy(commanderCtx(""), SetPolicyInput{Directive: "end", ID: d.SID})
+	endRes, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{Directive: "end", ID: d.SID})
 	if err != nil || !endRes.Loosens || !strings.Contains(endRes.Message, "request_override") || endRes.Pending != nil {
 		t.Fatalf("end loosen: %+v %v", endRes, err)
 	}
 	if cur, _ := th.st.GetDirective(ctx, d.ID); cur.EndedAt != nil {
 		t.Fatal("end applied the loosen")
 	}
-	if _, err := th.h.SetPolicy(commanderCtx(""), SetPolicyInput{Directive: "end"}); err == nil || !strings.Contains(err.Error(), "id is required") {
+	if _, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{Directive: "end"}); err == nil || !strings.Contains(err.Error(), "id is required") {
 		t.Fatalf("missing id: %v", err)
 	}
 	ended, err := th.h.EndDirective(userCtx(), d.ID)
@@ -342,10 +342,10 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 		t.Fatalf("undo cause: %+v %v", endAudits, err)
 	}
 
-	if err := th.st.SetSettings(ctx, map[string]string{commanderPolicyWritesSetting: policyWritesConfirm}); err != nil {
+	if err := th.st.SetSettings(ctx, map[string]string{executorPolicyWritesSetting: policyWritesConfirm}); err != nil {
 		t.Fatal(err)
 	}
-	pending, err := th.h.SetPolicy(commanderCtx("chat-9"), in)
+	pending, err := th.h.SetPolicy(executorCtx("chat-9"), in)
 	if err != nil || pending.Applied != nil || pending.Pending == nil || pending.Pending.Status != store.PolicyProposalPending || pending.Pending.ChatID != "chat-9" || pending.Pending.ActorID != "local" {
 		t.Fatalf("confirm: %+v %v", pending, err)
 	}
@@ -354,7 +354,7 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	}
 	// Ending still asks for request_override and does not file a card.
 	active := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "w1"})
-	loose, err := th.h.SetPolicy(commanderCtx(""), SetPolicyInput{Directive: "end", ID: active.SID})
+	loose, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{Directive: "end", ID: active.SID})
 	if err != nil || !loose.Loosens || loose.Pending != nil || !strings.Contains(loose.Message, "request_override") {
 		t.Fatalf("confirm end: %+v %v", loose, err)
 	}
@@ -366,7 +366,7 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	if err != nil || approved.Provenance != store.ProvenanceUser || approved.Actor != "local" || approved.Kind != store.DirectiveProviderDisable {
 		t.Fatalf("approve: %+v %v", approved, err)
 	}
-	deniedIn, err := th.h.SetPolicy(commanderCtx(""), SetPolicyInput{Target: "grok", Directive: store.DirectiveProviderDisable})
+	deniedIn, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{Target: "grok", Directive: store.DirectiveProviderDisable})
 	if err != nil || deniedIn.Pending == nil {
 		t.Fatalf("second proposal: %+v %v", deniedIn, err)
 	}
@@ -378,25 +378,25 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := th.st.SetSettings(ctx, map[string]string{commanderPolicyWritesSetting: policyWritesNone}); err != nil {
+	if err := th.st.SetSettings(ctx, map[string]string{executorPolicyWritesSetting: policyWritesNone}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := th.h.SetPolicy(commanderCtx(""), in); err == nil || !strings.Contains(err.Error(), "commander_policy_writes is none") || !strings.Contains(err.Error(), "read-only") {
+	if _, err := th.h.SetPolicy(executorCtx(""), in); err == nil || !strings.Contains(err.Error(), "executor_policy_writes is none") || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("none: %v", err)
 	}
 
-	if err := th.st.SetSettings(ctx, map[string]string{commanderPolicyWritesSetting: policyWritesTighten}); err != nil {
+	if err := th.st.SetSettings(ctx, map[string]string{executorPolicyWritesSetting: policyWritesTighten}); err != nil {
 		t.Fatal(err)
 	}
 	high := 8
-	raised, err := th.h.SetPolicy(commanderCtx(""), SetPolicyInput{
+	raised, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{
 		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &PolicyConstraints{MaxConcurrency: &high},
 	})
 	if err != nil || !raised.Loosens || !strings.Contains(raised.Message, "request_override") || raised.Applied != nil {
 		t.Fatalf("raise cap: %+v %v", raised, err)
 	}
 	low := 1
-	capped, err := th.h.SetPolicy(commanderCtx(""), SetPolicyInput{
+	capped, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{
 		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &PolicyConstraints{MaxConcurrency: &low},
 	})
 	if err != nil || capped.Applied == nil || capped.Applied.Target != "w1" || capped.Applied.Params.MaxConcurrency == nil || *capped.Applied.Params.MaxConcurrency != 1 {

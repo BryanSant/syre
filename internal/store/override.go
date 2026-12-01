@@ -29,13 +29,13 @@ const (
 	OverrideExpired  = "expired"
 )
 
-// Override is a time-boxed exception to a limit or hold that a commander asked the
+// Override is a time-boxed exception to a limit or hold that an executor asked the
 // user for ("allow a 2nd session on mac for 30m"). Once approved Syre enforces it
 // until ExpiresAt and records whether it was actually used.
 type Override struct {
 	ID  string `json:"id"`
 	SID string `json:"sid"`
-	// ChatID is the requesting commander chat ("" when requested over REST).
+	// ChatID is the requesting executor chat ("" when requested over REST).
 	ChatID       string `json:"chat_id,omitempty"`
 	ScopeKind    string `json:"scope_kind"`
 	WorkerID     string `json:"worker_id,omitempty"`

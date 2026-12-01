@@ -24,7 +24,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 	cs.h.PulseDebounce = 80 * time.Millisecond
 	ctx := context.Background()
 
-	// Connect external MCP commander subscribed to syre://pulse.
+	// Connect external MCP executor subscribed to syre://pulse.
 	mcpSrv := NewMCPServer(cs.svc, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
@@ -35,7 +35,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 	var mu sync.Mutex
 	var pulses []string
 	var sess *mcp.ClientSession
-	client := mcp.NewClient(&mcp.Implementation{Name: "autopilot-commander", Version: "1.0"}, &mcp.ClientOptions{
+	client := mcp.NewClient(&mcp.Implementation{Name: "autopilot-executor", Version: "1.0"}, &mcp.ClientOptions{
 		ResourceUpdatedHandler: func(hctx context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
 			if req.Params.URI != PulseResourceURI {
 				return
@@ -315,7 +315,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 		t.Fatalf("GET /api/autopilot = %d %v", code, fleetAP)
 	}
 
-	// MCP tool: autopilot(project, action: pause|play|status) attributed to commander.
+	// MCP tool: autopilot(project, action: pause|play|status) attributed to executor.
 	mcpSrv := NewMCPServer(serverControlPlane{FleetService: srv.Service(), srv: srv, admin: false}, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
@@ -323,7 +323,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srvSess.Close()
-	client := mcp.NewClient(&mcp.Implementation{Name: "commander", Version: "1.0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "executor", Version: "1.0"}, nil)
 	sess, err := client.Connect(ctx, cTrans, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -346,10 +346,10 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 		t.Fatalf("unexpected MCP pause result: %+v", mcpState)
 	}
 
-	// Commander-attributed call (mirrors per-chat commander MCP context).
-	cmdCtx := withAuditActor(ctx, "commander", auditSourceCommander)
+	// Executor-attributed call (mirrors per-chat executor MCP context).
+	cmdCtx := withAuditActor(ctx, "executor", auditSourceExecutor)
 	if _, err := srv.Hub().Autopilot(cmdCtx, AutopilotInput{Project: projSID, Action: "play"}); err != nil {
-		t.Fatalf("commander autopilot play: %v", err)
+		t.Fatalf("executor autopilot play: %v", err)
 	}
 	// Global autopilot state reflected in fleet_status summary via MCP.
 	resStatus, err := sess.CallTool(ctx, &mcp.CallToolParams{
@@ -367,7 +367,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 		t.Fatalf("unexpected MCP fleet_status autopilot state: %+v", sumOut)
 	}
 
-	// Verify audit attribution: REST ("rest"), MCP ("mcp"), and commander ("commander").
+	// Verify audit attribution: REST ("rest"), MCP ("mcp"), and executor ("executor").
 	audits, err := st.ListAudit(ctx, store.AuditFilter{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
@@ -378,7 +378,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 			sources[a.Source] = true
 		}
 	}
-	for _, want := range []string{auditSourceREST, auditSourceMCP, auditSourceCommander} {
+	for _, want := range []string{auditSourceREST, auditSourceMCP, auditSourceExecutor} {
 		if !sources[want] {
 			t.Fatalf("expected audit source %q in autopilot audits, got sources=%v audits=%+v", want, sources, audits)
 		}

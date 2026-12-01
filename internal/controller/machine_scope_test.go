@@ -23,11 +23,11 @@ func scopeTestFleet(t *testing.T) (*chatServer, map[string]*fakeWorker) {
 	return cs, fws
 }
 
-func mkChat(t *testing.T, st store.Store, id string, commander bool) {
+func mkChat(t *testing.T, st store.Store, id string, executor bool) {
 	t.Helper()
 	now := time.Now().UTC()
 	if err := st.CreateChatSession(context.Background(), store.ChatSession{
-		ID: id, Backend: store.ChatBackendAgent, Agent: "mock", WorkerID: "w-1", FleetTools: commander,
+		ID: id, Backend: store.ChatBackendAgent, Agent: "mock", WorkerID: "w-1", FleetTools: executor,
 		Status: protocol.ChatStatusIdle, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestMachineLabelsGroupsAndChatScopeREST(t *testing.T) {
 		t.Fatalf("update group: %d %s", code, raw)
 	}
 
-	// Chat scope: only Commander chats; targets must name things that exist.
+	// Chat scope: only Executor chats; targets must name things that exist.
 	mkChat(t, cs.st, "c-cmd", true)
 	mkChat(t, cs.st, "c-agent", false)
 	if code, raw := cs.api(t, http.MethodGet, "/api/chats/c-cmd/scope", nil); code != http.StatusOK || decodeInto[chatScopeView](t, raw).Label != "All machines" {
@@ -128,7 +128,7 @@ func TestMachineLabelsGroupsAndChatScopeREST(t *testing.T) {
 	}
 }
 
-func TestCommanderScopeLimitsDispatchAndScheduler(t *testing.T) {
+func TestExecutorScopeLimitsDispatchAndScheduler(t *testing.T) {
 	t.Parallel()
 	cs, fws := scopeTestFleet(t)
 	ctx := context.Background()
@@ -141,7 +141,7 @@ func TestCommanderScopeLimitsDispatchAndScheduler(t *testing.T) {
 	if err := cs.st.SetChatScope(ctx, "c-1", store.MachineTarget{Kind: store.TargetLabel, Label: "work"}); err != nil {
 		t.Fatal(err)
 	}
-	cmd := commanderCtx("c-1")
+	cmd := executorCtx("c-1")
 
 	// Pinned outside the scope (by ID or name): refused, naming the scope.
 	for _, sel := range []WorkerSelector{{WorkerID: "w-1"}, {Name: "box-1"}} {
@@ -203,11 +203,11 @@ func TestCommanderScopeLimitsDispatchAndScheduler(t *testing.T) {
 	}
 }
 
-func TestCommanderLabelsGroupsAndSeesScopeOverMCP(t *testing.T) {
+func TestExecutorLabelsGroupsAndSeesScopeOverMCP(t *testing.T) {
 	t.Parallel()
 	cs, _ := scopeTestFleet(t)
 	mkChat(t, cs.st, "c-1", true)
-	cmd := commanderCtx("c-1")
+	cmd := executorCtx("c-1")
 
 	if _, err := cs.svc.ManageWork(cmd, ManageWorkInput{Action: "label", Items: []WorkItemInput{{Machine: "box-2", Labels: []string{"Work", "Fast"}}}}); err != nil {
 		t.Fatal(err)

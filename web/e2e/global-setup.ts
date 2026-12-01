@@ -91,7 +91,7 @@ async function waitForWithOutput(
 /**
  * The e2e stack must prove the subscription-first promise: nothing may work because an API
  * key happens to be in the developer's or CI runner's environment. Strip every provider key
- * and commander LLM override before spawning syre and syred.
+ * and executor LLM override before spawning syre and syred.
  */
 const API_KEY_ENV =
   /^(ANTHROPIC_|OPENAI_|GEMINI_|GOOGLE_API_KEY$|GOOGLE_GENAI_|XAI_|GROK_|MISTRAL_|COHERE_|OPENROUTER_|SYRE_LLM_|CLAUDE_CODE_OAUTH_TOKEN$|CURSOR_API_KEY$|GH_TOKEN$|GITHUB_TOKEN$|COPILOT_)/;

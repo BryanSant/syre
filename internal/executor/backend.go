@@ -1,4 +1,4 @@
-package commander
+package executor
 
 import (
 	"bytes"
@@ -29,7 +29,7 @@ type ContextProvider interface {
 	BuildCompactContext(ctx context.Context, sessionID string) string
 }
 
-// ToolDef describes a commander tool in JSON Schema format.
+// ToolDef describes an executor tool in JSON Schema format.
 type ToolDef struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
@@ -64,8 +64,8 @@ type Provider interface {
 	Complete(ctx context.Context, model, system string, messages []Message, tools []ToolDef, onDelta func(string)) (Message, error)
 }
 
-// ToolExecutor bridges the commander loop to the controller's FleetService.
-type ToolExecutor interface {
+// ToolRunner bridges the executor loop to the controller's FleetService.
+type ToolRunner interface {
 	ToolDefinitions() []ToolDef
 	ExecuteTool(ctx context.Context, name string, args jsontext.Value) (any, error)
 }
@@ -79,12 +79,12 @@ type StreamCallbacks struct {
 	OnUsage func(summary store.UsageSummary)
 }
 
-// Service runs the built-in Commander Chat backend with server-side tool execution.
+// Service runs the built-in Executor Chat backend with server-side tool execution.
 type Service struct {
 	mu       sync.RWMutex
-	cfg      config.CommanderConfig
+	cfg      config.ExecutorConfig
 	store    store.Store
-	executor ToolExecutor
+	runner   ToolRunner
 	provider Provider
 	// maxTokens caps output tokens per LLM call; 0 means provider defaults
 	// (DefaultMaxTokens for Anthropic, unset for OpenAI/Gemini).
@@ -93,11 +93,11 @@ type Service struct {
 	providerErr error
 }
 
-// SupportedProviders lists the provider names the commander accepts.
+// SupportedProviders lists the provider names the executor accepts.
 // An empty provider name means "openai".
 var SupportedProviders = []string{"openai", "anthropic", "gemini"}
 
-// ErrUnknownProvider is returned (wrapped) for a provider name the commander
+// ErrUnknownProvider is returned (wrapped) for a provider name the executor
 // does not support.
 var ErrUnknownProvider = errors.New("unknown LLM provider")
 
@@ -116,7 +116,7 @@ func ValidateProvider(name string) error {
 // buildProvider constructs the configured provider. An unknown provider name is
 // an error: silently falling back to OpenAI would send the configured API key
 // to api.openai.com.
-func buildProvider(cfg config.CommanderConfig, maxTokens int) (Provider, error) {
+func buildProvider(cfg config.ExecutorConfig, maxTokens int) (Provider, error) {
 	if err := ValidateProvider(cfg.Provider); err != nil {
 		return nil, err
 	}
@@ -136,15 +136,15 @@ func buildProvider(cfg config.CommanderConfig, maxTokens int) (Provider, error) 
 	}
 }
 
-// NewService creates a Commander Service for the configured LLM provider.
+// NewService creates an Executor Service for the configured LLM provider.
 // If the provider name is unknown the Service is still returned (so the hub can
 // start), but every chat turn fails with that error and no request is sent;
 // ProviderError reports it.
-func NewService(cfg config.CommanderConfig, st store.Store, executor ToolExecutor) *Service {
+func NewService(cfg config.ExecutorConfig, st store.Store, runner ToolRunner) *Service {
 	s := &Service{
-		cfg:      cfg,
-		store:    st,
-		executor: executor,
+		cfg:    cfg,
+		store:  st,
+		runner: runner,
 	}
 	s.provider, s.providerErr = buildProvider(cfg, 0)
 	return s
@@ -154,7 +154,7 @@ func NewService(cfg config.CommanderConfig, st store.Store, executor ToolExecuto
 // runtime. It returns an error for an unknown provider; the new config is
 // still recorded and chat turns fail with that error until it is fixed (they
 // never fall back to another provider).
-func (s *Service) UpdateConfig(cfg config.CommanderConfig) error {
+func (s *Service) UpdateConfig(cfg config.ExecutorConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cfg = cfg
@@ -170,7 +170,7 @@ func (s *Service) ProviderError() error {
 }
 
 // SetMaxTokens sets the per-call output token ceiling (0 restores provider
-// defaults) and rebuilds the provider. It exists until CommanderConfig grows
+// defaults) and rebuilds the provider. It exists until ExecutorConfig grows
 // a max_tokens field that NewService/UpdateConfig can read directly.
 func (s *Service) SetMaxTokens(n int) {
 	if n < 0 {
@@ -213,7 +213,7 @@ func (s *Service) HandleUserMessage(ctx context.Context, sessionID, content stri
 		return fail(provErr)
 	}
 	if prov == nil {
-		return fail(errors.New("commander LLM provider is not configured"))
+		return fail(errors.New("executor LLM provider is not configured"))
 	}
 
 	sess, err := s.store.GetChatSession(ctx, sessionID)
@@ -221,7 +221,7 @@ func (s *Service) HandleUserMessage(ctx context.Context, sessionID, content stri
 		// Auto-create session if needed.
 		sess = store.ChatSession{
 			ID:        sessionID,
-			Title:     "Commander",
+			Title:     "Executor",
 			Backend:   store.ChatBackendAPI,
 			Provider:  cfg.Provider,
 			Model:     cfg.Model,
@@ -266,7 +266,7 @@ func (s *Service) HandleUserMessage(ctx context.Context, sessionID, content stri
 	}
 
 	system := defaultSystemPrompt
-	if cp, ok := s.executor.(ContextProvider); ok {
+	if cp, ok := s.runner.(ContextProvider); ok {
 		if compact := strings.TrimSpace(cp.BuildCompactContext(ctx, sessionID)); compact != "" {
 			system += "\n\n## Live Fleet & Memory Snapshot\n" + compact
 		}
@@ -281,7 +281,7 @@ func (s *Service) HandleUserMessage(ctx context.Context, sessionID, content stri
 	if model == "" {
 		model = sess.Model
 	}
-	tools := s.executor.ToolDefinitions()
+	tools := s.runner.ToolDefinitions()
 
 	var lastMsgID int64
 	finished := false
@@ -363,7 +363,7 @@ func (s *Service) HandleUserMessage(ctx context.Context, sessionID, content stri
 				status = "error"
 				resultPayload = map[string]string{"error": reason}
 			} else {
-				res, execErr := s.executor.ExecuteTool(ctx, tc.Name, tc.Arguments)
+				res, execErr := s.runner.ExecuteTool(ctx, tc.Name, tc.Arguments)
 				resultPayload = res
 				if execErr != nil {
 					status = "error"
@@ -501,7 +501,7 @@ func sanitizeToolCalls(calls []ToolCall) map[int]string {
 }
 
 // loadBoundedHistory keeps the prompt compact when threads grow long by summarizing overflow turns
-// into persistent SQLite commander_memory ("session:<id>", "thread_checkpoint") so context wipes never lose state.
+// into persistent SQLite executor_memory ("session:<id>", "thread_checkpoint") so context wipes never lose state.
 func (s *Service) loadBoundedHistory(ctx context.Context, sessionID string, maxRecent int) ([]Message, string, error) {
 	rows, err := s.store.ListChatMessages(ctx, sessionID)
 	if err != nil {

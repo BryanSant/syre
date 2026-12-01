@@ -13,7 +13,7 @@ import (
 )
 
 // Event delivery (PRD §5.8a): user actions, holds, requests and vetoes reach
-//   - the commander chat as fleet events: when its work is affected and it is idle, a
+//   - the executor chat as fleet events: when its work is affected and it is idle, a
 //     turn starts with a concise system note;
 //   - every affected agent chat as a note prepended before its next prompt;
 //   - any agent on demand through the recent_events MCP tool.
@@ -21,7 +21,7 @@ import (
 // so nothing is lost across hub restarts and nothing is told twice.
 
 // deliveryDebounce batches events that arrive together (a cancel, its status change and
-// the hold it placed) into one commander turn.
+// the hold it placed) into one executor turn.
 var deliveryDebounce = 1500 * time.Millisecond
 
 // maxNoteLines bounds a note.
@@ -33,14 +33,14 @@ const eventNotePrefix = "[Syre]"
 type deliveryState struct {
 	mu      sync.Mutex
 	pending bool
-	running bool // notifyCommanders is currently executing
+	running bool // notifyExecutors is currently executing
 	inBatch int  // compound operations currently recording related fleet events
 	dirty   bool // a relevant event arrived while inBatch > 0 or running
 }
 
-// beginDeliveryBatch defers commander event delivery until the returned finish function
+// beginDeliveryBatch defers executor event delivery until the returned finish function
 // runs. Compound interventions (recording an action and then placing its hold or tracking
-// a veto row) wrap their writes in a batch so notifyCommanders never builds a partial note.
+// a veto row) wrap their writes in a batch so notifyExecutors never builds a partial note.
 func (h *Hub) beginDeliveryBatch() func() {
 	h.delivery.mu.Lock()
 	h.delivery.inBatch++
@@ -63,7 +63,7 @@ func (h *Hub) beginDeliveryBatch() func() {
 }
 
 // deliverFleetEvent schedules delivery of a newly recorded event. It never blocks: the
-// commander check runs on a background goroutine after a short debounce.
+// executor check runs on a background goroutine after a short debounce.
 func (h *Hub) deliverFleetEvent(e store.FleetEvent) {
 	if e.Kind == store.EventKindPulse {
 		h.schedulePulseDelivery()
@@ -121,7 +121,7 @@ func (h *Hub) scheduleDelivery() {
 				h.scheduleDelivery()
 			}
 		}()
-		h.notifyCommanders(ctx)
+		h.notifyExecutors(ctx)
 	})
 	if !started {
 		h.delivery.mu.Lock()
@@ -138,7 +138,7 @@ func eventRelevant(e store.FleetEvent) bool {
 	case store.EventKindHold, store.EventKindRequest, store.EventKindVeto, store.EventKindPulse:
 		return true
 	case EventKindOverride:
-		// The commander hears the user's decision on its override request and when an
+		// The executor hears the user's decision on its override request and when an
 		// approved one expires.
 		return e.Action == store.OverrideApproved || e.Action == store.OverrideDenied || e.Action == store.OverrideExpired
 	case store.EventKindAction:
@@ -150,7 +150,7 @@ func eventRelevant(e store.FleetEvent) bool {
 	return false
 }
 
-// chatAffected reports whether event e concerns chat cs: for the commander (fleet
+// chatAffected reports whether event e concerns chat cs: for the executor (fleet
 // tools) every relevant event; for other agent chats, relevant events on their machine
 // or about the chat itself. Events the chat caused itself are never echoed back.
 func chatAffected(cs store.ChatSession, e store.FleetEvent) bool {
@@ -158,11 +158,11 @@ func chatAffected(cs store.ChatSession, e store.FleetEvent) bool {
 		return false
 	}
 	if e.Kind == EventKindOverride || e.Kind == store.EventKindPulse {
-		// Overrides and board pulses are the commander's business only.
+		// Overrides and board pulses are the executor's business only.
 		return cs.FleetTools
 	}
 	if cs.FleetTools {
-		// The requesting chat's own request stays with it; the commander hears about
+		// The requesting chat's own request stays with it; the executor hears about
 		// everyone else's.
 		return true
 	}
@@ -172,17 +172,17 @@ func chatAffected(cs store.ChatSession, e store.FleetEvent) bool {
 	return e.WorkerID != "" && e.WorkerID == cs.WorkerID
 }
 
-// commanderWork is what a commander chat is responsible for: the tasks it
+// executorWork is what an executor chat is responsible for: the tasks it
 // dispatched that are still live, their projects/tickets, and the machines they run on.
-type commanderWork struct {
+type executorWork struct {
 	tasks    map[string]bool
 	machines map[string]bool
 	projects map[string]bool
 	tickets  map[string]bool
 }
 
-func (h *Hub) commanderWorkOf(ctx context.Context, chatID string) commanderWork {
-	w := commanderWork{
+func (h *Hub) executorWorkOf(ctx context.Context, chatID string) executorWork {
+	w := executorWork{
 		tasks:    map[string]bool{},
 		machines: map[string]bool{},
 		projects: map[string]bool{},
@@ -210,10 +210,10 @@ func (h *Hub) commanderWorkOf(ctx context.Context, chatID string) commanderWork 
 	return w
 }
 
-// affectsPulse reports whether a board pulse trigger event affects this commander chat.
-// Only commanders whose dispatched work or projects are affected (or all commanders for
-// project-level triggers, or unscoped commanders for autopilot projects) receive it.
-func (w commanderWork) affectsPulse(chatID string, e store.FleetEvent) bool {
+// affectsPulse reports whether a board pulse trigger event affects this executor chat.
+// Only executors whose dispatched work or projects are affected (or all executors for
+// project-level triggers, or unscoped executors for autopilot projects) receive it.
+func (w executorWork) affectsPulse(chatID string, e store.FleetEvent) bool {
 	if e.Kind != store.EventKindPulse {
 		return false
 	}
@@ -242,15 +242,15 @@ func (w commanderWork) affectsPulse(chatID string, e store.FleetEvent) bool {
 	return false
 }
 
-// affectsWork reports whether an event touches a commander's work (which starts a
+// affectsWork reports whether an event touches an executor's work (which starts a
 // turn rather than waiting for its next prompt).
-func (w commanderWork) affects(chatID string, e store.FleetEvent) bool {
+func (w executorWork) affects(chatID string, e store.FleetEvent) bool {
 	if e.Kind == EventKindOverride {
 		// A decision on (or the expiry of) its own override request.
 		return e.ChatID == chatID
 	}
 	if e.ChatID == chatID && e.TaskID == "" {
-		// The user acted on the commander chat itself (stopped, suspended, vetoed it):
+		// The user acted on the executor chat itself (stopped, suspended, vetoed it):
 		// starting a turn would defy them. It hears about it before its next prompt.
 		return false
 	}
@@ -267,8 +267,8 @@ func (w commanderWork) affects(chatID string, e store.FleetEvent) bool {
 	return false
 }
 
-// commanderChats lists the agent chats with fleet tools.
-func (h *Hub) commanderChats(ctx context.Context) []store.ChatSession {
+// executorChats lists the agent chats with fleet tools.
+func (h *Hub) executorChats(ctx context.Context) []store.ChatSession {
 	chats, err := h.store.ListChatSessions(ctx, 500)
 	if err != nil {
 		return nil
@@ -291,10 +291,10 @@ func chatIdle(status string) bool {
 	return false
 }
 
-// notifyCommanders starts a turn in every idle commander chat whose work is
+// notifyExecutors starts a turn in every idle executor chat whose work is
 // affected by events it hasn't been told about yet.
-func (h *Hub) notifyCommanders(ctx context.Context) {
-	for _, cs := range h.commanderChats(ctx) {
+func (h *Hub) notifyExecutors(ctx context.Context) {
+	for _, cs := range h.executorChats(ctx) {
 		if !chatIdle(cs.Status) || cs.WorkerID == "" || h.workerConnFor(cs.WorkerID) == nil {
 			continue
 		}
@@ -302,7 +302,7 @@ func (h *Hub) notifyCommanders(ctx context.Context) {
 		if len(events) == 0 {
 			continue
 		}
-		work := h.commanderWorkOf(ctx, cs.ID)
+		work := h.executorWorkOf(ctx, cs.ID)
 		affected := false
 		for _, e := range events {
 			if e.Kind == store.EventKindPulse {
@@ -324,12 +324,12 @@ func (h *Hub) notifyCommanders(ctx context.Context) {
 		}
 		note += "\nThe user is in charge: don't undo or work around their actions. If this affects work you started, tell the user what is paused or blocked and ask (ask_user) whether to restart, wait or change plans."
 		if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: note, TurnID: turnID}); err != nil {
-			h.logger.Warn("commander notification failed", "chat_id", cs.ID, "err", err)
+			h.logger.Warn("executor notification failed", "chat_id", cs.ID, "err", err)
 			continue
 		}
 		h.recordFleetEvent(dctx, store.FleetEvent{
-			Kind: store.EventKindNotice, Action: "commander_turn", ChatID: cs.ID, WorkerID: cs.WorkerID,
-			Summary: fmt.Sprintf("Syre told the commander (chat %s) about %d event(s) and started a turn", cs.SID, len(events)),
+			Kind: store.EventKindNotice, Action: "executor_turn", ChatID: cs.ID, WorkerID: cs.WorkerID,
+			Summary: fmt.Sprintf("Syre told the executor (chat %s) about %d event(s) and started a turn", cs.SID, len(events)),
 		})
 	}
 }
@@ -389,7 +389,7 @@ func (h *Hub) takeNote(ctx context.Context, chatID, turnID string) string {
 		return ""
 	}
 	var otherEvents, pulseEvents []store.FleetEvent
-	var work commanderWork
+	var work executorWork
 	workLoaded := false
 	for _, e := range events {
 		if e.Kind == store.EventKindPulse {
@@ -397,7 +397,7 @@ func (h *Hub) takeNote(ctx context.Context, chatID, turnID string) string {
 				continue
 			}
 			if !workLoaded {
-				work = h.commanderWorkOf(ctx, cs.ID)
+				work = h.executorWorkOf(ctx, cs.ID)
 				workLoaded = true
 			}
 			if work.affectsPulse(cs.ID, e) {
@@ -504,7 +504,7 @@ type RecentEvent struct {
 }
 
 // RecentEvents answers recent_events. forChat, when set, restricts the default view to
-// events that concern that chat (its machine, itself, or everything for the commander).
+// events that concern that chat (its machine, itself, or everything for the executor).
 func (h *Hub) RecentEvents(ctx context.Context, in RecentEventsInput, forChat *store.ChatSession) (RecentEventsResult, error) {
 	limit := in.Limit
 	if limit <= 0 {

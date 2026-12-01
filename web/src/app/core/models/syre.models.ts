@@ -5,7 +5,7 @@ import { Cause, FleetPause } from './control.models';
 import type { DeliveryMode, MergeStyle, Review } from './review.models';
 
 export type PermissionMode = 'full_access' | 'sandboxed';
-export type TaskOrigin = 'commander' | 'direct' | 'scratch';
+export type TaskOrigin = 'executor' | 'direct' | 'scratch';
 export type SessionKind = 'chat' | 'terminal';
 
 export type TaskStatus =
@@ -425,7 +425,7 @@ export interface Project {
   sid: string;
   name: string;
   is_default: boolean;
-  /** The project's current goal as the commander states it (set_narration). */
+  /** The project's current goal as the executor states it (set_narration). */
   headline?: string;
   headline_at?: string;
   verify_cmd?: string;
@@ -729,17 +729,17 @@ export interface AppSettings {
   default_merge_style?: MergeStyle;
   /** Global Autopilot Play switch: every project plays unless explicitly paused. */
   autopilot_global?: boolean;
-  /** Commander set_policy: tighten (default), confirm (approval card), or none (read-only). */
-  commander_policy_writes?: 'tighten' | 'confirm' | 'none' | string;
-  /** The machine new Commander chats run on ('' = the hub's own machine; SYR-CNMDK). */
-  commander_worker_id?: string;
+  /** Executor set_policy: tighten (default), confirm (approval card), or none (read-only). */
+  executor_policy_writes?: 'tighten' | 'confirm' | 'none' | string;
+  /** The machine new Executor chats run on ('' = the hub's own machine; SYR-CNMDK). */
+  executor_worker_id?: string;
   /** The fleet workspace folder, home-relative ('' until the user picks one; SYR-W3SVZ). */
   workspace_folder?: string;
   /** The fleet's branch-name template ('' = Syre's default; SYR-3XZER). */
   branch_template?: string;
   /** What {user} means in a branch template (the hub's OS user). */
   branch_user?: string;
-  /** The Commander may approve its own break-glass override requests (default off). */
+  /** The Executor may approve its own break-glass override requests (default off). */
   override_self_approve?: boolean;
 }
 
@@ -841,11 +841,11 @@ export interface Task {
   cause?: Cause;
   /** Who suspended it ("user" or "pause"); empty unless suspended. */
   suspended_by?: string;
-  /** The commander chat that dispatched it. */
+  /** The executor chat that dispatched it. */
   parent_chat_id?: string;
   /** Short name (dispatch_task title). */
   title?: string;
-  /** The commander's one-line "now" (set_narration). */
+  /** The executor's one-line "now" (set_narration). */
   narration?: string;
   narration_at?: string;
   /** The ka ticket it works on; the title is resolved by the hub. */
@@ -870,9 +870,9 @@ export interface TaskEvent {
 export interface AuditEvent {
   id: number;
   created_at: string;
-  /** Authenticated identity: session user, Tailscale login, "token", "mcp", "commander". */
+  /** Authenticated identity: session user, Tailscale login, "token", "mcp", "executor". */
   user: string;
-  /** Path the action came through: "rest" | "cli" | "mcp" | "commander" | "legacy". */
+  /** Path the action came through: "rest" | "cli" | "mcp" | "executor" | "legacy". */
   source?: string;
   action: string;
   worker_id?: string;
@@ -937,7 +937,7 @@ export interface ChatSession {
   model: string;
   created_at: string;
   updated_at: string;
-  /** agent: a subscription agent CLI on a worker; api: the optional API-key commander. */
+  /** agent: a subscription agent CLI on a worker; api: the optional API-key executor. */
   backend?: 'agent' | 'api' | string;
   worker_id?: string;
   agent?: string;
@@ -1036,7 +1036,7 @@ export interface CreateDirectiveRequest {
 }
 
 /**
- * A Commander set_policy change held for the user when commander_policy_writes
+ * An Executor set_policy change held for the user when executor_policy_writes
  * is confirm. Approval creates the directive; denial drops it.
  */
 export interface PolicyProposal {
@@ -1124,8 +1124,8 @@ export interface DispatchTaskRequest {
 }
 
 export interface WorkspaceTab {
-  id: string; // 'commander' or taskId
-  kind: 'commander' | 'terminal';
+  id: string; // 'executor' or taskId
+  kind: 'executor' | 'terminal';
   title: string;
   pinned: boolean;
   taskId?: string;
@@ -1271,7 +1271,7 @@ export interface PlacementLogEntry {
   at: string;
   subject: string;
   work_key?: string;
-  decider: 'scheduler' | 'commander' | 'user' | string;
+  decider: 'scheduler' | 'executor' | 'user' | string;
   worker_id?: string;
   detail: {
     ranked: PlacementScored[];

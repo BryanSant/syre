@@ -78,14 +78,14 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
       await page.getByRole('navigation', { name: 'Modes' }).locator('[data-mode="command"]').click();
     }
 
-    // 2. A Commander-dispatched interactive mock task (read-only in the UI until you take control).
+    // 2. An Executor-dispatched interactive mock task (read-only in the UI until you take control).
     const { task_id: taskId, task_sid: taskSid } = await api<{ task_id: string; task_sid: string }>(page, 'POST', '/api/tasks', {
       worker_selector: { worker_id: env.workerId },
       agent: 'mock',
       repo_path: env.workdir,
       prompt: 'WAIT_INPUT',
       mode: 'interactive',
-      origin: 'commander',
+      origin: 'executor',
     });
     expect(taskId).toBeTruthy();
     // Give the mock driver a moment to emit its banner into the ring buffer.
@@ -181,7 +181,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
       repo_path: env.workdir,
       prompt: 'WAIT_INPUT',
       mode: 'interactive',
-      origin: 'commander',
+      origin: 'executor',
     });
     expect(taskId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-/);
     expect(taskSid).toMatch(/^t-[0-9a-z]{5,12}$/);

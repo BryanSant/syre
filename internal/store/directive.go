@@ -22,9 +22,9 @@ const (
 
 // Who set a directive.
 const (
-	ProvenanceUser      = "user"
-	ProvenanceCommander = "commander"
-	ProvenanceSystem    = "system"
+	ProvenanceUser     = "user"
+	ProvenanceExecutor = "executor"
+	ProvenanceSystem   = "system"
 )
 
 // DirectiveParams is the kind-specific payload. Throttle uses MaxConcurrency (0 drops

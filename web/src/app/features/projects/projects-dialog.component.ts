@@ -54,7 +54,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
               }
             </div>
             @if (p.headline) {
-              <p class="m-0 mt-1 fs-12 text-[var(--sy-text-secondary)]">{{ p.headline }} <span class="text-[var(--sy-text-muted)]" aria-hidden="true">✦</span><span class="sy-sr-only">(written by the commander)</span></p>
+              <p class="m-0 mt-1 fs-12 text-[var(--sy-text-secondary)]">{{ p.headline }} <span class="text-[var(--sy-text-muted)]" aria-hidden="true">✦</span><span class="sy-sr-only">(written by the executor)</span></p>
             }
             <div class="mt-2 flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]">
               <span>Delivery:</span>

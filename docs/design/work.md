@@ -36,7 +36,7 @@ Project ── Initiative ── Epic ── Ticket
   (done/total, blocked, running) are computed, never stored.
 - **Ticket**: the unit Autopilot leases. Kinds as in ka (feature, bug, chore, spike).
 - **Ad-hoc work**: a task dispatched without a ticket (scratch terminal, a quick chat, a
-  Commander one-off) stays allowed; it belongs to a project and has no lease or DAG.
+  Executor one-off) stays allowed; it belongs to a project and has no lease or DAG.
 
 `Workspace` and `Space` go away (pre-1.0: no migration). The project's repo registry replaces
 `repos`; per-machine checkouts and worktrees become facts the daemons report (see PRD §5.5
@@ -76,10 +76,10 @@ ka fields, plus Syre's runtime fields:
 | Field | Owner | Notes |
 |---|---|---|
 | `id`, `sid`, `project`, `parent`, `kind`, `title`, `body`, `acceptance[]`, `labels`, `priority` | human / tracker | ka semantics |
-| `blocked_by[]` | human / tracker / Commander | DAG; cycles rejected |
-| `repo_bindings[]` | human / Commander | |
-| `hints` | human / Commander | `machine`, `agent`, `model`, `effort`, `os`, `arch`, `gpu`, `min_ram_gb`, `tools[]` |
-| `verify_cmd` | human / Commander | ticket-level command; how it runs is in [autopilot.md](autopilot.md). When it is empty, each repo's `verify_cmd` runs in that repo's worktree |
+| `blocked_by[]` | human / tracker / Executor | DAG; cycles rejected |
+| `repo_bindings[]` | human / Executor | |
+| `hints` | human / Executor | `machine`, `agent`, `model`, `effort`, `os`, `arch`, `gpu`, `min_ram_gb`, `tools[]` |
+| `verify_cmd` | human / Executor | ticket-level command; how it runs is in [autopilot.md](autopilot.md). When it is empty, each repo's `verify_cmd` runs in that repo's worktree |
 | `autonomy` | project default, per-ticket override | `retry_limit`, `cross_review`, `escalate_on_blocker`, `expand_scope`, `optimistic_chaining`, `approval_mode` (`autonomous` default \| `ask`) |
 | `status` | Syre | see below |
 | `lease` | Syre | `worker_id`, `task_id`, `expires_at`, `heartbeat_at` |
@@ -108,7 +108,7 @@ no hold applies.
   `status=running` and the lease (`expires_at = now + lease_ttl`, default 10 minutes).
 - The daemon's heartbeat renews leases for its running tickets. A lease that expires (machine
   lost) follows the ticket's orphan policy: requeue to `ready` with a new attempt, or `failed`.
-- Users and the Commander can break a lease (cancel, requeue, move); the action is attributed
+- Users and the Executor can break a lease (cancel, requeue, move); the action is attributed
   like every other intervention.
 
 ## Agent-facing work tools (via syred)
@@ -122,7 +122,7 @@ relayed to the hub. Sessions see only their own ticket and its context.
 | `ticket_check` | Mark an acceptance item done |
 | `ticket_comment` | Progress or note (short; shown on the board) |
 | `ticket_followup` | Propose a follow-up ticket (title, why, scope); becomes a `discovered_followup` in the digest |
-| `ask_user` | Existing; routes to the Commander or the human per policy |
+| `ask_user` | Existing; routes to the Executor or the human per policy |
 | `request_user_action` | Existing |
 
 The session never sees tracker credentials, other tickets or the backlog.
@@ -170,4 +170,4 @@ type Tracker interface {
 The Work mode board reads tickets (and ad-hoc tasks) instead of raw tasks. Columns map from
 status categories; swimlanes are Expedite plus one per Initiative or Epic (user's choice).
 Ticket cards show the lease (machine, agent), attempt count, last digest line and blockers.
-The same service layer backs the board, REST and the Commander's MCP tools.
+The same service layer backs the board, REST and the Executor's MCP tools.

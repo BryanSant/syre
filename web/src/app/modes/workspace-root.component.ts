@@ -7,7 +7,7 @@ import { TicketStore } from '../core/state/ticket.store';
 import { QuestionsStore } from '../core/state/questions.store';
 import { SetupStore } from '../core/state/setup.store';
 import { TakenControlStore } from '../core/state/taken-control.store';
-import { CommanderStore } from '../core/state/commander.store';
+import { ExecutorStore } from '../core/state/executor.store';
 import { SessionNavService } from '../core/services/session-nav.service';
 import { FileViewerHostComponent } from '../shared/file-viewer/file-viewer-host.component';
 import { ToastHostComponent } from '../shared/toast/toast-host.component';
@@ -124,7 +124,7 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
   private readonly control = inject(ControlStore);
   private readonly socket = inject(SyreSocketService);
   private readonly taken = inject(TakenControlStore);
-  private readonly orch = inject(CommanderStore);
+  private readonly orch = inject(ExecutorStore);
   private readonly commandTabs = inject(CommandTabsStore);
   private readonly nav = inject(SessionNavService);
   private readonly router = inject(Router);

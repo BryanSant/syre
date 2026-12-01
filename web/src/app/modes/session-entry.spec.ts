@@ -70,14 +70,14 @@ describe('entry point contexts (docs/design/work-context.md)', () => {
     expect(viewContext('/work/SYR-H2N68', { ...deps, inspectedWorkerId: 'w7' })).toEqual({ workerId: 'w7' });
   });
 
-  it('chat header: a Commander chat’s scope machine and folder; an agent chat’s machine and cwd', () => {
+  it('chat header: an Executor chat’s scope machine and folder; an agent chat’s machine and cwd', () => {
     const online = (id: string) => id !== 'off';
-    expect(chatTerminalContext({ commander: true, scope: { kind: 'all' }, folder: '~/src/syre', online })).toEqual({ paths: ['~/src/syre'] });
-    expect(chatTerminalContext({ commander: true, scope: { kind: 'machine', id: 'w1' }, folder: '~', online })).toEqual({ workerId: 'w1' });
-    expect(chatTerminalContext({ commander: true, scope: { kind: 'machines', ids: ['off', 'w2'] }, online })).toEqual({ workerId: 'w2' });
-    expect(chatTerminalContext({ commander: true, scope: { kind: 'group', id: 'g' }, scopeMachineIds: ['w3'], online })).toEqual({ workerId: 'w3' });
-    expect(chatTerminalContext({ commander: false, workerId: 'w4', folder: '/srv/app' })).toEqual({ workerId: 'w4', paths: ['/srv/app'] });
-    expect(chatTerminalContext({ commander: false })).toEqual({});
+    expect(chatTerminalContext({ executor: true, scope: { kind: 'all' }, folder: '~/src/syre', online })).toEqual({ paths: ['~/src/syre'] });
+    expect(chatTerminalContext({ executor: true, scope: { kind: 'machine', id: 'w1' }, folder: '~', online })).toEqual({ workerId: 'w1' });
+    expect(chatTerminalContext({ executor: true, scope: { kind: 'machines', ids: ['off', 'w2'] }, online })).toEqual({ workerId: 'w2' });
+    expect(chatTerminalContext({ executor: true, scope: { kind: 'group', id: 'g' }, scopeMachineIds: ['w3'], online })).toEqual({ workerId: 'w3' });
+    expect(chatTerminalContext({ executor: false, workerId: 'w4', folder: '/srv/app' })).toEqual({ workerId: 'w4', paths: ['/srv/app'] });
+    expect(chatTerminalContext({ executor: false })).toEqual({});
   });
 
   it('phone inbox: nothing', () => {

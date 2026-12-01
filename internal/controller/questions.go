@@ -120,7 +120,7 @@ var askUserSchema = map[string]any{
 		"recommendation": map[string]any{"type": "string", "description": "Label of the option you recommend (or mark it recommended)"},
 		"rationale":      map[string]any{"type": "string", "description": "REQUIRED with a recommendation: why you recommend it"},
 		"allow_text":     map[string]any{"type": "boolean", "description": "Also accept a free-form answer (always on when there are no options)"},
-		"category":       map[string]any{"type": "string", "description": "Optional kind of decision, e.g. routine, design, scope, risk (users can let the commander decide some categories)"},
+		"category":       map[string]any{"type": "string", "description": "Optional kind of decision, e.g. routine, design, scope, risk (users can let the executor decide some categories)"},
 		"blocks": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 			"description": "Optional: what else waits on the answer (e.g. 't-7qk3m deploy', 'the release')"},
 	},
@@ -350,8 +350,8 @@ func answerChoiceText(a *store.QuestionAnswer) string {
 func answerResultText(q store.Question) string {
 	a := q.Answer
 	var b strings.Builder
-	if a.By.Actor == store.ActorCommander {
-		fmt.Fprintf(&b, "The commander answered on the user's behalf (the user delegated this question): %s.", answerChoiceText(a))
+	if a.By.Actor == store.ActorExecutor {
+		fmt.Fprintf(&b, "The executor answered on the user's behalf (the user delegated this question): %s.", answerChoiceText(a))
 		if q.Delegation != nil && q.Delegation.Rationale != "" {
 			fmt.Fprintf(&b, " Its rationale: %s", q.Delegation.Rationale)
 		}
@@ -378,7 +378,7 @@ func answerNoteText(q store.Question) string {
 	if a.Correction {
 		prev := ""
 		if q.Delegation != nil {
-			prev = fmt.Sprintf(" The commander had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+			prev = fmt.Sprintf(" The executor had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
 		}
 		s := fmt.Sprintf("Correction to your question %s (%q):%s the user overrides it with %s.", q.SID, oneLine(q.Prompt, 200), prev, answerChoiceText(a))
 		if a.Summary != "" {
@@ -662,7 +662,7 @@ func (h *Hub) recentRejects(ctx context.Context, chatID string) int {
 func (h *Hub) derivedBlocks(ctx context.Context, cs store.ChatSession) []string {
 	var out []string
 	if cs.FleetTools {
-		out = append(out, "the commander (fleet coordination)")
+		out = append(out, "the executor (fleet coordination)")
 	}
 	if n := h.liveTasksOf(ctx, cs.ID); n > 0 {
 		out = append(out, fmt.Sprintf("%d live task(s) dispatched by %s", n, cs.SID))
@@ -755,7 +755,7 @@ func (h *Hub) claimDelivery(ctx context.Context, id, how string) (store.Question
 	}
 	now := time.Now().UTC()
 	q.Answer.Delivery, q.Answer.DeliveredAt = how, &now
-	if q.Delegation != nil && q.Delegation.State == store.DelegationDecided && q.Answer.By.Actor == store.ActorCommander {
+	if q.Delegation != nil && q.Delegation.State == store.DelegationDecided && q.Answer.By.Actor == store.ActorExecutor {
 		q.Delegation.State = store.DelegationDelivered
 	}
 	if err := h.store.UpdateQuestion(ctx, q); err != nil {
@@ -769,7 +769,7 @@ func (h *Hub) claimDelivery(ctx context.Context, id, how string) (store.Question
 // errQuestionClosed is returned when answering a question that no longer waits.
 var errQuestionClosed = errors.New("this question is no longer open")
 
-// questionAnswerInput is an answer from the UI, an operator, or the commander.
+// questionAnswerInput is an answer from the UI, an operator, or the executor.
 type questionAnswerInput struct {
 	OptionID string `json:"option_id,omitempty"`
 	Text     string `json:"text,omitempty"`
@@ -777,7 +777,7 @@ type questionAnswerInput struct {
 
 // answerQuestion records an answer with the cause in ctx and delivers it (after writing
 // the side-conversation summary, when there was one). Answering a question the
-// commander already answered on the user's behalf is an override: a correction note.
+// executor already answered on the user's behalf is an override: a correction note.
 func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerInput) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
 	cause := causeFrom(ctx)
@@ -790,9 +790,9 @@ func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerIn
 	correction := false
 	switch {
 	case q.Pending():
-	case q.Status == store.QuestionAnswered && q.Answer != nil && q.Answer.By.Actor == store.ActorCommander && cause.Actor != store.ActorCommander &&
+	case q.Status == store.QuestionAnswered && q.Answer != nil && q.Answer.By.Actor == store.ActorExecutor && cause.Actor != store.ActorExecutor &&
 		(q.Source == store.QuestionSourceAskUser || q.Answer.DeliveredAt == nil):
-		// Overriding the commander's decision: before delivery it is simply replaced;
+		// Overriding the executor's decision: before delivery it is simply replaced;
 		// after, the agent gets a correction note.
 		correction = q.Answer.DeliveredAt != nil
 	default:
@@ -821,7 +821,7 @@ func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerIn
 		h.questions.mu.Unlock()
 		return q, errors.New("this question needs one of its options")
 	}
-	if q.Delegation != nil && cause.Actor != store.ActorCommander {
+	if q.Delegation != nil && cause.Actor != store.ActorExecutor {
 		switch q.Delegation.State {
 		case store.DelegationPending, store.DelegationDecided, store.DelegationDelivered:
 			q.Delegation.State = store.DelegationOverridden
@@ -1160,7 +1160,7 @@ func (h *Hub) expireElicitationQuestions(ctx context.Context, chatID string) {
 }
 
 // onChatIdle runs when a chat's turn ended: undelivered answers go to it as a turn, and
-// for commander chats, delegated questions are handed over (or handed back).
+// for executor chats, delegated questions are handed over (or handed back).
 func (h *Hub) onChatIdle(cs store.ChatSession) {
 	if cs.QuestionID != "" || cs.Backend != store.ChatBackendAgent {
 		return
@@ -1168,7 +1168,7 @@ func (h *Hub) onChatIdle(cs store.ChatSession) {
 	h.goBackground(func(ctx context.Context) {
 		h.expireElicitationQuestions(ctx, cs.ID)
 		if cs.FleetTools {
-			h.commanderIdle(ctx, cs)
+			h.executorIdle(ctx, cs)
 		}
 		h.deliverAnswerNotesTurn(ctx, cs.ID)
 	})
@@ -1324,7 +1324,7 @@ type QuestionView struct {
 	ChatTitle    string                  `json:"chat_title,omitempty"`
 	MachineName  string                  `json:"machine_name,omitempty"`
 	AccountLabel string                  `json:"account_label,omitempty"`
-	Commander    bool                    `json:"commander,omitzero"` // asked by a commander chat
+	Executor     bool                    `json:"executor,omitzero"` // asked by an executor chat
 	Impact       int                     `json:"impact"`
 	GroupLabel   string                  `json:"group_label,omitempty"`
 	Messages     []store.QuestionMessage `json:"messages"`
@@ -1392,7 +1392,7 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 	out.AccountLabel = v.accountLabel(q.WorkerID, q.AccountID, q.Agent)
 	impact := 1 + len(q.Blocks)
 	if cs := v.chat(ctx, q.ChatID); cs != nil {
-		out.ChatSID, out.ChatTitle, out.Commander = cs.SID, cs.Title, cs.FleetTools
+		out.ChatSID, out.ChatTitle, out.Executor = cs.SID, cs.Title, cs.FleetTools
 		if cs.FleetTools {
 			impact += 2
 		}

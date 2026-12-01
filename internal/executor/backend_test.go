@@ -1,4 +1,4 @@
-package commander
+package executor
 
 import (
 	"context"
@@ -55,7 +55,7 @@ func assertPaired(t *testing.T, msgs []Message) {
 
 func TestInvalidToolArgumentsDoNotPoisonHistory(t *testing.T) {
 	ctx := context.Background()
-	svc, st, ex := newTestService(t, config.CommanderConfig{})
+	svc, st, ex := newTestService(t, config.ExecutorConfig{})
 	prov := &scriptedProvider{replies: []Message{
 		{Role: "assistant", ToolCalls: []ToolCall{
 			{ID: "call_bad", Name: "fleet_status", Arguments: jsontext.Value(`{"machine": "a`)}, // truncated JSON
@@ -74,7 +74,7 @@ func TestInvalidToolArgumentsDoNotPoisonHistory(t *testing.T) {
 	}
 	// The malformed call is never executed; the valid one is.
 	if len(ex.calls) != 1 || ex.args[0] != `{"machine":"b"}` {
-		t.Fatalf("executor calls=%v args=%v", ex.calls, ex.args)
+		t.Fatalf("runner calls=%v args=%v", ex.calls, ex.args)
 	}
 	if !strings.Contains(strings.Join(toolStatuses, ","), "call_bad:error") {
 		t.Fatalf("expected call_bad error status, got %v", toolStatuses)
@@ -109,18 +109,18 @@ func TestInvalidToolArgumentsDoNotPoisonHistory(t *testing.T) {
 	}
 }
 
-type fixedExecutor struct{ result any }
+type fixedRunner struct{ result any }
 
-func (fixedExecutor) ToolDefinitions() []ToolDef { return nil }
+func (fixedRunner) ToolDefinitions() []ToolDef { return nil }
 
-func (e fixedExecutor) ExecuteTool(context.Context, string, jsontext.Value) (any, error) {
+func (e fixedRunner) ExecuteTool(context.Context, string, jsontext.Value) (any, error) {
 	return e.result, nil
 }
 
 func TestToolResultReplayIsCapped(t *testing.T) {
 	ctx := context.Background()
-	svc, st, _ := newTestService(t, config.CommanderConfig{})
-	svc.executor = fixedExecutor{result: map[string]string{"blob": strings.Repeat("x", 8000)}}
+	svc, st, _ := newTestService(t, config.ExecutorConfig{})
+	svc.runner = fixedRunner{result: map[string]string{"blob": strings.Repeat("x", 8000)}}
 	prov := &scriptedProvider{replies: []Message{
 		{Role: "assistant", ToolCalls: []ToolCall{{ID: "c1", Name: "fleet_status", Arguments: jsontext.Value(`{}`)}}},
 		{Role: "assistant", Content: "done"},
@@ -237,7 +237,7 @@ func TestSanitizeToolCalls(t *testing.T) {
 
 func TestLoadBoundedHistoryStripsOrphansAnywhere(t *testing.T) {
 	ctx := context.Background()
-	svc, st, _ := newTestService(t, config.CommanderConfig{})
+	svc, st, _ := newTestService(t, config.ExecutorConfig{})
 	if err := st.CreateChatSession(ctx, store.ChatSession{ID: "s", Title: "t", Provider: "openai", Model: "m"}); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestLoadBoundedHistoryStripsOrphansAnywhere(t *testing.T) {
 
 func TestMaxTurnsEmitsFinalMessage(t *testing.T) {
 	ctx := context.Background()
-	svc, st, ex := newTestService(t, config.CommanderConfig{})
+	svc, st, ex := newTestService(t, config.ExecutorConfig{})
 	svc.SetProvider(&scriptedProvider{replies: []Message{
 		{Role: "assistant", ToolCalls: []ToolCall{{ID: "loop", Name: "fleet_status", Arguments: jsontext.Value("{}")}}},
 	}})
@@ -332,7 +332,7 @@ func TestOpenAIStreamErrorsSurface(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(body))
 		}))
-		svc, _, _ := newTestService(t, config.CommanderConfig{BaseURL: srv.URL})
+		svc, _, _ := newTestService(t, config.ExecutorConfig{BaseURL: srv.URL})
 		var reported string
 		err := svc.HandleUserMessage(context.Background(), "s-"+strings.ReplaceAll(name, " ", ""), "hi", StreamCallbacks{
 			OnError: func(_, msg string) { reported = msg },

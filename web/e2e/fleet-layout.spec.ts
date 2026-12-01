@@ -194,7 +194,7 @@ test.describe('Fleet machine row layout', () => {
       }
 
       await page.getByRole('button', { name: 'Settings' }).click();
-      const policy = page.getByTestId('settings-commander-policy-writes');
+      const policy = page.getByTestId('settings-executor-policy-writes');
       await policy.scrollIntoViewIfNeeded();
       await expect(policy).toBeVisible();
       await expect(policy).toHaveValue('tighten');

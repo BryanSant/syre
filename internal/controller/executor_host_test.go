@@ -8,7 +8,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestCommanderChatsRunOnTheChosenMachine(t *testing.T) {
+func TestExecutorChatsRunOnTheChosenMachine(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t) // the hub's hostname is "hub-host"
 	cs.connectWorker(t, testWorkerInfo("w-hub", "hub-host"), nil, "w-hub")
@@ -25,18 +25,18 @@ func TestCommanderChatsRunOnTheChosenMachine(t *testing.T) {
 
 	// Default: the hub's machine.
 	if c := create(true); c.WorkerID != "w-hub" {
-		t.Fatalf("default Commander host = %q", c.WorkerID)
+		t.Fatalf("default Executor host = %q", c.WorkerID)
 	}
-	// Settings → Commander → Runs on: new Commander chats start there; agent chats don't move.
-	if code, raw := cs.api(t, http.MethodPut, "/api/settings", map[string]any{"commander_worker_id": "box-2"}); code != http.StatusOK ||
-		decodeInto[settingsResponse](t, raw).CommanderWorkerID != "w-2" {
+	// Settings → Executor → Runs on: new Executor chats start there; agent chats don't move.
+	if code, raw := cs.api(t, http.MethodPut, "/api/settings", map[string]any{"executor_worker_id": "box-2"}); code != http.StatusOK ||
+		decodeInto[settingsResponse](t, raw).ExecutorWorkerID != "w-2" {
 		t.Fatalf("set Runs on: %d %s", code, raw)
 	}
-	if code, _ := cs.api(t, http.MethodPut, "/api/settings", map[string]any{"commander_worker_id": "nope"}); code != http.StatusBadRequest {
+	if code, _ := cs.api(t, http.MethodPut, "/api/settings", map[string]any{"executor_worker_id": "nope"}); code != http.StatusBadRequest {
 		t.Fatalf("unknown machine accepted: %d", code)
 	}
 	if c := create(true); c.WorkerID != "w-2" {
-		t.Fatalf("Commander chat on %q, want w-2", c.WorkerID)
+		t.Fatalf("Executor chat on %q, want w-2", c.WorkerID)
 	}
 	if c := create(false); c.WorkerID != "w-hub" {
 		t.Fatalf("agent chat moved to %q", c.WorkerID)
@@ -45,9 +45,9 @@ func TestCommanderChatsRunOnTheChosenMachine(t *testing.T) {
 	fw2.close()
 	waitFor(t, 3*time.Second, "w-2 disconnected", func() bool { return !cs.h.IsWorkerConnected("w-2") })
 	if c := create(true); c.WorkerID != "w-hub" {
-		t.Fatalf("fallback Commander host = %q", c.WorkerID)
+		t.Fatalf("fallback Executor host = %q", c.WorkerID)
 	}
-	if host, fell := cs.h.commanderHost(t.Context()); host != "w-hub" || !fell {
-		t.Fatalf("commanderHost = %q, %v", host, fell)
+	if host, fell := cs.h.executorHost(t.Context()); host != "w-hub" || !fell {
+		t.Fatalf("executorHost = %q, %v", host, fell)
 	}
 }

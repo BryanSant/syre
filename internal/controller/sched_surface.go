@@ -16,14 +16,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The Commander's scheduling surface (SYR-QGCRG). Per docs/design/autopilot.md the
+// The Executor's scheduling surface (SYR-QGCRG). Per docs/design/autopilot.md the
 // scheduling capabilities are actions on the lean tools, not new tools:
 //
 //	fleet snapshot      fleet_status detail=machines (headroom, load, policy, facts)
 //	explain placement   manage_work action=explain (dry run) · inspect kind=placement (why it went there)
 //	profiles            inspect kind=profile
 //	attempts            inspect kind=attempts
-//	rules               inspect kind=rules (read-only: the Commander never writes rules)
+//	rules               inspect kind=rules (read-only: the Executor never writes rules)
 //	requeue             manage_work action=requeue
 //	migrate             manage_work action=migrate
 //	request_override    request_override (break glass; the user approves)
@@ -83,7 +83,7 @@ var errRequeueRefused = errors.New("requeue refused")
 // the scheduler to place again (manage_work action=requeue on a task, and
 // POST /api/tasks/{id}/requeue): work stranded on a machine that went away. A task its
 // connected machine still runs is refused (stop or migrate it), as is one that ended.
-// A ticket ref requeues the ticket. An automatic caller (the Commander) is refused by a
+// A ticket ref requeues the ticket. An automatic caller (the Executor) is refused by a
 // hold on the session, as its stop and steer are.
 func (s *FleetService) RequeueTask(ctx context.Context, ref, note string) (any, error) {
 	ref = strings.TrimSpace(ref)
@@ -373,7 +373,7 @@ type PlacementRules struct {
 
 // PlacementRules lists placement rules. target is a task, ticket or work key (it
 // contains "/"); "" lists every rule. Rules are read through the store, whoever wrote
-// them (the user, the Commander over REST, or learned from migrations).
+// them (the user, the Executor over REST, or learned from migrations).
 func (s *FleetService) PlacementRules(ctx context.Context, target string, all bool) (PlacementRules, error) {
 	target = strings.TrimSpace(target)
 	at := s.hub.directiveClock()
@@ -454,13 +454,13 @@ func (s *FleetService) inspectRules(ctx context.Context, req InspectRequest) (In
 // --- request_override on the external /mcp ----------------------------------------------
 
 // OverrideBackend files break-glass requests from the external /mcp (and `syre mcp`).
-// Commander chats register their own request_override, tied to the chat.
+// Executor chats register their own request_override, tied to the chat.
 type OverrideBackend interface {
 	RequestOverride(ctx context.Context, in requestOverrideInput) (store.Override, error)
 }
 
 // RequestOverride files an override request with no chat: it always waits for the
-// user (override_self_approve applies only to a Commander chat's own requests).
+// user (override_self_approve applies only to an Executor chat's own requests).
 func (s *FleetService) RequestOverride(ctx context.Context, in requestOverrideInput) (store.Override, error) {
 	return s.hub.createOverride(ctx, "", in)
 }

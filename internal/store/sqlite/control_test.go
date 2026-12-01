@@ -100,7 +100,7 @@ func TestTaskCauseSuspendAndParentChat(t *testing.T) {
 	ctx := context.Background()
 	st := openControlStore(t)
 	task := store.Task{ID: ids.UUID(), Agent: "mock", Workdir: "/tmp", Prompt: "x", Status: protocol.TaskStatusRunning,
-		Cause: &store.Cause{Actor: store.ActorCommander, Confidence: store.ConfidenceCertain}, ParentChatID: "c1"}
+		Cause: &store.Cause{Actor: store.ActorExecutor, Confidence: store.ConfidenceCertain}, ParentChatID: "c1"}
 	if err := st.CreateTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}

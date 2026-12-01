@@ -71,7 +71,7 @@ func TestTicketGPUHintIsRequired(t *testing.T) {
 	}
 }
 
-// An interactive machine in use holds the scheduler's and the Commander's work, not the user's.
+// An interactive machine in use holds the scheduler's and the Executor's work, not the user's.
 func TestInteractiveRoleGatesAutomaticWorkOnly(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
@@ -89,8 +89,8 @@ func TestInteractiveRoleGatesAutomaticWorkOnly(t *testing.T) {
 	if v, _ := th.h.policyViolation(ctx, w, protocol.WorkTicket, 0, "t"); v == nil {
 		t.Fatal("a ticket run was admitted while the user types")
 	}
-	if v, _ := th.h.policyViolation(commanderCtx("orch"), w, protocol.WorkTask, 0, "t"); v == nil {
-		t.Fatal("the commander's task was admitted while the user types")
+	if v, _ := th.h.policyViolation(executorCtx("orch"), w, protocol.WorkTask, 0, "t"); v == nil {
+		t.Fatal("the executor's task was admitted while the user types")
 	}
 	if v, _ := th.h.policyViolation(userCtx(), w, protocol.WorkTask, 0, "t"); v != nil {
 		t.Fatalf("the user's own task was held: %v", v)

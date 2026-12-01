@@ -66,7 +66,7 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   await reply.fill('mock_edit_file please');
   await reply.press('Enter');
 
-  // A completed tool card in the session's tab (the commander's hidden view may show the
+  // A completed tool card in the session's tab (the executor's hidden view may show the
   // same chat), by its title's verb.
   const card = (verb: string) =>
     page

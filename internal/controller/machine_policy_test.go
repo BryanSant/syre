@@ -102,7 +102,7 @@ func TestSchedulerRespectsMachinePolicy(t *testing.T) {
 		t.Fatalf("chat-only machine received %d tasks", len(got))
 	}
 
-	// At most one session. A set_policy throttle with a higher cap (what the Commander
+	// At most one session. A set_policy throttle with a higher cap (what the Executor
 	// can do over MCP) does not raise it: directives only tighten on top of the policy.
 	setPolicy(t, cs, "w1", protocol.MachinePolicy{MaxSessions: 1})
 	mustDirective(t, cs.h, DirectiveInput{Kind: store.DirectiveMachineThrottle, Target: "w1",

@@ -11,7 +11,7 @@ Related: [`docs/prd.md`](../prd.md) §2, §3, §5.8a, §5.10.
   - a **Needs you** queue, triaged like an alarm list
   - a **live work list** grouped by state, where each row is a fixed-format "data block": agent, task, machine, account, who is in control, progress, staleness
   - a compact **fleet strip** of machines with headroom and quota
-  - the **commander chat docked on the right** in every mode
+  - the **executor chat docked on the right** in every mode
 
   Selecting anything opens a **focus pane** (session, machine or task) on the same screen, with all intervention controls and their acknowledgement state.
 - **Three alternative modes**, as fixed task-oriented pages in the DaVinci Resolve style rather than free docking:
@@ -33,7 +33,7 @@ Related: [`docs/prd.md`](../prd.md) §2, §3, §5.8a, §5.10.
 | J1 | **Glance:** is everything OK? What needs me? | §2 visibility, §5.8a |
 | J2 | **Understand:** what each agent is doing and why, where, on which machine, using what resources and quota | §5.2, §5.3 |
 | J3 | **Intervene** quickly and safely (suspend, veto, take control, pause all) and see that agents acknowledged it | §3 "user is always in charge", §5.8a |
-| J4 | **Direct** work through the commander chat | §5.8 |
+| J4 | **Direct** work through the executor chat | §5.8 |
 | J5 | **Review** results (diffs, summaries) | §5.4 outcomes |
 | J6 | **Fleet and capacity** awareness and placement decisions | §5.5, §5.6 |
 | J7 | **Mobile** check-in | §5.10 |
@@ -42,8 +42,8 @@ Related: [`docs/prd.md`](../prd.md) §2, §3, §5.8a, §5.10.
 
 `web/src/app/layout/`:
 - **Header:** brand, a Herdr-style tab strip, and Orca-style inspector icons.
-- **Left `fleet-sidebar`:** Commander, then Projects (spaces → repos → worktrees), Machines, Agents, Settings, and Add machine.
-- **Centre:** tabs for commander chat, agent chats and terminals, with an optional split.
+- **Left `fleet-sidebar`:** Executor, then Projects (spaces → repos → worktrees), Machines, Agents, Settings, and Add machine.
+- **Centre:** tabs for executor chat, agent chats and terminals, with an optional split.
 - **Right `telemetry-drawer`:** Agent Activity, Changes, Checks & Runtime, Audit Log.
 - **Footer:** hosts, resource manager, PTYs, listening ports, keep-awake, usage rings.
 
@@ -310,11 +310,11 @@ No single paradigm covers everything. The triage list and the HMI rules together
  Modes (fixed pages, keys 1-4):  [1 Watch]  [2 Work]  [3 Fleet]  [4 Wall]
  Levels (ISA-101-style drill):   overview ──▶ focus pane ──▶ full page (deep link)
  Always present in every mode:   status banner + Pause everything · Needs-you count · ⌘K
-                                 commander dock (collapsible) · selection linking
+                                 executor dock (collapsible) · selection linking
 ```
 
 - **Modes** are task-oriented pages, as in Resolve and Blender. Inside a mode you can resize and collapse regions (VS Code-style bounded layout), and "Reset layout" is always one click away. There is no free docking.
-- **Selection is linked**, Bloomberg-style. Selecting a session in any mode makes the focus pane, the commander dock's context chip and the fleet strip highlight follow it. Selecting a machine filters the work list. One link group is enough for v1. **[Opinion: multiple groups are a power-user feature to add once the Wall exists.]**
+- **Selection is linked**, Bloomberg-style. Selecting a session in any mode makes the focus pane, the executor dock's context chip and the fleet strip highlight follow it. Selecting a machine filters the work list. One link group is enough for v1. **[Opinion: multiple groups are a power-user feature to add once the Wall exists.]**
 - **The three levels**, applied in every mode:
   - L1 is the mode's overview.
   - L2 is the **focus pane**: a right-hand or slide-over panel for the selected session, task, machine or account.
@@ -326,7 +326,7 @@ No single paradigm covers everything. The triage list and the HMI rules together
 - It serves the jobs a monitoring tool exists for: J1, J3, and J7 when shrunk.
 - It follows how the multi-agent tools are converging (needs-you first).
 - It applies the HMI rules: quiet normal state, separate alarm summary, and one screen with no scrolling at the target scale.
-- It keeps J4 (commander dock) and J5 (focus pane) one step away.
+- It keeps J4 (executor dock) and J5 (focus pane) one step away.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -334,16 +334,16 @@ No single paradigm covers everything. The triage list and the HMI rules together
 ├──────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ▲ 2 need you · 1 held · 14 working · 3 queued · fleet 5/6 up (gpu-box STALE 4m) · claude-a 81%│  ← status banner (grey when OK)
 ├───────────────────────────────────────────────────────────────┬──────────────────────────────┤
-│ NEEDS YOU (2)                                     [snooze] [⇧A ack all]│ COMMANDER             ▾ │
+│ NEEDS YOU (2)                                     [snooze] [⇧A ack all]│ EXECUTOR             ▾ │
 │ ▌P1 veto not acknowledged · codex@mini-pc · t-8k2  "fix flaky e2e"  │ ctx: ☐ t-8k2 (selected)      │
 │ ▌   you vetoed 48s ago ("wrong approach") — no ack yet   [retry][kill]│ ──────────────────────────── │
 │ ▌P2 question · claude@desk · c-3fa "which migration tool?" [peek ␣] │ you: put the release builds  │
-│ ▌P2 override request · commander · "allow 2nd session on mac"    │      on the mac, not desk    │
+│ ▌P2 override request · executor · "allow 2nd session on mac"    │      on the mac, not desk    │
 │      justification: CVE fix · 30m          [approve] [deny] [details]│ orch: ok — pinning work key  │
 ├───────────────────────────────────────────────────────────────┤  release/* → mac (rule r-12) │
 │ LIVE WORK            group: state ▾  slice: all projects ▾  ⌕ filter│  2 tasks re-queued. [explain]│
 │ ─ held / suspended (1) ───────────────────────────────────────│ ──────────────────────────── │
-│  HELD  grok  t-71c  api: rate limiter   desk     ⏸ by you 12m  ✓ack │ > message commander…      │
+│  HELD  grok  t-71c  api: rate limiter   desk     ⏸ by you 12m  ✓ack │ > message executor…      │
 │ ─ working (14) ───────────── sorted by attention, then age ───│                              │
 │  AUTO  claude c-3fa web: auth refactor  desk   ▁▂▃▅ 3/5 steps 22m │──────────────────────────────│
 │        acct claude-a 81% (resets 14:20) · ctx 64% · cpu 1.4c      │ YOUR ACTIONS (recent)        │
@@ -365,11 +365,11 @@ Expanding a row adds the account and quota projection, context %, CPU/RAM, PR or
 - The annunciator always occupies the first column: AUTO / ORCH / ASKING / HELD / SUSPENDED / YOU / STALE.
 - **Observed sessions** (started by the user directly; PRD §5.2) appear in the same list with an `observed` marker and read-only controls where enforcement isn't possible.
 
-**Clicking a row opens the focus pane, which replaces the commander dock or slides over it on narrow screens:**
+**Clicking a row opens the focus pane, which replaces the executor dock or slides over it on narrow screens:**
 
 ```
 ┌─ FOCUS: c-3fa  claude · web: auth refactor ───────────────────────────────── [⤢ full page] [×] ┐
-│ CONTROL  AUTO  (approval: ask-on-write) · started by commander 22m ago · desk (m-4kd)       │
+│ CONTROL  AUTO  (approval: ask-on-write) · started by executor 22m ago · desk (m-4kd)       │
 │ [␛ stop turn] [⏸ suspend] [✋ hold] [⛔ veto…] [⌨ take control] [⋯ kill/cancel]                  │
 │ GOAL  "refactor session handling to use new auth middleware" · plan 3/5 ▸                      │
 │ NOW   editing src/auth/session.ts · last tool: run tests (41/60 pass) 40s ago                  │
@@ -467,13 +467,13 @@ Expanding a row adds the account and quota projection, context %, CPU/RAM, PR or
 - **Free docking with saved workspaces (Photoshop / Bloomberg Launchpad):** high build and maintenance cost, the "lost my layout" failure, and no job that requires it. Revisit only if users ask for a custom multi-monitor wall. Bounded resize and collapse plus four modes covers the need. Store per-mode layouts and offer "Reset layout".
 - **Keeping the repo/worktree tree as the left rail:** see §2.1. Its information survives as a facet (§4.7).
 - **A Grafana-style dashboard builder:** dashboards spread without limit, and Syre should be opinionated (PRD §3). Ship fixed, good views.
-- **A separate "commander mode":** the commander is how you *direct* work, so it belongs in a dock available in every mode, not on a page that hides the work.
+- **A separate "executor mode":** the executor is how you *direct* work, so it belongs in a dock available in every mode, not on a page that hides the work.
 
 ### 4.7 What changes from today
 
 | Today | Proposal |
 |---|---|
-| Left tree: Commander / Projects (spaces → repos → worktrees) / Machines / Agents | **Removed as primary navigation.** Projects/repos/worktrees become a **Slice-by facet** and **scope chip** ("web ▾") in Watch and Work, lanes in Work, and targets in ⌘K (`:repo web`, `:m mac`, k9s-style). Machines move to the Fleet mode and fleet strip. Agents are the work list. The commander moves to the dock. Spaces fold into saved views (filter + grouping + mode), as in Temporal's Saved Views. |
+| Left tree: Executor / Projects (spaces → repos → worktrees) / Machines / Agents | **Removed as primary navigation.** Projects/repos/worktrees become a **Slice-by facet** and **scope chip** ("web ▾") in Watch and Work, lanes in Work, and targets in ⌘K (`:repo web`, `:m mac`, k9s-style). Machines move to the Fleet mode and fleet strip. Agents are the work list. The executor moves to the dock. Spaces fold into saved views (filter + grouping + mode), as in Temporal's Saved Views. |
 | Centre tab strip as the main surface | **Tabs only inside the focus pane** (Activity / Chat / Terminal / Changes / Attempts / Placement) and in the Wall. Tabs are no longer the way you find things; the work list is. |
 | Right inspector (Agent Activity, Changes, Checks & Runtime, Audit Log) | Becomes **the focus pane's tabs**, always scoped to the selection. The Audit Log becomes the **"Your actions" timeline** (filtered to user actions plus agent responses) and a full audit page. |
 | Footer (hosts, resource manager, PTYs, ports, keep-awake, usage rings) | **Status banner** (top, the glance line) plus **fleet and quota strip** (bottom of Watch). PTYs and ports move to machine focus pages. Keep-awake moves to Settings or the machine page. |
@@ -514,7 +514,7 @@ Every user action is a tracked object, an **intervention receipt**. It ties toge
  ⛔ veto t-8k2 "wrong approach: don't mock the auth server"         by you · Watch UI · 11:58:02
    ✓ sent → hub            11:58:02
    ✓ enforced              11:58:03   process tree stopped (SIGTERM), hold placed on t-8k2 scope
-   ✓ commander notified 11:58:04   recent_events delivered
+   ✓ executor notified 11:58:04   recent_events delivered
    ✓ acknowledged          11:58:19   orch: "Understood — won't retry with mocks; will ask before
                                        re-dispatching e2e work. Proposed: use test auth container."
    ○ hold released         —          [release hold] [reply]
@@ -531,7 +531,7 @@ Every user action is a tracked object, an **intervention receipt**. It ties toge
   | Label | Meaning | Visual |
   |---|---|---|
   | `AUTO` | Agent working on its own within policy | grey text |
-  | `ORCH` | Directed by the commander (dispatched or steered) | grey text, commander glyph |
+  | `ORCH` | Directed by the executor (dispatched or steered) | grey text, executor glyph |
   | `ASKING` | Agent waiting on the human | amber |
   | `HELD` | User hold; nothing automatic happens on this scope | blue outline |
   | `SUSPENDED` | Process tree frozen | blue fill |
@@ -544,20 +544,20 @@ Every user action is a tracked object, an **intervention receipt**. It ties toge
 - **Handing back control** ("hand back" after `YOU`) asks for, or drafts, a short summary for the agent. It is a receipt too, with an acknowledgement. **[PRD §5.8a; Bainbridge: handover with context.]**
 - **Go/no-go for risky fleet-wide actions** (resume all after a pause, approve a break-glass override): show a poll of affected sessions with ready / blocked / objection before confirming. **[NASA go/no-go; opinion that it is worth building after v1.]**
 
-### 4.10 Navigation and the commander
+### 4.10 Navigation and the executor
 
 - **Keyboard first:**
   - `1`–`4` switch modes, `⌘K` opens the palette, `:` opens a k9s-style command line (`:s @mac`, `:t failed`, `:m gpu-box`), `/` filters, `?` shows the keys for the current context.
   - `j`/`k` move. `␣` peeks (reply without opening). `Enter` focuses. `f` jumps to the next exception (Buildkite). `F` follows the active item (Buildkite follow mode).
   - `p` pauses everything, with confirmation by hold-to-confirm or a second press.
 - **Deep links for everything** (`/s/…`, `/t/…`, `/m/…`, `/a/<account>`, `/r/<receipt>`), so notifications open straight onto the item.
-- **The commander dock:**
+- **The executor dock:**
   - It is collapsible and present in every mode. On narrow screens it is a bottom sheet.
   - It is **context-aware**: the current selection appears as a removable chip ("ctx: t-8k2"), so "move this to the mac" needs no ids.
   - Its actions (dispatch, pin, migrate, override request) appear inline as **cards with an [explain] link** to the placement log, and in the Activity timelines of the affected items.
-  - Commander decisions that need the user (override requests, ambiguous plans) are posted as **P2 Needs-you items** as well as chat messages, so they can't scroll out of sight.
-  - Direct chat with any single agent lives in that session's focus pane, Chat tab, so "the commander" and "an agent" are never confused.
-- **The commander's loop** (mission-control "voice loops"): a dimmed, collapsible feed of what the commander is doing ("dispatched t-90a to mac; rejected desk: needs macOS"), separate from the chat. The user can follow it passively without being interrupted.
+  - Executor decisions that need the user (override requests, ambiguous plans) are posted as **P2 Needs-you items** as well as chat messages, so they can't scroll out of sight.
+  - Direct chat with any single agent lives in that session's focus pane, Chat tab, so "the executor" and "an agent" are never confused.
+- **The executor's loop** (mission-control "voice loops"): a dimmed, collapsible feed of what the executor is doing ("dispatched t-90a to mac; rejected desk: needs macOS"), separate from the chat. The user can follow it passively without being interrupted.
 
 ### 4.11 Mobile story (J7)
 
@@ -587,7 +587,7 @@ Mobile is not a reflow of the desktop. It is the **pull queue plus the emergency
   - Push only for P1, plus P2 items older than a threshold.
   - The PWA badge shows the count of needs-you items.
 - **Excluded:** the board, the Wall, layout controls and placement editing. Terminals are only available as "emergency take control" behind a confirmation, because typing in a remote shell on a phone is error-prone. **[Opinion]**
-- **Commander:** a full-screen chat sheet with voice dictation, since "tell the commander" is a natural mobile action.
+- **Executor:** a full-screen chat sheet with voice dictation, since "tell the executor" is a natural mobile action.
 
 ---
 
@@ -632,8 +632,8 @@ Mobile is not a reflow of the desktop. It is the **pull queue plus the emergency
 - **The value of kanban for agent work.** The agent kanban tools are the products shrinking (Vibe Kanban sunsetting, Crystal pivoting). That is market evidence, not usability evidence. Work mode is recommended mainly for its REVIEW column. If usage is low, fold that column into Watch's "ready for review" group and drop the mode.
 - **Agent UI studies are 2026 preprints with small samples** (n≈14–16), and some vendor features came only from changelog titles or search snippets: Conductor's "Workspace Status", Orca's experimental dashboard, Warp's panels.
 - **State detection quality decides everything.** An attention-first UI is only as good as Syre's ability to tell `working`, `asking`, `stalled` and `done` apart for *observed* sessions (PRD §5.2 [gap]). Herdr admits heuristic idle detection is unreliable. **The redesign depends on the session-store parsers.**
-- **Open question:** should the default for a brand-new user with one machine and no commander be a simplified Watch, or the commander chat? *Suggestion:* Watch, with the dock expanded and an empty-state prompt "Tell the commander what to do", which collapses once work exists.
-- **Open question:** is acknowledgement text from the agent worth the tokens on every intervention? *Suggestion:* yes for the commander and for sessions directly affected, but through a cheap structured ack (`ack: understood/objection + one line`) delivered in the next-prompt note (PRD §5.8a event delivery).
+- **Open question:** should the default for a brand-new user with one machine and no executor be a simplified Watch, or the executor chat? *Suggestion:* Watch, with the dock expanded and an empty-state prompt "Tell the executor what to do", which collapses once work exists.
+- **Open question:** is acknowledgement text from the agent worth the tokens on every intervention? *Suggestion:* yes for the executor and for sessions directly affected, but through a cheap structured ack (`ack: understood/objection + one line`) delivered in the next-prompt note (PRD §5.8a event delivery).
 
 ## 8. Suggested migration path from today's UI
 
@@ -741,8 +741,8 @@ The owner reviewed the clickable mockups and decided:
 - **Work, Fleet and Wall are accepted** as designed, with three changes:
   - Fleet's state timeline gets a range picker: 12 h (default), 24 h, 3 days, 1 week.
   - Wall tiles are any session type: chat tiles have their own reply box; terminal tiles are typeable after Take control. Up to 9 tiles are visible per page and the Wall pages horizontally through more pinned sessions (soft cap ~24); only visible tiles stream.
-- **"Watch" is replaced by "Command"**, the desktop default and a chat-first page: live work on the left, a tabbed conversation area in the centre (the commander as a pinned tab; any agent chat, terminal or observed session opens as another tab, with a GOAL/NOW strip and controls on agent tabs), Needs you on the right, the status/Pause control on top and the fleet/quota strip at the bottom. On desktop, chatting, brainstorming, organising and queuing work is the main job; the commander is front and centre, not a side dock.
+- **"Watch" is replaced by "Command"**, the desktop default and a chat-first page: live work on the left, a tabbed conversation area in the centre (the executor as a pinned tab; any agent chat, terminal or observed session opens as another tab, with a GOAL/NOW strip and controls on agent tabs), Needs you on the right, the status/Pause control on top and the fleet/quota strip at the bottom. On desktop, chatting, brainstorming, organising and queuing work is the main job; the executor is front and centre, not a side dock.
 - **Mobile defaults to watching and answering**: the needs-you inbox with live work and Pause everything. Chat, new work and Fleet are reachable but not the default.
-- **First run**: Command opens with a welcome in the Commander tab that explains Syre and offers "Add this machine" (the commander needs a machine to run on); the side panels explain what will appear there; the composer enables once a machine is online.
+- **First run**: Command opens with a welcome in the Executor tab that explains Syre and offers "Add this machine" (the executor needs a machine to run on); the side panels explain what will appear there; the composer enables once a machine is online.
 - These modes **replace** the current IDE-style layout (left tree, centre tab strip, right inspector); they are not added beside it.
 - **Pause everything is a quiet emergency control**: always visible but low-prominence ("Pause all" in the desktop header; a small "Emergency: pause everything" link at the bottom of the mobile inbox, never a large top button), behind a confirmation that explains the effect with Cancel as the default. Resume needs no confirmation. Like an emergency number: comforting to see, rarely used.

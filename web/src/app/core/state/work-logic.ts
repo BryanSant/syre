@@ -246,7 +246,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else if (hold) control = 'HELD';
     else if (t.status === 'waiting_input' || questions > 0) control = 'ASKING';
     else if (t.status === 'queued') control = 'QUEUED';
-    else if (t.origin === 'commander' || t.parent_chat_id) control = 'ORCH';
+    else if (t.origin === 'executor' || t.parent_chat_id) control = 'ORCH';
     else control = 'AUTO';
     const proj = taskProject(t, inp.projects, inp.repos);
     const shell = isShell(t);
@@ -276,7 +276,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       stale,
       observed,
       observedClient: observed ? observedClientLabel(t.client) : undefined,
-      origin: t.origin || 'commander',
+      origin: t.origin || 'executor',
       goal,
       now: taskNow(t, w),
       questions,
@@ -290,7 +290,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
   }
 
   for (const c of inp.chats) {
-    // Fleet-tools chats are the commander conversation (its own pinned tab).
+    // Fleet-tools chats are the executor conversation (its own pinned tab).
     if (c.fleet_tools || !(c.backend === 'agent' || (!c.backend && c.agent))) continue;
     const status = inp.chatStatus?.(c.id) || c.status || 'idle';
     const w = c.worker_id ? inp.workers[c.worker_id] : undefined;

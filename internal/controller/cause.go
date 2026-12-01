@@ -26,13 +26,13 @@ type chatOriginKey struct{}
 
 // withChatOrigin records that the request came from an agent chat's MCP endpoint, so
 // dispatched tasks remember their parent chat and actions are attributed to it.
-func withChatOrigin(ctx context.Context, chatID string, commander bool) context.Context {
-	return context.WithValue(ctx, chatOriginKey{}, chatOrigin{id: chatID, commander: commander})
+func withChatOrigin(ctx context.Context, chatID string, executor bool) context.Context {
+	return context.WithValue(ctx, chatOriginKey{}, chatOrigin{id: chatID, executor: executor})
 }
 
 type chatOrigin struct {
-	id        string
-	commander bool
+	id       string
+	executor bool
 }
 
 func chatOriginFrom(ctx context.Context) (chatOrigin, bool) {
@@ -47,8 +47,8 @@ func causeFrom(ctx context.Context) store.Cause {
 		return c
 	}
 	if o, ok := chatOriginFrom(ctx); ok {
-		if o.commander {
-			return store.Cause{Actor: store.ActorCommander, Source: "mcp", ActorID: o.id, Confidence: store.ConfidenceCertain}
+		if o.executor {
+			return store.Cause{Actor: store.ActorExecutor, Source: "mcp", ActorID: o.id, Confidence: store.ConfidenceCertain}
 		}
 		return store.Cause{Actor: store.ActorAgent, Source: "mcp", ActorID: o.id, Confidence: store.ConfidenceCertain}
 	}
@@ -61,8 +61,8 @@ func causeFrom(ctx context.Context) store.Cause {
 		return store.Cause{Actor: store.ActorUser, Source: store.SourceUI, ActorID: a.User, Confidence: store.ConfidenceCertain}
 	case auditSourceCLI:
 		return store.Cause{Actor: store.ActorUser, Source: store.SourceCLI, ActorID: a.User, Confidence: store.ConfidenceCertain}
-	case auditSourceCommander:
-		return store.Cause{Actor: store.ActorCommander, Source: "commander", Confidence: store.ConfidenceCertain}
+	case auditSourceExecutor:
+		return store.Cause{Actor: store.ActorExecutor, Source: "executor", Confidence: store.ConfidenceCertain}
 	case auditSourceMCP:
 		if id, ok := strings.CutPrefix(a.User, "agent-chat:"); ok {
 			return store.Cause{Actor: store.ActorAgent, Source: "mcp", ActorID: id, Confidence: store.ConfidenceCertain}
@@ -87,7 +87,7 @@ func isUserCause(c store.Cause) bool { return c.Actor == store.ActorUser }
 // own): holds refuse automatic actions on their scope.
 func isAutomatic(c store.Cause) bool { return c.Actor != store.ActorUser }
 
-// describeActor renders a cause as a short phrase: "the user (UI)", "the commander".
+// describeActor renders a cause as a short phrase: "the user (UI)", "the executor".
 func describeActor(c store.Cause) string {
 	switch c.Actor {
 	case store.ActorUser:
@@ -100,12 +100,12 @@ func describeActor(c store.Cause) string {
 			return "the user via a Syre terminal"
 		case store.SourceSSH:
 			return "the user over SSH"
-		case store.SourceCommander:
-			return "the user via Commander"
+		case store.SourceExecutor:
+			return "the user via Executor"
 		}
 		return "the user"
-	case store.ActorCommander:
-		return "the commander"
+	case store.ActorExecutor:
+		return "the executor"
 	case store.ActorAgent:
 		if c.ActorID != "" {
 			return "agent " + c.ActorID
@@ -122,7 +122,7 @@ func describeActor(c store.Cause) string {
 // --- recording -------------------------------------------------------------------------
 
 // recordFleetEvent persists e, pushes it to browsers as fleet.update "fleet_event" and
-// hands notable events to delivery (commander notifications and agent notes).
+// hands notable events to delivery (executor notifications and agent notes).
 func (h *Hub) recordFleetEvent(ctx context.Context, e store.FleetEvent) store.FleetEvent {
 	if h == nil || h.store == nil {
 		return e

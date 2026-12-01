@@ -5,12 +5,12 @@ import type { FileViewRequest } from '../../shared/file-viewer/file-view-model';
 export const COMMAND_TABS_KEY_V1 = 'syre.command.tabs.v1';
 export const COMMAND_TABS_KEY = 'syre.command.tabs.v2';
 
-/** A tab next to the commander: a session (task or chat id), or a docked file viewer (SYR-48ZVG). */
+/** A tab next to the executor: a session (task or chat id), or a docked file viewer (SYR-48ZVG). */
 export type CommandTab =
   { kind: 'session'; id: string } | { kind: 'file'; key: string; req: FileViewRequest };
 
 /**
- * The tabs open next to the pinned Commander tab in Command, in order: sessions by work
+ * The tabs open next to the pinned Executor tab in Command, in order: sessions by work
  * item id, and file viewers docked from a tool card. Which one is active comes from the
  * URL (/command/<sid>, /command?file=<key>); this only remembers what is open, across
  * reloads.
@@ -47,7 +47,7 @@ export class CommandTabsStore {
 
   /**
    * Closes a session tab (by id) or file tab (by key); returns the tab that should become
-   * active, a neighbour (`{ kind, id|key }`), or null for the commander.
+   * active, a neighbour (`{ kind, id|key }`), or null for the executor.
    */
   closeTab(idOrKey: string): CommandTab | null {
     const list = this.tabs();
@@ -58,7 +58,7 @@ export class CommandTabsStore {
     return next[Math.max(0, i - 1)] ?? null;
   }
 
-  /** Closes a session tab; returns the session id that should become active, or '' for the commander. */
+  /** Closes a session tab; returns the session id that should become active, or '' for the executor. */
   close(id: string): string {
     const next = this.closeTab(id);
     return next?.kind === 'session' ? next.id : '';

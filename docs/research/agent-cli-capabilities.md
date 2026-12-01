@@ -274,7 +274,7 @@ process `agent-host-2.0.5` (argv[0] stays `grok`).
 - Re-login: interactive first-run flow or the `/login` slash command (`/logout`). With `AGY_ADC_AUTH` set it uses Application Default Credentials ("To log out, please run `unset AGY_ADC_AUTH`"). `GEMINI_API_KEY` is supported, but some features say "not available with a Gemini API key".
 - A cheap headless check: run `agy models` and look for a non-empty list. Its log calls `v1internal:fetchAvailableModels` only when authenticated.
 
-**Models.** `agy models` (network; "Fetching available models..." then `id<TAB>Display Name`): gemini-4-neon-{low,medium,high,xhigh}, gemini-4-argon-{low,medium,high}, gemini-4-hydrogen-{low,medium,high,xhigh}, gemini-pro-commander-neon ("Commander (Neon)"), gemini-pro-commander-g1-pro ("Commander (Argon)"), gemini-3.8-flash-{low,medium,high}, claude-opus-5-5-{low,medium,high}, claude-sonnet-5-5-{low,medium,high}, gpt-oss-120b-medium. (The exit code was not captured reliably.)
+**Models.** `agy models` (network; "Fetching available models..." then `id<TAB>Display Name`): gemini-4-neon-{low,medium,high,xhigh}, gemini-4-argon-{low,medium,high}, gemini-4-hydrogen-{low,medium,high,xhigh}, gemini-pro-executor-neon ("Executor (Neon)"), gemini-pro-executor-g1-pro ("Executor (Argon)"), gemini-3.8-flash-{low,medium,high}, claude-opus-5-5-{low,medium,high}, claude-sonnet-5-5-{low,medium,high}, gpt-oss-120b-medium. (The exit code was not captured reliably.)
 
 **Usage.**
 - The CLI polls `https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` (854 calls in logs), with protos `QuotaSummary{Group,Bucket,ModelAvailability}`, `quota_buckets`.
@@ -292,7 +292,7 @@ process `agent-host-2.0.5` (argv[0] stays `grok`).
 
 | `step_type` | What it is | Where the text is |
 |---|---|---|
-| 14 | user input (first step of a turn) | field 2: the prompt as typed; nested: the system prompt (e.g. the Commander's) |
+| 14 | user input (first step of a turn) | field 2: the prompt as typed; nested: the system prompt (e.g. the Executor's) |
 | 15 | model turn ("planner response") | field 3: a thinking summary; field 4 (repeated): tool calls it asked for (4.1 call id, 4.2 tool name, 4.3 JSON args); 5.9: token counts |
 | 132 | tool call and its result | 5.4.1 call id, 5.4.2 tool name (`mcp_syre_backlog`, `run_command`, …), 5.4.3 JSON args; result nested |
 | 101 | a system reminder injected into the turn | field 1: text, field 3: its name (`work_efficiently_reminder`) |

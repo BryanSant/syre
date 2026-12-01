@@ -12,9 +12,9 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Operator labels, machine groups and Commander chat scope (SYR-FJA2T).
+// Operator labels, machine groups and Executor chat scope (SYR-FJA2T).
 //
-// A Commander chat's scope is a hard limit on where it may send work: the hub refuses a
+// An Executor chat's scope is a hard limit on where it may send work: the hub refuses a
 // dispatch to a machine outside it, places unpinned work only on machines inside it, and
 // the scheduler holds to it for work the chat queued. Offline machines stay in a scope
 // and are skipped at dispatch like anywhere else.
@@ -88,11 +88,11 @@ func (h *Hub) resolveScope(ctx context.Context, t store.MachineTarget) machineSc
 	return sc
 }
 
-// chatScope returns the scope of the Commander chat ctx comes from; all machines for
+// chatScope returns the scope of the Executor chat ctx comes from; all machines for
 // anything else (an agent chat, the user, a ticket run).
 func (h *Hub) chatScope(ctx context.Context) machineScope {
 	o, ok := chatOriginFrom(ctx)
-	if !ok || !o.commander {
+	if !ok || !o.executor {
 		return machineScope{target: store.MachineTarget{Kind: store.TargetAll}, label: "All machines"}
 	}
 	return h.scopeOfChat(ctx, o.id)
@@ -109,9 +109,9 @@ func (h *Hub) scopeOfChat(ctx context.Context, chatID string) machineScope {
 	return h.resolveScope(ctx, t)
 }
 
-// commanderScope is the scope of chatID when it is a Commander chat; all machines for
+// executorScope is the scope of chatID when it is an Executor chat; all machines for
 // any other chat.
-func (h *Hub) commanderScope(ctx context.Context, chatID string) machineScope {
+func (h *Hub) executorScope(ctx context.Context, chatID string) machineScope {
 	if cs, err := h.store.GetChatSession(ctx, chatID); err == nil && cs.FleetTools {
 		return h.scopeOfChat(ctx, chatID)
 	}
@@ -356,7 +356,7 @@ func (h *Hub) saveGroup(ctx context.Context, id, name string, machines []string)
 	return h.store.GetMachineGroup(ctx, g.ID)
 }
 
-// scopeSummary is fleet_status's view of the saved groups and, for a Commander chat, the
+// scopeSummary is fleet_status's view of the saved groups and, for an Executor chat, the
 // machines it may send work to.
 func (h *Hub) scopeSummary(ctx context.Context, workers []WorkerStatusView) (groups []string, scope string) {
 	names := map[string]string{}
@@ -373,7 +373,7 @@ func (h *Hub) scopeSummary(ctx context.Context, workers []WorkerStatusView) (gro
 	for _, g := range h.machineGroups(ctx) {
 		groups = append(groups, g.Name+": "+cmpOr(nameList(g.WorkerIDs), "(empty)"))
 	}
-	if o, ok := chatOriginFrom(ctx); ok && o.commander {
+	if o, ok := chatOriginFrom(ctx); ok && o.executor {
 		sc := h.scopeOfChat(ctx, o.id)
 		if sc.all() {
 			return groups, "All machines"
@@ -530,7 +530,7 @@ func (s *Server) handleSetChatScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !cs.FleetTools {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "only a Commander chat has machines to choose; an agent chat runs on its own machine"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "only an Executor chat has machines to choose; an agent chat runs on its own machine"})
 		return
 	}
 	var body store.MachineTarget

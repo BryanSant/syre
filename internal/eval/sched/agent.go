@@ -18,12 +18,12 @@ import (
 	"time"
 )
 
-// EnvCommander picks the commander: unset or "scripted" for the scripted one (CI);
-// an agent CLI name ("claude") runs that agent as the commander, for manual
+// EnvExecutor picks the executor: unset or "scripted" for the scripted one (CI);
+// an agent CLI name ("claude") runs that agent as the executor, for manual
 // evaluation. It needs the CLI installed and signed in, and spends its quota.
-const EnvCommander = "SYRE_SCHED_EVAL_COMMANDER"
+const EnvExecutor = "SYRE_SCHED_EVAL_EXECUTOR"
 
-// Agent is a real commander agent CLI playing the scenarios over the commander
+// Agent is a real executor agent CLI playing the scenarios over the executor
 // chat's MCP server, with the scheduler skill installed in PluginDir. Its tool calls
 // go through a recording proxy, so it is scored like the scripted one.
 type Agent struct {
@@ -31,7 +31,7 @@ type Agent struct {
 	MCPURL       string // the chat's relayed MCP endpoint
 	Token        string // the chat's bearer token
 	PluginDir    string // syred's plugin folder with skills/syre-scheduler/SKILL.md
-	SystemPrompt string // the commander prompt the chat would carry
+	SystemPrompt string // the executor prompt the chat would carry
 	Rec          *Recorder
 	Timeout      time.Duration // per situation (default 5 minutes)
 	WorkDir      string
@@ -42,7 +42,7 @@ func (a *Agent) Name() string { return "agent:" + a.CLI }
 // Handle gives the agent the situation's prompt and returns its final answer.
 func (a *Agent) Handle(ctx context.Context, s Situation) (Outcome, error) {
 	if a.CLI != "claude" {
-		return Outcome{}, fmt.Errorf("agent commander %q is not supported (only claude)", a.CLI)
+		return Outcome{}, fmt.Errorf("agent executor %q is not supported (only claude)", a.CLI)
 	}
 	proxyURL, stop, err := recordingProxy(a.MCPURL, a.Rec)
 	if err != nil {

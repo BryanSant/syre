@@ -75,7 +75,7 @@ async function dispatch(
     repo_path: env.workdir,
     prompt,
     mode: interactive ? 'interactive' : 'oneshot',
-    origin: 'commander',
+    origin: 'executor',
   });
   const t = await api<{ task_sid: string }>(page, 'GET', `/api/tasks/${res.task_id}`);
   return { id: res.task_id, sid: t.task_sid };

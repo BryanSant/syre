@@ -408,7 +408,7 @@ func TestACPNotInstalled(t *testing.T) {
 
 func TestACPOpenAppliesModelEffortModeAndSystemPrompt(t *testing.T) {
 	_, rec, logPath := openFake(t, fakeOpts{agent: "agy", fixture: "agy", scenario: "basic"}, protocol.AgentChatOpen{
-		Model: "gemini-3.8-flash", Effort: "low", ApprovalMode: "accept-edits", SystemPrompt: "You are the commander.",
+		Model: "gemini-3.8-flash", Effort: "low", ApprovalMode: "accept-edits", SystemPrompt: "You are the executor.",
 		MCPServers: []protocol.AgentMCPServer{{Name: "k", URL: "http://x/mcp"}},
 	})
 	ready := rec.waitKind(t, protocol.EventSessionReady)
@@ -418,7 +418,7 @@ func TestACPOpenAppliesModelEffortModeAndSystemPrompt(t *testing.T) {
 	log := readLog(t, logPath)
 	for _, want := range []string{
 		`"modelId":"gemini-3.8-flash-low"`, `"modeId":"accept-edits"`,
-		`"_meta":{"antigravity":{"systemPrompt":{"append":"You are the commander."}}}`,
+		`"_meta":{"antigravity":{"systemPrompt":{"append":"You are the executor."}}}`,
 		// agy does not advertise mcpCapabilities.http: Syre's tools reach it through a
 		// stdio `syred mcp-bridge` with the URL in its environment (not argv).
 		`"args":["mcp-bridge"]`, `"name":"SYRE_MCP_BRIDGE_URL","value":"http://x/mcp"`,

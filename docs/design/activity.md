@@ -386,21 +386,21 @@ tooltip of the "Heat over the last" label and is repeated in Settings → Machin
 
 ## Project narration
 
-* **Commander**: project headlines and task `now` lines are set in the UI or automatically
+* **Executor**: project headlines and task `now` lines are set in the UI or automatically
   from facts; `manage_work` (`action: dispatch`) takes a short `title`.
 * **Facts**: tasks record a `ticket_id` detected in their title or prompt; the hub resolves its
   title with `ka show` in the background (`ticket_title`).
 * **Fallbacks** (`web/src/app/core/state/activity-logic.ts`), so nothing is blank:
   * task title: `title` → ticket id + title → the prompt's first line → agent + sid;
-  * task now: commander `narration` → the live line (tool label while working, the question
+  * task now: executor `narration` → the live line (tool label while working, the question
     while asking, the error) → the task title;
   * chat now: the live line → chat title → "<agent> chat";
-  * project headline: commander `headline` → "Needs you: …" / "Working on …" (the most
+  * project headline: executor `headline` → "Needs you: …" / "Working on …" (the most
     pressing item, ticket title preferred) → counts ("2 queued · 3 done") → project name.
 * **Grouping** (`WorkStore.projectGroups`): tasks by `project_id`; tasks in the default project,
   observed sessions and chats are placed by their directory when it falls under a project's repo
   on the same machine (longest match); everything else is under **Other work**. Scratch
-  terminals, shells and the commander chat itself are not work items. Each group has counts
+  terminals, shells and the executor chat itself are not work items. Each group has counts
   `running` / `queued` / `needs_you` / `blocked` / `done` (+ `failed`): the bucket comes from the
   activity (asking → needs you, blocked, queued, done/error → done, else running), and a final
   task status always counts as done. Groups needing the user come first; Other work is last.
@@ -448,7 +448,7 @@ machine(s), heat % and cause; every caller also shows a text label, never colour
 agent's mark in the centre instead of initials, since the row is the machine.
 
 Used in Command's Live work (the project story, `modes/command/live-work-logic.ts`: project
-name, commander headline marked ✦, progress bar done today / running / needs you /
+name, executor headline marked ✦, progress bar done today / running / needs you /
 queued, "N in flight on M machines · K queued", in-flight lines, the queue collapsed, done
 lines fading out over 5 minutes; Other work holds observed sessions and your terminals),
 Fleet's machine rows and session cards, Wall tile headers, Work cards, the session strip,

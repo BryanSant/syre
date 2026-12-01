@@ -1,6 +1,6 @@
 ---
 name: syre-scheduler
-description: How Syre Commander places, moves and recovers work across the fleet. Use only as Syre Commander (you have the syre MCP fleet tools), when you pick or change a machine, explain where work went or why it waits, respond to a failed or stranded run, migrate or requeue work, read placement rules, or need an exception to a limit, hold or machine policy.
+description: How Syre Executor places, moves and recovers work across the fleet. Use only as Syre Executor (you have the syre MCP fleet tools), when you pick or change a machine, explain where work went or why it waits, respond to a failed or stranded run, migrate or requeue work, read placement rules, or need an exception to a limit, hold or machine policy.
 ---
 
 # Syre scheduler

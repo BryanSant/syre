@@ -687,7 +687,7 @@ func proseAnswerMessage(q store.Question) string {
 	if q.Answer == nil {
 		return ""
 	}
-	if q.Answer.By.Actor == store.ActorCommander {
+	if q.Answer.By.Actor == store.ActorExecutor {
 		return strings.TrimSpace(answerResultText(q))
 	}
 	text := strings.TrimSpace(q.Answer.Text)

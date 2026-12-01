@@ -50,7 +50,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	case store.ChatBackendAPI:
 		cs.Backend = store.ChatBackendAPI
 		s.cfgMu.RLock()
-		cs.Provider, cs.Model = s.cfg.Commander.Provider, effectiveModel(s.cfg.Commander)
+		cs.Provider, cs.Model = s.cfg.Executor.Provider, effectiveModel(s.cfg.Executor)
 		s.cfgMu.RUnlock()
 		if v := strings.TrimSpace(body.Provider); v != "" {
 			cs.Provider = v
@@ -59,7 +59,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 			cs.Model = v
 		}
 		if cs.Title == "" {
-			cs.Title = "Commander Session"
+			cs.Title = "Executor Session"
 		}
 	case "", store.ChatBackendAgent:
 		cs.Backend = store.ChatBackendAgent
@@ -74,9 +74,9 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		cs.TaskID = resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
 		cs.TicketID = resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.TicketID))
 		cs.Status = "idle"
-		// A Commander chat runs where Settings → Commander says (SYR-CNMDK).
+		// An Executor chat runs where Settings → Executor says (SYR-CNMDK).
 		if cs.FleetTools {
-			if host, _ := s.hub.commanderHost(ctx); host != "" && host != cs.WorkerID {
+			if host, _ := s.hub.executorHost(ctx); host != "" && host != cs.WorkerID {
 				if _, ok := s.hub.lookupAccount(ctx, host, cs.Agent, cs.AccountID); !ok {
 					cs.AccountID = "" // not on that machine: its best account for the agent
 				}
@@ -95,7 +95,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		if cs.Title == "" {
 			cs.Title = "New chat"
 			if cs.FleetTools {
-				cs.Title = "Commander"
+				cs.Title = "Executor"
 			}
 		}
 	default:
@@ -107,7 +107,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		return cs, err
 	}
 	// Other browsers (and tabs) learn about chats created elsewhere, e.g. by the CLI,
-	// the commander or another tab.
+	// the executor or another tab.
 	s.hub.broadcastFleetUpdate("chat_session", cs)
 	return cs, nil
 }
@@ -125,13 +125,13 @@ func (s *Server) handleCreateChatSession(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusCreated, cs)
 }
 
-// ensureCommanderChat returns the default commander chat, creating it as an
+// ensureExecutorChat returns the default executor chat, creating it as an
 // agent chat with fleet tools on the default worker and account.
-func (s *Server) ensureCommanderChat(ctx context.Context) (store.ChatSession, error) {
+func (s *Server) ensureExecutorChat(ctx context.Context) (store.ChatSession, error) {
 	s.orchChatMu.Lock()
 	defer s.orchChatMu.Unlock()
 	saved, _ := s.store.GetAllSettings(ctx)
-	if id := saved[commanderChatSetting]; id != "" {
+	if id := saved[executorChatSetting]; id != "" {
 		if cs, err := s.store.GetChatSession(ctx, id); err == nil {
 			if cs.Backend == store.ChatBackendAgent && (cs.WorkerID == "" || cs.Agent == "") {
 				s.hub.resolveChatTarget(ctx, &cs)
@@ -142,18 +142,18 @@ func (s *Server) ensureCommanderChat(ctx context.Context) (store.ChatSession, er
 			return cs, nil
 		}
 	}
-	cs, err := s.createChat(ctx, createChatRequest{Title: "Commander", FleetTools: true})
+	cs, err := s.createChat(ctx, createChatRequest{Title: "Executor", FleetTools: true})
 	if err != nil {
 		return cs, err
 	}
-	if err := s.store.SetSettings(ctx, map[string]string{commanderChatSetting: cs.ID}); err != nil {
+	if err := s.store.SetSettings(ctx, map[string]string{executorChatSetting: cs.ID}); err != nil {
 		return cs, err
 	}
 	return cs, nil
 }
 
-func (s *Server) handleEnsureCommanderChat(w http.ResponseWriter, r *http.Request) {
-	cs, err := s.ensureCommanderChat(r.Context())
+func (s *Server) handleEnsureExecutorChat(w http.ResponseWriter, r *http.Request) {
+	cs, err := s.ensureExecutorChat(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -333,7 +333,7 @@ func (s *Server) serveRelayedChatMCP(w http.ResponseWriter, r *http.Request, wor
 	user := "agent-chat:" + cs.ID
 	source := auditSourceMCP
 	if cs.FleetTools {
-		user, source = "commander", auditSourceCommander
+		user, source = "executor", auditSourceExecutor
 	}
 	r = r.WithContext(withChatOrigin(withAuditActor(r.Context(), user, source), cs.ID, cs.FleetTools))
 	s.hub.chatMCPHandler(cs).ServeHTTP(w, r)
@@ -379,7 +379,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	if cs.FleetTools {
 		mcp.AddTool(srv, &mcp.Tool{
 			Name: "answer_question",
-			Description: "Decide a question the user delegated to you (\"Let the commander decide\"): give the option you choose (label or number) " +
+			Description: "Decide a question the user delegated to you (\"Let the executor decide\"): give the option you choose (label or number) " +
 				"or a text answer, and a rationale the user sees as the receipt. Only for questions Syre handed to you.",
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, in answerQuestionInput) (*mcp.CallToolResult, any, error) {
 			res, err := h.decideDelegated(ctx, chatID, in)

@@ -8,15 +8,15 @@ Status: design, not built. Related: [work.md](work.md) (tickets, leases, tracker
 Tokens are the expensive resource. Go (`syre`, `syred`) is a deterministic router and state
 machine between models.
 
-1. **State lives in Syre**, never in the Commander's context: backlog, leases, attempts,
+1. **State lives in Syre**, never in the Executor's context: backlog, leases, attempts,
    policies, history.
 2. **Pass by reference, return by digest.** Workers get a short packet and read files
-   themselves. The Commander gets a short digest; diffs and logs stay at the edge and are
+   themselves. The Executor gets a short digest; diffs and logs stay at the edge and are
    pulled only on request.
 3. **Deterministic first, reasoning on exception.** Rules, timers, git, process lifecycle,
-   verification and retries run in Go at zero token cost. The Commander is woken for
+   verification and retries run in Go at zero token cost. The Executor is woken for
    decomposition, judgment, ambiguity and translating natural language into policy.
-4. **Push, never poll.** The Commander learns about state changes from a pulse; polling loops
+4. **Push, never poll.** The Executor learns about state changes from a pulse; polling loops
    are what the pulse replaces.
 5. **One control plane.** The PWA, REST and MCP call the same service layer.
 6. **Hub and spoke only.** No agent-to-agent channels. Hub↔daemon stays JSON over WebSocket:
@@ -30,9 +30,9 @@ machine between models.
 | Graceful stop with grace period, then kill and process-group cleanup | `syre` + `syred` |
 | Worktree provisioning and cleanup, verification runs, self-repair loop | `syred` |
 | State detection (exit, idle, prompts), log/diff/test compression, digests | `syred` |
-| Decomposition into tickets with acceptance and `blocked_by` | Commander |
-| Natural-language policy ("go easy on the Mac until 6") into directives | Commander |
-| Answering worker questions from project context; escalating the rest | Commander |
+| Decomposition into tickets with acceptance and `blocked_by` | Executor |
+| Natural-language policy ("go easy on the Mac until 6") into directives | Executor |
+| Answering worker questions from project context; escalating the rest | Executor |
 | Implementation, local exploration, running tests | Worker agents |
 
 ## Dispatch packet (hub → daemon → worker)
@@ -58,7 +58,7 @@ tools: ticket_get, ticket_check, ticket_comment, ticket_followup, ask_user
 
 `contracts` come from the digests (`interface_digest`) of done tickets this one is blocked by.
 
-## Post-run digest (daemon → hub → Commander)
+## Post-run digest (daemon → hub → Executor)
 
 When a run leaves `running`, `syred`'s extractor writes a digest (target 100–250 tokens).
 Full diffs, logs and transcripts stay on the machine as artifacts.
@@ -86,7 +86,7 @@ summary: Rotation with reuse detection and a single 401 retry; tests pass.
   maven, dotnet); otherwise exit code plus tail.
 
 **Artifacts** (`diff_stat`, `diff`, `stderr`, `log`, `transcript`, `file`) are fetched through
-`inspect` with a line or byte cap, from the daemon (edge principle). Every Commander-facing
+`inspect` with a line or byte cap, from the daemon (edge principle). Every Executor-facing
 payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced by `inspect`.
 
 ## Verification gate and self-repair
@@ -103,7 +103,7 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
    The digest records the failing repo's command and exit. Passed and failed counts are
    summed across the commands that ran. The failure tail is labelled with the repo name.
 3. **Fail** and `attempt < retry_limit` (default 2): `syred` sends the compact failure tail
-   back into the same agent session as the next prompt. No Commander tokens.
+   back into the same agent session as the next prompt. No Executor tokens.
 4. **Fail**, retries exhausted: ticket → `failed` (or `needs_you` when `escalate_on_blocker`),
    digest pushed.
 5. **Pass**: ticket → `review`. With `autonomy.cross_review` (ticket, else project), the
@@ -122,7 +122,7 @@ Each loop iteration is an *attempt* row: machine, account, agent, model, timings
 failure category, verify result, tokens and cost where known. Attempts feed work profiles and
 placement (PRD §5.4–5.6).
 
-## Board pulse (hub → Commander)
+## Board pulse (hub → Executor)
 
 A pulse is pushed only on actionable transitions: a batch of completions, `needs_you`,
 retries exhausted, followups awaiting triage, a backlog item needing decomposition, a
@@ -136,8 +136,8 @@ Trigger: SYR-7QK3M → review (unblocked SYR-7QK4B, SYR-7QK4C); 1 followup
 ```
 
 - Transitions within a debounce window (default 20s) are batched into one pulse.
-- Delivery reuses the fleet-event path: an idle Commander chat gets a new turn; a busy one gets
-  the pulse prepended to its next prompt. External MCP Commanders get an MCP notification and
+- Delivery reuses the fleet-event path: an idle Executor chat gets a new turn; a busy one gets
+  the pulse prepended to its next prompt. External MCP Executors get an MCP notification and
   `pulse` as a resource.
 - The pulse names tickets; details come from `backlog` or `inspect`.
 
@@ -148,7 +148,7 @@ from **Pause everything**, which is the emergency control that also suspends run
 
 1. **Ready queue** (Go, every scheduler pass): dispatchable tickets in priority order, then
    age. Tickets marked `needs_decomposition` or with no repo binding are batched into one
-   pulse asking the Commander to decompose them via `manage_work`.
+   pulse asking the Executor to decompose them via `manage_work`.
 2. **Dispatch** (Go): placement (eligibility, policy, directives, headroom, locality,
    subscriptions; PRD §5.5), lease, packet, worktrees, agent launch. By default
    (`autonomy.approval_mode: autonomous`), ticket chats open in the most autonomous mode that
@@ -161,10 +161,10 @@ from **Pause everything**, which is the emergency control that also suspends run
    because its OS sandbox already confines it to the workdir. Setting `autonomy.approval_mode: ask` on a project (or
    ticket) keeps interactive approval prompting.
 3. **Verify and self-repair** (`syred`), as above.
-4. **Blockers**: worker questions go to the Commander first when the project allows it
-   (existing "let the Commander decide" with receipts and the override window); destructive
+4. **Blockers**: worker questions go to the Executor first when the project allows it
+   (existing "let the Executor decide" with receipts and the override window); destructive
    or genuinely ambiguous ones stay in Needs you for the human.
-5. **Scope**: followups are triaged by the Commander. With `expand_scope` on, in-scope ones
+5. **Scope**: followups are triaged by the Executor. With `expand_scope` on, in-scope ones
    become tickets under the same epic; otherwise they're filed to backlog for the human.
 6. **Done** when nothing is dispatchable, running or waiting in the project: final pulse,
    Play turns off.
@@ -182,17 +182,17 @@ enforced by the scheduler and the daemon.
 | `provider.disable(agent or account, until, fallback)` | Skip it in placement; reroute preferring `fallback` |
 | `autopilot.pause(project, until)` | Stop dispatching for the project |
 
-- **Tighten vs loosen.** Directives that only restrict apply immediately when the Commander
-  sets them, attributed "user via Commander", with a receipt and one-click undo. Anything that
+- **Tighten vs loosen.** Directives that only restrict apply immediately when the Executor
+  sets them, attributed "user via Executor", with a receipt and one-click undo. Anything that
   loosens operator policy (more slots, lifting caps or quiet hours) goes through
   `request_override` and user approval.
-- **Setting** `commander_policy_writes`: `tighten` (default), `confirm` (every change is an
+- **Setting** `executor_policy_writes`: `tighten` (default), `confirm` (every change is an
   approval card), `none` (read-only).
 - Expiry is a hub timer; nothing keeps a model awake to watch a clock.
 - Usage-limit windows reported by daemons create automatic `provider.disable` directives until
   the reset time (provenance `system`).
 
-## Commander MCP surface
+## Executor MCP surface
 
 Target: about 10 tools with flat schemas (from 28 today). Old tools fold in as actions.
 
@@ -214,10 +214,10 @@ Settings, fan-out, narration and git inspection move to the UI or into these act
 ### Scheduling surface
 
 The scheduling capabilities (SYR-QGCRG) are actions on these tools, not tools of their own.
-Each answers the same over the hub's MCP (Commander chats, external `/mcp`) and over `syre mcp`,
+Each answers the same over the hub's MCP (Executor chats, external `/mcp`) and over `syre mcp`,
 which calls the REST twin.
 
-| Capability | Commander call | REST twin | Use it to |
+| Capability | Executor call | REST twin | Use it to |
 |---|---|---|---|
 | Fleet snapshot | `fleet_status detail=machines` (or `machine=`) | `GET /api/fleet`, `GET /api/workers/{id}/facts` | read headroom, current load per session, machine policy and facts before choosing a machine |
 | Explain placement (dry run) | `manage_work action=explain`, items as for `dispatch` | `POST /api/placement/explain` | see where work would go and why (ranked machines, rejections, the rules that applied); nothing starts or is remembered |
@@ -232,18 +232,18 @@ which calls the REST twin.
 Permissions:
 
 - Policy stays read-only. `fleet_status` shows machine policy but nothing on the surface edits it,
-  and `set_policy` only applies tightening directives (`commander_policy_writes`, above). Nothing
+  and `set_policy` only applies tightening directives (`executor_policy_writes`, above). Nothing
   on the surface writes placement rules: the user writes them (UI, `POST /api/placement/rules`),
-  and Syre learns them from migrations (SYR-KX2YR). The Commander reads them with `kind=rules`.
+  and Syre learns them from migrations (SYR-KX2YR). The Executor reads them with `kind=rules`.
 - Loosening goes through `request_override`, and only the user can decide it: no MCP tool approves
   one, and MCP credentials can't reach the REST approve endpoint. `override_self_approve` (REST
-  only) covers a Commander chat's own requests. A request from external `/mcp` or `syre mcp` has
+  only) covers an Executor chat's own requests. A request from external `/mcp` or `syre mcp` has
   no chat, so it always waits for the user. Its decision shows in `inspect kind=events`.
 - Holds apply as they do to `control` and `reply`: an automatic requeue or migration is refused
   by a hold on the session, and a migration also by a hold on the destination machine. The user's
   own REST calls are not.
 
-When to use which, for the Commander's prompt (`commander.SchedulingPrompt`) and the scheduler
+When to use which, for the Executor's prompt (`executor.SchedulingPrompt`) and the scheduler
 skill (SYR-BPFVN):
 
 - Trust the scheduler: dispatch without `machine`. Choose a machine yourself only after
@@ -259,12 +259,12 @@ skill (SYR-BPFVN):
 ### Scheduler skill
 
 The long form is the scheduler skill (SYR-BPFVN),
-[`internal/commander/skills/syre-scheduler/SKILL.md`](../../internal/commander/skills/syre-scheduler/SKILL.md):
+[`internal/executor/skills/syre-scheduler/SKILL.md`](../../internal/executor/skills/syre-scheduler/SKILL.md):
 reading the fleet snapshot, trusting or overriding the scheduler, a response per failure
 category, migrating and requeuing, reading rules, and requesting overrides. It never tells the
 agent to write rules: they are written by the user and learned by Syre (SYR-KX2YR).
 
-- Delivery: the hub sends it in every commander chat's `agent.chat.open` (`skills`), so the
+- Delivery: the hub sends it in every executor chat's `agent.chat.open` (`skills`), so the
   skill always matches the hub's tools. syred writes it into a folder it owns,
   `<state dir>/agent-plugins/syre/` (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`),
   only when the content differs, and hands it to the agent per session: claude and copilot
@@ -273,22 +273,22 @@ agent to write rules: they are written by the user and learned by Syre (SYR-KX2Y
   `syre:syre-scheduler`, the others as `syre-scheduler`). cursor (its ACP mode ignores `--plugin-dir`) and agy
   (no per-session option) only read their user folders, so syred copies it to
   `~/.cursor/skills/` and `~/.gemini/config/skills/`, marked as managed; its description limits
-  it to Syre Commander. Uninstalling syred removes the folder and the marked copies.
-- The split: on those agents the prompt carries `commander.SchedulingSkillPrompt` (leave
+  it to Syre Executor. Uninstalling syred removes the folder and the marked copies.
+- The split: on those agents the prompt carries `executor.SchedulingSkillPrompt` (leave
   `machine` empty, load the skill before stepping in, policy and rules are the user's). Agents
-  without skills and the API-key backend get `commander.SchedulingPrompt`, the short form.
+  without skills and the API-key backend get `executor.SchedulingPrompt`, the short form.
 - The eval suite (SYR-5CG2N), `TestSchedulingEval` in `internal/controller/sched_eval_test.go`
-  with the commander and report in `internal/eval/sched`, opens a real commander chat, installs
+  with the executor and report in `internal/eval/sched`, opens a real executor chat, installs
   the skill its open carried with `chat.InstallSkills` into `chat.SkillPluginDir`, and plays
-  each scenario through the chat's relayed MCP server. The scripted commander takes its
+  each scenario through the chat's relayed MCP server. The scripted executor takes its
   responses from that installed SKILL.md (its failure category table), so changing the skill
-  changes the scores. `SYRE_SCHED_EVAL_COMMANDER=claude` plays the same scenarios with a real
+  changes the scores. `SYRE_SCHED_EVAL_EXECUTOR=claude` plays the same scenarios with a real
   agent instead (manual, off in CI); CI uploads the scored report (`sched-eval-report`).
 
 ## Token budgets as tests
 
 Like ka's scenario budgets, CI asserts token counts (a fixed tokenizer approximation) for:
-packet ≤ 300, digest ≤ 250, pulse ≤ 120, the full Commander tool schema ≤ 2,500, and
+packet ≤ 300, digest ≤ 250, pulse ≤ 120, the full Executor tool schema ≤ 2,500, and
 `fleet_status` summary for a 20-machine fleet ≤ 400. Regressions fail the build.
 
 ## Deferred

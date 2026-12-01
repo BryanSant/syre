@@ -5,7 +5,7 @@ import { WorkItem } from '../../core/state/work-logic';
 import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
- * Command's "Live work" story (signed-off design): per project its name, the commander's
+ * Command's "Live work" story (signed-off design): per project its name, the executor's
  * headline, a segmented progress bar, "N in flight on M machines · K queued", the in-flight
  * lines, the queue collapsed, and done lines that fade out over a few minutes. Pure; the
  * component wires it to WorkStore / FleetStore.
@@ -23,13 +23,13 @@ export interface StoryLine {
   now: string;
   /** The full tool line behind a summarised now (hover title). */
   nowTitle?: string;
-  /** The narration line was written by the commander. */
-  nowByCommander: boolean;
+  /** The narration line was written by the executor. */
+  nowByExecutor: boolean;
   state: SpinnerState;
   coarse: boolean;
   tps?: number;
   agent: string;
-  /** The worker it runs on; '' when not placed yet or run by the commander. */
+  /** The worker it runs on; '' when not placed yet or run by the executor. */
   workerId: string;
   /** The project it belongs to (or "Other work"), for the Machine view's muted label. */
   project: string;
@@ -48,7 +48,7 @@ export interface StoryProject {
   key: string;
   name: string;
   headline: string;
-  headlineByCommander: boolean;
+  headlineByExecutor: boolean;
   /** Segment counts for the bar: done (recent), running (incl. held), needs you, queued. */
   bar: { done: number; running: number; needsYou: number; queued: number };
   total: number;
@@ -71,7 +71,7 @@ export interface StoryMachine {
   /** The machine as the heat avatar shows it; null for the unassigned group. */
   machine: SpinnerMachine | null;
   headline: string;
-  headlineByCommander: boolean;
+  headlineByExecutor: boolean;
   bar: { done: number; running: number; needsYou: number; queued: number };
   total: number;
   summary: string;
@@ -137,10 +137,10 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
   }
   const tps = it.activity.state === 'speaking' ? it.activity.tokens_per_sec : undefined;
   let now = it.now;
-  if (state === 'queued' && !it.workerId && it.nowSource !== 'commander') now = it.activity.label || 'Waiting for a machine';
-  else if (it.nowSource !== 'commander' && it.nowSource !== 'activity') now = activityPhrase(state, tps, it.activity.summary || it.activity.label, inp.now - doneAt(it, mi)) || now;
+  if (state === 'queued' && !it.workerId && it.nowSource !== 'executor') now = it.activity.label || 'Waiting for a machine';
+  else if (it.nowSource !== 'executor' && it.nowSource !== 'activity') now = activityPhrase(state, tps, it.activity.summary || it.activity.label, inp.now - doneAt(it, mi)) || now;
   const detail = spinnerDetailOf(it.activity);
-  if (it.nowSource !== 'commander') now = withDetail(now, state, detail);
+  if (it.nowSource !== 'executor') now = withDetail(now, state, detail);
   return {
     key: `${it.kind}:${it.id}`,
     id: it.id,
@@ -149,7 +149,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     title: it.title,
     now,
     nowTitle: it.nowTitle,
-    nowByCommander: it.nowSource === 'commander',
+    nowByExecutor: it.nowSource === 'executor',
     state,
     coarse: !!it.activity.coarse && it.observed,
     tps: it.activity.state === 'speaking' ? it.activity.tokens_per_sec : undefined,
@@ -175,7 +175,7 @@ function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
     kind: 'task',
     title: mi.title,
     now: t.now,
-    nowByCommander: false,
+    nowByExecutor: false,
     state: t.state,
     coarse: !you,
     agent: 'terminal',
@@ -232,7 +232,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       key: g.key,
       name: g.name,
       headline: g.headline,
-      headlineByCommander: g.headlineSource === 'commander',
+      headlineByExecutor: g.headlineSource === 'executor',
       bar: { done: doneToday, running: inFlight.length - needsYou - idle, needsYou, queued: queued.length },
       total: 0,
       summary: '',
@@ -252,7 +252,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       key: OTHER_WORK_KEY,
       name: OTHER_WORK_NAME,
       headline: '',
-      headlineByCommander: false,
+      headlineByExecutor: false,
       bar: { done: 0, running: 0, needsYou: 0, queued: 0 },
       total: 0,
       summary: '',
@@ -265,7 +265,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     other.bar.running += terms.filter((l) => l.state !== 'idle').length;
   }
   if (other) {
-    if (!other.headlineByCommander) other.headline = 'Sessions you started yourself, plus your terminals';
+    if (!other.headlineByExecutor) other.headline = 'Sessions you started yourself, plus your terminals';
     out.push(other);
   }
 
@@ -308,7 +308,7 @@ function machineSummary(m: StoryMachine): string {
 
 /**
  * The Machine view: the project story's own lines regrouped by worker, so both views list
- * the same items. Unplaced work (queued, commander-run) goes in a last "No machine yet"
+ * the same items. Unplaced work (queued, executor-run) goes in a last "No machine yet"
  * group; observed sessions and terminals sit under the machine they run on.
  */
 export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<StoryInputs, 'workers' | 'heat'>): StoryMachine[] {
@@ -325,7 +325,7 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
       status,
       machine: w ? spinnerMachine(w.name, w.status === 'online' ? inp.heat[w.id] : null, w.os) : null,
       headline: '',
-      headlineByCommander: false,
+      headlineByExecutor: false,
       bar: { done: 0, running: 0, needsYou: 0, queued: 0 },
       total: 0,
       summary: '',

@@ -114,9 +114,9 @@ jobs:
         run: go test -race -count=1 -timeout 10m ./...
 
       # The scheduling evaluation suite (SYR-5CG2N): scenarios on a synthetic fleet
-      # played by the scripted commander with the syre-scheduler skill installed (no
+      # played by the scripted executor with the syre-scheduler skill installed (no
       # LLM). It also runs in the race suite above; here it writes the scored report.
-      - name: Scheduling evaluation (mock commander, scored report)
+      - name: Scheduling evaluation (mock executor, scored report)
         if: ${{ !cancelled() }}
         timeout-minutes: 5
         env:

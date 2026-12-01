@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BryanSant/syre/internal/commander"
+	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -54,8 +54,8 @@ const (
 	// defaultAskUserTimeout bounds how long ask_user waits for the user.
 	defaultAskUserTimeout = 30 * time.Minute
 
-	// commanderChatSetting stores the default commander chat's ID.
-	commanderChatSetting = "commander_chat_id"
+	// executorChatSetting stores the default executor chat's ID.
+	executorChatSetting = "executor_chat_id"
 )
 
 // chatSendRequest is the browser chat.send payload (protocol.ChatSendPayload plus attachments).
@@ -277,7 +277,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			h.recordChatTransition(ctx, cs, before.Status, *transition)
 		}
 		if cs.FleetTools && chatIdle(cs.Status) {
-			// The commander finished a turn: tell it what happened meanwhile.
+			// The executor finished a turn: tell it what happened meanwhile.
 			h.scheduleDelivery()
 		}
 		if chatIdle(cs.Status) && !chatIdle(before.Status) {
@@ -656,7 +656,7 @@ func bestAccountTiered(accts []protocol.AgentAccount) (protocol.AgentAccount, bo
 }
 
 // defaultAgentTarget picks the worker and account for a new chat (and the default
-// commander): the hub's own machine if a connected worker runs there and has a
+// executor): the hub's own machine if a connected worker runs there and has a
 // usable chat account; otherwise the first connected worker with a logged-in
 // claude; then the first with any logged-in chat-capable account; then any
 // chat-capable account whose login state is unknown.
@@ -888,7 +888,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		Effort:         cs.Effort,
 		ApprovalMode:   cs.ApprovalMode,
 		AgentSessionID: cs.AgentSessionID,
-		SystemPrompt:   commander.AgentSystemPrompt(cs.FleetTools, cs.Agent),
+		SystemPrompt:   executor.AgentSystemPrompt(cs.FleetTools, cs.Agent),
 	}
 	var workerPermMode store.PermissionMode
 	if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
@@ -926,8 +926,8 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		return open, nil
 	}
 	if cs.FleetTools {
-		// The commander's playbooks (SYR-BPFVN), installed by syred for the agent.
-		open.Skills = commander.CommanderSkills(cs.Agent)
+		// The executor's playbooks (SYR-BPFVN), installed by syred for the agent.
+		open.Skills = executor.ExecutorSkills(cs.Agent)
 	}
 	// The chat's MCP tools are relayed by syred over its link (SYR-DTN92): the agent
 	// never needs a network path to the hub. The bearer token only reaches this chat's
@@ -1121,7 +1121,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 
 // handleChatSend routes chat.send by the session's backend. Agent sessions go to
 // their worker; API-backend (and unknown, auto-created) sessions run the API-key
-// commander.
+// executor.
 func (h *Hub) handleChatSend(ctx context.Context, c *browserClient, env protocol.Envelope) {
 	p, err := protocol.DecodePayload[chatSendRequest](env)
 	if err != nil || p.SessionID == "" || strings.TrimSpace(p.Content) == "" {
@@ -1138,7 +1138,7 @@ func (h *Hub) handleChatSend(ctx context.Context, c *browserClient, env protocol
 	if orch == nil {
 		h.sendBrowserJSON(c, protocol.MsgChatError, protocol.ChatErrorPayload{
 			SessionID: p.SessionID,
-			Error:     "commander service not initialized",
+			Error:     "executor service not initialized",
 		})
 		return
 	}

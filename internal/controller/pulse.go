@@ -214,7 +214,7 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 		followups = len(task.Followups)
 	}
 	// With expand_scope off, followups need no judgment: file them to the backlog under
-	// the same parent and keep them out of the pulse. With it on, the Commander triages.
+	// the same parent and keep them out of the pulse. With it on, the Executor triages.
 	if followups > 0 && !h.ticketExpandScope(ctx, tk, proj) {
 		h.fileFollowupsToBacklog(ctx, tk, task, dig)
 		followups = 0
@@ -520,7 +520,7 @@ func (h *Hub) checkProjectBoardIdle(ctx context.Context, projectID string) {
 
 // NotifyDirectiveExpiring is the hook point for expiring policy directives (A6) and
 // overrides. When chatID is empty, the trigger is project/fleet-level and reaches all
-// commanders; when chatID is set, it targets that commander.
+// executors; when chatID is set, it targets that executor.
 func (h *Hub) NotifyDirectiveExpiring(ctx context.Context, projectID, chatID, summary string) {
 	if h == nil || h.store == nil {
 		return
@@ -671,11 +671,11 @@ func coalescePulseTriggers(events []store.FleetEvent) []protocol.PulseTrigger {
 }
 
 // deliverPulses runs after the pulse debounce window expires:
-//   - updates the latest pulse and pushes MCP notifications to external MCP commanders;
-//   - starts a turn in every idle internal Commander chat whose work or projects are affected
-//     (busy commanders receive it prepended to their next prompt via noteForPrompt).
+//   - updates the latest pulse and pushes MCP notifications to external MCP executors;
+//   - starts a turn in every idle internal Executor chat whose work or projects are affected
+//     (busy executors receive it prepended to their next prompt via noteForPrompt).
 func (h *Hub) deliverPulses(ctx context.Context) {
-	// 1. External MCP commanders + latest pulse snapshot.
+	// 1. External MCP executors + latest pulse snapshot.
 	h.pulse.mu.Lock()
 	afterID := h.pulse.mcpCursor
 	h.pulse.mu.Unlock()
@@ -702,8 +702,8 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		h.notifyPulseMCPServers(ctx, servers)
 	}
 
-	// 2. Internal Commander chats (idle -> new turn; busy -> left for noteForPrompt).
-	for _, cs := range h.commanderChats(ctx) {
+	// 2. Internal Executor chats (idle -> new turn; busy -> left for noteForPrompt).
+	for _, cs := range h.executorChats(ctx) {
 		if !chatIdle(cs.Status) || cs.WorkerID == "" || h.workerConnFor(cs.WorkerID) == nil {
 			continue
 		}
@@ -711,7 +711,7 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		if len(events) == 0 {
 			continue
 		}
-		work := h.commanderWorkOf(ctx, cs.ID)
+		work := h.executorWorkOf(ctx, cs.ID)
 		hasPulse := false
 		hasNonPulse := false
 		for _, e := range events {
@@ -736,12 +736,12 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 			note += "\nThe user is in charge: don't undo or work around their actions. If this affects work you started, tell the user what is paused or blocked and ask (ask_user) whether to restart, wait or change plans."
 		}
 		if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: note, TurnID: turnID}); err != nil {
-			h.logger.Warn("commander pulse delivery failed", "chat_id", cs.ID, "err", err)
+			h.logger.Warn("executor pulse delivery failed", "chat_id", cs.ID, "err", err)
 			continue
 		}
 		h.recordFleetEvent(dctx, store.FleetEvent{
-			Kind: store.EventKindNotice, Action: "commander_pulse", ChatID: cs.ID, WorkerID: cs.WorkerID,
-			Summary: fmt.Sprintf("Syre pushed a board pulse to the commander (chat %s)", cs.SID),
+			Kind: store.EventKindNotice, Action: "executor_pulse", ChatID: cs.ID, WorkerID: cs.WorkerID,
+			Summary: fmt.Sprintf("Syre pushed a board pulse to the executor (chat %s)", cs.SID),
 		})
 	}
 }

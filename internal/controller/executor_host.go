@@ -6,15 +6,15 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// commanderWorkerSetting is the machine new Commander chats run on (SYR-CNMDK).
-const commanderWorkerSetting = "commander_worker_id"
+// executorWorkerSetting is the machine new Executor chats run on (SYR-CNMDK).
+const executorWorkerSetting = "executor_worker_id"
 
-// commanderHost is the machine a new Commander chat runs on: the one Settings → Commander
+// executorHost is the machine a new Executor chat runs on: the one Settings → Executor
 // names while it is connected, else the hub's own machine. fellBack reports that a chosen
 // machine was offline. "" when neither is connected (the chat then picks like any other).
-func (h *Hub) commanderHost(ctx context.Context) (workerID string, fellBack bool) {
+func (h *Hub) executorHost(ctx context.Context) (workerID string, fellBack bool) {
 	saved, _ := h.store.GetAllSettings(ctx)
-	chosen := saved[commanderWorkerSetting]
+	chosen := saved[executorWorkerSetting]
 	if chosen != "" && h.IsWorkerConnected(chosen) {
 		return chosen, false
 	}

@@ -26,7 +26,7 @@ function loadView(): LiveWorkView {
 
 /**
  * Command's left pane, "Live work": the project story. Per project its name, the
- * commander's headline (✦ marks commander-written text), a segmented progress bar,
+ * executor's headline (✦ marks executor-written text), a segmented progress bar,
  * "N in flight on M machines · K queued", the in-flight lines (spinner, title, the 'now'
  * line coloured by state, the agent), the queue collapsed, and done lines fading out.
  * "Other work" holds observed sessions and your terminals. Needs-you items live only in the
@@ -51,11 +51,11 @@ function loadView(): LiveWorkView {
     </div>
     @if (ui.firstRun()) {
       <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="live-work-empty">
-        Every agent session on your machines shows up here, whether the commander started it or you did, grouped by project or machine.
+        Every agent session on your machines shows up here, whether the executor started it or you did, grouped by project or machine.
       </p>
     } @else if (story().length === 0) {
       <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="live-work-empty">
-        Nothing is running. Ask the commander for something, or start a session.
+        Nothing is running. Ask the executor for something, or start a session.
       </p>
       <div class="px-3 pt-2 flex flex-wrap gap-1.5">
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="ui.newSession('chat')"><app-icon name="plus" [size]="12" />Agent chat</button>
@@ -85,9 +85,9 @@ function loadView(): LiveWorkView {
               @if (p.headline) {
                 <p class="m-0 fs-12.5 leading-snug text-[#c9cbd1]" data-testid="project-headline">
                   {{ p.headline }}
-                  @if (p.headlineByCommander) {
-                    <span class="fs-11 text-[var(--sy-text-muted)]" syTooltip="Headline written by the commander" aria-hidden="true">✦</span>
-                    <span class="sy-sr-only">(written by the commander)</span>
+                  @if (p.headlineByExecutor) {
+                    <span class="fs-11 text-[var(--sy-text-muted)]" syTooltip="Headline written by the executor" aria-hidden="true">✦</span>
+                    <span class="sy-sr-only">(written by the executor)</span>
                   }
                 </p>
               }
@@ -171,7 +171,7 @@ function loadView(): LiveWorkView {
             }
             <span class="block truncate fs-11.5" [style.color]="colorOf(l)" [syTooltip]="l.nowTitle" data-testid="live-now">
               <span class="sy-sr-only">{{ wordOf(l) }}: </span>{{ l.now }}
-              @if (l.nowByCommander) {
+              @if (l.nowByExecutor) {
                 <span class="text-[var(--sy-text-muted)]" aria-hidden="true"> ✦</span>
               }
             </span>

@@ -146,7 +146,7 @@ func (s *mockSession) runQuestionTurn(ctx context.Context, p protocol.AgentChatP
 		}
 		out, _ := s.callSyre(ctx, turn, "answer_question", map[string]any{
 			"question": qid, "option": mockRecommended(p.Text),
-			"rationale": "Mock commander: it is the recommended option and nothing in the fleet argues against it.",
+			"rationale": "Mock executor: it is the recommended option and nothing in the fleet argues against it.",
 		})
 		reply = "Decided " + qid + ": " + out
 
@@ -155,7 +155,7 @@ func (s *mockSession) runQuestionTurn(ctx context.Context, p protocol.AgentChatP
 		if i := strings.LastIndex(asked, "The user asks:"); i >= 0 {
 			asked = strings.TrimSpace(strings.SplitN(asked[i+len("The user asks:"):], "\n", 2)[0])
 		}
-		who := "the commander, answering from a context pack"
+		who := "the executor, answering from a context pack"
 		if s.forkOf != "" {
 			who = "a read-only fork of " + s.forkOf
 			s.eng.mu.Lock()

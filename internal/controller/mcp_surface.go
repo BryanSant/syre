@@ -20,7 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// --- Inputs & Outputs for the consolidated Commander + /mcp surface ---
+// --- Inputs & Outputs for the consolidated Executor + /mcp surface ---
 
 type FleetStatusInput struct {
 	Detail  string `json:"detail,omitempty"`
@@ -42,7 +42,7 @@ type FleetSummaryResult struct {
 	Directives  []string `json:"directives,omitempty"`
 	Holds       []string `json:"holds,omitempty"`
 	// MachineGroups are the user's saved groups ("Lab: box-1, box-2"); Scope is where
-	// this Commander chat may send work, set by the user (SYR-FJA2T).
+	// this Executor chat may send work, set by the user (SYR-FJA2T).
 	MachineGroups []string `json:"machine_groups,omitempty"`
 	Scope         string   `json:"scope,omitempty"`
 }
@@ -176,7 +176,7 @@ type WorkItemInput struct {
 }
 
 // groupMachines is a group's members: machines, or machine as a comma-separated list
-// (the schema documents only machine, to keep the Commander's tool schemas small).
+// (the schema documents only machine, to keep the Executor's tool schemas small).
 func (item WorkItemInput) groupMachines() []string {
 	if len(item.Machines) > 0 {
 		return item.Machines
@@ -217,7 +217,7 @@ type MemoryInput struct {
 	Limit   int    `json:"limit,omitzero"`
 }
 
-// SurfaceBackend is the consolidated Commander + /mcp tool backend.
+// SurfaceBackend is the consolidated Executor + /mcp tool backend.
 type SurfaceBackend interface {
 	FleetStatusView(ctx context.Context, in FleetStatusInput) (any, error)
 	Backlog(ctx context.Context, in BacklogInput) (BacklogResult, error)
@@ -227,7 +227,7 @@ type SurfaceBackend interface {
 	Memory(ctx context.Context, in MemoryInput) (any, error)
 }
 
-// --- Flat, compact JSON Schemas (shared by MCP and API-key Commander) ---
+// --- Flat, compact JSON Schemas (shared by MCP and API-key Executor) ---
 
 var (
 	fleetStatusSchema = map[string]any{
@@ -1321,8 +1321,8 @@ func (s *FleetService) Reply(ctx context.Context, in ReplyInput, confirm confirm
 
 func (s *FleetService) replyToQuestion(ctx context.Context, q store.Question, msg string) (any, error) {
 	o, ok := chatOriginFrom(ctx)
-	if !ok || !o.commander || o.id == "" {
-		return nil, fmt.Errorf("question %s can only be answered by the user (or by the Commander chat when delegated via 'Let the commander decide')", q.SID)
+	if !ok || !o.executor || o.id == "" {
+		return nil, fmt.Errorf("question %s can only be answered by the user (or by the Executor chat when delegated via 'Let the executor decide')", q.SID)
 	}
 	in := answerQuestionInput{
 		Question:  q.ID,

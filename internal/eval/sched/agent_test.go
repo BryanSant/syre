@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// The agent commander's MCP traffic goes through a proxy that records each tool call,
+// The agent executor's MCP traffic goes through a proxy that records each tool call,
 // so an agent's run is scored on the same calls as the scripted one.
 func TestRecordingProxyRecordsToolCalls(t *testing.T) {
 	var gotAuth, gotPath string

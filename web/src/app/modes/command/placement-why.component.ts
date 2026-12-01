@@ -51,7 +51,7 @@ export class PlacementWhyComponent {
   readonly summary = computed(() => {
     const e = this.entry();
     if (!e) return '';
-    const who = e.decider === 'user' ? 'you' : e.decider === 'commander' ? 'the Commander' : 'the scheduler';
+    const who = e.decider === 'user' ? 'you' : e.decider === 'executor' ? 'the Executor' : 'the scheduler';
     const need = e.detail.known && e.detail.peak_mb ? `expected to peak at ${Math.round(e.detail.peak_mb / 1024)} GB` : 'no profile yet: rotated by headroom';
     const where = e.worker_id ? `Placed on ${this.name(e.worker_id)} by ${who}` : `Queued by ${who}: no machine could take it`;
     const rules = e.detail.rules?.length ? ` · ${e.detail.rules.length} placement rule${e.detail.rules.length > 1 ? 's' : ''}` : '';

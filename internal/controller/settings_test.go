@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/commander"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -74,7 +74,7 @@ func TestMCPSettingsToolsRemovedAndRESTNeverLeaksKey(t *testing.T) {
 		c.NoAuth = false
 		c.RecoveryKey = "admin-tok"
 		c.EnableMCPHTTP = true
-		c.Commander.APIKey = "sk-original-secret"
+		c.Executor.APIKey = "sk-original-secret"
 	})
 
 	scoped := connectMCPHTTP(t, ts.URL, mintMCPCredential(t, ts.URL, "admin-tok"))
@@ -168,24 +168,24 @@ func TestCreateChatSessionDuringSettingsUpdate(t *testing.T) {
 	wg.Wait()
 }
 
-func TestConfigProvidersMatchCommander(t *testing.T) {
+func TestConfigProvidersMatchExecutor(t *testing.T) {
 	t.Parallel()
-	if !slices.Equal(config.SupportedProviders, commander.SupportedProviders) {
-		t.Fatalf("config.SupportedProviders %v != commander.SupportedProviders %v", config.SupportedProviders, commander.SupportedProviders)
+	if !slices.Equal(config.SupportedProviders, executor.SupportedProviders) {
+		t.Fatalf("config.SupportedProviders %v != executor.SupportedProviders %v", config.SupportedProviders, executor.SupportedProviders)
 	}
-	for _, p := range append(slices.Clone(commander.SupportedProviders), "", "OpenAI", "antropic") {
-		if (config.ValidateProvider(p) == nil) != (commander.ValidateProvider(p) == nil) {
-			t.Errorf("provider %q: config and commander validation disagree", p)
+	for _, p := range append(slices.Clone(executor.SupportedProviders), "", "OpenAI", "antropic") {
+		if (config.ValidateProvider(p) == nil) != (executor.ValidateProvider(p) == nil) {
+			t.Errorf("provider %q: config and executor validation disagree", p)
 		}
 	}
 }
 
 func TestEffectiveModelHasNoBuiltInDefault(t *testing.T) {
 	t.Parallel()
-	if got := effectiveModel(config.CommanderConfig{Provider: "anthropic"}); got != "" {
+	if got := effectiveModel(config.ExecutorConfig{Provider: "anthropic"}); got != "" {
 		t.Fatalf("got %q", got)
 	}
-	if got := effectiveModel(config.CommanderConfig{Provider: "openai", Model: "x"}); got != "x" {
+	if got := effectiveModel(config.ExecutorConfig{Provider: "openai", Model: "x"}); got != "x" {
 		t.Fatalf("got %q", got)
 	}
 }

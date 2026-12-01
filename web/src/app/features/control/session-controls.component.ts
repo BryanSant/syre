@@ -112,7 +112,7 @@ export function sessionActions(
           data-testid="session-release-hold"
           [disabled]="control.isBusy(h.id)"
           (click)="control.releaseHold(h)"
-          syTooltip="Let automatic actions (retries, commander steering) touch it again"
+          syTooltip="Let automatic actions (retries, executor steering) touch it again"
           aria-label="Release hold"
         >
           <app-icon name="unlock" [size]="11" />
@@ -127,7 +127,7 @@ export function sessionActions(
           data-testid="session-hold-btn"
           [disabled]="busy()"
           (click)="placeHold()"
-          syTooltip="Nothing automatic touches it (retries, commander steering) until you release it; it keeps running"
+          syTooltip="Nothing automatic touches it (retries, executor steering) until you release it; it keeps running"
           aria-label="Hold"
         >
           <app-icon name="lock" [size]="11" />
@@ -152,7 +152,7 @@ export function sessionActions(
           class="sy-btn sy-btn-sm sy-btn-danger"
           data-testid="session-veto"
           [disabled]="busy()"
-          syTooltip="Stop it and tell the commander why, so it is not simply retried"
+          syTooltip="Stop it and tell the executor why, so it is not simply retried"
           aria-label="Veto"
         >
           <app-icon name="ban" [size]="11" />
@@ -178,12 +178,12 @@ export function sessionActions(
               </button>
             }
           </div>
-          <label class="sy-sr-only" [attr.for]="noteId">Note for the commander</label>
+          <label class="sy-sr-only" [attr.for]="noteId">Note for the executor</label>
           <textarea
             [id]="noteId"
             rows="2"
             data-testid="veto-note"
-            placeholder="Optional note for the commander"
+            placeholder="Optional note for the executor"
             class="sy-field w-full resize-none fs-12"
             [value]="note()"
             (input)="note.set($any($event.target).value)"

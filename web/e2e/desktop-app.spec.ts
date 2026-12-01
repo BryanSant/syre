@@ -151,7 +151,7 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
             repo_path: workdir,
             prompt: 'Desktop notify\nWAIT_INPUT',
             mode: 'interactive',
-            origin: 'commander',
+            origin: 'executor',
           }),
         });
         return (await r.json()) as { task_id: string };

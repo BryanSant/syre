@@ -11,7 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// A machine whose policy refuses tasks; a commander asks to suspend the rule.
+// A machine whose policy refuses tasks; an executor asks to suspend the rule.
 func breakGlassSetup(t *testing.T) (*chatServer, *fakeWorker) {
 	t.Helper()
 	cs := newChatServer(t)
@@ -25,7 +25,7 @@ func breakGlassSetup(t *testing.T) (*chatServer, *fakeWorker) {
 
 func requestPolicyOverride(t *testing.T, cs *chatServer, minutes int) store.Override {
 	t.Helper()
-	o, err := cs.h.createOverride(commanderCtx("c-commander"), "c-commander", requestOverrideInput{
+	o, err := cs.h.createOverride(executorCtx("c-executor"), "c-executor", requestOverrideInput{
 		Scope: store.OverrideScopePolicy, Machine: "box", Rules: []string{"allowed_work"},
 		DurationMinutes: minutes, Reason: "the release build must run on box tonight",
 	})
@@ -50,9 +50,9 @@ func TestPolicyOverrideNeedsApprovalAndExpires(t *testing.T) {
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("dispatched before the user approved the override")
 	}
-	// The commander cannot decide it, nor turn on its own approvals over MCP.
-	if _, err := cs.h.decideOverride(commanderCtx("c-commander"), o.ID, true, ""); err == nil {
-		t.Fatal("the commander approved its own override")
+	// The executor cannot decide it, nor turn on its own approvals over MCP.
+	if _, err := cs.h.decideOverride(executorCtx("c-executor"), o.ID, true, ""); err == nil {
+		t.Fatal("the executor approved its own override")
 	}
 	mcpBackend := serverControlPlane{FleetService: cs.svc, srv: cs.srv, admin: true}
 	if _, err := mcpBackend.UpdateSettingsMap(ctx, map[string]string{overrideSelfApproveSetting: "true"}); err == nil {
@@ -124,7 +124,7 @@ func TestOverrideSelfApproveSetting(t *testing.T) {
 		t.Fatalf("settings: %d %s", code, raw)
 	}
 	o := requestPolicyOverride(t, cs, 10)
-	if o.Status != store.OverrideApproved || !strings.Contains(o.DecidedBy, "commander") {
+	if o.Status != store.OverrideApproved || !strings.Contains(o.DecidedBy, "executor") {
 		t.Fatalf("self-approved: %+v", o)
 	}
 	createQueuedTask(t, cs.st, "t-self", WorkerSelector{}, false)
@@ -136,7 +136,7 @@ func TestOverrideSelfApproveSetting(t *testing.T) {
 		found = found || strings.Contains(e.Summary, "self-approval is on")
 	}
 	if !found {
-		t.Fatal("no fleet event says the commander approved it")
+		t.Fatal("no fleet event says the executor approved it")
 	}
 }
 
@@ -144,7 +144,7 @@ func TestPolicyOverrideRulesValidated(t *testing.T) {
 	t.Parallel()
 	cs, _ := breakGlassSetup(t)
 	for _, rules := range [][]string{nil, {"bedtime"}} {
-		if _, err := cs.h.createOverride(commanderCtx("c"), "c", requestOverrideInput{
+		if _, err := cs.h.createOverride(executorCtx("c"), "c", requestOverrideInput{
 			Scope: store.OverrideScopePolicy, Machine: "box", Rules: rules, DurationMinutes: 5, Reason: "x",
 		}); err == nil {
 			t.Fatalf("rules %v accepted", rules)

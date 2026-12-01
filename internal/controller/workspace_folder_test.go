@@ -62,11 +62,11 @@ func TestWorkspaceFolderSuggestionsSettingAndDispatch(t *testing.T) {
 		t.Fatalf("set folder: %d %s", code, raw)
 	}
 
-	// A Commander chat across machines starts work there, created where it lands.
+	// An Executor chat across machines starts work there, created where it lands.
 	mkChat(t, cs.st, "c-1", true)
 	dispatch := func() protocol.TaskStartPayload {
 		t.Helper()
-		if _, err := cs.svc.ManageWork(commanderCtx("c-1"), ManageWorkInput{Action: "dispatch", Items: []WorkItemInput{{Machine: "box-2", Agent: "mock", Prompt: "p"}}}); err != nil {
+		if _, err := cs.svc.ManageWork(executorCtx("c-1"), ManageWorkInput{Action: "dispatch", Items: []WorkItemInput{{Machine: "box-2", Agent: "mock", Prompt: "p"}}}); err != nil {
 			t.Fatal(err)
 		}
 		env := fw2.expect(protocol.MsgTaskStart, 3*time.Second)

@@ -64,7 +64,7 @@ async function dispatchWaiting(
     repo_path: env.workdir,
     prompt: `${title}\nWAIT_INPUT`,
     mode: 'interactive',
-    origin: 'commander',
+    origin: 'executor',
   });
   let sid = '';
   await expect
@@ -85,8 +85,8 @@ async function cancel(page: Page, id: string): Promise<void> {
   await api(page, 'POST', `/api/tasks/${id}/cancel`).catch(() => undefined);
 }
 
-/** Starts a mock agent chat in the commander tab and has it ask the canned question. */
-async function askFromCommander(page: Page): Promise<string> {
+/** Starts a mock agent chat in the executor tab and has it ask the canned question. */
+async function askFromExecutor(page: Page): Promise<string> {
   const chat = page.locator('app-chat-view');
   await chat.getByTestId('new-chat').click();
   await chat.getByTestId('account-chip').click();
@@ -137,13 +137,13 @@ test.describe('Mode UI (desktop)', () => {
     await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: RUNNING');
     await expect(page.getByTestId('pause-everything')).toBeVisible();
 
-    // The commander tab is pinned: no close button.
+    // The executor tab is pinned: no close button.
     const tabs = page.getByTestId('command-tabs');
-    await expect(tabs.getByRole('tab', { name: 'Commander' })).toHaveAttribute(
+    await expect(tabs.getByRole('tab', { name: 'Executor' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    await expect(tabs.getByRole('button', { name: /^Close Commander/ })).toHaveCount(0);
+    await expect(tabs.getByRole('button', { name: /^Close Executor/ })).toHaveCount(0);
     // The tablist owns only its tabs (axe aria-required-children, SYR-WKJM6): close buttons
     // and New session sit beside it.
     await expect(tabs.getByRole('tablist').getByRole('button')).toHaveCount(0);
@@ -229,7 +229,7 @@ test.describe('Mode UI (desktop)', () => {
       await strip.getByTestId('session-release-hold').click();
       await expect(rail(page).locator('[data-hold]').filter({ hasText: task.sid })).toHaveCount(0);
 
-      // Deep link survives a reload, then the tab closes back to the commander.
+      // Deep link survives a reload, then the tab closes back to the executor.
       await page.reload();
       await expect(page.getByTestId('session-strip')).toContainText('Tidy the release notes');
       await page.getByTestId(`close-tab-${task.sid}`).click();
@@ -247,7 +247,7 @@ test.describe('Mode UI (desktop)', () => {
   }) => {
     const env = loadEnv();
     await signIn(page, env);
-    const sid = await askFromCommander(page);
+    const sid = await askFromExecutor(page);
 
     // The rail lists it as the shared compact item; the left pane carries none.
     const item = rail(page).locator(`sy-needs-you-item [data-question="${sid}"]`);
@@ -394,7 +394,7 @@ test.describe('Mode UI (desktop)', () => {
         branch: 'syre/e2e-review',
         prompt: 'Add the changelog entry\n- mention the new modes\nTOUCH_FILE=CHANGELOG.md',
         mode: 'oneshot',
-        origin: 'commander',
+        origin: 'executor',
       });
       let sid = '';
       await expect
@@ -486,7 +486,7 @@ test.describe('Mode UI (desktop)', () => {
         branch: 'syre/e2e-direct',
         prompt: 'Direct delivery test\nTOUCH_FILE=DIRECT.md',
         mode: 'oneshot',
-        origin: 'commander',
+        origin: 'executor',
       });
       let directSid = '';
       await expect
@@ -548,7 +548,7 @@ test.describe('Mode UI (desktop)', () => {
         branch: 'syre/e2e-pr',
         prompt: 'PR merge panel test\nTOUCH_FILE=PRMERGE.md',
         mode: 'oneshot',
-        origin: 'commander',
+        origin: 'executor',
       });
       let prSid = '';
       await expect
@@ -873,7 +873,7 @@ test.describe('Mode UI (phone)', () => {
   }) => {
     const env = loadEnv();
     await signIn(page, env, '/command');
-    const sid = await askFromCommander(page);
+    const sid = await askFromExecutor(page);
     await page.goto(`${env.baseURL}/inbox`);
     const item = page.locator(`[data-testid="mobile-needs-you"] [data-question="${sid}"]`);
     expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);

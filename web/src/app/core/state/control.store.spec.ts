@@ -56,8 +56,8 @@ function ev(id: number, over: Partial<FleetEvent> = {}): FleetEvent {
 describe('control models', () => {
   it('describes causes from the viewer’s perspective', () => {
     expect(causeLine('canceled', userUI)).toBe('Canceled by you via the Syre UI');
-    expect(causeLine('suspended', { actor: 'commander', confidence: 'certain' })).toBe(
-      'Suspended by the commander',
+    expect(causeLine('suspended', { actor: 'executor', confidence: 'certain' })).toBe(
+      'Suspended by the executor',
     );
     expect(causeLine('failed', { actor: 'user', source: 'terminal', confidence: 'likely' })).toBe(
       'Failed by you via a Syre terminal (likely)',

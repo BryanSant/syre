@@ -6,7 +6,7 @@ import { formatDuration } from '../../core/state/questions-logic';
 /**
  * Settings → Questions (PRD §5.8b): question quality over the last week (asked,
  * answered with/without a side conversation, time blocked, delegations, which agents ask
- * unclear questions), and the per-category "let the commander decide" rules (off by
+ * unclear questions), and the per-category "let the executor decide" rules (off by
  * default). Rules save as they change.
  */
 @Component({
@@ -51,7 +51,7 @@ import { formatDuration } from '../../core/state/questions-logic';
       }
 
       <fieldset class="space-y-1.5 pt-1">
-        <legend class="fs-11 text-[#8e9098] mb-1">Let the commander decide automatically (off by default)</legend>
+        <legend class="fs-11 text-[#8e9098] mb-1">Let the executor decide automatically (off by default)</legend>
         @for (c of categories; track c.id) {
           <label class="flex items-start gap-2 cursor-pointer">
             <input type="checkbox" class="mt-0.5" [attr.data-testid]="'auto-delegate-' + c.id" [checked]="isAuto(c.id)" (change)="toggle(c.id, $any($event.target).checked)" />
@@ -59,7 +59,7 @@ import { formatDuration } from '../../core/state/questions-logic';
           </label>
         }
         <label class="flex items-center gap-2 pt-1">
-          <span class="text-[var(--sy-text-secondary)]">Hold the commander's decision for</span>
+          <span class="text-[var(--sy-text-secondary)]">Hold the executor's decision for</span>
           <input type="number" min="0" max="3600" class="sy-field sy-field-sm w-20" data-testid="delegation-grace" [value]="settings().delegation_grace_seconds" (change)="setGrace($any($event.target).value)" />
           <span class="text-[var(--sy-text-secondary)]">seconds so you can override it</span>
         </label>

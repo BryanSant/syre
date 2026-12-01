@@ -1,4 +1,4 @@
-package commander
+package executor
 
 import (
 	"context"
@@ -12,18 +12,18 @@ import (
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
-// fakeExecutor records tool executions.
-type fakeExecutor struct {
+// fakeRunner records tool executions.
+type fakeRunner struct {
 	mu    sync.Mutex
 	calls []string
 	args  []string
 }
 
-func (f *fakeExecutor) ToolDefinitions() []ToolDef {
+func (f *fakeRunner) ToolDefinitions() []ToolDef {
 	return []ToolDef{{Name: "fleet_status", Description: "status", Parameters: map[string]any{"type": "object"}}}
 }
 
-func (f *fakeExecutor) ExecuteTool(_ context.Context, name string, args jsontext.Value) (any, error) {
+func (f *fakeRunner) ExecuteTool(_ context.Context, name string, args jsontext.Value) (any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, name)
@@ -59,14 +59,14 @@ func (p *scriptedProvider) Complete(_ context.Context, _ string, _ string, msgs 
 	return p.replies[i], nil
 }
 
-func newTestService(t *testing.T, cfg config.CommanderConfig) (*Service, store.Store, *fakeExecutor) {
+func newTestService(t *testing.T, cfg config.ExecutorConfig) (*Service, store.Store, *fakeRunner) {
 	t.Helper()
 	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "orch.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	ex := &fakeExecutor{}
+	ex := &fakeRunner{}
 	if cfg.Provider == "" {
 		cfg.Provider = "openai"
 	}

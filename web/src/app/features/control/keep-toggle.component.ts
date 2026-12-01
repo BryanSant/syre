@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
-import { CommanderStore } from '../../core/state/commander.store';
+import { ExecutorStore } from '../../core/state/executor.store';
 import { IconComponent } from '../../shared/icon.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 
@@ -40,7 +40,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
 export class KeepToggleComponent {
   private readonly api = inject(ApiClientService);
   private readonly fleet = inject(FleetStore);
-  private readonly orch = inject(CommanderStore);
+  private readonly orch = inject(ExecutorStore);
 
   readonly kind = input.required<'task' | 'chat'>();
   readonly id = input.required<string>();

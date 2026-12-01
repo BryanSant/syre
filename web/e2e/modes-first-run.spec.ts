@@ -78,7 +78,7 @@ test.describe('Mode UI first run', () => {
     await stopHub(hub);
   });
 
-  test('desktop: Command welcomes, adds this machine, then the commander chat takes over', async ({ page, isMobile }) => {
+  test('desktop: Command welcomes, adds this machine, then the executor chat takes over', async ({ page, isMobile }) => {
     test.skip(isMobile, 'desktop first run');
     await login(page, hub);
     await expect(page).toHaveURL(/\/command$/);
@@ -116,7 +116,7 @@ test.describe('Mode UI first run', () => {
     await expect(page.getByTestId('first-run')).toHaveCount(0);
 
     // The hub runs the daemon itself ("local" launch); setup is complete, so a reload goes
-    // straight to the commander chat with no welcome and no Add Machine dialog.
+    // straight to the executor chat with no welcome and no Add Machine dialog.
     const fleet = await api<{ workers: Array<{ status: string; launch?: string }> }>(page, '/api/fleet');
     expect(fleet.workers).toHaveLength(1);
     expect(fleet.workers[0]).toMatchObject({ status: 'online', launch: 'local' });

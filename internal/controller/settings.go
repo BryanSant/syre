@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/commander"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -55,18 +55,18 @@ type SettingsUpdate struct {
 	PulseDebounceSeconds *int `json:"pulse_debounce_seconds"`
 	// AutopilotGlobal enables Autopilot Play across all projects unless explicitly paused.
 	AutopilotGlobal *bool `json:"autopilot_global"`
-	// CommanderPolicyWrites is tighten (default), confirm, or none.
-	CommanderPolicyWrites *string `json:"commander_policy_writes"`
-	// OverrideSelfApprove lets the commander approve its own override requests. It is
+	// ExecutorPolicyWrites is tighten (default), confirm, or none.
+	ExecutorPolicyWrites *string `json:"executor_policy_writes"`
+	// OverrideSelfApprove lets the executor approve its own override requests. It is
 	// set over REST only: settingsUpdateFromMap (the MCP path) does not know it, so an
 	// agent cannot turn on its own approvals.
 	OverrideSelfApprove *bool `json:"override_self_approve"`
 	// RetryLimit is how many times a ticket run that failed for a retryable reason
 	// (oom, disk_full, timeout, usage or rate limit) runs again (0-10; SYR-DNFEV).
 	RetryLimit *int `json:"retry_limit"`
-	// CommanderWorkerID is the machine new Commander chats run on ("" = the hub's own
+	// ExecutorWorkerID is the machine new Executor chats run on ("" = the hub's own
 	// machine; SYR-CNMDK).
-	CommanderWorkerID *string `json:"commander_worker_id"`
+	ExecutorWorkerID *string `json:"executor_worker_id"`
 	// WorkspaceFolder is the home-relative folder used on every machine ("src"; "" =
 	// the top suggestion; SYR-W3SVZ).
 	WorkspaceFolder *string `json:"workspace_folder"`
@@ -76,13 +76,13 @@ type SettingsUpdate struct {
 }
 
 // applySettings validates, persists and activates a settings change in one place:
-// it updates s.cfg under cfgMu, writes SQLite, and hot-reloads the commander.
+// it updates s.cfg under cfgMu, writes SQLite, and hot-reloads the executor.
 // admin reports whether the caller holds the admin scope.
 func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool) error {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 
-	next := s.cfg.Commander
+	next := s.cfg.Executor
 	updates := make(map[string]string)
 
 	if u.LLMProvider != nil {
@@ -122,7 +122,7 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 	if keyOrURLChange && !admin {
 		return errAdminScopeRequired
 	}
-	if err := validateCommanderConfig(next); err != nil {
+	if err := validateExecutorConfig(next); err != nil {
 		return errInvalidSettings{err}
 	}
 
@@ -149,14 +149,14 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 		}
 		updates[workspaceFolderSetting] = f
 	}
-	if u.CommanderWorkerID != nil {
-		id := s.hub.resolveMachine(ctx, strings.TrimSpace(*u.CommanderWorkerID))
+	if u.ExecutorWorkerID != nil {
+		id := s.hub.resolveMachine(ctx, strings.TrimSpace(*u.ExecutorWorkerID))
 		if id != "" {
 			if _, err := s.store.GetWorker(ctx, id); err != nil {
-				return errInvalidSettings{errors.New("unknown machine " + *u.CommanderWorkerID)}
+				return errInvalidSettings{errors.New("unknown machine " + *u.ExecutorWorkerID)}
 			}
 		}
-		updates[commanderWorkerSetting] = id
+		updates[executorWorkerSetting] = id
 	}
 	if u.DefaultModel != nil {
 		updates["default_model"] = strings.TrimSpace(*u.DefaultModel)
@@ -223,12 +223,12 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 	if u.AutopilotGlobal != nil {
 		updates[autopilotGlobalSetting] = strconv.FormatBool(*u.AutopilotGlobal)
 	}
-	if u.CommanderPolicyWrites != nil {
-		v, err := normalizePolicyWrites(*u.CommanderPolicyWrites)
+	if u.ExecutorPolicyWrites != nil {
+		v, err := normalizePolicyWrites(*u.ExecutorPolicyWrites)
 		if err != nil {
 			return errInvalidSettings{err}
 		}
-		updates[commanderPolicyWritesSetting] = v
+		updates[executorPolicyWritesSetting] = v
 	}
 	if u.OverrideSelfApprove != nil {
 		updates[overrideSelfApproveSetting] = strconv.FormatBool(*u.OverrideSelfApprove)
@@ -239,8 +239,8 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 			return err
 		}
 	}
-	if next != s.cfg.Commander {
-		s.cfg.Commander = next
+	if next != s.cfg.Executor {
+		s.cfg.Executor = next
 		if err := s.orch.UpdateConfig(next); err != nil {
 			return errInvalidSettings{err}
 		}
@@ -287,13 +287,13 @@ func recordSettingsAudit(ctx context.Context, h *Hub, updates map[string]string)
 	})
 }
 
-// validateCommanderConfig applies config validation plus the commander's own
-// provider check (config cannot import commander, so both run here).
-func validateCommanderConfig(c config.CommanderConfig) error {
+// validateExecutorConfig applies config validation plus the executor's own
+// provider check (config cannot import executor, so both run here).
+func validateExecutorConfig(c config.ExecutorConfig) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	return commander.ValidateProvider(c.Provider)
+	return executor.ValidateProvider(c.Provider)
 }
 
 // settingsUpdateFromMap converts the string map used by the MCP update_settings tool.
@@ -370,12 +370,12 @@ func settingsUpdateFromMap(m map[string]string) (SettingsUpdate, error) {
 				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
 			}
 			u.AutopilotGlobal = &b
-		case commanderPolicyWritesSetting:
+		case executorPolicyWritesSetting:
 			mode, err := normalizePolicyWrites(v)
 			if err != nil {
 				return u, errInvalidSettings{err}
 			}
-			u.CommanderPolicyWrites = str(mode)
+			u.ExecutorPolicyWrites = str(mode)
 		case "notify_sound", "notify_desktop":
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -418,9 +418,9 @@ func settingsToMap(r settingsResponse) map[string]any {
 		"verify_timeout_seconds":   r.VerifyTimeoutSeconds,
 		"pulse_debounce_seconds":   r.PulseDebounceSeconds,
 		"autopilot_global":         r.AutopilotGlobal,
-		"commander_policy_writes":  r.CommanderPolicyWrites,
+		"executor_policy_writes":   r.ExecutorPolicyWrites,
 		"override_self_approve":    r.OverrideSelfApprove,
-		"commander_backend":        r.CommanderBackend,
+		"executor_backend":         r.ExecutorBackend,
 		"api_key_required":         r.APIKeyRequired,
 	}
 }
@@ -476,6 +476,6 @@ func writeSettingsError(w http.ResponseWriter, err error) {
 // effectiveModel is the API-key backend's configured model. There is no built-in
 // default: agent chats take models from capabilities, and the optional API-key
 // backend needs an explicit llm_model.
-func effectiveModel(c config.CommanderConfig) string {
+func effectiveModel(c config.ExecutorConfig) string {
 	return strings.TrimSpace(c.Model)
 }

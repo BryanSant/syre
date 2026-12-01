@@ -7,17 +7,17 @@ import { SyreSocketService } from '../services/syre-socket.service';
 import {
   CHAT_CONNECTION_LOST_ERROR,
   CHAT_NOT_CONNECTED_ERROR,
-  CommanderStore,
-} from './commander.store';
+  ExecutorStore,
+} from './executor.store';
 
 function msg(id: number, session: string, content: string): ChatMessage {
   return { id, session_id: session, role: 'assistant', content, created_at: '' };
 }
 
-describe('CommanderStore sending state machine', () => {
+describe('ExecutorStore sending state machine', () => {
   let restoreWs: () => void;
   let listChatMessages: ReturnType<typeof vi.fn>;
-  let store: CommanderStore;
+  let store: ExecutorStore;
   let socket: SyreSocketService;
 
   beforeEach(() => {
@@ -39,7 +39,7 @@ describe('CommanderStore sending state machine', () => {
         },
       ],
     });
-    store = TestBed.inject(CommanderStore);
+    store = TestBed.inject(ExecutorStore);
     socket = TestBed.inject(SyreSocketService);
   });
 

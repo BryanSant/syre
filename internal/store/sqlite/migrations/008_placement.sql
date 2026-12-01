@@ -2,7 +2,7 @@
 -- avoids a machine or a machine class (a prefix of os/arch/RAM tier[/isolation]) for
 -- a scope: all work, a project, a repo, a branch or a work key. Rules beat scores but
 -- never policy: they act only among the machines the policy admits. Each has a
--- provenance (user, commander, learned), its evidence and an optional expiry.
+-- provenance (user, executor, learned), its evidence and an optional expiry.
 --
 -- The log records every placement: the candidates with their scores, the machines
 -- rejected and why, the choice and who made it.
@@ -14,7 +14,7 @@ CREATE TABLE placement_rules (
     effect       TEXT NOT NULL,          -- prefer | require | avoid
     target_kind  TEXT NOT NULL,          -- machine | class
     target       TEXT NOT NULL,
-    provenance   TEXT NOT NULL,          -- user | commander | learned
+    provenance   TEXT NOT NULL,          -- user | executor | learned
     evidence     TEXT NOT NULL DEFAULT '',
     created_by   TEXT NOT NULL DEFAULT '',
     created_at   TEXT NOT NULL,
@@ -28,7 +28,7 @@ CREATE TABLE placement_log (
     at          TEXT NOT NULL,
     subject     TEXT NOT NULL,           -- task:<id> | ticket:<id>
     work_key    TEXT NOT NULL DEFAULT '',
-    decider     TEXT NOT NULL,           -- scheduler | commander | user
+    decider     TEXT NOT NULL,           -- scheduler | executor | user
     worker_id   TEXT NOT NULL DEFAULT '',
     detail_json TEXT NOT NULL
 );

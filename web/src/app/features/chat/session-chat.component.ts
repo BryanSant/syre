@@ -4,7 +4,7 @@ import { alternativeAccounts } from '../../core/models/agent-usage';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
-import { CommanderStore } from '../../core/state/commander.store';
+import { ExecutorStore } from '../../core/state/executor.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ElicitationAnswer } from './transcript/elicitation-card.component';
 import { ActivityStore } from '../../core/state/activity.store';
@@ -90,7 +90,7 @@ export class SessionChatComponent {
   readonly compact = input(false);
 
   readonly agentChat = inject(AgentChatStore);
-  private readonly orch = inject(CommanderStore);
+  private readonly orch = inject(ExecutorStore);
   private readonly accounts = inject(AgentAccountsStore);
   private readonly socket = inject(SyreSocketService);
   private readonly activityStore = inject(ActivityStore);

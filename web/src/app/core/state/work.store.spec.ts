@@ -6,7 +6,7 @@ import { ApiClientService } from '../services/api-client.service';
 import { activityFromTaskStatus, bucketOf, groupWork, heatLevelOf, normalizeRemoteUrl, nowTitle, projectForPath, taskNow, taskTitle } from './activity-logic';
 import { ActivityStore } from './activity.store';
 import { FleetStore } from './fleet.store';
-import { CommanderStore } from './commander.store';
+import { ExecutorStore } from './executor.store';
 import { WorkStore } from './work.store';
 
 const proj = (id: string, name: string, extra: Partial<Project> = {}): Project =>
@@ -65,14 +65,14 @@ describe('activity logic', () => {
     expect(taskTitle(bare).text).toBe('T-A');
     expect(taskTitle(task('a', 'running', { ticket_id: 'SYR-2Q0CH', ticket_title: 'Questions' })).text).toBe('SYR-2Q0CH Questions');
     expect(taskTitle(task('a', 'running', { title: 'Mobile card' })).source).toBe('title');
-    // Commander narration > live tool label > title.
+    // Executor narration > live tool label > title.
     const t = task('a', 'running', { title: 'Mobile card' });
     expect(taskNow(t, act({ task_id: 'a' }, 'thinking'))).toEqual({ text: 'Mobile card', source: 'title' });
     expect(taskNow(t, act({ task_id: 'a' }, 'working', { tool: 'Bash', label: 'Run: go test ./...' }))).toEqual({
       text: 'Run: go test ./...',
       source: 'activity',
     });
-    expect(taskNow({ ...t, narration: 'Porting the card' }, act({ task_id: 'a' }, 'working', { label: 'x' })).source).toBe('commander');
+    expect(taskNow({ ...t, narration: 'Porting the card' }, act({ task_id: 'a' }, 'working', { label: 'x' })).source).toBe('executor');
   });
 
   it("shows the hub's summary of the running tool and keeps the raw label as the hover title", () => {
@@ -160,7 +160,7 @@ describe('activity logic', () => {
     expect(groups.map((g) => g.name)).toEqual(['Syre', 'Website', 'Other work']);
     const [syre, website, other] = groups;
     expect(syre.headline).toBe('Ship mobile questions');
-    expect(syre.headlineSource).toBe('commander');
+    expect(syre.headlineSource).toBe('executor');
     expect(syre.counts).toMatchObject({ running: 1, needs_you: 1, queued: 0, done: 0 });
     // Needs-you first.
     expect(syre.items[0].id).toBe('t2');
@@ -184,7 +184,7 @@ describe('activity logic', () => {
 describe('WorkStore + ActivityStore', () => {
   let fleet: FleetStore;
   let activity: ActivityStore;
-  let orch: CommanderStore;
+  let orch: ExecutorStore;
   let work: WorkStore;
 
   beforeEach(() => {
@@ -193,7 +193,7 @@ describe('WorkStore + ActivityStore', () => {
     });
     fleet = TestBed.inject(FleetStore);
     activity = TestBed.inject(ActivityStore);
-    orch = TestBed.inject(CommanderStore);
+    orch = TestBed.inject(ExecutorStore);
     work = TestBed.inject(WorkStore);
     fleet.projects.set([defProj, proj('p1', 'Syre')]);
     fleet.repos.set([repo('p1', '/src/syre')]);

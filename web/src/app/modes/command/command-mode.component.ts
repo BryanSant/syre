@@ -5,7 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
 import { WorkItem } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
-import { CommanderStore } from '../../core/state/commander.store';
+import { ExecutorStore } from '../../core/state/executor.store';
 import { ChatViewComponent } from '../../features/chat/chat-view.component';
 import { ReloginService } from '../../features/chat/relogin.service';
 import { XtermPaneComponent } from '../../features/terminal/xterm-pane.component';
@@ -29,7 +29,7 @@ import { SessionTabComponent } from './session-tab.component';
 import { disambiguateTabLabels, sessionTabLabel, sessionTabTooltip } from './command-tab-labels';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
-export const COMMANDER = 'commander';
+export const EXECUTOR = 'executor';
 const LOGIN_TAB_PREFIX = 'login:';
 
 export function loginTabId(ptyId: string): string {
@@ -45,10 +45,10 @@ function loginPtyIdFromTab(id: string): string {
 }
 
 /**
- * 1 Command, the desktop default: chatting with the commander is the main job. Live
- * work on the left, the conversation tabs in the centre (the commander pinned, any
+ * 1 Command, the desktop default: chatting with the executor is the main job. Live
+ * work on the left, the conversation tabs in the centre (the executor pinned, any
  * agent session as another tab), the one Needs-you area on the right, the fleet/quota
- * strip at the bottom. On a fresh hub the commander tab is the welcome.
+ * strip at the bottom. On a fresh hub the executor tab is the welcome.
  */
 @Component({
   selector: 'sy-command-mode',
@@ -84,7 +84,7 @@ function loginPtyIdFromTab(id: string): string {
         <div class="grid grid-flow-col auto-cols-max items-end justify-start gap-0.5 px-3 pt-2 shrink-0 border-b border-[var(--sy-hairline)] overflow-x-auto" data-testid="command-tabs">
           <div class="grid grid-cols-subgrid items-end row-start-1" [style.grid-column]="'1 / span ' + tabs().length" role="tablist" aria-label="Conversations" (keydown)="onTabKey($event)">
             @for (t of tabs(); track t.id) {
-              <div class="flex items-center" [attr.data-tab]="t.id === commander ? 'commander' : t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid">
+              <div class="flex items-center" [attr.data-tab]="t.id === executor ? 'executor' : t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid">
                 <button
                   type="button"
                   role="tab"
@@ -93,12 +93,12 @@ function loginPtyIdFromTab(id: string): string {
                   [attr.aria-selected]="activeId() === t.id"
                   [attr.aria-controls]="'sy-cpanel-' + t.id"
                   [tabindex]="activeId() === t.id ? 0 : -1"
-                  [class.sy-command-tab-closable]="t.id !== commander"
+                  [class.sy-command-tab-closable]="t.id !== executor"
                   [syTooltip]="t.tooltip"
                   syTooltipPlacement="bottom"
                   (click)="select(t.id)"
                 >
-                  @if (t.id === commander) {
+                  @if (t.id === executor) {
                     <img src="crown.svg" alt="" draggable="false" aria-hidden="true" class="sy-command-tab-crown shrink-0" />
                   } @else {
                     <app-icon [name]="t.icon" [size]="13" />
@@ -117,7 +117,7 @@ function loginPtyIdFromTab(id: string): string {
             }
           </div>
           @for (t of tabs(); track t.id; let i = $index) {
-            @if (t.id !== commander) {
+            @if (t.id !== executor) {
               <button
                 type="button"
                 class="sy-icon-btn sy-tab-close row-start-1 self-center justify-self-end mr-1"
@@ -154,8 +154,8 @@ function loginPtyIdFromTab(id: string): string {
         </div>
 
         <div class="flex-1 min-h-0 relative">
-          <!-- The commander stays mounted (its draft, scroll and stream survive tab switches). -->
-          <div role="tabpanel" [id]="'sy-cpanel-' + commander" [attr.aria-labelledby]="'sy-ctab-' + commander" class="absolute inset-0" [class.hidden]="activeId() !== commander">
+          <!-- The executor stays mounted (its draft, scroll and stream survive tab switches). -->
+          <div role="tabpanel" [id]="'sy-cpanel-' + executor" [attr.aria-labelledby]="'sy-ctab-' + executor" class="absolute inset-0" [class.hidden]="activeId() !== executor">
             @if (showWelcome()) {
               <sy-first-run (start)="startChatting($event)" />
             } @else {
@@ -181,7 +181,7 @@ function loginPtyIdFromTab(id: string): string {
           } @else if (loginParam()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-login-closed">
               <span>That sign-in terminal has closed.</span>
-              <button type="button" class="sy-btn sy-btn-soft" (click)="select(commander)">Back to the commander</button>
+              <button type="button" class="sy-btn sy-btn-soft" (click)="select(executor)">Back to the executor</button>
             </div>
           } @else if (activeFile(); as f) {
             <div role="tabpanel" [id]="'sy-cpanel-' + f.key" [attr.aria-labelledby]="'sy-ctab-' + f.key" class="absolute inset-0 flex">
@@ -190,7 +190,7 @@ function loginPtyIdFromTab(id: string): string {
           } @else if (fileParam()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-file-closed">
               <span>That file tab has been closed.</span>
-              <button type="button" class="sy-btn sy-btn-soft" (click)="select(commander)">Back to the commander</button>
+              <button type="button" class="sy-btn sy-btn-soft" (click)="select(executor)">Back to the executor</button>
             </div>
           } @else if (activeItem(); as it) {
             <div role="tabpanel" [id]="'sy-cpanel-' + it.id" [attr.aria-labelledby]="'sy-ctab-' + it.id" class="absolute inset-0">
@@ -203,7 +203,7 @@ function loginPtyIdFromTab(id: string): string {
           } @else if (missingSid()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-not-found">
               <span>No session {{ missingSid() | displayId }} here (it may have been removed).</span>
-              <button type="button" class="sy-btn sy-btn-soft" (click)="select(commander)">Back to the commander</button>
+              <button type="button" class="sy-btn sy-btn-soft" (click)="select(executor)">Back to the executor</button>
             </div>
           }
         </div>
@@ -275,12 +275,12 @@ function loginPtyIdFromTab(id: string): string {
   `,
 })
 export class CommandModeComponent {
-  readonly commander = COMMANDER;
+  readonly executor = EXECUTOR;
   readonly loginTabId = loginTabId;
   readonly ui = inject(ModeUiStore);
   private readonly work = inject(WorkStore);
   private readonly api = inject(ApiClientService);
-  private readonly orch = inject(CommanderStore);
+  private readonly orch = inject(ExecutorStore);
   private readonly tabStore = inject(CommandTabsStore);
   private readonly rootsStore = inject(PathRootsStore);
   private readonly relogin = inject(ReloginService);
@@ -312,8 +312,8 @@ export class CommandModeComponent {
     const sid = this.sid();
     return sid ? (this.work.bySid(sid) ?? null) : null;
   });
-  /** A commander chat sid (not in WorkStore, which only lists agent sessions). */
-  readonly commanderChat = computed(() => {
+  /** An executor chat sid (not in WorkStore, which only lists agent sessions). */
+  readonly executorChat = computed(() => {
     const sid = this.sid();
     if (!sid || this.activeItem()) return null;
     return this.orch.sessions().find((s) => s.sid === sid || s.id === sid) ?? null;
@@ -324,11 +324,11 @@ export class CommandModeComponent {
     if (this.activeFile()) return this.activeFile()!.key;
     if (this.fileParam()) return '';
     if (this.activeItem()) return this.activeItem()!.id;
-    if (this.commanderChat()) return COMMANDER;
-    return this.sid() ? '' : COMMANDER;
+    if (this.executorChat()) return EXECUTOR;
+    return this.sid() ? '' : EXECUTOR;
   });
-  readonly loadingSid = computed(() => (this.sid() && !this.activeItem() && !this.commanderChat() && !this.ui.workLoaded() ? this.sid() : ''));
-  readonly missingSid = computed(() => (this.sid() && !this.activeItem() && !this.commanderChat() && this.ui.workLoaded() ? this.sid() : ''));
+  readonly loadingSid = computed(() => (this.sid() && !this.activeItem() && !this.executorChat() && !this.ui.workLoaded() ? this.sid() : ''));
+  readonly missingSid = computed(() => (this.sid() && !this.activeItem() && !this.executorChat() && this.ui.workLoaded() ? this.sid() : ''));
 
   readonly tabs = computed(() => {
     const byId = this.work.byId();
@@ -341,7 +341,7 @@ export class CommandModeComponent {
       attention: boolean;
       file?: FileViewRequest;
       loginPtyId?: string;
-    }> = [{ id: COMMANDER, sid: '', label: 'Commander', icon: 'commander', attention: false }];
+    }> = [{ id: EXECUTOR, sid: '', label: 'Executor', icon: 'executor', attention: false }];
     for (const t of this.tabStore.tabs()) {
       if (t.kind === 'file') {
         // Basename only. Roots resolve a relative path so the tooltip is absolute (SYR-0FSFF).
@@ -383,13 +383,13 @@ export class CommandModeComponent {
   });
 
   constructor() {
-    // Opening /command/<sid> opens that session as a tab (or selects it in the commander).
+    // Opening /command/<sid> opens that session as a tab (or selects it in the executor).
     effect(() => {
       const it = this.activeItem();
       if (it) untracked(() => this.tabStore.add(it.id));
     });
     effect(() => {
-      const c = this.commanderChat();
+      const c = this.executorChat();
       if (c && this.orch.activeSessionId() !== c.id) {
         untracked(() => void this.orch.selectSession(c.id));
       }
@@ -402,7 +402,7 @@ export class CommandModeComponent {
       if (!this.ui.workLoaded()) return;
       const byId = this.work.byId();
       if (Object.keys(byId).length === 0) return;
-      // A file tab's session may be a commander chat, which the work list doesn't hold.
+      // A file tab's session may be an executor chat, which the work list doesn't hold.
       const chats = this.orch.sessions();
       untracked(() => this.tabStore.prune((id) => !!byId[id] || chats.some((c) => c.id === id)));
     });
@@ -415,7 +415,7 @@ export class CommandModeComponent {
       }
       if (action.kind === 'close-tab') {
         const id = this.activeId();
-        if (!id || id === COMMANDER) return false;
+        if (!id || id === EXECUTOR) return false;
         this.close(id);
         return true;
       }
@@ -424,7 +424,7 @@ export class CommandModeComponent {
   }
 
   select(id: string): void {
-    if (id === COMMANDER) {
+    if (id === EXECUTOR) {
       void this.router.navigate(['/command']);
       return;
     }
@@ -457,7 +457,7 @@ export class CommandModeComponent {
       const ptyId = loginPtyIdFromTab(id);
       const wasActive = this.activeId() === id;
       this.relogin.cancelHandover(ptyId);
-      if (wasActive) this.select(COMMANDER);
+      if (wasActive) this.select(EXECUTOR);
       return;
     }
     if (this.tabStore.file(id)) {
@@ -493,10 +493,10 @@ export class CommandModeComponent {
   private closeTab(id: string): void {
     const wasActive = this.activeId() === id;
     const next = this.tabStore.closeTab(id);
-    if (wasActive) this.select(next ? (next.kind === 'session' ? next.id : next.key) : COMMANDER);
+    if (wasActive) this.select(next ? (next.kind === 'session' ? next.id : next.key) : EXECUTOR);
   }
 
-  /** Arrow keys move along the tabs, Home/End jump, Delete closes (not the commander). */
+  /** Arrow keys move along the tabs, Home/End jump, Delete closes (not the executor). */
   onTabKey(ev: KeyboardEvent): void {
     if ((ev.target as HTMLElement).getAttribute('role') !== 'tab') return;
     const list = this.tabs();
@@ -506,7 +506,7 @@ export class CommandModeComponent {
     else if (ev.key === 'ArrowLeft') next = (i - 1 + list.length) % list.length;
     else if (ev.key === 'Home') next = 0;
     else if (ev.key === 'End') next = list.length - 1;
-    else if ((ev.key === 'Delete' || ev.key === 'Backspace') && list[i] && list[i].id !== COMMANDER) {
+    else if ((ev.key === 'Delete' || ev.key === 'Backspace') && list[i] && list[i].id !== EXECUTOR) {
       ev.preventDefault();
       this.close(list[i].id);
       return;
@@ -517,7 +517,7 @@ export class CommandModeComponent {
     afterNextRender(() => document.getElementById(`sy-ctab-${list[next].id}`)?.focus(), { injector: this.injector });
   }
 
-  /** From the welcome: switch to the commander chat with the first message ready. */
+  /** From the welcome: switch to the executor chat with the first message ready. */
   startChatting(text: string): void {
     this.welcomeDismissed.set(true);
     afterNextRender(

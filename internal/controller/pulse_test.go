@@ -36,8 +36,8 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 		})
 	}
 
-	// Create autopilot project + repo + idle commander chat.
-	// expand_scope on: followups reach the Commander in the pulse instead of being filed.
+	// Create autopilot project + repo + idle executor chat.
+	// expand_scope on: followups reach the Executor in the pulse instead of being filed.
 	expand := true
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "billing", Autopilot: true, Autonomy: store.AutonomyPolicy{ExpandScope: &expand}}); err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
 	repo := repos[0]
 
-	_, raw := cs.api(t, http.MethodPost, "/api/chats/commander", nil)
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
 	var cmdr store.ChatSession
 	_ = json.Unmarshal(raw, &cmdr)
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdr.ID, Content: "watch billing"})
@@ -87,7 +87,7 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 	_, _ = cs.st.CreateTicketComment(ctx, store.TicketComment{TicketID: tk1.ID, Author: "worker", Body: "still working", CreatedAt: time.Now().UTC()})
 
 	if extra := w.drain(protocol.MsgAgentChatPrompt, 300*time.Millisecond); len(extra) != 0 {
-		t.Fatalf("routine progress unexpectedly triggered %d commander prompt(s)", len(extra))
+		t.Fatalf("routine progress unexpectedly triggered %d executor prompt(s)", len(extra))
 	}
 
 	// Fire 3 actionable transitions within the 120ms debounce window -> must produce ONE pulse.
@@ -162,7 +162,7 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 		}
 	}
 
-	// Commander A (busy!) owns work in projA; Commander B (idle!) owns work in projB.
+	// Executor A (busy!) owns work in projA; Executor B (idle!) owns work in projB.
 	cmdrA := cs.createChat(t, map[string]any{"title": "cmdrA", "fleet_tools": true})
 	cmdrB := cs.createChat(t, map[string]any{"title": "cmdrB", "fleet_tools": true})
 
@@ -203,7 +203,7 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 		return p.ChatID == cmdrA.ID
 	}))
 	if !strings.HasPrefix(pNext.Text, "[SYRE PULSE |") || !strings.Contains(pNext.Text, tkA.SID+" → review") || !strings.HasSuffix(pNext.Text, "what next?") {
-		t.Fatalf("expected pulse prepended to busy commander's next prompt, got:\n%s", pNext.Text)
+		t.Fatalf("expected pulse prepended to busy executor's next prompt, got:\n%s", pNext.Text)
 	}
 
 	// Project-level trigger (directive expiring without specific chatID) -> idle cmdrB receives it!
@@ -234,7 +234,7 @@ func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
 	var mu sync.Mutex
 	var updatedURIs []string
 
-	client := mcp.NewClient(&mcp.Implementation{Name: "ext-commander", Version: "1.0"}, &mcp.ClientOptions{
+	client := mcp.NewClient(&mcp.Implementation{Name: "ext-executor", Version: "1.0"}, &mcp.ClientOptions{
 		ResourceUpdatedHandler: func(_ context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
 			mu.Lock()
 			updatedURIs = append(updatedURIs, req.Params.URI)
@@ -323,7 +323,7 @@ func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	_, stop := startTicketTestDaemon(t, cs, workdirRoot)
 	defer stop()
 
-	// Connect an external MCP commander subscribed to syre://pulse to observe every pulse emitted.
+	// Connect an external MCP executor subscribed to syre://pulse to observe every pulse emitted.
 	mcpSrv := NewMCPServer(cs.svc, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
@@ -334,7 +334,7 @@ func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	var mu sync.Mutex
 	var pulses []string
 	var sess *mcp.ClientSession
-	client := mcp.NewClient(&mcp.Implementation{Name: "e2e-commander", Version: "1.0"}, &mcp.ClientOptions{
+	client := mcp.NewClient(&mcp.Implementation{Name: "e2e-executor", Version: "1.0"}, &mcp.ClientOptions{
 		ResourceUpdatedHandler: func(hctx context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
 			if req.Params.URI != PulseResourceURI {
 				return

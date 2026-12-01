@@ -41,7 +41,7 @@ function adHoc(partial: Partial<WorkItem> & Pick<WorkItem, 'id' | 'title'>): Wor
     live: true,
     stale: false,
     observed: false,
-    origin: 'commander',
+    origin: 'executor',
     goal: '',
     now: 'Working',
     questions: 0,

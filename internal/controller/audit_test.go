@@ -289,13 +289,13 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 		t.Fatalf("inspect audit steer events = %d, want 3 (all=%+v)", steerCount, viaMCP.Events)
 	}
 
-	// The Commander's tool calls are attributed to "commander".
+	// The Executor's tool calls are attributed to "executor".
 	e.seedTask(t, "t5", "w1")
 	args, _ := json.Marshal(map[string]any{"scope": "session", "target": "t5", "action": "stop"})
 	if _, err := e.srv.Service().ExecuteTool(context.Background(), "control", args); err != nil {
 		t.Fatal(err)
 	}
-	expectAudit(t, e.latest(t, AuditCancel), AuditCancel, "commander", "commander", "w1", "t5")
+	expectAudit(t, e.latest(t, AuditCancel), AuditCancel, "executor", "executor", "w1", "t5")
 
 	// Per-task control events are still written to the task timeline.
 	evs, _ := e.th.st.ListEvents(context.Background(), "t1", 0, 100)
@@ -535,7 +535,7 @@ func TestAuditActorDefaults(t *testing.T) {
 		t.Fatalf("default actor = %+v", a)
 	}
 	ctx := withAuditActor(context.Background(), "alice", "rest")
-	if a := auditActorFrom(withDefaultAuditActor(ctx, "commander", "commander")); a.User != "alice" {
+	if a := auditActorFrom(withDefaultAuditActor(ctx, "executor", "executor")); a.User != "alice" {
 		t.Fatalf("withDefaultAuditActor overrode an existing actor: %+v", a)
 	}
 	r := httptest.NewRequest(http.MethodGet, "/", nil)

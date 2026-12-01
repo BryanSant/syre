@@ -13,7 +13,7 @@ func TestPrepareRejectsInvalidConfigBeforeGeneratingTokens(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.DefaultControllerConfig()
 	cfg.DBPath = filepath.Join(dir, "syre.db")
-	cfg.Commander.Provider = "antropic"
+	cfg.Executor.Provider = "antropic"
 	err := prepareServeConfig(&cfg, discardLogger())
 	if err == nil || !strings.Contains(err.Error(), "antropic") {
 		t.Fatalf("expected provider validation error, got %v", err)

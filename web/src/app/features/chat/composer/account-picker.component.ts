@@ -69,7 +69,7 @@ function capitalize(s: string): string {
             }
           }
         } @else {
-          <app-icon name="commander" [size]="13" />
+          <app-icon name="executor" [size]="13" />
           <span>No agent</span>
         }
         <span class="sy-sr-only">{{ srState() }}</span>

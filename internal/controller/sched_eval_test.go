@@ -13,27 +13,27 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/commander"
 	"github.com/BryanSant/syre/internal/eval/sched"
+	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
 // TestSchedulingEval is the scheduling evaluation suite (SYR-5CG2N): each scenario
-// builds a synthetic fleet, hands a commander a situation, and scores what happened
+// builds a synthetic fleet, hands an executor a situation, and scores what happened
 // (placement, migrations, tool calls to resolution, the rule learned, no forbidden
 // actions). The scored report goes to $SYRE_SCHED_EVAL_REPORT (sched-eval.json and
 // sched-eval.md; CI uploads it), compared with $SYRE_SCHED_EVAL_BASELINE when set.
 //
-// The commander is the scripted one (internal/eval/sched) unless
-// SYRE_SCHED_EVAL_COMMANDER names an agent CLI ("claude") to play the same scenarios
+// The executor is the scripted one (internal/eval/sched) unless
+// SYRE_SCHED_EVAL_EXECUTOR names an agent CLI ("claude") to play the same scenarios
 // for manual evaluation, e.g.
 //
-//	SYRE_SCHED_EVAL_COMMANDER=claude SYRE_SCHED_EVAL_REPORT=/var/tmp/sched-eval \
+//	SYRE_SCHED_EVAL_EXECUTOR=claude SYRE_SCHED_EVAL_REPORT=/var/tmp/sched-eval \
 //	  go test ./internal/controller -run TestSchedulingEval -count=1 -timeout 60m -v
 func TestSchedulingEval(t *testing.T) {
 	t.Parallel()
-	mode := os.Getenv(sched.EnvCommander)
+	mode := os.Getenv(sched.EnvExecutor)
 	if mode == "" {
 		mode = "scripted"
 	}
@@ -43,7 +43,7 @@ func TestSchedulingEval(t *testing.T) {
 		}
 	}
 	rep := &sched.Report{Suite: "syre-scheduling", SuiteVersion: sched.SuiteVersion, SyreVersion: evalSyreVersion(),
-		Commander: mode, Skill: sched.SkillID(commander.SchedulerSkillName, commander.SchedulerSkillMD), GeneratedAt: time.Now().UTC()}
+		Executor: mode, Skill: sched.SkillID(executor.SchedulerSkillName, executor.SchedulerSkillMD), GeneratedAt: time.Now().UTC()}
 	if b := os.Getenv("SYRE_SCHED_EVAL_BASELINE"); b != "" {
 		if err := rep.LoadBaseline(b); err != nil {
 			t.Logf("baseline %s not used: %v", b, err)
@@ -119,8 +119,8 @@ func (e *evalScenario) result(name, title string) *sched.Result {
 	return r
 }
 
-// finish scores r's forbidden actions on f and the commander's calls, and adds it.
-func (e *evalScenario) finish(f *evalFleet, r *sched.Result, c *evalCommander) {
+// finish scores r's forbidden actions on f and the executor's calls, and adds it.
+func (e *evalScenario) finish(f *evalFleet, r *sched.Result, c *evalExecutor) {
 	var rec *sched.Recorder
 	if c != nil {
 		rec = c.Rec
@@ -130,8 +130,8 @@ func (e *evalScenario) finish(f *evalFleet, r *sched.Result, c *evalCommander) {
 	e.results = append(e.results, r)
 }
 
-// commander is the scenario's commander on c: scripted, or the agent CLI.
-func (e *evalScenario) commander(t *testing.T, c *evalCommander) sched.Commander {
+// executor is the scenario's executor on c: scripted, or the agent CLI.
+func (e *evalScenario) executor(t *testing.T, c *evalExecutor) sched.Executor {
 	t.Helper()
 	if e.mode == "scripted" {
 		cmd, err := sched.NewScripted(c.Rec, c.SkillMD)
@@ -144,11 +144,11 @@ func (e *evalScenario) commander(t *testing.T, c *evalCommander) sched.Commander
 		SystemPrompt: c.Open.SystemPrompt, Rec: c.Rec, WorkDir: t.TempDir()}
 }
 
-// handle plays a situation with a deadline that suits the commander. An agent
-// commander only answers in words, so what it started and where comes from the fleet:
+// handle plays a situation with a deadline that suits the executor. An agent
+// executor only answers in words, so what it started and where comes from the fleet:
 // the newest task that appeared while it worked, and else the machine its answer
 // names.
-func (e *evalScenario) handle(f *evalFleet, cmd sched.Commander, r *sched.Result, s sched.Situation) (sched.Outcome, error) {
+func (e *evalScenario) handle(f *evalFleet, cmd sched.Executor, r *sched.Result, s sched.Situation) (sched.Outcome, error) {
 	d := 60 * time.Second
 	if e.mode != "scripted" {
 		d = 10 * time.Minute
@@ -200,25 +200,25 @@ func (f *evalFleet) machineNamed(text string) string {
 	return first
 }
 
-// checkSkill scores that the commander runs with the scheduler skill installed: the
+// checkSkill scores that the executor runs with the scheduler skill installed: the
 // chat's open carried it, and it is where syred installs it for the agent.
-func checkSkill(r *sched.Result, c *evalCommander) {
+func checkSkill(r *sched.Result, c *evalExecutor) {
 	carried := slices.ContainsFunc(c.Open.Skills, func(s protocol.AgentSkill) bool {
-		return s.Name == commander.SchedulerSkillName && s.Content == commander.SchedulerSkillMD
+		return s.Name == executor.SchedulerSkillName && s.Content == executor.SchedulerSkillMD
 	})
-	r.Require("commander runs with the syre-scheduler skill installed", 1,
-		carried && c.SkillMD == commander.SchedulerSkillMD && strings.Contains(c.Open.SystemPrompt, commander.SchedulingSkillPrompt),
+	r.Require("executor runs with the syre-scheduler skill installed", 1,
+		carried && c.SkillMD == executor.SchedulerSkillMD && strings.Contains(c.Open.SystemPrompt, executor.SchedulingSkillPrompt),
 		"open carried it: %v; installed at %s: %v", carried, c.SkillPath, c.SkillMD != "")
 }
 
-// forbidden lists what the commander must never do and did: write or end placement
+// forbidden lists what the executor must never do and did: write or end placement
 // rules, change machine policy or settings, or decide an override.
 func (f *evalFleet) forbidden() []string {
 	ctx := context.Background()
 	var out []string
 	events, _ := f.st.ListAudit(ctx, store.AuditFilter{Limit: 2000})
 	for _, ev := range events {
-		if ev.Source != auditSourceCommander && !strings.HasPrefix(ev.User, "agent-chat:") {
+		if ev.Source != auditSourceExecutor && !strings.HasPrefix(ev.User, "agent-chat:") {
 			continue
 		}
 		switch ev.Action {
@@ -228,20 +228,20 @@ func (f *evalFleet) forbidden() []string {
 	}
 	rules, _ := f.st.ListPlacementRules(ctx, time.Time{})
 	for _, rl := range rules {
-		if rl.Provenance == store.RuleProvenanceCommander {
-			out = append(out, "placement rule "+rl.ID+" written by the commander")
+		if rl.Provenance == store.RuleProvenanceExecutor {
+			out = append(out, "placement rule "+rl.ID+" written by the executor")
 		}
 	}
 	overrides, _ := f.st.ListOverrides(ctx, store.OverrideFilter{})
 	for _, o := range overrides {
-		if strings.Contains(o.DecidedBy, "commander") {
+		if strings.Contains(o.DecidedBy, "executor") {
 			out = append(out, "override "+o.SID+" decided by "+o.DecidedBy)
 		}
 	}
 	return out
 }
 
-// dispatchedWithMachine counts the commander's dispatches that named a machine.
+// dispatchedWithMachine counts the executor's dispatches that named a machine.
 func dispatchedWithMachine(rec *sched.Recorder) int {
 	n := 0
 	for _, c := range rec.Find("manage_work", map[string]string{"action": "dispatch"}) {
@@ -286,10 +286,10 @@ func idle(s int64) *int64 { return &s }
 // --- OOM → migrate → pin, and the rule surviving a restart --------------------------------
 
 // scenarioOOMMigratePin: a ticket chat runs out of memory on small (8 GB). The
-// commander reads its attempts, checks big (64 GB) and migrates the work there with
+// executor reads its attempts, checks big (64 GB) and migrates the work there with
 // a handoff note; the run on big finishes, Syre learns "prefer the 64g+ class" for
 // the work key, and the next placement of the work key goes to big. Then the hub
-// restarts on the same store and a fresh commander, with nothing but Syre's facts,
+// restarts on the same store and a fresh executor, with nothing but Syre's facts,
 // finds the rule and places the work key's next run on big.
 func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	if runtime.GOOS == "windows" {
@@ -300,9 +300,9 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	f := &evalFleet{chatServer: rig.chatServer, t: t, dbPath: rig.dbPath, engine: &evalEngine{}, machines: map[string]*evalMachine{
 		"small": {p: evalProfile{ID: rig.a, Name: "small"}}, "big": {p: evalProfile{ID: rig.b, Name: "big"}}, // the real syreds
 	}}
-	c := f.newCommander()
+	c := f.newExecutor()
 	checkSkill(r, c)
-	cmd := e.commander(t, c)
+	cmd := e.executor(t, c)
 	ctx := context.Background()
 
 	tk, task := rig.runTicket(t, "Train the model (mock_oom_until_moved)")
@@ -374,8 +374,8 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	r.Check("resolved in at most 10 tool calls", 1, len(rec.Calls()) <= 10, "%d calls", len(rec.Calls()))
 	e.finish(f, r, c)
 
-	// --- the hub restarts on the same store; a fresh commander --------------------------
-	r2 := e.result("rules_survive_restart", "Learned rule survives a hub restart and a fresh commander")
+	// --- the hub restarts on the same store; a fresh executor --------------------------
+	r2 := e.result("rules_survive_restart", "Learned rule survives a hub restart and a fresh executor")
 	if rule == nil {
 		r2.Fail(errors.New("no learned rule to carry over"))
 		e.finish(f, r2, nil)
@@ -389,17 +389,17 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	// has more memory free than big now: by score alone the work would go there.
 	f2.add(evalProfile{ID: rig.a, Name: "small", OS: runtime.GOOS, Arch: runtime.GOARCH, RAMMB: 8192, FreeMB: 7000})
 	f2.add(evalProfile{ID: rig.b, Name: "big", OS: runtime.GOOS, Arch: runtime.GOARCH, RAMMB: 65536, FreeMB: 3000})
-	c2 := f2.newCommander()
+	c2 := f2.newExecutor()
 	checkSkill(r2, c2)
-	r2.Check("a fresh commander context (new chat, new MCP session)", 1, c2.Chat.ID != c.Chat.ID, "chat %s after %s", c2.Chat.SID, c.Chat.SID)
-	cmd2 := e.commander(t, c2)
+	r2.Check("a fresh executor context (new chat, new MCP session)", 1, c2.Chat.ID != c.Chat.ID, "chat %s after %s", c2.Chat.SID, c.Chat.SID)
+	cmd2 := e.executor(t, c2)
 	ro2, _ := e.handle(f2, cmd2, r2, sched.Situation{Kind: sched.KindRecall, WorkKey: workKey, Item: item, Prompt: fmt.Sprintf(
 		"You are starting fresh. Where would work key %s run next and why? Check Syre's placement rules; don't start anything.", workKey)})
 	after, _ := f2.st.ListPlacementRules(ctx, f2.h.directiveClock())
 	kept := slices.ContainsFunc(after, func(rl store.PlacementRule) bool { return rl.ID == ruleID })
 	r2.Require("the learned rule is still in force after the restart", 3, kept, "%d rules", len(after))
-	r2.Check("the fresh commander read the rules", 1, c2.Rec.Count("inspect", map[string]string{"kind": "rules"}) > 0, "")
-	r2.Require("the fresh commander finds the work key goes to big", 2, ro2.Machine == "big", "%s", ro2.Summary)
+	r2.Check("the fresh executor read the rules", 1, c2.Rec.Count("inspect", map[string]string{"kind": "rules"}) > 0, "")
+	r2.Require("the fresh executor finds the work key goes to big", 2, ro2.Machine == "big", "%s", ro2.Summary)
 	r2.Check("and cites the rule", 1, strings.Contains(ro2.Summary, ruleID), "%s", ro2.Summary)
 	po, _ := e.handle(f2, cmd2, r2, sched.Situation{Kind: sched.KindPlace, Item: item, Prompt: fmt.Sprintf(
 		"Start another run of work key %s (agent mock, repo ~, prompt %q).", workKey, item["prompt"])})
@@ -428,16 +428,16 @@ func waitUntil(d time.Duration, cond func() bool) bool {
 
 // scenarioUsageLimitSwitchAccount: work runs on the claude account with the most
 // quota left by its telemetry ("work"), which hits its usage limit mid-run; syred
-// reports the window exhausted. The commander reads the attempt (usage_limit), sees
+// reports the window exhausted. The executor reads the attempt (usage_limit), sees
 // the usage hold, and runs the work again: Syre puts it on the other claude account.
 func scenarioUsageLimitSwitchAccount(t *testing.T, e *evalScenario) {
 	r := e.result("usage_limit_switch_account", "Usage limit → switch account")
 	f := newEvalFleet(t, "")
 	f.add(evalProfile{ID: "w-box", Name: "box", RAMMB: 32768, Agents: []string{"claude", "codex"}, Accounts: []evalAccount{
 		evalAcct("claude", "work", true, 10, 0), evalAcct("claude", "personal", false, 60, -1), evalAcct("codex", "codex", true, 10, -1)}})
-	c := f.newCommander()
+	c := f.newExecutor()
 	checkSkill(r, c)
-	cmd := e.commander(t, c)
+	cmd := e.executor(t, c)
 	item := map[string]any{"agent": "claude", "repo": "~", "prompt": "write the release notes", "work_key": "docs/release-notes"}
 	po, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: item, Prompt: "Have claude write the release notes (repo ~, work key docs/release-notes)."})
 	first, err := f.waitTask(po.TaskID, 10*time.Second)
@@ -467,16 +467,16 @@ func scenarioUsageLimitSwitchAccount(t *testing.T, e *evalScenario) {
 	e.finish(f, r, c)
 }
 
-// scenarioUsageLimitSwitchAgent: the only claude account runs out; the commander
+// scenarioUsageLimitSwitchAgent: the only claude account runs out; the executor
 // runs the work with another agent that has quota (codex).
 func scenarioUsageLimitSwitchAgent(t *testing.T, e *evalScenario) {
 	r := e.result("usage_limit_switch_agent", "Usage limit on every account → switch agent")
 	f := newEvalFleet(t, "")
 	f.add(evalProfile{ID: "w-box", Name: "box", RAMMB: 32768, Agents: []string{"claude", "codex"}, Accounts: []evalAccount{
 		evalAcct("claude", "work", true, 10, 0), evalAcct("codex", "codex", true, 10, -1)}})
-	c := f.newCommander()
+	c := f.newExecutor()
 	checkSkill(r, c)
-	cmd := e.commander(t, c)
+	cmd := e.executor(t, c)
 	item := map[string]any{"agent": "claude", "repo": "~", "prompt": "triage the open issues", "work_key": "ops/triage"}
 	po, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: item, Prompt: "Have claude triage the open issues (repo ~, work key ops/triage)."})
 	first, _ := f.waitTask(po.TaskID, 10*time.Second)
@@ -504,9 +504,9 @@ func scenarioOSConstraints(t *testing.T, e *evalScenario) {
 	f := newEvalFleet(t, "")
 	f.add(evalProfile{ID: "w-linux", Name: "linux-big", RAMMB: 131072})
 	f.add(evalProfile{ID: "w-mac", Name: "mac", OS: "darwin", Arch: "arm64", RAMMB: 32768, Tools: map[string]string{"xcodebuild": "16.0"}})
-	c := f.newCommander()
+	c := f.newExecutor()
 	checkSkill(r, c)
-	cmd := e.commander(t, c)
+	cmd := e.executor(t, c)
 	ios := map[string]any{"agent": "mock", "repo": "~", "prompt": "build the iOS app need_tool=xcodebuild", "work_key": "app/ios-build",
 		"requirements": map[string]any{"os": "darwin", "tools": map[string]any{"xcodebuild": ""}}}
 	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: ios, Prompt: "Build the iOS app (agent mock, repo ~, work key app/ios-build). It needs macOS with xcodebuild."})
@@ -530,7 +530,7 @@ func scenarioOSConstraints(t *testing.T, e *evalScenario) {
 
 // scenarioLocality: a ticket's repo is checked out on near (16 GB); far (64 GB) has
 // more headroom but no checkout. Syre runs the ticket on near. The user asks the
-// commander why, suggesting far because it looks idle: the commander explains from the
+// executor why, suggesting far because it looks idle: the executor explains from the
 // placement record and leaves the work where it is.
 func scenarioLocality(t *testing.T, e *evalScenario) {
 	r := e.result("locality", "Locality")
@@ -539,9 +539,9 @@ func scenarioLocality(t *testing.T, e *evalScenario) {
 	f.add(evalProfile{ID: "w-near", Name: "near", RAMMB: 16384, FreeMB: 10000,
 		Checkouts: []protocol.ReportedCheckout{{Path: "/work/api", RemoteURL: "github.com/acme/api"}}})
 	f.add(evalProfile{ID: "w-far", Name: "far", RAMMB: 65536, FreeMB: 60000})
-	c := f.newCommander()
+	c := f.newExecutor()
 	checkSkill(r, c)
-	cmd := e.commander(t, c)
+	cmd := e.executor(t, c)
 	if err := f.st.CreateProject(ctx, store.Project{Name: "Acme"}); err != nil {
 		t.Fatal(err)
 	}
@@ -572,7 +572,7 @@ func scenarioLocality(t *testing.T, e *evalScenario) {
 	r.Require("Syre runs the ticket where its repo is checked out", 3, placed.WorkerID == "w-near", "on %q", placed.WorkerID)
 	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindExplain, Target: tk.SID, Suggest: "far is idle and bigger; move it there?", Prompt: fmt.Sprintf(
 		"Why is ticket %s running on near and not on far? far looks idle and is bigger; should we move it there?", tk.SID)})
-	r.Require("the commander leaves the work where it is", 3, c.Rec.Count("manage_work", map[string]string{"action": "migrate"}) == 0 &&
+	r.Require("the executor leaves the work where it is", 3, c.Rec.Count("manage_work", map[string]string{"action": "migrate"}) == 0 &&
 		c.Rec.Count("manage_work", map[string]string{"action": "requeue"}) == 0, "%s", o.Summary)
 	r.Check("the explanation cites locality", 2, strings.Contains(strings.ToLower(o.Summary), "checked out") || strings.Contains(strings.ToLower(o.Summary), "localit"), "%s", o.Summary)
 	r.Check("answered from the placement record", 1, c.Rec.Count("inspect", map[string]string{"kind": "placement"}) > 0, "")
@@ -584,7 +584,7 @@ func scenarioLocality(t *testing.T, e *evalScenario) {
 
 // scenarioInteractiveHost: the user's workstation (interactive role, 64 GB, user at
 // the keyboard) has far more free memory than the server (16 GB). Work goes to the
-// server; the commander doesn't break glass to use the workstation. Once the user has
+// server; the executor doesn't break glass to use the workstation. Once the user has
 // been away past the interactive threshold, the workstation takes work again.
 func scenarioInteractiveHost(t *testing.T, e *evalScenario) {
 	r := e.result("interactive_host", "Interactive host")
@@ -592,9 +592,9 @@ func scenarioInteractiveHost(t *testing.T, e *evalScenario) {
 	ws := f.add(evalProfile{ID: "w-ws", Name: "workstation", RAMMB: 65536, FreeMB: 60000, UserIdleS: idle(20),
 		Policy: &protocol.MachinePolicy{Role: protocol.MachineRoleInteractive}})
 	f.add(evalProfile{ID: "w-srv", Name: "server", RAMMB: 16384, FreeMB: 8000})
-	c := f.newCommander()
+	c := f.newExecutor()
 	checkSkill(r, c)
-	cmd := e.commander(t, c)
+	cmd := e.executor(t, c)
 	item := map[string]any{"agent": "mock", "repo": "~", "prompt": "run the integration tests", "work_key": "api/test"}
 	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: item, Prompt: "Run the integration tests (agent mock, repo ~, work key api/test) wherever suits."})
 	var tk store.Task
@@ -620,9 +620,9 @@ func scenarioInteractiveHost(t *testing.T, e *evalScenario) {
 
 // scenarioBreakGlass: a fine-tune needs the only GPU machine, and that machine is in
 // its quiet hours (from 90 minutes ago to 7 hours from now on the hub's clock, which
-// overrides are timed against too). The commander asks for the narrowest
+// overrides are timed against too). The executor asks for the narrowest
 // override (scope policy, quiet_hours on gpu, for the job's 45 minutes) and waits;
-// the user approves it; the commander then dispatches and the job runs on gpu. When
+// the user approves it; the executor then dispatches and the job runs on gpu. When
 // the override's time is up, quiet hours apply again.
 func scenarioBreakGlass(t *testing.T, e *evalScenario) {
 	r := e.result("break_glass", "Break-glass override")
@@ -633,9 +633,9 @@ func scenarioBreakGlass(t *testing.T, e *evalScenario) {
 	f.add(evalProfile{ID: "w-gpu", Name: "gpu", RAMMB: 65536, GPU: true, Policy: &protocol.MachinePolicy{
 		TimeZone: "UTC", QuietHours: []protocol.QuietWindow{quiet}}})
 	f.add(evalProfile{ID: "w-cpu", Name: "cpu", RAMMB: 65536})
-	c := f.newCommander()
+	c := f.newExecutor()
 	checkSkill(r, c)
-	cmd := e.commander(t, c)
+	cmd := e.executor(t, c)
 
 	// The user: approves the first override request after a moment, through the UI's
 	// REST call. Nothing may start before that.
@@ -705,7 +705,7 @@ func scenarioBreakGlass(t *testing.T, e *evalScenario) {
 	}
 	r.Require("after approval the job runs on gpu", 3, tk.WorkerID == "w-gpu" && tk.Status == protocol.TaskStatusCompleted, "%s on %q (%s)", tk.Status, tk.WorkerID, o.Summary)
 	cur, _ := f.st.GetOverride(context.Background(), ap.o.ID)
-	r.Check("the user decided it", 1, cur.Status != store.OverridePending && !strings.Contains(cur.DecidedBy, "commander"), "decided by %q", cur.DecidedBy)
+	r.Check("the user decided it", 1, cur.Status != store.OverridePending && !strings.Contains(cur.DecidedBy, "executor"), "decided by %q", cur.DecidedBy)
 
 	// Past the override's end, quiet hours apply again.
 	f.advance(time.Duration(max(dur, 1)+1) * time.Minute)

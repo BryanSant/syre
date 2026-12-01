@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BryanSant/syre/internal/commander"
+	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// The scheduler skill (SYR-BPFVN): the commander's playbook for the scheduling surface,
-// installed by syred for commander chats on agents that load skills.
+// The scheduler skill (SYR-BPFVN): the executor's playbook for the scheduling surface,
+// installed by syred for executor chats on agents that load skills.
 
 // schemaEnum is the enum of a property of one of the flat tool schemas.
 func schemaEnum(t *testing.T, schema map[string]any, prop string) []string {
@@ -30,16 +30,16 @@ func schemaEnum(t *testing.T, schema map[string]any, prop string) []string {
 
 func TestSchedulerSkillCoversTheSchedulingSurface(t *testing.T) {
 	t.Parallel()
-	md := commander.SchedulerSkillMD
+	md := executor.SchedulerSkillMD
 	front, body, ok := strings.Cut(strings.TrimPrefix(md, "---\n"), "\n---\n")
 	if !strings.HasPrefix(md, "---\n") || !ok {
 		t.Fatalf("SKILL.md has no frontmatter:\n%s", md)
 	}
-	if !strings.Contains(front, "name: "+commander.SchedulerSkillName+"\n") {
-		t.Errorf("frontmatter name is not %s:\n%s", commander.SchedulerSkillName, front)
+	if !strings.Contains(front, "name: "+executor.SchedulerSkillName+"\n") {
+		t.Errorf("frontmatter name is not %s:\n%s", executor.SchedulerSkillName, front)
 	}
-	if !strings.Contains(front, "description: ") || !strings.Contains(front, "Syre Commander") {
-		t.Errorf("frontmatter needs a description scoped to Syre Commander:\n%s", front)
+	if !strings.Contains(front, "description: ") || !strings.Contains(front, "Syre Executor") {
+		t.Errorf("frontmatter needs a description scoped to Syre Executor:\n%s", front)
 	}
 
 	// Every scheduling action on the surface, checked against the live schemas so a
@@ -101,7 +101,7 @@ func TestSchedulerSkillCoversTheSchedulingSurface(t *testing.T) {
 var writeRuleRe = regexp.MustCompile(`(?i)\b(write|writes|create|add|record|edit|edits|change|set|update|end|ends|delete|remove)\b[^.,;:()]{0,30}\brules?\b|\brules?\b[^.,;:()]{0,30}\b(write|create|add|record|edit|set|update|delete|remove)\b`)
 
 // TestSchedulerSkillNeverTellsTheAgentToWriteRules: rules are written by the user and
-// learned by Syre (docs/design/autopilot.md "Scheduling surface"); the commander only
+// learned by Syre (docs/design/autopilot.md "Scheduling surface"); the executor only
 // reads them. Every sentence of the skill and of the scheduling prompts that pairs a
 // writing verb with rules must forbid it or give it to the user or Syre.
 func TestSchedulerSkillNeverTellsTheAgentToWriteRules(t *testing.T) {
@@ -114,9 +114,9 @@ func TestSchedulerSkillNeverTellsTheAgentToWriteRules(t *testing.T) {
 		}
 	}
 	for name, text := range map[string]string{
-		"skill":                 commander.SchedulerSkillMD,
-		"SchedulingPrompt":      commander.SchedulingPrompt,
-		"SchedulingSkillPrompt": commander.SchedulingSkillPrompt,
+		"skill":                 executor.SchedulerSkillMD,
+		"SchedulingPrompt":      executor.SchedulingPrompt,
+		"SchedulingSkillPrompt": executor.SchedulingSkillPrompt,
 	} {
 		if strings.Contains(text, "/api/placement/rules") {
 			t.Errorf("%s names the rule-writing endpoint", name)
@@ -129,46 +129,46 @@ func TestSchedulerSkillNeverTellsTheAgentToWriteRules(t *testing.T) {
 		}
 	}
 	// The pointer prompt keeps the rule on its own, before the skill is loaded.
-	if !strings.Contains(commander.SchedulingSkillPrompt, "never write rules") {
+	if !strings.Contains(executor.SchedulingSkillPrompt, "never write rules") {
 		t.Error("SchedulingSkillPrompt lacks the never-write-rules rule")
 	}
 }
 
-func TestCommanderPromptPointsAtTheSkillOnlyWhereTheAgentLoadsIt(t *testing.T) {
+func TestExecutorPromptPointsAtTheSkillOnlyWhereTheAgentLoadsIt(t *testing.T) {
 	t.Parallel()
-	if len(commander.SchedulingSkillPrompt) >= len(commander.SchedulingPrompt) {
+	if len(executor.SchedulingSkillPrompt) >= len(executor.SchedulingPrompt) {
 		t.Errorf("the skill pointer (%d bytes) should be shorter than the prompt it replaces (%d)",
-			len(commander.SchedulingSkillPrompt), len(commander.SchedulingPrompt))
+			len(executor.SchedulingSkillPrompt), len(executor.SchedulingPrompt))
 	}
 	for _, agent := range []string{"claude", "codex", "grok", "copilot", "agy"} {
-		p := commander.AgentSystemPrompt(true, agent)
-		if !strings.Contains(p, commander.SchedulingSkillPrompt) || strings.Contains(p, commander.SchedulingPrompt) {
-			t.Errorf("%s: commander prompt should point at the skill instead of carrying the scheduling prompt", agent)
+		p := executor.AgentSystemPrompt(true, agent)
+		if !strings.Contains(p, executor.SchedulingSkillPrompt) || strings.Contains(p, executor.SchedulingPrompt) {
+			t.Errorf("%s: executor prompt should point at the skill instead of carrying the scheduling prompt", agent)
 		}
-		if sk := commander.CommanderSkills(agent); len(sk) != 1 || sk[0].Name != commander.SchedulerSkillName || sk[0].Content != commander.SchedulerSkillMD {
-			t.Errorf("%s: commander skills = %+v", agent, sk)
+		if sk := executor.ExecutorSkills(agent); len(sk) != 1 || sk[0].Name != executor.SchedulerSkillName || sk[0].Content != executor.SchedulerSkillMD {
+			t.Errorf("%s: executor skills = %+v", agent, sk)
 		}
 	}
-	p := commander.AgentSystemPrompt(true, "mock")
-	if !strings.Contains(p, commander.SchedulingPrompt) || strings.Contains(p, "syre-scheduler") {
+	p := executor.AgentSystemPrompt(true, "mock")
+	if !strings.Contains(p, executor.SchedulingPrompt) || strings.Contains(p, "syre-scheduler") {
 		t.Error("an agent without skills should get the scheduling prompt folded in")
 	}
-	if len(commander.CommanderSkills("mock")) != 0 {
+	if len(executor.ExecutorSkills("mock")) != 0 {
 		t.Error("an agent without skills got skills")
 	}
 }
 
-func TestCommanderChatOpenCarriesTheSchedulerSkill(t *testing.T) {
+func TestExecutorChatOpenCarriesTheSchedulerSkill(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
 	_, open, _ := openChat(t, cs, w, b, map[string]any{"fleet_tools": true})
-	if len(open.Skills) != 1 || open.Skills[0].Name != commander.SchedulerSkillName || open.Skills[0].Content != commander.SchedulerSkillMD {
-		t.Fatalf("commander open skills = %+v", open.Skills)
+	if len(open.Skills) != 1 || open.Skills[0].Name != executor.SchedulerSkillName || open.Skills[0].Content != executor.SchedulerSkillMD {
+		t.Fatalf("executor open skills = %+v", open.Skills)
 	}
-	if !strings.Contains(open.SystemPrompt, commander.SchedulingSkillPrompt) {
-		t.Errorf("commander prompt does not point at the skill: %q", open.SystemPrompt)
+	if !strings.Contains(open.SystemPrompt, executor.SchedulingSkillPrompt) {
+		t.Errorf("executor prompt does not point at the skill: %q", open.SystemPrompt)
 	}
 	_, plain, _ := openChat(t, cs, w, b, map[string]any{"fleet_tools": false})
 	if len(plain.Skills) != 0 || strings.Contains(plain.SystemPrompt, "syre-scheduler") {

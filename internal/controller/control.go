@@ -320,7 +320,7 @@ func (h *Hub) resumeTask(ctx context.Context, t store.Task) (ActionResult, error
 	return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusRunning}, nil
 }
 
-// VetoTask cancels a task with a reason the commander must remember.
+// VetoTask cancels a task with a reason the executor must remember.
 func (h *Hub) VetoTask(ctx context.Context, taskID, reason, note string) (ActionResult, error) {
 	t, err := h.store.GetTask(ctx, taskID)
 	if err != nil {
@@ -355,8 +355,8 @@ func vetoLabel(reason string) (string, error) {
 	return label, nil
 }
 
-// recordVeto stores a veto as commander memory at the work's scope (project for now)
-// and records it in the fleet timeline, which delivers it to the commander.
+// recordVeto stores a veto as executor memory at the work's scope (project for now)
+// and records it in the fleet timeline, which delivers it to the executor.
 func (h *Hub) recordVeto(ctx context.Context, reason, label, note, what, workerID, taskID, chatID, scope string) {
 	defer h.beginDeliveryBatch()()
 	cause := causeFrom(ctx)
@@ -556,7 +556,7 @@ func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, grace
 	return h.store.GetChatSession(ctx, cs.ID)
 }
 
-// VetoChat stops a chat's turn with a reason: remembered for the commander, told to
+// VetoChat stops a chat's turn with a reason: remembered for the executor, told to
 // the chat itself on its next turn, and the chat is held.
 func (h *Hub) VetoChat(ctx context.Context, chatID, reason, note string) (store.ChatSession, error) {
 	cs, err := h.store.GetChatSession(ctx, chatID)
@@ -741,7 +741,7 @@ func (h *Hub) StopAll(ctx context.Context, workerID string) (WorkerControlResult
 
 // StopAllWithGrace gracefully stops every managed task and active agent chat on a
 // machine with graceS, holds the machine, records audit attribution, and delivers
-// batched fleet events to commanders.
+// batched fleet events to executors.
 func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int) (WorkerControlResult, error) {
 	graceS = protocol.NormalizeStopGraceS(graceS)
 	w, err := h.store.GetWorker(ctx, workerID)
@@ -778,7 +778,7 @@ func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int)
 }
 
 // StopProject gracefully stops all active tasks and ticket agent chats belonging to a
-// project with graceS, attributed in audit and delivered to commanders as batched events.
+// project with graceS, attributed in audit and delivered to executors as batched events.
 func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS int) (ProjectStopResult, error) {
 	graceS = protocol.NormalizeStopGraceS(graceS)
 	proj, err := h.resolveProject(ctx, projectRef)

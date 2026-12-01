@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/commander"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -428,12 +428,12 @@ type mockLLMProvider struct {
 
 func (m *mockLLMProvider) Name() string { return "mock-llm" }
 
-func (m *mockLLMProvider) Complete(_ context.Context, _, _ string, _ []commander.Message, _ []commander.ToolDef, onDelta func(string)) (commander.Message, error) {
+func (m *mockLLMProvider) Complete(_ context.Context, _, _ string, _ []executor.Message, _ []executor.ToolDef, onDelta func(string)) (executor.Message, error) {
 	m.step++
 	if m.step == 1 {
-		return commander.Message{
+		return executor.Message{
 			Role: "assistant",
-			ToolCalls: []commander.ToolCall{
+			ToolCalls: []executor.ToolCall{
 				{ID: "call_1", Name: "fleet_status", Arguments: jsontext.Value(`{}`)},
 			},
 		}, nil
@@ -442,10 +442,10 @@ func (m *mockLLMProvider) Complete(_ context.Context, _, _ string, _ []commander
 	if onDelta != nil {
 		onDelta(text)
 	}
-	return commander.Message{Role: "assistant", Content: text}, nil
+	return executor.Message{Role: "assistant", Content: text}, nil
 }
 
-func TestCommanderChatToolLoop(t *testing.T) {
+func TestExecutorChatToolLoop(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "chat.db"))
@@ -456,16 +456,16 @@ func TestCommanderChatToolLoop(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	cfg.Commander.APIKey = "test-key"
+	cfg.Executor.APIKey = "test-key"
 	srv := NewServer(cfg, st, nil, "test")
 	defer srv.Close()
-	srv.Commander().SetProvider(&mockLLMProvider{})
+	srv.Executor().SetProvider(&mockLLMProvider{})
 
 	var deltas []string
 	var toolStatuses []string
 	var doneCalled bool
 
-	err = srv.Commander().HandleUserMessage(ctx, "sess-1", "Check the fleet", commander.StreamCallbacks{
+	err = srv.Executor().HandleUserMessage(ctx, "sess-1", "Check the fleet", executor.StreamCallbacks{
 		OnDelta: func(_, d string) { deltas = append(deltas, d) },
 		OnTool:  func(p protocol.ChatToolPayload) { toolStatuses = append(toolStatuses, p.Name+":"+p.Status) },
 		OnDone:  func(_ string, _ int64) { doneCalled = true },
@@ -854,17 +854,17 @@ type capturingLLMProvider struct {
 
 func (p *capturingLLMProvider) Name() string { return "capture-llm" }
 
-func (p *capturingLLMProvider) Complete(_ context.Context, _, system string, msgs []commander.Message, _ []commander.ToolDef, onDelta func(string)) (commander.Message, error) {
+func (p *capturingLLMProvider) Complete(_ context.Context, _, system string, msgs []executor.Message, _ []executor.ToolDef, onDelta func(string)) (executor.Message, error) {
 	p.lastSystem = system
 	p.lastCount = len(msgs)
 	text := "Compact snapshot received."
 	if onDelta != nil {
 		onDelta(text)
 	}
-	return commander.Message{Role: "assistant", Content: text}, nil
+	return executor.Message{Role: "assistant", Content: text}, nil
 }
 
-func TestMachineFactsCachingDaemonFirstToolsAndCommanderMemory(t *testing.T) {
+func TestMachineFactsCachingDaemonFirstToolsAndExecutorMemory(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -932,7 +932,7 @@ func TestMachineFactsCachingDaemonFirstToolsAndCommanderMemory(t *testing.T) {
 		t.Fatalf("expected deterministic scan to find epic-123-cleanup, got %s", string(scanBytes))
 	}
 
-	// 3. Deterministic memory(action=save) + Commander context-window compaction checkpointing
+	// 3. Deterministic memory(action=save) + Executor context-window compaction checkpointing
 	if _, err := srv.Service().ExecuteTool(ctx, "memory", jsontext.Value(`{"action":"save","scope":"fleet","key":"gcp-box","summary":"foo1 has gcloud logged in"}`)); err != nil {
 		t.Fatalf("memory save failed: %v", err)
 	}
@@ -948,8 +948,8 @@ func TestMachineFactsCachingDaemonFirstToolsAndCommanderMemory(t *testing.T) {
 	}
 
 	capProv := &capturingLLMProvider{}
-	srv.Commander().SetProvider(capProv)
-	if err := srv.Commander().HandleUserMessage(ctx, "sess-compact", "What do we know about foo1?", commander.StreamCallbacks{}); err != nil {
+	srv.Executor().SetProvider(capProv)
+	if err := srv.Executor().HandleUserMessage(ctx, "sess-compact", "What do we know about foo1?", executor.StreamCallbacks{}); err != nil {
 		t.Fatalf("HandleUserMessage failed: %v", err)
 	}
 	if capProv.lastCount > 25 {
@@ -1086,13 +1086,13 @@ func TestFullControlMCPToolsAndProgressNotifications(t *testing.T) {
 	cfg.NoAuth = true
 	cfg.EnableMCPHTTP = true
 	srv := NewServer(cfg, st, nil, "test")
-	srv.Commander().SetProvider(&capturingLLMProvider{})
+	srv.Executor().SetProvider(&capturingLLMProvider{})
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
 
 	// Connect via in-memory transport (covers stdio MCP parity)
-	mcpSrv := NewMCPServer(srv.Service(), "test", srv.Commander())
+	mcpSrv := NewMCPServer(srv.Service(), "test", srv.Executor())
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
 	if err != nil {
@@ -1114,7 +1114,7 @@ func TestFullControlMCPToolsAndProgressNotifications(t *testing.T) {
 	}
 	defer clientSess.Close()
 
-	// 1. memory (save + recall) + ask_commander
+	// 1. memory (save + recall) + ask_executor
 	if res, err := clientSess.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "memory",
 		Arguments: map[string]any{"action": "save", "scope": "fleet", "key": "mcp-note", "summary": "verified via MCP"},
@@ -1129,11 +1129,11 @@ func TestFullControlMCPToolsAndProgressNotifications(t *testing.T) {
 		t.Fatalf("memory recall failed: %v res=%+v", err, memRes)
 	}
 	orchRes, err := clientSess.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "ask_commander",
+		Name:      "ask_executor",
 		Arguments: map[string]any{"prompt": "Summarize fleet status"},
 	})
 	if err != nil || orchRes.IsError || !strings.Contains(orchRes.Content[0].(*mcp.TextContent).Text, "Compact snapshot received.") {
-		t.Fatalf("ask_commander failed: %v res=%+v", err, orchRes)
+		t.Fatalf("ask_executor failed: %v res=%+v", err, orchRes)
 	}
 
 	// 2. Verify Streamable HTTP (/mcp) endpoint responds cleanly to MCP HTTP client

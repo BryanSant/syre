@@ -1,4 +1,4 @@
-package commander
+package executor
 
 import (
 	"context"
@@ -34,7 +34,7 @@ func TestUnknownProviderNeverFallsBackToOpenAI(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	svc, _, _ := newTestService(t, config.CommanderConfig{Provider: "antropic", BaseURL: srv.URL, APIKey: "sk-secret-key-123456"})
+	svc, _, _ := newTestService(t, config.ExecutorConfig{Provider: "antropic", BaseURL: srv.URL, APIKey: "sk-secret-key-123456"})
 	if !errors.Is(svc.ProviderError(), ErrUnknownProvider) {
 		t.Fatalf("ProviderError = %v", svc.ProviderError())
 	}
@@ -48,13 +48,13 @@ func TestUnknownProviderNeverFallsBackToOpenAI(t *testing.T) {
 	}
 
 	// Hot reload: a valid provider clears the error, an invalid one sets it again.
-	if err := svc.UpdateConfig(config.CommanderConfig{Provider: "openai", Model: "m", BaseURL: srv.URL, APIKey: "k"}); err != nil {
+	if err := svc.UpdateConfig(config.ExecutorConfig{Provider: "openai", Model: "m", BaseURL: srv.URL, APIKey: "k"}); err != nil {
 		t.Fatalf("UpdateConfig(openai) = %v", err)
 	}
 	if err := svc.HandleUserMessage(context.Background(), "s1", "hi", StreamCallbacks{}); err != nil || hits.Load() != 1 {
 		t.Fatalf("valid provider should work: err=%v hits=%d", err, hits.Load())
 	}
-	if err := svc.UpdateConfig(config.CommanderConfig{Provider: "geminii", BaseURL: srv.URL, APIKey: "k"}); !errors.Is(err, ErrUnknownProvider) {
+	if err := svc.UpdateConfig(config.ExecutorConfig{Provider: "geminii", BaseURL: srv.URL, APIKey: "k"}); !errors.Is(err, ErrUnknownProvider) {
 		t.Fatalf("UpdateConfig(geminii) = %v", err)
 	}
 	if err := svc.HandleUserMessage(context.Background(), "s1", "hi", StreamCallbacks{}); !errors.Is(err, ErrUnknownProvider) || hits.Load() != 1 {

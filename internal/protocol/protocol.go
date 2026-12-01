@@ -108,12 +108,12 @@ const (
 	TransportHeader = "X-Syre-Transport"
 )
 
-// Task origins distinguish Direct Mode sessions, Commander-dispatched jobs, and Floating Scratch sessions.
+// Task origins distinguish Direct Mode sessions, Executor-dispatched jobs, and Floating Scratch sessions.
 const (
-	TaskOriginCommander = "commander"
-	TaskOriginDirect    = "direct"
-	TaskOriginScratch   = "scratch"
-	TaskOriginExternal  = "external"
+	TaskOriginExecutor = "executor"
+	TaskOriginDirect   = "direct"
+	TaskOriginScratch  = "scratch"
+	TaskOriginExternal = "external"
 )
 
 // Task statuses.
@@ -851,10 +851,10 @@ type FleetUpdatePayload struct {
 	Autopilot any `json:"autopilot,omitzero"`
 	// Directive carries a policy directive when Kind is "directive".
 	Directive any `json:"directive,omitzero"`
-	// PolicyProposal carries a Commander set_policy approval card when Kind is "policy_proposal".
+	// PolicyProposal carries an Executor set_policy approval card when Kind is "policy_proposal".
 	PolicyProposal any `json:"policy_proposal,omitzero"`
 	// Labels carries one machine's operator labels (WorkerID) when Kind is "machine_labels";
-	// MachineGroups every saved group when Kind is "machine_groups"; ChatScope a Commander
+	// MachineGroups every saved group when Kind is "machine_groups"; ChatScope an Executor
 	// chat's machines when Kind is "chat_scope" (SYR-FJA2T), or a ticket's Run on when Kind
 	// is "ticket_scope" (SYR-0M4QQ).
 	Labels        any `json:"labels,omitzero"`
