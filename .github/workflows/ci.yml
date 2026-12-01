@@ -55,6 +55,13 @@ jobs:
       - name: Run worker test suite
         run: go test -count=1 ./internal/worker/... ./internal/gitutil/... ./internal/protocol/... ./cmd/syred/...
 
+      # Self-update on Windows: the running .exe is renamed aside, and a hub or syred
+      # started by hand restarts through the restart-after helper (SYR-2KH66).
+      - name: Self-update end to end
+        env:
+          SYRE_E2E_UPDATE: "1"
+        run: go test -count=1 -timeout 10m ./test/update/ ./internal/selfupdate/ ./internal/tray/ ./internal/release/
+
   web:
     name: Angular Vitest & PWA Build
     runs-on: ubuntu-latest
@@ -112,6 +119,11 @@ jobs:
       # go test's default 10m limit per package (SYR-9M88Q tracks making it faster).
       - name: Run Go race test suite
         run: go test -race -count=1 -timeout 10m ./...
+
+      # Self-update (SYR-2KH66): builds real syre and syred binaries, which update
+      # themselves from a signed file:// release site, then roll back a broken release.
+      - name: Self-update end to end (real binaries update themselves, then roll back)
+        run: SYRE_E2E_UPDATE=1 go test -count=1 -timeout 10m ./test/update/
 
       # The scheduling evaluation suite (SYR-5CG2N): scenarios on a synthetic fleet
       # played by the scripted executor with the syre-scheduler skill installed (no

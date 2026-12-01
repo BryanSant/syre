@@ -4,9 +4,19 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// WatchTimeout is how long a new binary has to confirm before the rollback watch puts
+// the old one back: 2 minutes, or SYRE_UPDATE_WATCH_SECONDS (the end-to-end test).
+func WatchTimeout() time.Duration {
+	if n, err := strconv.Atoi(os.Getenv("SYRE_UPDATE_WATCH_SECONDS")); err == nil && n > 0 {
+		return time.Duration(n) * time.Second
+	}
+	return 2 * time.Minute
+}
 
 // Confirm records that the binary of version started properly: the rollback watch
 // (Watch.Confirm) waits for it.

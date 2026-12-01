@@ -660,7 +660,7 @@ func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error 
 		dir := running.RunDir(host.Home)
 		r.Watch = &selfupdate.Watch{
 			Version: s.version, Confirm: filepath.Join(dir, "update-ok-hub"), Previous: prev, Target: exe,
-			RolledBack: filepath.Join(dir, "update-rolledback-hub"), Kind: running.KindHub, Timeout: 2 * time.Minute,
+			RolledBack: filepath.Join(dir, "update-rolledback-hub"), Kind: running.KindHub, Timeout: selfupdate.WatchTimeout(),
 		}
 		_ = os.Remove(r.Watch.Confirm)
 		// The new hub refreshes what `syre setup` installed besides the binaries (Syre.app's

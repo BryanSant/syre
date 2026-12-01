@@ -263,7 +263,7 @@ func (d *Daemon) restartUpdated(version, exe, target, prev string, interrupted [
 			Target:     target,
 			RolledBack: d.updateRolledBackPath(),
 			Kind:       running.KindSyred,
-			Timeout:    2 * time.Minute,
+			Timeout:    selfupdate.WatchTimeout(),
 		}
 		_ = os.Remove(r.Watch.Confirm)
 	}
