@@ -7,7 +7,7 @@
 // action. They talk in JSON lines:
 //   Go -> here:  {"type":"menu","items":[{id,title,disabled,separator,default}],"tooltip":…}
 //                {"type":"confirm","id":N,"title":…,"message":…,"confirm":…}
-//                {"type":"quit"}
+//                {"type":"quit","app":…}       app: a bundle id to quit too (Syre.app)
 //   here -> Go:  {"type":"opening"}            the menu is about to open
 //                {"type":"click","id":…}       an item was chosen
 //                {"type":"confirmed","id":N,"ok":true|false}
@@ -34,6 +34,8 @@ static void Send(NSDictionary *msg) {
     [out writeData:[@"\n" dataUsingEncoding:NSUTF8StringEncoding]];
   }
 }
+
+static NSString *Str(id v) { return [v isKindOfClass:[NSString class]] ? v : @""; }
 
 @implementation Tray
 
@@ -109,11 +111,14 @@ static void Send(NSDictionary *msg) {
   } else if ([type isEqualToString:@"confirm"]) {
     [self confirm:msg];
   } else if ([type isEqualToString:@"quit"]) {
+    // Quit Syre stopped the hub: the desktop app that shows it quits too.
+    NSString *app = Str(msg[@"app"]);
+    if (app.length) {
+      for (NSRunningApplication *r in [NSRunningApplication runningApplicationsWithBundleIdentifier:app]) [r terminate];
+    }
     [NSApp terminate:nil];
   }
 }
-
-static NSString *Str(id v) { return [v isKindOfClass:[NSString class]] ? v : @""; }
 
 // render rebuilds the menu from the last items (also while it is open).
 - (void)render {

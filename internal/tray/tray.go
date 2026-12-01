@@ -321,6 +321,10 @@ func (p *Provider) Open(path string) error {
 	return cmd.Process.Release()
 }
 
+// AppBundleID is Syre.app's macOS bundle id, which Quit Syre quits too (setup.BundleID;
+// setup imports this package).
+const AppBundleID = "dev.syre.app"
+
 // QuitPrompt is the confirmation a Quit shows for s.
 func QuitPrompt(s Snapshot) (title, message, confirm string) {
 	if s.Mode == ModeHub {

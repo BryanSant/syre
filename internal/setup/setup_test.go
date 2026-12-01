@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/tray"
 )
 
 // --- fakes ---
@@ -702,5 +703,11 @@ func TestOnPath(t *testing.T) {
 	}
 	if onPath("linux", "/usr/bin:/bin", "/home/a/.local/bin") {
 		t.Error("linux false match")
+	}
+}
+
+func TestTrayKnowsSyreAppBundleID(t *testing.T) {
+	if tray.AppBundleID != BundleID {
+		t.Errorf("tray.AppBundleID %q, setup.BundleID %q", tray.AppBundleID, BundleID)
 	}
 }

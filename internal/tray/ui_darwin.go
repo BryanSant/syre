@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/syrehome"
 )
 
 // The macOS shell: the prebuilt NSStatusItem helper (mactray/tray.m) draws the icon and
@@ -46,6 +48,18 @@ type macMsg struct {
 	Title   string `json:"title,omitempty"`
 	Message string `json:"message,omitempty"`
 	Confirm string `json:"confirm,omitempty"`
+	// App, on quit, is the bundle id of an app the helper quits too (Syre.app).
+	App string `json:"app,omitempty"`
+}
+
+// quitMsg is the helper's quit after a confirmed Quit: Syre.app quits with it when it
+// shows this home (it always runs the default home, ~/.syre).
+func quitMsg(home string) macMsg {
+	m := macMsg{Type: "quit"}
+	if def, err := syrehome.Default(); err == nil && filepath.Clean(home) == def {
+		m.App = AppBundleID
+	}
+	return m
 }
 
 func (macUI) Run(ctx context.Context, p *Provider) error {
@@ -57,12 +71,12 @@ func (macUI) Run(ctx context.Context, p *Provider) error {
 		return err
 	}
 	helper := filepath.Join(dir, "syre-tray")
-	icon1, icon2 := filepath.Join(dir, "tray-15.png"), filepath.Join(dir, "tray-30.png")
+	icon1, icon2 := filepath.Join(dir, "tray-16.png"), filepath.Join(dir, "tray-32.png")
 	for _, f := range []struct {
 		path string
 		b    []byte
 		mode os.FileMode
-	}{{helper, macHelper, 0o755}, {icon1, TemplatePNG(15), 0o644}, {icon2, TemplatePNG(30), 0o644}} {
+	}{{helper, macHelper, 0o755}, {icon1, TemplatePNG(16), 0o644}, {icon2, TemplatePNG(32), 0o644}} {
 		if err := writeIfChanged(f.path, f.b, f.mode); err != nil {
 			return err
 		}
@@ -125,7 +139,7 @@ func (macUI) Run(ctx context.Context, p *Provider) error {
 				id, _ := m.ID.(string)
 				go func() {
 					if exit, _ := menu.Activate(ctx, id, confirm); exit {
-						send(macMsg{Type: "quit"})
+						send(quitMsg(p.Home))
 					}
 				}()
 			case "confirmed":

@@ -239,7 +239,7 @@ var (
 )
 
 // TemplatePNG is the macOS menu bar template image: black on transparent, height px
-// tall (15 at 1x, 30 at 2x: a little smaller than the 18 pt menu bar items), as wide as
+// tall (16 at 1x, 32 at 2x: a little smaller than the 18 pt menu bar items), as wide as
 // the crown needs.
 func TemplatePNG(height int) []byte {
 	w := int(math.Ceil(float64(height) * crownViewBox[2] / crownViewBox[3]))
