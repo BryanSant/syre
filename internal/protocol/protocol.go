@@ -1146,10 +1146,17 @@ type FSRootsResult struct {
 	Error string   `json:"error,omitempty"`
 }
 
-// FSReadRequest reads Path, which must resolve inside one of Roots.
+// FileReadChunkMax bounds the bytes returned by one worker RPC.
+const FileReadChunkMax = 1 << 20
+
+// FSReadRequest reads Path, which must resolve inside one of Roots. A nonzero
+// Bytes requests original bytes at Offset for a previously inspected Version.
 type FSReadRequest struct {
-	Path  string   `json:"path"`
-	Roots []string `json:"roots"`
+	Path    string   `json:"path"`
+	Roots   []string `json:"roots"`
+	Bytes   int64    `json:"bytes,omitempty"`
+	Offset  int64    `json:"offset,omitempty"`
+	Version string   `json:"version,omitempty"`
 }
 
 // FS read failures (FSReadResult.Code, FSImageResult.Code).
@@ -1161,10 +1168,15 @@ const (
 	FSReadTooLarge = "too_large"
 )
 
-// FSReadResult is a file's current content (redacted; up to ToolFileReadMax, else the
-// head and Truncated; none when Binary). Code classifies a failure (FSRead*), Error says it.
+// FSReadResult describes the current file. Content is a redacted text preview
+// with a ToolFileReadMax limit. Data is present on a byte request. Version ties
+// successive byte requests to the inspected size and modification time.
 type FSReadResult struct {
 	Path      string `json:"path"`
+	MediaType string `json:"media_type,omitempty"`
+	Modified  string `json:"modified,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Data      []byte `json:"data,omitempty"`
 	Content   string `json:"content,omitempty"`
 	Size      int64  `json:"size"`
 	Truncated bool   `json:"truncated"`

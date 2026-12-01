@@ -3,7 +3,9 @@ package worker
 import (
 	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -127,8 +130,8 @@ func fsRead(req protocol.FSReadRequest, allowed []string) protocol.FSReadResult 
 		res.Code, res.Error = code, msg
 		return res
 	}
-	path := strings.TrimSpace(req.Path)
-	if path == "" || !filepath.IsAbs(path) {
+	path := req.Path
+	if !filepath.IsAbs(path) {
 		return fail(protocol.FSReadInvalid, "the path must be absolute")
 	}
 	path = filepath.Clean(path)
@@ -147,13 +150,44 @@ func fsRead(req protocol.FSReadRequest, allowed []string) protocol.FSReadResult 
 		}
 		return fail(protocol.FSReadInvalid, err.Error())
 	}
-	if !inside(resolved, roots) {
+	openRoot := containingRoot(resolved, roots)
+	if openRoot == "" {
 		return fail(protocol.FSReadOutside, "outside the session's folder")
 	}
-	if len(allowed) > 0 && !inside(resolved, resolveRoots(allowed)) {
-		return fail(protocol.FSReadOutside, "outside the folders this machine allows")
+	if len(allowed) > 0 {
+		allowedRoot := containingRoot(resolved, resolveRoots(allowed))
+		if allowedRoot == "" {
+			return fail(protocol.FSReadOutside, "outside the folders this machine allows")
+		}
+		if inside(allowedRoot, []string{openRoot}) {
+			openRoot = allowedRoot
+		}
 	}
-	fh, err := os.Open(resolved)
+	// Root confines the actual open even if a path component is replaced by a
+	// symlink after the initial authorization check.
+	root, err := os.OpenRoot(openRoot)
+	if err != nil {
+		return fail(protocol.FSReadInvalid, err.Error())
+	}
+	defer root.Close()
+	rel, err := filepath.Rel(openRoot, resolved)
+	if err != nil {
+		return fail(protocol.FSReadInvalid, err.Error())
+	}
+	info, err := root.Stat(rel)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return fail(protocol.FSReadNotFound, "file not found")
+		}
+		return fail(protocol.FSReadInvalid, err.Error())
+	}
+	if info.IsDir() {
+		return fail(protocol.FSReadIsDir, "that is a folder, not a file")
+	}
+	if !info.Mode().IsRegular() {
+		return fail(protocol.FSReadInvalid, "that is not a regular file")
+	}
+	fh, err := root.Open(rel)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return fail(protocol.FSReadNotFound, "file not found")
@@ -165,17 +199,33 @@ func fsRead(req protocol.FSReadRequest, allowed []string) protocol.FSReadResult 
 	if err != nil {
 		return fail(protocol.FSReadInvalid, err.Error())
 	}
-	if st.IsDir() {
-		return fail(protocol.FSReadIsDir, "that is a folder, not a file")
+	if !st.Mode().IsRegular() {
+		return fail(protocol.FSReadInvalid, "that is not a regular file")
 	}
 	res.Size = st.Size()
+	res.Modified = st.ModTime().UTC().Format(time.RFC3339Nano)
+	res.Version = fmt.Sprintf("%d:%d", st.Size(), st.ModTime().UnixNano())
+	if req.Bytes != 0 {
+		if req.Bytes < 0 || req.Bytes > protocol.FileReadChunkMax || req.Offset < 0 || req.Offset > st.Size() ||
+			req.Version != res.Version {
+			return fail(protocol.FSReadInvalid, "invalid range or file changed")
+		}
+		b := make([]byte, min(req.Bytes, st.Size()-req.Offset))
+		if len(b) > 0 {
+			if _, err := fh.ReadAt(b, req.Offset); err != nil {
+				return fail(protocol.FSReadInvalid, "file changed during transfer")
+			}
+		}
+		after, err := fh.Stat()
+		if err != nil || after.Size() != st.Size() || !after.ModTime().Equal(st.ModTime()) {
+			return fail(protocol.FSReadInvalid, "file changed during transfer")
+		}
+		res.Data = b
+		return res
+	}
 	b, err := io.ReadAll(io.LimitReader(fh, protocol.ToolFileReadMax+1))
 	if err != nil {
 		return fail(protocol.FSReadInvalid, err.Error())
-	}
-	if bytes.IndexByte(b[:min(len(b), 8<<10)], 0) >= 0 {
-		res.Binary = true
-		return res
 	}
 	if len(b) > protocol.ToolFileReadMax {
 		cut := protocol.ToolFileReadMax
@@ -184,8 +234,76 @@ func fsRead(req protocol.FSReadRequest, allowed []string) protocol.FSReadResult 
 		}
 		b, res.Truncated = b[:cut], true
 	}
-	res.Content = chat.Redact(string(b))
+	res.MediaType = fileMediaType(b, resolved)
+	res.Binary = !strings.HasPrefix(res.MediaType, "text/")
+	if !res.Binary {
+		res.Content = chat.Redact(string(b))
+	}
 	return res
+}
+
+// fileMediaType checks known signatures before classifying valid text.
+func fileMediaType(b []byte, path string) string {
+	if mt := detectImageMIME(b, path); mt != "" {
+		if mt != "image/bmp" || (len(b) >= 26 && bytes.Equal(b[6:10], []byte{0, 0, 0, 0})) {
+			return mt
+		}
+	}
+	if isSVG(b) {
+		return "image/svg+xml"
+	}
+	switch {
+	case bytes.HasPrefix(b, []byte("\x7fELF")), bytes.HasPrefix(b, []byte("MZ")) && bytes.IndexByte(b, 0) >= 0:
+		return "application/x-executable"
+	case bytes.HasPrefix(b, []byte("7z\xbc\xaf\x27\x1c")):
+		return "application/x-7z-compressed"
+	case bytes.HasPrefix(b, []byte("Rar!\x1a\x07")):
+		return "application/vnd.rar"
+	case len(b) >= 262 && string(b[257:262]) == "ustar":
+		return "application/x-tar"
+	}
+	mt := http.DetectContentType(b)
+	if strings.HasPrefix(mt, "text/") || mt == "application/octet-stream" || mt == "image/bmp" {
+		if isText(b) {
+			return "text/plain"
+		}
+		return "application/octet-stream"
+	}
+	return mt
+}
+
+func isText(b []byte) bool {
+	if !utf8.Valid(b) {
+		return false
+	}
+	for _, c := range b {
+		if c < 0x20 && !(c >= '\t' && c <= '\r') && c != 0x1b {
+			return false
+		}
+	}
+	return true
+}
+
+func containingRoot(path string, roots []string) string {
+	for _, root := range roots {
+		if gitutil.PathContains(root, path) {
+			return root
+		}
+	}
+	return ""
+}
+
+func isSVG(b []byte) bool {
+	d := xml.NewDecoder(bytes.NewReader(b[:min(len(b), 16<<10)]))
+	for {
+		t, err := d.Token()
+		if err != nil {
+			return false
+		}
+		if root, ok := t.(xml.StartElement); ok {
+			return root.Name.Local == "svg" && (root.Name.Space == "" || root.Name.Space == "http://www.w3.org/2000/svg")
+		}
+	}
 }
 
 // fsImage reads a bounded image file inside req.Roots (and allowed, when set) for chat

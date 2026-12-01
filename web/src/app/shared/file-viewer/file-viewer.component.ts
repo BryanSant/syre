@@ -20,6 +20,10 @@ import { PathComponent } from '../file-path/path.component';
 import { pathParts } from '../file-path/path-display';
 import { IconComponent } from '../icon.component';
 import { TooltipDirective } from '../tooltip.directive';
+import { DatePipe, DecimalPipe } from '@angular/common';
+import { DocumentPreviewComponent } from './document-preview.component';
+import { FileImageComponent } from './file-image.component';
+import { fileUrl, imagePath, previewFormat } from './file-preview-path';
 import { languageFor } from './file-language';
 import {
   FileViewRequest,
@@ -31,6 +35,7 @@ import {
   isWriteCall,
   recordedFile,
   snapshotNote,
+  snapshotFor,
 } from './file-view-model';
 import { FileViewerService, Loaded } from './file-viewer.service';
 import { MonacoViewComponent } from './monaco-view.component';
@@ -56,7 +61,17 @@ let nextId = 0;
   selector: 'sy-file-viewer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MonacoViewComponent, PathComponent, TooltipDirective, ContextMenuDirective],
+  imports: [
+    IconComponent,
+    MonacoViewComponent,
+    PathComponent,
+    TooltipDirective,
+    ContextMenuDirective,
+    FileImageComponent,
+    DocumentPreviewComponent,
+    DatePipe,
+    DecimalPipe,
+  ],
   host: { class: 'flex flex-col min-h-0 min-w-0 bg-[var(--sy-surface-1)]' },
   template: `
     <header class="flex items-center gap-2 px-3 py-2 border-b border-[var(--sy-hairline)] shrink-0">
@@ -174,7 +189,9 @@ let nextId = 0;
         <span class="text-[var(--sy-text)]">{{ recordedLabel() }}</span>
       }
       @if (editorError(); as e) {
-        <span class="text-[var(--sy-amber)]" role="alert" data-testid="file-viewer-editor-error">{{ e }}</span>
+        <span class="text-[var(--sy-amber)]" role="alert" data-testid="file-viewer-editor-error">{{
+          e
+        }}</span>
       }
       @for (n of notes(); track n) {
         <span
@@ -183,8 +200,36 @@ let nextId = 0;
           ><app-icon name="info" [size]="11" />{{ n }}</span
         >
       }
+      @if (format(); as format) {
+        <div class="flex gap-2" aria-label="Document view">
+          <button
+            type="button"
+            class="sy-fv-link"
+            [attr.aria-pressed]="!showSource()"
+            (click)="showSource.set(false)"
+          >
+            Preview
+          </button>
+          <button
+            type="button"
+            class="sy-fv-link"
+            [attr.aria-pressed]="showSource()"
+            (click)="showSource.set(true)"
+          >
+            Source
+          </button>
+        </div>
+        @if (
+          !showSource() &&
+          version() === 'recorded' &&
+          req().source &&
+          (format === 'markdown' || format === 'asciidoc')
+        ) {
+          <span class="text-[var(--sy-text-muted)]">Linked files use their current versions.</span>
+        }
+      }
       <span class="flex-1"></span>
-      @if (req().source && (hasRecorded() || version() === 'current')) {
+      @if (req().source && req().call && (version() === 'recorded' || hasRecorded())) {
         <button
           type="button"
           class="sy-fv-link"
@@ -233,21 +278,85 @@ let nextId = 0;
             data-testid="file-viewer-diff"
           />
         }
+        @case ('image') {
+          <sy-file-image [src]="body().text ?? ''" [name]="titleParts().name || path()" />
+        }
+        @case ('binary') {
+          <section class="absolute inset-0 overflow-auto p-4" aria-label="File properties">
+            <table class="sy-file-properties">
+              <tbody>
+                <tr>
+                  <th scope="row">Filename</th>
+                  <td>{{ titleParts().name || path() }}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Type</th>
+                  <td>{{ currentMeta()?.media_type || 'Binary file' }}</td>
+                </tr>
+                @if (currentMeta()?.size != null) {
+                  <tr>
+                    <th scope="row">Size</th>
+                    <td>{{ currentMeta()?.size | number }} bytes</td>
+                  </tr>
+                }
+                @if (currentMeta()?.modified; as modified) {
+                  <tr>
+                    <th scope="row">Modified</th>
+                    <td>{{ modified | date: 'medium' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            @if (downloadUrl(); as url) {
+              <a class="sy-fv-link inline-block mt-3" [href]="url" download>Download</a>
+            } @else {
+              <p class="mt-3" role="status">
+                {{
+                  version() === 'recorded'
+                    ? 'The original bytes were not recorded for this version.'
+                    : 'Downloads are unavailable on this worker.'
+                }}
+              </p>
+            }
+          </section>
+        }
         @default {
-          <sy-monaco-view
-            class="absolute inset-0"
-            mode="file"
-            [text]="body().text ?? ''"
-            [language]="language()"
-            [firstLine]="body().firstLine ?? 1"
-            [line]="req().line"
-            data-testid="file-viewer-file"
-          />
+          @if (activePreview(); as format) {
+            <sy-document-preview
+              [format]="format"
+              [text]="body().text ?? ''"
+              [path]="documentPath()"
+              [source]="req().source"
+            />
+          } @else {
+            <sy-monaco-view
+              class="absolute inset-0"
+              mode="file"
+              [text]="body().text ?? ''"
+              [language]="language()"
+              [firstLine]="body().firstLine ?? 1"
+              [line]="req().line"
+              data-testid="file-viewer-file"
+            />
+          }
         }
       }
     </div>
   `,
   styles: `
+    .sy-file-properties th,
+    .sy-file-properties td {
+      padding: 0.5rem 1rem;
+      border-bottom: 1px solid var(--sy-border);
+    }
+    .sy-file-properties th {
+      text-align: left;
+    }
+    .sy-fv-link[aria-pressed='true'] {
+      font-weight: 650;
+      text-decoration: underline;
+    }
+
     .sy-fv-seg {
       border: 0;
       background: transparent;
@@ -413,9 +522,10 @@ export class FileViewerComponent {
     const call = this.req().call;
     return call ? recordedFile(call, this.det(), this.path()) : null;
   });
-  readonly canDiff = computed(() => !!this.diff());
+  readonly canDiff = computed(() => !imagePath(this.path()) && !!this.diff());
   readonly hasFile = computed(() => !!this.recorded());
-  readonly hasRecorded = computed(() => this.canDiff() || this.hasFile());
+  readonly recordedBinary = computed(() => !!snapshotFor(this.det(), this.path())?.binary);
+  readonly hasRecorded = computed(() => this.canDiff() || this.hasFile() || this.recordedBinary());
   /** What the recorded body shows: the diff when asked for and there is one, else the file. */
   readonly showing = computed<'file' | 'diff'>(() => {
     if (this.version() === 'current') return 'file';
@@ -424,6 +534,28 @@ export class FileViewerComponent {
     return this.canDiff() ? 'diff' : 'file';
   });
   readonly language = computed(() => languageFor(this.path()));
+  readonly documentPath = computed(
+    () => this.currentMeta()?.path || this.titleParts().absolute || this.path(),
+  );
+  readonly currentMeta = computed(() => {
+    const current = this.current();
+    return this.version() === 'current' && current?.state === 'ok' ? current.value : undefined;
+  });
+  readonly downloadUrl = computed(() => {
+    const source = this.req().source;
+    const file = this.currentMeta();
+    return source && file?.can_download ? fileUrl(source, file.path, 'download') : undefined;
+  });
+  readonly format = computed(() =>
+    this.body().kind === 'file' ? previewFormat(this.path()) : undefined,
+  );
+  readonly showSource = linkedSignal(() => {
+    this.req();
+    this.path();
+    this.version();
+    return false;
+  });
+  readonly activePreview = computed(() => (this.showSource() ? undefined : this.format()));
 
   readonly recordedLabel = computed(() => {
     const call = this.req().call;
@@ -438,10 +570,15 @@ export class FileViewerComponent {
   readonly notes = computed<string[]>(() => {
     const out: string[] = [];
     const call = this.req().call;
-    if (this.version() === 'current' || !call) return out;
+    if (this.version() === 'current') {
+      if (this.currentMeta()?.truncated && this.body().kind === 'file')
+        out.push('Only the start of the file is shown.');
+      return out;
+    }
+    if (!call) return out;
     const det = this.det();
     const note = snapshotNote(det, this.path());
-    if (note) out.push(note);
+    if (note && !this.recordedBinary()) out.push(note);
     const rec = this.recorded();
     if (this.showing() === 'file' && rec?.truncated) {
       out.push(
@@ -457,7 +594,7 @@ export class FileViewerComponent {
   });
 
   readonly body = computed<{
-    kind: 'loading' | 'message' | 'file' | 'diff';
+    kind: 'loading' | 'message' | 'file' | 'diff' | 'image' | 'binary';
     text?: string;
     original?: string;
     modified?: string;
@@ -468,9 +605,12 @@ export class FileViewerComponent {
       const c = this.current();
       if (!c || c.state === 'loading') return { kind: 'loading' };
       if (c.state === 'error') return { kind: 'message', text: c.message };
-      if (c.value.binary)
-        return { kind: 'message', text: 'This is a binary file; it is not shown.' };
-      return { kind: 'file', text: c.value.content ?? '', firstLine: 1 };
+      const src = this.req().source;
+      if (src && c.value.media_type?.startsWith('image/')) {
+        return { kind: 'image', text: fileUrl(src, c.value.path, 'image') };
+      }
+      if (c.value.binary) return { kind: 'binary' };
+      return this.fileBody(c.value.content ?? '', 1);
     }
     if (this.detail().state === 'loading') return { kind: 'loading' };
     if (this.showing() === 'diff') {
@@ -478,7 +618,9 @@ export class FileViewerComponent {
       return { kind: 'diff', original: d.original, modified: d.modified, whole: d.whole };
     }
     const r = this.recorded();
-    if (r) return { kind: 'file', text: r.text, firstLine: r.firstLine };
+    if (this.recordedBinary()) return { kind: imagePath(this.path()) ? 'image' : 'binary' };
+    if (r) return this.fileBody(r.text, r.firstLine);
+    if (imagePath(this.path())) return { kind: 'image' };
     return {
       kind: 'message',
       text: this.req().source
@@ -486,6 +628,17 @@ export class FileViewerComponent {
         : 'This call doesn’t carry the file.',
     };
   });
+
+  private fileBody(text: string, firstLine: number) {
+    if (/\.svg$/i.test(this.path())) {
+      return {
+        kind: 'image' as const,
+        text: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text),
+      };
+    }
+    if (this.version() === 'recorded' && imagePath(this.path())) return { kind: 'image' as const };
+    return { kind: 'file' as const, text, firstLine };
+  }
 
   constructor() {
     // Ask the hub whether the button shows for this request's files.

@@ -13,20 +13,17 @@
           "/index.html",
           "/manifest.webmanifest",
           "/*.css",
-          "/*.js",
-          "!/monaco-runtime-*.js",
-          "!/worker-*.js"
+          "/main-*.js"
         ]
       }
     },
     {
-      "name": "editor",
+      "name": "lazy-assets",
       "installMode": "lazy",
       "updateMode": "lazy",
       "resources": {
         "files": [
-          "/monaco-runtime-*.js",
-          "/worker-*.js",
+          "/*.js",
           "/monaco/**"
         ]
       }

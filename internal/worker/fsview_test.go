@@ -223,3 +223,40 @@ func TestFSImageContainmentAndCap(t *testing.T) {
 		t.Errorf("svg file = %+v", res)
 	}
 }
+
+func TestFSReadFileTypesAndOriginalBytes(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name, data, media string
+		binary            bool
+	}{
+		{"script", "#!/bin/sh\nprintf 'hello'\n", "text/plain", false},
+		{"icon", `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`, "image/svg+xml", true},
+		{"archive.md", "PK\x03\x04\x00\xff", "application/zip", true},
+		{"bpm-notes", "BMP notes are text", "text/plain", false},
+		{"unknown", "\x01\x02\x03", "application/octet-stream", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(root, tc.name)
+			if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			req := protocol.FSReadRequest{Path: path, Roots: []string{root}}
+			meta := fsRead(req, nil)
+			if meta.Code != "" || meta.MediaType != tc.media || meta.Binary != tc.binary ||
+				meta.Size != int64(len(tc.data)) || meta.Modified == "" || meta.Version == "" {
+				t.Fatalf("unexpected metadata: %+v", meta)
+			}
+			req.Bytes, req.Offset, req.Version = 2, 1, meta.Version
+			if chunk := fsRead(req, nil); chunk.Code != "" || string(chunk.Data) != tc.data[1:3] {
+				t.Fatalf("unexpected chunk: %+v", chunk)
+			}
+			if err := os.WriteFile(path, []byte(tc.data+"more"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if chunk := fsRead(req, nil); chunk.Code == "" || len(chunk.Data) != 0 {
+				t.Fatalf("served changed file: %+v", chunk)
+			}
+		})
+	}
+}

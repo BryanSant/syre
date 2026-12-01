@@ -30,6 +30,9 @@ export interface ToolCallDetail {
 /** GET /api/{scope}/{id}/file: the file as it is now on the worker. */
 export interface CurrentFile {
   path: string;
+  media_type?: string;
+  modified?: string;
+  can_download?: boolean;
   content?: string;
   size?: number;
   truncated?: boolean;

@@ -57,3 +57,10 @@ Angular CLI does not come with an end-to-end testing framework by default. You c
 ## Additional Resources
 
 For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+
+## File previews
+
+Markdown previews render fenced `mermaid`, `dot`, and `graphviz` blocks. Use Mermaid
+`pie` or `xychart` for charts. Other fences display as code, with syntax highlighting
+for recognized languages. Paths in links and images resolve from the document's folder.
+AsciiDoc previews support local images and links. Include directives are disabled.

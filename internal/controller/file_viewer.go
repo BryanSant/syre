@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"mime"
 	"net/http"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -207,8 +210,8 @@ func (s *Server) handleToolCallDetail(w http.ResponseWriter, r *http.Request, sc
 // handleSessionFile serves GET /api/{chats,tasks}/{id}/file?path=: the file as it is now
 // on the session's machine, only inside the session's folders.
 func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fileScope) {
-	path := strings.TrimSpace(r.URL.Query().Get("path"))
-	if path == "" {
+	path := r.URL.Query().Get("path")
+	if strings.TrimSpace(path) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
 		return
 	}
@@ -237,10 +240,95 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": res.Error})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"path": res.Path, "content": res.Content, "size": res.Size, "truncated": res.Truncated, "binary": res.Binary,
-	})
+	switch r.URL.Query().Get("view") {
+	case "image":
+		if !isSafeImageMIME(res.MediaType) && res.MediaType != "image/svg+xml" {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "unsupported image type"})
+			return
+		}
+		s.serveFileBytes(w, r, sc, path, res, false)
+	case "download":
+		if !res.Binary {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "downloads are available for binary files"})
+			return
+		}
+		s.serveFileBytes(w, r, sc, path, res, true)
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"path": res.Path, "content": res.Content, "size": res.Size, "truncated": res.Truncated, "binary": res.Binary,
+			"media_type": res.MediaType, "modified": res.Modified, "can_download": res.Binary && res.Version != "",
+		})
+	}
 }
+
+// serveFileBytes uses bounded worker RPCs so the HTTP response can stream without
+// buffering the whole file on either machine.
+func (s *Server) serveFileBytes(w http.ResponseWriter, r *http.Request, sc fileScope, filename string, meta protocol.FSReadResult, attachment bool) {
+	if meta.Version == "" {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "this worker does not support original file bytes"})
+		return
+	}
+	for offset := int64(0); ; {
+		want := min(protocol.FileReadChunkMax, meta.Size-offset)
+		var data []byte
+		if want > 0 {
+			// After headers are sent, leave the response short on failure so the client treats
+			// it as an incomplete transfer. Use the normal RPC error handler up front.
+			var sink http.ResponseWriter = w
+			if offset > 0 {
+				sink = &discardFileErrors{header: make(http.Header)}
+			}
+			env, ok := s.workerRPC(sink, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{
+				Path: filename, Roots: sc.dirs, Bytes: want, Offset: offset, Version: meta.Version,
+			})
+			if !ok {
+				return
+			}
+			res, err := protocol.DecodePayload[protocol.FSReadResult](env)
+			if err != nil || res.Code != "" || res.Version != meta.Version || int64(len(res.Data)) != want {
+				if offset == 0 {
+					writeJSON(w, http.StatusConflict, map[string]string{"error": "file changed or became unavailable"})
+				}
+				return
+			}
+			data = res.Data
+		}
+
+		if offset == 0 {
+			mediaType := meta.MediaType
+			if attachment {
+				mediaType = "application/octet-stream"
+				name := path.Base(strings.ReplaceAll(meta.Path, "\\", "/"))
+				w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+			}
+			w.Header().Set("Content-Type", mediaType)
+			w.Header().Set("Content-Length", strconv.FormatInt(meta.Size, 10))
+			w.Header().Set("Cache-Control", "private, no-store")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			policy := "default-src 'none'; sandbox"
+			if !attachment && mediaType == "image/svg+xml" {
+				policy += "; style-src 'unsafe-inline'"
+			}
+			w.Header().Set("Content-Security-Policy", policy)
+			w.WriteHeader(http.StatusOK)
+		}
+		if _, err := w.Write(data); err != nil {
+			return
+		}
+		offset += want
+		if offset == meta.Size {
+			return
+		}
+	}
+}
+
+type discardFileErrors struct {
+	header http.Header
+}
+
+func (d *discardFileErrors) Header() http.Header       { return d.header }
+func (*discardFileErrors) WriteHeader(int)             {}
+func (*discardFileErrors) Write(p []byte) (int, error) { return len(p), nil }
 
 // handleSessionImage serves GET /api/{chats,tasks}/{id}/image?id=|path=: either an
 // inline image stored by the hub for this chat (?id=) or a bounded image file inside

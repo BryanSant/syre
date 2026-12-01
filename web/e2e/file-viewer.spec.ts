@@ -146,3 +146,146 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   await page.locator('[data-testid^="close-tab-file-"]').click();
   await expect(fileTab).toHaveCount(0);
 });
+
+test('README previews render linked media, charts, and other file types', async ({ page }) => {
+  test.setTimeout(90_000);
+  const env = loadEnv();
+  const repo = fs.mkdtempSync(path.join(env.workdir, 'file-previews-'));
+  execFileSync('git', ['init', '-q', repo]);
+  fs.writeFileSync(
+    path.join(repo, 'README.md'),
+    [
+      '# Media guide',
+      '',
+      '| Format | Preview |',
+      '| --- | --- |',
+      '| SVG | Image |',
+      '',
+      '![Local icon](assets/icon.svg)',
+      '',
+      '[Open image](assets/icon.svg) · [Open archive](archive.zip) · [Open graph](graph.dot) · [Open guide](guide.adoc) · [Open chart](chart.mmd)',
+      '',
+      '~~~go',
+      'package example',
+      '~~~',
+      '',
+      '~~~mermaid',
+      'pie',
+      '  "Ready" : 2',
+      '  "Queued" : 1',
+      '~~~',
+      '',
+      '~~~dot',
+      'digraph { Start -> Finish }',
+      '~~~',
+      '',
+      '~~~dot',
+      'digraph {',
+      '~~~',
+      '',
+      '~~~unknown',
+      'Readable fallback',
+      '~~~',
+    ].join('\n'),
+  );
+  fs.mkdirSync(path.join(repo, 'assets'));
+  fs.writeFileSync(
+    path.join(repo, 'assets', 'icon.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="blue"/></svg>',
+  );
+  const archive = Buffer.alloc(1_100_000, 0xab);
+  archive.set([0x50, 0x4b, 3, 4]);
+  fs.writeFileSync(path.join(repo, 'archive.zip'), archive);
+  fs.writeFileSync(path.join(repo, 'graph.dot'), 'digraph { A -> B }');
+  fs.writeFileSync(path.join(repo, 'chart.mmd'), 'flowchart LR\n  A --> B');
+  fs.writeFileSync(
+    path.join(repo, 'guide.adoc'),
+    '= AsciiDoc guide\n\nimage::assets/icon.svg[AsciiDoc icon]\n',
+  );
+
+  await page.goto(env.baseURL);
+  await page.getByRole('button', { name: 'Use recovery key' }).click();
+  await page.locator('#token').fill(env.adminToken);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.locator('#token')).toBeHidden();
+
+  const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', {
+    title: 'File previews',
+    agent: 'mock',
+    cwd: repo,
+  });
+  await page.goto(`${env.baseURL}/command/${chat.sid}`);
+  const reply = page.getByTestId('session-reply');
+  await reply.fill('Read the media guide');
+  await reply.press('Enter');
+  const read = page
+    .locator('sy-session-tab sy-tool-call-card')
+    .filter({
+      has: page.locator('[data-tool-status="completed"]'),
+    })
+    .filter({ hasText: 'README.md' });
+  await read.locator('button[aria-expanded]').click();
+  const modal = page.getByTestId('file-viewer-modal');
+  const document = modal.locator('sy-document-preview');
+  const openReadme = async () => {
+    await read.getByTestId('tool-open-file').click();
+    await expect(document.getByRole('heading', { name: 'Syre' })).toBeVisible();
+    await modal.getByRole('button', { name: 'Open current version' }).click();
+    await expect(document.getByRole('heading', { name: 'Media guide' })).toBeVisible();
+  };
+  const imageLoaded = async (name: string) => {
+    await expect
+      .poll(() =>
+        modal
+          .getByRole('img', { name })
+          .evaluate((element: HTMLImageElement) => element.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+  };
+
+  await openReadme();
+  await imageLoaded('Local icon');
+  await imageLoaded('Mermaid diagram or chart');
+  await imageLoaded('Graphviz diagram');
+  await expect(document.locator('.hljs-keyword')).toHaveText('package');
+  await expect(document.getByRole('table')).toContainText('SVG');
+  await expect(document).toContainText('This diagram could not be rendered.');
+  await expect(document).toContainText('Readable fallback');
+  await modal.getByRole('button', { name: 'Source', exact: true }).click();
+  await expect(modal.getByTestId('file-viewer-file')).toBeVisible();
+  await modal.getByRole('button', { name: 'Preview', exact: true }).click();
+
+  await document.getByRole('link', { name: 'Open image' }).click();
+  await imageLoaded('icon.svg');
+  await modal.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(modal.getByRole('img', { name: 'icon.svg' })).toHaveCSS('width', '200px');
+  await modal.getByRole('button', { name: 'Actual size' }).click();
+  await expect(modal.getByRole('img', { name: 'icon.svg' })).toHaveCSS('width', '160px');
+  await expect(modal.getByRole('button', { name: 'Source', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await openReadme();
+  await document.getByRole('link', { name: 'Open archive' }).click();
+  await expect(modal.getByRole('table')).toContainText('application/zip');
+  const downloadPromise = page.waitForEvent('download');
+  await modal.getByRole('link', { name: 'Download' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('archive.zip');
+  expect(fs.readFileSync(await download.path())).toEqual(archive);
+  await page.keyboard.press('Escape');
+
+  for (const [link, image] of [
+    ['Open graph', 'Graphviz diagram'],
+    ['Open chart', 'Mermaid diagram or chart'],
+    ['Open guide', 'AsciiDoc icon'],
+  ]) {
+    await openReadme();
+    await document.getByRole('link', { name: link }).click();
+    await imageLoaded(image);
+    await expect(modal.getByRole('button', { name: 'Preview', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+  }
+});
