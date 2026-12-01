@@ -857,7 +857,12 @@ func TestEventDeliveryToExecutorAndNextTurnNote(t *testing.T) {
 	if !strings.HasPrefix(op.Text, eventNotePrefix) || !strings.Contains(op.Text, "nginx") || !strings.Contains(op.Text, "Hold") || !strings.Contains(op.Text, "ask") {
 		t.Fatalf("executor note: %q", op.Text)
 	}
-	notices, _ := cs.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindNotice})
+	// The notice is recorded right after the prompt goes out: wait for it.
+	var notices []store.FleetEvent
+	waitFor(t, 3*time.Second, "the notice event", func() bool {
+		notices, _ = cs.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindNotice})
+		return len(notices) > 0
+	})
 	if len(notices) != 1 || notices[0].ChatID != orch.ID {
 		t.Fatalf("notice events: %+v", notices)
 	}
