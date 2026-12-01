@@ -45,17 +45,17 @@ export function expiresIn(expiresAt: string, now: number): string {
 
       <div class="flex items-center gap-3 fs-11">
         <label class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)] cursor-pointer">
-          <input type="checkbox" [ngModel]="sandbox()" (ngModelChange)="sandbox.set($event)" class="accent-[#4a668a]" />
+          <input type="checkbox" [ngModel]="sandbox()" (ngModelChange)="sandbox.set($event)" class="accent-[var(--sy-blue)]" />
           <span>Opt-in sandboxed mode</span>
         </label>
         <label class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)] cursor-pointer">
-          <input type="checkbox" [ngModel]="enableMock()" (ngModelChange)="enableMock.set($event)" class="accent-[#4a668a]" />
+          <input type="checkbox" [ngModel]="enableMock()" (ngModelChange)="enableMock.set($event)" class="accent-[var(--sy-blue)]" />
           <span>Include mock driver</span>
         </label>
       </div>
 
       @if (error()) {
-        <div role="alert" class="rounded-lg bg-[#e05d5d]/10 px-3 py-2.5 fs-11.5 text-[var(--sy-red)] break-words">{{ error() }}</div>
+        <div role="alert" class="rounded-lg bg-[var(--sy-red-soft)] px-3 py-2.5 fs-11.5 text-[var(--sy-red)] break-words">{{ error() }}</div>
       }
 
       @if (code(); as jc) {
@@ -75,7 +75,7 @@ export function expiresIn(expiresAt: string, now: number): string {
               type="button"
               (click)="copy()"
               [disabled]="status() !== 'pending'"
-              class="inline-flex items-center gap-1 rounded px-2 py-0.5 bg-[#202228] hover:bg-[#2a2c34] active:scale-95 text-[var(--sy-text)] transition cursor-pointer disabled:opacity-50"
+              class="inline-flex items-center gap-1 rounded px-2 py-0.5 bg-[var(--sy-raised)] hover:bg-[var(--sy-raised-strong)] active:scale-95 text-[var(--sy-text)] transition cursor-pointer disabled:opacity-50"
             >
               <app-icon name="copy" [size]="11" />
               <span>{{ copied() ? 'Copied' : 'Copy' }}</span>
@@ -102,14 +102,14 @@ export function expiresIn(expiresAt: string, now: number): string {
               </span>
             } @else {
               <span class="inline-flex items-center gap-1.5 fs-11 text-[var(--sy-text)]" data-testid="joined-state">
-                <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin"></span>
+                <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin"></span>
                 <span>Joined · connecting...</span>
               </span>
             }
           </div>
         } @else if (status() === 'pending') {
           <div class="flex items-center gap-2 fs-11.5 text-[var(--sy-text-muted)]">
-            <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin"></span>
+            <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin"></span>
             <span>Waiting for the machine to join...</span>
           </div>
         }
@@ -120,7 +120,7 @@ export function expiresIn(expiresAt: string, now: number): string {
           </button>
         }
       } @else if (busy()) {
-        <div class="rounded-lg bg-[#151619] px-3 py-3 fs-12 text-[var(--sy-text-muted)]">Creating a join code...</div>
+        <div class="rounded-lg bg-[var(--sy-surface-card)] px-3 py-3 fs-12 text-[var(--sy-text-muted)]">Creating a join code...</div>
       }
     </div>
   `,

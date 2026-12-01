@@ -87,7 +87,7 @@ function isAbort(err: unknown): boolean {
         </div>
       </div>
 
-      <div class="flex items-center gap-1 rounded-lg bg-[#151619] p-1 fs-12" role="tablist" aria-label="How to add the machine">
+      <div class="flex items-center gap-1 rounded-lg bg-[var(--sy-surface-well)] p-1 fs-12" role="tablist" aria-label="How to add the machine">
         <button
           type="button"
           role="tab"
@@ -95,9 +95,9 @@ function isAbort(err: unknown): boolean {
           [attr.aria-selected]="tab() === 'auto'"
           (click)="tab.set('auto')"
           class="flex-1 rounded-md px-3 py-1.5 transition cursor-pointer"
-          [class.bg-[#2a2c34]]="tab() === 'auto'"
-          [class.text-[#ececed]]="tab() === 'auto'"
-          [class.text-[#8a8c94]]="tab() !== 'auto'"
+          [class]="tab() === 'auto'
+            ? 'bg-[var(--sy-surface-2)] text-[var(--sy-text)] font-medium shadow-[var(--sy-shadow-raised)]'
+            : 'text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] hover:bg-[var(--sy-raised)]'"
           data-testid="add-machine-tab-auto"
         >
           This machine &amp; ssh
@@ -109,9 +109,9 @@ function isAbort(err: unknown): boolean {
           [attr.aria-selected]="tab() === 'manual'"
           (click)="tab.set('manual')"
           class="flex-1 rounded-md px-3 py-1.5 transition cursor-pointer"
-          [class.bg-[#2a2c34]]="tab() === 'manual'"
-          [class.text-[#ececed]]="tab() === 'manual'"
-          [class.text-[#8a8c94]]="tab() !== 'manual'"
+          [class]="tab() === 'manual'
+            ? 'bg-[var(--sy-surface-2)] text-[var(--sy-text)] font-medium shadow-[var(--sy-shadow-raised)]'
+            : 'text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] hover:bg-[var(--sy-raised)]'"
           data-testid="add-machine-tab-manual"
         >
           Manual
@@ -127,17 +127,17 @@ function isAbort(err: unknown): boolean {
       <div class="space-y-2" data-testid="local-host">
         <div class="fs-11 text-[var(--sy-text-muted)]">This machine</div>
         @if (setup.loading() && !local()) {
-          <div class="rounded-lg bg-[#151619] px-3 py-3 fs-12 text-[var(--sy-text-muted)]">Looking for syred...</div>
+          <div class="rounded-lg bg-[var(--sy-surface-card)] px-3 py-3 fs-12 text-[var(--sy-text-muted)]">Looking for syred...</div>
         } @else if (local(); as lh) {
-          <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-[#22242a]/80 transition">
+          <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-[var(--sy-raised)] transition">
             <div class="flex items-center gap-2.5 min-w-0">
               <app-icon name="monitor" [size]="14" class="text-[var(--sy-text-muted)]" />
               <div class="min-w-0">
                 <div class="fs-12.5 font-medium text-[var(--sy-text)] truncate">This machine ({{ lh.hostname }})</div>
                 <div
                   class="fs-11.5 truncate"
-                  [class.text-[#86888f]]="lh.syred_found && !lh.error && lh.launch_state !== 'failed'"
-                  [class.text-[#f09595]]="!lh.syred_found || !!lh.error || lh.launch_state === 'failed'"
+                  [class.text-[var(--sy-text-muted)]]="lh.syred_found && !lh.error && lh.launch_state !== 'failed'"
+                  [class.text-[var(--sy-red)]]="!lh.syred_found || !!lh.error || lh.launch_state === 'failed'"
                   [syTooltip]="localSummary()"
                   data-testid="local-host-state"
                 >
@@ -152,8 +152,8 @@ function isAbort(err: unknown): boolean {
                   <span>Online</span>
                 </span>
               } @else if (localPhase() === 'starting') {
-                <span class="inline-flex items-center gap-1.5 rounded-md bg-[#24262d] px-3 py-1 fs-11 text-[var(--sy-text)]">
-                  <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin"></span>
+                <span class="inline-flex items-center gap-1.5 rounded-md bg-[var(--sy-raised)] px-3 py-1 fs-11 text-[var(--sy-text)]">
+                  <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin"></span>
                   <span>Starting syred...</span>
                 </span>
               } @else if (lh.syred_found || lh.connected) {
@@ -170,13 +170,13 @@ function isAbort(err: unknown): boolean {
             </div>
           </div>
         } @else if (setup.error()) {
-          <div class="rounded-lg bg-[#151619] px-3 py-3 fs-12 text-[var(--sy-text-muted)]">Could not check this machine: {{ setup.error() }}</div>
+          <div class="rounded-lg bg-[var(--sy-surface-card)] px-3 py-3 fs-12 text-[var(--sy-text-muted)]">Could not check this machine: {{ setup.error() }}</div>
         }
         @if (localMsg()) {
-          <div class="rounded-lg bg-[#69b879]/10 px-3 py-2.5 fs-11.5 text-[#98dba5]">{{ localMsg() }}</div>
+          <div class="rounded-lg bg-[var(--sy-green-soft)] px-3 py-2.5 fs-11.5 text-[var(--sy-green)]">{{ localMsg() }}</div>
         }
         @if (localError()) {
-          <div role="alert" class="rounded-lg bg-[#e05d5d]/10 px-3 py-2.5 fs-11.5 text-[var(--sy-red)] break-words">{{ localError() }}</div>
+          <div role="alert" class="rounded-lg bg-[var(--sy-red-soft)] px-3 py-2.5 fs-11.5 text-[var(--sy-red)] break-words">{{ localError() }}</div>
         }
       </div>
 
@@ -187,13 +187,13 @@ function isAbort(err: unknown): boolean {
         @if (sshHostsLoading()) {
           <div class="py-6 text-center fs-12 text-[var(--sy-text-muted)]">Reading ~/.ssh/config...</div>
         } @else if (sshHosts().length === 0) {
-          <div class="rounded-lg bg-[#151619] px-3 py-3 fs-12 text-[var(--sy-text-muted)]">
+          <div class="rounded-lg bg-[var(--sy-surface-card)] px-3 py-3 fs-12 text-[var(--sy-text-muted)]">
             No hosts found in <code class="font-mono-ide text-[var(--sy-text-secondary)]">~/.ssh/config</code>. Enter an SSH target below or use the manual command.
           </div>
         } @else {
           <div class="max-h-[290px] overflow-y-auto -mx-1 px-1 space-y-1">
             @for (host of sshHosts(); track host.alias) {
-              <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-[#22242a]/80 transition">
+              <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-[var(--sy-raised)] transition">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <app-icon name="server" [size]="14" class="text-[var(--sy-text-muted)]" />
                   <span class="fs-12.5 font-medium text-[var(--sy-text)] shrink-0">{{ host.alias }}</span>
@@ -212,8 +212,8 @@ function isAbort(err: unknown): boolean {
                       <span>Added · Details</span>
                     </button>
                   } @else if (bootstrappingTarget() === host.alias) {
-                    <span class="inline-flex items-center gap-1.5 rounded-md bg-[#24262d] px-3 py-1 fs-11 text-[var(--sy-text)]">
-                      <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin"></span>
+                    <span class="inline-flex items-center gap-1.5 rounded-md bg-[var(--sy-raised)] px-3 py-1 fs-11 text-[var(--sy-text)]">
+                      <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin"></span>
                       <span>{{ sshStageLabel() || 'Connecting...' }}</span>
                     </span>
                   } @else {
@@ -259,13 +259,13 @@ function isAbort(err: unknown): boolean {
 
       @if (bootstrappingTarget() && sshStageDetail()) {
         <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 flex items-center gap-2 fs-11.5 text-[var(--sy-text-secondary)]">
-          <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[#60a5fa] border-t-transparent sy-ring-spin shrink-0"></span>
+          <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin shrink-0"></span>
           <span class="font-medium text-[var(--sy-text)]">{{ sshStageLabel() }}:</span>
           <span class="truncate">{{ sshStageDetail() }}</span>
         </div>
       }
       @if (sshStatusMsg()) {
-        <div class="rounded-lg bg-[#69b879]/10 px-3 py-2.5 fs-11.5 text-[#98dba5]">
+        <div class="rounded-lg bg-[var(--sy-green-soft)] px-3 py-2.5 fs-11.5 text-[var(--sy-green)]">
           {{ sshStatusMsg() }}
         </div>
       }
@@ -274,23 +274,23 @@ function isAbort(err: unknown): boolean {
           role="alertdialog"
           aria-labelledby="sy-hostkey-title"
           aria-describedby="sy-hostkey-desc"
-          class="rounded-lg bg-[#d9a043]/10 px-3 py-3 space-y-2.5 fs-11.5 text-[#e8c88a]"
+          class="rounded-lg bg-[var(--sy-amber-soft)] px-3 py-3 space-y-2.5 fs-11.5 text-[var(--sy-text-secondary)]"
         >
-          <div id="sy-hostkey-title" class="fs-12.5 font-semibold text-[#f4d9a4]">
+          <div id="sy-hostkey-title" class="fs-12.5 font-semibold text-[var(--sy-amber)]">
             Verify the host key for {{ prompt.target }}
           </div>
           <p id="sy-hostkey-desc" class="leading-relaxed">
             Syre has never connected to this machine. Before trusting it, check that a fingerprint
             below matches the one on the machine itself (for example
-            <code class="font-mono-ide text-[#f4d9a4]">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>).
+            <code class="font-mono-ide text-[var(--sy-text)]">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>).
             If it does not match, do not continue.
           </p>
           <ul class="space-y-1.5">
             @for (key of prompt.keys; track key.fingerprint) {
-              <li class="flex items-center justify-between gap-2 rounded-md bg-[#15140f] px-3 py-1.5">
+              <li class="flex items-center justify-between gap-2 rounded-md bg-[var(--sy-surface-well)] px-3 py-1.5">
                 <div class="min-w-0">
-                  <div class="fs-10.5 text-[#a79a7e]">{{ key.type }}</div>
-                  <code class="font-mono-ide fs-11 text-[#f4f4f5] break-all">{{ key.fingerprint }}</code>
+                  <div class="fs-10.5 text-[var(--sy-text-muted)]">{{ key.type }}</div>
+                  <code class="font-mono-ide fs-11 text-[var(--sy-text)] break-all">{{ key.fingerprint }}</code>
                 </div>
                 <button
                   type="button"
@@ -312,12 +312,12 @@ function isAbort(err: unknown): boolean {
       }
       @if (sshErrorMsg()) {
         @if (hostKeyChanged()) {
-          <div role="alert" class="rounded-lg bg-[#e05d5d]/15 px-3 py-2.5 fs-12 text-[#ffb4b4] break-words space-y-1">
-            <div class="fs-13 font-semibold text-[#ffd0d0]">Host key changed: possible man-in-the-middle</div>
+          <div role="alert" class="rounded-lg bg-[var(--sy-red-soft)] px-3 py-2.5 fs-12 text-[var(--sy-red)] break-words space-y-1">
+            <div class="fs-13 font-semibold text-[var(--sy-red)]">Host key changed: possible man-in-the-middle</div>
             <div>{{ sshErrorMsg() }}</div>
           </div>
         } @else {
-          <div role="alert" class="rounded-lg bg-[#e05d5d]/10 px-3 py-2.5 fs-11.5 text-[var(--sy-red)] break-words">
+          <div role="alert" class="rounded-lg bg-[var(--sy-red-soft)] px-3 py-2.5 fs-11.5 text-[var(--sy-red)] break-words">
             {{ sshErrorMsg() }}
           </div>
         }
@@ -325,11 +325,11 @@ function isAbort(err: unknown): boolean {
 
       <div class="flex items-center gap-3 pt-1 fs-11">
         <label class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)] cursor-pointer">
-          <input type="checkbox" [ngModel]="sandbox()" (ngModelChange)="sandbox.set($event)" class="accent-[#4a668a]" />
+          <input type="checkbox" [ngModel]="sandbox()" (ngModelChange)="sandbox.set($event)" class="accent-[var(--sy-blue)]" />
           <span>Opt-in sandboxed mode</span>
         </label>
         <label class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)] cursor-pointer">
-          <input type="checkbox" [ngModel]="enableMock()" (ngModelChange)="enableMock.set($event)" class="accent-[#4a668a]" />
+          <input type="checkbox" [ngModel]="enableMock()" (ngModelChange)="enableMock.set($event)" class="accent-[var(--sy-blue)]" />
           <span>Include mock driver</span>
         </label>
       </div>
