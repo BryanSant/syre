@@ -17,7 +17,8 @@ import { WorkStore } from '../core/state/work.store';
 import { HoldsRequestsComponent } from '../features/control/holds-requests.component';
 import { NeedsYouDialogComponent } from '../features/needs-you/needs-you-dialog.component';
 import { NeedsYouItemComponent } from '../features/needs-you/needs-you-item.component';
-import { modeForKey, ModeShellComponent } from './mode-shell.component';
+import { ariaShortcut, isApplePlatform, shortcutLabel } from '../layout/hotkey.service';
+import { modeForKey, ModeShellComponent, panelForKey } from './mode-shell.component';
 import { ModeUiStore } from './mode-ui.store';
 import { pageCount, pageOf, tilesPerPage, WallStore } from './wall/wall.store';
 import { suggestTiles } from './wall/wall-mode.component';
@@ -744,6 +745,41 @@ describe('mode shell', () => {
     expect(modeForKey({ ...base, key: '1', target: document.createElement('textarea') })).toBeNull();
   });
 
+  it('maps ⌘B / ⌥⌘B (Ctrl+B / Ctrl+Alt+B off Apple) to the left and right panels', () => {
+    const base = { key: 'b', code: 'KeyB', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, defaultPrevented: false, target: document.body };
+    // Apple: ⌘, never Ctrl (Ctrl+B is the shell's and tmux's).
+    expect(panelForKey({ ...base, metaKey: true }, true)).toBe('left');
+    expect(panelForKey({ ...base, metaKey: true, altKey: true, key: '∫' }, true)).toBe('right');
+    expect(panelForKey({ ...base, ctrlKey: true }, true)).toBeNull();
+    expect(panelForKey({ ...base, metaKey: true, shiftKey: true }, true)).toBeNull();
+    expect(panelForKey({ ...base, metaKey: true, key: 'x', code: 'KeyB' }, true)).toBeNull();
+    // Elsewhere: Ctrl, never the Windows/Super key.
+    expect(panelForKey({ ...base, ctrlKey: true }, false)).toBe('left');
+    expect(panelForKey({ ...base, ctrlKey: true, altKey: true }, false)).toBe('right');
+    expect(panelForKey({ ...base, metaKey: true }, false)).toBeNull();
+    expect(panelForKey(base, false)).toBeNull();
+    // Works while typing; not in a dialog, nor in a terminal where Ctrl+B is the shell's.
+    expect(panelForKey({ ...base, metaKey: true, target: document.createElement('textarea') }, true)).toBe('left');
+    const term = document.createElement('div');
+    term.className = 'xterm';
+    const inTerm = term.appendChild(document.createElement('textarea'));
+    expect(panelForKey({ ...base, ctrlKey: true, target: inTerm }, false)).toBeNull();
+    expect(panelForKey({ ...base, metaKey: true, target: inTerm }, true)).toBe('left');
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    const inDialog = dialog.appendChild(document.createElement('button'));
+    expect(panelForKey({ ...base, metaKey: true, target: inDialog }, true)).toBeNull();
+
+    expect(shortcutLabel('b', true, true)).toBe('⌥⌘B');
+    expect(shortcutLabel('b', false, false)).toBe('Ctrl+B');
+    expect(shortcutLabel('b', true, false)).toBe('Ctrl+Alt+B');
+    expect(ariaShortcut('b', true, true)).toBe('Meta+Alt+B');
+    expect(ariaShortcut('b', false, false)).toBe('Control+B');
+    expect(isApplePlatform({ platform: 'MacIntel', userAgent: '' })).toBe(true);
+    expect(isApplePlatform({ platform: 'Win32', userAgent: '' })).toBe(false);
+    expect(isApplePlatform({ platform: 'Linux x86_64', userAgent: '' })).toBe(false);
+  });
+
   it('matches /mode and /mode/<sid> with one route', () => {
     const seg = (p: string) => new UrlSegment(p, {});
     const m = modeMatcher('command');
@@ -796,7 +832,9 @@ describe('mode shell', () => {
 
     // VS Code's layout: Syre mark, Settings at the Activity Bar's foot, and the status
     // bar as the shell's last row, under the Activity Bar, with the connection dot first.
-    expect(el.querySelector('[aria-label="Syre home"]')!.textContent!.trim()).toBe('Syre');
+    const home = header.querySelector('[aria-label="Syre home"]')!;
+    expect(home.querySelector('img')?.getAttribute('src')).toBe('logo.svg');
+    expect(home.textContent?.trim()).toBe('');
     expect(bar.lastElementChild!.getAttribute('data-testid')).toBe('activity-settings');
     expect(bar.lastElementChild!.getAttribute('aria-label')).toBe('Settings');
     const strip = el.querySelector(':scope > sy-fleet-strip')!;
@@ -837,6 +875,8 @@ describe('mode shell', () => {
     // Each shows at the widths its panel does: Live work from lg, Needs you from md.
     expect(buttons()[0].className).toContain('lg:inline-flex');
     expect(buttons()[1].className).not.toContain('lg:inline-flex');
+    // VS Code's keys, named for assistive tech (jsdom isn't a Mac: Ctrl).
+    expect(buttons().map((b) => b.getAttribute('aria-keyshortcuts'))).toEqual(['Control+B', 'Control+Alt+B']);
 
     buttons()[0].click();
     fixture.detectChanges();

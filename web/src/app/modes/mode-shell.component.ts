@@ -18,7 +18,8 @@ import { IconComponent } from '../shared/icon.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
 import { MODES } from '../app.routes';
 import { FleetStripComponent } from './command/fleet-strip.component';
-import { MODE_PANELS, ModeUiStore } from './mode-ui.store';
+import { ariaShortcut, isApplePlatform, shortcutLabel } from '../layout/hotkey.service';
+import { MODE_PANELS, ModeUiStore, PanelSide } from './mode-ui.store';
 
 /** Keys 1–4 switch modes unless the user is typing or a dialog is open. */
 export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'target' | 'defaultPrevented'>): string | null {
@@ -30,11 +31,33 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
 }
 
 /**
+ * VS Code's side bar keys: ⌘B toggles the left panel and ⌥⌘B the right one (Ctrl+B and
+ * Ctrl+Alt+B off Apple systems). They work while typing, but not in a dialog, and off
+ * Apple systems not in a terminal, where Ctrl+B belongs to the shell (tmux's prefix).
+ */
+export function panelForKey(
+  ev: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'target' | 'defaultPrevented'>,
+  apple: boolean,
+): PanelSide | null {
+  if (ev.defaultPrevented || ev.shiftKey) return null;
+  if (apple ? !ev.metaKey || ev.ctrlKey : !ev.ctrlKey || ev.metaKey) return null;
+  const k = ev.key.toLowerCase();
+  // Option changes the character on a Mac (⌥B is "∫"), so fall back to the physical key.
+  if (k !== 'b' && !(ev.altKey && ev.code === 'KeyB' && !/^[a-z]$/.test(k))) return null;
+  const el = ev.target as HTMLElement | null;
+  if (el?.closest?.(apple ? 'dialog[open], [aria-modal="true"]' : 'dialog[open], [aria-modal="true"], .xterm')) return null;
+  return ev.altKey ? 'right' : 'left';
+}
+
+/** The narrowest width each panel breakpoint shows at (Tailwind's md and lg). */
+const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } as const;
+
+/**
  * The frame around every desktop mode, laid out like VS Code: the top bar (Syre mark,
  * search, needs-you count, fleet state, Pause all; the desktop app's title bar), the
  * left-most Activity Bar for modes 1 Command / 2 Work / 3 Fleet / 4 Wall (keys 1–4) with
  * Settings at its foot, and the full-width status bar (connection, machines, usage). The
- * header's layout buttons show and hide the mode's side panels (MODE_PANELS). Work, Fleet
+ * header's layout buttons, or ⌘B / ⌥⌘B, show and hide the mode's side panels (MODE_PANELS). Work, Fleet
  * and Wall also get the one-line status banner; Command has its Needs-you rail instead.
  */
 @Component({
@@ -45,10 +68,12 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <header #header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" data-testid="mode-header" [attr.data-sy-titlebar]="host.titleBar() ? '' : null" [style.padding-left.px]="titleBarInset()">
-      <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1 fs-14 font-semibold tracking-tight text-[var(--sy-text)] no-underline" aria-label="Syre home">
+      <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1" [class.md:hidden]="host.isDesktopApp" aria-label="Syre home">
+        @if (!host.isDesktopApp) {
+          <img src="logo.svg" width="20" height="20" alt="" />
+        }
         <!-- Below md the status bar is hidden, so the connection dot stays here. -->
         <span class="md:hidden h-2 w-2 rounded-full" [class.bg-[var(--sy-green)]]="healthy()" [class.bg-[var(--sy-text-muted)]]="!healthy()" aria-hidden="true"></span>
-        Syre
       </a>
       @if (phone()) {
         <a routerLink="/inbox" class="sy-btn sy-btn-sm !h-[44px]" data-testid="back-to-inbox">
@@ -94,7 +119,8 @@ export function modeForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'
               [attr.aria-label]="b.label + ' panel'"
               [attr.aria-pressed]="b.open"
               [attr.data-panel]="b.side"
-              [syTooltip]="(b.open ? 'Hide ' : 'Show ') + b.label"
+              [attr.aria-keyshortcuts]="b.aria"
+              [syTooltip]="(b.open ? 'Hide ' : 'Show ') + b.label + ' (' + b.keys + ')'"
               (click)="ui.togglePanel(mode(), b.side)"
             >
               <app-icon [name]="'sidebar-' + b.side + (b.open ? '-on' : '')" [size]="16" />
@@ -232,6 +258,7 @@ export class ModeShellComponent {
     return t && !t.fullScreen && t.insetLeft > 0 ? t.insetLeft : null;
   });
   readonly modes = MODES;
+  private readonly apple = isApplePlatform();
 
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -249,7 +276,10 @@ export class ModeShellComponent {
       const p = panels[side];
       // Tailwind reads these classes from this file, so they stay literal.
       const cls = p?.min === 'lg' ? 'hidden lg:inline-flex' : '';
-      return p ? [{ side, label: p.label, cls, open: this.ui.panelOpen(mode, side) }] : [];
+      const alt = side === 'right';
+      const keys = shortcutLabel('b', alt, this.apple);
+      const aria = ariaShortcut('b', alt, this.apple);
+      return p ? [{ side, label: p.label, cls, keys, aria, open: this.ui.panelOpen(mode, side) }] : [];
     });
   });
   readonly showBanner = computed(() => !this.url().startsWith('/command') && !this.ui.firstRun());
@@ -273,6 +303,16 @@ export class ModeShellComponent {
   constructor() {
     const doc = inject(DOCUMENT);
     const onKey = (ev: KeyboardEvent) => {
+      const side = panelForKey(ev, this.apple);
+      if (side) {
+        // Only a panel the mode has and the window is wide enough to show (as its button);
+        // otherwise the key falls through (Work's ⌘B switches board and list).
+        const p = MODE_PANELS[this.mode()]?.[side];
+        if (!p || doc.defaultView?.matchMedia?.(PANEL_MIN_WIDTH[p.min]).matches !== true) return;
+        ev.preventDefault();
+        this.ui.togglePanel(this.mode(), side);
+        return;
+      }
       const mode = modeForKey(ev);
       if (!mode) return;
       ev.preventDefault();

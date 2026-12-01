@@ -1,6 +1,28 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, inject } from '@angular/core';
 
+/** macOS or iOS, where shortcuts use ⌘ (Meta) where other systems use Ctrl. */
+export function isApplePlatform(nav: Pick<Navigator, 'platform' | 'userAgent'> | undefined = globalThis.navigator): boolean {
+  if (!nav) return false;
+  const uaData = (nav as { userAgentData?: { platform?: string } }).userAgentData;
+  return /mac|iphone|ipad|ipod/i.test(uaData?.platform || nav.platform || nav.userAgent || '');
+}
+
+/**
+ * A primary-modifier shortcut as the platform writes it: `alt` adds Option/Alt.
+ * ⌘B and ⌥⌘B on Apple systems, Ctrl+B and Ctrl+Alt+B elsewhere.
+ */
+export function shortcutLabel(key: string, alt: boolean, apple: boolean): string {
+  const k = key.toUpperCase();
+  if (apple) return `${alt ? '⌥' : ''}⌘${k}`;
+  return `Ctrl+${alt ? 'Alt+' : ''}${k}`;
+}
+
+/** The same shortcut in `aria-keyshortcuts` form, e.g. "Meta+Alt+B" or "Control+B". */
+export function ariaShortcut(key: string, alt: boolean, apple: boolean): string {
+  return `${apple ? 'Meta' : 'Control'}+${alt ? 'Alt+' : ''}${key.toUpperCase()}`;
+}
+
 /** Global shortcuts understood by the app shell. */
 export type HotkeyAction =
   | { kind: 'palette' }

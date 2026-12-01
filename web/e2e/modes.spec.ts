@@ -215,9 +215,12 @@ test.describe('Mode UI (desktop)', () => {
     await expect(layout).toHaveCount(0);
 
     await page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name: 'Command' }).click();
-    await left.click();
-    await right.click();
+    // VS Code's keys: ⌘B / ⌥⌘B on a Mac, Ctrl+B / Ctrl+Alt+B elsewhere.
+    await page.keyboard.press('ControlOrMeta+KeyB');
+    await expect(left).toHaveAttribute('aria-pressed', 'true');
     await expect(liveWork).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+Alt+KeyB');
+    await expect(right).toHaveAttribute('aria-pressed', 'true');
     await expect(rail(page)).toBeVisible();
   });
 
