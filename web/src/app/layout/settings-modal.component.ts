@@ -12,7 +12,7 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { AuthService } from '../core/services/auth.service';
 import { NotificationService } from '../core/services/notification.service';
 import { ThemePreference, ThemeService } from '../core/services/theme.service';
-import { FleetStore } from '../core/state/fleet.store';
+import { FleetStore, DEFAULT_CHAT_FONT_SIZE, clampChatFontSize } from '../core/state/fleet.store';
 import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
@@ -175,6 +175,22 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
                 <option value="full_access">Full Access (Default)</option>
                 <option value="sandboxed">Sandboxed (Opt-In)</option>
               </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="settings-modal-chat-font-size" class="block fs-11 text-[var(--sy-text-muted)] mb-1">Chat Font Size ({{ chatFontSize() }}px)</label>
+              <input id="settings-modal-chat-font-size"
+                type="range"
+                name="chatFontSize"
+                data-testid="settings-chat-font-size"
+                min="12"
+                max="20"
+                [ngModel]="chatFontSize()"
+                (ngModelChange)="chatFontSize.set(+$event)"
+                class="w-full accent-[#4a668a] mt-2"
+              />
             </div>
 
             <div>
@@ -614,6 +630,7 @@ export class SettingsModalComponent implements OnInit {
   );
   readonly defaultPerm = signal<PermissionMode>('full_access');
   readonly fontSize = signal(13);
+  readonly chatFontSize = signal(DEFAULT_CHAT_FONT_SIZE);
   readonly notifySound = signal(true);
   readonly notifyDesktop = signal(false);
   readonly deviceIdleDays = signal(90);
@@ -663,6 +680,7 @@ export class SettingsModalComponent implements OnInit {
       this.defaultEffort.set(s.default_effort || '');
       this.defaultPerm.set(s.default_permission_mode || 'full_access');
       this.fontSize.set(s.terminal_font_size || 13);
+      this.chatFontSize.set(clampChatFontSize(s.chat_font_size));
       this.notifySound.set(!!s.notify_sound);
       this.notifyDesktop.set(!!s.notify_desktop);
       this.deviceIdleDays.set(s.device_idle_days || 90);
@@ -726,6 +744,7 @@ export class SettingsModalComponent implements OnInit {
         default_effort: this.defaultEffort(),
         default_permission_mode: this.defaultPerm(),
         terminal_font_size: this.fontSize(),
+        chat_font_size: this.chatFontSize(),
         notify_sound: this.notifySound(),
         notify_desktop: this.notifyDesktop(),
         device_idle_days: Math.min(3650, Math.max(1, Math.round(this.deviceIdleDays() || 90))),

@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import {
   AppSettings,
   AutopilotProjectState,
@@ -20,6 +20,17 @@ import { ControlStore } from './control.store';
 
 /** The agent order when nothing else decides: a new chat's guess, and the footer's ties. */
 export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'muse', 'mock'];
+
+export const DEFAULT_CHAT_FONT_SIZE = 15;
+export const MIN_CHAT_FONT_SIZE = 11;
+export const MAX_CHAT_FONT_SIZE = 24;
+
+export function clampChatFontSize(size: number | undefined): number {
+  if (typeof size !== 'number' || !Number.isFinite(size) || size < MIN_CHAT_FONT_SIZE || size > MAX_CHAT_FONT_SIZE) {
+    return DEFAULT_CHAT_FONT_SIZE;
+  }
+  return Math.round(size);
+}
 
 @Injectable({ providedIn: 'root' })
 export class FleetStore {
@@ -45,9 +56,20 @@ export class FleetStore {
     last_used_model: '',
     default_permission_mode: 'full_access',
     terminal_font_size: 13,
+    chat_font_size: DEFAULT_CHAT_FONT_SIZE,
     notify_sound: true,
     notify_desktop: false,
   });
+
+  constructor() {
+    effect(() => {
+      if (typeof document === 'undefined') return;
+      document.documentElement.style.setProperty(
+        '--sy-chat-font-size',
+        String(clampChatFontSize(this.settings().chat_font_size)),
+      );
+    });
+  }
   readonly usage = signal<UsageSummary>({
     total_input_tokens: 0,
     total_output_tokens: 0,

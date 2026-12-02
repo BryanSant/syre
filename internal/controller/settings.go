@@ -39,6 +39,7 @@ type SettingsUpdate struct {
 	DefaultModel          *string `json:"default_model"`
 	DefaultPermissionMode *string `json:"default_permission_mode"`
 	TerminalFontSize      *int    `json:"terminal_font_size"`
+	ChatFontSize          *int    `json:"chat_font_size"`
 	NotifySound           *bool   `json:"notify_sound"`
 	NotifyDesktop         *bool   `json:"notify_desktop"`
 	VetoAckMinutes        *int    `json:"veto_ack_minutes"`
@@ -169,6 +170,9 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 	}
 	if u.TerminalFontSize != nil && *u.TerminalFontSize >= 10 && *u.TerminalFontSize <= 24 {
 		updates["terminal_font_size"] = strconv.Itoa(*u.TerminalFontSize)
+	}
+	if u.ChatFontSize != nil && *u.ChatFontSize >= 11 && *u.ChatFontSize <= 24 {
+		updates["chat_font_size"] = strconv.Itoa(*u.ChatFontSize)
 	}
 	if u.NotifySound != nil {
 		updates["notify_sound"] = strconv.FormatBool(*u.NotifySound)
@@ -330,6 +334,12 @@ func settingsUpdateFromMap(m map[string]string) (SettingsUpdate, error) {
 				return u, errInvalidSettings{fmt.Errorf("terminal_font_size: %w", err)}
 			}
 			u.TerminalFontSize = &n
+		case "chat_font_size":
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return u, errInvalidSettings{fmt.Errorf("chat_font_size: %w", err)}
+			}
+			u.ChatFontSize = &n
 		case vetoAckSetting:
 			n, err := strconv.Atoi(v)
 			if err != nil {
@@ -408,6 +418,7 @@ func settingsToMap(r settingsResponse) map[string]any {
 		"default_model":            r.DefaultModel,
 		"default_permission_mode":  r.DefaultPermissionMode,
 		"terminal_font_size":       r.TerminalFontSize,
+		"chat_font_size":           r.ChatFontSize,
 		"notify_sound":             r.NotifySound,
 		"notify_desktop":           r.NotifyDesktop,
 		"veto_ack_minutes":         r.VetoAckMinutes,

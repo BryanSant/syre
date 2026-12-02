@@ -719,6 +719,7 @@ export interface AppSettings {
   last_used_model?: string;
   default_permission_mode: PermissionMode;
   terminal_font_size: number;
+  chat_font_size?: number;
   notify_sound: boolean;
   notify_desktop: boolean;
   /** Devices stay signed in while used at least this often (sliding expiry, days). */

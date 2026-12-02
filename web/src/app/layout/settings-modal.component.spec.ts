@@ -125,4 +125,28 @@ describe('SettingsModalComponent layout', () => {
     localStorage.clear();
     fixture.nativeElement.remove();
   });
+
+  it('defaults chat font size to 15px, saves changes, and updates --sy-chat-font-size', async () => {
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    api['updateSettings'] = vi.fn(async (payload: Record<string, unknown>) => ({ ...payload, llm_api_key_set: false }));
+
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const slider = root.querySelector<HTMLInputElement>('[data-testid="settings-chat-font-size"]')!;
+    expect(slider).toBeTruthy();
+    expect(slider.value).toBe('15');
+    expect(document.documentElement.style.getPropertyValue('--sy-chat-font-size')).toBe('15');
+
+    slider.value = '17';
+    slider.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.chatFontSize()).toBe(17);
+
+    await fixture.componentInstance.save();
+    fixture.detectChanges();
+    expect(api['updateSettings']).toHaveBeenCalledWith(expect.objectContaining({ chat_font_size: 17 }));
+    expect(document.documentElement.style.getPropertyValue('--sy-chat-font-size')).toBe('17');
+
+    fixture.nativeElement.remove();
+  });
 });

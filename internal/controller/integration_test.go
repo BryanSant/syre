@@ -501,7 +501,7 @@ func TestSettingsPersistenceAndLiveGitRPC(t *testing.T) {
 	defer srv.Close()
 
 	// 1. Settings PUT & GET (API key must be masked as bool, never echoed)
-	putBody := `{"llm_provider":"anthropic","llm_model":"claude-sonnet-4-20250514","llm_api_key":"sk-ant-secret","terminal_font_size":14,"notify_desktop":true}`
+	putBody := `{"llm_provider":"anthropic","llm_model":"claude-sonnet-4-20250514","llm_api_key":"sk-ant-secret","terminal_font_size":14,"chat_font_size":17,"notify_desktop":true}`
 	req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/settings", strings.NewReader(putBody))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
@@ -518,7 +518,7 @@ func TestSettingsPersistenceAndLiveGitRPC(t *testing.T) {
 	if err := json.Unmarshal(rawBuf.Bytes(), &gotSettings); err != nil {
 		t.Fatal(err)
 	}
-	if gotSettings.LLMProvider != "anthropic" || !gotSettings.LLMAPIKeySet || gotSettings.TerminalFontSize != 14 || !gotSettings.NotifyDesktop {
+	if gotSettings.LLMProvider != "anthropic" || !gotSettings.LLMAPIKeySet || gotSettings.TerminalFontSize != 14 || gotSettings.ChatFontSize != 17 || !gotSettings.NotifyDesktop {
 		t.Fatalf("unexpected settings response: %+v", gotSettings)
 	}
 

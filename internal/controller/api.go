@@ -866,6 +866,7 @@ type settingsResponse struct {
 	LastUsedModel         string `json:"last_used_model"`
 	DefaultPermissionMode string `json:"default_permission_mode"`
 	TerminalFontSize      int    `json:"terminal_font_size"`
+	ChatFontSize          int    `json:"chat_font_size"`
 	NotifySound           bool   `json:"notify_sound"`
 	NotifyDesktop         bool   `json:"notify_desktop"`
 	// VetoAckMinutes is how long a veto waits for the agent's acknowledgement before it
@@ -923,6 +924,10 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 	if fontSize < 10 || fontSize > 24 {
 		fontSize = 13
 	}
+	chatFontSize, _ := strconv.Atoi(saved["chat_font_size"])
+	if chatFontSize < 11 || chatFontSize > 24 {
+		chatFontSize = 15
+	}
 	notifySound := saved["notify_sound"] != "false"
 	notifyDesktop := saved["notify_desktop"] == "true"
 
@@ -943,6 +948,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		LastUsedModel:         saved["last_used_model"],
 		DefaultPermissionMode: perm,
 		TerminalFontSize:      fontSize,
+		ChatFontSize:          chatFontSize,
 		NotifySound:           notifySound,
 		NotifyDesktop:         notifyDesktop,
 		VetoAckMinutes:        int(s.hub.vetoAckTimeout(ctx).Minutes()),

@@ -58,7 +58,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
               [id]="inputId"
               rows="1"
               data-testid="session-reply"
-              class="flex-1 resize-none bg-transparent fs-13 leading-relaxed text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none max-h-32"
+              class="sy-chat-scale flex-1 resize-none bg-transparent fs-13 leading-relaxed text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none max-h-32"
               [placeholder]="placeholder()"
               [disabled]="blocked()"
               [value]="draft()"

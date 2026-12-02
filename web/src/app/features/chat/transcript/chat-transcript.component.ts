@@ -123,7 +123,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   template: `
     <div
       #scroller
-      class="h-full overflow-y-auto px-4 sm:px-6 py-6 [overflow-anchor:none] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
+      class="sy-chat-scale h-full overflow-y-auto px-4 sm:px-6 py-6 [overflow-anchor:none] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
       role="log"
       tabindex="0"
       aria-label="Conversation"

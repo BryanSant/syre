@@ -78,6 +78,7 @@ func (s *FleetService) UpdateSettingsMap(ctx context.Context, updates map[string
 		"default_model":           true,
 		"default_permission_mode": true,
 		"terminal_font_size":      true,
+		"chat_font_size":          true,
 		"notify_sound":            true,
 		"notify_desktop":          true,
 	}
