@@ -6,12 +6,12 @@ import { FleetStore } from '../core/state/fleet.store';
 import { TicketStore } from '../core/state/ticket.store';
 import { QuestionsStore } from '../core/state/questions.store';
 import { SetupStore } from '../core/state/setup.store';
-import { TakenControlStore } from '../core/state/taken-control.store';
+import { TakenControlStore, isExitedShellTask } from '../core/state/taken-control.store';
 import { ExecutorStore } from '../core/state/executor.store';
 import { SessionNavService } from '../core/services/session-nav.service';
 import { FileViewerHostComponent } from '../shared/file-viewer/file-viewer-host.component';
 import { ToastHostComponent } from '../shared/toast/toast-host.component';
-import { CommandTabsStore } from './command/command-tabs.store';
+import { CommandTab, CommandTabsStore } from './command/command-tabs.store';
 import { ReloginDialogComponent } from '../features/chat/relogin-dialog.component';
 import { NeedsYouDialogComponent } from '../features/needs-you/needs-you-dialog.component';
 import { NeedsYouStore } from '../core/state/needs-you.store';
@@ -150,15 +150,33 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
       if (action.kind === 'escape') this.ui.paletteOpen.set(false);
       return false;
     });
-    // A shell that exits while watched closes its tab (and its Take Control), like a
-    // desktop terminal.
+    // A shell that exits closes its tab (and its Take Control), like a desktop terminal.
+    // Also drop any closed/exited terminal tab that lingered (e.g. from localStorage or
+    // exited while disconnected), selecting the neighbour tab just like clicking "X".
     effect(() => {
       const tasks = this.fleet.tasks();
       untracked(() => {
-        for (const id of this.taken.exitedShells(tasks)) {
-          const sid = this.fleet.tasksById()[id]?.sid ?? '';
-          this.commandTabs.close(id);
-          if (this.nav.isOpen(sid)) void this.router.navigate(['/command']);
+        const exitedIds = new Set(this.taken.exitedShells(tasks));
+        const byId = this.fleet.tasksById();
+        for (const tab of this.commandTabs.tabs()) {
+          if (tab.kind === 'file') continue;
+          const t = byId[tab.id];
+          if (t && isExitedShellTask(t)) exitedIds.add(tab.id);
+        }
+        if (exitedIds.size === 0) return;
+        let openId = '';
+        for (const id of exitedIds) {
+          if (this.taken.isInteractive(id)) this.taken.setInteractiveMode(id, false);
+          const sid = byId[id]?.sid ?? '';
+          if (this.nav.isOpen(sid)) {
+            openId = id;
+            continue;
+          }
+          this.commandTabs.closeTab(id);
+        }
+        if (openId) {
+          const next = this.commandTabs.closeTab(openId);
+          this.navigateToCommandTab(next);
         }
       });
     });
@@ -195,5 +213,21 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
   onStarted(taskId: string): void {
     const t = this.fleet.tasksById()[taskId];
     if (t) this.ui.openInCommand(t.sid);
+  }
+
+  private navigateToCommandTab(tab: CommandTab | null): void {
+    if (!tab) {
+      void this.router.navigate(['/command']);
+      return;
+    }
+    if (tab.kind === 'file') {
+      void this.router.navigate(['/command'], { queryParams: { file: tab.key } });
+      return;
+    }
+    const sid =
+      this.fleet.tasksById()[tab.id]?.sid ??
+      this.orch.sessions().find((s) => s.id === tab.id)?.sid ??
+      '';
+    void this.router.navigate(sid ? ['/command', sid] : ['/command']);
   }
 }

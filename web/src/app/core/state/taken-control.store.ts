@@ -42,14 +42,22 @@ export class TakenControlStore {
     for (const t of tasks) {
       const prev = this.lastStatus.get(t.id);
       this.lastStatus.set(t.id, t.status);
-      const isShell = t.agent === 'shell' || t.session_kind === 'terminal';
-      if (isShell && prev && ACTIVE_STATUSES.has(prev) && SHELL_EXIT_STATUSES.has(t.status)) exited.push(t.id);
+      if (isShellTask(t) && prev && ACTIVE_STATUSES.has(prev) && SHELL_EXIT_STATUSES.has(t.status)) exited.push(t.id);
     }
     for (const id of exited) if (this.isInteractive(id)) this.setInteractiveMode(id, false);
     return exited;
   }
 }
 
-const ACTIVE_STATUSES = new Set<TaskStatus>(['queued', 'assigned', 'running', 'waiting_input', 'suspended']);
-// A shell's exit code is its last command's, so `exit` after a failing command reports 'failed'.
-const SHELL_EXIT_STATUSES = new Set<TaskStatus>(['completed', 'failed']);
+export function isShellTask(t: Pick<Task, 'agent' | 'session_kind'>): boolean {
+  return t.agent === 'shell' || t.session_kind === 'terminal';
+}
+
+export function isExitedShellTask(t: Pick<Task, 'agent' | 'session_kind' | 'status'>): boolean {
+  return isShellTask(t) && SHELL_EXIT_STATUSES.has(t.status);
+}
+
+const ACTIVE_STATUSES = new Set<TaskStatus>(['queued', 'assigned', 'running', 'idle', 'waiting_input', 'suspended']);
+// A shell's exit code is its last command's, so `exit` after a failing command reports 'failed',
+// and closing/canceling from another client or reaper reports 'canceled'.
+const SHELL_EXIT_STATUSES = new Set<TaskStatus>(['completed', 'failed', 'canceled']);

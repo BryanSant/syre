@@ -21,9 +21,6 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       <app-icon name="shell" [size]="14" class="text-[var(--sy-text-secondary)] shrink-0" />
       <span class="font-medium text-[var(--sy-text)] truncate" data-testid="terminal-machine">{{ it.machine || 'Terminal' }}</span>
       <span class="font-mono-ide fs-11.5 text-[var(--sy-text-muted)] truncate flex-1 min-w-0" [syTooltip]="cwd()" data-testid="terminal-cwd">{{ cwd() }}</span>
-      @if (!it.live) {
-        <span class="sy-badge" data-badge="IDLE" data-testid="terminal-exited">Exited</span>
-      }
       <button
         type="button"
         class="sy-btn sy-btn-sm shrink-0"

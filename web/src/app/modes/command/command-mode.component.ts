@@ -226,7 +226,9 @@ function loginPtyIdFromTab(id: string): string {
           } @else if (activeItem(); as it) {
             <div role="tabpanel" [id]="'sy-cpanel-' + it.id" [attr.aria-labelledby]="'sy-ctab-' + it.id" class="absolute inset-0">
               @if (it.sessionKind === 'terminal') {
-                <sy-terminal-tab [item]="it" (closeTab)="close(it.id)" />
+                @if (it.live) {
+                  <sy-terminal-tab [item]="it" (closeTab)="close(it.id)" />
+                }
               } @else {
                 <sy-session-tab [item]="it" />
               }
@@ -467,7 +469,7 @@ export class CommandModeComponent {
       }
       const id = t.id;
       const it = byId[id];
-      if (!it) continue;
+      if (!it || (it.sessionKind === 'terminal' && !it.live)) continue;
       out.push({
         id,
         sid: it.sid,
@@ -600,10 +602,51 @@ export class CommandModeComponent {
       hadOverflow = overflow;
     });
 
-    // Opening /command/<sid> opens that session or terminal as a tab (or selects it in the executor).
+    // Opening /command/<sid> opens that session or live terminal as a tab (or selects it in the executor).
+    // Closed/exited terminals never linger as tabs: close them and navigate away instead of re-adding.
     effect(() => {
       const it = this.activeItem();
-      if (it) untracked(() => (it.sessionKind === 'terminal' ? this.tabStore.addTerminal(it.id) : this.tabStore.add(it.id)));
+      if (!it) return;
+      untracked(() => {
+        if (it.sessionKind === 'terminal') {
+          if (it.live) {
+            this.tabStore.addTerminal(it.id);
+          } else {
+            if (this.confirmClose()?.id === it.id) this.confirmClose.set(null);
+            if (this.tabStore.ids().includes(it.id)) {
+              this.closeTab(it.id);
+            } else if (!this.router.currentNavigation()) {
+              this.select(EXECUTOR);
+            }
+          }
+        } else {
+          this.tabStore.add(it.id);
+        }
+      });
+    });
+    // Automatically remove any terminal tab whose shell has exited (the same as clicking "X").
+    effect(() => {
+      const byId = this.work.byId();
+      const exited = this.tabStore.tabs().filter((t) => {
+        if (t.kind === 'file') return false;
+        const it = byId[t.id];
+        return !!it && it.sessionKind === 'terminal' && !it.live;
+      });
+      if (exited.length === 0) return;
+      untracked(() => {
+        const active = this.activeId();
+        let activeExited = false;
+        for (const t of exited) {
+          if (t.kind === 'file') continue;
+          if (this.confirmClose()?.id === t.id) this.confirmClose.set(null);
+          if (t.id === active) {
+            activeExited = true;
+            continue;
+          }
+          this.tabStore.closeTab(t.id);
+        }
+        if (activeExited) this.closeTab(active);
+      });
     });
     effect(() => {
       const c = this.executorChat();
@@ -614,14 +657,20 @@ export class CommandModeComponent {
     effect(() => {
       if (this.ui.firstRun()) untracked(() => this.sawFirstRun.set(true));
     });
-    // Forget tabs whose session is gone once everything has loaded.
+    // Forget tabs whose session is gone or whose terminal has exited once everything has loaded.
     effect(() => {
       if (!this.ui.workLoaded()) return;
       const byId = this.work.byId();
       if (Object.keys(byId).length === 0) return;
       // A file tab's session may be an executor chat, which the work list doesn't hold.
       const chats = this.orch.sessions();
-      untracked(() => this.tabStore.prune((id) => !!byId[id] || chats.some((c) => c.id === id)));
+      untracked(() =>
+        this.tabStore.prune((id) => {
+          const it = byId[id];
+          if (it) return !(it.sessionKind === 'terminal' && !it.live);
+          return chats.some((c) => c.id === id);
+        }),
+      );
     });
     inject(HotkeyService).register((action) => {
       if (action.kind === 'select-tab') {

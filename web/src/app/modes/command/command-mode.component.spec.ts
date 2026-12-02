@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatSession, Task, Worker } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
@@ -471,5 +472,99 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
     expect(btn.disabled).toBe(false);
     btn.click();
     expect(open).toHaveBeenCalledWith('w1', '/srv/repo');
+  });
+
+  it('automatically removes a terminal tab when its shell exits and keeps finished agent tabs', () => {
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    fleet.upsertTask(task('a1', 't-ag001', { agent: 'claude', status: 'running', title: 'Agent work' }));
+    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'idle', title: '' }));
+    fleet.upsertTask(task('sh2', 't-sh002', { agent: 'shell', session_kind: 'terminal', status: 'running', title: '' }));
+
+    const tabStore = TestBed.inject(CommandTabsStore);
+    tabStore.add('a1');
+    tabStore.addTerminal('sh1');
+    tabStore.addTerminal('sh2');
+
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-tab="t-sh001"]')).toBeTruthy();
+    expect(el.querySelector('[data-tab="t-sh002"]')).toBeTruthy();
+
+    // Terminal 1 exits cleanly from idle; terminal 2 fails; agent finishes.
+    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'completed', title: '' }));
+    fleet.upsertTask(task('sh2', 't-sh002', { agent: 'shell', session_kind: 'terminal', status: 'failed', title: '' }));
+    fleet.upsertTask(task('a1', 't-ag001', { agent: 'claude', status: 'completed', title: 'Agent work' }));
+    fixture.detectChanges();
+
+    expect(tabStore.ids()).toEqual(['a1']);
+    expect(el.querySelector('[data-tab="t-sh001"]')).toBeNull();
+    expect(el.querySelector('[data-tab="t-sh002"]')).toBeNull();
+    expect(el.querySelector('[data-tab="t-ag001"]')).toBeTruthy();
+  });
+
+  it('closes the active terminal tab on exit and navigates to its neighbour without re-adding it', () => {
+    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 't-sh001' }));
+    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+    TestBed.overrideProvider(ActivatedRoute, {
+      useValue: {
+        paramMap: paramMap$.asObservable(),
+        queryParamMap: queryParamMap$.asObservable(),
+      },
+    });
+
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    fleet.upsertTask(task('a1', 't-ag001', { agent: 'claude', status: 'running', title: 'Agent work' }));
+    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'idle', title: '' }));
+
+    const tabStore = TestBed.inject(CommandTabsStore);
+    tabStore.add('a1');
+    tabStore.addTerminal('sh1');
+
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+    expect(tabStore.ids()).toEqual(['a1', 'sh1']);
+
+    // Shell exits while its tab is active (and before router.navigate settles).
+    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'completed', title: '' }));
+    fixture.detectChanges();
+
+    expect(tabStore.ids()).toEqual(['a1']);
+    expect(fixture.nativeElement.querySelector('[data-tab="t-sh001"]')).toBeNull();
+    expect(navSpy).toHaveBeenCalledWith(['/command', 't-ag001']);
+  });
+
+  it('drops already-exited terminal tabs on load and redirects if navigated to directly', () => {
+    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 't-sh001' }));
+    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+    TestBed.overrideProvider(ActivatedRoute, {
+      useValue: {
+        paramMap: paramMap$.asObservable(),
+        queryParamMap: queryParamMap$.asObservable(),
+      },
+    });
+
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'canceled', title: '' }));
+
+    const tabStore = TestBed.inject(CommandTabsStore);
+    tabStore.addTerminal('sh1');
+
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+
+    expect(tabStore.ids()).toEqual([]);
+    expect(fixture.nativeElement.querySelector('[data-tab="t-sh001"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('sy-terminal-tab')).toBeNull();
+    expect(navSpy).toHaveBeenCalledWith(['/command']);
   });
 });

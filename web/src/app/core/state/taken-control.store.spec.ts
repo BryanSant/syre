@@ -20,11 +20,15 @@ describe('TakenControlStore', () => {
     expect(store.takenControl()).toEqual({});
   });
 
-  it('reports a shell that exits while watched (also on a non-zero exit) and hands it back', () => {
-    store.exitedShells([task('s', 'running'), task('f', 'running')]);
+  it('reports a shell that exits while watched (including from idle or on cancel/non-zero exit) and hands it back', () => {
+    store.exitedShells([task('s', 'running'), task('f', 'idle'), task('c', 'idle')]);
     store.setInteractiveMode('s', true);
-    expect(store.exitedShells([task('s', 'completed'), task('f', 'failed')])).toEqual(['s', 'f']);
+    store.setInteractiveMode('f', true);
+    store.setInteractiveMode('c', true);
+    expect(store.exitedShells([task('s', 'completed'), task('f', 'failed'), task('c', 'canceled')])).toEqual(['s', 'f', 'c']);
     expect(store.isInteractive('s')).toBe(false);
+    expect(store.isInteractive('f')).toBe(false);
+    expect(store.isInteractive('c')).toBe(false);
   });
 
   it('ignores shells that were already finished and agent sessions', () => {
