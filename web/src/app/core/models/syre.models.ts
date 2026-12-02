@@ -949,6 +949,7 @@ export interface ChatSession {
   effort?: string;
   approval_mode?: string;
   cwd?: string;
+  project_id?: string;
   agent_session_id?: string;
   /** ChatStatus of the last turn (starting, idle, working, needs_you, done, failed, cancelled). */
   status?: string;

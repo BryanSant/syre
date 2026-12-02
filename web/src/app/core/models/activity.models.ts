@@ -269,7 +269,7 @@ export interface WorkItem {
   createdAt: string;
 }
 
-/** A project (or "Other work") with its sessions and counts. */
+/** A project (or "External Agents") with its sessions and counts. */
 export interface ProjectGroup {
   /** Project id, or OTHER_WORK_KEY. */
   key: string;
@@ -283,6 +283,6 @@ export interface ProjectGroup {
 }
 
 export const DEFAULT_WORK_KEY = 'default';
-export const DEFAULT_WORK_NAME = 'Default';
+export const DEFAULT_WORK_NAME = 'Ad-hoc';
 export const OTHER_WORK_KEY = 'other';
-export const OTHER_WORK_NAME = 'Other work';
+export const OTHER_WORK_NAME = 'External Agents';

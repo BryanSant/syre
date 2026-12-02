@@ -1,4 +1,4 @@
-import { OTHER_WORK_KEY, OTHER_WORK_NAME, ProjectGroup, WorkItem as ActivityItem, WorkerHeat } from '../../core/models/activity.models';
+import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerHeat } from '../../core/models/activity.models';
 import { Worker } from '../../core/models/syre.models';
 import { SessionActivity } from '../../core/models/activity.models';
 import { loadLevelOf } from '../../core/state/activity-logic';
@@ -32,7 +32,7 @@ export interface StoryLine {
   agent: string;
   /** The worker it runs on; '' when not placed yet or run by the executor. */
   workerId: string;
-  /** The project it belongs to (or "Other work"), for the Machine view's muted label. */
+  /** The project it belongs to (or "External Agents"), for the Machine view's muted label. */
   project: string;
   machines: SpinnerMachine[];
   /** Shells and sub-agents (compact badges on the spinner). */
@@ -181,7 +181,7 @@ function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
     coarse: !you,
     agent: 'terminal',
     workerId: mi.workerId || '',
-    project: OTHER_WORK_NAME,
+    project: 'Terminal',
     machines: machinesFor(mi.workerId, inp),
     detail: null,
     opacity: 1,

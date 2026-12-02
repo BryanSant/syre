@@ -141,7 +141,7 @@ describe('activity logic', () => {
     expect(projectForPath(repos, 'w2', '/Users/dev/src/syre', workers)).toBeNull();
   });
 
-  it('groups by project, puts Syre-originated work under Default and observed sessions under Other work', () => {
+  it('groups by project, puts Syre-originated work under Default and observed sessions under External Agents', () => {
     const groups = groupWork({
       projects: [defProj, proj('p1', 'Syre', { headline: 'Ship mobile questions' }), proj('p2', 'Website')],
       repos: [repo('p1', 'syre'), repo('p2', 'site')],
@@ -158,7 +158,7 @@ describe('activity logic', () => {
       chats: [chat('c2', 'done', { cwd: '/tmp' }), chat('orch', 'working', { fleet_tools: true })],
       activityOf: (k) => (k === 'task:t1' ? act({ task_id: 't1' }, 'working', { label: 'Run: go test' }) : undefined),
     });
-    expect(groups.map((g) => g.name)).toEqual(['Syre', 'Default Project', 'Website', 'Other work']);
+    expect(groups.map((g) => g.name)).toEqual(['Syre', 'Default Project', 'Website', 'External Agents']);
     const [syre, defGroup, website, other] = groups;
     expect(syre.headline).toBe('Ship mobile questions');
     expect(syre.headlineSource).toBe('executor');
@@ -172,7 +172,7 @@ describe('activity logic', () => {
     expect(website.headline).toMatch(/^Working on /);
     // Syre-originated unassigned work (including Executor chats) belongs under Default.
     expect(defGroup.items.map((i) => i.id).sort()).toEqual(['c2', 'loose', 'orch']);
-    // Non-Syre observed sessions without a project go under Other work.
+    // Non-Syre observed sessions without a project go under External Agents.
     expect(other.items.map((i) => i.id)).toEqual(['obs-loose']);
     for (const g of groups) {
       expect(g.headline.trim()).not.toBe('');
@@ -181,6 +181,48 @@ describe('activity logic', () => {
         expect(it.now.trim()).not.toBe('');
       }
     }
+  });
+
+  it('uses explicit chat project_id before checkout path matching, and falls back to Ad-hoc', () => {
+    const workers: Record<string, Worker> = {
+      w1: {
+        id: 'w1',
+        name: 'desk',
+        host_group: 'desk',
+        status: 'online',
+        facts: {
+          cpu_cores: 8,
+          ram_total_mb: 16384,
+          swap_total_mb: 0,
+          swap_used_mb: 0,
+          disk_total_gb: 500,
+          disk_free_gb: 200,
+          tmp_is_tmpfs: false,
+          is_wsl: false,
+          is_container: false,
+          is_mac_container: false,
+          is_vm: false,
+          checkouts: [{ path: '/src/syre', remote_url: 'https://github.com/org/syre.git', branch: 'main' }],
+        },
+      } as Worker,
+    };
+    const groups = groupWork({
+      projects: [proj('p1', 'Syre'), proj('p2', 'Website')],
+      repos: [repo('p1', 'syre')],
+      workers,
+      tasks: [task('obs', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch' })],
+      chats: [
+        chat('c-explicit', 'working', { project_id: 'p2', cwd: '/src/syre' }),
+        chat('c-path', 'working', { cwd: '/src/syre/web' }),
+        chat('c-loose', 'working', { cwd: '/Users/bryan' }),
+      ],
+      activityOf: () => undefined,
+    });
+    const byName = Object.fromEntries(groups.map((g) => [g.name, g.items.map((i) => i.id)]));
+    expect(byName['Website']).toEqual(['c-explicit']);
+    expect(byName['Syre']).toEqual(['c-path']);
+    expect(byName['Ad-hoc']).toEqual(['c-loose']);
+    expect(byName['External Agents']).toEqual(['obs']);
   });
 });
 

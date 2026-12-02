@@ -291,13 +291,13 @@ function pathContains(root: string, target: string): boolean {
  * whose reported checkout on that machine contains path (longest path prefix match).
  */
 export function projectForPath(
-  repos: Repo[],
+  repos: readonly Repo[],
   workerId: string | undefined,
   path: string | undefined,
-  workers?: Worker[] | Record<string, Worker>,
+  workers?: readonly Worker[] | Record<string, Worker>,
 ): string | null {
   if (!workerId || !path?.trim() || !workers || repos.length === 0) return null;
-  const worker = Array.isArray(workers) ? workers.find((w) => w.id === workerId) : workers[workerId];
+  const worker = Array.isArray(workers) ? workers.find((w) => w.id === workerId) : (workers as Record<string, Worker>)[workerId];
   const checkouts = worker?.facts?.checkouts;
   if (!checkouts || checkouts.length === 0) return null;
 
@@ -332,8 +332,8 @@ export interface GroupInputs {
 
 /**
  * Groups tasks and chats by project with counts and narration. Non-Syre (observed)
- * sessions with no matched project go under "Other work"; Syre-originated sessions
- * (including Executor and direct agent chats) with no matched project go under "Default".
+ * sessions with no matched project go under "External Agents"; Syre-originated sessions
+ * (including Executor and direct agent chats) with no matched project go under "Ad-hoc".
  * Scratch terminals, shells and API-backend chats are not work items.
  */
 /** Chat statuses during which a chat is in use whatever its machine reports. */
@@ -366,6 +366,10 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
     if (t.origin === 'scratch' || t.agent === 'shell') continue;
     const observed = t.origin === 'external';
     let pid: string | null | undefined = t.project_id;
+    if ((!pid || !real.has(pid)) && t.repo_id) {
+      const repo = inp.repos.find((r) => r.id === t.repo_id);
+      if (repo?.project_id && real.has(repo.project_id)) pid = repo.project_id;
+    }
     if (!pid || !real.has(pid)) {
       // Observed sessions (and tasks dispatched to a path) map by their directory.
       pid = projectForPath(inp.repos, t.worker_id, t.effective_dir || t.workdir, inp.workers) ?? pid;
@@ -397,7 +401,11 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
     if (!c.backend && !c.agent) continue;
     const a = inp.activityOf(`chat:${c.id}`) ?? activityFromChatStatus(c);
     const now = chatNow(c, a);
-    add(place(projectForPath(inp.repos, c.worker_id, c.cwd, inp.workers), false), {
+    let pid: string | null | undefined = c.project_id;
+    if (!pid || !real.has(pid)) {
+      pid = projectForPath(inp.repos, c.worker_id, c.cwd, inp.workers) ?? pid;
+    }
+    add(place(pid, false), {
       kind: 'chat',
       id: c.id,
       sid: c.sid,
@@ -430,7 +438,7 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
     const head = headlineFor(project, list, counts);
     groups.push({ key, projectId: project?.id ?? null, name, headline: head.text, headlineSource: head.source, counts, items: list });
   }
-  // Projects needing the user first, then the busiest; "Other work" last.
+  // Projects needing the user first, then the busiest; "External Agents" last.
   groups.sort((a, b) => {
     if ((a.key === OTHER_WORK_KEY) !== (b.key === OTHER_WORK_KEY)) return a.key === OTHER_WORK_KEY ? 1 : -1;
     if (a.counts.needs_you !== b.counts.needs_you) return b.counts.needs_you - a.counts.needs_you;

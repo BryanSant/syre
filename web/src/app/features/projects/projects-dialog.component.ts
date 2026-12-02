@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Project, Repo } from '../../core/models/syre.models';
 import { DELIVERY_MODE_OPTIONS, MERGE_STYLE_OPTIONS } from '../../core/models/review.models';
 import { QUESTION_AUTONOMY_OPTIONS, QuestionAutonomyLevel } from '../../core/models/question.models';
-import { ApiClientService } from '../../core/services/api-client.service';
+import { ApiClientService, ApiError } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
@@ -48,7 +48,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
           <li class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] p-3" [attr.data-project]="p.name">
             <div class="flex items-center gap-2">
               <app-icon name="project" [size]="13" />
-              <h3 class="m-0 flex-1 fs-13 font-semibold truncate">{{ p.name }}@if (p.is_default) {<span class="ml-1.5 fs-11 font-normal text-[var(--sy-text-muted)]">default</span>}</h3>
+              <h3 class="m-0 flex-1 fs-13 font-semibold truncate">{{ p.name }}@if (p.is_default) {<span class="ml-1.5 fs-11 font-normal text-[var(--sy-text-muted)]">built-in</span>}</h3>
               <button type="button" class="sy-btn sy-btn-sm" (click)="startForm('repo', p.id)" [attr.aria-label]="'Add a repo to ' + p.name"><app-icon name="plus" [size]="12" />Repo</button>
               @if (!p.is_default) {
                 <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Delete project ' + p.name" syTooltip="Delete the project and its repo registry" (click)="deleteProject(p)"><app-icon name="trash" [size]="13" /></button>
@@ -236,7 +236,7 @@ export class ProjectsDialogComponent {
       }
       this.form.set(null);
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Could not save');
+      this.error.set(formatProjectError(err, 'Could not save', kind === 'project' ? this.name().trim() : undefined));
     } finally {
       this.busy.set(false);
     }
@@ -316,12 +316,24 @@ export class ProjectsDialogComponent {
     this.chat.emit({ repo });
   }
 
-  private async run(fn: () => Promise<void>): Promise<void> {
+  private async run(fn: () => Promise<void>, conflictName?: string): Promise<void> {
     this.error.set('');
     try {
       await fn();
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Could not save changes');
+      this.error.set(formatProjectError(err, 'Could not save changes', conflictName));
     }
   }
+}
+
+/** Formats project/repo API errors, turning 409 duplicate-name conflicts into clear messages. */
+export function formatProjectError(err: unknown, fallback: string, conflictName?: string): string {
+  if (err instanceof ApiError && err.status === 409) {
+    const cleaned = err.message.replace(/^duplicate(?:\s+record)?:\s*/i, '').trim();
+    if (cleaned && !/^HTTP\s+409$/i.test(cleaned)) {
+      return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+    }
+    return conflictName ? `A project named "${conflictName}" already exists.` : 'A project with that name already exists.';
+  }
+  return err instanceof Error && err.message ? err.message : fallback;
 }

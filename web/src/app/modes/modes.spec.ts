@@ -190,12 +190,86 @@ describe('work items (work-logic)', () => {
   });
 
   it('groups live work by project, attention first', () => {
+    const projects = [
+      { id: 'p-web', sid: 'p-web', name: 'web', is_default: false, created_at: '' },
+      { id: 'p-api', sid: 'p-api', name: 'api', is_default: false, created_at: '' },
+    ];
     const items = buildWorkItems(
-      inputs({ tasks: [task('a', 'running'), task('b', 'waiting_input'), task('c', 'running', { workdir: '/src/api' })] }),
+      inputs({
+        projects,
+        tasks: [
+          task('a', 'running', { project_id: 'p-web' }),
+          task('b', 'waiting_input', { project_id: 'p-web' }),
+          task('c', 'running', { project_id: 'p-api', workdir: '/src/api' }),
+        ],
+      }),
     );
     const groups = groupByProject(items.filter((i) => i.live));
     expect(groups.map((g) => g.name)).toEqual(['web', 'api']);
     expect(groups[0].items.map((i) => i.id)).toEqual(['b', 'a']);
+  });
+
+  it('never generates synthetic lanes and resolves tasks/chats to real projects or Ad-hoc', () => {
+    const projects = [
+      { id: '00000000-0000-0000-0000-000000000001', sid: 'p-def', name: 'Ad-hoc', is_default: true, created_at: '' },
+      { id: 'p-syre', sid: 'p-syre', name: 'Syre', is_default: false, created_at: '' },
+      { id: 'p-web', sid: 'p-web', name: 'Website', is_default: false, created_at: '' },
+    ];
+    const repos = [
+      { id: 'r-syre', sid: 'r-syre', project_id: 'p-syre', name: 'syre', remote_url: 'https://github.com/org/syre.git', created_at: '' },
+    ];
+    const workers = {
+      w1: worker({
+        facts: {
+          cpu_cores: 8,
+          ram_total_mb: 16384,
+          swap_total_mb: 0,
+          swap_used_mb: 0,
+          disk_total_gb: 500,
+          disk_free_gb: 200,
+          tmp_is_tmpfs: false,
+          is_wsl: false,
+          is_container: false,
+          is_mac_container: false,
+          is_vm: false,
+          checkouts: [{ path: '/Users/bryan/src/syre', remote_url: 'git@github.com:org/syre.git', branch: 'main' }],
+        },
+      }),
+    };
+    const items = buildWorkItems(
+      inputs({
+        projects,
+        repos,
+        workers,
+        tasks: [
+          task('t-explicit', 'running', { project_id: 'p-web', workdir: '/Users/bryan/src/syre' }),
+          task('t-repo', 'running', { project_id: '', repo_id: 'r-syre', workdir: '/tmp/other' }),
+          task('t-path', 'running', { project_id: '', workdir: '/Users/bryan/src/syre/web' }),
+          task('t-loose-dir', 'running', { project_id: '', workdir: '/Users/bryan' }),
+          task('t-empty', 'running', { project_id: '', workdir: '' }),
+        ],
+        chats: [
+          chat('c-explicit', 'working', { project_id: 'p-web', cwd: '/Users/bryan' }),
+          chat('c-path', 'working', { cwd: '/Users/bryan/src/syre' }),
+          chat('c-loose-dir', 'working', { cwd: '/Users/bryan' }),
+          chat('c-empty', 'working', { cwd: '' }),
+        ],
+      }),
+    );
+    const by = Object.fromEntries(items.map((i) => [i.id, i]));
+    expect(by['t-explicit']).toMatchObject({ projectKey: 'p:p-web', projectName: 'Website' });
+    expect(by['t-repo']).toMatchObject({ projectKey: 'p:p-syre', projectName: 'Syre' });
+    expect(by['t-path']).toMatchObject({ projectKey: 'p:p-syre', projectName: 'Syre' });
+    expect(by['t-loose-dir']).toMatchObject({ projectKey: 'p:00000000-0000-0000-0000-000000000001', projectName: 'Ad-hoc' });
+    expect(by['t-empty']).toMatchObject({ projectKey: 'p:00000000-0000-0000-0000-000000000001', projectName: 'Ad-hoc' });
+    expect(by['c-explicit']).toMatchObject({ projectKey: 'p:p-web', projectName: 'Website' });
+    expect(by['c-path']).toMatchObject({ projectKey: 'p:p-syre', projectName: 'Syre' });
+    expect(by['c-loose-dir']).toMatchObject({ projectKey: 'p:00000000-0000-0000-0000-000000000001', projectName: 'Ad-hoc' });
+    expect(by['c-empty']).toMatchObject({ projectKey: 'p:00000000-0000-0000-0000-000000000001', projectName: 'Ad-hoc' });
+    for (const it of items) {
+      expect(it.projectKey.startsWith('p:')).toBe(true);
+      expect(['bryan', 'Chats', 'No project', 'syre']).not.toContain(it.projectName);
+    }
   });
 
   it('labels machine load for the fleet strip and ignores observed sessions for slots', () => {
@@ -286,7 +360,7 @@ describe('work items (work-logic)', () => {
     expect(by['obs-titled']).toMatchObject({ title: 'Run the demo unit tests', goal: 'Run the demo unit tests' });
     expect(by['obs-prompt']).toMatchObject({ title: 'Fix the flaky test', goal: 'Fix the flaky test' });
     expect(by['obs-ticket']).toMatchObject({ title: 'Add dark mode', goal: 'Add dark mode' });
-    expect(by['obs-bare']).toMatchObject({ title: 'syre', goal: 'syre' });
+    expect(by['obs-bare']).toMatchObject({ title: 'Ad-hoc', goal: 'Ad-hoc' });
     expect(by['obs-bare'].title).not.toContain('claude');
     expect(by['obs-bare'].goal).not.toContain('claude');
     expect(by['obs-done']).toMatchObject({ title: 'Fix login', goal: 'Fix login', now: 'Finished' });

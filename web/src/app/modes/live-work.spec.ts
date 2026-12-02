@@ -269,13 +269,13 @@ describe('live-work story', () => {
     expect(story).toEqual([]);
   });
 
-  it('puts observed sessions under Other work and excludes manual terminals', () => {
+  it('puts observed sessions under External Agents and excludes manual terminals', () => {
     const tasks = [
       task('o', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch' }),
       task('sh', 'running', { agent: 'shell', session_kind: 'terminal', project_id: '', prompt: '' }),
     ];
     const story = storyFor(tasks, [act('o', 'working', { coarse: true, source: 'hook' })]);
-    expect(story.map((p) => p.name)).toEqual(['Other work']);
+    expect(story.map((p) => p.name)).toEqual(['External Agents']);
     const other = story[0];
     expect(other.headline).toBe('Sessions you started yourself');
     const o = other.inFlight.find((l) => l.id === 'o')!;
@@ -304,7 +304,7 @@ describe('live-work story', () => {
     expect(jk.bar.running).toBe(1);
     expect(jk.summary).toContain('1 in flight');
     expect(jk.summary).toContain('1 idle');
-    const other = story.find((p) => p.name === 'Other work')!;
+    const other = story.find((p) => p.name === 'External Agents')!;
     expect(other.inFlight.find((l) => l.id === 'o')?.state).toBe('idle');
     expect([...other.inFlight, ...other.done].some((l) => l.id === 'gone')).toBe(false);
   });
@@ -371,7 +371,7 @@ describe('live-work machine view (SYR-HQ2YG)', () => {
     expect(machines.map((m) => m.name)).toEqual(['desk', 'mini-pc']);
     const mini = machines[1];
     expect(mini.inFlight.map((l) => l.id)).toEqual(['o']);
-    expect(mini.inFlight.every((l) => l.project === 'Other work')).toBe(true);
+    expect(mini.inFlight.every((l) => l.project === 'External Agents')).toBe(true);
     expect(machines[0].inFlight[0].project).toBe('JumpKick');
     expect(mini.bar.running).toBe(1);
   });

@@ -1,6 +1,8 @@
+import { DEFAULT_WORK_NAME } from '../models/activity.models';
 import { Hold } from '../models/control.models';
 import { ChatSession, DEFAULT_PROJECT_ID, GitSummary, Project, Repo, Task, Worker } from '../models/syre.models';
 import { QuestionView, isPending } from '../models/question.models';
+import { projectForPath } from './activity-logic';
 
 /**
  * The mode UI's one view of "a piece of work": a task (agent CLI or shell in a PTY) or an
@@ -164,25 +166,61 @@ export function hasGitChanges(g: GitSummary | null): boolean {
   return !!g && ((g.commits?.length ?? 0) > 0 || !!g.diff_stat?.trim() || (g.dirty_files?.length ?? 0) > 0);
 }
 
-/** The project a task belongs to: its project, else its repo, else its directory. */
-export function taskProject(t: Task, projects: readonly Project[], repos: readonly Repo[]): { key: string; name: string } {
-  if (t.project_id && t.project_id !== DEFAULT_PROJECT_ID) {
-    const p = projects.find((x) => x.id === t.project_id);
-    if (p) return { key: `p:${p.id}`, name: p.name };
-  }
-  if (t.repo_id) {
-    const r = repos.find((x) => x.id === t.repo_id);
-    if (r) return { key: `d:${r.name}`, name: r.name };
-  }
-  const dir = basename(t.effective_dir || t.workdir);
-  if (dir && dir !== '~') return { key: `d:${dir}`, name: dir };
-  return { key: 'none', name: 'No project' };
+function defaultProjectRef(projects: readonly Project[]): { key: string; name: string } {
+  const def = projects.find((p) => p.is_default || p.id === DEFAULT_PROJECT_ID);
+  const id = def?.id || DEFAULT_PROJECT_ID;
+  return { key: `p:${id}`, name: def?.name || DEFAULT_WORK_NAME };
 }
 
-export function chatProject(c: ChatSession): { key: string; name: string } {
-  const dir = basename(c.cwd);
-  if (dir && dir !== '~') return { key: `d:${dir}`, name: dir };
-  return { key: 'chats', name: 'Chats' };
+function realProjectRef(projectId: string | null | undefined, projects: readonly Project[]): { key: string; name: string } | null {
+  if (!projectId || projectId === DEFAULT_PROJECT_ID) return null;
+  const p = projects.find((x) => x.id === projectId && !x.is_default);
+  return p ? { key: `p:${p.id}`, name: p.name } : null;
+}
+
+/**
+ * Resolves a task or chat to a real project lane (`p:<id>`), falling back to the built-in
+ * Ad-hoc project (`p:<defaultProjectId>`). Never synthesizes directory or pseudo lanes.
+ */
+function resolveWorkProject(
+  projectId: string | undefined,
+  repoId: string | undefined,
+  workerId: string | undefined,
+  dir: string | undefined,
+  projects: readonly Project[],
+  repos: readonly Repo[],
+  workers?: readonly Worker[] | Record<string, Worker>,
+): { key: string; name: string } {
+  const explicit = realProjectRef(projectId, projects);
+  if (explicit) return explicit;
+  if (repoId) {
+    const r = repos.find((x) => x.id === repoId);
+    const fromRepo = realProjectRef(r?.project_id, projects);
+    if (fromRepo) return fromRepo;
+  }
+  const matched = realProjectRef(projectForPath(repos, workerId, dir, workers), projects);
+  if (matched) return matched;
+  return defaultProjectRef(projects);
+}
+
+/** The project a task belongs to: explicit project, repo's project, checkout path match, else Ad-hoc. */
+export function taskProject(
+  t: Task,
+  projects: readonly Project[],
+  repos: readonly Repo[],
+  workers?: readonly Worker[] | Record<string, Worker>,
+): { key: string; name: string } {
+  return resolveWorkProject(t.project_id, t.repo_id, t.worker_id, t.effective_dir || t.workdir, projects, repos, workers);
+}
+
+/** The project a chat belongs to: explicit project, checkout path match, else Ad-hoc. */
+export function chatProject(
+  c: ChatSession,
+  projects: readonly Project[] = [],
+  repos: readonly Repo[] = [],
+  workers?: readonly Worker[] | Record<string, Worker>,
+): { key: string; name: string } {
+  return resolveWorkProject(c.project_id, undefined, c.worker_id, c.cwd, projects, repos, workers);
 }
 
 function isShell(t: Task): boolean {
@@ -273,7 +311,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else if (t.status === 'queued') control = 'QUEUED';
     else if (t.origin === 'executor' || t.parent_chat_id) control = 'ORCH';
     else control = 'AUTO';
-    const proj = taskProject(t, inp.projects, inp.repos);
+    const proj = taskProject(t, inp.projects, inp.repos, inp.workers);
     const shell = isShell(t);
     const title =
       firstLine(t.title, 60) ||
@@ -336,7 +374,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else if (status === 'failed') control = 'FAILED';
     else if (!live) control = 'DONE';
     else control = 'AUTO';
-    const proj = chatProject(c);
+    const proj = chatProject(c, inp.projects, inp.repos, inp.workers);
     out.push({
       id: c.id,
       sid: c.sid,
