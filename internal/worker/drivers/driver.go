@@ -12,12 +12,19 @@ import (
 	"sync"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"github.com/BryanSant/syre/internal/worker/shellint"
 )
 
-// FindBinary locates an executable via PATH first, then falls back to common user install directories
-// (~/.local/bin, /opt/homebrew/bin, /usr/local/bin) so daemons launched via launchd/systemd still find CLIs.
+// FindBinary locates an executable via the user's resolved shell PATH first, then
+// the daemon's PATH, then common user install directories (~/.local/bin, /opt/homebrew/bin,
+// /usr/local/bin) so daemons launched via launchd/systemd still find CLIs.
 func FindBinary(name string) (string, bool) {
+	if sp := shellenv.PATH(); sp != "" && sp != os.Getenv("PATH") {
+		if p, ok := lookPathIn(name, sp); ok {
+			return p, true
+		}
+	}
 	if p, err := exec.LookPath(name); err == nil {
 		return p, true
 	}
@@ -41,6 +48,49 @@ func FindBinary(name string) (string, bool) {
 		}
 		if runtime.GOOS == "windows" || info.Mode()&0o111 != 0 {
 			return c, true
+		}
+	}
+	return "", false
+}
+
+// lookPathIn searches pathEnv for an executable matching name without mutating
+// the process's PATH. On Windows it checks PATHEXT extensions when name has none.
+func lookPathIn(name, pathEnv string) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+	if strings.ContainsAny(name, `/\`) {
+		if info, err := os.Stat(name); err == nil && !info.IsDir() && (runtime.GOOS == "windows" || info.Mode()&0o111 != 0) {
+			return name, true
+		}
+		return "", false
+	}
+	exts := []string{""}
+	if runtime.GOOS == "windows" && filepath.Ext(name) == "" {
+		pe := shellenv.LookupEnv(shellenv.Environ(), "PATHEXT")
+		if pe == "" {
+			pe = ".COM;.EXE;.BAT;.CMD"
+		}
+		exts = exts[:0]
+		for _, e := range strings.Split(pe, ";") {
+			if e = strings.TrimSpace(e); e != "" {
+				exts = append(exts, e)
+			}
+		}
+	}
+	for _, dir := range filepath.SplitList(pathEnv) {
+		if dir == "" {
+			continue
+		}
+		for _, ext := range exts {
+			c := filepath.Join(dir, name+ext)
+			info, err := os.Stat(c)
+			if err != nil || info.IsDir() {
+				continue
+			}
+			if runtime.GOOS == "windows" || info.Mode()&0o111 != 0 {
+				return c, true
+			}
 		}
 	}
 	return "", false

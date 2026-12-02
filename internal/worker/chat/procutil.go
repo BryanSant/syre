@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"io"
 	"io/fs"
 	"os"
@@ -25,7 +26,7 @@ type ProcSpec struct {
 	Binary string
 	Args   []string
 	Dir    string
-	// Env overrides are applied on top of the daemon's environment (os.Environ).
+	// Env overrides are applied on top of the resolved user shell environment.
 	Env map[string]string
 	// StderrTail is the number of stderr bytes kept for error reports (default 16 KiB).
 	StderrTail int
@@ -60,7 +61,7 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 		return nil, err
 	}
 	cmd.Dir = spec.Dir
-	cmd.Env = MergeEnv(os.Environ(), spec.Env)
+	cmd.Env = MergeEnv(shellenv.Environ(), spec.Env)
 	setProcGroup(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

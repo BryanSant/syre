@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/BryanSant/syre/internal/worker/guard"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
 
 const (
@@ -96,7 +96,7 @@ func RunVerify(ctx context.Context, dir, cmdStr string, timeout time.Duration) V
 		}
 	}
 	cmd.Dir = dir
-	cmd.Env = os.Environ()
+	cmd.Env = shellenv.Environ()
 	setProcGroup(cmd)
 
 	buf := NewTailBuffer(defaultVerifyOutputCap)

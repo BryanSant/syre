@@ -29,6 +29,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -263,6 +264,17 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error
 		logOut = f
 	}
 	logger := logx.New(logOut, slog.LevelInfo)
+	shellenv.SetDisabled(!cfg.ShouldInheritShellEnv())
+	if cfg.ShouldInheritShellEnv() {
+		st := shellenv.Default().Refresh(cmd.Context())
+		if st.Err != "" {
+			logger.Warn("shellenv: capture failed; falling back to daemon environment", "source", st.Source, "err", st.Err)
+		} else {
+			logger.Info("shellenv", "source", st.Source, "vars", st.Vars, "duration_ms", st.Duration.Milliseconds())
+		}
+	} else {
+		logger.Info("shellenv", "source", "disabled")
+	}
 	if cfg.ControllerURL != "" && cfg.Credential == "" {
 		cfg.Credential, _ = worker.LoadCredential("", worker.WorkerIDFor(cfg))
 		if cfg.Credential == "" {
@@ -453,6 +465,18 @@ func newDoctorCmd() *cobra.Command {
 				st := guard.Describe(gcfg)
 				fmt.Printf("  Guardrails       : %s (%s), %s\n", st.Mode, st.ModeSource, st.Mechanism)
 				fmt.Printf("  Survival Reserve : %d MiB of %d MiB (%s)\n", st.Reserve>>20, st.TotalRAM>>20, map[bool]string{true: "desktop", false: "headless"}[st.Desktop])
+			}
+			{
+				r := shellenv.New(shellenv.Options{Disabled: !cfg.ShouldInheritShellEnv()})
+				st := r.Refresh(cmd.Context())
+				switch {
+				case !st.Enabled:
+					fmt.Printf("  Shell Env        : disabled (inherit_shell_env = false)\n")
+				case st.Err != "":
+					fmt.Printf("  Shell Env        : fallback (%s): %s\n", st.Source, st.Err)
+				default:
+					fmt.Printf("  Shell Env        : %s (%d vars, %s)\n", st.Source, st.Vars, st.Duration.Round(time.Millisecond))
+				}
 			}
 
 			fmt.Println("\nAgent Drivers:")

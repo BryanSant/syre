@@ -117,7 +117,11 @@ type WorkerConfig struct {
 	CheckoutRoots    []string          `yaml:"checkout_roots" toml:"checkout_roots,omitempty"`
 	Tags             map[string]string `yaml:"tags" toml:"tags,omitempty"`
 	MaxConcurrent    int               `yaml:"max_concurrent" toml:"max_concurrent,omitempty"`
-	EnableMockDriver bool              `yaml:"enable_mock_driver" toml:"enable_mock_driver,omitempty"`
+	EnableMockDriver bool `yaml:"enable_mock_driver" toml:"enable_mock_driver,omitempty"`
+	// InheritShellEnv controls whether syred captures the user's login-shell
+	// environment (macOS/Linux) or fresh registry environment (Windows) for chat
+	// agents, verify commands, and CLI discovery (SYR-KC2P9). Nil defaults to true.
+	InheritShellEnv *bool `yaml:"inherit_shell_env,omitempty" toml:"inherit_shell_env,omitempty"`
 	// Guardrails is the machine's guardrail mode: auto (default; from the environment),
 	// passthrough, adaptive, adaptive_strict or hermetic_container. See
 	// docs/design/guardrails.md.
@@ -154,6 +158,12 @@ type WorkerConfig struct {
 	// for this daemon (spool, scrollback, link status, credential, worker id). Tests set
 	// it to isolate daemons run in the same process.
 	StateDir string `yaml:"-" toml:"-"`
+}
+
+// ShouldInheritShellEnv reports whether syred should capture and inherit the
+// user's shell environment (true unless explicitly set to false).
+func (c WorkerConfig) ShouldInheritShellEnv() bool {
+	return c.InheritShellEnv == nil || *c.InheritShellEnv
 }
 
 // ProbeConfig declares one capability probe:

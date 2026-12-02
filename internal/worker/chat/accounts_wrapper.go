@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
 
 // Wrapper importer: recognizes shell scripts named <agent><N> on PATH (for example
@@ -27,7 +29,7 @@ func (r *AccountRegistry) wrapperDirs(home string) []string {
 	if len(r.opts.WrapperDirs) > 0 {
 		return r.opts.WrapperDirs
 	}
-	dirs := filepath.SplitList(os.Getenv("PATH"))
+	dirs := filepath.SplitList(shellenv.PATH())
 	if home != "" {
 		dirs = append(dirs, filepath.Join(home, ".local", "bin"), filepath.Join(home, "bin"))
 	}

@@ -10,8 +10,8 @@ import (
 	"context"
 	"errors"
 	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"io"
-	"os"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -269,11 +269,11 @@ func ccTruncate(s string, max int) string {
 	return s[:cut] + "…"
 }
 
-// ccBuildEnv merges the daemon environment with the account overrides. drop lists
-// inherited variables to remove (unless the account sets them itself).
+// ccBuildEnv merges the resolved user shell environment with the account overrides.
+// drop lists inherited variables to remove (unless the account sets them itself).
 func ccBuildEnv(overrides map[string]string, drop []string) []string {
 	m := map[string]string{}
-	for _, kv := range os.Environ() {
+	for _, kv := range shellenv.Environ() {
 		if i := strings.IndexByte(kv, '='); i > 0 {
 			m[kv[:i]] = kv[i+1:]
 		}
@@ -299,12 +299,12 @@ func ccBuildEnv(overrides map[string]string, drop []string) []string {
 }
 
 // ccEnvValue returns the effective value of key for an account: its override, else the
-// daemon's environment.
+// resolved user shell environment.
 func ccEnvValue(overrides map[string]string, key string) string {
 	if v, ok := overrides[key]; ok {
 		return v
 	}
-	return os.Getenv(key)
+	return shellenv.LookupEnv(shellenv.Environ(), key)
 }
 
 // ccNonSecretEnv returns the account env entries that are safe to show (no secrets).

@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
 
 // CLIStatus is the default StatusChecker for agents without a chat engine: it runs the
@@ -88,7 +88,7 @@ func runStatus(ctx context.Context, acct Account, args ...string) ([]byte, int, 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, acct.Binary, append(append([]string(nil), acct.ArgsPrefix...), args...)...)
-	cmd.Env = AccountEnviron(os.Environ(), acct)
+	cmd.Env = AccountEnviron(shellenv.Environ(), acct)
 	cmd.WaitDelay = 2 * time.Second
 	var buf limitedBuffer
 	buf.max = 256 << 10
