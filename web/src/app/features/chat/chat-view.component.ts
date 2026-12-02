@@ -247,7 +247,7 @@ export function chatTitleFrom(text: string): string {
       }
 
       @if (hostBanner(); as b) {
-        <div class="max-w-3xl w-full mx-auto px-4">
+        <div class="sy-chat-channel w-full mx-auto px-4">
           <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[var(--sy-amber)]" data-testid="executor-host-banner">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ b }}</span>
@@ -255,7 +255,7 @@ export function chatTitleFrom(text: string): string {
         </div>
       }
       @if (bannerError()) {
-        <div class="max-w-3xl w-full mx-auto px-4">
+        <div class="sy-chat-channel w-full mx-auto px-4">
           <div role="alert" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ bannerError() }}</span>
@@ -268,7 +268,7 @@ export function chatTitleFrom(text: string): string {
 
       <!-- Composer -->
       <div class="px-3 sm:px-4 pb-3 pt-2 shrink-0">
-        <div class="max-w-3xl mx-auto">
+        <div class="sy-chat-channel mx-auto">
           @if (active(); as a) {
             @if (status() === 'released' || a.status === 'released') {
               <sy-released-banner [chatId]="a.id" [sessionId]="a.agent_session_id || ''" [cwd]="a.cwd || ''" />

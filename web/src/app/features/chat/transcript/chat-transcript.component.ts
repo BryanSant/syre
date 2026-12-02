@@ -133,7 +133,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
       (scroll)="onScroll()"
       (keydown)="onKey($event)"
     >
-      <div class="max-w-3xl mx-auto">
+      <div class="sy-chat-channel mx-auto">
         <div
           aria-hidden="true"
           data-testid="transcript-spacer-top"

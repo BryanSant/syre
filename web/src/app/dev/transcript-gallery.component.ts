@@ -73,7 +73,7 @@ export function galleryEvents(): AgentChatEvent[] {
   imports: [ChatTranscriptComponent, ToolCallCardComponent, FileViewerHostComponent],
   host: { class: 'block h-screen overflow-y-auto bg-[var(--sy-bg)] text-[var(--sy-text)]' },
   template: `
-    <div class="mx-auto max-w-3xl space-y-8 px-4 py-6">
+    <div class="mx-auto sy-chat-channel space-y-8 px-4 py-6">
       <header class="space-y-1">
         <h1 class="fs-16 font-semibold">Transcript gallery</h1>
         <p class="fs-12 text-[var(--sy-text-muted)]">

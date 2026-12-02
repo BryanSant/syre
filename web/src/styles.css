@@ -124,6 +124,8 @@
      Applied to chat transcripts and composers via .sy-chat-scale. */
   --sy-chat-font-size: 15;
   --sy-chat-scale: calc(var(--sy-chat-font-size) / 13);
+  /* Chat reading/composer column width (~20% wider than Tailwind max-w-3xl / 48rem). */
+  --sy-chat-max-w: 58rem;
   /* Control heights: buttons and chips, small buttons, the round send button. */
   --sy-ctl: 30px;
   --sy-ctl-sm: 26px;
@@ -230,6 +232,10 @@
    size setting (default 15px on desktop, 16px on touch/phone). */
 .sy-chat-scale {
   --sy-fs: calc(var(--sy-fs-base) * var(--sy-chat-scale));
+}
+
+.sy-chat-channel {
+  max-width: var(--sy-chat-max-w);
 }
 
 html, body {

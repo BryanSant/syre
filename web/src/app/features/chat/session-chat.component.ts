@@ -46,12 +46,12 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
       />
       @if (released()) {
         <div class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
-          <sy-released-banner class="mx-auto" [class.max-w-3xl]="!compact()" [chatId]="s.id" [sessionId]="s.agent_session_id || ''" [cwd]="s.cwd || ''" />
+          <sy-released-banner class="mx-auto" [class.sy-chat-channel]="!compact()" [chatId]="s.id" [sessionId]="s.agent_session_id || ''" [cwd]="s.cwd || ''" />
         </div>
       } @else {
         <form class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()" (submit)="$event.preventDefault(); send()">
-          <sy-background-jobs class="mx-auto" [class.max-w-3xl]="!compact()" [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
-          <div class="mx-auto flex items-end gap-2 rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] px-3 py-2 shadow-[var(--sy-shadow-composer)]" [class.max-w-3xl]="!compact()">
+          <sy-background-jobs class="mx-auto" [class.sy-chat-channel]="!compact()" [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
+          <div class="mx-auto flex items-end gap-2 rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] px-3 py-2 shadow-[var(--sy-shadow-composer)]" [class.sy-chat-channel]="!compact()">
             <label class="sy-sr-only" [attr.for]="inputId">Reply to {{ s.title || 'this agent' }}</label>
             <textarea
               #box

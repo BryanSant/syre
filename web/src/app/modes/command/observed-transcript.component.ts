@@ -31,7 +31,7 @@ import { OBSERVED_RENEW_MS, ObservedTranscriptStore } from '../../core/state/obs
             Read-only: relayed from the agent's own session file{{ v.truncated ? ' (latest part only)' : '' }}. Steer it from its own app or terminal, or Adopt it into Syre.
           </p>
           <sy-chat-transcript class="flex-1 min-h-0" [items]="v.transcript.items" [status]="v.transcript.status" [agent]="agent()" [source]="{ scope: 'tasks', id: taskId() }" />
-          <sy-background-jobs class="shrink-0 px-4 max-w-3xl w-full mx-auto" [activity]="activity()" sessionKind="task" [sessionId]="taskId()" />
+          <sy-background-jobs class="shrink-0 px-4 sy-chat-channel w-full mx-auto" [activity]="activity()" sessionKind="task" [sessionId]="taskId()" />
         </div>
       }
     }
