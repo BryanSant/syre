@@ -50,7 +50,7 @@ export const SPINNER_WORDS: Record<SpinnerState, string> = {
   thinking: 'thinking',
   working: 'working',
   waiting: 'waiting on sub-agents',
-  speaking: 'writing',
+  speaking: 'outputting',
   asking: 'asks you',
   held: 'held',
   you: 'you have control',
@@ -254,7 +254,7 @@ export function activityPhrase(state: SpinnerState, tps: number | undefined, lab
     case 'waiting':
       return 'waiting on sub-agents';
     case 'speaking':
-      return tps ? `writing · ${Math.round(tps)} tok/s` : 'writing…';
+      return tps ? `outputting · ${Math.round(tps)} tok/s` : 'outputting…';
     case 'working':
       return label || 'working';
     case 'idle': {

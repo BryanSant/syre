@@ -46,7 +46,7 @@ export const JOBS_SHOWN = 3;
 const AGENT_WORDS: Record<SubagentState, string> = {
   thinking: 'thinking',
   working: 'working',
-  speaking: 'writing',
+  speaking: 'outputting',
   asking: 'asks you',
 };
 

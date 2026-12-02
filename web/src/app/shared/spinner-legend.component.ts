@@ -39,7 +39,7 @@ export class SpinnerLegendComponent {
   readonly states: ReadonlyArray<{ state: SpinnerState; word: string; coarse?: boolean }> = [
     { state: 'thinking', word: 'thinking' },
     { state: 'working', word: 'working (a tool runs)' },
-    { state: 'speaking', word: 'writing' },
+    { state: 'speaking', word: 'outputting' },
     { state: 'asking', word: 'asks you' },
     { state: 'held', word: 'held / suspended' },
     { state: 'you', word: 'you have control' },

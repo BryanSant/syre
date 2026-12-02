@@ -62,7 +62,7 @@ describe('background jobs logic', () => {
     const a = jobRows(activity({ subagents: [agent('x', { since: iso(NOW - 60_000) })] }), NOW);
     const b = mergeJobs(a, jobRows(activity({ subagents: [agent('x', { state: 'speaking', since: iso(NOW) })] }), NOW), NOW);
     expect(b[0].startedAt).toBe(NOW - 60_000);
-    expect(b[0].word).toBe('writing');
+    expect(b[0].word).toBe('outputting');
   });
 
   it('shows three rows, live ones first, and counts the rest', () => {

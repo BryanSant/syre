@@ -418,7 +418,7 @@ export function subagentChip(d: SpinnerDetail | null): string {
 
 /** A sub-agent row's text: "S3 client tests · running go test" (title, then what it does). */
 export function subagentText(s: SubagentActivity): string {
-  const doing = s.label || (s.state === 'speaking' ? 'writing' : s.state);
+  const doing = s.label || (s.state === 'speaking' ? 'outputting' : s.state);
   return [s.title || 'sub-agent', doing].filter(Boolean).join(' · ');
 }
 
