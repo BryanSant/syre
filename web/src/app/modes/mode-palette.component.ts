@@ -9,7 +9,7 @@ import { MODES } from '../app.routes';
 import { TicketStore } from '../core/state/ticket.store';
 import { ticketLabel } from '../core/models/ticket-label';
 import { ModeUiStore } from './mode-ui.store';
-import { EntryContext, viewContext, wantsDialog } from './session-entry';
+import { EntryContext, viewContext } from './session-entry';
 import { displayId } from '../core/models/ticket-label';
 
 interface Item {
@@ -20,8 +20,6 @@ interface Item {
   icon: string;
   keys?: string;
   run: () => void;
-  /** What ⌥↵ or ⌥-click runs instead (Terminal: the New session dialog). */
-  alt?: () => void;
 }
 
 /** ⌘K: jump to a mode, a session, a machine, or run an action. */
@@ -69,7 +67,7 @@ interface Item {
             class="sy-hit w-full flex items-center gap-2.5 rounded-[var(--sy-radius-md)] px-2.5 py-2 text-left"
             [class.bg-[var(--sy-raised-strong)]]="active() === i"
             (mouseenter)="active.set(i)"
-            (click)="run(it, $event)"
+            (click)="run(it)"
           >
             <app-icon [name]="it.icon" [size]="14" />
             <span class="truncate text-[var(--sy-text)]">{{ it.label }}</span>
@@ -109,12 +107,13 @@ export class ModePaletteComponent {
       run: go(['/', m.id]),
     }));
     for (const it of this.work.items().slice(0, 60)) {
+      if (it.sessionKind === 'terminal') continue;
       out.push({
         id: `s-${it.id}`,
         group: 'Sessions',
         label: it.title,
         sub: [displayId(it.sid), it.agent, it.machine, it.status].filter(Boolean).join(' · '),
-        icon: it.sessionKind === 'terminal' ? 'shell' : it.agent,
+        icon: it.agent,
         run: go(['/command', it.sid]),
       });
     }
@@ -138,15 +137,20 @@ export class ModePaletteComponent {
     for (const w of this.fleet.workers()) {
       out.push({ id: `m-${w.id}`, group: 'Machines', label: w.name, sub: `${displayId(w.sid)} · ${w.status}`, icon: 'server', run: go(['/fleet', w.sid]) });
     }
+    for (const w of this.fleet.workers()) {
+      if (w.status !== 'online') continue;
+      out.push({
+        id: `term-${w.id}`,
+        group: 'Terminals',
+        label: `Open terminal on ${w.name}`,
+        sub: `${displayId(w.sid)} · shell in ~`,
+        icon: 'shell',
+        run: () => this.ui.openTerminal(w.id),
+      });
+    }
     const act = (id: string, label: string, icon: string, run: () => void): Item => ({ id, group: 'Actions', label, icon, run });
     out.push(
       act('new-chat', 'New agent chat…', 'plus', () => this.ui.newSession('chat', null, this.viewContext())),
-      {
-        ...act('new-term', 'New terminal', 'shell', () => this.ui.terminal(null, null, this.viewContext())),
-        sub: 'Shell in the home folder · ⌥↵ to pick a project',
-        alt: () => this.ui.newSession('terminal', null, this.viewContext()),
-      },
-      act('new-term-project', 'Terminal in a project…', 'project', () => this.ui.newSession('terminal', null, this.viewContext())),
       act('questions', 'Open all questions', 'question', () => this.needsYou.open()),
       act('add-machine', 'Add a machine…', 'server', () => this.ui.openMachines('add')),
       act('machines', 'Machines…', 'server', () => this.ui.openMachines()),
@@ -199,16 +203,15 @@ export class ModePaletteComponent {
       case 'Enter': {
         ev.preventDefault();
         const it = this.items()[this.active()];
-        if (it) this.run(it, ev);
+        if (it) this.run(it);
         break;
       }
     }
   }
 
-  run(it: Item, ev?: { altKey?: boolean }): void {
+  run(it: Item): void {
     this.close.emit();
-    if (it.alt && wantsDialog(ev)) it.alt();
-    else it.run();
+    it.run();
   }
 
   /** What the current view says about new work: its ticket on Work, its machine on Fleet. */

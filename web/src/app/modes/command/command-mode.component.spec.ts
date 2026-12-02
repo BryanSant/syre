@@ -8,6 +8,10 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { WorkItem } from '../../core/state/work-logic';
 import { resetTooltipWarmState } from '../../shared/tooltip.directive';
 import { CommandModeComponent } from './command-mode.component';
+import { SessionTabComponent } from './session-tab.component';
+import { TerminalTabComponent } from './terminal-tab.component';
+import { ModeUiStore } from '../mode-ui.store';
+import { QuickShellService } from '../quick-shell.service';
 import { COMMAND_TABS_KEY, COMMAND_TABS_KEY_V1, CommandTabsStore } from './command-tabs.store';
 import {
   TAB_LABEL_MAX,
@@ -384,5 +388,88 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
     expect(children.indexOf(tablist)).toBeLessThan(children.indexOf(leftBtn));
     expect(children.indexOf(leftBtn)).toBeLessThan(children.indexOf(viewport));
     expect(children.indexOf(viewport)).toBeLessThan(children.indexOf(rightBtn));
+  });
+
+  it('Command + button directly opens New agent chat and Executor header has no Terminal button (SYR-82KQ8)', () => {
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    const ui = TestBed.inject(ModeUiStore);
+    ui.fleetLoaded.set(true);
+
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-testid="chat-new-terminal"]')).toBeNull();
+    expect(el.querySelector('[data-testid="command-new-terminal"]')).toBeNull();
+    const plus = el.querySelector('[data-testid="command-new"]') as HTMLButtonElement;
+    plus.click();
+    expect(ui.sessionRequest()).toEqual({ kind: 'chat', worker: null });
+  });
+
+  it('TerminalTabComponent renders minimal machine/cwd chrome without agent session controls (SYR-82KQ8)', () => {
+    const it = workItem({
+      id: 'sh1',
+      sid: 't-sh001',
+      kind: 'task',
+      sessionKind: 'terminal',
+      agent: 'shell',
+      machine: 'bocaminipc',
+      workerId: 'w1',
+      live: true,
+      task: task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', workdir: '/srv/app' }),
+    });
+    const fixture = TestBed.createComponent(TerminalTabComponent);
+    fixture.componentRef.setInput('item', it);
+    let closed = 0;
+    fixture.componentInstance.closeTab.subscribe(() => closed++);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-testid="terminal-strip"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="terminal-machine"]')?.textContent?.trim()).toBe('bocaminipc');
+    expect(el.querySelector('[data-testid="terminal-cwd"]')?.textContent?.trim()).toBe('/srv/app');
+    expect(el.querySelector('[data-testid="session-strip"]')).toBeNull();
+    expect(el.querySelector('[data-testid="take-control"]')).toBeNull();
+    (el.querySelector('[data-testid="terminal-close"]') as HTMLButtonElement).click();
+    expect(closed).toBe(1);
+  });
+
+  it('SessionTabComponent offers a one-click Terminal button on agent chats scoped to worker_id and cwd (SYR-82KQ8)', () => {
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    const open = vi.spyOn(TestBed.inject(QuickShellService), 'open').mockResolvedValue(true);
+
+    const it = workItem({
+      id: 'c1',
+      sid: 'c-ab12c',
+      kind: 'chat',
+      sessionKind: 'chat',
+      agent: 'claude',
+      machine: 'bocaminipc',
+      workerId: 'w1',
+      chat: {
+        id: 'c1',
+        sid: 'c-ab12c',
+        backend: 'agent',
+        agent: 'claude',
+        worker_id: 'w1',
+        cwd: '/srv/repo',
+        title: 'Review release notes',
+        status: 'idle',
+        created_at: '2026-11-30T00:00:00Z',
+        updated_at: '2026-11-30T00:00:00Z',
+      } as ChatSession,
+    });
+    const fixture = TestBed.createComponent(SessionTabComponent);
+    fixture.componentRef.setInput('item', it);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const btn = el.querySelector('[data-testid="session-open-terminal"]') as HTMLButtonElement;
+    expect(btn).toBeTruthy();
+    expect(btn.disabled).toBe(false);
+    btn.click();
+    expect(open).toHaveBeenCalledWith('w1', '/srv/repo');
   });
 });

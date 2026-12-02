@@ -7,7 +7,6 @@ import { SessionDispatchRequest } from '../layout/session-dispatch-modal.compone
 import type { DevicesView } from '../features/auth/devices-dialog.component';
 import type { MachinesDialogState, MachinesMode } from '../shared/machines/machines-dialog.component';
 import { QuickShellService } from './quick-shell.service';
-import { wantsDialog } from './session-entry';
 
 export type PanelSide = 'left' | 'right';
 
@@ -99,20 +98,9 @@ export class ModeUiStore {
     this.sessionRequest.set({ kind, worker, ...(context ? { context } : {}) });
   }
 
-  /**
-   * A Terminal button: a plain click opens a home-folder shell at once (on `worker`, else
-   * the session-defaults machine); ⌥-click opens the New session dialog with `context`.
-   * When the shell can't start (no machine, the hub refused) the dialog opens instead, so
-   * the user can see why and pick another machine.
-   */
-  terminal(ev: { altKey?: boolean } | null = null, worker: Worker | null = null, context?: SessionDispatchRequest['context']): void {
-    if (wantsDialog(ev)) {
-      this.newSession('terminal', worker, context);
-      return;
-    }
-    void this.shell.open(worker?.id ?? context?.workerId ?? '').then((ok) => {
-      if (!ok) this.newSession('terminal', worker, context);
-    });
+  /** Opens a manual shell on `workerId` in `cwd` (default `~`) as a Command utility tab. */
+  openTerminal(workerId: string, cwd = '~'): void {
+    void this.shell.open(workerId, cwd);
   }
 
   /** Opens a session in Command (a tab next to the executor). */

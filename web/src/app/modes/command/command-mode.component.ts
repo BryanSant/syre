@@ -11,7 +11,6 @@ import { ReloginService } from '../../features/chat/relogin.service';
 import { XtermPaneComponent } from '../../features/terminal/xterm-pane.component';
 import { HotkeyService } from '../../layout/hotkey.service';
 import { IconComponent } from '../../shared/icon.component';
-import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ContextMenuDirective } from '../../shared/context-menu/context-menu.directive';
 import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
@@ -28,6 +27,7 @@ import { FirstRunComponent } from './first-run.component';
 import { LiveWorkComponent } from './live-work.component';
 import { NeedsYouRailComponent } from './needs-you-rail.component';
 import { SessionTabComponent } from './session-tab.component';
+import { TerminalTabComponent } from './terminal-tab.component';
 import { disambiguateTabLabels, sessionTabLabel, sessionTabTooltip } from './command-tab-labels';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
@@ -61,11 +61,10 @@ function loginPtyIdFromTab(id: string): string {
     LiveWorkComponent,
     NeedsYouRailComponent,
     SessionTabComponent,
+    TerminalTabComponent,
     FirstRunComponent,
     IconComponent,
     TooltipDirective,
-    PopoverComponent,
-    PopoverTriggerDirective,
     ModalDialogComponent,
     FileViewerComponent,
     XtermPaneComponent,
@@ -155,24 +154,9 @@ function loginPtyIdFromTab(id: string): string {
                 </button>
               }
               <div class="row-start-1" [style.grid-column]="scrollableTabs().length + 1">
-                <sy-popover label="New session" placement="bottom-start" panelClass="w-[220px]">
-                  <button type="button" syPopoverTrigger class="sy-icon-btn mb-1 ml-1" aria-label="New session" syTooltip="New agent chat or terminal" data-testid="command-new">
-                    <app-icon name="plus" [size]="14" />
-                  </button>
-                  <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="ui.newSession('chat')">
-                    <app-icon name="sparkle" [size]="14" />
-                    <span class="sy-menu-label">New agent chat…</span>
-                  </button>
-                  <button type="button" role="menuitem" class="sy-menu-item items-center" data-testid="command-new-terminal" (click)="ui.terminal($event)">
-                    <app-icon name="shell" [size]="14" />
-                    <span class="sy-menu-label">New terminal</span>
-                  </button>
-                  <button type="button" role="menuitem" class="sy-menu-item items-center" data-testid="command-terminal-in-project" (click)="ui.newSession('terminal')">
-                    <app-icon name="project" [size]="14" />
-                    <span class="sy-menu-label">Terminal in a project…</span>
-                    <span class="sy-kbd ml-auto" aria-hidden="true">⌥</span>
-                  </button>
-                </sy-popover>
+                <button type="button" class="sy-icon-btn mb-1 ml-1" aria-label="New agent chat" syTooltip="New agent chat" data-testid="command-new" (click)="ui.newSession('chat')">
+                  <app-icon name="plus" [size]="14" />
+                </button>
               </div>
             </div>
           </div>
@@ -190,7 +174,7 @@ function loginPtyIdFromTab(id: string): string {
             @if (showWelcome()) {
               <sy-first-run (start)="startChatting($event)" />
             } @else {
-              <app-chat-view (openNewTerminal)="ui.newSession('terminal', null, $event)" />
+              <app-chat-view />
             }
           </div>
           @if (activeHandover(); as h) {
@@ -225,7 +209,11 @@ function loginPtyIdFromTab(id: string): string {
             </div>
           } @else if (activeItem(); as it) {
             <div role="tabpanel" [id]="'sy-cpanel-' + it.id" [attr.aria-labelledby]="'sy-ctab-' + it.id" class="absolute inset-0">
-              <sy-session-tab [item]="it" />
+              @if (it.sessionKind === 'terminal') {
+                <sy-terminal-tab [item]="it" (closeTab)="close(it.id)" />
+              } @else {
+                <sy-session-tab [item]="it" />
+              }
             </div>
           } @else if (loadingSid()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-loading-sid">
@@ -537,10 +525,10 @@ export class CommandModeComponent {
       hadOverflow = overflow;
     });
 
-    // Opening /command/<sid> opens that session as a tab (or selects it in the executor).
+    // Opening /command/<sid> opens that session or terminal as a tab (or selects it in the executor).
     effect(() => {
       const it = this.activeItem();
-      if (it) untracked(() => this.tabStore.add(it.id));
+      if (it) untracked(() => (it.sessionKind === 'terminal' ? this.tabStore.addTerminal(it.id) : this.tabStore.add(it.id)));
     });
     effect(() => {
       const c = this.executorChat();
@@ -647,7 +635,7 @@ export class CommandModeComponent {
   private closeTab(id: string): void {
     const wasActive = this.activeId() === id;
     const next = this.tabStore.closeTab(id);
-    if (wasActive) this.select(next ? (next.kind === 'session' ? next.id : next.key) : EXECUTOR);
+    if (wasActive) this.select(next ? (next.kind === 'file' ? next.key : next.id) : EXECUTOR);
   }
 
   /** Arrow keys move along the tabs, Home/End jump, Delete closes (not the executor). */

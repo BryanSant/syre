@@ -1,4 +1,3 @@
-import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,9 +6,9 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { FleetStore } from '../core/state/fleet.store';
 import { TicketStore } from '../core/state/ticket.store';
 import { MachineDetailModalComponent } from '../layout/machine-detail-modal.component';
-import { TerminalButtonComponent } from '../shared/terminal-button.component';
 import { resetTooltipWarmState } from '../shared/tooltip.directive';
 import { LiveWorkComponent } from './command/live-work.component';
+import { FleetModeComponent } from './fleet/fleet-mode.component';
 import { ModePaletteComponent } from './mode-palette.component';
 import { ModeUiStore } from './mode-ui.store';
 import { QuickShellService } from './quick-shell.service';
@@ -120,70 +119,21 @@ describe('Terminal entry points', () => {
     for (let i = 0; i < 10; i++) await Promise.resolve();
   };
 
-  describe('ModeUiStore.terminal', () => {
-    it('a plain click opens a home-folder shell at once, no dialog', async () => {
+  describe('ModeUiStore.openTerminal', () => {
+    it('opens a shell on the given machine in ~ by default, with no dialog', async () => {
       const ui = TestBed.inject(ModeUiStore);
-      ui.terminal({ altKey: false });
+      ui.openTerminal('w2');
       await flush();
-      expect(open).toHaveBeenCalledWith('');
+      expect(open).toHaveBeenCalledWith('w2', '~');
       expect(ui.sessionRequest()).toBeNull();
     });
 
-    it('a plain click on a machine’s Terminal puts the shell on that machine', async () => {
+    it('passes the requested cwd through to QuickShellService', async () => {
       const ui = TestBed.inject(ModeUiStore);
-      ui.terminal(null, worker('w2'));
+      ui.openTerminal('w2', '/srv/app');
       await flush();
-      expect(open).toHaveBeenCalledWith('w2');
+      expect(open).toHaveBeenCalledWith('w2', '/srv/app');
       expect(ui.sessionRequest()).toBeNull();
-    });
-
-    it('⌥-click opens the dialog with the entry point’s context', () => {
-      const ui = TestBed.inject(ModeUiStore);
-      ui.terminal({ altKey: true }, null, { workerId: 'w3' });
-      expect(open).not.toHaveBeenCalled();
-      expect(ui.sessionRequest()).toEqual({ kind: 'terminal', worker: null, context: { workerId: 'w3' } });
-    });
-
-    it('opens the dialog when the shell can’t start', async () => {
-      open.mockResolvedValueOnce(false);
-      const ui = TestBed.inject(ModeUiStore);
-      ui.terminal();
-      await flush();
-      expect(ui.sessionRequest()?.kind).toBe('terminal');
-    });
-  });
-
-  describe('TerminalButtonComponent', () => {
-    @Component({
-      standalone: true,
-      imports: [TerminalButtonComponent],
-      template: `<sy-terminal-button (shell)="shells = shells + 1" (ask)="asks = asks + 1" />`,
-    })
-    class Host {
-      shells = 0;
-      asks = 0;
-    }
-
-    it('plain click: shell; ⌥-click and Terminal in a project…: ask', async () => {
-      const fixture = TestBed.createComponent(Host);
-      document.body.appendChild(fixture.nativeElement);
-      fixture.detectChanges();
-      const el = fixture.nativeElement as HTMLElement;
-      const main = el.querySelector('[data-testid="terminal-shell"]') as HTMLButtonElement;
-      main.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      expect(fixture.componentInstance.shells).toBe(1);
-      main.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }));
-      expect(fixture.componentInstance.asks).toBe(1);
-
-      (el.querySelector('[data-testid="terminal-menu"]') as HTMLButtonElement).click();
-      fixture.detectChanges();
-      await fixture.whenStable();
-      const item = document.querySelector('[data-testid="terminal-in-project"]') as HTMLButtonElement;
-      expect(item.textContent).toContain('Terminal in a project…');
-      item.click();
-      expect(fixture.componentInstance.asks).toBe(2);
-      expect(fixture.componentInstance.shells).toBe(1);
-      fixture.nativeElement.remove();
     });
   });
 
@@ -199,18 +149,27 @@ describe('Terminal entry points', () => {
       return { fixture, ui, el: fixture.nativeElement as HTMLElement };
     }
 
-    it('Terminal: plain click is a shell at once, ⌥-click opens the dialog', async () => {
-      const { fixture, ui, el } = render();
-      const main = el.querySelector('[data-testid="live-work-terminal"] [data-testid="terminal-shell"]') as HTMLButtonElement;
-      main.click();
-      await flush();
-      expect(open).toHaveBeenCalledTimes(1);
-      expect(ui.sessionRequest()).toBeNull();
-
-      main.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }));
-      expect(ui.sessionRequest()).toEqual({ kind: 'terminal', worker: null });
-      expect(open).toHaveBeenCalledTimes(1);
+    it('empty state offers Agent chat only (no fleet-wide Terminal button)', () => {
+      const { fixture, el } = render();
+      expect(el.querySelector('[data-testid="live-work-terminal"]')).toBeNull();
       fixture.nativeElement.remove();
+    });
+  });
+
+  describe('Fleet view', () => {
+    it('offers a direct one-click Terminal button on online machine rows', async () => {
+      const fleet = TestBed.inject(FleetStore);
+      fleet.upsertWorker(worker('w2', { name: 'mini-pc' }));
+      fleet.upsertWorker(worker('w3', { name: 'offbox', status: 'offline' }));
+      const fixture = TestBed.createComponent(FleetModeComponent);
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      const btn = el.querySelector('[data-testid="machine-terminal-m-w2"]') as HTMLButtonElement;
+      expect(btn).toBeTruthy();
+      expect(el.querySelector('[data-testid="machine-terminal-m-w3"]')).toBeNull();
+      btn.click();
+      await flush();
+      expect(open).toHaveBeenCalledWith('w2', '~');
     });
   });
 
@@ -219,34 +178,32 @@ describe('Terminal entry points', () => {
       const router = TestBed.inject(Router);
       vi.spyOn(router, 'url', 'get').mockReturnValue(url);
       TestBed.inject(FleetStore).upsertWorker(worker('w2'));
+      TestBed.inject(FleetStore).upsertWorker(worker('w3', { status: 'offline' }));
       TestBed.inject(TicketStore).tickets.set([tk()]);
       const fixture = TestBed.createComponent(ModePaletteComponent);
       fixture.detectChanges();
       const cmp = fixture.componentInstance;
-      const item = (id: string) => cmp.items().find((i) => i.id === id)!;
+      const item = (id: string) => cmp.items().find((i) => i.id === id);
       return { cmp, item, ui: TestBed.inject(ModeUiStore) };
     }
 
     it('New agent chat… passes the selected ticket on Work', () => {
       const { cmp, item, ui } = render('/work/SYR-H2N68');
-      cmp.run(item('new-chat'));
+      cmp.run(item('new-chat')!);
       expect(ui.sessionRequest()).toEqual({ kind: 'chat', worker: null, context: { projectId: 'p1', ticketId: 't1' } });
     });
 
-    it('New terminal: a shell at once (on the Fleet view’s machine); ⌥↵ and Terminal in a project… open the dialog', async () => {
+    it('lists per-online-machine terminal actions instead of generic New terminal / Terminal in a project', async () => {
       const { cmp, item, ui } = render('/fleet/m-w2');
-      cmp.run(item('new-term'));
+      expect(item('new-term')).toBeUndefined();
+      expect(item('new-term-project')).toBeUndefined();
+      expect(item('term-w3')).toBeUndefined();
+      const term = item('term-w2')!;
+      expect(term.label).toBe('Open terminal on node-w2');
+      cmp.run(term);
       await flush();
-      expect(open).toHaveBeenCalledWith('w2');
+      expect(open).toHaveBeenCalledWith('w2', '~');
       expect(ui.sessionRequest()).toBeNull();
-
-      cmp.run(item('new-term'), { altKey: true });
-      expect(ui.sessionRequest()).toEqual({ kind: 'terminal', worker: null, context: { workerId: 'w2' } });
-      ui.sessionRequest.set(null);
-
-      cmp.run(item('new-term-project'));
-      expect(ui.sessionRequest()).toEqual({ kind: 'terminal', worker: null, context: { workerId: 'w2' } });
-      expect(open).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -304,19 +261,17 @@ describe('Terminal entry points', () => {
   });
 
   describe('machine detail', () => {
-    it('Terminal: plain click emits the one-click shell, ⌥-click the dialog; New Chat stays the dialog', () => {
+    it('Terminal emits startTerminal directly; New Chat stays the dialog', () => {
       const fixture = TestBed.createComponent(MachineDetailModalComponent);
       fixture.componentRef.setInput('worker', worker('w5'));
       const got: string[] = [];
       fixture.componentInstance.startTerminal.subscribe((w) => got.push(`shell:${w.id}`));
-      fixture.componentInstance.startTerminalIn.subscribe((w) => got.push(`ask:${w.id}`));
       fixture.componentInstance.startChat.subscribe((w) => got.push(`chat:${w.id}`));
       fixture.detectChanges();
       const el = fixture.nativeElement as HTMLElement;
-      const main = el.querySelector('[data-testid="machine-terminal"] [data-testid="terminal-shell"]') as HTMLButtonElement;
+      const main = el.querySelector('[data-testid="machine-terminal"]') as HTMLButtonElement;
       main.click();
-      main.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }));
-      expect(got).toEqual(['shell:w5', 'ask:w5']);
+      expect(got).toEqual(['shell:w5']);
     });
   });
 });
@@ -324,7 +279,7 @@ describe('Terminal entry points', () => {
 describe('QuickShellService', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  it('starts a home-folder terminal with no project on the session-defaults machine and takes control', async () => {
+  it('starts a terminal on the requested machine and cwd, and takes control', async () => {
     const createSession = vi.fn(async () => ({ task_id: 'task-9', status: 'queued' }));
     const set = vi.fn(async () => undefined);
     TestBed.configureTestingModule({
@@ -334,10 +289,10 @@ describe('QuickShellService', () => {
     fleet.upsertWorker(worker('w1', { name: 'localhost' }));
     vi.spyOn(fleet, 'refresh').mockResolvedValue();
     vi.spyOn(fleet, 'loadSettings').mockResolvedValue();
-    const ok = await TestBed.inject(QuickShellService).open();
+    const ok = await TestBed.inject(QuickShellService).open('w1', '/srv/app');
     expect(ok).toBe(true);
     expect(createSession).toHaveBeenCalledWith(
-      expect.objectContaining({ worker_selector: { worker_id: 'w1' }, session_kind: 'terminal', agent: 'shell', repo_path: '~', use_worktree: false, prompt: '' }),
+      expect.objectContaining({ worker_selector: { worker_id: 'w1' }, session_kind: 'terminal', agent: 'shell', repo_path: '/srv/app', use_worktree: false, prompt: '' }),
     );
     const req = createSession.mock.calls[0] as unknown as [Record<string, unknown>];
     expect(req[0]['project_id']).toBeUndefined();
@@ -353,7 +308,7 @@ describe('QuickShellService', () => {
       providers: [provideRouter([]), { provide: ApiClientService, useValue: { createSession, setUnauthorizedHandler: vi.fn() } }],
     });
     const svc = TestBed.inject(QuickShellService);
-    expect(await svc.open()).toBe(false);
+    expect(await svc.open('')).toBe(false);
     expect(createSession).not.toHaveBeenCalled();
     expect(await svc.open('w1')).toBe(false);
   });

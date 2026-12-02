@@ -206,6 +206,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     let doneToday = 0;
     const doneByWorker: Record<string, number> = {};
     for (const it of g.items) {
+      if (inp.items[it.id]?.sessionKind === 'terminal') continue;
       if (isIdle(it)) {
         // Still open, between turns: listed for as long as the session exists.
         inFlight.push(lineFor(it, g.name, inp));
@@ -246,27 +247,8 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     else out.push(p);
   }
 
-  // Your terminals live under "Other work" (they aren't work items, but they are live).
-  const terms = inp.allItems.filter((i) => i.sessionKind === 'terminal' && i.live).map((i) => terminalLine(i, inp));
-  if (terms.length) {
-    other ??= {
-      key: OTHER_WORK_KEY,
-      name: OTHER_WORK_NAME,
-      headline: '',
-      headlineByExecutor: false,
-      bar: { done: 0, running: 0, needsYou: 0, queued: 0 },
-      total: 0,
-      summary: '',
-      inFlight: [],
-      queued: [],
-      done: [],
-      doneByWorker: {},
-    };
-    other.inFlight.push(...terms);
-    other.bar.running += terms.filter((l) => l.state !== 'idle').length;
-  }
   if (other) {
-    if (!other.headlineByExecutor) other.headline = 'Sessions you started yourself, plus your terminals';
+    if (!other.headlineByExecutor) other.headline = 'Sessions you started yourself';
     out.push(other);
   }
 

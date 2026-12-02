@@ -269,7 +269,7 @@ describe('live-work story', () => {
     expect(story).toEqual([]);
   });
 
-  it('puts observed sessions and your terminals under Other work', () => {
+  it('puts observed sessions under Other work and excludes manual terminals', () => {
     const tasks = [
       task('o', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch' }),
       task('sh', 'running', { agent: 'shell', session_kind: 'terminal', project_id: '', prompt: '' }),
@@ -277,31 +277,10 @@ describe('live-work story', () => {
     const story = storyFor(tasks, [act('o', 'working', { coarse: true, source: 'hook' })]);
     expect(story.map((p) => p.name)).toEqual(['Other work']);
     const other = story[0];
-    expect(other.headline).toBe('Sessions you started yourself, plus your terminals');
+    expect(other.headline).toBe('Sessions you started yourself');
     const o = other.inFlight.find((l) => l.id === 'o')!;
     expect(o.coarse).toBe(true);
-    const sh = other.inFlight.find((l) => l.id === 'sh')!;
-    expect(sh.terminal).toBe(true);
-    expect(sh.now).toBe('at the prompt');
-    expect(sh.state).toBe('idle');
-  });
-
-  it('shows a terminal working only while a command runs', () => {
-    const tasks = [task('sh', 'running', { agent: 'shell', session_kind: 'terminal', project_id: '', prompt: '' })];
-    const wById = { w1: worker('w1', 'desk') };
-    const groups = groupWork({ projects: [project], repos: [], workers: [wById.w1], tasks, chats: [], activityOf: () => undefined });
-    const items: WorkItem[] = buildWorkItems({ tasks, chats: [], workers: wById, projects: [project], repos: [], questions: [], holds: [], interactive: () => false, reviewed: {}, now: NOW });
-    const story = (a?: SessionActivity) =>
-      buildStory({ groups, items: Object.fromEntries(items.map((i) => [i.id, i])), allItems: items, workers: wById, heat: {}, now: NOW, today: NOW - 3600_000, terminalActivity: () => a });
-    const line = (a?: SessionActivity) => story(a)[0].inFlight.find((l) => l.id === 'sh')!;
-    expect(line().state).toBe('idle');
-    expect(line(act('sh', 'done')).state).toBe('idle');
-    const busy = line(act('sh', 'working', { tool: 'shell', label: 'sleep 30' }));
-    expect(busy.state).toBe('working');
-    expect(busy.now).toBe('running sleep 30');
-    // An idle terminal doesn't count as running in the bar; a busy one does.
-    expect(story()[0].bar.running).toBe(0);
-    expect(story(act('sh', 'working'))[0].bar.running).toBe(1);
+    expect(other.inFlight.find((l) => l.id === 'sh')).toBeUndefined();
   });
 
   it('keeps idle managed and observed sessions listed, quietly, until they end', () => {
@@ -379,7 +358,7 @@ describe('live-work machine view (SYR-HQ2YG)', () => {
     expect(queuedLabel(last)).toBe('2 queued · next: Task q1');
   });
 
-  it('puts terminals and observed sessions under their machine, each row naming its project', () => {
+  it('puts observed sessions under their machine and excludes manual terminals', () => {
     const tasks = [
       task('o', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch', worker_id: 'w2' }),
       task('sh', 'running', { agent: 'shell', session_kind: 'terminal', project_id: '', prompt: '', worker_id: 'w2' }),
@@ -388,11 +367,10 @@ describe('live-work machine view (SYR-HQ2YG)', () => {
     const { machines } = machineStoryFor(tasks, [act('o', 'working', { coarse: true }), act('a', 'working')]);
     expect(machines.map((m) => m.name)).toEqual(['desk', 'mini-pc']);
     const mini = machines[1];
-    expect(mini.inFlight.map((l) => l.id).sort()).toEqual(['o', 'sh']);
-    expect(mini.inFlight.find((l) => l.id === 'sh')?.terminal).toBe(true);
+    expect(mini.inFlight.map((l) => l.id)).toEqual(['o']);
     expect(mini.inFlight.every((l) => l.project === 'Other work')).toBe(true);
     expect(machines[0].inFlight[0].project).toBe('JumpKick');
-    expect(mini.bar.running).toBe(1); // the terminal is idle at its prompt
+    expect(mini.bar.running).toBe(1);
   });
 
   it('shows an offline machine as offline with no heat', () => {

@@ -483,6 +483,7 @@ export function machineRows(inp: RowInputs): MachineRow[] {
     for (const it of g.items) {
       if (!it.workerId) continue;
       const mi = inp.items[it.id];
+      if (mi?.sessionKind === 'terminal') continue;
       if (it.bucket === 'queued') {
         if (!next.has(it.workerId)) next.set(it.workerId, it.title);
         continue;
@@ -522,28 +523,6 @@ export function machineRows(inp: RowInputs): MachineRow[] {
         subagents: it.activity.subagents ?? [],
       });
     }
-  }
-  for (const mi of inp.allItems) {
-    if (mi.sessionKind !== 'terminal' || !mi.live || !mi.workerId) continue;
-    const t = terminalState(mi, inp.terminalActivity?.(mi.id));
-    push(mi.workerId, {
-      key: `task:${mi.id}`,
-      id: mi.id,
-      sid: mi.sid,
-      title: mi.title,
-      now: t.now,
-      agent: 'shell',
-      project: 'Yours',
-      projectColor: projectColor('other'),
-      state: t.state,
-      coarse: false,
-      done: false,
-      item: mi,
-      kind: 'task',
-      detail: null,
-      shellList: [],
-      subagents: [],
-    });
   }
   const suspended = new Map<string, number>();
   for (const t of inp.tasks) if (t.status === 'suspended') suspended.set(t.worker_id, (suspended.get(t.worker_id) ?? 0) + 1);

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { AgentAccount, ChatStatus } from '../../core/models/agent-chat.models';
 import { accountHealth, alternativeAccounts } from '../../core/models/agent-usage';
 import { ChatSession } from '../../core/models/syre.models';
@@ -12,7 +12,6 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { ExecutorStore, isAgentChat } from '../../core/state/executor.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ModeUiStore } from '../../modes/mode-ui.store';
-import { EntryContext, chatTerminalContext } from '../../modes/session-entry';
 import { ALL_MACHINES, MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
 import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -189,10 +188,6 @@ export function chatTitleFrom(text: string): string {
           <app-icon name="plus" [size]="13" />
           <span class="hidden sm:inline">New chat</span>
         </button>
-        <button type="button" class="sy-btn" (click)="openNewTerminal.emit(terminalContext())" aria-label="New terminal" data-testid="chat-new-terminal">
-          <app-icon name="shell" [size]="13" />
-          <span class="hidden sm:inline">Terminal</span>
-        </button>
       </header>
 
       @if (active()) {
@@ -328,9 +323,6 @@ export function chatTitleFrom(text: string): string {
   `,
 })
 export class ChatViewComponent implements OnInit {
-  /** Terminal in the header: opens the New session dialog with the chat's machine and folder. */
-  readonly openNewTerminal = output<EntryContext>();
-
   readonly orch = inject(ExecutorStore);
   readonly activityStore = inject(ActivityStore);
   readonly agentChat = inject(AgentChatStore);
@@ -409,20 +401,6 @@ export class ChatViewComponent implements OnInit {
     const s = this.active();
     return s ? (this.agentChat.scopes()[s.id]?.scope ?? ALL_MACHINES) : this.pendingScope();
   });
-  /** What the header's Terminal knows: the chat's machine(s) and folder (docs/design/work-context.md). */
-  terminalContext(): EntryContext {
-    const s = this.active();
-    const executor = this.isExecutorChat();
-    const workers = this.fleet.workersById();
-    return chatTerminalContext({
-      executor,
-      scope: this.scope(),
-      scopeMachineIds: s ? this.agentChat.scopes()[s.id]?.machine_ids : undefined,
-      folder: executor ? this.workFolder() : this.selection().cwd,
-      workerId: this.selection().workerId,
-      online: (id) => workers[id]?.status === 'online',
-    });
-  }
 
   /** "Suspended by you via the Syre UI" for user-caused states; empty otherwise. */
   readonly causeText = computed(() => {

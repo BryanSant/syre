@@ -11,7 +11,6 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ContextMenuDirective } from '../../shared/context-menu/context-menu.directive';
 import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
 import { ContextMenuService } from '../../shared/context-menu/context-menu.service';
-import { TerminalButtonComponent } from '../../shared/terminal-button.component';
 import { SPINNER_LABEL_COLORS, SPINNER_WORDS, osMarkIcon } from '../../shared/spinner-logic';
 import { ModeUiStore } from '../mode-ui.store';
 import { loadLevelOf } from '../../core/state/activity-logic';
@@ -39,7 +38,7 @@ function loadView(): LiveWorkView {
   selector: 'sy-live-work',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TooltipDirective, TerminalButtonComponent, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent, ContextMenuDirective],
+  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent, ContextMenuDirective],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
@@ -62,7 +61,6 @@ function loadView(): LiveWorkView {
       </p>
       <div class="px-3 pt-2 flex flex-wrap gap-1.5">
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="ui.newSession('chat')"><app-icon name="plus" [size]="12" />Agent chat</button>
-        <sy-terminal-button data-testid="live-work-terminal" (shell)="ui.terminal()" (ask)="ui.newSession('terminal')" />
       </div>
     } @else {
       <nav class="flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-live-work-heading" data-testid="live-work">

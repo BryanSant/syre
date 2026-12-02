@@ -92,8 +92,7 @@ import { machineContext, repoContext } from './session-entry';
         (close)="ui.inspectedWorkerId.set(null)"
         (removed)="ui.inspectedWorkerId.set(null)"
         (startChat)="ui.inspectedWorkerId.set(null); ui.newSession('chat', $event, machineContext($event))"
-        (startTerminal)="ui.inspectedWorkerId.set(null); ui.terminal(null, $event)"
-        (startTerminalIn)="ui.inspectedWorkerId.set(null); ui.newSession('terminal', $event, machineContext($event))"
+        (startTerminal)="ui.inspectedWorkerId.set(null); ui.openTerminal($event.id)"
       />
     }
     @if (ui.projectsOpen()) {

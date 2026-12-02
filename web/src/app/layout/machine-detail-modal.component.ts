@@ -7,7 +7,6 @@ import { FleetStore } from '../core/state/fleet.store';
 import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
-import { TerminalButtonComponent } from '../shared/terminal-button.component';
 import { ControlStore } from '../core/state/control.store';
 import { HoldsRequestsComponent } from '../features/control/holds-requests.component';
 import { YourActionsComponent } from '../features/control/your-actions.component';
@@ -24,7 +23,7 @@ import { displayId } from '../core/models/ticket-label';
 @Component({
   selector: 'app-machine-detail-modal',
   standalone: true,
-  imports: [DisplayIdPipe, IconComponent, ModalDialogComponent, TooltipDirective, TerminalButtonComponent, HoldsRequestsComponent, YourActionsComponent, MachineCredentialComponent, MachineResourcesComponent, LabelChipsComponent, MachinePolicyEditorComponent],
+  imports: [DisplayIdPipe, IconComponent, ModalDialogComponent, TooltipDirective, HoldsRequestsComponent, YourActionsComponent, MachineCredentialComponent, MachineResourcesComponent, LabelChipsComponent, MachinePolicyEditorComponent],
   template: `
     <app-modal-dialog labelledBy="machine-detail-title" panelClass="w-full max-w-[580px] rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 space-y-5 max-h-[88vh] overflow-y-auto" (close)="close.emit()">
       <!-- Header -->
@@ -603,12 +602,16 @@ import { displayId } from '../core/models/ticket-label';
 
           <div class="flex items-center gap-2">
             @if (worker().status === 'online') {
-              <sy-terminal-button
+              <button
+                type="button"
                 data-testid="machine-terminal"
-                placement="top-end"
-                (shell)="startTerminal.emit(worker())"
-                (ask)="startTerminalIn.emit(worker())"
-              />
+                class="sy-btn sy-btn-sm sy-btn-soft"
+                syTooltip="Open a shell in the home folder on this machine"
+                (click)="startTerminal.emit(worker())"
+              >
+                <app-icon name="shell" [size]="12" />
+                <span>Terminal</span>
+              </button>
               <button
                 type="button"
                 (click)="startChat.emit(worker())"
@@ -639,8 +642,6 @@ export class MachineDetailModalComponent {
   readonly startChat = output<Worker>();
   /** Terminal: a shell in the home folder on this machine, at once. */
   readonly startTerminal = output<Worker>();
-  /** ⌥-click Terminal, or Terminal in a project…: the New session dialog on this machine. */
-  readonly startTerminalIn = output<Worker>();
 
   private readonly api = inject(ApiClientService);
 

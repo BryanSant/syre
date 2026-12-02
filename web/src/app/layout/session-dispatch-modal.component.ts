@@ -24,12 +24,10 @@ export interface SessionDispatchRequest {
 }
 
 /**
- * New session dialog: an agent PTY session or a shell terminal. Agent sessions reuse the
- * chat composer (account chip, model·effort, approval mode, machine · folder context bar),
- * so they offer the same real models, efforts and approval modes as a chat.
+ * New session dialog: dispatches an agent session using the shared chat composer
+ * (account chip, model·effort, approval mode, machine · folder context bar).
  */
 import { phoneSignal } from '../modes/media';
-import { TakeControlService } from '../modes/take-control.service';
 @Component({
   selector: 'app-session-dispatch-modal',
   standalone: true,
@@ -41,40 +39,8 @@ import { TakeControlService } from '../modes/take-control.service';
       panelClass="w-full max-w-3xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 max-md:p-4 space-y-5"
       (close)="close.emit()"
     >
-      <!-- On a phone: the title and close on one line; the session type toggle is on the last screen, full width. -->
-      <ng-template #kindToggle>
-        <div class="inline-flex rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] p-0.5 fs-12 max-md:order-last max-md:basis-full max-md:flex" role="group" aria-label="Session type">
-          <button
-            type="button"
-            data-testid="dispatch-kind-chat"
-            (click)="sessionKind.set('chat')"
-            [attr.aria-pressed]="sessionKind() === 'chat'"
-            class="sy-hit max-md:flex-1 whitespace-nowrap rounded-[var(--sy-radius-sm)] px-3 py-1.5 font-medium transition cursor-pointer"
-            [class.bg-[var(--sy-surface-3)]]="sessionKind() === 'chat'"
-            [class.text-[var(--sy-text)]]="sessionKind() === 'chat'"
-            [class.text-[var(--sy-text-muted)]]="sessionKind() !== 'chat'"
-          >
-            Agent session
-          </button>
-          <button
-            type="button"
-            data-testid="dispatch-kind-terminal"
-            (click)="sessionKind.set('terminal')"
-            [attr.aria-pressed]="sessionKind() === 'terminal'"
-            class="sy-hit max-md:flex-1 whitespace-nowrap rounded-[var(--sy-radius-sm)] px-3 py-1.5 font-medium transition cursor-pointer"
-            [class.bg-[var(--sy-surface-3)]]="sessionKind() === 'terminal'"
-            [class.text-[var(--sy-text)]]="sessionKind() === 'terminal'"
-            [class.text-[var(--sy-text-muted)]]="sessionKind() !== 'terminal'"
-          >
-            Terminal
-          </button>
-        </div>
-      </ng-template>
       <div data-dialog-header class="flex items-center gap-3 max-md:flex-wrap max-md:gap-y-2">
         <h2 id="session-dispatch-title" class="fs-15 font-semibold text-[var(--sy-text)] whitespace-nowrap">New session</h2>
-        @if (!phone()) {
-          <ng-container *ngTemplateOutlet="kindToggle" />
-        }
         <span class="flex-1"></span>
         <button type="button" class="sy-icon-btn" aria-label="Close dialog" syTooltip="Close" (click)="close.emit()">
           <app-icon name="close" [size]="15" />
@@ -86,75 +52,49 @@ import { TakeControlService } from '../modes/take-control.service';
         data-testid="dispatch-work-context"
         [context]="workContext"
         [defaultWorkerId]="defaultWorkerId"
-        [kind]="sessionKind()"
+        kind="chat"
         (selectionChange)="onWorkContext($event)"
       />
 
-      <!-- On a phone, what and Start are on the work context's last screen (hidden before it, so the prompt stays). -->
-      @if (phone() && onFinalScreen()) {
-        <ng-container *ngTemplateOutlet="kindToggle" />
-      }
-      @if (sessionKind() === 'chat') {
-        @if (accounts().length > 0) {
-          <sy-chat-composer
-            class="block"
-            [style.display]="phoneStep() ? 'none' : null"
-            data-testid="dispatch-composer"
-            [accounts]="accounts()"
-            [selection]="selection()"
-            (selectionChange)="onSelection($event)"
-            [allowEmpty]="true"
-            [allowAttachments]="false"
-            [blockedReason]="submitting() ? 'Starting…' : ''"
-            sendLabel="Start session"
-            [hideSend]="true"
-            [showContext]="false"
-            placeholder="What should the agent do? Leave empty for an interactive session"
-            (submitted)="start($event)"
-            (refreshAccounts)="agentAccounts.refresh(selection().workerId)"
-            (showRelogin)="showRelogin($event)"
-          />
-        } @else {
-          <!-- Machines that report no agent accounts (older syred): pick the CLI by name. -->
-          <div class="space-y-3" [class.hidden]="phoneStep()">
-            <p class="fs-12 text-[var(--sy-text-secondary)]" data-testid="dispatch-no-accounts">
-              {{ machineName() }} hasn't reported its agent accounts, so models and approval modes aren't available.
-              The agent starts with its own defaults.
-            </p>
-            <div>
-              <label for="session-dispatch-agent" class="block fs-11.5 text-[var(--sy-text-muted)] mb-1.5">Agent</label>
-              <select
-                id="session-dispatch-agent"
-                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:bg-[var(--sy-focus-bg)]"
-                [value]="fallbackAgent()"
-                (change)="fallbackAgent.set($any($event.target).value)"
-              >
-                @for (a of fallbackAgents(); track a) {
-                  <option [value]="a" [selected]="a === fallbackAgent()">{{ a }}</option>
-                }
-              </select>
-            </div>
-          </div>
-        }
+      @if (accounts().length > 0) {
+        <sy-chat-composer
+          class="block"
+          [style.display]="phoneStep() ? 'none' : null"
+          data-testid="dispatch-composer"
+          [accounts]="accounts()"
+          [selection]="selection()"
+          (selectionChange)="onSelection($event)"
+          [allowEmpty]="true"
+          [allowAttachments]="false"
+          [blockedReason]="submitting() ? 'Starting…' : ''"
+          sendLabel="Start session"
+          [hideSend]="true"
+          [showContext]="false"
+          placeholder="What should the agent do? Leave empty for an interactive session"
+          (submitted)="start($event)"
+          (refreshAccounts)="agentAccounts.refresh(selection().workerId)"
+          (showRelogin)="showRelogin($event)"
+        />
       } @else {
+        <!-- Machines that report no agent accounts (older syred): pick the CLI by name. -->
         <div class="space-y-3" [class.hidden]="phoneStep()">
-          @if (availableShells().length > 0) {
-            <div>
-              <label for="session-dispatch-shell" class="block fs-11.5 text-[var(--sy-text-muted)] mb-1.5">Shell</label>
-              <select
-                id="session-dispatch-shell"
-                data-testid="dispatch-shell"
-                class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:bg-[var(--sy-focus-bg)]"
-                [value]="selectedShell()"
-                (change)="selectedShell.set($any($event.target).value)"
-              >
-                <option value="" [selected]="selectedShell() === ''">{{ defaultShellOptionLabel() }}</option>
-                @for (sh of availableShells(); track sh.id) {
-                  <option [value]="sh.id" [selected]="sh.id === selectedShell()">{{ sh.label }}</option>
-                }
-              </select>
-            </div>
-          }
+          <p class="fs-12 text-[var(--sy-text-secondary)]" data-testid="dispatch-no-accounts">
+            {{ machineName() }} hasn't reported its agent accounts, so models and approval modes aren't available.
+            The agent starts with its own defaults.
+          </p>
+          <div>
+            <label for="session-dispatch-agent" class="block fs-11.5 text-[var(--sy-text-muted)] mb-1.5">Agent</label>
+            <select
+              id="session-dispatch-agent"
+              class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:bg-[var(--sy-focus-bg)]"
+              [value]="fallbackAgent()"
+              (change)="fallbackAgent.set($any($event.target).value)"
+            >
+              @for (a of fallbackAgents(); track a) {
+                <option [value]="a" [selected]="a === fallbackAgent()">{{ a }}</option>
+              }
+            </select>
+          </div>
         </div>
       }
 
@@ -189,7 +129,7 @@ import { TakeControlService } from '../modes/take-control.service';
       }
       <ng-template #startButton let-extra>
         <button type="button" class="sy-btn sy-btn-primary {{ extra }}" data-testid="dispatch-submit" [disabled]="submitting() || !canSubmit()" (click)="submitFromFooter()">
-          {{ submitting() ? 'Starting…' : sessionKind() === 'chat' ? 'Start session' : 'Open terminal' }}
+          {{ submitting() ? 'Starting…' : 'Start session' }}
         </button>
       </ng-template>
     </app-modal-dialog>
@@ -197,7 +137,6 @@ import { TakeControlService } from '../modes/take-control.service';
 })
 export class SessionDispatchModalComponent implements OnInit {
   private readonly api = inject(ApiClientService);
-  private readonly takeControl = inject(TakeControlService);
   private readonly relogin = inject(ReloginService);
   readonly fleet = inject(FleetStore);
   readonly agentAccounts = inject(AgentAccountsStore);
@@ -217,7 +156,6 @@ export class SessionDispatchModalComponent implements OnInit {
   /** On a phone, an earlier screen: what and Start wait for the last one. */
   readonly phoneStep = computed(() => this.phone() && !this.onFinalScreen());
 
-  readonly sessionKind = signal<SessionKind>('chat');
   readonly selection = signal<ComposerSelection>(emptySelection());
   /** The work context's answers: project, work item, repos, branch, machine and folder. */
   readonly work = signal<WorkContextSelection | null>(null);
@@ -227,7 +165,6 @@ export class SessionDispatchModalComponent implements OnInit {
   defaultWorkerId = '';
   readonly sandboxed = signal(false);
   readonly fallbackAgent = signal('claude');
-  readonly selectedShell = signal('');
   readonly submitting = signal(false);
   readonly error = signal('');
   /**
@@ -244,14 +181,6 @@ export class SessionDispatchModalComponent implements OnInit {
   readonly accounts = computed(() => this.agentAccounts.accountsFor(this.selection().workerId));
   readonly account = computed<AgentAccount | null>(() => this.accounts().find((a) => a.id === this.selection().accountId) ?? null);
   readonly machineName = computed(() => this.fleet.workersById()[this.selection().workerId]?.name || 'This machine');
-  readonly availableShells = computed(() => this.fleet.workersById()[this.selection().workerId]?.facts?.shells ?? []);
-  readonly defaultShellOptionLabel = computed(() => {
-    const w = this.fleet.workersById()[this.selection().workerId];
-    const defId = w?.default_shell;
-    if (!defId) return 'Machine default';
-    const match = (w?.facts?.shells ?? []).find((s) => s.id === defId);
-    return `Machine default (${match?.label || defId})`;
-  });
 
   readonly fallbackAgents = computed(() => {
     const w = this.fleet.workersById()[this.selection().workerId];
@@ -273,8 +202,7 @@ export class SessionDispatchModalComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    const { kind, worker, repo, context } = this.request();
-    this.sessionKind.set(kind);
+    const { worker, repo, context } = this.request();
     this.sandboxed.set((this.fleet.settings().default_permission_mode || 'full_access') === 'sandboxed');
 
     const resolved = this.fleet.resolveSessionDefaults(worker?.id || '');
@@ -301,8 +229,7 @@ export class SessionDispatchModalComponent implements OnInit {
   onSelection(next: ComposerSelection): void {
     const prev = this.selection();
     if (next.workerId !== prev.workerId) {
-      // Another machine: its own accounts (keep the agent if it has it there) and shells.
-      this.selectedShell.set('');
+      // Another machine: its own accounts (keep the agent if it has it there).
       const account = this.account();
       if (account) this.preferredAgent = account.agent;
       this.selection.set(this.seed({ ...next, accountId: '' }, this.agentAccounts.accountsFor(next.workerId)));
@@ -327,18 +254,15 @@ export class SessionDispatchModalComponent implements OnInit {
   canSubmit(): boolean {
     if (!this.selection().cwd.trim()) return false;
     if (this.work()?.problem) return false;
-    if (this.sessionKind() === 'chat') {
-      if (this.accounts().length === 0) return !!this.fallbackAgent();
-      const a = this.account();
-      return !!a && a.auth?.state !== 'logged_out';
-    }
-    return true;
+    if (this.accounts().length === 0) return !!this.fallbackAgent();
+    const a = this.account();
+    return !!a && a.auth?.state !== 'logged_out';
   }
 
-  /** The footer button sends the composer's prompt (or opens the terminal). */
+  /** The footer button sends the composer's prompt. */
   submitFromFooter(): void {
     const composer = this.composer();
-    if (this.sessionKind() === 'chat' && composer) {
+    if (composer) {
       composer.submit();
       return;
     }
@@ -357,9 +281,8 @@ export class SessionDispatchModalComponent implements OnInit {
     this.submitting.set(true);
     this.error.set('');
     const sel = this.selection();
-    const isChat = this.sessionKind() === 'chat';
-    const account = isChat ? this.account() : null;
-    const where = dispatchFields(this.retryOnCreatedTicket(this.work() ?? { repoIds: [], paths: [], worktree: false, kind: this.sessionKind(), cwd: sel.cwd, problem: '', workerId: sel.workerId }));
+    const account = this.account();
+    const where = dispatchFields(this.retryOnCreatedTicket(this.work() ?? { repoIds: [], paths: [], worktree: false, kind: 'chat', cwd: sel.cwd, problem: '', workerId: sel.workerId }));
     const perm: PermissionMode = this.sandboxed() ? 'sandboxed' : 'full_access';
     try {
       const res = await this.api.createSession({
@@ -368,25 +291,20 @@ export class SessionDispatchModalComponent implements OnInit {
         ticket_id: where.ticket_id,
         new_task: where.new_task,
         repo_id: where.repo_id,
-        session_kind: this.sessionKind(),
-        agent: isChat ? account?.agent || this.fallbackAgent() : 'shell',
+        session_kind: 'chat',
+        agent: account?.agent || this.fallbackAgent(),
         account_id: account?.id || undefined,
         model: (account && sel.model) || undefined,
         effort: (account && sel.effort) || undefined,
         approval_mode: (account && sel.approvalMode) || undefined,
-        shell: !isChat && this.selectedShell() ? this.selectedShell() : undefined,
         repo_path: where.repo_path,
         branch: where.branch,
         use_worktree: where.use_worktree,
-        prompt: isChat ? ev.text.trim() : '',
+        prompt: ev.text.trim(),
         mode: 'interactive',
         origin: 'direct',
         permission_mode: perm,
       });
-      // A terminal the user starts is theirs: they hold control from the start (the same
-      // audited take-control as the button, so attribution still works). Agent sessions
-      // open read-only.
-      if (!isChat) await this.takeControl.set(res.task_id, true);
       await Promise.all([this.fleet.refresh(), this.fleet.loadSettings()]);
       const task = this.fleet.tasksById()[res.task_id];
       if (task) {

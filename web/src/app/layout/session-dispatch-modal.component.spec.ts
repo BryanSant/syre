@@ -180,21 +180,10 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     expect(createSession.mock.calls[0][0].effort).toBeUndefined();
   });
 
-  it('keeps terminal (shell) sessions working with the context bar', async () => {
-    const { $, render } = await setup({ kind: 'terminal', worker: worker(FIXTURE_WORKER_ID, 'studio') });
-    expect($('[data-testid="dispatch-composer"]')).toBeNull();
-    expect($('[data-testid="context-machine"]').textContent).toContain('studio');
-    expect($('[data-testid="dispatch-submit"]').textContent?.trim()).toBe('Open terminal');
-    $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
-    await render();
-    const req = createSession.mock.calls[0][0];
-    expect(req).toMatchObject({ session_kind: 'terminal', agent: 'shell', prompt: '', repo_path: '~' });
-    expect(req.account_id).toBeUndefined();
-    expect(req.approval_mode).toBeUndefined();
-    expect(req.shell).toBeUndefined();
-    // The user's own terminal: they hold control from the start (audited like the button).
-    expect(setTaskControl).toHaveBeenCalledWith('task-1', true);
-    expect(TestBed.inject(TakeControlService).has('task-1')).toBe(true);
+  it('does not offer a Terminal toggle in the New session dialog (SYR-82KQ8)', async () => {
+    const { $ } = await setup();
+    expect($('[data-testid="dispatch-kind-terminal"]')).toBeNull();
+    expect($('[data-testid="dispatch-shell"]')).toBeNull();
   });
 
   it('opens an agent session read-only: no control taken on its behalf', async () => {
@@ -203,52 +192,6 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     await render();
     expect(createSession).toHaveBeenCalledTimes(1);
     expect(setTaskControl).not.toHaveBeenCalled();
-  });
-
-  it('offers a terminal shell picker when the machine reports available shells', async () => {
-    const fleet = TestBed.inject(FleetStore);
-    const winWorker: Worker = {
-      ...worker('w-win', 'winbox'),
-      os: 'windows',
-      default_shell: 'git-bash',
-      facts: {
-        cpu_cores: 8,
-        ram_total_mb: 16384,
-        swap_total_mb: 0,
-        swap_used_mb: 0,
-        disk_total_gb: 500,
-        disk_free_gb: 200,
-        tmp_is_tmpfs: false,
-        is_wsl: false,
-        is_container: false,
-        is_mac_container: false,
-        is_vm: false,
-        shells: [
-          { id: 'git-bash', label: 'Git Bash', path: 'C:\\Program Files\\Git\\bin\\bash.exe' },
-          { id: 'pwsh', label: 'PowerShell 7', path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' },
-          { id: 'powershell', label: 'PowerShell 5.1', path: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' },
-        ],
-      },
-    };
-    fleet.upsertWorker(winWorker);
-
-    const { $, render } = await setup({ kind: 'terminal', worker: winWorker });
-    const select = $<HTMLSelectElement>('[data-testid="dispatch-shell"]');
-    expect(select).toBeTruthy();
-    expect(select.options[0].textContent?.trim()).toBe('Machine default (Git Bash)');
-    expect(Array.from(select.options).map((o) => o.value)).toEqual(['', 'git-bash', 'pwsh', 'powershell']);
-
-    select.value = 'pwsh';
-    select.dispatchEvent(new Event('change'));
-    await render();
-    $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
-    await render();
-    expect(createSession.mock.calls[0][0]).toMatchObject({
-      session_kind: 'terminal',
-      agent: 'shell',
-      shell: 'pwsh',
-      worker_selector: { worker_id: 'w-win' },
-    });
   });
 
   it('falls back to an agent select on machines without reported accounts', async () => {
@@ -381,7 +324,6 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       await render();
       await render();
       expect(el.querySelector('[data-testid="wc-screen-final"]')).toBeTruthy();
-      expect(visible('[data-testid="dispatch-kind-chat"]')).toBe(true);
       expect(visible('[data-testid="dispatch-composer"]')).toBe(true);
       expect(visible('[data-testid="dispatch-submit"]')).toBe(true);
       const ta = $<HTMLTextAreaElement>('textarea');

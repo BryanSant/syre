@@ -2,44 +2,51 @@ import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { ApiClientService } from '../core/services/api-client.service';
 import { FleetStore } from '../core/state/fleet.store';
+import { ToastService } from '../shared/toast/toast.service';
+import { CommandTabsStore } from './command/command-tabs.store';
 import { TakeControlService } from './take-control.service';
 
 /**
- * The one-click shell (docs/design/work-context.md, "Plain shell stays one click"): a
- * terminal in the home folder, no project, on the given machine or the session-defaults
- * one, opened in Command with the user in control.
+ * Opens a machine-scoped manual shell as a utility tab in Command (SYR-82KQ8).
+ * Always targets a specific machine (and optional folder, defaulting to `~`).
  */
 @Injectable({ providedIn: 'root' })
 export class QuickShellService {
   private readonly api = inject(ApiClientService);
   private readonly fleet = inject(FleetStore);
   private readonly takeControl = inject(TakeControlService);
+  private readonly tabs = inject(CommandTabsStore);
+  private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
 
-  /** Opens the shell; false when there is no machine to put it on or the hub refused. */
-  async open(workerId = ''): Promise<boolean> {
-    const machine = workerId || this.fleet.resolveSessionDefaults().machine_id;
-    if (!machine) return false;
+  /** Opens a shell on `workerId` in `cwd` (default `~`); false when missing machine or refused. */
+  async open(workerId: string, cwd = '~'): Promise<boolean> {
+    if (!workerId) return false;
+    const repoPath = (cwd || '').trim() || '~';
     const sandboxed = (this.fleet.settings().default_permission_mode || 'full_access') === 'sandboxed';
     try {
       const res = await this.api.createSession({
-        worker_selector: { worker_id: machine },
+        worker_selector: { worker_id: workerId },
         session_kind: 'terminal',
         agent: 'shell',
-        repo_path: '~',
+        repo_path: repoPath,
         use_worktree: false,
         prompt: '',
         mode: 'interactive',
         origin: 'direct',
         permission_mode: sandboxed ? 'sandboxed' : 'full_access',
       });
-      // As from the dialog: a terminal the user starts is theirs from the start.
+      // A manual shell is always user-controlled from the start.
       await this.takeControl.set(res.task_id, true);
       await Promise.all([this.fleet.refresh(), this.fleet.loadSettings()]);
       const task = this.fleet.tasksById()[res.task_id];
-      if (task) void this.router.navigate(['/command', task.sid]);
+      if (task) {
+        this.tabs.addTerminal(task.id);
+        void this.router.navigate(['/command', task.sid]);
+      }
       return true;
-    } catch {
+    } catch (err) {
+      this.toast.showError('Could not open terminal', err instanceof Error ? err.message : undefined);
       return false;
     }
   }

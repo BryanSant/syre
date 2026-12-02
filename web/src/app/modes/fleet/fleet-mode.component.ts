@@ -180,6 +180,16 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                   <div class="fs-12" [style.color]="heatColor(r)" data-testid="machine-heat">{{ r.heatText }}</div>
                   <div class="flex flex-wrap gap-1 mt-1">
                     @if (r.w.status === 'online') {
+                      <button
+                        type="button"
+                        class="sy-btn sy-btn-sm"
+                        [attr.data-testid]="'machine-terminal-' + r.w.sid"
+                        (click)="ui.openTerminal(r.w.id)"
+                        [syTooltip]="'Open a shell on ' + r.w.name"
+                      >
+                        <app-icon name="shell" [size]="11" />
+                        Terminal
+                      </button>
                       <button type="button" class="sy-btn sy-btn-sm" [disabled]="control.isBusy(r.w.id)" (click)="control.setDrained(r.w.id, !r.w.drained)" [syTooltip]="r.w.drained ? 'Accept new work again' : 'Finish what runs, accept no new work'">
                         {{ r.w.drained ? 'Undrain' : 'Drain' }}
                       </button>

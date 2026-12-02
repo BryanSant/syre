@@ -3,6 +3,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 import { sidUrl } from '../../core/routing/sid-links';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
+import { FleetStore } from '../../core/state/fleet.store';
 import { SessionHandoffStore } from '../../core/state/session-handoff.store';
 import { WorkItem } from '../../core/state/work-logic';
 import { WallStore } from '../wall/wall.store';
@@ -18,6 +19,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ControlLabelComponent } from '../control-label.component';
 import { ItemSpinnerComponent } from '../item-spinner.component';
 import { phoneSignal } from '../media';
+import { ModeUiStore } from '../mode-ui.store';
 import { TakeControlService } from '../take-control.service';
 import { ObservedTranscriptComponent } from './observed-transcript.component';
 import { PlacementWhyComponent } from './placement-why.component';
@@ -70,6 +72,19 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
           >
             <app-icon [name]="hasControl() ? 'unlock' : 'hand'" [size]="11" />
             {{ hasControl() ? 'Hand back' : 'Take control' }}
+          </button>
+        }
+        @if (it.kind === 'chat' && it.workerId) {
+          <button
+            type="button"
+            class="sy-btn sy-btn-sm"
+            data-testid="session-open-terminal"
+            [disabled]="!workerOnline()"
+            [syTooltip]="workerOnline() ? 'Open a terminal on ' + it.machine + (it.chat?.cwd ? ' in ' + it.chat.cwd : '') : it.machine + ' is offline'"
+            (click)="ui.openTerminal(it.workerId, it.chat?.cwd || '~')"
+          >
+            <app-icon name="shell" [size]="11" />
+            Terminal
           </button>
         }
         @if (it.kind === 'chat' && it.chat?.agent_session_id) {
@@ -136,11 +151,17 @@ export class SessionTabComponent {
   readonly item = input.required<WorkItem>();
   readonly agentChat = inject(AgentChatStore);
   readonly takeControl = inject(TakeControlService);
+  readonly ui = inject(ModeUiStore);
   readonly wall = inject(WallStore);
   readonly work = inject(WorkStore);
+  private readonly fleet = inject(FleetStore);
   private readonly handoff = inject(SessionHandoffStore);
   private readonly router = inject(Router);
   readonly hasControl = computed(() => this.takeControl.has(this.item().id));
+  readonly workerOnline = computed(() => {
+    const id = this.item().workerId;
+    return !!id && this.fleet.workersById()[id]?.status === 'online';
+  });
   readonly pinned = computed(() => this.wall.isPinned(this.item().id));
   readonly copiedLink = signal(false);
   readonly phone = phoneSignal();
