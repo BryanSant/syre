@@ -1008,7 +1008,7 @@ func (s *SQLiteStore) ListEvents(ctx context.Context, taskID string, afterID int
 const chatSessionCols = `id, sid, title, provider, model, created_at, updated_at,
 	backend, worker_id, agent, account_id, effort, approval_mode, cwd,
 	agent_session_id, status, fleet_tools, last_error_json, mcp_token_hash,
-	cause_json, suspended_by, suspended_prev, notes_cursor, question_id, fork_of, task_id, ticket_id`
+	cause_json, suspended_by, suspended_prev, notes_cursor, question_id, fork_of, project_id, task_id, ticket_id`
 
 // chatSessionSelectCols adds the retention columns (written by retention and
 // SetChatKeep only) to chatSessionCols.
@@ -1024,7 +1024,7 @@ func scanChatSession(scanner interface{ Scan(...any) error }) (store.ChatSession
 	if err := scanner.Scan(&cs.ID, &cs.SID, &cs.Title, &cs.Provider, &cs.Model, &cAt, &uAt,
 		&cs.Backend, &cs.WorkerID, &cs.Agent, &cs.AccountID, &cs.Effort, &cs.ApprovalMode, &cs.Cwd,
 		&cs.AgentSessionID, &cs.Status, &fleet, &cs.LastErrorJSON, &cs.MCPTokenHash,
-		&cause, &cs.SuspendedBy, &cs.SuspendedPrev, &cs.NotesCursor, &cs.QuestionID, &cs.ForkOf, &cs.TaskID, &cs.TicketID,
+		&cause, &cs.SuspendedBy, &cs.SuspendedPrev, &cs.NotesCursor, &cs.QuestionID, &cs.ForkOf, &cs.ProjectID, &cs.TaskID, &cs.TicketID,
 		&keep, &compactedAt, &compactedBefore); err != nil {
 		return store.ChatSession{}, err
 	}
@@ -1056,16 +1056,19 @@ func (s *SQLiteStore) CreateChatSession(ctx context.Context, cs store.ChatSessio
 	if cs.Backend == "" {
 		cs.Backend = store.ChatBackendAgent
 	}
+	if cs.ProjectID == "" {
+		cs.ProjectID = store.DefaultProjectID
+	}
 	if err := s.assignIDs(ctx, ids.Chat, &cs.ID, &cs.SID); err != nil {
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO chat_sessions (`+chatSessionCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, cs.ID, cs.SID, cs.Title, cs.Provider, cs.Model, formatTime(cs.CreatedAt), formatTime(cs.UpdatedAt),
 		cs.Backend, cs.WorkerID, cs.Agent, cs.AccountID, cs.Effort, cs.ApprovalMode, cs.Cwd,
 		cs.AgentSessionID, cs.Status, boolInt(cs.FleetTools), cs.LastErrorJSON, cs.MCPTokenHash,
-		causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor, cs.QuestionID, cs.ForkOf, cs.TaskID, cs.TicketID)
+		causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor, cs.QuestionID, cs.ForkOf, cs.ProjectID, cs.TaskID, cs.TicketID)
 	return err
 }
 
@@ -1129,18 +1132,21 @@ func (s *SQLiteStore) UpdateChatSession(ctx context.Context, cs store.ChatSessio
 	if cs.Backend == "" {
 		cs.Backend = store.ChatBackendAgent
 	}
+	if cs.ProjectID == "" {
+		cs.ProjectID = store.DefaultProjectID
+	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE chat_sessions SET title = ?, provider = ?, model = ?, updated_at = ?,
 			backend = ?, worker_id = ?, agent = ?, account_id = ?, effort = ?, approval_mode = ?,
 			cwd = ?, agent_session_id = ?, status = ?, fleet_tools = ?, last_error_json = ?,
 			mcp_token_hash = ?, cause_json = ?, suspended_by = ?, suspended_prev = ?, notes_cursor = ?,
-			task_id = ?, ticket_id = ?
+			project_id = ?, task_id = ?, ticket_id = ?
 		WHERE id = ?
 	`, cs.Title, cs.Provider, cs.Model, formatTime(time.Now().UTC()),
 		cs.Backend, cs.WorkerID, cs.Agent, cs.AccountID, cs.Effort, cs.ApprovalMode,
 		cs.Cwd, cs.AgentSessionID, cs.Status, boolInt(cs.FleetTools), cs.LastErrorJSON,
 		cs.MCPTokenHash, causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor,
-		cs.TaskID, cs.TicketID, cs.ID)
+		cs.ProjectID, cs.TaskID, cs.TicketID, cs.ID)
 	if err != nil {
 		return err
 	}

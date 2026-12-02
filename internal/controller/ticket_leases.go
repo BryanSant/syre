@@ -477,6 +477,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			Agent:      agent,
 			Model:      model,
 			FleetTools: false,
+			ProjectID:  tk.ProjectID,
 			TaskID:     taskID,
 			TicketID:   tk.ID,
 			Status:     protocol.ChatStatusStarting,

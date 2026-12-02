@@ -36,12 +36,12 @@ func isUniqueConstraint(err error) bool {
 	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed: UNIQUE")
 }
 
-// EnsureDefaultProject guarantees that the built-in Default Project always exists.
+// EnsureDefaultProject guarantees that the built-in Ad-hoc (default) project always exists.
 func (s *SQLiteStore) EnsureDefaultProject(ctx context.Context) error {
 	now := formatTime(time.Now().UTC())
 	_, err := s.db.ExecContext(ctx, `
 		INSERT OR IGNORE INTO projects (id, sid, name, is_default, created_at)
-		VALUES (?, ?, 'Default', 1, ?)
+		VALUES (?, ?, 'Ad-hoc', 1, ?)
 	`, store.DefaultProjectID, ids.DefaultProjectSID, now)
 	return err
 }
@@ -113,6 +113,9 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 		INSERT INTO projects (id, sid, name, is_default, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, p.ID, p.SID, p.Name, boolToInt(p.IsDefault), p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, formatTime(p.CreatedAt))
+	if isUniqueConstraint(err) {
+		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
+	}
 	return err
 }
 
@@ -130,11 +133,15 @@ func (s *SQLiteStore) UpdateProject(ctx context.Context, p store.Project) error 
 	if err != nil {
 		return err
 	}
-	return s.execOne(ctx, `
+	err = s.execOne(ctx, `
 		UPDATE projects
 		SET name = ?, verify_cmd = ?, autonomy_json = ?, autopilot = ?, autopilot_paused = ?, delivery_mode = ?, merge_style = ?, max_concurrent = ?, container_image = ?, containerfile = ?, branch_template = ?
 		WHERE id = ?
 	`, p.Name, p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.ID)
+	if isUniqueConstraint(err) {
+		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
+	}
+	return err
 }
 
 // SetProjectHeadline sets (or clears) a project's headline.
@@ -181,6 +188,13 @@ func (s *SQLiteStore) DeleteProject(ctx context.Context, id string) error {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE tasks
 		SET project_id = ?, repo_id = ''
+		WHERE project_id = ?
+	`, store.DefaultProjectID, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE chat_sessions
+		SET project_id = ?
 		WHERE project_id = ?
 	`, store.DefaultProjectID, id); err != nil {
 		return err
@@ -555,8 +569,11 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var curProject, curKind, curSID, curCreated string
-	err = tx.QueryRowContext(ctx, `SELECT sid, project_id, kind, created_at FROM tickets WHERE id = ?`, t.ID).Scan(&curSID, &curProject, &curKind, &curCreated)
+	var (
+		curProject, curKind, curSID, curCreated string
+		curParentID                             sql.NullString
+	)
+	err = tx.QueryRowContext(ctx, `SELECT sid, project_id, parent_id, kind, created_at FROM tickets WHERE id = ?`, t.ID).Scan(&curSID, &curProject, &curParentID, &curKind, &curCreated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Ticket{}, store.ErrNotFound
 	}
@@ -566,8 +583,20 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 	if t.ProjectID == "" {
 		t.ProjectID = curProject
 	}
-	if t.ProjectID != curProject {
-		return store.Ticket{}, fmt.Errorf("%w: moving a ticket across projects is not supported", store.ErrInvalidWork)
+	moving := t.ProjectID != curProject
+	if moving {
+		var projExists int
+		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE id = ?`, t.ProjectID).Scan(&projExists); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return store.Ticket{}, fmt.Errorf("%w: project %s not found", store.ErrNotFound, t.ProjectID)
+			}
+			return store.Ticket{}, err
+		}
+		// If the caller moved the ticket without explicitly reparenting it, detach from the
+		// old project's parent so it becomes a root in the destination project.
+		if t.ParentID != "" && t.ParentID == curParentID.String {
+			t.ParentID = ""
+		}
 	}
 	if err := s.validateParentInTx(ctx, tx, t.ID, t.ProjectID, t.Kind, t.ParentID); err != nil {
 		return store.Ticket{}, err
@@ -599,6 +628,7 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 	}
 
 	now := time.Now().UTC()
+	nowStr := formatTime(now)
 	t.SID = curSID
 	t.CreatedAt = parseTime(curCreated)
 	t.UpdatedAt = now
@@ -608,14 +638,42 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE tickets
-		SET parent_id = ?, kind = ?, title = ?, body = ?,
+		SET project_id = ?, parent_id = ?, kind = ?, title = ?, body = ?,
 		    acceptance_json = ?, labels_json = ?, priority = ?, status = ?, orphan_policy = ?,
 		    hints_json = ?, verify_cmd = ?, autonomy_json = ?, attempt = ?, updated_at = ?
 		WHERE id = ?
-	`, parentVal, t.Kind, t.Title, t.Body,
+	`, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.OrphanPolicy,
-		string(hintsJSON), t.VerifyCmd, autonomyJSON, t.Attempt, formatTime(t.UpdatedAt), t.ID); err != nil {
+		string(hintsJSON), t.VerifyCmd, autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
 		return store.Ticket{}, err
+	}
+	if moving {
+		// Move the entire descendant subtree together and drop repo bindings that do not
+		// belong to the destination project.
+		if _, err := tx.ExecContext(ctx, `
+			WITH RECURSIVE subtree(id) AS (
+				SELECT id FROM tickets WHERE id = ?
+				UNION ALL
+				SELECT c.id FROM tickets c JOIN subtree s ON c.parent_id = s.id
+			)
+			UPDATE tickets
+			SET project_id = ?, updated_at = ?
+			WHERE id IN (SELECT id FROM subtree WHERE id != ?)
+		`, t.ID, t.ProjectID, nowStr, t.ID); err != nil {
+			return store.Ticket{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			WITH RECURSIVE subtree(id) AS (
+				SELECT id FROM tickets WHERE id = ?
+				UNION ALL
+				SELECT c.id FROM tickets c JOIN subtree s ON c.parent_id = s.id
+			)
+			DELETE FROM ticket_repo_bindings
+			WHERE ticket_id IN (SELECT id FROM subtree)
+			  AND repo_id NOT IN (SELECT id FROM repos WHERE project_id = ?)
+		`, t.ID, t.ProjectID); err != nil {
+			return store.Ticket{}, err
+		}
 	}
 	updated, err := scanTicket(tx.QueryRowContext(ctx, `SELECT `+ticketColumns+` FROM tickets WHERE id = ?`, t.ID))
 	if err != nil {

@@ -1110,7 +1110,7 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 	cs := store.ChatSession{
 		ID: m.newChatID, SID: m.newChatSID, Title: oldCS.Title, Backend: store.ChatBackendAgent, WorkerID: m.to,
 		Agent: oldCS.Agent, Model: oldCS.Model, Effort: oldCS.Effort, FleetTools: oldCS.FleetTools,
-		TaskID: m.newTaskID, TicketID: tk.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
+		ProjectID: tk.ProjectID, TaskID: m.newTaskID, TicketID: tk.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
 		// The account is the old machine's; B uses its own for the agent. The agent's
 		// session stays on A (resumesAcrossMachines): B starts a new one.
 	}

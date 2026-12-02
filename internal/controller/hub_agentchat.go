@@ -1226,6 +1226,7 @@ func (h *Hub) resolveAsks(chatID, reason string, cancel bool) {
 // ChatSettingsPatch is a partial agent chat settings change (REST PATCH and chat.control).
 type ChatSettingsPatch struct {
 	Title        *string `json:"title,omitzero"`
+	ProjectID    *string `json:"project_id,omitzero"`
 	WorkerID     *string `json:"worker_id,omitzero"`
 	Agent        *string `json:"agent,omitzero"`
 	AccountID    *string `json:"account_id,omitzero"`
@@ -1237,11 +1238,73 @@ type ChatSettingsPatch struct {
 }
 
 func (p ChatSettingsPatch) empty() bool {
-	return p.Title == nil && p.WorkerID == nil && p.Agent == nil && p.AccountID == nil && p.Model == nil &&
+	return p.Title == nil && p.ProjectID == nil && p.WorkerID == nil && p.Agent == nil && p.AccountID == nil && p.Model == nil &&
 		p.Effort == nil && p.ApprovalMode == nil && p.Cwd == nil && p.FleetTools == nil
 }
 
-var errEmptyTitle = errors.New("title must not be empty")
+var (
+	errEmptyTitle     = errors.New("title must not be empty")
+	errInvalidProject = errors.New("invalid project")
+)
+
+// resolveChatProjectID resolves a chat's project_id using the precedence:
+//  1. explicit project ref (UUID, SID, or case-insensitive name; error if not found)
+//  2. inherited from ticket_id -> task_id -> parentChatID
+//  3. unambiguous repo ref or (workerID, cwd) checkout match
+//  4. built-in Ad-hoc project (store.DefaultProjectID)
+func (h *Hub) resolveChatProjectID(ctx context.Context, explicitRef, ticketID, taskID, parentChatID, repoRef, workerID, cwd string) (string, error) {
+	if ref := strings.TrimSpace(explicitRef); ref != "" {
+		p, err := h.resolveProject(ctx, ref)
+		if err != nil {
+			return "", err
+		}
+		return p.ID, nil
+	}
+	if ticketID != "" {
+		if tk, err := h.store.GetTicket(ctx, ticketID); err == nil && tk.ProjectID != "" {
+			return tk.ProjectID, nil
+		}
+	}
+	if taskID != "" {
+		if t, err := h.store.GetTask(ctx, taskID); err == nil && t.ProjectID != "" {
+			return t.ProjectID, nil
+		}
+	}
+	if parentChatID != "" {
+		if p, err := h.store.GetChatSession(ctx, parentChatID); err == nil && p.ProjectID != "" {
+			return p.ProjectID, nil
+		}
+	}
+	if ref := strings.TrimSpace(repoRef); ref != "" {
+		if id, err := h.store.ResolveID(ctx, ids.Repo, ref); err == nil {
+			if r, err := h.store.GetRepo(ctx, id); err == nil && r.ProjectID != "" {
+				return r.ProjectID, nil
+			}
+		}
+		if r, err := h.store.GetRepo(ctx, ref); err == nil && r.ProjectID != "" {
+			return r.ProjectID, nil
+		}
+		if repos, err := h.store.ListRepos(ctx, ""); err == nil {
+			matched := map[string]struct{}{}
+			for _, r := range repos {
+				if strings.EqualFold(r.Name, ref) && r.ProjectID != "" {
+					matched[r.ProjectID] = struct{}{}
+				}
+			}
+			if len(matched) == 1 {
+				for pid := range matched {
+					return pid, nil
+				}
+			}
+		}
+	}
+	if workerID != "" && strings.TrimSpace(cwd) != "" && strings.TrimSpace(cwd) != "~" {
+		if pid, ok := h.unambiguousProjectForPath(ctx, workerID, cwd); ok {
+			return pid, nil
+		}
+	}
+	return store.DefaultProjectID, nil
+}
 
 // updateChatSettings applies a settings patch: live settings (model, effort,
 // approval mode) are pushed to the engine with agent.chat.control; changing the
@@ -1265,6 +1328,19 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 			return cs, errEmptyTitle
 		}
 		cs.Title = trim(p.Title)
+	}
+	if p.ProjectID != nil {
+		ref := trim(p.ProjectID)
+		if ref == "" {
+			cs.ProjectID = store.DefaultProjectID
+		} else {
+			proj, perr := h.resolveProject(ctx, ref)
+			if perr != nil {
+				rt.mu.Unlock()
+				return cs, fmt.Errorf("%w: %v", errInvalidProject, perr)
+			}
+			cs.ProjectID = proj.ID
+		}
 	}
 	if p.WorkerID != nil {
 		cs.WorkerID = trim(p.WorkerID)

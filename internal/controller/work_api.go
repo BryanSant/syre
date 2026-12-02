@@ -590,6 +590,26 @@ func (s *Server) handleGetTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (h *Hub) broadcastMovedSubtree(ctx context.Context, root store.Ticket) {
+	all, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: root.ProjectID})
+	if err != nil {
+		return
+	}
+	byParent := make(map[string][]store.Ticket)
+	for _, tk := range all {
+		if tk.ParentID != "" {
+			byParent[tk.ParentID] = append(byParent[tk.ParentID], tk)
+		}
+	}
+	queue := append([]store.Ticket(nil), byParent[root.ID]...)
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		h.broadcastFleetUpdate("ticket", cur)
+		queue = append(queue, byParent[cur.ID]...)
+	}
+}
+
 func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	tk, err := s.store.GetTicket(r.Context(), id)
@@ -598,7 +618,9 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prevStatus := tk.Status
+	prevProjectID := tk.ProjectID
 	var body struct {
+		ProjectID    *string                 `json:"project_id"`
 		ParentID     *string                 `json:"parent_id"`
 		Kind         *string                 `json:"kind"`
 		Title        *string                 `json:"title"`
@@ -614,6 +636,19 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	if !decodeJSON(w, r, &body) {
 		return
+	}
+	if body.ProjectID != nil {
+		ref := strings.TrimSpace(*body.ProjectID)
+		if ref == "" {
+			tk.ProjectID = store.DefaultProjectID
+		} else {
+			proj, perr := s.hub.resolveProject(r.Context(), ref)
+			if perr != nil {
+				writeWorkError(w, perr)
+				return
+			}
+			tk.ProjectID = proj.ID
+		}
 	}
 	if body.ParentID != nil {
 		tk.ParentID = resolveRef(r.Context(), s.store, ids.Ticket, strings.TrimSpace(*body.ParentID))
@@ -657,6 +692,9 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.broadcastFleetUpdate("ticket", updated)
+	if updated.ProjectID != prevProjectID {
+		s.hub.broadcastMovedSubtree(r.Context(), updated)
+	}
 	if updated.Status == store.TicketStatusDone && prevStatus != store.TicketStatusDone {
 		ticketID := updated.ID
 		s.hub.closeTicketChats(r.Context(), ticketID)

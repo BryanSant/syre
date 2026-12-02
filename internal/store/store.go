@@ -394,9 +394,10 @@ type ChatSession struct {
 	// ForkOf is the chat whose agent session it forked ("" for the executor fallback).
 	QuestionID string `json:"question_id,omitempty"`
 	ForkOf     string `json:"fork_of,omitempty"`
-	// TaskID / TicketID link an agent chat session to the task and/or ticket it works on.
-	TaskID   string `json:"task_id,omitempty"`
-	TicketID string `json:"ticket_id,omitempty"`
+	// ProjectID / TaskID / TicketID link a chat session to its project and optional task/ticket.
+	ProjectID string `json:"project_id"`
+	TaskID    string `json:"task_id,omitempty"`
+	TicketID  string `json:"ticket_id,omitempty"`
 	// Keep: the user pinned the chat, so retention never compacts it. CompactedAt is
 	// when retention last dropped detailed events (tool calls, reasoning) of turns that
 	// ended before CompactedBefore; the transcript itself is kept. Set by retention

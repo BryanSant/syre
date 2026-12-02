@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -134,7 +135,6 @@ func TestWorkerWSWithoutOriginStillAccepted(t *testing.T) {
 func TestCSRFProtectionOnStateChangingAPI(t *testing.T) {
 	t.Parallel()
 	_, ts := newSecurityTestServer(t, nil)
-	body := `{"name":"Eng"}`
 
 	cases := []struct {
 		name    string
@@ -152,9 +152,10 @@ func TestCSRFProtectionOnStateChangingAPI(t *testing.T) {
 		{"json with charset", map[string]string{"Content-Type": "application/json; charset=utf-8"}, http.StatusCreated},
 		{"custom header", map[string]string{"Content-Type": "text/plain", csrfHeader: "1"}, http.StatusCreated},
 	}
-	for _, tc := range cases {
+	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			resp := doReq(t, http.MethodPost, ts.URL+"/api/projects", strings.NewReader(body), tc.headers)
+			reqBody := fmt.Sprintf(`{"name":"Eng-%d"}`, i)
+			resp := doReq(t, http.MethodPost, ts.URL+"/api/projects", strings.NewReader(reqBody), tc.headers)
 			if resp.StatusCode != tc.want {
 				t.Fatalf("got %d, want %d", resp.StatusCode, tc.want)
 			}
@@ -216,8 +217,8 @@ func TestCSRFAllowsConfiguredOrigins(t *testing.T) {
 		c.PublicURL = "https://syre.example.ts.net"
 		c.AllowedOrigins = []string{"http://localhost:4200"}
 	})
-	for _, origin := range []string{"https://syre.example.ts.net", "http://localhost:4200"} {
-		resp := doReq(t, http.MethodPost, ts.URL+"/api/projects", strings.NewReader(`{"name":"x"}`),
+	for i, origin := range []string{"https://syre.example.ts.net", "http://localhost:4200"} {
+		resp := doReq(t, http.MethodPost, ts.URL+"/api/projects", strings.NewReader(fmt.Sprintf(`{"name":"x-%d"}`, i)),
 			map[string]string{"Content-Type": "application/json", "Origin": origin, "Sec-Fetch-Site": "cross-site"})
 		if resp.StatusCode != http.StatusCreated {
 			t.Fatalf("origin %s: got %d, want 201", origin, resp.StatusCode)

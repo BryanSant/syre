@@ -170,6 +170,63 @@ func (h *Hub) repoForPath(ctx context.Context, workerID, cwd string) (store.Repo
 	return bestRepo, matched
 }
 
+// unambiguousProjectForPath maps a working directory on workerID to a project_id when
+// the longest matching reported checkout's remote URL is registered unambiguously to a
+// single project.
+func (h *Hub) unambiguousProjectForPath(ctx context.Context, workerID, cwd string) (string, bool) {
+	if workerID == "" || strings.TrimSpace(cwd) == "" || h.store == nil {
+		return "", false
+	}
+	checkouts := h.workerCheckouts(ctx, workerID)
+	if len(checkouts) == 0 {
+		return "", false
+	}
+	repos, err := h.store.ListRepos(ctx, "")
+	if err != nil || len(repos) == 0 {
+		return "", false
+	}
+	projectsByRemote := make(map[string]map[string]struct{}, len(repos))
+	for _, r := range repos {
+		norm := gitutil.NormalizeRemoteURL(r.RemoteURL)
+		if norm == "" || r.ProjectID == "" {
+			continue
+		}
+		if projectsByRemote[norm] == nil {
+			projectsByRemote[norm] = map[string]struct{}{}
+		}
+		projectsByRemote[norm][r.ProjectID] = struct{}{}
+	}
+	var (
+		bestRemote string
+		bestLen    int
+		matched    bool
+	)
+	for _, co := range checkouts {
+		if !gitutil.PathContains(co.Path, cwd) {
+			continue
+		}
+		if len(projectsByRemote[co.RemoteURL]) == 0 {
+			continue
+		}
+		if !matched || len(co.Path) > bestLen {
+			bestRemote = co.RemoteURL
+			bestLen = len(co.Path)
+			matched = true
+		}
+	}
+	if !matched {
+		return "", false
+	}
+	projs := projectsByRemote[bestRemote]
+	if len(projs) != 1 {
+		return "", false
+	}
+	for pid := range projs {
+		return pid, true
+	}
+	return "", false
+}
+
 // MachineCheckout is one machine's checkout of a repo (SYR-WCH0N).
 type MachineCheckout struct {
 	WorkerID   string     `json:"worker_id"`

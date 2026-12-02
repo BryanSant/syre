@@ -331,6 +331,11 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 		cs.Model = m
 	}
 	cs.AgentSessionID = t.ExternalID
+	if projID, err := h.resolveChatProjectID(ctx, "", t.TicketID, t.ID, "", t.RepoID, cs.WorkerID, cs.Cwd); err == nil {
+		cs.ProjectID = projID
+	} else {
+		cs.ProjectID = store.DefaultProjectID
+	}
 	h.initNotesCursor(ctx, &cs)
 	if err := h.store.CreateChatSession(ctx, cs); err != nil {
 		return store.ChatSession{}, err

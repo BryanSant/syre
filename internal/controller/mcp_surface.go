@@ -147,6 +147,7 @@ type ManageWorkInput struct {
 type WorkItemInput struct {
 	ID            string             `json:"id,omitempty"`
 	Project       string             `json:"project,omitempty"`
+	ProjectID     string             `json:"project_id,omitempty"`
 	Parent        string             `json:"parent,omitempty"`
 	Kind          string             `json:"kind,omitempty"`
 	Title         string             `json:"title,omitempty"`
@@ -264,6 +265,7 @@ var (
 					"properties": map[string]any{
 						"id":             map[string]any{"type": "string"},
 						"project":        map[string]any{"type": "string"},
+						"project_id":     map[string]any{"type": "string"},
 						"parent":         map[string]any{"type": "string"},
 						"kind":           map[string]any{"type": "string"},
 						"title":          map[string]any{"type": "string"},
@@ -753,7 +755,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 	switch action {
 	case "create":
 		for _, item := range in.Items {
-			projID, err := resolveProjID(item.Project)
+			projID, err := resolveProjID(cmp.Or(strings.TrimSpace(item.ProjectID), strings.TrimSpace(item.Project)))
 			if err != nil {
 				return out, err
 			}
@@ -822,6 +824,14 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				return out, err
 			}
 			prevStatus := tk.Status
+			prevProjectID := tk.ProjectID
+			if projRef := cmp.Or(strings.TrimSpace(item.ProjectID), strings.TrimSpace(item.Project)); projRef != "" {
+				projID, err := resolveProjID(projRef)
+				if err != nil {
+					return out, err
+				}
+				tk.ProjectID = projID
+			}
 			if item.Parent != "" {
 				tk.ParentID = resolveBlocker(item.Parent)
 			}
@@ -877,6 +887,9 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				}
 			}
 			s.hub.broadcastFleetUpdate("ticket", updated)
+			if updated.ProjectID != prevProjectID {
+				s.hub.broadcastMovedSubtree(ctx, updated)
+			}
 			if updated.Status != prevStatus {
 				switch updated.Status {
 				case store.TicketStatusReview, store.TicketStatusFailed, store.TicketStatusNeedsYou:

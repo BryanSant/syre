@@ -174,6 +174,12 @@ func (h *Hub) createThreadChat(ctx context.Context, q store.Question, asker stor
 	if cs.WorkerID == "" || cs.Agent == "" {
 		return cs, nil, errors.New("no connected agent can answer a side conversation")
 	}
+	if cs.ProjectID == "" {
+		cs.ProjectID = asker.ProjectID
+	}
+	if cs.ProjectID == "" {
+		cs.ProjectID = store.DefaultProjectID
+	}
 	h.initNotesCursor(ctx, &cs)
 	if err := h.store.CreateChatSession(ctx, cs); err != nil {
 		return cs, nil, err

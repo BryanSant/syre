@@ -73,6 +73,8 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		if cs.Title == "" {
 			cs.Title = "Executor Session"
 		}
+		cs.TaskID = resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
+		cs.TicketID = resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.TicketID))
 	case "", store.ChatBackendAgent:
 		cs.Backend = store.ChatBackendAgent
 		if body.NewTask != nil {
@@ -131,6 +133,11 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	default:
 		return cs, errInvalidSettings{errors.New(`backend must be "agent" or "api"`)}
 	}
+	projID, err := s.hub.resolveChatProjectID(ctx, body.ProjectID, cs.TicketID, cs.TaskID, cs.ForkOf, body.RepoID, cs.WorkerID, cs.Cwd)
+	if err != nil {
+		return cs, wrapErr(err)
+	}
+	cs.ProjectID = projID
 	// A new chat is told about fleet events from now on (recent_events has the past).
 	s.hub.initNotesCursor(ctx, &cs)
 	if err := s.store.CreateChatSession(ctx, cs); err != nil {
@@ -223,6 +230,10 @@ func (s *Server) handleRenameChatSession(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		if errors.Is(err, errEmptyTitle) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "title is required"})
+			return
+		}
+		if errors.Is(err, errInvalidProject) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		writeChatError(w, err)

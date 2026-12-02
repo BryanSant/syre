@@ -15,8 +15,12 @@ func setupTicketLeaseFixture(t *testing.T, st *SQLiteStore, optimistic bool) (st
 	t.Helper()
 	ctx := context.Background()
 	opt := optimistic
+	name := "AutopilotProj-strict"
+	if optimistic {
+		name = "AutopilotProj-opt"
+	}
 	proj := store.Project{
-		Name:      "AutopilotProj",
+		Name:      name,
 		Autopilot: true,
 		Autonomy:  store.AutonomyPolicy{OptimisticChaining: &opt},
 	}
