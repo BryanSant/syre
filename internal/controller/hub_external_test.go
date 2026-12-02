@@ -113,3 +113,93 @@ func TestObservedSessionTitleRetitleAndPush(t *testing.T) {
 		t.Fatalf("push notifications = %+v", got)
 	}
 }
+
+// After a syred restart wipes its in-memory ManagedSet, the transcript observer can
+// re-report an agent session already owned by a non-released managed chat (even if the
+// chat is failed after the disconnect). The hub must ignore those reports so Live work
+// never shows a duplicate spinning observed row alongside the managed chat. Once the
+// chat is released, observer reports resume normally.
+func TestObservedSessionIgnoredWhenOwnedByManagedChat(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
+
+	// 1. An observed task existed before adoption and was completed on adopt.
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "sess-adopted", Agent: "agy", Cwd: "/w", Status: "working", Source: "transcript",
+		Title: "Original observed title",
+	})
+	orig, err := th.st.GetExternalTask(ctx, "w-obs", "sess-adopted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.h.setTaskStatus(ctx, orig.ID, protocol.TaskStatusCompleted, "adopted into chat", "", nil, causeWorker); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Managed chat owns sess-adopted and is now failed (simulating a syred restart mid-turn).
+	chat := store.ChatSession{
+		ID:             "chat-adopted-1",
+		Title:          "Adopted chat",
+		Backend:        store.ChatBackendAgent,
+		WorkerID:       "w-obs",
+		Agent:          "agy",
+		AgentSessionID: "sess-adopted",
+		Status:         protocol.ChatStatusFailed,
+	}
+	if err := th.st.CreateChatSession(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Restarted syred's observer reports new activity on sess-adopted: must be ignored.
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "sess-adopted", Agent: "agy", Cwd: "/w", Status: "working", Source: "transcript",
+		Activity: protocol.ActivityNew,
+	})
+	got, err := th.st.GetExternalTask(ctx, "w-obs", "sess-adopted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != protocol.TaskStatusCompleted {
+		t.Fatalf("adopted observed task was reopened while owned by managed chat: status=%s", got.Status)
+	}
+
+	// 4. A brand-new managed chat (never previously observed) must not spawn an external task either.
+	chat2 := store.ChatSession{
+		ID:             "chat-managed-2",
+		Title:          "Fresh managed chat",
+		Backend:        store.ChatBackendAgent,
+		WorkerID:       "w-obs",
+		Agent:          "agy",
+		AgentSessionID: "sess-fresh",
+		Status:         protocol.ChatStatusWorking,
+	}
+	if err := th.st.CreateChatSession(ctx, chat2); err != nil {
+		t.Fatal(err)
+	}
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "sess-fresh", Agent: "agy", Cwd: "/w", Status: "working", Source: "transcript",
+		Activity: protocol.ActivityNew,
+	})
+	if _, err := th.st.GetExternalTask(ctx, "w-obs", "sess-fresh"); err == nil {
+		t.Fatalf("expected no external task for session owned by managed chat")
+	}
+
+	// 5. Once the chat is released, observer reports for sess-adopted are accepted again.
+	chat.Status = protocol.ChatStatusReleased
+	if err := th.st.UpdateChatSession(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "sess-adopted", Agent: "agy", Cwd: "/w", Status: "working", Source: "transcript",
+		Activity: protocol.ActivityNew,
+	})
+	got, err = th.st.GetExternalTask(ctx, "w-obs", "sess-adopted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != protocol.TaskStatusRunning {
+		t.Fatalf("released chat's session should be observable again, got status=%s", got.Status)
+	}
+}

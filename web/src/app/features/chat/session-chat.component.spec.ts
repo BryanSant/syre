@@ -1,0 +1,101 @@
+import { TestBed } from '@angular/core/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChatSession } from '../../core/models/syre.models';
+import { ApiClientService } from '../../core/services/api-client.service';
+import { SyreSocketService } from '../../core/services/syre-socket.service';
+import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
+import { AgentChatStore } from '../../core/state/agent-chat.store';
+import { ExecutorStore } from '../../core/state/executor.store';
+import { claudeAccount } from '../../../testing/agent-chat.fixtures';
+import { SessionChatComponent } from './session-chat.component';
+
+const sampleChat: ChatSession = {
+  id: 'c-1',
+  sid: 'c-abc12',
+  title: 'Adopted chat',
+  provider: '',
+  backend: 'agent',
+  worker_id: 'w-1',
+  agent: 'claude',
+  account_id: 'claude',
+  model: 'claude-sonnet-4-6',
+  effort: 'medium',
+  approval_mode: 'default',
+  cwd: '/src/syre',
+  status: 'idle',
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+};
+
+describe('SessionChatComponent', () => {
+  let agentChat: AgentChatStore;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: ApiClientService,
+          useValue: {
+            setUnauthorizedHandler: vi.fn(),
+            getChatEvents: vi.fn(async () => ({ events: [], total: 0 })),
+            uploadAttachment: vi.fn(),
+          },
+        },
+        {
+          provide: SyreSocketService,
+          useValue: {
+            watchChat: vi.fn(() => vi.fn()),
+            send: vi.fn(() => true),
+          },
+        },
+      ],
+    });
+    const orch = TestBed.inject(ExecutorStore);
+    orch.sessions.set([sampleChat]);
+    const accounts = TestBed.inject(AgentAccountsStore);
+    accounts.byWorker.set({ 'w-1': [claudeAccount()] });
+    agentChat = TestBed.inject(AgentChatStore);
+    vi.spyOn(agentChat, 'open').mockResolvedValue();
+    vi.spyOn(agentChat, 'send').mockReturnValue(true);
+    vi.spyOn(agentChat, 'control').mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    document.querySelectorAll('.sy-tooltip').forEach((n) => n.remove());
+  });
+
+  it('renders the full chat composer in Command tabs (!compact) and forwards controls and messages', () => {
+    const fixture = TestBed.createComponent(SessionChatComponent);
+    fixture.componentRef.setInput('chatId', 'c-1');
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('sy-chat-composer')).toBeTruthy();
+    expect(root.querySelector('[data-testid="composer-input"]')).toBeTruthy();
+    expect(root.querySelector('[data-testid="session-reply"]')).toBeNull();
+    expect(root.querySelector('sy-model-picker')).toBeTruthy();
+    expect(root.querySelector('sy-approval-picker')).toBeTruthy();
+    expect(root.querySelector('sy-account-picker')).toBeTruthy();
+
+    fixture.componentInstance.onControlChange({ model: 'claude-opus-4-6', effort: 'high' });
+    expect(agentChat.control).toHaveBeenCalledWith('c-1', { model: 'claude-opus-4-6', effort: 'high', approval_mode: undefined });
+
+    fixture.componentInstance.submitComposer({
+      text: 'Hello',
+      attachments: [{ filename: 'a.txt', remotePath: '/tmp/a.txt', size: 12, workerId: 'w-1' }],
+    });
+    expect(agentChat.send).toHaveBeenCalledWith(sampleChat, 'Hello', ['/tmp/a.txt']);
+  });
+
+  it('keeps the compact 1-line reply box for Wall tiles (compact=true)', () => {
+    const fixture = TestBed.createComponent(SessionChatComponent);
+    fixture.componentRef.setInput('chatId', 'c-1');
+    fixture.componentRef.setInput('compact', true);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('sy-chat-composer')).toBeNull();
+    expect(root.querySelector('[data-testid="session-reply"]')).toBeTruthy();
+  });
+});

@@ -161,6 +161,26 @@ func TestDetectProseQuestion(t *testing.T) {
 			text:      "I fixed the flaky test (why did it fail? race condition) and all checks pass.",
 			wantMatch: false,
 		},
+		{
+			name: "markdown heading question followed by answer and bullets",
+			text: "### 2. Was this caused because Google logged you out?\n\n**No.** It was caused by restarting the worker:\n\n- Restarting syred severed the connection.\n- Clicking Retry succeeded before re-auth.",
+			wantMatch: false,
+		},
+		{
+			name:      "markdown heading question without blank line before answer",
+			text:      "### Did we just get lucky?\n**Yes, mostly.** The build had already finished before the restart.",
+			wantMatch: false,
+		},
+		{
+			name:      "self-answered rhetorical question in prose",
+			text:      "Was this caused by an auth expiry? No. The daemon was restarted mid-turn.",
+			wantMatch: false,
+		},
+		{
+			name:      "self-answered rhetorical question across paragraphs",
+			text:      "Did the migration break existing rows?\n\nNot quite — only rows without a default value were affected.",
+			wantMatch: false,
+		},
 	}
 
 	for _, c := range cases {

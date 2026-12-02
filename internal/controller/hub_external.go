@@ -11,6 +11,13 @@ import (
 )
 
 func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p protocol.ExternalSessionPayload) {
+	// A non-released managed chat on this worker already owns this agent session:
+	// ignore observer reports for it (e.g. after a syred restart wipes its in-memory
+	// ManagedSet) so we never create or reopen a duplicate observed row in Live work.
+	if p.ExternalID != "" && h.isManagedChatSession(ctx, workerID, p.ExternalID) {
+		return
+	}
+
 	status := protocol.TaskStatusIdle
 	switch strings.ToLower(strings.TrimSpace(p.Status)) {
 	case "working", "running":
@@ -92,6 +99,25 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 	if a, ok := externalActivity(taskID, workerID, p); ok {
 		h.setActivity(a)
 	}
+}
+
+// isManagedChatSession reports whether a non-released agent chat on workerID already
+// owns externalID (its agent_session_id). Released chats hand ownership back to the
+// user's CLI/observer, so they do not suppress external reports.
+func (h *Hub) isManagedChatSession(ctx context.Context, workerID, externalID string) bool {
+	if h.store == nil || workerID == "" || externalID == "" {
+		return false
+	}
+	sessions, err := h.store.ListChatSessionsByWorker(ctx, workerID)
+	if err != nil {
+		return false
+	}
+	for _, cs := range sessions {
+		if cs.Backend == store.ChatBackendAgent && cs.AgentSessionID == externalID && cs.Status != protocol.ChatStatusReleased {
+			return true
+		}
+	}
+	return false
 }
 
 func metaInt64(v any) int64 {

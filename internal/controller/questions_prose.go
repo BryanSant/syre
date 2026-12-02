@@ -40,6 +40,7 @@ var (
 	proseListLineRe     = regexp.MustCompile(`^\s*(?:[-*+•]|\d+[.)]|[A-Za-z][.)]|Option\s+[A-Za-z0-9]+[:.) -])\s+`)
 	proseHeadingRe      = regexp.MustCompile(`^\s*#{1,6}\s+`)
 	proseLeadMarkerRe   = regexp.MustCompile(`^\s*(?:[-*+•]|\d+[.)])\s+`)
+	proseSelfAnswerRe   = regexp.MustCompile(`(?i)^[\s*_"'(\[]*(?:yes|no|nope|yeah|yep|not\s+quite|not\s+really|not\s+exactly|mostly|partially|short\s+answer|in\s+short|because)(?:\b|[.,:;!—-])`)
 	proseHandoffRes     = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\blet me know (?:if|whether|how|which|what|when|before|once|your)\b`),
 		regexp.MustCompile(`(?i)\bplease confirm\b`),
@@ -54,9 +55,10 @@ var (
 )
 
 type prosePara struct {
-	raw      string // original prose with code blocks & blockquotes removed (for display)
-	scrubbed string // inline code, URLs and link targets scrubbed (for matching)
-	isList   bool
+	raw       string // original prose with code blocks & blockquotes removed (for display)
+	scrubbed  string // inline code, URLs and link targets scrubbed (for matching)
+	isList    bool
+	isHeading bool
 }
 
 // detectProseQuestion inspects the scrubbed closing tail of an assistant's final message
@@ -81,6 +83,9 @@ func detectProseQuestion(text string) (proseMatch, bool) {
 	for start > 0 && (len(paras)-start) < maxTailParas {
 		cur := paras[start]
 		prev := paras[start-1]
+		if prev.isHeading {
+			break
+		}
 		if !cur.isList && len(cur.scrubbed) > shortParaMax {
 			break
 		}
@@ -95,12 +100,16 @@ func detectProseQuestion(text string) (proseMatch, bool) {
 	// Collect sentences across the closing tail, keeping only the last ~4 sentences (or
 	// all sentences of a short/list tail) so early rhetorical questions don't trigger.
 	type sentence struct {
-		scrubbed string
-		raw      string
-		paraIdx  int
+		scrubbed  string
+		raw       string
+		paraIdx   int
+		isHeading bool
 	}
 	var sents []sentence
 	for i, p := range tail {
+		if p.isHeading {
+			continue
+		}
 		parts := splitSentences(p.scrubbed)
 		rawParts := splitSentences(p.raw)
 		for j, s := range parts {
@@ -108,7 +117,7 @@ func detectProseQuestion(text string) (proseMatch, bool) {
 			if j < len(rawParts) {
 				r = rawParts[j]
 			}
-			sents = append(sents, sentence{scrubbed: s, raw: r, paraIdx: i})
+			sents = append(sents, sentence{scrubbed: s, raw: r, paraIdx: i, isHeading: p.isHeading})
 		}
 	}
 	if len(sents) == 0 {
@@ -131,9 +140,16 @@ func detectProseQuestion(text string) (proseMatch, bool) {
 	window := sents[winStart:]
 
 	// Rule A: any sentence in the closing window ends with a question mark (ignoring
-	// trailing emphasis/quotes/brackets, and ignoring mid-sentence parentheticals).
+	// trailing emphasis/quotes/brackets, mid-sentence parentheticals, markdown headings,
+	// and rhetorical questions immediately answered by the agent itself).
 	for i := len(window) - 1; i >= 0; i-- {
+		if window[i].isHeading {
+			continue
+		}
 		if endsWithQuestionMark(window[i].scrubbed) {
+			if i+1 < len(window) && proseSelfAnswerRe.MatchString(window[i+1].scrubbed) {
+				continue
+			}
 			prompt := cleanPromptSentence(window[i].raw)
 			if !hasLetter(prompt) {
 				continue
@@ -218,6 +234,20 @@ func splitProseParagraphs(text string) []prosePara {
 		}
 		// Skip blockquotes (quoted error output, user messages, or excerpts).
 		if strings.HasPrefix(trimmed, ">") {
+			continue
+		}
+		// Keep markdown headings in their own paragraph so section titles ending in '?'
+		// (FAQ / Q&A headings) are never confused with questions posed to the user.
+		if proseHeadingRe.MatchString(trimmed) {
+			flush()
+			scrubbed := scrubProse(trimmed)
+			if hasLetter(scrubbed) {
+				paras = append(paras, prosePara{
+					raw:       trimmed,
+					scrubbed:  scrubbed,
+					isHeading: true,
+				})
+			}
 			continue
 		}
 		cur = append(cur, line)

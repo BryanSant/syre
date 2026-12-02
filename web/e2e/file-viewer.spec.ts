@@ -62,7 +62,7 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
     cwd: repo,
   });
   await page.goto(`${env.baseURL}/command/${chat.sid}`);
-  const reply = page.getByTestId('session-reply');
+  const reply = page.locator('sy-session-tab').getByTestId('composer-input');
   await reply.fill('mock_edit_file please');
   await reply.press('Enter');
 
@@ -215,7 +215,7 @@ test('README previews render linked media, charts, and other file types', async 
     cwd: repo,
   });
   await page.goto(`${env.baseURL}/command/${chat.sid}`);
-  const reply = page.getByTestId('session-reply');
+  const reply = page.locator('sy-session-tab').getByTestId('composer-input');
   await reply.fill('Read the media guide');
   await reply.press('Enter');
   const read = page
