@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -185,6 +186,22 @@ func (s *SQLiteStore) DeleteProject(ctx context.Context, id string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// Record repos linked to this project before cascade delete so we can remove any
+	// that become unlinked from all projects.
+	var candidateRepoIDs []string
+	if rows, err := tx.QueryContext(ctx, `SELECT repo_id FROM project_repos WHERE project_id = ?`, id); err == nil {
+		for rows.Next() {
+			var rid string
+			if err := rows.Scan(&rid); err == nil {
+				candidateRepoIDs = append(candidateRepoIDs, rid)
+			}
+		}
+		_ = rows.Close()
+	} else {
+		return err
+	}
+
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE tasks
 		SET project_id = ?, repo_id = ''
@@ -207,12 +224,27 @@ func (s *SQLiteStore) DeleteProject(ctx context.Context, id string) error {
 	if n == 0 {
 		return store.ErrNotFound
 	}
+
+	for _, rid := range candidateRepoIDs {
+		var remaining int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM project_repos WHERE repo_id = ?`, rid).Scan(&remaining); err != nil {
+			return err
+		}
+		if remaining == 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE tasks SET repo_id = '' WHERE repo_id = ?`, rid); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM repos WHERE id = ?`, rid); err != nil {
+				return err
+			}
+		}
+	}
 	return tx.Commit()
 }
 
-// --- Repos (per-project registry keyed by remote_url) ---
+// --- Repos (fleet-wide registry keyed by remote_url, linked M:N via project_repos) ---
 
-const repoColumns = `id, sid, project_id, name, remote_url, default_branch, verify_cmd, delivery_mode, merge_style, created_at`
+const repoColumns = `r.id, r.sid, r.name, r.remote_url, r.default_branch, r.verify_cmd, r.delivery_mode, r.merge_style, r.created_at`
 
 func scanRepo(scanner interface{ Scan(...any) error }) (store.Repo, error) {
 	var (
@@ -220,7 +252,7 @@ func scanRepo(scanner interface{ Scan(...any) error }) (store.Repo, error) {
 		createdAt string
 	)
 	if err := scanner.Scan(
-		&r.ID, &r.SID, &r.ProjectID, &r.Name, &r.RemoteURL,
+		&r.ID, &r.SID, &r.Name, &r.RemoteURL,
 		&r.DefaultBranch, &r.VerifyCmd, &r.DeliveryMode, &r.MergeStyle, &createdAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -232,10 +264,87 @@ func scanRepo(scanner interface{ Scan(...any) error }) (store.Repo, error) {
 	return r, nil
 }
 
-func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
-	if r.ProjectID == "" {
-		r.ProjectID = store.DefaultProjectID
+func (s *SQLiteStore) loadRepoProjects(ctx context.Context, repoID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT project_id FROM project_repos
+		WHERE repo_id = ?
+		ORDER BY created_at ASC, project_id ASC
+	`, repoID)
+	if err != nil {
+		return nil, err
 	}
+	defer rows.Close()
+	var pids []string
+	for rows.Next() {
+		var pid string
+		if err := rows.Scan(&pid); err != nil {
+			return nil, err
+		}
+		pids = append(pids, pid)
+	}
+	return pids, rows.Err()
+}
+
+func (s *SQLiteStore) attachRepoProjects(ctx context.Context, repos []store.Repo) error {
+	if len(repos) == 0 {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT repo_id, project_id FROM project_repos
+		ORDER BY created_at ASC, project_id ASC
+	`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	byRepo := make(map[string][]string, len(repos))
+	for rows.Next() {
+		var rid, pid string
+		if err := rows.Scan(&rid, &pid); err != nil {
+			return err
+		}
+		byRepo[rid] = append(byRepo[rid], pid)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range repos {
+		pids := byRepo[repos[i].ID]
+		repos[i].ProjectIDs = pids
+		if len(pids) > 0 {
+			repos[i].ProjectID = pids[0]
+		} else {
+			repos[i].ProjectID = ""
+		}
+	}
+	return nil
+}
+
+func repoTargetProjectIDs(r store.Repo) []string {
+	seen := make(map[string]struct{})
+	var out []string
+	add := func(pid string) {
+		pid = strings.TrimSpace(pid)
+		if pid == "" {
+			return
+		}
+		if _, ok := seen[pid]; ok {
+			return
+		}
+		seen[pid] = struct{}{}
+		out = append(out, pid)
+	}
+	for _, pid := range r.ProjectIDs {
+		add(pid)
+	}
+	add(r.ProjectID)
+	if len(out) == 0 {
+		out = []string{store.DefaultProjectID}
+	}
+	return out
+}
+
+func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 	r.RemoteURL = strings.TrimSpace(r.RemoteURL)
 	if r.RemoteURL == "" {
 		return fmt.Errorf("%w: remote_url is required", store.ErrInvalidWork)
@@ -247,22 +356,116 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 	if r.CreatedAt.IsZero() {
 		r.CreatedAt = time.Now().UTC()
 	}
+	projectIDs := repoTargetProjectIDs(r)
+
+	// If a repo with the same normalized remote_url already exists, link it to the
+	// requested project(s) instead of creating a duplicate row.
+	if existing, err := s.GetRepoByRemoteURL(ctx, r.RemoteURL); err == nil {
+		now := formatTime(r.CreatedAt)
+		added := 0
+		for _, pid := range projectIDs {
+			if existing.HasProject(pid) {
+				continue
+			}
+			if _, err := s.db.ExecContext(ctx, `
+				INSERT OR IGNORE INTO project_repos (project_id, repo_id, created_at)
+				VALUES (?, ?, ?)
+			`, pid, existing.ID, now); err != nil {
+				return err
+			}
+			added++
+		}
+		if added == 0 {
+			return fmt.Errorf("%w: repo %q already registered in project", store.ErrDuplicate, r.RemoteURL)
+		}
+		return nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+
 	if err := s.assignIDs(ctx, ids.Repo, &r.ID, &r.SID); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO repos (id, sid, project_id, name, remote_url, default_branch, verify_cmd, delivery_mode, merge_style, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, r.ID, r.SID, r.ProjectID, r.Name, r.RemoteURL, r.DefaultBranch, r.VerifyCmd, r.DeliveryMode, r.MergeStyle, formatTime(r.CreatedAt))
-	if isUniqueConstraint(err) {
-		return fmt.Errorf("%w: repo %q already registered in project", store.ErrDuplicate, r.RemoteURL)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	return err
+	defer func() { _ = tx.Rollback() }()
+
+	now := formatTime(r.CreatedAt)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO repos (id, sid, name, remote_url, default_branch, verify_cmd, delivery_mode, merge_style, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, r.ID, r.SID, r.Name, r.RemoteURL, r.DefaultBranch, r.VerifyCmd, r.DeliveryMode, r.MergeStyle, now); err != nil {
+		if isUniqueConstraint(err) {
+			return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
+		}
+		return err
+	}
+	for _, pid := range projectIDs {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT OR IGNORE INTO project_repos (project_id, repo_id, created_at)
+			VALUES (?, ?, ?)
+		`, pid, r.ID, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteStore) GetRepo(ctx context.Context, id string) (store.Repo, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+repoColumns+` FROM repos WHERE id = ?`, id)
-	return scanRepo(row)
+	row := s.db.QueryRowContext(ctx, `SELECT `+repoColumns+` FROM repos r WHERE r.id = ?`, id)
+	r, err := scanRepo(row)
+	if err != nil {
+		return store.Repo{}, err
+	}
+	pids, err := s.loadRepoProjects(ctx, r.ID)
+	if err != nil {
+		return store.Repo{}, err
+	}
+	r.ProjectIDs = pids
+	if len(pids) > 0 {
+		r.ProjectID = pids[0]
+	}
+	return r, nil
+}
+
+func (s *SQLiteStore) GetRepoByRemoteURL(ctx context.Context, remoteURL string) (store.Repo, error) {
+	want := gitutil.NormalizeRemoteURL(remoteURL)
+	if want == "" {
+		return store.Repo{}, store.ErrNotFound
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+repoColumns+` FROM repos r ORDER BY r.created_at ASC`)
+	if err != nil {
+		return store.Repo{}, err
+	}
+	var matched *store.Repo
+	for rows.Next() {
+		r, err := scanRepo(rows)
+		if err != nil {
+			_ = rows.Close()
+			return store.Repo{}, err
+		}
+		if gitutil.NormalizeRemoteURL(r.RemoteURL) == want {
+			matched = &r
+			break
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return store.Repo{}, err
+	}
+	if matched == nil {
+		return store.Repo{}, store.ErrNotFound
+	}
+	pids, err := s.loadRepoProjects(ctx, matched.ID)
+	if err != nil {
+		return store.Repo{}, err
+	}
+	matched.ProjectIDs = pids
+	if len(pids) > 0 {
+		matched.ProjectID = pids[0]
+	}
+	return *matched, nil
 }
 
 func (s *SQLiteStore) UpdateRepo(ctx context.Context, r store.Repo) error {
@@ -274,13 +477,18 @@ func (s *SQLiteStore) UpdateRepo(ctx context.Context, r store.Repo) error {
 	if r.Name == "" {
 		return fmt.Errorf("%w: repo name is required", store.ErrInvalidWork)
 	}
+	if other, err := s.GetRepoByRemoteURL(ctx, r.RemoteURL); err == nil && other.ID != r.ID {
+		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	err := s.execOne(ctx, `
 		UPDATE repos
 		SET name = ?, remote_url = ?, default_branch = ?, verify_cmd = ?, delivery_mode = ?, merge_style = ?
 		WHERE id = ?
 	`, r.Name, r.RemoteURL, r.DefaultBranch, r.VerifyCmd, r.DeliveryMode, r.MergeStyle, r.ID)
 	if isUniqueConstraint(err) {
-		return fmt.Errorf("%w: repo %q already registered in project", store.ErrDuplicate, r.RemoteURL)
+		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
 	}
 	return err
 }
@@ -291,9 +499,14 @@ func (s *SQLiteStore) UpdateRepoDelivery(ctx context.Context, id, deliveryMode, 
 	if remoteURL == "" {
 		return fmt.Errorf("%w: remote_url is required", store.ErrInvalidWork)
 	}
+	if other, err := s.GetRepoByRemoteURL(ctx, remoteURL); err == nil && other.ID != id {
+		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, remoteURL)
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	err := s.execOne(ctx, `UPDATE repos SET delivery_mode = ?, merge_style = ?, remote_url = ? WHERE id = ?`, deliveryMode, mergeStyle, remoteURL, id)
 	if isUniqueConstraint(err) {
-		return fmt.Errorf("%w: repo %q already registered in project", store.ErrDuplicate, remoteURL)
+		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, remoteURL)
 	}
 	return err
 }
@@ -304,9 +517,15 @@ func (s *SQLiteStore) ListRepos(ctx context.Context, projectID string) ([]store.
 		err  error
 	)
 	if projectID != "" {
-		rows, err = s.db.QueryContext(ctx, `SELECT `+repoColumns+` FROM repos WHERE project_id = ? ORDER BY created_at ASC`, projectID)
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT `+repoColumns+`
+			FROM repos r
+			JOIN project_repos pr ON pr.repo_id = r.id
+			WHERE pr.project_id = ?
+			ORDER BY pr.created_at ASC, r.created_at ASC
+		`, projectID)
 	} else {
-		rows, err = s.db.QueryContext(ctx, `SELECT `+repoColumns+` FROM repos ORDER BY created_at ASC`)
+		rows, err = s.db.QueryContext(ctx, `SELECT `+repoColumns+` FROM repos r ORDER BY r.created_at ASC`)
 	}
 	if err != nil {
 		return nil, err
@@ -321,7 +540,78 @@ func (s *SQLiteStore) ListRepos(ctx context.Context, projectID string) ([]store.
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.attachRepoProjects(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *SQLiteStore) ListProjectRepos(ctx context.Context, projectID string) ([]store.Repo, error) {
+	return s.ListRepos(ctx, projectID)
+}
+
+func (s *SQLiteStore) LinkRepoToProject(ctx context.Context, projectID, repoID string) error {
+	var ok int
+	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE id = ?`, projectID).Scan(&ok); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.ErrNotFound
+		}
+		return err
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM repos WHERE id = ?`, repoID).Scan(&ok); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.ErrNotFound
+		}
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT OR IGNORE INTO project_repos (project_id, repo_id, created_at)
+		VALUES (?, ?, ?)
+	`, projectID, repoID, formatTime(time.Now().UTC()))
+	return err
+}
+
+func (s *SQLiteStore) UnlinkRepoFromProject(ctx context.Context, projectID, repoID string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `DELETE FROM project_repos WHERE project_id = ? AND repo_id = ?`, projectID, repoID)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, store.ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM ticket_repo_bindings
+		WHERE repo_id = ? AND ticket_id IN (SELECT id FROM tickets WHERE project_id = ?)
+	`, repoID, projectID); err != nil {
+		return false, err
+	}
+	var remaining int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM project_repos WHERE repo_id = ?`, repoID).Scan(&remaining); err != nil {
+		return false, err
+	}
+	deleted := false
+	if remaining == 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET repo_id = '' WHERE repo_id = ?`, repoID); err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM repos WHERE id = ?`, repoID); err != nil {
+			return false, err
+		}
+		deleted = true
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return deleted, nil
 }
 
 func (s *SQLiteStore) DeleteRepo(ctx context.Context, id string) error {
@@ -670,7 +960,7 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 			)
 			DELETE FROM ticket_repo_bindings
 			WHERE ticket_id IN (SELECT id FROM subtree)
-			  AND repo_id NOT IN (SELECT id FROM repos WHERE project_id = ?)
+			  AND repo_id NOT IN (SELECT repo_id FROM project_repos WHERE project_id = ?)
 		`, t.ID, t.ProjectID); err != nil {
 			return store.Ticket{}, err
 		}
@@ -927,20 +1217,25 @@ func (s *SQLiteStore) PutTicketRepoBinding(ctx context.Context, b store.TicketRe
 	if b.TicketID == "" || b.RepoID == "" {
 		return fmt.Errorf("%w: ticket_id and repo_id are required", store.ErrInvalidWork)
 	}
-	var ticketProj, repoProj string
+	var ticketProj string
 	if err := s.db.QueryRowContext(ctx, `SELECT project_id FROM tickets WHERE id = ?`, b.TicketID).Scan(&ticketProj); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
 		return err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT project_id FROM repos WHERE id = ?`, b.RepoID).Scan(&repoProj); err != nil {
+	var exists int
+	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM repos WHERE id = ?`, b.RepoID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
 		return err
 	}
-	if ticketProj != repoProj {
+	var linked int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM project_repos WHERE project_id = ? AND repo_id = ?`, ticketProj, b.RepoID).Scan(&linked); err != nil {
+		return err
+	}
+	if linked == 0 {
 		return fmt.Errorf("%w: repo belongs to a different project than ticket", store.ErrInvalidWork)
 	}
 	_, err := s.db.ExecContext(ctx, `

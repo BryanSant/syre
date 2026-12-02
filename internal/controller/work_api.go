@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"github.com/BryanSant/syre/internal/branchtpl"
 	"net/http"
 	"strconv"
@@ -264,19 +265,9 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
-// --- Project Repo Registry (/api/projects/{id}/repos) ---
+// --- Project Repo Registry (/api/repos, /api/projects/{id}/repos) ---
 
-func (s *Server) handleListProjectRepos(w http.ResponseWriter, r *http.Request) {
-	projectID := r.PathValue("id")
-	if _, err := s.store.GetProject(r.Context(), projectID); err != nil {
-		writeWorkError(w, err)
-		return
-	}
-	list, err := s.store.ListRepos(r.Context(), projectID)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
+func (s *Server) writeRepoList(w http.ResponseWriter, r *http.Request, list []store.Repo) {
 	// Each repo with the machines that have a checkout of it (SYR-WCH0N).
 	type repoView struct {
 		store.Repo `json:",inline"`
@@ -290,6 +281,29 @@ func (s *Server) handleListProjectRepos(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"repos": views})
 }
 
+func (s *Server) handleListRepos(w http.ResponseWriter, r *http.Request) {
+	list, err := s.store.ListRepos(r.Context(), "")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.writeRepoList(w, r, list)
+}
+
+func (s *Server) handleListProjectRepos(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("id")
+	if _, err := s.store.GetProject(r.Context(), projectID); err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	list, err := s.store.ListProjectRepos(r.Context(), projectID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.writeRepoList(w, r, list)
+}
+
 func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
 	if _, err := s.store.GetProject(r.Context(), projectID); err != nil {
@@ -297,6 +311,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var body struct {
+		RepoID        string `json:"repo_id"`
 		Name          string `json:"name"`
 		RemoteURL     string `json:"remote_url"`
 		DefaultBranch string `json:"default_branch"`
@@ -307,9 +322,40 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+
+	// Attach an existing registered repo by UUID or SID.
+	if repoRef := strings.TrimSpace(body.RepoID); repoRef != "" {
+		repoID, err := s.store.ResolveID(r.Context(), ids.Repo, repoRef)
+		if err != nil {
+			writeWorkError(w, err)
+			return
+		}
+		existing, err := s.store.GetRepo(r.Context(), repoID)
+		if err != nil {
+			writeWorkError(w, err)
+			return
+		}
+		if existing.HasProject(projectID) {
+			writeJSON(w, http.StatusOK, existing)
+			return
+		}
+		if err := s.store.LinkRepoToProject(r.Context(), projectID, existing.ID); err != nil {
+			writeWorkError(w, err)
+			return
+		}
+		updated, err := s.store.GetRepo(r.Context(), existing.ID)
+		if err != nil {
+			writeWorkError(w, err)
+			return
+		}
+		s.hub.broadcastFleetUpdate("repo", updated)
+		writeJSON(w, http.StatusCreated, updated)
+		return
+	}
+
 	body.RemoteURL = strings.TrimSpace(body.RemoteURL)
 	if body.RemoteURL == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url is required"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url or repo_id is required"})
 		return
 	}
 	body.DeliveryMode = strings.TrimSpace(body.DeliveryMode)
@@ -322,6 +368,31 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
 		return
 	}
+
+	// If a repo with the same normalized remote_url is already registered in the fleet,
+	// link it to this project (or return 409 if already linked to this project).
+	if existing, err := s.store.GetRepoByRemoteURL(r.Context(), body.RemoteURL); err == nil {
+		if existing.HasProject(projectID) {
+			writeWorkError(w, fmt.Errorf("%w: repo %q already registered in project", store.ErrDuplicate, body.RemoteURL))
+			return
+		}
+		if err := s.store.LinkRepoToProject(r.Context(), projectID, existing.ID); err != nil {
+			writeWorkError(w, err)
+			return
+		}
+		updated, err := s.store.GetRepo(r.Context(), existing.ID)
+		if err != nil {
+			writeWorkError(w, err)
+			return
+		}
+		s.hub.broadcastFleetUpdate("repo", updated)
+		writeJSON(w, http.StatusCreated, updated)
+		return
+	} else if !errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
 		name = deriveRepoName(body.RemoteURL)
@@ -335,6 +406,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		ID:            ids.UUID(),
 		SID:           repoSID,
 		ProjectID:     projectID,
+		ProjectIDs:    []string{projectID},
 		Name:          name,
 		RemoteURL:     body.RemoteURL,
 		DefaultBranch: strings.TrimSpace(body.DefaultBranch),
@@ -363,7 +435,7 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 		writeWorkError(w, err)
 		return
 	}
-	if repo.ProjectID != projectID {
+	if !repo.HasProject(projectID) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "repo not found in project"})
 		return
 	}
@@ -426,16 +498,27 @@ func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request)
 		writeWorkError(w, err)
 		return
 	}
-	if repo.ProjectID != projectID {
+	if !repo.HasProject(projectID) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "repo not found in project"})
 		return
 	}
-	if err := s.store.DeleteRepo(r.Context(), repoID); err != nil {
+	deleted, err := s.store.UnlinkRepoFromProject(r.Context(), projectID, repoID)
+	if err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("repo_deleted", repoID)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID})
+	if deleted {
+		s.hub.broadcastFleetUpdate("repo_deleted", repoID)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": true})
+		return
+	}
+	updated, err := s.store.GetRepo(r.Context(), repoID)
+	if err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	s.hub.broadcastFleetUpdate("repo", updated)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": false, "repo": updated})
 }
 
 // --- Tickets ---

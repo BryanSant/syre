@@ -133,9 +133,11 @@ func (s *FleetService) createNewTaskTicket(ctx context.Context, projectRef, repo
 			return store.Ticket{}, "", nil, fmt.Errorf("repo %s: %w", ref, err)
 		}
 		if projectID == "" {
-			projectID = repo.ProjectID
+			if pid, ok := repo.UnambiguousProjectID(); ok {
+				projectID = pid
+			}
 		}
-		if repo.ProjectID != projectID {
+		if projectID != "" && !repo.HasProject(projectID) {
 			return store.Ticket{}, "", nil, fmt.Errorf("%w: repo %s isn't in the session's project", store.ErrInvalidWork, repo.Name)
 		}
 		repos = append(repos, repo)

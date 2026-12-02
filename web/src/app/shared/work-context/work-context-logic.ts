@@ -1,4 +1,4 @@
-import { DispatchTaskRequest, Project, Repo, SessionKind, Task, Ticket, TicketKind, Worker } from '../../core/models/syre.models';
+import { DispatchTaskRequest, Project, Repo, SessionKind, Task, Ticket, TicketKind, Worker, unambiguousRepoProjectId } from '../../core/models/syre.models';
 import { normalizeRemoteUrl } from '../../core/state/activity-logic';
 import { ticketLabel, ticketRef } from '../../core/models/ticket-label';
 import { renderBranch } from './branch-template';
@@ -301,7 +301,8 @@ export function guessProject(
   if (ctx.projectId !== undefined) return ctx.projectId;
   if (deps.ticket) return deps.ticket.project_id;
   const repo = deps.repos.find((r) => ctx.repoIds?.includes(r.id));
-  if (repo) return repo.project_id;
+  const repoProj = repo ? unambiguousRepoProjectId(repo) : null;
+  if (repoProj) return repoProj;
   return deps.recent[0] ?? '';
 }
 

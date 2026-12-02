@@ -98,7 +98,7 @@ import { machineContext, repoContext } from './session-entry';
       />
     }
     @if (ui.projectsOpen()) {
-      <sy-projects-dialog (close)="ui.projectsOpen.set(false)" (chat)="ui.projectsOpen.set(false); ui.newSession('chat', null, repoContext($event.repo))" />
+      <sy-projects-dialog (close)="ui.projectsOpen.set(false)" (chat)="ui.projectsOpen.set(false); ui.newSession('chat', null, repoContext($event.repo, $event.projectId))" />
     }
     @if (ui.auditOpen()) {
       <app-modal-dialog label="Audit log" panelClass="w-full max-w-3xl h-[min(760px,88vh)] flex flex-col rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] overflow-hidden" (close)="ui.auditOpen.set(false)">

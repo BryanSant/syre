@@ -580,7 +580,13 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 	reposByProj := map[string][]string{}
 	if repos, err := s.store.ListRepos(ctx, projID); err == nil {
 		for _, r := range repos {
-			reposByProj[r.ProjectID] = append(reposByProj[r.ProjectID], r.SID+":"+r.Name)
+			pids := r.ProjectIDs
+			if len(pids) == 0 && r.ProjectID != "" {
+				pids = []string{r.ProjectID}
+			}
+			for _, pid := range pids {
+				reposByProj[pid] = append(reposByProj[pid], r.SID+":"+r.Name)
+			}
 		}
 	}
 	out := BacklogResult{Tickets: []BacklogTicketRow{}}
@@ -1055,6 +1061,22 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			if remoteURL == "" {
 				return out, errors.New("remote_url is required for add_repo")
 			}
+			// If a repo with the same normalized remote_url already exists, link it to
+			// projID instead of failing or duplicating.
+			if existing, err := s.store.GetRepoByRemoteURL(ctx, remoteURL); err == nil {
+				if err := s.store.LinkRepoToProject(ctx, projID, existing.ID); err != nil {
+					return out, err
+				}
+				updated, err := s.store.GetRepo(ctx, existing.ID)
+				if err != nil {
+					return out, err
+				}
+				s.hub.broadcastFleetUpdate("repo", updated)
+				out.Results = append(out.Results, updated)
+				continue
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return out, err
+			}
 			name := strings.TrimSpace(item.Title)
 			if name == "" {
 				name = strings.TrimSpace(item.Repo)
@@ -1070,6 +1092,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				ID:            ids.UUID(),
 				SID:           sid,
 				ProjectID:     projID,
+				ProjectIDs:    []string{projID},
 				Name:          name,
 				RemoteURL:     remoteURL,
 				DefaultBranch: strings.TrimSpace(item.DefaultBranch),

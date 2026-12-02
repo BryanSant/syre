@@ -1277,18 +1277,26 @@ func (h *Hub) resolveChatProjectID(ctx context.Context, explicitRef, ticketID, t
 	}
 	if ref := strings.TrimSpace(repoRef); ref != "" {
 		if id, err := h.store.ResolveID(ctx, ids.Repo, ref); err == nil {
-			if r, err := h.store.GetRepo(ctx, id); err == nil && r.ProjectID != "" {
-				return r.ProjectID, nil
+			if r, err := h.store.GetRepo(ctx, id); err == nil {
+				if pid, ok := r.UnambiguousProjectID(); ok {
+					return pid, nil
+				}
+				return store.DefaultProjectID, nil
 			}
 		}
-		if r, err := h.store.GetRepo(ctx, ref); err == nil && r.ProjectID != "" {
-			return r.ProjectID, nil
+		if r, err := h.store.GetRepo(ctx, ref); err == nil {
+			if pid, ok := r.UnambiguousProjectID(); ok {
+				return pid, nil
+			}
+			return store.DefaultProjectID, nil
 		}
 		if repos, err := h.store.ListRepos(ctx, ""); err == nil {
 			matched := map[string]struct{}{}
 			for _, r := range repos {
-				if strings.EqualFold(r.Name, ref) && r.ProjectID != "" {
-					matched[r.ProjectID] = struct{}{}
+				if strings.EqualFold(r.Name, ref) {
+					for _, pid := range r.NonDefaultProjectIDs() {
+						matched[pid] = struct{}{}
+					}
 				}
 			}
 			if len(matched) == 1 {

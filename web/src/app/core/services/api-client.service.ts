@@ -1297,6 +1297,10 @@ export class ApiClientService {
     return this.request(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
+  listRepos(): Promise<{ repos: Repo[] }> {
+    return this.request('/api/repos');
+  }
+
   listProjectRepos(projectId: string): Promise<{ repos: Repo[] }> {
     return this.request(`/api/projects/${encodeURIComponent(projectId)}/repos`);
   }
@@ -1304,7 +1308,8 @@ export class ApiClientService {
   createRepo(
     projectId: string,
     req: {
-      remote_url: string;
+      repo_id?: string;
+      remote_url?: string;
       name?: string;
       default_branch?: string;
       verify_cmd?: string;
@@ -1336,7 +1341,7 @@ export class ApiClientService {
     });
   }
 
-  deleteRepo(projectId: string, repoId: string): Promise<{ ok: boolean; id: string }> {
+  deleteRepo(projectId: string, repoId: string): Promise<{ ok: boolean; id: string; deleted?: boolean; repo?: Repo }> {
     return this.request(`/api/projects/${encodeURIComponent(projectId)}/repos/${encodeURIComponent(repoId)}`, {
       method: 'DELETE',
     });

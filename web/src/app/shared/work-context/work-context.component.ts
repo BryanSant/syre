@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { Project, Repo, SessionKind, Ticket } from '../../core/models/syre.models';
+import { Project, Repo, SessionKind, Ticket, repoBelongsToProject } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
@@ -333,7 +333,7 @@ export class WorkContextComponent {
   readonly newTaskTitle = computed(() => (this.projectId() ? (this.workPick()?.newTaskTitle ?? this.context().newTaskTitle ?? '').trim() : ''));
   readonly ticket = computed(() => this.ticketById(this.ticketId()));
 
-  readonly projectRepos = computed(() => this.fleet.repos().filter((r) => r.project_id === this.projectId()));
+  readonly projectRepos = computed(() => this.fleet.repos().filter((r) => repoBelongsToProject(r, this.projectId())));
   /** The work item's repo bindings, else the project's repos. */
   readonly candidateRepos = computed<Repo[]>(() => {
     if (!this.projectId()) return [];
@@ -349,7 +349,7 @@ export class WorkContextComponent {
     const bound = this.bindings()[ctx.ticketId ?? ''] ?? [];
     if (bound.length > 0) return bound;
     const pid = guessProject(ctx, { ticket: this.ctxTicket(), repos: this.fleet.repos(), recent: [] });
-    return pid ? this.fleet.repos().filter((r) => r.project_id === pid).map((r) => r.id) : [];
+    return pid ? this.fleet.repos().filter((r) => repoBelongsToProject(r, pid)).map((r) => r.id) : [];
   });
   readonly known = computed(() => knownSteps(this.context(), this.ctxCandidateIds()));
 

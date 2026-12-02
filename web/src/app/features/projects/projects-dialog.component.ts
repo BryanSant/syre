@@ -1,7 +1,7 @@
 import { BranchTemplateInputComponent } from '../../shared/work-context/branch-template-input.component';
 import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Project, Repo } from '../../core/models/syre.models';
+import { Project, Repo, isSharedRepo, repoBelongsToProject, repoProjectIds } from '../../core/models/syre.models';
 import { DELIVERY_MODE_OPTIONS, MERGE_STYLE_OPTIONS } from '../../core/models/review.models';
 import { QUESTION_AUTONOMY_OPTIONS, QuestionAutonomyLevel } from '../../core/models/question.models';
 import { ApiClientService, ApiError } from '../../core/services/api-client.service';
@@ -24,7 +24,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       <div data-dialog-header class="flex items-start gap-3 mb-4">
         <div class="flex-1">
           <h2 id="sy-projects-title" class="m-0 fs-15 font-semibold">Projects and repos</h2>
-          <p class="m-0 mt-1 fs-12 text-[var(--sy-text-secondary)]">Each project owns its repository registry and delivery defaults.</p>
+          <p class="m-0 mt-1 fs-12 text-[var(--sy-text-secondary)]">Organize work by project and link repositories across one or more projects.</p>
         </div>
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="projects-new" (click)="startForm('project', '')"><app-icon name="plus" [size]="12" />Project</button>
         <button type="button" class="sy-icon-btn" aria-label="Close" (click)="close.emit()"><app-icon name="close" [size]="15" /></button>
@@ -51,7 +51,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
               <h3 class="m-0 flex-1 fs-13 font-semibold truncate">{{ p.name }}@if (p.is_default) {<span class="ml-1.5 fs-11 font-normal text-[var(--sy-text-muted)]">built-in</span>}</h3>
               <button type="button" class="sy-btn sy-btn-sm" (click)="startForm('repo', p.id)" [attr.aria-label]="'Add a repo to ' + p.name"><app-icon name="plus" [size]="12" />Repo</button>
               @if (!p.is_default) {
-                <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Delete project ' + p.name" syTooltip="Delete the project and its repo registry" (click)="deleteProject(p)"><app-icon name="trash" [size]="13" /></button>
+                <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Delete project ' + p.name" syTooltip="Delete the project (shared repos stay in other projects)" (click)="deleteProject(p)"><app-icon name="trash" [size]="13" /></button>
               }
             </div>
             @if (p.headline) {
@@ -125,18 +125,30 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
             </div>
             @if (form() === 'repo' && parentId() === p.id) {
               <form class="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] p-3" (ngSubmit)="submit()">
-                <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">Remote URL
-                  <input name="remote_url" class="sy-field sy-field-sm font-mono-ide" autofocus placeholder="https://github.com/org/repo.git" [ngModel]="remoteUrl()" (ngModelChange)="remoteUrl.set($event)" />
-                </label>
-                <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">Name (optional)
-                  <input name="name" class="sy-field sy-field-sm" placeholder="Defaults to repo name" [ngModel]="name()" (ngModelChange)="name.set($event)" />
-                </label>
-                <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">Default branch (optional)
-                  <input name="default_branch" class="sy-field sy-field-sm font-mono-ide" placeholder="main" [ngModel]="defaultBranch()" (ngModelChange)="defaultBranch.set($event)" />
-                </label>
+                @if (attachableRepos(p.id).length > 0) {
+                  <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">Attach existing repo
+                    <select name="attach_repo_id" class="sy-field sy-field-sm" [attr.data-testid]="'attach-repo-select-' + p.sid" [ngModel]="attachRepoId()" (ngModelChange)="attachRepoId.set($event)">
+                      <option value="">Register a new repository URL…</option>
+                      @for (existing of attachableRepos(p.id); track existing.id) {
+                        <option [value]="existing.id">{{ existing.name }} ({{ existing.remote_url }})</option>
+                      }
+                    </select>
+                  </label>
+                }
+                @if (!attachRepoId()) {
+                  <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">Remote URL
+                    <input name="remote_url" class="sy-field sy-field-sm font-mono-ide" autofocus placeholder="https://github.com/org/repo.git" [ngModel]="remoteUrl()" (ngModelChange)="remoteUrl.set($event)" />
+                  </label>
+                  <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">Name (optional)
+                    <input name="name" class="sy-field sy-field-sm" placeholder="Defaults to repo name" [ngModel]="name()" (ngModelChange)="name.set($event)" />
+                  </label>
+                  <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">Default branch (optional)
+                    <input name="default_branch" class="sy-field sy-field-sm font-mono-ide" placeholder="main" [ngModel]="defaultBranch()" (ngModelChange)="defaultBranch.set($event)" />
+                  </label>
+                }
                 <div class="col-span-2 flex justify-end gap-2">
                   <button type="button" class="sy-btn sy-btn-sm" (click)="form.set(null)">Cancel</button>
-                  <button type="submit" class="sy-btn sy-btn-sm sy-btn-primary" [disabled]="!remoteUrl().trim() || busy()">Add repo</button>
+                  <button type="submit" class="sy-btn sy-btn-sm sy-btn-primary" [disabled]="(!attachRepoId() && !remoteUrl().trim()) || busy()">{{ attachRepoId() ? 'Attach repo' : 'Add repo' }}</button>
                 </div>
               </form>
             }
@@ -146,22 +158,25 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                   <div class="group flex items-center gap-2 rounded-[var(--sy-radius-md)] px-2 py-1 hover:bg-[var(--sy-raised)]">
                     <app-icon name="repo" [size]="12" />
                     <span class="fs-12.5 truncate">{{ r.name }}</span>
+                    @if (isShared(r)) {
+                      <span class="rounded px-1.5 py-0.5 fs-10 bg-[var(--sy-raised)] text-[var(--sy-text-muted)]" data-testid="repo-shared-badge" [syTooltip]="'Shared across ' + sharedCount(r) + ' projects'">shared</span>
+                    }
                     <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)] truncate">{{ r.remote_url }}</span>
                     @if (r.default_branch) {
                       <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]">({{ r.default_branch }})</span>
                     }
                     <span class="flex-1"></span>
-                    <button type="button" class="sy-btn sy-btn-sm" (click)="startChat(r)" [attr.aria-label]="'Start a chat in ' + r.name">Chat here</button>
-                    <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Remove repo ' + r.name" syTooltip="Remove the repo from the project" (click)="deleteRepo(r)"><app-icon name="close" [size]="12" /></button>
+                    <button type="button" class="sy-btn sy-btn-sm" (click)="startChat(p, r)" [attr.aria-label]="'Start a chat in ' + r.name">Chat here</button>
+                    <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Remove repo ' + r.name" [syTooltip]="isShared(r) ? 'Detach from this project (kept in other projects)' : 'Remove the repo from the project'" (click)="deleteRepo(p, r)"><app-icon name="close" [size]="12" /></button>
                   </div>
                   <div class="ml-5 mb-1 flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]">
-                    <select class="sy-field sy-field-sm fs-11 py-0.5" [attr.aria-label]="'Delivery mode for repo ' + r.name" [ngModel]="r.delivery_mode || ''" (ngModelChange)="updateRepoDelivery(r, $event, r.merge_style || '')">
+                    <select class="sy-field sy-field-sm fs-11 py-0.5" [attr.aria-label]="'Delivery mode for repo ' + r.name" [ngModel]="r.delivery_mode || ''" (ngModelChange)="updateRepoDelivery(p, r, $event, r.merge_style || '')">
                       <option value="">Inherit project</option>
                       @for (opt of deliveryModeChoices; track opt.value) {
                         <option [value]="opt.value">{{ opt.label }}</option>
                       }
                     </select>
-                    <select class="sy-field sy-field-sm fs-11 py-0.5" [attr.aria-label]="'Merge style for repo ' + r.name" [ngModel]="r.merge_style || ''" (ngModelChange)="updateRepoDelivery(r, r.delivery_mode || '', $event)">
+                    <select class="sy-field sy-field-sm fs-11 py-0.5" [attr.aria-label]="'Merge style for repo ' + r.name" [ngModel]="r.merge_style || ''" (ngModelChange)="updateRepoDelivery(p, r, r.delivery_mode || '', $event)">
                       <option value="">Inherit style</option>
                       @for (opt of mergeStyleChoices; track opt.value) {
                         <option [value]="opt.value">{{ opt.label }}</option>
@@ -184,7 +199,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
 export class ProjectsDialogComponent {
   readonly close = output<void>();
   /** Start a chat for a registered repo (the caller opens the session dialog). */
-  readonly chat = output<{ repo: Repo }>();
+  readonly chat = output<{ repo: Repo; projectId?: string }>();
   readonly fleet = inject(FleetStore);
   private readonly api = inject(ApiClientService);
 
@@ -193,6 +208,7 @@ export class ProjectsDialogComponent {
   readonly name = signal('');
   readonly remoteUrl = signal('');
   readonly defaultBranch = signal('');
+  readonly attachRepoId = signal('');
   readonly busy = signal(false);
   readonly error = signal('');
   readonly deliveryModeChoices = DELIVERY_MODE_OPTIONS.filter((o) => o.value !== '');
@@ -200,7 +216,19 @@ export class ProjectsDialogComponent {
   readonly questionAutonomyChoices = QUESTION_AUTONOMY_OPTIONS;
 
   reposOf(projectId: string): Repo[] {
-    return this.fleet.repos().filter((r) => r.project_id === projectId);
+    return this.fleet.repos().filter((r) => repoBelongsToProject(r, projectId));
+  }
+
+  attachableRepos(projectId: string): Repo[] {
+    return this.fleet.repos().filter((r) => !repoBelongsToProject(r, projectId));
+  }
+
+  isShared(r: Repo): boolean {
+    return isSharedRepo(r);
+  }
+
+  sharedCount(r: Repo): number {
+    return repoProjectIds(r).length;
   }
 
   startForm(kind: 'project' | 'repo', parent: string): void {
@@ -214,6 +242,7 @@ export class ProjectsDialogComponent {
     this.name.set('');
     this.remoteUrl.set('');
     this.defaultBranch.set('');
+    this.attachRepoId.set('');
   }
 
   async submit(): Promise<void> {
@@ -225,6 +254,8 @@ export class ProjectsDialogComponent {
       const name = this.name().trim();
       if (kind === 'project') {
         this.fleet.upsertProject(await this.api.createProject({ name }));
+      } else if (this.attachRepoId()) {
+        this.fleet.upsertRepo(await this.api.createRepo(this.parentId(), { repo_id: this.attachRepoId() }));
       } else {
         this.fleet.upsertRepo(
           await this.api.createRepo(this.parentId(), {
@@ -243,7 +274,7 @@ export class ProjectsDialogComponent {
   }
 
   async deleteProject(p: Project): Promise<void> {
-    if (p.is_default || !window.confirm(`Delete project "${p.name}" and its repo registry?`)) return;
+    if (p.is_default || !window.confirm(`Delete project "${p.name}"? Shared repos remain in their other projects.`)) return;
     await this.run(async () => {
       await this.api.deleteProject(p.id);
       this.fleet.removeProject(p.id);
@@ -299,21 +330,25 @@ export class ProjectsDialogComponent {
     });
   }
 
-  async updateRepoDelivery(r: Repo, delivery_mode: string, merge_style: string): Promise<void> {
+  async updateRepoDelivery(p: Project, r: Repo, delivery_mode: string, merge_style: string): Promise<void> {
     await this.run(async () => {
-      this.fleet.upsertRepo(await this.api.updateRepo(r.project_id, r.id, { delivery_mode, merge_style }));
+      this.fleet.upsertRepo(await this.api.updateRepo(p.id, r.id, { delivery_mode, merge_style }));
     });
   }
 
-  async deleteRepo(r: Repo): Promise<void> {
+  async deleteRepo(p: Project, r: Repo): Promise<void> {
     await this.run(async () => {
-      await this.api.deleteRepo(r.project_id, r.id);
-      this.fleet.removeRepo(r.id);
+      const res = await this.api.deleteRepo(p.id, r.id);
+      if (res.deleted === false && res.repo) {
+        this.fleet.upsertRepo(res.repo);
+      } else {
+        this.fleet.removeRepo(r.id);
+      }
     });
   }
 
-  startChat(repo: Repo): void {
-    this.chat.emit({ repo });
+  startChat(p: Project, repo: Repo): void {
+    this.chat.emit({ repo, projectId: p.id });
   }
 
   private async run(fn: () => Promise<void>, conflictName?: string): Promise<void> {

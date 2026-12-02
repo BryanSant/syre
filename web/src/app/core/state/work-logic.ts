@@ -1,6 +1,6 @@
 import { DEFAULT_WORK_NAME } from '../models/activity.models';
 import { Hold } from '../models/control.models';
-import { ChatSession, DEFAULT_PROJECT_ID, GitSummary, Project, Repo, Task, Worker } from '../models/syre.models';
+import { ChatSession, DEFAULT_PROJECT_ID, GitSummary, Project, Repo, Task, Worker, unambiguousRepoProjectId } from '../models/syre.models';
 import { QuestionView, isPending } from '../models/question.models';
 import { projectForPath } from './activity-logic';
 
@@ -195,7 +195,7 @@ function resolveWorkProject(
   if (explicit) return explicit;
   if (repoId) {
     const r = repos.find((x) => x.id === repoId);
-    const fromRepo = realProjectRef(r?.project_id, projects);
+    const fromRepo = realProjectRef(r ? unambiguousRepoProjectId(r) : null, projects);
     if (fromRepo) return fromRepo;
   }
   const matched = realProjectRef(projectForPath(repos, workerId, dir, workers), projects);

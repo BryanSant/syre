@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { Attempt, ExternalRef, RunDigest, Ticket, TicketComment, TicketRepoBinding, TicketStatus } from '../../core/models/syre.models';
+import { Attempt, ExternalRef, RunDigest, Ticket, TicketComment, TicketRepoBinding, TicketStatus, repoBelongsToProject } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
@@ -319,7 +319,7 @@ export class TicketPanelComponent {
   });
   readonly unboundRepos = computed(() => {
     const bound = new Set(this.repos().map((b) => b.repo_id));
-    return this.fleet.repos().filter((r) => r.project_id === this.ticket().project_id && !bound.has(r.id));
+    return this.fleet.repos().filter((r) => repoBelongsToProject(r, this.ticket().project_id) && !bound.has(r.id));
   });
 
   /** Where this ticket's work may run (SYR-0M4QQ). */

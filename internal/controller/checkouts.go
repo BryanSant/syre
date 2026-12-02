@@ -136,14 +136,14 @@ func (h *Hub) repoForPath(ctx context.Context, workerID, cwd string) (store.Repo
 	if err != nil || len(repos) == 0 {
 		return store.Repo{}, false
 	}
-	// Index registered repos by normalized remote URL. Prefer non-default projects on collision.
+	// Index registered repos by normalized remote URL. Prefer repos linked to non-default projects on collision.
 	byRemote := make(map[string]store.Repo, len(repos))
 	for _, r := range repos {
 		norm := gitutil.NormalizeRemoteURL(r.RemoteURL)
 		if norm == "" {
 			continue
 		}
-		if existing, ok := byRemote[norm]; !ok || (existing.ProjectID == store.DefaultProjectID && r.ProjectID != store.DefaultProjectID) {
+		if existing, ok := byRemote[norm]; !ok || (len(existing.NonDefaultProjectIDs()) == 0 && len(r.NonDefaultProjectIDs()) > 0) {
 			byRemote[norm] = r
 		}
 	}
@@ -170,9 +170,9 @@ func (h *Hub) repoForPath(ctx context.Context, workerID, cwd string) (store.Repo
 	return bestRepo, matched
 }
 
-// unambiguousProjectForPath maps a working directory on workerID to a project_id when
-// the longest matching reported checkout's remote URL is registered unambiguously to a
-// single project.
+// unambiguousProjectForPath maps a working directory on workerID to a non-default project_id
+// when the longest matching reported checkout's remote URL is linked to exactly one
+// non-default project. Shared repos (linked to >1 non-default projects) return ("", false).
 func (h *Hub) unambiguousProjectForPath(ctx context.Context, workerID, cwd string) (string, bool) {
 	if workerID == "" || strings.TrimSpace(cwd) == "" || h.store == nil {
 		return "", false
@@ -186,15 +186,19 @@ func (h *Hub) unambiguousProjectForPath(ctx context.Context, workerID, cwd strin
 		return "", false
 	}
 	projectsByRemote := make(map[string]map[string]struct{}, len(repos))
+	knownRemote := make(map[string]struct{}, len(repos))
 	for _, r := range repos {
 		norm := gitutil.NormalizeRemoteURL(r.RemoteURL)
-		if norm == "" || r.ProjectID == "" {
+		if norm == "" {
 			continue
 		}
-		if projectsByRemote[norm] == nil {
-			projectsByRemote[norm] = map[string]struct{}{}
+		knownRemote[norm] = struct{}{}
+		for _, pid := range r.NonDefaultProjectIDs() {
+			if projectsByRemote[norm] == nil {
+				projectsByRemote[norm] = map[string]struct{}{}
+			}
+			projectsByRemote[norm][pid] = struct{}{}
 		}
-		projectsByRemote[norm][r.ProjectID] = struct{}{}
 	}
 	var (
 		bestRemote string
@@ -205,7 +209,7 @@ func (h *Hub) unambiguousProjectForPath(ctx context.Context, workerID, cwd strin
 		if !gitutil.PathContains(co.Path, cwd) {
 			continue
 		}
-		if len(projectsByRemote[co.RemoteURL]) == 0 {
+		if _, ok := knownRemote[co.RemoteURL]; !ok {
 			continue
 		}
 		if !matched || len(co.Path) > bestLen {

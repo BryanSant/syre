@@ -452,6 +452,8 @@ export interface Repo {
   /** Short user-facing ID (shown in the UI); `id` (UUIDv7) keys all state. */
   sid: string;
   project_id: string;
+  /** All project IDs linked to this repo (many-to-many). */
+  project_ids?: string[];
   name: string;
   remote_url: string;
   default_branch?: string;
@@ -459,6 +461,38 @@ export interface Repo {
   delivery_mode?: DeliveryMode;
   merge_style?: MergeStyle;
   created_at: string;
+}
+
+/** All project IDs linked to a repo (falling back to single project_id when project_ids is absent). */
+export function repoProjectIds(repo: Pick<Repo, 'project_id' | 'project_ids'>): string[] {
+  if (repo.project_ids && repo.project_ids.length > 0) return repo.project_ids;
+  return repo.project_id ? [repo.project_id] : [];
+}
+
+/** Whether a repo is linked to projectId. */
+export function repoBelongsToProject(repo: Pick<Repo, 'project_id' | 'project_ids'>, projectId: string): boolean {
+  if (!projectId) return false;
+  return repoProjectIds(repo).includes(projectId);
+}
+
+/** Unique non-default project IDs linked to a repo. */
+export function repoNonDefaultProjectIds(repo: Pick<Repo, 'project_id' | 'project_ids'>): string[] {
+  const seen = new Set<string>();
+  for (const pid of repoProjectIds(repo)) {
+    if (pid && pid !== DEFAULT_PROJECT_ID) seen.add(pid);
+  }
+  return Array.from(seen);
+}
+
+/** Sole non-default project ID for a repo, or null if it belongs only to Ad-hoc or is shared across >1 non-default projects. */
+export function unambiguousRepoProjectId(repo: Pick<Repo, 'project_id' | 'project_ids'>): string | null {
+  const nonDef = repoNonDefaultProjectIds(repo);
+  return nonDef.length === 1 ? nonDef[0] : null;
+}
+
+/** Whether a repo is linked to more than one project. */
+export function isSharedRepo(repo: Pick<Repo, 'project_id' | 'project_ids'>): boolean {
+  return repoProjectIds(repo).length > 1;
 }
 
 export type TicketKind = 'initiative' | 'epic' | 'feature' | 'bug' | 'chore' | 'spike';

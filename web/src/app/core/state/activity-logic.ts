@@ -15,7 +15,7 @@ import {
   WorkCounts,
   WorkItem,
 } from '../models/activity.models';
-import { ChatSession, Project, Repo, Task, Worker } from '../models/syre.models';
+import { ChatSession, Project, Repo, Task, Worker, repoNonDefaultProjectIds, unambiguousRepoProjectId } from '../models/syre.models';
 
 /** Pure live-work logic (activity fallbacks, buckets, narration, grouping); see work.store.ts. */
 
@@ -287,8 +287,10 @@ function pathContains(root: string, target: string): boolean {
 }
 
 /**
- * Resolves a working directory on workerId to the project owning the registered repo
- * whose reported checkout on that machine contains path (longest path prefix match).
+ * Resolves a working directory on workerId to the sole non-default project owning the
+ * registered repo whose reported checkout on that machine contains path (longest path
+ * prefix match). Shared repos linked to >1 non-default project return null so callers
+ * do not guess arbitrarily.
  */
 export function projectForPath(
   repos: readonly Repo[],
@@ -301,24 +303,37 @@ export function projectForPath(
   const checkouts = worker?.facts?.checkouts;
   if (!checkouts || checkouts.length === 0) return null;
 
-  const byRemote = new Map<string, Repo>();
+  const knownRemotes = new Set<string>();
+  const projectsByRemote = new Map<string, Set<string>>();
   for (const r of repos) {
     const norm = normalizeRemoteUrl(r.remote_url);
-    if (norm && !byRemote.has(norm)) byRemote.set(norm, r);
+    if (!norm) continue;
+    knownRemotes.add(norm);
+    let set = projectsByRemote.get(norm);
+    if (!set) {
+      set = new Set<string>();
+      projectsByRemote.set(norm, set);
+    }
+    for (const pid of repoNonDefaultProjectIds(r)) {
+      set.add(pid);
+    }
   }
 
-  let bestProject: string | null = null;
+  let bestRemote: string | null = null;
   let bestLen = -1;
   for (const co of checkouts) {
     if (!pathContains(co.path, path)) continue;
-    const r = byRemote.get(normalizeRemoteUrl(co.remote_url));
-    if (!r) continue;
+    const norm = normalizeRemoteUrl(co.remote_url);
+    if (!norm || !knownRemotes.has(norm)) continue;
     if (co.path.length > bestLen) {
       bestLen = co.path.length;
-      bestProject = r.project_id;
+      bestRemote = norm;
     }
   }
-  return bestProject;
+  if (!bestRemote) return null;
+  const matched = projectsByRemote.get(bestRemote);
+  if (!matched || matched.size !== 1) return null;
+  return matched.values().next().value ?? null;
 }
 
 export interface GroupInputs {
@@ -368,7 +383,8 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
     let pid: string | null | undefined = t.project_id;
     if ((!pid || !real.has(pid)) && t.repo_id) {
       const repo = inp.repos.find((r) => r.id === t.repo_id);
-      if (repo?.project_id && real.has(repo.project_id)) pid = repo.project_id;
+      const unambiguous = repo ? unambiguousRepoProjectId(repo) : null;
+      if (unambiguous && real.has(unambiguous)) pid = unambiguous;
     }
     if (!pid || !real.has(pid)) {
       // Observed sessions (and tasks dispatched to a path) map by their directory.

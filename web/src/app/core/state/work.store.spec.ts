@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionActivity } from '../models/activity.models';
-import { ChatSession, Project, Repo, Task, Worker } from '../models/syre.models';
+import { ChatSession, DEFAULT_PROJECT_ID, Project, Repo, Task, Worker } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
 import { activityFromTaskStatus, bucketOf, groupWork, heatLevelOf, normalizeRemoteUrl, nowTitle, projectForPath, taskNow, taskTitle } from './activity-logic';
 import { ActivityStore } from './activity.store';
@@ -292,5 +292,95 @@ describe('WorkStore + ActivityStore', () => {
     expect(fleet.heatByWorker()['w1']?.level).toBe('heavy');
     fleet.upsertWorker({ id: 'w1', name: 'w1', host_group: 'w1', status: 'offline' } as Worker);
     expect(fleet.heatByWorker()['w1']).toBeUndefined();
+  });
+
+  it('disambiguates shared repos: 1 non-default project matches, >1 non-default defaults to Ad-hoc unless explicit', () => {
+    const p1 = proj('p1', 'Alpha');
+    const p2 = proj('p2', 'Beta');
+    const def = proj(DEFAULT_PROJECT_ID, 'Ad-hoc', { is_default: true });
+    const projects = [def, p1, p2];
+    const repos: Repo[] = [
+      {
+        id: 'r-solo',
+        sid: 'r-solo',
+        project_id: 'p1',
+        project_ids: ['p1', DEFAULT_PROJECT_ID],
+        name: 'solo',
+        remote_url: 'https://github.com/acme/solo.git',
+        created_at: '',
+      },
+      {
+        id: 'r-shared',
+        sid: 'r-shared',
+        project_id: 'p1',
+        project_ids: ['p1', 'p2'],
+        name: 'shared',
+        remote_url: 'https://github.com/acme/shared.git',
+        created_at: '',
+      },
+    ];
+    const workers: Worker[] = [
+      {
+        id: 'w1',
+        name: 'box1',
+        host_group: 'box1',
+        status: 'online',
+        facts: {
+          cpu_cores: 4,
+          ram_total_mb: 8192,
+          swap_total_mb: 0,
+          swap_used_mb: 0,
+          disk_total_gb: 100,
+          disk_free_gb: 50,
+          tmp_is_tmpfs: false,
+          is_wsl: false,
+          is_container: false,
+          is_mac_container: false,
+          is_vm: false,
+          checkouts: [
+            { path: '/work/solo', remote_url: 'https://github.com/acme/solo.git' },
+            { path: '/work/shared', remote_url: 'https://github.com/acme/shared.git' },
+          ],
+        },
+      } as Worker,
+    ];
+
+    // Solo repo (1 non-default + Ad-hoc) -> deterministic match to p1.
+    expect(projectForPath(repos, 'w1', '/work/solo/pkg', workers)).toBe('p1');
+    // Shared repo (>1 non-default) -> null (does not guess).
+    expect(projectForPath(repos, 'w1', '/work/shared/pkg', workers)).toBeNull();
+
+    // groupWork: cold chat in shared repo lands in Ad-hoc; explicit project_id stays in Beta.
+    const groups = groupWork({
+      projects,
+      repos,
+      workers,
+      tasks: [
+        task('t-shared-cold', 'running', { project_id: '', repo_id: 'r-shared', worker_id: 'w1', workdir: '/work/shared' }),
+        task('t-solo', 'running', { project_id: '', repo_id: 'r-solo', worker_id: 'w1', workdir: '/work/solo' }),
+      ],
+      chats: [
+        chat('c-shared-cold', 'working', { worker_id: 'w1', cwd: '/work/shared' }),
+        chat('c-shared-beta', 'working', { project_id: 'p2', worker_id: 'w1', cwd: '/work/shared' }),
+      ],
+      activityOf: () => undefined,
+    });
+    const byKey = new Map(groups.map((g) => [g.key, g.items.map((i) => i.id)]));
+    expect(byKey.get(DEFAULT_PROJECT_ID)).toContain('t-shared-cold');
+    expect(byKey.get(DEFAULT_PROJECT_ID)).toContain('c-shared-cold');
+    expect(byKey.get('p1')).toContain('t-solo');
+    expect(byKey.get('p2')).toContain('c-shared-beta');
+  });
+
+  it('FleetStore.removeProject keeps shared repos linked to remaining projects', () => {
+    fleet.projects.set([proj(DEFAULT_PROJECT_ID, 'Ad-hoc', { is_default: true }), proj('p1', 'Alpha'), proj('p2', 'Beta')]);
+    fleet.repos.set([
+      { id: 'r-shared', sid: 'r-s', project_id: 'p1', project_ids: ['p1', 'p2'], name: 'shared', remote_url: 'https://github.com/acme/shared.git', created_at: '' },
+      { id: 'r-only', sid: 'r-o', project_id: 'p1', project_ids: ['p1'], name: 'only', remote_url: 'https://github.com/acme/only.git', created_at: '' },
+    ]);
+    fleet.removeProject('p1');
+    expect(fleet.repos().map((r) => ({ id: r.id, project_id: r.project_id, project_ids: r.project_ids }))).toEqual([
+      { id: 'r-shared', project_id: 'p2', project_ids: ['p2'] },
+    ]);
   });
 });

@@ -259,6 +259,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/projects/{id}/autopilot", s.requireBrowserAuth(s.byRef(ids.Project, s.handleGetProjectAutopilot)))
 	s.mux.Handle("POST /api/projects/{id}/autopilot", s.requireBrowserAuth(s.byRef(ids.Project, s.handleSetProjectAutopilot)))
 	s.mux.Handle("GET /api/projects/{id}/repos", s.requireBrowserAuth(s.byRef(ids.Project, s.handleListProjectRepos)))
+	s.mux.Handle("GET /api/repos", s.requireBrowserAuth(s.handleListRepos))
 	s.mux.Handle("GET /api/checkouts", s.requireBrowserAuth(http.HandlerFunc(s.handleListCheckouts)))
 	s.mux.Handle("GET /api/push", s.requireBrowserAuth(http.HandlerFunc(s.handlePushConfig)))
 	s.mux.Handle("POST /api/push/subscriptions", s.requireBrowserAuth(http.HandlerFunc(s.handlePushSubscribe)))

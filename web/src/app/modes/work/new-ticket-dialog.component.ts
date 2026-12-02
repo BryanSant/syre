@@ -1,7 +1,7 @@
 import { ALL_MACHINES, MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
 import { MachineTargetPickerComponent } from '../../shared/machines/machine-target-picker.component';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, output, signal, untracked } from '@angular/core';
-import { Ticket, TicketKind, TicketPriority } from '../../core/models/syre.models';
+import { Ticket, TicketKind, TicketPriority, repoBelongsToProject } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
@@ -167,7 +167,7 @@ export class NewTicketDialogComponent {
       return t.kind === 'initiative' || t.kind === 'epic';
     });
   });
-  readonly repos = computed(() => this.fleet.repos().filter((r) => r.project_id === this.projectId()));
+  readonly repos = computed(() => this.fleet.repos().filter((r) => repoBelongsToProject(r, this.projectId())));
   readonly blockerChoices = computed(() => this.tickets.tickets().filter((t) => t.project_id === this.projectId() && !isContainerKind(t.kind)));
 
   constructor() {

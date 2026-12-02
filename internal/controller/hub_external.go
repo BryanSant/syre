@@ -47,8 +47,10 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 	projectID := store.DefaultProjectID
 	repoID := ""
 	if repo, ok := h.repoForPath(ctx, workerID, p.Cwd); ok {
-		projectID = repo.ProjectID
 		repoID = repo.ID
+		if pid, ok := repo.UnambiguousProjectID(); ok {
+			projectID = pid
+		}
 	}
 	t := store.Task{
 		ExternalID:     p.ExternalID,

@@ -154,12 +154,15 @@ type Project struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-// Repo is a per-project repository registry entry keyed by RemoteURL (docs/design/work.md).
+// Repo is a fleet-wide repository registry entry keyed by RemoteURL (docs/design/work.md),
+// linked many-to-many to Projects via project_repos. ProjectID is populated as the first
+// linked project for backwards compatibility; ProjectIDs holds all linked project IDs.
 // Per-machine checkouts and worktrees are reported as daemon facts, not stored here.
 type Repo struct {
 	ID            string    `json:"id"`
 	SID           string    `json:"sid"`
 	ProjectID     string    `json:"project_id"`
+	ProjectIDs    []string  `json:"project_ids,omitempty"`
 	Name          string    `json:"name"`
 	RemoteURL     string    `json:"remote_url"`
 	DefaultBranch string    `json:"default_branch,omitempty"`
@@ -167,6 +170,50 @@ type Repo struct {
 	DeliveryMode  string    `json:"delivery_mode,omitempty"`
 	MergeStyle    string    `json:"merge_style,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
+}
+
+// HasProject reports whether the repo is linked to projectID.
+func (r Repo) HasProject(projectID string) bool {
+	if projectID == "" {
+		return false
+	}
+	for _, pid := range r.ProjectIDs {
+		if pid == projectID {
+			return true
+		}
+	}
+	return len(r.ProjectIDs) == 0 && r.ProjectID == projectID
+}
+
+// NonDefaultProjectIDs returns the unique non-default project IDs linked to this repo.
+func (r Repo) NonDefaultProjectIDs() []string {
+	ids := r.ProjectIDs
+	if len(ids) == 0 && r.ProjectID != "" {
+		ids = []string{r.ProjectID}
+	}
+	var out []string
+	seen := make(map[string]struct{}, len(ids))
+	for _, pid := range ids {
+		if pid == "" || pid == DefaultProjectID {
+			continue
+		}
+		if _, ok := seen[pid]; ok {
+			continue
+		}
+		seen[pid] = struct{}{}
+		out = append(out, pid)
+	}
+	return out
+}
+
+// UnambiguousProjectID returns the repo's sole non-default project ID, or ("", false)
+// when the repo belongs only to Ad-hoc or is shared across multiple non-default projects.
+func (r Repo) UnambiguousProjectID() (string, bool) {
+	nonDef := r.NonDefaultProjectIDs()
+	if len(nonDef) == 1 {
+		return nonDef[0], true
+	}
+	return "", false
 }
 
 type Task struct {
@@ -598,9 +645,15 @@ type Store interface {
 
 	CreateRepo(ctx context.Context, r Repo) error
 	GetRepo(ctx context.Context, id string) (Repo, error)
+	GetRepoByRemoteURL(ctx context.Context, remoteURL string) (Repo, error)
 	UpdateRepo(ctx context.Context, r Repo) error
 	UpdateRepoDelivery(ctx context.Context, id, deliveryMode, mergeStyle, remoteURL string) error
 	ListRepos(ctx context.Context, projectID string) ([]Repo, error)
+	ListProjectRepos(ctx context.Context, projectID string) ([]Repo, error)
+	LinkRepoToProject(ctx context.Context, projectID, repoID string) error
+	// UnlinkRepoFromProject detaches repoID from projectID and deletes the repo row
+	// if no linked projects remain; it reports whether the repo row was deleted.
+	UnlinkRepoFromProject(ctx context.Context, projectID, repoID string) (bool, error)
 	DeleteRepo(ctx context.Context, id string) error
 
 	// Work model: tickets, DAG edges, repo bindings, external refs, and computed rollups.

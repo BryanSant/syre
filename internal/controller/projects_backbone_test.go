@@ -244,3 +244,193 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 		t.Fatalf("MCP move failed: epic=%s child=%s want=%s", gotEpicAfterMCP.ProjectID, gotChildAfterMCP.ProjectID, projBilling.ID)
 	}
 }
+
+func TestProjectReposM2MRESTMCPAndDisambiguation(t *testing.T) {
+	ctx := context.Background()
+	cs := newChatServer(t)
+
+	doJSON := func(method, path, body string) (int, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(method, cs.ts.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var raw jsontext.Value
+		_ = json.UnmarshalRead(resp.Body, &raw)
+		return resp.StatusCode, raw
+	}
+
+	mkProj := func(name string) store.Project {
+		code, raw := doJSON(http.MethodPost, "/api/projects", `{"name":"`+name+`"}`)
+		if code != http.StatusCreated {
+			t.Fatalf("create %s = %d: %s", name, code, raw)
+		}
+		var p store.Project
+		_ = json.Unmarshal(raw, &p)
+		return p
+	}
+	pA := mkProj("Alpha")
+	pB := mkProj("Beta")
+	pC := mkProj("Gamma")
+
+	// Register a repo in Alpha.
+	code, raw := doJSON(http.MethodPost, "/api/projects/"+pA.ID+"/repos", `{"name":"shared","remote_url":"https://github.com/acme/shared.git","default_branch":"main"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create repo = %d: %s", code, raw)
+	}
+	var repo store.Repo
+	_ = json.Unmarshal(raw, &repo)
+	if len(repo.ProjectIDs) != 1 || repo.ProjectIDs[0] != pA.ID {
+		t.Fatalf("created repo ProjectIDs = %v, want [%s]", repo.ProjectIDs, pA.ID)
+	}
+
+	// Attach existing repo to Beta via repo_id (using SID).
+	code, raw = doJSON(http.MethodPost, "/api/projects/"+pB.ID+"/repos", `{"repo_id":"`+repo.SID+`"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("attach repo via repo_id = %d: %s", code, raw)
+	}
+	var attached store.Repo
+	_ = json.Unmarshal(raw, &attached)
+	if attached.ID != repo.ID || len(attached.ProjectIDs) != 2 || !attached.HasProject(pA.ID) || !attached.HasProject(pB.ID) {
+		t.Fatalf("attached repo = %+v, want id=%s with [pA pB]", attached, repo.ID)
+	}
+
+	// Attach same repo to Gamma via normalized remote_url (SSH variant) -> links instead of duplicating.
+	code, raw = doJSON(http.MethodPost, "/api/projects/"+pC.ID+"/repos", `{"remote_url":"git@github.com:acme/shared.git"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("link repo via remote_url = %d: %s", code, raw)
+	}
+	var linked store.Repo
+	_ = json.Unmarshal(raw, &linked)
+	if linked.ID != repo.ID || len(linked.ProjectIDs) != 3 {
+		t.Fatalf("linked repo = %+v, want id=%s with 3 projects", linked, repo.ID)
+	}
+
+	// GET /api/repos lists fleet-wide repos with project_ids.
+	code, raw = doJSON(http.MethodGet, "/api/repos", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/repos = %d: %s", code, raw)
+	}
+	var reposResp struct {
+		Repos []store.Repo `json:"repos"`
+	}
+	_ = json.Unmarshal(raw, &reposResp)
+	if len(reposResp.Repos) != 1 || len(reposResp.Repos[0].ProjectIDs) != 3 {
+		t.Fatalf("GET /api/repos = %+v, want 1 repo with 3 project_ids", reposResp.Repos)
+	}
+
+	// GET /api/fleet includes project_ids on repos.
+	code, raw = doJSON(http.MethodGet, "/api/fleet", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/fleet = %d: %s", code, raw)
+	}
+	var fleetResp struct {
+		Repos []store.Repo `json:"repos"`
+	}
+	_ = json.Unmarshal(raw, &fleetResp)
+	if len(fleetResp.Repos) != 1 || len(fleetResp.Repos[0].ProjectIDs) != 3 {
+		t.Fatalf("GET /api/fleet repos = %+v, want 1 repo with 3 project_ids", fleetResp.Repos)
+	}
+
+	// Detach from Gamma -> repo survives with Alpha and Beta.
+	code, raw = doJSON(http.MethodDelete, "/api/projects/"+pC.ID+"/repos/"+repo.ID, "")
+	if code != http.StatusOK {
+		t.Fatalf("detach from Gamma = %d: %s", code, raw)
+	}
+	var detachResp struct {
+		OK      bool       `json:"ok"`
+		Deleted bool       `json:"deleted"`
+		Repo    store.Repo `json:"repo"`
+	}
+	_ = json.Unmarshal(raw, &detachResp)
+	if detachResp.Deleted || len(detachResp.Repo.ProjectIDs) != 2 {
+		t.Fatalf("detach response = %+v, want deleted=false and 2 project_ids", detachResp)
+	}
+
+	// MCP manage_work(action=add_repo) with existing remote_url links instead of failing or duplicating.
+	svc := NewFleetService(cs.st, cs.h)
+	mcpRes, err := svc.ManageWork(ctx, ManageWorkInput{
+		Action: "add_repo",
+		Items: []WorkItemInput{
+			{Project: pC.Name, RemoteURL: "https://github.com/acme/shared.git"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("mcp add_repo existing remote: %v", err)
+	}
+	if len(mcpRes.Results) != 1 {
+		t.Fatalf("mcp add_repo results = %+v, want 1", mcpRes.Results)
+	}
+	allAfterMCP, _ := cs.st.ListRepos(ctx, "")
+	if len(allAfterMCP) != 1 || len(allAfterMCP[0].ProjectIDs) != 3 {
+		t.Fatalf("repos after mcp add_repo = %+v, want 1 repo linked to 3 projects", allAfterMCP)
+	}
+
+	// Shared-repo disambiguation:
+	// Worker has checkouts for shared (3 non-default projects) and solo (1 non-default + Ad-hoc).
+	soloRepo := store.Repo{ID: ids.UUID(), ProjectID: pA.ID, Name: "solo", RemoteURL: "https://github.com/acme/solo.git"}
+	if err := cs.st.CreateRepo(ctx, soloRepo); err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.st.LinkRepoToProject(ctx, store.DefaultProjectID, soloRepo.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	factsJSON, _ := json.Marshal(protocol.MachineFacts{
+		Checkouts: []protocol.ReportedCheckout{
+			{Path: "/work/shared", RemoteURL: "https://github.com/acme/shared.git"},
+			{Path: "/work/solo", RemoteURL: "https://github.com/acme/solo.git"},
+		},
+	})
+	if err := cs.st.UpsertWorker(ctx, store.Worker{
+		ID: "w-m2m", Name: "box-m2m", HostGroup: "box-m2m", OS: "linux", Arch: "amd64",
+		Status: "online", FactsJSON: string(factsJSON), LastSeenAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Solo repo (1 non-default + Ad-hoc) -> deterministic match to Alpha.
+	pid, err := cs.h.resolveChatProjectID(ctx, "", "", "", "", "", "w-m2m", "/work/solo/sub")
+	if err != nil || pid != pA.ID {
+		t.Fatalf("solo path project = (%q, %v), want %q", pid, err, pA.ID)
+	}
+
+	// Shared repo (>1 non-default) started cold -> defaults to Ad-hoc, never guesses.
+	pid, err = cs.h.resolveChatProjectID(ctx, "", "", "", "", "", "w-m2m", "/work/shared/pkg")
+	if err != nil || pid != store.DefaultProjectID {
+		t.Fatalf("shared path cold project = (%q, %v), want Ad-hoc (%q)", pid, err, store.DefaultProjectID)
+	}
+	pid, err = cs.h.resolveChatProjectID(ctx, "", "", "", "", repo.ID, "", "")
+	if err != nil || pid != store.DefaultProjectID {
+		t.Fatalf("shared repo_id cold project = (%q, %v), want Ad-hoc (%q)", pid, err, store.DefaultProjectID)
+	}
+
+	// Shared repo with explicit project -> inherits that project.
+	pid, err = cs.h.resolveChatProjectID(ctx, pB.ID, "", "", "", repo.ID, "w-m2m", "/work/shared")
+	if err != nil || pid != pB.ID {
+		t.Fatalf("shared repo explicit project = (%q, %v), want %q", pid, err, pB.ID)
+	}
+
+	// Unlinking remaining projects deletes the repo row on the final unlink.
+	_, _ = doJSON(http.MethodDelete, "/api/projects/"+pC.ID+"/repos/"+repo.ID, "")
+	_, _ = doJSON(http.MethodDelete, "/api/projects/"+pB.ID+"/repos/"+repo.ID, "")
+	code, raw = doJSON(http.MethodDelete, "/api/projects/"+pA.ID+"/repos/"+repo.ID, "")
+	if code != http.StatusOK {
+		t.Fatalf("final detach = %d: %s", code, raw)
+	}
+	var finalResp struct {
+		Deleted bool `json:"deleted"`
+	}
+	_ = json.Unmarshal(raw, &finalResp)
+	if !finalResp.Deleted {
+		t.Fatalf("final detach deleted = false, want true")
+	}
+}

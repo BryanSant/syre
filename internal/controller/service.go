@@ -454,7 +454,9 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			return DispatchResult{}, fmt.Errorf("repo %s not found: %w", repoID, err)
 		}
 		if req.ProjectID == "" {
-			req.ProjectID = repo.ProjectID
+			if pid, ok := repo.UnambiguousProjectID(); ok {
+				req.ProjectID = pid
+			}
 		}
 	}
 	if projID := strings.TrimSpace(req.ProjectID); projID != "" {

@@ -263,8 +263,8 @@ func (h *Hub) shellSessionInfoFor(ctx context.Context, a protocol.SessionActivit
 // projectForPath resolves a working directory on workerID to the project owning the
 // registered repo whose reported checkout contains dir ("" when none matches).
 func (h *Hub) projectForPath(ctx context.Context, workerID, dir string) string {
-	if repo, ok := h.repoForPath(ctx, workerID, dir); ok {
-		return repo.ProjectID
+	if pid, ok := h.unambiguousProjectForPath(ctx, workerID, dir); ok {
+		return pid
 	}
 	return ""
 }
