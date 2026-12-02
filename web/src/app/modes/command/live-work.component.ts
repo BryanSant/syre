@@ -7,6 +7,8 @@ import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import { IconComponent } from '../../shared/icon.component';
+import { SyFlipGroupDirective } from '../../shared/motion/flip-group.directive';
+import { SyMotionReadyDirective } from '../../shared/motion/motion-ready.directive';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ContextMenuDirective } from '../../shared/context-menu/context-menu.directive';
 import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
@@ -38,7 +40,7 @@ function loadView(): LiveWorkView {
   selector: 'sy-live-work',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent, ContextMenuDirective],
+  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
@@ -63,9 +65,10 @@ function loadView(): LiveWorkView {
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="ui.newSession('chat')"><app-icon name="plus" [size]="12" />Agent chat</button>
       </div>
     } @else {
-      <nav class="flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-live-work-heading" data-testid="live-work">
+      <nav class="flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-live-work-heading" data-testid="live-work" syMotionReady [syMotionReset]="view()" syFlipGroup [syFlipTrigger]="groups()" [syFlipReset]="view()" [syFlipFadeNew]="false">
         @for (p of groups(); track p.key) {
-          <section class="sy-lw-project" [attr.aria-labelledby]="'sy-lw-' + p.key" [attr.data-project]="view() === 'project' ? p.name : null" [attr.data-machine]="view() === 'machine' ? p.name : null">
+          <section class="sy-lw-project sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [attr.aria-labelledby]="'sy-lw-' + p.key" [attr.data-project]="view() === 'project' ? p.name : null" [attr.data-machine]="view() === 'machine' ? p.name : null">
+            <div class="sy-row-inner">
             <div class="px-2 flex flex-col gap-[3px]">
               <div class="flex items-center gap-2">
                 @if (machineOf(p); as m) {
@@ -112,40 +115,53 @@ function loadView(): LiveWorkView {
             </div>
             <ul class="m-0 mt-1 p-0 list-none flex flex-col gap-px">
               @for (l of p.inFlight; track l.key) {
-                <li>
-                  <ng-container *ngTemplateOutlet="lineTpl; context: { $implicit: l }" />
+                <li class="sy-row" [attr.data-flip-id]="l.key" animate.enter="sy-row-enter" animate.leave="sy-row-leave">
+                  <div class="sy-row-inner">
+                    <ng-container *ngTemplateOutlet="lineTpl; context: { $implicit: l }" />
+                  </div>
                 </li>
               }
               @if (p.queued.length) {
-                <li>
-                  <button
-                    type="button"
-                    class="sy-focusable sy-lw-more"
-                    [attr.aria-expanded]="isExpanded(p.key)"
-                    [attr.aria-controls]="'sy-lw-q-' + p.key"
-                    data-testid="queued-toggle"
-                    (click)="toggle(p.key)"
-                  >
-                    <span aria-hidden="true">{{ isExpanded(p.key) ? '▾' : '▸' }}</span>
-                    <span class="truncate">{{ isExpanded(p.key) ? 'hide queued' : queued(p) }}</span>
-                  </button>
+                <li class="sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave">
+                  <div class="sy-row-inner">
+                    <button
+                      type="button"
+                      class="sy-focusable sy-lw-more"
+                      [attr.aria-expanded]="isExpanded(p.key)"
+                      [attr.aria-controls]="'sy-lw-q-' + p.key"
+                      data-testid="queued-toggle"
+                      (click)="toggle(p.key)"
+                    >
+                      <span aria-hidden="true">{{ isExpanded(p.key) ? '▾' : '▸' }}</span>
+                      <span class="truncate">{{ isExpanded(p.key) ? 'hide queued' : queued(p) }}</span>
+                    </button>
+                  </div>
                 </li>
                 @if (isExpanded(p.key)) {
-                  <li [id]="'sy-lw-q-' + p.key">
-                    <ul class="m-0 p-0 list-none flex flex-col gap-px">
-                      @for (l of p.queued; track l.key) {
-                        <li><ng-container *ngTemplateOutlet="lineTpl; context: { $implicit: l }" /></li>
-                      }
-                    </ul>
+                  <li class="sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [id]="'sy-lw-q-' + p.key">
+                    <div class="sy-row-inner">
+                      <ul class="m-0 p-0 list-none flex flex-col gap-px">
+                        @for (l of p.queued; track l.key) {
+                          <li class="sy-row" [attr.data-flip-id]="l.key" animate.enter="sy-row-enter" animate.leave="sy-row-leave">
+                            <div class="sy-row-inner">
+                              <ng-container *ngTemplateOutlet="lineTpl; context: { $implicit: l }" />
+                            </div>
+                          </li>
+                        }
+                      </ul>
+                    </div>
                   </li>
                 }
               }
               @for (l of p.done; track l.key) {
-                <li [style.opacity]="l.opacity" data-testid="done-line">
-                  <ng-container *ngTemplateOutlet="lineTpl; context: { $implicit: l }" />
+                <li class="sy-row" [attr.data-flip-id]="l.key" animate.enter="sy-row-enter" animate.leave="sy-row-leave" data-testid="done-line">
+                  <div class="sy-row-inner" [style.opacity]="l.opacity">
+                    <ng-container *ngTemplateOutlet="lineTpl; context: { $implicit: l }" />
+                  </div>
                 </li>
               }
             </ul>
+            </div>
           </section>
         }
       </nav>

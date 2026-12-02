@@ -332,7 +332,7 @@ body.sy-resizing-col * {
   background: var(--sy-backdrop-bg);
   backdrop-filter: blur(2.5px);
   -webkit-backdrop-filter: blur(2.5px);
-  animation: sy-backdrop-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sy-backdrop-in var(--sy-dur-base) var(--sy-ease-out) both;
 }
 
 .sy-modal:focus {
@@ -341,7 +341,67 @@ body.sy-resizing-col * {
 
 .sy-modal {
   box-shadow: var(--sy-modal-shadow);
-  animation: sy-modal-in 165ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sy-modal-in var(--sy-dur-base) var(--sy-ease-out) both;
+}
+
+@keyframes sy-dialog-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sy-modal-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+dialog.sy-dialog.sy-dialog-leaving {
+  pointer-events: none;
+  animation: sy-dialog-out var(--sy-dur-exit) ease-in both;
+}
+
+dialog.sy-dialog.sy-dialog-leaving .sy-modal {
+  animation: sy-modal-out var(--sy-dur-exit) ease-in both;
+}
+
+@keyframes sy-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sy-toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.sy-toast-enter {
+  animation: sy-toast-in var(--sy-dur-pop) var(--sy-ease-out) both;
+}
+
+.sy-toast-leave {
+  pointer-events: none;
+  animation: sy-toast-out var(--sy-dur-exit) ease-in both;
 }
 
 /* Native <dialog> used by app-modal-dialog: transparent full-viewport host in the top
@@ -881,6 +941,131 @@ select.sy-field option {
   background: var(--sy-red-soft);
   animation: sy-mic-ring 1.5s var(--sy-ease-out) infinite;
 }
+
+/* ---------- Universal content motion primitives ---------- */
+.sy-row {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.sy-row > * {
+  min-height: 0;
+}
+
+.sy-tab-slot {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+.sy-tab-slot > .sy-tab-inner {
+  min-width: 0;
+}
+
+@keyframes sy-row-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-4px);
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes sy-row-out {
+  from {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-4px);
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+
+@keyframes sy-tab-in {
+  from {
+    grid-template-columns: 0fr;
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes sy-tab-out {
+  from {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    grid-template-columns: 0fr;
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes sy-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes sy-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Only animate inside containers that have passed initial paint (.sy-motion-ready). */
+.sy-motion-ready .sy-row-enter {
+  animation: sy-row-in 180ms var(--sy-ease-out) both;
+}
+.sy-motion-ready .sy-row-enter > *,
+.sy-motion-ready .sy-row-leave > * {
+  overflow: hidden;
+}
+.sy-motion-ready .sy-row-leave {
+  pointer-events: none;
+  animation: sy-row-out var(--sy-dur-exit) var(--sy-ease-out) both;
+}
+
+.sy-motion-ready .sy-tab-enter {
+  animation: sy-tab-in 170ms var(--sy-ease-out) both;
+}
+.sy-motion-ready .sy-tab-enter > .sy-tab-inner,
+.sy-motion-ready .sy-tab-leave > .sy-tab-inner {
+  overflow: hidden;
+}
+.sy-motion-ready .sy-tab-leave {
+  pointer-events: none;
+  animation: sy-tab-out var(--sy-dur-exit) var(--sy-ease-out) both;
+}
+
+.sy-motion-ready .sy-fade-enter {
+  animation: sy-fade-in var(--sy-dur-base) var(--sy-ease-out) both;
+}
+.sy-motion-ready .sy-fade-leave {
+  pointer-events: none;
+  animation: sy-fade-out var(--sy-dur-exit) ease-in both;
+}
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -892,7 +1077,17 @@ select.sy-field option {
   .sy-send-btn,
   .sy-backdrop,
   .sy-modal,
-  .sy-drawer-bottom {
+  .sy-drawer-bottom,
+  .sy-row-enter,
+  .sy-row-leave,
+  .sy-tab-enter,
+  .sy-tab-leave,
+  .sy-fade-enter,
+  .sy-fade-leave,
+  .sy-toast-enter,
+  .sy-toast-leave,
+  dialog.sy-dialog.sy-dialog-leaving,
+  dialog.sy-dialog.sy-dialog-leaving .sy-modal {
     animation: none !important;
     transition: none !important;
   }

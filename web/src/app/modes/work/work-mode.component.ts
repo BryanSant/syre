@@ -10,6 +10,7 @@ import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
 import { IconComponent } from '../../shared/icon.component';
+import { SyFlipGroupDirective } from '../../shared/motion/flip-group.directive';
 import { ControlLabelComponent } from '../control-label.component';
 import { MIN_MAIN_WIDTH, MODE_PANELS, ModeUiStore, fitSidePanels } from '../mode-ui.store';
 import { PaneSashComponent } from '../pane-sash.component';
@@ -45,7 +46,7 @@ const LANE_KEY = 'syre.work.lanes';
   selector: 'sy-work-mode',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent, PaneSashComponent],
+  imports: [DisplayIdPipe, ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent, PaneSashComponent, SyFlipGroupDirective],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <div class="flex flex-wrap items-center gap-3 px-4 pt-3 pb-2 fs-12.5 shrink-0">
@@ -89,7 +90,7 @@ const LANE_KEY = 'syre.work.lanes';
     <div #splitRow class="flex flex-1 min-h-0">
       <main class="flex-1 min-w-0 overflow-auto px-4 pb-4" aria-label="Work board">
         @if (view() === 'board') {
-          <div class="sy-board" role="table" aria-label="Work by lane and state" data-testid="work-board" [style.--board-cols]="board().columns.length">
+          <div class="sy-board" role="table" aria-label="Work by lane and state" data-testid="work-board" [style.--board-cols]="board().columns.length" syFlipGroup [syFlipTrigger]="board()" [syFlipReset]="laneBy()">
             <div role="row" class="contents">
               <div role="columnheader" class="sy-board-head"><span class="sy-sr-only">Lane</span></div>
               @for (c of board().columns; track c) {
@@ -117,6 +118,7 @@ const LANE_KEY = 'syre.work.lanes';
                         [class.sy-work-card-blocked]="card.blocked"
                         [attr.aria-current]="isSelected(card) ? 'true' : null"
                         [attr.data-card]="card.sid"
+                        [attr.data-flip-id]="card.id"
                         [attr.data-blocked]="card.blocked ? 'true' : null"
                         (click)="selectCard(card)"
                       >

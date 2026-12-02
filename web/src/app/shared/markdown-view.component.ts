@@ -1,8 +1,9 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Lexer, type Token, type Tokens } from 'marked';
 import { cleanProse } from '../core/state/agent-text';
 import { IconComponent } from './icon.component';
+import { nextStreamLength } from './motion/stream-reveal';
 import { PathRootsStore } from '../core/state/path-roots.store';
 import { PathComponent } from './file-path/path.component';
 import { FileViewerService } from './file-viewer/file-viewer.service';
@@ -95,6 +96,24 @@ export function fileTarget(href: string): { path: string; line?: number } | null
     button.md-file { cursor: pointer; }
     button.md-file:hover { background: var(--sy-raised-strong); color: var(--sy-text); }
     button.md-file:focus-visible { outline: none; background-color: var(--sy-focus-bg); }
+    @keyframes md-stream-in {
+      from {
+        opacity: 0;
+        transform: translateY(2px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .sy-md-streaming .sy-md-block-enter {
+      animation: md-stream-in 150ms var(--sy-ease-out) both;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .sy-md-streaming .sy-md-block-enter {
+        animation: none !important;
+      }
+    }
   `,
   template: `
     <ng-template #inline let-nodes>
@@ -124,17 +143,17 @@ export function fileTarget(href: string): { path: string; line?: number } | null
           @switch (block.kind) {
             @case ('heading') {
               @switch (block.level) {
-                @case (1) { <h1 class="fs-16 font-semibold text-[var(--sy-text)] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h1> }
-                @case (2) { <h2 class="fs-14.5 font-semibold text-[var(--sy-text)] pt-1"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h2> }
-                @case (3) { <h3 class="fs-13.5 font-semibold text-[var(--sy-text)] pt-0.5"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h3> }
-                @default { <h4 class="font-semibold text-[var(--sy-text)]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h4> }
+                @case (1) { <h1 class="fs-16 font-semibold text-[var(--sy-text)] pt-1" animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h1> }
+                @case (2) { <h2 class="fs-14.5 font-semibold text-[var(--sy-text)] pt-1" animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h2> }
+                @case (3) { <h3 class="fs-13.5 font-semibold text-[var(--sy-text)] pt-0.5" animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h3> }
+                @default { <h4 class="font-semibold text-[var(--sy-text)]" animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></h4> }
               }
             }
             @case ('hr') {
-              <hr class="border-[#26282f] my-1" />
+              <hr class="border-[#26282f] my-1" animate.enter="sy-md-block-enter" />
             }
             @case ('code') {
-              <div class="rounded-lg border border-[#282a32] bg-[#101114] overflow-hidden">
+              <div class="rounded-lg border border-[#282a32] bg-[#101114] overflow-hidden" animate.enter="sy-md-block-enter">
                 <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#22242b] bg-[#15161a] fs-10.5 text-[var(--sy-text-muted)]">
                   <span class="font-mono-ide">{{ block.lang || 'code' }}</span>
                   <button
@@ -197,10 +216,10 @@ export function fileTarget(href: string): { path: string; line?: number } | null
               </div>
             }
             @case ('text') {
-              <div><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></div>
+              <div animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></div>
             }
             @default {
-              <p><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></p>
+              <p animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></p>
             }
           }
         }
@@ -218,7 +237,7 @@ export function fileTarget(href: string): { path: string; line?: number } | null
       }
     </ng-template>
 
-    <div class="fs-13 text-[var(--sy-text)] leading-relaxed break-words">
+    <div class="fs-13 text-[var(--sy-text)] leading-relaxed break-words" [class.sy-md-streaming]="streaming()">
       <ng-container *ngTemplateOutlet="blockList; context: { $implicit: blocks() }" />
     </div>
   `,
@@ -227,7 +246,10 @@ export class MarkdownViewComponent {
   private readonly host = inject(TRANSCRIPT_HOST, { optional: true });
   private readonly rootsStore = inject(PathRootsStore);
   private readonly viewer = inject(FileViewerService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly content = input<string>('');
+  /** When true, newly appended token bursts reveal smoothly via rAF instead of jumping. */
+  readonly streaming = input<boolean>(false);
   /** File chips open the viewer only inside a transcript (its session has the file). */
   readonly canOpen = computed(() => !!this.host?.source());
   readonly roots = computed(() => this.rootsStore.peek(this.host?.source()));
@@ -237,7 +259,68 @@ export class MarkdownViewComponent {
   }
   readonly copiedBlockId = signal<number | null>(null);
 
-  readonly blocks = computed<MarkdownBlock[]>(() => parseMarkdown(this.content() || ''));
+  private readonly revealedLen = signal<number | null>(null);
+  private lastTarget = '';
+  private rafId: number | null = null;
+
+  readonly displayedContent = computed(() => {
+    const full = this.content() || '';
+    if (!this.streaming()) return full;
+    const len = this.revealedLen();
+    return len === null || len >= full.length ? full : full.slice(0, len);
+  });
+
+  readonly blocks = computed<MarkdownBlock[]>(() => parseMarkdown(this.displayedContent()));
+
+  constructor() {
+    effect(() => {
+      const full = this.content() || '';
+      const active = this.streaming();
+      const reduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (!active || reduced || !full.startsWith(this.lastTarget) || this.lastTarget.length === 0) {
+        this.cancelReveal();
+        this.lastTarget = full;
+        untracked(() => this.revealedLen.set(full.length));
+        return;
+      }
+
+      this.lastTarget = full;
+      const cur = untracked(() => this.revealedLen() ?? full.length);
+      if (cur < full.length && this.rafId === null) {
+        this.scheduleReveal();
+      }
+    });
+
+    this.destroyRef.onDestroy(() => this.cancelReveal());
+  }
+
+  private scheduleReveal(): void {
+    if (typeof requestAnimationFrame !== 'function') {
+      this.revealedLen.set(this.lastTarget.length);
+      return;
+    }
+    this.rafId = requestAnimationFrame(() => {
+      this.rafId = null;
+      const full = this.lastTarget;
+      const cur = this.revealedLen() ?? full.length;
+      const next = nextStreamLength(full, cur);
+      this.revealedLen.set(next);
+      if (next < full.length && this.streaming()) {
+        this.scheduleReveal();
+      }
+    });
+  }
+
+  private cancelReveal(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
 
   alignClass(a: MdAlign): string {
     return a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left';

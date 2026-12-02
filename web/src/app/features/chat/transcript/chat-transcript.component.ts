@@ -41,6 +41,7 @@ import type { TranscriptSource } from '../../../core/models/file-view.models';
 import { TRANSCRIPT_HOST } from '../../../shared/file-viewer/transcript-source';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
+import { SyMotionReadyDirective } from '../../../shared/motion/motion-ready.directive';
 import { ChatImagesComponent } from './chat-images.component';
 import { ElicitationAnswer, ElicitationCardComponent } from './elicitation-card.component';
 import { ErrorCardComponent } from './error-card.component';
@@ -85,7 +86,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   selector: 'sy-chat-transcript',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet],
+  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet, SyMotionReadyDirective],
   // Cards and file links below find the session through this (SYR-AGZBX).
   providers: [{ provide: TRANSCRIPT_HOST, useExisting: forwardRef(() => ChatTranscriptComponent) }],
   host: {
@@ -140,7 +141,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
           [style.height.px]="geometry().topPx"
           [class.sy-transcript-skeleton]="late()"
         ></div>
-        <div #content class="space-y-4" data-transcript-content>
+        <div #content class="space-y-4" data-transcript-content syMotionReady [syMotionEnabled]="paging().after === 0 && paging().loading === null">
           @if (compactedAt() && paging().before === 0) {
             <p
               class="flex items-start gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12 leading-relaxed text-[var(--sy-text-muted)]"
@@ -195,6 +196,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               @if (t.done) {
                 <div
                   class="sy-ti flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]"
+                  animate.enter="sy-fade-enter"
                   [attr.data-key]="t.end?.key ?? 'foot:' + t.key"
                   data-testid="turn-end"
                 >
@@ -253,7 +255,9 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
 
           <ng-template #item let-it>
             <div
-              class="sy-ti"
+              class="sy-ti sy-row"
+              animate.enter="sy-row-enter"
+              animate.leave="sy-row-leave"
               [attr.data-key]="it.key"
               [class.sy-find-hit]="isActiveMatch(it)"
               [attr.data-find-hit]="isActiveMatch(it) ? 'true' : null"
@@ -292,7 +296,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                     [attr.data-streaming]="it.streaming"
                   >
                     @if (it.text) {
-                      <app-markdown-view [content]="it.text" />
+                      <app-markdown-view [content]="it.text" [streaming]="!!it.streaming" />
                     }
                     @if (it.images?.length) {
                       <div [class.mt-2]="!!it.text">
@@ -389,12 +393,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
 
           <!-- While the live tail is paged out below, its status and cards wait there. -->
           @if (paging().after === 0 && status() === 'working' && !hasStreaming()) {
-            <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]" data-testid="working-indicator">
+            <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]" animate.enter="sy-fade-enter" animate.leave="sy-fade-leave" data-testid="working-indicator">
               <span class="sy-spinner" style="width: 10px; height: 10px"></span>
               <span class="min-w-0 truncate">{{ subtitle() || 'Working…' }}</span>
             </div>
           } @else if (paging().after === 0 && status() === 'starting') {
-            <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]">
+            <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]" animate.enter="sy-fade-enter" animate.leave="sy-fade-leave">
               <span class="sy-spinner" style="width: 10px; height: 10px"></span>
               <span class="min-w-0 truncate">Starting {{ accountLabel() || agent() || 'the agent' }}…</span>
             </div>
@@ -402,14 +406,18 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
 
           @if (paging().after === 0) {
             @for (el of pendingCards(); track el.key) {
-              <sy-elicitation-card
-                [item]="el"
-                [accountLabel]="accountLabel()"
-                [relogin]="relogin()"
-                [workerId]="workerId()"
-                [accountId]="accountId()"
-                (answer)="answer.emit($event)"
-              />
+              <div class="sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave">
+                <div class="sy-row-inner">
+                  <sy-elicitation-card
+                    [item]="el"
+                    [accountLabel]="accountLabel()"
+                    [relogin]="relogin()"
+                    [workerId]="workerId()"
+                    [accountId]="accountId()"
+                    (answer)="answer.emit($event)"
+                  />
+                </div>
+              </div>
             }
           }
         </div>

@@ -11,6 +11,7 @@ import { ReloginService } from '../../features/chat/relogin.service';
 import { XtermPaneComponent } from '../../features/terminal/xterm-pane.component';
 import { HotkeyService } from '../../layout/hotkey.service';
 import { IconComponent } from '../../shared/icon.component';
+import { SyMotionReadyDirective } from '../../shared/motion/motion-ready.directive';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ContextMenuDirective } from '../../shared/context-menu/context-menu.directive';
 import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
@@ -71,6 +72,7 @@ function loginPtyIdFromTab(id: string): string {
     XtermPaneComponent,
     ContextMenuDirective,
     PaneSashComponent,
+    SyMotionReadyDirective,
   ],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
@@ -128,48 +130,47 @@ function loginPtyIdFromTab(id: string): string {
             </button>
           }
           <div #tabViewport class="sy-tab-viewport flex-1 min-w-0" (scroll)="updateTabOverflow()">
-            <div class="grid grid-flow-col auto-cols-max items-end w-max gap-0.5 pr-3 pt-2" #tabTrack>
-              @for (t of scrollableTabs(); track t.id; let i = $index) {
-                <div class="flex items-center row-start-1" [style.grid-column]="i + 1" [attr.data-tab]="t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid" [syContextMenu]="tabMenuFor(t)">
-                  <button
-                    type="button"
-                    role="tab"
-                    class="sy-command-tab sy-command-tab-closable"
-                    [id]="'sy-ctab-' + t.id"
-                    [attr.aria-selected]="activeId() === t.id"
-                    [attr.aria-controls]="'sy-cpanel-' + t.id"
-                    [tabindex]="activeId() === t.id ? 0 : -1"
-                    [syTooltip]="t.tooltip"
-                    syTooltipPlacement="bottom"
-                    (click)="select(t.id)"
-                  >
-                    <app-icon [name]="t.icon" [size]="13" />
-                    @if (t.file) {
-                      <span class="max-w-[220px] truncate font-mono-ide">{{ t.label }}</span>
-                    } @else {
-                      <span class="max-w-[320px] truncate">{{ t.label }}</span>
-                    }
-                    @if (t.attention) {
-                      <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
-                      <span class="sy-sr-only">(waiting for you)</span>
-                    }
-                  </button>
+            <div class="flex items-end w-max gap-0.5 pr-3 pt-2" #tabTrack syMotionReady>
+              @for (t of scrollableTabs(); track t.id) {
+                <div class="sy-tab-slot shrink-0" animate.enter="sy-tab-enter" animate.leave="sy-tab-leave">
+                  <div class="sy-tab-inner relative flex items-center" [attr.data-tab]="t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid" [syContextMenu]="tabMenuFor(t)">
+                    <button
+                      type="button"
+                      role="tab"
+                      class="sy-command-tab sy-command-tab-closable"
+                      [id]="'sy-ctab-' + t.id"
+                      [attr.aria-selected]="activeId() === t.id"
+                      [attr.aria-controls]="'sy-cpanel-' + t.id"
+                      [tabindex]="activeId() === t.id ? 0 : -1"
+                      [syTooltip]="t.tooltip"
+                      syTooltipPlacement="bottom"
+                      (click)="select(t.id)"
+                    >
+                      <app-icon [name]="t.icon" [size]="13" />
+                      @if (t.file) {
+                        <span class="max-w-[220px] truncate font-mono-ide">{{ t.label }}</span>
+                      } @else {
+                        <span class="max-w-[320px] truncate">{{ t.label }}</span>
+                      }
+                      @if (t.attention) {
+                        <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
+                        <span class="sy-sr-only">(waiting for you)</span>
+                      }
+                    </button>
+                    <button
+                      type="button"
+                      class="sy-icon-btn sy-tab-close absolute right-1 top-1/2 -translate-y-1/2"
+                      tabindex="-1"
+                      [attr.aria-label]="'Close ' + t.label"
+                      [attr.data-testid]="'close-tab-' + (t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid)"
+                      (click)="close(t.id)"
+                    >
+                      <app-icon name="close" [size]="11" />
+                    </button>
+                  </div>
                 </div>
               }
-              @for (t of scrollableTabs(); track t.id; let i = $index) {
-                <button
-                  type="button"
-                  class="sy-icon-btn sy-tab-close row-start-1 self-center justify-self-end mr-1"
-                  [style.grid-column]="i + 1"
-                  tabindex="-1"
-                  [attr.aria-label]="'Close ' + t.label"
-                  [attr.data-testid]="'close-tab-' + (t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid)"
-                  (click)="close(t.id)"
-                >
-                  <app-icon name="close" [size]="11" />
-                </button>
-              }
-              <div class="row-start-1" [style.grid-column]="scrollableTabs().length + 1">
+              <div class="shrink-0">
                 <button type="button" class="sy-icon-btn mb-1 ml-1" aria-label="New agent chat" syTooltip="New agent chat" data-testid="command-new" (click)="ui.newSession('chat')">
                   <app-icon name="plus" [size]="14" />
                 </button>

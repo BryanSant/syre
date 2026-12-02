@@ -27,6 +27,7 @@ const FOCUSABLE = ':is(a[href], button, input:not([type="hidden"]), select, text
     <dialog
       #dialog
       class="sy-dialog"
+      animate.leave="sy-dialog-leaving"
       aria-modal="true"
       [attr.aria-labelledby]="labelledBy() || null"
       [attr.aria-label]="label() || null"
@@ -111,10 +112,25 @@ export class ModalDialogComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     const dialog = this.dialogRef().nativeElement;
-    if (dialog.open && typeof dialog.close === 'function') dialog.close();
-    const prev = this.previouslyFocused;
-    if (prev && prev.isConnected) {
-      prev.focus();
+    const finish = () => {
+      if (dialog.open && typeof dialog.close === 'function') dialog.close();
+      const prev = this.previouslyFocused;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+    const anim = typeof getComputedStyle === 'function' ? getComputedStyle(dialog).animationName : '';
+    if (dialog.open && anim && anim !== 'none') {
+      let done = false;
+      const runOnce = () => {
+        if (done) return;
+        done = true;
+        finish();
+      };
+      dialog.addEventListener('animationend', runOnce, { once: true });
+      setTimeout(runOnce, 200);
+    } else {
+      finish();
     }
   }
 }

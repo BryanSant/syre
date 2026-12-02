@@ -18,6 +18,8 @@ import { ToastItem, ToastService } from './toast.service';
       <div
         role="status"
         aria-live="polite"
+        animate.enter="sy-toast-enter"
+        animate.leave="sy-toast-leave"
         [attr.data-testid]="t.savedSession ? 'session-saved-toast' : 'toast'"
         class="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:w-[min(28rem,calc(100vw-2rem))] z-50 flex items-start gap-2.5 rounded-[var(--sy-radius-lg)] border px-3.5 py-2.5 shadow-[var(--sy-shadow-popover)]"
         [class.bg-[var(--sy-surface-3)]]="t.kind === 'success'"
