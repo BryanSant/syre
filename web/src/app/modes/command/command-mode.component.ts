@@ -17,7 +17,8 @@ import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu
 import { ContextMenuService } from '../../shared/context-menu/context-menu.service';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { ApiClientService } from '../../core/services/api-client.service';
-import { ModeUiStore } from '../mode-ui.store';
+import { MIN_MAIN_WIDTH, MODE_PANELS, ModeUiStore, fitSidePanels } from '../mode-ui.store';
+import { PaneSashComponent } from '../pane-sash.component';
 import { CommandTabsStore } from './command-tabs.store';
 import { FileViewerComponent } from '../../shared/file-viewer/file-viewer.component';
 import { FileViewRequest } from '../../shared/file-viewer/file-view-model';
@@ -69,13 +70,28 @@ function loginPtyIdFromTab(id: string): string {
     FileViewerComponent,
     XtermPaneComponent,
     ContextMenuDirective,
+    PaneSashComponent,
   ],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
-    <div class="flex flex-1 min-h-0">
+    <div #splitRow class="flex flex-1 min-h-0">
       @if (ui.panelOpen('command', 'left')) {
-        <aside class="hidden lg:flex flex-col w-[320px] xl:w-[340px] shrink-0 bg-[var(--sy-bg-chrome)] border-r border-[var(--sy-hairline)]" aria-label="Live work">
+        <aside
+          class="relative hidden lg:flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-r border-[var(--sy-hairline)]"
+          [style.width.px]="leftWidth()"
+          aria-label="Live work"
+        >
           <sy-live-work class="flex-1" [activeId]="activeId()" (open)="openItem($event)" />
+          <sy-pane-sash
+            side="left"
+            label="Live work"
+            [width]="leftWidth()"
+            [minWidth]="leftSpec.minWidth"
+            [maxWidth]="leftMaxWidth()"
+            (resize)="ui.setPanelWidth('command', 'left', $event, false)"
+            (resizeEnd)="ui.persistPanelWidths()"
+            (reset)="ui.resetPanelWidth('command', 'left')"
+          />
         </aside>
       }
 
@@ -229,7 +245,21 @@ function loginPtyIdFromTab(id: string): string {
       </main>
 
       @if (ui.panelOpen('command', 'right')) {
-        <aside class="hidden md:flex flex-col w-[300px] lg:w-[332px] shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]" aria-label="Needs you">
+        <aside
+          class="relative hidden md:flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]"
+          [style.width.px]="rightWidth()"
+          aria-label="Needs you"
+        >
+          <sy-pane-sash
+            side="right"
+            label="Needs you"
+            [width]="rightWidth()"
+            [minWidth]="rightSpec.minWidth"
+            [maxWidth]="rightMaxWidth()"
+            (resize)="ui.setPanelWidth('command', 'right', $event, false)"
+            (resizeEnd)="ui.persistPanelWidths()"
+            (reset)="ui.resetPanelWidth('command', 'right')"
+          />
           <sy-needs-you-rail class="flex-1" />
         </aside>
       }
@@ -467,6 +497,37 @@ export class CommandModeComponent {
     return ids.length ? ids.join(' ') : null;
   });
 
+  readonly leftSpec = MODE_PANELS['command'].left!;
+  readonly rightSpec = MODE_PANELS['command'].right!;
+  private readonly splitRow = viewChild.required<ElementRef<HTMLElement>>('splitRow');
+  private readonly containerWidth = signal(0);
+  private readonly leftAtBreakpoint = signal(true);
+  private readonly rightAtBreakpoint = signal(true);
+
+  private readonly fittedPanels = computed(() => {
+    const leftOn = this.ui.panelOpen('command', 'left') && this.leftAtBreakpoint();
+    const rightOn = this.ui.panelOpen('command', 'right') && this.rightAtBreakpoint();
+    return fitSidePanels(
+      this.containerWidth(),
+      leftOn ? { preferred: this.ui.panelWidth('command', 'left'), min: this.leftSpec.minWidth, max: this.leftSpec.maxWidth } : null,
+      rightOn ? { preferred: this.ui.panelWidth('command', 'right'), min: this.rightSpec.minWidth, max: this.rightSpec.maxWidth } : null,
+    );
+  });
+  readonly leftWidth = computed(() => this.fittedPanels().left || this.ui.panelWidth('command', 'left'));
+  readonly rightWidth = computed(() => this.fittedPanels().right || this.ui.panelWidth('command', 'right'));
+  readonly leftMaxWidth = computed(() => {
+    const cw = this.containerWidth();
+    if (cw <= 0) return this.leftSpec.maxWidth;
+    const other = this.ui.panelOpen('command', 'right') && this.rightAtBreakpoint() ? this.rightWidth() : 0;
+    return Math.max(this.leftSpec.minWidth, Math.min(this.leftSpec.maxWidth, Math.floor(cw - other - MIN_MAIN_WIDTH)));
+  });
+  readonly rightMaxWidth = computed(() => {
+    const cw = this.containerWidth();
+    if (cw <= 0) return this.rightSpec.maxWidth;
+    const other = this.ui.panelOpen('command', 'left') && this.leftAtBreakpoint() ? this.leftWidth() : 0;
+    return Math.max(this.rightSpec.minWidth, Math.min(this.rightSpec.maxWidth, Math.floor(cw - other - MIN_MAIN_WIDTH)));
+  });
+
   private readonly tabStrip = viewChild.required<ElementRef<HTMLElement>>('tabStrip');
   private readonly pinnedExecutor = viewChild.required<ElementRef<HTMLElement>>('pinnedExecutor');
   private readonly tabViewport = viewChild.required<ElementRef<HTMLElement>>('tabViewport');
@@ -495,9 +556,23 @@ export class CommandModeComponent {
   constructor() {
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
+      const row = this.splitRow().nativeElement;
+      const win = row.ownerDocument.defaultView;
+      const measure = () => {
+        this.containerWidth.set(row.clientWidth);
+        if (win?.matchMedia) {
+          this.leftAtBreakpoint.set(win.matchMedia('(min-width: 1024px)').matches);
+          this.rightAtBreakpoint.set(win.matchMedia('(min-width: 768px)').matches);
+        }
+      };
+      measure();
       this.updateTabOverflow();
       if (typeof ResizeObserver === 'undefined') return;
-      const observer = new ResizeObserver(() => this.updateTabOverflow());
+      const observer = new ResizeObserver(() => {
+        measure();
+        this.updateTabOverflow();
+      });
+      observer.observe(row);
       observer.observe(this.tabStrip().nativeElement);
       observer.observe(this.pinnedExecutor().nativeElement);
       observer.observe(this.tabViewport().nativeElement);

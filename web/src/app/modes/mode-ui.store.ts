@@ -10,22 +10,35 @@ import { QuickShellService } from './quick-shell.service';
 
 export type PanelSide = 'left' | 'right';
 
-/** A mode's side panel and the narrowest breakpoint it shows at. */
+/** A mode's side panel, the narrowest breakpoint it shows at, and its width bounds (px). */
 export interface ModePanel {
   label: string;
   min: 'md' | 'lg';
+  defaultWidth: number;
+  minWidth: number;
+  maxWidth: number;
 }
+
+/** Minimum width (px) the center/main pane keeps when side panes are widened. */
+export const MIN_MAIN_WIDTH = 360;
 
 /**
  * The side panels each mode has, like VS Code's primary (left) and secondary (right)
- * side bars. The header's layout buttons show and hide them.
+ * side bars. The header's layout buttons show and hide them, and their inward edges drag
+ * to resize them.
  */
 export const MODE_PANELS: Readonly<Record<string, Partial<Record<PanelSide, ModePanel>>>> = {
-  command: { left: { label: 'Live work', min: 'lg' }, right: { label: 'Needs you', min: 'md' } },
-  work: { right: { label: 'Review', min: 'lg' } },
+  command: {
+    left: { label: 'Live work', min: 'lg', defaultWidth: 320, minWidth: 220, maxWidth: 560 },
+    right: { label: 'Needs you', min: 'md', defaultWidth: 320, minWidth: 240, maxWidth: 560 },
+  },
+  work: {
+    right: { label: 'Review', min: 'lg', defaultWidth: 400, minWidth: 300, maxWidth: 720 },
+  },
 };
 
 const HIDDEN_PANELS_KEY = 'syre.panels.hidden';
+export const PANEL_WIDTHS_KEY = 'syre.panels.widths';
 
 function loadHiddenPanels(): ReadonlySet<string> {
   try {
@@ -34,6 +47,67 @@ function loadHiddenPanels(): ReadonlySet<string> {
   } catch {
     return new Set();
   }
+}
+
+function panelSpec(mode: string, side: PanelSide): ModePanel | null {
+  return MODE_PANELS[mode]?.[side] ?? null;
+}
+
+function clampToSpec(spec: ModePanel, width: number): number {
+  return Math.round(Math.max(spec.minWidth, Math.min(spec.maxWidth, width)));
+}
+
+function loadPanelWidths(): Readonly<Record<string, number>> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PANEL_WIDTHS_KEY) || '{}') as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      const [mode, side] = k.split(':');
+      if (side !== 'left' && side !== 'right') continue;
+      const spec = panelSpec(mode, side);
+      if (!spec) continue;
+      out[k] = clampToSpec(spec, v);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Fits one or two open side panels into `containerWidth` without letting the main pane
+ * drop below `minMain` or any side panel drop below its `minWidth`. Saved preferences
+ * stay untouched when the window is temporarily narrower.
+ */
+export function fitSidePanels(
+  containerWidth: number,
+  left: { preferred: number; min: number; max: number } | null,
+  right: { preferred: number; min: number; max: number } | null,
+  minMain = MIN_MAIN_WIDTH,
+): { left: number; right: number } {
+  const lPref = left ? Math.round(Math.max(left.min, Math.min(left.max, left.preferred))) : 0;
+  const rPref = right ? Math.round(Math.max(right.min, Math.min(right.max, right.preferred))) : 0;
+  if (containerWidth <= 0) return { left: lPref, right: rPref };
+
+  const minSum = (left?.min ?? 0) + (right?.min ?? 0);
+  const budget = Math.max(minSum, Math.floor(containerWidth - minMain));
+  if (lPref + rPref <= budget) return { left: lPref, right: rPref };
+
+  if (left && !right) return { left: Math.max(left.min, budget), right: 0 };
+  if (!left && right) return { left: 0, right: Math.max(right.min, budget) };
+  if (!left || !right) return { left: 0, right: 0 };
+
+  const extraBudget = Math.max(0, budget - minSum);
+  const lExtra = lPref - left.min;
+  const rExtra = rPref - right.min;
+  const totalExtra = lExtra + rExtra;
+  if (totalExtra <= 0) return { left: left.min, right: right.min };
+
+  const lAlloc = Math.floor((extraBudget * lExtra) / totalExtra);
+  const rAlloc = extraBudget - lAlloc;
+  return { left: left.min + lAlloc, right: right.min + rAlloc };
 }
 
 /**
@@ -65,6 +139,8 @@ export class ModeUiStore {
   readonly devicesOpen = signal<DevicesView | null>(null);
   /** Side panels the user hid, as "<mode>:<side>"; remembered across visits. */
   readonly hiddenPanels = signal<ReadonlySet<string>>(loadHiddenPanels());
+  /** User-resized side panel widths in px, keyed by "<mode>:<side>"; remembered across visits. */
+  readonly panelWidths = signal<Readonly<Record<string, number>>>(loadPanelWidths());
 
   /** No machines at all once the fleet has loaded: first run. */
   readonly firstRun = computed(() => this.fleetLoaded() && this.fleet.workers().length === 0);
@@ -88,6 +164,46 @@ export class ModeUiStore {
     this.hiddenPanels.set(next);
     try {
       localStorage.setItem(HIDDEN_PANELS_KEY, JSON.stringify([...next]));
+    } catch {
+      // storage unavailable: the choice holds for this visit
+    }
+  }
+
+  /** Preferred width (px) for `mode`'s `side` panel, falling back to its default. */
+  panelWidth(mode: string, side: PanelSide): number {
+    const spec = panelSpec(mode, side);
+    if (!spec) return 0;
+    const saved = this.panelWidths()[`${mode}:${side}`];
+    return saved !== undefined ? clampToSpec(spec, saved) : spec.defaultWidth;
+  }
+
+  /** Updates a panel's preferred width (clamped to its spec). Pass `persist = false` while dragging. */
+  setPanelWidth(mode: string, side: PanelSide, width: number, persist = true): void {
+    const spec = panelSpec(mode, side);
+    if (!spec || !Number.isFinite(width)) return;
+    const key = `${mode}:${side}`;
+    const clamped = clampToSpec(spec, width);
+    if (this.panelWidths()[key] !== clamped) {
+      this.panelWidths.set({ ...this.panelWidths(), [key]: clamped });
+    }
+    if (persist) this.persistPanelWidths();
+  }
+
+  /** Restores a panel's width to its default and persists the change. */
+  resetPanelWidth(mode: string, side: PanelSide): void {
+    const key = `${mode}:${side}`;
+    if (!(key in this.panelWidths())) return;
+    const next = { ...this.panelWidths() };
+    delete next[key];
+    this.panelWidths.set(next);
+    this.persistPanelWidths();
+  }
+
+  persistPanelWidths(): void {
+    try {
+      const current = this.panelWidths();
+      if (Object.keys(current).length === 0) localStorage.removeItem(PANEL_WIDTHS_KEY);
+      else localStorage.setItem(PANEL_WIDTHS_KEY, JSON.stringify(current));
     } catch {
       // storage unavailable: the choice holds for this visit
     }

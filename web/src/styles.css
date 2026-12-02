@@ -232,6 +232,13 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
+body.sy-resizing-col,
+body.sy-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
 .font-mono-ide {
   font-family: "JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }

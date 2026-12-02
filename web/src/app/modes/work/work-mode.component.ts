@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { routeSid } from '../../core/routing/sid-links';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
@@ -11,7 +11,8 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ControlLabelComponent } from '../control-label.component';
-import { ModeUiStore } from '../mode-ui.store';
+import { MIN_MAIN_WIDTH, MODE_PANELS, ModeUiStore, fitSidePanels } from '../mode-ui.store';
+import { PaneSashComponent } from '../pane-sash.component';
 import { EntryContext, boardContext } from '../session-entry';
 import { isPhoneWidth } from '../../app.routes';
 import { ReviewPanelComponent } from './review-panel.component';
@@ -44,7 +45,7 @@ const LANE_KEY = 'syre.work.lanes';
   selector: 'sy-work-mode',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent],
+  imports: [DisplayIdPipe, ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent, PaneSashComponent],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <div class="flex flex-wrap items-center gap-3 px-4 pt-3 pb-2 fs-12.5 shrink-0">
@@ -85,7 +86,7 @@ const LANE_KEY = 'syre.work.lanes';
       </div>
     }
 
-    <div class="flex flex-1 min-h-0">
+    <div #splitRow class="flex flex-1 min-h-0">
       <main class="flex-1 min-w-0 overflow-auto px-4 pb-4" aria-label="Work board">
         @if (view() === 'board') {
           <div class="sy-board" role="table" aria-label="Work by lane and state" data-testid="work-board" [style.--board-cols]="board().columns.length">
@@ -214,7 +215,21 @@ const LANE_KEY = 'syre.work.lanes';
       </main>
 
       @if (ui.panelOpen('work', 'right')) {
-        <aside class="hidden lg:flex flex-col w-[400px] shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]" aria-label="Review">
+        <aside
+          class="relative hidden lg:flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]"
+          [style.width.px]="reviewWidth()"
+          aria-label="Review"
+        >
+          <sy-pane-sash
+            side="right"
+            label="Review"
+            [width]="reviewWidth()"
+            [minWidth]="reviewSpec.minWidth"
+            [maxWidth]="reviewMaxWidth()"
+            (resize)="ui.setPanelWidth('work', 'right', $event, false)"
+            (resizeEnd)="ui.persistPanelWidths()"
+            (reset)="ui.resetPanelWidth('work', 'right')"
+          />
           @if (selectedTicket(); as tk) {
             <sy-ticket-panel class="flex-1" [ticket]="tk" />
           } @else {
@@ -364,6 +379,23 @@ export class WorkModeComponent {
     return sid;
   });
 
+  readonly reviewSpec = MODE_PANELS['work'].right!;
+  private readonly splitRow = viewChild.required<ElementRef<HTMLElement>>('splitRow');
+  private readonly containerWidth = signal(0);
+  readonly reviewWidth = computed(
+    () =>
+      fitSidePanels(this.containerWidth(), null, {
+        preferred: this.ui.panelWidth('work', 'right'),
+        min: this.reviewSpec.minWidth,
+        max: this.reviewSpec.maxWidth,
+      }).right,
+  );
+  readonly reviewMaxWidth = computed(() => {
+    const cw = this.containerWidth();
+    if (cw <= 0) return this.reviewSpec.maxWidth;
+    return Math.max(this.reviewSpec.minWidth, Math.min(this.reviewSpec.maxWidth, Math.floor(cw - MIN_MAIN_WIDTH)));
+  });
+
   readonly empty = computed(() => this.board().columns.every((c) => this.countOf(c) === 0));
   readonly overCapacity = computed(() => this.cap() > 0 && this.countOf('running') > this.cap());
 
@@ -383,7 +415,17 @@ export class WorkModeComponent {
       }
     };
     doc.addEventListener('keydown', onKey);
-    inject(DestroyRef).onDestroy(() => doc.removeEventListener('keydown', onKey));
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => doc.removeEventListener('keydown', onKey));
+    afterNextRender(() => {
+      const row = this.splitRow().nativeElement;
+      const measure = () => this.containerWidth.set(row.clientWidth);
+      measure();
+      if (typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(measure);
+      observer.observe(row);
+      destroyRef.onDestroy(() => observer.disconnect());
+    });
   }
 
   /** New task: the project the board is showing (docs/design/work-context.md). */
