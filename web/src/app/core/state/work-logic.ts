@@ -290,8 +290,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
   }
 
   for (const c of inp.chats) {
-    // Fleet-tools chats are the executor conversation (its own pinned tab).
-    if (c.fleet_tools || !(c.backend === 'agent' || (!c.backend && c.agent))) continue;
+    if (!(c.backend === 'agent' || (!c.backend && c.agent))) continue;
     const status = inp.chatStatus?.(c.id) || c.status || 'idle';
     const w = c.worker_id ? inp.workers[c.worker_id] : undefined;
     const questions = qByChat.get(c.id) ?? 0;
@@ -329,7 +328,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       live,
       stale,
       observed: false,
-      origin: 'direct',
+      origin: c.fleet_tools ? 'executor' : 'direct',
       goal: c.title || 'Chat',
       now: chatNowText(status, inp.chatNow?.(c.id) ?? ''),
       questions,

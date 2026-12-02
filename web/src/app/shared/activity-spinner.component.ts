@@ -123,9 +123,13 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
       opacity: 0.5;
     }
     .sy-sp-ring[data-ring='thinking'] {
-      background: conic-gradient(from 0deg, transparent 0 50%, #b9a8ff 100%);
+      inset: -0.5px;
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+      background: conic-gradient(from 0deg, #dcd2ff 0%, #b9a8ff 18%, rgba(185, 168, 255, 0.35) 45%, transparent 65% 100%);
+      filter: drop-shadow(0 0 2px rgba(196, 181, 255, 0.55));
       animation:
-        sy-spin 2.6s linear infinite,
+        sy-spin 2.6s linear infinite reverse,
         sy-breath 2.6s ease-in-out infinite;
     }
     .sy-sp-ring[data-ring='working'] {
@@ -349,7 +353,7 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
     @keyframes sy-breath {
       0%,
       100% {
-        opacity: 0.4;
+        opacity: 0.62;
       }
       50% {
         opacity: 1;

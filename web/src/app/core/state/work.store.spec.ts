@@ -141,7 +141,7 @@ describe('activity logic', () => {
     expect(projectForPath(repos, 'w2', '/Users/dev/src/syre', workers)).toBeNull();
   });
 
-  it('groups by project and puts unassigned work under Other work', () => {
+  it('groups by project, puts Syre-originated work under Default and observed sessions under Other work', () => {
     const groups = groupWork({
       projects: [defProj, proj('p1', 'Syre', { headline: 'Ship mobile questions' }), proj('p2', 'Website')],
       repos: [repo('p1', 'syre'), repo('p2', 'site')],
@@ -150,6 +150,7 @@ describe('activity logic', () => {
         task('t2', 'waiting_input', { project_id: 'p1' }),
         task('t3', 'queued', { project_id: 'p2' }),
         task('obs', 'running', { origin: 'external', project_id: 'p2', effective_dir: '/src/site/web' }),
+        task('obs-loose', 'running', { origin: 'external', effective_dir: '/tmp/cli' }),
         task('loose', 'completed'),
         task('scratch', 'running', { origin: 'scratch' }),
         task('sh', 'running', { agent: 'shell' }),
@@ -157,8 +158,8 @@ describe('activity logic', () => {
       chats: [chat('c2', 'done', { cwd: '/tmp' }), chat('orch', 'working', { fleet_tools: true })],
       activityOf: (k) => (k === 'task:t1' ? act({ task_id: 't1' }, 'working', { label: 'Run: go test' }) : undefined),
     });
-    expect(groups.map((g) => g.name)).toEqual(['Syre', 'Website', 'Other work']);
-    const [syre, website, other] = groups;
+    expect(groups.map((g) => g.name)).toEqual(['Syre', 'Default Project', 'Website', 'Other work']);
+    const [syre, defGroup, website, other] = groups;
     expect(syre.headline).toBe('Ship mobile questions');
     expect(syre.headlineSource).toBe('executor');
     expect(syre.counts).toMatchObject({ running: 1, needs_you: 1, queued: 0, done: 0 });
@@ -169,8 +170,10 @@ describe('activity logic', () => {
     expect(website.items.find((i) => i.id === 'obs')?.observed).toBe(true);
     // Fallback headline from facts.
     expect(website.headline).toMatch(/^Working on /);
-    expect(other.items.map((i) => i.id).sort()).toEqual(['c2', 'loose']);
-    expect(other.headline).toBe('2 done');
+    // Syre-originated unassigned work (including Executor chats) belongs under Default.
+    expect(defGroup.items.map((i) => i.id).sort()).toEqual(['c2', 'loose', 'orch']);
+    // Non-Syre observed sessions without a project go under Other work.
+    expect(other.items.map((i) => i.id)).toEqual(['obs-loose']);
     for (const g of groups) {
       expect(g.headline.trim()).not.toBe('');
       for (const it of g.items) {

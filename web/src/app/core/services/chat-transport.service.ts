@@ -53,4 +53,9 @@ export class ChatTransportService {
   control(frame: ChatControlFrame): boolean {
     return this.socket.sendFrame(CHAT_PROTOCOL.wsControl, { ...frame, session_id: frame.chat_id });
   }
+
+  /** Closes the chat's engine process on the worker without deleting its history. */
+  close(chatId: string): boolean {
+    return this.socket.sendFrame(CHAT_PROTOCOL.wsClose, { session_id: chatId, chat_id: chatId });
+  }
 }

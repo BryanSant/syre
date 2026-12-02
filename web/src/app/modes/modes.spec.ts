@@ -156,7 +156,7 @@ describe('work items (work-logic)', () => {
     );
     const by = Object.fromEntries(items.map((i) => [i.id, i]));
     expect(by['scratch']).toBeUndefined();
-    expect(by['orch']).toBeUndefined(); // the executor conversation has its own tab
+    expect(by['orch']).toMatchObject({ kind: 'chat', column: 'running', origin: 'executor', live: true });
     expect(by['q']).toMatchObject({ column: 'queued', control: 'QUEUED', live: true });
     expect(by['r']).toMatchObject({ column: 'running', control: 'ORCH', title: 'Do r', goal: 'Do r' });
     expect(by['w']).toMatchObject({ column: 'needs_you', control: 'ASKING' });

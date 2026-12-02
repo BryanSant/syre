@@ -546,3 +546,41 @@ func TestManagerOOMKilledEngineReportsOOM(t *testing.T) {
 	}
 	waitUntil(t, "session marked closed", func() bool { c := tm.chatInfo("c1"); return !c.Open && !c.TurnActive })
 }
+
+func TestManagerOnOpenChatsChange(t *testing.T) {
+	var mu sync.Mutex
+	changes := 0
+	tm := newTestManager(t, func(opts *ManagerOptions) {
+		opts.OnOpenChatsChange = func() {
+			mu.Lock()
+			changes++
+			mu.Unlock()
+		}
+	})
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return changes
+	}
+	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "hello"})
+	_, idx := tm.col.waitFor(t, 0, "turn_end", kind(protocol.EventTurnEnd))
+	waitUntil(t, "open change callback", func() bool { return count() >= 1 })
+	beforeClose := count()
+	sid := tm.chatInfo("c1").AgentSessionID
+	if sid == "" {
+		t.Fatal("expected non-empty AgentSessionID")
+	}
+
+	tm.CloseChat("c1")
+	waitUntil(t, "closed and callback fired", func() bool { return !tm.chatInfo("c1").Open && count() > beforeClose })
+	if got := tm.chatInfo("c1").AgentSessionID; got != sid {
+		t.Fatalf("CloseChat dropped AgentSessionID: got %q, want %q", got, sid)
+	}
+
+	// Sending a new prompt revives the session using the preserved AgentSessionID.
+	beforeReopen := count()
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t2", Text: "revive"})
+	tm.col.waitFor(t, idx+1, "second turn_end", kind(protocol.EventTurnEnd))
+	waitUntil(t, "reopen callback fired", func() bool { return tm.chatInfo("c1").Open && count() > beforeReopen })
+}

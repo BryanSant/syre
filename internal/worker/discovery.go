@@ -351,6 +351,9 @@ func passiveAgent(name string, argv func() []string) string {
 				return "" // the Claude desktop app
 			}
 		}
+		if agent == "codex" && isCodexServerArgv(argv()) {
+			return ""
+		}
 		return agent
 	}
 	rt := strings.TrimSuffix(strings.ToLower(base), ".exe")
@@ -389,6 +392,24 @@ func passiveAgent(name string, argv func() []string) string {
 	return ""
 }
 
+// isCodexServerArgv reports Codex's background server/daemon helpers (app-server,
+// mcp-server, or anything launched from packages/app-server-daemon/), which are not
+// interactive user sessions.
+func isCodexServerArgv(a []string) bool {
+	if len(a) == 0 {
+		return false
+	}
+	if strings.Contains(strings.ToLower(strings.ReplaceAll(a[0], `\`, "/")), "/app-server-daemon/") {
+		return true
+	}
+	for _, arg := range a[1:] {
+		if arg == "app-server" || arg == "mcp-server" {
+			return true
+		}
+	}
+	return false
+}
+
 // argv0Name is the command a process was started as: argv[0]'s base name, lower case,
 // without .exe.
 func argv0Name(a []string) string {
@@ -421,6 +442,10 @@ type psEntry struct {
 	comm      string
 	// agent is the agent the process runs, when the scan already matched it (by argv).
 	agent string
+	// checked is true when ScanPassiveProcesses already classified this entry with argv,
+	// so scanProcessList must not fall back to a comm-only lookup (which would undo an
+	// argv-based exclusion like Claude Desktop or codex app-server).
+	checked bool
 }
 
 // cpuMark is a process's CPU time at a scan, to turn the next one into a percentage.
@@ -471,7 +496,7 @@ func (s *SessionDiscovery) ScanPassiveProcesses(ctx context.Context) {
 		if p.Zombie || p.PID <= 1 {
 			continue
 		}
-		e := psEntry{pid: p.PID, ppid: p.PPID, comm: p.Name}
+		e := psEntry{pid: p.PID, ppid: p.PPID, comm: p.Name, checked: true}
 		if agent := passiveAgent(p.Name, func() []string { return src.Argv(p.PID) }); agent != "" {
 			// Only agent processes need their start and CPU (costly per process on Windows).
 			src.Details(&p)
@@ -532,7 +557,7 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 			continue
 		}
 		agent := p.agent
-		if agent == "" {
+		if !p.checked && agent == "" {
 			agent = passiveAgent(p.comm, func() []string { return nil })
 		}
 		if agent == "" || sourced[agent] {

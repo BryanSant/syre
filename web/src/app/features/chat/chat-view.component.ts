@@ -7,9 +7,10 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { ActivityStore } from '../../core/state/activity.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
+import { chatAlive } from '../../core/state/activity-logic';
 import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
 import { FleetStore } from '../../core/state/fleet.store';
-import { ExecutorStore, isAgentChat } from '../../core/state/executor.store';
+import { ExecutorStore, isAgentChat, isExecutorChat } from '../../core/state/executor.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ModeUiStore } from '../../modes/mode-ui.store';
 import { ALL_MACHINES, MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
@@ -22,7 +23,13 @@ import { KeepToggleComponent } from '../control/keep-toggle.component';
 import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
 import { ReleasedBannerComponent } from './released-banner.component';
 import { ChatComposerComponent, ComposerSubmit } from './composer/chat-composer.component';
-import { ComposerSelection, emptySelection, normalizeSelection, pickDefaultAccount } from './composer/composer-logic';
+import { ComposerSelection, emptySelection, findModel, normalizeSelection, pickDefaultAccount } from './composer/composer-logic';
+import {
+  SlashCommandInvocation,
+  buildChatSlashCommands,
+  formatSlashHelp,
+  matchOptionByQuery,
+} from './composer/slash-commands';
 import { legacyItems } from './legacy-adapter';
 import { ReloginService } from './relogin.service';
 import { StatusPillComponent } from './status-pill.component';
@@ -107,10 +114,10 @@ export function chatTitleFrom(text: string): string {
               <app-icon name="plus" [size]="14" />
               <span class="sy-menu-label">New chat</span>
             </button>
-            @if (orch.sessions().length) {
+            @if (switcherSessions().length) {
               <div class="sy-menu-sep"></div>
             }
-            @for (s of orch.sessions(); track s.id) {
+            @for (s of switcherSessions(); track s.id) {
               <button
                 type="button"
                 role="menuitemradio"
@@ -127,9 +134,41 @@ export function chatTitleFrom(text: string): string {
                 @if (statusOf(s); as st) {
                   @if (st !== 'idle') {
                     <sy-status-pill [status]="st" [compact]="true" />
+                  } @else if (isLive(s)) {
+                    <span class="h-2 w-2 rounded-full bg-[var(--sy-green)] shrink-0" data-testid="chat-live-dot" syTooltip="Agent engine running" aria-label="Running"></span>
+                  } @else if (isAgentSession(s)) {
+                    <span class="fs-10.5 text-[var(--sy-text-muted)] shrink-0" data-testid="chat-dormant-badge">Dormant</span>
                   }
                 }
               </button>
+            }
+            @if (standaloneHistorySessions().length) {
+              <div class="sy-menu-sep"></div>
+              <div class="px-2.5 py-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Agent chats</div>
+              @for (s of standaloneHistorySessions(); track s.id) {
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="sy-menu-item items-center"
+                  [attr.data-chat]="s.id"
+                  (click)="openStandalone(s)"
+                >
+                  <app-icon [name]="s.agent || 'executor'" [size]="14" />
+                  <span class="flex-1 min-w-0">
+                    <span class="sy-menu-label block truncate">{{ s.title }}</span>
+                    <span class="sy-menu-desc block truncate">{{ sessionSubtitle(s) }}</span>
+                  </span>
+                  @if (statusOf(s); as st) {
+                    @if (st !== 'idle') {
+                      <sy-status-pill [status]="st" [compact]="true" />
+                    } @else if (isLive(s)) {
+                      <span class="h-2 w-2 rounded-full bg-[var(--sy-green)] shrink-0" data-testid="chat-live-dot" syTooltip="Agent engine running" aria-label="Running"></span>
+                    } @else {
+                      <span class="fs-10.5 text-[var(--sy-text-muted)] shrink-0" data-testid="chat-dormant-badge">Dormant</span>
+                    }
+                  }
+                </button>
+              }
             }
           </sy-popover>
 
@@ -273,6 +312,12 @@ export function chatTitleFrom(text: string): string {
             @if (status() === 'released' || a.status === 'released') {
               <sy-released-banner [chatId]="a.id" [sessionId]="a.agent_session_id || ''" [cwd]="a.cwd || ''" />
             } @else {
+              @if (dormant()) {
+                <div role="status" class="mb-2 flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-1.5 fs-11.5 text-[var(--sy-text-muted)]" data-testid="dormant-banner">
+                  <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-text-muted)] opacity-60 shrink-0"></span>
+                  <span>Session dormant — no agent running. Send a message to revive.</span>
+                </div>
+              }
               <sy-background-jobs [activity]="activityStore.forChat(a.id)" sessionKind="chat" [sessionId]="a.id" />
               <sy-chat-composer
                 [accounts]="composerAccounts()"
@@ -288,7 +333,9 @@ export function chatTitleFrom(text: string): string {
                 [sessionId]="orch.activeSessionId()"
                 [approvalNote]="active() ? 'Changes apply live when the agent supports it, otherwise from the next turn.' : ''"
                 [blockedReason]="creating() ? 'Starting the chat…' : status() === 'suspended' ? 'Suspended: resume the chat to continue' : ''"
+                [commands]="slashCommands()"
                 (submitted)="submit($event)"
+                (command)="onSlashCommand($event)"
                 (stop)="stopTurn()"
                 (controlChange)="onControlChange($event)"
                 (refreshAccounts)="accounts.refresh(selection().workerId)"
@@ -310,7 +357,9 @@ export function chatTitleFrom(text: string): string {
               [sessionId]="orch.activeSessionId()"
               [approvalNote]="''"
               [blockedReason]="creating() ? 'Starting the chat…' : ''"
+              [commands]="slashCommands()"
               (submitted)="submit($event)"
+              (command)="onSlashCommand($event)"
               (stop)="stopTurn()"
               (controlChange)="onControlChange($event)"
               (refreshAccounts)="accounts.refresh(selection().workerId)"
@@ -358,8 +407,42 @@ export class ChatViewComponent implements OnInit {
   ];
 
   readonly active = computed(() => this.orch.sessions().find((s) => s.id === this.orch.activeSessionId()) ?? null);
+  /** Executor chats shown in the switcher (newest first). */
+  readonly switcherSessions = computed(() => {
+    const activeId = this.orch.activeSessionId();
+    return this.orch
+      .sessions()
+      .filter((s) => isExecutorChat(s) || s.id === activeId)
+      .sort((a, b) => Date.parse(b.updated_at || b.created_at || '') - Date.parse(a.updated_at || a.created_at || ''));
+  });
+  /** Standalone agent chats (including dormant history) shown under "Agent chats" in the switcher. */
+  readonly standaloneHistorySessions = computed(() => {
+    const activeId = this.orch.activeSessionId();
+    return this.orch
+      .sessions()
+      .filter((s) => isAgentChat(s) && !isExecutorChat(s) && s.id !== activeId)
+      .sort((a, b) => Date.parse(b.updated_at || b.created_at || '') - Date.parse(a.updated_at || a.created_at || ''))
+      .slice(0, 20);
+  });
+  /** True when viewing a persisted agent chat whose engine process is currently closed. */
+  readonly dormant = computed(() => {
+    const s = this.active();
+    if (!s || !isAgentChat(s)) return false;
+    const st = this.status();
+    if (st === 'released' || s.status === 'released' || st === 'suspended' || st === 'working' || st === 'starting' || st === 'needs_you') return false;
+    if (this.items().length === 0 && !s.agent_session_id) return false;
+    return !chatAlive(s, this.fleet.workers());
+  });
   readonly isApiChat = computed(() => !!this.active() && !isAgentChat(this.active()));
   readonly isAgent = computed(() => !!this.active() && isAgentChat(this.active()));
+  readonly slashCommands = computed(() =>
+    buildChatSlashCommands({
+      hasActiveChat: !!this.active(),
+      canNewChat: true,
+      canRename: !!this.active(),
+      canSwitchControls: !this.isApiChat(),
+    }),
+  );
   readonly ui = inject(ModeUiStore);
   private readonly api = inject(ApiClientService);
 
@@ -537,6 +620,19 @@ export class ChatViewComponent implements OnInit {
     return isAgentChat(s) ? this.agentChat.statusOf(s.id) : 'idle';
   }
 
+  isAgentSession(s: ChatSession): boolean {
+    return isAgentChat(s);
+  }
+
+  isLive(s: ChatSession): boolean {
+    return isAgentChat(s) && chatAlive(s, this.fleet.workers());
+  }
+
+  openStandalone(s: ChatSession): void {
+    this.switcherOpen.set(false);
+    this.ui.openInCommand(s.sid || s.id);
+  }
+
   sessionSubtitle(s: ChatSession): string {
     if (!isAgentChat(s)) return 'API-key executor';
     const acct = s.worker_id ? this.accounts.find(s.worker_id, s.account_id || '') : undefined;
@@ -549,9 +645,108 @@ export class ChatViewComponent implements OnInit {
   }
 
   newChat(): void {
+    const active = this.active();
+    if (active && isAgentChat(active)) {
+      this.agentChat.close(active.id);
+    }
+    this.switcherOpen.set(false);
+    this.renaming.set(false);
     this.draftSeeded = false;
+    this.composer()?.clear();
     this.orch.startDraft();
     queueMicrotask(() => this.composer()?.focus());
+  }
+
+  async onSlashCommand(inv: SlashCommandInvocation): Promise<void> {
+    const comp = this.composer();
+    const active = this.active();
+    switch (inv.name) {
+      case 'clear':
+        this.newChat();
+        return;
+      case 'compact':
+        if (!active) {
+          comp?.showNotice('Nothing to compact yet — start a conversation first.');
+          return;
+        }
+        await this.submit({ text: inv.raw, attachments: [] });
+        return;
+      case 'stop':
+        if (this.busy() || this.status() === 'needs_you') {
+          this.stopTurn();
+        } else {
+          comp?.showNotice('No turn is currently running.');
+        }
+        return;
+      case 'rename':
+        if (!active) return;
+        if (inv.args) {
+          try {
+            await this.orch.renameSession(active.id, inv.args);
+            comp?.showNotice(`Renamed chat to "${inv.args}".`);
+          } catch {
+            comp?.showNotice('Could not rename this chat.');
+          }
+        } else {
+          this.startRename();
+        }
+        return;
+      case 'model': {
+        const acct = comp?.selectedAccount();
+        const models = acct?.models ?? [];
+        if (!models.length) {
+          comp?.showNotice('No models available for the selected account.');
+          return;
+        }
+        const match = matchOptionByQuery(models, inv.args);
+        if (match) {
+          comp?.chooseModel(match.id);
+          comp?.showNotice(`Model switched to ${match.display_name || match.id}.`);
+        } else {
+          const list = models.map((m) => m.display_name || m.id).join(', ');
+          comp?.showNotice(inv.args ? `No model matching "${inv.args}". Available: ${list}` : `Available models: ${list}`);
+        }
+        return;
+      }
+      case 'effort': {
+        const acct = comp?.selectedAccount();
+        const model = findModel(acct ?? null, this.selection().model);
+        const efforts = model?.efforts ?? [];
+        if (!efforts.length) {
+          comp?.showNotice('This model does not have selectable effort levels.');
+          return;
+        }
+        const match = matchOptionByQuery(efforts, inv.args);
+        if (match) {
+          comp?.chooseEffort(match.id);
+          comp?.showNotice(`Effort set to ${match.label || match.id}.`);
+        } else {
+          const list = efforts.map((e) => e.label || e.id).join(', ');
+          comp?.showNotice(inv.args ? `No effort matching "${inv.args}". Available: ${list}` : `Available effort levels: ${list}`);
+        }
+        return;
+      }
+      case 'approval': {
+        const acct = comp?.selectedAccount();
+        const modes = acct?.approval_modes ?? [];
+        if (!modes.length) {
+          comp?.showNotice('No approval modes available for the selected account.');
+          return;
+        }
+        const match = matchOptionByQuery(modes, inv.args);
+        if (match) {
+          comp?.chooseApproval(match);
+          comp?.showNotice(`Approval mode set to ${match.label || match.id}.`);
+        } else {
+          const list = modes.map((m) => m.label || m.id).join(', ');
+          comp?.showNotice(inv.args ? `No approval mode matching "${inv.args}". Available: ${list}` : `Available approval modes: ${list}`);
+        }
+        return;
+      }
+      case 'help':
+        comp?.showNotice(formatSlashHelp(this.slashCommands()));
+        return;
+    }
   }
 
   async submit(msg: ComposerSubmit): Promise<void> {

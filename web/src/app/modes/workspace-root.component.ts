@@ -210,9 +210,18 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
     if (sawAdd) void this.setup.dismiss();
   }
 
-  onStarted(taskId: string): void {
-    const t = this.fleet.tasksById()[taskId];
-    if (t) this.ui.openInCommand(t.sid);
+  onStarted(ref: string): void {
+    const t = this.fleet.tasksById()[ref];
+    if (t) {
+      this.ui.openInCommand(t.sid);
+      return;
+    }
+    const c = this.orch.sessions().find((s) => s.id === ref || s.sid === ref);
+    if (c) {
+      this.ui.openInCommand(c.sid);
+      return;
+    }
+    if (ref) this.ui.openInCommand(ref);
   }
 
   private navigateToCommandTab(tab: CommandTab | null): void {

@@ -7,6 +7,14 @@ export function isAgentChat(s: ChatSession | undefined | null): boolean {
   return !!s && (s.backend === 'agent' || (!s.backend && !!s.agent));
 }
 
+/**
+ * Is this an executor chat (belongs in the pinned Executor tab, not a standalone
+ * agent session tab in Live work)?
+ */
+export function isExecutorChat(s: ChatSession | undefined | null): boolean {
+  return !!s && (!isAgentChat(s) || !!s.fleet_tools);
+}
+
 export const CHAT_NOT_CONNECTED_ERROR =
   'Not connected to the Syre hub. Your message was not sent and is still in the composer.';
 export const CHAT_CONNECTION_LOST_ERROR =
@@ -37,15 +45,33 @@ export class ExecutorStore {
 
   /** Guards against an older listChatMessages response overwriting a newer one. */
   private messagesSeq = 0;
+  /** Set once init() has run its initial selection so returning to Command never clobbers state. */
+  private initialized = false;
+  /** True after startDraft() until a session is selected, so init() preserves New chat. */
+  private draftExplicit = false;
 
   async init(): Promise<void> {
     try {
       const res = await this.api.listChatSessions();
       const list = res.sessions ?? [];
       this.sessions.set(list);
-      // No chats yet: the view shows a new-chat composer (nothing is created until the
-      // first message, and never an API-key chat by default).
-      if (list.length > 0) await this.selectSession(list[0].id);
+      const current = this.activeSessionId();
+      if (current) {
+        if (!list.some((s) => s.id === current)) {
+          this.startDraft();
+        }
+        this.initialized = true;
+        return;
+      }
+      if (this.initialized || this.draftExplicit) {
+        this.initialized = true;
+        return;
+      }
+      this.initialized = true;
+      // Pick the most recent executor chat on first load; never hijack a standalone
+      // agent chat from another tab. No executor chats yet: stay on the new-chat composer.
+      const preferred = list.find(isExecutorChat);
+      if (preferred) await this.selectSession(preferred.id);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Failed to load chat sessions');
     }
@@ -114,6 +140,7 @@ export class ExecutorStore {
     if (this.inFlightSessionId() === sessionId) {
       this.inFlightSessionId.set('');
     }
+    const removed = this.sessions().find((s) => s.id === sessionId);
     const remaining = this.sessions().filter((s) => s.id !== sessionId);
     this.sessions.set(remaining);
     if (remaining.length === 0) {
@@ -121,12 +148,15 @@ export class ExecutorStore {
       return;
     }
     if (this.activeSessionId() === sessionId) {
-      await this.selectSession(remaining[0].id);
+      const next = remaining.find(isExecutorChat) ?? (!isExecutorChat(removed) ? remaining[0] : undefined);
+      if (next) await this.selectSession(next.id);
+      else this.startDraft();
     }
   }
 
   /** Shows the new-chat composer (no active session). */
   startDraft(): void {
+    this.draftExplicit = true;
     this.activeSessionId.set('');
     this.messages.set([]);
     this.streamingBuffer.set('');
@@ -135,6 +165,7 @@ export class ExecutorStore {
   }
 
   async selectSession(sessionId: string): Promise<void> {
+    this.draftExplicit = false;
     this.activeSessionId.set(sessionId);
     this.streamingBuffer.set('');
     this.activeToolCards.set([]);

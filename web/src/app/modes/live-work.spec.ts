@@ -310,13 +310,16 @@ describe('live-work story', () => {
   });
 
   it('keeps a chat listed while its engine is open on its machine', () => {
-    const chat = (id: string): ChatSession =>
-      ({ id, sid: `c-${id}`, backend: 'agent', agent: 'claude', worker_id: 'w1', status: 'idle', title: `Chat ${id}`, created_at: iso(NOW - 3600_000), updated_at: iso(NOW - DONE_FADE_MS - 60_000) }) as ChatSession;
+    const chat = (id: string, updatedAt = iso(NOW - DONE_FADE_MS - 60_000)): ChatSession =>
+      ({ id, sid: `c-${id}`, backend: 'agent', agent: 'claude', worker_id: 'w1', status: 'idle', title: `Chat ${id}`, created_at: iso(NOW - 3600_000), updated_at: updatedAt }) as ChatSession;
     const workers = [worker('w1', 'desk', { metrics: { cpu_percent: 1, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['open'] } }), worker('w2', 'mini-pc')];
-    const story = storyFor([], [], [chat('open'), chat('closed')], workers);
+    const story = storyFor([], [], [chat('open'), chat('closed'), chat('just-closed', iso(NOW - 5_000))], workers);
     const lines = story.flatMap((p) => [...p.inFlight, ...p.done]);
     expect(lines.find((l) => l.id === 'open')?.state).toBe('idle');
     expect(lines.some((l) => l.id === 'closed')).toBe(false);
+    // A chat whose engine just closed leaves Live work immediately (belongs in History, not fading done).
+    expect(lines.some((l) => l.id === 'just-closed')).toBe(false);
+    expect(story[0].bar.done).toBe(0);
   });
 });
 

@@ -747,14 +747,8 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 	// heartbeat (the hub pings when it is quiet, so a live hub is always heard from);
 	// when nothing arrived for LinkDead, the link is dead.
 	var dead atomic.Bool
-	kickHeartbeat := func() {
-		select {
-		case d.hbKick <- struct{}{}:
-		default:
-		}
-	}
-	kickHeartbeat() // the hub learns the active tasks and vitals right after hello
-	go lv.Monitor(connCtx, kickHeartbeat, func() {
+	d.kickHeartbeat() // the hub learns the active tasks and vitals right after hello
+	go lv.Monitor(connCtx, d.kickHeartbeat, func() {
 		dead.Store(true)
 		connCancel()
 	})
@@ -1480,14 +1474,15 @@ func (d *Daemon) handleWorktreeScan(req protocol.WorktreeScanRequest) protocol.W
 	return res
 }
 
-func (d *Daemon) handleFSList(req protocol.FSListRequest) protocol.FSListResult {
-	rawPath := strings.TrimSpace(req.Path)
+// normalizeFSListPath expands leading ~ and, on Windows, accepts SCP/MSYS-style
+// drive paths such as "/c/Users/Bryan/src" -> "C:\Users\Bryan\src".
+func normalizeFSListPath(rawPath, goos, home string) string {
+	rawPath = strings.TrimSpace(rawPath)
 	if rawPath == "" {
 		rawPath = "~"
 	}
-	// Expand leading ~
-	if rawPath == "~" || strings.HasPrefix(rawPath, "~/") {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
+	if rawPath == "~" || strings.HasPrefix(rawPath, "~/") || (goos == "windows" && strings.HasPrefix(rawPath, `~\`)) {
+		if home != "" {
 			if rawPath == "~" {
 				rawPath = home
 			} else {
@@ -1495,6 +1490,23 @@ func (d *Daemon) handleFSList(req protocol.FSListRequest) protocol.FSListResult 
 			}
 		}
 	}
+	if goos == "windows" && len(rawPath) >= 2 && rawPath[0] == '/' &&
+		((rawPath[1] >= 'a' && rawPath[1] <= 'z') || (rawPath[1] >= 'A' && rawPath[1] <= 'Z')) &&
+		(len(rawPath) == 2 || rawPath[2] == '/') {
+		drive := strings.ToUpper(rawPath[1:2]) + ":"
+		rest := rawPath[2:]
+		if rest == "" || rest == "/" {
+			rawPath = drive + `\`
+		} else {
+			rawPath = drive + strings.ReplaceAll(rest, "/", `\`)
+		}
+	}
+	return rawPath
+}
+
+func (d *Daemon) handleFSList(req protocol.FSListRequest) protocol.FSListResult {
+	home, _ := os.UserHomeDir()
+	rawPath := normalizeFSListPath(req.Path, runtime.GOOS, home)
 
 	// Support type-ahead partial paths (e.g. "/Users/bsant/src/kon" -> dir="/Users/bsant/src", prefix="kon")
 	prefix := strings.ToLower(strings.TrimSpace(req.Prefix))

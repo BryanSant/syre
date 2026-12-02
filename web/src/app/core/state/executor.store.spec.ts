@@ -1,13 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeWebSocket } from '../../../testing/fake-websocket';
-import { ChatMessage } from '../models/syre.models';
+import { ChatMessage, ChatSession } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
 import { SyreSocketService } from '../services/syre-socket.service';
 import {
   CHAT_CONNECTION_LOST_ERROR,
   CHAT_NOT_CONNECTED_ERROR,
   ExecutorStore,
+  isExecutorChat,
 } from './executor.store';
 
 function msg(id: number, session: string, content: string): ChatMessage {
@@ -146,5 +147,112 @@ describe('ExecutorStore sending state machine', () => {
     await slow;
     expect(store.activeSessionId()).toBe('fast');
     expect(store.messages().map((m) => m.content)).toEqual(['history of fast']);
+  });
+});
+
+function session(id: string, overrides: Partial<ChatSession> = {}): ChatSession {
+  return {
+    id,
+    sid: `c-${id}`,
+    title: id,
+    provider: '',
+    model: '',
+    created_at: '',
+    updated_at: '',
+    ...overrides,
+  };
+}
+
+describe('ExecutorStore init and draft persistence', () => {
+  let listChatSessions: ReturnType<typeof vi.fn>;
+  let listChatMessages: ReturnType<typeof vi.fn>;
+  let store: ExecutorStore;
+
+  beforeEach(() => {
+    listChatSessions = vi.fn(async () => ({ sessions: [] as ChatSession[] }));
+    listChatMessages = vi.fn(async () => ({ messages: [] as ChatMessage[] }));
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: ApiClientService,
+          useValue: {
+            listChatSessions,
+            listChatMessages,
+            setUnauthorizedHandler: vi.fn(),
+            getFleet: vi.fn(async () => ({ workers: [], tasks: [] })),
+            getTaskEvents: vi.fn(async () => ({ events: [] })),
+          },
+        },
+      ],
+    });
+    store = TestBed.inject(ExecutorStore);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+  });
+
+  it('classifies executor chats vs standalone agent chats', () => {
+    expect(isExecutorChat(session('api'))).toBe(true);
+    expect(isExecutorChat(session('exec', { backend: 'agent', agent: 'agy', fleet_tools: true }))).toBe(true);
+    expect(isExecutorChat(session('tab', { backend: 'agent', agent: 'agy', fleet_tools: false }))).toBe(false);
+    expect(isExecutorChat(session('tab2', { agent: 'codex' }))).toBe(false);
+  });
+
+  it('picks the first executor chat on first load and never hijacks a standalone agent tab chat', async () => {
+    const standalone = session('c-tab', { backend: 'agent', agent: 'agy', fleet_tools: false });
+    const exec = session('c-exec', { backend: 'agent', agent: 'agy', fleet_tools: true });
+    listChatSessions.mockResolvedValue({ sessions: [standalone, exec] });
+
+    await store.init();
+    expect(store.activeSessionId()).toBe('c-exec');
+  });
+
+  it('stays on New chat draft when only standalone agent chats exist', async () => {
+    const standalone = session('c-tab', { backend: 'agent', agent: 'agy', fleet_tools: false });
+    listChatSessions.mockResolvedValue({ sessions: [standalone] });
+
+    await store.init();
+    expect(store.activeSessionId()).toBe('');
+  });
+
+  it('preserves New chat (startDraft) when returning to Command view calls init() again', async () => {
+    const exec = session('c-exec', { backend: 'agent', agent: 'agy', fleet_tools: true });
+    listChatSessions.mockResolvedValue({ sessions: [exec] });
+
+    await store.init();
+    expect(store.activeSessionId()).toBe('c-exec');
+
+    store.startDraft();
+    expect(store.activeSessionId()).toBe('');
+
+    // Simulate switching to Fleet and back to Command (ChatViewComponent ngOnInit -> orch.init()).
+    await store.init();
+    expect(store.activeSessionId()).toBe('');
+  });
+
+  it('preserves a user-selected older session when init() runs again', async () => {
+    const s1 = session('c-1', { backend: 'agent', agent: 'agy', fleet_tools: true });
+    const s2 = session('c-2', { backend: 'agent', agent: 'agy', fleet_tools: true });
+    listChatSessions.mockResolvedValue({ sessions: [s1, s2] });
+
+    await store.init();
+    expect(store.activeSessionId()).toBe('c-1');
+
+    await store.selectSession('c-2');
+    await store.init();
+    expect(store.activeSessionId()).toBe('c-2');
+  });
+
+  it('falls back to draft if the active session was deleted while away', async () => {
+    const s1 = session('c-1', { backend: 'agent', agent: 'agy', fleet_tools: true });
+    listChatSessions.mockResolvedValueOnce({ sessions: [s1] });
+
+    await store.init();
+    expect(store.activeSessionId()).toBe('c-1');
+
+    listChatSessions.mockResolvedValueOnce({ sessions: [] });
+    await store.init();
+    expect(store.activeSessionId()).toBe('');
   });
 });

@@ -404,6 +404,11 @@ export class LiveWorkComponent {
     for (const t of this.fleet.tasks()) {
       if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
     }
+    for (const it of this.work.items()) {
+      if (it.kind === 'chat' && it.live && it.workerId) {
+        running.set(it.workerId, (running.get(it.workerId) ?? 0) + 1);
+      }
+    }
     return running;
   });
 

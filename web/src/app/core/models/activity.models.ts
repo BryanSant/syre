@@ -282,5 +282,7 @@ export interface ProjectGroup {
   items: WorkItem[];
 }
 
+export const DEFAULT_WORK_KEY = 'default';
+export const DEFAULT_WORK_NAME = 'Default';
 export const OTHER_WORK_KEY = 'other';
 export const OTHER_WORK_NAME = 'Other work';

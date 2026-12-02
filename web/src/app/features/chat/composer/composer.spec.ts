@@ -12,6 +12,7 @@ import { AgentAccount } from '../../../core/models/agent-chat.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import { resetTooltipWarmState } from '../../../shared/tooltip.directive';
 import { ChatComposerComponent, ComposerSubmit } from './chat-composer.component';
+import { SlashCommandDef, SlashCommandInvocation, buildChatSlashCommands } from './slash-commands';
 import { joinDictation, speechErrorMessage, transcriptOf } from './speech-dictation';
 import {
   ComposerSelection,
@@ -117,7 +118,9 @@ describe('composer logic', () => {
       [accounts]="accounts()"
       [(selection)]="selection"
       [busy]="busy()"
+      [commands]="commands()"
       (submitted)="sent.push($event)"
+      (command)="ran.push($event)"
       (controlChange)="changes.push($event)"
       (stop)="stops = stops + 1"
     />
@@ -129,7 +132,9 @@ class Host {
     normalizeSelection({ ...emptySelection(), workerId: FIXTURE_WORKER_ID }, claudeAccount()),
   );
   readonly busy = signal(false);
+  readonly commands = signal<readonly SlashCommandDef[]>([]);
   sent: ComposerSubmit[] = [];
+  ran: SlashCommandInvocation[] = [];
   changes: Array<Partial<ComposerSelection>> = [];
   stops = 0;
 }
@@ -464,6 +469,91 @@ describe('ChatComposerComponent', () => {
       expect(transcriptOf({ resultIndex: 1, results })).toEqual({ final: 'one ', interim: 'two' });
       expect(speechErrorMessage('aborted')).toBe('');
       expect(speechErrorMessage('audio-capture')).toContain('No microphone');
+    });
+  });
+
+  describe('slash commands', () => {
+    const allCmds = buildChatSlashCommands({
+      hasActiveChat: true,
+      canNewChat: true,
+      canRename: true,
+      canSwitchControls: true,
+    });
+
+    it('opens the slash menu on /, filters on typing, and executes /clear on Enter', async () => {
+      const { render, $, host } = await setup();
+      host.commands.set(allCmds);
+      await render();
+
+      const ta = $<HTMLTextAreaElement>('textarea');
+      ta.value = '/';
+      ta.dispatchEvent(new Event('input'));
+      await render();
+      expect($('[data-testid="slash-menu"]')).toBeTruthy();
+
+      ta.value = '/cl';
+      ta.dispatchEvent(new Event('input'));
+      await render();
+      const options = Array.from(document.querySelectorAll('[data-testid="slash-menu"] [role="option"]'));
+      expect(options.map((o) => o.getAttribute('data-slash-cmd'))).toEqual(['clear']);
+
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await render();
+      expect(host.ran).toEqual([{ name: 'clear', args: '', raw: '/clear' }]);
+      expect(host.sent).toEqual([]);
+      expect(ta.value).toBe('');
+    });
+
+    it('supports Tab completion with arguments and passes unknown /commands through', async () => {
+      const { render, $, host } = await setup();
+      host.commands.set(allCmds);
+      await render();
+
+      const ta = $<HTMLTextAreaElement>('textarea');
+      ta.value = '/com';
+      ta.dispatchEvent(new Event('input'));
+      await render();
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      await render();
+      expect(ta.value).toBe('/compact ');
+      expect($('[data-testid="slash-menu"]')).toBeNull();
+
+      ta.value = '/compact keep schema';
+      ta.dispatchEvent(new Event('input'));
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await render();
+      expect(host.ran).toEqual([{ name: 'compact', args: 'keep schema', raw: '/compact keep schema' }]);
+      expect(host.sent).toEqual([]);
+
+      // Unrecognized slash commands pass through to the agent.
+      ta.value = '/plan build feature';
+      ta.dispatchEvent(new Event('input'));
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await render();
+      expect(host.sent).toEqual([{ text: '/plan build feature', attachments: [] }]);
+    });
+
+    it('allows /stop while busy and dismisses menu on Escape', async () => {
+      const { render, $, host } = await setup();
+      host.commands.set(allCmds);
+      host.busy.set(true);
+      await render();
+
+      const ta = $<HTMLTextAreaElement>('textarea');
+      ta.value = '/st';
+      ta.dispatchEvent(new Event('input'));
+      await render();
+      expect($('[data-testid="slash-menu"]')).toBeTruthy();
+
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await render();
+      expect($('[data-testid="slash-menu"]')).toBeNull();
+
+      ta.value = '/stop';
+      ta.dispatchEvent(new Event('input'));
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await render();
+      expect(host.ran).toEqual([{ name: 'stop', args: '', raw: '/stop' }]);
     });
   });
 });

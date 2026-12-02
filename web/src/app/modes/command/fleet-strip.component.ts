@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { RouterLink } from '@angular/router';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { FleetStore } from '../../core/state/fleet.store';
+import { WorkStore } from '../../core/state/work.store';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ModeUiStore } from '../mode-ui.store';
 import { machineLoadLabel, occupiesSlot } from '../../core/state/work-logic';
@@ -50,6 +51,7 @@ import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
 })
 export class FleetStripComponent {
   private readonly fleet = inject(FleetStore);
+  private readonly work = inject(WorkStore);
   private readonly socket = inject(SyreSocketService);
   private readonly ui = inject(ModeUiStore);
 
@@ -66,6 +68,11 @@ export class FleetStripComponent {
     const running = new Map<string, number>();
     for (const t of this.fleet.tasks()) {
       if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
+    }
+    for (const it of this.work.items()) {
+      if (it.kind === 'chat' && it.live && it.workerId) {
+        running.set(it.workerId, (running.get(it.workerId) ?? 0) + 1);
+      }
     }
     const heat = this.fleet.heatByWorker();
     return this.fleet.workers().map((w) => {

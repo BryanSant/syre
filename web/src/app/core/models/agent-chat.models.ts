@@ -300,15 +300,21 @@ export interface WorkerAgentAccount extends AgentAccount {
 
 /** Fields the PWA sends when creating an agent chat. */
 export interface AgentChatCreateRequest {
-  title: string;
-  worker_id: string;
-  agent: string;
-  account_id: string;
+  title?: string;
+  worker_id?: string;
+  agent?: string;
+  account_id?: string;
   model?: string;
   effort?: string;
   approval_mode?: string;
   cwd?: string;
   fleet_tools?: boolean;
+  project_id?: string;
+  ticket_id?: string;
+  repo_id?: string;
+  branch?: string;
+  use_worktree?: boolean;
+  new_task?: { title: string; kind?: string; repo_ids?: string[] };
 }
 
 /** PATCH /api/chats/{id}: rename or change session settings. */

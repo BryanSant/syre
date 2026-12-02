@@ -77,6 +77,9 @@ type ManagerOptions struct {
 	// speaking, ...) whenever it changes. It is called with the chat's lock held and must
 	// not block (syred hands it to a rate-limiting activity.Publisher).
 	OnActivity func(protocol.SessionActivity)
+	// OnOpenChatsChange, when set, is called (outside chat locks) whenever a chat engine
+	// opens or closes so syred can push an immediate open_chats heartbeat to the hub.
+	OnOpenChatsChange func()
 	// MachineName is included in post-turn RunDigests for ticket-backed chats.
 	MachineName string
 	// VerifyTimeout overrides the default 20m verification command timeout when
@@ -994,6 +997,7 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	}
 	c.lastActivity = m.opts.Now()
 	c.mu.Unlock()
+	m.notifyOpenChatsChange()
 	if d, ok := sess.(interface{ Done() <-chan struct{} }); ok {
 		m.wg.Add(1)
 		go m.watchDone(c, gen, d.Done())
@@ -1167,6 +1171,7 @@ func (m *Manager) closeSession(c *chatState, why string) {
 		vcancel()
 	}
 	if s != nil {
+		m.notifyOpenChatsChange()
 		m.thawForClose(c, s)
 		m.rememberSessionID(c, s)
 		closeWithTimeout(s, m.log, c.id)
@@ -1242,6 +1247,12 @@ func (m *Manager) isClosed() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.closed
+}
+
+func (m *Manager) notifyOpenChatsChange() {
+	if m.opts.OnOpenChatsChange != nil {
+		m.opts.OnOpenChatsChange()
+	}
 }
 
 // --- events ---------------------------------------------------------------------------
@@ -1416,6 +1427,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 	c.mu.Unlock()
 
 	if dead != nil {
+		m.notifyOpenChatsChange()
 		go closeWithTimeout(dead, m.log, c.id)
 	}
 	if failure != nil && m.opts.OnFailure != nil {

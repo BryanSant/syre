@@ -1,10 +1,12 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { AgentAccount } from '../core/models/agent-chat.models';
-import { PermissionMode, Repo, SessionKind, Worker } from '../core/models/syre.models';
-import { ApiClientService, ApiError } from '../core/services/api-client.service';
+import { Repo, SessionKind, Worker } from '../core/models/syre.models';
+import { ApiError } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
+import { AgentChatStore } from '../core/state/agent-chat.store';
 import { FleetStore } from '../core/state/fleet.store';
+import { chatTitleFrom } from '../features/chat/chat-view.component';
 import { ChatComposerComponent, ComposerSubmit } from '../features/chat/composer/chat-composer.component';
 import { ComposerSelection, emptySelection, findModel, normalizeSelection, pickDefaultAccount } from '../features/chat/composer/composer-logic';
 import { ReloginService } from '../features/chat/relogin.service';
@@ -24,7 +26,7 @@ export interface SessionDispatchRequest {
 }
 
 /**
- * New session dialog: dispatches an agent session using the shared chat composer
+ * New session dialog: starts an agent chat session using the shared chat composer
  * (account chip, model·effort, approval mode, machine · folder context bar).
  */
 import { phoneSignal } from '../modes/media';
@@ -70,7 +72,7 @@ import { phoneSignal } from '../modes/media';
           sendLabel="Start session"
           [hideSend]="true"
           [showContext]="false"
-          placeholder="What should the agent do? Leave empty for an interactive session"
+          placeholder="What should the agent do? Leave empty to start a blank chat"
           (submitted)="start($event)"
           (refreshAccounts)="agentAccounts.refresh(selection().workerId)"
           (showRelogin)="showRelogin($event)"
@@ -97,16 +99,6 @@ import { phoneSignal } from '../modes/media';
           </div>
         </div>
       }
-
-      <div class="fs-12" [class.hidden]="phoneStep()">
-        <label class="flex items-start gap-2.5 cursor-pointer">
-          <input type="checkbox" class="mt-0.5 accent-[#6d8fbf]" data-testid="dispatch-sandboxed" [checked]="sandboxed()" (change)="sandboxed.set($any($event.target).checked)" />
-          <span>
-            <span class="block text-[var(--sy-text)]">Run sandboxed</span>
-            <span class="block fs-11.5 text-[var(--sy-text-muted)]">Restrict the session to its folder on the machine.</span>
-          </span>
-        </label>
-      </div>
 
       @if (error()) {
         <div role="alert" class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f6c0c0]">{{ error() }}</div>
@@ -136,14 +128,14 @@ import { phoneSignal } from '../modes/media';
   `,
 })
 export class SessionDispatchModalComponent implements OnInit {
-  private readonly api = inject(ApiClientService);
+  private readonly agentChat = inject(AgentChatStore);
   private readonly relogin = inject(ReloginService);
   readonly fleet = inject(FleetStore);
   readonly agentAccounts = inject(AgentAccountsStore);
 
   readonly request = input.required<SessionDispatchRequest>();
   readonly close = output<void>();
-  /** The new session's task id, once it was dispatched. */
+  /** The new chat session's sid (or id), once it was created. */
   readonly started = output<string>();
 
   private readonly composer = viewChild(ChatComposerComponent);
@@ -163,7 +155,6 @@ export class SessionDispatchModalComponent implements OnInit {
   workContext: Partial<WorkContext> = {};
   /** The session-defaults machine (settings, last used). */
   defaultWorkerId = '';
-  readonly sandboxed = signal(false);
   readonly fallbackAgent = signal('claude');
   readonly submitting = signal(false);
   readonly error = signal('');
@@ -177,7 +168,7 @@ export class SessionDispatchModalComponent implements OnInit {
   private preferredAgent = '';
   private preferredModel = '';
 
-  /** Every agent account on the chosen machine (PTY sessions don't need chat support). */
+  /** Every agent account on the chosen machine (the picker disables accounts without chat support). */
   readonly accounts = computed(() => this.agentAccounts.accountsFor(this.selection().workerId));
   readonly account = computed<AgentAccount | null>(() => this.accounts().find((a) => a.id === this.selection().accountId) ?? null);
   readonly machineName = computed(() => this.fleet.workersById()[this.selection().workerId]?.name || 'This machine');
@@ -203,7 +194,6 @@ export class SessionDispatchModalComponent implements OnInit {
 
   ngOnInit(): void {
     const { worker, repo, context } = this.request();
-    this.sandboxed.set((this.fleet.settings().default_permission_mode || 'full_access') === 'sandboxed');
 
     const resolved = this.fleet.resolveSessionDefaults(worker?.id || '');
     this.preferredAgent = resolved.agent;
@@ -256,7 +246,7 @@ export class SessionDispatchModalComponent implements OnInit {
     if (this.work()?.problem) return false;
     if (this.accounts().length === 0) return !!this.fallbackAgent();
     const a = this.account();
-    return !!a && a.auth?.state !== 'logged_out';
+    return !!a && a.auth?.state !== 'logged_out' && a.chat_supported !== false;
   }
 
   /** The footer button sends the composer's prompt. */
@@ -282,34 +272,37 @@ export class SessionDispatchModalComponent implements OnInit {
     this.error.set('');
     const sel = this.selection();
     const account = this.account();
-    const where = dispatchFields(this.retryOnCreatedTicket(this.work() ?? { repoIds: [], paths: [], worktree: false, kind: 'chat', cwd: sel.cwd, problem: '', workerId: sel.workerId }));
-    const perm: PermissionMode = this.sandboxed() ? 'sandboxed' : 'full_access';
+    const workSel = this.retryOnCreatedTicket(
+      this.work() ?? { repoIds: [], paths: [], worktree: false, kind: 'chat', cwd: sel.cwd, problem: '', workerId: sel.workerId },
+    );
+    const where = dispatchFields(workSel);
+    const prompt = ev.text.trim();
+    const title = prompt ? chatTitleFrom(prompt) : workSel.newTaskTitle?.trim() || undefined;
     try {
-      const res = await this.api.createSession({
-        worker_selector: sel.workerId ? { worker_id: sel.workerId } : undefined,
-        project_id: where.project_id,
-        ticket_id: where.ticket_id,
-        new_task: where.new_task,
-        repo_id: where.repo_id,
-        session_kind: 'chat',
-        agent: account?.agent || this.fallbackAgent(),
-        account_id: account?.id || undefined,
-        model: (account && sel.model) || undefined,
-        effort: (account && sel.effort) || undefined,
-        approval_mode: (account && sel.approvalMode) || undefined,
-        repo_path: where.repo_path,
-        branch: where.branch,
-        use_worktree: where.use_worktree,
-        prompt: ev.text.trim(),
-        mode: 'interactive',
-        origin: 'direct',
-        permission_mode: perm,
-      });
-      await Promise.all([this.fleet.refresh(), this.fleet.loadSettings()]);
-      const task = this.fleet.tasksById()[res.task_id];
-      if (task) {
-        this.started.emit(task.id);
+      const chat = await this.agentChat.create(
+        {
+          title,
+          worker_id: sel.workerId || undefined,
+          agent: account?.agent || this.fallbackAgent(),
+          account_id: account?.id || undefined,
+          model: (account && sel.model) || undefined,
+          effort: (account && sel.effort) || undefined,
+          approval_mode: (account && sel.approvalMode) || undefined,
+          cwd: where.repo_path || sel.cwd || '~',
+          fleet_tools: false,
+          project_id: where.project_id,
+          ticket_id: where.ticket_id,
+          repo_id: where.repo_id,
+          branch: where.branch,
+          use_worktree: where.use_worktree,
+          new_task: where.new_task,
+        },
+        { select: false },
+      );
+      if (prompt) {
+        this.agentChat.send(chat, prompt, []);
       }
+      this.started.emit(chat.sid || chat.id);
       this.composer()?.clear();
       this.close.emit();
     } catch (err) {

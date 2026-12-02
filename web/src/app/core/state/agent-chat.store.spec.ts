@@ -395,4 +395,18 @@ describe('AgentChatStore', () => {
       expect(searchAgentChatEvents).toHaveBeenCalledWith(FIXTURE_CHAT_ID, 'needle', true);
     });
   });
+
+  describe('chat close (SYR-E2D56)', () => {
+    it('sends chat.close over the socket without deleting the session', () => {
+      socket.connect();
+      const ws = FakeWebSocket.last!;
+      ws.open();
+
+      expect(store.close('')).toBe(false);
+      expect(store.close(FIXTURE_CHAT_ID)).toBe(true);
+      expect(frames(ws, CHAT_PROTOCOL.wsClose)).toEqual([
+        { session_id: FIXTURE_CHAT_ID, chat_id: FIXTURE_CHAT_ID },
+      ]);
+    });
+  });
 });

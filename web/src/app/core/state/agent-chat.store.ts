@@ -450,6 +450,12 @@ export class AgentChatStore {
     return this.transport.control({ chat_id: chatId, cancel: true });
   }
 
+  /** Closes the chat's engine process on the worker (the chat stays in history and resumes on next send). */
+  close(chatId: string): boolean {
+    if (!chatId) return false;
+    return this.transport.close(chatId);
+  }
+
   /** Live model / effort / approval change; also persisted on the session. */
   control(chatId: string, changes: Omit<ChatControlFrame, 'chat_id' | 'cancel'>): boolean {
     const clean = Object.fromEntries(Object.entries(changes).filter(([, v]) => v)) as typeof changes;
@@ -492,14 +498,16 @@ export class AgentChatStore {
     this.applyScope(await this.api.setChatScope(chatId, scope));
   }
 
-  /** Creates an agent chat, adds it to the session list and selects it. */
-  async create(req: AgentChatCreateRequest): Promise<ChatSession> {
+  /** Creates an agent chat, adds it to the session list and optionally selects it as the active executor session. */
+  async create(req: AgentChatCreateRequest, opts?: { select?: boolean }): Promise<ChatSession> {
     const created = await this.api.createAgentChat(req);
     const session: ChatSession = { backend: 'agent', ...req, ...created };
     this.orch.sessions.update((s) => [session, ...s.filter((x) => x.id !== session.id)]);
     this.transcripts.update((m) => ({ ...m, [session.id]: emptyTranscript(session.id, 'idle') }));
     this.setWindow(session.id, emptyWindow());
-    await this.orch.selectSession(session.id);
+    if (opts?.select ?? true) {
+      await this.orch.selectSession(session.id);
+    }
     return session;
   }
 }

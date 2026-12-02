@@ -8,9 +8,18 @@ import { ExecutorStore } from '../../core/state/executor.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ElicitationAnswer } from './transcript/elicitation-card.component';
 import { ActivityStore } from '../../core/state/activity.store';
+import { chatAlive } from '../../core/state/activity-logic';
+import { FleetStore } from '../../core/state/fleet.store';
+import { ModeUiStore } from '../../modes/mode-ui.store';
 import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
 import { ChatComposerComponent, ComposerSubmit } from './composer/chat-composer.component';
-import { ComposerSelection, emptySelection, normalizeSelection } from './composer/composer-logic';
+import { ComposerSelection, emptySelection, findModel, normalizeSelection } from './composer/composer-logic';
+import {
+  SlashCommandInvocation,
+  buildChatSlashCommands,
+  formatSlashHelp,
+  matchOptionByQuery,
+} from './composer/slash-commands';
 import { ReleasedBannerComponent } from './released-banner.component';
 import { ReloginService } from './relogin.service';
 import { ChatTranscriptComponent } from './transcript/chat-transcript.component';
@@ -95,6 +104,12 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
                 </button>
               </div>
             }
+            @if (dormant()) {
+              <div role="status" class="mb-2 flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-1.5 fs-11.5 text-[var(--sy-text-muted)]" data-testid="dormant-banner">
+                <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-text-muted)] opacity-60 shrink-0"></span>
+                <span>Session dormant — no agent running. Send a message to revive.</span>
+              </div>
+            }
             <sy-background-jobs [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
             <sy-chat-composer
               [accounts]="composerAccounts()"
@@ -106,7 +121,9 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
               [placeholder]="placeholder()"
               approvalNote="Changes apply live when the agent supports it, otherwise from the next turn."
               [blockedReason]="blocked() ? 'Suspended: resume the chat to continue' : ''"
+              [commands]="slashCommands()"
               (submitted)="submitComposer($event)"
+              (command)="onSlashCommand($event)"
               (stop)="agentChat.cancel(s.id)"
               (controlChange)="onControlChange($event)"
               (refreshAccounts)="accounts.refresh(selection().workerId)"
@@ -127,12 +144,23 @@ export class SessionChatComponent {
 
   readonly agentChat = inject(AgentChatStore);
   private readonly orch = inject(ExecutorStore);
+  private readonly fleet = inject(FleetStore);
   readonly accounts = inject(AgentAccountsStore);
   private readonly socket = inject(SyreSocketService);
   private readonly activityStore = inject(ActivityStore);
   private readonly relogin = inject(ReloginService);
+  private readonly ui = inject(ModeUiStore, { optional: true });
   private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
   readonly composer = viewChild(ChatComposerComponent);
+
+  readonly slashCommands = computed(() =>
+    buildChatSlashCommands({
+      hasActiveChat: !!this.session(),
+      canNewChat: !!this.ui,
+      canRename: !!this.session(),
+      canSwitchControls: true,
+    }),
+  );
 
   private static seq = 0;
   readonly inputId = `sy-session-reply-${++SessionChatComponent.seq}`;
@@ -145,6 +173,12 @@ export class SessionChatComponent {
   readonly busy = computed(() => ['working', 'starting'].includes(this.transcript().status));
   readonly released = computed(() => this.transcript().status === 'released' || this.session()?.status === 'released');
   readonly blocked = computed(() => this.transcript().status === 'suspended' || this.released());
+  readonly dormant = computed(() => {
+    const s = this.session();
+    if (!s || this.blocked() || this.busy() || this.transcript().status === 'needs_you') return false;
+    if (this.transcript().items.length === 0 && !s.agent_session_id) return false;
+    return !chatAlive(s, this.fleet.workers());
+  });
   readonly placeholder = computed(() =>
     this.blocked() ? 'Suspended: resume it to reply' : `Reply to ${this.session()?.agent || 'this agent'}…`,
   );
@@ -214,6 +248,101 @@ export class SessionChatComponent {
     if (!s || this.blocked()) return;
     const paths = msg.attachments.map((a) => a.remotePath);
     if (this.agentChat.send(s, msg.text, paths)) this.composer()?.clear();
+  }
+
+  async onSlashCommand(inv: SlashCommandInvocation): Promise<void> {
+    const s = this.session();
+    const comp = this.composer();
+    if (!s) return;
+    switch (inv.name) {
+      case 'clear':
+        this.agentChat.close(s.id);
+        comp?.clear();
+        this.ui?.newSession('chat', null, {
+          workerId: s.worker_id || undefined,
+          paths: s.cwd ? [s.cwd] : [],
+        });
+        return;
+      case 'compact':
+        if (!this.blocked()) {
+          this.agentChat.send(s, inv.raw);
+        }
+        return;
+      case 'stop':
+        if (this.busy() || this.transcript().status === 'needs_you') {
+          this.agentChat.cancel(s.id);
+        } else {
+          comp?.showNotice('No turn is currently running.');
+        }
+        return;
+      case 'rename':
+        if (!inv.args) {
+          comp?.showNotice('Usage: /rename <new title>');
+          return;
+        }
+        try {
+          await this.orch.renameSession(s.id, inv.args);
+          comp?.showNotice(`Renamed chat to "${inv.args}".`);
+        } catch {
+          comp?.showNotice('Could not rename this chat.');
+        }
+        return;
+      case 'model': {
+        const acct = comp?.selectedAccount();
+        const models = acct?.models ?? [];
+        if (!models.length) {
+          comp?.showNotice('No models available for the selected account.');
+          return;
+        }
+        const match = matchOptionByQuery(models, inv.args);
+        if (match) {
+          comp?.chooseModel(match.id);
+          comp?.showNotice(`Model switched to ${match.display_name || match.id}.`);
+        } else {
+          const list = models.map((m) => m.display_name || m.id).join(', ');
+          comp?.showNotice(inv.args ? `No model matching "${inv.args}". Available: ${list}` : `Available models: ${list}`);
+        }
+        return;
+      }
+      case 'effort': {
+        const acct = comp?.selectedAccount();
+        const model = findModel(acct ?? null, this.selection().model);
+        const efforts = model?.efforts ?? [];
+        if (!efforts.length) {
+          comp?.showNotice('This model does not have selectable effort levels.');
+          return;
+        }
+        const match = matchOptionByQuery(efforts, inv.args);
+        if (match) {
+          comp?.chooseEffort(match.id);
+          comp?.showNotice(`Effort set to ${match.label || match.id}.`);
+        } else {
+          const list = efforts.map((e) => e.label || e.id).join(', ');
+          comp?.showNotice(inv.args ? `No effort matching "${inv.args}". Available: ${list}` : `Available effort levels: ${list}`);
+        }
+        return;
+      }
+      case 'approval': {
+        const acct = comp?.selectedAccount();
+        const modes = acct?.approval_modes ?? [];
+        if (!modes.length) {
+          comp?.showNotice('No approval modes available for the selected account.');
+          return;
+        }
+        const match = matchOptionByQuery(modes, inv.args);
+        if (match) {
+          comp?.chooseApproval(match);
+          comp?.showNotice(`Approval mode set to ${match.label || match.id}.`);
+        } else {
+          const list = modes.map((m) => m.label || m.id).join(', ');
+          comp?.showNotice(inv.args ? `No approval mode matching "${inv.args}". Available: ${list}` : `Available approval modes: ${list}`);
+        }
+        return;
+      }
+      case 'help':
+        comp?.showNotice(formatSlashHelp(this.slashCommands()));
+        return;
+    }
   }
 
   onControlChange(change: Partial<ComposerSelection>): void {

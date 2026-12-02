@@ -1,6 +1,8 @@
 import { displayId } from '../models/ticket-label';
 import {
   ActivityState,
+  DEFAULT_WORK_KEY,
+  DEFAULT_WORK_NAME,
   HEAT_HOT_AT,
   HEAT_WARM_AT,
   LoadLevel,
@@ -329,10 +331,10 @@ export interface GroupInputs {
 }
 
 /**
- * Groups tasks and chats by project with counts and narration. Sessions with no project
- * (or the default project) go under "Other work"; chats and observed sessions are placed by
- * their cwd when it maps to a project's repo. Scratch terminals, shells, the executor
- * chat itself and API-backend chats are not work items.
+ * Groups tasks and chats by project with counts and narration. Non-Syre (observed)
+ * sessions with no matched project go under "Other work"; Syre-originated sessions
+ * (including Executor and direct agent chats) with no matched project go under "Default".
+ * Scratch terminals, shells and API-backend chats are not work items.
  */
 /** Chat statuses during which a chat is in use whatever its machine reports. */
 const CHAT_BUSY = new Set(['starting', 'working', 'needs_you', 'suspended']);
@@ -346,6 +348,8 @@ export function chatAlive(c: ChatSession, workers: Worker[]): boolean {
 
 export function groupWork(inp: GroupInputs): ProjectGroup[] {
   const workerList: Worker[] = Array.isArray(inp.workers) ? inp.workers : Object.values(inp.workers ?? {});
+  const defaultProj = inp.projects.find((p) => p.is_default) ?? null;
+  const defaultKey = defaultProj?.id ?? DEFAULT_WORK_KEY;
   const real = new Map(inp.projects.filter((p) => !p.is_default).map((p) => [p.id, p]));
   const items = new Map<string, WorkItem[]>();
   const add = (key: string, it: WorkItem) => {
@@ -353,8 +357,10 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
     if (list) list.push(it);
     else items.set(key, [it]);
   };
-  const place = (projectId: string | null | undefined): string =>
-    projectId && real.has(projectId) ? projectId : OTHER_WORK_KEY;
+  const place = (projectId: string | null | undefined, observed: boolean): string => {
+    if (projectId && real.has(projectId)) return projectId;
+    return observed ? OTHER_WORK_KEY : defaultKey;
+  };
 
   for (const t of inp.tasks) {
     if (t.origin === 'scratch' || t.agent === 'shell') continue;
@@ -367,7 +373,7 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
     const a = inp.activityOf(`task:${t.id}`) ?? activityFromTaskStatus(t);
     const title = taskTitle(t);
     const now = taskNow(t, a);
-    add(place(pid), {
+    add(place(pid, observed), {
       kind: 'task',
       id: t.id,
       sid: t.sid,
@@ -387,10 +393,11 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
     });
   }
   for (const c of inp.chats) {
-    if (c.fleet_tools || (c.backend && c.backend !== 'agent')) continue;
+    if (c.backend && c.backend !== 'agent') continue;
+    if (!c.backend && !c.agent) continue;
     const a = inp.activityOf(`chat:${c.id}`) ?? activityFromChatStatus(c);
     const now = chatNow(c, a);
-    add(place(projectForPath(inp.repos, c.worker_id, c.cwd, inp.workers)), {
+    add(place(projectForPath(inp.repos, c.worker_id, c.cwd, inp.workers), false), {
       kind: 'chat',
       id: c.id,
       sid: c.sid,
@@ -416,8 +423,10 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
       counts[it.bucket]++;
       if (it.activity.state === 'error') counts.failed++;
     }
-    const project = key === OTHER_WORK_KEY ? null : (real.get(key) ?? null);
-    const name = project?.name ?? OTHER_WORK_NAME;
+    const project =
+      key === OTHER_WORK_KEY ? null : key === defaultKey ? defaultProj : (real.get(key) ?? null);
+    const name =
+      key === OTHER_WORK_KEY ? OTHER_WORK_NAME : key === defaultKey ? (defaultProj?.name || DEFAULT_WORK_NAME) : (project?.name ?? OTHER_WORK_NAME);
     const head = headlineFor(project, list, counts);
     groups.push({ key, projectId: project?.id ?? null, name, headline: head.text, headlineSource: head.source, counts, items: list });
   }

@@ -851,6 +851,57 @@ func TestTimeoutErrorDoesNotFailChat(t *testing.T) {
 	}
 }
 
+func TestCreateChatWithNewTaskCreatesTicketAndHandlesRetry(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	ctx := context.Background()
+	proj, repos := newTaskProject(t, cs.st)
+	repo := repos[0]
+
+	// Happy path: creates the ticket, binds the repo with target branch, and links the chat.
+	code, raw := cs.api(t, http.MethodPost, "/api/chats", map[string]any{
+		"worker_id":    "w1",
+		"agent":        "claude",
+		"account_id":   "claude",
+		"cwd":          "/src/syre",
+		"project_id":   proj.ID,
+		"repo_id":      repo.ID,
+		"branch":       "fix/flaky-test",
+		"use_worktree": true,
+		"new_task":     map[string]any{"title": "Fix flaky test", "repo_ids": []string{repo.ID}},
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("POST /api/chats with new_task: %d %s", code, raw)
+	}
+	var created store.ChatSession
+	_ = json.Unmarshal(raw, &created)
+	if created.TicketID == "" || created.Title != "Fix flaky test" {
+		t.Fatalf("created chat = %+v, want TicketID and title", created)
+	}
+	bindings, err := cs.st.ListTicketRepoBindings(ctx, created.TicketID)
+	if err != nil || len(bindings) != 1 || bindings[0].RepoID != repo.ID || bindings[0].TargetBranch != "fix/flaky-test" {
+		t.Fatalf("bindings = %+v, err=%v", bindings, err)
+	}
+
+	// Failure after ticket creation (unknown worker_id): returns 400 with ticket_id and ticket_sid for retry.
+	code, raw = cs.api(t, http.MethodPost, "/api/chats", map[string]any{
+		"worker_id":  "no-such-worker",
+		"agent":      "claude",
+		"project_id": proj.ID,
+		"repo_id":    repo.ID,
+		"new_task":   map[string]any{"title": "Retry me", "repo_ids": []string{repo.ID}},
+	})
+	if code != http.StatusBadRequest {
+		t.Fatalf("failed chat with new_task: %d %s, want 400", code, raw)
+	}
+	var errResp map[string]string
+	_ = json.Unmarshal(raw, &errResp)
+	if errResp["ticket_id"] == "" || errResp["ticket_sid"] == "" {
+		t.Fatalf("error response missing ticket details: %s", raw)
+	}
+}
+
 // A worker's report lists all its accounts: one it stops listing (an agent Syre dropped,
 // a removed config entry) leaves the hub instead of lingering in the footer.
 func TestAgentCapabilitiesDropUnreportedAccounts(t *testing.T) {

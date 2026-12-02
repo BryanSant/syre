@@ -20,6 +20,8 @@ export const CHAT_PROTOCOL = {
   wsRespond: 'chat.respond',
   /** {session_id, chat_id, cancel?, model?, effort?, approval_mode?} (the hub reads session_id) */
   wsControl: 'chat.control',
+  /** {session_id, chat_id} — closes the chat's engine process on the worker (history stays resumable). */
+  wsClose: 'chat.close',
   /** Existing per-session fan-out scoping. */
   wsSubscribe: 'chat.subscribe',
   wsUnsubscribe: 'chat.unsubscribe',

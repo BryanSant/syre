@@ -94,9 +94,10 @@ func (d *Daemon) initChat() {
 		Sink:        d.sendChatEvent,
 		Logger:      d.logger,
 		OnFailure:   d.onChatFailure,
-		OnRateLimit: d.onChatRateLimit,
-		OnActivity:  d.activity.Update,
-		MachineName: d.cfg.Name,
+		OnRateLimit:       d.onChatRateLimit,
+		OnActivity:        d.activity.Update,
+		OnOpenChatsChange: d.kickHeartbeat,
+		MachineName:       d.cfg.Name,
 		// The executor's skills (SYR-BPFVN), kept in syred's state dir.
 		SkillPluginDir: chat.SkillPluginDir(d.stateDir()),
 		ProvisionBindings: func(ctx context.Context, ticketSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedWorktrees, error) {

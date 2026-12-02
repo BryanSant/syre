@@ -214,13 +214,18 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       }
       if (it.bucket === 'done') {
         const at = doneAt(it, inp.items[it.id]);
+        // Shells still running after the end keep the line until they exit.
+        const running = (it.activity.shells ?? 0) > 0 || !!it.activity.subagents?.length;
+        // A closed/dormant chat belongs in History, not Live work (unless its shells are still running).
+        if (it.kind === 'chat') {
+          if (running) done.push(lineFor(it, g.name, inp));
+          continue;
+        }
         // Only work Syre ran counts toward the bar (an idle observed session isn't "done").
         if (at >= inp.today && !it.observed) {
           doneToday++;
           doneByWorker[it.workerId || ''] = (doneByWorker[it.workerId || ''] ?? 0) + 1;
         }
-        // Shells still running after the end keep the line until they exit.
-        const running = (it.activity.shells ?? 0) > 0 || !!it.activity.subagents?.length;
         if ((inp.now - at < DONE_FADE_MS || running) && !it.observed) done.push(lineFor(it, g.name, inp));
         continue;
       }

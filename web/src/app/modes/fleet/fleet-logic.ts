@@ -472,6 +472,11 @@ export interface RowInputs {
 export function machineRows(inp: RowInputs): MachineRow[] {
   const running = new Map<string, number>();
   for (const t of inp.tasks) if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
+  for (const it of inp.allItems) {
+    if (it.kind === 'chat' && it.live && it.workerId) {
+      running.set(it.workerId, (running.get(it.workerId) ?? 0) + 1);
+    }
+  }
   const byWorker = new Map<string, MachineSession[]>();
   const push = (wid: string, s: MachineSession) => {
     const list = byWorker.get(wid);

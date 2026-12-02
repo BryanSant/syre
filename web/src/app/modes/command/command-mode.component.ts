@@ -81,7 +81,7 @@ function loginPtyIdFromTab(id: string): string {
           [style.width.px]="leftWidth()"
           aria-label="Live work"
         >
-          <sy-live-work class="flex-1" [activeId]="activeId()" (open)="openItem($event)" />
+          <sy-live-work class="flex-1" [activeId]="activeId() === executor ? orch.activeSessionId() : activeId()" (open)="openItem($event)" />
           <sy-pane-sash
             side="left"
             label="Live work"
@@ -420,7 +420,8 @@ export class CommandModeComponent {
 
   readonly activeItem = computed<WorkItem | null>(() => {
     const sid = this.sid();
-    return sid ? (this.work.bySid(sid) ?? null) : null;
+    const it = sid ? (this.work.bySid(sid) ?? null) : null;
+    return it?.chat?.fleet_tools ? null : it;
   });
   /** An executor chat sid (not in WorkStore, which only lists agent sessions). */
   readonly executorChat = computed(() => {
@@ -703,7 +704,14 @@ export class CommandModeComponent {
       return;
     }
     const it = this.work.byId()[id];
-    if (it) void this.router.navigate(['/command', it.sid]);
+    if (it) {
+      if (it.chat?.fleet_tools) {
+        void this.orch.selectSession(it.id);
+        void this.router.navigate(['/command']);
+        return;
+      }
+      void this.router.navigate(['/command', it.sid]);
+    }
   }
 
   openItem(it: WorkItem): void {

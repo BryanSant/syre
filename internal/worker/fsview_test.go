@@ -260,3 +260,22 @@ func TestFSReadFileTypesAndOriginalBytes(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeFSListPath(t *testing.T) {
+	cases := []struct {
+		raw, goos, home, want string
+	}{
+		{"", "linux", "/home/bryan", "/home/bryan"},
+		{"~/src/oss", "linux", "/home/bryan", filepath.Join("/home/bryan", "src/oss")},
+		{"/c/Users/Bryan/src/oss/test.txt", "windows", `C:\Users\Bryan`, `C:\Users\Bryan\src\oss\test.txt`},
+		{"/D/work", "windows", `C:\Users\Bryan`, `D:\work`},
+		{"/c", "windows", `C:\Users\Bryan`, `C:\`},
+		{"/c/", "windows", `C:\Users\Bryan`, `C:\`},
+		{"/c/Users/Bryan", "linux", "/home/bryan", "/c/Users/Bryan"},
+	}
+	for _, tc := range cases {
+		if got := normalizeFSListPath(tc.raw, tc.goos, tc.home); got != tc.want {
+			t.Errorf("normalizeFSListPath(%q, %q, %q) = %q, want %q", tc.raw, tc.goos, tc.home, got, tc.want)
+		}
+	}
+}

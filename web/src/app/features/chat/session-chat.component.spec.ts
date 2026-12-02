@@ -98,4 +98,20 @@ describe('SessionChatComponent', () => {
     expect(root.querySelector('sy-chat-composer')).toBeNull();
     expect(root.querySelector('[data-testid="session-reply"]')).toBeTruthy();
   });
+
+  it('closes the active engine on /clear and shows the dormant banner when no engine is running', async () => {
+    const closeSpy = vi.spyOn(agentChat, 'close').mockReturnValue(true);
+    const orch = TestBed.inject(ExecutorStore);
+    orch.sessions.set([{ ...sampleChat, agent_session_id: 'agy-sess-1' }]);
+
+    const fixture = TestBed.createComponent(SessionChatComponent);
+    fixture.componentRef.setInput('chatId', 'c-1');
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[data-testid="dormant-banner"]')?.textContent).toContain('Session dormant');
+
+    await fixture.componentInstance.onSlashCommand({ name: 'clear', args: '', raw: '/clear' });
+    expect(closeSpy).toHaveBeenCalledWith('c-1');
+  });
 });

@@ -15,6 +15,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { AgentAccount, AgentApprovalMode } from '../../../core/models/agent-chat.models';
+import { FSEntry } from '../../../core/models/syre.models';
 import { accountHealth, alternativeAccounts, bindingWindow, formatCountdown, formatResetTime, windowName } from '../../../core/models/agent-usage';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import { FleetStore } from '../../../core/state/fleet.store';
@@ -22,9 +23,26 @@ import { IconComponent } from '../../../shared/icon.component';
 import { TooltipDirective } from '../../../shared/tooltip.directive';
 import { AccountPickerComponent } from './account-picker.component';
 import { ApprovalPickerComponent } from './approval-picker.component';
+import {
+  AtMentionOption,
+  applyMentionReplacement,
+  atMentionAtCursor,
+  buildRemoteFSQuery,
+  filterMentionWorkers,
+  formatFSEntryOption,
+  formatWorkerOption,
+  parseAtMention,
+} from './at-mentions';
 import { ComposerSelection, findModel, normalizeSelection, selectModel } from './composer-logic';
 import { ContextBarComponent, ContextChange } from './context-bar.component';
 import { ModelPickerComponent } from './model-picker.component';
+import {
+  SlashCommandDef,
+  SlashCommandInvocation,
+  filterSlashCommands,
+  parseSlashCommand,
+  slashQueryFromDraft,
+} from './slash-commands';
 import { SpeechRecognitionLike, joinDictation, speechErrorMessage, speechRecognitionCtor, transcriptOf } from './speech-dictation';
 
 export interface UploadedAttachment {
@@ -62,6 +80,79 @@ export interface ComposerSubmit {
       (drop)="onDrop($event)"
       (keydown.escape)="onEscape($event)"
     >
+      @if (slashMenuOpen()) {
+        <div
+          role="listbox"
+          aria-label="Slash commands"
+          data-testid="slash-menu"
+          class="absolute bottom-full left-2 right-2 mb-1.5 z-20 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] shadow-[var(--sy-shadow-composer)] py-1 max-h-60 overflow-y-auto"
+        >
+          @for (cmd of slashMatches(); track cmd.name; let i = $index) {
+            <button
+              type="button"
+              role="option"
+              [attr.aria-selected]="i === activeSlashIndex()"
+              [attr.data-slash-cmd]="cmd.name"
+              class="w-full flex items-center gap-2.5 px-3 py-1.5 text-left transition-colors"
+              [class.bg-[var(--sy-raised)]]="i === activeSlashIndex()"
+              (mouseenter)="slashIndex.set(i)"
+              (mousedown)="$event.preventDefault()"
+              (click)="pickSlashCommand(cmd)"
+            >
+              <span class="font-mono-ide fs-12 font-medium text-[var(--sy-text)] shrink-0">/{{ cmd.name }}</span>
+              @if (cmd.argHint) {
+                <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)] shrink-0">{{ cmd.argHint }}</span>
+              }
+              <span class="fs-12 text-[var(--sy-text-secondary)] truncate flex-1">{{ cmd.description }}</span>
+              @if (cmd.aliases?.length) {
+                <span class="hidden sm:inline font-mono-ide fs-10.5 text-[var(--sy-text-muted)] shrink-0">/{{ cmd.aliases!.join(', /') }}</span>
+              }
+            </button>
+          }
+          <div class="px-3 pt-1 pb-0.5 fs-10.5 text-[var(--sy-text-muted)] border-t border-[var(--sy-hairline)] mt-1">
+            Enter to run · Tab to insert · Esc to dismiss
+          </div>
+        </div>
+      }
+
+      @if (mentionMenuOpen()) {
+        <div
+          role="listbox"
+          aria-label="Machines and files"
+          data-testid="mention-menu"
+          class="absolute bottom-full left-2 right-2 mb-1.5 z-20 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] shadow-[var(--sy-shadow-composer)] py-1 max-h-64 overflow-y-auto"
+        >
+          @for (opt of mentionOptions(); track opt.id; let i = $index) {
+            <button
+              type="button"
+              role="option"
+              [attr.aria-selected]="i === activeMentionIndex()"
+              [attr.data-mention-id]="opt.id"
+              class="w-full flex items-center gap-2 px-3 py-1.5 text-left transition-colors"
+              [class.bg-[var(--sy-raised)]]="i === activeMentionIndex()"
+              [class.opacity-60]="opt.offline"
+              (mouseenter)="mentionIndex.set(i)"
+              (mousedown)="$event.preventDefault()"
+              (click)="pickMention(opt)"
+            >
+              <app-icon [name]="opt.kind === 'machine' ? 'server' : opt.kind === 'dir' ? 'folder' : 'file'" [size]="12" class="shrink-0 text-[var(--sy-text-muted)]" />
+              <span class="font-mono-ide fs-12 font-medium text-[var(--sy-text)] shrink-0">{{ opt.label }}</span>
+              <span class="fs-11.5 text-[var(--sy-text-muted)] truncate flex-1">{{ opt.detail }}</span>
+            </button>
+          }
+          @if (mentionLoading() && mentionOptions().length === 0) {
+            <div class="px-3 py-2 fs-11.5 text-[var(--sy-text-muted)]">Loading files…</div>
+          } @else if (mentionStatusText(); as status) {
+            <div class="px-3 py-2 fs-11.5 text-[var(--sy-text-muted)]" data-testid="mention-status">{{ status }}</div>
+          }
+          @if (mentionOptions().length > 0) {
+            <div class="px-3 pt-1 pb-0.5 fs-10.5 text-[var(--sy-text-muted)] border-t border-[var(--sy-hairline)] mt-1">
+              Enter or Tab to insert · Esc to dismiss
+            </div>
+          }
+        </div>
+      }
+
       @if (dragOver()) {
         <div class="absolute inset-0 z-10 rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-1)]/95 flex items-center justify-center pointer-events-none">
           <span class="inline-flex items-center gap-2 fs-12.5 text-[var(--sy-blue)]">
@@ -93,6 +184,16 @@ export interface ComposerSubmit {
           @if (w.kind === 'logged_out') {
             <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="showRelogin.emit(selectedAccount()!)">How to sign in</button>
           }
+        </div>
+      }
+
+      <!-- Command notice (/help, /model, etc.) -->
+      @if (commandNotice()) {
+        <div role="status" class="flex items-start gap-2 mx-2 mt-2 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] px-3 py-2 fs-12 text-[var(--sy-text-secondary)]" data-testid="command-notice">
+          <span class="flex-1 whitespace-pre-wrap">{{ commandNotice() }}</span>
+          <button type="button" class="sy-icon-btn sy-icon-btn-sm !w-[max(1.25rem,var(--sy-hit))] !h-[max(1.25rem,var(--sy-hit))]" aria-label="Dismiss" (click)="commandNotice.set('')">
+            <app-icon name="close" [size]="10" />
+          </button>
         </div>
       }
 
@@ -141,6 +242,8 @@ export interface ComposerSubmit {
         [placeholder]="placeholder()"
         [value]="draft()"
         (input)="onInput($event)"
+        (click)="syncCaret($event)"
+        (keyup)="syncCaret($event)"
         (keydown)="onKeydown($event)"
       ></textarea>
 
@@ -265,8 +368,11 @@ export class ChatComposerComponent {
   /** Hide the round send button when the host provides its own primary action (Enter still submits). */
   readonly hideSend = input(false);
   readonly allowAttachments = input(true);
+  /** Slash commands available in this composer (empty disables slash-command interception). */
+  readonly commands = input<readonly SlashCommandDef[]>([]);
 
   readonly submitted = output<ComposerSubmit>();
+  readonly command = output<SlashCommandInvocation>();
   readonly stop = output<void>();
   /** Only the fields the user changed (for live chat.control on existing chats). */
   readonly controlChange = output<Partial<ComposerSelection>>();
@@ -290,6 +396,78 @@ export class ChatComposerComponent {
   readonly uploadingCount = signal(0);
   readonly uploadError = signal('');
   readonly dragOver = signal(false);
+  readonly commandNotice = signal('');
+  readonly slashIndex = signal(0);
+  private readonly slashDismissedFor = signal<string | null>(null);
+
+  readonly slashMatches = computed<SlashCommandDef[]>(() => {
+    const cmds = this.commands();
+    if (cmds.length === 0) return [];
+    const draft = this.draft();
+    if (this.slashDismissedFor() === draft) return [];
+    const q = slashQueryFromDraft(draft);
+    if (q === null) return [];
+    return filterSlashCommands(cmds, q);
+  });
+  readonly slashMenuOpen = computed(() => this.slashMatches().length > 0);
+  readonly activeSlashIndex = computed(() => {
+    const len = this.slashMatches().length;
+    return len === 0 ? 0 : Math.min(this.slashIndex(), len - 1);
+  });
+
+  readonly caret = signal(0);
+  readonly mentionIndex = signal(0);
+  private readonly mentionDismissedFor = signal<string | null>(null);
+  private readonly mentionEntries = signal<FSEntry[]>([]);
+  readonly mentionLoading = signal(false);
+  private readonly mentionError = signal('');
+  private mentionSeq = 0;
+
+  readonly activeMention = computed(() => {
+    if (this.slashMenuOpen()) return null;
+    const tok = atMentionAtCursor(this.draft(), this.caret());
+    if (!tok) return null;
+    if (this.mentionDismissedFor() === tok.token) return null;
+    return tok;
+  });
+  readonly parsedMention = computed(() => {
+    const tok = this.activeMention();
+    return tok ? parseAtMention(tok.token, this.fleet.workers()) : null;
+  });
+  readonly mentionOptions = computed<AtMentionOption[]>(() => {
+    const parsed = this.parsedMention();
+    if (!parsed) return [];
+    const out: AtMentionOption[] = [];
+    if (parsed.kind === 'general') {
+      for (const w of filterMentionWorkers(this.fleet.workers(), parsed.query).slice(0, 8)) {
+        out.push(formatWorkerOption(w));
+      }
+    }
+    for (const entry of this.mentionEntries()) {
+      out.push(formatFSEntryOption(entry, parsed));
+    }
+    return out;
+  });
+  readonly mentionStatusText = computed(() => {
+    const parsed = this.parsedMention();
+    if (!parsed) return '';
+    if (parsed.kind === 'remote-path') {
+      if (!parsed.worker) return `No fleet machine named "${parsed.host}"`;
+      if (parsed.worker.status !== 'online') return `${parsed.worker.name} is offline`;
+    }
+    if (this.mentionError()) return this.mentionError();
+    if (!this.mentionLoading() && this.mentionOptions().length === 0) return 'No matching machines or files';
+    return '';
+  });
+  readonly mentionMenuOpen = computed(() => {
+    const tok = this.activeMention();
+    if (!tok) return false;
+    return this.mentionOptions().length > 0 || this.mentionLoading() || !!this.mentionStatusText();
+  });
+  readonly activeMentionIndex = computed(() => {
+    const len = this.mentionOptions().length;
+    return len === 0 ? 0 : Math.min(this.mentionIndex(), len - 1);
+  });
 
   readonly selectedAccount = computed(() => this.accounts().find((a) => a.id === this.selection().accountId) ?? null);
   readonly models = computed(() => this.selectedAccount()?.models ?? []);
@@ -345,6 +523,56 @@ export class ChatComposerComponent {
         const kept = loadDraft(id);
         if (kept) queueMicrotask(() => this.setDraftText(kept));
       });
+    });
+    // Live file/directory type-ahead for @mentions (local and @host:path remote files).
+    effect((onCleanup) => {
+      const parsed = this.parsedMention();
+      const sel = this.selection();
+      if (!parsed) {
+        untracked(() => {
+          this.mentionSeq++;
+          this.mentionEntries.set([]);
+          this.mentionLoading.set(false);
+          this.mentionError.set('');
+        });
+        return;
+      }
+      const query = buildRemoteFSQuery(parsed, sel.workerId, sel.cwd);
+      if (!query || typeof this.api.listRemoteFS !== 'function') {
+        untracked(() => {
+          this.mentionSeq++;
+          this.mentionEntries.set([]);
+          this.mentionLoading.set(false);
+          this.mentionError.set('');
+        });
+        return;
+      }
+      const seq = ++this.mentionSeq;
+      untracked(() => {
+        this.mentionLoading.set(true);
+        this.mentionError.set('');
+      });
+      const timer = setTimeout(() => {
+        this.api
+          .listRemoteFS({ ...query, dirsOnly: false })
+          .then((res) => {
+            if (seq !== this.mentionSeq) return;
+            this.mentionLoading.set(false);
+            if (res.error) {
+              this.mentionError.set(res.error);
+              this.mentionEntries.set([]);
+              return;
+            }
+            const sorted = [...(res.entries ?? [])].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name));
+            this.mentionEntries.set(sorted.slice(0, 25));
+          })
+          .catch(() => {
+            if (seq !== this.mentionSeq) return;
+            this.mentionLoading.set(false);
+            this.mentionEntries.set([]);
+          });
+      }, 90);
+      onCleanup(() => clearTimeout(timer));
     });
     inject(DestroyRef).onDestroy(() => this.recognition?.abort());
   }
@@ -405,10 +633,72 @@ export class ChatComposerComponent {
   }
 
   onEscape(ev: Event): void {
+    if (this.slashMenuOpen()) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.slashDismissedFor.set(this.draft());
+      return;
+    }
+    if (this.mentionMenuOpen()) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const tok = this.activeMention();
+      if (tok) this.mentionDismissedFor.set(tok.token);
+      return;
+    }
     if (!this.recognition) return;
     ev.preventDefault();
     ev.stopPropagation(); // don't also close a surrounding dialog
     this.cancelDictation();
+  }
+
+  syncCaret(ev: Event): void {
+    const el = ev.target as HTMLTextAreaElement;
+    this.caret.set(el.selectionStart ?? el.value.length);
+  }
+
+  pickMention(opt: AtMentionOption): void {
+    const tok = this.activeMention();
+    if (!tok) return;
+    const { draft, caret } = applyMentionReplacement(this.draft(), tok, opt.insertText);
+    this.draft.set(draft);
+    this.caret.set(caret);
+    this.mentionIndex.set(0);
+    this.mentionDismissedFor.set(null);
+    saveDraft(this.sessionId(), draft);
+    const el = this.textarea()?.nativeElement;
+    if (el) {
+      el.value = draft;
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    }
+  }
+
+  /** Shows a brief inline status/help message above the prompt. */
+  showNotice(text: string): void {
+    this.commandNotice.set(text);
+  }
+
+  pickSlashCommand(cmd: SlashCommandDef): void {
+    if (this.busy() && !cmd.allowWhileBusy) {
+      this.showNotice(`/${cmd.name} can't run while a turn is in progress. Use /stop first.`);
+      return;
+    }
+    if (this.recognition) this.cancelDictationKeepText();
+    this.commandNotice.set('');
+    this.clear();
+    this.command.emit({ name: cmd.name, args: '', raw: `/${cmd.name}` });
+    this.focus();
+  }
+
+  private completeSlashCommand(cmd: SlashCommandDef): void {
+    const next = `/${cmd.name}${cmd.argHint ? ' ' : ''}`;
+    this.setDraftText(next);
+    saveDraft(this.sessionId(), next);
+    this.slashIndex.set(0);
+    this.focus();
   }
 
   private endDictation(): void {
@@ -474,12 +764,66 @@ export class ChatComposerComponent {
   onInput(ev: Event): void {
     const el = ev.target as HTMLTextAreaElement;
     this.draft.set(el.value);
+    this.caret.set(el.selectionStart ?? el.value.length);
+    this.slashIndex.set(0);
+    this.mentionIndex.set(0);
+    if (this.slashDismissedFor() !== null && this.slashDismissedFor() !== el.value) {
+      this.slashDismissedFor.set(null);
+    }
+    const tok = atMentionAtCursor(el.value, el.selectionStart ?? el.value.length);
+    if (this.mentionDismissedFor() !== null && this.mentionDismissedFor() !== tok?.token) {
+      this.mentionDismissedFor.set(null);
+    }
     saveDraft(this.sessionId(), el.value);
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
   }
 
   onKeydown(ev: KeyboardEvent): void {
+    if (this.slashMenuOpen()) {
+      const matches = this.slashMatches();
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        this.slashIndex.set((this.activeSlashIndex() + 1) % matches.length);
+        return;
+      }
+      if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        this.slashIndex.set((this.activeSlashIndex() - 1 + matches.length) % matches.length);
+        return;
+      }
+      if (ev.key === 'Tab') {
+        ev.preventDefault();
+        const chosen = matches[this.activeSlashIndex()];
+        if (chosen) this.completeSlashCommand(chosen);
+        return;
+      }
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        const chosen = matches[this.activeSlashIndex()];
+        if (chosen) this.pickSlashCommand(chosen);
+        return;
+      }
+    }
+    if (this.mentionMenuOpen() && this.mentionOptions().length > 0) {
+      const opts = this.mentionOptions();
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        this.mentionIndex.set((this.activeMentionIndex() + 1) % opts.length);
+        return;
+      }
+      if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        this.mentionIndex.set((this.activeMentionIndex() - 1 + opts.length) % opts.length);
+        return;
+      }
+      if (ev.key === 'Tab' || (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing)) {
+        ev.preventDefault();
+        const chosen = opts[this.activeMentionIndex()];
+        if (chosen) this.pickMention(chosen);
+        return;
+      }
+    }
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
       ev.preventDefault();
       this.submit();
@@ -487,9 +831,24 @@ export class ChatComposerComponent {
   }
 
   submit(): void {
+    const text = this.draft().trim();
+    const inv = parseSlashCommand(text, this.commands());
+    if (inv) {
+      const cmd = this.commands().find((c) => c.name === inv.name);
+      if (this.busy() && !cmd?.allowWhileBusy) {
+        this.showNotice(`/${inv.name} can't run while a turn is in progress. Use /stop first.`);
+        return;
+      }
+      if (this.recognition) this.cancelDictationKeepText();
+      this.commandNotice.set('');
+      this.clear();
+      this.command.emit(inv);
+      return;
+    }
     if (!this.canSend() || this.busy()) return;
     if (this.recognition) this.cancelDictationKeepText();
-    this.submitted.emit({ text: this.draft().trim(), attachments: this.attachments() });
+    this.commandNotice.set('');
+    this.submitted.emit({ text, attachments: this.attachments() });
   }
 
   /** Sending mid-dictation keeps the text but stops listening (no late results). */

@@ -16,19 +16,24 @@ import (
 
 // createChatRequest is the POST /api/chats (and legacy POST /api/chat/sessions) body.
 type createChatRequest struct {
-	Title        string `json:"title"`
-	Backend      string `json:"backend"` // "agent" (default) or "api"
-	WorkerID     string `json:"worker_id"`
-	Agent        string `json:"agent"`
-	AccountID    string `json:"account_id"`
-	Model        string `json:"model"`
-	Effort       string `json:"effort"`
-	ApprovalMode string `json:"approval_mode"`
-	Cwd          string `json:"cwd"`
-	FleetTools   bool   `json:"fleet_tools"`
-	TaskID       string `json:"task_id,omitempty"`
-	TicketID     string `json:"ticket_id,omitempty"`
-	Provider     string `json:"provider"` // api backend only
+	Title        string       `json:"title"`
+	Backend      string       `json:"backend"` // "agent" (default) or "api"
+	WorkerID     string       `json:"worker_id"`
+	Agent        string       `json:"agent"`
+	AccountID    string       `json:"account_id"`
+	Model        string       `json:"model"`
+	Effort       string       `json:"effort"`
+	ApprovalMode string       `json:"approval_mode"`
+	Cwd          string       `json:"cwd"`
+	FleetTools   bool         `json:"fleet_tools"`
+	TaskID       string       `json:"task_id,omitempty"`
+	TicketID     string       `json:"ticket_id,omitempty"`
+	ProjectID    string       `json:"project_id,omitempty"`
+	RepoID       string       `json:"repo_id,omitempty"`
+	Branch       string       `json:"branch,omitempty"`
+	UseWorktree  *bool        `json:"use_worktree,omitzero"`
+	NewTask      *NewTaskSpec `json:"new_task,omitzero"`
+	Provider     string       `json:"provider"` // api backend only
 }
 
 // createChat creates a chat session. Agent chats fill worker, agent, account,
@@ -45,6 +50,13 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		Title:     strings.TrimSpace(body.Title),
 		CreatedAt: now,
 		UpdatedAt: now,
+	}
+	var createdTicket *store.Ticket
+	wrapErr := func(err error) error {
+		if createdTicket != nil {
+			return &NewTaskDispatchError{Ticket: *createdTicket, Err: err}
+		}
+		return err
 	}
 	switch strings.ToLower(strings.TrimSpace(body.Backend)) {
 	case store.ChatBackendAPI:
@@ -63,6 +75,17 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		}
 	case "", store.ChatBackendAgent:
 		cs.Backend = store.ChatBackendAgent
+		if body.NewTask != nil {
+			tk, _, _, err := s.service.createNewTaskTicket(ctx, body.ProjectID, body.RepoID, body.TicketID, body.Branch, body.UseWorktree, body.NewTask)
+			if err != nil {
+				return cs, err
+			}
+			createdTicket = &tk
+			cs.TicketID = tk.ID
+			if cs.Title == "" {
+				cs.Title = tk.Title
+			}
+		}
 		cs.WorkerID = resolveRef(ctx, s.store, ids.Machine, body.WorkerID)
 		cs.Agent = strings.TrimSpace(body.Agent)
 		cs.AccountID = strings.TrimSpace(body.AccountID)
@@ -72,7 +95,9 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		cs.Cwd = strings.TrimSpace(body.Cwd)
 		cs.FleetTools = body.FleetTools
 		cs.TaskID = resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
-		cs.TicketID = resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.TicketID))
+		if cs.TicketID == "" {
+			cs.TicketID = resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.TicketID))
+		}
 		cs.Status = "idle"
 		// An Executor chat runs where Settings → Executor says (SYR-CNMDK).
 		if cs.FleetTools {
@@ -85,12 +110,17 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		}
 		if cs.WorkerID != "" {
 			if _, err := s.store.GetWorker(ctx, cs.WorkerID); err != nil {
-				return cs, errInvalidSettings{errors.New("unknown worker_id " + cs.WorkerID)}
+				return cs, wrapErr(errInvalidSettings{errors.New("unknown worker_id " + cs.WorkerID)})
 			}
 		}
 		s.hub.resolveChatTarget(ctx, &cs)
 		if cs.Cwd == "" {
 			cs.Cwd = "~"
+		}
+		if cs.Title == "" && cs.TicketID != "" {
+			if tk, err := s.store.GetTicket(ctx, cs.TicketID); err == nil {
+				cs.Title = strings.TrimSpace(tk.Title)
+			}
 		}
 		if cs.Title == "" {
 			cs.Title = "New chat"
@@ -104,7 +134,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	// A new chat is told about fleet events from now on (recent_events has the past).
 	s.hub.initNotesCursor(ctx, &cs)
 	if err := s.store.CreateChatSession(ctx, cs); err != nil {
-		return cs, err
+		return cs, wrapErr(err)
 	}
 	// Other browsers (and tabs) learn about chats created elsewhere, e.g. by the CLI,
 	// the executor or another tab.
@@ -119,6 +149,14 @@ func (s *Server) handleCreateChatSession(w http.ResponseWriter, r *http.Request)
 	}
 	cs, err := s.createChat(r.Context(), body)
 	if err != nil {
+		if nde := (*NewTaskDispatchError)(nil); errors.As(err, &nde) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "ticket_id": nde.Ticket.ID, "ticket_sid": nde.Ticket.SID})
+			return
+		}
+		if errors.Is(err, store.ErrInvalidWork) || errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
 		writeSettingsError(w, err)
 		return
 	}

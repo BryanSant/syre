@@ -19,6 +19,10 @@ func TestPassiveAgentNames(t *testing.T) {
 	}{
 		{"claude", argv(), "claude"},
 		{"/usr/local/bin/codex", argv(), "codex"},
+		{"/usr/local/bin/codex", argv("codex", "app-server", "--listen", "unix://", "--managed-daemon"), ""},
+		{"/usr/local/bin/codex", argv("codex", "app-server", "daemon", "pid-update-loop"), ""},
+		{"/usr/local/bin/codex", argv("codex", "mcp-server"), ""},
+		{"codex", argv("/home/u/.codex/packages/app-server-daemon/releases/0.173.0/bin/codex"), ""},
 		{"copilot", argv(), "copilot"},
 		{"grok", argv(), "grok"},
 		// grok 2.0 on macOS: named after the binary its symlink points to.
@@ -59,6 +63,16 @@ func TestPassiveAgentNames(t *testing.T) {
 				argv func() []string
 				want string
 			}{"node.exe", argv(`node.exe`, `C:\Users\u\AppData\Roaming\npm\node_modules\@github\copilot\index.js`), "copilot"},
+			struct {
+				name string
+				argv func() []string
+				want string
+			}{"codex.exe", argv(`\\?\C:\Users\u\.codex\packages\app-server-daemon\releases\0.173.0-x86_64-pc-windows-msvc\bin\codex.exe`, "app-server", "--listen", "unix://", "--managed-daemon"), ""},
+			struct {
+				name string
+				argv func() []string
+				want string
+			}{"codex.exe", argv(`\\?\C:\Users\u\.codex\packages\app-server-daemon\releases\0.173.0-x86_64-pc-windows-msvc\bin\codex.exe`, "app-server", "daemon", "pid-update-loop"), ""},
 		)
 	}
 	for _, c := range cases {
@@ -129,5 +143,29 @@ func TestPassiveScanLeavesSourcedAgentsToTheirRecords(t *testing.T) {
 	got := log.all()
 	if len(got) != 1 || got[0].Agent != "codex" || got[0].Status != "working" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestPassiveScanIgnoresCodexAppServerDaemon(t *testing.T) {
+	var log emitLog
+	disc := NewSessionDiscovery(t.TempDir(), nil, log.emit)
+	stubCwd(disc, func(context.Context, int) string { return `C:\Users\u\.codex\app-server-daemon\workdir` })
+	bin := "codex"
+	if runtime.GOOS == "windows" {
+		bin = "codex.exe"
+	}
+	disc.procs = &fakeTable{
+		procs: []shells.Proc{
+			{PID: 17120, PPID: 1, Name: bin},
+			{PID: 23764, PPID: 1, Name: bin},
+		},
+		argv: map[int][]string{
+			17120: {`\\?\C:\Users\u\.codex\packages\app-server-daemon\releases\0.173.0-x86_64-pc-windows-msvc\bin\codex.exe`, "app-server", "--listen", "unix://", "--managed-daemon"},
+			23764: {`\\?\C:\Users\u\.codex\packages\app-server-daemon\releases\0.173.0-x86_64-pc-windows-msvc\bin\codex.exe`, "app-server", "daemon", "pid-update-loop"},
+		},
+	}
+	disc.ScanPassiveProcesses(context.Background())
+	if got := log.all(); len(got) != 0 {
+		t.Fatalf("expected app-server daemon processes to be ignored, got %+v", got)
 	}
 }
