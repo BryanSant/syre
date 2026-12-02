@@ -21,7 +21,7 @@ import { ControlStore } from './control.store';
 /** The agent order when nothing else decides: a new chat's guess, and the footer's ties. */
 export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'muse', 'mock'];
 
-export const DEFAULT_CHAT_FONT_SIZE = 15;
+export const DEFAULT_CHAT_FONT_SIZE = 14;
 export const MIN_CHAT_FONT_SIZE = 11;
 export const MAX_CHAT_FONT_SIZE = 24;
 

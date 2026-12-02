@@ -120,9 +120,9 @@
      <app-icon [size]="14"> is 14 × --sy-fs. */
   --sy-fs-base: 1px;
   --sy-fs: var(--sy-fs-base);
-  /* Chat font size in desktop px (default 15px, scaled relative to the 13px baseline).
+  /* Chat font size in desktop px (default 14px, scaled relative to the 13px baseline).
      Applied to chat transcripts and composers via .sy-chat-scale. */
-  --sy-chat-font-size: 15;
+  --sy-chat-font-size: 14;
   --sy-chat-scale: calc(var(--sy-chat-font-size) / 13);
   /* Chat reading/composer column width (~20% wider than Tailwind max-w-3xl / 48rem). */
   --sy-chat-max-w: 58rem;
@@ -215,7 +215,7 @@
 @media (pointer: coarse), (max-width: 767px) {
   :root {
     --sy-fs-base: calc(16px / 13);
-    --sy-chat-scale: calc(var(--sy-chat-font-size) / 15);
+    --sy-chat-scale: calc(var(--sy-chat-font-size) / 14);
     --sy-ctl: 44px;
     --sy-ctl-sm: 44px;
     --sy-ctl-send: 44px;
@@ -229,7 +229,7 @@
 }
 
 /* Scales chat transcript and composer typography proportionally to the user's chat font
-   size setting (default 15px on desktop, 16px on touch/phone). */
+   size setting (default 14px on desktop, 16px on touch/phone). */
 .sy-chat-scale {
   --sy-fs: calc(var(--sy-fs-base) * var(--sy-chat-scale));
 }

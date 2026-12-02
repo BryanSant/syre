@@ -926,7 +926,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 	}
 	chatFontSize, _ := strconv.Atoi(saved["chat_font_size"])
 	if chatFontSize < 11 || chatFontSize > 24 {
-		chatFontSize = 15
+		chatFontSize = 14
 	}
 	notifySound := saved["notify_sound"] != "false"
 	notifyDesktop := saved["notify_desktop"] == "true"
