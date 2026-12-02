@@ -91,6 +91,7 @@ func (a *app) controllerCompleted(code uintptr, ctl unsafe.Pointer) uintptr {
 	}{
 		{wvAddNavigationStarting, a.navigationStarting},
 		{wvAddNavigationCompleted, a.navigationCompleted},
+		{wvAddPermissionRequested, a.permissionRequested},
 		{wvAddNewWindowRequested, a.newWindowRequested},
 		{wvAddWebMessageReceived, a.webMessageReceived},
 		{wvAddProcessFailed, a.processFailed},
@@ -253,6 +254,30 @@ func (a *app) newWindowRequested(_ uintptr, args unsafe.Pointer) uintptr {
 	}
 	a.act(desktop.Decide(a.link.Origin, uri), uri, true)
 	return 0
+}
+
+// permissionRequested pre-allows microphone access for the hub's own origin so
+// speech-to-text dictation works without popping up an Edge permission dialog.
+func (a *app) permissionRequested(_ uintptr, args unsafe.Pointer) uintptr {
+	uri, err := comGetString(args, permGetURI)
+	if err != nil {
+		return 0
+	}
+	kind, err := comGetInt32(args, permGetKind)
+	if err != nil {
+		return 0
+	}
+	if shouldAllowWebViewPermission(a.link.Origin, uri, kind) {
+		_ = hresult(comCall(args, permPutState, permStateAllow))
+	}
+	return 0
+}
+
+func shouldAllowWebViewPermission(hubOrigin, uri string, kind int32) bool {
+	return kind == permKindMicrophone &&
+		hubOrigin != "" &&
+		desktop.OriginOf(uri) != "" &&
+		desktop.Decide(hubOrigin, uri) == desktop.Stay
 }
 
 // act does what the policy said for uri (the navigation is already cancelled unless

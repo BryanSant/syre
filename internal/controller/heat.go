@@ -14,8 +14,9 @@ import (
 // of its components (each 0..1):
 //
 //   - cpu:   CPU% / 100, or load average / cores when that is higher (run-queue demand)
-//   - mem:   memory pressure: used/total mapped from 30 % (0) to 95 % (1), raised by swap
-//     in use while memory is above 80 %
+//   - mem:   memory pressure: used/total mapped from 50 % (0) to 95 % (1) with a convex
+//     curve (^1.5) so normal desktop baseline RAM reads light, raised by swap in use
+//     while memory is above 80 %
 //   - gpu:   GPU utilization / 100, where the platform reports it
 //   - slots: active tasks / max_concurrent; 1 exactly when the scheduler considers the
 //     machine full (it places nothing more there)
@@ -95,7 +96,10 @@ func HeatComponents(m *protocol.WorkerMetrics, cores, active, maxConcurrent int)
 		c[HeatCauseCPU] = clamp01(m.CPUPercent / 100)
 		if m.MemTotalMB > 0 {
 			used := float64(m.MemUsedMB) / float64(m.MemTotalMB)
-			mem := (used - 0.30) / 0.65
+			var mem float64
+			if used > 0.50 {
+				mem = math.Pow(clamp01((used-0.50)/0.45), 1.5)
+			}
 			if m.SwapTotalMB > 0 && m.SwapUsedMB > 0 && used > 0.8 {
 				// Swapping under pressure: push toward hot by the share of swap in use.
 				mem += float64(m.SwapUsedMB) / float64(m.SwapTotalMB) * 0.5

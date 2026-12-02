@@ -31,10 +31,11 @@ func TestHeatComponentsAndCause(t *testing.T) {
 		wantRaw   float64
 	}{
 		{"idle", &protocol.WorkerMetrics{CPUPercent: 5, MemUsedMB: 3000, MemTotalMB: 10000}, 8, 0, 4, HeatCauseCPU, 0.05},
+		{"desktop baseline ram stays light", &protocol.WorkerMetrics{CPUPercent: 7, MemUsedMB: 6400, MemTotalMB: 10000}, 24, 0, 4, HeatCauseMem, math.Pow((0.64-0.50)/0.45, 1.5)},
 		{"cpu", &protocol.WorkerMetrics{CPUPercent: 80, MemUsedMB: 3000, MemTotalMB: 10000}, 8, 1, 4, HeatCauseCPU, 0.8},
 		{"load does not inflate cpu", &protocol.WorkerMetrics{CPUPercent: 40, LoadAvg: 12, MemUsedMB: 3000, MemTotalMB: 10000}, 8, 0, 4, HeatCauseCPU, 0.4},
-		{"memory", &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 9000, MemTotalMB: 10000}, 8, 0, 4, HeatCauseMem, (0.9 - 0.3) / 0.65},
-		{"memory and swap", &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 8500, MemTotalMB: 10000, SwapUsedMB: 1000, SwapTotalMB: 2000}, 8, 0, 4, HeatCauseMem, 1},
+		{"memory", &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 9000, MemTotalMB: 10000}, 8, 0, 4, HeatCauseMem, math.Pow((0.90-0.50)/0.45, 1.5)},
+		{"memory and swap", &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 8500, MemTotalMB: 10000, SwapUsedMB: 1000, SwapTotalMB: 2000}, 8, 0, 4, HeatCauseMem, math.Pow((0.85-0.50)/0.45, 1.5) + 0.25},
 		{"gpu", &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 3000, MemTotalMB: 10000, GPUPercent: &gpu}, 8, 0, 4, HeatCauseGPU, 0.9},
 		{"full", &protocol.WorkerMetrics{CPUPercent: 10, MemUsedMB: 3000, MemTotalMB: 10000}, 8, 2, 2, HeatCauseSlots, 1},
 		{"no metrics, scheduler default limit", nil, 0, 1, 0, HeatCauseSlots, 1},

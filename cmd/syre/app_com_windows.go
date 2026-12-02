@@ -41,6 +41,7 @@ const (
 	wvNavigate                   = 5
 	wvAddNavigationStarting      = 7
 	wvAddNavigationCompleted     = 15
+	wvAddPermissionRequested     = 23
 	wvAddProcessFailed           = 25
 	wvAddScriptOnDocumentCreated = 27
 	wvExecuteScript              = 29
@@ -68,7 +69,16 @@ const (
 	msgGetSource        = 3
 	msgTryGetString     = 5
 	navDoneGetIsSuccess = 3
+	permGetURI          = 3
+	permGetKind         = 4
+	permPutState        = 7
 	failGetKind         = 3
+)
+
+// WebView2 permission kinds and states (COREWEBVIEW2_PERMISSION_KIND / STATE).
+const (
+	permKindMicrophone int32   = 1
+	permStateAllow     uintptr = 1
 )
 
 // Process failure kinds (COREWEBVIEW2_PROCESS_FAILED_KIND).

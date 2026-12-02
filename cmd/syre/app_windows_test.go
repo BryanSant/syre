@@ -42,3 +42,19 @@ func TestComHandler(t *testing.T) {
 		t.Fatalf("Invoke = %d, a = %d", r, gotA)
 	}
 }
+
+func TestShouldAllowWebViewPermission(t *testing.T) {
+	hub := "http://127.0.0.1:8420"
+	if !shouldAllowWebViewPermission(hub, "http://127.0.0.1:8420/command/c-123", permKindMicrophone) {
+		t.Error("expected microphone permission to be pre-allowed for hub origin")
+	}
+	if shouldAllowWebViewPermission(hub, "https://example.com/", permKindMicrophone) {
+		t.Error("must not pre-allow microphone for external origin")
+	}
+	if shouldAllowWebViewPermission(hub, "http://127.0.0.1:8420/command/c-123", 2 /* camera */) {
+		t.Error("must not pre-allow non-microphone permissions")
+	}
+	if shouldAllowWebViewPermission("", "http://127.0.0.1:8420/command/c-123", permKindMicrophone) {
+		t.Error("must not pre-allow when hub origin is unset")
+	}
+}

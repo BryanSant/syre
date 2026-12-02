@@ -533,6 +533,21 @@ static NSString *DeepLinkPath(NSString *raw) {
   return nil;
 }
 
+// Pre-allow microphone capture for the hub's own origin so voice dictation works
+// without a blocked browser site-settings error (macOS TCC still governs app access).
+- (void)webView:(WKWebView *)webView
+    requestMediaCapturePermissionForOrigin:(WKSecurityOrigin *)origin
+                          initiatedByFrame:(WKFrameInfo *)frame
+                                      type:(WKMediaCaptureType)type
+                           decisionHandler:(void (^)(WKPermissionDecision))decisionHandler
+    API_AVAILABLE(macos(12.0)) {
+  if (type == WKMediaCaptureTypeMicrophone && [self isHubURL:frame.request.URL]) {
+    decisionHandler(WKPermissionDecisionGrant);
+    return;
+  }
+  decisionHandler(WKPermissionDecisionPrompt);
+}
+
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
   if (![self isHubURL:webView.URL]) return;
   self.loaded = YES;

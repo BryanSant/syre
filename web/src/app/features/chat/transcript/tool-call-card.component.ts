@@ -113,6 +113,9 @@ let nextId = 0;
             @case ('completed') {
               <span class="text-[var(--sy-green)]"><app-icon name="check" [size]="13" /></span>
             }
+            @case ('nonzero') {
+              <!-- Shell commands returning non-zero (e.g. grep with no matches) are normal; omit the green check without showing an alarm icon. -->
+            }
             @case ('failed') {
               <span class="text-[var(--sy-red)]"><app-icon name="x-circle" [size]="13" /></span>
             }
@@ -145,7 +148,7 @@ let nextId = 0;
 <ng-container *ngTemplateOutlet="spans; context: { $implicit: spansOf(c.tail) }" />} @else {<ng-container *ngTemplateOutlet="spans; context: { $implicit: spansOf(v.output) }" />}</pre>
                     }
                     @if (v.exitCode !== null) {
-                      <div class="border-t border-white/5 px-2.5 py-1 fs-10.5" [class]="v.exitCode === 0 ? 'text-[var(--sy-text-muted)]' : 'text-[var(--sy-red)]'" data-testid="tool-exit">
+                      <div class="border-t border-white/5 px-2.5 py-1 fs-10.5" [class]="v.exitCode === 0 ? 'text-[var(--sy-text-muted)]' : 'text-[var(--sy-text-secondary)]'" data-testid="tool-exit">
                         exit {{ v.exitCode }}
                       </div>
                     }
@@ -437,7 +440,7 @@ export class ToolCallCardComponent {
       return { text: `+${add} −${del}`, cls: 'text-[var(--sy-text-muted)]' };
     }
     const ec = v.shape === 'shell' ? v.exitCode : (this.call().exit_code ?? null);
-    if (ec !== null && ec !== 0) return { text: `exit ${ec}`, cls: 'text-[var(--sy-red)]' };
+    if (ec !== null && ec !== 0) return { text: `exit ${ec}`, cls: 'text-[var(--sy-text-muted)]' };
     const n = this.children().length;
     if (n > 0) return { text: `${n} ${n === 1 ? 'step' : 'steps'}`, cls: 'text-[var(--sy-text-muted)]' };
     const imgs = this.call().images?.length ?? 0;
@@ -462,7 +465,7 @@ export class ToolCallCardComponent {
     const s = this.call().status;
     if (s === 'running' || s === 'pending') return 'running';
     if (s === 'completed') return 'completed';
-    if (s === 'failed') return 'failed';
+    if (s === 'failed') return this.view().shape === 'shell' ? 'nonzero' : 'failed';
     return 'other';
   });
   readonly statusLabel = computed(() => {
@@ -471,6 +474,8 @@ export class ToolCallCardComponent {
         return this.call().status === 'pending' ? 'Pending' : 'Running';
       case 'completed':
         return 'Completed';
+      case 'nonzero':
+        return 'Exited non-zero';
       case 'failed':
         return 'Failed';
       default:

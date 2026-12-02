@@ -408,6 +408,10 @@ func InfoPlist(version, syre string) []byte {
     <key>NSAllowsLocalNetworking</key>
     <true/>
   </dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Syre uses your microphone for voice dictation in chat.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Syre uses speech recognition to transcribe voice dictation in chat.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSSupportsAutomaticTermination</key>
