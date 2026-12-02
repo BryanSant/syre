@@ -389,14 +389,14 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
 
           <!-- While the live tail is paged out below, its status and cards wait there. -->
           @if (paging().after === 0 && status() === 'working' && !hasStreaming()) {
-            <div class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]" data-testid="working-indicator">
+            <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]" data-testid="working-indicator">
               <span class="sy-spinner" style="width: 10px; height: 10px"></span>
-              {{ subtitle() || 'Working…' }}
+              <span class="min-w-0 truncate">{{ subtitle() || 'Working…' }}</span>
             </div>
           } @else if (paging().after === 0 && status() === 'starting') {
-            <div class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]">
+            <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]">
               <span class="sy-spinner" style="width: 10px; height: 10px"></span>
-              Starting {{ accountLabel() || agent() || 'the agent' }}…
+              <span class="min-w-0 truncate">Starting {{ accountLabel() || agent() || 'the agent' }}…</span>
             </div>
           }
 
