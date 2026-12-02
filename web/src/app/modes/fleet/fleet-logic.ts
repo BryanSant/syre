@@ -2,7 +2,7 @@ import { HeatHistory, HeatSample, ProjectGroup, ShellInfo, SubagentActivity, Wor
 import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/syre.models';
 import { formatResetTime } from '../../core/models/agent-usage';
 import { heatLevelOf } from '../../core/state/activity-logic';
-import { WorkItem, occupiesSlot } from '../../core/state/work-logic';
+import { WorkItem, countWorkerSlots, occupiesSlot } from '../../core/state/work-logic';
 import { SessionActivity } from '../../core/models/activity.models';
 import { terminalState } from '../command/live-work-logic';
 import { SpinnerDetail, SpinnerState, activityPhrase, heatSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
@@ -470,13 +470,7 @@ export interface RowInputs {
 
 /** One row per machine with the sessions running on it (inside-out view of the projects). */
 export function machineRows(inp: RowInputs): MachineRow[] {
-  const running = new Map<string, number>();
-  for (const t of inp.tasks) if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
-  for (const it of inp.allItems) {
-    if (it.kind === 'chat' && it.live && it.workerId) {
-      running.set(it.workerId, (running.get(it.workerId) ?? 0) + 1);
-    }
-  }
+  const running = countWorkerSlots(inp.tasks, inp.allItems);
   const byWorker = new Map<string, MachineSession[]>();
   const push = (wid: string, s: MachineSession) => {
     const list = byWorker.get(wid);

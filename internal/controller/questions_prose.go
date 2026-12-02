@@ -41,8 +41,15 @@ var (
 	proseHeadingRe      = regexp.MustCompile(`^\s*#{1,6}\s+`)
 	proseLeadMarkerRe   = regexp.MustCompile(`^\s*(?:[-*+•]|\d+[.)])\s+`)
 	proseSelfAnswerRe   = regexp.MustCompile(`(?i)^[\s*_"'(\[]*(?:yes|no|nope|yeah|yep|not\s+quite|not\s+really|not\s+exactly|mostly|partially|short\s+answer|in\s+short|because)(?:\b|[.,:;!—-])`)
-	proseHandoffRes     = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\blet me know (?:if|whether|how|which|what|when|before|once|your)\b`),
+	// proseAsideParaRe matches low-confidence closing aside paragraphs starting with
+	// "Note:", "FYI:", "Aside:", "Side note:", or "P.S.:" (with optional markdown emphasis).
+	proseAsideParaRe = regexp.MustCompile(`(?i)^[\s*_"'(\[]*(?:note|fyi|aside|side\s+note|p\.?s\.?)[\s*_"'(\]]*[:—–-]`)
+	// proseSoftClosingOfferRe matches polite optional closing offers like
+	// "let me know if you'd like me to..." that don't block the agent on a decision.
+	proseSoftClosingOfferRe = regexp.MustCompile(`(?i)\blet me know if (?:you(?:'d|’d| would) like|you want|you need|you have any|there(?:'s|’s| is) anything|anything else)\b`)
+	// proseStrongHandoffRes are explicit blocking / confirmation handoff phrases that
+	// always warrant a Needs You card even inside an aside paragraph.
+	proseStrongHandoffRes = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\bplease confirm\b`),
 		regexp.MustCompile(`(?i)\bconfirm (?:if|whether|before|how|which|that you(?:'d|’d| would)?)\b`),
 		regexp.MustCompile(`(?i)\b(?:waiting|paused|holding|stopped) (?:for|on) your (?:input|confirmation|approval|decision|reply|answer|response|go-ahead|feedback)\b`),
@@ -52,6 +59,10 @@ var (
 		regexp.MustCompile(`(?i)\bgive (?:me )?(?:the )?go-ahead\b`),
 		regexp.MustCompile(`(?i)\bbefore i (?:proceed|continue|run|push|merge|delete|deploy|commit|apply|make (?:this|these|that|those) changes?)\b`),
 	}
+	// proseSoftHandoffRe matches general "let me know ..." handoffs that should trigger
+	// when open-ended/blocking ("Let me know how you'd like to proceed.") but not for
+	// soft closing asides ("Note: ... let me know if you'd like me to...").
+	proseSoftHandoffRe = regexp.MustCompile(`(?i)\blet me know (?:if|whether|how|which|what|when|before|once|your)\b`)
 )
 
 type prosePara struct {
@@ -163,20 +174,25 @@ func detectProseQuestion(text string) (proseMatch, bool) {
 	}
 
 	// Rule B: unmistakable handoff-without-'?' phrases in the final paragraph (or last 2
-	// sentences of the tail).
+	// sentences of the tail). Low-confidence soft closing asides ("Note:/FYI:/Aside:" or
+	// "let me know if you'd like me to...") are ignored unless paired with an explicit
+	// blocker or confirmation request.
 	handoffStart := max(0, len(window)-2)
 	for i := len(window) - 1; i >= handoffStart; i-- {
-		if matchesHandoffPhrase(window[i].scrubbed) {
-			prompt := cleanPromptSentence(window[i].raw)
-			if !hasLetter(prompt) {
-				continue
-			}
-			return proseMatch{
-				Prompt:  oneLine(prompt, 240),
-				Context: proseContext(tail, prompt),
-				Rule:    proseRuleHandoffPhrase,
-			}, true
+		s := window[i]
+		paraScrubbed := tail[s.paraIdx].scrubbed
+		if !matchesHandoffSentence(s.scrubbed, paraScrubbed) {
+			continue
 		}
+		prompt := cleanPromptSentence(s.raw)
+		if !hasLetter(prompt) {
+			continue
+		}
+		return proseMatch{
+			Prompt:  oneLine(prompt, 240),
+			Context: proseContext(tail, prompt),
+			Rule:    proseRuleHandoffPhrase,
+		}, true
 	}
 
 	return proseMatch{}, false
@@ -393,13 +409,26 @@ func endsWithQuestionMark(s string) bool {
 	return false
 }
 
-func matchesHandoffPhrase(s string) bool {
-	for _, re := range proseHandoffRes {
+func matchesStrongHandoffPhrase(s string) bool {
+	for _, re := range proseStrongHandoffRes {
 		if re.MatchString(s) {
 			return true
 		}
 	}
 	return false
+}
+
+func matchesHandoffSentence(sentence, paragraph string) bool {
+	if matchesStrongHandoffPhrase(sentence) {
+		return true
+	}
+	if !proseSoftHandoffRe.MatchString(sentence) {
+		return false
+	}
+	if proseAsideParaRe.MatchString(paragraph) || proseSoftClosingOfferRe.MatchString(sentence) {
+		return false
+	}
+	return true
 }
 
 func cleanPromptSentence(s string) string {
@@ -583,8 +612,9 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 }
 
 // closeProseQuestionsOnTurnStart closes any open prose questions on chatID when a new turn
-// starts. A direct user reply marks them answered (delivered via chat); a system-initiated
-// turn expires them.
+// starts, and expires any abandoned ask_user questions when the user sends a new message.
+// A direct user reply marks prose questions answered (delivered via chat); a system-initiated
+// turn expires prose questions.
 func (h *Hub) closeProseQuestionsOnTurnStart(ctx context.Context, chatID, text string, cause store.Cause) {
 	ctx = context.WithoutCancel(ctx)
 	h.questions.mu.Lock()
@@ -601,32 +631,39 @@ func (h *Hub) closeProseQuestionsOnTurnStart(ctx context.Context, chatID, text s
 	userReply := strings.TrimSpace(text) != "" && cause.Actor != store.ActorSystem
 	var closed []store.Question
 	for _, q := range existing {
-		if q.Source != store.QuestionSourceProse {
-			continue
-		}
-		if userReply {
-			q.Status = store.QuestionAnswered
-			q.Answer = &store.QuestionAnswer{
-				By:          cause,
-				At:          now,
-				Text:        strings.TrimSpace(text),
-				Delivery:    store.DeliveryChat,
-				DeliveredAt: &now,
+		switch {
+		case q.Source == store.QuestionSourceProse:
+			if userReply {
+				q.Status = store.QuestionAnswered
+				q.Answer = &store.QuestionAnswer{
+					By:          cause,
+					At:          now,
+					Text:        strings.TrimSpace(text),
+					Delivery:    store.DeliveryChat,
+					DeliveredAt: &now,
+				}
+				if q.Delegation != nil && q.Delegation.State == store.DelegationPending {
+					q.Delegation.State = store.DelegationOverridden
+				}
+			} else {
+				q.Status = store.QuestionExpired
+				if q.Delegation != nil && q.Delegation.State == store.DelegationPending {
+					q.Delegation.State, q.Delegation.Note = store.DelegationFailed, "a new turn started"
+				}
 			}
-			if q.Delegation != nil && q.Delegation.State == store.DelegationPending {
-				q.Delegation.State = store.DelegationOverridden
-			}
-		} else {
+		case q.Source == store.QuestionSourceAskUser && q.Abandoned && userReply:
 			q.Status = store.QuestionExpired
 			if q.Delegation != nil && q.Delegation.State == store.DelegationPending {
-				q.Delegation.State, q.Delegation.Note = store.DelegationFailed, "a new turn started"
+				q.Delegation.State, q.Delegation.Note = store.DelegationFailed, "the user sent a new message"
 			}
+		default:
+			continue
 		}
 		q.SnoozedUntil = nil
 		q.ClosedAt = &now
 		h.stopDelegationTimer(q.ID)
 		if err := h.store.UpdateQuestion(ctx, q); err != nil {
-			h.logger.Warn("close prose question on turn start failed", "question", q.SID, "err", err)
+			h.logger.Warn("close question on turn start failed", "question", q.SID, "err", err)
 			continue
 		}
 		closed = append(closed, q)
@@ -634,15 +671,20 @@ func (h *Hub) closeProseQuestionsOnTurnStart(ctx context.Context, chatID, text s
 	h.questions.mu.Unlock()
 	for _, q := range closed {
 		h.broadcastQuestion(ctx, q)
+		h.resolveQuestionCard(ctx, q)
 		h.discardThread(ctx, q.ID)
 	}
 }
 
-// errQuestionNotDismissible is returned when trying to dismiss a non-prose question.
-var errQuestionNotDismissible = errors.New("only prose questions can be dismissed")
+// errQuestionNotDismissible is returned when trying to dismiss an active non-prose question.
+var errQuestionNotDismissible = errors.New("only prose or abandoned questions can be dismissed")
 
-// dismissQuestion closes a guessed prose question without messaging the agent and records
-// dismissal telemetry so false-positive patterns can be tuned from evidence.
+func isQuestionDismissible(q store.Question) bool {
+	return q.Source == store.QuestionSourceProse || (q.Source == store.QuestionSourceAskUser && q.Abandoned)
+}
+
+// dismissQuestion closes a guessed prose question or an abandoned ask_user question
+// without messaging the agent and records dismissal telemetry.
 func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
 	cause := causeFrom(ctx)
@@ -652,7 +694,7 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 		h.questions.mu.Unlock()
 		return q, err
 	}
-	if q.Source != store.QuestionSourceProse {
+	if !isQuestionDismissible(q) {
 		h.questions.mu.Unlock()
 		return q, errQuestionNotDismissible
 	}
@@ -674,15 +716,20 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 	}
 	h.questions.mu.Unlock()
 	h.broadcastQuestion(ctx, q)
+	h.resolveQuestionCard(ctx, q)
 	h.discardThread(ctx, q.ID)
+	kindLabel := "prose question"
+	if q.Source != store.QuestionSourceProse {
+		kindLabel = "abandoned question"
+	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind:     store.EventKindQuestion,
 		Action:   "dismissed",
 		Cause:    cause,
 		WorkerID: q.WorkerID,
 		ChatID:   q.ChatID,
-		Summary:  fmt.Sprintf("%s dismissed prose question %s (%s)", capitalize(describeActor(cause)), q.SID, oneLine(q.Prompt, 120)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "source": q.Source, "category": q.Category, "prompt": oneLine(q.Prompt, 240)}),
+		Summary:  fmt.Sprintf("%s dismissed %s %s (%s)", capitalize(describeActor(cause)), kindLabel, q.SID, oneLine(q.Prompt, 120)),
+		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": oneLine(q.Prompt, 240)}),
 	})
 	return q, nil
 }

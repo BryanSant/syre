@@ -22,7 +22,7 @@ import (
 //	POST /api/questions/{id}/ask      {text}        "Ask about this" (side conversation)
 //	POST /api/questions/{id}/delegate               "Let the executor decide"
 //	POST /api/questions/{id}/snooze   {minutes}     (0 = unsnooze)
-//	POST /api/questions/{id}/dismiss                dismiss a prose question ("not waiting on me")
+//	POST /api/questions/{id}/dismiss                dismiss a prose or abandoned question ("not waiting on me")
 //	GET  /api/questions/metrics?days=7
 //	GET/PUT /api/questions/settings
 //
@@ -30,6 +30,7 @@ import (
 
 func (s *Server) registerQuestionRoutes() {
 	s.mux.Handle("GET /api/questions", s.requireBrowserAuth(s.handleListQuestions))
+	s.mux.Handle("GET /api/questions/decisions", s.requireBrowserAuth(s.handleListQuestionDecisions))
 	s.mux.Handle("GET /api/questions/metrics", s.requireBrowserAuth(s.handleQuestionMetrics))
 	s.mux.Handle("GET /api/questions/settings", s.requireBrowserAuth(s.handleGetQuestionSettings))
 	s.mux.Handle("PUT /api/questions/settings", s.requireBrowserAuth(s.handlePutQuestionSettings))
@@ -57,17 +58,101 @@ func (h *Hub) questionQueue(ctx context.Context, all bool, chatID string) ([]Que
 	v := h.newViewContext()
 	views := make([]QuestionView, 0, len(qs))
 	for _, q := range qs {
+		if !all && isSilentAutopilotQuestion(q) {
+			continue
+		}
 		views = append(views, h.questionView(ctx, v, q, true))
 	}
 	sortQueue(views, time.Now())
 	return views, nil
 }
 
+// questionDecisions returns auto-decided and delegated questions (newest decision first)
+// for the Decisions / Autopilot Audit Log.
+func (h *Hub) questionDecisions(ctx context.Context, days int, chatID string) ([]QuestionView, error) {
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{
+		ChatID: chatID,
+		Since:  time.Now().Add(-time.Duration(days) * 24 * time.Hour),
+		Limit:  500,
+	})
+	if err != nil {
+		return nil, err
+	}
+	v := h.newViewContext()
+	views := make([]QuestionView, 0, len(qs))
+	for _, q := range qs {
+		if !isDecisionAuditQuestion(q) {
+			continue
+		}
+		views = append(views, h.questionView(ctx, v, q, false))
+	}
+	sort.SliceStable(views, func(i, j int) bool {
+		ti := decisionTime(views[i].Question)
+		tj := decisionTime(views[j].Question)
+		if !ti.Equal(tj) {
+			return ti.After(tj)
+		}
+		return views[i].ID > views[j].ID
+	})
+	return views, nil
+}
+
+func isDecisionAuditQuestion(q store.Question) bool {
+	if q.Delegation != nil {
+		switch q.Delegation.State {
+		case store.DelegationDecided, store.DelegationDelivered, store.DelegationOverridden:
+			return true
+		}
+	}
+	return q.Status == store.QuestionAnswered && q.Answer != nil && isAutoActor(q.Answer.By.Actor)
+}
+
+func decisionTime(q store.Question) time.Time {
+	if q.Delegation != nil && q.Delegation.DecidedAt != nil {
+		return *q.Delegation.DecidedAt
+	}
+	if q.Answer != nil && !q.Answer.At.IsZero() {
+		return q.Answer.At
+	}
+	return q.UpdatedAt
+}
+
 func (s *Server) handleListQuestions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	all := q.Get("status") == "all"
 	chatID := resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id")))
+	if q.Get("status") == "decisions" {
+		days := 30
+		if n, err := strconv.Atoi(q.Get("days")); err == nil && n > 0 && n <= 365 {
+			days = n
+		}
+		views, err := s.hub.questionDecisions(r.Context(), days, chatID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"questions": views})
+		return
+	}
+	all := q.Get("status") == "all"
 	views, err := s.hub.questionQueue(r.Context(), all, chatID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"questions": views})
+}
+
+func (s *Server) handleListQuestionDecisions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	days := 30
+	if n, err := strconv.Atoi(q.Get("days")); err == nil && n > 0 && n <= 365 {
+		days = n
+	}
+	chatID := resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id")))
+	views, err := s.hub.questionDecisions(r.Context(), days, chatID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -159,11 +244,15 @@ func (s *Server) handleSnoozeQuestion(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDismissQuestion(w http.ResponseWriter, r *http.Request) {
 	q, err := s.hub.dismissQuestion(r.Context(), r.PathValue("id"))
 	if err == nil {
+		msg := fmt.Sprintf("Dismissed prose question %s", q.SID)
+		if q.Source != store.QuestionSourceProse {
+			msg = fmt.Sprintf("Dismissed abandoned question %s", q.SID)
+		}
 		s.hub.recordAudit(r.Context(), store.AuditEvent{
 			Action:   "question.dismiss",
 			WorkerID: q.WorkerID,
-			Message:  fmt.Sprintf("Dismissed prose question %s", q.SID),
-			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "category": q.Category, "prompt": oneLine(q.Prompt, 240)}),
+			Message:  msg,
+			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": oneLine(q.Prompt, 240)}),
 		})
 	}
 	s.questionResponse(w, r, q, err)

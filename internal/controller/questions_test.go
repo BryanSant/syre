@@ -400,9 +400,11 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 	q := cs.waitQuestion(t, chat.ID, "abandoned question", func(q store.Question) bool { return q.Pending() && q.Abandoned })
 	waitFor(t, 5*time.Second, "chat idle", func() bool { return chatIdle(mustSession(t, cs.st, chat.ID).Status) })
 
-	// The agent asks the same question again: same card, now answered in-turn.
+	// The agent asks the same question again on a system-initiated turn: same card, now answered in-turn.
 	cs.h.AskUserTimeout = 20 * time.Second
-	cs.send(t, chat, "question")
+	if err := cs.h.sendAgentChat(withCause(context.Background(), store.Cause{Actor: store.ActorSystem, Source: "test"}), mustSession(t, cs.st, chat.ID), chatSendRequest{SessionID: chat.ID, Content: "question"}); err != nil {
+		t.Fatalf("system send: %v", err)
+	}
 	again := cs.waitQuestion(t, chat.ID, "re-ask", func(x store.Question) bool { return x.ID == q.ID && x.AskCount == 2 && !x.Abandoned })
 	if !again.BlockedSince.Equal(q.BlockedSince) {
 		t.Fatalf("re-ask reset blocked_since: %v vs %v", again.BlockedSince, q.BlockedSince)
@@ -584,7 +586,141 @@ func TestAskWaitHoldsMuseToItsToolLimit(t *testing.T) {
 	if got := h.askWait("muse"); got != 120*time.Second {
 		t.Errorf("muse ask wait = %v, want 120s", got)
 	}
+	if got := h.askWait("agy"); got != 170*time.Second {
+		t.Errorf("agy ask wait = %v, want 170s", got)
+	}
 	if got := h.askWait("claude"); got != h.askTimeout() {
 		t.Errorf("claude ask wait = %v, want the hub's %v", got, h.askTimeout())
+	}
+}
+
+func TestAskUserHardStopOnTimeoutAndCtxCancel(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+	chat := store.ChatSession{Title: "agy chat", Backend: store.ChatBackendAgent, Agent: "agy"}
+	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := cs.st.ListChatSessions(ctx, 1)
+	chat = all[0]
+
+	in := askUserInput{
+		Question: "Deploy to staging?",
+		Context:  "Staging build is ready.",
+		WhyNow:   "Waiting for approval to deploy.",
+		Options: []askOption{
+			{Label: "Yes", Consequence: "Deploys now", Recommended: true},
+			{Label: "No", Consequence: "Holds deploy"},
+		},
+		Rationale: "All checks passed",
+	}
+
+	// 1. Timeout path (hits AskUserTimeout / agentMCPCallLimits).
+	cs.h.AskUserTimeout = 25 * time.Millisecond
+	text, qid, err := cs.h.askUserWait(ctx, chat.ID, in)
+	if err != nil || qid != "" {
+		t.Fatalf("timeout askUserWait: qid=%q err=%v", qid, err)
+	}
+	for _, want := range []string{"STOP your turn immediately", "Do not continue", "resume your session automatically"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("timeout text missing %q: %s", want, text)
+		}
+	}
+	qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	if len(qs) != 1 || !qs[0].Abandoned {
+		t.Fatalf("expected 1 abandoned open question, got %+v", qs)
+	}
+
+	// 2. ctx.Done() path (client disconnects / cancels tool call).
+	cs.h.AskUserTimeout = 10 * time.Second
+	cctx, cancel := context.WithCancel(ctx)
+	go func() {
+		time.Sleep(25 * time.Millisecond)
+		cancel()
+	}()
+	in2 := in
+	in2.Question = "Run database migration?"
+	text2, qid2, err := cs.h.askUserWait(cctx, chat.ID, in2)
+	if err != nil || qid2 != "" {
+		t.Fatalf("ctx cancel askUserWait: qid=%q err=%v", qid2, err)
+	}
+	for _, want := range []string{"STOP your turn immediately", "Do not continue", "resume your session automatically"} {
+		if !strings.Contains(text2, want) {
+			t.Errorf("ctx cancel text missing %q: %s", want, text2)
+		}
+	}
+}
+
+func TestAutoExpireStaleQuestionsOnTicketSettlement(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+	chat := cs.createChat(t, map[string]any{"title": "ticket settlement test"})
+
+	tk1, err := cs.st.CreateTicket(ctx, store.Ticket{
+		ProjectID: store.DefaultProjectID, Title: "First ticket", Status: store.TicketStatusRunning,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk2, err := cs.st.CreateTicket(ctx, store.Ticket{
+		ProjectID: store.DefaultProjectID, Title: "Second ticket", Status: store.TicketStatusRunning,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Abandoned ask_user referencing tk1 via prompt SID (without pre-populated refs_json).
+	qAbandoned, err := cs.st.CreateQuestion(ctx, store.Question{
+		ChatID: chat.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
+		Prompt: "Should I proceed on " + tk1.SID + "?", AllowText: true, Abandoned: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Active (non-abandoned) ask_user referencing tk1: must NOT auto-expire.
+	qActive, err := cs.st.CreateQuestion(ctx, store.Question{
+		ChatID: chat.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
+		Prompt: "Active call for " + tk1.SID + "?", AllowText: true, Abandoned: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Prose question referencing BOTH tk1 (via refs_json) and tk2 (via prompt SID).
+	qMulti, err := cs.st.CreateQuestion(ctx, store.Question{
+		ChatID: chat.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceProse,
+		Prompt: "Continue with " + strings.ToUpper(tk2.SID) + "?", AllowText: true,
+		Refs: []store.QuestionRef{{Kind: "ticket", Ref: tk1.SID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Moving tk1 to review settles qAbandoned, but NOT qActive and NOT qMulti (tk2 still running).
+	code, raw := cs.api(t, http.MethodPatch, "/api/tickets/"+tk1.ID, map[string]any{"status": store.TicketStatusReview})
+	if code != http.StatusOK {
+		t.Fatalf("patch tk1: %d %s", code, raw)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, qAbandoned.ID); got.Status != store.QuestionExpired {
+		t.Fatalf("qAbandoned status = %q, want expired", got.Status)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, qActive.ID); got.Status != store.QuestionOpen {
+		t.Fatalf("qActive status = %q, want open", got.Status)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, qMulti.ID); got.Status != store.QuestionOpen {
+		t.Fatalf("qMulti status = %q, want open while tk2 is running", got.Status)
+	}
+
+	// Moving tk2 to canceled settles all referenced tickets of qMulti -> expires qMulti.
+	code, raw = cs.api(t, http.MethodPatch, "/api/tickets/"+tk2.ID, map[string]any{"status": store.TicketStatusCanceled})
+	if code != http.StatusOK {
+		t.Fatalf("patch tk2: %d %s", code, raw)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, qMulti.ID); got.Status != store.QuestionExpired {
+		t.Fatalf("qMulti status = %q, want expired after tk2 canceled", got.Status)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, qActive.ID); got.Status != store.QuestionOpen {
+		t.Fatalf("qActive status = %q, want open", got.Status)
 	}
 }

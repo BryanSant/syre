@@ -6,7 +6,15 @@ import { QuestionView, isPending } from '../models/question.models';
 import { ControlStore } from './control.store';
 import { FleetStore } from './fleet.store';
 import { QuestionsStore } from './questions.store';
-import { formatSince, isSnoozed } from './questions-logic';
+import {
+  formatSince,
+  graceCountdown,
+  isQuestionDismissible,
+  isSnoozed,
+  normalizeTicketRef,
+  questionEscalationReason,
+  questionGroupKeys,
+} from './questions-logic';
 import { WorkItem } from './work-logic';
 import { WorkStore } from './work.store';
 import { displayId } from '../../core/models/ticket-label';
@@ -36,6 +44,16 @@ export interface NeedsYouEntry {
   sessionId?: string;
   /** Blocking impact (questions and open requests: same scale as sortQuestions). */
   impact?: number;
+  /** Newly arrived and currently showing its brief attention highlight. */
+  arrived?: boolean;
+  /** Reached Tier 2 escalation (deadline near, waiting past threshold, or unacked veto). */
+  escalated?: boolean;
+  /** Live draining grace countdown percent (0..100) for delegated auto-answer questions. */
+  gracePercent?: number;
+  /** True when the grace countdown is inside the final urgent window. */
+  graceUrgent?: boolean;
+  /** True when the user locally held/paused the grace countdown. */
+  graceHeld?: boolean;
   question?: QuestionView;
   request?: UserRequest;
   veto?: Veto;
@@ -118,6 +136,185 @@ export function sortBlockingEntries(list: readonly NeedsYouEntry[], now = Date.n
   });
 }
 
+/** A cross-session group of 2+ open question cards sharing a group_key or referenced ticket SID. */
+export interface NeedsYouGroup {
+  kind: 'group';
+  key: string;
+  groupKey: string;
+  label: string;
+  entries: NeedsYouEntry[];
+  sessionCount: number;
+  dismissibleCount: number;
+}
+
+/** One row in the Needs You panel: either a single ungrouped card or a cross-session group of 2+ cards. */
+export type NeedsYouListItem =
+  | { kind: 'single'; key: string; entry: NeedsYouEntry }
+  | NeedsYouGroup;
+
+function normalizedGroupKey(groupKey: string | undefined): string {
+  if (!groupKey) return '';
+  if (groupKey.startsWith('ticket:')) {
+    return `ticket:${normalizeTicketRef(groupKey.slice('ticket:'.length))}`;
+  }
+  return groupKey.trim();
+}
+
+function groupLabelFor(sharedKey: string, entries: readonly NeedsYouEntry[]): string {
+  for (const e of entries) {
+    const q = e.question;
+    if (q?.group_label && normalizedGroupKey(q.group_key) === sharedKey) {
+      return q.group_label;
+    }
+  }
+  if (sharedKey.startsWith('ticket:')) {
+    const ref = sharedKey.slice('ticket:'.length);
+    for (const e of entries) {
+      const match = e.question?.refs?.find(
+        (r) => r.kind === 'ticket' && normalizeTicketRef(r.ref) === ref && r.title && r.title !== r.ref,
+      );
+      if (match) return `${match.ref} ${match.title}`;
+    }
+    return ref;
+  }
+  if (sharedKey.startsWith('task:')) {
+    return sharedKey.slice('task:'.length);
+  }
+  return sharedKey;
+}
+
+/**
+ * Groups open question cards across sessions when 2+ cards share a group_key or
+ * referenced ticket SID (e.g. tk-xxxxx). Single-card items stay ungrouped in place.
+ */
+export function groupNeedsYouEntries(entries: readonly NeedsYouEntry[]): NeedsYouListItem[] {
+  const n = entries.length;
+  if (n === 0) return [];
+
+  const keysByIndex: string[][] = new Array(n);
+  const keyToIndices = new Map<string, number[]>();
+
+  // Track chat:-prefixed group_keys only if shared across distinct sessions.
+  const chatKeySessions = new Map<string, Set<string>>();
+  for (let i = 0; i < n; i++) {
+    const e = entries[i];
+    if (e.kind !== 'question' || !e.pending || !e.question) continue;
+    const gk = e.question.group_key?.trim();
+    if (gk && gk.startsWith('chat:')) {
+      let s = chatKeySessions.get(gk);
+      if (!s) {
+        s = new Set();
+        chatKeySessions.set(gk, s);
+      }
+      s.add(e.question.chat_id);
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const e = entries[i];
+    if (e.kind !== 'question' || !e.pending || !e.question) {
+      keysByIndex[i] = [];
+      continue;
+    }
+    const keys = questionGroupKeys(e.question);
+    const gk = e.question.group_key?.trim();
+    if (gk && gk.startsWith('chat:') && (chatKeySessions.get(gk)?.size ?? 0) > 1 && !keys.includes(gk)) {
+      keys.push(gk);
+    }
+    keysByIndex[i] = keys;
+    for (const k of keys) {
+      let list = keyToIndices.get(k);
+      if (!list) {
+        list = [];
+        keyToIndices.set(k, list);
+      }
+      list.push(i);
+    }
+  }
+
+  // Union-find across entries that share any candidate key.
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (x: number): number => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+  const unite = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra === rb) return;
+    if (ra < rb) parent[rb] = ra;
+    else parent[ra] = rb;
+  };
+
+  for (const indices of keyToIndices.values()) {
+    if (indices.length < 2) continue;
+    for (let j = 1; j < indices.length; j++) {
+      unite(indices[0], indices[j]);
+    }
+  }
+
+  const components = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const root = find(i);
+    let comp = components.get(root);
+    if (!comp) {
+      comp = [];
+      components.set(root, comp);
+    }
+    comp.push(i);
+  }
+
+  const out: NeedsYouListItem[] = [];
+  const emitted = new Set<number>();
+  for (let i = 0; i < n; i++) {
+    const root = find(i);
+    if (emitted.has(root)) continue;
+    emitted.add(root);
+    const comp = components.get(root)!;
+    if (comp.length < 2) {
+      const entry = entries[comp[0]];
+      out.push({ kind: 'single', key: entry.key, entry });
+      continue;
+    }
+
+    const groupEntries = comp.map((idx) => entries[idx]);
+    // Pick the first candidate key shared by 2+ entries in this component.
+    const keyCounts = new Map<string, number>();
+    let sharedKey = '';
+    for (const idx of comp) {
+      for (const k of keysByIndex[idx]) {
+        const nextCount = (keyCounts.get(k) ?? 0) + 1;
+        keyCounts.set(k, nextCount);
+        if (!sharedKey && nextCount >= 2) sharedKey = k;
+      }
+    }
+    if (!sharedKey) sharedKey = keysByIndex[comp[0]][0] ?? groupEntries[0].key;
+
+    const sessions = new Set<string>();
+    let dismissibleCount = 0;
+    for (const e of groupEntries) {
+      if (e.question) {
+        if (e.question.chat_id) sessions.add(e.question.chat_id);
+        if (isQuestionDismissible(e.question)) dismissibleCount++;
+      }
+    }
+
+    out.push({
+      kind: 'group',
+      key: `grp:${sharedKey}`,
+      groupKey: sharedKey,
+      label: groupLabelFor(sharedKey, groupEntries),
+      entries: groupEntries,
+      sessionCount: sessions.size,
+      dismissibleCount,
+    });
+  }
+  return out;
+}
+
 /**
  * Picks where the dialog goes after `current` was dealt with: the next pending key after it
  * in the order the user has been walking (wrapping), else any pending key, else none.
@@ -187,6 +384,7 @@ export class NeedsYouStore {
         sid: v.sid,
         pending: true,
         sessionId: id || undefined,
+        escalated: late,
         veto: v,
       });
     }
@@ -256,23 +454,43 @@ export class NeedsYouStore {
   });
 
   readonly count = computed(() => this.entries().length);
+  /** Entries grouped across sessions when 2+ open questions share a group_key or ticket SID. */
+  readonly groupedEntries = computed<NeedsYouListItem[]>(() => groupNeedsYouEntries(this.entries()));
   /** Items that block an agent right now (questions and requests). */
   readonly blocking = computed(() => this.questions().length + this.requests().length);
   readonly empty = computed(() => this.count() === 0 && this.holds().length === 0);
+  /** True while any newly arrived question is in its brief attention highlight window. */
+  readonly hasRecentArrival = computed(() => this.questionsStore.recentArrivals().size > 0);
+  /** True when any pending Needs You entry is escalated (deadline near, waiting past threshold, or unacked veto). */
+  readonly hasEscalated = computed(() => this.entries().some((e) => e.escalated));
+  /** Attention level for the top-bar `need you` pill. */
+  readonly pillAttention = computed<'escalated' | 'arrived' | null>(() =>
+    this.hasEscalated() ? 'escalated' : this.hasRecentArrival() ? 'arrived' : null,
+  );
 
   private questionEntry(q: QuestionView): NeedsYouEntry {
     const who = q.executor ? 'executor' : q.agent || 'agent';
+    const held = this.questionsStore.isGraceHeld(q.id);
+    const now = this.now();
+    const graceNow = held ? (this.questionsStore.heldAt(q.id) ?? now) : now;
+    const grace = graceCountdown(q, graceNow);
+    const escalated = questionEscalationReason(q, now, held) !== null;
     return {
       key: `q:${q.id}`,
       kind: 'question',
       tag: q.kind === 'permission' ? 'ASK' : 'P2',
       title: q.prompt,
-      meta: [who, q.chat_sid, q.machine_name, isPending(q) ? `blocked ${formatSince(q.blocked_since, this.now())}` : 'answered'].filter(Boolean).join(' · '),
+      meta: [who, q.chat_sid, q.machine_name, isPending(q) ? `blocked ${formatSince(q.blocked_since, now)}` : 'answered'].filter(Boolean).join(' · '),
       at: q.blocked_since,
       sid: q.sid,
       pending: isPending(q),
       sessionId: q.task_id || q.chat_id || undefined,
       impact: q.impact,
+      arrived: this.questionsStore.isRecentlyArrived(q.id),
+      escalated,
+      gracePercent: grace ? grace.percent : undefined,
+      graceUrgent: grace ? grace.urgent && !held : undefined,
+      graceHeld: grace ? held : undefined,
       question: q,
     };
   }

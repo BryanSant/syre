@@ -1,21 +1,43 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { DELEGATABLE_CATEGORIES, QuestionMetrics, QuestionSettings } from '../../core/models/question.models';
+import {
+  DELEGATABLE_CATEGORIES,
+  QUESTION_ANSWER_SOURCE_OPTIONS,
+  QUESTION_AUTONOMY_OPTIONS,
+  QuestionAnswerSource,
+  QuestionAutonomyLevel,
+  QuestionMetrics,
+  QuestionSettings,
+  SAFETY_VALVE_CATEGORIES,
+} from '../../core/models/question.models';
+import { Project } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
+import { FleetStore } from '../../core/state/fleet.store';
 import { formatDuration } from '../../core/state/questions-logic';
+import { ModeUiStore } from '../../modes/mode-ui.store';
 
 /**
- * Settings → Questions (PRD §5.8b): question quality over the last week (asked,
- * answered with/without a side conversation, time blocked, delegations, which agents ask
- * unclear questions), and the per-category "let the executor decide" rules (off by
- * default). Rules save as they change.
+ * Settings → Questions (PRD §5.8b): question quality over the last week, 3-level
+ * Question Autonomy (global default + per-project overrides), recommendation-first vs
+ * executor answer source, safety-valve categories, grace period, and link to the
+ * Decisions Audit Log. Rules save as they change.
  */
 @Component({
   selector: 'sy-question-insights',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-3 fs-12" data-testid="question-insights" aria-labelledby="sy-q-insights">
-      <div id="sy-q-insights" class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Questions · last 7 days</div>
+    <section class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-4 fs-12" data-testid="question-insights" aria-labelledby="sy-q-insights">
+      <div class="flex items-center justify-between gap-2">
+        <div id="sy-q-insights" class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Questions · last 7 days</div>
+        <button
+          type="button"
+          class="sy-btn sy-btn-sm sy-btn-soft"
+          data-testid="open-decisions-from-settings"
+          (click)="openDecisions()"
+        >
+          Decisions audit log
+        </button>
+      </div>
       @if (metrics(); as m) {
         <dl class="grid grid-cols-3 gap-2" data-testid="question-metrics">
           <div><dt class="fs-10.5 text-[var(--sy-text-muted)]">Asked</dt><dd class="fs-15 font-semibold text-[var(--sy-text)]" data-metric="asked">{{ m.asked }}</dd></div>
@@ -50,35 +72,134 @@ import { formatDuration } from '../../core/state/questions-logic';
         <p class="text-[var(--sy-text-muted)]">{{ error() }}</p>
       }
 
-      <fieldset class="space-y-1.5 pt-1">
-        <legend class="fs-11 text-[var(--sy-text-muted)] mb-1">Let the executor decide automatically (off by default)</legend>
+      <fieldset class="space-y-2 pt-2 border-t border-[var(--sy-hairline)]">
+        <legend class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1">Question Autonomy (global default)</legend>
+        <div class="space-y-1.5">
+          @for (opt of autonomyOptions; track opt.value) {
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input
+                type="radio"
+                name="question-autonomy-level"
+                class="mt-0.5"
+                [attr.data-testid]="'autonomy-level-' + opt.value"
+                [checked]="settings().autonomy_level === opt.value"
+                (change)="setAutonomyLevel(opt.value)"
+              />
+              <span>
+                <span class="text-[var(--sy-text)] font-medium">{{ opt.label }}</span>
+                <span class="block fs-11 text-[var(--sy-text-muted)]">{{ opt.hint }}</span>
+              </span>
+            </label>
+          }
+        </div>
+      </fieldset>
+
+      <fieldset class="space-y-1.5 pt-2 border-t border-[var(--sy-hairline)]">
+        <legend class="fs-11 text-[var(--sy-text-muted)] mb-1">Answer source (when auto-answering)</legend>
+        @for (src of answerSourceOptions; track src.value) {
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input
+              type="radio"
+              name="question-answer-source"
+              class="mt-0.5"
+              [attr.data-testid]="'answer-source-' + src.value"
+              [checked]="settings().answer_source === src.value"
+              (change)="setAnswerSource(src.value)"
+            />
+            <span>
+              <span class="text-[var(--sy-text)]">{{ src.label }}</span>
+              <span class="block fs-11 text-[var(--sy-text-muted)]">{{ src.hint }}</span>
+            </span>
+          </label>
+        }
+        <label class="flex items-center gap-2 pt-1">
+          <span class="text-[var(--sy-text-secondary)]">Hold Level 1 / delegated decisions for</span>
+          <input type="number" min="0" max="3600" class="sy-field sy-field-sm w-20" data-testid="delegation-grace" [value]="settings().delegation_grace_seconds" (change)="setGrace($any($event.target).value)" />
+          <span class="text-[var(--sy-text-secondary)]">seconds so you can override</span>
+        </label>
+      </fieldset>
+
+      <fieldset class="space-y-1.5 pt-2 border-t border-[var(--sy-hairline)]">
+        <legend class="fs-11 text-[var(--sy-text-muted)] mb-1">Safety-valve categories (always halt and ask you, even in Level 2)</legend>
+        @for (c of safetyValveCategories; track c.id) {
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              class="mt-0.5"
+              [attr.data-testid]="'safety-valve-' + c.id"
+              [checked]="isSafetyValve(c.id)"
+              (change)="toggleSafetyValve(c.id, $any($event.target).checked)"
+            />
+            <span><span class="text-[var(--sy-text)]">{{ c.label }}</span> <span class="text-[var(--sy-text-muted)]">— {{ c.hint }}</span></span>
+          </label>
+        }
+      </fieldset>
+
+      @if (fleet.projects().length) {
+        <fieldset class="space-y-1.5 pt-2 border-t border-[var(--sy-hairline)]" data-testid="project-autonomy-overrides">
+          <legend class="fs-11 text-[var(--sy-text-muted)] mb-1">Per-project overrides</legend>
+          @for (p of fleet.projects(); track p.id) {
+            <div class="flex items-center justify-between gap-2">
+              <span class="truncate text-[var(--sy-text)]">{{ p.name }}</span>
+              <select
+                class="sy-field sy-field-sm fs-11 py-0.5"
+                [attr.aria-label]="'Question autonomy for project ' + p.name"
+                [attr.data-testid]="'project-autonomy-' + p.sid"
+                [value]="p.autonomy?.question_autonomy || ''"
+                (change)="setProjectAutonomy(p, $any($event.target).value)"
+              >
+                <option value="">Inherit global</option>
+                @for (opt of autonomyOptions; track opt.value) {
+                  <option [value]="opt.value">{{ opt.shortLabel }}</option>
+                }
+              </select>
+            </div>
+          }
+        </fieldset>
+      }
+
+      <fieldset class="space-y-1.5 pt-2 border-t border-[var(--sy-hairline)]">
+        <legend class="fs-11 text-[var(--sy-text-muted)] mb-1">Per-category auto-delegate (when Level 0 Manual)</legend>
         @for (c of categories; track c.id) {
           <label class="flex items-start gap-2 cursor-pointer">
             <input type="checkbox" class="mt-0.5" [attr.data-testid]="'auto-delegate-' + c.id" [checked]="isAuto(c.id)" (change)="toggle(c.id, $any($event.target).checked)" />
             <span><span class="text-[var(--sy-text)]">{{ c.label }}</span> <span class="text-[var(--sy-text-muted)]">— {{ c.hint }}</span></span>
           </label>
         }
-        <label class="flex items-center gap-2 pt-1">
-          <span class="text-[var(--sy-text-secondary)]">Hold the executor's decision for</span>
-          <input type="number" min="0" max="3600" class="sy-field sy-field-sm w-20" data-testid="delegation-grace" [value]="settings().delegation_grace_seconds" (change)="setGrace($any($event.target).value)" />
-          <span class="text-[var(--sy-text-secondary)]">seconds so you can override it</span>
-        </label>
       </fieldset>
     </section>
   `,
 })
 export class QuestionInsightsComponent implements OnInit {
   private readonly api = inject(ApiClientService);
+  readonly fleet = inject(FleetStore);
+  private readonly ui = inject(ModeUiStore);
+
   readonly metrics = signal<QuestionMetrics | null>(null);
-  readonly settings = signal<QuestionSettings>({ auto_delegate: [], delegation_grace_seconds: 30 });
+  readonly settings = signal<QuestionSettings>({
+    autonomy_level: 'manual',
+    answer_source: 'recommendation',
+    safety_valve_categories: ['risk', 'policy'],
+    auto_delegate: [],
+    delegation_grace_seconds: 30,
+  });
   readonly error = signal('');
   readonly categories = DELEGATABLE_CATEGORIES;
+  readonly autonomyOptions = QUESTION_AUTONOMY_OPTIONS;
+  readonly answerSourceOptions = QUESTION_ANSWER_SOURCE_OPTIONS;
+  readonly safetyValveCategories = SAFETY_VALVE_CATEGORIES;
 
   async ngOnInit(): Promise<void> {
     try {
       const [m, s] = await Promise.all([this.api.questionMetrics(7), this.api.getQuestionSettings()]);
       this.metrics.set(m);
-      this.settings.set({ auto_delegate: s.auto_delegate ?? [], delegation_grace_seconds: s.delegation_grace_seconds ?? 30 });
+      this.settings.set({
+        autonomy_level: s.autonomy_level ?? 'manual',
+        answer_source: s.answer_source ?? 'recommendation',
+        safety_valve_categories: s.safety_valve_categories ?? ['risk', 'policy'],
+        auto_delegate: s.auto_delegate ?? [],
+        delegation_grace_seconds: s.delegation_grace_seconds ?? 30,
+      });
     } catch {
       this.error.set('Question metrics are not available.');
     }
@@ -86,6 +207,28 @@ export class QuestionInsightsComponent implements OnInit {
 
   dur(s: number): string {
     return formatDuration(s);
+  }
+
+  openDecisions(): void {
+    this.ui.closeSettings();
+    this.ui.decisionsOpen.set(true);
+  }
+
+  setAutonomyLevel(level: QuestionAutonomyLevel): void {
+    void this.save({ ...this.settings(), autonomy_level: level });
+  }
+
+  setAnswerSource(source: QuestionAnswerSource): void {
+    void this.save({ ...this.settings(), answer_source: source });
+  }
+
+  isSafetyValve(id: string): boolean {
+    return this.settings().safety_valve_categories.includes(id);
+  }
+
+  toggleSafetyValve(id: string, on: boolean): void {
+    const cur = this.settings().safety_valve_categories.filter((c) => c !== id);
+    void this.save({ ...this.settings(), safety_valve_categories: on ? [...cur, id] : cur });
   }
 
   isAuto(id: string): boolean {
@@ -100,6 +243,18 @@ export class QuestionInsightsComponent implements OnInit {
   setGrace(v: string): void {
     const n = Math.max(0, Math.min(3600, Math.round(Number(v) || 0)));
     void this.save({ ...this.settings(), delegation_grace_seconds: n });
+  }
+
+  async setProjectAutonomy(p: Project, raw: string): Promise<void> {
+    const question_autonomy = (raw || '') as '' | QuestionAutonomyLevel;
+    try {
+      const updated = await this.api.updateProject(p.id, {
+        autonomy: { ...(p.autonomy ?? {}), question_autonomy },
+      });
+      this.fleet.upsertProject(updated);
+    } catch {
+      this.error.set('Could not save the project autonomy override.');
+    }
   }
 
   private async save(s: QuestionSettings): Promise<void> {

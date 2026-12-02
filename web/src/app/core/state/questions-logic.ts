@@ -10,6 +10,72 @@ export interface QuestionGroup {
   items: QuestionView[];
 }
 
+/** Final seconds before a delegated auto-answer commits that trigger Tier 2 escalation. */
+export const DEADLINE_ESCALATION_MS = 15_000;
+/** How long an unanswered blocking question waits before Tier 2 escalation (2 minutes). */
+export const BLOCKING_ESCALATION_MS = 120_000;
+/** Default grace window fallback when decided_at is absent or invalid. */
+const DEFAULT_GRACE_WINDOW_MS = 60_000;
+
+export type QuestionEscalationReason = 'deadline' | 'blocking';
+
+export interface GraceCountdown {
+  totalMs: number;
+  remainingMs: number;
+  remainingSeconds: number;
+  /** Percentage of grace window remaining (100 -> 0). */
+  percent: number;
+  /** True when inside the final DEADLINE_ESCALATION_MS window. */
+  urgent: boolean;
+}
+
+/** Live grace countdown for a delegated question awaiting auto-delivery, or null if none. */
+export function graceCountdown(
+  q: Pick<QuestionView, 'status' | 'delegation'>,
+  now = Date.now(),
+): GraceCountdown | null {
+  if (!isPending(q)) return null;
+  const d = q.delegation;
+  if (!d || d.state !== 'decided' || !d.deliver_at) return null;
+  const endMs = Date.parse(d.deliver_at);
+  if (Number.isNaN(endMs)) return null;
+  const rawStart = Date.parse(d.decided_at || d.requested_at || '');
+  const startMs = !Number.isNaN(rawStart) && rawStart < endMs ? rawStart : endMs - DEFAULT_GRACE_WINDOW_MS;
+  const totalMs = Math.max(1000, endMs - startMs);
+  const remainingMs = Math.max(0, endMs - now);
+  const remainingSeconds = Math.ceil(remainingMs / 1000);
+  const percent = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
+  return {
+    totalMs,
+    remainingMs,
+    remainingSeconds,
+    percent,
+    urgent: remainingMs > 0 && remainingMs <= DEADLINE_ESCALATION_MS,
+  };
+}
+
+/**
+ * Whether a pending, unsnoozed question has reached Tier 2 escalation: either its
+ * delegated auto-answer is within ~15s of committing (unless held), or it has waited
+ * unanswered past the 2-minute blocking threshold.
+ */
+export function questionEscalationReason(
+  q: Pick<QuestionView, 'status' | 'blocked_since' | 'created_at' | 'snoozed_until' | 'delegation'>,
+  now = Date.now(),
+  held = false,
+): QuestionEscalationReason | null {
+  if (!isPending(q) || isSnoozed(q, now)) return null;
+  if (!held) {
+    const g = graceCountdown(q, now);
+    if (g?.urgent) return 'deadline';
+  }
+  const blockedAt = Date.parse(q.blocked_since || q.created_at);
+  if (!Number.isNaN(blockedAt) && now - blockedAt >= BLOCKING_ESCALATION_MS) {
+    return 'blocking';
+  }
+  return null;
+}
+
 export function isSnoozed(q: Pick<QuestionView, 'snoozed_until'>, now = Date.now()): boolean {
   return !!q.snoozed_until && Date.parse(q.snoozed_until) > now;
 }
@@ -29,6 +95,69 @@ export function sortQuestions(list: QuestionView[], now = Date.now()): QuestionV
     const d = Date.parse(a.blocked_since) - Date.parse(b.blocked_since);
     return d !== 0 ? d : a.id.localeCompare(b.id);
   });
+}
+
+/** Whether a pending question can be dismissed without messaging the agent. */
+export function isQuestionDismissible(q: Pick<QuestionView, 'source' | 'abandoned' | 'status'>): boolean {
+  return isPending(q) && (q.source === 'prose' || (q.source === 'ask_user' && !!q.abandoned));
+}
+
+const SYRE_TICKET_SID_RE = /\b(tk-[0-9a-hjkmnp-tv-z]{5,12})\b/gi;
+const EXTERNAL_TICKET_ID_RE = /\b([A-Z][A-Z0-9]{1,9}-[0-9A-HJKMNP-TV-Z]{5})\b/g;
+
+/** Normalizes a ticket identifier so tk-xxxxx matches case-insensitively. */
+export function normalizeTicketRef(ref: string): string {
+  const trimmed = ref.trim();
+  return /^tk-/i.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+}
+
+/** Extracts unique referenced ticket SIDs (e.g. tk-xxxxx, SYR-2Q0CH) from text fields. */
+export function extractTicketSids(texts: ReadonlyArray<string | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const add = (id: string) => {
+    const norm = normalizeTicketRef(id);
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    out.push(norm);
+  };
+  for (const text of texts) {
+    if (!text) continue;
+    for (const m of text.matchAll(SYRE_TICKET_SID_RE)) add(m[1]);
+    for (const m of text.matchAll(EXTERNAL_TICKET_ID_RE)) add(m[1]);
+  }
+  return out;
+}
+
+/**
+ * Candidate cross-session grouping keys for a question: its non-chat group_key,
+ * ticket references in refs, and ticket SIDs mentioned in its text fields.
+ */
+export function questionGroupKeys(q: QuestionView): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const add = (key: string) => {
+    const k = key.trim();
+    if (!k || seen.has(k)) return;
+    seen.add(k);
+    out.push(k);
+  };
+  if (q.group_key && !q.group_key.startsWith('chat:')) {
+    if (q.group_key.startsWith('ticket:')) {
+      add(`ticket:${normalizeTicketRef(q.group_key.slice('ticket:'.length))}`);
+    } else {
+      add(q.group_key);
+    }
+  }
+  for (const r of q.refs ?? []) {
+    if (r.kind === 'ticket' && r.ref) {
+      add(`ticket:${normalizeTicketRef(r.ref)}`);
+    }
+  }
+  for (const sid of extractTicketSids([q.prompt, q.context, q.why_now, q.group_label])) {
+    add(`ticket:${sid}`);
+  }
+  return out;
 }
 
 /** Groups (by ticket, else chat) in queue order: a group sits where its first question is. */
@@ -85,7 +214,12 @@ export function sentMessage(q: QuestionView): string {
   const what = `“${answerLabel(a)}”`;
   if (a.correction) return `Sent the correction ${what} to the agent`;
   if (a.preparing) return `Sending ${what}… writing a summary of your side conversation`;
-  const by = a.by?.actor === 'executor' ? 'The executor sent' : 'Sent';
+  const by =
+    a.by?.actor === 'executor'
+      ? 'The executor sent'
+      : a.by?.actor === 'system'
+        ? 'Autopilot sent'
+        : 'Sent';
   const summary = a.summary ? ' with a summary of your side conversation' : '';
   if (!a.delivered_at) return `${by} ${what}${summary}; the agent gets it before its next turn`;
   const how = a.delivery === 'note' ? ' (as a note before its next turn)' : '';

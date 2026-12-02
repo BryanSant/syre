@@ -1,7 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { QuestionOption, QuestionRef, QuestionView, isPending } from '../../core/models/question.models';
 import { QuestionsStore } from '../../core/state/questions.store';
-import { answerLabel, formatSince, isSnoozed, sentMessage } from '../../core/state/questions-logic';
+import {
+  answerLabel,
+  formatSince,
+  graceCountdown,
+  isSnoozed,
+  questionEscalationReason,
+  sentMessage,
+} from '../../core/state/questions-logic';
 import { IconComponent } from '../../shared/icon.component';
 import { MarkdownViewComponent } from '../../shared/markdown-view.component';
 import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
@@ -27,6 +34,9 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3.5"
       [class.ring-1]="pending()"
       [class.ring-[var(--sy-amber-soft)]]="pending()"
+      [class.sy-ny-arrived]="arrived() && !escalated()"
+      [class.sy-ny-escalated]="escalated()"
+      [attr.data-attention]="escalated() ? 'escalated' : arrived() ? 'arrived' : null"
       data-testid="question-card"
       [attr.data-question]="q.sid"
       [attr.data-status]="q.status"
@@ -122,10 +132,57 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       }
 
       @if (delegationText(); as d) {
-        <p class="flex items-start gap-1.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-violet-soft)] px-3 py-2 fs-12 text-[var(--sy-text)]" data-testid="question-delegation" role="status">
-          <app-icon name="executor" [size]="13" />
-          <span>{{ d }}</span>
-        </p>
+        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-violet-soft)] px-3 py-2 space-y-2 fs-12 text-[var(--sy-text)]" data-testid="question-delegation" role="status">
+          <p class="m-0 flex items-start gap-1.5">
+            <app-icon name="executor" [size]="13" />
+            <span>{{ d }}</span>
+          </p>
+          @if (grace(); as g) {
+            <div class="space-y-1.5" data-testid="question-grace-countdown">
+              <div class="flex items-center justify-between gap-2 fs-11.5">
+                <span
+                  class="font-mono-ide font-medium"
+                  [class.text-[var(--sy-red)]]="g.urgent && !graceHeld()"
+                  [class.text-[var(--sy-violet)]]="graceHeld()"
+                  [class.text-[var(--sy-amber)]]="!g.urgent && !graceHeld()"
+                  data-testid="question-grace-label"
+                >
+                  @if (graceHeld()) {
+                    Timer held · {{ g.remainingSeconds }}s left
+                  } @else {
+                    Auto-answering in {{ g.remainingSeconds }}s
+                  }
+                </span>
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-sm sy-btn-soft"
+                  data-testid="question-hold"
+                  [attr.aria-pressed]="graceHeld()"
+                  (click)="store.toggleGraceHold(q.id)"
+                  syTooltip="Pause or resume the auto-answer countdown while you review"
+                >
+                  {{ graceHeld() ? 'Resume' : 'Hold' }}
+                </button>
+              </div>
+              <div
+                class="sy-grace-bar"
+                role="progressbar"
+                aria-label="Time remaining before auto-answer"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                [attr.aria-valuenow]="gracePercentRounded()"
+                data-testid="question-grace-bar"
+              >
+                <div
+                  class="sy-grace-bar-fill"
+                  [class.sy-grace-bar-urgent]="g.urgent && !graceHeld()"
+                  [class.sy-grace-bar-held]="graceHeld()"
+                  [style.width.%]="g.percent"
+                ></div>
+              </div>
+            </div>
+          }
+        </div>
       }
 
       @if (q.options?.length) {
@@ -208,7 +265,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
               }
             </sy-popover>
           }
-          @if (q.source === 'prose' && pending()) {
+          @if ((q.source === 'prose' || (q.source === 'ask_user' && q.abandoned)) && pending()) {
             <button
               type="button"
               class="sy-btn sy-btn-sm"
@@ -217,7 +274,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
               (click)="store.dismiss(q)"
               syTooltip="Clear this from Needs you without sending a message to the agent"
             >
-              Not waiting on me
+              {{ q.source === 'prose' ? 'Not waiting on me' : 'Dismiss' }}
             </button>
           }
           @if (compact()) {
@@ -264,6 +321,17 @@ export class QuestionCardComponent {
   readonly canAnswer = computed(() => this.store.canAnswer(this.question()));
   readonly snoozed = computed(() => isSnoozed(this.question(), this.store.now()));
   readonly blockedFor = computed(() => formatSince(this.question().blocked_since, this.store.now()));
+  readonly arrived = computed(() => this.store.isRecentlyArrived(this.question().id));
+  readonly graceHeld = computed(() => this.store.isGraceHeld(this.question().id));
+  readonly grace = computed(() => {
+    const q = this.question();
+    const now = this.graceHeld() ? (this.store.heldAt(q.id) ?? this.store.now()) : this.store.now();
+    return graceCountdown(q, now);
+  });
+  readonly gracePercentRounded = computed(() => Math.round(this.grace()?.percent ?? 0));
+  readonly escalated = computed(
+    () => questionEscalationReason(this.question(), this.store.now(), this.graceHeld()) !== null,
+  );
   readonly refs = computed(() => this.question().refs ?? []);
   readonly agentName = computed(() => {
     const a = this.question().agent || 'agent';
@@ -273,7 +341,9 @@ export class QuestionCardComponent {
   readonly receipt = computed(() => {
     const q = this.question();
     const base = sentMessage(q);
-    if (q.answer?.by?.actor === 'executor' && q.delegation?.rationale) return `${base}. Its reason: ${q.delegation.rationale}`;
+    if ((q.answer?.by?.actor === 'executor' || q.answer?.by?.actor === 'system') && q.delegation?.rationale) {
+      return `${base}. Reason: ${q.delegation.rationale}`;
+    }
     return base;
   });
   readonly closedText = computed(() => {
@@ -297,12 +367,15 @@ export class QuestionCardComponent {
         return d.sent_at ? 'The executor is deciding…' : 'Waiting for the executor to finish its current turn…';
       case 'decided': {
         const secs = d.deliver_at ? Math.max(0, Math.round((Date.parse(d.deliver_at) - this.store.now()) / 1000)) : 0;
-        return `The executor chose “${choice}”: ${d.rationale ?? ''} It goes to the agent${secs ? ` in about ${secs}s` : ' shortly'}; pick another option to override.`;
+        const who = d.source === 'recommendation' ? 'Autopilot picked the recommended option' : 'The executor chose';
+        return `${who} “${choice}”: ${d.rationale ?? ''} It goes to the agent${secs ? ` in about ${secs}s` : ' shortly'}; pick another option to override.`;
       }
       case 'failed':
         return d.note || 'The executor could not decide; the question is back with you.';
-      case 'overridden':
-        return `You overrode the executor's choice${choice ? ` (“${choice}”)` : ''}.`;
+      case 'overridden': {
+        const whose = d.source === 'recommendation' ? 'the auto-selected choice' : "the executor's choice";
+        return `You overrode ${whose}${choice ? ` (“${choice}”)` : ''}.`;
+      }
     }
     return '';
   });

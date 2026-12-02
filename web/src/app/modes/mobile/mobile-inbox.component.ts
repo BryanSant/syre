@@ -11,6 +11,7 @@ import { ItemSpinnerComponent } from '../item-spinner.component';
 import { ModeUiStore } from '../mode-ui.store';
 import { inboxContext } from '../session-entry';
 import { MobilePauseComponent } from './mobile-pause.component';
+import { NeedsYouGroupComponent } from '../../features/needs-you/needs-you-group.component';
 import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.component';
 
 /**
@@ -22,7 +23,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
   selector: 'sy-mobile-inbox',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, IconComponent, ItemSpinnerComponent, MobilePauseComponent, PausedBannerComponent, YourActionsComponent, NeedsYouItemComponent],
+  imports: [RouterLink, IconComponent, ItemSpinnerComponent, MobilePauseComponent, PausedBannerComponent, YourActionsComponent, NeedsYouGroupComponent, NeedsYouItemComponent],
   host: { class: 'flex flex-col h-full min-h-0 overflow-y-auto' },
   template: `
     <header class="flex items-center justify-between px-4 pt-4 pb-2.5 shrink-0">
@@ -52,8 +53,14 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
 
       <h2 class="mt-4 mb-1 fs-12 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-inbox-needs">Needs you</h2>
       <ul class="m-0 p-0 list-none space-y-1.5" aria-labelledby="sy-inbox-needs" data-testid="mobile-needs-you">
-        @for (e of store.entries(); track e.key) {
-          <li><sy-needs-you-item [entry]="e" /></li>
+        @for (item of store.groupedEntries(); track item.key) {
+          <li>
+            @if (item.kind === 'group') {
+              <sy-needs-you-group [group]="item" />
+            } @else {
+              <sy-needs-you-item [entry]="item.entry" />
+            }
+          </li>
         } @empty {
           <li class="py-3 fs-13 text-[var(--sy-text-muted)]">When an agent needs a decision, it shows up here.</li>
         }

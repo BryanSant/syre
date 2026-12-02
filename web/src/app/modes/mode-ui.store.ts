@@ -135,6 +135,7 @@ export class ModeUiStore {
   readonly inspectedWorkerId = signal<string | null>(null);
   readonly projectsOpen = signal(false);
   readonly auditOpen = signal(false);
+  readonly decisionsOpen = signal(false);
   /** Settings → Devices, opened on a view (list, Add a device, Connect an MCP client). */
   readonly devicesOpen = signal<DevicesView | null>(null);
   /** Side panels the user hid, as "<mode>:<side>"; remembered across visits. */
@@ -249,6 +250,7 @@ export class ModeUiStore {
     this.inspectedWorkerId.set(null);
     this.projectsOpen.set(false);
     this.auditOpen.set(false);
+    this.decisionsOpen.set(false);
     this.devicesOpen.set(null);
     this.updatesOpen.set(false);
   }

@@ -4,7 +4,7 @@ import { accountHealth, bindingWindow, formatResetTime, usedPercent } from '../.
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { WorkStore } from '../../core/state/work.store';
-import { machineLoadLabel, occupiesSlot } from '../../core/state/work-logic';
+import { countWorkerSlots, machineLoadLabel } from '../../core/state/work-logic';
 import { IconComponent } from '../../shared/icon.component';
 import { HeatAvatarComponent } from '../../shared/activity-spinner.component';
 import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
@@ -59,15 +59,7 @@ export class MobileFleetComponent {
   private readonly accounts = inject(AgentAccountsStore);
 
   readonly machines = computed(() => {
-    const running = new Map<string, number>();
-    for (const t of this.fleet.tasks()) {
-      if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
-    }
-    for (const it of this.work.items()) {
-      if (it.kind === 'chat' && it.live && it.workerId) {
-        running.set(it.workerId, (running.get(it.workerId) ?? 0) + 1);
-      }
-    }
+    const running = countWorkerSlots(this.fleet.tasks(), this.work.items());
     const heat = this.fleet.heatByWorker();
     return this.fleet.workers().map((w) => {
       const n = running.get(w.id) ?? 0;

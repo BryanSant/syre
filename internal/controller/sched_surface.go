@@ -51,6 +51,31 @@ func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, it
 		WorkKey:      item.WorkKey,
 		Requirements: item.Requirements,
 	}
+	if o, fromChat := chatOriginFrom(ctx); fromChat {
+		req.ParentChatID = o.id
+	} else if c := causeFrom(ctx); (c.Actor == store.ActorExecutor || c.Actor == store.ActorAgent) && c.ActorID != "" {
+		if _, err := s.store.GetChatSession(ctx, c.ActorID); err == nil {
+			req.ParentChatID = c.ActorID
+		}
+	}
+	if ref := strings.TrimSpace(item.ID); ref != "" {
+		tkID := resolveRef(ctx, s.store, ids.Ticket, ref)
+		if tk, err := s.store.GetTicket(ctx, tkID); err == nil {
+			req.TicketID = tk.ID
+			req.TicketTitle = oneLine(tk.Title, 160)
+			if strings.TrimSpace(item.Project) == "" && tk.ProjectID != "" {
+				req.ProjectID = tk.ProjectID
+			}
+			if strings.TrimSpace(req.Title) == "" && tk.Title != "" {
+				req.Title = tk.Title
+			}
+			if strings.TrimSpace(item.Repo) == "" {
+				if bindings, bErr := s.store.ListTicketRepoBindings(ctx, tk.ID); bErr == nil && len(bindings) > 0 {
+					req.RepoID = bindings[0].RepoID
+				}
+			}
+		}
+	}
 	if m := strings.TrimSpace(item.Machine); m != "" {
 		resolved := s.hub.resolveMachine(ctx, m)
 		if _, err := s.store.GetWorker(ctx, resolved); err == nil {
@@ -62,12 +87,14 @@ func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, it
 	if r := strings.TrimSpace(item.Repo); r != "" {
 		if strings.HasPrefix(r, "/") || strings.HasPrefix(r, "~") || strings.HasPrefix(r, ".") || strings.ContainsAny(r, "/\\") {
 			req.RepoPath = r
-		} else if repo, rErr := s.resolveRepoInProject(ctx, projID, r); rErr == nil {
+		} else if repo, rErr := s.resolveRepoInProject(ctx, req.ProjectID, r); rErr == nil {
 			req.RepoID = repo.ID
 			req.RepoPath = "~"
 		} else {
 			req.RepoPath = r
 		}
+	} else if req.RepoID != "" {
+		req.RepoPath = "~"
 	} else {
 		req.RepoPath, req.CreateWorkdir = s.hub.defaultDispatchFolder(ctx)
 	}

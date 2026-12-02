@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { FleetStore } from '../../core/state/fleet.store';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
-import { WorkItem, occupiesSlot, startOfToday } from '../../core/state/work-logic';
+import { WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
 import { AGENT_MARKS } from '../../shared/agent-marks';
@@ -415,18 +415,7 @@ export class LiveWorkComponent {
   }
 
   /** Active slot count per worker, matching FleetStripComponent. */
-  private readonly slotsByWorker = computed(() => {
-    const running = new Map<string, number>();
-    for (const t of this.fleet.tasks()) {
-      if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
-    }
-    for (const it of this.work.items()) {
-      if (it.kind === 'chat' && it.live && it.workerId) {
-        running.set(it.workerId, (running.get(it.workerId) ?? 0) + 1);
-      }
-    }
-    return running;
-  });
+  private readonly slotsByWorker = computed(() => countWorkerSlots(this.fleet.tasks(), this.work.items()));
 
   /** "online · medium 55%", "offline", "not reporting"; blank for the unassigned group. */
   statusText(m: StoryMachine): string {

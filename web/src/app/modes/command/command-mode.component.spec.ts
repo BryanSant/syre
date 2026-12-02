@@ -38,6 +38,7 @@ function workItem(over: Partial<WorkItem> = {}): WorkItem {
     column: 'running',
     control: 'AUTO',
     live: true,
+    occupiesSlot: true,
     stale: false,
     observed: false,
     origin: 'direct',

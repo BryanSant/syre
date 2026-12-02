@@ -45,11 +45,17 @@ export interface QuestionAnswer {
   preparing?: boolean;
 }
 
+export type QuestionAutonomyLevel = 'manual' | 'auto_override' | 'full_autopilot';
+
+export type QuestionAnswerSource = 'recommendation' | 'executor';
+
 export interface QuestionDelegation {
   state: 'pending' | 'decided' | 'delivered' | 'overridden' | 'failed' | (string & {});
   requested_at: string;
   requested_by: QuestionCause;
   auto?: boolean;
+  source?: QuestionAnswerSource | (string & {});
+  autonomy_level?: QuestionAutonomyLevel | (string & {});
   chat_id?: string;
   sent_at?: string;
   option_id?: string;
@@ -129,6 +135,10 @@ export interface QuestionView extends Question {
   turn_id?: string;
   chat_sid?: string;
   chat_title?: string;
+  ticket_id?: string;
+  ticket_sid?: string;
+  project_id?: string;
+  project_name?: string;
   machine_name?: string;
   account_label?: string;
   executor?: boolean;
@@ -174,9 +184,62 @@ export interface QuestionMetrics {
 }
 
 export interface QuestionSettings {
+  autonomy_level: QuestionAutonomyLevel;
+  answer_source: QuestionAnswerSource;
+  safety_valve_categories: string[];
   auto_delegate: string[];
   delegation_grace_seconds: number;
 }
+
+export const QUESTION_AUTONOMY_OPTIONS: ReadonlyArray<{
+  value: QuestionAutonomyLevel;
+  label: string;
+  shortLabel: string;
+  hint: string;
+}> = [
+  {
+    value: 'manual',
+    label: 'Level 0 · Manual (ask me)',
+    shortLabel: 'Manual',
+    hint: 'Always halt and ask you in Needs you.',
+  },
+  {
+    value: 'auto_override',
+    label: 'Level 1 · Auto-answer with grace',
+    shortLabel: 'Auto + grace',
+    hint: 'Pick an answer automatically and hold it for the grace period so you can override before commit.',
+  },
+  {
+    value: 'full_autopilot',
+    label: 'Level 2 · Full autopilot',
+    shortLabel: 'Full autopilot',
+    hint: 'Commit immediately with zero grace wait and never show in Needs you.',
+  },
+];
+
+export const QUESTION_ANSWER_SOURCE_OPTIONS: ReadonlyArray<{
+  value: QuestionAnswerSource;
+  label: string;
+  hint: string;
+}> = [
+  {
+    value: 'recommendation',
+    label: "Asking agent's recommendation (instant, 0 tokens)",
+    hint: 'Uses the agent’s recommended option immediately; falls back to Executor delegation when none exists.',
+  },
+  {
+    value: 'executor',
+    label: 'Executor review',
+    hint: 'Always hands auto-answered questions to the Executor to review and decide.',
+  },
+];
+
+export const SAFETY_VALVE_CATEGORIES: ReadonlyArray<{ id: string; label: string; hint: string }> = [
+  { id: 'risk', label: 'Risk', hint: 'Irreversible, destructive, or high-risk decisions.' },
+  { id: 'policy', label: 'Policy', hint: 'Security, compliance, or policy exceptions.' },
+  { id: 'scope', label: 'Scope', hint: 'Changes to ticket or project scope.' },
+  { id: 'design', label: 'Design', hint: 'Architecture or user-facing design trade-offs.' },
+];
 
 /** Question categories users can let the executor decide (settings). */
 export const DELEGATABLE_CATEGORIES: ReadonlyArray<{ id: string; label: string; hint: string }> = [
@@ -186,4 +249,20 @@ export const DELEGATABLE_CATEGORIES: ReadonlyArray<{ id: string; label: string; 
 
 export function isPending(q: Pick<Question, 'status'>): boolean {
   return q.status === 'open' || q.status === 'delegated';
+}
+
+/** True for Level 2 full_autopilot questions awaiting executor fallback (never shown in Needs you). */
+export function isSilentAutopilot(q: Pick<Question, 'status' | 'delegation'>): boolean {
+  return (
+    q.status === 'delegated' &&
+    q.delegation?.autonomy_level === 'full_autopilot' &&
+    q.delegation?.state !== 'failed'
+  );
+}
+
+/** True for questions that were auto-decided (autopilot or executor delegation) and appear in the Decisions Audit Log. */
+export function isAutoDecision(q: Pick<Question, 'status' | 'answer' | 'delegation'>): boolean {
+  const s = q.delegation?.state;
+  if (s === 'decided' || s === 'delivered' || s === 'overridden') return true;
+  return q.status === 'answered' && (q.answer?.by?.actor === 'executor' || q.answer?.by?.actor === 'system');
 }

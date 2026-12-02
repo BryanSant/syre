@@ -210,41 +210,143 @@ func (h *Hub) executorWorkOf(ctx context.Context, chatID string) executorWork {
 	return w
 }
 
-// affectsPulse reports whether a board pulse trigger event affects this executor chat.
-// Only executors whose dispatched work or projects are affected (or all executors for
-// project-level triggers, or unscoped executors for autopilot projects) receive it.
-func (w executorWork) affectsPulse(chatID string, e store.FleetEvent) bool {
+// pulseRouter resolves the single internal chat that should receive a board pulse event:
+//   - explicit e.ChatID targets that chat;
+//   - ProjectLevel and unscoped pulses route exclusively to the designated executor chat;
+//   - task- and ticket-scoped pulses route to the spawning chat (Task.ParentChatID),
+//     falling back to the designated executor if none exists.
+type pulseRouter struct {
+	hub          *Hub
+	designatedID string
+	taskParent   map[string]string // taskID -> ParentChatID
+	ticketParent map[string]string // ticketID -> most recent task's ParentChatID
+	validChat    map[string]bool   // memoized existence/eligibility check for spawning chats
+}
+
+func (h *Hub) newPulseRouter(ctx context.Context) *pulseRouter {
+	r := &pulseRouter{
+		hub:          h,
+		taskParent:   map[string]string{},
+		ticketParent: map[string]string{},
+		validChat:    map[string]bool{},
+	}
+	if cs, ok := h.executorChat(ctx); ok {
+		r.designatedID = cs.ID
+		r.validChat[cs.ID] = true
+	}
+	tasks, err := h.store.ListTasks(ctx, "", "", 500)
+	if err != nil {
+		return r
+	}
+	// ListTasks returns newest first; keep the newest ParentChatID per ticket.
+	for _, t := range tasks {
+		if t.ParentChatID == "" {
+			continue
+		}
+		r.taskParent[t.ID] = t.ParentChatID
+		if t.TicketID != "" && r.ticketParent[t.TicketID] == "" {
+			r.ticketParent[t.TicketID] = t.ParentChatID
+		}
+	}
+	return r
+}
+
+func (r *pulseRouter) resolveSpawningChat(ctx context.Context, chatID string) string {
+	if chatID == "" {
+		return ""
+	}
+	if ok, seen := r.validChat[chatID]; seen {
+		if ok {
+			return chatID
+		}
+		return ""
+	}
+	cs, err := r.hub.store.GetChatSession(ctx, chatID)
+	ok := err == nil && cs.Backend == store.ChatBackendAgent && cs.FleetTools
+	r.validChat[chatID] = ok
+	if ok {
+		return chatID
+	}
+	return ""
+}
+
+func (r *pulseRouter) targetChatID(ctx context.Context, e store.FleetEvent) string {
 	if e.Kind != store.EventKindPulse {
-		return false
+		return ""
 	}
 	m, ok := parsePulseMeta(e)
 	if !ok {
-		return false
+		return ""
 	}
 	if e.ChatID != "" {
-		return e.ChatID == chatID
+		return e.ChatID
 	}
 	if m.ProjectLevel {
-		return true
+		return r.designatedID
 	}
-	if e.TaskID != "" && w.tasks[e.TaskID] {
-		return true
+	if e.TaskID != "" {
+		parentID := r.taskParent[e.TaskID]
+		if parentID == "" {
+			if t, err := r.hub.store.GetTask(ctx, e.TaskID); err == nil {
+				parentID = t.ParentChatID
+			}
+		}
+		if target := r.resolveSpawningChat(ctx, parentID); target != "" {
+			return target
+		}
+		return r.designatedID
 	}
-	if m.TicketID != "" && w.tickets[m.TicketID] {
-		return true
+	if m.TicketID != "" {
+		parentID := r.ticketParent[m.TicketID]
+		if parentID == "" {
+			if tasks, err := r.hub.store.ListTasksByTicket(ctx, m.TicketID); err == nil {
+				for _, t := range tasks {
+					if t.ParentChatID != "" {
+						parentID = t.ParentChatID
+						break
+					}
+				}
+			}
+		}
+		if target := r.resolveSpawningChat(ctx, parentID); target != "" {
+			return target
+		}
+		return r.designatedID
 	}
-	if m.ProjectID != "" && w.projects[m.ProjectID] {
-		return true
+	return r.designatedID
+}
+
+func (r *pulseRouter) targetsChat(ctx context.Context, chatID string, e store.FleetEvent) bool {
+	return chatID != "" && r.targetChatID(ctx, e) == chatID
+}
+
+// candidateChatIDs returns the deduplicated set of chat IDs that could possibly be
+// targeted by a pulse: the designated executor, any chat that spawned a task, and any
+// explicit e.ChatID on recent pulse events. Historical fleet_tools=1 chats with no
+// spawned tasks are never included.
+func (r *pulseRouter) candidateChatIDs(recentPulses []store.FleetEvent) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(id string) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
 	}
-	if m.Autopilot && len(w.projects) == 0 && len(w.tasks) == 0 {
-		return true
+	add(r.designatedID)
+	for _, e := range recentPulses {
+		add(e.ChatID)
 	}
-	return false
+	for _, parentID := range r.taskParent {
+		add(parentID)
+	}
+	return out
 }
 
 // affectsWork reports whether an event touches an executor's work (which starts a
-// turn rather than waiting for its next prompt).
-func (w executorWork) affects(chatID string, e store.FleetEvent) bool {
+// turn rather than waiting for its next prompt). Unscoped fleet events only wake
+// the designated executor chat.
+func (w executorWork) affects(chatID string, isDesignated bool, e store.FleetEvent) bool {
 	if e.Kind == EventKindOverride {
 		// A decision on (or the expiry of) its own override request.
 		return e.ChatID == chatID
@@ -258,11 +360,11 @@ func (w executorWork) affects(chatID string, e store.FleetEvent) bool {
 	case e.ChatID == chatID, e.TaskID != "" && w.tasks[e.TaskID], e.WorkerID != "" && w.machines[e.WorkerID]:
 		return true
 	case e.Kind == store.EventKindRequest && e.Action == "created":
-		return true
+		return isDesignated
 	case e.Kind == store.EventKindVeto:
-		return true
+		return isDesignated
 	case e.Kind == store.EventKindAction && (e.Action == "pause" || e.Action == "unpause"):
-		return true
+		return isDesignated
 	}
 	return false
 }
@@ -291,9 +393,14 @@ func chatIdle(status string) bool {
 	return false
 }
 
-// notifyExecutors starts a turn in every idle executor chat whose work is
-// affected by events it hasn't been told about yet.
+// notifyExecutors starts a turn in the designated executor chat (and any idle
+// spawning chat whose own work is affected) for events it hasn't been told about yet.
 func (h *Hub) notifyExecutors(ctx context.Context) {
+	designated, hasDesignated := h.executorChat(ctx)
+	designatedID := ""
+	if hasDesignated {
+		designatedID = designated.ID
+	}
 	for _, cs := range h.executorChats(ctx) {
 		if !chatIdle(cs.Status) || cs.WorkerID == "" || h.workerConnFor(cs.WorkerID) == nil {
 			continue
@@ -302,13 +409,14 @@ func (h *Hub) notifyExecutors(ctx context.Context) {
 		if len(events) == 0 {
 			continue
 		}
+		isDesignated := cs.ID == designatedID
 		work := h.executorWorkOf(ctx, cs.ID)
 		affected := false
 		for _, e := range events {
 			if e.Kind == store.EventKindPulse {
 				continue // board pulses use pulse_debounce_seconds (deliverPulses)
 			}
-			if work.affects(cs.ID, e) {
+			if work.affects(cs.ID, isDesignated, e) {
 				affected = true
 				break
 			}
@@ -389,18 +497,16 @@ func (h *Hub) takeNote(ctx context.Context, chatID, turnID string) string {
 		return ""
 	}
 	var otherEvents, pulseEvents []store.FleetEvent
-	var work executorWork
-	workLoaded := false
+	var router *pulseRouter
 	for _, e := range events {
 		if e.Kind == store.EventKindPulse {
 			if !cs.FleetTools {
 				continue
 			}
-			if !workLoaded {
-				work = h.executorWorkOf(ctx, cs.ID)
-				workLoaded = true
+			if router == nil {
+				router = h.newPulseRouter(ctx)
 			}
-			if work.affectsPulse(cs.ID, e) {
+			if router.targetsChat(ctx, cs.ID, e) {
 				pulseEvents = append(pulseEvents, e)
 			}
 			continue

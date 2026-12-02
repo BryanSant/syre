@@ -12,7 +12,7 @@ import { FleetStore } from '../core/state/fleet.store';
 import { NeedsYouStore, nextPendingKey, overrideScope, overrideTitle, vetoDetails, vetoEscalated } from '../core/state/needs-you.store';
 import { ExecutorStore } from '../core/state/executor.store';
 import { QuestionsStore } from '../core/state/questions.store';
-import { WorkInputs, buildWorkItems, groupByProject, machineLoadLabel, observedClientLabel, occupiesSlot } from '../core/state/work-logic';
+import { WorkInputs, buildWorkItems, chatOccupiesSlot, countWorkerSlots, groupByProject, machineLoadLabel, observedClientLabel, occupiesSlot } from '../core/state/work-logic';
 import { WorkStore } from '../core/state/work.store';
 import { HoldsRequestsComponent } from '../features/control/holds-requests.component';
 import { NeedsYouDialogComponent } from '../features/needs-you/needs-you-dialog.component';
@@ -205,6 +205,53 @@ describe('work items (work-logic)', () => {
     expect(machineLoadLabel(worker({ status: 'offline', last_seen_at: new Date(Date.now() - 240_000).toISOString() }), 0)).toMatchObject({ tone: 'stale' });
     expect(occupiesSlot({ status: 'running', origin: 'executor' })).toBe(true);
     expect(occupiesSlot({ status: 'idle', origin: 'external' })).toBe(false);
+  });
+
+  it('excludes idle/done/failed/cancelled/suspended chats with open questions from machine slot counts while keeping Needs You visibility', () => {
+    for (const s of ['starting', 'working', 'needs_you']) {
+      expect(chatOccupiesSlot(s)).toBe(true);
+    }
+    for (const s of ['idle', 'done', 'failed', 'cancelled', 'suspended', 'released']) {
+      expect(chatOccupiesSlot(s)).toBe(false);
+    }
+
+    const ghostChats = [
+      chat('g1', 'idle'),
+      chat('g2', 'done'),
+      chat('g3', 'failed'),
+      chat('g4', 'cancelled'),
+      chat('g5', 'suspended'),
+      chat('g6', 'idle'),
+    ];
+    const ghostQuestions = ghostChats.map((c, idx) => question(`gq${idx}`, { chat_id: c.id }));
+    const ghostItems = buildWorkItems(inputs({ chats: ghostChats, questions: ghostQuestions }));
+
+    // Every historical chat with an open question stays visible in Needs You,
+    // but none of them occupies a machine concurrency slot.
+    for (const it of ghostItems) {
+      expect(it.questions).toBe(1);
+      expect(it.column).toBe('needs_you');
+      expect(it.occupiesSlot).toBe(false);
+    }
+    expect(ghostItems.find((i) => i.id === 'g1')?.control).toBe('ASKING');
+    expect(ghostItems.find((i) => i.id === 'g2')?.control).toBe('ASKING');
+
+    const emptySlots = countWorkerSlots([], ghostItems);
+    expect(emptySlots.get('w1') ?? 0).toBe(0);
+    expect(machineLoadLabel(worker(), emptySlots.get('w1') ?? 0).text).toBe('desk empty');
+
+    // Actively starting, working, or in-process needs_you chats DO occupy slots.
+    const activeItems = buildWorkItems(
+      inputs({
+        chats: [...ghostChats, chat('a1', 'working'), chat('a2', 'needs_you'), chat('a3', 'starting')],
+        questions: ghostQuestions,
+      }),
+    );
+    expect(activeItems.find((i) => i.id === 'a1')?.occupiesSlot).toBe(true);
+    expect(activeItems.find((i) => i.id === 'a2')?.occupiesSlot).toBe(true);
+    expect(activeItems.find((i) => i.id === 'a3')?.occupiesSlot).toBe(true);
+    const activeSlots = countWorkerSlots([], activeItems);
+    expect(activeSlots.get('w1')).toBe(3);
   });
 
   it('names the app an observed session was started in', () => {

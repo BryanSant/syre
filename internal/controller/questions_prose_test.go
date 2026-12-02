@@ -181,6 +181,57 @@ func TestDetectProseQuestion(t *testing.T) {
 			text:      "Did the migration break existing rows?\n\nNot quite — only rows without a default value were affected.",
 			wantMatch: false,
 		},
+		{
+			name:      "soft closing aside starting with Note and let me know offer",
+			text:      "All subtasks are complete and verified.\n\nNote: Epic tk-h4xv9 still has 3 child tickets in todo — let me know if you'd like me to move them to backlog.",
+			wantMatch: false,
+		},
+		{
+			name:      "soft closing aside starting with bold Note",
+			text:      "Deployed to staging.\n\n**Note:** The legacy flag is still enabled; let me know how you want to schedule cleanup.",
+			wantMatch: false,
+		},
+		{
+			name:      "soft closing aside starting with FYI",
+			text:      "Tests are green.\n\nFYI: There are two unused fixtures left in testdata — let me know if you want me to remove them.",
+			wantMatch: false,
+		},
+		{
+			name:      "soft closing aside starting with Aside",
+			text:      "Merged the fix.\n\nAside: Let me know if you'd like any follow-up benchmarks.",
+			wantMatch: false,
+		},
+		{
+			name:      "trailing soft offer after completed summary without question mark",
+			text:      "I implemented the parser changes and all unit tests pass. Let me know if you'd like me to open a PR.",
+			wantMatch: false,
+		},
+		{
+			name:      "trailing polite closing let me know if you need anything else",
+			text:      "The migration succeeded and the service is healthy.\n\nLet me know if you need anything else.",
+			wantMatch: false,
+		},
+		{
+			name:       "Note paragraph with explicit confirmation request still triggers",
+			text:       "Prepared the schema migration.\n\nNote: This drops the legacy index. Please confirm before I run it.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Please confirm before I run it.",
+		},
+		{
+			name:       "Note paragraph with explicit question mark still triggers",
+			text:       "All subtasks are done.\n\nNote: Should I move the remaining child tickets of tk-h4xv9 to backlog?",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "Note: Should I move the remaining child tickets of tk-h4xv9 to backlog?",
+		},
+		{
+			name:       "real blocking handoff choosing between options still triggers",
+			text:       "I'm paused on the schema choice. Let me know which option you prefer.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Let me know which option you prefer.",
+		},
 	}
 
 	for _, c := range cases {
@@ -359,5 +410,45 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	cs.h.emitChatEvent(ctx, hidden.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "th", StopReason: "end_turn"}, emitOpts{})
 	if openH, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: hidden.ID, Statuses: []string{store.QuestionOpen}}); len(openH) != 0 {
 		t.Fatalf("hidden side-conversation chat should not create prose question, got %+v", openH)
+	}
+
+	// 7. Abandoned ask_user questions can be dismissed via the API without incrementing prose_dismissed.
+	abandonedQ, err := cs.st.CreateQuestion(ctx, store.Question{
+		ChatID: chat.ID, WorkerID: chat.WorkerID, Agent: chat.Agent,
+		Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
+		Prompt: "Abandoned question to dismiss?", AllowText: true, Abandoned: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, raw = cs.api(t, http.MethodPost, "/api/questions/"+abandonedQ.ID+"/dismiss", nil)
+	var dismissedAbandoned QuestionView
+	_ = json.Unmarshal(raw, &dismissedAbandoned)
+	if code != http.StatusOK || dismissedAbandoned.Status != store.QuestionDismissed {
+		t.Fatalf("dismiss abandoned ask_user: code=%d raw=%s", code, raw)
+	}
+	code, raw = cs.api(t, http.MethodGet, "/api/questions/metrics?days=7", nil)
+	var metricsAfter QuestionMetrics
+	_ = json.Unmarshal(raw, &metricsAfter)
+	if code != http.StatusOK || metricsAfter.ProseDismissed != 1 {
+		t.Fatalf("abandoned ask_user dismiss should not increment prose_dismissed: %+v", metricsAfter)
+	}
+
+	// 8. Sending a user message in the chat auto-expires abandoned ask_user questions,
+	// while leaving active (non-abandoned) ask_user questions open.
+	abandonedQ2, err := cs.st.CreateQuestion(ctx, store.Question{
+		ChatID: chat.ID, WorkerID: chat.WorkerID, Agent: chat.Agent,
+		Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
+		Prompt: "Abandoned question before user message?", AllowText: true, Abandoned: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs.send(t, chat, "Never mind, do something else")
+	if got, _ := cs.st.GetQuestion(ctx, abandonedQ2.ID); got.Status != store.QuestionExpired {
+		t.Fatalf("abandoned ask_user after user message: status=%q, want expired", got.Status)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, askQ.ID); got.Status != store.QuestionOpen {
+		t.Fatalf("active ask_user after user message: status=%q, want open", got.Status)
 	}
 }

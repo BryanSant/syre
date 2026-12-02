@@ -5,12 +5,14 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -130,8 +132,8 @@ var askUserSchema = map[string]any{
 const askUserDescription = "Ask the user ONE decision in Syre and wait for the answer. The question shows in the user's fleet-wide question queue (desktop and phone) " +
 	"and stays open until answered. Required: question, context (what this is about, with ticket/PR titles), why_now (what is blocked and what you'll do next), " +
 	"and for each option a consequence (what happens if picked). Prefer yes/no with a recommendation: mark the recommended option and give rationale (why). " +
-	"Returns the user's answer (and a summary if they asked clarifying questions first). If it returns that the question is still open, don't ask again: " +
-	"Syre delivers the answer before your next turn."
+	"Returns the user's answer (and a summary if they asked clarifying questions first). If it returns that the question is still open, STOP your turn immediately and don't ask again: " +
+	"Syre will resume your session automatically when the user answers."
 
 // recommendedSuffixes are label decorations agents use for a recommendation.
 var recommendedSuffixes = []string{"(recommended)", "[recommended]", "- recommended", "(recommend)"}
@@ -346,17 +348,47 @@ func answerChoiceText(a *store.QuestionAnswer) string {
 	}
 }
 
+// isAutoActor reports whether actor is an automatic answerer (executor or autopilot system).
+func isAutoActor(actor string) bool {
+	return actor == store.ActorExecutor || actor == store.ActorSystem
+}
+
+// isAutoAnswered reports whether q was answered automatically (delegation or autopilot)
+// and can be overridden by the user.
+func isAutoAnswered(q store.Question) bool {
+	if q.Status != store.QuestionAnswered || q.Answer == nil {
+		return false
+	}
+	return isAutoActor(q.Answer.By.Actor) || (q.Delegation != nil && q.Delegation.Auto)
+}
+
+// isSilentAutopilotQuestion reports whether q is a Level 2 full_autopilot question
+// currently waiting on the executor fallback (never shown in Needs You).
+func isSilentAutopilotQuestion(q store.Question) bool {
+	return q.Status == store.QuestionDelegated &&
+		q.Delegation != nil &&
+		q.Delegation.AutonomyLevel == store.QuestionAutonomyFullAutopilot &&
+		q.Delegation.State != store.DelegationFailed
+}
+
 // answerResultText is the tool result an agent receives for an answered question.
 func answerResultText(q store.Question) string {
 	a := q.Answer
 	var b strings.Builder
-	if a.By.Actor == store.ActorExecutor {
+	switch {
+	case a.By.Actor == store.ActorSystem && q.Delegation != nil && q.Delegation.Source == QuestionAnswerSourceRecommendation:
+		fmt.Fprintf(&b, "Syre auto-answered with your recommendation (autopilot): %s.", answerChoiceText(a))
+		if q.Delegation.Rationale != "" {
+			fmt.Fprintf(&b, " Rationale: %s", q.Delegation.Rationale)
+		}
+		b.WriteString(" The user may still override it; Syre will tell you if they do.")
+	case a.By.Actor == store.ActorExecutor:
 		fmt.Fprintf(&b, "The executor answered on the user's behalf (the user delegated this question): %s.", answerChoiceText(a))
 		if q.Delegation != nil && q.Delegation.Rationale != "" {
 			fmt.Fprintf(&b, " Its rationale: %s", q.Delegation.Rationale)
 		}
 		b.WriteString(" The user may still override it; Syre will tell you if they do.")
-	} else {
+	default:
 		if a.Label != "" {
 			fmt.Fprintf(&b, "The user chose: %q.", a.Label)
 			if a.Text != "" {
@@ -378,7 +410,11 @@ func answerNoteText(q store.Question) string {
 	if a.Correction {
 		prev := ""
 		if q.Delegation != nil {
-			prev = fmt.Sprintf(" The executor had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+			if q.Delegation.Source == QuestionAnswerSourceRecommendation {
+				prev = fmt.Sprintf(" Syre had auto-answered %q;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+			} else {
+				prev = fmt.Sprintf(" The executor had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+			}
 		}
 		s := fmt.Sprintf("Correction to your question %s (%q):%s the user overrides it with %s.", q.SID, oneLine(q.Prompt, 200), prev, answerChoiceText(a))
 		if a.Summary != "" {
@@ -493,6 +529,14 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 			return answerResultText(cur), q.ID, nil
 		}
 	}
+	// Level 2 (full_autopilot) with recommendation-first commits immediately with zero
+	// grace wait and never enters Needs You or shows an inline elicitation.
+	if !reused && q.Status == store.QuestionOpen {
+		if answered, ok := h.tryImmediateAutopilot(ctx, q, true); ok {
+			h.goBackground(func(bctx context.Context) { h.enrichQuestion(bctx, answered.ID) })
+			return answerResultText(answered), answered.ID, nil
+		}
+	}
 
 	elID := questionElicitationID(q.ID)
 	ask := &pendingAsk{answer: make(chan askAnswer, 1), questionID: q.ID}
@@ -504,13 +548,27 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 	}
 	rt.asks[elID] = ask
 	rt.mu.Unlock()
-	h.showQuestionInChat(ctx, q)
-	// The hub knows best that the agent now waits for the user (its tool call shows as
-	// running to the worker).
-	h.setActivity(protocol.SessionActivity{ChatID: chatID, WorkerID: cs.WorkerID, State: protocol.ActivityAsking,
-		Tool: "ask_user", Label: oneLine(q.Prompt, 160), Source: protocol.ActivitySourceHub})
+	silentAutopilot := false
 	if !reused {
-		h.afterQuestionCreated(q)
+		level, _ := h.effectiveQuestionAutonomy(ctx, q)
+		if level == store.QuestionAutonomyFullAutopilot {
+			// Full autopilot falling back to executor: transition to delegated before
+			// broadcasting so the question never appears in Needs You.
+			if _, derr := h.delegateQuestionWithLevel(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); derr == nil {
+				silentAutopilot = true
+				h.goBackground(func(bctx context.Context) { h.enrichQuestion(bctx, q.ID) })
+			}
+		}
+	}
+	if !silentAutopilot {
+		h.showQuestionInChat(ctx, q)
+		// The hub knows best that the agent now waits for the user (its tool call shows as
+		// running to the worker).
+		h.setActivity(protocol.SessionActivity{ChatID: chatID, WorkerID: cs.WorkerID, State: protocol.ActivityAsking,
+			Tool: "ask_user", Label: oneLine(q.Prompt, 160), Source: protocol.ActivitySourceHub})
+		if !reused {
+			h.afterQuestionCreated(q)
+		}
 	}
 
 	timer := time.NewTimer(h.askWait(cs.Agent))
@@ -552,8 +610,16 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 		return answerResultText(cur), q.ID, nil
 	}
 	h.markAbandoned(context.WithoutCancel(ctx), q.ID)
-	return fmt.Sprintf("The question is still open in Syre (%s): the user hasn't answered yet. Don't ask it again and don't guess. "+
-		"Continue with work that doesn't depend on the answer, or end your turn; Syre will give you the answer in a [Syre] note before your next turn.", q.SID), "", nil
+	return askUserStillOpenText(q.SID), "", nil
+}
+
+// askUserStillOpenText is returned when ask_user hits an MCP call limit or ctx.Done()
+// without an answer: it instructs the agent to hard-stop its turn and wait for Syre to
+// resume the session automatically once the user answers.
+func askUserStillOpenText(sid string) string {
+	return fmt.Sprintf("The question is still open in Syre (%s): the user has not answered yet. "+
+		"STOP your turn immediately. Do not continue, guess, ask again, or do further work; "+
+		"Syre will resume your session automatically when the user answers.", sid)
 }
 
 // agentMCPCallLimits are MCP tool-call limits agents impose that Syre can't raise
@@ -709,20 +775,42 @@ func (h *Hub) showQuestionInChat(ctx context.Context, q store.Question) {
 }
 
 // afterQuestionCreated runs the asynchronous follow-ups of a new question: reference
-// enrichment and auto-delegation rules. It never delays the question itself.
+// enrichment, autonomy rules (Level 1 auto_override, Level 2 full_autopilot), and legacy
+// per-category auto-delegation rules. It never delays the question itself.
 func (h *Hub) afterQuestionCreated(q store.Question) {
 	ctx := context.WithoutCancel(h.ctx)
-	if cur, err := h.store.GetQuestion(ctx, q.ID); err == nil {
-		h.broadcastQuestion(ctx, cur)
-	}
 	// A new question from the session is new activity: its snoozed questions come back.
 	h.wakeSnoozed(ctx, q.ChatID, q.ID, "a new question from the session")
 	h.goBackground(func(ctx context.Context) {
 		h.enrichQuestion(ctx, q.ID)
 	})
+
+	level, s := h.effectiveQuestionAutonomy(ctx, q)
+	if q.Status == store.QuestionOpen && (level == store.QuestionAutonomyAutoOverride || level == store.QuestionAutonomyFullAutopilot) {
+		grace := time.Duration(s.DelegationGraceSeconds) * time.Second
+		if level == store.QuestionAutonomyFullAutopilot {
+			grace = 0
+		}
+		if s.AnswerSource != QuestionAnswerSourceExecutor {
+			if _, ok := h.autoAnswerByRecommendation(ctx, q, level, grace, false); ok {
+				return
+			}
+		}
+		// Fallback to Executor delegation when no recommendation exists or when configured
+		// to use Executor review.
+		if _, err := h.delegateQuestionWithLevel(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); err == nil {
+			return
+		} else {
+			h.logger.Info("autonomy executor fallback skipped", "question", q.SID, "level", level, "err", err)
+		}
+	}
+
+	if cur, err := h.store.GetQuestion(ctx, q.ID); err == nil {
+		h.broadcastQuestion(ctx, cur)
+	}
 	if h.autoDelegates(ctx, q) {
 		h.goBackground(func(ctx context.Context) {
-			if _, err := h.delegateQuestion(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "auto-delegate", Confidence: store.ConfidenceCertain}), q.ID, true); err != nil {
+			if _, err := h.delegateQuestionWithLevel(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "auto-delegate", Confidence: store.ConfidenceCertain}), q.ID, true, store.QuestionAutonomyAutoOverride); err != nil {
 				h.logger.Info("auto-delegation skipped", "question", q.SID, "err", err)
 			}
 		})
@@ -755,7 +843,7 @@ func (h *Hub) claimDelivery(ctx context.Context, id, how string) (store.Question
 	}
 	now := time.Now().UTC()
 	q.Answer.Delivery, q.Answer.DeliveredAt = how, &now
-	if q.Delegation != nil && q.Delegation.State == store.DelegationDecided && q.Answer.By.Actor == store.ActorExecutor {
+	if q.Delegation != nil && q.Delegation.State == store.DelegationDecided && isAutoActor(q.Answer.By.Actor) {
 		q.Delegation.State = store.DelegationDelivered
 	}
 	if err := h.store.UpdateQuestion(ctx, q); err != nil {
@@ -790,10 +878,9 @@ func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerIn
 	correction := false
 	switch {
 	case q.Pending():
-	case q.Status == store.QuestionAnswered && q.Answer != nil && q.Answer.By.Actor == store.ActorExecutor && cause.Actor != store.ActorExecutor &&
-		(q.Source == store.QuestionSourceAskUser || q.Answer.DeliveredAt == nil):
-		// Overriding the executor's decision: before delivery it is simply replaced;
-		// after, the agent gets a correction note.
+	case isAutoAnswered(q) && !isAutoActor(cause.Actor):
+		// Overriding an automatic or executor decision: before delivery it is simply
+		// replaced; after, the agent gets a correction note.
 		correction = q.Answer.DeliveredAt != nil
 	default:
 		h.questions.mu.Unlock()
@@ -821,7 +908,7 @@ func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerIn
 		h.questions.mu.Unlock()
 		return q, errors.New("this question needs one of its options")
 	}
-	if q.Delegation != nil && cause.Actor != store.ActorExecutor {
+	if q.Delegation != nil && !isAutoActor(cause.Actor) {
 		switch q.Delegation.State {
 		case store.DelegationPending, store.DelegationDecided, store.DelegationDelivered:
 			q.Delegation.State = store.DelegationOverridden
@@ -981,7 +1068,7 @@ func (h *Hub) takeAnswerNotes(ctx context.Context, chatID string) string {
 	sort.Slice(qs, func(i, j int) bool { return qs[i].CreatedAt.Before(qs[j].CreatedAt) })
 	var lines []string
 	for _, q := range qs {
-		if q.Source != store.QuestionSourceAskUser {
+		if q.Source != store.QuestionSourceAskUser && (q.Answer == nil || !q.Answer.Correction) {
 			continue
 		}
 		cur, ok := h.claimDelivery(ctx, q.ID, store.DeliveryNote)
@@ -1046,6 +1133,99 @@ func (h *Hub) endChatQuestions(ctx context.Context, chatID string, cancel bool, 
 			continue
 		}
 		h.markAbandoned(ctx, q.ID)
+	}
+}
+
+var syreTicketSIDRe = regexp.MustCompile(`(?i)\b(tk-[0-9a-hjkmnp-tv-z]{5,12})\b`)
+
+// isSettledTicketStatus reports whether a ticket status is terminal/settled for the
+// purpose of auto-expiring stale abandoned/prose questions.
+func isSettledTicketStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case store.TicketStatusReview, store.TicketStatusDone, store.TicketStatusCanceled, "cancelled":
+		return true
+	}
+	return false
+}
+
+// questionTicketRefs extracts all unique ticket references named by q (from q.Refs and
+// from tk-... SIDs in its prompt/context/why_now/rationale), normalized so Syre ticket
+// SIDs are lower-case.
+func questionTicketRefs(q store.Question) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(ref string) {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			return
+		}
+		norm := ids.Normalize(ref)
+		if seen[norm] {
+			return
+		}
+		seen[norm] = true
+		out = append(out, norm)
+	}
+	for _, r := range q.Refs {
+		if r.Kind == "ticket" {
+			add(r.Ref)
+		}
+	}
+	for _, text := range []string{q.Prompt, q.Context, q.WhyNow, q.Rationale} {
+		for _, m := range syreTicketSIDRe.FindAllStringSubmatch(text, -1) {
+			add(m[1])
+		}
+	}
+	return out
+}
+
+// expireSettledTicketQuestions auto-expires open abandoned or prose questions when all
+// tickets they reference have moved to settled states (review, done, canceled).
+func (h *Hub) expireSettledTicketQuestions(ctx context.Context, settled store.Ticket) {
+	if h == nil || h.store == nil || !isSettledTicketStatus(settled.Status) {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = context.WithoutCancel(ctx)
+	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{
+		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
+		Limit:    500,
+	})
+	if err != nil || len(qs) == 0 {
+		return
+	}
+	settledSID := ids.Normalize(settled.SID)
+	for _, q := range qs {
+		if !q.Pending() || (!q.Abandoned && q.Source != store.QuestionSourceProse) {
+			continue
+		}
+		refs := questionTicketRefs(q)
+		if len(refs) == 0 {
+			continue
+		}
+		matchesSettled := false
+		allSettled := true
+		for _, ref := range refs {
+			if ref == settled.ID || (settledSID != "" && ref == settledSID) {
+				matchesSettled = true
+				continue
+			}
+			id := resolveRef(ctx, h.store, ids.Ticket, ref)
+			if id == settled.ID {
+				matchesSettled = true
+				continue
+			}
+			tk, err := h.store.GetTicket(ctx, id)
+			if err != nil || !isSettledTicketStatus(tk.Status) {
+				allSettled = false
+				break
+			}
+		}
+		if matchesSettled && allSettled {
+			h.closeQuestion(ctx, q.ID, store.QuestionExpired, "referenced tickets settled")
+		}
 	}
 }
 
@@ -1171,6 +1351,7 @@ func (h *Hub) onChatIdle(cs store.ChatSession) {
 			h.executorIdle(ctx, cs)
 		}
 		h.deliverAnswerNotesTurn(ctx, cs.ID)
+		h.flushDeferredDecompositionChecks(ctx, cs.ID)
 	})
 }
 
@@ -1322,6 +1503,10 @@ type QuestionView struct {
 	TurnID       string                  `json:"turn_id,omitempty"` // prose questions: turn that ended with the question
 	ChatSID      string                  `json:"chat_sid,omitempty"`
 	ChatTitle    string                  `json:"chat_title,omitempty"`
+	TicketID     string                  `json:"ticket_id,omitempty"`
+	TicketSID    string                  `json:"ticket_sid,omitempty"`
+	ProjectID    string                  `json:"project_id,omitempty"`
+	ProjectName  string                  `json:"project_name,omitempty"`
 	MachineName  string                  `json:"machine_name,omitempty"`
 	AccountLabel string                  `json:"account_label,omitempty"`
 	Executor     bool                    `json:"executor,omitzero"` // asked by an executor chat
@@ -1395,6 +1580,20 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 		out.ChatSID, out.ChatTitle, out.Executor = cs.SID, cs.Title, cs.FleetTools
 		if cs.FleetTools {
 			impact += 2
+		}
+		if cs.TicketID != "" {
+			out.TicketID = cs.TicketID
+		}
+	}
+	if projID, tk := h.projectForQuestion(ctx, q); projID != "" || tk != nil {
+		if tk != nil {
+			out.TicketID, out.TicketSID = tk.ID, tk.SID
+		}
+		if projID != "" {
+			out.ProjectID = projID
+			if p, err := h.store.GetProject(ctx, projID); err == nil {
+				out.ProjectName = p.Name
+			}
 		}
 	}
 	if q.Kind == store.QuestionKindPermission {

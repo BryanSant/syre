@@ -95,6 +95,9 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
         <button
           type="button" (click)="needsYou.open()"
           class="sy-chip sy-chip-amber min-h-8"
+          [class.sy-ny-arrived]="needsYou.pillAttention() === 'arrived'"
+          [class.sy-ny-escalated]="needsYou.pillAttention() === 'escalated'"
+          [attr.data-attention]="needsYou.pillAttention()"
           data-testid="needs-you-count"
           [attr.aria-label]="needsYou.count() + ' need you'"
           syTooltip="Go through what needs you: questions, requests, overrides, vetoes and reviews"

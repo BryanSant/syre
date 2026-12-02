@@ -30,13 +30,16 @@ const (
 )
 
 type pulseState struct {
-	mu               sync.Mutex
-	pending          bool
-	latest           string
-	mcpCursor        int64
-	mcpServers       []*mcp.Server
-	decomposedPulsed map[string]bool
-	idlePulsed       map[string]bool
+	mu                sync.Mutex
+	pending           bool
+	latest            string
+	mcpCursor         int64
+	mcpServers        []*mcp.Server
+	decomposedPulsed  map[string]bool
+	idlePulsed        map[string]bool
+	ticketCreatorChat map[string]string          // ticketID -> chatID that created/updated it via MCP
+	deferredDecomp    map[string]map[string]bool // chatID -> set of ticketIDs deferred while mid-turn
+	ticketPulsedTask  map[string]time.Time       // taskID -> last ticket-transition pulse time (dedupes task pulse)
 }
 
 // pulseTriggerMeta is stored in FleetEvent.MetaJSON for EventKindPulse rows.
@@ -265,6 +268,9 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 	projectPlaying := isProjectAutopilotPlaying(proj, globalOn, fleetPaused, h.projectDirectivePaused(ctx, proj.ID))
 
 	if kind != "" {
+		if taskID != "" {
+			h.markTicketPulsedTask(taskID)
+		}
 		h.recordPulseTrigger(ctx, pulseTriggerMeta{
 			Kind:          kind,
 			ProjectID:     tk.ProjectID,
@@ -282,6 +288,140 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 	if projectPlaying && tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusNeedsYou {
 		h.checkProjectBoardIdle(ctx, tk.ProjectID)
 	}
+}
+
+func (h *Hub) markTicketPulsedTask(taskID string) {
+	if taskID == "" {
+		return
+	}
+	now := time.Now()
+	h.pulse.mu.Lock()
+	if h.pulse.ticketPulsedTask == nil {
+		h.pulse.ticketPulsedTask = map[string]time.Time{}
+	}
+	h.pulse.ticketPulsedTask[taskID] = now
+	if len(h.pulse.ticketPulsedTask) > 256 {
+		cutoff := now.Add(-time.Hour)
+		for id, ts := range h.pulse.ticketPulsedTask {
+			if ts.Before(cutoff) {
+				delete(h.pulse.ticketPulsedTask, id)
+			}
+		}
+	}
+	h.pulse.mu.Unlock()
+}
+
+func (h *Hub) wasTicketPulsedTask(ctx context.Context, taskID string) bool {
+	if taskID == "" {
+		return false
+	}
+	window := h.pulseDebounce(ctx)
+	h.pulse.mu.Lock()
+	ts, ok := h.pulse.ticketPulsedTask[taskID]
+	h.pulse.mu.Unlock()
+	return ok && time.Since(ts) < window
+}
+
+// startExecutorTicketTask moves an unleased ready ticket to running when a non-direct
+// task linked to it starts or is assigned.
+func (h *Hub) startExecutorTicketTask(ctx context.Context, t store.Task) {
+	if h == nil || h.store == nil || t.TicketID == "" || t.Mode == "chat" || isDirectTicketSession(t) {
+		return
+	}
+	tk, err := h.store.GetTicket(ctx, t.TicketID)
+	if err != nil || tk.Lease != nil || tk.Status != store.TicketStatusReady {
+		return
+	}
+	tk.Status = store.TicketStatusRunning
+	updated, err := h.store.UpdateTicket(ctx, tk)
+	if err != nil {
+		return
+	}
+	h.broadcastFleetUpdate("ticket", updated)
+	h.markProjectActive(updated.ProjectID)
+}
+
+// finishExecutorTicketTask transitions an unleased ticket linked to a non-direct task
+// when that task finishes (completed -> review, failed -> failed) and emits a ticket
+// pulse via setUnleasedTicketStatus. It returns true when it transitioned the ticket.
+func (h *Hub) finishExecutorTicketTask(ctx context.Context, t store.Task) bool {
+	if h == nil || h.store == nil || t.TicketID == "" || t.Mode == "chat" || isDirectTicketSession(t) {
+		return false
+	}
+	if t.Status != protocol.TaskStatusCompleted && t.Status != protocol.TaskStatusFailed {
+		return false
+	}
+	tk, err := h.store.GetTicket(ctx, t.TicketID)
+	if err != nil || tk.Lease != nil {
+		return false
+	}
+	if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusReady && tk.Status != store.TicketStatusNeedsYou {
+		return false
+	}
+	var dig *protocol.RunDigest
+	if strings.TrimSpace(t.DigestJSON) != "" {
+		var d protocol.RunDigest
+		if json.Unmarshal([]byte(t.DigestJSON), &d, protocol.JSONOptions) == nil {
+			dig = &d
+		}
+	}
+	nextStatus, pulseKind := store.TicketStatusReview, ""
+	if t.Status == protocol.TaskStatusFailed {
+		nextStatus, pulseKind = store.TicketStatusFailed, protocol.ErrKindAgentError
+	}
+	_, ok := h.setUnleasedTicketStatus(ctx, tk, nextStatus, &t, dig, pulseKind)
+	return ok
+}
+
+// pulseTaskTransition emits a board pulse when an Executor-dispatched task (with or
+// without a linked ticket) reaches completed, failed, or waiting_input, targeted to
+// its spawning ParentChatID (or the designated Executor if none). It skips if a linked
+// ticket transition already pulsed this task within the current debounce window.
+func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
+	if h == nil || h.store == nil || t.Mode == "chat" {
+		return
+	}
+	if t.ParentChatID == "" && t.Origin != protocol.TaskOriginExecutor {
+		return
+	}
+	var kind, stateLabel string
+	switch t.Status {
+	case protocol.TaskStatusCompleted:
+		kind, stateLabel = protocol.PulseTriggerTaskCompleted, "completed"
+	case protocol.TaskStatusFailed:
+		kind, stateLabel = protocol.PulseTriggerTaskFailed, "failed"
+	case protocol.TaskStatusWaitingInput:
+		kind, stateLabel = protocol.PulseTriggerTaskWaitingInput, "waiting_input"
+	default:
+		return
+	}
+	if h.wasTicketPulsedTask(ctx, t.ID) {
+		return
+	}
+	targetChatID := ""
+	if t.ParentChatID != "" {
+		if cs, err := h.store.GetChatSession(ctx, t.ParentChatID); err == nil && cs.Backend == store.ChatBackendAgent && cs.FleetTools {
+			targetChatID = t.ParentChatID
+		}
+	}
+	label := cmpOr(t.SID, t.ID)
+	summary := label + " → " + stateLabel
+	if title := oneLine(t.Title, 40); title != "" {
+		summary += " (" + title + ")"
+	}
+	var projName string
+	if t.ProjectID != "" {
+		if p, err := h.store.GetProject(ctx, t.ProjectID); err == nil {
+			projName = p.Name
+		}
+	}
+	h.recordPulseTrigger(ctx, pulseTriggerMeta{
+		Kind:        kind,
+		ProjectID:   t.ProjectID,
+		ProjectName: projName,
+		TicketID:    t.TicketID,
+		Summary:     summary,
+	}, t.WorkerID, t.ID, targetChatID)
 }
 
 // unblockedTicketSIDs returns SIDs of ready tickets blocked by ticketID whose blockers are
@@ -335,9 +475,14 @@ func hasNeedsDecompositionLabel(labels []string) bool {
 	return false
 }
 
+func chatMidTurn(status string) bool {
+	return status == protocol.ChatStatusWorking || status == protocol.ChatStatusStarting
+}
+
 // pulseTicketDecompositionCheck checks whether tk awaits decomposition (status ready with
 // no repo binding, or label needs_decomposition) and records a pulse trigger once until
-// the ticket's state changes.
+// the ticket's state changes. While the ticket's creating chat is still mid-turn
+// (working/starting), the pulse is deferred until that chat finishes its turn.
 func (h *Hub) pulseTicketDecompositionCheck(ctx context.Context, tk store.Ticket) {
 	if h == nil || h.store == nil || store.IsContainerKind(tk.Kind) {
 		return
@@ -356,12 +501,23 @@ func (h *Hub) pulseTicketDecompositionCheck(ctx context.Context, tk store.Ticket
 		}
 	}
 
+	origin, hasOrigin := chatOriginFrom(ctx)
+
 	h.pulse.mu.Lock()
 	if h.pulse.decomposedPulsed == nil {
 		h.pulse.decomposedPulsed = map[string]bool{}
 	}
 	if !needs {
 		delete(h.pulse.decomposedPulsed, tk.ID)
+		if creator := h.pulse.ticketCreatorChat[tk.ID]; creator != "" {
+			delete(h.pulse.ticketCreatorChat, tk.ID)
+			if set := h.pulse.deferredDecomp[creator]; set != nil {
+				delete(set, tk.ID)
+				if len(set) == 0 {
+					delete(h.pulse.deferredDecomp, creator)
+				}
+			}
+		}
 		h.pulse.mu.Unlock()
 		return
 	}
@@ -369,7 +525,48 @@ func (h *Hub) pulseTicketDecompositionCheck(ctx context.Context, tk store.Ticket
 		h.pulse.mu.Unlock()
 		return
 	}
+	creatorChatID := ""
+	if hasOrigin {
+		if h.pulse.ticketCreatorChat == nil {
+			h.pulse.ticketCreatorChat = map[string]string{}
+		}
+		h.pulse.ticketCreatorChat[tk.ID] = origin.id
+		creatorChatID = origin.id
+	} else {
+		creatorChatID = h.pulse.ticketCreatorChat[tk.ID]
+	}
+	h.pulse.mu.Unlock()
+
+	if creatorChatID != "" {
+		if cs, err := h.store.GetChatSession(ctx, creatorChatID); err == nil && chatMidTurn(cs.Status) {
+			h.pulse.mu.Lock()
+			if h.pulse.deferredDecomp == nil {
+				h.pulse.deferredDecomp = map[string]map[string]bool{}
+			}
+			if h.pulse.deferredDecomp[creatorChatID] == nil {
+				h.pulse.deferredDecomp[creatorChatID] = map[string]bool{}
+			}
+			h.pulse.deferredDecomp[creatorChatID][tk.ID] = true
+			h.pulse.mu.Unlock()
+			return
+		}
+	}
+
+	h.pulse.mu.Lock()
+	if h.pulse.decomposedPulsed[tk.ID] {
+		h.pulse.mu.Unlock()
+		return
+	}
 	h.pulse.decomposedPulsed[tk.ID] = true
+	delete(h.pulse.ticketCreatorChat, tk.ID)
+	if creatorChatID != "" {
+		if set := h.pulse.deferredDecomp[creatorChatID]; set != nil {
+			delete(set, tk.ID)
+			if len(set) == 0 {
+				delete(h.pulse.deferredDecomp, creatorChatID)
+			}
+		}
+	}
 	h.pulse.mu.Unlock()
 
 	var projName string
@@ -389,6 +586,28 @@ func (h *Hub) pulseTicketDecompositionCheck(ctx context.Context, tk store.Ticket
 		ProjectLevel: true,
 		Autopilot:    autopilot,
 	}, "", "", "")
+}
+
+// flushDeferredDecompositionChecks re-evaluates any tickets whose needs_decomposition
+// check was deferred while chatID was mid-turn.
+func (h *Hub) flushDeferredDecompositionChecks(ctx context.Context, chatID string) {
+	if h == nil || h.store == nil || chatID == "" {
+		return
+	}
+	h.pulse.mu.Lock()
+	set := h.pulse.deferredDecomp[chatID]
+	delete(h.pulse.deferredDecomp, chatID)
+	ticketIDs := make([]string, 0, len(set))
+	for id := range set {
+		ticketIDs = append(ticketIDs, id)
+	}
+	h.pulse.mu.Unlock()
+
+	for _, id := range ticketIDs {
+		if tk, err := h.store.GetTicket(ctx, id); err == nil {
+			h.pulseTicketDecompositionCheck(ctx, tk)
+		}
+	}
 }
 
 // scanTicketsAwaitingDecomposition checks ready/backlog tickets in autopilot projects for
@@ -702,8 +921,16 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		h.notifyPulseMCPServers(ctx, servers)
 	}
 
-	// 2. Internal Executor chats (idle -> new turn; busy -> left for noteForPrompt).
-	for _, cs := range h.executorChats(ctx) {
+	// 2. Internal Executor / spawning chats (idle -> new turn; busy -> left for noteForPrompt).
+	// ProjectLevel and unscoped pulses route exclusively to the single designated executor chat;
+	// task- and ticket-scoped pulses route to their spawning chat (ParentChatID), falling back
+	// to the designated executor if none.
+	router := h.newPulseRouter(ctx)
+	for _, chatID := range router.candidateChatIDs(evs) {
+		cs, err := h.store.GetChatSession(ctx, chatID)
+		if err != nil || cs.Backend != store.ChatBackendAgent || !cs.FleetTools {
+			continue
+		}
 		if !chatIdle(cs.Status) || cs.WorkerID == "" || h.workerConnFor(cs.WorkerID) == nil {
 			continue
 		}
@@ -711,15 +938,16 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		if len(events) == 0 {
 			continue
 		}
+		isDesignated := cs.ID == router.designatedID
 		work := h.executorWorkOf(ctx, cs.ID)
 		hasPulse := false
 		hasNonPulse := false
 		for _, e := range events {
 			if e.Kind == store.EventKindPulse {
-				if work.affectsPulse(cs.ID, e) {
+				if router.targetsChat(ctx, cs.ID, e) {
 					hasPulse = true
 				}
-			} else if work.affects(cs.ID, e) {
+			} else if work.affects(cs.ID, isDesignated, e) {
 				hasNonPulse = true
 			}
 		}

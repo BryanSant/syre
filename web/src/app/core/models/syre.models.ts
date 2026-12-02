@@ -417,6 +417,9 @@ export interface AutonomyPolicy {
   cross_review?: boolean;
   escalate_on_blocker?: boolean;
   expand_scope?: boolean;
+  optimistic_chaining?: boolean;
+  approval_mode?: string;
+  question_autonomy?: 'manual' | 'auto_override' | 'full_autopilot' | '';
 }
 
 export interface Project {

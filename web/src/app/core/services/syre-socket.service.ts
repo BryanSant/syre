@@ -37,7 +37,7 @@ import { ActivityStore } from '../state/activity.store';
 import { AgentAccountsStore } from '../state/agent-accounts.store';
 import { AgentChatStore } from '../state/agent-chat.store';
 import { AuditStore } from '../state/audit.store';
-import { QuestionView } from '../models/question.models';
+import { QuestionView, isPending } from '../models/question.models';
 import { QuestionsStore } from '../state/questions.store';
 import { ControlStore } from '../state/control.store';
 import { FleetEvent, FleetPause, Hold, ObservedAdoptUpdate, OverrideRequest, UserRequest, Veto } from '../models/control.models';
@@ -363,7 +363,11 @@ export class SyreSocketService {
         } else if (p.kind === 'policy_proposal' && p.policy_proposal) {
           this.controlStore.applyProposal(p.policy_proposal);
         } else if (p.kind === 'question' && p.question) {
+          const prev = this.questionsStore.question(p.question.id);
           this.questionsStore.apply(p.question);
+          if (isPending(p.question) && (!prev || !isPending(prev) || p.question.ask_count > prev.ask_count)) {
+            this.notifications.notifyQuestionArrival(p.question);
+          }
         } else if (p.kind === 'worker_deleted' && p.deleted_id) {
           this.fleetStore.removeWorker(p.deleted_id);
           this.agentAccounts.removeWorker(p.deleted_id);

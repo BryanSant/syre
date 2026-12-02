@@ -170,6 +170,7 @@ export class ModePaletteComponent {
       act('inbox', 'Needs-you inbox (phone view)', 'bell', go(['/inbox'])),
       act('projects', 'Projects and repos…', 'project', () => this.ui.projectsOpen.set(true)),
       act('audit', 'Audit log', 'shield', () => this.ui.auditOpen.set(true)),
+      act('decisions', 'Decisions & Autopilot audit log', 'executor', () => this.ui.decisionsOpen.set(true)),
     );
     return out;
   });

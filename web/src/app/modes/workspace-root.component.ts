@@ -23,6 +23,7 @@ import { SettingsModalComponent } from '../layout/settings-modal.component';
 import { ModePaletteComponent } from './mode-palette.component';
 import { ProjectsDialogComponent } from '../features/projects/projects-dialog.component';
 import { AuditLogComponent } from '../layout/audit-log.component';
+import { DecisionsAuditLogComponent } from '../features/questions/decisions-audit-log.component';
 import { DevicesDialogComponent } from '../features/auth/devices-dialog.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { IconComponent } from '../shared/icon.component';
@@ -50,6 +51,7 @@ import { machineContext, repoContext } from './session-entry';
     ModePaletteComponent,
     ProjectsDialogComponent,
     AuditLogComponent,
+    DecisionsAuditLogComponent,
     DevicesDialogComponent,
     ModalDialogComponent,
     IconComponent,
@@ -105,6 +107,15 @@ import { machineContext, repoContext } from './session-entry';
           <button type="button" class="sy-icon-btn" aria-label="Close" (click)="ui.auditOpen.set(false)"><app-icon name="close" [size]="15" /></button>
         </div>
         <app-audit-log class="flex-1 min-h-0" />
+      </app-modal-dialog>
+    }
+    @if (ui.decisionsOpen()) {
+      <app-modal-dialog label="Decisions audit log" panelClass="w-full max-w-3xl h-[min(760px,88vh)] flex flex-col rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] overflow-hidden" (close)="ui.decisionsOpen.set(false)">
+        <div data-dialog-header class="flex items-center gap-2 px-4 h-12 shrink-0 border-b border-[var(--sy-hairline)]">
+          <h2 class="m-0 flex-1 fs-14 font-semibold">Decisions &amp; Autopilot Audit Log</h2>
+          <button type="button" class="sy-icon-btn" aria-label="Close" (click)="ui.decisionsOpen.set(false)"><app-icon name="close" [size]="15" /></button>
+        </div>
+        <sy-decisions-audit-log class="flex-1 min-h-0" (navigated)="ui.decisionsOpen.set(false)" />
       </app-modal-dialog>
     }
     @if (ui.devicesOpen(); as view) {

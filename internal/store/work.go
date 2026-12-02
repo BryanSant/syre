@@ -153,6 +153,43 @@ func ValidAutonomyApprovalMode(m string) bool {
 	}
 }
 
+// Question autonomy levels (global default and per-project/ticket override):
+//   - manual (Level 0, default): always halt and ask the user.
+//   - auto_override (Level 1): auto-answer and hold for DelegationGraceSeconds so the user can override.
+//   - full_autopilot (Level 2): commit immediately with zero grace wait and never show in Needs You.
+const (
+	QuestionAutonomyManual        = "manual"
+	QuestionAutonomyAutoOverride  = "auto_override"
+	QuestionAutonomyFullAutopilot = "full_autopilot"
+)
+
+// NormalizeQuestionAutonomy canonicalizes a question autonomy level (including numeric
+// shorthands "0"/"1"/"2"). Empty string means unset/inherit.
+func NormalizeQuestionAutonomy(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "":
+		return ""
+	case "0", QuestionAutonomyManual:
+		return QuestionAutonomyManual
+	case "1", QuestionAutonomyAutoOverride:
+		return QuestionAutonomyAutoOverride
+	case "2", QuestionAutonomyFullAutopilot:
+		return QuestionAutonomyFullAutopilot
+	default:
+		return strings.ToLower(strings.TrimSpace(s))
+	}
+}
+
+// ValidQuestionAutonomy reports whether s is empty (inherit) or a valid question autonomy level.
+func ValidQuestionAutonomy(s string) bool {
+	switch NormalizeQuestionAutonomy(s) {
+	case "", QuestionAutonomyManual, QuestionAutonomyAutoOverride, QuestionAutonomyFullAutopilot:
+		return true
+	default:
+		return false
+	}
+}
+
 // AutonomyPolicy holds project defaults and per-ticket overrides for Autopilot.
 // Pointer fields allow per-ticket overrides to distinguish unset from explicit false/0.
 type AutonomyPolicy struct {
@@ -162,6 +199,7 @@ type AutonomyPolicy struct {
 	ExpandScope        *bool  `json:"expand_scope,omitzero"`
 	OptimisticChaining *bool  `json:"optimistic_chaining,omitzero"`
 	ApprovalMode       string `json:"approval_mode,omitempty"`
+	QuestionAutonomy   string `json:"question_autonomy,omitempty"`
 }
 
 // TicketLease records the active worker lease on a running or needs_you ticket.

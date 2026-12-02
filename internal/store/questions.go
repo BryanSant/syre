@@ -89,13 +89,15 @@ const (
 	DelegationFailed     = "failed"     // no executor could decide; back in the user's queue
 )
 
-// QuestionDelegation is the receipt of "Let the executor decide".
+// QuestionDelegation is the receipt of "Let the executor decide" or an autopilot decision.
 type QuestionDelegation struct {
-	State       string    `json:"state"`
-	RequestedAt time.Time `json:"requested_at"`
-	RequestedBy Cause     `json:"requested_by"`
-	Auto        bool      `json:"auto,omitzero"` // by an auto-delegate rule
-	ChatID      string    `json:"chat_id,omitempty"`
+	State         string    `json:"state"`
+	RequestedAt   time.Time `json:"requested_at"`
+	RequestedBy   Cause     `json:"requested_by"`
+	Auto          bool      `json:"auto,omitzero"`            // by an auto-delegate or autonomy rule
+	Source        string    `json:"source,omitempty"`         // "recommendation" | "executor"
+	AutonomyLevel string    `json:"autonomy_level,omitempty"` // "auto_override" | "full_autopilot"
+	ChatID        string    `json:"chat_id,omitempty"`
 	// SentAt is when the question was handed to the executor (a turn started).
 	SentAt    *time.Time `json:"sent_at,omitzero"`
 	OptionID  string     `json:"option_id,omitempty"`

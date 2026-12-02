@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, inject, output, signal } from '@ang
 import { FormsModule } from '@angular/forms';
 import { Project, Repo } from '../../core/models/syre.models';
 import { DELIVERY_MODE_OPTIONS, MERGE_STYLE_OPTIONS } from '../../core/models/review.models';
+import { QUESTION_AUTONOMY_OPTIONS, QuestionAutonomyLevel } from '../../core/models/question.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { IconComponent } from '../../shared/icon.component';
@@ -68,6 +69,19 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                 <option value="">Inherit style</option>
                 @for (opt of mergeStyleChoices; track opt.value) {
                   <option [value]="opt.value">{{ opt.label }}</option>
+                }
+              </select>
+              <span>Questions:</span>
+              <select
+                class="sy-field sy-field-sm fs-11 py-0.5"
+                [attr.aria-label]="'Question autonomy for project ' + p.name"
+                [attr.data-testid]="'project-question-autonomy-' + p.sid"
+                [ngModel]="p.autonomy?.question_autonomy || ''"
+                (ngModelChange)="updateProjectQuestionAutonomy(p, $event)"
+              >
+                <option value="">Inherit global</option>
+                @for (opt of questionAutonomyChoices; track opt.value) {
+                  <option [value]="opt.value">{{ opt.shortLabel }}</option>
                 }
               </select>
               <label class="inline-flex items-center gap-1" title="At most this many of the project's tasks and ticket runs at once; more wait in the queue. Empty: no limit.">
@@ -183,6 +197,7 @@ export class ProjectsDialogComponent {
   readonly error = signal('');
   readonly deliveryModeChoices = DELIVERY_MODE_OPTIONS.filter((o) => o.value !== '');
   readonly mergeStyleChoices = MERGE_STYLE_OPTIONS;
+  readonly questionAutonomyChoices = QUESTION_AUTONOMY_OPTIONS;
 
   reposOf(projectId: string): Repo[] {
     return this.fleet.repos().filter((r) => r.project_id === projectId);
@@ -238,6 +253,15 @@ export class ProjectsDialogComponent {
   async updateProjectDelivery(p: Project, delivery_mode: string, merge_style: string): Promise<void> {
     await this.run(async () => {
       this.fleet.upsertProject(await this.api.updateProject(p.id, { delivery_mode, merge_style }));
+    });
+  }
+
+  async updateProjectQuestionAutonomy(p: Project, raw: string): Promise<void> {
+    const question_autonomy = (raw || '') as '' | QuestionAutonomyLevel;
+    await this.run(async () => {
+      this.fleet.upsertProject(
+        await this.api.updateProject(p.id, { autonomy: { ...(p.autonomy ?? {}), question_autonomy } }),
+      );
     });
   }
 

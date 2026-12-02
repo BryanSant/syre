@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular
 import { ControlStore } from '../../core/state/control.store';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { YourActionsComponent } from '../../features/control/your-actions.component';
+import { NeedsYouGroupComponent } from '../../features/needs-you/needs-you-group.component';
 import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.component';
 import { IconComponent } from '../../shared/icon.component';
 import { SyMotionReadyDirective } from '../../shared/motion/motion-ready.directive';
@@ -17,7 +18,7 @@ import { ModeUiStore } from '../mode-ui.store';
   selector: 'sy-needs-you-rail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TooltipDirective, NeedsYouItemComponent, YourActionsComponent, SyMotionReadyDirective],
+  imports: [IconComponent, TooltipDirective, NeedsYouGroupComponent, NeedsYouItemComponent, YourActionsComponent, SyMotionReadyDirective],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
@@ -48,9 +49,15 @@ import { ModeUiStore } from '../mode-ui.store';
           </p>
         }
         <ul class="m-0 p-0 list-none space-y-1.5">
-          @for (e of store.entries(); track e.key) {
+          @for (item of store.groupedEntries(); track item.key) {
             <li class="sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave">
-              <div class="sy-row-inner"><sy-needs-you-item [entry]="e" /></div>
+              <div class="sy-row-inner">
+                @if (item.kind === 'group') {
+                  <sy-needs-you-group [group]="item" />
+                } @else {
+                  <sy-needs-you-item [entry]="item.entry" />
+                }
+              </div>
             </li>
           }
         </ul>
@@ -74,7 +81,10 @@ import { ModeUiStore } from '../mode-ui.store';
 
         <div class="pt-4 px-1">
           <sy-your-actions [limit]="6" />
-          <button type="button" class="sy-btn sy-btn-sm mt-1 text-[var(--sy-blue)]" data-testid="open-audit" (click)="ui.auditOpen.set(true)">Full audit log</button>
+          <div class="flex flex-wrap items-center gap-2 mt-1">
+            <button type="button" class="sy-btn sy-btn-sm text-[var(--sy-blue)]" data-testid="open-decisions" (click)="ui.decisionsOpen.set(true)">Decisions log</button>
+            <button type="button" class="sy-btn sy-btn-sm text-[var(--sy-blue)]" data-testid="open-audit" (click)="ui.auditOpen.set(true)">Full audit log</button>
+          </div>
         </div>
       }
     </div>
@@ -86,8 +96,10 @@ export class NeedsYouRailComponent {
   readonly ui = inject(ModeUiStore);
 
   constructor() {
-    // Keep "blocked 12m" and veto escalation current while the rail is on screen.
-    const timer = setInterval(() => this.store.now.set(Date.now()), 30_000);
+    // Keep "blocked 12m", grace countdown bars, and escalation current while the rail is on screen.
+    const timer = setInterval(() => {
+      if (this.store.count() > 0) this.store.now.set(Date.now());
+    }, 1_000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 }

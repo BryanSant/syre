@@ -34,6 +34,8 @@ export interface WorkItem {
   control: ControlLabel;
   /** Running, queued, waiting on the user, held or suspended. */
   live: boolean;
+  /** Actively occupies a machine concurrency slot (not queued, observed, suspended, or idle/done with open questions). */
+  occupiesSlot: boolean;
   /** The machine it runs on stopped reporting while the work was live. */
   stale: boolean;
   /** Started outside Syre (the user's own agent session, seen on the machine): read-only. */
@@ -78,6 +80,7 @@ export interface WorkInputs {
 const TASK_TERMINAL = new Set(['completed', 'failed', 'canceled']);
 const TASK_LIVE = new Set(['queued', 'assigned', 'running', 'idle', 'waiting_input', 'suspended']);
 const CHAT_LIVE = new Set(['starting', 'working', 'needs_you', 'suspended']);
+const CHAT_SLOT = new Set(['starting', 'working', 'needs_you']);
 const OBSERVED_LIVE = new Set(['running', 'waiting_input', 'suspended']);
 
 /**
@@ -99,6 +102,28 @@ export function observedClientLabel(client: string | undefined): string | undefi
 export function occupiesSlot(t: Pick<Task, 'status' | 'origin'>): boolean {
   if (t.origin === 'external' || t.origin === 'scratch') return false;
   return t.status === 'assigned' || t.status === 'running' || t.status === 'waiting_input' || t.status === 'idle';
+}
+
+/** Whether a chat's status actively occupies a machine concurrency slot (not idle/done/failed/cancelled/suspended, even with open questions). */
+export function chatOccupiesSlot(status: string): boolean {
+  return CHAT_SLOT.has(status);
+}
+
+/** Active concurrency slot count per worker id across tasks and agent chats. */
+export function countWorkerSlots(
+  tasks: readonly Pick<Task, 'worker_id' | 'status' | 'origin'>[],
+  items: readonly Pick<WorkItem, 'kind' | 'occupiesSlot' | 'workerId'>[],
+): Map<string, number> {
+  const running = new Map<string, number>();
+  for (const t of tasks) {
+    if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
+  }
+  for (const it of items) {
+    if (it.kind === 'chat' && it.occupiesSlot && it.workerId) {
+      running.set(it.workerId, (running.get(it.workerId) ?? 0) + 1);
+    }
+  }
+  return running;
 }
 
 export function startOfToday(now = Date.now()): number {
@@ -273,6 +298,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       column,
       control,
       live,
+      occupiesSlot: occupiesSlot(t),
       stale,
       observed,
       observedClient: observed ? observedClientLabel(t.client) : undefined,
@@ -326,6 +352,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       column,
       control,
       live,
+      occupiesSlot: chatOccupiesSlot(status),
       stale,
       observed: false,
       origin: c.fleet_tools ? 'executor' : 'direct',

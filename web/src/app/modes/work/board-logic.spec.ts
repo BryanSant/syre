@@ -39,6 +39,7 @@ function adHoc(partial: Partial<WorkItem> & Pick<WorkItem, 'id' | 'title'>): Wor
     column: 'running',
     control: 'AUTO',
     live: true,
+    occupiesSlot: true,
     stale: false,
     observed: false,
     origin: 'executor',

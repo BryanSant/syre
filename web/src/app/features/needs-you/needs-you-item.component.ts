@@ -19,6 +19,9 @@ import { IconComponent } from '../../shared/icon.component';
       type="button"
       class="sy-ny-item"
       [class.sy-ny-dim]="!e.pending"
+      [class.sy-ny-arrived]="e.arrived && !e.escalated"
+      [class.sy-ny-escalated]="e.escalated"
+      [attr.data-attention]="e.escalated ? 'escalated' : e.arrived ? 'arrived' : null"
       [attr.data-needs-you]="e.key"
       [attr.data-kind]="e.kind"
       [attr.data-impact]="e.impact ?? null"
@@ -35,6 +38,16 @@ import { IconComponent } from '../../shared/icon.component';
       <span class="flex-1 min-w-0">
         <span class="block line-clamp-2 text-[var(--sy-text)]">{{ e.title }}</span>
         <span class="block truncate fs-11.5 text-[var(--sy-text-muted)] mt-0.5">{{ e.meta }}</span>
+        @if (e.gracePercent !== undefined) {
+          <span class="sy-grace-bar block mt-1.5" data-testid="needs-you-grace-bar" aria-hidden="true">
+            <span
+              class="sy-grace-bar-fill block"
+              [class.sy-grace-bar-urgent]="e.graceUrgent"
+              [class.sy-grace-bar-held]="e.graceHeld"
+              [style.width.%]="e.gracePercent"
+            ></span>
+          </span>
+        }
       </span>
       <span class="shrink-0 text-[var(--sy-text-muted)]" aria-hidden="true"><app-icon name="chevron-right" [size]="13" /></span>
     </button>

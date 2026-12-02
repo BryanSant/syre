@@ -20,6 +20,9 @@ const (
 	PulseTriggerNeedsDecomposition = "needs_decomposition"
 	PulseTriggerDirectiveExpiring  = "directive_expiring"
 	PulseTriggerBoardIdle          = "board_idle"
+	PulseTriggerTaskCompleted      = "task_completed"
+	PulseTriggerTaskFailed         = "task_failed"
+	PulseTriggerTaskWaitingInput   = "task_waiting_input"
 )
 
 // PulseTrigger describes one actionable change summarized on the Trigger line.

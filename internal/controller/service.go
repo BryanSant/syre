@@ -360,6 +360,8 @@ type DispatchRequest struct {
 	ProjectID      string         `json:"project_id,omitempty"`
 	RepoID         string         `json:"repo_id,omitempty"`
 	TicketID       string         `json:"ticket_id,omitempty"`
+	TicketTitle    string         `json:"ticket_title,omitempty"`
+	ParentChatID   string         `json:"parent_chat_id,omitempty"`
 	SessionKind    string         `json:"session_kind,omitempty"` // "chat" | "terminal"
 	// Title is a short name for the task shown in the live work views (default: the
 	// prompt's first line).
@@ -430,10 +432,19 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		ids.Repo:    {&req.RepoID},
 		ids.Ticket:  {&req.TicketID},
 	})
+	ticketTitle := oneLine(req.TicketTitle, 160)
 	if ticketID := strings.TrimSpace(req.TicketID); ticketID != "" {
 		if tk, err := s.store.GetTicket(ctx, ticketID); err == nil {
+			if ticketTitle == "" {
+				ticketTitle = oneLine(tk.Title, 160)
+			}
 			if req.ProjectID == "" {
 				req.ProjectID = tk.ProjectID
+			}
+			if req.RepoID == "" {
+				if bindings, bErr := s.store.ListTicketRepoBindings(ctx, tk.ID); bErr == nil && len(bindings) > 0 {
+					req.RepoID = bindings[0].RepoID
+				}
 			}
 		}
 	}
@@ -741,11 +752,19 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		CreatedAt:      time.Now().UTC(),
 		Title:          oneLine(req.Title, 80),
 		TicketID:       ticketID,
+		TicketTitle:    ticketTitle,
 		WorkKey:        workKey,
 		WorkKind:       kind,
 	}
-	if o, fromChat := chatOriginFrom(ctx); fromChat {
-		task.ParentChatID = o.id
+	task.ParentChatID = strings.TrimSpace(req.ParentChatID)
+	if task.ParentChatID == "" {
+		if o, fromChat := chatOriginFrom(ctx); fromChat {
+			task.ParentChatID = o.id
+		} else if (cause.Actor == store.ActorExecutor || cause.Actor == store.ActorAgent) && cause.ActorID != "" {
+			if _, err := s.store.GetChatSession(ctx, cause.ActorID); err == nil {
+				task.ParentChatID = cause.ActorID
+			}
+		}
 	}
 	if ok {
 		task.WorkerID = selected.ID
@@ -852,7 +871,12 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 
 	s.hub.broadcastFleetUpdate("task", task)
-	s.hub.resolveTaskTicket(task.ID, task.TicketID)
+	if task.TicketTitle == "" {
+		s.hub.resolveTaskTicket(task.ID, task.TicketID)
+	}
+	if task.Status == protocol.TaskStatusAssigned {
+		s.hub.startExecutorTicketTask(ctx, task)
+	}
 
 	return DispatchResult{
 		TaskID:           task.ID,

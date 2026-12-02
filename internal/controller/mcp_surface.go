@@ -1569,6 +1569,7 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 		case "dispatch", "explain":
 			req := DispatchRequest{
 				ProjectID:      item.Project,
+				TicketID:       item.ID,
 				Title:          item.Title,
 				Agent:          item.Agent,
 				Model:          item.Model,

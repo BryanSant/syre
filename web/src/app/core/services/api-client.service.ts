@@ -838,6 +838,15 @@ export class ApiClientService {
     return this.request(`/api/questions${qs ? `?${qs}` : ''}`);
   }
 
+  /** Auto-decided and delegated questions for the Decisions / Autopilot Audit Log. */
+  listQuestionDecisions(q: { days?: number; chat_id?: string } = {}): Promise<{ questions: QuestionView[] }> {
+    const params = new URLSearchParams();
+    if (q.days) params.set('days', String(q.days));
+    if (q.chat_id) params.set('chat_id', q.chat_id);
+    const qs = params.toString();
+    return this.request(`/api/questions/decisions${qs ? `?${qs}` : ''}`);
+  }
+
   getQuestion(id: string): Promise<QuestionView> {
     return this.request(`/api/questions/${encodeURIComponent(id)}`);
   }

@@ -1,7 +1,10 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
-import { QuestionAnswerRequest, QuestionView, isPending } from '../models/question.models';
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { QuestionAnswerRequest, QuestionView, isPending, isSilentAutopilot } from '../models/question.models';
 import { ApiClientService } from '../services/api-client.service';
-import { QuestionGroup, groupQuestions, moveIndex, sortQuestions } from './questions-logic';
+import { QuestionGroup, groupQuestions, isQuestionDismissible, moveIndex, sortQuestions } from './questions-logic';
+
+/** How long a newly arrived question keeps its arrival attention highlight. */
+export const ARRIVAL_ATTENTION_MS = 3_200;
 
 /**
  * The fleet-wide question queue (PRD §5.8b): every open question, sorted by blocking
@@ -29,10 +32,10 @@ export class QuestionsStore {
   readonly now = signal(Date.now());
 
   readonly all = computed(() => sortQuestions(Object.values(this.byId()), this.now()));
-  readonly pending = computed(() => this.all().filter((q) => isPending(q)));
+  readonly pending = computed(() => this.all().filter((q) => isPending(q) && !isSilentAutopilot(q)));
   readonly pendingCount = computed(() => this.pending().length);
   /** Pending questions plus ones answered from this page (for their receipts). */
-  readonly visible = computed(() => this.all().filter((q) => isPending(q) || this.recent().has(q.id)));
+  readonly visible = computed(() => this.all().filter((q) => (isPending(q) && !isSilentAutopilot(q)) || this.recent().has(q.id)));
   readonly groups = computed<QuestionGroup[]>(() => groupQuestions(this.visible()));
   readonly selected = computed(() => {
     const id = this.selectedId();
@@ -47,7 +50,20 @@ export class QuestionsStore {
 
   /** Ids answered (or delegated) from this page; kept visible with their receipt. */
   private readonly recent = signal<Set<string>>(new Set());
+  /** Question ids that just arrived and should display the brief attention pulse/jiggle. */
+  readonly recentArrivals = signal<ReadonlySet<string>>(new Set());
+  /** Question ids whose grace countdown timer is locally held/paused (id -> frozen timestamp). */
+  readonly heldGrace = signal<Record<string, number>>({});
+  private readonly arrivalTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private timer: ReturnType<typeof setInterval> | null = null;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      this.stopClock();
+      for (const t of this.arrivalTimers.values()) clearTimeout(t);
+      this.arrivalTimers.clear();
+    });
+  }
 
   question(id: string | undefined | null): QuestionView | null {
     return (id && this.byId()[id]) || null;
@@ -55,6 +71,77 @@ export class QuestionsStore {
 
   isBusy(id: string): boolean {
     return !!this.busy()[id];
+  }
+
+  isRecentlyArrived(id: string): boolean {
+    return this.recentArrivals().has(id);
+  }
+
+  isGraceHeld(id: string): boolean {
+    return id in this.heldGrace();
+  }
+
+  heldAt(id: string): number | undefined {
+    return this.heldGrace()[id];
+  }
+
+  /** Pauses or resumes the local grace countdown display and deadline escalation for a question. */
+  toggleGraceHold(id: string): void {
+    this.heldGrace.update((m) => {
+      if (id in m) {
+        const next = { ...m };
+        delete next[id];
+        return next;
+      }
+      return { ...m, [id]: this.now() };
+    });
+  }
+
+  /** Marks a question as newly arrived for ARRIVAL_ATTENTION_MS to drive card/pill animations. */
+  markArrived(id: string): void {
+    if (!id) return;
+    const prev = this.arrivalTimers.get(id);
+    if (prev) clearTimeout(prev);
+    this.recentArrivals.update((s) => {
+      const next = new Set(s);
+      next.add(id);
+      return next;
+    });
+    const t = setTimeout(() => {
+      this.arrivalTimers.delete(id);
+      this.recentArrivals.update((s) => {
+        if (!s.has(id)) return s;
+        const next = new Set(s);
+        next.delete(id);
+        return next;
+      });
+    }, ARRIVAL_ATTENTION_MS);
+    this.arrivalTimers.set(id, t);
+  }
+
+  private clearArrival(id: string): void {
+    const t = this.arrivalTimers.get(id);
+    if (t) {
+      clearTimeout(t);
+      this.arrivalTimers.delete(id);
+    }
+    if (this.recentArrivals().has(id)) {
+      this.recentArrivals.update((s) => {
+        const next = new Set(s);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
+
+  private clearGraceHold(id: string): void {
+    if (id in this.heldGrace()) {
+      this.heldGrace.update((m) => {
+        const next = { ...m };
+        delete next[id];
+        return next;
+      });
+    }
   }
 
   async load(): Promise<void> {
@@ -71,6 +158,7 @@ export class QuestionsStore {
         next[q.id] = cur && Date.parse(cur.updated_at) > Date.parse(q.updated_at) ? cur : normalize(q);
       }
       this.byId.set(next);
+      this.syncClock();
       this.error.set('');
     } catch (err) {
       this.error.set(errText(err, 'Could not load questions'));
@@ -80,7 +168,19 @@ export class QuestionsStore {
   /** A question pushed by the hub (fleet.update kind "question"). */
   apply(q: QuestionView | undefined | null): void {
     if (!q?.id) return;
-    this.byId.update((m) => ({ ...m, [q.id]: normalize(q) }));
+    const prev = this.byId()[q.id];
+    const normalized = normalize(q);
+    this.byId.update((m) => ({ ...m, [q.id]: normalized }));
+    if (isPending(normalized) && !isSilentAutopilot(normalized)) {
+      if (!prev || !isPending(prev) || normalized.ask_count > prev.ask_count) {
+        this.markArrived(normalized.id);
+      }
+      this.syncClock();
+    } else {
+      this.clearArrival(normalized.id);
+      this.clearGraceHold(normalized.id);
+      this.syncClock();
+    }
   }
 
   // --- panel and selection ---
@@ -100,7 +200,7 @@ export class QuestionsStore {
   close(): void {
     this.panelOpen.set(false);
     this.threadOpen.set(false);
-    this.stopClock();
+    this.syncClock();
   }
 
   select(id: string | null): void {
@@ -191,16 +291,60 @@ export class QuestionsStore {
     return ok;
   }
 
-  /** Whether the user can (still) answer: pending, or an executor answer to override. */
+  /** Answers multiple questions with the same reply (matching option labels for option-only questions). */
+  async answerMany(questions: readonly QuestionView[], text: string): Promise<number> {
+    const trimmed = text.trim();
+    if (!trimmed) return 0;
+    const tasks = questions
+      .filter((q) => this.canAnswer(q))
+      .map((q) => {
+        if (!q.allow_text && q.options?.length) {
+          const match = q.options.find((o) => o.label.toLowerCase() === trimmed.toLowerCase());
+          if (!match) return Promise.resolve(false);
+          return this.answer(q, { option_id: match.id });
+        }
+        return this.answer(q, { text: trimmed });
+      });
+    const results = await Promise.all(tasks);
+    return results.filter(Boolean).length;
+  }
+
+  /** Dismisses every dismissible question in the list without messaging the agents. */
+  async dismissMany(questions: readonly QuestionView[]): Promise<number> {
+    const results = await Promise.all(questions.filter((q) => isQuestionDismissible(q)).map((q) => this.dismiss(q)));
+    return results.filter(Boolean).length;
+  }
+
+  /** Whether the user can (still) answer: pending, or an auto/executor answer to override. */
   canAnswer(q: QuestionView): boolean {
     if (isPending(q)) return true;
-    return q.status === 'answered' && q.answer?.by?.actor === 'executor' && (q.source === 'ask_user' || !q.answer.delivered_at);
+    if (q.status !== 'answered' || !q.answer) return false;
+    const actor = q.answer.by?.actor;
+    return actor === 'executor' || actor === 'system' || !!q.delegation?.auto;
+  }
+
+  private hasActiveGrace(): boolean {
+    return this.pending().some((q) => q.delegation?.state === 'decided' && !!q.delegation.deliver_at);
+  }
+
+  private syncClock(): void {
+    if (this.panelOpen() || this.hasActiveGrace()) {
+      this.startClock();
+    } else {
+      this.stopClock();
+    }
   }
 
   private startClock(): void {
-    if (this.timer || typeof setInterval === 'undefined') return;
+    if (typeof setInterval === 'undefined') return;
     this.now.set(Date.now());
-    this.timer = setInterval(() => this.now.set(Date.now()), 15_000);
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      this.now.set(Date.now());
+      if (!this.panelOpen() && !this.hasActiveGrace()) {
+        this.stopClock();
+      }
+    }, 1_000);
   }
 
   private stopClock(): void {

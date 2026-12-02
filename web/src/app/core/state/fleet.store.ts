@@ -58,7 +58,7 @@ export class FleetStore {
     terminal_font_size: 13,
     chat_font_size: DEFAULT_CHAT_FONT_SIZE,
     notify_sound: true,
-    notify_desktop: false,
+    notify_desktop: true,
   });
 
   constructor() {

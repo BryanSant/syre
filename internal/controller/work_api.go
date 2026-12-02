@@ -92,6 +92,11 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.approval_mode"})
 		return
 	}
+	body.Autonomy.QuestionAutonomy = store.NormalizeQuestionAutonomy(body.Autonomy.QuestionAutonomy)
+	if !store.ValidQuestionAutonomy(body.Autonomy.QuestionAutonomy) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.question_autonomy"})
+		return
+	}
 	projectSID, err := s.store.NewSID(r.Context(), ids.Project)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -196,6 +201,11 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
 		if !store.ValidAutonomyApprovalMode(body.Autonomy.ApprovalMode) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.approval_mode"})
+			return
+		}
+		body.Autonomy.QuestionAutonomy = store.NormalizeQuestionAutonomy(body.Autonomy.QuestionAutonomy)
+		if !store.ValidQuestionAutonomy(body.Autonomy.QuestionAutonomy) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.question_autonomy"})
 			return
 		}
 		proj.Autonomy = *body.Autonomy

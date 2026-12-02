@@ -162,12 +162,16 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 		}
 	}
 
-	// Executor A (busy!) owns work in projA; Executor B (idle!) owns work in projB.
+	// Executor A (busy!) owns tkA in projA; Executor B (idle!) is the designated executor.
 	cmdrA := cs.createChat(t, map[string]any{"title": "cmdrA", "fleet_tools": true})
 	cmdrB := cs.createChat(t, map[string]any{"title": "cmdrB", "fleet_tools": true})
+	if err := cs.st.SetSettings(ctx, map[string]string{executorChatSetting: cmdrB.ID}); err != nil {
+		t.Fatal(err)
+	}
 
-	// Seed a task in projA owned by cmdrA, and a task in projB owned by cmdrB.
-	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-a", SID: "t-a", WorkerID: "w1", ProjectID: projA.ID, ParentChatID: cmdrA.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
+	// Create tkA and seed a task for it owned by cmdrA, plus a task in projB owned by cmdrB.
+	tkA, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: projA.ID, Kind: store.TicketKindFeature, Title: "A work", Status: store.TicketStatusReview})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-a", SID: "t-a", WorkerID: "w1", ProjectID: projA.ID, TicketID: tkA.ID, ParentChatID: cmdrA.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
 	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-b", SID: "t-b", WorkerID: "w1", ProjectID: projB.ID, ParentChatID: cmdrB.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
 
 	// Start a turn on cmdrA and leave it BUSY (working).
@@ -185,8 +189,7 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 	}))
 	finishTurn(cmdrB.ID, pb0.TurnID)
 
-	// Trigger a review transition in projA.
-	tkA, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: projA.ID, Kind: store.TicketKindFeature, Title: "A work", Status: store.TicketStatusReview})
+	// Trigger a review transition for tkA (owned by cmdrA via t-a.ParentChatID).
 	cs.h.pulseTicketTransition(ctx, tkA, nil, nil, "")
 
 	// Wait past debounce:
@@ -416,4 +419,527 @@ func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	if tok := protocol.EstimateTokens(got[0]); tok > protocol.PulseMaxTokens {
 		t.Fatalf("e2e pulse exceeded %d tokens: got %d\n%s", protocol.PulseMaxTokens, tok, got[0])
 	}
+}
+
+func TestPulseProjectLevelRoutesOnlyToDesignatedExecutor(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.PulseDebounce = 80 * time.Millisecond
+	ctx := context.Background()
+
+	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+	var seq atomic.Int64
+	makeIdle := func(chatID string) {
+		b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chatID, Content: "init"})
+		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+			pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+			return pr.ChatID == chatID
+		}))
+		w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+			ChatID: chatID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: p.TurnID,
+		})
+		waitFor(t, 3*time.Second, "turn end", func() bool {
+			return mustSession(t, cs.st, chatID).Status == protocol.ChatStatusDone
+		})
+	}
+
+	if err := cs.st.CreateProject(ctx, store.Project{Name: "alpha", Autopilot: true}); err != nil {
+		t.Fatal(err)
+	}
+	projs, _ := cs.st.ListProjects(ctx)
+	proj := projs[len(projs)-1]
+
+	// Create two historical fleet_tools=1 chats and one designated executor chat.
+	old1 := cs.createChat(t, map[string]any{"title": "old-exec-1", "fleet_tools": true})
+	old2 := cs.createChat(t, map[string]any{"title": "old-exec-2", "fleet_tools": true})
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	var designated store.ChatSession
+	_ = json.Unmarshal(raw, &designated)
+
+	// Give old2 a historical task in the same project to verify it still does not receive ProjectLevel pulses.
+	_ = cs.st.CreateTask(ctx, store.Task{
+		ID: "t-old", SID: "t-old", WorkerID: "w1", ProjectID: proj.ID,
+		ParentChatID: old2.ID, Status: protocol.TaskStatusCompleted, Agent: "claude",
+	})
+
+	makeIdle(old1.ID)
+	makeIdle(old2.ID)
+	makeIdle(designated.ID)
+
+	// Fire a ProjectLevel needs_decomposition pulse (ticket with no repo binding).
+	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Unbound ticket", Status: store.TicketStatusReady,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs.h.pulseTicketDecompositionCheck(ctx, tk)
+
+	// Only the designated executor must wake; historical fleet_tools=1 chats must not.
+	env := expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return p.ChatID == designated.ID
+	})
+	p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+	if !strings.Contains(p.Text, tk.SID) {
+		t.Fatalf("designated executor pulse missing %s:\n%s", tk.SID, p.Text)
+	}
+	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: designated.ID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: p.TurnID,
+	})
+	waitFor(t, 3*time.Second, "designated turn end", func() bool {
+		return mustSession(t, cs.st, designated.ID).Status == protocol.ChatStatusDone
+	})
+
+	// No prompts for old1 or old2.
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 250*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("historical fleet_tools=1 chats unexpectedly woke on ProjectLevel pulse: got %d extra prompt(s)", len(extra))
+	}
+
+	// Sending a manual prompt to old1 must NOT prepend the ProjectLevel pulse via takeNote.
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: old1.ID, Content: "hello old1"})
+	pOld1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == old1.ID
+	}))
+	if strings.Contains(pOld1.Text, "[SYRE PULSE |") {
+		t.Fatalf("historical chat old1 unexpectedly received ProjectLevel pulse in takeNote:\n%s", pOld1.Text)
+	}
+}
+
+func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.PulseDebounce = 80 * time.Millisecond
+	ctx := context.Background()
+
+	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+	var seq atomic.Int64
+	finishTurn := func(chatID, turn string) {
+		w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+			ChatID: chatID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: turn,
+		})
+		waitFor(t, 3*time.Second, "turn end", func() bool {
+			return mustSession(t, cs.st, chatID).Status == protocol.ChatStatusDone
+		})
+	}
+	makeIdle := func(chatID string) {
+		b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chatID, Content: "init"})
+		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+			pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+			return pr.ChatID == chatID
+		}))
+		finishTurn(chatID, p.TurnID)
+	}
+
+	_ = cs.st.CreateProject(ctx, store.Project{Name: "scoped"})
+	projs, _ := cs.st.ListProjects(ctx)
+	proj := projs[len(projs)-1]
+
+	historical := cs.createChat(t, map[string]any{"title": "historical", "fleet_tools": true})
+	spawner := cs.createChat(t, map[string]any{"title": "spawner", "fleet_tools": true})
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	var designated store.ChatSession
+	_ = json.Unmarshal(raw, &designated)
+
+	makeIdle(historical.ID)
+	makeIdle(spawner.ID)
+	makeIdle(designated.ID)
+
+	// 1. Task-scoped pulse -> routes only to spawner (ParentChatID).
+	tk1, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Owned task", Status: store.TicketStatusReview})
+	task1 := store.Task{ID: "t-owned-1", SID: "t-owned-1", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk1.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusCompleted, Agent: "claude"}
+	_ = cs.st.CreateTask(ctx, task1)
+	cs.h.pulseTicketTransition(ctx, tk1, &task1, nil, "")
+
+	p1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == spawner.ID
+	}))
+	if !strings.Contains(p1.Text, tk1.SID+" → review") {
+		t.Fatalf("expected %s review in spawner pulse, got:\n%s", tk1.SID, p1.Text)
+	}
+	finishTurn(spawner.ID, p1.TurnID)
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 200*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("expected only spawner to wake for task-scoped pulse, got %d extra prompt(s)", len(extra))
+	}
+
+	// 2. Ticket-scoped pulse (nil task arg) -> resolves ParentChatID via ticket's task.
+	tk2, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Owned ticket", Status: store.TicketStatusFailed})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-owned-2", SID: "t-owned-2", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk2.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusFailed, Agent: "claude"})
+	cs.h.pulseTicketTransition(ctx, tk2, nil, nil, "verify")
+
+	p2, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == spawner.ID
+	}))
+	if !strings.Contains(p2.Text, tk2.SID+" → failed (verify)") {
+		t.Fatalf("expected %s failed in spawner pulse, got:\n%s", tk2.SID, p2.Text)
+	}
+	finishTurn(spawner.ID, p2.TurnID)
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 200*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("expected only spawner to wake for ticket-scoped pulse, got %d extra prompt(s)", len(extra))
+	}
+
+	// 3. Unowned task/ticket pulse (no ParentChatID) -> falls back only to designated executor.
+	tk3, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Autopilot ticket", Status: store.TicketStatusReview})
+	task3 := store.Task{ID: "t-auto-3", SID: "t-auto-3", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk3.ID, ParentChatID: "", Status: protocol.TaskStatusCompleted, Agent: "claude"}
+	_ = cs.st.CreateTask(ctx, task3)
+	cs.h.pulseTicketTransition(ctx, tk3, &task3, nil, "")
+
+	p3, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == designated.ID
+	}))
+	if !strings.Contains(p3.Text, tk3.SID+" → review") {
+		t.Fatalf("expected %s review in designated executor pulse, got:\n%s", tk3.SID, p3.Text)
+	}
+	finishTurn(designated.ID, p3.TurnID)
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 200*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("expected only designated executor to wake on unowned fallback, got %d extra prompt(s)", len(extra))
+	}
+}
+
+func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.PulseDebounce = 80 * time.Millisecond
+	ctx := context.Background()
+
+	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+	var seq atomic.Int64
+
+	if err := cs.st.CreateProject(ctx, store.Project{Name: "defer-proj", Autopilot: true}); err != nil {
+		t.Fatal(err)
+	}
+	projs, _ := cs.st.ListProjects(ctx)
+	proj := projs[len(projs)-1]
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "app", RemoteURL: "https://example.com/app.git"}); err != nil {
+		t.Fatal(err)
+	}
+	repos, _ := cs.st.ListRepos(ctx, proj.ID)
+	repo := repos[0]
+
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	var exec store.ChatSession
+	_ = json.Unmarshal(raw, &exec)
+
+	// Start a turn on the executor so it is mid-turn (Status == ChatStatusWorking).
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: exec.ID, Content: "create tickets"})
+	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == exec.ID
+	}))
+	if got := mustSession(t, cs.st, exec.ID).Status; got != protocol.ChatStatusWorking {
+		t.Fatalf("expected executor working, got %s", got)
+	}
+
+	// While mid-turn, the executor creates two unbound ready tickets.
+	execCtx := executorCtx(exec.ID)
+	tkBoundLater, err := cs.st.CreateTicket(ctx, store.Ticket{
+		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Bound before turn end", Status: store.TicketStatusReady,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs.h.pulseTicketDecompositionCheck(execCtx, tkBoundLater)
+
+	tkStillUnbound, err := cs.st.CreateTicket(ctx, store.Ticket{
+		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Left unbound", Status: store.TicketStatusReady,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs.h.pulseTicketDecompositionCheck(execCtx, tkStillUnbound)
+
+	// Even a background scheduler scan while the creator is mid-turn must not record a pulse.
+	cs.h.scanTicketsAwaitingDecomposition(ctx, map[string]store.Project{proj.ID: proj})
+
+	evs, err := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 0 {
+		t.Fatalf("expected no needs_decomposition pulse while creating chat is mid-turn, got %d: %+v", len(evs), evs)
+	}
+
+	// Still mid-turn, the executor binds a repo to tkBoundLater -> clears its deferred check.
+	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkBoundLater.ID, RepoID: repo.ID}); err != nil {
+		t.Fatal(err)
+	}
+	cs.h.pulseTicketDecompositionCheck(execCtx, tkBoundLater)
+
+	// Finish the executor's turn -> deferred check flushes:
+	// tkBoundLater must NOT pulse, tkStillUnbound MUST pulse once.
+	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: exec.ID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: p0.TurnID,
+	})
+	waitFor(t, 3*time.Second, "executor turn end", func() bool {
+		return mustSession(t, cs.st, exec.ID).Status == protocol.ChatStatusDone
+	})
+
+	pPulse, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == exec.ID
+	}))
+	if !strings.Contains(pPulse.Text, tkStillUnbound.SID) {
+		t.Fatalf("expected deferred needs_decomposition pulse for %s after turn end, got:\n%s", tkStillUnbound.SID, pPulse.Text)
+	}
+	if strings.Contains(pPulse.Text, tkBoundLater.SID) {
+		t.Fatalf("ticket bound before turn end (%s) must not appear in needs_decomposition pulse:\n%s", tkBoundLater.SID, pPulse.Text)
+	}
+}
+
+func TestManageWorkDispatchTicketBindsAndPulsesExecutor(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.PulseDebounce = 80 * time.Millisecond
+	ctx := context.Background()
+
+	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+	var seq atomic.Int64
+	finishTurn := func(chatID, turn string) {
+		w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+			ChatID: chatID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: turn,
+		})
+		waitFor(t, 3*time.Second, "turn end", func() bool {
+			return mustSession(t, cs.st, chatID).Status == protocol.ChatStatusDone
+		})
+	}
+
+	if err := cs.st.CreateProject(ctx, store.Project{Name: "proj-tk"}); err != nil {
+		t.Fatal(err)
+	}
+	projs, _ := cs.st.ListProjects(ctx)
+	proj := projs[len(projs)-1]
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "api", RemoteURL: "https://example.com/api.git"}); err != nil {
+		t.Fatal(err)
+	}
+	repos, _ := cs.st.ListRepos(ctx, proj.ID)
+	repo := repos[0]
+
+	tk1, err := cs.st.CreateTicket(ctx, store.Ticket{
+		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Implement pulse binding", Status: store.TicketStatusReady,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk1.ID, RepoID: repo.ID}); err != nil {
+		t.Fatal(err)
+	}
+	tk2, err := cs.st.CreateTicket(ctx, store.Ticket{
+		ProjectID: proj.ID, Kind: store.TicketKindBug, Title: "Fix flaky worker", Status: store.TicketStatusReady,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk2.ID, RepoID: repo.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	var exec store.ChatSession
+	_ = json.Unmarshal(raw, &exec)
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: exec.ID, Content: "watch board"})
+	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == exec.ID
+	}))
+	finishTurn(exec.ID, p0.TurnID)
+
+	// 1. Dispatch tk1 by SID via manage_work from the Executor chat (without explicit project/repo).
+	mwRes, err := cs.svc.ManageWork(executorCtx(exec.ID), ManageWorkInput{
+		Action: "dispatch",
+		Items:  []WorkItemInput{{ID: tk1.SID, Agent: "mock", Prompt: "implement tk1"}},
+	})
+	if err != nil {
+		t.Fatalf("ManageWork dispatch tk1: %v", err)
+	}
+	disp1, ok := mwRes.Results[0].(DispatchResult)
+	if !ok {
+		t.Fatalf("unexpected result type %T", mwRes.Results[0])
+	}
+	task1 := mustTask(t, cs.st, disp1.TaskID)
+	if task1.TicketID != tk1.ID || task1.TicketTitle != tk1.Title {
+		t.Fatalf("task ticket binding = (%q, %q), want (%q, %q)", task1.TicketID, task1.TicketTitle, tk1.ID, tk1.Title)
+	}
+	if task1.ParentChatID != exec.ID {
+		t.Fatalf("task ParentChatID = %q, want %q", task1.ParentChatID, exec.ID)
+	}
+	if task1.ProjectID != proj.ID || task1.RepoID != repo.ID {
+		t.Fatalf("task project/repo = (%q, %q), want (%q, %q)", task1.ProjectID, task1.RepoID, proj.ID, repo.ID)
+	}
+	if got, err := cs.st.GetTicket(ctx, tk1.ID); err != nil || got.Status != store.TicketStatusRunning {
+		t.Fatalf("expected %s to transition to running on dispatch, got %q (err=%v)", tk1.SID, got.Status, err)
+	}
+
+	// Complete task1 -> ticket transitions to review and wakes Executor with ONE pulse.
+	code0 := 0
+	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{
+		TaskID: task1.ID, Status: protocol.TaskStatusCompleted, ExitCode: &code0, Summary: "all done",
+	})
+	waitFor(t, 3*time.Second, "task1 completed", func() bool {
+		return mustTask(t, cs.st, task1.ID).Status == protocol.TaskStatusCompleted
+	})
+	if got, err := cs.st.GetTicket(ctx, tk1.ID); err != nil || got.Status != store.TicketStatusReview {
+		t.Fatalf("expected %s to transition to review on completion, got %q (err=%v)", tk1.SID, got.Status, err)
+	}
+
+	p1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == exec.ID
+	}))
+	if !strings.HasPrefix(p1.Text, "[SYRE PULSE |") || !strings.Contains(p1.Text, tk1.SID+" → review") {
+		t.Fatalf("expected [SYRE PULSE] with %s → review, got:\n%s", tk1.SID, p1.Text)
+	}
+	if strings.Contains(p1.Text, task1.SID+" → completed") {
+		t.Fatalf("expected no duplicate task pulse when ticket transition already pulsed:\n%s", p1.Text)
+	}
+	finishTurn(exec.ID, p1.TurnID)
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 200*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("expected single pulse for tk1 completion, got %d extra prompt(s)", len(extra))
+	}
+
+	// 2. Dispatch tk2 and fail it -> ticket transitions to failed and wakes Executor.
+	mwRes2, err := cs.svc.ManageWork(executorCtx(exec.ID), ManageWorkInput{
+		Action: "dispatch",
+		Items:  []WorkItemInput{{ID: tk2.SID, Agent: "mock", Prompt: "fix tk2"}},
+	})
+	if err != nil {
+		t.Fatalf("ManageWork dispatch tk2: %v", err)
+	}
+	disp2 := mwRes2.Results[0].(DispatchResult)
+	code1 := 1
+	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{
+		TaskID: disp2.TaskID, Status: protocol.TaskStatusFailed, ExitCode: &code1, Summary: "build failed",
+	})
+	waitFor(t, 3*time.Second, "task2 failed", func() bool {
+		return mustTask(t, cs.st, disp2.TaskID).Status == protocol.TaskStatusFailed
+	})
+	if got, err := cs.st.GetTicket(ctx, tk2.ID); err != nil || got.Status != store.TicketStatusFailed {
+		t.Fatalf("expected %s to transition to failed, got %q (err=%v)", tk2.SID, got.Status, err)
+	}
+	p2, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == exec.ID
+	}))
+	if !strings.HasPrefix(p2.Text, "[SYRE PULSE |") || !strings.Contains(p2.Text, tk2.SID+" → failed") {
+		t.Fatalf("expected [SYRE PULSE] with %s → failed, got:\n%s", tk2.SID, p2.Text)
+	}
+	if strings.Contains(p2.Text, disp2.TaskSID+" → failed") {
+		t.Fatalf("expected no duplicate task pulse when ticket failure already pulsed:\n%s", p2.Text)
+	}
+	finishTurn(exec.ID, p2.TurnID)
+}
+
+func TestManageWorkDispatchAdHocPulsesExecutor(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.PulseDebounce = 80 * time.Millisecond
+	ctx := context.Background()
+
+	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+	var seq atomic.Int64
+	finishTurn := func(chatID, turn string) {
+		w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+			ChatID: chatID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: turn,
+		})
+		waitFor(t, 3*time.Second, "turn end", func() bool {
+			return mustSession(t, cs.st, chatID).Status == protocol.ChatStatusDone
+		})
+	}
+	primeIdle := func(chatID string) {
+		b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chatID, Content: "ready"})
+		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+			pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+			return pr.ChatID == chatID
+		}))
+		finishTurn(chatID, p.TurnID)
+	}
+
+	// Designated executor + separate spawning executor chat.
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	var designated store.ChatSession
+	_ = json.Unmarshal(raw, &designated)
+	spawner := cs.createChat(t, map[string]any{"title": "spawner", "fleet_tools": true})
+	primeIdle(designated.ID)
+	primeIdle(spawner.ID)
+
+	// 1. Ad-hoc task dispatched by spawner -> ParentChatID bound to spawner.
+	mwRes, err := cs.svc.ManageWork(executorCtx(spawner.ID), ManageWorkInput{
+		Action: "dispatch",
+		Items:  []WorkItemInput{{Title: "ad-hoc build", Agent: "claude", Prompt: "run build"}},
+	})
+	if err != nil {
+		t.Fatalf("ManageWork ad-hoc dispatch: %v", err)
+	}
+	disp := mwRes.Results[0].(DispatchResult)
+	task := mustTask(t, cs.st, disp.TaskID)
+	if task.TicketID != "" {
+		t.Fatalf("expected empty TicketID for ad-hoc task, got %q", task.TicketID)
+	}
+	if task.ParentChatID != spawner.ID {
+		t.Fatalf("ad-hoc task ParentChatID = %q, want %q", task.ParentChatID, spawner.ID)
+	}
+
+	// waiting_input wakes spawner (not designated).
+	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{
+		TaskID: task.ID, Status: protocol.TaskStatusWaitingInput, Summary: "need confirmation",
+	})
+	pWait, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == spawner.ID
+	}))
+	if !strings.HasPrefix(pWait.Text, "[SYRE PULSE |") || !strings.Contains(pWait.Text, task.SID+" → waiting_input") {
+		t.Fatalf("expected [SYRE PULSE] waiting_input on spawner, got:\n%s", pWait.Text)
+	}
+	finishTurn(spawner.ID, pWait.TurnID)
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 200*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("expected only spawner to wake on waiting_input, got %d extra prompt(s)", len(extra))
+	}
+
+	// completed wakes spawner (not designated).
+	code0 := 0
+	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{
+		TaskID: task.ID, Status: protocol.TaskStatusCompleted, ExitCode: &code0, Summary: "build succeeded",
+	})
+	pDone, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == spawner.ID
+	}))
+	if !strings.HasPrefix(pDone.Text, "[SYRE PULSE |") || !strings.Contains(pDone.Text, task.SID+" → completed") {
+		t.Fatalf("expected [SYRE PULSE] completed on spawner, got:\n%s", pDone.Text)
+	}
+	finishTurn(spawner.ID, pDone.TurnID)
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 200*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("expected only spawner to wake on completion, got %d extra prompt(s)", len(extra))
+	}
+
+	// 2. Ad-hoc task dispatched without a ParentChatID (origin=executor) -> falls back to designated Executor on failure.
+	execActorCtx := withAuditActor(ctx, "executor", auditSourceExecutor)
+	mwRes2, err := cs.svc.ManageWork(execActorCtx, ManageWorkInput{
+		Action: "dispatch",
+		Items:  []WorkItemInput{{Title: "orphan check", Agent: "claude", Prompt: "check logs"}},
+	})
+	if err != nil {
+		t.Fatalf("ManageWork fallback dispatch: %v", err)
+	}
+	disp2 := mwRes2.Results[0].(DispatchResult)
+	code1 := 1
+	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{
+		TaskID: disp2.TaskID, Status: protocol.TaskStatusFailed, ExitCode: &code1, Summary: "boom",
+	})
+	pFail, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return pr.ChatID == designated.ID
+	}))
+	if !strings.HasPrefix(pFail.Text, "[SYRE PULSE |") || !strings.Contains(pFail.Text, disp2.TaskSID+" → failed") {
+		t.Fatalf("expected [SYRE PULSE] failed on designated executor, got:\n%s", pFail.Text)
+	}
+	finishTurn(designated.ID, pFail.TurnID)
 }

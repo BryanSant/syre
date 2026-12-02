@@ -463,6 +463,9 @@ func (h *Hub) broadcastFleetUpdate(kind string, item any) {
 		if h.trackers != nil {
 			h.trackers.Kick()
 		}
+		if tk, ok := item.(store.Ticket); ok && isSettledTicketStatus(tk.Status) {
+			h.expireSettledTicketQuestions(h.ctx, tk)
+		}
 	case "ticket_edge", "ticket_edge_deleted":
 		p.TicketEdge = item
 	case "fleet_event":
