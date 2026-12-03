@@ -145,6 +145,108 @@ export function firstLine(s: string | undefined | null, max = 120): string {
   return one.length > max ? one.slice(0, max - 1) + '…' : one;
 }
 
+/**
+ * Extracts the final prose paragraph from an agent reply (skipping trailing fenced code
+ * blocks and horizontal rules when preceding prose exists), lightly stripped of Markdown.
+ * Used as a fallback for Task.summary when SessionActivity.settlement isn't populated.
+ */
+export function extractLastParagraph(text: string | undefined | null, max = 600): string {
+  const normalized = (text ?? '').replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return '';
+  const blocks: Array<{ lines: string[]; code: boolean }> = [];
+  let cur: string[] = [];
+  let inFence = false;
+  let fenceChar = '';
+  const flush = (code: boolean) => {
+    if (cur.length) {
+      blocks.push({ lines: cur, code });
+      cur = [];
+    }
+  };
+  for (const line of normalized.split('\n')) {
+    const trimmed = line.trim();
+    if (!inFence) {
+      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+        flush(false);
+        inFence = true;
+        fenceChar = trimmed[0];
+        cur.push(line);
+        continue;
+      }
+      if (!trimmed) {
+        flush(false);
+        continue;
+      }
+      cur.push(line);
+    } else {
+      cur.push(line);
+      if (trimmed.length >= 3 && trimmed[0] === fenceChar && [...trimmed].every((c) => c === fenceChar)) {
+        flush(true);
+        inFence = false;
+        fenceChar = '';
+      }
+    }
+  }
+  flush(inFence);
+
+  const isHR = (l: string) => /^([-*_]\s*){3,}$/.test(l.trim());
+  let chosen: { lines: string[]; code: boolean } | undefined;
+  let fallbackCode: { lines: string[]; code: boolean } | undefined;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i];
+    if (b.code) {
+      fallbackCode ??= b;
+      continue;
+    }
+    if (b.lines.every((l) => !l.trim() || isHR(l))) continue;
+    chosen = b;
+    break;
+  }
+  chosen ??= fallbackCode;
+  if (!chosen) return '';
+
+  let out: string;
+  if (chosen.code) {
+    out = chosen.lines
+      .filter((l, i, arr) => {
+        const t = l.trim();
+        if (!t) return false;
+        if ((i === 0 || i === arr.length - 1) && (t.startsWith('```') || t.startsWith('~~~'))) return false;
+        return true;
+      })
+      .map((l) => l.trim())
+      .join('\n');
+  } else {
+    let hasList = false;
+    const cleaned: string[] = [];
+    for (const raw of chosen.lines) {
+      let l = raw.trim();
+      if (!l || isHR(l)) continue;
+      l = l.replace(/^>\s?/, '').replace(/^#{1,6}\s+/, '');
+      if (/^(\s*([-*+•]|\d+[.)])\s+)/.test(l)) hasList = true;
+      l = l
+        .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/~~([^~]+)~~/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .trim();
+      if (l) cleaned.push(l);
+    }
+    out = hasList ? cleaned.join('\n') : cleaned.join(' ').replace(/\s+/g, ' ').trim();
+  }
+  if (!out || out.length <= max) return out;
+  let cut = max - 1;
+  const minCut = Math.floor((cut * 4) / 5);
+  for (let i = cut; i >= minCut; i--) {
+    if (/\s/.test(out[i])) {
+      cut = i;
+      break;
+    }
+  }
+  return out.slice(0, cut).replace(/[\s.,;:-]+$/, '') + '…';
+}
+
 /** A task's short name: its title, else the ticket title, else the prompt's first line. */
 export function taskTitle(t: Task): { text: string; source: NarrationSource } {
   if (t.title?.trim()) return { text: firstLine(t.title), source: 'title' };
@@ -403,6 +505,7 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
       now: now.text,
       nowSource: now.source,
       nowTitle: nowTitle(a),
+      settlement: a.settlement || (t.summary ? extractLastParagraph(t.summary) : undefined),
       ticketId: t.ticket_id || undefined,
       ticketTitle: t.ticket_title || undefined,
       activity: a,
@@ -431,6 +534,7 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
       now: now.text,
       nowSource: now.source,
       nowTitle: nowTitle(a),
+      settlement: a.settlement || undefined,
       activity: a,
       bucket: bucketOf(a),
       observed: false,

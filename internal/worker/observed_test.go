@@ -369,3 +369,40 @@ func TestObservedWaitingFromRecords(t *testing.T) {
 		t.Fatalf("approved: %+v", got)
 	}
 }
+
+func TestObservedSettlementPopulatedOnIdleAndClearedOnNextTurn(t *testing.T) {
+	var got []protocol.ExternalSessionPayload
+	o := newObservedSessions(observedConfig{}, func(p protocol.ExternalSessionPayload) { got = append(got, p) })
+	s := observe.Session{Agent: "claude", ID: "s-settle", Cwd: "/w", Alive: true, ModTime: time.Now()}
+	ev := func(kind, status, text string) protocol.AgentChatEvent {
+		return protocol.AgentChatEvent{Kind: kind, Status: status, Text: text, At: time.Now()}
+	}
+
+	// Working with a mid-turn assistant message: settlement stays empty while working.
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventUserMessage, "", "Fix tests"),
+		ev(protocol.EventMessage, "", "Opening files.\n\nRunning the test suite now."),
+		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
+	}})
+	if len(got) != 1 || got[0].Status != protocol.ChatStatusWorking || got[0].Settlement != "" {
+		t.Fatalf("working = %+v", got)
+	}
+
+	// Turn completes to idle: last paragraph of the final assistant message becomes Settlement.
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventMessage, "", "Updated the handler.\n\nAll tests pass with zero warnings."),
+		ev(protocol.EventStatus, protocol.ChatStatusIdle, ""),
+	}})
+	if len(got) != 2 || got[1].Status != protocol.ChatStatusIdle || got[1].Settlement != "All tests pass with zero warnings." {
+		t.Fatalf("idle = %+v", got)
+	}
+
+	// Next prompt resets Settlement.
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventUserMessage, "", "Now update docs"),
+		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
+	}})
+	if len(got) != 3 || got[2].Status != protocol.ChatStatusWorking || got[2].Settlement != "" {
+		t.Fatalf("next turn = %+v", got)
+	}
+}

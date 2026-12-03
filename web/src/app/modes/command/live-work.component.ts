@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import { FleetStore } from '../../core/state/fleet.store';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
@@ -16,7 +16,7 @@ import { ContextMenuService } from '../../shared/context-menu/context-menu.servi
 import { SPINNER_LABEL_COLORS, SPINNER_WORDS, osMarkIcon } from '../../shared/spinner-logic';
 import { ModeUiStore } from '../mode-ui.store';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { LiveWorkView, MachineOsTooltip, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, queuedLabel } from './live-work-logic';
+import { LiveWorkView, MachineOsTooltip, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, nextStoryTransitionAt, queuedLabel } from './live-work-logic';
 
 const VIEW_KEY = 'syre.liveWork.view';
 
@@ -185,13 +185,22 @@ function loadView(): LiveWorkView {
             }
             <span class="sy-sr-only">{{ tip.title }}:</span>
           </span>
-          <sy-spinner [state]="l.state" [machines]="l.machines" [agent]="agentIcon(l)" [agentMark]="true" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" />
+          <sy-spinner [state]="l.state" [machines]="l.machines" [agent]="agentIcon(l)" [agentMark]="true" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" [fading]="l.doneFading" />
           <span class="flex-1 min-w-0">
             <span class="block truncate fs-12.5 text-[var(--sy-text)]" [syTooltip]="l.title">{{ l.title }}</span>
             @if (view() === 'machine' && l.project) {
               <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">{{ l.project }}</span>
             }
-            <span class="block truncate fs-11.5" [style.color]="colorOf(l)" [syTooltip]="l.nowTitle" data-testid="live-now">
+            <span
+              class="sy-lw-now block truncate fs-11.5"
+              [class.sy-lw-now-fading]="l.doneFading"
+              [attr.data-done-fading]="l.doneFading ? 'true' : null"
+              [style.color]="colorOf(l)"
+              [syTooltipTitle]="l.nowTooltipTitle"
+              [syTooltip]="l.nowTitle"
+              [syTooltipWrap]="!!l.nowWrap"
+              data-testid="live-now"
+            >
               <span class="sy-sr-only">{{ wordOf(l) }}: </span>{{ l.now }}
               @if (l.nowByExecutor) {
                 <span class="text-[var(--sy-text-muted)]" aria-hidden="true"> ✦</span>
@@ -316,6 +325,17 @@ function loadView(): LiveWorkView {
     .sy-lw-more:hover {
       background: rgba(255, 255, 255, 0.05);
     }
+    .sy-lw-now {
+      transition: opacity 550ms ease-out;
+    }
+    .sy-lw-now.sy-lw-now-fading {
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .sy-lw-now {
+        transition: none;
+      }
+    }
   `,
 })
 export class LiveWorkComponent {
@@ -401,6 +421,14 @@ export class LiveWorkComponent {
   constructor() {
     const t = setInterval(() => this.now.set(Date.now()), 20_000);
     inject(DestroyRef).onDestroy(() => clearInterval(t));
+    // Schedule an exact wakeup for the earliest upcoming 1-minute done-hold or fade-out boundary.
+    effect((onCleanup) => {
+      const nextAt = nextStoryTransitionAt(this.story());
+      if (nextAt == null) return;
+      const delay = Math.max(16, nextAt - Date.now());
+      const timer = setTimeout(() => this.now.set(Date.now()), delay);
+      onCleanup(() => clearTimeout(timer));
+    });
   }
 
   setView(v: LiveWorkView): void {

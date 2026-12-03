@@ -53,6 +53,8 @@ export class TooltipDirective implements OnDestroy {
   readonly syTooltip = input<string | null | undefined>('');
   /** Optional bold header line rendered above the tooltip text. */
   readonly syTooltipTitle = input<string | null | undefined>('');
+  /** Wrap long single-paragraph tooltips instead of single-line ellipsis truncation. */
+  readonly syTooltipWrap = input(false);
   /** Preferred side; flips when it would leave the viewport. */
   readonly syTooltipPlacement = input<'top' | 'bottom' | 'right'>('top');
 
@@ -70,11 +72,12 @@ export class TooltipDirective implements OnDestroy {
     effect(() => {
       const title = (this.syTooltipTitle() ?? '').trim();
       const text = (this.syTooltip() ?? '').trim();
-      this.sync(title, text);
+      const wrap = this.syTooltipWrap();
+      this.sync(title, text, wrap);
     });
   }
 
-  private sync(title: string, text: string): void {
+  private sync(title: string, text: string, wrap: boolean): void {
     const el = this.host.nativeElement;
     if (!title && !text) {
       this.removeTip();
@@ -101,7 +104,7 @@ export class TooltipDirective implements OnDestroy {
     this.titleEl!.hidden = !title;
     this.text!.textContent = text;
     this.text!.hidden = !text;
-    const multiline = text.includes('\n') || (!!title && !!text);
+    const multiline = wrap || text.includes('\n') || (!!title && !!text);
     this.tip.classList.toggle('sy-tooltip-multiline', multiline);
     const combined = [title, text].filter(Boolean).join('\n');
     const label = (el.getAttribute('aria-label') ?? '').trim();

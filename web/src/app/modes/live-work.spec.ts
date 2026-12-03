@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { HeatHistory, SessionActivity } from '../core/models/activity.models';
 import { ChatSession, PolicyDirective, Project, Task, Worker } from '../core/models/syre.models';
-import { groupWork } from '../core/state/activity-logic';
+import { extractLastParagraph, groupWork } from '../core/state/activity-logic';
 import { WorkItem, buildWorkItems } from '../core/state/work-logic';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../shared/activity-spinner.component';
 import {
@@ -20,7 +20,17 @@ import {
   spinnerStateOf,
   withDetail,
 } from '../shared/spinner-logic';
-import { DONE_FADE_MS, UNASSIGNED_KEY, buildMachineStory, buildStory, formatMachineOsTooltip, queuedLabel } from './command/live-work-logic';
+import {
+  DONE_FADE_MS,
+  DONE_FADE_OUT_MS,
+  DONE_HOLD_MS,
+  UNASSIGNED_KEY,
+  buildMachineStory,
+  buildStory,
+  formatMachineOsTooltip,
+  nextStoryTransitionAt,
+  queuedLabel,
+} from './command/live-work-logic';
 import {
   askAvailability,
   clockSkewNote,
@@ -60,19 +70,19 @@ const act = (task_id: string, state: SessionActivity['state'], over: Partial<Ses
 
 const project: Project = { id: 'p1', sid: 'p-1', name: 'JumpKick', headline: 'Adding remote cache capabilities' } as Project;
 
-function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] = [], workers = [worker('w1', 'desk'), worker('w2', 'mini-pc')]) {
-  const byKey = Object.fromEntries(acts.map((a) => [`task:${a.task_id}`, a]));
+function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] = [], workers = [worker('w1', 'desk'), worker('w2', 'mini-pc')], now = NOW) {
+  const byKey = Object.fromEntries(acts.map((a) => [a.chat_id ? `chat:${a.chat_id}` : `task:${a.task_id}`, a]));
   const groups = groupWork({ projects: [project], repos: [], workers, tasks, chats, activityOf: (k) => byKey[k] });
   const wById = Object.fromEntries(workers.map((w) => [w.id, w]));
-  const items: WorkItem[] = buildWorkItems({ tasks, chats, workers: wById, projects: [project], repos: [], questions: [], holds: [], interactive: () => false, reviewed: {}, now: NOW });
+  const items: WorkItem[] = buildWorkItems({ tasks, chats, workers: wById, projects: [project], repos: [], questions: [], holds: [], interactive: () => false, reviewed: {}, now });
   return buildStory({
     groups,
     items: Object.fromEntries(items.map((i) => [i.id, i])),
     allItems: items,
     workers: wById,
-    heat: { w1: { score: 0.58, raw: 0.6, level: 'medium', cause: 'cpu', updated_at: iso(NOW) } },
-    now: NOW,
-    today: NOW - 10 * 3600_000,
+    heat: { w1: { score: 0.58, raw: 0.6, level: 'medium', cause: 'cpu', updated_at: iso(now) } },
+    now,
+    today: now - 10 * 3600_000,
   });
 }
 
@@ -244,7 +254,7 @@ describe('live-work story', () => {
       task('c', 'waiting_input'),
       task('q1', 'queued', { worker_id: '', created_at: iso(NOW - 100) }),
       task('q2', 'queued', { worker_id: '' }),
-      task('d', 'completed', { completed_at: iso(NOW - 60_000) }),
+      task('d', 'completed', { completed_at: iso(NOW - 90_000) }),
       task('old', 'completed', { completed_at: iso(NOW - 3600_000) }),
     ];
     const story = storyFor(tasks, [act('a', 'working', { label: 'Run: go test ./...' }), act('b', 'speaking', { tokens_per_sec: 38 })]);
@@ -299,7 +309,7 @@ describe('live-work story', () => {
       task('gone', 'completed', { origin: 'external', project_id: '', workdir: '/tmp/x', completed_at: iso(NOW - 60_000) }),
       task('busy', 'running'),
     ];
-    const story = storyFor(tasks, [act('m', 'done', lastTurn), act('o', 'done', { coarse: true }), act('gone', 'done'), act('busy', 'working')]);
+    const story = storyFor(tasks, [act('m', 'done', lastTurn), act('o', 'done', { coarse: true, ...lastTurn }), act('gone', 'done'), act('busy', 'working')]);
     const jk = story.find((p) => p.name === 'JumpKick')!;
     const m = jk.inFlight.find((l) => l.id === 'm')!;
     expect(m.state).toBe('idle');
@@ -325,6 +335,124 @@ describe('live-work story', () => {
     // A chat whose engine just closed leaves Live work immediately (belongs in History, not fading done).
     expect(lines.some((l) => l.id === 'just-closed')).toBe(false);
     expect(story[0].bar.done).toBe(0);
+  });
+
+  it('holds the done checkmark and settlement text for 1 minute before fading out to idle', () => {
+    const turnEndedAt = NOW - 20_000;
+    const settlement = 'All 14 unit tests pass and the cache eviction path is verified.';
+    const chat: ChatSession = {
+      id: 'c1',
+      sid: 'c-1',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      project_id: 'p1',
+      status: 'done',
+      title: 'Fix cache eviction',
+      created_at: iso(NOW - 3600_000),
+      updated_at: iso(turnEndedAt),
+    } as ChatSession;
+    const workers = [worker('w1', 'desk', { metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['c1'] } })];
+    const doneAct: SessionActivity = {
+      chat_id: 'c1',
+      state: 'done',
+      settlement,
+      source: 'stream',
+      since: iso(turnEndedAt),
+      at: iso(turnEndedAt),
+    };
+
+    // During the 1-minute hold: green done checkmark, settlement preview, wrapped multiline tooltip, counted as idle (not in flight).
+    const holdStory = storyFor([task('busy', 'running')], [act('busy', 'working'), doneAct], [chat], workers, turnEndedAt + 20_000);
+    const holdProj = holdStory[0];
+    const holdLine = holdProj.inFlight.find((l) => l.id === 'c1')!;
+    expect(holdLine.state).toBe('done');
+    expect(holdLine.doneFading).toBe(false);
+    expect(holdLine.settled).toBe(true);
+    expect(holdLine.now).toBe(`Done · ${settlement}`);
+    expect(holdLine.nowTitle).toBe(settlement);
+    expect(holdLine.nowTooltipTitle).toBe('Done');
+    expect(holdLine.nowWrap).toBe(true);
+    expect(holdLine.doneUntil).toBe(turnEndedAt + DONE_HOLD_MS);
+    expect(nextStoryTransitionAt(holdStory)).toBe(turnEndedAt + DONE_HOLD_MS);
+    expect(holdProj.bar.running).toBe(1);
+    expect(holdProj.summary).toContain('1 in flight');
+    expect(holdProj.summary).toContain('1 idle');
+
+    // At 60 s: checkmark and settlement text enter the brief fade-out phase.
+    const fadeStory = storyFor([], [doneAct], [chat], workers, turnEndedAt + DONE_HOLD_MS);
+    const fadeLine = fadeStory[0].inFlight[0];
+    expect(fadeLine.state).toBe('done');
+    expect(fadeLine.doneFading).toBe(true);
+    expect(fadeLine.doneUntil).toBe(turnEndedAt + DONE_HOLD_MS + DONE_FADE_OUT_MS);
+    expect(nextStoryTransitionAt(fadeStory)).toBe(turnEndedAt + DONE_HOLD_MS + DONE_FADE_OUT_MS);
+
+    // After fade-out completes: replaced with the idle look and no settlement tooltip.
+    const idleStory = storyFor([], [doneAct], [chat], workers, turnEndedAt + DONE_HOLD_MS + DONE_FADE_OUT_MS);
+    const idleLine = idleStory[0].inFlight[0];
+    expect(idleLine.state).toBe('idle');
+    expect(idleLine.doneFading).toBe(false);
+    expect(idleLine.now).toBe('idle · last turn 1m ago');
+    expect(idleLine.nowTitle).toBeUndefined();
+    expect(idleLine.nowTooltipTitle).toBeUndefined();
+    expect(nextStoryTransitionAt(idleStory)).toBeNull();
+  });
+
+  it('skips the 1-minute done hold for freshly started Ready chats and accounts for worker clock skew', () => {
+    const readyChat: ChatSession = {
+      id: 'c-ready',
+      sid: 'c-r',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      project_id: 'p1',
+      status: 'idle',
+      title: 'Brand new chat',
+      created_at: iso(NOW - 5_000),
+      updated_at: iso(NOW - 5_000),
+    } as ChatSession;
+    const skewedChat: ChatSession = {
+      id: 'c-skew',
+      sid: 'c-s',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      project_id: 'p1',
+      status: 'done',
+      title: 'Skewed worker chat',
+      created_at: iso(NOW - 3600_000),
+      updated_at: iso(NOW - 5_000),
+    } as ChatSession;
+    // Worker clock is 90 s slow: worker-stamped since is NOW - 95_000 even though turn ended 5 s ago.
+    const workers = [
+      worker('w1', 'desk', {
+        clock_skew_ms: -90_000,
+        metrics: { cpu_percent: 1, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['c-ready', 'c-skew'] },
+      }),
+    ];
+    const acts: SessionActivity[] = [
+      { chat_id: 'c-ready', state: 'done', label: 'Ready', source: 'stream', since: iso(NOW - 5_000), at: iso(NOW - 5_000) },
+      { chat_id: 'c-skew', state: 'done', settlement: 'Done on slow clock.', source: 'stream', since: iso(NOW - 95_000), at: iso(NOW - 95_000) },
+    ];
+    const story = storyFor([], acts, [readyChat, skewedChat], workers, NOW);
+    const lines = story[0].inFlight;
+    expect(lines.find((l) => l.id === 'c-ready')?.state).toBe('idle');
+    expect(lines.find((l) => l.id === 'c-skew')?.state).toBe('done');
+  });
+
+  it('holds terminated done tasks at full opacity for 1 minute with settlement fallback from Task.summary', () => {
+    const t = task('d1', 'completed', {
+      completed_at: iso(NOW - 15_000),
+      summary: 'Inspected files.\n\nDeployed the fix and verified **zero** regressions.',
+    });
+    const story = storyFor([t], [], [], undefined, NOW);
+    const line = story[0].done[0];
+    expect(line.state).toBe('done');
+    expect(line.opacity).toBe(1);
+    expect(line.now).toBe('Done · Deployed the fix and verified zero regressions.');
+    expect(line.nowTitle).toBe('Deployed the fix and verified zero regressions.');
+    expect(line.nowTooltipTitle).toBe('Done');
+    expect(extractLastParagraph('Intro.\n\nFinal note.\n\n```\ncode\n```')).toBe('Final note.');
   });
 });
 

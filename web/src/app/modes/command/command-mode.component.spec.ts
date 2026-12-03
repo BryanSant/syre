@@ -4,11 +4,14 @@ import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatSession, Task, Worker } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
+import { ActivityStore } from '../../core/state/activity.store';
 import { ExecutorStore } from '../../core/state/executor.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { WorkItem } from '../../core/state/work-logic';
 import { resetTooltipWarmState } from '../../shared/tooltip.directive';
 import { CommandModeComponent } from './command-mode.component';
+import { DONE_FADE_OUT_MS, DONE_HOLD_MS } from './live-work-logic';
+import { LiveWorkComponent } from './live-work.component';
 import { SessionTabComponent } from './session-tab.component';
 import { TerminalTabComponent } from './terminal-tab.component';
 import { ModeUiStore } from '../mode-ui.store';
@@ -568,6 +571,83 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
     expect(fixture.nativeElement.querySelector('[data-tab="t-sh001"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('sy-terminal-tab')).toBeNull();
     expect(navSpy).toHaveBeenCalledWith(['/command']);
+  });
+
+  it('holds Live Work done checkmark and settlement tooltip for 1 minute then fades into idle', () => {
+    vi.useFakeTimers();
+    try {
+      const base = Date.parse('2026-12-03T18:00:00Z');
+      vi.setSystemTime(base);
+
+      const fleet = TestBed.inject(FleetStore);
+      fleet.upsertWorker({
+        ...worker,
+        metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['c-done'] },
+      });
+      TestBed.inject(ExecutorStore).sessions.set([
+        {
+          id: 'c-done',
+          sid: 'c-done1',
+          backend: 'agent',
+          agent: 'claude',
+          worker_id: 'w1',
+          title: 'Refactor settlement timer',
+          status: 'done',
+          created_at: new Date(base - 600_000).toISOString(),
+          updated_at: new Date(base).toISOString(),
+        } as ChatSession,
+      ]);
+      const settlement = 'Updated the Live Work row lifecycle and verified all unit tests pass.';
+      TestBed.inject(ActivityStore).apply({
+        chat_id: 'c-done',
+        worker_id: 'w1',
+        state: 'done',
+        settlement,
+        source: 'stream',
+        since: new Date(base).toISOString(),
+        at: new Date(base).toISOString(),
+      });
+
+      const fixture = TestBed.createComponent(LiveWorkComponent);
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+
+      // Immediately after completion: green done badge + settlement text + wrapped multiline tooltip.
+      const row = el.querySelector('[data-work-item="c-done1"]') as HTMLElement;
+      expect(row.getAttribute('data-state')).toBe('done');
+      expect(row.querySelector('.sy-sp-badge[data-badge="done"]')?.textContent?.trim()).toBe('✓');
+      const nowEl = row.querySelector('[data-testid="live-now"]') as HTMLElement;
+      expect(nowEl.textContent).toContain(`Done · ${settlement}`);
+      const tipId = nowEl.getAttribute('aria-describedby');
+      expect(tipId).toBeTruthy();
+      const tip = document.getElementById(tipId!)!;
+      expect(tip.classList.contains('sy-tooltip-multiline')).toBe(true);
+      expect(tip.querySelector('.sy-tooltip-title')?.textContent).toBe('Done');
+      expect(tip.querySelector('.sy-tooltip-text')?.textContent).toBe(settlement);
+
+      // At 59 s: still holding done with no fade class.
+      vi.advanceTimersByTime(DONE_HOLD_MS - 1_000);
+      fixture.detectChanges();
+      expect(row.getAttribute('data-state')).toBe('done');
+      expect(nowEl.getAttribute('data-done-fading')).toBeNull();
+
+      // At 60 s: enters the fade-out phase (checkmark and settlement text fade out).
+      vi.advanceTimersByTime(1_000);
+      fixture.detectChanges();
+      expect(row.getAttribute('data-state')).toBe('done');
+      expect(nowEl.getAttribute('data-done-fading')).toBe('true');
+      expect(row.querySelector('sy-spinner')?.classList.contains('sy-sp-done-fading')).toBe(true);
+
+      // After fade-out completes: replaced by idle look and tooltip removed.
+      vi.advanceTimersByTime(DONE_FADE_OUT_MS);
+      fixture.detectChanges();
+      expect(row.getAttribute('data-state')).toBe('idle');
+      expect(row.querySelector('.sy-sp-badge[data-badge="done"]')).toBeNull();
+      expect(nowEl.textContent).toContain('idle · last turn 1m ago');
+      expect(nowEl.getAttribute('aria-describedby')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps prompt drafts isolated across open agent chat tabs on the same machine and repo', async () => {

@@ -64,14 +64,21 @@ type rateSample struct {
 	chars int
 }
 
+// maxTurnMsgBuf caps the buffered tail of streamed assistant text used to extract the
+// settlement paragraph when a turn ends without a final EventMessage.
+const maxTurnMsgBuf = 16 * 1024
+
 // Chat derives the activity of one agent chat from its normalized event stream
 // (protocol.AgentChatEvent), the same for every engine. It is not safe for concurrent use;
 // the chat manager calls it under the chat's lock.
 type Chat struct {
 	chatID string
 
-	state, tool, label string
-	since              time.Time
+	state, tool, label, settlement string
+	since                          time.Time
+
+	turnLastMsg string
+	turnMsgBuf  strings.Builder
 
 	tools     []runningTool // running tool calls, in start order
 	pending   map[string]string
@@ -123,7 +130,12 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.tools = nil
 		c.set(protocol.ActivitySpeaking, "", "")
 		c.addChars(utf8.RuneCountInString(ev.Text), now)
+		c.appendTurnDelta(ev.Text)
 	case protocol.EventMessage:
+		if strings.TrimSpace(ev.Text) != "" {
+			c.turnLastMsg = ev.Text
+			c.turnMsgBuf.Reset()
+		}
 		// The reply (or this part of it) is complete; the model may go on with tools.
 		if c.state == protocol.ActivitySpeaking {
 			c.set(protocol.ActivityThinking, "", "")
@@ -150,18 +162,23 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		}
 		c.settle()
 	case protocol.EventTurnEnd:
+		settlement := c.consumeSettlement()
 		c.endTurn()
 		switch ev.StopReason {
 		case "error":
 			c.set(protocol.ActivityError, "", "The turn failed")
 		case "cancelled":
 			c.set(protocol.ActivityDone, "", "Cancelled")
+			c.settlement = settlement
 		case "max_tokens":
 			c.set(protocol.ActivityDone, "", "Stopped at the output limit")
+			c.settlement = settlement
 		case "refusal":
 			c.set(protocol.ActivityDone, "", "The model declined")
+			c.settlement = settlement
 		default:
 			c.set(protocol.ActivityDone, "", "")
+			c.settlement = settlement
 		}
 	case protocol.EventError:
 		label := "Failed"
@@ -173,6 +190,7 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 			c.set(protocol.ActivityError, "", label)
 			break
 		}
+		c.clearTurnText()
 		c.endTurn()
 		c.set(protocol.ActivityError, "", label)
 	default:
@@ -180,6 +198,9 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 	}
 	if c.state == "" {
 		return false
+	}
+	if c.state != protocol.ActivityDone {
+		c.settlement = ""
 	}
 	if c.state == protocol.ActivitySpeaking {
 		c.tps = c.rate(now)
@@ -404,6 +425,7 @@ func (c *Chat) subsSig() string {
 func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 	switch ev.Status {
 	case protocol.ChatStatusStarting:
+		c.clearTurnText()
 		c.set(protocol.ActivityQueued, "", firstNonEmpty(ev.Text, "Starting the agent"))
 	case protocol.ChatStatusWorking:
 		c.suspended = false
@@ -414,6 +436,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 				c.label = oneLine(ev.Text)
 			}
 		default:
+			c.clearTurnText()
 			c.tools = nil
 			c.pending = map[string]string{}
 			c.set(protocol.ActivityThinking, "", "")
@@ -431,18 +454,24 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 	case protocol.ChatStatusDone, protocol.ChatStatusIdle:
 		if c.state == protocol.ActivityQueued || c.state == "" {
 			// The engine came up with no turn running (or was closed before one).
+			c.clearTurnText()
 			c.endTurn()
 			c.set(protocol.ActivityDone, "", "Ready")
 		} else if !protocol.ActivityTerminal(c.state) {
+			settlement := c.consumeSettlement()
 			c.endTurn()
 			c.set(protocol.ActivityDone, "", "")
+			c.settlement = settlement
 		}
 	case protocol.ChatStatusFailed:
+		c.clearTurnText()
 		c.endTurn()
 		c.set(protocol.ActivityError, "", firstNonEmpty(ev.Text, "Failed"))
 	case protocol.ChatStatusCancelled:
+		settlement := c.consumeSettlement()
 		c.endTurn()
 		c.set(protocol.ActivityDone, "", "Cancelled")
+		c.settlement = settlement
 	}
 }
 
@@ -564,6 +593,39 @@ func (c *Chat) waiting() bool {
 
 func (c *Chat) set(state, tool, label string) {
 	c.state, c.tool, c.label = state, tool, oneLine(label)
+	if state != protocol.ActivityDone {
+		c.settlement = ""
+	}
+}
+
+func (c *Chat) appendTurnDelta(text string) {
+	if text == "" {
+		return
+	}
+	c.turnMsgBuf.WriteString(text)
+	if c.turnMsgBuf.Len() > maxTurnMsgBuf {
+		s := c.turnMsgBuf.String()
+		keep := s[len(s)-maxTurnMsgBuf/2:]
+		// Advance to a valid UTF-8 rune boundary.
+		for len(keep) > 0 && !utf8.RuneStart(keep[0]) {
+			keep = keep[1:]
+		}
+		c.turnMsgBuf.Reset()
+		c.turnMsgBuf.WriteString(keep)
+	}
+}
+
+func (c *Chat) clearTurnText() {
+	c.turnLastMsg = ""
+	c.turnMsgBuf.Reset()
+}
+
+func (c *Chat) consumeSettlement() string {
+	// Prefer turnMsgBuf when non-empty (deltas arrived after any earlier EventMessage);
+	// EventMessage clears turnMsgBuf and stores the finalized text in turnLastMsg.
+	raw := firstNonEmpty(c.turnMsgBuf.String(), c.turnLastMsg)
+	c.clearTurnText()
+	return protocol.ExtractLastParagraph(raw, protocol.MaxSettlementRunes)
 }
 
 func (c *Chat) addChars(n int, now time.Time) {
@@ -597,9 +659,9 @@ func (c *Chat) rate(now time.Time) float64 {
 	return float64(int(tps*10+0.5)) / 10
 }
 
-type view struct{ state, tool, label string }
+type view struct{ state, tool, label, settlement string }
 
-func (c *Chat) view() view { return view{c.state, c.tool, c.label} }
+func (c *Chat) view() view { return view{c.state, c.tool, c.label, c.settlement} }
 
 // Activity returns the current activity ("" State before the first meaningful event).
 func (c *Chat) Activity(now time.Time) protocol.SessionActivity {
@@ -608,6 +670,7 @@ func (c *Chat) Activity(now time.Time) protocol.SessionActivity {
 		State:        c.state,
 		Tool:         c.tool,
 		Label:        c.label,
+		Settlement:   c.settlement,
 		TokensPerSec: c.tps,
 		Waiting:      c.waiting(),
 		Source:       protocol.ActivitySourceStream,

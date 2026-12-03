@@ -553,6 +553,9 @@ type ExternalSessionPayload struct {
 	Status       string   `json:"status"` // "working" | "idle" | "needs_you" | "done" | "fail"
 	Title        string   `json:"title,omitempty"`
 	Summary      string   `json:"summary,omitempty"`
+	// Settlement is the last paragraph of the session's latest reply when idle/done,
+	// for Live Work's done row and hover tooltip.
+	Settlement   string   `json:"settlement,omitempty"`
 	ChangedFiles []string `json:"changed_files,omitempty"`
 	Source       string   `json:"source"` // "hook" | "passive" | "transcript"
 	// Account is the agent account whose session store holds a transcript-observed

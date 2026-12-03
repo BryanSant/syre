@@ -117,7 +117,7 @@ func transient(state string) bool {
 }
 
 func sameView(a, b protocol.SessionActivity) bool {
-	return a.State == b.State && a.Tool == b.Tool && a.Label == b.Label && a.Coarse == b.Coarse
+	return a.State == b.State && a.Tool == b.Tool && a.Label == b.Label && a.Settlement == b.Settlement && a.Coarse == b.Coarse
 }
 
 // Shells is what the process poller knows of a session's shells.

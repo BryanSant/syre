@@ -67,6 +67,11 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 	if a.State == protocol.ActivityWorking && (a.Label != "" || a.Tool != "") {
 		a.Summary = nowline.Summarize(a.Tool, a.Label, nowline.Context{Dir: h.activityDir(a)})
 	}
+	if a.State != protocol.ActivityDone {
+		a.Settlement = ""
+	} else if a.Settlement != "" {
+		a.Settlement = protocol.ExtractLastParagraph(a.Settlement, protocol.MaxSettlementRunes)
+	}
 	if len(a.ShellList) > 0 {
 		dir := h.activityDir(a)
 		list := make([]protocol.ShellInfo, len(a.ShellList))
@@ -99,8 +104,11 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 			// already reported keep showing (they may outlive the session).
 			a.Shells, a.ShellsBusy, a.ShellList, a.Jobs = prev.Shells, prev.ShellsBusy, prev.ShellList, prev.Jobs
 		}
+		if a.State == protocol.ActivityDone && prev.State == protocol.ActivityDone && a.Settlement == "" && prev.Settlement != "" {
+			a.Settlement = prev.Settlement
+		}
 		if prev.State == a.State && prev.Tool == a.Tool && prev.Label == a.Label &&
-			prev.TokensPerSec == a.TokensPerSec && prev.Coarse == a.Coarse && prev.SameDetail(a) {
+			prev.Settlement == a.Settlement && prev.TokensPerSec == a.TokensPerSec && prev.Coarse == a.Coarse && prev.SameDetail(a) {
 			h.activity.mu.Unlock()
 			return
 		}
@@ -215,8 +223,14 @@ func (h *Hub) taskStatusActivity(t store.Task) {
 		a.State, a.Coarse = protocol.ActivityThinking, true
 	case protocol.TaskStatusIdle, protocol.TaskStatusCompleted:
 		a.State = protocol.ActivityDone
+		if t.Summary != "" {
+			a.Settlement = protocol.ExtractLastParagraph(t.Summary, protocol.MaxSettlementRunes)
+		}
 	case protocol.TaskStatusCanceled:
 		a.State, a.Label = protocol.ActivityDone, "Cancelled"
+		if t.Summary != "" {
+			a.Settlement = protocol.ExtractLastParagraph(t.Summary, protocol.MaxSettlementRunes)
+		}
 	case protocol.TaskStatusFailed:
 		a.State, a.Label = protocol.ActivityError, oneLine(firstNonEmpty(firstLine(t.Summary), "Failed"), 160)
 	default:
@@ -250,6 +264,7 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 		}
 	case "idle", "done", "completed":
 		a.State = protocol.ActivityDone
+		a.Settlement = protocol.ExtractLastParagraph(firstNonEmpty(p.Settlement, p.Summary), protocol.MaxSettlementRunes)
 	case "fail", "failed":
 		a.State, a.Label = protocol.ActivityError, p.Summary
 	default:
@@ -273,6 +288,9 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 		a.State = protocol.ActivityDone
 		if ev.StopReason == "cancelled" {
 			a.Label = "Cancelled"
+		}
+		if ev.Text != "" {
+			a.Settlement = protocol.ExtractLastParagraph(ev.Text, protocol.MaxSettlementRunes)
 		}
 	default:
 		return

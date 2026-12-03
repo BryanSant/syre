@@ -36,6 +36,7 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
     class: 'sy-activity-spinner',
     '[attr.aria-label]': 'description()',
     '[attr.data-spinner]': 'state()',
+    '[class.sy-sp-done-fading]': 'fading()',
     '[class.sy-spinner-two]': 'second() !== null',
     '[class.sy-spinner-coarse]': 'coarse()',
     '[style.--sy-sz]': "size() + 'px'",
@@ -381,6 +382,13 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
     .sy-sp-badge[data-badge='done'] {
       background: #69b879;
       color: #0b1a0f;
+      transition:
+        opacity 550ms ease-out,
+        transform 550ms ease-out;
+    }
+    :host(.sy-sp-done-fading) .sy-sp-badge[data-badge='done'] {
+      opacity: 0;
+      transform: scale(0.75);
     }
     .sy-sp-badge[data-badge='error'] {
       background: #e86b6b;
@@ -452,6 +460,9 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
       .sy-sp-shells {
         animation: none !important;
       }
+      .sy-sp-badge[data-badge='done'] {
+        transition: none !important;
+      }
       .sy-sp-ripple {
         box-shadow: 0 0 0 2px var(--sy-sp-speaking-ripple-static);
       }
@@ -477,6 +488,8 @@ export class ActivitySpinnerComponent {
   readonly label = input('');
   /** Shells and sub-agents beside the main loop (badge and orbiting dots). */
   readonly detail = input<SpinnerDetail | null>(null);
+  /** True while the done checkmark badge is fading out before transitioning to idle. */
+  readonly fading = input(false);
   readonly orbit = computed(() => {
     const d = this.detail();
     return d && d.subs.length ? orbitDots(d.subs) : null;

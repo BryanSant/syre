@@ -75,6 +75,9 @@ type observedState struct {
 	emitted   bool
 	// recWaiting is what a needs_you status from the records waits for (its Text).
 	recWaiting string
+	// lastMessage is the latest top-level assistant message in the current turn,
+	// used to populate Settlement when the session reaches idle/done.
+	lastMessage string
 	// edits are the paths of edit tool calls still running, by tool call id: a result
 	// read in a later pass than its call carries no input.
 	edits map[string][]string
@@ -322,8 +325,13 @@ func (o *observedSessions) handle(u observe.Update) {
 				p.Title, st.titled = title, true
 			}
 		case protocol.EventUserMessage:
+			st.lastMessage = ""
 			if !st.titled && p.Title == "" {
 				p.Title = firstLine(ev.Text, 160)
+			}
+		case protocol.EventMessage:
+			if ev.ParentToolCallID == "" && strings.TrimSpace(ev.Text) != "" {
+				st.lastMessage = ev.Text
 			}
 		case protocol.EventToolCall:
 			tc := ev.ToolCall
@@ -370,6 +378,11 @@ func (o *observedSessions) handle(u observe.Update) {
 	}
 	if !st.live {
 		p.Status = recordStatusAt(p.Status, st.lastWrite, now)
+	}
+	if p.Status == protocol.ChatStatusIdle || p.Status == protocol.ChatStatusDone {
+		p.Settlement = protocol.ExtractLastParagraph(st.lastMessage, protocol.MaxSettlementRunes)
+	} else {
+		p.Settlement = ""
 	}
 	out := *p
 	out.Activity = protocol.ActivityNone

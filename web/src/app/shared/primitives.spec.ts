@@ -15,11 +15,12 @@ import {
   imports: [TooltipDirective],
   template: `
     <button id="a" type="button" aria-label="Attach file" syTooltip="Attach file">+</button>
-    <button id="b" type="button" aria-label="Approval mode" [syTooltip]="tip()">S</button>
+    <button id="b" type="button" aria-label="Approval mode" [syTooltip]="tip()" [syTooltipWrap]="wrap()">S</button>
   `,
 })
 class TooltipHost {
   readonly tip = signal('Full access');
+  readonly wrap = signal(false);
 }
 
 @Component({
@@ -211,6 +212,16 @@ describe('TooltipDirective', () => {
     expect(document.querySelectorAll('.sy-tooltip').length).toBe(2);
     fixture.destroy();
     expect(document.querySelectorAll('.sy-tooltip').length).toBe(0);
+  });
+
+  it('applies multiline wrapping to a single paragraph when syTooltipWrap is true', () => {
+    const { fixture, b } = setup();
+    const tip = tipFor(b)!;
+    expect(tip.classList.contains('sy-tooltip-multiline')).toBe(false);
+    fixture.componentInstance.tip.set('A single long settlement paragraph with no embedded newlines.');
+    fixture.componentInstance.wrap.set(true);
+    fixture.detectChanges();
+    expect(tip.classList.contains('sy-tooltip-multiline')).toBe(true);
   });
 });
 

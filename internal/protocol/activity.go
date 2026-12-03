@@ -51,6 +51,10 @@ type SessionActivity struct {
 	// "editing wc.py"), set by the hub from Tool and Label with paths shortened against
 	// the session's checkout (internal/nowline). Label stays the raw line.
 	Summary string `json:"summary,omitempty"`
+	// Settlement is the last paragraph of the agent's final reply when a turn completes
+	// (State == ActivityDone), cleaned of Markdown and capped at MaxSettlementRunes.
+	// Shown on Live Work done rows and in their hover tooltip before transitioning to idle.
+	Settlement string `json:"settlement,omitempty"`
 	// TokensPerSec is the reply's output rate while speaking (estimated from the streamed
 	// text, about 4 characters per token).
 	TokensPerSec float64 `json:"tokens_per_sec,omitzero"`

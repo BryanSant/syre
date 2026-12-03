@@ -12,7 +12,13 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDispl
  * component wires it to WorkStore / FleetStore.
  */
 
-/** Done lines stay this long, fading out (ms). */
+/** Done checkmark and settlement text hold this long before fading into the idle look (ms). */
+export const DONE_HOLD_MS = 60_000;
+
+/** Duration of the done checkmark + settlement text fade-out before swapping to idle (ms). */
+export const DONE_FADE_OUT_MS = 600;
+
+/** Terminated (non-alive) done lines stay this long before dropping out (ms). */
 export const DONE_FADE_MS = 5 * 60_000;
 
 export interface StoryLine {
@@ -22,11 +28,21 @@ export interface StoryLine {
   kind: 'task' | 'chat';
   title: string;
   now: string;
-  /** The full tool line behind a summarised now (hover title). */
+  /** The full tool line (working) or last settlement paragraph (done) for hover tooltip. */
   nowTitle?: string;
+  /** Optional bold header for the now hover tooltip (e.g. "Done" on settlement tooltips). */
+  nowTooltipTitle?: string;
+  /** Wrap the now tooltip as prose instead of single-line ellipsis truncation. */
+  nowWrap?: boolean;
   /** The narration line was written by the executor. */
   nowByExecutor: boolean;
   state: SpinnerState;
+  /** True during the brief fade-out at the end of DONE_HOLD_MS before replacing with idle. */
+  doneFading: boolean;
+  /** True for alive sessions between turns (whether holding done or already idle); excluded from in-flight counts. */
+  settled: boolean;
+  /** Next epoch ms when this line's done hold or fade phase changes, for exact timer scheduling. */
+  doneUntil?: number;
   coarse: boolean;
   tps?: number;
   agent: string;
@@ -37,7 +53,7 @@ export interface StoryLine {
   machines: SpinnerMachine[];
   /** Shells and sub-agents (compact badges on the spinner). */
   detail: SpinnerDetail | null;
-  /** 1 = fully visible; done lines fade toward 0.35 before they drop out. */
+  /** 1 = fully visible; terminated done lines fade toward 0.35 after DONE_HOLD_MS before they drop out. */
   opacity: number;
   observed: boolean;
   terminal: boolean;
@@ -118,28 +134,76 @@ function machinesFor(workerId: string, inp: StoryInputs): SpinnerMachine[] {
   return [spinnerMachine(w.name, w.status === 'online' ? inp.heat[w.id] : null, w.os)];
 }
 
-function doneAt(it: ActivityItem, mi: WorkItem | undefined): number {
+function doneAt(it: ActivityItem, mi: WorkItem | undefined, inp: StoryInputs): number {
+  if (it.alive && it.activity.source !== 'status') {
+    const raw = Date.parse(it.activity.since || it.activity.at || mi?.finishedAt || it.createdAt || '') || 0;
+    if (!raw) return 0;
+    const w = it.workerId ? inp.workers[it.workerId] : undefined;
+    const skew = it.activity.source !== 'hub' && w?.clock_skew_ms ? w.clock_skew_ms : 0;
+    return raw - skew;
+  }
   return Date.parse(mi?.finishedAt || it.activity.since || it.activity.at || it.createdAt || '') || 0;
 }
 
-/** A session that still exists but whose turn (or task step) ended: idle, not done. */
+/** A session that still exists but whose turn (or task step) ended: holds done for 1 min, then idle. */
 function isIdle(it: ActivityItem): boolean {
   return it.bucket === 'done' && it.alive;
 }
 
 function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine {
   const mi = inp.items[it.id];
+  const aliveDone = isIdle(it);
   let state = spinnerStateOf(it.activity, mi?.control);
-  if (isIdle(it) && (state === 'done' || state === 'error')) state = 'idle';
+  const at = doneAt(it, mi, inp);
+  const age = at > 0 ? Math.max(0, inp.now - at) : Infinity;
+  let doneFading = false;
+  let doneUntil: number | undefined;
   let opacity = 1;
-  if (it.bucket === 'done' && !isIdle(it)) {
-    const age = Math.max(0, inp.now - doneAt(it, mi));
-    opacity = Math.max(0.35, 0.75 - (0.4 * age) / DONE_FADE_MS);
+
+  if (aliveDone) {
+    const holdEligible = state === 'done' && it.activity.label !== 'Ready' && at > 0;
+    if (holdEligible && age < DONE_HOLD_MS) {
+      state = 'done';
+      doneUntil = at + DONE_HOLD_MS;
+    } else if (holdEligible && age < DONE_HOLD_MS + DONE_FADE_OUT_MS) {
+      state = 'done';
+      doneFading = true;
+      doneUntil = at + DONE_HOLD_MS + DONE_FADE_OUT_MS;
+    } else if (state === 'done' || state === 'error') {
+      state = 'idle';
+    }
+  } else if (it.bucket === 'done') {
+    if (age < DONE_HOLD_MS) {
+      opacity = 1;
+      if (at > 0) doneUntil = at + DONE_HOLD_MS;
+    } else {
+      const fadeSpan = Math.max(1, DONE_FADE_MS - DONE_HOLD_MS);
+      opacity = Math.max(0.35, 0.75 - (0.4 * (age - DONE_HOLD_MS)) / fadeSpan);
+    }
   }
+
   const tps = it.activity.state === 'speaking' ? it.activity.tokens_per_sec : undefined;
+  const settlement = (it.settlement ?? '').trim();
+  const stopLabel = it.activity.label && it.activity.label !== 'Ready' ? it.activity.label : '';
   let now = it.now;
-  if (state === 'queued' && !it.workerId && it.nowSource !== 'executor') now = it.activity.label || 'Waiting for a machine';
-  else if (it.nowSource !== 'executor' && it.nowSource !== 'activity') now = activityPhrase(state, tps, it.activity.summary || it.activity.label, inp.now - doneAt(it, mi)) || now;
+  let nowTitle = it.nowTitle;
+  let nowTooltipTitle: string | undefined;
+  let nowWrap: boolean | undefined;
+
+  if (state === 'done' && settlement) {
+    if (it.nowSource !== 'executor') {
+      const preview = settlement.replace(/\s+/g, ' ').trim();
+      now = `${stopLabel || 'Done'} · ${preview}`;
+    }
+    nowTitle = settlement;
+    nowTooltipTitle = stopLabel || 'Done';
+    nowWrap = true;
+  } else if (state === 'queued' && !it.workerId && it.nowSource !== 'executor') {
+    now = it.activity.label || 'Waiting for a machine';
+  } else if (it.nowSource !== 'executor' && it.nowSource !== 'activity') {
+    now = activityPhrase(state, tps, it.activity.summary || it.activity.label, at > 0 ? inp.now - at : 0) || now;
+  }
+
   const detail = spinnerDetailOf(it.activity);
   if (it.nowSource !== 'executor') now = withDetail(now, state, detail);
   if (it.nowSource !== 'executor' && (state === 'thinking' || state === 'working')) {
@@ -154,9 +218,14 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     kind: it.kind,
     title: it.title,
     now,
-    nowTitle: it.nowTitle,
+    nowTitle,
+    nowTooltipTitle,
+    nowWrap,
     nowByExecutor: it.nowSource === 'executor',
     state,
+    doneFading,
+    settled: aliveDone && (state === 'done' || state === 'idle'),
+    doneUntil,
     coarse: !!it.activity.coarse && it.observed,
     tps: it.activity.state === 'speaking' ? it.activity.tokens_per_sec : undefined,
     agent: it.agent || mi?.agent || '',
@@ -183,6 +252,8 @@ function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
     now: t.now,
     nowByExecutor: false,
     state: t.state,
+    doneFading: false,
+    settled: t.state === 'idle',
     coarse: !you,
     agent: 'terminal',
     workerId: mi.workerId || '',
@@ -218,7 +289,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
         continue;
       }
       if (it.bucket === 'done') {
-        const at = doneAt(it, inp.items[it.id]);
+        const at = doneAt(it, inp.items[it.id], inp);
         // Shells still running after the end keep the line until they exit.
         const running = (it.activity.shells ?? 0) > 0 || !!it.activity.subagents?.length;
         // A closed/dormant chat belongs in History, not Live work (unless its shells are still running).
@@ -239,7 +310,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     }
     if (!inFlight.length && !queued.length && !done.length) continue;
     const needsYou = inFlight.filter((l) => l.state === 'asking').length;
-    const idle = inFlight.filter((l) => l.state === 'idle').length;
+    const idle = inFlight.filter((l) => l.settled || l.state === 'idle').length;
     const p: StoryProject = {
       key: g.key,
       name: g.name,
@@ -265,7 +336,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
   for (const p of out) {
     const b = p.bar;
     p.total = b.done + b.running + b.needsYou + b.queued;
-    const active = p.inFlight.filter((l) => l.state !== 'idle');
+    const active = p.inFlight.filter((l) => !l.settled && l.state !== 'idle');
     const idle = p.inFlight.length - active.length;
     const machines = new Set(active.map((l) => l.machines[0]?.name).filter(Boolean));
     const parts: string[] = [];
@@ -281,13 +352,13 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
 
 function barOf(inFlight: StoryLine[], queued: number, done: number): StoryProject['bar'] {
   const needsYou = inFlight.filter((l) => l.state === 'asking').length;
-  const idle = inFlight.filter((l) => l.state === 'idle').length;
+  const idle = inFlight.filter((l) => l.settled || l.state === 'idle').length;
   return { done, running: inFlight.length - needsYou - idle, needsYou, queued };
 }
 
 /** "3 in flight · 2 queued · 1 needs you · 2 done today" */
 function machineSummary(m: StoryMachine): string {
-  const active = m.inFlight.filter((l) => l.state !== 'idle').length;
+  const active = m.inFlight.filter((l) => !l.settled && l.state !== 'idle').length;
   const idle = m.inFlight.length - active;
   const b = m.bar;
   const parts: string[] = [];
@@ -342,6 +413,20 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
     m.summary = machineSummary(m);
     return m;
   });
+}
+
+/** Earliest epoch ms when any visible row crosses its done-hold or fade-out deadline; null if none. */
+export function nextStoryTransitionAt(groups: readonly StoryGroup[]): number | null {
+  let next: number | null = null;
+  for (const g of groups) {
+    for (const l of g.inFlight) {
+      if (l.doneUntil != null && (next === null || l.doneUntil < next)) next = l.doneUntil;
+    }
+    for (const l of g.done) {
+      if (l.doneUntil != null && (next === null || l.doneUntil < next)) next = l.doneUntil;
+    }
+  }
+  return next;
 }
 
 /** "▸ 7 queued · next: Eviction policy" */

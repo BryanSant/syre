@@ -39,6 +39,11 @@ export interface SessionActivity {
    * instead of the label, which stays available as the line's hover title.
    */
   summary?: string;
+  /**
+   * The last paragraph of the agent's final reply when a turn completes (state === 'done'),
+   * cleaned of Markdown. Shown on Live Work done rows and in their hover tooltip.
+   */
+  settlement?: string;
   /** Output rate while speaking (estimated, ~4 characters per token). */
   tokens_per_sec?: number;
   /** Best-effort state from a weak signal (session log, hooks, process inspection). */
@@ -257,6 +262,8 @@ export interface WorkItem {
   nowSource: NarrationSource;
   /** The full tool line behind a summarised now (hover title); absent when not working. */
   nowTitle?: string;
+  /** The last paragraph of the session's final reply when done, for Live Work done rows and hover tooltips. */
+  settlement?: string;
   ticketId?: string;
   ticketTitle?: string;
   activity: SessionActivity;

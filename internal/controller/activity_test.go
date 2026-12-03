@@ -205,3 +205,58 @@ func TestActivitySummaryShortensPathsAgainstTheCheckout(t *testing.T) {
 		t.Fatalf("thinking activity has summary %q", a.Summary)
 	}
 }
+
+func TestActivitySettlementFlowsPreservesAcrossDetailAndClearsOnResume(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	w := th.connectWorker(t, testWorkerInfo("w-1", "one"), nil, "w-1")
+	browser := th.dialBrowser(t)
+	res, err := th.svc.DispatchTask(ctx, DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/home/dev/wc", Prompt: "run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "task:" + res.TaskID
+	nextActivity(t, browser, key, 3*time.Second) // queued
+
+	w.send(protocol.MsgSessionActivity, protocol.SessionActivity{
+		TaskID:     res.TaskID,
+		State:      protocol.ActivityDone,
+		Settlement: "All checks passed cleanly.",
+		At:         time.Now(),
+	})
+	if a := nextActivity(t, browser, key, 3*time.Second); a.State != protocol.ActivityDone || a.Settlement != "All checks passed cleanly." {
+		t.Fatalf("done activity = %+v, want settlement", a)
+	}
+
+	// Shell/detail update while still done preserves the settlement text.
+	w.send(protocol.MsgSessionActivity, protocol.SessionActivity{
+		TaskID: res.TaskID,
+		State:  protocol.ActivityDone,
+		Shells: 1,
+		At:     time.Now(),
+	})
+	if a := nextActivity(t, browser, key, 3*time.Second); a.Shells != 1 || a.Settlement != "All checks passed cleanly." {
+		t.Fatalf("shell update lost settlement: %+v", a)
+	}
+
+	// Resuming clears settlement.
+	w.send(protocol.MsgSessionActivity, protocol.SessionActivity{
+		TaskID: res.TaskID,
+		State:  protocol.ActivityThinking,
+		At:     time.Now(),
+	})
+	if a := nextActivity(t, browser, key, 3*time.Second); a.State != protocol.ActivityThinking || a.Settlement != "" {
+		t.Fatalf("thinking kept settlement: %+v", a)
+	}
+
+	// External session idle report maps Settlement onto SessionActivity.
+	ext, ok := externalActivity("t-ext", "w-1", protocol.ExternalSessionPayload{
+		Status:     "idle",
+		Source:     "transcript",
+		Settlement: "Finished refactoring the parser.",
+	})
+	if !ok || ext.State != protocol.ActivityDone || ext.Settlement != "Finished refactoring the parser." {
+		t.Fatalf("externalActivity = (%+v, %v)", ext, ok)
+	}
+}

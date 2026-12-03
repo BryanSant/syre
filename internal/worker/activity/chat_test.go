@@ -145,3 +145,40 @@ func TestIsUserTool(t *testing.T) {
 		}
 	}
 }
+
+func TestChatSettlementExtractsLastParagraphAndClearsOnNextTurn(t *testing.T) {
+	c := NewChat("c1")
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	// Engine starts Ready: no settlement text.
+	c.Observe(status(protocol.ChatStatusIdle), t0)
+	if got := c.Activity(t0); got.State != protocol.ActivityDone || got.Label != "Ready" || got.Settlement != "" {
+		t.Fatalf("ready activity = %+v, want empty settlement", got)
+	}
+
+	// Turn 1: multi-paragraph message with trailing code fence -> preceding prose paragraph wins.
+	c.Observe(status(protocol.ChatStatusWorking), t0.Add(time.Second))
+	c.Observe(protocol.AgentChatEvent{
+		Kind: protocol.EventMessage,
+		Text: "First I checked the tests.\n\nAll **14** unit tests pass now.\n\n```bash\ngo test ./...\n```",
+	}, t0.Add(2*time.Second))
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"}, t0.Add(3*time.Second))
+	if got := c.Activity(t0.Add(3 * time.Second)); got.State != protocol.ActivityDone || got.Settlement != "All 14 unit tests pass now." {
+		t.Fatalf("turn 1 done = %+v", got)
+	}
+
+	// Turn 2: starting a new turn clears settlement; streamed deltas after an earlier EventMessage win.
+	c.Observe(status(protocol.ChatStatusWorking), t0.Add(4*time.Second))
+	if got := c.Activity(t0.Add(4 * time.Second)); got.Settlement != "" {
+		t.Fatalf("working activity kept stale settlement: %+v", got)
+	}
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "Checking logs first."}, t0.Add(5*time.Second))
+	c.Observe(tool("t1", "Bash", "Run: go test", "running"), t0.Add(6*time.Second))
+	c.Observe(tool("t1", "Bash", "Run: go test", "completed"), t0.Add(7*time.Second))
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "Fixed the race.\n\n"}, t0.Add(8*time.Second))
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "Ready for review."}, t0.Add(9*time.Second))
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"}, t0.Add(10*time.Second))
+	if got := c.Activity(t0.Add(10 * time.Second)); got.Settlement != "Ready for review." {
+		t.Fatalf("turn 2 done = %+v, want 'Ready for review.'", got)
+	}
+}
