@@ -150,17 +150,17 @@ export function fileTarget(href: string): { path: string; line?: number } | null
               }
             }
             @case ('hr') {
-              <hr class="border-[#26282f] my-1" animate.enter="sy-md-block-enter" />
+              <hr class="border-[var(--sy-border)] my-1" animate.enter="sy-md-block-enter" />
             }
             @case ('code') {
-              <div class="rounded-lg border border-[#282a32] bg-[#101114] overflow-hidden" animate.enter="sy-md-block-enter">
-                <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#22242b] bg-[#15161a] fs-10.5 text-[var(--sy-text-muted)]">
+              <div class="rounded-lg border border-[var(--sy-border)] bg-[var(--sy-surface-well)] overflow-hidden" animate.enter="sy-md-block-enter">
+                <div class="flex items-center justify-between px-3 py-1.5 border-b border-[var(--sy-hairline)] bg-[var(--sy-raised)] fs-10.5 text-[var(--sy-text-muted)]">
                   <span class="font-mono-ide">{{ block.lang || 'code' }}</span>
                   <button
                     type="button"
                     (click)="copyCode(block.id, block.raw)"
                     [attr.aria-label]="'Copy ' + (block.lang || 'code') + ' block'"
-                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#24262e] text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] transition cursor-pointer"
+                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--sy-raised-strong)] text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] transition cursor-pointer"
                   >
                     <app-icon name="copy" [size]="11" />
                     <span>{{ copiedBlockId() === block.id ? 'Copied' : 'Copy' }}</span>
@@ -190,9 +190,9 @@ export function fileTarget(href: string): { path: string; line?: number } | null
               }
             }
             @case ('table') {
-              <div class="max-w-full overflow-x-auto rounded-lg border border-[#282a32]" data-testid="md-table">
+              <div class="max-w-full overflow-x-auto rounded-lg border border-[var(--sy-border)]" data-testid="md-table">
                 <table class="min-w-full border-collapse fs-12.5 leading-snug">
-                  <thead class="bg-[#15161a]">
+                  <thead class="bg-[var(--sy-raised)]">
                     <tr>
                       @for (cell of block.header; track $index) {
                         <th class="px-3 py-1.5 font-semibold text-[var(--sy-text)] border-b border-[var(--sy-hairline)] align-bottom" [class]="alignClass(block.align[$index])">
@@ -203,7 +203,7 @@ export function fileTarget(href: string): { path: string; line?: number } | null
                   </thead>
                   <tbody>
                     @for (row of block.rows; track $index) {
-                      <tr class="border-t border-[#22242b] first:border-t-0">
+                      <tr class="border-t border-[var(--sy-hairline)] first:border-t-0">
                         @for (cell of row; track $index) {
                           <td class="px-3 py-1.5 align-top" [class]="alignClass(block.align[$index])">
                             <ng-container *ngTemplateOutlet="inline; context: { $implicit: cell }" />
@@ -229,7 +229,7 @@ export function fileTarget(href: string): { path: string; line?: number } | null
     <ng-template #listItem let-item>
       @if (item.task) {
         <div class="flex items-start gap-2">
-          <input type="checkbox" disabled [checked]="item.checked" class="mt-[0.3em] shrink-0 accent-[#7aa8e8]" [attr.aria-label]="item.checked ? 'Done' : 'Not done'" />
+          <input type="checkbox" disabled [checked]="item.checked" class="mt-[0.3em] shrink-0 accent-[var(--sy-blue)]" [attr.aria-label]="item.checked ? 'Done' : 'Not done'" />
           <div class="min-w-0 flex-1"><ng-container *ngTemplateOutlet="blockList; context: { $implicit: item.blocks }" /></div>
         </div>
       } @else {

@@ -85,7 +85,7 @@ export function errorCardView(err: AgentChatError, ctx: { agent?: string; accoun
             {{ showStderr() ? 'Hide' : 'Show' }} error output
           </button>
           @if (showStderr()) {
-            <pre class="mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-black/35 p-2.5 font-mono-ide fs-11 text-[#e9c3c3] whitespace-pre-wrap break-words" data-testid="error-stderr">{{ err.stderr }}</pre>
+            <pre class="mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 text-[var(--sy-text-code)] whitespace-pre-wrap break-words" data-testid="error-stderr">{{ err.stderr }}</pre>
           }
         </div>
       }

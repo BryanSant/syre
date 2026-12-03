@@ -57,7 +57,14 @@ let nextId = 0;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, NgTemplateOutlet, PathComponent],
   styles: `
-    .sy-term { background: #0d0e11; color: #c9cbd2; }
+    /* The shell card is a terminal: dark in both themes, so it pins the dark tokens its
+       children read instead of following the theme. */
+    .sy-term {
+      background: #0d0e11; color: #c9cbd2;
+      --sy-text: #ececed; --sy-text-secondary: #9a9ca4; --sy-text-muted: #8f9199;
+      --sy-raised: rgba(255, 255, 255, 0.07); --sy-raised-strong: rgba(255, 255, 255, 0.11);
+      --sy-focus-bg: rgba(255, 255, 255, 0.1);
+    }
     .sy-ansi-black { color: #6b6e78; }
     .sy-ansi-red { color: #f07a7a; }
     .sy-ansi-green { color: #7fd08f; }
@@ -77,7 +84,7 @@ let nextId = 0;
     .sy-diff-add { background: rgba(63, 185, 80, 0.14); }
     .sy-diff-del { background: rgba(248, 81, 73, 0.14); }
     .sy-open-file { display: flex; align-items: center; gap: 6px; min-width: 0; border: 0; padding: 0; background: transparent; color: var(--sy-text-secondary); cursor: pointer; text-align: left; }
-    .sy-open-file:hover { color: #9ec2f5; }
+    .sy-open-file:hover { color: var(--sy-blue); }
     .sy-open-file:hover sy-path { text-decoration: underline; }
     .sy-open-file:focus-visible { outline: none; background-color: var(--sy-focus-bg); border-radius: 4px; }
   `,
@@ -159,7 +166,7 @@ let nextId = 0;
                 @if (v.shape === 'edit') {
                   @for (f of v.files; track $index) {
                     <div class="overflow-hidden rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)]" data-testid="tool-diff">
-                      <div class="flex items-center gap-2 border-b border-white/5 px-2.5 py-1.5 fs-11">
+                      <div class="flex items-center gap-2 border-b border-[var(--sy-border-subtle)] px-2.5 py-1.5 fs-11">
                         @if (f.path) {
                           <button type="button" class="sy-open-file flex-1 font-mono-ide" data-testid="tool-open-file" [attr.aria-label]="'Open ' + f.path" (click)="openEdit(f.path)">
                             <sy-path class="flex-1" [path]="filePath(f.path)" [roots]="roots()" />
@@ -177,7 +184,7 @@ let nextId = 0;
                       <div class="max-h-96 overflow-auto font-mono-ide fs-11 leading-[1.55]">
                         @for (l of shownLines(f); track $index) {
                           @if (l.op === '@') {
-                            <div class="px-2.5 py-0.5 text-[var(--sy-text-muted)] bg-white/[0.03]">{{ l.text || '⋯' }}</div>
+                            <div class="px-2.5 py-0.5 text-[var(--sy-text-muted)] bg-[var(--sy-field-bg)]">{{ l.text || '⋯' }}</div>
                           } @else {
                             <div
                               class="flex whitespace-pre-wrap break-words text-[var(--sy-text)]"
@@ -199,7 +206,7 @@ let nextId = 0;
                     </div>
                   }
                   @if (v.output) {
-                    <pre class="max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ clean(v.output) }}</pre>
+                    <pre class="max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[var(--sy-text-code)] whitespace-pre-wrap break-words">{{ clean(v.output) }}</pre>
                   }
                 }
               }
@@ -215,7 +222,7 @@ let nextId = 0;
                     }
                   </div>
                   @if (v.output) {
-                    <pre class="max-h-72 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre">{{ clean(v.output) }}</pre>
+                    <pre class="max-h-72 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[var(--sy-text-code)] whitespace-pre">{{ clean(v.output) }}</pre>
                   }
                 }
               }
@@ -231,7 +238,7 @@ let nextId = 0;
                     }
                   </div>
                   @if (v.output) {
-                    <pre class="max-h-72 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ clean(v.output) }}</pre>
+                    <pre class="max-h-72 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[var(--sy-text-code)] whitespace-pre-wrap break-words">{{ clean(v.output) }}</pre>
                   }
                 }
               }
@@ -240,7 +247,7 @@ let nextId = 0;
                   <div class="space-y-1 fs-11.5" data-testid="tool-fetch">
                     @if (v.url) {
                       @if (safeUrl(v.url)) {
-                        <a [href]="v.url" target="_blank" rel="noopener noreferrer" class="break-all text-[#7aa8e8] underline hover:text-[#9ec2f5]">{{ v.url }}</a>
+                        <a [href]="v.url" target="_blank" rel="noopener noreferrer" class="break-all text-[var(--sy-blue)] underline hover:opacity-80">{{ v.url }}</a>
                       } @else {
                         <span class="break-all font-mono-ide">{{ v.url }}</span>
                       }
@@ -291,7 +298,7 @@ let nextId = 0;
                       @for (s of v.sources; track s.url) {
                         <li class="min-w-0">
                           @if (safeUrl(s.url)) {
-                            <a [href]="s.url" target="_blank" rel="noopener noreferrer" class="block truncate text-[#7aa8e8] underline hover:text-[#9ec2f5]" [attr.title]="s.url">{{ s.title }}</a>
+                            <a [href]="s.url" target="_blank" rel="noopener noreferrer" class="block truncate text-[var(--sy-blue)] underline hover:opacity-80" [attr.title]="s.url">{{ s.title }}</a>
                           } @else {
                             <span class="block truncate font-mono-ide" [attr.title]="s.url">{{ s.title }}</span>
                           }
@@ -313,7 +320,7 @@ let nextId = 0;
                 @if (v.shape === 'skill') {
                   <div class="space-y-2" data-testid="tool-skill">
                     @if (v.args) {
-                      <pre class="max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ v.args }}</pre>
+                      <pre class="max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[var(--sy-text-code)] whitespace-pre-wrap break-words">{{ v.args }}</pre>
                     }
                     @if (v.output) {
                       <div class="fs-11.5 text-[var(--sy-text-secondary)]">{{ clean(v.output) }}</div>
@@ -370,13 +377,13 @@ let nextId = 0;
       @if (call().input) {
         <div>
           <div class="mb-1 fs-10.5 uppercase tracking-wide text-[var(--sy-text-muted)]">Input</div>
-          <pre class="max-h-56 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words" data-testid="tool-raw-input">{{ pretty(call().input!) }}</pre>
+          <pre class="max-h-56 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[var(--sy-text-code)] whitespace-pre-wrap break-words" data-testid="tool-raw-input">{{ pretty(call().input!) }}</pre>
         </div>
       }
       @if (call().output) {
         <div>
           <div class="mb-1 fs-10.5 uppercase tracking-wide text-[var(--sy-text-muted)]">Output</div>
-          <pre class="max-h-72 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[#c9cbd2] whitespace-pre-wrap break-words">{{ rawOutput() }}</pre>
+          <pre class="max-h-72 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[var(--sy-text-code)] whitespace-pre-wrap break-words">{{ rawOutput() }}</pre>
         </div>
       }
       @if (!call().input && !call().output && !call().paths?.length && !call().images?.length) {

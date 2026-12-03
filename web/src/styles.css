@@ -32,6 +32,7 @@
   --sy-text: #ececed;
   --sy-text-secondary: #9a9ca4;
   --sy-text-muted: #8f9199; /* >= 4.5:1 on surfaces up to the raised hover */
+  --sy-text-code: #c9cbd2; /* mono output inside wells */
 
   /* Status hues */
   --sy-green: #69b879;
@@ -158,6 +159,7 @@
   --sy-text: #111318;
   --sy-text-secondary: #353840;
   --sy-text-muted: #4b4f58;
+  --sy-text-code: #2b2e35;
 
   --sy-green: #1b6b33;
   --sy-amber: #8f5600;
