@@ -340,4 +340,25 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(root.querySelector('[data-testid="user-bubble"]')?.textContent).toContain('Legacy prompt');
     expect(root.querySelector('[data-testid="working-indicator"] .sy-spinner')).toBeTruthy();
   });
+
+  it('renders the blank chat screen with a tilted grayscale watermark and no Fleet tools toggle', () => {
+    const orch = TestBed.inject(ExecutorStore);
+    orch.sessions.set([]);
+    orch.activeSessionId.set('');
+
+    const fixture = TestBed.createComponent(ChatViewComponent);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).not.toContain('Fleet tools');
+    expect(fixture.componentInstance.isExecutorChat()).toBe(true);
+
+    const watermark = root.querySelector('[data-testid="chat-empty-watermark"]') as HTMLImageElement | null;
+    expect(watermark).toBeTruthy();
+    expect(watermark?.getAttribute('src')).toBe('logo.svg');
+    expect(watermark?.className).toContain('w-[360px]');
+    expect(watermark?.className).toContain('h-[360px]');
+    expect(watermark?.className).toContain('-rotate-[22deg]');
+    expect(watermark?.className).toContain('grayscale');
+  });
 });

@@ -283,29 +283,26 @@ export function chatTitleFrom(text: string): string {
           (stop)="stopTurn()"
         />
       } @else {
-        <div class="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center px-6 text-center">
-          <img src="logo.svg" alt="" class="h-9 w-9 mb-4 opacity-90" />
-          <h2 class="fs-19 font-semibold tracking-tight text-[var(--sy-text)] mb-1.5">What should we work on?</h2>
-          <p class="max-w-md fs-13 text-[var(--sy-text-secondary)] mb-6">
-            Chat with the agents you're already signed in to, on any of your machines. No API key needed.
-          </p>
-          <div class="flex flex-wrap justify-center gap-1.5 mb-4">
-            @for (p of suggestions; track p.label) {
-              <button type="button" class="sy-btn sy-btn-soft" (click)="composer()?.setDraft(p.prompt)">{{ p.label }}</button>
-            }
+        <div class="relative flex-1 min-h-0 overflow-hidden">
+          <div aria-hidden="true" class="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
+            <img
+              src="logo.svg"
+              alt=""
+              data-testid="chat-empty-watermark"
+              class="w-[360px] h-[360px] max-w-none shrink-0 -rotate-[22deg] grayscale opacity-[var(--sy-watermark-opacity)]"
+            />
           </div>
-          <button
-            type="button"
-            class="sy-btn sy-btn-sm"
-            [attr.aria-pressed]="fleetTools()"
-            syTooltip="Lets the agent see your fleet and dispatch work to other machines"
-            (click)="fleetTools.set(!fleetTools())"
-          >
-            <span class="h-3.5 w-6 rounded-full p-0.5 transition-colors" [class.bg-[var(--sy-blue)]]="fleetTools()" [class.bg-[#3a3c44]]="!fleetTools()">
-              <span class="block h-2.5 w-2.5 rounded-full bg-white transition-transform" [class.translate-x-2.5]="fleetTools()"></span>
-            </span>
-            Fleet tools
-          </button>
+          <div class="relative z-10 h-full overflow-y-auto flex flex-col items-center justify-center px-6 text-center">
+            <h2 class="fs-19 font-semibold tracking-tight text-[var(--sy-text)] mb-1.5">What should we work on?</h2>
+            <p class="max-w-md fs-13 text-[var(--sy-text-secondary)] mb-6">
+              Chat with the agents you're already signed in to, on any of your machines. No API key needed.
+            </p>
+            <div class="flex flex-wrap justify-center gap-1.5">
+              @for (p of suggestions; track p.label) {
+                <button type="button" class="sy-btn sy-btn-soft" (click)="composer()?.setDraft(p.prompt)">{{ p.label }}</button>
+              }
+            </div>
+          </div>
         </div>
       }
 
@@ -414,7 +411,6 @@ export class ChatViewComponent implements OnInit {
   readonly renaming = signal(false);
   readonly renameDraft = signal('');
   readonly creating = signal(false);
-  readonly fleetTools = signal(true);
   /** Workspace folders: each chat's effective one, the fleet's, and a new chat's choice (SYR-W3SVZ). */
   private readonly chatFolders = signal<Record<string, string>>({});
   private readonly fleetFolder = signal('');
@@ -500,7 +496,6 @@ export class ChatViewComponent implements OnInit {
 
   /** Where a new Executor chat will run: the chosen machine while it is online. */
   private readonly executorDraftHost = computed(() => {
-    if (!this.fleetTools()) return '';
     const chosen = this.fleet.settings().executor_worker_id;
     return chosen && this.fleet.workersById()[chosen]?.status === 'online' ? chosen : '';
   });
@@ -508,7 +503,7 @@ export class ChatViewComponent implements OnInit {
   /** An Executor chat (fleet tools on): its machine chip is where its work may go (SYR-FJA2T). */
   readonly isExecutorChat = computed(() => {
     const s = this.active();
-    return s ? isAgentChat(s) && !!s.fleet_tools : this.fleetTools();
+    return s ? isAgentChat(s) && !!s.fleet_tools : true;
   });
   readonly scope = computed<MachineTarget>(() => {
     const s = this.active();
@@ -865,14 +860,14 @@ export class ChatViewComponent implements OnInit {
         effort: sel.effort || undefined,
         approval_mode: sel.approvalMode || undefined,
         cwd: sel.cwd || '~',
-        fleet_tools: this.fleetTools(),
+        fleet_tools: true,
       });
       const scope = this.pendingScope();
-      if (this.fleetTools() && !isAllMachines(scope)) {
+      if (!isAllMachines(scope)) {
         await this.agentChat.setScope(chat.id, scope);
         this.pendingScope.set(ALL_MACHINES);
       }
-      if (this.fleetTools() && this.pendingFolder()) {
+      if (this.pendingFolder()) {
         const v = await this.api.setChatWorkFolder(chat.id, this.pendingFolder());
         this.chatFolders.update((m) => ({ ...m, [chat.id]: v.effective }));
         this.pendingFolder.set('');
