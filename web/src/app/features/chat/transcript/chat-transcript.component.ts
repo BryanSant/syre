@@ -319,7 +319,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                       </div>
                     }
                     @if (it.streaming) {
-                      <span class="inline-block h-3.5 w-1.5 translate-y-0.5 rounded-sm bg-[var(--sy-text-secondary)] sy-pulse" aria-hidden="true"></span>
+                      <span class="inline-block h-3.5 w-1.5 translate-y-0.5 rounded-sm bg-[var(--sy-green)] sy-pulse" aria-hidden="true"></span>
                     }
                   </div>
                 }
