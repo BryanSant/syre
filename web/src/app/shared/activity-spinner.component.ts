@@ -93,12 +93,46 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
   styles: `
     :host {
       --sy-sz: 30px;
+      --sy-sp-thinking-head: #dcd2ff;
+      --sy-sp-thinking-mid: #b9a8ff;
+      --sy-sp-thinking-tail: rgba(185, 168, 255, 0.35);
+      --sy-sp-thinking-glow: drop-shadow(0 0 2px rgba(196, 181, 255, 0.55));
+      --sy-sp-working: #e6e8ee;
+      --sy-sp-working-pulse-0: rgba(230, 232, 238, 0);
+      --sy-sp-working-pulse-50: rgba(230, 232, 238, 0.75);
+      --sy-sp-speaking: #8fe0b0;
+      --sy-sp-speaking-ripple-0: rgba(143, 224, 176, 0.6);
+      --sy-sp-speaking-ripple-100: rgba(143, 224, 176, 0);
+      --sy-sp-speaking-ripple-static: rgba(143, 224, 176, 0.35);
+      --sy-sp-queued: rgba(255, 255, 255, 0.3);
+      --sy-sp-done: rgba(255, 255, 255, 0.16);
+      --sy-sp-idle: rgba(255, 255, 255, 0.12);
+      --sy-sp-waiting: rgba(255, 255, 255, 0.22);
+      --sy-sp-hollow-ring: rgba(255, 255, 255, 0.22);
       position: relative;
       display: inline-block;
       flex: none;
       width: var(--sy-sz);
       height: var(--sy-sz);
       vertical-align: middle;
+    }
+    :host-context([data-theme='light']) {
+      --sy-sp-thinking-head: #3b22a3;
+      --sy-sp-thinking-mid: #553ec2;
+      --sy-sp-thinking-tail: rgba(85, 62, 194, 0.42);
+      --sy-sp-thinking-glow: drop-shadow(0 0 1.5px rgba(85, 62, 194, 0.35));
+      --sy-sp-working: #1c1d21;
+      --sy-sp-working-pulse-0: rgba(28, 29, 33, 0);
+      --sy-sp-working-pulse-50: rgba(28, 29, 33, 0.55);
+      --sy-sp-speaking: #1b6b33;
+      --sy-sp-speaking-ripple-0: rgba(27, 107, 51, 0.55);
+      --sy-sp-speaking-ripple-100: rgba(27, 107, 51, 0);
+      --sy-sp-speaking-ripple-static: rgba(27, 107, 51, 0.35);
+      --sy-sp-queued: rgba(17, 19, 24, 0.38);
+      --sy-sp-done: rgba(17, 19, 24, 0.22);
+      --sy-sp-idle: rgba(17, 19, 24, 0.18);
+      --sy-sp-waiting: rgba(17, 19, 24, 0.28);
+      --sy-sp-hollow-ring: rgba(17, 19, 24, 0.28);
     }
     .sy-sp-wrap {
       position: absolute;
@@ -126,18 +160,18 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
       inset: -0.5px;
       -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
       mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
-      background: conic-gradient(from 0deg, #dcd2ff 0%, #b9a8ff 18%, rgba(185, 168, 255, 0.35) 45%, transparent 65% 100%);
-      filter: drop-shadow(0 0 2px rgba(196, 181, 255, 0.55));
+      background: conic-gradient(from 0deg, var(--sy-sp-thinking-head) 0%, var(--sy-sp-thinking-mid) 18%, var(--sy-sp-thinking-tail) 45%, transparent 65% 100%);
+      filter: var(--sy-sp-thinking-glow);
       animation:
         sy-spin 2.6s linear infinite reverse,
         sy-breath 2.6s ease-in-out infinite;
     }
     .sy-sp-ring[data-ring='working'] {
-      background: repeating-conic-gradient(#e6e8ee 0 46deg, transparent 46deg 120deg);
+      background: repeating-conic-gradient(var(--sy-sp-working) 0 46deg, transparent 46deg 120deg);
       animation: sy-spin 1s linear infinite;
     }
     .sy-sp-ring[data-ring='speaking'] {
-      background: #8fe0b0;
+      background: var(--sy-sp-speaking);
     }
     .sy-sp-ripple {
       animation: sy-ripple var(--sy-ripple, 0.9s) ease-out infinite;
@@ -152,16 +186,16 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
       background: #2f6fd6;
     }
     .sy-sp-ring[data-ring='queued'] {
-      background: repeating-conic-gradient(rgba(255, 255, 255, 0.3) 0 10deg, transparent 10deg 30deg);
+      background: repeating-conic-gradient(var(--sy-sp-queued) 0 10deg, transparent 10deg 30deg);
     }
     .sy-sp-ring[data-ring='done'] {
-      background: rgba(255, 255, 255, 0.16);
+      background: var(--sy-sp-done);
     }
     .sy-sp-ring[data-ring='idle'] {
-      background: rgba(255, 255, 255, 0.12);
+      background: var(--sy-sp-idle);
     }
     .sy-sp-ring[data-ring='waiting'] {
-      background: rgba(255, 255, 255, 0.22);
+      background: var(--sy-sp-waiting);
     }
     .sy-sp-orbit {
       position: absolute;
@@ -181,15 +215,15 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
       box-shadow: 0 0 0 1.2px var(--sy-spinner-hole, var(--sy-bg-chrome));
     }
     .sy-sp-dot[data-dot='thinking'] {
-      background: #b9a8ff;
+      background: var(--sy-sp-thinking-mid);
       animation: sy-breath 2s ease-in-out infinite;
     }
     .sy-sp-dot[data-dot='working'] {
-      background: #e6e8ee;
+      background: var(--sy-sp-working);
       animation: sy-blink 0.8s ease-in-out infinite;
     }
     .sy-sp-dot[data-dot='speaking'] {
-      background: #8fe0b0;
+      background: var(--sy-sp-speaking);
     }
     .sy-sp-dot[data-dot='asking'] {
       background: #e0a84c;
@@ -280,8 +314,8 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
     }
     .sy-sp-hollow {
       background: transparent !important;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
-      color: #8f9199;
+      box-shadow: inset 0 0 0 1px var(--sy-sp-hollow-ring);
+      color: var(--sy-text-muted);
       text-shadow: none;
     }
     .sy-sp-neutral {
@@ -373,20 +407,20 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
       100% {
         box-shadow:
           0 0 0 2px var(--sy-spinner-hole, var(--sy-bg-chrome)),
-          0 0 0 2px rgba(230, 232, 238, 0);
+          0 0 0 2px var(--sy-sp-working-pulse-0);
       }
       50% {
         box-shadow:
           0 0 0 2px var(--sy-spinner-hole, var(--sy-bg-chrome)),
-          0 0 0 3.5px rgba(230, 232, 238, 0.75);
+          0 0 0 3.5px var(--sy-sp-working-pulse-50);
       }
     }
     @keyframes sy-ripple {
       0% {
-        box-shadow: 0 0 0 0 rgba(143, 224, 176, 0.6);
+        box-shadow: 0 0 0 0 var(--sy-sp-speaking-ripple-0);
       }
       100% {
-        box-shadow: 0 0 0 calc(var(--sy-sz) * 0.2) rgba(143, 224, 176, 0);
+        box-shadow: 0 0 0 calc(var(--sy-sz) * 0.2) var(--sy-sp-speaking-ripple-100);
       }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -400,7 +434,7 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
         animation: none !important;
       }
       .sy-sp-ripple {
-        box-shadow: 0 0 0 2px rgba(143, 224, 176, 0.35);
+        box-shadow: 0 0 0 2px var(--sy-sp-speaking-ripple-static);
       }
     }
   `,
