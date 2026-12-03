@@ -38,6 +38,11 @@ import (
 // the same key install.sh and install.ps1 trust.
 const ReleaseKeySPKI = "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2t27ZGJXSS9btuDOBzZN04fq8qcp9Ej/tNbmCpCo10Y6wjcQQY8sJfva4zqvhdZNZz/OEYvwePuZIkTVwmrCOU5jKHeHpP/9m9gYTx7DKr7o5koU/26UOi8kII2LfgU7J5iaYkVR3jUX54lGfXJbNJo2VY7aFRPojW+aCBAI7O0GbQ2h60HK12ltdIk3yomWbBpEYs7XTCScU+jAz2RKpznX966Ue9Obhw5r1/hDITBLbCSEChjsVXwx1343k17xXVgreO8X+gwrwBDw9MwSIpGg5LwJ7enLpW6ua8sfLRnjhyyeBJ+RMrc30KVHfPsgYuSvlF1iCcokM8JJBOK7XGKQSszUn2D/fPC5xjOmDT/4K6c0GnSmybSfzL6zUa5ShIkuiq4eix+WfJ7PGl77vqxQUT4/nURMsFVQJ+Qe9+7pegXbW9/oLZ01/+6AKuZaf7qyMN89p3nGJiOTgACOygY8YEc/Xl3Ue4zxgbu/dR+S3P8dATD2iBhGs6AHR8OPAgMBAAE="
 
+// ReleaseKeySPKIEnv overrides the trusted release public key (base64 DER SPKI) when
+// SYRE_DOWNLOAD_URL points to a local test server (http://localhost, http://127.0.0.1,
+// or file:///). Ignored for remote https:// URLs.
+const ReleaseKeySPKIEnv = "SYRE_RELEASE_KEY_SPKI"
+
 // keySPKI is the key signatures are checked against; tests replace it.
 var keySPKI = ReleaseKeySPKI
 
@@ -49,8 +54,8 @@ func SetKeyForTest(spki string) func() {
 	return func() { keySPKI = old }
 }
 
-func publicKey() (*rsa.PublicKey, error) {
-	der, err := base64.StdEncoding.DecodeString(keySPKI)
+func publicKeyFrom(spki string) (*rsa.PublicKey, error) {
+	der, err := base64.StdEncoding.DecodeString(spki)
 	if err != nil {
 		return nil, fmt.Errorf("release key: %w", err)
 	}
@@ -73,6 +78,10 @@ var sigRE = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
 // VerifySignature checks sig (base64 on one line, as the .sig files and the pointer
 // carry it) over body.
 func VerifySignature(body []byte, sig string) error {
+	return verifySignatureWithKey(body, sig, keySPKI)
+}
+
+func verifySignatureWithKey(body []byte, sig, spki string) error {
 	sig = strings.TrimRight(sig, "\r\n")
 	if !sigRE.MatchString(sig) {
 		return errors.New("the signature is malformed")
@@ -81,7 +90,7 @@ func VerifySignature(body []byte, sig string) error {
 	if err != nil {
 		return errors.New("the signature is not valid base64")
 	}
-	k, err := publicKey()
+	k, err := publicKeyFrom(spki)
 	if err != nil {
 		return err
 	}
@@ -110,6 +119,10 @@ var (
 // ParsePointer checks a LATEST file: exactly three LF-terminated lines, nothing after
 // them, and a signature over the first two that verifies.
 func ParsePointer(raw []byte) (Pointer, error) {
+	return parsePointerWithKey(raw, keySPKI)
+}
+
+func parsePointerWithKey(raw []byte, spki string) (Pointer, error) {
 	malformed := errors.New("the latest-release pointer is malformed")
 	if !bytes.HasSuffix(raw, []byte("\n")) {
 		return Pointer{}, malformed
@@ -125,7 +138,7 @@ func ParsePointer(raw []byte) (Pointer, error) {
 		return Pointer{}, malformed
 	}
 	body := lines[0] + "\n" + lines[1] + "\n"
-	if err := VerifySignature([]byte(body), sg[1]); err != nil {
+	if err := verifySignatureWithKey([]byte(body), sg[1], spki); err != nil {
 		return Pointer{}, fmt.Errorf("latest-release pointer: %w", err)
 	}
 	secs, _ := strconv.ParseInt(is[1], 10, 64)
@@ -140,7 +153,11 @@ var sumsEntryRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // ParseSums verifies SHA256SUMS against its signature and parses it the way the
 // installers do: coreutils format ("<64 hex>  <name>"), each name once.
 func ParseSums(sums []byte, sig string) (Sums, error) {
-	if err := VerifySignature(sums, sig); err != nil {
+	return parseSumsWithKey(sums, sig, keySPKI)
+}
+
+func parseSumsWithKey(sums []byte, sig, spki string) (Sums, error) {
+	if err := verifySignatureWithKey(sums, sig, spki); err != nil {
 		return nil, fmt.Errorf("SHA256SUMS: %w", err)
 	}
 	out := Sums{}
@@ -190,6 +207,14 @@ func ArchiveName(version string, p Platform) string {
 		return "syre_" + version + "_" + p.String() + ".zip"
 	}
 	return "syre_" + version + "_" + p.String() + ".tar.gz"
+}
+
+// SyredArchiveName is the daemon-only release archive for p (.goreleaser.yaml syred-archive).
+func SyredArchiveName(version string, p Platform) string {
+	if p.OS == "windows" {
+		return "syred_" + version + "_" + p.String() + ".zip"
+	}
+	return "syred_" + version + "_" + p.String() + ".tar.gz"
 }
 
 // ExeName is a binary's file name on p ("syred" -> "syred.exe" on Windows).

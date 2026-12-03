@@ -475,8 +475,7 @@ export class AddMachinePanelComponent implements OnInit, OnDestroy {
         return;
       }
       if (!result.ok) {
-        const prefix = result.stage ? `[${result.stage}] ` : '';
-        this.sshErrorMsg.set(`${prefix}${result.error || `Failed to add ${clean}`}`);
+        this.sshErrorMsg.set(result.error || `Failed to add ${clean}`);
         return;
       }
       this.setup.markCompleted();

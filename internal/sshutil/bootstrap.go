@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/release"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -33,7 +35,18 @@ type BootstrapOptions struct {
 	// without it, an unknown host stops at the "host_key_confirmation" stage and the
 	// result lists the offered keys. A changed host key is never accepted.
 	AcceptHostKey string
-	OnStage       func(stage, label, detail string)
+	// HubVersion is the running hub's version (e.g. "0.6.0" or "dev"). When it is a
+	// release version, bootstrap verifies the remote syred's version against it and
+	// fetches that exact release from syre.dev if missing or mismatched.
+	HubVersion string
+	// CacheDir is where downloaded compressed release archives are cached on the hub
+	// (e.g. <DataDir>/updates). Empty uses a temporary directory cleaned up after bootstrap.
+	CacheDir string
+	// ReleaseClient overrides the release client used to fetch syred (tests).
+	ReleaseClient *release.Client
+	// Logger receives debug/diagnostic details kept out of user-facing errors.
+	Logger  *slog.Logger
+	OnStage func(stage, label, detail string)
 }
 
 // HubKeyGrant is the hub key to allow: the hub's id (its authorized_keys marker) and
@@ -147,7 +160,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		return BootstrapResult{OK: false, Target: strings.TrimSpace(opts.Target), Stage: "connecting", Error: err.Error()}
 	}
 	target := t.String()
-	ctx, cancel := context.WithTimeout(parentCtx, 90*time.Second)
+	ctx, cancel := context.WithTimeout(parentCtx, 3*time.Minute)
 	defer cancel()
 
 	var stages []BootstrapStage
@@ -242,7 +255,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 	}
 
 	// Stage 2: Installing daemon
-	notify("installing_daemon", "Installing daemon", "Checking or transferring syred binary")
+	notify("installing_daemon", "Installing daemon", "Checking Syre Daemon on target machine")
 	findOut, err := sess.ssh(ctx, sh.findSyred(), nil)
 	if err != nil {
 		return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("look for syred failed: %v", err))
@@ -251,26 +264,51 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 	if exe == "" || managed == "" {
 		return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("unexpected reply looking for syred: %q", strings.TrimSpace(findOut)))
 	}
-	localBin := FindSyred(rOS, rArch)
+
+	var localBin string
+	cleanupBin := func() {}
+	defer func() { cleanupBin() }()
+
 	copyReason := ""
 	switch {
-	case !found && localBin == "":
-		return fail("installing_daemon", "Installing daemon", rOS, rArch,
-			fmt.Sprintf("syred not found on %s (%s/%s) and no matching local binary (%s) next to syre or in bin/ or dist/. Run `make build-all` on the controller or install syred on the target host.",
-				target, rOS, rArch, syredFileName(rOS, rArch)))
 	case !found:
+		bin, cl, aerr := acquireDaemonBinary(ctx, target, rOS, rArch, opts, notify)
+		if aerr != nil {
+			return fail("installing_daemon", "Installing daemon", rOS, rArch, aerr.Error())
+		}
+		localBin, cleanupBin = bin, cl
 		copyReason = "transferred "
-	case localBin != "":
-		// Keep the remote syred the same build as the hub's: an older one may lack
-		// what the hub needs (syred attach). An unknown hash leaves it alone.
-		if want, err := fileSHA256(localBin); err == nil {
-			out, herr := sess.ssh(ctx, sh.fileHash(exe), nil)
-			if got := parseHash(out); herr == nil && got != "" && got != want {
-				copyReason = "updated "
+	case release.Updatable(opts.HubVersion):
+		verOut, verr := sess.ssh(ctx, sh.syred(exe, []string{"--version"}, false), nil)
+		remoteVer := ""
+		if verr == nil {
+			remoteVer = parseSyredVersion(verOut)
+		}
+		if remoteVer == "" || release.Compare(remoteVer, opts.HubVersion) != 0 {
+			bin, cl, aerr := acquireDaemonBinary(ctx, target, rOS, rArch, opts, notify)
+			if aerr != nil {
+				return fail("installing_daemon", "Installing daemon", rOS, rArch, aerr.Error())
+			}
+			localBin, cleanupBin = bin, cl
+			copyReason = "updated "
+		}
+	default:
+		// Dev/unreleased hub: if a matching local build exists (and remote download
+		// isn't forced), keep the remote syred in sync with it by SHA-256.
+		if !forceRemoteSyred() {
+			if lb := FindSyred(rOS, rArch); lb != "" {
+				if want, err := fileSHA256(lb); err == nil {
+					out, herr := sess.ssh(ctx, sh.fileHash(exe), nil)
+					if got := parseHash(out); herr == nil && got != "" && got != want {
+						localBin = lb
+						copyReason = "updated "
+					}
+				}
 			}
 		}
 	}
 	if copyReason != "" {
+		notify("installing_daemon", "Installing daemon", fmt.Sprintf("Copying Syre Daemon to %s", target))
 		if _, err := sess.ssh(ctx, sh.prepareInstall(managed), nil); err != nil {
 			return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("create the syred directory failed: %v", err))
 		}

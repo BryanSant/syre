@@ -7,7 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -495,6 +495,27 @@ func (s *Server) startLocal(ctx context.Context, w store.Worker) error {
 	return nil
 }
 
+// releaseCacheDir returns the hub's compressed release archive cache directory
+// (<DataDir>/updates), shared with the self-updater so downloaded daemon archives
+// are reused across machines and pruned with releases.
+func (s *Server) releaseCacheDir() string {
+	if s.hub != nil && s.hub.updates != nil {
+		s.hub.updates.mu.Lock()
+		dir := s.hub.updates.host.DataDir
+		s.hub.updates.mu.Unlock()
+		if dir != "" {
+			return filepath.Join(dir, "updates")
+		}
+	}
+	s.cfgMu.RLock()
+	dbPath := s.cfg.DBPath
+	s.cfgMu.RUnlock()
+	if dbPath != "" && dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:") {
+		return filepath.Join(filepath.Dir(dbPath), "updates")
+	}
+	return ""
+}
+
 // startSSH re-runs the SSH install/start path for w (the binary is copied when the host
 // lacks it or has another build) and re-allows the hub key. It returns the id to wait for
 // (the remote daemon's, normally w.ID) and, for a Windows logon task that starts at the
@@ -507,13 +528,15 @@ func (s *Server) startSSH(ctx context.Context, w store.Worker) (string, string, 
 	if err != nil {
 		return w.ID, "", err
 	}
-	res := s.launch.bootstrap(ctx, sshutil.BootstrapOptions{Target: w.SSHTarget, HubKey: grant})
+	res := s.launch.bootstrap(ctx, sshutil.BootstrapOptions{
+		Target:     w.SSHTarget,
+		HubKey:     grant,
+		HubVersion: s.version,
+		CacheDir:   s.releaseCacheDir(),
+		Logger:     s.logger,
+	})
 	if !res.OK {
-		msg := res.Error
-		if res.Stage != "" {
-			msg = "[" + res.Stage + "] " + msg
-		}
-		return w.ID, "", errors.New(msg)
+		return w.ID, "", errors.New(res.Error)
 	}
 	waitID := w.ID
 	if res.WorkerID != "" && res.WorkerID != w.ID {

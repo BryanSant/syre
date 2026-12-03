@@ -806,6 +806,9 @@ func (s *Server) handleSSHBootstrap(w http.ResponseWriter, r *http.Request) {
 		Sandbox:       body.Sandbox,
 		EnableMock:    body.EnableMock,
 		AcceptHostKey: body.AcceptHostKey,
+		HubVersion:    s.version,
+		CacheDir:      s.releaseCacheDir(),
+		Logger:        s.logger,
 	}
 
 	streamSSE := r.URL.Query().Get("stream") == "1" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")

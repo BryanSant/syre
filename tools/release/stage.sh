@@ -28,12 +28,13 @@ TREE="$OUT/$VERSION"
 rm -rf "$TREE"
 mkdir -p "$TREE"
 for p in "${ALL_PLATFORMS[@]}"; do
-  name="$(archive_name "$p" "$VERSION")"
-  [[ -f "$DIST/$name" ]] || die "$DIST lacks $name"
-  want="$(awk -v n="$name" '$2 == n { print $1 }' "$DIST/checksums.txt")"
-  [[ -n "$want" && "$(sha256_of "$DIST/$name")" == "$want" ]] || die "$DIST/$name does not match goreleaser's checksums.txt"
-  cp "$DIST/$name" "$TREE/"
-  chmod 644 "$TREE/$name"
+  for name in "$(archive_name "$p" "$VERSION")" "$(syred_archive_name "$p" "$VERSION")"; do
+    [[ -f "$DIST/$name" ]] || die "$DIST lacks $name"
+    want="$(awk -v n="$name" '$2 == n { print $1 }' "$DIST/checksums.txt")"
+    [[ -n "$want" && "$(sha256_of "$DIST/$name")" == "$want" ]] || die "$DIST/$name does not match goreleaser's checksums.txt"
+    cp "$DIST/$name" "$TREE/"
+    chmod 644 "$TREE/$name"
+  done
 done
 write_sums "$TREE"
 note "release tree: $TREE"

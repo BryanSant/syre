@@ -36,6 +36,9 @@ type Client struct {
 	Bases     []string
 	HTTP      *http.Client
 	UserAgent string
+	// KeySPKI overrides the trusted release key when non-empty (only set from
+	// SYRE_RELEASE_KEY_SPKI when all Bases are local loopback/file test servers).
+	KeySPKI string
 
 	mu   sync.Mutex
 	base int
@@ -60,11 +63,54 @@ func NewClient(userAgent string) *Client {
 	tr.DialContext = dialer.DialContext
 	tr.TLSHandshakeTimeout = 15 * time.Second
 	tr.ResponseHeaderTimeout = 30 * time.Second
-	return &Client{
+	c := &Client{
 		Bases:     bases,
 		HTTP:      &http.Client{Transport: tr},
 		UserAgent: userAgent,
 	}
+	if spki := strings.TrimSpace(os.Getenv(ReleaseKeySPKIEnv)); spki != "" && allLocalBases(bases) {
+		c.KeySPKI = spki
+	}
+	return c
+}
+
+func (c *Client) effectiveKey() string {
+	if c.KeySPKI != "" {
+		return c.KeySPKI
+	}
+	return keySPKI
+}
+
+func isLocalBase(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	switch u.Scheme {
+	case "file":
+		return true
+	case "http":
+		h := u.Hostname()
+		if h == "localhost" {
+			return true
+		}
+		if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+			return true
+		}
+	}
+	return false
+}
+
+func allLocalBases(bases []string) bool {
+	if len(bases) == 0 {
+		return false
+	}
+	for _, b := range bases {
+		if !isLocalBase(b) {
+			return false
+		}
+	}
+	return true
 }
 
 // allowedBase reports whether a release base may be used: https, http only on
@@ -196,7 +242,7 @@ func (c *Client) Latest(ctx context.Context) (Pointer, error) {
 		}
 		return Pointer{}, fmt.Errorf("cannot read the latest-release pointer: %w", err)
 	}
-	return ParsePointer(raw)
+	return parsePointerWithKey(raw, c.effectiveKey())
 }
 
 // Signed is a release's SHA256SUMS as served, with its signature, and parsed.
@@ -219,11 +265,17 @@ func (c *Client) Sums(ctx context.Context, version string) (Signed, error) {
 	if err != nil {
 		return Signed{}, fmt.Errorf("cannot download SHA256SUMS.sig of %s: %w", version, err)
 	}
-	sums, err := ParseSums(raw, string(sig))
+	sums, err := parseSumsWithKey(raw, string(sig), c.effectiveKey())
 	if err != nil {
 		return Signed{}, err
 	}
 	return Signed{Raw: raw, Sig: strings.TrimRight(string(sig), "\r\n"), Sums: sums}, nil
+}
+
+// VerifySums verifies a cached SHA256SUMS file and its signature against this client's
+// trusted release key.
+func (c *Client) VerifySums(raw []byte, sig string) (Sums, error) {
+	return parseSumsWithKey(raw, sig, c.effectiveKey())
 }
 
 func validVersionPath(v string) bool {

@@ -44,6 +44,13 @@ archive_name() {
   esac
 }
 
+syred_archive_name() {
+  case "$1" in
+    windows_*) echo "syred_$2_$1.zip" ;;
+    *) echo "syred_$2_$1.tar.gz" ;;
+  esac
+}
+
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi
 }
