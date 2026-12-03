@@ -34,13 +34,11 @@ func SPAHandler() http.Handler {
 			cleanPath = "index.html"
 		}
 
-		if cleanPath == "index.html" {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
 		if f, err := sub.Open(cleanPath); err == nil {
 			stat, statErr := f.Stat()
 			_ = f.Close()
 			if statErr == nil && !stat.IsDir() {
+				setAssetCacheHeaders(w.Header(), cleanPath)
 				if gz.serve(w, r, cleanPath) {
 					return
 				}
@@ -50,8 +48,8 @@ func SPAHandler() http.Handler {
 		}
 
 		// Fallback to index.html for Angular client-side routes. It names the current
-		// build's hashed bundles, so it is never cached: a reload gets the new UI.
-		w.Header().Set("Cache-Control", "no-cache")
+		// build's hashed bundles, so it is never stored in HTTP caches.
+		setAssetCacheHeaders(w.Header(), "index.html")
 		if gz.serve(w, r, "index.html") {
 			return
 		}
@@ -66,6 +64,49 @@ func SPAHandler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(indexBytes)
 	})
+}
+
+// setAssetCacheHeaders sets explicit HTTP caching rules so WebViews and browsers never
+// keep stale HTML or unhashed assets across Syre upgrades. Content-hashed Angular
+// bundles (outputHashing: "all") are immutable; everything else (index.html, icons,
+// manifest, ngsw.json, monaco) is never stored in HTTP disk caches.
+func setAssetCacheHeaders(h http.Header, cleanPath string) {
+	if isHashedAsset(cleanPath) {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		return
+	}
+	h.Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	h.Set("Pragma", "no-cache")
+}
+
+// isHashedAsset reports whether cleanPath is a top-level content-hashed Angular output
+// file (e.g. "main-AV5PXOIR.js", "styles-4PNTKCMK.css").
+func isHashedAsset(cleanPath string) bool {
+	if strings.Contains(cleanPath, "/") || cleanPath == "ngsw-worker.js" {
+		return false
+	}
+	ext := path.Ext(cleanPath)
+	switch ext {
+	case ".js", ".mjs", ".css", ".woff2", ".woff", ".ttf":
+	default:
+		return false
+	}
+	stem := strings.TrimSuffix(cleanPath, ext)
+	i := strings.LastIndexByte(stem, '-')
+	if i <= 0 {
+		return false
+	}
+	hash := stem[i+1:]
+	if len(hash) != 8 {
+		return false
+	}
+	for j := 0; j < len(hash); j++ {
+		c := hash[j]
+		if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+			return false
+		}
+	}
+	return true
 }
 
 // gzipMinSize is the smallest asset worth compressing.

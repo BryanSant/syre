@@ -103,4 +103,44 @@ describe('AppUpdateService', () => {
       sessionStorage.clear();
     }
   });
+
+  it('in the desktop app, purges stray service workers/caches and uses native hardReload', async () => {
+    const unregister = vi.fn(async () => true);
+    const cacheDelete = vi.fn(async () => true);
+    const hardReload = vi.fn(() => true);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SwUpdate, useValue: { ...sw, isEnabled: false } },
+        { provide: HostService, useValue: { isDesktopApp: true, hardReload } },
+      ],
+    });
+    vi.stubGlobal('caches', {
+      keys: vi.fn(async () => ['ngsw:db:control']),
+      delete: cacheDelete,
+    });
+    const origSW = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistrations: vi.fn(async () => [{ unregister }]) },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ version: '1.0.0', instance: 'a' }) })));
+    try {
+      const svc = TestBed.inject(AppUpdateService);
+      svc.start(destroyRef);
+      await vi.waitFor(() => {
+        expect(unregister).toHaveBeenCalledTimes(1);
+        expect(cacheDelete).toHaveBeenCalledWith('ngsw:db:control');
+      });
+      await svc.reload();
+      await vi.waitFor(() => expect(hardReload).toHaveBeenCalledTimes(1));
+    } finally {
+      if (origSW) {
+        Object.defineProperty(navigator, 'serviceWorker', origSW);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>)['serviceWorker'];
+      }
+      vi.unstubAllGlobals();
+    }
+  });
 });

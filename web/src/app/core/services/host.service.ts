@@ -274,6 +274,11 @@ export class HostService {
     this.post({ type: 'paste' });
   }
 
+  /** Asks the native desktop WebView to purge its HTTP/disk cache and reload from the hub origin. */
+  hardReload(): boolean {
+    return this.post({ type: 'hardReload' });
+  }
+
   /** Subscribes to native OS local file/folder drops forwarded by the desktop app (SYR-7Z8RR). */
   onFileDrop(listener: (paths: string[]) => void): () => void {
     this.fileDropListeners.add(listener);

@@ -29,6 +29,7 @@ export class AppUpdateService {
   start(destroyRef: DestroyRef): void {
     if (!this.started && this.host?.isDesktopApp) {
       this.started = true;
+      void purgeDesktopWebCaches();
       this.watchHubVersion(destroyRef);
       return;
     }
@@ -117,15 +118,20 @@ export class AppUpdateService {
     this.reloadPage();
   }
 
-  /** document.location.reload (tests replace it). */
-  reloadPage: () => void = () => document.location.reload();
+  /** Reloads the page, bypassing WebView caches in desktop mode (tests replace it). */
+  reloadPage: () => void = () => {
+    void purgeDesktopWebCaches().finally(() => {
+      if (this.host?.isDesktopApp && this.host.hardReload?.()) return;
+      document.location.reload();
+    });
+  };
 
   /** Activates the downloaded version and reloads into it. */
   async reload(): Promise<void> {
     try {
       if (this.updateReady() && this.swUpdate?.isEnabled) await this.swUpdate.activateUpdate();
     } finally {
-      document.location.reload();
+      this.reloadPage();
     }
   }
 
@@ -151,5 +157,28 @@ async function hubIdentity(): Promise<HubIdentity | null> {
     return { version: body.version ?? '', instance: body.instance ?? '' };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Unregisters any stray service workers and clears CacheStorage entries in desktop app
+ * mode so legacy installs can never serve stale cached assets.
+ */
+async function purgeDesktopWebCaches(): Promise<void> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker?.getRegistrations) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+    }
+  } catch {
+    // Ignore restricted/unsupported serviceWorker contexts.
+  }
+  try {
+    if (typeof caches !== 'undefined' && caches.keys) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+    }
+  } catch {
+    // Ignore restricted/unsupported CacheStorage contexts.
   }
 }

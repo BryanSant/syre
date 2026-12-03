@@ -29,6 +29,7 @@ const (
 	MsgMaxButtonRect     = "maxButtonRect"     // {x, y, width, height}: maximize button bounds (CSS px) for Win11 Snap Layouts
 	MsgTitleBarHeight    = "titleBarHeight"    // {height}: the page's title bar, CSS px
 	MsgPaste             = "paste"             // paste clipboard into the focused element (macOS WKWebView)
+	MsgHardReload        = "hardReload"        // purge cached assets and reload from the hub origin
 )
 
 // Event types, app to page.
@@ -79,7 +80,7 @@ func ParseMessage(raw string) (Message, error) {
 			return Message{}, fmt.Errorf("notify url %q is not a path in the app", m.URL)
 		}
 	case MsgPermission, MsgRequestPermission, MsgWindowDrag, MsgWindowDoubleClick,
-		MsgWindowMinimize, MsgWindowMaximize, MsgWindowClose, MsgPaste:
+		MsgWindowMinimize, MsgWindowMaximize, MsgWindowClose, MsgPaste, MsgHardReload:
 	case MsgMaxButtonRect:
 		if m.X < 0 || m.Y < 0 || m.Width < 0 || m.Height < 0 || m.Width > 400 || m.Height > 200 {
 			return Message{}, fmt.Errorf("maxButtonRect (%v,%v,%v,%v) is out of range", m.X, m.Y, m.Width, m.Height)

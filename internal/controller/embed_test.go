@@ -90,6 +90,84 @@ func TestSPAServesCompressedAssets(t *testing.T) {
 	}
 }
 
+func TestIsHashedAsset(t *testing.T) {
+	t.Parallel()
+	cases := map[string]bool{
+		"main-AV5PXOIR.js":                      true,
+		"styles-4PNTKCMK.css":                   true,
+		"chunk-Ab12Cd34.mjs":                    true,
+		"swimlanesDiagram-UCCPES4V-RBexpdf6.js": true,
+		"index.html":                            false,
+		"ngsw-worker.js":                        false,
+		"ngsw.json":                             false,
+		"favicon.ico":                           false,
+		"logo.svg":                              false,
+		"manifest.webmanifest":                  false,
+		"agents/claude.svg":                     false,
+		"monaco/vs/loader.js":                   false,
+		"monaco/vs/editor-12345678.js":          false,
+		"app-short.js":                          false,
+		"main-1234567_.js":                      false,
+	}
+	for p, want := range cases {
+		if got := isHashedAsset(p); got != want {
+			t.Errorf("isHashedAsset(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func TestSPACacheHeaders(t *testing.T) {
+	t.Parallel()
+	h := SPAHandler()
+	get := func(p string) *http.Response {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Result()
+	}
+
+	// index.html and SPA routes must never be stored in HTTP caches.
+	for _, p := range []string{"/", "/index.html", "/command/t-1"} {
+		r := get(p)
+		if got := r.Header.Get("Cache-Control"); got != "no-store, no-cache, must-revalidate" {
+			t.Errorf("GET %s Cache-Control = %q, want no-store, no-cache, must-revalidate", p, got)
+		}
+		if got := r.Header.Get("Pragma"); got != "no-cache" {
+			t.Errorf("GET %s Pragma = %q, want no-cache", p, got)
+		}
+	}
+
+	// Verify embedded hashed vs unhashed assets if webdist is built.
+	var hashed, unhashed string
+	_ = fs.WalkDir(embeddedWebFS, "webdist", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		rel := strings.TrimPrefix(p, "webdist/")
+		if rel == ".gitkeep" {
+			return nil
+		}
+		if hashed == "" && isHashedAsset(rel) {
+			hashed = "/" + rel
+		}
+		if unhashed == "" && !isHashedAsset(rel) && rel != "index.html" {
+			unhashed = "/" + rel
+		}
+		return nil
+	})
+	if hashed != "" {
+		if got := get(hashed).Header.Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+			t.Errorf("GET %s Cache-Control = %q, want immutable", hashed, got)
+		}
+	}
+	if unhashed != "" {
+		if got := get(unhashed).Header.Get("Cache-Control"); got != "no-store, no-cache, must-revalidate" {
+			t.Errorf("GET %s Cache-Control = %q, want no-store", unhashed, got)
+		}
+	}
+}
+
 // The browser socket takes permessage-deflate but with no context across messages
 // (SYR-3PQ3G: BREACH), in both directions.
 func TestBrowserSocketCompressesEachMessageAlone(t *testing.T) {

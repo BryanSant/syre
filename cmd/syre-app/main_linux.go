@@ -18,6 +18,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -229,6 +230,15 @@ func (a *app) start(lib webkitLib) error {
 
 	home, _ := os.UserHomeDir()
 	dirs := host.UserDirs(os.Getenv, home)
+	// Purge WebKitGTK's HTTP disk cache whenever the installed syre binary changes
+	// while keeping dirs.Data (cookies, localStorage) intact.
+	stamp := desktop.BuildStamp(version, a.syre)
+	stampFile := filepath.Join(dirs.State, "cache-epoch")
+	if desktop.CacheEpochChanged(stampFile, stamp) {
+		logf("purging WebKitGTK cache for build %s", stamp)
+		_ = os.RemoveAll(dirs.Cache)
+		_ = desktop.WriteCacheEpoch(stampFile, stamp)
+	}
 	for _, d := range []string{dirs.State, dirs.Data, dirs.Cache} {
 		_ = os.MkdirAll(d, 0o700)
 	}
@@ -325,7 +335,11 @@ func (a *app) start(lib webkitLib) error {
 		WindowDrag:        a.windowDrag,
 		WindowDoubleClick: a.windowDoubleClick,
 		TitleBarHeight:    a.setTitleBarHeight,
-		Logf:              logf,
+		HardReload: func() {
+			logf("hard reloading page (bypassing WebKitGTK cache)")
+			webkitWebViewReloadBypassCache(a.view)
+		},
+		Logf: logf,
 	}
 
 	connect(a.view, "decide-policy", cbDecidePolicy)
@@ -524,7 +538,7 @@ func (a *app) key(keyval, state uint32) bool {
 	}
 	if (ctrl && (keyval == keyR || keyval == keyRUpper)) || keyval == keyF5 {
 		if a.signedIn {
-			webkitWebViewReload(a.view)
+			webkitWebViewReloadBypassCache(a.view)
 		} else {
 			a.signIn()
 		}

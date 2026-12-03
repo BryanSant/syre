@@ -69,6 +69,9 @@ a removed part and upgrades to the syre it is run from. ` + "`syre uninstall`" +
 			if status {
 				return s.Status(cmd.Context())
 			}
+			if !o.DryRun {
+				quitRunningApp(s.Layout.ConfigDir)
+			}
 			return s.Run(cmd.Context())
 		},
 	}

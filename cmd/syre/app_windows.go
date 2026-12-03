@@ -124,6 +124,25 @@ func showRunningApp(inst winapp.Instance) error {
 	}
 }
 
+// quitRunningApp asks any running Windows desktop app for home (including a hidden
+// background window) to quit cleanly before `syre setup` upgrades binaries and relaunches
+// the app with a freshly purged WebView2 cache.
+func quitRunningApp(home string) {
+	inst := winapp.InstanceFor(home)
+	h := findWindow(inst.Class)
+	if h == 0 {
+		return
+	}
+	postMessage(h, winapp.MsgQuit, 0, 0)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if findWindow(inst.Class) == 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // app is one running desktop app.
 type app struct {
 	ctx        context.Context

@@ -32,6 +32,7 @@ type Bridge struct {
 	WindowDrag        func()
 	WindowDoubleClick func()
 	TitleBarHeight    func(float64)
+	HardReload        func()
 	Logf              func(format string, args ...any)
 }
 
@@ -84,6 +85,10 @@ func (b *Bridge) Receive(raw string) {
 	case desktop.MsgTitleBarHeight:
 		if b.TitleBarHeight != nil {
 			b.TitleBarHeight(m.Height)
+		}
+	case desktop.MsgHardReload:
+		if b.HardReload != nil {
+			b.HardReload()
 		}
 	}
 }

@@ -60,3 +60,5 @@ func runAppWindow(_ context.Context, _ io.Writer, dir string) error {
 	}
 	return errNoWebView
 }
+
+func quitRunningApp(string) {}

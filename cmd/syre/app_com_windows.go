@@ -47,19 +47,20 @@ const (
 	wvExecuteScript              = 29
 	wvReload                     = 31
 	wvAddWebMessageReceived      = 34
+	wvCallDevToolsProtocolMethod = 36
 	wvAddNewWindowRequested      = 44
 
 	// ICoreWebView2Settings (… Settings9)
-	setPutIsStatusBarEnabled                 = 10
-	setPutAreDevToolsEnabled                 = 12
-	setPutAreDefaultContextMenusEnabled      = 14
-	set2GetUserAgent                         = 21
-	set2PutUserAgent                         = 22
-	set6PutIsSwipeNavigation                 = 32
-	set9PutIsNonClientRegionSupportEnabled   = 38
-	iidSettings2                             = "{ee9a0f68-f46c-4e32-ac23-ef8cac224d2a}"
-	iidSettings6                             = "{11cb3acd-9bc8-43b8-83bf-f40753714f87}"
-	iidSettings9                             = "{0528a73b-e92d-49f4-927a-e547dddaa37d}"
+	setPutIsStatusBarEnabled               = 10
+	setPutAreDevToolsEnabled               = 12
+	setPutAreDefaultContextMenusEnabled    = 14
+	set2GetUserAgent                       = 21
+	set2PutUserAgent                       = 22
+	set6PutIsSwipeNavigation               = 32
+	set9PutIsNonClientRegionSupportEnabled = 38
+	iidSettings2                           = "{ee9a0f68-f46c-4e32-ac23-ef8cac224d2a}"
+	iidSettings6                           = "{11cb3acd-9bc8-43b8-83bf-f40753714f87}"
+	iidSettings9                           = "{0528a73b-e92d-49f4-927a-e547dddaa37d}"
 
 	// Event args
 	navStartGetURI      = 3
@@ -101,6 +102,19 @@ func hresult(r uintptr) error {
 		return syscall.Errno(r)
 	}
 	return nil
+}
+
+// comCallDevTools invokes ICoreWebView2::CallDevToolsProtocolMethod(method, params, nil).
+func comCallDevTools(wv unsafe.Pointer, method, params string) error {
+	m, err := windows.UTF16PtrFromString(method)
+	if err != nil {
+		return err
+	}
+	p, err := windows.UTF16PtrFromString(params)
+	if err != nil {
+		return err
+	}
+	return hresult(comCall(wv, wvCallDevToolsProtocolMethod, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(p)), 0))
 }
 
 func comAddRef(obj unsafe.Pointer) { comCall(obj, slotAddRef) }

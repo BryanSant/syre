@@ -122,6 +122,7 @@ var (
 	webkitWebViewLoadURI                   func(view uintptr, uri string)
 	webkitWebViewLoadHTML                  func(view uintptr, html, base string)
 	webkitWebViewReload                    func(view uintptr)
+	webkitWebViewReloadBypassCache         func(view uintptr)
 	webkitWebViewExecuteEditingCommand     func(view uintptr, command string)
 	webkitWebViewGetURI                    func(view uintptr) uintptr
 	webkitWebViewEvaluateJavascript        func(view uintptr, script string, length int, world, source, cancel, cb, data uintptr)
@@ -320,6 +321,7 @@ func bind(h uintptr, lib webkitLib) error {
 	reg(&webkitWebViewLoadURI, "webkit_web_view_load_uri")
 	reg(&webkitWebViewLoadHTML, "webkit_web_view_load_html")
 	reg(&webkitWebViewReload, "webkit_web_view_reload")
+	reg(&webkitWebViewReloadBypassCache, "webkit_web_view_reload_bypass_cache")
 	reg(&webkitWebViewExecuteEditingCommand, "webkit_web_view_execute_editing_command")
 	reg(&webkitWebViewGetURI, "webkit_web_view_get_uri")
 	hasEvaluateJavascript = optional(&webkitWebViewEvaluateJavascript, "webkit_web_view_evaluate_javascript")

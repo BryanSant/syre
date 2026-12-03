@@ -162,6 +162,12 @@ type WindowHost interface {
 	SetMaxButtonRect(x, y, w, h float64)
 }
 
+// ReloadHost is an optional interface a Host implements when it can clear cached assets
+// and reload the page from the hub origin.
+type ReloadHost interface {
+	HardReload()
+}
+
 // ErrNotHub: a message from a page that is not the hub's (a subframe from elsewhere,
 // or the window before it signed in).
 var ErrNotHub = errors.New("message not from the hub's origin")
@@ -209,6 +215,10 @@ func HandleMessage(origin, source, raw string, h Host) error {
 	case desktop.MsgMaxButtonRect:
 		if wh, ok := h.(WindowHost); ok {
 			wh.SetMaxButtonRect(m.X, m.Y, m.Width, m.Height)
+		}
+	case desktop.MsgHardReload:
+		if rh, ok := h.(ReloadHost); ok {
+			rh.HardReload()
 		}
 	}
 	return nil

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -23,9 +24,30 @@ import (
 // it, from the message loop).
 
 func (a *app) createWebView() error {
+	udf := filepath.Join(a.data, "WebView2")
+	a.purgeCacheIfUpdated(udf)
 	return webviewloader.CreateCoreWebView2EnvironmentWithOptions(a,
-		webviewloader.WithUserDataFolder(a.data+`\WebView2`),
+		webviewloader.WithUserDataFolder(udf),
 		webviewloader.WithAdditionalBrowserArguments(devBrowserArgs()))
+}
+
+// purgeCacheIfUpdated clears WebView2's HTTP/code/SW cache directories before the
+// browser process opens them whenever syre.exe has been upgraded or rebuilt. Cookies
+// and localStorage are preserved.
+func (a *app) purgeCacheIfUpdated(udf string) {
+	exe, _ := os.Executable()
+	stamp := desktop.BuildStamp(version, exe)
+	stampFile := filepath.Join(a.data, "cache-epoch")
+	if !desktop.CacheEpochChanged(stampFile, stamp) {
+		return
+	}
+	a.logf("purging WebView2 cache for build %s", stamp)
+	if err := desktop.PurgeWebView2Cache(udf); err != nil {
+		a.logf("WebView2 cache purge: %v", err)
+	}
+	if err := desktop.WriteCacheEpoch(stampFile, stamp); err != nil {
+		a.logf("writing cache epoch: %v", err)
+	}
 }
 
 // devBrowserArgs: a development build opens the page to the Chrome DevTools Protocol
@@ -402,6 +424,19 @@ func (a *app) OpenExternal(url string) error {
 	a.logf("opening %s outside the app (asked by the page)", redactURL(url))
 	a.openOutside(url)
 	return nil
+}
+
+// HardReload clears WebView2's HTTP cache via CDP and reloads bypassing cache (winapp.ReloadHost).
+func (a *app) HardReload() {
+	if a.webview == nil {
+		return
+	}
+	a.logf("hard reloading page (clearing WebView2 cache)")
+	_ = comCallDevTools(a.webview, "Network.clearBrowserCache", "{}")
+	if err := comCallDevTools(a.webview, "Page.reload", `{"ignoreCache":true}`); err != nil {
+		a.logf("CDP Page.reload: %v; falling back to Reload", err)
+		comCall(a.webview, wvReload)
+	}
 }
 
 // openInPage brings the window forward for a toast click and tells the page which

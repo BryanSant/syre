@@ -47,3 +47,5 @@ func runAppWindow(_ context.Context, _ io.Writer, dir string) error {
 	}
 	return execHost(path, []string{path, "--syre", self})
 }
+
+func quitRunningApp(string) {}

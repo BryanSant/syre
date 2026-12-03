@@ -91,7 +91,7 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
   NSPasteboard *pb = [sender draggingPasteboard];
   NSArray<NSURL *> *urls = [pb readObjectsForClasses:@[ [NSURL class] ]
-                                             options:@{NSPasteboardReadingURLReadingFileURLsOnlyKey : @YES}];
+                                             options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
   if (urls.count > 0) {
     NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:MIN(urls.count, 32)];
     for (NSURL *u in urls) {
@@ -145,6 +145,37 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
 - (NSString *)version {
   NSString *v = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
   return [v isKindOfClass:[NSString class]] ? v : @"0";
+}
+
+// A deterministic build fingerprint combining the bundle version with the installed syre
+// binary's size and mtime, so upgrades and local dev rebuilds purge cached WebKit assets.
+- (NSString *)cacheEpoch {
+  NSString *v = [self version];
+  NSString *syre = [[self syre] stringByResolvingSymlinksInPath];
+  NSDictionary<NSFileAttributeKey, id> *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:syre error:nil];
+  if (attrs) {
+    unsigned long long size = [attrs[NSFileSize] unsignedLongLongValue];
+    NSDate *mtime = attrs[NSFileModificationDate];
+    long long ns = mtime ? (long long)llround(mtime.timeIntervalSince1970 * 1e9) : 0;
+    return [NSString stringWithFormat:@"%@:%llu:%lld", v, size, ns];
+  }
+  return v;
+}
+
+// Removes HTTP/memory/offline/SW caches from WKWebsiteDataStore while preserving cookies,
+// localStorage, and IndexedDB.
+- (void)clearWebCacheWithCompletion:(void (^)(void))done {
+  NSSet<NSString *> *types = [NSSet setWithArray:@[
+    WKWebsiteDataTypeDiskCache,
+    WKWebsiteDataTypeMemoryCache,
+    WKWebsiteDataTypeOfflineWebApplicationCache,
+    WKWebsiteDataTypeServiceWorkerRegistrations,
+  ]];
+  [[WKWebsiteDataStore defaultDataStore] removeDataOfTypes:types
+                                             modifiedSince:[NSDate distantPast]
+                                         completionHandler:^{
+                                           if (done) done();
+                                         }];
 }
 
 // desktop.InjectScript("macos", "webkit", version) plus titleBar: the page draws the
@@ -481,7 +512,21 @@ static NSString *DeepLinkPath(NSString *raw) {
       self.signingIn = NO;
       if (link) {
         self.origin = origin;
-        [self.web loadRequest:[NSURLRequest requestWithURL:link]];
+        NSURLRequest *req = [NSURLRequest requestWithURL:link
+                                             cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                         timeoutInterval:60.0];
+        NSString *epoch = [self cacheEpoch];
+        NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
+        NSString *prev = [defs stringForKey:@"SyreCacheEpoch"];
+        if (![prev isEqualToString:epoch]) {
+          NSLog(@"syre-launcher: purging WKWebView cache for build %@", epoch);
+          [self clearWebCacheWithCompletion:^{
+            [defs setObject:epoch forKey:@"SyreCacheEpoch"];
+            [self.web loadRequest:req];
+          }];
+        } else {
+          [self.web loadRequest:req];
+        }
       } else {
         NSLog(@"syre-launcher: %@", err);
         [self showStatus:@"Syre didn't start" detail:err retry:YES];
@@ -651,6 +696,11 @@ static NSString *DeepLinkPath(NSString *raw) {
     if (u && [self decide:u] == SyreExternal && ![self isHubURL:u]) [[NSWorkspace sharedWorkspace] openURL:u];
   } else if ([type isEqualToString:@"paste"]) {
     [NSApp sendAction:@selector(paste:) to:nil from:nil];
+  } else if ([type isEqualToString:@"hardReload"]) {
+    NSLog(@"syre-launcher: hard reloading page (clearing WKWebView cache)");
+    [self clearWebCacheWithCompletion:^{
+      [self.web reloadFromOrigin];
+    }];
   }
 }
 
@@ -738,7 +788,7 @@ static NSString *DeepLinkPath(NSString *raw) {
 #pragma mark Menu
 
 - (void)reloadPage:(id)sender {
-  if (self.loaded) [self.web reload];
+  if (self.loaded) [self.web reloadFromOrigin];
   else [self signIn];
 }
 
