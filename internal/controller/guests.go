@@ -1,0 +1,813 @@
+package controller
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/BryanSant/syre/internal/guest"
+	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/sshutil"
+	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/syrehome"
+)
+
+const (
+	guestDiscoverTimeout  = 3 * time.Second
+	guestDiscoverCacheTTL = 30 * time.Second
+)
+
+// guestMgr holds in-memory discovery caching and active remote guest bootstrap state.
+type guestMgr struct {
+	h          *Hub
+	mu         sync.Mutex
+	cache      map[string]cachedHostGuests
+	bootstraps map[string]*activeGuestBootstrap
+}
+
+type cachedHostGuests struct {
+	fetchedAt time.Time
+	guests    []protocol.GuestInfo
+	err       string
+}
+
+type activeGuestBootstrap struct {
+	onStage func(protocol.GuestBootstrapStage)
+
+	mu        sync.Mutex
+	acquired  bool
+	binPath   string
+	binSHA    string
+	binSize   int64
+	cleanup   func()
+	acquireFn func(ctx context.Context, goos, goarch string) (string, func(), error)
+}
+
+func (b *activeGuestBootstrap) close() {
+	b.mu.Lock()
+	c := b.cleanup
+	b.cleanup = nil
+	b.mu.Unlock()
+	if c != nil {
+		c()
+	}
+}
+
+func newGuestMgr(h *Hub) *guestMgr {
+	return &guestMgr{
+		h:          h,
+		cache:      map[string]cachedHostGuests{},
+		bootstraps: map[string]*activeGuestBootstrap{},
+	}
+}
+
+func (m *guestMgr) invalidateCache() {
+	m.mu.Lock()
+	clear(m.cache)
+	m.mu.Unlock()
+}
+
+func (m *guestMgr) registerBootstrap(id string, b *activeGuestBootstrap) {
+	m.mu.Lock()
+	m.bootstraps[id] = b
+	m.mu.Unlock()
+}
+
+func (m *guestMgr) unregisterBootstrap(id string) {
+	m.mu.Lock()
+	b := m.bootstraps[id]
+	delete(m.bootstraps, id)
+	m.mu.Unlock()
+	if b != nil {
+		b.close()
+	}
+}
+
+func (m *guestMgr) onBootstrapStage(env protocol.Envelope) {
+	st, err := protocol.DecodePayload[protocol.GuestBootstrapStage](env)
+	if err != nil {
+		return
+	}
+	m.mu.Lock()
+	b := m.bootstraps[st.BootstrapID]
+	m.mu.Unlock()
+	if b != nil && b.onStage != nil {
+		b.onStage(st)
+	}
+}
+
+func (m *guestMgr) onBinaryRequest(ctx context.Context, wc *workerConn, env protocol.Envelope) {
+	req, err := protocol.DecodePayload[protocol.GuestBinaryRequest](env)
+	if err != nil {
+		return
+	}
+	sendErr := func(msg string) {
+		m.h.sendWorkerJSON(wc, protocol.MsgGuestBinaryChunk, protocol.GuestBinaryChunk{
+			BootstrapID: req.BootstrapID,
+			OS:          req.OS,
+			Arch:        req.Arch,
+			Offset:      req.Offset,
+			Error:       msg,
+		})
+	}
+	m.mu.Lock()
+	b := m.bootstraps[req.BootstrapID]
+	m.mu.Unlock()
+	if b == nil {
+		sendErr("bootstrap session not found")
+		return
+	}
+
+	b.mu.Lock()
+	if !b.acquired {
+		path, cleanup, aerr := b.acquireFn(ctx, req.OS, req.Arch)
+		if aerr != nil {
+			b.mu.Unlock()
+			sendErr(aerr.Error())
+			return
+		}
+		sha, size, herr := fileSHA256AndSize(path)
+		if herr != nil {
+			cleanup()
+			b.mu.Unlock()
+			sendErr(herr.Error())
+			return
+		}
+		b.acquired, b.binPath, b.binSHA, b.binSize, b.cleanup = true, path, sha, size, cleanup
+	}
+	binPath, binSHA, binSize := b.binPath, b.binSHA, b.binSize
+	b.mu.Unlock()
+
+	length := req.Length
+	if length <= 0 || length > updateChunkMax {
+		length = updateChunkMax
+	}
+	f, err := os.Open(binPath)
+	if err != nil {
+		sendErr(err.Error())
+		return
+	}
+	defer f.Close()
+	if req.Offset > 0 {
+		if _, err := f.Seek(req.Offset, io.SeekStart); err != nil {
+			sendErr(err.Error())
+			return
+		}
+	}
+	buf := make([]byte, length)
+	n, rerr := io.ReadFull(f, buf)
+	if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+		sendErr(rerr.Error())
+		return
+	}
+	eof := errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) || req.Offset+int64(n) >= binSize
+	m.h.sendWorkerJSON(wc, protocol.MsgGuestBinaryChunk, protocol.GuestBinaryChunk{
+		BootstrapID: req.BootstrapID,
+		OS:          req.OS,
+		Arch:        req.Arch,
+		Offset:      req.Offset,
+		TotalSize:   binSize,
+		SHA256:      binSHA,
+		Data:        buf[:n],
+		EOF:         eof,
+	})
+}
+
+func fileSHA256AndSize(path string) (string, int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+// detectLocalWSL returns the local Windows user's default WSL distro (Tier 0, < 1 ms).
+func (s *Server) detectLocalWSL(_ context.Context, workers []store.Worker) *LocalWSLInfo {
+	distro, ok := guest.DefaultWSLDistro()
+	if !ok || distro == "" {
+		return nil
+	}
+	info := &LocalWSLInfo{Distro: distro}
+	for _, w := range workers {
+		if w.Launch == store.LaunchGuest && w.GuestKind == string(guest.KindWSL) &&
+			strings.EqualFold(w.GuestTarget, distro) && w.SSHTarget == "" {
+			info.Added = true
+			info.WorkerID = w.ID
+			info.WorkerSID = w.SID
+			info.Connected = s.hub.IsWorkerConnected(w.ID)
+			break
+		}
+	}
+	return info
+}
+
+// DiscoveredGuestView is one guest returned by GET /api/guests/discover.
+type DiscoveredGuestView struct {
+	Kind           string `json:"kind"`
+	Target         string `json:"target"`
+	Label          string `json:"label"`
+	OS             string `json:"os"`
+	Arch           string `json:"arch,omitempty"`
+	State          string `json:"state"`
+	IsDefault      bool   `json:"is_default,omitzero"`
+	IsContainer    bool   `json:"is_container,omitzero"`
+	IsDevContainer bool   `json:"is_dev_container,omitzero"`
+	Added          bool   `json:"added,omitzero"`
+	Connected      bool   `json:"connected,omitzero"`
+	WorkerID       string `json:"worker_id,omitempty"`
+	WorkerSID      string `json:"worker_sid,omitempty"`
+}
+
+// HostGuestDiscovery groups discovered guests under one host (or the local hub).
+type HostGuestDiscovery struct {
+	HostWorkerID     string                `json:"host_worker_id,omitempty"`
+	HostSID          string                `json:"host_sid,omitempty"`
+	HostName         string                `json:"host_name"`
+	IsLocal          bool                  `json:"is_local,omitzero"`
+	DefaultWSLDistro string                `json:"default_wsl_distro,omitempty"`
+	Runtimes         []string              `json:"runtimes,omitempty"`
+	Guests           []DiscoveredGuestView `json:"guests"`
+	Error            string                `json:"error,omitempty"`
+}
+
+// handleDiscoverGuests serves GET /api/guests/discover (Tier 2 on-demand enumeration).
+func (s *Server) handleDiscoverGuests(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	filterHost := strings.TrimSpace(r.URL.Query().Get("host"))
+	refresh := r.URL.Query().Get("refresh") == "1" || r.URL.Query().Get("refresh") == "true"
+
+	workers, err := s.store.ListWorkers(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	// Build a lookup of already-added guest workers by (parentID, kind, target) and by workerID.
+	type guestKey struct {
+		parent string
+		kind   string
+		target string
+	}
+	byKey := map[guestKey]store.Worker{}
+	byID := map[string]store.Worker{}
+	var localWorker *store.Worker
+	for i := range workers {
+		wk := workers[i]
+		byID[wk.ID] = wk
+		if wk.Launch == store.LaunchLocal {
+			localWorker = &workers[i]
+		}
+		if wk.Launch == store.LaunchGuest {
+			byKey[guestKey{
+				parent: wk.ParentWorkerID,
+				kind:   strings.ToLower(wk.GuestKind),
+				target: strings.ToLower(wk.GuestTarget),
+			}] = wk
+		}
+	}
+
+	annotate := func(hostID string, list []protocol.GuestInfo) []DiscoveredGuestView {
+		out := make([]DiscoveredGuestView, 0, len(list))
+		for _, g := range list {
+			v := DiscoveredGuestView{
+				Kind:           g.Kind,
+				Target:         g.Target,
+				Label:          g.Label,
+				OS:             g.OS,
+				Arch:           g.Arch,
+				State:          g.State,
+				IsDefault:      g.IsDefault,
+				IsContainer:    guest.IsContainerKind(guest.Kind(g.Kind)),
+				IsDevContainer: g.IsDevContainer,
+				WorkerID:       g.WorkerID,
+			}
+			var match store.Worker
+			found := false
+			if g.WorkerID != "" {
+				if wk, ok := byID[g.WorkerID]; ok {
+					match, found = wk, true
+				}
+			}
+			if !found {
+				if wk, ok := byKey[guestKey{parent: hostID, kind: strings.ToLower(g.Kind), target: strings.ToLower(g.Target)}]; ok {
+					match, found = wk, true
+				} else if hostID == "" && localWorker != nil {
+					if wk, ok := byKey[guestKey{parent: localWorker.ID, kind: strings.ToLower(g.Kind), target: strings.ToLower(g.Target)}]; ok {
+						match, found = wk, true
+					}
+				}
+			}
+			if found {
+				v.Added = true
+				v.WorkerID = match.ID
+				v.WorkerSID = match.SID
+				v.Connected = s.hub.IsWorkerConnected(match.ID)
+			}
+			out = append(out, v)
+		}
+		return out
+	}
+
+	type hostTarget struct {
+		workerID   string
+		sid        string
+		name       string
+		isLocal    bool
+		defaultWSL string
+		runtimes   []string
+	}
+	var targets []hostTarget
+
+	// Include local hub drivers if no connected LaunchLocal worker is handling them,
+	// or if the caller explicitly asked for "local".
+	localConnected := localWorker != nil && s.hub.IsWorkerConnected(localWorker.ID)
+	if !localConnected && (filterHost == "" || filterHost == "local") {
+		rts := guest.AvailableRuntimes(ctx)
+		defWSL, _ := guest.DefaultWSLDistro()
+		if len(rts) > 0 || defWSL != "" {
+			rtStrs := make([]string, len(rts))
+			for i, k := range rts {
+				rtStrs[i] = string(k)
+			}
+			targets = append(targets, hostTarget{
+				name:       s.launch.hostname(),
+				isLocal:    true,
+				defaultWSL: defWSL,
+				runtimes:   rtStrs,
+			})
+		}
+	}
+
+	// Include connected local/SSH hosts that advertise guest_runtimes or default_wsl_distro.
+	for _, wk := range workers {
+		if wk.Launch != store.LaunchLocal && wk.Launch != store.LaunchSSH {
+			continue
+		}
+		if !s.hub.IsWorkerConnected(wk.ID) {
+			continue
+		}
+		if filterHost != "" && filterHost != wk.ID && filterHost != wk.SID && !(filterHost == "local" && wk.Launch == store.LaunchLocal) {
+			continue
+		}
+		var facts protocol.MachineFacts
+		if wk.FactsJSON != "" {
+			_ = json.Unmarshal([]byte(wk.FactsJSON), &facts)
+		}
+		if len(facts.GuestRuntimes) == 0 && facts.DefaultWSLDistro == "" {
+			continue
+		}
+		targets = append(targets, hostTarget{
+			workerID:   wk.ID,
+			sid:        wk.SID,
+			name:       wk.Name,
+			isLocal:    wk.Launch == store.LaunchLocal,
+			defaultWSL: facts.DefaultWSLDistro,
+			runtimes:   facts.GuestRuntimes,
+		})
+	}
+
+	results := make([]HostGuestDiscovery, len(targets))
+	var wg sync.WaitGroup
+	for i, tgt := range targets {
+		wg.Add(1)
+		go func(idx int, t hostTarget) {
+			defer wg.Done()
+			cacheKey := t.workerID
+			if cacheKey == "" {
+				cacheKey = "local"
+			}
+			var rawGuests []protocol.GuestInfo
+			var listErr string
+
+			if !refresh {
+				s.hub.guests.mu.Lock()
+				cached, ok := s.hub.guests.cache[cacheKey]
+				s.hub.guests.mu.Unlock()
+				if ok && time.Since(cached.fetchedAt) < guestDiscoverCacheTTL {
+					rawGuests, listErr = cached.guests, cached.err
+					results[idx] = HostGuestDiscovery{
+						HostWorkerID:     t.workerID,
+						HostSID:          t.sid,
+						HostName:         t.name,
+						IsLocal:          t.isLocal,
+						DefaultWSLDistro: t.defaultWSL,
+						Runtimes:         t.runtimes,
+						Guests:           annotate(t.workerID, rawGuests),
+						Error:            listErr,
+					}
+					return
+				}
+			}
+
+			if t.workerID == "" {
+				discovered := guest.ListAll(ctx, syrehome.SyredStateDir(s.launch.syredHome))
+				for _, g := range discovered {
+					rawGuests = append(rawGuests, protocol.GuestInfo{
+						Kind:           string(g.Kind),
+						Target:         g.Target,
+						Label:          g.Label,
+						OS:             g.OS,
+						Arch:           g.Arch,
+						State:          g.State,
+						IsDefault:      g.IsDefault,
+						IsDevContainer: g.IsDevContainer,
+						WorkerID:       g.WorkerID,
+					})
+				}
+			} else {
+				rctx, cancel := context.WithTimeout(ctx, guestDiscoverTimeout)
+				env, rerr := s.hub.RequestWorker(rctx, t.workerID, protocol.MsgGuestList, protocol.GuestListRequest{})
+				cancel()
+				if rerr != nil {
+					listErr = rerr.Error()
+				} else if res, derr := protocol.DecodePayload[protocol.GuestListResult](env); derr != nil {
+					listErr = derr.Error()
+				} else if res.Error != "" {
+					listErr = res.Error
+				} else {
+					rawGuests = res.Guests
+				}
+			}
+
+			s.hub.guests.mu.Lock()
+			s.hub.guests.cache[cacheKey] = cachedHostGuests{
+				fetchedAt: time.Now(),
+				guests:    rawGuests,
+				err:       listErr,
+			}
+			s.hub.guests.mu.Unlock()
+
+			results[idx] = HostGuestDiscovery{
+				HostWorkerID:     t.workerID,
+				HostSID:          t.sid,
+				HostName:         t.name,
+				IsLocal:          t.isLocal,
+				DefaultWSLDistro: t.defaultWSL,
+				Runtimes:         t.runtimes,
+				Guests:           annotate(t.workerID, rawGuests),
+				Error:            listErr,
+			}
+		}(i, tgt)
+	}
+	wg.Wait()
+
+	writeJSON(w, http.StatusOK, map[string]any{"hosts": results})
+}
+
+// GuestBootstrapAPIResult is the final JSON/SSE payload returned by POST /api/guests/bootstrap.
+type GuestBootstrapAPIResult struct {
+	OK             bool   `json:"ok"`
+	WorkerID       string `json:"worker_id,omitempty"`
+	WorkerSID      string `json:"worker_sid,omitempty"`
+	Name           string `json:"name,omitempty"`
+	Kind           string `json:"kind,omitempty"`
+	Target         string `json:"target,omitempty"`
+	OS             string `json:"os,omitempty"`
+	Arch           string `json:"arch,omitempty"`
+	ServiceMode    string `json:"service_mode,omitempty"`
+	HooksInstalled bool   `json:"hooks_installed,omitzero"`
+	Error          string `json:"error,omitempty"`
+}
+
+// handleGuestBootstrap serves POST /api/guests/bootstrap (JSON or SSE).
+func (s *Server) handleGuestBootstrap(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		HostWorkerID string `json:"host_worker_id"`
+		Kind         string `json:"kind"`
+		Target       string `json:"target"`
+		User         string `json:"user"`
+		Name         string `json:"name"`
+		Sandbox      bool   `json:"sandbox"`
+		EnableMock   bool   `json:"enable_mock"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	kind := guest.Kind(strings.TrimSpace(body.Kind))
+	target := strings.TrimSpace(body.Target)
+	if !guest.ValidKind(kind) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unsupported guest kind %q", body.Kind)})
+		return
+	}
+	if target == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "target is required"})
+		return
+	}
+
+	ctx := r.Context()
+	var parent *store.Worker
+	if hid := strings.TrimSpace(body.HostWorkerID); hid != "" && hid != "local" {
+		wk, err := s.store.GetWorker(ctx, hid)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "host machine not found"})
+			return
+		}
+		if wk.Launch != store.LaunchLocal && wk.Launch != store.LaunchSSH {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "guest proxying requires a local or SSH host"})
+			return
+		}
+		if wk.Launch == store.LaunchSSH && !s.hub.IsWorkerConnected(wk.ID) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "host machine is offline"})
+			return
+		}
+		parent = &wk
+	}
+
+	streamSSE := r.URL.Query().Get("stream") == "1" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+	var sseMu sync.Mutex
+	var emitStage func(stage, label, status, detail string)
+	var flusher http.Flusher
+	if streamSSE {
+		if f, ok := w.(http.Flusher); ok {
+			flusher = f
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Connection", "keep-alive")
+			w.WriteHeader(http.StatusOK)
+			emitStage = func(stage, label, status, detail string) {
+				sseMu.Lock()
+				defer sseMu.Unlock()
+				b, _ := json.Marshal(map[string]any{
+					"type":   "stage",
+					"stage":  stage,
+					"label":  label,
+					"status": status,
+					"detail": detail,
+				}, protocol.JSONOptions)
+				_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
+				flusher.Flush()
+			}
+		}
+	}
+
+	res := s.runGuestBootstrap(ctx, parent, kind, target, body.User, body.Name, body.Sandbox, body.EnableMock, emitStage)
+	if flusher != nil {
+		sseMu.Lock()
+		b, _ := json.Marshal(map[string]any{"type": "done", "result": res}, protocol.JSONOptions)
+		_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
+		flusher.Flush()
+		sseMu.Unlock()
+		return
+	}
+	if res.OK {
+		writeJSON(w, http.StatusOK, res)
+	} else {
+		writeJSON(w, http.StatusBadGateway, res)
+	}
+}
+
+func (s *Server) runGuestBootstrap(
+	ctx context.Context,
+	parent *store.Worker,
+	kind guest.Kind,
+	target, user, name string,
+	sandbox, enableMock bool,
+	emitStage func(stage, label, status, detail string),
+) GuestBootstrapAPIResult {
+	out := GuestBootstrapAPIResult{Kind: string(kind), Target: target}
+	acquireBin := func(bctx context.Context, goos, goarch string) (string, func(), error) {
+		opts := sshutil.BootstrapOptions{
+			HubVersion: s.version,
+			CacheDir:   s.releaseCacheDir(),
+			Logger:     s.logger,
+		}
+		return sshutil.AcquireDaemonBinary(bctx, target, goos, goarch, opts, func(stage, label, detail string) {
+			if emitStage != nil {
+				emitStage(stage, label, "running", detail)
+			}
+		})
+	}
+
+	var (
+		workerID       string
+		finalName      string
+		rOS, rArch     string
+		serviceMode    string
+		hooksInstalled bool
+		parentID       string
+		parentSSHTgt   string
+		hostGroup      string
+	)
+
+	if parent == nil || parent.Launch == store.LaunchLocal {
+		drv := guest.DriverFor(kind)
+		if drv == nil {
+			out.Error = fmt.Sprintf("unsupported guest runtime %q on %s", kind, runtime.GOOS)
+			return out
+		}
+		hostGroup = s.launch.hostname()
+		if parent != nil {
+			parentID = parent.ID
+			if parent.HostGroup != "" {
+				hostGroup = parent.HostGroup
+			}
+		}
+		res, err := guest.Bootstrap(ctx, guest.BootstrapOptions{
+			Driver:     drv,
+			Target:     target,
+			User:       user,
+			Name:       name,
+			HostGroup:  hostGroup,
+			StateDir:   syrehome.SyredStateDir(s.launch.syredHome),
+			Sandbox:    sandbox,
+			EnableMock: enableMock,
+			AcquireBinary: func(bctx context.Context, goos, goarch string) (io.ReadCloser, error) {
+				p, cleanup, aerr := acquireBin(bctx, goos, goarch)
+				if aerr != nil {
+					return nil, aerr
+				}
+				f, ferr := os.Open(p)
+				if ferr != nil {
+					cleanup()
+					return nil, ferr
+				}
+				return &cleanupReadCloser{ReadCloser: f, cleanup: cleanup}, nil
+			},
+			OnStage: emitStage,
+		})
+		if err != nil {
+			out.Error = err.Error()
+			return out
+		}
+		workerID = res.Entry.WorkerID
+		finalName = res.Entry.Name
+		rOS, rArch = res.OS, res.Arch
+		serviceMode = res.ServiceMode
+		hooksInstalled = res.HooksInstalled
+	} else {
+		parentID = parent.ID
+		parentSSHTgt = parent.SSHTarget
+		hostGroup = parent.HostGroup
+		if hostGroup == "" {
+			hostGroup = parent.Name
+		}
+		grant, err := s.hubKeyGrant(ctx)
+		if err != nil {
+			out.Error = err.Error()
+			return out
+		}
+		bootstrapID := ids.UUID()
+		s.hub.guests.registerBootstrap(bootstrapID, &activeGuestBootstrap{
+			onStage: func(st protocol.GuestBootstrapStage) {
+				if emitStage != nil {
+					emitStage(st.Stage, st.Label, st.Status, st.Detail)
+				}
+			},
+			acquireFn: acquireBin,
+		})
+		defer s.hub.guests.unregisterBootstrap(bootstrapID)
+
+		rctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		env, rerr := s.hub.RequestWorker(rctx, parent.ID, protocol.MsgGuestBootstrap, protocol.GuestBootstrapRequest{
+			BootstrapID:  bootstrapID,
+			Kind:         string(kind),
+			Target:       target,
+			User:         user,
+			Name:         name,
+			HostGroup:    hostGroup,
+			HubID:        grant.HubID,
+			HubPublicKey: grant.PublicKey,
+			Sandbox:      sandbox,
+			EnableMock:   enableMock,
+		})
+		cancel()
+		if rerr != nil {
+			out.Error = rerr.Error()
+			return out
+		}
+		res, derr := protocol.DecodePayload[protocol.GuestBootstrapResult](env)
+		if derr != nil {
+			out.Error = derr.Error()
+			return out
+		}
+		if !res.OK {
+			out.Error = res.Error
+			return out
+		}
+		workerID = res.WorkerID
+		finalName = res.Name
+		rOS, rArch = res.OS, res.Arch
+		serviceMode = res.ServiceMode
+		hooksInstalled = res.HooksInstalled
+	}
+
+	isolation := "vm"
+	if guest.IsContainerKind(kind) {
+		isolation = "container"
+	}
+	row, err := s.store.EnsureWorker(ctx, store.Worker{
+		ID:             workerID,
+		Name:           finalName,
+		HostGroup:      hostGroup,
+		OS:             rOS,
+		Arch:           rArch,
+		Isolation:      isolation,
+		Launch:         store.LaunchGuest,
+		SSHTarget:      parentSSHTgt,
+		ParentWorkerID: parentID,
+		GuestKind:      string(kind),
+		GuestTarget:    target,
+	})
+	if err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	s.forgetRemoval(ctx, row.ID)
+	s.markSetupCompleted(ctx)
+	s.hub.guests.invalidateCache()
+	s.attach.ensure(row)
+	s.attach.poke(row.ID)
+	s.hub.broadcastWorkerView(ctx, row.ID)
+
+	out.OK = true
+	out.WorkerID = row.ID
+	out.WorkerSID = row.SID
+	out.Name = row.Name
+	out.OS = rOS
+	out.Arch = rArch
+	out.ServiceMode = serviceMode
+	out.HooksInstalled = hooksInstalled
+	return out
+}
+
+type cleanupReadCloser struct {
+	io.ReadCloser
+	cleanup func()
+}
+
+func (c *cleanupReadCloser) Close() error {
+	err := c.ReadCloser.Close()
+	if c.cleanup != nil {
+		c.cleanup()
+	}
+	return err
+}
+
+// startGuest restarts a guest's syred daemon via its parent host (or local driver).
+func (s *Server) startGuest(ctx context.Context, w store.Worker) error {
+	if w.SSHTarget == "" {
+		return guest.StartGuest(ctx, syrehome.SyredStateDir(s.launch.syredHome), w.ID)
+	}
+	if w.ParentWorkerID == "" {
+		return errors.New("guest has no parent host worker id")
+	}
+	if !s.hub.IsWorkerConnected(w.ParentWorkerID) {
+		return fmt.Errorf("parent host %s is offline", w.ParentWorkerID)
+	}
+	rctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	env, err := s.hub.RequestWorker(rctx, w.ParentWorkerID, protocol.MsgGuestStart, protocol.GuestActionRequest{
+		WorkerID: w.ID,
+	})
+	if err != nil {
+		return err
+	}
+	res, err := protocol.DecodePayload[protocol.GuestActionResult](env)
+	if err != nil {
+		return err
+	}
+	if !res.OK {
+		return errors.New(res.Error)
+	}
+	return nil
+}
+
+// removeGuestProxy cleans up the host-side guests.json and authorized_keys --allow entry
+// for a removed guest worker.
+func (s *Server) removeGuestProxy(ctx context.Context, w store.Worker) {
+	if w.Launch != store.LaunchGuest {
+		return
+	}
+	s.hub.guests.invalidateCache()
+	if w.SSHTarget == "" {
+		_ = guest.RemoveGuest(ctx, syrehome.SyredStateDir(s.launch.syredHome), w.ID)
+		return
+	}
+	if w.ParentWorkerID == "" || !s.hub.IsWorkerConnected(w.ParentWorkerID) {
+		return
+	}
+	hubID, _ := s.hubID(ctx)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	_, _ = s.hub.RequestWorker(rctx, w.ParentWorkerID, protocol.MsgGuestRemove, protocol.GuestActionRequest{
+		WorkerID: w.ID,
+		HubID:    hubID,
+	})
+}

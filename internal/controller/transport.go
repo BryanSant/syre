@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/linkwatch"
@@ -55,6 +56,18 @@ func transportFor(launch string) string {
 		return TransportLocal
 	}
 	return TransportOutbound
+}
+
+// transportForWorker returns the transport for w, resolving LaunchGuest to TransportSSH
+// when hosted on a remote SSH machine or TransportLocal when hosted on the hub itself.
+func transportForWorker(w store.Worker) string {
+	if w.Launch == store.LaunchGuest {
+		if strings.TrimSpace(w.SSHTarget) != "" {
+			return TransportSSH
+		}
+		return TransportLocal
+	}
+	return transportFor(w.Launch)
 }
 
 type workerTransportKey struct{}
@@ -168,10 +181,11 @@ func (s *Server) hubKeyGrant(ctx context.Context) (*sshutil.HubKeyGrant, error) 
 type attacher struct {
 	s *Server
 
-	// dialSSH and dialLocal open the byte stream to a machine's syred socket; tests
-	// replace them. dialSSH's error carries ssh's own message when it fails early.
+	// dialSSH, dialLocal, and dialGuest open the byte stream to a machine's syred socket;
+	// tests replace them. dialSSH's error carries ssh's own message when it fails early.
 	dialSSH   func(ctx context.Context, target, keyPath, workerID string) (net.Conn, error)
 	dialLocal func(ctx context.Context, workerID string) (net.Conn, error)
+	dialGuest func(ctx context.Context, w store.Worker) (net.Conn, error)
 
 	minBackoff, maxBackoff time.Duration
 	// watchEvery and watchAddrs override the wake / network watcher (tests).
@@ -198,15 +212,35 @@ func newAttacher(s *Server) *attacher {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", path)
 		},
+		dialGuest: func(ctx context.Context, w store.Worker) (net.Conn, error) {
+			stateDir := syrehome.SyredStateDir(s.launch.syredHome)
+			reg, err := guest.LoadRegistry(stateDir)
+			if err != nil {
+				return nil, err
+			}
+			entry, ok := reg.Get(w.ID)
+			if !ok {
+				return nil, fmt.Errorf("%s: guest %s not registered in %s", sshutil.DaemonDownMarker, w.ID, guest.RegistryPath(stateDir))
+			}
+			drv := guest.DriverFor(entry.Kind)
+			if drv == nil {
+				return nil, fmt.Errorf("unsupported guest driver %q", entry.Kind)
+			}
+			cmd, err := drv.AttachCmd(ctx, entry)
+			if err != nil {
+				return nil, err
+			}
+			return sshutil.StartCommandConn(cmd)
+		},
 		minBackoff: time.Second,
 		maxBackoff: 30 * time.Second,
 		loops:      map[string]*attachLoop{},
 	}
 }
 
-// ensure starts w's attach loop if w uses the ssh or local transport and has none.
+// ensure starts w's attach loop if w uses the ssh, local, or guest transport and has none.
 func (a *attacher) ensure(w store.Worker) {
-	if t := transportFor(w.Launch); t != TransportSSH && t != TransportLocal {
+	if t := transportForWorker(w); t != TransportSSH && t != TransportLocal {
 		return
 	}
 	a.mu.Lock()
@@ -335,7 +369,7 @@ func (a *attacher) run(ctx context.Context, workerID string, loop *attachLoop) {
 				return
 			}
 		} else {
-			t := transportFor(w.Launch)
+			t := transportForWorker(w)
 			if t != TransportSSH && t != TransportLocal {
 				return
 			}
@@ -405,15 +439,19 @@ func (a *attacher) run(ctx context.Context, workerID string, loop *attachLoop) {
 // attachOnce opens one link to w's syred and serves it until it ends. up reports
 // whether the WebSocket was established.
 func (a *attacher) attachOnce(ctx context.Context, w store.Worker) (up bool, err error) {
-	t := transportFor(w.Launch)
+	t := transportForWorker(w)
 	var conn net.Conn
-	switch t {
-	case TransportSSH:
+	switch {
+	case t == TransportSSH:
 		key := a.s.hubKeyPath()
 		if key == "" {
 			return false, errors.New("the hub has no SSH key")
 		}
 		conn, err = a.dialSSH(ctx, w.SSHTarget, key, w.ID)
+	case w.Launch == store.LaunchGuest:
+		if conn, err = a.dialGuest(ctx, w); err != nil {
+			err = errDaemonSocket{err}
+		}
 	default:
 		if conn, err = a.dialLocal(ctx, w.ID); err != nil {
 			err = errDaemonSocket{err}

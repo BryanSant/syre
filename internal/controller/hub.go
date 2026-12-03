@@ -264,6 +264,8 @@ type Hub struct {
 	version string
 	// updates is the self-update state (update.go).
 	updates *updateMgr
+	// guests holds guest discovery cache and active guest bootstrap streams (guests.go).
+	guests *guestMgr
 
 	// questions is the question queue's in-memory state (questions.go).
 	questions questionState
@@ -397,6 +399,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	}
 	h.goBackground(h.trackers.Run)
 	h.updates = newUpdateMgr(h)
+	h.guests = newGuestMgr(h)
 	return h
 }
 

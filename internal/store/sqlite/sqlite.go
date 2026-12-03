@@ -235,13 +235,16 @@ func (s *SQLiteStore) EnsureWorker(ctx context.Context, w store.Worker) (store.W
 	}
 	if _, err := s.db.ExecContext(ctx, `
 		INSERT INTO workers (id, sid, name, host_group, os, arch, isolation, permission_mode, agents_json, tags_json, max_concurrent, status, last_seen_at,
-			launch, ssh_target)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '{}', ?, 'offline', ?, ?, ?)
+			launch, ssh_target, parent_worker_id, guest_kind, guest_target)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '{}', ?, 'offline', ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			launch = excluded.launch,
-			ssh_target = excluded.ssh_target
+			ssh_target = excluded.ssh_target,
+			parent_worker_id = excluded.parent_worker_id,
+			guest_kind = excluded.guest_kind,
+			guest_target = excluded.guest_target
 	`, w.ID, sid, w.Name, w.HostGroup, w.OS, w.Arch, w.Isolation, string(w.PermissionMode), w.MaxConcurrent,
-		formatTime(w.LastSeenAt), w.Launch, w.SSHTarget); err != nil {
+		formatTime(w.LastSeenAt), w.Launch, w.SSHTarget, w.ParentWorkerID, w.GuestKind, w.GuestTarget); err != nil {
 		return store.Worker{}, err
 	}
 	return s.GetWorker(ctx, w.ID)
@@ -320,7 +323,8 @@ func (s *SQLiteStore) SetWorkerPolicy(ctx context.Context, id, policyJSON string
 
 // workerColumns is the column list scanWorker reads, in order.
 const workerColumns = `id, sid, name, host_group, os, arch, isolation, permission_mode, agents_json, tags_json, max_concurrent, status, last_seen_at, facts_json, facts_updated_at, version,
-		launch, ssh_target, launch_state, launch_error, launch_at, drained, drained_at, default_shell, agents_use_git_bash, policy_json`
+		launch, ssh_target, launch_state, launch_error, launch_at, drained, drained_at, default_shell, agents_use_git_bash, policy_json,
+		parent_worker_id, guest_kind, guest_target`
 
 func scanWorker(scanner interface{ Scan(...any) error }) (store.Worker, error) {
 	var (
@@ -340,6 +344,7 @@ func scanWorker(scanner interface{ Scan(...any) error }) (store.Worker, error) {
 		&w.ID, &w.SID, &w.Name, &w.HostGroup, &w.OS, &w.Arch, &w.Isolation, &perm,
 		&agentsJSON, &tagsJSON, &w.MaxConcurrent, &w.Status, &lastSeen, &factsJSON, &factsUpdated, &w.Version,
 		&w.Launch, &w.SSHTarget, &w.LaunchState, &w.LaunchError, &launchAt, &drained, &drainedAt, &w.DefaultShell, &agentsUseGitBash, &w.PolicyJSON,
+		&w.ParentWorkerID, &w.GuestKind, &w.GuestTarget,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Worker{}, store.ErrNotFound

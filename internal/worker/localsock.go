@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/google/uuid"
 )
@@ -146,4 +147,28 @@ func Attach(ctx context.Context, path string, in io.Reader, out io.Writer) error
 		// back on this stream, and a daemon that closed has nothing more to say.
 		return err
 	}
+}
+
+// AttachOrGuest attaches to a local daemon socket for workerID, or—when no local socket
+// exists—looks up workerID in <stateDir>/guests.json and proxies stdio through the
+// matching guest driver's ExecAttach (docs/design/guest-machines.md).
+func AttachOrGuest(ctx context.Context, stateDir, workerID string, in io.Reader, out, errOut io.Writer) error {
+	path := LocalSocketPath(stateDir, workerID)
+	if path == "" {
+		return errors.New("no state directory for the local socket")
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return Attach(ctx, path, in, out)
+	}
+	reg, err := guest.LoadRegistry(stateDir)
+	if err == nil {
+		if entry, ok := reg.Get(workerID); ok {
+			drv := guest.DriverFor(entry.Kind)
+			if drv == nil {
+				return fmt.Errorf("guest %s uses unsupported driver %q", workerID, entry.Kind)
+			}
+			return guest.ExecAttach(ctx, drv, entry, in, out, errOut)
+		}
+	}
+	return Attach(ctx, path, in, out)
 }

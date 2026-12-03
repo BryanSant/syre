@@ -67,6 +67,9 @@ describe('AddMachinePanelComponent SSH bootstrap', () => {
       if (url === '/api/setup') {
         return new Response(JSON.stringify(setupWith({})), { status: 200 });
       }
+      if (url.startsWith('/api/guests/discover')) {
+        return new Response(JSON.stringify({ hosts: [] }), { status: 200 });
+      }
       throw new Error(`unexpected ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -211,6 +214,9 @@ describe('AddMachinePanelComponent this machine', () => {
     setup = setupWith({});
     fleetWorkers = [];
     fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/guests/discover')) {
+        return new Response(JSON.stringify({ hosts: [] }), { status: 200 });
+      }
       switch (url) {
         case '/api/ssh/hosts':
           return new Response(JSON.stringify({ hosts: [] }), { status: 200 });
@@ -322,5 +328,69 @@ describe('AddMachinePanelComponent this machine', () => {
     const fixture = await create();
     expect(text(fixture)).toContain('syred not found: Put syred next to the syre binary.');
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="add-local"]')).toBeNull();
+  });
+
+  it('shows local default WSL distro immediately and bootstraps it on click', async () => {
+    setup = {
+      ...setupWith({}),
+      local_wsl_default: { distro: 'Ubuntu-24.04', added: false, connected: false },
+    };
+    const fixture = await create();
+    expect(text(fixture)).toContain('WSL · Ubuntu-24.04');
+    const wslBtn = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="add-local-wsl"]');
+    expect(wslBtn).not.toBeNull();
+
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/guests/bootstrap?stream=1') {
+        return sseResponse([
+          { type: 'stage', label: 'Installing syred', detail: 'linux/amd64' },
+          { type: 'done', result: { ok: true, worker_id: 'w-wsl', name: 'studio-Ubuntu-24.04', kind: 'wsl', target: 'Ubuntu-24.04' } },
+        ]);
+      }
+      if (url === '/api/setup') return new Response(JSON.stringify(setup), { status: 200 });
+      if (url.startsWith('/api/guests/discover')) return new Response(JSON.stringify({ hosts: [] }), { status: 200 });
+      if (url === '/api/fleet') return new Response(JSON.stringify({ workers: [], tasks: [] }), { status: 200 });
+      throw new Error(`unexpected ${url}`);
+    });
+
+    await fixture.componentInstance.bootstrapGuest('', 'wsl', 'Ubuntu-24.04');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.guestStatusMsg()).toContain('studio-Ubuntu-24.04');
+  });
+
+  it('groups discovered VMs inline and collapses raw containers', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/ssh/hosts') return new Response(JSON.stringify({ hosts: [] }), { status: 200 });
+      if (url === '/api/setup') return new Response(JSON.stringify(setup), { status: 200 });
+      if (url.startsWith('/api/guests/discover')) {
+        return new Response(
+          JSON.stringify({
+            hosts: [
+              {
+                host_worker_id: 'w-win',
+                host_name: 'winbox',
+                guests: [
+                  { kind: 'wsl', target: 'Arch', label: 'Arch', os: 'linux', state: 'running', is_container: false },
+                  { kind: 'docker', target: 'devbox', label: 'devbox (ubuntu)', os: 'linux', state: 'running', is_container: true, is_dev_container: true },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    const fixture = await create();
+    await vi.waitFor(() => expect(fixture.componentInstance.guestsLoading()).toBe(false));
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelectorAll('[data-testid="guest-vm-row"]').length).toBe(1);
+    expect(el.querySelectorAll('[data-testid="guest-container-row"]').length).toBe(0);
+
+    el.querySelector<HTMLButtonElement>('[data-testid="toggle-containers"]')?.click();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('[data-testid="guest-container-row"]').length).toBe(1);
   });
 });

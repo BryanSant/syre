@@ -35,6 +35,20 @@ func parseSyredVersion(out string) string {
 	return ""
 }
 
+// AcquireDaemonBinary returns the local path of a ready-to-transfer syred binary for
+// rOS/rArch and a cleanup function for any temporary extracted files.
+func AcquireDaemonBinary(
+	ctx context.Context,
+	target, rOS, rArch string,
+	opts BootstrapOptions,
+	notify func(stage, label, detail string),
+) (binPath string, cleanup func(), err error) {
+	if notify == nil {
+		notify = func(string, string, string) {}
+	}
+	return acquireDaemonBinary(ctx, target, rOS, rArch, opts, notify)
+}
+
 // acquireDaemonBinary returns the local path of a ready-to-transfer syred binary for
 // rOS/rArch and a cleanup function for any temporary extracted files.
 //

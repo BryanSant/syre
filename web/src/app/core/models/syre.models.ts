@@ -412,10 +412,71 @@ export interface LocalHostInfo {
   error?: string;
 }
 
+export interface LocalWSLInfo {
+  distro: string;
+  added: boolean;
+  connected: boolean;
+  worker_id?: string;
+  worker_sid?: string;
+}
+
 export interface SetupStatus {
   /** First run: no machines and the Add Machine dialog was never completed or dismissed. */
   needs_setup: boolean;
   local: LocalHostInfo;
+  /** Local Windows user's default WSL distribution (Tier 0 Registry discovery). */
+  local_wsl_default?: LocalWSLInfo;
+}
+
+export interface DiscoveredGuest {
+  kind: string;
+  target: string;
+  label: string;
+  os: string;
+  arch?: string;
+  state: string;
+  is_default?: boolean;
+  is_container?: boolean;
+  is_dev_container?: boolean;
+  added?: boolean;
+  connected?: boolean;
+  worker_id?: string;
+  worker_sid?: string;
+}
+
+export interface HostGuestDiscovery {
+  host_worker_id?: string;
+  host_sid?: string;
+  host_name: string;
+  is_local?: boolean;
+  default_wsl_distro?: string;
+  runtimes?: string[];
+  guests: DiscoveredGuest[];
+  error?: string;
+}
+
+export interface GuestBootstrapRequest {
+  host_worker_id?: string;
+  kind: string;
+  target: string;
+  user?: string;
+  name?: string;
+  sandbox?: boolean;
+  enable_mock?: boolean;
+}
+
+export interface GuestBootstrapResult {
+  ok: boolean;
+  worker_id?: string;
+  worker_sid?: string;
+  name?: string;
+  kind?: string;
+  target?: string;
+  os?: string;
+  arch?: string;
+  service_mode?: string;
+  hooks_installed?: boolean;
+  error?: string;
 }
 
 /** POST /api/machines/join-codes: a short-lived code for `syred join` (SYR-RK9YD). */

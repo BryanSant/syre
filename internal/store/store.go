@@ -56,6 +56,12 @@ type Worker struct {
 	LaunchError string     `json:"launch_error,omitempty"`
 	LaunchAt    *time.Time `json:"launch_at,omitzero"`
 
+	// Host-proxied guest fields (Launch == LaunchGuest, docs/design/guest-machines.md).
+	// ParentWorkerID is empty when the guest is hosted directly by the local hub.
+	ParentWorkerID string `json:"parent_worker_id,omitempty"`
+	GuestKind      string `json:"guest_kind,omitempty"`
+	GuestTarget    string `json:"guest_target,omitempty"`
+
 	// Drained machines finish their current work and receive nothing new (persisted).
 	Drained   bool       `json:"drained"`
 	DrainedAt *time.Time `json:"drained_at,omitzero"`
@@ -108,6 +114,7 @@ const (
 	LaunchManual = ""
 	LaunchLocal  = "local"
 	LaunchSSH    = "ssh"
+	LaunchGuest  = "guest"
 
 	LaunchStateNone     = ""
 	LaunchStateStarting = "starting"

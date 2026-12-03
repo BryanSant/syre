@@ -75,6 +75,7 @@ type Daemon struct {
 	// process was started, pendingRestart is the restart an update asked for, and
 	// stopRun ends Run so the update can restart the process.
 	upd            updater
+	guestStreams   guestBinaryStreams
 	restartCtx     RestartContext
 	pendingRestart *selfupdate.Restarter
 	stopRun        context.CancelFunc
@@ -962,6 +963,9 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		return
 	}
 	if d.handleUpdateMessage(env) {
+		return
+	}
+	if d.handleGuestMessage(daemonCtx, env) {
 		return
 	}
 	switch env.Type {

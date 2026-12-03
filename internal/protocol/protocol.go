@@ -344,6 +344,13 @@ type MachineFacts struct {
 	ContainerImage string `json:"container_image,omitempty"`
 	Containerfile  string `json:"containerfile,omitempty"`
 
+	// GuestRuntimes lists host-proxied guest runtimes cheaply detected on this machine
+	// (e.g. "wsl", "docker", "podman", "apple-container", "lima", "orbstack").
+	GuestRuntimes []string `json:"guest_runtimes,omitempty"`
+	// DefaultWSLDistro (Windows) is the user's default WSL distribution name read from
+	// HKCU\...\Lxss (< 1 ms, no subprocess).
+	DefaultWSLDistro string `json:"default_wsl_distro,omitempty"`
+
 	CollectedAt time.Time `json:"collected_at"`
 }
 

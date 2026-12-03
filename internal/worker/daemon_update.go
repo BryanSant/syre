@@ -69,16 +69,31 @@ func (d *Daemon) PendingRestart() *selfupdate.Restarter {
 }
 
 // updateUnsupported says why this syred cannot replace its own binary ("" when it can):
-// in a container the image owns it.
+// in a container the image owns it unless the binary sits in a user-writable directory
+// (such as host-injected ~/.local/bin/syred for guest machines).
 func updateUnsupported() string {
 	if runtime.GOOS == "linux" {
 		for _, f := range []string{"/run/.containerenv", "/.dockerenv"} {
 			if _, err := os.Stat(f); err == nil {
+				if exe, err := updateExe(); err == nil && isDirWritable(filepath.Dir(exe)) {
+					return ""
+				}
 				return "syred runs in a container; update it by pulling the new syred image"
 			}
 		}
 	}
 	return ""
+}
+
+func isDirWritable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".syred-write-check-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
 }
 
 func (d *Daemon) handleUpdateMessage(env protocol.Envelope) bool {

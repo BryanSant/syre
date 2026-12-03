@@ -265,6 +265,8 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/fs/list", s.requireBrowserAuth(s.handleFSList))
 	s.mux.Handle("GET /api/ssh/hosts", s.requireBrowserAuth(s.handleSSHHosts))
 	s.mux.Handle("POST /api/ssh/bootstrap", s.requireBrowserAuth(s.handleSSHBootstrap))
+	s.mux.Handle("GET /api/guests/discover", s.requireBrowserAuth(s.handleDiscoverGuests))
+	s.mux.Handle("POST /api/guests/bootstrap", s.requireBrowserAuth(s.handleGuestBootstrap))
 	s.mux.Handle("GET /api/usage", s.requireBrowserAuth(s.handleGetUsage))
 	s.mux.Handle("GET /api/usage/agents", s.requireBrowserAuth(s.handleAgentUse))
 	s.mux.Handle("POST /api/usage/quotas", s.requireBrowserAuth(s.handleUpsertQuotas))
@@ -697,7 +699,11 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 		MetaJSON:  auditMeta(map[string]any{"name": name}),
 	})
 	if getErr == nil {
-		s.uninstallRemovedMachine(r.Context(), wk, connected, creds)
+		if wk.Launch == store.LaunchGuest {
+			go s.removeGuestProxy(context.WithoutCancel(r.Context()), wk)
+		} else {
+			s.uninstallRemovedMachine(r.Context(), wk, connected, creds)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }

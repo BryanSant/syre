@@ -16,6 +16,7 @@ export class SetupStore {
   readonly error = signal('');
   readonly needsSetup = computed(() => !!this.status()?.needs_setup);
   readonly local = computed(() => this.status()?.local ?? null);
+  readonly localWSLDefault = computed(() => this.status()?.local_wsl_default ?? null);
 
   async load(): Promise<SetupStatus | null> {
     this.loading.set(true);

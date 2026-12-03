@@ -485,6 +485,10 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.updates.onStatus(ctx, wc, env)
 	case protocol.MsgWorkerUpdateChunkRequest:
 		h.updates.onChunkRequest(wc, env)
+	case protocol.MsgGuestBootstrapStage:
+		h.guests.onBootstrapStage(env)
+	case protocol.MsgGuestBinaryRequest:
+		go h.guests.onBinaryRequest(ctx, wc, env)
 	}
 }
 

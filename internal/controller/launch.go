@@ -274,11 +274,21 @@ func (s *Server) detectLocal(ctx context.Context) LocalHost {
 	return v
 }
 
+// LocalWSLInfo describes the local Windows user's default WSL distro (Tier 0 discovery).
+type LocalWSLInfo struct {
+	Distro    string `json:"distro"`
+	Added     bool   `json:"added"`
+	Connected bool   `json:"connected"`
+	WorkerID  string `json:"worker_id,omitempty"`
+	WorkerSID string `json:"worker_sid,omitempty"`
+}
+
 // SetupStatus is GET /api/setup.
 type SetupStatus struct {
 	// NeedsSetup: first run (setup neither completed nor dismissed, and no machines).
-	NeedsSetup bool      `json:"needs_setup"`
-	Local      LocalHost `json:"local"`
+	NeedsSetup      bool          `json:"needs_setup"`
+	Local           LocalHost     `json:"local"`
+	LocalWSLDefault *LocalWSLInfo `json:"local_wsl_default,omitempty"`
 }
 
 func (s *Server) handleGetSetup(w http.ResponseWriter, r *http.Request) {
@@ -294,8 +304,9 @@ func (s *Server) handleGetSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, SetupStatus{
-		NeedsSetup: saved[setupCompletedSetting] != "true" && len(workers) == 0,
-		Local:      s.detectLocal(ctx),
+		NeedsSetup:      saved[setupCompletedSetting] != "true" && len(workers) == 0,
+		Local:           s.detectLocal(ctx),
+		LocalWSLDefault: s.detectLocalWSL(ctx, workers),
 	})
 }
 
@@ -403,6 +414,8 @@ func (s *Server) startWorker(ctx context.Context, w store.Worker) error {
 			err = s.startLocal(hctx, w)
 		case store.LaunchSSH:
 			waitID, deferred, err = s.startSSH(hctx, w)
+		case store.LaunchGuest:
+			err = s.startGuest(hctx, w)
 		default:
 			err = fmt.Errorf("unknown launch mode %q", w.Launch)
 		}

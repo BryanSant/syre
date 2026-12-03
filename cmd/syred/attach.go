@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -34,13 +33,9 @@ func newAttachCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path := worker.LocalSocketPath("", id)
-			if path == "" {
-				return errors.New("no state directory for the local socket")
-			}
 			ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
-			return worker.Attach(ctx, path, os.Stdin, os.Stdout)
+			return worker.AttachOrGuest(ctx, "", id, os.Stdin, os.Stdout, os.Stderr)
 		},
 	}
 	cmd.Flags().StringSliceVar(&allow, "allow", nil, "Worker ids this key may attach to (set in authorized_keys)")

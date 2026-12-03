@@ -11,6 +11,8 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
+  DiscoveredGuest,
+  HostGuestDiscovery,
   LocalHostInfo,
   SSHBootstrapResult,
   SSHHost,
@@ -18,7 +20,7 @@ import {
   SSH_STAGE_HOST_KEY_CONFIRMATION,
   Worker,
 } from '../core/models/syre.models';
-import { ApiClientService, SSHBootstrapEvent } from '../core/services/api-client.service';
+import { ApiClientService, GuestBootstrapEvent, SSHBootstrapEvent } from '../core/services/api-client.service';
 import { FleetStore } from '../core/state/fleet.store';
 import { SetupStore } from '../core/state/setup.store';
 import { IconComponent } from '../shared/icon.component';
@@ -178,7 +180,164 @@ function isAbort(err: unknown): boolean {
         @if (localError()) {
           <div role="alert" class="rounded-lg bg-[var(--sy-red-soft)] px-3 py-2.5 fs-11.5 text-[var(--sy-red)] break-words">{{ localError() }}</div>
         }
+        @if (localWSLDefault(); as wsl) {
+          <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-[var(--sy-raised)] transition" data-testid="local-wsl-default">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <app-icon name="terminal" [size]="14" class="text-[var(--sy-text-muted)]" />
+              <div class="min-w-0">
+                <div class="fs-12.5 font-medium text-[var(--sy-text)] truncate">WSL · {{ wsl.distro }}</div>
+                <div class="fs-11.5 text-[var(--sy-text-muted)] truncate">
+                  {{ wsl.added ? (wsl.connected ? 'Default local WSL · online' : 'Default local WSL · added') : 'Default local WSL distro — proxied without SSH' }}
+                </div>
+              </div>
+            </div>
+            <div class="shrink-0">
+              @if (wsl.added && wsl.worker_id) {
+                <button type="button" (click)="inspectMachine.emit(wsl.worker_id)" class="sy-btn sy-btn-sm">
+                  <app-icon name="check-circle" [size]="13" />
+                  <span>{{ wsl.connected ? 'Online · Details' : 'Added · Details' }}</span>
+                </button>
+              } @else if (bootstrappingGuestKey() === guestKey('', 'wsl', wsl.distro)) {
+                <span class="inline-flex items-center gap-1.5 rounded-md bg-[var(--sy-raised)] px-3 py-1 fs-11 text-[var(--sy-text)]">
+                  <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin"></span>
+                  <span>{{ guestStageLabel() || 'Installing...' }}</span>
+                </span>
+              } @else {
+                <button
+                  type="button"
+                  [disabled]="!!bootstrappingGuestKey()"
+                  (click)="bootstrapGuest('', 'wsl', wsl.distro)"
+                  class="sy-btn sy-btn-sm sy-btn-soft"
+                  data-testid="add-local-wsl"
+                >
+                  Add
+                </button>
+              }
+            </div>
+          </div>
+        }
       </div>
+
+      <!-- Discovered WSL distros, VMs & containers on connected hosts (Tier 2 on-demand) -->
+      @if (guestsLoading() || visibleGuestHosts().length > 0) {
+        <div class="space-y-2" data-testid="discovered-guests">
+          <div class="flex items-center justify-between">
+            <div class="fs-11 text-[var(--sy-text-muted)]">WSL, VMs &amp; containers</div>
+            <button
+              type="button"
+              [disabled]="guestsLoading()"
+              (click)="loadGuests(true)"
+              class="fs-11 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] transition cursor-pointer"
+            >
+              {{ guestsLoading() ? 'Scanning...' : 'Refresh' }}
+            </button>
+          </div>
+          @for (host of visibleGuestHosts(); track host.host_worker_id || host.host_name) {
+            <div class="space-y-1 rounded-lg bg-[var(--sy-surface-card)] p-2">
+              <div class="fs-11 font-medium text-[var(--sy-text-secondary)] px-1">{{ host.is_local ? 'This machine' : host.host_name }}</div>
+              @for (g of hostVMs(host); track g.kind + ':' + g.target) {
+                <div class="flex items-center justify-between gap-3 rounded-md px-2 py-1 hover:bg-[var(--sy-raised)] transition" data-testid="guest-vm-row">
+                  <div class="min-w-0">
+                    <div class="fs-12 font-medium text-[var(--sy-text)] truncate">
+                      {{ g.label }}
+                      <span class="ml-1 fs-10.5 text-[var(--sy-text-muted)] uppercase">{{ g.kind }}</span>
+                    </div>
+                    <div class="fs-11 text-[var(--sy-text-muted)] truncate">{{ g.is_default ? 'Default · ' : '' }}{{ g.state }}</div>
+                  </div>
+                  <div class="shrink-0">
+                    @if (g.added && g.worker_id) {
+                      <button type="button" (click)="inspectMachine.emit(g.worker_id)" class="sy-btn sy-btn-sm">
+                        <app-icon name="check-circle" [size]="13" />
+                        <span>Added · Details</span>
+                      </button>
+                    } @else if (bootstrappingGuestKey() === guestKey(host.host_worker_id || '', g.kind, g.target)) {
+                      <span class="inline-flex items-center gap-1.5 rounded-md bg-[var(--sy-raised)] px-2.5 py-1 fs-11 text-[var(--sy-text)]">
+                        <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin"></span>
+                        <span>{{ guestStageLabel() || 'Installing...' }}</span>
+                      </span>
+                    } @else {
+                      <button
+                        type="button"
+                        [disabled]="!!bootstrappingGuestKey()"
+                        (click)="bootstrapGuest(host.host_worker_id || '', g.kind, g.target)"
+                        class="sy-btn sy-btn-sm sy-btn-soft"
+                      >
+                        Add
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+              @if (hostContainers(host).length > 0) {
+                <div class="pt-1">
+                  <button
+                    type="button"
+                    (click)="toggleContainers(host.host_worker_id || host.host_name)"
+                    class="w-full flex items-center justify-between px-2 py-1 fs-11 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] cursor-pointer"
+                    data-testid="toggle-containers"
+                  >
+                    <span>Containers ({{ hostContainers(host).length }})</span>
+                    <span>{{ containersExpanded(host.host_worker_id || host.host_name) ? 'Hide' : 'Show' }}</span>
+                  </button>
+                  @if (containersExpanded(host.host_worker_id || host.host_name)) {
+                    <div class="space-y-1 pt-1">
+                      <input
+                        type="text"
+                        [ngModel]="containerFilter()"
+                        (ngModelChange)="containerFilter.set($event)"
+                        placeholder="Filter containers..."
+                        class="sy-field w-full fs-11.5"
+                      />
+                      @for (c of filteredContainers(host); track c.kind + ':' + c.target) {
+                        <div class="flex items-center justify-between gap-3 rounded-md px-2 py-1 hover:bg-[var(--sy-raised)] transition" data-testid="guest-container-row">
+                          <div class="min-w-0">
+                            <div class="fs-12 text-[var(--sy-text)] truncate">
+                              {{ c.label }}
+                              @if (c.is_dev_container) {
+                                <span class="ml-1 fs-10 text-[var(--sy-blue)]">devcontainer</span>
+                              }
+                            </div>
+                            <div class="fs-11 text-[var(--sy-text-muted)]">{{ c.kind }} · {{ c.state }}</div>
+                          </div>
+                          <div class="shrink-0">
+                            @if (c.added && c.worker_id) {
+                              <button type="button" (click)="inspectMachine.emit(c.worker_id)" class="sy-btn sy-btn-sm">Added</button>
+                            } @else if (bootstrappingGuestKey() === guestKey(host.host_worker_id || '', c.kind, c.target)) {
+                              <span class="fs-11 text-[var(--sy-text-muted)]">{{ guestStageLabel() || 'Installing...' }}</span>
+                            } @else {
+                              <button
+                                type="button"
+                                [disabled]="!!bootstrappingGuestKey()"
+                                (click)="bootstrapGuest(host.host_worker_id || '', c.kind, c.target)"
+                                class="sy-btn sy-btn-sm sy-btn-soft"
+                              >
+                                Add
+                              </button>
+                            }
+                          </div>
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+          @if (bootstrappingGuestKey() && guestStageDetail()) {
+            <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2 flex items-center gap-2 fs-11.5 text-[var(--sy-text-secondary)]">
+              <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin shrink-0"></span>
+              <span class="font-medium text-[var(--sy-text)]">{{ guestStageLabel() }}:</span>
+              <span class="truncate">{{ guestStageDetail() }}</span>
+            </div>
+          }
+          @if (guestStatusMsg()) {
+            <div class="rounded-lg bg-[var(--sy-green-soft)] px-3 py-2 fs-11.5 text-[var(--sy-green)]">{{ guestStatusMsg() }}</div>
+          }
+          @if (guestErrorMsg()) {
+            <div role="alert" class="rounded-lg bg-[var(--sy-red-soft)] px-3 py-2 fs-11.5 text-[var(--sy-red)] break-words">{{ guestErrorMsg() }}</div>
+          }
+        </div>
+      }
 
       <!-- From your ssh config -->
       <div class="space-y-2">
@@ -365,6 +524,19 @@ export class AddMachinePanelComponent implements OnInit, OnDestroy {
   readonly hostKeyChanged = computed(() => /host key .* has changed/i.test(this.sshErrorMsg()));
 
   readonly local = this.setup.local;
+  readonly localWSLDefault = this.setup.localWSLDefault;
+  readonly guestHosts = signal<HostGuestDiscovery[]>([]);
+  readonly guestsLoading = signal(false);
+  readonly bootstrappingGuestKey = signal('');
+  readonly guestStageLabel = signal('');
+  readonly guestStageDetail = signal('');
+  readonly guestStatusMsg = signal('');
+  readonly guestErrorMsg = signal('');
+  readonly expandedContainers = signal<Record<string, boolean>>({});
+  readonly containerFilter = signal('');
+  readonly visibleGuestHosts = computed(() =>
+    this.guestHosts().filter((h) => this.hostVMs(h).length > 0 || this.hostContainers(h).length > 0),
+  );
   readonly localSummary = computed(() => {
     const lh = this.local();
     return lh ? localHostSummary(lh) : '';
@@ -390,6 +562,7 @@ export class AddMachinePanelComponent implements OnInit, OnDestroy {
 
   async ngOnInit(): Promise<void> {
     void this.setup.load();
+    void this.loadGuests(false);
     this.sshHostsLoading.set(true);
     try {
       const res = await this.api.listSSHHosts();
@@ -523,6 +696,101 @@ export class AddMachinePanelComponent implements OnInit, OnDestroy {
     await this.bootstrapSSHHost(target);
     if (!this.sshErrorMsg() && !this.hostKeyPrompt()) {
       this.customSshTarget.set('');
+    }
+  }
+
+  guestKey(hostId: string, kind: string, target: string): string {
+    return `${hostId}:${kind}:${target}`;
+  }
+
+  hostVMs(host: HostGuestDiscovery): DiscoveredGuest[] {
+    const localWSL = this.localWSLDefault()?.distro.toLowerCase() ?? '';
+    return (host.guests ?? []).filter((g) => {
+      if (g.is_container) return false;
+      // Avoid duplicating the local default WSL distro already shown under "This machine".
+      if (host.is_local && g.kind === 'wsl' && localWSL && g.target.toLowerCase() === localWSL) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  hostContainers(host: HostGuestDiscovery): DiscoveredGuest[] {
+    return (host.guests ?? []).filter((g) => !!g.is_container);
+  }
+
+  filteredContainers(host: HostGuestDiscovery): DiscoveredGuest[] {
+    const q = this.containerFilter().trim().toLowerCase();
+    const list = this.hostContainers(host);
+    if (!q) return list;
+    return list.filter((c) => c.label.toLowerCase().includes(q) || c.target.toLowerCase().includes(q));
+  }
+
+  toggleContainers(hostKey: string): void {
+    this.expandedContainers.update((m) => ({ ...m, [hostKey]: !m[hostKey] }));
+  }
+
+  containersExpanded(hostKey: string): boolean {
+    return !!this.expandedContainers()[hostKey];
+  }
+
+  async loadGuests(refresh: boolean): Promise<void> {
+    this.guestsLoading.set(true);
+    try {
+      const res = await this.api.discoverGuests({ refresh });
+      this.guestHosts.set(res.hosts ?? []);
+    } catch {
+      this.guestHosts.set([]);
+    } finally {
+      this.guestsLoading.set(false);
+    }
+  }
+
+  async bootstrapGuest(hostWorkerId: string, kind: string, target: string): Promise<void> {
+    const key = this.guestKey(hostWorkerId, kind, target);
+    if (this.bootstrappingGuestKey()) return;
+    this.bootstrappingGuestKey.set(key);
+    this.guestStageLabel.set('Probing guest');
+    this.guestStageDetail.set(`Preparing ${target}...`);
+    this.guestStatusMsg.set('');
+    this.guestErrorMsg.set('');
+    const abort = new AbortController();
+    this.bootstrapAbort = abort;
+    try {
+      const result = await this.api.bootstrapGuest(
+        {
+          host_worker_id: hostWorkerId || undefined,
+          kind,
+          target,
+          sandbox: this.sandbox(),
+          enable_mock: this.enableMock(),
+        },
+        {
+          signal: abort.signal,
+          onEvent: (ev: GuestBootstrapEvent) => {
+            if (ev.type === 'stage') {
+              const st = ev as { label?: string; detail?: string };
+              this.guestStageLabel.set(st.label || 'Working');
+              this.guestStageDetail.set(st.detail || '');
+            }
+          },
+        },
+      );
+      if (!result.ok) {
+        this.guestErrorMsg.set(result.error || `Failed to add ${target}`);
+        return;
+      }
+      this.setup.markCompleted();
+      this.guestStatusMsg.set(`syred ready on ${result.name || target}.`);
+      await Promise.all([this.setup.load(), this.loadGuests(true), this.fleet.refresh()]);
+    } catch (err) {
+      if (isAbort(err)) return;
+      this.guestErrorMsg.set(err instanceof Error ? err.message : `Guest bootstrap failed for ${target}`);
+    } finally {
+      if (this.bootstrapAbort === abort) this.bootstrapAbort = null;
+      this.bootstrappingGuestKey.set('');
+      this.guestStageLabel.set('');
+      this.guestStageDetail.set('');
     }
   }
 

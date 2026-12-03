@@ -40,6 +40,9 @@ import {
   SSHBootstrapResult,
   SetupStatus,
   AddLocalWorkerResult,
+  GuestBootstrapRequest,
+  GuestBootstrapResult,
+  HostGuestDiscovery,
   JoinCode,
   JoinCodeStatus,
   MachineCredentialInfo,
@@ -147,6 +150,11 @@ export interface SSHBootstrapRequest {
 export type SSHBootstrapEvent =
   | { type: 'stage'; stage?: string; label?: string; detail?: string }
   | { type: 'done'; result: SSHBootstrapResult }
+  | { type: string; [key: string]: unknown };
+
+export type GuestBootstrapEvent =
+  | { type: 'stage'; stage?: string; label?: string; status?: string; detail?: string }
+  | { type: 'done'; result: GuestBootstrapResult }
   | { type: string; [key: string]: unknown };
 
 export interface SSHBootstrapOptions {
@@ -1244,6 +1252,43 @@ export class ApiClientService {
     }
     if (!result) {
       throw new Error('SSH bootstrap ended without a result');
+    }
+    return result;
+  }
+
+  /** On-demand Tier 2 discovery of WSL distros, VMs, and containers on connected hosts. */
+  discoverGuests(opts: { host?: string; refresh?: boolean } = {}): Promise<{ hosts: HostGuestDiscovery[] }> {
+    const params = new URLSearchParams();
+    if (opts.host) params.set('host', opts.host);
+    if (opts.refresh) params.set('refresh', '1');
+    const qs = params.toString();
+    return this.request(`/api/guests/discover${qs ? `?${qs}` : ''}`);
+  }
+
+  /** Bootstraps a host-proxied guest machine (WSL, container, or VM) with SSE stage updates. */
+  async bootstrapGuest(
+    req: GuestBootstrapRequest,
+    opts: { signal?: AbortSignal; onEvent?: (ev: GuestBootstrapEvent) => void } = {},
+  ): Promise<GuestBootstrapResult> {
+    const res = await this.send('/api/guests/bootstrap?stream=1', {
+      method: 'POST',
+      headers: { Accept: 'text/event-stream' },
+      body: JSON.stringify(req),
+      signal: opts.signal,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('text/event-stream') || !res.body) {
+      return (await res.json()) as GuestBootstrapResult;
+    }
+    let result: GuestBootstrapResult | null = null;
+    for await (const ev of readServerSentEvents<GuestBootstrapEvent>(res.body)) {
+      opts.onEvent?.(ev);
+      if (ev.type === 'done' && 'result' in ev && ev.result) {
+        result = ev.result as GuestBootstrapResult;
+      }
+    }
+    if (!result) {
+      throw new Error('Guest bootstrap ended without a result');
     }
     return result;
   }

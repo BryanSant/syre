@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -41,7 +42,17 @@ func CollectMachineFacts(parentCtx context.Context) protocol.MachineFacts {
 	f.Shells = drivers.DetectShells()
 	collectToolAndAuthCapabilities(ctx, &f)
 	f.GPUs = collectGPUs(ctx, f.RAMTotalMB)
+	collectGuestCapabilities(ctx, &f)
 	return f
+}
+
+func collectGuestCapabilities(ctx context.Context, f *protocol.MachineFacts) {
+	if def, ok := guest.DefaultWSLDistro(); ok {
+		f.DefaultWSLDistro = def
+	}
+	for _, k := range guest.AvailableRuntimes(ctx) {
+		f.GuestRuntimes = append(f.GuestRuntimes, string(k))
+	}
 }
 
 func classifyVirtualization(f *protocol.MachineFacts) string {
