@@ -36,6 +36,7 @@ const (
 	EvPermission = "permission" // {id, state: granted|denied|default}
 	EvOpen       = "open"       // {url}: a path in the app (a notification click)
 	EvWindow     = "window"     // {insetLeft, insetRight, fullScreen}: where the window's buttons are
+	EvFileDrop   = "fileDrop"   // {paths: string[]}: local filesystem paths dropped onto the desktop window (SYR-7Z8RR)
 )
 
 // Message is one message from the page.
@@ -143,4 +144,29 @@ func EventScript(detail any) string {
 		return ""
 	}
 	return "window.dispatchEvent(new CustomEvent('syrehost', { detail: " + string(b) + " }));"
+}
+
+const (
+	maxDroppedPaths = 32
+	maxDroppedPath  = 4096
+)
+
+// FileDropEvent builds the "syrehost" fileDrop event script for local OS paths dropped
+// onto the desktop window (SYR-7Z8RR). Returns "" when no valid paths remain.
+func FileDropEvent(paths []string) string {
+	clean := make([]string, 0, len(paths))
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" || len(p) > maxDroppedPath || strings.ContainsAny(p, "\r\n\x00") {
+			continue
+		}
+		clean = append(clean, p)
+		if len(clean) >= maxDroppedPaths {
+			break
+		}
+	}
+	if len(clean) == 0 {
+		return ""
+	}
+	return EventScript(map[string]any{"type": EvFileDrop, "paths": clean})
 }

@@ -1090,7 +1090,14 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	// finishReplay -> failInterruptedChats on wc never misclassifies this new turn as
 	// interrupted by a prior disconnect.
 	wc.markChatActive(cs.ID)
-	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventUserMessage, TurnID: turnID, Text: req.Content}, emitOpts{
+	userEv := protocol.AgentChatEvent{
+		Kind:        eventUserMessage,
+		TurnID:      turnID,
+		Text:        req.Content,
+		Attachments: req.Attachments,
+		Images:      h.stagedImages.Lookup(req.Attachments),
+	}
+	h.emitChatEvent(ctx, cs.ID, userEv, emitOpts{
 		update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusWorking
 			s.LastErrorJSON = ""
@@ -1133,7 +1140,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 // executor.
 func (h *Hub) handleChatSend(ctx context.Context, c *browserClient, env protocol.Envelope) {
 	p, err := protocol.DecodePayload[chatSendRequest](env)
-	if err != nil || p.SessionID == "" || strings.TrimSpace(p.Content) == "" {
+	if err != nil || p.SessionID == "" || (strings.TrimSpace(p.Content) == "" && len(p.Attachments) == 0) {
 		return
 	}
 	h.subscribeChat(c, p.SessionID)

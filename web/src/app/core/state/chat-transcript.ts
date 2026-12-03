@@ -23,6 +23,7 @@ export interface UserItem {
   turnId: string;
   text: string;
   files: string[];
+  images?: AgentImage[];
   at: string;
   /** Sent by this browser and not yet echoed by the hub. */
   pending?: boolean;
@@ -166,6 +167,8 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       // task notification becomes a notice, the rest is dropped.
       const clean = splitWrappers(stripTerminal(ev.text ?? ''));
       const parsed = splitAttachments(clean.text);
+      const files = Array.from(new Set([...parsed.files, ...(ev.attachments ?? [])]));
+      const images = ev.images?.length ? [...ev.images] : undefined;
       const notices: TranscriptItem[] = clean.notices.map((text, n) => ({
         type: 'notice',
         key: `notice:${ev.seq || s.items.length}:${n}`,
@@ -173,7 +176,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         text,
         at,
       }));
-      if (!parsed.text && !parsed.files.length) {
+      if (!parsed.text && !files.length && !images?.length) {
         return notices.length ? { ...s, items: [...s.items, ...notices] } : s;
       }
       // Replace the optimistic copy: matched by turn id, or (if the hub assigned its own
@@ -191,7 +194,8 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         key,
         turnId,
         text: parsed.text,
-        files: parsed.files,
+        files,
+        images,
         at,
         seqs: ev.seq > 0 ? [ev.seq] : undefined,
       });

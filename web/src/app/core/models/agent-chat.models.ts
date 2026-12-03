@@ -52,6 +52,7 @@ export interface AgentChatEvent {
   text?: string;
 
   tool_call?: AgentToolCall;
+  attachments?: string[];
   images?: AgentImage[];
   plan?: AgentPlanItem[];
   elicitation?: AgentElicitation;

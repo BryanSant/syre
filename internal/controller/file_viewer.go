@@ -9,6 +9,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -466,6 +467,150 @@ func (h *Hub) keepChatImages(ctx context.Context, chatID string, ev protocol.Age
 		ev.Elicitation = &el
 	}
 	return ev
+}
+
+// stagedImageCache holds recently uploaded image attachment bytes until chat.send
+// emits eventUserMessage and keepChatImages persists them in chat_images (SYR-XA8SV).
+const (
+	stagedImageTTL        = 30 * time.Minute
+	stagedImageMaxEntries = 32
+	stagedImageMaxBytes   = 32 << 20
+)
+
+type stagedImage struct {
+	id        string
+	mediaType string
+	name      string
+	size      int64
+	tooLarge  bool
+	data      []byte
+	at        time.Time
+}
+
+type stagedImageCache struct {
+	mu      sync.Mutex
+	entries map[string]stagedImage
+	bytes   int64
+}
+
+func sniffSafeImageMIME(filename string, data []byte) string {
+	if len(data) > 0 {
+		mt := strings.Split(http.DetectContentType(data), ";")[0]
+		if isSafeImageMIME(mt) {
+			return mt
+		}
+	}
+	if ext := strings.ToLower(path.Ext(strings.ReplaceAll(filename, "\\", "/"))); ext != "" {
+		mt := strings.Split(mime.TypeByExtension(ext), ";")[0]
+		if isSafeImageMIME(mt) {
+			return mt
+		}
+	}
+	return ""
+}
+
+// Stage caches an uploaded image by its worker remote_path so a subsequent chat.send
+// can attach it as an inline AgentImage on eventUserMessage. Returns mediaType and true
+// when data is a safe image format.
+func (c *stagedImageCache) Stage(remotePath, filename string, data []byte) (string, bool) {
+	if remotePath == "" || len(data) == 0 {
+		return "", false
+	}
+	mt := sniffSafeImageMIME(filename, data)
+	if mt == "" {
+		return "", false
+	}
+	now := time.Now()
+	entry := stagedImage{
+		id:        ids.UUID(),
+		mediaType: mt,
+		name:      filename,
+		size:      int64(len(data)),
+		at:        now,
+	}
+	if int64(len(data)) > protocol.ChatImageMax {
+		entry.tooLarge = true
+	} else {
+		cp := make([]byte, len(data))
+		copy(cp, data)
+		entry.data = cp
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = map[string]stagedImage{}
+	}
+	c.pruneLocked(now)
+	if prev, ok := c.entries[remotePath]; ok {
+		c.bytes -= int64(len(prev.data))
+	}
+	for len(c.entries) >= stagedImageMaxEntries || (len(entry.data) > 0 && c.bytes+int64(len(entry.data)) > stagedImageMaxBytes && len(c.entries) > 0) {
+		c.evictOldestLocked()
+	}
+	c.entries[remotePath] = entry
+	c.bytes += int64(len(entry.data))
+	return mt, true
+}
+
+// Lookup returns inline AgentImage records for any attachment paths that were staged as images.
+func (c *stagedImageCache) Lookup(paths []string) []protocol.AgentImage {
+	if len(paths) == 0 {
+		return nil
+	}
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.entries) == 0 {
+		return nil
+	}
+	c.pruneLocked(now)
+	var out []protocol.AgentImage
+	for _, p := range paths {
+		e, ok := c.entries[p]
+		if !ok {
+			continue
+		}
+		img := protocol.AgentImage{
+			ID:        e.id,
+			Path:      p,
+			MediaType: e.mediaType,
+			Name:      e.name,
+			Size:      e.size,
+			TooLarge:  e.tooLarge,
+		}
+		if len(e.data) > 0 {
+			cp := make([]byte, len(e.data))
+			copy(cp, e.data)
+			img.Data = cp
+		}
+		out = append(out, img)
+	}
+	return out
+}
+
+func (c *stagedImageCache) pruneLocked(now time.Time) {
+	for k, v := range c.entries {
+		if now.Sub(v.at) > stagedImageTTL {
+			c.bytes -= int64(len(v.data))
+			delete(c.entries, k)
+		}
+	}
+}
+
+func (c *stagedImageCache) evictOldestLocked() {
+	var oldestKey string
+	var oldestAt time.Time
+	for k, v := range c.entries {
+		if oldestKey == "" || v.at.Before(oldestAt) {
+			oldestKey = k
+			oldestAt = v.at
+		}
+	}
+	if oldestKey != "" {
+		c.bytes -= int64(len(c.entries[oldestKey].data))
+		delete(c.entries, oldestKey)
+	}
 }
 
 // keepToolDetail stores the detail a worker sent with a tool call event and leaves it

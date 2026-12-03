@@ -85,6 +85,34 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
     }
   }
 }
+
+// Forward native Finder file/folder drop paths to the page as a "fileDrop" syrehost event
+// (SYR-7Z8RR) before letting WebKit deliver the normal DOM drop event.
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+  NSPasteboard *pb = [sender draggingPasteboard];
+  NSArray<NSURL *> *urls = [pb readObjectsForClasses:@[ [NSURL class] ]
+                                             options:@{NSPasteboardReadingURLReadingFileURLsOnlyKey : @YES}];
+  if (urls.count > 0) {
+    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:MIN(urls.count, 32)];
+    for (NSURL *u in urls) {
+      if (u.isFileURL && u.path.length > 0 && u.path.length <= 4096) {
+        [paths addObject:u.path];
+        if (paths.count >= 32) break;
+      }
+    }
+    if (paths.count > 0) {
+      NSData *json = [NSJSONSerialization dataWithJSONObject:@{@"type" : @"fileDrop", @"paths" : paths}
+                                                     options:0
+                                                       error:nil];
+      if (json) {
+        NSString *s = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+        NSString *js = [NSString stringWithFormat:@"window.dispatchEvent(new CustomEvent('syrehost', { detail: %@ }));", s];
+        [self evaluateJavaScript:js completionHandler:nil];
+      }
+    }
+  }
+  return [super performDragOperation:sender];
+}
 @end
 
 @interface SyreApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate,

@@ -1375,13 +1375,18 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 			writeJSON(w, http.StatusBadRequest, res)
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]any{
+		out := map[string]any{
 			"ok":          true,
 			"worker_id":   workerID,
 			"remote_path": res.RemotePath,
 			"filename":    res.Filename,
 			"size":        res.Size,
-		})
+		}
+		if mt, ok := s.hub.stagedImages.Stage(res.RemotePath, res.Filename, rawBytes); ok {
+			out["is_image"] = true
+			out["media_type"] = mt
+		}
+		writeJSON(w, http.StatusCreated, out)
 		return
 	}
 
@@ -1391,13 +1396,19 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
+	safeName := worker.SanitizeAttachmentFilename(filename)
+	out := map[string]any{
 		"ok":          true,
 		"worker_id":   "controller-local",
 		"remote_path": savedPath,
-		"filename":    worker.SanitizeAttachmentFilename(filename),
+		"filename":    safeName,
 		"size":        int64(len(rawBytes)),
-	})
+	}
+	if mt, ok := s.hub.stagedImages.Stage(savedPath, safeName, rawBytes); ok {
+		out["is_image"] = true
+		out["media_type"] = mt
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {

@@ -13,9 +13,11 @@ package chat
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -615,8 +617,23 @@ func (s *claudeSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) 
 		return err
 	}
 	text := p.Text
-	if len(p.Attachments) > 0 {
-		text += "\n\nAttached files (read them from disk):\n- " + strings.Join(p.Attachments, "\n- ")
+	content := make([]map[string]any, 0, 1+len(p.Attachments))
+	var otherFiles []string
+	for _, path := range p.Attachments {
+		if block, ok := claudeImageBlock(path); ok {
+			content = append(content, block)
+		} else {
+			otherFiles = append(otherFiles, path)
+		}
+	}
+	if len(otherFiles) > 0 {
+		if text != "" {
+			text += "\n\n"
+		}
+		text += "Attached files (read them from disk):\n- " + strings.Join(otherFiles, "\n- ")
+	}
+	if text != "" || len(content) == 0 {
+		content = append([]map[string]any{{"type": "text", "text": text}}, content...)
 	}
 	s.mu.Lock()
 	if s.turn != nil {
@@ -634,7 +651,7 @@ func (s *claudeSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) 
 		"parent_tool_use_id": nil,
 		"message": map[string]any{
 			"role":    "user",
-			"content": []map[string]any{{"type": "text", "text": text}},
+			"content": content,
 		},
 	}
 	if err := s.write(msg); err != nil {
@@ -644,6 +661,40 @@ func (s *claudeSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) 
 		return fmt.Errorf("send prompt to claude: %w", err)
 	}
 	return nil
+}
+
+// claudeImageBlock builds an Anthropic base64 image content block for a local image
+// attachment within protocol.ChatImageMax (5 MiB). Non-images or oversized files return
+// ok=false so the caller falls back to passing the disk path in text (SYR-XA8SV).
+func claudeImageBlock(path string) (map[string]any, bool) {
+	st, err := os.Stat(path)
+	if err != nil || st.IsDir() || st.Size() <= 0 || st.Size() > protocol.ChatImageMax {
+		return nil, false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) == 0 || int64(len(b)) > protocol.ChatImageMax {
+		return nil, false
+	}
+	mt := strings.Split(http.DetectContentType(b), ";")[0]
+	switch mt {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+	default:
+		extMT := strings.Split(mime.TypeByExtension(strings.ToLower(filepath.Ext(path))), ";")[0]
+		switch extMT {
+		case "image/png", "image/jpeg", "image/gif", "image/webp":
+			mt = extMT
+		default:
+			return nil, false
+		}
+	}
+	return map[string]any{
+		"type": "image",
+		"source": map[string]any{
+			"type":       "base64",
+			"media_type": mt,
+			"data":       base64.StdEncoding.EncodeToString(b),
+		},
+	}, true
 }
 
 // Respond answers a pending permission or question elicitation.

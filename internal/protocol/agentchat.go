@@ -225,6 +225,7 @@ type AgentChatEvent struct {
 	Text             string `json:"text,omitempty"`
 
 	ToolCall    *AgentToolCall    `json:"tool_call,omitzero"`
+	Attachments []string          `json:"attachments,omitempty"`
 	Images      []AgentImage      `json:"images,omitempty"`
 	Subagent    *AgentSubagent    `json:"subagent,omitzero"`
 	Job         *AgentJob         `json:"job,omitzero"`

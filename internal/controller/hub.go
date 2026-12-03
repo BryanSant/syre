@@ -132,6 +132,9 @@ type Hub struct {
 	xaiHTTP   *http.Client
 	// estimates caches running sessions' work keys and expected peaks (capacity.go).
 	estimates estimateCache
+	// stagedImages caches uploaded image attachment bytes briefly until chat.send persists
+	// them into chat_images via keepChatImages (SYR-XA8SV).
+	stagedImages stagedImageCache
 	// trackers syncs external trackers into the work model (tracker_api.go).
 	trackers *tracker.Syncer
 

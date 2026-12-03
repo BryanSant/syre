@@ -110,6 +110,8 @@ export class HostService {
 
   private nextId = 1;
   private readonly pending = new Map<number, (state: HostPermission) => void>();
+  private readonly fileDropListeners = new Set<(paths: string[]) => void>();
+  private recentFileDrop: { paths: string[]; at: number } | null = null;
 
   constructor() {
     if (!this.isDesktopApp || !this.win) return;
@@ -272,6 +274,23 @@ export class HostService {
     this.post({ type: 'paste' });
   }
 
+  /** Subscribes to native OS local file/folder drops forwarded by the desktop app (SYR-7Z8RR). */
+  onFileDrop(listener: (paths: string[]) => void): () => void {
+    this.fileDropListeners.add(listener);
+    return () => this.fileDropListeners.delete(listener);
+  }
+
+  /**
+   * Returns and clears local filesystem paths from a native fileDrop event that arrived
+   * within the last maxAgeMs (used by DOM drop handlers to correlate native drop paths).
+   */
+  consumeRecentFileDrop(maxAgeMs = 1000): string[] | null {
+    const cur = this.recentFileDrop;
+    this.recentFileDrop = null;
+    if (!cur || Date.now() - cur.at > maxAgeMs || cur.paths.length === 0) return null;
+    return cur.paths;
+  }
+
   private ask(type: 'permission' | 'requestPermission'): Promise<HostPermission> {
     if (!this.isDesktopApp) return Promise.resolve('denied');
     const id = this.nextId++;
@@ -334,6 +353,15 @@ export class HostService {
           fullScreen: w.fullScreen === true,
         });
         if (typeof w.maximized === 'boolean') this.maximized.set(w.maximized);
+        return;
+      }
+      case 'fileDrop': {
+        const raw = (detail as { paths?: unknown }).paths;
+        if (!Array.isArray(raw)) return;
+        const paths = raw.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).map((p) => p.trim());
+        if (paths.length === 0) return;
+        this.recentFileDrop = { paths, at: Date.now() };
+        for (const fn of this.fileDropListeners) fn(paths);
         return;
       }
     }

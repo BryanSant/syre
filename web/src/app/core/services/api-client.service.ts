@@ -992,7 +992,7 @@ export class ApiClientService {
   async uploadAttachment(
     file: File,
     opts?: { workerId?: string; sessionId?: string }
-  ): Promise<{ ok: boolean; worker_id: string; remote_path: string; filename: string; size: number }> {
+  ): Promise<{ ok: boolean; worker_id: string; remote_path: string; filename: string; size: number; is_image?: boolean; media_type?: string }> {
     const fd = new FormData();
     fd.append('file', file, file.name);
     if (opts?.workerId) fd.append('worker_id', opts.workerId);
@@ -1000,7 +1000,7 @@ export class ApiClientService {
 
     // No explicit Content-Type: the browser sets multipart/form-data with the boundary.
     const res = await this.send('/api/attachments', { method: 'POST', body: fd }, { json: false });
-    return (await res.json()) as { ok: boolean; worker_id: string; remote_path: string; filename: string; size: number };
+    return (await res.json()) as { ok: boolean; worker_id: string; remote_path: string; filename: string; size: number; is_image?: boolean; media_type?: string };
   }
 
   getSettings(): Promise<AppSettings> {

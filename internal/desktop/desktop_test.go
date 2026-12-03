@@ -60,6 +60,19 @@ func TestParseLink(t *testing.T) {
 	}
 }
 
+func TestFileDropEvent(t *testing.T) {
+	if got := FileDropEvent(nil); got != "" {
+		t.Fatalf("empty FileDropEvent = %q, want empty", got)
+	}
+	if got := FileDropEvent([]string{"", "bad\npath", "bad\x00path"}); got != "" {
+		t.Fatalf("invalid FileDropEvent = %q, want empty", got)
+	}
+	got := FileDropEvent([]string{`C:\Users\bryan\big.iso`, "/tmp/folder"})
+	if !strings.Contains(got, `"type":"fileDrop"`) || !strings.Contains(got, `big.iso`) || !strings.Contains(got, `/tmp/folder`) {
+		t.Fatalf("unexpected FileDropEvent: %s", got)
+	}
+}
+
 func TestParseMessage(t *testing.T) {
 	m, err := ParseMessage(`{"type":"notify","title":"claude needs your input","body":"mac · repo","tag":"session:t-1","url":"/command/t-1"}`)
 	if err != nil || m.Title != "claude needs your input" || m.URL != "/command/t-1" {

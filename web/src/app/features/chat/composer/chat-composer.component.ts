@@ -18,6 +18,7 @@ import { AgentAccount, AgentApprovalMode } from '../../../core/models/agent-chat
 import { FSEntry } from '../../../core/models/syre.models';
 import { accountHealth, alternativeAccounts, bindingWindow, formatCountdown, formatResetTime, windowName } from '../../../core/models/agent-usage';
 import { ApiClientService } from '../../../core/services/api-client.service';
+import { HostService } from '../../../core/services/host.service';
 import { FleetStore } from '../../../core/state/fleet.store';
 import { IconComponent } from '../../../shared/icon.component';
 import { TooltipDirective } from '../../../shared/tooltip.directive';
@@ -44,12 +45,21 @@ import {
   slashQueryFromDraft,
 } from './slash-commands';
 import { SpeechRecognitionLike, joinDictation, speechErrorMessage, speechRecognitionCtor, transcriptOf } from './speech-dictation';
+import {
+  clipboardTableToMarkdown,
+  extractClipboardFiles,
+  isImageFile,
+  withNormalizedPastedName,
+} from './paste-utils';
 
 export interface UploadedAttachment {
   filename: string;
   remotePath: string;
   size: number;
   workerId: string;
+  isImage?: boolean;
+  previewUrl?: string;
+  mediaType?: string;
 }
 
 export interface ComposerSubmit {
@@ -209,16 +219,41 @@ export interface ComposerSubmit {
       }
 
       @if (attachments().length > 0 || uploadingCount() > 0 || uploadError()) {
-        <div class="flex flex-wrap items-center gap-1.5 px-4 pt-3">
+        <div class="flex flex-wrap items-center gap-2 px-4 pt-3" data-testid="composer-attachments">
           @for (att of attachments(); track att.remotePath) {
-            <span class="inline-flex items-center gap-1.5 rounded-full bg-[var(--sy-raised)] pl-2.5 pr-1 py-0.5 fs-11.5 text-[var(--sy-text)]">
-              <app-icon name="paperclip" [size]="11" />
-              <span class="max-w-[180px] truncate" [syTooltip]="att.remotePath">{{ att.filename }}</span>
-              <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]">{{ formatBytes(att.size) }}</span>
-              <button type="button" class="sy-icon-btn sy-icon-btn-sm !w-[max(1.25rem,var(--sy-hit))] !h-[max(1.25rem,var(--sy-hit))]" [attr.aria-label]="'Remove ' + att.filename" (click)="removeAttachment(att.remotePath)">
-                <app-icon name="close" [size]="10" />
-              </button>
-            </span>
+            @if (att.isImage && att.previewUrl) {
+              <div
+                class="group relative inline-flex items-center rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-raised)] p-0.5"
+                data-testid="composer-image-thumb"
+              >
+                <button
+                  type="button"
+                  class="block h-14 w-14 overflow-hidden rounded-[calc(var(--sy-radius-md)-2px)] bg-[var(--sy-surface-well)] cursor-zoom-in sy-focusable"
+                  [attr.aria-label]="'Preview ' + att.filename"
+                  [syTooltip]="att.filename + ' (' + formatBytes(att.size) + ')'"
+                  (click)="previewImage.set({ url: att.previewUrl!, label: att.filename })"
+                >
+                  <img [src]="att.previewUrl" [alt]="att.filename" class="h-full w-full object-cover" />
+                </button>
+                <button
+                  type="button"
+                  class="absolute -top-1.5 -right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] text-[var(--sy-text)] shadow-sm hover:bg-[var(--sy-raised)] cursor-pointer sy-focusable"
+                  [attr.aria-label]="'Remove ' + att.filename"
+                  (click)="removeAttachment(att.remotePath)"
+                >
+                  <app-icon name="close" [size]="10" />
+                </button>
+              </div>
+            } @else {
+              <span class="inline-flex items-center gap-1.5 rounded-full bg-[var(--sy-raised)] pl-2.5 pr-1 py-0.5 fs-11.5 text-[var(--sy-text)]" data-testid="composer-file-chip">
+                <app-icon name="paperclip" [size]="11" />
+                <span class="max-w-[180px] truncate" [syTooltip]="att.remotePath">{{ att.filename }}</span>
+                <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]">{{ formatBytes(att.size) }}</span>
+                <button type="button" class="sy-icon-btn sy-icon-btn-sm !w-[max(1.25rem,var(--sy-hit))] !h-[max(1.25rem,var(--sy-hit))]" [attr.aria-label]="'Remove ' + att.filename" (click)="removeAttachment(att.remotePath)">
+                  <app-icon name="close" [size]="10" />
+                </button>
+              </span>
+            }
           }
           @if (uploadingCount() > 0) {
             <span class="inline-flex items-center gap-1.5 fs-11.5 text-[var(--sy-text-secondary)]">
@@ -232,6 +267,30 @@ export interface ComposerSubmit {
         </div>
       }
 
+      @if (previewImage(); as p) {
+        <div
+          class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6"
+          role="dialog"
+          aria-modal="true"
+          [attr.aria-label]="p.label"
+          data-testid="composer-image-lightbox"
+          (click)="previewImage.set(null)"
+        >
+          <div class="relative max-h-[90vh] max-w-[90vw]" (click)="$event.stopPropagation()">
+            <button
+              type="button"
+              class="absolute -top-3 -right-3 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sy-surface-2,#1c1d22)] border border-[var(--sy-hairline)] text-[var(--sy-text)] cursor-pointer sy-focusable"
+              aria-label="Close image preview"
+              (click)="previewImage.set(null)"
+            >
+              <app-icon name="close" [size]="12" />
+            </button>
+            <img [src]="p.url" [alt]="p.label" class="block max-h-[85vh] max-w-[85vw] rounded-[var(--sy-radius-md)] object-contain bg-black/40" />
+            <div class="mt-2 text-center font-mono-ide fs-11 text-[#c9cbd2]">{{ p.label }}</div>
+          </div>
+        </div>
+      }
+
       <label class="sy-sr-only" [attr.for]="inputId">Message</label>
       <textarea
         #textarea
@@ -242,6 +301,7 @@ export interface ComposerSubmit {
         [placeholder]="placeholder()"
         [value]="draft()"
         (input)="onInput($event)"
+        (paste)="onPaste($event)"
         (click)="syncCaret($event)"
         (keyup)="syncCaret($event)"
         (keydown)="onKeydown($event)"
@@ -380,6 +440,7 @@ export class ChatComposerComponent {
   readonly showRelogin = output<AgentAccount>();
 
   private readonly api = inject(ApiClientService);
+  private readonly host = inject(HostService);
   private readonly fleet = inject(FleetStore);
   private readonly textarea = viewChild<ElementRef<HTMLTextAreaElement>>('textarea');
 
@@ -393,9 +454,14 @@ export class ChatComposerComponent {
   readonly inputId = `sy-composer-${Math.random().toString(36).slice(2, 8)}`;
   readonly draft = signal('');
   readonly attachments = signal<UploadedAttachment[]>([]);
+  readonly previewImage = signal<{ url: string; label: string } | null>(null);
   readonly uploadingCount = signal(0);
   readonly uploadError = signal('');
   readonly dragOver = signal(false);
+  /** Set briefly by Ctrl/Cmd+Shift+V so the next paste skips smart table conversion. */
+  private plainPasteUntil = 0;
+  /** Timestamp of the most recent dragover on this composer (for correlating native desktop drops). */
+  private lastDragOverAt = 0;
   readonly commandNotice = signal('');
   readonly slashIndex = signal(0);
   private readonly slashDismissedFor = signal<string | null>(null);
@@ -473,6 +539,15 @@ export class ChatComposerComponent {
   readonly models = computed(() => this.selectedAccount()?.models ?? []);
   readonly approvalModes = computed(() => this.selectedAccount()?.approval_modes ?? []);
   readonly machineLabel = computed(() => this.fleet.workersById()[this.selection().workerId]?.name || 'the machine');
+  readonly isLocalWorker = computed(() => {
+    const w = this.fleet.workersById()[this.selection().workerId];
+    if (!w) return false;
+    return (
+      w.tags?.['local'] === 'true' ||
+      w.name?.toLowerCase() === 'localhost' ||
+      w.host_group?.toLowerCase() === 'localhost'
+    );
+  });
 
   /** Exhausted / logged-out warnings, with a one-click switch when possible. */
   readonly warning = computed<{ kind: 'logged_out' | 'exhausted'; text: string; alternative: AgentAccount | null } | null>(() => {
@@ -574,7 +649,18 @@ export class ChatComposerComponent {
       }, 90);
       onCleanup(() => clearTimeout(timer));
     });
-    inject(DestroyRef).onDestroy(() => this.recognition?.abort());
+    const unsubDrop = this.host.onFileDrop((paths) => {
+      if (!this.allowAttachments() || !this.host.isDesktopApp || !this.isLocalWorker()) return;
+      if (Date.now() - this.lastDragOverAt > 1500) return;
+      this.dragOver.set(false);
+      this.host.consumeRecentFileDrop();
+      this.insertLocalPathMentions(paths);
+    });
+    inject(DestroyRef).onDestroy(() => {
+      unsubDrop();
+      this.recognition?.abort();
+      this.revokePreviewUrls(this.attachments());
+    });
   }
 
   toggleDictation(): void {
@@ -633,6 +719,12 @@ export class ChatComposerComponent {
   }
 
   onEscape(ev: Event): void {
+    if (this.previewImage()) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.previewImage.set(null);
+      return;
+    }
     if (this.slashMenuOpen()) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -780,6 +872,9 @@ export class ChatComposerComponent {
   }
 
   onKeydown(ev: KeyboardEvent): void {
+    if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === 'v') {
+      this.plainPasteUntil = Date.now() + 500;
+    }
     if (this.slashMenuOpen()) {
       const matches = this.slashMatches();
       if (ev.key === 'ArrowDown') {
@@ -862,10 +957,63 @@ export class ChatComposerComponent {
   clear(): void {
     this.draft.set('');
     saveDraft(this.sessionId(), '');
+    this.revokePreviewUrls(this.attachments());
     this.attachments.set([]);
+    this.previewImage.set(null);
     this.uploadError.set('');
     const el = this.textarea()?.nativeElement;
     if (el) el.style.height = '';
+  }
+
+  onPaste(ev: ClipboardEvent): void {
+    const dt = ev.clipboardData;
+    if (!dt) return;
+    const files = this.allowAttachments() ? extractClipboardFiles(dt) : [];
+    const plain = dt.getData('text/plain') || '';
+    const html = dt.getData('text/html') || '';
+
+    // Pasted images or copied OS files (SYR-XA8SV).
+    if (files.length > 0) {
+      const hasImages = files.some((f) => isImageFile(f));
+      const trimmedPlain = plain.trim();
+      const plainIsOnlyFilename =
+        !trimmedPlain || files.some((f) => f.name && trimmedPlain === f.name);
+      if (hasImages || plainIsOnlyFilename) {
+        ev.preventDefault();
+        const now = new Date();
+        void this.uploadFiles(files.map((f) => withNormalizedPastedName(f, now)));
+        return;
+      }
+    }
+
+    // Smart table pasting from HTML pages / spreadsheets (SYR-EW63Z), bypassed on Ctrl/Cmd+Shift+V.
+    const bypass = Date.now() <= this.plainPasteUntil;
+    this.plainPasteUntil = 0;
+    if (bypass) return;
+
+    const mdTable = clipboardTableToMarkdown(html, plain);
+    if (mdTable) {
+      ev.preventDefault();
+      this.insertAtCursor(mdTable);
+    }
+  }
+
+  private insertAtCursor(inserted: string): void {
+    const el = this.textarea()?.nativeElement;
+    const cur = this.draft();
+    const start = el?.selectionStart ?? cur.length;
+    const end = el?.selectionEnd ?? start;
+    const next = cur.slice(0, start) + inserted + cur.slice(end);
+    const nextCaret = start + inserted.length;
+    this.draft.set(next);
+    this.caret.set(nextCaret);
+    saveDraft(this.sessionId(), next);
+    if (el) {
+      el.value = next;
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
+      el.setSelectionRange(nextCaret, nextCaret);
+    }
   }
 
   onFilesPicked(ev: Event): void {
@@ -878,30 +1026,65 @@ export class ChatComposerComponent {
 
   onDragOver(ev: DragEvent): void {
     ev.preventDefault();
+    this.lastDragOverAt = Date.now();
     this.dragOver.set(true);
   }
 
   onDrop(ev: DragEvent): void {
     ev.preventDefault();
     this.dragOver.set(false);
+    if (this.host.isDesktopApp && this.isLocalWorker()) {
+      const localPaths = this.host.consumeRecentFileDrop();
+      if (localPaths?.length) {
+        this.insertLocalPathMentions(localPaths);
+        return;
+      }
+    }
     const files = ev.dataTransfer?.files;
     if (files?.length) void this.uploadFiles(Array.from(files));
+  }
+
+  private insertLocalPathMentions(paths: string[]): void {
+    const formatted = paths
+      .map((p) => (/\s/.test(p) ? `@"${p}"` : `@${p}`))
+      .join(' ');
+    if (!formatted) return;
+    const cur = this.draft();
+    const el = this.textarea()?.nativeElement;
+    const start = el?.selectionStart ?? cur.length;
+    const needsLeadSpace = start > 0 && !/\s/.test(cur[start - 1]);
+    this.insertAtCursor(`${needsLeadSpace ? ' ' : ''}${formatted} `);
   }
 
   private async uploadFiles(files: File[]): Promise<void> {
     this.uploadError.set('');
     this.uploadingCount.update((n) => n + files.length);
     for (const file of files) {
+      const localImage = isImageFile(file);
+      const previewUrl = localImage && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(file)
+        : undefined;
       try {
         const res = await this.api.uploadAttachment(file, {
           workerId: this.selection().workerId || undefined,
           sessionId: this.sessionId() || undefined,
         });
+        const isImg = Boolean(res.is_image ?? localImage);
+        if (!isImg && previewUrl) this.revokeUrl(previewUrl);
         this.attachments.update((l) => [
           ...l,
-          { filename: res.filename || file.name, remotePath: res.remote_path, size: res.size || file.size, workerId: res.worker_id },
+          {
+            filename: res.filename || file.name,
+            remotePath: res.remote_path,
+            size: res.size || file.size,
+            workerId: res.worker_id,
+            isImage: isImg,
+            previewUrl: isImg ? previewUrl : undefined,
+            mediaType: res.media_type || (isImg ? file.type : undefined),
+          },
         ]);
       } catch (err) {
+        if (previewUrl) this.revokeUrl(previewUrl);
         this.uploadError.set(err instanceof Error ? err.message : `Upload failed for ${file.name}`);
       } finally {
         this.uploadingCount.update((n) => Math.max(0, n - 1));
@@ -910,7 +1093,23 @@ export class ChatComposerComponent {
   }
 
   removeAttachment(path: string): void {
+    const removed = this.attachments().filter((a) => a.remotePath === path);
+    this.revokePreviewUrls(removed);
     this.attachments.update((l) => l.filter((a) => a.remotePath !== path));
+  }
+
+  private revokePreviewUrls(list: UploadedAttachment[]): void {
+    for (const a of list) {
+      if (a.previewUrl) this.revokeUrl(a.previewUrl);
+    }
+  }
+
+  private revokeUrl(url: string): void {
+    try {
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
+    } catch {
+      // ignore
+    }
   }
 
   formatBytes(size: number): string {

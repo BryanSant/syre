@@ -21,7 +21,8 @@ import { ApiClientService } from '../../../core/services/api-client.service';
 import type { ChatEventMatch } from '../../../core/services/chat-protocol';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
 import { stripTerminal } from '../../../core/state/agent-text';
-import { ElicitationItem, ErrorItem, TranscriptItem } from '../../../core/state/chat-transcript';
+import { ElicitationItem, ErrorItem, TranscriptItem, UserItem } from '../../../core/state/chat-transcript';
+import { hasMarkdownTable } from '../composer/paste-utils';
 import { TurnBlock, groupTurns, isFoldable, turnMarkdown, workSummary } from '../../../core/state/chat-turns';
 import { QuestionsStore } from '../../../core/state/questions.store';
 import { copyMarkdown } from '../../../shared/copy-markdown';
@@ -271,11 +272,20 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                       data-testid="user-bubble"
                     >
                       @if (it.text) {
-                        <div class="whitespace-pre-wrap break-words">{{ it.text }}</div>
+                        @if (hasTable(it.text)) {
+                          <app-markdown-view [content]="it.text" data-testid="user-markdown" />
+                        } @else {
+                          <div class="whitespace-pre-wrap break-words">{{ it.text }}</div>
+                        }
                       }
-                      @if (it.files.length) {
+                      @if (it.images?.length) {
+                        <div [class.pt-2]="!!it.text" data-testid="user-images">
+                          <sy-chat-images [images]="it.images!" />
+                        </div>
+                      }
+                      @if (nonImageFiles(it).length) {
                         <div class="flex flex-wrap gap-1.5 pt-1.5">
-                          @for (f of it.files; track f) {
+                          @for (f of nonImageFiles(it); track f) {
                             <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-card)] px-2 py-0.5 fs-11 font-mono-ide text-[var(--sy-text)]">
                               <app-icon name="paperclip" [size]="10" />
                               <span class="max-w-[200px] truncate">{{ basename(f) }}</span>
@@ -1168,6 +1178,17 @@ export class ChatTranscriptComponent {
 
   usage(u: AgentTokenUsage): string {
     return usageLine(u);
+  }
+
+  hasTable(text: string): boolean {
+    return hasMarkdownTable(text);
+  }
+
+  nonImageFiles(item: UserItem): string[] {
+    if (!item.files.length) return [];
+    if (!item.images?.length) return item.files;
+    const imgPaths = new Set(item.images.map((img) => img.path).filter((p): p is string => !!p));
+    return item.files.filter((f) => !imgPaths.has(f));
   }
 
   basename(p: string): string {
