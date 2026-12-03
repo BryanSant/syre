@@ -331,7 +331,13 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                       [attr.aria-expanded]="openThoughts().has(it.key)"
                       (click)="toggleThought(it.key)"
                     >
-                      <app-icon name="brain" [size]="16" />
+                      @if (it.streaming) {
+                        <span class="sy-thinking-brain sy-thinking-brain-live" data-testid="thinking-brain">
+                          <app-icon name="brain" [size]="16" />
+                        </span>
+                      } @else {
+                        <app-icon name="brain" [size]="16" />
+                      }
                       {{ it.streaming ? 'Thinking…' : 'Thought' }}
                       <span class="transition-transform" [class.rotate-90]="openThoughts().has(it.key)"><app-icon name="chevron-right" [size]="13" /></span>
                     </button>
@@ -409,7 +415,13 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
           <!-- While the live tail is paged out below, its status and cards wait there. -->
           @if (paging().after === 0 && status() === 'working' && !hasStreaming()) {
             <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]" animate.enter="sy-fade-enter" animate.leave="sy-fade-leave" data-testid="working-indicator">
-              <span class="sy-spinner" style="width: 10px; height: 10px"></span>
+              @if (isThinking()) {
+                <span class="sy-thinking-brain" data-testid="thinking-brain">
+                  <app-icon name="brain" [size]="16" />
+                </span>
+              } @else {
+                <span class="sy-spinner" style="width: 10px; height: 10px"></span>
+              }
               <span class="min-w-0 truncate">{{ subtitle() || 'Working…' }}</span>
             </div>
           } @else if (paging().after === 0 && status() === 'starting') {
@@ -580,6 +592,8 @@ export class ChatTranscriptComponent {
   readonly items = input<TranscriptItem[]>([]);
   readonly status = input<ChatStatus>('idle');
   readonly subtitle = input('');
+  readonly thinking = input(false);
+  readonly isThinking = computed(() => this.thinking() || this.subtitle() === 'Thinking…');
   readonly agent = input('');
   readonly accountLabel = input('');
   readonly workerId = input('');

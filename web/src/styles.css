@@ -49,6 +49,8 @@
   /* Suspended (frozen by the user / Pause everything) */
   --sy-violet: #b4a7f5;
   --sy-violet-soft: rgba(180, 167, 245, 0.14);
+  --sy-thinking-pink: #f472b6;
+  --sy-thinking-glow: rgba(244, 114, 182, 0.55);
   --sy-heat-cool: #9ec5ff;
   --sy-heat-warm: #e9c27f;
   --sy-heat-hot: #f3a3a3;
@@ -172,6 +174,8 @@
   --sy-accent-tab: #0365b3;
   --sy-violet: #553ec2;
   --sy-violet-soft: rgba(85, 62, 194, 0.12);
+  --sy-thinking-pink: #db2777;
+  --sy-thinking-glow: rgba(219, 39, 119, 0.42);
   --sy-heat-cool: #1558ad;
   --sy-heat-warm: #8f5600;
   --sy-heat-hot: #b82626;
@@ -931,6 +935,52 @@ select.sy-field option {
   animation: sy-pulse-dot 1.4s ease-in-out infinite;
 }
 
+/* Thinking brain indicator: tight pulsing pink puff; streaming variant also breathes slightly. */
+@keyframes sy-brain-puff {
+  0%, 100% {
+    opacity: 0.15;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.05);
+  }
+}
+@keyframes sy-brain-breathe {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.11);
+  }
+}
+.sy-thinking-brain {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--sy-thinking-pink);
+  isolation: isolate;
+}
+.sy-thinking-brain::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, var(--sy-thinking-glow) 0%, transparent 70%);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: -1;
+  will-change: opacity, transform;
+  animation: sy-brain-puff 1.8s ease-in-out infinite;
+}
+.sy-thinking-brain-live > app-icon > svg {
+  transform-origin: center;
+  will-change: transform;
+  animation: sy-brain-breathe 1.8s ease-in-out infinite;
+}
+
 /* Mic button while dictating: red, with a soft pulsing ring. */
 @keyframes sy-mic-ring {
   0% { box-shadow: 0 0 0 0 rgba(232, 107, 107, 0.45); }
@@ -1168,6 +1218,8 @@ select.sy-field option {
 
 @media (prefers-reduced-motion: reduce) {
   .sy-pulse,
+  .sy-thinking-brain::before,
+  .sy-thinking-brain-live > app-icon > svg,
   .sy-mic-recording,
   .sy-ny-arrived,
   .sy-ny-escalated,

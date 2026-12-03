@@ -43,6 +43,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         [items]="transcript().items"
         [status]="transcript().status"
         [subtitle]="displaySubtitle()"
+        [thinking]="activity()?.state === 'thinking'"
         [source]="{ scope: 'chats', id: s.id }"
         [agent]="s.agent || ''"
         [accountLabel]="account()?.label || s.account_id || ''"
