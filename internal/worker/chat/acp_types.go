@@ -7,6 +7,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 type acpPresence struct{ set bool }
@@ -267,7 +269,59 @@ type acpUpdate struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 	} `json:"availableCommands"`
-	Meta map[string]jsontext.Value `json:"_meta"`
+	// usage_update
+	Usage *acpTokenUsage `json:"usage"`
+	Cost  *acpCost       `json:"cost"`
+	Meta  map[string]jsontext.Value `json:"_meta"`
+}
+
+type acpCost struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency"`
+}
+
+type acpTokenUsage struct {
+	TotalTokens       int64 `json:"totalTokens"`
+	InputTokens       int64 `json:"inputTokens"`
+	OutputTokens      int64 `json:"outputTokens"`
+	ThoughtTokens     int64 `json:"thoughtTokens"`
+	CachedReadTokens  int64 `json:"cachedReadTokens"`
+	CachedWriteTokens int64 `json:"cachedWriteTokens"`
+}
+
+func (u *acpTokenUsage) toProtocol(cost *acpCost) *protocol.AgentTokenUsage {
+	if u == nil {
+		return nil
+	}
+	out := u.OutputTokens + u.ThoughtTokens
+	if u.InputTokens == 0 && out == 0 && u.CachedReadTokens == 0 && u.CachedWriteTokens == 0 {
+		return nil
+	}
+	// Normalize InputTokens to uncached input:
+	// - When TotalTokens is provided, check whether InputTokens already includes cached tokens.
+	// - Otherwise, if CachedReadTokens > 0 and InputTokens >= CachedReadTokens, subtract
+	//   CachedReadTokens (matching OpenAI/Grok/Copilot ACP convention) without zeroing out
+	//   Anthropic-style already-uncached counts where InputTokens < CachedReadTokens.
+	uncached := u.InputTokens
+	cached := u.CachedReadTokens + u.CachedWriteTokens
+	switch {
+	case u.TotalTokens > 0 && u.InputTokens+out == u.TotalTokens && cached > 0:
+		uncached = max(0, u.InputTokens-cached)
+	case u.TotalTokens > 0 && u.InputTokens+cached+out == u.TotalTokens:
+		uncached = u.InputTokens
+	case u.CachedReadTokens > 0 && u.InputTokens >= u.CachedReadTokens:
+		uncached = max(0, u.InputTokens-u.CachedReadTokens-min(u.CachedWriteTokens, max(0, u.InputTokens-u.CachedReadTokens)))
+	}
+	res := &protocol.AgentTokenUsage{
+		InputTokens:       uncached,
+		OutputTokens:      out,
+		CacheReadTokens:   u.CachedReadTokens,
+		CacheCreateTokens: u.CachedWriteTokens,
+	}
+	if cost != nil && (cost.Currency == "" || strings.EqualFold(cost.Currency, "USD")) && cost.Amount > 0 {
+		res.CostUSD = cost.Amount
+	}
+	return res
 }
 
 // acpContentBlock is one ContentBlock (text, image, resource, resource_link) or one
@@ -300,11 +354,7 @@ type acpPermissionParams struct {
 }
 
 type acpPromptResult struct {
-	StopReason string `json:"stopReason"`
-	Usage      *struct {
-		InputTokens       int64 `json:"inputTokens"`
-		OutputTokens      int64 `json:"outputTokens"`
-		CachedReadTokens  int64 `json:"cachedReadTokens"`
-		CachedWriteTokens int64 `json:"cachedWriteTokens"`
-	} `json:"usage"`
+	StopReason string         `json:"stopReason"`
+	Usage      *acpTokenUsage `json:"usage"`
+	Cost       *acpCost       `json:"cost"`
 }

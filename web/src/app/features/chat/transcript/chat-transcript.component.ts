@@ -57,12 +57,8 @@ const SEEK_DEBOUNCE_MS = 60;
 
 const UNPAGED: ChatPaging = { before: 0, after: 0, resident: 0, loading: null };
 
-export function formatTokens(n: number | undefined): string {
-  if (!n) return '0';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
-}
+import { formatTokens } from '../../../shared/token-format';
+export { formatTokens };
 
 export function usageLine(u: AgentTokenUsage | undefined): string {
   if (!u) return '';

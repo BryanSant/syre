@@ -1002,6 +1002,14 @@ export interface ChatSession {
   suspended_by?: string;
   /** Pinned by the user ("Keep"): retention never compacts it. */
   keep?: boolean;
+  /** Cumulative uncached input tokens across all turns. */
+  input_tokens?: number;
+  /** Cumulative output tokens across all turns. */
+  output_tokens?: number;
+  /** Cumulative prompt-cache read tokens across all turns. */
+  cache_read_tokens?: number;
+  /** Cumulative prompt-cache write tokens across all turns. */
+  cache_create_tokens?: number;
   /** When retention last dropped detailed events (tool calls, reasoning) of turns that
    *  ended before compacted_before; the transcript is kept. */
   compacted_at?: string | null;

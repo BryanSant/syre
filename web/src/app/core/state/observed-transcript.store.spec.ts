@@ -45,4 +45,44 @@ describe('ObservedTranscriptStore', () => {
     store.onEvents({ external_id: 's1', task_id: 't1', events: [{ chat_id: '', seq: 1, kind: 'message', text: 'x', at: '' }] } as never);
     expect(store.views()['t1'].transcript.items.length).toBe(0);
   });
+
+  it('deduplicates Claude multi-block usage by message_id and marks truncated totals', async () => {
+    const { store } = setup({
+      external_id: 's1',
+      available: true,
+      truncated: true,
+      events: [
+        // Two content-block records for the same Claude assistant message_id: latest wins.
+        { chat_id: '', seq: 1, kind: 'usage', message_id: 'msg_1', at: '', usage: { input_tokens: 100, output_tokens: 10, cache_read_tokens: 1000 } },
+        { chat_id: '', seq: 2, kind: 'usage', message_id: 'msg_1', at: '', usage: { input_tokens: 100, output_tokens: 45, cache_read_tokens: 1000 } },
+        // Second message adds on top.
+        { chat_id: '', seq: 3, kind: 'usage', message_id: 'msg_2', at: '', usage: { input_tokens: 50, output_tokens: 30, cache_read_tokens: 1500, cache_create_tokens: 200 } },
+      ],
+    });
+    await store.load('t1');
+    expect(store.views()['t1'].tokens).toEqual({
+      input: 150,
+      output: 75,
+      cacheRead: 2500,
+      cacheCreate: 200,
+      truncated: true,
+    });
+
+    // Live push with a new message_id increments totals; replayed seq is ignored.
+    store.onEvents({
+      external_id: 's1',
+      task_id: 't1',
+      events: [
+        { chat_id: '', seq: 2, kind: 'usage', message_id: 'msg_1', at: '', usage: { input_tokens: 999, output_tokens: 999 } },
+        { chat_id: '', seq: 4, kind: 'usage', message_id: 'msg_3', at: '', usage: { input_tokens: 25, output_tokens: 15 } },
+      ],
+    } as never);
+    expect(store.views()['t1'].tokens).toEqual({
+      input: 175,
+      output: 90,
+      cacheRead: 2500,
+      cacheCreate: 200,
+      truncated: true,
+    });
+  });
 });

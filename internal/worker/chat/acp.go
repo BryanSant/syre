@@ -186,6 +186,8 @@ type acpTurn struct {
 	cancelled bool
 	timedOut  bool
 	replay    bool
+	usage     *protocol.AgentTokenUsage
+	costUSD   float64
 	tools     map[string]*protocol.AgentToolCall
 }
 
@@ -870,6 +872,13 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 			plan = append(plan, protocol.AgentPlanItem{Text: e.Content, Status: e.Status})
 		}
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan})
+	case "usage_update":
+		if u.Cost != nil && (u.Cost.Currency == "" || strings.EqualFold(u.Cost.Currency, "USD")) && u.Cost.Amount > 0 {
+			t.costUSD = u.Cost.Amount
+		}
+		if pu := u.Usage.toProtocol(u.Cost); pu != nil {
+			t.usage = pu
+		}
 	}
 	s.mu.Unlock()
 	for _, ev := range append(evs, jobEvs...) {
@@ -1401,10 +1410,17 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: protocol.ChatStatusFailed})
 		return
 	}
-	if res.Usage != nil {
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: t.id, Usage: &protocol.AgentTokenUsage{
-			InputTokens: res.Usage.InputTokens, OutputTokens: res.Usage.OutputTokens,
-			CacheReadTokens: res.Usage.CachedReadTokens, CacheCreateTokens: res.Usage.CachedWriteTokens}})
+	usage := res.Usage.toProtocol(res.Cost)
+	if usage == nil {
+		usage = t.usage
+	}
+	if usage != nil && usage.CostUSD == 0 && t.costUSD > 0 {
+		cp := *usage
+		cp.CostUSD = t.costUSD
+		usage = &cp
+	}
+	if usage != nil {
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: t.id, Usage: usage})
 	}
 	stop := res.StopReason
 	if stop == "" {

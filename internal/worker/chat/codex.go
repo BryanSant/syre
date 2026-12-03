@@ -608,13 +608,52 @@ type codexPending struct {
 	options     []string // option labels of the first question
 }
 
+type codexTokenCounts struct {
+	InputTokens           int64 `json:"inputTokens"`
+	CachedInputTokens     int64 `json:"cachedInputTokens"`
+	CacheWriteInputTokens int64 `json:"cacheWriteInputTokens"`
+	OutputTokens          int64 `json:"outputTokens"`
+	ReasoningOutputTokens int64 `json:"reasoningOutputTokens"`
+}
+
+func (c codexTokenCounts) empty() bool {
+	return c.InputTokens == 0 && c.CachedInputTokens == 0 && c.CacheWriteInputTokens == 0 &&
+		c.OutputTokens == 0 && c.ReasoningOutputTokens == 0
+}
+
+func (c codexTokenCounts) sub(base codexTokenCounts) codexTokenCounts {
+	return codexTokenCounts{
+		InputTokens:           max(0, c.InputTokens-base.InputTokens),
+		CachedInputTokens:     max(0, c.CachedInputTokens-base.CachedInputTokens),
+		CacheWriteInputTokens: max(0, c.CacheWriteInputTokens-base.CacheWriteInputTokens),
+		OutputTokens:          max(0, c.OutputTokens-base.OutputTokens),
+		ReasoningOutputTokens: max(0, c.ReasoningOutputTokens-base.ReasoningOutputTokens),
+	}
+}
+
+func (c codexTokenCounts) toProtocol() *protocol.AgentTokenUsage {
+	// Codex reports InputTokens inclusive of CachedInputTokens (and CacheWriteInputTokens);
+	// normalize to uncached InputTokens to match AgentTokenUsage's canonical invariant.
+	uncached := max(0, c.InputTokens-c.CachedInputTokens-c.CacheWriteInputTokens)
+	return &protocol.AgentTokenUsage{
+		InputTokens:       uncached,
+		OutputTokens:      c.OutputTokens + c.ReasoningOutputTokens,
+		CacheReadTokens:   c.CachedInputTokens,
+		CacheCreateTokens: c.CacheWriteInputTokens,
+	}
+}
+
 type codexTurn struct {
-	id        string // syre turn id
-	codexID   string
-	cancelled bool
-	errored   bool
-	usage     *protocol.AgentTokenUsage
-	items     map[string]*protocol.AgentToolCall
+	id           string // syre turn id
+	codexID      string
+	cancelled    bool
+	errored      bool
+	usage        *protocol.AgentTokenUsage
+	hasBaseTotal bool
+	baseTotal    codexTokenCounts
+	lastTotal    codexTokenCounts
+	hasTotal     bool
+	items        map[string]*protocol.AgentToolCall
 	// starts are the files of running file changes as read when they started (SYR-4BX4X).
 	starts map[string]map[string]fileState
 }
@@ -640,6 +679,8 @@ type codexSession struct {
 	turn           *codexTurn
 	pending        map[string]*codexPending
 	lastLimits     []protocol.AgentRateLimit
+	hasUsageTotal  bool
+	usageTotal     codexTokenCounts
 	lastActivity   time.Time
 	watchdogFired  bool
 	suspended      bool // process tree frozen by the user; the watchdog does not run
@@ -1375,19 +1416,38 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 	case "thread/tokenUsage/updated":
 		var n struct {
 			TokenUsage struct {
-				Last struct {
-					InputTokens           int64 `json:"inputTokens"`
-					CachedInputTokens     int64 `json:"cachedInputTokens"`
-					CacheWriteInputTokens int64 `json:"cacheWriteInputTokens"`
-					OutputTokens          int64 `json:"outputTokens"`
-					ReasoningOutputTokens int64 `json:"reasoningOutputTokens"`
-				} `json:"last"`
+				Total codexTokenCounts `json:"total"`
+				Last  codexTokenCounts `json:"last"`
 			} `json:"tokenUsage"`
 		}
 		if unmarshal(params, &n) == nil {
-			l := n.TokenUsage.Last
 			s.mu.Lock()
-			t.usage = &protocol.AgentTokenUsage{InputTokens: l.InputTokens, OutputTokens: l.OutputTokens + l.ReasoningOutputTokens, CacheReadTokens: l.CachedInputTokens, CacheCreateTokens: l.CacheWriteInputTokens}
+			if !n.TokenUsage.Total.empty() {
+				if !t.hasBaseTotal {
+					if s.hasUsageTotal {
+						t.baseTotal = s.usageTotal
+					} else {
+						// First notification in a fresh or resumed process: derive the
+						// pre-turn baseline from total - last so prior turns in a resumed
+						// thread aren't attributed to this turn.
+						t.baseTotal = n.TokenUsage.Total.sub(n.TokenUsage.Last)
+					}
+					t.hasBaseTotal = true
+				}
+				t.lastTotal = n.TokenUsage.Total
+				t.hasTotal = true
+				t.usage = n.TokenUsage.Total.sub(t.baseTotal).toProtocol()
+			} else if !n.TokenUsage.Last.empty() {
+				step := n.TokenUsage.Last.toProtocol()
+				if t.usage == nil {
+					t.usage = step
+				} else {
+					t.usage.InputTokens += step.InputTokens
+					t.usage.OutputTokens += step.OutputTokens
+					t.usage.CacheReadTokens += step.CacheReadTokens
+					t.usage.CacheCreateTokens += step.CacheCreateTokens
+				}
+			}
 			s.mu.Unlock()
 		}
 	case "error":
@@ -1426,6 +1486,10 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		}
 		s.turn = nil
 		s.pending = map[string]*codexPending{}
+		if t.hasTotal {
+			s.usageTotal = t.lastTotal
+			s.hasUsageTotal = true
+		}
 		usage, cancelled, errored := t.usage, t.cancelled, t.errored
 		s.mu.Unlock()
 		s.endTurnExecs(t)

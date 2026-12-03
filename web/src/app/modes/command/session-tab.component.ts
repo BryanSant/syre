@@ -3,6 +3,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 import { sidUrl } from '../../core/routing/sid-links';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
+import { ObservedTranscriptStore } from '../../core/state/observed-transcript.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { SessionHandoffStore } from '../../core/state/session-handoff.store';
 import { WorkItem, isManagedChatItem } from '../../core/state/work-logic';
@@ -24,6 +25,8 @@ import { TakeControlService } from '../take-control.service';
 import { ObservedTranscriptComponent } from './observed-transcript.component';
 import { PlacementWhyComponent } from './placement-why.component';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
+import { SessionTokenMeterComponent } from '../../shared/session-token-meter.component';
+import { tokensFromChat } from '../../shared/token-format';
 
 /**
  * An agent session as a Command tab: the GOAL / NOW strip with its controls, and the
@@ -34,7 +37,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
   selector: 'sy-session-tab',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, NgTemplateOutlet, ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, AdoptButtonComponent, ReleaseButtonComponent, KeepToggleComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective],
+  imports: [DisplayIdPipe, NgTemplateOutlet, ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, AdoptButtonComponent, ReleaseButtonComponent, KeepToggleComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective, SessionTokenMeterComponent],
   host: { class: 'flex flex-col min-h-0 h-full' },
   template: `
     @let it = item();
@@ -44,6 +47,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       <span class="min-w-0 max-w-[40%] truncate"><span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1">GOAL</span>{{ it.goal }}</span>
       <span class="min-w-0 flex-1 truncate" aria-live="polite" [syTooltip]="it.nowTitle"><span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1">NOW</span>{{ it.now }}</span>
       <span class="hidden xl:inline font-mono-ide fs-11 text-[var(--sy-text-muted)]">{{ it.sid | displayId }} · {{ it.machine }}</span>
+      <sy-session-token-meter class="hidden sm:inline" [totals]="tokenTotals()" />
       @if (it.observed) {
         <span class="fs-11.5 text-[var(--sy-text-muted)]" data-testid="session-observed">observed: started {{ it.observedClient ? 'in ' + it.observedClient : 'outside Syre' }}</span>
       }
@@ -163,7 +167,13 @@ export class SessionTabComponent {
   private readonly fleet = inject(FleetStore);
   private readonly handoff = inject(SessionHandoffStore);
   private readonly router = inject(Router);
+  private readonly observedTranscripts = inject(ObservedTranscriptStore);
   readonly hasControl = computed(() => this.takeControl.has(this.item().id));
+  readonly tokenTotals = computed(() => {
+    const it = this.item();
+    if (it.observed) return this.observedTranscripts.views()[it.id]?.tokens ?? null;
+    return tokensFromChat(it.chat);
+  });
   readonly managedChat = computed(() => isManagedChatItem(this.item()));
   readonly readOnly = computed(() => this.managedChat() && !this.hasControl());
   readonly readOnlyNote = computed(() => {

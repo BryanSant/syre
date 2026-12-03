@@ -16,6 +16,8 @@ import { ModeUiStore } from '../../modes/mode-ui.store';
 import { ALL_MACHINES, MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
 import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
+import { SessionTokenMeterComponent } from '../../shared/session-token-meter.component';
+import { tokensFromChat } from '../../shared/token-format';
 import { causeLine } from '../../core/models/control.models';
 import { SessionControlsComponent } from '../control/session-controls.component';
 import { ReleaseButtonComponent } from '../control/release-button.component';
@@ -69,6 +71,7 @@ export function chatTitleFrom(text: string): string {
   imports: [
     IconComponent,
     TooltipDirective,
+    SessionTokenMeterComponent,
     PopoverComponent,
     PopoverTriggerDirective,
     StatusPillComponent,
@@ -211,6 +214,7 @@ export function chatTitleFrom(text: string): string {
                 Executor on {{ host }}
               </button>
             }
+            <sy-session-token-meter class="hidden sm:inline" [totals]="tokensFromChat(s)" />
           }
         }
 
@@ -389,6 +393,7 @@ export function chatTitleFrom(text: string): string {
   `,
 })
 export class ChatViewComponent implements OnInit {
+  readonly tokensFromChat = tokensFromChat;
   readonly orch = inject(ExecutorStore);
   readonly activityStore = inject(ActivityStore);
   readonly agentChat = inject(AgentChatStore);

@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -144,5 +145,63 @@ func TestAgentAccountsUpsert(t *testing.T) {
 	}
 	if left, _ := st.ListAgentAccounts(ctx, ""); len(left) != 1 {
 		t.Fatalf("after delete = %+v", left)
+	}
+}
+
+func TestChatSessionTokenTotalsPersistAcrossCompaction(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	old := time.Now().UTC().Add(-60 * 24 * time.Hour)
+	if err := st.CreateChatSession(ctx, store.ChatSession{
+		ID:                "c-tok",
+		Title:             "Token chat",
+		Backend:           store.ChatBackendAgent,
+		Status:            "done",
+		InputTokens:       500,
+		OutputTokens:      120,
+		CacheReadTokens:   4000,
+		CacheCreateTokens: 300,
+		CreatedAt:         old,
+		UpdatedAt:         old,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AppendChatEvent(ctx, store.ChatEvent{
+		ChatID: "c-tok", Seq: 1, TurnID: "t1", Kind: "usage",
+		JSON: `{"kind":"usage","usage":{"input_tokens":500,"output_tokens":120}}`, CreatedAt: old,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AppendChatEvent(ctx, store.ChatEvent{
+		ChatID: "c-tok", Seq: 2, TurnID: "t1", Kind: "turn_end",
+		JSON: `{"kind":"turn_end","stop_reason":"end_turn"}`, CreatedAt: old,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := st.GetChatSession(ctx, "c-tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.InputTokens != 500 || got.OutputTokens != 120 || got.CacheReadTokens != 4000 || got.CacheCreateTokens != 300 {
+		t.Fatalf("after create: %+v", got)
+	}
+
+	got.InputTokens += 250
+	got.OutputTokens += 80
+	if err := st.UpdateChatSession(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+
+	// CompactChats drops usage events of old turns, but session totals must remain intact.
+	if _, err := st.CompactHistory(ctx, store.CompactChats, time.Now().UTC(), store.DefaultRetention, 100); err != nil {
+		t.Fatal(err)
+	}
+	after, err := st.GetChatSession(ctx, "c-tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.InputTokens != 750 || after.OutputTokens != 200 || after.CacheReadTokens != 4000 || after.CacheCreateTokens != 300 {
+		t.Fatalf("after compact: %+v", after)
 	}
 }

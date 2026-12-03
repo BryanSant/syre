@@ -913,3 +913,31 @@ func TestAgentCapabilitiesDropUnreportedAccounts(t *testing.T) {
 		return len(recs) == 1 && recs[0].AccountID == "claude"
 	})
 }
+
+func TestAgentChatTokenUsageAccumulatesOnSession(t *testing.T) {
+	cs := newChatServer(t)
+	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	chat := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude", "title": "Token meter"})
+	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, TurnID: "t1", Kind: protocol.EventUsage,
+		Usage: &protocol.AgentTokenUsage{InputTokens: 200, OutputTokens: 50, CacheReadTokens: 1000, CacheCreateTokens: 100},
+	})
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, TurnID: "t1", Kind: protocol.EventTurnEnd, StopReason: "end_turn",
+	})
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, TurnID: "t2", Kind: protocol.EventUsage,
+		Usage: &protocol.AgentTokenUsage{InputTokens: 300, OutputTokens: 75, CacheReadTokens: 2500, CacheCreateTokens: 50},
+	})
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, TurnID: "t2", Kind: protocol.EventTurnEnd, StopReason: "end_turn",
+	})
+
+	waitFor(t, 3*time.Second, "token totals persisted", func() bool {
+		got, err := cs.st.GetChatSession(context.Background(), chat.ID)
+		return err == nil && got.InputTokens == 500 && got.OutputTokens == 125 &&
+			got.CacheReadTokens == 3500 && got.CacheCreateTokens == 150
+	})
+}

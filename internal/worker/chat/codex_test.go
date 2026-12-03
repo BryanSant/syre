@@ -301,7 +301,7 @@ func TestCodexTurnWithApproval(t *testing.T) {
 	if len(tools) != 2 || tools[0].Status != "running" || tools[1].Status != "completed" || tools[1].Output != "a.txt\nb.txt\n" || tools[1].Name != "exec" {
 		t.Fatalf("tools = %+v", tools)
 	}
-	if usage == nil || usage.InputTokens != 1000 || usage.OutputTokens != 200 || usage.CacheReadTokens != 800 {
+	if usage == nil || usage.InputTokens != 200 || usage.OutputTokens != 200 || usage.CacheReadTokens != 800 {
 		t.Fatalf("usage = %+v", usage)
 	}
 	if len(plan) != 2 || plan[0].Status != "in_progress" {
@@ -508,5 +508,55 @@ func TestCodexForkResumesItsOwnThread(t *testing.T) {
 	ready, _ := rec.wait(t, isKind(protocol.EventSessionReady))
 	if ready.AgentSessionID != "fork_saved" || f.lastCall("thread/fork") != nil || f.lastCall("thread/resume") == nil {
 		t.Fatalf("resume: ready %+v", ready)
+	}
+}
+
+func TestCodexTokenUsageMultiStepAndMultiTurn(t *testing.T) {
+	e, f, _ := newTestCodex(t, true)
+	f.onTurn = func(p *ccFakeProc, n int) {
+		if n == 1 {
+			// Resumed thread starts with 5000 prior input (4000 cached), 500 prior output.
+			// Step 1 adds 1000 input (800 cached), 100 output (+20 reasoning).
+			// Step 2 adds 1500 input (1200 cached), 150 output (+30 reasoning).
+			p.send(`{"method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","items":[],"status":"inProgress","error":null}}}`)
+			p.send(`{"method":"thread/tokenUsage/updated","params":{"threadId":"thr_1","turnId":"turn_1","tokenUsage":{"total":{"inputTokens":6000,"cachedInputTokens":4800,"cacheWriteInputTokens":0,"outputTokens":600,"reasoningOutputTokens":20},"last":{"inputTokens":1000,"cachedInputTokens":800,"cacheWriteInputTokens":0,"outputTokens":100,"reasoningOutputTokens":20}}}}`)
+			p.send(`{"method":"thread/tokenUsage/updated","params":{"threadId":"thr_1","turnId":"turn_1","tokenUsage":{"total":{"inputTokens":7500,"cachedInputTokens":6000,"cacheWriteInputTokens":0,"outputTokens":750,"reasoningOutputTokens":50},"last":{"inputTokens":1500,"cachedInputTokens":1200,"cacheWriteInputTokens":0,"outputTokens":150,"reasoningOutputTokens":30}}}}`)
+			p.send(`{"method":"turn/completed","params":{"threadId":"thr_1","turn":{"id":"turn_1","items":[],"status":"completed","error":null}}}`)
+			return
+		}
+		// Turn 2 adds 500 input (300 cached), 40 output (+10 reasoning) on top of 7500/6000/750/50.
+		p.send(`{"method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_2","items":[],"status":"inProgress","error":null}}}`)
+		p.send(`{"method":"thread/tokenUsage/updated","params":{"threadId":"thr_1","turnId":"turn_2","tokenUsage":{"total":{"inputTokens":8000,"cachedInputTokens":6300,"cacheWriteInputTokens":0,"outputTokens":790,"reasoningOutputTokens":60},"last":{"inputTokens":500,"cachedInputTokens":300,"cacheWriteInputTokens":0,"outputTokens":40,"reasoningOutputTokens":10}}}}`)
+		p.send(`{"method":"turn/completed","params":{"threadId":"thr_1","turn":{"id":"turn_2","items":[],"status":"completed","error":null}}}`)
+	}
+	s, rec := openCodex(t, e, protocol.AgentChatOpen{Cwd: "/work"})
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "step 1"}); err != nil {
+		t.Fatal(err)
+	}
+	_, seen1 := rec.wait(t, isKind(protocol.EventTurnEnd))
+	var u1 *protocol.AgentTokenUsage
+	for _, ev := range seen1 {
+		if ev.Kind == protocol.EventUsage {
+			u1 = ev.Usage
+		}
+	}
+	// Turn 1 delta: total input = 2500 (2000 cached -> 500 uncached), output = 250 + 50 = 300.
+	if u1 == nil || u1.InputTokens != 500 || u1.CacheReadTokens != 2000 || u1.OutputTokens != 300 {
+		t.Fatalf("turn 1 usage = %+v, want in=500 cacheRead=2000 out=300", u1)
+	}
+
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t2", Text: "step 2"}); err != nil {
+		t.Fatal(err)
+	}
+	_, seen2 := rec.wait(t, isKind(protocol.EventTurnEnd))
+	var u2 *protocol.AgentTokenUsage
+	for _, ev := range seen2 {
+		if ev.Kind == protocol.EventUsage {
+			u2 = ev.Usage
+		}
+	}
+	// Turn 2 delta: total input = 500 (300 cached -> 200 uncached), output = 40 + 10 = 50.
+	if u2 == nil || u2.InputTokens != 200 || u2.CacheReadTokens != 300 || u2.OutputTokens != 50 {
+		t.Fatalf("turn 2 usage = %+v, want in=200 cacheRead=300 out=50", u2)
 	}
 }

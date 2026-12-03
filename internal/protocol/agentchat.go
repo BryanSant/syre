@@ -434,6 +434,11 @@ type AgentElicitationOption struct {
 }
 
 // AgentTokenUsage is token accounting for a turn (when the CLI reports it).
+// Canonical invariant across all engines and observers:
+//   - InputTokens is uncached input tokens (excluding CacheReadTokens and CacheCreateTokens).
+//   - OutputTokens is output tokens (including reasoning/thinking tokens where reported).
+//   - CacheReadTokens / CacheCreateTokens are prompt-cache reads and writes.
+// Total input tokens for a turn = InputTokens + CacheReadTokens + CacheCreateTokens.
 type AgentTokenUsage struct {
 	InputTokens       int64   `json:"input_tokens,omitzero"`
 	OutputTokens      int64   `json:"output_tokens,omitzero"`

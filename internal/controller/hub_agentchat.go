@@ -314,8 +314,10 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if cs != before {
 		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
 			h.logger.Warn("update chat session failed", "chat_id", chatID, "err", err)
-		} else if cs.Status != before.Status || cs.Title != before.Title {
-			// Every browser's chat list (not just subscribers) shows status pills.
+		} else if cs.Status != before.Status || cs.Title != before.Title ||
+			cs.InputTokens != before.InputTokens || cs.OutputTokens != before.OutputTokens ||
+			cs.CacheReadTokens != before.CacheReadTokens || cs.CacheCreateTokens != before.CacheCreateTokens {
+			// Every browser's chat list (not just subscribers) shows status pills and token totals.
 			h.broadcastFleetUpdate("chat_session", cs)
 		}
 	}
@@ -391,6 +393,13 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 			cs.Status = protocol.ChatStatusFailed
 		default:
 			cs.Status = protocol.ChatStatusDone
+		}
+	case protocol.EventUsage:
+		if ev.Usage != nil {
+			cs.InputTokens += ev.Usage.InputTokens
+			cs.OutputTokens += ev.Usage.OutputTokens
+			cs.CacheReadTokens += ev.Usage.CacheReadTokens
+			cs.CacheCreateTokens += ev.Usage.CacheCreateTokens
 		}
 	case protocol.EventError:
 		// The worker's watchdog reports a quiet turn as ErrKindTimeout but keeps it

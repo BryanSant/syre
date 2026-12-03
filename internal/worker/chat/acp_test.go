@@ -971,3 +971,59 @@ func TestACPMergeToolCallNames(t *testing.T) {
 		})
 	}
 }
+
+func TestACPTokenUsageNormalization(t *testing.T) {
+	cases := []struct {
+		name string
+		in   *acpTokenUsage
+		cost *acpCost
+		want protocol.AgentTokenUsage
+	}{
+		{
+			name: "openai style totalTokens includes cached",
+			in:   &acpTokenUsage{TotalTokens: 1200, InputTokens: 1000, CachedReadTokens: 800, OutputTokens: 150, ThoughtTokens: 50},
+			want: protocol.AgentTokenUsage{InputTokens: 200, OutputTokens: 200, CacheReadTokens: 800},
+		},
+		{
+			name: "anthropic style totalTokens separates cached",
+			in:   &acpTokenUsage{TotalTokens: 2000, InputTokens: 200, CachedReadTokens: 1500, CachedWriteTokens: 100, OutputTokens: 200},
+			want: protocol.AgentTokenUsage{InputTokens: 200, OutputTokens: 200, CacheReadTokens: 1500, CacheCreateTokens: 100},
+		},
+		{
+			name: "no totalTokens, anthropic uncached smaller than cached",
+			in:   &acpTokenUsage{InputTokens: 120, CachedReadTokens: 9000, OutputTokens: 340},
+			want: protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 340, CacheReadTokens: 9000},
+		},
+		{
+			name: "no totalTokens, openai inclusive input >= cached",
+			in:   &acpTokenUsage{InputTokens: 1000, CachedReadTokens: 800, OutputTokens: 250},
+			cost: &acpCost{Amount: 0.015, Currency: "USD"},
+			want: protocol.AgentTokenUsage{InputTokens: 200, OutputTokens: 250, CacheReadTokens: 800, CostUSD: 0.015},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := c.in.toProtocol(c.cost)
+			if got == nil || *got != c.want {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestACPUsageUpdateNotification(t *testing.T) {
+	s := &acpSession{
+		ad:        acpAdapters["grok"],
+		sessionID: "s1",
+		turn:      &acpTurn{id: "t1", tools: map[string]*protocol.AgentToolCall{}},
+		emit:      func(protocol.AgentChatEvent) {},
+	}
+	var u acpUpdate
+	if err := unmarshal(jsontext.Value(`{"sessionUpdate":"usage_update","usage":{"inputTokens":1000,"cachedReadTokens":800,"outputTokens":120},"cost":{"amount":0.02,"currency":"USD"}}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	s.onUpdate("s1", &u)
+	if s.turn.usage == nil || s.turn.usage.InputTokens != 200 || s.turn.usage.CacheReadTokens != 800 || s.turn.usage.OutputTokens != 120 || s.turn.usage.CostUSD != 0.02 {
+		t.Fatalf("turn usage = %+v", s.turn.usage)
+	}
+}

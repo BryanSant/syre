@@ -216,6 +216,15 @@ func (r Repo) UnambiguousProjectID() (string, bool) {
 	return "", false
 }
 
+// IgnoredRepo records a discovered repository key (normalized remote URL or checkout path)
+// dismissed by the operator so discovery does not re-prompt for it.
+type IgnoredRepo struct {
+	Key       string    `json:"key"`
+	RemoteURL string    `json:"remote_url,omitempty"`
+	Path      string    `json:"path,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Task struct {
 	ID                 string         `json:"id"`
 	SID                string         `json:"sid"`
@@ -457,6 +466,12 @@ type ChatSession struct {
 	// ParentChatID links an Executor-spawned chat back to the Executor chat that launched it.
 	Origin       string `json:"origin,omitempty"`
 	ParentChatID string `json:"parent_chat_id,omitempty"`
+	// Cumulative token usage across all turns (persisted so pagination and compaction
+	// never lose session counts; InputTokens is uncached input).
+	InputTokens       int64 `json:"input_tokens,omitzero"`
+	OutputTokens      int64 `json:"output_tokens,omitzero"`
+	CacheReadTokens   int64 `json:"cache_read_tokens,omitzero"`
+	CacheCreateTokens int64 `json:"cache_create_tokens,omitzero"`
 	// Keep: the user pinned the chat, so retention never compacts it. CompactedAt is
 	// when retention last dropped detailed events (tool calls, reasoning) of turns that
 	// ended before CompactedBefore; the transcript itself is kept. Set by retention
@@ -667,6 +682,11 @@ type Store interface {
 	// if no linked projects remain; it reports whether the repo row was deleted.
 	UnlinkRepoFromProject(ctx context.Context, projectID, repoID string) (bool, error)
 	DeleteRepo(ctx context.Context, id string) error
+
+	// Discovered repo ignore list (Projects Backbone Phase 3).
+	IgnoreRepo(ctx context.Context, r IgnoredRepo) error
+	UnignoreRepo(ctx context.Context, key string) error
+	ListIgnoredRepos(ctx context.Context) ([]IgnoredRepo, error)
 
 	// Work model: tickets, DAG edges, repo bindings, external refs, and computed rollups.
 	CreateTicket(ctx context.Context, t Ticket) (Ticket, error)

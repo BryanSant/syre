@@ -6,6 +6,7 @@ import { map } from 'rxjs';
 import { VETO_REASONS, VetoReason, causeLine } from '../../core/models/control.models';
 import { deliveryOutcomeLine } from '../../core/models/review.models';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
+import { ObservedTranscriptStore } from '../../core/state/observed-transcript.store';
 import { ControlStore } from '../../core/state/control.store';
 import { formatSince } from '../../core/state/questions-logic';
 import { WorkStore } from '../../core/state/work.store';
@@ -19,6 +20,8 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
 import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { ModeUiStore } from '../mode-ui.store';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
+import { SessionTokenMeterComponent } from '../../shared/session-token-meter.component';
+import { tokensFromChat } from '../../shared/token-format';
 
 /**
  * A session on a phone: what it is doing and why, its question with the options to tap,
@@ -28,7 +31,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
   selector: 'sy-mobile-session',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, RouterLink, IconComponent, ControlLabelComponent, ModalDialogComponent, NeedsYouItemComponent, AdoptButtonComponent],
+  imports: [DisplayIdPipe, RouterLink, IconComponent, ControlLabelComponent, ModalDialogComponent, NeedsYouItemComponent, AdoptButtonComponent, SessionTokenMeterComponent],
   host: { class: 'flex flex-col h-full min-h-0 overflow-y-auto' },
   template: `
     <div class="px-4 pt-4 pb-1">
@@ -42,7 +45,13 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
         <sy-control-label [label]="it.control" />
         <h1 class="m-0 fs-15 font-semibold truncate">{{ it.sessionKind === 'terminal' ? 'terminal' : it.agent }} · {{ it.title }}</h1>
       </div>
-      <div class="px-4 pt-1 fs-12.5 text-[var(--sy-text-secondary)]">{{ it.sid | displayId }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'executor' ? ' by the executor' : '' }}</div>
+      <div class="px-4 pt-1 flex flex-wrap items-center gap-x-1.5 fs-12.5 text-[var(--sy-text-secondary)]">
+        <span>{{ it.sid | displayId }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'executor' ? ' by the executor' : '' }}</span>
+        @if (tokenTotals(); as tok) {
+          <span aria-hidden="true">·</span>
+          <sy-session-token-meter [totals]="tok" />
+        }
+      </div>
 
       @if (entry(); as e) {
         <div class="mx-4 mt-4" data-testid="mobile-session-needs-you"><sy-needs-you-item [entry]="e" /></div>
@@ -135,10 +144,17 @@ export class MobileSessionComponent {
   readonly control = inject(ControlStore);
   readonly ui = inject(ModeUiStore);
   private readonly agentChat = inject(AgentChatStore);
+  private readonly observedTranscripts = inject(ObservedTranscriptStore);
   readonly reasons = VETO_REASONS;
 
   readonly sid = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => routeSid(p.get('sid') ?? ''))), { initialValue: '' });
   readonly item = computed(() => this.work.bySid(this.sid()) ?? null);
+  readonly tokenTotals = computed(() => {
+    const it = this.item();
+    if (!it) return null;
+    if (it.observed) return this.observedTranscripts.views()[it.id]?.tokens ?? null;
+    return tokensFromChat(it.chat);
+  });
   private readonly needsYou = inject(NeedsYouStore);
   readonly entry = computed(() => {
     const it = this.item();
