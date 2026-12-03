@@ -223,6 +223,42 @@ describe('TooltipDirective', () => {
     fixture.detectChanges();
     expect(tip.classList.contains('sy-tooltip-multiline')).toBe(true);
   });
+
+  it('wraps full single-line text when syTooltipWrap is true and gates on overflow when syTooltipWhenTruncated is true', () => {
+    @Component({
+      standalone: true,
+      imports: [TooltipDirective],
+      template: `<span id="line" [syTooltip]="line()" [syTooltipWrap]="true" [syTooltipWhenTruncated]="true">{{ line() }}</span>`,
+    })
+    class TruncatedHost {
+      readonly line = signal('ls -la /Users/bsant/src/oss/syre/web/src/app/features/chat/transcript && echo done');
+    }
+
+    const fixture = TestBed.createComponent(TruncatedHost);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    TestBed.tick();
+    const span = fixture.nativeElement.querySelector('#line') as HTMLElement;
+    const tip = tipFor(span)!;
+    expect(tip.classList.contains('sy-tooltip-wrap')).toBe(true);
+    expect(tip.textContent).toBe(fixture.componentInstance.line());
+
+    // Not overflowing: hover should not open the tooltip.
+    Object.defineProperty(span, 'clientWidth', { configurable: true, value: 300 });
+    Object.defineProperty(span, 'scrollWidth', { configurable: true, value: 200 });
+    span.dispatchEvent(new MouseEvent('mouseenter'));
+    vi.advanceTimersByTime(TOOLTIP_DELAY_MS + 1);
+    expect(tip.hidden).toBe(true);
+
+    // Overflowing (truncated): hover opens the full-line wrapped tooltip.
+    Object.defineProperty(span, 'scrollWidth', { configurable: true, value: 520 });
+    span.dispatchEvent(new MouseEvent('mouseenter'));
+    vi.advanceTimersByTime(TOOLTIP_DELAY_MS + 1);
+    expect(tip.hidden).toBe(false);
+    expect(tip.textContent).toBe(fixture.componentInstance.line());
+
+    fixture.destroy();
+  });
 });
 
 describe('PopoverComponent', () => {

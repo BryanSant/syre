@@ -53,10 +53,12 @@ export class TooltipDirective implements OnDestroy {
   readonly syTooltip = input<string | null | undefined>('');
   /** Optional bold header line rendered above the tooltip text. */
   readonly syTooltipTitle = input<string | null | undefined>('');
-  /** Wrap long single-paragraph tooltips instead of single-line ellipsis truncation. */
-  readonly syTooltipWrap = input(false);
   /** Preferred side; flips when it would leave the viewport. */
   readonly syTooltipPlacement = input<'top' | 'bottom' | 'right'>('top');
+  /** Wrap long single-line text across multiple lines instead of truncating at 280px. */
+  readonly syTooltipWrap = input(false);
+  /** Only open the tooltip when the host element's text overflows horizontally. */
+  readonly syTooltipWhenTruncated = input(false);
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly doc = inject(DOCUMENT);
@@ -106,6 +108,7 @@ export class TooltipDirective implements OnDestroy {
     this.text!.hidden = !text;
     const multiline = wrap || text.includes('\n') || (!!title && !!text);
     this.tip.classList.toggle('sy-tooltip-multiline', multiline);
+    this.tip.classList.toggle('sy-tooltip-wrap', wrap);
     const combined = [title, text].filter(Boolean).join('\n');
     const label = (el.getAttribute('aria-label') ?? '').trim();
     if (label && label.toLowerCase() === combined.toLowerCase()) {
@@ -129,8 +132,14 @@ export class TooltipDirective implements OnDestroy {
     else el.removeAttribute('aria-describedby');
   }
 
+  private isTruncated(): boolean {
+    const el = this.host.nativeElement;
+    return el.scrollWidth > el.clientWidth + 1;
+  }
+
   onEnter(): void {
     if (!this.tip) return;
+    if (this.syTooltipWhenTruncated() && !this.isTruncated()) return;
     const warm = anyOpen !== null || Date.now() - lastHiddenAt < TOOLTIP_WARM_MS;
     this.clearTimer();
     if (warm) {
@@ -150,6 +159,7 @@ export class TooltipDirective implements OnDestroy {
       keyboard = true; // engines without :focus-visible support
     }
     if (!keyboard || !this.tip) return;
+    if (this.syTooltipWhenTruncated() && !this.isTruncated()) return;
     this.clearTimer();
     this.show(anyOpen === null);
   }

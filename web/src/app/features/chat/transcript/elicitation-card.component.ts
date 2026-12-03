@@ -6,6 +6,7 @@ import { AgentElicitationOption, AgentRelogin } from '../../../core/models/agent
 import { ElicitationItem } from '../../../core/state/chat-transcript';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
+import { TooltipDirective } from '../../../shared/tooltip.directive';
 import { ReloginHelpComponent } from '../relogin-help.component';
 import { ToolCallCardComponent } from './tool-call-card.component';
 
@@ -21,7 +22,8 @@ export interface ElicitationAnswer {
   selector: 'sy-elicitation-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, ToolCallCardComponent, ReloginHelpComponent, MarkdownViewComponent, QuestionCardComponent],
+  imports: [IconComponent, ToolCallCardComponent, ReloginHelpComponent, MarkdownViewComponent, QuestionCardComponent, TooltipDirective],
+  host: { class: 'block min-w-0' },
   template: `
     @let el = item().elicitation;
     @if (linked(); as q) {
@@ -34,11 +36,12 @@ export interface ElicitationAnswer {
         <sy-question-card [question]="q" [compact]="true" />
       </div>
     } @else if (item().state === 'resolved' || item().state === 'expired') {
-      <div class="flex items-center gap-2 px-1 fs-11.5 text-[var(--sy-text-muted)]" [attr.data-elicitation-state]="item().state">
-        <app-icon [name]="icon()" [size]="14" />
-        <span class="truncate">{{ el.title }}</span>
-        <span>·</span>
-        <span>{{ item().state === 'expired' ? 'No longer needed' : item().answer || 'Answered' }}</span>
+      @let statusText = item().state === 'expired' ? 'No longer needed' : item().answer || 'Answered';
+      <div class="flex min-w-0 items-center gap-2 px-1 fs-11.5 text-[var(--sy-text-muted)]" [attr.data-elicitation-state]="item().state">
+        <app-icon [name]="icon()" [size]="14" class="shrink-0" />
+        <span class="min-w-0 truncate" [syTooltip]="el.title" [syTooltipWrap]="true" [syTooltipWhenTruncated]="true">{{ el.title }}</span>
+        <span class="shrink-0">·</span>
+        <span class="shrink-0 max-w-[40%] truncate" [syTooltip]="statusText" [syTooltipWrap]="true" [syTooltipWhenTruncated]="true">{{ statusText }}</span>
       </div>
     } @else {
       <section
@@ -51,7 +54,7 @@ export interface ElicitationAnswer {
           <span class="mt-0.5 text-[var(--sy-amber)] shrink-0"><app-icon [name]="icon()" [size]="16" /></span>
           <div class="flex-1 min-w-0">
             <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">{{ kicker() }}</div>
-            <h2 [id]="titleId" class="fs-13 font-semibold text-[var(--sy-text)] leading-snug">{{ headline() }}</h2>
+            <h2 [id]="titleId" class="fs-13 font-semibold text-[var(--sy-text)] leading-snug break-words">{{ headline() }}</h2>
             @if (el.detail) {
               <div class="mt-1 fs-12 text-[var(--sy-text-secondary)]">
                 <app-markdown-view [content]="el.detail" />
@@ -106,9 +109,9 @@ export interface ElicitationAnswer {
         }
 
         @if (item().state === 'answering') {
-          <div class="flex items-center gap-2 fs-11.5 text-[var(--sy-text-secondary)]" role="status">
-            <span class="sy-spinner" style="width: 10px; height: 10px"></span>
-            Sending "{{ item().answer }}"…
+          <div class="flex min-w-0 items-center gap-2 fs-11.5 text-[var(--sy-text-secondary)]" role="status">
+            <span class="sy-spinner shrink-0" style="width: 10px; height: 10px"></span>
+            <span class="min-w-0 truncate" [syTooltip]="item().answer" [syTooltipWrap]="true" [syTooltipWhenTruncated]="true">Sending "{{ item().answer }}"…</span>
           </div>
         }
       </section>

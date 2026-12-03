@@ -1032,4 +1032,61 @@ describe('ChatTranscriptComponent', () => {
     expect(doneBtn.querySelector('.sy-thinking-brain')).toBeNull();
     expect(doneBtn.querySelector('app-icon')).toBeTruthy();
   });
+
+  it('prevents horizontal scroll and truncates long resolved elicitations and tool titles with full-line tooltips', async () => {
+    const longCmd =
+      'ls -la /Users/bsant/src/oss/syre/web/src/app/features/chat/transcript /Users/bsant/src/oss/syre/web/src/app/features/chat/composer && grep -rn "chat-transcript|ChatComposerComponent" /Users/bsant/src/oss/syre/web/src/app/ 2>/dev/null || true';
+    const longToolDesc = 'Inspect all chat transcript, composer, elicitation, and markdown components for horizontal overflow regressions';
+    const { el } = await setup([
+      ev('user_message', { turn_id: 't1', text: 'Check overflow' }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: {
+          id: 'tc-long',
+          name: 'execute',
+          kind: 'execute',
+          title: longToolDesc,
+          status: 'completed',
+          input: JSON.stringify({ command: longCmd, description: longToolDesc }),
+        },
+      }),
+      ev('elicitation', {
+        turn_id: 't1',
+        elicitation: { id: 'el-long', kind: 'permission', title: longCmd },
+      }),
+      ev('elicitation_resolved', {
+        turn_id: 't1',
+        elicitation: { id: 'el-long', kind: 'permission', title: longCmd },
+      }),
+    ]);
+    const scroller = el.querySelector('[role="log"]') as HTMLElement;
+    const channel = el.querySelector('[data-testid="transcript-channel"]') as HTMLElement;
+    expect(scroller.classList.contains('overflow-x-hidden')).toBe(true);
+    expect(channel.classList.contains('min-w-0')).toBe(true);
+
+    // Resolved elicitation row constrains width, truncates with ellipsis, and attaches a wrapped tooltip with the full line.
+    const resolvedRow = el.querySelector('[data-elicitation-state="resolved"]') as HTMLElement;
+    expect(resolvedRow).toBeTruthy();
+    expect(resolvedRow.classList.contains('min-w-0')).toBe(true);
+    const titleSpan = resolvedRow.querySelector('span.truncate') as HTMLElement;
+    expect(titleSpan).toBeTruthy();
+    expect(titleSpan.classList.contains('min-w-0')).toBe(true);
+    const titleTipId = titleSpan.getAttribute('aria-describedby');
+    expect(titleTipId).toBeTruthy();
+    const titleTip = document.getElementById(titleTipId!)!;
+    expect(titleTip.classList.contains('sy-tooltip-wrap')).toBe(true);
+    expect(titleTip.textContent).toBe(longCmd);
+
+    // Tool card title also truncates and exposes its full text in a wrapped tooltip.
+    const toolTitle = el.querySelector('[data-testid="tool-title"]') as HTMLElement;
+    expect(toolTitle).toBeTruthy();
+    expect(toolTitle.classList.contains('truncate')).toBe(true);
+    const toolTipId = toolTitle.getAttribute('aria-describedby');
+    expect(toolTipId).toBeTruthy();
+    const toolTip = document.getElementById(toolTipId!)!;
+    expect(toolTip.classList.contains('sy-tooltip-wrap')).toBe(true);
+    expect(toolTip.textContent).toBe(longToolDesc);
+
+    document.querySelectorAll('.sy-tooltip').forEach((n) => n.remove());
+  });
 });

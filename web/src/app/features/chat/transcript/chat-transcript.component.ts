@@ -43,6 +43,7 @@ import { TRANSCRIPT_HOST } from '../../../shared/file-viewer/transcript-source';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
 import { SyMotionReadyDirective } from '../../../shared/motion/motion-ready.directive';
+import { TooltipDirective } from '../../../shared/tooltip.directive';
 import { ChatImagesComponent } from './chat-images.component';
 import { ElicitationAnswer, ElicitationCardComponent } from './elicitation-card.component';
 import { ErrorCardComponent } from './error-card.component';
@@ -91,7 +92,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   selector: 'sy-chat-transcript',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet, SyMotionReadyDirective],
+  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet, SyMotionReadyDirective, TooltipDirective],
   // Cards and file links below find the session through this (SYR-AGZBX).
   providers: [{ provide: TRANSCRIPT_HOST, useExisting: forwardRef(() => ChatTranscriptComponent) }],
   host: {
@@ -129,7 +130,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   template: `
     <div
       #scroller
-      class="sy-chat-scale h-full overflow-y-auto px-4 sm:px-6 pt-6 pb-0 [overflow-anchor:none] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
+      class="sy-chat-scale h-full overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-6 pb-0 [overflow-anchor:none] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
       role="log"
       tabindex="0"
       aria-label="Conversation"
@@ -140,7 +141,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
       (scrollend)="onScrollEnd()"
       (keydown)="onKey($event)"
     >
-      <div #channel class="sy-chat-channel mx-auto" [class.pb-12]="paging().after === 0" data-testid="transcript-channel">
+      <div #channel class="sy-chat-channel mx-auto w-full min-w-0" [class.pb-12]="paging().after === 0" data-testid="transcript-channel">
         <div
           aria-hidden="true"
           data-testid="transcript-spacer-top"
@@ -293,7 +294,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                           @for (f of nonImageFiles(it); track f) {
                             <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-card)] px-2 py-0.5 fs-11 font-mono-ide text-[var(--sy-text)]">
                               <app-icon name="paperclip" [size]="14" />
-                              <span class="max-w-[200px] truncate">{{ basename(f) }}</span>
+                              <span class="max-w-[200px] truncate" [syTooltip]="f" [syTooltipWrap]="true">{{ basename(f) }}</span>
                             </span>
                           }
                         </div>
@@ -371,7 +372,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                               }
                             }
                           </span>
-                          <span [class.text-[var(--sy-text-muted)]]="p.status === 'completed'" [class.line-through]="p.status === 'completed'">{{ p.text }}</span>
+                          <span class="min-w-0 break-words" [class.text-[var(--sy-text-muted)]]="p.status === 'completed'" [class.line-through]="p.status === 'completed'">{{ p.text }}</span>
                         </li>
                       }
                     </ul>
@@ -403,9 +404,9 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                   />
                 }
                 @case ('notice') {
-                  <div class="flex items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]" role="note" data-testid="chat-notice">
+                  <div class="flex min-w-0 items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]" role="note" data-testid="chat-notice">
                     <app-icon name="info" [size]="16" class="mt-[2px] shrink-0" />
-                    <span>{{ it.text }}</span>
+                    <span class="min-w-0 break-words">{{ it.text }}</span>
                   </div>
                 }
               }
@@ -426,12 +427,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                   <app-icon name="wrench" [size]="15" />
                 </span>
               }
-              <span class="min-w-0 truncate">{{ subtitle() || 'Working…' }}</span>
+              <span class="min-w-0 truncate" [syTooltip]="subtitle() || 'Working…'" [syTooltipWrap]="true" [syTooltipWhenTruncated]="true">{{ subtitle() || 'Working…' }}</span>
             </div>
           } @else if (paging().after === 0 && status() === 'starting') {
             <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]" animate.enter="sy-fade-enter" animate.leave="sy-fade-leave" data-testid="starting-indicator">
               <span class="sy-spinner" style="width: 10px; height: 10px"></span>
-              <span class="min-w-0 truncate">Starting {{ accountLabel() || agent() || 'the agent' }}…</span>
+              <span class="min-w-0 truncate" [syTooltip]="'Starting ' + (accountLabel() || agent() || 'the agent') + '…'" [syTooltipWrap]="true" [syTooltipWhenTruncated]="true">Starting {{ accountLabel() || agent() || 'the agent' }}…</span>
             </div>
           }
 

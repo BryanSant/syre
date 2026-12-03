@@ -85,7 +85,7 @@ export function fileTarget(href: string): { path: string; line?: number } | null
   standalone: true,
   imports: [IconComponent, NgTemplateOutlet, PathComponent],
   styles: `
-    :host { display: block; }
+    :host { display: block; min-width: 0; }
     .md-blocks > * + * { margin-top: 0.625rem; }
     .md-li > .md-blocks > * + * { margin-top: 0.25rem; }
     .md-file {
@@ -119,11 +119,11 @@ export function fileTarget(href: string): { path: string; line?: number } | null
     <ng-template #inline let-nodes>
       @for (n of nodes; track $index) {
         @switch (n.kind) {
-          @case ('code') { <code class="font-mono-ide rounded bg-[var(--sy-raised)] px-1.5 py-0.5 text-[var(--sy-text)] text-[0.9em]">{{ n.text }}</code> }
+          @case ('code') { <code class="font-mono-ide rounded bg-[var(--sy-raised)] px-1.5 py-0.5 text-[var(--sy-text)] text-[0.9em] break-words">{{ n.text }}</code> }
           @case ('strong') { <strong class="font-semibold text-[var(--sy-text)]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></strong> }
           @case ('em') { <em class="italic"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></em> }
           @case ('del') { <del class="text-[var(--sy-text-secondary)]"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></del> }
-          @case ('link') { <a [href]="n.href" target="_blank" rel="noopener noreferrer" class="text-[var(--sy-blue)] underline hover:opacity-80"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></a> }
+          @case ('link') { <a [href]="n.href" target="_blank" rel="noopener noreferrer" class="text-[var(--sy-blue)] underline hover:opacity-80 break-words"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></a> }
           @case ('file') {
             @if (canOpen()) {
               <button type="button" class="md-file font-mono-ide" data-testid="md-file" [attr.aria-label]="'Open ' + n.path" (click)="openFile(n.path, n.line)"><app-icon name="file" [size]="14" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[var(--sy-text-muted)]">:{{ n.line }}</span>}</button>
@@ -216,10 +216,10 @@ export function fileTarget(href: string): { path: string; line?: number } | null
               </div>
             }
             @case ('text') {
-              <div animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></div>
+              <div class="break-words" animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></div>
             }
             @default {
-              <p animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></p>
+              <p class="break-words" animate.enter="sy-md-block-enter"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.inlines }" /></p>
             }
           }
         }

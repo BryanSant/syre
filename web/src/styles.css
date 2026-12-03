@@ -924,6 +924,17 @@ select.sy-field option {
   text-overflow: clip;
   overflow-wrap: anywhere;
 }
+.sy-tooltip.sy-tooltip-wrap {
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 7px 11px;
+  border-radius: var(--sy-radius-md);
+}
+.sy-tooltip.sy-tooltip-wrap .sy-tooltip-text {
+  white-space: pre-wrap;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
 .sy-tooltip.sy-tooltip-animate {
   animation: sy-tooltip-in var(--sy-dur-pop) var(--sy-ease-out) both;
 }

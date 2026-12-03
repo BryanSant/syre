@@ -5,6 +5,7 @@ import { stripTerminal } from '../../../core/state/agent-text';
 import type { ToolItem } from '../../../core/state/chat-transcript';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
+import { TooltipDirective } from '../../../shared/tooltip.directive';
 import { PathRootsStore } from '../../../core/state/path-roots.store';
 import { PathComponent } from '../../../shared/file-path/path.component';
 import { isWriteCall, viewerCall } from '../../../shared/file-viewer/file-view-model';
@@ -55,7 +56,8 @@ let nextId = 0;
   selector: 'sy-tool-call-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, NgTemplateOutlet, PathComponent],
+  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, NgTemplateOutlet, PathComponent, TooltipDirective],
+  host: { class: 'block min-w-0' },
   styles: `
     /* The shell card is a terminal: dark in both themes, so it pins the dark tokens its
        children read instead of following the theme. */
@@ -105,7 +107,7 @@ let nextId = 0;
         (click)="expanded.set(!expanded())"
       >
         <span class="text-[var(--sy-text-secondary)] shrink-0"><app-icon [name]="icon()" [size]="16" /></span>
-        @if (header().path; as hp) {<span class="flex-1 min-w-0 flex items-baseline gap-1.5 text-[var(--sy-text)]" data-testid="tool-title"><span class="shrink-0">{{ header().text }} </span><sy-path class="flex-1 font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]" [path]="hp" [roots]="roots()" /></span>} @else {<span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title">{{ header().text }}@if (header().strong) {<b class="font-semibold">{{ header().strong }}</b>}@if (header().code) {<code class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]">{{ header().code }}</code>}</span>}
+        @if (header().path; as hp) {<span class="flex-1 min-w-0 flex items-baseline gap-1.5 text-[var(--sy-text)]" data-testid="tool-title"><span class="shrink-0">{{ header().text }} </span><sy-path class="flex-1 font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]" [path]="hp" [roots]="roots()" /></span>} @else {<span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title" [syTooltip]="headerFullText()" [syTooltipWrap]="true" [syTooltipWhenTruncated]="true">{{ header().text }}@if (header().strong) {<b class="font-semibold">{{ header().strong }}</b>}@if (header().code) {<code class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]">{{ header().code }}</code>}</span>}
         @if (badge(); as b) {
           <span class="shrink-0 font-mono-ide fs-10.5" [class]="b.cls" data-testid="tool-badge">{{ b.text }}</span>
         }
@@ -323,7 +325,7 @@ let nextId = 0;
                       <pre class="max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 leading-relaxed text-[var(--sy-text-code)] whitespace-pre-wrap break-words">{{ v.args }}</pre>
                     }
                     @if (v.output) {
-                      <div class="fs-11.5 text-[var(--sy-text-secondary)]">{{ clean(v.output) }}</div>
+                      <div class="fs-11.5 text-[var(--sy-text-secondary)] break-words">{{ clean(v.output) }}</div>
                     }
                   </div>
                 }
@@ -436,6 +438,11 @@ export class ToolCallCardComponent {
     if (v.shape === 'read' && v.path) return { text: titled?.[1] ?? 'Read', path: v.path };
     if (v.shape === 'edit' && v.files.length === 1 && v.files[0].path) return { text: titled?.[1] ?? 'Edit', path: this.filePath(v.files[0].path) };
     return { text: c.title || c.name || 'tool' };
+  });
+
+  readonly headerFullText = computed(() => {
+    const h = this.header();
+    return `${h.text}${h.strong ?? ''}${h.code ?? ''}`;
   });
 
   /** +added −removed for an edit; a non-zero exit for a shell call. */
