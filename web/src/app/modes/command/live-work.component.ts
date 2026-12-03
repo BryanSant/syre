@@ -187,7 +187,7 @@ function loadView(): LiveWorkView {
           </span>
           <sy-spinner [state]="l.state" [machines]="l.machines" [agent]="agentIcon(l)" [agentMark]="true" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" />
           <span class="flex-1 min-w-0">
-            <span class="block truncate fs-12.5 text-[var(--sy-text)]">{{ l.title }}</span>
+            <span class="block truncate fs-12.5 text-[var(--sy-text)]" [syTooltip]="l.title">{{ l.title }}</span>
             @if (view() === 'machine' && l.project) {
               <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">{{ l.project }}</span>
             }

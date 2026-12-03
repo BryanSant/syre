@@ -86,16 +86,6 @@ function loginPtyIdFromTab(id: string): string {
           aria-label="Live work"
         >
           <sy-live-work class="flex-1" [activeId]="activeId() === executor ? orch.activeSessionId() : activeId()" (open)="openItem($event)" />
-          <sy-pane-sash
-            side="left"
-            label="Live work"
-            [width]="leftWidth()"
-            [minWidth]="leftSpec.minWidth"
-            [maxWidth]="leftMaxWidth()"
-            (resize)="ui.setPanelWidth('command', 'left', $event, false)"
-            (resizeEnd)="ui.persistPanelWidths()"
-            (reset)="ui.resetPanelWidth('command', 'left')"
-          />
         </aside>
       }
 
@@ -548,12 +538,6 @@ export class CommandModeComponent {
   });
   readonly leftWidth = computed(() => this.fittedPanels().left || this.ui.panelWidth('command', 'left'));
   readonly rightWidth = computed(() => this.fittedPanels().right || this.ui.panelWidth('command', 'right'));
-  readonly leftMaxWidth = computed(() => {
-    const cw = this.containerWidth();
-    if (cw <= 0) return this.leftSpec.maxWidth;
-    const other = this.ui.panelOpen('command', 'right') && this.rightAtBreakpoint() ? this.rightWidth() : 0;
-    return Math.max(this.leftSpec.minWidth, Math.min(this.leftSpec.maxWidth, Math.floor(cw - other - MIN_MAIN_WIDTH)));
-  });
   readonly rightMaxWidth = computed(() => {
     const cw = this.containerWidth();
     if (cw <= 0) return this.rightSpec.maxWidth;

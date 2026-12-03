@@ -17,6 +17,8 @@ export interface ModePanel {
   defaultWidth: number;
   minWidth: number;
   maxWidth: number;
+  /** False for fixed-width rails that cannot be dragged wider or narrower. Defaults to true. */
+  resizable?: boolean;
 }
 
 /** Minimum width (px) the center/main pane keeps when side panes are widened. */
@@ -29,7 +31,7 @@ export const MIN_MAIN_WIDTH = 360;
  */
 export const MODE_PANELS: Readonly<Record<string, Partial<Record<PanelSide, ModePanel>>>> = {
   command: {
-    left: { label: 'Live work', min: 'lg', defaultWidth: 320, minWidth: 220, maxWidth: 560 },
+    left: { label: 'Live work', min: 'lg', defaultWidth: 340, minWidth: 340, maxWidth: 340, resizable: false },
     right: { label: 'Needs you', min: 'md', defaultWidth: 320, minWidth: 240, maxWidth: 560 },
   },
   work: {
@@ -67,7 +69,7 @@ function loadPanelWidths(): Readonly<Record<string, number>> {
       const [mode, side] = k.split(':');
       if (side !== 'left' && side !== 'right') continue;
       const spec = panelSpec(mode, side);
-      if (!spec) continue;
+      if (!spec || spec.resizable === false) continue;
       out[k] = clampToSpec(spec, v);
     }
     return out;
@@ -174,6 +176,7 @@ export class ModeUiStore {
   panelWidth(mode: string, side: PanelSide): number {
     const spec = panelSpec(mode, side);
     if (!spec) return 0;
+    if (spec.resizable === false) return spec.defaultWidth;
     const saved = this.panelWidths()[`${mode}:${side}`];
     return saved !== undefined ? clampToSpec(spec, saved) : spec.defaultWidth;
   }
@@ -181,7 +184,7 @@ export class ModeUiStore {
   /** Updates a panel's preferred width (clamped to its spec). Pass `persist = false` while dragging. */
   setPanelWidth(mode: string, side: PanelSide, width: number, persist = true): void {
     const spec = panelSpec(mode, side);
-    if (!spec || !Number.isFinite(width)) return;
+    if (!spec || spec.resizable === false || !Number.isFinite(width)) return;
     const key = `${mode}:${side}`;
     const clamped = clampToSpec(spec, width);
     if (this.panelWidths()[key] !== clamped) {

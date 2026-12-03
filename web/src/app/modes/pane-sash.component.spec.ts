@@ -103,25 +103,31 @@ describe('ModeUiStore panel widths', () => {
 
   it('defaults to spec widths, clamps updates, persists across runs, and resets', () => {
     const ui = TestBed.inject(ModeUiStore);
-    expect(ui.panelWidth('command', 'left')).toBe(320);
+    expect(ui.panelWidth('command', 'left')).toBe(340);
     expect(ui.panelWidth('command', 'right')).toBe(320);
     expect(ui.panelWidth('work', 'right')).toBe(400);
 
+    // Fixed-width Live work panel ignores resize attempts.
+    ui.setPanelWidth('command', 'left', 480);
+    expect(ui.panelWidth('command', 'left')).toBe(340);
+    expect(localStorage.getItem(PANEL_WIDTHS_KEY)).toBeNull();
+
     // Drag updates in memory without writing until persistPanelWidths().
-    ui.setPanelWidth('command', 'left', 420, false);
-    expect(ui.panelWidth('command', 'left')).toBe(420);
+    ui.setPanelWidth('command', 'right', 420, false);
+    expect(ui.panelWidth('command', 'right')).toBe(420);
     expect(localStorage.getItem(PANEL_WIDTHS_KEY)).toBeNull();
 
     ui.persistPanelWidths();
-    expect(JSON.parse(localStorage.getItem(PANEL_WIDTHS_KEY)!)).toEqual({ 'command:left': 420 });
+    expect(JSON.parse(localStorage.getItem(PANEL_WIDTHS_KEY)!)).toEqual({ 'command:right': 420 });
 
     // Clamps to min and max bounds.
-    ui.setPanelWidth('command', 'left', 50);
-    expect(ui.panelWidth('command', 'left')).toBe(220);
+    ui.setPanelWidth('command', 'right', 50);
+    expect(ui.panelWidth('command', 'right')).toBe(240);
     ui.setPanelWidth('work', 'right', 9999);
     expect(ui.panelWidth('work', 'right')).toBe(720);
 
-    // Reloading a fresh store restores persisted widths.
+    // Reloading a fresh store restores persisted resizable widths and ignores stale fixed-panel entries.
+    localStorage.setItem(PANEL_WIDTHS_KEY, JSON.stringify({ 'command:left': 500, 'command:right': 240, 'work:right': 720 }));
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -130,13 +136,14 @@ describe('ModeUiStore panel widths', () => {
       ],
     });
     const ui2 = TestBed.inject(ModeUiStore);
-    expect(ui2.panelWidth('command', 'left')).toBe(220);
+    expect(ui2.panelWidth('command', 'left')).toBe(340);
+    expect(ui2.panelWidth('command', 'right')).toBe(240);
     expect(ui2.panelWidth('work', 'right')).toBe(720);
 
     // Reset restores default and cleans storage.
-    ui2.resetPanelWidth('command', 'left');
+    ui2.resetPanelWidth('command', 'right');
     ui2.resetPanelWidth('work', 'right');
-    expect(ui2.panelWidth('command', 'left')).toBe(320);
+    expect(ui2.panelWidth('command', 'right')).toBe(320);
     expect(localStorage.getItem(PANEL_WIDTHS_KEY)).toBeNull();
   });
 });
