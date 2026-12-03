@@ -6,7 +6,7 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
-import { emptyTranscript } from '../../core/state/chat-transcript';
+import { addPendingUser, emptyTranscript } from '../../core/state/chat-transcript';
 import { ExecutorStore } from '../../core/state/executor.store';
 import { claudeAccount } from '../../../testing/agent-chat.fixtures';
 import { ChatViewComponent } from './chat-view.component';
@@ -257,5 +257,87 @@ describe('ChatViewComponent queued new chat / clear', () => {
 
     expect(fixture.nativeElement.querySelector('button[aria-label="Rename chat"]')).toBeTruthy();
     expect(fixture.componentInstance.slashCommands().map((c) => c.name)).toContain('rename');
+  });
+
+  it('snaps to the bottom with the user prompt and working spinner visible when submitting while scrolled up (agent chat)', async () => {
+    setStatus('done');
+    vi.spyOn(agentChat, 'send').mockImplementation((chat, text, files) => {
+      agentChat.transcripts.update((m) => ({
+        ...m,
+        [chat.id]: addPendingUser(m[chat.id] ?? emptyTranscript(chat.id), 't-submit', text, files),
+      }));
+      return true;
+    });
+
+    const fixture = TestBed.createComponent(ChatViewComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const scroller = root.querySelector('[role="log"]') as HTMLElement;
+    let height = 2000;
+    Object.defineProperty(scroller, 'scrollHeight', { get: () => height, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+
+    // User scrolls up (unstuck).
+    scroller.scrollTop = 100;
+    scroller.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+    // Submit a new prompt.
+    height = 2320;
+    await fixture.componentInstance.submit({ text: 'Run all checks', attachments: [] });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(scroller.scrollTop).toBe(2320);
+    expect(root.querySelector('[data-testid="jump-latest"]')).toBeNull();
+    expect(root.querySelector('[data-testid="user-bubble"]')?.textContent).toContain('Run all checks');
+    const indicator = root.querySelector('[data-testid="working-indicator"]') as HTMLElement;
+    expect(indicator).toBeTruthy();
+    expect(indicator.querySelector('.sy-spinner')).toBeTruthy();
+  });
+
+  it('snaps to the bottom with the user prompt and working spinner visible when submitting while scrolled up (legacy API chat)', async () => {
+    const legacyChat: ChatSession = {
+      ...sampleChat,
+      id: 'legacy-1',
+      backend: 'api',
+      agent: undefined,
+      fleet_tools: false,
+    };
+    orch.sessions.set([legacyChat]);
+    orch.activeSessionId.set('legacy-1');
+    const socket = TestBed.inject(SyreSocketService);
+    vi.spyOn(socket, 'sendChatMessage').mockImplementation((sessionId, content) => {
+      orch.beginSend(sessionId, content);
+      return true;
+    });
+
+    const fixture = TestBed.createComponent(ChatViewComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const scroller = root.querySelector('[role="log"]') as HTMLElement;
+    let height = 1800;
+    Object.defineProperty(scroller, 'scrollHeight', { get: () => height, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+
+    scroller.scrollTop = 80;
+    scroller.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+    height = 2100;
+    await fixture.componentInstance.submit({ text: 'Legacy prompt', attachments: [] });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(scroller.scrollTop).toBe(2100);
+    expect(root.querySelector('[data-testid="jump-latest"]')).toBeNull();
+    expect(root.querySelector('[data-testid="user-bubble"]')?.textContent).toContain('Legacy prompt');
+    expect(root.querySelector('[data-testid="working-indicator"] .sy-spinner')).toBeTruthy();
   });
 });

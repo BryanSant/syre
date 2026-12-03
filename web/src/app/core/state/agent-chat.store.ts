@@ -18,6 +18,7 @@ import {
   refoldItems,
   removePendingUser,
   unmarkAnswering,
+  unresolvedPendingUsers,
 } from './chat-transcript';
 import {
   CHAT_CHUNK,
@@ -103,6 +104,8 @@ export class AgentChatStore {
   private readonly busy = new Set<string>();
   /** Bumped by a seek or jump, so pages fetched for the old position are dropped. */
   private readonly gen = new Map<string, number>();
+  /** In-flight jumpToEnd promises so concurrent callers share one tail fetch. */
+  private readonly tailLoading = new Map<string, Promise<void>>();
   private readonly pagers = new Map<string, TranscriptPager>();
 
   transcript(chatId: string): TranscriptState {
@@ -239,6 +242,7 @@ export class AgentChatStore {
     if (offset === w.before && w.events.length >= Math.min(CHAT_HOT_EVENTS, windowTotal(w))) return;
     this.gen.set(chatId, (this.gen.get(chatId) ?? 0) + 1);
     this.busy.delete(chatId);
+    this.tailLoading.delete(chatId);
     await this.fetchInto(chatId, 'seek', { offset, limit: CHAT_HOT_EVENTS }, (_cur, page) => windowFromPage(page));
   }
 
@@ -246,13 +250,22 @@ export class AgentChatStore {
   async jumpToEnd(chatId: string): Promise<void> {
     const w = this.windows.get(chatId);
     if (!w || w.after === 0) return;
-    this.gen.set(chatId, (this.gen.get(chatId) ?? 0) + 1);
+    const inflight = this.tailLoading.get(chatId);
+    if (inflight) return inflight;
+    const gen = (this.gen.get(chatId) ?? 0) + 1;
+    this.gen.set(chatId, gen);
     this.busy.delete(chatId);
-    try {
-      await this.loadTail(chatId);
-    } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
-    }
+    const p = (async () => {
+      try {
+        await this.loadTail(chatId);
+      } catch (err) {
+        this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
+      } finally {
+        if ((this.gen.get(chatId) ?? 0) === gen) this.tailLoading.delete(chatId);
+      }
+    })();
+    this.tailLoading.set(chatId, p);
+    return p;
   }
 
   /** Searches the whole stored conversation on the hub, in seq order (oldest first). */
@@ -269,7 +282,14 @@ export class AgentChatStore {
     try {
       const page = await this.api.pageAgentChatEvents(chatId, { before: 0, limit: CHAT_HOT_EVENTS });
       if ((this.gen.get(chatId) ?? 0) !== gen) return;
-      const w = this.withLiveTail(chatId, this.windows.get(chatId), windowFromPage(page));
+      let w = this.withLiveTail(chatId, this.windows.get(chatId), windowFromPage(page));
+      // If live WS events arrived while detached and raced this tail fetch, pull them so we truly land at after === 0.
+      if (w.after > 0 && lastSeq(w) > 0) {
+        const extra = await this.api.pageAgentChatEvents(chatId, { after: lastSeq(w), limit: CATCH_UP_LIMIT });
+        if ((this.gen.get(chatId) ?? 0) !== gen) return;
+        this.focus.set(chatId, Infinity);
+        w = this.trim(chatId, this.withLiveTail(chatId, this.windows.get(chatId), appendPage(w, extra)));
+      }
       const first = !this.transcripts()[chatId]?.lastSeq;
       this.focus.set(chatId, Infinity);
       this.setWindow(chatId, w);
@@ -277,7 +297,7 @@ export class AgentChatStore {
         if (!first) return { ...refoldItems(s, w.events, w.after === 0), lastSeq: Math.max(s.lastSeq, lastSeq(w)) };
         // First load: the header (status, model…) comes from the newest events too.
         const folded = applyEvents(emptyTranscript(chatId, s.status), w.events);
-        return { ...folded, items: [...folded.items, ...s.items.filter((i) => i.type === 'user' && i.pending)] };
+        return { ...folded, items: [...folded.items, ...unresolvedPendingUsers(s.items, folded.items)] };
       });
     } finally {
       this.setLoading(chatId, null);
@@ -384,6 +404,7 @@ export class AgentChatStore {
     this.windows.delete(chatId);
     this.pagers.delete(chatId);
     this.focus.delete(chatId);
+    this.tailLoading.delete(chatId);
     if (this.transcripts()[chatId]) {
       this.transcripts.update((m) => {
         const next = { ...m };
@@ -420,8 +441,13 @@ export class AgentChatStore {
     if (!ok) {
       this.update(chat.id, (s) => removePendingUser(s, turnId));
       this.error.set(CHAT_NOT_CONNECTED_ERROR);
+      return false;
     }
-    return ok;
+    const w = this.windows.get(chat.id);
+    if (w && w.after > 0) {
+      void this.jumpToEnd(chat.id);
+    }
+    return true;
   }
 
   /** Re-sends the last user message of a chat (Retry on retryable errors). */

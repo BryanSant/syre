@@ -8,7 +8,7 @@ import { ApiClientService } from '../../../core/services/api-client.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import type { ChatEventSearchResult } from '../../../core/services/chat-protocol';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
-import { ElicitationItem, TranscriptItem, applyEvents, emptyTranscript } from '../../../core/state/chat-transcript';
+import { ElicitationItem, TranscriptItem, addPendingUser, applyEvents, emptyTranscript } from '../../../core/state/chat-transcript';
 import { QuestionsStore } from '../../../core/state/questions.store';
 import { StatusPillComponent, statusLook } from '../status-pill.component';
 import {
@@ -789,5 +789,179 @@ describe('ChatTranscriptComponent', () => {
     const { el } = await setup();
     const channel = el.querySelector('[data-testid="transcript-channel"]') as HTMLElement;
     expect(channel.classList.contains('pb-12')).toBe(true);
+  });
+
+  it('snaps to the very bottom, re-engages following, and shows the prompt and working spinner when a new prompt is submitted while scrolled up', async () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const origRO = globalThis.ResizeObserver;
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(cb);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const { el, host, render, state } = await setup();
+      const scroller = el.querySelector('[role="log"]') as HTMLElement;
+      const content = el.querySelector('[data-transcript-content]') as HTMLElement;
+      let height = 2000;
+      Object.defineProperty(scroller, 'scrollHeight', { get: () => height, configurable: true });
+      Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+
+      // User scrolls far up (unstuck).
+      scroller.scrollTop = 120;
+      scroller.dispatchEvent(new Event('scroll'));
+      await render();
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+      // Submit a new optimistic prompt while scrolled up.
+      height = 2240;
+      const next = addPendingUser(state, 't-new', 'Explain the architecture in detail');
+      host.items.set(next.items);
+      host.status.set(next.status);
+      await render();
+
+      // Immediately snaps to the very bottom, hides Jump to latest, and renders both prompt + spinner.
+      expect(scroller.scrollTop).toBe(2240);
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+      const bubbles = el.querySelectorAll('[data-testid="user-bubble"]');
+      expect(bubbles[bubbles.length - 1].textContent).toContain('Explain the architecture in detail');
+      const indicator = el.querySelector('[data-testid="working-indicator"]') as HTMLElement;
+      expect(indicator).toBeTruthy();
+      expect(indicator.querySelector('.sy-spinner')).toBeTruthy();
+      expect(bubbles[bubbles.length - 1].compareDocumentPosition(indicator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      // Post-render growth (enter animation / image load / markdown layout) keeps the viewport pinned to the bottom.
+      height = 2480;
+      callbacks.forEach((cb) => cb([], {} as ResizeObserver));
+      expect(scroller.scrollTop).toBe(2480);
+
+      height = 2560;
+      content.dispatchEvent(new Event('animationend'));
+      expect(scroller.scrollTop).toBe(2560);
+
+      height = 2640;
+      const img = document.createElement('img');
+      content.appendChild(img);
+      img.dispatchEvent(new Event('load'));
+      expect(scroller.scrollTop).toBe(2640);
+    } finally {
+      globalThis.ResizeObserver = origRO;
+    }
+  });
+
+  it('jumps back to the live tail and snaps to the bottom with prompt and spinner when submitting while paged out', async () => {
+    const oldTurn = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('user_message', { turn_id: 'old', text: 'Older prompt' }),
+      ev('message', { turn_id: 'old', message_id: 'om1', text: 'Older answer' }),
+      ev('turn_end', { turn_id: 'old', stop_reason: 'end_turn' }),
+    ]);
+    const tailTurn = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('user_message', { turn_id: 'tail', text: 'Tail prompt' }),
+      ev('message', { turn_id: 'tail', message_id: 'tm1', text: 'Tail answer' }),
+      ev('turn_end', { turn_id: 'tail', stop_reason: 'end_turn' }),
+    ]);
+
+    const pagingState = signal<ChatPaging>({ before: 0, after: 1200, resident: 3, loading: null });
+    let resolveJump!: () => void;
+    const jumpToEnd = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          pagingState.set({ before: 0, after: 1200, resident: 3, loading: 'seek' });
+          resolveJump = () => {
+            const withPrompt = addPendingUser(tailTurn, 't-fresh', 'Fresh prompt from paged view');
+            host.items.set(withPrompt.items);
+            host.status.set(withPrompt.status);
+            pagingState.set({ before: 1200, after: 0, resident: 4, loading: null });
+            resolve();
+          };
+        }),
+    );
+    const pager: TranscriptPager = {
+      state: pagingState,
+      loadOlder: vi.fn(async () => undefined),
+      loadNewer: vi.fn(async () => undefined),
+      seek: vi.fn(async () => undefined),
+      jumpToEnd,
+      setFocus: vi.fn(),
+      search: vi.fn(async () => ({ matches: [], total: 0 })),
+    };
+
+    const { el, host, render } = await setup([]);
+    host.items.set(oldTurn.items);
+    host.status.set('done');
+    host.pager.set(pager);
+    await render();
+
+    const scroller = el.querySelector('[role="log"]') as HTMLElement;
+    let height = 1800;
+    Object.defineProperty(scroller, 'scrollHeight', { get: () => height, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+    scroller.scrollTop = 200;
+    scroller.dispatchEvent(new Event('scroll'));
+    await render();
+    expect(el.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+    // Submit a prompt while paged out (paging().after > 0).
+    const pendingState = addPendingUser(oldTurn, 't-fresh', 'Fresh prompt from paged view');
+    host.items.set(pendingState.items);
+    host.status.set(pendingState.status);
+    await render();
+
+    expect(jumpToEnd).toHaveBeenCalledTimes(1);
+
+    // Finish tail load: height reflects the new tail + prompt + spinner + pb-12.
+    height = 3400;
+    resolveJump();
+    await Promise.resolve();
+    await render();
+
+    expect(scroller.scrollTop).toBe(3400);
+    expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+    expect(el.querySelector('[data-testid="transcript-channel"]')!.classList.contains('pb-12')).toBe(true);
+    const bubbles = el.querySelectorAll('[data-testid="user-bubble"]');
+    expect(bubbles[bubbles.length - 1].textContent).toContain('Fresh prompt from paged view');
+    const indicator = el.querySelector('[data-testid="working-indicator"]') as HTMLElement;
+    expect(indicator).toBeTruthy();
+    expect(indicator.querySelector('.sy-spinner')).toBeTruthy();
+  });
+
+  it('shows the working or starting spinner below a new prompt even if a prior turn was streaming or the agent is thinking', async () => {
+    const priorStreaming = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('user_message', { turn_id: 't1', text: 'First prompt' }),
+      ev('message_delta', { turn_id: 't1', message_id: 'm1', text: 'Partial answer…' }),
+    ]);
+    const { el, host, render } = await setup([]);
+    host.items.set(priorStreaming.items);
+    host.status.set('working');
+    await render();
+    // While the active turn is streaming assistant text, the live cursor replaces the working indicator.
+    expect(el.querySelector('[data-testid="working-indicator"]')).toBeNull();
+
+    // Submitting a new prompt starts a new turn -> working spinner immediately renders below it.
+    const withFollowUp = addPendingUser(priorStreaming, 't2', 'Second prompt');
+    host.items.set(withFollowUp.items);
+    host.status.set('working');
+    await render();
+    expect(el.querySelector('[data-testid="working-indicator"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="working-indicator"] .sy-spinner')).toBeTruthy();
+
+    // Streaming a thought keeps the working/thinking spinner visible.
+    const thinking = applyEvents(withFollowUp, [ev('thought_delta', { turn_id: 't2', text: 'Reasoning…' })]);
+    host.items.set(thinking.items);
+    host.status.set('working');
+    await render();
+    expect(el.querySelector('[data-testid="working-indicator"]')).toBeTruthy();
+
+    // Starting status renders the starting spinner.
+    host.status.set('starting');
+    await render();
+    const starting = el.querySelector('[data-testid="starting-indicator"]') as HTMLElement;
+    expect(starting).toBeTruthy();
+    expect(starting.querySelector('.sy-spinner')).toBeTruthy();
+    expect(starting.textContent).toContain('Starting Claude 2');
   });
 });

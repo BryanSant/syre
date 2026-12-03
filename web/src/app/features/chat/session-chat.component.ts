@@ -54,7 +54,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         [compactedBefore]="s.compacted_before"
         [pager]="agentChat.pager(s.id)"
         (answer)="respond($event)"
-        (retry)="agentChat.retry(s)"
+        (retry)="retryTurn()"
         (switchAccount)="switchTo($event)"
         (keepWaiting)="agentChat.dismissError(s.id, $event)"
         (stop)="stopTurn()"
@@ -202,6 +202,7 @@ export class SessionChatComponent {
   private readonly ui = inject(ModeUiStore, { optional: true });
   private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
   readonly composer = viewChild(ChatComposerComponent);
+  readonly transcriptView = viewChild(ChatTranscriptComponent);
 
   readonly canRename = computed(() => !!this.session() && !isExecutorChat(this.session()));
 
@@ -337,14 +338,27 @@ export class SessionChatComponent {
     const s = this.session();
     const text = this.draft().trim();
     if (!s || !text || this.blocked()) return;
-    if (this.agentChat.send(s, text)) this.draft.set('');
+    if (this.agentChat.send(s, text)) {
+      this.draft.set('');
+      void this.transcriptView()?.jumpToLatest();
+    }
   }
 
   submitComposer(msg: ComposerSubmit): void {
     const s = this.session();
     if (!s || this.blocked()) return;
     const paths = msg.attachments.map((a) => a.remotePath);
-    if (this.agentChat.send(s, msg.text, paths)) this.composer()?.clear();
+    if (this.agentChat.send(s, msg.text, paths)) {
+      this.composer()?.clear();
+      void this.transcriptView()?.jumpToLatest();
+    }
+  }
+
+  retryTurn(): void {
+    const s = this.session();
+    if (s && this.agentChat.retry(s)) {
+      void this.transcriptView()?.jumpToLatest();
+    }
   }
 
   async onSlashCommand(inv: SlashCommandInvocation): Promise<void> {
@@ -366,8 +380,8 @@ export class SessionChatComponent {
         this.executeClear(s);
         return;
       case 'compact':
-        if (!this.blocked()) {
-          this.agentChat.send(s, inv.raw);
+        if (!this.blocked() && this.agentChat.send(s, inv.raw)) {
+          void this.transcriptView()?.jumpToLatest();
         }
         return;
       case 'stop':

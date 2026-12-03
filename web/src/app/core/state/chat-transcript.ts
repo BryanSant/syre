@@ -202,15 +202,17 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       return { ...s, items, currentTurnId: turnId, status: 'working', subtitle: '' };
     }
 
-    case AGENT_EVENT.sessionReady:
+    case AGENT_EVENT.sessionReady: {
+      const hasPending = s.items.some((i) => i.type === 'user' && i.pending);
       return {
         ...s,
         agentSessionId: ev.agent_session_id || s.agentSessionId,
         model: ev.model || s.model,
         effort: ev.effort || s.effort,
         approvalMode: ev.approval_mode || s.approvalMode,
-        status: s.status === 'starting' ? 'idle' : s.status,
+        status: s.status === 'starting' ? (hasPending ? 'working' : 'idle') : s.status,
       };
+    }
 
     case AGENT_EVENT.status: {
       if (!isChatStatus(ev.status)) return s;
@@ -437,8 +439,39 @@ export function refoldItems(state: TranscriptState, events: AgentChatEvent[], at
     if (i.type === 'error' && old?.type === 'error' && old.dismissed) return { ...i, dismissed: true };
     return i;
   });
-  if (atTail) items.push(...state.items.filter((i) => i.type === 'user' && i.pending));
+  if (atTail) {
+    items.push(...unresolvedPendingUsers(state.items, items, state.lastSeq));
+  }
   return { ...state, items };
+}
+
+/**
+ * Returns pending optimistic user prompts from `prevItems` that have not yet been echoed
+ * in `foldedItems` (matching by turnId, or by text for newly-arrived events past prevLastSeq).
+ */
+export function unresolvedPendingUsers(
+  prevItems: TranscriptItem[],
+  foldedItems: TranscriptItem[],
+  prevLastSeq = 0,
+): UserItem[] {
+  const pending = prevItems.filter((i): i is UserItem => i.type === 'user' && !!i.pending);
+  if (!pending.length) return [];
+  const echoedUsers = foldedItems.filter((i): i is UserItem => i.type === 'user' && !i.pending);
+  const echoedTurnIds = new Set(echoedUsers.map((i) => i.turnId).filter(Boolean));
+  const usedNewEchoes = new Set<string>();
+  return pending.filter((p) => {
+    if (p.turnId && echoedTurnIds.has(p.turnId)) return false;
+    if (prevLastSeq > 0) {
+      const match = echoedUsers.find(
+        (u) => !usedNewEchoes.has(u.key) && (u.seqs?.[0] ?? 0) > prevLastSeq && u.text.trim() === p.text.trim(),
+      );
+      if (match) {
+        usedNewEchoes.add(match.key);
+        return false;
+      }
+    }
+    return true;
+  });
 }
 
 /** A conversation as plain text (Copy): prompts and replies, with tool calls and notices as one-liners. */

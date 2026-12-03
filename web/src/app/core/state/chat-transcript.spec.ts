@@ -429,4 +429,40 @@ describe('refolding a moved window (SYR-HXACJ)', () => {
     const msg = s.items.find((i) => i.type === 'assistant');
     expect(msg?.images).toEqual([{ id: 'img1', media_type: 'image/png', name: 'acp.png' }]);
   });
+
+  it('keeps working status on session_ready when a pending user prompt is waiting', () => {
+    // Without a pending prompt, session_ready transitions starting -> idle.
+    let idle = applyEvent(emptyTranscript(FIXTURE_CHAT_ID, 'starting'), ev('session_ready', { agent_session_id: 's1' }));
+    expect(idle.status).toBe('idle');
+
+    // With a pending user prompt, session_ready transitions starting -> working so the spinner never blinks off.
+    let active = addPendingUser(emptyTranscript(FIXTURE_CHAT_ID, 'idle'), 't-new', 'hello');
+    active = applyEvent(active, ev('status', { status: 'starting' }));
+    expect(active.status).toBe('starting');
+    active = applyEvent(active, ev('session_ready', { agent_session_id: 's2' }));
+    expect(active.status).toBe('working');
+  });
+
+  it('refoldItems deduplicates pending user prompts already echoed in the fetched tail', () => {
+    const first = ev('user_message', { turn_id: 't1', text: 'repeat' });
+    let s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [first]);
+    s = addPendingUser(s, 't2', 'repeat');
+
+    // Before the hub echoes t2, refolding at tail keeps the pending prompt alongside the older same-text prompt.
+    const beforeEcho = refoldItems(s, [first], true);
+    expect(beforeEcho.items.filter((i) => i.type === 'user')).toHaveLength(2);
+    expect(beforeEcho.items.at(-1)).toMatchObject({ type: 'user', turnId: 't2', pending: true });
+
+    // Once the fetched tail already includes t2 (same turnId), refoldItems does not duplicate it.
+    const echoedSameId = ev('user_message', { turn_id: 't2', text: 'repeat' });
+    const afterSameId = refoldItems(s, [first, echoedSameId], true);
+    expect(afterSameId.items.filter((i) => i.type === 'user')).toHaveLength(2);
+    expect(afterSameId.items.some((i) => i.type === 'user' && i.pending)).toBe(false);
+
+    // Even if the hub assigned a different turn id at a newer seq, refoldItems does not duplicate it.
+    const echoedNewId = ev('user_message', { turn_id: 'hub-t2', text: 'repeat' });
+    const afterNewId = refoldItems(s, [first, echoedNewId], true);
+    expect(afterNewId.items.filter((i) => i.type === 'user')).toHaveLength(2);
+    expect(afterNewId.items.some((i) => i.type === 'user' && i.pending)).toBe(false);
+  });
 });

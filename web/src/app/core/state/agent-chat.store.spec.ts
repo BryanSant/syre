@@ -251,6 +251,55 @@ describe('AgentChatStore', () => {
       expect(p.before).toBe(0);
       expect(p.resident).toBe(CHAT_HOT_EVENTS);
     });
+
+    it('jumps back to the live tail when sending a prompt while paged out and deduplicates concurrent jumpToEnd calls', async () => {
+      connect();
+      await store.open(FIXTURE_CHAT_ID);
+      await store.seek(FIXTURE_CHAT_ID, 0);
+      expect(store.pagingOf(FIXTURE_CHAT_ID).after).toBeGreaterThan(0);
+
+      pageAgentChatEvents.mockClear();
+      expect(store.send(chat, 'jump me to the bottom')).toBe(true);
+      // Calling jumpToEnd again right after send shares the in-flight tail fetch instead of duplicating it.
+      await store.jumpToEnd(FIXTURE_CHAT_ID);
+
+      expect(pageAgentChatEvents).toHaveBeenCalledTimes(1);
+      expect(store.pagingOf(FIXTURE_CHAT_ID).after).toBe(0);
+      const t = store.transcript(FIXTURE_CHAT_ID);
+      expect(t.status).toBe('working');
+      expect(t.items.at(-1)).toMatchObject({ type: 'user', text: 'jump me to the bottom', pending: true });
+    });
+
+    it('catches up to after === 0 when live events arrive while detached and race jumpToEnd', async () => {
+      connect();
+      await store.open(FIXTURE_CHAT_ID);
+      await store.seek(FIXTURE_CHAT_ID, 0);
+      expect(store.pagingOf(FIXTURE_CHAT_ID).after).toBeGreaterThan(0);
+
+      // Simulate a live user_message arriving via WS while the initial tail page is in flight (before hub persisted it).
+      const staleTail = await fakeHub(log)(FIXTURE_CHAT_ID, { before: 0, limit: CHAT_HOT_EVENTS });
+      let resolveFirst!: (p: ChatEventsPage) => void;
+      pageAgentChatEvents.mockImplementationOnce(
+        () => new Promise<ChatEventsPage>((r) => {
+          resolveFirst = r;
+        }),
+      );
+
+      expect(store.send(chat, 'raced prompt')).toBe(true);
+      const pendingTurnId = (store.transcript(FIXTURE_CHAT_ID).items.at(-1) as { turnId: string }).turnId;
+      resetSeq(N);
+      const echoed = ev('user_message', { turn_id: pendingTurnId, text: 'raced prompt' });
+      log.push(echoed);
+      store.onEvent(echoed);
+
+      resolveFirst(staleTail);
+      await store.jumpToEnd(FIXTURE_CHAT_ID);
+
+      expect(store.pagingOf(FIXTURE_CHAT_ID).after).toBe(0);
+      const users = store.transcript(FIXTURE_CHAT_ID).items.filter((i) => i.type === 'user');
+      expect(users.filter((u) => u.text === 'raced prompt')).toHaveLength(1);
+      expect(store.transcript(FIXTURE_CHAT_ID).status).toBe('working');
+    });
   });
 
   it('sends chat.send with a turn id and an optimistic bubble; keeps the draft when offline', () => {

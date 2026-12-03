@@ -140,7 +140,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
       (scrollend)="onScrollEnd()"
       (keydown)="onKey($event)"
     >
-      <div class="sy-chat-channel mx-auto" [class.pb-12]="paging().after === 0" data-testid="transcript-channel">
+      <div #channel class="sy-chat-channel mx-auto" [class.pb-12]="paging().after === 0" data-testid="transcript-channel">
         <div
           aria-hidden="true"
           data-testid="transcript-spacer-top"
@@ -413,7 +413,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               <span class="min-w-0 truncate">{{ subtitle() || 'Working…' }}</span>
             </div>
           } @else if (paging().after === 0 && status() === 'starting') {
-            <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]" animate.enter="sy-fade-enter" animate.leave="sy-fade-leave">
+            <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]" animate.enter="sy-fade-enter" animate.leave="sy-fade-leave" data-testid="starting-indicator">
               <span class="sy-spinner" style="width: 10px; height: 10px"></span>
               <span class="min-w-0 truncate">Starting {{ accountLabel() || agent() || 'the agent' }}…</span>
             </div>
@@ -635,8 +635,10 @@ export class ChatTranscriptComponent {
   readonly openThoughts = signal<Set<string>>(new Set());
 
   private readonly scrollerRef = viewChild<ElementRef<HTMLElement>>('scroller');
+  private readonly channelRef = viewChild<ElementRef<HTMLElement>>('channel');
   private readonly contentRef = viewChild<ElementRef<HTMLElement>>('content');
   private readonly findInputRef = viewChild<ElementRef<HTMLInputElement>>('findInput');
+  private readonly scrollBottomTick = signal(0);
   private scroller(): HTMLElement | null {
     return this.scrollerRef()?.nativeElement ?? null;
   }
@@ -658,6 +660,7 @@ export class ChatTranscriptComponent {
   private seekTimer: ReturnType<typeof setTimeout> | null = null;
   private snapTimer: ReturnType<typeof setTimeout> | null = null;
   private snapEndTimer: ReturnType<typeof setTimeout> | null = null;
+  private followUpRaf: number | null = null;
 
   /** Pending elicitations render at the bottom; everything else in order. */
   readonly pendingCards = computed(() =>
@@ -721,9 +724,27 @@ export class ChatTranscriptComponent {
     }
     return out;
   });
-  readonly hasStreaming = computed(() =>
-    this.items().some((i) => (i.type === 'assistant' || i.type === 'thought') && i.streaming),
-  );
+  /**
+   * True only while the latest (active) turn is actively streaming assistant prose, which
+   * renders its own live cursor. Scoped to the latest turn so a newly submitted prompt
+   * always shows the working spinner immediately, and thoughts keep the spinner visible.
+   */
+  readonly hasStreaming = computed(() => {
+    const last = this.turns().at(-1);
+    if (!last || last.done) return false;
+    const items = [...last.work, ...(last.answer ? [last.answer] : []), ...last.after];
+    return items.some((i) => i.type === 'assistant' && i.streaming);
+  });
+
+  /** Key of the latest optimistic (pending) user prompt, used to snap to bottom on submit. */
+  private readonly latestPendingPromptKey = computed(() => {
+    const list = this.items();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const it = list[i];
+      if (it.type === 'user' && it.pending) return it.key;
+    }
+    return null;
+  });
 
   constructor() {
     // After each render: follow new content while the user is at the bottom, otherwise
@@ -731,8 +752,10 @@ export class ChatTranscriptComponent {
     afterRenderEffect(() => {
       this.items();
       this.status();
+      this.paging();
       this.geometry();
       this.findNavTick();
+      this.scrollBottomTick();
       this.turnFold();
       this.openThoughts();
       untracked(() => this.afterUpdate());
@@ -741,18 +764,26 @@ export class ChatTranscriptComponent {
     // row enter animations, image loads, and composer/container resizes (SYR-BBYVC).
     effect((onCleanup) => {
       const scroller = this.scrollerRef()?.nativeElement;
+      const channel = this.channelRef()?.nativeElement;
       const content = this.contentRef()?.nativeElement;
-      if (!scroller || !content || typeof ResizeObserver === 'undefined') return;
-      const ro = new ResizeObserver(() => {
-        if (this.stuck() && this.paging().after === 0 && !this.pendingScroll && !this.pendingMatch) {
-          this.scrollToBottom();
-        }
+      if (!scroller || !content) return;
+      const onLayout = () => this.keepPinnedToBottom();
+      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onLayout) : null;
+      if (ro) {
+        ro.observe(content);
+        if (channel) ro.observe(channel);
+        ro.observe(scroller);
+      }
+      content.addEventListener('load', onLayout, true);
+      content.addEventListener('animationend', onLayout);
+      onCleanup(() => {
+        ro?.disconnect();
+        content.removeEventListener('load', onLayout, true);
+        content.removeEventListener('animationend', onLayout);
       });
-      ro.observe(content);
-      ro.observe(scroller);
-      onCleanup(() => ro.disconnect());
     });
     // Reset find and follow state when switching to a different conversation (SYR-BBYVC).
+    let seenPendingKey: string | null = null;
     effect(() => {
       this.source()?.id;
       this.pager();
@@ -760,8 +791,23 @@ export class ChatTranscriptComponent {
         this.resetFindState();
         this.cancelSnap();
         this.clearSnapping();
+        this.clearSeekTimer();
+        this.cancelFollowUpBottomScroll();
+        this.pendingScroll = null;
+        this.anchor = null;
+        seenPendingKey = this.latestPendingPromptKey();
         this.stuck.set(true);
       });
+    });
+    // Whenever a newly submitted optimistic prompt appears, snap to the very bottom and re-engage following.
+    effect(() => {
+      const key = this.latestPendingPromptKey();
+      if (!key || key === seenPendingKey) {
+        if (!key) seenPendingKey = null;
+        return;
+      }
+      seenPendingKey = key;
+      untracked(() => void this.jumpToLatest());
     });
     // Placeholders only for a fetch that is late.
     let lateTimer: ReturnType<typeof setTimeout> | null = null;
@@ -776,9 +822,10 @@ export class ChatTranscriptComponent {
     });
     inject(DestroyRef).onDestroy(() => {
       if (lateTimer) clearTimeout(lateTimer);
-      if (this.seekTimer) clearTimeout(this.seekTimer);
+      this.clearSeekTimer();
       this.cancelSnap();
       this.clearSnapping();
+      this.cancelFollowUpBottomScroll();
     });
   }
 
@@ -801,12 +848,16 @@ export class ChatTranscriptComponent {
       if (!atLiveTail) {
         this.cancelSnap();
         this.clearSnapping();
+        this.cancelFollowUpBottomScroll();
         this.stuck.set(false);
       } else if (this.snapping) {
         if (delta < -1) {
           // User interrupted the smooth snap by scrolling upward.
           this.clearSnapping();
-          if (distance > UNSTICK_THRESHOLD_PX) this.stuck.set(false);
+          if (distance > UNSTICK_THRESHOLD_PX) {
+            this.cancelFollowUpBottomScroll();
+            this.stuck.set(false);
+          }
         } else if (distance <= BOTTOM_EPSILON_PX) {
           this.clearSnapping();
           this.stuck.set(true);
@@ -814,7 +865,10 @@ export class ChatTranscriptComponent {
       } else if (delta < 0) {
         // Scrolling upward: never snap back; unstick cleanly past the hysteresis threshold.
         this.cancelSnap();
-        if (distance > UNSTICK_THRESHOLD_PX) this.stuck.set(false);
+        if (distance > UNSTICK_THRESHOLD_PX) {
+          this.cancelFollowUpBottomScroll();
+          this.stuck.set(false);
+        }
       } else if (delta > 0) {
         // Scrolling downward: stick immediately at the bottom, or schedule a gentle snap
         // once the scroll settles inside the snap zone.
@@ -825,6 +879,7 @@ export class ChatTranscriptComponent {
           this.scheduleSnap();
         } else {
           this.cancelSnap();
+          this.cancelFollowUpBottomScroll();
           this.stuck.set(false);
         }
       }
@@ -986,6 +1041,7 @@ export class ChatTranscriptComponent {
     const nav = ++this.findNavGen;
     this.cancelSnap();
     this.clearSnapping();
+    this.cancelFollowUpBottomScroll();
     this.stuck.set(false);
     this.anchor = null;
     this.pendingMatch = { seq: m.seq, key: m.key };
@@ -1022,19 +1078,34 @@ export class ChatTranscriptComponent {
   async jumpToLatest(): Promise<void> {
     this.cancelSnap();
     this.clearSnapping();
+    this.clearSeekTimer();
+    this.cancelFollowUpBottomScroll();
+    this.pendingMatch = null;
+    this.anchor = null;
     this.stuck.set(true);
     const pager = this.pager();
     if (pager && this.paging().after > 0) {
       this.pendingScroll = 'bottom';
+      this.scrollBottomTick.update((n) => n + 1);
       await pager.jumpToEnd();
+      if (this.paging().after > 0) {
+        if (this.pendingScroll === 'bottom') this.pendingScroll = null;
+        return;
+      }
+    } else {
+      this.pendingScroll = null;
     }
+    this.scrollBottomTick.update((n) => n + 1);
     this.scrollToBottom();
+    this.scheduleFollowUpBottomScroll();
   }
 
   /** Scrolls to the first message, paging it in when it is not loaded. */
   async jumpToStart(): Promise<void> {
     this.cancelSnap();
     this.clearSnapping();
+    this.clearSeekTimer();
+    this.cancelFollowUpBottomScroll();
     this.stuck.set(false);
     this.anchor = null;
     const pager = this.pager();
@@ -1094,6 +1165,7 @@ export class ChatTranscriptComponent {
       this.pendingScroll = null;
       this.stuck.set(true);
       this.scrollToBottom();
+      this.scheduleFollowUpBottomScroll();
     } else if (this.stuck() && pg.after === 0) {
       this.scrollToBottom();
     } else {
@@ -1251,6 +1323,35 @@ export class ChatTranscriptComponent {
       this.programmatic = true;
       this.programmaticTop = el.scrollTop;
     }
+  }
+
+  private clearSeekTimer(): void {
+    if (this.seekTimer) {
+      clearTimeout(this.seekTimer);
+      this.seekTimer = null;
+    }
+  }
+
+  private keepPinnedToBottom(): void {
+    if (this.stuck() && this.paging().after === 0 && !this.pendingScroll && !this.pendingMatch) {
+      this.scrollToBottom();
+    }
+  }
+
+  private scheduleFollowUpBottomScroll(): void {
+    this.cancelFollowUpBottomScroll();
+    if (typeof requestAnimationFrame === 'undefined') return;
+    this.followUpRaf = requestAnimationFrame(() => {
+      this.followUpRaf = null;
+      this.keepPinnedToBottom();
+    });
+  }
+
+  private cancelFollowUpBottomScroll(): void {
+    if (this.followUpRaf !== null && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this.followUpRaf);
+    }
+    this.followUpRaf = null;
   }
 
   private scrollToBottom(): void {

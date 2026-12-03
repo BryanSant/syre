@@ -5,7 +5,7 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
-import { emptyTranscript } from '../../core/state/chat-transcript';
+import { addPendingUser, emptyTranscript } from '../../core/state/chat-transcript';
 import { ExecutorStore } from '../../core/state/executor.store';
 import { claudeAccount } from '../../../testing/agent-chat.fixtures';
 import { SessionChatComponent } from './session-chat.component';
@@ -181,5 +181,62 @@ describe('SessionChatComponent', () => {
     fixture.detectChanges();
     expect(root.querySelector('sy-chat-composer')).toBeNull();
     expect(root.querySelector('[data-testid="session-readonly-bar"]')).toBeTruthy();
+  });
+
+  it('snaps to the bottom with prompt and working spinner visible when submitting from full composer or compact reply while scrolled up', async () => {
+    vi.spyOn(agentChat, 'send').mockImplementation((chat, text, files) => {
+      agentChat.transcripts.update((m) => ({
+        ...m,
+        [chat.id]: addPendingUser(m[chat.id] ?? emptyTranscript(chat.id), `t-${text.length}`, text, files),
+      }));
+      return true;
+    });
+
+    const fixture = TestBed.createComponent(SessionChatComponent);
+    fixture.componentRef.setInput('chatId', 'c-1');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const scroller = root.querySelector('[role="log"]') as HTMLElement;
+    let height = 2000;
+    Object.defineProperty(scroller, 'scrollHeight', { get: () => height, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+
+    // Scroll up, then submit via full composer.
+    scroller.scrollTop = 100;
+    scroller.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+    height = 2280;
+    fixture.componentInstance.submitComposer({ text: 'Full composer prompt', attachments: [] });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(scroller.scrollTop).toBe(2280);
+    expect(root.querySelector('[data-testid="jump-latest"]')).toBeNull();
+    expect(root.querySelector('[data-testid="user-bubble"]')?.textContent).toContain('Full composer prompt');
+    expect(root.querySelector('[data-testid="working-indicator"] .sy-spinner')).toBeTruthy();
+
+    // Switch to compact mode, scroll up again, and submit via compact reply box.
+    fixture.componentRef.setInput('compact', true);
+    fixture.detectChanges();
+    scroller.scrollTop = 150;
+    scroller.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+    height = 2500;
+    fixture.componentInstance.draft.set('Compact wall prompt');
+    fixture.componentInstance.send();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(scroller.scrollTop).toBe(2500);
+    expect(root.querySelector('[data-testid="jump-latest"]')).toBeNull();
+    const bubbles = root.querySelectorAll('[data-testid="user-bubble"]');
+    expect(bubbles[bubbles.length - 1].textContent).toContain('Compact wall prompt');
+    expect(root.querySelector('[data-testid="working-indicator"] .sy-spinner')).toBeTruthy();
   });
 });

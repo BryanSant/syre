@@ -404,6 +404,7 @@ export class ChatViewComponent implements OnInit {
   private readonly socket = inject(SyreSocketService);
   private readonly relogin = inject(ReloginService);
   readonly composer = viewChild(ChatComposerComponent);
+  readonly transcriptView = viewChild(ChatTranscriptComponent);
 
   /** Disabled when hosted inside the pinned Executor tab, which is never renameable. */
   readonly allowRename = input(true);
@@ -834,11 +835,17 @@ export class ChatViewComponent implements OnInit {
     const active = this.active();
     if (active && !isAgentChat(active)) {
       const payload = paths.length ? `${msg.text}${ATTACHMENT_MARKER}${paths.map((p) => `- ${p}`).join('\n')}` : msg.text;
-      if (this.socket.sendChatMessage(active.id, payload)) this.composer()?.clear();
+      if (this.socket.sendChatMessage(active.id, payload)) {
+        this.composer()?.clear();
+        void this.transcriptView()?.jumpToLatest();
+      }
       return;
     }
     if (active) {
-      if (this.agentChat.send(active, msg.text, paths)) this.composer()?.clear();
+      if (this.agentChat.send(active, msg.text, paths)) {
+        this.composer()?.clear();
+        void this.transcriptView()?.jumpToLatest();
+      }
       return;
     }
     // Draft: create the chat with the composer's choices, then send the first turn.
@@ -869,7 +876,10 @@ export class ChatViewComponent implements OnInit {
         this.chatFolders.update((m) => ({ ...m, [chat.id]: v.effective }));
         this.pendingFolder.set('');
       }
-      if (this.agentChat.send(chat, msg.text, paths)) this.composer()?.clear();
+      if (this.agentChat.send(chat, msg.text, paths)) {
+        this.composer()?.clear();
+        void this.transcriptView()?.jumpToLatest();
+      }
     } catch (err) {
       this.agentChat.error.set(err instanceof Error ? `Could not start the chat: ${err.message}` : 'Could not start the chat');
     } finally {
@@ -927,7 +937,9 @@ export class ChatViewComponent implements OnInit {
 
   retry(): void {
     const s = this.active();
-    if (s) this.agentChat.retry(s);
+    if (s && this.agentChat.retry(s)) {
+      void this.transcriptView()?.jumpToLatest();
+    }
   }
 
   switchTo(acct: AgentAccount): void {
