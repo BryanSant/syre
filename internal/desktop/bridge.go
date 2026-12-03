@@ -34,10 +34,11 @@ const (
 
 // Event types, app to page.
 const (
-	EvPermission = "permission" // {id, state: granted|denied|default}
-	EvOpen       = "open"       // {url}: a path in the app (a notification click)
-	EvWindow     = "window"     // {insetLeft, insetRight, fullScreen}: where the window's buttons are
-	EvFileDrop   = "fileDrop"   // {paths: string[]}: local filesystem paths dropped onto the desktop window (SYR-7Z8RR)
+	EvPermission          = "permission"          // {id, state: granted|denied|default}
+	EvOpen                = "open"                // {url}: a path in the app (a notification click)
+	EvWindow              = "window"              // {insetLeft, insetRight, fullScreen}: where the window's buttons are
+	EvFileDrop            = "fileDrop"            // {paths: string[]}: local filesystem paths dropped onto the desktop window (SYR-7Z8RR)
+	EvContextMenuFallback = "contextMenuFallback" // native webview had no spelling items; open Syre's HTML edit menu
 )
 
 // Message is one message from the page.
@@ -116,19 +117,33 @@ func clip(s string, n int) string {
 	return s + "…"
 }
 
+// HostOptions configures optional capabilities exposed on window.__syreHost.
+type HostOptions struct {
+	TitleBar       map[string]any
+	SpellCheckMenu bool
+}
+
 // InjectScript is what the app runs in the main frame before any page script:
 // window.__syreHost tells the web app it is in the desktop app (its HostService).
 // platform is "macos", "windows" or "linux"; bridge is "webkit" or "webview2".
 func InjectScript(platform, bridge, version string) string {
-	return InjectScriptWithTitleBar(platform, bridge, version, nil)
+	return InjectScriptWithOptions(platform, bridge, version, HostOptions{})
 }
 
 // InjectScriptWithTitleBar is like InjectScript, with an optional titleBar descriptor
 // (e.g. {"style": "overlay", "insetLeft": 0, "controls": "windows"}).
 func InjectScriptWithTitleBar(platform, bridge, version string, titleBar map[string]any) string {
+	return InjectScriptWithOptions(platform, bridge, version, HostOptions{TitleBar: titleBar})
+}
+
+// InjectScriptWithOptions is like InjectScript, with optional host capability descriptors.
+func InjectScriptWithOptions(platform, bridge, version string, opts HostOptions) string {
 	m := map[string]any{"platform": platform, "bridge": bridge, "version": version}
-	if titleBar != nil {
-		m["titleBar"] = titleBar
+	if opts.TitleBar != nil {
+		m["titleBar"] = opts.TitleBar
+	}
+	if opts.SpellCheckMenu {
+		m["spellCheckMenu"] = true
 	}
 	info, _ := json.Marshal(m)
 	return "if (window.top === window) { Object.defineProperty(window, '__syreHost', " +
@@ -136,6 +151,57 @@ func InjectScriptWithTitleBar(platform, bridge, version string, titleBar map[str
 		"window.addEventListener('keydown', function(e) { " +
 		"if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key && e.key.toLowerCase() === 'p') { e.preventDefault(); } " +
 		"}, true); }"
+}
+
+// ContextMenuFallbackEvent builds the "syrehost" event that asks the page to open
+// Syre's custom edit menu after the native webview found no spelling fixes to show.
+func ContextMenuFallbackEvent() string {
+	return EventScript(map[string]any{"type": EvContextMenuFallback})
+}
+
+// MenuItemKind classifies a native webview context menu entry when filtering a
+// native menu down to spelling items only.
+type MenuItemKind int
+
+const (
+	MenuItemOther MenuItemKind = iota
+	MenuItemSpelling
+	MenuItemSeparator
+)
+
+// FilterSpellingMenuItems returns the indices (in descending order, ready for
+// reverse in-place removal) of items to remove so that only MenuItemSpelling
+// entries and single separators between them remain, along with the count of
+// kept spelling items. When kept == 0, every index is returned for removal.
+func FilterSpellingMenuItems(kinds []MenuItemKind) (removeDesc []int, kept int) {
+	if len(kinds) == 0 {
+		return nil, 0
+	}
+	keep := make([]bool, len(kinds))
+	seenSpelling := false
+	pendingSep := -1
+	for i, k := range kinds {
+		switch k {
+		case MenuItemSpelling:
+			if pendingSep >= 0 {
+				keep[pendingSep] = true
+				pendingSep = -1
+			}
+			keep[i] = true
+			kept++
+			seenSpelling = true
+		case MenuItemSeparator:
+			if seenSpelling && pendingSep < 0 {
+				pendingSep = i
+			}
+		}
+	}
+	for i := len(kinds) - 1; i >= 0; i-- {
+		if !keep[i] {
+			removeDesc = append(removeDesc, i)
+		}
+	}
+	return removeDesc, kept
 }
 
 // EventScript dispatches one "syrehost" event to the page (detail is JSON-encoded).

@@ -62,25 +62,69 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
   return [scheme.lowercaseString isEqualToString:@"https"] ? @"443" : @"80";
 }
 
+static BOOL IsSpellingMenuItem(NSMenuItem *item) {
+  NSString *ident = item.identifier;
+  return [ident isEqualToString:@"WKMenuItemIdentifierSpellingGuess"] ||
+         [ident isEqualToString:@"WKMenuItemIdentifierNoGuessesFound"] ||
+         [ident isEqualToString:@"WKMenuItemIdentifierIgnoreSpelling"] ||
+         [ident isEqualToString:@"WKMenuItemIdentifierLearnSpelling"];
+}
+
 @interface SyreWebView : WKWebView
 @end
 
 @implementation SyreWebView
 - (void)willOpenMenu:(NSMenu *)menu withEvent:(NSEvent *)event {
-  // Suppress all built-in browser context menu items; Syre renders its own menu.
+  // Suppress built-in browser context menu items; keep only spelling fixes on
+  // misspelled words and ask the page to open Syre's HTML edit menu otherwise.
   // When Web Inspector is enabled (`defaults write dev.syre.app inspectable -bool YES`),
   // Option+Right-Click keeps only "Inspect Element".
   BOOL keepInspect = NO;
   if (@available(macOS 13.3, *)) {
     keepInspect = self.inspectable && ((event.modifierFlags & NSEventModifierFlagOption) != 0);
   }
-  if (!keepInspect) {
-    [menu removeAllItems];
+  if (keepInspect) {
+    for (NSInteger i = menu.numberOfItems - 1; i >= 0; i--) {
+      NSMenuItem *item = [menu itemAtIndex:i];
+      if (![item.identifier isEqualToString:@"WKMenuItemIdentifierInspectElement"]) {
+        [menu removeItemAtIndex:i];
+      }
+    }
     return;
   }
-  for (NSInteger i = menu.numberOfItems - 1; i >= 0; i--) {
+
+  NSInteger count = menu.numberOfItems;
+  NSMutableIndexSet *keep = [NSMutableIndexSet indexSet];
+  BOOL seenSpelling = NO;
+  NSInteger pendingSep = NSNotFound;
+  for (NSInteger i = 0; i < count; i++) {
     NSMenuItem *item = [menu itemAtIndex:i];
-    if (![item.identifier isEqualToString:@"WKMenuItemIdentifierInspectElement"]) {
+    if (IsSpellingMenuItem(item)) {
+      if (pendingSep != NSNotFound) {
+        [keep addIndex:(NSUInteger)pendingSep];
+        pendingSep = NSNotFound;
+      }
+      [keep addIndex:(NSUInteger)i];
+      seenSpelling = YES;
+    } else if (item.isSeparatorItem) {
+      if (seenSpelling && pendingSep == NSNotFound) {
+        pendingSep = i;
+      }
+    }
+  }
+
+  if (!seenSpelling) {
+    [menu removeAllItems];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [self evaluateJavaScript:
+                @"window.dispatchEvent(new CustomEvent('syrehost', { detail: { type: 'contextMenuFallback' } }));"
+             completionHandler:nil];
+    });
+    return;
+  }
+
+  for (NSInteger i = count - 1; i >= 0; i--) {
+    if (![keep containsIndex:(NSUInteger)i]) {
       [menu removeItemAtIndex:i];
     }
   }
@@ -186,6 +230,7 @@ static NSString *PortOf(NSString *scheme, NSNumber *port) {
     @"platform" : @"macos",
     @"version" : [self version],
     @"titleBar" : @{@"style" : @"overlay", @"insetLeft" : @([self lightsInset])},
+    @"spellCheckMenu" : @YES,
   };
   NSData *json = [NSJSONSerialization dataWithJSONObject:info options:NSJSONWritingSortedKeys error:nil];
   NSString *s = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];

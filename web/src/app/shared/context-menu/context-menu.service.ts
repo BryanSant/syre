@@ -9,6 +9,8 @@ import {
 } from './context-menu.models';
 
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number']);
+const SPELLCHECK_INPUT_TYPES = new Set(['', 'text', 'search']);
+const FALLBACK_MAX_AGE_MS = 1500;
 
 function isTextInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
   if (!el) return false;
@@ -17,6 +19,23 @@ function isTextInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaE
     return TEXT_INPUT_TYPES.has((el.type || 'text').toLowerCase());
   }
   return false;
+}
+
+function isSpellCheckEditable(el: HTMLInputElement | HTMLTextAreaElement | HTMLElement): boolean {
+  if (el instanceof HTMLTextAreaElement) {
+    if (el.readOnly || el.disabled || el.value.trim().length === 0) return false;
+  } else if (el instanceof HTMLInputElement) {
+    const type = (el.type || 'text').toLowerCase();
+    if (!SPELLCHECK_INPUT_TYPES.has(type) || el.readOnly || el.disabled || el.value.trim().length === 0) {
+      return false;
+    }
+  } else if (!el.isContentEditable || (el.textContent?.trim().length ?? 0) === 0) {
+    return false;
+  }
+  if (el.spellcheck === false) return false;
+  const attr = el.closest('[spellcheck]')?.getAttribute('spellcheck');
+  if (attr?.toLowerCase() === 'false') return false;
+  return true;
 }
 
 function findEditableTarget(target: Element | null): HTMLInputElement | HTMLTextAreaElement | HTMLElement | null {
@@ -41,9 +60,21 @@ export class ContextMenuService {
   private readonly host = inject(HostService);
 
   private readonly providers = new WeakMap<HTMLElement, ContextMenuProvider>();
+  private pendingFallback: {
+    x: number;
+    y: number;
+    editable: HTMLInputElement | HTMLTextAreaElement | HTMLElement;
+    at: number;
+  } | null = null;
 
   /** Currently open context menu, or null when closed. */
   readonly state = signal<ContextMenuState | null>(null);
+
+  constructor() {
+    if (this.host.isDesktopApp) {
+      this.host.onContextMenuFallback(() => this.handleNativeFallback());
+    }
+  }
 
   /** Registers a custom menu provider for an element; returns the unregister function. */
   register(el: HTMLElement, provider: ContextMenuProvider): () => void {
@@ -57,6 +88,7 @@ export class ContextMenuService {
 
   /** Opens the context menu at viewport coordinates (x, y). */
   open(x: number, y: number, entries: readonly ContextMenuEntry[], label = 'Context menu'): void {
+    this.pendingFallback = null;
     const items = normalizeMenuEntries(entries);
     if (items.length === 0) {
       this.close();
@@ -67,6 +99,7 @@ export class ContextMenuService {
 
   /** Closes any open context menu. */
   close(): void {
+    this.pendingFallback = null;
     if (this.state() !== null) {
       this.state.set(null);
     }
@@ -75,8 +108,14 @@ export class ContextMenuService {
   /**
    * Global contextmenu handler. Resolves the nearest `[syContextMenu]` provider,
    * falling back to smart edit/selection/link actions in the desktop app.
+   *
+   * On desktop hosts that support `spellCheckMenu`, right-clicks inside spellcheck-enabled
+   * editable fields are allowed through to the native webview so it can show spelling fixes
+   * (and nothing else) when a misspelled word is under the cursor, or emit
+   * `contextMenuFallback` to open Syre's HTML edit menu otherwise.
    */
   handleContextMenu(ev: MouseEvent): void {
+    this.pendingFallback = null;
     if (ev.defaultPrevented) return;
 
     // On macOS desktop app, Option+Right-Click is reserved for the Web Inspector
@@ -99,13 +138,33 @@ export class ContextMenuService {
       return;
     }
 
-    // Desktop app: always suppress the underlying webview's context menu.
+    const target = ev.target instanceof Element ? ev.target : (ev.target as Node | null)?.parentElement ?? null;
+    const editable = findEditableTarget(target);
+    if (this.host.info?.spellCheckMenu && editable && isSpellCheckEditable(editable)) {
+      this.close();
+      this.pendingFallback = { x: ev.clientX, y: ev.clientY, editable, at: Date.now() };
+      return;
+    }
+
+    // Desktop app: suppress the underlying webview's context menu.
     ev.preventDefault();
     const fallback = this.buildDefaultItems(ev);
     if (fallback.length > 0) {
       this.open(ev.clientX, ev.clientY, fallback);
     } else {
       this.close();
+    }
+  }
+
+  private handleNativeFallback(): void {
+    const pending = this.pendingFallback;
+    this.pendingFallback = null;
+    if (!pending || !pending.editable.isConnected || Date.now() - pending.at > FALLBACK_MAX_AGE_MS) {
+      return;
+    }
+    const items = this.buildEditableItems(pending.editable);
+    if (items.length > 0) {
+      this.open(pending.x, pending.y, items);
     }
   }
 
@@ -178,42 +237,7 @@ export class ContextMenuService {
     const editable = findEditableTarget(target);
 
     if (editable) {
-      const readOnly =
-        isTextInput(editable) ? editable.readOnly || editable.disabled : !editable.isContentEditable;
-      const selected = this.getSelectedText(editable);
-      const hasValue = isTextInput(editable) ? editable.value.length > 0 : (editable.textContent?.length ?? 0) > 0;
-      return [
-        {
-          id: 'edit-cut',
-          label: 'Cut',
-          shortcut: `${mod}X`,
-          disabled: readOnly || !selected,
-          action: () => this.cutEditable(editable),
-        },
-        {
-          id: 'edit-copy',
-          label: 'Copy',
-          icon: 'copy',
-          shortcut: `${mod}C`,
-          disabled: !selected,
-          action: () => this.copyText(selected),
-        },
-        {
-          id: 'edit-paste',
-          label: 'Paste',
-          shortcut: `${mod}V`,
-          disabled: readOnly,
-          action: () => this.pasteInto(editable),
-        },
-        { type: 'separator' },
-        {
-          id: 'edit-select-all',
-          label: 'Select All',
-          shortcut: `${mod}A`,
-          disabled: !hasValue,
-          action: () => this.selectAllEditable(editable),
-        },
-      ];
+      return this.buildEditableItems(editable);
     }
 
     const items: ContextMenuEntry[] = [];
@@ -249,6 +273,46 @@ export class ContextMenuService {
     }
 
     return items;
+  }
+
+  private buildEditableItems(editable: HTMLInputElement | HTMLTextAreaElement | HTMLElement): ContextMenuEntry[] {
+    const mod = isMacPlatform(this.host) ? '⌘' : 'Ctrl+';
+    const readOnly =
+      isTextInput(editable) ? editable.readOnly || editable.disabled : !editable.isContentEditable;
+    const selected = this.getSelectedText(editable);
+    const hasValue = isTextInput(editable) ? editable.value.length > 0 : (editable.textContent?.length ?? 0) > 0;
+    return [
+      {
+        id: 'edit-cut',
+        label: 'Cut',
+        shortcut: `${mod}X`,
+        disabled: readOnly || !selected,
+        action: () => this.cutEditable(editable),
+      },
+      {
+        id: 'edit-copy',
+        label: 'Copy',
+        icon: 'copy',
+        shortcut: `${mod}C`,
+        disabled: !selected,
+        action: () => this.copyText(selected),
+      },
+      {
+        id: 'edit-paste',
+        label: 'Paste',
+        shortcut: `${mod}V`,
+        disabled: readOnly,
+        action: () => this.pasteInto(editable),
+      },
+      { type: 'separator' },
+      {
+        id: 'edit-select-all',
+        label: 'Select All',
+        shortcut: `${mod}A`,
+        disabled: !hasValue,
+        action: () => this.selectAllEditable(editable),
+      },
+    ];
   }
 
   private getSelectedText(editable: HTMLInputElement | HTMLTextAreaElement | HTMLElement): string {

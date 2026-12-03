@@ -57,14 +57,23 @@ remote browsers and phones.
   - Linux quits, as GNOME apps do. Notifications arrive while the app runs.
 - Window size and position persist. Standard edit shortcuts work (Cmd/Ctrl+C, V, X, A,
   Z), and so do reload (Cmd/Ctrl+R) and the inspector in development builds.
-- **Native context menus are suppressed** (SYR-G0PEH): the web app renders Syre's own
-  right-click menu, and the underlying webview never shows browser chrome menus
-  (including on status/error pages):
+- **Native context menus are suppressed except spelling fixes** (SYR-G0PEH): the web app
+  renders Syre's own right-click menu, and the underlying webview never shows browser
+  chrome menus (including on status/error pages). On spellcheck-enabled editable fields,
+  when `__syreHost.spellCheckMenu` is true, the page lets the native webview inspect for
+  spelling fixes; each host keeps **only** spelling items and otherwise suppresses the
+  native menu and emits `contextMenuFallback` so the page opens Syre's HTML edit menu:
   - macOS: `SyreWebView` (`WKWebView` subclass) overrides `willOpenMenu:withEvent:` to
-    strip all items (Option+Right-Click keeps `WKMenuItemIdentifierInspectElement` when
-    `inspectable` is enabled); `allowsLinkPreview` is off.
-  - Windows: `ICoreWebView2Settings::put_AreDefaultContextMenusEnabled(false)`.
-  - Linux: WebKitGTK's `context-menu` signal returns `TRUE`.
+    keep only `WKMenuItemIdentifierSpellingGuess`, `NoGuessesFound`, `IgnoreSpelling`,
+    and `LearnSpelling` (Option+Right-Click keeps `WKMenuItemIdentifierInspectElement`
+    when `inspectable` is enabled); `allowsLinkPreview` is off.
+  - Windows: `ICoreWebView2_11::add_ContextMenuRequested` keeps only `"spellCheck"`
+    items on editable targets and sets `Handled = true` otherwise (falling back to
+    `AreDefaultContextMenusEnabled = false` on older runtimes without `ICoreWebView2_11`).
+  - Linux: WebKitGTK enables spell checking on the view's `WebKitWebContext` using the
+    POSIX locale, and the `context-menu` signal keeps only
+    `WEBKIT_CONTEXT_MENU_ACTION_SPELLING_GUESS`, `NO_GUESSES_FOUND`, `IGNORE_SPELLING`,
+    and `LEARN_SPELLING`, returning `TRUE` otherwise.
 - The app's web data (cookies, local storage) is its own, separate from any browser:
   - macOS: WKWebsiteDataStore.default, for the bundle.
   - Windows: `<home>\app\WebView2` (window state in `<home>\app\window.json`). Not
@@ -106,6 +115,7 @@ messages from the hub's origin only:
 | `permission` | id, state (`granted`, `denied`, `default`) | the answer to permission or requestPermission |
 | `open` | url (a path in the app) | a notification was clicked. The host brings the window forward first |
 | `window` | insetLeft, insetRight (CSS px), fullScreen | the title bar's buttons moved: page load, zoom, layout change, full screen |
+| `contextMenuFallback` | | native webview suppressed its context menu on an editable field (no spelling fixes); open Syre's HTML edit menu |
 
 ## The title bar (SYR-M0SX9, SYR-QM9RW, SYR-N02RF)
 

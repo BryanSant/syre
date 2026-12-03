@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/BryanSant/syre/internal/desktop"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
 
@@ -56,5 +57,25 @@ func TestShouldAllowWebViewPermission(t *testing.T) {
 	}
 	if shouldAllowWebViewPermission("", "http://127.0.0.1:8420/command/c-123", permKindMicrophone) {
 		t.Error("must not pre-allow when hub origin is unset")
+	}
+}
+
+func TestClassifyWebView2MenuItem(t *testing.T) {
+	if got := classifyWebView2MenuItem("spellCheck", 0); got != desktop.MenuItemSpelling {
+		t.Errorf("spellCheck command = %v, want MenuItemSpelling", got)
+	}
+	if got := classifyWebView2MenuItem("spellcheck", 0); got != desktop.MenuItemSpelling {
+		t.Errorf("spellcheck lowercase = %v, want MenuItemSpelling", got)
+	}
+	if got := classifyWebView2MenuItem("", cmItemKindSeparator); got != desktop.MenuItemSeparator {
+		t.Errorf("separator = %v, want MenuItemSeparator", got)
+	}
+	if got := classifyWebView2MenuItem("spellCheck", cmItemKindSeparator); got != desktop.MenuItemSeparator {
+		t.Errorf("separator named spellCheck = %v, want MenuItemSeparator", got)
+	}
+	for _, other := range []string{"cut", "copy", "paste", "inspectElement", "saveAs", ""} {
+		if got := classifyWebView2MenuItem(other, 0); got != desktop.MenuItemOther {
+			t.Errorf("%q = %v, want MenuItemOther", other, got)
+		}
 	}
 }

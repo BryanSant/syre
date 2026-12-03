@@ -22,6 +22,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/BryanSant/syre/cmd/syre-app/internal/host"
 	"github.com/BryanSant/syre/internal/desktop"
@@ -184,10 +185,15 @@ var (
 		webkitWebViewReload(theApp.view)
 		return 0
 	})
-	// Suppress WebKitGTK's built-in context menu (Syre renders its own). Returning
-	// TRUE (1) tells WebKitGTK the menu was handled; works for both 6.0 (4 args) and
-	// 4.x (5 args) since unused register args are ignored.
-	cbContextMenu = purego.NewCallback(func(_, _, _, _, _ uintptr) uintptr { return 1 })
+	// Filter WebKitGTK's built-in context menu down to spelling fixes only, and fall
+	// back to Syre's HTML edit menu when no spelling items exist. WebKitGTK 6.0 passes
+	// (view, menu, hit_test, data); 4.x passes (view, menu, event, hit_test, data).
+	cbContextMenu6 = purego.NewCallback(func(_, menu, hitTest, _ uintptr) uintptr {
+		return gbool(theApp.onContextMenu(menu, hitTest))
+	})
+	cbContextMenu4 = purego.NewCallback(func(_, menu, _, hitTest, _ uintptr) uintptr {
+		return gbool(theApp.onContextMenu(menu, hitTest))
+	})
 	// GTK 4 overlay title bar callbacks.
 	cbLegacyEvent    = purego.NewCallback(func(_, event, _ uintptr) uintptr { theApp.onLegacyEvent(event); return 0 })
 	cbTitleBarNotify = purego.NewCallback(func(_, _, _ uintptr) uintptr { theApp.layoutTitleBar(true, false); return 0 })
@@ -289,7 +295,11 @@ func (a *app) start(lib webkitLib) error {
 	}
 
 	ucm := webkitUserContentManagerNew()
-	script := webkitUserScriptNew(desktop.InjectScriptWithTitleBar("linux", "webkit", version, titleBarCfg), injectTopFrame, injectAtDocumentStart, 0, 0)
+	inject := desktop.InjectScriptWithOptions("linux", "webkit", version, desktop.HostOptions{
+		TitleBar:       titleBarCfg,
+		SpellCheckMenu: hasSpellCheckMenu,
+	})
+	script := webkitUserScriptNew(inject, injectTopFrame, injectAtDocumentStart, 0, 0)
 	webkitUserContentManagerAddScript(ucm, script)
 	webkitUserScriptUnref(script)
 	connect(ucm, "script-message-received::syre", cbScriptMessage)
@@ -322,6 +332,7 @@ func (a *app) start(lib webkitLib) error {
 	if webkitSettingsSetBackForwardGestures != nil {
 		webkitSettingsSetBackForwardGestures(settings, 0)
 	}
+	a.enableSpellChecking()
 
 	a.bridge = &host.Bridge{
 		Page: page{a},
@@ -345,7 +356,11 @@ func (a *app) start(lib webkitLib) error {
 	connect(a.view, "decide-policy", cbDecidePolicy)
 	connect(a.view, "create", cbCreate)
 	connect(a.view, "web-process-terminated", cbProcessTerminated)
-	connect(a.view, "context-menu", cbContextMenu)
+	if lib.gtk4 {
+		connect(a.view, "context-menu", cbContextMenu6)
+	} else {
+		connect(a.view, "context-menu", cbContextMenu4)
+	}
 	if lib.gtk4 {
 		ctrl := gtkEventControllerKeyNew()
 		gtkEventControllerSetPropagationPhase(ctrl, gtkPhaseCapture)
@@ -561,6 +576,70 @@ func (a *app) unhandledKey(keyval, state uint32) bool {
 		webkitWebViewExecuteEditingCommand(a.view, "Undo")
 	default:
 		return false
+	}
+	return true
+}
+
+// enableSpellChecking turns on WebKitGTK's Enchant-backed spell checker using the
+// user's POSIX locale (WebKitGTK defaults spell checking to off).
+func (a *app) enableSpellChecking() {
+	if !hasSpellCheck || a.view == 0 {
+		return
+	}
+	ctx := webkitWebViewGetContext(a.view)
+	if ctx == 0 {
+		return
+	}
+	langs := host.SpellCheckLanguages(os.Getenv)
+	bufs := make([][]byte, len(langs))
+	ptrs := make([]uintptr, len(langs)+1)
+	for i, l := range langs {
+		b := append([]byte(l), 0)
+		bufs[i] = b
+		ptrs[i] = uintptr(unsafe.Pointer(&b[0]))
+	}
+	webkitWebContextSetSpellCheckingLangs(ctx, uintptr(unsafe.Pointer(&ptrs[0])))
+	runtime.KeepAlive(bufs)
+	runtime.KeepAlive(ptrs)
+	webkitWebContextSetSpellChecking(ctx, 1)
+}
+
+// onContextMenu filters WebKitGTK's context menu down to spelling fixes only on
+// editable targets. Returns true to suppress the native menu, false to show the
+// filtered spelling menu. When no spelling items exist on an editable target, asks
+// the page to show Syre's HTML edit menu instead.
+func (a *app) onContextMenu(menu, hitTest uintptr) bool {
+	if !hasSpellCheckMenu || menu == 0 {
+		return true
+	}
+	if hitTest == 0 || webkitHitTestResultContextIsEditable(hitTest) == 0 {
+		return true
+	}
+	n := webkitContextMenuGetNItems(menu)
+	items := make([]uintptr, n)
+	kinds := make([]desktop.MenuItemKind, n)
+	for i := uint32(0); i < n; i++ {
+		item := webkitContextMenuGetItemAtPosition(menu, i)
+		items[i] = item
+		if item == 0 {
+			continue
+		}
+		kinds[i] = host.ClassifyWebKitContextMenuAction(
+			webkitContextMenuItemGetStockAction(item),
+			webkitContextMenuItemIsSeparator(item) != 0,
+		)
+	}
+	removeDesc, kept := desktop.FilterSpellingMenuItems(kinds)
+	if kept > 0 {
+		for _, idx := range removeDesc {
+			if items[idx] != 0 {
+				webkitContextMenuRemove(menu, items[idx])
+			}
+		}
+		return false
+	}
+	if a.bridge != nil {
+		a.onMain(func() { a.bridge.Page.Eval(desktop.ContextMenuFallbackEvent()) })
 	}
 	return true
 }

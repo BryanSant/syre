@@ -127,9 +127,66 @@ func TestScripts(t *testing.T) {
 	if !strings.Contains(tb, `"style":"overlay"`) || !strings.Contains(tb, `"insetRight":44`) {
 		t.Fatalf("inject with titleBar: %s", tb)
 	}
+	sc := InjectScriptWithOptions("windows", "webview2", "1.2.3", HostOptions{SpellCheckMenu: true})
+	if !strings.Contains(sc, `"spellCheckMenu":true`) {
+		t.Fatalf("inject with spellCheckMenu: %s", sc)
+	}
+	if fb := ContextMenuFallbackEvent(); !strings.Contains(fb, `"type":"contextMenuFallback"`) {
+		t.Fatalf("fallback event: %s", fb)
+	}
 	e := EventScript(map[string]any{"type": EvOpen, "url": "/command/t-1'); alert(1); ('"})
 	if !strings.Contains(e, `"url":"/command/t-1'); alert(1); ('"`) || !strings.HasPrefix(e, "window.dispatchEvent(new CustomEvent('syrehost', { detail: {") {
 		t.Fatalf("event: %s", e)
+	}
+}
+
+func TestFilterSpellingMenuItems(t *testing.T) {
+	cases := []struct {
+		name     string
+		kinds    []MenuItemKind
+		wantRem  []int
+		wantKept int
+	}{
+		{
+			name:     "empty",
+			kinds:    nil,
+			wantRem:  nil,
+			wantKept: 0,
+		},
+		{
+			name:     "no spelling items removes everything",
+			kinds:    []MenuItemKind{MenuItemOther, MenuItemSeparator, MenuItemOther},
+			wantRem:  []int{2, 1, 0},
+			wantKept: 0,
+		},
+		{
+			name:     "spelling suggestions followed by edit items strips edit items and trailing separator",
+			kinds:    []MenuItemKind{MenuItemSpelling, MenuItemSpelling, MenuItemSeparator, MenuItemOther, MenuItemOther},
+			wantRem:  []int{4, 3, 2},
+			wantKept: 2,
+		},
+		{
+			name:     "keeps single separator between spelling groups and strips leading/trailing/duplicate separators",
+			kinds:    []MenuItemKind{MenuItemSeparator, MenuItemSpelling, MenuItemSeparator, MenuItemSeparator, MenuItemSpelling, MenuItemSeparator, MenuItemOther},
+			wantRem:  []int{6, 5, 3, 0},
+			wantKept: 2,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rem, kept := FilterSpellingMenuItems(tc.kinds)
+			if kept != tc.wantKept {
+				t.Fatalf("kept = %d, want %d", kept, tc.wantKept)
+			}
+			if len(rem) != len(tc.wantRem) {
+				t.Fatalf("remove = %v, want %v", rem, tc.wantRem)
+			}
+			for i := range rem {
+				if rem[i] != tc.wantRem[i] {
+					t.Fatalf("remove[%d] = %d, want %d (all=%v)", i, rem[i], tc.wantRem[i], rem)
+				}
+			}
+		})
 	}
 }
 

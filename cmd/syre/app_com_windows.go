@@ -50,6 +50,22 @@ const (
 	wvCallDevToolsProtocolMethod = 36
 	wvAddNewWindowRequested      = 44
 
+	// ICoreWebView2_11 (inherits ICoreWebView2 through ICoreWebView2_10)
+	wv11AddContextMenuRequested = 100
+	iidCoreWebView2_11          = "{0be78e56-c193-4051-b943-23b460c08bdb}"
+
+	// ICoreWebView2ContextMenuRequestedEventArgs / ItemCollection / Item / Target
+	cmArgsGetMenuItems               = 3
+	cmArgsGetContextMenuTarget       = 4
+	cmArgsPutHandled                 = 8
+	cmItemsGetCount                  = 3
+	cmItemsGetValueAtIndex           = 4
+	cmItemsRemoveValueAtIndex        = 5
+	cmItemGetName                    = 3
+	cmItemGetKind                    = 8
+	cmTargetGetIsEditable            = 4
+	cmItemKindSeparator        int32 = 3
+
 	// ICoreWebView2Settings (… Settings9)
 	setPutIsStatusBarEnabled               = 10
 	setPutAreDevToolsEnabled               = 12
@@ -119,6 +135,12 @@ func comCallDevTools(wv unsafe.Pointer, method, params string) error {
 
 func comAddRef(obj unsafe.Pointer) { comCall(obj, slotAddRef) }
 
+func comRelease(obj unsafe.Pointer) {
+	if obj != nil {
+		comCall(obj, slotRelease)
+	}
+}
+
 // comQuery asks obj for another of its interfaces (nil: it has none; older runtimes
 // lack the newer settings).
 func comQuery(obj unsafe.Pointer, iid string) unsafe.Pointer {
@@ -154,6 +176,22 @@ func comGetInt32(obj unsafe.Pointer, slot int) (int32, error) {
 	var v int32
 	err := hresult(comCall(obj, slot, uintptr(unsafe.Pointer(&v))))
 	return v, err
+}
+
+func comGetUint32(obj unsafe.Pointer, slot int) (uint32, error) {
+	var v uint32
+	err := hresult(comCall(obj, slot, uintptr(unsafe.Pointer(&v))))
+	return v, err
+}
+
+func comGetPtrAt(obj unsafe.Pointer, slot int, index uint32) (unsafe.Pointer, error) {
+	var p unsafe.Pointer
+	err := hresult(comCall(obj, slot, uintptr(index), uintptr(unsafe.Pointer(&p))))
+	return p, err
+}
+
+func comCallUint32(obj unsafe.Pointer, slot int, value uint32) error {
+	return hresult(comCall(obj, slot, uintptr(value)))
 }
 
 func comPutString(obj unsafe.Pointer, slot int, s string, extra ...uintptr) error {

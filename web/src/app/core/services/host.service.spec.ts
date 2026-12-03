@@ -124,6 +124,19 @@ describe('HostService (SYR-MAZXQ)', () => {
     expect(isAppPath('/inbox/c-1')).toBe(true);
     expect(isAppPath('/\\evil')).toBe(false);
   });
+
+  it('forwards contextMenuFallback events to subscribers until unsubscribed', () => {
+    const win = new FakeHostWindow('webview2');
+    setup(win);
+    const host = TestBed.inject(HostService);
+    const listener = vi.fn();
+    const stop = host.onContextMenuFallback(listener);
+    win.emit({ type: 'contextMenuFallback' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+    win.emit({ type: 'contextMenuFallback' });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('the title bar the page draws (SYR-JZ082)', () => {

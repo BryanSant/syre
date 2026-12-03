@@ -15,6 +15,11 @@ export interface SyreHostInfo {
   version: string;
   /** The page draws the window's title bar (macOS, Windows, and Linux GTK 4). */
   titleBar?: { style: 'overlay'; insetLeft?: number; insetRight?: number; controls?: 'windows' };
+  /**
+   * True when the native shell filters browser context menus on editable fields down to
+   * spelling fixes only and emits `contextMenuFallback` when no spelling items exist.
+   */
+  spellCheckMenu?: boolean;
 }
 
 /**
@@ -111,6 +116,7 @@ export class HostService {
   private nextId = 1;
   private readonly pending = new Map<number, (state: HostPermission) => void>();
   private readonly fileDropListeners = new Set<(paths: string[]) => void>();
+  private readonly contextMenuFallbackListeners = new Set<() => void>();
   private recentFileDrop: { paths: string[]; at: number } | null = null;
 
   constructor() {
@@ -286,6 +292,16 @@ export class HostService {
   }
 
   /**
+   * Subscribes to native `contextMenuFallback` notifications sent when the desktop
+   * webview suppressed its context menu (no spelling fixes to show) and wants Syre
+   * to render its own HTML edit menu instead.
+   */
+  onContextMenuFallback(listener: () => void): () => void {
+    this.contextMenuFallbackListeners.add(listener);
+    return () => this.contextMenuFallbackListeners.delete(listener);
+  }
+
+  /**
    * Returns and clears local filesystem paths from a native fileDrop event that arrived
    * within the last maxAgeMs (used by DOM drop handlers to correlate native drop paths).
    */
@@ -367,6 +383,10 @@ export class HostService {
         if (paths.length === 0) return;
         this.recentFileDrop = { paths, at: Date.now() };
         for (const fn of this.fileDropListeners) fn(paths);
+        return;
+      }
+      case 'contextMenuFallback': {
+        for (const fn of this.contextMenuFallbackListeners) fn();
         return;
       }
     }

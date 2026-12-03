@@ -105,7 +105,8 @@ func (a *app) controllerCompleted(code uintptr, ctl unsafe.Pointer) uintptr {
 		return 0
 	}
 	a.webview = wv // get_CoreWebView2 hands us a reference
-	a.configure()
+	spellCheckMenu := a.enableSpellCheckContextMenu()
+	a.configure(spellCheckMenu)
 
 	for _, e := range []struct {
 		slot int
@@ -124,7 +125,11 @@ func (a *app) controllerCompleted(code uintptr, ctl unsafe.Pointer) uintptr {
 		}
 	}
 	titleBar := map[string]any{"style": "overlay", "insetLeft": 0, "controls": "windows"}
-	if err := comPutString(wv, wvAddScriptOnDocumentCreated, desktop.InjectScriptWithTitleBar("windows", "webview2", version, titleBar), 0); err != nil {
+	inject := desktop.InjectScriptWithOptions("windows", "webview2", version, desktop.HostOptions{
+		TitleBar:       titleBar,
+		SpellCheckMenu: spellCheckMenu,
+	})
+	if err := comPutString(wv, wvAddScriptOnDocumentCreated, inject, 0); err != nil {
 		a.fail(fmt.Errorf("WebView2 setup: %w", err))
 		return 0
 	}
@@ -140,33 +145,124 @@ func (a *app) controllerCompleted(code uintptr, ctl unsafe.Pointer) uintptr {
 	return 0
 }
 
-// configure applies the app's settings: no status bar, no built-in context menus,
-// no dropping files or links onto the window (that would navigate it), no swipe
-// navigation, and the user agent suffix. Developer tools only in development builds.
-func (a *app) configure() {
+// configure applies the app's settings: no status bar, no built-in context menus
+// (except when spellCheckMenu filters ContextMenuRequested down to spelling fixes
+// only), no dropping files or links onto the window (that would navigate it), no
+// swipe navigation, and the user agent suffix. Developer tools only in dev builds.
+func (a *app) configure(spellCheckMenu bool) {
 	s, err := comGetPtr(a.webview, wvGetSettings)
 	if err != nil || s == nil {
 		a.logf("WebView2 settings: %v", err)
 		return
 	}
+	defer comRelease(s)
 	_ = comPutBool(s, setPutIsStatusBarEnabled, false)
 	_ = comPutBool(s, setPutAreDevToolsEnabled, version == "dev")
-	_ = comPutBool(s, setPutAreDefaultContextMenusEnabled, false)
+	_ = comPutBool(s, setPutAreDefaultContextMenusEnabled, spellCheckMenu)
 	if s2 := comQuery(s, iidSettings2); s2 != nil {
+		defer comRelease(s2)
 		ua, err := comGetString(s2, set2GetUserAgent)
 		if err == nil && ua != "" && !strings.Contains(ua, "SyreDesktop/") {
 			_ = comPutString(s2, set2PutUserAgent, ua+" SyreDesktop/"+version)
 		}
 	}
 	if s6 := comQuery(s, iidSettings6); s6 != nil {
+		defer comRelease(s6)
 		_ = comPutBool(s6, set6PutIsSwipeNavigation, false)
 	}
 	if s9 := comQuery(s, iidSettings9); s9 != nil {
+		defer comRelease(s9)
 		_ = comPutBool(s9, set9PutIsNonClientRegionSupportEnabled, true)
 	}
 	if c4 := comQuery(a.controller, iidController4); c4 != nil {
+		defer comRelease(c4)
 		_ = comPutBool(c4, ctl4PutAllowExternalDrop, false)
 	}
+}
+
+// enableSpellCheckContextMenu hooks ICoreWebView2_11::add_ContextMenuRequested so
+// WebView2's native context menu is filtered down to spelling fixes only. If the
+// runtime does not expose ICoreWebView2_11, returns false so built-in context menus
+// remain disabled.
+func (a *app) enableSpellCheckContextMenu() bool {
+	wv11 := comQuery(a.webview, iidCoreWebView2_11)
+	if wv11 == nil {
+		return false
+	}
+	defer comRelease(wv11)
+	if err := comAddHandler(wv11, wv11AddContextMenuRequested, a.keep(newHandler(a.contextMenuRequested))); err != nil {
+		a.logf("WebView2 ContextMenuRequested: %v", err)
+		return false
+	}
+	return true
+}
+
+// contextMenuRequested keeps only spelling-fix items from WebView2's native menu on
+// editable targets. When no spelling items are present (or the target is not
+// editable), suppresses the native menu completely and—for editable fields on the
+// hub—asks the page to show Syre's custom HTML edit menu instead.
+func (a *app) contextMenuRequested(_ uintptr, args unsafe.Pointer) uintptr {
+	if !isWebView2TargetEditable(args) {
+		_ = comPutBool(args, cmArgsPutHandled, true)
+		return 0
+	}
+	items, err := comGetPtr(args, cmArgsGetMenuItems)
+	if err != nil || items == nil {
+		_ = comPutBool(args, cmArgsPutHandled, true)
+		return 0
+	}
+	defer comRelease(items)
+
+	count, err := comGetUint32(items, cmItemsGetCount)
+	if err != nil {
+		_ = comPutBool(args, cmArgsPutHandled, true)
+		return 0
+	}
+	kinds := make([]desktop.MenuItemKind, count)
+	for i := uint32(0); i < count; i++ {
+		item, err := comGetPtrAt(items, cmItemsGetValueAtIndex, i)
+		if err != nil || item == nil {
+			continue
+		}
+		name, _ := comGetString(item, cmItemGetName)
+		kind, _ := comGetInt32(item, cmItemGetKind)
+		comRelease(item)
+		kinds[i] = classifyWebView2MenuItem(name, kind)
+	}
+
+	removeDesc, kept := desktop.FilterSpellingMenuItems(kinds)
+	if kept > 0 {
+		for _, idx := range removeDesc {
+			_ = comCallUint32(items, cmItemsRemoveValueAtIndex, uint32(idx))
+		}
+		return 0 // Handled stays false: WebView2 displays the spelling-only menu.
+	}
+
+	_ = comPutBool(args, cmArgsPutHandled, true)
+	if a.loaded {
+		a.post(func() { a.Eval(desktop.ContextMenuFallbackEvent()) })
+	}
+	return 0
+}
+
+func isWebView2TargetEditable(args unsafe.Pointer) bool {
+	target, err := comGetPtr(args, cmArgsGetContextMenuTarget)
+	if err != nil || target == nil {
+		return false
+	}
+	defer comRelease(target)
+	editable, err := comGetInt32(target, cmTargetGetIsEditable)
+	return err == nil && editable != 0
+}
+
+func classifyWebView2MenuItem(name string, kind int32) desktop.MenuItemKind {
+	if kind == cmItemKindSeparator {
+		return desktop.MenuItemSeparator
+	}
+	if strings.EqualFold(name, "spellCheck") {
+		return desktop.MenuItemSpelling
+	}
+	return desktop.MenuItemOther
 }
 
 func (a *app) resizeWebView() {

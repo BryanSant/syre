@@ -109,6 +109,15 @@ var (
 	gdkSetAllowedBackends func(backends string)
 
 	webkitWebViewGetType                   func() uintptr
+	webkitWebViewGetContext                func(view uintptr) uintptr
+	webkitWebContextSetSpellChecking       func(ctx uintptr, enabled int32)
+	webkitWebContextSetSpellCheckingLangs  func(ctx uintptr, langs uintptr)
+	webkitContextMenuGetNItems             func(menu uintptr) uint32
+	webkitContextMenuGetItemAtPosition     func(menu uintptr, pos uint32) uintptr
+	webkitContextMenuRemove                func(menu, item uintptr)
+	webkitContextMenuItemGetStockAction    func(item uintptr) int32
+	webkitContextMenuItemIsSeparator       func(item uintptr) int32
+	webkitHitTestResultContextIsEditable   func(hit uintptr) int32
 	webkitUserContentManagerNew            func() uintptr
 	webkitRegisterScriptMessageHandler6    func(ucm uintptr, name string, world uintptr) int32
 	webkitRegisterScriptMessageHandler4    func(ucm uintptr, name string) int32
@@ -183,6 +192,12 @@ var hasEvaluateJavascript bool
 
 // hasGTK4Overlay: all GTK 4 symbols needed for the overlay title bar resolved.
 var hasGTK4Overlay bool
+
+// hasSpellCheck: WebKitGTK spell-checking context APIs resolved.
+var hasSpellCheck bool
+
+// hasSpellCheckMenu: WebKitGTK context-menu filtering APIs resolved.
+var hasSpellCheckMenu bool
 
 // loadWebKit loads the first WebKitGTK that works ($SYRE_APP_WEBKIT forces one).
 func loadWebKit() (webkitLib, error) {
@@ -310,6 +325,15 @@ func bind(h uintptr, lib webkitLib) error {
 	}
 
 	reg(&webkitWebViewGetType, "webkit_web_view_get_type")
+	hasSpellCheck = optional(&webkitWebViewGetContext, "webkit_web_view_get_context") &&
+		optional(&webkitWebContextSetSpellChecking, "webkit_web_context_set_spell_checking_enabled") &&
+		optional(&webkitWebContextSetSpellCheckingLangs, "webkit_web_context_set_spell_checking_languages")
+	hasSpellCheckMenu = optional(&webkitContextMenuGetNItems, "webkit_context_menu_get_n_items") &&
+		optional(&webkitContextMenuGetItemAtPosition, "webkit_context_menu_get_item_at_position") &&
+		optional(&webkitContextMenuRemove, "webkit_context_menu_remove") &&
+		optional(&webkitContextMenuItemGetStockAction, "webkit_context_menu_item_get_stock_action") &&
+		optional(&webkitContextMenuItemIsSeparator, "webkit_context_menu_item_is_separator") &&
+		optional(&webkitHitTestResultContextIsEditable, "webkit_hit_test_result_context_is_editable")
 	reg(&webkitUserContentManagerNew, "webkit_user_content_manager_new")
 	reg(&webkitUserScriptNew, "webkit_user_script_new")
 	reg(&webkitUserContentManagerAddScript, "webkit_user_content_manager_add_script")

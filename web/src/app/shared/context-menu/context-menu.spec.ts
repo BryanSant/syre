@@ -14,6 +14,9 @@ import { ContextMenuService } from './context-menu.service';
   template: `
     <div id="custom-zone" [syContextMenu]="customItems">Custom zone</div>
     <input id="text-input" type="text" value="hello world" />
+    <input id="no-spell-input" type="text" spellcheck="false" value="wrng wrd" />
+    <input id="empty-input" type="text" value="" />
+    <textarea id="prompt-area">teh prompt</textarea>
     <a id="ext-link" href="https://example.com/docs">Docs</a>
     <p id="plain-text">Selectable text</p>
     <sy-context-menu-host />
@@ -29,18 +32,35 @@ class TestHostComponent {
   ];
 }
 
-function makeFakeHostWindow(platform: 'macos' | 'windows' | 'linux' | null) {
+function makeFakeHostWindow(platform: 'macos' | 'windows' | 'linux' | null, spellCheckMenu = false) {
   const posted: string[] = [];
+  const listeners = new Map<string, Set<(ev: Event) => void>>();
   const win = {
     __syreHost: platform
-      ? { platform, bridge: platform === 'windows' ? ('webview2' as const) : ('webkit' as const), version: '1.0.0' }
+      ? {
+          platform,
+          bridge: platform === 'windows' ? ('webview2' as const) : ('webkit' as const),
+          version: '1.0.0',
+          ...(spellCheckMenu ? { spellCheckMenu: true } : {}),
+        }
       : undefined,
     location: { origin: 'http://127.0.0.1:8420' },
     webkit: { messageHandlers: { syre: { postMessage: (m: string) => posted.push(m) } } },
     chrome: { webview: { postMessage: (m: string) => posted.push(m) } },
-    addEventListener: () => undefined,
+    addEventListener: (type: string, fn: (ev: Event) => void) => {
+      let set = listeners.get(type);
+      if (!set) {
+        set = new Set();
+        listeners.set(type, set);
+      }
+      set.add(fn);
+    },
   };
-  return { win, posted };
+  const emit = (detail: unknown) => {
+    const ev = new CustomEvent('syrehost', { detail });
+    for (const fn of listeners.get('syrehost') ?? []) fn(ev);
+  };
+  return { win, posted, emit };
 }
 
 describe('ContextMenu', () => {
@@ -56,8 +76,8 @@ describe('ContextMenu', () => {
     expect(items.map((i) => (i.type === 'separator' ? '---' : i.label))).toEqual(['A', '---', 'B']);
   });
 
-  function setup(platform: 'macos' | 'windows' | 'linux' | null) {
-    const fake = makeFakeHostWindow(platform);
+  function setup(platform: 'macos' | 'windows' | 'linux' | null, spellCheckMenu = false) {
+    const fake = makeFakeHostWindow(platform, spellCheckMenu);
     TestBed.configureTestingModule({
       imports: [TestHostComponent],
       providers: [provideRouter([]), { provide: HOST_WINDOW, useValue: fake.win }],
@@ -65,7 +85,7 @@ describe('ContextMenu', () => {
     const fixture = TestBed.createComponent(TestHostComponent);
     fixture.detectChanges();
     const service = TestBed.inject(ContextMenuService);
-    return { fixture, service, posted: fake.posted };
+    return { fixture, service, posted: fake.posted, emit: fake.emit };
   }
 
   it('opens custom [syContextMenu] items and runs actions on click', () => {
@@ -234,5 +254,54 @@ describe('ContextMenu', () => {
 
     expect(ev.defaultPrevented).toBe(false);
     expect(service.state()).toBeNull();
+  });
+
+  it('defers editable right-clicks to native spelling menu when spellCheckMenu is enabled and opens HTML menu on fallback', () => {
+    const { fixture, service, emit } = setup('windows', true);
+    const textarea = fixture.nativeElement.querySelector('#prompt-area') as HTMLTextAreaElement;
+    textarea.setSelectionRange(0, 3);
+
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 64, clientY: 72 });
+    textarea.dispatchEvent(ev);
+    fixture.detectChanges();
+
+    // Native webview gets a chance to show spelling fixes; no HTML menu yet.
+    expect(ev.defaultPrevented).toBe(false);
+    expect(service.state()).toBeNull();
+
+    // Native host found no spelling items and asks Angular to show the HTML edit menu.
+    emit({ type: 'contextMenuFallback' });
+    fixture.detectChanges();
+
+    expect(service.state()?.x).toBe(64);
+    expect(service.state()?.y).toBe(72);
+    const labels = (service.state()?.items ?? [])
+      .filter((i) => i.type !== 'separator' && i.type !== 'heading')
+      .map((i) => i.label);
+    expect(labels).toEqual(['Cut', 'Copy', 'Paste', 'Select All']);
+
+    // A duplicate or unrequested fallback does not reopen the menu once consumed.
+    service.close();
+    emit({ type: 'contextMenuFallback' });
+    expect(service.state()).toBeNull();
+  });
+
+  it('keeps immediate HTML edit menu for spellcheck="false" and empty inputs even when spellCheckMenu is enabled', () => {
+    const { fixture, service } = setup('linux', true);
+
+    const noSpell = fixture.nativeElement.querySelector('#no-spell-input') as HTMLInputElement;
+    const ev1 = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 25, clientY: 35 });
+    noSpell.dispatchEvent(ev1);
+    fixture.detectChanges();
+    expect(ev1.defaultPrevented).toBe(true);
+    expect(service.state()).not.toBeNull();
+
+    service.close();
+    const empty = fixture.nativeElement.querySelector('#empty-input') as HTMLInputElement;
+    const ev2 = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 25, clientY: 35 });
+    empty.dispatchEvent(ev2);
+    fixture.detectChanges();
+    expect(ev2.defaultPrevented).toBe(true);
+    expect(service.state()).not.toBeNull();
   });
 });

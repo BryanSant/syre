@@ -421,3 +421,41 @@ func TestBridgeTitleBarMessages(t *testing.T) {
 		t.Fatalf("heights = %v, want [48]", heights)
 	}
 }
+
+func TestClassifyWebKitContextMenuAction(t *testing.T) {
+	for _, act := range []int32{
+		WebKitActionSpellingGuess,
+		WebKitActionNoGuessesFound,
+		WebKitActionIgnoreSpelling,
+		WebKitActionLearnSpelling,
+	} {
+		if got := ClassifyWebKitContextMenuAction(act, false); got != desktop.MenuItemSpelling {
+			t.Errorf("action %d = %v, want MenuItemSpelling", act, got)
+		}
+	}
+	if got := ClassifyWebKitContextMenuAction(0, true); got != desktop.MenuItemSeparator {
+		t.Errorf("separator = %v, want MenuItemSeparator", got)
+	}
+	if got := ClassifyWebKitContextMenuAction(10, false); got != desktop.MenuItemOther {
+		t.Errorf("other action = %v, want MenuItemOther", got)
+	}
+}
+
+func TestSpellCheckLanguages(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		vars map[string]string
+		want string
+	}{
+		{"empty defaults to en_US", nil, "en_US"},
+		{"C locale defaults to en_US", map[string]string{"LANG": "C.UTF-8"}, "en_US"},
+		{"LANG strips encoding and modifier", map[string]string{"LANG": "de_DE.UTF-8@euro"}, "de_DE"},
+		{"LC_ALL takes precedence", map[string]string{"LC_ALL": "fr-FR.UTF-8", "LANG": "en_US.UTF-8"}, "fr_FR"},
+		{"LANGUAGE colon list", map[string]string{"LANGUAGE": "en_GB:en_US:C"}, "en_GB,en_US"},
+	} {
+		got := strings.Join(SpellCheckLanguages(env(tc.vars)), ",")
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
