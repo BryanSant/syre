@@ -3,7 +3,7 @@ import { Worker } from '../../core/models/syre.models';
 import { SessionActivity } from '../../core/models/activity.models';
 import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem } from '../../core/state/work-logic';
-import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
+import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
  * Command's "Live work" story (signed-off design): per project its name, the executor's
@@ -142,6 +142,11 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
   else if (it.nowSource !== 'executor' && it.nowSource !== 'activity') now = activityPhrase(state, tps, it.activity.summary || it.activity.label, inp.now - doneAt(it, mi)) || now;
   const detail = spinnerDetailOf(it.activity);
   if (it.nowSource !== 'executor') now = withDetail(now, state, detail);
+  if (it.nowSource !== 'executor' && (state === 'thinking' || state === 'working')) {
+    const sinceMs = Date.parse(it.activity.since || '') || 0;
+    const elapsed = sinceMs > 0 ? formatElapsed(inp.now - sinceMs) : '';
+    if (elapsed && now) now = `${now} · ${elapsed}`;
+  }
   return {
     key: `${it.kind}:${it.id}`,
     id: it.id,

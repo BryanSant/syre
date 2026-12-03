@@ -96,6 +96,7 @@ describe('transcript reducer', () => {
       input: '{"command":"go test ./..."}',
       output: 'ok  \tsyre/internal\t0.42s',
     });
+    expect(s.subtitle).toBe('');
   });
 
   it('replaces the plan of a turn instead of appending', () => {

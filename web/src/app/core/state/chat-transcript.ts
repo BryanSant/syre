@@ -246,7 +246,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
           seqs: withSeq(undefined, ev.seq),
         });
       }
-      return working({ ...s, items, currentTurnId: turnId || s.currentTurnId });
+      return working({ ...s, items, currentTurnId: turnId || s.currentTurnId, subtitle: '' });
     }
 
     case AGENT_EVENT.message: {
@@ -288,7 +288,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       } else {
         items.push({ type: 'thought', key: `th:${turnId}:${ev.seq || items.length}`, turnId, text: ev.text ?? '', streaming: true, at });
       }
-      return working({ ...s, items, currentTurnId: turnId || s.currentTurnId });
+      return working({ ...s, items, currentTurnId: turnId || s.currentTurnId, subtitle: '' });
     }
 
     case AGENT_EVENT.toolCall: {
@@ -301,6 +301,17 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         if (running) {
           next.subtitle = merged.title || merged.name;
           if (next.status !== 'needs_you') next.status = 'working';
+        } else {
+          // Tool finished: keep the latest still-running tool's label, or clear subtitle.
+          let active = '';
+          for (let i = items.length - 1; i >= 0; i--) {
+            const it = items[i];
+            if (it.type === 'tool' && (it.call.status === 'running' || it.call.status === 'pending')) {
+              active = it.call.title || it.call.name;
+              break;
+            }
+          }
+          next.subtitle = active;
         }
         return next;
       };

@@ -11,6 +11,7 @@ import {
   describeActivity,
   describeDetail,
   describeSpinner,
+  formatElapsed,
   heatFill,
   machineInitials,
   orbitDots,
@@ -169,6 +170,10 @@ describe('spinner logic', () => {
     expect(activityPhrase('queued', undefined, undefined, 0)).toBe('');
     expect(rippleSeconds(80)).toBe(0.5);
     expect(rippleSeconds(0)).toBe(1.5);
+    expect(formatElapsed(29_000)).toBe('');
+    expect(formatElapsed(45_000)).toBe('45s');
+    expect(formatElapsed(125_000)).toBe('2m');
+    expect(formatElapsed(3_900_000)).toBe('1h 5m');
   });
 
   it('renders an accessible spinner with a badge and a second machine', async () => {

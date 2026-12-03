@@ -244,6 +244,21 @@ export function rippleSeconds(tps: number | undefined): number {
 }
 
 /**
+ * Compact elapsed duration for long-running states (e.g. "45s", "2m", "1h 5m").
+ * Returns '' under 30 s so normal fast transitions stay uncluttered.
+ */
+export function formatElapsed(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 30_000) return '';
+  const totalSec = Math.floor(ms / 1000);
+  if (totalSec < 60) return `${totalSec}s`;
+  const totalMin = Math.floor(totalSec / 60);
+  if (totalMin < 60) return `${totalMin}m`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+/**
  * What a line says when nothing more specific is known (no narration, no tool label): the
  * activity itself, instead of repeating the title. '' keeps the caller's text.
  */

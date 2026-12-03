@@ -98,20 +98,58 @@ func states(out []sent) []string {
 	return s
 }
 
-func TestPublisherFirstIsImmediateTransientIsDebounced(t *testing.T) {
+func TestPublisherWorkingIsImmediateWithTrailingDwell(t *testing.T) {
 	p, clk, out := newTestPublisher()
 	p.Update(act(protocol.ActivityQueued, ""))
 	if len(*out) != 1 {
 		t.Fatalf("first update should publish at once, got %d", len(*out))
 	}
 	clk.advance(time.Second)
+	// Fast tool (70 ms): publishes immediately, holds for DefaultWorkingDwell, then relaxes to thinking.
 	p.Update(act(protocol.ActivityWorking, "Bash"))
+	if got := states(*out); len(got) != 2 || got[1] != "working:Bash" {
+		t.Fatalf("working should publish immediately after quiet period, got %v", got)
+	}
+	clk.advance(70 * time.Millisecond)
+	p.Update(act(protocol.ActivityThinking, ""))
+	clk.advance(DefaultWorkingDwell - 70*time.Millisecond - time.Millisecond)
+	if len(*out) != 2 {
+		t.Fatalf("relaxed to thinking before WorkingDwell: %v", states(*out))
+	}
+	clk.advance(time.Millisecond)
+	if got := states(*out); len(got) != 3 || got[2] != "thinking:" {
+		t.Fatalf("published %v, want thinking after WorkingDwell", got)
+	}
+}
+
+func TestPublisherSpeakingIsDebouncedAndDecaysOnSilence(t *testing.T) {
+	p, clk, out := newTestPublisher()
+	p.Update(act(protocol.ActivityThinking, ""))
+	clk.advance(time.Second)
+	// Speaking waits for DefaultDebounce (a brief burst before turn_end won't flash).
+	a := act(protocol.ActivitySpeaking, "")
+	a.TokensPerSec = 42
+	p.Update(a)
 	if len(*out) != 1 {
-		t.Fatal("a transient state must wait for the debounce")
+		t.Fatal("speaking must wait for DefaultDebounce")
 	}
 	clk.advance(DefaultDebounce)
-	if got := states(*out); len(got) != 2 || got[1] != "working:Bash" {
-		t.Fatalf("published %v", got)
+	if got := states(*out); len(got) != 2 || got[1] != "speaking:" {
+		t.Fatalf("published %v, want speaking after debounce", got)
+	}
+	// Deltas keep speaking alive past DefaultSpeakingQuiet.
+	clk.advance(DefaultSpeakingQuiet / 2)
+	a.TokensPerSec = 45
+	p.Update(a)
+	clk.advance(DefaultSpeakingQuiet - time.Millisecond)
+	if len(*out) != 2 && (*out)[len(*out)-1].a.State != protocol.ActivitySpeaking {
+		t.Fatalf("decayed while deltas were still arriving: %v", states(*out))
+	}
+	// Silence for DefaultSpeakingQuiet decays back to thinking with 0 tok/s.
+	clk.advance(time.Millisecond)
+	last := (*out)[len(*out)-1].a
+	if last.State != protocol.ActivityThinking || last.TokensPerSec != 0 {
+		t.Fatalf("after silence got %s (tps=%v), want thinking (tps=0)", last.State, last.TokensPerSec)
 	}
 }
 
@@ -196,8 +234,8 @@ func TestPublisherRateOnlyUpdatesAtMostOncePerSecond(t *testing.T) {
 		a.TokensPerSec = float64(i)
 		p.Update(a)
 	}
-	clk.advance(2 * time.Second)
-	// 3 s of rate changes: the first publish plus about one per second.
+	clk.advance(time.Second)
+	// 3 s of rate changes: the first publish plus about one per second (before quiet decay).
 	if n := len(*out); n < 3 || n > 5 {
 		t.Fatalf("rate-only updates published %d times, want ~4", n)
 	}

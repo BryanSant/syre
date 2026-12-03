@@ -90,7 +90,7 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 		if a.WorkerID == "" {
 			a.WorkerID = prev.WorkerID
 		}
-		if a.At.Before(prev.At) {
+		if sameActivityClock(prev.Source, a.Source) && a.At.Before(prev.At) {
 			h.activity.mu.Unlock()
 			return // an older report (a re-send after reconnect)
 		}
@@ -117,6 +117,13 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 	}
 	h.activity.mu.Unlock()
 	h.broadcastFleetUpdate("activity", a)
+}
+
+// sameActivityClock reports whether two activity sources are stamped on the same host's
+// clock (both hub-originated, or both worker-originated) so clock skew between hub and
+// worker never drops a fresh report.
+func sameActivityClock(a, b string) bool {
+	return (a == protocol.ActivitySourceHub) == (b == protocol.ActivitySourceHub)
 }
 
 // pruneActivityLocked drops the oldest finished sessions down to 3/4 of the cap.

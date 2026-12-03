@@ -22,6 +22,7 @@ import {
 } from './composer/slash-commands';
 import { ReleasedBannerComponent } from './released-banner.component';
 import { ReloginService } from './relogin.service';
+import { activityTranscriptSubtitle } from './status-pill.component';
 import { ChatTranscriptComponent } from './transcript/chat-transcript.component';
 
 /**
@@ -41,7 +42,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         class="flex-1"
         [items]="transcript().items"
         [status]="transcript().status"
-        [subtitle]="transcript().subtitle"
+        [subtitle]="displaySubtitle()"
         [source]="{ scope: 'chats', id: s.id }"
         [agent]="s.agent || ''"
         [accountLabel]="account()?.label || s.account_id || ''"
@@ -219,6 +220,7 @@ export class SessionChatComponent {
   readonly session = computed(() => this.orch.sessions().find((s) => s.id === this.chatId()) ?? null);
   readonly transcript = computed(() => this.agentChat.transcript(this.chatId()));
   readonly activity = computed(() => this.activityStore.forChat(this.chatId()));
+  readonly displaySubtitle = computed(() => activityTranscriptSubtitle(this.activity(), this.transcript().subtitle));
   readonly busy = computed(() => ['working', 'starting'].includes(this.transcript().status));
   readonly turnRunning = computed(() => {
     const st = this.transcript().status;

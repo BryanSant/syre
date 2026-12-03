@@ -9,27 +9,35 @@ import (
 
 // Publisher defaults.
 const (
-	// DefaultDebounce: a transient state (thinking, working, speaking) must hold this long
-	// before it is published, so a tool that ends and the next one that starts 50 ms later
-	// never show the "thinking" in between.
+	// DefaultDebounce: a speaking state must hold this long before it is published, so a
+	// brief buffered burst right before turn_end doesn't flash "outputting".
 	DefaultDebounce = 300 * time.Millisecond
 	// DefaultMinInterval is the shortest gap between two publishes of one session (at most
 	// ~3 per second, whatever the engine streams).
 	DefaultMinInterval = 300 * time.Millisecond
 	// DefaultMaxWait bounds how long a debounced change can be held back by a stream of
-	// further changes (a tool every 200 ms still shows up about once a second).
+	// further changes (a stream of deltas still shows up about once a second).
 	DefaultMaxWait = time.Second
 	// DefaultRateInterval is the shortest gap between publishes that only update the
 	// output rate (tokens/s) while speaking.
 	DefaultRateInterval = time.Second
+	// DefaultWorkingDwell is the minimum time a published working state is held before
+	// relaxing back to thinking, so fast tools (<100 ms) are visible without flickering
+	// between working and thinking.
+	DefaultWorkingDwell = 1500 * time.Millisecond
+	// DefaultSpeakingQuiet is how long speaking may go without a new delta before decaying
+	// back to thinking (e.g. when a model pauses to generate tool-call JSON).
+	DefaultSpeakingQuiet = 1500 * time.Millisecond
 )
 
 // PublisherOptions configures a Publisher. Zero values take the defaults.
 type PublisherOptions struct {
-	Debounce     time.Duration
-	MinInterval  time.Duration
-	MaxWait      time.Duration
-	RateInterval time.Duration
+	Debounce      time.Duration
+	MinInterval   time.Duration
+	MaxWait       time.Duration
+	RateInterval  time.Duration
+	WorkingDwell  time.Duration
+	SpeakingQuiet time.Duration
 	// Now and AfterFunc are the clock and timer (tests replace them).
 	Now       func() time.Time
 	AfterFunc func(d time.Duration, f func()) Timer
@@ -55,15 +63,18 @@ type pubEntry struct {
 	shells Shells // latest shells from the process poller
 	// reported are the jobs the session's own activity reported (before merging with
 	// the shells), kept so a shells-only update merges them again.
-	reported  []protocol.BackgroundJob
-	sent      protocol.SessionActivity // last published
-	sentAt    time.Time
-	hasSent   bool
-	pending   *protocol.SessionActivity // latest unpublished activity
-	firstAt   time.Time                 // when the oldest unpublished change arrived
-	timer     Timer
-	timerAt   time.Time
-	forgotten bool
+	reported     []protocol.BackgroundJob
+	sent         protocol.SessionActivity // last published
+	sentAt       time.Time
+	hasSent        bool
+	workingUntil   time.Time                // earliest time a published working state may relax to thinking
+	lastSpeakingAt time.Time                // when the latest speaking Update arrived
+	pending        *protocol.SessionActivity // latest unpublished activity
+	firstAt      time.Time                 // when the oldest unpublished change arrived
+	timer        Timer
+	timerAt      time.Time
+	quietTimer   Timer
+	forgotten    bool
 }
 
 // NewPublisher returns a publisher that hands activities to send.
@@ -79,6 +90,12 @@ func NewPublisher(opts PublisherOptions, send func(protocol.SessionActivity)) *P
 	}
 	if opts.RateInterval <= 0 {
 		opts.RateInterval = DefaultRateInterval
+	}
+	if opts.WorkingDwell <= 0 {
+		opts.WorkingDwell = DefaultWorkingDwell
+	}
+	if opts.SpeakingQuiet <= 0 {
+		opts.SpeakingQuiet = DefaultSpeakingQuiet
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -179,8 +196,18 @@ func (p *Publisher) Update(a protocol.SessionActivity) {
 // if any (sent by the caller after unlocking).
 func (p *Publisher) updateLocked(key string, e *pubEntry, a protocol.SessionActivity, now time.Time) (protocol.SessionActivity, bool) {
 	e.shells.apply(&a, e.reported)
+	if a.State == protocol.ActivitySpeaking {
+		e.lastSpeakingAt = now
+		if e.hasSent && e.sent.State == protocol.ActivitySpeaking {
+			// Another delta arrived while speaking is shown: push back the quiet-period decay.
+			p.armQuietLocked(key, e, p.opts.SpeakingQuiet)
+		}
+	}
 	if e.hasSent && sameView(a, e.sent) && a.SameDetail(e.sent) && a.TokensPerSec == e.sent.TokensPerSec {
 		// Back to (or still at) what the hub shows: nothing to publish.
+		if e.sent.State == protocol.ActivityWorking && e.pending != nil {
+			e.workingUntil = now.Add(p.opts.WorkingDwell)
+		}
 		e.pending = nil
 		if e.timer != nil {
 			e.timer.Stop()
@@ -206,8 +233,19 @@ func (p *Publisher) updateLocked(key string, e *pubEntry, a protocol.SessionActi
 	switch {
 	case !e.hasSent || (!sameView(a, e.sent) && !transient(a.State)):
 		at = e.sentAt.Add(p.opts.MinInterval) // zero sentAt: now
+	case a.State == protocol.ActivityWorking && !sameView(a, e.sent):
+		// Tool calls publish immediately (subject to MinInterval) so fast tools (<100 ms)
+		// are visible; the trailing WorkingDwell holds them calmly before relaxing.
+		at = e.sentAt.Add(p.opts.MinInterval)
+	case a.State == protocol.ActivityThinking && e.hasSent && e.sent.State == protocol.ActivityWorking:
+		// Relaxing from working to thinking waits for the minimum dwell so rapid tools
+		// don't flap the ring back and forth.
+		at = e.workingUntil
+		if min := e.sentAt.Add(p.opts.MinInterval); at.Before(min) {
+			at = min
+		}
 	case !sameView(a, e.sent) || !a.SameDetail(e.sent):
-		// A transient state, or only shells / sub-agents changed: debounced.
+		// Speaking, thinking (other than from working), or shell / sub-agent changes: debounced.
 		at = now.Add(p.opts.Debounce)
 		if lim := e.firstAt.Add(p.opts.MaxWait); at.After(lim) {
 			at = lim
@@ -222,14 +260,14 @@ func (p *Publisher) updateLocked(key string, e *pubEntry, a protocol.SessionActi
 		}
 	}
 	if !at.After(now) {
-		return p.takeLocked(e, now), true
+		return p.takeLocked(key, e, now), true
 	}
 	p.scheduleLocked(key, e, at, now)
 	return protocol.SessionActivity{}, false
 }
 
 // takeLocked marks the pending activity published and returns it.
-func (p *Publisher) takeLocked(e *pubEntry, now time.Time) protocol.SessionActivity {
+func (p *Publisher) takeLocked(key string, e *pubEntry, now time.Time) protocol.SessionActivity {
 	out := *e.pending
 	e.pending = nil
 	e.sent, e.sentAt, e.hasSent = out, now, true
@@ -237,7 +275,61 @@ func (p *Publisher) takeLocked(e *pubEntry, now time.Time) protocol.SessionActiv
 		e.timer.Stop()
 		e.timer = nil
 	}
+	switch out.State {
+	case protocol.ActivityWorking:
+		e.workingUntil = now.Add(p.opts.WorkingDwell)
+		p.stopQuietLocked(e)
+	case protocol.ActivitySpeaking:
+		e.workingUntil = time.Time{}
+		rem := p.opts.SpeakingQuiet
+		if !e.lastSpeakingAt.IsZero() {
+			rem = max(0, e.lastSpeakingAt.Add(p.opts.SpeakingQuiet).Sub(now))
+		}
+		p.armQuietLocked(key, e, rem)
+	default:
+		e.workingUntil = time.Time{}
+		p.stopQuietLocked(e)
+	}
 	return out
+}
+
+func (p *Publisher) armQuietLocked(key string, e *pubEntry, d time.Duration) {
+	if e.quietTimer != nil {
+		e.quietTimer.Stop()
+	}
+	e.quietTimer = p.opts.AfterFunc(d, func() { p.onSpeakingQuiet(key, e) })
+}
+
+func (p *Publisher) stopQuietLocked(e *pubEntry) {
+	if e.quietTimer != nil {
+		e.quietTimer.Stop()
+		e.quietTimer = nil
+	}
+}
+
+func (p *Publisher) onSpeakingQuiet(key string, e *pubEntry) {
+	p.mu.Lock()
+	if e.forgotten || p.entries[key] != e || !e.hasSent || e.sent.State != protocol.ActivitySpeaking {
+		p.mu.Unlock()
+		return
+	}
+	if e.pending != nil && e.pending.State != protocol.ActivitySpeaking {
+		p.mu.Unlock()
+		return
+	}
+	now := p.opts.Now()
+	decay := e.sent
+	decay.State = protocol.ActivityThinking
+	decay.Tool = ""
+	decay.Label = ""
+	decay.TokensPerSec = 0
+	decay.Since = now.UTC()
+	decay.At = now.UTC()
+	e.shells.apply(&decay, e.reported)
+	e.pending = &decay
+	out := p.takeLocked(key, e, now)
+	p.mu.Unlock()
+	p.send(out)
 }
 
 func (p *Publisher) scheduleLocked(key string, e *pubEntry, at, now time.Time) {
@@ -260,7 +352,7 @@ func (p *Publisher) fire(key string, e *pubEntry) {
 		p.mu.Unlock()
 		return
 	}
-	out := p.takeLocked(e, p.opts.Now())
+	out := p.takeLocked(key, e, p.opts.Now())
 	p.mu.Unlock()
 	p.send(out)
 }
@@ -274,7 +366,7 @@ func (p *Publisher) Flush(key string) {
 		p.mu.Unlock()
 		return
 	}
-	out := p.takeLocked(e, p.opts.Now())
+	out := p.takeLocked(key, e, p.opts.Now())
 	p.mu.Unlock()
 	p.send(out)
 }
@@ -287,6 +379,7 @@ func (p *Publisher) Forget(key string) {
 		if e.timer != nil {
 			e.timer.Stop()
 		}
+		p.stopQuietLocked(e)
 		delete(p.entries, key)
 	}
 	p.mu.Unlock()

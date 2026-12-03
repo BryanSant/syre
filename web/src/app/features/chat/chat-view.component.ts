@@ -34,7 +34,7 @@ import {
 } from './composer/slash-commands';
 import { legacyItems } from './legacy-adapter';
 import { ReloginService } from './relogin.service';
-import { StatusPillComponent } from './status-pill.component';
+import { StatusPillComponent, activityTranscriptSubtitle } from './status-pill.component';
 import { ElicitationAnswer } from './transcript/elicitation-card.component';
 import { ChatTranscriptComponent } from './transcript/chat-transcript.component';
 
@@ -186,7 +186,7 @@ export function chatTitleFrom(text: string): string {
 
           <div aria-live="polite" class="shrink-0 max-w-[45%] overflow-hidden hidden sm:flex items-center">
             @if (active()) {
-              <sy-status-pill [status]="status()" [subtitle]="subtitle()" data-testid="header-status" />
+              <sy-status-pill [status]="status()" [subtitle]="subtitle()" [activity]="activity()" data-testid="header-status" />
             }
           </div>
           @if (active() && (status() === 'working' || status() === 'needs_you' || status() === 'starting')) {
@@ -252,7 +252,7 @@ export function chatTitleFrom(text: string): string {
 
       @if (active()) {
         <div class="sm:hidden flex items-center gap-2 px-3 pb-1" aria-hidden="true">
-          <sy-status-pill [status]="status()" [subtitle]="subtitle()" [compact]="true" />
+          <sy-status-pill [status]="status()" [subtitle]="subtitle()" [activity]="activity()" [compact]="true" />
         </div>
       }
 
@@ -262,7 +262,7 @@ export function chatTitleFrom(text: string): string {
           class="flex-1"
           [items]="items()"
           [status]="status()"
-          [subtitle]="subtitle()"
+          [subtitle]="displaySubtitle()"
           [source]="{ scope: 'chats', id: s.id }"
           [agent]="s.agent || ''"
           [accountLabel]="activeAccount()?.label || s.account_id || ''"
@@ -531,7 +531,12 @@ export class ChatViewComponent implements OnInit {
     if (t) return t.status;
     return this.orch.sending() ? 'working' : 'idle';
   });
+  readonly activity = computed(() => {
+    const s = this.active();
+    return s && isAgentChat(s) ? (this.activityStore.forChat(s.id) ?? null) : null;
+  });
   readonly subtitle = computed(() => this.transcript()?.subtitle ?? '');
+  readonly displaySubtitle = computed(() => activityTranscriptSubtitle(this.activity(), this.subtitle()));
   readonly busy = computed(() => {
     const st = this.status();
     return !!this.active() && (st === 'working' || st === 'starting');

@@ -11,7 +11,13 @@ import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat
 import { ElicitationItem, TranscriptItem, applyEvents, emptyTranscript } from '../../../core/state/chat-transcript';
 import { QuestionsStore } from '../../../core/state/questions.store';
 import { StatusPillComponent, statusLook } from '../status-pill.component';
-import { ChatTranscriptComponent, usageLine } from './chat-transcript.component';
+import {
+  ChatTranscriptComponent,
+  SNAP_SETTLE_MS,
+  SNAP_THRESHOLD_PX,
+  UNSTICK_THRESHOLD_PX,
+  usageLine,
+} from './chat-transcript.component';
 import { ElicitationAnswer } from './elicitation-card.component';
 import { errorCardView } from './error-card.component';
 
@@ -68,6 +74,27 @@ describe('status pill', () => {
     f.componentRef.setInput('status', 'done');
     f.detectChanges();
     expect(f.nativeElement.textContent).not.toContain('go test');
+    TestBed.resetTestingModule();
+  });
+
+  it('reflects live SessionActivity (thinking, working summary, outputting) when provided', () => {
+    const f = TestBed.createComponent(StatusPillComponent);
+    f.componentRef.setInput('status', 'working');
+    f.componentRef.setInput('subtitle', 'stale tool');
+    f.componentRef.setInput('activity', { state: 'thinking', at: '2026-12-02T00:00:00Z' });
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Thinking');
+    expect(f.nativeElement.textContent).not.toContain('stale tool');
+
+    f.componentRef.setInput('activity', { state: 'working', tool: 'Bash', label: 'Run: go test', summary: 'running tests', at: '2026-12-02T00:00:01Z' });
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Working');
+    expect(f.nativeElement.textContent).toContain('running tests');
+
+    f.componentRef.setInput('activity', { state: 'speaking', tokens_per_sec: 42.4, at: '2026-12-02T00:00:02Z' });
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Outputting');
+    expect(f.nativeElement.textContent).toContain('42 tok/s');
     TestBed.resetTestingModule();
   });
 });
@@ -657,5 +684,110 @@ describe('ChatTranscriptComponent', () => {
     const thumbs = [...el.querySelectorAll<HTMLImageElement>('[data-testid="chat-image-thumb"]')].map((img) => img.getAttribute('src'));
     expect(thumbs).toContain('/api/chats/chat-1/image?path=%2Fwork%2Frepo%2Fshot.png');
     expect(thumbs).toContain('/api/chats/chat-1/image?id=acpimg1');
+  });
+
+  it('snaps to the bottom when scrolling down into the snap zone and never fights upward scroll (SYR-CMCX9)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { el, render } = await setup();
+      const scroller = el.querySelector('[role="log"]') as HTMLElement;
+      Object.defineProperty(scroller, 'scrollHeight', { value: 2000, configurable: true });
+      Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+      const scrollToSpy = vi.fn(({ top }: { top: number }) => {
+        scroller.scrollTop = top;
+      });
+      Object.defineProperty(scroller, 'scrollTo', { value: scrollToSpy, configurable: true });
+
+      // Start scrolled up far from the bottom.
+      scroller.scrollTop = 500;
+      scroller.dispatchEvent(new Event('scroll'));
+      await render();
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+      // Scroll down into the snap zone (60px from bottom <= SNAP_THRESHOLD_PX) and stop.
+      scroller.scrollTop = 2000 - 300 - 60;
+      scroller.dispatchEvent(new Event('scroll'));
+      await render();
+      expect(scrollToSpy).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(SNAP_SETTLE_MS + 10);
+      await render();
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 2000, behavior: 'smooth' });
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+
+      // Finish smooth snap via scrollend.
+      scroller.dispatchEvent(new Event('scrollend'));
+      await render();
+
+      // Now scroll UP past UNSTICK_THRESHOLD_PX (e.g. 50px from bottom): must unstick and NOT snap back.
+      scrollToSpy.mockClear();
+      scroller.scrollTop = 2000 - 300 - (UNSTICK_THRESHOLD_PX + 20);
+      scroller.dispatchEvent(new Event('scroll'));
+      await render();
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+      vi.advanceTimersByTime(SNAP_SETTLE_MS + 50);
+      await render();
+      expect(scrollToSpy).not.toHaveBeenCalled();
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+      // Also verify that scrolling down outside SNAP_THRESHOLD_PX does not snap.
+      scroller.scrollTop = 2000 - 300 - (SNAP_THRESHOLD_PX + 20);
+      scroller.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(SNAP_SETTLE_MS + 50);
+      await render();
+      expect(scrollToSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps following via ResizeObserver when content grows or viewport shrinks, and resets stuck on chat switch (SYR-BBYVC)', async () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const origRO = globalThis.ResizeObserver;
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(cb);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const { el, host, render } = await setup();
+      const scroller = el.querySelector('[role="log"]') as HTMLElement;
+      let height = 2000;
+      Object.defineProperty(scroller, 'scrollHeight', { get: () => height, configurable: true });
+      Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+
+      // Simulate post-render content growth (e.g. streaming rAF reveal or row enter animation).
+      height = 2450;
+      callbacks.forEach((cb) => cb([], {} as ResizeObserver));
+      expect(scroller.scrollTop).toBe(2450);
+
+      // Scroll up to unstick; further growth must not yank the user back.
+      scroller.scrollTop = 500;
+      scroller.dispatchEvent(new Event('scroll'));
+      await render();
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+      height = 2800;
+      callbacks.forEach((cb) => cb([], {} as ResizeObserver));
+      expect(scroller.scrollTop).toBe(500);
+
+      // Switching to another chat resets stuck back to true.
+      host.source.set({ scope: 'chats', id: 'chat-2' });
+      await render();
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+    } finally {
+      globalThis.ResizeObserver = origRO;
+    }
+  });
+
+  it('includes bottom breathing room inside the scrolled channel at the live tail (SYR-0ZTCS)', async () => {
+    const { el } = await setup();
+    const channel = el.querySelector('[data-testid="transcript-channel"]') as HTMLElement;
+    expect(channel.classList.contains('pb-12')).toBe(true);
   });
 });
