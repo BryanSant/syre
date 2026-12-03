@@ -32,6 +32,9 @@ func TestProcessExitOverSSHIsTheUserLikely(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "box")
+	if err := th.st.CreateTask(ctx, store.Task{ID: "t-nginx", SID: "t-nginx", WorkerID: "w1", Agent: "claude", Prompt: "debug nginx 502 errors", Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now().UTC()
 	exit := protocol.ProcessExitPayload{Name: "nginx", PID: 4242, After: now.Add(-5 * time.Second), Before: now,
 		SSHShells: []protocol.SSHShell{{PID: 900, Name: "zsh", TTY: "/dev/pts/3", LastInput: now.Add(-3 * time.Second)}}}
@@ -50,6 +53,33 @@ func TestProcessExitOverSSHIsTheUserLikely(t *testing.T) {
 	th.h.attributeProcessExit(ctx, "w1", exit)
 	if holds, _ = th.st.ListHolds(ctx, store.HoldFilter{ActiveOnly: true, Limit: 10}); len(holds) != 1 {
 		t.Fatalf("holds after a repeat: %d", len(holds))
+	}
+	// A resource hold on nginx blocks actions/restarts mentioning nginx, but not unrelated restarts.
+	if _, held := th.h.holdBlocking(ctx, holdCheck{workerID: "w1", text: "run backup", restart: true}); held {
+		t.Fatal("resource hold on nginx blocked an unrelated restart")
+	}
+	if _, held := th.h.holdBlocking(ctx, holdCheck{workerID: "w1", text: "restart nginx", restart: true}); !held {
+		t.Fatal("resource hold on nginx did not block an nginx restart")
+	}
+}
+
+func TestProcessExitOverSSHIgnoresUnknownProcess(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	upsertBox(t, th.st, "w1", "BocaMacMini.local")
+	now := time.Now().UTC()
+	for _, name := range []string{"mdmclient", "contactsd", "ClassroomSetting"} {
+		th.h.attributeProcessExit(ctx, "w1", protocol.ProcessExitPayload{
+			Name: name, PID: 966, After: now.Add(-5 * time.Second), Before: now,
+			SSHShells: []protocol.SSHShell{{PID: 900, Name: "zsh", TTY: "/dev/ttys001", LastInput: now.Add(-2 * time.Second)}},
+		})
+	}
+	if evs := exitEvents(t, th.st); len(evs) != 0 {
+		t.Fatalf("unrelated OS processes should not be attributed: %+v", evs)
+	}
+	if holds, _ := th.st.ListHolds(ctx, store.HoldFilter{ActiveOnly: true, Limit: 10}); len(holds) != 0 {
+		t.Fatalf("unrelated OS processes should not create holds: %+v", holds)
 	}
 }
 
@@ -152,12 +182,16 @@ const liveSSHExit = `{"name":"nginx","pid":3160033,"started_at":"2026-11-27T20:4
 func TestLiveSSHStopIsTheUserLikely(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
+	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "bocabox")
+	if err := th.st.CreateTask(ctx, store.Task{ID: "t-nginx", SID: "t-nginx", WorkerID: "w1", Agent: "claude", Prompt: "check nginx config", Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
 	var p protocol.ProcessExitPayload
 	if err := json.Unmarshal([]byte(liveSSHExit), &p); err != nil {
 		t.Fatal(err)
 	}
-	th.h.attributeProcessExit(context.Background(), "w1", p)
+	th.h.attributeProcessExit(ctx, "w1", p)
 	evs := exitEvents(t, th.st)
 	if len(evs) != 1 || evs[0].Cause.Actor != store.ActorUser || evs[0].Cause.Confidence != store.ConfidenceLikely ||
 		!strings.Contains(evs[0].Summary, "nginx (pid 3160033) on bocabox over SSH (/dev/pts/1 had input") {

@@ -71,6 +71,9 @@ func (w *procWatch) observe(smp procs.Sample, agent map[int]bool) []protocol.Pro
 		if _, ok := w.known[p.PID]; ok || agent[p.PID] || p.Start.IsZero() || smp.At.Sub(p.Start) < watchMinAge {
 			continue
 		}
+		if strings.HasPrefix(p.Name, "sshd") {
+			continue
+		}
 		parent, ok := byPID[p.PPID]
 		if p.PPID != 1 && (!ok || !daemonParents[parent.Name]) {
 			continue
@@ -98,17 +101,20 @@ func sshShells(smp procs.Sample, byPID map[int]procs.Proc, agent map[int]bool) [
 	return out
 }
 
-// underSSHD reports whether p descends from an sshd session process.
+// underSSHD reports whether p is an interactive login shell spawned directly by sshd
+// (or via login), not a shell nested under a multiplexer or non-interactive SSH bridge
+// such as herdr or tmux.
 func underSSHD(p procs.Proc, byPID map[int]procs.Proc) bool {
-	for range 32 {
-		parent, ok := byPID[p.PPID]
-		if !ok || parent.PID == p.PID {
-			return false
-		}
-		if strings.HasPrefix(parent.Name, "sshd") {
-			return true
-		}
-		p = parent
+	parent, ok := byPID[p.PPID]
+	if !ok || parent.PID == p.PID {
+		return false
+	}
+	if strings.HasPrefix(parent.Name, "sshd") {
+		return true
+	}
+	if parent.Name == "login" {
+		grand, ok := byPID[parent.PPID]
+		return ok && grand.PID != parent.PID && strings.HasPrefix(grand.Name, "sshd")
 	}
 	return false
 }

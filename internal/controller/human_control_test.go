@@ -411,13 +411,16 @@ func TestHoldsRefuseAutomaticActionsUntilReleased(t *testing.T) {
 	if _, err := cs.svc.DispatchTask(userCtx(), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx"}); err != nil {
 		t.Fatalf("user dispatch refused: %v", err)
 	}
-	// No automatic restart of work on the machine while held.
-	orphan := startTask(t, cs.svc, w, executorCtx("orch"), "w1", "serve", func(r *DispatchRequest) { r.OrphanPolicy = protocol.OrphanPolicyRequeue })
+	// No automatic restart of work mentioning the held resource, while unrelated restarts proceed.
+	orphan := startTask(t, cs.svc, w, userCtx(), "w1", "serve nginx", func(r *DispatchRequest) { r.OrphanPolicy = protocol.OrphanPolicyRequeue })
 	if cs.h.requeueOrphan(context.Background(), mustTask(t, cs.st, orphan.ID), "requeued") {
 		t.Fatal("orphan requeued despite the hold")
 	}
 	if tk := mustTask(t, cs.st, orphan.ID); tk.Status != protocol.TaskStatusFailed || !strings.Contains(tk.Summary, hd.SID) || tk.Cause.HoldID != hd.ID {
 		t.Fatalf("held orphan: %+v %+v", tk, tk.Cause)
+	}
+	if _, held := cs.h.holdBlocking(context.Background(), holdCheck{workerID: "w1", text: "run unit tests", restart: true}); held {
+		t.Fatal("unrelated restart blocked by resource hold on nginx")
 	}
 	// Fan-out skips the held machine.
 	fo, err := cs.svc.FanOutFleet(executorCtx("orch"), FanOutRequest{Kind: "agent_sweep", Agent: "mock", Prompt: "reload nginx"})

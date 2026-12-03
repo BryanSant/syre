@@ -26,13 +26,20 @@ func TestProcWatchReportsDaemonExits(t *testing.T) {
 		p(300, 1, "cron-job", t0, 0),      // too young
 		p(400, 1, "agent-helper", old, 0), // a session's
 		p(600, 1, "sshd", old, 0), p(601, 600, "sshd", old, 0), p(602, 601, "zsh", old, 34816),
+		p(700, 1, "sshd-session", old, 0), // sshd-session must not be watched as a service
 	}
 	var w procWatch
 	if ex := w.observe(procs.Sample{At: t0, Procs: base}, map[int]bool{400: true}); len(ex) != 0 {
 		t.Fatalf("first sample reported exits: %+v", ex)
 	}
-	if len(w.known) != 4 || w.known[100].name != "nginx" || w.known[200].name != "postgres" || w.known[600].name != "sshd" {
+	if len(w.known) != 3 || w.known[100].name != "nginx" || w.known[200].name != "postgres" || w.known[500].name != "systemd" {
 		t.Fatalf("watched: %+v", w.known)
+	}
+	if _, watched := w.known[600]; watched {
+		t.Fatalf("sshd should not be watched: %+v", w.known)
+	}
+	if _, watched := w.known[700]; watched {
+		t.Fatalf("sshd-session should not be watched: %+v", w.known)
 	}
 	// nginx stops; postgres restarts with a new PID (counts as an exit of the old one).
 	next := []procs.Proc{base[0], base[1], p(201, 500, "postgres", t0, 0), base[5], base[6], base[7], base[8], base[9]}
@@ -46,6 +53,37 @@ func TestProcWatchReportsDaemonExits(t *testing.T) {
 	}
 	if sh := names["nginx"].SSHShells; len(sh) != 1 || sh[0].PID != 602 || sh[0].Name != "zsh" {
 		t.Fatalf("ssh shells: %+v", sh)
+	}
+}
+
+func TestUnderSSHDIgnoresNestedBridges(t *testing.T) {
+	byPID := map[int]procs.Proc{
+		1:   {PID: 1, PPID: 0, Name: "launchd"},
+		10:  {PID: 10, PPID: 1, Name: "sshd-session"},
+		11:  {PID: 11, PPID: 10, Name: "zsh", TTY: 1},           // direct interactive SSH shell
+		20:  {PID: 20, PPID: 1, Name: "sshd-session"},
+		21:  {PID: 21, PPID: 20, Name: "login"},
+		22:  {PID: 22, PPID: 21, Name: "-zsh", TTY: 2},          // macOS sshd-session -> login -> shell
+		30:  {PID: 30, PPID: 1, Name: "sshd-session"},
+		31:  {PID: 31, PPID: 30, Name: "sshd-session"},          // bsant@notty
+		32:  {PID: 32, PPID: 31, Name: "herdr"},                 // remote-client-bridge
+		33:  {PID: 33, PPID: 32, Name: "herdr"},                 // herdr server
+		34:  {PID: 34, PPID: 33, Name: "-zsh", TTY: 3},          // nested shell under bridge
+		40:  {PID: 40, PPID: 1, Name: "ghostty"},
+		41:  {PID: 41, PPID: 40, Name: "login"},
+		42:  {PID: 42, PPID: 41, Name: "-zsh", TTY: 4},          // local terminal
+	}
+	if !underSSHD(byPID[11], byPID) {
+		t.Error("direct sshd -> zsh should match")
+	}
+	if !underSSHD(byPID[22], byPID) {
+		t.Error("sshd -> login -> -zsh should match")
+	}
+	if underSSHD(byPID[34], byPID) {
+		t.Error("shell nested under herdr SSH bridge should not match")
+	}
+	if underSSHD(byPID[42], byPID) {
+		t.Error("local terminal login shell should not match")
 	}
 }
 

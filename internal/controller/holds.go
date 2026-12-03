@@ -109,7 +109,7 @@ func holdCovers(hd store.Hold, c holdCheck) bool {
 		}
 		return true
 	case store.HoldScopeResource:
-		return c.restart || textMentionsResource(c.text, hd.Resource)
+		return textMentionsResource(c.text, hd.Resource)
 	}
 	return false
 }

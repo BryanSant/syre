@@ -158,6 +158,10 @@ func (h *Hub) attributeProcessExit(ctx context.Context, workerID string, p proto
 		h.logger.Debug("process exited; no one to attribute it to", "worker_id", workerID, "process", p.Name, "pid", p.PID, "ssh_shells", len(p.SSHShells))
 		return
 	}
+	if !h.processRelevantToSyre(ctx, workerID, p.Name) {
+		h.logger.Debug("process exited over SSH; ignoring process Syre has not interacted with", "worker_id", workerID, "process", p.Name, "pid", p.PID, "ssh_tty", typed.TTY)
+		return
+	}
 	cause := store.Cause{Actor: store.ActorUser, Source: store.SourceSSH, Confidence: store.ConfidenceLikely}
 	meta["ssh_tty"], meta["ssh_last_input"] = typed.TTY, typed.LastInput
 	summary := fmt.Sprintf("The user likely stopped %s on %s over SSH (%s had input when it exited; not a Syre terminal or an agent)", what, where, cmpOr(typed.TTY, "a terminal"))
@@ -168,6 +172,70 @@ func (h *Hub) attributeProcessExit(ctx context.Context, workerID string, p proto
 	})
 	h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeResource, workerID: workerID,
 		resource: &store.Resource{Kind: "service", Name: p.Name}, summary: summary})
+}
+
+// processRelevantToSyre reports whether Syre (a task, chat session, agent command, or
+// Syre terminal) has interacted with process name on workerID. This prevents SSH tty
+// timing coincidences from attributing or holding unrelated OS daemons.
+func (h *Hub) processRelevantToSyre(ctx context.Context, workerID, name string) bool {
+	if name == "" {
+		return false
+	}
+	res := &store.Resource{Kind: "service", Name: name}
+	h.recent.mu.Lock()
+	for i := len(h.recent.cmds) - 1; i >= 0; i-- {
+		c := h.recent.cmds[i]
+		if c.worker == workerID && namesProcess(c.text, name) {
+			h.recent.mu.Unlock()
+			return true
+		}
+	}
+	h.recent.mu.Unlock()
+	if tasks, err := h.store.ListTasks(ctx, "", workerID, 50); err == nil {
+		for _, t := range tasks {
+			if textMentionsResource(t.Prompt, res) || textMentionsResource(t.Summary, res) {
+				return true
+			}
+		}
+	}
+	if chats, err := h.store.ListChatSessionsByWorker(ctx, workerID); err == nil {
+		for _, cs := range chats {
+			if textMentionsResource(cs.Title, res) {
+				return true
+			}
+		}
+	}
+	if evs, err := h.store.ListFleetEvents(ctx, store.FleetEventFilter{WorkerID: workerID, Kind: store.EventKindAction, Limit: 200}); err == nil {
+		for _, e := range evs {
+			switch e.Action {
+			case "command":
+				var m struct {
+					Command string `json:"command"`
+				}
+				if json.Unmarshal([]byte(e.MetaJSON), &m) == nil && namesProcess(m.Command, name) {
+					return true
+				}
+			case "process_kill":
+				var m struct {
+					Process string `json:"process"`
+				}
+				if json.Unmarshal([]byte(e.MetaJSON), &m) == nil && strings.EqualFold(m.Process, name) {
+					return true
+				}
+			case "process_exit":
+				if e.Cause.Actor != store.ActorAgent {
+					continue
+				}
+				var m struct {
+					Process string `json:"process"`
+				}
+				if json.Unmarshal([]byte(e.MetaJSON), &m) == nil && strings.EqualFold(m.Process, name) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // terminalCommandNamed reports whether a Syre terminal command naming name ended on
