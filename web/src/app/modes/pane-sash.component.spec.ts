@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientService } from '../core/services/api-client.service';
 import { MIN_MAIN_WIDTH, ModeUiStore, PANEL_WIDTHS_KEY, PanelSide, fitSidePanels } from './mode-ui.store';
+import { PanelMetricsService } from './panel-metrics.service';
 import { PaneSashComponent } from './pane-sash.component';
 
 @Component({
@@ -101,15 +102,20 @@ describe('ModeUiStore panel widths', () => {
     localStorage.removeItem(PANEL_WIDTHS_KEY);
   });
 
-  it('defaults to spec widths, clamps updates, persists across runs, and resets', () => {
+  it('defaults to computed panel bounds, clamps updates, persists across runs, and resets', () => {
     const ui = TestBed.inject(ModeUiStore);
-    expect(ui.panelWidth('command', 'left')).toBe(340);
-    expect(ui.panelWidth('command', 'right')).toBe(320);
+    const metrics = TestBed.inject(PanelMetricsService);
+    const liveW = metrics.liveWorkWidth();
+    const needsYouMin = metrics.needsYouMinWidth();
+    const needsYouDefault = Math.max(320, needsYouMin);
+
+    expect(ui.panelWidth('command', 'left')).toBe(liveW);
+    expect(ui.panelWidth('command', 'right')).toBe(needsYouDefault);
     expect(ui.panelWidth('work', 'right')).toBe(400);
 
     // Fixed-width Live work panel ignores resize attempts.
     ui.setPanelWidth('command', 'left', 480);
-    expect(ui.panelWidth('command', 'left')).toBe(340);
+    expect(ui.panelWidth('command', 'left')).toBe(liveW);
     expect(localStorage.getItem(PANEL_WIDTHS_KEY)).toBeNull();
 
     // Drag updates in memory without writing until persistPanelWidths().
@@ -120,13 +126,13 @@ describe('ModeUiStore panel widths', () => {
     ui.persistPanelWidths();
     expect(JSON.parse(localStorage.getItem(PANEL_WIDTHS_KEY)!)).toEqual({ 'command:right': 420 });
 
-    // Clamps to min and max bounds.
+    // Clamps to computed min and max bounds.
     ui.setPanelWidth('command', 'right', 50);
-    expect(ui.panelWidth('command', 'right')).toBe(240);
+    expect(ui.panelWidth('command', 'right')).toBe(needsYouMin);
     ui.setPanelWidth('work', 'right', 9999);
     expect(ui.panelWidth('work', 'right')).toBe(720);
 
-    // Reloading a fresh store restores persisted resizable widths and ignores stale fixed-panel entries.
+    // Reloading a fresh store restores persisted resizable widths (clamped to live min) and ignores stale fixed-panel entries.
     localStorage.setItem(PANEL_WIDTHS_KEY, JSON.stringify({ 'command:left': 500, 'command:right': 240, 'work:right': 720 }));
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -136,15 +142,32 @@ describe('ModeUiStore panel widths', () => {
       ],
     });
     const ui2 = TestBed.inject(ModeUiStore);
-    expect(ui2.panelWidth('command', 'left')).toBe(340);
-    expect(ui2.panelWidth('command', 'right')).toBe(240);
+    expect(ui2.panelWidth('command', 'left')).toBe(liveW);
+    expect(ui2.panelWidth('command', 'right')).toBe(needsYouMin);
     expect(ui2.panelWidth('work', 'right')).toBe(720);
 
     // Reset restores default and cleans storage.
     ui2.resetPanelWidth('command', 'right');
     ui2.resetPanelWidth('work', 'right');
-    expect(ui2.panelWidth('command', 'right')).toBe(320);
+    expect(ui2.panelWidth('command', 'right')).toBe(needsYouDefault);
     expect(localStorage.getItem(PANEL_WIDTHS_KEY)).toBeNull();
+  });
+
+  it('recomputes panel bounds when --sy-fs changes', () => {
+    const ui = TestBed.inject(ModeUiStore);
+    const metrics = TestBed.inject(PanelMetricsService);
+    const baseLeft = ui.panelBounds('command', 'left')!.defaultWidth;
+    const baseRightMin = ui.panelBounds('command', 'right')!.minWidth;
+
+    document.documentElement.style.setProperty('--sy-fs', '1.4px');
+    try {
+      metrics.refresh();
+      expect(ui.panelBounds('command', 'left')!.defaultWidth).toBeGreaterThan(baseLeft);
+      expect(ui.panelBounds('command', 'right')!.minWidth).toBeGreaterThan(baseRightMin);
+    } finally {
+      document.documentElement.style.removeProperty('--sy-fs');
+      metrics.refresh();
+    }
   });
 });
 

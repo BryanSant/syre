@@ -7,6 +7,7 @@ import { SessionDispatchRequest } from '../layout/session-dispatch-modal.compone
 import type { DevicesView } from '../features/auth/devices-dialog.component';
 import type { MachinesDialogState, MachinesMode } from '../shared/machines/machines-dialog.component';
 import { QuickShellService } from './quick-shell.service';
+import { PanelMetricsService } from './panel-metrics.service';
 
 export type PanelSide = 'left' | 'right';
 
@@ -121,6 +122,7 @@ export class ModeUiStore {
   private readonly router = inject(Router);
   private readonly fleet = inject(FleetStore);
   private readonly shell = inject(QuickShellService);
+  private readonly metrics = inject(PanelMetricsService);
 
   readonly fleetLoaded = signal(false);
   readonly chatsLoaded = signal(false);
@@ -172,9 +174,25 @@ export class ModeUiStore {
     }
   }
 
+  /** Effective bounds (px) for `mode`'s `side` panel, incorporating live platform/font/DPI metrics. */
+  panelBounds(mode: string, side: PanelSide): ModePanel | null {
+    const spec = panelSpec(mode, side);
+    if (!spec) return null;
+    if (mode === 'command' && side === 'left') {
+      const w = this.metrics.liveWorkWidth();
+      return { ...spec, defaultWidth: w, minWidth: w, maxWidth: w };
+    }
+    if (mode === 'command' && side === 'right') {
+      const minWidth = Math.min(spec.maxWidth, Math.max(spec.minWidth, this.metrics.needsYouMinWidth()));
+      const defaultWidth = Math.max(spec.defaultWidth, minWidth);
+      return { ...spec, minWidth, defaultWidth };
+    }
+    return spec;
+  }
+
   /** Preferred width (px) for `mode`'s `side` panel, falling back to its default. */
   panelWidth(mode: string, side: PanelSide): number {
-    const spec = panelSpec(mode, side);
+    const spec = this.panelBounds(mode, side);
     if (!spec) return 0;
     if (spec.resizable === false) return spec.defaultWidth;
     const saved = this.panelWidths()[`${mode}:${side}`];
@@ -183,7 +201,7 @@ export class ModeUiStore {
 
   /** Updates a panel's preferred width (clamped to its spec). Pass `persist = false` while dragging. */
   setPanelWidth(mode: string, side: PanelSide, width: number, persist = true): void {
-    const spec = panelSpec(mode, side);
+    const spec = this.panelBounds(mode, side);
     if (!spec || spec.resizable === false || !Number.isFinite(width)) return;
     const key = `${mode}:${side}`;
     const clamped = clampToSpec(spec, width);

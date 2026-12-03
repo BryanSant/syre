@@ -273,7 +273,7 @@ function loginPtyIdFromTab(id: string): string {
             side="right"
             label="Needs you"
             [width]="rightWidth()"
-            [minWidth]="rightSpec.minWidth"
+            [minWidth]="rightBounds().minWidth"
             [maxWidth]="rightMaxWidth()"
             (resize)="ui.setPanelWidth('command', 'right', $event, false)"
             (resizeEnd)="ui.persistPanelWidths()"
@@ -522,6 +522,8 @@ export class CommandModeComponent {
 
   readonly leftSpec = MODE_PANELS['command'].left!;
   readonly rightSpec = MODE_PANELS['command'].right!;
+  readonly leftBounds = computed(() => this.ui.panelBounds('command', 'left') ?? this.leftSpec);
+  readonly rightBounds = computed(() => this.ui.panelBounds('command', 'right') ?? this.rightSpec);
   private readonly splitRow = viewChild.required<ElementRef<HTMLElement>>('splitRow');
   private readonly containerWidth = signal(0);
   private readonly leftAtBreakpoint = signal(true);
@@ -530,19 +532,22 @@ export class CommandModeComponent {
   private readonly fittedPanels = computed(() => {
     const leftOn = this.ui.panelOpen('command', 'left') && this.leftAtBreakpoint();
     const rightOn = this.ui.panelOpen('command', 'right') && this.rightAtBreakpoint();
+    const lb = this.leftBounds();
+    const rb = this.rightBounds();
     return fitSidePanels(
       this.containerWidth(),
-      leftOn ? { preferred: this.ui.panelWidth('command', 'left'), min: this.leftSpec.minWidth, max: this.leftSpec.maxWidth } : null,
-      rightOn ? { preferred: this.ui.panelWidth('command', 'right'), min: this.rightSpec.minWidth, max: this.rightSpec.maxWidth } : null,
+      leftOn ? { preferred: this.ui.panelWidth('command', 'left'), min: lb.minWidth, max: lb.maxWidth } : null,
+      rightOn ? { preferred: this.ui.panelWidth('command', 'right'), min: rb.minWidth, max: rb.maxWidth } : null,
     );
   });
   readonly leftWidth = computed(() => this.fittedPanels().left || this.ui.panelWidth('command', 'left'));
   readonly rightWidth = computed(() => this.fittedPanels().right || this.ui.panelWidth('command', 'right'));
   readonly rightMaxWidth = computed(() => {
     const cw = this.containerWidth();
-    if (cw <= 0) return this.rightSpec.maxWidth;
+    const rb = this.rightBounds();
+    if (cw <= 0) return rb.maxWidth;
     const other = this.ui.panelOpen('command', 'left') && this.leftAtBreakpoint() ? this.leftWidth() : 0;
-    return Math.max(this.rightSpec.minWidth, Math.min(this.rightSpec.maxWidth, Math.floor(cw - other - MIN_MAIN_WIDTH)));
+    return Math.max(rb.minWidth, Math.min(rb.maxWidth, Math.floor(cw - other - MIN_MAIN_WIDTH)));
   });
 
   private readonly tabStrip = viewChild.required<ElementRef<HTMLElement>>('tabStrip');

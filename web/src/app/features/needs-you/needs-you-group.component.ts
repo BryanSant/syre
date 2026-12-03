@@ -23,7 +23,7 @@ import { NeedsYouItemComponent } from './needs-you-item.component';
       [attr.data-group-key]="g.groupKey"
       [attr.aria-label]="g.label + ' (' + g.entries.length + ')'"
     >
-      <header class="flex items-center gap-1.5 px-1.5 pt-0.5 min-w-0" data-testid="needs-you-group-header">
+      <header class="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1.5 pt-0.5 min-w-0" data-testid="needs-you-group-header">
         <span class="font-mono-ide fs-11 font-medium text-[var(--sy-text-secondary)] truncate min-w-0" [syTooltip]="g.label">
           {{ g.label }}
         </span>

@@ -65,7 +65,7 @@ function loadView(): LiveWorkView {
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="ui.newSession('chat')"><app-icon name="plus" [size]="12" />Agent chat</button>
       </div>
     } @else {
-      <nav class="flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-live-work-heading" data-testid="live-work" syMotionReady [syMotionReset]="view()" syFlipGroup [syFlipTrigger]="groups()" [syFlipReset]="view()" [syFlipFadeNew]="false">
+      <nav class="sy-lw-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-live-work-heading" data-testid="live-work" syMotionReady [syMotionReset]="view()" syFlipGroup [syFlipTrigger]="groups()" [syFlipReset]="view()" [syFlipFadeNew]="false">
         @for (p of groups(); track p.key) {
           <section class="sy-lw-project sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [attr.aria-labelledby]="'sy-lw-' + p.key" [attr.data-project]="view() === 'project' ? p.name : null" [attr.data-machine]="view() === 'machine' ? p.name : null">
             <div class="sy-row-inner">
@@ -206,6 +206,9 @@ function loadView(): LiveWorkView {
     </ng-template>
   `,
   styles: `
+    .sy-lw-scroll {
+      scrollbar-gutter: stable;
+    }
     .sy-lw-os {
       display: inline-flex;
       flex: none;

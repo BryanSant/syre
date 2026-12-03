@@ -21,7 +21,7 @@ import { ModeUiStore } from '../mode-ui.store';
   imports: [IconComponent, TooltipDirective, NeedsYouGroupComponent, NeedsYouItemComponent, YourActionsComponent, SyMotionReadyDirective],
   host: { class: 'flex flex-col min-h-0' },
   template: `
-    <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
+    <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-1 shrink-0">
       <h2
         id="sy-needs-you-heading"
         class="m-0 fs-11.5 font-semibold uppercase tracking-wider"
@@ -36,7 +36,7 @@ import { ModeUiStore } from '../mode-ui.store';
       }
     </div>
 
-    <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-4" role="region" aria-labelledby="sy-needs-you-heading" data-testid="needs-you-rail" syMotionReady>
+    <div class="flex-1 min-h-0 overflow-y-auto px-3 pt-1.5 pb-4" role="region" aria-labelledby="sy-needs-you-heading" data-testid="needs-you-rail" syMotionReady>
       @if (ui.firstRun()) {
         <p class="px-1 fs-13 leading-relaxed text-[var(--sy-text-secondary)]">
           When an agent is blocked on a decision, its question lands here with its options and an “Ask about this” button, so you can find out what

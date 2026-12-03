@@ -36,7 +36,7 @@ import { IconComponent } from '../../shared/icon.component';
     >
       <span class="sy-ny-tag" [attr.data-tag]="e.tag" aria-hidden="true">{{ e.tag }}</span>
       <span class="flex-1 min-w-0">
-        <span class="block line-clamp-2 text-[var(--sy-text)]">{{ e.title }}</span>
+        <span class="block line-clamp-2 [overflow-wrap:anywhere] text-[var(--sy-text)]">{{ e.title }}</span>
         <span class="block truncate fs-11.5 text-[var(--sy-text-muted)] mt-0.5">{{ e.meta }}</span>
         @if (e.gracePercent !== undefined) {
           <span class="sy-grace-bar block mt-1.5" data-testid="needs-you-grace-bar" aria-hidden="true">
