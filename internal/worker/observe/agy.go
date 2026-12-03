@@ -67,6 +67,8 @@ type AgySource struct {
 	ProcTTL time.Duration
 	// LockProbe overrides agyLockProbe (tests).
 	LockProbe func(path string) agyLock
+	// FileHolders overrides fileHolderPIDs (tests): returns PIDs holding path open.
+	FileHolders func(path string) []int
 	// ProbeDir reports a scratch dir Syre's own probes run agy in (agy -p /usage): an agy
 	// there is never matched to a conversation, so it can't lend its process (or its
 	// cwd) to one the user started. nil: none.
@@ -317,6 +319,26 @@ func (a *AgySource) match(convs []*agyConv, procs []agentProc) {
 				if slices.ContainsFunc(p.open, func(f string) bool {
 					return strings.HasPrefix(f, c.s.Path) || f == c.lockPath
 				}) {
+					claim(c, p)
+					break
+				}
+			}
+		}
+	}
+	if holders := a.FileHolders; holders != nil || a.OpenFiles == nil {
+		if holders == nil {
+			holders = fileHolderPIDs
+		}
+		byPID := make(map[int]*agentProc, len(procs))
+		for i := range procs {
+			byPID[procs[i].pid] = &procs[i]
+		}
+		for _, c := range cands {
+			if c.proc != nil || c.lock != agyLockHeld {
+				continue
+			}
+			for _, pid := range holders(c.lockPath) {
+				if p := byPID[pid]; p != nil && !claimed[p.pid] {
 					claim(c, p)
 					break
 				}

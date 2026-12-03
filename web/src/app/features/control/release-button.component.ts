@@ -33,7 +33,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
           data-testid="session-release-chat"
           [disabled]="busy()"
           (click)="onReleaseClick($event)"
-          syTooltip="Close Syre's engine so another tool (CLI, IDE, desktop app) can open this session"
+          syTooltip="Release session so another tool can resume it"
           aria-label="Release session"
         >
           <app-icon name="release" [size]="compact() ? 18 : 14" />
