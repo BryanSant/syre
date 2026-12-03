@@ -2,6 +2,7 @@ package tray
 
 import (
 	"context"
+	"image/color"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,6 +22,7 @@ import (
 var (
 	user32  = windows.NewLazySystemDLL("user32.dll")
 	shell32 = windows.NewLazySystemDLL("shell32.dll")
+	gdi32   = windows.NewLazySystemDLL("gdi32.dll")
 
 	procRegisterClassExW       = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW        = user32.NewProc("CreateWindowExW")
@@ -37,6 +39,7 @@ var (
 	procGetSystemMetrics       = user32.NewProc("GetSystemMetrics")
 	procCreatePopupMenu        = user32.NewProc("CreatePopupMenu")
 	procAppendMenuW            = user32.NewProc("AppendMenuW")
+	procInsertMenuItemW        = user32.NewProc("InsertMenuItemW")
 	procTrackPopupMenu         = user32.NewProc("TrackPopupMenu")
 	procDestroyMenu            = user32.NewProc("DestroyMenu")
 	procSetMenuDefaultItem     = user32.NewProc("SetMenuDefaultItem")
@@ -45,6 +48,8 @@ var (
 	procMessageBoxW            = user32.NewProc("MessageBoxW")
 	procFindWindowW            = user32.NewProc("FindWindowW")
 	procShellNotifyIconW       = shell32.NewProc("Shell_NotifyIconW")
+	procCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
+	procDeleteObject           = gdi32.NewProc("DeleteObject")
 )
 
 const (
@@ -74,6 +79,21 @@ const (
 	mfGrayed    = 0x0001
 	mfSeparator = 0x0800
 
+	miimState  = 0x00000001
+	miimID     = 0x00000002
+	miimFType  = 0x00000100
+	miimString = 0x00000040
+	miimBitmap = 0x00000080
+
+	mftString    = 0x00000000
+	mftSeparator = 0x00000800
+	mfsEnabled   = 0x00000000
+	mfsGrayed    = 0x00000003
+	mfsDefault   = 0x00001000
+
+	biRGB         = 0
+	dibRGBColors  = 0
+
 	tpmRightButton = 0x0002
 	tpmBottomAlign = 0x0020
 	tpmReturnCmd   = 0x0100
@@ -98,6 +118,35 @@ const (
 )
 
 type point struct{ X, Y int32 }
+
+type menuItemInfo struct {
+	Size         uint32
+	Mask         uint32
+	Type         uint32
+	State        uint32
+	ID           uint32
+	SubMenu      windows.Handle
+	BmpChecked   windows.Handle
+	BmpUnchecked windows.Handle
+	ItemData     uintptr
+	TypeData     *uint16
+	Cch          uint32
+	BmpItem      windows.Handle
+}
+
+type bitmapInfoHeader struct {
+	Size          uint32
+	Width         int32
+	Height        int32
+	Planes        uint16
+	BitCount      uint16
+	Compression   uint32
+	SizeImage     uint32
+	XPelsPerMeter int32
+	YPelsPerMeter int32
+	ClrUsed       uint32
+	ClrImportant  uint32
+}
 
 type msg struct {
 	Hwnd    windows.HWND
@@ -329,19 +378,44 @@ func (t *winTray) showMenu() {
 	defer procDestroyMenu.Call(menu)
 	t.cmds = map[uintptr]string{}
 	next := uintptr(100)
-	for _, it := range items {
+	dotSize := menuIconSize()
+	bitmaps := map[string]windows.Handle{}
+	defer func() {
+		for _, h := range bitmaps {
+			if h != 0 {
+				procDeleteObject.Call(uintptr(h))
+			}
+		}
+	}()
+	for pos, it := range items {
 		if it.Separator {
 			procAppendMenuW.Call(menu, mfSeparator, 0, 0)
 			continue
 		}
-		flags := uintptr(mfString)
 		id := uintptr(0)
-		if it.ID == "" || it.Disabled {
-			flags |= mfGrayed
-		} else {
+		disabled := it.ID == "" || it.Disabled
+		if !disabled {
 			id = next
 			next++
 			t.cmds[id] = it.ID
+		}
+		if it.Dot != "" {
+			bmp, ok := bitmaps[it.Dot]
+			if !ok {
+				bmp = dotBitmap(dotSize, HeatDotColor(it.Dot))
+				bitmaps[it.Dot] = bmp
+			}
+			label := it.Label
+			if label == "" {
+				label = it.Title
+			}
+			if bmp != 0 && insertBitmapMenuItem(menu, uint32(pos), uint32(id), label, disabled, it.Default, bmp) {
+				continue
+			}
+		}
+		flags := uintptr(mfString)
+		if disabled {
+			flags |= mfGrayed
 		}
 		procAppendMenuW.Call(menu, flags, id, uintptr(unsafe.Pointer(u16(it.Title))))
 		if it.Default && id != 0 {
@@ -363,6 +437,71 @@ func (t *winTray) showMenu() {
 			}
 		}()
 	}
+}
+
+func menuIconSize() int {
+	cx, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
+	if int(cx) < 16 {
+		return 16
+	}
+	return int(cx)
+}
+
+// dotBitmap creates a 32-bit top-down premultiplied-alpha DIB section of an anti-aliased
+// coloured orb so Win32 TrackPopupMenu renders it in full colour (GDI draws emoji text
+// in monochrome). Caller must free the returned handle with DeleteObject.
+func dotBitmap(size int, c color.NRGBA) windows.Handle {
+	if size <= 0 {
+		return 0
+	}
+	bih := bitmapInfoHeader{
+		Size:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
+		Width:       int32(size),
+		Height:      -int32(size), // top-down DIB
+		Planes:      1,
+		BitCount:    32,
+		Compression: biRGB,
+	}
+	var bits unsafe.Pointer
+	h, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bih)), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if h == 0 || bits == nil {
+		return 0
+	}
+	img := DotIcon(size, c)
+	dst := unsafe.Slice((*byte)(bits), size*size*4)
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			p := img.NRGBAAt(x, y)
+			off := (y*size + x) * 4
+			a := uint32(p.A)
+			dst[off+0] = byte((uint32(p.B)*a + 127) / 255)
+			dst[off+1] = byte((uint32(p.G)*a + 127) / 255)
+			dst[off+2] = byte((uint32(p.R)*a + 127) / 255)
+			dst[off+3] = p.A
+		}
+	}
+	return windows.Handle(h)
+}
+
+func insertBitmapMenuItem(menu uintptr, pos, id uint32, title string, disabled, def bool, bmp windows.Handle) bool {
+	state := uint32(mfsEnabled)
+	if disabled {
+		state |= mfsGrayed
+	}
+	if def && id != 0 {
+		state |= mfsDefault
+	}
+	mii := menuItemInfo{
+		Size:     uint32(unsafe.Sizeof(menuItemInfo{})),
+		Mask:     miimFType | miimState | miimID | miimString | miimBitmap,
+		Type:     mftString,
+		State:    state,
+		ID:       id,
+		TypeData: u16(title),
+		BmpItem:  bmp,
+	}
+	r, _, _ := procInsertMenuItemW.Call(menu, uintptr(pos), 1, uintptr(unsafe.Pointer(&mii)))
+	return r != 0
 }
 
 // confirmBox is a native warning MessageBox: Yes to go ahead, No (the default) not.

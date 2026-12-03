@@ -77,28 +77,47 @@ func (s *Snapshot) Sort() {
 	}
 }
 
-// HeatDot is the coloured status dot of a load level.
-func HeatDot(level, status string) string {
+// HeatDotKind classifies a machine's load/status dot: "light", "medium", "heavy" or "offline".
+func HeatDotKind(level, status string) string {
 	if status != "" && status != "online" {
-		return "⚪"
+		return "offline"
 	}
 	switch level {
 	case "heavy", "hot":
-		return "🔴"
+		return "heavy"
 	case "medium", "warm":
-		return "🟠"
+		return "medium"
 	}
-	return "🟢"
+	return "light"
 }
 
-// MachineLine is a machine row: "● name — 3 active · 42% load". It shows no slot
-// fraction: a machine admits work by its load, not a fixed count (Max is the legacy
-// configured limit, kept for the JSON output).
-func MachineLine(m Machine) string {
-	if m.Status != "" && m.Status != "online" {
-		return fmt.Sprintf("%s %s — %s", HeatDot(m.HeatLevel, m.Status), m.Name, m.Status)
+// HeatDot is the coloured status dot of a load level (blue → orange → red, white when offline).
+func HeatDot(level, status string) string {
+	switch HeatDotKind(level, status) {
+	case "offline":
+		return "⚪"
+	case "heavy":
+		return "🔴"
+	case "medium":
+		return "🟠"
+	default:
+		return "🔵"
 	}
-	return fmt.Sprintf("%s %s — %d active · %d%% load", HeatDot(m.HeatLevel, m.Status), m.Name, m.Active, int(m.HeatScore*100+0.5))
+}
+
+// MachineLabel is a machine row without its leading dot: "name — 3 active · 42% load"
+// (or "name — offline"). It shows no slot fraction: a machine admits work by its load,
+// not a fixed count (Max is the legacy configured limit, kept for the JSON output).
+func MachineLabel(m Machine) string {
+	if m.Status != "" && m.Status != "online" {
+		return fmt.Sprintf("%s — %s", m.Name, m.Status)
+	}
+	return fmt.Sprintf("%s — %d active · %d%% load", m.Name, m.Active, int(m.HeatScore*100+0.5))
+}
+
+// MachineLine is a machine row with its leading load dot: "🔵 name — 3 active · 42% load".
+func MachineLine(m Machine) string {
+	return HeatDot(m.HeatLevel, m.Status) + " " + MachineLabel(m)
 }
 
 // LinkLine is a spoke's hub link row.

@@ -285,3 +285,51 @@ func ARGB32(img *image.NRGBA) []byte {
 	}
 	return out
 }
+
+// HeatDotColor returns the RGBA colour for a HeatDotKind (blue → orange → red, gray when
+// offline) for shells that draw the dot as a bitmap instead of an emoji.
+func HeatDotColor(kind string) color.NRGBA {
+	switch kind {
+	case "heavy":
+		return color.NRGBA{0xDC, 0x26, 0x26, 0xFF} // red
+	case "medium":
+		return color.NRGBA{0xEA, 0x58, 0x0C, 0xFF} // orange
+	case "offline":
+		return color.NRGBA{0x9C, 0xA3, 0xAF, 0xFF} // gray
+	default:
+		return color.NRGBA{0x25, 0x63, 0xEB, 0xFF} // blue
+	}
+}
+
+// DotIcon draws a centred, anti-aliased filled orb of colour c in a size×size image.
+func DotIcon(size int, c color.NRGBA) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+	if size <= 0 {
+		return img
+	}
+	cx := float64(size) / 2
+	cy := float64(size) / 2
+	r2 := (float64(size) * 0.32)
+	r2 *= r2
+	const ss = 4
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			cov := 0
+			for sy := 0; sy < ss; sy++ {
+				dy := float64(y) + (float64(sy)+0.5)/ss - cy
+				for sx := 0; sx < ss; sx++ {
+					dx := float64(x) + (float64(sx)+0.5)/ss - cx
+					if dx*dx+dy*dy <= r2 {
+						cov++
+					}
+				}
+			}
+			if cov == 0 {
+				continue
+			}
+			a := float64(cov) / float64(ss*ss)
+			img.SetNRGBA(x, y, color.NRGBA{c.R, c.G, c.B, uint8(math.Round(float64(c.A) * a))})
+		}
+	}
+	return img
+}

@@ -10,8 +10,8 @@ the Windows notification area, or a Linux panel (StatusNotifierItem).
 1. Open Syre (also a left click on Windows and Linux)
 2. Settings…
 3. Check for Updates… (or "Update to Syre X…" when the hub found one)
-4. Machines: each with a load dot (🟢 light, 🟠 medium, 🔴 heavy, ⚪ offline), filled slots and
-   load. A click opens it in Fleet.
+4. Machines: each with a load dot (🔵 light, 🟠 medium, 🔴 heavy, ⚪ offline), active
+   sessions and load. A click opens it in Fleet.
 5. Quit Syre…
 
 **Spoke** (syred only; its hub runs elsewhere): the hub link ("Connected to desk"), this

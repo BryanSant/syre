@@ -104,3 +104,55 @@ func TestCrownIcons(t *testing.T) {
 		t.Fatal("crown not drawn where expected")
 	}
 }
+
+func TestHeatDotsBlueToRed(t *testing.T) {
+	cases := []struct {
+		level, status, wantDot, wantKind string
+	}{
+		{"light", "online", "🔵", "light"},
+		{"cool", "online", "🔵", "light"},
+		{"", "online", "🔵", "light"},
+		{"medium", "online", "🟠", "medium"},
+		{"warm", "online", "🟠", "medium"},
+		{"heavy", "online", "🔴", "heavy"},
+		{"hot", "online", "🔴", "heavy"},
+		{"light", "offline", "⚪", "offline"},
+		{"heavy", "offline", "⚪", "offline"},
+	}
+	for _, tc := range cases {
+		if got := HeatDot(tc.level, tc.status); got != tc.wantDot {
+			t.Errorf("HeatDot(%q, %q) = %q, want %q", tc.level, tc.status, got, tc.wantDot)
+		}
+		if got := HeatDotKind(tc.level, tc.status); got != tc.wantKind {
+			t.Errorf("HeatDotKind(%q, %q) = %q, want %q", tc.level, tc.status, got, tc.wantKind)
+		}
+	}
+	img := DotIcon(16, HeatDotColor("light"))
+	center := img.NRGBAAt(8, 8)
+	if center.A != 255 || center.B <= center.G || center.B <= center.R {
+		t.Errorf("light dot center = %+v, want opaque blue", center)
+	}
+	if corner := img.NRGBAAt(0, 0); corner.A != 0 {
+		t.Errorf("dot corner alpha = %d, want 0", corner.A)
+	}
+}
+
+func TestBuildMenuMachineDots(t *testing.T) {
+	s := Snapshot{Mode: ModeHub, Machines: []Machine{
+		{Name: "bocabox", SID: "m-1", Status: "online", HeatScore: 0.34, HeatLevel: "light"},
+		{Name: "pi", SID: "m-2", Status: "offline"},
+	}}
+	items := BuildMenu(s, true)
+	var dots []string
+	for _, it := range items {
+		if it.Dot != "" {
+			dots = append(dots, it.Dot+":"+it.Label)
+			if strings.HasPrefix(it.Label, "🔵") || strings.HasPrefix(it.Label, "⚪") {
+				t.Errorf("Label should not contain leading emoji: %q", it.Label)
+			}
+		}
+	}
+	if got := strings.Join(dots, "|"); got != "light:bocabox — 0 active · 34% load|offline:pi — offline" {
+		t.Errorf("machine dots = %q", got)
+	}
+}

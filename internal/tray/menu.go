@@ -14,6 +14,11 @@ type Item struct {
 	Separator bool   `json:"separator,omitempty"`
 	// Default is the bold entry a click on the icon does (Open Syre).
 	Default bool `json:"default,omitempty"`
+	// Dot is an optional load/status indicator ("light", "medium", "heavy", "offline")
+	// for shells (such as Windows) that draw a bitmap icon instead of a text emoji.
+	Dot string `json:"-"`
+	// Label is Title without the leading load dot emoji when Dot is set.
+	Label string `json:"-"`
 }
 
 // Menu item ids.
@@ -49,7 +54,12 @@ func BuildMenu(s Snapshot, canOpen bool) []Item {
 		} else {
 			items = append(items, Item{Title: "Machines", Disabled: true})
 			for _, m := range s.Machines {
-				it := Item{Title: MachineLine(m), Disabled: !canOpen || m.SID == ""}
+				it := Item{
+					Title:    MachineLine(m),
+					Label:    MachineLabel(m),
+					Dot:      HeatDotKind(m.HeatLevel, m.Status),
+					Disabled: !canOpen || m.SID == "",
+				}
 				if !it.Disabled {
 					it.ID = itemMachine + m.SID
 				}
@@ -64,7 +74,12 @@ func BuildMenu(s Snapshot, canOpen bool) []Item {
 	} else {
 		items = append(items, Item{Title: LinkLine(s), Disabled: true})
 		for _, m := range s.Machines {
-			items = append(items, Item{Title: MachineLine(m), Disabled: true})
+			items = append(items, Item{
+				Title:    MachineLine(m),
+				Label:    MachineLabel(m),
+				Dot:      HeatDotKind(m.HeatLevel, m.Status),
+				Disabled: true,
+			})
 		}
 	}
 	items = append(items, sep, Item{ID: ItemQuit, Title: "Quit Syred…"})
