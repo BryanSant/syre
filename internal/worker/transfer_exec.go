@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -351,7 +352,7 @@ type transferSSHConn struct {
 
 // dialTransferSSH starts ssh with args (tests replace it with an in-process receive).
 var dialTransferSSH = func(ctx context.Context, args []string) (*transferSSHConn, error) {
-	cmd := exec.CommandContext(ctx, "ssh", args...)
+	cmd := executil.CommandContext(ctx, "ssh", args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

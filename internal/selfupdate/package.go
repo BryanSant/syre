@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
+
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/pkgmgr"
 )
 
@@ -49,7 +50,7 @@ func (p Package) RunUpgrade(ctx context.Context) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, words[0], words[1:]...)
+	cmd := executil.CommandContext(ctx, words[0], words[1:]...)
 	if p.Manager == pkgmgr.Homebrew {
 		// Never let an update turn into a full Homebrew auto-update and cleanup.
 		cmd.Env = append(cmd.Environ(), "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_INSTALL_CLEANUP=1", "HOMEBREW_NO_ENV_HINTS=1")
@@ -65,7 +66,7 @@ func (p Package) RunUpgrade(ctx context.Context) (string, error) {
 func BinaryVersion(ctx context.Context, bin string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
+	out, err := executil.CommandContext(ctx, bin, "--version").CombinedOutput()
 	if err != nil {
 		return strings.TrimSpace(string(out)), err
 	}

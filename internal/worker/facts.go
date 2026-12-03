@@ -3,7 +3,7 @@ package worker
 import (
 	"context"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -107,7 +108,7 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 			}
 			tCtx, cancel := context.WithTimeout(parentCtx, timeout)
 			defer cancel()
-			out, err := exec.CommandContext(tCtx, bin, p.args...).CombinedOutput()
+			out, err := executil.CommandContext(tCtx, bin, p.args...).CombinedOutput()
 			ver := extractVersion(string(out))
 			if ver == "" && err == nil {
 				ver = "installed"
@@ -141,7 +142,7 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				}
 				c, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
 				defer cancel()
-				out, err := exec.CommandContext(c, bin, "auth", "list", "--filter=status:ACTIVE", "--format=value(account)").Output()
+				out, err := executil.CommandContext(c, bin, "auth", "list", "--filter=status:ACTIVE", "--format=value(account)").Output()
 				return err == nil && strings.TrimSpace(string(out)) != ""
 			},
 		},
@@ -154,7 +155,7 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				}
 				c, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
 				defer cancel()
-				return exec.CommandContext(c, bin, "auth", "status").Run() == nil
+				return executil.CommandContext(c, bin, "auth", "status").Run() == nil
 			},
 		},
 		{
@@ -166,7 +167,7 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				}
 				c, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
 				defer cancel()
-				out, err := exec.CommandContext(c, bin, "config", "current-context").Output()
+				out, err := executil.CommandContext(c, bin, "config", "current-context").Output()
 				return err == nil && strings.TrimSpace(string(out)) != ""
 			},
 		},
@@ -198,7 +199,7 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				}
 				c, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
 				defer cancel()
-				return exec.CommandContext(c, bin, "info", "--format", "{{.Host.Arch}}").Run() == nil
+				return executil.CommandContext(c, bin, "info", "--format", "{{.Host.Arch}}").Run() == nil
 			},
 		},
 		{
@@ -210,7 +211,7 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				}
 				c, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
 				defer cancel()
-				return exec.CommandContext(c, bin, "info", "--format", "{{.OSType}}").Run() == nil
+				return executil.CommandContext(c, bin, "info", "--format", "{{.OSType}}").Run() == nil
 			},
 		},
 	}

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/guard"
 )
@@ -337,7 +338,7 @@ func workMounts(ctx context.Context, roots []string) []Mount {
 var gitCommonDir = func(ctx context.Context, dir string) string {
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(c, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	out, err := executil.CommandContext(c, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	if err != nil {
 		return ""
 	}
@@ -402,7 +403,7 @@ func (m *Machine) ensureImage(ctx context.Context, rt protocol.ContainerRuntime,
 		}
 		c, cancel := context.WithTimeout(ctx, pullTimeout)
 		defer cancel()
-		if out, err := exec.CommandContext(c, rt.Path, "pull", img).CombinedOutput(); err != nil {
+		if out, err := executil.CommandContext(c, rt.Path, "pull", img).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("hermetic_container: pulling image %s failed: %v: %s", img, err, lastLine(out))
 		}
 		return img, nil
@@ -428,7 +429,7 @@ func (m *Machine) ensureImage(ctx context.Context, rt protocol.ContainerRuntime,
 	if m.Logger != nil {
 		m.Logger.Info("hermetic_container: building image", "containerfile", file, "tag", tag)
 	}
-	if out, err := exec.CommandContext(c, rt.Path, BuildArgs(tag, file, ctxDir)...).CombinedOutput(); err != nil {
+	if out, err := executil.CommandContext(c, rt.Path, BuildArgs(tag, file, ctxDir)...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("hermetic_container: building %s failed: %v: %s", spec.Containerfile, err, lastLine(out))
 	}
 	return tag, nil
@@ -467,7 +468,7 @@ func findContainerfile(rel string, roots []string) (string, string, error) {
 var imageExists = func(ctx context.Context, rt protocol.ContainerRuntime, ref string) bool {
 	c, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	return exec.CommandContext(c, rt.Path, "image", "inspect", "--format", "{{.Id}}", ref).Run() == nil
+	return executil.CommandContext(c, rt.Path, "image", "inspect", "--format", "{{.Id}}", ref).Run() == nil
 }
 
 func lastLine(out []byte) string {

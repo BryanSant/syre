@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -129,7 +130,7 @@ func ValidateWorkdir(workdir string, allowedRoots []string) (string, error) {
 }
 
 func runGitRaw(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := executil.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -300,7 +301,7 @@ func CloneRepo(ctx context.Context, remoteURL, destDir string) error {
 	if err := os.MkdirAll(filepath.Dir(destDir), 0o755); err != nil {
 		return fmt.Errorf("create clone parent: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, "git", "clone", remoteURL, destDir)
+	cmd := executil.CommandContext(ctx, "git", "clone", remoteURL, destDir)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

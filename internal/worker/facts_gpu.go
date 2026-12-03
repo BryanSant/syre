@@ -3,7 +3,7 @@ package worker
 import (
 	"context"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -51,7 +52,7 @@ func nvidiaGPUs(ctx context.Context) []protocol.GPU {
 		}
 		bin = "/usr/lib/wsl/lib/nvidia-smi"
 	}
-	out, err := exec.CommandContext(ctx, bin, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits").Output()
+	out, err := executil.CommandContext(ctx, bin, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits").Output()
 	if err != nil {
 		return nil
 	}
@@ -124,7 +125,7 @@ func lspciModel(ctx context.Context, slot string) string {
 	if !ok || slot == "" {
 		return ""
 	}
-	out, err := exec.CommandContext(ctx, bin, "-mm", "-s", slot).Output()
+	out, err := executil.CommandContext(ctx, bin, "-mm", "-s", slot).Output()
 	if err != nil {
 		return ""
 	}
@@ -143,11 +144,11 @@ func lspciModel(ctx context.Context, slot string) string {
 // appleGPU is Apple silicon's GPU: the chip's name, its core count, unified memory.
 func appleGPU(ctx context.Context, ramTotalMB uint64) []protocol.GPU {
 	model := ""
-	if out, err := exec.CommandContext(ctx, "sysctl", "-n", "machdep.cpu.brand_string").Output(); err == nil {
+	if out, err := executil.CommandContext(ctx, "sysctl", "-n", "machdep.cpu.brand_string").Output(); err == nil {
 		model = strings.TrimSpace(string(out))
 	}
 	g := protocol.GPU{Vendor: "apple", Model: model, VRAMMB: ramTotalMB, Unified: true}
-	if out, err := exec.CommandContext(ctx, "ioreg", "-rc", "AGXAccelerator", "-d1").Output(); err == nil {
+	if out, err := executil.CommandContext(ctx, "ioreg", "-rc", "AGXAccelerator", "-d1").Output(); err == nil {
 		g.Cores = parseIORegCores(string(out))
 	}
 	return []protocol.GPU{g}

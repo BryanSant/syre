@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/shells"
@@ -673,7 +674,7 @@ func resolveProcessCwd(ctx context.Context, pid int) string {
 		return processCwd(pid)
 	}
 	if runtime.GOOS == "darwin" {
-		out, err := exec.CommandContext(ctx, "lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
+		out, err := executil.CommandContext(ctx, "lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
 		if err != nil {
 			return ""
 		}
@@ -697,7 +698,7 @@ func quickGitBranch(ctx context.Context, dir string) string {
 	if _, isGit := gitutil.IsGitRepo(bCtx, dir); !isGit {
 		return ""
 	}
-	out, err := exec.CommandContext(bCtx, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output()
+	out, err := executil.CommandContext(bCtx, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output()
 	if err != nil {
 		return ""
 	}

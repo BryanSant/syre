@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/desktop"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/spf13/cobra"
@@ -45,11 +46,11 @@ var openURL = func(link string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("open", link)
+		cmd = executil.CommandNoConsole("open", link)
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", link)
+		cmd = executil.CommandNoConsole("rundll32", "url.dll,FileProtocolHandler", link)
 	default:
-		cmd = exec.Command("xdg-open", link)
+		cmd = executil.CommandNoConsole("xdg-open", link)
 	}
 	if err := cmd.Start(); err != nil {
 		return err
@@ -70,7 +71,7 @@ var startHubProcess = func(dir string, args []string, logFile string) error {
 		return err
 	}
 	defer logf.Close()
-	cmd := exec.Command(self, args...)
+	cmd := executil.Command(self, args...)
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = logf, logf
 	detach(cmd)

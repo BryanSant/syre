@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // Fallback opens link when no web view can start: a Chromium-family browser's app
@@ -18,7 +20,7 @@ func Fallback(ctx context.Context, link string) (string, error) {
 		if err != nil {
 			continue
 		}
-		cmd := exec.CommandContext(context.WithoutCancel(ctx), path, AppBrowserArgs(runtime.GOOS, link)...)
+		cmd := executil.CommandContextNoConsole(context.WithoutCancel(ctx), path, AppBrowserArgs(runtime.GOOS, link)...)
 		if err := startDetached(cmd); err == nil {
 			return filepath.Base(path) + " --app", nil
 		}
@@ -81,11 +83,11 @@ var OpenDefault = func(link string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("open", link)
+		cmd = executil.CommandNoConsole("open", link)
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", link)
+		cmd = executil.CommandNoConsole("rundll32", "url.dll,FileProtocolHandler", link)
 	default:
-		cmd = exec.Command("xdg-open", link)
+		cmd = executil.CommandNoConsole("xdg-open", link)
 	}
 	return startDetached(cmd)
 }

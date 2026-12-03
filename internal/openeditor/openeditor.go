@@ -8,11 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // Command returns the program and arguments that open path (at line, 1 when <= 0) on
@@ -308,7 +309,7 @@ func (l Launcher) start(argv []string) error {
 }
 
 func startProcess(argv []string) error {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := executil.CommandNoConsole(argv[0], argv[1:]...)
 	detach(cmd)
 	if runtime.GOOS != "windows" && os.Getenv("PATH") == "" {
 		// Editor CLIs are often scripts (#!/usr/bin/env bash); a service may run with no PATH.

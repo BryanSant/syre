@@ -6,13 +6,20 @@ import (
 	"os/exec"
 	"strconv"
 	"syscall"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 const envCaseInsensitive = true
 
-// setProcGroup starts the child in a new process group (no console Ctrl+C propagation).
+// setProcGroup starts the child in a new process group (no console Ctrl+C propagation)
+// without flashing a console window.
 func setProcGroup(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= syscall.CREATE_NEW_PROCESS_GROUP
+	executil.HideWindow(cmd)
 }
 
 // killGroup terminates the child and its descendants. Windows has no graceful group
@@ -25,8 +32,7 @@ func killGroup(cmd *exec.Cmd, hard bool) {
 	if hard {
 		args = append([]string{"/F"}, args...)
 	}
-	kill := exec.Command("taskkill", args...)
-	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	kill := executil.Command("taskkill", args...)
 	if err := kill.Run(); err != nil && hard {
 		_ = cmd.Process.Kill()
 	}

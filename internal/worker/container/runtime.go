@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -31,7 +32,7 @@ var (
 var (
 	lookPath = exec.LookPath
 	runProbe = func(ctx context.Context, bin string, args ...string) (string, error) {
-		out, err := exec.CommandContext(ctx, bin, args...).Output()
+		out, err := executil.CommandContext(ctx, bin, args...).Output()
 		return strings.TrimSpace(string(out)), err
 	}
 	goos = runtime.GOOS

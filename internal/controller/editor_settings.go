@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os/exec"
+
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
@@ -284,7 +285,7 @@ func probeSSH(ctx context.Context, host string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR", "-T", "--", host, "true")
+	cmd := executil.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR", "-T", "--", host, "true")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))

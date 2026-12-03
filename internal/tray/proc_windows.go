@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"syscall"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"golang.org/x/sys/windows"
 )
 
@@ -43,10 +44,5 @@ func startDetached(mk func() *exec.Cmd) {
 // hideWindow keeps a console program the tray runs (syre tray-status, syre stop) from
 // flashing a console window.
 func hideWindow(cmd *exec.Cmd) {
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.CreationFlags &^= windows.DETACHED_PROCESS
-	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
-	cmd.SysProcAttr.HideWindow = true
+	executil.HideWindow(cmd)
 }

@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/running"
 )
 
@@ -400,7 +401,7 @@ func restoreDB(backup, db string) error {
 }
 
 func spawnPlain(name string, args ...string) *exec.Cmd {
-	cmd := exec.Command(name, args...)
+	cmd := executil.Command(name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
 	return cmd
 }

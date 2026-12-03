@@ -5,7 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -448,7 +449,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}
 		if err := os.WriteFile(filepath.Join(dest, "review_fixed.ok"), []byte("ok\n"), 0o644); err != nil {
 			reply = "failed to write review fix: " + err.Error()
-		} else if out, err := exec.CommandContext(ctx, "git", "-C", dest, "add", "review_fixed.ok").CombinedOutput(); err != nil {
+		} else if out, err := executil.CommandContext(ctx, "git", "-C", dest, "add", "review_fixed.ok").CombinedOutput(); err != nil {
 			reply = "git add failed: " + string(out)
 		}
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
@@ -488,11 +489,11 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			if err := os.WriteFile(filepath.Join(dest, fname), []byte("from "+s.opts.TicketSID+"\n"), 0o644); err != nil {
 				reply = "failed to write change: " + err.Error()
 			} else {
-				_ = exec.CommandContext(ctx, "git", "-C", dest, "config", "user.email", "mock@example.com").Run()
-				_ = exec.CommandContext(ctx, "git", "-C", dest, "config", "user.name", "Mock").Run()
-				if out, err := exec.CommandContext(ctx, "git", "-C", dest, "add", fname).CombinedOutput(); err != nil {
+				_ = executil.CommandContext(ctx, "git", "-C", dest, "config", "user.email", "mock@example.com").Run()
+				_ = executil.CommandContext(ctx, "git", "-C", dest, "config", "user.name", "Mock").Run()
+				if out, err := executil.CommandContext(ctx, "git", "-C", dest, "add", fname).CombinedOutput(); err != nil {
 					reply = "git add failed: " + string(out)
-				} else if out, err := exec.CommandContext(ctx, "git", "-C", dest, "commit", "-m", "mock change "+s.opts.TicketSID).CombinedOutput(); err != nil {
+				} else if out, err := executil.CommandContext(ctx, "git", "-C", dest, "commit", "-m", "mock change "+s.opts.TicketSID).CombinedOutput(); err != nil {
 					reply = "git commit failed: " + string(out)
 				}
 			}

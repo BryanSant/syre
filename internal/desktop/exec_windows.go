@@ -2,10 +2,11 @@ package desktop
 
 import (
 	"os/exec"
-	"syscall"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // hideWindow keeps a console child (syre open) from flashing a console window.
 func hideWindow(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+	executil.HideWindow(cmd)
 }

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"github.com/BryanSant/syre/internal/executil"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -28,7 +29,7 @@ func collectGPUPercent(parent context.Context) *float64 {
 	defer cancel()
 	switch runtime.GOOS {
 	case "darwin":
-		out, err := exec.CommandContext(ctx, "ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator").Output()
+		out, err := executil.CommandContext(ctx, "ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator").Output()
 		if err != nil {
 			return nil
 		}
@@ -38,7 +39,7 @@ func collectGPUPercent(parent context.Context) *float64 {
 		if nvidiaSMIPath == "" {
 			return nil
 		}
-		out, err := exec.CommandContext(ctx, nvidiaSMIPath, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits").Output()
+		out, err := executil.CommandContext(ctx, nvidiaSMIPath, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits").Output()
 		if err != nil {
 			return nil
 		}

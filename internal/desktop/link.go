@@ -8,7 +8,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
+
+	"github.com/BryanSant/syre/internal/executil"
 	"strings"
 )
 
@@ -53,7 +54,7 @@ func ParseLink(out []byte) (Link, error) {
 // SignIn runs `<syre> open --json` (it starts the hub and syred when needed) and
 // returns its link. stderr carries syre open's error, if any.
 func SignIn(ctx context.Context, syre string) (Link, error) {
-	cmd := exec.CommandContext(ctx, syre, "open", "--json")
+	cmd := executil.CommandContext(ctx, syre, "open", "--json")
 	cmd.Env = append(os.Environ(), EnvApp+"=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

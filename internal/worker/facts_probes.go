@@ -3,13 +3,14 @@ package worker
 import (
 	"context"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -52,7 +53,7 @@ func runDeclaredProbes(ctx context.Context, probes []config.ProbeConfig, f *prot
 			continue
 		}
 		pctx, cancel := context.WithTimeout(ctx, declaredProbeTimeout)
-		out, err := exec.CommandContext(pctx, bin, p.Command[1:]...).CombinedOutput()
+		out, err := executil.CommandContext(pctx, bin, p.Command[1:]...).CombinedOutput()
 		cancel()
 		if ver := probeVersion(string(out), p.VersionRegex); ver != "" {
 			f.Tools[name] = ver

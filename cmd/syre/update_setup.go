@@ -3,11 +3,12 @@ package main
 import (
 	"log/slog"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"runtime"
 
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/setup"
 )
 
@@ -41,7 +42,7 @@ func refreshAfterUpdate(home, exe string, logger *slog.Logger) {
 		return
 	}
 	defer f.Close()
-	cmd := exec.Command(exe, "setup", "--no-open", "--no-service")
+	cmd := executil.Command(exe, "setup", "--no-open", "--no-service")
 	cmd.Stdout, cmd.Stderr = f, f
 	detach(cmd)
 	if err := cmd.Start(); err != nil {

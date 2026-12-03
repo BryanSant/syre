@@ -2,26 +2,22 @@ package install
 
 import (
 	"os/exec"
-	"syscall"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"golang.org/x/sys/windows"
 )
 
 // hideWindow keeps a console child (such as schtasks) from flashing a console/terminal
 // window when invoked from a console-less process like the system tray or desktop app.
 func hideWindow(cmd *exec.Cmd) {
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
-	cmd.SysProcAttr.HideWindow = true
+	executil.HideWindow(cmd)
 }
 
-// spawnDetached starts name in a new process group, detached from this console, and
-// does not wait for it.
+// spawnDetached starts name in a new process group with a hidden console, detached from
+// this console, and does not wait for it.
 func spawnDetached(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS}
+	cmd := executil.Command(name, args...)
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -35,11 +31,9 @@ func ScheduleDeleteOnExit(exePath, emptyDir string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("cmd.exe")
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
-		CmdLine:       cmdLine,
-	}
+	cmd := executil.Command("cmd.exe")
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
+	cmd.SysProcAttr.CmdLine = cmdLine
 	if err := cmd.Start(); err != nil {
 		return err
 	}

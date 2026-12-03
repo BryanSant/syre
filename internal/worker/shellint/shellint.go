@@ -53,7 +53,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
+
+	"github.com/BryanSant/syre/internal/executil"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -232,7 +233,7 @@ func fishMajor(bin string) int {
 	major := 0
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, bin, "--version").Output(); err == nil {
+	if out, err := executil.CommandContext(ctx, bin, "--version").Output(); err == nil {
 		major = parseFishMajor(string(out))
 	}
 	fishVersions.Store(bin, major)

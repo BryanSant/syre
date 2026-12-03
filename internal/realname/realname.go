@@ -6,6 +6,7 @@ package realname
 
 import (
 	"context"
+	"github.com/BryanSant/syre/internal/executil"
 	"os/exec"
 	"strings"
 	"time"
@@ -64,7 +65,7 @@ func run(ctx context.Context, name string, args ...string) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	out, err := executil.CommandContext(ctx, name, args...).Output()
 	if err != nil {
 		return ""
 	}

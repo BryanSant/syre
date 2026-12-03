@@ -3,7 +3,8 @@ package guard
 import (
 	"context"
 	"log/slog"
-	"os/exec"
+
+	"github.com/BryanSant/syre/internal/executil"
 	"strings"
 	"time"
 )
@@ -15,7 +16,7 @@ const containerTimeout = 20 * time.Second
 func runtimeCmd(ref *ContainerRef, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), containerTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, ref.Path, args...).Output()
+	out, err := executil.CommandContext(ctx, ref.Path, args...).Output()
 	return strings.TrimSpace(string(out)), err
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -54,7 +55,7 @@ func defaultShellLookup() shellLookup {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			out, err := exec.CommandContext(ctx, gitBin, "--exec-path").Output()
+			out, err := executil.CommandContext(ctx, gitBin, "--exec-path").Output()
 			if err != nil {
 				return ""
 			}

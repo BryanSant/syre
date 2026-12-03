@@ -7,12 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/secrets"
 	"go.yaml.in/yaml/v3"
 )
@@ -32,7 +33,7 @@ type CmdRunner interface {
 type execRunner struct{}
 
 func (execRunner) Run(ctx context.Context, name string, args []string, env []string, stdin string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := executil.CommandContext(ctx, name, args...)
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}

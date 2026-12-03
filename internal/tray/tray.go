@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
@@ -195,7 +196,7 @@ func spawn(exe string, svc *running.Service) {
 		}
 	}
 	startDetached(func() *exec.Cmd {
-		cmd := exec.Command(name, args...)
+		cmd := executil.Command(name, args...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
 		return cmd
 	})
@@ -259,7 +260,7 @@ func (p *Provider) execIn(ctx context.Context, own bool, name string, args ...st
 	if p.run != nil {
 		return p.run(ctx, name, args...)
 	}
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := executil.CommandContext(ctx, name, args...)
 	hideWindow(cmd)
 	if own {
 		detach(cmd)
@@ -312,7 +313,7 @@ func (p *Provider) Open(path string) error {
 	if path != "" {
 		args = append(args, "--path", path)
 	}
-	cmd := exec.Command(p.Bin.Syre, args...)
+	cmd := executil.Command(p.Bin.Syre, args...)
 	hideWindow(cmd)
 	detach(cmd)
 	if err := cmd.Start(); err != nil {

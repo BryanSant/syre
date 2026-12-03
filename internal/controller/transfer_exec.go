@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os/exec"
+
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sshutil"
@@ -230,7 +231,7 @@ var knownHostsFor = func(ctx context.Context, target string) []string {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, "ssh-keygen", "-F", host).Output()
+	out, err := executil.CommandContext(cctx, "ssh-keygen", "-F", host).Output()
 	if err != nil {
 		return nil
 	}

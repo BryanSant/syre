@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/install"
@@ -695,7 +696,7 @@ func (u *Uninstaller) removeNohup(it installedIdentity) ([]string, error) {
 }
 
 func psArgs(pid int) (string, error) {
-	out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "args=").Output()
+	out, err := executil.Command("ps", "-p", strconv.Itoa(pid), "-o", "args=").Output()
 	return strings.TrimSpace(string(out)), err
 }
 

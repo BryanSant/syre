@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/pkgmgr"
 )
 
@@ -155,7 +156,7 @@ var DetectManaged = func(l Layout, self string) (Binaries, bool) {
 	e.Run = func(name string, args ...string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return exec.CommandContext(ctx, name, args...).Run()
+		return executil.CommandContext(ctx, name, args...).Run()
 	}
 	return FromPackage(e, self)
 }

@@ -5,25 +5,21 @@ package selfupdate
 import (
 	"errors"
 	"os"
-	"syscall"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
 	"golang.org/x/sys/windows"
 )
 
 func spawnDetached(name string, args ...string) error {
 	cmd := spawnPlain(name, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS | windows.CREATE_BREAKAWAY_FROM_JOB,
-		HideWindow:    true,
-	}
+	executil.HideWindow(cmd)
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_BREAKAWAY_FROM_JOB
 	if err := cmd.Start(); err != nil {
 		// A job that does not allow breakaway (some Task Scheduler jobs): start inside it.
 		cmd = spawnPlain(name, args...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{
-			CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
-			HideWindow:    true,
-		}
+		executil.HideWindow(cmd)
+		cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
 		if err := cmd.Start(); err != nil {
 			return err
 		}

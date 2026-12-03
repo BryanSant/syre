@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
+
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/google/uuid"
@@ -1019,7 +1020,7 @@ func defaultAgentVersion(ctx context.Context, acct chat.Account) string {
 	vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	args := append(append([]string(nil), acct.ArgsPrefix...), "--version")
-	cmd := exec.CommandContext(vctx, acct.Binary, args...)
+	cmd := executil.CommandContext(vctx, acct.Binary, args...)
 	cmd.Env = chat.AccountEnviron(os.Environ(), acct)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf

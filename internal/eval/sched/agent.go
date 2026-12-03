@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/BryanSant/syre/internal/executil"
 	"io"
 	"net"
 	"net/http"
@@ -72,7 +73,7 @@ func (a *Agent) Handle(ctx context.Context, s Situation) (Outcome, error) {
 	if a.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", a.SystemPrompt)
 	}
-	cmd := exec.CommandContext(ctx, a.CLI, args...)
+	cmd := executil.CommandContext(ctx, a.CLI, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(s.Prompt)
 	var out, errb bytes.Buffer

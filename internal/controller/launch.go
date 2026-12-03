@@ -7,13 +7,14 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
+
 	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/sshutil"
@@ -134,7 +135,7 @@ func (l *launcher) starting(workerID string) bool {
 // startChildDaemon runs syred as a child of the hub until ctx ends (dry-run mode), with
 // environment env.
 func startChildDaemon(ctx context.Context, exe string, args []string, stdin string, env []string) error {
-	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd := executil.CommandContext(ctx, exe, args...)
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }

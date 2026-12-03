@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -618,7 +619,7 @@ func claudeReadOAuthToken(ctx context.Context, acct Account) (string, error) {
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(cctx, "security", "find-generic-password", "-s", "Claude Code-credentials", "-w").Output()
+		out, err := executil.CommandContext(cctx, "security", "find-generic-password", "-s", "Claude Code-credentials", "-w").Output()
 		if err != nil {
 			return "", errors.New("could not read the Claude Code Keychain item")
 		}

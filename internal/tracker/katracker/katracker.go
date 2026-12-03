@@ -11,13 +11,14 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/KanArtist/ka/pkg/kaservice"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tracker"
 )
@@ -70,7 +71,7 @@ func Open(ctx context.Context, cfg Config, dir string) (*Tracker, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
-		if out, err := exec.CommandContext(ctx, "git", "clone", "-q", cfg.StoreURL, clone).CombinedOutput(); err != nil {
+		if out, err := executil.CommandContext(ctx, "git", "clone", "-q", cfg.StoreURL, clone).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("clone ka store: %v: %s", err, strings.TrimSpace(string(out)))
 		}
 	}

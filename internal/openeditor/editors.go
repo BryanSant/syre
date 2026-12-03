@@ -1,6 +1,7 @@
 package openeditor
 
 import (
+	"github.com/BryanSant/syre/internal/executil"
 	"os"
 	"os/exec"
 	"path"
@@ -259,7 +260,7 @@ func spotlight(bundleIDs []string) []string {
 	for _, id := range bundleIDs {
 		q = append(q, "kMDItemCFBundleIdentifier == '"+id+"'")
 	}
-	cmd := exec.Command("/usr/bin/mdfind", strings.Join(q, " || "))
+	cmd := executil.Command("/usr/bin/mdfind", strings.Join(q, " || "))
 	done := make(chan []byte, 1)
 	go func() {
 		out, _ := cmd.Output()

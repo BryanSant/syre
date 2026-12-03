@@ -4,17 +4,18 @@ package worker
 
 import (
 	"context"
-	"os/exec"
+
 	"strings"
 	"unsafe"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"golang.org/x/sys/windows/registry"
 )
 
 func collectPlatformFacts(ctx context.Context, f *protocol.MachineFacts) {
 	f.OSName = "Windows"
-	if out, err := exec.CommandContext(ctx, "cmd", "/C", "ver").Output(); err == nil {
+	if out, err := executil.CommandContext(ctx, "cmd", "/C", "ver").Output(); err == nil {
 		f.OSVersion = strings.TrimSpace(string(out))
 	}
 	ms := memoryStatusEx{Length: uint32(unsafe.Sizeof(memoryStatusEx{}))}

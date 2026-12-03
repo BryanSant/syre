@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/worker/guard"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"io"
@@ -166,7 +167,7 @@ func (p *ccExecProcess) Kill() {
 
 // ccExecRun is the real ccRunner.
 func ccExecRun(ctx context.Context, spec ccSpec) ([]byte, int, error) {
-	cmd := exec.CommandContext(ctx, spec.Binary, spec.Args...)
+	cmd := executil.CommandContext(ctx, spec.Binary, spec.Args...)
 	cmd.Env = spec.Env
 	cmd.Dir = spec.Dir
 	cmd.WaitDelay = 2 * time.Second

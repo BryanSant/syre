@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/guard"
@@ -41,7 +42,7 @@ func chatGuard(opts protocol.AgentChatOpen) *GuardSpec {
 // Syre sets) passed in. Call attach after Start.
 func guardedCommand(gs *GuardSpec, binary string, args []string, dir string, env []string) (*exec.Cmd, *guard.Launch, error) {
 	if gs == nil {
-		return exec.Command(binary, args...), nil, nil
+		return executil.Command(binary, args...), nil, nil
 	}
 	ls := guard.LaunchSpec{
 		Binary: binary, Args: args, Owner: gs.Owner, Kind: gs.Kind, Priority: gs.Priority, Headless: gs.Headless,
@@ -57,7 +58,7 @@ func guardedCommand(gs *GuardSpec, binary string, args []string, dir string, env
 		ls.Binary, ls.Args, ls.Container = cl.Binary, cl.Args, cl.Ref
 	}
 	l := guard.Default().Prepare(ls)
-	return exec.Command(l.Binary, l.Args...), l, nil
+	return executil.Command(l.Binary, l.Args...), l, nil
 }
 
 func attachGuard(l *guard.Launch, cmd *exec.Cmd) *guard.Session {

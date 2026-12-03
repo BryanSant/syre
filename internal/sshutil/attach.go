@@ -3,6 +3,7 @@ package sshutil
 import (
 	"bytes"
 	"context"
+	"github.com/BryanSant/syre/internal/executil"
 	"io"
 	"net"
 	"os/exec"
@@ -96,7 +97,7 @@ func DialSSH(ctx context.Context, target, keyPath, workerID string) (*CommandCon
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "ssh", AttachArgs(t, keyPath, workerID)...)
+	cmd := executil.CommandContext(ctx, "ssh", AttachArgs(t, keyPath, workerID)...)
 	return StartCommandConn(cmd)
 }
 

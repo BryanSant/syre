@@ -10,12 +10,13 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
@@ -63,7 +64,7 @@ func fsRoots(req protocol.FSRootsRequest) protocol.FSRootsResult {
 
 // repoRoot is dir's git toplevel and the name of its main repo.
 func repoRoot(ctx context.Context, dir string) (top, name string, ok bool) {
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel", "--git-common-dir")
+	cmd := executil.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel", "--git-common-dir")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if cmd.Run() != nil {

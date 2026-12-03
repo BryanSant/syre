@@ -9,7 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
+
+	"github.com/BryanSant/syre/internal/executil"
 	"path/filepath"
 	"strings"
 )
@@ -29,7 +30,7 @@ type runFunc func(ctx context.Context, name string, args []string, stdin []byte)
 var run runFunc = execRun
 
 func execRun(ctx context.Context, name string, args []string, stdin []byte) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := executil.CommandContext(ctx, name, args...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}

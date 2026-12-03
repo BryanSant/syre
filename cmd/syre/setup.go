@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/syrehome"
@@ -177,7 +178,7 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 func runInstalledOpen(ctx context.Context, syre string, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, hubStartTimeout+15*time.Second)
 	defer cancel()
-	c := exec.CommandContext(ctx, syre, "open")
+	c := executil.CommandContext(ctx, syre, "open")
 	c.Stdout, c.Stderr = out, out
 	return c.Run()
 }
@@ -371,7 +372,7 @@ func loginShellPATH() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	const mark = "__SYRE_PATH__"
-	cmd := exec.CommandContext(ctx, sh, "-l", "-i", "-c", "printf '"+mark+"%s"+mark+"' \"$PATH\"")
+	cmd := executil.CommandContext(ctx, sh, "-l", "-i", "-c", "printf '"+mark+"%s"+mark+"' \"$PATH\"")
 	cmd.Stdin = nil
 	out, err := cmd.Output()
 	if err != nil && len(out) == 0 {

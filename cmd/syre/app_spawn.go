@@ -3,8 +3,8 @@
 package main
 
 import (
+	"github.com/BryanSant/syre/internal/executil"
 	"os"
-	"os/exec"
 )
 
 // startDesktopApp starts `syre app` on its own when this machine can show its window;
@@ -17,7 +17,7 @@ var startDesktopApp = func(dir, _ string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	cmd := exec.Command(self, "app")
+	cmd := executil.Command(self, "app")
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return false, err

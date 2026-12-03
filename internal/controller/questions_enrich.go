@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -100,7 +101,7 @@ func (h *Hub) kaShow(ctx context.Context, id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return exec.CommandContext(ctx, path, "show", id, "--json", "--offline").Output()
+	return executil.CommandContext(ctx, path, "show", id, "--json", "--offline").Output()
 }
 
 // ghPRView runs `gh pr view` for a repository (replaceable in tests).
@@ -112,7 +113,7 @@ func (h *Hub) ghPRView(ctx context.Context, repo, number string) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	return exec.CommandContext(ctx, path, "pr", "view", number, "-R", repo, "--json", "title,state,url,body").Output()
+	return executil.CommandContext(ctx, path, "pr", "view", number, "-R", repo, "--json", "title,state,url,body").Output()
 }
 
 // enrichQuestion resolves a question's references and stores the cards.
