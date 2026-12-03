@@ -152,4 +152,34 @@ describe('SessionChatComponent', () => {
     expect(closeSpy).toHaveBeenCalledWith('c-1');
     expect(fixture.componentInstance.clearQueued()).toBe(false);
   });
+
+  it('hides the composer in read-only mode, emits takeControl, and slides up the composer on reveal (SYR-2MF6P)', () => {
+    const fixture = TestBed.createComponent(SessionChatComponent);
+    fixture.componentRef.setInput('chatId', 'c-1');
+    fixture.componentRef.setInput('readOnly', true);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('sy-chat-transcript')).toBeTruthy();
+    expect(root.querySelector('sy-chat-composer')).toBeNull();
+    expect(root.querySelector('[data-testid="session-readonly-bar"]')).toBeTruthy();
+
+    let took = 0;
+    fixture.componentInstance.takeControl.subscribe(() => took++);
+    (root.querySelector('[data-testid="readonly-take-control"]') as HTMLButtonElement).click();
+    expect(took).toBe(1);
+
+    // Flipping readOnly -> false slides up the composer.
+    fixture.componentRef.setInput('readOnly', false);
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="session-readonly-bar"]')).toBeNull();
+    expect(root.querySelector('sy-chat-composer')).toBeTruthy();
+    expect(root.querySelector('.sy-composer-slide-up')).toBeTruthy();
+
+    // Handing back collapses the composer again.
+    fixture.componentRef.setInput('readOnly', true);
+    fixture.detectChanges();
+    expect(root.querySelector('sy-chat-composer')).toBeNull();
+    expect(root.querySelector('[data-testid="session-readonly-bar"]')).toBeTruthy();
+  });
 });

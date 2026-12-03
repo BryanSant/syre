@@ -406,6 +406,14 @@ const (
 	ChatBackendAPI   = "api"
 )
 
+// Chat origins: who launched this chat session.
+const (
+	ChatOriginDirect    = "direct"
+	ChatOriginExecutor  = "executor"
+	ChatOriginAutopilot = "autopilot"
+	ChatOriginReview    = "review"
+)
+
 type ChatSession struct {
 	ID        string    `json:"id"`
 	SID       string    `json:"sid"`
@@ -445,6 +453,10 @@ type ChatSession struct {
 	ProjectID string `json:"project_id"`
 	TaskID    string `json:"task_id,omitempty"`
 	TicketID  string `json:"ticket_id,omitempty"`
+	// Origin records who started this chat ("direct", "executor", "autopilot", "review").
+	// ParentChatID links an Executor-spawned chat back to the Executor chat that launched it.
+	Origin       string `json:"origin,omitempty"`
+	ParentChatID string `json:"parent_chat_id,omitempty"`
 	// Keep: the user pinned the chat, so retention never compacts it. CompactedAt is
 	// when retention last dropped detailed events (tool calls, reasoning) of turns that
 	// ended before CompactedBefore; the transcript itself is kept. Set by retention

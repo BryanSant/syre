@@ -407,6 +407,8 @@ type DispatchRequest struct {
 type DispatchResult struct {
 	TaskID           string `json:"task_id"`
 	TaskSID          string `json:"task_sid"`
+	ChatID           string `json:"chat_id,omitempty"`
+	ChatSID          string `json:"chat_sid,omitempty"`
 	WorkerID         string `json:"worker_id,omitempty"`
 	ProjectID        string `json:"project_id,omitempty"`
 	RepoID           string `json:"repo_id,omitempty"`
@@ -768,9 +770,21 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			}
 		}
 	}
+	useAgentChat := ok && sessionKind != "terminal" && req.Agent != "shell" && origin == protocol.TaskOriginExecutor && strings.TrimSpace(req.Prompt) != ""
+	if useAgentChat {
+		acct, found := s.hub.lookupAccount(ctx, selected.ID, req.Agent, req.AccountID)
+		useAgentChat = found && acct.ChatSupported
+	}
 	if ok {
 		task.WorkerID = selected.ID
-		task.Status = protocol.TaskStatusAssigned
+		if useAgentChat {
+			startedAt := task.CreatedAt
+			task.Mode = "chat"
+			task.Status = protocol.TaskStatusRunning
+			task.StartedAt = &startedAt
+		} else {
+			task.Status = protocol.TaskStatusAssigned
+		}
 	}
 
 	if err := s.store.CreateTask(ctx, task); err != nil {
@@ -854,7 +868,61 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		return DispatchResult{}, fmt.Errorf("persist task start spec: %w", err)
 	}
 
-	if ok {
+	var spawnedChat store.ChatSession
+	if ok && useAgentChat {
+		now := task.CreatedAt
+		chatID := ids.UUID()
+		chatSID, _ := s.store.NewSID(ctx, ids.Chat)
+		title := oneLine(req.Title, 80)
+		if title == "" {
+			title = oneLine(req.Prompt, 80)
+		}
+		if title == "" {
+			title = ticketTitle
+		}
+		if title == "" {
+			title = req.Agent + " session"
+		}
+		cs := store.ChatSession{
+			ID:           chatID,
+			SID:          chatSID,
+			Title:        title,
+			Backend:      store.ChatBackendAgent,
+			WorkerID:     selected.ID,
+			Agent:        req.Agent,
+			AccountID:    req.AccountID,
+			Model:        task.Model,
+			Effort:       strings.TrimSpace(req.Effort),
+			ApprovalMode: strings.TrimSpace(req.ApprovalMode),
+			Cwd:          req.RepoPath,
+			FleetTools:   false,
+			ProjectID:    req.ProjectID,
+			TaskID:       task.ID,
+			TicketID:     task.TicketID,
+			Origin:       store.ChatOriginExecutor,
+			ParentChatID: task.ParentChatID,
+			Status:       protocol.ChatStatusStarting,
+			CreatedAt:    now,
+			UpdatedAt:    now,
+		}
+		s.hub.resolveChatTarget(ctx, &cs)
+		s.hub.initNotesCursor(ctx, &cs)
+		if err := s.store.CreateChatSession(ctx, cs); err != nil {
+			_, _ = s.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusFailed, "chat creation failed: "+err.Error(), "", nil, cause)
+			return DispatchResult{}, err
+		}
+		s.hub.broadcastFleetUpdate("chat_session", cs)
+		if err := s.hub.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: req.Prompt}); err != nil {
+			_, _ = s.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, cause)
+			return DispatchResult{}, err
+		}
+		spawnedChat = cs
+		if ov := lifted[selected.ID]; ov != nil {
+			s.hub.useOverride(ctx, *ov)
+		}
+		s.hub.placed(ctx, slots, selected.ID, counts[selected.ID])
+		s.hub.liftUsed(ctx, lifts, selected.ID)
+	} else if ok {
 		if err := s.hub.DispatchToWorker(selected.ID, startPayload); err != nil {
 			_, _ = s.store.RequeueTask(ctx, taskID, "", pinned, causeScheduler)
 			task.Status = protocol.TaskStatusQueued
@@ -876,13 +944,15 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if task.TicketTitle == "" {
 		s.hub.resolveTaskTicket(task.ID, task.TicketID)
 	}
-	if task.Status == protocol.TaskStatusAssigned {
+	if task.Status == protocol.TaskStatusAssigned || (useAgentChat && task.Status == protocol.TaskStatusRunning) {
 		s.hub.startExecutorTicketTask(ctx, task)
 	}
 
 	return DispatchResult{
 		TaskID:           task.ID,
 		TaskSID:          task.SID,
+		ChatID:           spawnedChat.ID,
+		ChatSID:          spawnedChat.SID,
 		WorkerID:         task.WorkerID,
 		ProjectID:        task.ProjectID,
 		RepoID:           task.RepoID,
@@ -1108,15 +1178,30 @@ func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, 
 	if protocol.IsTerminalTaskStatus(t.Status) {
 		return ActionResult{}, fmt.Errorf("task %s is already %s", t.SID, t.Status)
 	}
+	linkedChat, linkedErr := s.store.GetChatSessionByTaskID(ctx, taskID)
+	hasLinkedChat := linkedErr == nil && linkedChat.ID != ""
 	if cause := causeFrom(ctx); isAutomatic(cause) {
 		if t.Status == protocol.TaskStatusSuspended {
 			return ActionResult{}, fmt.Errorf("task %s is suspended by the user; ask the user (ask_user) before steering it", t.SID)
 		}
-		if hold, held := s.hub.holdBlocking(ctx, holdCheck{workerID: t.WorkerID, taskID: t.ID, chatID: t.ParentChatID, text: inputText}); held {
+		holdChatID := t.ParentChatID
+		if hasLinkedChat {
+			holdChatID = linkedChat.ID
+		}
+		if hold, held := s.hub.holdBlocking(ctx, holdCheck{workerID: t.WorkerID, taskID: t.ID, chatID: holdChatID, text: inputText}); held {
 			return ActionResult{}, holdError(hold, s.hub.workerLabel(ctx, t.WorkerID))
 		}
 	}
-	if err := s.hub.SendSteer(taskID, inputText, appendNewline); err != nil {
+	if hasLinkedChat {
+		if chatBusy(linkedChat.Status) {
+			rt := s.hub.chatRT(linkedChat.ID)
+			rt.mu.Lock()
+			rt.followUps = append(rt.followUps, inputText)
+			rt.mu.Unlock()
+		} else if err := s.hub.sendAgentChat(ctx, linkedChat, chatSendRequest{SessionID: linkedChat.ID, Content: inputText}); err != nil {
+			return ActionResult{}, err
+		}
+	} else if err := s.hub.SendSteer(taskID, inputText, appendNewline); err != nil {
 		return ActionResult{}, err
 	}
 
@@ -1171,9 +1256,15 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 	if protocol.IsTerminalTaskStatus(t.Status) {
 		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: t.Status}, nil
 	}
+	linkedChat, linkedErr := h.store.GetChatSessionByTaskID(ctx, taskID)
+	hasLinkedChat := linkedErr == nil && linkedChat.ID != ""
 	cause := causeFrom(ctx)
 	if isAutomatic(cause) {
-		if hold, held := h.holdBlocking(ctx, holdCheck{taskID: t.ID, chatID: t.ParentChatID, sessionOnly: true}); held {
+		holdChatID := t.ParentChatID
+		if hasLinkedChat {
+			holdChatID = linkedChat.ID
+		}
+		if hold, held := h.holdBlocking(ctx, holdCheck{taskID: t.ID, chatID: holdChatID, sessionOnly: true}); held {
 			return ActionResult{}, holdError(hold, h.workerLabel(ctx, t.WorkerID))
 		}
 	}
@@ -1195,6 +1286,13 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 	hold := func() {
 		h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID,
 			summary: fmt.Sprintf("The user canceled task %s on %s", t.SID, h.workerLabel(ctx, t.WorkerID))})
+	}
+	if hasLinkedChat {
+		audit("Canceled chat-backed task")
+		_, _ = h.StopChatWithGrace(ctx, linkedChat.ID, graceS)
+		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled", "", nil, cause)
+		hold()
+		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
 	if t.Status == protocol.TaskStatusQueued {
 		audit("Canceled while queued")

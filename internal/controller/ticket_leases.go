@@ -480,6 +480,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			ProjectID:  tk.ProjectID,
 			TaskID:     taskID,
 			TicketID:   tk.ID,
+			Origin:     store.ChatOriginAutopilot,
 			Status:     protocol.ChatStatusStarting,
 			CreatedAt:  now,
 			UpdatedAt:  now,

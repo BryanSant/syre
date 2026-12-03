@@ -984,6 +984,12 @@ export interface ChatSession {
   approval_mode?: string;
   cwd?: string;
   project_id?: string;
+  task_id?: string;
+  ticket_id?: string;
+  /** Who launched this chat ("direct", "executor", "autopilot", "review"). */
+  origin?: 'direct' | 'executor' | 'autopilot' | 'review' | string;
+  /** Executor chat that spawned this session, when origin === 'executor'. */
+  parent_chat_id?: string;
   agent_session_id?: string;
   /** ChatStatus of the last turn (starting, idle, working, needs_you, done, failed, cancelled). */
   status?: string;

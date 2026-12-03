@@ -186,6 +186,8 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	}
 	if ok && cs.TicketID != "" && cs.QuestionID == "" {
 		h.syncTicketFromChatEvent(ctx, cs, out)
+	} else if ok && cs.TaskID != "" && cs.QuestionID == "" {
+		h.syncTaskFromChatEvent(ctx, cs, out)
 	}
 	if ok && (out.Kind == protocol.EventTurnEnd || out.Kind == protocol.EventError) {
 		if _, isReviewer := h.cross.forReviewer(chatID); isReviewer {
@@ -193,6 +195,53 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 		}
 	}
 	return out, ok
+}
+
+// syncTaskFromChatEvent keeps a non-ticket Executor-dispatched Task row in sync with its
+// backing ChatSession so GetTaskResult/WaitForTask and Live Work reflect turn completion.
+func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
+	if cs.TaskID == "" || cs.TicketID != "" || cs.QuestionID != "" {
+		return
+	}
+	t, err := h.store.GetTask(ctx, cs.TaskID)
+	if err != nil {
+		return
+	}
+	switch ev.Kind {
+	case protocol.EventSessionReady:
+		if ev.Workdir != "" && t.EffectiveDir != ev.Workdir {
+			_ = h.store.UpdateTaskAssignment(ctx, t.ID, cs.WorkerID, ev.Workdir)
+		}
+	case protocol.EventTurnEnd:
+		if protocol.IsTerminalTaskStatus(t.Status) {
+			return
+		}
+		status := protocol.TaskStatusCompleted
+		summary := strings.TrimSpace(ev.Text)
+		switch ev.StopReason {
+		case "cancelled":
+			status = protocol.TaskStatusCanceled
+		case "error":
+			status = protocol.TaskStatusFailed
+		}
+		if updated, err := h.setTaskStatus(ctx, t.ID, status, summary, "", nil, causeFrom(ctx)); err == nil {
+			h.notifyTaskDone(updated)
+		}
+	case protocol.EventError:
+		if protocol.IsTerminalTaskStatus(t.Status) {
+			return
+		}
+		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindTimeout {
+			return
+		}
+		msg := "chat turn failed"
+		if ev.Error != nil && strings.TrimSpace(ev.Error.Message) != "" {
+			msg = strings.TrimSpace(ev.Error.Message)
+		}
+		if updated, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, msg, "", nil, causeFrom(ctx)); err == nil {
+			h.notifyTaskDone(updated)
+		}
+	}
 }
 
 func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o emitOpts) (store.ChatSession, protocol.AgentChatEvent, bool) {

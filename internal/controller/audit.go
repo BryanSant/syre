@@ -320,6 +320,71 @@ func (s *Server) handleTaskControl(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// handleChatControl serves POST /api/chats/{id}/control {"enabled": bool}: the
+// PWA's Take Control / Hand back toggle for managed agent chats (SYR-2HEVD).
+// Taking control places a session hold so the Executor / autopilot does not
+// steer, cancel, or close the chat while the user drives; handing back releases
+// the hold and notifies the Executor.
+func (s *Server) handleChatControl(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Enabled == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
+		return
+	}
+	cs, err := s.store.GetChatSession(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	action, msg := AuditReleaseControl, "Released interactive control"
+	if *body.Enabled {
+		action, msg = AuditTakeControl, "Took interactive control"
+	}
+	s.hub.recordAudit(r.Context(), store.AuditEvent{
+		Action:   action,
+		WorkerID: cs.WorkerID,
+		TaskID:   cs.TaskID,
+		Message:  msg,
+		MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID, "chat_sid": cs.SID}),
+	})
+	cause := causeFrom(r.Context())
+	where := s.hub.workerLabel(r.Context(), cs.WorkerID)
+	resp := map[string]any{"ok": true, "chat_id": cs.ID, "enabled": *body.Enabled}
+	if *body.Enabled {
+		defer s.hub.beginDeliveryBatch()()
+		s.hub.recordIntervention(r.Context(), cause, "take_control", cs.WorkerID, cs.TaskID, cs.ID,
+			fmt.Sprintf("%s took control of chat %s (%s) on %s", capitalize(describeActor(cause)), cs.SID, cs.Agent, where))
+		if hd, ok := s.hub.holdAfterIntervention(r.Context(), cause, holdSpec{
+			scope:    store.HoldScopeSession,
+			workerID: cs.WorkerID,
+			taskID:   cs.TaskID,
+			chatID:   cs.ID,
+			summary:  fmt.Sprintf("The user took control of chat %s on %s", cs.SID, where),
+		}); ok {
+			resp["hold_id"] = hd.ID
+			resp["hold_sid"] = hd.SID
+		}
+	} else {
+		s.hub.recordIntervention(r.Context(), cause, "release_control", cs.WorkerID, cs.TaskID, cs.ID,
+			fmt.Sprintf("%s handed chat %s (%s) on %s back", capitalize(describeActor(cause)), cs.SID, cs.Agent, where))
+		s.hub.releaseSessionHolds(r.Context(), "", cs.ID, "handed back by the user")
+		if cs.TaskID != "" {
+			s.hub.releaseSessionHolds(r.Context(), cs.TaskID, "", "handed back by the user")
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // --- MCP ---
 
 // AuditBackend is implemented by MCP backends that can read the audit log.

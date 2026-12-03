@@ -5,7 +5,7 @@ import { sidUrl } from '../../core/routing/sid-links';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { SessionHandoffStore } from '../../core/state/session-handoff.store';
-import { WorkItem } from '../../core/state/work-logic';
+import { WorkItem, isManagedChatItem } from '../../core/state/work-logic';
 import { WallStore } from '../wall/wall.store';
 import { SessionChatComponent } from '../../features/chat/session-chat.component';
 import { AdoptButtonComponent } from '../../features/control/adopt-button.component';
@@ -60,15 +60,15 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
             Stop
           </button>
         }
-        @if (it.kind === 'task' && it.live && !it.observed) {
+        @if ((it.kind === 'task' && it.live && !it.observed) || managedChat()) {
           <button
             type="button"
             class="sy-btn sy-btn-sm"
             data-testid="take-control"
             [attr.aria-pressed]="hasControl()"
             [class.text-[var(--sy-blue)]]="hasControl()"
-            (click)="takeControl.toggle(it.id)"
-            [syTooltip]="hasControl() ? 'Hand the terminal back to the agent' : 'Type into this terminal yourself; nothing automatic touches it meanwhile'"
+            (click)="takeControl.toggle(it.id, it.kind)"
+            [syTooltip]="hasControl() ? (it.kind === 'chat' ? 'Hand this chat back to the Executor' : 'Hand the terminal back to the agent') : (it.kind === 'chat' ? 'Take control to chat with this agent directly; nothing automatic touches it meanwhile' : 'Type into this terminal yourself; nothing automatic touches it meanwhile')"
           >
             <app-icon [name]="hasControl() ? 'unlock' : 'hand'" [size]="11" />
             {{ hasControl() ? 'Hand back' : 'Take control' }}
@@ -126,7 +126,13 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
     </div>
     <div class="flex-1 min-h-0">
       @if (it.kind === 'chat') {
-        <sy-session-chat class="h-full" [chatId]="it.id" />
+        <sy-session-chat
+          class="h-full"
+          [chatId]="it.id"
+          [readOnly]="readOnly()"
+          [readOnlyNote]="readOnlyNote()"
+          (takeControl)="takeControl.set(it.id, true, 'chat')"
+        />
       } @else if (it.observed && it.sessionKind !== 'terminal') {
         <sy-observed-transcript class="block h-full" [taskId]="it.id" [agent]="it.agent" />
       } @else {
@@ -158,6 +164,18 @@ export class SessionTabComponent {
   private readonly handoff = inject(SessionHandoffStore);
   private readonly router = inject(Router);
   readonly hasControl = computed(() => this.takeControl.has(this.item().id));
+  readonly managedChat = computed(() => isManagedChatItem(this.item()));
+  readonly readOnly = computed(() => this.managedChat() && !this.hasControl());
+  readonly readOnlyNote = computed(() => {
+    switch (this.item().origin) {
+      case 'autopilot':
+        return 'Managed by Autopilot · Read-only';
+      case 'review':
+        return 'Cross-review · Read-only';
+      default:
+        return 'Managed by Executor · Read-only';
+    }
+  });
   readonly workerOnline = computed(() => {
     const id = this.item().workerId;
     return !!id && this.fleet.workersById()[id]?.status === 'online';

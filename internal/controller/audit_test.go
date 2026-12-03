@@ -231,6 +231,48 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 		t.Fatalf("unauthenticated control: %d", code)
 	}
 
+	// Managed chat origin/parent persistence and Take Control / Hand back (SYR-2HEVD).
+	chatID := "c-managed-1"
+	if err := e.srv.store.CreateChatSession(context.Background(), store.ChatSession{
+		ID:           chatID,
+		Title:        "Worker agent",
+		Backend:      store.ChatBackendAgent,
+		WorkerID:     "w1",
+		Agent:        "claude",
+		Origin:       store.ChatOriginExecutor,
+		ParentChatID: "c-exec-parent",
+		Status:       protocol.ChatStatusWorking,
+	}); err != nil {
+		t.Fatalf("CreateChatSession: %v", err)
+	}
+	gotChat, err := e.srv.store.GetChatSession(context.Background(), chatID)
+	if err != nil {
+		t.Fatalf("GetChatSession: %v", err)
+	}
+	if gotChat.Origin != store.ChatOriginExecutor || gotChat.ParentChatID != "c-exec-parent" {
+		t.Fatalf("chat origin/parent = %q/%q, want executor/c-exec-parent", gotChat.Origin, gotChat.ParentChatID)
+	}
+	if code, raw := e.do(t, credCookie, http.MethodPost, "/api/chats/"+chatID+"/control", `{"enabled":true}`); code != http.StatusOK {
+		t.Fatalf("chat take control: %d %s", code, raw)
+	}
+	holds, err := e.srv.store.ListHolds(context.Background(), store.HoldFilter{ActiveOnly: true, ChatID: chatID})
+	if err != nil || len(holds) != 1 || holds[0].ScopeKind != store.HoldScopeSession {
+		t.Fatalf("chat holds after take control = %+v, err=%v", holds, err)
+	}
+	if code, raw := e.do(t, credCookie, http.MethodPost, "/api/chats/"+chatID+"/control", `{"enabled":false}`); code != http.StatusOK {
+		t.Fatalf("chat release control: %d %s", code, raw)
+	}
+	holds, err = e.srv.store.ListHolds(context.Background(), store.HoldFilter{ActiveOnly: true, ChatID: chatID})
+	if err != nil || len(holds) != 0 {
+		t.Fatalf("chat holds after release control = %+v, err=%v", holds, err)
+	}
+	if code, _ := e.do(t, credCookie, http.MethodPost, "/api/chats/"+chatID+"/control", `{}`); code != http.StatusBadRequest {
+		t.Fatalf("chat control without enabled: %d", code)
+	}
+	if code, _ := e.do(t, credCookie, http.MethodPost, "/api/chats/nope/control", `{"enabled":true}`); code != http.StatusNotFound {
+		t.Fatalf("chat control on unknown chat: %d", code)
+	}
+
 	// Steer over REST (browser session): the text itself is never recorded.
 	const secret = "hunter2-do-not-log"
 	if code, raw := e.do(t, credCookie, http.MethodPost, "/api/tasks/t1/steer", `{"input_text":"`+secret+`"}`); code != http.StatusOK {

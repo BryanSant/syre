@@ -560,6 +560,17 @@ export class ApiClientService {
     });
   }
 
+  /**
+   * Audit + hold signal: record that the user took interactive control of or
+   * handed back a managed agent chat (SYR-2HEVD).
+   */
+  setChatControl(chatId: string, enabled: boolean): Promise<{ ok: boolean; hold_id?: string }> {
+    return this.request(`/api/chats/${encodeURIComponent(chatId)}/control`, {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    });
+  }
+
   /** Fleet-wide operator audit log, newest first. */
   listAudit(q: AuditQuery = {}): Promise<AuditListResponse> {
     const params = new URLSearchParams();

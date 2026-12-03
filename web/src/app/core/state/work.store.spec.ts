@@ -8,6 +8,7 @@ import { ActivityStore } from './activity.store';
 import { FleetStore } from './fleet.store';
 import { ExecutorStore } from './executor.store';
 import { WorkStore } from './work.store';
+import { buildWorkItems, countWorkerSlots, isManagedChatItem } from './work-logic';
 
 const proj = (id: string, name: string, extra: Partial<Project> = {}): Project =>
   ({ id, sid: 'p-' + id, name, is_default: false, created_at: '', ...extra }) as Project;
@@ -382,5 +383,66 @@ describe('WorkStore + ActivityStore', () => {
     expect(fleet.repos().map((r) => ({ id: r.id, project_id: r.project_id, project_ids: r.project_ids }))).toEqual([
       { id: 'r-shared', project_id: 'p2', project_ids: ['p2'] },
     ]);
+  });
+});
+
+describe('managed agent chats & deduplication (SYR-6JRD5)', () => {
+  it('merges a Task linked to a ChatSession into one chat-backed WorkItem and avoids double-counting slots', () => {
+    const linkedTask = task('t-linked', 'running', { worker_id: 'w1', origin: 'executor', prompt: 'Fix flaky test' });
+    const managedChat = chat('c-exec-child', 'working', {
+      worker_id: 'w1',
+      task_id: 't-linked',
+      origin: 'executor',
+      parent_chat_id: 'c-exec-root',
+      fleet_tools: false,
+    });
+    const workers = { w1: { id: 'w1', name: 'box1', status: 'online' } as Worker };
+    const items = buildWorkItems({
+      tasks: [linkedTask],
+      chats: [managedChat],
+      workers,
+      projects: [defProj],
+      repos: [],
+      questions: [],
+      holds: [],
+      interactive: () => false,
+      reviewed: {},
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].kind).toBe('chat');
+    expect(items[0].id).toBe('c-exec-child');
+    expect(items[0].control).toBe('ORCH');
+    expect(items[0].goal).toBe('Fix flaky test');
+    expect(isManagedChatItem(items[0])).toBe(true);
+    expect(countWorkerSlots([linkedTask], items).get('w1')).toBe(1);
+  });
+
+  it('flips managed chat control from ORCH to YOU when a Take Control hold is active', () => {
+    const managedChat = chat('c-exec-child', 'working', {
+      worker_id: 'w1',
+      origin: 'executor',
+      fleet_tools: false,
+    });
+    const items = buildWorkItems({
+      tasks: [],
+      chats: [managedChat],
+      workers: { w1: { id: 'w1', name: 'box1', status: 'online' } as Worker },
+      projects: [defProj],
+      repos: [],
+      questions: [],
+      holds: [
+        {
+          id: 'h1',
+          sid: 'h-1',
+          scope_kind: 'session',
+          chat_id: 'c-exec-child',
+          summary: 'The user took control of chat c-1 on box1',
+          created_at: '',
+        } as any,
+      ],
+      interactive: () => false,
+      reviewed: {},
+    });
+    expect(items[0].control).toBe('YOU');
   });
 });

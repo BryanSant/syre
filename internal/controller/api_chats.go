@@ -138,6 +138,9 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		return cs, wrapErr(err)
 	}
 	cs.ProjectID = projID
+	if cs.Origin == "" {
+		cs.Origin = store.ChatOriginDirect
+	}
 	// A new chat is told about fleet events from now on (recent_events has the past).
 	s.hub.initNotesCursor(ctx, &cs)
 	if err := s.store.CreateChatSession(ctx, cs); err != nil {

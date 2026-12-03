@@ -111,13 +111,33 @@ export function chatOccupiesSlot(status: string): boolean {
   return CHAT_SLOT.has(status);
 }
 
+/** Whether a chat's origin indicates it is managed by Syre (Executor, autopilot, or cross-review). */
+export function isManagedChatOrigin(origin: string | undefined): boolean {
+  return origin === 'executor' || origin === 'autopilot' || origin === 'review';
+}
+
+/** Whether a session hold was created by the user clicking Take Control. */
+export function isTakeControlHold(h: Hold | undefined): boolean {
+  return !!h && h.scope_kind === 'session' && (h.summary ?? '').startsWith('The user took control of ');
+}
+
+/** Whether a WorkItem is an automated/managed agent chat (read-only until Take Control). */
+export function isManagedChatItem(it: Pick<WorkItem, 'kind' | 'origin' | 'chat'>): boolean {
+  return it.kind === 'chat' && !it.chat?.fleet_tools && isManagedChatOrigin(it.origin);
+}
+
 /** Active concurrency slot count per worker id across tasks and agent chats. */
 export function countWorkerSlots(
-  tasks: readonly Pick<Task, 'worker_id' | 'status' | 'origin'>[],
-  items: readonly Pick<WorkItem, 'kind' | 'occupiesSlot' | 'workerId'>[],
+  tasks: readonly Pick<Task, 'id' | 'worker_id' | 'status' | 'origin'>[],
+  items: readonly Pick<WorkItem, 'kind' | 'occupiesSlot' | 'workerId' | 'chat'>[],
 ): Map<string, number> {
+  const chatTaskIds = new Set<string>();
+  for (const it of items) {
+    if (it.kind === 'chat' && it.chat?.task_id) chatTaskIds.add(it.chat.task_id);
+  }
   const running = new Map<string, number>();
   for (const t of tasks) {
+    if (t.id && chatTaskIds.has(t.id)) continue;
     if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
   }
   for (const it of items) {
@@ -279,9 +299,19 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
   const holdFor = (taskId: string, chatId: string) =>
     inp.holds.find((h) => h.scope_kind === 'session' && ((taskId && h.task_id === taskId) || (chatId && h.chat_id === chatId)));
 
+  const tasksById = new Map<string, Task>();
+  for (const t of inp.tasks) tasksById.set(t.id, t);
+  const chatBackedTaskIds = new Set<string>();
+  for (const c of inp.chats) {
+    if ((c.backend === 'agent' || (!c.backend && c.agent)) && c.task_id) {
+      chatBackedTaskIds.add(c.task_id);
+    }
+  }
+
   const out: WorkItem[] = [];
   for (const t of inp.tasks) {
     if (t.origin === 'scratch') continue;
+    if (chatBackedTaskIds.has(t.id)) continue;
     const w = inp.workers[t.worker_id];
     const questions = qByTask.get(t.id) ?? 0;
     const hold = holdFor(t.id, '');
@@ -355,24 +385,34 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
 
   for (const c of inp.chats) {
     if (!(c.backend === 'agent' || (!c.backend && c.agent))) continue;
+    const linkedTask = c.task_id ? tasksById.get(c.task_id) : undefined;
     const status = inp.chatStatus?.(c.id) || c.status || 'idle';
     const w = c.worker_id ? inp.workers[c.worker_id] : undefined;
-    const questions = qByChat.get(c.id) ?? 0;
-    const hold = holdFor('', c.id);
+    const questions = (qByChat.get(c.id) ?? 0) + (linkedTask ? (qByTask.get(linkedTask.id) ?? 0) : 0);
+    const hold = holdFor(linkedTask?.id ?? '', c.id);
     const live = CHAT_LIVE.has(status) || questions > 0;
     const stale = live && !!w && w.status !== 'online';
     const updated = c.updated_at || c.created_at;
+    const origin = c.origin || (c.fleet_tools ? 'executor' : 'direct');
+    const managed = !c.fleet_tools && isManagedChatOrigin(origin);
+    const hasUserControl = inp.interactive(c.id) || isTakeControlHold(hold);
+    const git = linkedTask ? parseGitSummary(linkedTask.git_summary_json) : null;
+    const hasChanges = !live && !!linkedTask && hasGitChanges(git);
+    const reviewed = linkedTask ? inp.reviewed[linkedTask.id] : undefined;
     let column: WorkColumn | null = null;
     if (status === 'needs_you' || questions > 0) column = 'needs_you';
     else if (CHAT_LIVE.has(status)) column = 'running';
+    else if (hasChanges && !reviewed) column = 'review';
     else if (Date.parse(updated) >= today) column = 'done';
     let control: ControlLabel;
     if (stale) control = 'STALE';
     else if (status === 'suspended') control = 'SUSPENDED';
+    else if (managed && hasUserControl) control = 'YOU';
     else if (hold) control = 'HELD';
     else if (status === 'needs_you' || questions > 0) control = 'ASKING';
     else if (status === 'failed') control = 'FAILED';
     else if (!live) control = 'DONE';
+    else if (origin === 'executor' && !c.fleet_tools) control = 'ORCH';
     else control = 'AUTO';
     const proj = chatProject(c, inp.projects, inp.repos, inp.workers);
     out.push({
@@ -393,15 +433,16 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       occupiesSlot: chatOccupiesSlot(status),
       stale,
       observed: false,
-      origin: c.fleet_tools ? 'executor' : 'direct',
-      goal: c.title || 'Chat',
+      origin,
+      goal: (linkedTask ? firstLine(linkedTask.prompt) : '') || c.title || 'Chat',
       now: chatNowText(status, inp.chatNow?.(c.id) ?? ''),
       questions,
       hold,
-      hasChanges: false,
+      hasChanges,
       createdAt: c.created_at,
       updatedAt: updated,
       finishedAt: live ? undefined : updated,
+      task: linkedTask,
       chat: c,
     });
   }

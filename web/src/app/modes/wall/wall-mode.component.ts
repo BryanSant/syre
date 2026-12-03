@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
-import { WorkItem } from '../../core/state/work-logic';
+import { WorkItem, isManagedChatItem } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { SessionChatComponent } from '../../features/chat/session-chat.component';
@@ -160,7 +160,13 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
             </header>
             <div class="flex-1 min-h-0">
               @if (t.item.kind === 'chat') {
-                <sy-session-chat class="h-full" [chatId]="t.item.id" [compact]="true" />
+                <sy-session-chat
+                  class="h-full"
+                  [chatId]="t.item.id"
+                  [compact]="true"
+                  [readOnly]="isManagedChat(t.item) && !takeControl.has(t.item.id)"
+                  (takeControl)="takeControl.set(t.item.id, true, 'chat')"
+                />
               } @else if (t.item.observed && t.item.sessionKind !== 'terminal') {
                 <sy-observed-transcript class="block h-full" [taskId]="t.item.id" [agent]="t.item.agent" />
               } @else {
@@ -177,8 +183,8 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
               } @else if (t.item.sessionKind !== 'terminal') {
                 <sy-adopt-button [taskId]="t.item.id" [agent]="t.item.agent" [status]="t.item.status" [compact]="compactControls()" />
               }
-              @if (t.item.kind === 'task' && t.item.live && !t.item.observed) {
-                <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="takeControl.has(t.item.id)" [attr.data-testid]="'take-control-' + t.item.sid" (click)="takeControl.toggle(t.item.id)">
+              @if ((t.item.kind === 'task' && t.item.live && !t.item.observed) || isManagedChat(t.item)) {
+                <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="takeControl.has(t.item.id)" [attr.data-testid]="'take-control-' + t.item.sid" (click)="takeControl.toggle(t.item.id, t.item.kind)">
                   <app-icon [name]="takeControl.has(t.item.id) ? 'unlock' : 'hand'" [size]="11" />
                   {{ takeControl.has(t.item.id) ? 'Hand back' : 'Take control' }}
                 </button>
@@ -256,6 +262,10 @@ export class WallModeComponent {
 
   pinIndex(id: string): number {
     return this.wall.pinned().indexOf(id);
+  }
+
+  isManagedChat(it: WorkItem): boolean {
+    return isManagedChatItem(it);
   }
 
   go(delta: number): void {

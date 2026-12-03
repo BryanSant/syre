@@ -324,6 +324,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/tasks/{id}/scrollback", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTerminalScrollback)))
 	s.mux.Handle("GET /api/tasks/{id}/events", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskEvents)))
 	s.mux.Handle("POST /api/tasks/{id}/control", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskControl)))
+	s.mux.Handle("POST /api/chats/{id}/control", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleChatControl)))
 	s.mux.Handle("POST /api/tasks/{id}/review", s.requireBrowserAuth(s.byRef(ids.Task, s.handleReviewTask)))
 	s.mux.Handle("GET /api/tasks/{id}/delivery", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskDeliveryPlan)))
 	s.mux.Handle("GET /api/tasks/{id}/acceptance", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskAcceptance)))

@@ -2,11 +2,13 @@ import { Injectable, inject } from '@angular/core';
 import { ApiClientService } from '../core/services/api-client.service';
 import { ControlStore } from '../core/state/control.store';
 import { TakenControlStore } from '../core/state/taken-control.store';
+import { isTakeControlHold } from '../core/state/work-logic';
 
 /**
- * Take Control / Hand back for a task's terminal Taking
- * control routes typing to the PTY and has the hub hold the session (nothing automatic
- * touches it); handing back releases the hold and the agents are told.
+ * Take Control / Hand back for a task terminal or managed agent chat.
+ * Taking control enables interactive input (PTY or chat composer) and has the hub hold
+ * the session (nothing automatic touches it); handing back releases the hold and the
+ * agents are told.
  */
 @Injectable({ providedIn: 'root' })
 export class TakeControlService {
@@ -14,21 +16,28 @@ export class TakeControlService {
   private readonly api = inject(ApiClientService);
   private readonly control = inject(ControlStore);
 
-  has(taskId: string): boolean {
-    return this.tabs.isInteractive(taskId);
+  has(sessionId: string): boolean {
+    if (this.tabs.isInteractive(sessionId)) return true;
+    return this.control.holds().some(
+      (h) => isTakeControlHold(h) && (h.chat_id === sessionId || h.task_id === sessionId),
+    );
   }
 
-  async set(taskId: string, on: boolean): Promise<void> {
-    this.tabs.setInteractiveMode(taskId, on);
+  async set(sessionId: string, on: boolean, kind: 'task' | 'chat' = 'task'): Promise<void> {
+    this.tabs.setInteractiveMode(sessionId, on);
     try {
-      await this.api.setTaskControl(taskId, on);
-      void this.control.loadHolds();
+      if (kind === 'chat') {
+        await this.api.setChatControl(sessionId, on);
+      } else {
+        await this.api.setTaskControl(sessionId, on);
+      }
+      await this.control.loadHolds();
     } catch {
       // The local toggle still applies; the hub's hold is best effort.
     }
   }
 
-  toggle(taskId: string): Promise<void> {
-    return this.set(taskId, !this.has(taskId));
+  toggle(sessionId: string, kind: 'task' | 'chat' = 'task'): Promise<void> {
+    return this.set(sessionId, !this.has(sessionId), kind);
   }
 }

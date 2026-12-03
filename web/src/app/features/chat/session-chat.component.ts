@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { AgentAccount } from '../../core/models/agent-chat.models';
 import { alternativeAccounts } from '../../core/models/agent-usage';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
@@ -62,8 +62,29 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         <div class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
           <sy-released-banner class="mx-auto" [class.sy-chat-channel]="!compact()" [chatId]="s.id" [sessionId]="s.agent_session_id || ''" [cwd]="s.cwd || ''" />
         </div>
+      } @else if (readOnly()) {
+        <div class="shrink-0" [class.px-3]="!compact()" [class.sm:px-4]="!compact()" [class.pb-3]="!compact()" [class.pt-1]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
+          <div class="mx-auto" [class.sy-chat-channel]="!compact()">
+            <sy-background-jobs [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
+            <div
+              class="flex items-center justify-between gap-2 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] px-3 py-1.5 fs-12 text-[var(--sy-text-secondary)]"
+              data-testid="session-readonly-bar"
+            >
+              <span class="truncate">{{ readOnlyNote() }}</span>
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm shrink-0"
+                data-testid="readonly-take-control"
+                (click)="takeControl.emit()"
+              >
+                <app-icon name="hand" [size]="11" />
+                Take control
+              </button>
+            </div>
+          </div>
+        </div>
       } @else if (compact()) {
-        <form class="shrink-0 px-2.5 pb-2" (submit)="$event.preventDefault(); send()">
+        <form class="shrink-0 px-2.5 pb-2" [class.sy-composer-slide-up]="animateComposer()" (submit)="$event.preventDefault(); send()">
           <sy-background-jobs class="mx-auto" [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
           <div class="mx-auto flex items-end gap-2 rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] px-3 py-2 shadow-[var(--sy-shadow-composer)]">
             <label class="sy-sr-only" [attr.for]="inputId">Reply to {{ s.title || 'this agent' }}</label>
@@ -93,7 +114,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
           }
         </form>
       } @else {
-        <div class="px-3 sm:px-4 pb-3 pt-2 shrink-0">
+        <div class="px-3 sm:px-4 pb-3 pt-2 shrink-0" [class.sy-composer-slide-up]="animateComposer()">
           <div class="sy-chat-channel mx-auto">
             @if (error()) {
               <div role="alert" class="mb-2 flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">
@@ -136,11 +157,39 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
       <p class="p-4 fs-12.5 text-[var(--sy-text-muted)]">This chat no longer exists.</p>
     }
   `,
+  styles: `
+    .sy-composer-slide-up {
+      animation: sy-composer-slide-up 190ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+    @keyframes sy-composer-slide-up {
+      from {
+        opacity: 0;
+        transform: translateY(14px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .sy-composer-slide-up {
+        animation: none;
+      }
+    }
+  `,
 })
 export class SessionChatComponent {
   readonly chatId = input.required<string>();
   /** Tight padding and compact 1-line reply box for wall tiles. */
   readonly compact = input(false);
+  /** Managed sessions open read-only (composer hidden) until the user takes control. */
+  readonly readOnly = input(false);
+  /** Subtle label shown in the read-only footer bar. */
+  readonly readOnlyNote = input('Managed by Executor · Read-only');
+  /** Emitted when the user clicks Take control in the read-only footer bar. */
+  readonly takeControl = output<void>();
+  /** True after transitioning from readOnly -> interactive so the composer slides up. */
+  readonly animateComposer = signal(false);
 
   readonly agentChat = inject(AgentChatStore);
   private readonly orch = inject(ExecutorStore);
@@ -250,6 +299,20 @@ export class SessionChatComponent {
           this.composer()?.showNotice('');
         }
       });
+    });
+    // Animate and focus the composer when transitioning from read-only -> interactive (Take control).
+    let prevReadOnly = false;
+    effect(() => {
+      const ro = this.readOnly();
+      if (prevReadOnly && !ro) {
+        untracked(() => {
+          this.animateComposer.set(true);
+          queueMicrotask(() => this.focus());
+        });
+      } else if (ro) {
+        untracked(() => this.animateComposer.set(false));
+      }
+      prevReadOnly = ro;
     });
     inject(DestroyRef).onDestroy(() => stop?.());
   }
