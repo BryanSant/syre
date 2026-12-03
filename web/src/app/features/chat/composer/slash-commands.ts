@@ -35,6 +35,7 @@ export function buildChatSlashCommands(opts: ChatSlashCommandOptions): SlashComm
       name: 'clear',
       aliases: ['new', 'reset'],
       description: 'Start a fresh chat and clear context',
+      allowWhileBusy: true,
     });
   }
   if (opts.hasActiveChat) {

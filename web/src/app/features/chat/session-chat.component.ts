@@ -56,7 +56,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         (retry)="agentChat.retry(s)"
         (switchAccount)="switchTo($event)"
         (keepWaiting)="agentChat.dismissError(s.id, $event)"
-        (stop)="agentChat.cancel(s.id)"
+        (stop)="stopTurn()"
       />
       @if (released()) {
         <div class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
@@ -80,7 +80,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
               (keydown)="onKey($event)"
             ></textarea>
             @if (busy()) {
-              <button type="button" class="sy-icon-btn sy-icon-btn-sm sy-btn-danger" aria-label="Stop the turn" (click)="agentChat.cancel(s.id)">
+              <button type="button" class="sy-icon-btn sy-icon-btn-sm sy-btn-danger" aria-label="Stop the turn" (click)="stopTurn()">
                 <app-icon name="stop" [size]="11" />
               </button>
             }
@@ -124,7 +124,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
               [commands]="slashCommands()"
               (submitted)="submitComposer($event)"
               (command)="onSlashCommand($event)"
-              (stop)="agentChat.cancel(s.id)"
+              (stop)="stopTurn()"
               (controlChange)="onControlChange($event)"
               (refreshAccounts)="accounts.refresh(selection().workerId)"
               (showRelogin)="showRelogin($event)"
@@ -171,6 +171,16 @@ export class SessionChatComponent {
   readonly transcript = computed(() => this.agentChat.transcript(this.chatId()));
   readonly activity = computed(() => this.activityStore.forChat(this.chatId()));
   readonly busy = computed(() => ['working', 'starting'].includes(this.transcript().status));
+  readonly turnRunning = computed(() => {
+    const st = this.transcript().status;
+    return st === 'working' || st === 'starting' || st === 'needs_you';
+  });
+  /** Chat ID waiting to clear once its running turn finishes. */
+  private readonly queuedClearChatId = signal<string | null>(null);
+  readonly clearQueued = computed(() => {
+    const id = this.session()?.id;
+    return !!id && this.queuedClearChatId() === id && this.turnRunning();
+  });
   readonly released = computed(() => this.transcript().status === 'released' || this.session()?.status === 'released');
   readonly blocked = computed(() => this.transcript().status === 'suspended' || this.released());
   readonly dormant = computed(() => {
@@ -221,6 +231,26 @@ export class SessionChatComponent {
       };
       untracked(() => this.selection.set(acct ? normalizeSelection(next, acct) : next));
     });
+    // Fire or cancel a queued /clear when the running turn finishes.
+    effect(() => {
+      const queuedId = this.queuedClearChatId();
+      const s = this.session();
+      const st = this.transcript().status;
+      if (!queuedId) return;
+      if (!s || s.id !== queuedId) {
+        untracked(() => this.queuedClearChatId.set(null));
+        return;
+      }
+      if (st === 'working' || st === 'starting' || st === 'needs_you') return;
+      untracked(() => {
+        this.queuedClearChatId.set(null);
+        if (st === 'done' || st === 'idle') {
+          this.executeClear(s);
+        } else {
+          this.composer()?.showNotice('');
+        }
+      });
+    });
     inject(DestroyRef).onDestroy(() => stop?.());
   }
 
@@ -256,12 +286,17 @@ export class SessionChatComponent {
     if (!s) return;
     switch (inv.name) {
       case 'clear':
-        this.agentChat.close(s.id);
-        comp?.clear();
-        this.ui?.newSession('chat', null, {
-          workerId: s.worker_id || undefined,
-          paths: s.cwd ? [s.cwd] : [],
-        });
+        if (this.turnRunning()) {
+          if (this.queuedClearChatId() === s.id) {
+            comp?.showNotice('New chat is already queued for when this turn finishes. Stop the turn to cancel.');
+            return;
+          }
+          this.queuedClearChatId.set(s.id);
+          comp?.showNotice('New chat queued — will start when this turn finishes. Stop the turn to cancel.');
+          return;
+        }
+        this.queuedClearChatId.set(null);
+        this.executeClear(s);
         return;
       case 'compact':
         if (!this.blocked()) {
@@ -269,8 +304,8 @@ export class SessionChatComponent {
         }
         return;
       case 'stop':
-        if (this.busy() || this.transcript().status === 'needs_you') {
-          this.agentChat.cancel(s.id);
+        if (this.turnRunning()) {
+          this.stopTurn();
         } else {
           comp?.showNotice('No turn is currently running.');
         }
@@ -364,6 +399,25 @@ export class SessionChatComponent {
 
   showRelogin(a: AgentAccount): void {
     this.relogin.show({ workerId: this.selection().workerId, accountId: a.id, label: a.label, relogin: a.auth?.relogin });
+  }
+
+  stopTurn(): void {
+    if (this.queuedClearChatId()) {
+      this.queuedClearChatId.set(null);
+      this.composer()?.showNotice('');
+    }
+    const s = this.session();
+    if (s) this.agentChat.cancel(s.id);
+  }
+
+  private executeClear(s: { id: string; worker_id?: string; cwd?: string }): void {
+    this.agentChat.close(s.id);
+    this.composer()?.clear();
+    this.composer()?.showNotice('');
+    this.ui?.newSession('chat', null, {
+      workerId: s.worker_id || undefined,
+      paths: s.cwd ? [s.cwd] : [],
+    });
   }
 
   respond(a: ElicitationAnswer): void {

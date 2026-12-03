@@ -110,9 +110,18 @@ export function chatTitleFrom(text: string): string {
                 <path d="M2.5 4 5 6.5 7.5 4" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
-            <button type="button" role="menuitem" class="sy-menu-item items-center" (click)="newChat()">
+            <button
+              type="button"
+              role="menuitem"
+              class="sy-menu-item items-center"
+              data-testid="menu-new-chat"
+              [disabled]="clearQueued()"
+              [attr.aria-disabled]="clearQueued() ? 'true' : null"
+              [syTooltip]="clearQueued() ? 'New chat queued — will start when this turn finishes (stop the turn to cancel)' : ''"
+              (click)="newChat()"
+            >
               <app-icon name="plus" [size]="14" />
-              <span class="sy-menu-label">New chat</span>
+              <span class="sy-menu-label">{{ clearQueued() ? 'New chat queued' : 'New chat' }}</span>
             </button>
             @if (switcherSessions().length) {
               <div class="sy-menu-sep"></div>
@@ -223,9 +232,17 @@ export function chatTitleFrom(text: string): string {
             <app-icon name="trash" [size]="14" />
           </button>
         }
-        <button type="button" class="sy-btn" (click)="newChat()" data-testid="new-chat" aria-label="New chat">
+        <button
+          type="button"
+          class="sy-btn"
+          (click)="newChat()"
+          [disabled]="clearQueued()"
+          data-testid="new-chat"
+          [attr.aria-label]="clearQueued() ? 'New chat queued' : 'New chat'"
+          [syTooltip]="clearQueued() ? 'New chat queued — will start when this turn finishes (stop the turn to cancel)' : ''"
+        >
           <app-icon name="plus" [size]="13" />
-          <span class="hidden sm:inline">New chat</span>
+          <span class="hidden sm:inline">{{ clearQueued() ? 'New chat queued' : 'New chat' }}</span>
         </button>
       </header>
 
@@ -514,6 +531,16 @@ export class ChatViewComponent implements OnInit {
     const st = this.status();
     return !!this.active() && (st === 'working' || st === 'starting');
   });
+  readonly turnRunning = computed(() => {
+    const st = this.status();
+    return !!this.active() && (st === 'working' || st === 'starting' || st === 'needs_you');
+  });
+  /** Chat ID waiting to clear/start a new chat once its running turn finishes. */
+  private readonly queuedClearChatId = signal<string | null>(null);
+  readonly clearQueued = computed(() => {
+    const id = this.active()?.id;
+    return !!id && this.queuedClearChatId() === id && this.turnRunning();
+  });
 
   readonly composerAccounts = computed(() => this.accounts.accountsFor(this.selection().workerId));
   readonly activeAccount = computed<AgentAccount | null>(() => {
@@ -578,6 +605,26 @@ export class ChatViewComponent implements OnInit {
         return;
       }
       untracked(() => this.seedDraft(loaded, Object.keys(byWorker).length > 0));
+    });
+    // Fire or cancel a queued /clear / + New chat when the running turn finishes.
+    effect(() => {
+      const queuedId = this.queuedClearChatId();
+      const active = this.active();
+      const st = this.status();
+      if (!queuedId) return;
+      if (!active || active.id !== queuedId) {
+        untracked(() => this.queuedClearChatId.set(null));
+        return;
+      }
+      if (st === 'working' || st === 'starting' || st === 'needs_you') return;
+      untracked(() => {
+        this.queuedClearChatId.set(null);
+        if (st === 'done' || st === 'idle') {
+          this.executeNewChat();
+        } else {
+          this.composer()?.showNotice('');
+        }
+      });
     });
   }
 
@@ -646,6 +693,22 @@ export class ChatViewComponent implements OnInit {
 
   newChat(): void {
     const active = this.active();
+    if (active && this.turnRunning()) {
+      this.switcherOpen.set(false);
+      if (this.queuedClearChatId() === active.id) {
+        this.composer()?.showNotice('New chat is already queued for when this turn finishes. Stop the turn to cancel.');
+        return;
+      }
+      this.queuedClearChatId.set(active.id);
+      this.composer()?.showNotice('New chat queued — will start when this turn finishes. Stop the turn to cancel.');
+      return;
+    }
+    this.queuedClearChatId.set(null);
+    this.executeNewChat();
+  }
+
+  private executeNewChat(): void {
+    const active = this.active();
     if (active && isAgentChat(active)) {
       this.agentChat.close(active.id);
     }
@@ -653,6 +716,7 @@ export class ChatViewComponent implements OnInit {
     this.renaming.set(false);
     this.draftSeeded = false;
     this.composer()?.clear();
+    this.composer()?.showNotice('');
     this.orch.startDraft();
     queueMicrotask(() => this.composer()?.focus());
   }
@@ -864,6 +928,10 @@ export class ChatViewComponent implements OnInit {
   }
 
   stopTurn(): void {
+    if (this.queuedClearChatId()) {
+      this.queuedClearChatId.set(null);
+      this.composer()?.showNotice('');
+    }
     const s = this.active();
     if (s && isAgentChat(s)) this.agentChat.cancel(s.id);
   }

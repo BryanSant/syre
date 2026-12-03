@@ -5,6 +5,7 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
+import { emptyTranscript } from '../../core/state/chat-transcript';
 import { ExecutorStore } from '../../core/state/executor.store';
 import { claudeAccount } from '../../../testing/agent-chat.fixtures';
 import { SessionChatComponent } from './session-chat.component';
@@ -113,5 +114,42 @@ describe('SessionChatComponent', () => {
 
     await fixture.componentInstance.onSlashCommand({ name: 'clear', args: '', raw: '/clear' });
     expect(closeSpy).toHaveBeenCalledWith('c-1');
+  });
+
+  it('queues /clear while a turn is running and fires when done, or cancels when stopped', async () => {
+    const closeSpy = vi.spyOn(agentChat, 'close').mockReturnValue(true);
+    const cancelSpy = vi.spyOn(agentChat, 'cancel').mockReturnValue(true);
+    agentChat.transcripts.set({ 'c-1': emptyTranscript('c-1', 'working') });
+
+    const fixture = TestBed.createComponent(SessionChatComponent);
+    fixture.componentRef.setInput('chatId', 'c-1');
+    fixture.detectChanges();
+
+    await fixture.componentInstance.onSlashCommand({ name: 'clear', args: '', raw: '/clear' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.clearQueued()).toBe(true);
+    expect(closeSpy).not.toHaveBeenCalled();
+
+    // Stopping cancels both the turn and the queued clear.
+    fixture.componentInstance.stopTurn();
+    fixture.detectChanges();
+    expect(cancelSpy).toHaveBeenCalledWith('c-1');
+    expect(fixture.componentInstance.clearQueued()).toBe(false);
+
+    agentChat.transcripts.set({ 'c-1': emptyTranscript('c-1', 'cancelled') });
+    fixture.detectChanges();
+    expect(closeSpy).not.toHaveBeenCalled();
+
+    // Queue again on a new running turn and let it finish normally.
+    agentChat.transcripts.set({ 'c-1': emptyTranscript('c-1', 'working') });
+    fixture.detectChanges();
+    await fixture.componentInstance.onSlashCommand({ name: 'clear', args: '', raw: '/clear' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.clearQueued()).toBe(true);
+
+    agentChat.transcripts.set({ 'c-1': emptyTranscript('c-1', 'done') });
+    fixture.detectChanges();
+    expect(closeSpy).toHaveBeenCalledWith('c-1');
+    expect(fixture.componentInstance.clearQueued()).toBe(false);
   });
 });
