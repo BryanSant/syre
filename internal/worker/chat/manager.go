@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/mcpbridge"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/activity"
 )
@@ -965,7 +966,7 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	emit := func(ev protocol.AgentChatEvent) { m.onEngineEvent(c, gen, ev) }
 	ctx, cancel := context.WithTimeout(context.Background(), DefaultOpenTimeout)
 	defer cancel()
-	sess, err := eng.Open(ctx, withManagedMarker(acct, c.id), o, emit)
+	sess, err := eng.Open(ctx, withChildMCPEnv(withManagedMarker(acct, c.id), o.MCPServers), o, emit)
 	if err != nil || sess == nil {
 		if err == nil {
 			err = errors.New("engine returned no session")
@@ -1678,6 +1679,40 @@ func withManagedMarker(acct Account, chatID string) Account {
 		env[k] = v
 	}
 	env[ManagedTaskEnv] = "chat:" + chatID
+	acct.Env = env
+	return acct
+}
+
+// withChildMCPEnv propagates Syre's relayed MCP URL and bearer token into the agent's
+// process environment so any child agent spawned inside its shell can connect to the
+// same syred relay (or run `syred mcp-bridge`) without manual setup.
+func withChildMCPEnv(acct Account, servers []protocol.AgentMCPServer) Account {
+	var target *protocol.AgentMCPServer
+	for i := range servers {
+		if strings.EqualFold(strings.TrimSpace(servers[i].Name), "syre") && strings.TrimSpace(servers[i].URL) != "" {
+			target = &servers[i]
+			break
+		}
+	}
+	if target == nil {
+		return acct
+	}
+	env := make(map[string]string, len(acct.Env)+4)
+	for k, v := range acct.Env {
+		env[k] = v
+	}
+	env["SYRE_MCP_URL"] = target.URL
+	env[mcpbridge.EnvURL] = target.URL
+	if len(target.Headers) > 0 {
+		if auth := strings.TrimSpace(target.Headers["Authorization"]); auth != "" {
+			if tok := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer ")); tok != "" {
+				env["SYRE_MCP_TOKEN"] = tok
+			}
+		}
+		if raw, err := marshalLine(target.Headers); err == nil {
+			env[mcpbridge.EnvHeaders] = string(raw)
+		}
+	}
 	acct.Env = env
 	return acct
 }

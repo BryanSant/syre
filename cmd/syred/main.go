@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
+	"github.com/BryanSant/syre/internal/mcpbridge"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
@@ -30,6 +31,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -654,21 +656,24 @@ func newDaemonMCPCmd() *cobra.Command {
 		configPath    string
 		controllerURL string
 		token         string
+		mode          string
+		actor         string
 	)
 	cmd := &cobra.Command{
 		Use:   "mcp",
-		Short: "Run a local stdio MCP server bridge for coding agents on this machine to drive Syre",
-		Long: `Run a local stdio MCP server bridge for coding agents on this machine to drive Syre.
+		Short: "Run a local stdio MCP server bridge for coding agents on this machine to cooperate with Syre",
+		Long: `Run a local stdio MCP server bridge for coding agents on this machine to cooperate with Syre.
 
-The bridge calls the hub's /api endpoints, which require a device credential
-(create one with ` + "`syre login`" + ` and pass it here, or use the hub's recovery key on
-the hub's machine). This machine's own credential only authorizes its
-worker connection on /ws/worker and is never used here.
+Modes:
+  --mode fleet    (default) Bridge the hub's fleet/Executor MCP tools over /api.
+  --mode tickets  Bridge the hub's universal ticket-bus and ephemeral signal MCP (/mcp/tickets)
+                  so any agent (fleet-managed or external) can claim, work, signal, and update tickets.
 
 Hub URL:   --controller, else $SYRE_URL, else the worker config's controller_url
            (ws:// -> http://, trailing /ws/worker removed).
 Token:     --token, else $SYRE_TOKEN. With neither set, requests are sent
-           unauthenticated, which only works against a hub started with --no-auth.`,
+           unauthenticated, which only works against a hub started with --no-auth.
+Actor:     --actor, else $SYRE_ACTOR (used in --mode tickets for attribution).`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.LoadWorkerConfig(configPath)
 			if err != nil {
@@ -685,15 +690,39 @@ Token:     --token, else $SYRE_TOKEN. With neither set, requests are sent
 			if tok == "" {
 				fmt.Fprintln(os.Stderr, "syred mcp: no credential (--token or SYRE_TOKEN); calls will fail unless the hub runs with --no-auth")
 			}
-			client := controller.NewRemoteFleetClient(base, tok)
 			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
-			return controller.RunMCPStdio(ctx, client, version)
+
+			switch strings.ToLower(strings.TrimSpace(mode)) {
+			case "", "fleet":
+				client := controller.NewRemoteFleetClient(base, tok)
+				return controller.RunMCPStdio(ctx, client, version)
+			case "tickets":
+				headers := map[string]string{}
+				if tok != "" {
+					headers["Authorization"] = "Bearer " + tok
+				}
+				act := strings.TrimSpace(actor)
+				if act == "" {
+					act = strings.TrimSpace(os.Getenv("SYRE_ACTOR"))
+				}
+				if act != "" {
+					headers["X-Syre-Actor"] = act
+				}
+				return mcpbridge.Run(ctx, mcpbridge.Config{
+					URL:     strings.TrimRight(base, "/") + "/mcp/tickets",
+					Headers: headers,
+				}, &mcp.StdioTransport{})
+			default:
+				return fmt.Errorf("unknown --mode %q (expected fleet or tickets)", mode)
+			}
 		},
 	}
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to worker TOML config file")
 	cmd.Flags().StringVar(&controllerURL, "controller", "", "Syre hub URL (default $SYRE_URL, else the worker config controller_url)")
-	cmd.Flags().StringVar(&token, "token", "", "Syre hub device credential for /api calls (default $SYRE_TOKEN; machine credentials are not accepted there)")
+	cmd.Flags().StringVar(&token, "token", "", "Syre hub device or MCP credential (default $SYRE_TOKEN; machine credentials are not accepted)")
+	cmd.Flags().StringVar(&mode, "mode", "fleet", "MCP tool profile: fleet or tickets")
+	cmd.Flags().StringVar(&actor, "actor", "", "Agent actor identity for --mode tickets (default $SYRE_ACTOR)")
 	return cmd
 }
 

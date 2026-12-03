@@ -26,6 +26,12 @@ func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayloa
 	wc.activeTasks[payload.TaskID] = true
 	wc.mu.Unlock()
 
+	if payload.Agent != "shell" && payload.SessionKind != "terminal" && len(payload.MCPServers) == 0 {
+		if srv, ok := h.ensureTaskMCPServer(workerID, payload.TaskID); ok {
+			payload.MCPServers = []protocol.AgentMCPServer{srv}
+		}
+	}
+
 	if !h.sendWorkerJSON(wc, protocol.MsgTaskStart, payload) {
 		wc.mu.Lock()
 		delete(wc.activeTasks, payload.TaskID)

@@ -973,9 +973,9 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		}
 	}
 	if cs.QuestionID != "" {
-		// A side-conversation answerer: no Syre tools (it must not ask the user or act
-		// on the fleet), its own read-only instructions, and — for a fork — the asking
-		// session to copy until it has a session of its own.
+		// A side-conversation answerer: read-only Syre ticket/signal tools only (no ask_user
+		// or fleet/write mutations), its own read-only instructions, and — for a fork — the
+		// asking session to copy until it has a session of its own.
 		open.SystemPrompt = sideConversationSystemPrompt
 		if cs.ForkOf != "" {
 			// Always sent (engines resume AgentSessionID once the fork has its own): the
@@ -984,9 +984,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 				open.ForkFrom = parent.AgentSessionID
 			}
 		}
-		return open, nil
-	}
-	if cs.FleetTools {
+	} else if cs.FleetTools {
 		// The executor's playbooks (SYR-BPFVN), installed by syred for the agent.
 		open.Skills = executor.ExecutorSkills(cs.Agent)
 	}

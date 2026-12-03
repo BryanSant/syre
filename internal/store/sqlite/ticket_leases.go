@@ -45,6 +45,9 @@ func (s *SQLiteStore) ClaimTicket(ctx context.Context, ticketID, workerID, taskI
 		        WHEN EXISTS (SELECT 1 FROM attempts a WHERE a.ticket_id = tickets.id) THEN attempt + 1
 		        ELSE attempt
 		    END,
+		    lease_holder_type = 'fleet',
+		    lease_actor = 'agent/syre',
+		    lease_session_id = '',
 		    lease_worker_id = ?,
 		    lease_task_id = ?,
 		    lease_expires_at = ?,
@@ -54,6 +57,8 @@ func (s *SQLiteStore) ClaimTicket(ctx context.Context, ticketID, workerID, taskI
 		  AND status = 'ready'
 		  AND kind NOT IN ('initiative', 'epic')
 		  AND lease_worker_id = ''
+		  AND lease_actor = ''
+		  AND (assignee = '' OR LOWER(assignee) = 'agent/syre')
 		  AND EXISTS (
 		      SELECT 1 FROM ticket_repo_bindings b
 		      WHERE b.ticket_id = tickets.id
@@ -102,6 +107,115 @@ func (s *SQLiteStore) ClaimTicket(ctx context.Context, ticketID, workerID, taskI
 	return tk, true, nil
 }
 
+// ClaimTicketExternal atomically claims a non-container ticket for an external agent
+// (not launched by Autopilot). External claims contend with fleet leases on the same
+// SQLite row: an active fleet lease or another external session's lease cannot be stolen.
+func (s *SQLiteStore) ClaimTicketExternal(ctx context.Context, ticketID, actor, sessionID string, allowBacklog bool, now time.Time, ttl time.Duration) (store.Ticket, bool, error) {
+	ticketID = strings.TrimSpace(ticketID)
+	actor = strings.TrimSpace(actor)
+	sessionID = strings.TrimSpace(sessionID)
+	if ticketID == "" || actor == "" {
+		return store.Ticket{}, false, fmt.Errorf("%w: ticket_id and actor are required", store.ErrInvalidWork)
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	if ttl <= 0 {
+		ttl = store.DefaultExternalTicketLeaseTTL
+	}
+	nowStr := formatTime(now)
+	expiresStr := formatTime(now.Add(ttl))
+
+	statusCond := "status = 'ready'"
+	if allowBacklog {
+		statusCond = "status IN ('ready', 'backlog')"
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return store.Ticket{}, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `
+		UPDATE tickets
+		SET status = 'running',
+		    lease_holder_type = 'external',
+		    lease_actor = ?,
+		    lease_session_id = ?,
+		    lease_worker_id = '',
+		    lease_task_id = '',
+		    lease_expires_at = ?,
+		    lease_heartbeat_at = ?,
+		    updated_at = ?
+		WHERE id = ?
+		  AND `+statusCond+`
+		  AND kind NOT IN ('initiative', 'epic')
+		  AND lease_worker_id = ''
+		  AND (lease_actor = '' OR (lease_holder_type = 'external' AND lease_session_id != '' AND lease_session_id = ?))
+		  AND NOT EXISTS (
+		      SELECT 1 FROM ticket_edges e
+		      JOIN tickets blk ON blk.id = e.blocked_by_id
+		      JOIN projects p ON p.id = tickets.project_id
+		      WHERE e.ticket_id = tickets.id
+		        AND blk.status != 'done'
+		        AND NOT (
+		            blk.status = 'review'
+		            AND COALESCE(json_extract(p.autonomy_json, '$.optimistic_chaining'), 0) = 1
+		        )
+		  )
+	`, actor, sessionID, expiresStr, nowStr, nowStr, ticketID, sessionID)
+	if err != nil {
+		return store.Ticket{}, false, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return store.Ticket{}, false, nil
+	}
+	tk, err := scanTicket(tx.QueryRowContext(ctx, `SELECT `+ticketColumns+` FROM tickets WHERE id = ?`, ticketID))
+	if err != nil {
+		return store.Ticket{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return store.Ticket{}, false, err
+	}
+	return tk, true, nil
+}
+
+// RenewExternalLease extends lease_expires_at and lease_heartbeat_at for active external
+// leases held by sessionID.
+func (s *SQLiteStore) RenewExternalLease(ctx context.Context, sessionID string, now time.Time, ttl time.Duration) (int, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return 0, nil
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	if ttl <= 0 {
+		ttl = store.DefaultExternalTicketLeaseTTL
+	}
+	nowStr := formatTime(now)
+	expiresStr := formatTime(now.Add(ttl))
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tickets
+		SET lease_expires_at = ?,
+		    lease_heartbeat_at = ?
+		WHERE lease_holder_type = 'external'
+		  AND lease_session_id = ?
+		  AND status IN ('running', 'needs_you')
+	`, expiresStr, nowStr, sessionID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
 // ReleaseTicket clears a ticket's lease and optionally transitions it to nextStatus.
 // Returns the updated ticket and whether the ticket's lease or status changed.
 func (s *SQLiteStore) ReleaseTicket(ctx context.Context, ticketID, nextStatus string) (store.Ticket, bool, error) {
@@ -129,6 +243,9 @@ func (s *SQLiteStore) ReleaseTicket(ctx context.Context, ticketID, nextStatus st
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE tickets
 			SET status = ?,
+			    lease_holder_type = '',
+			    lease_actor = '',
+			    lease_session_id = '',
 			    lease_worker_id = '',
 			    lease_task_id = '',
 			    lease_expires_at = NULL,
@@ -176,6 +293,9 @@ func (s *SQLiteStore) MoveTicketLease(ctx context.Context, ticketID, fromTaskID,
 	res, err := tx.ExecContext(ctx, `
 		UPDATE tickets
 		SET status = ?,
+		    lease_holder_type = 'fleet',
+		    lease_actor = 'agent/syre',
+		    lease_session_id = '',
 		    lease_worker_id = ?,
 		    lease_task_id = ?,
 		    lease_expires_at = ?,
@@ -183,7 +303,7 @@ func (s *SQLiteStore) MoveTicketLease(ctx context.Context, ticketID, fromTaskID,
 		    updated_at = ?
 		WHERE id = ?
 		  AND status != 'done'
-		  AND (lease_worker_id = '' OR lease_task_id = ?)
+		  AND ((lease_worker_id = '' AND lease_actor = '') OR lease_task_id = ?)
 	`, status, workerID, taskID, formatTime(now.Add(ttl)), nowStr, nowStr, ticketID, strings.TrimSpace(fromTaskID))
 	if err != nil {
 		return store.Ticket{}, false, err
@@ -293,6 +413,9 @@ func (s *SQLiteStore) ExpireLeases(ctx context.Context, now time.Time) ([]store.
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE tickets
 			SET status = ?,
+			    lease_holder_type = '',
+			    lease_actor = '',
+			    lease_session_id = '',
 			    lease_worker_id = '',
 			    lease_task_id = '',
 			    lease_expires_at = NULL,
@@ -302,18 +425,28 @@ func (s *SQLiteStore) ExpireLeases(ctx context.Context, now time.Time) ([]store.
 		`, nextStatus, nowStr, tk.ID); err != nil {
 			return nil, err
 		}
+		var holderType, actor, sessID, wid, tid string
+		if tk.Lease != nil {
+			holderType = tk.Lease.HolderType
+			actor = tk.Lease.Actor
+			sessID = tk.Lease.SessionID
+			wid = tk.Lease.WorkerID
+			tid = tk.Lease.TaskID
+		}
+		_, _ = tx.ExecContext(ctx, `
+			INSERT INTO ticket_events (ticket_id, actor, session_id, kind, payload_json, created_at)
+			VALUES (?, ?, ?, ?, ?, ?)
+		`, tk.ID, actor, sessID, store.TicketEventLeaseExpired, fmt.Sprintf(`{"prior_status":%q,"next_status":%q,"holder_type":%q}`, tk.Status, nextStatus, holderType), nowStr)
 		updated, err := scanTicket(tx.QueryRowContext(ctx, `SELECT `+ticketColumns+` FROM tickets WHERE id = ?`, tk.ID))
 		if err != nil {
 			return nil, err
 		}
-		var wid, tid string
-		if tk.Lease != nil {
-			wid = tk.Lease.WorkerID
-			tid = tk.Lease.TaskID
-		}
 		out = append(out, store.ExpiredTicketLease{
 			Ticket:      updated,
 			PriorStatus: tk.Status,
+			HolderType:  holderType,
+			Actor:       actor,
+			SessionID:   sessID,
 			WorkerID:    wid,
 			TaskID:      tid,
 		})
@@ -333,6 +466,8 @@ func (s *SQLiteStore) ListDispatchableTickets(ctx context.Context, projectID str
 		"t.status = 'ready'",
 		"t.kind NOT IN ('initiative', 'epic')",
 		"t.lease_worker_id = ''",
+		"t.lease_actor = ''",
+		"(t.assignee = '' OR LOWER(t.assignee) = 'agent/syre')",
 		"EXISTS (SELECT 1 FROM ticket_repo_bindings b WHERE b.ticket_id = t.id)",
 		`NOT EXISTS (
 			SELECT 1 FROM ticket_edges e

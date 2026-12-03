@@ -57,7 +57,8 @@ type runningTask struct {
 	// ended, its git summary taken and its final status sent).
 	done chan struct{}
 	// deadline is the task timeout; it does not run while the task is suspended.
-	deadline *taskDeadline
+	deadline     *taskDeadline
+	cleanupFiles []string
 
 	// Shell integration (Syre terminals): marks are parsed out of the PTY stream.
 	shellParser  *shellint.Parser
@@ -539,6 +540,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		Shell:            req.Shell,
 		UseGitBash:       req.UseGitBash,
 		ShellIntegration: integ,
+		MCPServers:       req.MCPServers,
 	})
 
 	// Exactly one task context. The timeout is a pausable deadline (it stops while the
@@ -551,6 +553,9 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	}
 
 	env := append(append([]string(nil), spec.Env...), ManagedTaskEnv+"="+req.TaskID)
+	for k, v := range drivers.ChildMCPEnv(req.MCPServers) {
+		env = append(env, k+"="+v)
+	}
 	gspec := &guard.LaunchSpec{Owner: req.TaskID, Kind: "task", Priority: guard.PriorityTask}
 	if req.TicketSID != "" {
 		gspec.Priority, gspec.Headless = guard.PriorityTicket, true
@@ -612,6 +617,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		scroll:           r.openScrollback(req.TaskID),
 		cancelFunc:       cancel,
 		deadline:         deadline,
+		cleanupFiles:     spec.CleanupFiles,
 		status:           protocol.TaskStatusRunning,
 	}
 	if spec.ShellIntegration && integ != nil {
@@ -657,6 +663,9 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 		rt.deadline.stop()
 		_ = rt.pty.Close()
 		rt.scroll.Close()
+		for _, f := range rt.cleanupFiles {
+			_ = os.Remove(f)
+		}
 		r.mu.Lock()
 		// Only remove our own entry: never a newer task that reuses the ID.
 		if r.tasks[rt.id] == rt {

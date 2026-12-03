@@ -93,7 +93,7 @@ func (h *Hub) startCrossReview(ctx context.Context, tk store.Ticket, author stor
 	cs := store.ChatSession{
 		ID: ids.UUID(), Title: "Review " + tk.SID + ": " + tk.Title, Backend: store.ChatBackendAgent,
 		WorkerID: author.WorkerID, Agent: agent, Model: model, Cwd: author.Cwd, FleetTools: false,
-		ProjectID: tk.ProjectID, Origin: store.ChatOriginReview, ParentChatID: author.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
+		ProjectID: tk.ProjectID, TicketID: tk.ID, Origin: store.ChatOriginReview, ParentChatID: author.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
 	}
 	if sid, err := h.store.NewSID(ctx, ids.Chat); err == nil {
 		cs.SID = sid

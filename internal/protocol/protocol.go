@@ -682,6 +682,9 @@ type TaskStartPayload struct {
 	// Container opts the task into hermetic_container: its project names an image or
 	// Containerfile (SYR-4HJ5Q). Nil leaves it to the machine's guardrail mode.
 	Container *ContainerSpec `json:"container,omitzero"`
+	// MCPServers attaches Syre's relayed MCP servers to PTY-launched agent tasks so every
+	// managed agent cooperates through syred's MCP relay.
+	MCPServers []AgentMCPServer `json:"mcp_servers,omitempty"`
 }
 
 type TaskCancelPayload struct {

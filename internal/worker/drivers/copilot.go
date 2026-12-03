@@ -99,6 +99,13 @@ func (d *CopilotDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 		args = append(args, "--reasoning-effort="+e)
 	}
 	args = append(args, "--session-id="+d.newTask(opts))
+	var cleanupFiles []string
+	if len(opts.MCPServers) > 0 {
+		if path, err := WritePrivateMCPConfig(opts.MCPServers, true); err == nil && path != "" {
+			cleanupFiles = append(cleanupFiles, path)
+			args = append(args, "--additional-mcp-config", "@"+path)
+		}
+	}
 	if interactive {
 		if strings.TrimSpace(opts.Prompt) != "" {
 			args = append(args, "--interactive="+opts.Prompt)
@@ -106,7 +113,8 @@ func (d *CopilotDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 	} else {
 		args = append(args, "--prompt="+opts.Prompt)
 	}
-	return LaunchSpec{Binary: bin, Args: args, Env: env}
+	env = applyEnvMap(env, ChildMCPEnv(opts.MCPServers))
+	return LaunchSpec{Binary: bin, Args: args, Env: env, CleanupFiles: cleanupFiles}
 }
 
 func (d *CopilotDriver) newTask(opts LaunchOptions) string {

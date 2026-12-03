@@ -644,9 +644,9 @@ func primaryRefColumn(tbl string) string {
 		WHERE r.ticket_id = ` + tbl + `.id ORDER BY r.synced_at DESC, r.tracker ASC, r.external_id ASC LIMIT 1), '')`
 }
 
-var ticketColumns = `id, sid, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, orphan_policy, hints_json, verify_cmd, autonomy_json, attempt, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("tickets")
+var ticketColumns = `id, sid, slug, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, assignee, orphan_policy, hints_json, verify_cmd, autonomy_json, attempt, lease_holder_type, lease_actor, lease_session_id, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("tickets")
 
-var ticketColumnsAliased = `t.id, t.sid, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.orphan_policy, t.hints_json, t.verify_cmd, t.autonomy_json, t.attempt, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
+var ticketColumnsAliased = `t.id, t.sid, t.slug, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.assignee, t.orphan_policy, t.hints_json, t.verify_cmd, t.autonomy_json, t.attempt, t.lease_holder_type, t.lease_actor, t.lease_session_id, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
 
 func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 	var (
@@ -656,6 +656,9 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 		labelsJSON       string
 		hintsJSON        string
 		autonomyJSON     string
+		leaseHolderType  string
+		leaseActor       string
+		leaseSessionID   string
 		leaseWorkerID    string
 		leaseTaskID      string
 		leaseExpiresAt   sql.NullString
@@ -665,10 +668,10 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 		primaryRef       string
 	)
 	if err := scanner.Scan(
-		&t.ID, &t.SID, &t.ProjectID, &parentID, &t.Kind, &t.Title, &t.Body,
-		&acceptanceJSON, &labelsJSON, &t.Priority, &t.Status, &t.OrphanPolicy,
+		&t.ID, &t.SID, &t.Slug, &t.ProjectID, &parentID, &t.Kind, &t.Title, &t.Body,
+		&acceptanceJSON, &labelsJSON, &t.Priority, &t.Status, &t.Assignee, &t.OrphanPolicy,
 		&hintsJSON, &t.VerifyCmd, &autonomyJSON, &t.Attempt,
-		&leaseWorkerID, &leaseTaskID, &leaseExpiresAt, &leaseHeartbeatAt,
+		&leaseHolderType, &leaseActor, &leaseSessionID, &leaseWorkerID, &leaseTaskID, &leaseExpiresAt, &leaseHeartbeatAt,
 		&createdAt, &updatedAt, &primaryRef,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -697,8 +700,15 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 		_ = json.Unmarshal([]byte(hintsJSON), &t.Hints)
 	}
 	t.Autonomy = unmarshalAutonomy(autonomyJSON)
-	if leaseWorkerID != "" || leaseExpiresAt.Valid {
+	if leaseWorkerID != "" || leaseActor != "" || leaseExpiresAt.Valid {
+		ht := leaseHolderType
+		if ht == "" && leaseWorkerID != "" {
+			ht = store.LeaseHolderFleet
+		}
 		lease := &store.TicketLease{
+			HolderType:  ht,
+			Actor:       leaseActor,
+			SessionID:   leaseSessionID,
 			WorkerID:    leaseWorkerID,
 			TaskID:      leaseTaskID,
 			HeartbeatAt: parseOptTime(leaseHeartbeatAt),
@@ -811,12 +821,12 @@ func (s *SQLiteStore) CreateTicket(ctx context.Context, t store.Ticket) (store.T
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO tickets (
-			id, sid, project_id, parent_id, kind, title, body,
-			acceptance_json, labels_json, priority, status, orphan_policy,
+			id, sid, slug, project_id, parent_id, kind, title, body,
+			acceptance_json, labels_json, priority, status, assignee, orphan_policy,
 			hints_json, verify_cmd, autonomy_json, attempt, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, t.ID, t.SID, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
-		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.OrphanPolicy,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, t.ID, t.SID, t.Slug, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
+		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
 		string(hintsJSON), t.VerifyCmd, autonomyJSON, t.Attempt, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
 		return store.Ticket{}, err
 	}
@@ -928,12 +938,12 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE tickets
-		SET project_id = ?, parent_id = ?, kind = ?, title = ?, body = ?,
-		    acceptance_json = ?, labels_json = ?, priority = ?, status = ?, orphan_policy = ?,
+		SET slug = ?, project_id = ?, parent_id = ?, kind = ?, title = ?, body = ?,
+		    acceptance_json = ?, labels_json = ?, priority = ?, status = ?, assignee = ?, orphan_policy = ?,
 		    hints_json = ?, verify_cmd = ?, autonomy_json = ?, attempt = ?, updated_at = ?
 		WHERE id = ?
-	`, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
-		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.OrphanPolicy,
+	`, t.Slug, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
+		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
 		string(hintsJSON), t.VerifyCmd, autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
 		return store.Ticket{}, err
 	}
@@ -1373,15 +1383,28 @@ func (s *SQLiteStore) GetTicketRollup(ctx context.Context, id string) (store.Tic
 func (s *SQLiteStore) CreateTicketComment(ctx context.Context, c store.TicketComment) (store.TicketComment, error) {
 	c.TicketID = strings.TrimSpace(c.TicketID)
 	c.Author = strings.TrimSpace(c.Author)
+	c.SessionID = strings.TrimSpace(c.SessionID)
+	c.Supersedes = strings.TrimSpace(c.Supersedes)
 	c.Body = strings.TrimSpace(c.Body)
+	c.Kind = strings.ToLower(strings.TrimSpace(c.Kind))
+	if c.Kind == "" {
+		c.Kind = store.CommentKindNote
+	}
+	if !store.ValidCommentKind(c.Kind) {
+		return store.TicketComment{}, fmt.Errorf("%w: unknown comment kind %q", store.ErrInvalidWork, c.Kind)
+	}
 	if c.TicketID == "" {
 		return store.TicketComment{}, fmt.Errorf("%w: ticket_id is required", store.ErrInvalidWork)
 	}
 	if c.Body == "" {
 		return store.TicketComment{}, fmt.Errorf("%w: comment body is required", store.ErrInvalidWork)
 	}
-	if len([]rune(c.Body)) > store.MaxTicketCommentChars {
-		return store.TicketComment{}, fmt.Errorf("%w: comment body exceeds %d characters", store.ErrInvalidWork, store.MaxTicketCommentChars)
+	maxChars := store.MaxTypedCommentChars
+	if c.Kind == store.CommentKindProgress {
+		maxChars = store.MaxTicketCommentChars
+	}
+	if len([]rune(c.Body)) > maxChars {
+		return store.TicketComment{}, fmt.Errorf("%w: comment body exceeds %d characters", store.ErrInvalidWork, maxChars)
 	}
 	var exists int
 	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM tickets WHERE id = ?`, c.TicketID).Scan(&exists); err != nil {
@@ -1397,9 +1420,9 @@ func (s *SQLiteStore) CreateTicketComment(ctx context.Context, c store.TicketCom
 		c.CreatedAt = time.Now().UTC()
 	}
 	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO ticket_comments (id, ticket_id, author, body, created_at)
-		VALUES (?, ?, ?, ?, ?)
-	`, c.ID, c.TicketID, c.Author, c.Body, formatTime(c.CreatedAt)); err != nil {
+		INSERT INTO ticket_comments (id, ticket_id, kind, author, session_id, supersedes, body, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, c.ID, c.TicketID, c.Kind, c.Author, c.SessionID, c.Supersedes, c.Body, formatTime(c.CreatedAt)); err != nil {
 		return store.TicketComment{}, err
 	}
 	return c, nil
@@ -1407,7 +1430,7 @@ func (s *SQLiteStore) CreateTicketComment(ctx context.Context, c store.TicketCom
 
 func (s *SQLiteStore) ListTicketComments(ctx context.Context, ticketID string) ([]store.TicketComment, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, ticket_id, author, body, created_at
+		SELECT id, ticket_id, kind, author, session_id, supersedes, body, created_at
 		FROM ticket_comments
 		WHERE ticket_id = ?
 		ORDER BY created_at ASC, id ASC
@@ -1420,11 +1443,118 @@ func (s *SQLiteStore) ListTicketComments(ctx context.Context, ticketID string) (
 	for rows.Next() {
 		var c store.TicketComment
 		var createdAt string
-		if err := rows.Scan(&c.ID, &c.TicketID, &c.Author, &c.Body, &createdAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.TicketID, &c.Kind, &c.Author, &c.SessionID, &c.Supersedes, &c.Body, &createdAt); err != nil {
 			return nil, err
+		}
+		if c.Kind == "" {
+			c.Kind = store.CommentKindNote
 		}
 		c.CreatedAt = parseTime(createdAt)
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// --- Ticket Events (append-only audit log) ---
+
+func (s *SQLiteStore) AppendTicketEvent(ctx context.Context, ev store.TicketEvent) (store.TicketEvent, error) {
+	ev.TicketID = strings.TrimSpace(ev.TicketID)
+	ev.Actor = strings.TrimSpace(ev.Actor)
+	ev.SessionID = strings.TrimSpace(ev.SessionID)
+	ev.Kind = strings.TrimSpace(ev.Kind)
+	if ev.TicketID == "" || ev.Kind == "" {
+		return store.TicketEvent{}, fmt.Errorf("%w: ticket_id and kind are required", store.ErrInvalidWork)
+	}
+	if ev.PayloadJSON == "" {
+		ev.PayloadJSON = "{}"
+	}
+	if ev.CreatedAt.IsZero() {
+		ev.CreatedAt = time.Now().UTC()
+	}
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO ticket_events (ticket_id, actor, session_id, kind, payload_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, ev.TicketID, ev.Actor, ev.SessionID, ev.Kind, ev.PayloadJSON, formatTime(ev.CreatedAt))
+	if err != nil {
+		return store.TicketEvent{}, err
+	}
+	ev.Seq, _ = res.LastInsertId()
+	return ev, nil
+}
+
+func (s *SQLiteStore) ListTicketEvents(ctx context.Context, ticketID string, afterSeq int64, limit int) ([]store.TicketEvent, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if strings.TrimSpace(ticketID) != "" {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT seq, ticket_id, actor, session_id, kind, payload_json, created_at
+			FROM ticket_events
+			WHERE ticket_id = ? AND seq > ?
+			ORDER BY seq ASC
+			LIMIT ?
+		`, ticketID, afterSeq, limit)
+	} else {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT seq, ticket_id, actor, session_id, kind, payload_json, created_at
+			FROM ticket_events
+			WHERE seq > ?
+			ORDER BY seq ASC
+			LIMIT ?
+		`, afterSeq, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.TicketEvent{}
+	for rows.Next() {
+		var ev store.TicketEvent
+		var createdAt string
+		if err := rows.Scan(&ev.Seq, &ev.TicketID, &ev.Actor, &ev.SessionID, &ev.Kind, &ev.PayloadJSON, &createdAt); err != nil {
+			return nil, err
+		}
+		ev.CreatedAt = parseTime(createdAt)
+		out = append(out, ev)
+	}
+	return out, rows.Err()
+}
+
+// GetTicketByRef looks up a ticket by UUID, SID, external ref ID, or ID-slug reference.
+func (s *SQLiteStore) GetTicketByRef(ctx context.Context, ref string) (store.Ticket, error) {
+	raw := strings.TrimSpace(ref)
+	if raw == "" {
+		return store.Ticket{}, store.ErrNotFound
+	}
+	base := store.ParseTicketRefID(raw)
+	// Try exact ID or SID (case-insensitive for SID).
+	row := s.db.QueryRowContext(ctx, `
+		SELECT `+ticketColumns+`
+		FROM tickets
+		WHERE id = ? OR LOWER(sid) = LOWER(?)
+		LIMIT 1
+	`, base, base)
+	tk, err := scanTicket(row)
+	if err == nil {
+		return tk, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return store.Ticket{}, err
+	}
+	// Fall back to external_refs.external_id (case-insensitive).
+	row = s.db.QueryRowContext(ctx, `
+		SELECT `+ticketColumnsAliased+`
+		FROM tickets t
+		JOIN external_refs r ON r.ticket_id = t.id
+		WHERE LOWER(r.external_id) = LOWER(?)
+		LIMIT 1
+	`, base)
+	return scanTicket(row)
 }

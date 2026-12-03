@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
+	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/transferkey"
@@ -177,6 +179,16 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	hub.chatMCP = s.serveRelayedChatMCP
 	// Delivery modes (SYR-H50YW) open and merge PRs/MRs through the forge adapters (SYR-QHGWZ).
 	hub.SetForge(s.forges.resolver)
+	// Ephemeral agent-coordination sub-channel lives in an isolated signals.db alongside syre.db.
+	if dbPath := strings.TrimSpace(cfg.DBPath); dbPath != "" && dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file::memory:") {
+		sigPath := filepath.Join(filepath.Dir(dbPath), "signals.db")
+		if sigStore, err := signals.Open(hub.ctx, sigPath); err == nil {
+			sigStore.StartReaper(hub.ctx, signals.DefaultReapInterval, signals.DefaultAckGrace)
+			hub.SetSignalsStore(sigStore)
+		} else {
+			logger.Warn("signals.db unavailable; falling back to in-memory signal store", "path", sigPath, "err", err)
+		}
+	}
 	s.registerRoutes()
 	s.handler = s.guard(s.mux)
 	return s
@@ -458,6 +470,19 @@ func (s *Server) registerRoutes() {
 				return
 			}
 			scopedMCP.ServeHTTP(w, r)
+		}))
+
+		// Universal ticket-bus + ephemeral signal MCP endpoint for external and standalone agents.
+		ticketMCPHandler, ticketMCPSrv := s.hub.TicketMCPHTTPHandler(s.version, TicketMCPOptions{IncludeSignals: true})
+		s.mcpServers = append(s.mcpServers, ticketMCPSrv)
+		s.mux.Handle("/mcp/tickets", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id, ok, _ := s.auth.MCPScope(r)
+			if !ok {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+				return
+			}
+			r = r.WithContext(withAuditActor(withIdentity(r.Context(), id), id.User, auditSourceMCP))
+			ticketMCPHandler.ServeHTTP(w, r)
 		}))
 	}
 

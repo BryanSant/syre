@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
+	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/coder/websocket"
 )
@@ -317,9 +318,15 @@ type Hub struct {
 	// directiveWarned remembers which directives already got the 5-minute warning
 	// (in memory; a restart inside the window may warn again).
 	directiveNow    atomic.Pointer[func() time.Time]
-	directiveKick   chan struct{}
-	directiveWarned map[string]struct{}
-	directiveMu     sync.Mutex
+	directiveKick    chan struct{}
+	directiveWarned  map[string]struct{}
+	directiveMu      sync.Mutex
+	signals          *signals.Store
+	ticketPresence   *TicketPresence
+	progressMu       sync.Mutex
+	progressThrottle map[string]time.Time
+	taskMCPMu        sync.Mutex
+	taskMCP          map[string]*taskMCPEntry
 }
 
 // NewHub constructs a Hub backed by store.Store.
@@ -359,6 +366,13 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 		pulseNow:            time.Now,
 		directiveKick:       make(chan struct{}, 1),
 		directiveWarned:     map[string]struct{}{},
+		ticketPresence:      newTicketPresence(),
+		progressThrottle:    map[string]time.Time{},
+		taskMCP:             map[string]*taskMCPEntry{},
+	}
+	if sigStore, err := signals.Open(hctx, ":memory:"); err == nil {
+		h.signals = sigStore
+		sigStore.StartReaper(hctx, signals.DefaultReapInterval, signals.DefaultAckGrace)
 	}
 	h.setDirectiveClock(time.Now)
 	h.questions.init()
@@ -444,6 +458,10 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 	h.flushMetrics(ctx, true)
 	h.flushBlocks(ctx)
 	h.cancel()
+	if st := h.SignalsStore(); st != nil {
+		_ = st.Close()
+	}
+	h.closeAllTaskMCP()
 
 	h.mu.Lock()
 	workers := make([]*workerConn, 0, len(h.workers))

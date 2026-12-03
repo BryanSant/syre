@@ -447,9 +447,20 @@ func TestAskUserBlocksUntilAnswerAndTokenAuth(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	// Every agent chat gets ask_user plus the human-control tools; no fleet tools.
-	if want := []string{"ask_user", "recent_events", "release_hold", "request_user_action"}; !slices.Equal(names, want) {
-		t.Fatalf("non-fleet chat tools: %v, want %v", names, want)
+	// Every non-fleet agent chat gets ask_user, human-control tools, and the unified ticket/signal bus (no fleet tools).
+	nameSet := map[string]bool{}
+	for _, n := range names {
+		nameSet[n] = true
+	}
+	for _, req := range []string{"ask_user", "recent_events", "release_hold", "request_user_action", "ticket_next", "ticket_get", "ticket_search", "signal_send", "signal_read"} {
+		if !nameSet[req] {
+			t.Fatalf("non-fleet chat missing %q; tools = %v", req, names)
+		}
+	}
+	for _, forbidden := range []string{"fleet_status", "manage_work", "set_policy", "control"} {
+		if nameSet[forbidden] {
+			t.Fatalf("non-fleet chat must not expose fleet tool %q; tools = %v", forbidden, names)
+		}
 	}
 
 	type result struct {

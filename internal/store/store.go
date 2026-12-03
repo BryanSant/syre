@@ -728,9 +728,16 @@ type Store interface {
 	UpdateTracker(ctx context.Context, t Tracker) error
 	DeleteTracker(ctx context.Context, id string) error
 
-	// Short comments posted on tickets (agent sessions and operators).
+	// Typed comments posted on tickets (agent sessions and operators).
 	CreateTicketComment(ctx context.Context, c TicketComment) (TicketComment, error)
 	ListTicketComments(ctx context.Context, ticketID string) ([]TicketComment, error)
+
+	// Append-only ticket audit log and cursorable event stream.
+	AppendTicketEvent(ctx context.Context, ev TicketEvent) (TicketEvent, error)
+	ListTicketEvents(ctx context.Context, ticketID string, afterSeq int64, limit int) ([]TicketEvent, error)
+
+	// GetTicketByRef looks up a ticket by UUID, SID, external ref ID, or ID-slug reference.
+	GetTicketByRef(ctx context.Context, ref string) (Ticket, error)
 
 	// UpsertAttempt inserts or updates one attempt row. Attempt 0 assigns the next
 	// number for the ticket (or, with no ticket, for the task). tickets.attempt is
@@ -750,8 +757,12 @@ type Store interface {
 	GetTicketRollup(ctx context.Context, id string) (TicketRollup, error)
 
 	// Ticket leases & ready queue (SYR-DXMYY, docs/design/work.md).
-	// ClaimTicket atomically transitions a dispatchable ready ticket to running with a lease.
+	// ClaimTicket atomically transitions a dispatchable ready ticket to running with a fleet lease.
 	ClaimTicket(ctx context.Context, ticketID, workerID, taskID string, now time.Time, ttl time.Duration) (Ticket, bool, error)
+	// ClaimTicketExternal atomically claims a ready (or optionally backlog) non-container ticket for an external agent.
+	ClaimTicketExternal(ctx context.Context, ticketID, actor, sessionID string, allowBacklog bool, now time.Time, ttl time.Duration) (Ticket, bool, error)
+	// RenewExternalLease extends lease_expires_at and lease_heartbeat_at for active external leases held by sessionID.
+	RenewExternalLease(ctx context.Context, sessionID string, now time.Time, ttl time.Duration) (int, error)
 	// ReleaseTicket clears a ticket's lease and optionally transitions it to nextStatus.
 	ReleaseTicket(ctx context.Context, ticketID, nextStatus string) (Ticket, bool, error)
 	// MoveTicketLease hands a ticket's lease to taskID on workerID with status (running or

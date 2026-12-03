@@ -25,8 +25,11 @@ type ticketCheckInput struct {
 }
 
 type ticketCommentInput struct {
-	TicketID string `json:"ticket_id,omitempty" jsonschema:"Optional ticket id or sid; if provided it must match this session's own ticket"`
-	Text     string `json:"text" jsonschema:"Short progress note or comment (at most 500 characters)"`
+	TicketID   string `json:"ticket_id,omitempty" jsonschema:"Optional ticket id or sid; if provided it must match this session's own ticket"`
+	Type       string `json:"type,omitempty" jsonschema:"Comment type: note, progress (default; short, <= 500 chars), or decision (pinned in digests)"`
+	Text       string `json:"text,omitempty" jsonschema:"Comment body (alias for body)"`
+	Body       string `json:"body,omitempty" jsonschema:"Markdown comment body"`
+	Supersedes string `json:"supersedes,omitempty" jsonschema:"Optional comment ID that this decision/comment supersedes"`
 }
 
 type ticketFollowupInput struct {
@@ -141,6 +144,9 @@ func (h *Hub) addChatTicketTools(srv *mcp.Server, cs store.ChatSession) {
 				remaining++
 			}
 		}
+		h.appendTicketEvent(ctx, updated.ID, TicketCaller{Actor: "agent/syre", SessionID: chatID}, store.TicketEventChecked, map[string]any{
+			"index": idx, "done": true, "remaining": remaining,
+		})
 		return jsonToolResult(map[string]any{
 			"ok":         true,
 			"ticket_sid": updated.SID,
@@ -153,28 +159,48 @@ func (h *Hub) addChatTicketTools(srv *mcp.Server, cs store.ChatSession) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "ticket_comment",
-		Description: "Post a short progress note or comment (<= 500 characters) on this session's ticket.",
+		Description: "Post a typed comment on this session's ticket: note, progress (short, <= 500 chars), or decision (pinned in digests and propagated to dependent tickets).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ticketCommentInput) (*mcp.CallToolResult, any, error) {
 		curCS, tk, _, err := h.sessionTicketScope(ctx, chatID, in.TicketID)
 		if err != nil {
 			return nil, nil, err
 		}
-		body := strings.TrimSpace(in.Text)
+		body := strings.TrimSpace(in.Body)
+		if body == "" {
+			body = strings.TrimSpace(in.Text)
+		}
 		if body == "" {
 			return nil, nil, errors.New("text is required")
 		}
-		if utf8.RuneCountInString(body) > store.MaxTicketCommentChars {
-			return nil, nil, fmt.Errorf("comment text exceeds %d characters", store.MaxTicketCommentChars)
+		kind := strings.ToLower(strings.TrimSpace(in.Type))
+		if kind == "" {
+			kind = store.CommentKindProgress
+		}
+		if !store.ValidCommentKind(kind) {
+			return nil, nil, fmt.Errorf("unknown comment type %q", kind)
+		}
+		maxChars := store.MaxTypedCommentChars
+		if kind == store.CommentKindProgress {
+			maxChars = store.MaxTicketCommentChars
+		}
+		if utf8.RuneCountInString(body) > maxChars {
+			return nil, nil, fmt.Errorf("comment text exceeds %d characters", maxChars)
 		}
 		created, err := h.store.CreateTicketComment(ctx, store.TicketComment{
-			TicketID:  tk.ID,
-			Author:    curCS.SID,
-			Body:      body,
-			CreatedAt: time.Now().UTC(),
+			TicketID:   tk.ID,
+			Kind:       kind,
+			Author:     curCS.SID,
+			SessionID:  curCS.ID,
+			Supersedes: strings.TrimSpace(in.Supersedes),
+			Body:       body,
+			CreatedAt:  time.Now().UTC(),
 		})
 		if err != nil {
 			return nil, nil, err
 		}
+		h.appendTicketEvent(ctx, tk.ID, TicketCaller{Actor: curCS.SID, SessionID: curCS.ID}, store.TicketEventCommented, map[string]any{
+			"comment_id": created.ID, "kind": created.Kind,
+		})
 		h.ticketCommented(ctx, tk.ID)
 		return jsonToolResult(map[string]any{
 			"ok":         true,
@@ -221,6 +247,115 @@ func (h *Hub) addChatTicketTools(srv *mcp.Server, cs store.ChatSession) {
 			"followup":   f,
 			"count":      len(all),
 		})
+	})
+
+	// Managed fleet sessions also get read-only project ticket discovery and the ephemeral
+	// agent-coordination signal sub-channel (writes remain scoped to their leased ticket).
+	var allowedProjects []string
+	if cs.ProjectID != "" {
+		allowedProjects = []string{cs.ProjectID}
+	}
+	scopedOpts := TicketMCPOptions{
+		DefaultActor:    cs.SID,
+		ScopedTicketID:  h.chatTicketID(context.Background(), cs),
+		AllowedProjects: allowedProjects,
+		IncludeSignals:  true,
+	}
+	h.AddSignalTools(srv, scopedOpts)
+	h.addManagedReadOnlyTicketTools(srv, scopedOpts)
+}
+
+func (h *Hub) addManagedReadOnlyTicketTools(srv *mcp.Server, opts TicketMCPOptions) {
+	srv.AddTool(&mcp.Tool{
+		Name:        "ticket_search",
+		Description: "Search tickets in this project to read upstream decisions or sibling work (read-only).",
+		InputSchema: tsObj(ticketSchemaObj{
+			"query": tsStr("filter query, e.g. `kind:bug status:done epic:tk-abc12`"),
+			"limit": ticketSchemaObj{"type": "integer", "description": "max results (default 20)"},
+		}),
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var in TicketSearchIn
+		if err := decodeTicketArgs(req.Params.Arguments, &in); err != nil {
+			return ticketErrResult(err), nil
+		}
+		out, err := h.TicketSearch(ctx, callerFromMCPRequest(req, opts), in)
+		if err != nil {
+			return ticketErrResult(err), nil
+		}
+		return ticketTextResult(renderTicketSearch(out), out), nil
+	})
+
+	srv.AddTool(&mcp.Tool{
+		Name:        "ticket_tree",
+		Description: "Inspect an initiative or epic hierarchy with progress rollups (read-only).",
+		InputSchema: tsObj(ticketSchemaObj{
+			"id":          tsStr("initiative or epic ref"),
+			"hide_closed": ticketSchemaObj{"type": "boolean"},
+		}),
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var in TicketTreeIn
+		if err := decodeTicketArgs(req.Params.Arguments, &in); err != nil {
+			return ticketErrResult(err), nil
+		}
+		out, err := h.TicketTree(ctx, callerFromMCPRequest(req, opts), in)
+		if err != nil {
+			return ticketErrResult(err), nil
+		}
+		return ticketTextResult(renderTicketTree(out), out), nil
+	})
+}
+
+// addReadOnlyContextTools registers read-only ticket and signal inspection tools for
+// side-conversation question answerers (no ask_user, no mutations).
+func (h *Hub) addReadOnlyContextTools(srv *mcp.Server, opts TicketMCPOptions) {
+	srv.AddTool(&mcp.Tool{
+		Name:        "ticket_get",
+		Description: "Read a ticket's details, upstream blocker decisions, and comment digest (read-only).",
+		InputSchema: tsObj(ticketSchemaObj{
+			"id":      tsStr("ticket ID, SID, or ID-slug reference"),
+			"include": ticketSchemaObj{"type": "array", "items": tsEnum("", []string{"comments", "children"})},
+		}, "id"),
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var in TicketGetIn
+		if err := decodeTicketArgs(req.Params.Arguments, &in); err != nil {
+			return ticketErrResult(err), nil
+		}
+		out, err := h.TicketGet(ctx, callerFromMCPRequest(req, opts), in)
+		if err != nil {
+			return ticketErrResult(err), nil
+		}
+		return ticketTextResult(renderTicketDetail(out, ticketDetailOptions{Untrusted: true}), out), nil
+	})
+	h.addManagedReadOnlyTicketTools(srv, opts)
+	srv.AddTool(&mcp.Tool{
+		Name:        "signal_read",
+		Description: "Read recent ephemeral coordination signals on a ticket or epic (read-only).",
+		InputSchema: tsObj(ticketSchemaObj{
+			"scope":     tsStr("ticket or epic reference"),
+			"since_seq": ticketSchemaObj{"type": "integer"},
+			"limit":     ticketSchemaObj{"type": "integer"},
+		}, "scope"),
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var in struct {
+			Scope    string `json:"scope"`
+			SinceSeq int64  `json:"since_seq"`
+			Limit    int    `json:"limit"`
+		}
+		if err := decodeTicketArgs(req.Params.Arguments, &in); err != nil {
+			return ticketErrResult(err), nil
+		}
+		sigs, nextSeq, tk, err := h.SignalRead(ctx, callerFromMCPRequest(req, opts), in.Scope, in.SinceSeq, in.Limit, false, 0)
+		if err != nil {
+			return ticketErrResult(err), nil
+		}
+		ref := store.TicketRef(tk)
+		return ticketTextResult(renderSignals(ref, sigs, nextSeq), ticketSchemaObj{
+			"scope": ref, "next_seq": nextSeq, "signals": sigs,
+		}), nil
 	})
 }
 

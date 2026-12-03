@@ -202,9 +202,23 @@ type AutonomyPolicy struct {
 	QuestionAutonomy   string `json:"question_autonomy,omitempty"`
 }
 
-// TicketLease records the active worker lease on a running or needs_you ticket.
+// Ticket lease holder types.
+const (
+	LeaseHolderFleet    = "fleet"
+	LeaseHolderExternal = "external"
+)
+
+// DefaultExternalTicketLeaseTTL is the default idle TTL for an external agent lease.
+const DefaultExternalTicketLeaseTTL = 20 * time.Minute
+
+// TicketLease records the active lease on a running or needs_you ticket.
+// Fleet leases carry WorkerID/TaskID (renewed by syred heartbeats); external
+// agent leases carry Actor/SessionID (renewed by MCP activity).
 type TicketLease struct {
-	WorkerID    string     `json:"worker_id"`
+	HolderType  string     `json:"holder_type,omitempty"` // "fleet" | "external"
+	Actor       string     `json:"actor,omitempty"`
+	SessionID   string     `json:"session_id,omitempty"`
+	WorkerID    string     `json:"worker_id,omitempty"`
 	TaskID      string     `json:"task_id,omitempty"`
 	ExpiresAt   time.Time  `json:"expires_at"`
 	HeartbeatAt *time.Time `json:"heartbeat_at,omitzero"`
@@ -215,7 +229,10 @@ type TicketLease struct {
 type ExpiredTicketLease struct {
 	Ticket      Ticket `json:"ticket"`
 	PriorStatus string `json:"prior_status"`
-	WorkerID    string `json:"worker_id"`
+	HolderType  string `json:"holder_type,omitempty"`
+	Actor       string `json:"actor,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	WorkerID    string `json:"worker_id,omitempty"`
 	TaskID      string `json:"task_id,omitempty"`
 }
 
@@ -238,6 +255,7 @@ type TicketHints struct {
 type Ticket struct {
 	ID           string           `json:"id"`
 	SID          string           `json:"sid"`
+	Slug         string           `json:"slug,omitempty"`
 	ProjectID    string           `json:"project_id"`
 	ParentID     string           `json:"parent_id,omitempty"`
 	Kind         string           `json:"kind"`
@@ -247,6 +265,7 @@ type Ticket struct {
 	Labels       []string         `json:"labels"`
 	Priority     string           `json:"priority"`
 	Status       string           `json:"status"`
+	Assignee     string           `json:"assignee,omitempty"`
 	OrphanPolicy string           `json:"orphan_policy"`
 	Hints        TicketHints      `json:"hints,omitzero"`
 	VerifyCmd    string           `json:"verify_cmd,omitempty"`
@@ -273,6 +292,68 @@ func TicketDisplayID(t Ticket) string {
 		return t.Ref.ExternalID
 	}
 	return t.SID
+}
+
+// TicketRef returns the human-readable reference for t: DisplayID + "-" + Slug when Slug is set.
+func TicketRef(t Ticket) string {
+	id := TicketDisplayID(t)
+	if t.Slug != "" {
+		return id + "-" + t.Slug
+	}
+	return id
+}
+
+// ParseTicketRefID strips an optional trailing slug from a ticket reference
+// (e.g. "tk-7qk3m-compiler-warnings" -> "tk-7qk3m", "SYR-7QK3M-foo" -> "SYR-7QK3M").
+// UUIDs and bare IDs/SIDs are returned unchanged.
+func ParseTicketRefID(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return ""
+	}
+	// UUIDs (36 chars with 4 hyphens) should not be stripped.
+	if len(ref) == 36 && ref[8] == '-' && ref[13] == '-' && ref[18] == '-' && ref[23] == '-' {
+		return ref
+	}
+	// SIDs look like "tk-xxxxx" (2-letter prefix + "-" + 5 base32 chars) or external refs like "SYR-7QK3M".
+	// If there is a second hyphen, everything after it is the slug.
+	first := strings.IndexByte(ref, '-')
+	if first <= 0 {
+		return ref
+	}
+	rest := ref[first+1:]
+	second := strings.IndexByte(rest, '-')
+	if second <= 0 {
+		return ref
+	}
+	return ref[:first+1+second]
+}
+
+// NormalizeTicketSlug sanitizes a slug to lowercase [a-z0-9-] up to 24 chars, or derives one from title.
+func NormalizeTicketSlug(slug, title string) string {
+	src := strings.TrimSpace(slug)
+	if src == "" {
+		src = strings.TrimSpace(title)
+	}
+	if src == "" {
+		return ""
+	}
+	var b strings.Builder
+	prevDash := true
+	for _, r := range strings.ToLower(src) {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+			b.WriteRune(r)
+			prevDash = false
+		case !prevDash:
+			b.WriteByte('-')
+			prevDash = true
+		}
+		if b.Len() >= 24 {
+			break
+		}
+	}
+	return strings.Trim(b.String(), "-")
 }
 
 // Attempt is one loop iteration of a ticket or an ad-hoc task.
@@ -364,6 +445,8 @@ func NormalizeAndValidateTicket(t *Ticket) error {
 	if !ValidAutonomyApprovalMode(t.Autonomy.ApprovalMode) {
 		return fmt.Errorf("%w: unknown autonomy.approval_mode %q", ErrInvalidWork, t.Autonomy.ApprovalMode)
 	}
+	t.Slug = NormalizeTicketSlug(t.Slug, t.Title)
+	t.Assignee = strings.TrimSpace(t.Assignee)
 	if t.Acceptance == nil {
 		t.Acceptance = []AcceptanceItem{}
 	}
@@ -459,17 +542,76 @@ type TicketDigestLine struct {
 	Attempt  int    `json:"attempt,omitzero"`
 }
 
-// MaxTicketCommentChars is the maximum length (in runes) of a ticket comment body.
-const MaxTicketCommentChars = 500
+// MaxTicketCommentChars is the maximum length (in runes) of a short progress comment.
+// Typed comments such as decision, resolution, question, answer, and note allow up to
+// MaxTypedCommentChars and are token-budgeted at read time.
+const (
+	MaxTicketCommentChars = 500
+	MaxTypedCommentChars  = 16000
+)
 
-// TicketComment is a short progress note or comment posted on a ticket.
-type TicketComment struct {
-	ID        string    `json:"id"`
-	TicketID  string    `json:"ticket_id"`
-	Author    string    `json:"author"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
+// Ticket comment kinds (ka vocabulary).
+const (
+	CommentKindNote       = "note"
+	CommentKindProgress   = "progress"
+	CommentKindDecision   = "decision"
+	CommentKindQuestion   = "question"
+	CommentKindAnswer     = "answer"
+	CommentKindResolution = "resolution"
+)
+
+// TicketCommentKinds lists all valid typed comment kinds.
+var TicketCommentKinds = []string{
+	CommentKindNote,
+	CommentKindProgress,
+	CommentKindDecision,
+	CommentKindQuestion,
+	CommentKindAnswer,
+	CommentKindResolution,
 }
+
+// ValidCommentKind reports whether k is a valid ticket comment kind.
+func ValidCommentKind(k string) bool {
+	return slices.Contains(TicketCommentKinds, k)
+}
+
+// TicketComment is a typed, attributable comment posted on a ticket.
+type TicketComment struct {
+	ID         string    `json:"id"`
+	TicketID   string    `json:"ticket_id"`
+	Kind       string    `json:"kind"`
+	Author     string    `json:"author"`
+	SessionID  string    `json:"session_id,omitempty"`
+	Supersedes string    `json:"supersedes,omitempty"`
+	Body       string    `json:"body"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// TicketEvent is one append-only audit log entry for a ticket.
+type TicketEvent struct {
+	Seq         int64     `json:"seq"`
+	TicketID    string    `json:"ticket_id"`
+	Actor       string    `json:"actor"`
+	SessionID   string    `json:"session_id,omitempty"`
+	Kind        string    `json:"kind"`
+	PayloadJSON string    `json:"payload_json,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// TicketEvent kinds.
+const (
+	TicketEventCreated      = "created"
+	TicketEventUpdated      = "updated"
+	TicketEventClaimed      = "claimed"
+	TicketEventReleased     = "released"
+	TicketEventLeaseExpired = "lease_expired"
+	TicketEventTransitioned = "transitioned"
+	TicketEventChecked      = "checked"
+	TicketEventCommented    = "commented"
+	TicketEventAsked        = "asked"
+	TicketEventAnswered     = "answered"
+	TicketEventPromoted     = "signal_promoted"
+)
 
 // TaskFollowup is a proposed follow-up ticket recorded by an agent session via ticket_followup.
 type TaskFollowup struct {

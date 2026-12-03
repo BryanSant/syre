@@ -1065,6 +1065,7 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		// the PTY spawn run in a goroutine so the read loop keeps serving stdin, cancel,
 		// resize and WebSocket pings during a slow checkout.
 		taskID := p.TaskID
+		p.MCPServers = d.relayMCPServers("task-"+taskID, p.MCPServers)
 		if err := d.runner.StartTaskAsync(daemonCtx, p, func(err error) {
 			d.logger.Error("start task failed", "task_id", taskID, "err", err)
 		}); err != nil {

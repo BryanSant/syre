@@ -85,6 +85,18 @@ func (d *ClaudeDriver) buildCommand(l shellLookup, opts LaunchOptions) LaunchSpe
 		args = append(args, "--effort", e)
 	}
 	args = append(args, "--session-id", d.newSession(opts.TaskID))
+	var cleanupFiles []string
+	if len(opts.MCPServers) > 0 {
+		if path, err := WritePrivateMCPConfig(opts.MCPServers, false); err == nil && path != "" {
+			cleanupFiles = append(cleanupFiles, path)
+			args = append(args, "--mcp-config", path)
+			for _, srv := range opts.MCPServers {
+				if name := strings.TrimSpace(srv.Name); name != "" {
+					args = append(args, "--allowedTools", "mcp__"+name)
+				}
+			}
+		}
+	}
 	// "--" terminates option parsing so a prompt that begins with '-' (for example
 	// "--dangerously-skip-permissions") can never be interpreted as a CLI flag.
 	if opts.Mode == "interactive" {
@@ -95,10 +107,13 @@ func (d *ClaudeDriver) buildCommand(l shellLookup, opts LaunchOptions) LaunchSpe
 		args = append(args, "-p", "--", opts.Prompt)
 	}
 	env := applyEnvMap(opts.Env, gitBashAgentEnv(l, "claude", opts.UseGitBash))
+	env = applyEnvMap(env, ClaudeMCPTimeoutEnv(opts.MCPServers))
+	env = applyEnvMap(env, ChildMCPEnv(opts.MCPServers))
 	return LaunchSpec{
-		Binary: bin,
-		Args:   args,
-		Env:    env,
+		Binary:       bin,
+		Args:         args,
+		Env:          env,
+		CleanupFiles: cleanupFiles,
 	}
 }
 

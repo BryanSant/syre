@@ -2,6 +2,9 @@ package controller
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"errors"
 	"net/http"
@@ -10,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -377,6 +381,10 @@ func bearerToken(r *http.Request) string {
 // on reaches it: a token presented through another machine's link is refused. The hub
 // serves no per-chat MCP over HTTP.
 func (s *Server) serveRelayedChatMCP(w http.ResponseWriter, r *http.Request, workerID string) {
+	if rawID := r.PathValue("id"); strings.HasPrefix(rawID, "task-") {
+		s.serveRelayedTaskMCP(w, r, workerID, strings.TrimPrefix(rawID, "task-"))
+		return
+	}
 	cs, ok := s.hub.verifyChatToken(r.Context(), r.PathValue("id"), bearerToken(r))
 	if !ok || workerID == "" || cs.WorkerID != workerID {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
@@ -391,8 +399,103 @@ func (s *Server) serveRelayedChatMCP(w http.ResponseWriter, r *http.Request, wor
 	s.hub.chatMCPHandler(cs).ServeHTTP(w, r)
 }
 
-// chatMCPHandler returns the chat's cached MCP handler: ask_user always, ticket tools
-// when the session is working on a ticket, and fleet tools only when fleet_tools is set.
+type taskMCPEntry struct {
+	token    string
+	workerID string
+	handler  http.Handler
+	srv      *mcp.Server
+}
+
+func (h *Hub) ensureTaskMCPServer(workerID, taskID string) (protocol.AgentMCPServer, bool) {
+	if strings.TrimSpace(taskID) == "" || strings.TrimSpace(workerID) == "" {
+		return protocol.AgentMCPServer{}, false
+	}
+	h.taskMCPMu.Lock()
+	defer h.taskMCPMu.Unlock()
+	if h.taskMCP == nil {
+		h.taskMCP = map[string]*taskMCPEntry{}
+	}
+	entry := h.taskMCP[taskID]
+	if entry == nil {
+		var raw [24]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			return protocol.AgentMCPServer{}, false
+		}
+		entry = &taskMCPEntry{
+			token:    hex.EncodeToString(raw[:]),
+			workerID: workerID,
+		}
+		h.taskMCP[taskID] = entry
+	} else {
+		entry.workerID = workerID
+	}
+	return protocol.AgentMCPServer{
+		Name:               "syre",
+		URL:                protocol.MCPChatPathPrefix + "task-" + taskID,
+		Relay:              true,
+		Headers:            map[string]string{"Authorization": "Bearer " + entry.token},
+		ToolTimeoutSeconds: h.mcpToolTimeoutSeconds(),
+	}, true
+}
+
+func (h *Hub) closeAllTaskMCP() {
+	h.taskMCPMu.Lock()
+	entries := h.taskMCP
+	h.taskMCP = map[string]*taskMCPEntry{}
+	h.taskMCPMu.Unlock()
+	for _, e := range entries {
+		if e != nil && e.srv != nil {
+			closeMCPServerSessions(e.srv)
+		}
+	}
+}
+
+func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, workerID, taskID string) {
+	tok := bearerToken(r)
+	s.hub.taskMCPMu.Lock()
+	entry := s.hub.taskMCP[taskID]
+	if entry == nil || workerID == "" || entry.workerID != workerID || tok == "" || subtle.ConstantTimeCompare([]byte(entry.token), []byte(tok)) != 1 {
+		s.hub.taskMCPMu.Unlock()
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+	handler := entry.handler
+	if handler == nil {
+		opts := TicketMCPOptions{
+			DefaultActor:   "agent/task-" + taskID,
+			IncludeSignals: true,
+		}
+		if tk, err := s.hub.store.GetTask(r.Context(), taskID); err == nil {
+			if tk.SID != "" {
+				opts.DefaultActor = tk.SID
+			}
+			if tk.ProjectID != "" && tk.ProjectID != store.DefaultProjectID {
+				opts.AllowedProjects = []string{tk.ProjectID}
+			}
+			if tk.TicketID != "" {
+				opts.ScopedTicketID = tk.TicketID
+			}
+		}
+		h, srv := s.hub.TicketMCPHTTPHandler(s.version, opts)
+		entry.handler = h
+		entry.srv = srv
+		handler = h
+	}
+	s.hub.taskMCPMu.Unlock()
+
+	r = r.WithContext(withAuditActor(r.Context(), "agent-task:"+taskID, auditSourceMCP))
+	handler.ServeHTTP(w, r)
+}
+
+// chatMCPHandler returns the chat's cached MCP handler:
+//   - Question side-conversation chats (QuestionID != ""): read-only ticket & signal tools only
+//     (no ask_user, no writes, no fleet control).
+//   - Ticket-bound chats (including cross-reviewers): ask_user, scoped ticket write tools,
+//     read-only project ticket discovery, ephemeral signals, and human-control tools.
+//   - Non-ticket managed chats: ask_user, full ticket-bus + ephemeral signal tools (scoped to
+//     the chat's project when set), and human-control tools.
+//   - Executor chats (FleetTools == true): fleet MCP tools, ask_user, answer_question, and
+//     human-control tools.
 func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	ticketID := h.chatTicketID(context.Background(), cs)
 	rt := h.chatRT(cs.ID)
@@ -401,47 +504,76 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	if rt.mcp != nil && rt.mcpFleet == cs.FleetTools && rt.mcpTicketID == ticketID {
 		return rt.mcp
 	}
+	v := h.version
+	if v == "" {
+		v = "1.0.0"
+	}
 	var srv *mcp.Server
 	var control HumanControlBackend
-	if cs.FleetTools && h.chatFleetBackend != nil {
-		srv = newMCPServer(h.chatFleetBackend, h.version, nil, h.chatConfirm(cs.ID))
+	switch {
+	case cs.QuestionID != "":
+		srv = mcp.NewServer(&mcp.Implementation{Name: "syre", Version: v}, &mcp.ServerOptions{
+			Instructions: "Read-only Syre ticket and signal tools for answering the user's clarifying question. Do not attempt to mutate state or ask the user.",
+		})
+		var allowedProjects []string
+		if cs.ProjectID != "" && cs.ProjectID != store.DefaultProjectID {
+			allowedProjects = []string{cs.ProjectID}
+		}
+		h.addReadOnlyContextTools(srv, TicketMCPOptions{
+			DefaultActor:    cs.SID,
+			AllowedProjects: allowedProjects,
+		})
+	case cs.FleetTools && h.chatFleetBackend != nil:
+		srv = newMCPServer(h.chatFleetBackend, v, nil, h.chatConfirm(cs.ID))
 		control, _ = h.chatFleetBackend.(HumanControlBackend)
-	} else {
-		v := h.version
-		if v == "" {
-			v = "1.0.0"
-		}
-		srv = mcp.NewServer(&mcp.Implementation{Name: "syre", Version: v}, nil)
+	default:
+		srv = mcp.NewServer(&mcp.Implementation{Name: "syre", Version: v}, &mcp.ServerOptions{
+			Instructions: TicketBusInstructions,
+		})
 	}
-	chatID := cs.ID
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "ask_user",
-		Description: askUserDescription,
-		InputSchema: askUserSchema,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in askUserInput) (*mcp.CallToolResult, any, error) {
-		ans, err := h.askUser(ctx, chatID, in)
-		if err != nil {
-			return nil, nil, err
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: ans}}}, nil, nil
-	})
-	if ticketID != "" {
-		h.addChatTicketTools(srv, cs)
-	}
-	if cs.FleetTools {
+	if cs.QuestionID == "" {
+		chatID := cs.ID
 		mcp.AddTool(srv, &mcp.Tool{
-			Name: "answer_question",
-			Description: "Decide a question the user delegated to you (\"Let the executor decide\"): give the option you choose (label or number) " +
-				"or a text answer, and a rationale the user sees as the receipt. Only for questions Syre handed to you.",
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in answerQuestionInput) (*mcp.CallToolResult, any, error) {
-			res, err := h.decideDelegated(ctx, chatID, in)
+			Name:        "ask_user",
+			Description: askUserDescription,
+			InputSchema: askUserSchema,
+		}, func(ctx context.Context, _ *mcp.CallToolRequest, in askUserInput) (*mcp.CallToolResult, any, error) {
+			ans, err := h.askUser(ctx, chatID, in)
 			if err != nil {
 				return nil, nil, err
 			}
-			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res}}}, nil, nil
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: ans}}}, nil, nil
 		})
+		if ticketID != "" {
+			h.addChatTicketTools(srv, cs)
+		} else if !cs.FleetTools {
+			var allowedProjects []string
+			if cs.ProjectID != "" && cs.ProjectID != store.DefaultProjectID {
+				allowedProjects = []string{cs.ProjectID}
+			}
+			busOpts := TicketMCPOptions{
+				DefaultActor:    cs.SID,
+				AllowedProjects: allowedProjects,
+				IncludeSignals:  true,
+			}
+			h.AddTicketBusTools(srv, busOpts)
+			h.AddTicketBusResources(srv, busOpts)
+		}
+		if cs.FleetTools {
+			mcp.AddTool(srv, &mcp.Tool{
+				Name: "answer_question",
+				Description: "Decide a question the user delegated to you (\"Let the executor decide\"): give the option you choose (label or number) " +
+					"or a text answer, and a rationale the user sees as the receipt. Only for questions Syre handed to you.",
+			}, func(ctx context.Context, _ *mcp.CallToolRequest, in answerQuestionInput) (*mcp.CallToolResult, any, error) {
+				res, err := h.decideDelegated(ctx, chatID, in)
+				if err != nil {
+					return nil, nil, err
+				}
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res}}}, nil, nil
+			})
+		}
+		h.addChatControlTools(srv, cs, control)
 	}
-	h.addChatControlTools(srv, cs, control)
 	if rt.mcpSrv != nil {
 		closeMCPServerSessions(rt.mcpSrv)
 	}

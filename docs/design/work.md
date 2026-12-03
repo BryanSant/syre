@@ -5,21 +5,33 @@ Related: [autopilot.md](autopilot.md) (how work is executed), [prd.md](../prd.md
 
 ## Decisions
 
-1. **The hub owns live work state** in SQLite. Autopilot needs atomic leases, DAG unblocking
-   and several state transitions per second; a git-backed store can't give that without
-   conflicts. The hub is already the single always-on authority.
-2. **The data model is KanArtist's.** Hierarchy, IDs, statuses, acceptance items, comments,
-   questions and `blocked_by` follow the ka Store Spec (`../ka/spec/v1`), reusing
-   `github.com/KanArtist/ka/pkg/kaspec` types and validation where they fit. Users who know ka
-   know Syre's board.
+1. **The hub owns live work state in SQLite as the universal message bus and audit log.**
+   Autopilot needs atomic leases, DAG unblocking and several state transitions per second; a
+   git-backed store can't give that without conflicts. The hub is already the single always-on
+   authority. Agents avoid point-to-point messaging and instead coordinate through tickets and
+   their attached ephemeral signal channels, leaving a clean, attributable audit log of how work
+   progressed across fleet workers, external agents and humans.
+2. **The data model builds on KanArtist's.** Hierarchy, `ID-slug` references, statuses,
+   acceptance items, typed comments (`note`, `progress`, `decision`, `question`/`answer`,
+   `resolution`), questions and `blocked_by` follow the ka Store Spec (`../ka/spec/v1`), reusing
+   `github.com/KanArtist/ka/pkg/kaspec` types and validation where they fit, without the
+   git-backed storage machinery. Users who know ka know Syre's board.
 3. **External trackers are sync adapters**, not sources of truth for runtime state. ka is the
    first adapter (two-way); GitHub Projects, GitLab issues, Jira, Linear and Obsidian follow on
    the same interface.
-4. **Agents never talk to a tracker or the hub directly.** They use ka-like MCP tools served by
-   their local `syred`, which relays to the hub (the existing per-chat MCP relay).
-5. **One ticket per lease.** A daemon leases one ticket at a time. Batch checkout of an epic or
-   chain is deferred: hub↔daemon traffic costs no tokens, so batching only helps offline or
-   flaky machines.
+4. **Every agent cooperates through `syred`'s MCP.** Both Syre-managed fleet sessions and
+   external/standalone agents connect to `syred`'s MCP (relayed over the hub link on fleet
+   machines, or via URL + scoped bearer token off-fleet) using one shared `ticket_*` and
+   `signal_*` vocabulary with role-based scoping. Agents never talk to external trackers
+   directly.
+5. **Two-tier information model: durable ticket record vs. ephemeral agent signals.**
+   Information that matters to humans, future tickets or external trackers lives permanently in
+   `syre.db` (ticket fields, typed comments, append-only `ticket_events`). High-frequency
+   agent-to-agent coordination chatter rides alongside tickets and epics in a deliberately
+   temporary, isolated SQLite sub-channel (`signals.db`) that reaps automatically.
+6. **One ticket per lease.** A worker or external agent leases one ticket at a time. Batch
+   checkout of an epic or chain is deferred: hub↔daemon traffic costs no tokens, so batching
+   only helps offline or flaky machines.
 
 ## Hierarchy
 
@@ -75,14 +87,16 @@ ka fields, plus Syre's runtime fields:
 
 | Field | Owner | Notes |
 |---|---|---|
-| `id`, `sid`, `project`, `parent`, `kind`, `title`, `body`, `acceptance[]`, `labels`, `priority` | human / tracker | ka semantics |
+| `id`, `sid`, `slug`, `project`, `parent`, `kind`, `title`, `body`, `acceptance[]`, `labels`, `priority`, `assignee` | human / tracker | ka semantics; tools accept bare ID/SID or `ID-slug` reference and always display `ID-slug` |
 | `blocked_by[]` | human / tracker / Executor | DAG; cycles rejected |
 | `repo_bindings[]` | human / Executor | |
 | `hints` | human / Executor | `machine`, `agent`, `model`, `effort`, `os`, `arch`, `gpu`, `min_ram_gb`, `tools[]` |
 | `verify_cmd` | human / Executor | ticket-level command; how it runs is in [autopilot.md](autopilot.md). When it is empty, each repo's `verify_cmd` runs in that repo's worktree |
 | `autonomy` | project default, per-ticket override | `retry_limit`, `cross_review`, `escalate_on_blocker`, `expand_scope`, `optimistic_chaining`, `approval_mode` (`autonomous` default \| `ask`) |
 | `status` | Syre | see below |
-| `lease` | Syre | `worker_id`, `task_id`, `expires_at`, `heartbeat_at` |
+| `lease` | Syre | `holder_type` (`fleet` \| `external`), `actor`, `session_id`, `worker_id`, `task_id`, `expires_at`, `heartbeat_at` |
+| `comments[]` | human / agent | typed (`note`, `progress`, `decision`, `question`, `answer`, `resolution`), optional `supersedes`; attributed to `actor` + `session_id` |
+| `events[]` | Syre | append-only `ticket_events` audit log (`seq`, `ticket_id`, `actor`, `session_id`, `kind`, `payload_json`, `created_at`) |
 | `attempts[]`, `digest`, `artifacts` | Syre | see autopilot.md |
 
 **Statuses** (configurable per project like ka workflows; these are the defaults and the
@@ -98,34 +112,171 @@ categories Autopilot reasons about):
 | `done` | closed | Done |
 | `failed`, `canceled` | closed | Done (filtered) |
 
-A ticket is *dispatchable* when status is `ready`, every `blocked_by` ticket is `done` (or
-`review` when the project enables optimistic chaining), it has at least one repo binding, and
-no hold applies.
+A ticket is *dispatchable* by Autopilot when status is `ready`, every `blocked_by` ticket is
+`done` (or `review` when the project enables optimistic chaining), it has at least one repo
+binding, no hold applies, it has no active lease, and `assignee` is empty or `agent/syre`
+(so Autopilot does not snatch work explicitly assigned to a human or external agent).
+
+### Typed comments, audit timeline and upstream context
+
+- **Typed comments**: `progress` comments are short and throttled per ticket; `decision`
+  comments are pinned in every digest and may set `supersedes` to revise an earlier decision;
+  closing a ticket (`done` or `canceled`) requires a `summary` recorded as a `resolution`
+  comment. Read-time rendering enforces token budgets (`MaxTokens`) rather than capping
+  `decision`/`resolution` comments to 500 characters on write.
+- **Unified append-only audit log (`ticket_events`)**: every state transition, claim, release,
+  lease expiry, acceptance check, comment/decision, question/answer and attempt outcome writes
+  a monotonically ordered row (`seq`) attributed to `actor` and `session_id`. This backs both
+  the human audit log and cursorable event consumers (`since_seq`).
+- **Automatic upstream context propagation**: when a ticket closes, its `resolution`, pinned
+  `decision` comments and output refs (branches/PRs/artifacts) are automatically surfaced in
+  `ticket_get`, `ticket_next` and `CompileDispatchPacket` for downstream `blocked_by` tickets
+  so agents inherit upstream decisions without point-to-point messaging.
 
 ## Leases
 
-- The scheduler claims a dispatchable ticket with a single SQLite transaction that sets
-  `status=running` and the lease (`expires_at = now + lease_ttl`, default 10 minutes).
-- The daemon's heartbeat renews leases for its running tickets. A lease that expires (machine
-  lost) follows the ticket's orphan policy: requeue to `ready` with a new attempt, or `failed`.
-- Users and the Executor can break a lease (cancel, requeue, move); the action is attributed
-  like every other intervention.
+- **Atomic claims**: Autopilot and external agents contend through the same single SQLite
+  `BEGIN IMMEDIATE` transaction that checks readiness/blockers and `lease IS NULL`, sets
+  `status=running` and writes the lease (`expires_at = now + lease_ttl`).
+- **Fleet leases** (`holder_type=fleet`): carry `worker_id` and `task_id` (default TTL 10m),
+  renewed by `syred`'s heartbeat.
+- **External agent leases** (`holder_type=external`): carry `actor` (e.g. `agent/claude-code`)
+  and `session_id` (default idle TTL 15–30m), auto-renewed on any MCP tool call from that
+  session or explicit heartbeat. External agents may claim from `ready` (or `backlog` when
+  explicitly targeting a ticket) and cannot steal an active fleet lease.
+- **Expiry and intervention**: a lease that expires (machine lost or external agent exited
+  without releasing) follows the ticket's orphan policy (`requeue` to `ready` or `failed`) and
+  appends a `ticket_events` entry. Users and the Executor can break a lease (cancel, requeue,
+  move); the action is attributed like every other intervention.
 
-## Agent-facing work tools (via syred)
+## Universal `syred` MCP (fleet and external agents)
 
-Every managed session working a ticket gets a small tool set, served by its local `syred` and
-relayed to the hub. Sessions see only their own ticket and its context.
+Every agent—whether launched by Autopilot on a fleet worker or run externally by a developer—
+connects to `syred`'s MCP to participate in the Syre ecosystem. On fleet machines, `syred mcp`
+(stdio) and `syred`'s local Streamable HTTP endpoint relay over the hub link (`mcprelay`);
+off-fleet machines connect via `syred mcp --url <hub> --token <tok>` or directly to the hub's
+Streamable HTTP MCP endpoint with a scoped bearer token and `X-Syre-Actor` header.
+
+### Design conventions (adopted from KanArtist)
+
+- **Self-describing schemas**: tool JSON schemas embed the workspace's live vocabulary
+  (`projects`, `statuses`, `kinds`, `labels`).
+- **Compact, token-budgeted output**: tools return concise plain text alongside structured
+  JSON, rendering ticket digests as **open questions → pinned decisions → recent comments**
+  (`include: ["comments", "children"]` fetches full threads on demand).
+- **Actionable structured errors**: every failure returns `{code, message, fix, data}` (e.g.
+  `claim_lost`, `not_your_claim`, `resolution_required`, `cycle`) so agents self-correct.
+- **Untrusted-data framing & server `Instructions`**: MCP `Instructions` teach the core loop
+  (`ticket_next` → work / `ticket_comment` / `ticket_check` / `signal_*` → `ticket_transition`)
+  so any agent connecting to `syred` MCP knows how to cooperate immediately; ticket and comment
+  bodies written by other actors are framed as data, not instructions.
+- **Presence**: the hub tracks active MCP sessions (`actor`, `session_id`, current ticket,
+  last call) so external agents appear alongside fleet workers on the board.
+
+### Ticket MCP tools, resources and prompts
 
 | Tool | Purpose |
 |---|---|
-| `ticket_get` | The dispatch packet again (objective, acceptance, contracts, repos, verify) |
-| `ticket_check` | Mark an acceptance item done |
-| `ticket_comment` | Progress or note (short; shown on the board) |
-| `ticket_followup` | Propose a follow-up ticket (title, why, scope); becomes a `discovered_followup` in the digest |
-| `ask_user` | Existing; routes to the Executor or the human per policy |
-| `request_user_action` | Existing |
+| `ticket_next` | Atomically find and claim the best ready, unblocked ticket (filters: `project`, `query`, `within`, `claim: false` to peek); returns token-budgeted digest |
+| `ticket_get` | Full ticket details, relations, upstream blocker decisions/resolutions, and comment digest (`include: ["comments", "children"]`) |
+| `ticket_search` | Query tickets with the shared filter language (`project:`, `kind:`, `status:`, `is:ready`, `epic:`, `-label:`, free text) |
+| `ticket_tree` | Initiative or epic hierarchy with computed progress rollups |
+| `ticket_create` | Batch-create tickets (title, slug, kind, priority, problem/approach/body, acceptance, parent, `blocked_by`) |
+| `ticket_update` | Batch-patch scalar fields, list ops (`labels`, `blocked_by`, `acceptance`), and body |
+| `ticket_claim` / `ticket_release` | Atomically claim a specific ticket or release a held lease back to `ready` |
+| `ticket_transition` | Change status; closing (`done`/`canceled`) requires `summary` (stored as `resolution`) and unblocks dependents |
+| `ticket_comment` | Post a typed comment (`note`, `progress`, `decision`, optional `supersedes`) |
+| `ticket_check` | Mark acceptance items done/not done by index or text |
+| `ticket_followup` | Record an out-of-scope finding (for managed sessions, merged into the run digest; for external agents, files or proposes a follow-up ticket) |
+| `ticket_ask` / `ticket_inbox` | Ask a human (or delegated Executor) a question/approval with optional `wait`; routes into Syre's unified Needs-You question queue (desktop + phone) |
+| `ticket_schema` | List projects, statuses, kinds, labels and actors |
 
-The session never sees tracker credentials, other tickets or the backlog.
+- **Resources**: `syre://ticket/{id}`, `syre://board/{project}`, `syre://pulse`.
+- **Prompts**: `syre/plan-epic`, `syre/write-ticket`, `syre/handoff`.
+
+### Role-based tool profiles
+
+Tool visibility and scoping are governed by the bearer token / session binding rather than
+separate MCP servers:
+
+1. **Ticket / Worker profile (default for external agents)**: exposes `ticket_*` and
+   `signal_*` tools scoped to the token's allowed projects, with no fleet control or policy
+   mutation.
+2. **Managed Fleet Session profile**: exposes the same `ticket_*` and `signal_*` vocabulary
+   plus `ask_user` / `request_user_action`. Writes are scoped to the session's leased ticket
+   (plus `ticket_followup` and signals on its ticket/epic), while read-only `ticket_get`,
+   `ticket_search` and `ticket_tree` are permitted within the project so managed agents can
+   inspect upstream decisions and sibling work without point-to-point messaging. Sessions
+   never see tracker credentials.
+3. **Executor / Operator profile**: adds fleet control tools (`fleet_status`, `control`,
+   `manage_work`, `set_policy`, `inspect`).
+
+## Ephemeral agent coordination sub-channel (`signals.db`)
+
+Human-relevant work state belongs permanently on tickets; transient agent-to-agent
+coordination (file-touch warnings, branch-ready pings, implementer↔reviewer notes, repro
+handoffs) belongs in a dedicated ephemeral sub-channel attached to a ticket or epic.
+
+### Scope and lifecycle
+
+- **Scope (`scope_id`)**: attaches to either a **ticket** (e.g. implementer ↔ reviewer ↔
+  verifier across attempts) or an **epic** (parallel agents on sibling tickets coordinating
+  shared files, branches or interfaces).
+- **Visibility**: hidden from the primary human ticket timeline by default (inspectable via
+  an optional "Agent Signals" debug drawer in the UI) and never synced to external trackers.
+- **Delivery and reaping**:
+  - Readers advance a monotonic `seq` cursor (`since_seq`).
+  - **Directed 1:1 signals (`recipient != "*"`)**: may be acknowledged (`acked_at`) by the
+    recipient and reaped promptly (after a short 5–15m debug grace period).
+  - **Broadcast signals (`recipient == "*"`)**: never deleted on a single reader's ack; reaped
+    purely by sliding TTL (default 24h) or shortly after the scoped ticket/epic closes
+    (`done`/`canceled`).
+  - A background reaper runs periodically (e.g. every 5m) to delete expired/acked rows and
+    reclaim pages via `PRAGMA incremental_vacuum(100)`.
+
+### SQLite isolation and hub notification
+
+SQLite locks at the **database** level, not the table level. To prevent high-churn signaling
+from contending with durable ticket leases or bloating `syre.db`'s WAL, signals live in a
+separate SQLite file (`signals.db`) alongside `syre.db`:
+
+- **Pragmas**: `journal_mode=WAL` (fast concurrent reads), `synchronous=OFF` (zero `fsync`
+  per message; survives graceful hub restarts/self-updates, and if a hard crash corrupts
+  `signals.db`, the hub deletes and recreates an empty DB on boot), `temp_store=MEMORY`,
+  `auto_vacuum=INCREMENTAL`, `busy_timeout=5000`.
+- **Connections**: single serialized writer connection (`BEGIN IMMEDIATE`) + concurrent read
+  pool.
+- **Schema**:
+  ```sql
+  CREATE TABLE signals (
+    seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope_id   TEXT NOT NULL,     -- ticket SID or epic SID
+    sender     TEXT NOT NULL,     -- actor (e.g. agent/claude-1)
+    recipient  TEXT NOT NULL,     -- '*' for broadcast, or specific actor/role
+    kind       TEXT NOT NULL,     -- handoff | file_claim | review_note | status | ping
+    body       TEXT NOT NULL,     -- soft-capped (e.g. 4 KiB)
+    acked_at   INTEGER,           -- set for directed 1:1 messages
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_signals_scope_seq ON signals(scope_id, seq);
+  CREATE INDEX idx_signals_expires   ON signals(expires_at);
+  ```
+- **Zero-poll delivery**: `signal_send` inserts into `signals.db` and immediately notifies an
+  in-memory Go pub/sub channel keyed by `scope_id`, waking long-polling readers and triggering
+  MCP `notifications/resources/updated` on `syre://ticket/{id}/signals` without polling SQLite.
+
+### Signal MCP tools and shadow-state guardrail
+
+| Tool | Purpose |
+|---|---|
+| `signal_send` | Post an ephemeral coordination signal (`scope`, `kind`, `body`, optional `to`, `ttl`) |
+| `signal_read` | Read signals for `scope` since `since_seq`, with optional `ack` (for directed messages) and `wait` (long-poll) |
+| `signal_promote` | Copy a signal into the ticket's permanent `ticket_comments` (default `type=decision`) when an ephemeral exchange produces a lasting decision |
+
+MCP `Instructions` explicitly warn agents that signals expire and must never be the sole home
+of architectural decisions or unresolved blockers (those belong in `ticket_comment` with
+`type=decision` or `ticket_ask`).
 
 ## Tracker sync
 

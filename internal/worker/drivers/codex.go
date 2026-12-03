@@ -61,15 +61,19 @@ func (d *CodexDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 	if e := flagValue(opts.Effort); e != "" {
 		args = append(args, "-c", `model_reasoning_effort="`+e+`"`)
 	}
+	if len(opts.MCPServers) > 0 {
+		args = append(args, CodexMCPArgs(opts.MCPServers)...)
+	}
 	if p := strings.TrimSpace(opts.Prompt); p != "" {
 		// "--" stops option parsing so a prompt beginning with '-' stays a prompt.
 		args = append(args, "--", p)
 	}
 
+	env := applyEnvMap(opts.Env, ChildMCPEnv(opts.MCPServers))
 	return LaunchSpec{
 		Binary: bin,
 		Args:   args,
-		Env:    opts.Env,
+		Env:    env,
 	}
 }
 

@@ -36,9 +36,18 @@ func TestTicketMCPToolsOnlyOnTicketSessions(t *testing.T) {
 		plainNames = append(plainNames, tl.Name)
 	}
 	slices.Sort(plainNames)
-	wantPlain := []string{"ask_user", "recent_events", "release_hold", "request_user_action"}
-	if !slices.Equal(plainNames, wantPlain) {
-		t.Fatalf("plain chat tools = %v, want %v", plainNames, wantPlain)
+	// Plain (non-ticket) managed chats get ask_user, control tools, and the unified ticket/signal bus.
+	plainSet := map[string]bool{}
+	for _, n := range plainNames {
+		plainSet[n] = true
+	}
+	for _, req := range []string{"ask_user", "recent_events", "release_hold", "request_user_action", "ticket_next", "ticket_get", "ticket_search", "signal_send", "signal_read"} {
+		if !plainSet[req] {
+			t.Fatalf("plain chat missing %q; tools = %v", req, plainNames)
+		}
+	}
+	if plainSet["ticket_followup"] {
+		t.Fatalf("plain chat should not expose managed-ticket-only tool ticket_followup; tools = %v", plainNames)
 	}
 
 	// 2. Ticket-backed chat session (via task_id with task.TicketID set) -> includes ticket tools.
@@ -82,7 +91,7 @@ func TestTicketMCPToolsOnlyOnTicketSessions(t *testing.T) {
 		tkNames = append(tkNames, tl.Name)
 	}
 	slices.Sort(tkNames)
-	wantTk := []string{"ask_user", "recent_events", "release_hold", "request_user_action", "ticket_check", "ticket_comment", "ticket_followup", "ticket_get"}
+	wantTk := []string{"ask_user", "recent_events", "release_hold", "request_user_action", "signal_promote", "signal_read", "signal_send", "ticket_check", "ticket_comment", "ticket_followup", "ticket_get", "ticket_search", "ticket_tree"}
 	if !slices.Equal(tkNames, wantTk) {
 		t.Fatalf("ticket chat tools = %v, want %v", tkNames, wantTk)
 	}

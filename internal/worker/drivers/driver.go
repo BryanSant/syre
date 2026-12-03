@@ -123,6 +123,9 @@ type LaunchOptions struct {
 	// ShellIntegration, when set, asks the shell driver to start an interactive shell
 	// with Syre's shell integration (command and exit-status marks).
 	ShellIntegration *shellint.Integration
+	// MCPServers carries Syre's relayed MCP servers (already rewritten to syred's loopback
+	// URL) for PTY-launched agent sessions.
+	MCPServers []protocol.AgentMCPServer
 }
 
 // LaunchSpec describes the command to spawn inside the PTY.
@@ -132,6 +135,8 @@ type LaunchSpec struct {
 	Env    []string
 	// ShellIntegration reports that the shell was started with shell integration.
 	ShellIntegration bool
+	// CleanupFiles lists private temp files (such as MCP configs) to remove when the task exits.
+	CleanupFiles []string
 }
 
 // TelemetryEvent represents a structured agent milestone emitted while a task runs.
