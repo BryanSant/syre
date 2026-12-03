@@ -101,7 +101,7 @@ function loginPtyIdFromTab(id: string): string {
               <button
                 type="button"
                 role="tab"
-                class="sy-command-tab"
+                class="sy-command-tab sy-command-tab-executor"
                 [id]="'sy-ctab-' + exec.id"
                 [attr.aria-selected]="activeId() === exec.id"
                 [attr.aria-controls]="'sy-cpanel-' + exec.id"
@@ -343,6 +343,19 @@ function loginPtyIdFromTab(id: string): string {
     .sy-command-tab:focus-visible {
       outline: none;
       background-color: var(--sy-focus-bg);
+    }
+    .sy-command-tab-executor {
+      background: var(--sy-executor-tab-bg);
+    }
+    .sy-command-tab-executor:hover {
+      background: var(--sy-executor-tab-bg-hover);
+    }
+    .sy-command-tab-executor[aria-selected='true'] {
+      background: var(--sy-executor-tab-bg-active);
+      box-shadow: inset 0 -2px 0 var(--sy-executor-tab-accent);
+    }
+    .sy-command-tab-executor:focus-visible {
+      background-color: var(--sy-executor-tab-bg-focus);
     }
     .sy-command-tab-crown {
       height: calc(var(--sy-fs) * 13);

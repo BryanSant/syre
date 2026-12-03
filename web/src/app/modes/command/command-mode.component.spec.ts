@@ -351,6 +351,7 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
     expect(img?.getAttribute('src')).toBe('crown.svg');
     expect(img?.getAttribute('alt')).toBe('');
     expect(cmdTab.querySelector('app-icon')).toBeNull();
+    expect(cmdTab.classList.contains('sy-command-tab-executor')).toBe(true);
   });
 
   it('pins the Executor tab to the left of the scroll-left button and outside the scroll viewport', () => {
