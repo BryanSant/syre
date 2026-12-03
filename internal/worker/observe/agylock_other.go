@@ -1,7 +1,6 @@
-//go:build !(darwin || linux || freebsd || netbsd || openbsd || dragonfly)
+//go:build !(darwin || linux || freebsd || netbsd || openbsd || dragonfly || windows)
 
 package observe
 
-// agyLockProbe can't tell on this OS (Windows: how agy locks its presence file is not
-// known): liveness comes from the agy processes instead.
+// agyLockProbe can't tell on this OS: liveness comes from the agy processes instead.
 func agyLockProbe(string) agyLock { return agyLockUnknown }

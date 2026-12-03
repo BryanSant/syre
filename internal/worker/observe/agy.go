@@ -52,12 +52,12 @@ type AgyDir struct {
 // conversation that started it (field 5): it isn't a session of its own but a job of
 // its parent's (agyjobs.go), so it is left out.
 //
-// Liveness (SYR-X667E): agy holds an exclusive flock on <dir>/presence/<id>.lock while
-// the conversation is open, so a conversation is alive while that lock is held and done
-// once it is free. Where the lock can't be probed (Windows, an agy without presence
-// files) the agy process holding the database (Linux) or the one in the conversation's
-// cwd marks it alive, and one whose last step hasn't finished stays alive while an agy
-// runs. Each agy process is matched to one conversation at most.
+// Liveness (SYR-X667E): agy holds an exclusive lock on <dir>/presence/<id>.lock while
+// the conversation is open (flock on Unix, LockFileEx on Windows), so a conversation is
+// alive while that lock is held and done once it is free. Where the lock can't be probed
+// (an agy without presence files) the agy process holding the database (Linux) or the
+// only agy in the conversation's cwd marks it alive, and one whose turn hasn't ended
+// stays alive while an agy runs. Each agy process is matched to one conversation at most.
 type AgySource struct {
 	Dirs      func() []AgyDir
 	Procs     CodexProcs
@@ -358,7 +358,7 @@ func (a *AgySource) match(convs []*agyConv, procs []agentProc) {
 	slices.SortStableFunc(rest, func(x, y *agyConv) int { return y.s.ModTime.Compare(x.s.ModTime) })
 	for i := range procs {
 		p := &procs[i]
-		if claimed[p.pid] || p.cwd == "" {
+		if claimed[p.pid] || p.cwd == "" || inCwd(p.cwd) == nil {
 			continue
 		}
 		for _, c := range rest {
@@ -506,6 +506,35 @@ func agyFinished(status int) bool {
 	return status == agyDone || status == agyCancelled || status == agyFailed
 }
 
+// agyTurnOpen reports whether a conversation's latest turn is still in progress after
+// reading steps. A turn stays open across the gap between finished steps (after a user
+// prompt, a model response that asked for tool calls, or a completed tool call) until a
+// model response finishes with no tool calls or is cancelled.
+func agyTurnOpen(steps []agyStep, prev bool) bool {
+	open := prev
+	for _, st := range steps {
+		switch st.Type {
+		case 14:
+			open = true
+		case 132:
+			open = st.Status != agyCancelled
+		case 15:
+			if !agyFinished(st.Status) {
+				open = true
+			} else if st.Status == agyCancelled || len(pbAll(pbBytes(st.Payload, 20), 7)) == 0 {
+				open = false
+			} else {
+				open = true
+			}
+		default:
+			if !agyFinished(st.Status) {
+				open = true
+			}
+		}
+	}
+	return open
+}
+
 // Read implements Source. The offset is the idx of the first step not yet finished
 // when last read: finished steps never change, so they are read once; an unfinished
 // one is reported as in progress and read again until it finishes.
@@ -562,7 +591,7 @@ func (a *AgySource) Read(ctx context.Context, s Session, offset int64) ([]protoc
 	}
 	if len(steps) < agyReadMax { // read to the end: the next read waits for a change
 		a.reads[s.Path] = agyReadMark{mod: s.ModTime, size: s.Size, offset: offset, next: next}
-		a.unfinished[s.Path] = slices.ContainsFunc(steps, func(st agyStep) bool { return !agyFinished(st.Status) })
+		a.unfinished[s.Path] = agyTurnOpen(steps, a.unfinished[s.Path])
 	} else {
 		delete(a.reads, s.Path)
 	}

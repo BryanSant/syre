@@ -408,3 +408,103 @@ func TestAgyDiscoverDoesNotReopenUnchangedConversations(t *testing.T) {
 		t.Fatalf("unchanged conversations reopened: %d opens after %d", src.metaOpens, opens)
 	}
 }
+
+// Without presence locks and with two agy processes in the same directory, a conversation
+// that pauses past `since` must not be claimed by the non-candidate fallback only to flip
+// to done on the next write when inCwd refuses to match two processes.
+func TestAgyTwoProcsSameCwdNoLockDoesNotOscillateToDone(t *testing.T) {
+	dir := t.TempDir()
+	work := t.TempDir()
+	f := newAgyFixture(t, dir, "c1", "")
+	t0 := time.Now().Add(-10 * time.Second).Truncate(time.Second)
+	f.step(0, 14, agyDone, agyUserStep(int(t0.Unix()), "hi"), nil)
+	agyHistoryLine(t, dir, "c1", work, t0)
+	procs := &argvProcs{
+		fakeProcs: fakeProcs{procs: []shells.Proc{{PID: 1}, {PID: 50, PPID: 1, Name: "agy"}, {PID: 60, PPID: 1, Name: "agy"}}},
+		argv:      map[int][]string{50: {"agy"}, 60: {"agy"}},
+	}
+	src := &AgySource{
+		Dirs:      func() []AgyDir { return []AgyDir{{Dir: dir}} },
+		Procs:     procs,
+		ProcTTL:   -1,
+		Cwd:       func(int) string { return work },
+		LockProbe: func(string) agyLock { return agyLockUnknown },
+	}
+	ctx := context.Background()
+
+	// Poll 1: conversation is a candidate (changed within since).
+	got, _ := src.Discover(ctx, t0.Add(-time.Second))
+	if len(got) != 1 || got[0].Status == protocol.ChatStatusDone {
+		t.Fatalf("poll 1: %+v", got)
+	}
+	if _, _, err := src.Read(ctx, got[0], 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// Poll 2: quiet past since -> non-candidate. Must not be claimed by the rest loop.
+	got, _ = src.Discover(ctx, time.Now().Add(time.Minute))
+	if len(got) != 0 {
+		t.Fatalf("poll 2 (quiet, ambiguous cwd) unexpectedly claimed: %+v", got)
+	}
+
+	// Poll 3: new step written -> candidate again. Must not report done.
+	call := agyCall("tc-1", "read_file", `{"Path":"a.go"}`)
+	f.step(1, 15, agyDone, agyModelStep(int(t0.Unix())+2, "", call), nil)
+	f.step(2, 132, agyDone, agyToolStep(int(t0.Unix())+3, call, "ok"), nil)
+	got, _ = src.Discover(ctx, t0.Add(-time.Second))
+	if len(got) != 1 || got[0].Status == protocol.ChatStatusDone {
+		t.Fatalf("poll 3 reported done: %+v", got)
+	}
+}
+
+// Without presence locks, a conversation that is mid-turn between finished steps (after a
+// completed tool call, before the next model response row is inserted) stays alive while
+// an agy runs, and only becomes done after a turn-ending model response with no tool calls.
+func TestAgyNoLockStaysAliveBetweenToolCalls(t *testing.T) {
+	dir := t.TempDir()
+	work := t.TempDir()
+	f := newAgyFixture(t, dir, "c1", "")
+	now := int(time.Now().Unix())
+	call := agyCall("tc-1", "read_file", `{"Path":"a.go"}`)
+	f.step(0, 14, agyDone, agyUserStep(now, "hi"), nil)
+	f.step(1, 15, agyDone, agyModelStep(now+1, "", call), nil)
+	f.step(2, 132, agyDone, agyToolStep(now+2, call, "contents"), nil)
+	agyHistoryLine(t, dir, "c1", work, time.Now())
+	cwd := work
+	procs := &argvProcs{
+		fakeProcs: fakeProcs{procs: []shells.Proc{{PID: 1}, {PID: 50, PPID: 1, Name: "agy"}}},
+		argv:      map[int][]string{50: {"agy"}},
+	}
+	src := &AgySource{
+		Dirs:      func() []AgyDir { return []AgyDir{{Dir: dir}} },
+		Procs:     procs,
+		ProcTTL:   -1,
+		Cwd:       func(int) string { return cwd },
+		LockProbe: func(string) agyLock { return agyLockUnknown },
+	}
+	ctx, since := context.Background(), time.Now().Add(-time.Hour)
+
+	got, _ := src.Discover(ctx, since)
+	if len(got) != 1 || !got[0].Alive {
+		t.Fatalf("initial discover: %+v", got)
+	}
+	if _, _, err := src.Read(ctx, got[0], 0); err != nil {
+		t.Fatal(err)
+	}
+	// Process can no longer be matched by cwd; last step is a completed tool call, so turn is still open.
+	cwd = t.TempDir()
+	got, _ = src.Discover(ctx, since)
+	if len(got) != 1 || !got[0].Alive || got[0].Status == protocol.ChatStatusDone {
+		t.Fatalf("mid-turn after completed tool call: %+v", got)
+	}
+	// Model finishes with a final response (no tool calls) -> turn closed -> done when unmatched.
+	f.step(3, 15, agyDone, agyModelStep(now+4, "all done"), nil)
+	got, _ = src.Discover(ctx, since)
+	if _, _, err := src.Read(ctx, got[0], 3); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = src.Discover(ctx, since)
+	if len(got) != 1 || got[0].Alive || got[0].Status != protocol.ChatStatusDone {
+		t.Fatalf("after final response: %+v", got)
+	}
+}
