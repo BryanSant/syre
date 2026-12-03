@@ -137,6 +137,10 @@ type Hub struct {
 	stagedImages stagedImageCache
 	// trackers syncs external trackers into the work model (tracker_api.go).
 	trackers *tracker.Syncer
+	// ephemeralChats routes events for short-lived one-shot classifier turns
+	// without persisting them to chat_sessions (discovery_classifier.go).
+	ephemeralMu    sync.Mutex
+	ephemeralChats map[string]chan protocol.AgentChatEvent
 
 	store  store.Store
 	logger *slog.Logger

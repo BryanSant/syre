@@ -1,0 +1,721 @@
+package controller
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
+)
+
+// Projects Backbone Phase 4 (tk-jsgn5 / epic tk-yce7g):
+// Optional low-effort LLM classifier for multi-repo project grouping, human-readable
+// naming, and shared-repo disambiguation. Always read-only preview / confirm-before-apply,
+// with strict timeout, strict JSON parsing, and graceful fallback to deterministic output.
+
+const defaultClassifierTimeout = 20 * time.Second
+
+// errClassifierUnavailable indicates no agent/model is configured or online for classification.
+var errClassifierUnavailable = errors.New("no classifier agent or model is configured")
+
+// DiscoveryClassifierFunc runs a bounded single-turn classification prompt and returns
+// the raw assistant text along with the model and effort used.
+type DiscoveryClassifierFunc func(ctx context.Context, systemPrompt, userPrompt string) (raw, model, effort string, err error)
+
+// ClassifiedProjectGroup is one proposed project (possibly merging multiple repos) returned
+// by POST /api/projects/discovery/classify.
+type ClassifiedProjectGroup struct {
+	ProjectName       string                   `json:"project_name"`
+	ExistingProjectID string                   `json:"existing_project_id,omitempty"`
+	Rationale         string                   `json:"rationale,omitempty"`
+	Repos             []DiscoveredRepoProposal `json:"repos"`
+}
+
+// ProjectDiscoveryClassifyResponse is served by POST /api/projects/discovery/classify.
+type ProjectDiscoveryClassifyResponse struct {
+	Mode           string                   `json:"mode"` // "ai" | "deterministic"
+	Model          string                   `json:"model,omitempty"`
+	Effort         string                   `json:"effort,omitempty"`
+	FallbackReason string                   `json:"fallback_reason,omitempty"`
+	Groups         []ClassifiedProjectGroup `json:"groups"`
+}
+
+type discoveryClassifyRequest struct {
+	Proposals []DiscoveredRepoProposal `json:"proposals,omitempty"`
+}
+
+// SharedRepoDisambiguateRequest is accepted by POST /api/projects/discovery/disambiguate.
+type SharedRepoDisambiguateRequest struct {
+	RepoID              string   `json:"repo_id,omitempty"`
+	RemoteURL           string   `json:"remote_url,omitempty"`
+	CandidateProjectIDs []string `json:"candidate_project_ids,omitempty"`
+	Prompt              string   `json:"prompt,omitempty"`
+	Branch              string   `json:"branch,omitempty"`
+	TouchedRepos        []string `json:"touched_repos,omitempty"`
+}
+
+// SharedRepoDisambiguateResponse is served by POST /api/projects/discovery/disambiguate.
+type SharedRepoDisambiguateResponse struct {
+	Mode           string `json:"mode"` // "ai" | "deterministic"
+	ProjectID      string `json:"project_id,omitempty"`
+	ProjectName    string `json:"project_name,omitempty"`
+	Confidence     string `json:"confidence,omitempty"` // "high" | "medium" | "low"
+	Rationale      string `json:"rationale,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Effort         string `json:"effort,omitempty"`
+	FallbackReason string `json:"fallback_reason,omitempty"`
+}
+
+// --- Ephemeral agent chat plumbing (Hub) ----------------------------------------------------
+
+func (h *Hub) registerEphemeralChat(chatID string) chan protocol.AgentChatEvent {
+	ch := make(chan protocol.AgentChatEvent, 64)
+	h.ephemeralMu.Lock()
+	if h.ephemeralChats == nil {
+		h.ephemeralChats = make(map[string]chan protocol.AgentChatEvent)
+	}
+	h.ephemeralChats[chatID] = ch
+	h.ephemeralMu.Unlock()
+	return ch
+}
+
+func (h *Hub) unregisterEphemeralChat(chatID string) {
+	h.ephemeralMu.Lock()
+	delete(h.ephemeralChats, chatID)
+	h.ephemeralMu.Unlock()
+}
+
+func (h *Hub) dispatchEphemeralChatEvent(ev protocol.AgentChatEvent) bool {
+	h.ephemeralMu.Lock()
+	ch, ok := h.ephemeralChats[ev.ChatID]
+	h.ephemeralMu.Unlock()
+	if !ok {
+		return false
+	}
+	select {
+	case ch <- ev:
+	default:
+	}
+	return true
+}
+
+// pickCheapestModelAndEffort selects the lightest/cheapest model and lowest reasoning effort
+// reported by an agent account's capabilities.
+func pickCheapestModelAndEffort(acct protocol.AgentAccount) (model, effort string) {
+	cheapestKeywords := []string{
+		"flash-lite", "nano", "haiku", "mini", "flash", "small", "fast", "lite",
+	}
+	var chosen *protocol.AgentModel
+	for _, kw := range cheapestKeywords {
+		for i := range acct.Models {
+			m := &acct.Models[i]
+			idLower := strings.ToLower(m.ID)
+			nameLower := strings.ToLower(m.DisplayName)
+			if strings.Contains(idLower, kw) || strings.Contains(nameLower, kw) {
+				chosen = m
+				break
+			}
+		}
+		if chosen != nil {
+			break
+		}
+	}
+	if chosen == nil && acct.DefaultModel != "" {
+		for i := range acct.Models {
+			if acct.Models[i].ID == acct.DefaultModel {
+				chosen = &acct.Models[i]
+				break
+			}
+		}
+	}
+	if chosen == nil && len(acct.Models) > 0 {
+		chosen = &acct.Models[0]
+	}
+
+	if chosen != nil {
+		model = chosen.ID
+		lowestEffortOrder := []string{"none", "off", "minimal", "low"}
+		for _, want := range lowestEffortOrder {
+			for _, ef := range chosen.Efforts {
+				if strings.EqualFold(strings.TrimSpace(ef.ID), want) {
+					effort = ef.ID
+					break
+				}
+			}
+			if effort != "" {
+				break
+			}
+		}
+		if effort == "" && len(chosen.Efforts) > 0 {
+			effort = chosen.Efforts[0].ID
+		}
+		if effort == "" {
+			effort = chosen.DefaultEffort
+		}
+	} else {
+		model = acct.DefaultModel
+	}
+	return model, effort
+}
+
+// runEphemeralClassifierTurn runs a single tool-free turn on the default Executor agent
+// using its cheapest model and lowest effort, then immediately discards the ephemeral session.
+func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, userPrompt string) (string, string, string, error) {
+	workerID, acct, ok := h.defaultAgentTarget(ctx)
+	if !ok || workerID == "" {
+		return "", "", "", errClassifierUnavailable
+	}
+	wc := h.workerConnFor(workerID)
+	if wc == nil {
+		return "", "", "", errClassifierUnavailable
+	}
+	model, effort := pickCheapestModelAndEffort(acct)
+	chatID := "classify-" + ids.UUID()
+	ch := h.registerEphemeralChat(chatID)
+	defer func() {
+		h.unregisterEphemeralChat(chatID)
+		h.sendWorkerJSON(wc, protocol.MsgAgentChatClose, protocol.AgentChatClose{
+			ChatID:  chatID,
+			Discard: true,
+		})
+	}()
+
+	open := protocol.AgentChatOpen{
+		ChatID:       chatID,
+		Agent:        acct.Agent,
+		AccountID:    acct.ID,
+		Model:        model,
+		Effort:       effort,
+		ApprovalMode: acct.DefaultApproval,
+		Cwd:          "~",
+		SystemPrompt: systemPrompt,
+	}
+	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatOpen, open) {
+		return "", model, effort, errors.New("failed to open classifier session on worker")
+	}
+	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{
+		ChatID: chatID,
+		Text:   userPrompt,
+	}) {
+		return "", model, effort, errors.New("failed to send classifier prompt to worker")
+	}
+
+	var deltaBuf strings.Builder
+	var fullMsg string
+	for {
+		select {
+		case <-ctx.Done():
+			return "", model, effort, ctx.Err()
+		case ev := <-ch:
+			switch ev.Kind {
+			case protocol.EventMessageDelta:
+				if ev.ParentToolCallID == "" && ev.Text != "" {
+					deltaBuf.WriteString(ev.Text)
+				}
+			case protocol.EventMessage:
+				if ev.ParentToolCallID == "" && ev.Text != "" {
+					fullMsg = ev.Text
+				}
+			case protocol.EventError:
+				msg := "classifier agent error"
+				if ev.Error != nil && strings.TrimSpace(ev.Error.Message) != "" {
+					msg = ev.Error.Message
+				}
+				return "", model, effort, errors.New(msg)
+			case protocol.EventTurnEnd:
+				out := strings.TrimSpace(fullMsg)
+				if out == "" {
+					out = strings.TrimSpace(deltaBuf.String())
+				}
+				return out, model, effort, nil
+			}
+		}
+	}
+}
+
+func (s *Server) runDiscoveryClassifier(ctx context.Context, systemPrompt, userPrompt string) (string, string, string, error) {
+	timeout := s.discoveryClassifierTimeout
+	if timeout <= 0 {
+		timeout = defaultClassifierTimeout
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	if s.discoveryClassifier != nil {
+		return s.discoveryClassifier(cctx, systemPrompt, userPrompt)
+	}
+	// Prefer the Executor's configured agent CLI (cheapest model + lowest effort).
+	if raw, model, effort, err := s.hub.runEphemeralClassifierTurn(cctx, systemPrompt, userPrompt); err == nil {
+		return raw, model, effort, nil
+	} else if !errors.Is(err, errClassifierUnavailable) {
+		// Agent was available but failed/timed out; try API-key fallback only if configured.
+		if s.orch != nil {
+			if apiRaw, apiModel, ok, apiErr := s.orch.CompleteOneShot(cctx, systemPrompt, userPrompt); ok && apiErr == nil {
+				return apiRaw, apiModel, "low", nil
+			}
+		}
+		return "", model, effort, err
+	}
+	// Fallback to the optional API-key executor provider if configured.
+	if s.orch != nil {
+		if raw, model, ok, err := s.orch.CompleteOneShot(cctx, systemPrompt, userPrompt); ok {
+			return raw, model, "low", err
+		}
+	}
+	return "", "", "", errClassifierUnavailable
+}
+
+// --- JSON extraction & deterministic fallbacks ----------------------------------------------
+
+func extractJSONObject(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "```") {
+		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+			s = s[nl+1:]
+		}
+		if end := strings.LastIndex(s, "```"); end >= 0 {
+			s = s[:end]
+		}
+		s = strings.TrimSpace(s)
+	}
+	start := strings.IndexByte(s, '{')
+	end := strings.LastIndexByte(s, '}')
+	if start >= 0 && end > start {
+		return strings.TrimSpace(s[start : end+1])
+	}
+	return s
+}
+
+func buildDeterministicGroups(proposals []DiscoveredRepoProposal, existingByLower map[string]store.Project) []ClassifiedProjectGroup {
+	byLower := map[string]int{}
+	groups := make([]ClassifiedProjectGroup, 0, len(proposals))
+	for _, p := range proposals {
+		name := strings.TrimSpace(p.SuggestedName)
+		if name == "" {
+			name = gitutil.SuggestRepoName(p.RemoteURL, firstOrEmpty(p.Paths))
+		}
+		if name == "" {
+			name = p.Key
+		}
+		lower := strings.ToLower(name)
+		if idx, ok := byLower[lower]; ok {
+			groups[idx].Repos = append(groups[idx].Repos, p)
+			continue
+		}
+		g := ClassifiedProjectGroup{
+			ProjectName: name,
+			Repos:       []DiscoveredRepoProposal{p},
+		}
+		if ex, ok := existingByLower[lower]; ok {
+			g.ProjectName = ex.Name
+			g.ExistingProjectID = ex.ID
+		}
+		byLower[lower] = len(groups)
+		groups = append(groups, g)
+	}
+	return groups
+}
+
+func firstOrEmpty(ss []string) string {
+	if len(ss) == 0 {
+		return ""
+	}
+	return ss[0]
+}
+
+// --- Mode 1: Onboarding / Organize classifier -----------------------------------------------
+
+const classifyProjectsSystemPrompt = `You organize discovered git repositories into clean, human-readable Projects.
+Return ONLY valid JSON with no markdown or prose outside the JSON object, matching this schema:
+{
+  "groups": [
+    {
+      "project_name": "Human Readable Project Name",
+      "repo_keys": ["<exact key from input>"],
+      "rationale": "Short 1-line explanation"
+    }
+  ]
+}
+Rules:
+- Group repos that clearly belong to the same product/system (e.g. acme-api + acme-web -> "Acme").
+- Keep unrelated repos as separate 1-repo projects with clean human-readable names.
+- If a repo clearly belongs to an existing project from existing_projects, reuse that exact project name.
+- Include every input repo key at most once. Do not invent repo keys.`
+
+type llmClassifyOutput struct {
+	Groups []struct {
+		ProjectName string   `json:"project_name"`
+		RepoKeys    []string `json:"repo_keys"`
+		Rationale   string   `json:"rationale"`
+	} `json:"groups"`
+}
+
+func (s *Server) handleClassifyProjectDiscovery(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var body discoveryClassifyRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+	}
+
+	proposals := body.Proposals
+	if len(proposals) == 0 {
+		disc, err := s.collectProjectDiscovery(ctx)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		proposals = disc.Proposals
+	}
+
+	existingProjects, err := s.store.ListProjects(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	existingByLower := make(map[string]store.Project, len(existingProjects))
+	var existingNames []string
+	for _, p := range existingProjects {
+		if p.IsDefault || p.ID == store.DefaultProjectID {
+			continue
+		}
+		existingByLower[strings.ToLower(strings.TrimSpace(p.Name))] = p
+		existingNames = append(existingNames, p.Name)
+	}
+
+	if len(proposals) == 0 {
+		writeJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
+			Mode:   "deterministic",
+			Groups: []ClassifiedProjectGroup{},
+		})
+		return
+	}
+
+	type repoInput struct {
+		Key           string `json:"key"`
+		SuggestedName string `json:"suggested_name"`
+		RemoteURL     string `json:"remote_url,omitempty"`
+		Summary       string `json:"summary,omitempty"`
+		Path          string `json:"path,omitempty"`
+	}
+	inRepos := make([]repoInput, 0, len(proposals))
+	for _, p := range proposals {
+		inRepos = append(inRepos, repoInput{
+			Key:           p.Key,
+			SuggestedName: p.SuggestedName,
+			RemoteURL:     p.RemoteURL,
+			Summary:       p.Summary,
+			Path:          firstOrEmpty(p.Paths),
+		})
+	}
+	payloadBytes, _ := json.Marshal(map[string]any{
+		"existing_projects": existingNames,
+		"repos":             inRepos,
+	})
+
+	raw, model, effort, err := s.runDiscoveryClassifier(ctx, classifyProjectsSystemPrompt, string(payloadBytes))
+	if err != nil {
+		writeJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
+			Mode:           "deterministic",
+			Model:          model,
+			Effort:         effort,
+			FallbackReason: err.Error(),
+			Groups:         buildDeterministicGroups(proposals, existingByLower),
+		})
+		return
+	}
+
+	groups, parseErr := parseClassifiedGroups(raw, proposals, existingByLower)
+	if parseErr != nil {
+		writeJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
+			Mode:           "deterministic",
+			Model:          model,
+			Effort:         effort,
+			FallbackReason: parseErr.Error(),
+			Groups:         buildDeterministicGroups(proposals, existingByLower),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
+		Mode:   "ai",
+		Model:  model,
+		Effort: effort,
+		Groups: groups,
+	})
+}
+
+func parseClassifiedGroups(raw string, proposals []DiscoveredRepoProposal, existingByLower map[string]store.Project) ([]ClassifiedProjectGroup, error) {
+	cleaned := extractJSONObject(raw)
+	if cleaned == "" {
+		return nil, errors.New("classifier returned empty response")
+	}
+	var parsed llmClassifyOutput
+	if err := json.Unmarshal([]byte(cleaned), &parsed); err != nil {
+		return nil, fmt.Errorf("invalid classifier JSON: %w", err)
+	}
+	if len(parsed.Groups) == 0 {
+		return nil, errors.New("classifier returned no groups")
+	}
+
+	propByKey := make(map[string]DiscoveredRepoProposal, len(proposals))
+	for _, p := range proposals {
+		propByKey[p.Key] = p
+	}
+
+	assigned := make(map[string]bool, len(proposals))
+	groupIdxByLower := map[string]int{}
+	groups := make([]ClassifiedProjectGroup, 0, len(parsed.Groups))
+
+	for _, g := range parsed.Groups {
+		pName := strings.TrimSpace(g.ProjectName)
+		if pName == "" {
+			continue
+		}
+		var matched []DiscoveredRepoProposal
+		for _, k := range g.RepoKeys {
+			k = strings.TrimSpace(k)
+			if assigned[k] {
+				continue
+			}
+			if prop, ok := propByKey[k]; ok {
+				assigned[k] = true
+				matched = append(matched, prop)
+			}
+		}
+		if len(matched) == 0 {
+			continue
+		}
+		lower := strings.ToLower(pName)
+		if idx, exists := groupIdxByLower[lower]; exists {
+			groups[idx].Repos = append(groups[idx].Repos, matched...)
+			if groups[idx].Rationale == "" && strings.TrimSpace(g.Rationale) != "" {
+				groups[idx].Rationale = strings.TrimSpace(g.Rationale)
+			}
+			continue
+		}
+		cg := ClassifiedProjectGroup{
+			ProjectName: pName,
+			Rationale:   strings.TrimSpace(g.Rationale),
+			Repos:       matched,
+		}
+		if ex, ok := existingByLower[lower]; ok {
+			cg.ProjectName = ex.Name
+			cg.ExistingProjectID = ex.ID
+		}
+		groupIdxByLower[lower] = len(groups)
+		groups = append(groups, cg)
+	}
+
+	if len(groups) == 0 {
+		return nil, errors.New("classifier matched no discovered repos")
+	}
+
+	// Preserve any input proposals that the classifier omitted as 1:1 deterministic entries.
+	var missed []DiscoveredRepoProposal
+	for _, p := range proposals {
+		if !assigned[p.Key] {
+			missed = append(missed, p)
+		}
+	}
+	if len(missed) > 0 {
+		groups = append(groups, buildDeterministicGroups(missed, existingByLower)...)
+	}
+	return groups, nil
+}
+
+// --- Mode 2: Shared-repo disambiguation -----------------------------------------------------
+
+const disambiguateSharedRepoSystemPrompt = `You disambiguate which existing Project a coding session in a shared repository belongs to.
+Return ONLY valid JSON with no markdown or prose outside the JSON object, matching this schema:
+{
+  "project_id": "<exact id from candidates, or empty string if genuinely ambiguous>",
+  "confidence": "high" | "medium" | "low",
+  "rationale": "Short 1-line explanation"
+}`
+
+type llmDisambiguateOutput struct {
+	ProjectID  string `json:"project_id"`
+	Confidence string `json:"confidence"`
+	Rationale  string `json:"rationale"`
+}
+
+func (s *Server) handleDisambiguateSharedRepo(w http.ResponseWriter, r *http.Request) {
+	var body SharedRepoDisambiguateRequest
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	resp, err := s.disambiguateSharedRepo(r.Context(), body)
+	if err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisambiguateRequest) (SharedRepoDisambiguateResponse, error) {
+	// Resolve candidate projects from repo_id, remote_url, or explicit candidate_project_ids.
+	var candidateIDs []string
+	var repoName string
+
+	if repoRef := strings.TrimSpace(req.RepoID); repoRef != "" {
+		rid, err := s.store.ResolveID(ctx, ids.Repo, repoRef)
+		if err != nil {
+			return SharedRepoDisambiguateResponse{}, err
+		}
+		repo, err := s.store.GetRepo(ctx, rid)
+		if err != nil {
+			return SharedRepoDisambiguateResponse{}, err
+		}
+		repoName = repo.Name
+		candidateIDs = append(candidateIDs, repo.ProjectIDs...)
+		if len(candidateIDs) == 0 && repo.ProjectID != "" {
+			candidateIDs = append(candidateIDs, repo.ProjectID)
+		}
+	} else if remote := strings.TrimSpace(req.RemoteURL); remote != "" {
+		repo, err := s.store.GetRepoByRemoteURL(ctx, remote)
+		if err != nil {
+			return SharedRepoDisambiguateResponse{}, err
+		}
+		repoName = repo.Name
+		candidateIDs = append(candidateIDs, repo.ProjectIDs...)
+		if len(candidateIDs) == 0 && repo.ProjectID != "" {
+			candidateIDs = append(candidateIDs, repo.ProjectID)
+		}
+	}
+
+	for _, ref := range req.CandidateProjectIDs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		pid, err := s.store.ResolveID(ctx, ids.Project, ref)
+		if err != nil {
+			return SharedRepoDisambiguateResponse{}, err
+		}
+		if !slices.Contains(candidateIDs, pid) {
+			candidateIDs = append(candidateIDs, pid)
+		}
+	}
+
+	type candidateInfo struct {
+		ID    string   `json:"id"`
+		Name  string   `json:"name"`
+		Repos []string `json:"repos,omitempty"`
+	}
+	var candidates []candidateInfo
+	byID := map[string]candidateInfo{}
+	for _, pid := range candidateIDs {
+		if pid == "" || pid == store.DefaultProjectID {
+			continue
+		}
+		p, err := s.store.GetProject(ctx, pid)
+		if err != nil || p.IsDefault {
+			continue
+		}
+		var repoNames []string
+		if linked, err := s.store.ListRepos(ctx, p.ID); err == nil {
+			for _, lr := range linked {
+				repoNames = append(repoNames, lr.Name)
+			}
+		}
+		ci := candidateInfo{ID: p.ID, Name: p.Name, Repos: repoNames}
+		candidates = append(candidates, ci)
+		byID[p.ID] = ci
+	}
+
+	if len(candidates) == 0 {
+		return SharedRepoDisambiguateResponse{
+			Mode:           "deterministic",
+			FallbackReason: "no candidate projects found",
+		}, nil
+	}
+	if len(candidates) == 1 {
+		return SharedRepoDisambiguateResponse{
+			Mode:        "deterministic",
+			ProjectID:   candidates[0].ID,
+			ProjectName: candidates[0].Name,
+			Confidence:  "high",
+			Rationale:   "only one project is linked to this repository",
+		}, nil
+	}
+
+	payloadBytes, _ := json.Marshal(map[string]any{
+		"shared_repo":   repoName,
+		"branch":        strings.TrimSpace(req.Branch),
+		"prompt":        strings.TrimSpace(req.Prompt),
+		"touched_repos": req.TouchedRepos,
+		"candidates":    candidates,
+	})
+
+	raw, model, effort, err := s.runDiscoveryClassifier(ctx, disambiguateSharedRepoSystemPrompt, string(payloadBytes))
+	if err != nil {
+		return SharedRepoDisambiguateResponse{
+			Mode:           "deterministic",
+			Model:          model,
+			Effort:         effort,
+			FallbackReason: err.Error(),
+		}, nil
+	}
+
+	cleaned := extractJSONObject(raw)
+	var parsed llmDisambiguateOutput
+	if err := json.Unmarshal([]byte(cleaned), &parsed); err != nil {
+		return SharedRepoDisambiguateResponse{
+			Mode:           "deterministic",
+			Model:          model,
+			Effort:         effort,
+			FallbackReason: fmt.Sprintf("invalid classifier JSON: %v", err),
+		}, nil
+	}
+
+	pid := strings.TrimSpace(parsed.ProjectID)
+	if pid == "" {
+		return SharedRepoDisambiguateResponse{
+			Mode:       "ai",
+			Confidence: normalizeConfidence(parsed.Confidence),
+			Rationale:  strings.TrimSpace(parsed.Rationale),
+			Model:      model,
+			Effort:     effort,
+		}, nil
+	}
+	chosen, ok := byID[pid]
+	if !ok {
+		return SharedRepoDisambiguateResponse{
+			Mode:           "deterministic",
+			Model:          model,
+			Effort:         effort,
+			FallbackReason: "classifier selected an unknown project_id",
+		}, nil
+	}
+	return SharedRepoDisambiguateResponse{
+		Mode:        "ai",
+		ProjectID:   chosen.ID,
+		ProjectName: chosen.Name,
+		Confidence:  normalizeConfidence(parsed.Confidence),
+		Rationale:   strings.TrimSpace(parsed.Rationale),
+		Model:       model,
+		Effort:      effort,
+	}, nil
+}
+
+func normalizeConfidence(c string) string {
+	switch strings.ToLower(strings.TrimSpace(c)) {
+	case "high", "medium", "low":
+		return strings.ToLower(strings.TrimSpace(c))
+	default:
+		return "medium"
+	}
+}

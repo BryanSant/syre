@@ -428,6 +428,9 @@ func (h *Hub) onAgentChatEvent(ctx context.Context, wc *workerConn, env protocol
 	if err != nil || ev.ChatID == "" || ev.Kind == "" {
 		return
 	}
+	if h.dispatchEphemeralChatEvent(ev) {
+		return
+	}
 	cs, err := h.store.GetChatSession(ctx, ev.ChatID)
 	if err != nil || cs.Backend != store.ChatBackendAgent || cs.WorkerID != wc.id {
 		h.logger.Debug("dropping agent.chat.event for a chat this worker does not host", "chat_id", ev.ChatID, "worker_id", wc.id)

@@ -8,6 +8,7 @@ import { WorkColumn } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { FleetStore } from '../../core/state/fleet.store';
+import { ProjectDiscoveryStore } from '../../core/state/project-discovery.store';
 import { TicketStore } from '../../core/state/ticket.store';
 import { IconComponent } from '../../shared/icon.component';
 import { SyFlipGroupDirective } from '../../shared/motion/flip-group.directive';
@@ -84,6 +85,22 @@ const LANE_KEY = 'syre.work.lanes';
       <div class="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3 py-2 fs-12.5 text-[var(--sy-text-secondary)] shrink-0" role="status" data-testid="work-not-found">
         <span>No work item {{ missingSid() | displayId }} here (it may have been removed).</span>
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="clear()">Clear</button>
+      </div>
+    }
+
+    @if (discovery.proposals().length > 0 && !discovery.onboardingRecommended() && !discovery.dismissedBanner()) {
+      <div
+        class="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3 py-2 fs-12 text-[var(--sy-text-secondary)] shrink-0"
+        role="status"
+        data-testid="work-discovery-banner"
+      >
+        <span>
+          Found {{ discovery.proposals().length }} new {{ discovery.proposals().length === 1 ? 'repository' : 'repositories' }} in your workspace ({{ discoveryPreviewNames() }}).
+        </span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="discovery.openWizard(2)">Review &amp; add</button>
+          <button type="button" class="sy-btn sy-btn-sm" (click)="discovery.dismissBanner()">Dismiss</button>
+        </div>
       </div>
     }
 
@@ -333,6 +350,11 @@ export class WorkModeComponent {
   readonly ui = inject(ModeUiStore);
   private readonly needsYou = inject(NeedsYouStore);
   private readonly fleet = inject(FleetStore);
+  readonly discovery = inject(ProjectDiscoveryStore);
+  readonly discoveryPreviewNames = computed(() => {
+    const names = this.discovery.proposals().map((p) => p.suggested_name || p.key);
+    return names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} +${names.length - 3} more`;
+  });
   readonly tickets = inject(TicketStore);
   private readonly router = inject(Router);
   readonly labels = COLUMN_LABELS;

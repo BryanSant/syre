@@ -3,6 +3,7 @@ import { Router, RouterOutlet } from '@angular/router';
 import { SyreSocketService } from '../core/services/syre-socket.service';
 import { ControlStore } from '../core/state/control.store';
 import { FleetStore } from '../core/state/fleet.store';
+import { ProjectDiscoveryStore } from '../core/state/project-discovery.store';
 import { TicketStore } from '../core/state/ticket.store';
 import { QuestionsStore } from '../core/state/questions.store';
 import { SetupStore } from '../core/state/setup.store';
@@ -22,6 +23,7 @@ import { SessionDispatchModalComponent } from '../layout/session-dispatch-modal.
 import { SettingsModalComponent } from '../layout/settings-modal.component';
 import { ModePaletteComponent } from './mode-palette.component';
 import { ProjectsDialogComponent } from '../features/projects/projects-dialog.component';
+import { ProjectOnboardingModalComponent } from '../features/projects/project-onboarding-modal.component';
 import { AuditLogComponent } from '../layout/audit-log.component';
 import { DecisionsAuditLogComponent } from '../features/questions/decisions-audit-log.component';
 import { DevicesDialogComponent } from '../features/auth/devices-dialog.component';
@@ -50,6 +52,7 @@ import { machineContext, repoContext } from './session-entry';
     MachineDetailModalComponent,
     ModePaletteComponent,
     ProjectsDialogComponent,
+    ProjectOnboardingModalComponent,
     AuditLogComponent,
     DecisionsAuditLogComponent,
     DevicesDialogComponent,
@@ -100,6 +103,9 @@ import { machineContext, repoContext } from './session-entry';
     @if (ui.projectsOpen()) {
       <sy-projects-dialog (close)="ui.projectsOpen.set(false)" (chat)="ui.projectsOpen.set(false); ui.newSession('chat', null, repoContext($event.repo, $event.projectId))" />
     }
+    @if (discovery.wizardOpen()) {
+      <sy-project-onboarding-modal [initialStep]="discovery.wizardInitialStep()" />
+    }
     @if (ui.auditOpen()) {
       <app-modal-dialog label="Audit log" panelClass="w-full max-w-3xl h-[min(760px,88vh)] flex flex-col rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] overflow-hidden" (close)="ui.auditOpen.set(false)">
         <div data-dialog-header class="flex items-center gap-2 px-4 h-12 shrink-0 border-b border-[var(--sy-hairline)]">
@@ -134,6 +140,8 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
   readonly machineContext = machineContext;
   readonly repoContext = repoContext;
   readonly fleet = inject(FleetStore);
+  readonly discovery = inject(ProjectDiscoveryStore);
+  private lastOnlineWorkerCount = -1;
   private readonly tickets = inject(TicketStore);
   readonly setup = inject(SetupStore);
   readonly questions = inject(QuestionsStore);
@@ -160,6 +168,18 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
       }
       if (action.kind === 'escape') this.ui.paletteOpen.set(false);
       return false;
+    });
+    effect(() => {
+      const onlineCount = this.fleet.workers().filter((w) => w.status === 'online').length;
+      const needsSetup = this.setup.needsSetup();
+      const loaded = this.ui.fleetLoaded();
+      if (!loaded || onlineCount === this.lastOnlineWorkerCount) return;
+      this.lastOnlineWorkerCount = onlineCount;
+      if (onlineCount > 0) {
+        untracked(() => {
+          void this.discovery.refresh({ autoOpenOnboarding: !needsSetup });
+        });
+      }
     });
     // A shell that exits closes its tab (and its Take Control), like a desktop terminal.
     // Also drop any closed/exited terminal tab that lingered (e.g. from localStorage or

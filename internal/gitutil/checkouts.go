@@ -97,6 +97,7 @@ var skipCheckoutDirs = map[string]bool{
 	"venv":            true,
 	".Trash":          true,
 	"Library":         true,
+	"AppData":         true,
 }
 
 // DiscoverCheckouts walks roots up to maxDepth to find primary git checkouts (directories
@@ -187,12 +188,15 @@ func readCheckoutInfo(repoDir, gitDir string) (protocol.ReportedCheckout, bool) 
 		t := st.ModTime().UTC()
 		lastFetch = &t
 	}
+	meta := ExtractRepoMetadata(repoDir, normURL)
 	return protocol.ReportedCheckout{
-		Path:      repoDir,
-		RemoteURL: normURL,
-		Branch:    branch,
-		Head:      head,
-		LastFetch: lastFetch,
+		Path:          repoDir,
+		RemoteURL:     normURL,
+		Branch:        branch,
+		Head:          head,
+		LastFetch:     lastFetch,
+		SuggestedName: meta.SuggestedName,
+		Summary:       meta.Summary,
 	}, true
 }
 

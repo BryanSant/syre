@@ -77,6 +77,9 @@ type Server struct {
 	remoteCopyDir string
 	// launch starts syred on the hub's machine and on SSH hosts (launch.go).
 	launch *launcher
+	// discoveryClassifier overrides the optional low-effort LLM classifier in tests (discovery_classifier.go).
+	discoveryClassifier        DiscoveryClassifierFunc
+	discoveryClassifierTimeout time.Duration
 	// machines holds machine-credential state (machine_auth.go).
 	machines *machineAuth
 	// attach keeps the hub-dialed links to ssh and local machines (transport.go).
@@ -254,6 +257,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/autopilot", s.requireBrowserAuth(s.handleGetAutopilot))
 	s.mux.Handle("GET /api/projects", s.requireBrowserAuth(s.handleListProjects))
 	s.mux.Handle("POST /api/projects", s.requireBrowserAuth(s.handleCreateProject))
+	s.registerDiscoveryRoutes()
 	s.mux.Handle("PATCH /api/projects/{id}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleUpdateProject)))
 	s.mux.Handle("DELETE /api/projects/{id}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleDeleteProject)))
 	s.mux.Handle("GET /api/projects/{id}/autopilot", s.requireBrowserAuth(s.byRef(ids.Project, s.handleGetProjectAutopilot)))

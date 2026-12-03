@@ -1687,6 +1687,10 @@ var collectFacts = CollectMachineFacts
 // tests do not walk the developer's real ~/src directory.
 var discoverCheckouts = gitutil.DiscoverCheckouts
 
+// probeWorkspaceRoots probes well-known $HOME workspace directories at shallow depth.
+// Tests replace it so unit tests never walk the developer's real $HOME.
+var probeWorkspaceRoots = gitutil.ProbeWorkspaceRoots
+
 const defaultCheckoutCacheTTL = 2 * time.Minute
 
 func (d *Daemon) checkoutRoots() []string {
@@ -1745,8 +1749,15 @@ func (d *Daemon) refreshFacts(ctx context.Context) protocol.MachineFacts {
 	if len(f.Checkouts) == 0 {
 		f.Checkouts = d.collectCheckouts(ctx, false)
 	}
-	if home, err := os.UserHomeDir(); err == nil && len(f.HomeFolders) == 0 {
-		f.HomeFolders = surveyHome(home, d.checkoutRoots())
+	if home, err := os.UserHomeDir(); err == nil {
+		if len(f.HomeFolders) == 0 {
+			f.HomeFolders = surveyHome(home, d.checkoutRoots())
+		}
+		if len(f.WorkspaceRoots) == 0 {
+			probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			f.WorkspaceRoots = probeWorkspaceRoots(probeCtx, home, d.checkoutRoots())
+			cancel()
+		}
 	}
 	if f.WorkdirRoot == "" && d.runner != nil {
 		if root, err := d.runner.peekWorkdirRoot(); err == nil {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PROJECT_ID, Project, Repo } from '../../core/models/syre.models';
 import { ApiClientService, ApiError } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
+import { ProjectDiscoveryStore } from '../../core/state/project-discovery.store';
 import { ProjectsDialogComponent, formatProjectError } from './projects-dialog.component';
 
 const proj = (id: string, name: string, extra: Partial<Project> = {}): Project => ({
@@ -31,6 +32,10 @@ describe('ProjectsDialogComponent', () => {
     updateProject: ReturnType<typeof vi.fn>;
     createRepo: ReturnType<typeof vi.fn>;
     deleteRepo: ReturnType<typeof vi.fn>;
+    getProjectDiscovery: ReturnType<typeof vi.fn>;
+    applyProjectDiscovery: ReturnType<typeof vi.fn>;
+    ignoreDiscoveredRepo: ReturnType<typeof vi.fn>;
+    unignoreDiscoveredRepo: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -39,6 +44,16 @@ describe('ProjectsDialogComponent', () => {
       updateProject: vi.fn(),
       createRepo: vi.fn(),
       deleteRepo: vi.fn(),
+      getProjectDiscovery: vi.fn().mockResolvedValue({
+        workspace_roots: [],
+        saved_workspace_roots: [],
+        proposals: [],
+        ignored: [],
+        onboarding_recommended: false,
+      }),
+      applyProjectDiscovery: vi.fn().mockResolvedValue({ projects: [], repos: [], ignored: 0, workspace_roots: [] }),
+      ignoreDiscoveredRepo: vi.fn().mockResolvedValue({ ok: true, key: '' }),
+      unignoreDiscoveredRepo: vi.fn().mockResolvedValue({ ok: true, key: '' }),
     };
     TestBed.configureTestingModule({
       imports: [ProjectsDialogComponent],
@@ -135,5 +150,62 @@ describe('ProjectsDialogComponent', () => {
     expect(api.deleteRepo).toHaveBeenCalledWith('p2', 'r1');
     expect(comp.reposOf('p1').map((r) => r.id)).toEqual(['r1']);
     expect(comp.reposOf('p2')).toEqual([]);
+  });
+
+  it('surfaces ongoing discovered repo suggestions with add, new project, ignore, and restore', async () => {
+    const discovery = TestBed.inject(ProjectDiscoveryStore);
+    const prop = {
+      key: 'github.com/acme/payments',
+      suggested_name: 'Payments',
+      summary: 'Payment gateway',
+      remote_url: 'github.com/acme/payments',
+      default_branch: 'main',
+      paths: ['/src/payments'],
+      worker_ids: ['w1'],
+    };
+    const discResp = {
+      workspace_roots: [{ path: 'src', repos: 1, worker_ids: ['w1'], configured: true }],
+      saved_workspace_roots: ['src'],
+      proposals: [prop],
+      ignored: [{ key: 'github.com/acme/old', remote_url: 'github.com/acme/old', created_at: '' }],
+      onboarding_recommended: false,
+    };
+    api.getProjectDiscovery.mockResolvedValue(discResp);
+    discovery.data.set(discResp);
+
+    const fixture = TestBed.createComponent(ProjectsDialogComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="discovered-repos-section"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="projects-smart-group-ai"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="ignored-repos-section"]')).toBeTruthy();
+
+    // Add to existing project.
+    comp.setTargetProject(prop.key, 'p2');
+    await comp.addDiscoveredToProject(prop);
+    expect(api.applyProjectDiscovery).toHaveBeenCalledWith({
+      items: [
+        {
+          project_id: 'p2',
+          repo_name: 'Payments',
+          remote_url: 'github.com/acme/payments',
+          default_branch: 'main',
+          path: '/src/payments',
+        },
+      ],
+    });
+
+    // Ignore discovered repo.
+    await comp.ignoreDiscovered(prop);
+    expect(api.ignoreDiscoveredRepo).toHaveBeenCalledWith({
+      key: prop.key,
+      remote_url: prop.remote_url,
+      path: '/src/payments',
+    });
+
+    // Restore ignored repo.
+    await comp.unignoreRepo('github.com/acme/old');
+    expect(api.unignoreDiscoveredRepo).toHaveBeenCalledWith('github.com/acme/old');
   });
 });

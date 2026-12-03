@@ -918,6 +918,8 @@ func TestAgentChatTokenUsageAccumulatesOnSession(t *testing.T) {
 	cs := newChatServer(t)
 	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	chat := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude", "title": "Token meter"})
+	b := cs.dialBrowser(t)
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "hi"})
 	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{

@@ -46,6 +46,7 @@ func TestMain(m *testing.M) {
 		return protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), CollectedAt: time.Now().UTC()}
 	}
 	discoverCheckouts = func(context.Context, []string, int) []protocol.ReportedCheckout { return nil }
+	probeWorkspaceRoots = func(context.Context, string, []string) []protocol.HomeFolder { return nil }
 	// No ioreg / nvidia-smi / lsof / ss from daemons under test.
 	readGPU = func(context.Context) *float64 { return nil }
 	readUserIdle = func(context.Context) (time.Duration, string, bool) { return 0, "", false }

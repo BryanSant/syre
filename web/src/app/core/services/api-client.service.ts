@@ -2,6 +2,16 @@ import type { CurrentFile, EditorAvailability, EditorOpenResult, EditorSettings,
 import type { UpdateSettings, UpdateStatus } from '../models/update.models';
 import type { Person } from '../state/people.store';
 import type { WorkspaceFolders } from '../../shared/machines/workspace-folder';
+import type {
+  DiscoveredRepoProposal,
+  DiscoveryApplyRequest,
+  DiscoveryApplyResponse,
+  DiscoveryIgnoreItem,
+  ProjectDiscoveryClassifyResponse,
+  ProjectDiscoveryResponse,
+  SharedRepoDisambiguateRequest,
+  SharedRepoDisambiguateResponse,
+} from '../models/discovery.models';
 import type { ChatScopeView, MachineGroup, MachineTarget } from '../../shared/machines/machine-target';
 import { Injectable } from '@angular/core';
 import {
@@ -1306,6 +1316,44 @@ export class ApiClientService {
 
   deleteProject(id: string): Promise<{ ok: boolean; id: string }> {
     return this.request(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  getProjectDiscovery(): Promise<ProjectDiscoveryResponse> {
+    return this.request('/api/projects/discovery');
+  }
+
+  applyProjectDiscovery(req: DiscoveryApplyRequest): Promise<DiscoveryApplyResponse> {
+    return this.request('/api/projects/discovery/apply', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    });
+  }
+
+  ignoreDiscoveredRepo(item: DiscoveryIgnoreItem): Promise<{ ok: boolean; key: string }> {
+    return this.request('/api/projects/discovery/ignore', {
+      method: 'POST',
+      body: JSON.stringify(item),
+    });
+  }
+
+  unignoreDiscoveredRepo(key: string): Promise<{ ok: boolean; key: string }> {
+    return this.request(`/api/projects/discovery/ignore?key=${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  classifyProjectDiscovery(proposals?: DiscoveredRepoProposal[]): Promise<ProjectDiscoveryClassifyResponse> {
+    return this.request('/api/projects/discovery/classify', {
+      method: 'POST',
+      body: JSON.stringify(proposals ? { proposals } : {}),
+    });
+  }
+
+  disambiguateSharedRepo(req: SharedRepoDisambiguateRequest): Promise<SharedRepoDisambiguateResponse> {
+    return this.request('/api/projects/discovery/disambiguate', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    });
   }
 
   listRepos(): Promise<{ repos: Repo[] }> {

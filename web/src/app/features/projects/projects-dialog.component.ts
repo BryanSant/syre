@@ -1,11 +1,13 @@
 import { BranchTemplateInputComponent } from '../../shared/work-context/branch-template-input.component';
-import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { DiscoveredRepoProposal } from '../../core/models/discovery.models';
 import { Project, Repo, isSharedRepo, repoBelongsToProject, repoProjectIds } from '../../core/models/syre.models';
 import { DELIVERY_MODE_OPTIONS, MERGE_STYLE_OPTIONS } from '../../core/models/review.models';
 import { QUESTION_AUTONOMY_OPTIONS, QuestionAutonomyLevel } from '../../core/models/question.models';
 import { ApiClientService, ApiError } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
+import { ProjectDiscoveryStore } from '../../core/state/project-discovery.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -26,12 +28,86 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
           <h2 id="sy-projects-title" class="m-0 fs-15 font-semibold">Projects and repos</h2>
           <p class="m-0 mt-1 fs-12 text-[var(--sy-text-secondary)]">Organize work by project and link repositories across one or more projects.</p>
         </div>
+        <button type="button" class="sy-btn sy-btn-sm" data-testid="projects-discover" (click)="openDiscoveryWizard(1)">Discover</button>
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="projects-new" (click)="startForm('project', '')"><app-icon name="plus" [size]="12" />Project</button>
         <button type="button" class="sy-icon-btn" aria-label="Close" (click)="close.emit()"><app-icon name="close" [size]="15" /></button>
       </div>
 
       @if (error()) {
         <p role="alert" class="m-0 mb-3 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">{{ error() }}</p>
+      }
+
+      @if (discovery.proposals().length > 0) {
+        <section class="mb-3 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] p-3" data-testid="discovered-repos-section">
+          <div class="flex flex-wrap items-center gap-2 mb-2">
+            <h3 class="m-0 fs-12.5 font-semibold flex-1">
+              Discovered repositories ({{ discovery.proposals().length }})
+            </h3>
+            <button
+              type="button"
+              class="sy-btn sy-btn-sm sy-btn-soft"
+              data-testid="projects-smart-group-ai"
+              (click)="openDiscoveryWizard(2)"
+            >
+              ✦ Smart-group with AI
+            </button>
+          </div>
+          <ul class="m-0 p-0 list-none flex flex-col gap-1.5">
+            @for (prop of discovery.proposals(); track prop.key) {
+              <li
+                class="flex flex-wrap items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] px-2.5 py-2"
+                [attr.data-discovered-key]="prop.key"
+              >
+                <div class="flex-1 min-w-[180px]">
+                  <div class="fs-12 font-medium truncate">{{ prop.suggested_name }}</div>
+                  <div class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] truncate">{{ prop.remote_url || prop.paths[0] }}</div>
+                  @if (prop.summary) {
+                    <div class="fs-11 text-[var(--sy-text-secondary)] truncate">{{ prop.summary }}</div>
+                  }
+                </div>
+                @if (nonDefaultProjects().length > 0) {
+                  <select
+                    class="sy-field sy-field-sm fs-11 py-0.5 max-w-[150px]"
+                    [attr.aria-label]="'Target project for ' + prop.suggested_name"
+                    [ngModel]="targetProjectFor(prop.key)"
+                    (ngModelChange)="setTargetProject(prop.key, $event)"
+                  >
+                    @for (p of nonDefaultProjects(); track p.id) {
+                      <option [value]="p.id">{{ p.name }}</option>
+                    }
+                  </select>
+                  <button
+                    type="button"
+                    class="sy-btn sy-btn-sm"
+                    [disabled]="busy()"
+                    data-testid="discovered-add-existing"
+                    (click)="addDiscoveredToProject(prop)"
+                  >
+                    Add
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-sm sy-btn-soft"
+                  [disabled]="busy()"
+                  data-testid="discovered-new-project"
+                  (click)="createProjectFromDiscovered(prop)"
+                >
+                  New project
+                </button>
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-sm"
+                  [disabled]="busy()"
+                  data-testid="discovered-ignore"
+                  (click)="ignoreDiscovered(prop)"
+                >
+                  Ignore
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
       }
 
       @if (form() === 'project') {
@@ -193,14 +269,39 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
           <li class="fs-12.5 text-[var(--sy-text-muted)]">No projects yet.</li>
         }
       </ul>
+
+      @if (discovery.ignored().length > 0) {
+        <details class="mt-3 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2" data-testid="ignored-repos-section">
+          <summary class="cursor-pointer fs-12 text-[var(--sy-text-secondary)]">
+            Ignored repositories ({{ discovery.ignored().length }})
+          </summary>
+          <ul class="m-0 mt-2 p-0 list-none flex flex-col gap-1">
+            @for (ig of discovery.ignored(); track ig.key) {
+              <li class="flex items-center gap-2 fs-11.5 text-[var(--sy-text-muted)]">
+                <span class="font-mono-ide flex-1 truncate">{{ ig.remote_url || ig.key }}</span>
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-sm"
+                  [disabled]="busy()"
+                  data-testid="unignore-repo"
+                  (click)="unignoreRepo(ig.key)"
+                >
+                  Restore
+                </button>
+              </li>
+            }
+          </ul>
+        </details>
+      }
     </app-modal-dialog>
   `,
 })
-export class ProjectsDialogComponent {
+export class ProjectsDialogComponent implements OnInit {
   readonly close = output<void>();
   /** Start a chat for a registered repo (the caller opens the session dialog). */
   readonly chat = output<{ repo: Repo; projectId?: string }>();
   readonly fleet = inject(FleetStore);
+  readonly discovery = inject(ProjectDiscoveryStore);
   private readonly api = inject(ApiClientService);
 
   readonly form = signal<'project' | 'repo' | null>(null);
@@ -214,6 +315,79 @@ export class ProjectsDialogComponent {
   readonly deliveryModeChoices = DELIVERY_MODE_OPTIONS.filter((o) => o.value !== '');
   readonly mergeStyleChoices = MERGE_STYLE_OPTIONS;
   readonly questionAutonomyChoices = QUESTION_AUTONOMY_OPTIONS;
+  private readonly selectedTargets = signal<Record<string, string>>({});
+
+  readonly nonDefaultProjects = computed(() => this.fleet.projects().filter((p) => !p.is_default));
+
+  ngOnInit(): void {
+    void this.discovery.refresh();
+  }
+
+  openDiscoveryWizard(step: 1 | 2): void {
+    this.close.emit();
+    this.discovery.openWizard(step);
+  }
+
+  targetProjectFor(key: string): string {
+    const picked = this.selectedTargets()[key];
+    if (picked && this.nonDefaultProjects().some((p) => p.id === picked)) return picked;
+    return this.nonDefaultProjects()[0]?.id ?? '';
+  }
+
+  setTargetProject(key: string, projectId: string): void {
+    this.selectedTargets.update((cur) => ({ ...cur, [key]: projectId }));
+  }
+
+  async addDiscoveredToProject(prop: DiscoveredRepoProposal): Promise<void> {
+    const projectId = this.targetProjectFor(prop.key);
+    if (!projectId || !prop.remote_url) return;
+    await this.run(async () => {
+      await this.discovery.apply({
+        items: [
+          {
+            project_id: projectId,
+            repo_name: prop.suggested_name,
+            remote_url: prop.remote_url,
+            default_branch: prop.default_branch,
+            path: prop.paths[0],
+          },
+        ],
+      });
+    });
+  }
+
+  async createProjectFromDiscovered(prop: DiscoveredRepoProposal): Promise<void> {
+    if (!prop.remote_url) return;
+    await this.run(async () => {
+      await this.discovery.apply({
+        items: [
+          {
+            project_name: prop.suggested_name || prop.key,
+            repo_name: prop.suggested_name,
+            remote_url: prop.remote_url,
+            default_branch: prop.default_branch,
+            path: prop.paths[0],
+          },
+        ],
+      });
+    }, prop.suggested_name);
+  }
+
+  async ignoreDiscovered(prop: DiscoveredRepoProposal): Promise<void> {
+    await this.run(async () => {
+      await this.discovery.ignoreRepo({
+        key: prop.key,
+        remote_url: prop.remote_url,
+        path: prop.paths[0],
+      });
+    });
+  }
+
+  async unignoreRepo(key: string): Promise<void> {
+    await this.run(async () => {
+      await this.discovery.unignoreRepo(key);
+    });
+  }
 
   reposOf(projectId: string): Repo[] {
     return this.fleet.repos().filter((r) => repoBelongsToProject(r, projectId));

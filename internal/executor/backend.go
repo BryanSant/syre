@@ -190,6 +190,33 @@ func (s *Service) SetProvider(p Provider) {
 	s.providerErr = nil
 }
 
+// CompleteOneShot runs a bounded, tool-free single-turn completion using the
+// configured API-key provider. If no API-key provider or model is configured,
+// it returns ("", false, nil) so callers can try another backend or fall back.
+func (s *Service) CompleteOneShot(ctx context.Context, system, userPrompt string) (string, string, bool, error) {
+	s.mu.RLock()
+	cfg := s.cfg
+	prov := s.provider
+	provErr := s.providerErr
+	s.mu.RUnlock()
+
+	if provErr != nil || prov == nil {
+		return "", "", false, nil
+	}
+	model := strings.TrimSpace(cfg.Model)
+	if model == "" {
+		return "", "", false, nil
+	}
+	if cfg.APIKey == "" && cfg.BaseURL == "" && (prov.Name() == "openai" || prov.Name() == "anthropic" || prov.Name() == "gemini") {
+		return "", "", false, nil
+	}
+	msg, err := prov.Complete(ctx, model, system, []Message{{Role: "user", Content: userPrompt}}, nil, nil)
+	if err != nil {
+		return "", model, true, redactError(err, cfg.APIKey)
+	}
+	return msg.Content, model, true, nil
+}
+
 // HandleUserMessage persists the user's message, runs the LLM + tool-calling loop,
 // persists assistant & tool turns, and streams events via cb.
 func (s *Service) HandleUserMessage(ctx context.Context, sessionID, content string, cb StreamCallbacks) error {

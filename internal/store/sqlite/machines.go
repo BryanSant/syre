@@ -14,7 +14,7 @@ import (
 
 // ListMachineLabels implements store.Store: machine ID to its labels, in the order added.
 func (s *SQLiteStore) ListMachineLabels(ctx context.Context) (map[string][]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT worker_id, label FROM machine_labels ORDER BY created_at, label`)
+	rows, err := s.db.QueryContext(ctx, `SELECT worker_id, label FROM machine_labels ORDER BY created_at, rowid, label`)
 	if err != nil {
 		return nil, err
 	}

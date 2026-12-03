@@ -239,11 +239,13 @@ func ValidTerminalShellID(id string) bool {
 
 // ReportedCheckout describes a local git checkout discovered on a worker machine.
 type ReportedCheckout struct {
-	Path      string     `json:"path"`
-	RemoteURL string     `json:"remote_url"` // normalized remote URL (e.g. github.com/org/repo)
-	Branch    string     `json:"branch,omitempty"`
-	Head      string     `json:"head,omitempty"`
-	LastFetch *time.Time `json:"last_fetch,omitzero"`
+	Path          string     `json:"path"`
+	RemoteURL     string     `json:"remote_url"` // normalized remote URL (e.g. github.com/org/repo)
+	Branch        string     `json:"branch,omitempty"`
+	Head          string     `json:"head,omitempty"`
+	LastFetch     *time.Time `json:"last_fetch,omitzero"`
+	SuggestedName string     `json:"suggested_name,omitempty"`
+	Summary       string     `json:"summary,omitempty"`
 }
 
 // GPU is one graphics processor.
@@ -299,6 +301,9 @@ type MachineFacts struct {
 	// the user's home, and the checkout roots there, with how many git repos sit directly
 	// in each. The hub suggests a fleet workspace folder from them. Home itself is not listed.
 	HomeFolders []HomeFolder `json:"home_folders,omitempty"`
+	// WorkspaceRoots are inferred workspace root candidates under the user's home (probed at
+	// shallow depth 1-2, skipping vendor/hidden/OS dirs) with their discovered git repo counts.
+	WorkspaceRoots []HomeFolder `json:"workspace_roots,omitempty"`
 	// WorkdirRoot is the resolved base directory under which per-ticket worktrees
 	// (<workdir_root>/.syre/tickets/<ticket sid>/<repo name>) are provisioned on this worker.
 	WorkdirRoot string `json:"workdir_root,omitempty"`
