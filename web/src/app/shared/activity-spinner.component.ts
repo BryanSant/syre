@@ -8,7 +8,7 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
  * how hot it runs (a slowly drifting gradient, cool blue/teal → amber → red, hot drifts
  * faster); the ring around it is what the agent is doing:
  *
- *   thinking  violet comet, breathing      working  white segments spinning
+ *   thinking  pink comet, breathing        working  two blue comets spinning
  *   speaking  mint ripple (speed by tok/s)  asking   solid amber + "?"
  *   held      dashed blue + pause           you      solid blue + "›"
  *   queued    hollow avatar, dotted ring    done     grey ring + green check, neutral fill
@@ -18,7 +18,7 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
  *
  * With `detail` it also shows what runs beside the main loop: a shell badge "❯N" at the
  * bottom-left (its outline pulses while any shell is busy) and up to four sub-agent dots
- * orbiting the ring in their own state colours (violet thinking, white working, green
+ * orbiting the ring in their own state colours (pink thinking, blue working, green
  * speaking, amber asking), "+N" top-right beyond four. Counts show only when non-zero.
  *
  * A second machine peeks out behind the first. With `glyph` the centre shows the agent's
@@ -93,13 +93,17 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
   styles: `
     :host {
       --sy-sz: 30px;
-      --sy-sp-thinking-head: #dcd2ff;
-      --sy-sp-thinking-mid: #b9a8ff;
-      --sy-sp-thinking-tail: rgba(185, 168, 255, 0.35);
-      --sy-sp-thinking-glow: drop-shadow(0 0 2px rgba(196, 181, 255, 0.55));
-      --sy-sp-working: #e6e8ee;
-      --sy-sp-working-pulse-0: rgba(230, 232, 238, 0);
-      --sy-sp-working-pulse-50: rgba(230, 232, 238, 0.75);
+      --sy-sp-thinking-head: #fbcfe8;
+      --sy-sp-thinking-mid: #f472b6;
+      --sy-sp-thinking-tail: rgba(244, 114, 182, 0.35);
+      --sy-sp-thinking-glow: drop-shadow(0 0 2px rgba(244, 114, 182, 0.55));
+      --sy-sp-working: #6aaefa;
+      --sy-sp-working-head: #bae6fd;
+      --sy-sp-working-mid: #6aaefa;
+      --sy-sp-working-tail: rgba(106, 174, 250, 0.32);
+      --sy-sp-working-glow: drop-shadow(0 0 2px rgba(106, 174, 250, 0.5));
+      --sy-sp-working-pulse-0: rgba(106, 174, 250, 0);
+      --sy-sp-working-pulse-50: rgba(106, 174, 250, 0.72);
       --sy-sp-speaking: #8fe0b0;
       --sy-sp-speaking-ripple-0: rgba(143, 224, 176, 0.6);
       --sy-sp-speaking-ripple-100: rgba(143, 224, 176, 0);
@@ -117,13 +121,17 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
       vertical-align: middle;
     }
     :host-context([data-theme='light']) {
-      --sy-sp-thinking-head: #3b22a3;
-      --sy-sp-thinking-mid: #553ec2;
-      --sy-sp-thinking-tail: rgba(85, 62, 194, 0.42);
-      --sy-sp-thinking-glow: drop-shadow(0 0 1.5px rgba(85, 62, 194, 0.35));
-      --sy-sp-working: #1c1d21;
-      --sy-sp-working-pulse-0: rgba(28, 29, 33, 0);
-      --sy-sp-working-pulse-50: rgba(28, 29, 33, 0.55);
+      --sy-sp-thinking-head: #9d174d;
+      --sy-sp-thinking-mid: #be185d;
+      --sy-sp-thinking-tail: rgba(190, 24, 93, 0.42);
+      --sy-sp-thinking-glow: drop-shadow(0 0 1.5px rgba(190, 24, 93, 0.35));
+      --sy-sp-working: #1558ad;
+      --sy-sp-working-head: #0f4794;
+      --sy-sp-working-mid: #1558ad;
+      --sy-sp-working-tail: rgba(21, 88, 173, 0.38);
+      --sy-sp-working-glow: drop-shadow(0 0 1.5px rgba(21, 88, 173, 0.32));
+      --sy-sp-working-pulse-0: rgba(21, 88, 173, 0);
+      --sy-sp-working-pulse-50: rgba(21, 88, 173, 0.52);
       --sy-sp-speaking: #1b6b33;
       --sy-sp-speaking-ripple-0: rgba(27, 107, 51, 0.55);
       --sy-sp-speaking-ripple-100: rgba(27, 107, 51, 0);
@@ -167,8 +175,19 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
         sy-breath 2.6s ease-in-out infinite;
     }
     .sy-sp-ring[data-ring='working'] {
-      background: repeating-conic-gradient(var(--sy-sp-working) 0 46deg, transparent 46deg 120deg);
-      animation: sy-spin 1s linear infinite;
+      inset: -0.5px;
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+      background: repeating-conic-gradient(
+        from 0deg,
+        transparent 0deg 45deg,
+        var(--sy-sp-working-tail) 85deg,
+        var(--sy-sp-working-mid) 138deg,
+        var(--sy-sp-working-head) 168deg,
+        transparent 174deg 180deg
+      );
+      filter: var(--sy-sp-working-glow);
+      animation: sy-spin 1.1s linear infinite;
     }
     .sy-sp-ring[data-ring='speaking'] {
       background: var(--sy-sp-speaking);

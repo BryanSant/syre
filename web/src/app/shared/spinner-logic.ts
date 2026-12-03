@@ -62,8 +62,8 @@ export const SPINNER_WORDS: Record<SpinnerState, string> = {
 
 /** Text colour of the line next to a spinner, by state (≥ 4.5:1 on chrome in both themes). */
 export const SPINNER_LABEL_COLORS: Record<SpinnerState, string> = {
-  thinking: 'var(--sy-violet)',
-  working: 'var(--sy-text-secondary)',
+  thinking: 'var(--sy-thinking-pink)',
+  working: 'var(--sy-blue)',
   waiting: 'var(--sy-text-muted)',
   speaking: 'var(--sy-green)',
   asking: 'var(--sy-amber)',

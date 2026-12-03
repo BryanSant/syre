@@ -296,7 +296,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(root.querySelector('[data-testid="user-bubble"]')?.textContent).toContain('Run all checks');
     const indicator = root.querySelector('[data-testid="working-indicator"]') as HTMLElement;
     expect(indicator).toBeTruthy();
-    expect(indicator.querySelector('.sy-spinner')).toBeTruthy();
+    expect(indicator.querySelector('.sy-working-wrench')).toBeTruthy();
   });
 
   it('snaps to the bottom with the user prompt and working spinner visible when submitting while scrolled up (legacy API chat)', async () => {
@@ -338,7 +338,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(scroller.scrollTop).toBe(2100);
     expect(root.querySelector('[data-testid="jump-latest"]')).toBeNull();
     expect(root.querySelector('[data-testid="user-bubble"]')?.textContent).toContain('Legacy prompt');
-    expect(root.querySelector('[data-testid="working-indicator"] .sy-spinner')).toBeTruthy();
+    expect(root.querySelector('[data-testid="working-indicator"] .sy-working-wrench')).toBeTruthy();
   });
 
   it('renders the blank chat screen with a tilted grayscale watermark and no Fleet tools toggle', () => {

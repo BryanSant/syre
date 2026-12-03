@@ -219,7 +219,7 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
     }
     .sy-job-ind[data-state='thinking'] {
       opacity: 1;
-      border-color: var(--sy-violet);
+      border-color: var(--sy-thinking-pink);
       animation: sy-job-breath 2s ease-in-out infinite;
     }
     .sy-job-ind[data-state='speaking'] {

@@ -332,7 +332,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                       (click)="toggleThought(it.key)"
                     >
                       @if (it.streaming) {
-                        <span class="sy-thinking-brain sy-thinking-brain-live" data-testid="thinking-brain">
+                        <span class="sy-thinking-brain" data-testid="thinking-brain">
                           <app-icon name="brain" [size]="16" />
                         </span>
                       } @else {
@@ -419,8 +419,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                 <span class="sy-thinking-brain" data-testid="thinking-brain">
                   <app-icon name="brain" [size]="16" />
                 </span>
-              } @else {
+              } @else if (subtitle() === 'Waiting on sub-agents') {
                 <span class="sy-spinner" style="width: 10px; height: 10px"></span>
+              } @else {
+                <span class="sy-working-wrench" data-testid="working-wrench">
+                  <app-icon name="wrench" [size]="15" />
+                </span>
               }
               <span class="min-w-0 truncate">{{ subtitle() || 'Working…' }}</span>
             </div>
@@ -739,15 +743,16 @@ export class ChatTranscriptComponent {
     return out;
   });
   /**
-   * True only while the latest (active) turn is actively streaming assistant prose, which
-   * renders its own live cursor. Scoped to the latest turn so a newly submitted prompt
-   * always shows the working spinner immediately, and thoughts keep the spinner visible.
+   * True while the latest (active) turn is actively streaming assistant prose (live cursor)
+   * or a thought block (animated brain "Thinking…"), so the footer working indicator never
+   * stacks redundantly below them. Scoped to the latest turn so a newly submitted prompt
+   * always shows the working indicator immediately.
    */
   readonly hasStreaming = computed(() => {
     const last = this.turns().at(-1);
     if (!last || last.done) return false;
     const items = [...last.work, ...(last.answer ? [last.answer] : []), ...last.after];
-    return items.some((i) => i.type === 'assistant' && i.streaming);
+    return items.some((i) => (i.type === 'assistant' || i.type === 'thought') && i.streaming);
   });
 
   /** Key of the latest optimistic (pending) user prompt, used to snap to bottom on submit. */

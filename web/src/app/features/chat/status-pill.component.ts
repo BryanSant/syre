@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { SessionActivity } from '../../core/models/activity.models';
 import { ChatStatus } from '../../core/models/agent-chat.models';
+import { IconComponent } from '../../shared/icon.component';
 
 interface PillLook {
   label: string;
   cls: string;
-  dot: 'spin' | 'pulse' | 'solid' | 'hollow' | 'pause';
+  dot: 'spin' | 'pulse' | 'solid' | 'hollow' | 'pause' | 'brain' | 'wrench' | 'check';
 }
 
 export function statusLook(status: ChatStatus | string): PillLook {
@@ -13,11 +14,11 @@ export function statusLook(status: ChatStatus | string): PillLook {
     case 'starting':
       return { label: 'Starting', cls: 'text-[var(--sy-blue)] bg-[var(--sy-blue-soft)]', dot: 'pulse' };
     case 'working':
-      return { label: 'Working', cls: 'text-[var(--sy-blue)] bg-[var(--sy-blue-soft)]', dot: 'spin' };
+      return { label: 'Working', cls: 'text-[var(--sy-blue)] bg-[var(--sy-blue-soft)]', dot: 'wrench' };
     case 'needs_you':
       return { label: 'Needs you', cls: 'text-[var(--sy-amber)] bg-[var(--sy-amber-soft)]', dot: 'pulse' };
     case 'done':
-      return { label: 'Done', cls: 'text-[var(--sy-green)] bg-[var(--sy-green-soft)]', dot: 'solid' };
+      return { label: 'Done', cls: 'text-[var(--sy-green)] bg-[var(--sy-green-soft)]', dot: 'check' };
     case 'failed':
       return { label: 'Failed', cls: 'text-[var(--sy-red)] bg-[var(--sy-red-soft)]', dot: 'solid' };
     case 'cancelled':
@@ -45,7 +46,7 @@ export function activityPillLook(
     switch (activity.state) {
       case 'thinking':
         return {
-          look: { label: 'Thinking', cls: 'text-[var(--sy-violet)] bg-[var(--sy-violet-soft)]', dot: 'pulse' },
+          look: { label: 'Thinking', cls: 'text-[var(--sy-thinking-pink)] bg-[var(--sy-thinking-pink-soft)]', dot: 'brain' },
           detail: '',
         };
       case 'speaking':
@@ -94,6 +95,7 @@ export function activityTranscriptSubtitle(activity: SessionActivity | null | un
 @Component({
   selector: 'sy-status-pill',
   standalone: true,
+  imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'inline-flex min-w-0' },
   template: `
@@ -110,6 +112,19 @@ export function activityTranscriptSubtitle(activity: SessionActivity | null | un
       [attr.data-activity]="activity()?.state ?? null"
     >
       @switch (resolved().look.dot) {
+        @case ('brain') {
+          <span class="sy-thinking-brain" data-testid="pill-brain">
+            <app-icon name="brain" [size]="compact() ? 11 : 13" />
+          </span>
+        }
+        @case ('wrench') {
+          <span class="sy-working-wrench" data-testid="pill-wrench">
+            <app-icon name="wrench" [size]="compact() ? 11 : 13" />
+          </span>
+        }
+        @case ('check') {
+          <app-icon name="check" [size]="compact() ? 11 : 12" class="shrink-0" data-testid="pill-check" />
+        }
         @case ('spin') {
           <span class="sy-spinner shrink-0" style="width: 9px; height: 9px" aria-hidden="true"></span>
         }

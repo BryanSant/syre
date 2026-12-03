@@ -217,7 +217,7 @@ describe('SessionChatComponent', () => {
     expect(scroller.scrollTop).toBe(2280);
     expect(root.querySelector('[data-testid="jump-latest"]')).toBeNull();
     expect(root.querySelector('[data-testid="user-bubble"]')?.textContent).toContain('Full composer prompt');
-    expect(root.querySelector('[data-testid="working-indicator"] .sy-spinner')).toBeTruthy();
+    expect(root.querySelector('[data-testid="working-indicator"] .sy-working-wrench')).toBeTruthy();
 
     // Switch to compact mode, scroll up again, and submit via compact reply box.
     fixture.componentRef.setInput('compact', true);
@@ -237,6 +237,6 @@ describe('SessionChatComponent', () => {
     expect(root.querySelector('[data-testid="jump-latest"]')).toBeNull();
     const bubbles = root.querySelectorAll('[data-testid="user-bubble"]');
     expect(bubbles[bubbles.length - 1].textContent).toContain('Compact wall prompt');
-    expect(root.querySelector('[data-testid="working-indicator"] .sy-spinner')).toBeTruthy();
+    expect(root.querySelector('[data-testid="working-indicator"] .sy-working-wrench')).toBeTruthy();
   });
 });

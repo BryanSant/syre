@@ -77,7 +77,7 @@ describe('status pill', () => {
     TestBed.resetTestingModule();
   });
 
-  it('reflects live SessionActivity (thinking, working summary, outputting) when provided', () => {
+  it('reflects live SessionActivity (thinking, working summary, outputting) and done checkmark', () => {
     const f = TestBed.createComponent(StatusPillComponent);
     f.componentRef.setInput('status', 'working');
     f.componentRef.setInput('subtitle', 'stale tool');
@@ -85,16 +85,24 @@ describe('status pill', () => {
     f.detectChanges();
     expect(f.nativeElement.textContent).toContain('Thinking');
     expect(f.nativeElement.textContent).not.toContain('stale tool');
+    expect(f.nativeElement.querySelector('[data-testid="pill-brain"].sy-thinking-brain')).toBeTruthy();
 
     f.componentRef.setInput('activity', { state: 'working', tool: 'Bash', label: 'Run: go test', summary: 'running tests', at: '2026-12-02T00:00:01Z' });
     f.detectChanges();
     expect(f.nativeElement.textContent).toContain('Working');
     expect(f.nativeElement.textContent).toContain('running tests');
+    expect(f.nativeElement.querySelector('[data-testid="pill-wrench"].sy-working-wrench')).toBeTruthy();
 
     f.componentRef.setInput('activity', { state: 'speaking', tokens_per_sec: 42.4, at: '2026-12-02T00:00:02Z' });
     f.detectChanges();
     expect(f.nativeElement.textContent).toContain('Outputting');
     expect(f.nativeElement.textContent).toContain('42 tok/s');
+
+    f.componentRef.setInput('status', 'done');
+    f.componentRef.setInput('activity', null);
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Done');
+    expect(f.nativeElement.querySelector('[data-testid="pill-check"]')).toBeTruthy();
     TestBed.resetTestingModule();
   });
 });
@@ -835,7 +843,7 @@ describe('ChatTranscriptComponent', () => {
       expect(bubbles[bubbles.length - 1].textContent).toContain('Explain the architecture in detail');
       const indicator = el.querySelector('[data-testid="working-indicator"]') as HTMLElement;
       expect(indicator).toBeTruthy();
-      expect(indicator.querySelector('.sy-spinner')).toBeTruthy();
+      expect(indicator.querySelector('[data-testid="working-wrench"].sy-working-wrench')).toBeTruthy();
       expect(bubbles[bubbles.length - 1].compareDocumentPosition(indicator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       // Post-render growth (enter animation / image load / markdown layout) keeps the viewport pinned to the bottom.
@@ -930,10 +938,10 @@ describe('ChatTranscriptComponent', () => {
     expect(bubbles[bubbles.length - 1].textContent).toContain('Fresh prompt from paged view');
     const indicator = el.querySelector('[data-testid="working-indicator"]') as HTMLElement;
     expect(indicator).toBeTruthy();
-    expect(indicator.querySelector('.sy-spinner')).toBeTruthy();
+    expect(indicator.querySelector('[data-testid="working-wrench"].sy-working-wrench')).toBeTruthy();
   });
 
-  it('shows the working or starting spinner below a new prompt even if a prior turn was streaming or the agent is thinking', async () => {
+  it('shows the working or starting indicator below a new prompt, and hides it while the active turn streams prose or a thought', async () => {
     const priorStreaming = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
       ev('user_message', { turn_id: 't1', text: 'First prompt' }),
       ev('message_delta', { turn_id: 't1', message_id: 'm1', text: 'Partial answer…' }),
@@ -951,14 +959,17 @@ describe('ChatTranscriptComponent', () => {
     host.status.set('working');
     await render();
     expect(el.querySelector('[data-testid="working-indicator"]')).toBeTruthy();
-    expect(el.querySelector('[data-testid="working-indicator"] .sy-spinner')).toBeTruthy();
+    expect(el.querySelector('[data-testid="working-indicator"] .sy-working-wrench')).toBeTruthy();
 
-    // Streaming a thought keeps the working/thinking spinner visible.
+    // Streaming a thought renders its own animated brain "Thinking…" line and hides the footer indicator.
     const thinking = applyEvents(withFollowUp, [ev('thought_delta', { turn_id: 't2', text: 'Reasoning…' })]);
     host.items.set(thinking.items);
     host.status.set('working');
+    host.thinking.set(true);
+    host.subtitle.set('Thinking…');
     await render();
-    expect(el.querySelector('[data-testid="working-indicator"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="working-indicator"]')).toBeNull();
+    expect(el.querySelectorAll('[data-testid="thinking-brain"]').length).toBe(1);
 
     // Starting status renders the starting spinner.
     host.status.set('starting');
@@ -969,7 +980,7 @@ describe('ChatTranscriptComponent', () => {
     expect(starting.textContent).toContain('Starting Claude 2');
   });
 
-  it('uses the pulsing pink brain for both thinking states, breathes on streaming thoughts, and leaves completed Thought static', async () => {
+  it('uses the same glowing and pulsing brain for both thinking modes and leaves completed Thought static', async () => {
     const turn = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
       ev('user_message', { turn_id: 't1', text: 'Analyze this' }),
     ]);
@@ -980,30 +991,32 @@ describe('ChatTranscriptComponent', () => {
     host.thinking.set(true);
     await render();
 
-    // Bottom thinking indicator: pulsing brain, no breathe class, no spinner.
+    // Bottom thinking indicator: animated brain, no spinner.
     const indicator = el.querySelector('[data-testid="working-indicator"]') as HTMLElement;
     const footerBrain = indicator.querySelector('[data-testid="thinking-brain"]') as HTMLElement;
     expect(footerBrain).toBeTruthy();
     expect(footerBrain.classList.contains('sy-thinking-brain')).toBe(true);
-    expect(footerBrain.classList.contains('sy-thinking-brain-live')).toBe(false);
     expect(indicator.querySelector('.sy-spinner')).toBeNull();
 
-    // Non-thinking working state (e.g. tool call) keeps the spinner.
+    // Non-thinking working state (e.g. tool call) shows the oscillating blue wrench.
     host.thinking.set(false);
     host.subtitle.set('running tests');
     await render();
     expect(indicator.querySelector('[data-testid="thinking-brain"]')).toBeNull();
-    expect(indicator.querySelector('.sy-spinner')).toBeTruthy();
+    expect(indicator.querySelector('[data-testid="working-wrench"].sy-working-wrench')).toBeTruthy();
 
-    // Streaming thought item: pulsing + breathing brain with "Thinking…" label.
+    // Streaming thought item: same animated brain with "Thinking…" label, and no redundant footer line.
     const streaming = applyEvents(turn, [ev('thought_delta', { turn_id: 't1', text: 'Checking files…' })]);
     host.items.set(streaming.items);
+    host.thinking.set(true);
+    host.subtitle.set('Thinking…');
     await render();
+    expect(el.querySelector('[data-testid="working-indicator"]')).toBeNull();
+    expect(el.querySelectorAll('[data-testid="thinking-brain"]').length).toBe(1);
     const thoughtBtn = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('Thinking…'))!;
     const liveBrain = thoughtBtn.querySelector('[data-testid="thinking-brain"]') as HTMLElement;
     expect(liveBrain).toBeTruthy();
     expect(liveBrain.classList.contains('sy-thinking-brain')).toBe(true);
-    expect(liveBrain.classList.contains('sy-thinking-brain-live')).toBe(true);
 
     // Completed thought item ("Thought"): plain static brain icon, no animation wrapper.
     const finished = applyEvents(streaming, [
