@@ -356,8 +356,11 @@ describe('ChatViewComponent queued new chat / clear', () => {
     const watermark = root.querySelector('[data-testid="chat-empty-watermark"]') as HTMLImageElement | null;
     expect(watermark).toBeTruthy();
     expect(watermark?.getAttribute('src')).toBe('logo.svg');
-    expect(watermark?.className).toContain('w-[360px]');
-    expect(watermark?.className).toContain('h-[360px]');
+    expect(watermark?.className).toContain('w-[1080px]');
+    expect(watermark?.className).toContain('h-[1080px]');
+    expect(watermark?.className).toContain('top-0');
+    expect(watermark?.className).toContain('left-0');
+    expect(watermark?.className).toContain('ml-[-16%]');
     expect(watermark?.className).toContain('-rotate-[22deg]');
     expect(watermark?.className).toContain('grayscale');
   });

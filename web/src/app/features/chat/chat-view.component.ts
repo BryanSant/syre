@@ -84,9 +84,19 @@ export function chatTitleFrom(text: string): string {
     KeepToggleComponent,
   ],
   template: `
-    <div class="flex flex-col h-full w-full bg-[var(--sy-surface-0)]">
+    <div class="relative flex flex-col h-full w-full bg-[var(--sy-surface-0)]">
+      @if (!active()) {
+        <div aria-hidden="true" class="pointer-events-none select-none absolute inset-0 overflow-hidden">
+          <img
+            src="logo.svg"
+            alt=""
+            data-testid="chat-empty-watermark"
+            class="absolute top-0 left-0 ml-[-16%] w-[1080px] h-[1080px] max-w-none shrink-0 -rotate-[22deg] grayscale opacity-[var(--sy-watermark-opacity)]"
+          />
+        </div>
+      }
       <!-- Header -->
-      <header class="flex items-center gap-2 px-3 sm:px-4 h-12 shrink-0">
+      <header class="relative flex items-center gap-2 px-3 sm:px-4 h-12 shrink-0">
         @if (renaming() && canRename()) {
           <form class="flex items-center gap-1.5" (submit)="$event.preventDefault(); commitRename()">
             <label class="sy-sr-only" for="sy-chat-rename">Chat title</label>
@@ -284,15 +294,7 @@ export function chatTitleFrom(text: string): string {
         />
       } @else {
         <div class="relative flex-1 min-h-0 overflow-hidden">
-          <div aria-hidden="true" class="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
-            <img
-              src="logo.svg"
-              alt=""
-              data-testid="chat-empty-watermark"
-              class="w-[360px] h-[360px] max-w-none shrink-0 -rotate-[22deg] grayscale opacity-[var(--sy-watermark-opacity)]"
-            />
-          </div>
-          <div class="relative z-10 h-full overflow-y-auto flex flex-col items-center justify-center px-6 text-center">
+          <div class="h-full overflow-y-auto flex flex-col items-center justify-center px-6 text-center">
             <h2 class="fs-19 font-semibold tracking-tight text-[var(--sy-text)] mb-1.5">What should we work on?</h2>
             <p class="max-w-md fs-13 text-[var(--sy-text-secondary)] mb-6">
               Chat with the agents you're already signed in to, on any of your machines. No API key needed.
@@ -307,7 +309,7 @@ export function chatTitleFrom(text: string): string {
       }
 
       @if (hostBanner(); as b) {
-        <div class="sy-chat-channel w-full mx-auto px-4">
+        <div class="relative sy-chat-channel w-full mx-auto px-4">
           <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[var(--sy-amber)]" data-testid="executor-host-banner">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ b }}</span>
@@ -315,7 +317,7 @@ export function chatTitleFrom(text: string): string {
         </div>
       }
       @if (bannerError()) {
-        <div class="sy-chat-channel w-full mx-auto px-4">
+        <div class="relative sy-chat-channel w-full mx-auto px-4">
           <div role="alert" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ bannerError() }}</span>
@@ -327,7 +329,7 @@ export function chatTitleFrom(text: string): string {
       }
 
       <!-- Composer -->
-      <div class="px-3 sm:px-4 pb-3 pt-2 shrink-0">
+      <div class="relative px-3 sm:px-4 pb-3 pt-2 shrink-0">
         <div class="sy-chat-channel mx-auto">
           @if (active(); as a) {
             @if (status() === 'released' || a.status === 'released') {
