@@ -268,9 +268,11 @@ type Hub struct {
 	questions questionState
 	// activity is the latest activity of every session (activity.go); heat is every
 	// worker's smoothed load score (heat.go).
-	activity activityState
-	heat     heatState
-	metrics  metricHistory
+	activity  activityState
+	heat      heatState
+	admission admissionTracker
+	aimd      aimdTracker
+	metrics   metricHistory
 	blocks   blockLog
 	recent   recentActions
 	// transcripts are observed sessions' transcripts being viewed (memory only).

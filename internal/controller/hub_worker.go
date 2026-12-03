@@ -572,7 +572,11 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		if f := decodeWorkerFacts(w.FactsJSON); f != nil {
 			cores = f.CPUCores
 		}
-		h.updateHeat(wc.id, metrics, cores, len(p.ActiveTaskIDs), w.MaxConcurrent, time.Now(), env.Seq)
+		hr := h.workerHeadroom(ctx, w)
+		effMax, hardCap := h.workerConcurrencyLimits(w)
+		heat := h.updateHeatWithHeadroom(wc.id, metrics, hr, cores, len(p.ActiveTaskIDs), effMax, time.Now(), env.Seq)
+		cooling := hr != nil && hr.ShedCooldownUntil != nil && time.Now().Before(*hr.ShedCooldownUntil)
+		h.aimd.onHeartbeat(wc.id, len(p.ActiveTaskIDs), hardCap, &heat, cooling, time.Now())
 		h.broadcastFleetUpdate("worker", toWorkerView(w, len(p.ActiveTaskIDs), p.Metrics))
 	}
 }

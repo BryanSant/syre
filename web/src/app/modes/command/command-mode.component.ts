@@ -1,11 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild, Injector } from '@angular/core';
 import { routeSid } from '../../core/routing/sid-links';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { WorkItem } from '../../core/state/work-logic';
+import { FleetStore } from '../../core/state/fleet.store';
 import { WorkStore } from '../../core/state/work.store';
 import { ExecutorStore } from '../../core/state/executor.store';
+import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
 import { ChatViewComponent } from '../../features/chat/chat-view.component';
 import { ReloginService } from '../../features/chat/relogin.service';
 import { XtermPaneComponent } from '../../features/terminal/xterm-pane.component';
@@ -58,7 +60,7 @@ function loginPtyIdFromTab(id: string): string {
   selector: 'sy-command-mode',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, 
+  imports: [DisplayIdPipe, RouterLink, CapacityBarComponent,
     ChatViewComponent,
     LiveWorkComponent,
     NeedsYouRailComponent,
@@ -182,6 +184,30 @@ function loginPtyIdFromTab(id: string): string {
                     aria-label="Scroll tabs right" (click)="scrollTabs(1)">
               <app-icon name="chevron-right" [size]="14" />
             </button>
+          }
+          @if (fleetCap(); as cap) {
+            @if (cap.ram_total_mb > 0 || cap.active_sessions > 0) {
+              <a
+                routerLink="/fleet"
+                class="hidden sm:inline-flex items-center gap-2 shrink-0 px-2.5 py-1 mr-2 mb-1 rounded-full bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] fs-11 text-[var(--sy-text-secondary)] no-underline hover:text-[var(--sy-text)]"
+                [syTooltip]="cap.bottleneck !== 'none' && cap.bottleneck_summary ? 'Fleet constrained: ' + cap.bottleneck_summary : 'Fleet capacity: ' + formatGB(cap.ram_allocatable_free_mb) + ' / ' + formatGB(cap.ram_total_mb) + ' free'"
+                data-testid="command-fleet-capacity"
+              >
+                <span class="font-mono-ide">{{ cap.active_sessions }} active · ~{{ cap.admittable_now }} free</span>
+                @if (cap.ram_total_mb > 0) {
+                  <sy-capacity-bar
+                    class="w-[48px]"
+                    [compact]="true"
+                    [totalMB]="cap.ram_total_mb"
+                    [usedMB]="cap.ram_used_mb"
+                    [syreMB]="cap.ram_syre_mb"
+                    [reservedMB]="cap.ram_reserved_mb"
+                    [freeMB]="cap.ram_allocatable_free_mb"
+                    [tone]="cap.bottleneck === 'ram' || cap.bottleneck === 'cooldown' ? 'danger' : cap.bottleneck !== 'none' ? 'warn' : 'normal'"
+                  />
+                }
+              </a>
+            }
           }
         </div>
 
@@ -347,7 +373,10 @@ export class CommandModeComponent {
   readonly loginTabId = loginTabId;
   readonly ui = inject(ModeUiStore);
   private readonly work = inject(WorkStore);
+  private readonly fleet = inject(FleetStore);
   private readonly api = inject(ApiClientService);
+  readonly fleetCap = computed(() => this.fleet.fleetCapacity());
+  readonly formatGB = formatGB;
   private readonly orch = inject(ExecutorStore);
   private readonly tabStore = inject(CommandTabsStore);
   private readonly rootsStore = inject(PathRootsStore);

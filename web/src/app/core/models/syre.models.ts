@@ -226,6 +226,98 @@ export interface Worker {
   labels?: string[];
   /** The machine policy the user set; absent when none. */
   policy?: MachinePolicy;
+  /** Estimated room for new work (online machines). */
+  headroom?: WorkerHeadroom;
+  /** Deterministic admission state (accepting, pacing, holding, cooling_down, full, paused). */
+  admission?: WorkerAdmission;
+  /** Resolved Syre Share & Boost-when-away state. */
+  share?: ShareResolution;
+}
+
+export interface WorkerHeadroom {
+  ram_mb: number;
+  cpu?: number;
+  total_ram_mb?: number;
+  cpus?: number;
+  avail_ram_mb: number;
+  survival_reserve_mb: number;
+  policy_reserve_mb?: number;
+  expected_growth_mb?: number;
+  weight: number;
+  shed_cooldown_until?: string;
+}
+
+export type AdmissionState = 'accepting' | 'pacing' | 'holding' | 'cooling_down' | 'full' | 'paused' | 'offline';
+
+export interface WorkerAdmission {
+  state: AdmissionState | string;
+  reason?: string;
+  next_admit_at?: string;
+  cooldown_until?: string;
+  effective_max?: number;
+  hard_cap?: number;
+}
+
+export interface ShareResolution {
+  share_pct: number;
+  effective_share_pct: number;
+  boost_when_away: boolean;
+  boost_active: boolean;
+  away_share_pct: number;
+  away_after_s: number;
+  user_idle_s: number;
+}
+
+export interface ProviderQuotaSummary {
+  agent: string;
+  accounts_total: number;
+  accounts_available: number;
+  accounts_exhausted: number;
+  min_remaining_pct: number;
+  max_remaining_pct: number;
+  next_reset_at?: string;
+}
+
+export interface NodeCapacitySummary {
+  worker_id: string;
+  worker_name: string;
+  status: string;
+  active: number;
+  admittable_now: number;
+  admittable_after_pacing: number;
+  effective_max: number;
+  hard_cap: number;
+  admission_state: AdmissionState | string;
+  admission_reason?: string;
+  ram_total_mb: number;
+  ram_used_mb: number;
+  ram_syre_mb: number;
+  ram_reserved_mb: number;
+  ram_headroom_mb: number;
+  cpu_cores: number;
+  cpu_free_cores?: number;
+  share?: ShareResolution;
+}
+
+export interface FleetCapacity {
+  active_sessions: number;
+  admittable_now: number;
+  admittable_after_pacing: number;
+  effective_ceiling: number;
+  hard_ceiling: number;
+  ram_total_mb: number;
+  ram_used_mb: number;
+  ram_syre_mb: number;
+  ram_reserved_mb: number;
+  ram_allocatable_free_mb: number;
+  cpu_total_cores: number;
+  cpu_used_cores: number;
+  cpu_free_cores: number;
+  machine_states: Record<string, number>;
+  providers?: ProviderQuotaSummary[];
+  bottleneck: string;
+  bottleneck_summary?: string;
+  nodes?: NodeCapacitySummary[];
 }
 
 /** A machine's role: dedicated runs any work; interactive holds automatic work while someone uses it; control_only runs none. */
@@ -242,6 +334,10 @@ export interface MachinePolicy {
   quiet_hours?: { start: string; end: string; days?: string[] }[];
   time_zone?: string;
   allowed_work?: string[];
+  share_pct?: number;
+  boost_when_away?: boolean;
+  away_share_pct?: number;
+  away_after_s?: number;
 }
 
 /** One graphics processor (machine facts). */

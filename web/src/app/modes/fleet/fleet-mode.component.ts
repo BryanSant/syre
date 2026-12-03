@@ -12,7 +12,9 @@ import { ControlStore } from '../../core/state/control.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
+import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
 import { IconComponent } from '../../shared/icon.component';
+import { ShareDialComponent } from '../../shared/share-dial.component';
 import { SpinnerLegendComponent } from '../../shared/spinner-legend.component';
 import { SPINNER_LABEL_COLORS, SPINNER_WORDS, heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -64,7 +66,16 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
   selector: 'sy-fleet-mode',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, IconComponent, TooltipDirective, ActivitySpinnerComponent, HeatAvatarComponent, SpinnerLegendComponent],
+  imports: [
+    DisplayIdPipe,
+    IconComponent,
+    TooltipDirective,
+    ActivitySpinnerComponent,
+    HeatAvatarComponent,
+    SpinnerLegendComponent,
+    CapacityBarComponent,
+    ShareDialComponent,
+  ],
   host: { class: 'block h-full overflow-y-auto' },
   template: `
     <div class="px-4 py-3 flex flex-col gap-2.5 max-w-[1500px]">
@@ -113,6 +124,45 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
           Add machine
         </button>
       </div>
+
+      @if (fleetCap(); as cap) {
+        <section
+          class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 fs-12"
+          aria-label="Fleet capacity"
+          data-testid="fleet-capacity-bar"
+        >
+          <div class="flex items-center gap-2.5 min-w-[240px] flex-1 max-w-[440px]">
+            <span class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)] shrink-0">Fleet pool</span>
+            <sy-capacity-bar
+              class="flex-1"
+              [totalMB]="cap.ram_total_mb"
+              [usedMB]="cap.ram_used_mb"
+              [syreMB]="cap.ram_syre_mb"
+              [reservedMB]="cap.ram_reserved_mb"
+              [freeMB]="cap.ram_allocatable_free_mb"
+              [tone]="cap.bottleneck === 'ram' || cap.bottleneck === 'cooldown' ? 'danger' : cap.bottleneck !== 'none' ? 'warn' : 'normal'"
+            />
+          </div>
+          <span class="font-mono-ide text-[var(--sy-text)]" data-testid="fleet-capacity-summary">
+            {{ cap.active_sessions }} active · ~{{ cap.admittable_now }} admittable
+            @if (cap.admittable_after_pacing > cap.admittable_now) {
+              <span class="text-[var(--sy-text-muted)]">(+{{ cap.admittable_after_pacing - cap.admittable_now }} pacing)</span>
+            }
+            · ceiling {{ cap.effective_ceiling }}
+          </span>
+          @if (cap.ram_total_mb > 0) {
+            <span class="text-[var(--sy-text-secondary)] font-mono-ide fs-11.5">
+              RAM {{ formatGB(cap.ram_allocatable_free_mb) }} / {{ formatGB(cap.ram_total_mb) }} free
+              @if (cap.cpu_total_cores > 0) {
+                · CPU {{ cap.cpu_free_cores }} / {{ cap.cpu_total_cores }}c free
+              }
+            </span>
+          }
+          @if (cap.bottleneck !== 'none' && cap.bottleneck_summary) {
+            <span class="sy-badge" data-badge="DIRECTIVE" data-testid="fleet-bottleneck">{{ cap.bottleneck_summary }}</span>
+          }
+        </section>
+      }
 
       @if (providerLines().length) {
         <div class="flex flex-wrap gap-1.5" data-testid="fleet-provider-directives">
@@ -177,7 +227,33 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                     </span>
                   </div>
                   <div class="fs-12 text-[var(--sy-text-secondary)] truncate">{{ r.spec }}</div>
-                  <div class="fs-12" [style.color]="heatColor(r)" data-testid="machine-heat">{{ r.heatText }}</div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="fs-12" [style.color]="heatColor(r)" data-testid="machine-heat">{{ r.heatText }}</span>
+                    <sy-share-dial [worker]="r.w" />
+                  </div>
+                  @if (r.w.status === 'online' && machineRamTotal(r.w) > 0) {
+                    <div class="flex items-center gap-2 mt-0.5">
+                      <sy-capacity-bar
+                        class="flex-1 max-w-[200px]"
+                        [compact]="true"
+                        [totalMB]="machineRamTotal(r.w)"
+                        [usedMB]="r.w.metrics?.mem_used_mb ?? 0"
+                        [syreMB]="machineSyreRam(r.w)"
+                        [reservedMB]="machineReservedRam(r.w)"
+                        [freeMB]="r.w.headroom?.ram_mb"
+                        [boostActive]="!!r.w.share?.boost_active"
+                        [tone]="machineBarTone(r.w)"
+                      />
+                      <span
+                        class="fs-11 font-mono-ide"
+                        [class.text-[var(--sy-green)]]="r.w.admission?.state === 'accepting'"
+                        [class.text-[var(--sy-amber)]]="r.w.admission?.state === 'pacing' || r.w.admission?.state === 'holding' || r.w.admission?.state === 'paused'"
+                        [class.text-[var(--sy-red)]]="r.w.admission?.state === 'cooling_down' || r.w.admission?.state === 'full'"
+                        [syTooltip]="r.w.admission?.reason || 'Ready to admit new work'"
+                        data-testid="machine-admission-badge"
+                      >{{ admissionLabel(r.w) }}</span>
+                    </div>
+                  }
                   <div class="flex flex-wrap gap-1 mt-1">
                     @if (r.w.status === 'online') {
                       <button
@@ -309,8 +385,10 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                   @if (r.load) {
                     <li class="sy-extra" [attr.aria-label]="'Machine load: ' + r.load" syTooltip="The whole machine: agents and everything else running on it">machine · {{ r.load }}</li>
                   }
-                  @for (f of slots(r.free); track $index) {
-                    <li class="sy-extra sy-extra-free">free slot</li>
+                  @if (r.w.status === 'online') {
+                    <li class="sy-extra sy-extra-free" data-testid="machine-capacity-chip" [syTooltip]="r.w.admission?.reason || 'Dynamic headroom estimate'">
+                      {{ machineCapacityChip(r.w) }}
+                    </li>
                   }
                   @if (spoolNote(r.w); as note) {
                     <li class="sy-extra" [class.sy-extra-alert]="r.w.spool?.full" data-testid="machine-spool">{{ note }}</li>
@@ -914,6 +992,67 @@ export class FleetModeComponent {
     } finally {
       this.pending.update((p) => ({ ...p, [s.key]: false }));
     }
+  }
+
+  readonly fleetCap = computed(() => this.fleet.fleetCapacity());
+  readonly formatGB = formatGB;
+
+  machineRamTotal(w: Worker): number {
+    return w.metrics?.mem_total_mb ?? w.headroom?.total_ram_mb ?? w.facts?.ram_total_mb ?? 0;
+  }
+
+  machineSyreRam(w: Worker): number {
+    let sum = 0;
+    for (const s of w.metrics?.load?.sessions ?? []) {
+      if (s.task_id || s.chat_id) sum += s.rss_mb ?? 0;
+    }
+    return sum;
+  }
+
+  machineReservedRam(w: Worker): number {
+    if (!w.headroom) return 0;
+    return w.headroom.survival_reserve_mb + (w.headroom.policy_reserve_mb ?? 0);
+  }
+
+  machineBarTone(w: Worker): 'normal' | 'warn' | 'danger' {
+    const st = w.admission?.state;
+    if (st === 'cooling_down' || st === 'full') return 'danger';
+    if (st === 'holding' || st === 'pacing' || st === 'paused') return 'warn';
+    return 'normal';
+  }
+
+  admissionLabel(w: Worker): string {
+    if (w.drained) return 'drained';
+    const adm = w.admission;
+    switch (adm?.state) {
+      case 'pacing':
+        return 'pacing';
+      case 'holding':
+        return 'holding';
+      case 'cooling_down':
+        return 'cooling down';
+      case 'full':
+        return 'at ceiling';
+      case 'paused':
+        return 'paused';
+      default:
+        return 'accepting';
+    }
+  }
+
+  machineCapacityChip(w: Worker): string {
+    const active = w.active_tasks ?? 0;
+    const eff = w.admission?.effective_max ?? Math.max(w.max_concurrent || 1, 1);
+    const cap = w.admission?.hard_cap ?? eff;
+    const ramFree = w.headroom ? formatGB(Math.max(0, w.headroom.ram_mb)) : null;
+    const capSuffix = cap > eff ? ` (cap ${cap})` : '';
+    const slotRoom = Math.max(0, eff - active);
+    const est = w.headroom ? Math.min(slotRoom, Math.max(0, Math.floor(w.headroom.ram_mb / 3072))) : slotRoom;
+    const st = w.drained ? 'drained' : (w.admission?.state ?? 'accepting');
+    if (st === 'accepting') {
+      return `~${est} more · ${active}/${eff}${capSuffix}${ramFree ? ` · ${ramFree} free` : ''}`;
+    }
+    return `${this.admissionLabel(w)} · ${active}/${eff}${capSuffix}${ramFree ? ` · ${ramFree} free` : ''}`;
   }
 
   private note(key: string, text: string, error = false): void {

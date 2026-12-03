@@ -400,6 +400,19 @@ export class ApiClientService {
     return this.request(`/api/workers/${encodeURIComponent(id)}/policy`, { method: 'PUT', body: JSON.stringify(policy) });
   }
 
+  /** Updates a machine's Syre Share dial and Boost-when-away settings live (SYR-6KKCC). */
+  patchWorkerShare(
+    id: string,
+    patch: { share_pct?: number; boost_when_away?: boolean; away_share_pct?: number; away_after_s?: number },
+  ): Promise<{ ok: boolean; policy: MachinePolicy; share: import('../models/syre.models').ShareResolution }> {
+    return this.request(`/api/workers/${encodeURIComponent(id)}/share`, { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+
+  /** Returns the fleet-wide aggregated capacity pool (SYR-R3J1R). */
+  getFleetCapacity(): Promise<import('../models/syre.models').FleetCapacity> {
+    return this.request('/api/fleet/capacity');
+  }
+
   // --- Operator labels, machine groups, Executor chat scope (SYR-FJA2T) ---
 
   addMachineLabel(workerId: string, label: string): Promise<{ worker_id: string; labels: string[] }> {

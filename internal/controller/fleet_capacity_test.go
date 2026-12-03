@@ -1,0 +1,82 @@
+package controller
+
+import (
+	"encoding/json/v2"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
+)
+
+func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	now := time.Now().UTC()
+
+	// Connect two heterogeneous online workers: 32G desktop + 8G laptop, plus one offline host.
+	desktopFacts := protocol.MachineFacts{RAMTotalMB: 32768, CPUCores: 24, SurvivalReserveMB: 2048}
+	laptopFacts := protocol.MachineFacts{RAMTotalMB: 8192, CPUCores: 4, SurvivalReserveMB: 1024}
+	info1 := testWorkerInfo("w-desktop", "daybreak")
+	info1.Facts = &desktopFacts
+	info2 := testWorkerInfo("w-laptop", "macbook")
+	info2.Facts = &laptopFacts
+	fw1 := cs.connectWorker(t, info1, nil, "w-desktop")
+	fw2 := cs.connectWorker(t, info2, nil, "w-laptop")
+	_ = fw1
+	_ = fw2
+
+	// Offline host shouldn't add to online compute pool.
+	if err := cs.st.UpsertWorker(t.Context(), store.Worker{
+		ID: "w-off", Name: "offline-box", OS: "linux", Arch: "amd64", Status: "offline", MaxConcurrent: 4, LastSeenAt: now.Add(-time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cs.h.mu.Lock()
+	cs.h.workerMetrics["w-desktop"] = &protocol.WorkerMetrics{MemTotalMB: 32768, MemUsedMB: 12000, CPUPercent: 15}
+	cs.h.workerMetrics["w-laptop"] = &protocol.WorkerMetrics{MemTotalMB: 8192, MemUsedMB: 3000, CPUPercent: 20}
+	cs.h.mu.Unlock()
+
+	// Call GET /api/fleet/capacity.
+	code, raw := cs.api(t, http.MethodGet, "/api/fleet/capacity", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/fleet/capacity = %d: %s", code, raw)
+	}
+	var fc FleetCapacity
+	if err := json.Unmarshal(raw, &fc, protocol.JSONOptions); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if fc.RAMTotalMB != 32768+8192 || fc.CPUTotalCores != 28 {
+		t.Fatalf("aggregate pool mismatch: ram=%d cpu=%d", fc.RAMTotalMB, fc.CPUTotalCores)
+	}
+	if fc.MachineStates["offline"] != 1 || fc.MachineStates[AdmissionAccepting] != 2 {
+		t.Fatalf("machine states = %+v", fc.MachineStates)
+	}
+	if fc.AdmittableNow < 4 || fc.HardCeiling != 10 { // desktop hardCap 8 + laptop hardCap 2
+		t.Fatalf("expected admittable>=4 and hardCeiling=10, got %+v", fc)
+	}
+	if fc.Bottleneck != BottleneckNone {
+		t.Fatalf("expected bottleneck none, got %s (%s)", fc.Bottleneck, fc.BottleneckSummary)
+	}
+	if len(fc.Nodes) != 3 {
+		t.Fatalf("expected 3 node summaries, got %d", len(fc.Nodes))
+	}
+
+	// Exhaust both hosts' RAM -> bottleneck flips to ram.
+	cs.h.mu.Lock()
+	cs.h.workerMetrics["w-desktop"] = &protocol.WorkerMetrics{MemTotalMB: 32768, MemUsedMB: 31000, CPUPercent: 15}
+	cs.h.workerMetrics["w-laptop"] = &protocol.WorkerMetrics{MemTotalMB: 8192, MemUsedMB: 7800, CPUPercent: 20}
+	cs.h.mu.Unlock()
+
+	code, raw = cs.api(t, http.MethodGet, "/api/fleet/capacity", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/fleet/capacity (ram tight) = %d: %s", code, raw)
+	}
+	fc = FleetCapacity{}
+	_ = json.Unmarshal(raw, &fc, protocol.JSONOptions)
+	if fc.AdmittableNow != 0 || fc.Bottleneck != BottleneckRAM {
+		t.Fatalf("expected admittable=0 bottleneck=ram, got admittable=%d bottleneck=%s (%s)", fc.AdmittableNow, fc.Bottleneck, fc.BottleneckSummary)
+	}
+}

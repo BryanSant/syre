@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -214,8 +216,16 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 					eligible = filterProviderWorkers(eligible, payload.Agent, idx)
 				}
 				peak := h.expectedPeak(ctx, t.WorkKey, "")
+				workPeak := peak
+				if workPeak == 0 && payload.Agent != "shell" && payload.SessionKind != "terminal" {
+					workPeak = capacity.UnknownTaskPeakMB
+				}
 				scope := h.placementScopeOf(ctx, t.ProjectID, t.RepoID, t.Workdir, t.Branch, t.WorkKey)
 				popts := h.placementOpts(ctx, scope, peak, t.ID, nil)
+				popts.Work.PeakMB = workPeak
+				popts.Admission = func(w store.Worker) WorkerAdmission {
+					return h.workerAdmission(ctx, w, counts[w.ID], int(workPeak))
+				}
 				if payload.SessionKind != "terminal" {
 					popts = h.withAccounts(ctx, popts, payload.Agent, payload.AccountID, t.Cause == nil || isAutomatic(*t.Cause))
 				}
@@ -263,6 +273,7 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 					_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
 					continue
 				}
+				h.admission.recordLaunch(w.ID, workPeak, time.Now())
 				if subNote != "" {
 					h.recordAttemptSubstitution(ctx, t.ID, t.TicketID, w.ID, payload.Agent, payload.AccountID, subNote, 0)
 				}

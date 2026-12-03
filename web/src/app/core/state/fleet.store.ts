@@ -3,6 +3,7 @@ import {
   AppSettings,
   AutopilotProjectState,
   AutopilotState,
+  FleetCapacity,
   PolicyDirective,
   Project,
   Repo,
@@ -39,6 +40,8 @@ export class FleetStore {
   private readonly activity = inject(ActivityStore);
 
   readonly workers = signal<Worker[]>([]);
+  /** Fleet-wide capacity pool from GET /api/fleet and GET /api/fleet/capacity (SYR-R3J1R). */
+  readonly serverCapacity = signal<FleetCapacity | null>(null);
   /** Hub build version from GET /api/fleet, for worker version-mismatch warnings. */
   readonly controllerVersion = signal('');
   readonly tasks = signal<Task[]>([]);
@@ -142,6 +145,127 @@ export class FleetStore {
     this.workers().filter((w) => w.status === 'online').length
   );
 
+  /**
+   * Live fleet-wide capacity pool: recomputes RAM/CPU/admittable totals reactively from
+   * worker updates while preserving server-side provider quota and bottleneck metadata.
+   */
+  readonly fleetCapacity = computed<FleetCapacity>(() => {
+    const srv = this.serverCapacity();
+    const workers = this.workers();
+    const standardTaskMB = 3072;
+    let activeSessions = 0;
+    let admittableNow = 0;
+    let admittableAfterPacing = 0;
+    let effectiveCeiling = 0;
+    let hardCeiling = 0;
+    let ramTotalMB = 0;
+    let ramUsedMB = 0;
+    let ramSyreMB = 0;
+    let ramReservedMB = 0;
+    let ramAllocFreeMB = 0;
+    let cpuTotalCores = 0;
+    let cpuFreeCores = 0;
+    let cpuUsedCores = 0;
+    let onlineCount = 0;
+    const states: Record<string, number> = {};
+
+    for (const w of workers) {
+      if (w.status !== 'online') {
+        states['offline'] = (states['offline'] ?? 0) + 1;
+        continue;
+      }
+      onlineCount++;
+      const active = w.active_tasks ?? 0;
+      activeSessions += active;
+      const effMax = w.admission?.effective_max ?? Math.max(w.max_concurrent || 1, 1);
+      const hardCap = w.admission?.hard_cap ?? effMax;
+      const st = w.drained ? 'paused' : (w.admission?.state ?? 'accepting');
+      states[st] = (states[st] ?? 0) + 1;
+      effectiveCeiling += effMax;
+      hardCeiling += hardCap;
+
+      const total = w.metrics?.mem_total_mb ?? w.headroom?.total_ram_mb ?? w.facts?.ram_total_mb ?? 0;
+      const used = w.metrics?.mem_used_mb ?? 0;
+      let syre = 0;
+      for (const s of w.metrics?.load?.sessions ?? []) {
+        if (s.task_id || s.chat_id) syre += s.rss_mb ?? 0;
+      }
+      const reserved = w.headroom ? w.headroom.survival_reserve_mb + (w.headroom.policy_reserve_mb ?? 0) : 0;
+      const headroom = w.headroom ? w.headroom.ram_mb : Math.max(0, total - used);
+
+      ramTotalMB += total;
+      ramUsedMB += used;
+      ramSyreMB += syre;
+      ramReservedMB += reserved;
+      if (headroom > 0) ramAllocFreeMB += headroom;
+
+      const cores = w.facts?.cpu_cores ?? w.headroom?.cpus ?? 0;
+      cpuTotalCores += cores;
+      if (w.headroom?.cpu != null) {
+        const free = Math.max(0, w.headroom.cpu);
+        cpuFreeCores += free;
+        if (cores > 0) cpuUsedCores += Math.max(0, cores - free);
+      }
+
+      const slotRoom = Math.max(0, effMax - active);
+      const ramRoom = w.headroom ? (w.headroom.ram_mb <= 0 ? 0 : Math.min(slotRoom, Math.floor(w.headroom.ram_mb / standardTaskMB))) : slotRoom;
+      if (st === 'accepting') {
+        admittableNow += ramRoom;
+        admittableAfterPacing += ramRoom;
+      } else if (st === 'pacing') {
+        admittableAfterPacing += ramRoom;
+      }
+    }
+
+    let bottleneck = srv?.bottleneck ?? 'none';
+    let bottleneckSummary = srv?.bottleneck_summary ?? '';
+    if (onlineCount === 0) {
+      bottleneck = 'offline';
+      bottleneckSummary = 'no machines online';
+    } else if (admittableNow > 0 && bottleneck !== 'provider_quota') {
+      bottleneck = 'none';
+      bottleneckSummary = '';
+    } else if (admittableNow === 0) {
+      if (admittableAfterPacing > 0) {
+        bottleneck = 'pacing';
+        bottleneckSummary = 'pacing recent launches for warmup';
+      } else if ((states['cooling_down'] ?? 0) > 0) {
+        bottleneck = 'cooldown';
+        bottleneckSummary = 'cooling down after memory-pressure shed';
+      } else if ((states['holding'] ?? 0) > 0) {
+        bottleneck = 'ram';
+        bottleneckSummary = 'RAM headroom tight across online machines';
+      } else if ((states['paused'] ?? 0) === onlineCount) {
+        bottleneck = 'paused';
+        bottleneckSummary = 'all online machines paused or drained';
+      } else if ((states['full'] ?? 0) > 0) {
+        bottleneck = 'concurrency_cap';
+        bottleneckSummary = `at dynamic concurrency ceiling (${activeSessions}/${effectiveCeiling})`;
+      }
+    }
+
+    return {
+      active_sessions: activeSessions,
+      admittable_now: admittableNow,
+      admittable_after_pacing: admittableAfterPacing,
+      effective_ceiling: effectiveCeiling,
+      hard_ceiling: hardCeiling,
+      ram_total_mb: ramTotalMB,
+      ram_used_mb: ramUsedMB,
+      ram_syre_mb: ramSyreMB,
+      ram_reserved_mb: ramReservedMB,
+      ram_allocatable_free_mb: ramAllocFreeMB,
+      cpu_total_cores: cpuTotalCores,
+      cpu_used_cores: Math.round(cpuUsedCores * 10) / 10,
+      cpu_free_cores: Math.round(cpuFreeCores * 10) / 10,
+      machine_states: states,
+      providers: srv?.providers,
+      bottleneck,
+      bottleneck_summary: bottleneckSummary,
+      nodes: srv?.nodes,
+    };
+  });
+
   /** Applies a live mutation now and records it for replay if a refresh is pending. */
   private live(op: () => void): void {
     op();
@@ -159,6 +283,9 @@ export class FleetStore {
       if (seq < this.appliedRefreshSeq) return;
       this.appliedRefreshSeq = seq;
       this.workers.set(snap.workers ?? []);
+      if ((snap as { capacity?: FleetCapacity }).capacity) {
+        this.serverCapacity.set((snap as { capacity?: FleetCapacity }).capacity ?? null);
+      }
       this.controllerVersion.set(snap.controller_version ?? '');
       this.tasks.set(snap.tasks ?? []);
       if (snap.projects) {

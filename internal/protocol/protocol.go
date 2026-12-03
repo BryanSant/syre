@@ -959,6 +959,14 @@ type MachinePolicy struct {
 	TimeZone   string        `json:"time_zone,omitempty"`
 	// AllowedWork limits the work classes the machine runs (empty: all).
 	AllowedWork []string `json:"allowed_work,omitempty"`
+	// SharePct is the Syre Share availability dial (0..100; nil = 100% Dedicated).
+	// Compiles deterministically into RAM/CPU reserves and hard_cap (SYR-6KKCC).
+	SharePct *int `json:"share_pct,omitempty"`
+	// BoostWhenAway promotes effective_share_pct to AwaySharePct (default 100) after
+	// AwayAfterS (default 300s) of user input inactivity (UserIdleS).
+	BoostWhenAway bool `json:"boost_when_away,omitempty"`
+	AwaySharePct  int  `json:"away_share_pct,omitempty"`
+	AwayAfterS    int  `json:"away_after_s,omitempty"`
 }
 
 // QuietWindow is a daily window, "22:00" to "07:00" (an end before the start runs past

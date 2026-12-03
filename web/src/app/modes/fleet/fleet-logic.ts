@@ -317,16 +317,23 @@ export function transportHint(w: Worker): string {
 }
 
 
-/** "heavy · cpu 88% · mem 71%" (the dominant cause first), or why there is none. */
+/** "heavy 96% · mem 96% · cpu 27%" (the dominant cause first), or why there is none. */
 export function heatText(w: Worker, heat: WorkerHeat | undefined): string {
   if (w.status !== 'online') return 'no load data while offline';
   if (!heat) return 'no load data yet';
   const comps = heat.components ?? {};
   const order = [heat.cause, ...(['cpu', 'mem', 'gpu', 'slots'] as const).filter((c) => c !== heat.cause)];
+  const rawMemPct =
+    w.metrics && w.metrics.mem_total_mb > 0
+      ? Math.round((w.metrics.mem_used_mb / w.metrics.mem_total_mb) * 100)
+      : null;
   const parts = order
     .filter((c) => comps[c as keyof typeof comps] != null)
     .slice(0, 2)
-    .map((c) => `${c} ${Math.round((comps[c as keyof typeof comps] ?? 0) * 100)}%`);
+    .map((c) => {
+      if (c === 'mem' && rawMemPct != null) return `mem ${rawMemPct}%`;
+      return `${c} ${Math.round((comps[c as keyof typeof comps] ?? 0) * 100)}%`;
+    });
   if (!parts.length) parts.push(heat.cause);
   return `${heatLevelOf(heat.score)} ${Math.round(heat.score * 100)}% · ${parts.join(' · ')}`;
 }
@@ -624,8 +631,12 @@ export function queueReasons(tasks: readonly Task[], workers: readonly Worker[],
   const why = (w: Worker): { text: string; tone: 'warn' | 'muted' } | null => {
     if (w.status !== 'online') return { text: `${w.name} offline`, tone: 'muted' };
     if (w.drained) return { text: `${w.name} draining`, tone: 'muted' };
+    if (w.admission && w.admission.state !== 'accepting') {
+      const tone = w.admission.state === 'paused' ? 'muted' : 'warn';
+      return { text: `${w.name}: ${w.admission.reason || w.admission.state}`, tone };
+    }
     const n = running.get(w.id) ?? 0;
-    const cap = w.max_concurrent || 1;
+    const cap = w.admission?.effective_max ?? (w.max_concurrent || 1);
     if (n >= cap) {
       const heavy = w.heat && heatLevelOf(w.heat.score) === 'heavy' && w.heat.cause !== 'slots' ? ' and heavy' : '';
       return { text: `${w.name} FULL (${n}/${cap})${heavy}`, tone: 'warn' };

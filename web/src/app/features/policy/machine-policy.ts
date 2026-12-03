@@ -18,6 +18,10 @@ export interface QuietWindowDraft {
 
 /** The editor's fields: numbers as strings so an empty box means "no limit". */
 export interface PolicyDraft {
+  sharePct: number;
+  boostWhenAway: boolean;
+  awaySharePct: number;
+  awayAfterS: number;
   maxSessions: string;
   maxLoad: string;
   reserveCpu: string;
@@ -55,6 +59,10 @@ const num = (v: number | undefined): string => (v ? String(v) : '');
 
 export function draftFromPolicy(p: MachinePolicy | undefined | null): PolicyDraft {
   return {
+    sharePct: p?.share_pct ?? 100,
+    boostWhenAway: !!p?.boost_when_away,
+    awaySharePct: p?.away_share_pct ?? 100,
+    awayAfterS: p?.away_after_s ?? 300,
     maxSessions: num(p?.max_sessions),
     maxLoad: num(p?.max_load),
     reserveCpu: num(p?.reserve_cpu),
@@ -79,6 +87,20 @@ export function policyFromDraft(
   keep: MachinePolicy | undefined | null,
 ): { policy?: MachinePolicy; error?: string } {
   const out: MachinePolicy = { ...(keep ?? {}) };
+  if (d.sharePct >= 0 && d.sharePct < 100) {
+    out.share_pct = Math.round(d.sharePct);
+  } else {
+    delete out.share_pct;
+  }
+  if (d.boostWhenAway) {
+    out.boost_when_away = true;
+    out.away_share_pct = d.awaySharePct || 100;
+    out.away_after_s = d.awayAfterS || 300;
+  } else {
+    delete out.boost_when_away;
+    delete out.away_share_pct;
+    delete out.away_after_s;
+  }
   const fields: [keyof MachinePolicy, string, string, boolean][] = [
     ['max_sessions', d.maxSessions, 'Max sessions', true],
     ['max_load', d.maxLoad, 'Max load average', false],

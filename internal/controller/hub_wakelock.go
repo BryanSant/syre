@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -88,26 +89,38 @@ func (h *Hub) workerWakeLockView(workerID string) *WorkerWakeLockView {
 	return v
 }
 
-// withWakeLock attaches the wake lock view to a worker fleet.update payload.
+// withWakeLock attaches live transient views (wake lock, spool, restart, heat, share,
+// headroom, admission) to a worker fleet.update payload.
 func (h *Hub) withWakeLock(item any) any {
-	switch v := item.(type) {
-	case WorkerStatusView:
+	decorate := func(v *WorkerStatusView) {
 		v.WakeLock = h.workerWakeLockView(v.ID)
-		h.decorateSpool(&v)
+		h.decorateSpool(v)
 		v.Restart = h.workerRestartView(v.ID)
+		if h.store != nil {
+			if w, err := h.store.GetWorker(context.Background(), v.ID); err == nil {
+				share := h.workerShare(w)
+				v.Share = &share
+				if v.Status == "online" {
+					v.Heat = h.workerHeat(v.ID)
+					v.Headroom = h.workerHeadroom(context.Background(), w)
+					adm := h.workerAdmission(context.Background(), w, v.ActiveTasks, capacity.UnknownTaskPeakMB)
+					v.Admission = &adm
+				}
+				return
+			}
+		}
 		if v.Status == "online" {
 			v.Heat = h.workerHeat(v.ID)
 		}
+	}
+	switch v := item.(type) {
+	case WorkerStatusView:
+		decorate(&v)
 		return v
 	case *WorkerStatusView:
 		if v != nil {
 			cp := *v
-			cp.WakeLock = h.workerWakeLockView(v.ID)
-			h.decorateSpool(&cp)
-			cp.Restart = h.workerRestartView(v.ID)
-			if cp.Status == "online" {
-				cp.Heat = h.workerHeat(v.ID)
-			}
+			decorate(&cp)
 			return &cp
 		}
 	}

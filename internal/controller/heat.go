@@ -5,25 +5,28 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Machine heat (SYR-RJ8P7): one smoothed 0..1 load score per machine and its dominant
-// cause, from the heartbeat metrics syred already sends. The raw score is the maximum
-// of its components (each 0..1):
+// Machine heat (SYR-RJ8P7, SYR-AFM5H): one smoothed 0..1 load score per machine and its
+// dominant cause, from the heartbeat metrics and capacity.Headroom. The raw score is the
+// maximum of its components (each 0..1):
 //
-//   - cpu:   CPU% / 100, or load average / cores when that is higher (run-queue demand)
-//   - mem:   memory pressure: used/total mapped from 50 % (0) to 95 % (1) with a convex
-//     curve (^1.5) so normal desktop baseline RAM reads light, raised by swap in use
-//     while memory is above 80 %
+//   - cpu:   CPU% / 100
+//   - mem:   headroom-based memory pressure: maps effective RAM headroom (available minus
+//     survival reserve, policy reserve, and expected growth) against a comfort threshold
+//     clamp(total * 0.25, min(4096, total*0.45), 8192) MB with a gentle curve (^1.2),
+//     raised by swap in use while headroom is below comfort
 //   - gpu:   GPU utilization / 100, where the platform reports it
-//   - slots: active tasks / max_concurrent; 1 exactly when the scheduler considers the
-//     machine full (it places nothing more there)
+//   - slots: active tasks / max_concurrent; 1 when the concurrency ceiling is reached
 //
-// The raw score is smoothed with an exponentially weighted moving average (time constant
-// HeatTau, ~30 s) so the colour drifts rather than flickers; a full machine is never shown
-// cooler than hot. Levels: cool < 0.4, warm 0.4–0.75, hot > 0.75.
+// The raw score is smoothed with an asymmetric EWMA (fast attack HeatTauUp = 4 s with
+// instant snap upward at >= HeatSnapAt, slow release HeatTauDown = 35 s) so spikes
+// register immediately and cool down smoothly. A machine whose slots are full, whose RAM
+// headroom cannot fit a small task, or that is in shed cooldown is never shown cooler
+// than heavy. Levels: light < 0.4, medium 0.4–0.75, heavy > 0.75.
 
 // Load levels and thresholds.
 const (
@@ -43,8 +46,15 @@ const (
 	HeatCauseSlots = "slots"
 )
 
-// HeatTau is the EWMA time constant.
-const HeatTau = 30 * time.Second
+// Asymmetric EWMA time constants (SYR-AFM5H): fast attack on rising load, slow release
+// on falling load, and instant snap upward at or above HeatSnapAt.
+const (
+	HeatTauUp   = 4 * time.Second
+	HeatTauDown = 35 * time.Second
+	HeatSnapAt  = 0.85
+	// HeatTau is kept as an alias for HeatTauDown for callers/tests referencing it.
+	HeatTau = HeatTauDown
+)
 
 // WorkerHeat is a machine's heat as shown in the fleet views.
 type WorkerHeat struct {
@@ -87,21 +97,52 @@ func clamp01(v float64) float64 {
 	return v
 }
 
-// HeatComponents computes the 0..1 components of one sample. cores is the machine's CPU
-// count (0 = unknown); maxConcurrent the scheduler's task limit (<= 0 means 1, as in the
-// scheduler).
+// comfortableHeadroomMB is the free RAM headroom above reserves at which memory pressure
+// reaches 0: 25% of total RAM, clamped to [min(4096, 45% total), 8192] MB.
+func comfortableHeadroomMB(totalMB uint64) float64 {
+	total := float64(totalMB)
+	low := math.Min(4096, total*0.45)
+	c := total * 0.25
+	if c < low {
+		c = low
+	}
+	if c > 8192 {
+		c = 8192
+	}
+	return c
+}
+
+// HeatComponents computes the 0..1 components of one sample without hub headroom context
+// (used by syred's tray and spool replay).
 func HeatComponents(m *protocol.WorkerMetrics, cores, active, maxConcurrent int) map[string]float64 {
+	return HeatComponentsWithHeadroom(m, nil, cores, active, maxConcurrent)
+}
+
+// HeatComponentsWithHeadroom computes the 0..1 components of one sample using the hub's
+// capacity.Headroom when available, falling back to available physical RAM from metrics.
+func HeatComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom, cores, active, maxConcurrent int) map[string]float64 {
 	c := map[string]float64{}
 	if m != nil {
 		c[HeatCauseCPU] = clamp01(m.CPUPercent / 100)
 		if m.MemTotalMB > 0 {
-			used := float64(m.MemUsedMB) / float64(m.MemTotalMB)
-			var mem float64
-			if used > 0.50 {
-				mem = math.Pow(clamp01((used-0.50)/0.45), 1.5)
+			comfort := comfortableHeadroomMB(m.MemTotalMB)
+			var headroomMB float64
+			if hr != nil {
+				headroomMB = float64(hr.RAMMB)
+			} else {
+				headroomMB = float64(m.MemTotalMB) - float64(m.MemUsedMB)
 			}
-			if m.SwapTotalMB > 0 && m.SwapUsedMB > 0 && used > 0.8 {
-				// Swapping under pressure: push toward hot by the share of swap in use.
+			var mem float64
+			switch {
+			case headroomMB <= 0:
+				mem = 1
+			case headroomMB >= comfort:
+				mem = 0
+			default:
+				mem = math.Pow(clamp01(1-headroomMB/comfort), 1.2)
+			}
+			if m.SwapTotalMB > 0 && m.SwapUsedMB > 0 && headroomMB < comfort {
+				// Swapping under tight headroom: push toward heavy by the share of swap in use.
 				mem += float64(m.SwapUsedMB) / float64(m.SwapTotalMB) * 0.5
 			}
 			c[HeatCauseMem] = clamp01(mem)
@@ -131,8 +172,9 @@ func rawHeat(c map[string]float64) (float64, string) {
 	return best, cause
 }
 
-// SmoothHeat folds a raw sample into the previous smoothed score: an EWMA over dt with
-// time constant HeatTau (the first sample is taken as is).
+// SmoothHeat folds a raw sample into the previous smoothed score using an asymmetric
+// EWMA over dt: fast attack (HeatTauUp) on rising load with an instant snap at or above
+// HeatSnapAt, and slow release (HeatTauDown) on falling load.
 func SmoothHeat(prev float64, hasPrev bool, raw float64, dt time.Duration) float64 {
 	if !hasPrev || dt <= 0 {
 		if hasPrev {
@@ -140,7 +182,14 @@ func SmoothHeat(prev float64, hasPrev bool, raw float64, dt time.Duration) float
 		}
 		return raw
 	}
-	alpha := 1 - math.Exp(-dt.Seconds()/HeatTau.Seconds())
+	if raw > prev && raw >= HeatSnapAt {
+		return raw
+	}
+	tau := HeatTauDown
+	if raw > prev {
+		tau = HeatTauUp
+	}
+	alpha := 1 - math.Exp(-dt.Seconds()/tau.Seconds())
 	return prev + alpha*(raw-prev)
 }
 
@@ -158,17 +207,27 @@ type heatState struct {
 	pending []store.VitalsSample
 }
 
-// updateHeat folds a heartbeat into a worker's heat and returns it. The heartbeat's
-// vitals and the smoothed score are also folded into the worker's current history bucket;
-// a finished bucket waits in pending for the next flush.
+// updateHeat folds a heartbeat into a worker's heat without headroom context.
 func (h *Hub) updateHeat(workerID string, m *protocol.WorkerMetrics, cores, active, maxConcurrent int, now time.Time, spoolSeq ...uint64) WorkerHeat {
+	return h.updateHeatWithHeadroom(workerID, m, nil, cores, active, maxConcurrent, now, spoolSeq...)
+}
+
+// updateHeatWithHeadroom folds a heartbeat and its computed capacity.Headroom into a
+// worker's heat and returns it. The heartbeat's vitals and smoothed score are also folded
+// into the worker's current history bucket; a finished bucket waits in pending for flush.
+func (h *Hub) updateHeatWithHeadroom(workerID string, m *protocol.WorkerMetrics, hr *capacity.Headroom, cores, active, maxConcurrent int, now time.Time, spoolSeq ...uint64) WorkerHeat {
 	var seq uint64
 	if len(spoolSeq) > 0 {
 		seq = spoolSeq[0]
 	}
-	comps := HeatComponents(m, cores, active, maxConcurrent)
+	comps := HeatComponentsWithHeadroom(m, hr, cores, active, maxConcurrent)
 	raw, cause := rawHeat(comps)
 	full := comps[HeatCauseSlots] >= 1
+	ramSaturated := (hr != nil && hr.RAMMB < capacity.SmallClassPeakMB) || comps[HeatCauseMem] >= 0.90
+	coolingDown := hr != nil && hr.ShedCooldownUntil != nil && now.Before(*hr.ShedCooldownUntil)
+	if coolingDown && cause == HeatCauseCPU && comps[HeatCauseCPU] < HeatHotAt {
+		cause = HeatCauseMem
+	}
 	h.heat.mu.Lock()
 	defer h.heat.mu.Unlock()
 	if h.heat.workers == nil {
@@ -176,8 +235,8 @@ func (h *Hub) updateHeat(workerID string, m *protocol.WorkerMetrics, cores, acti
 	}
 	prev, had := h.heat.workers[workerID]
 	score := SmoothHeat(prev.heat.Score, had, raw, now.Sub(prev.at))
-	if full && score <= HeatHotAt {
-		// The scheduler places nothing more here: never show a full machine as cool.
+	if (full || ramSaturated || coolingDown) && score <= HeatHotAt {
+		// Unschedulable (full, RAM saturated, or cooling down after shed): never cooler than heavy.
 		score = math.Max(score, HeatHotAt+0.01)
 	}
 	score = math.Round(clamp01(score)*1000) / 1000

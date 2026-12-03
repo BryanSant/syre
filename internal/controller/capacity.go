@@ -44,8 +44,13 @@ func (h *Hub) workerHeadroom(ctx context.Context, w store.Worker) *capacity.Head
 	if f := decodeWorkerFacts(w.FactsJSON); f != nil {
 		in.CPUs, in.SurvivalReserveMB = f.CPUCores, int(f.SurvivalReserveMB)
 	}
+	userIdleS := int64(-1)
+	if m.Load != nil && m.Load.UserIdleS != nil {
+		userIdleS = *m.Load.UserIdleS
+	}
 	if p := workerPolicy(w); p != nil {
-		in.PolicyReserveMB, in.ReserveCPU = policy.ExtraReserveMB(p), p.ReserveCPU
+		in.PolicyReserveMB = policy.EffectiveReserveRAMMB(p, in.TotalRAMMB, in.SurvivalReserveMB, userIdleS)
+		in.ReserveCPU = policy.EffectiveReserveCPU(p, in.CPUs, userIdleS)
 	}
 	if m.Load != nil {
 		class := ""
@@ -70,6 +75,10 @@ func (h *Hub) workerHeadroom(ctx context.Context, w store.Worker) *capacity.Head
 	hr, ok := capacity.Compute(in)
 	if !ok {
 		return nil
+	}
+	if prov := h.admission.provisionalReserveMB(w.ID, now); prov > 0 {
+		hr.ExpectedGrowthMB += prov
+		hr.RAMMB -= prov
 	}
 	return &hr
 }

@@ -91,6 +91,8 @@ type PlacementOpts struct {
 	// "" when the agent has none there; why is set when every usable account is
 	// exhausted (the machine is ruled out until a reset).
 	Account func(w store.Worker) (accountID string, quota float64, known bool, why string)
+	// Admission checks deterministic pacing and watermark hysteresis (SYR-YQW8V).
+	Admission func(w store.Worker) WorkerAdmission
 }
 
 // Rejection is a machine the hard filters or a require rule ruled out, and why.
@@ -191,7 +193,7 @@ func SelectWorkerScored(
 		out.Rejected = append(out.Rejected, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: why})
 	}
 	for _, w := range workers {
-		if why := selectorMismatch(w, activeCounts, selector, agent, permMode); why != "" {
+		if why := selectorMismatchOpts(w, activeCounts, selector, agent, permMode, opts.Admission != nil); why != "" {
 			reject(w, why)
 			continue
 		}
@@ -237,6 +239,20 @@ func SelectWorkerScored(
 			}
 			c.Account, c.Quota, c.QuotaKnown = acct, quota, known
 		}
+		if opts.Admission != nil {
+			adm := opts.Admission(w)
+			if adm.EffectiveMax > 0 {
+				c.Slots = adm.EffectiveMax
+			}
+			if adm.State != "" && adm.State != AdmissionAccepting {
+				why := adm.Reason
+				if why == "" {
+					why = "admission state: " + adm.State
+				}
+				reject(w, why)
+				continue
+			}
+		}
 		byID[w.ID] = w
 		cands = append(cands, c)
 	}
@@ -266,15 +282,28 @@ func selectorMismatch(
 	agent string,
 	permMode store.PermissionMode,
 ) string {
+	return selectorMismatchOpts(w, activeCounts, selector, agent, permMode, false)
+}
+
+func selectorMismatchOpts(
+	w store.Worker,
+	activeCounts map[string]int,
+	selector WorkerSelector,
+	agent string,
+	permMode store.PermissionMode,
+	skipStaticSlots bool,
+) string {
 	if w.Status != "online" {
 		return "offline"
 	}
-	maxC := w.MaxConcurrent
-	if maxC <= 0 {
-		maxC = 1
-	}
-	if activeCounts[w.ID] >= maxC {
-		return "every slot is busy"
+	if !skipStaticSlots {
+		maxC := w.MaxConcurrent
+		if maxC <= 0 {
+			maxC = 1
+		}
+		if activeCounts[w.ID] >= maxC {
+			return "every slot is busy"
+		}
 	}
 	if selector.WorkerID != "" && w.ID != selector.WorkerID {
 		return "another machine was asked for"

@@ -101,6 +101,22 @@ func TestNothingFitsStillPlacesOnTheRoomiest(t *testing.T) {
 	}
 }
 
+func TestCPUAwareRankingPrefersIdleHost(t *testing.T) {
+	idleCPU := 12.0
+	busyCPU := -1.0
+	cands := []Candidate{
+		{ID: "cpu-saturated", Headroom: &capacity.Headroom{RAMMB: 16000, CPUs: 16, CPU: &busyCPU, Weight: 1}, Slots: 4},
+		{ID: "cpu-idle", Headroom: &capacity.Headroom{RAMMB: 16000, CPUs: 16, CPU: &idleCPU, Weight: 1}, Slots: 4},
+	}
+	best, ranked, ok := Choose(Work{PeakMB: 4000, Known: true}, cands)
+	if !ok || best.ID != "cpu-idle" {
+		t.Fatalf("expected cpu-idle to beat cpu-saturated, got %s (%+v)", best.ID, ranked)
+	}
+	if ranked[0].CPUFit <= ranked[1].CPUFit {
+		t.Fatalf("expected higher CPUFit for idle host: %+v", ranked)
+	}
+}
+
 func ids(s []Scored) []string {
 	out := make([]string, len(s))
 	for i, x := range s {

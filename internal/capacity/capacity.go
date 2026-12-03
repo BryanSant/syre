@@ -15,12 +15,18 @@ package capacity
 
 import (
 	"math"
+	"strings"
 	"time"
 )
 
-// SmallClassPeakMB is the peak assumed for work with no profile yet: a typical agent
-// session with a modest build.
+// SmallClassPeakMB is the peak assumed for lightweight sessions (such as chats) with no
+// work profile yet.
 const SmallClassPeakMB = 1024
+
+// UnknownTaskPeakMB is the provisional peak assumed for coding/agent tasks with no work
+// profile yet (SYR-YQW8V): conservative enough to prevent thundering-herd OOMs before a
+// repo's real peak is learned.
+const UnknownTaskPeakMB = 3072
 
 // ShedWeight is the weight of a machine cooling down after a shed.
 const ShedWeight = 0.25
@@ -62,6 +68,9 @@ type Headroom struct {
 	RAMMB int `json:"ram_mb"`
 	// CPU is the free cores (negative: oversubscribed); nil when the load is unknown.
 	CPU *float64 `json:"cpu,omitzero"`
+	// TotalRAMMB and CPUs echo the host's physical totals for downstream consumers.
+	TotalRAMMB int `json:"total_ram_mb,omitzero"`
+	CPUs       int `json:"cpus,omitzero"`
 	// The terms of RAMMB.
 	AvailRAMMB        int `json:"avail_ram_mb"`
 	SurvivalReserveMB int `json:"survival_reserve_mb"`
@@ -79,12 +88,17 @@ func Compute(in Inputs) (Headroom, bool) {
 	if in.AvailRAMMB < 0 || in.TotalRAMMB <= 0 {
 		return Headroom{}, false
 	}
-	h := Headroom{AvailRAMMB: in.AvailRAMMB, SurvivalReserveMB: in.SurvivalReserveMB,
+	h := Headroom{TotalRAMMB: in.TotalRAMMB, CPUs: in.CPUs,
+		AvailRAMMB: in.AvailRAMMB, SurvivalReserveMB: in.SurvivalReserveMB,
 		PolicyReserveMB: in.PolicyReserveMB, Sessions: in.Sessions, Weight: 1}
 	for _, s := range in.Sessions {
 		peak := s.ExpectedPeakMB
 		if peak == 0 {
-			peak = SmallClassPeakMB
+			if strings.HasPrefix(s.Subject, "task:") {
+				peak = UnknownTaskPeakMB
+			} else {
+				peak = SmallClassPeakMB
+			}
 		}
 		if peak > s.RSSMB {
 			h.ExpectedGrowthMB += int(peak - s.RSSMB)

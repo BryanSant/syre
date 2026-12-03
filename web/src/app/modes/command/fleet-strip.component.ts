@@ -8,18 +8,19 @@ import { ModeUiStore } from '../mode-ui.store';
 import { countWorkerSlots, machineLoadLabel } from '../../core/state/work-logic';
 import { FooterUsageComponent } from '../../layout/footer-usage.component';
 import { HeatAvatarComponent } from '../../shared/activity-spinner.component';
+import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
+import { ShareDialComponent } from '../../shared/share-dial.component';
 import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
 
 /**
- * The status bar along the bottom of every mode: the connection dot, each machine's heat and load (its heat avatar, slots, heat %),
- * and each subscription's usage (the usage popover has the windows and sign-in). A
- * disabled agent or account says so in its usage entry's tooltip (SYR-H7Z9S).
+ * The status bar along the bottom of every mode: connection dot, unified fleet capacity
+ * readout, per-machine load + inline Syre Share / Boost control, and provider usage.
  */
 @Component({
   selector: 'sy-fleet-strip',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, HeatAvatarComponent, FooterUsageComponent, TooltipDirective],
+  imports: [RouterLink, HeatAvatarComponent, FooterUsageComponent, TooltipDirective, CapacityBarComponent, ShareDialComponent],
   host: { class: 'hidden md:block shrink-0' },
   template: `
     <footer class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1 fs-12 text-[var(--sy-text-secondary)] bg-[var(--sy-bg-chrome)] border-t border-[var(--sy-hairline)]" aria-label="Fleet and quota" data-testid="fleet-strip">
@@ -33,16 +34,43 @@ import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
       ></span>
       @if (machines().length === 0) {
         <span class="text-[var(--sy-text-muted)]">No machines yet</span>
-      }
-      @for (m of machines(); track m.id) {
+      } @else {
+        @let cap = fleetCap();
         <a
-          [routerLink]="['/fleet', m.sid]"
-          class="inline-flex items-center gap-1.5 no-underline hover:underline"
-          [class.text-[var(--sy-amber)]]="m.tone === 'warn'"
-          [class.text-[var(--sy-text-muted)]]="m.tone === 'stale'"
-          [class.text-[var(--sy-text-secondary)]]="m.tone === 'muted'"
-          ><span aria-hidden="true" class="inline-flex"><sy-heat-avatar [machine]="m.machine" [size]="14" /></span>{{ m.text }}@if (m.heatPct !== null) {<span class="font-mono-ide fs-11" [style.color]="m.heatColor">{{ m.heatPct }}%<span class="sy-sr-only"> load</span></span>}</a
+          routerLink="/fleet"
+          class="inline-flex items-center gap-2 no-underline hover:underline text-[var(--sy-text)]"
+          [syTooltip]="cap.bottleneck !== 'none' && cap.bottleneck_summary ? 'Fleet constrained: ' + cap.bottleneck_summary : 'Fleet pool: ' + formatGB(cap.ram_allocatable_free_mb) + ' / ' + formatGB(cap.ram_total_mb) + ' free'"
+          data-testid="footer-fleet-capacity"
         >
+          <span class="font-mono-ide fs-11.5">Fleet {{ cap.active_sessions }} active · ~{{ cap.admittable_now }} free</span>
+          @if (cap.ram_total_mb > 0) {
+            <sy-capacity-bar
+              class="w-[64px]"
+              [compact]="true"
+              [totalMB]="cap.ram_total_mb"
+              [usedMB]="cap.ram_used_mb"
+              [syreMB]="cap.ram_syre_mb"
+              [reservedMB]="cap.ram_reserved_mb"
+              [freeMB]="cap.ram_allocatable_free_mb"
+              [tone]="cap.bottleneck === 'ram' || cap.bottleneck === 'cooldown' ? 'danger' : cap.bottleneck !== 'none' ? 'warn' : 'normal'"
+            />
+          }
+        </a>
+        @for (m of machines(); track m.id) {
+          <span class="inline-flex items-center gap-1.5">
+            <a
+              [routerLink]="['/fleet', m.sid]"
+              class="inline-flex items-center gap-1.5 no-underline hover:underline"
+              [class.text-[var(--sy-amber)]]="m.tone === 'warn'"
+              [class.text-[var(--sy-text-muted)]]="m.tone === 'stale'"
+              [class.text-[var(--sy-text-secondary)]]="m.tone === 'muted'"
+              ><span aria-hidden="true" class="inline-flex"><sy-heat-avatar [machine]="m.machine" [size]="14" /></span>{{ m.text }}@if (m.heatPct !== null) {<span class="font-mono-ide fs-11" [style.color]="m.heatColor">{{ m.heatPct }}%<span class="sy-sr-only"> load</span></span>}</a
+            >
+            @if (m.worker.status === 'online') {
+              <sy-share-dial [worker]="m.worker" [dropUp]="true" />
+            }
+          </span>
+        }
       }
       <span class="flex-1"></span>
       <sy-footer-usage />
@@ -54,6 +82,9 @@ export class FleetStripComponent {
   private readonly work = inject(WorkStore);
   private readonly socket = inject(SyreSocketService);
   private readonly ui = inject(ModeUiStore);
+
+  readonly fleetCap = computed(() => this.fleet.fleetCapacity());
+  readonly formatGB = formatGB;
 
   /** Green when the hub is connected and a machine is online. */
   readonly connection = computed(() => {
@@ -72,6 +103,7 @@ export class FleetStripComponent {
       return {
         id: w.id,
         sid: w.sid,
+        worker: w,
         ...machineLoadLabel(w, running.get(w.id) ?? 0),
         machine: spinnerMachine(w.name, h),
         heatPct: h ? Math.round(h.score * 100) : null,

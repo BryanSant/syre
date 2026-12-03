@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -43,8 +44,9 @@ type FleetSummaryResult struct {
 	Holds       []string `json:"holds,omitempty"`
 	// MachineGroups are the user's saved groups ("Lab: box-1, box-2"); Scope is where
 	// this Executor chat may send work, set by the user (SYR-FJA2T).
-	MachineGroups []string `json:"machine_groups,omitempty"`
-	Scope         string   `json:"scope,omitempty"`
+	MachineGroups []string       `json:"machine_groups,omitempty"`
+	Scope         string         `json:"scope,omitempty"`
+	Capacity      *FleetCapacity `json:"capacity,omitzero"`
 }
 
 type MachineDetailRow struct {
@@ -66,7 +68,9 @@ type MachineDetailRow struct {
 	// busiest other processes, how long the user has been idle.
 	Load *protocol.MachineLoad `json:"load,omitzero"`
 	// Headroom is the estimated room for new work (online machines; SYR-0AANJ).
-	Headroom *capacity.Headroom `json:"headroom,omitzero"`
+	Headroom  *capacity.Headroom      `json:"headroom,omitzero"`
+	Admission *WorkerAdmission        `json:"admission,omitzero"`
+	Share     *policy.ShareResolution `json:"share,omitzero"`
 }
 
 // machineRow is a fleet_status machine row.
@@ -74,7 +78,8 @@ func machineRow(w WorkerStatusView) MachineDetailRow {
 	r := MachineDetailRow{
 		WorkerID: w.ID, WorkerSID: w.SID, WorkerName: w.Name, Labels: w.Labels, Status: w.Status,
 		OS: w.OS, Arch: w.Arch, Agents: w.Agents, ActiveTasks: w.ActiveTasks,
-		MaxConcurrent: w.MaxConcurrent, Drained: w.Drained, Facts: w.Facts, Policy: w.Policy, Headroom: w.Headroom,
+		MaxConcurrent: w.MaxConcurrent, Drained: w.Drained, Facts: w.Facts, Policy: w.Policy,
+		Headroom: w.Headroom, Admission: w.Admission, Share: w.Share,
 	}
 	if w.Metrics != nil {
 		r.Load = w.Metrics.Load
@@ -523,6 +528,7 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in FleetStatusInput)
 			ActiveTasks: fs.ActiveTasksCount,
 			Paused:      fs.Pause.Paused,
 			Groups:      groups,
+			Capacity:    fs.Capacity,
 		}
 		if s.hub != nil {
 			res.MachineGroups, res.Scope = s.hub.scopeSummary(ctx, fs.Workers)
@@ -1513,6 +1519,7 @@ func (c *RemoteFleetClient) FleetStatusView(ctx context.Context, in FleetStatusI
 		ActiveTasks: fs.ActiveTasksCount,
 		Paused:      fs.Pause.Paused,
 		Groups:      groups,
+		Capacity:    fs.Capacity,
 	}, nil
 }
 

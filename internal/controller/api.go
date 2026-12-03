@@ -219,6 +219,7 @@ func (s *Server) registerRoutes() {
 	s.registerWorkspaceFolderRoutes()
 	s.registerPeopleRoutes()
 	s.mux.Handle("GET /api/fleet/heat", s.requireBrowserAuth(s.handleFleetHeat))
+	s.mux.Handle("GET /api/fleet/capacity", s.requireBrowserAuth(s.handleFleetCapacity))
 	s.mux.Handle("GET /api/metrics", s.requireBrowserAuth(s.handleMetrics))
 	s.mux.Handle("GET /api/policy/report", s.requireBrowserAuth(s.handlePolicyReport))
 	s.mux.Handle("GET /api/work-profiles", s.requireBrowserAuth(s.handleWorkProfiles))
@@ -231,6 +232,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("PUT /api/workers/{id}/agents-use-git-bash", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleSetWorkerAgentsUseGitBash)))
 	s.mux.Handle("GET /api/workers/{id}/policy", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleGetWorkerPolicy)))
 	s.mux.Handle("PUT /api/workers/{id}/policy", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleSetWorkerPolicy)))
+	s.mux.Handle("PATCH /api/workers/{id}/share", s.requireBrowserAuth(s.byRef(ids.Machine, s.handlePatchWorkerShare)))
 	s.mux.Handle("POST /api/workers/local", s.requireBrowserAuth(s.handleAddLocalWorker))
 	s.mux.Handle("POST /api/workers/{id}/start", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleStartWorker)))
 

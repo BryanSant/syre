@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -70,6 +71,10 @@ type WorkerStatusView struct {
 	WakeLock *WorkerWakeLockView `json:"wake_lock,omitzero"`
 	// Heat is the machine's smoothed load score (nil before its first heartbeat).
 	Heat *WorkerHeat `json:"heat,omitzero"`
+	// Admission is the machine's deterministic admission state (SYR-YQW8V).
+	Admission *WorkerAdmission `json:"admission,omitzero"`
+	// Share is the machine's resolved Syre Share & Boost-when-away state (SYR-6KKCC).
+	Share *policy.ShareResolution `json:"share,omitzero"`
 	// Drained machines finish their current work and accept nothing new.
 	Drained   bool       `json:"drained"`
 	DrainedAt *time.Time `json:"drained_at,omitzero"`
@@ -155,6 +160,8 @@ type FleetStatusResult struct {
 	ControllerVersion string `json:"controller_version,omitempty"`
 	// Pause is the fleet-wide Pause everything state.
 	Pause store.FleetPause `json:"pause"`
+	// Capacity is the fleet-wide aggregated capacity pool (SYR-R3J1R).
+	Capacity *FleetCapacity `json:"capacity,omitzero"`
 }
 
 func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, error) {
@@ -179,16 +186,22 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 		view.WakeLock = s.hub.workerWakeLockView(w.ID)
 		s.hub.decorateSpool(&view)
 		view.Restart = s.hub.workerRestartView(w.ID)
+		share := s.hub.workerShare(w)
+		view.Share = &share
 		if st == "online" {
 			view.Heat = s.hub.workerHeat(w.ID)
 			view.Headroom = s.hub.workerHeadroom(ctx, w)
+			adm := s.hub.workerAdmission(ctx, w, ac, capacity.UnknownTaskPeakMB)
+			view.Admission = &adm
 		}
 		views = append(views, view)
 	}
+	cap := s.computeFleetCapacity(ctx, views, time.Now())
 	return FleetStatusResult{
 		Workers:          views,
 		ActiveTasksCount: totalActive,
 		Pause:            s.hub.fleetPause(ctx),
+		Capacity:         &cap,
 	}, nil
 }
 

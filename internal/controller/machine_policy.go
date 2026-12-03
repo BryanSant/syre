@@ -192,6 +192,61 @@ func (s *Server) handleSetWorkerPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "policy": next})
 }
 
+// SharePatchRequest is the payload for PATCH /api/workers/{id}/share (SYR-6KKCC).
+type SharePatchRequest struct {
+	SharePct      *int  `json:"share_pct,omitempty"`
+	BoostWhenAway *bool `json:"boost_when_away,omitempty"`
+	AwaySharePct  *int  `json:"away_share_pct,omitempty"`
+	AwayAfterS    *int  `json:"away_after_s,omitempty"`
+}
+
+// handlePatchWorkerShare updates a machine's Syre Share dial and Boost-when-away
+// settings live without disturbing other policy rules.
+func (s *Server) handlePatchWorkerShare(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req SharePatchRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	wk, err := s.store.GetWorker(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	prev := policyOrEmpty(workerPolicy(wk))
+	next := prev
+	if req.SharePct != nil {
+		v := *req.SharePct
+		next.SharePct = &v
+	}
+	if req.BoostWhenAway != nil {
+		next.BoostWhenAway = *req.BoostWhenAway
+	}
+	if req.AwaySharePct != nil {
+		next.AwaySharePct = *req.AwaySharePct
+	}
+	if req.AwayAfterS != nil {
+		next.AwayAfterS = *req.AwayAfterS
+	}
+	if err := policy.Validate(&next); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	b, err := json.Marshal(next, protocol.JSONOptions)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := s.store.SetWorkerPolicy(r.Context(), id, string(b)); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	s.hub.afterPolicyChanged(r.Context(), wk, prev, next)
+	updated, _ := s.store.GetWorker(r.Context(), id)
+	share := s.hub.workerShare(updated)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "policy": next, "share": share})
+}
+
 func policyOrEmpty(p *protocol.MachinePolicy) protocol.MachinePolicy {
 	if p == nil {
 		return protocol.MachinePolicy{}

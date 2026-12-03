@@ -16,12 +16,13 @@ import (
 	"github.com/BryanSant/syre/internal/capacity"
 )
 
-// Weights of the score's parts (fit and locality dominate; spread breaks near-ties).
+// Weights of the score's parts (fit and locality dominate; CPU and spread break ties).
 const (
 	WeightFit      = 4.0
 	WeightLocality = 3.0
 	WeightSpread   = 1.0
 	WeightQuota    = 2.0
+	WeightCPU      = 1.5
 )
 
 // Work is what is known about the work being placed.
@@ -60,6 +61,7 @@ type Scored struct {
 	Candidate
 	Score    float64 `json:"score"`
 	Fit      float64 `json:"fit"`      // -1 (doesn't fit) … 1 (plenty of room); 0 unknown
+	CPUFit   float64 `json:"cpu_fit"`  // -1 (oversubscribed) … 1 (plenty of free cores); 0 unknown
 	Locality float64 `json:"locality"` // 0 … 1
 	Spread   float64 `json:"spread"`   // 0 … 1, free slots
 	Weight   float64 `json:"weight"`   // the headroom's weight (a shed down-weights)
@@ -69,7 +71,24 @@ type Scored struct {
 
 // RuleBonus is a prefer rule's bonus (an avoid rule's penalty): more than the whole
 // score can be.
-const RuleBonus = 2 * (WeightFit + WeightLocality + WeightSpread + WeightQuota)
+const RuleBonus = 2 * (WeightFit + WeightLocality + WeightSpread + WeightQuota + WeightCPU)
+
+// cpuFitScore maps free CPU cores to [-1, 1]: 1 when at least half the machine's cores
+// (or 4 cores if total is unknown) are free, 0 at 0 free cores, -1 when oversubscribed.
+func cpuFitScore(h *capacity.Headroom) float64 {
+	if h == nil || h.CPU == nil {
+		return 0
+	}
+	free := *h.CPU
+	if free <= 0 {
+		return -1
+	}
+	comfort := 4.0
+	if h.CPUs > 0 {
+		comfort = math.Max(1, float64(h.CPUs)*0.5)
+	}
+	return math.Min(1, free/comfort)
+}
 
 // fitScore is how comfortably peak fits headroom: 1 with twice the peak to spare or
 // more, 0 just fitting; below 0 when it doesn't fit, toward -1 the less room there is.
@@ -94,6 +113,7 @@ func Rank(w Work, cands []Candidate) []Scored {
 	for _, c := range cands {
 		s := Scored{Candidate: c, Weight: 1}
 		s.Fit, s.Fits = fitScore(c.Headroom, w.PeakMB)
+		s.CPUFit = cpuFitScore(c.Headroom)
 		if c.Headroom != nil {
 			s.Weight = c.Headroom.Weight
 		}
@@ -103,7 +123,7 @@ func Rank(w Work, cands []Candidate) []Scored {
 		if c.Slots > 0 {
 			s.Spread = math.Max(0, 1-float64(c.Active)/float64(c.Slots))
 		}
-		s.Score = (WeightFit*s.Fit+WeightLocality*s.Locality+WeightSpread*s.Spread)*s.Weight + c.RuleBonus
+		s.Score = (WeightFit*s.Fit+WeightCPU*s.CPUFit+WeightLocality*s.Locality+WeightSpread*s.Spread)*s.Weight + c.RuleBonus
 		if c.QuotaKnown {
 			s.Score += WeightQuota * c.Quota
 		} else if c.Account != "" {

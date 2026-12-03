@@ -158,7 +158,13 @@ func (h *Hub) handleTicketShed(ctx context.Context, tk store.Ticket, cs store.Ch
 	h.finishTicketAttempt(ctx, tk, cs, task, dig, store.AttemptFailed, category, nil, 0)
 	h.throttleAfterShed(ctx, cs.WorkerID, cerr.Shed)
 	if cs.WorkerID != "" {
-		wait := h.shedCooldown.start(cs.WorkerID, time.Now())
+		now := time.Now()
+		wait := h.shedCooldown.start(cs.WorkerID, now)
+		if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
+			_, hardCap := h.workerConcurrencyLimits(w)
+			active := h.ActiveTaskCounts()[cs.WorkerID]
+			h.aimd.onShed(cs.WorkerID, active, hardCap, now)
+		}
 		time.AfterFunc(wait+time.Second, h.kickScheduler)
 	}
 

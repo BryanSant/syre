@@ -1,6 +1,8 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { MachinePolicy, Worker } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
+import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
+import { SHARE_PRESETS } from '../../shared/share-dial.component';
 import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, timeZones } from './machine-policy';
 
 /**
@@ -12,9 +14,99 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
   selector: 'sy-machine-policy-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [CapacityBarComponent],
   host: { class: 'block' },
   template: `
-    <form novalidate class="flex flex-col gap-2.5 fs-11.5" data-testid="machine-policy" (submit)="$event.preventDefault(); save()">
+    <form novalidate class="flex flex-col gap-3 fs-11.5" data-testid="machine-policy" (submit)="$event.preventDefault(); save()">
+      <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] p-3 flex flex-col gap-2.5" data-testid="policy-share-section">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="font-semibold text-[var(--sy-text)]">Syre Share</div>
+            <div class="fs-10.5 text-[var(--sy-text-muted)]">How much of {{ worker().name }} Syre may use for agents and builds</div>
+          </div>
+          <span class="font-mono-ide fs-13 font-semibold text-[var(--sy-text)]" data-testid="policy-share-value">{{ d().sharePct }}%</span>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          @for (p of sharePresets; track p.id) {
+            <button
+              type="button"
+              class="sy-btn sy-btn-sm"
+              [class.sy-btn-soft]="d().sharePct === p.pct"
+              [class.!text-[var(--sy-blue)]]="d().sharePct === p.pct"
+              [attr.data-testid]="'policy-share-preset-' + p.id"
+              (click)="set('sharePct', p.pct)"
+            >
+              {{ p.label }} {{ p.pct }}%
+            </button>
+          }
+        </div>
+
+        <input
+          type="range"
+          min="0"
+          max="100"
+          step="5"
+          class="w-full accent-[var(--sy-blue)]"
+          data-testid="policy-share-slider"
+          [value]="d().sharePct"
+          (input)="set('sharePct', +$any($event.target).value)"
+        />
+
+        @if (previewTotalMB() > 0) {
+          <div class="flex items-center gap-2.5">
+            <sy-capacity-bar
+              class="flex-1"
+              [totalMB]="previewTotalMB()"
+              [usedMB]="worker().metrics?.mem_used_mb ?? 0"
+              [syreMB]="0"
+              [reservedMB]="previewReservedMB()"
+            />
+            <span class="fs-10.5 font-mono-ide text-[var(--sy-text-muted)] shrink-0">
+              {{ formatGB(previewReservedMB()) }} reserved
+            </span>
+          </div>
+        }
+
+        <div class="border-t border-[var(--sy-hairline)] pt-2 flex flex-col gap-1.5">
+          <label class="flex items-center justify-between gap-2 cursor-pointer">
+            <span class="font-medium text-[var(--sy-text)]">Boost when I'm away</span>
+            <input
+              type="checkbox"
+              data-testid="policy-boost-away"
+              [checked]="d().boostWhenAway"
+              (change)="set('boostWhenAway', $any($event.target).checked)"
+            />
+          </label>
+          <p class="m-0 fs-10.5 text-[var(--sy-text-muted)]">
+            Automatically expands to {{ d().awaySharePct }}% after {{ Math.round(d().awayAfterS / 60) }}m without keyboard/mouse activity, and holds smoothly when you return.
+          </p>
+          @if (d().boostWhenAway) {
+            <div class="flex flex-wrap items-center gap-3 pt-0.5">
+              <label class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)]">
+                Away share
+                <select class="sy-field sy-field-sm" data-testid="policy-away-share" [value]="d().awaySharePct" (change)="set('awaySharePct', +$any($event.target).value)">
+                  <option [value]="75">75%</option>
+                  <option [value]="100">100%</option>
+                </select>
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)]">
+                Idle delay
+                <select class="sy-field sy-field-sm" data-testid="policy-away-after" [value]="d().awayAfterS" (change)="set('awayAfterS', +$any($event.target).value)">
+                  <option [value]="180">3 minutes</option>
+                  <option [value]="300">5 minutes</option>
+                  <option [value]="600">10 minutes</option>
+                  <option [value]="900">15 minutes</option>
+                </select>
+              </label>
+            </div>
+          }
+        </div>
+      </div>
+
+      <details class="rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] px-3 py-2" data-testid="policy-advanced">
+        <summary class="cursor-pointer select-none font-medium text-[var(--sy-text-secondary)]">Advanced overrides (RAM, CPU, load, sessions, quiet hours)</summary>
+        <div class="flex flex-col gap-2.5 pt-2.5">
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
           <span>Max sessions</span>
@@ -79,6 +171,8 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
           }
         </div>
       </fieldset>
+        </div>
+      </details>
 
       <div class="flex items-center gap-2">
         <button type="submit" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="policy-save" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save policy' }}</button>
@@ -97,9 +191,19 @@ export class MachinePolicyEditorComponent {
   readonly worker = input.required<Worker>();
 
   readonly workClasses = WORK_CLASSES;
+  readonly sharePresets = SHARE_PRESETS;
   readonly days = DAYS;
   readonly zones = timeZones();
+  readonly formatGB = formatGB;
+  readonly Math = Math;
   readonly d = signal<PolicyDraft>(draftFromPolicy(null));
+  readonly previewTotalMB = computed(() => this.worker().metrics?.mem_total_mb ?? this.worker().facts?.ram_total_mb ?? 0);
+  readonly previewReservedMB = computed(() => {
+    const total = this.previewTotalMB();
+    const surv = this.worker().facts?.survival_reserve_mb ?? Math.min(2048, Math.round(total * 0.06));
+    const usable = Math.max(0, total - surv);
+    return surv + Math.round(usable * (1 - this.d().sharePct / 100));
+  });
   readonly busy = signal(false);
   readonly error = signal('');
   readonly saved = signal(false);

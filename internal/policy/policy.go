@@ -6,12 +6,125 @@ package policy
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 )
+
+// Default idle-boost parameters (SYR-6KKCC).
+const (
+	DefaultAwaySharePct = 100
+	DefaultAwayAfterS   = 300
+)
+
+// ShareResolution is the live resolved Syre Share state for a machine.
+type ShareResolution struct {
+	SharePct          int   `json:"share_pct"`
+	EffectiveSharePct int   `json:"effective_share_pct"`
+	BoostWhenAway     bool  `json:"boost_when_away"`
+	BoostActive       bool  `json:"boost_active"`
+	AwaySharePct      int   `json:"away_share_pct"`
+	AwayAfterS        int   `json:"away_after_s"`
+	UserIdleS         int64 `json:"user_idle_s"`
+}
+
+// ResolveShare computes the active vs. away Syre Share percentage from p and userIdleS
+// (< 0 when idle duration is unknown).
+func ResolveShare(p *protocol.MachinePolicy, userIdleS int64) ShareResolution {
+	base := 100
+	if p != nil && p.SharePct != nil {
+		base = clampPct(*p.SharePct)
+	}
+	if p != nil && p.Role == protocol.MachineRoleControlOnly {
+		base = 0
+	}
+	awayShare := DefaultAwaySharePct
+	if p != nil && p.AwaySharePct > 0 {
+		awayShare = clampPct(p.AwaySharePct)
+	}
+	awayAfter := DefaultAwayAfterS
+	if p != nil && p.AwayAfterS > 0 {
+		awayAfter = p.AwayAfterS
+	}
+	boostEnabled := p != nil && p.BoostWhenAway && awayShare > base && (p.Role != protocol.MachineRoleControlOnly)
+	boostActive := boostEnabled && userIdleS >= 0 && userIdleS >= int64(awayAfter)
+	eff := base
+	if boostActive {
+		eff = awayShare
+	}
+	return ShareResolution{
+		SharePct:          base,
+		EffectiveSharePct: eff,
+		BoostWhenAway:     p != nil && p.BoostWhenAway,
+		BoostActive:       boostActive,
+		AwaySharePct:      awayShare,
+		AwayAfterS:        awayAfter,
+		UserIdleS:         userIdleS,
+	}
+}
+
+func clampPct(v int) int {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
+}
+
+// EffectiveReserveRAMMB returns the RAM reserved on top of survivalReserveMB, combining
+// explicit policy overrides with the Syre Share dial (adjusted for Boost when away).
+func EffectiveReserveRAMMB(p *protocol.MachinePolicy, totalRAMMB, survivalReserveMB int, userIdleS int64) int {
+	explicit := ExtraReserveMB(p)
+	res := ResolveShare(p, userIdleS)
+	if res.EffectiveSharePct >= 100 || totalRAMMB <= survivalReserveMB {
+		return explicit
+	}
+	usable := totalRAMMB - max(0, survivalReserveMB)
+	shareReserve := int(math.Round(float64(usable) * (1 - float64(res.EffectiveSharePct)/100.0)))
+	if shareReserve > explicit {
+		return shareReserve
+	}
+	return explicit
+}
+
+// EffectiveReserveCPU returns the cores reserved for the host/user, combining explicit
+// ReserveCPU with the Syre Share dial.
+func EffectiveReserveCPU(p *protocol.MachinePolicy, cpus int, userIdleS int64) float64 {
+	var explicit float64
+	if p != nil && p.ReserveCPU > 0 {
+		explicit = p.ReserveCPU
+	}
+	res := ResolveShare(p, userIdleS)
+	if res.EffectiveSharePct >= 100 || cpus <= 0 {
+		return explicit
+	}
+	shareCPU := math.Round(float64(cpus)*(1-float64(res.EffectiveSharePct)/100.0)*10) / 10
+	if shareCPU > explicit {
+		return shareCPU
+	}
+	return explicit
+}
+
+// ScaleHardCap scales a machine's hardware hard_cap by its effective Syre Share %.
+// Returns 0 when effSharePct <= 0 (paused / control-only).
+func ScaleHardCap(hardCap, effSharePct int) int {
+	if effSharePct <= 0 {
+		return 0
+	}
+	if hardCap <= 1 || effSharePct >= 100 {
+		return max(hardCap, 1)
+	}
+	scaled := int(math.Round(float64(hardCap) * float64(effSharePct) / 100.0))
+	if scaled < 1 {
+		return 1
+	}
+	return scaled
+}
 
 // State is what Check needs to know about the machine at admission. Unknown values
 // are negative (load, RAM) or zero (CPUs): rules that need them don't apply.
@@ -196,6 +309,15 @@ func Validate(p *protocol.MachinePolicy) error {
 	}
 	if p.MaxSessions < 0 || p.MaxLoad < 0 || p.ReserveCPU < 0 || p.MinFreeRAMMB < 0 || p.ReserveRAMMB < 0 {
 		return fmt.Errorf("limits cannot be negative")
+	}
+	if p.SharePct != nil && (*p.SharePct < 0 || *p.SharePct > 100) {
+		return fmt.Errorf("share_pct %d: must be between 0 and 100", *p.SharePct)
+	}
+	if p.AwaySharePct < 0 || p.AwaySharePct > 100 {
+		return fmt.Errorf("away_share_pct %d: must be between 0 and 100", p.AwaySharePct)
+	}
+	if p.AwayAfterS < 0 {
+		return fmt.Errorf("away_after_s cannot be negative")
 	}
 	for _, w := range p.AllowedWork {
 		if w != protocol.WorkChat && w != protocol.WorkTask && w != protocol.WorkTicket {
