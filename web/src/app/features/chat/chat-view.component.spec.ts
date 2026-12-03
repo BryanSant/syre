@@ -207,4 +207,55 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(agentChat.close).toHaveBeenCalledWith('c-1');
     expect(startDraftSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('hides the rename button and blocks renaming for Executor chats', async () => {
+    setStatus('idle');
+    const renameSpy = vi.spyOn(orch, 'renameSession').mockResolvedValue();
+    const fixture = TestBed.createComponent(ChatViewComponent);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('button[aria-label="Rename chat"]')).toBeNull();
+    expect(fixture.componentInstance.slashCommands().map((c) => c.name)).not.toContain('rename');
+
+    fixture.componentInstance.startRename();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.renaming()).toBe(false);
+    expect(fixture.nativeElement.querySelector('#sy-chat-rename')).toBeNull();
+
+    await fixture.componentInstance.onSlashCommand({ name: 'rename', args: 'Other', raw: '/rename Other' });
+    expect(renameSpy).not.toHaveBeenCalled();
+  });
+
+  it('hides the rename button when allowRename is false even for non-executor chats', async () => {
+    const standalone: ChatSession = { ...sampleChat, id: 'c-2', sid: 'c-std12', fleet_tools: false, title: 'Agent chat' };
+    orch.sessions.set([standalone]);
+    orch.activeSessionId.set('c-2');
+    agentChat.transcripts.set({ 'c-2': emptyTranscript('c-2', 'idle') });
+
+    const renameSpy = vi.spyOn(orch, 'renameSession').mockResolvedValue();
+    const fixture = TestBed.createComponent(ChatViewComponent);
+    fixture.componentRef.setInput('allowRename', false);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('button[aria-label="Rename chat"]')).toBeNull();
+    expect(fixture.componentInstance.slashCommands().map((c) => c.name)).not.toContain('rename');
+
+    fixture.componentInstance.startRename();
+    expect(fixture.componentInstance.renaming()).toBe(false);
+    await fixture.componentInstance.onSlashCommand({ name: 'rename', args: 'Renamed', raw: '/rename Renamed' });
+    expect(renameSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows the rename button for non-executor chats when allowRename is true', () => {
+    const standalone: ChatSession = { ...sampleChat, id: 'c-2', sid: 'c-std12', fleet_tools: false, title: 'Agent chat' };
+    orch.sessions.set([standalone]);
+    orch.activeSessionId.set('c-2');
+    agentChat.transcripts.set({ 'c-2': emptyTranscript('c-2', 'idle') });
+
+    const fixture = TestBed.createComponent(ChatViewComponent);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('button[aria-label="Rename chat"]')).toBeTruthy();
+    expect(fixture.componentInstance.slashCommands().map((c) => c.name)).toContain('rename');
+  });
 });

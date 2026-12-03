@@ -217,7 +217,7 @@ function loginPtyIdFromTab(id: string): string {
             @if (showWelcome()) {
               <sy-first-run (start)="startChatting($event)" />
             } @else {
-              <app-chat-view />
+              <app-chat-view [allowRename]="false" />
             }
           </div>
           @if (activeHandover(); as h) {

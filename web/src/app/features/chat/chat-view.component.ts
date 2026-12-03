@@ -87,7 +87,7 @@ export function chatTitleFrom(text: string): string {
     <div class="flex flex-col h-full w-full bg-[var(--sy-surface-0)]">
       <!-- Header -->
       <header class="flex items-center gap-2 px-3 sm:px-4 h-12 shrink-0">
-        @if (renaming()) {
+        @if (renaming() && canRename()) {
           <form class="flex items-center gap-1.5" (submit)="$event.preventDefault(); commitRename()">
             <label class="sy-sr-only" for="sy-chat-rename">Chat title</label>
             <input
@@ -229,9 +229,11 @@ export function chatTitleFrom(text: string): string {
           }
         }
         @if (active() && !renaming()) {
-          <button type="button" class="sy-icon-btn hidden sm:inline-flex" aria-label="Rename chat" syTooltip="Rename chat" (click)="startRename()">
-            <app-icon name="edit" [size]="14" />
-          </button>
+          @if (canRename()) {
+            <button type="button" class="sy-icon-btn hidden sm:inline-flex" aria-label="Rename chat" syTooltip="Rename chat" (click)="startRename()">
+              <app-icon name="edit" [size]="14" />
+            </button>
+          }
           <button type="button" class="sy-icon-btn sy-btn-danger hidden sm:inline-flex" aria-label="Delete chat" syTooltip="Delete chat" (click)="deleteActive()">
             <app-icon name="trash" [size]="14" />
           </button>
@@ -403,6 +405,9 @@ export class ChatViewComponent implements OnInit {
   private readonly relogin = inject(ReloginService);
   readonly composer = viewChild(ChatComposerComponent);
 
+  /** Disabled when hosted inside the pinned Executor tab, which is never renameable. */
+  readonly allowRename = input(true);
+
   readonly switcherOpen = signal(false);
   readonly renaming = signal(false);
   readonly renameDraft = signal('');
@@ -457,11 +462,12 @@ export class ChatViewComponent implements OnInit {
   });
   readonly isApiChat = computed(() => !!this.active() && !isAgentChat(this.active()));
   readonly isAgent = computed(() => !!this.active() && isAgentChat(this.active()));
+  readonly canRename = computed(() => this.allowRename() && !!this.active() && !isExecutorChat(this.active()));
   readonly slashCommands = computed(() =>
     buildChatSlashCommands({
       hasActiveChat: !!this.active(),
       canNewChat: true,
-      canRename: !!this.active(),
+      canRename: this.canRename(),
       canSwitchControls: !this.isApiChat(),
     }),
   );
@@ -753,7 +759,7 @@ export class ChatViewComponent implements OnInit {
         }
         return;
       case 'rename':
-        if (!active) return;
+        if (!active || !this.canRename()) return;
         if (inv.args) {
           try {
             await this.orch.renameSession(active.id, inv.args);
@@ -951,6 +957,7 @@ export class ChatViewComponent implements OnInit {
   }
 
   startRename(): void {
+    if (!this.canRename()) return;
     this.renameDraft.set(this.active()?.title || '');
     this.renaming.set(true);
   }
@@ -959,7 +966,7 @@ export class ChatViewComponent implements OnInit {
     const s = this.active();
     const title = this.renameDraft().trim();
     this.renaming.set(false);
-    if (!s || !title) return;
+    if (!s || !title || !this.canRename()) return;
     try {
       await this.orch.renameSession(s.id, title);
     } catch {

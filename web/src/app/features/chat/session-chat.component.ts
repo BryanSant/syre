@@ -4,7 +4,7 @@ import { alternativeAccounts } from '../../core/models/agent-usage';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
-import { ExecutorStore } from '../../core/state/executor.store';
+import { ExecutorStore, isExecutorChat } from '../../core/state/executor.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ElicitationAnswer } from './transcript/elicitation-card.component';
 import { ActivityStore } from '../../core/state/activity.store';
@@ -203,11 +203,13 @@ export class SessionChatComponent {
   private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
   readonly composer = viewChild(ChatComposerComponent);
 
+  readonly canRename = computed(() => !!this.session() && !isExecutorChat(this.session()));
+
   readonly slashCommands = computed(() =>
     buildChatSlashCommands({
       hasActiveChat: !!this.session(),
       canNewChat: !!this.ui,
-      canRename: !!this.session(),
+      canRename: this.canRename(),
       canSwitchControls: true,
     }),
   );
@@ -376,6 +378,7 @@ export class SessionChatComponent {
         }
         return;
       case 'rename':
+        if (!this.canRename()) return;
         if (!inv.args) {
           comp?.showNotice('Usage: /rename <new title>');
           return;
