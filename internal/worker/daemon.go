@@ -174,6 +174,7 @@ type Daemon struct {
 	SocketPath string
 	// attachMu guards the current attached connection (see daemon_local.go).
 	attachMu     sync.Mutex
+	attachHubID  string
 	attachCancel context.CancelFunc
 	attachDone   chan struct{}
 
@@ -634,6 +635,7 @@ func (d *Daemon) connectAndServe(daemonCtx, connCtx context.Context) error {
 type linkPeer struct {
 	transport string // outbound, ssh or local
 	addr      string
+	hubID     string
 }
 
 // serveConn speaks the worker protocol on one hub connection, outbound or attached,
@@ -716,7 +718,7 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 		d.sendJSON(protocol.MsgSessionActivity, a)
 	}
 	d.linkMCPRelay(connCtx, queues)
-	d.link.up(peer.transport, peer.addr)
+	d.link.upHub(peer.transport, peer.addr, peer.hubID)
 	// Up and linked to the hub: the binary works, confirm an update at once.
 	d.confirmUpdate()
 	d.logger.Debug("worker.hello sent",

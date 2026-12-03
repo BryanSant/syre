@@ -382,7 +382,7 @@ export type WorkerLaunchState = 'starting' | 'failed';
  * restarts it with backoff).
  */
 export interface WorkerRestart {
-  state: 'unreachable' | 'down';
+  state: 'unreachable' | 'down' | 'in_use';
   /** Restarts so far in this outage. */
   attempt?: number;
   /** Earliest next restart. */

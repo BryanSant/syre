@@ -3,8 +3,10 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +40,13 @@ func (d *Daemon) runLocal(ctx context.Context) error {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+protocol.AttachPath, func(w http.ResponseWriter, r *http.Request) {
+		hubID := strings.TrimSpace(r.Header.Get(protocol.HubIDHeader))
+		if activeHub := d.attachedOtherHub(hubID); activeHub != "" {
+			d.logger.Warn("rejecting attach from another hub; syred is already in use",
+				"active_hub", activeHub, "rejected_hub", hubID)
+			http.Error(w, formatAttachInUseError(activeHub), http.StatusConflict)
+			return
+		}
 		lv := linkwatch.New(d.linkConfig(), nil)
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 			OnPingReceived: func(context.Context, []byte) bool { lv.Received(); return true },
@@ -49,8 +58,7 @@ func (d *Daemon) runLocal(ctx context.Context) error {
 			d.logger.Warn("attach: websocket upgrade failed", "err", err)
 			return
 		}
-		hubID := r.Header.Get(protocol.HubIDHeader)
-		peer := linkPeer{transport: attachTransport(r.Header.Get(protocol.TransportHeader)), addr: "local socket"}
+		peer := linkPeer{transport: attachTransport(r.Header.Get(protocol.TransportHeader)), addr: "local socket", hubID: hubID}
 		if d.serveAttached(ctx, srvCtx, conn, peer, lv) {
 			removedOnce.Do(func() { removed <- hubID })
 		}
@@ -87,14 +95,43 @@ func (d *Daemon) runLocal(ctx context.Context) error {
 	return runErr
 }
 
-// serveAttached serves one attached connection, replacing the current one. It reports
-// whether the hub removed this machine.
+// attachedOtherHub returns the active hub's id when a different hub is already attached
+// (empty when idle, when the same hub is reconnecting, or when either id is absent).
+func (d *Daemon) attachedOtherHub(incomingHubID string) string {
+	if incomingHubID == "" {
+		return ""
+	}
+	d.attachMu.Lock()
+	defer d.attachMu.Unlock()
+	if d.attachCancel != nil && d.attachHubID != "" && d.attachHubID != incomingHubID {
+		return d.attachHubID
+	}
+	return ""
+}
+
+func formatAttachInUseError(activeHub string) string {
+	return fmt.Sprintf("%s (%s); stop syred on this machine (`syred stop`) or remove it from that hub first",
+		protocol.AttachInUseMarker, activeHub)
+}
+
+// serveAttached serves one attached connection, replacing an existing connection from the
+// same hub and rejecting a different hub while the daemon is in use. It reports whether
+// the hub removed this machine.
 func (d *Daemon) serveAttached(daemonCtx, srvCtx context.Context, conn *websocket.Conn, peer linkPeer, lv *linkwatch.Liveness) bool {
 	connCtx, cancel := context.WithCancel(srvCtx)
 	done := make(chan struct{})
 	d.attachMu.Lock()
+	if d.attachCancel != nil && d.attachHubID != "" && peer.hubID != "" && d.attachHubID != peer.hubID {
+		activeHub := d.attachHubID
+		d.attachMu.Unlock()
+		cancel()
+		d.logger.Warn("rejecting attach from another hub; syred is already in use",
+			"active_hub", activeHub, "rejected_hub", peer.hubID)
+		_ = conn.Close(websocket.StatusCode(protocol.WSCloseHubConflict), formatAttachInUseError(activeHub))
+		return false
+	}
 	prevCancel, prevDone := d.attachCancel, d.attachDone
-	d.attachCancel, d.attachDone = cancel, done
+	d.attachHubID, d.attachCancel, d.attachDone = peer.hubID, cancel, done
 	d.attachMu.Unlock()
 	if prevCancel != nil {
 		// The old connection's reads end at once; its close handshake is bounded. Wait
@@ -106,7 +143,7 @@ func (d *Daemon) serveAttached(daemonCtx, srvCtx context.Context, conn *websocke
 		cancel()
 		d.attachMu.Lock()
 		if d.attachDone == done {
-			d.attachCancel, d.attachDone = nil, nil
+			d.attachHubID, d.attachCancel, d.attachDone = "", nil, nil
 		}
 		d.attachMu.Unlock()
 		close(done)

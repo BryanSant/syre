@@ -39,6 +39,9 @@ type LinkStatus struct {
 	// Transport is outbound (syred dials the hub), ssh or local (the hub attaches).
 	Transport string `json:"transport"`
 	Peer      string `json:"peer,omitempty"`
+	// HubID is the id of the hub currently attached over ssh or local (empty when detached
+	// or unknown).
+	HubID string `json:"hub_id,omitempty"`
 	// Since is when State began.
 	Since       time.Time `json:"since"`
 	LastError   string    `json:"last_error,omitempty"`
@@ -122,10 +125,15 @@ func (t *linkTracker) status() LinkStatus {
 // up records an established link and logs it: "connected" the first time, "reconnected
 // after …" after an outage.
 func (t *linkTracker) up(transport, peer string) {
+	t.upHub(transport, peer, "")
+}
+
+// upHub records an established link with the attached hub's id.
+func (t *linkTracker) upHub(transport, peer, hubID string) {
 	t.mu.Lock()
 	n := t.now()
 	attempts, down := t.st.Attempts, t.downSince
-	t.st.State, t.st.Transport, t.st.Peer, t.st.Since = LinkConnected, transport, peer, n
+	t.st.State, t.st.Transport, t.st.Peer, t.st.HubID, t.st.Since = LinkConnected, transport, peer, hubID, n
 	t.st.NextAttempt, t.st.Attempts, t.st.LastError = time.Time{}, 0, ""
 	t.downSince, t.lastSummary, t.wasUp = time.Time{}, time.Time{}, true
 	t.writeLocked(n)
@@ -153,7 +161,7 @@ func (t *linkTracker) failed(err error, next time.Duration) {
 		t.downSince, t.lastSummary = n, n
 		t.st.Since = n
 	}
-	t.st.State, t.st.LastError = LinkDisconnected, msg
+	t.st.State, t.st.HubID, t.st.LastError = LinkDisconnected, "", msg
 	t.st.Attempts++
 	t.st.NextAttempt = n.Add(next)
 	attempts, down, wasUp := t.st.Attempts, t.downSince, t.wasUp
@@ -177,7 +185,7 @@ func (t *linkTracker) failed(err error, next time.Duration) {
 func (t *linkTracker) waiting(lastErr string) {
 	t.mu.Lock()
 	n := t.now()
-	t.st.State, t.st.Peer, t.st.Since, t.st.LastError = LinkWaiting, "", n, lastErr
+	t.st.State, t.st.Peer, t.st.HubID, t.st.Since, t.st.LastError = LinkWaiting, "", "", n, lastErr
 	t.st.NextAttempt, t.st.Attempts = time.Time{}, 0
 	t.writeLocked(n)
 	t.mu.Unlock()

@@ -267,6 +267,7 @@ export function offlineText(w: Worker, now: number): string {
     const when = next > 0 ? `next in ${shortWait(next)}` : 'next soon';
     return `syred down — restarting (attempt ${r.attempt}, ${when})${tail}`;
   }
+  if (r?.state === 'in_use') return r.error || 'syred is already in use by another hub';
   if (r?.state === 'unreachable') return `unreachable over SSH — re-dialing${r.error ? `: ${r.error}` : ''}`;
   if (w.launch_state === 'failed') return `could not start: ${w.launch_error || 'see Details'}`;
   if (w.facts?.start_mode === 'user_session') return windowsStartText(w);

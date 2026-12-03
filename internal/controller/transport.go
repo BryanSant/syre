@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -377,7 +378,9 @@ func (a *attacher) run(ctx context.Context, workerID string, loop *attachLoop) {
 			case up:
 				failures = 0
 				a.s.logger.Info("link to "+w.Name+" dropped; re-dialing", "transport", t, "err", err)
-			case failures == 3:
+			case failures == 1 && classifyAttach(t, err) == sshutil.AttachInUse:
+				a.s.logger.Warn("cannot attach to "+w.Name+": already in use by another hub", "transport", t, "err", err)
+			case failures == 3 && classifyAttach(t, err) != sshutil.AttachInUse:
 				a.s.logger.Warn("cannot attach to "+w.Name, "transport", t, "err", err)
 			default:
 				a.s.logger.Debug("cannot attach to "+w.Name, "transport", t, "err", err)
@@ -438,13 +441,23 @@ func (a *attacher) attachOnce(ctx context.Context, w store.Worker) (up bool, err
 		DisableKeepAlives: true,
 	}}
 	dialCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	ws, _, err := websocket.Dial(dialCtx, "ws://syred"+protocol.AttachPath, &websocket.DialOptions{
+	ws, resp, err := websocket.Dial(dialCtx, "ws://syred"+protocol.AttachPath, &websocket.DialOptions{
 		HTTPClient:      hc,
 		HTTPHeader:      http.Header{protocol.HubIDHeader: []string{hubID}, protocol.TransportHeader: []string{t}},
 		CompressionMode: linkCompression(t),
 	})
 	cancel()
 	if err != nil {
+		if resp != nil && resp.Body != nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusConflict {
+				if body, rerr := io.ReadAll(io.LimitReader(resp.Body, 512)); rerr == nil {
+					if msg := strings.TrimSpace(string(body)); msg != "" {
+						return false, errors.New(msg)
+					}
+				}
+			}
+		}
 		return false, linkError(conn, err)
 	}
 

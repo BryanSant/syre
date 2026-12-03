@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/pelletier/go-toml/v2"
 )
@@ -265,6 +266,19 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("unexpected reply looking for syred: %q", strings.TrimSpace(findOut)))
 	}
 
+	// Refuse to overwrite, authorize or restart a daemon that is already attached to
+	// another hub: the operator can stop it over SSH (`syred stop`) or remove it from
+	// the other hub first.
+	if found && opts.HubKey != nil && opts.HubKey.HubID != "" {
+		if st, serr := sess.ssh(ctx, sh.syred(exe, []string{"status", "--name", t.Host}, false), nil); serr == nil {
+			if activeHub := attachedOtherHub(st, opts.HubKey.HubID); activeHub != "" {
+				return fail("installing_daemon", "Installing daemon", rOS, rArch,
+					fmt.Sprintf("%s (%s); stop syred on %s (`syred stop`) or remove it from that hub first",
+						protocol.AttachInUseMarker, activeHub, target))
+			}
+		}
+	}
+
 	var localBin string
 	cleanupBin := func() {}
 	defer func() { cleanupBin() }()
@@ -509,6 +523,28 @@ func notRunning(status string) bool {
 		}
 	}
 	return false
+}
+
+// attachedOtherHub reports the hub id from `syred status` output when the daemon is
+// currently connected to a hub other than myHubID ("" otherwise).
+func attachedOtherHub(status, myHubID string) string {
+	var link, hub string
+	for _, l := range strings.Split(strings.ReplaceAll(status, "\r", ""), "\n") {
+		k, v, ok := strings.Cut(l, ":")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(k) {
+		case "Link":
+			link = strings.TrimSpace(v)
+		case "Hub":
+			hub = strings.TrimSpace(v)
+		}
+	}
+	if link == "connected" && hub != "" && hub != myHubID {
+		return hub
+	}
+	return ""
 }
 
 func normalizeArch(raw string) string {

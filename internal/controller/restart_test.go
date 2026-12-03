@@ -144,6 +144,30 @@ func TestClassifyAttachTransports(t *testing.T) {
 	if f := classifyAttach(TransportSSH, errors.New("ssh: connect to host box port 22: No route to host")); f != sshutil.AttachUnreachable {
 		t.Fatalf("ssh no route = %s", f)
 	}
+	inUseErr := errors.New("syred is already in use by another hub (hub-1); stop syred first")
+	if f := classifyAttach(TransportSSH, inUseErr); f != sshutil.AttachInUse {
+		t.Fatalf("ssh in use = %s", f)
+	}
+	if f := classifyAttach(TransportLocal, inUseErr); f != sshutil.AttachInUse {
+		t.Fatalf("local in use = %s", f)
+	}
+}
+
+func TestRestartTrackerInUse(t *testing.T) {
+	t.Parallel()
+	c := &testClock{now: time.Unix(1_800_000_000, 0)}
+	tr := newTestTracker(c)
+	msg := "syred is already in use by another hub (hub-1); stop syred first"
+	for range 5 {
+		if due, _ := tr.failed("w", sshutil.AttachInUse, msg); due {
+			t.Fatal("an in-use daemon must never be restarted")
+		}
+		c.add(time.Minute)
+	}
+	v := tr.view("w")
+	if v == nil || v.State != "in_use" || v.Attempt != 0 || v.Error != msg {
+		t.Fatalf("in_use view = %+v", v)
+	}
 }
 
 // down stops accepting attaches for id and drops its links (the daemon died).

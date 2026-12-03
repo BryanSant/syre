@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -138,9 +140,10 @@ func (t *restartTracker) restarted(id string) (int, time.Time) {
 	return st.attempt, st.nextAt
 }
 
-// visible: the outage is worth showing (it lasted a few attaches, or a restart ran).
+// visible: the outage is worth showing (it lasted a few attaches, a restart ran, or
+// syred refused the attach because another hub holds it).
 func (st *restartState) visible(p restartPolicy) bool {
-	if st.attempt > 0 {
+	if st.attempt > 0 || st.failure == sshutil.AttachInUse {
 		return true
 	}
 	return st.failure != sshutil.AttachFailureOther && st.failures >= p.failures
@@ -148,8 +151,9 @@ func (st *restartState) visible(p restartPolicy) bool {
 
 // WorkerRestartView is the outage of a machine the hub starts and cannot attach to.
 type WorkerRestartView struct {
-	// State is "unreachable" (ssh cannot reach the host: the hub keeps re-dialing) or
-	// "down" (the host answers, syred is not running: the hub restarts it).
+	// State is "unreachable" (ssh cannot reach the host: the hub keeps re-dialing),
+	// "down" (the host answers, syred is not running: the hub restarts it), or
+	// "in_use" (syred is attached to another hub: not restarted).
 	State string `json:"state"`
 	// Attempt counts the restarts in this outage; NextAt is the earliest next one.
 	Attempt int        `json:"attempt,omitempty"`
@@ -171,8 +175,11 @@ func (t *restartTracker) view(id string) *WorkerRestartView {
 		return nil
 	}
 	v := &WorkerRestartView{State: "down", Attempt: st.attempt, Error: st.lastErr, Since: st.since.UTC()}
-	if st.failure == sshutil.AttachUnreachable {
+	switch st.failure {
+	case sshutil.AttachUnreachable:
 		v.State = "unreachable"
+	case sshutil.AttachInUse:
+		v.State = "in_use"
 	}
 	if !st.nextAt.IsZero() {
 		n := st.nextAt.UTC()
@@ -200,6 +207,9 @@ func (e errDaemonSocket) Unwrap() error { return e.err }
 func classifyAttach(transport string, err error) sshutil.AttachFailure {
 	if err == nil {
 		return sshutil.AttachFailureOther
+	}
+	if strings.Contains(err.Error(), protocol.AttachInUseMarker) {
+		return sshutil.AttachInUse
 	}
 	if transport == TransportLocal {
 		if errors.As(err, new(errDaemonSocket)) {

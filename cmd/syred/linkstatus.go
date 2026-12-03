@@ -91,6 +91,9 @@ func writeLinkStatus(w io.Writer, ls worker.LinkStatus, now time.Time, alive boo
 		transport += " (" + ls.Peer + ")"
 	}
 	fmt.Fprintf(w, "  Transport  : %s\n", transport)
+	if ls.HubID != "" {
+		fmt.Fprintf(w, "  Hub        : %s\n", ls.HubID)
+	}
 	fmt.Fprintf(w, "  Since      : %s\n", ago(ls.Since))
 	if ls.LastError != "" {
 		fmt.Fprintf(w, "  Last error : %s\n", ls.LastError)

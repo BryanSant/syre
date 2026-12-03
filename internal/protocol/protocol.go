@@ -92,6 +92,10 @@ const (
 	// connection while another live connection holds the same identity. syred
 	// reconnects with backoff; only WSCloseWorkerRemoved makes it exit.
 	WSCloseTryAgainLater = 1013
+
+	// WSCloseHubConflict is sent by syred when a second hub tries to attach while
+	// another hub already holds the active session.
+	WSCloseHubConflict = 4009
 )
 
 // The local-socket transport (SYR-K1B60): the hub (or `syred attach` on its behalf,
@@ -106,6 +110,9 @@ const (
 	// TransportHeader names the transport the hub attaches over ("ssh" or "local"), for
 	// `syred status`.
 	TransportHeader = "X-Syre-Transport"
+	// AttachInUseMarker starts the error message when syred rejects an attach (or SSH
+	// bootstrap refuses to take over) because another hub is already attached.
+	AttachInUseMarker = "syred is already in use by another hub"
 )
 
 // Task origins distinguish Direct Mode sessions, Executor-dispatched jobs, and Floating Scratch sessions.

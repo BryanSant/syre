@@ -3,13 +3,15 @@ package sshutil
 import (
 	"bytes"
 	"context"
-	"github.com/BryanSant/syre/internal/executil"
 	"io"
 	"net"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // The hub's SSH transport (SYR-K1B60). The hub keeps one long-lived ssh per machine,
@@ -189,6 +191,9 @@ const (
 	// AttachDaemonDown: the host answered, but its syred is not running (the forced
 	// command found no socket) or its binary is gone.
 	AttachDaemonDown
+	// AttachInUse: syred is running and already attached to another hub. Restarting
+	// would disrupt the other hub; the operator must stop syred or remove it there.
+	AttachInUse
 )
 
 func (f AttachFailure) String() string {
@@ -197,6 +202,8 @@ func (f AttachFailure) String() string {
 		return "unreachable"
 	case AttachDaemonDown:
 		return "daemon_down"
+	case AttachInUse:
+		return "in_use"
 	}
 	return "other"
 }
@@ -225,6 +232,9 @@ var forcedCommandMissing = []string{
 // ClassifyAttachFailure reads the error of a failed SSH attach (ssh's stderr or
 // `syred attach`'s) and says whether the host was unreachable or its daemon down.
 func ClassifyAttachFailure(msg string) AttachFailure {
+	if strings.Contains(msg, protocol.AttachInUseMarker) {
+		return AttachInUse
+	}
 	if strings.Contains(msg, DaemonDownMarker) {
 		return AttachDaemonDown
 	}

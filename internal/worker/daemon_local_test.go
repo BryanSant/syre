@@ -177,12 +177,12 @@ func TestLocalDaemonKeepsTasksAcrossAttaches(t *testing.T) {
 	})
 }
 
-// A newer attach replaces an older one (a half-open link the hub gave up on).
+// A newer attach from the same hub replaces an older one (a half-open link the hub gave up on).
 func TestLocalDaemonNewerAttachReplacesOlder(t *testing.T) {
 	_, path, _ := startLocalDaemon(t)
-	c1 := attachLocal(t, path, "")
+	c1 := attachLocal(t, path, "hub-a")
 	helloOf(t, c1)
-	c2 := attachLocal(t, path, "")
+	c2 := attachLocal(t, path, "hub-a")
 	helloOf(t, c2)
 	select {
 	case <-c1.done:
@@ -193,6 +193,70 @@ func TestLocalDaemonNewerAttachReplacesOlder(t *testing.T) {
 	case <-c2.done:
 		t.Fatal("the newer attach must stay up")
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// A different hub is rejected with HTTP 409 Conflict while another hub holds the active
+// session; once the first hub disconnects, the second hub can attach.
+func TestLocalDaemonRejectsSecondHubWhileAttached(t *testing.T) {
+	_, path, _ := startLocalDaemon(t)
+	c1 := attachLocal(t, path, "hub-a")
+	helloOf(t, c1)
+
+	hc := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", path)
+		},
+		DisableKeepAlives: true,
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, resp, err := websocket.Dial(ctx, "ws://syred"+protocol.AttachPath, &websocket.DialOptions{
+		HTTPClient: hc,
+		HTTPHeader: http.Header{protocol.HubIDHeader: []string{"hub-b"}},
+	})
+	if err == nil {
+		t.Fatal("expected second hub attach to be rejected")
+	}
+	if resp == nil || resp.StatusCode != http.StatusConflict {
+		t.Fatalf("status = %v (err %v), want 409 Conflict", resp, err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if !strings.Contains(string(body), protocol.AttachInUseMarker) || !strings.Contains(string(body), "hub-a") {
+		t.Fatalf("unexpected conflict body %q", string(body))
+	}
+	// The first hub's connection must remain alive.
+	select {
+	case <-c1.done:
+		t.Fatal("active hub connection was disrupted by rejected second hub")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	// Once hub-a detaches, hub-b can attach cleanly.
+	_ = c1.conn.Close(websocket.StatusNormalClosure, "bye")
+	<-c1.done
+	c2 := attachLocal(t, path, "hub-b")
+	helloOf(t, c2)
+}
+
+// TestAttachedOtherHubLock verifies the active-hub lock logic on every OS (including Windows).
+func TestAttachedOtherHubLock(t *testing.T) {
+	d := &Daemon{}
+	if got := d.attachedOtherHub("hub-b"); got != "" {
+		t.Fatalf("idle daemon reported conflict %q", got)
+	}
+	d.attachHubID = "hub-a"
+	d.attachCancel = func() {}
+	if got := d.attachedOtherHub("hub-a"); got != "" {
+		t.Fatalf("same hub reported conflict %q", got)
+	}
+	if got := d.attachedOtherHub(""); got != "" {
+		t.Fatalf("empty incoming hub reported conflict %q", got)
+	}
+	if got := d.attachedOtherHub("hub-b"); got != "hub-a" {
+		t.Fatalf("different hub got %q, want hub-a", got)
 	}
 }
 

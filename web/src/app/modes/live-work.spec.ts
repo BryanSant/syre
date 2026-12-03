@@ -730,6 +730,9 @@ describe('machine restart state', () => {
     expect(offlineText(worker('c', 'far', { status: 'offline', restart: { state: 'unreachable', error: 'ssh: connect to host far port 22: Connection refused', since: iso(NOW) } }), NOW)).toBe(
       'unreachable over SSH — re-dialing: ssh: connect to host far port 22: Connection refused',
     );
+    expect(offlineText(worker('c2', 'far', { status: 'offline', restart: { state: 'in_use', error: 'syred is already in use by another hub (hub-1)', since: iso(NOW) } }), NOW)).toBe(
+      'syred is already in use by another hub (hub-1)',
+    );
     expect(offlineText(worker('d', 'x', { status: 'offline', launch_state: 'starting' }), NOW)).toBe('starting syred…');
     expect(offlineText(worker('e', 'x', { status: 'offline' }), NOW)).toBe('offline: not reporting');
   });
