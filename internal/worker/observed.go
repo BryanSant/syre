@@ -71,6 +71,7 @@ type observedState struct {
 	titled    bool      // Title is the agent's title, not a prompt
 	live      bool      // a live process publishes the status
 	pid       int       // its process, when known
+	ancestors []int     // parent PID chain, nearest first
 	lastWrite time.Time // the transcript's mtime
 	emitted   bool
 	// recWaiting is what a needs_you status from the records waits for (its Text).
@@ -293,7 +294,7 @@ func (o *observedSessions) handle(u observe.Update) {
 		if account == "" {
 			account = s.Agent
 		}
-		st = &observedState{p: protocol.ExternalSessionPayload{ExternalID: s.ID, Agent: s.Agent, Account: account, Source: "transcript"}}
+		st = &observedState{p: protocol.ExternalSessionPayload{ExternalID: s.ID, Agent: s.Agent, Account: account, Source: "transcript", HasTranscript: true}}
 		o.st[key] = st
 	}
 	p := &st.p
@@ -355,6 +356,9 @@ func (o *observedSessions) handle(u observe.Update) {
 	}
 	st.live = s.Live()
 	st.pid = s.PID
+	if len(s.Ancestors) > 0 {
+		st.ancestors = append([]int(nil), s.Ancestors...)
+	}
 	o.applyJobEvents(s, u.Events)
 	st.lastWrite = s.ModTime
 	switch {
@@ -449,6 +453,26 @@ func (o *observedSessions) pids() map[string]int {
 		}
 	}
 	return out
+}
+
+// ancestorsOf returns the recorded parent PID chain (nearest first) for extID.
+func (o *observedSessions) ancestorsOf(extID string) []int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, st := range o.st {
+		if st.p.ExternalID == extID && len(st.ancestors) > 0 {
+			return append([]int(nil), st.ancestors...)
+		}
+	}
+	return nil
+}
+
+// hasTranscript reports whether o knows a readable transcript file for extID.
+func (o *observedSessions) hasTranscript(extID string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	s, ok := o.known[extID]
+	return ok && s.Path != ""
 }
 
 // recordStatusAt ages a status that comes from the records alone.

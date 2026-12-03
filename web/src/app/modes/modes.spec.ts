@@ -789,6 +789,46 @@ describe('needs-you queue', () => {
       localStorage.removeItem('syre.liveWork.view');
     });
 
+    it('live work renders collapsible indented child rows and orbits active children when collapsed (SYR-J8JNK)', async () => {
+      localStorage.removeItem('syre.liveWork.view');
+      const fleet = TestBed.inject(FleetStore);
+      fleet.upsertWorker(worker());
+      fleet.upsertTask(task('p-parent', 'running', { origin: 'external', project_id: '', agent: 'claude', title: 'Main claude session' }));
+      fleet.upsertTask(
+        task('p-child', 'running', {
+          origin: 'external',
+          project_id: '',
+          agent: 'grok',
+          title: 'Driven grok session',
+          parent_task_id: 'p-parent',
+        }),
+      );
+      const { LiveWorkComponent } = await import('./command/live-work.component');
+      const fixture = TestBed.createComponent(LiveWorkComponent);
+      const opened: string[] = [];
+      fixture.componentInstance.open.subscribe((it) => opened.push(it.id));
+      fixture.detectChanges();
+
+      const root = fixture.nativeElement as HTMLElement;
+      const childLines = root.querySelectorAll('[data-testid="child-line"]');
+      expect(childLines.length).toBe(1);
+      expect(childLines[0].textContent).toContain('Driven grok session');
+
+      // Clicking the child row opens the child session.
+      childLines[0].querySelector<HTMLButtonElement>('button.sy-lw-open')!.click();
+      expect(opened).toEqual(['p-child']);
+
+      // Collapsing hides the child list and shows an orbiting dot on the parent spinner.
+      const toggle = root.querySelector<HTMLButtonElement>('[data-testid="children-toggle"]')!;
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      toggle.click();
+      fixture.detectChanges();
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(root.querySelectorAll('[data-testid="child-line"]').length).toBe(0);
+      expect(root.querySelector('[data-testid="spinner-orbit"]')).not.toBeNull();
+      fixture.destroy();
+    });
+
     it('WorkStore counts working, queued and reviews from fleet and chats', async () => {
       const fleet = TestBed.inject(FleetStore);
       fleet.upsertWorker(worker());

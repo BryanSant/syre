@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
 // HookInstallReport summarizes idempotent Syre agent hook/skill installation on a host.
@@ -31,9 +32,61 @@ type HookEvent struct {
 	Message   string `json:"message,omitempty"`
 	// Tool is the tool a PreToolUse/PostToolUse hook fired for (from the hook's stdin JSON).
 	Tool string `json:"tool,omitempty"`
+	// TranscriptPath is the transcript path the agent passed on hook stdin (Claude's transcript_path).
+	TranscriptPath string `json:"transcript_path,omitempty"`
+	// AgentID and AgentType are set when a hook fires inside an agent's built-in sub-agent.
+	AgentID   string `json:"agent_id,omitempty"`
+	AgentType string `json:"agent_type,omitempty"`
+	// PID is the invoking agent process (skipping shell wrappers) and Ancestors its
+	// parent chain, nearest first, captured at hook invocation time.
+	PID       int   `json:"pid,omitempty"`
+	Ancestors []int `json:"ancestors,omitempty"`
 	// TaskID is set when the hook fired inside a syred-managed task (SYRE_TASK_ID).
 	TaskID    string    `json:"task_id,omitempty"`
 	Timestamp time.Time `json:"ts"`
+}
+
+// hookProcSnapshot reads the process table for RecordHookEvent (tests replace it).
+var hookProcSnapshot = func() ([]shells.Proc, error) {
+	return shells.OSSource().Snapshot()
+}
+
+// resolveHookCaller walks up from ppid, skipping leading shell wrappers (sh -c, bash,
+// cmd.exe, etc. that an agent uses to execute a hook command), and returns the invoking
+// agent process PID and its remaining ancestor chain (nearest first).
+func resolveHookCaller(ppid int, procs []shells.Proc) (int, []int) {
+	if ppid <= 1 {
+		return 0, nil
+	}
+	byPID := make(map[int]shells.Proc, len(procs))
+	for _, p := range procs {
+		byPID[p.PID] = p
+	}
+	cur := ppid
+	for range 16 {
+		p, ok := byPID[cur]
+		if !ok || !shells.IsShell(p.Name) {
+			break
+		}
+		if p.PPID <= 1 || p.PPID == cur {
+			break
+		}
+		if _, hasParent := byPID[p.PPID]; !hasParent {
+			break
+		}
+		cur = p.PPID
+	}
+	var ancestors []int
+	walk := cur
+	for range 64 {
+		p, ok := byPID[walk]
+		if !ok || p.PPID <= 0 || p.PPID == walk {
+			break
+		}
+		ancestors = append(ancestors, p.PPID)
+		walk = p.PPID
+	}
+	return cur, ancestors
 }
 
 // ManagedTaskEnv is set in the environment of every syred-managed task process. Global
@@ -66,8 +119,26 @@ func RecordHookEvent(homeDir string, ev HookEvent) error {
 	if ev.Cwd == "" {
 		ev.Cwd, _ = os.Getwd()
 	}
+	if ev.PID == 0 {
+		ppid := os.Getppid()
+		if snap, err := hookProcSnapshot(); err == nil && len(snap) > 0 {
+			pid, anc := resolveHookCaller(ppid, snap)
+			if pid > 0 {
+				ev.PID = pid
+			}
+			if len(ev.Ancestors) == 0 && len(anc) > 0 {
+				ev.Ancestors = anc
+			}
+		} else if ppid > 1 {
+			ev.PID = ppid
+		}
+	}
 	if ev.SessionID == "" {
-		ev.SessionID = fmt.Sprintf("%s-%d", ev.Agent, os.Getppid())
+		pid := ev.PID
+		if pid <= 0 {
+			pid = os.Getppid()
+		}
+		ev.SessionID = fmt.Sprintf("%s-%d", ev.Agent, pid)
 	}
 	path := HookEventsPath(homeDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

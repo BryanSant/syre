@@ -13,7 +13,8 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ContextMenuDirective } from '../../shared/context-menu/context-menu.directive';
 import { ContextMenuEntry, ContextMenuProvider } from '../../shared/context-menu/context-menu.models';
 import { ContextMenuService } from '../../shared/context-menu/context-menu.service';
-import { SPINNER_LABEL_COLORS, SPINNER_WORDS, osMarkIcon } from '../../shared/spinner-logic';
+import { SPINNER_LABEL_COLORS, SPINNER_WORDS, SpinnerDetail, osMarkIcon } from '../../shared/spinner-logic';
+import { SubagentState } from '../../core/models/activity.models';
 import { ModeUiStore } from '../mode-ui.store';
 import { loadLevelOf } from '../../core/state/activity-logic';
 import { LiveWorkView, MachineOsTooltip, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, nextStoryTransitionAt, queuedLabel } from './live-work-logic';
@@ -185,7 +186,7 @@ function loadView(): LiveWorkView {
             }
             <span class="sy-sr-only">{{ tip.title }}:</span>
           </span>
-          <sy-spinner [state]="l.state" [machines]="l.machines" [agent]="agentIcon(l)" [agentMark]="true" [coarse]="l.coarse" [tps]="l.tps" [detail]="l.detail" [fading]="l.doneFading" />
+          <sy-spinner [state]="l.state" [machines]="l.machines" [agent]="agentIcon(l)" [agentMark]="true" [coarse]="l.coarse" [tps]="l.tps" [detail]="spinnerDetailFor(l)" [fading]="l.doneFading" />
           <span class="flex-1 min-w-0">
             <span class="block truncate fs-12.5 text-[var(--sy-text)]" [syTooltip]="l.title">{{ l.title }}</span>
             @if (view() === 'machine' && l.project) {
@@ -208,10 +209,90 @@ function loadView(): LiveWorkView {
             </span>
           </span>
         </button>
+        @if (l.children?.length) {
+          <button
+            type="button"
+            class="sy-focusable sy-lw-child-toggle"
+            [attr.aria-expanded]="!isChildrenCollapsed(l.key)"
+            [attr.aria-label]="(isChildrenCollapsed(l.key) ? 'Expand ' : 'Collapse ') + l.children.length + ' child ' + (l.children.length === 1 ? 'session' : 'sessions')"
+            [syTooltip]="isChildrenCollapsed(l.key) ? 'Show ' + l.children.length + ' child ' + (l.children.length === 1 ? 'session' : 'sessions') : 'Hide child sessions'"
+            data-testid="children-toggle"
+            (click)="toggleChildren(l.key, $event)"
+          >
+            <span aria-hidden="true">{{ isChildrenCollapsed(l.key) ? '▸' : '▾' }}</span>
+            @if (isChildrenCollapsed(l.key)) {
+              <span class="font-mono-ide">{{ l.children.length }}</span>
+            }
+          </button>
+        }
         @if (l.state === 'asking') {
           <button type="button" class="sy-focusable sy-lw-ask" data-testid="line-needs-you" [attr.aria-label]="'Needs you: ' + l.title" (click)="openNeedsYou(l)">→ Needs you</button>
         }
       </div>
+      @if (l.children?.length && !isChildrenCollapsed(l.key)) {
+        <ul class="sy-lw-children" data-testid="child-lines">
+          @for (c of l.children; track c.key) {
+            <li>
+              <ng-container *ngTemplateOutlet="childLineTpl; context: { $implicit: c }" />
+            </li>
+          }
+        </ul>
+      }
+    </ng-template>
+
+    <ng-template #childLineTpl let-c>
+      <div class="sy-lw-line sy-lw-child-line" [class.sy-lw-active]="activeId() === c.id" [attr.data-work-item]="c.sid" [attr.data-state]="c.state" data-testid="child-line" [syContextMenu]="lineMenuFor(c)">
+        <button
+          type="button"
+          class="sy-focusable sy-lw-open sy-lw-child-open"
+          [attr.aria-current]="activeId() === c.id ? 'true' : null"
+          [disabled]="!c.item"
+          (click)="openLine(c)"
+        >
+          <sy-spinner [state]="c.state" [machines]="c.machines" [agent]="agentIcon(c)" [agentMark]="true" [coarse]="c.coarse" [tps]="c.tps" [size]="22" [detail]="spinnerDetailFor(c)" [fading]="c.doneFading" />
+          <span class="flex-1 min-w-0">
+            <span class="block truncate fs-12 text-[var(--sy-text-secondary)]" [syTooltip]="c.title">{{ c.title }}</span>
+            <span
+              class="sy-lw-now block truncate fs-11"
+              [class.sy-lw-now-fading]="c.doneFading"
+              [style.color]="colorOf(c)"
+              [syTooltipTitle]="c.nowTooltipTitle"
+              [syTooltip]="c.nowTitle"
+              [syTooltipWrap]="!!c.nowWrap"
+              data-testid="child-now"
+            >
+              <span class="sy-sr-only">{{ wordOf(c) }}: </span>{{ c.now }}
+            </span>
+          </span>
+        </button>
+        @if (c.children?.length) {
+          <button
+            type="button"
+            class="sy-focusable sy-lw-child-toggle"
+            [attr.aria-expanded]="!isChildrenCollapsed(c.key)"
+            [attr.aria-label]="(isChildrenCollapsed(c.key) ? 'Expand ' : 'Collapse ') + c.children.length + ' child ' + (c.children.length === 1 ? 'session' : 'sessions')"
+            data-testid="children-toggle"
+            (click)="toggleChildren(c.key, $event)"
+          >
+            <span aria-hidden="true">{{ isChildrenCollapsed(c.key) ? '▸' : '▾' }}</span>
+            @if (isChildrenCollapsed(c.key)) {
+              <span class="font-mono-ide">{{ c.children.length }}</span>
+            }
+          </button>
+        }
+        @if (c.state === 'asking') {
+          <button type="button" class="sy-focusable sy-lw-ask" data-testid="line-needs-you" [attr.aria-label]="'Needs you: ' + c.title" (click)="openNeedsYou(c)">→ Needs you</button>
+        }
+      </div>
+      @if (c.children?.length && !isChildrenCollapsed(c.key)) {
+        <ul class="sy-lw-children" data-testid="child-lines">
+          @for (gc of c.children; track gc.key) {
+            <li>
+              <ng-container *ngTemplateOutlet="childLineTpl; context: { $implicit: gc }" />
+            </li>
+          }
+        </ul>
+      }
     </ng-template>
   `,
   styles: `
@@ -325,6 +406,37 @@ function loadView(): LiveWorkView {
     .sy-lw-more:hover {
       background: rgba(255, 255, 255, 0.05);
     }
+    .sy-lw-child-toggle {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin-right: 4px;
+      padding: 3px 6px;
+      border: 0;
+      border-radius: var(--sy-radius-sm);
+      background: transparent;
+      color: var(--sy-text-muted);
+      font-size: calc(var(--sy-fs) * 11);
+      cursor: pointer;
+    }
+    .sy-lw-child-toggle:hover {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--sy-text);
+    }
+    .sy-lw-children {
+      margin: 1px 0 3px 26px;
+      padding: 0 0 0 8px;
+      list-style: none;
+      border-left: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .sy-lw-child-open {
+      gap: 8px;
+      padding: 4px 8px 4px 6px;
+    }
     .sy-lw-now {
       transition: opacity 550ms ease-out;
     }
@@ -391,6 +503,7 @@ export class LiveWorkComponent {
   /** Ticks every 20 s so done lines fade and drop out. */
   private readonly now = signal(Date.now());
   private readonly expanded = signal<Record<string, boolean>>({});
+  private readonly collapsedChildren = signal<Record<string, boolean>>({});
 
   readonly story = computed<StoryProject[]>(() => {
     const now = this.now();
@@ -463,6 +576,36 @@ export class LiveWorkComponent {
 
   toggle(key: string): void {
     this.expanded.update((m) => ({ ...m, [key]: !m[key] }));
+  }
+
+  isChildrenCollapsed(key: string): boolean {
+    return !!this.collapsedChildren()[key];
+  }
+
+  toggleChildren(key: string, event: Event): void {
+    event.stopPropagation();
+    this.collapsedChildren.update((m) => ({ ...m, [key]: !m[key] }));
+  }
+
+  /**
+   * Spinner detail for a row: when its real child sessions are collapsed, merge any
+   * active children into the orbiting dots so hidden child activity stays visible.
+   */
+  spinnerDetailFor(l: StoryLine): SpinnerDetail | null {
+    const base = l.detail;
+    if (!l.children?.length || !this.isChildrenCollapsed(l.key)) return base;
+    const childDots: SubagentState[] = [];
+    for (const c of l.children) {
+      if (c.state === 'thinking' || c.state === 'working' || c.state === 'speaking' || c.state === 'asking') {
+        childDots.push(c.state);
+      }
+    }
+    if (!childDots.length) return base;
+    return {
+      shells: base?.shells ?? 0,
+      shellsBusy: base?.shellsBusy ?? 0,
+      subs: [...(base?.subs ?? []), ...childDots],
+    };
   }
 
   queued(p: StoryGroup): string {

@@ -203,3 +203,99 @@ func TestObservedSessionIgnoredWhenOwnedByManagedChat(t *testing.T) {
 		t.Fatalf("released chat's session should be observable again, got status=%s", got.Status)
 	}
 }
+
+func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
+	th := newTestHub(t)
+	ctx := context.Background()
+	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w-boca", Name: "bocabox", Status: "online"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Parent transcript-backed claude session.
+	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
+		ExternalID:    "parent-claude",
+		Agent:         "claude",
+		Cwd:           "/srv/app",
+		Title:         "Maven Central 429 Google fallback",
+		Status:        "working",
+		Source:        "transcript",
+		HasTranscript: true,
+	})
+	parent, err := th.st.GetExternalTask(ctx, "w-boca", "parent-claude")
+	if err != nil {
+		t.Fatalf("parent task missing: %v", err)
+	}
+
+	// 2. Transcript-less child (claude -p via hook) folds into parent's Subagents; no standalone task created.
+	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
+		ExternalID:       "child-claude-p",
+		ParentExternalID: "parent-claude",
+		Agent:            "claude",
+		Cwd:              "/srv/app",
+		Status:           "working",
+		Tool:             "Bash",
+		Summary:          "Bash: jt.sh",
+		Source:           "hook",
+		Event:            "PreToolUse",
+		HasTranscript:    false,
+	})
+	if _, err := th.st.GetExternalTask(ctx, "w-boca", "child-claude-p"); err == nil {
+		t.Fatalf("expected no standalone task for transcript-less child session")
+	}
+	act, ok := th.h.sessionActivity("task:" + parent.ID)
+	if !ok || len(act.Subagents) != 1 {
+		t.Fatalf("expected 1 folded subagent on parent activity, got ok=%v subagents=%+v", ok, act.Subagents)
+	}
+	if act.Subagents[0].ID != "ext:child-claude-p" || act.Subagents[0].State != protocol.ActivityWorking {
+		t.Fatalf("unexpected folded subagent: %+v", act.Subagents[0])
+	}
+
+	// 3. Parent status update preserves folded subagents (keepDetail).
+	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
+		ExternalID:    "parent-claude",
+		Agent:         "claude",
+		Cwd:           "/srv/app",
+		Status:        "working",
+		Tool:          "Read",
+		Source:        "transcript",
+		HasTranscript: true,
+	})
+	act, _ = th.h.sessionActivity("task:" + parent.ID)
+	if len(act.Subagents) != 1 || act.Subagents[0].ID != "ext:child-claude-p" {
+		t.Fatalf("expected parent status update to preserve folded subagents, got %+v", act.Subagents)
+	}
+
+	// 4. Child finishes (idle/done) -> removed from parent's Subagents.
+	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
+		ExternalID:       "child-claude-p",
+		ParentExternalID: "parent-claude",
+		Agent:            "claude",
+		Cwd:              "/srv/app",
+		Status:           "done",
+		Source:           "hook",
+		HasTranscript:    false,
+	})
+	act, _ = th.h.sessionActivity("task:" + parent.ID)
+	if len(act.Subagents) != 0 {
+		t.Fatalf("expected folded subagent to be removed on done, got %+v", act.Subagents)
+	}
+
+	// 5. Transcript-backed cross-agent child (grok under claude) creates a real task linked via ParentTaskID.
+	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
+		ExternalID:       "child-grok",
+		ParentExternalID: "parent-claude",
+		Agent:            "grok",
+		Cwd:              "/srv/app",
+		Title:            "Audit fallback mirrors",
+		Status:           "working",
+		Source:           "transcript",
+		HasTranscript:    true,
+	})
+	child, err := th.st.GetExternalTask(ctx, "w-boca", "child-grok")
+	if err != nil {
+		t.Fatalf("expected real task for transcript-backed child: %v", err)
+	}
+	if child.ParentTaskID != parent.ID || child.Agent != "grok" {
+		t.Fatalf("expected child.ParentTaskID=%s agent=grok, got parent=%q agent=%q", parent.ID, child.ParentTaskID, child.Agent)
+	}
+}

@@ -101,8 +101,13 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 		}
 		if keepDetail {
 			// The report knows the session's state, not its processes: shells and jobs
-			// already reported keep showing (they may outlive the session).
+			// already reported keep showing (they may outlive the session). Observed
+			// sessions also keep folded child-process sub-agents (which arrive apart
+			// from the parent's own status updates).
 			a.Shells, a.ShellsBusy, a.ShellList, a.Jobs = prev.Shells, prev.ShellsBusy, prev.ShellList, prev.Jobs
+			if a.Source == protocol.ActivitySourcePassive || a.Source == protocol.ActivitySourceHook {
+				a.Subagents = prev.Subagents
+			}
 		}
 		if a.State == protocol.ActivityDone && prev.State == protocol.ActivityDone && a.Settlement == "" && prev.Settlement != "" {
 			a.Settlement = prev.Settlement

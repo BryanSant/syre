@@ -32,10 +32,12 @@ type SessionDiscovery struct {
 	// opMu serializes polls and scans (a Run from a just-closed connection may overlap the next).
 	opMu sync.Mutex
 
-	mu             sync.Mutex
-	hookOffset     int64
-	activeExternal map[string]protocol.ExternalSessionPayload // externalID -> last emitted state
-	cwdCache       map[int]cachedCwd                          // pid -> resolved cwd (passive scan)
+	mu               sync.Mutex
+	hookOffset       int64
+	activeExternal   map[string]protocol.ExternalSessionPayload // externalID -> last emitted state
+	hookMeta         map[string]hookSessionMeta                 // externalID -> latest hook PID/ancestry/transcript metadata
+	passiveAncestors map[string][]int                           // passive externalID -> parent PID chain, nearest first
+	cwdCache         map[int]cachedCwd                          // pid -> resolved cwd (passive scan)
 	cpuSeen        map[int]cpuMark                            // pid -> CPU time at the last scan
 	// procs is the process table the passive scan reads (nil: this machine's).
 	procs shells.Source
@@ -51,6 +53,15 @@ type SessionDiscovery struct {
 	cwdTimeout time.Duration
 }
 
+// hookSessionMeta stores process and transcript metadata captured when a hook fired.
+type hookSessionMeta struct {
+	pid            int
+	ancestors      []int
+	transcriptPath string
+	agentID        string
+	agentType      string
+}
+
 // cachedCwd remembers a resolved process cwd; comm guards against PID reuse.
 type cachedCwd struct {
 	comm string
@@ -62,14 +73,16 @@ func NewSessionDiscovery(homeDir string, isManaged func(pid int) bool, emit func
 		homeDir, _ = os.UserHomeDir()
 	}
 	sd := &SessionDiscovery{
-		homeDir:        homeDir,
-		emit:           emit,
-		isManaged:      isManaged,
-		activeExternal: make(map[string]protocol.ExternalSessionPayload),
-		cwdCache:       make(map[int]cachedCwd),
-		cpuSeen:        make(map[int]cpuMark),
-		resolveCwd:     resolveProcessCwd,
-		cwdTimeout:     defaultCwdTimeout,
+		homeDir:          homeDir,
+		emit:             emit,
+		isManaged:        isManaged,
+		activeExternal:   make(map[string]protocol.ExternalSessionPayload),
+		hookMeta:         make(map[string]hookSessionMeta),
+		passiveAncestors: make(map[string][]int),
+		cwdCache:         make(map[int]cachedCwd),
+		cpuSeen:          make(map[int]cpuMark),
+		resolveCwd:       resolveProcessCwd,
+		cwdTimeout:       defaultCwdTimeout,
 	}
 	// Start tailing from current EOF so historical hook lines from previous days aren't replayed as active.
 	if !agentDiscoveryDisabled() {
@@ -149,11 +162,19 @@ func (s *SessionDiscovery) observedPIDs() map[string]int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, p := range s.activeExternal {
-		if p.Source != "passive" || p.Status == "done" {
+		if p.Status == "done" {
 			continue
 		}
-		if pid, err := strconv.Atoi(strings.TrimPrefix(id, "pid-")); err == nil && pid > 0 {
-			out[id] = pid
+		if p.Source == "passive" {
+			if pid, err := strconv.Atoi(strings.TrimPrefix(id, "pid-")); err == nil && pid > 0 {
+				out[id] = pid
+			}
+		} else if p.Source == "hook" {
+			if meta, ok := s.hookMeta[id]; ok && meta.pid > 0 {
+				if _, exists := out[id]; !exists {
+					out[id] = meta.pid
+				}
+			}
 		}
 	}
 	return out
@@ -231,10 +252,11 @@ func (s *SessionDiscovery) PollHookEvents(ctx context.Context) {
 				s.observed.MarkManaged(agent, sid)
 			}
 		}
-		payload, ok := ParseHookEventLine(sc.Text())
+		ev, payload, ok := parseHookEvent(sc.Text())
 		if !ok {
 			continue
 		}
+		s.recordHookMeta(payload.ExternalID, ev, payload.Status == "done")
 		if payload.Cwd != "" && payload.Branch == "" {
 			if b := quickGitBranch(ctx, payload.Cwd); b != "" {
 				payload.Branch = b
@@ -242,6 +264,35 @@ func (s *SessionDiscovery) PollHookEvents(ctx context.Context) {
 		}
 		s.emitIfChanged(payload)
 	}
+}
+
+func (s *SessionDiscovery) recordHookMeta(extID string, ev HookEvent, done bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if done {
+		delete(s.hookMeta, extID)
+		return
+	}
+	if s.hookMeta == nil {
+		s.hookMeta = make(map[string]hookSessionMeta)
+	}
+	meta := s.hookMeta[extID]
+	if ev.PID > 0 {
+		meta.pid = ev.PID
+	}
+	if len(ev.Ancestors) > 0 {
+		meta.ancestors = append([]int(nil), ev.Ancestors...)
+	}
+	if ev.TranscriptPath != "" {
+		meta.transcriptPath = ev.TranscriptPath
+	}
+	if ev.AgentID != "" {
+		meta.agentID = ev.AgentID
+	}
+	if ev.AgentType != "" {
+		meta.agentType = ev.AgentType
+	}
+	s.hookMeta[extID] = meta
 }
 
 // completeLinesLen returns the length of b up to and including its last '\n' (0 if none).
@@ -264,17 +315,22 @@ func managedHookSession(line []byte) (agent, sessionID string) {
 
 // ParseHookEventLine normalizes a JSONL HookEvent line into an ExternalSessionPayload.
 func ParseHookEventLine(line string) (protocol.ExternalSessionPayload, bool) {
+	_, p, ok := parseHookEvent(line)
+	return p, ok
+}
+
+func parseHookEvent(line string) (HookEvent, protocol.ExternalSessionPayload, bool) {
 	line = strings.TrimSpace(line)
 	if line == "" {
-		return protocol.ExternalSessionPayload{}, false
+		return HookEvent{}, protocol.ExternalSessionPayload{}, false
 	}
 	var ev HookEvent
 	if err := json.Unmarshal([]byte(line), &ev, protocol.JSONOptions); err != nil || ev.Agent == "" {
-		return protocol.ExternalSessionPayload{}, false
+		return HookEvent{}, protocol.ExternalSessionPayload{}, false
 	}
 	if ev.TaskID != "" {
 		// Fired inside a syred-managed task: that task is not an external session.
-		return protocol.ExternalSessionPayload{}, false
+		return HookEvent{}, protocol.ExternalSessionPayload{}, false
 	}
 	extID := ev.SessionID
 	if extID == "" {
@@ -289,7 +345,7 @@ func ParseHookEventLine(line string) (protocol.ExternalSessionPayload, bool) {
 	if strings.EqualFold(ev.Event, "PreToolUse") {
 		tool = ev.Tool // PostToolUse: the tool finished
 	}
-	return protocol.ExternalSessionPayload{
+	return ev, protocol.ExternalSessionPayload{
 		ExternalID:   extID,
 		Agent:        strings.ToLower(strings.TrimSpace(ev.Agent)),
 		Model:        ev.Model,
@@ -546,8 +602,12 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 	s.mu.Unlock()
 
 	parent := make(map[int]int, len(procs))
+	allLivePIDs := make(map[int]bool, len(procs))
 	for _, p := range procs {
 		parent[p.pid] = p.ppid
+		if p.pid > 1 {
+			allLivePIDs[p.pid] = true
+		}
 	}
 
 	seenNow := make(map[string]bool)
@@ -593,6 +653,12 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 		}
 
 		branch := quickGitBranch(ctx, cwd)
+		s.mu.Lock()
+		if s.passiveAncestors == nil {
+			s.passiveAncestors = make(map[string][]int)
+		}
+		s.passiveAncestors[extID] = ancestorChain(p.pid, parent)
+		s.mu.Unlock()
 		s.emitIfChanged(protocol.ExternalSessionPayload{
 			ExternalID: extID,
 			Agent:      agent,
@@ -617,10 +683,21 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 	}
 	var finished []protocol.ExternalSessionPayload
 	for id, prev := range s.activeExternal {
-		if prev.Source == "passive" && prev.Status != "done" && !seenNow[id] {
+		if prev.Status == "done" {
+			continue
+		}
+		if prev.Source == "passive" && !seenNow[id] {
 			prev.Status = "done"
 			s.activeExternal[id] = prev
+			delete(s.passiveAncestors, id)
 			finished = append(finished, prev)
+		} else if prev.Source == "hook" {
+			if meta, ok := s.hookMeta[id]; ok && meta.pid > 0 && !allLivePIDs[meta.pid] {
+				prev.Status = "done"
+				s.activeExternal[id] = prev
+				delete(s.hookMeta, id)
+				finished = append(finished, prev)
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -650,10 +727,80 @@ func (s *SessionDiscovery) cachedProcessCwd(ctx context.Context, p psEntry) stri
 	return ""
 }
 
+// ancestorChain walks parent from pid upward (nearest first, up to 64 hops).
+func ancestorChain(pid int, parent map[int]int) []int {
+	var out []int
+	cur := pid
+	for range 64 {
+		ppid, ok := parent[cur]
+		if !ok || ppid <= 0 || ppid == cur {
+			break
+		}
+		out = append(out, ppid)
+		cur = ppid
+	}
+	return out
+}
+
+// resolveParentAndTranscript populates ParentExternalID (by walking p's process
+// ancestors against all known session PIDs, including across different agents) and
+// HasTranscript (whether syred knows a readable transcript for p).
+func (s *SessionDiscovery) resolveParentAndTranscript(p *protocol.ExternalSessionPayload) {
+	if p.Source == "transcript" {
+		p.HasTranscript = true
+	} else if s.observed != nil && s.observed.hasTranscript(p.ExternalID) {
+		p.HasTranscript = true
+	}
+
+	var anc []int
+	switch p.Source {
+	case "transcript":
+		if s.observed != nil {
+			anc = s.observed.ancestorsOf(p.ExternalID)
+		}
+	case "hook":
+		s.mu.Lock()
+		if meta, ok := s.hookMeta[p.ExternalID]; ok && len(meta.ancestors) > 0 {
+			anc = append([]int(nil), meta.ancestors...)
+		}
+		s.mu.Unlock()
+	case "passive":
+		s.mu.Lock()
+		if a := s.passiveAncestors[p.ExternalID]; len(a) > 0 {
+			anc = append([]int(nil), a...)
+		}
+		s.mu.Unlock()
+	}
+	if len(anc) == 0 {
+		return
+	}
+	pids := s.observedPIDs()
+	if len(pids) == 0 {
+		return
+	}
+	pidToExt := make(map[int]string, len(pids))
+	for extID, pid := range pids {
+		if pid > 0 && extID != p.ExternalID {
+			pidToExt[pid] = extID
+		}
+	}
+	for _, a := range anc {
+		if parentExt, ok := pidToExt[a]; ok {
+			p.ParentExternalID = parentExt
+			return
+		}
+	}
+}
+
 func (s *SessionDiscovery) emitIfChanged(p protocol.ExternalSessionPayload) {
+	s.resolveParentAndTranscript(&p)
 	s.mu.Lock()
 	prev, exists := s.activeExternal[p.ExternalID]
-	changed := !exists || prev.Status != p.Status || prev.Tool != p.Tool || prev.Event != p.Event || prev.Cwd != p.Cwd || prev.Branch != p.Branch || prev.Model != p.Model || prev.Waiting != p.Waiting || len(p.ChangedFiles) > 0 || (p.Title != "" && p.Title != prev.Title) || (p.Summary != "" && p.Summary != prev.Summary) || (p.Settlement != "" && p.Settlement != prev.Settlement)
+	if p.ParentExternalID == "" && exists && prev.ParentExternalID != "" && p.Status == "done" {
+		// Preserve parent link on final done transition (hookMeta/passiveAncestors may have been cleared).
+		p.ParentExternalID = prev.ParentExternalID
+	}
+	changed := !exists || prev.Status != p.Status || prev.Tool != p.Tool || prev.Event != p.Event || prev.Cwd != p.Cwd || prev.Branch != p.Branch || prev.Model != p.Model || prev.Waiting != p.Waiting || prev.ParentExternalID != p.ParentExternalID || prev.HasTranscript != p.HasTranscript || len(p.ChangedFiles) > 0 || (p.Title != "" && p.Title != prev.Title) || (p.Summary != "" && p.Summary != prev.Summary) || (p.Settlement != "" && p.Settlement != prev.Settlement)
 	if changed {
 		s.activeExternal[p.ExternalID] = p
 	}

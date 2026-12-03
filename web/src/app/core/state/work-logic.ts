@@ -44,6 +44,8 @@ export interface WorkItem {
   observed: boolean;
   /** The app an observed session was started in ("VS Code"), when its agent records it. */
   observedClient?: string;
+  /** Owning parent task ID when this observed session was spawned inside another session's process tree. */
+  parentTaskId?: string;
   origin: string;
   goal: string;
   now: string;
@@ -370,6 +372,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       stale,
       observed,
       observedClient: observed ? observedClientLabel(t.client) : undefined,
+      parentTaskId: t.parent_task_id || undefined,
       origin: t.origin || 'executor',
       goal,
       now: taskNow(t, w),

@@ -57,6 +57,10 @@ export interface StoryLine {
   opacity: number;
   observed: boolean;
   terminal: boolean;
+  /** Owning parent task ID when this session was spawned inside another session's process tree. */
+  parentTaskId?: string;
+  /** Real, transcript-backed child sessions spawned by this session (rendered indented/collapsible). */
+  children?: StoryLine[];
   /** The mode-UI item (to open its tab); absent for items the tab strip can't show. */
   item?: WorkItem;
 }
@@ -236,6 +240,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     opacity,
     observed: it.observed,
     terminal: false,
+    parentTaskId: mi?.parentTaskId,
     item: mi,
   };
 }
@@ -269,6 +274,53 @@ function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
 
 function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
+ * Nest real transcript-backed child sessions under their parent row when the parent is
+ * present in `lines`. Cycles or missing parents fall back to top-level rows.
+ */
+export function nestChildLines(lines: readonly StoryLine[]): StoryLine[] {
+  if (lines.length < 2) return [...lines];
+  const byTaskId = new Map<string, StoryLine>();
+  const cloned = lines.map((l) => {
+    const copy: StoryLine = { ...l, children: undefined };
+    if (copy.kind === 'task') byTaskId.set(copy.id, copy);
+    return copy;
+  });
+  const nested = new Set<StoryLine>();
+  for (const l of cloned) {
+    if (!l.parentTaskId || l.parentTaskId === l.id) continue;
+    const parent = byTaskId.get(l.parentTaskId);
+    if (!parent) continue;
+    // Guard against cycles (walk up parent chain).
+    let cur: StoryLine | undefined = parent;
+    let cyclic = false;
+    for (let depth = 0; depth < 16 && cur?.parentTaskId; depth++) {
+      if (cur.parentTaskId === l.id) {
+        cyclic = true;
+        break;
+      }
+      cur = byTaskId.get(cur.parentTaskId);
+    }
+    if (cyclic) continue;
+    if (!parent.children) parent.children = [];
+    parent.children.push(l);
+    nested.add(l);
+  }
+  return cloned.filter((l) => !nested.has(l));
+}
+
+function flattenLines(lines: readonly StoryLine[]): StoryLine[] {
+  const out: StoryLine[] = [];
+  const visit = (list: readonly StoryLine[]) => {
+    for (const l of list) {
+      out.push(l);
+      if (l.children?.length) visit(l.children);
+    }
+  };
+  visit(lines);
+  return out;
 }
 
 /** The story for every project with something in flight, queued or just done. */
@@ -309,17 +361,18 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       else inFlight.push(lineFor(it, g.name, inp));
     }
     if (!inFlight.length && !queued.length && !done.length) continue;
-    const needsYou = inFlight.filter((l) => l.state === 'asking').length;
-    const idle = inFlight.filter((l) => l.settled || l.state === 'idle').length;
+    const nestedInFlight = nestChildLines(inFlight);
+    const needsYou = nestedInFlight.filter((l) => l.state === 'asking').length;
+    const idle = nestedInFlight.filter((l) => l.settled || l.state === 'idle').length;
     const p: StoryProject = {
       key: g.key,
       name: g.name,
       headline: g.headline,
       headlineByExecutor: g.headlineSource === 'executor',
-      bar: { done: doneToday, running: inFlight.length - needsYou - idle, needsYou, queued: queued.length },
+      bar: { done: doneToday, running: nestedInFlight.length - needsYou - idle, needsYou, queued: queued.length },
       total: 0,
       summary: '',
-      inFlight,
+      inFlight: nestedInFlight,
       queued,
       done,
       doneByWorker,
@@ -401,12 +454,13 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
     return m;
   };
   for (const p of projects) {
-    for (const l of p.inFlight) group(l.workerId).inFlight.push(l);
+    for (const l of flattenLines(p.inFlight)) group(l.workerId).inFlight.push(l);
     for (const l of p.queued) group(l.workerId).queued.push(l);
     for (const l of p.done) group(l.workerId).done.push(l);
     for (const [w, n] of Object.entries(p.doneByWorker)) doneBy.set(w, (doneBy.get(w) ?? 0) + n);
   }
   return [...by.entries()].sort(([ak, a], [bk, b]) => (ak ? 0 : 1) - (bk ? 0 : 1) || a.name.localeCompare(b.name)).map(([k, m]) => {
+    m.inFlight = nestChildLines(m.inFlight);
     m.bar = barOf(m.inFlight, m.queued.length, doneBy.get(k) ?? 0);
     const b = m.bar;
     m.total = b.done + b.running + b.needsYou + b.queued;
@@ -418,13 +472,15 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
 /** Earliest epoch ms when any visible row crosses its done-hold or fade-out deadline; null if none. */
 export function nextStoryTransitionAt(groups: readonly StoryGroup[]): number | null {
   let next: number | null = null;
+  const check = (list: readonly StoryLine[]) => {
+    for (const l of list) {
+      if (l.doneUntil != null && (next === null || l.doneUntil < next)) next = l.doneUntil;
+      if (l.children?.length) check(l.children);
+    }
+  };
   for (const g of groups) {
-    for (const l of g.inFlight) {
-      if (l.doneUntil != null && (next === null || l.doneUntil < next)) next = l.doneUntil;
-    }
-    for (const l of g.done) {
-      if (l.doneUntil != null && (next === null || l.doneUntil < next)) next = l.doneUntil;
-    }
+    check(g.inFlight);
+    check(g.done);
   }
   return next;
 }

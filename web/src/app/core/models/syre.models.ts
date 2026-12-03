@@ -1038,6 +1038,8 @@ export interface Task {
   suspended_by?: string;
   /** The executor chat that dispatched it. */
   parent_chat_id?: string;
+  /** The owning parent task when an observed session was spawned inside another session's process tree. */
+  parent_task_id?: string;
   /** Short name (dispatch_task title). */
   title?: string;
   /** The executor's one-line "now" (set_narration). */

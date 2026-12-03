@@ -18,12 +18,15 @@ const hookStdinWait = 500 * time.Millisecond
 
 // hookInput is the JSON Claude Code (and compatible agents) pass to hook commands on stdin.
 type hookInput struct {
-	SessionID string `json:"session_id"`
-	Cwd       string `json:"cwd"`
-	Event     string `json:"hook_event_name"`
-	ToolName  string `json:"tool_name"`
-	Message   string `json:"message"`
-	ToolInput struct {
+	SessionID      string `json:"session_id"`
+	TranscriptPath string `json:"transcript_path"`
+	AgentID        string `json:"agent_id"`
+	AgentType      string `json:"agent_type"`
+	Cwd            string `json:"cwd"`
+	Event          string `json:"hook_event_name"`
+	ToolName       string `json:"tool_name"`
+	Message        string `json:"message"`
+	ToolInput      struct {
 		Command     string `json:"command"`
 		FilePath    string `json:"file_path"`
 		Description string `json:"description"`
@@ -58,6 +61,15 @@ func ApplyHookInput(ev *HookEvent, raw []byte) {
 	}
 	if ev.SessionID == "" {
 		ev.SessionID = in.SessionID
+	}
+	if ev.TranscriptPath == "" {
+		ev.TranscriptPath = in.TranscriptPath
+	}
+	if ev.AgentID == "" {
+		ev.AgentID = in.AgentID
+	}
+	if ev.AgentType == "" {
+		ev.AgentType = in.AgentType
 	}
 	if ev.Cwd == "" {
 		ev.Cwd = in.Cwd

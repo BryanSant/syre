@@ -33,6 +33,12 @@ func TestApplyHookInputAndParse(t *testing.T) {
 	if ev3.FilePath != "/repo/main.go" {
 		t.Fatalf("edit file %+v", ev3)
 	}
+	// Transcript path and sub-agent identity fields are captured from hook stdin.
+	ev4 := HookEvent{Agent: "claude", Event: "PreToolUse"}
+	ApplyHookInput(&ev4, []byte(`{"session_id":"s2","transcript_path":"/home/u/.claude/projects/p/s2.jsonl","agent_id":"a-123","agent_type":"Explore","cwd":"/repo","hook_event_name":"PreToolUse","tool_name":"Grep"}`))
+	if ev4.TranscriptPath != "/home/u/.claude/projects/p/s2.jsonl" || ev4.AgentID != "a-123" || ev4.AgentType != "Explore" {
+		t.Fatalf("hook metadata not captured: %+v", ev4)
+	}
 }
 
 func TestParseGPUOutputs(t *testing.T) {

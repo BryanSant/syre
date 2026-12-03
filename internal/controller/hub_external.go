@@ -18,6 +18,21 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		return
 	}
 
+	// Resolve parent session if syred detected this session inside another session's
+	// process tree. Transcript-less children fold into the parent's Subagents (orbiting
+	// dots) instead of creating standalone untitled T-XXXXX tasks; transcript-backed
+	// children stay real sessions linked via ParentTaskID.
+	parentTaskID := ""
+	if p.ParentExternalID != "" {
+		if parent, err := h.store.GetExternalTask(ctx, workerID, p.ParentExternalID); err == nil {
+			if !p.HasTranscript {
+				h.updateFoldedSubagent(parent, workerID, p)
+				return
+			}
+			parentTaskID = parent.ID
+		}
+	}
+
 	status := protocol.TaskStatusIdle
 	switch strings.ToLower(strings.TrimSpace(p.Status)) {
 	case "working", "running":
@@ -64,6 +79,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		EffectiveDir:   p.Cwd,
 		Branch:         p.Branch,
 		Client:         p.Client,
+		ParentTaskID:   parentTaskID,
 		Mode:           protocol.TaskModeInteractive,
 		Origin:         protocol.TaskOriginExternal,
 		PermissionMode: store.PermissionFullAccess,
@@ -148,4 +164,80 @@ func externalReopens(prev store.Task, p protocol.ExternalSessionPayload) bool {
 		return true
 	}
 	return prev.Cause == nil || !strings.HasPrefix(prev.Cause.Source, "observed:")
+}
+
+// foldedSubagentState maps an external child session's status to a SubagentActivity
+// state, or "" when the child is no longer active (idle/done/failed -> remove dot).
+func foldedSubagentState(p protocol.ExternalSessionPayload) string {
+	switch strings.ToLower(strings.TrimSpace(p.Status)) {
+	case "working", "running":
+		if p.Tool != "" {
+			return protocol.ActivityWorking
+		}
+		if strings.EqualFold(p.Event, "PostToolUse") || strings.EqualFold(p.Event, "UserPromptSubmit") {
+			return protocol.ActivityThinking
+		}
+		return protocol.ActivityWorking
+	case "needs_you", "waiting_input":
+		return protocol.ActivityAsking
+	default:
+		return ""
+	}
+}
+
+// updateFoldedSubagent folds a transcript-less child session into its parent task's
+// SessionActivity.Subagents (rendered as orbiting dots on the parent's spinner) and
+// removes it once the child finishes or goes idle.
+func (h *Hub) updateFoldedSubagent(parent store.Task, workerID string, p protocol.ExternalSessionPayload) {
+	subID := "ext:" + p.ExternalID
+	state := foldedSubagentState(p)
+	now := time.Now().UTC()
+
+	a, ok := h.sessionActivity("task:" + parent.ID)
+	if !ok {
+		if state == "" {
+			return
+		}
+		a = protocol.SessionActivity{
+			TaskID:   parent.ID,
+			WorkerID: workerID,
+			State:    protocol.ActivityWorking,
+			Coarse:   true,
+			Source:   protocol.ActivitySourcePassive,
+		}
+		if parent.Status != protocol.TaskStatusRunning {
+			a.State = protocol.ActivityDone
+		}
+	}
+
+	next := make([]protocol.SubagentActivity, 0, len(a.Subagents)+1)
+	var existingSince time.Time
+	for _, s := range a.Subagents {
+		if s.ID == subID {
+			existingSince = s.Since
+			continue
+		}
+		next = append(next, s)
+	}
+	if state != "" {
+		if existingSince.IsZero() {
+			existingSince = now
+		}
+		title := firstNonEmpty(p.Title, p.Agent)
+		label := oneLine(firstNonEmpty(p.Waiting, p.Summary, p.Tool), 160)
+		next = append(next, protocol.SubagentActivity{
+			ID:    subID,
+			Title: oneLine(title, 80),
+			State: state,
+			Label: label,
+			Since: existingSince,
+		})
+		if len(next) > protocol.MaxSubagents {
+			next = next[len(next)-protocol.MaxSubagents:]
+		}
+	}
+	a.WorkerID = workerID
+	a.Subagents = next
+	a.At = now
+	h.storeActivity(a, false)
 }

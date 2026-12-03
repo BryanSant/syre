@@ -808,3 +808,69 @@ describe('Fleet machine avatar OS mark', () => {
     expect(el.textContent?.trim()).toMatch(/^[a-z]{2}$/i);
   });
 });
+
+describe('nested child sessions (SYR-J8JNK)', () => {
+  it('nests transcript-backed cross-agent child sessions under their parent in Project and Machine views', () => {
+    const tasks = [
+      task('parent', 'running', { origin: 'external', project_id: '', agent: 'claude', title: 'Maven Central 429 fallback', workdir: '/srv/app' }),
+      task('child-grok', 'running', {
+        origin: 'external',
+        project_id: '',
+        agent: 'grok',
+        title: 'Audit mirror URLs',
+        parent_task_id: 'parent',
+        workdir: '/srv/app',
+      }),
+      task('orphan-child', 'running', {
+        origin: 'external',
+        project_id: '',
+        agent: 'codex',
+        title: 'Detached child',
+        parent_task_id: 'missing-parent',
+        workdir: '/srv/app',
+      }),
+    ];
+    const activities = [
+      act('parent', 'working', { coarse: true, source: 'passive', label: 'running jt.sh' }),
+      act('child-grok', 'thinking', { coarse: true, source: 'passive' }),
+      act('orphan-child', 'working', { coarse: true, source: 'passive' }),
+    ];
+
+    const projStory = storyFor(tasks, activities);
+    expect(projStory.length).toBe(1);
+    expect(new Set(projStory[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent', 'orphan-child']));
+    const parentLine = projStory[0].inFlight.find((l) => l.id === 'parent')!;
+    expect(parentLine.children?.map((c) => ({ id: c.id, agent: c.agent, state: c.state }))).toEqual([
+      { id: 'child-grok', agent: 'grok', state: 'thinking' },
+    ]);
+
+    const machStory = buildMachineStory(projStory, {
+      workers: { w1: { id: 'w1', name: 'bocabox', status: 'online', os: 'linux' } as never },
+      heat: {},
+    });
+    expect(machStory.length).toBe(1);
+    expect(new Set(machStory[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent', 'orphan-child']));
+    expect(machStory[0].inFlight.find((l) => l.id === 'parent')!.children?.map((c) => c.id)).toEqual(['child-grok']);
+  });
+
+  it('nests cross-project parent and child under the same machine in Machine view', () => {
+    const tasks = [
+      task('p-proj', 'running', { origin: 'external', project_id: 'p1', agent: 'claude', title: 'Main work' }),
+      task('c-other', 'running', {
+        origin: 'external',
+        project_id: '',
+        agent: 'grok',
+        title: 'Sub research',
+        parent_task_id: 'p-proj',
+        workdir: '/tmp/scratch',
+      }),
+    ];
+    const projStory = storyFor(tasks, [act('p-proj', 'working'), act('c-other', 'working')]);
+    const machStory = buildMachineStory(projStory, {
+      workers: { w1: { id: 'w1', name: 'bocabox', status: 'online', os: 'linux' } as never },
+      heat: {},
+    });
+    expect(machStory[0].inFlight.map((l) => l.id)).toEqual(['p-proj']);
+    expect(machStory[0].inFlight[0].children?.map((c) => c.id)).toEqual(['c-other']);
+  });
+});

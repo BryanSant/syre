@@ -264,6 +264,9 @@ type Task struct {
 	SuspendedBy string `json:"suspended_by"`
 	// ParentChatID is the chat (executor or agent) that dispatched the task.
 	ParentChatID string `json:"parent_chat_id,omitempty"`
+	// ParentTaskID is the owning parent task when an observed/external session was
+	// spawned inside another session's process tree (e.g. claude driving grok).
+	ParentTaskID string `json:"parent_task_id,omitempty"`
 	// Title is a short name for the task; Narration the executor's one-line "now"
 	// (NarrationAt when it was set); TicketID/TicketTitle the ka ticket it works on.
 	Title       string     `json:"title,omitempty"`
