@@ -811,6 +811,19 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 		}
 		s.mu.Unlock()
 		return
+	case "session_info_update":
+		loading := s.loading
+		turnID := ""
+		if s.turn != nil {
+			turnID = s.turn.id
+		}
+		s.mu.Unlock()
+		if !loading && u.Title != nil {
+			if title := strings.TrimSpace(*u.Title); title != "" {
+				s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: turnID, Text: truncate(title, 200)})
+			}
+		}
+		return
 	}
 	t := s.turn
 	// Background jobs and sub-agents outlive the turn, so their steps go out between

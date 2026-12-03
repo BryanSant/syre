@@ -21,6 +21,7 @@ import (
 // createChatRequest is the POST /api/chats (and legacy POST /api/chat/sessions) body.
 type createChatRequest struct {
 	Title        string       `json:"title"`
+	TitleSource  string       `json:"title_source,omitempty"`
 	Backend      string       `json:"backend"` // "agent" (default) or "api"
 	WorkerID     string       `json:"worker_id"`
 	Agent        string       `json:"agent"`
@@ -77,6 +78,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		if cs.Title == "" {
 			cs.Title = "Executor Session"
 		}
+		cs.TitleSource = store.ChatTitleSourceUser
 		cs.TaskID = resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
 		cs.TicketID = resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.TicketID))
 	case "", store.ChatBackendAgent:
@@ -90,6 +92,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 			cs.TicketID = tk.ID
 			if cs.Title == "" {
 				cs.Title = tk.Title
+				cs.TitleSource = store.ChatTitleSourceUser
 			}
 		}
 		cs.WorkerID = resolveRef(ctx, s.store, ids.Machine, body.WorkerID)
@@ -126,12 +129,28 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		if cs.Title == "" && cs.TicketID != "" {
 			if tk, err := s.store.GetTicket(ctx, cs.TicketID); err == nil {
 				cs.Title = strings.TrimSpace(tk.Title)
+				if cs.Title != "" {
+					cs.TitleSource = store.ChatTitleSourceUser
+				}
 			}
 		}
 		if cs.Title == "" {
 			cs.Title = "New chat"
+			cs.TitleSource = store.ChatTitleSourceDefault
 			if cs.FleetTools {
 				cs.Title = "Executor"
+				cs.TitleSource = store.ChatTitleSourceUser
+			}
+		} else if cs.TitleSource == "" {
+			switch strings.ToLower(strings.TrimSpace(body.TitleSource)) {
+			case store.ChatTitleSourceDefault, store.ChatTitleSourcePrompt, store.ChatTitleSourceAgent, store.ChatTitleSourceUser:
+				cs.TitleSource = strings.ToLower(strings.TrimSpace(body.TitleSource))
+			default:
+				if !cs.FleetTools && cs.TicketID == "" && isPlaceholderChatTitle(cs.Title) {
+					cs.TitleSource = store.ChatTitleSourceDefault
+				} else {
+					cs.TitleSource = store.ChatTitleSourceUser
+				}
 			}
 		}
 	default:

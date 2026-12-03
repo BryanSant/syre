@@ -321,12 +321,12 @@ func (o *observedSessions) handle(u observe.Update) {
 		case protocol.EventStatus:
 			st.recStatus, st.recWaiting = ev.Status, ev.Text
 		case protocol.EventTitle:
-			if title := firstLine(ev.Text, 160); title != "" {
+			if title := firstLine(ev.Text, 160); title != "" && !isObservedPlaceholderTitle(title) {
 				p.Title, st.titled = title, true
 			}
 		case protocol.EventUserMessage:
 			st.lastMessage = ""
-			if !st.titled && p.Title == "" {
+			if !st.titled && (p.Title == "" || isObservedPlaceholderTitle(p.Title)) {
 				p.Title = firstLine(ev.Text, 160)
 			}
 		case protocol.EventMessage:
@@ -747,4 +747,12 @@ func agyHomes(accounts *chat.AccountRegistry) []observe.AgyDir {
 	}
 	add("", home)
 	return out
+}
+
+func isObservedPlaceholderTitle(title string) bool {
+	switch strings.ToLower(strings.TrimSpace(title)) {
+	case "", "new chat", "new session", "untitled":
+		return true
+	}
+	return false
 }

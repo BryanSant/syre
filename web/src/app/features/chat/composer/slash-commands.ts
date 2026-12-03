@@ -56,6 +56,7 @@ export function buildChatSlashCommands(opts: ChatSlashCommandOptions): SlashComm
       name: 'rename',
       description: 'Rename this chat',
       argHint: '[title]',
+      allowWhileBusy: true,
     });
   }
   if (opts.canSwitchControls) {

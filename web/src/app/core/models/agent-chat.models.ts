@@ -17,6 +17,7 @@ export const AGENT_EVENT = {
   elicitationResolved: 'elicitation_resolved',
   usage: 'usage',
   rateLimit: 'rate_limit',
+  title: 'title',
   turnEnd: 'turn_end',
   error: 'error',
   /** Something the user should know that is neither the agent's words nor a failure. */
@@ -302,6 +303,7 @@ export interface WorkerAgentAccount extends AgentAccount {
 /** Fields the PWA sends when creating an agent chat. */
 export interface AgentChatCreateRequest {
   title?: string;
+  title_source?: 'default' | 'prompt' | 'agent' | 'user' | string;
   worker_id?: string;
   agent?: string;
   account_id?: string;

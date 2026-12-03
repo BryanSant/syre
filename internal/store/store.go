@@ -421,13 +421,22 @@ const (
 	ChatOriginExecutor  = "executor"
 	ChatOriginAutopilot = "autopilot"
 	ChatOriginReview    = "review"
+
+	// ChatTitleSource* tracks how ChatSession.Title was set so auto-titling
+	// (first prompt -> agent-suggested EventTitle) never overwrites explicit
+	// user/ticket/Executor titles.
+	ChatTitleSourceDefault = "default" // placeholder ("New chat")
+	ChatTitleSourcePrompt  = "prompt"  // derived from the first user prompt
+	ChatTitleSourceAgent   = "agent"   // suggested by the agent (EventTitle)
+	ChatTitleSourceUser    = "user"    // explicit title (manual /rename, ticket, or Executor)
 )
 
 type ChatSession struct {
-	ID        string    `json:"id"`
-	SID       string    `json:"sid"`
-	Title     string    `json:"title"`
-	Provider  string    `json:"provider"`
+	ID          string    `json:"id"`
+	SID         string    `json:"sid"`
+	Title       string    `json:"title"`
+	TitleSource string    `json:"title_source,omitempty"`
+	Provider    string    `json:"provider"`
 	Model     string    `json:"model"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

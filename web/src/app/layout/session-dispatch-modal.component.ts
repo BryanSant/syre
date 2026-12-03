@@ -279,10 +279,12 @@ export class SessionDispatchModalComponent implements OnInit {
     const where = dispatchFields(workSel);
     const prompt = ev.text.trim();
     const title = prompt ? chatTitleFrom(prompt) : workSel.newTaskTitle?.trim() || undefined;
+    const titleSource = prompt && !workSel.newTaskTitle?.trim() && !where.ticket_id ? 'prompt' : undefined;
     try {
       const chat = await this.agentChat.create(
         {
           title,
+          title_source: titleSource,
           worker_id: sel.workerId || undefined,
           agent: account?.agent || this.fallbackAgent(),
           account_id: account?.id || undefined,

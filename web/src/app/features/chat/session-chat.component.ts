@@ -190,6 +190,10 @@ export class SessionChatComponent {
   readonly readOnlyNote = input('Managed by Executor · Read-only');
   /** Emitted when the user clicks Take control in the read-only footer bar. */
   readonly takeControl = output<void>();
+  /** When hosted in a tab that supports in-place renaming, bare `/rename` triggers it. */
+  readonly canInlineRename = input(false);
+  /** Emitted when the user invokes `/rename` with no argument in a tab supporting inline rename. */
+  readonly requestRename = output<void>();
   /** True after transitioning from readOnly -> interactive so the composer slides up. */
   readonly animateComposer = signal(false);
 
@@ -399,7 +403,11 @@ export class SessionChatComponent {
       case 'rename':
         if (!this.canRename()) return;
         if (!inv.args) {
-          comp?.showNotice('Usage: /rename <new title>');
+          if (this.canInlineRename()) {
+            this.requestRename.emit();
+          } else {
+            comp?.showNotice('Usage: /rename <new title>');
+          }
           return;
         }
         try {

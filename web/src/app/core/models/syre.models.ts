@@ -1067,6 +1067,7 @@ export interface ChatSession {
   /** Short user-facing ID (shown in the UI); `id` (UUIDv7) keys all state. */
   sid: string;
   title: string;
+  title_source?: 'default' | 'prompt' | 'agent' | 'user' | string;
   provider: string;
   model: string;
   created_at: string;

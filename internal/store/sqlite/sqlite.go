@@ -1005,7 +1005,7 @@ func (s *SQLiteStore) ListEvents(ctx context.Context, taskID string, afterID int
 }
 
 // chatSessionCols is the column list scanned by scanChatSession.
-const chatSessionCols = `id, sid, title, provider, model, created_at, updated_at,
+const chatSessionCols = `id, sid, title, title_source, provider, model, created_at, updated_at,
 	backend, worker_id, agent, account_id, effort, approval_mode, cwd,
 	agent_session_id, status, fleet_tools, last_error_json, mcp_token_hash,
 	cause_json, suspended_by, suspended_prev, notes_cursor, question_id, fork_of, project_id, task_id, ticket_id, origin, parent_chat_id,
@@ -1022,7 +1022,7 @@ func scanChatSession(scanner interface{ Scan(...any) error }) (store.ChatSession
 	var cause string
 	var keep int
 	var compactedAt, compactedBefore sql.NullString
-	if err := scanner.Scan(&cs.ID, &cs.SID, &cs.Title, &cs.Provider, &cs.Model, &cAt, &uAt,
+	if err := scanner.Scan(&cs.ID, &cs.SID, &cs.Title, &cs.TitleSource, &cs.Provider, &cs.Model, &cAt, &uAt,
 		&cs.Backend, &cs.WorkerID, &cs.Agent, &cs.AccountID, &cs.Effort, &cs.ApprovalMode, &cs.Cwd,
 		&cs.AgentSessionID, &cs.Status, &fleet, &cs.LastErrorJSON, &cs.MCPTokenHash,
 		&cause, &cs.SuspendedBy, &cs.SuspendedPrev, &cs.NotesCursor, &cs.QuestionID, &cs.ForkOf, &cs.ProjectID, &cs.TaskID, &cs.TicketID, &cs.Origin, &cs.ParentChatID,
@@ -1066,8 +1066,8 @@ func (s *SQLiteStore) CreateChatSession(ctx context.Context, cs store.ChatSessio
 	}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO chat_sessions (`+chatSessionCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, cs.ID, cs.SID, cs.Title, cs.Provider, cs.Model, formatTime(cs.CreatedAt), formatTime(cs.UpdatedAt),
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, cs.ID, cs.SID, cs.Title, cs.TitleSource, cs.Provider, cs.Model, formatTime(cs.CreatedAt), formatTime(cs.UpdatedAt),
 		cs.Backend, cs.WorkerID, cs.Agent, cs.AccountID, cs.Effort, cs.ApprovalMode, cs.Cwd,
 		cs.AgentSessionID, cs.Status, boolInt(cs.FleetTools), cs.LastErrorJSON, cs.MCPTokenHash,
 		causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor, cs.QuestionID, cs.ForkOf, cs.ProjectID, cs.TaskID, cs.TicketID, cs.Origin, cs.ParentChatID,
@@ -1139,14 +1139,14 @@ func (s *SQLiteStore) UpdateChatSession(ctx context.Context, cs store.ChatSessio
 		cs.ProjectID = store.DefaultProjectID
 	}
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE chat_sessions SET title = ?, provider = ?, model = ?, updated_at = ?,
+		UPDATE chat_sessions SET title = ?, title_source = ?, provider = ?, model = ?, updated_at = ?,
 			backend = ?, worker_id = ?, agent = ?, account_id = ?, effort = ?, approval_mode = ?,
 			cwd = ?, agent_session_id = ?, status = ?, fleet_tools = ?, last_error_json = ?,
 			mcp_token_hash = ?, cause_json = ?, suspended_by = ?, suspended_prev = ?, notes_cursor = ?,
 			project_id = ?, task_id = ?, ticket_id = ?, origin = ?, parent_chat_id = ?,
 			input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_create_tokens = ?
 		WHERE id = ?
-	`, cs.Title, cs.Provider, cs.Model, formatTime(time.Now().UTC()),
+	`, cs.Title, cs.TitleSource, cs.Provider, cs.Model, formatTime(time.Now().UTC()),
 		cs.Backend, cs.WorkerID, cs.Agent, cs.AccountID, cs.Effort, cs.ApprovalMode,
 		cs.Cwd, cs.AgentSessionID, cs.Status, boolInt(cs.FleetTools), cs.LastErrorJSON,
 		cs.MCPTokenHash, causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor,
@@ -1163,8 +1163,8 @@ func (s *SQLiteStore) UpdateChatSession(ctx context.Context, cs store.ChatSessio
 
 func (s *SQLiteStore) RenameChatSession(ctx context.Context, id, title string) error {
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE chat_sessions SET title = ?, updated_at = ? WHERE id = ?
-	`, strings.TrimSpace(title), formatTime(time.Now().UTC()), id)
+		UPDATE chat_sessions SET title = ?, title_source = ?, updated_at = ? WHERE id = ?
+	`, strings.TrimSpace(title), store.ChatTitleSourceUser, formatTime(time.Now().UTC()), id)
 	if err != nil {
 		return err
 	}

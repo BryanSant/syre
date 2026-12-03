@@ -32,7 +32,7 @@ import { LiveWorkComponent } from './live-work.component';
 import { NeedsYouRailComponent } from './needs-you-rail.component';
 import { SessionTabComponent } from './session-tab.component';
 import { TerminalTabComponent } from './terminal-tab.component';
-import { disambiguateTabLabels, sessionTabLabel, sessionTabTooltip } from './command-tab-labels';
+import { disambiguateTabLabels, sessionFullTitle, sessionTabLabel, sessionTabTooltip } from './command-tab-labels';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 export const EXECUTOR = 'executor';
@@ -126,39 +126,62 @@ function loginPtyIdFromTab(id: string): string {
               @for (t of scrollableTabs(); track t.id) {
                 <div class="sy-tab-slot shrink-0" animate.enter="sy-tab-enter" animate.leave="sy-tab-leave">
                   <div class="sy-tab-inner relative flex items-center" [attr.data-tab]="t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid" [syContextMenu]="tabMenuFor(t)">
-                    <button
-                      type="button"
-                      role="tab"
-                      class="sy-command-tab sy-command-tab-closable"
-                      [id]="'sy-ctab-' + t.id"
-                      [attr.aria-selected]="activeId() === t.id"
-                      [attr.aria-controls]="'sy-cpanel-' + t.id"
-                      [tabindex]="activeId() === t.id ? 0 : -1"
-                      [syTooltip]="t.tooltip"
-                      syTooltipPlacement="bottom"
-                      (click)="select(t.id)"
-                    >
-                      <app-icon [name]="t.icon" [size]="13" />
-                      @if (t.file) {
-                        <span class="max-w-[220px] truncate font-mono-ide">{{ t.label }}</span>
-                      } @else {
-                        <span class="max-w-[320px] truncate">{{ t.label }}</span>
-                      }
-                      @if (t.attention) {
-                        <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
-                        <span class="sy-sr-only">(waiting for you)</span>
-                      }
-                    </button>
-                    <button
-                      type="button"
-                      class="sy-icon-btn sy-tab-close absolute right-1 top-1/2 -translate-y-1/2"
-                      tabindex="-1"
-                      [attr.aria-label]="'Close ' + t.label"
-                      [attr.data-testid]="'close-tab-' + (t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid)"
-                      (click)="close(t.id)"
-                    >
-                      <app-icon name="close" [size]="11" />
-                    </button>
+                    @if (renamingTabId() === t.id) {
+                      <div
+                        class="sy-command-tab sy-command-tab-renaming"
+                        [attr.data-selected]="activeId() === t.id"
+                      >
+                        <app-icon [name]="t.icon" [size]="13" />
+                        <input
+                          type="text"
+                          class="sy-tab-rename-input"
+                          [id]="'sy-ctab-rename-' + t.id"
+                          data-testid="tab-rename-input"
+                          aria-label="Rename tab"
+                          [style.width.ch]="renameInputWidthCh()"
+                          [value]="renameDraft()"
+                          (input)="renameDraft.set($any($event.target).value)"
+                          (keydown)="onTabRenameKey($event)"
+                          (blur)="commitTabRename()"
+                          (click)="$event.stopPropagation()"
+                        />
+                      </div>
+                    } @else {
+                      <button
+                        type="button"
+                        role="tab"
+                        class="sy-command-tab sy-command-tab-closable"
+                        [id]="'sy-ctab-' + t.id"
+                        [attr.aria-selected]="activeId() === t.id"
+                        [attr.aria-controls]="'sy-cpanel-' + t.id"
+                        [tabindex]="activeId() === t.id ? 0 : -1"
+                        [syTooltip]="t.tooltip"
+                        syTooltipPlacement="bottom"
+                        (click)="select(t.id)"
+                        (dblclick)="t.canRename && startTabRename(t.id)"
+                      >
+                        <app-icon [name]="t.icon" [size]="13" />
+                        @if (t.file) {
+                          <span class="max-w-[220px] truncate font-mono-ide">{{ t.label }}</span>
+                        } @else {
+                          <span class="max-w-[320px] truncate">{{ t.label }}</span>
+                        }
+                        @if (t.attention) {
+                          <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
+                          <span class="sy-sr-only">(waiting for you)</span>
+                        }
+                      </button>
+                      <button
+                        type="button"
+                        class="sy-icon-btn sy-tab-close absolute right-1 top-1/2 -translate-y-1/2"
+                        tabindex="-1"
+                        [attr.aria-label]="'Close ' + t.label"
+                        [attr.data-testid]="'close-tab-' + (t.loginPtyId ? 'login-' + t.loginPtyId : t.file ? 'file-' + t.id : t.sid)"
+                        (click)="close(t.id)"
+                      >
+                        <app-icon name="close" [size]="11" />
+                      </button>
+                    }
                   </div>
                 </div>
               }
@@ -248,7 +271,7 @@ function loginPtyIdFromTab(id: string): string {
                     <sy-terminal-tab [item]="tab" (closeTab)="close(tab.id)" />
                   }
                 } @else {
-                  <sy-session-tab [item]="tab" />
+                  <sy-session-tab [item]="tab" (requestRename)="startTabRename(tab.id)" />
                 }
               </div>
             }
@@ -328,6 +351,22 @@ function loginPtyIdFromTab(id: string): string {
     .sy-command-tab.sy-command-tab-closable {
       padding-right: max(2rem, calc(var(--sy-hit) + 0.25rem));
     }
+    .sy-command-tab.sy-command-tab-renaming {
+      padding-right: 8px;
+      cursor: text;
+    }
+    .sy-tab-rename-input {
+      min-width: 96px;
+      max-width: 240px;
+      height: 22px;
+      padding: 0 6px;
+      border: 1px solid var(--sy-accent-tab);
+      border-radius: var(--sy-radius-sm);
+      background: var(--sy-surface-0);
+      color: var(--sy-text);
+      font: inherit;
+      outline: none;
+    }
     .sy-tab-close.sy-icon-btn {
       width: max(1.5rem, var(--sy-hit));
       height: max(1.5rem, var(--sy-hit));
@@ -337,7 +376,8 @@ function loginPtyIdFromTab(id: string): string {
       color: var(--sy-text);
       background: var(--sy-raised);
     }
-    .sy-command-tab[aria-selected='true'] {
+    .sy-command-tab[aria-selected='true'],
+    .sy-command-tab.sy-command-tab-renaming[data-selected='true'] {
       color: var(--sy-text);
       background: var(--sy-surface-1);
       box-shadow: inset 0 -2px 0 var(--sy-accent-tab);
@@ -389,9 +429,23 @@ export class CommandModeComponent {
   private readonly router = inject(Router);
   private readonly contextMenu = inject(ContextMenuService);
 
-  tabMenuFor(t: { id: string; label: string; sid?: string }): ContextMenuProvider {
+  /** Tab currently being renamed in place on the tab strip, or null. */
+  readonly renamingTabId = signal<string | null>(null);
+  readonly renameDraft = signal('');
+  readonly renameInputWidthCh = computed(() => Math.min(34, Math.max(12, this.renameDraft().length + 2)));
+  private renameHandled = false;
+
+  tabMenuFor(t: { id: string; label: string; sid?: string; canRename?: boolean }): ContextMenuProvider {
     return () => {
       const items: ContextMenuEntry[] = [];
+      if (t.canRename) {
+        items.push({
+          id: 'tab-rename',
+          label: 'Rename',
+          icon: 'edit',
+          action: () => this.startTabRename(t.id),
+        });
+      }
       if (t.id !== EXECUTOR) {
         items.push({
           id: 'tab-close',
@@ -482,12 +536,14 @@ export class CommandModeComponent {
       id: string;
       sid: string;
       label: string;
+      fullTitle?: string;
       tooltip?: string;
       icon: string;
       attention: boolean;
+      canRename?: boolean;
       file?: FileViewRequest;
       loginPtyId?: string;
-    }> = [{ id: EXECUTOR, sid: '', label: 'Executor', icon: 'executor', attention: false }];
+    }> = [{ id: EXECUTOR, sid: '', label: 'Executor', icon: 'executor', attention: false, canRename: false }];
     for (const t of this.tabStore.tabs()) {
       if (t.kind === 'file') {
         // Basename only. Roots resolve a relative path so the tooltip is absolute (SYR-0FSFF).
@@ -499,6 +555,7 @@ export class CommandModeComponent {
           tooltip: parts.absolute,
           icon: t.req.mode === 'diff' ? 'file-edit' : 'file',
           attention: false,
+          canRename: false,
           file: t.req,
         });
         continue;
@@ -510,9 +567,11 @@ export class CommandModeComponent {
         id,
         sid: it.sid,
         label: sessionTabLabel(it),
+        fullTitle: it.chat?.title || sessionFullTitle(it),
         tooltip: sessionTabTooltip(it),
         icon: it.sessionKind === 'terminal' ? 'shell' : it.agent,
         attention: it.control === 'ASKING',
+        canRename: it.kind === 'chat' && !it.observed && !it.chat?.fleet_tools,
       });
     }
     for (const h of this.relogin.handovers()) {
@@ -531,7 +590,10 @@ export class CommandModeComponent {
   readonly executorTab = computed(() => this.tabs()[0]);
   readonly scrollableTabs = computed(() => this.tabs().slice(1));
   readonly scrollableTabIds = computed(() => {
-    const ids = this.scrollableTabs().map((t) => 'sy-ctab-' + t.id);
+    const renaming = this.renamingTabId();
+    const ids = this.scrollableTabs()
+      .filter((t) => t.id !== renaming)
+      .map((t) => 'sy-ctab-' + t.id);
     return ids.length ? ids.join(' ') : null;
   });
 
@@ -761,6 +823,9 @@ export class CommandModeComponent {
    * its view; it keeps running.
    */
   close(id: string): void {
+    if (this.renamingTabId() === id) {
+      this.cancelTabRename(false);
+    }
     if (isLoginTabId(id)) {
       const ptyId = loginPtyIdFromTab(id);
       const wasActive = this.activeId() === id;
@@ -823,6 +888,59 @@ export class CommandModeComponent {
     ev.preventDefault();
     this.select(list[next].id);
     afterNextRender(() => document.getElementById(`sy-ctab-${list[next].id}`)?.focus(), { injector: this.injector });
+  }
+
+  /** Begins an in-place rename right on the tab strip for a chat tab. */
+  startTabRename(id: string): void {
+    const tab = this.tabs().find((t) => t.id === id);
+    if (!tab?.canRename) return;
+    const current = this.work.byId()[id]?.chat?.title || tab.fullTitle || tab.label;
+    this.renameHandled = false;
+    this.renameDraft.set(current);
+    this.renamingTabId.set(id);
+    const focusInput = () => {
+      const el = document.getElementById(`sy-ctab-rename-${id}`) as HTMLInputElement | null;
+      if (!el) return;
+      el.focus();
+      el.select();
+    };
+    afterNextRender(() => queueMicrotask(focusInput), { injector: this.injector });
+  }
+
+  onTabRenameKey(ev: KeyboardEvent): void {
+    ev.stopPropagation();
+    if (ev.key === 'Enter' && !ev.isComposing) {
+      ev.preventDefault();
+      void this.commitTabRename();
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      this.cancelTabRename(true);
+    }
+  }
+
+  async commitTabRename(): Promise<void> {
+    if (this.renameHandled) return;
+    const id = this.renamingTabId();
+    if (!id) return;
+    const next = this.renameDraft().trim();
+    const current = (this.work.byId()[id]?.chat?.title ?? '').trim();
+    this.renameHandled = true;
+    this.renamingTabId.set(null);
+    if (!next || next === current) return;
+    try {
+      await this.orch.renameSession(id, next);
+    } catch {
+      // Leave the existing title in place on failure.
+    }
+  }
+
+  cancelTabRename(restoreFocus = false): void {
+    const id = this.renamingTabId();
+    this.renameHandled = true;
+    this.renamingTabId.set(null);
+    if (restoreFocus && id) {
+      afterNextRender(() => document.getElementById(`sy-ctab-${id}`)?.focus(), { injector: this.injector });
+    }
   }
 
   /** From the welcome: switch to the executor chat with the first message ready. */

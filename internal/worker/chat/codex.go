@@ -1343,6 +1343,27 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 			s.backgroundExecs(codexTurnID(t), n.ItemID, n.ProcessID)
 		}
 		return
+	case "thread/name/updated":
+		var n struct {
+			ThreadID   string `json:"threadId"`
+			ThreadName string `json:"threadName"`
+			Name       string `json:"name"`
+			Title      string `json:"title"`
+		}
+		if unmarshal(params, &n) != nil {
+			return
+		}
+		title := strings.TrimSpace(firstNonEmpty(n.ThreadName, n.Name, n.Title))
+		if title == "" {
+			return
+		}
+		s.mu.Lock()
+		match := n.ThreadID == "" || s.threadID == "" || n.ThreadID == s.threadID
+		s.mu.Unlock()
+		if match {
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: codexTurnID(t), Text: ccTruncate(title, 200)})
+		}
+		return
 	}
 	if t == nil {
 		return

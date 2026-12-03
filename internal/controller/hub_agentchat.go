@@ -394,6 +394,13 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 		default:
 			cs.Status = protocol.ChatStatusDone
 		}
+	case protocol.EventTitle:
+		if chatTitleAcceptsAgent(*cs) {
+			if title := cleanAgentSuggestedTitle(ev.Text); title != "" && title != cs.Title {
+				cs.Title = title
+				cs.TitleSource = store.ChatTitleSourceAgent
+			}
+		}
 	case protocol.EventUsage:
 		if ev.Usage != nil {
 			cs.InputTokens += ev.Usage.InputTokens
@@ -1160,6 +1167,12 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusWorking
 			s.LastErrorJSON = ""
+			if chatTitleAcceptsPrompt(*s) {
+				if title := chatTitleFromPrompt(req.Content, req.Attachments); title != "" {
+					s.Title = title
+					s.TitleSource = store.ChatTitleSourcePrompt
+				}
+			}
 		},
 	})
 	if exhausted != nil {
@@ -1402,6 +1415,7 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 			return cs, errEmptyTitle
 		}
 		cs.Title = trim(p.Title)
+		cs.TitleSource = store.ChatTitleSourceUser
 	}
 	if p.ProjectID != nil {
 		ref := trim(p.ProjectID)
@@ -1700,4 +1714,107 @@ func validClientTurnID(id string) bool {
 		}
 	}
 	return true
+}
+
+const (
+	chatPromptTitleMaxRunes = 60
+	chatAgentTitleMaxRunes  = 120
+)
+
+// isPlaceholderChatTitle reports whether title is an empty or generic default name.
+func isPlaceholderChatTitle(title string) bool {
+	switch strings.ToLower(strings.TrimSpace(title)) {
+	case "", "new chat", "new session", "untitled":
+		return true
+	}
+	return false
+}
+
+// chatTitleAcceptsPrompt reports whether the first user prompt should replace cs.Title.
+func chatTitleAcceptsPrompt(cs store.ChatSession) bool {
+	if cs.FleetTools || cs.TicketID != "" {
+		return false
+	}
+	return cs.TitleSource == store.ChatTitleSourceDefault ||
+		(cs.TitleSource == "" && isPlaceholderChatTitle(cs.Title))
+}
+
+// chatTitleAcceptsAgent reports whether an agent-suggested EventTitle may update cs.Title.
+func chatTitleAcceptsAgent(cs store.ChatSession) bool {
+	if cs.TicketID != "" || cs.TitleSource == store.ChatTitleSourceUser {
+		return false
+	}
+	if cs.FleetTools && (cs.TitleSource == "" || strings.EqualFold(strings.TrimSpace(cs.Title), "executor")) {
+		return false
+	}
+	switch cs.TitleSource {
+	case store.ChatTitleSourceDefault, store.ChatTitleSourcePrompt, store.ChatTitleSourceAgent:
+		return true
+	case "":
+		return isPlaceholderChatTitle(cs.Title)
+	}
+	return false
+}
+
+// firstNonEmptyChatLine returns the first non-empty trimmed line of s with internal
+// whitespace collapsed, capped at maxRunes (adding a trailing ellipsis when cut).
+func firstNonEmptyChatLine(s string, maxRunes int) string {
+	for line := range strings.SplitSeq(s, "\n") {
+		clean := strings.Join(strings.Fields(line), " ")
+		if clean == "" {
+			continue
+		}
+		if maxRunes <= 0 {
+			return clean
+		}
+		runes := []rune(clean)
+		if len(runes) <= maxRunes {
+			return clean
+		}
+		if maxRunes <= 1 {
+			return "…"
+		}
+		return strings.TrimRight(string(runes[:maxRunes-1]), " ") + "…"
+	}
+	return ""
+}
+
+// attachmentBaseName extracts the filename from either POSIX or Windows paths.
+func attachmentBaseName(p string) string {
+	s := strings.TrimRight(strings.TrimSpace(p), "/\\")
+	if i := strings.LastIndexAny(s, "/\\"); i >= 0 {
+		s = s[i+1:]
+	}
+	if s == "" || s == "." || s == ".." {
+		return ""
+	}
+	return s
+}
+
+// chatTitleFromPrompt derives an immediate title from the first user prompt (or its
+// first attachment filename when text is empty). Bare /compact commands are skipped.
+func chatTitleFromPrompt(content string, attachments []string) string {
+	line := firstNonEmptyChatLine(content, chatPromptTitleMaxRunes)
+	if line != "" {
+		lower := strings.ToLower(line)
+		if lower == "/compact" || strings.HasPrefix(lower, "/compact ") {
+			return ""
+		}
+		return line
+	}
+	for _, a := range attachments {
+		if base := attachmentBaseName(a); base != "" {
+			return firstNonEmptyChatLine(base, chatPromptTitleMaxRunes)
+		}
+	}
+	return ""
+}
+
+// cleanAgentSuggestedTitle normalizes an agent-emitted EventTitle, rejecting placeholders.
+func cleanAgentSuggestedTitle(raw string) string {
+	title := firstNonEmptyChatLine(raw, chatAgentTitleMaxRunes)
+	if isPlaceholderChatTitle(title) {
+		return ""
+	}
+	return title
 }

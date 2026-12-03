@@ -732,4 +732,111 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
     expect(ta1Again.value).toBe('only for tab 1');
     sessionStorage.clear();
   });
+
+  it('offers Rename in chat tab context menus, renames in place on the tab, and supports /rename', async () => {
+    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 'c-ren1' }));
+    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+    TestBed.overrideProvider(ActivatedRoute, {
+      useValue: {
+        paramMap: paramMap$.asObservable(),
+        queryParamMap: queryParamMap$.asObservable(),
+      },
+    });
+    const chat: ChatSession = {
+      id: 'chat-ren',
+      sid: 'c-ren1',
+      provider: '',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      account_id: 'claude',
+      model: 'sonnet',
+      cwd: '/src/syre',
+      title: 'New chat',
+      title_source: 'default',
+      status: 'idle',
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, unknown>;
+    api['getChatEvents'] = vi.fn(async () => ({ events: [], total: 0 }));
+    api['listChatSessions'] = vi.fn(async () => ({ sessions: [chat] }));
+    const renameApi = vi.fn(async (_id: string, title: string) => ({ ...chat, title, title_source: 'user' }));
+    api['renameChatSession'] = renameApi;
+
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    const orch = TestBed.inject(ExecutorStore);
+    orch.sessions.set([chat]);
+
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const cmp = fixture.componentInstance;
+    const el = fixture.nativeElement as HTMLElement;
+
+    // Context menu: Executor cannot be renamed; chat tab can.
+    const ctxEv = new MouseEvent('contextmenu');
+    const execMenu = cmp.tabMenuFor(cmp.executorTab())(ctxEv) ?? [];
+    expect(execMenu.some((e) => !('type' in e) && e.id === 'tab-rename')).toBe(false);
+    const chatTab = cmp.scrollableTabs().find((t) => t.id === 'chat-ren')!;
+    const chatMenu = cmp.tabMenuFor(chatTab)(ctxEv) ?? [];
+    const renameEntry = chatMenu.find((e) => !('type' in e) && e.id === 'tab-rename');
+    expect(renameEntry).toBeTruthy();
+
+    // Triggering Rename opens an inline input in place on the tab strip.
+    if (renameEntry && !('type' in renameEntry)) renameEntry.action();
+    fixture.detectChanges();
+    const input = el.querySelector('[data-testid="tab-rename-input"]') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe('New chat');
+
+    // Backspace/Delete inside the inline input does NOT close the tab.
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    fixture.detectChanges();
+    expect(cmp.scrollableTabs().some((t) => t.id === 'chat-ren')).toBe(true);
+
+    // Escape cancels without calling the API.
+    input.value = 'Discarded name';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="tab-rename-input"]')).toBeNull();
+    expect(renameApi).not.toHaveBeenCalled();
+
+    // Enter commits the rename in place and updates the tab label.
+    cmp.startTabRename('chat-ren');
+    fixture.detectChanges();
+    const input2 = el.querySelector('[data-testid="tab-rename-input"]') as HTMLInputElement;
+    input2.value = 'Fix tab titles';
+    input2.dispatchEvent(new Event('input'));
+    input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(renameApi).toHaveBeenCalledWith('chat-ren', 'Fix tab titles');
+    expect(el.querySelector('[data-testid="tab-rename-input"]')).toBeNull();
+    expect(cmp.scrollableTabs().find((t) => t.id === 'chat-ren')?.label).toBe('Fix tab titles');
+
+    // Bare /rename in the chat composer triggers in-place rename on the tab itself.
+    const ta = el.querySelector('#sy-cpanel-chat-ren [data-testid="composer-input"]') as HTMLTextAreaElement;
+    expect(ta).toBeTruthy();
+    ta.value = '/rename';
+    ta.dispatchEvent(new Event('input'));
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    const input3 = el.querySelector('[data-testid="tab-rename-input"]') as HTMLInputElement;
+    expect(input3).toBeTruthy();
+    expect(input3.value).toBe('Fix tab titles');
+
+    // /rename <title> renames immediately without needing to interact with the tab input.
+    cmp.cancelTabRename();
+    fixture.detectChanges();
+    ta.value = '/rename Shipped via slash';
+    ta.dispatchEvent(new Event('input'));
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(renameApi).toHaveBeenCalledWith('chat-ren', 'Shipped via slash');
+    expect(cmp.scrollableTabs().find((t) => t.id === 'chat-ren')?.label).toBe('Shipped via slash');
+  });
 });

@@ -1057,6 +1057,11 @@ type claudeLine struct {
 	// system api_retry
 	Attempt     int  `json:"attempt"`
 	ErrorStatus *int `json:"error_status"`
+
+	// ai-title / custom-title
+	AITitle     string `json:"aiTitle"`
+	CustomTitle string `json:"customTitle"`
+	Title       string `json:"title"`
 }
 
 type claudeUsageJSON struct {
@@ -1198,6 +1203,10 @@ func (s *claudeSession) handle(l *claudeLine) {
 		s.handleResult(l)
 	case "rate_limit_event":
 		s.handleRateLimit(l)
+	case "ai-title", "custom-title":
+		if title := strings.TrimSpace(firstNonEmpty(l.CustomTitle, l.AITitle, l.Title)); title != "" {
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: s.turnID(), Text: ccTruncate(title, 200)})
+		}
 	}
 }
 

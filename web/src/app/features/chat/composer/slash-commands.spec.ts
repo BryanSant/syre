@@ -89,4 +89,9 @@ describe('slash-commands', () => {
     expect(help).toContain('/compact [focus]');
     expect(help).toContain('/help');
   });
+
+  it('allows /rename while a turn is busy', () => {
+    const rename = all.find((c) => c.name === 'rename');
+    expect(rename?.allowWhileBusy).toBe(true);
+  });
 });

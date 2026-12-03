@@ -347,6 +347,20 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 	if len(got) != 3 || got[2].Title != "Fix OAuth redirect" || got[2].Summary != "" {
 		t.Fatalf("retitle: %+v", got)
 	}
+
+	// Placeholder titles ("New session", "New chat") never lock out the first prompt.
+	s2 := observe.Session{Agent: "grok", ID: "s-placeholder", Cwd: "/w", Alive: true, ModTime: time.Now()}
+	o.handle(observe.Update{Session: s2, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventTitle, "", "New session"),
+		ev(protocol.EventStatus, protocol.ChatStatusIdle, ""),
+	}})
+	o.handle(observe.Update{Session: s2, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventUserMessage, "", "Inspect router logs"),
+		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
+	}})
+	if last := got[len(got)-1]; last.Title != "Inspect router logs" {
+		t.Fatalf("placeholder title blocked prompt title: %+v", last)
+	}
 }
 
 // A session whose records say it waits (copilot's permission prompt) shows needs_you

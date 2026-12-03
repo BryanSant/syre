@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 import { sidUrl } from '../../core/routing/sid-links';
@@ -135,7 +135,9 @@ import { tokensFromChat } from '../../shared/token-format';
           [chatId]="it.id"
           [readOnly]="readOnly()"
           [readOnlyNote]="readOnlyNote()"
+          [canInlineRename]="true"
           (takeControl)="takeControl.set(it.id, true, 'chat')"
+          (requestRename)="requestRename.emit()"
         />
       } @else if (it.observed && it.sessionKind !== 'terminal') {
         <sy-observed-transcript class="block h-full" [taskId]="it.id" [agent]="it.agent" />
@@ -159,6 +161,7 @@ import { tokensFromChat } from '../../shared/token-format';
 })
 export class SessionTabComponent {
   readonly item = input.required<WorkItem>();
+  readonly requestRename = output<void>();
   readonly agentChat = inject(AgentChatStore);
   readonly takeControl = inject(TakeControlService);
   readonly ui = inject(ModeUiStore);

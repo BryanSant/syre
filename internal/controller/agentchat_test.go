@@ -954,3 +954,131 @@ func TestAgentChatTokenUsageAccumulatesOnSession(t *testing.T) {
 			got.CacheReadTokens == 3500 && got.CacheCreateTokens == 150
 	})
 }
+
+func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
+	cs := newChatServer(t)
+	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+
+	// 1. Blank chat starts as "New chat" with title_source "default".
+	chat := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude"})
+	if chat.Title != "New chat" || chat.TitleSource != store.ChatTitleSourceDefault {
+		t.Fatalf("blank chat = %q (%q), want New chat (default)", chat.Title, chat.TitleSource)
+	}
+
+	// Bare /compact does not hijack a blank chat title.
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "/compact"})
+	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
+	waitFor(t, 3*time.Second, "compact prompt recorded", func() bool {
+		got, err := cs.st.GetChatSession(context.Background(), chat.ID)
+		return err == nil && got.Status == protocol.ChatStatusWorking
+	})
+	if got, _ := cs.st.GetChatSession(context.Background(), chat.ID); got.Title != "New chat" {
+		t.Fatalf("bare /compact changed title to %q", got.Title)
+	}
+
+	// 2. First real prompt upgrades "New chat" -> trimmed first line (title_source "prompt").
+	b.send(protocol.MsgChatSend, chatSendRequest{
+		SessionID: chat.ID,
+		Content:   "\n   Fix   websocket reconnect loop\nwith detailed stack trace",
+	})
+	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
+	waitFor(t, 3*time.Second, "prompt title set", func() bool {
+		got, err := cs.st.GetChatSession(context.Background(), chat.ID)
+		return err == nil && got.Title == "Fix websocket reconnect loop" && got.TitleSource == store.ChatTitleSourcePrompt
+	})
+
+	// Follow-up prompt does NOT overwrite prompt-derived title.
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "Also check tests"})
+	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
+	if got, _ := cs.st.GetChatSession(context.Background(), chat.ID); got.Title != "Fix websocket reconnect loop" {
+		t.Fatalf("second prompt overwrote title: %q", got.Title)
+	}
+
+	// 3. Agent placeholder EventTitle is ignored.
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, Kind: protocol.EventTitle, Text: "New session",
+	})
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, Kind: protocol.EventTitle, Text: "Fix WS reconnect leak",
+	})
+	waitFor(t, 3*time.Second, "agent title applied", func() bool {
+		got, err := cs.st.GetChatSession(context.Background(), chat.ID)
+		return err == nil && got.Title == "Fix WS reconnect leak" && got.TitleSource == store.ChatTitleSourceAgent
+	})
+
+	// Subsequent agent refinement updates Title again.
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, Kind: protocol.EventTitle, Text: "Fix WS reconnect & backoff",
+	})
+	waitFor(t, 3*time.Second, "agent refined title applied", func() bool {
+		got, err := cs.st.GetChatSession(context.Background(), chat.ID)
+		return err == nil && got.Title == "Fix WS reconnect & backoff" && got.TitleSource == store.ChatTitleSourceAgent
+	})
+
+	// 4. Manual rename locks title_source = "user"; later agent titles cannot overwrite it.
+	code, raw := cs.api(t, http.MethodPatch, "/api/chats/"+chat.ID, map[string]any{"title": "My pinned name"})
+	if code != http.StatusOK {
+		t.Fatalf("PATCH rename: %d %s", code, raw)
+	}
+	got, err := cs.st.GetChatSession(context.Background(), chat.ID)
+	if err != nil || got.Title != "My pinned name" || got.TitleSource != store.ChatTitleSourceUser {
+		t.Fatalf("after manual rename = %q (%q), err=%v", got.Title, got.TitleSource, err)
+	}
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, Kind: protocol.EventTitle, Text: "Agent tries to overwrite",
+	})
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: chat.ID, Kind: protocol.EventTurnEnd, StopReason: "end_turn",
+	})
+	waitFor(t, 3*time.Second, "turn ended", func() bool {
+		s, err := cs.st.GetChatSession(context.Background(), chat.ID)
+		return err == nil && s.Status == protocol.ChatStatusDone
+	})
+	if after, _ := cs.st.GetChatSession(context.Background(), chat.ID); after.Title != "My pinned name" {
+		t.Fatalf("agent EventTitle overwrote user-renamed title: %q", after.Title)
+	}
+
+	// 5. Attachment-only first prompt uses filename.
+	attChat := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude"})
+	b.send(protocol.MsgChatSend, chatSendRequest{
+		SessionID:   attChat.ID,
+		Content:     "   ",
+		Attachments: []string{"/tmp/uploads/crash-report.log"},
+	})
+	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
+	waitFor(t, 3*time.Second, "attachment title set", func() bool {
+		s, err := cs.st.GetChatSession(context.Background(), attChat.ID)
+		return err == nil && s.Title == "crash-report.log" && s.TitleSource == store.ChatTitleSourcePrompt
+	})
+
+	// 6. Ticket-linked chats stay locked to their ticket title.
+	proj, repos := newTaskProject(t, cs.st)
+	tkChat := cs.createChat(t, map[string]any{
+		"worker_id":  "w1",
+		"agent":      "claude",
+		"project_id": proj.ID,
+		"repo_id":    repos[0].ID,
+		"new_task":   map[string]any{"title": "Ticket title", "repo_ids": []string{repos[0].ID}},
+	})
+	if tkChat.Title != "Ticket title" || tkChat.TitleSource != store.ChatTitleSourceUser {
+		t.Fatalf("ticket chat = %q (%q)", tkChat.Title, tkChat.TitleSource)
+	}
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: tkChat.ID, Kind: protocol.EventTitle, Text: "Agent title on ticket",
+	})
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: tkChat.ID, Kind: protocol.EventTurnEnd, StopReason: "end_turn",
+	})
+	waitFor(t, 3*time.Second, "ticket chat turn ended", func() bool {
+		s, err := cs.st.GetChatSession(context.Background(), tkChat.ID)
+		return err == nil && s.Status == protocol.ChatStatusDone
+	})
+	if after, _ := cs.st.GetChatSession(context.Background(), tkChat.ID); after.Title != "Ticket title" {
+		t.Fatalf("agent EventTitle overwrote ticket title: %q", after.Title)
+	}
+}

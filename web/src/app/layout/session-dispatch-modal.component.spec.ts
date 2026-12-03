@@ -169,6 +169,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       use_worktree: true,
       fleet_tools: false,
       title: 'Fix the flaky test',
+      title_source: 'prompt',
     });
     expect(sendTurn).toHaveBeenCalledTimes(1);
     expect(sendTurn).toHaveBeenCalledWith(expect.objectContaining({ id: 'chat-1', sid: 'c-new01' }), 'Fix the flaky test', []);
