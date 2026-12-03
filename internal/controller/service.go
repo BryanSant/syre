@@ -845,6 +845,29 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		useGitBash = selected.AgentsUseGitBash
 	}
 
+	// Resolve approval mode for dispatched agent chats and tasks:
+	// 1. Explicit req.ApprovalMode (normalized)
+	// 2. Inherit from ParentChatID (e.g. Full access Executor chat -> Full access child chats)
+	// 3. Fall back to permMode (full_access -> full-access, else auto)
+	// Always capped to auto on sandboxed workers.
+	resolvedApproval := strings.TrimSpace(req.ApprovalMode)
+	if resolvedApproval == "" && task.ParentChatID != "" {
+		if parent, pErr := s.store.GetChatSession(ctx, task.ParentChatID); pErr == nil && strings.TrimSpace(parent.ApprovalMode) != "" {
+			resolvedApproval = parent.ApprovalMode
+		}
+	}
+	if resolvedApproval == "" {
+		if permMode == store.PermissionFullAccess {
+			resolvedApproval = protocol.ApprovalModeFullAccess
+		} else {
+			resolvedApproval = protocol.ApprovalModeAuto
+		}
+	}
+	resolvedApproval = protocol.NormalizeApprovalMode(resolvedApproval)
+	if ok && selected.PermissionMode == store.PermissionSandboxed && protocol.IsFullAccessApproval(resolvedApproval) {
+		resolvedApproval = protocol.ApprovalModeAuto
+	}
+
 	startPayload := protocol.TaskStartPayload{
 		TaskID:         taskID,
 		SID:            taskSID,
@@ -860,7 +883,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		PermissionMode: string(permMode),
 		TimeoutSeconds: timeoutSecs,
 		AccountID:      req.AccountID,
-		ApprovalMode:   strings.TrimSpace(req.ApprovalMode),
+		ApprovalMode:   resolvedApproval,
 		Effort:         strings.TrimSpace(req.Effort),
 		Shell:          shell,
 		UseGitBash:     useGitBash,
@@ -906,7 +929,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			AccountID:    req.AccountID,
 			Model:        task.Model,
 			Effort:       strings.TrimSpace(req.Effort),
-			ApprovalMode: strings.TrimSpace(req.ApprovalMode),
+			ApprovalMode: resolvedApproval,
 			Cwd:          req.RepoPath,
 			FleetTools:   false,
 			ProjectID:    req.ProjectID,

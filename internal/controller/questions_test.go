@@ -443,7 +443,7 @@ func TestSideConversationForkThenAnswerWithSummary(t *testing.T) {
 		t.Fatalf("thread: %+v", q.Thread)
 	}
 	fork, err := cs.st.GetChatSession(context.Background(), q.Thread.ChatID)
-	if err != nil || fork.ForkOf != chat.ID || fork.QuestionID != q.ID || fork.ApprovalMode != "plan" {
+	if err != nil || fork.ForkOf != chat.ID || fork.QuestionID != q.ID || fork.ApprovalMode != "auto" {
 		t.Fatalf("fork chat: %+v %v", fork, err)
 	}
 	msgs, _ := cs.st.ListQuestionMessages(context.Background(), q.ID)

@@ -112,7 +112,7 @@ func TestClaudeArgvAndMCPConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	ready, _ := rec.wait(t, isKind(protocol.EventSessionReady))
-	if ready.AgentSessionID == "" || ready.ApprovalMode != "default" || ready.Model != "sonnet" {
+	if ready.AgentSessionID == "" || ready.ApprovalMode != "auto" || ready.Model != "sonnet" {
 		t.Fatalf("ready = %+v", ready)
 	}
 	args := l.last().spec.Args
@@ -120,7 +120,7 @@ func TestClaudeArgvAndMCPConfig(t *testing.T) {
 	if !slices.Equal(args[:len(want)], want) {
 		t.Fatalf("argv prefix = %v", args)
 	}
-	for flag, v := range map[string]string{"--model": "sonnet", "--effort": "high", "--permission-mode": "default", "--append-system-prompt": "You coordinate.", "--session-id": ready.AgentSessionID} {
+	for flag, v := range map[string]string{"--model": "sonnet", "--effort": "high", "--permission-mode": "auto", "--append-system-prompt": "You coordinate.", "--session-id": ready.AgentSessionID} {
 		if got := argValue(args, flag); got != v {
 			t.Errorf("%s = %q, want %q (argv %v)", flag, got, v, args)
 		}
@@ -610,17 +610,57 @@ func TestClaudeControl(t *testing.T) {
 	_ = s.Prompt(ctx, protocol.AgentChatPrompt{TurnID: "t2", Text: "y"})
 	rec.wait(t, isKind(protocol.EventTurnEnd))
 	args := l.last().spec.Args
-	if l.count() != 2 || argValue(args, "--effort") != "max" || argValue(args, "--model") != "opus" || argValue(args, "--permission-mode") != "acceptEdits" || argValue(args, "--resume") == "" {
+	if l.count() != 2 || argValue(args, "--effort") != "max" || argValue(args, "--model") != "opus" || argValue(args, "--permission-mode") != "auto" || argValue(args, "--resume") == "" {
 		t.Fatalf("restart argv = %v", args)
 	}
-	// Bypass needs a restart too.
-	if err := s.Control(ctx, protocol.AgentChatControl{ApprovalMode: "bypassPermissions"}); err != nil {
+	// Full access needs a restart too.
+	if err := s.Control(ctx, protocol.AgentChatControl{ApprovalMode: "full-access"}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Prompt(ctx, protocol.AgentChatPrompt{TurnID: "t3", Text: "z"})
 	rec.wait(t, isKind(protocol.EventTurnEnd))
 	if l.count() != 3 || argValue(l.last().spec.Args, "--permission-mode") != "bypassPermissions" {
 		t.Fatalf("bypass argv = %v", l.last().spec.Args)
+	}
+}
+
+func TestClaudeFullAccessAutoApprovesPermissions(t *testing.T) {
+	var allowed atomic.Bool
+	e, l := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
+		p.send(`{"type":"control_request","request_id":"req-perm-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git status"}}}`)
+	}})
+	inner := l.handler
+	l.handler = func(p *ccFakeProc, msg map[string]any) {
+		if msg["type"] == "control_response" {
+			if resp, ok := msg["response"].(map[string]any); ok && resp["request_id"] == "req-perm-1" {
+				if body, ok := resp["response"].(map[string]any); ok && body["behavior"] == "allow" {
+					allowed.Store(true)
+					p.send(`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn"}`)
+				}
+			}
+			return
+		}
+		inner(p, msg)
+	}
+	rec := newCCRecorder()
+	s, err := e.Open(context.Background(), Account{ID: "claude"}, protocol.AgentChatOpen{
+		Cwd: t.TempDir(), ApprovalMode: protocol.ApprovalModeFullAccess,
+	}, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "run git"}); err != nil {
+		t.Fatal(err)
+	}
+	_, evs := rec.wait(t, isKind(protocol.EventTurnEnd))
+	if !allowed.Load() {
+		t.Fatal("expected full-access to deterministically allow can_use_tool")
+	}
+	for _, ev := range evs {
+		if ev.Kind == protocol.EventElicitation {
+			t.Fatalf("full-access emitted unexpected elicitation: %+v", ev.Elicitation)
+		}
 	}
 }
 
@@ -654,7 +694,7 @@ func TestClaudeProbe(t *testing.T) {
 	if len(opus46.Efforts) != 4 || opus46.Efforts[3].ID != "max" {
 		t.Fatalf("opus 4.6 efforts = %+v", opus46.Efforts)
 	}
-	if len(a.Approvals) != 5 || a.Approvals[0].ID != "plan" || a.Approvals[4].Risk != 4 || a.DefaultApproval != "default" {
+	if len(a.Approvals) != 2 || a.Approvals[0].ID != "auto" || a.Approvals[1].ID != "full-access" || a.Approvals[1].Risk != 4 || a.DefaultApproval != "auto" {
 		t.Fatalf("approvals = %+v", a.Approvals)
 	}
 	if len(a.Usage) != 3 || a.Usage[0].Window != "five_hour" || a.Usage[1].State != "warning" || a.Usage[2].Window != "seven_day_fable" || a.UsageNote != "" {

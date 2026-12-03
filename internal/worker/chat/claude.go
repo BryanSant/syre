@@ -335,7 +335,7 @@ func (s *claudeSession) argsLocked() ([]string, error) {
 	if s.effort != "" {
 		args = append(args, "--effort", s.effort)
 	}
-	args = append(args, "--permission-mode", s.mode)
+	args = append(args, "--permission-mode", claudeCLIMode(s.mode))
 	if len(s.opts.MCPServers) > 0 {
 		if s.mcpFile == "" {
 			path, err := claudeWriteMCPConfig(s.opts.MCPServers)
@@ -496,7 +496,9 @@ func (s *claudeSession) ensureProc(ctx context.Context) error {
 	_ = unmarshal(res, &init)
 	if init.Mode != "" {
 		s.mu.Lock()
-		s.mode = init.Mode
+		if s.mode != protocol.ApprovalModeFullAccess {
+			s.mode = claudeModeID(init.Mode)
+		}
 		s.mu.Unlock()
 	}
 	return nil
@@ -862,14 +864,14 @@ func (s *claudeSession) Control(ctx context.Context, c protocol.AgentChatControl
 		mode := claudeModeID(c.ApprovalMode)
 		s.mu.Lock()
 		running := s.proc != nil
-		launchedBypass := s.launchedMode == "bypassPermissions"
+		launchedBypass := s.launchedMode == protocol.ApprovalModeFullAccess
 		s.mu.Unlock()
 		switch {
 		case !running:
 			s.mu.Lock()
 			s.mode = mode
 			s.mu.Unlock()
-		case mode == "bypassPermissions" && !launchedBypass:
+		case mode == protocol.ApprovalModeFullAccess && !launchedBypass:
 			// The CLI refuses a live switch into bypass unless it was launched with it.
 			s.mu.Lock()
 			s.mode = mode
@@ -878,7 +880,7 @@ func (s *claudeSession) Control(ctx context.Context, c protocol.AgentChatControl
 			notes = append(notes, "Full access applies from the next message (claude restarts with the conversation resumed)")
 		default:
 			cctx, cancel := context.WithTimeout(ctx, claudeCtlTimeout)
-			_, err := s.control(cctx, map[string]any{"subtype": "set_permission_mode", "mode": mode})
+			_, err := s.control(cctx, map[string]any{"subtype": "set_permission_mode", "mode": claudeCLIMode(mode)})
 			cancel()
 			if err != nil {
 				return fmt.Errorf("set approval mode %q: %w", mode, err)
@@ -1209,7 +1211,7 @@ func (s *claudeSession) handleSystem(l *claudeLine) {
 		}
 		s.hasTranscript = true
 		if l.PermissionMode != "" {
-			s.mode = l.PermissionMode
+			s.mode = claudeModeID(l.PermissionMode)
 		}
 		ev := protocol.AgentChatEvent{Kind: protocol.EventSessionReady, AgentSessionID: s.sessionID, Model: l.Model, Effort: s.effort, ApprovalMode: s.mode}
 		if s.turn != nil {
@@ -1222,7 +1224,7 @@ func (s *claudeSession) handleSystem(l *claudeLine) {
 	case "status":
 		if l.PermissionMode != "" {
 			s.mu.Lock()
-			s.mode = l.PermissionMode
+			s.mode = claudeModeID(l.PermissionMode)
 			s.mu.Unlock()
 		}
 	case "task_started", "task_progress", "task_updated", "task_notification":
@@ -1913,7 +1915,10 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 		}
 	}
 	if el.Kind == protocol.ElicitPermission {
-		if s.opts.AutoApproveWorkdir && allowInWorkdir(s.opts.Cwd, s.opts.EngineWorktrees, tc, req.Input) {
+		s.mu.Lock()
+		fullAccess := protocol.IsFullAccessApproval(s.mode)
+		s.mu.Unlock()
+		if fullAccess || (s.opts.AutoApproveWorkdir && allowInWorkdir(s.opts.Cwd, s.opts.EngineWorktrees, tc, req.Input)) {
 			input := req.Input
 			if len(input) == 0 {
 				input = jsontext.Value("{}")
@@ -2160,25 +2165,25 @@ func claudePlan(input jsontext.Value) []protocol.AgentPlanItem {
 
 // --- Approval modes -------------------------------------------------------------------
 
-// claudeModeID normalizes an approval mode id ("manual" is the CLI's flag spelling of the
-// mode it reports as "default").
+// claudeModeID normalizes any Syre or legacy Claude permission mode id into
+// one of the two canonical Syre modes ("auto" or "full-access").
 func claudeModeID(id string) string {
-	switch id {
-	case "", "manual", "ask":
-		return "default"
-	}
-	return id
+	return protocol.NormalizeApprovalMode(id)
 }
 
-// claudeApprovalModes are the --permission-mode values of claude 2.1.x, risk-ordered.
-// (The CLI also accepts dontAsk: deny anything not pre-approved; not offered in the UI.)
+// claudeCLIMode maps a canonical Syre approval mode id to claude's --permission-mode value.
+func claudeCLIMode(id string) string {
+	if protocol.IsFullAccessApproval(id) {
+		return "bypassPermissions"
+	}
+	return "auto"
+}
+
+// claudeApprovalModes are Syre's two approval modes for Claude, risk-ordered.
 func claudeApprovalModes() []protocol.AgentApprovalMode {
 	return []protocol.AgentApprovalMode{
-		{ID: "plan", Label: "Plan", Description: "Read-only: Claude explores and proposes a plan, but edits nothing and runs no commands.", Risk: 0, Icon: "eye"},
-		{ID: "default", Label: "Ask", Description: "Claude asks before editing files or running commands (unless your Claude settings already allow them).", Risk: 1, Icon: "hand"},
-		{ID: "acceptEdits", Label: "Accept edits", Description: "File edits in the workspace are applied without asking; commands still ask.", Risk: 2, Icon: "edit"},
-		{ID: "auto", Label: "Auto", Description: "A safety classifier approves routine actions and asks only for risky ones.", Risk: 3, Icon: "shield-check"},
-		{ID: "bypassPermissions", Label: "Full access", Description: "Never asks: every tool call runs without approval. Use only in a sandbox.", Risk: 4, Icon: "shield-alert"},
+		{ID: protocol.ApprovalModeAuto, Label: "Auto", Description: "Claude's built-in auto mode: approves routine actions and asks on risky ones.", Risk: 3, Icon: "shield-check"},
+		{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Description: "Auto-approve every tool request without asking.", Risk: 4, Icon: "shield-alert"},
 	}
 }
 

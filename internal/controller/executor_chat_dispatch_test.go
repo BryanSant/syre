@@ -105,3 +105,86 @@ func TestExecutorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *testin
 	}
 	w.expect(protocol.MsgTaskStart, 3*time.Second)
 }
+
+func TestExecutorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testing.T) {
+	cs := newChatServer(t)
+	ctx := context.Background()
+
+	// Connect one full-access worker and one sandboxed worker, both offering agy.
+	agyAcct := protocol.AgentAccount{
+		ID: "agy", Agent: "agy", Label: "Antigravity", IsDefault: true, ChatSupported: true,
+		Auth: protocol.AgentAuthStatus{State: protocol.AuthOK},
+		Approvals: []protocol.AgentApprovalMode{
+			{ID: protocol.ApprovalModeAuto, Label: "Auto", Risk: 3},
+			{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Risk: 4},
+		},
+		DefaultApproval: protocol.ApprovalModeAuto,
+	}
+	infoFull := testWorkerInfo("w-full-exec", "full-box")
+	infoFull.Agents = []string{"agy"}
+	wFull := cs.connectWorker(t, infoFull, nil, "w-full-exec")
+	wFull.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{agyAcct}})
+
+	infoSand := testWorkerInfo("w-sand-exec", "sand-box")
+	infoSand.Agents = []string{"agy"}
+	infoSand.PermissionMode = protocol.PermissionSandboxed
+	wSand := cs.connectWorker(t, infoSand, nil, "w-sand-exec")
+	wSand.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{agyAcct}})
+
+	waitFor(t, 3*time.Second, "accounts stored", func() bool {
+		a, _ := cs.st.ListAgentAccounts(ctx, "w-full-exec")
+		b, _ := cs.st.ListAgentAccounts(ctx, "w-sand-exec")
+		return len(a) == 1 && len(b) == 1
+	})
+
+	// Create parent Executor chat explicitly set to Full access.
+	now := time.Now().UTC()
+	parent := store.ChatSession{
+		ID: "c-exec-full", SID: "c-efull", Title: "Executor", Backend: store.ChatBackendAgent,
+		WorkerID: "w-full-exec", Agent: "agy", AccountID: "agy",
+		ApprovalMode: protocol.ApprovalModeFullAccess, FleetTools: true,
+		Status: protocol.ChatStatusIdle, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := cs.st.CreateChatSession(ctx, parent); err != nil {
+		t.Fatal(err)
+	}
+
+	execCtx := withChatOrigin(withCause(ctx, store.Cause{Actor: store.ActorExecutor, ActorID: parent.ID}), parent.ID, true)
+	resFull, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
+		WorkerSelector: WorkerSelector{WorkerID: "w-full-exec"},
+		Agent:          "agy",
+		RepoPath:       "/repo",
+		Prompt:         "check git status",
+	})
+	if err != nil {
+		t.Fatalf("DispatchTask full: %v", err)
+	}
+	openFull := decodeOpen(t, wFull)
+	if openFull.ApprovalMode != protocol.ApprovalModeFullAccess {
+		t.Fatalf("child chat ApprovalMode = %q, want %q", openFull.ApprovalMode, protocol.ApprovalModeFullAccess)
+	}
+	gotChild, err := cs.st.GetChatSession(ctx, resFull.ChatID)
+	if err != nil || gotChild.ApprovalMode != protocol.ApprovalModeFullAccess {
+		t.Fatalf("stored child chat ApprovalMode = %q (err=%v), want %q", gotChild.ApprovalMode, err, protocol.ApprovalModeFullAccess)
+	}
+
+	// Same parent dispatching onto a sandboxed worker must cap at auto.
+	resSand, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
+		WorkerSelector: WorkerSelector{WorkerID: "w-sand-exec"},
+		Agent:          "agy",
+		PermissionMode: string(store.PermissionSandboxed),
+		RepoPath:       "/repo",
+		Prompt:         "check git status",
+	})
+	if err != nil {
+		t.Fatalf("DispatchTask sandboxed: %v", err)
+	}
+	openSand := decodeOpen(t, wSand)
+	if openSand.ApprovalMode != protocol.ApprovalModeAuto {
+		t.Fatalf("sandboxed child chat ApprovalMode = %q, want %q", openSand.ApprovalMode, protocol.ApprovalModeAuto)
+	}
+	gotSand, err := cs.st.GetChatSession(ctx, resSand.ChatID)
+	if err != nil || gotSand.ApprovalMode != protocol.ApprovalModeAuto {
+		t.Fatalf("stored sandboxed child chat ApprovalMode = %q (err=%v), want %q", gotSand.ApprovalMode, err, protocol.ApprovalModeAuto)
+	}
+}

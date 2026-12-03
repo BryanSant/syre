@@ -53,6 +53,29 @@ export function defaultApproval(account: AgentAccount | null | undefined): strin
   return modes.find((m) => m.id === account?.default_approval_mode)?.id ?? modes[0]?.id ?? '';
 }
 
+const FULL_ACCESS_IDS = new Set([
+  'full-access',
+  'full_access',
+  'bypasspermissions',
+  'bypass',
+  'skip-permissions',
+  'dangerously-skip-permissions',
+  'always-approve',
+  'allow-all',
+  'allowall',
+  'autopilot',
+  'danger-full-access',
+  'yolo',
+  'force',
+]);
+
+/** Maps any legacy per-engine approval mode id into Syre's canonical 'auto' or 'full-access'. */
+export function normalizeApprovalMode(id: string | null | undefined): string {
+  const norm = (id ?? '').trim().toLowerCase();
+  if (!norm) return '';
+  return FULL_ACCESS_IDS.has(norm) ? 'full-access' : 'auto';
+}
+
 /**
  * Makes a selection valid for `account`: keeps model / effort / approval when the account
  * supports them, otherwise falls back to that account's defaults. Used on account switch.
@@ -63,9 +86,12 @@ export function normalizeSelection(sel: ComposerSelection, account: AgentAccount
   const efforts = effortsFor(model);
   const effort = efforts.some((e) => e.id === sel.effort) ? sel.effort : defaultEffort(model);
   const approvals = account.approval_modes ?? [];
+  const canonical = normalizeApprovalMode(sel.approvalMode);
   const approvalMode = approvals.some((m) => m.id === sel.approvalMode && approvalEnabled(m))
     ? sel.approvalMode
-    : defaultApproval(account);
+    : approvals.some((m) => m.id === canonical && approvalEnabled(m))
+      ? canonical
+      : defaultApproval(account);
   return { ...sel, accountId: account.id, model: model?.id ?? '', effort, approvalMode };
 }
 

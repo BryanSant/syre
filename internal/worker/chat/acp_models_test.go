@@ -160,6 +160,9 @@ func TestACPModesMatchFixtures(t *testing.T) {
 	for _, agent := range []string{"agy"} {
 		_, res := loadFixture(t, agent)
 		for _, ap := range acpAdapters[agent].Approvals {
+			if ap.ACPMode == "" {
+				continue
+			}
 			found := false
 			for _, m := range res.Modes.AvailableModes {
 				found = found || m.ID == ap.ACPMode

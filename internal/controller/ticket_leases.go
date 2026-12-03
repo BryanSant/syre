@@ -92,41 +92,19 @@ func (h *Hub) ticketApprovalPolicy(ctx context.Context, ticketID string) string 
 	return store.AutonomyApprovalAutonomous
 }
 
-// guardedMaxRisk is the highest approval risk a ticket chat may use while the
-// worker's workdir guard still sees every command: risk 2 ("accept edits") applies
-// file edits but still asks before commands, so the guard can auto-approve
-// in-workdir commands and escalate the rest. Risk 3+ modes ("auto", full access)
-// skip the prompts the guard depends on.
-const guardedMaxRisk = 2
-
-// ticketApprovalMode selects the most autonomous approval mode for a ticket chat that
-// keeps every command visible to the workdir guard, never exceeding the machine's
-// sandbox posture. Codex is the exception: full-auto runs inside its OS sandbox
-// (workspace-write, no network), which confines it to the workdir by itself.
+// ticketApprovalMode selects the autonomous approval mode for a ticket chat:
+// Full access on non-sandboxed workers, capped at SandboxMaxRisk (Auto) on
+// sandboxed workers.
 func ticketApprovalMode(agent string, sandboxed bool, acct *protocol.AgentAccount) string {
-	maxRisk := guardedMaxRisk
-	if sandboxed && protocol.SandboxMaxRisk < maxRisk {
+	maxRisk := 4
+	if sandboxed {
 		maxRisk = protocol.SandboxMaxRisk
 	}
-	var mode string
-	switch strings.ToLower(strings.TrimSpace(agent)) {
-	case "claude":
-		mode = "acceptEdits"
-	case "codex":
-		mode = "full-auto"
-	}
 	if acct == nil || len(acct.Approvals) == 0 {
-		return mode
-	}
-	if mode != "" {
-		for _, m := range acct.Approvals {
-			if m.ID == mode {
-				if m.Disabled != "" || (sandboxed && m.Risk > protocol.SandboxMaxRisk) {
-					return highestSafeApprovalMode(acct.Approvals, maxRisk)
-				}
-				return mode
-			}
+		if sandboxed {
+			return protocol.ApprovalModeAuto
 		}
+		return protocol.ApprovalModeFullAccess
 	}
 	return highestSafeApprovalMode(acct.Approvals, maxRisk)
 }

@@ -1,6 +1,9 @@
 package protocol
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Agent chat: chatting with a subscription-backed agent CLI (claude, codex, grok, agy,
 // copilot, muse) through its structured headless protocol, never a TTY:
@@ -638,6 +641,46 @@ type AgentApprovalMode struct {
 	// Disabled, when set, explains why the mode can't be used on this worker (e.g.
 	// syred runs with --sandbox, which refuses full-access modes).
 	Disabled string `json:"disabled,omitempty"`
+}
+
+// Canonical Syre approval mode IDs shared across every engine.
+const (
+	ApprovalModeAuto       = "auto"
+	ApprovalModeFullAccess = "full-access"
+)
+
+// KnownApprovalMode maps a known Syre or legacy per-engine approval mode ID
+// into one of the two canonical modes ("auto" or "full-access"). Returns ("", false)
+// for unrecognized values.
+func KnownApprovalMode(id string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "full-access", "full_access", "bypasspermissions", "bypass",
+		"skip-permissions", "dangerously-skip-permissions",
+		"always-approve", "allow-all", "allowall", "autopilot",
+		"danger-full-access", "yolo", "force":
+		return ApprovalModeFullAccess, true
+	case "auto", "default", "ask", "manual", "plan",
+		"accept-edits", "acceptedits", "dontask",
+		"read-only", "untrusted", "on-request", "full-auto",
+		"agent", "onrequest", "promptunmatched", "denyunmatched":
+		return ApprovalModeAuto, true
+	default:
+		return "", false
+	}
+}
+
+// NormalizeApprovalMode maps any Syre or legacy per-engine approval mode ID
+// into one of the two canonical modes ("auto" or "full-access").
+func NormalizeApprovalMode(id string) string {
+	if m, ok := KnownApprovalMode(id); ok {
+		return m
+	}
+	return ApprovalModeAuto
+}
+
+// IsFullAccessApproval reports whether id represents Full access mode.
+func IsFullAccessApproval(id string) bool {
+	return NormalizeApprovalMode(id) == ApprovalModeFullAccess
 }
 
 // SandboxMaxRisk is the highest approval-mode risk a --sandbox worker allows.

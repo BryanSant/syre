@@ -86,7 +86,7 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 		Label:           acct.Label,
 		IsDefault:       acct.IsDefault,
 		Approvals:       claudeApprovalModes(),
-		DefaultApproval: "default",
+		DefaultApproval: protocol.ApprovalModeAuto,
 		ChatSupported:   true,
 		Fork:            true, // --resume <id> --fork-session
 		CheckedAt:       e.now().UTC(),

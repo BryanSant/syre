@@ -132,14 +132,16 @@ func (h *Hub) canFork(ctx context.Context, cs store.ChatSession) (bool, string) 
 	return true, ""
 }
 
-// readOnlyMode returns the account's read-only (risk 0) approval mode, if any.
+// readOnlyMode returns the account's lowest-risk available approval mode (e.g. plan
+// or auto), if any.
 func readOnlyMode(a protocol.AgentAccount) string {
+	best, bestRisk := "", 1<<30
 	for _, m := range a.Approvals {
-		if m.Risk == 0 && m.Disabled == "" {
-			return m.ID
+		if m.Disabled == "" && m.Risk < bestRisk {
+			best, bestRisk = m.ID, m.Risk
 		}
 	}
-	return ""
+	return best
 }
 
 func (h *Hub) createThreadChat(ctx context.Context, q store.Question, asker store.ChatSession, answerer, note string) (store.ChatSession, *store.QuestionThread, error) {

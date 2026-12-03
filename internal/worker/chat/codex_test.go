@@ -160,13 +160,15 @@ func TestCodexProbeLoggedOut(t *testing.T) {
 	if len(a.Models[0].Efforts) == 0 || a.Models[0].DefaultEffort == "" {
 		t.Fatalf("efforts = %+v", a.Models[0])
 	}
-	if len(a.Usage) != 0 || a.UsageNote == "" || len(a.Approvals) != 5 || a.DefaultApproval != "on-request" {
+	if len(a.Usage) != 0 || a.UsageNote == "" || len(a.Approvals) != 2 || a.DefaultApproval != "auto" {
 		t.Fatalf("usage/approvals = %+v %q %+v", a.Usage, a.UsageNote, a.Approvals)
 	}
-	for i, m := range a.Approvals {
-		if m.Risk != i {
+	prevRisk := -1
+	for _, m := range a.Approvals {
+		if m.Risk <= prevRisk {
 			t.Fatalf("approval modes not risk-ordered: %+v", a.Approvals)
 		}
+		prevRisk = m.Risk
 	}
 }
 
@@ -245,10 +247,10 @@ func TestCodexTurnWithApproval(t *testing.T) {
 			p.send(l)
 		}
 	}
-	s, rec := openCodex(t, e, protocol.AgentChatOpen{Cwd: "/work", ApprovalMode: "untrusted", Model: "gpt-6.2-astra", Effort: "high",
+	s, rec := openCodex(t, e, protocol.AgentChatOpen{Cwd: "/work", ApprovalMode: "auto", Model: "gpt-6.2-astra", Effort: "high",
 		SystemPrompt: "Be brief.", MCPServers: []protocol.AgentMCPServer{{Name: "syre", URL: "http://hub/mcp", Headers: map[string]string{"Authorization": "Bearer x"}}}})
 	ts := f.lastCall("thread/start")["params"].(map[string]any)
-	if ts["approvalPolicy"] != "untrusted" || ts["sandbox"] != "workspace-write" || ts["developerInstructions"] != "Be brief." ||
+	if ts["approvalPolicy"] != "on-request" || ts["sandbox"] != "workspace-write" || ts["developerInstructions"] != "Be brief." ||
 		ts["config"].(map[string]any)["mcp_servers"].(map[string]any)["syre"].(map[string]any)["url"] != "http://hub/mcp" {
 		t.Fatalf("thread/start = %v", ts)
 	}
@@ -257,7 +259,7 @@ func TestCodexTurnWithApproval(t *testing.T) {
 	}
 	tsp := f.lastCall("turn/start")["params"].(map[string]any)
 	sp := tsp["sandboxPolicy"].(map[string]any)
-	if tsp["model"] != "gpt-6.2-astra" || tsp["effort"] != "high" || tsp["approvalPolicy"] != "untrusted" || sp["type"] != "workspaceWrite" || tsp["threadId"] != "thr_1" {
+	if tsp["model"] != "gpt-6.2-astra" || tsp["effort"] != "high" || tsp["approvalPolicy"] != "on-request" || sp["type"] != "workspaceWrite" || tsp["threadId"] != "thr_1" {
 		t.Fatalf("turn/start = %v", tsp)
 	}
 	el, before := rec.wait(t, isKind(protocol.EventElicitation))
@@ -426,11 +428,41 @@ func TestCodexLimitsAndErrorInfo(t *testing.T) {
 	if len(l) != 1 || l[0].Window != "monthly" || l[0].State != "exhausted" {
 		t.Fatalf("limits = %+v", l)
 	}
-	if a, sb := codexMode("read-only"); a != "on-request" || sb != "read-only" {
+	if a, sb := codexMode("full-access"); a != "never" || sb != "danger-full-access" {
 		t.Fatal(a, sb)
 	}
-	if codexModeID("bogus") != "on-request" {
+	if a, sb := codexMode("auto"); a != "on-request" || sb != "workspace-write" {
+		t.Fatal(a, sb)
+	}
+	if codexModeID("bogus") != "auto" {
 		t.Fatal("unknown mode not defaulted")
+	}
+}
+
+func TestCodexFullAccessAutoApprovesPermissions(t *testing.T) {
+	e, f, _ := newTestCodex(t, true)
+	lines := readFixtureLines(t, "testdata/codex/turn_exec.jsonl")
+	f.onTurn = func(p *ccFakeProc, _ int) {
+		for _, l := range lines {
+			if strings.Contains(l, "__wait_response") {
+				r := <-f.responses
+				if r["result"].(map[string]any)["decision"] != "acceptForSession" {
+					t.Errorf("full-access approval answer = %v", r)
+				}
+				continue
+			}
+			p.send(l)
+		}
+	}
+	s, rec := openCodex(t, e, protocol.AgentChatOpen{Cwd: "/work", ApprovalMode: protocol.ApprovalModeFullAccess})
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "list files"}); err != nil {
+		t.Fatal(err)
+	}
+	_, evs := rec.wait(t, isKind(protocol.EventTurnEnd))
+	for _, ev := range evs {
+		if ev.Kind == protocol.EventElicitation {
+			t.Fatalf("full-access emitted unexpected elicitation: %+v", ev.Elicitation)
+		}
 	}
 }
 

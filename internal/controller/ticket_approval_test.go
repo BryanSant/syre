@@ -13,24 +13,15 @@ import (
 
 func TestTicketApprovalModeSelectionAndSandboxCap(t *testing.T) {
 	t.Parallel()
-	claudeModes := []protocol.AgentApprovalMode{
-		{ID: "plan", Risk: 0},
-		{ID: "default", Risk: 1},
-		{ID: "acceptEdits", Risk: 2},
-		{ID: "auto", Risk: 3},
-		{ID: "bypassPermissions", Risk: 4},
+	canonicalModes := []protocol.AgentApprovalMode{
+		{ID: protocol.ApprovalModeAuto, Risk: 3},
+		{ID: protocol.ApprovalModeFullAccess, Risk: 4},
 	}
-	claudeSandboxed := []protocol.AgentApprovalMode{
-		{ID: "plan", Risk: 0},
-		{ID: "default", Risk: 1},
-		{ID: "acceptEdits", Risk: 2},
-		{ID: "auto", Risk: 3},
-		{ID: "bypassPermissions", Risk: 4, Disabled: protocol.SandboxDisabledReason},
+	canonicalSandboxed := []protocol.AgentApprovalMode{
+		{ID: protocol.ApprovalModeAuto, Risk: 3},
+		{ID: protocol.ApprovalModeFullAccess, Risk: 4, Disabled: protocol.SandboxDisabledReason},
 	}
 
-	acpModes := &protocol.AgentAccount{Approvals: []protocol.AgentApprovalMode{
-		{ID: "default", Risk: 1}, {ID: "accept-edits", Risk: 2}, {ID: "auto", Risk: 3}, {ID: "full-access", Risk: 4},
-	}}
 	cases := []struct {
 		name      string
 		agent     string
@@ -38,27 +29,23 @@ func TestTicketApprovalModeSelectionAndSandboxCap(t *testing.T) {
 		acct      *protocol.AgentAccount
 		want      string
 	}{
-		// Claude stays where commands still prompt, so the workdir guard sees them.
-		{"claude_full_access", "claude", false, &protocol.AgentAccount{Approvals: claudeModes}, "acceptEdits"},
-		{"claude_sandboxed", "claude", true, &protocol.AgentAccount{Approvals: claudeSandboxed}, "acceptEdits"},
-		// Codex full-auto is confined by its own OS sandbox.
-		{"codex_full_access", "codex", false, nil, "full-auto"},
-		{"codex_sandboxed", "codex", true, nil, "full-auto"},
-		// ACP agents get the highest mode that still asks before commands (risk <= 2), never auto.
-		{"agy_full_access", "agy", false, acpModes, "accept-edits"},
-		{"agy_sandboxed", "agy", true, acpModes, "accept-edits"},
-		{"grok_unknown_modes", "grok", false, nil, ""},
-		{"mock", "mock", false, acpModes, "accept-edits"},
+		{"claude_full_access", "claude", false, &protocol.AgentAccount{Approvals: canonicalModes}, protocol.ApprovalModeFullAccess},
+		{"claude_sandboxed", "claude", true, &protocol.AgentAccount{Approvals: canonicalSandboxed}, protocol.ApprovalModeAuto},
+		{"codex_full_access", "codex", false, nil, protocol.ApprovalModeFullAccess},
+		{"codex_sandboxed", "codex", true, nil, protocol.ApprovalModeAuto},
+		{"agy_full_access", "agy", false, &protocol.AgentAccount{Approvals: canonicalModes}, protocol.ApprovalModeFullAccess},
+		{"agy_sandboxed", "agy", true, &protocol.AgentAccount{Approvals: canonicalSandboxed}, protocol.ApprovalModeAuto},
+		{"grok_unknown_modes", "grok", false, nil, protocol.ApprovalModeFullAccess},
+		{"mock", "mock", false, &protocol.AgentAccount{Approvals: canonicalModes}, protocol.ApprovalModeFullAccess},
 		{
 			name:      "sandbox_cap_fallback_on_disabled_mode",
 			agent:     "agy",
 			sandboxed: true,
 			acct: &protocol.AgentAccount{Approvals: []protocol.AgentApprovalMode{
-				{ID: "default", Risk: 1},
-				{ID: "accept-edits", Risk: 2},
-				{ID: "auto", Risk: 4, Disabled: protocol.SandboxDisabledReason},
+				{ID: protocol.ApprovalModeAuto, Risk: 3},
+				{ID: protocol.ApprovalModeFullAccess, Risk: 4, Disabled: protocol.SandboxDisabledReason},
 			}},
-			want: "accept-edits",
+			want: protocol.ApprovalModeAuto,
 		},
 	}
 	for _, tc := range cases {

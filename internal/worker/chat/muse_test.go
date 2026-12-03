@@ -51,7 +51,7 @@ func TestACPCatalogMuse(t *testing.T) {
 
 func TestMuseApprovalModes(t *testing.T) {
 	ad := acpAdapters["muse"]
-	if ad.DefaultApproval != "onRequest" {
+	if ad.DefaultApproval != "auto" {
 		t.Fatalf("default = %q", ad.DefaultApproval)
 	}
 	_, res := loadFixture(t, "muse")
@@ -60,10 +60,10 @@ func TestMuseApprovalModes(t *testing.T) {
 			t.Errorf("mode %q has no Syre approval", m.ID)
 		}
 	}
-	if got := ad.approvalForACPMode("allowAll", "onRequest"); got != "allowAll" {
+	if got := ad.approvalForACPMode("allowAll", "auto"); got != "full-access" {
 		t.Errorf("approvalForACPMode = %q", got)
 	}
-	if got := ad.argv(acpLaunch{Approval: "allowAll"}); !slices.Equal(got, []string{"acp", "--trust-workspace"}) {
+	if got := ad.argv(acpLaunch{Approval: "full-access"}); !slices.Equal(got, []string{"acp", "--trust-workspace"}) {
 		t.Errorf("argv = %v", got)
 	}
 }
@@ -71,20 +71,20 @@ func TestMuseApprovalModes(t *testing.T) {
 func TestACPControlMuseModelAndMode(t *testing.T) {
 	s, rec, logPath := openFake(t, fakeOpts{agent: "muse", fixture: "muse", scenario: "basic"}, protocol.AgentChatOpen{})
 	ready := rec.waitKind(t, protocol.EventSessionReady)
-	if ready.Model != "muse-spark-1.3-contributor" || ready.Effort != "xhigh" || ready.ApprovalMode != "onRequest" {
+	if ready.Model != "muse-spark-1.3-contributor" || ready.Effort != "xhigh" || ready.ApprovalMode != "auto" {
 		t.Fatalf("ready = %+v", ready)
 	}
-	if err := s.Control(context.Background(), protocol.AgentChatControl{Model: "muse-wonder-1.0", ApprovalMode: "denyUnmatched"}); err != nil {
+	if err := s.Control(context.Background(), protocol.AgentChatControl{Model: "muse-wonder-1.0", ApprovalMode: "full-access"}); err != nil {
 		t.Fatal(err)
 	}
 	rec.wait(t, "second ready", func(ev protocol.AgentChatEvent) bool {
-		return ev.Kind == protocol.EventSessionReady && ev.Model == "muse-wonder-1.0" && ev.ApprovalMode == "denyUnmatched"
+		return ev.Kind == protocol.EventSessionReady && ev.Model == "muse-wonder-1.0" && ev.ApprovalMode == "full-access"
 	})
 	log := readLog(t, logPath)
 	if !strings.Contains(log, "argv acp --trust-workspace") {
 		t.Errorf("muse not launched as `acp --trust-workspace`: %s", log)
 	}
-	for _, want := range []string{`"configId":"model"`, `"value":"muse-wonder-1.0"`, `"modeId":"denyUnmatched"`} {
+	for _, want := range []string{`"configId":"model"`, `"value":"muse-wonder-1.0"`, `"modeId":"allowAll"`} {
 		if !strings.Contains(log, want) {
 			t.Errorf("log lacks %s", want)
 		}

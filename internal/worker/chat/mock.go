@@ -112,11 +112,8 @@ var mockModels = []protocol.AgentModel{
 }
 
 var mockApprovals = []protocol.AgentApprovalMode{
-	{ID: "plan", Label: "Plan", Description: "Read-only: proposes changes", Risk: 0, Icon: "eye"},
-	{ID: "default", Label: "Ask", Description: "Asks before edits and commands", Risk: 1, Icon: "hand"},
-	{ID: "accept-edits", Label: "Accept edits", Description: "Edits freely, asks before commands", Risk: 2, Icon: "edit"},
-	{ID: "auto", Label: "Auto", Description: "Approves safe actions itself", Risk: 3, Icon: "shield-check"},
-	{ID: "full-access", Label: "Full access", Description: "Never asks", Risk: 4, Icon: "shield-alert"},
+	{ID: protocol.ApprovalModeAuto, Label: "Auto", Description: "Approves safe actions itself", Risk: 3, Icon: "shield-check"},
+	{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Description: "Auto-approve every tool request without asking.", Risk: 4, Icon: "shield-alert"},
 }
 
 // Probe implements Engine: two plans with different usage, no process spawned.
@@ -129,7 +126,7 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 		Auth:   protocol.AgentAuthStatus{State: protocol.AuthOK, Method: "oauth", Email: "mock@example.com"},
 		Plan:   "max",
 		Models: append([]protocol.AgentModel(nil), mockModels...), ModelsSource: "discovered", DefaultModel: "mock-smart",
-		Approvals: append([]protocol.AgentApprovalMode(nil), mockApprovals...), DefaultApproval: "default",
+		Approvals: append([]protocol.AgentApprovalMode(nil), mockApprovals...), DefaultApproval: protocol.ApprovalModeAuto,
 		Usage: []protocol.AgentRateLimit{
 			{Window: "five_hour", UsedPercent: 12, ResetsAt: &five, State: "ok"},
 			{Window: "seven_day", UsedPercent: 40, ResetsAt: &week, State: "ok"},
@@ -182,10 +179,7 @@ func (e *MockEngine) Open(ctx context.Context, acct Account, opts protocol.Agent
 	if model == "" {
 		model = "mock-smart"
 	}
-	mode := opts.ApprovalMode
-	if mode == "" {
-		mode = "default"
-	}
+	mode := protocol.NormalizeApprovalMode(opts.ApprovalMode)
 	s := &mockSession{
 		eng: e, acct: acct, emit: emit, sid: sid, opts: opts, forkOf: forkOf,
 		model: model, effort: opts.Effort, mode: mode, resumed: opts.AgentSessionID != "",
@@ -338,7 +332,7 @@ func (s *mockSession) Control(_ context.Context, c protocol.AgentChatControl) er
 		s.effort = c.Effort
 	}
 	if c.ApprovalMode != "" {
-		s.mode = c.ApprovalMode
+		s.mode = protocol.NormalizeApprovalMode(c.ApprovalMode)
 	}
 	cancel := s.cancel
 	model, effort, mode := s.model, s.effort, s.mode
@@ -602,15 +596,24 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	case strings.Contains(text, "permission_outside"):
 		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: rm -rf /etc/important", Status: "pending", Input: `{"command":"rm -rf /etc/important"}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
-		el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf /etc/important?", Detail: tool.Input, ToolCall: tool,
-			Options: []protocol.AgentElicitationOption{
-				{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
-				{ID: "reject_once", Label: "Reject", Kind: "reject_once"},
-			}}
-		ans, ok := s.ask(ctx, turn, el)
-		if !ok {
-			s.cancelled(turn)
-			return
+		s.mu.Lock()
+		fullAccess := protocol.IsFullAccessApproval(s.mode)
+		s.mu.Unlock()
+		var ans protocol.AgentChatRespond
+		if fullAccess {
+			ans = protocol.AgentChatRespond{OptionID: "allow_always"}
+		} else {
+			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf /etc/important?", Detail: tool.Input, ToolCall: tool,
+				Options: []protocol.AgentElicitationOption{
+					{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
+					{ID: "reject_once", Label: "Reject", Kind: "reject_once"},
+				}}
+			var ok bool
+			ans, ok = s.ask(ctx, turn, el)
+			if !ok {
+				s.cancelled(turn)
+				return
+			}
 		}
 		done := *tool
 		reply := "Permission denied, so I left /etc/important alone."
@@ -629,8 +632,11 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	case strings.Contains(text, "permission"):
 		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: rm -rf build/", Status: "pending", Input: `{"command":"rm -rf build/"}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
+		s.mu.Lock()
+		fullAccess := protocol.IsFullAccessApproval(s.mode)
+		s.mu.Unlock()
 		var ans protocol.AgentChatRespond
-		if s.opts.AutoApproveWorkdir && allowInWorkdir(s.opts.Cwd, s.opts.EngineWorktrees, tool, []byte(tool.Input)) {
+		if fullAccess || (s.opts.AutoApproveWorkdir && allowInWorkdir(s.opts.Cwd, s.opts.EngineWorktrees, tool, []byte(tool.Input))) {
 			ans = protocol.AgentChatRespond{OptionID: "allow_once"}
 		} else {
 			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf build/?", ToolCall: tool,

@@ -26,10 +26,10 @@ func flagValue(v string) string {
 
 // fullAccessModes are approval modes that never ask and/or disable the sandbox.
 var fullAccessModes = map[string][]string{
-	"claude":  {"bypassPermissions"},
-	"grok":    {"bypassPermissions"},
+	"claude":  {"full-access", "bypassPermissions"},
+	"grok":    {"full-access", "always-approve", "bypassPermissions"},
 	"codex":   {"full-access", "danger-full-access", "yolo"},
-	"agy":     {"full-access", "bypass", "yolo", "dangerously-skip-permissions"},
+	"agy":     {"full-access", "skip-permissions", "bypass", "yolo", "dangerously-skip-permissions"},
 	"copilot": {"full-access", "allow-all", "yolo"},
 	"muse":    {"full-access", "allowAll", "yolo"},
 }
@@ -57,6 +57,9 @@ var claudeStyleModes = map[string]bool{
 // permissionModeFlag returns the claude/grok --permission-mode value for mode ("" = none).
 func permissionModeFlag(mode string) string {
 	mode = flagValue(mode)
+	if strings.EqualFold(mode, "full-access") {
+		return "bypassPermissions"
+	}
 	if claudeStyleModes[mode] {
 		return mode
 	}

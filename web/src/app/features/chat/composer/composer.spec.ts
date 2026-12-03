@@ -53,6 +53,24 @@ describe('composer logic', () => {
     expect(defaultApproval({ ...first, default_approval_mode: '' })).toBe('auto');
   });
 
+  it('normalizes legacy full-access and auto approval ids on canonical two-mode accounts', () => {
+    const canonical = claudeAccount({
+      approval_modes: [
+        { id: 'auto', label: 'Auto', description: 'Built-in auto', risk: 3, icon: 'shield-check' },
+        { id: 'full-access', label: 'Full access', description: 'Never asks', risk: 4, icon: 'shield-alert' },
+      ],
+      default_approval_mode: 'auto',
+    });
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'skip-permissions' }, canonical).approvalMode).toBe('full-access');
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'bypassPermissions' }, canonical).approvalMode).toBe('full-access');
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'default' }, canonical).approvalMode).toBe('auto');
+    const sandboxed = {
+      ...canonical,
+      approval_modes: canonical.approval_modes!.map((m) => (m.risk >= 4 ? { ...m, disabled: SANDBOX_REASON } : m)),
+    };
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'skip-permissions' }, sandboxed).approvalMode).toBe('auto');
+  });
+
   it('filters models by name, id and description, all terms', () => {
     const models = claude.models!;
     expect(filterModels(models, '').map((m) => m.id)).toEqual(['opus', 'sonnet', 'haiku']);

@@ -809,7 +809,7 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 		t.Fatalf("logged-out dispatch: %d %s", code, raw)
 	}
 	code, raw = cs.api(t, http.MethodPost, "/api/tasks", map[string]any{
-		"agent": "claude", "account_id": "claude3", "approval_mode": "plan", "effort": "low", "repo_path": "/tmp", "prompt": "x",
+		"agent": "claude", "account_id": "claude3", "approval_mode": "auto", "effort": "low", "repo_path": "/tmp", "prompt": "x",
 	})
 	var res DispatchResult
 	_ = json.Unmarshal(raw, &res)
@@ -817,7 +817,7 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 		t.Fatalf("exhausted dispatch: %d %s", code, raw)
 	}
 	start, _ := protocol.DecodePayload[protocol.TaskStartPayload](w.expect(protocol.MsgTaskStart, 3*time.Second))
-	if start.AccountID != "claude" || start.ApprovalMode != "plan" || start.Effort != "low" {
+	if start.AccountID != "claude" || start.ApprovalMode != "auto" || start.Effort != "low" {
 		t.Fatalf("task.start payload: %+v", start)
 	}
 }

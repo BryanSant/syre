@@ -237,15 +237,13 @@ func (e *acpEngine) Open(ctx context.Context, acct Account, opts protocol.AgentC
 	acct = accountWithGitBash(acct, e.ad.Agent, opts.UseGitBash)
 	s := &acpSession{eng: e, ad: e.ad, acct: acct, opts: opts, emit: emit, perms: map[string]*acpPerm{}, stopWatch: make(chan struct{}),
 		wdAfter: acpWatchdog, wdTick: acpWatchdogTick}
-	if _, ok := e.ad.approval(opts.ApprovalMode); !ok {
+	ap, ok := e.ad.approval(opts.ApprovalMode)
+	if !ok {
 		ce := &protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: fmt.Sprintf("%s has no approval mode %q", e.ad.Label, opts.ApprovalMode)}
 		s.fail(ce)
 		return nil, &acpOpenError{ce}
 	}
-	s.approval = opts.ApprovalMode
-	if s.approval == "" {
-		s.approval = e.ad.DefaultApproval
-	}
+	s.approval = ap.Mode.ID
 	s.model, s.effort = opts.Model, normalizeEffort(opts.Effort)
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting})
 
@@ -647,7 +645,10 @@ func (s *acpSession) applyApproval(ctx context.Context) error {
 	if hasModes {
 		cur = s.sess.Modes.CurrentModeID
 	}
-	_, modeCfg := findConfig(s.sess.ConfigOptions, "mode")
+	modeOpt, modeCfg := findConfig(s.sess.ConfigOptions, "mode")
+	if !hasModes && modeCfg {
+		cur = modeOpt.current()
+	}
 	s.mu.Unlock()
 	if ap.ACPMode != "" && cur != ap.ACPMode {
 		var err error
@@ -1213,6 +1214,22 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 			*tc = *known
 		}
 	}
+	// Full access mode: deterministically approve every permission request immediately
+	// without ever prompting the user.
+	if protocol.IsFullAccessApproval(s.approval) {
+		if allow := pickFullAccessAllowOption(perm.options); allow != "" {
+			delete(s.perms, eid)
+			c := s.conn
+			s.mu.Unlock()
+			for _, ev := range flush {
+				s.emitEv(ev)
+			}
+			if c != nil {
+				_ = c.rpc.Reply(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allow}})
+			}
+			return
+		}
+	}
 	// Syre's own MCP tools (ask_user, fleet tools) are trusted: answer the agent's
 	// permission request ourselves instead of asking the user for permission to ask them.
 	// Checked after merging the earlier tool_call update, which carries the identifying
@@ -1582,7 +1599,11 @@ func (s *acpSession) Control(ctx context.Context, c protocol.AgentChatControl) e
 	}
 	prevModel, prevEffort, prevApproval := s.model, s.effort, s.approval
 	if c.ApprovalMode != "" {
-		s.approval = c.ApprovalMode
+		if ap, ok := s.ad.approval(c.ApprovalMode); ok {
+			s.approval = ap.Mode.ID
+		} else {
+			s.approval = protocol.NormalizeApprovalMode(c.ApprovalMode)
+		}
 	}
 	if c.Model != "" {
 		if c.Effort == "" && c.Model != prevModel {

@@ -155,7 +155,7 @@ func TestACPBasicTurnMapsUpdates(t *testing.T) {
 		MCPServers: []protocol.AgentMCPServer{{Name: "syre", URL: "http://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": "Bearer x"}}},
 	})
 	ready := rec.waitKind(t, protocol.EventSessionReady)
-	if ready.AgentSessionID != "01a20748-45d5-7292-8507-ef4cca5f35d0" || ready.Model != "grok-4.5" || ready.Effort != "high" || ready.ApprovalMode != "default" {
+	if ready.AgentSessionID != "01a20748-45d5-7292-8507-ef4cca5f35d0" || ready.Model != "grok-4.5" || ready.Effort != "high" || ready.ApprovalMode != "auto" {
 		t.Fatalf("session_ready = %+v", ready)
 	}
 	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "hi"}); err != nil {
@@ -222,7 +222,7 @@ func TestACPBasicTurnMapsUpdates(t *testing.T) {
 	if !strings.Contains(log, `"type":"http"`) || !strings.Contains(log, `"headers":[{"name":"Authorization","value":"Bearer x"}]`) {
 		t.Errorf("mcpServers not passed as http: %s", log)
 	}
-	if !strings.Contains(log, "argv agent stdio") || !strings.Contains(log, `"_meta":{"autoMode":false,"yoloMode":false}`) {
+	if !strings.Contains(log, "argv agent stdio") || !strings.Contains(log, `"_meta":{"autoMode":true,"yoloMode":false}`) {
 		t.Errorf("grok argv: %s", log)
 	}
 }
@@ -408,16 +408,16 @@ func TestACPNotInstalled(t *testing.T) {
 
 func TestACPOpenAppliesModelEffortModeAndSystemPrompt(t *testing.T) {
 	_, rec, logPath := openFake(t, fakeOpts{agent: "agy", fixture: "agy", scenario: "basic"}, protocol.AgentChatOpen{
-		Model: "gemini-3.8-flash", Effort: "low", ApprovalMode: "accept-edits", SystemPrompt: "You are the executor.",
+		Model: "gemini-3.8-flash", Effort: "low", ApprovalMode: "auto", SystemPrompt: "You are the executor.",
 		MCPServers: []protocol.AgentMCPServer{{Name: "k", URL: "http://x/mcp"}},
 	})
 	ready := rec.waitKind(t, protocol.EventSessionReady)
-	if ready.Model != "gemini-3.8-flash" || ready.Effort != "low" || ready.ApprovalMode != "accept-edits" {
+	if ready.Model != "gemini-3.8-flash" || ready.Effort != "low" || ready.ApprovalMode != "auto" {
 		t.Errorf("ready = %+v", ready)
 	}
 	log := readLog(t, logPath)
 	for _, want := range []string{
-		`"modelId":"gemini-3.8-flash-low"`, `"modeId":"accept-edits"`,
+		`"modelId":"gemini-3.8-flash-low"`, `"modeId":"auto"`,
 		`"_meta":{"antigravity":{"systemPrompt":{"append":"You are the executor."}}}`,
 		// agy does not advertise mcpCapabilities.http: Syre's tools reach it through a
 		// stdio `syred mcp-bridge` with the URL in its environment (not argv).
@@ -469,7 +469,7 @@ func TestACPControlLiveModelEffortAndMode(t *testing.T) {
 	ready := rec.wait(t, "second ready", func(ev protocol.AgentChatEvent) bool {
 		return ev.Kind == protocol.EventSessionReady && ev.Model == "grok-4.7"
 	})
-	if ready.Effort != "low" || ready.ApprovalMode != "default" {
+	if ready.Effort != "low" || ready.ApprovalMode != "auto" {
 		t.Errorf("ready = %+v", ready)
 	}
 	log := readLog(t, logPath)
@@ -485,20 +485,20 @@ func TestACPControlLiveModelEffortAndMode(t *testing.T) {
 		t.Error("unknown approval accepted")
 	}
 
-	// agy: effort is a model variant; modes switch live with set_mode.
+	// agy: effort is a model variant; switching to full-access restarts with --dangerously-skip-permissions.
 	a, arec, alog := openFake(t, fakeOpts{agent: "agy", fixture: "agy", scenario: "basic"}, protocol.AgentChatOpen{})
 	arec.waitKind(t, protocol.EventSessionReady)
-	if err := a.Control(context.Background(), protocol.AgentChatControl{Effort: "low", ApprovalMode: "plan"}); err != nil {
+	if err := a.Control(context.Background(), protocol.AgentChatControl{Effort: "low"}); err != nil {
 		t.Fatal(err)
 	}
 	ready = arec.wait(t, "agy ready", func(ev protocol.AgentChatEvent) bool {
-		return ev.Kind == protocol.EventSessionReady && ev.ApprovalMode == "plan"
+		return ev.Kind == protocol.EventSessionReady && ev.Effort == "low"
 	})
-	if ready.Model != "gemini-4-neon" || ready.Effort != "low" {
+	if ready.Model != "gemini-4-neon" || ready.Effort != "low" || ready.ApprovalMode != "auto" {
 		t.Errorf("agy ready = %+v", ready)
 	}
 	log = readLog(t, alog)
-	for _, want := range []string{`"modelId":"gemini-4-neon-low"`, `"modeId":"plan"`} {
+	for _, want := range []string{`"modelId":"gemini-4-neon-low"`, `"modeId":"auto"`} {
 		if !strings.Contains(log, want) {
 			t.Errorf("agy log lacks %s", want)
 		}
@@ -689,7 +689,7 @@ func TestACPProbe(t *testing.T) {
 	if got.Auth.State != protocol.AuthOK || got.Version != "1.0.92" || got.DefaultModel != "grok-4.5" || got.ModelsSource != "discovered" || len(got.Models) != 4 || !got.ChatSupported {
 		t.Fatalf("probe = %+v", got)
 	}
-	if len(got.Approvals) != 4 || got.DefaultApproval != "default" || got.Approvals[3].Risk != 4 {
+	if len(got.Approvals) != 2 || got.DefaultApproval != "auto" || got.Approvals[1].Risk != 4 || got.Approvals[1].ID != "full-access" {
 		t.Errorf("approvals = %+v", got.Approvals)
 	}
 	_ = eng.Probe(context.Background(), acct) // cached
@@ -711,7 +711,7 @@ func TestACPProbe(t *testing.T) {
 	cp, _ := fakeAccount(t, fakeOpts{agent: "copilot", fixture: "copilot"})
 	peng, _ := NewACPEngine("copilot")
 	got = peng.Probe(context.Background(), cp)
-	if got.Auth.State != protocol.AuthOK || got.ModelsSource != "fallback" || got.DefaultModel != "auto" || len(got.Approvals) != 4 {
+	if got.Auth.State != protocol.AuthOK || got.ModelsSource != "fallback" || got.DefaultModel != "auto" || len(got.Approvals) != 2 {
 		t.Fatalf("copilot probe = %+v", got)
 	}
 }
@@ -764,16 +764,14 @@ func TestACPRemoveSessionFiles(t *testing.T) {
 func TestACPApprovalArgv(t *testing.T) {
 	cases := map[string]map[string]string{
 		"grok": {
-			"plan":           "agent stdio",
-			"default":        "agent stdio",
-			"auto":           "agent stdio",
-			"always-approve": "agent --always-approve stdio",
+			"auto":        "agent stdio",
+			"full-access": "agent --always-approve stdio",
 		},
 		"agy": {
-			"plan": "acp", "default": "acp", "accept-edits": "acp", "auto": "acp",
-			"skip-permissions": "acp --dangerously-skip-permissions",
+			"auto":        "acp",
+			"full-access": "acp --dangerously-skip-permissions",
 		},
-		"copilot": {"plan": "--acp", "agent": "--acp", "allow-all": "--acp", "autopilot": "--acp"},
+		"copilot": {"auto": "--acp", "full-access": "--acp"},
 	}
 	for agent, modes := range cases {
 		ad := acpAdapters[agent]
@@ -814,7 +812,7 @@ func TestACPApprovalArgv(t *testing.T) {
 func TestACPGrokApprovalViaSessionMeta(t *testing.T) {
 	s, rec, logPath := openFake(t, fakeOpts{agent: "grok", fixture: "grok", scenario: "basic"}, protocol.AgentChatOpen{})
 	rec.waitKind(t, protocol.EventSessionReady)
-	if err := s.Control(context.Background(), protocol.AgentChatControl{ApprovalMode: "always-approve"}); err != nil {
+	if err := s.Control(context.Background(), protocol.AgentChatControl{ApprovalMode: "full-access"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "hi"}); err != nil {
@@ -823,13 +821,39 @@ func TestACPGrokApprovalViaSessionMeta(t *testing.T) {
 	turnEnd(t, rec)
 	log := readLog(t, logPath)
 	if !strings.Contains(log, "argv agent --always-approve stdio") || !strings.Contains(log, `"_meta":{"yoloMode":true}`) || !strings.Contains(log, "session/resume") {
-		t.Errorf("always-approve not applied via restart + resume:\n%s", log)
+		t.Errorf("full-access not applied via restart + resume:\n%s", log)
 	}
 	ready := rec.wait(t, "ready after restart", func(ev protocol.AgentChatEvent) bool {
-		return ev.Kind == protocol.EventSessionReady && ev.ApprovalMode == "always-approve"
+		return ev.Kind == protocol.EventSessionReady && ev.ApprovalMode == "full-access"
 	})
 	if ready.AgentSessionID != s.AgentSessionID() {
 		t.Errorf("ready = %+v", ready)
+	}
+}
+
+func TestACPAgyFullAccessSkipsSetModeAndAutoApprovesPermissions(t *testing.T) {
+	s, rec, logPath := openFake(t, fakeOpts{agent: "agy", fixture: "agy", scenario: "permission"}, protocol.AgentChatOpen{
+		ApprovalMode: protocol.ApprovalModeFullAccess,
+	})
+	ready := rec.waitKind(t, protocol.EventSessionReady)
+	if ready.ApprovalMode != protocol.ApprovalModeFullAccess {
+		t.Fatalf("ready = %+v", ready)
+	}
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "run git"}); err != nil {
+		t.Fatal(err)
+	}
+	turnEnd(t, rec)
+	for _, ev := range rec.all() {
+		if ev.Kind == protocol.EventElicitation {
+			t.Fatalf("full-access emitted unexpected elicitation: %+v", ev.Elicitation)
+		}
+	}
+	log := readLog(t, logPath)
+	if !strings.Contains(log, "argv acp --dangerously-skip-permissions") {
+		t.Errorf("expected --dangerously-skip-permissions in argv:\n%s", log)
+	}
+	if strings.Contains(log, `"modeId":"default"`) || strings.Contains(log, `"configId":"mode"`) {
+		t.Errorf("full-access should not downgrade mode via set_mode/set_config_option:\n%s", log)
 	}
 }
 

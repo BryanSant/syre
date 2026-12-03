@@ -112,37 +112,21 @@ type codexAccountRead struct {
 
 func codexApprovalModes() []protocol.AgentApprovalMode {
 	return []protocol.AgentApprovalMode{
-		{ID: "read-only", Label: "Read-only", Description: "Codex can read files and answer questions; edits and commands need your approval (read-only sandbox).", Risk: 0, Icon: "eye"},
-		{ID: "untrusted", Label: "Ask", Description: "Codex asks before running anything except trusted read-only commands (workspace-write sandbox).", Risk: 1, Icon: "hand"},
-		{ID: "on-request", Label: "On request", Description: "Codex works in the workspace sandbox and asks only when it needs to go beyond it.", Risk: 2, Icon: "edit"},
-		{ID: "full-auto", Label: "Full auto", Description: "Workspace-write sandbox, never asks: failures inside the sandbox are reported, not escalated.", Risk: 3, Icon: "shield-check"},
-		{ID: "full-access", Label: "Full access", Description: "No sandbox and no approvals (danger-full-access). Use only on a disposable machine.", Risk: 4, Icon: "shield-alert"},
+		{ID: protocol.ApprovalModeAuto, Label: "Auto", Description: "Codex's built-in workspace mode: works in the workspace sandbox and asks when going beyond it.", Risk: 3, Icon: "shield-check"},
+		{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Description: "No sandbox and no approvals (danger-full-access).", Risk: 4, Icon: "shield-alert"},
 	}
 }
 
-// codexMode maps an approval mode id to codex's -a / -s values.
+// codexMode maps a Syre approval mode id to codex's -a / -s values.
 func codexMode(id string) (approval, sandbox string) {
-	switch id {
-	case "read-only":
-		return "on-request", "read-only"
-	case "untrusted":
-		return "untrusted", "workspace-write"
-	case "full-auto":
-		return "never", "workspace-write"
-	case "full-access":
+	if protocol.IsFullAccessApproval(id) {
 		return "never", "danger-full-access"
-	default: // on-request
-		return "on-request", "workspace-write"
 	}
+	return "on-request", "workspace-write"
 }
 
 func codexModeID(id string) string {
-	for _, m := range codexApprovalModes() {
-		if m.ID == id {
-			return id
-		}
-	}
-	return "on-request"
+	return protocol.NormalizeApprovalMode(id)
 }
 
 // codexSandboxPolicy is the turn/start sandboxPolicy for a sandbox mode.
@@ -416,7 +400,7 @@ func CodexRolloutLimits(raw []byte) []protocol.AgentRateLimit {
 func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAccount {
 	out := protocol.AgentAccount{
 		ID: acct.ID, Agent: "codex", Label: codexLabel(acct), IsDefault: acct.IsDefault,
-		Approvals: codexApprovalModes(), DefaultApproval: "on-request", ChatSupported: true, Fork: true,
+		Approvals: codexApprovalModes(), DefaultApproval: protocol.ApprovalModeAuto, ChatSupported: true, Fork: true,
 		CheckedAt: e.now().UTC(),
 	}
 	if v, code, err := e.run(ctx, e.spec(acct, e.probeDir, "--version")); err != nil {
@@ -1970,6 +1954,12 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		return
 	}
 	s.mu.Lock()
+	fullAccess := protocol.IsFullAccessApproval(s.mode)
+	if fullAccess && p.kind == protocol.ElicitPermission {
+		s.mu.Unlock()
+		_ = conn.respond(id, codexAnswer(p, protocol.AgentChatRespond{OptionID: "allow_always"}))
+		return
+	}
 	s.pending[elicID] = p
 	tid := ""
 	if s.turn != nil {

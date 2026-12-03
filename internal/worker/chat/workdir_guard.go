@@ -22,6 +22,37 @@ func pickAllowOption(opts []protocol.AgentElicitationOption) string {
 	return ""
 }
 
+// pickFullAccessAllowOption deterministically selects an allow option for Full access
+// mode (preferring allow_always, then allow_once, then any non-reject allow/accept option).
+func pickFullAccessAllowOption(opts []protocol.AgentElicitationOption) string {
+	for _, kind := range []string{"allow_always", "allow_once"} {
+		for _, o := range opts {
+			if o.Kind == kind {
+				return o.ID
+			}
+		}
+	}
+	for _, o := range opts {
+		k := strings.ToLower(o.Kind)
+		if strings.HasPrefix(k, "reject") || strings.HasPrefix(k, "deny") || k == "cancel" {
+			continue
+		}
+		id := strings.ToLower(o.ID)
+		lbl := strings.ToLower(o.Label)
+		if strings.Contains(id, "allow") || strings.Contains(id, "accept") || strings.Contains(id, "approve") ||
+			strings.Contains(lbl, "allow") || strings.Contains(lbl, "accept") || strings.Contains(lbl, "approve") {
+			return o.ID
+		}
+	}
+	for _, o := range opts {
+		k := strings.ToLower(o.Kind)
+		if !strings.HasPrefix(k, "reject") && !strings.HasPrefix(k, "deny") && k != "cancel" {
+			return o.ID
+		}
+	}
+	return ""
+}
+
 // workdirAllowOption returns an allow option ID when the permission request targets
 // safe in-workdir operations (reads, edits, non-destructive shell commands inside the
 // ticket workdir), or "" to escalate to the user (needs_you).
