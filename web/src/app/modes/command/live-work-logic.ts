@@ -367,7 +367,7 @@ export function formatFreeMem(totalMB: number, usedMB: number): string {
 /**
  * Multi-line tooltip for the OS icon in Live Work:
  *   Daybreak · Antigravity
- *   Load: light · Slots: 1 of 4 used
+ *   Load: light · Active: 1
  *   Mem: 12 GiB free · CPU: 82% free
  *
  * WorkerMetrics.cpu_percent is already normalized 0..100 across all cores, so
@@ -388,8 +388,7 @@ export function formatMachineOsTooltip(
     return { title, body: 'Offline' };
   }
   const loadWord = heat ? loadLevelOf(heat.score) : 'unknown';
-  const maxSlots = worker.max_concurrent || 1;
-  const lines = [`Load: ${loadWord} · Slots: ${activeSlots} of ${maxSlots} used`];
+  const lines = [`Load: ${loadWord} · Active: ${activeSlots}`];
   const m = worker.metrics;
   if (m) {
     const parts: string[] = [];

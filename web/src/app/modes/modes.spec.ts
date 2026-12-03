@@ -274,10 +274,22 @@ describe('work items (work-logic)', () => {
   });
 
   it('labels machine load for the fleet strip and ignores observed sessions for slots', () => {
-    expect(machineLoadLabel(worker(), 0).text).toBe('desk empty');
-    expect(machineLoadLabel(worker(), 1).text).toBe('desk 1/2');
-    expect(machineLoadLabel(worker(), 2)).toEqual({ text: 'desk FULL 2/2', tone: 'warn' });
-    expect(machineLoadLabel(worker({ status: 'offline', last_seen_at: new Date(Date.now() - 240_000).toISOString() }), 0)).toMatchObject({ tone: 'stale' });
+    expect(machineLoadLabel(worker(), 0)).toEqual({ text: 'desk', note: '', tone: 'muted' });
+    expect(machineLoadLabel(worker(), 1)).toEqual({ text: 'desk · 1 active', note: '1 active', tone: 'muted' });
+    // No fixed slots: the static max_concurrent (2 here) never makes a machine look full.
+    expect(machineLoadLabel(worker(), 2)).toEqual({ text: 'desk · 2 active', note: '2 active', tone: 'muted' });
+    expect(machineLoadLabel(worker({ admission: { state: 'accepting', effective_max: 4 } }), 3).text).toBe('desk · 3 active');
+    // A machine that isn't admitting says why, from its admission state.
+    expect(machineLoadLabel(worker({ admission: { state: 'full', reason: 'at concurrency ceiling (4/4)', effective_max: 4 } }), 4)).toEqual({
+      text: 'desk · 4 active, at ceiling',
+      note: '4 active, at ceiling',
+      tone: 'warn',
+      reason: 'at concurrency ceiling (4/4)',
+    });
+    expect(machineLoadLabel(worker({ admission: { state: 'pacing', reason: 'pacing launches for warmup (40s left)' } }), 1)).toMatchObject({ text: 'desk · 1 active, pacing', tone: 'warn' });
+    expect(machineLoadLabel(worker({ admission: { state: 'paused', reason: 'Syre Share is set to 0% (paused)' } }), 0)).toMatchObject({ text: 'desk · paused', tone: 'muted' });
+    expect(machineLoadLabel(worker({ drained: true, admission: { state: 'full' } }), 2)).toEqual({ text: 'desk · 2 active, draining', note: '2 active, draining', tone: 'muted' });
+    expect(machineLoadLabel(worker({ status: 'offline', last_seen_at: new Date(Date.now() - 240_000).toISOString() }), 0)).toMatchObject({ text: 'desk offline 4m', note: 'offline 4m', tone: 'stale' });
     expect(occupiesSlot({ status: 'running', origin: 'executor' })).toBe(true);
     expect(occupiesSlot({ status: 'idle', origin: 'external' })).toBe(false);
   });
@@ -313,7 +325,7 @@ describe('work items (work-logic)', () => {
 
     const emptySlots = countWorkerSlots([], ghostItems);
     expect(emptySlots.get('w1') ?? 0).toBe(0);
-    expect(machineLoadLabel(worker(), emptySlots.get('w1') ?? 0).text).toBe('desk empty');
+    expect(machineLoadLabel(worker(), emptySlots.get('w1') ?? 0).text).toBe('desk');
 
     // Actively starting, working, or in-process needs_you chats DO occupy slots.
     const activeItems = buildWorkItems(

@@ -492,16 +492,50 @@ export function groupByProject(items: readonly WorkItem[]): ProjectGroup[] {
   return [...map.values()].sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
 }
 
-/** "desk", "desk 3/4", "mac FULL 4/4", "wsl empty", "gpu-box offline 4m" for the fleet strip. */
-export function machineLoadLabel(w: Worker, running: number, now = Date.now()): { text: string; tone: 'muted' | 'warn' | 'stale' } {
+/** A machine's admission state in words ("pacing", "at ceiling"); "" while it accepts work. */
+export function admissionWord(w: Pick<Worker, 'admission'>): string {
+  switch (w.admission?.state) {
+    case 'pacing':
+      return 'pacing';
+    case 'holding':
+      return 'holding';
+    case 'cooling_down':
+      return 'cooling down';
+    case 'full':
+      return 'at ceiling';
+    case 'paused':
+      return 'paused';
+    default:
+      return '';
+  }
+}
+
+export interface MachineLoadLabel {
+  /** The machine's name and its note. */
+  text: string;
+  /** What follows the name ("2 active", "pacing", "offline 4m"); "" for an idle machine. */
+  note: string;
+  tone: 'muted' | 'warn' | 'stale';
+  /** Why the machine isn't admitting work, for a tooltip. */
+  reason?: string;
+}
+
+/**
+ * "desk", "desk · 3 active", "mac · 4 active, at ceiling", "wsl · draining", "gpu-box offline 4m"
+ * for the fleet strip. A machine has no fixed slot count: what it admits follows its load
+ * (Worker.admission), so the label is a session count plus the admission state when the
+ * machine isn't accepting, never a fraction.
+ */
+export function machineLoadLabel(w: Worker, running: number, now = Date.now()): MachineLoadLabel {
   if (w.status !== 'online') {
     const since = w.last_seen_at ? Math.max(0, Math.round((now - Date.parse(w.last_seen_at)) / 60000)) : 0;
     const ago = since >= 60 * 24 ? `${Math.floor(since / 1440)}d` : since >= 60 ? `${Math.floor(since / 60)}h` : `${since}m`;
-    return { text: `${w.name} offline${since ? ` ${ago}` : ''}`, tone: 'stale' };
+    const note = `offline${since ? ` ${ago}` : ''}`;
+    return { text: `${w.name} ${note}`, note, tone: 'stale' };
   }
-  const cap = w.max_concurrent || 0;
-  if (w.drained) return { text: `${w.name} draining ${running}/${cap || '∞'}`, tone: 'muted' };
-  if (running === 0) return { text: `${w.name} empty`, tone: 'muted' };
-  if (cap && running >= cap) return { text: `${w.name} FULL ${running}/${cap}`, tone: 'warn' };
-  return { text: `${w.name} ${running}/${cap || '∞'}`, tone: 'muted' };
+  const state = w.drained ? 'draining' : admissionWord(w);
+  const note = [running ? `${running} active` : '', state].filter(Boolean).join(', ');
+  const tone = state && state !== 'draining' && state !== 'paused' ? 'warn' : 'muted';
+  const reason = !w.drained && state ? w.admission?.reason : undefined;
+  return { text: note ? `${w.name} · ${note}` : w.name, note, tone, ...(reason ? { reason } : {}) };
 }

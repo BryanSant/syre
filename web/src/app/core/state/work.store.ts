@@ -183,13 +183,6 @@ export class WorkStore {
     return { working, queued, asking, held, review: this.reviews().length };
   });
 
-  /** Running slots in use vs the online fleet's capacity ("14 / 16"). */
-  readonly capacity = computed(() => {
-    const online = this.fleet.workers().filter((w) => w.status === 'online' && !w.drained);
-    const cap = online.reduce((n, w) => n + (w.max_concurrent || 0), 0);
-    return cap;
-  });
-
   bySid(sid: string): WorkItem | undefined {
     return this.items().find((i) => i.sid === sid || i.id === sid);
   }

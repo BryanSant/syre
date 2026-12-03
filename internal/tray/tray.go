@@ -91,16 +91,14 @@ func HeatDot(level, status string) string {
 	return "🟢"
 }
 
-// MachineLine is a machine row: "● name    3/4  42%".
+// MachineLine is a machine row: "● name — 3 active · 42% load". It shows no slot
+// fraction: a machine admits work by its load, not a fixed count (Max is the legacy
+// configured limit, kept for the JSON output).
 func MachineLine(m Machine) string {
-	slots := fmt.Sprintf("%d/%d", m.Active, m.Max)
-	if m.Max <= 0 {
-		slots = fmt.Sprintf("%d", m.Active)
-	}
 	if m.Status != "" && m.Status != "online" {
 		return fmt.Sprintf("%s %s — %s", HeatDot(m.HeatLevel, m.Status), m.Name, m.Status)
 	}
-	return fmt.Sprintf("%s %s — %s slots · %d%% load", HeatDot(m.HeatLevel, m.Status), m.Name, slots, int(m.HeatScore*100+0.5))
+	return fmt.Sprintf("%s %s — %d active · %d%% load", HeatDot(m.HeatLevel, m.Status), m.Name, m.Active, int(m.HeatScore*100+0.5))
 }
 
 // LinkLine is a spoke's hub link row.

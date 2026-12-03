@@ -216,13 +216,13 @@ describe('spinner logic', () => {
     };
     const tip = formatMachineOsTooltip(w, { score: 0.29, raw: 0.29, level: 'light', cause: 'cpu', updated_at: '' }, 'agy', 1);
     expect(tip.title).toBe('Daybreak · Antigravity');
-    expect(tip.body).toBe('Load: light · Slots: 1 of 4 used\nMem: 12 GiB free · CPU: 82% free');
+    expect(tip.body).toBe('Load: light · Active: 1\nMem: 12 GiB free · CPU: 82% free');
 
     // All cores maxed out (100% CPU used) -> 0% CPU free.
     const maxed: Worker = { ...w, metrics: { cpu_percent: 100, mem_used_mb: 32256, mem_total_mb: 32768, load_avg: 16 } };
     const maxedTip = formatMachineOsTooltip(maxed, { score: 0.95, raw: 1, level: 'heavy', cause: 'cpu', updated_at: '' }, 'claude', 4);
     expect(maxedTip.title).toBe('Daybreak · Claude');
-    expect(maxedTip.body).toBe('Load: heavy · Slots: 4 of 4 used\nMem: 512 MiB free · CPU: 0% free');
+    expect(maxedTip.body).toBe('Load: heavy · Active: 4\nMem: 512 MiB free · CPU: 0% free');
 
     // Offline and unplaced fallbacks.
     expect(formatMachineOsTooltip({ ...w, status: 'offline' }, undefined, 'agy', 0)).toEqual({
@@ -398,7 +398,10 @@ describe('live-work machine view (SYR-HQ2YG)', () => {
 
 describe('fleet machine rows', () => {
   it('lists each machine with its sessions, free slots, next queued and badge', () => {
-    const workers = [worker('w1', 'desk', { max_concurrent: 3, metrics: { cpu_percent: 45.2, mem_used_mb: 7000, mem_total_mb: 10000, load_avg: 3.24 } }), worker('w2', 'mac', { status: 'offline' })];
+    const workers = [
+      worker('w1', 'desk', { admission: { state: 'accepting', effective_max: 3 }, metrics: { cpu_percent: 45.2, mem_used_mb: 7000, mem_total_mb: 10000, load_avg: 3.24 } }),
+      worker('w2', 'mac', { status: 'offline' }),
+    ];
     const tasks = [task('a', 'running'), task('q', 'queued')];
     const groups = groupWork({ projects: [project], repos: [], tasks, chats: [], activityOf: () => undefined });
     const items = buildWorkItems({ tasks, chats: [], workers: { w1: workers[0], w2: workers[1] }, projects: [project], repos: [], questions: [], holds: [], interactive: () => false, reviewed: {}, now: NOW });
@@ -406,7 +409,9 @@ describe('fleet machine rows', () => {
     expect(rows[0]).toMatchObject({ badge: 'OK', running: 1, free: 2, next: 'Task q', load: 'cpu 45% · mem 70% · load 3.2' });
     expect(rows[0].sessions.map((s) => [s.title, s.project, s.state])).toEqual([['Task a', 'JumpKick', 'thinking']]);
     expect(rows[1]).toMatchObject({ badge: 'OFFLINE', free: 0, load: '', heatText: 'no load data while offline' });
-    expect(machineBadge(worker('x', 'x', { max_concurrent: 1 }), 1)).toBe('FULL');
+    // FULL comes from the hub's admission state, never the static max_concurrent.
+    expect(machineBadge(worker('x', 'x', { max_concurrent: 1 }), 1)).toBe('OK');
+    expect(machineBadge(worker('x', 'x', { admission: { state: 'full', effective_max: 4 } }), 4)).toBe('FULL');
     expect(machineBadge(worker('x', 'x', { drained: true }), 0)).toBe('DRAINING');
     expect(machineBadge(worker('x', 'x', { status: 'offline', reconnecting_after_sleep: true }), 0)).toBe('RECONNECTING');
   });
@@ -559,7 +564,7 @@ describe('fleet machine rows', () => {
   });
 
   it('explains why queued work waits', () => {
-    const workers = [worker('w1', 'mac', { max_concurrent: 1 }), worker('w2', 'desk', { drained: true }), worker('w3', 'wsl', { agents: ['codex'] })];
+    const workers = [worker('w1', 'mac', { admission: { state: 'accepting', effective_max: 1 } }), worker('w2', 'desk', { drained: true }), worker('w3', 'wsl', { agents: ['codex'] })];
     const tasks = [task('r', 'running'), task('q', 'queued', { worker_id: '' }), task('p', 'queued', { worker_id: 'w1' })];
     const q = queueReasons(tasks, workers, (t) => t.title ?? '');
     expect(q.map((e) => e.sid)).toEqual(['t-q', 't-p']);

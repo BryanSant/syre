@@ -111,9 +111,9 @@ const LANE_KEY = 'syre.work.lanes';
             <div role="row" class="contents">
               <div role="columnheader" class="sy-board-head"><span class="sy-sr-only">Lane</span></div>
               @for (c of board().columns; track c) {
-                <div role="columnheader" class="sy-board-head" [attr.data-column]="c" [class.text-[var(--sy-amber)]]="c === 'needs_you' && countOf(c) > 0 || (c === 'running' && overCapacity())">
+                <div role="columnheader" class="sy-board-head" [attr.data-column]="c" [class.text-[var(--sy-amber)]]="c === 'needs_you' && countOf(c) > 0">
                   {{ labels[c] }}
-                  <span class="font-mono-ide normal-case tracking-normal" [attr.data-testid]="'count-' + c">{{ c === 'running' && cap() ? countOf(c) + ' / ' + cap() : countOf(c) }}</span>
+                  <span class="font-mono-ide normal-case tracking-normal" [attr.data-testid]="'count-' + c">{{ countOf(c) }}</span>
                 </div>
               }
             </div>
@@ -365,8 +365,6 @@ export class WorkModeComponent {
   readonly showBacklog = signal(false);
   readonly showClosed = signal(false);
   readonly creating = signal(false);
-  readonly cap = this.work.capacity;
-
   readonly laneBy = computed(() => this.laneChoice() ?? defaultLaneBy(this.tickets.tickets()));
 
   readonly board = computed(() =>
@@ -421,7 +419,6 @@ export class WorkModeComponent {
   });
 
   readonly empty = computed(() => this.board().columns.every((c) => this.countOf(c) === 0));
-  readonly overCapacity = computed(() => this.cap() > 0 && this.countOf('running') > this.cap());
 
   constructor() {
     // Opening a card reveals the Review panel if the user hid it (as VS Code reveals a view).

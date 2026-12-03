@@ -62,8 +62,7 @@ export class MobileFleetComponent {
     const running = countWorkerSlots(this.fleet.tasks(), this.work.items());
     const heat = this.fleet.heatByWorker();
     return this.fleet.workers().map((w) => {
-      const n = running.get(w.id) ?? 0;
-      const label = machineLoadLabel(w, n);
+      const label = machineLoadLabel(w, running.get(w.id) ?? 0);
       const h = heat[w.id];
       return {
         id: w.id,
@@ -72,7 +71,7 @@ export class MobileFleetComponent {
         heatWord: h ? `${loadLevelOf(h.score)} ${Math.round(h.score * 100)}%` : w.status === 'online' ? '' : 'offline',
         heatColor: heatTextColor(h ? h.score : null),
         tone: label.tone,
-        note: label.text.slice(w.name.length).trim() || `${n}/${w.max_concurrent || '∞'}`,
+        note: label.note || 'idle',
       };
     });
   });

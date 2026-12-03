@@ -10,6 +10,7 @@ import { isVersionMismatch } from '../../core/models/version';
 import { taskTitle } from '../../core/state/activity-logic';
 import { ControlStore } from '../../core/state/control.store';
 import { FleetStore } from '../../core/state/fleet.store';
+import { admissionWord } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
 import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
@@ -1023,21 +1024,7 @@ export class FleetModeComponent {
 
   admissionLabel(w: Worker): string {
     if (w.drained) return 'drained';
-    const adm = w.admission;
-    switch (adm?.state) {
-      case 'pacing':
-        return 'pacing';
-      case 'holding':
-        return 'holding';
-      case 'cooling_down':
-        return 'cooling down';
-      case 'full':
-        return 'at ceiling';
-      case 'paused':
-        return 'paused';
-      default:
-        return 'accepting';
-    }
+    return admissionWord(w) || 'accepting';
   }
 
   machineCapacityChip(w: Worker): string {

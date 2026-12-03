@@ -17,7 +17,7 @@ func TestBuildMenuHub(t *testing.T) {
 		titles = append(titles, it.Title)
 	}
 	got := strings.Join(titles, "|")
-	for _, want := range []string{"Open Syre", "Settings…", "Update to Syre 0.6.0…", "Machines", "studio — 3/4 slots · 82% load", "pi — offline", "Quit Syre…"} {
+	for _, want := range []string{"Open Syre", "Settings…", "Update to Syre 0.6.0…", "Machines", "studio — 3 active · 82% load", "pi — offline", "Quit Syre…"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("menu lacks %q: %s", want, got)
 		}

@@ -187,7 +187,7 @@ export interface WorkerHeat {
   /** The component dominating the raw score. */
   cause: HeatCause;
   components?: Partial<Record<HeatCause, number>>;
-  /** The scheduler considers the machine full (active tasks >= max_concurrent). */
+  /** The scheduler considers the machine full (active tasks >= its dynamic admission ceiling). */
   full?: boolean;
   updated_at: string;
 }

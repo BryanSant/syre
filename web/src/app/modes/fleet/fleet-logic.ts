@@ -179,12 +179,15 @@ export function agentProviderDirective(agent: string, directives: readonly Polic
   return providerDirectives(directives, now).find((d) => d.params?.scope !== 'account' && d.target.toLowerCase() === agent.toLowerCase());
 }
 
-/** A machine's state badge (grey baseline; amber only for FULL). */
+/**
+ * A machine's state badge (grey baseline; amber only for FULL). FULL is the hub's
+ * admission verdict (at its dynamic concurrency ceiling), not a fixed slot count.
+ */
 export function machineBadge(w: Worker, running: number): MachineBadge {
   if (w.reconnecting_after_sleep) return 'RECONNECTING';
   if (w.status !== 'online') return w.launch_state === 'starting' ? 'STARTING' : 'OFFLINE';
   if (w.drained) return 'DRAINING';
-  if (w.max_concurrent && running >= w.max_concurrent) return 'FULL';
+  if (w.admission?.state === 'full') return 'FULL';
   if (running === 0) return 'IDLE';
   return 'OK';
 }
@@ -449,7 +452,7 @@ export interface MachineRow {
   heatText: string;
   spec: string;
   sessions: MachineSession[];
-  /** Free slots (capacity minus slots in use), for an online machine that takes work. */
+  /** Room under the machine's dynamic admission ceiling, for an online machine that accepts work. */
   free: number;
   /** "cpu 45% · mem 71% · load 3.2": the whole machine, agents and everything else. */
   load: string;
@@ -537,7 +540,7 @@ export function machineRows(inp: RowInputs): MachineRow[] {
     const n = running.get(w.id) ?? 0;
     const heat = w.status === 'online' ? inp.heat[w.id] : undefined;
     const load = loadText(w);
-    const takesWork = w.status === 'online' && !w.drained;
+    const takesWork = w.status === 'online' && !w.drained && w.admission?.state === 'accepting';
     return {
       w,
       running: n,
@@ -546,7 +549,7 @@ export function machineRows(inp: RowInputs): MachineRow[] {
       heatText: heatText(w, heat),
       spec: machineSpec(w),
       sessions: (byWorker.get(w.id) ?? []).sort((a, b) => Number(a.done) - Number(b.done)),
-      free: takesWork ? Math.max(0, (w.max_concurrent || 0) - n) : 0,
+      free: takesWork ? Math.max(0, (w.admission?.effective_max ?? 0) - n) : 0,
       load,
       next: next.get(w.id) ?? '',
       suspended: suspended.get(w.id) ?? 0,
@@ -636,8 +639,9 @@ export function queueReasons(tasks: readonly Task[], workers: readonly Worker[],
       return { text: `${w.name}: ${w.admission.reason || w.admission.state}`, tone };
     }
     const n = running.get(w.id) ?? 0;
-    const cap = w.admission?.effective_max ?? (w.max_concurrent || 1);
-    if (n >= cap) {
+    // The browser's count can run ahead of the hub's admission verdict.
+    const cap = w.admission?.effective_max ?? 0;
+    if (cap > 0 && n >= cap) {
       const heavy = w.heat && heatLevelOf(w.heat.score) === 'heavy' && w.heat.cause !== 'slots' ? ' and heavy' : '';
       return { text: `${w.name} FULL (${n}/${cap})${heavy}`, tone: 'warn' };
     }

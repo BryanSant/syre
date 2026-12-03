@@ -96,9 +96,9 @@ import { displayId } from '../core/models/ticket-label';
           </div>
         </div>
         <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5">
-          <div class="text-[var(--sy-text-muted)] fs-10">Active / Slots</div>
-          <div class="font-mono-ide mt-0.5 text-[var(--sy-text)]">
-            {{ activeSessionsCount() }} / {{ worker().max_concurrent }}
+          <div class="text-[var(--sy-text-muted)] fs-10">Active Sessions</div>
+          <div class="font-mono-ide mt-0.5 text-[var(--sy-text)]" data-testid="machine-active-sessions">
+            {{ activeSessionsCount() }}
           </div>
         </div>
         <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5">
