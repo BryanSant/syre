@@ -128,6 +128,12 @@ func DefaultLayout(goos, configDir string) (Layout, error) {
 	return l, nil
 }
 
+// ExtraBinary is an optional companion binary (such as a cross-compiled syred-<os>-<arch>)
+// copied alongside syre and syred when present next to self or in a sibling ../dist/ dir.
+type ExtraBinary struct {
+	From, To string
+}
+
 // Binaries says which syre and syred the services and the launcher run, and whether
 // setup copies them there.
 //
@@ -143,6 +149,9 @@ type Binaries struct {
 	Managed bool
 	// FromSyre and FromSyred are the files copied to Syre and Syred (not Managed).
 	FromSyre, FromSyred string
+	// Extra are optional cross-compiled syred-<os>-<arch>[.exe] binaries copied into
+	// Layout.BinDir when present next to self or in a sibling ../dist/ directory.
+	Extra []ExtraBinary
 	// Package is the package manager's install (Managed only).
 	Package pkgmgr.Install
 }
@@ -192,7 +201,42 @@ func ResolveBinaries(l Layout, self string) (Binaries, error) {
 		Syred:     filepath.Join(l.BinDir, l.Exe("syred")),
 		FromSyre:  self,
 		FromSyred: syred,
+		Extra:     discoverCrossSyred(l.BinDir, filepath.Dir(self)),
 	}, nil
+}
+
+// crossSyredNames are the cross-compiled daemon binary names `make build-all` writes
+// to dist/ and `sshutil.FindSyred` looks for next to syre.
+var crossSyredNames = []string{
+	"syred-darwin-amd64",
+	"syred-darwin-arm64",
+	"syred-linux-amd64",
+	"syred-linux-arm64",
+	"syred-windows-amd64.exe",
+	"syred-windows-arm64.exe",
+}
+
+// discoverCrossSyred finds any cross-compiled syred binaries next to self (selfDir) or,
+// when running from a repo's bin/ directory, in the sibling ../dist/ directory.
+func discoverCrossSyred(binDir, selfDir string) []ExtraBinary {
+	dirs := []string{selfDir}
+	if strings.EqualFold(filepath.Base(selfDir), "bin") {
+		dirs = append(dirs, filepath.Join(filepath.Dir(selfDir), "dist"))
+	}
+	var out []ExtraBinary
+	for _, name := range crossSyredNames {
+		for _, d := range dirs {
+			src := filepath.Join(d, name)
+			if fi, err := os.Stat(src); err == nil && fi.Mode().IsRegular() {
+				out = append(out, ExtraBinary{
+					From: src,
+					To:   filepath.Join(binDir, name),
+				})
+				break
+			}
+		}
+	}
+	return out
 }
 
 // onPath reports whether dir is an entry of the PATH value (case-insensitive on Windows).

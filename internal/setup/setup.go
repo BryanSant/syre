@@ -313,6 +313,9 @@ func (s *Setup) plan() []*step {
 			s.copyStep(s.Bin.FromSyre, s.Bin.Syre),
 			s.copyStep(s.Bin.FromSyred, s.Bin.Syred),
 		)
+		for _, extra := range s.Bin.Extra {
+			steps = append(steps, s.copyStep(extra.From, extra.To))
+		}
 	}
 	steps = append(steps, s.pathSteps()...)
 
