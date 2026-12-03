@@ -7,6 +7,7 @@ import { Hold, OverrideRequest, Veto, formatDuration } from '../core/models/cont
 import { ChatSession, PolicyProposal, Task, Worker } from '../core/models/syre.models';
 import { QuestionView } from '../core/models/question.models';
 import { ApiClientService } from '../core/services/api-client.service';
+import { HOST_WINDOW, SyreHostInfo } from '../core/services/host.service';
 import { ControlStore } from '../core/state/control.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { NeedsYouStore, nextPendingKey, overrideScope, overrideTitle, vetoDetails, vetoEscalated } from '../core/state/needs-you.store';
@@ -1020,5 +1021,85 @@ describe('mode shell', () => {
     fixture.destroy();
     TestBed.resetTestingModule();
     localStorage.removeItem('syre.panels.hidden');
+  });
+
+  it('shows "Syre" and logo in the overlay titlebar on Windows and Linux only', async () => {
+    @Component({ standalone: true, template: '' })
+    class DummyModeComponent {}
+
+    const cases: { name: string; info?: SyreHostInfo; expectLogo: boolean; expectTitle: boolean }[] = [
+      {
+        name: 'windows overlay',
+        info: { platform: 'windows', bridge: 'webview2', version: '1.0.0', titleBar: { style: 'overlay', insetLeft: 0, controls: 'windows' } },
+        expectLogo: true,
+        expectTitle: true,
+      },
+      {
+        name: 'linux gtk4 overlay',
+        info: { platform: 'linux', bridge: 'webkit', version: '1.0.0', titleBar: { style: 'overlay', insetLeft: 0, insetRight: 110 } },
+        expectLogo: true,
+        expectTitle: true,
+      },
+      {
+        name: 'linux non-csd',
+        info: { platform: 'linux', bridge: 'webkit', version: '1.0.0' },
+        expectLogo: false,
+        expectTitle: false,
+      },
+      {
+        name: 'macos overlay',
+        info: { platform: 'macos', bridge: 'webkit', version: '1.0.0', titleBar: { style: 'overlay', insetLeft: 84 } },
+        expectLogo: false,
+        expectTitle: false,
+      },
+      {
+        name: 'browser',
+        info: undefined,
+        expectLogo: true,
+        expectTitle: false,
+      },
+    ];
+
+    for (const c of cases) {
+      await TestBed.configureTestingModule({
+        imports: [ModeShellComponent],
+        providers: [
+          provideRouter(MODES.map((m) => ({ path: m.id, component: DummyModeComponent }))),
+          { provide: ApiClientService, useValue: { get: vi.fn(), post: vi.fn(), setUnauthorizedHandler: vi.fn() } },
+          {
+            provide: HOST_WINDOW,
+            useValue: {
+              __syreHost: c.info,
+              addEventListener: vi.fn(),
+              chrome: { webview: { postMessage: vi.fn() } },
+              webkit: { messageHandlers: { syre: { postMessage: vi.fn() } } },
+            },
+          },
+        ],
+      }).compileComponents();
+
+      const router = TestBed.inject(Router);
+      await router.navigate(['/command']);
+
+      const fixture = TestBed.createComponent(ModeShellComponent);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const header = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="mode-header"]')!;
+      const home = header.querySelector('[aria-label="Syre home"]')!;
+      const title = header.querySelector('[data-testid="titlebar-title"]');
+
+      expect(Boolean(home.querySelector('img')), `${c.name}: logo`).toBe(c.expectLogo);
+      if (c.expectTitle) {
+        expect(title?.textContent?.trim(), `${c.name}: title text`).toBe('Syre');
+        expect(home.contains(title), `${c.name}: title outside <a> so it drags`).toBe(false);
+      } else {
+        expect(title, `${c.name}: no title`).toBeNull();
+      }
+
+      fixture.destroy();
+      TestBed.resetTestingModule();
+    }
   });
 });

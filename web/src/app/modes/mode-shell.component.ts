@@ -69,13 +69,18 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <header #header class="flex items-center gap-2 md:gap-4 h-12 px-3 md:px-4 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)]" [class.!pr-0]="host.windowControls" data-testid="mode-header" [attr.data-sy-titlebar]="host.titleBar() ? '' : null" [style.padding-left.px]="titleBarInset()" [style.padding-right.px]="titleBarInsetRight()">
-      <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1" [class.md:hidden]="host.isDesktopApp && !host.windowControls" aria-label="Syre home">
-        @if (!host.isDesktopApp || host.windowControls) {
-          <img src="logo.svg" width="22" height="22" alt="" />
+      <div class="flex items-center gap-1.5 shrink-0" [class.md:hidden]="host.isDesktopApp && !showTitleBarBrand()">
+        <a routerLink="/command" class="sy-focusable sy-hit flex items-center gap-2 rounded-[var(--sy-radius-sm)] px-1" aria-label="Syre home">
+          @if (!host.isDesktopApp || showTitleBarBrand()) {
+            <img src="logo.svg" width="22" height="22" alt="" />
+          }
+          <!-- Below md the status bar is hidden, so the connection dot stays here. -->
+          <span class="md:hidden h-2 w-2 rounded-full" [class.bg-[var(--sy-green)]]="healthy()" [class.bg-[var(--sy-text-muted)]]="!healthy()" aria-hidden="true"></span>
+        </a>
+        @if (showTitleBarBrand()) {
+          <span class="fs-13 font-medium text-[var(--sy-text)] tracking-tight select-none" data-testid="titlebar-title">Syre</span>
         }
-        <!-- Below md the status bar is hidden, so the connection dot stays here. -->
-        <span class="md:hidden h-2 w-2 rounded-full" [class.bg-[var(--sy-green)]]="healthy()" [class.bg-[var(--sy-text-muted)]]="!healthy()" aria-hidden="true"></span>
-      </a>
+      </div>
       @if (phone()) {
         <a routerLink="/inbox" class="sy-btn sy-btn-sm !h-[44px]" data-testid="back-to-inbox">
           <span class="inline-flex rotate-180"><app-icon name="chevron-right" [size]="12" /></span>
@@ -324,6 +329,11 @@ export class ModeShellComponent {
   readonly host = inject(HostService);
   private readonly header = viewChild<ElementRef<HTMLElement>>('header');
   private readonly winMaxBtn = viewChild<ElementRef<HTMLElement>>('winMaxBtn');
+  /** Show the Syre mark + title in the overlay titlebar on Windows and Linux (not macOS or non-CSD Linux). */
+  readonly showTitleBarBrand = computed(() => {
+    const p = this.host.info?.platform;
+    return this.host.titleBar() !== null && (p === 'windows' || p === 'linux');
+  });
   /** Room for the window's buttons when the desktop app's title bar is this header. */
   readonly titleBarInset = computed(() => {
     const t = this.host.titleBar();
