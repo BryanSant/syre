@@ -241,15 +241,17 @@ function loginPtyIdFromTab(id: string): string {
               <button type="button" class="sy-btn sy-btn-soft" (click)="select(executor)">Back to the executor</button>
             </div>
           } @else if (activeItem(); as it) {
-            <div role="tabpanel" [id]="'sy-cpanel-' + it.id" [attr.aria-labelledby]="'sy-ctab-' + it.id" class="absolute inset-0">
-              @if (it.sessionKind === 'terminal') {
-                @if (it.live) {
-                  <sy-terminal-tab [item]="it" (closeTab)="close(it.id)" />
+            @for (tab of [it]; track tab.id) {
+              <div role="tabpanel" [id]="'sy-cpanel-' + tab.id" [attr.aria-labelledby]="'sy-ctab-' + tab.id" class="absolute inset-0">
+                @if (tab.sessionKind === 'terminal') {
+                  @if (tab.live) {
+                    <sy-terminal-tab [item]="tab" (closeTab)="close(tab.id)" />
+                  }
+                } @else {
+                  <sy-session-tab [item]="tab" />
                 }
-              } @else {
-                <sy-session-tab [item]="it" />
-              }
-            </div>
+              </div>
+            }
           } @else if (loadingSid()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="command-loading-sid">
               <span>Loading session {{ loadingSid() | displayId }}…</span>

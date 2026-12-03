@@ -136,6 +136,8 @@ describe('composer logic', () => {
       [accounts]="accounts()"
       [(selection)]="selection"
       [busy]="busy()"
+      [sessionId]="sessionId()"
+      [persistDraft]="persistDraft()"
       [commands]="commands()"
       (submitted)="sent.push($event)"
       (command)="ran.push($event)"
@@ -150,6 +152,8 @@ class Host {
     normalizeSelection({ ...emptySelection(), workerId: FIXTURE_WORKER_ID }, claudeAccount()),
   );
   readonly busy = signal(false);
+  readonly sessionId = signal('');
+  readonly persistDraft = signal(true);
   readonly commands = signal<readonly SlashCommandDef[]>([]);
   sent: ComposerSubmit[] = [];
   ran: SlashCommandInvocation[] = [];
@@ -202,6 +206,62 @@ describe('ChatComposerComponent', () => {
     const third = await setup();
     await third.render();
     expect((third.$('textarea') as HTMLTextAreaElement).value).toBe('');
+    sessionStorage.clear();
+  });
+
+  it('scopes drafts and transient composer state per sessionId when reused across chats', async () => {
+    sessionStorage.clear();
+    const { fixture, host, render, $ } = await setup();
+    const composer = fixture.debugElement.children[0].componentInstance as ChatComposerComponent;
+    host.sessionId.set('chat-a');
+    await render();
+
+    const ta = $('textarea') as HTMLTextAreaElement;
+    ta.value = 'draft for chat A';
+    ta.dispatchEvent(new Event('input'));
+    composer.attachments.set([
+      { filename: 'notes.txt', remotePath: '/tmp/notes.txt', size: 12, workerId: FIXTURE_WORKER_ID },
+    ]);
+    composer.showNotice('notice for chat A');
+    await render();
+
+    // Switching to chat B must not carry over chat A's draft, attachments, or notice.
+    host.sessionId.set('chat-b');
+    await render();
+    expect(ta.value).toBe('');
+    expect(composer.draft()).toBe('');
+    expect(composer.attachments()).toEqual([]);
+    expect(composer.commandNotice()).toBe('');
+
+    // Typing in chat B keeps its own draft independent of chat A.
+    ta.value = 'draft for chat B';
+    ta.dispatchEvent(new Event('input'));
+    await render();
+
+    // Switching back to chat A restores chat A's draft.
+    host.sessionId.set('chat-a');
+    await render();
+    expect(ta.value).toBe('draft for chat A');
+    expect(composer.draft()).toBe('draft for chat A');
+
+    // Switching back to chat B restores chat B's draft.
+    host.sessionId.set('chat-b');
+    await render();
+    expect(ta.value).toBe('draft for chat B');
+    sessionStorage.clear();
+  });
+
+  it('does not read or write sessionStorage when persistDraft is false', async () => {
+    sessionStorage.clear();
+    sessionStorage.setItem('syre.draft.new', 'executor draft');
+    const { host, render, $ } = await setup();
+    host.persistDraft.set(false);
+    await render();
+    const ta = $('textarea') as HTMLTextAreaElement;
+    ta.value = 'modal prompt';
+    ta.dispatchEvent(new Event('input'));
+    await render();
+    expect(sessionStorage.getItem('syre.draft.new')).toBe('executor draft');
     sessionStorage.clear();
   });
 

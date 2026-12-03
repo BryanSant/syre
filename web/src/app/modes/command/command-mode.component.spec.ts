@@ -569,4 +569,87 @@ describe('CommandModeComponent session tabs (SYR-54VXE)', () => {
     expect(fixture.nativeElement.querySelector('sy-terminal-tab')).toBeNull();
     expect(navSpy).toHaveBeenCalledWith(['/command']);
   });
+
+  it('keeps prompt drafts isolated across open agent chat tabs on the same machine and repo', async () => {
+    sessionStorage.clear();
+    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 'c-aaa11' }));
+    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+    TestBed.overrideProvider(ActivatedRoute, {
+      useValue: {
+        paramMap: paramMap$.asObservable(),
+        queryParamMap: queryParamMap$.asObservable(),
+      },
+    });
+    const sessions: ChatSession[] = [
+      {
+        id: 'chat-1',
+        sid: 'c-aaa11',
+        backend: 'agent',
+        agent: 'claude',
+        worker_id: 'w1',
+        account_id: 'claude',
+        model: 'sonnet',
+        cwd: '/src/syre',
+        title: 'syre',
+        status: 'idle',
+        created_at: '2026-11-30T00:00:00Z',
+        updated_at: '2026-11-30T00:00:00Z',
+      } as ChatSession,
+      {
+        id: 'chat-2',
+        sid: 'c-bbb22',
+        backend: 'agent',
+        agent: 'claude',
+        worker_id: 'w1',
+        account_id: 'claude',
+        model: 'sonnet',
+        cwd: '/src/syre',
+        title: 'syre',
+        status: 'idle',
+        created_at: '2026-11-30T00:01:00Z',
+        updated_at: '2026-11-30T00:01:00Z',
+      } as ChatSession,
+    ];
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, unknown>;
+    api['getChatEvents'] = vi.fn(async () => ({ events: [], total: 0 }));
+    api['listChatSessions'] = vi.fn(async () => ({ sessions }));
+
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    TestBed.inject(ExecutorStore).sessions.set(sessions);
+
+    const fixture = TestBed.createComponent(CommandModeComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+
+    // Type a draft in tab 1.
+    const ta1 = el.querySelector('#sy-cpanel-chat-1 [data-testid="composer-input"]') as HTMLTextAreaElement;
+    expect(ta1).toBeTruthy();
+    ta1.value = 'only for tab 1';
+    ta1.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Switch directly to tab 2: must be a fresh tab with an empty prompt.
+    paramMap$.next(convertToParamMap({ sid: 'c-bbb22' }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r));
+    fixture.detectChanges();
+    const ta2 = el.querySelector('#sy-cpanel-chat-2 [data-testid="composer-input"]') as HTMLTextAreaElement;
+    expect(ta2).toBeTruthy();
+    expect(ta2).not.toBe(ta1);
+    expect(ta2.value).toBe('');
+
+    // Switch back to tab 1: its unsent draft is restored.
+    paramMap$.next(convertToParamMap({ sid: 'c-aaa11' }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r));
+    fixture.detectChanges();
+    const ta1Again = el.querySelector('#sy-cpanel-chat-1 [data-testid="composer-input"]') as HTMLTextAreaElement;
+    expect(ta1Again).toBeTruthy();
+    expect(ta1Again.value).toBe('only for tab 1');
+    sessionStorage.clear();
+  });
 });

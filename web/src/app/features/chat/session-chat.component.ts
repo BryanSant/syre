@@ -262,9 +262,13 @@ export class SessionChatComponent {
   constructor() {
     // Follow the chat's live events while shown; load what we missed first.
     let stop: (() => void) | null = null;
+    let prevChatId: string | null = null;
     effect(() => {
       const id = this.chatId();
+      const switched = prevChatId !== null && prevChatId !== id;
+      prevChatId = id;
       untracked(() => {
+        if (switched) this.draft.set('');
         stop?.();
         stop = this.socket.watchChat(id);
         void this.agentChat.open(id);

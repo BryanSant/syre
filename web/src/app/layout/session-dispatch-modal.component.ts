@@ -68,6 +68,7 @@ import { phoneSignal } from '../modes/media';
           (selectionChange)="onSelection($event)"
           [allowEmpty]="true"
           [allowAttachments]="false"
+          [persistDraft]="false"
           [blockedReason]="submitting() ? 'Starting…' : ''"
           sendLabel="Start session"
           [hideSend]="true"

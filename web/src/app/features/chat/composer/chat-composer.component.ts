@@ -419,6 +419,8 @@ export class ChatComposerComponent {
   /** Shown under the approval list, e.g. "Applies from the next turn". */
   readonly approvalNote = input('');
   readonly sessionId = input('');
+  /** Keep unsent text in sessionStorage across reloads and tab switches. */
+  readonly persistDraft = input(true);
   readonly placeholder = input('Ask anything, @ to mention files, / for commands');
   readonly blockedReason = input('');
   /** Session dispatch: an empty prompt starts an interactive session. */
@@ -589,14 +591,31 @@ export class ChatComposerComponent {
   );
 
   constructor() {
-    // A draft kept across a page reload (the desktop app reloads itself when the hub
-    // restarts): restored once, when the composer knows its chat.
+    // Keep unsent drafts scoped to their chat (across reloads and whenever a composer
+    // instance is reused for another session, e.g. switching chats in ChatView).
+    let prevSessionId: string | null = null;
     effect(() => {
       const id = this.sessionId();
+      const persist = this.persistDraft();
+      const switched = prevSessionId !== null && prevSessionId !== id;
+      prevSessionId = id;
       untracked(() => {
-        if (this.draft()) return;
+        if (switched) {
+          this.resetTransientState();
+          const kept = persist ? loadDraft(id) : '';
+          this.setDraftText(kept);
+          queueMicrotask(() => {
+            if (this.sessionId() === id) this.syncTextareaHeight();
+          });
+          return;
+        }
+        if (!persist || this.draft()) return;
         const kept = loadDraft(id);
-        if (kept) queueMicrotask(() => this.setDraftText(kept));
+        if (kept) {
+          queueMicrotask(() => {
+            if (this.sessionId() === id && !this.draft()) this.setDraftText(kept);
+          });
+        }
       });
     });
     // Live file/directory type-ahead for @mentions (local and @host:path remote files).
@@ -757,7 +776,7 @@ export class ChatComposerComponent {
     this.caret.set(caret);
     this.mentionIndex.set(0);
     this.mentionDismissedFor.set(null);
-    saveDraft(this.sessionId(), draft);
+    if (this.persistDraft()) saveDraft(this.sessionId(), draft);
     const el = this.textarea()?.nativeElement;
     if (el) {
       el.value = draft;
@@ -788,7 +807,7 @@ export class ChatComposerComponent {
   private completeSlashCommand(cmd: SlashCommandDef): void {
     const next = `/${cmd.name}${cmd.argHint ? ' ' : ''}`;
     this.setDraftText(next);
-    saveDraft(this.sessionId(), next);
+    if (this.persistDraft()) saveDraft(this.sessionId(), next);
     this.slashIndex.set(0);
     this.focus();
   }
@@ -798,19 +817,54 @@ export class ChatComposerComponent {
     this.dictating.set(false);
   }
 
+  private resetTransientState(): void {
+    if (this.recognition) {
+      const rec = this.recognition;
+      this.endDictation();
+      rec.abort();
+    }
+    this.speechError.set('');
+    this.revokePreviewUrls(this.attachments());
+    this.attachments.set([]);
+    this.previewImage.set(null);
+    this.uploadError.set('');
+    this.dragOver.set(false);
+    this.commandNotice.set('');
+    this.slashIndex.set(0);
+    this.slashDismissedFor.set(null);
+    this.mentionSeq++;
+    this.mentionIndex.set(0);
+    this.mentionDismissedFor.set(null);
+    this.mentionEntries.set([]);
+    this.mentionLoading.set(false);
+    this.mentionError.set('');
+  }
+
   private setDraftText(text: string): void {
     this.draft.set(text);
+    this.caret.set(text.length);
     const el = this.textarea()?.nativeElement;
     if (el) {
       el.value = text;
-      el.style.height = 'auto';
-      el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
+      this.syncTextareaHeight();
     }
+  }
+
+  private syncTextareaHeight(): void {
+    const el = this.textarea()?.nativeElement;
+    if (!el) return;
+    if (!el.value) {
+      el.style.height = '';
+      return;
+    }
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
   }
 
   /** Prefills the prompt (empty-state suggestions) and focuses it. */
   setDraft(text: string): void {
-    this.draft.set(text);
+    this.setDraftText(text);
+    if (this.persistDraft()) saveDraft(this.sessionId(), text);
     this.focus();
   }
 
@@ -866,9 +920,8 @@ export class ChatComposerComponent {
     if (this.mentionDismissedFor() !== null && this.mentionDismissedFor() !== tok?.token) {
       this.mentionDismissedFor.set(null);
     }
-    saveDraft(this.sessionId(), el.value);
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
+    if (this.persistDraft()) saveDraft(this.sessionId(), el.value);
+    this.syncTextareaHeight();
   }
 
   onKeydown(ev: KeyboardEvent): void {
@@ -956,7 +1009,7 @@ export class ChatComposerComponent {
   /** Called by the parent once the message was actually handed to the hub. */
   clear(): void {
     this.draft.set('');
-    saveDraft(this.sessionId(), '');
+    if (this.persistDraft()) saveDraft(this.sessionId(), '');
     this.revokePreviewUrls(this.attachments());
     this.attachments.set([]);
     this.previewImage.set(null);
@@ -1007,7 +1060,7 @@ export class ChatComposerComponent {
     const nextCaret = start + inserted.length;
     this.draft.set(next);
     this.caret.set(nextCaret);
-    saveDraft(this.sessionId(), next);
+    if (this.persistDraft()) saveDraft(this.sessionId(), next);
     if (el) {
       el.value = next;
       el.style.height = 'auto';
@@ -1057,6 +1110,7 @@ export class ChatComposerComponent {
   }
 
   private async uploadFiles(files: File[]): Promise<void> {
+    const originSessionId = this.sessionId();
     this.uploadError.set('');
     this.uploadingCount.update((n) => n + files.length);
     for (const file of files) {
@@ -1067,8 +1121,12 @@ export class ChatComposerComponent {
       try {
         const res = await this.api.uploadAttachment(file, {
           workerId: this.selection().workerId || undefined,
-          sessionId: this.sessionId() || undefined,
+          sessionId: originSessionId || undefined,
         });
+        if (this.sessionId() !== originSessionId) {
+          if (previewUrl) this.revokeUrl(previewUrl);
+          continue;
+        }
         const isImg = Boolean(res.is_image ?? localImage);
         if (!isImg && previewUrl) this.revokeUrl(previewUrl);
         this.attachments.update((l) => [
@@ -1085,7 +1143,9 @@ export class ChatComposerComponent {
         ]);
       } catch (err) {
         if (previewUrl) this.revokeUrl(previewUrl);
-        this.uploadError.set(err instanceof Error ? err.message : `Upload failed for ${file.name}`);
+        if (this.sessionId() === originSessionId) {
+          this.uploadError.set(err instanceof Error ? err.message : `Upload failed for ${file.name}`);
+        }
       } finally {
         this.uploadingCount.update((n) => Math.max(0, n - 1));
       }
