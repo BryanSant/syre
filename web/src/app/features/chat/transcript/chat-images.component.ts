@@ -55,7 +55,7 @@ interface ImageEntry {
             class="inline-flex items-center gap-1.5 rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-card)] px-2.5 py-1.5 fs-11 text-[var(--sy-text-muted)]"
             data-testid="chat-image-too-large"
           >
-            <app-icon name="file" [size]="12" />
+            <app-icon name="file" [size]="16" />
             <span class="max-w-[220px] truncate">{{ e.label }}</span>
             <span>· too large to preview{{ e.sizeText ? ' (' + e.sizeText + ')' : '' }}</span>
           </div>
@@ -88,7 +88,7 @@ interface ImageEntry {
             class="inline-flex items-center gap-1.5 rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-card)] px-2.5 py-1.5 fs-11 text-[var(--sy-text-muted)]"
             data-testid="chat-image-unavailable"
           >
-            <app-icon name="file" [size]="12" />
+            <app-icon name="file" [size]="16" />
             <span class="max-w-[220px] truncate">{{ e.label }}</span>
             @if (failed().has(e.key)) {
               <span>· unavailable</span>

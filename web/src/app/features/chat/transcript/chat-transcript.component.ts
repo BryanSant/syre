@@ -154,7 +154,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               data-testid="transcript-compacted"
               role="note"
             >
-              <app-icon name="info" [size]="13" />
+              <app-icon name="info" [size]="16" />
               <span>{{ compactedText() }}</span>
             </p>
           }
@@ -179,12 +179,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                     [attr.aria-expanded]="!folded(t)"
                     (click)="toggleTurn(t)"
                   >
-                    <app-icon name="list-todo" [size]="12" />
+                    <app-icon name="list-todo" [size]="16" />
                     <span>{{ folded(t) ? 'Worked' : 'Hide work' }}</span>
                     @if (workSummary(t); as ws) {
                       <span class="text-[var(--sy-text-muted)]">· {{ ws }}</span>
                     }
-                    <span class="transition-transform" [class.rotate-90]="!folded(t)"><app-icon name="chevron-right" [size]="10" /></span>
+                    <span class="transition-transform" [class.rotate-90]="!folded(t)"><app-icon name="chevron-right" [size]="13" /></span>
                   </button>
                 </div>
               }
@@ -215,12 +215,12 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                           data-testid="replied-question"
                           (click)="questions.open(pq.id)"
                         >
-                          <app-icon name="question" [size]="11" />
+                          <app-icon name="question" [size]="14" />
                           Replied with a question
                         </button>
                       } @else {
                         <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a]" data-testid="replied-question">
-                          <app-icon name="question" [size]="11" />
+                          <app-icon name="question" [size]="14" />
                           Replied with a question
                         </span>
                       }
@@ -250,7 +250,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                       title="Copy this answer (markdown)"
                       (click)="copyTurn(t)"
                     >
-                      <app-icon [name]="copiedTurn() === t.key ? 'check' : 'copy'" [size]="11" />
+                      <app-icon [name]="copiedTurn() === t.key ? 'check' : 'copy'" [size]="14" />
                       <span aria-live="polite">{{ copiedTurn() === t.key ? 'Copied' : 'Copy' }}</span>
                     </button>
                   }
@@ -292,7 +292,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                         <div class="flex flex-wrap gap-1.5 pt-1.5">
                           @for (f of nonImageFiles(it); track f) {
                             <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-card)] px-2 py-0.5 fs-11 font-mono-ide text-[var(--sy-text)]">
-                              <app-icon name="paperclip" [size]="10" />
+                              <app-icon name="paperclip" [size]="14" />
                               <span class="max-w-[200px] truncate">{{ basename(f) }}</span>
                             </span>
                           }
@@ -331,9 +331,9 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                       [attr.aria-expanded]="openThoughts().has(it.key)"
                       (click)="toggleThought(it.key)"
                     >
-                      <app-icon name="brain" [size]="12" />
+                      <app-icon name="brain" [size]="16" />
                       {{ it.streaming ? 'Thinking…' : 'Thought' }}
-                      <span class="transition-transform" [class.rotate-90]="openThoughts().has(it.key)"><app-icon name="chevron-right" [size]="10" /></span>
+                      <span class="transition-transform" [class.rotate-90]="openThoughts().has(it.key)"><app-icon name="chevron-right" [size]="13" /></span>
                     </button>
                     @if (openThoughts().has(it.key)) {
                       <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">{{ plain(it.text) }}</div>
@@ -346,7 +346,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                 @case ('plan') {
                   <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-3.5 py-3" data-testid="plan">
                     <div class="mb-2 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
-                      <app-icon name="list-todo" [size]="12" />
+                      <app-icon name="list-todo" [size]="16" />
                       Plan
                     </div>
                     <ul class="space-y-1.5">
@@ -355,7 +355,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                           <span class="mt-0.5 shrink-0">
                             @switch (p.status) {
                               @case ('completed') {
-                                <span class="text-[var(--sy-green)]" role="img" aria-label="Done"><app-icon name="check-circle" [size]="13" /></span>
+                                <span class="text-[var(--sy-green)]" role="img" aria-label="Done"><app-icon name="check-circle" [size]="16" /></span>
                               }
                               @case ('in_progress') {
                                 <span class="sy-spinner text-[var(--sy-blue)] mt-0.5" style="width: 11px; height: 11px" role="img" aria-label="In progress"></span>
@@ -398,7 +398,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                 }
                 @case ('notice') {
                   <div class="flex items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]" role="note" data-testid="chat-notice">
-                    <app-icon name="info" [size]="12" class="mt-[2px] shrink-0" />
+                    <app-icon name="info" [size]="16" class="mt-[2px] shrink-0" />
                     <span>{{ it.text }}</span>
                   </div>
                 }
@@ -497,7 +497,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               [disabled]="!findMatches().length"
               (click)="stepFind(-1)"
             >
-              <app-icon name="chevron-down" [size]="11" class="rotate-180" />
+              <app-icon name="chevron-down" [size]="13" class="rotate-180" />
             </button>
             <button
               type="button"
@@ -508,7 +508,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               [disabled]="!findMatches().length"
               (click)="stepFind(1)"
             >
-              <app-icon name="chevron-down" [size]="11" />
+              <app-icon name="chevron-down" [size]="13" />
             </button>
             <button
               type="button"
@@ -518,7 +518,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               title="Close find"
               (click)="closeFind()"
             >
-              <app-icon name="x" [size]="11" />
+              <app-icon name="x" [size]="14" />
             </button>
           </div>
         }
@@ -531,7 +531,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
             title="Jump to the first message (Home)"
             (click)="jumpToStart()"
           >
-            <app-icon name="arrow-up" [size]="12" />
+            <app-icon name="arrow-up" [size]="16" />
           </button>
         }
         <button
@@ -542,7 +542,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
           [title]="'Find in conversation (' + findShortcut + ')'"
           (click)="openFind()"
         >
-          <app-icon name="search" [size]="12" />
+          <app-icon name="search" [size]="16" />
         </button>
         @if (source()) {
           <button
@@ -554,7 +554,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
             [disabled]="saving()"
             (click)="saveSession()"
           >
-            <app-icon [name]="saved() ? 'check' : 'save'" [size]="12" />
+            <app-icon [name]="saved() ? 'check' : 'save'" [size]="16" />
           </button>
         }
       </div>
@@ -567,7 +567,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
         data-testid="jump-latest"
         (click)="jumpToLatest()"
       >
-        <app-icon name="arrow-down" [size]="12" />
+        <app-icon name="arrow-down" [size]="16" />
         Jump to latest
       </button>
     }

@@ -61,7 +61,7 @@ export function errorCardView(err: AgentChatError, ctx: { agent?: string; accoun
     >
       <div class="flex items-start gap-2.5">
         <span class="mt-0.5 shrink-0" [class.text-[var(--sy-red)]]="view().tone === 'red'" [class.text-[var(--sy-amber)]]="view().tone === 'amber'">
-          <app-icon [name]="view().icon" [size]="15" />
+          <app-icon [name]="view().icon" [size]="16" />
         </span>
         <div class="flex-1 min-w-0">
           <h2 class="fs-13 font-semibold text-[var(--sy-text)] leading-snug" data-testid="error-title">{{ view().title }}</h2>
@@ -81,7 +81,7 @@ export function errorCardView(err: AgentChatError, ctx: { agent?: string; accoun
       @if (err.kind === 'exit' && err.stderr) {
         <div>
           <button type="button" class="sy-btn sy-btn-sm" [attr.aria-expanded]="showStderr()" (click)="showStderr.set(!showStderr())">
-            <span class="transition-transform" [class.rotate-90]="showStderr()"><app-icon name="chevron-right" [size]="11" /></span>
+            <span class="transition-transform" [class.rotate-90]="showStderr()"><app-icon name="chevron-right" [size]="13" /></span>
             {{ showStderr() ? 'Hide' : 'Show' }} error output
           </button>
           @if (showStderr()) {
@@ -95,7 +95,7 @@ export function errorCardView(err: AgentChatError, ctx: { agent?: string; accoun
           @if (err.kind === 'usage_limit' || err.kind === 'rate_limit') {
             @for (alt of alternatives(); track alt.id) {
               <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" [attr.data-switch]="alt.id" (click)="switchAccount.emit(alt)">
-                <app-icon [name]="alt.agent" [size]="12" />
+                <app-icon [name]="alt.agent" [size]="14" />
                 Switch to {{ alt.label }}
               </button>
             }
@@ -106,7 +106,7 @@ export function errorCardView(err: AgentChatError, ctx: { agent?: string; accoun
           }
           @if (err.retryable && err.kind !== 'timeout') {
             <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="retry.emit()">
-              <app-icon name="refresh" [size]="12" />
+              <app-icon name="refresh" [size]="14" />
               Retry
             </button>
           }

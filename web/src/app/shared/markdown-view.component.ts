@@ -126,9 +126,9 @@ export function fileTarget(href: string): { path: string; line?: number } | null
           @case ('link') { <a [href]="n.href" target="_blank" rel="noopener noreferrer" class="text-[var(--sy-blue)] underline hover:opacity-80"><ng-container *ngTemplateOutlet="inline; context: { $implicit: n.children }" /></a> }
           @case ('file') {
             @if (canOpen()) {
-              <button type="button" class="md-file font-mono-ide" data-testid="md-file" [attr.aria-label]="'Open ' + n.path" (click)="openFile(n.path, n.line)"><app-icon name="file" [size]="11" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[var(--sy-text-muted)]">:{{ n.line }}</span>}</button>
+              <button type="button" class="md-file font-mono-ide" data-testid="md-file" [attr.aria-label]="'Open ' + n.path" (click)="openFile(n.path, n.line)"><app-icon name="file" [size]="14" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[var(--sy-text-muted)]">:{{ n.line }}</span>}</button>
             } @else {
-              <span class="md-file font-mono-ide" data-testid="md-file"><app-icon name="file" [size]="11" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[var(--sy-text-muted)]">:{{ n.line }}</span>}</span>
+              <span class="md-file font-mono-ide" data-testid="md-file"><app-icon name="file" [size]="14" /><sy-path class="inline" [path]="n.path" [roots]="roots()" [chars]="48" />@if (n.line) {<span class="text-[var(--sy-text-muted)]">:{{ n.line }}</span>}</span>
             }
           }
           @case ('br') { <br /> }
@@ -162,7 +162,7 @@ export function fileTarget(href: string): { path: string; line?: number } | null
                     [attr.aria-label]="'Copy ' + (block.lang || 'code') + ' block'"
                     class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--sy-raised-strong)] text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] transition cursor-pointer"
                   >
-                    <app-icon name="copy" [size]="11" />
+                    <app-icon name="copy" [size]="14" />
                     <span>{{ copiedBlockId() === block.id ? 'Copied' : 'Copy' }}</span>
                   </button>
                 </div>

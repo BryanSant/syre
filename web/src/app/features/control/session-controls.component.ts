@@ -66,7 +66,7 @@ export function sessionActions(
         syTooltip="Freeze its processes without losing work"
         aria-label="Suspend"
       >
-        <app-icon name="pause" [size]="11" />
+        <app-icon name="pause" [size]="14" />
         @if (!compact()) {
           <span>Suspend</span>
         }
@@ -82,7 +82,7 @@ export function sessionActions(
         syTooltip="Continue where it was frozen"
         aria-label="Resume"
       >
-        <app-icon name="play" [size]="11" />
+        <app-icon name="play" [size]="14" />
         @if (!compact()) {
           <span>Resume</span>
         }
@@ -98,7 +98,7 @@ export function sessionActions(
         syTooltip="Stop the remote process tree"
         aria-label="Cancel"
       >
-        <app-icon name="stop" [size]="10" />
+        <app-icon name="stop" [size]="14" />
         @if (!compact()) {
           <span>Cancel</span>
         }
@@ -115,7 +115,7 @@ export function sessionActions(
           syTooltip="Let automatic actions (retries, executor steering) touch it again"
           aria-label="Release hold"
         >
-          <app-icon name="unlock" [size]="11" />
+          <app-icon name="unlock" [size]="14" />
           @if (!compact()) {
             <span>Release hold</span>
           }
@@ -130,7 +130,7 @@ export function sessionActions(
           syTooltip="Nothing automatic touches it (retries, executor steering) until you release it; it keeps running"
           aria-label="Hold"
         >
-          <app-icon name="lock" [size]="11" />
+          <app-icon name="lock" [size]="14" />
           @if (!compact()) {
             <span>Hold</span>
           }
@@ -155,7 +155,7 @@ export function sessionActions(
           syTooltip="Stop it and tell the executor why, so it is not simply retried"
           aria-label="Veto"
         >
-          <app-icon name="ban" [size]="11" />
+          <app-icon name="ban" [size]="14" />
           @if (!compact()) {
             <span>Veto</span>
           }

@@ -26,7 +26,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
       [disabled]="busy()"
       (click)="toggle()"
     >
-      <app-icon name="bookmark" [size]="compact() ? 14 : 12" [filled]="keep()" />
+      <app-icon name="bookmark" [size]="compact() ? 18 : 14" [filled]="keep()" />
       @if (!compact()) {
         <span>{{ keep() ? 'Kept' : 'Keep' }}</span>
       }

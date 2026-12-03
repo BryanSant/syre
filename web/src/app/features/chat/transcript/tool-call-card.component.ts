@@ -104,7 +104,7 @@ let nextId = 0;
         [attr.aria-controls]="bodyId"
         (click)="expanded.set(!expanded())"
       >
-        <span class="text-[var(--sy-text-secondary)] shrink-0"><app-icon [name]="icon()" [size]="14" /></span>
+        <span class="text-[var(--sy-text-secondary)] shrink-0"><app-icon [name]="icon()" [size]="16" /></span>
         @if (header().path; as hp) {<span class="flex-1 min-w-0 flex items-baseline gap-1.5 text-[var(--sy-text)]" data-testid="tool-title"><span class="shrink-0">{{ header().text }} </span><sy-path class="flex-1 font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]" [path]="hp" [roots]="roots()" /></span>} @else {<span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title">{{ header().text }}@if (header().strong) {<b class="font-semibold">{{ header().strong }}</b>}@if (header().code) {<code class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)]">{{ header().code }}</code>}</span>}
         @if (badge(); as b) {
           <span class="shrink-0 font-mono-ide fs-10.5" [class]="b.cls" data-testid="tool-badge">{{ b.text }}</span>
@@ -118,13 +118,13 @@ let nextId = 0;
               <span class="sy-spinner text-[var(--sy-blue)]" style="width: 11px; height: 11px"></span>
             }
             @case ('completed') {
-              <span class="text-[var(--sy-green)]"><app-icon name="check" [size]="13" /></span>
+              <span class="text-[var(--sy-green)]"><app-icon name="check" [size]="16" /></span>
             }
             @case ('nonzero') {
               <!-- Shell commands returning non-zero (e.g. grep with no matches) are normal; omit the green check without showing an alarm icon. -->
             }
             @case ('failed') {
-              <span class="text-[var(--sy-red)]"><app-icon name="x-circle" [size]="13" /></span>
+              <span class="text-[var(--sy-red)]"><app-icon name="x-circle" [size]="16" /></span>
             }
             @default {
               <span class="h-2 w-2 rounded-full border border-[var(--sy-text-muted)]"></span>
@@ -132,7 +132,7 @@ let nextId = 0;
           }
         </span>
         <span class="text-[var(--sy-text-muted)] shrink-0 transition-transform" [class.rotate-90]="expanded()">
-          <app-icon name="chevron-right" [size]="11" />
+          <app-icon name="chevron-right" [size]="13" />
         </span>
       </button>
       @if (call().images?.length && !raw()) {
@@ -170,7 +170,7 @@ let nextId = 0;
                         @if (f.path) {
                           <button type="button" class="sy-open-file flex-1 font-mono-ide" data-testid="tool-open-file" [attr.aria-label]="'Open ' + f.path" (click)="openEdit(f.path)">
                             <sy-path class="flex-1" [path]="filePath(f.path)" [roots]="roots()" />
-                            <app-icon name="eye" [size]="12" />
+                            <app-icon name="eye" [size]="14" />
                           </button>
                         } @else {
                           <span class="min-w-0 flex-1 truncate font-mono-ide text-[var(--sy-text-secondary)]">file</span>
@@ -215,7 +215,7 @@ let nextId = 0;
                   <div class="flex flex-wrap items-baseline gap-2 fs-11" data-testid="tool-read">
                     <button type="button" class="sy-open-file min-w-0 flex-1 font-mono-ide" data-testid="tool-open-file" [attr.aria-label]="'Open ' + v.path" (click)="openRead(v.path)">
                       <sy-path class="flex-1" [path]="v.path" [roots]="roots()" />
-                      <app-icon name="eye" [size]="12" />
+                      <app-icon name="eye" [size]="14" />
                     </button>
                     @if (v.range) {
                       <span class="text-[var(--sy-text-muted)]">{{ v.range }}</span>

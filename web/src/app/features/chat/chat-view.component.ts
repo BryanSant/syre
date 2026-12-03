@@ -106,10 +106,10 @@ export function chatTitleFrom(text: string): string {
           <sy-popover label="Chats" placement="bottom-start" panelClass="w-[340px] max-h-[420px] overflow-y-auto" [(open)]="switcherOpen">
             <button type="button" syPopoverTrigger class="sy-btn gap-2 -ml-1.5 max-w-[38vw] sm:max-w-[min(46vw,320px)]" data-testid="chat-switcher" [attr.aria-label]="'Chat: ' + title()">
               @if (active(); as s) {
-                <app-icon [name]="s.agent || 'executor'" [size]="14" />
+                <app-icon [name]="s.agent || 'executor'" [size]="18" />
               }
               <span class="truncate fs-13 font-semibold text-[var(--sy-text)]">{{ title() }}</span>
-              <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" class="shrink-0 opacity-70">
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" class="shrink-0 opacity-70">
                 <path d="M2.5 4 5 6.5 7.5 4" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
@@ -123,7 +123,7 @@ export function chatTitleFrom(text: string): string {
               [syTooltip]="clearQueued() ? 'New chat queued — will start when this turn finishes (stop the turn to cancel)' : ''"
               (click)="newChat()"
             >
-              <app-icon name="plus" [size]="14" />
+              <app-icon name="plus" [size]="16" />
               <span class="sy-menu-label">{{ clearQueued() ? 'New chat queued' : 'New chat' }}</span>
             </button>
             @if (switcherSessions().length) {
@@ -138,7 +138,7 @@ export function chatTitleFrom(text: string): string {
                 [attr.data-chat]="s.id"
                 (click)="select(s)"
               >
-                <app-icon [name]="s.agent || 'executor'" [size]="14" />
+                <app-icon [name]="s.agent || 'executor'" [size]="16" />
                 <span class="flex-1 min-w-0">
                   <span class="sy-menu-label block truncate">{{ s.title }}</span>
                   <span class="sy-menu-desc block truncate">{{ sessionSubtitle(s) }}</span>
@@ -165,7 +165,7 @@ export function chatTitleFrom(text: string): string {
                   [attr.data-chat]="s.id"
                   (click)="openStandalone(s)"
                 >
-                  <app-icon [name]="s.agent || 'executor'" [size]="14" />
+                  <app-icon [name]="s.agent || 'executor'" [size]="16" />
                   <span class="flex-1 min-w-0">
                     <span class="sy-menu-label block truncate">{{ s.title }}</span>
                     <span class="sy-menu-desc block truncate">{{ sessionSubtitle(s) }}</span>
@@ -191,7 +191,7 @@ export function chatTitleFrom(text: string): string {
           </div>
           @if (active() && (status() === 'working' || status() === 'needs_you' || status() === 'starting')) {
             <button type="button" class="sy-btn sy-btn-sm sy-btn-danger" data-testid="header-stop" (click)="stopTurn()">
-              <app-icon name="stop" [size]="11" />
+              <app-icon name="stop" [size]="14" />
               Stop
             </button>
           }
@@ -210,7 +210,7 @@ export function chatTitleFrom(text: string): string {
                 syTooltip="The machine this Executor runs on. Change it in Settings → Executor"
                 (click)="ui.openSettings('executor')"
               >
-                <app-icon name="server" [size]="11" />
+                <app-icon name="server" [size]="14" />
                 Executor on {{ host }}
               </button>
             }
@@ -231,11 +231,11 @@ export function chatTitleFrom(text: string): string {
         @if (active() && !renaming()) {
           @if (canRename()) {
             <button type="button" class="sy-icon-btn hidden sm:inline-flex" aria-label="Rename chat" syTooltip="Rename chat" (click)="startRename()">
-              <app-icon name="edit" [size]="14" />
+              <app-icon name="edit" [size]="18" />
             </button>
           }
           <button type="button" class="sy-icon-btn sy-btn-danger hidden sm:inline-flex" aria-label="Delete chat" syTooltip="Delete chat" (click)="deleteActive()">
-            <app-icon name="trash" [size]="14" />
+            <app-icon name="trash" [size]="18" />
           </button>
         }
         <button
@@ -247,7 +247,7 @@ export function chatTitleFrom(text: string): string {
           [attr.aria-label]="clearQueued() ? 'New chat queued' : 'New chat'"
           [syTooltip]="clearQueued() ? 'New chat queued — will start when this turn finishes (stop the turn to cancel)' : ''"
         >
-          <app-icon name="plus" [size]="13" />
+          <app-icon name="plus" [size]="16" />
           <span class="hidden sm:inline">{{ clearQueued() ? 'New chat queued' : 'New chat' }}</span>
         </button>
       </header>

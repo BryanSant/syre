@@ -29,14 +29,14 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
         <button
           type="button"
           syPopoverTrigger
-          class="sy-btn sy-btn-sm"
+          [class]="compact() ? 'sy-icon-btn' : 'sy-btn sy-btn-sm'"
           data-testid="session-release-chat"
           [disabled]="busy()"
           (click)="onReleaseClick($event)"
           syTooltip="Close Syre's engine so another tool (CLI, IDE, desktop app) can open this session"
           aria-label="Release session"
         >
-          <app-icon name="release" [size]="11" />
+          <app-icon name="release" [size]="compact() ? 18 : 14" />
           @if (!compact()) {
             <span>Release</span>
           }

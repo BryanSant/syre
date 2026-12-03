@@ -35,7 +35,7 @@ export interface ElicitationAnswer {
       </div>
     } @else if (item().state === 'resolved' || item().state === 'expired') {
       <div class="flex items-center gap-2 px-1 fs-11.5 text-[var(--sy-text-muted)]" [attr.data-elicitation-state]="item().state">
-        <app-icon [name]="icon()" [size]="12" />
+        <app-icon [name]="icon()" [size]="14" />
         <span class="truncate">{{ el.title }}</span>
         <span>·</span>
         <span>{{ item().state === 'expired' ? 'No longer needed' : item().answer || 'Answered' }}</span>
@@ -48,7 +48,7 @@ export interface ElicitationAnswer {
         [attr.data-elicitation-state]="item().state"
       >
         <div class="flex items-start gap-2.5">
-          <span class="mt-0.5 text-[var(--sy-amber)] shrink-0"><app-icon [name]="icon()" [size]="15" /></span>
+          <span class="mt-0.5 text-[var(--sy-amber)] shrink-0"><app-icon [name]="icon()" [size]="16" /></span>
           <div class="flex-1 min-w-0">
             <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">{{ kicker() }}</div>
             <h2 [id]="titleId" class="fs-13 font-semibold text-[var(--sy-text)] leading-snug">{{ headline() }}</h2>
