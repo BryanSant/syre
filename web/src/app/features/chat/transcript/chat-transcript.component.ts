@@ -48,8 +48,16 @@ import { ElicitationAnswer, ElicitationCardComponent } from './elicitation-card.
 import { ErrorCardComponent } from './error-card.component';
 import { ToolCallCardComponent } from './tool-call-card.component';
 
+/** Distance from the bottom (px) past which scrolling up unsticks from the feed (SYR-CMCX9). */
+export const UNSTICK_THRESHOLD_PX = 28;
 /** Distance from the bottom (px) that still counts as "following" the conversation. */
 export const STICK_THRESHOLD_PX = 64;
+/** Distance from the bottom (px) within which a settled downward scroll snaps to the bottom (SYR-CMCX9). */
+export const SNAP_THRESHOLD_PX = 96;
+/** Quiet time (ms) after scrolling stops before snapping to the bottom (SYR-CMCX9). */
+export const SNAP_SETTLE_MS = 120;
+/** Distance from the bottom (px) treated as already pinned with no snap animation needed. */
+const BOTTOM_EPSILON_PX = 2;
 /** A fetch slower than this shows placeholder rows where its events will go. */
 export const LATE_FETCH_MS = 150;
 /** Quiet time (ms) during a thumb drag before the dragged-to range is fetched. */
@@ -121,7 +129,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   template: `
     <div
       #scroller
-      class="sy-chat-scale h-full overflow-y-auto px-4 sm:px-6 py-6 [overflow-anchor:none] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
+      class="sy-chat-scale h-full overflow-y-auto px-4 sm:px-6 pt-6 pb-0 [overflow-anchor:none] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
       role="log"
       tabindex="0"
       aria-label="Conversation"
@@ -129,9 +137,10 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
       aria-relevant="additions"
       [attr.aria-busy]="status() === 'working' || paging().loading !== null"
       (scroll)="onScroll()"
+      (scrollend)="onScrollEnd()"
       (keydown)="onKey($event)"
     >
-      <div class="sy-chat-channel mx-auto">
+      <div class="sy-chat-channel mx-auto" [class.pb-12]="paging().after === 0" data-testid="transcript-channel">
         <div
           aria-hidden="true"
           data-testid="transcript-spacer-top"
@@ -642,7 +651,13 @@ export class ChatTranscriptComponent {
   private velocity = 0;
   /** The next scroll event comes from our own scrollTop write, not the user. */
   private programmatic = false;
+  /** The scrollTop our last programmatic write landed on, so a real user scroll is never swallowed. */
+  private programmaticTop: number | null = null;
+  /** True while a smooth snap-to-bottom animation is in flight (SYR-CMCX9). */
+  private snapping = false;
   private seekTimer: ReturnType<typeof setTimeout> | null = null;
+  private snapTimer: ReturnType<typeof setTimeout> | null = null;
+  private snapEndTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Pending elicitations render at the bottom; everything else in order. */
   readonly pendingCards = computed(() =>
@@ -719,13 +734,34 @@ export class ChatTranscriptComponent {
       this.geometry();
       this.findNavTick();
       this.turnFold();
+      this.openThoughts();
       untracked(() => this.afterUpdate());
     });
-    // Reset find state when switching to a different conversation.
+    // Keep pinned to the bottom across post-render size changes: streaming rAF reveal,
+    // row enter animations, image loads, and composer/container resizes (SYR-BBYVC).
+    effect((onCleanup) => {
+      const scroller = this.scrollerRef()?.nativeElement;
+      const content = this.contentRef()?.nativeElement;
+      if (!scroller || !content || typeof ResizeObserver === 'undefined') return;
+      const ro = new ResizeObserver(() => {
+        if (this.stuck() && this.paging().after === 0 && !this.pendingScroll && !this.pendingMatch) {
+          this.scrollToBottom();
+        }
+      });
+      ro.observe(content);
+      ro.observe(scroller);
+      onCleanup(() => ro.disconnect());
+    });
+    // Reset find and follow state when switching to a different conversation (SYR-BBYVC).
     effect(() => {
       this.source()?.id;
       this.pager();
-      untracked(() => this.resetFindState());
+      untracked(() => {
+        this.resetFindState();
+        this.cancelSnap();
+        this.clearSnapping();
+        this.stuck.set(true);
+      });
     });
     // Placeholders only for a fetch that is late.
     let lateTimer: ReturnType<typeof setTimeout> | null = null;
@@ -741,6 +777,8 @@ export class ChatTranscriptComponent {
     inject(DestroyRef).onDestroy(() => {
       if (lateTimer) clearTimeout(lateTimer);
       if (this.seekTimer) clearTimeout(this.seekTimer);
+      this.cancelSnap();
+      this.clearSnapping();
     });
   }
 
@@ -749,18 +787,66 @@ export class ChatTranscriptComponent {
     if (!el) return;
     const now = performance.now();
     const dt = now - this.lastTime;
-    if (this.programmatic || dt > 400) this.velocity = 0;
-    else if (dt > 0) this.velocity = this.velocity * 0.6 + ((el.scrollTop - this.lastTop) / dt) * 0.4;
+    const delta = el.scrollTop - this.lastTop;
+    const wasProgrammatic = this.programmatic && this.programmaticTop !== null && Math.abs(el.scrollTop - this.programmaticTop) <= 1;
+    if (wasProgrammatic || dt > 400) this.velocity = 0;
+    else if (dt > 0) this.velocity = this.velocity * 0.6 + (delta / dt) * 0.4;
     this.programmatic = false;
+    this.programmaticTop = null;
     this.lastTop = el.scrollTop;
     this.lastTime = now;
-    if (!this.pendingScroll && !this.pendingMatch) {
+    if (!wasProgrammatic && !this.pendingScroll && !this.pendingMatch) {
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-      this.stuck.set(this.paging().after === 0 && distance <= STICK_THRESHOLD_PX);
+      const atLiveTail = this.paging().after === 0;
+      if (!atLiveTail) {
+        this.cancelSnap();
+        this.clearSnapping();
+        this.stuck.set(false);
+      } else if (this.snapping) {
+        if (delta < -1) {
+          // User interrupted the smooth snap by scrolling upward.
+          this.clearSnapping();
+          if (distance > UNSTICK_THRESHOLD_PX) this.stuck.set(false);
+        } else if (distance <= BOTTOM_EPSILON_PX) {
+          this.clearSnapping();
+          this.stuck.set(true);
+        }
+      } else if (delta < 0) {
+        // Scrolling upward: never snap back; unstick cleanly past the hysteresis threshold.
+        this.cancelSnap();
+        if (distance > UNSTICK_THRESHOLD_PX) this.stuck.set(false);
+      } else if (delta > 0) {
+        // Scrolling downward: stick immediately at the bottom, or schedule a gentle snap
+        // once the scroll settles inside the snap zone.
+        if (distance <= BOTTOM_EPSILON_PX) {
+          this.cancelSnap();
+          this.stuck.set(true);
+        } else if (distance <= SNAP_THRESHOLD_PX) {
+          this.scheduleSnap();
+        } else {
+          this.cancelSnap();
+          this.stuck.set(false);
+        }
+      }
+      // When delta === 0 (layout/content height changed without user scrolling), preserve stuck.
     }
     this.atTop.set(this.paging().before === 0 && el.scrollTop <= 4);
     this.captureAnchor();
     if (!this.pendingMatch) this.checkNeed();
+  }
+
+  onScrollEnd(): void {
+    const el = this.scroller();
+    if (el) this.lastTop = el.scrollTop;
+    if (this.snapping) {
+      this.clearSnapping();
+      if (this.stuck() && this.paging().after === 0) this.scrollToBottom();
+      return;
+    }
+    if (this.snapTimer) {
+      this.cancelSnap();
+      this.performSnapIfNearBottom();
+    }
   }
 
   onHostKey(ev: KeyboardEvent): void {
@@ -898,6 +984,8 @@ export class ChatTranscriptComponent {
 
   private async showMatch(m: ChatEventMatch & { key?: string }): Promise<void> {
     const nav = ++this.findNavGen;
+    this.cancelSnap();
+    this.clearSnapping();
     this.stuck.set(false);
     this.anchor = null;
     this.pendingMatch = { seq: m.seq, key: m.key };
@@ -932,6 +1020,8 @@ export class ChatTranscriptComponent {
   }
 
   async jumpToLatest(): Promise<void> {
+    this.cancelSnap();
+    this.clearSnapping();
     this.stuck.set(true);
     const pager = this.pager();
     if (pager && this.paging().after > 0) {
@@ -943,6 +1033,8 @@ export class ChatTranscriptComponent {
 
   /** Scrolls to the first message, paging it in when it is not loaded. */
   async jumpToStart(): Promise<void> {
+    this.cancelSnap();
+    this.clearSnapping();
     this.stuck.set(false);
     this.anchor = null;
     const pager = this.pager();
@@ -1099,11 +1191,66 @@ export class ChatTranscriptComponent {
     if (Math.abs(offset - a.offset) >= 0.5) this.setScrollTop(anchoredScrollTop(el.scrollTop, a.offset, offset));
   }
 
+  private scheduleSnap(): void {
+    this.cancelSnap();
+    this.snapTimer = setTimeout(() => {
+      this.snapTimer = null;
+      this.performSnapIfNearBottom();
+    }, SNAP_SETTLE_MS);
+  }
+
+  private cancelSnap(): void {
+    if (this.snapTimer) {
+      clearTimeout(this.snapTimer);
+      this.snapTimer = null;
+    }
+  }
+
+  private clearSnapping(): void {
+    this.snapping = false;
+    if (this.snapEndTimer) {
+      clearTimeout(this.snapEndTimer);
+      this.snapEndTimer = null;
+    }
+  }
+
+  private performSnapIfNearBottom(): void {
+    const el = this.scroller();
+    if (!el || this.paging().after > 0 || this.pendingScroll || this.pendingMatch) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distance > SNAP_THRESHOLD_PX) return;
+    this.stuck.set(true);
+    if (distance <= BOTTOM_EPSILON_PX) {
+      this.scrollToBottom();
+      return;
+    }
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced && typeof el.scrollTo === 'function') {
+      this.clearSnapping();
+      this.snapping = true;
+      this.snapEndTimer = setTimeout(() => {
+        this.clearSnapping();
+        if (this.stuck() && this.paging().after === 0) this.scrollToBottom();
+      }, 500);
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else {
+      this.scrollToBottom();
+    }
+  }
+
   private setScrollTop(top: number): void {
     const el = this.scroller();
     if (!el || el.scrollTop === top) return;
-    this.programmatic = true;
+    const before = el.scrollTop;
     el.scrollTop = top;
+    this.lastTop = el.scrollTop;
+    if (el.scrollTop !== before) {
+      this.programmatic = true;
+      this.programmaticTop = el.scrollTop;
+    }
   }
 
   private scrollToBottom(): void {
