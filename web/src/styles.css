@@ -390,9 +390,13 @@ body.sy-resizing-col * {
   outline: none;
 }
 
-.sy-modal {
-  box-shadow: var(--sy-modal-shadow);
-  animation: sy-modal-in var(--sy-dur-base) var(--sy-ease-out) both;
+@layer components {
+  .sy-modal {
+    background: var(--sy-surface-2);
+    border-radius: var(--sy-radius-xl);
+    box-shadow: var(--sy-modal-shadow);
+    animation: sy-modal-in var(--sy-dur-base) var(--sy-ease-out) both;
+  }
 }
 
 @keyframes sy-dialog-out {

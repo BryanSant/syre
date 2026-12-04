@@ -27,7 +27,7 @@ import { ModalDialogComponent } from '../../shared/modal-dialog.component';
       </button>
     }
     @if (confirming()) {
-      <app-modal-dialog labelledBy="sy-mpause-title" describedBy="sy-mpause-body" panelClass="!fixed !inset-x-0 !bottom-0 w-full rounded-t-[22px] bg-[var(--sy-surface-2)] p-5 pb-7" (close)="confirming.set(false)">
+      <app-modal-dialog labelledBy="sy-mpause-title" describedBy="sy-mpause-body" panelClass="!fixed !inset-x-0 !bottom-0 w-full rounded-t-[22px] rounded-b-none bg-[var(--sy-surface-2)] p-5 pb-7" (close)="confirming.set(false)">
         <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true"></div>
         <h2 id="sy-mpause-title" class="m-0 fs-16 font-semibold text-[var(--sy-text)]">Pause everything?</h2>
         <p id="sy-mpause-body" class="mt-1.5 mb-0 fs-13.5 leading-relaxed text-[var(--sy-text-secondary)]">

@@ -117,7 +117,7 @@ import { tokensFromChat } from '../../shared/token-format';
       </ul>
 
       @if (vetoing()) {
-        <app-modal-dialog labelledBy="sy-mveto-title" panelClass="!fixed !inset-x-0 !bottom-0 w-full rounded-t-[22px] bg-[var(--sy-surface-2)] p-5 pb-7" (close)="vetoing.set(false)">
+        <app-modal-dialog labelledBy="sy-mveto-title" panelClass="!fixed !inset-x-0 !bottom-0 w-full rounded-t-[22px] rounded-b-none bg-[var(--sy-surface-2)] p-5 pb-7" (close)="vetoing.set(false)">
           <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true"></div>
           <h2 id="sy-mveto-title" class="m-0 fs-16 font-semibold">Veto: why?</h2>
           <p class="mt-1 mb-3 fs-13 text-[var(--sy-text-secondary)]">It stops, and the orchestrator remembers not to retry it the same way.</p>
