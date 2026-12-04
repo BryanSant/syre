@@ -23,7 +23,7 @@ export interface PolicyDraft {
   awaySharePct: number;
   awayAfterS: number;
   maxSessions: string;
-  maxLoad: string;
+  maxLoadAvg: string;
   reserveCpu: string;
   minFreeRamMb: string;
   reserveRamMb: string;
@@ -64,7 +64,7 @@ export function draftFromPolicy(p: MachinePolicy | undefined | null): PolicyDraf
     awaySharePct: p?.away_share_pct ?? 100,
     awayAfterS: p?.away_after_s ?? 300,
     maxSessions: num(p?.max_sessions),
-    maxLoad: num(p?.max_load),
+    maxLoadAvg: num(p?.max_loadavg),
     reserveCpu: num(p?.reserve_cpu),
     minFreeRamMb: num(p?.min_free_ram_mb),
     reserveRamMb: num(p?.reserve_ram_mb),
@@ -103,7 +103,7 @@ export function policyFromDraft(
   }
   const fields: [keyof MachinePolicy, string, string, boolean][] = [
     ['max_sessions', d.maxSessions, 'Max sessions', true],
-    ['max_load', d.maxLoad, 'Max load average', false],
+    ['max_loadavg', d.maxLoadAvg, 'Max load average', false],
     ['reserve_cpu', d.reserveCpu, 'Cores kept for you', false],
     ['min_free_ram_mb', d.minFreeRamMb, 'Free RAM', true],
     ['reserve_ram_mb', d.reserveRamMb, 'Reserved RAM', true],
@@ -156,7 +156,7 @@ function quietText(p: MachinePolicy): string {
 const LABELS: [string, (p: MachinePolicy) => string][] = [
   ['Role', (p) => p.role || 'dedicated'],
   ['Max sessions', (p) => (p.max_sessions ? String(p.max_sessions) : 'no limit')],
-  ['Max load', (p) => (p.max_load ? String(p.max_load) : 'no limit')],
+  ['Max load average', (p) => (p.max_loadavg ? String(p.max_loadavg) : 'no limit')],
   ['Cores kept', (p) => (p.reserve_cpu ? String(p.reserve_cpu) : 'none')],
   ['Free RAM', (p) => (p.min_free_ram_mb ? `${p.min_free_ram_mb} MB` : 'none')],
   ['Reserved RAM', (p) => (p.reserve_ram_mb ? `${p.reserve_ram_mb} MB` : 'none')],

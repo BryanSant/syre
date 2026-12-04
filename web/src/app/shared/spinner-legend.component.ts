@@ -3,9 +3,9 @@ import { ActivitySpinnerComponent } from './activity-spinner.component';
 import { PopoverComponent, PopoverTriggerDirective } from './popover.component';
 import { SPINNER_LABEL_COLORS, SpinnerMachine, SpinnerState } from './spinner-logic';
 
-const SAMPLE: SpinnerMachine = { name: 'desk', heat: 0.35, cause: 'cpu' };
+const SAMPLE: SpinnerMachine = { name: 'desk', load: 0.35, cause: 'cpu' };
 
-/** "What the spinners mean": a small popover legend of the ring states and the heat fill. */
+/** "What the spinners mean": a small popover legend of the ring states and the load fill. */
 @Component({
   selector: 'sy-spinner-legend',
   standalone: true,
@@ -24,8 +24,8 @@ const SAMPLE: SpinnerMachine = { name: 'desk', heat: 0.35, cause: 'cpu' };
         }
       </ul>
       <div class="mt-3 flex items-center gap-2 fs-11.5 text-[var(--sy-text-secondary)]">
-        @for (h of heats; track h) {
-          <sy-spinner state="working" [machines]="[{ name: 'machine', heat: h, cause: 'cpu' }]" [size]="22" />
+        @for (h of loads; track h) {
+          <sy-spinner state="working" [machines]="[{ name: 'machine', load: h, cause: 'cpu' }]" [size]="22" />
         }
         <span>light → heavy</span>
       </div>
@@ -35,7 +35,7 @@ const SAMPLE: SpinnerMachine = { name: 'desk', heat: 0.35, cause: 'cpu' };
 export class SpinnerLegendComponent {
   readonly sample = SAMPLE;
   readonly colors = SPINNER_LABEL_COLORS;
-  readonly heats = [0.1, 0.5, 0.7, 0.95];
+  readonly loads = [0.1, 0.5, 0.7, 0.95];
   readonly states: ReadonlyArray<{ state: SpinnerState; word: string; coarse?: boolean }> = [
     { state: 'thinking', word: 'thinking' },
     { state: 'working', word: 'working (a tool runs)' },

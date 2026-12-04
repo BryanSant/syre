@@ -114,7 +114,7 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
         </label>
         <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
           <span>Max load average</span>
-          <input type="number" min="0" step="0.1" class="sy-field sy-field-sm" data-testid="policy-max-load" placeholder="no limit" [value]="d().maxLoad" (input)="set('maxLoad', $any($event.target).value)" />
+          <input type="number" min="0" step="0.1" class="sy-field sy-field-sm" data-testid="policy-max-loadavg" placeholder="no limit" [value]="d().maxLoadAvg" (input)="set('maxLoadAvg', $any($event.target).value)" />
         </label>
         <label class="flex flex-col gap-0.5 text-[var(--sy-text-muted)]">
           <span>Cores kept for you</span>

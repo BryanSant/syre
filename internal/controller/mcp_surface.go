@@ -376,7 +376,7 @@ var (
 		"type": "object",
 		"properties": map[string]any{
 			"scope":            map[string]any{"type": "string", "enum": []any{"machine_slots", "hold", "session", "machine", "policy"}},
-			"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "policy: role, allowed_work, quiet_hours, max_sessions, max_load, reserve_cpu, min_free_ram"},
+			"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "policy: role, allowed_work, quiet_hours, max_sessions, max_loadavg, reserve_cpu, min_free_ram"},
 			"machine":          map[string]any{"type": "string"},
 			"hold_id":          map[string]any{"type": "string"},
 			"task_id":          map[string]any{"type": "string"},

@@ -12,7 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker"
 )
 
-// syred tray-status reads the running daemon's link state: this machine's slots, heat
+// syred tray-status reads the running daemon's link state: this machine's slots, load
 // and hub link, and nothing about the rest of the fleet (SYR-4X3J3).
 func TestSpokeTraySnapshot(t *testing.T) {
 	home := t.TempDir()
@@ -39,7 +39,7 @@ func TestSpokeTraySnapshot(t *testing.T) {
 		t.Fatalf("snapshot %+v", s)
 	}
 	m := s.Machines[0]
-	if m.Name != "pi" || m.Active != 1 || m.HeatLevel != "heavy" || s.ActiveTotal != 1 {
+	if m.Name != "pi" || m.Active != 1 || m.LoadLevel != "heavy" || s.ActiveTotal != 1 {
 		t.Fatalf("machine %+v", m)
 	}
 }

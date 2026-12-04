@@ -202,7 +202,7 @@ const COLUMNS: Column[] = [
               </td>
               <td
                 class="px-2 py-2 hidden sm:table-cell whitespace-nowrap"
-                [style.color]="heatColor(w)"
+                [style.color]="loadColor(w)"
               >
                 {{ loadLabel(w) }}
               </td>
@@ -309,17 +309,17 @@ export class MachineTableComponent {
   loadLabel(w: Worker): string {
     if (w.status !== 'online') return 'offline';
     const cpu = w.metrics ? Math.round(w.metrics.cpu_percent) : null;
-    const heat = this.fleet.heatByWorker()[w.id];
-    if (heat) return `${Math.round(heat.score * 100)}%`;
+    const load = this.fleet.loadByWorker()[w.id];
+    if (load) return `${Math.round(load.score * 100)}%`;
     return cpu == null ? '—' : `${cpu}%`;
   }
 
-  heatColor(w: Worker): string {
-    const heat = this.fleet.heatByWorker()[w.id];
-    if (w.status !== 'online' || !heat) return 'var(--sy-text-muted)';
-    return heat.score > 0.75
+  loadColor(w: Worker): string {
+    const load = this.fleet.loadByWorker()[w.id];
+    if (w.status !== 'online' || !load) return 'var(--sy-text-muted)';
+    return load.score > 0.75
       ? 'var(--sy-red)'
-      : heat.score >= 0.4
+      : load.score >= 0.4
         ? 'var(--sy-amber)'
         : 'var(--sy-text-secondary)';
   }

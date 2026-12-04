@@ -76,7 +76,7 @@ import {
   WakeLockStatus,
   Worker,
   AutonomyPolicy, PolicyReport, MetricSeries, ProcessKillResult, MachinePolicy, PlacementLogEntry, PushPrefs, TerminalScrollback } from '../models/syre.models';
-import { HeatHistory, JobDetail, ShellPolicySettings, ShellReminder } from '../models/activity.models';
+import { LoadHistory, JobDetail, ShellPolicySettings, ShellReminder } from '../models/activity.models';
 import { DevicesResponse, Device, LoginRequest, McpCredential, NetworkStatus, PairResponse, PairingCode } from '../models/device.models';
 import { Acceptance, DeliveryPlan, Review, ReviewDecision, ReviewResult } from '../models/review.models';
 import {
@@ -796,9 +796,9 @@ export class ApiClientService {
     return this.request(`/api/workers/${encodeURIComponent(workerId)}/${action}`, init);
   }
 
-  /** Per-machine heat history over a range, downsampled to `points` buckets (oldest first). */
-  getHeatHistory(range: string, points = 48): Promise<HeatHistory> {
-    return this.request<HeatHistory>(`/api/fleet/heat?range=${encodeURIComponent(range)}&points=${points}`);
+  /** Per-machine load history over a range, downsampled to `points` buckets (oldest first). */
+  getLoadHistory(range: string, points = 48): Promise<LoadHistory> {
+    return this.request<LoadHistory>(`/api/fleet/load?range=${encodeURIComponent(range)}&points=${points}`);
   }
 
   getFleetPause(): Promise<FleetPause> {

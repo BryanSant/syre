@@ -207,7 +207,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
           provide: ApiClientService,
           useValue: {
             setUnauthorizedHandler: vi.fn(),
-            getHeatHistory: vi.fn(async () => {
+            getLoadHistory: vi.fn(async () => {
               throw new Error('none');
             }),
             getWorkspaceFolders: vi.fn(async () => ({ folders: [] })),
@@ -581,7 +581,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
       const fleet = TestBed.inject(FleetStore);
       fleet.upsertWorker({
         ...worker,
-        metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['c-done'] },
+        metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, loadavg: 0, open_chats: ['c-done'] },
       });
       TestBed.inject(OrchestratorStore).sessions.set([
         {

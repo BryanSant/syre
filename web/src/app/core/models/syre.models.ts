@@ -1,6 +1,6 @@
 import type { MachineGroup } from '../../shared/machines/machine-target';
 import type { Device } from './device.models';
-import type { SessionActivity, WorkerHeat } from './activity.models';
+import type { SessionActivity, WorkerLoad } from './activity.models';
 import { Cause, FleetPause } from './control.models';
 import type { DeliveryMode, MergeStyle, Review } from './review.models';
 
@@ -29,7 +29,7 @@ export interface WorkerMetrics {
   cpu_percent: number;
   mem_used_mb: number;
   mem_total_mb: number;
-  load_avg: number;
+  loadavg: number;
   swap_used_mb?: number;
   swap_total_mb?: number;
   /** GPU utilization 0-100 where the platform reports it. */
@@ -215,7 +215,7 @@ export interface Worker {
   /** Windows: configure supported agent CLIs to use Git Bash for their shell tool (default true). */
   agents_use_git_bash?: boolean;
   /** Smoothed load score; absent while offline or before the first heartbeat. */
-  heat?: WorkerHeat;
+  load?: WorkerLoad;
   /** The machine's outbound spool as it last reported it; absent before the first report. */
   spool?: WorkerSpool;
   /** The hub just woke from sleep and waits for this machine to re-attach. */
@@ -331,7 +331,7 @@ export type MachineRole = 'dedicated' | 'interactive' | 'control_only';
 export interface MachinePolicy {
   role?: MachineRole | '';
   max_sessions?: number;
-  max_load?: number;
+  max_loadavg?: number;
   reserve_cpu?: number;
   min_free_ram_mb?: number;
   reserve_ram_mb?: number;

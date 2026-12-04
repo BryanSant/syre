@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { TooltipDirective } from './tooltip.directive';
-import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describeMachine, describeSpinner, heatFill, machineInitials, orbitDots, osMarkIcon, rippleSeconds } from './spinner-logic';
+import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describeMachine, describeSpinner, loadFill, machineInitials, orbitDots, osMarkIcon, rippleSeconds } from './spinner-logic';
 
 /**
  * The pipeline spinner (signed-off design, style A). The avatar fill is the machine and
@@ -23,7 +23,7 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
  *
  * A second machine peeks out behind the first. With `glyph` the centre shows the agent's
  * mark instead of machine initials (Fleet rows, where the row is the machine). The host has
- * an accessible name and a hover title (machine, heat %, cause, the activity word); callers
+ * an accessible name and a hover title (machine, load %, cause, the activity word); callers
  * always put a text label next to it too. prefers-reduced-motion stops every animation.
  */
 @Component({
@@ -304,7 +304,7 @@ import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describe
     .sy-sp-agent svg {
       color: #fff;
     }
-    /* The drifting heat gradient is a 3x-sized layer behind the initials that slides with
+    /* The drifting load gradient is a 3x-sized layer behind the initials that slides with
        transform, so the compositor animates it. Animating background-position instead
        repainted every avatar on the main thread at the display's refresh rate (~40% of a
        core per open Syre tab on a 120 Hz Mac). The element's animation-duration (bound per
@@ -498,7 +498,7 @@ export class ActivitySpinnerComponent {
   private readonly view = computed(() =>
     this.machines()
       .slice(0, 2)
-      .map((m) => ({ initials: machineInitials(m.name), fill: heatFill(m.heat) })),
+      .map((m) => ({ initials: machineInitials(m.name), fill: loadFill(m.load) })),
   );
   readonly first = computed(() => this.view()[0] ?? null);
   readonly second = computed(() => (this.glyph() ? null : (this.view()[1] ?? null)));
@@ -534,12 +534,12 @@ export class ActivitySpinnerComponent {
 }
 
 /**
- * The machine's heat avatar on its own (Fleet rows, the footer machine list): the same
+ * The machine's load avatar on its own (Fleet rows, the footer machine list): the same
  * drifting fill without an activity ring. Rounded square at Fleet size, a dot in the footer.
  * With `osMark` the centre shows the machine's OS mark instead of its initials (Fleet).
  */
 @Component({
-  selector: 'sy-heat-avatar',
+  selector: 'sy-load-avatar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -552,7 +552,7 @@ export class ActivitySpinnerComponent {
     '[style.--sy-fill]': 'fill().background',
     '[style.animation-duration]': 'fill().drift',
     '[style.font-size.px]': 'size() * 0.3',
-    '[class.sy-ha-drift]': 'heat() != null',
+    '[class.sy-ha-drift]': 'load() != null',
   },
   imports: [IconComponent, TooltipDirective],
   template: `<span class="sy-ha-wrap" [syTooltip]="title()">@if (osIcon(); as icon) {<app-icon class="sy-ha-os" aria-hidden="true" [name]="icon" [size]="osSize()" />} @else if (showInitials()) {<span aria-hidden="true">{{ initials() }}</span>}</span>`,
@@ -617,15 +617,15 @@ export class ActivitySpinnerComponent {
     }
   `,
 })
-export class HeatAvatarComponent {
+export class LoadAvatarComponent {
   readonly machine = input.required<SpinnerMachine>();
   readonly size = input(44);
   readonly shape = input<'square' | 'round'>('round');
   readonly label = input('');
   /** The centre shows the machine's OS mark (Apple, Windows, Linux) instead of its initials; initials when the OS is unknown. */
   readonly osMark = input(false);
-  readonly heat = computed(() => this.machine().heat);
-  readonly fill = computed(() => heatFill(this.machine().heat));
+  readonly load = computed(() => this.machine().load);
+  readonly fill = computed(() => loadFill(this.machine().load));
   readonly initials = computed(() => machineInitials(this.machine().name));
   readonly showInitials = computed(() => this.size() >= 20);
   readonly osIcon = computed(() => (this.osMark() && this.size() >= 20 ? osMarkIcon(this.machine().os) : ''));

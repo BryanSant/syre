@@ -20,7 +20,7 @@ import (
 
 // The system tray on a machine (SYR-RREKJ): `syred run` starts `syred tray` for the
 // home when no tray runs; on a spoke (no hub here) its menu reads `syred tray-status
-// --json`: this machine, its heat, filled slots and hub link.
+// --json`: this machine, its load, filled slots and hub link.
 
 func newTrayCmd() *cobra.Command {
 	return &cobra.Command{
@@ -103,8 +103,8 @@ func spokeTraySnapshot(home string) tray.Snapshot {
 	if l := ls.Load; l != nil {
 		m.Active = l.Active
 		if l.Metrics != nil {
-			score, cause := controller.RawHeat(controller.HeatComponents(l.Metrics, l.Cores, l.Active, l.Max))
-			m.HeatScore, m.HeatLevel, m.HeatCause = score, controller.HeatLevel(score), cause
+			score, cause := controller.RawLoad(controller.LoadComponents(l.Metrics, l.Cores, l.Active, l.Max))
+			m.LoadScore, m.LoadLevel, m.LoadCause = score, controller.LoadLevel(score), cause
 		}
 		// A spoke's own row shows its load even while the link is down.
 		m.Status = "online"

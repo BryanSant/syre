@@ -207,7 +207,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 			node.AdmittableNow = 0
 			node.AdmittableAfterPacing = ramRoom
 		case AdmissionHolding:
-			if v.Heat != nil && v.Heat.Cause == HeatCauseCPU {
+			if v.Load != nil && v.Load.Cause == LoadCauseCPU {
 				holdingCPU++
 			} else {
 				holdingRAM++

@@ -31,7 +31,7 @@ are on the `syre` MCP server.
   waits or goes elsewhere.
 - load: each running session, agent work against other processes, and whether the user is
   at the machine (user idle time). A machine the user is working on is not spare capacity.
-- policy, read-only: role, allowed_work, quiet_hours, max_sessions, max_load, reserve_cpu,
+- policy, read-only: role, allowed_work, quiet_hours, max_sessions, max_loadavg, reserve_cpu,
   min_free_ram. These are the user's limits. Never plan around them.
 - facts: OS, arch, RAM, GPU and installed tools. A machine class reads like
   `linux/amd64/64g+`.

@@ -458,7 +458,7 @@ import { displayId } from '../core/models/ticket-label';
             </div>
             <div>
               <span class="text-[var(--sy-text-muted)] block fs-10">Load Avg</span>
-              <span class="text-[var(--sy-text)]">{{ m.load_avg.toFixed(2) }}</span>
+              <span class="text-[var(--sy-text)]">{{ m.loadavg.toFixed(2) }}</span>
             </div>
             <div>
               <span class="text-[var(--sy-text-muted)] block fs-10">Open Ports</span>

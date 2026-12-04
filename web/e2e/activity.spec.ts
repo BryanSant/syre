@@ -6,7 +6,7 @@ import { E2E_STATE_FILE } from './global-setup';
  * Pipeline data end to end (SYR-NAYVC, SYR-RJ8P7): a mock chat turn with the "activity"
  * keyword walks thinking -> working -> speaking -> done, and syred's rate-limited
  * session.activity reaches the browser as fleet.update kind "activity"; the fleet snapshot
- * carries the activity set and every online machine's heat. No UI is asserted: this is the
+ * carries the activity set and every online machine's load. No UI is asserted: this is the
  * data the Work and Fleet modes render.
  */
 
@@ -42,7 +42,7 @@ async function getJSON<T>(page: Page, path: string): Promise<T> {
   }, path) as Promise<T>;
 }
 
-test('activity states and machine heat reach the browser', async ({ page }) => {
+test('activity states and machine load reach the browser', async ({ page }) => {
   const env = loadEnv();
   const frames: Activity[] = [];
   page.on('websocket', (ws) => {
@@ -104,12 +104,12 @@ test('activity states and machine heat reach the browser', async ({ page }) => {
 
   const snap = await getJSON<{
     activity?: Activity[];
-    workers: { id: string; status: string; heat?: { score: number; level: string; cause: string } }[];
+    workers: { id: string; status: string; load?: { score: number; level: string; cause: string } }[];
   }>(page, '/api/fleet');
   expect(snap.activity?.find((a) => a.chat_id === chat.id)?.state).toBe('done');
   const w = snap.workers.find((x) => x.id === env.workerId);
   expect(w?.status).toBe('online');
-  expect(w?.heat?.level).toMatch(/^(light|medium|heavy)$/);
-  expect(w?.heat?.score).toBeGreaterThanOrEqual(0);
-  expect(['cpu', 'mem', 'gpu', 'slots']).toContain(w?.heat?.cause);
+  expect(w?.load?.level).toMatch(/^(light|medium|heavy)$/);
+  expect(w?.load?.score).toBeGreaterThanOrEqual(0);
+  expect(['cpu', 'mem', 'gpu', 'slots']).toContain(w?.load?.cause);
 });

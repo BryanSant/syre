@@ -79,15 +79,15 @@ export function diskText(w: Worker): string {
   return `${f.disk_free_gb} GB free / ${f.disk_total_gb} GB${f.storage_type ? ` · ${f.storage_type}` : ''}`;
 }
 
-/** "cpu 12% · mem 40% · gpu 3% · load 1.2" while online. */
-export function loadText(w: Worker): string {
+/** "cpu 12% · mem 40% · gpu 3% · load avg 1.2" while online. */
+export function usageText(w: Worker): string {
   const m = w.metrics;
   if (w.status !== 'online' || !m) return '';
   return [
     `cpu ${Math.round(Math.min(100, m.cpu_percent))}%`,
     m.mem_total_mb ? `mem ${Math.round((m.mem_used_mb / m.mem_total_mb) * 100)}%` : '',
     m.gpu_percent != null ? `gpu ${Math.round(m.gpu_percent)}%` : '',
-    m.load_avg ? `load ${m.load_avg.toFixed(1)}` : '',
+    m.loadavg ? `load avg ${m.loadavg.toFixed(1)}` : '',
   ]
     .filter(Boolean)
     .join(' · ');

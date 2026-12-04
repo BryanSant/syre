@@ -53,7 +53,7 @@ func TestAIMDBackoffAndRecovery(t *testing.T) {
 	}
 
 	// Idle / below ceiling does not grow effective_max (demand-gated).
-	healthy := &WorkerHeat{Score: 0.25}
+	healthy := &WorkerLoad{Score: 0.25}
 	tr.onHeartbeat("w1", 1, 8, healthy, false, t0.Add(1*time.Minute))
 	eff = tr.onHeartbeat("w1", 1, 8, healthy, false, t0.Add(20*time.Minute))
 	if eff != 3 {

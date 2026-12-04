@@ -592,27 +592,27 @@ CREATE TABLE agent_accounts (
     PRIMARY KEY (worker_id, account_id)
 );
 
--- Machine vitals and heat, in three tiers (SYR-WY5F2; docs/design/activity.md). At most
+-- Machine vitals and load, in three tiers (SYR-WY5F2; docs/design/activity.md). At most
 -- ~2.9k raw + 720 hourly + 365 daily rows per machine, however old it is.
 --
 -- Raw tier: one row per machine per 15-second bucket (t: unix seconds, a multiple of 15)
 -- holding the mean of the n heartbeats in it (memory and swap in MB), the GPU mean over
 -- the gpu_n heartbeats that had a reading (NULL when none did), and the mean and max
--- smoothed heat with the cause at the max. n lets a bucket flushed twice (hub restart)
+-- smoothed load with the cause at the max. n lets a bucket flushed twice (hub restart)
 -- merge into a correct mean. Kept 12 hours.
 CREATE TABLE machine_vitals (
     worker_id TEXT NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
     t         INTEGER NOT NULL,
     n         INTEGER NOT NULL,
     cpu       REAL NOT NULL,
-    load      REAL NOT NULL,
+    loadavg   REAL NOT NULL,
     mem       REAL NOT NULL,
     mem_total INTEGER NOT NULL,
     swap      REAL NOT NULL,
     gpu_n     INTEGER NOT NULL DEFAULT 0,
     gpu       REAL,
-    heat      REAL NOT NULL,
-    heat_max  REAL NOT NULL,
+    load      REAL NOT NULL,
+    load_max  REAL NOT NULL,
     cause     TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (worker_id, t)
 ) WITHOUT ROWID;
@@ -630,9 +630,9 @@ CREATE TABLE machine_vitals_rollup (
     cpu_min   REAL NOT NULL,
     cpu_avg   REAL NOT NULL,
     cpu_max   REAL NOT NULL,
-    load_min  REAL NOT NULL,
-    load_avg  REAL NOT NULL,
-    load_max  REAL NOT NULL,
+    loadavg_min REAL NOT NULL,
+    loadavg_avg REAL NOT NULL,
+    loadavg_max REAL NOT NULL,
     mem_min   REAL NOT NULL,
     mem_avg   REAL NOT NULL,
     mem_max   REAL NOT NULL,
@@ -644,9 +644,9 @@ CREATE TABLE machine_vitals_rollup (
     gpu_min   REAL,
     gpu_avg   REAL,
     gpu_max   REAL,
-    heat_min  REAL NOT NULL,
-    heat_avg  REAL NOT NULL,
-    heat_max  REAL NOT NULL,
+    load_min  REAL NOT NULL,
+    load_avg  REAL NOT NULL,
+    load_max  REAL NOT NULL,
     cause     TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (worker_id, period, t)
 ) WITHOUT ROWID;

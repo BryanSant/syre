@@ -8,7 +8,7 @@ import { E2E_STATE_FILE, resumeFleetIfPaused } from './global-setup';
 /**
  * The mode UI (SYR-88NN9): users land in Work on desktop and in the Decisions inbox on a
  * phone. Work has one Decisions area (the right rail); Plan is the board with the review
- * panel; Fleet has the machine rows with their heat strips and the queue; Wall tiles stream and stay put.
+ * panel; Fleet has the machine rows with their load strips and the queue; Wall tiles stream and stay put.
  * Runs against the suite's hub with the mock worker.
  */
 
@@ -676,7 +676,7 @@ test.describe('Mode UI (desktop)', () => {
     }
   });
 
-  test('Fleet: machine rows with sessions, heat strips over the range picker (12h default), the queue', async ({
+  test('Fleet: machine rows with sessions, load strips over the range picker (12h default), the queue', async ({
     page,
   }) => {
     const env = loadEnv();
@@ -686,7 +686,7 @@ test.describe('Mode UI (desktop)', () => {
       const row = page.getByTestId('fleet-machines').locator(`[data-machine="${env.workerSid}"]`);
       await expect(row.getByRole('heading', { name: env.workerName })).toBeVisible();
       await expect(row.locator('.sy-badge').first()).toHaveText(/^(OK|IDLE|FULL)$/);
-      await expect(row.getByTestId('machine-heat')).not.toBeEmpty();
+      await expect(row.getByTestId('machine-load')).not.toBeEmpty();
       for (const name of ['Drain', 'Suspend', 'Details']) {
         await expect(row.getByRole('button', { name, exact: true })).toBeVisible();
       }
@@ -695,8 +695,8 @@ test.describe('Mode UI (desktop)', () => {
       await expect(card).toContainText('Fleet row session');
       await expect(card.locator('sy-spinner[data-spinner]')).toBeVisible();
 
-      // The heat strip follows the range picker.
-      const strip = row.getByTestId('heat-strip');
+      // The load strip follows the range picker.
+      const strip = row.getByTestId('load-strip');
       await expect(strip).toHaveAttribute('aria-label', /last 12 hours/);
       const ranges = page.getByRole('radiogroup', { name: 'Load over the last' });
       await expect(ranges.locator('[data-range="12h"]')).toHaveAttribute('aria-checked', 'true');
@@ -716,7 +716,7 @@ test.describe('Mode UI (desktop)', () => {
         if (id === '24h') await expect(strip.locator('span')).toHaveCount(24);
       }
       // Retention is stated in plain words on the range label.
-      await page.getByTestId('heat-retention').hover();
+      await page.getByTestId('load-retention').hover();
       await expect(page.getByRole('tooltip')).toContainText(
         'every sample for 12 hours, hourly summaries for 30 days',
       );

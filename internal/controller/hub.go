@@ -269,10 +269,10 @@ type Hub struct {
 
 	// questions is the question queue's in-memory state (questions.go).
 	questions questionState
-	// activity is the latest activity of every session (activity.go); heat is every
-	// worker's smoothed load score (heat.go).
+	// activity is the latest activity of every session (activity.go); load is every
+	// worker's smoothed load score (load.go).
 	activity  activityState
-	heat      heatState
+	load      loadState
 	admission admissionTracker
 	aimd      aimdTracker
 	metrics   metricHistory
@@ -381,7 +381,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	}
 	h.setDirectiveClock(time.Now)
 	h.questions.init()
-	// Machine history: periodic flush, hourly roll-up and retention (heat_history.go).
+	// Machine history: periodic flush, hourly roll-up and retention (load_history.go).
 	h.goBackground(h.vitalsLoop)
 	// History retention: bounded compaction passes (retention.go).
 	h.goBackground(h.retentionLoop)

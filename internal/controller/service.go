@@ -69,8 +69,8 @@ type WorkerStatusView struct {
 	Restart *WorkerRestartView `json:"restart,omitzero"`
 	// WakeLock is the host Keep Awake state (nil until reported or requested).
 	WakeLock *WorkerWakeLockView `json:"wake_lock,omitzero"`
-	// Heat is the machine's smoothed load score (nil before its first heartbeat).
-	Heat *WorkerHeat `json:"heat,omitzero"`
+	// Load is the machine's smoothed load score (nil before its first heartbeat).
+	Load *WorkerLoad `json:"load,omitzero"`
 	// Admission is the machine's deterministic admission state (SYR-YQW8V).
 	Admission *WorkerAdmission `json:"admission,omitzero"`
 	// Share is the machine's resolved Syre Share & Boost-when-away state (SYR-6KKCC).
@@ -189,7 +189,7 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 		share := s.hub.workerShare(w)
 		view.Share = &share
 		if st == "online" {
-			view.Heat = s.hub.workerHeat(w.ID)
+			view.Load = s.hub.workerLoad(w.ID)
 			view.Headroom = s.hub.workerHeadroom(ctx, w)
 			adm := s.hub.workerAdmission(ctx, w, ac, capacity.UnknownTaskPeakMB)
 			view.Admission = &adm

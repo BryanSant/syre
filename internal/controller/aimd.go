@@ -135,14 +135,14 @@ func (a *aimdTracker) onShed(workerID string, activeAtShed, hardCap int, now tim
 // onHeartbeat evaluates demand-gated additive recovery: when active >= effective_max,
 // load is healthy (< HoldLoadThreshold), and not cooling down for at least recoveryWindow,
 // effective_max increments by 1 up to hardCap.
-func (a *aimdTracker) onHeartbeat(workerID string, active, hardCap int, heat *WorkerHeat, coolingDown bool, now time.Time) int {
+func (a *aimdTracker) onHeartbeat(workerID string, active, hardCap int, load *WorkerLoad, coolingDown bool, now time.Time) int {
 	if hardCap < 1 {
 		hardCap = 1
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	e := a.ensureLocked(workerID, hardCap)
-	healthy := !coolingDown && (heat == nil || heat.Score < HoldLoadThreshold)
+	healthy := !coolingDown && (load == nil || load.Score < HoldLoadThreshold)
 	if !healthy {
 		e.cleanSince = time.Time{}
 		return e.effectiveMax

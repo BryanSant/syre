@@ -86,7 +86,7 @@ func (h *Hub) workerWakeLockView(workerID string) *WorkerWakeLockView {
 	return v
 }
 
-// withWakeLock attaches live transient views (wake lock, spool, restart, heat, share,
+// withWakeLock attaches live transient views (wake lock, spool, restart, load, share,
 // headroom, admission) to a worker fleet.update payload.
 func (h *Hub) withWakeLock(item any) any {
 	decorate := func(v *WorkerStatusView) {
@@ -98,7 +98,7 @@ func (h *Hub) withWakeLock(item any) any {
 				share := h.workerShare(w)
 				v.Share = &share
 				if v.Status == "online" {
-					v.Heat = h.workerHeat(v.ID)
+					v.Load = h.workerLoad(v.ID)
 					v.Headroom = h.workerHeadroom(context.Background(), w)
 					adm := h.workerAdmission(context.Background(), w, v.ActiveTasks, capacity.UnknownTaskPeakMB)
 					v.Admission = &adm
@@ -107,7 +107,7 @@ func (h *Hub) withWakeLock(item any) any {
 			}
 		}
 		if v.Status == "online" {
-			v.Heat = h.workerHeat(v.ID)
+			v.Load = h.workerLoad(v.ID)
 		}
 	}
 	switch v := item.(type) {

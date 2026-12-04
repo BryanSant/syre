@@ -286,9 +286,9 @@ func ARGB32(img *image.NRGBA) []byte {
 	return out
 }
 
-// HeatDotColor returns the RGBA colour for a HeatDotKind (blue → orange → red, gray when
+// LoadDotColor returns the RGBA colour for a LoadDotKind (blue → orange → red, gray when
 // offline) for shells that draw the dot as a bitmap instead of an emoji.
-func HeatDotColor(kind string) color.NRGBA {
+func LoadDotColor(kind string) color.NRGBA {
 	switch kind {
 	case "heavy":
 		return color.NRGBA{0xDC, 0x26, 0x26, 0xFF} // red

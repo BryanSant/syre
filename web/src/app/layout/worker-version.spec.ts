@@ -54,7 +54,7 @@ describe('worker version UI', () => {
           useValue: {
             setUnauthorizedHandler: vi.fn(),
             deleteWorker: vi.fn(),
-            getHeatHistory: vi.fn(async () => { throw new Error('none'); }),
+            getLoadHistory: vi.fn(async () => { throw new Error('none'); }),
             setWorkerDefaultShell: vi.fn(async (_id: string, default_shell: string) => ({
               ok: true,
               default_shell,

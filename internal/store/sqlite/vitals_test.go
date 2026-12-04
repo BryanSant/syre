@@ -41,10 +41,10 @@ func TestUpsertVitalsMerges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	put(store.VitalsSample{WorkerID: "w1", At: t0, N: 1, CPU: 10, Load: 1, Mem: 1000, MemTotal: 8000, Swap: 0, Heat: 0.2, HeatMax: 0.2, Cause: "cpu"})
+	put(store.VitalsSample{WorkerID: "w1", At: t0, N: 1, CPU: 10, LoadAvg: 1, Mem: 1000, MemTotal: 8000, Swap: 0, Load: 0.2, LoadMax: 0.2, Cause: "cpu"})
 	// Same 15 s bucket (a partial bucket flushed before a restart, then the rest).
-	put(store.VitalsSample{WorkerID: "w1", At: t0.Add(10 * time.Second), N: 3, CPU: 50, Load: 3, Mem: 2000, MemTotal: 8000, Swap: 100,
-		GPU: gpuPtr(80), GPUN: 3, Heat: 0.6, HeatMax: 0.7, Cause: "gpu"})
+	put(store.VitalsSample{WorkerID: "w1", At: t0.Add(10 * time.Second), N: 3, CPU: 50, LoadAvg: 3, Mem: 2000, MemTotal: 8000, Swap: 100,
+		GPU: gpuPtr(80), GPUN: 3, Load: 0.6, LoadMax: 0.7, Cause: "gpu"})
 	// A sample for a machine that does not exist is skipped, not an error.
 	put(store.VitalsSample{WorkerID: "ghost", At: t0, N: 1})
 	got, err := st.ListVitals(ctx, t0, t0.Add(time.Minute))
@@ -52,22 +52,22 @@ func TestUpsertVitalsMerges(t *testing.T) {
 		t.Fatalf("got %d rows, err %v", len(got), err)
 	}
 	v := got[0]
-	if v.N != 4 || !near(v.CPU, 40) || !near(v.Load, 2.5) || !near(v.Mem, 1750) || !near(v.Swap, 75) || !near(v.Heat, 0.5) ||
-		v.HeatMax != 0.7 || v.Cause != "gpu" || v.GPU == nil || *v.GPU != 80 || v.GPUN != 3 || !v.At.Equal(t0) {
+	if v.N != 4 || !near(v.CPU, 40) || !near(v.LoadAvg, 2.5) || !near(v.Mem, 1750) || !near(v.Swap, 75) || !near(v.Load, 0.5) ||
+		v.LoadMax != 0.7 || v.Cause != "gpu" || v.GPU == nil || *v.GPU != 80 || v.GPUN != 3 || !v.At.Equal(t0) {
 		t.Fatalf("merged %+v", v)
 	}
 }
 
 // fillHour writes one sample every 15 s for the hour starting at h, with the given CPU
-// and heat (the last bucket of the hour gets the heat peak and cause).
-func fillHour(t *testing.T, st *SQLiteStore, worker string, h time.Time, cpu, heat float64, cause string) {
+// and load (the last bucket of the hour gets the load peak and cause).
+func fillHour(t *testing.T, st *SQLiteStore, worker string, h time.Time, cpu, load float64, cause string) {
 	t.Helper()
 	var batch []store.VitalsSample
 	for i := range 240 {
 		v := store.VitalsSample{WorkerID: worker, At: h.Add(time.Duration(i) * store.VitalsBucket), N: 1,
-			CPU: cpu, Load: cpu / 25, Mem: 1000, MemTotal: 4000, Heat: heat, HeatMax: heat, Cause: "cpu"}
+			CPU: cpu, LoadAvg: cpu / 25, Mem: 1000, MemTotal: 4000, Load: load, LoadMax: load, Cause: "cpu"}
 		if i == 239 {
-			v.HeatMax, v.Cause = heat+0.1, cause
+			v.LoadMax, v.Cause = load+0.1, cause
 		}
 		batch = append(batch, v)
 	}
@@ -94,7 +94,7 @@ func TestRollupVitalsHourlyDailyAndIdempotent(t *testing.T) {
 	fillHour(t, st, "w1", day0.Add(23*time.Hour), 60, 0.6, "slots")
 	fillHour(t, st, "w1", day0.Add(24*time.Hour), 40, 0.4, "gpu")
 	// A partial current hour (01:00-01:10 on day 1) is not rolled up.
-	if err := st.UpsertVitals(ctx, []store.VitalsSample{{WorkerID: "w1", At: day0.Add(25 * time.Hour), N: 1, CPU: 99, Heat: 0.9, HeatMax: 0.9, Cause: "cpu"}}); err != nil {
+	if err := st.UpsertVitals(ctx, []store.VitalsSample{{WorkerID: "w1", At: day0.Add(25 * time.Hour), N: 1, CPU: 99, Load: 0.9, LoadMax: 0.9, Cause: "cpu"}}); err != nil {
 		t.Fatal(err)
 	}
 	now := day0.Add(25*time.Hour + 10*time.Minute)
@@ -110,7 +110,7 @@ func TestRollupVitalsHourlyDailyAndIdempotent(t *testing.T) {
 		t.Fatalf("hourly rows %d", len(hourly))
 	}
 	h := hourly[1] // 23:00
-	if h.N != 240 || !near(h.CPU.Avg, 60) || h.CPU.Min != 60 || h.CPU.Max != 60 || h.Heat.Max != 0.7 || h.Cause != "slots" ||
+	if h.N != 240 || !near(h.CPU.Avg, 60) || h.CPU.Min != 60 || h.CPU.Max != 60 || h.Load.Max != 0.7 || h.Cause != "slots" ||
 		h.MemTotal != 4000 || h.GPU != nil || !h.At.Equal(day0.Add(23*time.Hour)) {
 		t.Fatalf("hourly 23:00 %+v", h)
 	}
@@ -119,7 +119,7 @@ func TestRollupVitalsHourlyDailyAndIdempotent(t *testing.T) {
 		t.Fatalf("daily rows %d", len(daily))
 	}
 	d := daily[0] // day 0 = 22:00 and 23:00 only (day 1 is not over)
-	if d.N != 480 || !near(d.CPU.Avg, 40) || d.CPU.Min != 20 || d.CPU.Max != 60 || d.Heat.Max != 0.7 || d.Cause != "slots" || !d.At.Equal(day0) {
+	if d.N != 480 || !near(d.CPU.Avg, 40) || d.CPU.Min != 20 || d.CPU.Max != 60 || d.Load.Max != 0.7 || d.Cause != "slots" || !d.At.Equal(day0) {
 		t.Fatalf("daily %+v", d)
 	}
 
@@ -148,7 +148,7 @@ func TestRollupVitalsHourlyDailyAndIdempotent(t *testing.T) {
 		t.Fatalf("rows %d -> %d", len(before), len(after))
 	}
 	for i := range before {
-		if before[i].N != after[i].N || !near(before[i].CPU.Avg, after[i].CPU.Avg) || before[i].Heat.Max != after[i].Heat.Max {
+		if before[i].N != after[i].N || !near(before[i].CPU.Avg, after[i].CPU.Avg) || before[i].Load.Max != after[i].Load.Max {
 			t.Fatalf("row %d changed: %+v -> %+v", i, before[i], after[i])
 		}
 	}
@@ -205,7 +205,7 @@ func TestRollupVitalsBoundedRows(t *testing.T) {
 		hourStart := start.Add(time.Duration(h) * time.Hour)
 		var batch []store.VitalsSample
 		for s := 0; s < 3600; s += 10 {
-			batch = append(batch, store.VitalsSample{WorkerID: "w1", At: hourStart.Add(time.Duration(s) * time.Second), N: 1, CPU: float64(h), Heat: 0.1, HeatMax: 0.1})
+			batch = append(batch, store.VitalsSample{WorkerID: "w1", At: hourStart.Add(time.Duration(s) * time.Second), N: 1, CPU: float64(h), Load: 0.1, LoadMax: 0.1})
 		}
 		if err := st.UpsertVitals(ctx, batch); err != nil {
 			t.Fatal(err)

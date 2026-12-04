@@ -142,7 +142,7 @@ func TestExternalActivityIsCoarse(t *testing.T) {
 	}
 }
 
-func TestHeartbeatReportsHeatToBrowsers(t *testing.T) {
+func TestHeartbeatReportsLoadToBrowsers(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	info := testWorkerInfo("w-h", "hot")
@@ -161,26 +161,26 @@ func TestHeartbeatReportsHeatToBrowsers(t *testing.T) {
 			Kind   string           `json:"kind"`
 			Worker WorkerStatusView `json:"worker"`
 		}](env)
-		if p.Kind != "worker" || p.Worker.Heat == nil {
+		if p.Kind != "worker" || p.Worker.Load == nil {
 			continue
 		}
-		hh := p.Worker.Heat
-		// CPU 20 % is used directly; LoadAvg 7 on 8 cores does not inflate CPU heat.
-		if hh.Cause != HeatCauseCPU || hh.Raw != 0.2 || hh.Level == "" {
-			t.Fatalf("heat %+v", hh)
+		hh := p.Worker.Load
+		// CPU 20 % is used directly; LoadAvg 7 on 8 cores does not inflate CPU load.
+		if hh.Cause != LoadCauseCPU || hh.Raw != 0.2 || hh.Level == "" {
+			t.Fatalf("load %+v", hh)
 		}
 		fs, err := th.svc.FleetStatus(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, v := range fs.Workers {
-			if v.ID == "w-h" && (v.Heat == nil || v.Heat.Raw != 0.2) {
-				t.Fatalf("fleet status heat %+v", v.Heat)
+			if v.ID == "w-h" && (v.Load == nil || v.Load.Raw != 0.2) {
+				t.Fatalf("fleet status load %+v", v.Load)
 			}
 		}
 		return
 	}
-	t.Fatal("no worker update with heat")
+	t.Fatal("no worker update with load")
 }
 
 func TestActivitySummaryShortensPathsAgainstTheCheckout(t *testing.T) {

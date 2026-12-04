@@ -6,11 +6,11 @@ import { FleetStore } from '../core/state/fleet.store';
 import { displayId } from '../core/models/ticket-label';
 
 /** History ranges (GET /api/metrics). */
-export const LOAD_RANGES = ['1h', '12h', '24h', '3d', '1w'] as const;
-export type LoadRange = (typeof LOAD_RANGES)[number];
+export const METRIC_RANGES = ['1h', '12h', '24h', '3d', '1w'] as const;
+export type MetricRange = (typeof METRIC_RANGES)[number];
 
 /** One point of a two-series chart: agent and other at time t. */
-export interface LoadPoint {
+export interface ResourcePoint {
   t: number;
   agent: number;
   other: number;
@@ -22,8 +22,8 @@ const H = 132;
 const PAD = { left: 40, right: 56, top: 8, bottom: 20 };
 
 /** Joins the agent and other series by time (a missing side reads 0). */
-export function joinSeries(series: MetricSeries[], workerId: string, field: 'cpu_avg' | 'rss_avg_mb'): LoadPoint[] {
-  const byT = new Map<number, LoadPoint>();
+export function joinSeries(series: MetricSeries[], workerId: string, field: 'cpu_avg' | 'rss_avg_mb'): ResourcePoint[] {
+  const byT = new Map<number, ResourcePoint>();
   for (const s of series) {
     const side = s.subject === `agent:${workerId}` ? 'agent' : s.subject === `other:${workerId}` ? 'other' : null;
     if (!side) continue;
@@ -62,7 +62,7 @@ export function formatIdle(s: number | undefined, source?: string): string {
 interface Chart {
   title: string;
   unit: (v: number) => string;
-  points: LoadPoint[];
+  points: ResourcePoint[];
   max: number;
 }
 
@@ -239,8 +239,8 @@ export class MachineResourcesComponent {
   private readonly fleet = inject(FleetStore);
 
   readonly worker = input.required<Worker>();
-  readonly ranges = LOAD_RANGES;
-  readonly range = signal<LoadRange>('12h');
+  readonly ranges = METRIC_RANGES;
+  readonly range = signal<MetricRange>('12h');
   readonly series = signal<MetricSeries[]>([]);
   readonly historyError = signal('');
   readonly hoverAt = signal<{ chart: number; i: number } | null>(null);
@@ -317,7 +317,7 @@ export class MachineResourcesComponent {
     });
   }
 
-  private async loadHistory(id: string, r: LoadRange): Promise<void> {
+  private async loadHistory(id: string, r: MetricRange): Promise<void> {
     try {
       const res = await this.api.getMetrics([`agent:${id}`, `other:${id}`], r);
       if (this.worker().id === id && this.range() === r) {

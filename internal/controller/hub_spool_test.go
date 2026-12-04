@@ -286,7 +286,7 @@ func TestLateVitalsTierPlacement(t *testing.T) {
 	now := time.Now().UTC()
 	at := func(d time.Duration) time.Time { return now.Add(-d) }
 	sample := func(t time.Time, cpu float64, n int) store.VitalsSample {
-		return store.VitalsSample{WorkerID: "w-v", At: t, N: n, CPU: cpu, Mem: 100, MemTotal: 1000, Heat: cpu / 100, HeatMax: cpu / 100, Cause: "cpu"}
+		return store.VitalsSample{WorkerID: "w-v", At: t, N: n, CPU: cpu, Mem: 100, MemTotal: 1000, Load: cpu / 100, LoadMax: cpu / 100, Cause: "cpu"}
 	}
 	rawT, hourlyT, dailyT := at(2*time.Hour), at(26*time.Hour), at(40*24*time.Hour)
 	// An hourly row already exists for hourlyT's hour (from samples before the sleep).

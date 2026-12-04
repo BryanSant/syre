@@ -7,10 +7,10 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ViewUiStore } from '../view-ui.store';
 import { countWorkerSlots, machineLoadLabel } from '../../core/state/work-logic';
 import { FooterUsageComponent } from '../../layout/footer-usage.component';
-import { HeatAvatarComponent } from '../../shared/activity-spinner.component';
+import { LoadAvatarComponent } from '../../shared/activity-spinner.component';
 import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
 import { ShareDialComponent } from '../../shared/share-dial.component';
-import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
+import { loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
 
 /**
  * The status bar along the bottom of every mode: connection dot, unified fleet capacity
@@ -20,7 +20,7 @@ import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
   selector: 'sy-fleet-strip',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, HeatAvatarComponent, FooterUsageComponent, TooltipDirective, CapacityBarComponent, ShareDialComponent],
+  imports: [RouterLink, LoadAvatarComponent, FooterUsageComponent, TooltipDirective, CapacityBarComponent, ShareDialComponent],
   host: { class: 'hidden md:block shrink-0' },
   template: `
     <footer class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1 fs-12 text-[var(--sy-text-secondary)] bg-[var(--sy-bg-chrome)] border-t border-[var(--sy-hairline)]" aria-label="Fleet and quota" data-testid="fleet-strip">
@@ -66,7 +66,7 @@ import { heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
               [class.text-[var(--sy-text-secondary)]]="m.tone === 'muted'"
               [syTooltip]="m.reason"
               data-testid="footer-machine"
-              ><span aria-hidden="true" class="inline-flex"><sy-heat-avatar [machine]="m.machine" [size]="14" /></span>{{ m.text }}@if (m.heatPct !== null) {<span class="font-mono-ide fs-11" [style.color]="m.heatColor">{{ m.heatPct }}%<span class="sy-sr-only"> load</span></span>}</a
+              ><span aria-hidden="true" class="inline-flex"><sy-load-avatar [machine]="m.machine" [size]="14" /></span>{{ m.text }}@if (m.loadPct !== null) {<span class="font-mono-ide fs-11" [style.color]="m.loadColor">{{ m.loadPct }}%<span class="sy-sr-only"> load</span></span>}</a
             >
             @if (m.worker.status === 'online') {
               <sy-share-dial [worker]="m.worker" [dropUp]="true" />
@@ -99,17 +99,17 @@ export class FleetStripComponent {
 
   readonly machines = computed(() => {
     const running = countWorkerSlots(this.fleet.tasks(), this.work.items());
-    const heat = this.fleet.heatByWorker();
+    const load = this.fleet.loadByWorker();
     return this.fleet.workers().map((w) => {
-      const h = heat[w.id];
+      const h = load[w.id];
       return {
         id: w.id,
         sid: w.sid,
         worker: w,
         ...machineLoadLabel(w, running.get(w.id) ?? 0),
         machine: spinnerMachine(w.name, h),
-        heatPct: h ? Math.round(h.score * 100) : null,
-        heatColor: heatTextColor(h ? h.score : null),
+        loadPct: h ? Math.round(h.score * 100) : null,
+        loadColor: loadTextColor(h ? h.score : null),
       };
     });
   });

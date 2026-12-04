@@ -26,7 +26,7 @@ func newPolicyCmd() *cobra.Command {
 			"Keys:\n" +
 			"  role             dedicated | interactive | control_only\n" +
 			"  max_sessions     managed sessions at once (0: no cap)\n" +
-			"  max_load         refuse new work above this 1-minute load average\n" +
+			"  max_loadavg      refuse new work above this 1-minute load average\n" +
 			"  reserve_cpu      cores kept for the user\n" +
 			"  min_free_ram_mb  memory kept free, on top of the guardrails' survival reserve\n" +
 			"  reserve_ram_mb   memory reserved for the user, on top of that too\n" +
@@ -114,8 +114,8 @@ func setPolicyKey(p *protocol.MachinePolicy, kv string) error {
 	case "max_sessions":
 		f, err = num()
 		p.MaxSessions = int(f)
-	case "max_load":
-		p.MaxLoad, err = num()
+	case "max_loadavg":
+		p.MaxLoadAvg, err = num()
 	case "reserve_cpu":
 		p.ReserveCPU, err = num()
 	case "min_free_ram_mb":
@@ -167,8 +167,8 @@ func printPolicy(out io.Writer, machine string, p protocol.MachinePolicy) {
 	if p.MaxSessions > 0 {
 		add("max_sessions", strconv.Itoa(p.MaxSessions))
 	}
-	if p.MaxLoad > 0 {
-		add("max_load", strconv.FormatFloat(p.MaxLoad, 'g', -1, 64))
+	if p.MaxLoadAvg > 0 {
+		add("max_loadavg", strconv.FormatFloat(p.MaxLoadAvg, 'g', -1, 64))
 	}
 	if p.ReserveCPU > 0 {
 		add("reserve_cpu", strconv.FormatFloat(p.ReserveCPU, 'g', -1, 64))

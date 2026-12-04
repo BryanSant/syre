@@ -3,8 +3,8 @@ import {
   ActivityState,
   DEFAULT_WORK_KEY,
   DEFAULT_WORK_NAME,
-  HEAT_HEAVY_AT,
-  HEAT_MEDIUM_AT,
+  LOAD_HEAVY_AT,
+  LOAD_MEDIUM_AT,
   LoadLevel,
   NarrationSource,
   OTHER_WORK_KEY,
@@ -128,8 +128,8 @@ export function emptyCounts(): WorkCounts {
 }
 
 export function loadLevelOf(score: number): LoadLevel {
-  if (score > HEAT_HEAVY_AT) return 'heavy';
-  if (score >= HEAT_MEDIUM_AT) return 'medium';
+  if (score > LOAD_HEAVY_AT) return 'heavy';
+  if (score >= LOAD_MEDIUM_AT) return 'medium';
   return 'light';
 }
 

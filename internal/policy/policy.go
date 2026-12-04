@@ -127,7 +127,7 @@ func ScaleHardCap(hardCap, effSharePct int) int {
 }
 
 // State is what Check needs to know about the machine at admission. Unknown values
-// are negative (load, RAM) or zero (CPUs): rules that need them don't apply.
+// are negative (load average, RAM) or zero (CPUs): rules that need them don't apply.
 type State struct {
 	Work string // protocol.Work*
 	// Hosted is the managed sessions already running, the new one not included.
@@ -158,7 +158,7 @@ const (
 	RuleAllowedWork = "allowed_work"
 	RuleQuietHours  = "quiet_hours"
 	RuleMaxSessions = "max_sessions"
-	RuleMaxLoad     = "max_load"
+	RuleMaxLoadAvg  = "max_loadavg"
 	RuleReserveCPU  = "reserve_cpu"
 	RuleFreeRAM     = "min_free_ram"
 	RuleUserActive  = "user_active"
@@ -188,7 +188,7 @@ func Check(p *protocol.MachinePolicy, st State) *Violation {
 }
 
 // Rules lists every rule name Check can report (what an override may lift).
-var Rules = []string{RuleRole, RuleAllowedWork, RuleQuietHours, RuleMaxSessions, RuleMaxLoad, RuleReserveCPU, RuleFreeRAM, RuleUserActive}
+var Rules = []string{RuleRole, RuleAllowedWork, RuleQuietHours, RuleMaxSessions, RuleMaxLoadAvg, RuleReserveCPU, RuleFreeRAM, RuleUserActive}
 
 func check(p *protocol.MachinePolicy, st State, v func(rule, format string, args ...any) *Violation) *Violation {
 	if p.Role == protocol.MachineRoleControlOnly {
@@ -217,8 +217,8 @@ func check(p *protocol.MachinePolicy, st State, v func(rule, format string, args
 			return vi
 		}
 	}
-	if p.MaxLoad > 0 && st.LoadAvg > p.MaxLoad {
-		if vi := v(RuleMaxLoad, "load average %.1f is above %.1f", st.LoadAvg, p.MaxLoad); vi != nil {
+	if p.MaxLoadAvg > 0 && st.LoadAvg > p.MaxLoadAvg {
+		if vi := v(RuleMaxLoadAvg, "load average %.1f is above %.1f", st.LoadAvg, p.MaxLoadAvg); vi != nil {
 			return vi
 		}
 	}
@@ -307,7 +307,7 @@ func Validate(p *protocol.MachinePolicy) error {
 	default:
 		return fmt.Errorf("role %q: use dedicated, interactive or control_only", p.Role)
 	}
-	if p.MaxSessions < 0 || p.MaxLoad < 0 || p.ReserveCPU < 0 || p.MinFreeRAMMB < 0 || p.ReserveRAMMB < 0 {
+	if p.MaxSessions < 0 || p.MaxLoadAvg < 0 || p.ReserveCPU < 0 || p.MinFreeRAMMB < 0 || p.ReserveRAMMB < 0 {
 		return fmt.Errorf("limits cannot be negative")
 	}
 	if p.SharePct != nil && (*p.SharePct < 0 || *p.SharePct > 100) {

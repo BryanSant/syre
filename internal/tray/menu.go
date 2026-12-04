@@ -57,7 +57,7 @@ func BuildMenu(s Snapshot, canOpen bool) []Item {
 				it := Item{
 					Title:    MachineLine(m),
 					Label:    MachineLabel(m),
-					Dot:      HeatDotKind(m.HeatLevel, m.Status),
+					Dot:      LoadDotKind(m.LoadLevel, m.Status),
 					Disabled: !canOpen || m.SID == "",
 				}
 				if !it.Disabled {
@@ -77,7 +77,7 @@ func BuildMenu(s Snapshot, canOpen bool) []Item {
 			items = append(items, Item{
 				Title:    MachineLine(m),
 				Label:    MachineLabel(m),
-				Dot:      HeatDotKind(m.HeatLevel, m.Status),
+				Dot:      LoadDotKind(m.LoadLevel, m.Status),
 				Disabled: true,
 			})
 		}

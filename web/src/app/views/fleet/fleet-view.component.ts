@@ -3,7 +3,7 @@ import { routeSid } from '../../core/routing/sid-links';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
-import { HeatHistory, MACHINE_HISTORY_RETENTION } from '../../core/models/activity.models';
+import { LoadHistory, MACHINE_HISTORY_RETENTION } from '../../core/models/activity.models';
 import { Worker } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { isVersionMismatch } from '../../core/models/version';
@@ -12,25 +12,25 @@ import { ControlStore } from '../../core/state/control.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { admissionWord } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
-import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
+import { ActivitySpinnerComponent, LoadAvatarComponent } from '../../shared/activity-spinner.component';
 import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { IconComponent } from '../../shared/icon.component';
 import { ShareDialComponent } from '../../shared/share-dial.component';
 import { SpinnerLegendComponent } from '../../shared/spinner-legend.component';
-import { SPINNER_LABEL_COLORS, SPINNER_WORDS, heatTextColor, spinnerMachine } from '../../shared/spinner-logic';
+import { SPINNER_LABEL_COLORS, SPINNER_WORDS, loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ViewUiStore } from '../view-ui.store';
 import {
-  HEAT_RANGES,
-  HEAT_STRIP_POINTS,
-  HeatRange,
+  LOAD_RANGES,
+  LOAD_STRIP_POINTS,
+  LoadRange,
   MachineRow,
   MachineSession,
   ShellRow,
   askAvailability,
   describeStrip,
-  heatStrip,
+  loadStrip,
   machineRows,
   offlineText,
   providerDirectiveLines,
@@ -57,11 +57,11 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
 const WAKE_REASON = 'Keep Awake from the Syre dashboard';
 
 /**
- * 3 Fleet, machines first (signed-off design): each row is a machine (heat avatar, name,
- * spec, state badge, heat word and cause, Drain / Suspend / Details) with the sessions
+ * 3 Fleet, machines first (signed-off design): each row is a machine (load avatar, name,
+ * spec, state badge, load word and cause, Drain / Suspend / Details) with the sessions
  * running on it as cards (the same spinner, the agent's mark in the centre since the row is
- * the machine), its load and free slots, and its heat strip over the chosen range (12 h
- * default, 24 h, 3 days, 1 week; from the hub's heat history). Below: the queue and why
+ * the machine), its load and free slots, and its load strip over the chosen range (12 h
+ * default, 24 h, 3 days, 1 week; from the hub's load history). Below: the queue and why
  * each task is waiting.
  */
 @Component({
@@ -73,7 +73,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
     IconComponent,
     TooltipDirective,
     ActivitySpinnerComponent,
-    HeatAvatarComponent,
+    LoadAvatarComponent,
     SpinnerLegendComponent,
     CapacityBarComponent,
     ShareDialComponent,
@@ -85,8 +85,8 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
         <h2 id="sy-fleet-machines" class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Machines · {{ rows().length }}</h2>
         <span class="hidden lg:inline text-[var(--sy-text-secondary)]">Each row is a machine, with the project work running on it.</span>
         <span class="flex-1"></span>
-        <span class="text-[var(--sy-text-secondary)] cursor-help underline decoration-dotted decoration-[var(--sy-text-muted)] underline-offset-2" id="sy-heat-range-label" [syTooltip]="retention()" data-testid="heat-retention">Load over the last</span>
-        <div class="inline-flex gap-1" role="radiogroup" aria-labelledby="sy-heat-range-label">
+        <span class="text-[var(--sy-text-secondary)] cursor-help underline decoration-dotted decoration-[var(--sy-text-muted)] underline-offset-2" id="sy-load-range-label" [syTooltip]="retention()" data-testid="load-retention">Load over the last</span>
+        <div class="inline-flex gap-1" role="radiogroup" aria-labelledby="sy-load-range-label">
           @for (r of ranges; track r.id) {
             <button
               type="button"
@@ -196,7 +196,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
               [attr.data-machine]="r.w.sid"
             >
               <div class="flex gap-3 items-start min-w-0">
-                <sy-heat-avatar [machine]="machineOf(r)" [size]="44" shape="square" [osMark]="true" />
+                <sy-load-avatar [machine]="machineOf(r)" [size]="44" shape="square" [osMark]="true" />
                 <div class="sy-minfo min-w-0 flex-1 flex flex-col gap-[3px]">
                   <!-- The name gets the room: badges wrap under it rather than cut it off. -->
                   <div class="sy-mtitle">
@@ -230,7 +230,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                   </div>
                   <div class="fs-12 text-[var(--sy-text-secondary)] truncate">{{ r.spec }}</div>
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="fs-12" [style.color]="heatColor(r)" data-testid="machine-heat">{{ r.heatText }}</span>
+                    <span class="fs-12" [style.color]="loadColor(r)" data-testid="machine-load">{{ r.loadText }}</span>
                     <sy-share-dial [worker]="r.w" />
                   </div>
                   @if (r.w.status === 'online' && machineRamTotal(r.w) > 0) {
@@ -384,8 +384,8 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                   @if (r.next) {
                     <li class="sy-extra sy-extra-next">next: {{ r.next }} (queued)</li>
                   }
-                  @if (r.load) {
-                    <li class="sy-extra" [attr.aria-label]="'Machine load: ' + r.load" syTooltip="The whole machine: agents and everything else running on it">machine · {{ r.load }}</li>
+                  @if (r.usage) {
+                    <li class="sy-extra" [attr.aria-label]="'Machine usage: ' + r.usage" syTooltip="The whole machine: agents and everything else running on it">machine · {{ r.usage }}</li>
                   }
                   @if (r.w.status === 'online') {
                     <li class="sy-extra sy-extra-free" data-testid="machine-capacity-chip" [syTooltip]="r.w.admission?.reason || 'Dynamic headroom estimate'">
@@ -402,12 +402,12 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                     <li class="sy-extra" data-testid="machine-reconnecting">reconnecting after sleep…</li>
                   } @else if (r.w.status !== 'online') {
                     <li class="sy-extra">{{ offlineText(r.w) }}</li>
-                  } @else if (!r.sessions.length && !r.free && !r.load) {
+                  } @else if (!r.sessions.length && !r.free && !r.usage) {
                     <li class="sy-extra">nothing running</li>
                   }
                 </ul>
                 <div class="flex items-center gap-2.5">
-                  <span class="sy-strip" role="img" [attr.aria-label]="strips()[r.w.id]?.label" data-testid="heat-strip">
+                  <span class="sy-strip" role="img" [attr.aria-label]="strips()[r.w.id]?.label" data-testid="load-strip">
                     @for (c of strips()[r.w.id]?.cells; track $index) {
                       <span [class.sy-nodata]="!c.color" [style.background]="c.color"></span>
                     }
@@ -759,7 +759,7 @@ export class FleetViewComponent {
   private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  readonly ranges = HEAT_RANGES;
+  readonly ranges = LOAD_RANGES;
   readonly colors = SPINNER_LABEL_COLORS;
   readonly words = SPINNER_WORDS;
 
@@ -769,12 +769,12 @@ export class FleetViewComponent {
     return sid ? (this.fleet.workers().find((w) => w.sid === sid || w.id === sid) ?? null) : null;
   });
   readonly missingSid = computed(() => (this.selectedSid() && this.ui.fleetLoaded() && !this.selectedWorker() ? this.selectedSid() : ''));
-  readonly range = signal<HeatRange>('12h');
-  private readonly rangeTitle = computed(() => HEAT_RANGES.find((r) => r.id === this.range())!.title);
+  readonly range = signal<LoadRange>('12h');
+  private readonly rangeTitle = computed(() => LOAD_RANGES.find((r) => r.id === this.range())!.title);
   private readonly now = signal(Date.now());
   /** A faster clock for shell and sub-agent ages (the rows tick while a command runs). */
   readonly clock = signal(Date.now());
-  readonly history = signal<HeatHistory | null>(null);
+  readonly history = signal<LoadHistory | null>(null);
   /** How long machine history is kept, in plain words (tooltip on the range label). */
   readonly retention = computed(() => this.history()?.retention || MACHINE_HISTORY_RETENTION);
   readonly wakeError = signal('');
@@ -793,7 +793,7 @@ export class FleetViewComponent {
       groups: this.work.projectGroups(),
       items: this.work.byId(),
       allItems: this.work.items(),
-      heat: this.fleet.heatByWorker(),
+      load: this.fleet.loadByWorker(),
       now: this.now(),
       directives: this.fleet.directives(),
       terminalActivity: (id) => this.work.taskActivity(id),
@@ -802,9 +802,9 @@ export class FleetViewComponent {
 
   readonly strips = computed(() => {
     const h = this.history();
-    const out: Record<string, { cells: ReturnType<typeof heatStrip>; label: string }> = {};
+    const out: Record<string, { cells: ReturnType<typeof loadStrip>; label: string }> = {};
     for (const w of this.fleet.workers()) {
-      const cells = heatStrip(h, w.id);
+      const cells = loadStrip(h, w.id);
       out[w.id] = { cells, label: describeStrip(w.name, cells, this.rangeTitle()) };
     }
     return out;
@@ -813,14 +813,14 @@ export class FleetViewComponent {
   readonly ticks = computed(() => {
     const h = this.history();
     const end = h ? Date.parse(h.end) : this.now();
-    const start = h ? Date.parse(h.start) : end - HEAT_RANGES.find((r) => r.id === this.range())!.ms;
+    const start = h ? Date.parse(h.start) : end - LOAD_RANGES.find((r) => r.id === this.range())!.ms;
     return stripTicks(start, end, this.range());
   });
 
   readonly queue = computed(() => queueReasons(this.fleet.tasks(), this.fleet.workers(), (t) => taskTitle(t).text));
 
   constructor() {
-    // Heat history: on range change and every minute.
+    // Load history: on range change and every minute.
     effect(() => {
       const r = this.range();
       this.now();
@@ -841,9 +841,9 @@ export class FleetViewComponent {
     });
   }
 
-  private async loadHistory(r: HeatRange): Promise<void> {
+  private async loadHistory(r: LoadRange): Promise<void> {
     try {
-      const h = await this.api.getHeatHistory(r, HEAT_STRIP_POINTS);
+      const h = await this.api.getLoadHistory(r, LOAD_STRIP_POINTS);
       if (this.range() === r) this.history.set(h);
     } catch {
       // No history (hub unreachable): the strip shows "no data".
@@ -886,11 +886,11 @@ export class FleetViewComponent {
   }
 
   machineOf(r: MachineRow) {
-    return spinnerMachine(r.w.name, r.heat, r.w.os);
+    return spinnerMachine(r.w.name, r.load, r.w.os);
   }
 
-  heatColor(r: MachineRow): string {
-    return heatTextColor(r.heat ? r.heat.score : null);
+  loadColor(r: MachineRow): string {
+    return loadTextColor(r.load ? r.load.score : null);
   }
 
   slots(n: number): number[] {

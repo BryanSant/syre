@@ -402,7 +402,7 @@ func (t *winTray) showMenu() {
 		if it.Dot != "" {
 			bmp, ok := bitmaps[it.Dot]
 			if !ok {
-				bmp = dotBitmap(dotSize, HeatDotColor(it.Dot))
+				bmp = dotBitmap(dotSize, LoadDotColor(it.Dot))
 				bitmaps[it.Dot] = bmp
 			}
 			label := it.Label

@@ -142,7 +142,7 @@ func TestMachinePolicyMemoryAndLoad(t *testing.T) {
 	th.h.workerMetrics["w1"] = &protocol.WorkerMetrics{MemTotalMB: 16000, MemUsedMB: 8000, LoadAvg: 6.5}
 	th.h.mu.Unlock()
 	if v, _ := th.h.policyViolation(ctx, w, protocol.WorkTask, 0, "t"); v == nil || !strings.Contains(v.Message, "cores for the user") {
-		t.Fatalf("load 6.5 of 8 cores with 2 reserved: %+v", v)
+		t.Fatalf("load average 6.5 of 8 cores with 2 reserved: %+v", v)
 	}
 	th.h.mu.Lock()
 	th.h.workerMetrics["w1"] = &protocol.WorkerMetrics{MemTotalMB: 16000, MemUsedMB: 8000, LoadAvg: 3}

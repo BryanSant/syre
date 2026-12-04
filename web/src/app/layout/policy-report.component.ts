@@ -9,7 +9,7 @@ const RULE_LABELS: Record<string, string> = {
   allowed_work: 'Allowed work',
   quiet_hours: 'Quiet hours',
   max_sessions: 'Max sessions',
-  max_load: 'Max load',
+  max_loadavg: 'Max load average',
   reserve_cpu: 'CPU kept for you',
   min_free_ram: 'RAM kept free',
   'machine.pause_or_drain': 'Paused or draining',

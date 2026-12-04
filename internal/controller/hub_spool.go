@@ -26,7 +26,7 @@ const spoolAckEvery = time.Second
 
 // lateVitalsAfter: a spooled heartbeat that waited in the daemon's queue longer than
 // this (Envelope.Sent minus its At, both on the daemon's clock) is stored at its own
-// time as history, not folded into the machine's live bucket and heat. It is never
+// time as history, not folded into the machine's live bucket and load. It is never
 // compared with the hub's clock: the machine's may be off (SYR-Q73K8).
 const lateVitalsAfter = 30 * time.Second
 
@@ -315,13 +315,13 @@ func (h *Hub) storeLateVitals(ctx context.Context, wc *workerConn, p protocol.Wo
 			cores = f.CPUCores
 		}
 	}
-	comps := HeatComponents(p.Metrics, cores, len(p.ActiveTaskIDs), maxConc)
-	score, cause := rawHeat(comps)
+	comps := LoadComponents(p.Metrics, cores, len(p.ActiveTaskIDs), maxConc)
+	score, cause := rawLoad(comps)
 	m := p.Metrics
 	s := store.VitalsSample{
 		WorkerID: wc.id, At: wc.hubTime(p.At).UTC(), N: max(p.Samples, 1),
-		CPU: m.CPUPercent, Load: m.LoadAvg, Mem: float64(m.MemUsedMB), MemTotal: m.MemTotalMB, Swap: float64(m.SwapUsedMB),
-		Heat: clamp01(score), HeatMax: clamp01(score), Cause: cause, SpoolSeq: seq,
+		CPU: m.CPUPercent, LoadAvg: m.LoadAvg, Mem: float64(m.MemUsedMB), MemTotal: m.MemTotalMB, Swap: float64(m.SwapUsedMB),
+		Load: clamp01(score), LoadMax: clamp01(score), Cause: cause, SpoolSeq: seq,
 	}
 	if m.GPUPercent != nil {
 		g := *m.GPUPercent

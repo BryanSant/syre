@@ -2,7 +2,7 @@ import { formatResetTime } from '../core/models/agent-usage';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { signal } from '@angular/core';
-import { HeatHistory, SessionActivity } from '../core/models/activity.models';
+import { LoadHistory, SessionActivity } from '../core/models/activity.models';
 import { ChatSession, PipelineQueueItem, PolicyDirective, Project, Task, Worker } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
 import { ControlStore } from '../core/state/control.store';
@@ -14,14 +14,14 @@ import { ViewUiStore } from './view-ui.store';
 import { PipelineRailComponent } from './work/pipeline-rail.component';
 import { extractLastParagraph, groupWork } from '../core/state/activity-logic';
 import { WorkItem, buildWorkItems } from '../core/state/work-logic';
-import { ActivitySpinnerComponent, HeatAvatarComponent } from '../shared/activity-spinner.component';
+import { ActivitySpinnerComponent, LoadAvatarComponent } from '../shared/activity-spinner.component';
 import {
   activityPhrase,
   describeActivity,
   describeDetail,
   describeSpinner,
   formatElapsed,
-  heatFill,
+  loadFill,
   machineInitials,
   orbitDots,
   rippleSeconds,
@@ -53,8 +53,8 @@ import {
   directiveBadgeText,
   providerDirectiveText,
   providerDirectiveTooltip,
-  heatStrip,
-  heatText,
+  loadStrip,
+  loadText,
   machineBadge,
   machineRows,
   offlineText,
@@ -93,7 +93,7 @@ function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] =
     items: Object.fromEntries(items.map((i) => [i.id, i])),
     allItems: items,
     workers: wById,
-    heat: { w1: { score: 0.58, raw: 0.6, level: 'medium', cause: 'cpu', updated_at: iso(now) } },
+    load: { w1: { score: 0.58, raw: 0.6, level: 'medium', cause: 'cpu', updated_at: iso(now) } },
     now,
     today: now - 10 * 3600_000,
   });
@@ -102,8 +102,8 @@ function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] =
 function machineStoryFor(tasks: Task[], acts: SessionActivity[], workers = [worker('w1', 'desk'), worker('w2', 'mini-pc')]) {
   const projects = storyFor(tasks, acts, [], workers);
   const wById = Object.fromEntries(workers.map((w) => [w.id, w]));
-  const heat = { w1: { score: 0.58, raw: 0.6, level: 'medium' as const, cause: 'cpu' as const, updated_at: iso(NOW) } };
-  return { projects, machines: buildMachineStory(projects, { workers: wById, heat }) };
+  const load = { w1: { score: 0.58, raw: 0.6, level: 'medium' as const, cause: 'cpu' as const, updated_at: iso(NOW) } };
+  return { projects, machines: buildMachineStory(projects, { workers: wById, load }) };
 }
 
 describe('spinner logic', () => {
@@ -133,7 +133,7 @@ describe('spinner logic', () => {
     expect(d).toEqual({ shells: 3, shellsBusy: 2, subs: ['working', 'speaking'] });
     expect(describeDetail(d)).toBe('3 shells (2 busy) · 2 sub-agents');
     // The mockup's hover text.
-    expect(describeSpinner('thinking', [{ name: 'desk', heat: 0.55, cause: 'cpu' }], { detail: d })).toBe(
+    expect(describeSpinner('thinking', [{ name: 'desk', load: 0.55, cause: 'cpu' }], { detail: d })).toBe(
       'desk · medium 55% · cpu — thinking · 3 shells (2 busy) · 2 sub-agents',
     );
     expect(describeActivity('thinking', { agent: 'agy', detail: d })).toBe('Antigravity · thinking · 3 shells (2 busy) · 2 sub-agents');
@@ -155,7 +155,7 @@ describe('spinner logic', () => {
   it('draws the shell badge and the orbiting sub-agent dots', async () => {
     const f = TestBed.createComponent(ActivitySpinnerComponent);
     f.componentRef.setInput('state', 'waiting');
-    f.componentRef.setInput('machines', [{ name: 'desk', heat: 0.55, cause: 'cpu' }]);
+    f.componentRef.setInput('machines', [{ name: 'desk', load: 0.55, cause: 'cpu' }]);
     f.componentRef.setInput('detail', { shells: 3, shellsBusy: 2, subs: ['working', 'speaking', 'thinking', 'asking', 'working'] });
     await f.whenStable();
     const el = f.nativeElement as HTMLElement;
@@ -175,17 +175,17 @@ describe('spinner logic', () => {
     expect(el.querySelector('[data-testid="spinner-shells"]')).toBeNull();
   });
 
-  it('makes initials, heat fills and descriptions', () => {
+  it('makes initials, load fills and descriptions', () => {
     expect(machineInitials('mini-pc')).toBe('mp');
     expect(machineInitials('desk')).toBe('dk');
     expect(machineInitials('wsl')).toBe('wl');
     expect(machineInitials('')).toBe('··');
-    expect(heatFill(0.1).drift).toBe('14s');
-    expect(heatFill(0.97).drift).toBe('4.5s');
-    expect(heatFill(null).drift).toBe('0s');
-    expect(describeSpinner('working', [{ name: 'desk', heat: 0.55, cause: 'cpu' }])).toBe('desk · medium 55% · cpu — working');
+    expect(loadFill(0.1).drift).toBe('14s');
+    expect(loadFill(0.97).drift).toBe('4.5s');
+    expect(loadFill(null).drift).toBe('0s');
+    expect(describeSpinner('working', [{ name: 'desk', load: 0.55, cause: 'cpu' }])).toBe('desk · medium 55% · cpu — working');
     expect(describeSpinner('queued', [])).toBe('queued · not placed yet');
-    expect(describeSpinner('speaking', [{ name: 'mac', heat: 0.9 }], { tps: 38.4 })).toContain('outputting 38 tok/s');
+    expect(describeSpinner('speaking', [{ name: 'mac', load: 0.9 }], { tps: 38.4 })).toContain('outputting 38 tok/s');
     expect(activityPhrase('thinking', undefined, undefined, 0)).toBe('thinking…');
     expect(activityPhrase('speaking', 38.4, undefined, 0)).toBe('outputting · 38 tok/s');
     expect(activityPhrase('done', undefined, 'Ready', 3 * 60_000)).toBe('done 3m ago');
@@ -203,8 +203,8 @@ describe('spinner logic', () => {
     const f = TestBed.createComponent(ActivitySpinnerComponent);
     f.componentRef.setInput('state', 'asking');
     f.componentRef.setInput('machines', [
-      { name: 'desk', heat: 0.3, cause: 'cpu' },
-      { name: 'gpu-box', heat: 0.93, cause: 'gpu' },
+      { name: 'desk', load: 0.3, cause: 'cpu' },
+      { name: 'gpu-box', load: 0.93, cause: 'gpu' },
     ]);
     await f.whenStable();
     const el = f.nativeElement as HTMLElement;
@@ -220,7 +220,7 @@ describe('spinner logic', () => {
     f.componentRef.setInput('state', 'thinking');
     f.componentRef.setInput('agent', 'agy');
     f.componentRef.setInput('agentMark', true);
-    f.componentRef.setInput('machines', [{ name: 'Daybreak', heat: 0.29, cause: 'cpu', os: 'linux' }]);
+    f.componentRef.setInput('machines', [{ name: 'Daybreak', load: 0.29, cause: 'cpu', os: 'linux' }]);
     f.componentRef.setInput('detail', { shells: 0, shellsBusy: 0, subs: ['working', 'thinking'] });
     await f.whenStable();
     const el = f.nativeElement as HTMLElement;
@@ -235,14 +235,14 @@ describe('spinner logic', () => {
     const w: Worker = {
       ...worker('w1', 'Daybreak'),
       max_concurrent: 4,
-      metrics: { cpu_percent: 18, mem_used_mb: 20480, mem_total_mb: 32768, load_avg: 1.2 },
+      metrics: { cpu_percent: 18, mem_used_mb: 20480, mem_total_mb: 32768, loadavg: 1.2 },
     };
     const tip = formatMachineOsTooltip(w, { score: 0.29, raw: 0.29, level: 'light', cause: 'cpu', updated_at: '' }, 'agy', 1);
     expect(tip.title).toBe('Daybreak · Antigravity');
     expect(tip.body).toBe('Load: light · Active: 1\nMem: 12 GiB free · CPU: 82% free');
 
     // All cores maxed out (100% CPU used) -> 0% CPU free.
-    const maxed: Worker = { ...w, metrics: { cpu_percent: 100, mem_used_mb: 32256, mem_total_mb: 32768, load_avg: 16 } };
+    const maxed: Worker = { ...w, metrics: { cpu_percent: 100, mem_used_mb: 32256, mem_total_mb: 32768, loadavg: 16 } };
     const maxedTip = formatMachineOsTooltip(maxed, { score: 0.95, raw: 1, level: 'heavy', cause: 'cpu', updated_at: '' }, 'claude', 4);
     expect(maxedTip.title).toBe('Daybreak · Claude');
     expect(maxedTip.body).toBe('Load: heavy · Active: 4\nMem: 512 MiB free · CPU: 0% free');
@@ -281,8 +281,8 @@ describe('pipeline story', () => {
     expect(new Set(p.inFlight.map((l) => l.state))).toEqual(new Set(['asking', 'working', 'speaking']));
     const a = p.inFlight.find((l) => l.id === 'a')!;
     expect(a.now).toBe('Run: go test ./...');
-    expect(a.machines).toEqual([{ name: 'desk', heat: 0.58, cause: 'cpu', os: 'linux' }]);
-    expect(p.inFlight.find((l) => l.id === 'b')!.machines[0].heat).toBeNull();
+    expect(a.machines).toEqual([{ name: 'desk', load: 0.58, cause: 'cpu', os: 'linux' }]);
+    expect(p.inFlight.find((l) => l.id === 'b')!.machines[0].load).toBeNull();
     expect(p.queued.map((l) => l.id)).toEqual(['q1', 'q2']);
     expect(p.queued[0].machines).toEqual([]);
     expect(queuedLabel(p)).toBe('2 queued · next: Task q1');
@@ -340,7 +340,7 @@ describe('pipeline story', () => {
   it('keeps a chat listed while its engine is open on its machine', () => {
     const chat = (id: string, updatedAt = iso(NOW - DONE_FADE_MS - 60_000)): ChatSession =>
       ({ id, sid: `c-${id}`, backend: 'agent', agent: 'claude', worker_id: 'w1', status: 'idle', title: `Chat ${id}`, created_at: iso(NOW - 3600_000), updated_at: updatedAt }) as ChatSession;
-    const workers = [worker('w1', 'desk', { metrics: { cpu_percent: 1, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['open'] } }), worker('w2', 'mini-pc')];
+    const workers = [worker('w1', 'desk', { metrics: { cpu_percent: 1, mem_used_mb: 1, mem_total_mb: 2, loadavg: 0, open_chats: ['open'] } }), worker('w2', 'mini-pc')];
     const story = storyFor([], [], [chat('open'), chat('closed'), chat('just-closed', iso(NOW - 5_000))], workers);
     const lines = story.flatMap((p) => [...p.inFlight, ...p.done]);
     expect(lines.find((l) => l.id === 'open')?.state).toBe('idle');
@@ -365,7 +365,7 @@ describe('pipeline story', () => {
       created_at: iso(NOW - 3600_000),
       updated_at: iso(turnEndedAt),
     } as ChatSession;
-    const workers = [worker('w1', 'desk', { metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['c1'] } })];
+    const workers = [worker('w1', 'desk', { metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, loadavg: 0, open_chats: ['c1'] } })];
     const doneAct: SessionActivity = {
       chat_id: 'c1',
       state: 'done',
@@ -440,7 +440,7 @@ describe('pipeline story', () => {
     const workers = [
       worker('w1', 'desk', {
         clock_skew_ms: -90_000,
-        metrics: { cpu_percent: 1, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['c-ready', 'c-skew'] },
+        metrics: { cpu_percent: 1, mem_used_mb: 1, mem_total_mb: 2, loadavg: 0, open_chats: ['c-ready', 'c-skew'] },
       }),
     ];
     const acts: SessionActivity[] = [
@@ -488,7 +488,7 @@ describe('pipeline machine view (SYR-HQ2YG)', () => {
     expect(machines.map((m) => m.name)).toEqual(['desk', 'mini-pc', 'No machine yet']);
     const desk = machines[0];
     expect(desk.status).toBe('online');
-    expect(desk.machine?.heat).toBe(0.58);
+    expect(desk.machine?.load).toBe(0.58);
     // a, c and the observed session o (a worker-less task defaults to w1) sit under desk; done 'd' too.
     expect(desk.inFlight.map((l) => l.id).sort()).toEqual(['a', 'c', 'o']);
     expect(desk.done.map((l) => l.id)).toEqual(['d']);
@@ -522,15 +522,15 @@ describe('pipeline machine view (SYR-HQ2YG)', () => {
     expect(mini.bar.running).toBe(1);
   });
 
-  it('shows an offline machine as offline with no heat', () => {
+  it('shows an offline machine as offline with no load', () => {
     const { machines } = machineStoryFor([task('b', 'running', { worker_id: 'w2' })], [], [worker('w1', 'desk'), worker('w2', 'mini-pc', { status: 'offline' })]);
     expect(machines[0].status).toBe('offline');
-    expect(machines[0].machine?.heat).toBeNull();
+    expect(machines[0].machine?.load).toBeNull();
   });
 
   it('marks a machine the hub no longer reports', () => {
     const projects = storyFor([task('a', 'running')], [act('a', 'working')]);
-    const [m] = buildMachineStory(projects, { workers: {}, heat: {} });
+    const [m] = buildMachineStory(projects, { workers: {}, load: {} });
     expect(m.status).toBe('unreported');
     expect(m.name).toBe('Unknown machine');
     expect(m.inFlight.map((l) => l.id)).toEqual(['a']);
@@ -540,16 +540,16 @@ describe('pipeline machine view (SYR-HQ2YG)', () => {
 describe('fleet machine rows', () => {
   it('lists each machine with its sessions, free slots, next queued and badge', () => {
     const workers = [
-      worker('w1', 'desk', { admission: { state: 'accepting', effective_max: 3 }, metrics: { cpu_percent: 45.2, mem_used_mb: 7000, mem_total_mb: 10000, load_avg: 3.24 } }),
+      worker('w1', 'desk', { admission: { state: 'accepting', effective_max: 3 }, metrics: { cpu_percent: 45.2, mem_used_mb: 7000, mem_total_mb: 10000, loadavg: 3.24 } }),
       worker('w2', 'mac', { status: 'offline' }),
     ];
     const tasks = [task('a', 'running'), task('q', 'queued')];
     const groups = groupWork({ projects: [project], repos: [], tasks, chats: [], activityOf: () => undefined });
     const items = buildWorkItems({ tasks, chats: [], workers: { w1: workers[0], w2: workers[1] }, projects: [project], repos: [], questions: [], holds: [], interactive: () => false, reviewed: {}, now: NOW });
-    const rows = machineRows({ workers, tasks, groups, items: Object.fromEntries(items.map((i) => [i.id, i])), allItems: items, heat: {}, now: NOW, directives: [] });
-    expect(rows[0]).toMatchObject({ badge: 'OK', running: 1, free: 2, next: 'Task q', load: 'cpu 45% · mem 70% · load 3.2' });
+    const rows = machineRows({ workers, tasks, groups, items: Object.fromEntries(items.map((i) => [i.id, i])), allItems: items, load: {}, now: NOW, directives: [] });
+    expect(rows[0]).toMatchObject({ badge: 'OK', running: 1, free: 2, next: 'Task q', usage: 'cpu 45% · mem 70% · load avg 3.2' });
     expect(rows[0].sessions.map((s) => [s.title, s.project, s.state])).toEqual([['Task a', 'JumpKick', 'thinking']]);
-    expect(rows[1]).toMatchObject({ badge: 'OFFLINE', free: 0, load: '', heatText: 'no load data while offline' });
+    expect(rows[1]).toMatchObject({ badge: 'OFFLINE', free: 0, usage: '', loadText: 'no load data while offline' });
     // FULL comes from the hub's admission state, never the static max_concurrent.
     expect(machineBadge(worker('x', 'x', { max_concurrent: 1 }), 1)).toBe('OK');
     expect(machineBadge(worker('x', 'x', { admission: { state: 'full', effective_max: 4 } }), 4)).toBe('FULL');
@@ -582,7 +582,7 @@ describe('fleet machine rows', () => {
     expect(directiveBadgeText({ ...other, kind: 'machine.guardrails', params: { guardrails: 'adaptive_strict' } })).toBe('guardrails strict');
     expect(directiveBadgeText({ ...other, kind: 'machine.guardrails', params: { guardrails: 'passthrough' } })).toBe('guardrails passthrough');
     const workers = [worker('w1', 'desk')];
-    const rows = machineRows({ workers, tasks: [], groups: [], items: {}, allItems: [], heat: {}, now: NOW, directives: [pause, throttle, past, ended, other] });
+    const rows = machineRows({ workers, tasks: [], groups: [], items: {}, allItems: [], load: {}, now: NOW, directives: [pause, throttle, past, ended, other] });
     expect(rows[0].directiveBadges.map((b) => b.text)).toEqual([`paused until ${hh}:${mm}`, 'throttled max 1']);
   });
 
@@ -611,7 +611,7 @@ describe('fleet machine rows', () => {
     // Two days ahead, the line names the day.
     const later = { ...disable, until: new Date(NOW + 50 * 3600_000).toISOString() };
     expect(providerDirectiveText(later, NOW)).toMatch(/^Codex disabled until \w{3} /);
-    const rows = machineRows({ workers: [worker('w1', 'desk')], tasks: [], groups: [], items: {}, allItems: [], heat: {}, now: NOW, directives: [disable, acct] });
+    const rows = machineRows({ workers: [worker('w1', 'desk')], tasks: [], groups: [], items: {}, allItems: [], load: {}, now: NOW, directives: [disable, acct] });
     expect(rows[0].directiveBadges.map((b) => b.text)).toEqual([agentLine]);
     expect(accountProviderNote('claude2', 'claude', [disable, acct], NOW)).toBe(accountLine);
     expect(accountProviderNote('other', 'codex', [disable], NOW)).toBe(agentLine);
@@ -650,7 +650,7 @@ describe('fleet machine rows', () => {
     };
     const groups = groupWork({ projects: [project], repos: [], tasks, chats: [], activityOf: (k) => acts[k] });
     const items = buildWorkItems({ tasks, chats: [], workers: { w1: workers[0] }, projects: [project], repos: [], questions: [], holds: [], interactive: () => false, reviewed: {}, now: NOW });
-    const rows = machineRows({ workers, tasks, groups, items: Object.fromEntries(items.map((i) => [i.id, i])), allItems: items, heat: {}, now: NOW, directives: [] });
+    const rows = machineRows({ workers, tasks, groups, items: Object.fromEntries(items.map((i) => [i.id, i])), allItems: items, load: {}, now: NOW, directives: [] });
     const byId = Object.fromEntries(rows[0].sessions.map((s) => [s.id, s]));
     // The finished task with a shell left running stays (to clean it up); the other goes.
     expect(Object.keys(byId).sort()).toEqual(['a', 'd']);
@@ -672,27 +672,27 @@ describe('fleet machine rows', () => {
 
   it('describes load with the dominant cause first', () => {
     const w = worker('w1', 'mac');
-    expect(heatText(w, { score: 0.88, raw: 0.9, level: 'heavy', cause: 'cpu', components: { cpu: 0.88, mem: 0.71, slots: 0.5 }, updated_at: '' })).toBe('heavy 88% · cpu 88% · mem 71%');
-    expect(heatText(w, undefined)).toBe('no load data yet');
+    expect(loadText(w, { score: 0.88, raw: 0.9, level: 'heavy', cause: 'cpu', components: { cpu: 0.88, mem: 0.71, slots: 0.5 }, updated_at: '' })).toBe('heavy 88% · cpu 88% · mem 71%');
+    expect(loadText(w, undefined)).toBe('no load data yet');
   });
 
   it('builds the load strip from history with no-data gaps', () => {
-    const h: HeatHistory = {
+    const h: LoadHistory = {
       range: '12h',
       start: iso(NOW - 12 * 3600_000),
       end: iso(NOW),
       step_seconds: 900,
       workers: [{ worker_id: 'w1', samples: [null, { score: 0.2, max: 0.3, cause: 'cpu' }, { score: 0.8, max: 0.91, cause: 'gpu' }, null] }],
     };
-    const cells = heatStrip(h, 'w1', 4);
+    const cells = loadStrip(h, 'w1', 4);
     expect(cells.map((c) => c.color === null)).toEqual([true, false, false, true]);
     expect(describeStrip('desk', cells, '12 hours')).toBe('desk load over the last 12 hours: mostly light, peak heavy 91% (gpu); no data for 50% of it');
-    expect(heatStrip(null, 'w1', 3).every((c) => c.color === null)).toBe(true);
-    expect(describeStrip('desk', heatStrip(null, 'w1', 3), '12 hours')).toBe('desk: no load history for the last 12 hours');
+    expect(loadStrip(null, 'w1', 3).every((c) => c.color === null)).toBe(true);
+    expect(describeStrip('desk', loadStrip(null, 'w1', 3), '12 hours')).toBe('desk: no load history for the last 12 hours');
   });
 
-  it('sizes the heat strip to the points the hub returned (hourly ranges have fewer)', () => {
-    const h: HeatHistory = {
+  it('sizes the load strip to the points the hub returned (hourly ranges have fewer)', () => {
+    const h: LoadHistory = {
       range: '24h',
       start: iso(NOW - 24 * 3600_000),
       end: iso(NOW),
@@ -700,8 +700,8 @@ describe('fleet machine rows', () => {
       tier: 'hourly',
       workers: [{ worker_id: 'w1', samples: Array.from({ length: 24 }, () => null) }],
     };
-    expect(heatStrip(h, 'w1').length).toBe(24);
-    expect(heatStrip(h, 'not-in-history').length).toBe(24);
+    expect(loadStrip(h, 'w1').length).toBe(24);
+    expect(loadStrip(h, 'not-in-history').length).toBe(24);
   });
 
   it('explains why queued work waits', () => {
@@ -789,10 +789,10 @@ describe('pipeline row marks (SYR-YCT3G)', () => {
     expect(['darwin', 'windows', 'linux', 'freebsd', undefined].map(osMarkIcon)).toEqual(['os-darwin', 'os-windows', 'os-linux', '', '']);
   });
 
-  it('shows the OS mark instead of the initials when asked, on the same heat fill', () => {
+  it('shows the OS mark instead of the initials when asked, on the same load fill', () => {
     const fixture = TestBed.createComponent(ActivitySpinnerComponent);
     fixture.componentRef.setInput('state', 'working');
-    fixture.componentRef.setInput('machines', [{ name: 'BocaMacMini', heat: 0.4, os: 'darwin' }]);
+    fixture.componentRef.setInput('machines', [{ name: 'BocaMacMini', load: 0.4, os: 'darwin' }]);
     fixture.detectChanges();
     const avatar = () => (fixture.nativeElement as HTMLElement).querySelector('.sy-sp-avatar')!;
     expect(avatar().textContent?.trim()).toMatch(/^[a-z]{2}$/);
@@ -806,8 +806,8 @@ describe('pipeline row marks (SYR-YCT3G)', () => {
 
 describe('Fleet machine avatar OS mark', () => {
   it('shows the OS mark instead of the initials when asked, falling back to initials for an unknown OS', () => {
-    const fixture = TestBed.createComponent(HeatAvatarComponent);
-    fixture.componentRef.setInput('machine', { name: 'BocaMacMini', heat: 0.4, os: 'darwin' });
+    const fixture = TestBed.createComponent(LoadAvatarComponent);
+    fixture.componentRef.setInput('machine', { name: 'BocaMacMini', load: 0.4, os: 'darwin' });
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent?.trim()).toMatch(/^[a-z]{2}$/i);
@@ -815,7 +815,7 @@ describe('Fleet machine avatar OS mark', () => {
     fixture.detectChanges();
     expect(el.querySelector('.sy-ha-os')).not.toBeNull();
     expect(el.textContent?.trim()).toBe('');
-    fixture.componentRef.setInput('machine', { name: 'BocaMacMini', heat: 0.4, os: 'plan9' });
+    fixture.componentRef.setInput('machine', { name: 'BocaMacMini', load: 0.4, os: 'plan9' });
     fixture.detectChanges();
     expect(el.querySelector('.sy-ha-os')).toBeNull();
     expect(el.textContent?.trim()).toMatch(/^[a-z]{2}$/i);
@@ -859,7 +859,7 @@ describe('nested child sessions (SYR-J8JNK)', () => {
 
     const machStory = buildMachineStory(projStory, {
       workers: { w1: { id: 'w1', name: 'bocabox', status: 'online', os: 'linux' } as never },
-      heat: {},
+      load: {},
     });
     expect(machStory.length).toBe(1);
     expect(new Set(machStory[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent', 'orphan-child']));
@@ -881,7 +881,7 @@ describe('nested child sessions (SYR-J8JNK)', () => {
     const projStory = storyFor(tasks, [act('p-proj', 'working'), act('c-other', 'working')]);
     const machStory = buildMachineStory(projStory, {
       workers: { w1: { id: 'w1', name: 'bocabox', status: 'online', os: 'linux' } as never },
-      heat: {},
+      load: {},
     });
     expect(machStory[0].inFlight.map((l) => l.id)).toEqual(['p-proj']);
     expect(machStory[0].inFlight[0].children?.map((c) => c.id)).toEqual(['c-other']);
@@ -938,7 +938,7 @@ describe('pipeline scoreboard (24h sliding window)', () => {
     const doneTask30h = task('t-done-30h', 'completed', { completed_at: iso(NOW - 30 * 3600_000) });
 
     const workers = [
-      worker('w1', 'desk', { metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['c-idle'] } }),
+      worker('w1', 'desk', { metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, loadavg: 0, open_chats: ['c-idle'] } }),
     ];
     const noHeadlineProj: Project = { id: 'p1', sid: 'p-1', name: 'Syre', headline: '' } as Project;
     const wById = Object.fromEntries(workers.map((w) => [w.id, w]));
@@ -951,7 +951,7 @@ describe('pipeline scoreboard (24h sliding window)', () => {
       items: Object.fromEntries(items.map((i) => [i.id, i])),
       allItems: items,
       workers: wById,
-      heat: {},
+      load: {},
       now: NOW,
       today: NOW - 10 * 3600_000,
     });
@@ -965,7 +965,7 @@ describe('pipeline scoreboard (24h sliding window)', () => {
     expect(p.scoreboard.idle.map((i) => i.id)).toEqual(['c-idle']);
     expect(p.scoreboard.done.map((i) => i.id)).toEqual(['c-closed-recent', 't-done-20h']);
 
-    const machines = buildMachineStory(story, { workers: wById, heat: {} });
+    const machines = buildMachineStory(story, { workers: wById, load: {} });
     expect(machines[0].counts).toEqual({ needsYou: 0, active: 0, queued: 0, idle: 1, done: 2 });
     expect(machines[0].scoreboard.done.map((i) => i.id)).toEqual(['c-closed-recent', 't-done-20h']);
   });
@@ -1066,7 +1066,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
           useValue: {
             workers: signal([worker('w1', 'daybreak'), worker('w2', 'winbox', { os: 'windows' })]),
             workersById: signal({}),
-            heatByWorker: signal({}),
+            loadByWorker: signal({}),
             tasks: signal([]),
           },
         },

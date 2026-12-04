@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// GPU utilization for machine heat, only where it is cheap to read without privileges:
+// GPU utilization for machine load, only where it is cheap to read without privileges:
 // macOS IOAccelerator statistics (ioreg, ~15 ms) and nvidia-smi on Linux. Elsewhere (and
 // when the tool is missing) it stays unknown.
 

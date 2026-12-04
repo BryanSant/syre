@@ -425,7 +425,7 @@ type WorkerMetrics struct {
 	SwapUsedMB  uint64  `json:"swap_used_mb,omitzero"`
 	SwapTotalMB uint64  `json:"swap_total_mb,omitzero"`
 	// LoadAvg is the 1-minute load average (0 on Windows, which has none).
-	LoadAvg float64 `json:"load_avg"`
+	LoadAvg float64 `json:"loadavg"`
 	// GPUPercent is GPU utilization 0-100 when the platform reports it (macOS
 	// IOAccelerator statistics, nvidia-smi on Linux); nil when unknown. Read on every
 	// heartbeat while sessions run, otherwise every 5 minutes.
@@ -537,7 +537,7 @@ type WorkerPortsPayload struct {
 type WorkerHeartbeatPayload struct {
 	ActiveTaskIDs []string       `json:"active_task_ids"`
 	ActiveChatIDs []string       `json:"active_chat_ids,omitempty"`
-	LoadAvg       float64        `json:"load_avg,omitzero"`
+	LoadAvg       float64        `json:"loadavg,omitzero"`
 	Metrics       *WorkerMetrics `json:"metrics,omitzero"`
 	// At is when the vitals were sampled: a heartbeat replayed from the spool after an
 	// outage is stored at its original time.
@@ -956,9 +956,9 @@ type MachinePolicy struct {
 	Role string `json:"role,omitempty"`
 	// MaxSessions caps the managed sessions hosted at once.
 	MaxSessions int `json:"max_sessions,omitempty"`
-	// MaxLoad refuses new work while the 1-minute load average is above it (Linux,
+	// MaxLoadAvg refuses new work while the 1-minute load average is above it (Linux,
 	// macOS; Windows has no load average).
-	MaxLoad float64 `json:"max_load,omitempty"`
+	MaxLoadAvg float64 `json:"max_loadavg,omitempty"`
 	// ReserveCPU keeps cores for the user: new work waits while the load average is
 	// above the core count minus ReserveCPU.
 	ReserveCPU float64 `json:"reserve_cpu,omitempty"`

@@ -241,7 +241,7 @@ Envelope: `{"type": "<msg_type>", "id": "<optional_req_id>", "ts": "<rfc3339>", 
 | Direction | `type` | Key Payload Fields |
 | :--- | :--- | :--- |
 | Worker → Controller | `worker.hello` | `worker` metadata + `active_tasks: [{task_id, status, started_at}]` (enables restart re-adoption) |
-| Worker → Controller | `worker.heartbeat` | `active_task_ids`, `load_avg` |
+| Worker → Controller | `worker.heartbeat` | `active_task_ids`, `loadavg` |
 | Controller → Worker | `task.start` | `task_id`, `agent`, `workdir`, `branch`, `use_worktree`, `prompt`, `mode`, `permission_mode`, `timeout_seconds`, `cols`, `rows` |
 | Controller → Worker | `task.cancel` | `task_id` |
 | Controller → Worker | `task.steer` | `task_id`, `input_text`, `append_newline` |

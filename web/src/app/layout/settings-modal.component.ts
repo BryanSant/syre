@@ -550,7 +550,7 @@ export class SettingsModalComponent implements OnInit {
   /** Check for Updates… (SYR-AXR9K). */
   readonly openUpdates = output<void>();
   readonly updates = inject(UpdateStore);
-  /** How long machine vitals and heat are kept (fixed tiers on the hub). */
+  /** How long machine vitals and load are kept (fixed tiers on the hub). */
 
   private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly api = inject(ApiClientService);

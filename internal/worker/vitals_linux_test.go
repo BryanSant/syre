@@ -27,7 +27,7 @@ func TestVitalsLinuxFromProc(t *testing.T) {
 	s.sample(&m)
 	// No previous CPU sample yet: load / cores.
 	if m.CPUPercent != 37.5 || m.LoadAvg != 1.5 {
-		t.Fatalf("first sample cpu %v load %v", m.CPUPercent, m.LoadAvg)
+		t.Fatalf("first sample cpu %v loadavg %v", m.CPUPercent, m.LoadAvg)
 	}
 	if m.MemTotalMB != 15625 || m.MemUsedMB != 9765 || m.SwapTotalMB != 2000 || m.SwapUsedMB != 1000 {
 		t.Fatalf("memory %+v", m)

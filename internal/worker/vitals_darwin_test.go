@@ -92,7 +92,7 @@ func TestVitalsDarwinHostCPUTicks(t *testing.T) {
 			break
 		}
 	}
-	t.Logf("darwin ticks %v -> %v, cpu %.1f%% (load %.2f)", prev, s.prevTicks, m.CPUPercent, m.LoadAvg)
+	t.Logf("darwin ticks %v -> %v, cpu %.1f%% (loadavg %.2f)", prev, s.prevTicks, m.CPUPercent, m.LoadAvg)
 	if !s.hasLastCPU || s.prevTicks == prev {
 		t.Fatalf("host CPU ticks did not advance within 2s: %v", prev)
 	}

@@ -43,7 +43,7 @@ func TestHeadroomCPUOnWindowsAndUnknown(t *testing.T) {
 	}
 	h, _ = Compute(Inputs{TotalRAMMB: 16384, AvailRAMMB: 8000, CPUs: 8, LoadAvg: -1})
 	if h.CPU != nil {
-		t.Fatalf("unknown load: %v", *h.CPU)
+		t.Fatalf("unknown load average: %v", *h.CPU)
 	}
 	if _, ok := Compute(Inputs{TotalRAMMB: 16384, AvailRAMMB: -1}); ok {
 		t.Fatal("unknown memory computed")

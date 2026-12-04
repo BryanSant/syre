@@ -5,7 +5,7 @@ import {
   cpuText,
   diskText,
   formatMB,
-  loadText,
+  usageText,
   machineMatches,
   machineSpec,
   osText,
@@ -49,7 +49,7 @@ const metrics = {
   cpu_percent: 12.4,
   mem_used_mb: 6349,
   mem_total_mb: 16384,
-  load_avg: 1.23,
+  loadavg: 1.23,
   gpu_percent: 3,
 } as Worker['metrics'];
 
@@ -77,7 +77,7 @@ describe('machine specs', () => {
     expect(cpuLiveText(w)).toBe('12%');
     expect(ramText(w)).toBe('6.2 GB / 16.0 GB');
     expect(diskText(w)).toBe('28 GB free / 228 GB · ssd');
-    expect(loadText(w)).toBe('cpu 12% · mem 39% · gpu 3% · load 1.2');
+    expect(usageText(w)).toBe('cpu 12% · mem 39% · gpu 3% · load avg 1.2');
     expect(machineSpec(w)).toBe('macOS · arm64 · 10c / 16G');
   });
 
@@ -85,7 +85,7 @@ describe('machine specs', () => {
     const w = worker({ facts, metrics, status: 'offline' });
     expect(cpuLiveText(w)).toBe('');
     expect(ramText(w)).toBe('16.0 GB');
-    expect(loadText(w)).toBe('');
+    expect(usageText(w)).toBe('');
   });
 
   it('is empty without facts', () => {

@@ -33,7 +33,7 @@ func (h *Hub) disconnectWorkerWith(workerID string, code int, reason string) {
 	delete(h.workers, workerID)
 	delete(h.workerMetrics, workerID)
 	h.mu.Unlock()
-	h.forgetHeat(workerID)
+	h.forgetLoad(workerID)
 	h.ports.forget(workerID)
 	if ok && wc != nil {
 		// Send the WebSocket close frame BEFORE canceling connCtx so coder/websocket doesn't hard-abort TCP with EOF.
@@ -385,7 +385,7 @@ func (h *Hub) markLinkDead(workerID string) {
 		}
 	}
 	cancel()
-	h.forgetHeat(workerID)
+	h.forgetLoad(workerID)
 	if !changed {
 		return
 	}
@@ -583,9 +583,9 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		}
 		hr := h.workerHeadroom(ctx, w)
 		effMax, hardCap := h.workerConcurrencyLimits(w)
-		heat := h.updateHeatWithHeadroom(wc.id, metrics, hr, cores, len(p.ActiveTaskIDs), effMax, time.Now(), env.Seq)
+		load := h.updateLoadWithHeadroom(wc.id, metrics, hr, cores, len(p.ActiveTaskIDs), effMax, time.Now(), env.Seq)
 		cooling := hr != nil && hr.ShedCooldownUntil != nil && time.Now().Before(*hr.ShedCooldownUntil)
-		h.aimd.onHeartbeat(wc.id, len(p.ActiveTaskIDs), hardCap, &heat, cooling, time.Now())
+		h.aimd.onHeartbeat(wc.id, len(p.ActiveTaskIDs), hardCap, &load, cooling, time.Now())
 		h.broadcastFleetUpdate("worker", toWorkerView(w, len(p.ActiveTaskIDs), p.Metrics))
 	}
 }

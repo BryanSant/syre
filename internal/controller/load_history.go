@@ -12,35 +12,35 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Vitals and heat history (SYR-WY5F2). Every heartbeat's vitals and smoothed heat are
+// Vitals and load history (SYR-WY5F2). Every heartbeat's vitals and smoothed load are
 // folded into the machine's current 15-second bucket in memory; finished buckets are
 // written to the raw tier once a minute (and at shutdown). Once an hour the store rolls
 // complete hours up into hourly rows and complete days into daily rows and prunes each
-// tier past its retention (12 h raw, 30 days hourly, 365 days daily). GET /api/fleet/heat
+// tier past its retention (12 h raw, 30 days hourly, 365 days daily). GET /api/fleet/load
 // reads the finest tier that covers its range: raw for 12h, hourly for 24h, 3d and 1w.
 
 const (
 	// vitalsFlushEvery is how often finished buckets are written.
 	vitalsFlushEvery = time.Minute
 
-	heatDefaultRange  = "12h"
-	heatDefaultPoints = 48
-	heatMinPoints     = 12
-	heatMaxPoints     = 336
+	loadDefaultRange  = "12h"
+	loadDefaultPoints = 48
+	loadMinPoints     = 12
+	loadMaxPoints     = 336
 )
 
 // VitalsRetentionText says how long machine history is kept, in plain words (shown with
-// the heat strips).
+// the load strips).
 const VitalsRetentionText = "Machine history keeps every sample for 12 hours, hourly summaries for 30 days and daily summaries for a year."
 
-// heatRange is a GET /api/fleet/heat range and the tier it reads.
-type heatRange struct {
+// loadRange is a GET /api/fleet/load range and the tier it reads.
+type loadRange struct {
 	span   time.Duration
 	hourly bool // read hourly roll-ups (points are whole hours); else the raw tier
 }
 
-// heatRanges are the ranges GET /api/fleet/heat accepts.
-var heatRanges = map[string]heatRange{
+// loadRanges are the ranges GET /api/fleet/load accepts.
+var loadRanges = map[string]loadRange{
 	"12h": {span: 12 * time.Hour},
 	"24h": {span: 24 * time.Hour, hourly: true},
 	"3d":  {span: 3 * 24 * time.Hour, hourly: true},
@@ -49,14 +49,14 @@ var heatRanges = map[string]heatRange{
 
 // vitalsBucket accumulates one machine's heartbeats over the current VitalsBucket.
 type vitalsBucket struct {
-	start                      time.Time // bucket start, UTC
-	n                          int
-	cpu, load, mem, swap, heat float64 // sums
-	memTotal                   uint64
-	gpu                        float64 // sum over gpuN heartbeats
-	gpuN                       int
-	heatMax                    float64
-	cause                      string // cause at heatMax
+	start                         time.Time // bucket start, UTC
+	n                             int
+	cpu, loadAvg, mem, swap, load float64 // sums
+	memTotal                      uint64
+	gpu                           float64 // sum over gpuN heartbeats
+	gpuN                          int
+	loadMax                       float64
+	cause                         string // cause at loadMax
 	// spoolSeq is the highest daemon spool seq folded in: storing the bucket advances the
 	// machine's applied seq with it (hub_spool.go).
 	spoolSeq uint64
@@ -74,7 +74,7 @@ func (b vitalsBucket) add(now time.Time, m *protocol.WorkerMetrics, score float6
 	}
 	if m != nil {
 		b.cpu += m.CPUPercent
-		b.load += m.LoadAvg
+		b.loadAvg += m.LoadAvg
 		b.mem += float64(m.MemUsedMB)
 		b.swap += float64(m.SwapUsedMB)
 		if m.MemTotalMB > 0 {
@@ -85,10 +85,10 @@ func (b vitalsBucket) add(now time.Time, m *protocol.WorkerMetrics, score float6
 			b.gpuN++
 		}
 	}
-	b.heat += score
+	b.load += score
 	b.n++
-	if b.n == 1 || score > b.heatMax {
-		b.heatMax, b.cause = score, cause
+	if b.n == 1 || score > b.loadMax {
+		b.loadMax, b.cause = score, cause
 	}
 	return b, finished
 }
@@ -98,8 +98,8 @@ func (b vitalsBucket) sample(workerID string) store.VitalsSample {
 	n := float64(b.n)
 	s := store.VitalsSample{
 		WorkerID: workerID, At: b.start, N: b.n,
-		CPU: b.cpu / n, Load: b.load / n, Mem: b.mem / n, MemTotal: b.memTotal, Swap: b.swap / n,
-		Heat: b.heat / n, HeatMax: b.heatMax, Cause: b.cause, SpoolSeq: b.spoolSeq,
+		CPU: b.cpu / n, LoadAvg: b.loadAvg / n, Mem: b.mem / n, MemTotal: b.memTotal, Swap: b.swap / n,
+		Load: b.load / n, LoadMax: b.loadMax, Cause: b.cause, SpoolSeq: b.spoolSeq,
 	}
 	if b.gpuN > 0 {
 		g := b.gpu / float64(b.gpuN)
@@ -156,19 +156,19 @@ func (h *Hub) flushVitals(ctx context.Context, current bool) {
 	if h.store == nil {
 		return
 	}
-	h.heat.mu.Lock()
-	pending := h.heat.pending
-	h.heat.pending = nil
+	h.load.mu.Lock()
+	pending := h.load.pending
+	h.load.pending = nil
 	if current {
-		for id, e := range h.heat.workers {
+		for id, e := range h.load.workers {
 			if e.bucket.n > 0 {
 				pending = append(pending, e.bucket.sample(id))
 				e.bucket = vitalsBucket{}
-				h.heat.workers[id] = e
+				h.load.workers[id] = e
 			}
 		}
 	}
-	h.heat.mu.Unlock()
+	h.load.mu.Unlock()
 	if len(pending) == 0 {
 		return
 	}
@@ -183,10 +183,10 @@ func (h *Hub) flushVitals(ctx context.Context, current bool) {
 // liveVitals returns the buckets not yet written: finished ones waiting for the next
 // flush and every machine's in-progress bucket.
 func (h *Hub) liveVitals() []store.VitalsSample {
-	h.heat.mu.Lock()
-	defer h.heat.mu.Unlock()
-	out := append([]store.VitalsSample(nil), h.heat.pending...)
-	for id, e := range h.heat.workers {
+	h.load.mu.Lock()
+	defer h.load.mu.Unlock()
+	out := append([]store.VitalsSample(nil), h.load.pending...)
+	for id, e := range h.load.workers {
 		if e.bucket.n > 0 {
 			out = append(out, e.bucket.sample(id))
 		}
@@ -194,23 +194,23 @@ func (h *Hub) liveVitals() []store.VitalsSample {
 	return out
 }
 
-// HeatPoint is one aggregated point of a heat strip: the sample-weighted mean heat, the
-// highest heat and the cause at that maximum.
-type HeatPoint struct {
+// LoadPoint is one aggregated point of a load strip: the sample-weighted mean load, the
+// highest load and the cause at that maximum.
+type LoadPoint struct {
 	Score float64 `json:"score"`
 	Max   float64 `json:"max"`
 	Cause string  `json:"cause"`
 }
 
-// WorkerHeatHistory is one worker's heat strip; a nil point has no data (offline, or
+// WorkerLoadHistory is one worker's load strip; a nil point has no data (offline, or
 // before history began).
-type WorkerHeatHistory struct {
+type WorkerLoadHistory struct {
 	WorkerID string       `json:"worker_id"`
-	Samples  []*HeatPoint `json:"samples"`
+	Samples  []*LoadPoint `json:"samples"`
 }
 
-// HeatHistory is the GET /api/fleet/heat response.
-type HeatHistory struct {
+// LoadHistory is the GET /api/fleet/load response.
+type LoadHistory struct {
 	Range       string    `json:"range"`
 	Start       time.Time `json:"start"`
 	End         time.Time `json:"end"`
@@ -218,13 +218,13 @@ type HeatHistory struct {
 	// Tier is the history tier the points come from: raw or hourly.
 	Tier      string              `json:"tier"`
 	Retention string              `json:"retention"`
-	Workers   []WorkerHeatHistory `json:"workers"`
+	Workers   []WorkerLoadHistory `json:"workers"`
 }
 
 func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
 
-// heatCell is one stored (or live) bucket's heat: n samples summing to sum, peak max.
-type heatCell struct {
+// loadCell is one stored (or live) bucket's load: n samples summing to sum, peak max.
+type loadCell struct {
 	at    time.Time
 	n     int
 	sum   float64
@@ -232,12 +232,12 @@ type heatCell struct {
 	cause string
 }
 
-func cellOf(s store.VitalsSample) heatCell {
+func cellOf(s store.VitalsSample) loadCell {
 	n := max(s.N, 1)
-	return heatCell{at: s.At, n: n, sum: s.Heat * float64(n), max: s.HeatMax, cause: s.Cause}
+	return loadCell{at: s.At, n: n, sum: s.Load * float64(n), max: s.LoadMax, cause: s.Cause}
 }
 
-func (a *heatCell) merge(b heatCell) {
+func (a *loadCell) merge(b loadCell) {
 	if a.n == 0 || b.max > a.max {
 		a.max, a.cause = b.max, b.cause
 	}
@@ -245,11 +245,11 @@ func (a *heatCell) merge(b heatCell) {
 	a.n += b.n
 }
 
-// bucketHeat aggregates one worker's cells into points buckets of step starting at start
+// bucketLoad aggregates one worker's cells into points buckets of step starting at start
 // (bucket i covers [start+i*step, start+(i+1)*step)), oldest first. Cells outside the
 // window are ignored; empty buckets are nil.
-func bucketHeat(cells []heatCell, start time.Time, step time.Duration, points int) []*HeatPoint {
-	accs := make([]heatCell, points)
+func bucketLoad(cells []loadCell, start time.Time, step time.Duration, points int) []*LoadPoint {
+	accs := make([]loadCell, points)
 	for _, c := range cells {
 		d := c.at.Sub(start)
 		if d < 0 || step <= 0 {
@@ -261,21 +261,21 @@ func bucketHeat(cells []heatCell, start time.Time, step time.Duration, points in
 		}
 		accs[i].merge(c)
 	}
-	out := make([]*HeatPoint, points)
+	out := make([]*LoadPoint, points)
 	for i, a := range accs {
 		if a.n > 0 {
-			out[i] = &HeatPoint{Score: round3(a.sum / float64(a.n)), Max: round3(a.max), Cause: a.cause}
+			out[i] = &LoadPoint{Score: round3(a.sum / float64(a.n)), Max: round3(a.max), Cause: a.cause}
 		}
 	}
 	return out
 }
 
-// heatWindow returns the step, the point count and the [start, end) window for a range
+// loadWindow returns the step, the point count and the [start, end) window for a range
 // split into at most points: the step is whole seconds rounded up to a multiple of align
 // (15 s for the raw tier, an hour for hourly roll-ups; points shrink to fit), end is
 // the end of the step-aligned bucket holding the current align period (so it is in the
 // last point and points stay put between polls), and start = end - points*step.
-func heatWindow(span time.Duration, points int, align time.Duration, now time.Time) (step time.Duration, n int, start, end time.Time) {
+func loadWindow(span time.Duration, points int, align time.Duration, now time.Time) (step time.Duration, n int, start, end time.Time) {
 	alignSec := int64(align / time.Second)
 	stepSec := int64(math.Ceil(span.Seconds() / float64(points)))
 	stepSec = max((stepSec+alignSec-1)/alignSec*alignSec, alignSec)
@@ -288,21 +288,21 @@ func heatWindow(span time.Duration, points int, align time.Duration, now time.Ti
 	return step, n, start, end
 }
 
-// HeatHistory returns every known worker's heat strip over rangeName (a heatRanges key) in
+// LoadHistory returns every known worker's load strip over rangeName (a loadRanges key) in
 // at most points buckets ending now, including buckets not yet written.
-func (h *Hub) HeatHistory(ctx context.Context, rangeName string, points int, now time.Time) (HeatHistory, error) {
-	rng, ok := heatRanges[rangeName]
+func (h *Hub) LoadHistory(ctx context.Context, rangeName string, points int, now time.Time) (LoadHistory, error) {
+	rng, ok := loadRanges[rangeName]
 	if !ok {
-		return HeatHistory{}, fmt.Errorf("unknown range %q", rangeName)
+		return LoadHistory{}, fmt.Errorf("unknown range %q", rangeName)
 	}
 	align, tier := store.VitalsBucket, "raw"
 	if rng.hourly {
 		align, tier = time.Hour, "hourly"
 	}
-	step, n, start, end := heatWindow(rng.span, points, align, now)
+	step, n, start, end := loadWindow(rng.span, points, align, now)
 	workers, err := h.store.ListWorkers(ctx)
 	if err != nil {
-		return HeatHistory{}, err
+		return LoadHistory{}, err
 	}
 	// The raw tier covers the last 12-13 hours; older hours come from roll-ups.
 	rawSince := start
@@ -313,14 +313,14 @@ func (h *Hub) HeatHistory(ctx context.Context, rangeName string, points int, now
 	}
 	raw, err := h.store.ListVitals(ctx, rawSince, end)
 	if err != nil {
-		return HeatHistory{}, err
+		return LoadHistory{}, err
 	}
 	for _, s := range h.liveVitals() {
 		if !s.At.Before(rawSince) && s.At.Before(end) {
 			raw = append(raw, s)
 		}
 	}
-	cells := map[string][]heatCell{}
+	cells := map[string][]loadCell{}
 	if !rng.hourly {
 		for _, s := range raw {
 			cells[s.WorkerID] = append(cells[s.WorkerID], cellOf(s))
@@ -332,65 +332,65 @@ func (h *Hub) HeatHistory(ctx context.Context, rangeName string, points int, now
 			worker string
 			hour   int64
 		}
-		hours := map[key]*heatCell{}
+		hours := map[key]*loadCell{}
 		for _, s := range raw {
 			k := key{s.WorkerID, s.At.Truncate(time.Hour).Unix()}
 			c := hours[k]
 			if c == nil {
-				c = &heatCell{at: s.At.Truncate(time.Hour)}
+				c = &loadCell{at: s.At.Truncate(time.Hour)}
 				hours[k] = c
 			}
 			c.merge(cellOf(s))
 		}
 		rolled, err := h.store.ListVitalsRollups(ctx, store.VitalsHourly, start, end)
 		if err != nil {
-			return HeatHistory{}, err
+			return LoadHistory{}, err
 		}
 		for _, r := range rolled {
 			if _, ok := hours[key{r.WorkerID, r.At.Unix()}]; ok {
 				continue
 			}
 			n := max(r.N, 1)
-			cells[r.WorkerID] = append(cells[r.WorkerID], heatCell{at: r.At, n: n, sum: r.Heat.Avg * float64(n), max: r.Heat.Max, cause: r.Cause})
+			cells[r.WorkerID] = append(cells[r.WorkerID], loadCell{at: r.At, n: n, sum: r.Load.Avg * float64(n), max: r.Load.Max, cause: r.Cause})
 		}
 		for k, c := range hours {
 			cells[k.worker] = append(cells[k.worker], *c)
 		}
 	}
-	res := HeatHistory{
+	res := LoadHistory{
 		Range: rangeName, Start: start, End: end, StepSeconds: int64(step / time.Second),
 		Tier: tier, Retention: VitalsRetentionText,
-		Workers: make([]WorkerHeatHistory, 0, len(workers)),
+		Workers: make([]WorkerLoadHistory, 0, len(workers)),
 	}
 	for _, w := range workers {
-		res.Workers = append(res.Workers, WorkerHeatHistory{
-			WorkerID: w.ID, Samples: bucketHeat(cells[w.ID], start, step, n),
+		res.Workers = append(res.Workers, WorkerLoadHistory{
+			WorkerID: w.ID, Samples: bucketLoad(cells[w.ID], start, step, n),
 		})
 	}
 	return res, nil
 }
 
-// handleFleetHeat serves GET /api/fleet/heat?range=12h|24h|3d|1w&points=N.
-func (s *Server) handleFleetHeat(w http.ResponseWriter, r *http.Request) {
+// handleFleetLoad serves GET /api/fleet/load?range=12h|24h|3d|1w&points=N.
+func (s *Server) handleFleetLoad(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	rangeName := q.Get("range")
 	if rangeName == "" {
-		rangeName = heatDefaultRange
+		rangeName = loadDefaultRange
 	}
-	if _, ok := heatRanges[rangeName]; !ok {
+	if _, ok := loadRanges[rangeName]; !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "range must be 12h, 24h, 3d or 1w"})
 		return
 	}
-	points := heatDefaultPoints
+	points := loadDefaultPoints
 	if v := q.Get("points"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "points must be an integer"})
 			return
 		}
-		points = min(max(n, heatMinPoints), heatMaxPoints)
+		points = min(max(n, loadMinPoints), loadMaxPoints)
 	}
-	res, err := s.hub.HeatHistory(r.Context(), rangeName, points, time.Now())
+	res, err := s.hub.LoadHistory(r.Context(), rangeName, points, time.Now())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

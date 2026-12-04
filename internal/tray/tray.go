@@ -9,7 +9,7 @@
 //   - the tray process holds <home>/run/tray.lock (one icon per home), and exits once
 //     neither the hub nor syred of the home runs;
 //   - the menu's content comes from `syre tray-status --json` (a hub machine: the
-//     fleet, each machine's heat and filled slots) or `syred tray-status --json` (a
+//     fleet, each machine's load and filled slots) or `syred tray-status --json` (a
 //     spoke: this machine and its hub link), run each time the menu opens;
 //   - its actions run `syre open [--path …]`, and Quit runs `syre stop --all` or
 //     `syred stop` (after a confirmation) so the service managers don't restart them.
@@ -45,9 +45,9 @@ type Machine struct {
 	Name      string  `json:"name"`
 	SID       string  `json:"sid,omitempty"`
 	Status    string  `json:"status"`
-	HeatScore float64 `json:"heat_score"`
-	HeatLevel string  `json:"heat_level,omitempty"` // light | medium | heavy
-	HeatCause string  `json:"heat_cause,omitempty"`
+	LoadScore float64 `json:"load_score"`
+	LoadLevel string  `json:"load_level,omitempty"` // light | medium | heavy
+	LoadCause string  `json:"load_cause,omitempty"`
 	Active    int     `json:"active"`
 }
 
@@ -76,8 +76,8 @@ func (s *Snapshot) Sort() {
 	}
 }
 
-// HeatDotKind classifies a machine's load/status dot: "light", "medium", "heavy" or "offline".
-func HeatDotKind(level, status string) string {
+// LoadDotKind classifies a machine's load/status dot: "light", "medium", "heavy" or "offline".
+func LoadDotKind(level, status string) string {
 	if status != "" && status != "online" {
 		return "offline"
 	}
@@ -90,9 +90,9 @@ func HeatDotKind(level, status string) string {
 	return "light"
 }
 
-// HeatDot is the coloured status dot of a load level (blue → orange → red, white when offline).
-func HeatDot(level, status string) string {
-	switch HeatDotKind(level, status) {
+// LoadDot is the coloured status dot of a load level (blue → orange → red, white when offline).
+func LoadDot(level, status string) string {
+	switch LoadDotKind(level, status) {
 	case "offline":
 		return "⚪"
 	case "heavy":
@@ -111,12 +111,12 @@ func MachineLabel(m Machine) string {
 	if m.Status != "" && m.Status != "online" {
 		return fmt.Sprintf("%s — %s", m.Name, m.Status)
 	}
-	return fmt.Sprintf("%s — %d active · %d%% load", m.Name, m.Active, int(m.HeatScore*100+0.5))
+	return fmt.Sprintf("%s — %d active · %d%% load", m.Name, m.Active, int(m.LoadScore*100+0.5))
 }
 
 // MachineLine is a machine row with its leading load dot: "🔵 name — 3 active · 42% load".
 func MachineLine(m Machine) string {
-	return HeatDot(m.HeatLevel, m.Status) + " " + MachineLabel(m)
+	return LoadDot(m.LoadLevel, m.Status) + " " + MachineLabel(m)
 }
 
 // LinkLine is a spoke's hub link row.

@@ -10,7 +10,7 @@ func TestDotBitmapAndMenuItem(t *testing.T) {
 	defer procDestroyMenu.Call(menu)
 
 	for i, kind := range []string{"light", "medium", "heavy", "offline"} {
-		bmp := dotBitmap(16, HeatDotColor(kind))
+		bmp := dotBitmap(16, LoadDotColor(kind))
 		if bmp == 0 {
 			t.Fatalf("dotBitmap(%q) returned 0", kind)
 		}

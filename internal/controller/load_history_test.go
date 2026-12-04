@@ -13,40 +13,40 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestBucketHeat(t *testing.T) {
+func TestBucketLoad(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	cell := func(m int, avg, mx float64, cause string) heatCell {
-		return heatCell{at: start.Add(time.Duration(m) * time.Minute), n: 4, sum: avg * 4, max: mx, cause: cause}
+	cell := func(m int, avg, mx float64, cause string) loadCell {
+		return loadCell{at: start.Add(time.Duration(m) * time.Minute), n: 4, sum: avg * 4, max: mx, cause: cause}
 	}
-	p := func(score, mx float64, cause string) *HeatPoint {
-		return &HeatPoint{Score: score, Max: mx, Cause: cause}
+	p := func(score, mx float64, cause string) *LoadPoint {
+		return &LoadPoint{Score: score, Max: mx, Cause: cause}
 	}
 	cases := []struct {
 		name   string
-		cells  []heatCell
+		cells  []loadCell
 		step   time.Duration
 		points int
-		want   []*HeatPoint
+		want   []*LoadPoint
 	}{
-		{"no data", nil, 15 * time.Minute, 4, []*HeatPoint{nil, nil, nil, nil}},
-		{"one cell", []heatCell{cell(16, 0.2, 0.3, "cpu")}, 15 * time.Minute, 4,
-			[]*HeatPoint{nil, p(0.2, 0.3, "cpu"), nil, nil}},
-		{"weighted mean, max of maxes, cause at max", []heatCell{
+		{"no data", nil, 15 * time.Minute, 4, []*LoadPoint{nil, nil, nil, nil}},
+		{"one cell", []loadCell{cell(16, 0.2, 0.3, "cpu")}, 15 * time.Minute, 4,
+			[]*LoadPoint{nil, p(0.2, 0.3, "cpu"), nil, nil}},
+		{"weighted mean, max of maxes, cause at max", []loadCell{
 			cell(0, 0.1, 0.2, "cpu"), cell(1, 0.4, 0.9, "mem"), {at: start.Add(14 * time.Minute), n: 8, sum: 8 * 0.25, max: 0.5, cause: "slots"},
-		}, 15 * time.Minute, 2, []*HeatPoint{p(0.25, 0.9, "mem"), nil}},
-		{"bucket edges", []heatCell{cell(14, 0.1, 0.1, "cpu"), cell(15, 0.2, 0.2, "gpu"), cell(59, 0.3, 0.3, "mem")}, 15 * time.Minute, 4,
-			[]*HeatPoint{p(0.1, 0.1, "cpu"), p(0.2, 0.2, "gpu"), nil, p(0.3, 0.3, "mem")}},
-		{"outside the window is ignored", []heatCell{cell(-1, 0.9, 0.9, "cpu"), cell(60, 0.9, 0.9, "cpu")}, 15 * time.Minute, 4,
-			[]*HeatPoint{nil, nil, nil, nil}},
-		{"rounded to 3 decimals", []heatCell{cell(0, 0.1, 0.12345, "cpu"), cell(1, 0.2, 0.1, "cpu"), cell(2, 0.2, 0.1, "cpu")}, time.Hour, 1,
-			[]*HeatPoint{p(0.167, 0.123, "cpu")}},
-		{"tie keeps the first max", []heatCell{cell(0, 0.5, 0.5, "cpu"), cell(1, 0.5, 0.5, "mem")}, time.Hour, 1,
-			[]*HeatPoint{p(0.5, 0.5, "cpu")}},
+		}, 15 * time.Minute, 2, []*LoadPoint{p(0.25, 0.9, "mem"), nil}},
+		{"bucket edges", []loadCell{cell(14, 0.1, 0.1, "cpu"), cell(15, 0.2, 0.2, "gpu"), cell(59, 0.3, 0.3, "mem")}, 15 * time.Minute, 4,
+			[]*LoadPoint{p(0.1, 0.1, "cpu"), p(0.2, 0.2, "gpu"), nil, p(0.3, 0.3, "mem")}},
+		{"outside the window is ignored", []loadCell{cell(-1, 0.9, 0.9, "cpu"), cell(60, 0.9, 0.9, "cpu")}, 15 * time.Minute, 4,
+			[]*LoadPoint{nil, nil, nil, nil}},
+		{"rounded to 3 decimals", []loadCell{cell(0, 0.1, 0.12345, "cpu"), cell(1, 0.2, 0.1, "cpu"), cell(2, 0.2, 0.1, "cpu")}, time.Hour, 1,
+			[]*LoadPoint{p(0.167, 0.123, "cpu")}},
+		{"tie keeps the first max", []loadCell{cell(0, 0.5, 0.5, "cpu"), cell(1, 0.5, 0.5, "mem")}, time.Hour, 1,
+			[]*LoadPoint{p(0.5, 0.5, "cpu")}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := bucketHeat(c.cells, start, c.step, c.points)
+			got := bucketLoad(c.cells, start, c.step, c.points)
 			if len(got) != len(c.want) {
 				t.Fatalf("len %d, want %d", len(got), len(c.want))
 			}
@@ -59,7 +59,7 @@ func TestBucketHeat(t *testing.T) {
 	}
 }
 
-func TestHeatWindow(t *testing.T) {
+func TestLoadWindow(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 1, 1, 10, 7, 30, 0, time.UTC)
 	cases := []struct {
@@ -80,16 +80,16 @@ func TestHeatWindow(t *testing.T) {
 		{7 * 24 * time.Hour, 336, time.Hour, time.Hour, 168, time.Date(2025, 12, 25, 11, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)},
 	}
 	for _, c := range cases {
-		step, n, start, end := heatWindow(c.rng, c.points, c.align, now)
+		step, n, start, end := loadWindow(c.rng, c.points, c.align, now)
 		if step != c.wantStep || n != c.wantN || !end.Equal(c.wantEnd) || !start.Equal(c.wantStart) {
-			t.Errorf("heatWindow(%v, %d, %v) = %v %d %v %v, want %v %d %v %v", c.rng, c.points, c.align, step, n, start, end, c.wantStep, c.wantN, c.wantStart, c.wantEnd)
+			t.Errorf("loadWindow(%v, %d, %v) = %v %d %v %v, want %v %d %v %v", c.rng, c.points, c.align, step, n, start, end, c.wantStep, c.wantN, c.wantStart, c.wantEnd)
 		}
 	}
 	// A range that does not divide evenly: the step rounds up to the alignment, the
 	// window is step-aligned, covers the range and holds the current period.
 	for _, align := range []time.Duration{store.VitalsBucket, time.Hour} {
 		for _, points := range []int{13, 47, 100, 336} {
-			step, n, start, end := heatWindow(12*time.Hour, points, align, now)
+			step, n, start, end := loadWindow(12*time.Hour, points, align, now)
 			if step%align != 0 || n > points || time.Duration(n)*step < 12*time.Hour || end.Unix()%int64(step/time.Second) != 0 {
 				t.Errorf("points %d align %v: step %v n %d start %v end %v", points, align, step, n, start, end)
 			}
@@ -109,21 +109,21 @@ func TestVitalsBucketAccumulates(t *testing.T) {
 	var b, done vitalsBucket
 	b, done = b.add(t0, m1, 0.2, "cpu")
 	b, _ = b.add(t0.Add(10*time.Second), m2, 0.8, "mem")
-	if done.n != 0 || b.n != 2 || b.heatMax != 0.8 || b.cause != "mem" || !b.start.Equal(t0.Truncate(store.VitalsBucket)) {
+	if done.n != 0 || b.n != 2 || b.loadMax != 0.8 || b.cause != "mem" || !b.start.Equal(t0.Truncate(store.VitalsBucket)) {
 		t.Fatalf("bucket = %+v", b)
 	}
 	b, done = b.add(t0.Add(15*time.Second), m2, 0.1, "slots")
 	s := done.sample("w")
-	if done.n != 2 || s.CPU != 30 || s.Load != 2 || s.Mem != 2000 || s.Swap != 20 || s.MemTotal != 8000 ||
-		s.GPU == nil || *s.GPU != 60 || s.GPUN != 1 || s.Heat != 0.5 || s.HeatMax != 0.8 || s.Cause != "mem" || s.N != 2 {
+	if done.n != 2 || s.CPU != 30 || s.LoadAvg != 2 || s.Mem != 2000 || s.Swap != 20 || s.MemTotal != 8000 ||
+		s.GPU == nil || *s.GPU != 60 || s.GPUN != 1 || s.Load != 0.5 || s.LoadMax != 0.8 || s.Cause != "mem" || s.N != 2 {
 		t.Fatalf("finished = %+v", s)
 	}
-	if b.n != 1 || b.heatMax != 0.1 || b.cause != "slots" {
+	if b.n != 1 || b.loadMax != 0.1 || b.cause != "slots" {
 		t.Fatalf("next bucket = %+v", b)
 	}
 }
 
-func TestFleetHeatEndpoint(t *testing.T) {
+func TestFleetLoadEndpoint(t *testing.T) {
 	t.Parallel()
 	srv, ts := newSecurityTestServer(t, nil)
 	ctx := context.Background()
@@ -136,20 +136,20 @@ func TestFleetHeatEndpoint(t *testing.T) {
 	now := time.Now()
 	past := now.Add(-3 * time.Hour).Truncate(15 * time.Minute) // two buckets in one 15-minute point
 	if err := st.UpsertVitals(ctx, []store.VitalsSample{
-		{WorkerID: "w1", At: past, N: 1, Heat: 0.41, HeatMax: 0.62, Cause: "cpu"},
-		{WorkerID: "w1", At: past.Add(time.Minute), N: 1, Heat: 0.2, HeatMax: 0.3, Cause: "mem"},
-		{WorkerID: "w1", At: now.Add(-13 * time.Hour), N: 1, Heat: 1, HeatMax: 1, Cause: "cpu"}, // out of the 12h range
+		{WorkerID: "w1", At: past, N: 1, Load: 0.41, LoadMax: 0.62, Cause: "cpu"},
+		{WorkerID: "w1", At: past.Add(time.Minute), N: 1, Load: 0.2, LoadMax: 0.3, Cause: "mem"},
+		{WorkerID: "w1", At: now.Add(-13 * time.Hour), N: 1, Load: 1, LoadMax: 1, Cause: "cpu"}, // out of the 12h range
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// A live heartbeat: its in-progress bucket is in the last point.
-	srv.Hub().updateHeat("w1", &protocol.WorkerMetrics{CPUPercent: 50, MemUsedMB: 1000, MemTotalMB: 10000}, 8, 0, 4, now)
+	srv.Hub().updateLoad("w1", &protocol.WorkerMetrics{CPUPercent: 50, MemUsedMB: 1000, MemTotalMB: 10000}, 8, 0, 4, now)
 
-	get := func(query string) (int, HeatHistory) {
+	get := func(query string) (int, LoadHistory) {
 		t.Helper()
-		resp := doReq(t, http.MethodGet, ts.URL+"/api/fleet/heat"+query, nil, nil)
+		resp := doReq(t, http.MethodGet, ts.URL+"/api/fleet/load"+query, nil, nil)
 		body, _ := io.ReadAll(resp.Body)
-		var res HeatHistory
+		var res LoadHistory
 		if resp.StatusCode == http.StatusOK {
 			if err := json.Unmarshal(body, &res); err != nil {
 				t.Fatalf("decode %s: %v", body, err)
@@ -165,7 +165,7 @@ func TestFleetHeatEndpoint(t *testing.T) {
 	if got := res.End.Sub(res.Start); got != 12*time.Hour {
 		t.Fatalf("window %v", got)
 	}
-	byID := map[string][]*HeatPoint{}
+	byID := map[string][]*LoadPoint{}
 	for _, w := range res.Workers {
 		if len(w.Samples) != 48 {
 			t.Fatalf("%s has %d samples", w.WorkerID, len(w.Samples))
@@ -182,11 +182,11 @@ func TestFleetHeatEndpoint(t *testing.T) {
 	if last == nil {
 		last = w1[46] // the clock crossed a step edge between the heartbeat and the request
 	}
-	if last == nil || last.Cause != HeatCauseCPU || last.Max != 0.5 {
+	if last == nil || last.Cause != LoadCauseCPU || last.Max != 0.5 {
 		t.Fatalf("live point = %+v", last)
 	}
 	idx := int(past.Sub(res.Start) / (900 * time.Second))
-	if got, want := w1[idx], (HeatPoint{Score: 0.305, Max: 0.62, Cause: "cpu"}); got == nil || *got != want {
+	if got, want := w1[idx], (LoadPoint{Score: 0.305, Max: 0.62, Cause: "cpu"}); got == nil || *got != want {
 		t.Fatalf("point %d = %+v, want %+v", idx, got, want)
 	}
 	nonNull := 0
@@ -201,7 +201,7 @@ func TestFleetHeatEndpoint(t *testing.T) {
 
 	// Raw wire shape: nulls for empty points, fields as documented. 1w reads hourly
 	// roll-ups: one point per hour at most.
-	resp := doReq(t, http.MethodGet, ts.URL+"/api/fleet/heat?range=1w&points=336", nil, nil)
+	resp := doReq(t, http.MethodGet, ts.URL+"/api/fleet/load?range=1w&points=336", nil, nil)
 	var raw map[string]any
 	body, _ := io.ReadAll(resp.Body)
 	if err := json.Unmarshal(body, &raw); err != nil {
@@ -242,9 +242,9 @@ func TestFleetHeatEndpoint(t *testing.T) {
 	}
 }
 
-// TestHeatHistoryHourlyTier: 24h reads hourly roll-ups for hours that left the raw tier
+// TestLoadHistoryHourlyTier: 24h reads hourly roll-ups for hours that left the raw tier
 // and sums raw samples for recent hours (including ones not rolled up yet).
-func TestHeatHistoryHourlyTier(t *testing.T) {
+func TestLoadHistoryHourlyTier(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
@@ -260,12 +260,12 @@ func TestHeatHistoryHourlyTier(t *testing.T) {
 	// Twenty hours ago: written raw, rolled up, then pruned from the raw tier.
 	var batch []store.VitalsSample
 	for i := range 240 {
-		batch = append(batch, store.VitalsSample{WorkerID: "w1", At: old.Add(time.Duration(i) * store.VitalsBucket), N: 1, Heat: 0.3, HeatMax: 0.3, Cause: "cpu"})
+		batch = append(batch, store.VitalsSample{WorkerID: "w1", At: old.Add(time.Duration(i) * store.VitalsBucket), N: 1, Load: 0.3, LoadMax: 0.3, Cause: "cpu"})
 	}
-	batch[100].HeatMax, batch[100].Cause = 0.9, "gpu"
+	batch[100].LoadMax, batch[100].Cause = 0.9, "gpu"
 	// Two hours ago: still raw, not rolled up yet.
 	recent := now.Truncate(time.Hour).Add(-2 * time.Hour)
-	batch = append(batch, store.VitalsSample{WorkerID: "w1", At: recent, N: 2, Heat: 0.5, HeatMax: 0.6, Cause: "mem"})
+	batch = append(batch, store.VitalsSample{WorkerID: "w1", At: recent, N: 2, Load: 0.5, LoadMax: 0.6, Cause: "mem"})
 	if err := th.st.UpsertVitals(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestHeatHistoryHourlyTier(t *testing.T) {
 	if raw, _ := th.st.ListVitals(ctx, old, old.Add(time.Hour)); len(raw) != 0 {
 		t.Fatalf("raw rows for the old hour still there: %d", len(raw))
 	}
-	res, err := th.h.HeatHistory(ctx, "24h", 48, now)
+	res, err := th.h.LoadHistory(ctx, "24h", 48, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestHeatHistoryHourlyTier(t *testing.T) {
 		t.Fatalf("history %+v", res)
 	}
 	s := res.Workers[0].Samples
-	at := func(t0 time.Time) *HeatPoint { return s[int(t0.Sub(res.Start)/time.Hour)] }
+	at := func(t0 time.Time) *LoadPoint { return s[int(t0.Sub(res.Start)/time.Hour)] }
 	if p := at(old); p == nil || p.Score != 0.3 || p.Max != 0.9 || p.Cause != "gpu" {
 		t.Fatalf("old hour point %+v", p)
 	}
@@ -298,13 +298,13 @@ func TestHeatHistoryHourlyTier(t *testing.T) {
 	}
 }
 
-func TestFleetHeatRequiresAuth(t *testing.T) {
+func TestFleetLoadRequiresAuth(t *testing.T) {
 	t.Parallel()
 	_, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = false
 		c.RecoveryKey = "admin"
 	})
-	resp := doReq(t, http.MethodGet, ts.URL+"/api/fleet/heat", nil, nil)
+	resp := doReq(t, http.MethodGet, ts.URL+"/api/fleet/load", nil, nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated: %d", resp.StatusCode)
 	}
@@ -321,13 +321,13 @@ func TestVitalsBucketFlushedAndKeptAcrossShutdown(t *testing.T) {
 	// fixed date months back lost its rows when that pass landed mid-test (SYR-ADP7T).
 	t0 := time.Now().UTC().Truncate(time.Hour)
 	m := &protocol.WorkerMetrics{CPUPercent: 40, MemUsedMB: 1000, MemTotalMB: 10000}
-	th.h.updateHeat("w1", m, 8, 0, 4, t0)
-	th.h.updateHeat("w1", m, 8, 0, 4, t0.Add(10*time.Second))
+	th.h.updateLoad("w1", m, 8, 0, 4, t0)
+	th.h.updateLoad("w1", m, 8, 0, 4, t0.Add(10*time.Second))
 	// The next bucket's first heartbeat finishes the first; a flush writes it.
-	th.h.updateHeat("w1", m, 8, 0, 4, t0.Add(20*time.Second))
+	th.h.updateLoad("w1", m, 8, 0, 4, t0.Add(20*time.Second))
 	th.h.flushVitals(ctx, false)
 	got, _ := th.st.ListVitals(ctx, t0, t0.Add(time.Hour))
-	if len(got) != 1 || got[0].N != 2 || got[0].HeatMax != 0.4 || got[0].CPU != 40 || got[0].Cause != HeatCauseCPU {
+	if len(got) != 1 || got[0].N != 2 || got[0].LoadMax != 0.4 || got[0].CPU != 40 || got[0].Cause != LoadCauseCPU {
 		t.Fatalf("after flush: %+v", got)
 	}
 	// Shutdown flushes the in-progress bucket.

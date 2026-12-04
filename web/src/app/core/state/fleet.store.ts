@@ -12,7 +12,7 @@ import {
   UsageSummary,
   Worker,
 } from '../models/syre.models';
-import { WorkerHeat } from '../models/activity.models';
+import { WorkerLoad } from '../models/activity.models';
 import { MachineGroup } from '../../shared/machines/machine-target';
 import { Review, reviewKey } from '../models/review.models';
 import { ApiClientService } from '../services/api-client.service';
@@ -130,13 +130,13 @@ export class FleetStore {
   });
 
   /**
-   * Machine heat per online worker: the hub's smoothed 0..1 score with its level (cool
+   * Machine load per online worker: the hub's smoothed 0..1 score with its level (cool
    * < 0.4, warm 0.4-0.75, hot > 0.75) and dominant cause (cpu, mem, gpu, slots).
    */
-  readonly heatByWorker = computed(() => {
-    const map: Record<string, WorkerHeat> = {};
+  readonly loadByWorker = computed(() => {
+    const map: Record<string, WorkerLoad> = {};
     for (const w of this.workers()) {
-      if (w.status === 'online' && w.heat) map[w.id] = w.heat;
+      if (w.status === 'online' && w.load) map[w.id] = w.load;
     }
     return map;
   });
@@ -573,8 +573,8 @@ export class FleetStore {
           ...next[idx],
           ...worker,
           metrics: worker.metrics ?? next[idx].metrics,
-          // Heat comes with heartbeats; other updates keep it, going offline clears it.
-          heat: worker.status === 'online' ? (worker.heat ?? next[idx].heat) : undefined,
+          // Load comes with heartbeats; other updates keep it, going offline clears it.
+          load: worker.status === 'online' ? (worker.load ?? next[idx].load) : undefined,
           facts: worker.facts ?? next[idx].facts,
           // Every worker view carries its current launch state; absent means cleared.
           launch_state: worker.launch_state,

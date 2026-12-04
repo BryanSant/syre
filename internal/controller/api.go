@@ -236,7 +236,7 @@ func (s *Server) registerRoutes() {
 	s.registerPeopleRoutes()
 	s.registerCredentialRoutes()
 	s.registerAgentProfileRoutes()
-	s.mux.Handle("GET /api/fleet/heat", s.requireBrowserAuth(s.handleFleetHeat))
+	s.mux.Handle("GET /api/fleet/load", s.requireBrowserAuth(s.handleFleetLoad))
 	s.mux.Handle("GET /api/fleet/capacity", s.requireBrowserAuth(s.handleFleetCapacity))
 	s.mux.Handle("GET /api/metrics", s.requireBrowserAuth(s.handleMetrics))
 	s.mux.Handle("GET /api/policy/report", s.requireBrowserAuth(s.handlePolicyReport))

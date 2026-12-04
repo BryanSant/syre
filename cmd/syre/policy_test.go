@@ -35,7 +35,7 @@ func TestSetPolicyKeys(t *testing.T) {
 	if !strings.Contains(out.String(), "reserve_ram_mb   8192") || !strings.Contains(out.String(), "(America/Denver)") {
 		t.Fatalf("printed:\n%s", out.String())
 	}
-	for _, bad := range []string{"nokey", "colour=red", "max_load=high", "quiet_hours=22:00"} {
+	for _, bad := range []string{"nokey", "colour=red", "max_loadavg=high", "quiet_hours=22:00"} {
 		if setPolicyKey(&protocol.MachinePolicy{}, bad) == nil {
 			t.Errorf("accepted %q", bad)
 		}

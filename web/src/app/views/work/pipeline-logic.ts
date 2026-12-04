@@ -1,4 +1,4 @@
-import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerHeat } from '../../core/models/activity.models';
+import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerLoad } from '../../core/models/activity.models';
 import { PipelineQueueItem, Worker } from '../../core/models/syre.models';
 import { SessionActivity } from '../../core/models/activity.models';
 import { loadLevelOf } from '../../core/state/activity-logic';
@@ -163,7 +163,7 @@ export interface StoryMachine {
   key: string;
   name: string;
   status: MachineStatus;
-  /** The machine as the heat avatar shows it; null for the unassigned group. */
+  /** The machine as the load avatar shows it; null for the unassigned group. */
   machine: SpinnerMachine | null;
   headline: string;
   headlineByOrchestrator: boolean;
@@ -191,7 +191,7 @@ export interface StoryInputs {
   /** Every mode-UI item (for live terminals, which aren't pipeline items). */
   allItems: readonly WorkItem[];
   workers: Record<string, Worker>;
-  heat: Record<string, WorkerHeat>;
+  load: Record<string, WorkerLoad>;
   now: number;
   /** Start of today: the bar's "done" counts what finished today. */
   today: number;
@@ -211,7 +211,7 @@ export function terminalState(mi: WorkItem, a: SessionActivity | undefined): { s
 function machinesFor(workerId: string, inp: StoryInputs): SpinnerMachine[] {
   const w = workerId ? inp.workers[workerId] : undefined;
   if (!w) return [];
-  return [spinnerMachine(w.name, w.status === 'online' ? inp.heat[w.id] : null, w.os)];
+  return [spinnerMachine(w.name, w.status === 'online' ? inp.load[w.id] : null, w.os)];
 }
 
 function doneAt(it: ActivityItem, mi: WorkItem | undefined, inp: StoryInputs): number {
@@ -559,7 +559,7 @@ function machineSummary(m: StoryMachine): string {
  * the same items. Unplaced work (queued, orchestrator-run) goes in a last "No machine yet"
  * group; observed sessions and terminals sit under the machine they run on.
  */
-export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<StoryInputs, 'workers' | 'heat'>): StoryMachine[] {
+export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<StoryInputs, 'workers' | 'load'>): StoryMachine[] {
   const by = new Map<string, StoryMachine>();
   const doneBy = new Map<string, number>();
   const group = (workerId: string): StoryMachine => {
@@ -571,7 +571,7 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
       key: workerId ? `machine:${workerId}` : UNASSIGNED_KEY,
       name: w?.name || (workerId ? 'Unknown machine' : UNASSIGNED_NAME),
       status,
-      machine: w ? spinnerMachine(w.name, w.status === 'online' ? inp.heat[w.id] : null, w.os) : null,
+      machine: w ? spinnerMachine(w.name, w.status === 'online' ? inp.load[w.id] : null, w.os) : null,
       headline: '',
       headlineByOrchestrator: false,
       bar: { done: 0, running: 0, needsYou: 0, queued: 0 },
@@ -656,7 +656,7 @@ export function formatFreeMem(totalMB: number, usedMB: number): string {
  */
 export function formatMachineOsTooltip(
   worker: Worker | undefined,
-  heat: WorkerHeat | undefined,
+  load: WorkerLoad | undefined,
   agent: string,
   activeSlots: number,
 ): MachineOsTooltip {
@@ -668,7 +668,7 @@ export function formatMachineOsTooltip(
   if (worker.status !== 'online') {
     return { title, body: 'Offline' };
   }
-  const loadWord = heat ? loadLevelOf(heat.score) : 'unknown';
+  const loadWord = load ? loadLevelOf(load.score) : 'unknown';
   const lines = [`Load: ${loadWord} · Active: ${activeSlots}`];
   const m = worker.metrics;
   if (m) {

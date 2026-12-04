@@ -37,7 +37,7 @@ var errOverrideDecided = errors.New("the override request was already decided")
 // requestOverrideInput is the request_override MCP tool input (and POST /api/overrides).
 type requestOverrideInput struct {
 	Scope           string   `json:"scope" jsonschema:"machine_slots: run more sessions at once on a machine than its slot limit; hold: lift one hold (h-…) for a while; session: lift the session holds on one task or chat; machine: lift the machine and resource holds on a machine; policy: suspend machine policy rules (rules) on a machine"`
-	Rules           []string `json:"rules,omitempty" jsonschema:"For policy: the machine policy rules to suspend: role, allowed_work, quiet_hours, max_sessions, max_load, reserve_cpu, min_free_ram"`
+	Rules           []string `json:"rules,omitempty" jsonschema:"For policy: the machine policy rules to suspend: role, allowed_work, quiet_hours, max_sessions, max_loadavg, reserve_cpu, min_free_ram"`
 	Machine         string   `json:"machine,omitempty" jsonschema:"For machine_slots and machine: the machine (id, sid m-… or name)"`
 	HoldID          string   `json:"hold_id,omitempty" jsonschema:"For hold: the hold id or sid (h-…)"`
 	TaskID          string   `json:"task_id,omitempty" jsonschema:"For session: the task id or sid (t-…)"`

@@ -29,7 +29,7 @@ export interface ItemSpinner {
 /**
  * Selectors over every store for the mode UI: the work list (tasks and agent chats as
  * WorkItems), pipeline by project, the board, counts. Views read these instead of the
- * raw stores so richer sources (activity state, machine heat, narration) can be swapped
+ * raw stores so richer sources (activity state, machine load, narration) can be swapped
  * in here.
  */
 @Injectable({ providedIn: 'root' })
@@ -130,16 +130,16 @@ export class WorkStore {
 
   /**
    * The pipeline spinner for each item (ring state from activity + control, the machine's
-   * heat in the avatar): Work cards, Wall tiles, session headers.
+   * load in the avatar): Work cards, Wall tiles, session headers.
    */
   readonly spinnerById = computed(() => {
     const narrated = this.itemsByKey();
-    const heat = this.fleet.heatByWorker();
+    const load = this.fleet.loadByWorker();
     const workers = this.fleet.workersById();
     const out: Record<string, ItemSpinner> = {};
     for (const it of this.items()) {
       const w = workers[it.workerId];
-      const machines = w ? [spinnerMachine(w.name, heat[w.id])] : [];
+      const machines = w ? [spinnerMachine(w.name, load[w.id])] : [];
       if (it.sessionKind === 'terminal') {
         const t = it.live ? terminalState(it, this.taskActivity(it.id)) : { state: 'done' as const, now: 'closed' };
         out[it.id] = { state: t.state, machines, coarse: false, word: t.now };

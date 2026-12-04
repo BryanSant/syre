@@ -8,7 +8,7 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import { PipelineQueueItem } from '../../core/models/syre.models';
 import { WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
-import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
+import { ActivitySpinnerComponent, LoadAvatarComponent } from '../../shared/activity-spinner.component';
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import { IconComponent } from '../../shared/icon.component';
 import { SyFlipGroupDirective } from '../../shared/motion/flip-group.directive';
@@ -46,7 +46,7 @@ function loadView(): PipelineView {
   selector: 'sy-pipeline-rail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective, ScoreboardDialogComponent],
+  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, LoadAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective, ScoreboardDialogComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
@@ -84,7 +84,7 @@ function loadView(): PipelineView {
               <div class="flex items-center gap-2">
                 @if (machineOf(p); as m) {
                   @if (m.machine) {
-                    <sy-heat-avatar [machine]="m.machine" [size]="16" shape="round" />
+                    <sy-load-avatar [machine]="m.machine" [size]="16" shape="round" />
                   }
                 }
                 <h3 class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate" [id]="'sy-pl-' + p.key">{{ p.name }}</h3>
@@ -1038,7 +1038,7 @@ export class PipelineRailComponent {
       items: this.work.byId(),
       allItems: this.work.items(),
       workers: this.fleet.workersById(),
-      heat: this.fleet.heatByWorker(),
+      load: this.fleet.loadByWorker(),
       now,
       today: startOfToday(now),
       terminalActivity: (id) => this.work.taskActivity(id),
@@ -1054,7 +1054,7 @@ export class PipelineRailComponent {
 
   /** What the rail lists: projects, or the same lines regrouped by machine. */
   readonly groups = computed<StoryGroup[]>(() =>
-    this.view() === 'machine' ? buildMachineStory(this.story(), { workers: this.fleet.workersById(), heat: this.fleet.heatByWorker() }) : this.story(),
+    this.view() === 'machine' ? buildMachineStory(this.story(), { workers: this.fleet.workersById(), load: this.fleet.loadByWorker() }) : this.story(),
   );
 
   constructor() {
@@ -1192,7 +1192,7 @@ export class PipelineRailComponent {
     if (m.status === 'offline') return 'offline';
     if (m.status === 'unreported') return 'not reporting';
     if (m.status === 'none') return '';
-    const h = m.machine?.heat;
+    const h = m.machine?.load;
     return h == null ? 'online' : `online · ${loadLevelOf(h)} ${Math.round(h * 100)}%`;
   }
 
@@ -1294,7 +1294,7 @@ export class PipelineRailComponent {
   /** Multi-line machine + agent tooltip shown when hovering the OS icon. */
   osTip(l: StoryLine): MachineOsTooltip {
     const w = l.workerId ? this.fleet.workersById()[l.workerId] : undefined;
-    const h = w && w.status === 'online' ? this.fleet.heatByWorker()[w.id] : undefined;
+    const h = w && w.status === 'online' ? this.fleet.loadByWorker()[w.id] : undefined;
     const active = w ? (this.slotsByWorker().get(w.id) ?? w.active_tasks ?? 0) : 0;
     return formatMachineOsTooltip(w, h, l.agent, active);
   }

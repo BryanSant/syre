@@ -183,9 +183,9 @@ func mergeRollup(ctx context.Context, tx *sql.Tx, v store.VitalsSample, period i
 			cpu_min   = MIN(cpu_min, excluded.cpu_min),
 			cpu_avg   = (cpu_avg * n + excluded.cpu_avg * excluded.n) / (n + excluded.n),
 			cpu_max   = MAX(cpu_max, excluded.cpu_max),
-			load_min  = MIN(load_min, excluded.load_min),
-			load_avg  = (load_avg * n + excluded.load_avg * excluded.n) / (n + excluded.n),
-			load_max  = MAX(load_max, excluded.load_max),
+			loadavg_min  = MIN(loadavg_min, excluded.loadavg_min),
+			loadavg_avg  = (loadavg_avg * n + excluded.loadavg_avg * excluded.n) / (n + excluded.n),
+			loadavg_max  = MAX(loadavg_max, excluded.loadavg_max),
 			mem_min   = MIN(mem_min, excluded.mem_min),
 			mem_avg   = (mem_avg * n + excluded.mem_avg * excluded.n) / (n + excluded.n),
 			mem_max   = MAX(mem_max, excluded.mem_max),
@@ -198,12 +198,12 @@ func mergeRollup(ctx context.Context, tx *sql.Tx, v store.VitalsSample, period i
 			gpu_avg   = CASE WHEN gpu_n + excluded.gpu_n = 0 THEN NULL
 			            ELSE (COALESCE(gpu_avg, 0) * gpu_n + COALESCE(excluded.gpu_avg, 0) * excluded.gpu_n) / (gpu_n + excluded.gpu_n) END,
 			gpu_n     = gpu_n + excluded.gpu_n,
-			heat_min  = MIN(heat_min, excluded.heat_min),
-			heat_avg  = (heat_avg * n + excluded.heat_avg * excluded.n) / (n + excluded.n),
-			cause     = CASE WHEN excluded.heat_max > heat_max THEN excluded.cause ELSE cause END,
-			heat_max  = MAX(heat_max, excluded.heat_max),
+			load_min  = MIN(load_min, excluded.load_min),
+			load_avg  = (load_avg * n + excluded.load_avg * excluded.n) / (n + excluded.n),
+			cause     = CASE WHEN excluded.load_max > load_max THEN excluded.cause ELSE cause END,
+			load_max  = MAX(load_max, excluded.load_max),
 			n         = n + excluded.n
-	`, v.WorkerID, period, t, n, v.CPU, v.Load, v.Mem, int64(v.MemTotal), v.Swap, gpuN, gpu, v.Heat, v.HeatMax, v.Cause)
+	`, v.WorkerID, period, t, n, v.CPU, v.LoadAvg, v.Mem, int64(v.MemTotal), v.Swap, gpuN, gpu, v.Load, v.LoadMax, v.Cause)
 	return err
 }
 
@@ -216,14 +216,14 @@ func recomputeDay(ctx context.Context, tx *sql.Tx, workerID string, dayT int64) 
 		INSERT OR REPLACE INTO machine_vitals_rollup (`+rollupColumns+`)
 		SELECT worker_id, ?1, ?4, SUM(n),
 			MIN(cpu_min), SUM(cpu_avg * n) / SUM(n), MAX(cpu_max),
-			MIN(load_min), SUM(load_avg * n) / SUM(n), MAX(load_max),
+			MIN(loadavg_min), SUM(loadavg_avg * n) / SUM(n), MAX(loadavg_max),
 			MIN(mem_min), SUM(mem_avg * n) / SUM(n), MAX(mem_max), MAX(mem_total),
 			MIN(swap_min), SUM(swap_avg * n) / SUM(n), MAX(swap_max),
 			SUM(gpu_n), MIN(gpu_min), SUM(COALESCE(gpu_avg, 0) * gpu_n) / NULLIF(SUM(gpu_n), 0), MAX(gpu_max),
-			MIN(heat_min), SUM(heat_avg * n) / SUM(n), MAX(heat_max),
+			MIN(load_min), SUM(load_avg * n) / SUM(n), MAX(load_max),
 			(SELECT c.cause FROM machine_vitals_rollup c
 			 WHERE c.worker_id = ?3 AND c.period = ?2 AND c.t >= ?4 AND c.t < ?4 + ?1
-			 ORDER BY c.heat_max DESC, c.t LIMIT 1)
+			 ORDER BY c.load_max DESC, c.t LIMIT 1)
 		FROM machine_vitals_rollup
 		WHERE worker_id = ?3 AND period = ?2 AND t >= ?4 AND t < ?4 + ?1
 		GROUP BY worker_id

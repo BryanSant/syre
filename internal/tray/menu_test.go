@@ -8,7 +8,7 @@ import (
 
 func TestBuildMenuHub(t *testing.T) {
 	s := Snapshot{Mode: ModeHub, UpdateAvailable: "0.6.0", Machines: []Machine{
-		{Name: "studio", SID: "m-1", Status: "online", HeatScore: 0.82, HeatLevel: "heavy", Active: 3},
+		{Name: "studio", SID: "m-1", Status: "online", LoadScore: 0.82, LoadLevel: "heavy", Active: 3},
 		{Name: "pi", SID: "m-2", Status: "offline"},
 	}}
 	items := BuildMenu(s, true)
@@ -105,7 +105,7 @@ func TestCrownIcons(t *testing.T) {
 	}
 }
 
-func TestHeatDotsBlueToRed(t *testing.T) {
+func TestLoadDotsBlueToRed(t *testing.T) {
 	cases := []struct {
 		level, status, wantDot, wantKind string
 	}{
@@ -117,14 +117,14 @@ func TestHeatDotsBlueToRed(t *testing.T) {
 		{"heavy", "offline", "⚪", "offline"},
 	}
 	for _, tc := range cases {
-		if got := HeatDot(tc.level, tc.status); got != tc.wantDot {
-			t.Errorf("HeatDot(%q, %q) = %q, want %q", tc.level, tc.status, got, tc.wantDot)
+		if got := LoadDot(tc.level, tc.status); got != tc.wantDot {
+			t.Errorf("LoadDot(%q, %q) = %q, want %q", tc.level, tc.status, got, tc.wantDot)
 		}
-		if got := HeatDotKind(tc.level, tc.status); got != tc.wantKind {
-			t.Errorf("HeatDotKind(%q, %q) = %q, want %q", tc.level, tc.status, got, tc.wantKind)
+		if got := LoadDotKind(tc.level, tc.status); got != tc.wantKind {
+			t.Errorf("LoadDotKind(%q, %q) = %q, want %q", tc.level, tc.status, got, tc.wantKind)
 		}
 	}
-	img := DotIcon(16, HeatDotColor("light"))
+	img := DotIcon(16, LoadDotColor("light"))
 	center := img.NRGBAAt(8, 8)
 	if center.A != 255 || center.B <= center.G || center.B <= center.R {
 		t.Errorf("light dot center = %+v, want opaque blue", center)
@@ -136,7 +136,7 @@ func TestHeatDotsBlueToRed(t *testing.T) {
 
 func TestBuildMenuMachineDots(t *testing.T) {
 	s := Snapshot{Mode: ModeHub, Machines: []Machine{
-		{Name: "bocabox", SID: "m-1", Status: "online", HeatScore: 0.34, HeatLevel: "light"},
+		{Name: "bocabox", SID: "m-1", Status: "online", LoadScore: 0.34, LoadLevel: "light"},
 		{Name: "pi", SID: "m-2", Status: "offline"},
 	}}
 	items := BuildMenu(s, true)

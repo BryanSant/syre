@@ -1,26 +1,26 @@
-import { HeatHistory, HeatSample, ProjectGroup, ShellInfo, SubagentActivity, WorkerHeat } from '../../core/models/activity.models';
+import { LoadHistory, LoadSample, ProjectGroup, ShellInfo, SubagentActivity, WorkerLoad } from '../../core/models/activity.models';
 import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/syre.models';
 import { formatResetTime } from '../../core/models/agent-usage';
 import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem, countWorkerSlots, occupiesSlot } from '../../core/state/work-logic';
 import { SessionActivity } from '../../core/models/activity.models';
 import { terminalState } from '../work/pipeline-logic';
-import { SpinnerDetail, SpinnerState, activityPhrase, heatSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
-import { loadText, machineSpec } from '../../shared/machines/machine-specs';
+import { SpinnerDetail, SpinnerState, activityPhrase, loadSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
+import { usageText, machineSpec } from '../../shared/machines/machine-specs';
 
 /** Fleet view (signed-off "machines first" design): pure helpers; see fleet-view.component.ts. */
 
-export type HeatRange = '12h' | '24h' | '3d' | '1w';
+export type LoadRange = '12h' | '24h' | '3d' | '1w';
 
-export const HEAT_RANGES: ReadonlyArray<{ id: HeatRange; label: string; title: string; ms: number }> = [
+export const LOAD_RANGES: ReadonlyArray<{ id: LoadRange; label: string; title: string; ms: number }> = [
   { id: '12h', label: '12h', title: '12 hours', ms: 12 * 3600_000 },
   { id: '24h', label: '24h', title: '24 hours', ms: 24 * 3600_000 },
   { id: '3d', label: '3d', title: '3 days', ms: 3 * 86400_000 },
   { id: '1w', label: '1w', title: 'week', ms: 7 * 86400_000 },
 ];
 
-/** Buckets in a machine's heat strip. */
-export const HEAT_STRIP_POINTS = 48;
+/** Buckets in a machine's load strip. */
+export const LOAD_STRIP_POINTS = 48;
 
 /** A finished session stays on its machine's row this long. */
 export const FLEET_DONE_MS = 5 * 60_000;
@@ -322,11 +322,11 @@ export function transportHint(w: Worker): string {
 
 
 /** "heavy 96% · mem 96% · cpu 27%" (the dominant cause first), or why there is none. */
-export function heatText(w: Worker, heat: WorkerHeat | undefined): string {
+export function loadText(w: Worker, load: WorkerLoad | undefined): string {
   if (w.status !== 'online') return 'no load data while offline';
-  if (!heat) return 'no load data yet';
-  const comps = heat.components ?? {};
-  const order = [heat.cause, ...(['cpu', 'mem', 'gpu', 'slots'] as const).filter((c) => c !== heat.cause)];
+  if (!load) return 'no load data yet';
+  const comps = load.components ?? {};
+  const order = [load.cause, ...(['cpu', 'mem', 'gpu', 'slots'] as const).filter((c) => c !== load.cause)];
   const rawMemPct =
     w.metrics && w.metrics.mem_total_mb > 0
       ? Math.round((w.metrics.mem_used_mb / w.metrics.mem_total_mb) * 100)
@@ -338,8 +338,8 @@ export function heatText(w: Worker, heat: WorkerHeat | undefined): string {
       if (c === 'mem' && rawMemPct != null) return `mem ${rawMemPct}%`;
       return `${c} ${Math.round((comps[c as keyof typeof comps] ?? 0) * 100)}%`;
     });
-  if (!parts.length) parts.push(heat.cause);
-  return `${loadLevelOf(heat.score)} ${Math.round(heat.score * 100)}% · ${parts.join(' · ')}`;
+  if (!parts.length) parts.push(load.cause);
+  return `${loadLevelOf(load.score)} ${Math.round(load.score * 100)}% · ${parts.join(' · ')}`;
 }
 
 /** Project chip colours (stable per project key, readable on dark cards). */
@@ -449,14 +449,14 @@ export interface MachineRow {
   w: Worker;
   running: number;
   badge: MachineBadge;
-  heat: WorkerHeat | undefined;
-  heatText: string;
+  load: WorkerLoad | undefined;
+  loadText: string;
   spec: string;
   sessions: MachineSession[];
   /** Room under the machine's dynamic admission ceiling, for an online machine that accepts work. */
   free: number;
-  /** "cpu 45% · mem 71% · load 3.2": the whole machine, agents and everything else. */
-  load: string;
+  /** "cpu 45% · mem 71% · load avg 3.2": the whole machine, agents and everything else. */
+  usage: string;
   /** The next queued task placed on this machine, if any. */
   next: string;
   /** Sessions it hosts that are suspended (Suspend ↔ Resume). */
@@ -471,7 +471,7 @@ export interface RowInputs {
   groups: readonly ProjectGroup[];
   items: Record<string, WorkItem>;
   allItems: readonly WorkItem[];
-  heat: Record<string, WorkerHeat>;
+  load: Record<string, WorkerLoad>;
   now: number;
   /** Active policy directives. */
   directives: readonly PolicyDirective[];
@@ -539,19 +539,19 @@ export function machineRows(inp: RowInputs): MachineRow[] {
 
   return inp.workers.map((w) => {
     const n = running.get(w.id) ?? 0;
-    const heat = w.status === 'online' ? inp.heat[w.id] : undefined;
-    const load = loadText(w);
+    const load = w.status === 'online' ? inp.load[w.id] : undefined;
+    const usage = usageText(w);
     const takesWork = w.status === 'online' && !w.drained && w.admission?.state === 'accepting';
     return {
       w,
       running: n,
       badge: machineBadge(w, n),
-      heat,
-      heatText: heatText(w, heat),
+      load,
+      loadText: loadText(w, load),
       spec: machineSpec(w),
       sessions: (byWorker.get(w.id) ?? []).sort((a, b) => Number(a.done) - Number(b.done)),
       free: takesWork ? Math.max(0, (w.admission?.effective_max ?? 0) - n) : 0,
-      load,
+      usage,
       next: next.get(w.id) ?? '',
       suspended: suspended.get(w.id) ?? 0,
       directiveBadges: [...directiveBadges(inp.directives, w.id, inp.now), ...providerBadgesForWorker(inp.directives, w, inp.now)],
@@ -562,21 +562,21 @@ export function machineRows(inp: RowInputs): MachineRow[] {
 export interface StripCell {
   /** CSS colour, or null for no data (drawn hatched). */
   color: string | null;
-  sample: HeatSample | null;
+  sample: LoadSample | null;
 }
 
 /**
- * A machine's heat strip from the history (all no-data when the hub has none). The hub may
+ * A machine's load strip from the history (all no-data when the hub has none). The hub may
  * return fewer points than asked (hourly ranges have at most one per hour): the strip has as
  * many cells as the history has points.
  */
-export function heatStrip(history: HeatHistory | null, workerId: string, points = HEAT_STRIP_POINTS): StripCell[] {
+export function loadStrip(history: LoadHistory | null, workerId: string, points = LOAD_STRIP_POINTS): StripCell[] {
   const row = history?.workers.find((x) => x.worker_id === workerId);
   const samples = row?.samples ?? [];
   const n = history?.workers.length ? history.workers[0].samples.length : points;
   return Array.from({ length: n }, (_, i) => {
     const s = samples[i] ?? null;
-    return { color: s ? heatSolid(s.max) : null, sample: s };
+    return { color: s ? loadSolid(s.max) : null, sample: s };
   });
 }
 
@@ -598,7 +598,7 @@ export function describeStrip(name: string, cells: readonly StripCell[], rangeTi
 }
 
 /** Axis labels at the start, middle and end of the range. */
-export function stripTicks(start: number, end: number, range: HeatRange): Array<{ left: number; label: string }> {
+export function stripTicks(start: number, end: number, range: LoadRange): Array<{ left: number; label: string }> {
   const out: Array<{ left: number; label: string }> = [];
   for (let i = 0; i <= 2; i++) {
     const at = start + ((end - start) * i) / 2;
@@ -643,7 +643,7 @@ export function queueReasons(tasks: readonly Task[], workers: readonly Worker[],
     // The browser's count can run ahead of the hub's admission verdict.
     const cap = w.admission?.effective_max ?? 0;
     if (cap > 0 && n >= cap) {
-      const heavy = w.heat && loadLevelOf(w.heat.score) === 'heavy' && w.heat.cause !== 'slots' ? ' and heavy' : '';
+      const heavy = w.load && loadLevelOf(w.load.score) === 'heavy' && w.load.cause !== 'slots' ? ' and heavy' : '';
       return { text: `${w.name} FULL (${n}/${cap})${heavy}`, tone: 'warn' };
     }
     return null;
@@ -710,7 +710,7 @@ export function policyBadge(rule: string): string {
       return 'RAM FLOOR';
     case 'max_sessions':
       return 'AT MAX SESSIONS';
-    case 'max_load':
+    case 'max_loadavg':
     case 'reserve_cpu':
       return 'BUSY';
     default:

@@ -284,15 +284,15 @@ describe('WorkStore + ActivityStore', () => {
     expect(activity.forChat('c1')).toBeUndefined();
   });
 
-  it('exposes heat per online worker in the fleet store', () => {
-    const heat = { score: 0.8, raw: 0.9, level: 'heavy' as const, cause: 'cpu' as const, updated_at: '' };
-    fleet.upsertWorker({ id: 'w1', name: 'w1', host_group: 'w1', status: 'online', heat } as Worker);
-    expect(fleet.heatByWorker()['w1']).toEqual(heat);
-    // An update without heat (facts, wake lock) keeps it.
+  it('exposes load per online worker in the fleet store', () => {
+    const load = { score: 0.8, raw: 0.9, level: 'heavy' as const, cause: 'cpu' as const, updated_at: '' };
+    fleet.upsertWorker({ id: 'w1', name: 'w1', host_group: 'w1', status: 'online', load } as Worker);
+    expect(fleet.loadByWorker()['w1']).toEqual(load);
+    // An update without load (facts, wake lock) keeps it.
     fleet.upsertWorker({ id: 'w1', name: 'w1', host_group: 'w1', status: 'online' } as Worker);
-    expect(fleet.heatByWorker()['w1']?.level).toBe('heavy');
+    expect(fleet.loadByWorker()['w1']?.level).toBe('heavy');
     fleet.upsertWorker({ id: 'w1', name: 'w1', host_group: 'w1', status: 'offline' } as Worker);
-    expect(fleet.heatByWorker()['w1']).toBeUndefined();
+    expect(fleet.loadByWorker()['w1']).toBeUndefined();
   });
 
   it('disambiguates shared repos: 1 non-default project matches, >1 non-default defaults to Ad-hoc unless explicit', () => {

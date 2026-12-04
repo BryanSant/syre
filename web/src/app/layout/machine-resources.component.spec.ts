@@ -11,7 +11,7 @@ function worker(): Worker {
     name: 'box',
     facts: { cpu_cores: 8 },
     metrics: {
-      cpu_percent: 50, mem_used_mb: 8000, mem_total_mb: 16384, load_avg: 2,
+      cpu_percent: 50, mem_used_mb: 8000, mem_total_mb: 16384, loadavg: 2,
       load: {
         at: '2026-11-27T12:00:00Z',
         agent_cpu_percent: 200, other_cpu_percent: 100, agent_rss_mb: 4096, other_rss_mb: 2048,

@@ -1,7 +1,7 @@
 /**
- * Pipeline data: session activity (SYR-NAYVC), machine heat (SYR-RJ8P7) and project
+ * Pipeline data: session activity (SYR-NAYVC), machine load (SYR-RJ8P7) and project
  * narration (SYR-H5BXK). Wire shapes mirror internal/protocol/activity.go and
- * internal/controller/heat.go; see docs/design/activity.md.
+ * internal/controller/load.go; see docs/design/activity.md.
  */
 
 import { AgentChatEvent } from './agent-chat.models';
@@ -179,39 +179,39 @@ export interface SubagentActivity {
 }
 
 export type LoadLevel = 'light' | 'medium' | 'heavy';
-export type HeatCause = 'cpu' | 'mem' | 'gpu' | 'slots';
+export type LoadCause = 'cpu' | 'mem' | 'gpu' | 'slots';
 
-/** A machine's smoothed 0..1 load score (Worker.heat). */
-export interface WorkerHeat {
+/** A machine's smoothed 0..1 load score (Worker.load). */
+export interface WorkerLoad {
   /** EWMA-smoothed score (~30 s time constant). */
   score: number;
   /** Latest unsmoothed score. */
   raw: number;
   level: LoadLevel;
   /** The component dominating the raw score. */
-  cause: HeatCause;
-  components?: Partial<Record<HeatCause, number>>;
+  cause: LoadCause;
+  components?: Partial<Record<LoadCause, number>>;
   /** The scheduler considers the machine full (active tasks >= its dynamic admission ceiling). */
   full?: boolean;
   updated_at: string;
 }
 
-/** One downsampled heat bucket (GET /api/fleet/heat); null = no data (offline, no history). */
-export interface HeatSample {
+/** One downsampled load bucket (GET /api/fleet/load); null = no data (offline, no history). */
+export interface LoadSample {
   /** Mean smoothed score over the bucket. */
   score: number;
   /** Highest smoothed score in the bucket. */
   max: number;
   /** The cause at the highest score. */
-  cause: HeatCause | string;
+  cause: LoadCause | string;
 }
 
 /**
- * Heat history per machine over a range (GET /api/fleet/heat?range=12h&points=48). 12h reads
+ * Load history per machine over a range (GET /api/fleet/load?range=12h&points=48). 12h reads
  * raw samples; 24h, 3d and 1w read hourly roll-ups, so they have at most one point per hour
  * (24h gives 24 points): use the length of `samples`, not the points asked for.
  */
-export interface HeatHistory {
+export interface LoadHistory {
   range: string;
   start: string;
   end: string;
@@ -220,16 +220,16 @@ export interface HeatHistory {
   tier?: 'raw' | 'hourly';
   /** How long machine history is kept, in plain words. */
   retention?: string;
-  workers: Array<{ worker_id: string; samples: Array<HeatSample | null> }>;
+  workers: Array<{ worker_id: string; samples: Array<LoadSample | null> }>;
 }
 
 /** Shown where machine history appears (mirrors VitalsRetentionText on the hub). */
 export const MACHINE_HISTORY_RETENTION =
   'Machine history keeps every sample for 12 hours, hourly summaries for 30 days and daily summaries for a year.';
 
-/** Heat thresholds (documented in docs/design/activity.md). */
-export const HEAT_MEDIUM_AT = 0.4;
-export const HEAT_HEAVY_AT = 0.75;
+/** Load thresholds (documented in docs/design/activity.md). */
+export const LOAD_MEDIUM_AT = 0.4;
+export const LOAD_HEAVY_AT = 0.75;
 
 /** Which bucket a session counts in for a project's counts. */
 export type WorkBucket = 'running' | 'queued' | 'awaiting_decision' | 'blocked' | 'done';

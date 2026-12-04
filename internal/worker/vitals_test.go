@@ -17,7 +17,7 @@ func TestVitalsSample(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	m = protocol.WorkerMetrics{}
 	s.sample(&m)
-	t.Logf("%s: cpu %.1f%% load %.2f mem %d/%d MB swap %d/%d MB", runtime.GOOS, m.CPUPercent, m.LoadAvg, m.MemUsedMB, m.MemTotalMB, m.SwapUsedMB, m.SwapTotalMB)
+	t.Logf("%s: cpu %.1f%% loadavg %.2f mem %d/%d MB swap %d/%d MB", runtime.GOOS, m.CPUPercent, m.LoadAvg, m.MemUsedMB, m.MemTotalMB, m.SwapUsedMB, m.SwapTotalMB)
 	switch runtime.GOOS {
 	case "linux", "darwin", "windows":
 	default:
@@ -33,7 +33,7 @@ func TestVitalsSample(t *testing.T) {
 		t.Fatalf("swap %d / %d MB", m.SwapUsedMB, m.SwapTotalMB)
 	}
 	if runtime.GOOS != "windows" && m.LoadAvg < 0 {
-		t.Fatalf("load %v", m.LoadAvg)
+		t.Fatalf("loadavg %v", m.LoadAvg)
 	}
 }
 

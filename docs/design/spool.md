@@ -134,7 +134,7 @@ One message may append several rows: only its first guarded write claims the seq
 **Late vitals.** A heartbeat that is part of the replay (seq at or below the hello's last seq,
 before `caught_up`), or one that waited in syred's queue more than 30 s (`sent` minus its
 `at`, both on syred's clock), is stored at its own time, corrected by the machine's measured
-clock skew, and does not touch live heat or the active-task list. A heartbeat's age is never
+clock skew, and does not touch live load or the active-task list. A heartbeat's age is never
 taken from the hub's clock: a machine whose clock is off would never count as alive
 (SYR-Q73K8). It goes into the raw tier
 (15 s buckets) while the raw tier still covers that hour (12 h, pruned on hour boundaries, so

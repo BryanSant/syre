@@ -340,7 +340,7 @@ type AuditEvent struct {
 	Cause *Cause `json:"cause,omitzero"`
 }
 
-// Machine vitals and heat retention (SYR-WY5F2): raw samples, hourly roll-ups and daily
+// Machine vitals and load retention (SYR-WY5F2): raw samples, hourly roll-ups and daily
 // roll-ups, each kept for a fixed time, so a machine never has more than ~4k rows.
 const (
 	// VitalsBucket is the raw tier's resolution: heartbeats within one bucket merge.
@@ -355,22 +355,22 @@ const (
 )
 
 // VitalsSample is one machine's raw vitals over one VitalsBucket: the mean of the N
-// heartbeats in it, and the highest smoothed heat with its cause.
+// heartbeats in it, and the highest smoothed load with its cause.
 type VitalsSample struct {
 	WorkerID string
 	At       time.Time // bucket start (UTC, a multiple of VitalsBucket)
 	N        int
 	CPU      float64 // %
-	Load     float64
+	LoadAvg  float64 // OS load average
 	Mem      float64 // MB used
 	MemTotal uint64  // MB
 	Swap     float64 // MB used
 	// GPU is the mean GPU % of the GPUN heartbeats that carried one (nil: none did).
 	GPU     *float64
 	GPUN    int
-	Heat    float64 // mean smoothed heat 0..1
-	HeatMax float64
-	Cause   string // heat cause at HeatMax
+	Load    float64 // mean smoothed load 0..1
+	LoadMax float64
+	Cause   string // load cause at LoadMax
 	// SpoolSeq is the highest daemon spool seq folded into the sample (0: none): storing
 	// it advances the worker's applied seq in the same transaction.
 	SpoolSeq uint64
@@ -388,14 +388,14 @@ type VitalsRollup struct {
 	At       time.Time     // period start (UTC)
 	N        int           // heartbeats folded in
 	CPU      VitalsStat
-	Load     VitalsStat
+	LoadAvg  VitalsStat // OS load average
 	Mem      VitalsStat
 	MemTotal uint64
 	Swap     VitalsStat
 	GPU      *VitalsStat // nil when no heartbeat in the period had a GPU reading
 	GPUN     int
-	Heat     VitalsStat
-	Cause    string // heat cause at Heat.Max
+	Load     VitalsStat
+	Cause    string // load cause at Load.Max
 }
 
 // VitalsRollupResult counts what one RollupVitals run did.
@@ -855,8 +855,8 @@ type Store interface {
 	// the newest maxRows rows. It returns the number of rows deleted.
 	PruneAudit(ctx context.Context, olderThan time.Time, maxRows int) (int64, error)
 
-	// Machine vitals and heat (SYR-WY5F2). UpsertVitals merges raw samples into stored
-	// buckets (sample-weighted means, max heat and its cause); samples of machines that
+	// Machine vitals and load (SYR-WY5F2). UpsertVitals merges raw samples into stored
+	// buckets (sample-weighted means, max load and its cause); samples of machines that
 	// no longer exist are dropped.
 	// Metric history (SYR-PEEBE): per-session and agent/other load series.
 	UpsertMetricSamples(ctx context.Context, samples []MetricSample) error

@@ -38,7 +38,7 @@ func TestWireOmitZero(t *testing.T) {
 		{"rate limit", AgentRateLimit{Window: "five_hour"}, `{"window":"five_hour"}`},
 		{"error", AgentChatError{Kind: ErrKindExit, Message: "m"}, `{"kind":"exit","message":"m"}`},
 		{"chat event", AgentChatEvent{Kind: EventTurnEnd}, `{"chat_id":"","seq":0,"kind":"turn_end","at":"0001-01-01T00:00:00Z"}`},
-		{"metrics", WorkerMetrics{CPUPercent: 1}, `{"cpu_percent":1,"mem_used_mb":0,"mem_total_mb":0,"load_avg":0}`},
+		{"metrics", WorkerMetrics{CPUPercent: 1}, `{"cpu_percent":1,"mem_used_mb":0,"mem_total_mb":0,"loadavg":0}`},
 		{"task start", TaskStartPayload{TaskID: "t"}, `{"task_id":"t","agent":"","workdir":"","use_worktree":false,"prompt":"","mode":"","permission_mode":"","timeout_seconds":0}`},
 		// An `any` field holding an empty value is still sent (only nil is omitted).
 		{"fleet accounts", FleetUpdatePayload{Kind: "agent_accounts", Accounts: []AgentAccount{}}, `{"kind":"agent_accounts","accounts":[]}`},

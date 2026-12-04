@@ -7,7 +7,7 @@ import { projectForPath } from './activity-logic';
 /**
  * The mode UI's one view of "a piece of work": a task (agent CLI or shell in a PTY) or an
  * agent chat, with where it runs, what it is for and what state it is in. Pure functions
- * here; WorkStore wires them to the stores. The activity/heat/narration work replaces the
+ * here; WorkStore wires them to the stores. The activity/load/narration work replaces the
  * `now` and grouping inputs later without touching the views.
  */
 

@@ -35,7 +35,7 @@ describe('ScoreboardDialogComponent', () => {
     const done13h = sbItem({
       id: 'd2',
       category: 'done',
-      title: 'Audit tray heat dots',
+      title: 'Audit tray load dots',
       atMs: NOW - 13 * 3600_000,
     });
     const idle1 = sbItem({

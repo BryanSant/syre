@@ -259,7 +259,7 @@ chat status, so every session has one.
 ## Machine load
 
 One smoothed 0..1 score per machine with its dominant cause, computed by the hub from the
-heartbeat metrics (`internal/controller/heat.go`):
+heartbeat metrics (`internal/controller/load.go`):
 
 | Component | Value (0..1) |
 |---|---|
@@ -273,22 +273,22 @@ time constant (α = 1 − e^(−Δt/30 s) per heartbeat), so a 10 s spike stays 
 full load is heavy. **A machine the scheduler considers full (active ≥ max_concurrent) is shown heavy
 immediately** (`full: true`, cause `slots`). Levels: **light < 0.4, medium 0.4–0.75, heavy > 0.75**.
 
-Exposed as `Worker.heat` (`score`, `raw`, `level`, `cause`, `components`, `full`, `updated_at`)
-in worker updates and `GET /api/fleet`, and as `FleetStore.heatByWorker` (online workers only).
+Exposed as `Worker.load` (`score`, `raw`, `level`, `cause`, `components`, `full`, `updated_at`)
+in worker updates and `GET /api/fleet`, and as `FleetStore.loadByWorker` (online workers only).
 
 ### Vitals heartbeat (SYR-G8WA3)
 
 syred's heartbeat carries only vitals it can read without a subprocess, in well under a
 millisecond (`internal/worker/vitals_<os>.go`; `BenchmarkVitalsSample`):
 
-| OS | CPU % | Load | Memory / swap |
+| OS | CPU % | Load average | Memory / swap |
 |---|---|---|---|
 | Linux | busy share of `/proc/stat` jiffies since the previous sample | `/proc/loadavg` | `/proc/meminfo` (used = total − available; swap total − free) |
 | macOS | load average / cores (a per-tick CPU % needs `host_statistics`, i.e. cgo) | `sysctl vm.loadavg` | `sysctl`: app (internal − purgeable) + wired pages + `vm.compressor_bytes_used`, which tracks the old `vm_stat` active + wired + compressor figure within ~1 %; `vm.swapusage` |
 | Windows | `GetSystemTimes` busy share since the previous sample | none | `GlobalMemoryStatusEx` (page file beyond RAM as swap) |
 
 No process count. While sessions run (a PTY task or an agent chat turn) a heartbeat goes out
-every 10 s: it feeds heat and doubles as liveness. When idle, syred sends one whenever the
+every 10 s: it feeds load and doubles as liveness. When idle, syred sends one whenever the
 link has been quiet for 15 s (the liveness keepalive, below), and at least every minute.
 Out of the heartbeat:
 
@@ -339,12 +339,12 @@ Out of the heartbeat:
 ### Machine history and retention (SYR-WY5F2)
 
 For the Fleet load strips (12h / 24h / 3d / 1w) and future vitals views the hub keeps every
-machine's vitals and load in three tiers (`internal/controller/heat_history.go`,
+machine's vitals and load in three tiers (`internal/controller/load_history.go`,
 `internal/store/sqlite/vitals.go`):
 
 | Tier | Table | Resolution | Kept |
 |---|---|---|---|
-| raw | `machine_vitals` | one row per 15 s bucket: the mean of its heartbeats (CPU %, load, memory and swap MB, memory total, GPU % when any heartbeat had it), mean and max smoothed load, cause at the max, sample count `n` | 12 hours |
+| raw | `machine_vitals` | one row per 15 s bucket: the mean of its heartbeats (CPU %, load average, memory and swap MB, memory total, GPU % when any heartbeat had it), mean and max smoothed load, cause at the max, sample count `n` | 12 hours |
 | hourly | `machine_vitals_rollup` (period 3600) | min / sample-weighted mean / max per metric, cause at the load max, `n` | 30 days |
 | daily | `machine_vitals_rollup` (period 86400, UTC days) | the same, from the hourly rows | 365 days |
 
@@ -361,7 +361,7 @@ That bounds a machine at ~2.9k raw + 720 hourly + 365 daily rows, however old it
   the finer tier (`INSERT OR REPLACE`), never incremented, and raw rows go on an hour
   boundary (the oldest raw hour is always complete), so a re-run, a late run or a gap never
   double-counts. Removing a machine deletes its rows (`DeleteWorker`, plus `ON DELETE CASCADE`).
-* **Endpoint**: `GET /api/fleet/heat?range=12h|24h|3d|1w&points=N` (browser auth; default
+* **Endpoint**: `GET /api/fleet/load?range=12h|24h|3d|1w&points=N` (browser auth; default
   `12h`, 48 points; `points` clamped to 12..336; an unknown range or non-integer points is 400).
   12h reads the raw tier; 24h, 3d and 1w read hourly roll-ups (hours still in the raw tier,
   including those not rolled up yet, are summed from raw).
@@ -455,4 +455,4 @@ name, orchestrator headline marked ✦, progress bar done today / running / need
 queued, "N in flight on M machines · K queued", in-flight lines, the queue collapsed, done
 lines fading out over 5 minutes; Other work holds observed sessions and your terminals),
 Fleet's machine rows and session cards, Observe tile headers, Plan cards, the session strip,
-Work's footer machine list (heat avatar only) and the phone inbox and fleet.
+Work's footer machine list (load avatar only) and the phone inbox and fleet.

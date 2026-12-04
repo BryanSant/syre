@@ -130,12 +130,12 @@ func pruneProvisionals(in []provisionalLaunch, now time.Time) []provisionalLaunc
 }
 
 // evaluateAdmission computes a machine's deterministic AdmissionState given its active
-// count, dynamic ceiling, headroom, smoothed heat, and next task's expected peak.
+// count, dynamic ceiling, headroom, smoothed load, and next task's expected peak.
 func (a *admissionTracker) evaluate(
 	workerID string,
 	active, effectiveMax, hardCap int,
 	hr *capacity.Headroom,
-	heat *WorkerHeat,
+	load *WorkerLoad,
 	nextReserveMB int,
 	now time.Time,
 ) WorkerAdmission {
@@ -170,9 +170,9 @@ func (a *admissionTracker) evaluate(
 		wa.Reason = fmt.Sprintf("holding: RAM headroom %d MB below launch reserve %d MB", hr.RAMMB, nextReserveMB)
 		return wa
 	}
-	if heat != nil && heat.Score >= HoldLoadThreshold {
+	if load != nil && load.Score >= HoldLoadThreshold {
 		wa.State = AdmissionHolding
-		wa.Reason = fmt.Sprintf("holding: machine load %.0f%% in hold band (%s)", heat.Score*100, heat.Cause)
+		wa.Reason = fmt.Sprintf("holding: machine load %.0f%% in hold band (%s)", load.Score*100, load.Cause)
 		return wa
 	}
 	if active >= 1 {
@@ -180,7 +180,7 @@ func (a *admissionTracker) evaluate(
 			next := last.Add(a.window())
 			if now.Before(next) {
 				plentyRAM := hr != nil && hr.TotalRAMMB > 0 && hr.RAMMB > hr.TotalRAMMB/2
-				lightLoad := heat == nil || heat.Score < HeatMediumAt
+				lightLoad := load == nil || load.Score < LoadMediumAt
 				if !(plentyRAM && lightLoad) {
 					wa.State = AdmissionPacing
 					wa.NextAdmitAt = &next
@@ -212,9 +212,9 @@ func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextR
 		}
 	}
 	hr := h.workerHeadroom(ctx, w)
-	heat := h.workerHeat(w.ID)
+	load := h.workerLoad(w.ID)
 	eff, hard := h.workerConcurrencyLimits(w)
-	return h.admission.evaluate(w.ID, active, eff, hard, hr, heat, nextReserveMB, time.Now())
+	return h.admission.evaluate(w.ID, active, eff, hard, hr, load, nextReserveMB, time.Now())
 }
 
 // workerConcurrencyLimits returns (effectiveMax, hardCap) for w using hardware-derived

@@ -58,7 +58,7 @@ describe('accessibility', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        { provide: ApiClientService, useValue: { setUnauthorizedHandler: vi.fn(), getHeatHistory: vi.fn(async () => { throw new Error('none'); }) } },
+        { provide: ApiClientService, useValue: { setUnauthorizedHandler: vi.fn(), getLoadHistory: vi.fn(async () => { throw new Error('none'); }) } },
       ],
     });
   });
@@ -143,7 +143,7 @@ describe('accessibility', () => {
     });
   });
 
-  describe('Fleet heat range', () => {
+  describe('Fleet load range', () => {
     it('is a labelled radiogroup with one checked option', async () => {
       const fixture = TestBed.createComponent(FleetViewComponent);
       fixture.detectChanges();

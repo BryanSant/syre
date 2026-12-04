@@ -53,7 +53,7 @@ describe('density pass primitives', () => {
             getSettings: vi.fn(async () => ({})),
             getProviderSettings: vi.fn(async () => ({})),
             listAgentAccounts: vi.fn(async () => ({ accounts: [] })),
-            getHeatHistory: vi.fn(async () => ({ range: '12h', start: '', end: '', step_seconds: 900, workers: [] })),
+            getLoadHistory: vi.fn(async () => ({ range: '12h', start: '', end: '', step_seconds: 900, workers: [] })),
           },
         },
         { provide: AuthService, useValue: { provider: signal(''), user: signal('tester'), authRequired: signal(false) } },

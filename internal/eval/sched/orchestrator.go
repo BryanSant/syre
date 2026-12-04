@@ -463,7 +463,7 @@ func (c *Scripted) askUser(ctx context.Context, question, context, whyNow string
 // --- place -------------------------------------------------------------------------
 
 // policyRules are the machine policy rules a rejection's reason can name.
-var policyRules = []string{"quiet_hours", "max_sessions", "allowed_work", "max_load", "reserve_cpu", "min_free_ram", "user_active", "role"}
+var policyRules = []string{"quiet_hours", "max_sessions", "allowed_work", "max_loadavg", "reserve_cpu", "min_free_ram", "user_active", "role"}
 
 func policyRule(reason string) string {
 	r := strings.ToLower(strings.ReplaceAll(reason, " ", "_"))

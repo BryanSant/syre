@@ -36,7 +36,7 @@ describe('FleetStore (Zoneless Signals)', () => {
         cpu_percent: 25,
         mem_used_mb: 4096,
         mem_total_mb: 16384,
-        load_avg: 1.2,
+        loadavg: 1.2,
 
       },
     };

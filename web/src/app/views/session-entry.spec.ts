@@ -99,7 +99,7 @@ describe('Terminal entry points', () => {
     open = vi.fn(async () => true);
     api = {
       setUnauthorizedHandler: vi.fn(),
-      getHeatHistory: vi.fn(async () => {
+      getLoadHistory: vi.fn(async () => {
         throw new Error('none');
       }),
       getTicket: vi.fn(async () => ({ ticket: tk(), blocked_by: [], repo_bindings: [{ ticket_id: 't1', repo_id: 'r1' }] })),

@@ -1,4 +1,4 @@
-import { ActivityState, HeatCause, SessionActivity, SubagentState, WorkerHeat } from '../core/models/activity.models';
+import { ActivityState, LoadCause, SessionActivity, SubagentState, WorkerLoad } from '../core/models/activity.models';
 import { loadLevelOf } from '../core/state/activity-logic';
 import { ControlLabel } from '../core/state/work-logic';
 import { AGENT_MARKS } from './agent-marks';
@@ -30,8 +30,8 @@ export const MAX_DOTS = 4;
 export interface SpinnerMachine {
   name: string;
   /** 0..1, or null when unknown (offline, no heartbeat yet). */
-  heat: number | null;
-  cause?: HeatCause | string;
+  load: number | null;
+  cause?: LoadCause | string;
   /** The machine's OS (darwin, windows, linux), for the OS mark (osMark spinners). */
   os?: string;
 }
@@ -151,8 +151,8 @@ export function machineInitials(name: string): string {
   return w.length <= 2 ? w : w[0] + w[w.length - 1];
 }
 
-/** Heat gradient stops and drift period (seconds) by score: cool blue/teal → amber → red. */
-const HEAT_STOPS: ReadonlyArray<[number, [string, string, string], number]> = [
+/** Load gradient stops and drift period (seconds) by score: cool blue/teal → amber → red. */
+const LOAD_STOPS: ReadonlyArray<[number, [string, string, string], number]> = [
   [0.2, ['#1e3a8a', '#1d4ed8', '#0e7490'], 14],
   [0.4, ['#1d4ed8', '#0e7490', '#0f766e'], 12],
   [0.6, ['#0f766e', '#0e7490', '#a16207'], 10],
@@ -162,18 +162,18 @@ const HEAT_STOPS: ReadonlyArray<[number, [string, string, string], number]> = [
 ];
 
 function stopFor(h: number): [number, [string, string, string], number] {
-  return HEAT_STOPS.find(([t]) => h < t) ?? HEAT_STOPS[HEAT_STOPS.length - 1];
+  return LOAD_STOPS.find(([t]) => h < t) ?? LOAD_STOPS[LOAD_STOPS.length - 1];
 }
 
-/** The drifting gradient for a heat score (the animation itself is in CSS). */
-export function heatFill(h: number | null): { background: string; drift: string } {
+/** The drifting gradient for a load score (the animation itself is in CSS). */
+export function loadFill(h: number | null): { background: string; drift: string } {
   if (h == null) return { background: '#3a3c42', drift: '0s' };
   const [, c, s] = stopFor(h);
   return { background: `linear-gradient(120deg, ${c[0]}, ${c[1]}, ${c[2]}, ${c[0]})`, drift: `${s}s` };
 }
 
-/** One solid colour for a heat score (heat strip cells); null = no data. */
-export function heatSolid(h: number | null): string | null {
+/** One solid colour for a load score (load strip cells); null = no data. */
+export function loadSolid(h: number | null): string | null {
   if (h == null) return null;
   return stopFor(h)[1][1];
 }
@@ -188,16 +188,16 @@ export function agentDisplayName(agent: string | undefined): string {
 }
 
 /** "light" / "medium" / "heavy" text colour (≥ 4.5:1). */
-export function heatTextColor(h: number | null): string {
+export function loadTextColor(h: number | null): string {
   if (h == null) return 'var(--sy-text-muted)';
   const l = loadLevelOf(h);
-  return l === 'light' ? 'var(--sy-heat-light)' : l === 'medium' ? 'var(--sy-heat-medium)' : 'var(--sy-heat-heavy)';
+  return l === 'light' ? 'var(--sy-load-light)' : l === 'medium' ? 'var(--sy-load-medium)' : 'var(--sy-load-heavy)';
 }
 
 /** "desk · medium 55% · cpu" (or "desk · no load data"). */
 export function describeMachine(m: SpinnerMachine): string {
-  if (m.heat == null) return `${m.name} · no load data`;
-  return `${m.name} · ${loadLevelOf(m.heat)} ${Math.round(m.heat * 100)}%${m.cause ? ` · ${m.cause}` : ''}`;
+  if (m.load == null) return `${m.name} · no load data`;
+  return `${m.name} · ${loadLevelOf(m.load)} ${Math.round(m.load * 100)}%${m.cause ? ` · ${m.cause}` : ''}`;
 }
 
 /**
@@ -233,9 +233,9 @@ export function describeSpinner(
   return `${machines.map(describeMachine).join(' + ')} — ${what}`;
 }
 
-/** The machine as the avatar shows it, from a worker and its heat. */
-export function spinnerMachine(name: string, heat: WorkerHeat | undefined | null, os?: string): SpinnerMachine {
-  return { name, heat: heat ? heat.score : null, cause: heat?.cause, ...(os ? { os } : {}) };
+/** The machine as the avatar shows it, from a worker and its load. */
+export function spinnerMachine(name: string, load: WorkerLoad | undefined | null, os?: string): SpinnerMachine {
+  return { name, load: load ? load.score : null, cause: load?.cause, ...(os ? { os } : {}) };
 }
 
 /** Speaking ripple period: faster with more output (1.5 s idle → 0.5 s at 80 tok/s). */
