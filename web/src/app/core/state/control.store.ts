@@ -15,13 +15,13 @@ import { ShellReminder } from '../models/activity.models';
 import { PolicyDirective, PolicyProposal } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
 
-/** Page size for the "Your actions" timeline. */
+/** Page size for the Actions timeline. */
 export const TIMELINE_PAGE_SIZE = 60;
 
 /**
  * Human control state (PRD §5.8a): fleet Pause everything, active holds, open requests
  * from agents, override requests from the orchestrator, vetoes awaiting the agent's
- * acknowledgement and the "Your actions" timeline. Loaded over REST and kept current by
+ * acknowledgement and the Actions timeline. Loaded over REST and kept current by
  * fleet.update frames of kinds "pause", "hold", "request", "override", "veto" and
  * "fleet_event".
  */

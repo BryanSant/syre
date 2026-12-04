@@ -523,7 +523,7 @@ CREATE INDEX idx_audit_log_task ON audit_log(task_id, id);
 CREATE INDEX idx_audit_log_action ON audit_log(action, id);
 
 -- Fleet timeline: every task/chat status transition and every intervention, hold and
--- request, with its cause (PRD §5.8a). Feeds "Your actions", recent_events and agent notes.
+-- request, with its cause (PRD §5.8a). Feeds Actions, recent_events and agent notes.
 -- Retention: everything for 90 days, then only human actions and failures for a year
 -- (store.FleetEventKeepSQL); events of pinned or unfinished work are kept.
 CREATE TABLE fleet_events (

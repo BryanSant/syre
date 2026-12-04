@@ -602,7 +602,7 @@ The hub bounds its own database; there is nothing to schedule. Running work and 
 finished in the last 30 days keeps every detail. After that, finished sessions keep their
 record, summary, outcome and transcript, and drop tool calls, reasoning and other
 streamed events (tasks keep their milestones, errors and your interventions). The fleet
-timeline keeps 90 days in full, then your actions and failures for a year. Token usage is
+timeline keeps 90 days in full, then actions and failures for a year. Token usage is
 kept per call for 30 days, then as daily totals for a year. Machine vitals keep 12 hours
 of samples, 30 days hourly and a year daily; the audit log keeps 90 days. Sessions marked
 **Keep** are never compacted, and deleting a chat, task, project or machine deletes its

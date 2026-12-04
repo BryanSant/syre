@@ -7,7 +7,7 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { HoldsRequestsComponent } from './holds-requests.component';
 import { PauseEverythingComponent, PausedBannerComponent } from './pause-everything.component';
 import { SessionControlsComponent, sessionActions } from './session-controls.component';
-import { YourActionsComponent } from './your-actions.component';
+import { ActionsTimelineComponent } from './actions-timeline.component';
 
 async function settle(fixture: {
   detectChanges(): void;
@@ -246,7 +246,7 @@ describe('control components', () => {
     expect(root.querySelectorAll('[data-request]')).toHaveLength(0);
   });
 
-  it('renders the your-actions timeline with actor, source and confidence', async () => {
+  it('renders the actions timeline with actor attribution pills, source and confidence', async () => {
     const control = TestBed.inject(ControlStore);
     control.applyEvent({
       id: 7,
@@ -257,13 +257,53 @@ describe('control components', () => {
       worker_id: 'w1',
       summary: 'You stopped nginx on host-1 via a Syre terminal',
     });
-    const fixture = TestBed.createComponent(YourActionsComponent);
+    control.applyEvent({
+      id: 10,
+      created_at: new Date().toISOString(),
+      kind: 'question',
+      action: 'decided',
+      cause: { actor: 'system', source: 'auto_permission', confidence: 'certain' },
+      summary: 'Auto-approved permission request (allow_once)',
+    });
+    control.applyEvent({
+      id: 11,
+      created_at: new Date().toISOString(),
+      kind: 'question',
+      action: 'decided',
+      cause: { actor: 'system', source: 'autopilot', confidence: 'certain' },
+      summary: 'Autopilot chose recommended option',
+    });
+    control.applyEvent({
+      id: 12,
+      created_at: new Date().toISOString(),
+      kind: 'question',
+      action: 'decided',
+      cause: { actor: 'orchestrator', source: 'delegation', confidence: 'certain' },
+      summary: 'Orchestrator answered architectural question',
+    });
+    const fixture = TestBed.createComponent(ActionsTimelineComponent);
     await settle(fixture);
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    const root = fixture.nativeElement as HTMLElement;
+    expect(byTestId(root, 'actions-timeline')).not.toBeNull();
+    expect(root.querySelector('h3')?.textContent?.trim()).toBe('Actions');
+
+    const text = root.textContent ?? '';
     expect(text).toContain('You stopped nginx');
-    expect(text).toContain('You via a Syre terminal');
+    expect(text).toContain('via a Syre terminal');
     expect(text).toContain('high');
     expect(text).toContain('host-1');
+    expect(text).toContain('via Auto permission');
+
+    const badges = Array.from(root.querySelectorAll('[data-testid="action-actor-badge"]')).map((el) => ({
+      actor: el.getAttribute('data-actor'),
+      label: el.textContent?.trim(),
+    }));
+    expect(badges).toEqual([
+      { actor: 'orchestrator', label: 'Orchestrator' },
+      { actor: 'autopilot', label: 'Autopilot' },
+      { actor: 'auto', label: 'Auto' },
+      { actor: 'you', label: 'You' },
+    ]);
   });
 
   it('offers Undo on a user directive receipt and ends it', async () => {
@@ -288,10 +328,11 @@ describe('control components', () => {
       summary: 'usage window',
       meta_json: JSON.stringify({ directive_id: 'd2', provenance: 'system' }),
     });
-    const fixture = TestBed.createComponent(YourActionsComponent);
+    const fixture = TestBed.createComponent(ActionsTimelineComponent);
     await settle(fixture);
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.textContent).toContain('You via Orchestrator');
+    expect(root.textContent).toContain('You');
+    expect(root.textContent).toContain('via Orchestrator');
     const undos = root.querySelectorAll('[data-testid="directive-undo"]');
     expect(undos).toHaveLength(1);
     (undos[0] as HTMLButtonElement).click();

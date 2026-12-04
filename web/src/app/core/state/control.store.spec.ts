@@ -5,6 +5,7 @@ import {
   FleetEvent,
   Hold,
   UserRequest,
+  actionActorBadge,
   causeLine,
   isTimelineEvent,
   mergeFleetEvents,
@@ -86,6 +87,47 @@ describe('control models', () => {
       [2, 'event 2'],
       [1, 'event 1'],
     ]);
+  });
+
+  it('maps causes to canonical Actions timeline actor badges', () => {
+    expect(actionActorBadge(userUI)).toEqual({ kind: 'you', label: 'You' });
+    expect(actionActorBadge({ actor: 'user', source: 'orchestrator', confidence: 'certain' })).toEqual({
+      kind: 'you',
+      label: 'You',
+    });
+    expect(actionActorBadge({ actor: 'orchestrator', source: 'delegation', confidence: 'certain' })).toEqual({
+      kind: 'orchestrator',
+      label: 'Orchestrator',
+    });
+    expect(actionActorBadge({ actor: 'system', source: 'autopilot', confidence: 'certain' })).toEqual({
+      kind: 'autopilot',
+      label: 'Autopilot',
+    });
+    expect(actionActorBadge({ actor: 'system', source: 'auto-delegate', confidence: 'certain' })).toEqual({
+      kind: 'autopilot',
+      label: 'Autopilot',
+    });
+    expect(actionActorBadge({ actor: 'system', source: 'recommendation', confidence: 'certain' })).toEqual({
+      kind: 'autopilot',
+      label: 'Autopilot',
+    });
+    expect(actionActorBadge({ actor: 'system', source: 'auto_permission', confidence: 'certain' })).toEqual({
+      kind: 'auto',
+      label: 'Auto',
+    });
+    expect(actionActorBadge({ actor: 'system', source: 'directive', confidence: 'certain' })).toEqual({
+      kind: 'auto',
+      label: 'Auto',
+    });
+    expect(actionActorBadge({ actor: 'scheduler', source: 'scheduler', confidence: 'certain' })).toEqual({
+      kind: 'auto',
+      label: 'Auto',
+    });
+    expect(actionActorBadge({ actor: 'agent', source: 'mcp', confidence: 'certain' })).toEqual({
+      kind: 'agent',
+      label: 'Agent',
+    });
+    expect(actionActorBadge(undefined)).toEqual({ kind: 'auto', label: 'Auto' });
   });
 });
 

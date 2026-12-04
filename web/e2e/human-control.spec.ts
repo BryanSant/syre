@@ -163,8 +163,8 @@ test.describe('Human control (mock engine)', () => {
       })
       .toBe(true);
 
-    // The veto shows in Your actions (Command's Needs-you rail).
-    await expect(page.getByTestId('needs-you-rail').getByTestId('your-actions')).toContainText(
+    // The veto shows in Actions (Command's Needs-you rail).
+    await expect(page.getByTestId('needs-you-rail').getByTestId('actions-timeline')).toContainText(
       /veto/i,
     );
   });

@@ -563,7 +563,7 @@ Built right after observed sessions and before placement: it shapes every intera
 - `holds` table (scope, cause, created_by, released_at) enforced by the scheduler, retry logic and orchestrator tools; `user_requests` (open requests from agents) linked to matching user actions.
 - Shell integration for Syre terminals (OSC 133 prompt/command/exit marks; zsh, bash, PowerShell) → `worker.operator_command` events; command text kept on the daemon with a short TTL, redacted summary to the hub.
 - Event delivery: fleet events to the orchestrator chat; notes before a worker session's next prompt; `recent_events` MCP tool; standing operator-protocol instruction in managed sessions.
-- PWA: intervention controls, Pause everything, holds and requests visible, "your actions" timeline.
+- PWA: intervention controls, Pause everything, holds and requests visible, Actions timeline.
 - Process-level attribution (done, SYR-AT7T1). From each process sample the daemon watches long-lived daemons that belong to no session: their parent is init, systemd or launchd, and they are at least 60 s old. When one exits it sends `worker.process_exit` with the interactive shells under sshd outside Syre and their tty's last input (atime). The hub attributes the exit in order of evidence:
   1. a UI kill;
   2. a Syre terminal command naming it (already held);

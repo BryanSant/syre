@@ -65,7 +65,7 @@ const (
 )
 
 // FleetEvent is one attributed event in the fleet timeline: every status transition and
-// every intervention, hold and request. It feeds the "Your actions" timeline, the
+// every intervention, hold and request. It feeds the Actions timeline, the
 // recent_events MCP tool and the notes delivered to affected agents.
 type FleetEvent struct {
 	ID         int64     `json:"id"`

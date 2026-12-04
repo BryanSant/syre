@@ -1,5 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { FleetEvent, actorLabel, directiveUndoId, sourceLabel } from '../../core/models/control.models';
+import {
+  ActionActorBadge,
+  ActionActorKind,
+  FleetEvent,
+  actionActorBadge,
+  directiveUndoId,
+  sourceLabel,
+} from '../../core/models/control.models';
 import { ControlStore } from '../../core/state/control.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { OrchestratorStore } from '../../core/state/orchestrator.store';
@@ -14,40 +21,54 @@ const KIND_LABELS: Record<string, string> = {
   hold: 'Hold',
   request: 'Request',
   veto: 'Veto',
+  override: 'Override',
   notice: 'Told agent',
   status: 'Status',
   directive: 'Directive',
+  question: 'Decision',
+  pulse: 'Pulse',
+};
+
+const ACTOR_BADGE_CLASSES: Record<ActionActorKind, string> = {
+  you: 'bg-[var(--sy-green-soft)] text-[var(--sy-green)]',
+  auto: 'bg-[var(--sy-amber-soft)] text-[var(--sy-amber)]',
+  autopilot: 'bg-[var(--sy-violet-soft)] text-[var(--sy-violet)]',
+  orchestrator: 'bg-[var(--sy-blue-soft)] text-[var(--sy-blue)]',
+  agent: 'bg-[var(--sy-raised)] text-[var(--sy-text-secondary)]',
 };
 
 /**
- * "Your actions": what the user did (UI, CLI, Syre terminals) and how agents and Syre
- * responded (holds placed, requests resolved, vetoes remembered, agents notified).
+ * Actions timeline: attributable history of actions taken across the fleet by you,
+ * Auto (90s permission approval / system), Autopilot, and Orchestrator, with one-click
+ * undo/override controls.
  */
 @Component({
-  selector: 'sy-your-actions',
+  selector: 'sy-actions-timeline',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DisplayIdPipe, TooltipDirective],
   host: { class: 'block' },
   template: `
-    <section aria-labelledby="sy-your-actions-heading" data-testid="your-actions">
+    <section aria-labelledby="sy-actions-heading" data-testid="actions-timeline">
       <h3
-        id="sy-your-actions-heading"
+        id="sy-actions-heading"
         class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1.5"
       >
-        Your actions
+        Actions
       </h3>
       @if (events().length === 0) {
         <p class="fs-11.5 text-[var(--sy-text-muted)]">
-          Nothing yet. Interventions and how agents responded show up here.
+          Nothing yet. Actions by you, Auto, Autopilot, and Orchestrator show up here.
         </p>
       }
       <ol class="space-y-1">
         @for (ev of events(); track ev.id) {
+          @let badge = actorBadge(ev);
           <li
             class="flex gap-2 rounded-[var(--sy-radius-sm)] px-1.5 py-1.5 hover:bg-white/[0.03] fs-11.5"
             [attr.data-event]="ev.id"
             [attr.data-kind]="ev.kind"
+            [attr.data-actor]="badge.kind"
           >
             <time
               class="font-mono-ide fs-10 text-[var(--sy-text-muted)] w-[38px] shrink-0 pt-0.5"
@@ -59,16 +80,24 @@ const KIND_LABELS: Record<string, string> = {
             <div class="flex-1 min-w-0">
               <div
                 class="break-words"
-                [class.text-[var(--sy-text)]]="ev.cause.actor === 'user'"
-                [class.text-[var(--sy-text-secondary)]]="ev.cause.actor !== 'user'"
+                [class.text-[var(--sy-text)]]="badge.kind === 'you'"
+                [class.text-[var(--sy-text-secondary)]]="badge.kind !== 'you'"
               >
                 {{ ev.summary || ev.action || ev.kind }}
               </div>
               <div
-                class="flex flex-wrap items-center gap-x-1.5 fs-10 text-[var(--sy-text-muted)] mt-0.5"
+                class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 fs-10 text-[var(--sy-text-muted)] mt-0.5"
               >
+                <span
+                  class="inline-flex items-center rounded-full px-1.5 py-px font-medium"
+                  [class]="actorBadgeClass(badge.kind)"
+                  data-testid="action-actor-badge"
+                  [attr.data-actor]="badge.kind"
+                >{{ badge.label }}</span>
                 <span class="rounded px-1 bg-[var(--sy-raised)]">{{ kindLabel(ev) }}</span>
-                <span>{{ actorText(ev) }}</span>
+                @if (actorSourceText(ev, badge); as src) {
+                  <span>{{ src }}</span>
+                }
                 @if (ev.cause.confidence && ev.cause.confidence !== 'certain') {
                   <span [syTooltip]="'Attribution confidence: ' + ev.cause.confidence"
                     >· {{ ev.cause.confidence }}</span
@@ -117,7 +146,7 @@ const KIND_LABELS: Record<string, string> = {
     </section>
   `,
 })
-export class YourActionsComponent {
+export class ActionsTimelineComponent {
   /** Restrict to one machine; empty shows the whole fleet. */
   readonly workerId = input('');
   readonly limit = input(0);
@@ -140,6 +169,22 @@ export class YourActionsComponent {
     return KIND_LABELS[ev.kind] ?? ev.kind;
   }
 
+  actorBadge(ev: FleetEvent): ActionActorBadge {
+    return actionActorBadge(ev.cause);
+  }
+
+  actorBadgeClass(kind: ActionActorKind): string {
+    return ACTOR_BADGE_CLASSES[kind];
+  }
+
+  actorSourceText(ev: FleetEvent, badge: ActionActorBadge): string {
+    const src = (ev.cause?.source ?? '').toLowerCase();
+    if (!src) return '';
+    if (badge.kind === 'autopilot' && (src === 'autopilot' || src === 'auto-delegate')) return '';
+    if (badge.kind === 'orchestrator' && src === 'orchestrator') return '';
+    return sourceLabel(ev.cause);
+  }
+
   undoId(ev: FleetEvent): string {
     return directiveUndoId(ev, this.fleet.directives());
   }
@@ -150,10 +195,6 @@ export class YourActionsComponent {
     } catch {
       // The directive stays; the user can end it from the machine view.
     }
-  }
-
-  actorText(ev: FleetEvent): string {
-    return [actorLabel(ev.cause), sourceLabel(ev.cause)].filter(Boolean).join(' ');
   }
 
   machine(ev: FleetEvent): string {

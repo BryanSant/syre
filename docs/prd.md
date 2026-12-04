@@ -148,7 +148,7 @@ See [design/work.md](design/work.md) for the full schema and sync design.
 - **[gap]** Open requests: an agent asking the user to *do* something ("restart nginx; I don't have sudo") creates a tracked request on a machine/resource (extends `ask_user`). User actions matching an open request are linked to it rather than treated as surprises; resolving it lets the agent continue.
 - **[gap]** Terminal awareness: Syre terminals report each command and exit status (shell integration, OSC 133 semantics; zsh/bash hooks, PowerShell PSReadLine). Full command lines stay on the machine with a short TTL; the hub keeps a redacted summary ("user stopped service nginx"). Actions from SSH sessions outside Syre are attributed with lower confidence via process lineage (Phase 6).
 - **[gap]** Event delivery: relevant user actions and holds reach the orchestrator as fleet events (starting a turn when its work is affected) and reach affected worker sessions as a note before their next prompt, plus a `recent_events` tool and a standing instruction in every managed session to check it before investigating an unexpected change.
-- **[gap]** UI: consistent intervention controls on every session, process and machine; Pause everything always one click away; a "your actions" timeline showing how agents responded; taking control of a session holds it, handing back releases it with a summary for the agent.
+- **[gap]** UI: consistent intervention controls on every session, process and machine; Pause everything always one click away; an Actions timeline showing how agents responded; taking control of a session holds it, handing back releases it with a summary for the agent.
 
 ### 5.8b Questions and steering
 

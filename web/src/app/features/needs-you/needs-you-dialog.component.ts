@@ -158,7 +158,7 @@ import { displayId } from '../../core/models/ticket-label';
                         @if (p.reason) {
                           <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="policy-reason">{{ p.reason }}</p>
                         }
-                        <p class="m-0 fs-12 text-[var(--sy-text-muted)]">Approving applies it, attributed to you via Orchestrator. You can undo it from Your actions.</p>
+                        <p class="m-0 fs-12 text-[var(--sy-text-muted)]">Approving applies it, attributed to you via Orchestrator. You can undo it from Actions.</p>
                         @if (e.pending) {
                           <div class="flex flex-wrap gap-2">
                             <button type="button" class="sy-btn sy-btn-primary h-10" data-testid="policy-approve" [disabled]="control.isBusy(p.id)" (click)="decidePolicy(e, 'approve')">

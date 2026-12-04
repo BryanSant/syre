@@ -5,7 +5,7 @@ import { NeedsYouStore } from '../../core/state/needs-you.store';
 import { WorkItem } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { PausedBannerComponent } from '../../features/control/pause-everything.component';
-import { YourActionsComponent } from '../../features/control/your-actions.component';
+import { ActionsTimelineComponent } from '../../features/control/actions-timeline.component';
 import { IconComponent } from '../../shared/icon.component';
 import { ItemSpinnerComponent } from '../item-spinner.component';
 import { ViewUiStore } from '../view-ui.store';
@@ -23,7 +23,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
   selector: 'sy-mobile-inbox',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, IconComponent, ItemSpinnerComponent, MobilePauseComponent, PausedBannerComponent, YourActionsComponent, NeedsYouGroupComponent, NeedsYouItemComponent],
+  imports: [RouterLink, IconComponent, ItemSpinnerComponent, MobilePauseComponent, PausedBannerComponent, ActionsTimelineComponent, NeedsYouGroupComponent, NeedsYouItemComponent],
   host: { class: 'flex flex-col h-full min-h-0 overflow-y-auto' },
   template: `
     <header class="flex items-center justify-between px-4 pt-4 pb-2.5 shrink-0">
@@ -69,7 +69,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
       <div class="grid grid-cols-2 gap-2 mt-5" role="group" aria-label="More">
         <button type="button" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-expanded]="open() === 'working'" data-testid="mobile-working" (click)="toggle('working')">Working {{ work.counts().working }}</button>
         <button type="button" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-expanded]="open() === 'review'" (click)="toggle('review')">Review {{ work.counts().review }}</button>
-        <button type="button" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-expanded]="open() === 'actions'" (click)="toggle('actions')">Your actions</button>
+        <button type="button" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-expanded]="open() === 'actions'" (click)="toggle('actions')">Actions</button>
         <a class="sy-btn sy-btn-soft h-[44px] no-underline" routerLink="/inbox/fleet" data-testid="mobile-fleet-link">Fleet</a>
       </div>
 
@@ -91,7 +91,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
           }
         </ul>
       } @else if (open() === 'actions') {
-        <div class="mt-3"><sy-your-actions [limit]="12" /></div>
+        <div class="mt-3"><sy-actions-timeline [limit]="12" /></div>
       }
     </main>
 

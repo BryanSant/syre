@@ -153,7 +153,7 @@ export class StorageSettingsComponent implements OnInit {
   readonly fields: PeriodField[] = [
     { key: 'detail_days', label: 'Finished work keeps every detail for' },
     { key: 'fleet_days', label: 'Fleet timeline kept in full for' },
-    { key: 'fleet_summary_days', label: 'Your actions and failures kept for' },
+    { key: 'fleet_summary_days', label: 'Actions and failures kept for' },
     { key: 'usage_days', label: 'Per-call token usage kept for' },
     { key: 'usage_daily_days', label: 'Daily usage totals kept for' },
     { key: 'metrics_days', label: 'Load per minute kept for' },

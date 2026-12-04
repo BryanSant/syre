@@ -9,7 +9,7 @@ import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
 import { ControlStore } from '../core/state/control.store';
 import { HoldsRequestsComponent } from '../features/control/holds-requests.component';
-import { YourActionsComponent } from '../features/control/your-actions.component';
+import { ActionsTimelineComponent } from '../features/control/actions-timeline.component';
 import { MACHINE_ROLES, activeMachineDirectives, clockSkewText, directiveBadgeText, guardrailLabel, machineRole, offlineText, providerBadgesForWorker, spoolSummary, transportHint, transportLabel, windowsStartText } from '../views/fleet/fleet-logic';
 import { MachineCredentialComponent } from './machine-credential.component';
 
@@ -24,7 +24,7 @@ import { displayId } from '../core/models/ticket-label';
 @Component({
   selector: 'app-machine-detail-modal',
   standalone: true,
-  imports: [DisplayIdPipe, IconComponent, ModalDialogComponent, TooltipDirective, HoldsRequestsComponent, YourActionsComponent, MachineCredentialComponent, MachineResourcesComponent, LabelChipsComponent, MachinePolicyEditorComponent],
+  imports: [DisplayIdPipe, IconComponent, ModalDialogComponent, TooltipDirective, HoldsRequestsComponent, ActionsTimelineComponent, MachineCredentialComponent, MachineResourcesComponent, LabelChipsComponent, MachinePolicyEditorComponent],
   template: `
     <app-modal-dialog labelledBy="machine-detail-title" panelClass="w-full max-w-[580px] rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 space-y-5 max-h-[88vh] overflow-y-auto" (close)="close.emit()">
       <!-- Header -->
@@ -337,7 +337,7 @@ import { displayId } from '../core/models/ticket-label';
           }
         </div>
         <sy-holds-requests [workerId]="worker().id" />
-        <sy-your-actions [workerId]="worker().id" [limit]="8" />
+        <sy-actions-timeline [workerId]="worker().id" [limit]="8" />
       </section>
 
       <!-- How the hub starts syred here, and the last attempt -->

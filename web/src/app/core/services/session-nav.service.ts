@@ -4,7 +4,7 @@ import { Task } from '../models/syre.models';
 import { OrchestratorStore } from '../state/orchestrator.store';
 
 /**
- * Opening a session from anywhere (a notification, the audit log, Your actions, a dialog):
+ * Opening a session from anywhere (a notification, the audit log, Actions, a dialog):
  * every session is a tab in Work at /work/<sid>; orchestrator conversations open in
  * Command's pinned orchestrator tab.
  */

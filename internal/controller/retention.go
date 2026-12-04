@@ -155,7 +155,7 @@ func (r RetentionDays) RetentionText() []string {
 	return []string{
 		fmt.Sprintf("Running work and work finished in the last %d days keeps every detail.", r.DetailDays),
 		fmt.Sprintf("After %d days, finished sessions keep their summary, outcome and transcript; tool calls, reasoning and other streamed events are dropped. Tasks keep their milestones, errors and your interventions.", r.DetailDays),
-		fmt.Sprintf("The fleet timeline keeps everything for %d days, then only your actions and failures until %d days, then nothing.", r.FleetDays, r.FleetSummaryDays),
+		fmt.Sprintf("The fleet timeline keeps everything for %d days, then only actions and failures until %d days, then nothing.", r.FleetDays, r.FleetSummaryDays),
 		fmt.Sprintf("Token usage is kept per call for %d days, then as daily totals for %d days.", r.UsageDays, r.UsageDailyDays),
 		VitalsRetentionText,
 		fmt.Sprintf("Load per session and agent vs other load are kept per minute for %d days, then hourly for %d days.", r.MetricsDays, r.MetricsHourlyDays),

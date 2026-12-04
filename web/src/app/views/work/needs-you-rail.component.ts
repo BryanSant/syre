@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
 import { ControlStore } from '../../core/state/control.store';
 import { NeedsYouStore } from '../../core/state/needs-you.store';
-import { YourActionsComponent } from '../../features/control/your-actions.component';
+import { ActionsTimelineComponent } from '../../features/control/actions-timeline.component';
 import { NeedsYouGroupComponent } from '../../features/needs-you/needs-you-group.component';
 import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.component';
 import { IconComponent } from '../../shared/icon.component';
@@ -12,13 +12,13 @@ import { ViewUiStore } from '../view-ui.store';
 /**
  * Work's right rail, the one Needs-you area on the page: every question, agent request,
  * override request, veto awaiting the agent's acknowledgement and review as the same compact item, each opening the Needs-you
- * dialog. Below: the holds the user placed and "Your actions".
+ * dialog. Below: the holds the user placed and Actions.
  */
 @Component({
   selector: 'sy-needs-you-rail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TooltipDirective, NeedsYouGroupComponent, NeedsYouItemComponent, YourActionsComponent, SyMotionReadyDirective],
+  imports: [IconComponent, TooltipDirective, NeedsYouGroupComponent, NeedsYouItemComponent, ActionsTimelineComponent, SyMotionReadyDirective],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-1 shrink-0">
@@ -80,7 +80,7 @@ import { ViewUiStore } from '../view-ui.store';
         }
 
         <div class="pt-4 px-1">
-          <sy-your-actions [limit]="6" />
+          <sy-actions-timeline [limit]="6" />
           <div class="flex flex-wrap items-center gap-2 mt-1">
             <button type="button" class="sy-btn sy-btn-sm text-[var(--sy-blue)]" data-testid="open-decisions" (click)="ui.decisionsOpen.set(true)">Decisions log</button>
             <button type="button" class="sy-btn sy-btn-sm text-[var(--sy-blue)]" data-testid="open-audit" (click)="ui.auditOpen.set(true)">Full audit log</button>

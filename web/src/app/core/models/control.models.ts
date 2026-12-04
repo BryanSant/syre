@@ -231,7 +231,37 @@ const SOURCE_LABELS: Record<string, string> = {
   ssh: 'SSH',
   mcp: 'MCP',
   orchestrator: 'Orchestrator',
+  auto_permission: 'Auto permission',
 };
+
+export type ActionActorKind = 'you' | 'auto' | 'autopilot' | 'orchestrator' | 'agent';
+
+export interface ActionActorBadge {
+  kind: ActionActorKind;
+  label: string;
+}
+
+const AUTOPILOT_SOURCES = new Set(['autopilot', 'auto-delegate', 'recommendation', 'delegation']);
+
+/**
+ * Canonical actor attribution pill for the Actions timeline:
+ * - `You` (human)
+ * - `Orchestrator` (orchestrator decisions/directives)
+ * - `Autopilot` (Track 1/2 autopilot, auto-delegate, recommendation)
+ * - `Auto` (90s Auto permission approval, system, scheduler)
+ * - `Agent` (agent-originated events)
+ */
+export function actionActorBadge(c: Cause | undefined | null): ActionActorBadge {
+  const actor = (c?.actor ?? '').toLowerCase();
+  const source = (c?.source ?? '').toLowerCase();
+  if (actor === 'user') return { kind: 'you', label: 'You' };
+  if (actor === 'orchestrator') return { kind: 'orchestrator', label: 'Orchestrator' };
+  if (actor === 'autopilot' || AUTOPILOT_SOURCES.has(source)) {
+    return { kind: 'autopilot', label: 'Autopilot' };
+  }
+  if (actor === 'agent') return { kind: 'agent', label: 'Agent' };
+  return { kind: 'auto', label: 'Auto' };
+}
 
 /**
  * Directive id a receipt can undo: a user-created directive that is still active.
@@ -339,7 +369,7 @@ export function mergeFleetEvents(
 }
 
 /**
- * Whether an event belongs in the "Your actions" timeline: anything the user caused, plus
+ * Whether an event belongs in the Actions timeline: anything the user caused, plus
  * how agents and Syre responded (holds, requests, vetoes, notices). Routine status
  * transitions of agents are left out.
  */
