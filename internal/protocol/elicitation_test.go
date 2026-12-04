@@ -163,3 +163,55 @@ func TestRunDigestNeedsYouPermissionGolden(t *testing.T) {
 		t.Fatalf("digest mismatch:\ngot:\n%s\n\nwant:\n%s", got, want)
 	}
 }
+
+func TestNormalizePermission(t *testing.T) {
+	el := &AgentElicitation{
+		ID:    "perm-acp",
+		Kind:  ElicitPermission,
+		Title: "git -C /Users/bsant/src/oss/syre push",
+		ToolCall: &AgentToolCall{
+			ID:    "tc-1",
+			Name:  "run_command",
+			Kind:  "execute",
+			Title: "Push main branch to origin",
+			Input: `{"BypassSandbox":true,"CommandLine":"git -C /Users/bsant/src/oss/syre push","WaitMsBeforeAsync":10000,"toolSummary":"Push main branch to origin"}`,
+		},
+		Options: []AgentElicitationOption{
+			{ID: "allow_once", Label: "Allow once", Kind: "allow_once", Consequence: "old"},
+			{ID: "allow_always", Label: "Allow for this session", Kind: "allow_always"},
+			{ID: "reject_once", Label: "Reject", Kind: "reject_once"},
+		},
+	}
+	NormalizePermission(el)
+
+	if el.Permission == nil {
+		t.Fatal("expected Permission to be populated")
+	}
+	if el.Permission.Action != PermissionActionRun {
+		t.Fatalf("action = %q, want run", el.Permission.Action)
+	}
+	if el.Permission.Command != "git -C /Users/bsant/src/oss/syre push" {
+		t.Fatalf("command = %q", el.Permission.Command)
+	}
+	if el.Permission.Summary != "Push main branch to origin" {
+		t.Fatalf("summary = %q", el.Permission.Summary)
+	}
+	if el.Permission.Note != "Outside sandbox" {
+		t.Fatalf("note = %q, want Outside sandbox", el.Permission.Note)
+	}
+	if el.Detail != "" {
+		t.Fatalf("expected Detail to be cleared, got %q", el.Detail)
+	}
+	if el.Title != "git -C /Users/bsant/src/oss/syre push" {
+		t.Fatalf("title = %q", el.Title)
+	}
+	wantLabels := []string{"Allow", "Always allow", "Deny"}
+	for i, want := range wantLabels {
+		if el.Options[i].Label != want {
+			t.Fatalf("option[%d].Label = %q, want %q", i, el.Options[i].Label, want)
+		}
+		if el.Options[i].Consequence != "" {
+			t.Fatalf("option[%d].Consequence = %q, want empty", i, el.Options[i].Consequence)
+		}
+	}
+}

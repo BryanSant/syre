@@ -287,6 +287,26 @@ func elicitationOptions(q store.Question) []protocol.AgentElicitationOption {
 func questionText(q store.Question) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Question %s: %s\n", q.SID, q.Prompt)
+	if p := q.Permission; p != nil {
+		if p.Summary != "" {
+			fmt.Fprintf(&b, "Summary: %s\n", p.Summary)
+		}
+		if p.Command != "" {
+			fmt.Fprintf(&b, "Command: %s\n", p.Command)
+		}
+		if len(p.Paths) > 0 {
+			fmt.Fprintf(&b, "Paths: %s\n", strings.Join(p.Paths, ", "))
+		}
+		if p.URL != "" {
+			fmt.Fprintf(&b, "URL: %s\n", p.URL)
+		}
+		if p.Cwd != "" {
+			fmt.Fprintf(&b, "Directory: %s\n", p.Cwd)
+		}
+		if p.Note != "" {
+			fmt.Fprintf(&b, "Note: %s\n", p.Note)
+		}
+	}
 	if q.Context != "" {
 		fmt.Fprintf(&b, "Context: %s\n", q.Context)
 	}
@@ -1247,6 +1267,9 @@ func (h *Hub) questionForElicitation(ctx context.Context, cs store.ChatSession, 
 			return e.ID
 		}
 	}
+	if el.Kind == protocol.ElicitPermission {
+		protocol.NormalizePermission(el)
+	}
 	q := store.Question{
 		ChatID: cs.ID, WorkerID: cs.WorkerID, Agent: cs.Agent, AccountID: cs.AccountID,
 		Source: store.QuestionSourceElicitation, ElicitationID: el.ID, Prompt: strings.TrimSpace(el.Title),
@@ -1257,14 +1280,12 @@ func (h *Hub) questionForElicitation(ctx context.Context, cs store.ChatSession, 
 	}
 	if el.Kind == protocol.ElicitPermission {
 		q.Kind, q.Category = store.QuestionKindPermission, "permission"
-		label := agentLabel(cs)
-		q.Context = firstNonEmpty(el.Detail, permissionContext(el))
-		q.WhyNow = label + " is paused until you decide; it continues with your answer."
+		q.Permission = toStorePermission(el.Permission)
 	} else {
 		q.Context = el.Detail
 	}
 	for _, o := range el.Options {
-		q.Options = append(q.Options, store.QuestionOption{ID: o.ID, Label: o.Label, Kind: o.Kind, Consequence: firstNonEmpty(o.Consequence, permissionConsequence(o))})
+		q.Options = append(q.Options, store.QuestionOption{ID: o.ID, Label: o.Label, Kind: o.Kind, Consequence: o.Consequence})
 	}
 	q.Blocks = h.derivedBlocks(ctx, cs)
 	q.Refs = detectRefs(q.Prompt, q.Context)
@@ -1286,29 +1307,21 @@ func agentLabel(cs store.ChatSession) string {
 	return "The agent"
 }
 
-func permissionContext(el *protocol.AgentElicitation) string {
-	if el.ToolCall == nil {
-		return ""
+func toStorePermission(p *protocol.AgentPermission) *store.QuestionPermission {
+	if p == nil {
+		return nil
 	}
-	tc := el.ToolCall
-	s := firstNonEmpty(tc.Title, tc.Name)
-	if tc.Input != "" {
-		s += "\n\n```\n" + oneLine(tc.Input, 600) + "\n```"
+	return &store.QuestionPermission{
+		Action:  p.Action,
+		Summary: p.Summary,
+		Command: p.Command,
+		Paths:   p.Paths,
+		URL:     p.URL,
+		Tool:    p.Tool,
+		Cwd:     p.Cwd,
+		Note:    p.Note,
+		Raw:     p.Raw,
 	}
-	return s
-}
-
-// permissionConsequence describes what a permission option does.
-func permissionConsequence(o protocol.AgentElicitationOption) string {
-	switch k := o.Kind; {
-	case k == "allow_once":
-		return "Runs it this time; asks again next time."
-	case k == "allow_always":
-		return "Runs it and won't ask again for this kind of action in this chat."
-	case strings.HasPrefix(k, "reject"):
-		return "Doesn't run it; the agent tries another way or asks you."
-	}
-	return ""
 }
 
 // onElicitationResolved closes the question of a worker elicitation that ended without

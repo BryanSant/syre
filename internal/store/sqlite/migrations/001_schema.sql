@@ -599,6 +599,7 @@ CREATE TABLE questions (
     prompt          TEXT NOT NULL,
     context         TEXT NOT NULL DEFAULT '',
     why_now         TEXT NOT NULL DEFAULT '',
+    permission_json TEXT NOT NULL DEFAULT '',
     options_json    TEXT NOT NULL DEFAULT '',
     allow_text      INTEGER NOT NULL DEFAULT 0,
     recommendation  TEXT NOT NULL DEFAULT '', -- the recommended option id

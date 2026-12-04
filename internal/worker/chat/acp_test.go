@@ -233,8 +233,10 @@ func TestACPPermissionRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	el := rec.waitKind(t, protocol.EventElicitation).Elicitation
-	if el.Kind != protocol.ElicitPermission || el.Title != "Write hello.txt" || len(el.Options) != 3 ||
-		el.Options[0].Kind != "allow_once" || el.ToolCall == nil || el.ToolCall.Kind != "edit" || !strings.Contains(el.Detail, "hello.txt") {
+	if el.Kind != protocol.ElicitPermission || el.Title != "Edit hello.txt" || len(el.Options) != 3 ||
+		el.Options[0].Kind != "allow_once" || el.Options[0].Label != "Allow" ||
+		el.ToolCall == nil || el.ToolCall.Kind != "edit" || el.Detail != "" ||
+		el.Permission == nil || el.Permission.Action != protocol.PermissionActionEdit || len(el.Permission.Paths) != 1 || el.Permission.Paths[0] != "hello.txt" {
 		t.Fatalf("elicitation = %+v", el)
 	}
 	rec.wait(t, "needs_you", func(ev protocol.AgentChatEvent) bool { return ev.Status == protocol.ChatStatusNeedsYou })

@@ -104,11 +104,26 @@ export interface AgentPlanItem {
 
 export type ElicitationKind = 'permission' | 'question' | 'auth';
 
+export type PermissionAction = 'run' | 'edit' | 'read' | 'fetch' | 'other';
+
+export interface AgentPermission {
+  action: PermissionAction | (string & {});
+  summary?: string;
+  command?: string;
+  paths?: string[];
+  url?: string;
+  tool?: string;
+  cwd?: string;
+  note?: string;
+  raw?: string;
+}
+
 export interface AgentElicitation {
   id: string;
   kind: ElicitationKind | (string & {});
   title: string;
   detail?: string;
+  permission?: AgentPermission;
   tool_call?: AgentToolCall;
   options?: AgentElicitationOption[];
   allow_text?: boolean;

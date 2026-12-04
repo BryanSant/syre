@@ -410,14 +410,38 @@ const (
 	ElicitAuth       = "auth"       // the account must (re)authenticate
 )
 
+// Permission action kinds.
+const (
+	PermissionActionRun   = "run"   // execute a shell command
+	PermissionActionEdit  = "edit"  // create, edit, or delete files
+	PermissionActionRead  = "read"  // read files or search
+	PermissionActionFetch = "fetch" // network or URL fetch
+	PermissionActionOther = "other" // MCP tool or other capability
+)
+
+// AgentPermission is the normalized, user-facing description of a permission prompt,
+// populated consistently across all agent adapters so the UI never displays raw tool JSON.
+type AgentPermission struct {
+	Action  string   `json:"action"`
+	Summary string   `json:"summary,omitempty"`
+	Command string   `json:"command,omitempty"`
+	Paths   []string `json:"paths,omitempty"`
+	URL     string   `json:"url,omitempty"`
+	Tool    string   `json:"tool,omitempty"`
+	Cwd     string   `json:"cwd,omitempty"`
+	Note    string   `json:"note,omitempty"`
+	Raw     string   `json:"raw,omitempty"`
+}
+
 // AgentElicitation is a request for the user's decision or input.
 type AgentElicitation struct {
-	ID       string                   `json:"id"`
-	Kind     string                   `json:"kind"`
-	Title    string                   `json:"title"`
-	Detail   string                   `json:"detail,omitempty"`
-	ToolCall *AgentToolCall           `json:"tool_call,omitzero"`
-	Options  []AgentElicitationOption `json:"options,omitempty"`
+	ID         string                   `json:"id"`
+	Kind       string                   `json:"kind"`
+	Title      string                   `json:"title"`
+	Detail     string                   `json:"detail,omitempty"`
+	Permission *AgentPermission         `json:"permission,omitzero"`
+	ToolCall   *AgentToolCall           `json:"tool_call,omitzero"`
+	Options    []AgentElicitationOption `json:"options,omitempty"`
 	// AllowText means a free-form answer is accepted (questions).
 	AllowText bool `json:"allow_text,omitzero"`
 	// QuestionID links the hub's question object (q-…), set by the hub.

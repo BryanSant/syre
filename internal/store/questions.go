@@ -153,6 +153,20 @@ type QuestionMessage struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+// QuestionPermission is the normalized description of a permission prompt,
+// stored on permission-kind questions so the UI never displays raw tool JSON.
+type QuestionPermission struct {
+	Action  string   `json:"action"` // run | edit | read | fetch | other
+	Summary string   `json:"summary,omitempty"`
+	Command string   `json:"command,omitempty"`
+	Paths   []string `json:"paths,omitempty"`
+	URL     string   `json:"url,omitempty"`
+	Tool    string   `json:"tool,omitempty"`
+	Cwd     string   `json:"cwd,omitempty"`
+	Note    string   `json:"note,omitempty"`
+	Raw     string   `json:"raw,omitempty"`
+}
+
 // Question is one question an agent asked the user.
 type Question struct {
 	ID       string `json:"id"`
@@ -166,11 +180,12 @@ type Question struct {
 	Kind      string `json:"kind"`
 	Source    string `json:"source"`
 	// ElicitationID is the chat elicitation showing this question inline.
-	ElicitationID  string           `json:"elicitation_id,omitempty"`
-	Prompt         string           `json:"prompt"`
-	Context        string           `json:"context,omitempty"`
-	WhyNow         string           `json:"why_now,omitempty"`
-	Options        []QuestionOption `json:"options,omitempty"`
+	ElicitationID  string              `json:"elicitation_id,omitempty"`
+	Prompt         string              `json:"prompt"`
+	Context        string              `json:"context,omitempty"`
+	WhyNow         string              `json:"why_now,omitempty"`
+	Permission     *QuestionPermission `json:"permission,omitzero"`
+	Options        []QuestionOption    `json:"options,omitempty"`
 	AllowText      bool             `json:"allow_text"`
 	Recommendation string           `json:"recommendation,omitempty"` // the recommended option's id
 	Rationale      string           `json:"rationale,omitempty"`

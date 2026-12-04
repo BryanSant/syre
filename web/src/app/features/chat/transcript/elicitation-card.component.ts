@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { isPending } from '../../../core/models/question.models';
 import { QuestionsStore } from '../../../core/state/questions.store';
+import { PermissionCardComponent } from '../../questions/permission-card.component';
 import { QuestionCardComponent } from '../../questions/question-card.component';
 import { AgentElicitationOption, AgentRelogin } from '../../../core/models/agent-chat.models';
 import { ElicitationItem } from '../../../core/state/chat-transcript';
@@ -22,19 +23,31 @@ export interface ElicitationAnswer {
   selector: 'sy-elicitation-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, ToolCallCardComponent, ReloginHelpComponent, MarkdownViewComponent, QuestionCardComponent, TooltipDirective],
+  imports: [IconComponent, ToolCallCardComponent, ReloginHelpComponent, MarkdownViewComponent, PermissionCardComponent, QuestionCardComponent, TooltipDirective],
   host: { class: 'block min-w-0' },
+  styles: `
+    .sy-perm-cmd {
+      background: #0d0e11;
+      color: #e4e4e7;
+    }
+  `,
   template: `
     @let el = item().elicitation;
     @if (linked(); as q) {
-      <!-- A Syre question: the same card as the Questions panel (stays until answered). -->
-      <div [attr.data-elicitation-kind]="el.kind" [attr.data-elicitation-state]="item().state" class="space-y-2">
-        @if (el.tool_call) {
-          <!-- Open: deciding needs the command or diff in view. -->
-          <sy-tool-call-card [call]="el.tool_call" [open]="true" />
-        }
-        <sy-question-card [question]="q" [compact]="true" />
-      </div>
+      @if (q.kind === 'permission') {
+        <div [attr.data-elicitation-kind]="el.kind" [attr.data-elicitation-state]="item().state">
+          <sy-permission-card [question]="q" [compact]="true" />
+        </div>
+      } @else {
+        <!-- A Syre question: the same card as the Questions panel (stays until answered). -->
+        <div [attr.data-elicitation-kind]="el.kind" [attr.data-elicitation-state]="item().state" class="space-y-2">
+          @if (el.tool_call) {
+            <!-- Open: deciding needs the command or diff in view. -->
+            <sy-tool-call-card [call]="el.tool_call" [open]="true" />
+          }
+          <sy-question-card [question]="q" [compact]="true" />
+        </div>
+      }
     } @else if (item().state === 'resolved' || item().state === 'expired') {
       @let statusText = item().state === 'expired' ? 'No longer needed' : item().answer || 'Answered';
       <div class="flex min-w-0 items-center gap-2 px-1 fs-11.5 text-[var(--sy-text-muted)]" [attr.data-elicitation-state]="item().state">
@@ -43,6 +56,77 @@ export interface ElicitationAnswer {
         <span class="shrink-0">·</span>
         <span class="shrink-0 max-w-[40%] truncate" [syTooltip]="statusText" [syTooltipWrap]="true" [syTooltipWhenTruncated]="true">{{ statusText }}</span>
       </div>
+    } @else if (el.kind === 'permission') {
+      @let p = el.permission;
+      <section
+        class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] ring-1 ring-inset ring-[var(--sy-amber-border)] px-3.5 py-3 space-y-2.5"
+        [attr.aria-labelledby]="titleId"
+        [attr.data-elicitation-kind]="el.kind"
+        [attr.data-elicitation-state]="item().state"
+      >
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+          <span class="inline-flex items-center gap-1.5 fs-12 font-semibold text-[var(--sy-amber)] shrink-0">
+            <app-icon [name]="permissionIcon()" [size]="13" />
+            <span [id]="titleId">{{ permissionActionLabel() }}</span>
+          </span>
+          @if (p?.summary) {
+            <span class="text-[var(--sy-text-muted)]">·</span>
+            <span class="fs-12 text-[var(--sy-text-secondary)] truncate min-w-0 flex-1" [syTooltip]="p!.summary!" [syTooltipWhenTruncated]="true">{{ p!.summary }}</span>
+          } @else {
+            <span class="flex-1"></span>
+          }
+          @if (p?.note) {
+            <span class="rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 fs-10.5 font-medium text-[var(--sy-amber)] shrink-0">{{ p!.note }}</span>
+          }
+        </div>
+
+        @if (p?.command) {
+          <div class="sy-perm-cmd rounded-[var(--sy-radius-md)] px-3 py-2 font-mono-ide fs-12 leading-relaxed overflow-x-auto select-text">
+            <span class="select-none text-[#7a7d87]">$ </span><span class="whitespace-pre-wrap break-all">{{ p!.command }}</span>
+            @if (p?.cwd) {
+              <div class="mt-1 fs-10.5 text-[#8f9199] truncate" [syTooltip]="p!.cwd!">{{ p!.cwd }}</div>
+            }
+          </div>
+        } @else if (p?.paths?.length) {
+          <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] px-3 py-2 space-y-0.5 font-mono-ide fs-12 text-[var(--sy-text)] select-text">
+            @for (path of p!.paths; track path) {
+              <div class="break-all">{{ path }}</div>
+            }
+          </div>
+        } @else if (p?.url) {
+          <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] px-3 py-2 font-mono-ide fs-12 text-[var(--sy-text)] break-all select-text">
+            {{ p!.url }}
+          </div>
+        } @else {
+          <div class="fs-13 font-medium text-[var(--sy-text)] break-words">{{ el.title }}</div>
+        }
+
+        @if (el.options?.length) {
+          <div class="flex flex-wrap gap-1.5 pt-0.5" role="group" [attr.aria-label]="'Permission: ' + el.title">
+            @for (o of el.options; track o.id) {
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm"
+                [class.sy-btn-primary]="o.kind === 'allow_once'"
+                [class.sy-btn-soft]="o.kind !== 'allow_once' && !isReject(o)"
+                [class.sy-btn-danger]="isReject(o)"
+                [disabled]="item().state === 'answering'"
+                [attr.data-option]="o.id"
+                (click)="choose(o)"
+              >
+                {{ o.label }}
+              </button>
+            }
+          </div>
+        }
+
+        @if (item().state === 'answering') {
+          <div class="flex min-w-0 items-center gap-2 fs-11.5 text-[var(--sy-text-secondary)]" role="status">
+            <span class="sy-spinner shrink-0" style="width: 10px; height: 10px"></span>
+            <span class="min-w-0 truncate" [syTooltip]="item().answer" [syTooltipWrap]="true" [syTooltipWhenTruncated]="true">Sending "{{ item().answer }}"…</span>
+          </div>
+        }
+      </section>
     } @else {
       <section
         class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-amber-soft)] ring-1 ring-inset ring-[var(--sy-amber-border)] p-3.5 space-y-3"
@@ -164,6 +248,35 @@ export class ElicitationCardComponent {
     const el = this.item().elicitation;
     if (el.kind === 'auth') return `${this.accountLabel() || 'This account'} needs you to sign in again`;
     return el.title;
+  });
+
+  readonly permissionIcon = computed(() => {
+    switch (this.item().elicitation.permission?.action) {
+      case 'run':
+        return 'shell';
+      case 'edit':
+        return 'file-edit';
+      case 'read':
+        return 'file';
+      case 'fetch':
+        return 'globe';
+      default:
+        return 'hand';
+    }
+  });
+  readonly permissionActionLabel = computed(() => {
+    switch (this.item().elicitation.permission?.action) {
+      case 'run':
+        return 'Allow command';
+      case 'edit':
+        return 'Allow file edit';
+      case 'read':
+        return 'Allow file read';
+      case 'fetch':
+        return 'Allow request';
+      default:
+        return 'Allow tool';
+    }
   });
 
   isReject(o: AgentElicitationOption): boolean {

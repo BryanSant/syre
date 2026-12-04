@@ -373,12 +373,16 @@ func (p *copilotPermission) elicitation(id string) *protocol.AgentElicitation {
 	if len(args) == 0 {
 		tc.Input = ""
 	}
-	return &protocol.AgentElicitation{
+	el := &protocol.AgentElicitation{
 		ID: id, Kind: protocol.ElicitPermission,
 		Title:    copilotWaitingText(title),
-		Detail:   chat.Redact(chat.Truncate(p.Intention, 500)),
 		ToolCall: tc,
+		Permission: &protocol.AgentPermission{
+			Summary: chat.Redact(chat.Truncate(p.Intention, 500)),
+		},
 	}
+	protocol.NormalizePermission(el)
+	return el
 }
 
 // copilotPromptTool says what a tool call that blocks on the user waits for (ask_user
