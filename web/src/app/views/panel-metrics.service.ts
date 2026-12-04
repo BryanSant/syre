@@ -19,9 +19,9 @@ export const DEFAULT_MONO_FONT =
 
 /**
  * Representative max title string (48 chars including ellipsis) that a fixed-width
- * Live Work row should fit cleanly before CSS `truncate` clips longer titles.
+ * Pipeline row should fit cleanly before CSS `truncate` clips longer titles.
  */
-export const LIVE_WORK_MAX_TITLE_SAMPLE = 'Our ticketing system is backed by sqlite rather…';
+export const PIPELINE_MAX_TITLE_SAMPLE = 'Our ticketing system is backed by sqlite rather…';
 
 /**
  * Minimum readable card title sample (~32 chars) used as the readability floor for the
@@ -29,11 +29,11 @@ export const LIVE_WORK_MAX_TITLE_SAMPLE = 'Our ticketing system is backed by sql
  */
 export const NEEDS_YOU_MIN_CARD_SAMPLE = 'Review the proposed schema diff…';
 
-/** Non-text horizontal chrome of a Live Work row (px):
- *  nav px-2 (16) + scrollbar gutter (6) + .sy-lw-open padding (18) +
- *  .sy-lw-os (16) + sy-spinner (30) + 2×10px gaps (20) + aside border-r (1) = 107px.
+/** Non-text horizontal chrome of a Pipeline row (px):
+ *  nav px-2 (16) + scrollbar gutter (6) + .sy-pl-open padding (18) +
+ *  .sy-pl-os (16) + sy-spinner (30) + 2×10px gaps (20) + aside border-r (1) = 107px.
  */
-export const LIVE_WORK_CHROME_PX = 16 + 6 + 18 + 16 + 30 + 20 + 1;
+export const PIPELINE_CHROME_PX = 16 + 6 + 18 + 16 + 30 + 20 + 1;
 
 /** Non-text horizontal chrome of a Needs You rail header (px):
  *  px-4 (32) + gap-2 (8) + .sy-btn-sm padding (18) + aside border-l (1) = 59px.
@@ -135,12 +135,12 @@ export class PanelMetricsService {
   });
 
   /**
-   * Fixed width (CSS px) for Work's non-resizable Live Work panel, sized for the row's
-   * fixed chrome plus a full `LIVE_WORK_MAX_TITLE_SAMPLE` title in the active platform font.
+   * Fixed width (CSS px) for Work's non-resizable Pipeline panel, sized for the row's
+   * fixed chrome plus a full `PIPELINE_MAX_TITLE_SAMPLE` title in the active platform font.
    */
-  readonly liveWorkWidth = computed(() => {
-    const titlePx = this.measureText(LIVE_WORK_MAX_TITLE_SAMPLE, { size: 12.5 });
-    return ceilPanelPx(LIVE_WORK_CHROME_PX + titlePx, this.dpr());
+  readonly pipelineWidth = computed(() => {
+    const titlePx = this.measureText(PIPELINE_MAX_TITLE_SAMPLE, { size: 12.5 });
+    return ceilPanelPx(PIPELINE_CHROME_PX + titlePx, this.dpr());
   });
 
   /**

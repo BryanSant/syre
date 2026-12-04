@@ -15,7 +15,7 @@ import { NeedsYouGroupComponent } from '../../features/needs-you/needs-you-group
 import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.component';
 
 /**
- * The phone default: watch and answer. Everything that needs you, a glance at live work
+ * The phone default: watch and answer. Everything that needs you, a glance at the pipeline
  * and reviews, the orchestrator one tap away, and the quiet emergency brake at the bottom.
  * No board, wall or placement editing on a phone.
  */

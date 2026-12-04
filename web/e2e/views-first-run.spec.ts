@@ -86,7 +86,7 @@ test.describe('Mode UI first run', () => {
     await expect(welcome.getByRole('heading', { name: 'Welcome to Syre' })).toBeVisible();
     await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: no machines yet');
     // The side panels explain what will appear there; the composer waits for a machine.
-    await expect(page.getByTestId('live-work-empty')).toContainText('Every agent session on your machines');
+    await expect(page.getByTestId('pipeline-empty')).toContainText('Every agent session on your machines');
     await expect(page.getByTestId('needs-you-rail')).toContainText('Ask about this');
     await expect(page.getByTestId('first-run-composer')).toBeDisabled();
     await expect(page.getByTestId('pause-everything')).toHaveCount(0);

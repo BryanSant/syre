@@ -10,10 +10,10 @@ import {
   ScoreboardItem,
   StoryGroup,
   formatRelativeAge,
-} from './live-work-logic';
+} from './pipeline-logic';
 
 /**
- * 24-hour sliding-window Scoreboard modal opened from a Live Work project/machine
+ * 24-hour sliding-window Scoreboard modal opened from a Pipeline project/machine
  * category badge. Lists every session in each state with details and relative timestamps.
  */
 @Component({

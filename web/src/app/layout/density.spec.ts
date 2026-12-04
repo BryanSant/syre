@@ -8,7 +8,7 @@ import { FleetStore } from '../core/state/fleet.store';
 import { provideRouter } from '@angular/router';
 import { ProjectsDialogComponent } from '../features/projects/projects-dialog.component';
 import { FleetStripComponent } from '../views/work/fleet-strip.component';
-import { LiveWorkComponent } from '../views/work/live-work.component';
+import { PipelineRailComponent } from '../views/work/pipeline-rail.component';
 import { FleetViewComponent } from '../views/fleet/fleet-view.component';
 import { PlanViewComponent } from '../views/plan/plan-view.component';
 import { AuditLogComponent } from './audit-log.component';
@@ -70,7 +70,7 @@ describe('density pass primitives', () => {
   });
 
   const surfaces: Array<[string, Type<unknown>, Record<string, unknown>?]> = [
-    ['live work', LiveWorkComponent],
+    ['pipeline', PipelineRailComponent],
     ['fleet view', FleetViewComponent],
     ['plan view', PlanViewComponent],
     ['fleet strip', FleetStripComponent],

@@ -28,7 +28,7 @@ import { FileViewRequest } from '../../shared/file-viewer/file-view-model';
 import { pathParts } from '../../shared/file-path/path-display';
 import { PathRootsStore } from '../../core/state/path-roots.store';
 import { FirstRunComponent } from './first-run.component';
-import { LiveWorkComponent } from './live-work.component';
+import { PipelineRailComponent } from './pipeline-rail.component';
 import { NeedsYouRailComponent } from './needs-you-rail.component';
 import { SessionTabComponent } from './session-tab.component';
 import { TerminalTabComponent } from './terminal-tab.component';
@@ -51,8 +51,8 @@ function loginPtyIdFromTab(id: string): string {
 }
 
 /**
- * 1 Work, the desktop default: chatting with the orchestrator is the main job. Live
- * work on the left, the conversation tabs in the centre (the orchestrator pinned, any
+ * 1 Work, the desktop default: chatting with the orchestrator is the main job. Pipeline
+ * on the left, the conversation tabs in the centre (the orchestrator pinned, any
  * agent session as another tab), the one Needs-you area on the right, the fleet/quota
  * strip at the bottom. The header's layout buttons hide either side panel. On a fresh hub the orchestrator tab is the welcome.
  */
@@ -62,7 +62,7 @@ function loginPtyIdFromTab(id: string): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DisplayIdPipe, RouterLink, CapacityBarComponent,
     ChatViewComponent,
-    LiveWorkComponent,
+    PipelineRailComponent,
     NeedsYouRailComponent,
     SessionTabComponent,
     TerminalTabComponent,
@@ -83,9 +83,9 @@ function loginPtyIdFromTab(id: string): string {
         <aside
           class="relative hidden lg:flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-r border-[var(--sy-hairline)]"
           [style.width.px]="leftWidth()"
-          aria-label="Live work"
+          aria-label="Pipeline"
         >
-          <sy-live-work class="flex-1" [activeId]="activeId() === orchestrator ? orch.activeSessionId() : activeId()" (open)="openItem($event)" />
+          <sy-pipeline-rail class="flex-1" [activeId]="activeId() === orchestrator ? orch.activeSessionId() : activeId()" (open)="openItem($event)" />
         </aside>
       }
 

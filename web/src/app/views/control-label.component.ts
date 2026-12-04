@@ -129,7 +129,7 @@ const DESCRIPTIONS: Record<ControlLabel, string> = {
 })
 export class ControlLabelComponent {
   readonly label = input.required<ControlLabel>();
-  /** Fixed width so a column of labels lines up (lists, live work). */
+  /** Fixed width so a column of labels lines up (lists, pipeline). */
   readonly fixed = input(false);
   readonly displayLabel = computed(() => LABELS[this.label()]);
   readonly description = computed(() => DESCRIPTIONS[this.label()]);

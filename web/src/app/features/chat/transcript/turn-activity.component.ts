@@ -277,7 +277,7 @@ export class TurnActivityComponent {
 
   readonly toggleAriaLabel = computed(() => {
     if (this.active()) {
-      return `Inspect live work: ${this.displayedLabel()}`;
+      return `Inspect active work: ${this.displayedLabel()}`;
     }
     const summary = this.settledSummary();
     return this.expanded()

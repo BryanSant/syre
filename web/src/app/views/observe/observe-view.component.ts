@@ -24,7 +24,7 @@ interface Tile {
   pinned: boolean;
 }
 
-/** Suggestions to fill an empty Observe view: what needs watching first (asking, stale), then live work. */
+/** Suggestions to fill an empty Observe view: what needs watching first (asking, stale), then pipeline work. */
 export function suggestTiles(items: readonly WorkItem[], pinned: readonly string[], n: number): string[] {
   if (n <= 0) return [];
   const rank = (i: WorkItem) => (i.control === 'ASKING' ? 0 : i.control === 'STALE' ? 1 : i.column === 'running' ? 2 : 3);

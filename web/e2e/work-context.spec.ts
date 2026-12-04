@@ -145,7 +145,7 @@ interface ChatRow {
 }
 
 /**
- * Ends every session still open, so Live work shows its empty state with the Terminal
+ * Ends every session still open, so Pipeline shows its empty state with the Terminal
  * button: tasks are cancelled; agent chats still open on a machine (or busy) are deleted,
  * since a chat's engine stays open after its turn (an autopilot run leaves one). The
  * orchestrator chat (fleet tools) is left alone.
@@ -490,15 +490,15 @@ test.describe('Work context (desktop)', () => {
     await expect(panel.getByTestId('ticket-repos')).toContainText(fx.repo.name);
   });
 
-  test('Live work Terminal: a plain click opens a home shell at once; ⌥-click and the menu open the dialog', async ({ page }) => {
+  test('Pipeline Terminal: a plain click opens a home shell at once; ⌥-click and the menu open the dialog', async ({ page }) => {
     const env = loadEnv();
     await endLiveSessions(env);
-    // Sessions that just ended linger on Live work for five minutes: start the page's
-    // clock past that, so Live work shows its empty state with the Terminal button.
+    // Sessions that just ended linger on Pipeline for five minutes: start the page's
+    // clock past that, so Pipeline shows its empty state with the Terminal button.
     await page.clock.install({ time: Date.now() + 6 * 60_000 });
     const posts = recordSessions(page);
     await signIn(page, env, '/work');
-    const term = page.getByTestId('live-work-terminal');
+    const term = page.getByTestId('pipeline-terminal');
     await expect(term).toBeVisible();
 
     // ⌥-click: the dialog, as a terminal, nothing known.

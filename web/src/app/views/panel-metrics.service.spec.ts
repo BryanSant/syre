@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  LIVE_WORK_CHROME_PX,
-  LIVE_WORK_MAX_TITLE_SAMPLE,
+  PIPELINE_CHROME_PX,
+  PIPELINE_MAX_TITLE_SAMPLE,
   PanelMetricsService,
   ceilPanelPx,
   parsePx,
@@ -61,16 +61,16 @@ describe('PanelMetricsService', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const metrics = TestBed.inject(PanelMetricsService);
 
-    const baseLive = metrics.liveWorkWidth();
+    const basePipeline = metrics.pipelineWidth();
     const baseNeedsYou = metrics.needsYouMinWidth();
-    expect(baseLive).toBeGreaterThan(LIVE_WORK_CHROME_PX);
+    expect(basePipeline).toBeGreaterThan(PIPELINE_CHROME_PX);
     expect(baseNeedsYou).toBeGreaterThan(240);
 
     document.documentElement.style.setProperty('--sy-fs', '1.5px');
     metrics.refresh();
 
     expect(metrics.fsScale()).toBe(1.5);
-    expect(metrics.liveWorkWidth()).toBeGreaterThan(baseLive);
+    expect(metrics.pipelineWidth()).toBeGreaterThan(basePipeline);
     expect(metrics.needsYouMinWidth()).toBeGreaterThan(baseNeedsYou);
   });
 
@@ -83,10 +83,10 @@ describe('PanelMetricsService', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(fakeCtx);
 
     const metrics = TestBed.inject(PanelMetricsService);
-    const liveWidth = metrics.liveWorkWidth();
+    const pipelineWidth = metrics.pipelineWidth();
 
-    expect(measureText).toHaveBeenCalledWith(LIVE_WORK_MAX_TITLE_SAMPLE);
-    expect(liveWidth).toBe(LIVE_WORK_CHROME_PX + LIVE_WORK_MAX_TITLE_SAMPLE.length * 6);
+    expect(measureText).toHaveBeenCalledWith(PIPELINE_MAX_TITLE_SAMPLE);
+    expect(pipelineWidth).toBe(PIPELINE_CHROME_PX + PIPELINE_MAX_TITLE_SAMPLE.length * 6);
     expect(fakeCtx.font).toContain('12.5px');
   });
 });

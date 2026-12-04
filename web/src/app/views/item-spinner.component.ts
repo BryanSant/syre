@@ -5,7 +5,7 @@ import { ActivitySpinnerComponent } from '../shared/activity-spinner.component';
 import { SPINNER_LABEL_COLORS } from '../shared/spinner-logic';
 
 /**
- * A work item's live-work spinner with its activity word next to it (never colour alone):
+ * A work item's pipeline spinner with its activity word next to it (never colour alone):
  * Plan cards, Observe tile headers. `wordless` drops the word where the line already says it.
  */
 @Component({

@@ -91,14 +91,14 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
     // Give the mock driver a moment to emit its banner into the ring buffer.
     await page.waitForTimeout(450);
 
-    // Open it: from Live work on desktop; on a phone from the inbox's working list, then its full view.
+    // Open it: from Pipeline on desktop; on a phone from the inbox's working list, then its full view.
     if (isMobile) {
       await page.getByTestId('mobile-working').click();
       await page.locator(`[data-work-item="${taskSid}"]`).click();
       await expect(page).toHaveURL(new RegExp(`/inbox/${taskSid}$`));
       await page.getByRole('link', { name: 'Open full view' }).click();
     } else {
-      await page.locator(`aside[aria-label="Live work"] [data-work-item="${taskSid}"] button.sy-lw-open`).click();
+      await page.locator(`aside[aria-label="Pipeline"] [data-work-item="${taskSid}"] button.sy-pl-open`).click();
     }
     await expect(page).toHaveURL(new RegExp(`/work/${taskSid}$`));
     await expect(page.getByTestId('work-tabs').locator(`[data-tab="${taskSid}"]`).getByRole('tab')).toHaveAttribute('aria-selected', 'true');

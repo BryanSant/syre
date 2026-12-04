@@ -10,8 +10,8 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { WorkItem } from '../../core/state/work-logic';
 import { resetTooltipWarmState } from '../../shared/tooltip.directive';
 import { WorkViewComponent } from './work-view.component';
-import { DONE_FADE_OUT_MS, DONE_HOLD_MS } from './live-work-logic';
-import { LiveWorkComponent } from './live-work.component';
+import { DONE_FADE_OUT_MS, DONE_HOLD_MS } from './pipeline-logic';
+import { PipelineRailComponent } from './pipeline-rail.component';
 import { SessionTabComponent } from './session-tab.component';
 import { TerminalTabComponent } from './terminal-tab.component';
 import { ViewUiStore } from '../view-ui.store';
@@ -572,7 +572,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     expect(navSpy).toHaveBeenCalledWith(['/work']);
   });
 
-  it('holds Live Work done checkmark and settlement tooltip for 1 minute then fades into idle', () => {
+  it('holds Pipeline done checkmark and settlement tooltip for 1 minute then fades into idle', () => {
     vi.useFakeTimers();
     try {
       const base = Date.parse('2026-12-03T18:00:00Z');
@@ -596,7 +596,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
           updated_at: new Date(base).toISOString(),
         } as ChatSession,
       ]);
-      const settlement = 'Updated the Live Work row lifecycle and verified all unit tests pass.';
+      const settlement = 'Updated the Pipeline row lifecycle and verified all unit tests pass.';
       TestBed.inject(ActivityStore).apply({
         chat_id: 'c-done',
         worker_id: 'w1',
@@ -607,7 +607,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
         at: new Date(base).toISOString(),
       });
 
-      const fixture = TestBed.createComponent(LiveWorkComponent);
+      const fixture = TestBed.createComponent(PipelineRailComponent);
       fixture.detectChanges();
       const el = fixture.nativeElement as HTMLElement;
 

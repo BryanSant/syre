@@ -32,7 +32,7 @@ import {
   formatRelativeAge,
   nextStoryTransitionAt,
   queuedLabel,
-} from './work/live-work-logic';
+} from './work/pipeline-logic';
 import {
   askAvailability,
   clockSkewNote,
@@ -248,7 +248,7 @@ describe('spinner logic', () => {
   });
 });
 
-describe('live-work story', () => {
+describe('pipeline story', () => {
   it('tells each project: headline, bar, summary, in-flight, queued, fading done', () => {
     const tasks = [
       task('a', 'running'),
@@ -334,7 +334,7 @@ describe('live-work story', () => {
     const lines = story.flatMap((p) => [...p.inFlight, ...p.done]);
     expect(lines.find((l) => l.id === 'open')?.state).toBe('idle');
     expect(lines.some((l) => l.id === 'closed')).toBe(false);
-    // A chat whose engine just closed leaves Live work immediately (belongs in History, not fading done).
+    // A chat whose engine just closed leaves Pipeline immediately (belongs in History, not fading done).
     expect(lines.some((l) => l.id === 'just-closed')).toBe(false);
     expect(story[0].bar.done).toBe(0);
   });
@@ -458,7 +458,7 @@ describe('live-work story', () => {
   });
 });
 
-describe('live-work machine view (SYR-HQ2YG)', () => {
+describe('pipeline machine view (SYR-HQ2YG)', () => {
   const ids = (ls: { key: string }[]) => ls.map((l) => l.key).sort();
 
   it('regroups the project story by machine and lists the same items', () => {
@@ -772,7 +772,7 @@ describe('machine roles (SYR-FSQP8)', () => {
   });
 });
 
-describe('live-work row marks (SYR-YCT3G)', () => {
+describe('pipeline row marks (SYR-YCT3G)', () => {
   it('maps a machine’s OS to its mark', async () => {
     const { osMarkIcon } = await import('../shared/spinner-logic');
     expect(['darwin', 'windows', 'linux', 'freebsd', undefined].map(osMarkIcon)).toEqual(['os-darwin', 'os-windows', 'os-linux', '', '']);
@@ -877,7 +877,7 @@ describe('nested child sessions (SYR-J8JNK)', () => {
   });
 });
 
-describe('live-work scoreboard (24h sliding window)', () => {
+describe('pipeline scoreboard (24h sliding window)', () => {
   it('formats relative ages as min ago / hours ago', () => {
     expect(formatRelativeAge(NOW - 20_000, NOW)).toBe('just now');
     expect(formatRelativeAge(NOW - 15 * 60_000, NOW)).toBe('15 min ago');
@@ -947,7 +947,7 @@ describe('live-work scoreboard (24h sliding window)', () => {
 
     expect(story.length).toBe(1);
     const p = story[0];
-    // Counts-only fallback headline ("3 done") is suppressed in Live Work.
+    // Counts-only fallback headline ("3 done") is suppressed in Pipeline.
     expect(p.headline).toBe('');
     // Idle chat is only in idle; done includes the 13h closed chat and 20h task, excluding the >24h items.
     expect(p.counts).toEqual({ needsYou: 0, active: 0, queued: 0, idle: 1, done: 2 });

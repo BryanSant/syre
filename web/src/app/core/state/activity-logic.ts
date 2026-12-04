@@ -17,7 +17,7 @@ import {
 } from '../models/activity.models';
 import { ChatSession, Project, Repo, Task, Worker, repoNonDefaultProjectIds, unambiguousRepoProjectId } from '../models/syre.models';
 
-/** Pure live-work logic (activity fallbacks, buckets, narration, grouping); see work.store.ts. */
+/** Pure pipeline logic (activity fallbacks, buckets, narration, grouping); see work.store.ts. */
 
 const TERMINAL_TASK = new Set(['completed', 'failed', 'canceled']);
 

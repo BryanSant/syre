@@ -17,12 +17,12 @@ import { SPINNER_LABEL_COLORS, SPINNER_WORDS, SpinnerDetail, osMarkIcon } from '
 import { SubagentState } from '../../core/models/activity.models';
 import { ViewUiStore } from '../view-ui.store';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { LiveWorkView, MachineOsTooltip, SCOREBOARD_CATEGORIES, ScoreboardCategory, ScoreboardItem, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, nextStoryTransitionAt, queuedLabel } from './live-work-logic';
+import { MachineOsTooltip, PipelineView, SCOREBOARD_CATEGORIES, ScoreboardCategory, ScoreboardItem, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, nextStoryTransitionAt, queuedLabel } from './pipeline-logic';
 import { ScoreboardDialogComponent } from './scoreboard-dialog.component';
 
-const VIEW_KEY = 'syre.liveWork.view';
+const VIEW_KEY = 'syre.pipeline.view';
 
-function loadView(): LiveWorkView {
+function loadView(): PipelineView {
   try {
     return localStorage.getItem(VIEW_KEY) === 'machine' ? 'machine' : 'project';
   } catch {
@@ -31,7 +31,7 @@ function loadView(): LiveWorkView {
 }
 
 /**
- * Work's left pane, "Live work": the project story. Per project its name, the
+ * Work's left pane, "Pipeline": the project story. Per project its name, the
  * orchestrator's headline (✦ marks orchestrator-written text), a segmented progress bar,
  * "N in flight on M machines · K queued", the in-flight lines (spinner, title, the 'now'
  * line coloured by state, the agent), the queue collapsed, and done lines fading out.
@@ -39,37 +39,37 @@ function loadView(): LiveWorkView {
  * right rail: an asking line links to the shared Needs-you dialog instead.
  */
 @Component({
-  selector: 'sy-live-work',
+  selector: 'sy-pipeline-rail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective, ScoreboardDialogComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
-      <h2 class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-live-work-heading">Live work</h2>
+      <h2 class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-pipeline-heading">Pipeline</h2>
       @if (!ui.firstRun()) {
-        <div class="sy-lw-seg" role="group" aria-label="Group live work by" data-testid="live-work-view">
+        <div class="sy-pl-seg" role="group" aria-label="Group pipeline by" data-testid="pipeline-view">
           @for (v of views; track v.id) {
-            <button type="button" class="sy-focusable sy-lw-seg-btn" [attr.aria-pressed]="view() === v.id" [attr.data-view]="v.id" (click)="setView(v.id)">{{ v.label }}</button>
+            <button type="button" class="sy-focusable sy-pl-seg-btn" [attr.aria-pressed]="view() === v.id" [attr.data-view]="v.id" (click)="setView(v.id)">{{ v.label }}</button>
           }
         </div>
       }
     </div>
     @if (ui.firstRun()) {
-      <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="live-work-empty">
+      <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="pipeline-empty">
         Every agent session on your machines shows up here, whether the orchestrator started it or you did, grouped by project or machine.
       </p>
     } @else if (story().length === 0) {
-      <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="live-work-empty">
+      <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="pipeline-empty">
         Nothing is running. Ask the orchestrator for something, or start a session.
       </p>
       <div class="px-3 pt-2 flex flex-wrap gap-1.5">
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="ui.newSession('chat')"><app-icon name="plus" [size]="12" />Agent chat</button>
       </div>
     } @else {
-      <nav class="sy-lw-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-live-work-heading" data-testid="live-work" syMotionReady [syMotionReset]="view()" syFlipGroup [syFlipTrigger]="groups()" [syFlipReset]="view()" [syFlipFadeNew]="false">
+      <nav class="sy-pl-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-pipeline-heading" data-testid="pipeline" syMotionReady [syMotionReset]="view()" syFlipGroup [syFlipTrigger]="groups()" [syFlipReset]="view()" [syFlipFadeNew]="false">
         @for (p of groups(); track p.key) {
-          <section class="sy-lw-project sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [attr.aria-labelledby]="'sy-lw-' + p.key" [attr.data-project]="view() === 'project' ? p.name : null" [attr.data-machine]="view() === 'machine' ? p.name : null">
+          <section class="sy-pl-project sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [attr.aria-labelledby]="'sy-pl-' + p.key" [attr.data-project]="view() === 'project' ? p.name : null" [attr.data-machine]="view() === 'machine' ? p.name : null">
             <div class="sy-row-inner">
             <div class="px-2 flex flex-col gap-[3px]">
               <div class="flex items-center gap-2">
@@ -78,7 +78,7 @@ function loadView(): LiveWorkView {
                     <sy-heat-avatar [machine]="m.machine" [size]="16" shape="round" />
                   }
                 }
-                <h3 class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate" [id]="'sy-lw-' + p.key">{{ p.name }}</h3>
+                <h3 class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate" [id]="'sy-pl-' + p.key">{{ p.name }}</h3>
                 @if (machineOf(p); as m) {
                   @if (statusText(m); as st) {
                     <span class="fs-11 text-[var(--sy-text-muted)] shrink-0" data-testid="machine-status">{{ st }}</span>
@@ -97,20 +97,20 @@ function loadView(): LiveWorkView {
                   }
                 </p>
               }
-              <div class="sy-lw-cats" role="group" [attr.aria-label]="p.name + ' status counts (last 24 hours)'" data-testid="project-scoreboard-strip">
+              <div class="sy-pl-cats" role="group" [attr.aria-label]="p.name + ' status counts (last 24 hours)'" data-testid="project-scoreboard-strip">
                 @for (cat of categories; track cat.id) {
                   @let count = p.counts[cat.id];
                   <button
                     type="button"
-                    class="sy-focusable sy-lw-cat"
-                    [class]="'sy-focusable sy-lw-cat sy-lw-cat-' + cat.id + (count > 0 ? ' sy-lw-cat-nonzero' : ' sy-lw-cat-zero')"
+                    class="sy-focusable sy-pl-cat"
+                    [class]="'sy-focusable sy-pl-cat sy-pl-cat-' + cat.id + (count > 0 ? ' sy-pl-cat-nonzero' : ' sy-pl-cat-zero')"
                     [attr.data-category]="cat.id"
                     [attr.aria-label]="cat.label + ': ' + count + ' in the last 24 hours'"
                     (click)="openScoreboard(p, cat.id)"
                   >
-                    <span class="sy-lw-cat-label">{{ cat.label }}</span>
+                    <span class="sy-pl-cat-label">{{ cat.label }}</span>
                     @if (count > 0) {
-                      <span class="sy-lw-cat-badge font-mono-ide" [attr.data-testid]="'cat-count-' + cat.id" aria-hidden="true">{{ formatBadgeCount(count) }}</span>
+                      <span class="sy-pl-cat-badge font-mono-ide" [attr.data-testid]="'cat-count-' + cat.id" aria-hidden="true">{{ formatBadgeCount(count) }}</span>
                     }
                   </button>
                 }
@@ -129,9 +129,9 @@ function loadView(): LiveWorkView {
                   <div class="sy-row-inner">
                     <button
                       type="button"
-                      class="sy-focusable sy-lw-more"
+                      class="sy-focusable sy-pl-more"
                       [attr.aria-expanded]="isExpanded(p.key)"
-                      [attr.aria-controls]="'sy-lw-q-' + p.key"
+                      [attr.aria-controls]="'sy-pl-q-' + p.key"
                       data-testid="queued-toggle"
                       (click)="toggle(p.key)"
                     >
@@ -141,7 +141,7 @@ function loadView(): LiveWorkView {
                   </div>
                 </li>
                 @if (isExpanded(p.key)) {
-                  <li class="sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [id]="'sy-lw-q-' + p.key">
+                  <li class="sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [id]="'sy-pl-q-' + p.key">
                     <div class="sy-row-inner">
                       <ul class="m-0 p-0 list-none flex flex-col gap-px">
                         @for (l of p.queued; track l.key) {
@@ -181,16 +181,16 @@ function loadView(): LiveWorkView {
     }
 
     <ng-template #lineTpl let-l>
-      <div class="sy-lw-line" [class.sy-lw-active]="activeId() === l.id" [attr.data-work-item]="l.sid" [attr.data-state]="l.state" [syContextMenu]="lineMenuFor(l)">
+      <div class="sy-pl-line" [class.sy-pl-active]="activeId() === l.id" [attr.data-work-item]="l.sid" [attr.data-state]="l.state" [syContextMenu]="lineMenuFor(l)">
         <button
           type="button"
-          class="sy-focusable sy-lw-open"
+          class="sy-focusable sy-pl-open"
           [attr.aria-current]="activeId() === l.id ? 'true' : null"
           [disabled]="!l.item"
           (click)="openLine(l)"
         >
           @let tip = osTip(l);
-          <span class="sy-lw-os" [syTooltipTitle]="tip.title" [syTooltip]="tip.body" data-testid="live-os">
+          <span class="sy-pl-os" [syTooltipTitle]="tip.title" [syTooltip]="tip.body" data-testid="live-os">
             @if (osIcon(l); as icon) {
               <app-icon [name]="icon" [size]="15" />
             } @else {
@@ -205,8 +205,8 @@ function loadView(): LiveWorkView {
               <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">{{ l.project }}</span>
             }
             <span
-              class="sy-lw-now block truncate fs-11.5"
-              [class.sy-lw-now-fading]="l.doneFading"
+              class="sy-pl-now block truncate fs-11.5"
+              [class.sy-pl-now-fading]="l.doneFading"
               [attr.data-done-fading]="l.doneFading ? 'true' : null"
               [style.color]="colorOf(l)"
               [syTooltipTitle]="l.nowTooltipTitle"
@@ -224,7 +224,7 @@ function loadView(): LiveWorkView {
         @if (l.children?.length) {
           <button
             type="button"
-            class="sy-focusable sy-lw-child-toggle"
+            class="sy-focusable sy-pl-child-toggle"
             [attr.aria-expanded]="!isChildrenCollapsed(l.key)"
             [attr.aria-label]="(isChildrenCollapsed(l.key) ? 'Expand ' : 'Collapse ') + l.children.length + ' child ' + (l.children.length === 1 ? 'session' : 'sessions')"
             [syTooltip]="isChildrenCollapsed(l.key) ? 'Show ' + l.children.length + ' child ' + (l.children.length === 1 ? 'session' : 'sessions') : 'Hide child sessions'"
@@ -238,11 +238,11 @@ function loadView(): LiveWorkView {
           </button>
         }
         @if (l.state === 'asking') {
-          <button type="button" class="sy-focusable sy-lw-ask" data-testid="line-needs-you" [attr.aria-label]="'Needs you: ' + l.title" (click)="openNeedsYou(l)">→ Needs you</button>
+          <button type="button" class="sy-focusable sy-pl-ask" data-testid="line-needs-you" [attr.aria-label]="'Needs you: ' + l.title" (click)="openNeedsYou(l)">→ Needs you</button>
         }
       </div>
       @if (l.children?.length && !isChildrenCollapsed(l.key)) {
-        <ul class="sy-lw-children" data-testid="child-lines">
+        <ul class="sy-pl-children" data-testid="child-lines">
           @for (c of l.children; track c.key) {
             <li>
               <ng-container *ngTemplateOutlet="childLineTpl; context: { $implicit: c }" />
@@ -253,10 +253,10 @@ function loadView(): LiveWorkView {
     </ng-template>
 
     <ng-template #childLineTpl let-c>
-      <div class="sy-lw-line sy-lw-child-line" [class.sy-lw-active]="activeId() === c.id" [attr.data-work-item]="c.sid" [attr.data-state]="c.state" data-testid="child-line" [syContextMenu]="lineMenuFor(c)">
+      <div class="sy-pl-line sy-pl-child-line" [class.sy-pl-active]="activeId() === c.id" [attr.data-work-item]="c.sid" [attr.data-state]="c.state" data-testid="child-line" [syContextMenu]="lineMenuFor(c)">
         <button
           type="button"
-          class="sy-focusable sy-lw-open sy-lw-child-open"
+          class="sy-focusable sy-pl-open sy-pl-child-open"
           [attr.aria-current]="activeId() === c.id ? 'true' : null"
           [disabled]="!c.item"
           (click)="openLine(c)"
@@ -265,8 +265,8 @@ function loadView(): LiveWorkView {
           <span class="flex-1 min-w-0">
             <span class="block truncate fs-12 text-[var(--sy-text-secondary)]" [syTooltip]="c.title">{{ c.title }}</span>
             <span
-              class="sy-lw-now block truncate fs-11"
-              [class.sy-lw-now-fading]="c.doneFading"
+              class="sy-pl-now block truncate fs-11"
+              [class.sy-pl-now-fading]="c.doneFading"
               [style.color]="colorOf(c)"
               [syTooltipTitle]="c.nowTooltipTitle"
               [syTooltip]="c.nowTitle"
@@ -280,7 +280,7 @@ function loadView(): LiveWorkView {
         @if (c.children?.length) {
           <button
             type="button"
-            class="sy-focusable sy-lw-child-toggle"
+            class="sy-focusable sy-pl-child-toggle"
             [attr.aria-expanded]="!isChildrenCollapsed(c.key)"
             [attr.aria-label]="(isChildrenCollapsed(c.key) ? 'Expand ' : 'Collapse ') + c.children.length + ' child ' + (c.children.length === 1 ? 'session' : 'sessions')"
             data-testid="children-toggle"
@@ -293,11 +293,11 @@ function loadView(): LiveWorkView {
           </button>
         }
         @if (c.state === 'asking') {
-          <button type="button" class="sy-focusable sy-lw-ask" data-testid="line-needs-you" [attr.aria-label]="'Needs you: ' + c.title" (click)="openNeedsYou(c)">→ Needs you</button>
+          <button type="button" class="sy-focusable sy-pl-ask" data-testid="line-needs-you" [attr.aria-label]="'Needs you: ' + c.title" (click)="openNeedsYou(c)">→ Needs you</button>
         }
       </div>
       @if (c.children?.length && !isChildrenCollapsed(c.key)) {
-        <ul class="sy-lw-children" data-testid="child-lines">
+        <ul class="sy-pl-children" data-testid="child-lines">
           @for (gc of c.children; track gc.key) {
             <li>
               <ng-container *ngTemplateOutlet="childLineTpl; context: { $implicit: gc }" />
@@ -308,10 +308,10 @@ function loadView(): LiveWorkView {
     </ng-template>
   `,
   styles: `
-    .sy-lw-scroll {
+    .sy-pl-scroll {
       scrollbar-gutter: stable;
     }
-    .sy-lw-os {
+    .sy-pl-os {
       display: inline-flex;
       flex: none;
       align-items: center;
@@ -319,14 +319,14 @@ function loadView(): LiveWorkView {
       width: 16px;
       color: var(--sy-text-secondary);
     }
-    .sy-lw-seg {
+    .sy-pl-seg {
       display: inline-flex;
       padding: 2px;
       gap: 2px;
       border-radius: var(--sy-radius-md);
       background: rgba(255, 255, 255, 0.05);
     }
-    .sy-lw-seg-btn {
+    .sy-pl-seg-btn {
       padding: 2px 8px;
       border: 0;
       border-radius: var(--sy-radius-sm);
@@ -335,19 +335,19 @@ function loadView(): LiveWorkView {
       font-size: calc(var(--sy-fs) * 11.5);
       cursor: pointer;
     }
-    .sy-lw-seg-btn[aria-pressed='true'] {
+    .sy-pl-seg-btn[aria-pressed='true'] {
       background: var(--sy-blue-soft);
       color: var(--sy-text);
     }
-    .sy-lw-project {
+    .sy-pl-project {
       padding: 10px 0 6px;
       border-top: 1px solid rgba(255, 255, 255, 0.05);
     }
-    .sy-lw-project:first-child {
+    .sy-pl-project:first-child {
       border-top: 0;
       padding-top: 2px;
     }
-    .sy-lw-cats {
+    .sy-pl-cats {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 4px;
@@ -355,7 +355,7 @@ function loadView(): LiveWorkView {
       margin-top: 8px;
       margin-bottom: 2px;
     }
-    .sy-lw-cat {
+    .sy-pl-cat {
       position: relative;
       display: flex;
       align-items: center;
@@ -375,28 +375,28 @@ function loadView(): LiveWorkView {
       cursor: pointer;
       transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
     }
-    :host-context([data-theme='light']) .sy-lw-cat {
+    :host-context([data-theme='light']) .sy-pl-cat {
       border-color: rgba(0, 0, 0, 0.09);
       background: rgba(0, 0, 0, 0.025);
     }
-    .sy-lw-cat:hover {
+    .sy-pl-cat:hover {
       background: var(--sy-raised);
       color: var(--sy-text);
     }
-    .sy-lw-cat-zero {
+    .sy-pl-cat-zero {
       opacity: 0.6;
     }
-    .sy-lw-cat-zero:hover {
+    .sy-pl-cat-zero:hover {
       opacity: 1;
     }
-    .sy-lw-cat-label {
+    .sy-pl-cat-label {
       display: block;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .sy-lw-cat-badge {
+    .sy-pl-cat-badge {
       position: absolute;
       top: -7px;
       right: -2px;
@@ -417,65 +417,65 @@ function loadView(): LiveWorkView {
       color: var(--sy-text);
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     }
-    .sy-lw-cat-needsYou.sy-lw-cat-nonzero {
+    .sy-pl-cat-needsYou.sy-pl-cat-nonzero {
       background: var(--sy-amber-soft);
       border-color: var(--sy-amber-border);
       color: var(--sy-amber-fg);
     }
-    .sy-lw-cat-needsYou .sy-lw-cat-badge {
+    .sy-pl-cat-needsYou .sy-pl-cat-badge {
       background: var(--sy-amber);
       color: #1b1406;
     }
-    .sy-lw-cat-active.sy-lw-cat-nonzero {
+    .sy-pl-cat-active.sy-pl-cat-nonzero {
       background: var(--sy-blue-soft);
       border-color: rgba(96, 165, 250, 0.35);
       color: var(--sy-blue);
     }
-    .sy-lw-cat-active .sy-lw-cat-badge {
+    .sy-pl-cat-active .sy-pl-cat-badge {
       background: var(--sy-blue);
       color: #ffffff;
     }
-    .sy-lw-cat-queued.sy-lw-cat-nonzero {
+    .sy-pl-cat-queued.sy-pl-cat-nonzero {
       background: var(--sy-raised);
       border-color: var(--sy-raised-strong);
       color: var(--sy-text-secondary);
     }
-    .sy-lw-cat-idle.sy-lw-cat-nonzero {
+    .sy-pl-cat-idle.sy-pl-cat-nonzero {
       background: var(--sy-raised);
       border-color: var(--sy-raised-strong);
       color: var(--sy-text-secondary);
     }
-    .sy-lw-cat-done.sy-lw-cat-nonzero {
+    .sy-pl-cat-done.sy-pl-cat-nonzero {
       background: var(--sy-green-soft);
       border-color: rgba(74, 222, 128, 0.3);
       color: #a8dbb3;
     }
-    .sy-lw-cat-done .sy-lw-cat-badge {
+    .sy-pl-cat-done .sy-pl-cat-badge {
       background: var(--sy-green);
       color: #0b2413;
     }
-    :host-context([data-theme='light']) .sy-lw-cat-done.sy-lw-cat-nonzero {
+    :host-context([data-theme='light']) .sy-pl-cat-done.sy-pl-cat-nonzero {
       color: #145328;
     }
-    :host-context([data-theme='light']) .sy-lw-cat-done .sy-lw-cat-badge {
+    :host-context([data-theme='light']) .sy-pl-cat-done .sy-pl-cat-badge {
       color: #ffffff;
     }
-    :host-context([data-theme='light']) .sy-lw-cat-needsYou .sy-lw-cat-badge {
+    :host-context([data-theme='light']) .sy-pl-cat-needsYou .sy-pl-cat-badge {
       color: #ffffff;
     }
-    .sy-lw-line {
+    .sy-pl-line {
       display: flex;
       align-items: center;
       border-radius: var(--sy-radius-md);
     }
-    .sy-lw-line:hover,
-    .sy-lw-line.sy-lw-active {
+    .sy-pl-line:hover,
+    .sy-pl-line.sy-pl-active {
       background: rgba(255, 255, 255, 0.05);
     }
-    .sy-lw-line.sy-lw-active {
+    .sy-pl-line.sy-pl-active {
       background: var(--sy-blue-soft);
     }
-    .sy-lw-open {
+    .sy-pl-open {
       flex: 1;
       min-width: 0;
       display: flex;
@@ -488,10 +488,10 @@ function loadView(): LiveWorkView {
       text-align: left;
       cursor: pointer;
     }
-    .sy-lw-open:disabled {
+    .sy-pl-open:disabled {
       cursor: default;
     }
-    .sy-lw-ask {
+    .sy-pl-ask {
       flex: none;
       margin-right: 6px;
       padding: 3px 7px;
@@ -504,11 +504,11 @@ function loadView(): LiveWorkView {
       white-space: nowrap;
       cursor: pointer;
     }
-    .sy-lw-ask:hover {
+    .sy-pl-ask:hover {
       background: var(--sy-amber-soft-hover);
       color: var(--sy-amber-fg-hover);
     }
-    .sy-lw-more {
+    .sy-pl-more {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -522,10 +522,10 @@ function loadView(): LiveWorkView {
       text-align: left;
       cursor: pointer;
     }
-    .sy-lw-more:hover {
+    .sy-pl-more:hover {
       background: rgba(255, 255, 255, 0.05);
     }
-    .sy-lw-child-toggle {
+    .sy-pl-child-toggle {
       flex: none;
       display: inline-flex;
       align-items: center;
@@ -539,11 +539,11 @@ function loadView(): LiveWorkView {
       font-size: calc(var(--sy-fs) * 11);
       cursor: pointer;
     }
-    .sy-lw-child-toggle:hover {
+    .sy-pl-child-toggle:hover {
       background: rgba(255, 255, 255, 0.07);
       color: var(--sy-text);
     }
-    .sy-lw-children {
+    .sy-pl-children {
       margin: 1px 0 3px 26px;
       padding: 0 0 0 8px;
       list-style: none;
@@ -552,24 +552,24 @@ function loadView(): LiveWorkView {
       flex-direction: column;
       gap: 1px;
     }
-    .sy-lw-child-open {
+    .sy-pl-child-open {
       gap: 8px;
       padding: 4px 8px 4px 6px;
     }
-    .sy-lw-now {
+    .sy-pl-now {
       transition: opacity 550ms ease-out;
     }
-    .sy-lw-now.sy-lw-now-fading {
+    .sy-pl-now.sy-pl-now-fading {
       opacity: 0;
     }
     @media (prefers-reduced-motion: reduce) {
-      .sy-lw-now {
+      .sy-pl-now {
         transition: none;
       }
     }
   `,
 })
-export class LiveWorkComponent {
+export class PipelineRailComponent {
   readonly activeId = input('');
   readonly open = output<WorkItem>();
   readonly ui = inject(ViewUiStore);
@@ -579,7 +579,7 @@ export class LiveWorkComponent {
     return () => {
       const items: ContextMenuEntry[] = [
         {
-          id: 'lw-open',
+          id: 'pl-open',
           label: 'Open Session',
           disabled: !l.item,
           action: () => this.openLine(l),
@@ -587,7 +587,7 @@ export class LiveWorkComponent {
       ];
       if (l.state === 'asking') {
         items.push({
-          id: 'lw-needs-you',
+          id: 'pl-needs-you',
           label: 'Respond (Needs You)',
           icon: 'bell',
           action: () => this.openNeedsYou(l),
@@ -596,7 +596,7 @@ export class LiveWorkComponent {
       items.push(
         { type: 'separator' },
         {
-          id: 'lw-copy-title',
+          id: 'pl-copy-title',
           label: 'Copy Title',
           icon: 'copy',
           action: () => this.contextMenu.copyText(l.title),
@@ -604,7 +604,7 @@ export class LiveWorkComponent {
       );
       if (l.sid) {
         items.push({
-          id: 'lw-copy-sid',
+          id: 'pl-copy-sid',
           label: 'Copy Session ID',
           icon: 'link',
           action: () => this.contextMenu.copyText(l.sid!),
@@ -647,8 +647,8 @@ export class LiveWorkComponent {
   });
 
   /** The grouping, a per-viewer preference that survives reloads. */
-  readonly view = signal<LiveWorkView>(loadView());
-  readonly views: { id: LiveWorkView; label: string }[] = [
+  readonly view = signal<PipelineView>(loadView());
+  readonly views: { id: PipelineView; label: string }[] = [
     { id: 'project', label: 'Project' },
     { id: 'machine', label: 'Machine' },
   ];
@@ -671,7 +671,7 @@ export class LiveWorkComponent {
     });
   }
 
-  setView(v: LiveWorkView): void {
+  setView(v: PipelineView): void {
     this.view.set(v);
     try {
       localStorage.setItem(VIEW_KEY, v);

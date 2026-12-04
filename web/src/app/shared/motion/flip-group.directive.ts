@@ -18,7 +18,7 @@ function reducedMotion(): boolean {
 /**
  * Lightweight cross-container FLIP (First-Last-Invert-Play) directive using the native
  * Web Animations API. Any descendant with `[data-flip-id]` glides smoothly when its
- * position changes (e.g. Work board cards crossing lanes, or Live Work rows reordering).
+ * position changes (e.g. Work board cards crossing lanes, or Pipeline rows reordering).
  *
  * Initial mount and `[syFlipReset]` changes are instant.
  */

@@ -4,7 +4,7 @@ import { ControlLabel } from '../core/state/work-logic';
 import { AGENT_MARKS } from './agent-marks';
 
 /**
- * The live-work spinner (signed-off design, style A): the avatar fill is the machine and how
+ * The pipeline spinner (signed-off design, style A): the avatar fill is the machine and how
  * hot it runs, the ring around it is what the agent is doing. Pure helpers here; the
  * component is shared/activity-spinner.component.ts.
  */
@@ -103,7 +103,7 @@ export function spinnerDetailOf(a: Pick<SessionActivity, 'state' | 'shells' | 's
 }
 
 /**
- * The counts a live-work line mentions: "3 shells · 2 sub-agents" (with "left running"
+ * The counts a pipeline line mentions: "3 shells · 2 sub-agents" (with "left running"
  * once the session is done). '' when none.
  */
 export function detailPhrase(d: SpinnerDetail | null | undefined, done = false): string {

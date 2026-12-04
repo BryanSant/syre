@@ -10,7 +10,7 @@ import { OrchestratorStore } from './orchestrator.store';
 import { QuestionsStore } from './questions.store';
 import { TakenControlStore } from './taken-control.store';
 import { AgentChatStore } from './agent-chat.store';
-import { terminalState } from '../../views/work/live-work-logic';
+import { terminalState } from '../../views/work/pipeline-logic';
 import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, spinnerDetailOf, spinnerMachine, spinnerStateOf } from '../../shared/spinner-logic';
 import { ProjectGroup, WorkColumn, WorkItem, buildWorkItems, groupByProject } from './work-logic';
 
@@ -28,7 +28,7 @@ export interface ItemSpinner {
 
 /**
  * Selectors over every store for the mode UI: the work list (tasks and agent chats as
- * WorkItems), live work by project, the board, counts. Views read these instead of the
+ * WorkItems), pipeline by project, the board, counts. Views read these instead of the
  * raw stores so richer sources (activity state, machine heat, narration) can be swapped
  * in here.
  */
@@ -43,7 +43,7 @@ export class WorkStore {
   private readonly activity = inject(ActivityStore);
   private readonly api = inject(ApiClientService);
 
-  // --- live-work view model (activity, narration; feat/activity-data) ---
+  // --- pipeline view model (activity, narration; feat/activity-data) ---
 
   /**
    * Every task and agent chat grouped by project with counts (running / queued / needs you /
@@ -61,7 +61,7 @@ export class WorkStore {
     });
   });
 
-  /** Every live-work item by "task:<id>" / "chat:<id>". */
+  /** Every pipeline item by "task:<id>" / "chat:<id>". */
   readonly itemsByKey = computed(() => {
     const out: Record<string, ActivityWorkItem> = {};
     for (const g of this.projectGroups()) for (const it of g.items) out[`${it.kind}:${it.id}`] = it;
@@ -120,7 +120,7 @@ export class WorkStore {
       chatStatus: (id) => transcripts[id]?.status,
       chatNow: (id) => transcripts[id]?.subtitle ?? '',
     });
-    // Live work says what it is doing now: the orchestrator's narration or the live activity.
+    // Pipeline says what it is doing now: the orchestrator's narration or the live activity.
     return built.map((it) => {
       const a = narrated[`${it.kind}:${it.id}`];
       if (!a || !it.live || (a.nowSource !== 'orchestrator' && a.nowSource !== 'activity') || !a.now) return it;
@@ -129,7 +129,7 @@ export class WorkStore {
   });
 
   /**
-   * The live-work spinner for each item (ring state from activity + control, the machine's
+   * The pipeline spinner for each item (ring state from activity + control, the machine's
    * heat in the avatar): Work cards, Wall tiles, session headers.
    */
   readonly spinnerById = computed(() => {

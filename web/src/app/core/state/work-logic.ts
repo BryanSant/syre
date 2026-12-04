@@ -476,7 +476,7 @@ const LIVE_ORDER: Record<ControlLabel, number> = {
   DONE: 11,
 };
 
-/** Live work grouped by project (busiest first); inside a group by attention, then age. */
+/** Pipeline work grouped by project (busiest first); inside a group by attention, then age. */
 export function groupByProject(items: readonly WorkItem[]): ProjectGroup[] {
   const map = new Map<string, ProjectGroup>();
   for (const it of items) {
