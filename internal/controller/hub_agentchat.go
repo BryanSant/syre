@@ -122,6 +122,7 @@ type agentChatRT struct {
 	mcpSrv        *mcp.Server
 	mcpFleet      bool
 	mcpTicketID   string
+	mcpProfileKey string
 	asks          map[string]*pendingAsk
 	// followUps are messages for the agent queued while it was mid-turn (Fleet's "Ask
 	// agent to stop it"); sent as the next prompt when the turn ends.

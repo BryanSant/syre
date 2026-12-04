@@ -21,11 +21,13 @@ import (
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
+	"github.com/BryanSant/syre/internal/mcpbridge"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/tray"
 	"github.com/BryanSant/syre/internal/winapp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 )
 
@@ -309,6 +311,20 @@ func newServeCmd() *cobra.Command {
 	return cmd
 }
 
+func mcpBridgeConfig(t hubTarget) mcpbridge.Config {
+	headers := map[string]string{
+		"X-Syre-Client": "mcp",
+		"User-Agent":    "syre/" + version,
+	}
+	if strings.TrimSpace(t.Token) != "" {
+		headers["Authorization"] = "Bearer " + strings.TrimSpace(t.Token)
+	}
+	return mcpbridge.Config{
+		URL:     strings.TrimRight(t.URL, "/") + "/mcp",
+		Headers: headers,
+	}
+}
+
 func newMCPCmd() *cobra.Command {
 	var (
 		controllerURL string
@@ -316,12 +332,12 @@ func newMCPCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "mcp",
-		Short: "Run the Syre MCP server over stdio bridged to a syre controller",
+		Short: "Run the Syre MCP server over stdio bridged to a syre controller's /mcp endpoint",
 		RunE: func(_ *cobra.Command, _ []string) error {
 			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
-			client := newHubClient(resolveHub(controllerURL, token, ""), "mcp")
-			return controller.RunMCPStdio(ctx, client, version)
+			cfg := mcpBridgeConfig(resolveHub(controllerURL, token, ""))
+			return mcpbridge.Run(ctx, cfg, &mcp.StdioTransport{})
 		},
 	}
 	addClientFlags(cmd, &controllerURL, &token)

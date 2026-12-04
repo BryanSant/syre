@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -59,33 +60,123 @@ func (t headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return t.base.RoundTrip(r)
 }
 
-// Run connects to cfg.URL, mirrors its tools, and serves them on transport (stdio in
-// production) until ctx ends or the client disconnects.
+// Run connects to cfg.URL, mirrors its tools, resources, server instructions, and
+// list-changed notifications, and serves them on transport (stdio in production) until
+// ctx ends or the client disconnects.
 func Run(ctx context.Context, cfg Config, transport mcp.Transport) error {
 	if cfg.URL == "" {
 		return errors.New("no MCP URL to bridge to")
 	}
 	// No overall timeout: ask_user blocks until the user answers (up to the hub's limit).
 	hc := &http.Client{Transport: headerTransport{base: http.DefaultTransport, headers: cfg.Headers}}
-	client := mcp.NewClient(&mcp.Implementation{Name: "syred-mcp-bridge", Version: "1"}, nil)
-	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	upstream, err := client.Connect(cctx, &mcp.StreamableClientTransport{Endpoint: cfg.URL, HTTPClient: hc}, nil)
-	cancel()
+
+	st := &bridgeState{
+		toolNames:    map[string]struct{}{},
+		resourceURIs: map[string]struct{}{},
+		templateURIs: map[string]struct{}{},
+	}
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "syred-mcp-bridge", Version: "1"}, &mcp.ClientOptions{
+		ToolListChangedHandler: func(_ context.Context, _ *mcp.ToolListChangedRequest) {
+			go func() {
+				sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				defer cancel()
+				_ = st.syncTools(sctx)
+			}()
+		},
+		ResourceListChangedHandler: func(_ context.Context, _ *mcp.ResourceListChangedRequest) {
+			go func() {
+				sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				defer cancel()
+				_ = st.syncResources(sctx)
+			}()
+		},
+		ResourceUpdatedHandler: func(_ context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
+			if req == nil || req.Params == nil {
+				return
+			}
+			uri := req.Params.URI
+			go func() {
+				st.mu.Lock()
+				srv := st.server
+				st.mu.Unlock()
+				if srv != nil {
+					_ = srv.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: uri})
+				}
+			}()
+		},
+	})
+
+	// Pass the long-lived ctx (not a short-lived timeout context): StreamableClientTransport
+	// binds its standalone SSE notification stream to the Connect context.
+	upstream, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: cfg.URL, HTTPClient: hc}, nil)
 	if err != nil {
 		return fmt.Errorf("connect to %s: %w", cfg.URL, err)
 	}
 	defer func() { _ = upstream.Close() }()
 
+	initRes := upstream.InitializeResult()
+	var srvOpts *mcp.ServerOptions
+	if initRes != nil {
+		opts := &mcp.ServerOptions{Instructions: initRes.Instructions}
+		if initRes.Capabilities != nil && initRes.Capabilities.Resources != nil && initRes.Capabilities.Resources.Subscribe {
+			opts.SubscribeHandler = func(sctx context.Context, req *mcp.SubscribeRequest) error {
+				return upstream.Subscribe(sctx, &mcp.SubscribeParams{URI: req.Params.URI})
+			}
+			opts.UnsubscribeHandler = func(sctx context.Context, req *mcp.UnsubscribeRequest) error {
+				return upstream.Unsubscribe(sctx, &mcp.UnsubscribeParams{URI: req.Params.URI})
+			}
+		}
+		if opts.Instructions != "" || opts.SubscribeHandler != nil {
+			srvOpts = opts
+		}
+	}
+
+	server := mcp.NewServer(&mcp.Implementation{Name: "syre", Version: "1"}, srvOpts)
+	st.mu.Lock()
+	st.upstream = upstream
+	st.server = server
+	st.hasResources = initRes != nil && initRes.Capabilities != nil && initRes.Capabilities.Resources != nil
+	st.mu.Unlock()
+
 	lctx, lcancel := context.WithTimeout(ctx, 30*time.Second)
-	tools, err := upstream.ListTools(lctx, nil)
+	err = st.syncTools(lctx)
+	if err == nil && st.hasResources {
+		err = st.syncResources(lctx)
+	}
 	lcancel()
+	if err != nil {
+		return err
+	}
+	return server.Run(ctx, transport)
+}
+
+type bridgeState struct {
+	mu           sync.Mutex
+	upstream     *mcp.ClientSession
+	server       *mcp.Server
+	hasResources bool
+	toolNames    map[string]struct{}
+	resourceURIs map[string]struct{}
+	templateURIs map[string]struct{}
+}
+
+func (s *bridgeState) syncTools(ctx context.Context) error {
+	s.mu.Lock()
+	upstream := s.upstream
+	server := s.server
+	s.mu.Unlock()
+	if upstream == nil || server == nil {
+		return nil
+	}
+	listed, err := upstream.ListTools(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("list tools: %w", err)
 	}
-
-	server := mcp.NewServer(&mcp.Implementation{Name: "syre", Version: "1"}, nil)
-	for _, t := range tools.Tools {
+	next := make(map[string]struct{}, len(listed.Tools))
+	for _, t := range listed.Tools {
 		name := t.Name
+		next[name] = struct{}{}
 		server.AddTool(t, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			var args any
 			if req != nil && req.Params != nil && len(req.Params.Arguments) > 0 {
@@ -96,5 +187,74 @@ func Run(ctx context.Context, cfg Config, transport mcp.Transport) error {
 			return upstream.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 		})
 	}
-	return server.Run(ctx, transport)
+	s.mu.Lock()
+	var removed []string
+	for old := range s.toolNames {
+		if _, ok := next[old]; !ok {
+			removed = append(removed, old)
+		}
+	}
+	s.toolNames = next
+	s.mu.Unlock()
+	if len(removed) > 0 {
+		server.RemoveTools(removed...)
+	}
+	return nil
+}
+
+func (s *bridgeState) syncResources(ctx context.Context) error {
+	s.mu.Lock()
+	upstream := s.upstream
+	server := s.server
+	hasResources := s.hasResources
+	s.mu.Unlock()
+	if upstream == nil || server == nil || !hasResources {
+		return nil
+	}
+
+	readHandler := func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		return upstream.ReadResource(ctx, &mcp.ReadResourceParams{URI: req.Params.URI})
+	}
+
+	listed, err := upstream.ListResources(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("list resources: %w", err)
+	}
+	nextRes := make(map[string]struct{}, len(listed.Resources))
+	for _, r := range listed.Resources {
+		nextRes[r.URI] = struct{}{}
+		server.AddResource(r, readHandler)
+	}
+
+	nextTmpl := map[string]struct{}{}
+	if tmpls, tErr := upstream.ListResourceTemplates(ctx, nil); tErr == nil && tmpls != nil {
+		for _, tmpl := range tmpls.ResourceTemplates {
+			nextTmpl[tmpl.URITemplate] = struct{}{}
+			server.AddResourceTemplate(tmpl, readHandler)
+		}
+	}
+
+	s.mu.Lock()
+	var removedRes, removedTmpl []string
+	for old := range s.resourceURIs {
+		if _, ok := nextRes[old]; !ok {
+			removedRes = append(removedRes, old)
+		}
+	}
+	for old := range s.templateURIs {
+		if _, ok := nextTmpl[old]; !ok {
+			removedTmpl = append(removedTmpl, old)
+		}
+	}
+	s.resourceURIs = nextRes
+	s.templateURIs = nextTmpl
+	s.mu.Unlock()
+
+	if len(removedRes) > 0 {
+		server.RemoveResources(removedRes...)
+	}
+	if len(removedTmpl) > 0 {
+		server.RemoveResourceTemplates(removedTmpl...)
+	}
+	return nil
 }

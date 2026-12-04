@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -122,15 +123,93 @@ func jsonToolResult(v any) (*mcp.CallToolResult, any, error) {
 	}, v, nil
 }
 
+// SurfaceProfile shapes which MCP tools a fleet/Orchestrator server exposes.
+// The zero value allows all tools.
+type SurfaceProfile struct {
+	ReadOnly          bool
+	DisableSetPolicy  bool
+	DisableOverride   bool
+	DisableControl    bool
+	DisableManageWork bool
+	DisableReply      bool
+	DisableMemory     bool
+	// AllowTools, when non-empty, restricts registration strictly to the named tools.
+	AllowTools []string
+	// DenyTools omits any named tools even when otherwise enabled.
+	DenyTools []string
+}
+
+// Allows reports whether tool name may be registered under p.
+func (p SurfaceProfile) Allows(name string) bool {
+	if p.ReadOnly {
+		switch name {
+		case "manage_work", "control", "reply", "set_policy", "request_override", "memory":
+			return false
+		}
+	}
+	switch name {
+	case "set_policy":
+		if p.DisableSetPolicy {
+			return false
+		}
+	case "request_override":
+		if p.DisableOverride {
+			return false
+		}
+	case "control":
+		if p.DisableControl {
+			return false
+		}
+	case "manage_work":
+		if p.DisableManageWork {
+			return false
+		}
+	case "reply":
+		if p.DisableReply {
+			return false
+		}
+	case "memory":
+		if p.DisableMemory {
+			return false
+		}
+	}
+	if len(p.AllowTools) > 0 && !slices.Contains(p.AllowTools, name) {
+		return false
+	}
+	if slices.Contains(p.DenyTools, name) {
+		return false
+	}
+	return true
+}
+
+// Key returns a deterministic cache key for p so per-chat MCP handlers rebuild when
+// the active profile changes.
+func (p SurfaceProfile) Key() string {
+	allow := slices.Clone(p.AllowTools)
+	slices.Sort(allow)
+	deny := slices.Clone(p.DenyTools)
+	slices.Sort(deny)
+	return fmt.Sprintf("ro=%t;sp=%t;ov=%t;ct=%t;mw=%t;rp=%t;mm=%t;allow=%s;deny=%s",
+		p.ReadOnly, p.DisableSetPolicy, p.DisableOverride, p.DisableControl,
+		p.DisableManageWork, p.DisableReply, p.DisableMemory,
+		strings.Join(allow, ","), strings.Join(deny, ","),
+	)
+}
+
 // NewMCPServer constructs the external /mcp (and stdio) MCP server exposing Syre's
 // consolidated fleet tool surface. Undoing a user's action (resume/undrain) is refused
 // on /mcp and must be done in the UI or confirmed in an Orchestrator chat.
 func NewMCPServer(backend FleetBackend, version string, orch ...*orchestrator.Service) *mcp.Server {
+	return NewMCPServerWithProfile(backend, version, SurfaceProfile{}, orch...)
+}
+
+// NewMCPServerWithProfile constructs an external MCP server shaped by profile.
+func NewMCPServerWithProfile(backend FleetBackend, version string, profile SurfaceProfile, orch ...*orchestrator.Service) *mcp.Server {
 	var orchSvc *orchestrator.Service
 	if len(orch) > 0 {
 		orchSvc = orch[0]
 	}
-	srv := newMCPServer(backend, version, orchSvc, nil)
+	srv := newMCPServerWithProfile(backend, version, orchSvc, nil, profile)
 	if pb, ok := backend.(PulseBackend); ok {
 		pb.RegisterPulseMCPServer(srv)
 	}
@@ -140,6 +219,10 @@ func NewMCPServer(backend FleetBackend, version string, orch ...*orchestrator.Se
 // newMCPServer builds the consolidated fleet tool server. confirm is nil for external
 // /mcp (refuses resume/undrain) and set to chatConfirm for Orchestrator chats.
 func newMCPServer(backend FleetBackend, version string, orchSvc *orchestrator.Service, confirm confirmFunc) *mcp.Server {
+	return newMCPServerWithProfile(backend, version, orchSvc, confirm, SurfaceProfile{})
+}
+
+func newMCPServerWithProfile(backend FleetBackend, version string, orchSvc *orchestrator.Service, confirm confirmFunc, profile SurfaceProfile) *mcp.Server {
 	if version == "" {
 		version = "1.0.0"
 	}
@@ -179,20 +262,20 @@ func newMCPServer(backend FleetBackend, version string, orchSvc *orchestrator.Se
 	}
 
 	if sb, ok := backend.(SurfaceBackend); ok {
-		registerSurfaceTools(srv, sb, confirm)
+		registerSurfaceToolsWithProfile(srv, sb, confirm, profile)
 	}
 
-	if pb, ok := backend.(PolicyBackend); ok {
+	if pb, ok := backend.(PolicyBackend); ok && profile.Allows("set_policy") {
 		registerSetPolicyTool(srv, pb)
 	}
 
 	// Orchestrator chats (confirm set) get a request_override tied to the chat
 	// (addChatControlTools); the external /mcp files requests with no chat.
-	if ob, ok := backend.(OverrideBackend); ok && confirm == nil {
+	if ob, ok := backend.(OverrideBackend); ok && confirm == nil && profile.Allows("request_override") {
 		registerRequestOverrideTool(srv, ob)
 	}
 
-	if ib, ok := backend.(InspectBackend); ok {
+	if ib, ok := backend.(InspectBackend); ok && profile.Allows("inspect") {
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "inspect",
 			Description: inspectToolDescription,
@@ -207,7 +290,7 @@ func newMCPServer(backend FleetBackend, version string, orchSvc *orchestrator.Se
 		})
 	}
 
-	if orchSvc != nil {
+	if orchSvc != nil && profile.Allows("ask_orchestrator") {
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "ask_orchestrator",
 			Description: "Invoke or query Syre Orchestrator programmatically and return its concise response.",

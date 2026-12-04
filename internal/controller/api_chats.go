@@ -506,6 +506,17 @@ func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, wor
 	handler.ServeHTTP(w, r)
 }
 
+// executorSurfaceProfile resolves the hub-enforced MCP capability profile for an
+// Orchestrator/Executor chat session. Policy/capability restrictions shape the advertised
+// MCP tools directly on the hub while preserving per-chat identity, scope, and confirmations.
+func (h *Hub) executorSurfaceProfile(ctx context.Context, _ store.ChatSession) SurfaceProfile {
+	var p SurfaceProfile
+	if h.orchestratorPolicyWrites(ctx) == policyWritesNone {
+		p.DisableSetPolicy = true
+	}
+	return p
+}
+
 // chatMCPHandler returns the chat's cached MCP handler:
 //   - Question side-conversation chats (QuestionID != ""): read-only ticket & signal tools only
 //     (no ask_user, no writes, no fleet control).
@@ -513,14 +524,19 @@ func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, wor
 //     read-only project ticket discovery, ephemeral signals, and human-control tools.
 //   - Non-ticket managed chats: ask_user, full ticket-bus + ephemeral signal tools (scoped to
 //     the chat's project when set), and human-control tools.
-//   - Orchestrator chats (FleetTools == true): fleet MCP tools, ask_user, answer_question, and
-//     human-control tools.
+//   - Orchestrator chats (FleetTools == true): fleet MCP tools (shaped by executorSurfaceProfile),
+//     ask_user, answer_question, and human-control tools.
 func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	ticketID := h.chatTicketID(context.Background(), cs)
+	var profile SurfaceProfile
+	if cs.FleetTools {
+		profile = h.executorSurfaceProfile(context.Background(), cs)
+	}
+	profileKey := profile.Key()
 	rt := h.chatRT(cs.ID)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if rt.mcp != nil && rt.mcpFleet == cs.FleetTools && rt.mcpTicketID == ticketID {
+	if rt.mcp != nil && rt.mcpFleet == cs.FleetTools && rt.mcpTicketID == ticketID && rt.mcpProfileKey == profileKey {
 		return rt.mcp
 	}
 	v := h.version
@@ -543,7 +559,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 			AllowedProjects: allowedProjects,
 		})
 	case cs.FleetTools && h.chatFleetBackend != nil:
-		srv = newMCPServer(h.chatFleetBackend, v, nil, h.chatConfirm(cs.ID))
+		srv = newMCPServerWithProfile(h.chatFleetBackend, v, nil, h.chatConfirm(cs.ID), profile)
 		control, _ = h.chatFleetBackend.(HumanControlBackend)
 	default:
 		srv = mcp.NewServer(&mcp.Implementation{Name: "syre", Version: v}, &mcp.ServerOptions{
@@ -591,7 +607,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res}}}, nil, nil
 			})
 		}
-		h.addChatControlTools(srv, cs, control)
+		h.addChatControlTools(srv, cs, control, profile)
 	}
 	if rt.mcpSrv != nil {
 		closeMCPServerSessions(rt.mcpSrv)
@@ -600,6 +616,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	rt.mcp = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
 	rt.mcpFleet = cs.FleetTools
 	rt.mcpTicketID = ticketID
+	rt.mcpProfileKey = profileKey
 	return rt.mcp
 }
 

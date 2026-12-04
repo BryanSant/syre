@@ -405,3 +405,101 @@ func TestReplyEnforcesAnswerQuestionRules(t *testing.T) {
 	// Clean up open question so the worker goroutine exits cleanly.
 	_, _ = cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/answer", map[string]any{"option_id": q.Options[0].ID})
 }
+
+func TestSurfaceProfileFiltering(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+
+	toolNames := func(profile SurfaceProfile) []string {
+		srv := NewMCPServerWithProfile(cs.svc, "test", profile, cs.srv.Orchestrator())
+		sess := connectInMemoryMCP(t, srv)
+		listed, err := sess.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("ListTools: %v", err)
+		}
+		out := make([]string, 0, len(listed.Tools))
+		for _, tl := range listed.Tools {
+			out = append(out, tl.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	ro := toolNames(SurfaceProfile{ReadOnly: true})
+	wantRO := []string{"ask_orchestrator", "backlog", "fleet_status", "inspect"}
+	if !slices.Equal(ro, wantRO) {
+		t.Fatalf("ReadOnly tools = %v, want %v", ro, wantRO)
+	}
+
+	allow := toolNames(SurfaceProfile{AllowTools: []string{"fleet_status", "inspect"}})
+	wantAllow := []string{"fleet_status", "inspect"}
+	if !slices.Equal(allow, wantAllow) {
+		t.Fatalf("AllowTools = %v, want %v", allow, wantAllow)
+	}
+
+	deny := toolNames(SurfaceProfile{DenyTools: []string{"set_policy", "request_override", "ask_orchestrator"}})
+	for _, forbidden := range []string{"set_policy", "request_override", "ask_orchestrator"} {
+		if slices.Contains(deny, forbidden) {
+			t.Fatalf("DenyTools still exposed %q: %v", forbidden, deny)
+		}
+	}
+
+	if (SurfaceProfile{AllowTools: []string{"b", "a"}}).Key() != (SurfaceProfile{AllowTools: []string{"a", "b"}}).Key() {
+		t.Fatal("SurfaceProfile.Key() must be order-independent for AllowTools")
+	}
+}
+
+func TestExecutorMCPOmitsSetPolicyWhenPolicyWritesNoneAndRebuilds(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+	_, open, _ := openChat(t, cs, w, b, map[string]any{"fleet_tools": true})
+	tok := strings.TrimPrefix(open.MCPServers[0].Headers["Authorization"], "Bearer ")
+	mcpURL := w.mcpURL(open.MCPServers[0])
+
+	listTools := func() []string {
+		sess, err := connectChatMCP(t, mcpURL, tok)
+		if err != nil {
+			t.Fatalf("connectChatMCP: %v", err)
+		}
+		defer sess.Close()
+		listed, err := sess.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("ListTools: %v", err)
+		}
+		names := make([]string, 0, len(listed.Tools))
+		for _, tl := range listed.Tools {
+			names = append(names, tl.Name)
+		}
+		slices.Sort(names)
+		return names
+	}
+
+	// Default (tighten): set_policy is present.
+	if got := listTools(); !slices.Contains(got, "set_policy") {
+		t.Fatalf("expected set_policy by default, got %v", got)
+	}
+
+	// Flip orchestrator_policy_writes to none mid-chat: cache key changes, handler rebuilds without set_policy.
+	if err := cs.st.SetSettings(context.Background(), map[string]string{orchestratorPolicyWritesSetting: policyWritesNone}); err != nil {
+		t.Fatal(err)
+	}
+	gotNone := listTools()
+	if slices.Contains(gotNone, "set_policy") {
+		t.Fatalf("expected set_policy omitted when policy_writes=none, got %v", gotNone)
+	}
+	for _, mustKeep := range []string{"ask_user", "answer_question", "fleet_status", "backlog", "inspect", "request_override"} {
+		if !slices.Contains(gotNone, mustKeep) {
+			t.Fatalf("expected %q to remain when policy_writes=none, got %v", mustKeep, gotNone)
+		}
+	}
+
+	// Flip back to tighten: set_policy returns.
+	if err := cs.st.SetSettings(context.Background(), map[string]string{orchestratorPolicyWritesSetting: policyWritesTighten}); err != nil {
+		t.Fatal(err)
+	}
+	if got := listTools(); !slices.Contains(got, "set_policy") {
+		t.Fatalf("expected set_policy restored when policy_writes=tighten, got %v", got)
+	}
+}

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
-	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/mcpbridge"
@@ -651,6 +650,32 @@ func newHookEventCmd() *cobra.Command {
 	return cmd
 }
 
+func daemonMCPBridgeConfig(base, tok, mode, actor string) (mcpbridge.Config, error) {
+	headers := map[string]string{
+		"X-Syre-Client": "mcp",
+	}
+	if tok != "" {
+		headers["Authorization"] = "Bearer " + tok
+	}
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "fleet":
+		return mcpbridge.Config{
+			URL:     strings.TrimRight(base, "/") + "/mcp",
+			Headers: headers,
+		}, nil
+	case "tickets":
+		if act := strings.TrimSpace(actor); act != "" {
+			headers["X-Syre-Actor"] = act
+		}
+		return mcpbridge.Config{
+			URL:     strings.TrimRight(base, "/") + "/mcp/tickets",
+			Headers: headers,
+		}, nil
+	default:
+		return mcpbridge.Config{}, fmt.Errorf("unknown --mode %q (expected fleet or tickets)", mode)
+	}
+}
+
 func newDaemonMCPCmd() *cobra.Command {
 	var (
 		configPath    string
@@ -665,7 +690,7 @@ func newDaemonMCPCmd() *cobra.Command {
 		Long: `Run a local stdio MCP server bridge for coding agents on this machine to cooperate with Syre.
 
 Modes:
-  --mode fleet    (default) Bridge the hub's fleet/Orchestrator MCP tools over /api.
+  --mode fleet    (default) Bridge the hub's fleet/Executor MCP (/mcp).
   --mode tickets  Bridge the hub's universal ticket-bus and ephemeral signal MCP (/mcp/tickets)
                   so any agent (fleet-managed or external) can claim, work, signal, and update tickets.
 
@@ -690,32 +715,17 @@ Actor:     --actor, else $SYRE_ACTOR (used in --mode tickets for attribution).`,
 			if tok == "" {
 				fmt.Fprintln(os.Stderr, "syred mcp: no credential (--token or SYRE_TOKEN); calls will fail unless the hub runs with --no-auth")
 			}
+			act := strings.TrimSpace(actor)
+			if act == "" {
+				act = strings.TrimSpace(os.Getenv("SYRE_ACTOR"))
+			}
+			bcfg, err := daemonMCPBridgeConfig(base, tok, mode, act)
+			if err != nil {
+				return err
+			}
 			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
-
-			switch strings.ToLower(strings.TrimSpace(mode)) {
-			case "", "fleet":
-				client := controller.NewRemoteFleetClient(base, tok)
-				return controller.RunMCPStdio(ctx, client, version)
-			case "tickets":
-				headers := map[string]string{}
-				if tok != "" {
-					headers["Authorization"] = "Bearer " + tok
-				}
-				act := strings.TrimSpace(actor)
-				if act == "" {
-					act = strings.TrimSpace(os.Getenv("SYRE_ACTOR"))
-				}
-				if act != "" {
-					headers["X-Syre-Actor"] = act
-				}
-				return mcpbridge.Run(ctx, mcpbridge.Config{
-					URL:     strings.TrimRight(base, "/") + "/mcp/tickets",
-					Headers: headers,
-				}, &mcp.StdioTransport{})
-			default:
-				return fmt.Errorf("unknown --mode %q (expected fleet or tickets)", mode)
-			}
+			return mcpbridge.Run(ctx, bcfg, &mcp.StdioTransport{})
 		},
 	}
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to worker TOML config file")
