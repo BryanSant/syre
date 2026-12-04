@@ -241,7 +241,11 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 			return
 		}
 		status := protocol.TaskStatusCompleted
+		// Agents report the turn's text in message events; turn_end rarely carries it.
 		summary := strings.TrimSpace(ev.Text)
+		if summary == "" {
+			summary = strings.TrimSpace(h.turnAssistantText(ctx, cs.ID, ev))
+		}
 		switch ev.StopReason {
 		case "cancelled":
 			status = protocol.TaskStatusCanceled
@@ -249,6 +253,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 			status = protocol.TaskStatusFailed
 		}
 		if updated, err := h.setTaskStatus(ctx, t.ID, status, summary, "", nil, causeFrom(ctx)); err == nil {
+			h.recordAdHocAttempt(ctx, updated, cs.WorkerID, chatTaskDigest(cs, ev, summary), status, nil)
 			h.notifyTaskDone(updated)
 		}
 	case protocol.EventError:
@@ -263,9 +268,24 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 			msg = strings.TrimSpace(ev.Error.Message)
 		}
 		if updated, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, msg, "", nil, causeFrom(ctx)); err == nil {
+			h.recordAdHocAttempt(ctx, updated, cs.WorkerID, chatTaskDigest(cs, ev, msg), protocol.TaskStatusFailed, nil)
 			h.notifyTaskDone(updated)
 		}
 	}
+}
+
+// chatTaskDigest is the run digest of a chat-backed task's turn: the worker's own digest
+// when it sent one, else the chat's agent and model with the turn's summary and, for a
+// classified error, its failure category.
+func chatTaskDigest(cs store.ChatSession, ev protocol.AgentChatEvent, summary string) protocol.RunDigest {
+	if ev.Digest != nil {
+		return *ev.Digest
+	}
+	d := protocol.RunDigest{Agent: cs.Agent, Model: cs.Model, Summary: summary}
+	if ev.Error != nil && ev.Error.Kind != "" {
+		d.Failure = &protocol.DigestFailure{Category: ev.Error.Kind}
+	}
+	return d
 }
 
 func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o emitOpts) (store.ChatSession, protocol.AgentChatEvent, bool) {
@@ -1081,6 +1101,12 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 	if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
 		open.UseGitBash = w.AgentsUseGitBash
 		workerPermMode = w.PermissionMode
+	}
+	if cs.TicketID == "" && cs.QuestionID == "" && cs.TaskID != "" {
+		// An ad-hoc dispatch for a project repo starts in its own worktree of that repo.
+		if t, err := h.store.GetTask(ctx, cs.TaskID); err == nil {
+			open.Bindings = h.taskRepoBindings(ctx, t, cs.WorkerID)
+		}
 	}
 	if cs.TicketID != "" && cs.QuestionID == "" {
 		open.Container = h.ticketContainerSpec(ctx, cs.TicketID)

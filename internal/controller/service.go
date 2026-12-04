@@ -1036,6 +1036,10 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		UseGitBash:     useGitBash,
 		Container:      ctrSpec,
 	}
+	if ok && !useAgentChat {
+		// The scheduler recomputes this for the machine it places a queued task on.
+		startPayload.Bindings = s.hub.taskRepoBindings(ctx, task, selected.ID)
+	}
 
 	// Persist the selector and full start payload so a queued (or later requeued)
 	// task keeps its constraints and launch options across controller restarts.

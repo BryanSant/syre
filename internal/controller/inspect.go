@@ -211,7 +211,8 @@ func (s *FleetService) inspectEvents(ctx context.Context, req InspectRequest) (I
 	if req.Target != "" {
 		taskID := resolveRef(ctx, s.store, ids.Task, req.Target)
 		if _, err := s.store.GetTask(ctx, taskID); err == nil {
-			in.TaskID = taskID
+			// One task's timeline: its own transitions matter, not only user-caused ones.
+			in.TaskID, in.All = taskID, true
 		} else {
 			in.Machine = req.Target
 		}

@@ -322,10 +322,21 @@ func (h *Hub) wasTicketPulsedTask(ctx context.Context, taskID string) bool {
 	return ok && time.Since(ts) < window
 }
 
+// isOwnSessionRun reports whether t is an Autopilot run: its parent chat is the agent
+// chat it runs in (ticket_leases.go), so the lease flow moves its ticket and pulses for
+// it. A task the Orchestrator dispatched names the Orchestrator's chat instead.
+func (h *Hub) isOwnSessionRun(ctx context.Context, t store.Task) bool {
+	if t.ParentChatID == "" {
+		return false
+	}
+	cs, err := h.store.GetChatSession(ctx, t.ParentChatID)
+	return err == nil && cs.TaskID == t.ID
+}
+
 // startOrchestratorTicketTask moves an unleased ready ticket to running when a non-direct
-// task linked to it starts or is assigned.
+// task linked to it starts or is assigned. Autopilot runs are left to the lease flow.
 func (h *Hub) startOrchestratorTicketTask(ctx context.Context, t store.Task) {
-	if h == nil || h.store == nil || t.TicketID == "" || t.Mode == "chat" || isDirectTicketSession(t) {
+	if h == nil || h.store == nil || t.TicketID == "" || isDirectTicketSession(t) || h.isOwnSessionRun(ctx, t) {
 		return
 	}
 	tk, err := h.store.GetTicket(ctx, t.TicketID)
@@ -344,8 +355,10 @@ func (h *Hub) startOrchestratorTicketTask(ctx context.Context, t store.Task) {
 // finishOrchestratorTicketTask transitions an unleased ticket linked to a non-direct task
 // when that task finishes (completed -> review, failed -> failed) and emits a ticket
 // pulse via setUnleasedTicketStatus. It returns true when it transitioned the ticket.
+// Autopilot runs are left to the lease flow, which may already have put the ticket back
+// to ready for a retry.
 func (h *Hub) finishOrchestratorTicketTask(ctx context.Context, t store.Task) bool {
-	if h == nil || h.store == nil || t.TicketID == "" || t.Mode == "chat" || isDirectTicketSession(t) {
+	if h == nil || h.store == nil || t.TicketID == "" || isDirectTicketSession(t) || h.isOwnSessionRun(ctx, t) {
 		return false
 	}
 	if t.Status != protocol.TaskStatusCompleted && t.Status != protocol.TaskStatusFailed {
@@ -374,11 +387,16 @@ func (h *Hub) finishOrchestratorTicketTask(ctx context.Context, t store.Task) bo
 }
 
 // pulseTaskTransition emits a board pulse when an Orchestrator-dispatched task (with or
-// without a linked ticket) reaches completed, failed, or waiting_input, targeted to
-// its spawning ParentChatID (or the designated Orchestrator if none). It skips if a linked
-// ticket transition already pulsed this task within the current debounce window.
+// without a linked ticket, PTY or agent chat) reaches completed, failed, or waiting_input,
+// targeted to its spawning ParentChatID (or the designated Orchestrator if none). It skips
+// direct and scratch sessions, Autopilot runs (whose parent chat is their own session:
+// their ticket pulses for them), and tasks a linked ticket transition already pulsed
+// within the current debounce window.
 func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
-	if h == nil || h.store == nil || t.Mode == "chat" {
+	if h == nil || h.store == nil {
+		return
+	}
+	if t.Origin == protocol.TaskOriginDirect || t.Origin == protocol.TaskOriginScratch {
 		return
 	}
 	if t.ParentChatID == "" && t.Origin != protocol.TaskOriginOrchestrator {
@@ -400,8 +418,13 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 	}
 	targetChatID := ""
 	if t.ParentChatID != "" {
-		if cs, err := h.store.GetChatSession(ctx, t.ParentChatID); err == nil && cs.Backend == store.ChatBackendAgent && cs.FleetTools {
-			targetChatID = t.ParentChatID
+		if cs, err := h.store.GetChatSession(ctx, t.ParentChatID); err == nil {
+			if cs.TaskID == t.ID {
+				return // an Autopilot run (isOwnSessionRun): its ticket pulses for it
+			}
+			if cs.Backend == store.ChatBackendAgent && cs.FleetTools {
+				targetChatID = t.ParentChatID
+			}
 		}
 	}
 	label := cmpOr(t.SID, t.ID)

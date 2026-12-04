@@ -589,8 +589,8 @@ func TestDelegationReceiptAndOverride(t *testing.T) {
 	}
 }
 
-// Muse, like cursor and agy, ends an ask_user wait before its own MCP tool-call limit.
-func TestAskWaitHoldsMuseToItsToolLimit(t *testing.T) {
+// Muse, agy and claude end an ask_user wait before their MCP clients cut the call.
+func TestAskWaitHoldsAgentsToTheirToolLimits(t *testing.T) {
 	h := &Hub{}
 	if got := h.askWait("muse"); got != 120*time.Second {
 		t.Errorf("muse ask wait = %v, want 120s", got)
@@ -598,8 +598,11 @@ func TestAskWaitHoldsMuseToItsToolLimit(t *testing.T) {
 	if got := h.askWait("agy"); got != 170*time.Second {
 		t.Errorf("agy ask wait = %v, want 170s", got)
 	}
-	if got := h.askWait("claude"); got != h.askTimeout() {
-		t.Errorf("claude ask wait = %v, want the hub's %v", got, h.askTimeout())
+	if got := h.askWait("claude"); got != 100*time.Second {
+		t.Errorf("claude ask wait = %v, want 100s", got)
+	}
+	if got := h.askWait("codex"); got != h.askTimeout() {
+		t.Errorf("codex ask wait = %v, want the hub's %v", got, h.askTimeout())
 	}
 }
 
