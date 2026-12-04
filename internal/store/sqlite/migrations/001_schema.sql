@@ -71,6 +71,8 @@ CREATE TABLE projects (
     epic_affinity INTEGER,
     -- Per-stage model/subscription routing overrides (SYR-7PHCM): '' inherits fleet default.
     routing_policy_json TEXT NOT NULL DEFAULT '',
+    -- Per-category failure recovery ladder overrides (SYR-8D5WZ): '' inherits fleet default.
+    recovery_policy_json TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL
 );
 

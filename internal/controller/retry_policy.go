@@ -11,64 +11,138 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Failure-driven retries of ticket runs (SYR-DNFEV). What a failed run gets depends on
-// why it failed:
-//   - oom, disk_full, timeout: the work needs more than that machine has: run again on a
-//     larger machine class (more RAM; more free disk for disk_full), if one is connected.
-//   - usage_limit, rate_limit: the account, not the work: run again; placement already
-//     prefers accounts with quota left.
-//   - auth, model, not_installed, missing_tool: only a person can fix it: Needs you.
-//   - anything else (agent errors, exits): failed, as before.
+// Configurable failure recovery ladders for ticket runs (SYR-8D5WZ, generalizing SYR-DNFEV).
 //
-// Retries are counted per ticket across these categories and capped by the retry_limit
-// setting (default 2). A guardrails shed (memory_pressure_shed, host_memory_full) is
-// not a failure of the work: handleTicketShed requeues it and it never spends a retry.
-
-type retryAction int
-
-const (
-	retryFail   retryAction = iota // the ticket fails
-	retryAgain                     // back to ready, any machine
-	retryLarger                    // back to ready on a larger machine class
-	retryAsk                       // Needs you: a person must fix something
-)
+// Each failure category maps to an ordered ladder of RecoverySteps:
+//   - retry_same (max_attempts N): requeue on the same/any eligible machine
+//   - switch_model_or_agent: requeue so placement/routing selects an alternative model/account
+//   - migrate_machine: require a larger machine class (more RAM; more free disk for disk_full);
+//     if no larger machine is connected, fall through to the next step in the ladder
+//   - escalate_to_decisions: move the ticket to awaiting_decision for human review
+//   - give_up: mark the ticket failed
+//
+// A guardrails shed (memory_pressure_shed, host_memory_full) is never a failure of the work:
+// handleTicketShed requeues it separately and it never consumes ladder steps.
 
 const (
-	retryLimitSetting  = "retry_limit"
-	defaultRetryLimit  = 2
-	maxRetryLimitValue = 10
+	retryLimitSetting     = "retry_limit"
+	defaultRetryLimit     = 2
+	maxRetryLimitValue    = 10
+	recoveryPolicySetting = "recovery_policy"
 )
 
-// retryCategories are the failures that spend the retry budget.
-var retryCategories = map[string]retryAction{
-	protocol.ErrKindOOM:        retryLarger,
-	protocol.ErrKindDiskFull:   retryLarger,
-	protocol.ErrKindTimeout:    retryLarger,
-	protocol.ErrKindUsageLimit: retryAgain,
-	protocol.ErrKindRateLimit:  retryAgain,
-}
-
-// askCategories need a person: a login, a model name, a CLI or a tool to install.
-var askCategories = map[string]bool{
-	protocol.ErrKindAuth:        true,
-	protocol.ErrKindModel:       true,
-	protocol.ErrKindNotFound:    true,
-	protocol.ErrKindMissingTool: true,
-}
-
-// retryDecision is what a ticket run that failed with category gets, after used of its
-// limit retries.
-func retryDecision(category string, used, limit int) retryAction {
-	if askCategories[category] {
-		return retryAsk
+func fleetRecoveryPolicyFromMap(saved map[string]string) *store.RecoveryPolicy {
+	raw := strings.TrimSpace(saved[recoveryPolicySetting])
+	if raw == "" {
+		return nil
 	}
-	if a, ok := retryCategories[category]; ok && used < limit {
-		return a
+	var p store.RecoveryPolicy
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return nil
 	}
-	return retryFail
+	return store.NormalizeRecoveryPolicy(&p)
 }
 
-// retryLimit is the retry_limit setting (0 turns retries off).
+func (h *Hub) fleetRecoveryPolicy(ctx context.Context) *store.RecoveryPolicy {
+	if h == nil || h.store == nil {
+		return nil
+	}
+	saved, err := h.store.GetAllSettings(ctx)
+	if err != nil {
+		return nil
+	}
+	return fleetRecoveryPolicyFromMap(saved)
+}
+
+// mergeRecoveryPolicies overlays fleet and project recovery ladders onto
+// store.DefaultRecoveryPolicy(). Any category configured at a more specific scope
+// replaces that category's ladder; unspecified categories inherit from the parent scope.
+func mergeRecoveryPolicies(fleet, project *store.RecoveryPolicy) *store.RecoveryPolicy {
+	def := store.DefaultRecoveryPolicy()
+	merged := make(map[string][]store.RecoveryStep, len(def.Ladders))
+	for cat, steps := range def.Ladders {
+		cp := make([]store.RecoveryStep, len(steps))
+		copy(cp, steps)
+		merged[cat] = cp
+	}
+	if fleet = store.NormalizeRecoveryPolicy(fleet); fleet != nil {
+		for cat, steps := range fleet.Ladders {
+			if len(steps) > 0 {
+				cp := make([]store.RecoveryStep, len(steps))
+				copy(cp, steps)
+				merged[cat] = cp
+			}
+		}
+	}
+	if project = store.NormalizeRecoveryPolicy(project); project != nil {
+		for cat, steps := range project.Ladders {
+			if len(steps) > 0 {
+				cp := make([]store.RecoveryStep, len(steps))
+				copy(cp, steps)
+				merged[cat] = cp
+			}
+		}
+	}
+	return &store.RecoveryPolicy{Ladders: merged}
+}
+
+func (h *Hub) effectiveRecoveryPolicy(ctx context.Context, projectID string) *store.RecoveryPolicy {
+	fleet := h.fleetRecoveryPolicy(ctx)
+	if h == nil || h.store == nil || strings.TrimSpace(projectID) == "" {
+		return mergeRecoveryPolicies(fleet, nil)
+	}
+	proj, err := h.store.GetProject(ctx, projectID)
+	if err != nil {
+		return mergeRecoveryPolicies(fleet, nil)
+	}
+	return mergeRecoveryPolicies(fleet, proj.RecoveryPolicy)
+}
+
+func recoveryStepBudget(s store.RecoveryStep) int {
+	switch s.Action {
+	case store.RecoveryActionRetrySame, store.RecoveryActionSwitchModelOrAgent, store.RecoveryActionMigrateMachine:
+		if s.MaxAttempts > 0 {
+			return min(s.MaxAttempts, store.MaxRecoveryStepAttempts)
+		}
+		return 1
+	default:
+		return 1
+	}
+}
+
+func isShedCategory(category string) bool {
+	cat := strings.ToLower(strings.TrimSpace(category))
+	return cat == protocol.ErrKindMemoryPressureShed || cat == protocol.FailureHostMemoryFull
+}
+
+// evaluateRecoveryLadder walks policy's ladder for category at failureIndex (0-based
+// count of prior failed attempts in this category). Returns the matched step, the
+// 1-based attempt within that step, the step's index in the ladder, and whether a
+// step was matched (false means the ladder is exhausted -> give_up).
+func evaluateRecoveryLadder(policy *store.RecoveryPolicy, category string, failureIndex int) (store.RecoveryStep, int, int, bool) {
+	cat := strings.ToLower(strings.TrimSpace(category))
+	if isShedCategory(cat) {
+		return store.RecoveryStep{Action: store.RecoveryActionGiveUp}, 0, -1, false
+	}
+	if policy == nil {
+		policy = store.DefaultRecoveryPolicy()
+	}
+	ladder := policy.Ladders[cat]
+	if len(ladder) == 0 {
+		return store.RecoveryStep{Action: store.RecoveryActionGiveUp}, 0, -1, false
+	}
+	remaining := max(failureIndex, 0)
+	for i, step := range ladder {
+		budget := recoveryStepBudget(step)
+		if remaining < budget {
+			return step, remaining + 1, i, true
+		}
+		remaining -= budget
+	}
+	return store.RecoveryStep{Action: store.RecoveryActionGiveUp}, 0, len(ladder), false
+}
+
+// retryLimit is the retry_limit setting (0-10).
 func (h *Hub) retryLimit(ctx context.Context) int {
 	saved, _ := h.store.GetAllSettings(ctx)
 	if v, err := strconv.Atoi(strings.TrimSpace(saved[retryLimitSetting])); err == nil && v >= 0 {
@@ -77,25 +151,44 @@ func (h *Hub) retryLimit(ctx context.Context) int {
 	return defaultRetryLimit
 }
 
-// retriesUsed counts the ticket's failed attempts that spent a retry.
-func retriesUsed(attempts []store.Attempt) int {
+// categoryFailuresCount counts failed attempts in attempts that match category,
+// never counting guardrails sheds.
+func categoryFailuresCount(attempts []store.Attempt, category string) int {
+	cat := strings.ToLower(strings.TrimSpace(category))
+	if isShedCategory(cat) {
+		return 0
+	}
 	n := 0
 	for _, a := range attempts {
-		if a.Status == store.AttemptFailed {
-			if _, ok := retryCategories[a.FailureCategory]; ok {
-				n++
-			}
+		if a.Status == store.AttemptFailed && strings.EqualFold(strings.TrimSpace(a.FailureCategory), cat) {
+			n++
 		}
 	}
 	return n
 }
 
-// lastSizedFailure is the most recent failed attempt that asked for a larger machine.
-func lastSizedFailure(attempts []store.Attempt) (store.Attempt, bool) {
+func ladderHasAction(policy *store.RecoveryPolicy, category, action string) bool {
+	if policy == nil {
+		policy = store.DefaultRecoveryPolicy()
+	}
+	for _, step := range policy.Ladders[strings.ToLower(strings.TrimSpace(category))] {
+		if step.Action == action {
+			return true
+		}
+	}
+	return false
+}
+
+// lastMigrateFailure returns the most recent failed attempt whose category's recovery
+// ladder includes migrate_machine.
+func lastMigrateFailure(attempts []store.Attempt, policy *store.RecoveryPolicy) (store.Attempt, bool) {
 	var last store.Attempt
 	found := false
 	for _, a := range attempts {
-		if a.Status != store.AttemptFailed || retryCategories[a.FailureCategory] != retryLarger {
+		if a.Status != store.AttemptFailed || isShedCategory(a.FailureCategory) {
+			continue
+		}
+		if !ladderHasAction(policy, a.FailureCategory, store.RecoveryActionMigrateMachine) {
 			continue
 		}
 		if !found || a.Attempt >= last.Attempt {
@@ -114,13 +207,14 @@ func workerFacts(w store.Worker) protocol.MachineFacts {
 }
 
 // largerClass raises sel so the ticket's next run needs more than the machine its last
-// sized failure ran on: more RAM (and more free disk after disk_full).
+// migrate_machine failure ran on: more RAM (and more free disk after disk_full).
 func (h *Hub) largerClass(ctx context.Context, tk store.Ticket, sel *WorkerSelector) {
 	attempts, err := h.store.ListAttempts(ctx, tk.ID, "")
 	if err != nil {
 		return
 	}
-	a, ok := lastSizedFailure(attempts)
+	policy := h.effectiveRecoveryPolicy(ctx, tk.ProjectID)
+	a, ok := lastMigrateFailure(attempts, policy)
 	if !ok || a.WorkerID == "" {
 		return
 	}
@@ -152,26 +246,60 @@ func (h *Hub) largerMachineExists(ctx context.Context, sel WorkerSelector) bool 
 	return false
 }
 
-// retryOutcome decides where a failed ticket run goes: ready (a retry), awaiting_decision, or
-// failed, with the line the summary gets.
+// retryOutcome decides where a failed ticket run goes: ready (requeue), awaiting_decision,
+// or failed, along with a human-readable summary note, by walking the effective RecoveryPolicy
+// ladder for tk's project and failure category.
 func (h *Hub) retryOutcome(ctx context.Context, tk store.Ticket, category string) (string, string) {
+	cat := strings.ToLower(strings.TrimSpace(category))
+	if isShedCategory(cat) {
+		return store.TicketStatusFailed, ""
+	}
 	attempts, _ := h.store.ListAttempts(ctx, tk.ID, "")
-	used, limit := retriesUsed(attempts), h.retryLimit(ctx)
-	// The attempt that just failed is already recorded: it is one of the used.
-	switch retryDecision(category, max(used-1, 0), limit) {
-	case retryAgain:
-		return store.TicketStatusReady, fmt.Sprintf("Retrying (%d of %d) after %s.", used, limit, category)
-	case retryLarger:
-		sel := h.ticketWorkerSelector(ctx, tk)
-		if !h.largerMachineExists(ctx, sel) {
-			return store.TicketStatusAwaitingDecision, fmt.Sprintf("It failed with %s and no connected machine is larger than the one it ran on.", category)
+	policy := h.effectiveRecoveryPolicy(ctx, tk.ProjectID)
+	// The attempt that just failed is already recorded; prior failures determine our ladder offset.
+	count := categoryFailuresCount(attempts, cat)
+	prior := max(count-1, 0)
+	_, stepAttempt, stepIdx, ok := evaluateRecoveryLadder(policy, cat, prior)
+	if !ok {
+		return store.TicketStatusFailed, fmt.Sprintf("Failed with %s after exhausting recovery ladder.", cat)
+	}
+
+	ladder := policy.Ladders[cat]
+	noLargerNote := ""
+	for i := stepIdx; i < len(ladder); i++ {
+		cur := ladder[i]
+		att := stepAttempt
+		if i > stepIdx {
+			att = 1
 		}
-		return store.TicketStatusReady, fmt.Sprintf("Retrying on a larger machine (%d of %d) after %s.", used, limit, category)
-	case retryAsk:
-		return store.TicketStatusAwaitingDecision, fmt.Sprintf("It failed with %s: that needs you (a login, a model, or a tool to install).", category)
+		switch cur.Action {
+		case store.RecoveryActionRetrySame:
+			budget := recoveryStepBudget(cur)
+			return store.TicketStatusReady, fmt.Sprintf("Retrying (%d of %d) after %s.", att, budget, cat)
+		case store.RecoveryActionSwitchModelOrAgent:
+			return store.TicketStatusReady, fmt.Sprintf("Switching model/agent and retrying after %s.", cat)
+		case store.RecoveryActionMigrateMachine:
+			sel := h.ticketWorkerSelector(ctx, tk)
+			if h.largerMachineExists(ctx, sel) {
+				return store.TicketStatusReady, fmt.Sprintf("Retrying on a larger machine after %s.", cat)
+			}
+			// No larger machine exists: fall through to the next step in the ladder.
+			noLargerNote = fmt.Sprintf("It failed with %s and no connected machine is larger than the one it ran on.", cat)
+		case store.RecoveryActionEscalateToDecisions:
+			if noLargerNote != "" {
+				return store.TicketStatusAwaitingDecision, noLargerNote
+			}
+			return store.TicketStatusAwaitingDecision, fmt.Sprintf("It failed with %s: escalated to Decisions.", cat)
+		case store.RecoveryActionGiveUp:
+			if noLargerNote != "" {
+				return store.TicketStatusFailed, noLargerNote
+			}
+			return store.TicketStatusFailed, fmt.Sprintf("Failed with %s (recovery policy: give up).", cat)
+		}
 	}
-	if _, ok := retryCategories[category]; ok && limit > 0 {
-		return store.TicketStatusFailed, fmt.Sprintf("Failed with %s after %d retries.", category, limit)
+
+	if noLargerNote != "" {
+		return store.TicketStatusAwaitingDecision, noLargerNote
 	}
-	return store.TicketStatusFailed, ""
+	return store.TicketStatusFailed, fmt.Sprintf("Failed with %s after exhausting recovery ladder.", cat)
 }

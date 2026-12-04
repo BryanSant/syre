@@ -19,6 +19,7 @@ import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { defaultModel, effortsFor, findModel } from '../features/chat/composer/composer-logic';
 import { QuestionInsightsComponent } from '../features/questions/question-insights.component';
+import { AutopilotPolicySettingsComponent } from '../features/autopilot/autopilot-policy-settings.component';
 import { ForgeSettingsComponent } from './forge-settings.component';
 import { StorageSettingsComponent } from './storage-settings.component';
 import { ShellPolicySettingsComponent } from './shell-policy-settings.component';
@@ -29,7 +30,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 @Component({
   selector: 'app-settings-modal',
   standalone: true,
-  imports: [FormsModule, IconComponent, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, EditorSettingsComponent, PolicyReportComponent],
+  imports: [FormsModule, IconComponent, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, AutopilotPolicySettingsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, EditorSettingsComponent, PolicyReportComponent],
   template: `
     <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl max-h-[88vh] flex flex-col overflow-hidden" (close)="close.emit()">
       <div data-dialog-header class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
@@ -375,6 +376,9 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           </p>
         </div>
 
+        <!-- Two-Track Autopilot Policy (SYR-8D5WZ) -->
+        <sy-autopilot-policy-settings id="settings-autopilot" class="block" />
+
         <!-- Orchestrator policy writes (SYR-P3H92) -->
         <div id="settings-policy" class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-2">
           <div class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Orchestrator policy</div>
@@ -534,7 +538,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
   `,
 })
 export class SettingsModalComponent implements OnInit {
-  readonly focusSection = input<'forges' | 'orchestrator' | null>(null);
+  readonly focusSection = input<'forges' | 'orchestrator' | 'autopilot' | null>(null);
   readonly close = output<void>();
   /** Opens Settings → Devices on a view. */
   readonly openDevices = output<DevicesView>();
@@ -593,6 +597,7 @@ export class SettingsModalComponent implements OnInit {
     { id: 'orchestrator', label: 'Orchestrator' },
     ...(this.ownerLogin() ? [{ id: 'name', label: 'Your name' }] : []),
     { id: 'workspace', label: 'Fleet' },
+    { id: 'autopilot', label: 'Autopilot' },
     { id: 'policy', label: 'Policy' },
     { id: 'shells', label: 'Shells' },
     { id: 'editor', label: 'Editor' },

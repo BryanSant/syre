@@ -84,6 +84,8 @@ type SettingsUpdate struct {
 	// RoutingPolicy configures fleet-default per-stage model/subscription routing
 	// waterfalls and exhaustion policies (SYR-7PHCM).
 	RoutingPolicy *store.RoutingPolicy `json:"routing_policy"`
+	// RecoveryPolicy configures fleet-default per-category failure recovery ladders (SYR-8D5WZ).
+	RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
 }
 
 // applySettings validates, persists and activates a settings change in one place:
@@ -272,6 +274,21 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 			updates[routingPolicySetting] = string(b)
 		}
 	}
+	if u.RecoveryPolicy != nil {
+		if err := store.ValidateRecoveryPolicy(u.RecoveryPolicy); err != nil {
+			return errInvalidSettings{fmt.Errorf("invalid recovery_policy: %w", err)}
+		}
+		norm := store.NormalizeRecoveryPolicy(u.RecoveryPolicy)
+		if norm == nil {
+			updates[recoveryPolicySetting] = ""
+		} else {
+			b, err := json.Marshal(norm)
+			if err != nil {
+				return fmt.Errorf("marshal recovery_policy: %w", err)
+			}
+			updates[recoveryPolicySetting] = string(b)
+		}
+	}
 
 	if len(updates) > 0 {
 		if err := s.store.SetSettings(ctx, updates); err != nil {
@@ -439,6 +456,14 @@ func settingsUpdateFromMap(m map[string]string) (SettingsUpdate, error) {
 				}
 			}
 			u.RoutingPolicy = &rp
+		case recoveryPolicySetting:
+			var rp store.RecoveryPolicy
+			if v != "" {
+				if err := json.Unmarshal([]byte(v), &rp); err != nil {
+					return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
+				}
+			}
+			u.RecoveryPolicy = &rp
 		case "notify_sound", "notify_desktop":
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -485,6 +510,7 @@ func settingsToMap(r settingsResponse) map[string]any {
 		"dispatch_unit":              r.DispatchUnit,
 		"epic_affinity":              r.EpicAffinity,
 		"routing_policy":             r.RoutingPolicy,
+		"recovery_policy":            r.RecoveryPolicy,
 		"orchestrator_policy_writes": r.OrchestratorPolicyWrites,
 		"override_self_approve":      r.OverrideSelfApprove,
 		"orchestrator_backend":       r.OrchestratorBackend,

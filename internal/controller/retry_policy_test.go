@@ -11,52 +11,179 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestRetryDecisionPerCategory(t *testing.T) {
+func TestRecoveryLadderDefaultsPerCategory(t *testing.T) {
 	t.Parallel()
+	def := store.DefaultRecoveryPolicy()
+
 	for _, c := range []struct {
-		cat   string
-		used  int
-		limit int
-		want  retryAction
+		cat      string
+		failures int
+		want     string
+		wantOK   bool
 	}{
-		{protocol.ErrKindOOM, 0, 2, retryLarger},
-		{protocol.ErrKindDiskFull, 1, 2, retryLarger},
-		{protocol.ErrKindTimeout, 0, 2, retryLarger},
-		{protocol.ErrKindOOM, 2, 2, retryFail},
-		{protocol.ErrKindUsageLimit, 0, 2, retryAgain},
-		{protocol.ErrKindRateLimit, 1, 2, retryAgain},
-		{protocol.ErrKindUsageLimit, 0, 0, retryFail}, // retries off
-		{protocol.ErrKindAuth, 0, 2, retryAsk},
-		{protocol.ErrKindModel, 5, 2, retryAsk},
-		{protocol.ErrKindNotFound, 0, 2, retryAsk},
-		{protocol.ErrKindMissingTool, 0, 2, retryAsk},
-		{protocol.ErrKindAgentError, 0, 2, retryFail},
-		{protocol.ErrKindVerify, 0, 2, retryFail},
+		// oom / disk_full / timeout -> migrate_machine -> escalate_to_decisions -> exhausted
+		{protocol.ErrKindOOM, 0, store.RecoveryActionMigrateMachine, true},
+		{protocol.ErrKindOOM, 1, store.RecoveryActionEscalateToDecisions, true},
+		{protocol.ErrKindOOM, 2, store.RecoveryActionGiveUp, false},
+		{protocol.ErrKindDiskFull, 0, store.RecoveryActionMigrateMachine, true},
+		{protocol.ErrKindTimeout, 0, store.RecoveryActionMigrateMachine, true},
+		// usage_limit / rate_limit -> switch_model_or_agent -> retry_same(1) -> exhausted
+		{protocol.ErrKindUsageLimit, 0, store.RecoveryActionSwitchModelOrAgent, true},
+		{protocol.ErrKindUsageLimit, 1, store.RecoveryActionRetrySame, true},
+		{protocol.ErrKindUsageLimit, 2, store.RecoveryActionGiveUp, false},
+		{protocol.ErrKindRateLimit, 0, store.RecoveryActionSwitchModelOrAgent, true},
+		{protocol.ErrKindRateLimit, 1, store.RecoveryActionRetrySame, true},
+		// auth / model / not_installed / missing_tool -> escalate_to_decisions
+		{protocol.ErrKindAuth, 0, store.RecoveryActionEscalateToDecisions, true},
+		{protocol.ErrKindModel, 0, store.RecoveryActionEscalateToDecisions, true},
+		{protocol.ErrKindNotFound, 0, store.RecoveryActionEscalateToDecisions, true},
+		{protocol.ErrKindMissingTool, 0, store.RecoveryActionEscalateToDecisions, true},
+		// verify / agent_error -> retry_same(2) -> escalate_to_decisions -> exhausted
+		{protocol.ErrKindVerify, 0, store.RecoveryActionRetrySame, true},
+		{protocol.ErrKindVerify, 1, store.RecoveryActionRetrySame, true},
+		{protocol.ErrKindVerify, 2, store.RecoveryActionEscalateToDecisions, true},
+		{protocol.ErrKindVerify, 3, store.RecoveryActionGiveUp, false},
+		{protocol.ErrKindAgentError, 0, store.RecoveryActionRetrySame, true},
+		{protocol.ErrKindAgentError, 1, store.RecoveryActionRetrySame, true},
+		{protocol.ErrKindAgentError, 2, store.RecoveryActionEscalateToDecisions, true},
 	} {
-		if got := retryDecision(c.cat, c.used, c.limit); got != c.want {
-			t.Errorf("%s used %d/%d: got %v, want %v", c.cat, c.used, c.limit, got, c.want)
+		step, _, _, ok := evaluateRecoveryLadder(def, c.cat, c.failures)
+		if step.Action != c.want || ok != c.wantOK {
+			t.Errorf("%s prior=%d: got (%q, ok=%v), want (%q, ok=%v)", c.cat, c.failures, step.Action, ok, c.want, c.wantOK)
 		}
 	}
 }
 
-// A guardrails shed is not a failure of the work: it never spends a retry, and it is
+// A guardrails shed is not a failure of the work: it never spends a ladder step, and it is
 // told apart from oom (SYR-SNAYZ keeps requeueing sheds on its own path).
-func TestShedNeverSpendsTheRetryBudget(t *testing.T) {
+func TestShedNeverSpendsTheRecoveryLadder(t *testing.T) {
 	t.Parallel()
+	def := store.DefaultRecoveryPolicy()
 	attempts := []store.Attempt{
 		{Attempt: 1, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindMemoryPressureShed},
 		{Attempt: 2, Status: store.AttemptFailed, FailureCategory: protocol.FailureHostMemoryFull},
 		{Attempt: 3, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindOOM, WorkerID: "w-small"},
 		{Attempt: 4, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindMemoryPressureShed},
 	}
-	if n := retriesUsed(attempts); n != 1 {
-		t.Fatalf("retries used = %d, want 1 (only the oom)", n)
+	if n := categoryFailuresCount(attempts, protocol.ErrKindOOM); n != 1 {
+		t.Fatalf("oom failures = %d, want 1", n)
 	}
-	if a, ok := lastSizedFailure(attempts); !ok || a.Attempt != 3 {
-		t.Fatalf("last sized failure = %+v %v, want the oom", a, ok)
+	if n := categoryFailuresCount(attempts, protocol.ErrKindMemoryPressureShed); n != 0 {
+		t.Fatalf("shed failures = %d, want 0", n)
 	}
-	if retryDecision(protocol.ErrKindMemoryPressureShed, 0, 2) != retryFail {
-		t.Fatal("a shed must not be retried as a failure: handleTicketShed requeues it")
+	if a, ok := lastMigrateFailure(attempts, def); !ok || a.Attempt != 3 {
+		t.Fatalf("last migrate failure = %+v %v, want attempt 3 (oom)", a, ok)
+	}
+	if step, _, _, ok := evaluateRecoveryLadder(def, protocol.ErrKindMemoryPressureShed, 0); ok || step.Action != store.RecoveryActionGiveUp {
+		t.Fatalf("shed must not be retried as a failure: got %+v ok=%v", step, ok)
+	}
+}
+
+func TestRecoveryPolicyProjectOverridePrecedence(t *testing.T) {
+	t.Parallel()
+	fleet := &store.RecoveryPolicy{
+		Ladders: map[string][]store.RecoveryStep{
+			store.RecoveryCategoryVerify: {
+				{Action: store.RecoveryActionRetrySame, MaxAttempts: 3},
+				{Action: store.RecoveryActionGiveUp},
+			},
+			store.RecoveryCategoryAgentError: {
+				{Action: store.RecoveryActionGiveUp},
+			},
+		},
+	}
+	project := &store.RecoveryPolicy{
+		Ladders: map[string][]store.RecoveryStep{
+			store.RecoveryCategoryVerify: {
+				{Action: store.RecoveryActionSwitchModelOrAgent},
+				{Action: store.RecoveryActionEscalateToDecisions},
+			},
+		},
+	}
+
+	eff := mergeRecoveryPolicies(fleet, project)
+	// verify: overridden by project
+	if got := eff.Ladders[store.RecoveryCategoryVerify]; len(got) != 2 || got[0].Action != store.RecoveryActionSwitchModelOrAgent {
+		t.Fatalf("verify ladder = %+v, want project override", got)
+	}
+	// agent_error: inherited from fleet
+	if got := eff.Ladders[store.RecoveryCategoryAgentError]; len(got) != 1 || got[0].Action != store.RecoveryActionGiveUp {
+		t.Fatalf("agent_error ladder = %+v, want fleet override", got)
+	}
+	// oom: inherited from built-in default
+	if got := eff.Ladders[store.RecoveryCategoryOOM]; len(got) != 2 || got[0].Action != store.RecoveryActionMigrateMachine {
+		t.Fatalf("oom ladder = %+v, want built-in default", got)
+	}
+}
+
+func TestRecoveryOutcomeCustomProjectLadder(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+
+	// Fleet default sets agent_error -> give_up, while project overrides agent_error -> retry_same(1) -> escalate_to_decisions.
+	if err := cs.st.SetSettings(ctx, map[string]string{
+		recoveryPolicySetting: `{"ladders":{"agent_error":[{"action":"give_up"}]}}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.st.CreateProject(ctx, store.Project{
+		Name: "CustomRecovery",
+		RecoveryPolicy: &store.RecoveryPolicy{
+			Ladders: map[string][]store.RecoveryStep{
+				store.RecoveryCategoryAgentError: {
+					{Action: store.RecoveryActionRetrySame, MaxAttempts: 1},
+					{Action: store.RecoveryActionEscalateToDecisions},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	projs, _ := cs.st.ListProjects(ctx)
+	proj := projs[len(projs)-1]
+	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+		ProjectID: proj.ID,
+		Kind:      store.TicketKindBug,
+		Title:     "Flaky test",
+		Status:    store.TicketStatusRunning,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	makeTask := func(id string) {
+		t.Helper()
+		if err := cs.st.CreateTask(ctx, store.Task{ID: id, Agent: "mock", Prompt: "run", Status: protocol.TaskStatusFailed, TicketID: tk.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Failure #1 -> retry_same(1) -> TicketStatusReady
+	makeTask("task-1")
+	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{TicketID: tk.ID, TaskID: "task-1", Attempt: 1, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError}); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := cs.h.retryOutcome(ctx, tk, protocol.ErrKindAgentError); status != store.TicketStatusReady {
+		t.Fatalf("failure 1 status = %q, want ready", status)
+	}
+
+	// Failure #2 -> escalate_to_decisions -> TicketStatusAwaitingDecision
+	makeTask("task-2")
+	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{TicketID: tk.ID, TaskID: "task-2", Attempt: 2, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError}); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := cs.h.retryOutcome(ctx, tk, protocol.ErrKindAgentError); status != store.TicketStatusAwaitingDecision {
+		t.Fatalf("failure 2 status = %q, want awaiting_decision", status)
+	}
+
+	// Failure #3 -> ladder exhausted -> TicketStatusFailed
+	makeTask("task-3")
+	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{TicketID: tk.ID, TaskID: "task-3", Attempt: 3, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError}); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := cs.h.retryOutcome(ctx, tk, protocol.ErrKindAgentError); status != store.TicketStatusFailed {
+		t.Fatalf("failure 3 status = %q, want failed", status)
 	}
 }
 
@@ -115,8 +242,8 @@ func TestOOMRetriesOnALargerMachineThenAsks(t *testing.T) {
 	}
 	big := cs.connectWorker(t, info("w-big", 65536), nil, "w-big")
 	failRun(big)
-	// Nothing is larger than the big machine: a person decides.
-	waitFor(t, 3*time.Second, "ticket needs you", func() bool { return status() == store.TicketStatusAwaitingDecision })
+	// Nothing is larger than the big machine: escalated to Decisions.
+	waitFor(t, 3*time.Second, "ticket awaiting_decision", func() bool { return status() == store.TicketStatusAwaitingDecision })
 	attempts, _ := cs.st.ListAttempts(ctx, tk.ID, "")
 	oom := 0
 	for _, a := range attempts {

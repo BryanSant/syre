@@ -165,7 +165,9 @@ type Project struct {
 	EpicAffinity *bool `json:"epic_affinity,omitzero"`
 	// RoutingPolicy overrides fleet per-stage model/subscription routing rules (nil inherits fleet default; SYR-7PHCM).
 	RoutingPolicy *RoutingPolicy `json:"routing_policy,omitzero"`
-	CreatedAt     time.Time      `json:"created_at"`
+	// RecoveryPolicy overrides fleet per-category failure recovery ladders (nil inherits fleet default; SYR-8D5WZ).
+	RecoveryPolicy *RecoveryPolicy `json:"recovery_policy,omitzero"`
+	CreatedAt      time.Time       `json:"created_at"`
 }
 
 // Repo is a fleet-wide repository registry entry keyed by RemoteURL (docs/design/work.md),

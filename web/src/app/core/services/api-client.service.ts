@@ -95,6 +95,10 @@ import {
   WorkerControlResult,
 } from '../models/control.models';
 import {
+  AutopilotPolicyBundle,
+  AutopilotPolicyUpdate,
+} from '../models/autopilot-policy.models';
+import {
   QuestionAnswerRequest,
   QuestionMetrics,
   QuestionSettings,
@@ -824,6 +828,19 @@ export class ApiClientService {
     return this.request<AutopilotProjectState>(`/api/projects/${encodeURIComponent(projectId)}/autopilot`, {
       method: 'POST',
       body: JSON.stringify({ play }),
+    });
+  }
+
+  getAutopilotPolicy(projectId?: string): Promise<AutopilotPolicyBundle> {
+    const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    return this.request<AutopilotPolicyBundle>(`/api/autopilot/policy${qs}`);
+  }
+
+  putAutopilotPolicy(update: AutopilotPolicyUpdate, projectId?: string): Promise<AutopilotPolicyBundle> {
+    const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    return this.request<AutopilotPolicyBundle>(`/api/autopilot/policy${qs}`, {
+      method: 'PUT',
+      body: JSON.stringify(update),
     });
   }
 

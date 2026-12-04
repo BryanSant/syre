@@ -197,10 +197,14 @@ export interface QuestionMetrics {
   agents: AgentQuestionMetrics[];
 }
 
+export type DecisionRouteTarget = 'local_recommendation' | 'orchestrator' | 'human_only';
+
 export interface QuestionSettings {
   autonomy_level: QuestionAutonomyLevel;
   answer_source: QuestionAnswerSource;
   safety_valve_categories: string[];
+  category_routes?: Record<string, DecisionRouteTarget>;
+  auto_answer_hard_to_reverse?: boolean;
   auto_delegate: string[];
   delegation_grace_seconds: number;
   auto_permission_timeout_seconds: number;

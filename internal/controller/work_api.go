@@ -69,9 +69,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Autopilot    bool                 `json:"autopilot"`
 		DeliveryMode string               `json:"delivery_mode"`
 		MergeStyle   string               `json:"merge_style"`
-		DispatchUnit  string               `json:"dispatch_unit"`
-		EpicAffinity  *bool                `json:"epic_affinity"`
-		RoutingPolicy *store.RoutingPolicy `json:"routing_policy"`
+		DispatchUnit   string                `json:"dispatch_unit"`
+		EpicAffinity   *bool                 `json:"epic_affinity"`
+		RoutingPolicy  *store.RoutingPolicy  `json:"routing_policy"`
+		RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -100,6 +101,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing_policy: " + err.Error()})
 		return
 	}
+	if err := store.ValidateRecoveryPolicy(body.RecoveryPolicy); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid recovery_policy: " + err.Error()})
+		return
+	}
 	body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
 	if !store.ValidAutonomyApprovalMode(body.Autonomy.ApprovalMode) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.approval_mode"})
@@ -125,9 +130,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Autopilot:    body.Autopilot,
 		DeliveryMode: body.DeliveryMode,
 		MergeStyle:   body.MergeStyle,
-		DispatchUnit:  body.DispatchUnit,
-		EpicAffinity:  body.EpicAffinity,
-		RoutingPolicy: store.NormalizeRoutingPolicy(body.RoutingPolicy),
+		DispatchUnit:   body.DispatchUnit,
+		EpicAffinity:   body.EpicAffinity,
+		RoutingPolicy:  store.NormalizeRoutingPolicy(body.RoutingPolicy),
+		RecoveryPolicy: store.NormalizeRecoveryPolicy(body.RecoveryPolicy),
 		CreatedAt:     time.Now().UTC(),
 	}
 	if err := s.store.CreateProject(r.Context(), proj); err != nil {
@@ -167,6 +173,8 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		EpicAffinity *bool `json:"epic_affinity"`
 		// RoutingPolicy overrides fleet per-stage routing rules (SYR-7PHCM).
 		RoutingPolicy *store.RoutingPolicy `json:"routing_policy"`
+		// RecoveryPolicy overrides fleet per-category failure recovery ladders (SYR-8D5WZ).
+		RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -278,6 +286,13 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		}
 		proj.RoutingPolicy = store.NormalizeRoutingPolicy(body.RoutingPolicy)
 		routingChanged = true
+	}
+	if body.RecoveryPolicy != nil {
+		if err := store.ValidateRecoveryPolicy(body.RecoveryPolicy); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid recovery_policy: " + err.Error()})
+			return
+		}
+		proj.RecoveryPolicy = store.NormalizeRecoveryPolicy(body.RecoveryPolicy)
 	}
 	if err := s.store.UpdateProject(r.Context(), proj); err != nil {
 		writeWorkError(w, err)
