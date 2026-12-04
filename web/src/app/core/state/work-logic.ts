@@ -15,7 +15,7 @@ import { projectForPath } from './activity-logic';
 export type WorkColumn = 'queued' | 'running' | 'needs_you' | 'review' | 'done';
 
 /** The control annunciator (ui-paradigms §4.9) plus lifecycle labels for finished work. */
-export type ControlLabel = 'AUTO' | 'ORCH' | 'ASKING' | 'HELD' | 'SUSPENDED' | 'YOU' | 'STALE' | 'QUEUED' | 'DONE' | 'FAILED' | 'STOPPED';
+export type ControlLabel = 'AUTO' | 'ORCH' | 'ASKING' | 'HELD' | 'SUSPENDED' | 'YOU' | 'STALE' | 'QUEUED' | 'IDLE' | 'DONE' | 'FAILED' | 'STOPPED';
 
 export type WorkSessionKind = 'chat' | 'terminal' | 'agent';
 
@@ -284,7 +284,7 @@ function chatNowText(status: string, running: string): string {
     case 'cancelled':
       return 'The last turn was stopped';
   }
-  return 'Idle: waiting for your next message';
+  return 'Waiting for your next message';
 }
 
 /** Every piece of work the mode UI shows, newest first. */
@@ -414,7 +414,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else if (hold) control = 'HELD';
     else if (status === 'needs_you' || questions > 0) control = 'ASKING';
     else if (status === 'failed') control = 'FAILED';
-    else if (!live) control = 'DONE';
+    else if (!live) control = w?.metrics?.open_chats?.includes(c.id) ? 'IDLE' : 'DONE';
     else if (origin === 'executor' && !c.fleet_tools) control = 'ORCH';
     else control = 'AUTO';
     const proj = chatProject(c, inp.projects, inp.repos, inp.workers);
@@ -470,9 +470,10 @@ const LIVE_ORDER: Record<ControlLabel, number> = {
   ORCH: 5,
   AUTO: 6,
   QUEUED: 7,
-  FAILED: 8,
-  STOPPED: 9,
-  DONE: 10,
+  IDLE: 8,
+  FAILED: 9,
+  STOPPED: 10,
+  DONE: 11,
 };
 
 /** Live work grouped by project (busiest first); inside a group by attention, then age. */

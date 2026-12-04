@@ -42,7 +42,7 @@ import { tokensFromChat } from '../../shared/token-format';
   template: `
     @let it = item();
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2 shrink-0 bg-[var(--sy-bg-chrome)] border-b border-[var(--sy-hairline)] fs-12.5" data-testid="session-strip">
-      <sy-item-spinner [item]="it" [size]="22" class="shrink-0" />
+      <sy-item-spinner [item]="it" [size]="22" [wordless]="true" class="shrink-0" />
       <sy-control-label [label]="it.control" />
       <span class="min-w-0 max-w-[40%] truncate"><span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1">GOAL</span>{{ it.goal }}</span>
       <span class="min-w-0 flex-1 truncate" aria-live="polite" [syTooltip]="it.nowTitle"><span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1">NOW</span>{{ it.now }}</span>

@@ -121,7 +121,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
             [attr.data-tile]="t.item.sid"
           >
             <header class="flex items-center gap-2 px-3 h-9 max-md:h-auto max-md:flex-wrap max-md:gap-y-0 shrink-0 border-b border-[var(--sy-hairline)] fs-12.5">
-              <sy-item-spinner [item]="t.item" [size]="22" class="shrink-0" />
+              <sy-item-spinner [item]="t.item" [size]="22" [wordless]="true" class="shrink-0" />
               <sy-control-label [label]="t.item.control" />
               <span class="font-mono-ide fs-11 max-md:order-11 text-[var(--sy-text-muted)]">{{ t.item.sid | displayId }}</span>
               <span class="truncate min-w-0 max-md:order-11">{{ t.item.sessionKind === 'terminal' ? 'terminal' : t.item.agent }} · {{ t.item.machine }}</span>

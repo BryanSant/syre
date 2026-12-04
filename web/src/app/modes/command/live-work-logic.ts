@@ -21,6 +21,76 @@ export const DONE_FADE_OUT_MS = 600;
 /** Terminated (non-alive) done lines stay this long before dropping out (ms). */
 export const DONE_FADE_MS = 5 * 60_000;
 
+/** Sliding window for Live Work scoreboard counts and the Scoreboard dialog (ms). */
+export const SCOREBOARD_WINDOW_MS = 24 * 60 * 60_000;
+
+export type ScoreboardCategory = 'needsYou' | 'active' | 'queued' | 'idle' | 'done';
+
+export const SCOREBOARD_CATEGORIES: ReadonlyArray<{ id: ScoreboardCategory; label: string }> = [
+  { id: 'needsYou', label: 'Needs you' },
+  { id: 'active', label: 'Active' },
+  { id: 'queued', label: 'Queued' },
+  { id: 'idle', label: 'Idle' },
+  { id: 'done', label: 'Done' },
+];
+
+export interface ScoreboardCounts {
+  needsYou: number;
+  active: number;
+  queued: number;
+  idle: number;
+  done: number;
+}
+
+export interface ScoreboardItem {
+  key: string;
+  id: string;
+  sid: string;
+  kind: 'task' | 'chat';
+  category: ScoreboardCategory;
+  title: string;
+  detail: string;
+  state: SpinnerState;
+  agent: string;
+  workerId: string;
+  machine: string;
+  os?: string;
+  project: string;
+  /** Epoch ms used for relative age ("15 min ago", "13 hours ago"). */
+  atMs: number;
+  item?: WorkItem;
+}
+
+export type ScoreboardBuckets = Record<ScoreboardCategory, ScoreboardItem[]>;
+
+export function emptyScoreboard(): ScoreboardBuckets {
+  return { needsYou: [], active: [], queued: [], idle: [], done: [] };
+}
+
+export function countsFromScoreboard(s: ScoreboardBuckets): ScoreboardCounts {
+  return {
+    needsYou: s.needsYou.length,
+    active: s.active.length,
+    queued: s.queued.length,
+    idle: s.idle.length,
+    done: s.done.length,
+  };
+}
+
+/** Formats an epoch timestamp as relative age ("just now", "15 min ago", "13 hours ago"). */
+export function formatRelativeAge(atMs: number, now: number): string {
+  if (!Number.isFinite(atMs) || atMs <= 0) return 'just now';
+  const diffMs = Math.max(0, now - atMs);
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours === 1) return '1 hour ago';
+  if (hours < 24) return `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
 export interface StoryLine {
   key: string;
   id: string;
@@ -72,6 +142,10 @@ export interface StoryProject {
   headlineByExecutor: boolean;
   /** Segment counts for the bar: done (recent), running (incl. held), needs you, queued. */
   bar: { done: number; running: number; needsYou: number; queued: number };
+  /** 24-hour sliding window counts for the 5-column Live Work badge strip. */
+  counts: ScoreboardCounts;
+  /** 24-hour sliding window items by category for the Scoreboard dialog. */
+  scoreboard: ScoreboardBuckets;
   total: number;
   summary: string;
   inFlight: StoryLine[];
@@ -94,6 +168,8 @@ export interface StoryMachine {
   headline: string;
   headlineByExecutor: boolean;
   bar: { done: number; running: number; needsYou: number; queued: number };
+  counts: ScoreboardCounts;
+  scoreboard: ScoreboardBuckets;
   total: number;
   summary: string;
   inFlight: StoryLine[];
@@ -165,7 +241,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
   let opacity = 1;
 
   if (aliveDone) {
-    const holdEligible = state === 'done' && it.activity.label !== 'Ready' && at > 0;
+    const holdEligible = (state === 'done' || state === 'idle') && it.activity.state === 'done' && it.activity.label !== 'Ready' && at > 0;
     if (holdEligible && age < DONE_HOLD_MS) {
       state = 'done';
       doneUntil = at + DONE_HOLD_MS;
@@ -323,27 +399,65 @@ function flattenLines(lines: readonly StoryLine[]): StoryLine[] {
   return out;
 }
 
+function scoreboardItemFromLine(l: StoryLine, category: ScoreboardCategory, atMs: number): ScoreboardItem {
+  const m = l.machines[0];
+  return {
+    key: l.key,
+    id: l.id,
+    sid: l.sid,
+    kind: l.kind,
+    category,
+    title: l.title,
+    detail: l.nowTitle || l.now || '',
+    state: l.state,
+    agent: l.agent,
+    workerId: l.workerId,
+    machine: m?.name || l.item?.machine || '',
+    os: m?.os,
+    project: l.project,
+    atMs,
+    item: l.item,
+  };
+}
+
+function itemTimestampMs(it: ActivityItem, mi: WorkItem | undefined, inp: StoryInputs): number {
+  const d = doneAt(it, mi, inp);
+  if (d > 0) return d;
+  return Date.parse(it.activity.at || it.activity.since || mi?.updatedAt || it.createdAt || '') || inp.now;
+}
+
 /** The story for every project with something in flight, queued or just done. */
 export function buildStory(inp: StoryInputs): StoryProject[] {
   const out: StoryProject[] = [];
   let other: StoryProject | null = null;
+  const windowStart = inp.now - SCOREBOARD_WINDOW_MS;
   for (const g of inp.groups) {
     const inFlight: StoryLine[] = [];
     const queued: StoryLine[] = [];
     const done: StoryLine[] = [];
+    const scoreboard = emptyScoreboard();
+    const atByKey = new Map<string, number>();
     let doneToday = 0;
     const doneByWorker: Record<string, number> = {};
     for (const it of g.items) {
       if (inp.items[it.id]?.sessionKind === 'terminal') continue;
+      const mi = inp.items[it.id];
+      const ts = itemTimestampMs(it, mi, inp);
+      atByKey.set(`${it.kind}:${it.id}`, ts);
       if (isIdle(it)) {
         // Still open, between turns: listed for as long as the session exists.
         inFlight.push(lineFor(it, g.name, inp));
         continue;
       }
       if (it.bucket === 'done') {
-        const at = doneAt(it, inp.items[it.id], inp);
+        const at = doneAt(it, mi, inp);
         // Shells still running after the end keep the line until they exit.
         const running = (it.activity.shells ?? 0) > 0 || !!it.activity.subagents?.length;
+        // Any non-observed finished task or closed chat within the sliding 24h window enters the Done scoreboard.
+        if (at >= windowStart && !it.observed) {
+          const doneLine = lineFor(it, g.name, inp);
+          scoreboard.done.push(scoreboardItemFromLine(doneLine, 'done', at));
+        }
         // A closed/dormant chat belongs in History, not Live work (unless its shells are still running).
         if (it.kind === 'chat') {
           if (running) done.push(lineFor(it, g.name, inp));
@@ -357,19 +471,36 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
         if ((inp.now - at < DONE_FADE_MS || running) && !it.observed) done.push(lineFor(it, g.name, inp));
         continue;
       }
-      if (it.bucket === 'queued') queued.push(lineFor(it, g.name, inp));
-      else inFlight.push(lineFor(it, g.name, inp));
+      if (it.bucket === 'queued') {
+        const qLine = lineFor(it, g.name, inp);
+        queued.push(qLine);
+        scoreboard.queued.push(scoreboardItemFromLine(qLine, 'queued', Date.parse(it.createdAt || mi?.createdAt || '') || ts));
+      } else {
+        inFlight.push(lineFor(it, g.name, inp));
+      }
     }
     if (!inFlight.length && !queued.length && !done.length) continue;
     const nestedInFlight = nestChildLines(inFlight);
-    const needsYou = nestedInFlight.filter((l) => l.state === 'asking').length;
-    const idle = nestedInFlight.filter((l) => l.settled || l.state === 'idle').length;
+    for (const l of nestedInFlight) {
+      const ts = atByKey.get(l.key) ?? inp.now;
+      if (l.state === 'asking') scoreboard.needsYou.push(scoreboardItemFromLine(l, 'needsYou', ts));
+      else if (l.settled || l.state === 'idle') scoreboard.idle.push(scoreboardItemFromLine(l, 'idle', ts));
+      else scoreboard.active.push(scoreboardItemFromLine(l, 'active', ts));
+    }
+    for (const cat of SCOREBOARD_CATEGORIES) {
+      scoreboard[cat.id].sort((a, b) => b.atMs - a.atMs || a.id.localeCompare(b.id));
+    }
+    const counts = countsFromScoreboard(scoreboard);
+    const needsYou = counts.needsYou;
+    const idle = counts.idle;
     const p: StoryProject = {
       key: g.key,
       name: g.name,
-      headline: g.headline,
+      headline: g.headlineSource === 'counts' ? '' : g.headline,
       headlineByExecutor: g.headlineSource === 'executor',
       bar: { done: doneToday, running: nestedInFlight.length - needsYou - idle, needsYou, queued: queued.length },
+      counts,
+      scoreboard,
       total: 0,
       summary: '',
       inFlight: nestedInFlight,
@@ -444,6 +575,8 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
       headline: '',
       headlineByExecutor: false,
       bar: { done: 0, running: 0, needsYou: 0, queued: 0 },
+      counts: { needsYou: 0, active: 0, queued: 0, idle: 0, done: 0 },
+      scoreboard: emptyScoreboard(),
       total: 0,
       summary: '',
       inFlight: [],
@@ -457,10 +590,17 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
     for (const l of flattenLines(p.inFlight)) group(l.workerId).inFlight.push(l);
     for (const l of p.queued) group(l.workerId).queued.push(l);
     for (const l of p.done) group(l.workerId).done.push(l);
+    for (const cat of SCOREBOARD_CATEGORIES) {
+      for (const s of p.scoreboard[cat.id]) group(s.workerId).scoreboard[cat.id].push(s);
+    }
     for (const [w, n] of Object.entries(p.doneByWorker)) doneBy.set(w, (doneBy.get(w) ?? 0) + n);
   }
   return [...by.entries()].sort(([ak, a], [bk, b]) => (ak ? 0 : 1) - (bk ? 0 : 1) || a.name.localeCompare(b.name)).map(([k, m]) => {
     m.inFlight = nestChildLines(m.inFlight);
+    for (const cat of SCOREBOARD_CATEGORIES) {
+      m.scoreboard[cat.id].sort((a, b) => b.atMs - a.atMs || a.id.localeCompare(b.id));
+    }
+    m.counts = countsFromScoreboard(m.scoreboard);
     m.bar = barOf(m.inFlight, m.queued.length, doneBy.get(k) ?? 0);
     const b = m.bar;
     m.total = b.done + b.running + b.needsYou + b.queued;

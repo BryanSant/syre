@@ -1,6 +1,21 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { ControlLabel } from '../core/state/work-logic';
 
+const LABELS: Record<ControlLabel, string> = {
+  AUTO: 'Auto',
+  ORCH: 'Orch',
+  ASKING: 'Needs you',
+  HELD: 'Held',
+  SUSPENDED: 'Suspended',
+  YOU: 'You',
+  STALE: 'Stale',
+  QUEUED: 'Queued',
+  IDLE: 'Idle',
+  DONE: 'Done',
+  FAILED: 'Failed',
+  STOPPED: 'Stopped',
+};
+
 const DESCRIPTIONS: Record<ControlLabel, string> = {
   AUTO: 'Working on its own within policy',
   ORCH: 'Directed by the executor',
@@ -10,6 +25,7 @@ const DESCRIPTIONS: Record<ControlLabel, string> = {
   YOU: 'You have control',
   STALE: 'No data from its machine: last known state',
   QUEUED: 'Queued: waiting for a free slot',
+  IDLE: 'Idle: open and waiting for your next message',
   DONE: 'Finished',
   FAILED: 'Failed',
   STOPPED: 'Stopped (canceled or vetoed)',
@@ -27,7 +43,7 @@ const DESCRIPTIONS: Record<ControlLabel, string> = {
   host: { class: 'inline-flex shrink-0' },
   template: `
     <span class="sy-annunciator" [attr.data-control]="label()" [class]="'sy-annunciator sy-ann-' + label().toLowerCase()" [class.w-[64px]]="fixed()">
-      {{ label() }}<span class="sy-sr-only">: {{ description() }}</span>
+      {{ displayLabel() }}<span class="sy-sr-only">: {{ description() }}</span>
     </span>
   `,
   styles: `
@@ -76,6 +92,11 @@ const DESCRIPTIONS: Record<ControlLabel, string> = {
       background: transparent;
       box-shadow: inset 0 0 0 1px var(--sy-raised-strong);
     }
+    .sy-ann-idle {
+      color: var(--sy-text-secondary);
+      background: transparent;
+      box-shadow: inset 0 0 0 1px var(--sy-raised-strong);
+    }
     .sy-ann-done {
       color: #a8dbb3;
       background: var(--sy-green-soft);
@@ -110,5 +131,6 @@ export class ControlLabelComponent {
   readonly label = input.required<ControlLabel>();
   /** Fixed width so a column of labels lines up (lists, live work). */
   readonly fixed = input(false);
+  readonly displayLabel = computed(() => LABELS[this.label()]);
   readonly description = computed(() => DESCRIPTIONS[this.label()]);
 }

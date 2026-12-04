@@ -85,6 +85,7 @@ export function spinnerStateOf(activity: Pick<SessionActivity, 'state' | 'waitin
   if (control === 'HELD' || control === 'SUSPENDED') return 'held';
   const s: ActivityState = activity?.state ?? 'done';
   if (s === 'blocked') return 'held';
+  if (control === 'IDLE' && s === 'done') return 'idle';
   if (s === 'done' || s === 'error' || s === 'queued') return s;
   if (activity?.subagents?.some((x) => x.state === 'asking')) return 'asking';
   if (s === 'working' && activity?.waiting) return 'waiting';

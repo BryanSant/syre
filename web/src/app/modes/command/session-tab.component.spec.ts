@@ -130,4 +130,33 @@ describe('SessionTabComponent managed chats (SYR-NGE1A)', () => {
     expect(root.querySelector('sy-chat-composer')).toBeNull();
     expect(root.querySelector('[data-testid="session-readonly-bar"]')).toBeTruthy();
   });
+
+  it('shows a wordless spinner and a single Sentence-case status chip without duplicating done/DONE', () => {
+    const idleItem: WorkItem = {
+      ...managedItem,
+      status: 'idle',
+      control: 'IDLE',
+      live: false,
+      occupiesSlot: false,
+      now: 'Waiting for your next message',
+    };
+    const fixture = TestBed.createComponent(SessionTabComponent);
+    fixture.componentRef.setInput('item', idleItem);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[data-testid="activity-word"]')).toBeNull();
+    const chip = root.querySelector('sy-control-label [data-control="IDLE"]') as HTMLElement;
+    expect(chip).toBeTruthy();
+    expect(chip.textContent?.trim()).toContain('Idle');
+    expect(chip.textContent?.trim()).not.toContain('DONE');
+
+    const doneItem: WorkItem = { ...idleItem, status: 'done', control: 'DONE' };
+    fixture.componentRef.setInput('item', doneItem);
+    fixture.detectChanges();
+    const doneChip = root.querySelector('sy-control-label [data-control="DONE"]') as HTMLElement;
+    expect(doneChip).toBeTruthy();
+    expect(doneChip.textContent?.trim()).toContain('Done');
+    expect(doneChip.textContent?.trim()).not.toContain('DONE');
+  });
 });

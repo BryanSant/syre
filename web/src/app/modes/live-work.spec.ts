@@ -24,10 +24,12 @@ import {
   DONE_FADE_MS,
   DONE_FADE_OUT_MS,
   DONE_HOLD_MS,
+  SCOREBOARD_WINDOW_MS,
   UNASSIGNED_KEY,
   buildMachineStory,
   buildStory,
   formatMachineOsTooltip,
+  formatRelativeAge,
   nextStoryTransitionAt,
   queuedLabel,
 } from './command/live-work-logic';
@@ -872,5 +874,88 @@ describe('nested child sessions (SYR-J8JNK)', () => {
     });
     expect(machStory[0].inFlight.map((l) => l.id)).toEqual(['p-proj']);
     expect(machStory[0].inFlight[0].children?.map((c) => c.id)).toEqual(['c-other']);
+  });
+});
+
+describe('live-work scoreboard (24h sliding window)', () => {
+  it('formats relative ages as min ago / hours ago', () => {
+    expect(formatRelativeAge(NOW - 20_000, NOW)).toBe('just now');
+    expect(formatRelativeAge(NOW - 15 * 60_000, NOW)).toBe('15 min ago');
+    expect(formatRelativeAge(NOW - 60 * 60_000, NOW)).toBe('1 hour ago');
+    expect(formatRelativeAge(NOW - 13 * 3600_000, NOW)).toBe('13 hours ago');
+    expect(formatRelativeAge(NOW - 24 * 3600_000, NOW)).toBe('1 day ago');
+  });
+
+  it('tracks 24h sliding window counts without double-counting idle sessions in done and suppresses counts-only headlines', () => {
+    const idleChat: ChatSession = {
+      id: 'c-idle',
+      sid: 'c-idl01',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      project_id: 'p1',
+      status: 'idle',
+      title: 'Open idle chat',
+      created_at: iso(NOW - 2 * 3600_000),
+      updated_at: iso(NOW - 15 * 60_000),
+    } as ChatSession;
+    const closedRecentChat: ChatSession = {
+      id: 'c-closed-recent',
+      sid: 'c-cls01',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      project_id: 'p1',
+      status: 'done',
+      title: 'Closed chat 13h ago',
+      created_at: iso(NOW - 14 * 3600_000),
+      updated_at: iso(NOW - 13 * 3600_000),
+    } as ChatSession;
+    const closedOldChat: ChatSession = {
+      id: 'c-closed-old',
+      sid: 'c-old01',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      project_id: 'p1',
+      status: 'done',
+      title: 'Closed chat 26h ago',
+      created_at: iso(NOW - 27 * 3600_000),
+      updated_at: iso(NOW - SCOREBOARD_WINDOW_MS - 2 * 3600_000),
+    } as ChatSession;
+    const doneTask20h = task('t-done-20h', 'completed', { completed_at: iso(NOW - 20 * 3600_000) });
+    const doneTask30h = task('t-done-30h', 'completed', { completed_at: iso(NOW - 30 * 3600_000) });
+
+    const workers = [
+      worker('w1', 'desk', { metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['c-idle'] } }),
+    ];
+    const noHeadlineProj: Project = { id: 'p1', sid: 'p-1', name: 'Syre', headline: '' } as Project;
+    const wById = Object.fromEntries(workers.map((w) => [w.id, w]));
+    const chats = [idleChat, closedRecentChat, closedOldChat];
+    const tasks = [doneTask20h, doneTask30h];
+    const groups = groupWork({ projects: [noHeadlineProj], repos: [], workers, tasks, chats, activityOf: () => undefined });
+    const items = buildWorkItems({ tasks, chats, workers: wById, projects: [noHeadlineProj], repos: [], questions: [], holds: [], interactive: () => false, reviewed: {}, now: NOW });
+    const story = buildStory({
+      groups,
+      items: Object.fromEntries(items.map((i) => [i.id, i])),
+      allItems: items,
+      workers: wById,
+      heat: {},
+      now: NOW,
+      today: NOW - 10 * 3600_000,
+    });
+
+    expect(story.length).toBe(1);
+    const p = story[0];
+    // Counts-only fallback headline ("3 done") is suppressed in Live Work.
+    expect(p.headline).toBe('');
+    // Idle chat is only in idle; done includes the 13h closed chat and 20h task, excluding the >24h items.
+    expect(p.counts).toEqual({ needsYou: 0, active: 0, queued: 0, idle: 1, done: 2 });
+    expect(p.scoreboard.idle.map((i) => i.id)).toEqual(['c-idle']);
+    expect(p.scoreboard.done.map((i) => i.id)).toEqual(['c-closed-recent', 't-done-20h']);
+
+    const machines = buildMachineStory(story, { workers: wById, heat: {} });
+    expect(machines[0].counts).toEqual({ needsYou: 0, active: 0, queued: 0, idle: 1, done: 2 });
+    expect(machines[0].scoreboard.done.map((i) => i.id)).toEqual(['c-closed-recent', 't-done-20h']);
   });
 });

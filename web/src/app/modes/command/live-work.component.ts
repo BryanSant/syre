@@ -17,7 +17,8 @@ import { SPINNER_LABEL_COLORS, SPINNER_WORDS, SpinnerDetail, osMarkIcon } from '
 import { SubagentState } from '../../core/models/activity.models';
 import { ModeUiStore } from '../mode-ui.store';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { LiveWorkView, MachineOsTooltip, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, nextStoryTransitionAt, queuedLabel } from './live-work-logic';
+import { LiveWorkView, MachineOsTooltip, SCOREBOARD_CATEGORIES, ScoreboardCategory, ScoreboardItem, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, nextStoryTransitionAt, queuedLabel } from './live-work-logic';
+import { ScoreboardDialogComponent } from './scoreboard-dialog.component';
 
 const VIEW_KEY = 'syre.liveWork.view';
 
@@ -41,7 +42,7 @@ function loadView(): LiveWorkView {
   selector: 'sy-live-work',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective],
+  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, HeatAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective, ScoreboardDialogComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
@@ -96,23 +97,24 @@ function loadView(): LiveWorkView {
                   }
                 </p>
               }
-              @if (p.total) {
-                <span class="sy-lw-bar" role="img" [attr.aria-label]="barLabel(p)" data-testid="project-bar">
-                  @if (p.bar.done) {
-                    <span [style.flex-grow]="p.bar.done" class="bg-[var(--sy-green)]"></span>
-                  }
-                  @if (p.bar.running) {
-                    <span [style.flex-grow]="p.bar.running" class="bg-[#c9cbd1]"></span>
-                  }
-                  @if (p.bar.needsYou) {
-                    <span [style.flex-grow]="p.bar.needsYou" class="bg-[var(--sy-amber)]"></span>
-                  }
-                  @if (p.bar.queued) {
-                    <span [style.flex-grow]="p.bar.queued" class="bg-white/[0.12]"></span>
-                  }
-                </span>
-              }
-              <span class="fs-11 text-[var(--sy-text-muted)]" data-testid="project-summary">{{ p.summary }}</span>
+              <div class="sy-lw-cats" role="group" [attr.aria-label]="p.name + ' status counts (last 24 hours)'" data-testid="project-scoreboard-strip">
+                @for (cat of categories; track cat.id) {
+                  @let count = p.counts[cat.id];
+                  <button
+                    type="button"
+                    class="sy-focusable sy-lw-cat"
+                    [class]="'sy-focusable sy-lw-cat sy-lw-cat-' + cat.id + (count > 0 ? ' sy-lw-cat-nonzero' : ' sy-lw-cat-zero')"
+                    [attr.data-category]="cat.id"
+                    [attr.aria-label]="cat.label + ': ' + count + ' in the last 24 hours'"
+                    (click)="openScoreboard(p, cat.id)"
+                  >
+                    <span class="sy-lw-cat-label">{{ cat.label }}</span>
+                    @if (count > 0) {
+                      <span class="sy-lw-cat-badge font-mono-ide" [attr.data-testid]="'cat-count-' + cat.id" aria-hidden="true">{{ formatBadgeCount(count) }}</span>
+                    }
+                  </button>
+                }
+              </div>
             </div>
             <ul class="m-0 mt-1 p-0 list-none flex flex-col gap-px">
               @for (l of p.inFlight; track l.key) {
@@ -166,6 +168,16 @@ function loadView(): LiveWorkView {
           </section>
         }
       </nav>
+    }
+
+    @if (activeScoreboardGroup(); as sbGroup) {
+      <sy-scoreboard-dialog
+        [group]="sbGroup"
+        [initialCategory]="scoreboardCategory()"
+        [now]="now()"
+        (close)="closeScoreboard()"
+        (selectItem)="onScoreboardSelect($event)"
+      />
     }
 
     <ng-template #lineTpl let-l>
@@ -335,16 +347,124 @@ function loadView(): LiveWorkView {
       border-top: 0;
       padding-top: 2px;
     }
-    .sy-lw-bar {
-      display: flex;
-      height: 5px;
-      margin-top: 3px;
-      border-radius: 3px;
-      overflow: hidden;
-      background: rgba(255, 255, 255, 0.05);
+    .sy-lw-cats {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+      width: 100%;
+      margin-top: 8px;
+      margin-bottom: 2px;
     }
-    .sy-lw-bar > span {
-      flex-basis: 0;
+    .sy-lw-cat {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      width: 100%;
+      height: 24px;
+      padding: 0 2px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: var(--sy-radius-sm);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--sy-text-muted);
+      font-size: calc(var(--sy-fs) * 10);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: visible;
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    :host-context([data-theme='light']) .sy-lw-cat {
+      border-color: rgba(0, 0, 0, 0.09);
+      background: rgba(0, 0, 0, 0.025);
+    }
+    .sy-lw-cat:hover {
+      background: var(--sy-raised);
+      color: var(--sy-text);
+    }
+    .sy-lw-cat-zero {
+      opacity: 0.6;
+    }
+    .sy-lw-cat-zero:hover {
+      opacity: 1;
+    }
+    .sy-lw-cat-label {
+      display: block;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sy-lw-cat-badge {
+      position: absolute;
+      top: -7px;
+      right: -2px;
+      z-index: 1;
+      pointer-events: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 15px;
+      height: 14px;
+      padding: 0 4px;
+      border-radius: 999px;
+      font-size: calc(var(--sy-fs) * 9.5);
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      background: var(--sy-raised-strong);
+      color: var(--sy-text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    .sy-lw-cat-needsYou.sy-lw-cat-nonzero {
+      background: var(--sy-amber-soft);
+      border-color: rgba(224, 168, 76, 0.35);
+      color: #e9c27f;
+    }
+    .sy-lw-cat-needsYou .sy-lw-cat-badge {
+      background: var(--sy-amber);
+      color: #1b1406;
+    }
+    .sy-lw-cat-active.sy-lw-cat-nonzero {
+      background: var(--sy-blue-soft);
+      border-color: rgba(96, 165, 250, 0.35);
+      color: var(--sy-blue);
+    }
+    .sy-lw-cat-active .sy-lw-cat-badge {
+      background: var(--sy-blue);
+      color: #ffffff;
+    }
+    .sy-lw-cat-queued.sy-lw-cat-nonzero {
+      background: var(--sy-raised);
+      border-color: var(--sy-raised-strong);
+      color: var(--sy-text-secondary);
+    }
+    .sy-lw-cat-idle.sy-lw-cat-nonzero {
+      background: var(--sy-raised);
+      border-color: var(--sy-raised-strong);
+      color: var(--sy-text-secondary);
+    }
+    .sy-lw-cat-done.sy-lw-cat-nonzero {
+      background: var(--sy-green-soft);
+      border-color: rgba(74, 222, 128, 0.3);
+      color: #a8dbb3;
+    }
+    .sy-lw-cat-done .sy-lw-cat-badge {
+      background: var(--sy-green);
+      color: #0b2413;
+    }
+    :host-context([data-theme='light']) .sy-lw-cat-needsYou.sy-lw-cat-nonzero {
+      color: #925400;
+    }
+    :host-context([data-theme='light']) .sy-lw-cat-done.sy-lw-cat-nonzero {
+      color: #145328;
+    }
+    :host-context([data-theme='light']) .sy-lw-cat-done .sy-lw-cat-badge {
+      color: #ffffff;
+    }
+    :host-context([data-theme='light']) .sy-lw-cat-needsYou .sy-lw-cat-badge {
+      color: #ffffff;
     }
     .sy-lw-line {
       display: flex;
@@ -499,11 +619,19 @@ export class LiveWorkComponent {
   private readonly needsYou = inject(NeedsYouStore);
   readonly colors = SPINNER_LABEL_COLORS;
   readonly words = SPINNER_WORDS;
+  readonly categories = SCOREBOARD_CATEGORIES;
 
-  /** Ticks every 20 s so done lines fade and drop out. */
-  private readonly now = signal(Date.now());
+  /** Ticks every 20 s so done lines fade and drop out, and scoreboard relative ages refresh. */
+  readonly now = signal(Date.now());
   private readonly expanded = signal<Record<string, boolean>>({});
   private readonly collapsedChildren = signal<Record<string, boolean>>({});
+  private readonly scoreboardGroupKey = signal<string | null>(null);
+  readonly scoreboardCategory = signal<ScoreboardCategory>('done');
+  readonly activeScoreboardGroup = computed<StoryGroup | null>(() => {
+    const key = this.scoreboardGroupKey();
+    if (!key) return null;
+    return this.groups().find((g) => g.key === key) ?? null;
+  });
 
   readonly story = computed<StoryProject[]>(() => {
     const now = this.now();
@@ -633,6 +761,31 @@ export class LiveWorkComponent {
     const e = this.needsYou.entryFor(l.id);
     if (e) this.needsYou.open(e.key);
     else this.openLine(l);
+  }
+
+  formatBadgeCount(n: number): string {
+    return n.toLocaleString('en-US');
+  }
+
+  openScoreboard(g: StoryGroup, category: ScoreboardCategory): void {
+    this.scoreboardGroupKey.set(g.key);
+    this.scoreboardCategory.set(category);
+  }
+
+  closeScoreboard(): void {
+    this.scoreboardGroupKey.set(null);
+  }
+
+  onScoreboardSelect(it: ScoreboardItem): void {
+    this.closeScoreboard();
+    if (it.category === 'needsYou') {
+      const e = this.needsYou.entryFor(it.id);
+      if (e) {
+        this.needsYou.open(e.key);
+        return;
+      }
+    }
+    if (it.item) this.open.emit(it.item);
   }
 
   /** The machine's OS mark ("os-darwin", "os-windows", "os-linux"), or "" if unknown/unplaced. */
