@@ -6,7 +6,7 @@ import { MachineTargetPickerComponent } from '../shared/machines/machine-target-
 import { Component, ElementRef, OnInit, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import type { DevicesView } from '../features/auth/devices-dialog.component';
 import { FormsModule } from '@angular/forms';
-import { PermissionMode } from '../core/models/syre.models';
+import { AppSettings, PermissionMode } from '../core/models/syre.models';
 import { DELIVERY_MODE_OPTIONS, DeliveryMode, MERGE_STYLE_OPTIONS, MergeStyle } from '../core/models/review.models';
 import { ApiClientService } from '../core/services/api-client.service';
 import { AuthService } from '../core/services/auth.service';
@@ -530,7 +530,8 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           </button>
           <button
             type="submit"
-            [disabled]="saving()"
+            data-testid="settings-save"
+            [disabled]="saving() || !dirty()"
             class="sy-btn sy-btn-primary"
           >
             {{ saving() ? 'Saving...' : 'Save Settings' }}
@@ -561,7 +562,7 @@ export class SettingsModalComponent implements OnInit {
   readonly detectedName = signal('');
   /** The login of the account the hub runs as: whose name this is. */
   readonly ownerLogin = signal('');
-  private savedMyName = '';
+  private readonly savedMyName = signal('');
   private readonly notifications = inject(NotificationService);
   private readonly agentAccounts = inject(AgentAccountsStore);
   readonly theme = inject(ThemeService);
@@ -586,6 +587,9 @@ export class SettingsModalComponent implements OnInit {
           this.hostEl.nativeElement.querySelector(`#settings-${section}`)?.scrollIntoView({ block: 'start' });
         });
       }
+    });
+    effect(() => {
+      if (this.dirty()) this.savedNotice.set(false);
     });
   }
 
@@ -707,17 +711,74 @@ export class SettingsModalComponent implements OnInit {
   readonly error = signal('');
   readonly savedNotice = signal(false);
 
+  private readonly payload = computed(() => ({
+    llm_provider: this.provider(),
+    llm_model: this.model().trim(),
+    llm_base_url: this.baseUrl().trim(),
+    llm_api_key: this.apiKey().trim() || undefined,
+    clear_api_key: this.clearApiKey(),
+    default_agent: this.defaultAgent().trim(),
+    default_account_id: this.defaultAccountId(),
+    default_model: this.defaultModel().trim(),
+    default_effort: this.defaultEffort(),
+    default_permission_mode: this.defaultPerm(),
+    terminal_font_size: this.fontSize(),
+    chat_font_size: this.chatFontSize(),
+    notify_sound: this.notifySound(),
+    notify_desktop: this.notifyDesktop(),
+    device_idle_days: Math.min(3650, Math.max(1, Math.round(this.deviceIdleDays() || 90))),
+    default_delivery_mode: this.defaultDeliveryMode(),
+    default_merge_style: this.defaultMergeStyle(),
+    orchestrator_policy_writes: this.orchestratorPolicyWrites(),
+    orchestrator_worker_id: this.orchestratorHost(),
+    workspace_folder: this.workspaceFolder(),
+    branch_template: this.branchTemplate(),
+    override_self_approve: this.overrideSelfApprove(),
+  }));
+  private readonly baseline = signal<string | null>(null);
+  readonly dirty = computed(
+    () =>
+      this.baseline() !== null &&
+      (JSON.stringify(this.payload()) !== this.baseline() || this.myName().trim() !== this.savedMyName()),
+  );
+
   private async loadMyName(): Promise<void> {
     try {
       const { people, owner } = await this.api.getPeople();
       this.ownerLogin.set(owner ?? '');
       const me = people.find((p) => p.login === owner);
-      this.savedMyName = me?.override ?? '';
-      this.myName.set(this.savedMyName);
+      const saved = me?.override ?? '';
+      this.savedMyName.set(saved);
+      this.myName.set(saved);
       this.detectedName.set(me && !me.override ? (me.display_name ?? '') : '');
     } catch {
       // Leave the field empty.
     }
+  }
+
+  private apply(s: AppSettings): void {
+    this.provider.set(s.llm_provider || 'openai');
+    this.model.set(s.llm_model || '');
+    this.baseUrl.set(s.llm_base_url || '');
+    this.apiKeySet.set(!!s.llm_api_key_set);
+    this.defaultAgent.set(s.default_agent || '');
+    this.defaultAccountId.set(s.default_account_id || '');
+    this.defaultModel.set(s.default_model || '');
+    this.defaultEffort.set(s.default_effort || '');
+    this.defaultPerm.set(s.default_permission_mode || 'full_access');
+    this.fontSize.set(s.terminal_font_size || 13);
+    this.chatFontSize.set(clampChatFontSize(s.chat_font_size));
+    this.notifySound.set(!!s.notify_sound);
+    this.notifyDesktop.set(!!s.notify_desktop);
+    this.deviceIdleDays.set(s.device_idle_days || 90);
+    this.defaultDeliveryMode.set(s.default_delivery_mode || '');
+    this.defaultMergeStyle.set(s.default_merge_style || 'squash');
+    this.orchestratorPolicyWrites.set(s.orchestrator_policy_writes || 'tighten');
+    this.orchestratorHost.set(s.orchestrator_worker_id || '');
+    this.workspaceFolder.set(s.workspace_folder || '');
+    this.branchTemplate.set(s.branch_template || '');
+    this.branchUser.set(s.branch_user || '');
+    this.overrideSelfApprove.set(!!s.override_self_approve);
   }
 
   async ngOnInit(): Promise<void> {
@@ -725,28 +786,8 @@ export class SettingsModalComponent implements OnInit {
     try {
       const s = await this.api.getSettings();
       this.fleet.settings.set(s);
-      this.provider.set(s.llm_provider || 'openai');
-      this.model.set(s.llm_model || '');
-      this.baseUrl.set(s.llm_base_url || '');
-      this.apiKeySet.set(!!s.llm_api_key_set);
-      this.defaultAgent.set(s.default_agent || '');
-      this.defaultAccountId.set(s.default_account_id || '');
-      this.defaultModel.set(s.default_model || '');
-      this.defaultEffort.set(s.default_effort || '');
-      this.defaultPerm.set(s.default_permission_mode || 'full_access');
-      this.fontSize.set(s.terminal_font_size || 13);
-      this.chatFontSize.set(clampChatFontSize(s.chat_font_size));
-      this.notifySound.set(!!s.notify_sound);
-      this.notifyDesktop.set(!!s.notify_desktop);
-      this.deviceIdleDays.set(s.device_idle_days || 90);
-      this.defaultDeliveryMode.set(s.default_delivery_mode || '');
-      this.defaultMergeStyle.set(s.default_merge_style || 'squash');
-      this.orchestratorPolicyWrites.set(s.orchestrator_policy_writes || 'tighten');
-      this.orchestratorHost.set(s.orchestrator_worker_id || '');
-      this.workspaceFolder.set(s.workspace_folder || '');
-      this.branchTemplate.set(s.branch_template || '');
-      this.branchUser.set(s.branch_user || '');
-      this.overrideSelfApprove.set(!!s.override_self_approve);
+      this.apply(s);
+      this.baseline.set(JSON.stringify(this.payload()));
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Failed to load settings');
     }
@@ -783,45 +824,26 @@ export class SettingsModalComponent implements OnInit {
   }
 
   async save(): Promise<void> {
+    if (this.saving() || !this.dirty()) return;
     this.saving.set(true);
     this.error.set('');
     this.savedNotice.set(false);
     try {
-      const updated = await this.api.updateSettings({
-        llm_provider: this.provider(),
-        llm_model: this.model().trim(),
-        llm_base_url: this.baseUrl().trim(),
-        llm_api_key: this.apiKey().trim() || undefined,
-        clear_api_key: this.clearApiKey(),
-        default_agent: this.defaultAgent().trim(),
-        default_account_id: this.defaultAccountId(),
-        default_model: this.defaultModel().trim(),
-        default_effort: this.defaultEffort(),
-        default_permission_mode: this.defaultPerm(),
-        terminal_font_size: this.fontSize(),
-        chat_font_size: this.chatFontSize(),
-        notify_sound: this.notifySound(),
-        notify_desktop: this.notifyDesktop(),
-        device_idle_days: Math.min(3650, Math.max(1, Math.round(this.deviceIdleDays() || 90))),
-        default_delivery_mode: this.defaultDeliveryMode(),
-        default_merge_style: this.defaultMergeStyle(),
-        orchestrator_policy_writes: this.orchestratorPolicyWrites(),
-        orchestrator_worker_id: this.orchestratorHost(),
-        workspace_folder: this.workspaceFolder(),
-        branch_template: this.branchTemplate(),
-        override_self_approve: this.overrideSelfApprove(),
-      });
+      const updated = await this.api.updateSettings(this.payload());
       this.fleet.settings.set(updated);
-      if (this.myName().trim() !== this.savedMyName) {
-        const me = await this.api.setMyName(this.myName().trim());
-        this.people.apply(me);
-        this.savedMyName = me.override ?? '';
-      }
+      this.apply(updated);
       this.auth.provider.set(updated.llm_provider);
       this.auth.model.set(updated.llm_model);
-      this.apiKeySet.set(updated.llm_api_key_set);
       this.apiKey.set('');
       this.clearApiKey.set(false);
+      this.baseline.set(JSON.stringify(this.payload()));
+      if (this.myName().trim() !== this.savedMyName()) {
+        const me = await this.api.setMyName(this.myName().trim());
+        this.people.apply(me);
+        const saved = me.override ?? '';
+        this.savedMyName.set(saved);
+        this.myName.set(saved);
+      }
       this.savedNotice.set(true);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Failed to save settings');

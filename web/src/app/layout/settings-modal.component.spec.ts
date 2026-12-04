@@ -182,4 +182,270 @@ describe('SettingsModalComponent layout', () => {
     localStorage.clear();
     fixture.nativeElement.remove();
   });
+
+  function saveButton(root: HTMLElement): HTMLButtonElement {
+    return root.querySelector<HTMLButtonElement>('[data-testid="settings-save"]')!;
+  }
+
+  it('keeps Save disabled while settings are loading and once loaded unchanged', async () => {
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    let resolveSettings!: (v: Record<string, unknown>) => void;
+    api['getSettings'] = vi.fn(() => new Promise<Record<string, unknown>>((r) => (resolveSettings = r)));
+
+    const fixture = TestBed.createComponent(SettingsModalComponent);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(saveButton(root).disabled).toBe(true);
+
+    resolveSettings({});
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(saveButton(root).disabled).toBe(true);
+    expect(fixture.componentInstance.dirty()).toBe(false);
+    fixture.nativeElement.remove();
+  });
+
+  it('keeps Save disabled when loading settings fails and ignores edits or submit', async () => {
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    api['getSettings'] = vi.fn(async () => {
+      throw new Error('hub unreachable');
+    });
+    api['updateSettings'] = vi.fn(async () => ({}));
+
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(saveButton(root).disabled).toBe(true);
+
+    fixture.componentInstance.chatFontSize.set(18);
+    fixture.componentInstance.myName.set('Alice');
+    fixture.detectChanges();
+
+    expect(saveButton(root).disabled).toBe(true);
+    await fixture.componentInstance.save();
+    expect(api['updateSettings']).not.toHaveBeenCalled();
+
+    fixture.nativeElement.remove();
+  });
+
+  it('does not call updateSettings when submitting an unchanged form', async () => {
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    api['updateSettings'] = vi.fn(async () => ({}));
+
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(saveButton(root).disabled).toBe(true);
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    await fixture.componentInstance.save();
+
+    expect(api['updateSettings']).not.toHaveBeenCalled();
+    fixture.nativeElement.remove();
+  });
+
+  it('enables Save on hub setting changes (including non-NgForm controls) and disables again on revert', async () => {
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    api['getSettings'] = vi.fn(async () => ({
+      orchestrator_worker_id: 'w-remote',
+      workspace_folder: 'work',
+      branch_template: '{type}/{slug}',
+      llm_api_key_set: true,
+    }));
+    api['getPeople'] = vi.fn(async () => ({
+      owner: 'octo',
+      people: [{ login: 'octo', override: 'Octocat', display_name: 'Octocat' }],
+    }));
+
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const btn = saveButton(root);
+    const comp = fixture.componentInstance;
+
+    expect(btn.disabled).toBe(true);
+
+    // Display name input (bypasses NgForm)
+    const nameInput = root.querySelector<HTMLInputElement>('[data-testid="settings-display-name"]')!;
+    nameInput.value = 'Ada';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+
+    nameInput.value = 'Octocat';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(true);
+
+    // Workspace folder (custom component bypassing NgForm)
+    comp.workspaceFolder.set('projects');
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+
+    comp.workspaceFolder.set('work');
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(true);
+
+    // Branch template (custom component bypassing NgForm)
+    comp.branchTemplate.set('feat/{slug}');
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+
+    comp.branchTemplate.set('{type}/{slug}');
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(true);
+
+    // "Use the hub's machine" button (bypasses NgForm)
+    root.querySelector<HTMLButtonElement>('[data-testid="orchestrator-host-default"]')!.click();
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+
+    comp.orchestratorHost.set('w-remote');
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(true);
+
+    // Typing an API key enables Save; clearing the input reverts it
+    const keyInput = root.querySelector<HTMLInputElement>('#settings-modal-api-key')!;
+    keyInput.value = 'sk-new-secret';
+    keyInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+
+    keyInput.value = '';
+    keyInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(true);
+
+    // Clicking the clear-key link enables Save
+    const clearBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('#settings-llm button')).find(
+      (b) => b.textContent?.trim() === 'Clear',
+    )!;
+    clearBtn.click();
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+
+    fixture.nativeElement.remove();
+  });
+
+  it('disables Save after saving, rebases to hub response, and clears savedNotice on next edit', async () => {
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    api['getSettings'] = vi.fn(async () => ({
+      llm_provider: 'openai',
+      llm_model: 'gpt-4o',
+      llm_api_key_set: true,
+      workspace_folder: 'work',
+    }));
+    api['updateSettings'] = vi.fn(async (payload: Record<string, unknown>) => ({
+      ...payload,
+      workspace_folder: 'normalized-work',
+      llm_api_key_set: false,
+    }));
+
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const comp = fixture.componentInstance;
+    const btn = saveButton(root);
+
+    expect(btn.disabled).toBe(true);
+
+    // Edit workspace folder and clear API key
+    comp.workspaceFolder.set('custom-work');
+    comp.clearKey();
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+
+    await comp.save();
+    fixture.detectChanges();
+
+    expect(api['updateSettings']).toHaveBeenCalledWith(
+      expect.objectContaining({ workspace_folder: 'custom-work', clear_api_key: true }),
+    );
+    expect(comp.workspaceFolder()).toBe('normalized-work');
+    expect(comp.apiKey()).toBe('');
+    expect(comp.clearApiKey()).toBe(false);
+    expect(comp.savedNotice()).toBe(true);
+    expect(root.textContent).toContain('Settings saved and applied.');
+    expect(btn.disabled).toBe(true);
+
+    // Reverting to pre-save value is dirty because baseline now reflects hub's response ('normalized-work')
+    comp.workspaceFolder.set('work');
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+    expect(comp.savedNotice()).toBe(false);
+    expect(root.textContent).not.toContain('Settings saved and applied.');
+
+    // Setting back to hub's saved value disables Save again
+    comp.workspaceFolder.set('normalized-work');
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(true);
+
+    fixture.nativeElement.remove();
+  });
+
+  it('disables Save after saving an API key or display name change', async () => {
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    api['getPeople'] = vi.fn(async () => ({
+      owner: 'octo',
+      people: [{ login: 'octo', override: '', display_name: 'Octo' }],
+    }));
+    api['updateSettings'] = vi.fn(async (payload: Record<string, unknown>) => ({
+      ...payload,
+      llm_api_key_set: true,
+    }));
+    api['setMyName'] = vi.fn(async (display_name: string) => ({
+      login: 'octo',
+      override: display_name,
+      display_name,
+    }));
+
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const comp = fixture.componentInstance;
+    const btn = saveButton(root);
+
+    expect(btn.disabled).toBe(true);
+
+    const keyInput = root.querySelector<HTMLInputElement>('#settings-modal-api-key')!;
+    keyInput.value = 'sk-fresh-key';
+    keyInput.dispatchEvent(new Event('input'));
+    const nameInput = root.querySelector<HTMLInputElement>('[data-testid="settings-display-name"]')!;
+    nameInput.value = '  Grace  ';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+
+    await comp.save();
+    fixture.detectChanges();
+
+    expect(api['updateSettings']).toHaveBeenCalledWith(expect.objectContaining({ llm_api_key: 'sk-fresh-key' }));
+    expect(api['setMyName']).toHaveBeenCalledWith('Grace');
+    expect(comp.apiKey()).toBe('');
+    expect(comp.apiKeySet()).toBe(true);
+    expect(comp.myName()).toBe('Grace');
+    expect(btn.disabled).toBe(true);
+
+    fixture.nativeElement.remove();
+  });
+
+  it('does not enable Save when switching theme or chat activity display', async () => {
+    localStorage.clear();
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const btn = saveButton(root);
+
+    expect(btn.disabled).toBe(true);
+
+    root.querySelector<HTMLButtonElement>('[data-theme-option="light"]')!.click();
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(true);
+
+    root.querySelector<HTMLButtonElement>('[data-activity-option="compact"]')!.click();
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(true);
+
+    localStorage.clear();
+    fixture.nativeElement.remove();
+  });
 });
