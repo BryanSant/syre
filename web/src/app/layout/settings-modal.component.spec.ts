@@ -96,7 +96,7 @@ describe('SettingsModalComponent layout', () => {
     fixture.nativeElement.remove();
   });
 
-  it('shows a prominent theme toggle defaulting to System and switching Light/Dark immediately', async () => {
+  it('shows a prominent theme toggle defaulting to Dark and switching Light/System immediately', async () => {
     localStorage.clear();
     const fixture = await render();
     const root = fixture.nativeElement as HTMLElement;
@@ -107,21 +107,21 @@ describe('SettingsModalComponent layout', () => {
     const lightBtn = toggle.querySelector<HTMLButtonElement>('[data-theme-option="light"]')!;
     const darkBtn = toggle.querySelector<HTMLButtonElement>('[data-theme-option="dark"]')!;
 
-    expect(systemBtn.getAttribute('aria-checked')).toBe('true');
+    expect(darkBtn.getAttribute('aria-checked')).toBe('true');
 
     lightBtn.click();
     fixture.detectChanges();
     expect(lightBtn.getAttribute('aria-checked')).toBe('true');
     expect(document.documentElement.dataset['theme']).toBe('light');
 
+    systemBtn.click();
+    fixture.detectChanges();
+    expect(systemBtn.getAttribute('aria-checked')).toBe('true');
+
     darkBtn.click();
     fixture.detectChanges();
     expect(darkBtn.getAttribute('aria-checked')).toBe('true');
     expect(document.documentElement.dataset['theme']).toBe('dark');
-
-    systemBtn.click();
-    fixture.detectChanges();
-    expect(systemBtn.getAttribute('aria-checked')).toBe('true');
     localStorage.clear();
     fixture.nativeElement.remove();
   });

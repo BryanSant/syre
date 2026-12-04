@@ -10,11 +10,11 @@ const LIGHT_THEME_COLOR = '#f5f6f8';
 function readStoredPreference(): ThemePreference {
   try {
     const v = localStorage.getItem(THEME_STORAGE_KEY);
-    if (v === 'light' || v === 'dark') return v;
+    if (v === 'system' || v === 'light' || v === 'dark') return v;
   } catch {
     // Ignore storage errors (private mode, disabled storage).
   }
-  return 'system';
+  return 'dark';
 }
 
 function queryOsDark(): boolean {
@@ -26,7 +26,7 @@ function queryOsDark(): boolean {
 export class ThemeService {
   private readonly destroyRef = inject(DestroyRef);
 
-  /** User's chosen preference; 'system' honors the OS color scheme. */
+  /** User's chosen preference; defaults to 'dark', 'system' honors the OS color scheme. */
   readonly preference = signal<ThemePreference>(readStoredPreference());
 
   /** Whether the OS currently prefers dark mode. */
@@ -64,8 +64,7 @@ export class ThemeService {
   setPreference(pref: ThemePreference): void {
     this.preference.set(pref);
     try {
-      if (pref === 'system') localStorage.removeItem(THEME_STORAGE_KEY);
-      else localStorage.setItem(THEME_STORAGE_KEY, pref);
+      localStorage.setItem(THEME_STORAGE_KEY, pref);
     } catch {
       // Ignore storage errors.
     }

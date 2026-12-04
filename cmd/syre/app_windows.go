@@ -341,20 +341,26 @@ func (a *app) createWindow() error {
 	// The first ShowWindow of a process takes the show state its starter asked for
 	// (`syre open` starts the app hidden, the shortcut minimized): spend it here.
 	showWindow(a.hwnd, swShowDefault)
-	show := swShowNormal
-	if s, ok := winapp.LoadWindowState(a.state); ok && a.onScreen(s) {
-		wp, _ := placement(a.hwnd)
-		wp.NormalPosition = rect{int32(s.X), int32(s.Y), int32(s.X + s.Width), int32(s.Y + s.Height)}
-		wp.ShowCmd = swShowNormal
-		if s.Maximized {
-			wp.ShowCmd = swShowMaximized
-			show = swShowMaximized
+	show := initialShowCmd(winapp.DefaultWindow.Maximized)
+	if s, ok := winapp.LoadWindowState(a.state); ok {
+		show = initialShowCmd(s.Maximized)
+		if a.onScreen(s) {
+			wp, _ := placement(a.hwnd)
+			wp.NormalPosition = rect{int32(s.X), int32(s.Y), int32(s.X + s.Width), int32(s.Y + s.Height)}
+			wp.ShowCmd = uint32(show)
+			procSetWindowPlacement.Call(uintptr(a.hwnd), uintptr(unsafe.Pointer(&wp)))
 		}
-		procSetWindowPlacement.Call(uintptr(a.hwnd), uintptr(unsafe.Pointer(&wp)))
 	}
 	showWindow(a.hwnd, show)
 	procSetForegroundWindow.Call(uintptr(a.hwnd))
 	return nil
+}
+
+func initialShowCmd(maximized bool) int {
+	if maximized {
+		return swShowMaximized
+	}
+	return swShowNormal
 }
 
 // onScreen: a saved window on a monitor that is gone opens where Windows puts it.

@@ -79,3 +79,12 @@ func TestClassifyWebView2MenuItem(t *testing.T) {
 		}
 	}
 }
+
+func TestInitialShowCmd(t *testing.T) {
+	if got := initialShowCmd(true); got != swShowMaximized {
+		t.Errorf("initialShowCmd(true) = %d, want swShowMaximized (%d)", got, swShowMaximized)
+	}
+	if got := initialShowCmd(false); got != swShowNormal {
+		t.Errorf("initialShowCmd(false) = %d, want swShowNormal (%d)", got, swShowNormal)
+	}
+}

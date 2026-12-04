@@ -109,7 +109,7 @@ func TestClaimReplacesStaleSocket(t *testing.T) {
 
 func TestWindowState(t *testing.T) {
 	path := StateFile(filepath.Join(t.TempDir(), "state", "syre"))
-	if s := LoadState(path); s.Width != DefaultWidth || s.Height != DefaultHeight || s.Placed {
+	if s := LoadState(path); s.Width != DefaultWidth || s.Height != DefaultHeight || s.Placed || !s.Maximized {
 		t.Errorf("no file: %+v", s)
 	}
 	want := WindowState{Width: 900, Height: 700, X: 40, Y: 50, Placed: true, Maximized: true}

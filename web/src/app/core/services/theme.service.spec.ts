@@ -33,17 +33,20 @@ describe('ThemeService', () => {
     localStorage.clear();
   });
 
-  it('defaults to honoring the OS color scheme (dark)', () => {
+  it('defaults to dark mode even when the OS prefers light', () => {
+    stubMatchMedia(false);
     const svc = TestBed.inject(ThemeService);
-    expect(svc.preference()).toBe('system');
+    expect(svc.preference()).toBe('dark');
     expect(svc.resolved()).toBe('dark');
     expect(document.documentElement.dataset['theme']).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(document.documentElement.classList.contains('light')).toBe(false);
   });
 
-  it('defaults to honoring the OS color scheme (light)', () => {
+  it('honors the OS color scheme when set to system', () => {
     stubMatchMedia(false);
     const svc = TestBed.inject(ThemeService);
+    svc.setPreference('system');
     expect(svc.preference()).toBe('system');
     expect(svc.resolved()).toBe('light');
     expect(document.documentElement.dataset['theme']).toBe('light');
@@ -53,6 +56,7 @@ describe('ThemeService', () => {
 
   it('follows live OS color scheme changes when set to system', () => {
     const svc = TestBed.inject(ThemeService);
+    svc.setPreference('system');
     expect(svc.resolved()).toBe('dark');
 
     matchesDark = false;
@@ -62,7 +66,7 @@ describe('ThemeService', () => {
     expect(document.documentElement.dataset['theme']).toBe('light');
   });
 
-  it('persists explicit light/dark choices and removes storage key on system', () => {
+  it('persists explicit light, dark, and system choices', () => {
     const svc = TestBed.inject(ThemeService);
 
     svc.setPreference('light');
@@ -70,21 +74,29 @@ describe('ThemeService', () => {
     expect(svc.resolved()).toBe('light');
     expect(document.documentElement.dataset['theme']).toBe('light');
 
+    svc.setPreference('system');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('system');
+    expect(svc.resolved()).toBe('dark');
+
     svc.setPreference('dark');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
     expect(svc.resolved()).toBe('dark');
     expect(document.documentElement.dataset['theme']).toBe('dark');
-
-    svc.setPreference('system');
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
-    expect(svc.resolved()).toBe('dark');
   });
 
-  it('restores saved preference on startup', () => {
+  it('restores saved light and system preferences on startup', () => {
     localStorage.setItem(THEME_STORAGE_KEY, 'light');
     const svc = TestBed.inject(ThemeService);
     expect(svc.preference()).toBe('light');
     expect(svc.resolved()).toBe('light');
+    expect(document.documentElement.dataset['theme']).toBe('light');
+
+    TestBed.resetTestingModule();
+    stubMatchMedia(false);
+    localStorage.setItem(THEME_STORAGE_KEY, 'system');
+    const svc2 = TestBed.inject(ThemeService);
+    expect(svc2.preference()).toBe('system');
+    expect(svc2.resolved()).toBe('light');
     expect(document.documentElement.dataset['theme']).toBe('light');
   });
 });

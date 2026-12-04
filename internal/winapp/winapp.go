@@ -98,8 +98,8 @@ const (
 	MinHeight = 360
 )
 
-// DefaultWindow is the first window's size (placed by Windows).
-var DefaultWindow = WindowState{Width: 1280, Height: 860}
+// DefaultWindow is the first window's restored size and initial state (placed by Windows, maximized).
+var DefaultWindow = WindowState{Width: 1280, Height: 860, Maximized: true}
 
 // Valid reports whether s is worth restoring.
 func (s WindowState) Valid() bool {

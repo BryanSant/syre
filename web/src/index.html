@@ -10,7 +10,7 @@
     (function () {
       try {
         var p = localStorage.getItem('syre.theme');
-        var dark = p === 'dark' || (p !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var dark = p === 'system' ? window.matchMedia('(prefers-color-scheme: dark)').matches : p !== 'light';
         var theme = dark ? 'dark' : 'light';
         var root = document.documentElement;
         root.dataset.theme = theme;

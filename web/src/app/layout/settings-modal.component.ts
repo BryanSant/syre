@@ -64,7 +64,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         </nav>
 
         <div #scroller data-dialog-focus tabindex="-1" role="region" aria-label="Settings content" class="flex-1 min-w-0 overflow-y-auto px-6 md:pl-2 pb-4 space-y-4 focus-visible:outline-none" data-testid="settings-sections" (scroll)="onScroll()">
-        <!-- Appearance: prominent at the top of Settings; defaults to honoring OS mode -->
+        <!-- Appearance: prominent at the top of Settings; defaults to Dark mode -->
         <div id="settings-appearance" class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-3" data-testid="settings-appearance">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>

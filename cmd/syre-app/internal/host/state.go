@@ -28,10 +28,10 @@ const (
 // StateFile is window.json in dir (Dirs.State).
 func StateFile(dir string) string { return filepath.Join(dir, "window.json") }
 
-// LoadState reads the saved state, or the default when there is none or it makes no
-// sense.
+// LoadState reads the saved state, or the default (maximized) when there is none or it
+// makes no sense.
 func LoadState(path string) WindowState {
-	def := WindowState{Width: DefaultWidth, Height: DefaultHeight}
+	def := WindowState{Width: DefaultWidth, Height: DefaultHeight, Maximized: true}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return def

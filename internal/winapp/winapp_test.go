@@ -109,6 +109,9 @@ func TestWindowState(t *testing.T) {
 	if !DefaultWindow.Valid() {
 		t.Error("the default window is not valid")
 	}
+	if !DefaultWindow.Maximized {
+		t.Error("the default window should start maximized")
+	}
 }
 
 type fakeHost struct {
