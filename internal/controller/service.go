@@ -398,6 +398,9 @@ type DispatchRequest struct {
 	AccountID    string `json:"account_id,omitempty" jsonschema:"Agent account on the worker (see GET /api/agents/accounts); empty = the agent's default account"`
 	ApprovalMode string `json:"approval_mode,omitempty" jsonschema:"The agent's approval mode ID (from its capabilities); empty = the account default"`
 	Effort       string `json:"effort,omitempty" jsonschema:"Reasoning effort ID of the model (from capabilities); empty = the model default"`
+	// Stage optionally pins the declarative routing stage ("plan", "implement",
+	// "verify", "review", "orchestrate") for routing policy evaluation (SYR-GAQXS).
+	Stage string `json:"stage,omitempty"`
 	// Shell selects the terminal shell ID (e.g. "git-bash", "pwsh", "powershell",
 	// "zsh", "bash", "fish") for terminal sessions; empty = machine default.
 	Shell string `json:"shell,omitempty" jsonschema:"Terminal shell ID (git-bash, pwsh, powershell, zsh, bash, fish); empty = machine default"`
@@ -494,6 +497,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 	explicitAgent := strings.TrimSpace(req.Agent) != ""
 	explicitAccount := strings.TrimSpace(req.AccountID) != ""
+	explicitModel := strings.TrimSpace(req.Model) != ""
 	if sessionKind == "terminal" && !explicitAgent {
 		req.Agent = "shell"
 	}
@@ -649,28 +653,62 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 	var routingDec *RoutingDecision
 	var routingWait bool
-	if req.Agent != "shell" && sessionKind != "terminal" && !explicitAgent && !explicitAccount && ticketID != "" {
-		if tk, err := s.store.GetTicket(ctx, ticketID); err == nil {
-			if req.ProjectID == "" {
-				req.ProjectID = tk.ProjectID
+	var routingPolicy *store.RoutingPolicy
+	var routingStage string
+	var routingTicketCtx RoutingTicketContext
+	bestOnMachineRule := false
+	if req.Agent != "shell" && sessionKind != "terminal" && !explicitAgent && !explicitAccount && !explicitModel {
+		var tkPtr *store.Ticket
+		if ticketID != "" {
+			if tk, err := s.store.GetTicket(ctx, ticketID); err == nil {
+				tkPtr = &tk
+				if req.ProjectID == "" {
+					req.ProjectID = tk.ProjectID
+				}
+				routingTicketCtx = s.hub.routingTicketContext(ctx, tk, nil)
 			}
-			if policy := s.hub.effectiveRoutingPolicy(ctx, tk.ProjectID); policy != nil {
-				idx, _ := s.hub.loadProviderIndex(ctx)
-				rd := evaluateRoutingPolicy(policy, RoutingInput{
-					Stage:         store.RoutingStageImplement,
-					Ticket:        s.hub.routingTicketContext(ctx, tk, nil),
-					ProviderIndex: idx,
-					ActiveCounts:  s.hub.activeRoutingCounts(ctx),
-				})
-				if rd.Matched {
-					routingDec = &rd
-					if rd.WaitForReset {
-						routingWait = true
-					} else if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
-						req.Agent = rd.Selected.Agent
-						req.AccountID = rd.Selected.AccountID
-						if req.Model == "" {
-							req.Model = rd.Selected.Model
+		}
+		routingStage = dispatchRoutingStage(req, tkPtr)
+		if routingStage != "" {
+			if policy := s.hub.effectiveRoutingPolicy(ctx, req.ProjectID); policy != nil {
+				routingPolicy = policy
+				if rule, _, matched := matchingRoutingRule(policy, routingStage, routingTicketCtx); matched {
+					if rule.Strategy == store.RoutingStrategyBestOnMachine {
+						bestOnMachineRule = true
+						req.Agent = ""
+						req.AccountID = ""
+					} else {
+						idx, _ := s.hub.loadProviderIndex(ctx)
+						in := RoutingInput{
+							Stage:         routingStage,
+							Ticket:        routingTicketCtx,
+							ProviderIndex: idx,
+							ActiveCounts:  s.hub.activeRoutingCounts(ctx),
+						}
+						if pinnedID != "" {
+							in.MachineAccounts = s.hub.workerAccounts(ctx, pinnedID)
+							for _, w := range onlineWorkers {
+								if w.ID == pinnedID {
+									in.MachineAgents = w.Agents
+									break
+								}
+							}
+						}
+						rd := evaluateRoutingPolicy(policy, in)
+						if rd.Matched {
+							routingDec = &rd
+							if rd.WaitForReset {
+								routingWait = true
+							} else if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
+								req.Agent = rd.Selected.Agent
+								req.AccountID = rd.Selected.AccountID
+								if req.Model == "" {
+									req.Model = rd.Selected.Model
+								}
+								if req.Effort == "" {
+									req.Effort = rd.Selected.Effort
+								}
+							}
 						}
 					}
 				}
@@ -679,13 +717,20 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 	var placement providerDecision
 	if req.Agent != "shell" && sessionKind != "terminal" {
-		var idx providerIndex
-		placement, idx = s.hub.applyProviderPlacement(ctx, req.Agent, req.AccountID, false, onlineWorkers)
-		req.Agent = placement.Agent
-		req.AccountID = placement.AccountID
-		beforeProvider := onlineWorkers
-		onlineWorkers = filterProviderWorkers(onlineWorkers, req.Agent, idx)
-		earlier = append(earlier, droppedBy(beforeProvider, onlineWorkers, "the provider policy for "+req.Agent)...)
+		if bestOnMachineRule {
+			idx, _ := s.hub.loadProviderIndex(ctx)
+			beforeProvider := onlineWorkers
+			onlineWorkers = filterProviderWorkers(onlineWorkers, "", idx)
+			earlier = append(earlier, droppedBy(beforeProvider, onlineWorkers, "the provider policy")...)
+		} else {
+			var idx providerIndex
+			placement, idx = s.hub.applyProviderPlacement(ctx, req.Agent, req.AccountID, false, onlineWorkers)
+			req.Agent = placement.Agent
+			req.AccountID = placement.AccountID
+			beforeProvider := onlineWorkers
+			onlineWorkers = filterProviderWorkers(onlineWorkers, req.Agent, idx)
+			earlier = append(earlier, droppedBy(beforeProvider, onlineWorkers, "the provider policy for "+req.Agent)...)
+		}
 	}
 	kind, kindOK := normalizeWorkKind(req.Kind)
 	if !kindOK {
@@ -722,6 +767,33 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		popts = s.hub.withAccounts(ctx, popts, req.Agent, req.AccountID, isAutomatic(cause))
 	}
 	selected, pout, ok := SelectWorkerScored(onlineWorkers, counts, req.WorkerSelector, req.Agent, permMode, popts)
+	if ok && bestOnMachineRule && routingPolicy != nil {
+		idx, _ := s.hub.loadProviderIndex(ctx)
+		rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
+			Stage:           routingStage,
+			Ticket:          routingTicketCtx,
+			ProviderIndex:   idx,
+			ActiveCounts:    s.hub.activeRoutingCounts(ctx),
+			MachineAccounts: s.hub.workerAccounts(ctx, selected.ID),
+			MachineAgents:   selected.Agents,
+		})
+		routingDec = &rd
+		if rd.WaitForReset {
+			routingWait = true
+		} else if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
+			req.Agent = rd.Selected.Agent
+			req.AccountID = rd.Selected.AccountID
+			if req.Model == "" {
+				req.Model = rd.Selected.Model
+			}
+			if req.Effort == "" {
+				req.Effort = rd.Selected.Effort
+			}
+		} else {
+			req.Agent = requestedAgent
+			req.AccountID = requestedAccount
+		}
+	}
 	// No account asked for: the one the scorer chose there (most quota left).
 	if ok && req.AccountID == "" {
 		req.AccountID = chosenAccount(pout, selected.ID)
@@ -811,7 +883,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		if ok {
 			ex.WorkerID, ex.WorkerName = selected.ID, selected.Name
 		}
-		return DispatchResult{Status: "dry_run", WorkerID: ex.WorkerID, Agent: req.Agent, Warnings: warnings, Placement: ex}, nil
+		return DispatchResult{Status: "dry_run", WorkerID: ex.WorkerID, Agent: req.Agent, Model: strings.TrimSpace(req.Model), Warnings: warnings, Placement: ex}, nil
 	}
 	task := store.Task{
 		ID:             taskID,

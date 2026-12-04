@@ -942,6 +942,7 @@ func (h *Hub) resolveChatTarget(ctx context.Context, cs *store.ChatSession) {
 	} else if note != "" {
 		h.noteProviderSubstitution(ctx, cs.TaskID, cs.TicketID, note)
 	}
+	h.applyChatStageRouting(ctx, cs)
 	if cs.WorkerID == "" {
 		if cs.Agent != "" || cs.AccountID != "" {
 			// Prefer a worker where the named account is usable; otherwise take
@@ -1079,7 +1080,8 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		open.TicketSID, open.Bindings = h.ticketChatBindings(ctx, cs.TicketID, cs.WorkerID)
 		open.Verifies = h.ticketVerifies(ctx, cs.TicketID)
 		open.VerifyTimeoutSeconds = int(h.verifyTimeout(ctx) / time.Second)
-		if h.ticketApprovalPolicy(ctx, cs.TicketID) != store.AutonomyApprovalAsk {
+		if !strings.EqualFold(strings.TrimSpace(open.ApprovalMode), protocol.ApprovalModePlan) &&
+			h.ticketApprovalPolicy(ctx, cs.TicketID) != store.AutonomyApprovalAsk {
 			var acctPtr *protocol.AgentAccount
 			if a, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID); ok {
 				acctPtr = &a

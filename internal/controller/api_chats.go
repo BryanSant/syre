@@ -122,6 +122,9 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 				return cs, wrapErr(errInvalidSettings{errors.New("unknown worker_id " + cs.WorkerID)})
 			}
 		}
+		if cs.ProjectID == "" && strings.TrimSpace(body.ProjectID) != "" {
+			cs.ProjectID = resolveRef(ctx, s.store, ids.Project, strings.TrimSpace(body.ProjectID))
+		}
 		s.hub.resolveChatTarget(ctx, &cs)
 		if cs.Cwd == "" {
 			cs.Cwd = "~"

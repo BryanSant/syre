@@ -674,6 +674,341 @@ func (h *Hub) routingTicketContext(ctx context.Context, tk store.Ticket, project
 	return rc
 }
 
+// ticketRoutingStage determines the declarative routing stage for a ticket from
+// its labels ("plan"/"stage:plan" -> plan, "verify"/"stage:verify" -> verify,
+// otherwise implement) (SYR-GAQXS).
+func ticketRoutingStage(tk store.Ticket) string {
+	for _, raw := range tk.Labels {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case store.RoutingStagePlan, "stage:" + store.RoutingStagePlan:
+			return store.RoutingStagePlan
+		case store.RoutingStageVerify, "stage:" + store.RoutingStageVerify:
+			return store.RoutingStageVerify
+		}
+	}
+	return store.RoutingStageImplement
+}
+
+// dispatchRoutingStage determines the declarative routing stage for a
+// DispatchRequest (SYR-GAQXS). Precedence: explicit req.Stage > ApprovalModePlan
+// > req.Kind ("verify"|"plan") > ticket labels > "implement" (when ticket-backed).
+func dispatchRoutingStage(req DispatchRequest, tk *store.Ticket) string {
+	if st := strings.ToLower(strings.TrimSpace(req.Stage)); store.ValidRoutingStage(st) {
+		return st
+	}
+	if strings.EqualFold(strings.TrimSpace(req.ApprovalMode), protocol.ApprovalModePlan) {
+		return store.RoutingStagePlan
+	}
+	switch strings.ToLower(strings.TrimSpace(req.Kind)) {
+	case store.RoutingStageVerify:
+		return store.RoutingStageVerify
+	case store.RoutingStagePlan:
+		return store.RoutingStagePlan
+	}
+	if tk != nil {
+		return ticketRoutingStage(*tk)
+	}
+	return ""
+}
+
+// StageRoutingRequest describes a deterministic stage routing lookup (SYR-GAQXS).
+// Callers may specify ProjectID, an optional Ticket, TargetWorkerID, and/or
+// WorkerSelector (e.g. OS/machine constraints for verify stage).
+type StageRoutingRequest struct {
+	Stage          string
+	ProjectID      string
+	Ticket         *store.Ticket
+	TargetWorkerID string
+	WorkerSelector WorkerSelector
+}
+
+// StageRoutingResult pairs the RoutingDecision with the resolved target WorkerID
+// when machine/OS constraints or a target host were evaluated.
+type StageRoutingResult struct {
+	Decision RoutingDecision `json:"decision"`
+	WorkerID string          `json:"worker_id,omitempty"`
+}
+
+func hasWorkerSelectorConstraints(sel WorkerSelector) bool {
+	return strings.TrimSpace(sel.WorkerID) != "" ||
+		strings.TrimSpace(sel.Name) != "" ||
+		strings.TrimSpace(sel.HostGroup) != "" ||
+		strings.TrimSpace(sel.OS) != "" ||
+		strings.TrimSpace(sel.Arch) != "" ||
+		strings.TrimSpace(sel.Virtualization) != "" ||
+		len(sel.RequiredTools) > 0 ||
+		len(sel.RequiredAuth) > 0 ||
+		sel.MinRAMMB > 0 ||
+		sel.MinDiskFreeGB > 0 ||
+		sel.TmpTmpfs != nil ||
+		len(sel.Tags) > 0 ||
+		sel.wantsGPU() ||
+		sel.Container
+}
+
+// ResolveStageRouting deterministically evaluates the effective RoutingPolicy
+// for req.Stage (plan, implement, verify, review, orchestrate), honoring target
+// host and OS/machine selector constraints when provided (SYR-GAQXS).
+func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) StageRoutingResult {
+	stage := strings.ToLower(strings.TrimSpace(req.Stage))
+	if h == nil || !store.ValidRoutingStage(stage) {
+		return StageRoutingResult{Decision: RoutingDecision{Matched: false, Stage: stage}}
+	}
+	projectID := strings.TrimSpace(req.ProjectID)
+	var tkCtx RoutingTicketContext
+	if req.Ticket != nil {
+		if projectID == "" {
+			projectID = req.Ticket.ProjectID
+		}
+		tkCtx = h.routingTicketContext(ctx, *req.Ticket, nil)
+	}
+	policy := h.effectiveRoutingPolicy(ctx, projectID)
+	if policy == nil {
+		return StageRoutingResult{Decision: RoutingDecision{Matched: false, Stage: stage}}
+	}
+	rule, ruleIdx, matched := matchingRoutingRule(policy, stage, tkCtx)
+	if !matched {
+		return StageRoutingResult{Decision: RoutingDecision{Matched: false, Stage: stage}}
+	}
+
+	idx, _ := h.loadProviderIndex(ctx)
+	activeCounts := h.activeRoutingCounts(ctx)
+
+	targetID := firstNonEmpty(strings.TrimSpace(req.TargetWorkerID), strings.TrimSpace(req.WorkerSelector.WorkerID))
+	if targetID != "" {
+		w, err := h.store.GetWorker(ctx, targetID)
+		if err != nil {
+			return StageRoutingResult{
+				Decision: RoutingDecision{
+					Matched:      true,
+					Stage:        stage,
+					RuleName:     rule.Name,
+					RuleIndex:    ruleIdx,
+					Strategy:     rule.Strategy,
+					OnExhaustion: rule.OnExhaustion,
+					Reason:       "target worker not found",
+				},
+			}
+		}
+		if hasWorkerSelectorConstraints(req.WorkerSelector) {
+			if why := selectorMismatchOpts(w, nil, req.WorkerSelector, "", "", true); why != "" {
+				return StageRoutingResult{
+					Decision: RoutingDecision{
+						Matched:      true,
+						Stage:        stage,
+						RuleName:     rule.Name,
+						RuleIndex:    ruleIdx,
+						Strategy:     rule.Strategy,
+						OnExhaustion: rule.OnExhaustion,
+						Reason:       "target worker does not satisfy machine/OS constraints: " + why,
+					},
+				}
+			}
+		}
+		rd := evaluateRoutingPolicy(policy, RoutingInput{
+			Stage:           stage,
+			Ticket:          tkCtx,
+			ProviderIndex:   idx,
+			ActiveCounts:    activeCounts,
+			MachineAccounts: h.workerAccounts(ctx, w.ID),
+			MachineAgents:   w.Agents,
+		})
+		return StageRoutingResult{Decision: rd, WorkerID: w.ID}
+	}
+
+	if hasWorkerSelectorConstraints(req.WorkerSelector) {
+		workers := h.schedulingWorkers(ctx)
+		if req.Ticket != nil {
+			workers, _ = filterScope(workers, h.ticketScope(ctx, req.Ticket.ID))
+		}
+		matching := make([]store.Worker, 0, len(workers))
+		for _, w := range workers {
+			if selectorMismatchOpts(w, nil, req.WorkerSelector, "", "", true) == "" {
+				matching = append(matching, w)
+			}
+		}
+		if len(matching) == 0 {
+			return StageRoutingResult{
+				Decision: RoutingDecision{
+					Matched:      true,
+					Stage:        stage,
+					RuleName:     rule.Name,
+					RuleIndex:    ruleIdx,
+					Strategy:     rule.Strategy,
+					OnExhaustion: rule.OnExhaustion,
+					Reason:       "no online worker satisfies machine/OS constraints",
+				},
+			}
+		}
+		counts := h.ActiveTaskCounts()
+		if rule.Strategy == store.RoutingStrategyBestOnMachine {
+			w, _, ok := SelectWorkerScored(matching, counts, req.WorkerSelector, "", "", PlacementOpts{})
+			if !ok {
+				w = matching[0]
+			}
+			rd := evaluateRoutingPolicy(policy, RoutingInput{
+				Stage:           stage,
+				Ticket:          tkCtx,
+				ProviderIndex:   idx,
+				ActiveCounts:    activeCounts,
+				MachineAccounts: h.workerAccounts(ctx, w.ID),
+				MachineAgents:   w.Agents,
+			})
+			return StageRoutingResult{Decision: rd, WorkerID: w.ID}
+		}
+
+		// Evaluate fleet-wide first; if the selected entry can run on a matching worker,
+		// pair it with that worker. Otherwise fall back to evaluating against each
+		// matching worker's local accounts so OS/machine constraints are always respected.
+		rd := evaluateRoutingPolicy(policy, RoutingInput{
+			Stage:         stage,
+			Ticket:        tkCtx,
+			ProviderIndex: idx,
+			ActiveCounts:  activeCounts,
+		})
+		if rd.WaitForReset {
+			return StageRoutingResult{Decision: rd}
+		}
+		if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
+			popts := h.withAccounts(ctx, PlacementOpts{}, rd.Selected.Agent, rd.Selected.AccountID, true)
+			if w, _, ok := SelectWorkerScored(matching, counts, req.WorkerSelector, rd.Selected.Agent, "", popts); ok {
+				if h.checkAccountLoggedIn(ctx, w.ID, rd.Selected.Agent, rd.Selected.AccountID) == nil {
+					return StageRoutingResult{Decision: rd, WorkerID: w.ID}
+				}
+			}
+		}
+		var firstWait *StageRoutingResult
+		for _, w := range matching {
+			local := evaluateRoutingPolicy(policy, RoutingInput{
+				Stage:           stage,
+				Ticket:          tkCtx,
+				ProviderIndex:   idx,
+				ActiveCounts:    activeCounts,
+				MachineAccounts: h.workerAccounts(ctx, w.ID),
+				MachineAgents:   w.Agents,
+			})
+			if local.Selected.Agent != "" || local.Selected.AccountID != "" {
+				return StageRoutingResult{Decision: local, WorkerID: w.ID}
+			}
+			if local.WaitForReset && firstWait == nil {
+				cp := StageRoutingResult{Decision: local, WorkerID: w.ID}
+				firstWait = &cp
+			}
+		}
+		if firstWait != nil {
+			return *firstWait
+		}
+		return StageRoutingResult{
+			Decision: RoutingDecision{
+				Matched:      true,
+				Stage:        stage,
+				RuleName:     rule.Name,
+				RuleIndex:    ruleIdx,
+				Strategy:     rule.Strategy,
+				OnExhaustion: rule.OnExhaustion,
+				Reason:       "no eligible routing entry available on workers matching machine/OS constraints",
+			},
+		}
+	}
+
+	rd := evaluateRoutingPolicy(policy, RoutingInput{
+		Stage:         stage,
+		Ticket:        tkCtx,
+		ProviderIndex: idx,
+		ActiveCounts:  activeCounts,
+	})
+	return StageRoutingResult{Decision: rd}
+}
+
+// ResolveVerifyRouting resolves the effective "verify" stage routing policy,
+// honoring explicit OS/machine constraints on sel (and inheriting ticket placement
+// hints when tk is provided and sel does not override them) (SYR-GAQXS).
+func (h *Hub) ResolveVerifyRouting(ctx context.Context, projectID string, tk *store.Ticket, sel WorkerSelector) StageRoutingResult {
+	if tk != nil {
+		if projectID == "" {
+			projectID = tk.ProjectID
+		}
+		hintSel := h.ticketWorkerSelector(ctx, *tk)
+		if sel.WorkerID == "" && sel.Name == "" {
+			sel.WorkerID = hintSel.WorkerID
+			sel.Name = hintSel.Name
+		}
+		if sel.OS == "" {
+			sel.OS = hintSel.OS
+		}
+		if sel.Arch == "" {
+			sel.Arch = hintSel.Arch
+		}
+		if !sel.GPU && hintSel.GPU {
+			sel.GPU = true
+		}
+		if sel.MinRAMMB == 0 {
+			sel.MinRAMMB = hintSel.MinRAMMB
+		}
+		if len(sel.RequiredTools) == 0 && len(hintSel.RequiredTools) > 0 {
+			sel.RequiredTools = hintSel.RequiredTools
+		}
+	}
+	return h.ResolveStageRouting(ctx, StageRoutingRequest{
+		Stage:          store.RoutingStageVerify,
+		ProjectID:      projectID,
+		Ticket:         tk,
+		WorkerSelector: sel,
+	})
+}
+
+// applyChatStageRouting consults the effective RoutingPolicy for orchestrator
+// chats (stage="orchestrate") and plan/verify-stage chats (stage="plan"|"verify")
+// when the caller did not explicitly pin agent, account, or model (SYR-GAQXS).
+func (h *Hub) applyChatStageRouting(ctx context.Context, cs *store.ChatSession) {
+	if h == nil || cs == nil {
+		return
+	}
+	if strings.TrimSpace(cs.Agent) != "" || strings.TrimSpace(cs.AccountID) != "" || strings.TrimSpace(cs.Model) != "" {
+		return
+	}
+	var tk *store.Ticket
+	if cs.TicketID != "" && h.store != nil {
+		if loaded, err := h.store.GetTicket(ctx, cs.TicketID); err == nil {
+			tk = &loaded
+		}
+	}
+	stage := ""
+	switch {
+	case cs.FleetTools:
+		stage = store.RoutingStageOrchestrate
+	case strings.EqualFold(strings.TrimSpace(cs.ApprovalMode), protocol.ApprovalModePlan):
+		stage = store.RoutingStagePlan
+	case tk != nil:
+		if ts := ticketRoutingStage(*tk); ts == store.RoutingStagePlan || ts == store.RoutingStageVerify {
+			stage = ts
+		}
+	}
+	if stage == "" {
+		return
+	}
+	res := h.ResolveStageRouting(ctx, StageRoutingRequest{
+		Stage:          stage,
+		ProjectID:      cs.ProjectID,
+		Ticket:         tk,
+		TargetWorkerID: cs.WorkerID,
+	})
+	if !res.Decision.Matched || res.Decision.WaitForReset {
+		return
+	}
+	if res.Decision.Selected.Agent == "" && res.Decision.Selected.AccountID == "" {
+		return
+	}
+	cs.Agent = res.Decision.Selected.Agent
+	cs.AccountID = res.Decision.Selected.AccountID
+	if cs.Model == "" {
+		cs.Model = res.Decision.Selected.Model
+	}
+	if cs.Effort == "" {
+		cs.Effort = res.Decision.Selected.Effort
+	}
+}
+
 // --- REST API: GET/PUT /api/autopilot/routing ---------------------------------
 
 type autopilotRoutingResponse struct {

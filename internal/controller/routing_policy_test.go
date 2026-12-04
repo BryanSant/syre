@@ -787,3 +787,476 @@ func TestRoutingPolicyREST(t *testing.T) {
 		t.Fatalf("updated project routing_policy = %+v, want best_on_machine", updatedProj.RoutingPolicy)
 	}
 }
+
+func TestRoutingStageOrchestrate(t *testing.T) {
+	t.Parallel()
+
+	t.Run("configured_rule_selects_orchestrator_account_model_effort", func(t *testing.T) {
+		t.Parallel()
+		cs := newChatServer(t)
+		ctx := context.Background()
+
+		// Worker has claude-1 (default) and agy-1; orchestrate policy prefers agy-1 / gemini-4-neon / high.
+		acctClaude := testAgentAccount("claude-1", "claude", true, nil)
+		acctClaude.DefaultModel = "sonnet"
+		acctAgy := testAgentAccount("agy-1", "agy", true, nil)
+		acctAgy.IsDefault = false
+		acctAgy.DefaultModel = "gemini-3-pro"
+		_ = cs.connectAgentWorker(t, "w-orch", "box-orch", acctClaude, acctAgy)
+		if wRow, err := cs.st.GetWorker(ctx, "w-orch"); err == nil {
+			wRow.Agents = []string{"claude", "agy"}
+			if err := cs.st.UpsertWorker(ctx, wRow); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		fleetPolicy := &store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageOrchestrate: {{
+					Name: "orch-agy",
+					Pool: []store.RoutingEntry{
+						{AccountID: "agy-1", Agent: "agy", Model: "gemini-4-neon", Effort: "high"},
+					},
+				}},
+			},
+		}
+		raw, err := json.Marshal(fleetPolicy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cs.st.SetSettings(ctx, map[string]string{
+			routingPolicySetting:      string(raw),
+			orchestratorWorkerSetting: "w-orch",
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// POST /api/chats/orchestrator must honor routing_policy.orchestrate.
+		code, body := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
+		if code != http.StatusOK {
+			t.Fatalf("POST /api/chats/orchestrator = %d (%s)", code, body)
+		}
+		var orch store.ChatSession
+		if err := json.Unmarshal(body, &orch); err != nil {
+			t.Fatal(err)
+		}
+		if orch.WorkerID != "w-orch" || orch.Agent != "agy" || orch.AccountID != "agy-1" || orch.Model != "gemini-4-neon" || orch.Effort != "high" {
+			t.Fatalf("orchestrator chat = (worker=%q agent=%q acct=%q model=%q effort=%q), want w-orch/agy/agy-1/gemini-4-neon/high",
+				orch.WorkerID, orch.Agent, orch.AccountID, orch.Model, orch.Effort)
+		}
+
+		// Explicit caller pin on POST /api/chats with fleet_tools=true must NOT be overridden.
+		code, body = cs.api(t, http.MethodPost, "/api/chats", map[string]any{
+			"title":       "Pinned Orchestrator",
+			"fleet_tools": true,
+			"agent":       "claude",
+			"model":       "opus",
+		})
+		if code != http.StatusCreated {
+			t.Fatalf("POST /api/chats pinned = %d (%s)", code, body)
+		}
+		var pinned store.ChatSession
+		if err := json.Unmarshal(body, &pinned); err != nil {
+			t.Fatal(err)
+		}
+		if pinned.Agent != "claude" || pinned.Model != "opus" {
+			t.Fatalf("pinned orchestrator = (agent=%q model=%q), want claude/opus", pinned.Agent, pinned.Model)
+		}
+	})
+
+	t.Run("fallback_when_no_orchestrate_rule", func(t *testing.T) {
+		t.Parallel()
+		cs := newChatServer(t)
+		ctx := context.Background()
+
+		acctClaude := testAgentAccount("claude-1", "claude", true, nil)
+		acctClaude.DefaultModel = "sonnet"
+		_ = cs.connectAgentWorker(t, "w-orch-fb", "box-orch-fb", acctClaude)
+		if err := cs.st.SetSettings(ctx, map[string]string{orchestratorWorkerSetting: "w-orch-fb"}); err != nil {
+			t.Fatal(err)
+		}
+
+		code, body := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
+		if code != http.StatusOK {
+			t.Fatalf("POST /api/chats/orchestrator = %d (%s)", code, body)
+		}
+		var orch store.ChatSession
+		if err := json.Unmarshal(body, &orch); err != nil {
+			t.Fatal(err)
+		}
+		if orch.WorkerID != "w-orch-fb" || orch.Agent != "claude" || orch.AccountID != "claude-1" || orch.Model != "sonnet" {
+			t.Fatalf("fallback orchestrator = (worker=%q agent=%q acct=%q model=%q), want w-orch-fb/claude/claude-1/sonnet",
+				orch.WorkerID, orch.Agent, orch.AccountID, orch.Model)
+		}
+	})
+}
+
+func TestRoutingStagePlan(t *testing.T) {
+	t.Parallel()
+
+	t.Run("plan_mode_chat_honors_fleet_and_project_policy_and_explicit_override", func(t *testing.T) {
+		t.Parallel()
+		cs := newChatServer(t)
+		ctx := context.Background()
+
+		acctClaude := testAgentAccount("claude-1", "claude", true, nil)
+		acctClaude.DefaultModel = "sonnet"
+		acctCodex := testAgentAccount("codex-1", "codex", true, nil)
+		acctCodex.DefaultModel = "gpt-5"
+		acctAgy := testAgentAccount("agy-1", "agy", true, nil)
+		acctAgy.DefaultModel = "gemini-3-pro"
+		_ = cs.connectAgentWorker(t, "w-plan", "box-plan", acctClaude, acctCodex, acctAgy)
+		if wRow, err := cs.st.GetWorker(ctx, "w-plan"); err == nil {
+			wRow.Agents = []string{"claude", "codex", "agy"}
+			if err := cs.st.UpsertWorker(ctx, wRow); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Fleet plan policy: claude / opus / high.
+		fleetPolicy := &store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStagePlan: {{
+					Name: "fleet-plan",
+					Pool: []store.RoutingEntry{
+						{AccountID: "claude-1", Agent: "claude", Model: "opus", Effort: "high"},
+					},
+				}},
+			},
+		}
+		raw, _ := json.Marshal(fleetPolicy)
+		if err := cs.st.SetSettings(ctx, map[string]string{routingPolicySetting: string(raw)}); err != nil {
+			t.Fatal(err)
+		}
+
+		// 1. Plan-mode chat without explicit agent/model uses fleet plan rule.
+		code, body := cs.api(t, http.MethodPost, "/api/chats", map[string]any{
+			"title":         "Design Architecture",
+			"approval_mode": protocol.ApprovalModePlan,
+		})
+		if code != http.StatusCreated {
+			t.Fatalf("POST /api/chats plan = %d (%s)", code, body)
+		}
+		var planChat store.ChatSession
+		if err := json.Unmarshal(body, &planChat); err != nil {
+			t.Fatal(err)
+		}
+		if planChat.Agent != "claude" || planChat.AccountID != "claude-1" || planChat.Model != "opus" || planChat.Effort != "high" {
+			t.Fatalf("fleet plan chat = (agent=%q acct=%q model=%q effort=%q), want claude/claude-1/opus/high",
+				planChat.Agent, planChat.AccountID, planChat.Model, planChat.Effort)
+		}
+
+		// 2. Project-level plan override wins for chats scoped to that project.
+		proj, _ := createProjectAndRepo(t, cs.st, "PlanOverrideProj", true, false)
+		proj.RoutingPolicy = &store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStagePlan: {{
+					Name: "proj-plan",
+					Pool: []store.RoutingEntry{
+						{AccountID: "agy-1", Agent: "agy", Model: "gemini-4-neon", Effort: "medium"},
+					},
+				}},
+			},
+		}
+		if err := cs.st.UpdateProject(ctx, proj); err != nil {
+			t.Fatal(err)
+		}
+		code, body = cs.api(t, http.MethodPost, "/api/chats", map[string]any{
+			"title":         "Project Plan",
+			"project_id":    proj.ID,
+			"approval_mode": protocol.ApprovalModePlan,
+		})
+		if code != http.StatusCreated {
+			t.Fatalf("POST /api/chats project plan = %d (%s)", code, body)
+		}
+		var projPlanChat store.ChatSession
+		if err := json.Unmarshal(body, &projPlanChat); err != nil {
+			t.Fatal(err)
+		}
+		if projPlanChat.Agent != "agy" || projPlanChat.AccountID != "agy-1" || projPlanChat.Model != "gemini-4-neon" || projPlanChat.Effort != "medium" {
+			t.Fatalf("project plan chat = (agent=%q acct=%q model=%q effort=%q), want agy/agy-1/gemini-4-neon/medium",
+				projPlanChat.Agent, projPlanChat.AccountID, projPlanChat.Model, projPlanChat.Effort)
+		}
+
+		// 3. Explicit agent/model override on plan-mode chat is preserved.
+		code, body = cs.api(t, http.MethodPost, "/api/chats", map[string]any{
+			"title":         "Explicit Plan",
+			"project_id":    proj.ID,
+			"approval_mode": protocol.ApprovalModePlan,
+			"agent":         "codex",
+			"model":         "gpt-5-mini",
+		})
+		if code != http.StatusCreated {
+			t.Fatalf("POST /api/chats explicit plan = %d (%s)", code, body)
+		}
+		var explicitChat store.ChatSession
+		if err := json.Unmarshal(body, &explicitChat); err != nil {
+			t.Fatal(err)
+		}
+		if explicitChat.Agent != "codex" || explicitChat.Model != "gpt-5-mini" {
+			t.Fatalf("explicit plan chat = (agent=%q model=%q), want codex/gpt-5-mini", explicitChat.Agent, explicitChat.Model)
+		}
+	})
+
+	t.Run("plan_labeled_ticket_dispatches_via_plan_stage_and_dryrun", func(t *testing.T) {
+		t.Parallel()
+		cs := newChatServer(t)
+		ctx := context.Background()
+
+		fleetPolicy := &store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStagePlan: {{
+					Name: "plan-stage",
+					Pool: []store.RoutingEntry{
+						{AccountID: "agy-1", Agent: "agy", Model: "gemini-4-neon", Effort: "high"},
+					},
+				}},
+				store.RoutingStageImplement: {{
+					Name: "impl-stage",
+					Pool: []store.RoutingEntry{
+						{AccountID: "codex-1", Agent: "codex", Model: "gpt-5", Effort: "medium"},
+					},
+				}},
+			},
+		}
+		raw, _ := json.Marshal(fleetPolicy)
+		if err := cs.st.SetSettings(ctx, map[string]string{routingPolicySetting: string(raw)}); err != nil {
+			t.Fatal(err)
+		}
+
+		proj, repo := createProjectAndRepo(t, cs.st, "PlanTicketProj", true, false)
+		tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+			ProjectID: proj.ID,
+			Kind:      store.TicketKindFeature,
+			Title:     "Write design plan for feature X",
+			Labels:    []string{"plan", "architecture"},
+			Priority:  "P1",
+			Status:    store.TicketStatusReady,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+			t.Fatal(err)
+		}
+
+		acctAgy := testAgentAccount("agy-1", "agy", true, nil)
+		acctCodex := testAgentAccount("codex-1", "codex", true, nil)
+		fw := cs.connectAgentWorker(t, "w-ptk", "box-ptk", acctAgy, acctCodex)
+		if wRow, err := cs.st.GetWorker(ctx, "w-ptk"); err == nil {
+			wRow.Agents = []string{"agy", "codex"}
+			if err := cs.st.UpsertWorker(ctx, wRow); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// DryRun DispatchTask in ApprovalModePlan resolves plan stage.
+		dry, err := cs.srv.service.DispatchTask(ctx, DispatchRequest{
+			ProjectID:    proj.ID,
+			RepoPath:     "/tmp/repo",
+			Prompt:       "Draft plan",
+			ApprovalMode: protocol.ApprovalModePlan,
+			DryRun:       true,
+		})
+		if err != nil {
+			t.Fatalf("DryRun plan dispatch failed: %v", err)
+		}
+		if dry.Placement == nil || dry.Placement.Routing == nil || dry.Placement.Routing.Stage != store.RoutingStagePlan {
+			t.Fatalf("DryRun placement routing = %+v, want stage=plan", dry.Placement)
+		}
+		if dry.Agent != "agy" || dry.Model != "gemini-4-neon" {
+			t.Fatalf("DryRun plan agent/model = %q/%q, want agy/gemini-4-neon", dry.Agent, dry.Model)
+		}
+
+		// Scheduler dispatches plan-labeled ticket using plan stage and ApprovalModePlan.
+		cs.h.SchedulePending(ctx)
+		openMsg := fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+		var openPayload protocol.AgentChatOpen
+		if err := json.Unmarshal(openMsg.Payload, &openPayload); err != nil {
+			t.Fatal(err)
+		}
+		if openPayload.Agent != "agy" || openPayload.AccountID != "agy-1" || openPayload.Model != "gemini-4-neon" || openPayload.Effort != "high" {
+			t.Fatalf("plan ticket open = (agent=%q acct=%q model=%q effort=%q), want agy/agy-1/gemini-4-neon/high",
+				openPayload.Agent, openPayload.AccountID, openPayload.Model, openPayload.Effort)
+		}
+		if openPayload.ApprovalMode != protocol.ApprovalModePlan {
+			t.Fatalf("plan ticket approval_mode = %q, want %q", openPayload.ApprovalMode, protocol.ApprovalModePlan)
+		}
+	})
+
+	t.Run("plan_fallback_when_no_plan_rule", func(t *testing.T) {
+		t.Parallel()
+		cs := newChatServer(t)
+
+		acctClaude := testAgentAccount("claude-1", "claude", true, nil)
+		acctClaude.DefaultModel = "sonnet"
+		_ = cs.connectAgentWorker(t, "w-plan-fb", "box-plan-fb", acctClaude)
+
+		code, body := cs.api(t, http.MethodPost, "/api/chats", map[string]any{
+			"title":         "Fallback Plan",
+			"approval_mode": protocol.ApprovalModePlan,
+		})
+		if code != http.StatusCreated {
+			t.Fatalf("POST /api/chats fallback plan = %d (%s)", code, body)
+		}
+		var planChat store.ChatSession
+		if err := json.Unmarshal(body, &planChat); err != nil {
+			t.Fatal(err)
+		}
+		if planChat.Agent != "claude" || planChat.AccountID != "claude-1" || planChat.Model != "sonnet" {
+			t.Fatalf("fallback plan chat = (agent=%q acct=%q model=%q), want claude/claude-1/sonnet",
+				planChat.Agent, planChat.AccountID, planChat.Model)
+		}
+	})
+}
+
+func TestRoutingStageVerify(t *testing.T) {
+	t.Parallel()
+
+	t.Run("verify_with_os_constraint_selects_eligible_entry_on_target_host", func(t *testing.T) {
+		t.Parallel()
+		cs := newChatServer(t)
+		ctx := context.Background()
+
+		// Linux worker has claude-1; Windows worker has codex-win.
+		acctClaude := testAgentAccount("claude-1", "claude", true, nil)
+		acctCodexWin := testAgentAccount("codex-win", "codex", true, nil)
+		_ = cs.connectAgentWorker(t, "w-linux", "box-linux", acctClaude)
+		_ = cs.connectAgentWorker(t, "w-win", "box-win", acctCodexWin)
+		if wLinux, err := cs.st.GetWorker(ctx, "w-linux"); err == nil {
+			wLinux.OS = "linux"
+			wLinux.Agents = []string{"claude"}
+			if err := cs.st.UpsertWorker(ctx, wLinux); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if wWin, err := cs.st.GetWorker(ctx, "w-win"); err == nil {
+			wWin.OS = "windows"
+			wWin.Agents = []string{"codex"}
+			if err := cs.st.UpsertWorker(ctx, wWin); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Verify policy prefers claude-1, falls back to codex-win.
+		fleetPolicy := &store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageVerify: {{
+					Name: "verify-pool",
+					Pool: []store.RoutingEntry{
+						{AccountID: "claude-1", Agent: "claude", Model: "sonnet", Effort: "low"},
+						{AccountID: "codex-win", Agent: "codex", Model: "gpt-5", Effort: "medium"},
+					},
+					Strategy:     store.RoutingStrategyPriorityOrder,
+					OnExhaustion: store.RoutingOnExhaustionFallbackToNext,
+				}},
+			},
+		}
+		raw, _ := json.Marshal(fleetPolicy)
+		if err := cs.st.SetSettings(ctx, map[string]string{routingPolicySetting: string(raw)}); err != nil {
+			t.Fatal(err)
+		}
+
+		// 1. Verifying with OS=windows skips claude-1 (not on Windows) and picks codex-win on w-win.
+		resWin := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "windows"})
+		if !resWin.Decision.Matched || resWin.WorkerID != "w-win" || resWin.Decision.Selected.AccountID != "codex-win" || resWin.Decision.Selected.Model != "gpt-5" {
+			t.Fatalf("verify windows = %+v, want worker=w-win selected=codex-win/gpt-5", resWin)
+		}
+
+		// 2. Verifying with OS=linux picks claude-1 on w-linux.
+		resLin := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "linux"})
+		if !resLin.Decision.Matched || resLin.WorkerID != "w-linux" || resLin.Decision.Selected.AccountID != "claude-1" || resLin.Decision.Selected.Model != "sonnet" {
+			t.Fatalf("verify linux = %+v, want worker=w-linux selected=claude-1/sonnet", resLin)
+		}
+
+		// 3. Verifying with unsatisfied OS=darwin returns matched decision with no worker/entry.
+		resMac := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "darwin"})
+		if !resMac.Decision.Matched || resMac.WorkerID != "" || resMac.Decision.Selected.Agent != "" {
+			t.Fatalf("verify darwin = %+v, want matched with empty worker/selected", resMac)
+		}
+
+		// 4. DispatchTask DryRun with Kind=verify + OS=windows uses verify stage on w-win.
+		// Configure a best_on_machine verify rule so DispatchTask picks w-win first then evaluates on w-win.
+		bestPolicy := &store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageVerify: {{
+					Name: "verify-best-on-machine",
+					Pool: []store.RoutingEntry{
+						{AccountID: "claude-1", Agent: "claude", Model: "sonnet", Effort: "low"},
+						{AccountID: "codex-win", Agent: "codex", Model: "gpt-5", Effort: "medium"},
+					},
+					Strategy:     store.RoutingStrategyBestOnMachine,
+					OnExhaustion: store.RoutingOnExhaustionFallbackToNext,
+				}},
+			},
+		}
+		rawBest, _ := json.Marshal(bestPolicy)
+		if err := cs.st.SetSettings(ctx, map[string]string{routingPolicySetting: string(rawBest)}); err != nil {
+			t.Fatal(err)
+		}
+		dry, err := cs.srv.service.DispatchTask(ctx, DispatchRequest{
+			RepoPath:       "/tmp/repo",
+			Prompt:         "Run Windows verification suite",
+			Kind:           store.RoutingStageVerify,
+			WorkerSelector: WorkerSelector{OS: "windows"},
+			DryRun:         true,
+		})
+		if err != nil {
+			t.Fatalf("DryRun verify dispatch failed: %v", err)
+		}
+		if dry.WorkerID != "w-win" || dry.Agent != "codex" || dry.Model != "gpt-5" {
+			t.Fatalf("DryRun verify = (worker=%q agent=%q model=%q), want w-win/codex/gpt-5", dry.WorkerID, dry.Agent, dry.Model)
+		}
+		if dry.Placement == nil || dry.Placement.Routing == nil || dry.Placement.Routing.Stage != store.RoutingStageVerify {
+			t.Fatalf("DryRun verify placement routing = %+v, want stage=verify", dry.Placement)
+		}
+	})
+
+	t.Run("verify_wait_for_reset_and_unconfigured_fallback", func(t *testing.T) {
+		t.Parallel()
+		cs := newChatServer(t)
+		ctx := context.Background()
+
+		// Unconfigured fallback returns Matched=false.
+		unconf := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "windows"})
+		if unconf.Decision.Matched || unconf.WorkerID != "" {
+			t.Fatalf("unconfigured verify = %+v, want Matched=false", unconf)
+		}
+
+		resetAt := time.Now().UTC().Add(45 * time.Minute)
+		acctWinEx := testAgentAccount("codex-win", "codex", true, &resetAt)
+		_ = cs.connectAgentWorker(t, "w-win-ex", "box-win-ex", acctWinEx)
+		if wWin, err := cs.st.GetWorker(ctx, "w-win-ex"); err == nil {
+			wWin.OS = "windows"
+			wWin.Agents = []string{"codex"}
+			if err := cs.st.UpsertWorker(ctx, wWin); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		waitPolicy := &store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageVerify: {{
+					Name: "verify-wait",
+					Pool: []store.RoutingEntry{
+						{AccountID: "codex-win", Agent: "codex", Model: "gpt-5"},
+					},
+					Strategy:     store.RoutingStrategyBestOnMachine,
+					OnExhaustion: store.RoutingOnExhaustionWaitForReset,
+				}},
+			},
+		}
+		raw, _ := json.Marshal(waitPolicy)
+		if err := cs.st.SetSettings(ctx, map[string]string{routingPolicySetting: string(raw)}); err != nil {
+			t.Fatal(err)
+		}
+
+		res := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "windows"})
+		if !res.Decision.Matched || !res.Decision.WaitForReset || res.Decision.ResetsAt == nil {
+			t.Fatalf("verify wait_for_reset = %+v, want WaitForReset=true with ResetsAt", res)
+		}
+		if res.WorkerID != "w-win-ex" {
+			t.Fatalf("verify wait_for_reset worker = %q, want w-win-ex", res.WorkerID)
+		}
+	})
+}

@@ -364,7 +364,9 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		holdText := strings.TrimSpace(tk.Title + "\n" + tk.Body)
 		sel := h.ticketWorkerSelector(ctx, tk)
 
+		routingStage := ticketRoutingStage(tk)
 		pinnedAgent := strings.TrimSpace(tk.Hints.Agent) != ""
+		pinnedModel := strings.TrimSpace(tk.Hints.Model) != ""
 		agent := strings.TrimSpace(tk.Hints.Agent)
 		model := strings.TrimSpace(tk.Hints.Model)
 		effort := strings.TrimSpace(tk.Hints.Effort)
@@ -373,17 +375,17 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		bestOnMachineRule := false
 		var routingPolicy *store.RoutingPolicy
 		var routingTicketCtx RoutingTicketContext
-		if !pinnedAgent {
+		if !pinnedAgent && !pinnedModel {
 			routingPolicy = mergeRoutingPolicies(fleetRouting, autopilotProjects[tk.ProjectID].RoutingPolicy)
 			if routingPolicy != nil {
 				routingTicketCtx = h.routingTicketContext(ctx, tk, projTickets[tk.ProjectID])
-				if rule, _, matched := matchingRoutingRule(routingPolicy, store.RoutingStageImplement, routingTicketCtx); matched {
+				if rule, _, matched := matchingRoutingRule(routingPolicy, routingStage, routingTicketCtx); matched {
 					if rule.Strategy == store.RoutingStrategyBestOnMachine {
 						bestOnMachineRule = true
 					} else {
 						idx, _ := h.loadProviderIndex(ctx)
 						rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
-							Stage:         store.RoutingStageImplement,
+							Stage:         routingStage,
 							Ticket:        routingTicketCtx,
 							ProviderIndex: idx,
 							ActiveCounts:  routingCounts,
@@ -477,7 +479,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		}
 		if bestOnMachineRule {
 			rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
-				Stage:           store.RoutingStageImplement,
+				Stage:           routingStage,
 				Ticket:          routingTicketCtx,
 				ProviderIndex:   idx,
 				ActiveCounts:    routingCounts,
@@ -583,7 +585,9 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			AccountID: firstNonEmpty(accountID, chosenAccount(pout, w.ID)),
 		}
 		h.resolveChatTarget(ctx, &cs)
-		if h.ticketApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
+		if routingStage == store.RoutingStagePlan {
+			cs.ApprovalMode = protocol.ApprovalModePlan
+		} else if h.ticketApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
 			var acctPtr *protocol.AgentAccount
 			if a, ok := h.lookupAccount(ctx, w.ID, cs.Agent, cs.AccountID); ok {
 				acctPtr = &a

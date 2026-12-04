@@ -504,10 +504,10 @@ func (h *Hub) providerWaitPhrases(ctx context.Context, loc *time.Location) []str
 			continue
 		}
 		agent := strings.TrimSpace(tk.Hints.Agent)
-		if agent == "" {
+		if agent == "" && strings.TrimSpace(tk.Hints.Model) == "" {
 			if policy := h.effectiveRoutingPolicy(ctx, tk.ProjectID); policy != nil {
 				rd := evaluateRoutingPolicy(policy, RoutingInput{
-					Stage:         store.RoutingStageImplement,
+					Stage:         ticketRoutingStage(tk),
 					Ticket:        h.routingTicketContext(ctx, tk, nil),
 					ProviderIndex: idx,
 					ActiveCounts:  routingCounts,
