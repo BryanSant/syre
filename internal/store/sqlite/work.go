@@ -65,7 +65,14 @@ func unmarshalAutonomy(raw string) store.AutonomyPolicy {
 	return a
 }
 
-const projectColumns = `id, sid, name, is_default, headline, headline_at, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, created_at`
+const projectColumns = `id, sid, name, is_default, headline, headline_at, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, created_at`
+
+func nullableBoolToSQL(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	return boolToInt(*b)
+}
 
 func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error) {
 	var (
@@ -75,11 +82,12 @@ func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error)
 		autonomyJSON    string
 		autopilot       int
 		autopilotPaused int
+		epicAffinity    sql.NullInt64
 		createdAt       string
 	)
 	if err := scanner.Scan(
 		&p.ID, &p.SID, &p.Name, &isDef, &p.Headline, &headlineAt,
-		&p.VerifyCmd, &autonomyJSON, &autopilot, &autopilotPaused, &p.DeliveryMode, &p.MergeStyle, &p.MaxConcurrent, &p.ContainerImage, &p.Containerfile, &p.BranchTemplate, &createdAt,
+		&p.VerifyCmd, &autonomyJSON, &autopilot, &autopilotPaused, &p.DeliveryMode, &p.MergeStyle, &p.MaxConcurrent, &p.ContainerImage, &p.Containerfile, &p.BranchTemplate, &p.DispatchUnit, &epicAffinity, &createdAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Project{}, store.ErrNotFound
@@ -91,6 +99,10 @@ func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error)
 	p.Autonomy = unmarshalAutonomy(autonomyJSON)
 	p.Autopilot = autopilot != 0
 	p.AutopilotPaused = autopilotPaused != 0
+	if epicAffinity.Valid {
+		v := epicAffinity.Int64 != 0
+		p.EpicAffinity = &v
+	}
 	p.CreatedAt = parseTime(createdAt)
 	return p, nil
 }
@@ -99,6 +111,10 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" {
 		return fmt.Errorf("%w: project name is required", store.ErrInvalidWork)
+	}
+	p.DispatchUnit = store.NormalizeDispatchUnit(p.DispatchUnit)
+	if p.DispatchUnit != "" && !store.ValidDispatchUnit(p.DispatchUnit) {
+		return fmt.Errorf("%w: invalid dispatch_unit %q", store.ErrInvalidWork, p.DispatchUnit)
 	}
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = time.Now().UTC()
@@ -111,9 +127,9 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO projects (id, sid, name, is_default, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, p.ID, p.SID, p.Name, boolToInt(p.IsDefault), p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, formatTime(p.CreatedAt))
+		INSERT INTO projects (id, sid, name, is_default, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, p.ID, p.SID, p.Name, boolToInt(p.IsDefault), p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), formatTime(p.CreatedAt))
 	if isUniqueConstraint(err) {
 		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
 	}
@@ -130,15 +146,19 @@ func (s *SQLiteStore) UpdateProject(ctx context.Context, p store.Project) error 
 	if p.Name == "" {
 		return fmt.Errorf("%w: project name is required", store.ErrInvalidWork)
 	}
+	p.DispatchUnit = store.NormalizeDispatchUnit(p.DispatchUnit)
+	if p.DispatchUnit != "" && !store.ValidDispatchUnit(p.DispatchUnit) {
+		return fmt.Errorf("%w: invalid dispatch_unit %q", store.ErrInvalidWork, p.DispatchUnit)
+	}
 	autonomyJSON, err := marshalAutonomy(p.Autonomy)
 	if err != nil {
 		return err
 	}
 	err = s.execOne(ctx, `
 		UPDATE projects
-		SET name = ?, verify_cmd = ?, autonomy_json = ?, autopilot = ?, autopilot_paused = ?, delivery_mode = ?, merge_style = ?, max_concurrent = ?, container_image = ?, containerfile = ?, branch_template = ?
+		SET name = ?, verify_cmd = ?, autonomy_json = ?, autopilot = ?, autopilot_paused = ?, delivery_mode = ?, merge_style = ?, max_concurrent = ?, container_image = ?, containerfile = ?, branch_template = ?, dispatch_unit = ?, epic_affinity = ?
 		WHERE id = ?
-	`, p.Name, p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.ID)
+	`, p.Name, p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), p.ID)
 	if isUniqueConstraint(err) {
 		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
 	}

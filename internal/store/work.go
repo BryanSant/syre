@@ -190,6 +190,31 @@ func ValidQuestionAutonomy(s string) bool {
 	}
 }
 
+// Scheduling dispatch granularity (fleet default, overridable per project; SYR-RMP1P):
+//   - initiative: prioritize tickets belonging to initiatives already in progress
+//   - epic (default): prioritize tickets belonging to epics already in progress
+//   - ticket: dispatch highest-priority ready tickets globally regardless of grouping
+const (
+	DispatchUnitInitiative = "initiative"
+	DispatchUnitEpic       = "epic"
+	DispatchUnitTicket     = "ticket"
+)
+
+// NormalizeDispatchUnit canonicalizes a dispatch_unit value. Empty string means unset/inherit.
+func NormalizeDispatchUnit(s string) string {
+	return strings.ToLower(strings.TrimSpace(s))
+}
+
+// ValidDispatchUnit reports whether s is a valid non-empty dispatch_unit value.
+func ValidDispatchUnit(s string) bool {
+	switch NormalizeDispatchUnit(s) {
+	case DispatchUnitInitiative, DispatchUnitEpic, DispatchUnitTicket:
+		return true
+	default:
+		return false
+	}
+}
+
 // AutonomyPolicy holds project defaults and per-ticket overrides for Autopilot.
 // Pointer fields allow per-ticket overrides to distinguish unset from explicit false/0.
 type AutonomyPolicy struct {

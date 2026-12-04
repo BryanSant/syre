@@ -935,6 +935,10 @@ type settingsResponse struct {
 	PulseDebounceSeconds int `json:"pulse_debounce_seconds"`
 	// AutopilotGlobal enables Autopilot Play across all projects unless explicitly paused.
 	AutopilotGlobal bool `json:"autopilot_global"`
+	// DispatchUnit is the fleet default scheduling granularity ("initiative" | "epic" | "ticket"; SYR-RMP1P).
+	DispatchUnit string `json:"dispatch_unit"`
+	// EpicAffinity prefers keeping sibling tickets of an epic on the same machine (SYR-RMP1P).
+	EpicAffinity bool `json:"epic_affinity"`
 	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own).
 	OrchestratorWorkerID string `json:"orchestrator_worker_id"`
 	// RetryLimit is how many times a ticket run failing for a retryable reason runs again.
@@ -1008,6 +1012,8 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		VerifyTimeoutSeconds:     int(s.hub.verifyTimeout(ctx).Seconds()),
 		PulseDebounceSeconds:     int(s.hub.pulseDebounce(ctx).Seconds()),
 		AutopilotGlobal:          s.hub.autopilotGlobal(ctx),
+		DispatchUnit:             fleetDispatchUnitFromMap(saved),
+		EpicAffinity:             fleetEpicAffinityFromMap(saved),
 		OrchestratorPolicyWrites: s.hub.orchestratorPolicyWrites(ctx),
 		OverrideSelfApprove:      s.hub.overrideSelfApprove(ctx),
 		OrchestratorBackend:      store.ChatBackendAgent,

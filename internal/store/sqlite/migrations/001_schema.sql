@@ -66,6 +66,9 @@ CREATE TABLE projects (
     -- Delivery overrides (SYR-H50YW): '' inherits global default.
     delivery_mode TEXT NOT NULL DEFAULT '',
     merge_style   TEXT NOT NULL DEFAULT '',
+    -- Scheduling policy overrides (SYR-RMP1P): '' / NULL inherit fleet default.
+    dispatch_unit TEXT NOT NULL DEFAULT '',
+    epic_affinity INTEGER,
     created_at    TEXT NOT NULL
 );
 

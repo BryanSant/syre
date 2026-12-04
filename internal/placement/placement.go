@@ -16,13 +16,14 @@ import (
 	"github.com/BryanSant/syre/internal/capacity"
 )
 
-// Weights of the score's parts (fit and locality dominate; CPU and spread break ties).
+// Weights of the score's parts (fit and locality dominate; epic affinity, quota, CPU, and spread follow).
 const (
-	WeightFit      = 4.0
-	WeightLocality = 3.0
-	WeightSpread   = 1.0
-	WeightQuota    = 2.0
-	WeightCPU      = 1.5
+	WeightFit          = 4.0
+	WeightLocality     = 3.0
+	WeightEpicAffinity = 2.5
+	WeightSpread       = 1.0
+	WeightQuota        = 2.0
+	WeightCPU          = 1.5
 )
 
 // Work is what is known about the work being placed.
@@ -54,6 +55,9 @@ type Candidate struct {
 	Account    string  `json:"account,omitempty"`
 	Quota      float64 `json:"quota,omitzero"`
 	QuotaKnown bool    `json:"quota_known,omitzero"`
+	// EpicAffinity is 0 … 1: 1 when this machine is already running a sibling ticket
+	// of the same epic, 0.8 when it recently hosted one, 0 otherwise (SYR-RMP1P).
+	EpicAffinity float64 `json:"epic_affinity,omitzero"`
 }
 
 // Scored is a candidate with its score and the parts of it.
@@ -71,7 +75,7 @@ type Scored struct {
 
 // RuleBonus is a prefer rule's bonus (an avoid rule's penalty): more than the whole
 // score can be.
-const RuleBonus = 2 * (WeightFit + WeightLocality + WeightSpread + WeightQuota + WeightCPU)
+const RuleBonus = 2 * (WeightFit + WeightLocality + WeightEpicAffinity + WeightSpread + WeightQuota + WeightCPU)
 
 // cpuFitScore maps free CPU cores to [-1, 1]: 1 when at least half the machine's cores
 // (or 4 cores if total is unknown) are free, 0 at 0 free cores, -1 when oversubscribed.
@@ -123,7 +127,7 @@ func Rank(w Work, cands []Candidate) []Scored {
 		if c.Slots > 0 {
 			s.Spread = math.Max(0, 1-float64(c.Active)/float64(c.Slots))
 		}
-		s.Score = (WeightFit*s.Fit+WeightCPU*s.CPUFit+WeightLocality*s.Locality+WeightSpread*s.Spread)*s.Weight + c.RuleBonus
+		s.Score = (WeightFit*s.Fit+WeightCPU*s.CPUFit+WeightLocality*s.Locality+WeightEpicAffinity*c.EpicAffinity+WeightSpread*s.Spread)*s.Weight + c.RuleBonus
 		if c.QuotaKnown {
 			s.Score += WeightQuota * c.Quota
 		} else if c.Account != "" {
@@ -168,7 +172,7 @@ func Choose(w Work, cands []Candidate) (Scored, []Scored, bool) {
 	var pool []Scored
 	var total float64
 	for _, s := range ranked {
-		if !s.Fits || s.Locality < best.Locality || s.Rule < best.Rule || s.Headroom == nil || s.Spread == 0 {
+		if !s.Fits || s.Locality < best.Locality || s.EpicAffinity < best.EpicAffinity || s.Rule < best.Rule || s.Headroom == nil || s.Spread == 0 {
 			continue
 		}
 		if wt := rotationWeight(s); wt > 0 {

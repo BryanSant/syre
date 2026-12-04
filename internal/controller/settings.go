@@ -74,6 +74,12 @@ type SettingsUpdate struct {
 	// BranchTemplate is the fleet's branch-name template ("" = Syre's own default;
 	// a project's own template wins; SYR-3XZER).
 	BranchTemplate *string `json:"branch_template"`
+	// DispatchUnit is the fleet's default scheduling granularity:
+	// "initiative" | "epic" (default) | "ticket" (SYR-RMP1P).
+	DispatchUnit *string `json:"dispatch_unit"`
+	// EpicAffinity enables keeping sibling tickets of an epic on the same machine
+	// when capacity allows (default true; SYR-RMP1P).
+	EpicAffinity *bool `json:"epic_affinity"`
 }
 
 // applySettings validates, persists and activates a settings change in one place:
@@ -237,6 +243,16 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 	if u.OverrideSelfApprove != nil {
 		updates[overrideSelfApproveSetting] = strconv.FormatBool(*u.OverrideSelfApprove)
 	}
+	if u.DispatchUnit != nil {
+		v := store.NormalizeDispatchUnit(*u.DispatchUnit)
+		if !store.ValidDispatchUnit(v) {
+			return errInvalidSettings{fmt.Errorf("invalid dispatch_unit %q: must be initiative, epic, or ticket", *u.DispatchUnit)}
+		}
+		updates[dispatchUnitSetting] = v
+	}
+	if u.EpicAffinity != nil {
+		updates[epicAffinitySetting] = strconv.FormatBool(*u.EpicAffinity)
+	}
 
 	if len(updates) > 0 {
 		if err := s.store.SetSettings(ctx, updates); err != nil {
@@ -386,6 +402,14 @@ func settingsUpdateFromMap(m map[string]string) (SettingsUpdate, error) {
 				return u, errInvalidSettings{err}
 			}
 			u.OrchestratorPolicyWrites = str(mode)
+		case dispatchUnitSetting:
+			u.DispatchUnit = str(v)
+		case epicAffinitySetting:
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
+			}
+			u.EpicAffinity = &b
 		case "notify_sound", "notify_desktop":
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -429,6 +453,8 @@ func settingsToMap(r settingsResponse) map[string]any {
 		"verify_timeout_seconds":     r.VerifyTimeoutSeconds,
 		"pulse_debounce_seconds":     r.PulseDebounceSeconds,
 		"autopilot_global":           r.AutopilotGlobal,
+		"dispatch_unit":              r.DispatchUnit,
+		"epic_affinity":              r.EpicAffinity,
 		"orchestrator_policy_writes": r.OrchestratorPolicyWrites,
 		"override_self_approve":      r.OverrideSelfApprove,
 		"orchestrator_backend":       r.OrchestratorBackend,

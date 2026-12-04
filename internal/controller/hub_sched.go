@@ -232,6 +232,14 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				popts.Admission = func(w store.Worker) WorkerAdmission {
 					return h.workerAdmission(ctx, w, counts[w.ID], int(workPeak))
 				}
+				var affPlan epicAffinityPlan
+				var dispatchUnit string
+				if t.TicketID != "" {
+					var affFn func(store.Worker) float64
+					affPlan, affFn = h.epicAffinityForTicket(ctx, t.ProjectID, t.TicketID)
+					popts.EpicAffinity = affFn
+					dispatchUnit = h.effectiveDispatchUnit(ctx, t.ProjectID)
+				}
 				if payload.SessionKind != "terminal" {
 					popts = h.withAccounts(ctx, popts, payload.Agent, payload.AccountID, t.Cause == nil || isAutomatic(*t.Cause))
 				}
@@ -262,7 +270,11 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 					continue
 				}
 				caps.started(t.ProjectID)
-				h.logPlacement(ctx, taskSubject(t.ID), t.WorkKey, "scheduler", w.ID, pout, placementWorkInfo{peak: peak})
+				pinfo := placementWorkInfo{peak: peak, dispatchUnit: dispatchUnit}
+				if t.TicketID != "" {
+					pinfo.epicAffinity = affPlan.explain(w, true)
+				}
+				h.logPlacement(ctx, taskSubject(t.ID), t.WorkKey, "scheduler", w.ID, pout, pinfo)
 				if payload.Shell == "" && (payload.Agent == "shell" || payload.SessionKind == "terminal") && w.DefaultShell != "" {
 					payload.Shell = w.DefaultShell
 				}

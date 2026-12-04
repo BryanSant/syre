@@ -157,8 +157,13 @@ type Project struct {
 	Containerfile  string `json:"containerfile,omitempty"`
 	// BranchTemplate names the branches Syre suggests for this project's work
 	// (internal/branchtpl; "" = the fleet default; SYR-3XZER).
-	BranchTemplate string    `json:"branch_template,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	BranchTemplate string `json:"branch_template,omitempty"`
+	// DispatchUnit overrides the fleet dispatch_unit ("initiative" | "epic" | "ticket";
+	// "" inherits the fleet default; SYR-RMP1P).
+	DispatchUnit string `json:"dispatch_unit,omitempty"`
+	// EpicAffinity overrides the fleet epic_affinity (nil inherits the fleet default; SYR-RMP1P).
+	EpicAffinity *bool     `json:"epic_affinity,omitzero"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // Repo is a fleet-wide repository registry entry keyed by RemoteURL (docs/design/work.md),

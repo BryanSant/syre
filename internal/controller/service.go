@@ -674,6 +674,18 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	peak := s.hub.expectedPeak(ctx, workKey, "")
 	scope := s.hub.placementScopeOf(ctx, req.ProjectID, req.RepoID, req.RepoPath, req.Branch, workKey)
 	popts := s.hub.placementOpts(ctx, scope, peak, cmpOr(req.Seed, taskID), nil)
+	dispatchUnit := s.hub.effectiveDispatchUnit(ctx, req.ProjectID)
+	affPlan, affFn := s.hub.epicAffinityForTicket(ctx, req.ProjectID, ticketID)
+	popts.EpicAffinity = affFn
+	if ticketID != "" {
+		// Account for tickets already leased to each worker (agent-chat runs occupy slots
+		// outside ActiveTaskCounts) so ExplainPlacement matches scheduleDispatchableTickets.
+		for _, w := range onlineWorkers {
+			if leased, err := s.store.ListLeasedTicketsByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
+				counts[w.ID] += len(leased)
+			}
+		}
+	}
 	if sessionKind != "terminal" {
 		popts = s.hub.withAccounts(ctx, popts, req.Agent, req.AccountID, isAutomatic(cause))
 	}
@@ -741,8 +753,20 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		warnings = append(warnings, capNote+": queued")
 	}
 	pout.Rejected = append(earlier, pout.Rejected...)
+	affExplain := affPlan.explain(selected, ok)
 	if req.DryRun {
-		ex := &PlacementExplanation{WorkKey: workKey, Detail: PlacementDetail{PlacementOutcome: pout, PeakMB: peak, Known: peak > 0}}
+		ex := &PlacementExplanation{
+			WorkKey:      workKey,
+			DispatchUnit: dispatchUnit,
+			EpicAffinity: affExplain,
+			Detail: PlacementDetail{
+				PlacementOutcome: pout,
+				PeakMB:           peak,
+				Known:            peak > 0,
+				DispatchUnit:     dispatchUnit,
+				EpicAffinity:     affExplain,
+			},
+		}
 		if ok {
 			ex.WorkerID, ex.WorkerName = selected.ID, selected.Name
 		}
@@ -804,7 +828,11 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		return DispatchResult{}, err
 	}
 	s.hub.recordTaskTransition(ctx, task, "", cause, "")
-	s.hub.logPlacement(ctx, taskSubject(task.ID), workKey, deciderOf(cause), task.WorkerID, pout, placementWorkInfo{peak: peak})
+	s.hub.logPlacement(ctx, taskSubject(task.ID), workKey, deciderOf(cause), task.WorkerID, pout, placementWorkInfo{
+		peak:         peak,
+		dispatchUnit: dispatchUnit,
+		epicAffinity: affExplain,
+	})
 	if req.onCreated != nil {
 		req.onCreated(ctx, task)
 	}

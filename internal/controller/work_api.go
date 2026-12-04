@@ -69,6 +69,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Autopilot    bool                 `json:"autopilot"`
 		DeliveryMode string               `json:"delivery_mode"`
 		MergeStyle   string               `json:"merge_style"`
+		DispatchUnit string               `json:"dispatch_unit"`
+		EpicAffinity *bool                `json:"epic_affinity"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -86,6 +88,11 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if !store.ValidMergeStyle(body.MergeStyle) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
+		return
+	}
+	body.DispatchUnit = store.NormalizeDispatchUnit(body.DispatchUnit)
+	if body.DispatchUnit != "" && !store.ValidDispatchUnit(body.DispatchUnit) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or ticket"})
 		return
 	}
 	body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
@@ -113,6 +120,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Autopilot:    body.Autopilot,
 		DeliveryMode: body.DeliveryMode,
 		MergeStyle:   body.MergeStyle,
+		DispatchUnit: body.DispatchUnit,
+		EpicAffinity: body.EpicAffinity,
 		CreatedAt:    time.Now().UTC(),
 	}
 	if err := s.store.CreateProject(r.Context(), proj); err != nil {
@@ -146,6 +155,10 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		Containerfile  *string `json:"containerfile"`
 		// BranchTemplate names the branches Syre suggests ("" = the fleet default; SYR-3XZER).
 		BranchTemplate *string `json:"branch_template"`
+		// DispatchUnit overrides fleet dispatch_unit ("initiative" | "epic" | "ticket" | "" to inherit; SYR-RMP1P).
+		DispatchUnit *string `json:"dispatch_unit"`
+		// EpicAffinity overrides fleet epic_affinity (SYR-RMP1P).
+		EpicAffinity *bool `json:"epic_affinity"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -236,6 +249,18 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		proj.MergeStyle = style
+	}
+	if body.DispatchUnit != nil {
+		unit := store.NormalizeDispatchUnit(*body.DispatchUnit)
+		if unit != "" && !store.ValidDispatchUnit(unit) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or ticket"})
+			return
+		}
+		proj.DispatchUnit = unit
+	}
+	if body.EpicAffinity != nil {
+		v := *body.EpicAffinity
+		proj.EpicAffinity = &v
 	}
 	if err := s.store.UpdateProject(r.Context(), proj); err != nil {
 		writeWorkError(w, err)

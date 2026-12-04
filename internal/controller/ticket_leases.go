@@ -294,6 +294,28 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		permMode = store.PermissionFullAccess
 	}
 	leaseTTL := h.ticketLeaseTTL(ctx)
+	fleetUnit := fleetDispatchUnitFromMap(saved)
+
+	// Load project tickets once per active project that has dispatchable work so
+	// ready-queue ordering (dispatch_unit) and epic machine affinity (epic_affinity)
+	// are computed deterministically without repeated store scans (SYR-RMP1P).
+	projTickets := make(map[string][]store.Ticket, len(autopilotProjects))
+	for _, tk := range tickets {
+		if _, ok := autopilotProjects[tk.ProjectID]; !ok {
+			continue
+		}
+		if _, loaded := projTickets[tk.ProjectID]; !loaded {
+			all, _ := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: tk.ProjectID, Limit: 2000})
+			projTickets[tk.ProjectID] = all
+		}
+	}
+	tickets = orderDispatchableTickets(tickets, projTickets, func(projectID string) string {
+		if p, ok := autopilotProjects[projectID]; ok {
+			return effectiveDispatchUnitForProject(fleetUnit, p)
+		}
+		return fleetUnit
+	})
+	passEpicWorkers := map[string]string{}
 
 	// Account for tickets already leased to each worker (their runs are agent chats,
 	// not PTY tasks in ActiveTaskCounts).
@@ -392,8 +414,10 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		eligible = filterProviderWorkers(eligible, agent, idx)
 		ticketKey := h.workKeyFor(ctx, store.Attempt{TicketID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
 		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), ticketKey)
-		w, pout, ok := SelectWorkerScored(eligible, counts, sel, agent, permMode,
-			h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, "", true))
+		affPlan, affFn := h.epicAffinityForTicketWithTickets(ctx, tk.ProjectID, tk.ID, projTickets[tk.ProjectID], passEpicWorkers)
+		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, "", true)
+		popts.EpicAffinity = affFn
+		w, pout, ok := SelectWorkerScored(eligible, counts, sel, agent, permMode, popts)
 		pout.Rejected = append(scopeRejected, pout.Rejected...)
 		if !ok {
 			continue
@@ -427,7 +451,15 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		if err != nil || !claimed {
 			continue
 		}
-		h.logPlacement(ctx, "ticket:"+tk.ID, ticketKey, "scheduler", w.ID, pout, placementWorkInfo{peak: peak})
+		if affPlan.epicID != "" {
+			passEpicWorkers[affPlan.epicID] = w.ID
+		}
+		dispatchUnit := effectiveDispatchUnitForProject(fleetUnit, autopilotProjects[tk.ProjectID])
+		h.logPlacement(ctx, "ticket:"+tk.ID, ticketKey, "scheduler", w.ID, pout, placementWorkInfo{
+			peak:         peak,
+			dispatchUnit: dispatchUnit,
+			epicAffinity: affPlan.explain(w, true),
+		})
 
 		pkt, err := h.CompileDispatchPacket(ctx, claimedTk.ID, PacketOptions{WorkerID: w.ID})
 		if err != nil {

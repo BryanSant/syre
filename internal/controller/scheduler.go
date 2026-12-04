@@ -93,6 +93,9 @@ type PlacementOpts struct {
 	Account func(w store.Worker) (accountID string, quota float64, known bool, why string)
 	// Admission checks deterministic pacing and watermark hysteresis (SYR-YQW8V).
 	Admission func(w store.Worker) WorkerAdmission
+	// EpicAffinity returns 0..1 when the machine is already running or recently hosted
+	// a sibling ticket of the same epic (SYR-RMP1P).
+	EpicAffinity func(w store.Worker) float64
 }
 
 // Rejection is a machine the hard filters or a require rule ruled out, and why.
@@ -230,6 +233,9 @@ func SelectWorkerScored(
 		}
 		if opts.Headroom != nil {
 			c.Headroom = opts.Headroom(w)
+		}
+		if opts.EpicAffinity != nil {
+			c.EpicAffinity = opts.EpicAffinity(w)
 		}
 		if opts.Account != nil {
 			acct, quota, known, why := opts.Account(w)

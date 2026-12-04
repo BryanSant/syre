@@ -103,8 +103,10 @@ func (h *Hub) placementOpts(ctx context.Context, sc placementScope, peak uint64,
 // PlacementDetail is a placement log entry's detail.
 type PlacementDetail struct {
 	PlacementOutcome
-	PeakMB uint64 `json:"peak_mb,omitzero"`
-	Known  bool   `json:"known,omitzero"`
+	PeakMB       uint64               `json:"peak_mb,omitzero"`
+	Known        bool                 `json:"known,omitzero"`
+	DispatchUnit string               `json:"dispatch_unit,omitempty"`
+	EpicAffinity *EpicAffinityExplain `json:"epic_affinity,omitzero"`
 }
 
 // deciderOf names who placed work: the user, the Orchestrator, or the scheduler.
@@ -123,7 +125,13 @@ func (h *Hub) logPlacement(ctx context.Context, subject, workKey, decider, chose
 	if h.store == nil {
 		return
 	}
-	raw, err := json.Marshal(PlacementDetail{PlacementOutcome: out, PeakMB: w.peak, Known: w.peak > 0}, protocol.JSONOptions)
+	raw, err := json.Marshal(PlacementDetail{
+		PlacementOutcome: out,
+		PeakMB:           w.peak,
+		Known:            w.peak > 0,
+		DispatchUnit:     w.dispatchUnit,
+		EpicAffinity:     w.epicAffinity,
+	}, protocol.JSONOptions)
 	if err != nil {
 		return
 	}
@@ -133,7 +141,11 @@ func (h *Hub) logPlacement(ctx context.Context, subject, workKey, decider, chose
 	}
 }
 
-type placementWorkInfo struct{ peak uint64 }
+type placementWorkInfo struct {
+	peak         uint64
+	dispatchUnit string
+	epicAffinity *EpicAffinityExplain
+}
 
 // placementLogKeep is how long the placement log is kept.
 const placementLogKeep = 14 * 24 * time.Hour
@@ -298,10 +310,12 @@ func isDryRun(ctx context.Context) bool { v, _ := ctx.Value(dryRunKey{}).(bool);
 // PlacementExplanation is a placement dry run's answer (SYR-QY2TG): the machine the
 // work would go to ("" when it would queue), and why.
 type PlacementExplanation struct {
-	WorkerID   string          `json:"worker_id,omitempty"`
-	WorkerName string          `json:"worker_name,omitempty"`
-	WorkKey    string          `json:"work_key"`
-	Detail     PlacementDetail `json:"detail"`
+	WorkerID     string               `json:"worker_id,omitempty"`
+	WorkerName   string               `json:"worker_name,omitempty"`
+	WorkKey      string               `json:"work_key"`
+	DispatchUnit string               `json:"dispatch_unit,omitempty"`
+	EpicAffinity *EpicAffinityExplain `json:"epic_affinity,omitzero"`
+	Detail       PlacementDetail      `json:"detail"`
 }
 
 // droppedBy lists the machines in before but not in after, as rejections for reason.

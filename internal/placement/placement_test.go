@@ -124,3 +124,44 @@ func ids(s []Scored) []string {
 	}
 	return out
 }
+
+func TestEpicAffinityBeatsSpreadAndRotation(t *testing.T) {
+	hr := &capacity.Headroom{RAMMB: 16384, Weight: 1}
+	cands := []Candidate{
+		{ID: "w-sibling", Headroom: hr, Active: 1, Slots: 2, LocalityMatched: 1, LocalityTotal: 1, EpicAffinity: 1.0},
+		{ID: "w-idle", Headroom: hr, Active: 0, Slots: 2, LocalityMatched: 1, LocalityTotal: 1, EpicAffinity: 0},
+	}
+	// Known work: epic affinity (+2.5) overcomes spread difference (-0.5).
+	got, ranked, ok := Choose(Work{PeakMB: 1024, Known: true, Seed: "tk-1"}, cands)
+	if !ok || got.ID != "w-sibling" {
+		t.Fatalf("known work chose %q (ranked=%+v), want w-sibling", got.ID, ranked)
+	}
+	// Unknown work: must deterministically stay on w-sibling across all seeds (never rotate off affinity).
+	for _, seed := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		got, _, ok := Choose(Work{PeakMB: 0, Known: false, Seed: seed}, cands)
+		if !ok || got.ID != "w-sibling" {
+			t.Fatalf("unknown work seed=%q chose %q, want w-sibling", seed, got.ID)
+		}
+	}
+}
+
+func TestEpicAffinityNeverOverridesFitOrRules(t *testing.T) {
+	small := &capacity.Headroom{RAMMB: 512, Weight: 1}
+	big := &capacity.Headroom{RAMMB: 16384, Weight: 1}
+	// w-sibling doesn't fit PeakMB=4096 -> w-big must win despite affinity.
+	got, _, ok := Choose(Work{PeakMB: 4096, Known: true, Seed: "tk-fit"}, []Candidate{
+		{ID: "w-sibling", Headroom: small, Active: 0, Slots: 2, EpicAffinity: 1.0},
+		{ID: "w-big", Headroom: big, Active: 0, Slots: 2, EpicAffinity: 0},
+	})
+	if !ok || got.ID != "w-big" {
+		t.Fatalf("fit check chose %q, want w-big", got.ID)
+	}
+	// Explicit placement rule (RuleBonus) beats epic affinity.
+	got, _, ok = Choose(Work{PeakMB: 1024, Known: true, Seed: "tk-rule"}, []Candidate{
+		{ID: "w-sibling", Headroom: big, Active: 0, Slots: 2, EpicAffinity: 1.0},
+		{ID: "w-ruled", Headroom: big, Active: 0, Slots: 2, EpicAffinity: 0, RuleBonus: RuleBonus},
+	})
+	if !ok || got.ID != "w-ruled" {
+		t.Fatalf("rule check chose %q, want w-ruled", got.ID)
+	}
+}
