@@ -2,6 +2,8 @@ package controller
 
 import (
 	"context"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -232,5 +234,168 @@ func TestRankDeterministicQueueOrder(t *testing.T) {
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("sortQueue order mismatch:\n got: %v\nwant: %v", got, want)
+	}
+}
+
+func TestRankDerivedBlocksFromTicketDAG(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+
+	proj := store.Project{ID: "proj-dag-rank", Name: "dag-rank"}
+	if err := cs.st.CreateProject(ctx, proj); err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	mkTicket := func(title, status string) store.Ticket {
+		t.Helper()
+		tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+			ProjectID: proj.ID,
+			Kind:      store.TicketKindFeature,
+			Title:     title,
+			Status:    status,
+		})
+		if err != nil {
+			t.Fatalf("CreateTicket %q: %v", title, err)
+		}
+		return tk
+	}
+	// DAG:
+	//   tkA (running) blocks tkB (ready), tkC (backlog), tkDone (done), tkCanceled (canceled)
+	//   tkB and tkC both block tkD (ready) -> diamond verifies transitive + deduplicated
+	//   tkDone blocks tkBehindDone (ready) -> skipped because tkDone is already done
+	//   tkLeaf (running) blocks nothing
+	tkA := mkTicket("Root blocker", store.TicketStatusRunning)
+	tkB := mkTicket("Direct downstream B", store.TicketStatusReady)
+	tkC := mkTicket("Direct downstream C", store.TicketStatusBacklog)
+	tkD := mkTicket("Transitive downstream D", store.TicketStatusReady)
+	tkDone := mkTicket("Already done downstream", store.TicketStatusDone)
+	tkCanceled := mkTicket("Canceled downstream", store.TicketStatusCanceled)
+	tkBehindDone := mkTicket("Behind done downstream", store.TicketStatusReady)
+	tkLeaf := mkTicket("Unblocking leaf ticket", store.TicketStatusRunning)
+
+	edges := [][2]string{
+		{tkB.ID, tkA.ID},
+		{tkC.ID, tkA.ID},
+		{tkD.ID, tkB.ID},
+		{tkD.ID, tkC.ID},
+		{tkDone.ID, tkA.ID},
+		{tkCanceled.ID, tkA.ID},
+		{tkBehindDone.ID, tkDone.ID},
+	}
+	for _, e := range edges {
+		if err := cs.st.AddTicketEdge(ctx, e[0], e[1]); err != nil {
+			t.Fatalf("AddTicketEdge(%s blocked_by %s): %v", e[0], e[1], err)
+		}
+	}
+
+	chatA := store.ChatSession{
+		ID:       "chat-ticket-a",
+		Title:    "Chat A",
+		Backend:  store.ChatBackendAgent,
+		Agent:    "codex",
+		TicketID: tkA.ID,
+	}
+	if err := cs.st.CreateChatSession(ctx, chatA); err != nil {
+		t.Fatalf("CreateChatSession A: %v", err)
+	}
+	chatLeaf := store.ChatSession{
+		ID:       "chat-ticket-leaf",
+		Title:    "Chat Leaf",
+		Backend:  store.ChatBackendAgent,
+		Agent:    "codex",
+		TicketID: tkLeaf.ID,
+	}
+	if err := cs.st.CreateChatSession(ctx, chatLeaf); err != nil {
+		t.Fatalf("CreateChatSession Leaf: %v", err)
+	}
+
+	// Ask an older question on the unblocking leaf ticket first, with no manual blocks[].
+	qLeaf, _, err := cs.h.createOrReuseQuestion(ctx, chatLeaf, store.Question{
+		ChatID: chatLeaf.ID,
+		Kind:   store.QuestionKindQuestion,
+		Source: store.QuestionSourceAskUser,
+		Prompt: "Proceed with leaf refactor?",
+	})
+	if err != nil {
+		t.Fatalf("createOrReuseQuestion leaf: %v", err)
+	}
+	qLeaf.BlockedSince = time.Now().Add(-30 * time.Minute)
+	if err := cs.st.UpdateQuestion(ctx, qLeaf); err != nil {
+		t.Fatalf("UpdateQuestion leaf: %v", err)
+	}
+
+	// Ask a younger, otherwise identical question on Ticket A, with no manual blocks[].
+	qA, _, err := cs.h.createOrReuseQuestion(ctx, chatA, store.Question{
+		ChatID: chatA.ID,
+		Kind:   store.QuestionKindQuestion,
+		Source: store.QuestionSourceAskUser,
+		Prompt: "Proceed with root API shape?",
+	})
+	if err != nil {
+		t.Fatalf("createOrReuseQuestion A: %v", err)
+	}
+	qA.BlockedSince = time.Now().Add(-1 * time.Minute)
+	if err := cs.st.UpdateQuestion(ctx, qA); err != nil {
+		t.Fatalf("UpdateQuestion A: %v", err)
+	}
+
+	wantBlocks := []string{
+		"ticket " + tkB.SID,
+		"ticket " + tkC.SID,
+		"ticket " + tkD.SID,
+	}
+	sort.Strings(wantBlocks)
+
+	if !slices.Equal(qA.Blocks, wantBlocks) {
+		t.Fatalf("qA.Blocks = %v, want %v", qA.Blocks, wantBlocks)
+	}
+	if len(qLeaf.Blocks) != 0 {
+		t.Fatalf("qLeaf.Blocks = %v, want empty", qLeaf.Blocks)
+	}
+
+	// Queue must deterministically rank Ticket A's question ahead of the older leaf question.
+	views, err := cs.h.questionQueue(ctx, false, "")
+	if err != nil {
+		t.Fatalf("questionQueue: %v", err)
+	}
+	if len(views) != 2 {
+		t.Fatalf("got %d queued questions, want 2", len(views))
+	}
+	if views[0].ID != qA.ID || views[1].ID != qLeaf.ID {
+		t.Fatalf("queue order = [%s, %s], want [%s (blocker), %s (leaf)]", views[0].ID, views[1].ID, qA.ID, qLeaf.ID)
+	}
+
+	// Also verify indirect binding via cs.TaskID -> task.TicketID (when cs.TicketID is empty).
+	taskA := store.Task{
+		ID:        "task-ticket-a",
+		ProjectID: proj.ID,
+		TicketID:  tkA.ID,
+		Prompt:    "Work on tkA",
+		Status:    "running",
+	}
+	if err := cs.st.CreateTask(ctx, taskA); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	chatViaTask := store.ChatSession{
+		ID:      "chat-via-task-a",
+		Title:   "Chat via Task A",
+		Backend: store.ChatBackendAgent,
+		Agent:   "codex",
+		TaskID:  taskA.ID,
+	}
+	if err := cs.st.CreateChatSession(ctx, chatViaTask); err != nil {
+		t.Fatalf("CreateChatSession via task: %v", err)
+	}
+	qViaTask, _, err := cs.h.createOrReuseQuestion(ctx, chatViaTask, store.Question{
+		ChatID: chatViaTask.ID,
+		Kind:   store.QuestionKindQuestion,
+		Source: store.QuestionSourceAskUser,
+		Prompt: "Confirm task-bound ticket decision?",
+	})
+	if err != nil {
+		t.Fatalf("createOrReuseQuestion via task: %v", err)
+	}
+	if !slices.Equal(qViaTask.Blocks, wantBlocks) {
+		t.Fatalf("qViaTask.Blocks = %v, want %v", qViaTask.Blocks, wantBlocks)
 	}
 }

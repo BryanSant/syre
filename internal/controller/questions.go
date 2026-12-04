@@ -728,7 +728,7 @@ func (h *Hub) createOrReuseQuestion(ctx context.Context, cs store.ChatSession, q
 		return e, true, nil
 	}
 	q.Rejections = h.recentRejects(ctx, cs.ID)
-	q.Blocks = append(q.Blocks, h.derivedBlocks(ctx, cs)...)
+	q.Blocks = appendUniqueStrings(q.Blocks, h.derivedBlocks(ctx, cs)...)
 	q.Refs = detectRefs(q.Prompt, q.Context, q.WhyNow, q.Rationale, strings.Join(optionLabels(q.Options), " "))
 	q.GroupKey = questionGroupKey(q, cs)
 	created, err := h.store.CreateQuestion(ctx, q)
@@ -765,6 +765,79 @@ func (h *Hub) derivedBlocks(ctx context.Context, cs store.ChatSession) []string 
 	}
 	if n := h.liveTasksOf(ctx, cs.ID); n > 0 {
 		out = append(out, fmt.Sprintf("%d live task(s) dispatched by %s", n, cs.SID))
+	}
+	if ticketID := strings.TrimSpace(h.chatTicketID(ctx, cs)); ticketID != "" {
+		out = append(out, h.downstreamBlockedTickets(ctx, ticketID)...)
+	}
+	return out
+}
+
+// downstreamBlockedTickets returns deterministically ordered "ticket <SID>" labels for all
+// non-terminal (not done/canceled) downstream tickets transitively blocked by ticketID.
+func (h *Hub) downstreamBlockedTickets(ctx context.Context, ticketID string) []string {
+	root, err := h.store.GetTicket(ctx, ticketID)
+	if err != nil {
+		return nil
+	}
+	edges, err := h.store.ListTicketEdgesByProject(ctx, root.ProjectID)
+	if err != nil || len(edges) == 0 {
+		return nil
+	}
+	dependents := make(map[string][]string, len(edges))
+	for _, e := range edges {
+		dependents[e.BlockedByID] = append(dependents[e.BlockedByID], e.TicketID)
+	}
+	if len(dependents[root.ID]) == 0 {
+		return nil
+	}
+	visited := map[string]bool{root.ID: true}
+	seenLabel := map[string]bool{}
+	queue := []string{root.ID}
+	var out []string
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, nextID := range dependents[cur] {
+			if visited[nextID] {
+				continue
+			}
+			visited[nextID] = true
+			tk, err := h.store.GetTicket(ctx, nextID)
+			if err != nil {
+				continue
+			}
+			if tk.Status == store.TicketStatusDone || tk.Status == store.TicketStatusCanceled {
+				continue
+			}
+			label := "ticket " + firstNonEmpty(tk.SID, tk.ID)
+			if !seenLabel[label] {
+				seenLabel[label] = true
+				out = append(out, label)
+			}
+			queue = append(queue, nextID)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func appendUniqueStrings(dst []string, extra ...string) []string {
+	if len(extra) == 0 {
+		return dst
+	}
+	seen := make(map[string]bool, len(dst)+len(extra))
+	out := make([]string, 0, len(dst)+len(extra))
+	for _, s := range dst {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, s := range extra {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
 	}
 	return out
 }
