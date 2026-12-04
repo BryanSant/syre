@@ -124,7 +124,7 @@ export class ModalDialogComponent implements OnDestroy {
       if (dialog.open && typeof dialog.close === 'function') dialog.close();
       const prev = this.previouslyFocused;
       if (!this.skipRestore && prev && prev.isConnected) {
-        prev.focus();
+        prev.focus({ preventScroll: true });
       }
     };
     const anim = typeof getComputedStyle === 'function' ? getComputedStyle(dialog).animationName : '';

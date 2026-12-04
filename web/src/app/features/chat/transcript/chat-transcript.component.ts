@@ -136,7 +136,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
     <div class="relative flex-1 min-w-0 h-full">
     <div
       #scroller
-      class="sy-chat-scale h-full overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-6 pb-0 [overflow-anchor:none] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
+      class="sy-chat-scale h-full overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-6 pb-0 [overflow-anchor:none] outline-none"
       role="log"
       tabindex="0"
       aria-label="Conversation"

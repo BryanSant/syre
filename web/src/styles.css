@@ -4,6 +4,29 @@
 @layer base {
   :focus-visible {
     outline: none;
+  }
+
+  /* Apply the subtle focus fill only to interactive controls, never to large scroll or
+     dialog containers (e.g. the chat transcript log or tabindex="-1" regions). */
+  :where(
+    a[href],
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [role='button'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='menuitemradio'],
+    [role='menuitemcheckbox'],
+    [role='option'],
+    [role='radio'],
+    [role='switch'],
+    [role='checkbox'],
+    [role='combobox'],
+    [role='link']
+  ):focus-visible {
     background-color: var(--sy-focus-bg);
   }
 }

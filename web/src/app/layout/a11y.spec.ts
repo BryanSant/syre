@@ -95,6 +95,7 @@ describe('accessibility', () => {
       fixture.detectChanges();
       const opener = fixture.nativeElement.querySelector('#opener') as HTMLButtonElement;
       opener.focus();
+      const focusSpy = vi.spyOn(opener, 'focus');
 
       fixture.componentInstance.open.set(true);
       fixture.detectChanges();
@@ -111,6 +112,7 @@ describe('accessibility', () => {
       await fixture.whenStable();
       expect(fixture.nativeElement.querySelector('dialog')).toBeNull();
       expect(document.activeElement).toBe(opener);
+      expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
       fixture.nativeElement.remove();
     });
   });

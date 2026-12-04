@@ -1232,6 +1232,7 @@ describe('ChatTranscriptComponent', () => {
     const scroller = el.querySelector('[role="log"]') as HTMLElement;
     const channel = el.querySelector('[data-testid="transcript-channel"]') as HTMLElement;
     expect(scroller.classList.contains('overflow-x-hidden')).toBe(true);
+    expect(scroller.classList.contains('focus-visible:bg-[var(--sy-focus-bg)]')).toBe(false);
     expect(channel.classList.contains('min-w-0')).toBe(true);
 
     // Resolved elicitation row stays promoted inline, truncates with ellipsis, and attaches a wrapped tooltip with the full line.
