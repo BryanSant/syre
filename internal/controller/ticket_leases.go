@@ -764,7 +764,7 @@ func (h *Hub) ticketChatBindings(ctx context.Context, ticketID, workerID string)
 }
 
 // SendTicketTurn sends a follow-up prompt into the ticket's open agent chat session
-// (used by self-repair and review follow-ups). The ticket must be in running, needs_you,
+// (used by self-repair and review follow-ups). The ticket must be in running, awaiting_decision,
 // or review status.
 func (h *Hub) SendTicketTurn(ctx context.Context, ticketID, text string) error {
 	text = strings.TrimSpace(text)
@@ -776,7 +776,7 @@ func (h *Hub) SendTicketTurn(ctx context.Context, ticketID, text string) error {
 		return err
 	}
 	switch tk.Status {
-	case store.TicketStatusRunning, store.TicketStatusNeedsYou, store.TicketStatusReview:
+	case store.TicketStatusRunning, store.TicketStatusAwaitingDecision, store.TicketStatusReview:
 	default:
 		return fmt.Errorf("ticket %s is in status %q and cannot accept a turn", tk.SID, tk.Status)
 	}
@@ -906,7 +906,7 @@ func (h *Hub) renewWorkerTicketLeases(ctx context.Context, workerID string, acti
 
 // syncTicketFromChatEvent maps agent chat events onto the bound ticket and task run record:
 //   - session_ready        -> persists provisioned workdir + worktrees on chat/task
-//   - elicitation          -> ticket needs_you (lease kept, chat kept open)
+//   - elicitation          -> ticket awaiting_decision (lease kept, chat kept open)
 //   - elicitation_resolved -> ticket running (lease kept, chat kept open)
 //   - turn_end (ok)        -> persist digest, ticket review (lease released, chat kept open)
 //   - turn_end (cancelled) -> persist digest, ticket canceled (lease released, chat closed)
@@ -961,7 +961,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 			if ev.Elicitation != nil {
 				dig = &protocol.RunDigest{
 					TicketSID: tk.SID,
-					Status:    protocol.DigestStatusNeedsYou,
+					Status:    protocol.DigestStatusAwaitingDecision,
 					Agent:     cs.Agent,
 					Model:     cs.Model,
 					Question:  &protocol.DigestQuestion{Text: protocol.FormatElicitationText(ev.Elicitation)},
@@ -971,7 +971,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 			if ev.Error != nil && ev.Error.Kind == protocol.ErrKindConflict {
 				dig = &protocol.RunDigest{
 					TicketSID: tk.SID,
-					Status:    protocol.DigestStatusNeedsYou,
+					Status:    protocol.DigestStatusAwaitingDecision,
 					Agent:     cs.Agent,
 					Model:     cs.Model,
 					Question:  &protocol.DigestQuestion{Text: ev.Error.Message},
@@ -1018,22 +1018,22 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 
 	switch ev.Kind {
 	case protocol.EventElicitation:
-		if tk.Status == store.TicketStatusRunning || tk.Status == store.TicketStatusNeedsYou {
+		if tk.Status == store.TicketStatusRunning || tk.Status == store.TicketStatusAwaitingDecision {
 			if tk.Status == store.TicketStatusRunning {
-				tk.Status = store.TicketStatusNeedsYou
+				tk.Status = store.TicketStatusAwaitingDecision
 				if updated, err := h.store.UpdateTicket(ctx, tk); err == nil {
 					h.broadcastFleetUpdate("ticket", updated)
 					h.pulseTicketTransition(ctx, updated, task, mergedDig, "question")
 				}
 			}
-			h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptNeedsYou, "", nil, 0)
+			h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, "", nil, 0)
 		}
 		if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, "", "", nil, causeScheduler)
 		}
 
 	case protocol.EventElicitationOK:
-		if tk.Status == store.TicketStatusNeedsYou {
+		if tk.Status == store.TicketStatusAwaitingDecision {
 			tk.Status = store.TicketStatusRunning
 			if updated, err := h.store.UpdateTicket(ctx, tk); err == nil {
 				h.broadcastFleetUpdate("ticket", updated)
@@ -1044,7 +1044,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 		}
 
 	case protocol.EventTurnEnd:
-		if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusNeedsYou {
+		if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusAwaitingDecision {
 			return
 		}
 		summary := ""
@@ -1075,7 +1075,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 			}
 			h.closeChat(ctx, cs.ID)
 		default:
-			if cs.Status == protocol.ChatStatusNeedsYou {
+			if cs.Status == protocol.ChatStatusAwaitingDecision {
 				return
 			}
 			if isVerifyFailureDigest(dig) {
@@ -1123,12 +1123,12 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 				// Retries exhausted (or repair dispatch failed). The failed row was
 				// recorded above; exitCode is the verify command's exit.
 				if escalateOnBlocker {
-					if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusNeedsYou); err == nil && changed {
+					if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusAwaitingDecision); err == nil && changed {
 						h.broadcastFleetUpdate("ticket", updated)
 						h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
 						h.kickScheduler()
 					} else if tk.Lease == nil {
-						h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusNeedsYou, task, mergedDig, protocol.ErrKindVerify)
+						h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusAwaitingDecision, task, mergedDig, protocol.ErrKindVerify)
 					}
 					if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 						_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, summary, "", &exitCode, causeScheduler)
@@ -1160,18 +1160,18 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindTimeout && cs.Status != protocol.ChatStatusFailed {
 			return
 		}
-		if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusNeedsYou {
+		if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusAwaitingDecision {
 			return
 		}
 		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindConflict {
 			errCode := 1
-			h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptNeedsYou, protocol.ErrKindConflict, &errCode, 0)
-			if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusNeedsYou); err == nil && changed {
+			h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, protocol.ErrKindConflict, &errCode, 0)
+			if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusAwaitingDecision); err == nil && changed {
 				h.broadcastFleetUpdate("ticket", updated)
 				h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindConflict)
 				h.kickScheduler()
 			} else if tk.Lease == nil {
-				h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusNeedsYou, task, mergedDig, protocol.ErrKindConflict)
+				h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusAwaitingDecision, task, mergedDig, protocol.ErrKindConflict)
 			}
 			if task != nil {
 				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, ev.Error.Message, "", &errCode, causeScheduler)

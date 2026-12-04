@@ -60,7 +60,7 @@ func TestHonestWaitingAskUserTimeoutReconnectWakeAndDone(t *testing.T) {
 	q := qs[0]
 
 	// 3. Agent stops its turn (EventTurnEnd), worker reports ActivityDone and idle close.
-	// Session MUST stay needs_you and ActivityAsking while engine turn becomes idle.
+	// Session MUST stay awaiting_decision and ActivityAsking while engine turn becomes idle.
 	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: chat.ID, Seq: 1, TurnID: p1.TurnID, Kind: protocol.EventTurnEnd, StopReason: "end_turn",
 	})
@@ -85,8 +85,8 @@ func TestHonestWaitingAskUserTimeoutReconnectWakeAndDone(t *testing.T) {
 	})
 
 	s := mustSession(t, cs.st, chat.ID)
-	if s.Status != protocol.ChatStatusNeedsYou {
-		t.Fatalf("after EventTurnEnd + EventStatus(idle) with open question: status=%q, want %q", s.Status, protocol.ChatStatusNeedsYou)
+	if s.Status != protocol.ChatStatusAwaitingDecision {
+		t.Fatalf("after EventTurnEnd + EventStatus(idle) with open question: status=%q, want %q", s.Status, protocol.ChatStatusAwaitingDecision)
 	}
 	if !cs.h.chatTurnIdle(s) {
 		t.Fatalf("expected parked waiting session to be turn-idle")
@@ -98,8 +98,8 @@ func TestHonestWaitingAskUserTimeoutReconnectWakeAndDone(t *testing.T) {
 	// 4. Worker reconnects with no active tasks: failInterruptedChats MUST spare the parked session.
 	cs.h.failInterruptedChats(ctx, &workerConn{id: "worker-honest", activeTasks: map[string]bool{}})
 	s = mustSession(t, cs.st, chat.ID)
-	if s.Status != protocol.ChatStatusNeedsYou || s.LastErrorJSON != "" {
-		t.Fatalf("after worker reconnect: status=%q err=%q; want needs_you with no error", s.Status, s.LastErrorJSON)
+	if s.Status != protocol.ChatStatusAwaitingDecision || s.LastErrorJSON != "" {
+		t.Fatalf("after worker reconnect: status=%q err=%q; want awaiting_decision with no error", s.Status, s.LastErrorJSON)
 	}
 	if gotQ, _ := cs.st.GetQuestion(ctx, q.ID); gotQ.Status != store.QuestionOpen {
 		t.Fatalf("question status after reconnect = %q, want open", gotQ.Status)
@@ -143,7 +143,7 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "worker-honest-2", "honest-box-2", claudeAccount("claude", true))
 
-	// A. Open permission question preserves needs_you across EventStatus(idle) and normal
+	// A. Open permission question preserves awaiting_decision across EventStatus(idle) and normal
 	// EventTurnEnd, while cancelled EventTurnEnd still transitions to cancelled.
 	chatPerm := cs.createChat(t, map[string]any{"title": "perm wait", "worker_id": "worker-honest-2", "agent": "claude", "account_id": "claude"})
 	cs.send(t, chatPerm, "run deploy script")
@@ -170,13 +170,13 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 	waitFor(t, 5*time.Second, "perm turn_end processed", func() bool {
 		return cs.h.chatTurnIdle(mustSession(t, cs.st, chatPerm.ID))
 	})
-	if s := mustSession(t, cs.st, chatPerm.ID); s.Status != protocol.ChatStatusNeedsYou {
-		t.Fatalf("permission chat after idle+turn_end: status=%q, want needs_you", s.Status)
+	if s := mustSession(t, cs.st, chatPerm.ID); s.Status != protocol.ChatStatusAwaitingDecision {
+		t.Fatalf("permission chat after idle+turn_end: status=%q, want awaiting_decision", s.Status)
 	}
 	if act, ok := cs.h.sessionActivity("chat:" + chatPerm.ID); !ok || act.State != protocol.ActivityAsking {
 		t.Fatalf("permission chat activity = (%+v, %v), want ActivityAsking", act, ok)
 	}
-	// Cancelled turn still transitions out of needs_you to cancelled.
+	// Cancelled turn still transitions out of awaiting_decision to cancelled.
 	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: chatPerm.ID, Seq: 4, TurnID: pPerm.TurnID, Kind: protocol.EventTurnEnd, StopReason: "cancelled",
 	})
@@ -184,7 +184,7 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 		return mustSession(t, cs.st, chatPerm.ID).Status == protocol.ChatStatusCancelled
 	})
 
-	// B. Prose question created on EventTurnEnd transitions session to needs_you + ActivityAsking,
+	// B. Prose question created on EventTurnEnd transitions session to awaiting_decision + ActivityAsking,
 	// survives EventStatus(idle) and worker reconnect, and settles to done when dismissed.
 	chatProse := cs.createChat(t, map[string]any{"title": "prose wait", "worker_id": "worker-honest-2", "agent": "claude", "account_id": "claude"})
 	cs.send(t, chatProse, "prepare release")
@@ -202,8 +202,8 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 	qProse := cs.waitQuestion(t, chatProse.ID, "open prose question", func(q store.Question) bool {
 		return q.Source == store.QuestionSourceProse && q.Pending()
 	})
-	waitFor(t, 5*time.Second, "prose chat needs_you", func() bool {
-		return mustSession(t, cs.st, chatProse.ID).Status == protocol.ChatStatusNeedsYou
+	waitFor(t, 5*time.Second, "prose chat awaiting_decision", func() bool {
+		return mustSession(t, cs.st, chatProse.ID).Status == protocol.ChatStatusAwaitingDecision
 	})
 	if act, ok := cs.h.sessionActivity("chat:" + chatProse.ID); !ok || act.State != protocol.ActivityAsking {
 		t.Fatalf("prose chat activity = (%+v, %v), want ActivityAsking", act, ok)
@@ -212,8 +212,8 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 		ChatID: chatProse.ID, Seq: 12, Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle,
 	})
 	cs.h.failInterruptedChats(ctx, &workerConn{id: "worker-honest-2", activeTasks: map[string]bool{}})
-	if s := mustSession(t, cs.st, chatProse.ID); s.Status != protocol.ChatStatusNeedsYou || s.LastErrorJSON != "" {
-		t.Fatalf("prose chat after idle+reconnect: status=%q err=%q; want needs_you", s.Status, s.LastErrorJSON)
+	if s := mustSession(t, cs.st, chatProse.ID); s.Status != protocol.ChatStatusAwaitingDecision || s.LastErrorJSON != "" {
+		t.Fatalf("prose chat after idle+reconnect: status=%q err=%q; want awaiting_decision", s.Status, s.LastErrorJSON)
 	}
 	code, raw := cs.api(t, http.MethodPost, "/api/questions/"+qProse.ID+"/dismiss", nil)
 	if code != http.StatusOK {
@@ -295,7 +295,7 @@ func TestHonestWaitingAnswerBeforeTurnEndAndDismissAbandoned(t *testing.T) {
 	})
 	waitFor(t, 5*time.Second, "chat2 parked turn-idle", func() bool {
 		s := mustSession(t, cs.st, chat2.ID)
-		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusNeedsYou
+		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusAwaitingDecision
 	})
 
 	code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q2.ID+"/dismiss", nil)

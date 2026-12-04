@@ -181,16 +181,16 @@ func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 		return err == nil && cur.Lease != nil && cur.Lease.ExpiresAt.After(before.Lease.ExpiresAt)
 	})
 
-	// elicitation -> ticket needs_you (lease kept).
+	// elicitation -> ticket awaiting_decision (lease kept).
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID:      open1.ChatID,
 		Seq:         1,
 		Kind:        protocol.EventElicitation,
 		Elicitation: &protocol.AgentElicitation{ID: "e-1", Kind: protocol.ElicitQuestion, Title: "Pick color?"},
 	})
-	waitFor(t, 2*time.Second, "ticket needs_you", func() bool {
+	waitFor(t, 2*time.Second, "ticket awaiting_decision", func() bool {
 		cur, err := th.st.GetTicket(ctx, tkComplete.ID)
-		return err == nil && cur.Status == store.TicketStatusNeedsYou && cur.Lease != nil
+		return err == nil && cur.Status == store.TicketStatusAwaitingDecision && cur.Lease != nil
 	})
 
 	// elicitation_resolved -> ticket back to running (lease kept).

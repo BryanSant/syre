@@ -215,7 +215,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     const card = chat.locator('[data-elicitation-kind="permission"]');
     await expect(card).toBeVisible();
     await expect(card.getByRole('heading', { name: 'Allow Bash: rm -rf build/?' })).toBeVisible();
-    await expect(statusPill(chat)).toHaveAttribute('data-status', 'needs_you');
+    await expect(statusPill(chat)).toHaveAttribute('data-status', 'awaiting_decision');
     await card.getByRole('button', { name: 'Allow once' }).click();
 
     await expect(
@@ -236,7 +236,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       card.getByRole('heading', { name: 'Which color should the button be?' }),
     ).toBeVisible();
     await expect(card.getByRole('button', { name: 'Blue' })).toBeVisible();
-    await expect(statusPill(chat)).toHaveAttribute('data-status', 'needs_you');
+    await expect(statusPill(chat)).toHaveAttribute('data-status', 'awaiting_decision');
     // Free text sits behind "Other…" on the question card (the same card as the queue).
     await card.getByTestId('question-other').click();
     await card.getByTestId('question-other-input').fill('Purple');

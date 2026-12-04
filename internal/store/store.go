@@ -792,7 +792,7 @@ type Store interface {
 	// ReleaseTicket clears a ticket's lease and optionally transitions it to nextStatus.
 	ReleaseTicket(ctx context.Context, ticketID, nextStatus string) (Ticket, bool, error)
 	// MoveTicketLease hands a ticket's lease to taskID on workerID with status (running or
-	// needs_you), when the lease is free or held by fromTaskID (task migration, SYR-RWCFE).
+	// awaiting_decision), when the lease is free or held by fromTaskID (task migration, SYR-RWCFE).
 	// It reports false when another task holds the lease or the ticket is done.
 	MoveTicketLease(ctx context.Context, ticketID, fromTaskID, workerID, taskID, status string, now time.Time, ttl time.Duration) (Ticket, bool, error)
 	// RenewLeases extends lease_expires_at and lease_heartbeat_at for active leases held by workerID.

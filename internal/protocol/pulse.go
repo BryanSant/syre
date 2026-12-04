@@ -15,7 +15,7 @@ const PulseMaxTokens = tokenbudget.Pulse
 const (
 	PulseTriggerReview             = "review"
 	PulseTriggerFailed             = "failed"
-	PulseTriggerNeedsYou           = "needs_you"
+	PulseTriggerAwaitingDecision   = "awaiting_decision"
 	PulseTriggerFollowups          = "followups"
 	PulseTriggerNeedsDecomposition = "needs_decomposition"
 	PulseTriggerDirectiveExpiring  = "directive_expiring"
@@ -43,7 +43,7 @@ type PulseTrigger struct {
 //
 //	[SYRE PULSE | autopilot on | 14:32]
 //	Fleet: 4/5 up (mini-mac throttled max=1 until 18:00; win-desk paused until 18:00)
-//	Board: 12 ready (5 dispatchable) · 4 running · 1 needs you (SYR-7QK9P) · 3 review
+//	Board: 12 ready (5 dispatchable) · 4 running · 1 awaiting decision (SYR-7QK9P) · 3 review
 //	Trigger: SYR-7QK3M → review (unblocked SYR-7QK4B, SYR-7QK4C); 1 followup
 type BoardPulse struct {
 	AutopilotState string         `json:"autopilot_state"` // "on" | "off" | "paused"
@@ -54,8 +54,8 @@ type BoardPulse struct {
 	Ready          int            `json:"ready"`
 	Dispatchable   int            `json:"dispatchable"`
 	Running        int            `json:"running"`
-	NeedsYou       int            `json:"needs_you"`
-	NeedsYouSIDs   []string       `json:"needs_you_sids,omitempty"` // up to 3 SIDs rendered
+	AwaitingDecision     int            `json:"awaiting_decision"`
+	AwaitingDecisionSIDs []string       `json:"awaiting_decision_sids,omitempty"` // up to 3 SIDs rendered
 	Review         int            `json:"review"`
 	Triggers       []PulseTrigger `json:"triggers,omitempty"`
 }
@@ -63,8 +63,8 @@ type BoardPulse struct {
 // Text renders the board pulse in 3-4 compact lines, enforcing PulseMaxTokens (120).
 func (p BoardPulse) Text() string {
 	c := p.clone()
-	if len(c.NeedsYouSIDs) > 3 {
-		c.NeedsYouSIDs = c.NeedsYouSIDs[:3]
+	if len(c.AwaitingDecisionSIDs) > 3 {
+		c.AwaitingDecisionSIDs = c.AwaitingDecisionSIDs[:3]
 	}
 
 	omittedTriggers := 0
@@ -106,18 +106,18 @@ func (p BoardPulse) Text() string {
 		return out
 	}
 
-	// 4. Trim NeedsYouSIDs down to 0.
-	for len(c.NeedsYouSIDs) > 0 && EstimateTokens(out) > PulseMaxTokens {
-		c.NeedsYouSIDs = c.NeedsYouSIDs[:len(c.NeedsYouSIDs)-1]
+	// 4. Trim AwaitingDecisionSIDs down to 0.
+	for len(c.AwaitingDecisionSIDs) > 0 && EstimateTokens(out) > PulseMaxTokens {
+		c.AwaitingDecisionSIDs = c.AwaitingDecisionSIDs[:len(c.AwaitingDecisionSIDs)-1]
 		out = c.renderText(omittedNotable, omittedTriggers)
 	}
 	if EstimateTokens(out) <= PulseMaxTokens {
 		return out
 	}
 
-	// 4b. Trim needs_you trigger summaries if still over budget.
+	// 4b. Trim awaiting_decision trigger summaries if still over budget.
 	for i := len(c.Triggers) - 1; i >= 0 && EstimateTokens(out) > PulseMaxTokens; i-- {
-		if c.Triggers[i].Kind == PulseTriggerNeedsYou && c.Triggers[i].Summary != "" {
+		if c.Triggers[i].Kind == PulseTriggerAwaitingDecision && c.Triggers[i].Summary != "" {
 			c.Triggers[i].Summary = ""
 			out = c.renderText(omittedNotable, omittedTriggers)
 		}
@@ -153,8 +153,8 @@ func (p BoardPulse) clone() BoardPulse {
 	if len(p.FleetNotable) > 0 {
 		c.FleetNotable = append([]string(nil), p.FleetNotable...)
 	}
-	if len(p.NeedsYouSIDs) > 0 {
-		c.NeedsYouSIDs = append([]string(nil), p.NeedsYouSIDs...)
+	if len(p.AwaitingDecisionSIDs) > 0 {
+		c.AwaitingDecisionSIDs = append([]string(nil), p.AwaitingDecisionSIDs...)
 	}
 	if len(p.Triggers) > 0 {
 		c.Triggers = make([]PulseTrigger, len(p.Triggers))
@@ -205,15 +205,15 @@ func (p BoardPulse) renderText(omittedNotable, omittedTriggers int) string {
 	if p.Ready > 0 || p.Dispatchable > 0 {
 		readyPart = fmt.Sprintf("%d ready (%d dispatchable)", p.Ready, p.Dispatchable)
 	}
-	needsPart := fmt.Sprintf("%d needs you", p.NeedsYou)
-	if p.NeedsYou > 0 && len(p.NeedsYouSIDs) > 0 {
-		sids := p.NeedsYouSIDs
+	awaitingPart := fmt.Sprintf("%d awaiting decision", p.AwaitingDecision)
+	if p.AwaitingDecision > 0 && len(p.AwaitingDecisionSIDs) > 0 {
+		sids := p.AwaitingDecisionSIDs
 		if len(sids) > 3 {
 			sids = sids[:3]
 		}
-		needsPart = fmt.Sprintf("%d needs you (%s)", p.NeedsYou, strings.Join(sids, ", "))
+		awaitingPart = fmt.Sprintf("%d awaiting decision (%s)", p.AwaitingDecision, strings.Join(sids, ", "))
 	}
-	fmt.Fprintf(&b, "Board: %s · %d running · %s · %d review", readyPart, p.Running, needsPart, p.Review)
+	fmt.Fprintf(&b, "Board: %s · %d running · %s · %d review", readyPart, p.Running, awaitingPart, p.Review)
 
 	// Line 4: Trigger(s)
 	var parts []string
@@ -253,9 +253,9 @@ func formatPulseTrigger(tr PulseTrigger) string {
 			s += fmt.Sprintf("; %d %s", tr.Followups, followupNoun(tr.Followups))
 		}
 		return s
-	case PulseTriggerNeedsYou:
-		s := tr.TicketSID + " → needs you"
-		if excerpt := FormatPulseNeedsYouExcerpt(tr.Summary); excerpt != "" {
+	case PulseTriggerAwaitingDecision:
+		s := tr.TicketSID + " → awaiting decision"
+		if excerpt := FormatPulseAwaitingDecisionExcerpt(tr.Summary); excerpt != "" {
 			s += ": " + excerpt
 		} else if cat := strings.TrimSpace(tr.Category); cat != "" {
 			s += " (" + cat + ")"

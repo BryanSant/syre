@@ -133,7 +133,7 @@ func (d *Daemon) handleObservedAdopt(ctx context.Context, req protocol.ObservedA
 			res.Reason = fmt.Sprintf("This session is open in %s. Close it there first, then click Adopt.", res.Client)
 		case !res.CanStop:
 			res.Reason = "This session is still locked by another process whose PID could not be identified. Close it in its app or terminal first, then click Adopt."
-		case res.Status == protocol.ChatStatusWorking || res.Status == protocol.ChatStatusNeedsYou || res.ActiveJobs > 0:
+		case res.Status == protocol.ChatStatusWorking || res.Status == protocol.ChatStatusAwaitingDecision || res.ActiveJobs > 0:
 			res.Reason = fmt.Sprintf("This session is currently active (PID %d).", res.PID)
 		default:
 			res.Reason = fmt.Sprintf("This session is still open in a terminal process (PID %d).", res.PID)

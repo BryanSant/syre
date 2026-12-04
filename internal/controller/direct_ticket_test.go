@@ -139,14 +139,14 @@ func TestDirectTicketSessionWithoutChangesGoesBackToBacklog(t *testing.T) {
 
 // An interactive session's exit code is no verdict on the ticket: never failed, but
 // needs you so it shows.
-func TestDirectTicketSessionFailedWithoutChangesNeedsYou(t *testing.T) {
+func TestDirectTicketSessionFailedWithoutChangesAwaitingDecision(t *testing.T) {
 	t.Parallel()
 	d := newDirectTicketHarness(t)
 	res := d.start(t, "Try the thing", "")
 
 	d.end(t, res.TaskID, protocol.TaskStatusFailed, 2, nil)
-	d.wantStatus(t, res.TicketID, store.TicketStatusNeedsYou)
-	if c := d.lastComment(t, res.TicketID); !strings.Contains(c, "failed (exit 2)") || !strings.Contains(c, "moved to needs_you") {
+	d.wantStatus(t, res.TicketID, store.TicketStatusAwaitingDecision)
+	if c := d.lastComment(t, res.TicketID); !strings.Contains(c, "failed (exit 2)") || !strings.Contains(c, "moved to awaiting_decision") {
 		t.Fatalf("comment %q: want it to say how it ended", c)
 	}
 }

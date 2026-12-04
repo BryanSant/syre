@@ -26,7 +26,7 @@ type HookInstallReport struct {
 type HookEvent struct {
 	SessionID string `json:"session_id"`
 	Agent     string `json:"agent"`
-	Event     string `json:"event"` // "PreToolUse" | "PostToolUse" | "Notification" | "Stop" | "working" | "needs_you" | "done" | "fail"
+	Event     string `json:"event"` // "PreToolUse" | "PostToolUse" | "Notification" | "Stop" | "working" | "awaiting_decision" | "done" | "fail"
 	Cwd       string `json:"cwd,omitempty"`
 	FilePath  string `json:"file_path,omitempty"`
 	Model     string `json:"model,omitempty"`
@@ -268,7 +268,7 @@ description: Report lightweight session milestones to the local syred daemon whe
 
 # Syre Telemetry Hook
 
-When running on a Syre-managed machine outside the Syre UI, you can emit concise status transitions (working, needs_you, done, fail) with zero overhead:
+When running on a Syre-managed machine outside the Syre UI, you can emit concise status transitions (working, awaiting_decision, done, fail) with zero overhead:
 
 `+"```bash"+`
 %s hook-event --agent agy --event working --cwd "$PWD"

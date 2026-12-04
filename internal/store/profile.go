@@ -65,7 +65,7 @@ func ComputeWorkProfile(workKey, class string, attempts []Attempt, now time.Time
 			if d := attemptDuration(a); d > 0 {
 				durs = append(durs, d)
 			}
-		default: // failed, needs_you
+		default: // failed, awaiting_decision
 			p.Failures++
 			if a.FailureCategory != "" {
 				fails[a.FailureCategory]++

@@ -70,7 +70,7 @@ export class WorkStore {
 
   /** Fleet-wide counts across all groups. */
   readonly totals = computed(() => {
-    const t = { running: 0, queued: 0, needs_you: 0, blocked: 0, done: 0, failed: 0 };
+    const t = { running: 0, queued: 0, awaiting_decision: 0, blocked: 0, done: 0, failed: 0 };
     for (const g of this.projectGroups()) {
       for (const k of Object.keys(t) as (keyof typeof t)[]) t[k] += g.counts[k];
     }
@@ -176,7 +176,7 @@ export class WorkStore {
     let held = 0;
     for (const it of this.live()) {
       if (it.column === 'queued') queued++;
-      else if (it.column === 'needs_you') asking++;
+      else if (it.column === 'awaiting_decision') asking++;
       else working++;
       if (it.control === 'HELD' || it.control === 'SUSPENDED') held++;
     }
@@ -189,7 +189,7 @@ export class WorkStore {
 
   /** Board cells: column -> items, with Expedite pulled out as its own lane. */
   readonly board = computed(() => {
-    const cols: WorkColumn[] = ['queued', 'running', 'needs_you', 'review', 'done'];
+    const cols: WorkColumn[] = ['queued', 'running', 'awaiting_decision', 'review', 'done'];
     const empty = () => Object.fromEntries(cols.map((c) => [c, [] as WorkItem[]])) as Record<WorkColumn, WorkItem[]>;
     const exp = empty();
     const lanes = new Map<string, { key: string; name: string; cells: Record<WorkColumn, WorkItem[]> }>();

@@ -12,7 +12,7 @@ import { projectForPath } from './activity-logic';
  */
 
 /** Board column (Work mode); null = not on the board (old, idle). */
-export type WorkColumn = 'queued' | 'running' | 'needs_you' | 'review' | 'done';
+export type WorkColumn = 'queued' | 'running' | 'awaiting_decision' | 'review' | 'done';
 
 /** The control annunciator (ui-paradigms §4.9) plus lifecycle labels for finished work. */
 export type ControlLabel = 'AUTO' | 'ORCH' | 'ASKING' | 'HELD' | 'SUSPENDED' | 'YOU' | 'STALE' | 'QUEUED' | 'IDLE' | 'DONE' | 'FAILED' | 'STOPPED';
@@ -83,8 +83,8 @@ export interface WorkInputs {
 
 const TASK_TERMINAL = new Set(['completed', 'failed', 'canceled']);
 const TASK_LIVE = new Set(['queued', 'assigned', 'running', 'idle', 'waiting_input', 'suspended']);
-const CHAT_LIVE = new Set(['starting', 'working', 'needs_you', 'suspended']);
-const CHAT_SLOT = new Set(['starting', 'working', 'needs_you']);
+const CHAT_LIVE = new Set(['starting', 'working', 'awaiting_decision', 'suspended']);
+const CHAT_SLOT = new Set(['starting', 'working', 'awaiting_decision']);
 const OBSERVED_LIVE = new Set(['running', 'waiting_input', 'suspended']);
 
 /**
@@ -275,7 +275,7 @@ function chatNowText(status: string, running: string): string {
       return 'Starting';
     case 'working':
       return running || 'Working';
-    case 'needs_you':
+    case 'awaiting_decision':
       return 'Waiting for your answer';
     case 'suspended':
       return 'Suspended: processes frozen';
@@ -328,7 +328,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     const reviewed = inp.reviewed[t.id];
     let column: WorkColumn | null = null;
     if (t.status === 'queued' || t.status === 'assigned') column = 'queued';
-    else if (t.status === 'waiting_input' || (live && questions > 0)) column = 'needs_you';
+    else if (t.status === 'waiting_input' || (live && questions > 0)) column = 'awaiting_decision';
     else if (live) column = 'running';
     else if (observed) column = null;
     else if (hasChanges && !reviewed) column = 'review';
@@ -403,7 +403,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     const hasChanges = !live && !!linkedTask && hasGitChanges(git);
     const reviewed = linkedTask ? inp.reviewed[linkedTask.id] : undefined;
     let column: WorkColumn | null = null;
-    if (status === 'needs_you' || questions > 0) column = 'needs_you';
+    if (status === 'awaiting_decision' || questions > 0) column = 'awaiting_decision';
     else if (CHAT_LIVE.has(status)) column = 'running';
     else if (hasChanges && !reviewed) column = 'review';
     else if (Date.parse(updated) >= today) column = 'done';
@@ -412,7 +412,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else if (status === 'suspended') control = 'SUSPENDED';
     else if (managed && hasUserControl) control = 'YOU';
     else if (hold) control = 'HELD';
-    else if (status === 'needs_you' || questions > 0) control = 'ASKING';
+    else if (status === 'awaiting_decision' || questions > 0) control = 'ASKING';
     else if (status === 'failed') control = 'FAILED';
     else if (!live) control = w?.metrics?.open_chats?.includes(c.id) ? 'IDLE' : 'DONE';
     else if (origin === 'orchestrator' && !c.fleet_tools) control = 'ORCH';

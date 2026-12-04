@@ -659,7 +659,7 @@ export function isSharedRepo(repo: Pick<Repo, 'project_id' | 'project_ids'>): bo
 }
 
 export type TicketKind = 'initiative' | 'epic' | 'feature' | 'bug' | 'chore' | 'spike';
-export type TicketStatus = 'backlog' | 'ready' | 'running' | 'needs_you' | 'review' | 'done' | 'failed' | 'canceled';
+export type TicketStatus = 'backlog' | 'ready' | 'running' | 'awaiting_decision' | 'review' | 'done' | 'failed' | 'canceled';
 export type TicketPriority = 'P0' | 'P1' | 'P2' | 'P3';
 
 export interface AcceptanceItem {
@@ -984,7 +984,7 @@ export type AutopilotDisplayState = 'playing' | 'paused' | 'finished';
 export interface AutopilotCounts {
   dispatchable: number;
   running: number;
-  needs_you: number;
+  awaiting_decision: number;
   review: number;
 }
 
@@ -1157,7 +1157,7 @@ export interface ChatSession {
   /** Orchestrator chat that spawned this session, when origin === 'orchestrator'. */
   parent_chat_id?: string;
   agent_session_id?: string;
-  /** ChatStatus of the last turn (starting, idle, working, needs_you, done, failed, cancelled). */
+  /** ChatStatus of the last turn (starting, idle, working, awaiting_decision, done, failed, cancelled). */
   status?: string;
   fleet_tools?: boolean;
   /** Last seq the hub persisted for this chat (for catch-up). */

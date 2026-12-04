@@ -76,7 +76,7 @@ describe('PlanViewComponent board', () => {
     const { fixture, el } = boardOf([epic, a, b, later], [{ ticket_id: 'b', blocked_by_id: 'a' }]);
 
     const headers = [...el.querySelectorAll('[data-column]')].map((n) => n.getAttribute('data-column'));
-    expect(headers).toEqual(['queued', 'running', 'needs_you', 'review', 'done']);
+    expect(headers).toEqual(['queued', 'running', 'awaiting_decision', 'review', 'done']);
     expect(el.querySelector('[data-lane="Expedite"]')).toBeTruthy();
     expect(el.querySelector('[data-lane="Checkout"] [data-testid="lane-rollup"]')?.textContent).toBe('0/3 · 0 running · 1 blocked');
     expect(el.querySelector('[data-card="t-c"]')).toBeNull();

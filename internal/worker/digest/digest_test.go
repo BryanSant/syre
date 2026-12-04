@@ -254,7 +254,7 @@ func TestGoldenDigests(t *testing.T) {
 		}
 	})
 
-	t.Run("needs_you", func(t *testing.T) {
+	t.Run("awaiting_decision", func(t *testing.T) {
 		out := strings.Join([]string{
 			"Inspecting api/pkg/auth/handler.go",
 			"Found legacy /v1/token endpoint alongside /v2/auth/refresh",
@@ -273,12 +273,12 @@ func TestGoldenDigests(t *testing.T) {
 			Output:     []byte(out),
 		})
 		got := d.Text()
-		want := strings.TrimSpace(string(readFixture(t, "golden_needs_you.yaml")))
+		want := strings.TrimSpace(string(readFixture(t, "golden_awaiting_decision.yaml")))
 		if got != want {
-			t.Fatalf("golden_needs_you mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
+			t.Fatalf("golden_awaiting_decision mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 		}
 		if tok := protocol.EstimateTokens(got); tok > protocol.DigestMaxTokens {
-			t.Fatalf("needs_you digest tokens = %d, want <= %d", tok, protocol.DigestMaxTokens)
+			t.Fatalf("awaiting_decision digest tokens = %d, want <= %d", tok, protocol.DigestMaxTokens)
 		}
 	})
 }

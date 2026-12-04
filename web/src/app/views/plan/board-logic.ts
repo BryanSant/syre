@@ -8,7 +8,7 @@ export type BoardColumn = 'backlog' | WorkColumn;
 
 export type SwimlaneBy = 'initiative' | 'epic' | 'project';
 
-export const BOARD_COLUMNS: BoardColumn[] = ['backlog', 'queued', 'running', 'needs_you', 'review', 'done'];
+export const BOARD_COLUMNS: BoardColumn[] = ['backlog', 'queued', 'running', 'awaiting_decision', 'review', 'done'];
 
 const CLOSED = new Set<TicketStatus>(['done', 'failed', 'canceled']);
 
@@ -95,8 +95,8 @@ export function columnForStatus(status: TicketStatus): BoardColumn {
       return 'queued';
     case 'running':
       return 'running';
-    case 'needs_you':
-      return 'needs_you';
+    case 'awaiting_decision':
+      return 'awaiting_decision';
     case 'review':
       return 'review';
     default:
@@ -147,11 +147,11 @@ export function unfinishedBlockers(ticketId: string, edges: readonly TicketEdge[
 }
 
 /**
- * Rollup blocked count, matching the hub: needs_you, or still open with a blocker
+ * Rollup blocked count, matching the hub: awaiting_decision, or still open with a blocker
  * that is not done.
  */
 export function isRollupBlocked(t: Ticket, edges: readonly TicketEdge[], byId: Readonly<Record<string, Ticket>>): boolean {
-  if (t.status === 'needs_you') return true;
+  if (t.status === 'awaiting_decision') return true;
   if (CLOSED.has(t.status)) return false;
   return unfinishedBlockers(t.id, edges, byId).length > 0;
 }
@@ -219,7 +219,7 @@ function laneOf(ticket: Ticket, byId: Readonly<Record<string, Ticket>>, projects
 }
 
 function emptyCells(): Record<BoardColumn, BoardCard[]> {
-  return { backlog: [], queued: [], running: [], needs_you: [], review: [], done: [] };
+  return { backlog: [], queued: [], running: [], awaiting_decision: [], review: [], done: [] };
 }
 
 function visible(column: BoardColumn, status: TicketStatus | undefined, showBacklog: boolean, showClosed: boolean): boolean {

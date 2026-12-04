@@ -151,7 +151,7 @@ describe('work items (work-logic)', () => {
           task('o', 'idle', { origin: 'external' }),
           task('scratch', 'running', { origin: 'scratch' }),
         ],
-        chats: [chat('c1', 'working'), chat('c2', 'needs_you'), chat('orch', 'working', { fleet_tools: true })],
+        chats: [chat('c1', 'working'), chat('c2', 'awaiting_decision'), chat('orch', 'working', { fleet_tools: true })],
         holds: [{ id: 'h1', sid: 'h-1', scope_kind: 'session', task_id: 'h' } as Hold],
       }),
     );
@@ -160,7 +160,7 @@ describe('work items (work-logic)', () => {
     expect(by['orch']).toMatchObject({ kind: 'chat', column: 'running', origin: 'orchestrator', live: true });
     expect(by['q']).toMatchObject({ column: 'queued', control: 'QUEUED', live: true });
     expect(by['r']).toMatchObject({ column: 'running', control: 'ORCH', title: 'Do r', goal: 'Do r' });
-    expect(by['w']).toMatchObject({ column: 'needs_you', control: 'ASKING' });
+    expect(by['w']).toMatchObject({ column: 'awaiting_decision', control: 'ASKING' });
     expect(by['s']).toMatchObject({ column: 'running', control: 'SUSPENDED' });
     expect(by['h']).toMatchObject({ control: 'HELD' });
     expect(by['d']).toMatchObject({ column: 'done', control: 'DONE', live: false });
@@ -168,7 +168,7 @@ describe('work items (work-logic)', () => {
     expect(by['x']).toMatchObject({ column: 'done', control: 'STOPPED' });
     expect(by['o']).toMatchObject({ observed: true, live: false, column: null });
     expect(by['c1']).toMatchObject({ kind: 'chat', column: 'running', sessionKind: 'chat' });
-    expect(by['c2']).toMatchObject({ column: 'needs_you', control: 'ASKING' });
+    expect(by['c2']).toMatchObject({ column: 'awaiting_decision', control: 'ASKING' });
   });
 
   it('marks YOU for Take Control, STALE when the machine stops reporting, and counts questions', () => {
@@ -180,7 +180,7 @@ describe('work items (work-logic)', () => {
         questions: [question('1', { task_id: 'a' })],
       }),
     );
-    expect(items.find((i) => i.id === 'a')).toMatchObject({ control: 'YOU', questions: 1, column: 'needs_you' });
+    expect(items.find((i) => i.id === 'a')).toMatchObject({ control: 'YOU', questions: 1, column: 'awaiting_decision' });
     expect(items.find((i) => i.id === 'b')).toMatchObject({ control: 'STALE', stale: true, machine: 'mac' });
   });
 
@@ -295,7 +295,7 @@ describe('work items (work-logic)', () => {
   });
 
   it('excludes idle/done/failed/cancelled/suspended chats with open questions from machine slot counts while keeping Needs You visibility', () => {
-    for (const s of ['starting', 'working', 'needs_you']) {
+    for (const s of ['starting', 'working', 'awaiting_decision']) {
       expect(chatOccupiesSlot(s)).toBe(true);
     }
     for (const s of ['idle', 'done', 'failed', 'cancelled', 'suspended', 'released']) {
@@ -317,7 +317,7 @@ describe('work items (work-logic)', () => {
     // but none of them occupies a machine concurrency slot.
     for (const it of ghostItems) {
       expect(it.questions).toBe(1);
-      expect(it.column).toBe('needs_you');
+      expect(it.column).toBe('awaiting_decision');
       expect(it.occupiesSlot).toBe(false);
     }
     expect(ghostItems.find((i) => i.id === 'g1')?.control).toBe('ASKING');
@@ -327,10 +327,10 @@ describe('work items (work-logic)', () => {
     expect(emptySlots.get('w1') ?? 0).toBe(0);
     expect(machineLoadLabel(worker(), emptySlots.get('w1') ?? 0).text).toBe('desk');
 
-    // Actively starting, working, or in-process needs_you chats DO occupy slots.
+    // Actively starting, working, or in-process awaiting_decision chats DO occupy slots.
     const activeItems = buildWorkItems(
       inputs({
-        chats: [...ghostChats, chat('a1', 'working'), chat('a2', 'needs_you'), chat('a3', 'starting')],
+        chats: [...ghostChats, chat('a1', 'working'), chat('a2', 'awaiting_decision'), chat('a3', 'starting')],
         questions: ghostQuestions,
       }),
     );

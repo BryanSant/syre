@@ -140,7 +140,7 @@ export function emptyTranscript(chatId: string, status: ChatStatus = 'idle'): Tr
   return { chatId, items: [], lastSeq: 0, status, subtitle: '', currentTurnId: '', pendingUsage: {} };
 }
 
-const KNOWN_STATUSES = new Set<ChatStatus>(['starting', 'idle', 'working', 'needs_you', 'done', 'failed', 'cancelled', 'suspended', 'released']);
+const KNOWN_STATUSES = new Set<ChatStatus>(['starting', 'idle', 'working', 'awaiting_decision', 'done', 'failed', 'cancelled', 'suspended', 'released']);
 
 export function isChatStatus(s: string | undefined): s is ChatStatus {
   return !!s && KNOWN_STATUSES.has(s as ChatStatus);
@@ -302,7 +302,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         const next = { ...s, items };
         if (running) {
           next.subtitle = merged.title || merged.name;
-          if (next.status !== 'needs_you') next.status = 'working';
+          if (next.status !== 'awaiting_decision') next.status = 'working';
         } else {
           // Tool finished: keep the latest still-running tool's label, or clear subtitle.
           let active = '';
@@ -355,7 +355,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       const item: ElicitationItem = { type: 'elicitation', key: `el:${e.id}`, turnId, elicitation: e, state: 'pending', at };
       if (idx >= 0) items[idx] = item;
       else items.push(item);
-      return { ...s, items, status: 'needs_you' };
+      return { ...s, items, status: 'awaiting_decision' };
     }
 
     case AGENT_EVENT.elicitationResolved: {
@@ -365,7 +365,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         i.type === 'elicitation' && i.elicitation.id === id ? { ...i, state: 'resolved' as const } : i,
       );
       const stillPending = items.some((i) => i.type === 'elicitation' && (i.state === 'pending' || i.state === 'answering'));
-      const status: ChatStatus = s.status === 'needs_you' && !stillPending ? 'working' : s.status;
+      const status: ChatStatus = s.status === 'awaiting_decision' && !stillPending ? 'working' : s.status;
       return { ...s, items, status };
     }
 
@@ -555,7 +555,7 @@ function withSeq(cur: number[] | undefined, seq: number): number[] | undefined {
 }
 
 function working(s: TranscriptState): TranscriptState {
-  if (s.status === 'needs_you' || s.status === 'working') return s;
+  if (s.status === 'awaiting_decision' || s.status === 'working') return s;
   return { ...s, status: 'working' };
 }
 

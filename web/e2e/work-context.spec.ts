@@ -152,7 +152,7 @@ interface ChatRow {
  */
 async function endLiveSessions(env: E2EEnv): Promise<void> {
   const done = ['completed', 'failed', 'canceled'];
-  const busy = ['starting', 'working', 'needs_you', 'suspended'];
+  const busy = ['starting', 'working', 'awaiting_decision', 'suspended'];
   let left: string[] = [];
   for (let i = 0; i < 50; i++) {
     const res = await hub<{ tasks: Array<{ task_id: string; status: string }> }>(env, 'GET', '/api/tasks?limit=10000');

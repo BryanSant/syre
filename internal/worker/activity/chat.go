@@ -441,7 +441,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 			c.pending = map[string]string{}
 			c.set(protocol.ActivityThinking, "", "")
 		}
-	case protocol.ChatStatusNeedsYou:
+	case protocol.ChatStatusAwaitingDecision:
 		c.suspended = false
 		if len(c.pending) == 0 && !c.toolAsks() {
 			c.set(protocol.ActivityAsking, "", firstNonEmpty(ev.Text, "Waiting for you"))

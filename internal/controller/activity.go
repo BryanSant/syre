@@ -265,7 +265,7 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 		default:
 			a.State, a.Label = protocol.ActivityWorking, p.Summary // process seen busy: we can't tell more
 		}
-	case "needs_you", "waiting_input":
+	case "awaiting_decision", "waiting_input":
 		a.State, a.Label = protocol.ActivityAsking, p.Summary
 		if p.Waiting != "" {
 			a.Label = p.Waiting
@@ -293,7 +293,7 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 			a.Label = oneLine(ev.Error.Message, 160)
 		}
 	case protocol.EventTurnEnd:
-		if cs.Status == protocol.ChatStatusNeedsYou {
+		if cs.Status == protocol.ChatStatusAwaitingDecision {
 			return // parked waiting on an open question; keep ActivityAsking
 		}
 		a.State = protocol.ActivityDone

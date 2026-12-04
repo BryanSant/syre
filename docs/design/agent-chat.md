@@ -56,7 +56,7 @@ PWA ◀──ws agent.chat.event (fan-out)── hub ◀────────
 |---|---|
 | `starting` | engine launching / initialize in progress |
 | `working` | a turn was accepted, until turn_end/error |
-| `needs_you` | an elicitation is pending (permission, question, auth) |
+| `awaiting_decision` | an elicitation is pending (permission, question, auth) |
 | `done` | turn_end with end_turn (and `idle` once the UI has shown it) |
 | `failed` | EventError ended the turn |
 | `cancelled` | the user interrupted |

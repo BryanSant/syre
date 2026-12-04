@@ -182,7 +182,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
   });
 
   it('cancels the queued clear if the turn ends in cancelled status externally', () => {
-    setStatus('needs_you');
+    setStatus('awaiting_decision');
     const startDraftSpy = vi.spyOn(orch, 'startDraft');
     const fixture = TestBed.createComponent(ChatViewComponent);
     fixture.detectChanges();

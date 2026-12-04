@@ -43,7 +43,7 @@ type Session struct {
 	// sessions/<pid>.json): a protocol.ChatStatus* value, "" when the agent publishes
 	// none (status then comes from the records) and ChatStatusDone once the process that
 	// published it is gone, or when the agent publishes status but no process does for
-	// this session. Waiting says what a needs_you session waits for
+	// this session. Waiting says what an awaiting_decision session waits for
 	// ("approve Bash"). A change of either is reported even when the transcript did not
 	// grow.
 	Status  string

@@ -98,7 +98,7 @@ export class FleetStore {
     global: false,
     fleet_paused: false,
     state: 'paused',
-    counts: { dispatchable: 0, running: 0, needs_you: 0, review: 0 },
+    counts: { dispatchable: 0, running: 0, awaiting_decision: 0, review: 0 },
     projects: [],
   });
   readonly loading = signal(false);

@@ -13,7 +13,7 @@ import { ViewUiStore } from '../view-ui.store';
 import { ticketContext } from '../session-entry';
 import { ticketInternalNote, ticketLabel } from '../../core/models/ticket-label';
 
-const STATUSES: TicketStatus[] = ['backlog', 'ready', 'running', 'needs_you', 'review', 'done', 'failed', 'canceled'];
+const STATUSES: TicketStatus[] = ['backlog', 'ready', 'running', 'awaiting_decision', 'review', 'done', 'failed', 'canceled'];
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong';

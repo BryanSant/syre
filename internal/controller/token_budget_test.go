@@ -252,7 +252,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 				}
 				for _, m := range []pulseTriggerMeta{
 					{Kind: protocol.PulseTriggerFailed, TicketSID: "SYR-F9999", Category: protocol.ErrKindVerify},
-					{Kind: protocol.PulseTriggerNeedsYou, TicketSID: "SYR-N9999", Category: "question"},
+					{Kind: protocol.PulseTriggerAwaitingDecision, TicketSID: "SYR-N9999", Category: "question"},
 				} {
 					meta, _ := json.Marshal(m, protocol.JSONOptions)
 					events = append(events, store.FleetEvent{Kind: store.EventKindPulse, MetaJSON: string(meta)})

@@ -52,7 +52,7 @@ func TestObservedSessionJobsStayOnItsActivity(t *testing.T) {
 	if a.Jobs[0].Summary == "" {
 		t.Fatalf("a shell job has no readable summary: %+v", a.Jobs[0])
 	}
-	status("needs_you")
+	status("awaiting_decision")
 	if a, _ = th.h.sessionActivity("task:" + task.ID); a.State != protocol.ActivityAsking || len(a.Jobs) != 2 || a.Shells != 1 {
 		t.Fatalf("a status report dropped the jobs: %+v", a)
 	}

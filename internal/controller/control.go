@@ -395,7 +395,7 @@ func excerpt(s string, n int) string {
 
 func chatBusy(status string) bool {
 	switch status {
-	case protocol.ChatStatusWorking, protocol.ChatStatusNeedsYou, protocol.ChatStatusStarting:
+	case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision, protocol.ChatStatusStarting:
 		return true
 	}
 	return false

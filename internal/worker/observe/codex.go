@@ -42,7 +42,7 @@ type CodexProcs interface {
 // the OS lists them cheaply, Linux; else as the only codex running in the session's
 // cwd) marks the session alive, gives its PID and ancestry (a codex Syre runs is
 // managed), and its exit ends the session. A permission prompt writes no record, so
-// codex's needs_you is not visible here.
+// codex's awaiting_decision is not visible here.
 type CodexSource struct {
 	// Dirs lists the codex homes to watch; called on every discovery.
 	Dirs func() []CodexDir

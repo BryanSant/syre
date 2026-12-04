@@ -174,7 +174,7 @@ func TestTicketStackingEndToEndWithMockEngine(t *testing.T) {
 	}
 }
 
-func TestTicketStackConflictMovesToNeedsYouWithDigestQuestion(t *testing.T) {
+func TestTicketStackConflictMovesToAwaitingDecisionWithDigestQuestion(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
@@ -296,9 +296,9 @@ func TestTicketStackConflictMovesToNeedsYouWithDigestQuestion(t *testing.T) {
 
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 15*time.Second, "conflicting dependent enters needs_you with digest question", func() bool {
+	waitFor(t, 15*time.Second, "conflicting dependent enters awaiting_decision with digest question", func() bool {
 		cur, err := cs.st.GetTicket(ctx, dep.ID)
-		if err != nil || cur.Status != store.TicketStatusNeedsYou || cur.Lease != nil {
+		if err != nil || cur.Status != store.TicketStatusAwaitingDecision || cur.Lease != nil {
 			return false
 		}
 		tasks, _ := cs.st.ListTasksByTicket(ctx, dep.ID)
@@ -310,8 +310,8 @@ func TestTicketStackConflictMovesToNeedsYouWithDigestQuestion(t *testing.T) {
 	if err := json.Unmarshal([]byte(tasks[0].DigestJSON), &dig, protocol.JSONOptions); err != nil {
 		t.Fatalf("unmarshal digest: %v", err)
 	}
-	if dig.Status != protocol.DigestStatusNeedsYou || dig.Question == nil {
-		t.Fatalf("expected needs_you digest with question, got %+v", dig)
+	if dig.Status != protocol.DigestStatusAwaitingDecision || dig.Question == nil {
+		t.Fatalf("expected awaiting_decision digest with question, got %+v", dig)
 	}
 	if !strings.Contains(dig.Question.Text, "README.md") {
 		t.Fatalf("expected question to list conflicting file README.md, got %q", dig.Question.Text)

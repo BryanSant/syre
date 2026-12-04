@@ -85,7 +85,7 @@ func TestLiveTicketShedEscalates(t *testing.T) {
 	for time.Now().Before(deadline) {
 		cs.h.SchedulePending(ctx)
 		cur, _ := cs.st.GetTicket(ctx, tk.ID)
-		if cur.Status == store.TicketStatusNeedsYou {
+		if cur.Status == store.TicketStatusAwaitingDecision {
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -95,8 +95,8 @@ func TestLiveTicketShedEscalates(t *testing.T) {
 	for _, r := range rows {
 		t.Logf("attempt %d: %s", r.Attempt, attemptStatusLabel(r))
 	}
-	if cur.Status != store.TicketStatusNeedsYou {
-		t.Fatalf("ticket %s after %s, want needs_you", cur.Status, time.Since(start).Round(time.Second))
+	if cur.Status != store.TicketStatusAwaitingDecision {
+		t.Fatalf("ticket %s after %s, want awaiting_decision", cur.Status, time.Since(start).Round(time.Second))
 	}
 	if n := cs.h.ticketShedCount(ctx, tk.ID); n != shedEscalateAfter {
 		t.Fatalf("%d counted sheds, want %d", n, shedEscalateAfter)
@@ -106,7 +106,7 @@ func TestLiveTicketShedEscalates(t *testing.T) {
 			t.Fatalf("attempt %d is %s, want requeued/memory_pressure_shed", r.Attempt, attemptStatusLabel(r))
 		}
 	}
-	t.Logf("three real sheds, then needs_you, in %s", time.Since(start).Round(time.Second))
+	t.Logf("three real sheds, then awaiting_decision, in %s", time.Since(start).Round(time.Second))
 }
 
 // liveHog fills 128 MiB with incompressible data every 100 ms until it is killed.

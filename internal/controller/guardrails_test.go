@@ -273,7 +273,7 @@ func TestTicketShedRequeuesEndToEnd(t *testing.T) {
 	shed(3)
 	waitFor(t, 10*time.Second, "third shed hands the ticket to the user", func() bool {
 		cur, _ := cs.st.GetTicket(ctx, tk.ID)
-		return cur.Status == store.TicketStatusNeedsYou && cur.Lease == nil
+		return cur.Status == store.TicketStatusAwaitingDecision && cur.Lease == nil
 	})
 }
 

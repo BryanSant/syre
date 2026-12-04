@@ -365,8 +365,8 @@ func normalizeHookStatus(ev string) string {
 		return "idle"
 	case "done", "completed", "sessionend":
 		return "done"
-	case "notification", "needs_you", "waiting_input", "permissionrequest":
-		return "needs_you"
+	case "notification", "awaiting_decision", "waiting_input", "permissionrequest":
+		return "awaiting_decision"
 	case "fail", "failed", "error":
 		return "fail"
 	default:

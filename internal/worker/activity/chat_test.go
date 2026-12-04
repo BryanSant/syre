@@ -80,9 +80,9 @@ func TestChatAskingBlockedAndErrors(t *testing.T) {
 		{ev: status(protocol.ChatStatusWorking), state: protocol.ActivityThinking},
 		{ev: tool("t1", "Bash", "Run: rm -rf build/", "pending"), state: protocol.ActivityWorking},
 		{ev: protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: el}, state: protocol.ActivityAsking, label: "Allow Bash: rm -rf build/?"},
-		{ev: status(protocol.ChatStatusNeedsYou), state: protocol.ActivityAsking},
+		{ev: status(protocol.ChatStatusAwaitingDecision), state: protocol.ActivityAsking},
 		{ev: status(protocol.ChatStatusSuspended), state: protocol.ActivityBlocked, label: "Suspended"},
-		{ev: status(protocol.ChatStatusNeedsYou), state: protocol.ActivityAsking},
+		{ev: status(protocol.ChatStatusAwaitingDecision), state: protocol.ActivityAsking},
 		{ev: protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: el}, state: protocol.ActivityWorking, tool: "Bash"},
 		{ev: tool("t1", "Bash", "", "completed"), state: protocol.ActivityThinking},
 		// Syre's ask_user MCP tool: the agent waits for the user.

@@ -213,7 +213,7 @@ func TestClaudeDiscoverLiveStatus(t *testing.T) {
 		t.Fatalf("ended session = %+v", e)
 	}
 	live := byID["live"]
-	if live.Status != protocol.ChatStatusNeedsYou || live.Waiting != "approve Bash" || live.PID != 4242 ||
+	if live.Status != protocol.ChatStatusAwaitingDecision || live.Waiting != "approve Bash" || live.PID != 4242 ||
 		live.Cwd != "/work/demo" || live.Account != "claude2" || !live.Live() {
 		t.Fatalf("live session = %+v", live)
 	}

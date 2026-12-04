@@ -1293,7 +1293,7 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 		ID: eid, Kind: protocol.ElicitPermission, Title: title, Detail: truncate(detail, acpToolTextMax), ToolCall: tc, Options: perm.options,
 		HardStop: dec.HardStop, HardStopReason: dec.HardStopReason,
 	}})
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: turnID, Status: protocol.ChatStatusNeedsYou, Text: title})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: turnID, Status: protocol.ChatStatusAwaitingDecision, Text: title})
 }
 
 // trustedToolAllowOption returns the allow option to pick automatically when the permission

@@ -104,7 +104,7 @@ func questionPrompt(q store.Question) *protocol.AgentElicitation {
 func TestSnoozeNotWokenByInTurnStreaming(t *testing.T) {
 	t.Parallel()
 	cs, chat, q := snoozeFixture(t)
-	// ask_user shows the question in the chat (needs_you).
+	// ask_user shows the question in the chat (awaiting_decision).
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: questionPrompt(q)})
 	cs.snooze(t, q)
 	// The ask_user call gives up waiting; the agent streams on in the same turn, then ends it.
@@ -135,10 +135,10 @@ func TestSnoozeWokenWhenSessionWaitsOnUser(t *testing.T) {
 	t.Parallel()
 	cs, chat, q := snoozeFixture(t)
 	cs.snooze(t, q)
-	// Another prompt (a permission request) puts the chat into needs_you.
+	// Another prompt (a permission request) puts the chat into awaiting_decision.
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: &protocol.AgentElicitation{
 		ID: "perm-1", Kind: protocol.ElicitPermission, Title: "Run rm -rf build?"}})
-	cs.waitWoken(t, q.ID, "a status change into needs_you")
+	cs.waitWoken(t, q.ID, "a status change into awaiting_decision")
 }
 
 func TestSnoozeWokenByReaskAndNewQuestion(t *testing.T) {
@@ -189,9 +189,9 @@ func TestSnoozeWokenByMockSessionActivity(t *testing.T) {
 	cs.send(t, chat, "question")
 	cs.waitReply(t, chat.ID, "Ask result: The question is still open")
 	q := cs.waitQuestion(t, chat.ID, "abandoned question", func(q store.Question) bool { return q.Pending() && q.Abandoned })
-	waitFor(t, 5*time.Second, "chat turn idle while parked in needs_you", func() bool {
+	waitFor(t, 5*time.Second, "chat turn idle while parked in awaiting_decision", func() bool {
 		s := mustSession(t, cs.st, chat.ID)
-		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusNeedsYou
+		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusAwaitingDecision
 	})
 	cs.postQuestion(t, q, "snooze", map[string]any{"minutes": 60})
 	cs.stillSnoozed(t, q.ID, "nothing")

@@ -30,7 +30,7 @@ type Input struct {
 	FailureCategory string                          // optional explicit failure category (e.g. from AgentChatError.Kind)
 	Summary         string                          // from drv.ExtractSummary or agent final message
 	FinalMessage    string                          // optional agent final message for interface extraction
-	Question        string                          // worker's question text when waiting_input / needs_you
+	Question        string                          // worker's question text when waiting_input / awaiting_decision
 	Output          []byte                          // raw PTY/stderr ring buffer snapshot
 	Git             map[string]*protocol.GitSummary // repo name -> GitSummary for every binding or single workdir
 	Verify          *protocol.DigestVerify          // nil until verification gate (A4a)
@@ -101,7 +101,7 @@ func Build(in Input) protocol.RunDigest {
 			Tests:    failingTests,
 			Tail:     tail,
 		}
-	case protocol.DigestStatusNeedsYou:
+	case protocol.DigestStatusAwaitingDecision:
 		qText, ctxLines := ExtractQuestionContext(in.Output, in.Question, DefaultQuestionContextLines)
 		if qText != "" || len(ctxLines) > 0 {
 			d.Question = &protocol.DigestQuestion{
@@ -117,7 +117,7 @@ func Build(in Input) protocol.RunDigest {
 func digestStatus(in Input) string {
 	switch in.TaskStatus {
 	case protocol.TaskStatusWaitingInput:
-		return protocol.DigestStatusNeedsYou
+		return protocol.DigestStatusAwaitingDecision
 	case protocol.TaskStatusFailed, protocol.TaskStatusCanceled:
 		return protocol.DigestStatusFailed
 	case protocol.TaskStatusCompleted:

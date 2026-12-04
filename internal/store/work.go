@@ -44,7 +44,7 @@ const (
 	TicketStatusBacklog  = "backlog"
 	TicketStatusReady    = "ready"
 	TicketStatusRunning  = "running"
-	TicketStatusNeedsYou = "needs_you"
+	TicketStatusAwaitingDecision = "awaiting_decision"
 	TicketStatusReview   = "review"
 	TicketStatusDone     = "done"
 	TicketStatusFailed   = "failed"
@@ -55,7 +55,7 @@ const (
 // is still open (a turn has been dispatched and has not finished).
 const (
 	AttemptReview    = "review"
-	AttemptNeedsYou  = "needs_you"
+	AttemptAwaitingDecision = "awaiting_decision"
 	AttemptFailed    = "failed"
 	AttemptCompleted = "completed"
 	AttemptCanceled  = "canceled"
@@ -65,7 +65,7 @@ const (
 // The empty string is the open (in-flight) status.
 func ValidAttemptStatus(s string) bool {
 	switch s {
-	case "", AttemptReview, AttemptNeedsYou, AttemptFailed, AttemptCompleted, AttemptCanceled:
+	case "", AttemptReview, AttemptAwaitingDecision, AttemptFailed, AttemptCompleted, AttemptCanceled:
 		return true
 	default:
 		return false
@@ -76,7 +76,7 @@ var TicketStatuses = []string{
 	TicketStatusBacklog,
 	TicketStatusReady,
 	TicketStatusRunning,
-	TicketStatusNeedsYou,
+	TicketStatusAwaitingDecision,
 	TicketStatusReview,
 	TicketStatusDone,
 	TicketStatusFailed,
@@ -236,7 +236,7 @@ const (
 // DefaultExternalTicketLeaseTTL is the default idle TTL for an external agent lease.
 const DefaultExternalTicketLeaseTTL = 20 * time.Minute
 
-// TicketLease records the active lease on a running or needs_you ticket.
+// TicketLease records the active lease on a running or awaiting_decision ticket.
 // Fleet leases carry WorkerID/TaskID (renewed by syred heartbeats); external
 // agent leases carry Actor/SessionID (renewed by MCP activity).
 type TicketLease struct {

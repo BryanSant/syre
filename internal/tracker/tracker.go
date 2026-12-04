@@ -98,7 +98,7 @@ func syreActive(tk store.Ticket) bool {
 		return true
 	}
 	switch tk.Status {
-	case store.TicketStatusRunning, store.TicketStatusNeedsYou, store.TicketStatusReview:
+	case store.TicketStatusRunning, store.TicketStatusAwaitingDecision, store.TicketStatusReview:
 		return true
 	}
 	return false

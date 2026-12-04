@@ -186,7 +186,7 @@ func TestTicketMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 	defer stop()
 
 	// 1. Default (autonomous) project: mock agent requests permission for an in-workdir command
-	//    ("permission" keyword -> rm -rf build/) and proceeds straight to review without needs_you.
+	//    ("permission" keyword -> rm -rf build/) and proceeds straight to review without awaiting_decision.
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "AutoPermE2E", Autopilot: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestTicketMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 		return err == nil && cur.Status == store.TicketStatusReview
 	})
 
-	// Verify no elicitation / needs_you occurred on the autonomous ticket's chat.
+	// Verify no elicitation / awaiting_decision occurred on the autonomous ticket's chat.
 	autoChats, _ := cs.st.ListChatSessionsByTicket(ctx, tkAuto.ID)
 	if len(autoChats) != 1 {
 		t.Fatalf("expected 1 chat session for tkAuto, got %d", len(autoChats))
@@ -252,7 +252,7 @@ func TestTicketMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 2. Ask project: same in-workdir permission keyword pauses in needs_you.
+	// 2. Ask project: same in-workdir permission keyword pauses in awaiting_decision.
 	tkAsk, err := cs.st.CreateTicket(ctx, store.Ticket{
 		ProjectID: askProj.ID,
 		Kind:      store.TicketKindChore,
@@ -271,8 +271,8 @@ func TestTicketMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 15*time.Second, "ask-mode ticket pauses in needs_you", func() bool {
+	waitFor(t, 15*time.Second, "ask-mode ticket pauses in awaiting_decision", func() bool {
 		cur, err := cs.st.GetTicket(ctx, tkAsk.ID)
-		return err == nil && cur.Status == store.TicketStatusNeedsYou
+		return err == nil && cur.Status == store.TicketStatusAwaitingDecision
 	})
 }

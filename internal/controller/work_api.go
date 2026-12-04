@@ -831,7 +831,7 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	if updated.Status != prevStatus {
 		switch updated.Status {
-		case store.TicketStatusReview, store.TicketStatusFailed, store.TicketStatusNeedsYou:
+		case store.TicketStatusReview, store.TicketStatusFailed, store.TicketStatusAwaitingDecision:
 			s.hub.pulseTicketTransition(r.Context(), updated, nil, nil, "")
 		case store.TicketStatusDone, store.TicketStatusCanceled:
 			s.hub.checkProjectBoardIdle(r.Context(), updated.ProjectID)

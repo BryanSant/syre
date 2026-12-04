@@ -87,25 +87,31 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 		t.Fatalf("unexpected running state: %+v", stRunning)
 	}
 
-	// Elicitation -> needs_you keeps autopilot ON (needs_you counts as work left).
+	// Elicitation -> awaiting_decision keeps autopilot ON (awaiting_decision counts as work left).
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID:      open.ChatID,
 		Seq:         1,
 		Kind:        protocol.EventElicitation,
 		Elicitation: &protocol.AgentElicitation{ID: "e-1", Kind: protocol.ElicitQuestion, Title: "Confirm?"},
 	})
-	waitFor(t, 3*time.Second, "ticket needs_you", func() bool {
+	waitFor(t, 3*time.Second, "ticket awaiting_decision", func() bool {
 		cur, err := cs.st.GetTicket(ctx, tk.ID)
-		return err == nil && cur.Status == store.TicketStatusNeedsYou
+		return err == nil && cur.Status == store.TicketStatusAwaitingDecision
 	})
 	if pNow, _ := cs.st.GetProject(ctx, proj.ID); !pNow.Autopilot {
-		t.Fatalf("autopilot must stay on while a ticket is in needs_you")
+		t.Fatalf("autopilot must stay on while a ticket is in awaiting_decision")
 	}
 
-	// Turn ends -> ticket moves to review (review does NOT count as work left for autopilot).
+	// Elicitation resolved, then turn ends -> ticket moves to review (review does NOT count as work left for autopilot).
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID:      open.ChatID,
+		Seq:         2,
+		Kind:        protocol.EventElicitationOK,
+		Elicitation: &protocol.AgentElicitation{ID: "e-1"},
+	})
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID:     open.ChatID,
-		Seq:        2,
+		Seq:        3,
 		Kind:       protocol.EventTurnEnd,
 		StopReason: "end_turn",
 		Digest:     &protocol.RunDigest{TicketSID: tk.SID, Status: protocol.DigestStatusReview, Summary: "Done"},
@@ -119,7 +125,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stDone.Play || stDone.State != AutopilotStateFinished || stDone.Counts.Dispatchable != 0 || stDone.Counts.Running != 0 || stDone.Counts.NeedsYou != 0 || stDone.Counts.Review != 1 {
+	if stDone.Play || stDone.State != AutopilotStateFinished || stDone.Counts.Dispatchable != 0 || stDone.Counts.Running != 0 || stDone.Counts.AwaitingDecision != 0 || stDone.Counts.Review != 1 {
 		t.Fatalf("unexpected finished state: %+v", stDone)
 	}
 

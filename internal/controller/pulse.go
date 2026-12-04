@@ -197,7 +197,7 @@ func metaToProtocolTrigger(m pulseTriggerMeta) protocol.PulseTrigger {
 }
 
 // pulseTicketTransition records a pulse trigger when a ticket transitions to an actionable
-// state (review, failed, needs_you) or has followups in its digest, and checks whether the
+// state (review, failed, awaiting_decision) or has followups in its digest, and checks whether the
 // project's autopilot board went idle.
 func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *store.Task, dig *protocol.RunDigest, fallbackCategory string) {
 	if h == nil || h.store == nil {
@@ -247,10 +247,10 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 		} else {
 			category = strings.TrimSpace(fallbackCategory)
 		}
-	case store.TicketStatusNeedsYou:
-		kind = protocol.PulseTriggerNeedsYou
+	case store.TicketStatusAwaitingDecision:
+		kind = protocol.PulseTriggerAwaitingDecision
 		if dig != nil && dig.Question != nil && strings.TrimSpace(dig.Question.Text) != "" {
-			summary = protocol.FormatPulseNeedsYouExcerpt(dig.Question.Text)
+			summary = protocol.FormatPulseAwaitingDecisionExcerpt(dig.Question.Text)
 		}
 		if dig != nil && dig.Failure != nil && strings.TrimSpace(dig.Failure.Category) != "" {
 			category = strings.TrimSpace(dig.Failure.Category)
@@ -285,7 +285,7 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 		}, workerID, taskID, "")
 	}
 
-	if projectPlaying && tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusNeedsYou {
+	if projectPlaying && tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusAwaitingDecision {
 		h.checkProjectBoardIdle(ctx, tk.ProjectID)
 	}
 }
@@ -355,7 +355,7 @@ func (h *Hub) finishOrchestratorTicketTask(ctx context.Context, t store.Task) bo
 	if err != nil || tk.Lease != nil {
 		return false
 	}
-	if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusReady && tk.Status != store.TicketStatusNeedsYou {
+	if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusReady && tk.Status != store.TicketStatusAwaitingDecision {
 		return false
 	}
 	var dig *protocol.RunDigest
@@ -643,7 +643,7 @@ func (h *Hub) markProjectActive(projectID string) {
 }
 
 // checkProjectBoardIdle triggers a project-level board_idle pulse and turns Play off
-// automatically when an autopilot project has no dispatchable, running, or needs_you
+// automatically when an autopilot project has no dispatchable, running, or awaiting_decision
 // tickets left (review does not count as work left for autopilot).
 // projectHasWaitingTickets reports whether a ready, repo-bound ticket in projectID can
 // still run: either dispatchable now or waiting on a blocker that may finish (e.g. one in
@@ -702,7 +702,7 @@ func (h *Hub) checkProjectBoardIdle(ctx context.Context, projectID string) {
 		h.markProjectActive(projectID)
 		return
 	}
-	if needs, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: projectID, Status: store.TicketStatusNeedsYou, Limit: 1}); err != nil || len(needs) > 0 {
+	if needs, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: projectID, Status: store.TicketStatusAwaitingDecision, Limit: 1}); err != nil || len(needs) > 0 {
 		h.markProjectActive(projectID)
 		return
 	}
@@ -829,10 +829,10 @@ func (h *Hub) buildBoardPulse(ctx context.Context, pulseEvents []store.FleetEven
 				p.Ready++
 			case store.TicketStatusRunning:
 				p.Running++
-			case store.TicketStatusNeedsYou:
-				p.NeedsYou++
-				if len(p.NeedsYouSIDs) < 3 {
-					p.NeedsYouSIDs = append(p.NeedsYouSIDs, tk.SID)
+			case store.TicketStatusAwaitingDecision:
+				p.AwaitingDecision++
+				if len(p.AwaitingDecisionSIDs) < 3 {
+					p.AwaitingDecisionSIDs = append(p.AwaitingDecisionSIDs, tk.SID)
 				}
 			case store.TicketStatusReview:
 				p.Review++

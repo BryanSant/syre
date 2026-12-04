@@ -200,7 +200,7 @@ export function chatTitleFrom(text: string): string {
               <sy-status-pill [status]="status()" [subtitle]="subtitle()" [activity]="activity()" data-testid="header-status" />
             }
           </div>
-          @if (active() && (status() === 'working' || status() === 'needs_you' || status() === 'starting')) {
+          @if (active() && (status() === 'working' || status() === 'awaiting_decision' || status() === 'starting')) {
             <button type="button" class="sy-btn sy-btn-sm sy-btn-danger" data-testid="header-stop" (click)="stopTurn()">
               <app-icon name="stop" [size]="14" />
               Stop
@@ -442,7 +442,7 @@ export class ChatViewComponent implements OnInit {
     const s = this.active();
     if (!s || !isAgentChat(s)) return false;
     const st = this.status();
-    if (st === 'released' || s.status === 'released' || st === 'suspended' || st === 'working' || st === 'starting' || st === 'needs_you') return false;
+    if (st === 'released' || s.status === 'released' || st === 'suspended' || st === 'working' || st === 'starting' || st === 'awaiting_decision') return false;
     if (this.items().length === 0 && !s.agent_session_id) return false;
     return !chatAlive(s, this.fleet.workers());
   });
@@ -534,7 +534,7 @@ export class ChatViewComponent implements OnInit {
   });
   readonly turnRunning = computed(() => {
     const st = this.status();
-    return !!this.active() && (st === 'working' || st === 'starting' || st === 'needs_you');
+    return !!this.active() && (st === 'working' || st === 'starting' || st === 'awaiting_decision');
   });
   /** Chat ID waiting to clear/start a new chat once its running turn finishes. */
   private readonly queuedClearChatId = signal<string | null>(null);
@@ -617,7 +617,7 @@ export class ChatViewComponent implements OnInit {
         untracked(() => this.queuedClearChatId.set(null));
         return;
       }
-      if (st === 'working' || st === 'starting' || st === 'needs_you') return;
+      if (st === 'working' || st === 'starting' || st === 'awaiting_decision') return;
       untracked(() => {
         this.queuedClearChatId.set(null);
         if (st === 'done' || st === 'idle') {
@@ -748,7 +748,7 @@ export class ChatViewComponent implements OnInit {
         await this.submit({ text: inv.raw, attachments: [] });
         return;
       case 'stop':
-        if (this.busy() || this.status() === 'needs_you') {
+        if (this.busy() || this.status() === 'awaiting_decision') {
           this.stopTurn();
         } else {
           comp?.showNotice('No turn is currently running.');

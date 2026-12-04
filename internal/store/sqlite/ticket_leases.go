@@ -207,7 +207,7 @@ func (s *SQLiteStore) RenewExternalLease(ctx context.Context, sessionID string, 
 		    lease_heartbeat_at = ?
 		WHERE lease_holder_type = 'external'
 		  AND lease_session_id = ?
-		  AND status IN ('running', 'needs_you')
+		  AND status IN ('running', 'awaiting_decision')
 	`, expiresStr, nowStr, sessionID)
 	if err != nil {
 		return 0, err
@@ -273,8 +273,8 @@ func (s *SQLiteStore) MoveTicketLease(ctx context.Context, ticketID, fromTaskID,
 	if strings.TrimSpace(ticketID) == "" || strings.TrimSpace(workerID) == "" || strings.TrimSpace(taskID) == "" {
 		return store.Ticket{}, false, fmt.Errorf("%w: ticket_id, worker_id and task_id are required", store.ErrInvalidWork)
 	}
-	if status != store.TicketStatusRunning && status != store.TicketStatusNeedsYou {
-		return store.Ticket{}, false, fmt.Errorf("%w: a leased ticket is running or needs_you, not %q", store.ErrInvalidWork, status)
+	if status != store.TicketStatusRunning && status != store.TicketStatusAwaitingDecision {
+		return store.Ticket{}, false, fmt.Errorf("%w: a leased ticket is running or awaiting_decision, not %q", store.ErrInvalidWork, status)
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -350,7 +350,7 @@ func (s *SQLiteStore) RenewLeases(ctx context.Context, workerID string, ticketID
 		SET lease_expires_at = ?,
 		    lease_heartbeat_at = ?
 		WHERE lease_worker_id = ?
-		  AND status IN ('running', 'needs_you')
+		  AND status IN ('running', 'awaiting_decision')
 		  AND id IN (`+strings.Join(placeholders, ",")+`)
 	`, args...)
 	if err != nil {
@@ -381,7 +381,7 @@ func (s *SQLiteStore) ExpireLeases(ctx context.Context, now time.Time) ([]store.
 		FROM tickets
 		WHERE lease_expires_at IS NOT NULL
 		  AND lease_expires_at <= ?
-		  AND status IN ('running', 'needs_you')
+		  AND status IN ('running', 'awaiting_decision')
 		ORDER BY lease_expires_at ASC
 	`, nowStr)
 	if err != nil {
@@ -535,7 +535,7 @@ func (s *SQLiteStore) ListLeasedTicketsByWorker(ctx context.Context, workerID st
 		SELECT `+ticketColumns+`
 		FROM tickets
 		WHERE lease_worker_id = ?
-		  AND status IN ('running', 'needs_you')
+		  AND status IN ('running', 'awaiting_decision')
 		ORDER BY created_at ASC
 	`, workerID)
 	if err != nil {

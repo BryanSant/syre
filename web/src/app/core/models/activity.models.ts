@@ -233,12 +233,12 @@ export const HEAT_WARM_AT = 0.4;
 export const HEAT_HOT_AT = 0.75;
 
 /** Which bucket a session counts in for a project's counts. */
-export type WorkBucket = 'running' | 'queued' | 'needs_you' | 'blocked' | 'done';
+export type WorkBucket = 'running' | 'queued' | 'awaiting_decision' | 'blocked' | 'done';
 
 export interface WorkCounts {
   running: number;
   queued: number;
-  needs_you: number;
+  awaiting_decision: number;
   blocked: number;
   done: number;
   /** Of done: the ones that failed. */

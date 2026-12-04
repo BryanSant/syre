@@ -105,7 +105,7 @@ CREATE TABLE tickets (
     acceptance_json    TEXT NOT NULL DEFAULT '[]',
     labels_json        TEXT NOT NULL DEFAULT '[]',
     priority           TEXT NOT NULL DEFAULT 'P2', -- P0 | P1 | P2 | P3
-    status             TEXT NOT NULL DEFAULT 'backlog', -- backlog | ready | running | needs_you | review | done | failed | canceled
+    status             TEXT NOT NULL DEFAULT 'backlog', -- backlog | ready | running | awaiting_decision | review | done | failed | canceled
     orphan_policy      TEXT NOT NULL DEFAULT 'requeue', -- requeue | fail
     hints_json         TEXT NOT NULL DEFAULT '{}',
     verify_cmd         TEXT NOT NULL DEFAULT '',
@@ -356,7 +356,7 @@ CREATE TABLE attempts (
     tokens_out       INTEGER NOT NULL DEFAULT 0,
     cost_usd         REAL,
     git_json         TEXT NOT NULL DEFAULT '',
-    CHECK (status IN ('', 'review', 'needs_you', 'failed', 'completed', 'canceled'))
+    CHECK (status IN ('', 'review', 'awaiting_decision', 'failed', 'completed', 'canceled'))
 );
 CREATE INDEX idx_attempts_task ON attempts(task_id, attempt);
 CREATE UNIQUE INDEX idx_attempts_ticket_n ON attempts(ticket_id, attempt) WHERE ticket_id IS NOT NULL;

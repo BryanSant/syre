@@ -34,7 +34,7 @@ type autopilotRuntimeState struct {
 type AutopilotCounts struct {
 	Dispatchable int `json:"dispatchable"`
 	Running      int `json:"running"`
-	NeedsYou     int `json:"needs_you"`
+	AwaitingDecision int `json:"awaiting_decision"`
 	Review       int `json:"review"`
 }
 
@@ -146,8 +146,8 @@ func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string) Auto
 			switch tk.Status {
 			case store.TicketStatusRunning:
 				c.Running++
-			case store.TicketStatusNeedsYou:
-				c.NeedsYou++
+			case store.TicketStatusAwaitingDecision:
+				c.AwaitingDecision++
 			case store.TicketStatusReview:
 				c.Review++
 			}
@@ -212,7 +212,7 @@ func (h *Hub) AutopilotState(ctx context.Context) AutopilotState {
 		out.Projects = append(out.Projects, ps)
 		out.Counts.Dispatchable += ps.Counts.Dispatchable
 		out.Counts.Running += ps.Counts.Running
-		out.Counts.NeedsYou += ps.Counts.NeedsYou
+		out.Counts.AwaitingDecision += ps.Counts.AwaitingDecision
 		out.Counts.Review += ps.Counts.Review
 		if ps.Play {
 			anyPlaying = true
@@ -356,7 +356,7 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 }
 
 // finishProjectAutopilot turns Play off automatically for proj when no dispatchable,
-// running, or needs_you tickets remain, and records an audit + fleet event.
+// running, or awaiting_decision tickets remain, and records an audit + fleet event.
 func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) {
 	wctx := context.WithoutCancel(ctx)
 	globalOn := h.autopilotGlobal(wctx)

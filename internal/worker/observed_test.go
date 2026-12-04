@@ -89,7 +89,7 @@ func TestObservedClaudeLiveStatus(t *testing.T) {
 	}
 	p := got[0]
 	if p.ExternalID != "s1" || p.Agent != "claude" || p.Account != "claude2" || p.Source != "transcript" ||
-		p.Status != "needs_you" || p.Waiting != "approve Bash" || p.Cwd != "/work/demo" ||
+		p.Status != "awaiting_decision" || p.Waiting != "approve Bash" || p.Cwd != "/work/demo" ||
 		p.Model != "claude-fable-5-2" || p.Title != "Run the demo unit tests" || p.Summary != "" {
 		t.Fatalf("payload = %+v", p)
 	}
@@ -363,7 +363,7 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 	}
 }
 
-// A session whose records say it waits (copilot's permission prompt) shows needs_you
+// A session whose records say it waits (copilot's permission prompt) shows awaiting_decision
 // with what it waits for, and working again once answered (SYR-PDFFZ).
 func TestObservedWaitingFromRecords(t *testing.T) {
 	var got []protocol.ExternalSessionPayload
@@ -373,9 +373,9 @@ func TestObservedWaitingFromRecords(t *testing.T) {
 		return protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: st, Text: text, At: time.Now()}
 	}
 	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
-		status(protocol.ChatStatusWorking, ""), status(protocol.ChatStatusNeedsYou, "approve shell: make clean"),
+		status(protocol.ChatStatusWorking, ""), status(protocol.ChatStatusAwaitingDecision, "approve shell: make clean"),
 	}})
-	if len(got) != 1 || got[0].Status != protocol.ChatStatusNeedsYou || got[0].Waiting != "approve shell: make clean" {
+	if len(got) != 1 || got[0].Status != protocol.ChatStatusAwaitingDecision || got[0].Waiting != "approve shell: make clean" {
 		t.Fatalf("waiting: %+v", got)
 	}
 	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{status(protocol.ChatStatusWorking, "")}})

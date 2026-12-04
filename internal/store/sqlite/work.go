@@ -1424,7 +1424,7 @@ func (s *SQLiteStore) GetTicketRollup(ctx context.Context, id string) (store.Tic
 			COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE
-				WHEN status = 'needs_you' THEN 1
+				WHEN status = 'awaiting_decision' THEN 1
 				WHEN status NOT IN ('done', 'failed', 'canceled') AND EXISTS (
 					SELECT 1 FROM ticket_edges e
 					JOIN tickets b ON b.id = e.blocked_by_id

@@ -10,7 +10,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
  * Adopt button for observed (external) CLI sessions (SYR-JN03G):
  *  - Exited (no live PID/lock): auto-adopts immediately without a popover.
  *  - Live idle PID: inline popover asking to close the CLI process and resume in Syre.
- *  - Live working/needs_you PID: inline popover offering "Adopt when idle" (default)
+ *  - Live working/awaiting_decision PID: inline popover offering "Adopt when idle" (default)
  *    and "Interrupt & adopt" (red danger button with tooltip warning).
  *  - Live lock without stoppable PID / IDE host: inline hint to close it in its app first.
  *  - Armed "Adopt when idle": shows cancellable "Waiting to adopt… ×".
@@ -163,7 +163,7 @@ export class AdoptButtonComponent {
   readonly error = signal('');
 
   isConflictBusy(c: AdoptObservedResult): boolean {
-    return c.status === 'working' || c.status === 'needs_you' || (c.active_jobs ?? 0) > 0;
+    return c.status === 'working' || c.status === 'awaiting_decision' || (c.active_jobs ?? 0) > 0;
   }
 
   closePopover(): void {

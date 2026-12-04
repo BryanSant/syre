@@ -237,7 +237,7 @@ func TestACPPermissionRoundTrip(t *testing.T) {
 		el.Options[0].Kind != "allow_once" || el.ToolCall == nil || el.ToolCall.Kind != "edit" || !strings.Contains(el.Detail, "hello.txt") {
 		t.Fatalf("elicitation = %+v", el)
 	}
-	rec.wait(t, "needs_you", func(ev protocol.AgentChatEvent) bool { return ev.Status == protocol.ChatStatusNeedsYou })
+	rec.wait(t, "awaiting_decision", func(ev protocol.AgentChatEvent) bool { return ev.Status == protocol.ChatStatusAwaitingDecision })
 	if err := s.Respond(context.Background(), protocol.AgentChatRespond{ElicitationID: el.ID, OptionID: "bogus"}); err == nil {
 		t.Error("unknown option accepted")
 	}

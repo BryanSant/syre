@@ -1,5 +1,5 @@
 ticket: SYR-7QK3M
-status: needs_you
+status: awaiting_decision
 machine: bocabox (claude, opus)
 duration_s: 60
 summary: waiting for input

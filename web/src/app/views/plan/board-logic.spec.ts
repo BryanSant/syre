@@ -75,7 +75,7 @@ describe('column mapping', () => {
     expect(columnForStatus('backlog')).toBe('backlog');
     expect(columnForStatus('ready')).toBe('queued');
     expect(columnForStatus('running')).toBe('running');
-    expect(columnForStatus('needs_you')).toBe('needs_you');
+    expect(columnForStatus('awaiting_decision')).toBe('awaiting_decision');
     expect(columnForStatus('review')).toBe('review');
     expect(columnForStatus('done')).toBe('done');
     expect(columnForStatus('failed')).toBe('done');
@@ -90,7 +90,7 @@ describe('column mapping', () => {
       ticket({ id: 'd', title: 'Shipped', status: 'done' }),
     ];
     const hidden = board({ tickets, laneBy: 'project' });
-    expect(hidden.columns).toEqual(['queued', 'running', 'needs_you', 'review', 'done']);
+    expect(hidden.columns).toEqual(['queued', 'running', 'awaiting_decision', 'review', 'done']);
     const done = hidden.lanes.find((l) => l.key === 'p:proj')!.cells.done.map((c) => c.id);
     expect(done).toEqual(['d']);
     const shown = board({ tickets, laneBy: 'project', showBacklog: true, showClosed: true });
@@ -140,8 +140,8 @@ describe('blocked detection', () => {
     expect(queued.find((c) => c.id === 'b')!.blocked).toBe(false);
   });
 
-  it('counts needs_you and open blockers in a rollup, not closed tickets', () => {
-    const ask = ticket({ id: 'n', title: 'Ask', status: 'needs_you' });
+  it('counts awaiting_decision and open blockers in a rollup, not closed tickets', () => {
+    const ask = ticket({ id: 'n', title: 'Ask', status: 'awaiting_decision' });
     const failed = ticket({ id: 'f', title: 'Fail', status: 'failed' });
     const edges = [edge('b', 'a'), edge('f', 'a')];
     const items = [a, b, ask, failed];

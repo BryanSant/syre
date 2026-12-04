@@ -55,7 +55,7 @@ type AdoptObservedResult struct {
 	ChatSID    string `json:"chat_sid,omitempty"`
 	Live       bool   `json:"live,omitzero"`
 	PID        int    `json:"pid,omitzero"`
-	Status     string `json:"status,omitempty"` // idle | working | needs_you | done
+	Status     string `json:"status,omitempty"` // idle | working | awaiting_decision | done
 	ActiveJobs int    `json:"active_jobs,omitzero"`
 	LockHeld   bool   `json:"lock_held,omitzero"`
 	CanStop    bool   `json:"can_stop,omitzero"`

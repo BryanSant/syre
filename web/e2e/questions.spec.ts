@@ -183,7 +183,7 @@ test.describe('Questions (mock engine)', () => {
     await expect(thread.getByTestId('thread-answer')).toContainText('read-only fork of');
     await expect(thread.getByTestId('thread-answerer')).toContainText('Read-only copy');
     // The original is still blocked on its question.
-    await expect(chat.locator('sy-status-pill:visible [data-status]').first()).toHaveAttribute('data-status', 'needs_you');
+    await expect(chat.locator('sy-status-pill:visible [data-status]').first()).toHaveAttribute('data-status', 'awaiting_decision');
 
     await expect(thread.getByTestId('thread-draft')).toContainText('Yes');
     await thread.getByTestId('thread-use-draft').click();

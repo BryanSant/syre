@@ -71,7 +71,7 @@ func TestDigestBuildTokenBudgets(t *testing.T) {
 			},
 		},
 		{
-			name: "needs_you_with_long_context",
+			name: "awaiting_decision_with_long_context",
 			input: Input{
 				TicketSID:  "SYR-7QK4P",
 				TaskStatus: protocol.TaskStatusWaitingInput,

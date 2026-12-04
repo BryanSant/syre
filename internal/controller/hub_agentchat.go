@@ -142,7 +142,7 @@ func (h *Hub) chatRT(chatID string) *agentChatRT {
 }
 
 // chatTurnIdle reports whether a chat's underlying engine turn is idle and can accept
-// a new turn now. Unlike chatIdle(cs.Status), a parked needs_you session whose engine
+// a new turn now. Unlike chatIdle(cs.Status), a parked awaiting_decision session whose engine
 // turn already ended (e.g. after ask_user hit an MCP call limit or a prose question)
 // is turn-idle and can be woken immediately when an answer arrives.
 func (h *Hub) chatTurnIdle(cs store.ChatSession) bool {
@@ -157,7 +157,7 @@ func (h *Hub) chatTurnIdle(cs store.ChatSession) bool {
 	if active {
 		return false
 	}
-	return chatIdle(cs.Status) || cs.Status == protocol.ChatStatusNeedsYou
+	return chatIdle(cs.Status) || cs.Status == protocol.ChatStatusAwaitingDecision
 }
 
 // AgentAccountView is an agent account with the worker hosting it.
@@ -237,7 +237,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		if protocol.IsTerminalTaskStatus(t.Status) {
 			return
 		}
-		if ev.StopReason != "cancelled" && ev.StopReason != "error" && cs.Status == protocol.ChatStatusNeedsYou {
+		if ev.StopReason != "cancelled" && ev.StopReason != "error" && cs.Status == protocol.ChatStatusAwaitingDecision {
 			return
 		}
 		status := protocol.TaskStatusCompleted
@@ -322,7 +322,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	rt.seq = ev.Seq
 
 	// Track underlying engine turn state independently of user-facing session status so
-	// parked waiting sessions (needs_you with an open question) know when the engine turn
+	// parked waiting sessions (awaiting_decision with an open question) know when the engine turn
 	// is actually idle and ready to be woken.
 	switch ev.Kind {
 	case eventUserMessage:
@@ -357,7 +357,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if o.update != nil {
 		o.update(&cs)
 	}
-	// Preserve honest waiting status (needs_you / ActivityAsking) while any open/pending
+	// Preserve honest waiting status (awaiting_decision / ActivityAsking) while any open/pending
 	// question exists, hiding per-agent MCP call limits and underlying engine dormancy.
 	var keepAsking *store.Question
 	if cs.QuestionID == "" {
@@ -365,22 +365,22 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		case protocol.EventTurnEnd:
 			if ev.StopReason != "cancelled" && ev.StopReason != "error" {
 				if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
-					cs.Status = protocol.ChatStatusNeedsYou
+					cs.Status = protocol.ChatStatusAwaitingDecision
 					keepAsking = &pq
 				}
 			}
 		case protocol.EventStatus:
 			if ev.Status == protocol.ChatStatusIdle || ev.Status == protocol.ChatStatusDone {
 				if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
-					cs.Status = protocol.ChatStatusNeedsYou
+					cs.Status = protocol.ChatStatusAwaitingDecision
 					keepAsking = &pq
 				}
 			}
 		case protocol.EventElicitationOK:
 			if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
-				cs.Status = protocol.ChatStatusNeedsYou
+				cs.Status = protocol.ChatStatusAwaitingDecision
 				keepAsking = &pq
-			} else if before.Status == protocol.ChatStatusNeedsYou && !rt.turnActive && rt.turnID == "" && len(rt.asks) == 0 {
+			} else if before.Status == protocol.ChatStatusAwaitingDecision && !rt.turnActive && rt.turnID == "" && len(rt.asks) == 0 {
 				// Last open question resolved while the engine turn was already parked/idle:
 				// settle to done rather than flipping to working with no active turn.
 				cs.Status = protocol.ChatStatusDone
@@ -485,9 +485,9 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 			cs.Status = ev.Status
 		}
 	case protocol.EventElicitation:
-		cs.Status = protocol.ChatStatusNeedsYou
+		cs.Status = protocol.ChatStatusAwaitingDecision
 	case protocol.EventElicitationOK:
-		if cs.Status == protocol.ChatStatusNeedsYou {
+		if cs.Status == protocol.ChatStatusAwaitingDecision {
 			cs.Status = protocol.ChatStatusWorking
 		}
 	case protocol.EventTurnEnd:
@@ -630,7 +630,7 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 		// One the scheduler is still opening (ticket runs, cross-reviews) while this
 		// machine replays its spool is new work, not an interrupted turn (SYR-DZBS6).
 		switch cs.Status {
-		case protocol.ChatStatusWorking, protocol.ChatStatusNeedsYou:
+		case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision:
 		default:
 			continue
 		}
@@ -1601,7 +1601,7 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 		cs.AgentSessionID = ""
 		rt.turnActive = false
 		rt.turnID = ""
-		if cs.Status == protocol.ChatStatusWorking || cs.Status == protocol.ChatStatusNeedsYou {
+		if cs.Status == protocol.ChatStatusWorking || cs.Status == protocol.ChatStatusAwaitingDecision {
 			cs.Status = protocol.ChatStatusIdle
 		}
 		rt.mcp = nil

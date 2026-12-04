@@ -297,7 +297,7 @@ func (h *Hub) chatEventCause(ctx context.Context, cs store.ChatSession, ev proto
 	case protocol.EventTurnEnd, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventSessionReady:
 		return agent
 	case protocol.EventStatus:
-		if ev.Status == protocol.ChatStatusWorking || ev.Status == protocol.ChatStatusNeedsYou {
+		if ev.Status == protocol.ChatStatusWorking || ev.Status == protocol.ChatStatusAwaitingDecision {
 			return agent
 		}
 	}

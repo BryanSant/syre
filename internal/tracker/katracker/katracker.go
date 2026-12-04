@@ -306,7 +306,7 @@ func StatusFromKa(s string) string {
 	case "in_progress", "started":
 		return store.TicketStatusRunning
 	case "blocked":
-		return store.TicketStatusNeedsYou
+		return store.TicketStatusAwaitingDecision
 	case "review", "in_review":
 		return store.TicketStatusReview
 	case "done":
@@ -326,7 +326,7 @@ func StatusToKa(s string) string {
 		return "ready"
 	case store.TicketStatusRunning:
 		return "in_progress"
-	case store.TicketStatusNeedsYou, store.TicketStatusFailed:
+	case store.TicketStatusAwaitingDecision, store.TicketStatusFailed:
 		return "blocked"
 	case store.TicketStatusReview:
 		return "review"

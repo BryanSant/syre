@@ -564,7 +564,7 @@ type ExternalSessionPayload struct {
 	Model      string `json:"model,omitempty"`
 	Cwd        string `json:"cwd"`
 	Branch     string `json:"branch,omitempty"`
-	Status     string `json:"status"` // "working" | "idle" | "needs_you" | "done" | "fail"
+	Status     string `json:"status"` // "working" | "idle" | "awaiting_decision" | "done" | "fail"
 	Title      string `json:"title,omitempty"`
 	Summary    string `json:"summary,omitempty"`
 	// Settlement is the last paragraph of the session's latest reply when idle/done,
@@ -580,7 +580,7 @@ type ExternalSessionPayload struct {
 	Tool string `json:"tool,omitempty"`
 	// Event is the raw hook event (PreToolUse, PostToolUse, Notification, Stop, ...).
 	Event string `json:"event,omitempty"`
-	// Waiting says what a needs_you session waits for ("approve Bash"), when the agent
+	// Waiting says what an awaiting_decision session waits for ("approve Bash"), when the agent
 	// tells.
 	Waiting string `json:"waiting,omitempty"`
 	// Client is the app that started a transcript-observed session, when the agent

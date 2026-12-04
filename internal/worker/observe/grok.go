@@ -37,7 +37,7 @@ type GrokDir struct {
 // grok publishes no live status: status comes from the records, and the grok process
 // holding the session's files (or the only interactive grok in its cwd) marks it
 // alive, as for codex. A session_end hook record ends it. Permission prompts are not
-// recorded, so needs_you is not visible.
+// recorded, so awaiting_decision is not visible.
 type GrokSource struct {
 	Dirs      func() []GrokDir
 	Procs     CodexProcs

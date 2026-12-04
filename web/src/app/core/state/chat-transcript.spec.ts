@@ -180,9 +180,9 @@ describe('transcript reducer', () => {
         },
       });
 
-    it('pending -> needs_you, answering, resolved -> working', () => {
+    it('pending -> awaiting_decision, answering, resolved -> working', () => {
       let s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [ev('status', { status: 'working' }), permission()]);
-      expect(s.status).toBe('needs_you');
+      expect(s.status).toBe('awaiting_decision');
       expect(pendingElicitations(s)).toHaveLength(1);
       s = markAnswering(s, 'el1', 'Allow once');
       const el = ofType<ElicitationItem>(s, 'elicitation')[0];

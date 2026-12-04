@@ -30,7 +30,7 @@ export const COLUMN_LABELS: Record<BoardColumn, string> = {
   backlog: 'Backlog',
   queued: 'Queued',
   running: 'Running',
-  needs_you: 'Needs you',
+  awaiting_decision: 'Awaiting decision',
   review: 'Review',
   done: 'Done',
 };
@@ -111,7 +111,7 @@ const LANE_KEY = 'syre.plan.lanes';
             <div role="row" class="contents">
               <div role="columnheader" class="sy-board-head"><span class="sy-sr-only">Lane</span></div>
               @for (c of board().columns; track c) {
-                <div role="columnheader" class="sy-board-head" [attr.data-column]="c" [class.text-[var(--sy-amber)]]="c === 'needs_you' && countOf(c) > 0">
+                <div role="columnheader" class="sy-board-head" [attr.data-column]="c" [class.text-[var(--sy-amber)]]="c === 'awaiting_decision' && countOf(c) > 0">
                   {{ labels[c] }}
                   <span class="font-mono-ide normal-case tracking-normal" [attr.data-testid]="'count-' + c">{{ countOf(c) }}</span>
                 </div>
@@ -475,14 +475,14 @@ export class PlanViewComponent {
     const it = card.work;
     if (!it) return card.now;
     const who = it.sessionKind === 'terminal' ? 'terminal' : it.agent;
-    const tail = it.stale ? 'machine not reporting' : it.column === 'running' || it.column === 'needs_you' || it.column === 'queued' ? it.now : '';
+    const tail = it.stale ? 'machine not reporting' : it.column === 'running' || it.column === 'awaiting_decision' || it.column === 'queued' ? it.now : '';
     return [who, it.machine, tail].filter(Boolean).join(' · ');
   }
 
   selectCard(card: BoardCard): void {
     if (card.kind !== 'ticket' && card.work) {
       const it = card.work;
-      const e = (it.column === 'needs_you' || it.column === 'review') && (it.column as WorkColumn) ? this.needsYou.entryFor(it.id) : undefined;
+      const e = (it.column === 'awaiting_decision' || it.column === 'review') && (it.column as WorkColumn) ? this.needsYou.entryFor(it.id) : undefined;
       if (e) {
         this.needsYou.open(e.key);
         return;

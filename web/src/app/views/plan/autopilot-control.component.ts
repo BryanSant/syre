@@ -81,10 +81,10 @@ const STATE_LABELS: Record<AutopilotDisplayState, string> = {
         <span data-testid="autopilot-count-running">{{ counts().running }} running</span>
         <span aria-hidden="true">·</span>
         <span
-          [class.text-[var(--sy-amber)]]="counts().needs_you > 0"
+          [class.text-[var(--sy-amber)]]="counts().awaiting_decision > 0"
           data-testid="autopilot-count-needs-you"
         >
-          {{ counts().needs_you }} needs you
+          {{ counts().awaiting_decision }} needs you
         </span>
       </span>
     </div>
@@ -147,7 +147,7 @@ export class AutopilotControlComponent {
     const s = this.effectiveScope();
     const ap = this.fleet.autopilot();
     if (s === 'all') return ap.counts;
-    return this.selectedProjectState()?.counts ?? { dispatchable: 0, running: 0, needs_you: 0, review: 0 };
+    return this.selectedProjectState()?.counts ?? { dispatchable: 0, running: 0, awaiting_decision: 0, review: 0 };
   });
 
   readonly toggleTooltip = computed(() => {

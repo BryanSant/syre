@@ -156,7 +156,7 @@ func ticketPriorityRank(p string) int {
 
 func isWorkInProgressStatus(status string) bool {
 	switch status {
-	case store.TicketStatusRunning, store.TicketStatusNeedsYou, store.TicketStatusReview, store.TicketStatusDone:
+	case store.TicketStatusRunning, store.TicketStatusAwaitingDecision, store.TicketStatusReview, store.TicketStatusDone:
 		return true
 	default:
 		return false
@@ -165,7 +165,7 @@ func isWorkInProgressStatus(status string) bool {
 
 func isContainerActiveStatus(status string) bool {
 	switch status {
-	case store.TicketStatusRunning, store.TicketStatusNeedsYou, store.TicketStatusReview:
+	case store.TicketStatusRunning, store.TicketStatusAwaitingDecision, store.TicketStatusReview:
 		return true
 	default:
 		return false

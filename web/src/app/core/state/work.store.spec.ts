@@ -44,7 +44,7 @@ describe('activity logic', () => {
   it('buckets by activity, with a terminal task status winning', () => {
     expect(bucketOf(act({ task_id: 't' }, 'working'))).toBe('running');
     expect(bucketOf(act({ task_id: 't' }, 'speaking'))).toBe('running');
-    expect(bucketOf(act({ task_id: 't' }, 'asking'))).toBe('needs_you');
+    expect(bucketOf(act({ task_id: 't' }, 'asking'))).toBe('awaiting_decision');
     expect(bucketOf(act({ task_id: 't' }, 'blocked'))).toBe('blocked');
     expect(bucketOf(act({ task_id: 't' }, 'queued'))).toBe('queued');
     expect(bucketOf(act({ task_id: 't' }, 'error'))).toBe('done');
@@ -163,7 +163,7 @@ describe('activity logic', () => {
     const [syre, defGroup, website, other] = groups;
     expect(syre.headline).toBe('Ship mobile questions');
     expect(syre.headlineSource).toBe('orchestrator');
-    expect(syre.counts).toMatchObject({ running: 1, needs_you: 1, queued: 0, done: 0 });
+    expect(syre.counts).toMatchObject({ running: 1, awaiting_decision: 1, queued: 0, done: 0 });
     // Needs-you first.
     expect(syre.items[0].id).toBe('t2');
     expect(syre.items.find((i) => i.id === 't1')?.now).toBe('Run: go test');
@@ -251,13 +251,13 @@ describe('WorkStore + ActivityStore', () => {
     fleet.upsertTask(task('t1', 'queued', { project_id: 'p1' }));
     fleet.upsertTask(task('t2', 'queued', { project_id: 'p1' }));
     const counts = () => work.projectGroups().find((g) => g.projectId === 'p1')!.counts;
-    expect(counts()).toMatchObject({ queued: 2, running: 0, needs_you: 0, done: 0 });
+    expect(counts()).toMatchObject({ queued: 2, running: 0, awaiting_decision: 0, done: 0 });
 
     fleet.upsertTask(task('t1', 'running', { project_id: 'p1' }));
     expect(counts()).toMatchObject({ queued: 1, running: 1 });
 
     activity.apply(act({ task_id: 't1' }, 'asking', { label: 'Allow rm -rf build/?' }));
-    expect(counts()).toMatchObject({ queued: 1, running: 0, needs_you: 1 });
+    expect(counts()).toMatchObject({ queued: 1, running: 0, awaiting_decision: 1 });
     expect(work.itemsByKey()['task:t1'].now).toBe('Allow rm -rf build/?');
 
     // An older report never reverts a newer one.
@@ -266,12 +266,12 @@ describe('WorkStore + ActivityStore', () => {
 
     fleet.upsertTask(task('t1', 'completed', { project_id: 'p1' }));
     fleet.upsertTask(task('t2', 'failed', { project_id: 'p1' }));
-    expect(counts()).toMatchObject({ queued: 0, running: 0, needs_you: 0, done: 2, failed: 1 });
+    expect(counts()).toMatchObject({ queued: 0, running: 0, awaiting_decision: 0, done: 2, failed: 1 });
     expect(work.totals().done).toBe(2);
   });
 
   it('exposes activity per chat and per task, with status fallbacks', () => {
-    orch.sessions.set([chat('c1', 'needs_you', { cwd: '/src/syre' })]);
+    orch.sessions.set([chat('c1', 'awaiting_decision', { cwd: '/src/syre' })]);
     fleet.upsertTask(task('t1', 'running', { project_id: 'p1' }));
     expect(work.chatActivity('c1')?.state).toBe('asking');
     expect(work.taskActivity('t1')?.state).toBe('thinking');

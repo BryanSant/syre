@@ -305,7 +305,7 @@ func (h *Hub) lastAssistantText(ctx context.Context, chatID string) string {
 }
 
 // endCrossReview closes the reviewer and either completes the run (approved) or sends
-// the notes back to the author session, escalating to needs_you past retry_limit.
+// the notes back to the author session, escalating to awaiting_decision past retry_limit.
 func (h *Hub) endCrossReview(ctx context.Context, st *crossReview, approve bool, notesAndVerdict ...string) {
 	h.cross.mu.Lock()
 	delete(h.cross.byReviewer, st.reviewer)
@@ -356,7 +356,7 @@ func (h *Hub) endCrossReview(ctx context.Context, st *crossReview, approve bool,
 		h.cross.mu.Lock()
 		delete(h.cross.byTicket, st.ticketID)
 		h.cross.mu.Unlock()
-		if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusNeedsYou); err == nil && changed {
+		if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusAwaitingDecision); err == nil && changed {
 			h.broadcastFleetUpdate("ticket", updated)
 			h.pulseTicketTransition(ctx, updated, task, st.dig, "")
 		}

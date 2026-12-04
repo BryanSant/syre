@@ -508,19 +508,19 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 
 - Dispatch packet compiler on the hub (target 150–300 tokens) combining ticket objective, acceptance items, repo bindings, `verify_cmd`, tool list, and `contracts` pulled from `interface_digest` of done `blocked_by` tickets.
 - `attempts` table recording machine, account, agent, model, timings, exit, failure category, verify result, tokens and cost; daemon-side failure classifier for tasks (OOM, timeout, disk full, missing tool, verify, agent error, canceled, plus chat-engine auth/usage_limit/rate_limit).
-- Post-run digest extractor on `syred` (target 100–250 tokens) with test-output parsers for common runners (`go test`, jest/vitest, pytest, cargo, gradle, maven, dotnet) and ANSI-stripped tails on failure or `needs_you`.
+- Post-run digest extractor on `syred` (target 100–250 tokens) with test-output parsers for common runners (`go test`, jest/vitest, pytest, cargo, gradle, maven, dotnet) and ANSI-stripped tails on failure or `awaiting_decision`.
 - Edge artifact store (`diff_stat`, `diff`, `stderr`, `log`, `transcript`, `file`) with hub `artifacts` index, fetched on demand with line/byte caps via `inspect`; replace `inspect_git_status`'s uncapped per-file diffs with capped `inspect`.
 - PWA ticket detail view showing attempts and digests.
 
 ### Phase A4: Verification gate, self-repair and cross-agent review
 
 - Daemon verification gate: when a worker finishes and the ticket `verify_cmd` is empty, `syred` runs each binding's `verify_cmd` (repo command, else the project command) in that repo's worktree. A ticket-level `verify_cmd` with one binding runs in that worktree; with several bindings it runs once in `<workdir root>/.syre/tickets/<ticket sid>`. All commands must pass. The digest records the failing repo's command and exit, with passed/failed summed and the failure tail labelled with the repo name.
-- Self-repair loop: on verification failure with `attempt < retry_limit` (default 2), `syred` sends the compact failure tail back into the same worker session as the next prompt at zero Orchestrator token cost; on exhausted retries, transition to `failed` (or `needs_you` when `escalate_on_blocker`) and push the digest.
+- Self-repair loop: on verification failure with `attempt < retry_limit` (default 2), `syred` sends the compact failure tail back into the same worker session as the next prompt at zero Orchestrator token cost; on exhausted retries, transition to `failed` (or `awaiting_decision` when `escalate_on_blocker`) and push the digest.
 - Cross-agent review: when `cross_review` is enabled and verification passes, dispatch a review run on a different agent or model to check the diff against acceptance items; `changes-requested` loops back to the author session like a verify failure, and `approve` proceeds to delivery ([design/delivery.md](./design/delivery.md)).
 
 ### Phase A5: Board pulse and Autopilot loop (Play/Pause, decomposition, expand_scope, fleet stop with grace)
 
-- Board pulse emitter on the hub: debounced (default 20s) push on actionable transitions (completions, `needs_you`, exhausted retries, followups awaiting triage, `needs_decomposition`, expiring directives, board idle) via the fleet-event path for built-in Orchestrators and MCP notification + `pulse` resource for external Orchestrators.
+- Board pulse emitter on the hub: debounced (default 20s) push on actionable transitions (completions, `awaiting_decision`, exhausted retries, followups awaiting triage, `needs_decomposition`, expiring directives, board idle) via the fleet-event path for built-in Orchestrators and MCP notification + `pulse` resource for external Orchestrators.
 - Autopilot Play/Pause loop (per project or global, distinct from emergency Pause everything): scheduler dispatches ready tickets in priority/age order, batches `needs_decomposition` or unbound tickets into a pulse for the Orchestrator to decompose via `manage_work`, and turns Play off with a final pulse when idle.
 - Blocker routing and scope handling: worker questions route to the Orchestrator first when allowed (with receipts and override window) while destructive/ambiguous ones stay in Needs you; followups are triaged by the Orchestrator and auto-created under the same epic when `expand_scope` is on.
 - Graceful fleet/project/machine/session stop with configurable grace period before kill and process-group/job-object cleanup (`syre` + `syred`), plus Play/Pause controls on the PWA Plan board.

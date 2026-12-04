@@ -76,7 +76,7 @@ locality) instead of taxonomy rows.
   - **Several unmerged blockers**: `syred` branches from `base_branch` and runs
     `git merge --no-edit` for each blocker branch in order. On merge conflict, `syred` aborts
     the merge, cleans up the worktree, and reports `conflict` so the ticket moves to
-    `needs_you` with a digest question listing the conflicting files.
+    `awaiting_decision` with a digest question listing the conflicting files.
   - `syred` reports the resulting base commit (`base_sha`) on the provisioned worktree so
     diffs, digests, and delivery retargeting measure only B's own changes, and the dispatch
     packet notes each stacked repo (e.g. `demo: stacked on tk-fnwgh (syre/tk-fnwgh)`).
@@ -107,7 +107,7 @@ categories Autopilot reasons about):
 | `backlog` | not ready | (hidden by default) |
 | `ready` | queued | Queued |
 | `running` | active | Running |
-| `needs_you` | blocked on a human | Needs you |
+| `awaiting_decision` | blocked on a human | Needs you |
 | `review` | awaiting review/delivery | Review |
 | `done` | closed | Done |
 | `failed`, `canceled` | closed | Done (filtered) |

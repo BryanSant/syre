@@ -30,7 +30,7 @@ export type ChatStatus =
   | 'starting'
   | 'idle'
   | 'working'
-  | 'needs_you'
+  | 'awaiting_decision'
   | 'done'
   | 'failed'
   | 'cancelled'

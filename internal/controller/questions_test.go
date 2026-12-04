@@ -366,7 +366,7 @@ func TestQuestionAnsweredInTurnAfterRejection(t *testing.T) {
 	q = cs.waitQuestion(t, chat.ID, "ticket card", func(q store.Question) bool {
 		return len(q.Refs) > 0 && q.Refs[0].Title == "Questions and steering"
 	})
-	if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusNeedsYou {
+	if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusAwaitingDecision {
 		t.Fatalf("chat status while asking: %s", s.Status)
 	}
 	v := cs.postQuestion(t, q, "answer", map[string]any{"option_id": "option_2"})
@@ -398,9 +398,9 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 	cs.send(t, chat, "question")
 	cs.waitReply(t, chat.ID, "Ask result: The question is still open")
 	q := cs.waitQuestion(t, chat.ID, "abandoned question", func(q store.Question) bool { return q.Pending() && q.Abandoned })
-	waitFor(t, 5*time.Second, "chat turn idle while parked in needs_you", func() bool {
+	waitFor(t, 5*time.Second, "chat turn idle while parked in awaiting_decision", func() bool {
 		s := mustSession(t, cs.st, chat.ID)
-		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusNeedsYou
+		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusAwaitingDecision
 	})
 
 	// The agent asks the same question again on a system-initiated turn: same card, now answered in-turn.
@@ -421,9 +421,9 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 	cs.h.AskUserTimeout = 300 * time.Millisecond
 	cs.send(t, chat, "question")
 	q2 := cs.waitQuestion(t, chat.ID, "second abandoned question", func(x store.Question) bool { return x.ID != q.ID && x.Pending() && x.Abandoned })
-	waitFor(t, 5*time.Second, "chat turn idle while parked in needs_you", func() bool {
+	waitFor(t, 5*time.Second, "chat turn idle while parked in awaiting_decision", func() bool {
 		s := mustSession(t, cs.st, chat.ID)
-		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusNeedsYou
+		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusAwaitingDecision
 	})
 	cs.postQuestion(t, q2, "answer", map[string]any{"option_id": "option_1"})
 	cs.waitReply(t, chat.ID, "[Syre] Answer to your earlier question "+q2.SID, `The user chose: "Yes".`)
@@ -461,7 +461,7 @@ func TestSideConversationForkThenAnswerWithSummary(t *testing.T) {
 	if _, raw := cs.api(t, http.MethodGet, "/api/chats", nil); strings.Contains(string(raw), fork.ID) {
 		t.Fatal("side-conversation chat listed")
 	}
-	if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusNeedsYou {
+	if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusAwaitingDecision {
 		t.Fatalf("original disturbed: %s", s.Status)
 	}
 	// A follow-up keeps the same fork.

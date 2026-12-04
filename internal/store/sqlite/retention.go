@@ -22,7 +22,7 @@ var terminalTaskStatuses = sqlList([]string{protocol.TaskStatusCompleted, protoc
 
 // busyChatStatuses are chat statuses retention never touches: mid-turn, blocked on the
 // user, or suspended (held).
-var busyChatStatuses = sqlList([]string{protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusNeedsYou, protocol.ChatStatusSuspended})
+var busyChatStatuses = sqlList([]string{protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision, protocol.ChatStatusSuspended})
 
 var (
 	taskKeepKinds = sqlList(store.TaskEventKeepKinds)

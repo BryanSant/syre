@@ -336,7 +336,7 @@ func (e *StackConflictError) Error() string {
 	return fmt.Sprintf("merge conflict stacking %s in %s", e.Branch, repo)
 }
 
-// QuestionText formats the conflict as an actionable needs_you digest question.
+// QuestionText formats the conflict as an actionable awaiting_decision digest question.
 func (e *StackConflictError) QuestionText() string {
 	repo := strings.TrimSpace(e.RepoName)
 	if repo == "" {

@@ -490,7 +490,7 @@ func TestAskUserBlocksUntilAnswerAndTokenAuth(t *testing.T) {
 	if q.Elicitation == nil || q.Elicitation.Kind != protocol.ElicitQuestion || q.Elicitation.Title != "Which DB?" || len(q.Elicitation.Options) != 2 || q.TurnID != turn {
 		t.Fatalf("question event: %+v", q)
 	}
-	if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusNeedsYou {
+	if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusAwaitingDecision {
 		t.Fatalf("status while asking: %q", s.Status)
 	}
 	select {

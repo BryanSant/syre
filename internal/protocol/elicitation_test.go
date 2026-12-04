@@ -130,7 +130,7 @@ func TestFormatElicitationTextGolden(t *testing.T) {
 	}
 }
 
-func TestRunDigestNeedsYouPermissionGolden(t *testing.T) {
+func TestRunDigestAwaitingDecisionPermissionGolden(t *testing.T) {
 	el := &AgentElicitation{
 		ID:     "perm-1",
 		Kind:   ElicitPermission,
@@ -145,7 +145,7 @@ func TestRunDigestNeedsYouPermissionGolden(t *testing.T) {
 	d := RunDigest{
 		TicketSID: "tk-ka8r5",
 		Attempt:   1,
-		Status:    DigestStatusNeedsYou,
+		Status:    DigestStatusAwaitingDecision,
 		Machine:   "mini-mac",
 		Agent:     "agy",
 		Question:  &DigestQuestion{Text: FormatElicitationText(el)},
@@ -154,7 +154,7 @@ func TestRunDigestNeedsYouPermissionGolden(t *testing.T) {
 	want := strings.Join([]string{
 		"ticket: tk-ka8r5",
 		"attempt: 1",
-		"status: needs_you",
+		"status: awaiting_decision",
 		"machine: mini-mac (agy)",
 		"question:",
 		`  text: "permission: run ls -la"`,

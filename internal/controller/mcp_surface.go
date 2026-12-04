@@ -923,7 +923,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			}
 			if updated.Status != prevStatus {
 				switch updated.Status {
-				case store.TicketStatusReview, store.TicketStatusFailed, store.TicketStatusNeedsYou:
+				case store.TicketStatusReview, store.TicketStatusFailed, store.TicketStatusAwaitingDecision:
 					s.hub.pulseTicketTransition(ctx, updated, nil, nil, "")
 				case store.TicketStatusDone, store.TicketStatusCanceled:
 					s.hub.closeTicketChats(ctx, updated.ID)

@@ -9,7 +9,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// copilotStatuses is the status line of a copilot session (with what a needs_you
+// copilotStatuses is the status line of a copilot session (with what a awaiting_decision
 // status waits for), its turn ends and its finished tool calls.
 func copilotStatuses(evs []protocol.AgentChatEvent) []string {
 	var got []string
@@ -67,11 +67,11 @@ func TestCopilotAllowedCommandNeverWaits(t *testing.T) {
 		"working", "tool:completed", "turn_end:end_turn", "idle")
 }
 
-// The user approves the command after 16 s: needs_you for the wait, then working.
+// The user approves the command after 16 s: awaiting_decision for the wait, then working.
 func TestCopilotPermissionApproved(t *testing.T) {
 	checkCopilotStatuses(t, copilotSequence(t, "syre-perm-b"),
 		"working",
-		"needs_you: approve shell: touch syre-perm-b.txt && echo made-b",
+		"awaiting_decision: approve shell: touch syre-perm-b.txt && echo made-b",
 		"working", "tool:completed", "turn_end:end_turn", "idle")
 }
 
@@ -79,7 +79,7 @@ func TestCopilotPermissionApproved(t *testing.T) {
 func TestCopilotPermissionDenied(t *testing.T) {
 	checkCopilotStatuses(t, copilotSequence(t, "syre-perm-d"),
 		"working",
-		"needs_you: approve shell: touch syre-perm-d.txt && echo made-d",
+		"awaiting_decision: approve shell: touch syre-perm-d.txt && echo made-d",
 		"working", "tool:failed", "turn_end:cancelled", "idle")
 }
 
@@ -88,7 +88,7 @@ func TestCopilotPermissionDenied(t *testing.T) {
 func TestCopilotPermissionCancelled(t *testing.T) {
 	checkCopilotStatuses(t, copilotSequence(t, "syre-perm-c"),
 		"working",
-		"needs_you: approve shell: touch syre-perm-c.txt && echo made-c",
+		"awaiting_decision: approve shell: touch syre-perm-c.txt && echo made-c",
 		"turn_end:cancelled", "idle")
 }
 
@@ -96,7 +96,7 @@ func TestCopilotPermissionCancelled(t *testing.T) {
 func TestCopilotAskUserWaits(t *testing.T) {
 	checkCopilotStatuses(t, copilotSequence(t, "which color"),
 		"working",
-		"needs_you: answer: Which color do you prefer?",
+		"awaiting_decision: answer: Which color do you prefer?",
 		"working", "tool:completed", "turn_end:end_turn", "idle")
 }
 
@@ -104,7 +104,7 @@ func TestCopilotAskUserWaits(t *testing.T) {
 func TestCopilotPlanApprovalWaits(t *testing.T) {
 	checkCopilotStatuses(t, copilotSequence(t, "Plan adding"),
 		"working", "tool:completed", "tool:completed", "tool:completed",
-		"needs_you: approve plan: Create `hello.txt` in the repository root containing exactly `hi`.",
+		"awaiting_decision: approve plan: Create `hello.txt` in the repository root containing exactly `hi`.",
 		"working", "tool:completed", "turn_end:end_turn", "idle")
 }
 
@@ -113,7 +113,7 @@ func TestCopilotPlanApprovalWaits(t *testing.T) {
 func TestCopilotPermissionAcrossReads(t *testing.T) {
 	lines := copilotSequence(t, "syre-perm-b")
 	i := bytes.Index(lines, []byte(`{"type":"permission.completed"`))
-	checkCopilotStatuses(t, lines[:i], "working", "needs_you: approve shell: touch syre-perm-b.txt && echo made-b")
+	checkCopilotStatuses(t, lines[:i], "working", "awaiting_decision: approve shell: touch syre-perm-b.txt && echo made-b")
 	checkCopilotStatuses(t, lines[i:], "working", "tool:completed", "turn_end:end_turn", "idle")
 
 	lines = copilotSequence(t, "which color")
@@ -132,8 +132,8 @@ func TestCopilotPermissionsInParallel(t *testing.T) {
 {"type":"permission.completed","data":{"requestId":"r3","result":{"kind":"denied-interactively-by-user"}},"timestamp":"2026-11-28T17:34:13.000Z"}
 `)
 	checkCopilotStatuses(t, lines,
-		"working", "needs_you: approve shell: make a", "needs_you: approve write: /work/demo/b.txt", "working",
-		"needs_you: approve mcp: github/Create issue", "working")
+		"working", "awaiting_decision: approve shell: make a", "awaiting_decision: approve write: /work/demo/b.txt", "working",
+		"awaiting_decision: approve mcp: github/Create issue", "working")
 }
 
 // A permission prompt shows a read-only card with the tool and its command, resolved by

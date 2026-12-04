@@ -255,9 +255,9 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	cs.h.SchedulePending(ctx)
 
 	// A login problem is the user's to fix, never retried: Needs you (SYR-DNFEV).
-	waitFor(t, 10*time.Second, "auth error ticket reaches needs_you with a digest", func() bool {
+	waitFor(t, 10*time.Second, "auth error ticket reaches awaiting_decision with a digest", func() bool {
 		cur, err := cs.st.GetTicket(ctx, tkErr.ID)
-		if err != nil || cur.Status != store.TicketStatusNeedsYou {
+		if err != nil || cur.Status != store.TicketStatusAwaitingDecision {
 			return false
 		}
 		tasks, _ := cs.st.ListTasksByTicket(ctx, tkErr.ID)
@@ -285,7 +285,7 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 		t.Fatalf("cancel auth ticket: %d %s", code, raw)
 	}
 
-	// 4. Elicitation ("ask") -> ticket needs_you, answered -> running -> review.
+	// 4. Elicitation ("ask") -> ticket awaiting_decision, answered -> running -> review.
 	waitFor(t, 3*time.Second, "autopilot auto-off after tkErr", func() bool {
 		p, err := cs.st.GetProject(ctx, proj.ID)
 		return err == nil && !p.Autopilot
@@ -306,9 +306,9 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkAsk.ID, RepoID: repo.ID})
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 10*time.Second, "ask ticket enters needs_you", func() bool {
+	waitFor(t, 10*time.Second, "ask ticket enters awaiting_decision", func() bool {
 		cur, err := cs.st.GetTicket(ctx, tkAsk.ID)
-		return err == nil && cur.Status == store.TicketStatusNeedsYou
+		return err == nil && cur.Status == store.TicketStatusAwaitingDecision
 	})
 	chatsAsk, _ := cs.st.ListChatSessionsByTicket(ctx, tkAsk.ID)
 	if len(chatsAsk) == 0 {

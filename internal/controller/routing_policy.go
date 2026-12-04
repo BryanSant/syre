@@ -620,7 +620,7 @@ func (h *Hub) activeRoutingCounts(ctx context.Context) map[string]int {
 				continue
 			}
 			switch cs.Status {
-			case protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusNeedsYou:
+			case protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision:
 				if id := strings.TrimSpace(cs.AccountID); id != "" {
 					counts[id]++
 				}

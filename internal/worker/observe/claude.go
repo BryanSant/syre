@@ -255,7 +255,7 @@ func claudeLiveStatus(s string) string {
 	case "busy", "shell": // shell: a shell command runs in the session
 		return protocol.ChatStatusWorking
 	case "waiting":
-		return protocol.ChatStatusNeedsYou
+		return protocol.ChatStatusAwaitingDecision
 	default:
 		return protocol.ChatStatusIdle
 	}

@@ -58,7 +58,7 @@ import { tokensFromChat } from '../../shared/token-format';
         } @else if (it.sessionKind !== 'terminal') {
           <sy-adopt-button [taskId]="it.id" [agent]="it.agent" [status]="it.status" />
         }
-        @if (it.kind === 'chat' && (it.status === 'working' || it.status === 'starting' || it.status === 'needs_you')) {
+        @if (it.kind === 'chat' && (it.status === 'working' || it.status === 'starting' || it.status === 'awaiting_decision')) {
           <button type="button" class="sy-btn sy-btn-sm sy-btn-danger" data-testid="session-stop-turn" (click)="agentChat.cancel(it.id)" aria-label="Stop the turn">
             <app-icon name="stop" [size]="10" />
             Stop

@@ -26,7 +26,7 @@ function makeProjectState(id: string, name: string, overrides: Partial<Autopilot
     global: false,
     fleet_paused: false,
     state: 'paused',
-    counts: { dispatchable: 0, running: 0, needs_you: 0, review: 0 },
+    counts: { dispatchable: 0, running: 0, awaiting_decision: 0, review: 0 },
     ...overrides,
   };
 }
@@ -57,14 +57,14 @@ describe('AutopilotControlComponent', () => {
       global: false,
       fleet_paused: false,
       state: 'paused',
-      counts: { dispatchable: 3, running: 1, needs_you: 1, review: 0 },
+      counts: { dispatchable: 3, running: 1, awaiting_decision: 1, review: 0 },
       projects: [
         makeProjectState('p1', 'Billing', {
-          counts: { dispatchable: 2, running: 1, needs_you: 0, review: 0 },
+          counts: { dispatchable: 2, running: 1, awaiting_decision: 0, review: 0 },
         }),
         makeProjectState('p2', 'Search', {
           state: 'finished',
-          counts: { dispatchable: 0, running: 0, needs_you: 0, review: 2 },
+          counts: { dispatchable: 0, running: 0, awaiting_decision: 0, review: 2 },
         }),
       ],
     });
@@ -95,15 +95,15 @@ describe('AutopilotControlComponent', () => {
       global: false,
       fleet_paused: false,
       state: 'finished',
-      counts: { dispatchable: 0, running: 0, needs_you: 0, review: 3 },
+      counts: { dispatchable: 0, running: 0, awaiting_decision: 0, review: 3 },
       projects: [
         makeProjectState('p1', 'Billing', {
           state: 'finished',
-          counts: { dispatchable: 0, running: 0, needs_you: 0, review: 1 },
+          counts: { dispatchable: 0, running: 0, awaiting_decision: 0, review: 1 },
         }),
         makeProjectState('p2', 'Search', {
           state: 'finished',
-          counts: { dispatchable: 0, running: 0, needs_you: 0, review: 2 },
+          counts: { dispatchable: 0, running: 0, awaiting_decision: 0, review: 2 },
         }),
       ],
     });
@@ -123,7 +123,7 @@ describe('AutopilotControlComponent', () => {
       global: true,
       fleet_paused: false,
       state: 'playing',
-      counts: { dispatchable: 3, running: 1, needs_you: 1, review: 0 },
+      counts: { dispatchable: 3, running: 1, awaiting_decision: 1, review: 0 },
       projects: [makeProjectState('p1', 'Billing', { play: true, global: true, state: 'playing' })],
     };
     api.updateSettings.mockResolvedValue({ ...fleet.settings(), autopilot_global: true });

@@ -8,8 +8,8 @@ import (
 const (
 	// MaxElicitationTextChars caps readable elicitation text stored in RunDigest.Question.Text.
 	MaxElicitationTextChars = 120
-	// PulseNeedsYouExcerptMaxChars caps the needs_you excerpt shown on a BoardPulse Trigger line.
-	PulseNeedsYouExcerptMaxChars = 60
+	// PulseAwaitingDecisionExcerptMaxChars caps the awaiting_decision excerpt shown on a BoardPulse Trigger line.
+	PulseAwaitingDecisionExcerptMaxChars = 60
 )
 
 // FormatElicitationText renders an elicitation as a short, human-readable line with raw
@@ -69,9 +69,9 @@ func FormatElicitationText(el *AgentElicitation) string {
 	return truncateRunesEllipsis("permission: "+fallback, MaxElicitationTextChars)
 }
 
-// FormatPulseNeedsYouExcerpt formats a digest question/permission string into a <=60-char
+// FormatPulseAwaitingDecisionExcerpt formats a digest question/permission string into a <=60-char
 // excerpt suitable for the BoardPulse Trigger line (e.g. "permission to run ls -la").
-func FormatPulseNeedsYouExcerpt(text string) string {
+func FormatPulseAwaitingDecisionExcerpt(text string) string {
 	s := cleanElicitationFragment(text)
 	if s == "" {
 		return ""
@@ -79,7 +79,7 @@ func FormatPulseNeedsYouExcerpt(text string) string {
 	if strings.HasPrefix(strings.ToLower(s), "permission: ") {
 		s = "permission to " + strings.TrimSpace(s[len("permission: "):])
 	}
-	return truncateRunesEllipsis(s, PulseNeedsYouExcerptMaxChars)
+	return truncateRunesEllipsis(s, PulseAwaitingDecisionExcerptMaxChars)
 }
 
 func permissionVerbForPath(kind, name string) string {

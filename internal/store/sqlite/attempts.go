@@ -69,7 +69,7 @@ func upsertAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) (store.At
 	if found {
 		// A lease expiry must not wipe an attempt that already finished.
 		if a.Status == store.AttemptFailed && a.FailureCategory == protocol.ErrKindLost &&
-			prev.Status != "" && prev.Status != store.AttemptNeedsYou {
+			prev.Status != "" && prev.Status != store.AttemptAwaitingDecision {
 			return prev, nil
 		}
 		merged := mergeAttempt(prev, a)

@@ -753,7 +753,7 @@ func (u *updateMgr) busyByWorker(ctx context.Context) map[string]busyCount {
 				continue
 			}
 			for _, cs := range sessions {
-				if cs.Status == protocol.ChatStatusWorking || cs.Status == protocol.ChatStatusNeedsYou {
+				if cs.Status == protocol.ChatStatusWorking || cs.Status == protocol.ChatStatusAwaitingDecision {
 					b := out[w.ID]
 					b.chats++
 					out[w.ID] = b

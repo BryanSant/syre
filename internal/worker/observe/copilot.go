@@ -480,7 +480,7 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 //     message (its text), with status working;
 //   - tool.execution_start/complete: tool_call running, then completed or failed with
 //     the result;
-//   - permission.requested: status needs_you, its Text saying what the prompt waits for;
+//   - permission.requested: status awaiting_decision, its Text saying what the prompt waits for;
 //     the same event carries an elicitation (the tool and its command, read-only: it
 //     is answered in the agent's own terminal) that permission.completed (or the end of
 //     the session) resolves; permission.completed: working again, unless the prompt was cancelled (the abort
@@ -523,7 +523,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 	}
 	set := func(s string, at time.Time) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at) }
 	needsYou := func(at time.Time) {
-		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusNeedsYou, Text: prompts[0].what}, at)
+		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusAwaitingDecision, Text: prompts[0].what}, at)
 	}
 	drop := func(id string) bool {
 		n := len(prompts)
@@ -538,7 +538,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 		switch {
 		case len(prompts) > 0:
 			needsYou(at)
-		case status == protocol.ChatStatusNeedsYou || status == "":
+		case status == protocol.ChatStatusAwaitingDecision || status == "":
 			set(protocol.ChatStatusWorking, at)
 		}
 	}

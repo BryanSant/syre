@@ -1427,7 +1427,7 @@ func (h *Hub) setAskingActivity(cs store.ChatSession, q store.Question) {
 	})
 }
 
-// markChatWaitingForQuestion transitions an idle/done chat into needs_you and
+// markChatWaitingForQuestion transitions an idle/done chat into awaiting_decision and
 // ActivityAsking when a post-turn question (such as a prose question) is created.
 func (h *Hub) markChatWaitingForQuestion(ctx context.Context, q store.Question) {
 	if q.ChatID == "" || !q.Pending() {
@@ -1443,7 +1443,7 @@ func (h *Hub) markChatWaitingForQuestion(ctx context.Context, q store.Question) 
 	}
 	if cs.Status == protocol.ChatStatusDone || cs.Status == protocol.ChatStatusIdle {
 		before := cs
-		cs.Status = protocol.ChatStatusNeedsYou
+		cs.Status = protocol.ChatStatusAwaitingDecision
 		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
 			rt.mu.Unlock()
 			return
@@ -1455,12 +1455,12 @@ func (h *Hub) markChatWaitingForQuestion(ctx context.Context, q store.Question) 
 		return
 	}
 	rt.mu.Unlock()
-	if cs.Status == protocol.ChatStatusNeedsYou {
+	if cs.Status == protocol.ChatStatusAwaitingDecision {
 		h.setAskingActivity(cs, q)
 	}
 }
 
-// settleParkedChatIfDone transitions a parked needs_you chat back to done (and
+// settleParkedChatIfDone transitions a parked awaiting_decision chat back to done (and
 // ActivityDone) once its last pending question is closed and no engine turn is running.
 func (h *Hub) settleParkedChatIfDone(ctx context.Context, chatID string) {
 	if chatID == "" || h.hasPendingQuestions(ctx, chatID) {
@@ -1474,7 +1474,7 @@ func (h *Hub) settleParkedChatIfDone(ctx context.Context, chatID string) {
 		return
 	}
 	cs, err := h.store.GetChatSession(ctx, chatID)
-	if err != nil || cs.Status != protocol.ChatStatusNeedsYou {
+	if err != nil || cs.Status != protocol.ChatStatusAwaitingDecision {
 		rt.mu.Unlock()
 		return
 	}
@@ -1504,7 +1504,7 @@ func (h *Hub) onChatIdle(cs store.ChatSession) {
 		return
 	}
 	h.goBackground(func(ctx context.Context) {
-		if cs.Status != protocol.ChatStatusNeedsYou {
+		if cs.Status != protocol.ChatStatusAwaitingDecision {
 			h.expireElicitationQuestions(ctx, cs.ID)
 		}
 		if cs.FleetTools && chatIdle(cs.Status) {
@@ -1546,7 +1546,7 @@ func (h *Hub) snoozeQuestion(ctx context.Context, id string, d time.Duration) (s
 // snooze:
 //   - a new turn in the asking chat (its status leaves an idle state: idle, done,
 //     failed, cancelled), whoever started it;
-//   - the asking chat starts waiting on the user (its status changes into needs_you),
+//   - the asking chat starts waiting on the user (its status changes into awaiting_decision),
 //     unless it is the snoozed question's own prompt being shown again;
 //   - a new question from the asking chat, or a re-ask of the snoozed question;
 //   - a comment on the asking chat's ticket.
@@ -1597,16 +1597,16 @@ func (h *Hub) wakeSnoozed(ctx context.Context, chatID, skipID, why string) {
 }
 
 // snoozeWakeOnTransition reports whether a chat status change (or a new engine turn
-// starting from a parked needs_you session) is activity that wakes the chat's snoozed
+// starting from a parked awaiting_decision session) is activity that wakes the chat's snoozed
 // questions, and which question's own prompt it is (not a wake for that one).
 func snoozeWakeOnTransition(before, after string, ev protocol.AgentChatEvent, turnStarted bool) (why, skipElicitation string, ok bool) {
 	switch {
-	case after == protocol.ChatStatusNeedsYou && before != protocol.ChatStatusNeedsYou:
+	case after == protocol.ChatStatusAwaitingDecision && before != protocol.ChatStatusAwaitingDecision:
 		if ev.Elicitation != nil {
 			skipElicitation = ev.Elicitation.ID
 		}
 		return "the session waits on the user", skipElicitation, true
-	case (chatIdle(before) || turnStarted) && !chatIdle(after) && after != protocol.ChatStatusStarting && after != protocol.ChatStatusSuspended && after != protocol.ChatStatusNeedsYou:
+	case (chatIdle(before) || turnStarted) && !chatIdle(after) && after != protocol.ChatStatusStarting && after != protocol.ChatStatusSuspended && after != protocol.ChatStatusAwaitingDecision:
 		return "a new turn started", "", true
 	}
 	return "", "", false

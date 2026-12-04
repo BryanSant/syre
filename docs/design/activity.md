@@ -401,7 +401,7 @@ tooltip of the "Load over the last" label and is repeated in Settings → Machin
   observed sessions and chats are placed by their directory when it falls under a project's repo
   on the same machine (longest match); everything else is under **Other work**. Scratch
   terminals, shells and the orchestrator chat itself are not work items. Each group has counts
-  `running` / `queued` / `needs_you` / `blocked` / `done` (+ `failed`): the bucket comes from the
+  `running` / `queued` / `awaiting_decision` / `blocked` / `done` (+ `failed`): the bucket comes from the
   activity (asking → needs you, blocked, queued, done/error → done, else running), and a final
   task status always counts as done. Groups needing the user come first; Other work is last.
 

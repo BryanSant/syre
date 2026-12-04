@@ -43,7 +43,7 @@ type MuseDir struct {
 // muse publishes no live status, so status comes from the records, and the muse process
 // holding the session's files (or the only interactive muse in its cwd) marks it alive, as
 // for codex. Human-pending approval records (payload kind "approval") and
-// user_input_prompt_requested set needs_you until resolved.
+// user_input_prompt_requested set awaiting_decision until resolved.
 type MuseSource struct {
 	Dirs      func() []MuseDir
 	Procs     CodexProcs
@@ -440,14 +440,14 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 			switch ev.Kind {
 			case "requested":
 				if ev.PresentationPhase == "" || ev.PresentationPhase == "human_pending" {
-					status(protocol.ChatStatusNeedsYou, at)
+					status(protocol.ChatStatusAwaitingDecision, at)
 				}
 			case "automated_review_completed":
 				if ev.Status != "" && ev.Status != "approved" {
-					status(protocol.ChatStatusNeedsYou, at)
+					status(protocol.ChatStatusAwaitingDecision, at)
 				}
 			case "decision_applied", "already_terminal":
-				if st.status == protocol.ChatStatusNeedsYou {
+				if st.status == protocol.ChatStatusAwaitingDecision {
 					status(protocol.ChatStatusWorking, at)
 				}
 			}
@@ -463,9 +463,9 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 				status(protocol.ChatStatusWorking, at)
 			}
 		case "user_input_prompt_requested":
-			status(protocol.ChatStatusNeedsYou, at)
+			status(protocol.ChatStatusAwaitingDecision, at)
 		case "user_input_prompt_settled":
-			if st.status == protocol.ChatStatusNeedsYou {
+			if st.status == protocol.ChatStatusAwaitingDecision {
 				status(protocol.ChatStatusWorking, at)
 			}
 		case "assistant_message_committed":

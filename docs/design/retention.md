@@ -30,7 +30,7 @@ summaries never shorter than the detail they summarise) and stored in `settings`
 
 - Anything belonging to a task that is not finished (`completed`, `failed`, `canceled`).
   A task that runs again loses its `compacted_at` and is compacted again later.
-- Chats that are busy (`starting`, `working`, `needs_you`) or suspended, held, or waiting
+- Chats that are busy (`starting`, `working`, `awaiting_decision`) or suspended, held, or waiting
   on an open question or user request.
 - **Pinned work.** A Keep toggle (chat header, Work session strip, Plan review panel;
   `PUT /api/{tasks,chats}/{id}/keep`) sets `keep`; pinned tasks and chats, and their

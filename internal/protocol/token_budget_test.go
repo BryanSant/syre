@@ -112,7 +112,7 @@ func TestProtocolTokenBudgets(t *testing.T) {
 				}
 				triggers = append(triggers,
 					PulseTrigger{Kind: PulseTriggerFailed, TicketSID: "SYR-9F001", Category: ErrKindVerify, Followups: 1},
-					PulseTrigger{Kind: PulseTriggerNeedsYou, TicketSID: "SYR-9N001", Category: "question"},
+					PulseTrigger{Kind: PulseTriggerAwaitingDecision, TicketSID: "SYR-9N001", Category: "question"},
 					PulseTrigger{Kind: PulseTriggerNeedsDecomposition, TicketSIDs: []string{"SYR-9D001", "SYR-9D002", "SYR-9D003", "SYR-9D004"}},
 					PulseTrigger{Kind: PulseTriggerDirectiveExpiring, Summary: "dir-01 machine.pause win-desk expiring"},
 				)
@@ -125,8 +125,8 @@ func TestProtocolTokenBudgets(t *testing.T) {
 					Ready:          42,
 					Dispatchable:   19,
 					Running:        14,
-					NeedsYou:       6,
-					NeedsYouSIDs:   []string{"SYR-9N001", "SYR-9N002", "SYR-9N003", "SYR-9N004"},
+					AwaitingDecision:     6,
+					AwaitingDecisionSIDs: []string{"SYR-9N001", "SYR-9N002", "SYR-9N003", "SYR-9N004"},
 					Review:         11,
 					Triggers:       triggers,
 				}

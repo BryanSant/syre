@@ -116,7 +116,7 @@ func TestOOMRetriesOnALargerMachineThenAsks(t *testing.T) {
 	big := cs.connectWorker(t, info("w-big", 65536), nil, "w-big")
 	failRun(big)
 	// Nothing is larger than the big machine: a person decides.
-	waitFor(t, 3*time.Second, "ticket needs you", func() bool { return status() == store.TicketStatusNeedsYou })
+	waitFor(t, 3*time.Second, "ticket needs you", func() bool { return status() == store.TicketStatusAwaitingDecision })
 	attempts, _ := cs.st.ListAttempts(ctx, tk.ID, "")
 	oom := 0
 	for _, a := range attempts {

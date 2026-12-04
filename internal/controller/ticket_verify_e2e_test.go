@@ -224,7 +224,7 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 		return len(chatsFail) > 0 && !isOpen(chatsFail[0].ID)
 	})
 
-	// 3. Always-failing verify command with autonomy.escalate_on_blocker=true -> needs_you.
+	// 3. Always-failing verify command with autonomy.escalate_on_blocker=true -> awaiting_decision.
 	// Wait for autopilot auto-off after tkFail emptied the board, then re-enable Play.
 	waitFor(t, 3*time.Second, "autopilot auto-off after tkFail", func() bool {
 		p, err := cs.st.GetProject(ctx, proj.ID)
@@ -237,7 +237,7 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 	tkEsc, err := cs.st.CreateTicket(ctx, store.Ticket{
 		ProjectID: proj.ID,
 		Kind:      store.TicketKindBug,
-		Title:     "Broken verify escalates to needs_you",
+		Title:     "Broken verify escalates to awaiting_decision",
 		Status:    store.TicketStatusReady,
 		VerifyCmd: alwaysFailCmd,
 		Autonomy:  store.AutonomyPolicy{EscalateOnBlocker: &escalate},
@@ -249,14 +249,14 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkEsc.ID, RepoID: repo.ID})
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 15*time.Second, "escalated ticket reaches needs_you on attempt 2", func() bool {
+	waitFor(t, 15*time.Second, "escalated ticket reaches awaiting_decision on attempt 2", func() bool {
 		cur, err := cs.st.GetTicket(ctx, tkEsc.ID)
-		return err == nil && cur.Status == store.TicketStatusNeedsYou && cur.Attempt == 2
+		return err == nil && cur.Status == store.TicketStatusAwaitingDecision && cur.Attempt == 2
 	})
 
 	curEsc, _ := cs.st.GetTicket(ctx, tkEsc.ID)
 	if curEsc.Lease != nil {
-		t.Fatalf("expected lease released on escalated needs_you ticket")
+		t.Fatalf("expected lease released on escalated awaiting_decision ticket")
 	}
 	tasksEsc, _ := cs.st.ListTasksByTicket(ctx, tkEsc.ID)
 	if len(tasksEsc) == 0 {

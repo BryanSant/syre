@@ -15,8 +15,8 @@ export function statusLook(status: ChatStatus | string): PillLook {
       return { label: 'Starting', cls: 'text-[var(--sy-blue)] bg-[var(--sy-blue-soft)]', dot: 'pulse' };
     case 'working':
       return { label: 'Working', cls: 'text-[var(--sy-blue)] bg-[var(--sy-blue-soft)]', dot: 'wrench' };
-    case 'needs_you':
-      return { label: 'Needs you', cls: 'text-[var(--sy-amber)] bg-[var(--sy-amber-soft)]', dot: 'pulse' };
+    case 'awaiting_decision':
+      return { label: 'Awaiting decision', cls: 'text-[var(--sy-amber)] bg-[var(--sy-amber-soft)]', dot: 'pulse' };
     case 'done':
       return { label: 'Done', cls: 'text-[var(--sy-green)] bg-[var(--sy-green-soft)]', dot: 'check' };
     case 'failed':
@@ -67,7 +67,7 @@ export function activityPillLook(
         };
       case 'asking':
         return {
-          look: statusLook('needs_you'),
+          look: statusLook('awaiting_decision'),
           detail: activity.label || '',
         };
     }
@@ -91,7 +91,7 @@ export function activityTranscriptSubtitle(activity: SessionActivity | null | un
   }
 }
 
-/** Chat status pill: starting, thinking, working (+ latest tool), outputting, needs you, done, failed, cancelled. */
+/** Chat status pill: starting, thinking, working (+ latest tool), outputting, awaiting decision, done, failed, cancelled. */
 @Component({
   selector: 'sy-status-pill',
   standalone: true,

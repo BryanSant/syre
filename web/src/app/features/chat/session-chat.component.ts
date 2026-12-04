@@ -232,7 +232,7 @@ export class SessionChatComponent {
   readonly busy = computed(() => ['working', 'starting'].includes(this.transcript().status));
   readonly turnRunning = computed(() => {
     const st = this.transcript().status;
-    return st === 'working' || st === 'starting' || st === 'needs_you';
+    return st === 'working' || st === 'starting' || st === 'awaiting_decision';
   });
   /** Chat ID waiting to clear once its running turn finishes. */
   private readonly queuedClearChatId = signal<string | null>(null);
@@ -244,7 +244,7 @@ export class SessionChatComponent {
   readonly blocked = computed(() => this.transcript().status === 'suspended' || this.released());
   readonly dormant = computed(() => {
     const s = this.session();
-    if (!s || this.blocked() || this.busy() || this.transcript().status === 'needs_you') return false;
+    if (!s || this.blocked() || this.busy() || this.transcript().status === 'awaiting_decision') return false;
     if (this.transcript().items.length === 0 && !s.agent_session_id) return false;
     return !chatAlive(s, this.fleet.workers());
   });
@@ -304,7 +304,7 @@ export class SessionChatComponent {
         untracked(() => this.queuedClearChatId.set(null));
         return;
       }
-      if (st === 'working' || st === 'starting' || st === 'needs_you') return;
+      if (st === 'working' || st === 'starting' || st === 'awaiting_decision') return;
       untracked(() => {
         this.queuedClearChatId.set(null);
         if (st === 'done' || st === 'idle') {

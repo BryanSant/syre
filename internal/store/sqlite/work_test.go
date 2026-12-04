@@ -455,8 +455,8 @@ func TestTicketRollupsComputed(t *testing.T) {
 	if err := st.AddTicketEdge(ctx, tBlockedByEdge.ID, tRun.ID); err != nil {
 		t.Fatal(err)
 	}
-	// Under epic2: 1 needs_you (counts as blocked), 1 ready blocked by tDone (NOT blocked since blocker is done).
-	_, _ = st.CreateTicket(ctx, store.Ticket{ParentID: epic2.ID, Kind: store.TicketKindBug, Title: "Needs human", Status: store.TicketStatusNeedsYou})
+	// Under epic2: 1 awaiting_decision (counts as blocked), 1 ready blocked by tDone (NOT blocked since blocker is done).
+	_, _ = st.CreateTicket(ctx, store.Ticket{ParentID: epic2.ID, Kind: store.TicketKindBug, Title: "Needs human", Status: store.TicketStatusAwaitingDecision})
 	tUnblocked, _ := st.CreateTicket(ctx, store.Ticket{ParentID: epic2.ID, Kind: store.TicketKindChore, Title: "Ready", Status: store.TicketStatusReady})
 	if err := st.AddTicketEdge(ctx, tUnblocked.ID, tDone.ID); err != nil {
 		t.Fatal(err)

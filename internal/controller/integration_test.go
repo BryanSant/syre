@@ -1058,7 +1058,7 @@ func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
 		ExternalID: "ssh-claude-99",
 		Agent:      "claude",
 		Cwd:        "/tmp/ad-hoc-scratch",
-		Status:     "needs_you",
+		Status:     "awaiting_decision",
 		Source:     "passive",
 	})
 	fallback, err := externalTask(ctx, st, "w-match", "ssh-claude-99")

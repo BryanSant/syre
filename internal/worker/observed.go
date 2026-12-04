@@ -74,7 +74,7 @@ type observedState struct {
 	ancestors []int     // parent PID chain, nearest first
 	lastWrite time.Time // the transcript's mtime
 	emitted   bool
-	// recWaiting is what a needs_you status from the records waits for (its Text).
+	// recWaiting is what an awaiting_decision status from the records waits for (its Text).
 	recWaiting string
 	// lastMessage is the latest top-level assistant message in the current turn,
 	// used to populate Settlement when the session reaches idle/done.
@@ -371,7 +371,7 @@ func (o *observedSessions) handle(u observe.Update) {
 	}
 	p.Waiting = ""
 	switch {
-	case p.Status != protocol.ChatStatusNeedsYou:
+	case p.Status != protocol.ChatStatusAwaitingDecision:
 	case s.Status != "":
 		p.Waiting = s.Waiting
 	default:

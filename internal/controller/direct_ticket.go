@@ -22,7 +22,7 @@ var directTicketFrom = map[string]bool{
 	store.TicketStatusBacklog:  true,
 	store.TicketStatusReady:    true,
 	store.TicketStatusReview:   true,
-	store.TicketStatusNeedsYou: true,
+	store.TicketStatusAwaitingDecision: true,
 	store.TicketStatusFailed:   true,
 }
 
@@ -52,10 +52,10 @@ func (h *Hub) startDirectTicket(ctx context.Context, taskID, ticketID string) (s
 
 // endDirectTicketSession moves on the ticket of a direct session that just ended, once
 // no other direct session is live on it: to review when the sessions since the one that
-// moved it to running left changes; else to needs_you when this one failed (an
+// moved it to running left changes; else to awaiting_decision when this one failed (an
 // interactive exit code is not a verdict on the ticket, so never failed); else back to
 // the status it came from (backlog when unknown). A ticket that holds a lease, or that
-// is no longer running or needs_you (the user or autopilot moved it), is left alone.
+// is no longer running or awaiting_decision (the user or autopilot moved it), is left alone.
 func (h *Hub) endDirectTicketSession(ctx context.Context, t store.Task) {
 	if t.TicketID == "" || !isDirectTicketSession(t) {
 		return
@@ -64,7 +64,7 @@ func (h *Hub) endDirectTicketSession(ctx context.Context, t store.Task) {
 	if err != nil || tk.Lease != nil {
 		return
 	}
-	if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusNeedsYou {
+	if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusAwaitingDecision {
 		return
 	}
 	tasks, err := h.store.ListTasksByTicket(ctx, tk.ID)
@@ -101,7 +101,7 @@ func (h *Hub) endDirectTicketSession(ctx context.Context, t store.Task) {
 	case changes:
 		next, why = store.TicketStatusReview, "with changes to review"
 	case t.Status == protocol.TaskStatusFailed:
-		next, pulseKind = store.TicketStatusNeedsYou, protocol.ErrKindAgentError
+		next, pulseKind = store.TicketStatusAwaitingDecision, protocol.ErrKindAgentError
 	}
 	updated, ok := h.setUnleasedTicketStatus(ctx, tk, next, &t, nil, pulseKind)
 	if !ok {

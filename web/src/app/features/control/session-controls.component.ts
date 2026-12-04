@@ -16,8 +16,8 @@ const TASK_ACTIVE = new Set([
   'idle',
   'suspended',
 ]);
-const CHAT_SUSPENDABLE = new Set(['working', 'needs_you', 'starting']);
-const CHAT_VETOABLE = new Set(['working', 'needs_you', 'starting', 'suspended']);
+const CHAT_SUSPENDABLE = new Set(['working', 'awaiting_decision', 'starting']);
+const CHAT_VETOABLE = new Set(['working', 'awaiting_decision', 'starting', 'suspended']);
 
 /** Which intervention controls apply to a session in a given status. */
 export function sessionActions(

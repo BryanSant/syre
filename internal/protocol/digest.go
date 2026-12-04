@@ -11,10 +11,10 @@ import (
 
 // Digest statuses for RunDigest.Status.
 const (
-	DigestStatusReview    = "review"
-	DigestStatusNeedsYou  = "needs_you"
-	DigestStatusFailed    = "failed"
-	DigestStatusCompleted = "completed"
+	DigestStatusReview           = "review"
+	DigestStatusAwaitingDecision = "awaiting_decision"
+	DigestStatusFailed           = "failed"
+	DigestStatusCompleted        = "completed"
 )
 
 // DigestMaxTokens is the hard token budget for RunDigest.Text() (docs/design/autopilot.md).
@@ -35,7 +35,7 @@ type DigestFailure struct {
 	Tail     []string `json:"tail,omitempty"`
 }
 
-// DigestQuestion captures the worker's question and preceding output for needs_you runs.
+// DigestQuestion captures the worker's question and preceding output for awaiting_decision runs.
 type DigestQuestion struct {
 	Text    string   `json:"text,omitempty"`
 	Context []string `json:"context,omitempty"`

@@ -152,7 +152,7 @@ func (h *Hub) largerMachineExists(ctx context.Context, sel WorkerSelector) bool 
 	return false
 }
 
-// retryOutcome decides where a failed ticket run goes: ready (a retry), needs_you, or
+// retryOutcome decides where a failed ticket run goes: ready (a retry), awaiting_decision, or
 // failed, with the line the summary gets.
 func (h *Hub) retryOutcome(ctx context.Context, tk store.Ticket, category string) (string, string) {
 	attempts, _ := h.store.ListAttempts(ctx, tk.ID, "")
@@ -164,11 +164,11 @@ func (h *Hub) retryOutcome(ctx context.Context, tk store.Ticket, category string
 	case retryLarger:
 		sel := h.ticketWorkerSelector(ctx, tk)
 		if !h.largerMachineExists(ctx, sel) {
-			return store.TicketStatusNeedsYou, fmt.Sprintf("It failed with %s and no connected machine is larger than the one it ran on.", category)
+			return store.TicketStatusAwaitingDecision, fmt.Sprintf("It failed with %s and no connected machine is larger than the one it ran on.", category)
 		}
 		return store.TicketStatusReady, fmt.Sprintf("Retrying on a larger machine (%d of %d) after %s.", used, limit, category)
 	case retryAsk:
-		return store.TicketStatusNeedsYou, fmt.Sprintf("It failed with %s: that needs you (a login, a model, or a tool to install).", category)
+		return store.TicketStatusAwaitingDecision, fmt.Sprintf("It failed with %s: that needs you (a login, a model, or a tool to install).", category)
 	}
 	if _, ok := retryCategories[category]; ok && limit > 0 {
 		return store.TicketStatusFailed, fmt.Sprintf("Failed with %s after %d retries.", category, limit)

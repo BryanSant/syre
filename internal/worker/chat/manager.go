@@ -412,7 +412,7 @@ func (m *Manager) Suspend(chatID string) {
 }
 
 // Resume thaws a suspended chat. A turn that was running continues (status working, or
-// needs_you while an elicitation waits); the watchdog restarts from now.
+// awaiting_decision while an elicitation waits); the watchdog restarts from now.
 func (m *Manager) Resume(chatID string) {
 	c := m.chat(chatID, false)
 	if c == nil {
@@ -437,7 +437,7 @@ func (m *Manager) Resume(chatID string) {
 	c.lastEvent, c.lastActivity, c.timedOut = now, now, false
 	switch {
 	case c.turnActive && len(c.pending) > 0:
-		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: c.turnID, Status: protocol.ChatStatusNeedsYou})
+		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: c.turnID, Status: protocol.ChatStatusAwaitingDecision})
 	case c.turnActive:
 		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: c.turnID, Status: protocol.ChatStatusWorking})
 	default:
@@ -893,7 +893,7 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 						ev.Digest = &protocol.RunDigest{
 							TicketSID: ticketSID,
 							Attempt:   c.turnAttempt,
-							Status:    protocol.DigestStatusNeedsYou,
+							Status:    protocol.DigestStatusAwaitingDecision,
 							Machine:   m.opts.MachineName,
 							Agent:     c.opts.Agent,
 							Model:     c.opts.Model,
@@ -1108,9 +1108,9 @@ func (m *Manager) doRespond(c *chatState, r protocol.AgentChatRespond) {
 		}
 		if stillPending {
 			// The answer was refused (e.g. an option the request didn't offer) but the agent
-			// is still waiting: stay in needs_you rather than reporting the chat as failed.
+			// is still waiting: stay in awaiting_decision rather than reporting the chat as failed.
 			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: turn,
-				Status: protocol.ChatStatusNeedsYou, Text: "That answer was not accepted: " + err.Error()})
+				Status: protocol.ChatStatusAwaitingDecision, Text: "That answer was not accepted: " + err.Error()})
 			c.mu.Unlock()
 			return
 		}

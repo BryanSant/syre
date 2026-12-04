@@ -82,7 +82,7 @@ export function activityFromChatStatus(c: ChatSession): SessionActivity {
     case 'working':
       state = 'thinking';
       break;
-    case 'needs_you':
+    case 'awaiting_decision':
       state = 'asking';
       label = 'Waiting for you';
       break;
@@ -110,7 +110,7 @@ export function bucketOf(a: SessionActivity, taskStatus?: string): WorkBucket {
   if (taskStatus && TERMINAL_TASK.has(taskStatus)) return 'done';
   switch (a.state) {
     case 'asking':
-      return 'needs_you';
+      return 'awaiting_decision';
     case 'blocked':
       return 'blocked';
     case 'queued':
@@ -124,7 +124,7 @@ export function bucketOf(a: SessionActivity, taskStatus?: string): WorkBucket {
 }
 
 export function emptyCounts(): WorkCounts {
-  return { running: 0, queued: 0, needs_you: 0, blocked: 0, done: 0, failed: 0 };
+  return { running: 0, queued: 0, awaiting_decision: 0, blocked: 0, done: 0, failed: 0 };
 }
 
 export function loadLevelOf(score: number): LoadLevel {
@@ -454,7 +454,7 @@ export interface GroupInputs {
  * Scratch terminals, shells and API-backend chats are not work items.
  */
 /** Chat statuses during which a chat is in use whatever its machine reports. */
-const CHAT_BUSY = new Set(['starting', 'working', 'needs_you', 'suspended']);
+const CHAT_BUSY = new Set(['starting', 'working', 'awaiting_decision', 'suspended']);
 
 /** A chat is alive while busy or while its engine is open on its machine. */
 export function chatAlive(c: ChatSession, workers: Worker[]): boolean {
@@ -561,14 +561,14 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
   // Projects needing the user first, then the busiest; "External Agents" last.
   groups.sort((a, b) => {
     if ((a.key === OTHER_WORK_KEY) !== (b.key === OTHER_WORK_KEY)) return a.key === OTHER_WORK_KEY ? 1 : -1;
-    if (a.counts.needs_you !== b.counts.needs_you) return b.counts.needs_you - a.counts.needs_you;
+    if (a.counts.awaiting_decision !== b.counts.awaiting_decision) return b.counts.awaiting_decision - a.counts.awaiting_decision;
     if (a.counts.running !== b.counts.running) return b.counts.running - a.counts.running;
     return a.name.localeCompare(b.name);
   });
   return groups;
 }
 
-const BUCKET_RANK: Record<WorkBucket, number> = { needs_you: 0, running: 1, blocked: 2, queued: 3, done: 4 };
+const BUCKET_RANK: Record<WorkBucket, number> = { awaiting_decision: 0, running: 1, blocked: 2, queued: 3, done: 4 };
 
 function byAttention(a: WorkItem, b: WorkItem): number {
   const r = BUCKET_RANK[a.bucket] - BUCKET_RANK[b.bucket];
@@ -579,11 +579,11 @@ function byAttention(a: WorkItem, b: WorkItem): number {
 /** The project's headline: the orchestrator's, else the most pressing item, else counts. */
 export function headlineFor(project: Project | null, items: WorkItem[], counts: WorkCounts): { text: string; source: NarrationSource } {
   if (project?.headline?.trim()) return { text: firstLine(project.headline, 140), source: 'orchestrator' };
-  const lead = items.find((i) => i.bucket === 'needs_you') ?? items.find((i) => i.bucket === 'running');
+  const lead = items.find((i) => i.bucket === 'awaiting_decision') ?? items.find((i) => i.bucket === 'running');
   if (lead) {
     const src: NarrationSource = lead.ticketTitle ? 'ticket' : 'title';
     const what = lead.ticketTitle ? `${lead.ticketId ? lead.ticketId + ' ' : ''}${lead.ticketTitle}` : lead.title;
-    return { text: firstLine(lead.bucket === 'needs_you' ? `Needs you: ${what}` : `Working on ${what}`, 140), source: src };
+    return { text: firstLine(lead.bucket === 'awaiting_decision' ? `Needs you: ${what}` : `Working on ${what}`, 140), source: src };
   }
   const parts: string[] = [];
   if (counts.queued) parts.push(`${counts.queued} queued`);

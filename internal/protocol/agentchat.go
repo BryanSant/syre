@@ -87,7 +87,7 @@ type AgentChatOpen struct {
 	VerifyTimeoutSeconds int `json:"verify_timeout_seconds,omitzero"`
 	// AutoApproveWorkdir instructs syred (for ACP and tool-prompting engines) to
 	// automatically approve permission requests whose targets stay inside the ticket
-	// workdir and are not obviously destructive, escalating everything else to needs_you.
+	// workdir and are not obviously destructive, escalating everything else to awaiting_decision.
 	AutoApproveWorkdir bool `json:"auto_approve_workdir,omitzero"`
 	// Container opts the chat's engine into hermetic_container: the ticket's project
 	// names an image or Containerfile (SYR-4HJ5Q).
@@ -203,16 +203,16 @@ const (
 	EventNotice = "notice"
 )
 
-// Chat statuses (the chat window's "working / needs you / done / failed" pill).
+// Chat statuses (the chat window's "working / awaiting decision / done / failed" pill).
 const (
-	ChatStatusStarting  = "starting"  // engine process launching / authenticating
-	ChatStatusIdle      = "idle"      // ready for the user's next message
-	ChatStatusWorking   = "working"   // a turn is in flight
-	ChatStatusNeedsYou  = "needs_you" // blocked on an elicitation
-	ChatStatusDone      = "done"      // last turn ended normally
-	ChatStatusFailed    = "failed"    // last turn failed (see Error)
-	ChatStatusCancelled = "cancelled" // last turn was cancelled by the user
-	ChatStatusReleased  = "released"  // Syre closed its engine so another client can open it
+	ChatStatusStarting         = "starting"          // engine process launching / authenticating
+	ChatStatusIdle             = "idle"              // ready for the user's next message
+	ChatStatusWorking          = "working"           // a turn is in flight
+	ChatStatusAwaitingDecision = "awaiting_decision" // blocked on an elicitation or decision
+	ChatStatusDone             = "done"              // last turn ended normally
+	ChatStatusFailed           = "failed"            // last turn failed (see Error)
+	ChatStatusCancelled        = "cancelled"         // last turn was cancelled by the user
+	ChatStatusReleased         = "released"          // Syre closed its engine so another client can open it
 )
 
 // AgentChatEvent is the single normalized event stream for every agent CLI.
@@ -794,7 +794,7 @@ type ObservedAdoptResult struct {
 	Client     string `json:"client,omitempty"`
 	Live       bool   `json:"live,omitzero"`
 	PID        int    `json:"pid,omitzero"`
-	Status     string `json:"status,omitempty"` // idle, working, needs_you, done
+	Status     string `json:"status,omitempty"` // idle, working, awaiting_decision, done
 	ActiveJobs int    `json:"active_jobs,omitzero"`
 	LockHeld   bool   `json:"lock_held,omitzero"`
 	CanStop    bool   `json:"can_stop,omitzero"`

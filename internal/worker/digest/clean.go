@@ -10,7 +10,7 @@ import (
 const (
 	// DefaultFailedTailLines is the maximum meaningful lines included for failed runs.
 	DefaultFailedTailLines = 30
-	// DefaultQuestionContextLines is the maximum preceding lines included for needs_you runs.
+	// DefaultQuestionContextLines is the maximum preceding lines included for awaiting_decision runs.
 	DefaultQuestionContextLines = 20
 	// maxCleanLineRunes prevents a single minified/noisy line from consuming the entire digest budget.
 	maxCleanLineRunes = 160

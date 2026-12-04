@@ -66,7 +66,7 @@ Full diffs, logs and transcripts stay on the machine as artifacts.
 ```yaml
 ticket: SYR-7QK3M
 attempt: 2
-status: review            # review | needs_you | failed
+status: review            # review | awaiting_decision | failed
 machine: bocabox (claude, opus)
 duration_s: 412
 git: {api: "2 files, +74 -9", web: "1 file, +28 -4"}
@@ -79,7 +79,7 @@ summary: Rotation with reuse detection and a single 401 retry; tests pass.
 - **failed**: failure category (shared with chat engines: auth, usage_limit, rate_limit,
   timeout, oom, disk_full, missing_tool, verify, agent_error, canceled, lost), failing test names,
   and the last 30 ANSI-stripped stderr lines.
-- **needs_you**: the worker's question and the 20 lines before it. Permission elicitations are
+- **awaiting_decision**: the worker's question and the 20 lines before it. Permission elicitations are
   normalized to a short readable line (`permission: run <cmd>` / `permission: edit <file>`,
   raw tool JSON stripped, capped at ~120 chars); free-form questions keep their text.
 - Test output is parsed for common runners (go test, jest/vitest, pytest, cargo, gradle,
@@ -104,7 +104,7 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
    summed across the commands that ran. The failure tail is labelled with the repo name.
 3. **Fail** and `attempt < retry_limit` (default 2): `syred` sends the compact failure tail
    back into the same agent session as the next prompt. No Orchestrator tokens.
-4. **Fail**, retries exhausted: ticket → `failed` (or `needs_you` when `escalate_on_blocker`),
+4. **Fail**, retries exhausted: ticket → `failed` (or `awaiting_decision` when `escalate_on_blocker`),
    digest pushed.
 5. **Pass**: ticket → `review`. With `autonomy.cross_review` (ticket, else project), the
    ticket stays `running` (lease held) and the hub opens a reviewer chat on the same machine:
@@ -113,7 +113,7 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
    and each repo's diff against the worktree's base (fetched from the worker, about 48 KB
    at most), so it needs no tools. It answers `APPROVE` or `CHANGES: …`. Approval completes
    the run; changes go back to the author session as a follow-up turn, and after
-   `retry_limit` rounds the ticket goes to `needs_you`. Each verdict is a ticket comment by
+   `retry_limit` rounds the ticket goes to `awaiting_decision`. Each verdict is a ticket comment by
    `review:<agent>`. If the reviewer can't start or fails, the run completes without review.
    Review rounds are tracked in memory, so a hub restart mid-review loses the round. Then
    delivery proceeds per [delivery.md](delivery.md).
@@ -124,7 +124,7 @@ placement (PRD §5.4–5.6).
 
 ## Board pulse (hub → Orchestrator)
 
-A pulse is pushed only on actionable transitions: a batch of completions, `needs_you`,
+A pulse is pushed only on actionable transitions: a batch of completions, `awaiting_decision`,
 retries exhausted, followups awaiting triage, a backlog item needing decomposition, a
 directive expiring, the board going idle. Routine progress is not a trigger.
 
@@ -157,7 +157,7 @@ from **Pause everything**, which is the emergency control that also suspends run
    posture. Every command therefore reaches the worker's workdir guard, which auto-approves
    in-workdir reads, edits and non-destructive shell commands and escalates outside-workdir
    paths or destructive commands (`rm -rf` outside the workdir, `sudo`, `git push --force` to
-   protected branches) to `needs_you`. `codex` uses `full-auto` (`workspace-write` / `never`)
+   protected branches) to `awaiting_decision`. `codex` uses `full-auto` (`workspace-write` / `never`)
    because its OS sandbox already confines it to the workdir. Setting `autonomy.approval_mode: ask` on a project (or
    ticket) keeps interactive approval prompting.
 3. **Verify and self-repair** (`syred`), as above.

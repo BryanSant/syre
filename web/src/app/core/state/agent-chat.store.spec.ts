@@ -321,7 +321,7 @@ describe('AgentChatStore', () => {
       CHAT_PROTOCOL.wsEvent,
       ev('elicitation', { elicitation: { id: 'el1', kind: 'permission', title: 'Run?', options: [{ id: 'allow_once', label: 'Allow once' }] } }),
     );
-    expect(store.statusOf(FIXTURE_CHAT_ID)).toBe('needs_you');
+    expect(store.statusOf(FIXTURE_CHAT_ID)).toBe('awaiting_decision');
     store.respond(FIXTURE_CHAT_ID, 'el1', { optionId: 'allow_once', label: 'Allow once' });
     store.respond(FIXTURE_CHAT_ID, 'el1', { text: 'use main', label: 'use main' });
     expect(frames(ws, CHAT_PROTOCOL.wsRespond)).toEqual([
@@ -387,8 +387,8 @@ describe('AgentChatStore', () => {
       ws.receiveJSON('fleet.update', { kind: CHAT_PROTOCOL.fleetChatSessionKind, chat_session: other });
       await store.open('chat-other');
       orch.activeSessionId.set(FIXTURE_CHAT_ID);
-      ws.receiveJSON('fleet.update', { kind: CHAT_PROTOCOL.fleetChatSessionKind, chat_session: { ...other, status: 'needs_you' } });
-      expect(store.statusOf('chat-other')).toBe('needs_you');
+      ws.receiveJSON('fleet.update', { kind: CHAT_PROTOCOL.fleetChatSessionKind, chat_session: { ...other, status: 'awaiting_decision' } });
+      expect(store.statusOf('chat-other')).toBe('awaiting_decision');
       ws.receiveJSON('fleet.update', { kind: CHAT_PROTOCOL.fleetChatSessionKind, chat_session: { ...other, status: 'done' } });
       expect(store.statusOf('chat-other')).toBe('done');
     });

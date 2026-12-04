@@ -60,8 +60,8 @@ describe('status pill', () => {
   it('maps every status to a label and tone', () => {
     expect(statusLook('starting').label).toBe('Starting');
     expect(statusLook('working').label).toBe('Working');
-    expect(statusLook('needs_you').label).toBe('Needs you');
-    expect(statusLook('needs_you').cls).toContain('amber');
+    expect(statusLook('awaiting_decision').label).toBe('Awaiting decision');
+    expect(statusLook('awaiting_decision').cls).toContain('amber');
     expect(statusLook('done').label).toBe('Done');
     expect(statusLook('failed').label).toBe('Failed');
     expect(statusLook('failed').cls).toContain('red');

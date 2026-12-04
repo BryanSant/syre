@@ -52,7 +52,7 @@ func (h *Hub) pushChatTransition(cs store.ChatSession, from string) {
 	name := cmpOr(cs.Title, cs.SID)
 	m := pushMessage{URL: "/work/" + cs.SID, Tag: "session:" + cs.ID}
 	switch cs.Status {
-	case protocol.ChatStatusNeedsYou:
+	case protocol.ChatStatusAwaitingDecision:
 		m.Category, m.Title, m.Body, m.Urgency = PushWaiting, name+" waits for you", cs.Agent+" needs your answer", webpush.UrgencyHigh
 	case protocol.ChatStatusFailed:
 		m.Category, m.Title, m.Body = PushFailed, name+" failed", cs.Agent+" stopped with an error"

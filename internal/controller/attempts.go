@@ -233,7 +233,7 @@ func (h *Hub) recordAdHocAttempt(ctx context.Context, task store.Task, workerID 
 func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, string) {
 	status := dig.Status
 	switch status {
-	case store.AttemptReview, store.AttemptNeedsYou, store.AttemptFailed, store.AttemptCompleted, store.AttemptCanceled:
+	case store.AttemptReview, store.AttemptAwaitingDecision, store.AttemptFailed, store.AttemptCompleted, store.AttemptCanceled:
 	default:
 		switch taskStatus {
 		case protocol.TaskStatusCanceled:
@@ -357,7 +357,7 @@ func (h *Hub) adHocAttemptNumber(ctx context.Context, taskID string, digestAttem
 			maxN = r.Attempt
 			latest = r
 		}
-		if r.Status == "" || r.Status == store.AttemptNeedsYou {
+		if r.Status == "" || r.Status == store.AttemptAwaitingDecision {
 			openN = r.Attempt
 		}
 	}
@@ -398,7 +398,7 @@ func (h *Hub) lostAttemptNumber(ctx context.Context, ticketID, taskID string) in
 		if r.Attempt > maxN {
 			maxN = r.Attempt
 		}
-		if r.Status == "" || r.Status == store.AttemptNeedsYou {
+		if r.Status == "" || r.Status == store.AttemptAwaitingDecision {
 			openN = r.Attempt
 		}
 	}

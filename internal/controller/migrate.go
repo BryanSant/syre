@@ -432,7 +432,7 @@ func (m *migration) giveBackLease(ctx context.Context) {
 		updated, _, err = h.store.MoveTicketLease(ctx, tk.ID, m.newTaskID, m.from, m.task.ID, m.priorStatus, time.Now(), h.ticketLeaseTTL(ctx))
 	default:
 		next := m.priorStatus
-		if next == store.TicketStatusRunning || next == store.TicketStatusNeedsYou {
+		if next == store.TicketStatusRunning || next == store.TicketStatusAwaitingDecision {
 			next = store.TicketStatusFailed
 		}
 		updated, _, err = h.store.ReleaseTicket(ctx, tk.ID, next)
@@ -751,7 +751,7 @@ func (m *migration) closeChatAttempt(ctx context.Context) {
 		return
 	}
 	for _, r := range rows {
-		if r.TaskID != m.task.ID || (r.Status != "" && r.Status != store.AttemptNeedsYou) {
+		if r.TaskID != m.task.ID || (r.Status != "" && r.Status != store.AttemptAwaitingDecision) {
 			continue
 		}
 		now := time.Now().UTC()

@@ -171,7 +171,7 @@ func (h *Hub) handleTicketShed(ctx context.Context, tk store.Ticket, cs store.Ch
 	sheds := h.ticketShedCount(ctx, tk.ID)
 	next := store.TicketStatusReady
 	if sheds >= shedEscalateAfter {
-		next = store.TicketStatusNeedsYou
+		next = store.TicketStatusAwaitingDecision
 	}
 	summary := cerr.Message
 	if next == store.TicketStatusReady {
@@ -181,7 +181,7 @@ func (h *Hub) handleTicketShed(ctx context.Context, tk store.Ticket, cs store.Ch
 	}
 	if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, next); err == nil && changed {
 		h.broadcastFleetUpdate("ticket", updated)
-		if next == store.TicketStatusNeedsYou {
+		if next == store.TicketStatusAwaitingDecision {
 			h.pulseTicketTransition(ctx, updated, task, dig, protocol.ErrKindMemoryPressureShed)
 		}
 	}

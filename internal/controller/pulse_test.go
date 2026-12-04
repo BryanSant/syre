@@ -99,7 +99,7 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 	_, _ = cs.st.UpdateTicket(ctx, tk2)
 	cs.h.pulseTicketTransition(ctx, tk2, nil, &protocol.RunDigest{Failure: &protocol.DigestFailure{Category: protocol.ErrKindVerify}}, "")
 
-	tk3.Status = store.TicketStatusNeedsYou
+	tk3.Status = store.TicketStatusAwaitingDecision
 	_, _ = cs.st.UpdateTicket(ctx, tk3)
 	cs.h.pulseTicketTransition(ctx, tk3, nil, nil, "question")
 
@@ -114,7 +114,7 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 	for _, want := range []string{
 		tk1.SID + " → review; 1 followup",
 		tk2.SID + " → failed (verify)",
-		tk3.SID + " → needs you (question)",
+		tk3.SID + " → awaiting decision (question)",
 	} {
 		if !strings.Contains(prompt.Text, want) {
 			t.Fatalf("batched pulse missing %q:\n%s", want, prompt.Text)

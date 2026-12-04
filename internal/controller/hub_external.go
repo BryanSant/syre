@@ -39,7 +39,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		status = protocol.TaskStatusRunning
 	case "idle":
 		status = protocol.TaskStatusIdle
-	case "needs_you", "waiting_input":
+	case "awaiting_decision", "waiting_input":
 		status = protocol.TaskStatusWaitingInput
 	case "done", "completed":
 		status = protocol.TaskStatusCompleted
@@ -178,7 +178,7 @@ func foldedSubagentState(p protocol.ExternalSessionPayload) string {
 			return protocol.ActivityThinking
 		}
 		return protocol.ActivityWorking
-	case "needs_you", "waiting_input":
+	case "awaiting_decision", "waiting_input":
 		return protocol.ActivityAsking
 	default:
 		return ""
