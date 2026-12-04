@@ -32,7 +32,27 @@ func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayloa
 		}
 	}
 
+	if payload.CredentialLease == nil && payload.Agent != "shell" && payload.SessionKind != "terminal" {
+		lease, lErr := h.AcquireVaultLease(h.ctx, payload.Agent, payload.AccountID, "task:"+payload.TaskID)
+		if lErr != nil {
+			wc.mu.Lock()
+			delete(wc.activeTasks, payload.TaskID)
+			wc.mu.Unlock()
+			h.mu.Lock()
+			if h.taskWorker[payload.TaskID] == workerID {
+				delete(h.taskWorker, payload.TaskID)
+			}
+			h.mu.Unlock()
+			return fmt.Errorf("credential vault lease for %s: %w", payload.Agent, lErr)
+		}
+		if lease != nil {
+			payload.CredentialLease = lease
+			payload.AccountID = lease.ProfileID
+		}
+	}
+
 	if !h.sendWorkerJSON(wc, protocol.MsgTaskStart, payload) {
+		h.ReleaseVaultLease(h.ctx, "task:"+payload.TaskID)
 		wc.mu.Lock()
 		delete(wc.activeTasks, payload.TaskID)
 		wc.mu.Unlock()

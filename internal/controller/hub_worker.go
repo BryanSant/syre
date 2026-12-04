@@ -473,6 +473,8 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onAgentCapabilities(ctx, wc, env)
 	case protocol.MsgAgentLoginEvent:
 		h.onAgentLoginEvent(wc, env)
+	case protocol.MsgCredentialHarvestResult:
+		h.onCredentialHarvestResult(ctx, wc, env)
 	case protocol.MsgOperatorCommand:
 		h.onOperatorCommand(ctx, wc, env)
 	case protocol.MsgProcessExit:
@@ -708,6 +710,20 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 		h.finishMigratedAttempt(ctx, cur, wc.id, protocol.RunDigest{}, p.Status, p.ExitCode)
 	}
 	cause := h.taskCauseForWorkerStatus(cur, p.Status, p.ExitCode)
+
+	if protocol.IsTerminalTaskStatus(p.Status) {
+		if p.Status == protocol.TaskStatusFailed && p.Digest != nil && p.Digest.Failure != nil {
+			reason := p.Summary
+			if reason == "" {
+				reason = p.Digest.Summary
+			}
+			if h.HandleVaultRunFailure(ctx, "task:"+p.TaskID, p.Digest.Failure.Category, reason, nil) {
+				defer h.kickScheduler()
+			}
+		} else {
+			h.ReleaseVaultLease(ctx, "task:"+p.TaskID)
+		}
+	}
 
 	wc.mu.Lock()
 	if protocol.IsTerminalTaskStatus(p.Status) {

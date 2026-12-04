@@ -55,8 +55,12 @@ type xaiBalances struct {
 
 func xaiAccountKey(workerID, accountID string) string { return workerID + "/" + accountID }
 
-// SetSecretBox gives the hub the box that seals per-account secrets.
-func (h *Hub) SetSecretBox(b *secrets.Box) { h.secretBox = b }
+// SetSecretBox gives the hub the box that seals per-account secrets and starts the
+// centralized Credential Vault OAuth refresher loop.
+func (h *Hub) SetSecretBox(b *secrets.Box) {
+	h.secretBox = b
+	h.startCredentialRefresher()
+}
 
 func (h *Hub) xaiCreds(ctx context.Context, workerID, accountID string) (xaiCreds, bool) {
 	if h.secretBox == nil {

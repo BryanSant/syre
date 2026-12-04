@@ -1,0 +1,209 @@
+package providers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+// ErrUnsupported is returned by Refresh when a provider or bundle does not support
+// centralized hub OAuth token refresh.
+var ErrUnsupported = errors.New("centralized OAuth refresh not supported for this credential")
+
+// SlotOptions configures how PrepareSlot materializes files into a slot directory.
+type SlotOptions struct {
+	// PersistentDir, when true (used by interactive Syre chats), preserves non-credential
+	// session state in slotDir and removes only the materialized credential files on cleanup.
+	// When false (used by ticket tasks), cleanup removes the entire slotDir.
+	PersistentDir bool
+	// Overlay carries non-credential config/plugins/skills/MCP files rendered into the slot dir
+	// (seam reserved for future Isolated Agent Profiles, SYR-8WRQY).
+	Overlay map[string][]byte
+}
+
+// CredentialProvider is the per-CLI driver interface shared between syre (hub) and syred (worker).
+type CredentialProvider interface {
+	ProviderID() string
+	// Harvest extracts credentials from a host user home (or staging dir) after a login.
+	Harvest(userHome string) (*protocol.CredentialBundle, *time.Time, error)
+	// PrepareSlot materializes isolated config files & env vars inside slotDir.
+	// Callers must invoke cleanup() when the child process exits.
+	PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) (envOverrides []string, cleanup func(), err error)
+	// Refresh attempts a central OAuth token refresh if supported; returns ErrUnsupported otherwise.
+	Refresh(ctx context.Context, bundle *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error)
+	// StripForLease returns a copy of bundle safe to lease to a worker (e.g. without refresh_token
+	// when the hub owns OAuth refresh).
+	StripForLease(bundle *protocol.CredentialBundle) *protocol.CredentialBundle
+}
+
+var registry = map[string]CredentialProvider{}
+
+func init() {
+	for _, p := range []CredentialProvider{
+		&ClaudeProvider{},
+		&CodexProvider{},
+		&CopilotProvider{},
+		&GrokProvider{},
+		&AgyProvider{},
+		&MuseProvider{},
+	} {
+		registry[p.ProviderID()] = p
+	}
+}
+
+// Get returns the CredentialProvider for providerID.
+func Get(providerID string) (CredentialProvider, bool) {
+	p, ok := registry[strings.ToLower(strings.TrimSpace(providerID))]
+	return p, ok
+}
+
+// All returns all registered provider IDs.
+func All() []string {
+	return []string{"claude", "codex", "copilot", "grok", "agy", "muse"}
+}
+
+// materializeAuth writes bundle files into baseDir with 0600 permissions inside 0700 dirs.
+// It returns the absolute paths of all written files (so PersistentDir cleanup can wipe only them).
+func materializeAuth(baseDir string, files map[string][]byte) ([]string, error) {
+	if err := os.MkdirAll(baseDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create slot dir %s: %w", baseDir, err)
+	}
+	var written []string
+	for rel, data := range files {
+		cleanRel := filepath.Clean(rel)
+		if cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) || filepath.IsAbs(cleanRel) {
+			return written, fmt.Errorf("invalid relative credential file path %q", rel)
+		}
+		dst := filepath.Join(baseDir, cleanRel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return written, fmt.Errorf("mkdir for %s: %w", cleanRel, err)
+		}
+		if err := os.WriteFile(dst, data, 0o600); err != nil {
+			return written, fmt.Errorf("write credential file %s: %w", cleanRel, err)
+		}
+		written = append(written, dst)
+	}
+	return written, nil
+}
+
+// materializeOverlay writes non-credential overlay files (plugins, skills, MCP settings)
+// into baseDir. Used by future Isolated Agent Profiles (SYR-8WRQY).
+func materializeOverlay(baseDir string, overlay map[string][]byte) error {
+	if len(overlay) == 0 {
+		return nil
+	}
+	if err := os.MkdirAll(baseDir, 0o700); err != nil {
+		return fmt.Errorf("create overlay dir %s: %w", baseDir, err)
+	}
+	for rel, data := range overlay {
+		cleanRel := filepath.Clean(rel)
+		if cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) || filepath.IsAbs(cleanRel) {
+			return fmt.Errorf("invalid relative overlay path %q", rel)
+		}
+		dst := filepath.Join(baseDir, cleanRel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return fmt.Errorf("mkdir for overlay %s: %w", cleanRel, err)
+		}
+		if err := os.WriteFile(dst, data, 0o600); err != nil {
+			return fmt.Errorf("write overlay file %s: %w", cleanRel, err)
+		}
+	}
+	return nil
+}
+
+// makeCleanup returns a cleanup function that wipes either the whole slotDir (tasks)
+// or only the materialized auth files (persistent interactive chat dirs).
+func makeCleanup(slotDir string, authFiles []string, persistent bool) func() {
+	return func() {
+		if !persistent {
+			_ = os.RemoveAll(slotDir)
+			return
+		}
+		for _, f := range authFiles {
+			_ = os.Remove(f)
+		}
+	}
+}
+
+// buildEnvOverrides emits cleared vars (KEY=), base config overrides, and bundle EnvVars.
+func buildEnvOverrides(clearVars []string, baseOverrides map[string]string, bundleEnv map[string]string) []string {
+	merged := make(map[string]string, len(clearVars)+len(baseOverrides)+len(bundleEnv))
+	for _, k := range clearVars {
+		merged[k] = ""
+	}
+	for k, v := range baseOverrides {
+		merged[k] = v
+	}
+	for k, v := range bundleEnv {
+		if strings.TrimSpace(k) != "" {
+			merged[k] = v
+		}
+	}
+	out := make([]string, 0, len(merged))
+	for k, v := range merged {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+// SweepOrphanedSlotDirs removes any leftover .syre-auth-* directories under roots
+// (e.g. after a previous syred SIGKILL or power loss).
+func SweepOrphanedSlotDirs(roots ...string) int {
+	removed := 0
+	for _, root := range roots {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(e.Name(), ".syre-auth-") {
+				if err := os.RemoveAll(filepath.Join(root, e.Name())); err == nil {
+					removed++
+				}
+			}
+		}
+	}
+	return removed
+}
+
+func cloneBundle(b *protocol.CredentialBundle) *protocol.CredentialBundle {
+	if b == nil {
+		return &protocol.CredentialBundle{}
+	}
+	out := &protocol.CredentialBundle{}
+	if len(b.Files) > 0 {
+		out.Files = make(map[string][]byte, len(b.Files))
+		for k, v := range b.Files {
+			cp := make([]byte, len(v))
+			copy(cp, v)
+			out.Files[k] = cp
+		}
+	}
+	if len(b.EnvVars) > 0 {
+		out.EnvVars = make(map[string]string, len(b.EnvVars))
+		for k, v := range b.EnvVars {
+			out.EnvVars[k] = v
+		}
+	}
+	return out
+}
+
+func readFileIfExists(path string) ([]byte, bool, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return b, true, nil
+}

@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
@@ -59,6 +60,7 @@ type runningTask struct {
 	// deadline is the task timeout; it does not run while the task is suspended.
 	deadline     *taskDeadline
 	cleanupFiles []string
+	credCleanup  func()
 
 	// Shell integration (Syre terminals): marks are parsed out of the PTY stream.
 	shellParser  *shellint.Parser
@@ -487,10 +489,47 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		return fmt.Errorf("task %s: %s", req.TaskID, reason)
 	}
 
-	// The selected account's env (config dir, token) is merged into the PTY process env;
-	// drivers also see it, so they read that account's session logs.
-	var acctEnv []string
-	if req.AccountID != "" {
+	// Ephemeral Credential Vault lease (SYR-N1YZ4): materialize into an isolated 0700
+	// directory and guarantee removal on exit or early failure.
+	var (
+		acctEnv     []string
+		credCleanup func()
+	)
+	cleanupCred := func() {
+		if credCleanup != nil {
+			credCleanup()
+			credCleanup = nil
+		}
+	}
+	if req.CredentialLease != nil {
+		provName := strings.TrimSpace(req.CredentialLease.Provider)
+		if provName == "" {
+			provName = req.Agent
+		}
+		prov, ok := providers.Get(provName)
+		if !ok {
+			undoWorktree()
+			r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("unsupported credential provider %q", provName))
+			return fmt.Errorf("task %s: unsupported credential provider %q", req.TaskID, provName)
+		}
+		slotParent := filepath.Dir(effectiveDir)
+		if slotParent == "" || slotParent == "." {
+			slotParent = os.TempDir()
+		}
+		slotDir := filepath.Join(slotParent, ".syre-auth-"+req.TaskID)
+		bundle := &protocol.CredentialBundle{
+			Files:   req.CredentialLease.Files,
+			EnvVars: req.CredentialLease.EnvVars,
+		}
+		leaseEnv, cleanup, pErr := prov.PrepareSlot(slotDir, bundle, providers.SlotOptions{PersistentDir: false})
+		if pErr != nil {
+			undoWorktree()
+			r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("prepare credential slot: %v", pErr))
+			return pErr
+		}
+		credCleanup = cleanup
+		acctEnv = leaseEnv
+	} else if req.AccountID != "" {
 		r.mu.RLock()
 		accounts := r.accounts
 		r.mu.RUnlock()
@@ -596,6 +635,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	if err != nil {
 		cancel()
 		deadline.stop()
+		cleanupCred()
 		undoWorktree()
 		r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("failed to launch %s: %v", spec.Binary, err))
 		return err
@@ -618,6 +658,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		cancelFunc:       cancel,
 		deadline:         deadline,
 		cleanupFiles:     spec.CleanupFiles,
+		credCleanup:      credCleanup,
 		status:           protocol.TaskStatusRunning,
 	}
 	if spec.ShellIntegration && integ != nil {
@@ -665,6 +706,9 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 		rt.scroll.Close()
 		for _, f := range rt.cleanupFiles {
 			_ = os.Remove(f)
+		}
+		if rt.credCleanup != nil {
+			rt.credCleanup()
 		}
 		r.mu.Lock()
 		// Only remove our own entry: never a newer task that reuses the ID.

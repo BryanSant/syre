@@ -1,3 +1,9 @@
+import type {
+  CreateCredentialRequest,
+  CredentialProfileMeta,
+  ImportCredentialRequest,
+  UpdateCredentialRequest,
+} from '../models/credential.models';
 import type { CurrentFile, EditorAvailability, EditorOpenResult, EditorSettings, PathRoots, SaveSessionResult, ToolCallDetail, TranscriptSource } from '../models/file-view.models';
 import type { UpdateSettings, UpdateStatus } from '../models/update.models';
 import type { Person } from '../state/people.store';
@@ -1610,6 +1616,26 @@ export class ApiClientService {
 
   pollForgeDevice(host: string, id: string): Promise<ForgeDevicePoll> {
     return this.request(`/api/forges/${encodeURIComponent(host)}/device/${encodeURIComponent(id)}`);
+  }
+
+  listCredentials(): Promise<{ credentials: CredentialProfileMeta[] }> {
+    return this.request('/api/credentials');
+  }
+
+  createCredential(req: CreateCredentialRequest): Promise<CredentialProfileMeta> {
+    return this.request('/api/credentials', { method: 'POST', body: JSON.stringify(req) });
+  }
+
+  updateCredential(id: string, req: UpdateCredentialRequest): Promise<CredentialProfileMeta> {
+    return this.request(`/api/credentials/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(req) });
+  }
+
+  deleteCredential(id: string): Promise<{ deleted: boolean }> {
+    return this.request(`/api/credentials/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  importCredentialFromWorker(req: ImportCredentialRequest): Promise<CredentialProfileMeta> {
+    return this.request('/api/credentials/import-from-worker', { method: 'POST', body: JSON.stringify(req) });
   }
 }
 

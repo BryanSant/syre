@@ -28,7 +28,9 @@ import {
   UsageSummary,
   Worker,
 } from '../models/syre.models';
-import { AgentAccount, AgentLoginCancel, AgentLoginCode, AgentLoginEvent, AgentLoginStart } from '../models/agent-chat.models';
+import { AgentAccount, AgentLoginCallback, AgentLoginCancel, AgentLoginCode, AgentLoginEvent, AgentLoginStart } from '../models/agent-chat.models';
+import type { CredentialProfileMeta } from '../models/credential.models';
+import { CredentialVaultStore } from '../state/credential-vault.store';
 import { SessionActivity, ShellReminder } from '../models/activity.models';
 import { Review } from '../models/review.models';
 import { Device } from '../models/device.models';
@@ -81,6 +83,7 @@ export class SyreSocketService {
   private readonly notifications = inject(NotificationService);
   private readonly auth = inject(AuthService);
   private readonly devices = inject(DevicesStore);
+  private readonly vault = inject(CredentialVaultStore);
   private readonly updates = inject(UpdateStore);
 
   readonly state = signal<ConnectionState>('disconnected');
@@ -282,6 +285,7 @@ export class SyreSocketService {
           deleted_id?: string;
           worker_id?: string;
           accounts?: AgentAccount[];
+          credentials?: CredentialProfileMeta[];
           chat_session?: ChatSession;
           fleet_event?: FleetEvent;
           hold?: Hold;
@@ -306,6 +310,9 @@ export class SyreSocketService {
           observed_adopt?: ObservedAdoptUpdate;
         } | undefined;
         if (!p) return;
+        if (p.kind === 'credentials' && Array.isArray(p.credentials)) {
+          this.vault.applySnapshot(p.credentials);
+        }
         if (p.kind === 'worker' && p.worker) {
           this.fleetStore.upsertWorker(p.worker);
         } else if (p.kind === 'task' && p.task) {
@@ -530,6 +537,10 @@ export class SyreSocketService {
 
   cancelAgentLogin(req: AgentLoginCancel): boolean {
     return this.sendJSON('agent.login.cancel', req);
+  }
+
+  submitAgentLoginCallback(req: AgentLoginCallback): boolean {
+    return this.sendJSON('agent.login.callback', req);
   }
 
   get isOpen(): boolean {

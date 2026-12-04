@@ -42,9 +42,10 @@ const (
 
 // AgentChatOpen opens (or re-attaches to) an engine session for ChatID.
 type AgentChatOpen struct {
-	ChatID       string `json:"chat_id"`
-	Agent        string `json:"agent"`      // driver name: claude, codex, grok, agy, copilot, muse, mock
-	AccountID    string `json:"account_id"` // worker-local account id; "" = the agent's default account
+	ChatID          string           `json:"chat_id"`
+	Agent           string           `json:"agent"`      // driver name: claude, codex, grok, agy, copilot, muse, mock
+	AccountID       string           `json:"account_id"` // profile or host account id; "" = default
+	CredentialLease *CredentialLease `json:"credential_lease,omitempty"`
 	Cwd          string `json:"cwd"`
 	Model        string `json:"model,omitempty"`
 	Effort       string `json:"effort,omitempty"`

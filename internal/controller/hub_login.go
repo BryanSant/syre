@@ -13,11 +13,13 @@ import (
 // sensitive sign-in URL and code) and any handover PTY are routed strictly to the
 // requesting browser WebSocket client and never persisted or broadcast.
 type loginSession struct {
-	loginID   string
-	workerID  string
-	accountID string
-	client    *browserClient
-	ptyID     string
+	loginID     string
+	workerID    string
+	accountID   string
+	provider    string
+	profileName string
+	client      *browserClient
+	ptyID       string
 }
 
 // handleAgentLoginBrowserMessage relays agent.login.start/code/cancel from a browser
@@ -42,6 +44,12 @@ func (h *Hub) handleAgentLoginBrowserMessage(ctx context.Context, c *browserClie
 			return
 		}
 		h.cancelAgentLogin(c, p)
+	case protocol.MsgAgentLoginCallback:
+		p, err := protocol.DecodePayload[protocol.AgentLoginCallback](env)
+		if err != nil {
+			return
+		}
+		h.submitAgentLoginCallback(c, p)
 	}
 }
 
@@ -51,53 +59,79 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 		loginID = ids.UUID()
 	}
 	accountID := strings.TrimSpace(p.AccountID)
-	if accountID == "" {
+	provider := strings.ToLower(strings.TrimSpace(p.Provider))
+	profileName := strings.TrimSpace(p.ProfileName)
+	isVault := provider != "" && profileName != ""
+	if !isVault && accountID == "" {
 		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
 			LoginID: loginID,
 			Kind:    protocol.LoginEventError,
-			Message: "account_id is required",
+			Message: "account_id (or provider + profile_name) is required",
+			At:      time.Now().UTC(),
+		})
+		return
+	}
+	if isVault && !isValidVaultProvider(provider) {
+		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
+			LoginID: loginID,
+			Kind:    protocol.LoginEventError,
+			Message: "unsupported provider: " + provider,
 			At:      time.Now().UTC(),
 		})
 		return
 	}
 	workerRef := strings.TrimSpace(p.WorkerID)
+	var wc *workerConn
 	if workerRef == "" {
-		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
-			LoginID:   loginID,
-			AccountID: accountID,
-			Kind:      protocol.LoginEventError,
-			Message:   "worker_id is required",
-			At:        time.Now().UTC(),
-		})
-		return
-	}
-
-	h.mu.RLock()
-	wc := h.workers[workerRef]
-	h.mu.RUnlock()
-	if wc == nil {
-		resolved := resolveRef(ctx, h.store, ids.Machine, workerRef)
+		if isVault {
+			// Auto-select any connected worker for vault onboarding.
+			h.mu.RLock()
+			for _, candidate := range h.workers {
+				wc = candidate
+				break
+			}
+			h.mu.RUnlock()
+		}
+		if wc == nil {
+			h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
+				LoginID:   loginID,
+				AccountID: accountID,
+				Kind:      protocol.LoginEventError,
+				Message:   "worker_id is required (no connected worker available)",
+				At:        time.Now().UTC(),
+			})
+			return
+		}
+	} else {
 		h.mu.RLock()
-		wc = h.workers[resolved]
+		wc = h.workers[workerRef]
 		h.mu.RUnlock()
-	}
-	if wc == nil {
-		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
-			LoginID:   loginID,
-			WorkerID:  workerRef,
-			AccountID: accountID,
-			Kind:      protocol.LoginEventError,
-			Message:   "worker is not connected",
-			At:        time.Now().UTC(),
-		})
-		return
+		if wc == nil {
+			resolved := resolveRef(ctx, h.store, ids.Machine, workerRef)
+			h.mu.RLock()
+			wc = h.workers[resolved]
+			h.mu.RUnlock()
+		}
+		if wc == nil {
+			h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
+				LoginID:   loginID,
+				WorkerID:  workerRef,
+				AccountID: accountID,
+				Kind:      protocol.LoginEventError,
+				Message:   "worker is not connected",
+				At:        time.Now().UTC(),
+			})
+			return
+		}
 	}
 
 	ls := &loginSession{
-		loginID:   loginID,
-		workerID:  wc.id,
-		accountID: accountID,
-		client:    c,
+		loginID:     loginID,
+		workerID:    wc.id,
+		accountID:   accountID,
+		provider:    provider,
+		profileName: profileName,
+		client:      c,
 	}
 	h.mu.Lock()
 	if h.loginSessions == nil {
@@ -119,8 +153,10 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 	h.mu.Unlock()
 
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentLoginStart, protocol.AgentLoginStart{
-		LoginID:   loginID,
-		AccountID: accountID,
+		LoginID:     loginID,
+		AccountID:   accountID,
+		Provider:    provider,
+		ProfileName: profileName,
 	}) {
 		h.mu.Lock()
 		delete(h.loginSessions, loginID)
@@ -156,6 +192,17 @@ func (h *Hub) cancelAgentLogin(c *browserClient, p protocol.AgentLoginCancel) {
 	h.sendWorkerJSON(wc, protocol.MsgAgentLoginCancel, protocol.AgentLoginCancel{
 		LoginID:   ls.loginID,
 		AccountID: ls.accountID,
+	})
+}
+
+func (h *Hub) submitAgentLoginCallback(c *browserClient, p protocol.AgentLoginCallback) {
+	ls, wc := h.findOwnedLogin(c, p.LoginID, p.WorkerID, "")
+	if ls == nil || wc == nil {
+		return
+	}
+	h.sendWorkerJSON(wc, protocol.MsgAgentLoginCallback, protocol.AgentLoginCallback{
+		LoginID:     ls.loginID,
+		CallbackURL: strings.TrimSpace(p.CallbackURL),
 	})
 }
 

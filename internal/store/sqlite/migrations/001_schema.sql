@@ -852,3 +852,22 @@ CREATE TABLE machine_join_codes (
     worker_id  TEXT NOT NULL DEFAULT '' -- the machine that joined with it
 );
 CREATE INDEX idx_machine_join_codes_expiry ON machine_join_codes(expires_at);
+
+CREATE TABLE credential_profiles (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    provider TEXT NOT NULL,
+    auth_type TEXT NOT NULL,
+    encrypted_payload TEXT NOT NULL,
+    expires_at TEXT,
+    refresh_supported INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    cooldown_until TEXT,
+    cooldown_reason TEXT NOT NULL DEFAULT '',
+    max_concurrent_slots INTEGER NOT NULL DEFAULT 2,
+    active_slots INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_cred_provider_status ON credential_profiles(provider, status);

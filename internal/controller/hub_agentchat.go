@@ -968,6 +968,10 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		AgentSessionID: cs.AgentSessionID,
 		SystemPrompt:   orchestrator.AgentSystemPrompt(cs.FleetTools, cs.Agent),
 	}
+	if lease, lErr := h.AcquireVaultLease(ctx, cs.Agent, cs.AccountID, "chat:"+cs.ID); lErr == nil && lease != nil {
+		open.CredentialLease = lease
+		open.AccountID = lease.ProfileID
+	}
 	var workerPermMode store.PermissionMode
 	if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
 		open.UseGitBash = w.AgentsUseGitBash

@@ -330,6 +330,7 @@ func (h *Hub) afterDirectiveChanged(ctx context.Context, d store.Directive, ende
 		h.broadcastAutopilotUpdate(ctx)
 		h.kickScheduler()
 	case store.DirectiveProviderDisable:
+		h.applyCredentialDirective(ctx, d, ended)
 		h.kickScheduler()
 	default:
 		if strings.HasPrefix(d.Kind, "machine.") {

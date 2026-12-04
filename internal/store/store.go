@@ -1122,6 +1122,17 @@ type Store interface {
 	ListMemory(ctx context.Context, scope string, limit int) ([]MemoryEntry, error)
 	DeleteMemory(ctx context.Context, scope, key string) error
 
+	// Credential Vault (docs/design/credential-vault.md, SYR-N1YZ4).
+	CreateCredentialProfile(ctx context.Context, p CredentialProfile) (CredentialProfile, error)
+	GetCredentialProfile(ctx context.Context, idOrName string) (CredentialProfile, error)
+	ListCredentialProfiles(ctx context.Context, f CredentialProfileFilter) ([]CredentialProfile, error)
+	UpdateCredentialProfile(ctx context.Context, p CredentialProfile) error
+	DeleteCredentialProfile(ctx context.Context, id string) error
+	AcquireCredentialSlot(ctx context.Context, id string) (bool, error)
+	ReleaseCredentialSlot(ctx context.Context, id string) error
+	ResetAllCredentialActiveSlots(ctx context.Context) error
+	RecoverExpiredCredentialCooldowns(ctx context.Context, now time.Time) (int64, error)
+
 	Close() error
 }
 

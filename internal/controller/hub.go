@@ -161,8 +161,11 @@ type Hub struct {
 	rpcWaiters      map[string]chan protocol.Envelope
 	chatSessions    map[string]*chatSession  // per-session turn serialization
 	agentChats      map[string]*agentChatRT  // agent chat runtime state (seq, MCP token, ask_user)
-	loginSessions   map[string]*loginSession // active agent login sessions (loginID -> owner)
-	loginPtys       map[string]*loginSession // handover login PTYs (ptyID -> owner)
+	loginSessions     map[string]*loginSession // active agent login sessions (loginID -> owner)
+	loginPtys         map[string]*loginSession // handover login PTYs (ptyID -> owner)
+	harvestWaiters    map[string]chan protocol.CredentialHarvestResult
+	vaultLeases       map[string]string // ownerKey ("task:<id>" or "chat:<id>") -> credential profile ID
+	credRefresherOnce sync.Once
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,
 	// resume) until the worker reports the resulting status; keyed by task id or "chat:"+id.
 	pendingCauses map[string]pendingCause
@@ -371,6 +374,9 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 		ticketPresence:      newTicketPresence(),
 		progressThrottle:    map[string]time.Time{},
 		taskMCP:             map[string]*taskMCPEntry{},
+	}
+	if st != nil {
+		_ = st.ResetAllCredentialActiveSlots(hctx)
 	}
 	if sigStore, err := signals.Open(hctx, ":memory:"); err == nil {
 		h.signals = sigStore

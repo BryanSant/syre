@@ -1,0 +1,148 @@
+# Centralized Credential Vault, Relayed Auth & Ephemeral Fleet Injection
+
+Status: active design (2026-12-04, `SYR-N1YZ4-credential-vault`).  
+Future follow-on: `SYR-8WRQY-isolated-agent-profiles` (placeholder epic, unclaimed).
+
+## Problem
+
+Running coding agent CLIs (`claude`, `codex`, `copilot`, `grok`, `agy`, `muse`) across a multi-machine Syre fleet today requires per-machine local logins and host-local account configuration. That creates four operational problems:
+
+1. **Per-machine login toil:** Adding a worker node or a new subscription account requires SSHing in or running interactive logins on every machine.
+2. **No fleet-wide credential pooling or failover:** When one subscription hits a 5-hour/weekly usage cap or `429` rate limit, the hub cannot automatically lease a healthy sibling subscription onto any worker.
+3. **Refresh-token races:** If multiple workers share a copied OAuth file, concurrent CLI runs race to consume single-use refresh tokens and invalidate each other.
+4. **Host dotfile coupling:** Sharing `~/.claude` or `~/.codex` across Syre-managed runs and ad-hoc local runs couples Syre automation to whatever credentials and settings happen to exist on a host.
+
+## Core Principles
+
+1. **Authenticate once, inject anywhere:** Users sign in once per subscription (via relayed PTY onboarding on any online worker, an explicit API key, or one-click harvest from an existing host login). The hub stores the encrypted credential bundle in its **Credential Vault**.
+2. **Zero persistent credentials on worker nodes:** Workers receive a scoped `CredentialLease` at task or chat launch, materialize it into an isolated `0700` directory, and wipe credential files on exit (`defer cleanup()` + startup orphan sweep).
+3. **Single-writer hub OAuth refresh:** The hub owns background token refreshes with per-profile locking. When the hub can refresh a provider directly via HTTP, it strips `refresh_token` from worker leases so workers never race on single-use refresh tokens.
+4. **100% ToS-compliant:** Never automate consumer web login portals via headless browsers. All onboarding uses official CLI OAuth flows, RFC 8628 Device Authorization flows, paste-code flows, or API keys.
+5. **Deterministic over prompted:** Vault selection, lease delivery, cooldown state transitions, and sibling-profile failover run deterministically in Go with zero Orchestrator tokens spent.
+6. **Two explicit modes — Syre-managed execution vs. host observation:**
+   - **Syre-managed runs** (tickets and Syre Agent Chats) always run in isolated Syre-owned directories powered by vaulted `CredentialProfile`s (fully replacing worker-local `accounts:` YAML/wrappers for fleet dispatch).
+   - **Host observation** (`internal/worker/observe`) continues watching default host CLI directories (`~/.claude`, `~/.codex`, etc.) independently of the vault, and resuming an observed non-Syre session runs in **host-native mode** against its original host directory.
+
+---
+
+## Architecture
+
+### 1. Hub Credential Vault (`internal/store`, `internal/store/sqlite`, `internal/secrets`)
+
+Add a `credential_profiles` table directly to the base SQLite schema (`internal/store/sqlite/migrations/001_schema.sql`, per pre-1.0.0 policy):
+
+```sql
+CREATE TABLE IF NOT EXISTS credential_profiles (
+    id TEXT PRIMARY KEY,                  -- e.g., "cred_claude_personal_01"
+    name TEXT NOT NULL UNIQUE,            -- Human-readable label, e.g., "claude-personal"
+    provider TEXT NOT NULL,               -- "claude" | "codex" | "copilot" | "grok" | "agy" | "muse"
+    auth_type TEXT NOT NULL,              -- "oauth_bundle" | "device_flow" | "api_key"
+    encrypted_payload TEXT NOT NULL,      -- secrets.Box ("enc:v1:<base64(nonce||ciphertext)>") of JSON CredentialBundle
+    expires_at TEXT,                      -- RFC3339 access token expiration (NULL for static API keys)
+    refresh_supported INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',-- "active" | "cooling_down" | "expired" | "disabled"
+    cooldown_until TEXT,                  -- RFC3339 timestamp set on 429 / usage-cap detection
+    cooldown_reason TEXT NOT NULL DEFAULT '',
+    max_concurrent_slots INTEGER NOT NULL DEFAULT 2,
+    active_slots INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cred_provider_status ON credential_profiles(provider, status);
+```
+
+- **Encryption at rest:** Reuses existing `internal/secrets.Box` (AES-256-GCM, 32-byte master key from `$SYRE_SECRET_KEY` or `0600` `syre-secret.key`).
+- **Zero secret leakage:** Decrypted `CredentialBundle` payloads are never logged, spooled, or returned over REST/WebSocket UI endpoints. Browser APIs only expose `CredentialProfileMeta` (`id`, `name`, `provider`, `auth_type`, `status`, `expires_at`, `refresh_supported`, `cooldown_until`, `cooldown_reason`, `max_concurrent_slots`, `active_slots`, `created_at`, `updated_at`).
+
+### 2. Per-CLI `CredentialProvider` Interface (`internal/auth/providers`)
+
+```go
+type CredentialBundle struct {
+    Files   map[string][]byte `json:"files,omitempty"`    // relative path inside slot dir -> file bytes
+    EnvVars map[string]string `json:"env_vars,omitempty"` // scoped env vars to inject
+}
+
+type SlotOptions struct {
+    // PersistentDir, when true (interactive chats), keeps non-credential session state
+    // on disk and removes only the materialized credential files on cleanup.
+    PersistentDir bool
+    // Overlay, reserved for future Isolated Agent Profiles (SYR-8WRQY), renders
+    // non-auth config/plugins/skills/MCP files into the slot dir.
+    Overlay map[string][]byte
+}
+
+type CredentialProvider interface {
+    ProviderID() string
+    Harvest(userHome string) (*CredentialBundle, *time.Time, error)
+    PrepareSlot(slotDir string, bundle *CredentialBundle, opts SlotOptions) (envOverrides []string, cleanup func(), err error)
+    Refresh(ctx context.Context, bundle *CredentialBundle) (*CredentialBundle, *time.Time, error)
+    // StripForLease returns a copy of bundle safe to send to a worker (e.g. without refresh_token
+    // when the hub owns OAuth refresh).
+    StripForLease(bundle *CredentialBundle) *CredentialBundle
+}
+```
+
+#### Supported CLI Drivers
+
+| Provider | Host Harvest Sources | Isolated Slot Injection (`PrepareSlot`) | Clear Inherited Env |
+| :--- | :--- | :--- | :--- |
+| **`claude`** | `~/.claude/.credentials.json` (+ macOS Keychain `Claude Code-credentials` export via `security find-generic-password`), `~/.claude.json` | Write `.credentials.json` (`0600`) & `.claude.json` (`0600`) under `<slotDir>/claude/`; set `CLAUDE_CONFIG_DIR=<slotDir>/claude` (and `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` if env-based). | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CONFIG_DIR` |
+| **`codex`** | `~/.codex/auth.json`, `~/.codex/config.toml` | Write `auth.json` (`0600`) under `<slotDir>/codex/`; set `CODEX_HOME=<slotDir>/codex` (or `OPENAI_API_KEY` for API-key profiles). | `OPENAI_API_KEY`, `CODEX_HOME` |
+| **`copilot`** | `~/.config/gh/hosts.yml`, `~/.copilot/` auth files | Write `hosts.yml` (`0600`) under `<slotDir>/gh/`; set `GH_CONFIG_DIR=<slotDir>/gh`, `COPILOT_HOME=<slotDir>/copilot`, and `COPILOT_GITHUB_TOKEN` / `GH_TOKEN` when present. | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `COPILOT_HOME`, `GH_CONFIG_DIR` |
+| **`grok`** | `~/.grok/` auth/config files | Write files under `<slotDir>/grok/`; set `GROK_HOME=<slotDir>/grok` (or `XAI_API_KEY`). | `XAI_API_KEY`, `GROK_HOME` |
+| **`agy`** | `~/.config/agy/`, `~/.config/gcloud/application_default_credentials.json` | Write files under `<slotDir>/xdg/`; set `XDG_CONFIG_HOME=<slotDir>/xdg` and `GEMINI_API_KEY` / `GOOGLE_APPLICATION_CREDENTIALS` when present. | `GEMINI_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS` |
+| **`muse`** | `~/.config/muse/auth.json` | Write `auth.json` (`0600`) under `<slotDir>/muse/`; set `MUSE_AUTH_PATH=<slotDir>/muse/auth.json` (or `META_API_KEY`). | `META_API_KEY`, `MUSE_AUTH_PATH` |
+
+### 3. Ephemeral Slot Injection & Durable Chat State (`syred`)
+
+`protocol.TaskStartPayload` and `protocol.AgentChatOpen` carry an optional `CredentialLease`:
+
+```go
+type CredentialLease struct {
+    ProfileID   string            `json:"profile_id"`
+    ProfileName string            `json:"profile_name,omitempty"`
+    Provider    string            `json:"provider"`
+    Files       map[string][]byte `json:"files,omitempty"`
+    EnvVars     map[string]string `json:"env_vars,omitempty"`
+}
+```
+
+- **Ticket tasks (`internal/worker/runner.go`):** Create `<worktree_parent>/.syre-auth-<task_id>/` (`0700`), call `PrepareSlot(..., PersistentDir: false)`, launch the CLI (host or container), and `defer cleanup()` (`os.RemoveAll`).
+- **Interactive Syre chats (`internal/worker/chat/manager.go`):** Use `~/.syre/sessions/<chat_id>/` (`0700`) so transcripts survive across turns, call `PrepareSlot(..., PersistentDir: true)` so credentials are materialized JIT on process start and **only credential files are wiped** on process exit.
+- **Containers (`internal/worker/container/container.go`):** Bind-mount the slot directory **read-write** (CLIs write lockfiles, caches, and session logs into their config dir at runtime) and pass the exact `envOverrides`.
+- **Crash recovery:** `syred` sweeps any orphaned `.syre-auth-*` directories on startup.
+- **Host observation & external resume:** `internal/worker/observe` watches the host's default CLI directories independently of the vault. Resuming an observed external session runs in **host-native mode** against its original host directory so `--resume` finds the existing transcript.
+
+### 4. Relayed Onboarding & Credential Harvest
+
+Extends `internal/worker/login` and `internal/controller/hub_login.go`:
+
+- **Isolated staging dir:** Vault onboarding launches the CLI login flow inside a temporary `0700` staging directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `COPILOT_HOME`, `GH_CONFIG_DIR`, `MUSE_AUTH_PATH`, `XDG_CONFIG_HOME`) so host logins are never mutated.
+- **Device-code & paste-code flows:** Existing declarative PTY flows (`internal/worker/login/flows/*.json`) extract verification URLs, device user codes, and paste prompts and stream `AgentLoginEvent` to the requesting browser over WebSocket.
+- **Localhost OAuth callback paste relay:** When a CLI binds `127.0.0.1:<ephemeral_port>` and redirects the user's remote browser to `http://localhost:<port>/callback?code=...&state=...`, the user pastes the redirect URL into the PWA modal. The hub forwards `agent.login.callback` over WebSocket to `syred`, which executes a local `GET http://127.0.0.1:<port>/callback?...` against the waiting CLI listener (preserving the exact `redirect_uri` without OAuth mismatch).
+- **Harvest & upload:** On `LoginEventDone`, `syred` calls `provider.Harvest(stagingDir)`, sends the resulting `CredentialBundle` back to the hub over WebSocket, and wipes the staging directory.
+- **One-click import:** `POST /api/credentials/import-from-worker` asks an online worker to `Harvest(hostHome)` for a provider and store it as a named vaulted profile.
+
+### 5. Hub OAuth Refresh Loop, Pooling & Zero-Token `429` Failover
+
+- **Central refresh (`internal/auth/refresher.go`):** A hub background ticker checks active profiles with `refresh_supported = 1` and `expires_at` within 15 minutes, acquires a per-profile mutex, runs `provider.Refresh()`, and persists the rotated bundle. If refresh returns invalid/revoked, the profile transitions to `status = 'expired'`.
+- **Least-loaded profile selection:** At dispatch, if a ticket/chat names a `credential_profile`, the hub leases that profile (if `active` and under `max_concurrent_slots`). Otherwise, it auto-selects the `active` profile matching `provider` with `active_slots < max_concurrent_slots` and the lowest `active_slots` (tie-broken by `updated_at` / name).
+- **Zero-token `429` / usage-cap failover:**
+  - When a run fails with `ErrKindUsageLimit` or `ErrKindRateLimit` (already classified in `internal/worker/digest/classify.go` and `internal/worker/chat/`), the hub marks the leased profile `status = 'cooling_down'` with `cooldown_until` (using parsed `ResetsAt` or a 30-minute default) and `cooldown_reason`.
+  - If another `active` sibling profile exists for the same provider (or a configured fallback provider), the hub immediately requeues the ticket onto a healthy profile—spending **0 Orchestrator tokens**.
+  - When `cooldown_until` passes, the hub automatically transitions the profile back to `active`.
+  - On `ErrKindAuth`, the hub marks the profile `expired` so it is not re-selected until re-authenticated.
+- **Orchestrator `set_policy` integration:** Extends `set_policy` (`internal/controller/policy_mcp.go`) so `provider.disable` with `scope: "credential"` (or `scope: "account"`) pauses/disables a vaulted profile until `until`, and `directive: "end"` re-enables it.
+
+---
+
+## Implementation Plan (KanArtist Tickets)
+
+- **Epic:** `SYR-N1YZ4-credential-vault`
+  1. `SYR-ZS6XR-vault-store-api` — Hub Credential Vault SQLite store, encryption, and metadata API
+  2. `SYR-NDCSP-cred-providers-inject` — Per-CLI `CredentialProvider` drivers and ephemeral slot injection in `syred`
+  3. `SYR-NB925-auth-relay-harvest` — Hub-driven relayed onboarding, callback paste relay, and credential harvest
+  4. `SYR-4T2HE-vault-refresh-failover` — Hub OAuth refresh loop, profile pooling, 429 failover, and `set_policy` integration
+  5. `SYR-2Q6YJ-vault-ui-cutover` — Angular PWA Credential Vault UI and cutover from worker-local account dispatch
+- **Future Placeholder Epic (unclaimed):** `SYR-8WRQY-isolated-agent-profiles` — Isolated Agent Profiles (Plugins, Skills & MCP Overlays)

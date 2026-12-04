@@ -199,7 +199,15 @@ export type AgentLoginEventKind = 'url' | 'user_code' | 'needs_code' | 'done' | 
 export interface AgentLoginStart {
   login_id?: string;
   worker_id?: string;
-  account_id: string;
+  account_id?: string;
+  provider?: string;
+  profile_name?: string;
+}
+
+export interface AgentLoginCallback {
+  login_id: string;
+  worker_id?: string;
+  callback_url: string;
 }
 
 export interface AgentLoginCode {

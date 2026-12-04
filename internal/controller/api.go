@@ -237,6 +237,7 @@ func (s *Server) registerRoutes() {
 	s.registerMachineScopeRoutes()
 	s.registerWorkspaceFolderRoutes()
 	s.registerPeopleRoutes()
+	s.registerCredentialRoutes()
 	s.mux.Handle("GET /api/fleet/heat", s.requireBrowserAuth(s.handleFleetHeat))
 	s.mux.Handle("GET /api/fleet/capacity", s.requireBrowserAuth(s.handleFleetCapacity))
 	s.mux.Handle("GET /api/metrics", s.requireBrowserAuth(s.handleMetrics))

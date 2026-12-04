@@ -1,0 +1,79 @@
+package protocol
+
+import "time"
+
+// CredentialBundle holds the materialized credential artifacts (files and scoped env vars)
+// for one vaulted credential profile. It is encrypted at rest on the hub and transmitted
+// only inside scoped task/chat leases or harvest uploads — never logged or sent to browsers.
+type CredentialBundle struct {
+	Files   map[string][]byte `json:"files,omitempty"`
+	EnvVars map[string]string `json:"env_vars,omitempty"`
+}
+
+// CredentialLease is attached by the hub to TaskStartPayload and AgentChatOpen so syred
+// can materialize ephemeral credentials into an isolated slot directory and wipe them on exit.
+type CredentialLease struct {
+	ProfileID   string            `json:"profile_id"`
+	ProfileName string            `json:"profile_name,omitempty"`
+	Provider    string            `json:"provider"`
+	Files       map[string][]byte `json:"files,omitempty"`
+	EnvVars     map[string]string `json:"env_vars,omitempty"`
+}
+
+// CredentialProfileMeta is the browser/API-safe view of a vaulted credential profile.
+// It intentionally excludes all secret material.
+type CredentialProfileMeta struct {
+	ID                 string     `json:"id"`
+	Name               string     `json:"name"`
+	Provider           string     `json:"provider"`
+	AuthType           string     `json:"auth_type"`
+	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
+	RefreshSupported   bool       `json:"refresh_supported"`
+	Status             string     `json:"status"`
+	CooldownUntil      *time.Time `json:"cooldown_until,omitempty"`
+	CooldownReason     string     `json:"cooldown_reason,omitempty"`
+	MaxConcurrentSlots int        `json:"max_concurrent_slots"`
+	ActiveSlots        int        `json:"active_slots"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+}
+
+// Vault harvest & onboarding callback messages (worker <-> hub).
+const (
+	// MsgAgentLoginCallback (browser -> hub -> worker) forwards a pasted localhost OAuth
+	// redirect URL (e.g. http://localhost:<port>/callback?code=...&state=...) so syred can
+	// replay the GET against its local CLI callback listener.
+	MsgAgentLoginCallback = "agent.login.callback"
+	// MsgCredentialHarvestRequest (hub -> worker) asks a worker to harvest an existing
+	// host CLI login for Provider and return it as MsgCredentialHarvestResult.
+	MsgCredentialHarvestRequest = "credential.harvest.request"
+	// MsgCredentialHarvestResult (worker -> hub) carries the harvested CredentialBundle
+	// from either a relayed onboarding session or a host import request.
+	MsgCredentialHarvestResult = "credential.harvest.result"
+)
+
+// AgentLoginCallback delivers a user-pasted localhost OAuth redirect URL to a pending login.
+type AgentLoginCallback struct {
+	LoginID     string `json:"login_id"`
+	WorkerID    string `json:"worker_id,omitempty"`
+	CallbackURL string `json:"callback_url"`
+}
+
+// CredentialHarvestRequest asks a worker to harvest credentials for Provider from host home.
+type CredentialHarvestRequest struct {
+	RequestID string `json:"request_id"`
+	Provider  string `json:"provider"`
+}
+
+// CredentialHarvestResult returns a harvested CredentialBundle (or error) to the hub.
+type CredentialHarvestResult struct {
+	RequestID        string            `json:"request_id,omitempty"`
+	LoginID          string            `json:"login_id,omitempty"`
+	ProfileName      string            `json:"profile_name,omitempty"`
+	Provider         string            `json:"provider"`
+	AuthType         string            `json:"auth_type,omitempty"`
+	Bundle           *CredentialBundle `json:"bundle,omitempty"`
+	ExpiresAt        *time.Time        `json:"expires_at,omitempty"`
+	RefreshSupported bool              `json:"refresh_supported,omitempty"`
+	Error            string            `json:"error,omitempty"`
+}
