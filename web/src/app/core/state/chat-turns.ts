@@ -15,13 +15,15 @@ export interface TurnBlock {
   prompt?: UserItem;
   /** Everything between the prompt and the answer, in order. */
   work: TranscriptItem[];
-  /** The turn's final assistant message, once the turn is done. */
+  /** The turn's trailing assistant message (live while streaming, or final once done). */
   answer?: AssistantItem;
   /** Items after the answer (an error, a note), shown after it. */
   after: TranscriptItem[];
   end?: TurnEndItem;
   /** The turn finished (it has a turn end, or a later turn started). */
   done: boolean;
+  /** True once a trailing assistant answer has started streaming (or completed). */
+  answerStarted: boolean;
   toolCount: number;
   /** Work items that fold into the summary (the rest, such as errors, always show). */
   foldable: number;
@@ -78,15 +80,16 @@ function toBlock(group: TranscriptItem[], followed: boolean): TurnBlock {
   const body = group.filter((i) => i !== prompt && i.type !== 'turn_end');
   const done = !!end || followed;
   let answerIdx = -1;
-  if (done) {
-    for (let k = body.length - 1; k >= 0; k--) {
-      const t = body[k].type;
-      if (t === 'assistant') {
-        answerIdx = k;
-        break;
-      }
-      if (t === 'tool' || t === 'thought') break; // the turn ended on work, not on an answer
+  // Extract a trailing assistant message even while the turn is still running so the
+  // activity bar above it settles the instant answer tokens begin streaming instead of
+  // snapping at turn_end. If a tool or thought follows later, that message moves into work.
+  for (let k = body.length - 1; k >= 0; k--) {
+    const t = body[k].type;
+    if (t === 'assistant') {
+      answerIdx = k;
+      break;
     }
+    if (t === 'tool' || t === 'thought') break; // the turn is currently on work, not on an answer
   }
   const answer = answerIdx >= 0 ? (body[answerIdx] as AssistantItem) : undefined;
   const work = answerIdx >= 0 ? body.slice(0, answerIdx) : body;
@@ -105,6 +108,7 @@ function toBlock(group: TranscriptItem[], followed: boolean): TurnBlock {
     after,
     end,
     done,
+    answerStarted: !!answer,
     toolCount,
     foldable,
     startedAt: first.at,

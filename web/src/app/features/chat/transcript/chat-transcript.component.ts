@@ -23,7 +23,8 @@ import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat
 import { stripTerminal } from '../../../core/state/agent-text';
 import { ElicitationItem, ErrorItem, TranscriptItem, UserItem } from '../../../core/state/chat-transcript';
 import { hasMarkdownTable } from '../composer/paste-utils';
-import { TurnBlock, groupTurns, isFoldable, turnMarkdown, workSummary } from '../../../core/state/chat-turns';
+import { ChatActivityPreferenceService } from '../../../core/services/chat-activity-preference.service';
+import { TurnBlock, groupTurns, isFoldable, turnMarkdown } from '../../../core/state/chat-turns';
 import { QuestionsStore } from '../../../core/state/questions.store';
 import { copyMarkdown } from '../../../shared/copy-markdown';
 import { ToastService } from '../../../shared/toast/toast.service';
@@ -48,6 +49,8 @@ import { ChatImagesComponent } from './chat-images.component';
 import { ElicitationAnswer, ElicitationCardComponent } from './elicitation-card.component';
 import { ErrorCardComponent } from './error-card.component';
 import { ToolCallCardComponent } from './tool-call-card.component';
+import { TurnActivityComponent } from './turn-activity.component';
+import { TurnTraceDrawerComponent } from './turn-trace-drawer.component';
 
 /** Distance from the bottom (px) past which scrolling up unsticks from the feed (SYR-CMCX9). */
 export const UNSTICK_THRESHOLD_PX = 28;
@@ -94,11 +97,11 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
   selector: 'sy-chat-transcript',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, ToolCallCardComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet, SyMotionReadyDirective, TooltipDirective],
+  imports: [ChatImagesComponent, IconComponent, MarkdownViewComponent, ToolCallCardComponent, TurnActivityComponent, TurnTraceDrawerComponent, ElicitationCardComponent, ErrorCardComponent, NgTemplateOutlet, SyMotionReadyDirective, TooltipDirective],
   // Cards and file links below find the session through this (SYR-AGZBX).
   providers: [{ provide: TRANSCRIPT_HOST, useExisting: forwardRef(() => ChatTranscriptComponent) }],
   host: {
-    class: 'block relative min-h-0 group/transcript',
+    class: 'flex relative min-h-0 group/transcript',
     '[attr.data-resident-events]': 'paging().resident',
     '[attr.data-paged-before]': 'paging().before',
     '[attr.data-paged-after]': 'paging().after',
@@ -130,6 +133,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
     }
   `,
   template: `
+    <div class="relative flex-1 min-w-0 h-full">
     <div
       #scroller
       class="sy-chat-scale h-full overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-6 pb-0 [overflow-anchor:none] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
@@ -173,26 +177,26 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               @if (t.prompt) {
                 <ng-container *ngTemplateOutlet="item; context: { $implicit: t.prompt }" />
               }
-              @if (foldable(t)) {
+              @if (hasActivity(t)) {
                 <div class="sy-ti" [attr.data-key]="'work:' + t.key">
-                  <button
-                    type="button"
-                    class="sy-btn sy-btn-sm -ml-2 gap-1.5 fs-12 text-[var(--sy-text-muted)]"
-                    data-testid="turn-work-toggle"
-                    [attr.aria-expanded]="!folded(t)"
-                    (click)="toggleTurn(t)"
-                  >
-                    <app-icon name="list-todo" [size]="16" />
-                    <span>{{ folded(t) ? 'Worked' : 'Hide work' }}</span>
-                    @if (workSummary(t); as ws) {
-                      <span class="text-[var(--sy-text-muted)]">· {{ ws }}</span>
-                    }
-                    <span class="transition-transform" [class.rotate-90]="!folded(t)"><app-icon name="chevron-right" [size]="13" /></span>
-                  </button>
+                  <sy-turn-activity
+                    [turn]="t"
+                    [active]="isActiveActivity(t)"
+                    [subtitle]="isActiveActivity(t) ? subtitle() : ''"
+                    [isThinking]="isActiveActivity(t) && isThinking()"
+                    [expanded]="isTurnExpanded(t)"
+                    [deduplicatePreview]="drawerOpen()"
+                    (inspect)="onInspectTurn(t)"
+                  />
                 </div>
+                @if (!inlineExpanded(t) && foldedToolImages(t).length) {
+                  <div class="sy-ti" [attr.data-key]="'work-images:' + t.key">
+                    <sy-chat-images [images]="foldedToolImages(t)" />
+                  </div>
+                }
               }
               @for (it of t.work; track it.key) {
-                @if (!folded(t) || !isFoldable(it)) {
+                @if (!hasActivity(t) || !isFoldable(it) || inlineExpanded(t)) {
                   <ng-container *ngTemplateOutlet="item; context: { $implicit: it }" />
                 }
               }
@@ -416,7 +420,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
           </ng-template>
 
           <!-- While the live tail is paged out below, its status and cards wait there. -->
-          @if (paging().after === 0 && status() === 'working' && !hasStreaming()) {
+          @if (paging().after === 0 && status() === 'working' && !hasStreaming() && !hasActiveTurnActivity()) {
             <div class="flex items-center gap-2 min-w-0 fs-12 text-[var(--sy-text-muted)]" animate.enter="sy-fade-enter" animate.leave="sy-fade-leave" data-testid="working-indicator">
               @if (isThinking()) {
                 <span class="sy-thinking-brain" data-testid="thinking-brain">
@@ -553,6 +557,20 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
             <app-icon name="arrow-up" [size]="16" />
           </button>
         }
+        @if (latestActivityTurn()) {
+          <button
+            type="button"
+            class="sy-icon-btn sy-icon-btn-sm bg-[var(--sy-surface-2)]"
+            [class.text-[var(--sy-blue)]]="drawerOpen()"
+            data-testid="trace-drawer-toggle"
+            [attr.aria-pressed]="drawerOpen()"
+            [attr.aria-label]="drawerOpen() ? 'Close work trace drawer' : 'Open work trace drawer'"
+            [title]="drawerOpen() ? 'Close work trace drawer' : 'Open work trace drawer'"
+            (click)="toggleTraceDrawer()"
+          >
+            <app-icon [name]="drawerOpen() ? 'sidebar-right-on' : 'sidebar-right'" [size]="16" />
+          </button>
+        }
         <button
           type="button"
           class="sy-icon-btn sy-icon-btn-sm bg-[var(--sy-surface-2)]"
@@ -590,6 +608,26 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
         Jump to latest
       </button>
     }
+    </div>
+
+    @if (drawerTurn(); as dt) {
+      @if (!wideForDrawer()) {
+        <div
+          class="absolute inset-0 z-20 bg-black/30"
+          aria-hidden="true"
+          data-testid="trace-drawer-backdrop"
+          (click)="closeTraceDrawer()"
+        ></div>
+      }
+      <sy-turn-trace-drawer
+        [turn]="dt"
+        [active]="isActiveActivity(dt)"
+        [subtitle]="isActiveActivity(dt) ? subtitle() : ''"
+        [isThinking]="isActiveActivity(dt) && isThinking()"
+        [overlay]="!wideForDrawer()"
+        (close)="closeTraceDrawer()"
+      />
+    }
   `,
 })
 export class ChatTranscriptComponent {
@@ -624,7 +662,17 @@ export class ChatTranscriptComponent {
   readonly late = signal(false);
   private readonly api = inject(ApiClientService);
   private readonly toast = inject(ToastService);
+  private readonly hostEl = inject(ElementRef<HTMLElement>);
+  readonly activityPrefs = inject(ChatActivityPreferenceService);
   readonly questions = inject(QuestionsStore);
+
+  /** Measured host width (px) to decide whether the Trace Drawer docks beside the chat or overlays. */
+  readonly hostWidth = signal(0);
+  readonly wideForDrawer = computed(() => this.hostWidth() >= 820);
+  /** Explicit turn key opened in the Trace Drawer (null = closed unless pinned on wide desktop). */
+  readonly drawerTurnKey = signal<string | null>(null);
+  /** True when the user closed a pinned drawer in this view without clearing their preference. */
+  private readonly drawerDismissed = signal(false);
 
   readonly atTop = signal(true);
   readonly saved = signal(false);
@@ -709,11 +757,40 @@ export class ChatTranscriptComponent {
   );
   /** The flow as turns: prompt, work, answer, and a footer once done (SYR-DCY8M). */
   readonly turns = computed(() => groupTurns(this.flowItems()));
-  /** Turns the user folded or unfolded, overriding the default, by turn key. */
-  readonly turnFold = signal<Map<string, boolean>>(new Map());
+  /** Turns whose work is expanded inline (narrow viewports or Find-in-conversation matches). */
+  readonly inlineExpand = signal<Map<string, boolean>>(new Map());
   readonly copiedTurn = signal<string | null>(null);
   readonly isFoldable = isFoldable;
-  readonly workSummary = workSummary;
+
+  /** Latest turn in the transcript that has recorded work activity (tools, thoughts, or plans). */
+  readonly latestActivityTurn = computed<TurnBlock | null>(() => {
+    const list = this.turns();
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (this.hasActivity(list[i])) return list[i];
+    }
+    return null;
+  });
+
+  /** The turn currently shown in the Trace Inspector Drawer (explicit selection, or pinned auto-follow on wide desktop). */
+  readonly drawerTurn = computed<TurnBlock | null>(() => {
+    const list = this.turns();
+    const explicit = this.drawerTurnKey();
+    if (explicit) {
+      return list.find((t) => t.key === explicit && this.hasActivity(t)) ?? this.latestActivityTurn();
+    }
+    if (this.wideForDrawer() && this.activityPrefs.tracePinned() && !this.drawerDismissed()) {
+      return this.latestActivityTurn();
+    }
+    return null;
+  });
+
+  readonly drawerOpen = computed(() => this.drawerTurn() !== null);
+
+  /** True when the latest running turn already renders an active TurnActivityComponent (avoids redundant footer spinner). */
+  readonly hasActiveTurnActivity = computed(() => {
+    const last = this.turns().at(-1);
+    return !!last && this.hasActivity(last) && this.isActiveActivity(last);
+  });
   /** Open hub-detected prose question for this chat, if any (SYR-EN0RH). */
   readonly openProseQuestion = computed<QuestionView | null>(() => {
     const src = this.source();
@@ -790,9 +867,21 @@ export class ChatTranscriptComponent {
       this.geometry();
       this.findNavTick();
       this.scrollBottomTick();
-      this.turnFold();
+      this.inlineExpand();
+      this.drawerTurnKey();
+      this.activityPrefs.mode();
+      this.activityPrefs.tracePinned();
       this.openThoughts();
       untracked(() => this.afterUpdate());
+    });
+    // Track transcript container width so the Trace Drawer docks on wide screens and overlays on narrow ones.
+    effect((onCleanup) => {
+      const host = this.hostEl.nativeElement;
+      const syncWidth = () => this.hostWidth.set(host.clientWidth);
+      syncWidth();
+      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncWidth) : null;
+      ro?.observe(host);
+      onCleanup(() => ro?.disconnect());
     });
     // Keep pinned to the bottom across post-render size changes: streaming rAF reveal,
     // row enter animations, image loads, and composer/container resizes (SYR-BBYVC).
@@ -901,6 +990,9 @@ export class ChatTranscriptComponent {
       this.pager();
       untracked(() => {
         this.resetFindState();
+        this.inlineExpand.set(new Map());
+        this.drawerTurnKey.set(null);
+        this.drawerDismissed.set(false);
         this.cancelSnap();
         this.clearSnapping();
         this.clearSeekTimer();
@@ -1283,8 +1375,8 @@ export class ChatTranscriptComponent {
       const item = this.findItemForMatch(this.pendingMatch);
       if (item) {
         const turn = this.turns().find((t) => t.work.includes(item));
-        if (turn && this.folded(turn)) {
-          this.turnFold.update((map) => new Map(map).set(turn.key, false));
+        if (turn && this.hasActivity(turn) && this.isFoldable(item) && !this.inlineExpanded(turn)) {
+          this.inlineExpand.update((map) => new Map(map).set(turn.key, true));
           return;
         }
         const target = this.itemEls().find((e) => e.dataset['key'] === item.key);
@@ -1369,7 +1461,7 @@ export class ChatTranscriptComponent {
   private captureAnchor(): void {
     const el = this.scroller();
     const els = this.itemEls();
-    if (!el || !els.length || !this.pager()) {
+    if (!el || !els.length) {
       this.anchor = null;
       return;
     }
@@ -1547,19 +1639,76 @@ export class ChatTranscriptComponent {
     if (el) this.setScrollTop(el.scrollHeight);
   }
 
-  /** A finished turn with an answer can fold its work (a tool call, or a few steps) into one line. */
-  foldable(t: TurnBlock): boolean {
-    return t.done && !!t.answer && (t.toolCount > 0 || t.foldable >= 2);
+  /** True when a turn has agent work (tools, thoughts, or plans) managed by TurnActivityComponent. */
+  hasActivity(t: TurnBlock): boolean {
+    return t.toolCount > 0 || t.work.some((i) => i.type === 'thought' || i.type === 'plan');
   }
 
+  /** True while this is the latest active turn before final answer tokens have started streaming. */
+  isActiveActivity(t: TurnBlock): boolean {
+    if (t.done || t.answerStarted) return false;
+    const last = this.turns().at(-1);
+    if (!last || last.key !== t.key) return false;
+    if (this.status() === 'working') return true;
+    return t.work.some(
+      (i) =>
+        (i.type === 'tool' && (i.call.status === 'running' || i.call.status === 'pending')) ||
+        (i.type === 'thought' && i.streaming),
+    );
+  }
+
+  /** True when this turn's work items are expanded inline in the chat stream. */
+  inlineExpanded(t: TurnBlock): boolean {
+    return this.inlineExpand().get(t.key) === true;
+  }
+
+  /** True when this turn's full trace is currently open (either inline or in the Trace Drawer). */
+  isTurnExpanded(t: TurnBlock): boolean {
+    return this.inlineExpanded(t) || this.drawerTurn()?.key === t.key;
+  }
+
+  /** Backward-compatible folded indicator: true whenever a turn's work is summarized inside TurnActivityComponent. */
   folded(t: TurnBlock): boolean {
-    if (!this.foldable(t)) return false;
-    return this.turnFold().get(t.key) ?? t.foldByDefault;
+    return this.hasActivity(t) && !this.inlineExpanded(t);
   }
 
-  toggleTurn(t: TurnBlock): void {
-    const next = !this.folded(t);
-    this.turnFold.update((m) => new Map(m).set(t.key, next));
+  /** Images produced by folded tool calls stay surfaced inline so screenshots/diagrams aren't hidden. */
+  foldedToolImages(t: TurnBlock) {
+    return t.work.flatMap((i) => (i.type === 'tool' && i.call.images?.length ? i.call.images : []));
+  }
+
+  /** Clicking a turn's activity bar opens the docked Trace Drawer on wide screens, or expands inline on narrow viewports. */
+  onInspectTurn(t: TurnBlock): void {
+    if (this.wideForDrawer()) {
+      if (this.drawerTurn()?.key === t.key && !this.activityPrefs.tracePinned()) {
+        this.closeTraceDrawer();
+      } else {
+        this.drawerDismissed.set(false);
+        this.drawerTurnKey.set(t.key);
+      }
+      return;
+    }
+    const next = !this.inlineExpanded(t);
+    this.inlineExpand.update((m) => new Map(m).set(t.key, next));
+  }
+
+  toggleTraceDrawer(): void {
+    if (this.drawerOpen()) {
+      this.closeTraceDrawer();
+      return;
+    }
+    const latest = this.latestActivityTurn();
+    if (!latest) return;
+    this.drawerDismissed.set(false);
+    this.drawerTurnKey.set(latest.key);
+  }
+
+  closeTraceDrawer(): void {
+    this.drawerTurnKey.set(null);
+    if (this.activityPrefs.tracePinned()) {
+      this.activityPrefs.setTracePinned(false);
+    }
+    this.drawerDismissed.set(true);
   }
 
   copyable(t: TurnBlock): boolean {

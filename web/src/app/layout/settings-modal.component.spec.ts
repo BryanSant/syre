@@ -3,6 +3,10 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientService } from '../core/services/api-client.service';
 import { AuthService } from '../core/services/auth.service';
+import {
+  ACTIVITY_DISPLAY_STORAGE_KEY,
+  ChatActivityPreferenceService,
+} from '../core/services/chat-activity-preference.service';
 import { SettingsModalComponent } from './settings-modal.component';
 
 /**
@@ -147,6 +151,35 @@ describe('SettingsModalComponent layout', () => {
     expect(api['updateSettings']).toHaveBeenCalledWith(expect.objectContaining({ chat_font_size: 17 }));
     expect(document.documentElement.style.getPropertyValue('--sy-chat-font-size')).toBe('17');
 
+    fixture.nativeElement.remove();
+  });
+
+  it('switches chat activity display between Live preview and Compact immediately and persists locally', async () => {
+    localStorage.clear();
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const prefs = TestBed.inject(ChatActivityPreferenceService);
+    const group = root.querySelector('[data-testid="activity-display-toggle"]')!;
+    expect(group.getAttribute('role')).toBe('radiogroup');
+
+    const previewBtn = group.querySelector<HTMLButtonElement>('[data-activity-option="preview"]')!;
+    const compactBtn = group.querySelector<HTMLButtonElement>('[data-activity-option="compact"]')!;
+    expect(previewBtn.getAttribute('aria-checked')).toBe('true');
+    expect(compactBtn.getAttribute('aria-checked')).toBe('false');
+
+    compactBtn.click();
+    fixture.detectChanges();
+    expect(compactBtn.getAttribute('aria-checked')).toBe('true');
+    expect(prefs.mode()).toBe('compact');
+    expect(localStorage.getItem(ACTIVITY_DISPLAY_STORAGE_KEY)).toBe('compact');
+
+    previewBtn.click();
+    fixture.detectChanges();
+    expect(previewBtn.getAttribute('aria-checked')).toBe('true');
+    expect(prefs.mode()).toBe('preview');
+    expect(localStorage.getItem(ACTIVITY_DISPLAY_STORAGE_KEY)).toBe('preview');
+
+    localStorage.clear();
     fixture.nativeElement.remove();
   });
 });

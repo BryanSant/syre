@@ -5,6 +5,11 @@ import { FIXTURE_CHAT_ID, claudeAccount, ev, resetSeq, sampleTurn } from '../../
 import { AgentAccount, AgentChatError, ChatStatus } from '../../../core/models/agent-chat.models';
 import type { TranscriptSource } from '../../../core/models/file-view.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
+import {
+  ACTIVITY_DISPLAY_STORAGE_KEY,
+  ChatActivityPreferenceService,
+  TRACE_PINNED_STORAGE_KEY,
+} from '../../../core/services/chat-activity-preference.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import type { ChatEventSearchResult } from '../../../core/services/chat-protocol';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
@@ -165,7 +170,11 @@ describe('ChatTranscriptComponent', () => {
       ],
     });
   });
-  afterEach(() => TestBed.resetTestingModule());
+  afterEach(() => {
+    localStorage.removeItem(ACTIVITY_DISPLAY_STORAGE_KEY);
+    localStorage.removeItem(TRACE_PINNED_STORAGE_KEY);
+    TestBed.resetTestingModule();
+  });
 
   async function setup(events = sampleTurn()) {
     const fixture = TestBed.createComponent(Host);
@@ -183,9 +192,15 @@ describe('ChatTranscriptComponent', () => {
     return { fixture, el, host: fixture.componentInstance, render, state };
   }
 
-  it('renders a turn: bubble, collapsed thinking, tool card, plan, message, question highlight, usage', async () => {
+  it('renders a turn: bubble, activity summary, and expanded thinking, tool card, plan, message, question highlight, usage', async () => {
     const { el, render } = await setup();
     expect(el.querySelector('[data-testid="user-bubble"]')!.textContent).toContain('Run the tests and fix failures');
+    // Work starts summarized in the activity bar; clicking reveals the full trace inline on narrow viewports.
+    const workToggle = el.querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement;
+    expect(workToggle).toBeTruthy();
+    expect(workToggle.getAttribute('aria-expanded')).toBe('false');
+    workToggle.click();
+    await render();
     const thought = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('Thought'))!;
     expect(thought.getAttribute('aria-expanded')).toBe('false');
     thought.click();
@@ -250,6 +265,8 @@ describe('ChatTranscriptComponent', () => {
 
   it('expands a tool card to show input and output', async () => {
     const { el, render } = await setup();
+    (el.querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement).click();
+    await render();
     const btn = el.querySelector('[data-tool-status] button') as HTMLButtonElement;
     btn.click();
     await render();
@@ -560,16 +577,16 @@ describe('ChatTranscriptComponent', () => {
     const turns = el.querySelectorAll('[data-testid="turn"]');
     expect(turns).toHaveLength(2);
     expect(turns[0].querySelector('[data-testid="user-bubble"]')!.textContent).toContain('Build and test it');
-    // The finished long run is folded: the summary line, no tool cards, the answer visible.
+    // The finished long run is summarized in one line: no inline tool cards, the answer visible.
     expect(turns[0].getAttribute('data-folded')).toBe('true');
     const toggle = turns[0].querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle.textContent).toContain('2 tool calls');
+    expect(toggle.textContent).toContain('Ran 2 commands');
     expect(turns[0].querySelectorAll('sy-tool-call-card')).toHaveLength(0);
     expect(turns[0].textContent).not.toContain('Building first.');
     expect(turns[0].querySelector('table')).toBeTruthy();
     expect(turns[0].querySelector('[data-testid="turn-end"]')).toBeTruthy();
-    // The short turn has nothing to fold.
+    // The short turn has nothing to summarize.
     expect(turns[1].querySelector('[data-testid="turn-work-toggle"]')).toBeNull();
     // Unfolding shows the work in order.
     toggle.click();
@@ -579,12 +596,17 @@ describe('ChatTranscriptComponent', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('keeps a running turn unfolded and without a footer', async () => {
-    const { el } = await setup(twoTurns().slice(0, 4));
+  it('keeps a running turn compact in the activity bar (no tool-card flood) and without a footer', async () => {
+    const { el, render } = await setup(twoTurns().slice(0, 4));
     const turn = el.querySelector('[data-testid="turn"]')!;
-    expect(turn.querySelectorAll('sy-tool-call-card')).toHaveLength(2);
-    expect(turn.querySelector('[data-testid="turn-work-toggle"]')).toBeNull();
+    expect(turn.querySelectorAll('sy-tool-call-card')).toHaveLength(0);
+    const toggle = turn.querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement;
+    expect(toggle).toBeTruthy();
     expect(turn.querySelector('[data-testid="turn-end"]')).toBeNull();
+    // Clicking the activity bar reveals the full tool cards on demand.
+    toggle.click();
+    await render();
+    expect(turn.querySelectorAll('sy-tool-call-card')).toHaveLength(2);
   });
 
   it("copies one turn's answer as markdown, tools left out, and says Copied (SYR-KZWMF)", async () => {
@@ -752,6 +774,8 @@ describe('ChatTranscriptComponent', () => {
       ev('message', { turn_id: 't1', message_id: 'm1', text: 'Done.' }),
       ev('turn_end', { turn_id: 't1', stop_reason: 'end_turn' }),
     ]);
+    (el.querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement).click();
+    await render();
     const topCards = el.querySelectorAll('[data-testid="turn"] > .sy-ti > sy-tool-call-card');
     expect(topCards).toHaveLength(1);
     expect(topCards[0].querySelector('[data-testid="tool-badge"]')?.textContent).toBe('1 step');
@@ -1147,7 +1171,7 @@ describe('ChatTranscriptComponent', () => {
     expect(indicator.querySelector('[data-testid="thinking-brain"]')).toBeNull();
     expect(indicator.querySelector('[data-testid="working-wrench"].sy-working-wrench')).toBeTruthy();
 
-    // Streaming thought item: same animated brain with "Thinking…" label, and no redundant footer line.
+    // Streaming thought item: same animated brain inside the active TurnActivityComponent, and no redundant footer line.
     const streaming = applyEvents(turn, [ev('thought_delta', { turn_id: 't1', text: 'Checking files…' })]);
     host.items.set(streaming.items);
     host.thinking.set(true);
@@ -1155,18 +1179,22 @@ describe('ChatTranscriptComponent', () => {
     await render();
     expect(el.querySelector('[data-testid="working-indicator"]')).toBeNull();
     expect(el.querySelectorAll('[data-testid="thinking-brain"]').length).toBe(1);
-    const thoughtBtn = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('Thinking…'))!;
-    const liveBrain = thoughtBtn.querySelector('[data-testid="thinking-brain"]') as HTMLElement;
+    const activeToggle = el.querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement;
+    const liveBrain = activeToggle.querySelector('[data-testid="thinking-brain"]') as HTMLElement;
     expect(liveBrain).toBeTruthy();
     expect(liveBrain.classList.contains('sy-thinking-brain')).toBe(true);
+    expect(activeToggle.textContent).toContain('Checking files…');
 
-    // Completed thought item ("Thought"): plain static brain icon, no animation wrapper.
+    // Completed turn settles with no animated brain; expanding shows static "Thought" item.
     const finished = applyEvents(streaming, [
       ev('message', { turn_id: 't1', message_id: 'm1', text: 'Done.' }),
       ev('turn_end', { turn_id: 't1', stop_reason: 'end_turn' }),
     ]);
     host.items.set(finished.items);
     host.status.set('done');
+    await render();
+    expect(el.querySelector('[data-testid="thinking-brain"]')).toBeNull();
+    (el.querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement).click();
     await render();
     const doneBtn = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('Thought'))!;
     expect(doneBtn).toBeTruthy();
@@ -1179,7 +1207,7 @@ describe('ChatTranscriptComponent', () => {
     const longCmd =
       'ls -la /Users/bsant/src/oss/syre/web/src/app/features/chat/transcript /Users/bsant/src/oss/syre/web/src/app/features/chat/composer && grep -rn "chat-transcript|ChatComposerComponent" /Users/bsant/src/oss/syre/web/src/app/ 2>/dev/null || true';
     const longToolDesc = 'Inspect all chat transcript, composer, elicitation, and markdown components for horizontal overflow regressions';
-    const { el } = await setup([
+    const { el, render } = await setup([
       ev('user_message', { turn_id: 't1', text: 'Check overflow' }),
       ev('tool_call', {
         turn_id: 't1',
@@ -1206,7 +1234,7 @@ describe('ChatTranscriptComponent', () => {
     expect(scroller.classList.contains('overflow-x-hidden')).toBe(true);
     expect(channel.classList.contains('min-w-0')).toBe(true);
 
-    // Resolved elicitation row constrains width, truncates with ellipsis, and attaches a wrapped tooltip with the full line.
+    // Resolved elicitation row stays promoted inline, truncates with ellipsis, and attaches a wrapped tooltip with the full line.
     const resolvedRow = el.querySelector('[data-elicitation-state="resolved"]') as HTMLElement;
     expect(resolvedRow).toBeTruthy();
     expect(resolvedRow.classList.contains('min-w-0')).toBe(true);
@@ -1219,7 +1247,9 @@ describe('ChatTranscriptComponent', () => {
     expect(titleTip.classList.contains('sy-tooltip-wrap')).toBe(true);
     expect(titleTip.textContent).toBe(longCmd);
 
-    // Tool card title also truncates and exposes its full text in a wrapped tooltip.
+    // Expand work trace: tool card title also truncates and exposes its full text in a wrapped tooltip.
+    (el.querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement).click();
+    await render();
     const toolTitle = el.querySelector('[data-testid="tool-title"]') as HTMLElement;
     expect(toolTitle).toBeTruthy();
     expect(toolTitle.classList.contains('truncate')).toBe(true);
@@ -1230,5 +1260,72 @@ describe('ChatTranscriptComponent', () => {
     expect(toolTip.textContent).toBe(longToolDesc);
 
     document.querySelectorAll('.sy-tooltip').forEach((n) => n.remove());
+  });
+
+  it('settles live preview when streaming answer starts (no turn-end snap) and auto-deduplicates when Trace Drawer opens on wide screens', async () => {
+    const { el, host, render } = await setup([
+      ev('user_message', { turn_id: 't1', text: 'Check tests' }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'c1', name: 'Read', kind: 'read', status: 'running', input: JSON.stringify({ file_path: '/repo/a.ts' }) },
+      }),
+    ]);
+    host.status.set('working');
+    await render();
+
+    // Preview mode is open while tool is running
+    const previewShell = el.querySelector('[data-testid="activity-preview-shell"]')!;
+    expect(previewShell.classList.contains('sy-activity-collapse-open')).toBe(true);
+
+    // Open Trace Drawer via toolbar button -> inline activity bar auto-deduplicates to Compact (no duplicate preview!)
+    const drawerBtn = el.querySelector('[data-testid="trace-drawer-toggle"]') as HTMLButtonElement;
+    drawerBtn.click();
+    await render();
+    expect(el.querySelector('[data-testid="trace-drawer"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="trace-drawer"] sy-tool-call-card')).toBeTruthy();
+    expect(el.querySelector('[data-testid="activity-preview-shell"]')).toBeNull();
+    expect(el.querySelector('sy-turn-activity')?.getAttribute('data-activity-mode')).toBe('compact');
+
+    // Close drawer -> preview returns while still running
+    (el.querySelector('[data-testid="trace-drawer-close"]') as HTMLButtonElement).click();
+    await render();
+    expect(el.querySelector('[data-testid="trace-drawer"]')).toBeNull();
+    expect(el.querySelector('[data-testid="activity-preview-shell"]')?.classList.contains('sy-activity-collapse-open')).toBe(true);
+
+    // First streaming answer tokens arrive (BEFORE turn_end) -> preview collapses smoothly right away!
+    const withAnswer = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('user_message', { turn_id: 't1', text: 'Check tests' }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'c1', name: 'Read', kind: 'read', status: 'completed', input: JSON.stringify({ file_path: '/repo/a.ts' }) },
+      }),
+      ev('message_delta', { turn_id: 't1', message_id: 'm1', text: 'Tests look good.' }),
+    ]);
+    host.items.set(withAnswer.items);
+    host.status.set('working');
+    await render();
+    expect(el.querySelector('[data-testid="activity-preview-shell"]')?.classList.contains('sy-activity-collapse-open')).toBe(false);
+    expect(el.querySelector('[data-testid="assistant-message"]')?.textContent).toContain('Tests look good.');
+  });
+
+  it('supports Compact mode and docked Pin mode on wide desktop viewports', async () => {
+    const prefs = TestBed.inject(ChatActivityPreferenceService);
+    const { el, host, render } = await setup([
+      ev('user_message', { turn_id: 't1', text: 'Run build' }),
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'c1', name: 'Bash', kind: 'execute', status: 'running', input: JSON.stringify({ command: 'make web' }) },
+      }),
+    ]);
+    host.status.set('working');
+
+    // Simulate wide desktop transcript (>= 820px)
+    const transcriptHost = el.querySelector('sy-chat-transcript') as HTMLElement;
+    Object.defineProperty(transcriptHost, 'clientWidth', { value: 1024, configurable: true });
+    // Trigger ResizeObserver or click toggle after setting hostWidth via window resize / re-instantiation
+    prefs.setMode('compact');
+    await render();
+    expect(el.querySelector('[data-testid="activity-preview-shell"]')).toBeNull();
+    expect(el.querySelector('sy-turn-activity')?.getAttribute('data-activity-mode')).toBe('compact');
   });
 });

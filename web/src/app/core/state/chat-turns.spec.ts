@@ -31,8 +31,33 @@ describe('groupTurns', () => {
     expect(turns).toHaveLength(2);
     expect(turns[1].prompt).toBeUndefined();
     expect(turns[1].done).toBe(false);
-    expect(turns[1].answer).toBeUndefined();
+    expect(turns[1].answer?.text).toBe('It passed.');
+    expect(turns[1].answerStarted).toBe(true);
     expect(turns[0].key).not.toBe(turns[1].key);
+  });
+
+  it('extracts a streaming trailing assistant message into answer before turn_end, and moves it to work if tools follow', () => {
+    const base = [
+      ev('user_message', { turn_id: 't1', text: 'Investigate' }),
+      ev('tool_call', { turn_id: 't1', tool_call: { id: 'c1', name: 'Read', kind: 'read', status: 'completed' } }),
+      ev('message_delta', { turn_id: 't1', message_id: 'm1', text: 'Checking further…' }),
+    ];
+    const [streamingAnswer] = groupTurns(items(base));
+    expect(streamingAnswer.done).toBe(false);
+    expect(streamingAnswer.answerStarted).toBe(true);
+    expect(streamingAnswer.answer?.text).toBe('Checking further…');
+    expect(streamingAnswer.work.map((i) => i.type)).toEqual(['tool']);
+
+    // Once another tool call arrives, the earlier prose becomes work narration and answer clears.
+    const [backToWork] = groupTurns(
+      items([
+        ...base,
+        ev('tool_call', { turn_id: 't1', tool_call: { id: 'c2', name: 'Bash', kind: 'execute', status: 'running' } }),
+      ]),
+    );
+    expect(backToWork.answer).toBeUndefined();
+    expect(backToWork.answerStarted).toBe(false);
+    expect(backToWork.work.map((i) => i.type)).toEqual(['tool', 'assistant', 'tool']);
   });
 
   it('gives turns and prompts that share a turn id unique keys, the first keeping the plain one (SYR-7V5JW)', () => {

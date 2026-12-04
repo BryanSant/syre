@@ -12,6 +12,7 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { AuthService } from '../core/services/auth.service';
 import { NotificationService } from '../core/services/notification.service';
 import { ThemePreference, ThemeService } from '../core/services/theme.service';
+import { ActivityDisplayMode, ChatActivityPreferenceService } from '../core/services/chat-activity-preference.service';
 import { FleetStore, DEFAULT_CHAT_FONT_SIZE, clampChatFontSize } from '../core/state/fleet.store';
 import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
@@ -96,6 +97,44 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
                   [attr.aria-checked]="theme.preference() === opt.value"
                   [attr.data-theme-option]="opt.value"
                   (click)="theme.setPreference(opt.value)"
+                >
+                  <app-icon [name]="opt.icon" [size]="13" />
+                  <span>{{ opt.label }}</span>
+                </button>
+              }
+            </div>
+          </div>
+
+          <div class="border-t border-[var(--sy-hairline)] pt-3 flex flex-wrap items-center justify-between gap-3" data-testid="settings-activity-display">
+            <div class="min-w-0 flex-1">
+              <div class="fs-12 font-medium text-[var(--sy-text)]" id="settings-activity-label">
+                Chat activity display
+              </div>
+              <p class="m-0 mt-0.5 fs-11.5 text-[var(--sy-text-secondary)]">
+                @if (chatActivity.isPreview()) {
+                  Shows a compact 3-line faded preview of recent steps &amp; thinking while working, collapsing smoothly when the reply starts. Saved on this device.
+                } @else {
+                  Single-line live status ticker with zero vertical layout shift; click any turn to inspect the full trace. Saved on this device.
+                }
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-labelledby="settings-activity-label"
+              class="inline-flex items-center gap-0.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-1 shrink-0"
+              data-testid="activity-display-toggle"
+            >
+              @for (opt of activityDisplayOptions; track opt.value) {
+                <button
+                  type="button"
+                  role="radio"
+                  class="sy-hit inline-flex items-center gap-1.5 rounded-[var(--sy-radius-sm)] px-3 py-1.5 fs-12 font-medium cursor-pointer transition-colors"
+                  [class]="chatActivity.mode() === opt.value
+                    ? 'bg-[var(--sy-surface-2)] text-[var(--sy-text)] shadow-[var(--sy-shadow-raised)]'
+                    : 'text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] hover:bg-[var(--sy-raised)]'"
+                  [attr.aria-checked]="chatActivity.mode() === opt.value"
+                  [attr.data-activity-option]="opt.value"
+                  (click)="chatActivity.setMode(opt.value)"
                 >
                   <app-icon [name]="opt.icon" [size]="13" />
                   <span>{{ opt.label }}</span>
@@ -518,10 +557,15 @@ export class SettingsModalComponent implements OnInit {
   private readonly notifications = inject(NotificationService);
   private readonly agentAccounts = inject(AgentAccountsStore);
   readonly theme = inject(ThemeService);
+  readonly chatActivity = inject(ChatActivityPreferenceService);
   readonly themeOptions: ReadonlyArray<{ value: ThemePreference; label: string; icon: string }> = [
     { value: 'system', label: 'System', icon: 'monitor' },
     { value: 'light', label: 'Light', icon: 'sun' },
     { value: 'dark', label: 'Dark', icon: 'moon' },
+  ];
+  readonly activityDisplayOptions: ReadonlyArray<{ value: ActivityDisplayMode; label: string; icon: string }> = [
+    { value: 'preview', label: 'Live preview', icon: 'list-todo' },
+    { value: 'compact', label: 'Compact', icon: 'activity' },
   ];
 
   constructor() {
