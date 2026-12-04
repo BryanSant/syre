@@ -285,12 +285,14 @@ func (s *Server) handleGetQuestionSettings(w http.ResponseWriter, r *http.Reques
 }
 
 type questionSettingsPutRequest struct {
-	AutonomyLevel                string   `json:"autonomy_level"`
-	AnswerSource                 string   `json:"answer_source"`
-	SafetyValveCategories        []string `json:"safety_valve_categories"`
-	AutoDelegate                 []string `json:"auto_delegate"`
-	DelegationGraceSeconds       *int     `json:"delegation_grace_seconds"`
-	AutoPermissionTimeoutSeconds *int     `json:"auto_permission_timeout_seconds"`
+	AutonomyLevel                string            `json:"autonomy_level"`
+	AnswerSource                 string            `json:"answer_source"`
+	SafetyValveCategories        []string          `json:"safety_valve_categories"`
+	CategoryRoutes               map[string]string `json:"category_routes"`
+	AutoAnswerHardToReverse      *bool             `json:"auto_answer_hard_to_reverse"`
+	AutoDelegate                 []string          `json:"auto_delegate"`
+	DelegationGraceSeconds       *int              `json:"delegation_grace_seconds"`
+	AutoPermissionTimeoutSeconds *int              `json:"auto_permission_timeout_seconds"`
 }
 
 func (s *Server) handlePutQuestionSettings(w http.ResponseWriter, r *http.Request) {
@@ -303,7 +305,13 @@ func (s *Server) handlePutQuestionSettings(w http.ResponseWriter, r *http.Reques
 		AutonomyLevel:         raw.AutonomyLevel,
 		AnswerSource:          raw.AnswerSource,
 		SafetyValveCategories: raw.SafetyValveCategories,
+		CategoryRoutes:        raw.CategoryRoutes,
 		AutoDelegate:          raw.AutoDelegate,
+	}
+	if raw.AutoAnswerHardToReverse != nil {
+		body.AutoAnswerHardToReverse = *raw.AutoAnswerHardToReverse
+	} else {
+		body.AutoAnswerHardToReverse = cur.AutoAnswerHardToReverse
 	}
 	if raw.DelegationGraceSeconds != nil {
 		body.DelegationGraceSeconds = *raw.DelegationGraceSeconds

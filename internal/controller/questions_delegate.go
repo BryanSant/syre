@@ -2,8 +2,10 @@ package controller
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,13 +25,43 @@ import (
 
 // Settings keys.
 const (
-	settingQuestionAutoDelegate    = "question_auto_delegate"         // comma-separated categories
-	settingQuestionDelegateGrace   = "question_delegation_grace"      // seconds
-	settingQuestionAutonomyLevel   = "question_autonomy_level"        // manual | auto_override | full_autopilot
-	settingQuestionAnswerSource    = "question_answer_source"         // recommendation | orchestrator
-	settingQuestionSafetyValve     = "question_safety_valve"          // comma-separated high-risk categories
-	settingQuestionAutoPermTimeout = "question_auto_permission_timeout" // seconds: 0, 10, 30, 60, 90, 120, 300
+	settingQuestionAutoDelegate            = "question_auto_delegate"               // comma-separated categories
+	settingQuestionDelegateGrace           = "question_delegation_grace"            // seconds
+	settingQuestionAutonomyLevel           = "question_autonomy_level"              // manual | auto_override | full_autopilot
+	settingQuestionAnswerSource            = "question_answer_source"               // recommendation | orchestrator
+	settingQuestionSafetyValve             = "question_safety_valve"                // comma-separated high-risk categories
+	settingQuestionAutoPermTimeout         = "question_auto_permission_timeout"     // seconds: 0, 10, 30, 60, 90, 120, 300
+	settingQuestionCategoryRoutes          = "question_category_routes"             // JSON map[category]route
+	settingQuestionAutoAnswerHardToReverse = "question_auto_answer_hard_to_reverse" // "true" | "false"
 )
+
+// Decision route targets for tiered question routing (docs/design/autopilot-plan.md §3.2).
+const (
+	DecisionRouteLocalRecommendation = "local_recommendation" // use asking agent's recommendation (0 tokens); fallback to orchestrator
+	DecisionRouteOrchestrator        = "orchestrator"         // delegate to orchestrator chat for review
+	DecisionRouteHumanOnly           = "human_only"           // always halt for human review with no countdown
+)
+
+func validDecisionRoute(target string) bool {
+	switch target {
+	case DecisionRouteLocalRecommendation, DecisionRouteOrchestrator, DecisionRouteHumanOnly:
+		return true
+	default:
+		return false
+	}
+}
+
+// defaultCategoryRoutes maps standard question categories to their tiered routing targets.
+var defaultCategoryRoutes = map[string]string{
+	"implementation": DecisionRouteLocalRecommendation,
+	"tooling":        DecisionRouteLocalRecommendation,
+	"testing":        DecisionRouteLocalRecommendation,
+	"routine":        DecisionRouteLocalRecommendation,
+	"architecture":   DecisionRouteOrchestrator,
+	"product":        DecisionRouteHumanOnly,
+	"risk":           DecisionRouteHumanOnly,
+	"policy":         DecisionRouteHumanOnly,
+}
 
 // Question answer sources for automatic decisions.
 const (
@@ -66,6 +98,12 @@ type QuestionSettings struct {
 	// SafetyValveCategories lists high-risk question categories (e.g. "risk", "policy")
 	// that always halt for the user even in Level 1 or Level 2.
 	SafetyValveCategories []string `json:"safety_valve_categories"`
+	// CategoryRoutes maps normalized question categories to tiered decision targets:
+	// "local_recommendation", "orchestrator", or "human_only".
+	CategoryRoutes map[string]string `json:"category_routes"`
+	// AutoAnswerHardToReverse allows autopilot to handle questions marked "hard_to_reverse".
+	// Default false: hard_to_reverse questions always route to human_only with no countdown.
+	AutoAnswerHardToReverse bool `json:"auto_answer_hard_to_reverse"`
 	// AutoDelegate lists non-permission question categories the orchestrator decides without
 	// asking (e.g. "routine"). Permission prompts are governed strictly by session permission mode.
 	AutoDelegate []string `json:"auto_delegate"`
@@ -83,6 +121,8 @@ func (h *Hub) questionSettings(ctx context.Context) QuestionSettings {
 		AutonomyLevel:                store.QuestionAutonomyManual,
 		AnswerSource:                 QuestionAnswerSourceRecommendation,
 		SafetyValveCategories:        append([]string(nil), defaultSafetyValveCategories...),
+		CategoryRoutes:               maps.Clone(defaultCategoryRoutes),
+		AutoAnswerHardToReverse:      false,
 		AutoDelegate:                 []string{},
 		DelegationGraceSeconds:       int(defaultDelegationGrace / time.Second),
 		AutoPermissionTimeoutSeconds: DefaultAutoPermissionTimeoutSeconds,
@@ -101,6 +141,22 @@ func (h *Hub) questionSettings(ctx context.Context) QuestionSettings {
 				out.SafetyValveCategories = append(out.SafetyValveCategories, c)
 			}
 		}
+	}
+	if raw, ok := saved[settingQuestionCategoryRoutes]; ok {
+		var parsed map[string]string
+		if err := json.Unmarshal([]byte(raw), &parsed); err == nil {
+			out.CategoryRoutes = map[string]string{}
+			for k, v := range parsed {
+				cat := strings.ToLower(strings.TrimSpace(k))
+				route := strings.ToLower(strings.TrimSpace(v))
+				if cat != "" && validDecisionRoute(route) {
+					out.CategoryRoutes[cat] = route
+				}
+			}
+		}
+	}
+	if raw, ok := saved[settingQuestionAutoAnswerHardToReverse]; ok {
+		out.AutoAnswerHardToReverse = strings.EqualFold(strings.TrimSpace(raw), "true")
 	}
 	for _, c := range strings.Split(saved[settingQuestionAutoDelegate], ",") {
 		if c = strings.ToLower(strings.TrimSpace(c)); c != "" {
@@ -142,6 +198,27 @@ func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (Que
 	} else {
 		safety = cur.SafetyValveCategories
 	}
+	var routes map[string]string
+	if s.CategoryRoutes != nil {
+		routes = make(map[string]string, len(s.CategoryRoutes))
+		for k, v := range s.CategoryRoutes {
+			cat := strings.ToLower(strings.TrimSpace(k))
+			if cat == "" {
+				return s, errors.New("category_routes keys must be non-empty category names")
+			}
+			route := strings.ToLower(strings.TrimSpace(v))
+			if !validDecisionRoute(route) {
+				return s, fmt.Errorf("category_routes[%q] must be local_recommendation, orchestrator, or human_only", cat)
+			}
+			routes[cat] = route
+		}
+	} else {
+		routes = cur.CategoryRoutes
+	}
+	routesJSON, err := json.Marshal(routes, json.Deterministic(true))
+	if err != nil {
+		return s, err
+	}
 	var cats []string
 	for _, c := range s.AutoDelegate {
 		if c = strings.ToLower(strings.TrimSpace(c)); c != "" && !slices.Contains(cats, c) {
@@ -155,12 +232,14 @@ func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (Que
 		return s, errors.New("auto_permission_timeout_seconds must be one of 0, 10, 30, 60, 90, 120, 300")
 	}
 	if err := h.store.SetSettings(ctx, map[string]string{
-		settingQuestionAutonomyLevel:   level,
-		settingQuestionAnswerSource:    source,
-		settingQuestionSafetyValve:     strings.Join(safety, ","),
-		settingQuestionAutoDelegate:    strings.Join(cats, ","),
-		settingQuestionDelegateGrace:   strconv.Itoa(s.DelegationGraceSeconds),
-		settingQuestionAutoPermTimeout: strconv.Itoa(s.AutoPermissionTimeoutSeconds),
+		settingQuestionAutonomyLevel:           level,
+		settingQuestionAnswerSource:            source,
+		settingQuestionSafetyValve:             strings.Join(safety, ","),
+		settingQuestionCategoryRoutes:          string(routesJSON),
+		settingQuestionAutoAnswerHardToReverse: strconv.FormatBool(s.AutoAnswerHardToReverse),
+		settingQuestionAutoDelegate:            strings.Join(cats, ","),
+		settingQuestionDelegateGrace:           strconv.Itoa(s.DelegationGraceSeconds),
+		settingQuestionAutoPermTimeout:         strconv.Itoa(s.AutoPermissionTimeoutSeconds),
 	}); err != nil {
 		return s, err
 	}
@@ -171,6 +250,37 @@ func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (Que
 func isSafetyValveCategory(q store.Question, s QuestionSettings) bool {
 	cat := strings.ToLower(strings.TrimSpace(q.Category))
 	return cat != "" && slices.Contains(s.SafetyValveCategories, cat)
+}
+
+// decisionRouteForQuestion resolves the tiered decision routing target for q:
+// "local_recommendation", "orchestrator", or "human_only".
+//
+// Priority order:
+//  1. Permission prompts -> human_only (governed strictly by session permission mode).
+//  2. hard_to_reverse questions -> human_only unless s.AutoAnswerHardToReverse is true.
+//  3. Safety-valve categories (s.SafetyValveCategories) -> human_only.
+//  4. Explicit category route in s.CategoryRoutes.
+//  5. Fallback for unmapped/empty categories: s.AnswerSource.
+func decisionRouteForQuestion(q store.Question, s QuestionSettings) string {
+	if q.Kind == store.QuestionKindPermission {
+		return DecisionRouteHumanOnly
+	}
+	if q.IsHardToReverse() && !s.AutoAnswerHardToReverse {
+		return DecisionRouteHumanOnly
+	}
+	if isSafetyValveCategory(q, s) {
+		return DecisionRouteHumanOnly
+	}
+	cat := strings.ToLower(strings.TrimSpace(q.Category))
+	if cat != "" {
+		if route, ok := s.CategoryRoutes[cat]; ok && validDecisionRoute(route) {
+			return route
+		}
+	}
+	if s.AnswerSource == QuestionAnswerSourceOrchestrator {
+		return DecisionRouteOrchestrator
+	}
+	return DecisionRouteLocalRecommendation
 }
 
 // projectForQuestion resolves the project (and optional ticket) associated with q.
@@ -224,13 +334,14 @@ func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (project
 
 // effectiveQuestionAutonomy resolves the effective autonomy level for non-permission questions:
 // permission prompts always return manual (governed strictly by session permission mode);
-// safety-valve categories always halt (manual); otherwise per-ticket -> per-project -> fleet default.
+// human_only routes (safety-valve categories, category_routes=human_only, or hard_to_reverse
+// when !AutoAnswerHardToReverse) always halt (manual); otherwise per-ticket -> per-project -> fleet default.
 func (h *Hub) effectiveQuestionAutonomy(ctx context.Context, q store.Question) (string, QuestionSettings) {
 	s := h.questionSettings(ctx)
 	if q.Kind == store.QuestionKindPermission {
 		return store.QuestionAutonomyManual, s
 	}
-	if isSafetyValveCategory(q, s) {
+	if decisionRouteForQuestion(q, s) == DecisionRouteHumanOnly {
 		return store.QuestionAutonomyManual, s
 	}
 	projectID, ticket := h.projectForQuestion(ctx, q)
@@ -255,17 +366,17 @@ func (h *Hub) autoDelegates(ctx context.Context, q store.Question) bool {
 		return false
 	}
 	s := h.questionSettings(ctx)
-	if isSafetyValveCategory(q, s) {
+	if decisionRouteForQuestion(q, s) == DecisionRouteHumanOnly {
 		return false
 	}
 	return slices.Contains(s.AutoDelegate, strings.ToLower(strings.TrimSpace(q.Category)))
 }
 
 // tryImmediateAutopilot checks if q should be auto-answered immediately with zero grace
-// wait (Level 2 full_autopilot with recommendation-first and a recommendation present).
+// wait (Level 2 full_autopilot routed to local_recommendation with a recommendation present).
 // When immediateTool is true (called inside askUserWait before registering a waiter), the
 // answer is marked delivered via DeliveryTool so the caller returns it synchronously
-// without ever showing the question in chat or Needs You.
+// without ever showing the question in chat or Decisions.
 func (h *Hub) tryImmediateAutopilot(ctx context.Context, q store.Question, immediateTool bool) (store.Question, bool) {
 	if q.Kind == store.QuestionKindPermission {
 		return q, false
@@ -274,7 +385,7 @@ func (h *Hub) tryImmediateAutopilot(ctx context.Context, q store.Question, immed
 	if level != store.QuestionAutonomyFullAutopilot {
 		return q, false
 	}
-	if s.AnswerSource == QuestionAnswerSourceOrchestrator {
+	if decisionRouteForQuestion(q, s) != DecisionRouteLocalRecommendation {
 		return q, false
 	}
 	return h.autoAnswerByRecommendation(ctx, q, level, 0, immediateTool)
@@ -501,7 +612,7 @@ func (h *Hub) delegationPrompt(ctx context.Context, q store.Question) string {
 	var b strings.Builder
 	b.WriteString(eventNotePrefix + " The user delegated a question to you (\"Let the orchestrator decide\"). Decide it on their behalf: call the answer_question tool of the syre MCP server with ")
 	fmt.Fprintf(&b, "question %q, the option you choose (its label or number) or a text answer, and a rationale: one or two sentences the user sees as the receipt of your decision. ", q.SID)
-	b.WriteString("Decide from what you know and the context below; you may check the fleet first. The user can override you.\n\n")
+	b.WriteString("Decide from what you know and the context below; you may check the fleet first. If you are uncertain or this requires human judgment, call escalate_to_human with question_id and reason instead of guessing. The user can override you.\n\n")
 	b.WriteString(questionText(q))
 	if cs, err := h.store.GetChatSession(ctx, q.ChatID); err == nil {
 		fmt.Fprintf(&b, "\nAsked by %s in chat %s (%q) on %s.", agentLabel(cs), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID))
@@ -602,6 +713,66 @@ func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQ
 	}
 	h.scheduleDelegationDelivery(q.ID, grace)
 	return fmt.Sprintf("Recorded: %q for %s. The user sees your rationale and can override it; it reaches the asking agent in %s otherwise.", firstNonEmpty(d.Label, d.Text), q.SID, grace.Round(time.Second)), nil
+}
+
+// escalateQuestionInput is the orchestrator's escalate_to_human MCP tool input.
+type escalateQuestionInput struct {
+	QuestionID string `json:"question_id" jsonschema:"The delegated question's sid (q-…) or id"`
+	Reason     string `json:"reason" jsonschema:"Why this decision requires the human (shown in Decisions)"`
+}
+
+// escalateDelegated transitions a delegated question back to QuestionOpen so the human
+// can decide it instead of the orchestrator guessing.
+func (h *Hub) escalateDelegated(ctx context.Context, orchChatID string, in escalateQuestionInput) (string, error) {
+	ctx = context.WithoutCancel(ctx)
+	reason := strings.TrimSpace(in.Reason)
+	if reason == "" {
+		return "", errors.New("reason is required: explain why this question needs the human")
+	}
+	rawID := strings.TrimSpace(in.QuestionID)
+	if rawID == "" {
+		return "", errors.New("question_id is required")
+	}
+	id := resolveRef(ctx, h.store, ids.Question, rawID)
+	h.questions.mu.Lock()
+	q, err := h.store.GetQuestion(ctx, id)
+	if err != nil {
+		h.questions.mu.Unlock()
+		return "", fmt.Errorf("unknown question %q", in.QuestionID)
+	}
+	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.ChatID != orchChatID ||
+		(q.Delegation.State != store.DelegationPending && q.Delegation.State != store.DelegationDecided) {
+		h.questions.mu.Unlock()
+		return "", fmt.Errorf("question %s is not waiting for your decision (status %s)", q.SID, q.Status)
+	}
+	wasSilent := q.Delegation.AutonomyLevel == store.QuestionAutonomyFullAutopilot
+	h.stopDelegationTimer(q.ID)
+	q.Status = store.QuestionOpen
+	q.Delegation.State = store.DelegationEscalated
+	q.Delegation.EscalationReason = reason
+	q.Delegation.Note = reason
+	q.Delegation.DeliverAt = nil
+	q.Delegation.HeldAt = nil
+	q.Delegation.HeldRemainingMS = 0
+	err = h.store.UpdateQuestion(ctx, q)
+	h.questions.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	if wasSilent && q.Source == store.QuestionSourceAskUser {
+		h.showQuestionInChat(ctx, q)
+	}
+	h.broadcastQuestion(ctx, q)
+	cause := causeFrom(ctx)
+	if cause.Actor == "" || cause.Actor == store.ActorUnknown {
+		cause = store.Cause{Actor: store.ActorOrchestrator, Source: "escalation", ActorID: orchChatID, Confidence: store.ConfidenceCertain}
+	}
+	h.recordFleetEvent(ctx, store.FleetEvent{
+		Kind: store.EventKindQuestion, Action: "escalated", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
+		Summary:  fmt.Sprintf("The orchestrator escalated question %s (%s) to the user: %s", q.SID, oneLine(q.Prompt, 100), oneLine(reason, 200)),
+		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "reason": reason}),
+	})
+	return fmt.Sprintf("Escalated %s to the user: %s. The question is now open in Decisions for human review.", q.SID, reason), nil
 }
 
 // scheduleDelegationDelivery delivers a decided delegation after d.

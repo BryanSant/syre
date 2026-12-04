@@ -611,6 +611,7 @@ CREATE TABLE questions (
     recommendation  TEXT NOT NULL DEFAULT '', -- the recommended option id
     rationale       TEXT NOT NULL DEFAULT '',
     category        TEXT NOT NULL DEFAULT '',
+    reversibility   TEXT NOT NULL DEFAULT '',
     blocks_json     TEXT NOT NULL DEFAULT '',
     group_key       TEXT NOT NULL DEFAULT '',
     refs_json       TEXT NOT NULL DEFAULT '',

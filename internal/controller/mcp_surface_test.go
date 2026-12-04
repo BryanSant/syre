@@ -67,6 +67,7 @@ func TestOrchestratorToolListAndSchemaTokenBudget(t *testing.T) {
 		"ask_user",
 		"backlog",
 		"control",
+		"escalate_to_human",
 		"fleet_status",
 		"inspect",
 		"manage_work",
@@ -503,7 +504,7 @@ func TestExecutorMCPOmitsSetPolicyWhenPolicyWritesNoneAndRebuilds(t *testing.T) 
 	if slices.Contains(gotNone, "set_policy") {
 		t.Fatalf("expected set_policy omitted when policy_writes=none, got %v", gotNone)
 	}
-	for _, mustKeep := range []string{"ask_user", "answer_question", "fleet_status", "backlog", "inspect", "request_override"} {
+	for _, mustKeep := range []string{"ask_user", "answer_question", "escalate_to_human", "fleet_status", "backlog", "inspect", "request_override"} {
 		if !slices.Contains(gotNone, mustKeep) {
 			t.Fatalf("expected %q to remain when policy_writes=none, got %v", mustKeep, gotNone)
 		}

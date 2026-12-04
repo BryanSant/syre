@@ -94,6 +94,7 @@ type askUserInput struct {
 	Rationale      string      `json:"rationale,omitempty"`
 	AllowText      *bool       `json:"allow_text,omitzero"`
 	Category       string      `json:"category,omitempty"`
+	Reversibility  string      `json:"reversibility,omitempty"`
 	Blocks         []string    `json:"blocks,omitempty"`
 }
 
@@ -103,40 +104,38 @@ type askUserInput struct {
 var askUserSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"question": map[string]any{"type": "string", "description": "ONE decision, phrased so it can be answered without other context. Name tickets/PRs with their titles, not just ids (\"Shorten the exit criteria of SYR-2Q0CH 'Questions and steering'?\")."},
-		"context":  map[string]any{"type": "string", "description": "REQUIRED. What this is about: the ticket/PR/files with their titles, what you are doing and what you found, so a user who wasn't watching understands the question."},
-		"why_now":  map[string]any{"type": "string", "description": "REQUIRED. What is blocked until the user answers and what you will do next with each answer."},
+		"question": map[string]any{"type": "string", "description": "ONE self-contained decision; include ticket/PR titles, not only ids."},
+		"context":  map[string]any{"type": "string", "description": "REQUIRED. Ticket/PR/files with titles, what you're doing and found."},
+		"why_now":  map[string]any{"type": "string", "description": "REQUIRED. What is blocked and what happens next for each choice."},
 		"options": map[string]any{
 			"type":        "array",
-			"description": "Choices (prefer two: yes/no with a recommendation). Each needs a consequence. Omit for a free-form answer.",
+			"description": "Choices (prefer yes/no with recommendation). Each needs consequence. Omit for free-form.",
 			"items": map[string]any{"anyOf": []any{
 				map[string]any{
 					"type": "object",
 					"properties": map[string]any{
 						"label":       map[string]any{"type": "string", "description": "Short choice text"},
-						"consequence": map[string]any{"type": "string", "description": "REQUIRED. What happens if the user picks it"},
-						"recommended": map[string]any{"type": "boolean", "description": "Mark the option you recommend (then give rationale)"},
+						"consequence": map[string]any{"type": "string", "description": "REQUIRED. Outcome if picked"},
+						"recommended": map[string]any{"type": "boolean", "description": "Mark recommended option (needs rationale)"},
 					},
 					"required": []any{"label"},
 				},
 				map[string]any{"type": "string"},
 			}},
 		},
-		"recommendation": map[string]any{"type": "string", "description": "Label of the option you recommend (or mark it recommended)"},
-		"rationale":      map[string]any{"type": "string", "description": "REQUIRED with a recommendation: why you recommend it"},
-		"allow_text":     map[string]any{"type": "boolean", "description": "Also accept a free-form answer (always on when there are no options)"},
-		"category":       map[string]any{"type": "string", "description": "Optional kind of decision, e.g. routine, design, scope, risk (users can let the orchestrator decide some categories)"},
+		"recommendation": map[string]any{"type": "string", "description": "Recommended option label"},
+		"rationale":      map[string]any{"type": "string", "description": "REQUIRED with recommendation: why"},
+		"allow_text":     map[string]any{"type": "boolean", "description": "Also accept free-form answer"},
+		"category":       map[string]any{"type": "string", "description": "Optional category (implementation, tooling, architecture, product, risk, policy)"},
+		"reversibility":  map[string]any{"type": "string", "enum": []any{"reversible", "hard_to_reverse"}, "description": "Optional reversibility"},
 		"blocks": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
-			"description": "Optional: what else waits on the answer (e.g. 't-7qk3m deploy', 'the release')"},
+			"description": "Optional: what else waits on the answer"},
 	},
 	"required": []any{"question"},
 }
 
-const askUserDescription = "Ask the user ONE decision in Syre and wait for the answer. The question shows in the user's fleet-wide question queue (desktop and phone) " +
-	"and stays open until answered. Required: question, context (what this is about, with ticket/PR titles), why_now (what is blocked and what you'll do next), " +
-	"and for each option a consequence (what happens if picked). Prefer yes/no with a recommendation: mark the recommended option and give rationale (why). " +
-	"Returns the user's answer (and a summary if they asked clarifying questions first). If it returns that the question is still open, STOP your turn immediately and don't ask again: " +
-	"Syre will resume your session automatically when the user answers."
+const askUserDescription = "Ask the user ONE decision in Syre and wait for the answer. Required: question, context (with ticket/PR titles), why_now, and per-option consequence. " +
+	"Prefer yes/no with a recommended option and rationale. If returned still open, STOP your turn immediately; Syre resumes you when answered."
 
 // recommendedSuffixes are label decorations agents use for a recommendation.
 var recommendedSuffixes = []string{"(recommended)", "[recommended]", "- recommended", "(recommend)"}
@@ -149,6 +148,7 @@ func normalizeAskInput(in askUserInput) askUserInput {
 	in.WhyNow = strings.TrimSpace(in.WhyNow)
 	in.Rationale = strings.TrimSpace(in.Rationale)
 	in.Category = strings.ToLower(strings.TrimSpace(in.Category))
+	in.Reversibility = strings.ToLower(strings.TrimSpace(in.Reversibility))
 	in.Recommendation = strings.TrimSpace(in.Recommendation)
 	opts := make([]askOption, 0, len(in.Options))
 	for _, o := range in.Options {
@@ -250,6 +250,9 @@ func validateAsk(in askUserInput) *askValidationError {
 	}
 	if nRec == 1 && in.Rationale == "" {
 		add("rationale", fmt.Sprintf("rationale: why you recommend %q", recommended))
+	}
+	if in.Reversibility != "" && in.Reversibility != store.QuestionReversibilityReversible && in.Reversibility != store.QuestionReversibilityHardToReverse {
+		add("reversibility", fmt.Sprintf("reversibility: %q must be \"reversible\" or \"hard_to_reverse\"", in.Reversibility))
 	}
 	if len(e.lines) == 0 {
 		return nil
@@ -371,7 +374,8 @@ func isSilentAutopilotQuestion(q store.Question) bool {
 	return q.Status == store.QuestionDelegated &&
 		q.Delegation != nil &&
 		q.Delegation.AutonomyLevel == store.QuestionAutonomyFullAutopilot &&
-		q.Delegation.State != store.DelegationFailed
+		q.Delegation.State != store.DelegationFailed &&
+		q.Delegation.State != store.DelegationEscalated
 }
 
 // answerResultText is the tool result an agent receives for an answered question.
@@ -520,7 +524,7 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 		ChatID: chatID, WorkerID: cs.WorkerID, Agent: cs.Agent, AccountID: cs.AccountID,
 		Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
 		Prompt: in.Question, Context: in.Context, WhyNow: in.WhyNow, Options: opts, AllowText: allowText,
-		Recommendation: recID, Rationale: in.Rationale, Category: in.Category, Blocks: in.Blocks,
+		Recommendation: recID, Rationale: in.Rationale, Category: in.Category, Reversibility: in.Reversibility, Blocks: in.Blocks,
 	}
 	q, reused, err := h.createOrReuseQuestion(ctx, cs, q)
 	if err != nil {
@@ -690,6 +694,7 @@ func (h *Hub) createOrReuseQuestion(ctx context.Context, cs store.ChatSession, q
 		if pending {
 			e.Context, e.WhyNow, e.Rationale = q.Context, q.WhyNow, q.Rationale
 			e.Options, e.Recommendation, e.AllowText = q.Options, q.Recommendation, q.AllowText
+			e.Reversibility = q.Reversibility
 		}
 		if err := h.store.UpdateQuestion(ctx, e); err != nil {
 			return e, false, err
@@ -801,22 +806,24 @@ func (h *Hub) afterQuestionCreated(q store.Question) {
 	}
 
 	level, s := h.effectiveQuestionAutonomy(ctx, q)
-	if q.Status == store.QuestionOpen && (level == store.QuestionAutonomyAutoOverride || level == store.QuestionAutonomyFullAutopilot) {
+	route := decisionRouteForQuestion(q, s)
+	if q.Status == store.QuestionOpen && route != DecisionRouteHumanOnly && (level == store.QuestionAutonomyAutoOverride || level == store.QuestionAutonomyFullAutopilot) {
 		grace := time.Duration(s.DelegationGraceSeconds) * time.Second
 		if level == store.QuestionAutonomyFullAutopilot {
 			grace = 0
 		}
-		if s.AnswerSource != QuestionAnswerSourceOrchestrator {
+		if route == DecisionRouteLocalRecommendation {
 			if _, ok := h.autoAnswerByRecommendation(ctx, q, level, grace, false); ok {
 				return
 			}
 		}
-		// Fallback to Orchestrator delegation when no recommendation exists or when configured
-		// to use Orchestrator review.
+		// Route to Orchestrator (explicitly routed to "orchestrator" or fallback when
+		// "local_recommendation" has no recommendation). If no orchestrator is running,
+		// falls through and stays open for the human.
 		if _, err := h.delegateQuestionWithLevel(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); err == nil {
 			return
 		} else {
-			h.logger.Info("autonomy orchestrator fallback skipped", "question", q.SID, "level", level, "err", err)
+			h.logger.Info("autonomy orchestrator routing skipped", "question", q.SID, "level", level, "route", route, "err", err)
 		}
 	}
 

@@ -1,6 +1,9 @@
 package store
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Questions (PRD §5.8b): every question an agent asks the user — ask_user calls, the
 // agents' own question and permission prompts, and open requests — is a persistent hub
@@ -21,6 +24,12 @@ const (
 const (
 	QuestionKindQuestion   = "question"   // a decision or information
 	QuestionKindPermission = "permission" // a tool approval from the agent itself
+)
+
+// Question reversibility levels (docs/design/autopilot-plan.md §3.2, §3.3).
+const (
+	QuestionReversibilityReversible    = "reversible"
+	QuestionReversibilityHardToReverse = "hard_to_reverse"
 )
 
 // Question sources.
@@ -86,6 +95,7 @@ const (
 	DelegationDecided    = "decided"    // the orchestrator chose; held briefly so the user can override
 	DelegationDelivered  = "delivered"  // sent to the agent
 	DelegationOverridden = "overridden" // the user replaced the orchestrator's choice
+	DelegationEscalated  = "escalated"  // the orchestrator escalated the question back to the human
 	DelegationFailed     = "failed"     // no orchestrator could decide; back in the user's queue
 )
 
@@ -109,9 +119,10 @@ type QuestionDelegation struct {
 	DeliverAt *time.Time `json:"deliver_at,omitzero"`
 	// HeldAt is set while the user holds/pauses the hub countdown timer; HeldRemainingMS
 	// freezes the remaining milliseconds so resuming recomputes DeliverAt.
-	HeldAt          *time.Time `json:"held_at,omitzero"`
-	HeldRemainingMS int64      `json:"held_remaining_ms,omitzero"`
-	Note            string     `json:"note,omitempty"`
+	HeldAt           *time.Time `json:"held_at,omitzero"`
+	HeldRemainingMS  int64      `json:"held_remaining_ms,omitzero"`
+	EscalationReason string     `json:"escalation_reason,omitempty"`
+	Note             string     `json:"note,omitempty"`
 }
 
 // Thread answerers.
@@ -182,7 +193,8 @@ type Question struct {
 	AllowText      bool             `json:"allow_text"`
 	Recommendation string           `json:"recommendation,omitempty"` // the recommended option's id
 	Rationale      string           `json:"rationale,omitempty"`
-	Category       string           `json:"category,omitempty"`
+	Category      string `json:"category,omitempty"`
+	Reversibility string `json:"reversibility,omitempty"` // "" | "reversible" | "hard_to_reverse"
 	// Blocks lists what waits on the answer (declared by the agent and derived).
 	Blocks   []string      `json:"blocks,omitempty"`
 	GroupKey string        `json:"group_key,omitempty"`
@@ -209,6 +221,11 @@ type Question struct {
 // Pending reports whether the question still waits for a decision (open or delegated).
 func (q Question) Pending() bool {
 	return q.Status == QuestionOpen || q.Status == QuestionDelegated
+}
+
+// IsHardToReverse reports whether q is explicitly marked hard_to_reverse.
+func (q Question) IsHardToReverse() bool {
+	return strings.EqualFold(strings.TrimSpace(q.Reversibility), QuestionReversibilityHardToReverse)
 }
 
 // QuestionFilter selects questions, newest first. Zero values mean no filter.

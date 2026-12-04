@@ -528,7 +528,7 @@ func (h *Hub) executorSurfaceProfile(ctx context.Context, _ store.ChatSession) S
 //   - Non-ticket managed chats: ask_user, full ticket-bus + ephemeral signal tools (scoped to
 //     the chat's project when set), and human-control tools.
 //   - Orchestrator chats (FleetTools == true): fleet MCP tools (shaped by executorSurfaceProfile),
-//     ask_user, answer_question, and human-control tools.
+//     ask_user, answer_question, escalate_to_human, and human-control tools.
 func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	ticketID := h.chatTicketID(context.Background(), cs)
 	var profile SurfaceProfile
@@ -604,6 +604,16 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 					"or a text answer, and a rationale the user sees as the receipt. Only for questions Syre handed to you.",
 			}, func(ctx context.Context, _ *mcp.CallToolRequest, in answerQuestionInput) (*mcp.CallToolResult, any, error) {
 				res, err := h.decideDelegated(ctx, chatID, in)
+				if err != nil {
+					return nil, nil, err
+				}
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res}}}, nil, nil
+			})
+			mcp.AddTool(srv, &mcp.Tool{
+				Name:        "escalate_to_human",
+				Description: "Escalate a delegated question back to the user when uncertain instead of guessing. Give question_id (q-…) and reason.",
+			}, func(ctx context.Context, _ *mcp.CallToolRequest, in escalateQuestionInput) (*mcp.CallToolResult, any, error) {
+				res, err := h.escalateDelegated(ctx, chatID, in)
 				if err != nil {
 					return nil, nil, err
 				}
