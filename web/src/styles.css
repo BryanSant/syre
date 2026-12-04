@@ -37,9 +37,12 @@
   /* Status hues */
   --sy-green: #69b879;
   --sy-amber: #e0a84c;
+  --sy-amber-fg: #f0c27a;
+  --sy-amber-border: rgba(224, 168, 76, 0.35);
   --sy-red: #e86b6b;
   --sy-blue: #6aaefa;
   --sy-amber-soft: rgba(224, 168, 76, 0.14);
+  --sy-amber-soft-hover: rgba(224, 168, 76, 0.22);
   --sy-red-soft: rgba(232, 107, 107, 0.13);
   --sy-green-soft: rgba(105, 184, 121, 0.13);
   --sy-blue-soft: rgba(106, 174, 250, 0.13);
@@ -172,10 +175,13 @@
   --sy-text-code: #2b2e35;
 
   --sy-green: #1b6b33;
-  --sy-amber: #8f5600;
+  --sy-amber: #7a4400;
+  --sy-amber-fg: #7a4400;
+  --sy-amber-border: rgba(122, 68, 0, 0.32);
   --sy-red: #b82626;
   --sy-blue: #1558ad;
-  --sy-amber-soft: rgba(143, 86, 0, 0.12);
+  --sy-amber-soft: rgba(143, 86, 0, 0.15);
+  --sy-amber-soft-hover: rgba(143, 86, 0, 0.24);
   --sy-red-soft: rgba(184, 38, 38, 0.11);
   --sy-green-soft: rgba(27, 107, 51, 0.11);
   --sy-blue-soft: rgba(21, 88, 173, 0.11);
@@ -192,7 +198,7 @@
   --sy-thinking-glow: rgba(190, 24, 93, 0.38);
   --sy-working-glow: rgba(21, 88, 173, 0.36);
   --sy-heat-cool: #1558ad;
-  --sy-heat-warm: #8f5600;
+  --sy-heat-warm: #7a4400;
   --sy-heat-hot: #b82626;
 
   --sy-primary-bg: #1c1d21;
@@ -200,7 +206,7 @@
   --sy-primary-fg: #ffffff;
   --sy-danger-fg: #b82626;
   --sy-danger-fg-hover: #8f1b1b;
-  --sy-amber-fg-hover: #704200;
+  --sy-amber-fg-hover: #5c3300;
   --sy-field-bg: rgba(0, 0, 0, 0.045);
   --sy-field-bg-hover: rgba(0, 0, 0, 0.07);
   --sy-field-bg-focus: rgba(0, 0, 0, 0.1);
@@ -623,13 +629,15 @@ dialog.sy-dialog::backdrop {
   color: var(--sy-danger-fg-hover);
 }
 .sy-chip-amber {
-  color: var(--sy-amber);
+  color: var(--sy-amber-fg);
+  background: var(--sy-amber-soft);
+  box-shadow: inset 0 0 0 1px var(--sy-amber-border);
 }
 .sy-chip-amber:hover:not(:disabled),
 .sy-chip-amber:focus-visible,
 .sy-chip-amber[aria-expanded='true'] {
   color: var(--sy-amber-fg-hover);
-  background: var(--sy-amber-soft);
+  background: var(--sy-amber-soft-hover);
 }
 .sy-chip-red {
   color: var(--sy-danger-fg);
@@ -1212,13 +1220,13 @@ select.sy-field option {
 
 @keyframes sy-attention-glow {
   0% {
-    box-shadow: 0 0 0 0 rgba(224, 168, 76, 0.55);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sy-amber) 55%, transparent);
   }
   70% {
-    box-shadow: 0 0 0 7px rgba(224, 168, 76, 0);
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--sy-amber) 0%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(224, 168, 76, 0);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sy-amber) 0%, transparent);
   }
 }
 
@@ -1245,10 +1253,10 @@ select.sy-field option {
 
 @keyframes sy-escalated-glow {
   0%, 100% {
-    box-shadow: inset 0 0 0 1px rgba(224, 168, 76, 0.7), 0 0 10px rgba(224, 168, 76, 0.25);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sy-amber) 75%, transparent), 0 0 10px color-mix(in srgb, var(--sy-amber) 28%, transparent);
   }
   50% {
-    box-shadow: inset 0 0 0 2px rgba(232, 107, 107, 0.85), 0 0 16px rgba(224, 168, 76, 0.5);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sy-red) 85%, transparent), 0 0 16px color-mix(in srgb, var(--sy-amber) 50%, transparent);
   }
 }
 

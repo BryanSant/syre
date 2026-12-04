@@ -324,7 +324,7 @@ import { displayId } from '../../core/models/ticket-label';
       padding: 0;
       border: 0;
       border-radius: 9999px;
-      background: rgba(224, 168, 76, 0.45);
+      background: color-mix(in srgb, var(--sy-amber) 55%, transparent);
       cursor: pointer;
       position: relative;
     }
@@ -335,13 +335,13 @@ import { displayId } from '../../core/models/ticket-label';
       inset: min(-10px, calc((8px - var(--sy-hit)) / 2)) -2px;
     }
     .sy-ny-dot[data-tag='P1'] {
-      background: rgba(232, 107, 107, 0.6);
+      background: color-mix(in srgb, var(--sy-red) 65%, transparent);
     }
     .sy-ny-dot[data-tag='P3'] {
-      background: rgba(255, 255, 255, 0.25);
+      background: color-mix(in srgb, var(--sy-text-muted) 45%, transparent);
     }
     .sy-ny-dot-done {
-      background: rgba(105, 184, 121, 0.55) !important;
+      background: color-mix(in srgb, var(--sy-green) 60%, transparent) !important;
     }
     .sy-ny-dot-current {
       width: 20px;

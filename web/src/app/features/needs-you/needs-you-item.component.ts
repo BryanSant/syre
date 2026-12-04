@@ -88,17 +88,20 @@ import { IconComponent } from '../../shared/icon.component';
       border-radius: 4px;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
       font-size: calc(var(--sy-fs) * 10);
-      font-weight: 500;
-      background: rgba(224, 168, 76, 0.18);
-      color: #e9c27f;
+      font-weight: 600;
+      background: var(--sy-amber-soft);
+      color: var(--sy-amber-fg);
+      box-shadow: inset 0 0 0 1px var(--sy-amber-border);
     }
     .sy-ny-tag[data-tag='P1'] {
       background: var(--sy-red);
       color: #1e0b0b;
+      box-shadow: none;
     }
     .sy-ny-tag[data-tag='P3'] {
       background: var(--sy-raised-strong);
       color: var(--sy-text-secondary);
+      box-shadow: none;
     }
     @media (prefers-reduced-motion: reduce) {
       .sy-ny-item {

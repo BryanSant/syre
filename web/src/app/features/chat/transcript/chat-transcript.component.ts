@@ -218,7 +218,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                       @if (openProseQuestion(); as pq) {
                         <button
                           type="button"
-                          class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a] hover:brightness-110 cursor-pointer sy-focusable"
+                          class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] ring-1 ring-inset ring-[var(--sy-amber-border)] px-2 py-0.5 font-medium text-[var(--sy-amber-fg)] hover:bg-[var(--sy-amber-soft-hover)] hover:text-[var(--sy-amber-fg-hover)] cursor-pointer sy-focusable"
                           data-testid="replied-question"
                           (click)="questions.open(pq.id)"
                         >
@@ -226,7 +226,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                           Replied with a question
                         </button>
                       } @else {
-                        <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 font-medium text-[#f0c27a]" data-testid="replied-question">
+                        <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] ring-1 ring-inset ring-[var(--sy-amber-border)] px-2 py-0.5 font-medium text-[var(--sy-amber-fg)]" data-testid="replied-question">
                           <app-icon name="question" [size]="14" />
                           Replied with a question
                         </span>

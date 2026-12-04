@@ -33,7 +33,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
     <article
       class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3.5"
       [class.ring-1]="pending()"
-      [class.ring-[var(--sy-amber-soft)]]="pending()"
+      [class.ring-[var(--sy-amber-border)]]="pending()"
       [class.sy-ny-arrived]="arrived() && !escalated()"
       [class.sy-ny-escalated]="escalated()"
       [attr.data-attention]="escalated() ? 'escalated' : arrived() ? 'arrived' : null"

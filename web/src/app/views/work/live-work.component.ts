@@ -419,8 +419,8 @@ function loadView(): LiveWorkView {
     }
     .sy-lw-cat-needsYou.sy-lw-cat-nonzero {
       background: var(--sy-amber-soft);
-      border-color: rgba(224, 168, 76, 0.35);
-      color: #e9c27f;
+      border-color: var(--sy-amber-border);
+      color: var(--sy-amber-fg);
     }
     .sy-lw-cat-needsYou .sy-lw-cat-badge {
       background: var(--sy-amber);
@@ -453,9 +453,6 @@ function loadView(): LiveWorkView {
     .sy-lw-cat-done .sy-lw-cat-badge {
       background: var(--sy-green);
       color: #0b2413;
-    }
-    :host-context([data-theme='light']) .sy-lw-cat-needsYou.sy-lw-cat-nonzero {
-      color: #925400;
     }
     :host-context([data-theme='light']) .sy-lw-cat-done.sy-lw-cat-nonzero {
       color: #145328;
@@ -501,13 +498,15 @@ function loadView(): LiveWorkView {
       border: 0;
       border-radius: var(--sy-radius-sm);
       background: var(--sy-amber-soft);
-      color: #e9c27f;
+      box-shadow: inset 0 0 0 1px var(--sy-amber-border);
+      color: var(--sy-amber-fg);
       font-size: calc(var(--sy-fs) * 11.5);
       white-space: nowrap;
       cursor: pointer;
     }
     .sy-lw-ask:hover {
-      background: rgba(224, 168, 76, 0.24);
+      background: var(--sy-amber-soft-hover);
+      color: var(--sy-amber-fg-hover);
     }
     .sy-lw-more {
       display: flex;

@@ -45,7 +45,7 @@ export interface ElicitationAnswer {
       </div>
     } @else {
       <section
-        class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-amber-soft)] p-3.5 space-y-3"
+        class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-amber-soft)] ring-1 ring-inset ring-[var(--sy-amber-border)] p-3.5 space-y-3"
         [attr.aria-labelledby]="titleId"
         [attr.data-elicitation-kind]="el.kind"
         [attr.data-elicitation-state]="item().state"
