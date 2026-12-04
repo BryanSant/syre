@@ -143,10 +143,13 @@ func TestSelectPaths(t *testing.T) {
 		in   pathInput
 		want []string
 	}{
-		{"shared remote first", pathInput{kind: bundle, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b"}, []string{R, D, L}},
+		{"direct then relay by default even with shared remote", pathInput{kind: bundle, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b"}, []string{D, L}},
+		{"shared remote only when explicitly opted in", pathInput{kind: bundle, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b", allowed: []string{R}}, []string{R}},
+		{"direct, relay, then opted-in remote", pathInput{kind: bundle, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b", allowed: []string{D, L, R}}, []string{D, L, R}},
+		{"same-host guest skips direct and uses local relay", pathInput{kind: bundle, directTarget: "b", sameHostGuest: true}, []string{L}},
 		{"no checkout on the receiver", pathInput{kind: bundle, remoteURL: "github.com/o/r", directTarget: "b"}, []string{D, L}},
 		{"no remote", pathInput{kind: bundle, receiverCheckout: "/b/r", directTarget: "b"}, []string{D, L}},
-		{"a worktree never uses the remote", pathInput{kind: wt, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b"}, []string{D, L}},
+		{"a worktree never uses the remote", pathInput{kind: wt, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b", allowed: []string{R, D, L}}, []string{D, L}},
 		{"no address: relay", pathInput{kind: wt}, []string{L}},
 		{"recently unreachable: relay", pathInput{kind: wt, directTarget: "b", directUnreachable: true}, []string{L}},
 		{"limited to relay", pathInput{kind: bundle, remoteURL: "x", receiverCheckout: "/b", directTarget: "b", allowed: []string{L}}, []string{L}},
@@ -334,7 +337,14 @@ func TestMoveRepoStateDirect(t *testing.T) {
 	t.Parallel()
 	r := newTransferRig(t, nil)
 
-	res, err := r.move(t, protocol.TransferKindBundle)
+	// Default move does NOT touch the shared remote (uses direct SSH instead).
+	resDirect, err := r.move(t, protocol.TransferKindBundle)
+	if err != nil || resDirect.Path != protocol.TransferPathDirect {
+		t.Fatalf("default move should use direct, got %+v err=%v", resDirect, err)
+	}
+
+	// Explicit opt-in uses the shared remote and cleans up its transfer refs.
+	res, err := r.move(t, protocol.TransferKindBundle, protocol.TransferPathRemote)
 	if err != nil {
 		t.Fatalf("bundle: %v (%+v)", err, res)
 	}
@@ -370,6 +380,21 @@ func TestMoveRepoStateDirect(t *testing.T) {
 	meta = auditFor(t, r, res, AuditTransferComplete)
 	if meta["path"] != "direct" || meta["encoding"] != "zstd" || meta["encoded_bytes"].(float64) >= meta["decoded_bytes"].(float64) {
 		t.Fatalf("worktree audit %v", meta)
+	}
+
+	// Generic files transfer sends only the requested relative paths with zstd encoding.
+	resFiles, err := r.th.h.MoveRepoState(context.Background(), MoveRequest{
+		From: r.a, To: r.b, Kind: protocol.TransferKindFiles,
+		Dir: r.repoA, Files: []string{"main.txt"}, DirectTarget: "host-b",
+	})
+	if err != nil {
+		t.Fatalf("files: %v (%+v)", err, resFiles)
+	}
+	if resFiles.Path != protocol.TransferPathDirect || resFiles.Encoding != "zstd" {
+		t.Fatalf("files result %+v", resFiles)
+	}
+	if got := tarNames(t, resFiles.StagedPath); !slices.Equal(got, []string{"main.txt"}) {
+		t.Fatalf("files tarball has %v, want [main.txt]", got)
 	}
 }
 
@@ -523,7 +548,14 @@ func TestMoveRepoStateViaSharedRemote(t *testing.T) {
 	// Let B report the checkout.
 	r.th.h.checkouts.set(r.b, []protocol.ReportedCheckout{{Path: cloneB, RemoteURL: origin}})
 
-	res, err := r.move(t, protocol.TransferKindBundle)
+	// Default move does NOT touch the shared remote (uses direct SSH instead).
+	resDirect, err := r.move(t, protocol.TransferKindBundle)
+	if err != nil || resDirect.Path != protocol.TransferPathDirect {
+		t.Fatalf("default move should use direct, got %+v err=%v", resDirect, err)
+	}
+
+	// Explicit opt-in uses the shared remote and cleans up its transfer refs.
+	res, err := r.move(t, protocol.TransferKindBundle, protocol.TransferPathRemote)
 	if err != nil {
 		t.Fatalf("%v (%+v)", err, res)
 	}

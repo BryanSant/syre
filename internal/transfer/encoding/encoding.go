@@ -49,12 +49,12 @@ var (
 func Valid(enc string) bool { return enc == None || enc == Zstd }
 
 // ForKind is the encoding a transfer of kind uses: none for bundles, zstd for
-// worktrees ("" for an unknown kind).
+// worktrees and file archives ("" for an unknown kind).
 func ForKind(kind string) string {
 	switch kind {
 	case protocol.TransferKindBundle:
 		return None
-	case protocol.TransferKindWorktree:
+	case protocol.TransferKindWorktree, protocol.TransferKindFiles:
 		return Zstd
 	}
 	return ""

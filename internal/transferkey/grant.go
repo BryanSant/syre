@@ -53,7 +53,7 @@ func Check(g protocol.TransferGrant) error {
 		return fmt.Errorf("%w: from/to", ErrMalformed)
 	case len(g.SenderKey) < len("SHA256:")+40 || g.SenderKey[:7] != "SHA256:":
 		return fmt.Errorf("%w: sender key", ErrMalformed)
-	case g.Kind != protocol.TransferKindBundle && g.Kind != protocol.TransferKindWorktree:
+	case g.Kind != protocol.TransferKindBundle && g.Kind != protocol.TransferKindWorktree && g.Kind != protocol.TransferKindFiles:
 		return fmt.Errorf("%w: kind %q", ErrMalformed, g.Kind)
 	case g.Encoding != protocol.TransferEncodingNone && g.Encoding != protocol.TransferEncodingZstd:
 		return fmt.Errorf("%w: encoding %q", ErrMalformed, g.Encoding)

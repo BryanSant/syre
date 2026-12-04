@@ -134,7 +134,7 @@ func Receive(ctx context.Context, stateDir string, g protocol.TransferGrant, pat
 	switch g.Kind {
 	case protocol.TransferKindBundle:
 		err = VerifyBundle(ctx, part)
-	case protocol.TransferKindWorktree:
+	case protocol.TransferKindWorktree, protocol.TransferKindFiles:
 		_, err = VerifyTar(part)
 	default:
 		err = transferkey.ErrMalformed

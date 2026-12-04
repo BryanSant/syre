@@ -268,6 +268,16 @@ func (d *Daemon) transferPrepare(ctx context.Context, p protocol.TransferPrepare
 			return fail(verr)
 		}
 		prep, err = payload.Tarball(ctx, wt, out)
+	case protocol.TransferKindFiles:
+		src := p.Dir
+		if src == "" {
+			src = p.Repo
+		}
+		base, verr := gitutil.ValidateWorkdir(src, d.cfg.AllowedRoots)
+		if verr != nil {
+			return fail(verr)
+		}
+		prep, err = payload.Files(ctx, base, p.Paths, out)
 	default:
 		return fail(fmt.Errorf("%w: kind %q", transferkey.ErrMalformed, p.Kind))
 	}

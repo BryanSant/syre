@@ -115,6 +115,9 @@ func DiscoverCheckouts(ctx context.Context, roots []string, maxDepth int) []prot
 		if ctx.Err() != nil {
 			break
 		}
+		if isWSL() && isWSLWindowsMount(root) {
+			continue
+		}
 		info, err := os.Stat(root)
 		if err != nil || !info.IsDir() {
 			continue
@@ -132,7 +135,7 @@ func DiscoverCheckouts(ctx context.Context, roots []string, maxDepth int) []prot
 }
 
 func walkForCheckouts(ctx context.Context, dir string, depth, maxDepth int, seen map[string]bool, out *[]protocol.ReportedCheckout) {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || (isWSL() && isWSLWindowsMount(dir)) {
 		return
 	}
 	gitDir := filepath.Join(dir, ".git")
@@ -142,6 +145,9 @@ func walkForCheckouts(ctx context.Context, dir string, depth, maxDepth int, seen
 			canon := dir
 			if resolved, rErr := filepath.EvalSymlinks(dir); rErr == nil {
 				canon = resolved
+			}
+			if isWSL() && isWSLWindowsMount(canon) {
+				return
 			}
 			if !seen[canon] {
 				seen[canon] = true

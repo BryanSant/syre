@@ -100,6 +100,9 @@ func ValidateWorkdir(workdir string, allowedRoots []string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrWorkdirInvalid, err)
 	}
+	if isWSL() && isWSLWindowsMount(resolved) {
+		return "", fmt.Errorf("%w: %w: %s (use a native Linux filesystem path on WSL, e.g. ~/src)", ErrWorkdirInvalid, ErrWSLWindowsMount, resolved)
+	}
 
 	if len(allowedRoots) == 0 {
 		return resolved, nil

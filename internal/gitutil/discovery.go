@@ -141,7 +141,7 @@ func countReposShallow(ctx context.Context, dir string, maxDepth int) int {
 }
 
 func walkCountRepos(ctx context.Context, dir string, depth, maxDepth int) int {
-	if ctx.Err() != nil || depth >= maxDepth {
+	if ctx.Err() != nil || depth >= maxDepth || (isWSL() && isWSLWindowsMount(dir)) {
 		return 0
 	}
 	entries, err := os.ReadDir(dir)

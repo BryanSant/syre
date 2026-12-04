@@ -161,13 +161,16 @@ and `transfer_receive.go` (daemon), `internal/transfer/payload` (sender data) an
 - **Prepare first.** A writes the bundle or tarball into its outbox
   (`<state>/transfer-outbox/<move id>`) before the grant is signed, so the grant's
   `max_bytes` is the exact decoded size and B's free-space check is exact.
-- **Paths, in order.** (1) *Shared remote* (bundles only, when B has a checkout of A's repo's
-  remote): A pushes the refs to `refs/syre/transfer/<move id>/…`, B fetches them into its
-  checkout and checks the commits, then A deletes them from the remote. It has its own grant,
-  which B verifies and spends before fetching. (2) *Direct* and (3) *relay* share one grant:
+- **Paths, in order (updated SYR-RQQSE).** By default, Syre never pushes temporary refs to
+  a user's git remote (which can trigger CI/webhooks or fail on protected remotes):
+  (1) *Direct* (skipped automatically for same-`HostGroup` host↔guest pairs such as Windows
+  ↔ WSL, and for host-proxied guests with no `SSHTarget`) and (2) *relay* share one grant:
   A tries ssh, and relays when the connection fails before B accepted the grant (a refusal
-  after acceptance, such as a stream over the cap, is final). A path can be skipped by the
-  cache (above) or limited by the caller (`MoveRequest.Paths`).
+  after acceptance, such as a stream over the cap, is final). (3) *Shared remote* (bundles
+  only, opt-in via `MoveRequest.Paths` containing `remote`): A pushes the refs to
+  `refs/syre/transfer/<move id>/…`, B fetches them into its checkout and checks the commits,
+  then A deletes them from the remote. A path can be skipped by the cache (above) or limited
+  by the caller (`MoveRequest.Paths`).
 - **Host keys.** The hub hands A the lines its own `known_hosts` has for B's address; A uses
   them on top of its own (`UserKnownHostsFile`), with `StrictHostKeyChecking=yes`.
 - **`syred receive` framing.** stdin: one JSON line (the signed grant, or a probe), then the

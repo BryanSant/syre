@@ -21,15 +21,17 @@ import (
 	"github.com/BryanSant/syre/internal/transferkey"
 )
 
-// Transfer execution (SYR-M32P9, docs/design/transfer-channel.md): moving repo state
-// from machine A to machine B. MoveRepoState is the internal API (task migration,
-// SYR-M7HZ5, calls it). It has A prepare the data, then tries the paths in order:
+// Transfer execution (SYR-M32P9, SYR-RQQSE, docs/design/transfer-channel.md): moving
+// repo state (or files) from machine A to machine B. MoveRepoState is the internal API
+// (task migration, SYR-M7HZ5, calls it). It has A prepare the data, then tries the
+// default paths in order without touching any git remote:
 //
-//  1. remote: A pushes the refs to a remote B also has a checkout of, B fetches them
-//     (bundles only: a worktree tarball holds uncommitted files);
-//  2. direct: A runs ssh to B with its transfer key, forced to `syred receive`;
-//  3. relay: A sends the encoded bytes over its worker link, the hub forwards them to
-//     B's without decoding them.
+//  1. direct: A runs ssh to B with its transfer key, forced to `syred receive`
+//     (skipped automatically for same-host guests like Windows <-> WSL);
+//  2. relay: A sends the encoded bytes over its worker link, the hub forwards them to
+//     B's without decoding them;
+//  3. remote (opt-in only via MoveRequest.Paths): A pushes the refs to a remote B also
+//     has a checkout of, B fetches them (bundles only).
 //
 // Direct and relay share one grant: A falls back to the relay itself when the ssh
 // connection fails before B accepted the grant. Every move is audited
@@ -85,12 +87,14 @@ func (x *hubTransfers) route(id string) *relayRoute {
 type MoveRequest struct {
 	From string `json:"from"` // worker ids or sids
 	To   string `json:"to"`
-	Kind string `json:"kind"` // protocol.TransferKindBundle | protocol.TransferKindWorktree
+	Kind string `json:"kind"` // protocol.TransferKindBundle | protocol.TransferKindWorktree | protocol.TransferKindFiles
 	// Repo is the repository on From (bundle); Refs the refs to bundle (empty: its
-	// checked-out branch). Dir is the work tree to tar (worktree; empty: Repo).
-	Repo string   `json:"repo,omitempty"`
-	Refs []string `json:"refs,omitempty"`
-	Dir  string   `json:"dir,omitempty"`
+	// checked-out branch). Dir is the base directory (worktree or files; empty: Repo).
+	// Files lists relative paths under Dir when Kind is protocol.TransferKindFiles.
+	Repo  string   `json:"repo,omitempty"`
+	Refs  []string `json:"refs,omitempty"`
+	Dir   string   `json:"dir,omitempty"`
+	Files []string `json:"files,omitempty"`
 	// Paths limits the paths tried (protocol.TransferPath*), in the hub's order;
 	// empty tries all three.
 	Paths []string `json:"paths,omitempty"`
@@ -168,31 +172,26 @@ type pathInput struct {
 	receiverCheckout  string // the receiver's checkout of that remote ("" none)
 	directTarget      string // how the sender reaches the receiver over ssh ("" unknown)
 	directUnreachable bool   // the reachability cache says the pair did not connect
+	sameHostGuest     bool   // same-host host<->guest pair (e.g. Windows <-> WSL): skip ssh, use local relay
 	allowed           []string
 }
 
 // selectPaths is the ordered list of paths to try, with the reason each other path is
-// skipped.
+// skipped. By default (in.allowed empty), Syre tries direct SSH then hub relay and
+// never pushes temporary refs to a git remote; shared remote is opt-in via in.allowed.
 func selectPaths(in pathInput) ([]string, []TransferAttempt) {
 	var plan []string
 	var skipped []TransferAttempt
 	allowed := func(p string) bool { return len(in.allowed) == 0 || slices.Contains(in.allowed, p) }
+	remoteOptIn := slices.Contains(in.allowed, protocol.TransferPathRemote)
 	skip := func(p, why string) {
 		if allowed(p) {
 			skipped = append(skipped, TransferAttempt{Path: p, Error: "skipped: " + why})
 		}
 	}
 	switch {
-	case in.kind != protocol.TransferKindBundle:
-		skip(protocol.TransferPathRemote, "a worktree tarball does not go through a remote")
-	case in.remoteURL == "":
-		skip(protocol.TransferPathRemote, "the repo has no remote")
-	case in.receiverCheckout == "":
-		skip(protocol.TransferPathRemote, "the receiver has no checkout of "+in.remoteURL)
-	case allowed(protocol.TransferPathRemote):
-		plan = append(plan, protocol.TransferPathRemote)
-	}
-	switch {
+	case in.sameHostGuest && !slices.Contains(in.allowed, protocol.TransferPathDirect):
+		skip(protocol.TransferPathDirect, "same-host guest uses local hub relay")
 	case in.directTarget == "":
 		skip(protocol.TransferPathDirect, "no ssh address for the receiver")
 	case in.directUnreachable:
@@ -202,6 +201,18 @@ func selectPaths(in pathInput) ([]string, []TransferAttempt) {
 	}
 	if allowed(protocol.TransferPathRelay) {
 		plan = append(plan, protocol.TransferPathRelay)
+	}
+	if remoteOptIn {
+		switch {
+		case in.kind != protocol.TransferKindBundle:
+			skip(protocol.TransferPathRemote, "only git bundles can go through a remote")
+		case in.remoteURL == "":
+			skip(protocol.TransferPathRemote, "the repo has no remote")
+		case in.receiverCheckout == "":
+			skip(protocol.TransferPathRemote, "the receiver has no checkout of "+in.remoteURL)
+		default:
+			plan = append(plan, protocol.TransferPathRemote)
+		}
 	}
 	return plan, skipped
 }
@@ -245,13 +256,20 @@ var knownHostsFor = func(ctx context.Context, target string) []string {
 }
 
 // directTargetFor is how from should reach to over ssh: the override, the SSH target
-// the hub installed to over, else the hostname to's daemon reported.
+// the hub installed to over, else the hostname to's daemon reported. Host-proxied
+// guests (e.g. WSL) without an explicit SSHTarget do not fall back to hostname because
+// their hostname is typically the parent host's.
 func (h *Hub) directTargetFor(ctx context.Context, to, override string) string {
 	if override != "" {
 		return override
 	}
-	if w, err := h.store.GetWorker(ctx, to); err == nil && w.SSHTarget != "" {
-		return w.SSHTarget
+	if w, err := h.store.GetWorker(ctx, to); err == nil {
+		if w.SSHTarget != "" {
+			return w.SSHTarget
+		}
+		if w.GuestKind != "" {
+			return ""
+		}
 	}
 	h.mu.RLock()
 	wc := h.workers[to]
@@ -262,6 +280,23 @@ func (h *Hub) directTargetFor(ctx context.Context, to, override string) string {
 		}
 	}
 	return ""
+}
+
+// isSameHostGuestPair reports whether from and to are a host and its local guest (or
+// sibling guests on the same host), where the hub relay is already local loopback/stdio.
+func (h *Hub) isSameHostGuestPair(ctx context.Context, from, to string) bool {
+	wf, errF := h.store.GetWorker(ctx, from)
+	wt, errT := h.store.GetWorker(ctx, to)
+	if errF != nil || errT != nil {
+		return false
+	}
+	if wf.ParentWorkerID == wt.ID || wt.ParentWorkerID == wf.ID {
+		return true
+	}
+	if wf.HostGroup != "" && wf.HostGroup == wt.HostGroup && (wf.GuestKind != "" || wt.GuestKind != "") {
+		return true
+	}
+	return false
 }
 
 func (h *Hub) cachedProbe(from, to string) (probeEntry, bool) {
@@ -370,7 +405,7 @@ func (h *Hub) MoveRepoState(ctx context.Context, req MoveRequest) (res MoveResul
 	if from == "" || to == "" || from == to {
 		return fail(errors.New("a transfer needs two different machines"))
 	}
-	if req.Kind != protocol.TransferKindBundle && req.Kind != protocol.TransferKindWorktree {
+	if req.Kind != protocol.TransferKindBundle && req.Kind != protocol.TransferKindWorktree && req.Kind != protocol.TransferKindFiles {
 		return fail(fmt.Errorf("unknown transfer kind %q", req.Kind))
 	}
 	for _, id := range []string{from, to} {
@@ -385,7 +420,7 @@ func (h *Hub) MoveRepoState(ctx context.Context, req MoveRequest) (res MoveResul
 
 	// 1. The sender writes the data and says how big it is.
 	prep, err := requestAs[protocol.TransferPrepareResult](ctx, h, from, protocol.MsgTransferPrepare, protocol.TransferPreparePayload{
-		TransferID: res.MoveID, Kind: req.Kind, Repo: req.Repo, Refs: req.Refs, Dir: req.Dir,
+		TransferID: res.MoveID, Kind: req.Kind, Repo: req.Repo, Refs: req.Refs, Dir: req.Dir, Paths: req.Files,
 	}, 15*time.Minute)
 	if err == nil && !prep.OK {
 		err = errors.New(prep.Error)
@@ -397,7 +432,13 @@ func (h *Hub) MoveRepoState(ctx context.Context, req MoveRequest) (res MoveResul
 	res.DecodedBytes, res.SHA256, res.Refs = prep.Bytes, prep.SHA256, prep.Refs
 
 	// 2. Which paths.
-	in := pathInput{kind: req.Kind, remoteURL: prep.RemoteURL, directTarget: h.directTargetFor(ctx, to, req.DirectTarget), allowed: req.Paths}
+	in := pathInput{
+		kind:          req.Kind,
+		remoteURL:     prep.RemoteURL,
+		directTarget:  h.directTargetFor(ctx, to, req.DirectTarget),
+		sameHostGuest: h.isSameHostGuestPair(ctx, from, to),
+		allowed:       req.Paths,
+	}
 	if prep.RemoteURL != "" {
 		in.receiverCheckout, _ = h.WorkerCheckoutPath(ctx, to, prep.RemoteURL)
 		if req.ReceiverRepo != "" {
@@ -410,23 +451,38 @@ func (h *Hub) MoveRepoState(ctx context.Context, req MoveRequest) (res MoveResul
 	plan, skipped := selectPaths(in)
 	res.Attempts = append(res.Attempts, skipped...)
 
-	if len(plan) > 0 && plan[0] == protocol.TransferPathRemote {
-		plan = plan[1:]
+	var grantPlan []string
+	tryRemote := false
+	for _, p := range plan {
+		if p == protocol.TransferPathRemote {
+			tryRemote = true
+		} else {
+			grantPlan = append(grantPlan, p)
+		}
+	}
+	if len(grantPlan) == 0 && !tryRemote {
+		return fail(errors.New("no path to the receiver"))
+	}
+	if len(grantPlan) > 0 {
+		err := h.moveViaGrant(ctx, from, to, senderKey, prep, in.directTarget, grantPlan, &res)
+		if err == nil {
+			return res, nil
+		}
+		if !tryRemote {
+			return fail(err)
+		}
+		h.logger.Info("transfer: grant paths failed, trying opted-in shared remote", "move_id", res.MoveID, "err", err)
+	}
+	if tryRemote {
 		a, err := h.moveViaRemote(ctx, from, to, senderKey, prep, in.receiverCheckout, &res)
 		res.Attempts = append(res.Attempts, a)
 		if err == nil {
 			res.Path = protocol.TransferPathRemote
 			return res, nil
 		}
-		h.logger.Info("transfer: shared remote failed", "move_id", res.MoveID, "err", err)
-	}
-	if len(plan) == 0 {
-		return fail(errors.New("no path to the receiver"))
-	}
-	if err := h.moveViaGrant(ctx, from, to, senderKey, prep, in.directTarget, plan, &res); err != nil {
 		return fail(err)
 	}
-	return res, nil
+	return fail(errors.New("no path to the receiver"))
 }
 
 // sendWorkerJSONTo queues a message for a connected worker (dropped if it is gone).

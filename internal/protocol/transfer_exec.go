@@ -64,14 +64,16 @@ const (
 const TransferRemoteRefPrefix = "refs/syre/transfer/"
 
 // TransferPreparePayload asks A to write a bundle (Repo and Refs; no Refs means the
-// checked-out branch) or a worktree tarball (Dir: the work tree's tracked and
-// untracked, non-ignored files) into its outbox under TransferID.
+// checked-out branch), a worktree tarball (Dir: the work tree's tracked and
+// untracked, non-ignored files), or an explicit set of files (Dir + Paths) into its
+// outbox under TransferID.
 type TransferPreparePayload struct {
 	TransferID string   `json:"transfer_id"`
 	Kind       string   `json:"kind"`
 	Repo       string   `json:"repo,omitempty"`
 	Refs       []string `json:"refs,omitempty"`
 	Dir        string   `json:"dir,omitempty"`
+	Paths      []string `json:"paths,omitempty"`
 }
 
 // TransferPrepareResult answers transfer.prepare.

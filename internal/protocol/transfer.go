@@ -50,6 +50,7 @@ type TransferPeerAddResult struct {
 const (
 	TransferKindBundle   = "bundle"
 	TransferKindWorktree = "worktree"
+	TransferKindFiles    = "files"
 )
 
 // Transfer encodings: how the bytes after the grant are encoded on the wire, on the
@@ -68,7 +69,7 @@ type TransferGrant struct {
 	To         string `json:"to"`   // receiving worker id
 	// SenderKey is the SHA256 fingerprint of the one daemon key that may use the grant.
 	SenderKey string `json:"sender_key"`
-	Kind      string `json:"kind"` // TransferKindBundle | TransferKindWorktree
+	Kind      string `json:"kind"` // TransferKindBundle | TransferKindWorktree | TransferKindFiles
 	Dest      string `json:"dest"` // a staging name the receiver resolves, never a path
 	// Encoding is TransferEncodingNone or TransferEncodingZstd. It is signed, so the
 	// receiver decodes what the hub chose, never what the sender claims.
