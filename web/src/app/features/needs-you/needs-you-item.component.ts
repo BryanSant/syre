@@ -38,8 +38,31 @@ import { IconComponent } from '../../shared/icon.component';
       <span class="flex-1 min-w-0">
         <span class="block line-clamp-2 [overflow-wrap:anywhere] text-[var(--sy-text)]">{{ e.title }}</span>
         <span class="block truncate fs-11.5 text-[var(--sy-text-muted)] mt-0.5">{{ e.meta }}</span>
-        @if (e.gracePercent !== undefined) {
-          <span class="sy-grace-bar block mt-1.5" data-testid="needs-you-grace-bar" aria-hidden="true">
+        @if (e.hardStop) {
+          <span
+            class="sy-hard-stop-badge mt-1.5"
+            data-testid="needs-you-hard-stop"
+            [attr.title]="e.hardStopReason ? 'Manual approval required · ' + e.hardStopReason : 'Manual approval required'"
+          >
+            <app-icon name="lock" [size]="10" />
+            <span class="truncate">Manual approval required@if (e.hardStopReason) { · {{ e.hardStopReason }} }</span>
+          </span>
+        } @else if (e.gracePercent !== undefined) {
+          @if (e.graceLabel) {
+            <span
+              class="block truncate font-mono-ide fs-10.5 mt-1"
+              [class.text-[var(--sy-red)]]="e.graceUrgent"
+              [class.text-[var(--sy-violet)]]="e.graceHeld"
+              [class.text-[var(--sy-amber)]]="!e.graceUrgent && !e.graceHeld"
+              data-testid="needs-you-grace-label"
+            >{{ e.graceLabel }}</span>
+          }
+          <span
+            class="sy-grace-bar block mt-1"
+            [class.sy-grace-bar-track-held]="e.graceHeld"
+            data-testid="needs-you-grace-bar"
+            aria-hidden="true"
+          >
             <span
               class="sy-grace-bar-fill block"
               [class.sy-grace-bar-urgent]="e.graceUrgent"

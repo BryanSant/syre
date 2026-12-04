@@ -1305,6 +1305,10 @@ select.sy-field option {
   overflow: hidden;
 }
 
+.sy-grace-bar.sy-grace-bar-track-held {
+  background: color-mix(in srgb, var(--sy-violet) 20%, var(--sy-raised-strong));
+}
+
 .sy-grace-bar-fill {
   height: 100%;
   border-radius: var(--sy-radius-pill);
@@ -1318,6 +1322,20 @@ select.sy-field option {
 
 .sy-grace-bar-fill.sy-grace-bar-held {
   background: var(--sy-violet);
+  transition: none;
+}
+
+.sy-hard-stop-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: var(--sy-radius-pill);
+  background: var(--sy-raised);
+  color: var(--sy-text-secondary);
+  font-size: calc(var(--sy-fs) * 10.5);
+  line-height: 1.35;
 }
 
 @media (prefers-reduced-motion: reduce) {

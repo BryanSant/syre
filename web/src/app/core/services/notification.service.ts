@@ -5,8 +5,8 @@ import { FleetStore, basenamePath } from '../state/fleet.store';
 import { NeedsYouStore } from '../state/needs-you.store';
 import {
   QuestionEscalationReason,
-  formatSince,
   graceCountdown,
+  isAutoPermissionDelegation,
   questionEscalationReason,
 } from '../state/questions-logic';
 import { QuestionsStore } from '../state/questions.store';
@@ -356,25 +356,19 @@ export class NotificationService {
 
   private describeQuestionEscalation(
     q: QuestionView,
-    reason: QuestionEscalationReason,
+    _reason: QuestionEscalationReason,
     now: number,
   ): { title: string; body: string } {
     const who = q.orchestrator ? 'Orchestrator' : q.agent || 'Agent';
-    if (reason === 'deadline') {
-      const g = graceCountdown(q, now);
-      const secs = g ? g.remainingSeconds : 15;
-      const choice = q.delegation?.label || q.delegation?.text;
-      const title = `Deadline near (${secs}s) · ${who}`;
-      const body = choice
-        ? `Auto-answering “${choice}” soon — ${q.prompt.slice(0, 90)}`
-        : q.prompt.slice(0, 110);
-      return { title, body };
-    }
-    const waited = formatSince(q.blocked_since || q.created_at, now) || '2m';
-    return {
-      title: `Still waiting (${waited}) · ${who} needs you`,
-      body: (q.prompt || '').trim().slice(0, 110),
-    };
+    const g = graceCountdown(q, now);
+    const secs = g ? g.remainingSeconds : 15;
+    const choice = q.delegation?.label || q.delegation?.text;
+    const verb = isAutoPermissionDelegation(q) ? 'Auto-approving' : 'Auto-answering';
+    const title = `Deadline near (${secs}s) · ${who}`;
+    const body = choice
+      ? `${verb} “${choice}” soon — ${q.prompt.slice(0, 90)}`
+      : q.prompt.slice(0, 110);
+    return { title, body };
   }
 
   /** The desktop app shows the hub's notification natively; a browser ignores it. */

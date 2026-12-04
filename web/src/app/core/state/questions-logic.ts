@@ -10,14 +10,12 @@ export interface QuestionGroup {
   items: QuestionView[];
 }
 
-/** Final seconds before a delegated auto-answer commits that trigger Tier 2 escalation. */
+/** Final seconds before an auto-approval or delegated auto-answer commits that trigger Tier 2 escalation. */
 export const DEADLINE_ESCALATION_MS = 15_000;
-/** How long an unanswered blocking question waits before Tier 2 escalation (2 minutes). */
-export const BLOCKING_ESCALATION_MS = 120_000;
 /** Default grace window fallback when decided_at is absent or invalid. */
 const DEFAULT_GRACE_WINDOW_MS = 60_000;
 
-export type QuestionEscalationReason = 'deadline' | 'blocking';
+export type QuestionEscalationReason = 'deadline';
 
 export interface GraceCountdown {
   totalMs: number;
@@ -31,12 +29,29 @@ export interface GraceCountdown {
   held: boolean;
 }
 
-/** Live grace countdown for a delegated question awaiting auto-delivery, or null if none. */
+/** True when a question's countdown is a session Auto-mode permission auto-approval. */
+export function isAutoPermissionDelegation(q: Pick<QuestionView, 'kind' | 'delegation'>): boolean {
+  const source = q.delegation?.source;
+  if (source === 'auto_permission') return true;
+  return q.kind === 'permission' && source !== 'orchestrator' && source !== 'recommendation';
+}
+
+/** Concise countdown label shared between rail items and full question cards. */
+export function graceCountdownLabel(
+  q: Pick<QuestionView, 'kind' | 'delegation'>,
+  g: Pick<GraceCountdown, 'held' | 'remainingSeconds'>,
+): string {
+  if (g.held) return `Timer held · ${g.remainingSeconds}s left`;
+  const verb = isAutoPermissionDelegation(q) ? 'Auto-approving' : 'Auto-answering';
+  return `${verb} in ${g.remainingSeconds}s`;
+}
+
+/** Live grace countdown for a permission auto-approval or delegated question awaiting auto-delivery, or null if none. */
 export function graceCountdown(
-  q: Pick<QuestionView, 'status' | 'delegation'>,
+  q: Pick<QuestionView, 'status' | 'delegation' | 'hard_stop'>,
   now = Date.now(),
 ): GraceCountdown | null {
-  if (!isPending(q)) return null;
+  if (!isPending(q) || q.hard_stop) return null;
   const d = q.delegation;
   if (!d || d.state !== 'decided') return null;
   const held = !!d.held_at;
@@ -68,12 +83,12 @@ export function graceCountdown(
 }
 
 /**
- * Whether a pending, unsnoozed question has reached Tier 2 escalation: either its
- * delegated auto-answer is within ~15s of committing (unless held), or it has waited
- * unanswered past the 2-minute blocking threshold.
+ * Whether a pending, unsnoozed question has reached Tier 2 escalation: its
+ * auto-approval or delegated auto-answer is within ~15s of committing (unless held).
+ * Manual questions never escalate and wait calmly indefinitely.
  */
 export function questionEscalationReason(
-  q: Pick<QuestionView, 'status' | 'blocked_since' | 'created_at' | 'snoozed_until' | 'delegation'>,
+  q: Pick<QuestionView, 'status' | 'snoozed_until' | 'delegation' | 'hard_stop'>,
   now = Date.now(),
   held?: boolean,
 ): QuestionEscalationReason | null {
@@ -82,10 +97,6 @@ export function questionEscalationReason(
   if (!isHeld) {
     const g = graceCountdown(q, now);
     if (g?.urgent) return 'deadline';
-  }
-  const blockedAt = Date.parse(q.blocked_since || q.created_at);
-  if (!Number.isNaN(blockedAt) && now - blockedAt >= BLOCKING_ESCALATION_MS) {
-    return 'blocking';
   }
   return null;
 }

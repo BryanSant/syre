@@ -9,6 +9,7 @@ import { QuestionsStore } from './questions.store';
 import {
   formatSince,
   graceCountdown,
+  graceCountdownLabel,
   isQuestionDismissible,
   isSnoozed,
   normalizeTicketRef,
@@ -46,14 +47,20 @@ export interface NeedsYouEntry {
   impact?: number;
   /** Newly arrived and currently showing its brief attention highlight. */
   arrived?: boolean;
-  /** Reached Tier 2 escalation (deadline near, waiting past threshold, or unacked veto). */
+  /** Reached Tier 2 escalation (imminent auto-action deadline or unacked veto). */
   escalated?: boolean;
-  /** Live draining grace countdown percent (0..100) for delegated auto-answer questions. */
+  /** Live draining grace countdown percent (0..100) for auto-approval or delegated auto-answer. */
   gracePercent?: number;
+  /** Concise countdown label ("Auto-approving in 45s", "Auto-answering in 45s", or "Timer held · 45s left"). */
+  graceLabel?: string;
   /** True when the grace countdown is inside the final urgent window. */
   graceUrgent?: boolean;
-  /** True when the user locally held/paused the grace countdown. */
+  /** True when paused on the hub via POST /api/questions/{id}/hold. */
   graceHeld?: boolean;
+  /** True when a pending permission prompt tripped a hard-stop safety valve (manual approval required). */
+  hardStop?: boolean;
+  /** Optional safety-valve reason explaining why manual approval is required. */
+  hardStopReason?: string;
   question?: QuestionView;
   request?: UserRequest;
   veto?: Veto;
@@ -461,7 +468,7 @@ export class NeedsYouStore {
   readonly empty = computed(() => this.count() === 0 && this.holds().length === 0);
   /** True while any newly arrived question is in its brief attention highlight window. */
   readonly hasRecentArrival = computed(() => this.questionsStore.recentArrivals().size > 0);
-  /** True when any pending Needs You entry is escalated (deadline near, waiting past threshold, or unacked veto). */
+  /** True when any pending Needs You entry is escalated (imminent auto-action deadline or unacked veto). */
   readonly hasEscalated = computed(() => this.entries().some((e) => e.escalated));
   /** Attention level for the top-bar `need you` pill. */
   readonly pillAttention = computed<'escalated' | 'arrived' | null>(() =>
@@ -488,8 +495,11 @@ export class NeedsYouStore {
       arrived: this.questionsStore.isRecentlyArrived(q.id),
       escalated,
       gracePercent: grace ? grace.percent : undefined,
+      graceLabel: grace ? graceCountdownLabel(q, grace) : undefined,
       graceUrgent: grace ? grace.urgent && !held : undefined,
       graceHeld: grace ? held : undefined,
+      hardStop: !!q.hard_stop && isPending(q),
+      hardStopReason: q.hard_stop ? q.hard_stop_reason : undefined,
       question: q,
     };
   }

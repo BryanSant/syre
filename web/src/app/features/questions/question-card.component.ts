@@ -5,6 +5,8 @@ import {
   answerLabel,
   formatSince,
   graceCountdown,
+  graceCountdownLabel,
+  isAutoPermissionDelegation,
   isSnoozed,
   questionEscalationReason,
   sentMessage,
@@ -131,10 +133,32 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
         </ul>
       }
 
+      @if (q.hard_stop && pending()) {
+        <div
+          class="flex items-start gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-raised)] px-3 py-2 fs-12 text-[var(--sy-text-secondary)]"
+          data-testid="question-hard-stop"
+          role="status"
+        >
+          <span class="mt-0.5 shrink-0 text-[var(--sy-text-muted)]"><app-icon name="lock" [size]="13" /></span>
+          <span class="min-w-0">
+            <span class="font-medium text-[var(--sy-text)]">Manual approval required</span>
+            @if (q.hard_stop_reason) {
+              <span> · {{ q.hard_stop_reason }}</span>
+            }
+          </span>
+        </div>
+      }
+
       @if (delegationText(); as d) {
-        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-violet-soft)] px-3 py-2 space-y-2 fs-12 text-[var(--sy-text)]" data-testid="question-delegation" role="status">
+        <div
+          class="rounded-[var(--sy-radius-md)] px-3 py-2 space-y-2 fs-12 text-[var(--sy-text)]"
+          [class.bg-[var(--sy-amber-soft)]]="isAutoPermission() && !graceHeld()"
+          [class.bg-[var(--sy-violet-soft)]]="!isAutoPermission() || graceHeld()"
+          data-testid="question-delegation"
+          role="status"
+        >
           <p class="m-0 flex items-start gap-1.5">
-            <app-icon name="orchestrator" [size]="13" />
+            <app-icon [name]="isAutoPermission() ? 'clock' : 'orchestrator'" [size]="13" />
             <span>{{ d }}</span>
           </p>
           @if (grace(); as g) {
@@ -147,11 +171,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
                   [class.text-[var(--sy-amber)]]="!g.urgent && !graceHeld()"
                   data-testid="question-grace-label"
                 >
-                  @if (graceHeld()) {
-                    Timer held · {{ g.remainingSeconds }}s left
-                  } @else {
-                    Auto-answering in {{ g.remainingSeconds }}s
-                  }
+                  {{ graceLabel() }}
                 </span>
                 <button
                   type="button"
@@ -160,15 +180,16 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
                   [disabled]="store.isBusy(q.id)"
                   [attr.aria-pressed]="graceHeld()"
                   (click)="store.toggleGraceHold(q.id)"
-                  syTooltip="Pause or resume the auto-answer countdown while you review"
+                  [syTooltip]="isAutoPermission() ? 'Pause or resume the auto-approval countdown while you review' : 'Pause or resume the auto-answer countdown while you review'"
                 >
                   {{ graceHeld() ? 'Resume' : 'Hold' }}
                 </button>
               </div>
               <div
                 class="sy-grace-bar"
+                [class.sy-grace-bar-track-held]="graceHeld()"
                 role="progressbar"
-                aria-label="Time remaining before auto-answer"
+                [attr.aria-label]="isAutoPermission() ? 'Time remaining before auto-approval' : 'Time remaining before auto-answer'"
                 aria-valuemin="0"
                 aria-valuemax="100"
                 [attr.aria-valuenow]="gracePercentRounded()"
@@ -325,6 +346,11 @@ export class QuestionCardComponent {
   readonly arrived = computed(() => this.store.isRecentlyArrived(this.question().id));
   readonly graceHeld = computed(() => !!this.question().delegation?.held_at);
   readonly grace = computed(() => graceCountdown(this.question(), this.store.now()));
+  readonly isAutoPermission = computed(() => isAutoPermissionDelegation(this.question()));
+  readonly graceLabel = computed(() => {
+    const g = this.grace();
+    return g ? graceCountdownLabel(this.question(), g) : '';
+  });
   readonly gracePercentRounded = computed(() => Math.round(this.grace()?.percent ?? 0));
   readonly escalated = computed(
     () => questionEscalationReason(this.question(), this.store.now(), this.graceHeld()) !== null,
@@ -379,7 +405,12 @@ export class QuestionCardComponent {
       case 'failed':
         return d.note || 'The orchestrator could not decide; the question is back with you.';
       case 'overridden': {
-        const whose = d.source === 'recommendation' ? 'the auto-selected choice' : "the orchestrator's choice";
+        const whose =
+          d.source === 'auto_permission'
+            ? 'the auto-approval'
+            : d.source === 'recommendation'
+              ? 'the auto-selected choice'
+              : "the orchestrator's choice";
         return `You overrode ${whose}${choice ? ` (“${choice}”)` : ''}.`;
       }
     }

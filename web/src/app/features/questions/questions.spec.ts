@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuestionView } from '../../core/models/question.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import {
-  BLOCKING_ESCALATION_MS,
+  DEADLINE_ESCALATION_MS,
   extractTicketSids,
   formatSince,
   graceCountdown,
+  graceCountdownLabel,
   groupQuestions,
   moveIndex,
   questionEscalationReason,
@@ -338,12 +339,12 @@ describe('questions UI', () => {
     expect(byTestId(root, 'question-receipt')!.textContent).toContain('Dismissed: not waiting on you.');
   });
 
-  it('applies arrival and escalation attention cues on QuestionCard, NeedsYouItem, and pillAttention', async () => {
+  it('keeps manual questions calm indefinitely and only escalates imminent auto-action deadlines', async () => {
     const needsYou = TestBed.inject(NeedsYouStore);
     store.now.set(NOW);
     needsYou.now.set(NOW);
 
-    // Newly arrived pending question -> arrived attention cue
+    // Newly arrived pending manual question -> arrived attention cue
     const fresh = q({ id: 'attn-1', blocked_since: new Date(NOW - 5_000).toISOString() });
     store.apply(fresh);
 
@@ -363,21 +364,38 @@ describe('questions UI', () => {
     expect(itemBtn.classList.contains('sy-ny-arrived')).toBe(true);
     expect(itemBtn.getAttribute('data-attention')).toBe('arrived');
 
-    // Past 2-minute blocking escalation threshold -> escalated attention cue overrides arrived
-    const escalatedNow = NOW + BLOCKING_ESCALATION_MS + 10_000;
-    store.now.set(escalatedNow);
-    needsYou.now.set(escalatedNow);
-    expect(questionEscalationReason(fresh, escalatedNow)).toBe('blocking');
-    expect(needsYou.pillAttention()).toBe('escalated');
+    // Even after 10 minutes unanswered, a manual question stays calm (no escalation)
+    const laterNow = NOW + 10 * 60_000;
+    store.now.set(laterNow);
+    needsYou.now.set(laterNow);
+    expect(questionEscalationReason(fresh, laterNow)).toBeNull();
+    expect(needsYou.hasEscalated()).toBe(false);
+    expect(needsYou.pillAttention()).not.toBe('escalated');
 
     await settle(cardFix);
-    expect(cardEl.classList.contains('sy-ny-escalated')).toBe(true);
-    expect(cardEl.getAttribute('data-attention')).toBe('escalated');
+    expect(cardEl.classList.contains('sy-ny-escalated')).toBe(false);
 
     itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:attn-1')!);
     await settle(itemFix);
-    expect(itemBtn.classList.contains('sy-ny-escalated')).toBe(true);
-    expect(itemBtn.getAttribute('data-attention')).toBe('escalated');
+    expect(itemBtn.classList.contains('sy-ny-escalated')).toBe(false);
+
+    // An imminent auto-action deadline (within 15s) DOES escalate
+    const imminent = q({
+      id: 'attn-deadline',
+      status: 'delegated',
+      delegation: {
+        state: 'decided',
+        source: 'auto_permission',
+        requested_at: new Date(laterNow - 80_000).toISOString(),
+        requested_by: { actor: 'system', source: 'auto_permission' },
+        decided_at: new Date(laterNow - 80_000).toISOString(),
+        deliver_at: new Date(laterNow + DEADLINE_ESCALATION_MS - 5_000).toISOString(),
+        label: 'Allow once',
+      },
+    });
+    store.apply(imminent);
+    expect(questionEscalationReason(imminent, laterNow)).toBe('deadline');
+    expect(needsYou.pillAttention()).toBe('escalated');
   });
 
   it('renders a live draining countdown bar and Hold/Resume toggle for deliver_at grace deadlines', async () => {
@@ -420,11 +438,12 @@ describe('questions UI', () => {
     expect(label.textContent).toContain('Auto-answering in 30s');
     expect(holdBtn.textContent?.trim()).toBe('Hold');
 
-    // Also renders compact grace bar on NeedsYouItemComponent
+    // Also renders compact grace bar and label on NeedsYouItemComponent
     const itemFix = TestBed.createComponent(NeedsYouItemComponent);
     itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:grace-1')!);
     await settle(itemFix);
     expect(byTestId(itemFix.nativeElement as HTMLElement, 'needs-you-grace-bar')).not.toBeNull();
+    expect(byTestId(itemFix.nativeElement as HTMLElement, 'needs-you-grace-label')!.textContent).toContain('Auto-answering in 30s');
 
     // Advance 15s -> drains to 25% (15s left -> urgent/escalated)
     store.now.set(NOW + 15_000);
@@ -441,7 +460,14 @@ describe('questions UI', () => {
     await settle(cardFix);
     expect(holdBtn.textContent?.trim()).toBe('Resume');
     expect(holdBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(label.textContent).toContain('Timer held');
+    expect(label.textContent).toContain('Timer held · 15s left');
+
+    // Rail item also reflects held state
+    needsYou.now.set(NOW + 15_000);
+    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:grace-1')!);
+    await settle(itemFix);
+    expect(byTestId(itemFix.nativeElement as HTMLElement, 'needs-you-grace-label')!.textContent).toContain('Timer held · 15s left');
+    expect(byTestId(itemFix.nativeElement as HTMLElement, 'needs-you-grace-bar')!.classList.contains('sy-grace-bar-track-held')).toBe(true);
 
     store.now.set(NOW + 25_000);
     await settle(cardFix);
@@ -457,6 +483,99 @@ describe('questions UI', () => {
     expect(holdBtn.textContent?.trim()).toBe('Hold');
     expect(holdBtn.getAttribute('aria-pressed')).toBe('false');
     expect(label.textContent).toContain('Auto-answering in 15s');
+  });
+
+  it('distinguishes Auto-approving permission countdowns from Auto-answering, and renders calm hard-stop badges without a bar', async () => {
+    const needsYou = TestBed.inject(NeedsYouStore);
+    store.now.set(NOW);
+    needsYou.now.set(NOW);
+
+    // 1. Auto-permission 90s countdown -> "Auto-approving in 45s" on both card and rail item
+    const autoPerm = q({
+      id: 'perm-auto',
+      kind: 'permission',
+      source: 'elicitation',
+      status: 'delegated',
+      prompt: 'Run git status?',
+      delegation: {
+        state: 'decided',
+        auto: true,
+        source: 'auto_permission',
+        requested_at: new Date(NOW - 45_000).toISOString(),
+        requested_by: { actor: 'system', source: 'auto_permission' },
+        decided_at: new Date(NOW - 45_000).toISOString(),
+        deliver_at: new Date(NOW + 45_000).toISOString(),
+        label: 'Allow once',
+      },
+    });
+    store.apply(autoPerm);
+    store.now.set(NOW);
+    needsYou.now.set(NOW);
+
+    const gPerm = graceCountdown(autoPerm, NOW)!;
+    expect(graceCountdownLabel(autoPerm, gPerm)).toBe('Auto-approving in 45s');
+
+    const cardFix = TestBed.createComponent(QuestionCardComponent);
+    cardFix.componentRef.setInput('question', store.question('perm-auto')!);
+    await settle(cardFix);
+    const cardRoot = cardFix.nativeElement as HTMLElement;
+    expect(byTestId(cardRoot, 'question-grace-label')!.textContent).toContain('Auto-approving in 45s');
+    expect(byTestId(cardRoot, 'question-grace-bar')!.getAttribute('aria-label')).toBe('Time remaining before auto-approval');
+    expect(byTestId(cardRoot, 'question-hard-stop')).toBeNull();
+
+    const itemFix = TestBed.createComponent(NeedsYouItemComponent);
+    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:perm-auto')!);
+    await settle(itemFix);
+    const itemRoot = itemFix.nativeElement as HTMLElement;
+    expect(byTestId(itemRoot, 'needs-you-grace-label')!.textContent).toContain('Auto-approving in 45s');
+    expect(byTestId(itemRoot, 'needs-you-grace-bar')).not.toBeNull();
+    expect(byTestId(itemRoot, 'needs-you-hard-stop')).toBeNull();
+
+    // 2. Hard-stop permission prompt -> no countdown bar, calm "Manual approval required" badge with reason
+    const hardStop = q({
+      id: 'perm-hardstop',
+      kind: 'permission',
+      source: 'elicitation',
+      status: 'open',
+      hard_stop: true,
+      hard_stop_reason: 'privilege escalation (sudo)',
+      prompt: 'Run sudo apt update?',
+    });
+    store.apply(hardStop);
+    expect(graceCountdown(hardStop, NOW)).toBeNull();
+
+    cardFix.componentRef.setInput('question', store.question('perm-hardstop')!);
+    await settle(cardFix);
+    expect(byTestId(cardRoot, 'question-grace-bar')).toBeNull();
+    expect(byTestId(cardRoot, 'question-hard-stop')!.textContent).toContain('Manual approval required');
+    expect(byTestId(cardRoot, 'question-hard-stop')!.textContent).toContain('privilege escalation (sudo)');
+
+    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:perm-hardstop')!);
+    await settle(itemFix);
+    expect(byTestId(itemRoot, 'needs-you-grace-bar')).toBeNull();
+    expect(byTestId(itemRoot, 'needs-you-hard-stop')!.textContent).toContain('Manual approval required');
+    expect(byTestId(itemRoot, 'needs-you-hard-stop')!.textContent).toContain('privilege escalation (sudo)');
+
+    // 3. Permission prompt with timer Off (open, no delegation, not hard_stop) -> neither countdown bar nor hard-stop badge
+    const offPerm = q({
+      id: 'perm-off',
+      kind: 'permission',
+      source: 'elicitation',
+      status: 'open',
+      prompt: 'Run npm test?',
+    });
+    store.apply(offPerm);
+    expect(graceCountdown(offPerm, NOW)).toBeNull();
+
+    cardFix.componentRef.setInput('question', store.question('perm-off')!);
+    await settle(cardFix);
+    expect(byTestId(cardRoot, 'question-grace-bar')).toBeNull();
+    expect(byTestId(cardRoot, 'question-hard-stop')).toBeNull();
+
+    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:perm-off')!);
+    await settle(itemFix);
+    expect(byTestId(itemRoot, 'needs-you-grace-bar')).toBeNull();
+    expect(byTestId(itemRoot, 'needs-you-hard-stop')).toBeNull();
   });
 
   it('groups open cards across sessions by shared group_key or referenced ticket SIDs, keeping single cards ungrouped', () => {

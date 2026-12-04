@@ -11,7 +11,7 @@ import {
 } from './notification.service';
 import { FleetStore } from '../state/fleet.store';
 import { NeedsYouStore } from '../state/needs-you.store';
-import { BLOCKING_ESCALATION_MS, DEADLINE_ESCALATION_MS } from '../state/questions-logic';
+import { DEADLINE_ESCALATION_MS } from '../state/questions-logic';
 import { QuestionsStore } from '../state/questions.store';
 
 interface FakeOscillator {
@@ -278,20 +278,44 @@ describe('NotificationService (Needs You two-tier alerts)', () => {
     expect(notifications.length).toBe(1);
   });
 
-  it('fires Tier 2 escalation when a blocking question waits unanswered past 2 minutes', () => {
+  it('never escalates manual questions regardless of wait time (calm queue)', () => {
     const q = makeQuestion({
-      id: 'q-stale',
-      blocked_since: new Date(BASE_NOW - BLOCKING_ESCALATION_MS - 1_000).toISOString(),
+      id: 'q-manual-calm',
+      blocked_since: new Date(BASE_NOW - 10 * 60_000).toISOString(),
+    });
+    questions.apply(q);
+
+    service.checkEscalations(BASE_NOW);
+
+    expect(oscillators.length).toBe(0);
+    expect(notifications.length).toBe(0);
+  });
+
+  it('uses Auto-approving copy for imminent auto_permission deadline escalations', () => {
+    const q = makeQuestion({
+      id: 'q-autoperm',
+      kind: 'permission',
+      source: 'elicitation',
+      status: 'delegated',
+      prompt: 'Run npm test?',
+      delegation: {
+        state: 'decided',
+        source: 'auto_permission',
+        requested_at: new Date(BASE_NOW - 80_000).toISOString(),
+        requested_by: { actor: 'system', source: 'auto_permission' },
+        decided_at: new Date(BASE_NOW - 80_000).toISOString(),
+        deliver_at: new Date(BASE_NOW + 10_000).toISOString(),
+        label: 'Allow once',
+      },
     });
     questions.apply(q);
 
     service.checkEscalations(BASE_NOW);
 
     expect(oscillators.length).toBe(3);
-    expect(oscillators.every((o) => o.type === 'triangle')).toBe(true);
     expect(notifications.length).toBe(1);
-    expect(notifications[0].options?.tag).toBe(questionNotificationTag('q-stale'));
-    expect(notifications[0].title).toContain('Still waiting');
+    expect(notifications[0].title).toContain('Deadline near');
+    expect(notifications[0].options?.body).toContain('Auto-approving “Allow once” soon');
   });
 
   it('suppresses deadline escalation while the user holds the grace timer', async () => {
