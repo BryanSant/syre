@@ -163,9 +163,9 @@ func TestPairCommandPrintsOneLine(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	line := strings.TrimSpace(out.String())
-	if !regexp.MustCompile(`^Sign in: http://\S+/pair/[0-9A-Z]{4}-[0-9A-Z]{4} \(10 min\)$`).MatchString(line) {
-		t.Fatalf("pair output %q", line)
+	firstLine, _, _ := strings.Cut(strings.TrimSpace(out.String()), "\n")
+	if !regexp.MustCompile(`^Sign in: http://\S+/pair/[0-9A-Z]{4}-[0-9A-Z]{4} \(10 min\)$`).MatchString(firstLine) {
+		t.Fatalf("pair output %q", out.String())
 	}
 }
 
@@ -230,6 +230,52 @@ func TestRunServeAnnouncesSignInLink(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), cfg.RecoveryKey) {
 		t.Fatal("a token was logged")
+	}
+}
+
+func TestPairLoopbackRefusesAndLanEnables(t *testing.T) {
+	isolateConfig(t)
+	srv, base := authHub(t)
+	srv.SetListenAddr("127.0.0.1:8420")
+
+	var reboundTo string
+	srv.SetNetworkRebinder(func(target string) (string, error) {
+		reboundTo = target
+		return "203.0.113.9:8420", nil
+	})
+
+	// Without --lan in non-interactive mode: refuses instead of printing a broken 127.0.0.1 QR.
+	cmd := newPairCmd()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs([]string{"--url", base, "--token", "rk-test"})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "syre pair --lan") {
+		t.Fatalf("expected loopback refusal error mentioning --lan, got err=%v out=%q", err, out.String())
+	}
+	if reboundTo != "" {
+		t.Fatalf("rebinder should not have been called without --lan, got %q", reboundTo)
+	}
+
+	// With --lan: enables network access, prints reachable URL, and warns on cleartext public IP.
+	cmd2 := newPairCmd()
+	out.Reset()
+	errOut.Reset()
+	cmd2.SetOut(&out)
+	cmd2.SetErr(&errOut)
+	cmd2.SetArgs([]string{"--url", base, "--token", "rk-test", "--lan"})
+	if err := cmd2.Execute(); err != nil {
+		t.Fatalf("syre pair --lan failed: %v (stderr: %s)", err, errOut.String())
+	}
+	if reboundTo != ":8420" {
+		t.Fatalf("expected rebind to :8420, got %q", reboundTo)
+	}
+	if !strings.Contains(out.String(), "http://203.0.113.9:8420/pair/") {
+		t.Fatalf("expected public URL in output, got:\n%s", out.String())
+	}
+	if !strings.Contains(errOut.String(), "unencrypted HTTP") {
+		t.Fatalf("expected cleartext HTTP warning on stderr, got:\n%s", errOut.String())
 	}
 }
 

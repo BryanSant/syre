@@ -85,6 +85,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(
 		newServeCmd(),
 		newPairCmd(),
+		newFirewallCmd(),
 		newLoginCmd(),
 		newLogoutCmd(),
 		newMCPCmd(),

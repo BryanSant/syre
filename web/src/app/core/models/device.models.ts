@@ -35,6 +35,16 @@ export interface QrSvg {
   path: string;
 }
 
+/** One reachable address + QR code for a newly minted pairing code. */
+export interface PairingCandidate {
+  kind: 'public_url' | 'request' | 'lan' | 'tailscale' | 'public_ip' | string;
+  label: string;
+  base_url: string;
+  url: string;
+  qr: QrSvg;
+  insecure_public?: boolean;
+}
+
 /** A fresh single-use pairing code (POST /api/pairing-codes). */
 export interface PairingCode {
   code: string;
@@ -42,6 +52,36 @@ export interface PairingCode {
   url: string;
   expires_at: string;
   qr: QrSvg;
+  loopback_only?: boolean;
+  insecure_public?: boolean;
+  candidates?: PairingCandidate[];
+}
+
+export interface ReachableCandidate {
+  kind: string;
+  label: string;
+  base_url: string;
+  insecure_public: boolean;
+}
+
+export interface FirewallStatus {
+  os: string;
+  firewall: string;
+  state: 'allowed' | 'blocked' | 'inactive' | 'unknown';
+  port: number;
+  summary: string;
+  open_command?: string;
+}
+
+/** GET /api/network and POST /api/network/access. */
+export interface NetworkStatus {
+  listen_addr: string;
+  loopback_only: boolean;
+  network_enabled: boolean;
+  can_toggle: boolean;
+  public_url?: string;
+  candidates: ReachableCandidate[];
+  firewall?: FirewallStatus;
 }
 
 export interface PairResponse {

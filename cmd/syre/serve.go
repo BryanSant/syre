@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/selfupdate"
+	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
@@ -76,12 +77,13 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	var bg sync.WaitGroup
 	bg.Go(func() { srv.Hub().RunReaper(lifeCtx) })
 
-	ln, err := net.Listen("tcp", cfg.ListenAddr)
+	rawLn, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
 		cancelLife()
 		bg.Wait()
 		return err
 	}
+	ln := controller.NewSwapListener(rawLn)
 	httpSrv := &http.Server{
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -96,6 +98,23 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 		logger.Info("This machine's syred uses the Syre home " + cfg.SyredHome + " (syred_home / $" + syrehome.SyredHomeEnv + ")")
 	}
 	srv.SetListenAddr(ln.Addr().String())
+	hubCfgPath := filepath.Join(filepath.Dir(cfg.DBPath), hubConfigName)
+	srv.SetNetworkRebinder(func(target string) (string, error) {
+		newAddr, err := ln.Rebind(target)
+		if err != nil {
+			return "", err
+		}
+		logger.Info("Rebound listener to " + newAddr.String())
+		if err := setup.SetHubListenAddr(hubCfgPath, target); err != nil {
+			logger.Warn("could not persist listen_addr to hub.toml", "path", hubCfgPath, "err", err)
+		}
+		if !cfg.NoAuth {
+			if err := recordLocalHub(newAddr.String(), resolveTokensFile(cfg)); err != nil {
+				logger.Debug("could not update local-hub.json after rebind", "err", err)
+			}
+		}
+		return newAddr.String(), nil
+	})
 	if cfg.RecoveryKeyInTokensFile {
 		path := resolveTokensFile(cfg)
 		srv.SetRecoveryKeyRotator(func(k string) error { return rotateRecoveryKeyInFile(path, k) })

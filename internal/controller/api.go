@@ -19,6 +19,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/firewall"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/orchestrator"
@@ -67,6 +68,10 @@ type Server struct {
 	orchChatMu sync.Mutex
 	// boundAddr is the address the HTTP server listens on (SetListenAddr; guarded by cfgMu).
 	boundAddr string
+	// networkRebinder hot-rebinds the HTTP listener between loopback and all interfaces (network.go).
+	networkRebinder NetworkRebinder
+	// firewallProbe overrides firewall.Detect in tests (network.go).
+	firewallProbe func(port int) *firewall.Status
 	// editorStart starts an editor's argv and editorDetect lists the installed editors
 	// (nil = openeditor's own; tests replace them; editor_open.go).
 	editorStart  func(argv []string) error
@@ -220,6 +225,8 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/auth/device-code/{code}/deny", s.requireBrowserAuth(s.handleDecideLogin(false)))
 	s.mux.Handle("POST /api/auth/recovery-key/rotate", s.requireBrowserAuth(s.handleRotateRecoveryKey))
 	s.mux.Handle("POST /api/pairing-codes", s.requireBrowserAuth(s.handleCreatePairingCode))
+	s.mux.Handle("GET /api/network", s.requireBrowserAuth(s.handleGetNetwork))
+	s.mux.Handle("POST /api/network/access", s.requireBrowserAuth(s.handleSetNetworkAccess))
 	s.mux.Handle("GET /api/devices", s.requireBrowserAuth(s.handleListDevices))
 	s.mux.Handle("POST /api/devices/mcp", s.requireBrowserAuth(s.handleCreateMCPDevice))
 	s.mux.Handle("PATCH /api/devices/{id}", s.requireBrowserAuth(s.byRef(ids.Device, s.handleRenameDevice)))

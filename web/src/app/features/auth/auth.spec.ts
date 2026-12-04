@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
+import { SwPush } from '@angular/service-worker';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Device, DevicesResponse } from '../../core/models/device.models';
+import { Device, DevicesResponse, NetworkStatus, PairingCode } from '../../core/models/device.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { DevicesStore } from '../../core/state/devices.store';
+import { DevicesDialogComponent } from './devices-dialog.component';
 import {
   codeFromPath,
   defaultDeviceName,
@@ -144,5 +146,114 @@ describe('DevicesStore', () => {
     await store.revoke('a');
     expect(api.revokeDevice).toHaveBeenCalledWith('a');
     expect(store.devices()).toHaveLength(0);
+  });
+});
+
+describe('DevicesDialogComponent network access and multi-address pairing', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('blocks 127.0.0.1 pairing and enables network access on click', async () => {
+    const loopbackNet: NetworkStatus = {
+      listen_addr: '127.0.0.1:8420',
+      loopback_only: true,
+      network_enabled: false,
+      can_toggle: true,
+      candidates: [],
+    };
+    const lanNet: NetworkStatus = {
+      listen_addr: '[::]:8420',
+      loopback_only: false,
+      network_enabled: true,
+      can_toggle: true,
+      candidates: [
+        { kind: 'lan', label: 'LAN (192.168.1.42)', base_url: 'http://192.168.1.42:8420', insecure_public: false },
+        { kind: 'public_ip', label: 'Public IP (203.0.113.5)', base_url: 'http://203.0.113.5:8420', insecure_public: true },
+      ],
+      firewall: {
+        os: 'windows',
+        firewall: 'Windows Defender Firewall',
+        state: 'blocked',
+        port: 8420,
+        summary: 'Windows Defender Firewall may block inbound TCP 8420',
+        open_command: 'syre firewall open',
+      },
+    };
+    const pc: PairingCode = {
+      code: '7KQ2-M9TX',
+      sid: 'pc-abcde',
+      url: 'http://192.168.1.42:8420/pair/7KQ2-M9TX',
+      expires_at: new Date(Date.now() + 600_000).toISOString(),
+      qr: { size: 21, path: 'M0,0h1v1h-1z' },
+      loopback_only: false,
+      insecure_public: false,
+      candidates: [
+        {
+          kind: 'lan',
+          label: 'LAN (192.168.1.42)',
+          base_url: 'http://192.168.1.42:8420',
+          url: 'http://192.168.1.42:8420/pair/7KQ2-M9TX',
+          qr: { size: 21, path: 'M0,0h1v1h-1z' },
+          insecure_public: false,
+        },
+        {
+          kind: 'public_ip',
+          label: 'Public IP (203.0.113.5)',
+          base_url: 'http://203.0.113.5:8420',
+          url: 'http://203.0.113.5:8420/pair/7KQ2-M9TX',
+          qr: { size: 21, path: 'M1,1h1v1h-1z' },
+          insecure_public: true,
+        },
+      ],
+    };
+
+    const api = {
+      listDevices: vi.fn().mockResolvedValue({
+        devices: [],
+        current_device_id: '',
+        idle_days: 90,
+        auth_required: true,
+      } satisfies DevicesResponse),
+      getNetworkStatus: vi.fn().mockResolvedValue(loopbackNet),
+      setNetworkAccess: vi.fn().mockResolvedValue(lanNet),
+      createPairingCode: vi.fn().mockResolvedValue(pc),
+    };
+
+    TestBed.configureTestingModule({
+      imports: [DevicesDialogComponent],
+      providers: [
+        { provide: ApiClientService, useValue: api },
+        { provide: SwPush, useValue: { isEnabled: false } },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(DevicesDialogComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // Opening Add a device while loopback-only must NOT mint a 127.0.0.1 QR code.
+    await comp.openAdd();
+    fixture.detectChanges();
+    expect(api.createPairingCode).not.toHaveBeenCalled();
+    expect(comp.loopbackBlocked()).toBe(true);
+    expect(fixture.nativeElement.querySelector('[data-testid="loopback-pair-gate"]')).toBeTruthy();
+
+    // Clicking "Enable network access" rebinds and mints the real pairing code.
+    await comp.enableNetworkAndPair();
+    fixture.detectChanges();
+    expect(api.setNetworkAccess).toHaveBeenCalledWith(true);
+    expect(api.createPairingCode).toHaveBeenCalledTimes(1);
+    expect(comp.loopbackBlocked()).toBe(false);
+    expect(comp.activeUrl()).toBe('http://192.168.1.42:8420/pair/7KQ2-M9TX');
+    expect(comp.activeInsecurePublic()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="pair-address-selector"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="pair-firewall-hint"]')).toBeTruthy();
+
+    // Switching to Public IP updates the URL and surfaces the insecure HTTP warning.
+    comp.selectedCandidateIdx.set(1);
+    fixture.detectChanges();
+    expect(comp.activeUrl()).toBe('http://203.0.113.5:8420/pair/7KQ2-M9TX');
+    expect(comp.activeInsecurePublic()).toBe(true);
+    expect(fixture.nativeElement.querySelector('[data-testid="insecure-public-warning"]')).toBeTruthy();
   });
 });

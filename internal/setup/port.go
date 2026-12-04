@@ -240,3 +240,44 @@ func updateHubConfig(source, path, lines string) error {
 func PinHubPort(source, path, addr string) error {
 	return updateHubConfig(source, path, portLines(addr))
 }
+
+// SetHubListenAddr sets or replaces the top-level listen_addr key in hub.toml (creating
+// the file if it does not exist), preserving existing comments and other keys.
+func SetHubListenAddr(path, addr string) error {
+	line := "listen_addr = " + tomlQuote(addr)
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		content := "# Syre hub config; edit freely.\n" + line + "\n"
+		return install.WriteSecretFile(path, []byte(content))
+	}
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(string(raw), "\n")
+	replaced := false
+	inSection := false
+	for i, l := range lines {
+		trimmed := strings.TrimSpace(l)
+		if strings.HasPrefix(trimmed, "[") && !strings.HasPrefix(trimmed, "[[") {
+			inSection = true
+		}
+		if !inSection && !strings.HasPrefix(trimmed, "#") {
+			if key, _, ok := strings.Cut(trimmed, "="); ok && strings.TrimSpace(key) == "listen_addr" {
+				lines[i] = line
+				replaced = true
+				break
+			}
+		}
+	}
+	var updated []byte
+	if replaced {
+		updated = []byte(strings.Join(lines, "\n"))
+	} else {
+		updated = append([]byte(line+"\n"), raw...)
+	}
+	var values map[string]any
+	if err := toml.Unmarshal(updated, &values); err != nil {
+		return fmt.Errorf("validate hub config: %w", err)
+	}
+	return install.WriteSecretFile(path, updated)
+}

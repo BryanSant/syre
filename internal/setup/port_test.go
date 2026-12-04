@@ -231,6 +231,38 @@ func TestPinPortKeepsTheFile(t *testing.T) {
 	}
 }
 
+func TestSetHubListenAddr(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.toml")
+
+	// Creates new file when missing.
+	if err := SetHubListenAddr(path, ":8420"); err != nil {
+		t.Fatal(err)
+	}
+	if addr, ok := configListenAddr(path); !ok || addr != ":8420" {
+		t.Fatalf("after create: %q %v", addr, ok)
+	}
+
+	// Replaces existing listen_addr in place without duplicating key.
+	if err := SetHubListenAddr(path, "127.0.0.1:8420"); err != nil {
+		t.Fatal(err)
+	}
+	if addr, ok := configListenAddr(path); !ok || addr != "127.0.0.1:8420" {
+		t.Fatalf("after replace: %q %v", addr, ok)
+	}
+
+	// Preserves sections and prepends when key absent.
+	path2 := filepath.Join(t.TempDir(), "hub2.toml")
+	if err := os.WriteFile(path2, []byte("[orchestrator]\nprovider = \"openai\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetHubListenAddr(path2, ":8420"); err != nil {
+		t.Fatal(err)
+	}
+	if addr, ok := configListenAddr(path2); !ok || addr != ":8420" {
+		t.Fatalf("after prepend: %q %v", addr, ok)
+	}
+}
+
 // Setup run with a non-default home installs syred in that home too, and records it in
 // hub.toml (syred_home), since the hub never passes its own home to the syred it manages
 // (SYR-9CXHJ).

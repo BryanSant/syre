@@ -13,7 +13,7 @@ import {
   untracked,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { McpCredential, PairingCode } from '../../core/models/device.models';
+import { McpCredential, NetworkStatus, PairingCode } from '../../core/models/device.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { DevicesStore } from '../../core/state/devices.store';
 import { IconComponent } from '../../shared/icon.component';
@@ -73,6 +73,69 @@ export type DevicesView = 'list' | 'add' | 'mcp';
               </p>
             }
             <sy-push-settings />
+            @if (network(); as net) {
+              <div
+                class="mb-4 rounded-lg border border-[var(--sy-hairline)] bg-[var(--sy-surface-well)] px-3 py-2.5"
+                data-testid="network-access-card"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="font-medium text-[var(--sy-text)]">
+                      Network access:
+                      @if (net.network_enabled) {
+                        <span class="text-[var(--sy-green)]">On</span>
+                      } @else if (!net.loopback_only) {
+                        <span class="text-[var(--sy-green)]">Via proxy / Public URL</span>
+                      } @else {
+                        <span class="text-[var(--sy-text-muted)]">Local only</span>
+                      }
+                    </div>
+                    <div class="fs-11 text-[var(--sy-text-muted)] truncate">
+                      Listening on <code class="font-mono-ide">{{ net.listen_addr }}</code>
+                    </div>
+                  </div>
+                  @if (net.can_toggle) {
+                    <button
+                      type="button"
+                      class="sy-btn sy-btn-sm shrink-0"
+                      data-testid="toggle-network-access"
+                      [disabled]="networkBusy()"
+                      (click)="toggleNetworkAccess(!net.network_enabled)"
+                    >
+                      {{
+                        networkBusy()
+                          ? 'Updating…'
+                          : net.network_enabled
+                            ? 'Restrict to local'
+                            : 'Enable network access'
+                      }}
+                    </button>
+                  }
+                </div>
+                @if (networkError()) {
+                  <p role="alert" class="mt-2 mb-0 fs-11.5 text-[var(--sy-red)]">
+                    {{ networkError() }}
+                  </p>
+                }
+                @if (net.firewall && net.firewall.state === 'blocked') {
+                  <div
+                    class="mt-2 flex items-center justify-between gap-2 rounded-md bg-[#f0c895]/10 px-2.5 py-1.5 fs-11.5 text-[#f0c895]"
+                    data-testid="firewall-warning"
+                  >
+                    <span class="min-w-0">{{ net.firewall.summary }}</span>
+                    @if (net.firewall.open_command) {
+                      <button
+                        type="button"
+                        class="sy-btn sy-btn-sm shrink-0"
+                        (click)="copy(net.firewall.open_command, 'fw')"
+                      >
+                        {{ copied() === 'fw' ? 'Copied' : 'Copy command' }}
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            }
             <div class="flex flex-wrap gap-2 mb-4">
               <button
                 type="button"
@@ -244,20 +307,86 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                     Done
                   </button>
                 </div>
+              } @else if (loopbackBlocked()) {
+                <div
+                  class="flex flex-col items-center gap-3 max-w-md py-2"
+                  data-testid="loopback-pair-gate"
+                >
+                  <p class="m-0 text-[var(--sy-text)] font-medium">
+                    Network access is off (loopback only)
+                  </p>
+                  <p class="m-0 text-[var(--sy-text-muted)] leading-snug">
+                    This hub only listens on <code class="font-mono-ide">127.0.0.1</code>, so a
+                    phone or remote machine cannot scan or open a pairing link. Enable network
+                    access (<code class="font-mono-ide">0.0.0.0</code>) to pair another device.
+                  </p>
+                  @if (network()?.can_toggle) {
+                    <button
+                      type="button"
+                      class="sy-btn sy-btn-primary"
+                      data-testid="enable-network-access"
+                      [disabled]="networkBusy()"
+                      (click)="enableNetworkAndPair()"
+                    >
+                      {{ networkBusy() ? 'Enabling network access…' : 'Enable network access' }}
+                    </button>
+                  } @else {
+                    <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">
+                      Run <code class="font-mono-ide">syre setup --lan</code>, set
+                      <code class="font-mono-ide">listen_addr = ":8420"</code>, or configure
+                      <code class="font-mono-ide">public_url</code> in
+                      <code class="font-mono-ide">hub.toml</code>.
+                    </p>
+                  }
+                  @if (networkError()) {
+                    <p role="alert" class="m-0 rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[var(--sy-red)]">
+                      {{ networkError() }}
+                    </p>
+                  }
+                </div>
               } @else if (pc(); as c) {
                 <p class="text-[var(--sy-text-muted)] max-w-sm">
                   Scan with the phone's camera, or open the link on the other device. The code works
                   once.
                 </p>
+                @if (candidates().length > 1) {
+                  <div
+                    class="flex flex-wrap justify-center gap-1.5"
+                    role="group"
+                    aria-label="Reachable address"
+                    data-testid="pair-address-selector"
+                  >
+                    @for (cand of candidates(); track cand.base_url; let i = $index) {
+                      <button
+                        type="button"
+                        class="sy-btn sy-btn-sm"
+                        [class.sy-btn-primary]="selectedCandidateIdx() === i"
+                        (click)="selectedCandidateIdx.set(i)"
+                      >
+                        {{ cand.label }}
+                      </button>
+                    }
+                  </div>
+                }
+                @if (activeInsecurePublic()) {
+                  <p
+                    role="alert"
+                    class="m-0 max-w-md rounded-md bg-[#f0c895]/10 px-3 py-2 fs-11.5 text-[#f0c895] text-left"
+                    data-testid="insecure-public-warning"
+                  >
+                    Warning: this link uses unencrypted HTTP over a public internet address. Use
+                    HTTPS (such as Tailscale Serve or a reverse proxy) for remote internet access.
+                  </p>
+                }
                 <svg
                   role="img"
                   aria-label="QR code for the sign-in link"
                   class="w-52 h-52 rounded-lg bg-white p-1"
                   [class.opacity-30]="expired()"
-                  [attr.viewBox]="'0 0 ' + c.qr.size + ' ' + c.qr.size"
+                  [attr.viewBox]="'0 0 ' + activeQr().size + ' ' + activeQr().size"
                   shape-rendering="crispEdges"
                 >
-                  <path [attr.d]="c.qr.path" fill="#000" />
+                  <path [attr.d]="activeQr().path" fill="#000" />
                 </svg>
                 <div
                   class="font-mono-ide fs-22 tracking-[0.25em] text-[var(--sy-text)]"
@@ -269,12 +398,20 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                   <code
                     class="truncate rounded-md bg-[var(--sy-surface-well)] px-2.5 py-1.5 font-mono-ide fs-11.5"
                     data-testid="pair-link"
-                    >{{ c.url }}</code
+                    >{{ activeUrl() }}</code
                   >
-                  <button type="button" class="sy-btn sy-btn-sm" (click)="copy(c.url, 'link')">
+                  <button type="button" class="sy-btn sy-btn-sm" (click)="copy(activeUrl(), 'link')">
                     {{ copied() === 'link' ? 'Copied' : 'Copy' }}
                   </button>
                 </div>
+                @if (network()?.firewall?.state === 'blocked') {
+                  <div
+                    class="max-w-md rounded-md bg-[#f0c895]/10 px-3 py-2 fs-11.5 text-[#f0c895] text-left"
+                    data-testid="pair-firewall-hint"
+                  >
+                    {{ network()!.firewall!.summary }}
+                  </div>
+                }
                 @if (expired()) {
                   <p class="text-[#f0c895]">This code expired.</p>
                   <button type="button" class="sy-btn sy-btn-primary" (click)="openAdd()">
@@ -391,6 +528,30 @@ export class DevicesDialogComponent implements OnInit {
   readonly pc = signal<PairingCode | null>(null);
   readonly pairError = signal('');
   readonly paired = signal<{ name: string } | null>(null);
+  readonly network = signal<NetworkStatus | null>(null);
+  readonly networkBusy = signal(false);
+  readonly networkError = signal('');
+  readonly selectedCandidateIdx = signal(0);
+  readonly loopbackBlocked = computed(() => {
+    const net = this.network();
+    const c = this.pc();
+    if (c) return !!c.loopback_only;
+    return !!net?.loopback_only;
+  });
+  readonly candidates = computed(() => this.pc()?.candidates ?? []);
+  readonly activeCandidate = computed(() => {
+    const list = this.candidates();
+    if (!list.length) return null;
+    const idx = Math.min(Math.max(0, this.selectedCandidateIdx()), list.length - 1);
+    return list[idx];
+  });
+  readonly activeUrl = computed(() => this.activeCandidate()?.url ?? this.pc()?.url ?? '');
+  readonly activeQr = computed(
+    () => this.activeCandidate()?.qr ?? this.pc()?.qr ?? { size: 21, path: '' },
+  );
+  readonly activeInsecurePublic = computed(
+    () => !!(this.activeCandidate()?.insecure_public ?? this.pc()?.insecure_public),
+  );
   private readonly now = signal(Date.now());
   readonly expired = computed(() => {
     const c = this.pc();
@@ -433,9 +594,48 @@ export class DevicesDialogComponent implements OnInit {
 
   ngOnInit(): void {
     void this.store.load();
+    void this.loadNetwork();
     const v = this.initialView();
-    if (v === 'add') this.openAdd();
+    if (v === 'add') void this.openAdd();
     else this.view.set(v);
+  }
+
+  private async loadNetwork(): Promise<NetworkStatus | null> {
+    if (typeof this.api.getNetworkStatus !== 'function') return null;
+    try {
+      const net = await this.api.getNetworkStatus();
+      this.network.set(net);
+      return net;
+    } catch {
+      return null;
+    }
+  }
+
+  async toggleNetworkAccess(enabled: boolean): Promise<void> {
+    this.networkBusy.set(true);
+    this.networkError.set('');
+    try {
+      const net = await this.api.setNetworkAccess(enabled);
+      this.network.set(net);
+    } catch (err) {
+      this.networkError.set(err instanceof Error ? err.message : 'Could not update network access');
+    } finally {
+      this.networkBusy.set(false);
+    }
+  }
+
+  async enableNetworkAndPair(): Promise<void> {
+    this.networkBusy.set(true);
+    this.networkError.set('');
+    try {
+      const net = await this.api.setNetworkAccess(true);
+      this.network.set(net);
+      await this.mintPairingCode();
+    } catch (err) {
+      this.networkError.set(err instanceof Error ? err.message : 'Could not enable network access');
+    } finally {
+      this.networkBusy.set(false);
+    }
   }
 
   kindIcon(kind: string): string {
@@ -451,8 +651,19 @@ export class DevicesDialogComponent implements OnInit {
     this.pc.set(null);
     this.paired.set(null);
     this.pairError.set('');
+    this.networkError.set('');
+    this.selectedCandidateIdx.set(0);
+    const net = this.network() ?? (await this.loadNetwork());
+    if (net?.loopback_only) {
+      return;
+    }
+    await this.mintPairingCode();
+  }
+
+  private async mintPairingCode(): Promise<void> {
     try {
       this.pc.set(await this.api.createPairingCode());
+      this.selectedCandidateIdx.set(0);
       this.now.set(Date.now());
     } catch (err) {
       this.pairError.set(err instanceof Error ? err.message : 'Could not create a code');

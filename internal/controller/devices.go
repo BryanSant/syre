@@ -99,29 +99,42 @@ func (s *Server) viewDevice(d store.Device, current string) deviceView {
 	return deviceView{Device: d, Current: d.ID == current, Expired: s.auth.Expired(d, s.auth.Now())}
 }
 
+// requestNonLoopbackBaseURL returns the scheme://host of r when it targets a
+// non-loopback host (for example behind Tailscale Serve or another reverse proxy).
+func requestNonLoopbackBaseURL(r *http.Request) string {
+	if r == nil || r.Host == "" {
+		return ""
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback()) {
+		return ""
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
 // publicBaseURL is the base URL to put in links shown to other devices: the public URL
 // when configured, else the URL this request used, unless that is loopback (useless on
 // a phone), in which case the best LAN URL of the listener.
 func (s *Server) publicBaseURL(r *http.Request) string {
 	s.cfgMu.RLock()
 	public, bound := s.cfg.PublicURL, s.boundAddr
+	if bound == "" {
+		bound = s.cfg.ListenAddr
+	}
 	s.cfgMu.RUnlock()
 	if strings.TrimSpace(public) != "" {
 		return strings.TrimRight(strings.TrimSpace(public), "/")
 	}
-	if r != nil && r.Host != "" {
-		host := r.Host
-		if h, _, err := net.SplitHostPort(host); err == nil {
-			host = h
-		}
-		ip := net.ParseIP(strings.Trim(host, "[]"))
-		if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			scheme := "http"
-			if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-				scheme = "https"
-			}
-			return scheme + "://" + r.Host
-		}
+	if reqBase := requestNonLoopbackBaseURL(r); reqBase != "" {
+		return reqBase
 	}
 	base, _ := BestBaseURL(bound, "")
 	return base
@@ -130,13 +143,26 @@ func (s *Server) publicBaseURL(r *http.Request) string {
 func pairURL(base, code string) string  { return base + "/pair/" + code }
 func loginURL(base, code string) string { return base + "/approve/" + code }
 
+// PairingCandidate is one reachable address + QR code for a newly minted pairing code.
+type PairingCandidate struct {
+	Kind           string     `json:"kind"`
+	Label          string     `json:"label"`
+	BaseURL        string     `json:"base_url"`
+	URL            string     `json:"url"`
+	QR             qrcode.SVG `json:"qr"`
+	InsecurePublic bool       `json:"insecure_public,omitempty"`
+}
+
 // PairingCode is a newly minted sign-in code. Code is shown once and never stored.
 type PairingCode struct {
-	Code      string     `json:"code"`
-	SID       string     `json:"sid"`
-	URL       string     `json:"url"`
-	ExpiresAt time.Time  `json:"expires_at"`
-	QR        qrcode.SVG `json:"qr"`
+	Code           string             `json:"code"`
+	SID            string             `json:"sid"`
+	URL            string             `json:"url"`
+	ExpiresAt      time.Time          `json:"expires_at"`
+	QR             qrcode.SVG         `json:"qr"`
+	LoopbackOnly   bool               `json:"loopback_only"`
+	InsecurePublic bool               `json:"insecure_public,omitempty"`
+	Candidates     []PairingCandidate `json:"candidates,omitempty"`
 }
 
 // MintPairingCode creates a single-use pairing code for a browser or phone and audits
@@ -208,6 +234,34 @@ func (s *Server) handleCreatePairingCode(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
+	}
+	if !body.Launcher {
+		s.cfgMu.RLock()
+		bound := s.boundAddr
+		if bound == "" {
+			bound = s.cfg.ListenAddr
+		}
+		public := s.cfg.PublicURL
+		s.cfgMu.RUnlock()
+
+		cands, loopbackOnly := ReachableCandidates(bound, public, requestNonLoopbackBaseURL(r))
+		pc.LoopbackOnly = loopbackOnly
+		pc.InsecurePublic = IsInsecurePublicURL(pc.URL)
+		if len(cands) > 0 {
+			pc.Candidates = make([]PairingCandidate, 0, len(cands))
+			for _, c := range cands {
+				u := pairURL(c.BaseURL, pc.Code)
+				qr, _ := qrcode.EncodeSVG(u)
+				pc.Candidates = append(pc.Candidates, PairingCandidate{
+					Kind:           c.Kind,
+					Label:          c.Label,
+					BaseURL:        c.BaseURL,
+					URL:            u,
+					QR:             qr,
+					InsecurePublic: c.InsecurePublic,
+				})
+			}
+		}
 	}
 	writeJSON(w, http.StatusCreated, pc)
 }

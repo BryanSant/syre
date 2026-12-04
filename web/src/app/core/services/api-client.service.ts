@@ -64,7 +64,7 @@ import {
   Worker,
   AutonomyPolicy, PolicyReport, MetricSeries, ProcessKillResult, MachinePolicy, PlacementLogEntry, PushPrefs, TerminalScrollback } from '../models/syre.models';
 import { HeatHistory, JobDetail, ShellPolicySettings, ShellReminder } from '../models/activity.models';
-import { DevicesResponse, Device, LoginRequest, McpCredential, PairResponse, PairingCode } from '../models/device.models';
+import { DevicesResponse, Device, LoginRequest, McpCredential, NetworkStatus, PairResponse, PairingCode } from '../models/device.models';
 import { Acceptance, DeliveryPlan, Review, ReviewDecision, ReviewResult } from '../models/review.models';
 import {
   ForgeDetectResult,
@@ -302,6 +302,17 @@ export class ApiClientService {
 
   createPairingCode(): Promise<PairingCode> {
     return this.request<PairingCode>('/api/pairing-codes', { method: 'POST' });
+  }
+
+  getNetworkStatus(): Promise<NetworkStatus> {
+    return this.request<NetworkStatus>('/api/network');
+  }
+
+  setNetworkAccess(enabled: boolean): Promise<NetworkStatus> {
+    return this.request<NetworkStatus>('/api/network/access', {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    });
   }
 
   createMcpCredential(name: string): Promise<McpCredential> {
