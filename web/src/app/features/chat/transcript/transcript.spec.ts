@@ -389,7 +389,14 @@ describe('ChatTranscriptComponent', () => {
     const scroller = el.querySelector('[role="log"]') as HTMLElement;
     Object.defineProperty(scroller, 'scrollHeight', { value: 2000, configurable: true });
     Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+    // Start pinned at the bottom.
+    scroller.scrollTop = 1700;
+    scroller.dispatchEvent(new Event('scroll'));
+    await render();
     expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+
+    // User scrolls up with the wheel.
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
     scroller.scrollTop = 100;
     scroller.dispatchEvent(new Event('scroll'));
     await render();
@@ -399,6 +406,133 @@ describe('ChatTranscriptComponent', () => {
     await render();
     expect(scroller.scrollTop).toBe(2000);
     expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+  });
+
+  it('never unsticks on non-user scroll events (layout shrink clamping or downward scroll drift)', async () => {
+    const { el, render } = await setup();
+    const scroller = el.querySelector('[role="log"]') as HTMLElement;
+    let height = 2000;
+    Object.defineProperty(scroller, 'scrollHeight', { get: () => height, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+
+    // Pinned at bottom.
+    scroller.scrollTop = 1700;
+    scroller.dispatchEvent(new Event('scroll'));
+    await render();
+    expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+
+    // Browser clamps scrollTop downward when layout briefly shrinks and new rows expand below (delta < 0, no user input).
+    height = 2400;
+    scroller.scrollTop = 1600;
+    scroller.dispatchEvent(new Event('scroll'));
+    await render();
+    expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+
+    // Delayed/coalesced downward scroll event while content burst is > SNAP_THRESHOLD_PX below (delta > 0, no user input).
+    height = 3000;
+    scroller.scrollTop = 1800;
+    scroller.dispatchEvent(new Event('scroll'));
+    await render();
+    expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+
+    // Downward wheel must also never unstick.
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }));
+    scroller.scrollTop = 1850;
+    scroller.dispatchEvent(new Event('scroll'));
+    await render();
+    expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+  });
+
+  it('supports desktop scrollbar drag and keyboard PageUp to unstick', async () => {
+    const { el, render } = await setup();
+    const scroller = el.querySelector('[role="log"]') as HTMLElement;
+    Object.defineProperty(scroller, 'scrollHeight', { value: 2000, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+    scroller.scrollTop = 1700;
+    scroller.dispatchEvent(new Event('scroll'));
+    await render();
+
+    // Dragging the native scrollbar thumb upward unsticks.
+    scroller.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    scroller.scrollTop = 1200;
+    scroller.dispatchEvent(new Event('scroll'));
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    await render();
+    expect(el.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+    // Jump back to bottom, then unstick via PageUp.
+    (el.querySelector('[data-testid="jump-latest"]') as HTMLButtonElement).click();
+    await render();
+    expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+
+    scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true }));
+    scroller.scrollTop = 1400;
+    scroller.dispatchEvent(new Event('scroll'));
+    await render();
+    expect(el.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+  });
+
+  it('holds steady while a mobile finger is pressed, resumes on release, and unsticks on upward touch swipe/momentum', async () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const origRO = globalThis.ResizeObserver;
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(cb);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const { el, render } = await setup();
+      const scroller = el.querySelector('[role="log"]') as HTMLElement;
+      let height = 2000;
+      Object.defineProperty(scroller, 'scrollHeight', { get: () => height, configurable: true });
+      Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
+      scroller.scrollTop = 1700;
+      scroller.dispatchEvent(new Event('scroll'));
+      await render();
+
+      const touchEvent = (type: string, clientY?: number) => {
+        const ev = new Event(type, { bubbles: true }) as Event & { touches?: Array<{ clientY: number }> };
+        ev.touches = clientY !== undefined ? [{ clientY }] : [];
+        return ev;
+      };
+
+      // Finger press & hold pauses auto-scroll while content streams in below.
+      scroller.dispatchEvent(touchEvent('touchstart', 500));
+      height = 2400;
+      callbacks.forEach((cb) => cb([], {} as ResizeObserver));
+      expect(scroller.scrollTop).toBe(1700);
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+
+      // Releasing finger without dragging up resumes pinning to the bottom.
+      window.dispatchEvent(touchEvent('touchend'));
+      expect(scroller.scrollTop).toBe(2400);
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeNull();
+
+      // Upward content swipe (finger moves down on screen) + pointercancel from native scroll + momentum scroll after touchend.
+      scroller.dispatchEvent(touchEvent('touchstart', 400));
+      scroller.dispatchEvent(touchEvent('touchmove', 460));
+      // Simulate mobile browser firing pointercancel when native touch scrolling takes over.
+      const cancelEv = new Event('pointercancel') as Event & { pointerType: string };
+      cancelEv.pointerType = 'touch';
+      window.dispatchEvent(cancelEv);
+      // Finger lifts, then momentum scroll fires upward.
+      window.dispatchEvent(touchEvent('touchend'));
+      scroller.scrollTop = 1600;
+      scroller.dispatchEvent(new Event('scroll'));
+      await render();
+      expect(el.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
+
+      // Further streaming stays paused until user taps Jump to latest.
+      height = 2800;
+      callbacks.forEach((cb) => cb([], {} as ResizeObserver));
+      expect(scroller.scrollTop).toBe(1600);
+    } finally {
+      globalThis.ResizeObserver = origRO;
+    }
   });
 
   /** Two finished turns: a long tool run with narration, then a short answer. */
@@ -710,7 +844,10 @@ describe('ChatTranscriptComponent', () => {
       });
       Object.defineProperty(scroller, 'scrollTo', { value: scrollToSpy, configurable: true });
 
-      // Start scrolled up far from the bottom.
+      // Start at bottom, then user scrolls up far from the bottom.
+      scroller.scrollTop = 1700;
+      scroller.dispatchEvent(new Event('scroll'));
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
       scroller.scrollTop = 500;
       scroller.dispatchEvent(new Event('scroll'));
       await render();
@@ -733,6 +870,7 @@ describe('ChatTranscriptComponent', () => {
 
       // Now scroll UP past UNSTICK_THRESHOLD_PX (e.g. 50px from bottom): must unstick and NOT snap back.
       scrollToSpy.mockClear();
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
       scroller.scrollTop = 2000 - 300 - (UNSTICK_THRESHOLD_PX + 20);
       scroller.dispatchEvent(new Event('scroll'));
       await render();
@@ -779,6 +917,7 @@ describe('ChatTranscriptComponent', () => {
       expect(scroller.scrollTop).toBe(2450);
 
       // Scroll up to unstick; further growth must not yank the user back.
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
       scroller.scrollTop = 500;
       scroller.dispatchEvent(new Event('scroll'));
       await render();
@@ -824,6 +963,9 @@ describe('ChatTranscriptComponent', () => {
       Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
 
       // User scrolls far up (unstuck).
+      scroller.scrollTop = 1700;
+      scroller.dispatchEvent(new Event('scroll'));
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
       scroller.scrollTop = 120;
       scroller.dispatchEvent(new Event('scroll'));
       await render();

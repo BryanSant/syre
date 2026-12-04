@@ -63,6 +63,8 @@ const BOTTOM_EPSILON_PX = 2;
 export const LATE_FETCH_MS = 150;
 /** Quiet time (ms) during a thumb drag before the dragged-to range is fetched. */
 const SEEK_DEBOUNCE_MS = 60;
+/** How long (ms) an explicit user scroll gesture keeps unsticking armed (covers trackpad/touch momentum). */
+export const USER_SCROLL_INTENT_MS = 600;
 
 const UNPAGED: ChatPaging = { before: 0, after: 0, resident: 0, loading: null };
 
@@ -676,6 +678,18 @@ export class ChatTranscriptComponent {
   private programmaticTop: number | null = null;
   /** True while a smooth snap-to-bottom animation is in flight (SYR-CMCX9). */
   private snapping = false;
+  /** Timestamp (performance.now()) until which an upward user scroll gesture may unstick. */
+  private userScrollUntil = 0;
+  /** True while a touch finger is resting on the scroller (holds position steady while reading). */
+  private touchActive = false;
+  /** True when the active touch hold was started via TouchEvents (so pointercancel doesn't end it). */
+  private touchFromTouchEvent = false;
+  /** True when the active touch gesture dragged in the upward-scroll direction (finger moving down). */
+  private touchScrolledUp = false;
+  /** Last touch/pointer Y coordinate for detecting upward-scroll touch drags. */
+  private lastTouchY: number | null = null;
+  /** True while a desktop pointer is dragging the native scrollbar or middle-click autoscrolling. */
+  private scrollbarDragActive = false;
   private seekTimer: ReturnType<typeof setTimeout> | null = null;
   private snapTimer: ReturnType<typeof setTimeout> | null = null;
   private snapEndTimer: ReturnType<typeof setTimeout> | null = null;
@@ -796,10 +810,88 @@ export class ChatTranscriptComponent {
       }
       content.addEventListener('load', onLayout, true);
       content.addEventListener('animationend', onLayout);
+
+      const onWheel = (ev: WheelEvent) => {
+        if (ev.deltaY < 0) this.armUserScrollIntent();
+      };
+      const onPointerDown = (ev: PointerEvent) => {
+        if (ev.pointerType === 'touch') {
+          if (!this.touchFromTouchEvent) this.beginTouchHold(ev.clientY, false);
+          return;
+        }
+        if (ev.target === scroller || ev.button === 1) {
+          this.scrollbarDragActive = true;
+          this.armUserScrollIntent();
+        }
+      };
+      const onPointerMove = (ev: PointerEvent) => {
+        if (ev.pointerType === 'touch' && this.touchActive && !this.touchFromTouchEvent) {
+          this.updateTouchMove(ev.clientY);
+        }
+      };
+      const onMouseDown = (ev: MouseEvent) => {
+        if (this.touchActive) return;
+        if (ev.target === scroller || ev.button === 1) {
+          this.scrollbarDragActive = true;
+          this.armUserScrollIntent();
+        }
+      };
+      const onTouchStart = (ev: TouchEvent) => {
+        this.beginTouchHold(ev.touches[0]?.clientY ?? null, true);
+      };
+      const onTouchMove = (ev: TouchEvent) => {
+        const y = ev.touches[0]?.clientY ?? null;
+        if (y !== null) this.updateTouchMove(y);
+      };
+      const onPointerUp = (ev: PointerEvent) => {
+        if (ev.pointerType === 'touch') {
+          if (!this.touchFromTouchEvent) this.endTouchHold();
+          return;
+        }
+        this.endScrollbarDrag();
+      };
+      const onPointerCancel = (ev: PointerEvent) => {
+        // On mobile, pointercancel fires when native touch scrolling takes over (finger is still
+        // down), so never end a touch hold on pointercancel; wait for touchend/touchcancel.
+        if (ev.pointerType === 'touch') return;
+        this.endScrollbarDrag();
+      };
+      const onMouseUp = () => this.endScrollbarDrag();
+      const onTouchEnd = () => this.endTouchHold();
+      const onWindowBlur = () => {
+        this.endScrollbarDrag();
+        this.endTouchHold();
+      };
+
+      scroller.addEventListener('wheel', onWheel, { passive: true });
+      scroller.addEventListener('pointerdown', onPointerDown, { passive: true });
+      scroller.addEventListener('pointermove', onPointerMove, { passive: true });
+      scroller.addEventListener('mousedown', onMouseDown, { passive: true });
+      scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+      scroller.addEventListener('touchmove', onTouchMove, { passive: true });
+      window.addEventListener('pointerup', onPointerUp, { passive: true });
+      window.addEventListener('pointercancel', onPointerCancel, { passive: true });
+      window.addEventListener('mouseup', onMouseUp, { passive: true });
+      window.addEventListener('touchend', onTouchEnd, { passive: true });
+      window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+      window.addEventListener('blur', onWindowBlur);
+
       onCleanup(() => {
         ro?.disconnect();
         content.removeEventListener('load', onLayout, true);
         content.removeEventListener('animationend', onLayout);
+        scroller.removeEventListener('wheel', onWheel);
+        scroller.removeEventListener('pointerdown', onPointerDown);
+        scroller.removeEventListener('pointermove', onPointerMove);
+        scroller.removeEventListener('mousedown', onMouseDown);
+        scroller.removeEventListener('touchstart', onTouchStart);
+        scroller.removeEventListener('touchmove', onTouchMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerCancel);
+        window.removeEventListener('mouseup', onMouseUp);
+        window.removeEventListener('touchend', onTouchEnd);
+        window.removeEventListener('touchcancel', onTouchEnd);
+        window.removeEventListener('blur', onWindowBlur);
       });
     });
     // Reset find and follow state when switching to a different conversation (SYR-BBYVC).
@@ -815,6 +907,12 @@ export class ChatTranscriptComponent {
         this.cancelFollowUpBottomScroll();
         this.pendingScroll = null;
         this.anchor = null;
+        this.userScrollUntil = 0;
+        this.touchActive = false;
+        this.touchFromTouchEvent = false;
+        this.touchScrolledUp = false;
+        this.lastTouchY = null;
+        this.scrollbarDragActive = false;
         seenPendingKey = this.latestPendingPromptKey();
         this.stuck.set(true);
       });
@@ -865,15 +963,17 @@ export class ChatTranscriptComponent {
     if (!wasProgrammatic && !this.pendingScroll && !this.pendingMatch) {
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
       const atLiveTail = this.paging().after === 0;
+      const userIntent = this.hasUserScrollIntent();
       if (!atLiveTail) {
         this.cancelSnap();
         this.clearSnapping();
         this.cancelFollowUpBottomScroll();
         this.stuck.set(false);
       } else if (this.snapping) {
-        if (delta < -1) {
+        if (delta < -1 && userIntent) {
           // User interrupted the smooth snap by scrolling upward.
           this.clearSnapping();
+          this.armUserScrollIntent();
           if (distance > UNSTICK_THRESHOLD_PX) {
             this.cancelFollowUpBottomScroll();
             this.stuck.set(false);
@@ -883,27 +983,38 @@ export class ChatTranscriptComponent {
           this.stuck.set(true);
         }
       } else if (delta < 0) {
-        // Scrolling upward: never snap back; unstick cleanly past the hysteresis threshold.
-        this.cancelSnap();
-        if (distance > UNSTICK_THRESHOLD_PX) {
-          this.cancelFollowUpBottomScroll();
-          this.stuck.set(false);
+        if (userIntent) {
+          // Explicit upward user scroll (wheel, scrollbar, touch drag, or keyboard): never snap
+          // back; extend the intent window for momentum scrolling and unstick past hysteresis.
+          this.armUserScrollIntent();
+          this.cancelSnap();
+          if (distance > UNSTICK_THRESHOLD_PX) {
+            this.cancelFollowUpBottomScroll();
+            this.stuck.set(false);
+          }
+        } else if (this.stuck() && !this.isUserHolding() && distance > BOTTOM_EPSILON_PX) {
+          // Non-user upward scroll (e.g. layout shrink clamping scrollTop): stay pinned.
+          this.scheduleFollowUpBottomScroll();
         }
       } else if (delta > 0) {
         // Scrolling downward: stick immediately at the bottom, or schedule a gentle snap
-        // once the scroll settles inside the snap zone.
+        // once the scroll settles inside the snap zone. Never unstick on a downward scroll.
         if (distance <= BOTTOM_EPSILON_PX) {
           this.cancelSnap();
           this.stuck.set(true);
         } else if (distance <= SNAP_THRESHOLD_PX) {
-          this.scheduleSnap();
+          if (!this.stuck()) this.scheduleSnap();
+          else if (!this.isUserHolding()) this.scheduleFollowUpBottomScroll();
+        } else if (this.stuck() && !this.isUserHolding()) {
+          this.cancelSnap();
+          this.scheduleFollowUpBottomScroll();
         } else {
           this.cancelSnap();
-          this.cancelFollowUpBottomScroll();
-          this.stuck.set(false);
         }
+      } else if (this.stuck() && !this.isUserHolding() && distance > BOTTOM_EPSILON_PX) {
+        // delta === 0 while pinned and content grew: stay biased to the bottom.
+        this.scheduleFollowUpBottomScroll();
       }
-      // When delta === 0 (layout/content height changed without user scrolling), preserve stuck.
     }
     this.atTop.set(this.paging().before === 0 && el.scrollTop <= 4);
     this.captureAnchor();
@@ -913,9 +1024,10 @@ export class ChatTranscriptComponent {
   onScrollEnd(): void {
     const el = this.scroller();
     if (el) this.lastTop = el.scrollTop;
+    this.userScrollUntil = 0;
     if (this.snapping) {
       this.clearSnapping();
-      if (this.stuck() && this.paging().after === 0) this.scrollToBottom();
+      if (this.stuck() && this.paging().after === 0 && !this.isUserHolding()) this.scrollToBottom();
       return;
     }
     if (this.snapTimer) {
@@ -932,6 +1044,12 @@ export class ChatTranscriptComponent {
   }
 
   onKey(ev: KeyboardEvent): void {
+    const tag = (ev.target as HTMLElement | null)?.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+      if (ev.key === 'PageUp' || ev.key === 'ArrowUp' || (ev.key === ' ' && ev.shiftKey)) {
+        this.armUserScrollIntent();
+      }
+    }
     if (ev.target !== this.scroller()) return;
     if (ev.key === 'Home') {
       ev.preventDefault();
@@ -1187,7 +1305,7 @@ export class ChatTranscriptComponent {
       this.scrollToBottom();
       this.scheduleFollowUpBottomScroll();
     } else if (this.stuck() && pg.after === 0) {
-      this.scrollToBottom();
+      if (!this.isUserHolding()) this.scrollToBottom();
     } else {
       this.restoreAnchor();
     }
@@ -1352,8 +1470,58 @@ export class ChatTranscriptComponent {
     }
   }
 
+  private armUserScrollIntent(): void {
+    this.userScrollUntil = performance.now() + USER_SCROLL_INTENT_MS;
+  }
+
+  private hasUserScrollIntent(): boolean {
+    return this.touchScrolledUp || this.scrollbarDragActive || performance.now() <= this.userScrollUntil;
+  }
+
+  private isUserHolding(): boolean {
+    return this.touchActive || this.scrollbarDragActive;
+  }
+
+  private beginTouchHold(clientY: number | null, fromTouchEvent: boolean): void {
+    this.touchActive = true;
+    this.touchFromTouchEvent = fromTouchEvent;
+    this.touchScrolledUp = false;
+    this.lastTouchY = clientY;
+    this.cancelSnap();
+    this.clearSnapping();
+    this.cancelFollowUpBottomScroll();
+  }
+
+  private updateTouchMove(clientY: number): void {
+    if (this.lastTouchY !== null && clientY - this.lastTouchY > 2) {
+      this.touchScrolledUp = true;
+      this.armUserScrollIntent();
+    }
+    this.lastTouchY = clientY;
+  }
+
+  private endTouchHold(): void {
+    if (!this.touchActive) return;
+    const scrolledUp = this.touchScrolledUp;
+    this.touchActive = false;
+    this.touchFromTouchEvent = false;
+    this.touchScrolledUp = false;
+    this.lastTouchY = null;
+    if (scrolledUp) {
+      // Keep intent armed briefly so mobile momentum scroll after touchend can unstick.
+      this.armUserScrollIntent();
+    } else if (this.stuck()) {
+      this.keepPinnedToBottom();
+    }
+  }
+
+  private endScrollbarDrag(): void {
+    if (!this.scrollbarDragActive) return;
+    this.scrollbarDragActive = false;
+  }
+
   private keepPinnedToBottom(): void {
-    if (this.stuck() && this.paging().after === 0 && !this.pendingScroll && !this.pendingMatch) {
+    if (this.stuck() && this.paging().after === 0 && !this.pendingScroll && !this.pendingMatch && !this.isUserHolding()) {
       this.scrollToBottom();
     }
   }

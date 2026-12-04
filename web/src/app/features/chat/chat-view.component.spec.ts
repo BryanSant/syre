@@ -280,6 +280,9 @@ describe('ChatViewComponent queued new chat / clear', () => {
     Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
 
     // User scrolls up (unstuck).
+    scroller.scrollTop = 1700;
+    scroller.dispatchEvent(new Event('scroll'));
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
     scroller.scrollTop = 100;
     scroller.dispatchEvent(new Event('scroll'));
     fixture.detectChanges();
@@ -325,6 +328,9 @@ describe('ChatViewComponent queued new chat / clear', () => {
     Object.defineProperty(scroller, 'scrollHeight', { get: () => height, configurable: true });
     Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
 
+    scroller.scrollTop = 1500;
+    scroller.dispatchEvent(new Event('scroll'));
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
     scroller.scrollTop = 80;
     scroller.dispatchEvent(new Event('scroll'));
     fixture.detectChanges();

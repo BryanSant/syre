@@ -204,6 +204,9 @@ describe('SessionChatComponent', () => {
     Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true });
 
     // Scroll up, then submit via full composer.
+    scroller.scrollTop = 1700;
+    scroller.dispatchEvent(new Event('scroll'));
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
     scroller.scrollTop = 100;
     scroller.dispatchEvent(new Event('scroll'));
     fixture.detectChanges();
@@ -222,6 +225,7 @@ describe('SessionChatComponent', () => {
     // Switch to compact mode, scroll up again, and submit via compact reply box.
     fixture.componentRef.setInput('compact', true);
     fixture.detectChanges();
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
     scroller.scrollTop = 150;
     scroller.dispatchEvent(new Event('scroll'));
     fixture.detectChanges();
