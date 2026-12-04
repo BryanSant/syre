@@ -414,6 +414,25 @@ func answerResultText(q store.Question) string {
 // answerNoteText is the "[Syre]" note for an answer the agent's tool call no longer waits for.
 func answerNoteText(q store.Question) string {
 	a := q.Answer
+	if a.Reverted {
+		prev := ""
+		if q.Delegation != nil {
+			switch q.Delegation.Source {
+			case QuestionAnswerSourceRecommendation:
+				prev = fmt.Sprintf(" Syre had auto-answered %q;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+			case QuestionAnswerSourceAutoPermission:
+				prev = fmt.Sprintf(" Auto mode had approved %q;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+			default:
+				prev = fmt.Sprintf(" The orchestrator had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+			}
+		}
+		s := fmt.Sprintf("Worktree reverted to pre-decision checkpoint (%s) for question %s (%q).%s The user now answers %s.",
+			firstNonEmpty(shortSHA(q.CheckpointSHA), q.CheckpointRef), q.SID, oneLine(q.Prompt, 200), prev, answerChoiceText(a))
+		if a.Summary != "" {
+			s += " Side conversation: " + a.Summary
+		}
+		return s + " Continue fresh from this reverted worktree state with the user's answer."
+	}
 	if a.Correction {
 		prev := ""
 		if q.Delegation != nil {

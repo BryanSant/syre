@@ -33,6 +33,7 @@ func (p *provisionedBindings) undo(logger *slog.Logger, ownerID string) {
 	cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer ccancel()
 	for _, info := range p.created {
+		_ = gitutil.ReapDecisionCheckpoints(cctx, info.RepoRoot)
 		if rmErr := gitutil.RemoveTaskWorktree(cctx, info); rmErr != nil && logger != nil {
 			logger.Warn("failed to remove worktree after launch failure", "owner_id", ownerID, "path", info.Path, "err", rmErr)
 		}

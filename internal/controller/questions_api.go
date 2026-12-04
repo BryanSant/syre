@@ -19,6 +19,7 @@ import (
 //	GET  /api/questions?status=open|all&chat_id=   the fleet-wide queue (sorted)
 //	GET  /api/questions/{id}                       one question with its side conversation
 //	POST /api/questions/{id}/answer   {option_id?, text?}
+//	POST /api/questions/{id}/revert   {option_id?, text?}  revert worktree to decision checkpoint & re-run
 //	POST /api/questions/{id}/ask      {text}        "Ask about this" (side conversation)
 //	POST /api/questions/{id}/delegate               "Let the orchestrator decide"
 //	POST /api/questions/{id}/hold                   pause the hub-side auto-delivery countdown
@@ -38,6 +39,7 @@ func (s *Server) registerQuestionRoutes() {
 	s.mux.Handle("PUT /api/questions/settings", s.requireBrowserAuth(s.handlePutQuestionSettings))
 	s.mux.Handle("GET /api/questions/{id}", s.requireBrowserAuth(s.byRef(ids.Question, s.handleGetQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/answer", s.requireBrowserAuth(s.byRef(ids.Question, s.handleAnswerQuestion)))
+	s.mux.Handle("POST /api/questions/{id}/revert", s.requireBrowserAuth(s.byRef(ids.Question, s.handleRevertQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/ask", s.requireBrowserAuth(s.byRef(ids.Question, s.handleAskAboutQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/delegate", s.requireBrowserAuth(s.byRef(ids.Question, s.handleDelegateQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/hold", s.requireBrowserAuth(s.byRef(ids.Question, s.handleHoldQuestion)))
@@ -206,6 +208,20 @@ func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.answer", WorkerID: q.WorkerID,
 			Message:  fmt.Sprintf("Answered question %s", q.SID),
 			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "option_id": body.OptionID})})
+	}
+	s.questionResponse(w, r, q, err)
+}
+
+func (s *Server) handleRevertQuestion(w http.ResponseWriter, r *http.Request) {
+	var body questionAnswerInput
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	q, err := s.hub.revertQuestion(r.Context(), r.PathValue("id"), body)
+	if err == nil {
+		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.revert", WorkerID: q.WorkerID,
+			Message:  fmt.Sprintf("Reverted worktree to checkpoint %s and re-ran question %s", q.CheckpointRef, q.SID),
+			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "option_id": body.OptionID, "checkpoint_ref": q.CheckpointRef, "checkpoint_sha": q.CheckpointSHA})})
 	}
 	s.questionResponse(w, r, q, err)
 }

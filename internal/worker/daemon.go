@@ -1290,6 +1290,47 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: true})
 		}(env.ID, p)
 
+	case protocol.MsgCheckpointCreate:
+		p, err := protocol.DecodePayload[protocol.CheckpointCreateRequest](env)
+		if err != nil {
+			return
+		}
+		go func(reqID string, req protocol.CheckpointCreateRequest) {
+			ctx, cancel := context.WithTimeout(daemonCtx, 10*time.Second)
+			defer cancel()
+			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
+			if vErr != nil {
+				d.sendJSONWithID(protocol.MsgCheckpointCreateResult, reqID, protocol.CheckpointCreateResult{OK: false, Error: vErr.Error()})
+				return
+			}
+			ref, sha, cErr := gitutil.CreateDecisionCheckpoint(ctx, dir, req.QuestionSID)
+			if cErr != nil {
+				d.sendJSONWithID(protocol.MsgCheckpointCreateResult, reqID, protocol.CheckpointCreateResult{OK: false, Error: cErr.Error()})
+				return
+			}
+			d.sendJSONWithID(protocol.MsgCheckpointCreateResult, reqID, protocol.CheckpointCreateResult{OK: true, Ref: ref, SHA: sha})
+		}(env.ID, p)
+
+	case protocol.MsgCheckpointRevert:
+		p, err := protocol.DecodePayload[protocol.CheckpointRevertRequest](env)
+		if err != nil {
+			return
+		}
+		go func(reqID string, req protocol.CheckpointRevertRequest) {
+			ctx, cancel := context.WithTimeout(daemonCtx, 15*time.Second)
+			defer cancel()
+			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
+			if vErr != nil {
+				d.sendJSONWithID(protocol.MsgCheckpointRevertResult, reqID, protocol.CheckpointRevertResult{OK: false, Error: vErr.Error()})
+				return
+			}
+			if rErr := gitutil.RevertToDecisionCheckpoint(ctx, dir, req.Ref); rErr != nil {
+				d.sendJSONWithID(protocol.MsgCheckpointRevertResult, reqID, protocol.CheckpointRevertResult{OK: false, Error: rErr.Error()})
+				return
+			}
+			d.sendJSONWithID(protocol.MsgCheckpointRevertResult, reqID, protocol.CheckpointRevertResult{OK: true})
+		}(env.ID, p)
+
 	case protocol.MsgArtifactFetch:
 		p, err := protocol.DecodePayload[protocol.ArtifactFetchRequest](env)
 		if err != nil {

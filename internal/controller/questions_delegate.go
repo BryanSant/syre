@@ -406,6 +406,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 	now := time.Now().UTC()
 
 	if level == store.QuestionAutonomyFullAutopilot || grace <= 0 {
+		cpRef, cpSHA, cpWorkdir := h.captureDecisionCheckpoint(ctx, q)
 		h.questions.mu.Lock()
 		cur, err := h.store.GetQuestion(ctx, q.ID)
 		if err != nil || cur.Status != store.QuestionOpen {
@@ -440,6 +441,11 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 		cur.Status = store.QuestionAnswered
 		cur.SnoozedUntil = nil
 		cur.ClosedAt = &now
+		if cpRef != "" {
+			cur.CheckpointRef = cpRef
+			cur.CheckpointSHA = cpSHA
+			cur.CheckpointWorkdir = cpWorkdir
+		}
 		err = h.store.UpdateQuestion(ctx, cur)
 		h.questions.mu.Unlock()
 		if err != nil {
@@ -821,6 +827,16 @@ func (h *Hub) deliverDelegation(ctx context.Context, id string) {
 	h.questions.mu.Unlock()
 	if err != nil || q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided || q.Delegation.HeldAt != nil {
 		return
+	}
+	if cpRef, cpSHA, cpWorkdir := h.captureDecisionCheckpoint(ctx, q); cpRef != "" {
+		h.questions.mu.Lock()
+		if cur, gErr := h.store.GetQuestion(ctx, id); gErr == nil && cur.Status == store.QuestionDelegated && cur.Delegation != nil && cur.Delegation.State == store.DelegationDecided && cur.Delegation.HeldAt == nil {
+			cur.CheckpointRef = cpRef
+			cur.CheckpointSHA = cpSHA
+			cur.CheckpointWorkdir = cpWorkdir
+			_ = h.store.UpdateQuestion(ctx, cur)
+		}
+		h.questions.mu.Unlock()
 	}
 	d := q.Delegation
 	cause := store.Cause{Actor: store.ActorOrchestrator, Source: "delegation", ActorID: d.ChatID, Confidence: store.ConfidenceCertain}

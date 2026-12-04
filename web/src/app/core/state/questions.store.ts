@@ -234,6 +234,15 @@ export class QuestionsStore {
     return ok;
   }
 
+  async revert(q: QuestionView, req: QuestionAnswerRequest): Promise<boolean> {
+    const ok = await this.run(q.id, 'Could not revert to the decision checkpoint', () => this.api.revertQuestion(q.id, req));
+    if (ok) {
+      this.recent.update((s) => new Set(s).add(q.id));
+      this.acted.set({ id: q.id, at: Date.now() });
+    }
+    return ok;
+  }
+
   /** Picks option `index` (0-based) of a question (keyboard 1–9). */
   pick(q: QuestionView, index: number): Promise<boolean> {
     const o = q.options?.[index];

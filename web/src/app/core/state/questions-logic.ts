@@ -238,6 +238,7 @@ export function sentMessage(q: QuestionView): string {
   const a = q.answer;
   if (!a) return '';
   const what = `“${answerLabel(a)}”`;
+  if (a.reverted) return `Reverted to checkpoint and resumed with ${what}`;
   if (a.correction) return `Sent the correction ${what} to the agent`;
   if (a.preparing) return `Sending ${what}… writing a summary of your side conversation`;
   const by =

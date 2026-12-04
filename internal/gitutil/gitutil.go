@@ -283,6 +283,7 @@ func RemoveTaskWorktree(ctx context.Context, info WorktreeInfo) error {
 		return nil
 	}
 	err := RemoveWorktree(ctx, info.RepoRoot, info.Path)
+	_ = ReapDecisionCheckpoints(ctx, info.RepoRoot)
 	if info.CreatedBranch && info.Branch != "" {
 		if _, bErr := runGit(ctx, info.RepoRoot, "branch", "-D", "--", info.Branch); bErr != nil && err == nil {
 			err = bErr
@@ -521,6 +522,7 @@ func CleanupWorktree(ctx context.Context, repoRoot, workdir string, pruneEmptyPa
 	if err := RemoveWorktree(ctx, repoRoot, workdir); err != nil {
 		return err
 	}
+	_ = ReapDecisionCheckpoints(ctx, repoRoot)
 	if pruneEmptyParent {
 		_ = os.Remove(filepath.Dir(workdir))
 	}
@@ -850,5 +852,9 @@ func CleanupSyreWorktree(ctx context.Context, workdir string) error {
 		return fmt.Errorf("refusing to remove directory outside .syre-worktrees: %s", workdir)
 	}
 	repoRoot := filepath.FromSlash(norm[:idx])
-	return RemoveWorktree(ctx, repoRoot, workdir)
+	if err := RemoveWorktree(ctx, repoRoot, workdir); err != nil {
+		return err
+	}
+	_ = ReapDecisionCheckpoints(ctx, repoRoot)
+	return nil
 }

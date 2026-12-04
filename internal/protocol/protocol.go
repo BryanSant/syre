@@ -60,6 +60,13 @@ const (
 	MsgGitWorktreeCleanup       = "git.worktree.cleanup"
 	MsgGitWorktreeCleanupResult = "git.worktree.cleanup.result"
 
+	// Lightweight decision checkpoints (SYR-7RDXB): capture worktree state under
+	// refs/syre/decisions/<question_sid> on auto-decision commit and optionally revert.
+	MsgCheckpointCreate       = "checkpoint.create"
+	MsgCheckpointCreateResult = "checkpoint.create.result"
+	MsgCheckpointRevert       = "checkpoint.revert"
+	MsgCheckpointRevertResult = "checkpoint.revert.result"
+
 	// MsgArtifactFetch asks the daemon that ran a task for one capped artifact
 	// (diff, log, stderr, file). The hub serves digest and transcript itself.
 	MsgArtifactFetch       = "artifact.fetch"
@@ -1148,6 +1155,32 @@ type GitWorktreeCleanupRequest struct {
 }
 
 type GitWorktreeCleanupResult struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// CheckpointCreateRequest asks syred to snapshot Workdir under refs/syre/decisions/<QuestionSID>.
+type CheckpointCreateRequest struct {
+	Workdir     string `json:"workdir"`
+	QuestionSID string `json:"question_sid"`
+}
+
+// CheckpointCreateResult returns the private git ref and commit SHA of the decision checkpoint.
+type CheckpointCreateResult struct {
+	OK    bool   `json:"ok"`
+	Ref   string `json:"ref,omitempty"`
+	SHA   string `json:"sha,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// CheckpointRevertRequest asks syred to reset Workdir cleanly to the decision checkpoint Ref.
+type CheckpointRevertRequest struct {
+	Workdir string `json:"workdir"`
+	Ref     string `json:"ref"`
+}
+
+// CheckpointRevertResult reports whether reverting Workdir to the decision checkpoint succeeded.
+type CheckpointRevertResult struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
 }

@@ -42,6 +42,7 @@ export interface QuestionAnswer {
   delivery?: 'tool' | 'worker' | 'note' | 'chat' | (string & {});
   delivered_at?: string;
   correction?: boolean;
+  reverted?: boolean;
   preparing?: boolean;
 }
 
@@ -129,6 +130,9 @@ export interface Question {
   answer?: QuestionAnswer;
   delegation?: QuestionDelegation;
   thread?: QuestionThread;
+  checkpoint_ref?: string;
+  checkpoint_sha?: string;
+  checkpoint_workdir?: string;
   created_at: string;
   updated_at: string;
   closed_at?: string;

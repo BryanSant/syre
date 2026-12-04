@@ -84,6 +84,9 @@ type QuestionAnswer struct {
 	// Correction is set when the answer replaced an earlier (delegated) one that the
 	// agent had already received: it is delivered as a correction note.
 	Correction bool `json:"correction,omitzero"`
+	// Reverted is set when the user reverted the worktree to the decision checkpoint
+	// before resuming with this answer.
+	Reverted bool `json:"reverted,omitzero"`
 	// Preparing is set while the side-conversation summary is being written; the answer
 	// is delivered once it is ready.
 	Preparing bool `json:"preparing,omitzero"`
@@ -210,10 +213,13 @@ type Question struct {
 	// under-specified attempts rejected before it was accepted.
 	AskCount   int                 `json:"ask_count"`
 	Rejections int                 `json:"rejections,omitzero"`
-	Answer     *QuestionAnswer     `json:"answer,omitzero"`
-	Delegation *QuestionDelegation `json:"delegation,omitzero"`
-	Thread     *QuestionThread     `json:"thread,omitzero"`
-	CreatedAt  time.Time           `json:"created_at"`
+	Answer            *QuestionAnswer     `json:"answer,omitzero"`
+	Delegation        *QuestionDelegation `json:"delegation,omitzero"`
+	Thread            *QuestionThread     `json:"thread,omitzero"`
+	CheckpointRef     string              `json:"checkpoint_ref,omitempty"`
+	CheckpointSHA     string              `json:"checkpoint_sha,omitempty"`
+	CheckpointWorkdir string              `json:"checkpoint_workdir,omitempty"`
+	CreatedAt         time.Time           `json:"created_at"`
 	UpdatedAt  time.Time           `json:"updated_at"`
 	ClosedAt   *time.Time          `json:"closed_at,omitzero"`
 }

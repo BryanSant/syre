@@ -306,6 +306,83 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
         </div>
       }
 
+      @if (canRevert()) {
+        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-raised)] px-3 py-2 space-y-2 fs-12" data-testid="question-checkpoint-bar">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[var(--sy-text-secondary)]">
+              <span class="font-medium text-[var(--sy-text)]">Override (roll forward)</span>
+              <span> · pick an option above to send a correction note</span>
+              @if (checkpointShortSha()) {
+                <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]"> · checkpoint {{ checkpointShortSha() }}</span>
+              }
+            </span>
+            @if (!revertConfirmOpen()) {
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm"
+                data-testid="question-revert-open"
+                [disabled]="store.isBusy(q.id)"
+                (click)="revertConfirmOpen.set(true)"
+                syTooltip="Reset the worktree to the pre-decision git snapshot and re-run with your answer"
+              >
+                <app-icon name="refresh" [size]="12" />
+                Revert to checkpoint &amp; re-run
+              </button>
+            }
+          </div>
+          @if (revertConfirmOpen()) {
+            <div class="rounded-[var(--sy-radius-sm)] bg-[var(--sy-surface-card)] px-2.5 py-2 space-y-2" data-testid="question-revert-confirm" role="alertdialog" aria-label="Confirm revert to checkpoint">
+              <p class="m-0 fs-11.5 text-[var(--sy-text-secondary)]">
+                Reset worktree to pre-decision checkpoint
+                @if (checkpointShortSha()) {
+                  <span class="font-mono-ide text-[var(--sy-text)]">{{ checkpointShortSha() }}</span>
+                }
+                (discards post-decision changes) and re-run with:
+              </p>
+              @if (q.options?.length) {
+                <div class="flex flex-wrap gap-1.5">
+                  @for (o of q.options; track o.id) {
+                    <button
+                      type="button"
+                      class="sy-btn sy-btn-sm sy-btn-soft"
+                      [attr.data-testid]="'question-revert-option-' + o.id"
+                      [disabled]="store.isBusy(q.id)"
+                      (click)="revertWithOption(o)"
+                    >
+                      Revert &amp; pick “{{ o.label }}”
+                    </button>
+                  }
+                </div>
+              }
+              @if (q.allow_text || !q.options?.length) {
+                <form class="flex items-center gap-1.5" (submit)="$event.preventDefault(); revertWithText()">
+                  <input
+                    type="text"
+                    class="sy-field flex-1 min-w-0 h-7 fs-12"
+                    data-testid="question-revert-input"
+                    placeholder="Type replacement answer to revert &amp; re-run…"
+                    [value]="revertText()"
+                    (input)="revertText.set($any($event.target).value)"
+                    [disabled]="store.isBusy(q.id)"
+                  />
+                  <button
+                    type="submit"
+                    class="sy-btn sy-btn-sm sy-btn-soft"
+                    data-testid="question-revert-send"
+                    [disabled]="!revertText().trim() || store.isBusy(q.id)"
+                  >
+                    Revert &amp; re-run
+                  </button>
+                </form>
+              }
+              <div class="flex justify-end">
+                <button type="button" class="sy-btn sy-btn-sm" data-testid="question-revert-cancel" (click)="revertConfirmOpen.set(false)">Cancel</button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+
       @if (q.answer && !pending()) {
         <p class="flex items-start gap-1.5 fs-12 text-[var(--sy-green)]" data-testid="question-receipt" role="status">
           <app-icon name="check" [size]="13" />
@@ -325,6 +402,8 @@ export class QuestionCardComponent {
 
   readonly text = signal('');
   readonly otherOpen = signal(false);
+  readonly revertConfirmOpen = signal(false);
+  readonly revertText = signal('');
   readonly openRef = signal('');
   snoozeOpen = false;
   readonly snoozeChoices = [
@@ -341,6 +420,11 @@ export class QuestionCardComponent {
 
   readonly pending = computed(() => isPending(this.question()));
   readonly canAnswer = computed(() => this.store.canAnswer(this.question()));
+  readonly canRevert = computed(() => !this.pending() && this.canAnswer() && !!this.question().checkpoint_ref);
+  readonly checkpointShortSha = computed(() => {
+    const sha = this.question().checkpoint_sha?.trim() ?? '';
+    return sha.length > 10 ? sha.slice(0, 10) : sha;
+  });
   readonly snoozed = computed(() => isSnoozed(this.question(), this.store.now()));
   readonly blockedFor = computed(() => formatSince(this.question().blocked_since, this.store.now()));
   readonly arrived = computed(() => this.store.isRecentlyArrived(this.question().id));
@@ -448,6 +532,23 @@ export class QuestionCardComponent {
     if (!t) return;
     void this.store.answer(this.question(), { text: t }).then((ok) => {
       if (ok) this.text.set('');
+    });
+  }
+
+  revertWithOption(o: QuestionOption): void {
+    void this.store.revert(this.question(), { option_id: o.id }).then((ok) => {
+      if (ok) this.revertConfirmOpen.set(false);
+    });
+  }
+
+  revertWithText(): void {
+    const t = this.revertText().trim();
+    if (!t) return;
+    void this.store.revert(this.question(), { text: t }).then((ok) => {
+      if (ok) {
+        this.revertText.set('');
+        this.revertConfirmOpen.set(false);
+      }
     });
   }
 

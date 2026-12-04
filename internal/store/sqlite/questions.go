@@ -19,8 +19,8 @@ import (
 const questionCols = `id, sid, chat_id, task_id, worker_id, agent, account_id, kind, source,
 	elicitation_id, hard_stop, hard_stop_reason, prompt, context, why_now, options_json, allow_text, recommendation, rationale,
 	category, reversibility, blocks_json, group_key, refs_json, status, blocked_since, snoozed_until, abandoned,
-	ask_count, rejections, answer_json, delegation_json, thread_json, delivered, created_at,
-	updated_at, closed_at`
+	ask_count, rejections, answer_json, delegation_json, thread_json, checkpoint_ref, checkpoint_sha, checkpoint_workdir,
+	delivered, created_at, updated_at, closed_at`
 
 // jsonCol encodes v as a JSON column ("" for nil/empty).
 func jsonCol(v any, empty bool) string {
@@ -57,8 +57,8 @@ func scanQuestion(sc interface{ Scan(...any) error }) (store.Question, error) {
 	if err := sc.Scan(&q.ID, &q.SID, &q.ChatID, &q.TaskID, &q.WorkerID, &q.Agent, &q.AccountID, &q.Kind, &q.Source,
 		&q.ElicitationID, &hardStop, &q.HardStopReason, &q.Prompt, &q.Context, &q.WhyNow, &opts, &allowText, &q.Recommendation, &q.Rationale,
 		&q.Category, &q.Reversibility, &blocks, &q.GroupKey, &refs, &q.Status, &blocked, &snoozed, &abandoned,
-		&q.AskCount, &q.Rejections, &ans, &deleg, &thread, &delivered, &cAt,
-		&uAt, &closed); err != nil {
+		&q.AskCount, &q.Rejections, &ans, &deleg, &thread, &q.CheckpointRef, &q.CheckpointSHA, &q.CheckpointWorkdir,
+		&delivered, &cAt, &uAt, &closed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Question{}, store.ErrNotFound
 		}
@@ -97,7 +97,8 @@ func questionArgs(q store.Question) []any {
 		q.Recommendation, q.Rationale, q.Category, q.Reversibility, jsonCol(q.Blocks, len(q.Blocks) == 0), q.GroupKey,
 		jsonCol(q.Refs, len(q.Refs) == 0), q.Status, formatTime(q.BlockedSince), nullTime(q.SnoozedUntil),
 		boolInt(q.Abandoned), q.AskCount, q.Rejections, jsonCol(q.Answer, q.Answer == nil),
-		jsonCol(q.Delegation, q.Delegation == nil), jsonCol(q.Thread, q.Thread == nil), boolInt(questionDelivered(q)),
+		jsonCol(q.Delegation, q.Delegation == nil), jsonCol(q.Thread, q.Thread == nil),
+		q.CheckpointRef, q.CheckpointSHA, q.CheckpointWorkdir, boolInt(questionDelivered(q)),
 	}
 }
 
@@ -123,7 +124,7 @@ func (s *SQLiteStore) CreateQuestion(ctx context.Context, q store.Question) (sto
 	args := append([]any{q.ID, q.SID}, questionArgs(q)...)
 	args = append(args, formatTime(q.CreatedAt), formatTime(q.UpdatedAt), nullTime(q.ClosedAt))
 	_, err := s.db.ExecContext(ctx, `INSERT INTO questions (`+questionCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
+		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
 	return q, err
 }
 
@@ -140,7 +141,8 @@ func (s *SQLiteStore) UpdateQuestion(ctx context.Context, q store.Question) erro
 			source = ?, elicitation_id = ?, hard_stop = ?, hard_stop_reason = ?, prompt = ?, context = ?, why_now = ?, options_json = ?,
 			allow_text = ?, recommendation = ?, rationale = ?, category = ?, reversibility = ?, blocks_json = ?, group_key = ?,
 			refs_json = ?, status = ?, blocked_since = ?, snoozed_until = ?, abandoned = ?, ask_count = ?,
-			rejections = ?, answer_json = ?, delegation_json = ?, thread_json = ?, delivered = ?,
+			rejections = ?, answer_json = ?, delegation_json = ?, thread_json = ?, checkpoint_ref = ?,
+			checkpoint_sha = ?, checkpoint_workdir = ?, delivered = ?,
 			updated_at = ?, closed_at = ?
 		WHERE id = ?`, args...)
 	if err != nil {
