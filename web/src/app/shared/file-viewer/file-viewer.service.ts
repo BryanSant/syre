@@ -199,7 +199,7 @@ function editorError(err: unknown): string {
       case 404:
         return 'The file is not there any more.';
       case 403:
-        return 'That file can’t be opened in an editor from here.';
+        return err.message || 'That file can’t be opened in an editor from here.';
       case 413:
         return err.message || 'The file is too large to copy.';
       case 409:
@@ -218,7 +218,7 @@ function currentError(err: unknown): string {
       case 404:
         return 'The file is not there any more.';
       case 403:
-        return "The file is outside the session's folder, so its current version can't be shown.";
+        return err.message || 'Permission denied reading this file.';
       case 503:
         return 'The machine is offline, so the current version can’t be read.';
       case 400:

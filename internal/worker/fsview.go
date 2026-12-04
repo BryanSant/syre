@@ -23,8 +23,8 @@ import (
 )
 
 // The file viewer's worker side (SYR-AGZBX, SYR-4BX4X): which git repos a session works
-// in, so the browser can show paths from the repo root, and a file's current content,
-// only inside the session's folders.
+// in, so the browser can show paths from the repo root, and a file's current content
+// (governed by OS permissions and, when configured, the daemon's allowed_roots).
 
 // fsRootsTimeout bounds the git calls of one fs.roots request.
 const fsRootsTimeout = 10 * time.Second
@@ -122,78 +122,84 @@ func unresolvedTop(dir, top string) string {
 	return alias
 }
 
-// fsRead reads a file for the viewer. The path and the roots are resolved through their
-// symlinks and the file must lie inside a root (segment-wise), and inside allowed when
-// the daemon restricts its folders.
+// fsRead reads a file for the viewer. Access is governed by the OS user's permissions
+// and, when the daemon configures allowed_roots, confined to those folders.
 func fsRead(req protocol.FSReadRequest, allowed []string) protocol.FSReadResult {
 	res := protocol.FSReadResult{Path: req.Path}
 	fail := func(code, msg string) protocol.FSReadResult {
 		res.Code, res.Error = code, msg
 		return res
 	}
+	failErr := func(err error) protocol.FSReadResult {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return fail(protocol.FSReadNotFound, "file not found")
+		case errors.Is(err, fs.ErrPermission):
+			return fail(protocol.FSReadOutside, "permission denied")
+		default:
+			return fail(protocol.FSReadInvalid, err.Error())
+		}
+	}
 	path := req.Path
 	if !filepath.IsAbs(path) {
 		return fail(protocol.FSReadInvalid, "the path must be absolute")
 	}
 	path = filepath.Clean(path)
-	roots := resolveRoots(req.Roots)
-	if len(roots) == 0 {
-		return fail(protocol.FSReadOutside, "outside the session's folder")
-	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			// Say "missing" only for a path that would be inside.
-			if inside(path, roots) || inside(path, req.Roots) {
-				return fail(protocol.FSReadNotFound, "file not found")
+		if errors.Is(err, fs.ErrNotExist) && len(allowed) > 0 {
+			if !inside(path, resolveRoots(allowed)) && !inside(path, allowed) {
+				return fail(protocol.FSReadOutside, "outside the folders this machine allows")
 			}
-			return fail(protocol.FSReadOutside, "outside the session's folder")
 		}
-		return fail(protocol.FSReadInvalid, err.Error())
+		return failErr(err)
 	}
-	openRoot := containingRoot(resolved, roots)
-	if openRoot == "" {
-		return fail(protocol.FSReadOutside, "outside the session's folder")
-	}
+	var fh *os.File
 	if len(allowed) > 0 {
 		allowedRoot := containingRoot(resolved, resolveRoots(allowed))
 		if allowedRoot == "" {
 			return fail(protocol.FSReadOutside, "outside the folders this machine allows")
 		}
-		if inside(allowedRoot, []string{openRoot}) {
-			openRoot = allowedRoot
+		// Root confines the actual open even if a path component is replaced by a
+		// symlink after the initial authorization check.
+		root, err := os.OpenRoot(allowedRoot)
+		if err != nil {
+			return failErr(err)
 		}
-	}
-	// Root confines the actual open even if a path component is replaced by a
-	// symlink after the initial authorization check.
-	root, err := os.OpenRoot(openRoot)
-	if err != nil {
-		return fail(protocol.FSReadInvalid, err.Error())
-	}
-	defer root.Close()
-	rel, err := filepath.Rel(openRoot, resolved)
-	if err != nil {
-		return fail(protocol.FSReadInvalid, err.Error())
-	}
-	info, err := root.Stat(rel)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return fail(protocol.FSReadNotFound, "file not found")
+		defer root.Close()
+		rel, err := filepath.Rel(allowedRoot, resolved)
+		if err != nil {
+			return fail(protocol.FSReadInvalid, err.Error())
 		}
-		return fail(protocol.FSReadInvalid, err.Error())
-	}
-	if info.IsDir() {
-		return fail(protocol.FSReadIsDir, "that is a folder, not a file")
-	}
-	if !info.Mode().IsRegular() {
-		return fail(protocol.FSReadInvalid, "that is not a regular file")
-	}
-	fh, err := root.Open(rel)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return fail(protocol.FSReadNotFound, "file not found")
+		info, err := root.Stat(rel)
+		if err != nil {
+			return failErr(err)
 		}
-		return fail(protocol.FSReadInvalid, err.Error())
+		if info.IsDir() {
+			return fail(protocol.FSReadIsDir, "that is a folder, not a file")
+		}
+		if !info.Mode().IsRegular() {
+			return fail(protocol.FSReadInvalid, "that is not a regular file")
+		}
+		fh, err = root.Open(rel)
+		if err != nil {
+			return failErr(err)
+		}
+	} else {
+		info, err := os.Stat(resolved)
+		if err != nil {
+			return failErr(err)
+		}
+		if info.IsDir() {
+			return fail(protocol.FSReadIsDir, "that is a folder, not a file")
+		}
+		if !info.Mode().IsRegular() {
+			return fail(protocol.FSReadInvalid, "that is not a regular file")
+		}
+		fh, err = os.Open(resolved)
+		if err != nil {
+			return failErr(err)
+		}
 	}
 	defer fh.Close()
 	st, err := fh.Stat()
@@ -307,7 +313,7 @@ func isSVG(b []byte) bool {
 	}
 }
 
-// fsImage reads a bounded image file inside req.Roots (and allowed, when set) for chat
+// fsImage reads a bounded image file (inside allowed, when set) for chat
 // thumbnails (SYR-5FQ0H). Only raster image types are served.
 func fsImage(req protocol.FSImageRequest, allowed []string) protocol.FSImageResult {
 	res := protocol.FSImageResult{Path: req.Path}
@@ -315,37 +321,36 @@ func fsImage(req protocol.FSImageRequest, allowed []string) protocol.FSImageResu
 		res.Code, res.Error = code, msg
 		return res
 	}
+	failErr := func(err error) protocol.FSImageResult {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return fail(protocol.FSReadNotFound, "file not found")
+		case errors.Is(err, fs.ErrPermission):
+			return fail(protocol.FSReadOutside, "permission denied")
+		default:
+			return fail(protocol.FSReadInvalid, err.Error())
+		}
+	}
 	path := strings.TrimSpace(req.Path)
 	if path == "" || !filepath.IsAbs(path) {
 		return fail(protocol.FSReadInvalid, "the path must be absolute")
 	}
 	path = filepath.Clean(path)
-	roots := resolveRoots(req.Roots)
-	if len(roots) == 0 {
-		return fail(protocol.FSReadOutside, "outside the session's folder")
-	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			if inside(path, roots) || inside(path, req.Roots) {
-				return fail(protocol.FSReadNotFound, "file not found")
+		if errors.Is(err, fs.ErrNotExist) && len(allowed) > 0 {
+			if !inside(path, resolveRoots(allowed)) && !inside(path, allowed) {
+				return fail(protocol.FSReadOutside, "outside the folders this machine allows")
 			}
-			return fail(protocol.FSReadOutside, "outside the session's folder")
 		}
-		return fail(protocol.FSReadInvalid, err.Error())
-	}
-	if !inside(resolved, roots) {
-		return fail(protocol.FSReadOutside, "outside the session's folder")
+		return failErr(err)
 	}
 	if len(allowed) > 0 && !inside(resolved, resolveRoots(allowed)) {
 		return fail(protocol.FSReadOutside, "outside the folders this machine allows")
 	}
 	fh, err := os.Open(resolved)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return fail(protocol.FSReadNotFound, "file not found")
-		}
-		return fail(protocol.FSReadInvalid, err.Error())
+		return failErr(err)
 	}
 	defer fh.Close()
 	st, err := fh.Stat()

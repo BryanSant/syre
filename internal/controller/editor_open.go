@@ -97,7 +97,7 @@ type editorMachineBrief struct {
 // handleEditorAvailable serves GET /api/{chats,tasks}/{id}/open-in-editor.
 func (s *Server) handleEditorAvailable(w http.ResponseWriter, r *http.Request, sc fileScope) {
 	local := auth.IsLocalRequest(r)
-	out := editorAvailability{Hub: local, Available: local && sc.workerID != "" && len(sc.dirs) > 0}
+	out := editorAvailability{Hub: local, Available: local && sc.workerID != ""}
 	if sc.workerID != "" {
 		if wk, err := s.store.GetWorker(r.Context(), sc.workerID); err == nil {
 			host, _ := s.sshHost(r.Context(), wk.ID)
@@ -121,11 +121,7 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
 		return
 	}
-	if len(sc.dirs) == 0 {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
-		return
-	}
-	// The same check the viewer's read makes: the file is there, inside the session's folders.
+	// The same check the viewer's read makes: the file exists and is readable on the worker.
 	env, ok := s.workerRPC(w, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{Path: path, Roots: sc.dirs})
 	if !ok {
 		return
@@ -138,7 +134,11 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 	switch res.Code {
 	case "":
 	case protocol.FSReadOutside:
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
+		msg := res.Error
+		if msg == "" {
+			msg = "access denied"
+		}
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": msg})
 		return
 	case protocol.FSReadNotFound:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})

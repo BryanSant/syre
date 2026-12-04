@@ -1190,8 +1190,10 @@ type FSRootsResult struct {
 // FileReadChunkMax bounds the bytes returned by one worker RPC.
 const FileReadChunkMax = 1 << 20
 
-// FSReadRequest reads Path, which must resolve inside one of Roots. A nonzero
-// Bytes requests original bytes at Offset for a previously inspected Version.
+// FSReadRequest reads Path on the worker (governed by OS permissions and, when
+// configured, the daemon's allowed_roots). Roots is retained for wire compatibility
+// with older workers. A nonzero Bytes requests original bytes at Offset for a
+// previously inspected Version.
 type FSReadRequest struct {
 	Path    string   `json:"path"`
 	Roots   []string `json:"roots"`
@@ -1226,8 +1228,8 @@ type FSReadResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// FSImageRequest reads an image file at Path (which must resolve inside one of Roots)
-// up to MaxBytes (default ChatImageMax).
+// FSImageRequest reads an image file at Path up to MaxBytes (default ChatImageMax).
+// Roots is retained for wire compatibility with older workers.
 type FSImageRequest struct {
 	Path     string   `json:"path"`
 	Roots    []string `json:"roots"`

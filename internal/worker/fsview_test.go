@@ -32,19 +32,23 @@ func TestFSReadContainment(t *testing.T) {
 	}
 	roots := []string{root}
 
+	// Without daemon allowed_roots, any readable regular file is allowed (even outside
+	// req.Roots or when req.Roots is empty/unexpanded like "~").
 	res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub", "a.txt"), Roots: roots}, nil)
 	if res.Code != "" || res.Content != "hello" || res.Size != 5 {
 		t.Fatalf("inside = %+v", res)
 	}
 	for name, path := range map[string]string{
-		"sibling prefix": filepath.Join(sibling, "secret.txt"),
-		"symlink escape": filepath.Join(root, "escape"),
+		"sibling":        filepath.Join(sibling, "secret.txt"),
+		"symlink":        filepath.Join(root, "escape"),
 		"dot-dot":        filepath.Join(root, "sub") + string(filepath.Separator) + ".." + string(filepath.Separator) + ".." + string(filepath.Separator) + "syre2" + string(filepath.Separator) + "secret.txt",
-		"missing out":    filepath.Join(sibling, "nope.txt"),
 	} {
-		if res := fsRead(protocol.FSReadRequest{Path: path, Roots: roots}, nil); res.Code != protocol.FSReadOutside || res.Content != "" {
-			t.Errorf("%s: %+v", name, res)
+		if res := fsRead(protocol.FSReadRequest{Path: path, Roots: []string{"~"}}, nil); res.Code != "" || res.Content != "no" {
+			t.Errorf("%s without allowed_roots: %+v", name, res)
 		}
+	}
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(sibling, "nope.txt"), Roots: roots}, nil); res.Code != protocol.FSReadNotFound {
+		t.Errorf("missing without allowed_roots = %+v", res)
 	}
 	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "nope.txt"), Roots: roots}, nil); res.Code != protocol.FSReadNotFound {
 		t.Errorf("missing = %+v", res)
@@ -58,9 +62,19 @@ func TestFSReadContainment(t *testing.T) {
 	if res := fsRead(protocol.FSReadRequest{Path: "sub/a.txt", Roots: roots}, nil); res.Code != protocol.FSReadInvalid {
 		t.Errorf("relative = %+v", res)
 	}
-	// The daemon's allowed roots apply too.
-	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub", "a.txt"), Roots: roots}, []string{sibling}); res.Code != protocol.FSReadOutside {
-		t.Errorf("not allowed = %+v", res)
+	// When the daemon configures allowed_roots, reads are confined to those roots.
+	for name, path := range map[string]string{
+		"sibling prefix": filepath.Join(sibling, "secret.txt"),
+		"symlink escape": filepath.Join(root, "escape"),
+		"dot-dot":        filepath.Join(root, "sub") + string(filepath.Separator) + ".." + string(filepath.Separator) + ".." + string(filepath.Separator) + "syre2" + string(filepath.Separator) + "secret.txt",
+		"missing out":    filepath.Join(sibling, "nope.txt"),
+	} {
+		if res := fsRead(protocol.FSReadRequest{Path: path}, []string{root}); res.Code != protocol.FSReadOutside || res.Content != "" {
+			t.Errorf("allowed_roots %s: %+v", name, res)
+		}
+	}
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub", "a.txt")}, []string{root}); res.Code != "" || res.Content != "hello" {
+		t.Errorf("inside allowed_roots = %+v", res)
 	}
 	big := filepath.Join(root, "big.txt")
 	write(big, strings.Repeat("é", protocol.ToolFileReadMax))
@@ -210,8 +224,11 @@ func TestFSImageContainmentAndCap(t *testing.T) {
 	if res := fsImage(protocol.FSImageRequest{Path: shot, Roots: roots, MaxBytes: 10}, nil); res.Code != protocol.FSReadTooLarge {
 		t.Errorf("too large = %+v", res)
 	}
-	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(sibling, "secret.png"), Roots: roots}, nil); res.Code != protocol.FSReadOutside {
-		t.Errorf("outside = %+v", res)
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(sibling, "secret.png"), Roots: roots}, nil); res.Code != "" || res.MediaType != "image/png" {
+		t.Errorf("outside session root without allowed_roots = %+v", res)
+	}
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(sibling, "secret.png")}, []string{root}); res.Code != protocol.FSReadOutside {
+		t.Errorf("outside allowed_roots = %+v", res)
 	}
 	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "nope.png"), Roots: roots}, nil); res.Code != protocol.FSReadNotFound {
 		t.Errorf("missing = %+v", res)

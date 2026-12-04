@@ -65,8 +65,10 @@ describe('FileViewerService open in editor', () => {
 
     openInEditor.mockRejectedValue(new ApiError('file not found', 404));
     await expect(svc.openInEditor(req, '/a/gone.ts')).rejects.toThrow('The file is not there any more.');
-    openInEditor.mockRejectedValue(new ApiError('x', 403));
+    openInEditor.mockRejectedValue(new ApiError('', 403));
     await expect(svc.openInEditor(req, '/etc/x')).rejects.toThrow(/can’t be opened/);
+    openInEditor.mockRejectedValue(new ApiError('permission denied', 403));
+    await expect(svc.openInEditor(req, '/etc/x')).rejects.toThrow('permission denied');
   });
 
   it('in a browser elsewhere, opens this device’s editor through its link', async () => {

@@ -209,15 +209,11 @@ func (s *Server) handleToolCallDetail(w http.ResponseWriter, r *http.Request, sc
 }
 
 // handleSessionFile serves GET /api/{chats,tasks}/{id}/file?path=: the file as it is now
-// on the session's machine, only inside the session's folders.
+// on the session's machine.
 func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fileScope) {
 	path := r.URL.Query().Get("path")
 	if strings.TrimSpace(path) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
-		return
-	}
-	if len(sc.dirs) == 0 {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
 		return
 	}
 	env, ok := s.workerRPC(w, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{Path: path, Roots: sc.dirs})
@@ -232,7 +228,11 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 	switch res.Code {
 	case "":
 	case protocol.FSReadOutside:
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
+		msg := res.Error
+		if msg == "" {
+			msg = "access denied"
+		}
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": msg})
 		return
 	case protocol.FSReadNotFound:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
@@ -352,10 +352,6 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request, sc f
 		}
 		writeImageResponse(w, img.MediaType, img.Data)
 	case path != "":
-		if len(sc.dirs) == 0 {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
-			return
-		}
 		env, ok := s.workerRPC(w, r, sc, protocol.MsgFSImage, protocol.FSImageRequest{
 			Path: path, Roots: sc.dirs, MaxBytes: protocol.ChatImageMax,
 		})
@@ -370,7 +366,11 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request, sc f
 		switch res.Code {
 		case "":
 		case protocol.FSReadOutside:
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "outside the session's folder"})
+			msg := res.Error
+			if msg == "" {
+				msg = "access denied"
+			}
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": msg})
 			return
 		case protocol.FSReadNotFound:
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
