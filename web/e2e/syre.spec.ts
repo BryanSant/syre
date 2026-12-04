@@ -71,11 +71,11 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
       await page.getByRole('link', { name: 'Inbox' }).click();
       await expect(page).toHaveURL(/\/inbox$/);
     } else {
-      await expect(page).toHaveURL(/\/command$/);
-      await page.getByRole('navigation', { name: 'Modes' }).locator('[data-mode="fleet"]').click();
+      await expect(page).toHaveURL(/\/work$/);
+      await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="fleet"]').click();
       // The name may carry an isolation badge ("e2e-box ctr" when the suite runs in a container).
       await expect(page.getByTestId('fleet-machines').locator(`[data-machine="${env.workerSid}"]`).getByRole('heading', { name: env.workerName })).toBeVisible();
-      await page.getByRole('navigation', { name: 'Modes' }).locator('[data-mode="command"]').click();
+      await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="work"]').click();
     }
 
     // 2. An Executor-dispatched interactive mock task (read-only in the UI until you take control).
@@ -100,8 +100,8 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
     } else {
       await page.locator(`aside[aria-label="Live work"] [data-work-item="${taskSid}"] button.sy-lw-open`).click();
     }
-    await expect(page).toHaveURL(new RegExp(`/command/${taskSid}$`));
-    await expect(page.getByTestId('command-tabs').locator(`[data-tab="${taskSid}"]`).getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(new RegExp(`/work/${taskSid}$`));
+    await expect(page.getByTestId('work-tabs').locator(`[data-tab="${taskSid}"]`).getByRole('tab')).toHaveAttribute('aria-selected', 'true');
 
     // 3. Snapshot replay into the terminal; typing while read-only is refused with a hint.
     const xtermPane = page.locator('sy-session-tab app-xterm-pane');

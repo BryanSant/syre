@@ -30,7 +30,7 @@ func (h *Hub) pushTaskTransition(t store.Task, from string) {
 		return
 	}
 	name := cmpOr(t.Title, t.SID)
-	m := pushMessage{URL: "/command/" + t.SID, Tag: "session:" + t.ID}
+	m := pushMessage{URL: "/work/" + t.SID, Tag: "session:" + t.ID}
 	switch t.Status {
 	case protocol.TaskStatusWaitingInput:
 		m.Category, m.Title, m.Body, m.Urgency = PushWaiting, name+" waits for you", cmpOr(t.Narration, t.Agent+" needs your input"), webpush.UrgencyHigh
@@ -50,7 +50,7 @@ func (h *Hub) pushChatTransition(cs store.ChatSession, from string) {
 		return
 	}
 	name := cmpOr(cs.Title, cs.SID)
-	m := pushMessage{URL: "/command/" + cs.SID, Tag: "session:" + cs.ID}
+	m := pushMessage{URL: "/work/" + cs.SID, Tag: "session:" + cs.ID}
 	switch cs.Status {
 	case protocol.ChatStatusNeedsYou:
 		m.Category, m.Title, m.Body, m.Urgency = PushWaiting, name+" waits for you", cs.Agent+" needs your answer", webpush.UrgencyHigh

@@ -38,7 +38,7 @@ async function api<T>(page: Page, method: string, path: string, body?: unknown):
 test('a terminal is idle at its prompt and working while a command runs', async ({ page }) => {
   test.setTimeout(90_000);
   const env = loadEnv();
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
@@ -107,7 +107,7 @@ test('closing an idle terminal ends its shell; a running command asks first', as
   test.skip(process.platform === 'win32', 'Unix process ids');
   test.setTimeout(90_000);
   const env = loadEnv();
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
@@ -119,7 +119,7 @@ test('closing an idle terminal ends its shell; a running command asks first', as
   await api(page, 'POST', `/api/tasks/${idle.id}/steer`, { input_text: `echo $$ > ${shellPidFile}` });
   const shellPid = await readPid(shellPidFile);
   expect(alive(shellPid)).toBe(true);
-  await page.goto(`${env.baseURL}/command/${idle.sid}`);
+  await page.goto(`${env.baseURL}/work/${idle.sid}`);
   // Close decides from the page's own view of the terminal (loaded, at its prompt), which
   // can lag the shell: the echo above may still show as running (SYR-DPP7A).
   await expect(page.locator(`[data-work-item="${idle.sid}"]`)).toHaveAttribute('data-state', 'idle', { timeout: 15_000 });
@@ -133,7 +133,7 @@ test('closing an idle terminal ends its shell; a running command asks first', as
   const jobPidFile = `${env.workdir}/.e2e-job-${busy.sid}`;
   await api(page, 'POST', `/api/tasks/${busy.id}/steer`, { input_text: `sh -c 'echo $$ > ${jobPidFile}; exec sleep 120'` });
   const jobPid = await readPid(jobPidFile);
-  await page.goto(`${env.baseURL}/command/${busy.sid}`);
+  await page.goto(`${env.baseURL}/work/${busy.sid}`);
   await expect(page.locator(`[data-work-item="${busy.sid}"]`)).toHaveAttribute('data-state', 'working', { timeout: 15_000 });
   await page.getByTestId(`close-tab-${busy.sid}`).click();
   await expect(page.getByTestId('close-terminal-command')).toContainText('sleep 120');
@@ -149,14 +149,14 @@ test('closing an idle terminal ends its shell; a running command asks first', as
 
 test('a task says why it runs where it does (SYR-QY2TG)', async ({ page }) => {
   const env = loadEnv();
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
   const term = await openTerminal(page, env);
   try {
-    await page.goto(`${env.baseURL}/command/${term.sid}`);
+    await page.goto(`${env.baseURL}/work/${term.sid}`);
     await page.getByTestId('placement-why').click();
     const panel = page.getByTestId('placement-explanation');
     await expect(panel.getByTestId('placement-summary')).toContainText(/Placed on .+ by you/);

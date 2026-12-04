@@ -5,7 +5,7 @@ import { ExecutorStore } from '../state/executor.store';
 
 /**
  * Opening a session from anywhere (a notification, the audit log, Your actions, a dialog):
- * every session is a tab in Command at /command/<sid>; executor conversations open in
+ * every session is a tab in Work at /work/<sid>; executor conversations open in
  * Command's pinned executor tab.
  */
 @Injectable({ providedIn: 'root' })
@@ -14,16 +14,16 @@ export class SessionNavService {
   private readonly orch = inject(ExecutorStore);
 
   openTask(task: Pick<Task, 'sid'>): void {
-    if (task.sid) void this.router.navigate(['/command', task.sid]);
+    if (task.sid) void this.router.navigate(['/work', task.sid]);
   }
 
   openChat(chatId: string): void {
     const chat = this.orch.sessions().find((s) => s.id === chatId);
     if (chat && !chat.fleet_tools && chat.sid) {
-      void this.router.navigate(['/command', chat.sid]);
+      void this.router.navigate(['/work', chat.sid]);
       return;
     }
-    void this.router.navigate(['/command']);
+    void this.router.navigate(['/work']);
     void this.orch.selectSession(chatId);
   }
 

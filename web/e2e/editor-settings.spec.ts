@@ -56,7 +56,7 @@ test.use({ serviceWorkers: 'block' });
 
 test('Settings → Editor picks the editor the hub opens files in', async ({ page }) => {
   const env = loadEnv();
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();

@@ -3,7 +3,7 @@ import { CanActivateFn, Route, Router, UrlMatchResult, UrlSegment, Routes } from
 import { resolveSidRoute, sidMatcher } from './core/routing/sid-links';
 import { DEV_ROUTES } from './dev/dev-routes';
 
-/** Phone widths get the watch-and-answer inbox; everything wider lands in Command. */
+/** Phone widths get the watch-and-answer inbox; everything wider lands in Work. */
 export const PHONE_QUERY = '(max-width: 767px)';
 
 export function isPhoneWidth(): boolean {
@@ -11,27 +11,27 @@ export function isPhoneWidth(): boolean {
 }
 
 /**
- * Matches `/<mode>` and `/<mode>/<sid>` with one route, so moving between a mode's
+ * Matches `/<view>` and `/<view>/<sid>` with one route, so moving between a view's
  * overview and an item (a tab, a review card, a machine) keeps the component (and its
  * terminals) alive. The sid is a short user-facing id (t-…, c-…, m-…).
  */
-export function modeMatcher(mode: string): (segments: UrlSegment[]) => UrlMatchResult | null {
+export function viewMatcher(view: string): (segments: UrlSegment[]) => UrlMatchResult | null {
   return (segments) => {
-    if (segments[0]?.path !== mode || segments.length > 2) return null;
+    if (segments[0]?.path !== view || segments.length > 2) return null;
     const posParams: Record<string, UrlSegment> = {};
     if (segments[1]) posParams['sid'] = segments[1];
     return { consumed: segments, posParams };
   };
 }
 
-/** A guard that opens a global dialog and lands on the default mode instead. */
+/** A guard that opens a global dialog and lands on the default view instead. */
 export function openDialog(which: 'updates' | 'settings'): CanActivateFn {
   return () => {
     const injector = inject(Injector);
-    const target = inject(Router).parseUrl(isPhoneWidth() ? '/inbox' : '/command');
+    const target = inject(Router).parseUrl(isPhoneWidth() ? '/inbox' : '/work');
     // Loaded lazily: the store imports modules that import this file.
-    return import('./modes/mode-ui.store').then(({ ModeUiStore }) => {
-      const ui = injector.get(ModeUiStore);
+    return import('./views/view-ui.store').then(({ ViewUiStore }) => {
+      const ui = injector.get(ViewUiStore);
       if (which === 'updates') ui.updatesOpen.set(true);
       else ui.openSettings();
       return target;
@@ -39,35 +39,35 @@ export function openDialog(which: 'updates' | 'settings'): CanActivateFn {
   };
 }
 
-const modeShell = () => import('./modes/mode-shell.component').then((m) => m.ModeShellComponent);
+const viewShell = () => import('./views/view-shell.component').then((m) => m.ViewShellComponent);
 
-export const MODES: ReadonlyArray<{ id: 'command' | 'work' | 'fleet' | 'wall'; key: string; label: string; icon: string }> = [
-  { id: 'command', key: '1', label: 'Command', icon: 'activity-command' },
-  { id: 'work', key: '2', label: 'Work', icon: 'activity-work' },
-  { id: 'fleet', key: '3', label: 'Fleet', icon: 'activity-fleet' },
-  { id: 'wall', key: '4', label: 'Wall', icon: 'activity-wall' },
+export const VIEWS: ReadonlyArray<{ id: 'work' | 'plan' | 'fleet' | 'observe'; key: string; label: string; icon: string }> = [
+  { id: 'work', key: '1', label: 'Work', icon: 'nav-work' },
+  { id: 'plan', key: '2', label: 'Plan', icon: 'nav-plan' },
+  { id: 'fleet', key: '3', label: 'Fleet', icon: 'nav-fleet' },
+  { id: 'observe', key: '4', label: 'Observe', icon: 'nav-observe' },
 ];
 
-const modeRoutes: Route[] = [
+const viewRoutes: Route[] = [
   {
-    matcher: modeMatcher('command'),
-    title: 'Command · Syre',
-    loadComponent: () => import('./modes/command/command-mode.component').then((m) => m.CommandModeComponent),
-  },
-  {
-    matcher: modeMatcher('work'),
+    matcher: viewMatcher('work'),
     title: 'Work · Syre',
-    loadComponent: () => import('./modes/work/work-mode.component').then((m) => m.WorkModeComponent),
+    loadComponent: () => import('./views/work/work-view.component').then((m) => m.WorkViewComponent),
   },
   {
-    matcher: modeMatcher('fleet'),
+    matcher: viewMatcher('plan'),
+    title: 'Plan · Syre',
+    loadComponent: () => import('./views/plan/plan-view.component').then((m) => m.PlanViewComponent),
+  },
+  {
+    matcher: viewMatcher('fleet'),
     title: 'Fleet · Syre',
-    loadComponent: () => import('./modes/fleet/fleet-mode.component').then((m) => m.FleetModeComponent),
+    loadComponent: () => import('./views/fleet/fleet-view.component').then((m) => m.FleetViewComponent),
   },
   {
-    path: 'wall',
-    title: 'Wall · Syre',
-    loadComponent: () => import('./modes/wall/wall-mode.component').then((m) => m.WallModeComponent),
+    path: 'observe',
+    title: 'Observe · Syre',
+    loadComponent: () => import('./views/observe/observe-view.component').then((m) => m.ObserveViewComponent),
   },
 ];
 
@@ -85,7 +85,7 @@ export const routes: Routes = [
     title: 'Approve sign-in · Syre',
     loadComponent: () => import('./features/auth/approve-login.component').then((m) => m.ApproveLoginComponent),
   },
-  // Mode-agnostic short links (`/<sid>`) redirect to the right mode URL.
+  // View-agnostic short links (`/<sid>`) redirect to the right view URL.
   {
     matcher: sidMatcher,
     redirectTo: (info) => {
@@ -95,29 +95,29 @@ export const routes: Routes = [
   },
   {
     path: '',
-    loadComponent: () => import('./modes/workspace-root.component').then((m) => m.WorkspaceRootComponent),
+    loadComponent: () => import('./views/workspace-root.component').then((m) => m.WorkspaceRootComponent),
     children: [
-      { path: '', pathMatch: 'full', redirectTo: () => (isPhoneWidth() ? 'inbox' : 'command') },
+      { path: '', pathMatch: 'full', redirectTo: () => (isPhoneWidth() ? 'inbox' : 'work') },
       {
         path: 'inbox',
         title: 'Needs you · Syre',
-        loadComponent: () => import('./modes/mobile/mobile-inbox.component').then((m) => m.MobileInboxComponent),
+        loadComponent: () => import('./views/mobile/mobile-inbox.component').then((m) => m.MobileInboxComponent),
       },
       {
         path: 'inbox/fleet',
         title: 'Fleet · Syre',
-        loadComponent: () => import('./modes/mobile/mobile-fleet.component').then((m) => m.MobileFleetComponent),
+        loadComponent: () => import('./views/mobile/mobile-fleet.component').then((m) => m.MobileFleetComponent),
       },
       {
         path: 'inbox/:sid',
         title: 'Session · Syre',
-        loadComponent: () => import('./modes/mobile/mobile-session.component').then((m) => m.MobileSessionComponent),
+        loadComponent: () => import('./views/mobile/mobile-session.component').then((m) => m.MobileSessionComponent),
       },
       // Deep links the native menus and tray open (syre open --path /updates, /settings):
-      // open the dialog over the default mode.
+      // open the dialog over the default view.
       { path: 'updates', canActivate: [openDialog('updates')], children: [] },
       { path: 'settings', canActivate: [openDialog('settings')], children: [] },
-      { path: '', loadComponent: modeShell, children: modeRoutes },
+      { path: '', loadComponent: viewShell, children: viewRoutes },
     ],
   },
   { path: '**', redirectTo: '' },

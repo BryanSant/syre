@@ -10,7 +10,7 @@ import { TooltipDirective } from '../shared/tooltip.directive';
 import { ControlStore } from '../core/state/control.store';
 import { HoldsRequestsComponent } from '../features/control/holds-requests.component';
 import { YourActionsComponent } from '../features/control/your-actions.component';
-import { MACHINE_ROLES, activeMachineDirectives, clockSkewText, directiveBadgeText, guardrailLabel, machineRole, offlineText, providerBadgesForWorker, spoolSummary, transportHint, transportLabel, windowsStartText } from '../modes/fleet/fleet-logic';
+import { MACHINE_ROLES, activeMachineDirectives, clockSkewText, directiveBadgeText, guardrailLabel, machineRole, offlineText, providerBadgesForWorker, spoolSummary, transportHint, transportLabel, windowsStartText } from '../views/fleet/fleet-logic';
 import { MachineCredentialComponent } from './machine-credential.component';
 
 import { MachineResourcesComponent } from './machine-resources.component';

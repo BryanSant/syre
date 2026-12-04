@@ -56,7 +56,7 @@ describe('AdoptButtonComponent', () => {
 
     expect(api.adoptObservedTask).toHaveBeenCalledWith('t-obs-1', 'auto');
     expect(byTestId(f.nativeElement, 'adopt-popover')).toBeNull();
-    expect(navigate).toHaveBeenCalledWith(['/command', 'c-adopt1']);
+    expect(navigate).toHaveBeenCalledWith(['/work', 'c-adopt1']);
   });
 
   it('shows Adopt when idle (default) and Interrupt & adopt (red) for live working session, then arms Waiting to adopt', async () => {

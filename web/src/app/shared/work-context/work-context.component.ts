@@ -3,7 +3,7 @@ import { Project, Repo, SessionKind, Ticket, repoBelongsToProject } from '../../
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
-import { phoneSignal } from '../../modes/media';
+import { phoneSignal } from '../../views/media';
 import { IconComponent } from '../icon.component';
 import { MachineTargetPickerComponent } from '../machines/machine-target-picker.component';
 import {

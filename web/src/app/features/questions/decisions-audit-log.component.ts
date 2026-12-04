@@ -418,12 +418,12 @@ export class DecisionsAuditLogComponent implements OnInit {
   }
 
   openSession(chatSid: string): void {
-    void this.router.navigate(['/command', chatSid]);
+    void this.router.navigate(['/work', chatSid]);
     this.navigated.emit();
   }
 
   openTicket(ticketSid: string): void {
-    void this.router.navigate(['/work', ticketSid]);
+    void this.router.navigate(['/plan', ticketSid]);
     this.navigated.emit();
   }
 

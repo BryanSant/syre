@@ -14,11 +14,11 @@ Related: [`docs/prd.md`](../prd.md) §2, §3, §5.8a, §5.10.
   - the **executor chat docked on the right** in every mode
 
   Selecting anything opens a **focus pane** (session, machine or task) on the same screen, with all intervention controls and their acknowledgement state.
-- **Three alternative modes**, as fixed task-oriented pages in the DaVinci Resolve style rather than free docking:
+- **Three alternative views**, as fixed task-oriented pages in the DaVinci Resolve style rather than free docking:
   1. **Fleet:** a machine and placement topology, Nomad-style, with explanations of why work was placed or not placed.
-  2. **Work board:** a flow board by lifecycle state with project swimlanes, used for directing and reviewing work.
-  3. **Wall:** a grid of up to 9 live session tiles for times when you want to watch. It is deliberately capped, because detection falls off on bigger walls.
-- **Demote the left tree.** Projects, repos, worktrees and spaces become a filter facet (GitHub-Projects-style "Slice by"), a scope chip and command-palette targets. They stop being the primary navigation. Tabs survive only inside the focus pane and the Wall.
+  2. **Plan board:** a flow board by lifecycle state with project swimlanes, used for directing and reviewing work.
+  3. **Observe:** a grid of up to 9 live session tiles for times when you want to watch. It is deliberately capped, because detection falls off on bigger walls.
+- **Demote the left tree.** Projects, repos, worktrees and spaces become a filter facet (GitHub-Projects-style "Slice by"), a scope chip and command-palette targets. They stop being the primary navigation. Tabs survive only inside the focus pane and Observe.
 - **Interventions get receipts.** Every user action (suspend, veto, hold, take control, pause-all) shows a lifecycle: *sent → applied → agent acknowledged*, with the agent's reply. An action that isn't acknowledged in time escalates. Every session carries one unambiguous **control annunciator**: AUTO / ORCH / ASKING / HELD / YOU / SUSPENDED / STALE. Changes the user didn't make are loud.
 - **Mobile is the Needs-you inbox, the banner and Pause everything.** You can peek and reply, suspend or veto and see the receipt, and view a read-only fleet summary. It does not include the board, the wall or terminals, apart from an emergency take-control.
 
@@ -172,7 +172,7 @@ Each subsection covers what the paradigm is, what it is good at, what it is bad 
   - Reservations look like usage, though they aren't.
   - These tools show state, not work in motion.
   - Topology views lose their labels at scale. That doesn't matter for Syre's target of about 20 machines.
-- **Syre mapping:** J6 excellent. J2 good for "what's on this machine". J3: drain, cordon and stop-all per machine. **This is the template for the Fleet mode and for the "explain placement" UI (PRD §5.5).**
+- **Syre mapping:** J6 excellent. J2 good for "what's on this machine". J3: drain, cordon and stop-all per machine. **This is the template for the Fleet view and for the "explain placement" UI (PRD §5.5).**
 
 ### 2.6 Observability and incident tools
 
@@ -295,7 +295,7 @@ No single paradigm covers everything. The triage list and the HMI rules together
 | **Trust calibration:** match trust to capability, specific to function and situation. | Lee & See 2004 | Show track records per agent, model, account and work key (success, veto and revert rates). Show process (plan, evidence), not just outcomes. |
 | **Interruption timing.** User-negotiated delivery is best overall, and immediate delivery only where timeliness is critical. Interrupting at breakpoints costs less. A short warning helps people resume. | McFarlane 2002; Iqbal & Bailey 2006–08 | Default to a pull queue with a badge. Push only P1. Batch P3. Never steal focus from a terminal the user is typing in. |
 | **Glanceability:** abstraction, few states and low distraction. | Matthews 2006–07 | The banner and PWA badge have about 3 states (OK / N need you / something's wrong), readable in under a second. |
-| **Watching live feeds degrades** past a handful of feeds and after about 20–40 minutes. | CCTV literature [thin] | Cap the Wall at 9 tiles and have it suggest which ones deserve a tile. |
+| **Watching live feeds degrades** past a handful of feeds and after about 20–40 minutes. | CCTV literature [thin] | Cap Observe at 9 tiles and have it suggest which ones deserve a tile. |
 | **Recent agent-oversight studies.** ParallelPilot (n=16): an ambient dashboard plus planning and logging raised throughput 63% and supervision by +1 agent at peak, but **did not improve perceived control or perceived success at redirecting agents**. Grunde-McLaughlin et al. 2026: a better trace UI cut time-to-find-errors and raised confidence, but **not accuracy**. | arXiv 2609.33113; arXiv 2602.16844 (preprints, small n) **[thin]** | Awareness isn't enough. Pair the overview with *cheap evidence* (diff, tests, plan) and with interventions that verifiably take effect. Don't optimise for confidence: measure whether interventions worked. |
 | **Oversight is shifting from approving each action to monitoring and interrupting.** Experienced Claude Code users use full auto-approve more (about 20% → 40%+ of sessions) *and* interrupt more (about 5% → 9% of turns). On complex tasks Claude asks for clarification more than twice as often as humans interrupt it. | Anthropic, "Measuring AI agent autonomy in practice" (Feb 2026) | Agent-initiated questions are the largest source of needs-you items, so make answering them cheap (peek and reply). Interrupting must be one keystroke or tap, from anywhere. |
 | **Interruptibility as a governance requirement:** pause, redirect, stop and reverse, without the agent being able to tamper. | OpenAI "Practices for governing agentic AI"; Singapore Consensus 2026 | Pause everything is enforced by Syre (hold plus SIGSTOP), not requested from the agent. The receipt shows whether the enforcement *and* the acknowledgement happened. |
@@ -307,14 +307,14 @@ No single paradigm covers everything. The triage list and the HMI rules together
 ### 4.1 Shape of the product
 
 ```
- Modes (fixed pages, keys 1-4):  [1 Watch]  [2 Work]  [3 Fleet]  [4 Wall]
+ Views (fixed pages, keys 1-4):   [1 Work]  [2 Plan]  [3 Fleet]  [4 Observe]
  Levels (ISA-101-style drill):   overview ──▶ focus pane ──▶ full page (deep link)
  Always present in every mode:   status banner + Pause everything · Needs-you count · ⌘K
                                  executor dock (collapsible) · selection linking
 ```
 
-- **Modes** are task-oriented pages, as in Resolve and Blender. Inside a mode you can resize and collapse regions (VS Code-style bounded layout), and "Reset layout" is always one click away. There is no free docking.
-- **Selection is linked**, Bloomberg-style. Selecting a session in any mode makes the focus pane, the executor dock's context chip and the fleet strip highlight follow it. Selecting a machine filters the work list. One link group is enough for v1. **[Opinion: multiple groups are a power-user feature to add once the Wall exists.]**
+- **Views** are task-oriented pages, as in Resolve and Blender. Inside a view you can resize and collapse regions (VS Code-style bounded layout), and "Reset layout" is always one click away. There is no free docking.
+- **Selection is linked**, Bloomberg-style. Selecting a session in any view makes the focus pane, the executor dock's context chip and the fleet strip highlight follow it. Selecting a machine filters the work list. One link group is enough for v1. **[Opinion: multiple groups are a power-user feature to add once Observe exists.]**
 - **The three levels**, applied in every mode:
   - L1 is the mode's overview.
   - L2 is the **focus pane**: a right-hand or slide-over panel for the selected session, task, machine or account.
@@ -330,7 +330,7 @@ No single paradigm covers everything. The triage list and the HMI rules together
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
-│ ● syre   1 Watch  2 Work  3 Fleet  4 Wall      ⌘K search/command       [❚❚ PAUSE EVERYTHING]│
+│ ● syre   1 Work   2 Plan  3 Fleet  4 Observe   ⌘K search/command       [❚❚ PAUSE EVERYTHING]│
 ├──────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ▲ 2 need you · 1 held · 14 working · 3 queued · fleet 5/6 up (gpu-box STALE 4m) · claude-a 81%│  ← status banner (grey when OK)
 ├───────────────────────────────────────────────────────────────┬──────────────────────────────┤
@@ -421,7 +421,7 @@ Expanding a row adds the account and quota projection, context %, CPU/RAM, PR or
 **Model:** the Linear board (`Cmd+B` to toggle board and list), Jira's Expedite lane, and GitHub Projects' Slice by and field sums. Lanes are projects or work keys. Columns are lifecycle states owned by Syre, so agents and the scheduler move the cards and the user rarely drags. The review column is the main reason this mode exists.
 
 ```
-┌ 2 Work ───── lanes: project ▾  slice: machine/agent/account ▾  [board ⇄ list ⌘B]  [+ new task] ┐
+┌ 2 Plan ───── lanes: project ▾  slice: machine/agent/account ▾  [board ⇄ list ⌘B]  [+ new task] ┐
 │            │ QUEUED (3)     │ RUNNING (14) max 16│ NEEDS YOU (2)  │ REVIEW (2)       │ DONE today 9│
 │ ⚑ EXPEDITE │                │                    │ t-8k2 veto ⏳   │                  │             │
 │ web        │ t-90a release  │ c-3fa auth 3/5 ▆   │ c-3fa? → (dup) │ #212 login fix   │ #208 ✓      │
@@ -439,12 +439,12 @@ Expanding a row adds the account and quota projection, context %, CPU/RAM, PR or
 - The **"Retrying"** state is amber inside RUNNING, with the attempt number and the time of the next retry (Dagster/Temporal). It is not shown as failed.
 - **Review cards show agent "receipts"** checked against acceptance criteria, as in Project Progress Desk **[thin, demo-only]**, alongside checks and diffs.
 
-### 4.5 Alternative mode C: **Wall** (watching live sessions on purpose, J2)
+### 4.5 Alternative view C: **Observe** (watching live sessions on purpose, J2)
 
 **Model:** a mission-control or CCTV wall, constrained by the evidence.
 
 ```
-┌ 4 Wall ───── layout: 2×2 ▾ (max 3×3)   fill: [pinned] + [suggested: needs you / anomalous] ─────┐
+┌ 4 Observe ── layout: 2×2 ▾ (max 3×3)   fill: [pinned] + [suggested: needs you / anomalous] ─────┐
 │ ┌ c-3fa claude · desk · AUTO ─────────┐ ┌ t-8k2 codex · mini-pc · ORCH ⚠ no progress 9m ─────┐  │
 │ │ ▸ editing src/auth/session.ts        │ │ $ npm test -- e2e/login                            │  │
 │ │   running tests… 41/60               │ │   (same failure ×3)                                │  │
@@ -460,7 +460,7 @@ Expanding a row adds the account and quota projection, context %, CPU/RAM, PR or
 - Tiles show a live tail or the PTY, which is streamed only while visible (PRD's edge principle).
 - **The cap is 9.** The default is 4, made of pinned tiles plus *suggested* ones (needs you, anomalous, recently changed).
 - **Tiles never move on their own.** The user's arrangement is their working memory, as with flight strips.
-- This mode replaces today's split panes and multi-tab terminals for anyone who wants to watch. A detachable second-window version of the Wall or Watch view is the "second monitor" story.
+- This view replaces today's split panes and multi-tab terminals for anyone who wants to watch. A detachable second-window version of the Observe or Work view is the "second monitor" story.
 
 ### 4.6 Considered and not recommended (for now)
 
@@ -473,8 +473,8 @@ Expanding a row adds the account and quota projection, context %, CPU/RAM, PR or
 
 | Today | Proposal |
 |---|---|
-| Left tree: Executor / Projects (spaces → repos → worktrees) / Machines / Agents | **Removed as primary navigation.** Projects/repos/worktrees become a **Slice-by facet** and **scope chip** ("web ▾") in Watch and Work, lanes in Work, and targets in ⌘K (`:repo web`, `:m mac`, k9s-style). Machines move to the Fleet mode and fleet strip. Agents are the work list. The executor moves to the dock. Spaces fold into saved views (filter + grouping + mode), as in Temporal's Saved Views. |
-| Centre tab strip as the main surface | **Tabs only inside the focus pane** (Activity / Chat / Terminal / Changes / Attempts / Placement) and in the Wall. Tabs are no longer the way you find things; the work list is. |
+| Left tree: Executor / Projects (spaces → repos → worktrees) / Machines / Agents | **Removed as primary navigation.** Projects/repos/worktrees become a **Slice-by facet** and **scope chip** ("web ▾") in Work and Plan, lanes in Plan, and targets in ⌘K (`:repo web`, `:m mac`, k9s-style). Machines move to the Fleet view and fleet strip. Agents are the work list. The executor moves to the dock. Spaces fold into saved views (filter + grouping + view), as in Temporal's Saved Views. |
+| Centre tab strip as the main surface | **Tabs only inside the focus pane** (Activity / Chat / Terminal / Changes / Attempts / Placement) and in Observe. Tabs are no longer the way you find things; the work list is. |
 | Right inspector (Agent Activity, Changes, Checks & Runtime, Audit Log) | Becomes **the focus pane's tabs**, always scoped to the selection. The Audit Log becomes the **"Your actions" timeline** (filtered to user actions plus agent responses) and a full audit page. |
 | Footer (hosts, resource manager, PTYs, ports, keep-awake, usage rings) | **Status banner** (top, the glance line) plus **fleet and quota strip** (bottom of Watch). PTYs and ports move to machine focus pages. Keep-awake moves to Settings or the machine page. |
 | Status shown by colour everywhere | **Grey baseline.** Colour is reserved for states that need action. One annunciator column per row. |
@@ -586,14 +586,14 @@ Mobile is not a reflow of the desktop. It is the **pull queue plus the emergency
   - Working and review lists (with PR summary and diff stats), "Your actions", and a read-only fleet and quota summary.
   - Push only for P1, plus P2 items older than a threshold.
   - The PWA badge shows the count of needs-you items.
-- **Excluded:** the board, the Wall, layout controls and placement editing. Terminals are only available as "emergency take control" behind a confirmation, because typing in a remote shell on a phone is error-prone. **[Opinion]**
+- **Excluded:** the board, Observe, layout controls and placement editing. Terminals are only available as "emergency take control" behind a confirmation, because typing in a remote shell on a phone is error-prone. **[Opinion]**
 - **Executor:** a full-screen chat sheet with voice dictation, since "tell the executor" is a natural mobile action.
 
 ---
 
 ## 5. How the modes cover the jobs
 
-| Job | Watch (default) | Work | Fleet | Wall | Mobile |
+| Job | Work (default) | Plan | Fleet | Observe | Mobile |
 |---|---|---|---|---|---|
 | J1 glance | ● banner, needs-you, groups | ◐ Needs-you column | ◐ stale/empty/full | ◐ | ● |
 | J2 understand | ● data blocks + focus pane | ◐ | ● what's on each machine | ● live | ◐ |
@@ -628,8 +628,8 @@ Mobile is not a reflow of the desktop. It is the **pull queue plus the emergency
 
 - **Grey-scale HMI.** The supporting evidence is industry and simulator studies with no peer-reviewed RCT, and critics call it boring and sleep-inducing. Syre's dark UI already starts close to grey. *Mitigation:* an A/B with a "colourful" theme once the redesign exists, measuring time to spot the needs-you item.
 - **Attention-budget numbers.** The ISA-18.2 and EEMUA rates come from control rooms with trained operators on shift. Syre's user is part-time and often doing something else. Treat ~6 per hour as a starting hypothesis and instrument it.
-- **The Wall cap.** The 4/9/16-monitor numbers trace back to one prison CCTV study. The cap of 9 is a judgment call.
-- **The value of kanban for agent work.** The agent kanban tools are the products shrinking (Vibe Kanban sunsetting, Crystal pivoting). That is market evidence, not usability evidence. Work mode is recommended mainly for its REVIEW column. If usage is low, fold that column into Watch's "ready for review" group and drop the mode.
+- **The Observe cap.** The 4/9/16-monitor numbers trace back to one prison CCTV study. The cap of 9 is a judgment call.
+- **The value of kanban for agent work.** The agent kanban tools are the products shrinking (Vibe Kanban sunsetting, Crystal pivoting). That is market evidence, not usability evidence. Plan view is recommended mainly for its REVIEW column. If usage is low, fold that column into Work's "ready for review" group and drop the view.
 - **Agent UI studies are 2026 preprints with small samples** (n≈14–16), and some vendor features came only from changelog titles or search snippets: Conductor's "Workspace Status", Orca's experimental dashboard, Warp's panels.
 - **State detection quality decides everything.** An attention-first UI is only as good as Syre's ability to tell `working`, `asking`, `stalled` and `done` apart for *observed* sessions (PRD §5.2 [gap]). Herdr admits heuristic idle detection is unreliable. **The redesign depends on the session-store parsers.**
 - **Open question:** should the default for a brand-new user with one machine and no executor be a simplified Watch, or the executor chat? *Suggestion:* Watch, with the dock expanded and an empty-state prompt "Tell the executor what to do", which collapses once work exists.
@@ -644,9 +644,9 @@ Mobile is not a reflow of the desktop. It is the **pull queue plus the emergency
    - Pin Pause everything in the header.
    - Keep the old tree behind a toggle for one release, then remove it.
 2. **Needs-you and receipts:** P1/P2/P3 classification, ack/snooze/shelve, intervention receipts, and the annunciator. This depends on PRD §5.8a holds and event delivery.
-3. **Fleet mode** together with process attribution, headroom and the placement log (PRD §5.3, §5.5).
+3. **Fleet view** together with process attribution, headroom and the placement log (PRD §5.3, §5.5).
 4. **Mobile Watch** (inbox, peek-and-reply, Pause) and PWA push for P1.
-5. **Work board** (REVIEW column first) and **Wall**, then decide from usage whether to keep both.
+5. **Plan board** (REVIEW column first) and **Observe**, then decide from usage whether to keep both.
 
 ---
 
@@ -738,11 +738,11 @@ Mobile is not a reflow of the desktop. It is the **pull queue plus the emergency
 
 The owner reviewed the clickable mockups and decided:
 
-- **Work, Fleet and Wall are accepted** as designed, with three changes:
+- **Plan, Fleet and Observe are accepted** as designed, with three changes:
   - Fleet's state timeline gets a range picker: 12 h (default), 24 h, 3 days, 1 week.
-  - Wall tiles are any session type: chat tiles have their own reply box; terminal tiles are typeable after Take control. Up to 9 tiles are visible per page and the Wall pages horizontally through more pinned sessions (soft cap ~24); only visible tiles stream.
-- **"Watch" is replaced by "Command"**, the desktop default and a chat-first page: live work on the left, a tabbed conversation area in the centre (the executor as a pinned tab; any agent chat, terminal or observed session opens as another tab, with a GOAL/NOW strip and controls on agent tabs), Needs you on the right, the status/Pause control on top and the fleet/quota strip at the bottom. On desktop, chatting, brainstorming, organising and queuing work is the main job; the executor is front and centre, not a side dock.
+  - Observe tiles are any session type: chat tiles have their own reply box; terminal tiles are typeable after Take control. Up to 9 tiles are visible per page and Observe pages horizontally through more pinned sessions (soft cap ~24); only visible tiles stream.
+- **"Watch" is replaced by "Work"**, the desktop default and a chat-first page: live work on the left, a tabbed conversation area in the centre (the executor as a pinned tab; any agent chat, terminal or observed session opens as another tab, with a GOAL/NOW strip and controls on agent tabs), Needs you on the right, the status/Pause control on top and the fleet/quota strip at the bottom. On desktop, chatting, brainstorming, organising and queuing work is the main job; the executor is front and centre, not a side dock.
 - **Mobile defaults to watching and answering**: the needs-you inbox with live work and Pause everything. Chat, new work and Fleet are reachable but not the default.
-- **First run**: Command opens with a welcome in the Executor tab that explains Syre and offers "Add this machine" (the executor needs a machine to run on); the side panels explain what will appear there; the composer enables once a machine is online.
-- These modes **replace** the current IDE-style layout (left tree, centre tab strip, right inspector); they are not added beside it.
+- **First run**: Work opens with a welcome in the Executor tab that explains Syre and offers "Add this machine" (the executor needs a machine to run on); the side panels explain what will appear there; the composer enables once a machine is online.
+- These views **replace** the current IDE-style layout (left tree, centre tab strip, right inspector); they are not added beside it.
 - **Pause everything is a quiet emergency control**: always visible but low-prominence ("Pause all" in the desktop header; a small "Emergency: pause everything" link at the bottom of the mobile inbox, never a large top button), behind a confirmation that explains the effect with Cancel as the default. Resume needs no confirmation. Like an emergency number: comforting to see, rarely used.

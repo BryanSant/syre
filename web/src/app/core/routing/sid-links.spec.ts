@@ -45,7 +45,7 @@ describe('sid-links', () => {
   describe('any case (SYR-B98N4)', () => {
     it('reads an uppercase ID as the same ID and routes it lowercase', () => {
       expect(parseSid('T-7QK3M')).toEqual({ prefix: 't', suffix: '7qk3m' });
-      expect(resolveSidRoute('T-7QK3M', { phone: false })).toBe('/command/t-7qk3m');
+      expect(resolveSidRoute('T-7QK3M', { phone: false })).toBe('/work/t-7qk3m');
       expect(routeSid('C-YVP2F')).toBe('c-yvp2f');
       expect(routeSid('SYR-3N286')).toBe('SYR-3N286');
     });
@@ -53,8 +53,8 @@ describe('sid-links', () => {
 
   describe('resolveSidRoute', () => {
     it('routes tasks, chats, and machines on desktop width', () => {
-      expect(resolveSidRoute('t-7qk3m', { phone: false })).toBe('/command/t-7qk3m');
-      expect(resolveSidRoute('c-yvp2f', { phone: false })).toBe('/command/c-yvp2f');
+      expect(resolveSidRoute('t-7qk3m', { phone: false })).toBe('/work/t-7qk3m');
+      expect(resolveSidRoute('c-yvp2f', { phone: false })).toBe('/work/c-yvp2f');
       expect(resolveSidRoute('m-k4n8p', { phone: false })).toBe('/fleet/m-k4n8p');
     });
 
@@ -71,12 +71,12 @@ describe('sid-links', () => {
       expect(resolveSidRoute('mc-7qk3m', { phone: true })).toBe('/fleet');
 
       for (const prefix of ['rv', 'p', 'r', 'tk'] as const) {
-        expect(resolveSidRoute(`${prefix}-7qk3m`, { phone: false })).toBe('/work');
+        expect(resolveSidRoute(`${prefix}-7qk3m`, { phone: false })).toBe('/plan');
         expect(resolveSidRoute(`${prefix}-7qk3m`, { phone: true })).toBe('/inbox');
       }
 
       for (const prefix of ['q', 'rq', 'o', 'v', 'h', 'dv', 'pc'] as const) {
-        expect(resolveSidRoute(`${prefix}-7qk3m`, { phone: false })).toBe('/command');
+        expect(resolveSidRoute(`${prefix}-7qk3m`, { phone: false })).toBe('/work');
         expect(resolveSidRoute(`${prefix}-7qk3m`, { phone: true })).toBe('/inbox');
       }
     });
@@ -149,14 +149,14 @@ describe('sid-links', () => {
                 return resolveSidRoute(sid, { phone: isPhoneWidth() }) ?? '/';
               },
             },
-            { path: 'command/:sid', component: DummyComponent },
-            { path: 'command', component: DummyComponent },
+            { path: 'work/:sid', component: DummyComponent },
+            { path: 'work', component: DummyComponent },
             { path: 'fleet/:sid', component: DummyComponent },
             { path: 'fleet', component: DummyComponent },
-            { path: 'work', component: DummyComponent },
+            { path: 'plan', component: DummyComponent },
             { path: 'inbox/:sid', component: DummyComponent },
             { path: 'inbox', component: DummyComponent },
-            { path: '**', redirectTo: 'command' },
+            { path: '**', redirectTo: 'work' },
           ]),
         ],
       });
@@ -167,16 +167,16 @@ describe('sid-links', () => {
       const router = setupRouter(false);
 
       await router.navigateByUrl('/t-7qk3m');
-      expect(router.url).toBe('/command/t-7qk3m');
+      expect(router.url).toBe('/work/t-7qk3m');
 
       await router.navigateByUrl('/c-yvp2f');
-      expect(router.url).toBe('/command/c-yvp2f');
+      expect(router.url).toBe('/work/c-yvp2f');
 
       await router.navigateByUrl('/m-k4n8p');
       expect(router.url).toBe('/fleet/m-k4n8p');
 
       await router.navigateByUrl('/rv-ab12c');
-      expect(router.url).toBe('/work');
+      expect(router.url).toBe('/plan');
     });
 
     it('redirects /<sid> to /inbox/<sid> for tasks and chats on phone width', async () => {

@@ -12,7 +12,7 @@ import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
 import { FleetStore } from '../../core/state/fleet.store';
 import { ExecutorStore, isAgentChat, isExecutorChat } from '../../core/state/executor.store';
 import { IconComponent } from '../../shared/icon.component';
-import { ModeUiStore } from '../../modes/mode-ui.store';
+import { ViewUiStore } from '../../views/view-ui.store';
 import { ALL_MACHINES, MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
 import { PopoverComponent, PopoverTriggerDirective } from '../../shared/popover.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -471,7 +471,7 @@ export class ChatViewComponent implements OnInit {
       canSwitchControls: !this.isApiChat(),
     }),
   );
-  readonly ui = inject(ModeUiStore);
+  readonly ui = inject(ViewUiStore);
   private readonly api = inject(ApiClientService);
 
   /** The machine an open Executor chat runs on (read-only; set in Settings, SYR-CNMDK). */
@@ -692,7 +692,7 @@ export class ChatViewComponent implements OnInit {
 
   openStandalone(s: ChatSession): void {
     this.switcherOpen.set(false);
-    this.ui.openInCommand(s.sid || s.id);
+    this.ui.openInWork(s.sid || s.id);
   }
 
   sessionSubtitle(s: ChatSession): string {

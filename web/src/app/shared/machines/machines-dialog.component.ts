@@ -18,7 +18,7 @@ import { MachineTableComponent } from './machine-table.component';
 
 export type MachinesMode = 'browse' | 'select' | 'add';
 
-/** What the Machines dialog opens on (ModeUiStore.machinesDialog). */
+/** What the Machines dialog opens on (ViewUiStore.machinesDialog). */
 export interface MachinesDialogState {
   mode: MachinesMode;
   /** Select mode: machines checked at the start. */

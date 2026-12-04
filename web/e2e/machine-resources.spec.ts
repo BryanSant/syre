@@ -20,7 +20,7 @@ function loadEnv(): E2EEnv {
 }
 
 async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
@@ -57,7 +57,7 @@ test('machine details show the load split and history charts', async ({ page }) 
     }),
   );
   await signIn(page, env);
-  await page.getByRole('navigation', { name: 'Modes' }).locator('[data-mode="fleet"]').click();
+  await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="fleet"]').click();
   await page.getByTestId(`machine-details-${env.workerSid}`).click();
   const res = page.locator('app-machine-detail-modal .sy-modal').getByTestId('machine-resources');
   await expect(res).toBeVisible();

@@ -7,10 +7,10 @@ import { AuthService } from '../core/services/auth.service';
 import { FleetStore } from '../core/state/fleet.store';
 import { provideRouter } from '@angular/router';
 import { ProjectsDialogComponent } from '../features/projects/projects-dialog.component';
-import { FleetStripComponent } from '../modes/command/fleet-strip.component';
-import { LiveWorkComponent } from '../modes/command/live-work.component';
-import { FleetModeComponent } from '../modes/fleet/fleet-mode.component';
-import { WorkModeComponent } from '../modes/work/work-mode.component';
+import { FleetStripComponent } from '../views/work/fleet-strip.component';
+import { LiveWorkComponent } from '../views/work/live-work.component';
+import { FleetViewComponent } from '../views/fleet/fleet-view.component';
+import { PlanViewComponent } from '../views/plan/plan-view.component';
 import { AuditLogComponent } from './audit-log.component';
 import { SettingsModalComponent } from './settings-modal.component';
 
@@ -71,8 +71,8 @@ describe('density pass primitives', () => {
 
   const surfaces: Array<[string, Type<unknown>, Record<string, unknown>?]> = [
     ['live work', LiveWorkComponent],
-    ['fleet mode', FleetModeComponent],
-    ['work mode', WorkModeComponent],
+    ['fleet view', FleetViewComponent],
+    ['plan view', PlanViewComponent],
     ['fleet strip', FleetStripComponent],
     ['projects dialog', ProjectsDialogComponent],
     ['audit log', AuditLogComponent],

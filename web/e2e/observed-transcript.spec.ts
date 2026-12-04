@@ -62,7 +62,7 @@ test('an observed session tab shows its transcript and follows it live', async (
     }),
   );
 
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
@@ -254,7 +254,7 @@ test('observed session Adopt when idle switches to adopted chat and Release show
     }),
   );
 
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();

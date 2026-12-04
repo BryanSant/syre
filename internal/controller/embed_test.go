@@ -79,7 +79,7 @@ func TestSPAServesCompressedAssets(t *testing.T) {
 		t.Fatal("the gzip body is not the asset")
 	}
 	// A client-side route still gets index.html.
-	if r := get("/command/t-1", "gzip"); r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") {
+	if r := get("/work/t-1", "gzip"); r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("SPA fallback: %d %v", r.StatusCode, r.Header)
 	}
 	if r := get(asset, "gzip", "Range", "bytes=0-10"); r.Header.Get("Content-Encoding") != "" {
@@ -128,7 +128,7 @@ func TestSPACacheHeaders(t *testing.T) {
 	}
 
 	// index.html and SPA routes must never be stored in HTTP caches.
-	for _, p := range []string{"/", "/index.html", "/command/t-1"} {
+	for _, p := range []string{"/", "/index.html", "/work/t-1"} {
 		r := get(p)
 		if got := r.Header.Get("Cache-Control"); got != "no-store, no-cache, must-revalidate" {
 			t.Errorf("GET %s Cache-Control = %q, want no-store, no-cache, must-revalidate", p, got)

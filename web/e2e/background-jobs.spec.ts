@@ -57,7 +57,7 @@ test.describe('Background jobs dock', () => {
     await expect(page.locator('#token')).toBeHidden();
 
     const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', { title: 'Dock check', agent: 'mock' });
-    await page.goto(`${env.baseURL}/command/${chat.sid}`);
+    await page.goto(`${env.baseURL}/work/${chat.sid}`);
     await expect(page.locator('sy-session-tab').getByTestId('composer-input')).toBeVisible();
     await expect(page.getByRole('region', { name: /^Running in the background/ })).toHaveCount(0);
 
@@ -139,7 +139,7 @@ test.describe('Background jobs of an observed session', () => {
       }),
     );
 
-    await page.goto(`${env.baseURL}/command`);
+    await page.goto(`${env.baseURL}/work`);
     await page.getByRole('button', { name: 'Use recovery key' }).click();
     await page.locator('#token').fill(env.adminToken);
     await page.getByRole('button', { name: 'Sign In' }).click();

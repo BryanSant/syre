@@ -49,7 +49,7 @@ static NSString *Clip(id v, NSUInteger n) {
   return [[s substringWithRange:NSMakeRange(0, MIN(r.length, n))] stringByAppendingString:@"…"];
 }
 
-// A path in the app: "/command/t-1", never "//host" or a URL.
+// A path in the app: "/work/t-1", never "//host" or a URL.
 static BOOL IsAppPath(id v) {
   if (![v isKindOfClass:[NSString class]]) return NO;
   NSString *p = v;

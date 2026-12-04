@@ -37,7 +37,7 @@ describe('pairing codes and device names', () => {
     expect(codeFromPath('/pair/7kq2m9tx/', 'pair')).toBe('7KQ2-M9TX');
     expect(codeFromPath('/approve/7KQ2-M9TX', 'pair')).toBe('');
     expect(codeFromPath('/pair/nope', 'pair')).toBe('');
-    expect(codeFromPath('/command', 'pair')).toBe('');
+    expect(codeFromPath('/work', 'pair')).toBe('');
   });
 
   it('signs in without asking only for a launcher link on a loopback hub', () => {

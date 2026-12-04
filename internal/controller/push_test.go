@@ -136,7 +136,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	waitFor(t, 3*time.Second, "push", func() bool { return len(rec.all()) == 1 })
 	n := rec.all()[0]
 	if n["title"] != "Fix the cache waits for you" || n["_urgency"] != "high" || n["tag"] != "session:t-1" || n["_topic"] == "" ||
-		!strings.Contains(asJSON(n), `"url":"/command/t-push1"`) {
+		!strings.Contains(asJSON(n), `"url":"/work/t-push1"`) {
 		t.Fatalf("waiting push: %+v", n)
 	}
 	// Scratch sessions and shells never push.
@@ -318,7 +318,7 @@ func TestDesktopSubscriptionDeliversOverTheDevicesSocket(t *testing.T) {
 	if _, err := cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusWaitingInput, "", "", nil, causeScheduler); err != nil {
 		t.Fatal(err)
 	}
-	if n := next(3 * time.Second); n["category"] != "waiting" || n["url"] != "/command/t-desk1" || n["tag"] != "session:t-1" {
+	if n := next(3 * time.Second); n["category"] != "waiting" || n["url"] != "/work/t-desk1" || n["tag"] != "session:t-1" {
 		t.Fatalf("waiting: %+v", n)
 	}
 	// The window is focused: it shows alerts itself.

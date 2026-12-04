@@ -26,7 +26,7 @@ async function signIn(page: Page, env: E2EEnv, path = '/'): Promise<void> {
 test.describe('Check for Updates', () => {
   test('opens from the command palette and checks at once', async ({ page }) => {
     const env = loadEnv();
-    await signIn(page, env, '/command');
+    await signIn(page, env, '/work');
     await page.getByTestId('open-palette').click();
     await page.getByRole('option', { name: /Check for Updates/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Software update' });
@@ -43,16 +43,16 @@ test.describe('Check for Updates', () => {
 
   test('the /updates deep link opens it over Command', async ({ page }) => {
     const env = loadEnv();
-    await signIn(page, env, '/command');
+    await signIn(page, env, '/work');
     await page.goto(`${env.baseURL}/updates`);
     await expect(page.getByRole('dialog', { name: 'Software update' })).toBeVisible();
-    await expect(page).toHaveURL(/\/command$/);
+    await expect(page).toHaveURL(/\/work$/);
   });
 
   test('Settings has a Software update row that opens it', async ({ page }) => {
     const env = loadEnv();
-    await signIn(page, env, '/command');
-    await page.getByTestId('activity-settings').click();
+    await signIn(page, env, '/work');
+    await page.getByTestId('nav-settings').click();
     await page.getByTestId('settings-check-updates').click();
     await expect(page.getByRole('dialog', { name: 'Software update' })).toBeVisible();
   });

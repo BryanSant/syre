@@ -65,7 +65,7 @@ const (
 )
 
 // ParseMessage decodes and checks a message from the page. A notify's url must be a
-// path in the app ("/command/t-1"), never another origin.
+// path in the app ("/work/t-1"), never another origin.
 func ParseMessage(raw string) (Message, error) {
 	var m Message
 	if err := json.Unmarshal([]byte(raw), &m); err != nil {

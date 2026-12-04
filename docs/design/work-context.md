@@ -13,17 +13,17 @@ field is a guess. People think in projects and work items, not in folders and br
 
 | Entry point | Where | Knows | Asks |
 |---|---|---|---|
-| Live work: Agent chat / Terminal | Command, left rail | nothing | everything, defaults from recent use |
-| Executor tab `+` menu | Command, tabs | nothing | as above |
-| Executor chat header: Terminal | Command, chat header | the chat's machines (scope) and folder | project (optional) |
-| Palette: New agent chat… / New terminal… | everywhere (⌘K) | the current view: a selected project or ticket on Work, a machine on Fleet | what the view doesn't say |
-| Work: New task | Work, header | the board's project filter (if one) | work item, repo |
-| Ticket panel: Work on it (new) | Work, ticket panel | project, ticket, its repo bindings | where (machine), agent |
+| Live work: Agent chat / Terminal | Work, left rail | nothing | everything, defaults from recent use |
+| Executor tab `+` menu | Work, tabs | nothing | as above |
+| Executor chat header: Terminal | Work, chat header | the chat's machines (scope) and folder | project (optional) |
+| Palette: New agent chat… / New terminal… | everywhere (⌘K) | the current view: a selected project or ticket on Plan, a machine on Fleet | what the view doesn't say |
+| Plan: New task | Plan, header | the board's project filter (if one) | work item, repo |
+| Ticket panel: Work on it (new) | Plan, ticket panel | project, ticket, its repo bindings | where (machine), agent |
 | Projects and repos: Chat on a repo | Projects dialog | project, repo | work item (optional) |
 | Machine detail: Terminal / New chat | Fleet, machine detail | the machine | project (optional) |
 | Phone: inbox | Mobile | nothing (phone sessions are rare) | as Live work, one screen at a time |
 
-The Wall shows sessions only and has no New session entry.
+Observe shows sessions only and has no New session entry.
 
 ## The flow
 
@@ -100,7 +100,7 @@ Phone, one step per screen, a summary line that grows:
 
 - `WorkContext { projectId?, ticketId?, newTaskTitle?, repoIds[], paths[], branch?, worktree: boolean, workerId?, kind: 'chat' | 'terminal' }`.
 - `SessionDispatchRequest` grows `context?: Partial<WorkContext>`, which each entry point
-  fills with what it knows; `ModeUiStore.newSession(kind, context)`.
+  fills with what it knows; `ViewUiStore.newSession(kind, context)`.
 - `<sy-work-context>` replaces the branch field and the folder part of the context bar in
   the session dialog. Steps skip themselves from the context they receive.
 - Starting: a new task is created first (ticket in the project, with the repo bindings),

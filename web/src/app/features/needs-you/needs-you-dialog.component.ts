@@ -9,7 +9,7 @@ import { NeedsYouEntry, NeedsYouStore, overrideScope, vetoDetails, vetoEscalated
 import { QuestionsStore } from '../../core/state/questions.store';
 import { formatSince, fromTextField, queueKey } from '../../core/state/questions-logic';
 import { WorkStore } from '../../core/state/work.store';
-import { ReviewPanelComponent } from '../../modes/work/review-panel.component';
+import { ReviewPanelComponent } from '../../views/plan/review-panel.component';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { QuestionCardComponent } from '../questions/question-card.component';
@@ -577,7 +577,7 @@ export class NeedsYouDialogComponent {
     const it = e.sessionId ? this.work.byId()[e.sessionId] : undefined;
     if (!it) return;
     this.store.close();
-    void this.router.navigate(['/command', it.sid]);
+    void this.router.navigate(['/work', it.sid]);
   }
 
   /** Esc: close the side conversation first, then the dialog. */

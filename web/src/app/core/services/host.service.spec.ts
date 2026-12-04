@@ -87,7 +87,7 @@ describe('HostService (SYR-MAZXQ)', () => {
       title: 'claude finished',
       body: 'mac · repo',
       tag: 'session:t-1',
-      url: '/command/t-1',
+      url: '/work/t-1',
     });
     host.notify({ title: 'x', body: '', url: 'https://evil.example/' });
     expect(win.posted).toEqual([
@@ -96,7 +96,7 @@ describe('HostService (SYR-MAZXQ)', () => {
         title: 'claude finished',
         body: 'mac · repo',
         tag: 'session:t-1',
-        url: '/command/t-1',
+        url: '/work/t-1',
       },
       { type: 'notify', title: 'x', body: '', tag: '', url: '/' },
     ]);
@@ -116,11 +116,11 @@ describe('HostService (SYR-MAZXQ)', () => {
     const win = new FakeHostWindow();
     const { router } = setup(win);
     TestBed.inject(HostService);
-    win.emit({ type: 'open', url: '/command/t-1' });
+    win.emit({ type: 'open', url: '/work/t-1' });
     win.emit({ type: 'open', url: '//evil.example/x' });
     win.emit({ type: 'open', url: 'javascript:alert(1)' });
     expect(router.navigateByUrl).toHaveBeenCalledTimes(1);
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/command/t-1');
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/work/t-1');
     expect(isAppPath('/inbox/c-1')).toBe(true);
     expect(isAppPath('/\\evil')).toBe(false);
   });
@@ -270,13 +270,13 @@ describe('window.open in the desktop app', () => {
     const w = win.open!() as { opener: unknown; location: { href: string } };
     w.opener = null;
     w.location.href = 'https://example.com/docs';
-    win.open!('http://127.0.0.1:8420/command/t-1?x=1');
+    win.open!('http://127.0.0.1:8420/work/t-1?x=1');
     win.open!('javascript:alert(1)');
     expect(win.posted).toEqual([
       { type: 'openExternal', url: 'https://github.com/BryanSant/syre/pull/1' },
       { type: 'openExternal', url: 'https://example.com/docs' },
     ]);
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/command/t-1?x=1');
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/work/t-1?x=1');
   });
 });
 

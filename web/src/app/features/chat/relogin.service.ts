@@ -80,7 +80,7 @@ export class ReloginService {
       h,
     ]);
     this.request.set(null);
-    void this.router.navigate(['/command'], { queryParams: { login: h.ptyId } });
+    void this.router.navigate(['/work'], { queryParams: { login: h.ptyId } });
   }
 
   /** Cancels a handover login PTY on the worker and closes its tab. */
@@ -102,7 +102,7 @@ export class ReloginService {
     if (!existed) return;
     this.handovers.update((list) => list.filter((h) => h.ptyId !== ptyId));
     if (this.isHandoverRoute(ptyId)) {
-      void this.router.navigate(['/command']);
+      void this.router.navigate(['/work']);
     }
   }
 

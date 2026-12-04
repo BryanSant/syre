@@ -1,6 +1,6 @@
 # Review and Delivery Modes (SYR-H50YW)
 
-The Work board is private between the user and their agents:
+The Plan board is private between the user and their agents:
 
 - **Review** means the agent finished work with git changes and is asking for sign-off.
 - **Request changes** sends the note back to the agent (steering a running session or starting a follow-up session in the same checkout); the agent keeps working on the same branch.
@@ -37,7 +37,7 @@ Direct delivery and plain-git helpers never disturb the user's own checkout:
 
 ## Review Panel & Auditability
 
-- `GET /api/tasks/{id}/delivery` computes the delivery preview so the Work review panel always states what Approve will do (for example, `Approve → squash-merge into main and push`, `Approve → merge PR #12 (squash) when checks pass`, or `Approve → push to fork and open a PR against upstream`).
+- `GET /api/tasks/{id}/delivery` computes the delivery preview so the Plan review panel always states what Approve will do (for example, `Approve → squash-merge into main and push`, `Approve → merge PR #12 (squash) when checks pass`, or `Approve → push to fork and open a PR against upstream`).
 - All review decisions and delivery outcomes are recorded on the task timeline (`review` and `delivery` events, preserved by retention) and in the fleet audit log (`task.review`, `task.deliver`).
 
 ## Stacked Tickets and Delivery

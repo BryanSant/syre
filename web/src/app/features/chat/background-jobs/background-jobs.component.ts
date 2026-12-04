@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { JobDetail, SessionActivity } from '../../../core/models/activity.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
-import { askAvailability } from '../../../modes/fleet/fleet-logic';
+import { askAvailability } from '../../../views/fleet/fleet-logic';
 import { IconComponent } from '../../../shared/icon.component';
 import { spinnerStateOf } from '../../../shared/spinner-logic';
 import { TooltipDirective } from '../../../shared/tooltip.directive';

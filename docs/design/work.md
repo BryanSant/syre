@@ -318,7 +318,7 @@ type Tracker interface {
 
 ## Board
 
-The Work mode board reads tickets (and ad-hoc tasks) instead of raw tasks. Columns map from
+The Plan view board reads tickets (and ad-hoc tasks) instead of raw tasks. Columns map from
 status categories; swimlanes are Expedite plus one per Initiative or Epic (user's choice).
 Ticket cards show the lease (machine, agent), attempt count, last digest line and blockers.
 The same service layer backs the board, REST and the Executor's MCP tools.

@@ -10,7 +10,7 @@ import { ElicitationAnswer } from './transcript/elicitation-card.component';
 import { ActivityStore } from '../../core/state/activity.store';
 import { chatAlive } from '../../core/state/activity-logic';
 import { FleetStore } from '../../core/state/fleet.store';
-import { ModeUiStore } from '../../modes/mode-ui.store';
+import { ViewUiStore } from '../../views/view-ui.store';
 import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
 import { ChatComposerComponent, ComposerSubmit } from './composer/chat-composer.component';
 import { ComposerSelection, emptySelection, findModel, normalizeSelection } from './composer/composer-logic';
@@ -204,7 +204,7 @@ export class SessionChatComponent {
   private readonly socket = inject(SyreSocketService);
   private readonly activityStore = inject(ActivityStore);
   private readonly relogin = inject(ReloginService);
-  private readonly ui = inject(ModeUiStore, { optional: true });
+  private readonly ui = inject(ViewUiStore, { optional: true });
   private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
   readonly composer = viewChild(ChatComposerComponent);
   readonly transcriptView = viewChild(ChatTranscriptComponent);

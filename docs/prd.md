@@ -187,7 +187,7 @@ See [design/autopilot.md](design/autopilot.md).
 
 - **[have]** Fleet tree, chats with agents, terminal tabs, telemetry, usage footer, approval/model/effort pickers, first-run setup, mobile layout.
 - **[have]** Deep links using sids (`/<sid>` short links and `/<mode>/<sid>`).
-- **[gap]** Work board on tickets with Play/Pause, directive badges on machines, and ticket detail with attempts and digests.
+- **[gap]** Plan board on tickets with Play/Pause, directive badges on machines, and ticket detail with attempts and digests.
 - **[gap]** Activity view of *all* sessions (managed and observed) per machine with their resource use, plus "other load".
 - **[gap]** Machine detail: capacity vs headroom, policy, guardrails (mode and reserve shown today), recent history.
 - **[gap]** Placement explanations on tasks; work-key profile and history pages; migration timeline.

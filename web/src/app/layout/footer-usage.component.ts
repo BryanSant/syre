@@ -30,7 +30,7 @@ import {
   providerAgentLabel,
   providerDirectiveLines,
   providerDirectiveTooltip,
-} from '../modes/fleet/fleet-logic';
+} from '../views/fleet/fleet-logic';
 import { PolicyDirective } from '../core/models/syre.models';
 
 /**

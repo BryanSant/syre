@@ -13,7 +13,7 @@ import { Project } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { formatDuration } from '../../core/state/questions-logic';
-import { ModeUiStore } from '../../modes/mode-ui.store';
+import { ViewUiStore } from '../../views/view-ui.store';
 
 /**
  * Settings → Questions (PRD §5.8b): question quality over the last week, 3-level
@@ -173,7 +173,7 @@ import { ModeUiStore } from '../../modes/mode-ui.store';
 export class QuestionInsightsComponent implements OnInit {
   private readonly api = inject(ApiClientService);
   readonly fleet = inject(FleetStore);
-  private readonly ui = inject(ModeUiStore);
+  private readonly ui = inject(ViewUiStore);
 
   readonly metrics = signal<QuestionMetrics | null>(null);
   readonly settings = signal<QuestionSettings>({

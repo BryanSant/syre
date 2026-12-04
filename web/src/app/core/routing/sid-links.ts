@@ -45,7 +45,7 @@ export function parseSid(value: string): ParsedSid | null {
 }
 
 /**
- * Resolves a mode-agnostic `/<sid>` short link to its canonical mode route.
+ * Resolves a view-agnostic `/<sid>` short link to its canonical view route.
  * Returns `null` when `sid` is not a recognized short ID.
  */
 export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}): string | null {
@@ -56,7 +56,7 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
   switch (parsed.prefix) {
     case 't':
     case 'c':
-      return phone ? `/inbox/${sid}` : `/command/${sid}`;
+      return phone ? `/inbox/${sid}` : `/work/${sid}`;
     case 'm':
       return `/fleet/${sid}`;
     case 'mc':
@@ -65,7 +65,7 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
     case 'p':
     case 'r':
     case 'tk':
-      return phone ? '/inbox' : '/work';
+      return phone ? '/inbox' : '/plan';
     case 'q':
     case 'rq':
     case 'o':
@@ -73,19 +73,19 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
     case 'h':
     case 'dv':
     case 'pc':
-      return phone ? '/inbox' : '/command';
+      return phone ? '/inbox' : '/work';
   }
 }
 
 /**
  * A route's sid in the form records carry: lowercase when it is a short ID in any case
- * (/command/T-7QK3M opens t-7qk3m), else unchanged.
+ * (/work/T-7QK3M opens t-7qk3m), else unchanged.
  */
 export function routeSid(value: string): string {
   return parseSid(value) ? value.toLowerCase() : value;
 }
 
-/** Builds a shareable mode-agnostic short link (`<origin>/<sid>`). */
+/** Builds a shareable view-agnostic short link (`<origin>/<sid>`). */
 export function sidUrl(sid: string, origin = typeof location === 'undefined' ? '' : location.origin): string {
   return `${origin.replace(/\/+$/, '')}/${sid}`;
 }

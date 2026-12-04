@@ -20,7 +20,7 @@ import { QuestionCardComponent } from './question-card.component';
 import { NeedsYouDialogComponent } from '../needs-you/needs-you-dialog.component';
 import { NeedsYouGroupComponent } from '../needs-you/needs-you-group.component';
 import { NeedsYouItemComponent } from '../needs-you/needs-you-item.component';
-import { NeedsYouRailComponent } from '../../modes/command/needs-you-rail.component';
+import { NeedsYouRailComponent } from '../../views/work/needs-you-rail.component';
 import { SideConversationComponent } from './side-conversation.component';
 
 const NOW = Date.parse('2026-11-23T12:00:00Z');

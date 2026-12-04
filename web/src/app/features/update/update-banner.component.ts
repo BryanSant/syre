@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { UpdateStore, busyLine, clock } from '../../core/state/update.store';
-import { ModeUiStore } from '../../modes/mode-ui.store';
+import { ViewUiStore } from '../../views/view-ui.store';
 import { IconComponent } from '../../shared/icon.component';
 
 /**
@@ -28,7 +28,7 @@ import { IconComponent } from '../../shared/icon.component';
 })
 export class UpdateBannerComponent {
   readonly store = inject(UpdateStore);
-  readonly ui = inject(ModeUiStore);
+  readonly ui = inject(ViewUiStore);
 
   readonly canForce = computed(() => this.store.closed().some((m) => m.state === 'waiting'));
 

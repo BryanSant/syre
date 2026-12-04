@@ -283,7 +283,7 @@ test.describe('Work context (desktop)', () => {
 
   test('ticket panel Work on it: project, ticket and repo collapse into the summary; branch is feat/<ticket-ref>', async ({ page }) => {
     const env = loadEnv();
-    await signIn(page, env, `/work/${fx.feature.sid}`);
+    await signIn(page, env, `/plan/${fx.feature.sid}`);
     const panel = ticketPanel(page);
     await expect(panel).toHaveAttribute('data-ticket', fx.feature.sid);
     await expect(panel.getByTestId('ticket-repos')).toContainText(fx.repo.name);
@@ -310,7 +310,7 @@ test.describe('Work context (desktop)', () => {
     const env = loadEnv();
     await hub(env, 'PATCH', `/api/projects/${fx.project.id}`, { branch_template: '{project}/{ref}' });
     try {
-      await signIn(page, env, `/work/${fx.feature.sid}`);
+      await signIn(page, env, `/plan/${fx.feature.sid}`);
       await ticketPanel(page).getByTestId('ticket-work-on-it').click();
       const d = dialog(page);
       await expect(d).toBeVisible();
@@ -323,7 +323,7 @@ test.describe('Work context (desktop)', () => {
 
   test('palette New agent chat… on a ticket prefills it; the branch type follows the ticket kind', async ({ page }) => {
     const env = loadEnv();
-    await signIn(page, env, `/work/${fx.bug.sid}`);
+    await signIn(page, env, `/plan/${fx.bug.sid}`);
     await expect(ticketPanel(page)).toHaveAttribute('data-ticket', fx.bug.sid);
     await palette(page, 'New agent chat…');
 
@@ -350,7 +350,7 @@ test.describe('Work context (desktop)', () => {
 
   test('Projects Chat here: project and repo are known, the work item is asked; no branch until there is one', async ({ page }) => {
     const env = loadEnv();
-    await signIn(page, env, '/work');
+    await signIn(page, env, '/plan');
     await page.getByTestId('open-projects').click();
     await page.getByRole('button', { name: `Start a chat in ${fx.repo.name}` }).click();
 
@@ -435,7 +435,7 @@ test.describe('Work context (desktop)', () => {
     const env = loadEnv();
     const posts = recordSessions(page);
     // The board passes the open ticket's project.
-    await signIn(page, env, `/work/${fx.feature.sid}`);
+    await signIn(page, env, `/plan/${fx.feature.sid}`);
     await expect(ticketPanel(page)).toHaveAttribute('data-ticket', fx.feature.sid);
     await page.getByTestId('new-task').click();
 
@@ -480,7 +480,7 @@ test.describe('Work context (desktop)', () => {
     expect(tk.ticket.kind).toBe('chore');
     expect(tk.repo_bindings).toEqual([expect.objectContaining({ repo_id: fx.repo.id, target_branch: branch })]);
 
-    await page.goto(`${env.baseURL}/work`);
+    await page.goto(`${env.baseURL}/plan`);
     const card = page.getByTestId('work-board').locator(`[data-card="${tk.ticket.sid}"]`);
     await expect(card).toContainText(title);
     await expect.poll(() => card.evaluate((el) => el.closest('[data-cell]')?.getAttribute('data-cell') ?? '')).toBe('running');
@@ -497,7 +497,7 @@ test.describe('Work context (desktop)', () => {
     // clock past that, so Live work shows its empty state with the Terminal button.
     await page.clock.install({ time: Date.now() + 6 * 60_000 });
     const posts = recordSessions(page);
-    await signIn(page, env, '/command');
+    await signIn(page, env, '/work');
     const term = page.getByTestId('live-work-terminal');
     await expect(term).toBeVisible();
 
@@ -531,16 +531,16 @@ test.describe('Work context (desktop)', () => {
     expect(sent['project_id']).toBeUndefined();
     expect(sent['ticket_id']).toBeUndefined();
     const task = await hub<{ task_sid: string }>(env, 'GET', `/api/tasks/${task_id}`);
-    await expect(page).toHaveURL(new RegExp(`/command/${task.task_sid}$`));
+    await expect(page).toHaveURL(new RegExp(`/work/${task.task_sid}$`));
     await expect(d).toHaveCount(0);
   });
 
   test('Command + and the palette: New terminal is one click, Terminal in a project… asks', async ({ page }) => {
     const env = loadEnv();
     const posts = recordSessions(page);
-    await signIn(page, env, '/command');
+    await signIn(page, env, '/work');
 
-    await page.getByTestId('command-new').click();
+    await page.getByTestId('work-new').click();
     await page.getByTestId('command-terminal-in-project').click();
     const d = dialog(page);
     await expect(d.getByTestId('dispatch-kind-terminal')).toHaveAttribute('aria-pressed', 'true');
@@ -566,7 +566,7 @@ test.describe('Work context (desktop)', () => {
     expect(res.status()).toBe(201);
     started.push(((await res.json()) as { task_id: string }).task_id);
     expect(posts[0].postDataJSON()).toMatchObject({ session_kind: 'terminal', repo_path: '~', worker_selector: { worker_id: fx.box.id } });
-    await expect(page).toHaveURL(/\/command\/[^/]+$/);
+    await expect(page).toHaveURL(/\/work\/[^/]+$/);
     await expect(d).toHaveCount(0);
   });
 });
@@ -586,7 +586,7 @@ test.describe('Work context (phone)', () => {
     const t = await hub<Ticket>(env, 'POST', '/api/tickets', { project_id: project.id, kind: 'bug', title: `Fix the phone sheet ${stamp}`, status: 'backlog' });
     await hub(env, 'PUT', `/api/tickets/${t.id}/repos/${repo.id}`, {});
 
-    await signIn(page, env, `/work/${t.sid}`);
+    await signIn(page, env, `/plan/${t.sid}`);
     const panel = page.getByRole('dialog', { name: 'Ticket' }).getByTestId('ticket-panel');
     await expect(panel).toHaveAttribute('data-ticket', t.sid);
     await expect(panel.getByTestId('ticket-repos')).toContainText(repo.name);

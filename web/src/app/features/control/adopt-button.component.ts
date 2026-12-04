@@ -250,7 +250,7 @@ export class AdoptButtonComponent {
   private openAdopted(res: AdoptObservedResult): void {
     const target = res.chat_sid || res.chat_id;
     if (target) {
-      void this.router.navigate(['/command', target]);
+      void this.router.navigate(['/work', target]);
     }
   }
 }

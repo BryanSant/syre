@@ -240,11 +240,11 @@ describe('Question autonomy and Decisions Audit Log', () => {
     (root.querySelector('[data-testid="decisions-filter-all"]') as HTMLButtonElement).click();
     await settle(fixture);
     (root.querySelector('[data-testid="decision-session-link"]') as HTMLButtonElement).click();
-    expect(navSpy).toHaveBeenCalledWith(['/command', 'c-abc12']);
+    expect(navSpy).toHaveBeenCalledWith(['/work', 'c-abc12']);
     expect(navigatedSpy).toHaveBeenCalled();
 
     (root.querySelector('[data-testid="decision-ticket-link"]') as HTMLButtonElement).click();
-    expect(navSpy).toHaveBeenCalledWith(['/work', 'tk-s7v0f']);
+    expect(navSpy).toHaveBeenCalledWith(['/plan', 'tk-s7v0f']);
 
     // One-click Override / Send Correction on d1.
     const d1Row = root.querySelector('[data-question="q-d1"]') as HTMLElement;

@@ -152,7 +152,7 @@ export class NotificationService {
         title,
         body,
         tag: questionNotificationTag(question.id),
-        url: question.chat_sid ? `/command/${question.chat_sid}` : '/command',
+        url: question.chat_sid ? `/work/${question.chat_sid}` : '/work',
         onClick: () => this.needsYou.open(`q:${question.id}`),
       });
     }
@@ -203,7 +203,7 @@ export class NotificationService {
         title,
         body,
         tag: questionNotificationTag(q.id),
-        url: q.chat_sid ? `/command/${q.chat_sid}` : '/command',
+        url: q.chat_sid ? `/work/${q.chat_sid}` : '/work',
         onClick: () => this.needsYou.open(`q:${q.id}`),
       });
     } else {
@@ -217,7 +217,7 @@ export class NotificationService {
         title: `${batch.length} questions need you`,
         body: `${preview.slice(0, 110)}${extra}`.trim() || 'Open Needs you to respond.',
         tag: QUESTIONS_BURST_TAG,
-        url: '/command',
+        url: '/work',
         onClick: () => this.needsYou.open(),
       });
     }
@@ -389,7 +389,7 @@ export class NotificationService {
       // focused window's "another session" alerts, which the hub never sends.
       if (desktopNotificationsOn() && !pageFocused()) return;
       const { title, body } = this.describe(task, workerName, kind);
-      this.host.notify({ title, body, tag: `syre-task-${task.id}`, url: task.sid ? `/command/${task.sid}` : '/' });
+      this.host.notify({ title, body, tag: `syre-task-${task.id}`, url: task.sid ? `/work/${task.sid}` : '/' });
       return;
     }
     if (typeof window === 'undefined' || !('Notification' in window)) return;

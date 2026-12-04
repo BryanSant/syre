@@ -55,7 +55,7 @@ test('a 100k-line terminal keeps a bounded window and pages the rest in', async 
   test.setTimeout(180_000);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const env = loadEnv();
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
@@ -74,7 +74,7 @@ test('a 100k-line terminal keeps a bounded window and pages the rest in', async 
     await expect
       .poll(async () => (await api<{ activity?: Array<{ task_id?: string; state: string }> }>(page, 'GET', '/api/fleet')).activity?.find((a) => a.task_id === res.task_id)?.state, { timeout: 20_000 })
       .toBe('done');
-    await page.goto(`${env.baseURL}/command/${t.task_sid}`);
+    await page.goto(`${env.baseURL}/work/${t.task_sid}`);
     const vp = page.getByTestId('terminal-viewport');
     await expect(vp).toBeVisible();
     await expect(page.getByTestId('terminal-scrollbar')).toBeVisible({ timeout: 15_000 });

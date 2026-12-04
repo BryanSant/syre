@@ -8,7 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { FleetStore } from '../../core/state/fleet.store';
-import { ModeUiStore } from '../../modes/mode-ui.store';
+import { ViewUiStore } from '../../views/view-ui.store';
 import { IconComponent } from '../icon.component';
 import { PopoverComponent, PopoverTriggerDirective } from '../popover.component';
 import { TooltipDirective } from '../tooltip.directive';
@@ -183,7 +183,7 @@ import {
 })
 export class MachineTargetPickerComponent {
   readonly fleet = inject(FleetStore);
-  private readonly ui = inject(ModeUiStore);
+  private readonly ui = inject(ViewUiStore);
 
   readonly mode = input<'scope' | 'host'>('host');
   /** Scope mode: where work may go. */

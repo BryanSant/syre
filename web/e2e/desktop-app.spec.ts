@@ -166,7 +166,7 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
             (m) =>
               m.type === 'notify' &&
               typeof m['url'] === 'string' &&
-              (m['url'] as string).startsWith('/command/'),
+              (m['url'] as string).startsWith('/work/'),
           );
           return !!note;
         },

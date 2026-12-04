@@ -76,7 +76,7 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
         {
           provide: Router,
           useValue: {
-            url: '/command',
+            url: '/work',
             navigate,
           },
         },
@@ -241,7 +241,7 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
       accountId: 'codex',
       label: 'Codex',
     });
-    expect(navigate).toHaveBeenCalledWith(['/command'], { queryParams: { login: 'pty-login-42' } });
+    expect(navigate).toHaveBeenCalledWith(['/work'], { queryParams: { login: 'pty-login-42' } });
 
     // Cancelling the handover tab sends agent.login.cancel and removes the tab.
     svc.cancelHandover('pty-login-42');

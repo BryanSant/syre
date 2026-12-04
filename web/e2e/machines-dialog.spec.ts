@@ -122,7 +122,7 @@ test.describe('Machines dialog and Executor scope', () => {
     await login(page, env, '/fleet');
     await api(page, 'POST', `/api/workers/${env.workerId}/labels`, { label: 'Work' });
     await api(page, 'POST', '/api/machine-groups', { name: 'Lab', worker_ids: [env.workerId] });
-    await page.goto(`${env.baseURL}/command`);
+    await page.goto(`${env.baseURL}/work`);
     // Earlier specs may have left an Executor chat open: start a new one.
     const chip = page.getByTestId('context-scope');
     await expect(chip).toBeVisible();
@@ -180,7 +180,7 @@ test.describe('Machines dialog and Executor scope', () => {
 
   test("a ticket's Run on is set in the new-ticket form and changed in its panel (SYR-0M4QQ)", async ({ page }) => {
     const env = loadEnv();
-    await login(page, env, '/work');
+    await login(page, env, '/plan');
     await api(page, 'POST', `/api/workers/${env.workerId}/labels`, { label: 'Work' });
     const title = `Run on ${Date.now()}`;
     await page.getByTestId('new-ticket').click();
@@ -210,7 +210,7 @@ test.describe('Machines dialog and Executor scope', () => {
 
   test('Settings → Executor → Runs on picks the machine; an Executor chat says where it runs (SYR-CNMDK)', async ({ page }) => {
     const env = loadEnv();
-    await login(page, env, '/command');
+    await login(page, env, '/work');
     await page.getByRole('button', { name: 'Settings' }).click();
     const section = page.getByTestId('settings-executor-host');
     const chip = section.getByTestId('context-machine');
@@ -225,7 +225,7 @@ test.describe('Machines dialog and Executor scope', () => {
     // A new Executor chat starts there and says so; the line opens the setting.
     const chat = await api<{ id: string; sid: string; worker_id: string }>(page, 'POST', '/api/chats', { title: 'Host check', agent: 'mock', fleet_tools: true });
     expect(chat.worker_id).toBe(env.workerId);
-    await page.goto(`${env.baseURL}/command/${chat.sid}`);
+    await page.goto(`${env.baseURL}/work/${chat.sid}`);
     const line = page.getByTestId('executor-host').first();
     await expect(line).toHaveText(new RegExp(`Executor on ${env.workerName}`));
     await line.click();
@@ -235,7 +235,7 @@ test.describe('Machines dialog and Executor scope', () => {
 
   test('Settings → Fleet → Workspace folder: suggestions, path rules, and the folder an Executor chat starts in (SYR-W3SVZ)', async ({ page }) => {
     const env = loadEnv();
-    await login(page, env, '/command');
+    await login(page, env, '/work');
     await page.getByRole('button', { name: 'Settings' }).click();
     const section = page.getByTestId('settings-workspace-folder');
     const field = section.getByTestId('workspace-folder-input');
@@ -253,7 +253,7 @@ test.describe('Machines dialog and Executor scope', () => {
     await page.keyboard.press('Escape');
 
     // A new Executor chat across all machines starts there; it can pick its own.
-    await page.goto(`${env.baseURL}/command`);
+    await page.goto(`${env.baseURL}/work`);
     const chip = page.getByTestId('context-workspace-folder');
     await expect(chip).toHaveText(/~\/syre-e2e-work/);
     await chip.click();
@@ -302,7 +302,7 @@ test.describe('Machines dialog and Executor scope', () => {
       await expect(row.getByTestId('policy-refusing-badge')).toHaveText('QUIET HOURS');
 
       // The audit log lists what changed.
-      await page.goto(`${env.baseURL}/command`);
+      await page.goto(`${env.baseURL}/work`);
       await page.getByTestId('open-audit').click();
       await expect(page.getByTestId('audit-policy-change').filter({ hasText: 'Max sessions: no limit → 3' }).first()).toBeVisible();
       await page.keyboard.press('Escape');
@@ -315,7 +315,7 @@ test.describe('Machines dialog and Executor scope', () => {
 
   test("a project's At once cap is set in Projects and repos (SYR-WZGZ6)", async ({ page }) => {
     const env = loadEnv();
-    await login(page, env, '/work');
+    await login(page, env, '/plan');
     const projects = await api<Array<{ id: string; sid: string; name: string }> | { projects: Array<{ id: string; sid: string }> }>(page, 'GET', '/api/projects');
     const list = Array.isArray(projects) ? projects : projects.projects;
     const p = list[0];
@@ -335,7 +335,7 @@ test.describe('Machines dialog and Executor scope', () => {
 
   test('Settings → Your name names the hub owner; the login stays on hover (SYR-98VFV)', async ({ page }) => {
     const env = loadEnv();
-    await login(page, env, '/command');
+    await login(page, env, '/work');
     const people = await api<{ owner: string }>(page, 'GET', '/api/people');
     test.skip(!people.owner, 'the hub account has no login');
     try {

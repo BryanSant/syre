@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientService, ApiError } from '../../core/services/api-client.service';
-import { CommandTabsStore } from '../../modes/command/command-tabs.store';
+import { WorkTabsStore } from '../../views/work/work-tabs.store';
 import { FileViewerService } from './file-viewer.service';
 import { saveDeviceEditor } from './editor-links';
 
@@ -11,7 +11,7 @@ function setup(api: Partial<ApiClientService>) {
     providers: [
       { provide: ApiClientService, useValue: api },
       { provide: Router, useValue: {} },
-      { provide: CommandTabsStore, useValue: {} },
+      { provide: WorkTabsStore, useValue: {} },
     ],
   });
   const svc = TestBed.inject(FileViewerService);

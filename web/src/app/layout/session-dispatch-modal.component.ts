@@ -29,7 +29,7 @@ export interface SessionDispatchRequest {
  * New session dialog: starts an agent chat session using the shared chat composer
  * (account chip, model·effort, approval mode, machine · folder context bar).
  */
-import { phoneSignal } from '../modes/media';
+import { phoneSignal } from '../views/media';
 @Component({
   selector: 'app-session-dispatch-modal',
   standalone: true,

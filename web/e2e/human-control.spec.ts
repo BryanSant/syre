@@ -22,7 +22,7 @@ function loadEnv(): E2EEnv {
 }
 
 async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   // Signed out, the login page offers pairing; the recovery key is the fallback.
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
@@ -171,7 +171,7 @@ test.describe('Human control (mock engine)', () => {
 
   test('drains a machine so it receives no new work, then undrains it', async ({ page }) => {
     const env = loadEnv();
-    await page.getByRole('navigation', { name: 'Modes' }).locator('[data-mode="fleet"]').click();
+    await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="fleet"]').click();
     const row = page.getByTestId('fleet-machines').locator(`[data-machine="${env.workerSid}"]`);
     const badge = row.locator('.sy-badge').first();
     await expect(badge).not.toHaveText('DRAINING');

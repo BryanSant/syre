@@ -488,14 +488,14 @@ Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispa
 
 Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler and MCP; PWA; telemetry and packaging) are done, as are the subscription-first chat work, first-run setup, and questions/steering. Autopilot (Phases A1–A7) is built first because it creates the attempt history that placement learns from; visibility and scheduling (Phases 5–11) follow. Each phase is one `ka` epic.
 
-### Phase A1: Work model (tickets, repo registry, leases, DAG; Work board on tickets)
+### Phase A1: Work model (tickets, repo registry, leases, DAG; Plan board on tickets)
 
 - Hub SQLite schema for `projects`, `repos` (per-project repo registry keyed by remote URL with verify/delivery/merge defaults), `tickets` (ka hierarchy `Project > Initiative > Epic > Ticket`, acceptance items, comments, questions, hints, autonomy settings, statuses), `ticket_edges` (`blocked_by` DAG with cycle rejection), and `leases`.
 - Remove `Space` and `Workspace` taxonomy tables (pre-1.0, no migration); keep ad-hoc tasks allowed under a project without a lease or DAG.
 - Atomic SQLite lease claim in the scheduler (`status=running`, TTL default 10m), lease renewal on daemon heartbeat, orphan policy on expiry, and attributed lease breaking by user or Executor.
 - Per-ticket repo bindings (`1..n`) with one worktree provisioned per binding under `<workdir root>/.syre/tickets/<ticket sid>/<repo name>` (clones at `<workdir root>/.syre/clones/<repo name>`), cleaned up on `done` delivery or after failed retention.
 - Agent-facing work tools served by local `syred` over the per-chat MCP relay (`ticket_get`, `ticket_check`, `ticket_comment`, `ticket_followup`, plus existing `ask_user` and `request_user_action`), scoped strictly to the session's own ticket.
-- PWA Work board reading tickets (and ad-hoc tasks) with columns mapped from status categories, Initiative/Epic + Expedite swimlanes, and cards showing lease, attempt count, last digest line and blockers.
+- PWA Plan board reading tickets (and ad-hoc tasks) with columns mapped from status categories, Initiative/Epic + Expedite swimlanes, and cards showing lease, attempt count, last digest line and blockers.
 
 ### Phase A2: Tracker sync (adapter interface; ka adapter via embedded ka library; ka-side engine extraction to pkg/ and external lease authority)
 
@@ -523,7 +523,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 - Board pulse emitter on the hub: debounced (default 20s) push on actionable transitions (completions, `needs_you`, exhausted retries, followups awaiting triage, `needs_decomposition`, expiring directives, board idle) via the fleet-event path for built-in Executors and MCP notification + `pulse` resource for external Executors.
 - Autopilot Play/Pause loop (per project or global, distinct from emergency Pause everything): scheduler dispatches ready tickets in priority/age order, batches `needs_decomposition` or unbound tickets into a pulse for the Executor to decompose via `manage_work`, and turns Play off with a final pulse when idle.
 - Blocker routing and scope handling: worker questions route to the Executor first when allowed (with receipts and override window) while destructive/ambiguous ones stay in Needs you; followups are triaged by the Executor and auto-created under the same epic when `expand_scope` is on.
-- Graceful fleet/project/machine/session stop with configurable grace period before kill and process-group/job-object cleanup (`syre` + `syred`), plus Play/Pause controls on the PWA Work board.
+- Graceful fleet/project/machine/session stop with configurable grace period before kill and process-group/job-object cleanup (`syre` + `syred`), plus Play/Pause controls on the PWA Plan board.
 
 ### Phase A6: Policy directives (timed pause/throttle/drain, provider disable with fallback, usage-limit auto-directives, executor_policy_writes)
 

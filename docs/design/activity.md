@@ -2,7 +2,7 @@
 
 Status: active (pre-alpha). Tickets: SYR-NAYVC (activity), SYR-RJ8P7 (load), SYR-H5BXK
 (narration), SYR-ZAY87 (shells and sub-agents), SYR-G8WA3 (vitals heartbeat, link liveness), SYR-WY5F2 (machine history retention), under the UI rebuild SYR-88NN9. This is the data layer only; the Work, Command
-and Fleet modes render it.
+and Fleet views render it.
 
 ## Session activity
 
@@ -439,7 +439,7 @@ thinking · 3 shells (2 busy) · 2 sub-agents"). Fleet session cards spell it ou
 shell (command, how long it has run a command or "idle", **Ask to stop** / **Kill** with a
 confirmation) and per sub-agent (state dot, title · label, age), and **Clean up all** /
 **Ask the agent to clean up** with two or more shells. A finished session with shells still
-running keeps its card (and its Command line) until they exit. Command's live-work lines
+running keeps its card (and its Work line) until they exit. Work's live-work lines
 use the compact badges and mention the counts ("3 shells · 2 sub-agents", "done 3m ago · 1
 shell left running").
 
@@ -450,9 +450,9 @@ machine(s), load % and cause; every caller also shows a text label, never colour
 `prefers-reduced-motion` stops all animation (static rings and fills; no orbit, no pulse, no blink). Fleet rows put the
 agent's mark in the centre instead of initials, since the row is the machine.
 
-Used in Command's Live work (the project story, `modes/command/live-work-logic.ts`: project
+Used in Work's Live work (the project story, `views/work/live-work-logic.ts`: project
 name, executor headline marked ✦, progress bar done today / running / needs you /
 queued, "N in flight on M machines · K queued", in-flight lines, the queue collapsed, done
 lines fading out over 5 minutes; Other work holds observed sessions and your terminals),
-Fleet's machine rows and session cards, Wall tile headers, Work cards, the session strip,
-Command's footer machine list (heat avatar only) and the phone inbox and fleet.
+Fleet's machine rows and session cards, Observe tile headers, Plan cards, the session strip,
+Work's footer machine list (heat avatar only) and the phone inbox and fleet.

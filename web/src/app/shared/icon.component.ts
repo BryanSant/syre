@@ -452,19 +452,19 @@ import { AGENT_MARKS } from './agent-marks';
           <path d="M8 2.5v7.5m0 0-2.6-2.6M8 10l2.6-2.6" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       }
-      @case ('activity-command') {
+      @case ('nav-work') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
           <rect x="3" y="4" width="18" height="16" rx="2.5"/>
           <path d="m7.5 9.5 3.2 2.5-3.2 2.5M12.5 14.5h4"/>
         </svg>
       }
-      @case ('activity-work') {
+      @case ('nav-plan') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
           <rect x="3" y="4" width="18" height="16" rx="2.5"/>
           <path d="M9 4v16M15 4v16M5.5 8.5h1M5.5 12h1M11.5 8.5h1M11.5 12h1M11.5 15.5h1M17.5 8.5h1"/>
         </svg>
       }
-      @case ('activity-fleet') {
+      @case ('nav-fleet') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
           <rect x="3.5" y="4" width="17" height="6.5" rx="1.8"/>
           <rect x="3.5" y="13.5" width="17" height="6.5" rx="1.8"/>
@@ -473,7 +473,7 @@ import { AGENT_MARKS } from './agent-marks';
           <path d="M11.5 7.25h5M11.5 16.75h5"/>
         </svg>
       }
-      @case ('activity-wall') {
+      @case ('nav-observe') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
           <rect x="3.5" y="3.5" width="7.2" height="7.2" rx="1.5"/>
           <rect x="13.3" y="3.5" width="7.2" height="7.2" rx="1.5"/>

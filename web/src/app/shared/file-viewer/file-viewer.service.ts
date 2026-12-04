@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { ApiError, ApiClientService } from '../../core/services/api-client.service';
 import type { CurrentFile, EditorAvailability, EditorOpenResult, ToolCallDetail } from '../../core/models/file-view.models';
 import { LINK_EDITORS, editorLink, isAbsolutePath, loadDeviceEditor } from './editor-links';
-import { CommandTabsStore } from '../../modes/command/command-tabs.store';
+import { WorkTabsStore } from '../../views/work/work-tabs.store';
 import { FileViewRequest, requestKey } from './file-view-model';
 
 /** A fetch's outcome for the viewer: loading, the value, or a sentence to show. */
@@ -20,7 +20,7 @@ export type Loaded<T> =
 export class FileViewerService {
   private readonly api = inject(ApiClientService);
   private readonly router = inject(Router);
-  private readonly tabs = inject(CommandTabsStore);
+  private readonly tabs = inject(WorkTabsStore);
 
   /** The request shown in the dialog, if any. */
   readonly modal = signal<FileViewRequest | null>(null);
@@ -45,7 +45,7 @@ export class FileViewerService {
     const key = requestKey(req);
     if (this.tabs.file(key)) {
       this.modal.set(null);
-      void this.router.navigate(['/command'], { queryParams: { file: key } });
+      void this.router.navigate(['/work'], { queryParams: { file: key } });
       return;
     }
     this.modal.set(req);
@@ -60,7 +60,7 @@ export class FileViewerService {
     const key = requestKey(req);
     this.tabs.addFile(key, req);
     this.modal.set(null);
-    void this.router.navigate(['/command'], { queryParams: { file: key } });
+    void this.router.navigate(['/work'], { queryParams: { file: key } });
   }
 
   /** The hub's detail for a call (null when it holds none), fetched once per call. */

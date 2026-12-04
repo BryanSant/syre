@@ -32,7 +32,7 @@ summaries never shorter than the detail they summarise) and stored in `settings`
   A task that runs again loses its `compacted_at` and is compacted again later.
 - Chats that are busy (`starting`, `working`, `needs_you`) or suspended, held, or waiting
   on an open question or user request.
-- **Pinned work.** A Keep toggle (chat header, Command session strip, Work review panel;
+- **Pinned work.** A Keep toggle (chat header, Work session strip, Plan review panel;
   `PUT /api/{tasks,chats}/{id}/keep`) sets `keep`; pinned tasks and chats, and their
   fleet timeline events, are never compacted.
 

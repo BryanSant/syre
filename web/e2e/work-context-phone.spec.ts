@@ -56,7 +56,7 @@ test.describe('work context on a phone', () => {
     fs.mkdirSync(folder, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: folder });
 
-    await page.goto(`${env.baseURL}/command`);
+    await page.goto(`${env.baseURL}/work`);
     await page.getByRole('button', { name: 'Use recovery key' }).click();
     await page.locator('#token').fill(env.adminToken);
     await page.getByRole('button', { name: 'Sign In' }).click();
@@ -64,7 +64,7 @@ test.describe('work context on a phone', () => {
     const project = await api<{ id: string }>(page, 'POST', '/api/projects', { name: projectName });
     await page.reload();
 
-    await page.getByTestId('command-new').click();
+    await page.getByTestId('work-new').click();
     await page.getByText('New agent chat…').click();
     const dialog = page.getByRole('dialog', { name: 'New session' });
 

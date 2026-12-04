@@ -5,7 +5,7 @@ import { isVersionMismatch, normalizeVersion } from '../core/models/version';
 import { ApiClientService } from '../core/services/api-client.service';
 import { FleetStore } from '../core/state/fleet.store';
 import { provideRouter } from '@angular/router';
-import { FleetModeComponent } from '../modes/fleet/fleet-mode.component';
+import { FleetViewComponent } from '../views/fleet/fleet-view.component';
 import { MachineDetailModalComponent } from './machine-detail-modal.component';
 
 function worker(id: string, version?: string): Worker {
@@ -79,7 +79,7 @@ describe('worker version UI', () => {
       const fleet = TestBed.inject(FleetStore);
       fleet.controllerVersion.set(hubVersion);
       fleet.workers.set(workers);
-      const fixture = TestBed.createComponent(FleetModeComponent);
+      const fixture = TestBed.createComponent(FleetViewComponent);
       fixture.detectChanges();
       return fixture.nativeElement as HTMLElement;
     }

@@ -23,7 +23,7 @@ function loadEnv(): E2EEnv {
 }
 
 async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/command`);
+  await page.goto(`${env.baseURL}/work`);
   // Signed out, the login page offers pairing; the recovery key is the fallback.
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
@@ -251,7 +251,7 @@ test.describe('Questions on a phone (390px)', () => {
     await expect(page.locator(`[data-testid="mobile-needs-you"] [data-question="${sid}"]`)).toHaveCount(0);
     // Back in the executor chat, the agent got the answer.
     await page.goBack();
-    await expect(page).toHaveURL(/\/command$/);
+    await expect(page).toHaveURL(/\/work$/);
     await expect(assistant(chat, 'Side conversation:')).toBeVisible();
   });
 });

@@ -49,8 +49,8 @@
   --sy-executor-tab-bg-active: rgba(3, 101, 179, 0.3);
   --sy-executor-tab-bg-focus: rgba(3, 101, 179, 0.34);
   --sy-executor-tab-accent: var(--sy-blue);
-  --sy-activity-active-bg: rgba(255, 255, 255, 0.09);
-  --sy-activity-active-fg: #ffffff;
+  --sy-nav-active-bg: rgba(255, 255, 255, 0.09);
+  --sy-nav-active-fg: #ffffff;
   /* Suspended (frozen by the user / Pause everything) */
   --sy-violet: #b4a7f5;
   --sy-violet-soft: rgba(180, 167, 245, 0.14);
@@ -163,8 +163,8 @@
   --sy-border: #bdc4d0;
   --sy-border-subtle: rgba(0, 0, 0, 0.112);
   --sy-hairline: rgba(0, 0, 0, 0.148);
-  --sy-activity-active-bg: rgba(3, 101, 179, 0.14);
-  --sy-activity-active-fg: #035596;
+  --sy-nav-active-bg: rgba(3, 101, 179, 0.14);
+  --sy-nav-active-fg: #035596;
 
   --sy-text: #111318;
   --sy-text-secondary: #353840;

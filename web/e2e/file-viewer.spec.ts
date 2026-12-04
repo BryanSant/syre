@@ -61,7 +61,7 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
     agent: 'mock',
     cwd: repo,
   });
-  await page.goto(`${env.baseURL}/command/${chat.sid}`);
+  await page.goto(`${env.baseURL}/work/${chat.sid}`);
   const reply = page.locator('sy-session-tab').getByTestId('composer-input');
   await reply.fill('mock_edit_file please');
   await reply.press('Enter');
@@ -124,8 +124,8 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   // Docked: a Command tab named for the file, kept across a reload, closable.
   await modal.getByTestId('file-viewer-dock').click();
   await expect(modal).toHaveCount(0);
-  await expect(page).toHaveURL(/\/command\?file=/);
-  const tabs = page.getByTestId('command-tabs');
+  await expect(page).toHaveURL(/\/work\?file=/);
+  const tabs = page.getByTestId('work-tabs');
   const fileTab = tabs.locator('[data-tab^="file-"] [role="tab"]');
   await expect(fileTab).toHaveAttribute('aria-selected', 'true');
   await expect(fileTab).toHaveText('plan.go');
@@ -140,7 +140,7 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   const editAgain = card('Edit');
   await editAgain.locator('button[aria-expanded]').click();
   await editAgain.getByTestId('tool-open-file').click();
-  await expect(page).toHaveURL(/\/command\?file=/);
+  await expect(page).toHaveURL(/\/work\?file=/);
   await expect(modal).toHaveCount(0);
 
   await page.locator('[data-testid^="close-tab-file-"]').click();
@@ -214,7 +214,7 @@ test('README previews render linked media, charts, and other file types', async 
     agent: 'mock',
     cwd: repo,
   });
-  await page.goto(`${env.baseURL}/command/${chat.sid}`);
+  await page.goto(`${env.baseURL}/work/${chat.sid}`);
   const reply = page.locator('sy-session-tab').getByTestId('composer-input');
   await reply.fill('Read the media guide');
   await reply.press('Enter');

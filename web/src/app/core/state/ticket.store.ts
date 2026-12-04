@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Task, Ticket, TicketComment, TicketDigestLine, TicketEdge, TicketRepoBinding } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
-import { digestLineFromJSON } from '../../modes/work/board-logic';
+import { digestLineFromJSON } from '../../views/plan/board-logic';
 import { ticketMatchesId } from '../models/ticket-label';
 
 /**

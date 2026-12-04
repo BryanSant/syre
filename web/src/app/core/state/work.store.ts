@@ -10,7 +10,7 @@ import { ExecutorStore } from './executor.store';
 import { QuestionsStore } from './questions.store';
 import { TakenControlStore } from './taken-control.store';
 import { AgentChatStore } from './agent-chat.store';
-import { terminalState } from '../../modes/command/live-work-logic';
+import { terminalState } from '../../views/work/live-work-logic';
 import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, spinnerDetailOf, spinnerMachine, spinnerStateOf } from '../../shared/spinner-logic';
 import { ProjectGroup, WorkColumn, WorkItem, buildWorkItems, groupByProject } from './work-logic';
 

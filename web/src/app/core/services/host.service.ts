@@ -80,7 +80,7 @@ export function hostInfo(
   return h;
 }
 
-/** A path in the app: "/command/t-1", never "//host" or a URL. */
+/** A path in the app: "/work/t-1", never "//host" or a URL. */
 export function isAppPath(p: unknown): p is string {
   return typeof p === 'string' && p.startsWith('/') && !p.startsWith('//') && !/[\\\r\n]/.test(p);
 }

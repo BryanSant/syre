@@ -3,8 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientService } from '../core/services/api-client.service';
 import { provideRouter } from '@angular/router';
-import { FleetModeComponent } from '../modes/fleet/fleet-mode.component';
-import { ModePaletteComponent } from '../modes/mode-palette.component';
+import { FleetViewComponent } from '../views/fleet/fleet-view.component';
+import { QuickPaletteComponent } from '../views/quick-palette.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 
 @Component({
@@ -115,9 +115,9 @@ describe('accessibility', () => {
     });
   });
 
-  describe('ModePaletteComponent', () => {
+  describe('QuickPaletteComponent', () => {
     it('exposes combobox/listbox semantics and tracks the active option', async () => {
-      const fixture = TestBed.createComponent(ModePaletteComponent);
+      const fixture = TestBed.createComponent(QuickPaletteComponent);
       document.body.appendChild(fixture.nativeElement);
       fixture.detectChanges();
       await fixture.whenStable();
@@ -143,7 +143,7 @@ describe('accessibility', () => {
 
   describe('Fleet heat range', () => {
     it('is a labelled radiogroup with one checked option', async () => {
-      const fixture = TestBed.createComponent(FleetModeComponent);
+      const fixture = TestBed.createComponent(FleetViewComponent);
       fixture.detectChanges();
       await fixture.whenStable();
       const root = fixture.nativeElement as HTMLElement;
