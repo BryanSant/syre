@@ -295,6 +295,8 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 	}
 	leaseTTL := h.ticketLeaseTTL(ctx)
 	fleetUnit := fleetDispatchUnitFromMap(saved)
+	fleetRouting := fleetRoutingPolicyFromMap(saved)
+	routingCounts := h.activeRoutingCounts(ctx)
 
 	// Load project tickets once per active project that has dispatchable work so
 	// ready-queue ordering (dispatch_unit) and epic machine affinity (epic_affinity)
@@ -364,11 +366,50 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 
 		pinnedAgent := strings.TrimSpace(tk.Hints.Agent) != ""
 		agent := strings.TrimSpace(tk.Hints.Agent)
-		if agent == "" {
+		model := strings.TrimSpace(tk.Hints.Model)
+		effort := strings.TrimSpace(tk.Hints.Effort)
+		accountID := ""
+		var routingDec *RoutingDecision
+		bestOnMachineRule := false
+		var routingPolicy *store.RoutingPolicy
+		var routingTicketCtx RoutingTicketContext
+		if !pinnedAgent {
+			routingPolicy = mergeRoutingPolicies(fleetRouting, autopilotProjects[tk.ProjectID].RoutingPolicy)
+			if routingPolicy != nil {
+				routingTicketCtx = h.routingTicketContext(ctx, tk, projTickets[tk.ProjectID])
+				if rule, _, matched := matchingRoutingRule(routingPolicy, store.RoutingStageImplement, routingTicketCtx); matched {
+					if rule.Strategy == store.RoutingStrategyBestOnMachine {
+						bestOnMachineRule = true
+					} else {
+						idx, _ := h.loadProviderIndex(ctx)
+						rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
+							Stage:         store.RoutingStageImplement,
+							Ticket:        routingTicketCtx,
+							ProviderIndex: idx,
+							ActiveCounts:  routingCounts,
+						})
+						routingDec = &rd
+						if rd.WaitForReset {
+							continue
+						}
+						if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
+							agent = rd.Selected.Agent
+							accountID = rd.Selected.AccountID
+							if model == "" {
+								model = rd.Selected.Model
+							}
+							if effort == "" {
+								effort = rd.Selected.Effort
+							}
+						}
+					}
+				}
+			}
+		}
+		if agent == "" && !bestOnMachineRule {
 			agent = defaultAgent
 		}
-		model := strings.TrimSpace(tk.Hints.Model)
-		if model == "" {
+		if model == "" && !bestOnMachineRule {
 			model = defaultModel
 		}
 
@@ -406,21 +447,63 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		var scopeRejected []Rejection
 		eligible, scopeRejected = filterScope(eligible, h.ticketScope(ctx, tk.ID))
 
-		dec, idx := h.applyProviderPlacement(ctx, agent, "", pinnedAgent, eligible)
-		if dec.Wait {
-			continue
+		var (
+			dec providerDecision
+			idx providerIndex
+		)
+		if bestOnMachineRule {
+			idx, _ = h.loadProviderIndex(ctx)
+			eligible = filterProviderWorkers(eligible, "", idx)
+		} else {
+			dec, idx = h.applyProviderPlacement(ctx, agent, accountID, pinnedAgent, eligible)
+			if dec.Wait {
+				continue
+			}
+			agent = dec.Agent
+			if dec.AccountID != "" {
+				accountID = dec.AccountID
+			}
+			eligible = filterProviderWorkers(eligible, agent, idx)
 		}
-		agent = dec.Agent
-		eligible = filterProviderWorkers(eligible, agent, idx)
 		ticketKey := h.workKeyFor(ctx, store.Attempt{TicketID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
 		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), ticketKey)
 		affPlan, affFn := h.epicAffinityForTicketWithTickets(ctx, tk.ProjectID, tk.ID, projTickets[tk.ProjectID], passEpicWorkers)
-		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, "", true)
+		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, true)
 		popts.EpicAffinity = affFn
 		w, pout, ok := SelectWorkerScored(eligible, counts, sel, agent, permMode, popts)
 		pout.Rejected = append(scopeRejected, pout.Rejected...)
 		if !ok {
 			continue
+		}
+		if bestOnMachineRule {
+			rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
+				Stage:           store.RoutingStageImplement,
+				Ticket:          routingTicketCtx,
+				ProviderIndex:   idx,
+				ActiveCounts:    routingCounts,
+				MachineAccounts: h.workerAccounts(ctx, w.ID),
+				MachineAgents:   w.Agents,
+			})
+			routingDec = &rd
+			if rd.WaitForReset {
+				continue
+			}
+			if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
+				agent = rd.Selected.Agent
+				accountID = rd.Selected.AccountID
+				if model == "" {
+					model = rd.Selected.Model
+				}
+				if effort == "" {
+					effort = rd.Selected.Effort
+				}
+			}
+			if agent == "" {
+				agent = defaultAgent
+			}
+			if model == "" {
+				model = defaultModel
+			}
 		}
 		if agent == "" {
 			agent = pickAllowedAgent(w, idx)
@@ -428,7 +511,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 				continue
 			}
 		}
-		if h.checkAccountLoggedIn(ctx, w.ID, agent, "") != nil {
+		if h.checkAccountLoggedIn(ctx, w.ID, agent, accountID) != nil {
 			continue
 		}
 
@@ -459,6 +542,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			peak:         peak,
 			dispatchUnit: dispatchUnit,
 			epicAffinity: affPlan.explain(w, true),
+			routing:      routingDec,
 		})
 
 		pkt, err := h.CompileDispatchPacket(ctx, claimedTk.ID, PacketOptions{WorkerID: w.ID})
@@ -486,6 +570,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			WorkerID:   w.ID,
 			Agent:      agent,
 			Model:      model,
+			Effort:     effort,
 			FleetTools: false,
 			ProjectID:  tk.ProjectID,
 			TaskID:     taskID,
@@ -494,8 +579,8 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			Status:     protocol.ChatStatusStarting,
 			CreatedAt:  now,
 			UpdatedAt:  now,
-			// The account the scorer chose on this machine (most quota left; SYR-NCEHE).
-			AccountID: chosenAccount(pout, w.ID),
+			// The account chosen by routing policy or the placement scorer (most quota left; SYR-NCEHE).
+			AccountID: firstNonEmpty(accountID, chosenAccount(pout, w.ID)),
 		}
 		h.resolveChatTarget(ctx, &cs)
 		if h.ticketApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
@@ -547,6 +632,12 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			continue
 		}
 		h.broadcastFleetUpdate("chat_session", cs)
+		if cs.AccountID != "" {
+			routingCounts[cs.AccountID]++
+		}
+		if ag := strings.ToLower(strings.TrimSpace(cs.Agent)); ag != "" {
+			routingCounts[ag]++
+		}
 
 		attemptN := h.beginAttempt(ctx, store.Attempt{
 			TicketID:     tk.ID,

@@ -65,7 +65,31 @@ func unmarshalAutonomy(raw string) store.AutonomyPolicy {
 	return a
 }
 
-const projectColumns = `id, sid, name, is_default, headline, headline_at, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, created_at`
+func marshalRoutingPolicy(p *store.RoutingPolicy) (string, error) {
+	p = store.NormalizeRoutingPolicy(p)
+	if p == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func unmarshalRoutingPolicy(raw string) *store.RoutingPolicy {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	var p store.RoutingPolicy
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return nil
+	}
+	return store.NormalizeRoutingPolicy(&p)
+}
+
+const projectColumns = `id, sid, name, is_default, headline, headline_at, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, routing_policy_json, created_at`
 
 func nullableBoolToSQL(b *bool) any {
 	if b == nil {
@@ -76,18 +100,19 @@ func nullableBoolToSQL(b *bool) any {
 
 func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error) {
 	var (
-		p               store.Project
-		isDef           int
-		headlineAt      sql.NullString
-		autonomyJSON    string
-		autopilot       int
-		autopilotPaused int
-		epicAffinity    sql.NullInt64
-		createdAt       string
+		p                 store.Project
+		isDef             int
+		headlineAt        sql.NullString
+		autonomyJSON      string
+		autopilot         int
+		autopilotPaused   int
+		epicAffinity      sql.NullInt64
+		routingPolicyJSON string
+		createdAt         string
 	)
 	if err := scanner.Scan(
 		&p.ID, &p.SID, &p.Name, &isDef, &p.Headline, &headlineAt,
-		&p.VerifyCmd, &autonomyJSON, &autopilot, &autopilotPaused, &p.DeliveryMode, &p.MergeStyle, &p.MaxConcurrent, &p.ContainerImage, &p.Containerfile, &p.BranchTemplate, &p.DispatchUnit, &epicAffinity, &createdAt,
+		&p.VerifyCmd, &autonomyJSON, &autopilot, &autopilotPaused, &p.DeliveryMode, &p.MergeStyle, &p.MaxConcurrent, &p.ContainerImage, &p.Containerfile, &p.BranchTemplate, &p.DispatchUnit, &epicAffinity, &routingPolicyJSON, &createdAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Project{}, store.ErrNotFound
@@ -103,6 +128,7 @@ func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error)
 		v := epicAffinity.Int64 != 0
 		p.EpicAffinity = &v
 	}
+	p.RoutingPolicy = unmarshalRoutingPolicy(routingPolicyJSON)
 	p.CreatedAt = parseTime(createdAt)
 	return p, nil
 }
@@ -116,6 +142,9 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 	if p.DispatchUnit != "" && !store.ValidDispatchUnit(p.DispatchUnit) {
 		return fmt.Errorf("%w: invalid dispatch_unit %q", store.ErrInvalidWork, p.DispatchUnit)
 	}
+	if err := store.ValidateRoutingPolicy(p.RoutingPolicy); err != nil {
+		return fmt.Errorf("%w: %v", store.ErrInvalidWork, err)
+	}
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = time.Now().UTC()
 	}
@@ -126,10 +155,14 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 	if err != nil {
 		return err
 	}
+	routingPolicyJSON, err := marshalRoutingPolicy(p.RoutingPolicy)
+	if err != nil {
+		return err
+	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO projects (id, sid, name, is_default, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, p.ID, p.SID, p.Name, boolToInt(p.IsDefault), p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), formatTime(p.CreatedAt))
+		INSERT INTO projects (id, sid, name, is_default, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, routing_policy_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, p.ID, p.SID, p.Name, boolToInt(p.IsDefault), p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, formatTime(p.CreatedAt))
 	if isUniqueConstraint(err) {
 		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
 	}
@@ -150,15 +183,22 @@ func (s *SQLiteStore) UpdateProject(ctx context.Context, p store.Project) error 
 	if p.DispatchUnit != "" && !store.ValidDispatchUnit(p.DispatchUnit) {
 		return fmt.Errorf("%w: invalid dispatch_unit %q", store.ErrInvalidWork, p.DispatchUnit)
 	}
+	if err := store.ValidateRoutingPolicy(p.RoutingPolicy); err != nil {
+		return fmt.Errorf("%w: %v", store.ErrInvalidWork, err)
+	}
 	autonomyJSON, err := marshalAutonomy(p.Autonomy)
+	if err != nil {
+		return err
+	}
+	routingPolicyJSON, err := marshalRoutingPolicy(p.RoutingPolicy)
 	if err != nil {
 		return err
 	}
 	err = s.execOne(ctx, `
 		UPDATE projects
-		SET name = ?, verify_cmd = ?, autonomy_json = ?, autopilot = ?, autopilot_paused = ?, delivery_mode = ?, merge_style = ?, max_concurrent = ?, container_image = ?, containerfile = ?, branch_template = ?, dispatch_unit = ?, epic_affinity = ?
+		SET name = ?, verify_cmd = ?, autonomy_json = ?, autopilot = ?, autopilot_paused = ?, delivery_mode = ?, merge_style = ?, max_concurrent = ?, container_image = ?, containerfile = ?, branch_template = ?, dispatch_unit = ?, epic_affinity = ?, routing_policy_json = ?
 		WHERE id = ?
-	`, p.Name, p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), p.ID)
+	`, p.Name, p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, p.ID)
 	if isUniqueConstraint(err) {
 		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
 	}

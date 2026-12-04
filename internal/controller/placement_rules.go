@@ -107,6 +107,7 @@ type PlacementDetail struct {
 	Known        bool                 `json:"known,omitzero"`
 	DispatchUnit string               `json:"dispatch_unit,omitempty"`
 	EpicAffinity *EpicAffinityExplain `json:"epic_affinity,omitzero"`
+	Routing      *RoutingDecision     `json:"routing,omitzero"`
 }
 
 // deciderOf names who placed work: the user, the Orchestrator, or the scheduler.
@@ -131,6 +132,7 @@ func (h *Hub) logPlacement(ctx context.Context, subject, workKey, decider, chose
 		Known:            w.peak > 0,
 		DispatchUnit:     w.dispatchUnit,
 		EpicAffinity:     w.epicAffinity,
+		Routing:          w.routing,
 	}, protocol.JSONOptions)
 	if err != nil {
 		return
@@ -145,6 +147,7 @@ type placementWorkInfo struct {
 	peak         uint64
 	dispatchUnit string
 	epicAffinity *EpicAffinityExplain
+	routing      *RoutingDecision
 }
 
 // placementLogKeep is how long the placement log is kept.
@@ -315,6 +318,7 @@ type PlacementExplanation struct {
 	WorkKey      string               `json:"work_key"`
 	DispatchUnit string               `json:"dispatch_unit,omitempty"`
 	EpicAffinity *EpicAffinityExplain `json:"epic_affinity,omitzero"`
+	Routing      *RoutingDecision     `json:"routing,omitzero"`
 	Detail       PlacementDetail      `json:"detail"`
 }
 

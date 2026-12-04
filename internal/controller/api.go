@@ -278,6 +278,8 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/usage/agents", s.requireBrowserAuth(s.handleAgentUse))
 	s.mux.Handle("POST /api/usage/quotas", s.requireBrowserAuth(s.handleUpsertQuotas))
 	s.mux.Handle("GET /api/autopilot", s.requireBrowserAuth(s.handleGetAutopilot))
+	s.mux.Handle("GET /api/autopilot/routing", s.requireBrowserAuth(s.handleGetAutopilotRouting))
+	s.mux.Handle("PUT /api/autopilot/routing", s.requireBrowserAuth(s.handlePutAutopilotRouting))
 	s.mux.Handle("GET /api/projects", s.requireBrowserAuth(s.handleListProjects))
 	s.mux.Handle("POST /api/projects", s.requireBrowserAuth(s.handleCreateProject))
 	s.registerDiscoveryRoutes()
@@ -939,6 +941,8 @@ type settingsResponse struct {
 	DispatchUnit string `json:"dispatch_unit"`
 	// EpicAffinity prefers keeping sibling tickets of an epic on the same machine (SYR-RMP1P).
 	EpicAffinity bool `json:"epic_affinity"`
+	// RoutingPolicy is the fleet default per-stage model/subscription routing policy (SYR-7PHCM).
+	RoutingPolicy *store.RoutingPolicy `json:"routing_policy,omitzero"`
 	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own).
 	OrchestratorWorkerID string `json:"orchestrator_worker_id"`
 	// RetryLimit is how many times a ticket run failing for a retryable reason runs again.
@@ -1014,6 +1018,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		AutopilotGlobal:          s.hub.autopilotGlobal(ctx),
 		DispatchUnit:             fleetDispatchUnitFromMap(saved),
 		EpicAffinity:             fleetEpicAffinityFromMap(saved),
+		RoutingPolicy:            fleetRoutingPolicyFromMap(saved),
 		OrchestratorPolicyWrites: s.hub.orchestratorPolicyWrites(ctx),
 		OverrideSelfApprove:      s.hub.overrideSelfApprove(ctx),
 		OrchestratorBackend:      store.ChatBackendAgent,

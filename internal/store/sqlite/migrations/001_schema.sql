@@ -69,6 +69,8 @@ CREATE TABLE projects (
     -- Scheduling policy overrides (SYR-RMP1P): '' / NULL inherit fleet default.
     dispatch_unit TEXT NOT NULL DEFAULT '',
     epic_affinity INTEGER,
+    -- Per-stage model/subscription routing overrides (SYR-7PHCM): '' inherits fleet default.
+    routing_policy_json TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL
 );
 

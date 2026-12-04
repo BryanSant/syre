@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"github.com/BryanSant/syre/internal/branchtpl"
@@ -80,6 +81,9 @@ type SettingsUpdate struct {
 	// EpicAffinity enables keeping sibling tickets of an epic on the same machine
 	// when capacity allows (default true; SYR-RMP1P).
 	EpicAffinity *bool `json:"epic_affinity"`
+	// RoutingPolicy configures fleet-default per-stage model/subscription routing
+	// waterfalls and exhaustion policies (SYR-7PHCM).
+	RoutingPolicy *store.RoutingPolicy `json:"routing_policy"`
 }
 
 // applySettings validates, persists and activates a settings change in one place:
@@ -253,6 +257,21 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 	if u.EpicAffinity != nil {
 		updates[epicAffinitySetting] = strconv.FormatBool(*u.EpicAffinity)
 	}
+	if u.RoutingPolicy != nil {
+		if err := store.ValidateRoutingPolicy(u.RoutingPolicy); err != nil {
+			return errInvalidSettings{fmt.Errorf("invalid routing_policy: %w", err)}
+		}
+		norm := store.NormalizeRoutingPolicy(u.RoutingPolicy)
+		if norm == nil {
+			updates[routingPolicySetting] = ""
+		} else {
+			b, err := json.Marshal(norm)
+			if err != nil {
+				return fmt.Errorf("marshal routing_policy: %w", err)
+			}
+			updates[routingPolicySetting] = string(b)
+		}
+	}
 
 	if len(updates) > 0 {
 		if err := s.store.SetSettings(ctx, updates); err != nil {
@@ -285,6 +304,8 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 		if *u.AutopilotGlobal && !s.hub.fleetPaused(ctx) {
 			s.hub.kickScheduler()
 		}
+	} else if u.RoutingPolicy != nil && !s.hub.fleetPaused(ctx) {
+		s.hub.kickScheduler()
 	}
 	return nil
 }
@@ -410,6 +431,14 @@ func settingsUpdateFromMap(m map[string]string) (SettingsUpdate, error) {
 				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
 			}
 			u.EpicAffinity = &b
+		case routingPolicySetting:
+			var rp store.RoutingPolicy
+			if v != "" {
+				if err := json.Unmarshal([]byte(v), &rp); err != nil {
+					return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
+				}
+			}
+			u.RoutingPolicy = &rp
 		case "notify_sound", "notify_desktop":
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -455,6 +484,7 @@ func settingsToMap(r settingsResponse) map[string]any {
 		"autopilot_global":           r.AutopilotGlobal,
 		"dispatch_unit":              r.DispatchUnit,
 		"epic_affinity":              r.EpicAffinity,
+		"routing_policy":             r.RoutingPolicy,
 		"orchestrator_policy_writes": r.OrchestratorPolicyWrites,
 		"override_self_approve":      r.OverrideSelfApprove,
 		"orchestrator_backend":       r.OrchestratorBackend,

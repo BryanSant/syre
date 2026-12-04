@@ -496,11 +496,34 @@ func (h *Hub) providerWaitPhrases(ctx context.Context, loc *time.Location) []str
 		return nil
 	}
 	workers := h.schedulingWorkers(ctx)
+	routingCounts := h.activeRoutingCounts(ctx)
 	seen := map[string]struct{}{}
 	var out []string
 	for _, tk := range tickets {
+		if tk.Status != store.TicketStatusReady {
+			continue
+		}
 		agent := strings.TrimSpace(tk.Hints.Agent)
-		if agent == "" || tk.Status != store.TicketStatusReady {
+		if agent == "" {
+			if policy := h.effectiveRoutingPolicy(ctx, tk.ProjectID); policy != nil {
+				rd := evaluateRoutingPolicy(policy, RoutingInput{
+					Stage:         store.RoutingStageImplement,
+					Ticket:        h.routingTicketContext(ctx, tk, nil),
+					ProviderIndex: idx,
+					ActiveCounts:  routingCounts,
+				})
+				if rd.WaitForReset {
+					name := "provider"
+					if rd.BlockedEntry != nil {
+						name = routingEntryLabel(*rd.BlockedEntry, rd.BlockedEntry.Agent)
+					}
+					phrase := fmt.Sprintf("waiting: %s exhausted%s", name, untilClock(rd.ResetsAt, loc))
+					if _, ok := seen[phrase]; !ok {
+						seen[phrase] = struct{}{}
+						out = append(out, phrase)
+					}
+				}
+			}
 			continue
 		}
 		dec := decideProvider(idx, agent, "", true, workers)

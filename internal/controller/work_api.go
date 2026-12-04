@@ -69,8 +69,9 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Autopilot    bool                 `json:"autopilot"`
 		DeliveryMode string               `json:"delivery_mode"`
 		MergeStyle   string               `json:"merge_style"`
-		DispatchUnit string               `json:"dispatch_unit"`
-		EpicAffinity *bool                `json:"epic_affinity"`
+		DispatchUnit  string               `json:"dispatch_unit"`
+		EpicAffinity  *bool                `json:"epic_affinity"`
+		RoutingPolicy *store.RoutingPolicy `json:"routing_policy"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -93,6 +94,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	body.DispatchUnit = store.NormalizeDispatchUnit(body.DispatchUnit)
 	if body.DispatchUnit != "" && !store.ValidDispatchUnit(body.DispatchUnit) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or ticket"})
+		return
+	}
+	if err := store.ValidateRoutingPolicy(body.RoutingPolicy); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing_policy: " + err.Error()})
 		return
 	}
 	body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
@@ -120,9 +125,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Autopilot:    body.Autopilot,
 		DeliveryMode: body.DeliveryMode,
 		MergeStyle:   body.MergeStyle,
-		DispatchUnit: body.DispatchUnit,
-		EpicAffinity: body.EpicAffinity,
-		CreatedAt:    time.Now().UTC(),
+		DispatchUnit:  body.DispatchUnit,
+		EpicAffinity:  body.EpicAffinity,
+		RoutingPolicy: store.NormalizeRoutingPolicy(body.RoutingPolicy),
+		CreatedAt:     time.Now().UTC(),
 	}
 	if err := s.store.CreateProject(r.Context(), proj); err != nil {
 		writeWorkError(w, err)
@@ -159,6 +165,8 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		DispatchUnit *string `json:"dispatch_unit"`
 		// EpicAffinity overrides fleet epic_affinity (SYR-RMP1P).
 		EpicAffinity *bool `json:"epic_affinity"`
+		// RoutingPolicy overrides fleet per-stage routing rules (SYR-7PHCM).
+		RoutingPolicy *store.RoutingPolicy `json:"routing_policy"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -262,6 +270,15 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		v := *body.EpicAffinity
 		proj.EpicAffinity = &v
 	}
+	routingChanged := false
+	if body.RoutingPolicy != nil {
+		if err := store.ValidateRoutingPolicy(body.RoutingPolicy); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing_policy: " + err.Error()})
+			return
+		}
+		proj.RoutingPolicy = store.NormalizeRoutingPolicy(body.RoutingPolicy)
+		routingChanged = true
+	}
 	if err := s.store.UpdateProject(r.Context(), proj); err != nil {
 		writeWorkError(w, err)
 		return
@@ -274,7 +291,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.broadcastFleetUpdate("project", proj)
 	s.hub.broadcastAutopilotUpdate(r.Context())
-	if (autopilotTurnedOn || capRaised) && !s.hub.fleetPaused(r.Context()) {
+	if (autopilotTurnedOn || capRaised || routingChanged) && !s.hub.fleetPaused(r.Context()) {
 		s.hub.kickScheduler()
 	}
 	writeJSON(w, http.StatusOK, proj)

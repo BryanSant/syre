@@ -492,10 +492,12 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			sessionKind = "chat"
 		}
 	}
-	if sessionKind == "terminal" && strings.TrimSpace(req.Agent) == "" {
+	explicitAgent := strings.TrimSpace(req.Agent) != ""
+	explicitAccount := strings.TrimSpace(req.AccountID) != ""
+	if sessionKind == "terminal" && !explicitAgent {
 		req.Agent = "shell"
 	}
-	if sessionKind == "chat" && (strings.TrimSpace(req.Agent) == "" || (req.Origin == protocol.TaskOriginDirect && strings.TrimSpace(req.Model) == "")) {
+	if sessionKind == "chat" && (!explicitAgent || (req.Origin == protocol.TaskOriginDirect && strings.TrimSpace(req.Model) == "")) {
 		resolved, rErr := s.ResolveSessionDefaults(ctx, req.WorkerSelector.WorkerID, req.Agent, req.Model)
 		if rErr == nil {
 			if req.WorkerSelector.WorkerID == "" && req.Origin == protocol.TaskOriginDirect && resolved.MachineID != "" {
@@ -641,6 +643,40 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	earlier = append(earlier, droppedBy(beforePolicy, onlineWorkers, "its machine policy")...)
 	req.AccountID = strings.TrimSpace(req.AccountID)
 	requestedAgent, requestedAccount := req.Agent, req.AccountID
+	ticketID := strings.TrimSpace(req.TicketID)
+	if ticketID == "" {
+		ticketID = detectTicket(req.Title, req.Prompt)
+	}
+	var routingDec *RoutingDecision
+	var routingWait bool
+	if req.Agent != "shell" && sessionKind != "terminal" && !explicitAgent && !explicitAccount && ticketID != "" {
+		if tk, err := s.store.GetTicket(ctx, ticketID); err == nil {
+			if req.ProjectID == "" {
+				req.ProjectID = tk.ProjectID
+			}
+			if policy := s.hub.effectiveRoutingPolicy(ctx, tk.ProjectID); policy != nil {
+				idx, _ := s.hub.loadProviderIndex(ctx)
+				rd := evaluateRoutingPolicy(policy, RoutingInput{
+					Stage:         store.RoutingStageImplement,
+					Ticket:        s.hub.routingTicketContext(ctx, tk, nil),
+					ProviderIndex: idx,
+					ActiveCounts:  s.hub.activeRoutingCounts(ctx),
+				})
+				if rd.Matched {
+					routingDec = &rd
+					if rd.WaitForReset {
+						routingWait = true
+					} else if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
+						req.Agent = rd.Selected.Agent
+						req.AccountID = rd.Selected.AccountID
+						if req.Model == "" {
+							req.Model = rd.Selected.Model
+						}
+					}
+				}
+			}
+		}
+	}
 	var placement providerDecision
 	if req.Agent != "shell" && sessionKind != "terminal" {
 		var idx providerIndex
@@ -654,10 +690,6 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	kind, kindOK := normalizeWorkKind(req.Kind)
 	if !kindOK {
 		return DispatchResult{}, fmt.Errorf("kind %q: use letters, digits, - or _ (build, test, ml-train, review, …)", req.Kind)
-	}
-	ticketID := strings.TrimSpace(req.TicketID)
-	if ticketID == "" {
-		ticketID = detectTicket(req.Title, req.Prompt)
 	}
 	workKey := s.hub.taskWorkKey(ctx, "", store.Task{ProjectID: req.ProjectID, RepoID: req.RepoID, Workdir: req.RepoPath, TicketID: ticketID},
 		kind, req.WorkKey)
@@ -724,6 +756,10 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			selected = store.Worker{}
 		}
 	}
+	if routingWait {
+		ok = false
+		selected = store.Worker{}
+	}
 	// Automatic work of a project at its concurrency cap waits in the queue (SYR-WZGZ6).
 	var capNote string
 	if ok && isAutomatic(cause) {
@@ -752,6 +788,9 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if capNote != "" {
 		warnings = append(warnings, capNote+": queued")
 	}
+	if routingWait && routingDec != nil && routingDec.Reason != "" {
+		warnings = append(warnings, routingDec.Reason)
+	}
 	pout.Rejected = append(earlier, pout.Rejected...)
 	affExplain := affPlan.explain(selected, ok)
 	if req.DryRun {
@@ -759,12 +798,14 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			WorkKey:      workKey,
 			DispatchUnit: dispatchUnit,
 			EpicAffinity: affExplain,
+			Routing:      routingDec,
 			Detail: PlacementDetail{
 				PlacementOutcome: pout,
 				PeakMB:           peak,
 				Known:            peak > 0,
 				DispatchUnit:     dispatchUnit,
 				EpicAffinity:     affExplain,
+				Routing:          routingDec,
 			},
 		}
 		if ok {
@@ -832,6 +873,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		peak:         peak,
 		dispatchUnit: dispatchUnit,
 		epicAffinity: affExplain,
+		routing:      routingDec,
 	})
 	if req.onCreated != nil {
 		req.onCreated(ctx, task)

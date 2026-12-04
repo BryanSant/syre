@@ -162,8 +162,10 @@ type Project struct {
 	// "" inherits the fleet default; SYR-RMP1P).
 	DispatchUnit string `json:"dispatch_unit,omitempty"`
 	// EpicAffinity overrides the fleet epic_affinity (nil inherits the fleet default; SYR-RMP1P).
-	EpicAffinity *bool     `json:"epic_affinity,omitzero"`
-	CreatedAt    time.Time `json:"created_at"`
+	EpicAffinity *bool `json:"epic_affinity,omitzero"`
+	// RoutingPolicy overrides fleet per-stage model/subscription routing rules (nil inherits fleet default; SYR-7PHCM).
+	RoutingPolicy *RoutingPolicy `json:"routing_policy,omitzero"`
+	CreatedAt     time.Time      `json:"created_at"`
 }
 
 // Repo is a fleet-wide repository registry entry keyed by RemoteURL (docs/design/work.md),

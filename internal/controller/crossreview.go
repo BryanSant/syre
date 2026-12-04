@@ -87,12 +87,16 @@ func (h *Hub) startCrossReview(ctx context.Context, tk store.Ticket, author stor
 	st.authorChat, st.taskID, st.dig, st.summary = author.ID, task.ID, dig, summary
 	h.cross.mu.Unlock()
 
-	agent, model := h.pickReviewer(ctx, author)
+	agent, accountID, model, effort, waitReason := h.pickReviewerForTicket(ctx, tk, author)
+	if waitReason != "" {
+		h.logger.Warn("cross-review: routing policy waiting for reset; completing without review", "ticket_id", tk.ID, "reason", waitReason)
+		return false
+	}
 	prompt := h.crossReviewPrompt(ctx, tk, *task)
 	now := time.Now().UTC()
 	cs := store.ChatSession{
 		ID: ids.UUID(), Title: "Review " + tk.SID + ": " + tk.Title, Backend: store.ChatBackendAgent,
-		WorkerID: author.WorkerID, Agent: agent, Model: model, Cwd: author.Cwd, FleetTools: false,
+		WorkerID: author.WorkerID, Agent: agent, AccountID: accountID, Model: model, Effort: effort, Cwd: author.Cwd, FleetTools: false,
 		ProjectID: tk.ProjectID, TicketID: tk.ID, Origin: store.ChatOriginReview, ParentChatID: author.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
 	}
 	if sid, err := h.store.NewSID(ctx, ids.Chat); err == nil {
@@ -120,6 +124,37 @@ func (h *Hub) startCrossReview(ctx context.Context, tk store.Ticket, author stor
 		return false
 	}
 	return true
+}
+
+// pickReviewerForTicket resolves the reviewer agent/account/model/effort using the
+// effective "review" stage routing policy when configured (SYR-7PHCM), falling back
+// to pickReviewer when no review rule matches.
+func (h *Hub) pickReviewerForTicket(ctx context.Context, tk store.Ticket, author store.ChatSession) (agent, accountID, model, effort, waitReason string) {
+	if policy := h.effectiveRoutingPolicy(ctx, tk.ProjectID); policy != nil {
+		idx, _ := h.loadProviderIndex(ctx)
+		var workerAgents []string
+		if w, err := h.store.GetWorker(ctx, author.WorkerID); err == nil {
+			workerAgents = w.Agents
+		}
+		rd := evaluateRoutingPolicy(policy, RoutingInput{
+			Stage:           store.RoutingStageReview,
+			Ticket:          h.routingTicketContext(ctx, tk, nil),
+			ProviderIndex:   idx,
+			ActiveCounts:    h.activeRoutingCounts(ctx),
+			MachineAccounts: h.workerAccounts(ctx, author.WorkerID),
+			MachineAgents:   workerAgents,
+		})
+		if rd.Matched {
+			if rd.WaitForReset {
+				return "", "", "", "", rd.Reason
+			}
+			if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
+				return rd.Selected.Agent, rd.Selected.AccountID, rd.Selected.Model, rd.Selected.Effort, ""
+			}
+		}
+	}
+	a, m := h.pickReviewer(ctx, author)
+	return a, "", m, "", ""
 }
 
 // pickReviewer prefers a different agent on the author's machine; otherwise the same
