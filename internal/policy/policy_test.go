@@ -96,6 +96,16 @@ func TestValidate(t *testing.T) {
 		{TimeZone: "UTC", QuietHours: []protocol.QuietWindow{{Start: "25:00", End: "07:00"}}},
 		{TimeZone: "UTC", QuietHours: []protocol.QuietWindow{{Start: "09:00", End: "09:00"}}},
 		{TimeZone: "UTC", QuietHours: []protocol.QuietWindow{{Start: "22:00", End: "07:00", Days: []string{"monday"}}}},
+		{WorkspaceRoots: []string{""}},
+		{WorkspaceRoots: []string{"~"}},
+		{WorkspaceRoots: []string{"~/"}},
+		{WorkspaceRoots: []string{"/"}},
+		{WorkspaceRoots: []string{`\`}},
+		{WorkspaceRoots: []string{`C:\`}},
+		{WorkspaceRoots: []string{"D:/"}},
+		{WorkspaceRoots: []string{"C:"}},
+		{WorkspaceRoots: []string{"."}},
+		{WorkspaceRoots: []string{"~/../etc"}},
 	}
 	for _, p := range bad {
 		if Validate(&p) == nil {
@@ -104,7 +114,8 @@ func TestValidate(t *testing.T) {
 	}
 	good := protocol.MachinePolicy{Role: protocol.MachineRoleInteractive, MaxSessions: 2, ReserveRAMMB: 4096,
 		AllowedWork: []string{protocol.WorkChat}, TimeZone: "UTC",
-		QuietHours: []protocol.QuietWindow{{Start: "22:00", End: "07:00", Days: []string{"fri"}}}}
+		QuietHours:     []protocol.QuietWindow{{Start: "22:00", End: "07:00", Days: []string{"fri"}}},
+		WorkspaceRoots: []string{"~/Projects", `D:\code`, "/srv/work"}}
 	if err := Validate(&good); err != nil {
 		t.Fatal(err)
 	}

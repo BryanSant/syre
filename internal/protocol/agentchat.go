@@ -95,6 +95,10 @@ type AgentChatOpen struct {
 	// EngineWorktrees is filled by syred after provisioning, for in-process engines.
 	// The hub does not send it.
 	EngineWorktrees []TaskWorktree `json:"-"`
+	// EngineWorkspaceRoots is filled by syred before opening the engine with the
+	// machine-local workspace root boundaries resolved for this session's Cwd
+	// (SYR-QMZXW). The hub does not send it.
+	EngineWorkspaceRoots []string `json:"-"`
 }
 
 // AgentChatVerify is one verification command for a ticket chat.
@@ -422,6 +426,12 @@ type AgentElicitation struct {
 	AllowText bool `json:"allow_text,omitzero"`
 	// QuestionID links the hub's question object (q-…), set by the hub.
 	QuestionID string `json:"question_id,omitempty"`
+	// HardStop marks a permission elicitation that tripped a safety valve (path
+	// outside the resolved workspace root, destructive operation on a workspace root,
+	// sudo/privilege escalation, or force-push to a protected branch). Auto-mode
+	// countdown timers must never auto-approve HardStop elicitations (SYR-QMZXW).
+	HardStop       bool   `json:"hard_stop,omitzero"`
+	HardStopReason string `json:"hard_stop_reason,omitempty"`
 }
 
 // AgentElicitationOption is one choice; Kind hints the UI: allow_once, allow_always,

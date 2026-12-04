@@ -162,7 +162,29 @@ const LABELS: [string, (p: MachinePolicy) => string][] = [
   ['Reserved RAM', (p) => (p.reserve_ram_mb ? `${p.reserve_ram_mb} MB` : 'none')],
   ['Quiet hours', quietText],
   ['Allowed work', (p) => (p.allowed_work?.length ? p.allowed_work.join(', ') : 'all')],
+  ['Workspace roots', (p) => (p.workspace_roots?.length ? p.workspace_roots.join(', ') : 'auto-detected')],
 ];
+
+/**
+ * Validates one per-machine workspace root path before saving to the hub
+ * (mirrors internal/policy.ValidateWorkspaceRoot).
+ */
+export function validateWorkspaceRoot(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) return 'Workspace root cannot be empty';
+  const norm = s.replace(/\\/g, '/');
+  const trimmed = norm.replace(/\/+$/, '');
+  if (!trimmed || trimmed === '~' || trimmed === '.' || trimmed === '..') {
+    return 'Workspace root is too broad; specify a workspace directory (e.g. ~/Projects, ~/src, or D:\\code)';
+  }
+  if (/^[A-Za-z]:$/.test(trimmed)) {
+    return 'Workspace root cannot be a drive root';
+  }
+  if (norm.split('/').includes('..')) {
+    return 'Workspace root cannot contain ".."';
+  }
+  return null;
+}
 
 /** "Max sessions: no limit → 2" for each field a machine.policy audit entry changed. */
 export function policyChangeLines(metaJson: string | undefined): string[] {

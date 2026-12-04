@@ -17,6 +17,7 @@ import { MachineResourcesComponent } from './machine-resources.component';
 import { diskText, formatMB, osText } from '../shared/machines/machine-specs';
 import { LabelChipsComponent } from '../shared/machines/label-chips.component';
 import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-editor.component';
+import { validateWorkspaceRoot } from '../features/policy/machine-policy';
 import { DisplayIdPipe } from '../shared/display-id.pipe';
 import { displayId } from '../core/models/ticket-label';
 
@@ -281,6 +282,60 @@ import { displayId } from '../core/models/ticket-label';
             <sy-machine-policy-editor [worker]="worker()" />
           </div>
         </details>
+        <div class="rounded-md bg-white/[0.02] px-2.5 py-2 space-y-2" data-testid="machine-workspace-roots">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[var(--sy-text)] font-medium">Workspace roots</span>
+            <span class="fs-10 text-[var(--sy-text-muted)]">Auto-mode sandbox boundary</span>
+          </div>
+          <p class="m-0 fs-10.5 text-[var(--sy-text-muted)]">
+            Override or add workspace directories on {{ worker().name }} (never $HOME, /, or a drive root). Auto mode allows edits, sibling worktrees, and safe commands inside the matching root.
+          </p>
+          @if (workspaceRoots().length > 0) {
+            <div class="flex flex-wrap gap-1.5" data-testid="workspace-root-list">
+              @for (root of workspaceRoots(); track root) {
+                <span class="inline-flex items-center gap-1 rounded bg-[#22242b] px-2 py-0.5 font-mono-ide fs-10.5 text-[var(--sy-text)]" data-testid="workspace-root-chip">
+                  <span>{{ root }}</span>
+                  <button
+                    type="button"
+                    class="text-[var(--sy-text-muted)] hover:text-[var(--sy-red)] cursor-pointer leading-none"
+                    [attr.aria-label]="'Remove workspace root ' + root"
+                    data-testid="workspace-root-remove"
+                    [disabled]="workspaceRootsBusy()"
+                    (click)="removeWorkspaceRoot(root)"
+                  >×</button>
+                </span>
+              }
+            </div>
+          }
+          <form class="flex items-center gap-1.5" (submit)="$event.preventDefault(); addWorkspaceRoot()">
+            <input
+              type="text"
+              class="sy-field sy-field-sm flex-1 font-mono-ide"
+              data-testid="workspace-root-input"
+              [placeholder]="workspaceRootPlaceholder()"
+              [value]="workspaceRootDraft()"
+              [disabled]="workspaceRootsBusy()"
+              (input)="workspaceRootDraft.set($any($event.target).value); workspaceRootsError.set('')"
+            />
+            <button type="submit" class="sy-btn sy-btn-sm" data-testid="workspace-root-add" [disabled]="workspaceRootsBusy() || !workspaceRootDraft().trim()">
+              {{ workspaceRootsBusy() ? 'Saving…' : 'Add' }}
+            </button>
+          </form>
+          @if (workspaceRootsError()) {
+            <div role="alert" class="fs-10.5 text-[var(--sy-red)]" data-testid="workspace-root-error">{{ workspaceRootsError() }}</div>
+          }
+          @if (detectedWorkspaceRoots().length > 0 || worker().facts?.workdir_root) {
+            <div class="flex flex-wrap items-center gap-1.5 fs-10 text-[var(--sy-text-muted)]" data-testid="detected-workspace-roots">
+              <span>Detected:</span>
+              @if (worker().facts?.workdir_root; as wr) {
+                <span class="rounded bg-white/[0.04] px-1.5 py-0.5 font-mono-ide text-[var(--sy-text-secondary)]" title="Managed Autopilot workdir root">{{ wr }}</span>
+              }
+              @for (d of detectedWorkspaceRoots(); track d.path) {
+                <span class="rounded bg-white/[0.04] px-1.5 py-0.5 font-mono-ide text-[var(--sy-text-secondary)]">~/{{ d.path }}</span>
+              }
+            </div>
+          }
+        </div>
         <sy-holds-requests [workerId]="worker().id" />
         <sy-your-actions [workerId]="worker().id" [limit]="8" />
       </section>
@@ -651,6 +706,62 @@ export class MachineDetailModalComponent {
   readonly roleHint = computed(() => MACHINE_ROLES.find((r) => r.id === this.role())?.hint ?? '');
   readonly roleBusy = signal(false);
   readonly roleError = signal('');
+
+  // --- per-machine workspace roots (SYR-QMZXW) ----------------------------------------
+  readonly workspaceRoots = computed(() => this.worker().policy?.workspace_roots ?? []);
+  readonly detectedWorkspaceRoots = computed(() => this.worker().facts?.workspace_roots ?? []);
+  readonly workspaceRootPlaceholder = computed(() => {
+    const os = this.worker().os;
+    if (os === 'windows') return 'e.g. D:\\code or ~/src';
+    if (os === 'darwin') return 'e.g. ~/Projects';
+    return 'e.g. ~/src or /srv/code';
+  });
+  readonly workspaceRootDraft = signal('');
+  readonly workspaceRootsBusy = signal(false);
+  readonly workspaceRootsError = signal('');
+
+  async addWorkspaceRoot(): Promise<void> {
+    const raw = this.workspaceRootDraft().trim();
+    const err = validateWorkspaceRoot(raw);
+    if (err) {
+      this.workspaceRootsError.set(err);
+      return;
+    }
+    const existing = this.workspaceRoots();
+    if (existing.includes(raw)) {
+      this.workspaceRootDraft.set('');
+      this.workspaceRootsError.set('');
+      return;
+    }
+    await this.saveWorkspaceRoots([...existing, raw]);
+    if (!this.workspaceRootsError()) {
+      this.workspaceRootDraft.set('');
+    }
+  }
+
+  async removeWorkspaceRoot(root: string): Promise<void> {
+    const next = this.workspaceRoots().filter((r) => r !== root);
+    await this.saveWorkspaceRoots(next);
+  }
+
+  private async saveWorkspaceRoots(roots: string[]): Promise<void> {
+    this.workspaceRootsBusy.set(true);
+    this.workspaceRootsError.set('');
+    try {
+      const { policy } = await this.api.getWorkerPolicy(this.worker().id);
+      const next: MachinePolicy = { ...policy };
+      if (roots.length > 0) {
+        next.workspace_roots = roots;
+      } else {
+        delete next.workspace_roots;
+      }
+      await this.api.setWorkerPolicy(this.worker().id, next);
+    } catch (e) {
+      this.workspaceRootsError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.workspaceRootsBusy.set(false);
+    }
+  }
 
   /** Sets the machine's role, keeping the rest of its policy. */
   async setRole(role: MachineRole): Promise<void> {

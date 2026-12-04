@@ -95,6 +95,10 @@ type ManagerOptions struct {
 	// SkillHome is the home folder holding the user skill folders of agents that only
 	// read skills from there (agy, muse). Empty: the user's home.
 	SkillHome string
+	// ResolveWorkspaceRoots, when set, supplies this machine's locally known
+	// workspace root candidates (policy overrides, allowed_roots, checkout_roots,
+	// locally probed WorkspaceRoots, and workdirRoot) for the Auto-mode sandbox guard.
+	ResolveWorkspaceRoots func() WorkspaceRootConfig
 }
 
 // Manager owns every chat session on this worker: ChatID → engine session, per-chat Seq,
@@ -961,6 +965,9 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		o.EngineWorktrees = append([]protocol.TaskWorktree(nil), c.worktrees...)
 	}
 	c.mu.Unlock()
+	if m.opts.ResolveWorkspaceRoots != nil {
+		o.EngineWorkspaceRoots = ResolveSessionWorkspaceRoots(o.Cwd, o.EngineWorktrees, m.opts.ResolveWorkspaceRoots())
+	}
 	o.SkillPluginDir = m.installSkills(c.id, o)
 
 	emit := func(ev protocol.AgentChatEvent) { m.onEngineEvent(c, gen, ev) }

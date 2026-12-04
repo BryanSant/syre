@@ -636,10 +636,12 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		fullAccess := protocol.IsFullAccessApproval(s.mode)
 		s.mu.Unlock()
 		var ans protocol.AgentChatRespond
-		if fullAccess || (s.opts.AutoApproveWorkdir && allowInWorkdir(s.opts.Cwd, s.opts.EngineWorktrees, tool, []byte(tool.Input))) {
+		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineWorktrees, s.opts.EngineWorkspaceRoots, tool, []byte(tool.Input))
+		if fullAccess || (s.opts.AutoApproveWorkdir && dec.Allowed) {
 			ans = protocol.AgentChatRespond{OptionID: "allow_once"}
 		} else {
 			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf build/?", ToolCall: tool,
+				HardStop: dec.HardStop, HardStopReason: dec.HardStopReason,
 				Options: []protocol.AgentElicitationOption{
 					{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
 					{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},

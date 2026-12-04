@@ -153,3 +153,187 @@ func TestWorkdirAutoApproveInWorkdirVsEscalateOutside(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home", "bryan")
+	projectsDir := filepath.Join(home, "Projects")
+	syreRepo := filepath.Join(projectsDir, "syre")
+	siblingWT := filepath.Join(projectsDir, "syre-wt-autopilot")
+	srcDir := filepath.Join(home, "src")
+	managedTicketDir := filepath.Join(srcDir, ".syre", "tickets", "SYR-12345")
+	directHomeRepo := filepath.Join(home, "my-repo")
+	customRoot := filepath.Join(t.TempDir(), "code")
+	customRepo := filepath.Join(customRoot, "app")
+
+	for _, d := range []string{syreRepo, siblingWT, managedTicketDir, directHomeRepo, customRepo} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("managed_autopilot_allows_workdir_root", func(t *testing.T) {
+		roots := ResolveSessionWorkspaceRoots(managedTicketDir, nil, WorkspaceRootConfig{
+			WorkdirRoot: srcDir,
+			ProbedRoots: []string{"Projects"},
+			HomeDir:     home,
+		})
+		if len(roots) != 1 || !samePath(roots[0], srcDir) {
+			t.Fatalf("managed roots = %v, want [%s]", roots, srcDir)
+		}
+		// Operations under .syre/tickets, .syre/clones, and sibling worktrees under srcDir auto-approve.
+		clonesPath := filepath.Join(srcDir, ".syre", "clones", "demo", "README.md")
+		dec := evaluateWorkdirPermissionWithHome(managedTicketDir, nil, roots, home, &protocol.AgentToolCall{
+			Name:  "Read",
+			Kind:  "read",
+			Input: `{"path":"` + filepath.ToSlash(clonesPath) + `"}`,
+		}, nil)
+		if !dec.Allowed || dec.HardStop {
+			t.Fatalf("expected managed clones access to auto-approve, got %+v", dec)
+		}
+	})
+
+	t.Run("interactive_uses_local_probed_workspace_root_and_allows_sibling_worktree", func(t *testing.T) {
+		roots := ResolveSessionWorkspaceRoots(syreRepo, nil, WorkspaceRootConfig{
+			ProbedRoots: []string{"Projects", "src"},
+			HomeDir:     home,
+		})
+		if len(roots) != 1 || !samePath(roots[0], projectsDir) {
+			t.Fatalf("probed roots = %v, want [%s]", roots, projectsDir)
+		}
+		// Creating/editing a sibling worktree inside ~/Projects auto-approves cleanly.
+		dec := evaluateWorkdirPermissionWithHome(syreRepo, nil, roots, home, &protocol.AgentToolCall{
+			Name:  "Bash",
+			Kind:  "execute",
+			Input: `{"command":"git worktree add ../syre-wt-autopilot -b feat/autopilot"}`,
+		}, nil)
+		if !dec.Allowed || dec.HardStop {
+			t.Fatalf("expected sibling worktree creation inside ~/Projects to auto-approve, got %+v", dec)
+		}
+		// Cleaning up a sibling worktree strictly inside ~/Projects auto-approves.
+		decRmSibling := evaluateWorkdirPermissionWithHome(syreRepo, nil, roots, home, &protocol.AgentToolCall{
+			Name:  "Bash",
+			Kind:  "execute",
+			Input: `{"command":"rm -rf ../syre-wt-autopilot"}`,
+		}, nil)
+		if !decRmSibling.Allowed || decRmSibling.HardStop {
+			t.Fatalf("expected sibling worktree cleanup inside ~/Projects to auto-approve, got %+v", decRmSibling)
+		}
+	})
+
+	t.Run("configured_roots_override_probed_roots", func(t *testing.T) {
+		roots := ResolveSessionWorkspaceRoots(customRepo, nil, WorkspaceRootConfig{
+			ConfiguredRoots: []string{customRoot},
+			ProbedRoots:     []string{"Projects"},
+			HomeDir:         home,
+		})
+		if len(roots) != 1 || !samePath(roots[0], customRoot) {
+			t.Fatalf("configured roots = %v, want [%s]", roots, customRoot)
+		}
+	})
+
+	t.Run("safety_guard_never_promotes_home_slash_or_drive_root", func(t *testing.T) {
+		roots := ResolveSessionWorkspaceRoots(directHomeRepo, nil, WorkspaceRootConfig{
+			ConfiguredRoots: []string{home, "~", "/", `C:\`, filepath.Dir(home)},
+			ProbedRoots:     []string{"Projects", "src"},
+			HomeDir:         home,
+		})
+		if len(roots) != 0 {
+			t.Fatalf("expected nil workspace roots for repo directly in $HOME, got %v", roots)
+		}
+		// Falls back to the repo directory alone: in-repo edit allowed, sibling in $HOME hard-stopped.
+		decIn := evaluateWorkdirPermissionWithHome(directHomeRepo, nil, roots, home, &protocol.AgentToolCall{
+			Name:  "Edit",
+			Kind:  "edit",
+			Input: `{"file_path":"` + filepath.ToSlash(filepath.Join(directHomeRepo, "main.go")) + `"}`,
+		}, nil)
+		if !decIn.Allowed {
+			t.Fatalf("expected edit inside ~/my-repo to auto-approve, got %+v", decIn)
+		}
+		decOut := evaluateWorkdirPermissionWithHome(directHomeRepo, nil, roots, home, &protocol.AgentToolCall{
+			Name:  "Edit",
+			Kind:  "edit",
+			Input: `{"file_path":"` + filepath.ToSlash(filepath.Join(home, ".ssh", "config")) + `"}`,
+		}, nil)
+		if decOut.Allowed || !decOut.HardStop || decOut.HardStopReason != HardStopOutsideWorkspace {
+			t.Fatalf("expected edit in ~/.ssh to hard-stop outside workspace, got %+v", decOut)
+		}
+	})
+}
+
+func TestWorkdirHardStopSafetyValves(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home", "bryan")
+	wsRoot := filepath.Join(home, "src")
+	repoDir := filepath.Join(wsRoot, "syre")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	roots := []string{wsRoot}
+
+	hardStops := []struct {
+		name   string
+		tc     *protocol.AgentToolCall
+		reason string
+	}{
+		{
+			name:   "path_outside_workspace_root",
+			tc:     &protocol.AgentToolCall{Name: "Read", Kind: "read", Input: `{"path":"` + filepath.ToSlash(filepath.Join(home, ".bashrc")) + `"}`},
+			reason: HardStopOutsideWorkspace,
+		},
+		{
+			name:   "rm_rf_workspace_root_absolute",
+			tc:     &protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"rm -rf ` + filepath.ToSlash(wsRoot) + `"}`},
+			reason: HardStopDestructiveRoot,
+		},
+		{
+			name:   "rm_rf_workspace_root_relative_parent",
+			tc:     &protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"rm -rf .."}`},
+			reason: HardStopDestructiveRoot,
+		},
+		{
+			name:   "rm_rf_session_cwd_dot",
+			tc:     &protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"rm -rf ."}`},
+			reason: HardStopDestructiveRoot,
+		},
+		{
+			name:   "powershell_remove_item_workspace_root",
+			tc:     &protocol.AgentToolCall{Name: "PowerShell", Kind: "execute", Input: `{"command":"Remove-Item -Recurse -Force ` + filepath.ToSlash(wsRoot) + `"}`},
+			reason: HardStopDestructiveRoot,
+		},
+		{
+			name:   "sudo",
+			tc:     &protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"sudo apt-get update"}`},
+			reason: HardStopPrivileged,
+		},
+		{
+			name:   "git_push_force_main",
+			tc:     &protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"git push --force origin main"}`},
+			reason: HardStopProtectedForcePush,
+		},
+		{
+			name:   "git_push_force_release",
+			tc:     &protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"git push -f origin release/1.0"}`},
+			reason: HardStopProtectedForcePush,
+		},
+	}
+	for _, tt := range hardStops {
+		t.Run(tt.name, func(t *testing.T) {
+			dec := evaluateWorkdirPermissionWithHome(repoDir, nil, roots, home, tt.tc, nil)
+			if dec.Allowed {
+				t.Fatalf("expected hard-stop denial, got allowed")
+			}
+			if !dec.HardStop || dec.HardStopReason != tt.reason {
+				t.Fatalf("got (%v, %q), want (true, %q)", dec.HardStop, dec.HardStopReason, tt.reason)
+			}
+		})
+	}
+
+	// Non-hard-stop escalations (like WebFetch) escalate without HardStop=true.
+	decFetch := evaluateWorkdirPermissionWithHome(repoDir, nil, roots, home, &protocol.AgentToolCall{
+		Name:  "WebFetch",
+		Kind:  "fetch",
+		Input: `{"url":"https://example.com"}`,
+	}, nil)
+	if decFetch.Allowed || decFetch.HardStop {
+		t.Fatalf("expected WebFetch to escalate normally (Allowed=false, HardStop=false), got %+v", decFetch)
+	}
+}

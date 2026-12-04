@@ -1927,7 +1927,8 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 		s.mu.Lock()
 		fullAccess := protocol.IsFullAccessApproval(s.mode)
 		s.mu.Unlock()
-		if fullAccess || (s.opts.AutoApproveWorkdir && allowInWorkdir(s.opts.Cwd, s.opts.EngineWorktrees, tc, req.Input)) {
+		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineWorktrees, s.opts.EngineWorkspaceRoots, tc, req.Input)
+		if fullAccess || (s.opts.AutoApproveWorkdir && dec.Allowed) {
 			input := req.Input
 			if len(input) == 0 {
 				input = jsontext.Value("{}")
@@ -1942,6 +1943,8 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 			})
 			return
 		}
+		el.HardStop = dec.HardStop
+		el.HardStopReason = dec.HardStopReason
 		name := req.DisplayName
 		if name == "" {
 			name = req.ToolName

@@ -995,6 +995,10 @@ type MachinePolicy struct {
 	BoostWhenAway bool `json:"boost_when_away,omitempty"`
 	AwaySharePct  int  `json:"away_share_pct,omitempty"`
 	AwayAfterS    int  `json:"away_after_s,omitempty"`
+	// WorkspaceRoots overrides or adds per-machine workspace root directories
+	// (e.g. "~/Projects", "D:\code") used by syred's Auto-mode workspace-root sandbox
+	// guard on this host (SYR-QMZXW). Never allows $HOME, /, or drive roots.
+	WorkspaceRoots []string `json:"workspace_roots,omitempty"`
 }
 
 // QuietWindow is a daily window, "22:00" to "07:00" (an end before the start runs past

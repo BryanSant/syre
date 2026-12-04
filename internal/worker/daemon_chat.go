@@ -99,7 +99,8 @@ func (d *Daemon) initChat() {
 		OnOpenChatsChange: d.kickHeartbeat,
 		MachineName:       d.cfg.Name,
 		// The orchestrator's skills (SYR-BPFVN), kept in syred's state dir.
-		SkillPluginDir: chat.SkillPluginDir(d.stateDir()),
+		SkillPluginDir:        chat.SkillPluginDir(d.stateDir()),
+		ResolveWorkspaceRoots: d.workspaceRootConfig,
 		ProvisionBindings: func(ctx context.Context, ticketSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedWorktrees, error) {
 			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, ticketSID, bindings, true, d.logger)
 			if err != nil {
@@ -149,6 +150,39 @@ func (d *Daemon) ChatManager() *chat.Manager { return d.chat }
 
 // Accounts returns the agent account registry.
 func (d *Daemon) Accounts() *chat.AccountRegistry { return d.accounts }
+
+// workspaceRootConfig gathers this machine's locally known workspace root candidates
+// for the Auto-mode workspace-root sandbox guard (SYR-QMZXW):
+//   - ConfiguredRoots: MachinePolicy.WorkspaceRoots (synced from Machine Settings),
+//     followed by syred's AllowedRoots and CheckoutRoots.
+//   - ProbedRoots: locally probed WorkspaceRoots from MachineFacts.
+//   - WorkdirRoot: this machine's managed ticket workdir base.
+func (d *Daemon) workspaceRootConfig() chat.WorkspaceRootConfig {
+	var cfg chat.WorkspaceRootConfig
+	if pol := d.policySnapshot(); pol != nil && len(pol.WorkspaceRoots) > 0 {
+		cfg.ConfiguredRoots = append(cfg.ConfiguredRoots, pol.WorkspaceRoots...)
+	}
+	cfg.ConfiguredRoots = append(cfg.ConfiguredRoots, d.cfg.AllowedRoots...)
+	cfg.ConfiguredRoots = append(cfg.ConfiguredRoots, d.cfg.CheckoutRoots...)
+
+	d.factsMu.Lock()
+	if d.lastFacts != nil {
+		cfg.WorkdirRoot = d.lastFacts.WorkdirRoot
+		for _, wf := range d.lastFacts.WorkspaceRoots {
+			if p := strings.TrimSpace(wf.Path); p != "" {
+				cfg.ProbedRoots = append(cfg.ProbedRoots, p)
+			}
+		}
+	}
+	d.factsMu.Unlock()
+
+	if cfg.WorkdirRoot == "" && d.runner != nil {
+		if root, err := d.runner.peekWorkdirRoot(); err == nil {
+			cfg.WorkdirRoot = root
+		}
+	}
+	return cfg
+}
 
 // RegisterChatEngine registers e for its agent and refreshes capabilities.
 func (d *Daemon) RegisterChatEngine(e chat.Engine) {

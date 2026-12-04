@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftFromPolicy, policyChangeLines, policyFromDraft } from './machine-policy';
+import { draftFromPolicy, policyChangeLines, policyFromDraft, validateWorkspaceRoot } from './machine-policy';
 
 describe('machine policy editor', () => {
   it('round-trips a policy and keeps the role', () => {
@@ -54,5 +54,31 @@ describe('machine policy editor', () => {
       'Quiet hours: none → 22:00–07:00 (UTC)',
     ]);
     expect(policyChangeLines('not json')).toEqual([]);
+  });
+
+  it('preserves workspace_roots when saving other policy fields and formats audit diffs', () => {
+    const existing = { max_sessions: 2, workspace_roots: ['D:\\code', '~/Projects'] };
+    const d = draftFromPolicy(existing);
+    d.maxSessions = '4';
+    const next = policyFromDraft(d, existing);
+    expect(next.policy?.workspace_roots).toEqual(['D:\\code', '~/Projects']);
+    expect(next.policy?.max_sessions).toBe(4);
+
+    const meta = JSON.stringify({
+      before: {},
+      after: { workspace_roots: ['D:\\code', '~/Projects'] },
+    });
+    expect(policyChangeLines(meta)).toEqual([
+      'Workspace roots: auto-detected → D:\\code, ~/Projects',
+    ]);
+  });
+
+  it('validates per-machine workspace roots against $HOME, /, drive roots, and traversal', () => {
+    for (const ok of ['~/Projects', '~/src', 'D:\\code', '/srv/work', 'Documents/GitHub']) {
+      expect(validateWorkspaceRoot(ok)).toBeNull();
+    }
+    for (const bad of ['', '   ', '~', '~/', '/', '\\', 'C:\\', 'D:/', 'C:', '.', '..', '~/../etc']) {
+      expect(validateWorkspaceRoot(bad)).not.toBeNull();
+    }
   });
 });

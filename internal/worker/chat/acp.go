@@ -1259,19 +1259,22 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 		}
 		return
 	}
-	// Autonomous ticket chats auto-approve safe in-workdir reads, edits, and commands
-	// while escalating paths outside the workdir or destructive commands to needs_you.
-	if allow := s.workdirAllowOption(tc, p.ToolCall, perm.options); allow != "" {
-		delete(s.perms, eid)
-		c := s.conn
-		s.mu.Unlock()
-		for _, ev := range flush {
-			s.emitEv(ev)
+	// Auto-approve safe in-workspace reads, edits, and commands while escalating
+	// paths outside the workspace root or hard-stop destructive/privileged commands.
+	dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineWorktrees, s.opts.EngineWorkspaceRoots, tc, p.ToolCall)
+	if s.opts.AutoApproveWorkdir && dec.Allowed {
+		if allow := pickAllowOption(perm.options); allow != "" {
+			delete(s.perms, eid)
+			c := s.conn
+			s.mu.Unlock()
+			for _, ev := range flush {
+				s.emitEv(ev)
+			}
+			if c != nil {
+				_ = c.rpc.Reply(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allow}})
+			}
+			return
 		}
-		if c != nil {
-			_ = c.rpc.Reply(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allow}})
-		}
-		return
 	}
 	s.mu.Unlock()
 
@@ -1288,6 +1291,7 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 	}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: turnID, Elicitation: &protocol.AgentElicitation{
 		ID: eid, Kind: protocol.ElicitPermission, Title: title, Detail: truncate(detail, acpToolTextMax), ToolCall: tc, Options: perm.options,
+		HardStop: dec.HardStop, HardStopReason: dec.HardStopReason,
 	}})
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: turnID, Status: protocol.ChatStatusNeedsYou, Text: title})
 }

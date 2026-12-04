@@ -988,6 +988,14 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 			}
 			open.AutoApproveWorkdir = true
 		}
+	} else if cs.QuestionID == "" {
+		// Interactive / checkout sessions in Auto mode auto-approve safe operations
+		// within the machine's locally resolved workspace root (SYR-QMZXW). Explicit
+		// ask/plan modes keep AutoApproveWorkdir=false.
+		mode := strings.ToLower(strings.TrimSpace(open.ApprovalMode))
+		if mode == "" || mode == protocol.ApprovalModeAuto {
+			open.AutoApproveWorkdir = true
+		}
 	}
 	if cs.QuestionID != "" {
 		// A side-conversation answerer: read-only Syre ticket/signal tools only (no ask_user

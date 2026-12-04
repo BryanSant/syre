@@ -151,3 +151,71 @@ func TestMachinePolicyMemoryAndLoad(t *testing.T) {
 		t.Fatalf("refused with room: %s", v.Message)
 	}
 }
+
+func TestMachinePolicyWorkspaceRootsSyncAndValidation(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	fw := cs.connectWorker(t, testWorkerInfo("w1", "winbox"), nil, "w1")
+	fw.drain(protocol.MsgWorkerDirectives, 200*time.Millisecond)
+
+	// Valid per-machine workspace roots are persisted, readable, and pushed to the worker.
+	want := protocol.MachinePolicy{WorkspaceRoots: []string{`D:\code`, "~/Projects"}}
+	setPolicy(t, cs, "w1", want)
+
+	code, raw := cs.api(t, http.MethodGet, "/api/workers/w1/policy", nil)
+	var got struct {
+		Policy protocol.MachinePolicy `json:"policy"`
+	}
+	if code != http.StatusOK || json.Unmarshal(raw, &got) != nil || len(got.Policy.WorkspaceRoots) != 2 || got.Policy.WorkspaceRoots[0] != `D:\code` {
+		t.Fatalf("get workspace_roots: %d %s", code, raw)
+	}
+	payload, err := protocol.DecodePayload[protocol.WorkerDirectivesPayload](fw.expect(protocol.MsgWorkerDirectives, 3*time.Second))
+	if err != nil || payload.Policy == nil || len(payload.Policy.WorkspaceRoots) != 2 || payload.Policy.WorkspaceRoots[0] != `D:\code` {
+		t.Fatalf("pushed workspace_roots: %+v %v", payload, err)
+	}
+
+	// Unsafe workspace roots ($HOME, /, drive roots) are rejected with 400.
+	for _, badRoot := range []string{"~", "/", `C:\`, "D:/", "~/../etc"} {
+		code, raw := cs.api(t, http.MethodPut, "/api/workers/w1/policy", map[string]any{
+			"workspace_roots": []string{badRoot},
+		})
+		if code != http.StatusBadRequest {
+			t.Fatalf("bad workspace_root %q: expected 400, got %d %s", badRoot, code, raw)
+		}
+	}
+}
+
+func TestBuildChatOpenInteractiveAutoApproveWorkdir(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+	cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
+
+	sessAuto := store.ChatSession{
+		ID: "c-auto", Backend: store.ChatBackendAgent, WorkerID: "w1", Agent: "claude", ApprovalMode: protocol.ApprovalModeAuto,
+	}
+	if err := cs.st.CreateChatSession(ctx, sessAuto); err != nil {
+		t.Fatal(err)
+	}
+	openAuto, err := cs.h.buildChatOpen(ctx, sessAuto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !openAuto.AutoApproveWorkdir {
+		t.Fatalf("expected interactive Auto chat to enable AutoApproveWorkdir")
+	}
+
+	sessAsk := store.ChatSession{
+		ID: "c-ask", Backend: store.ChatBackendAgent, WorkerID: "w1", Agent: "claude", ApprovalMode: "ask",
+	}
+	if err := cs.st.CreateChatSession(ctx, sessAsk); err != nil {
+		t.Fatal(err)
+	}
+	openAsk, err := cs.h.buildChatOpen(ctx, sessAsk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if openAsk.AutoApproveWorkdir {
+		t.Fatalf("expected interactive Ask chat to keep AutoApproveWorkdir=false")
+	}
+}

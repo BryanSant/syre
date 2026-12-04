@@ -156,6 +156,10 @@ export interface MachineFacts {
   shells?: TerminalShell[];
   /** Local git checkouts discovered on this machine. */
   checkouts?: ReportedCheckout[];
+  /** Locally probed workspace root candidates under $HOME (e.g. "Projects", "src"). */
+  workspace_roots?: { path: string; repos: number }[];
+  /** Resolved managed ticket workdir root on this machine (e.g. "/home/user/src"). */
+  workdir_root?: string;
   /**
    * Windows: how syred was started. 'background_task' (an S4U task: starts at boot,
    * runs whether or not anyone is signed in), 'service', or 'user_session' (a logon task:
@@ -338,6 +342,8 @@ export interface MachinePolicy {
   boost_when_away?: boolean;
   away_share_pct?: number;
   away_after_s?: number;
+  /** Per-machine workspace root overrides for Auto-mode sandbox guard (SYR-QMZXW). */
+  workspace_roots?: string[];
 }
 
 /** One graphics processor (machine facts). */

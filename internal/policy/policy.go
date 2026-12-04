@@ -350,5 +350,35 @@ func Validate(p *protocol.MachinePolicy) error {
 			}
 		}
 	}
+	for _, root := range p.WorkspaceRoots {
+		if err := ValidateWorkspaceRoot(root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ValidateWorkspaceRoot rejects empty, traversal, $HOME, filesystem root, and drive-root
+// paths so a machine policy can never widen the sandbox guard to the entire home or disk.
+func ValidateWorkspaceRoot(raw string) error {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return fmt.Errorf("workspace root cannot be empty")
+	}
+	norm := strings.ReplaceAll(s, "\\", "/")
+	trimmed := strings.TrimRight(norm, "/")
+	if trimmed == "" || trimmed == "~" || trimmed == "." || trimmed == ".." {
+		return fmt.Errorf("workspace root %q is too broad; specify a workspace directory (e.g. ~/Projects, ~/src, or D:\\code)", raw)
+	}
+	// Reject Windows drive roots such as "C:", "C:\", "C:/".
+	if len(trimmed) == 2 && ((trimmed[0] >= 'A' && trimmed[0] <= 'Z') || (trimmed[0] >= 'a' && trimmed[0] <= 'z')) && trimmed[1] == ':' {
+		return fmt.Errorf("workspace root %q cannot be a drive root", raw)
+	}
+	// Reject parent-traversal segments.
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == ".." {
+			return fmt.Errorf("workspace root %q cannot contain '..'", raw)
+		}
+	}
 	return nil
 }
