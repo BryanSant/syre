@@ -31,7 +31,6 @@ function makeDecision(over: Partial<QuestionView> & { id: string }): QuestionVie
     ask_count: 1,
     created_at: at,
     updated_at: at,
-    impact: 1,
     messages: [],
     options: [
       { id: 'option_1', label: 'Yes', consequence: 'Proceeds', recommended: true },

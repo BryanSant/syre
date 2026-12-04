@@ -26,6 +26,13 @@ const (
 	QuestionKindPermission = "permission" // a tool approval from the agent itself
 )
 
+// Question impact levels (docs/design/autopilot-plan.md §3.3).
+const (
+	QuestionImpactLow    = "low"
+	QuestionImpactMedium = "medium"
+	QuestionImpactHigh   = "high"
+)
+
 // Question reversibility levels (docs/design/autopilot-plan.md §3.2, §3.3).
 const (
 	QuestionReversibilityReversible    = "reversible"
@@ -197,6 +204,7 @@ type Question struct {
 	Recommendation string           `json:"recommendation,omitempty"` // the recommended option's id
 	Rationale      string           `json:"rationale,omitempty"`
 	Category      string `json:"category,omitempty"`
+	Impact        string `json:"impact,omitempty"`        // "" (treated as "medium") | "low" | "medium" | "high"
 	Reversibility string `json:"reversibility,omitempty"` // "" | "reversible" | "hard_to_reverse"
 	// Blocks lists what waits on the answer (declared by the agent and derived).
 	Blocks   []string      `json:"blocks,omitempty"`
@@ -227,6 +235,18 @@ type Question struct {
 // Pending reports whether the question still waits for a decision (open or delegated).
 func (q Question) Pending() bool {
 	return q.Status == QuestionOpen || q.Status == QuestionDelegated
+}
+
+// EffectiveImpact returns the normalized impact level, defaulting empty values to "medium".
+func (q Question) EffectiveImpact() string {
+	switch strings.ToLower(strings.TrimSpace(q.Impact)) {
+	case QuestionImpactLow:
+		return QuestionImpactLow
+	case QuestionImpactHigh:
+		return QuestionImpactHigh
+	default:
+		return QuestionImpactMedium
+	}
 }
 
 // IsHardToReverse reports whether q is explicitly marked hard_to_reverse.

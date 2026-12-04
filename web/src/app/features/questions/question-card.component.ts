@@ -82,6 +82,19 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
           }
         </div>
         <h2 [id]="titleId" class="fs-15 font-semibold leading-snug text-[var(--sy-text)]" data-testid="question-title">{{ q.prompt }}</h2>
+        @if (isHighImpact() || isHardToReverse() || waiting().length) {
+          <div class="flex flex-wrap items-center gap-1.5 pt-0.5" data-testid="question-metadata-pills">
+            @if (isHighImpact()) {
+              <span class="inline-flex items-center rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 fs-10.5 font-medium text-[var(--sy-amber)]" data-testid="question-impact-badge">High impact</span>
+            }
+            @if (isHardToReverse()) {
+              <span class="inline-flex items-center rounded-full bg-[var(--sy-red-soft)] px-2 py-0.5 fs-10.5 font-medium text-[var(--sy-red)]" data-testid="question-reversibility-badge">Hard to reverse</span>
+            }
+            @if (waiting().length) {
+              <span class="inline-flex items-center rounded-full bg-[var(--sy-raised)] px-2 py-0.5 fs-10.5 font-medium text-[var(--sy-text-secondary)]" data-testid="question-blocks-badge">Blocks {{ waiting().length }}</span>
+            }
+          </div>
+        }
         @if (waiting().length) {
           <p class="fs-11.5 text-[var(--sy-text-muted)]" data-testid="question-waiting">Waiting: {{ waiting().join(' · ') }}</p>
         }
@@ -445,6 +458,8 @@ export class QuestionCardComponent {
     return a.charAt(0).toUpperCase() + a.slice(1);
   });
   readonly waiting = computed(() => this.question().blocks ?? []);
+  readonly isHighImpact = computed(() => (this.question().impact ?? '').trim().toLowerCase() === 'high');
+  readonly isHardToReverse = computed(() => (this.question().reversibility ?? '').trim().toLowerCase() === 'hard_to_reverse');
   readonly receipt = computed(() => {
     const q = this.question();
     const base = sentMessage(q);

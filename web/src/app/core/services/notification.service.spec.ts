@@ -48,7 +48,6 @@ function makeQuestion(over: Partial<QuestionView> & { id: string }): QuestionVie
     ask_count: 1,
     created_at: new Date(BASE_NOW).toISOString(),
     updated_at: new Date(BASE_NOW).toISOString(),
-    impact: 1,
     messages: [],
     options: [{ id: 'opt1', label: 'Proceed', recommended: true }],
     ...over,
@@ -182,7 +181,6 @@ describe('NotificationService (Decisions two-tier alerts)', () => {
       id: 'q-elicit-0',
       source: 'elicitation',
       kind: 'permission',
-      impact: 0,
       prompt: 'Allow running git status?',
     });
     questions.apply(elicitation);

@@ -94,6 +94,7 @@ type askUserInput struct {
 	Rationale      string      `json:"rationale,omitempty"`
 	AllowText      *bool       `json:"allow_text,omitzero"`
 	Category       string      `json:"category,omitempty"`
+	Impact         string      `json:"impact,omitempty"`
 	Reversibility  string      `json:"reversibility,omitempty"`
 	Blocks         []string    `json:"blocks,omitempty"`
 }
@@ -127,6 +128,7 @@ var askUserSchema = map[string]any{
 		"rationale":      map[string]any{"type": "string", "description": "REQUIRED with recommendation: why"},
 		"allow_text":     map[string]any{"type": "boolean", "description": "Also accept free-form answer"},
 		"category":       map[string]any{"type": "string", "description": "Optional category (implementation, tooling, architecture, product, risk, policy)"},
+		"impact":         map[string]any{"type": "string", "enum": []any{"low", "medium", "high"}, "description": "Optional impact"},
 		"reversibility":  map[string]any{"type": "string", "enum": []any{"reversible", "hard_to_reverse"}, "description": "Optional reversibility"},
 		"blocks": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 			"description": "Optional: what else waits on the answer"},
@@ -148,6 +150,7 @@ func normalizeAskInput(in askUserInput) askUserInput {
 	in.WhyNow = strings.TrimSpace(in.WhyNow)
 	in.Rationale = strings.TrimSpace(in.Rationale)
 	in.Category = strings.ToLower(strings.TrimSpace(in.Category))
+	in.Impact = strings.ToLower(strings.TrimSpace(in.Impact))
 	in.Reversibility = strings.ToLower(strings.TrimSpace(in.Reversibility))
 	in.Recommendation = strings.TrimSpace(in.Recommendation)
 	opts := make([]askOption, 0, len(in.Options))
@@ -250,6 +253,9 @@ func validateAsk(in askUserInput) *askValidationError {
 	}
 	if nRec == 1 && in.Rationale == "" {
 		add("rationale", fmt.Sprintf("rationale: why you recommend %q", recommended))
+	}
+	if in.Impact != "" && in.Impact != store.QuestionImpactLow && in.Impact != store.QuestionImpactMedium && in.Impact != store.QuestionImpactHigh {
+		add("impact", fmt.Sprintf("impact: %q must be \"low\", \"medium\", or \"high\"", in.Impact))
 	}
 	if in.Reversibility != "" && in.Reversibility != store.QuestionReversibilityReversible && in.Reversibility != store.QuestionReversibilityHardToReverse {
 		add("reversibility", fmt.Sprintf("reversibility: %q must be \"reversible\" or \"hard_to_reverse\"", in.Reversibility))
@@ -543,7 +549,7 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 		ChatID: chatID, WorkerID: cs.WorkerID, Agent: cs.Agent, AccountID: cs.AccountID,
 		Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
 		Prompt: in.Question, Context: in.Context, WhyNow: in.WhyNow, Options: opts, AllowText: allowText,
-		Recommendation: recID, Rationale: in.Rationale, Category: in.Category, Reversibility: in.Reversibility, Blocks: in.Blocks,
+		Recommendation: recID, Rationale: in.Rationale, Category: in.Category, Impact: in.Impact, Reversibility: in.Reversibility, Blocks: in.Blocks,
 	}
 	q, reused, err := h.createOrReuseQuestion(ctx, cs, q)
 	if err != nil {
@@ -713,7 +719,7 @@ func (h *Hub) createOrReuseQuestion(ctx context.Context, cs store.ChatSession, q
 		if pending {
 			e.Context, e.WhyNow, e.Rationale = q.Context, q.WhyNow, q.Rationale
 			e.Options, e.Recommendation, e.AllowText = q.Options, q.Recommendation, q.AllowText
-			e.Reversibility = q.Reversibility
+			e.Impact, e.Reversibility = q.Impact, q.Reversibility
 		}
 		if err := h.store.UpdateQuestion(ctx, e); err != nil {
 			return e, false, err
@@ -1696,7 +1702,6 @@ type QuestionView struct {
 	MachineName  string                  `json:"machine_name,omitempty"`
 	AccountLabel string                  `json:"account_label,omitempty"`
 	Orchestrator bool                    `json:"orchestrator,omitzero"` // asked by an orchestrator chat
-	Impact       int                     `json:"impact"`
 	GroupLabel   string                  `json:"group_label,omitempty"`
 	Messages     []store.QuestionMessage `json:"messages"`
 	// ThreadAccountLabel/ThreadMachineName say where the side conversation runs.
@@ -1761,12 +1766,8 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 	v.load(ctx)
 	out := QuestionView{Question: q, MachineName: v.workers[q.WorkerID], Messages: []store.QuestionMessage{}}
 	out.AccountLabel = v.accountLabel(q.WorkerID, q.AccountID, q.Agent)
-	impact := 1 + len(q.Blocks)
 	if cs := v.chat(ctx, q.ChatID); cs != nil {
 		out.ChatSID, out.ChatTitle, out.Orchestrator = cs.SID, cs.Title, cs.FleetTools
-		if cs.FleetTools {
-			impact += 2
-		}
 		if cs.TicketID != "" {
 			out.TicketID = cs.TicketID
 		}
@@ -1782,16 +1783,9 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 			}
 		}
 	}
-	if q.Kind == store.QuestionKindPermission {
-		impact++ // the agent is frozen mid-action
-	}
 	if q.Source == store.QuestionSourceProse {
 		out.TurnID = strings.TrimPrefix(q.ElicitationID, proseTurnPrefix)
-		if impact > 0 {
-			impact-- // explicit blocking tool calls sort ahead of guessed prose questions
-		}
 	}
-	out.Impact = impact
 	out.GroupLabel = out.ChatTitle
 	for _, r := range q.Refs {
 		if r.Kind == "ticket" && "ticket:"+r.Ref == q.GroupKey {
@@ -1813,10 +1807,54 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 	return out
 }
 
-// sortQueue orders pending questions by blocking impact, then age (oldest first);
-// snoozed questions go last; closed ones after that, newest first.
+// activeCountdownDeadline returns the active unheld DeliverAt deadline for q, if any.
+func activeCountdownDeadline(q store.Question) (time.Time, bool) {
+	if !q.Pending() || q.HardStop || q.Delegation == nil {
+		return time.Time{}, false
+	}
+	if q.Delegation.State != store.DelegationDecided || q.Delegation.HeldAt != nil {
+		return time.Time{}, false
+	}
+	if q.Delegation.DeliverAt == nil || q.Delegation.DeliverAt.IsZero() {
+		return time.Time{}, false
+	}
+	return *q.Delegation.DeliverAt, true
+}
+
+func impactRank(impact string) int {
+	switch strings.ToLower(strings.TrimSpace(impact)) {
+	case store.QuestionImpactHigh:
+		return 2
+	case store.QuestionImpactLow:
+		return 0
+	default:
+		return 1 // "" and "medium"
+	}
+}
+
+func reversibilityRank(reversibility string) int {
+	if strings.EqualFold(strings.TrimSpace(reversibility), store.QuestionReversibilityHardToReverse) {
+		return 1
+	}
+	return 0
+}
+
+func questionWaitTime(q store.Question) time.Time {
+	if !q.BlockedSince.IsZero() {
+		return q.BlockedSince
+	}
+	return q.CreatedAt
+}
+
+// sortQueue orders pending questions deterministically (docs/design/autopilot-plan.md §3.3):
+//  0. Active pending before snoozed pending before closed (closed newest first).
+//  1. Imminent auto-action countdown (active unheld DeliverAt first, soonest expiry first).
+//  2. Downstream blast radius (len(Blocks) descending).
+//  3. Impact & reversibility (high > medium > low, then hard_to_reverse > reversible).
+//  4. Wait age (BlockedSince / CreatedAt oldest first).
+//  5. ID ascending (stable deterministic tie-breaker).
 func sortQueue(views []QuestionView, now time.Time) {
-	rank := func(q QuestionView) int {
+	bucket := func(q QuestionView) int {
 		switch {
 		case !q.Pending():
 			return 2
@@ -1827,17 +1865,40 @@ func sortQueue(views []QuestionView, now time.Time) {
 	}
 	sort.SliceStable(views, func(i, j int) bool {
 		a, b := views[i], views[j]
-		if ra, rb := rank(a), rank(b); ra != rb {
-			return ra < rb
+		ba, bb := bucket(a), bucket(b)
+		if ba != bb {
+			return ba < bb
 		}
-		if rank(a) == 2 {
-			return a.UpdatedAt.After(b.UpdatedAt)
+		if ba == 2 {
+			if !a.UpdatedAt.Equal(b.UpdatedAt) {
+				return a.UpdatedAt.After(b.UpdatedAt)
+			}
+			return a.ID < b.ID
 		}
-		if a.Impact != b.Impact {
-			return a.Impact > b.Impact
+		// Tier 1: Imminent auto-action countdown (active unheld DeliverAt, soonest first).
+		da, oka := activeCountdownDeadline(a.Question)
+		db, okb := activeCountdownDeadline(b.Question)
+		if oka != okb {
+			return oka
 		}
-		if !a.BlockedSince.Equal(b.BlockedSince) {
-			return a.BlockedSince.Before(b.BlockedSince)
+		if oka && !da.Equal(db) {
+			return da.Before(db)
+		}
+		// Tier 2: Downstream blast radius (len(Blocks) descending).
+		if len(a.Blocks) != len(b.Blocks) {
+			return len(a.Blocks) > len(b.Blocks)
+		}
+		// Tier 3: Impact & reversibility (high > medium > low, hard_to_reverse > reversible).
+		if ia, ib := impactRank(a.Question.Impact), impactRank(b.Question.Impact); ia != ib {
+			return ia > ib
+		}
+		if ra, rb := reversibilityRank(a.Reversibility), reversibilityRank(b.Reversibility); ra != rb {
+			return ra > rb
+		}
+		// Tier 4: Wait age (oldest first).
+		ta, tb := questionWaitTime(a.Question), questionWaitTime(b.Question)
+		if !ta.Equal(tb) {
+			return ta.Before(tb)
 		}
 		return a.ID < b.ID
 	})

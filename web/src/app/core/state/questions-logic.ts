@@ -106,20 +106,90 @@ export function isSnoozed(q: Pick<QuestionView, 'snoozed_until'>, now = Date.now
   return !!q.snoozed_until && Date.parse(q.snoozed_until) > now;
 }
 
+/** Active unheld auto-action deadline (ms since epoch), or null if no active countdown. */
+export function activeCountdownDeadlineMs(
+  q: Pick<QuestionView, 'status' | 'hard_stop' | 'delegation'>,
+): number | null {
+  if (!isPending(q) || q.hard_stop) return null;
+  const d = q.delegation;
+  if (!d || d.state !== 'decided' || d.held_at || !d.deliver_at) return null;
+  const ms = Date.parse(d.deliver_at);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/** Normalized impact rank: high (2) > medium / empty (1) > low (0). */
+export function impactRank(impact?: string): number {
+  switch ((impact ?? '').trim().toLowerCase()) {
+    case 'high':
+      return 2;
+    case 'low':
+      return 0;
+    default:
+      return 1;
+  }
+}
+
+/** Normalized reversibility rank: hard_to_reverse (1) > reversible / empty (0). */
+export function reversibilityRank(reversibility?: string): number {
+  return (reversibility ?? '').trim().toLowerCase() === 'hard_to_reverse' ? 1 : 0;
+}
+
+/** Wait timestamp (ms since epoch) using blocked_since with created_at fallback. */
+export function questionWaitMs(q: Pick<QuestionView, 'blocked_since' | 'created_at'>): number {
+  const b = q.blocked_since ? Date.parse(q.blocked_since) : Number.NaN;
+  if (!Number.isNaN(b)) return b;
+  const c = q.created_at ? Date.parse(q.created_at) : Number.NaN;
+  return Number.isNaN(c) ? 0 : c;
+}
+
+/**
+ * Deterministic comparator for pending questions (mirrors internal/controller/questions.go sortQueue):
+ *  1. Imminent auto-action countdown (active unheld deliver_at first, soonest expiry first)
+ *  2. Downstream blast radius (blocks.length descending)
+ *  3. Impact & reversibility (high > medium > low, then hard_to_reverse > reversible)
+ *  4. Wait age (blocked_since / created_at oldest first)
+ *  5. ID ascending (stable deterministic tie-breaker)
+ */
+export function comparePendingQuestions(a: QuestionView, b: QuestionView): number {
+  const da = activeCountdownDeadlineMs(a);
+  const db = activeCountdownDeadlineMs(b);
+  if ((da !== null) !== (db !== null)) return da !== null ? -1 : 1;
+  if (da !== null && db !== null && da !== db) return da - db;
+
+  const ba = a.blocks?.length ?? 0;
+  const bb = b.blocks?.length ?? 0;
+  if (ba !== bb) return bb - ba;
+
+  const ia = impactRank(a.impact);
+  const ib = impactRank(b.impact);
+  if (ia !== ib) return ib - ia;
+
+  const ra = reversibilityRank(a.reversibility);
+  const rb = reversibilityRank(b.reversibility);
+  if (ra !== rb) return rb - ra;
+
+  const ta = questionWaitMs(a);
+  const tb = questionWaitMs(b);
+  if (ta !== tb) return ta - tb;
+
+  return a.id.localeCompare(b.id);
+}
+
 /**
  * Queue order (same as the hub): pending before closed; snoozed last among pending;
- * then blocking impact (high first), then how long it has blocked (oldest first).
+ * then imminent countdown -> downstream blast radius -> impact/reversibility -> wait age.
  */
 export function sortQuestions(list: QuestionView[], now = Date.now()): QuestionView[] {
-  const rank = (q: QuestionView) => (!isPending(q) ? 2 : isSnoozed(q, now) ? 1 : 0);
+  const bucket = (q: QuestionView) => (!isPending(q) ? 2 : isSnoozed(q, now) ? 1 : 0);
   return [...list].sort((a, b) => {
-    const ra = rank(a);
-    const rb = rank(b);
-    if (ra !== rb) return ra - rb;
-    if (ra === 2) return Date.parse(b.updated_at) - Date.parse(a.updated_at);
-    if (a.impact !== b.impact) return b.impact - a.impact;
-    const d = Date.parse(a.blocked_since) - Date.parse(b.blocked_since);
-    return d !== 0 ? d : a.id.localeCompare(b.id);
+    const ba = bucket(a);
+    const bb = bucket(b);
+    if (ba !== bb) return ba - bb;
+    if (ba === 2) {
+      const d = Date.parse(b.updated_at) - Date.parse(a.updated_at);
+      return !Number.isNaN(d) && d !== 0 ? d : a.id.localeCompare(b.id);
+    }
+    return comparePendingQuestions(a, b);
   });
 }
 

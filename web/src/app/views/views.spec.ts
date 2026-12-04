@@ -113,7 +113,6 @@ const question = (id: string, over: Partial<QuestionView> = {}): QuestionView =>
     ask_count: 1,
     created_at: new Date(NOW - 60_000).toISOString(),
     updated_at: new Date(NOW - 60_000).toISOString(),
-    impact: 1,
     messages: [],
     options: [{ id: 'o1', label: 'Yes' }, { id: 'o2', label: 'No' }],
     ...over,
@@ -434,7 +433,7 @@ describe('decisions queue', () => {
       const store = TestBed.inject(DecisionsStore);
       const questions = TestBed.inject(QuestionsStore);
       const control = TestBed.inject(ControlStore);
-      questions.apply(question('a', { impact: 5 }));
+      questions.apply(question('a', { impact: 'high' }));
       control.applyRequest({ id: 'r1', sid: 'rq-1', worker_id: 'w1', description: 'Restart nginx', status: 'open', created_at: new Date().toISOString() });
       expect(store.entries().map((e) => e.key)).toEqual(['q:a', 'r:r1']);
       expect(store.count()).toBe(2);
@@ -465,10 +464,10 @@ describe('decisions queue', () => {
       store.now.set(now);
       questions.now.set(now);
 
-      // High-impact question (5) -> orchestrator request (3) -> older request (1, 20m) -> regular question (1, 5m) -> newer request (1, 1m) -> snoozed high-impact question (9).
-      questions.apply(question('q-hi', { impact: 5, blocked_since: new Date(now - 2 * 60_000).toISOString() }));
-      questions.apply(question('q-reg', { impact: 1, blocked_since: new Date(now - 5 * 60_000).toISOString() }));
-      questions.apply(question('q-snoozed', { impact: 9, snoozed_until: new Date(now + 60 * 60_000).toISOString(), blocked_since: new Date(now - 30 * 60_000).toISOString() }));
+      // Blocking question (3 blocks) -> orchestrator request (blast radius 2) -> older request (0, 20m) -> regular question (0, 5m) -> newer request (0, 1m) -> snoozed high-impact question.
+      questions.apply(question('q-hi', { blocks: ['tk-1', 'tk-2', 'tk-3'], blocked_since: new Date(now - 2 * 60_000).toISOString() }));
+      questions.apply(question('q-reg', { blocked_since: new Date(now - 5 * 60_000).toISOString() }));
+      questions.apply(question('q-snoozed', { impact: 'high', blocks: ['tk-1', 'tk-2', 'tk-3', 'tk-4'], snoozed_until: new Date(now + 60 * 60_000).toISOString(), blocked_since: new Date(now - 30 * 60_000).toISOString() }));
       control.applyRequest({ id: 'r-new', sid: 'rq-new', worker_id: 'w1', description: 'Newer request', status: 'open', impact: 1, created_at: new Date(now - 60_000).toISOString() });
       control.applyRequest({ id: 'r-old', sid: 'rq-old', worker_id: 'w1', description: 'Older request', status: 'open', impact: 1, created_at: new Date(now - 20 * 60_000).toISOString() });
       control.applyRequest({ id: 'r-cmd', sid: 'rq-cmd', worker_id: 'w1', description: 'Orchestrator request', status: 'open', orchestrator: true, impact: 3, created_at: new Date(now - 3 * 60_000).toISOString() });
@@ -710,8 +709,8 @@ describe('decisions queue', () => {
     it('the dialog moves with j/k and arrows, shows its position, and Esc closes it', async () => {
       const store = TestBed.inject(DecisionsStore);
       const questions = TestBed.inject(QuestionsStore);
-      questions.apply(question('a', { impact: 5 }));
-      questions.apply(question('b', { impact: 3 }));
+      questions.apply(question('a', { impact: 'high' }));
+      questions.apply(question('b', { impact: 'medium' }));
       store.open('q:b');
       const fixture = TestBed.createComponent(DecisionsDialogComponent);
       fixture.detectChanges();

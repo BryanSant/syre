@@ -239,7 +239,6 @@ describe('ChatTranscriptComponent', () => {
       status: 'open',
       blocked_since: now,
       ask_count: 1,
-      impact: 0,
       messages: [],
       created_at: now,
       updated_at: now,

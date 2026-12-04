@@ -48,6 +48,15 @@ import { IconComponent } from '../../shared/icon.component';
           >
             {{ ownershipLabel(e.ownership) }}
           </span>
+          @if (e.questionImpact === 'high') {
+            <span class="sy-dec-pill sy-dec-pill-impact" data-testid="decision-impact-badge">High impact</span>
+          }
+          @if (e.reversibility === 'hard_to_reverse') {
+            <span class="sy-dec-pill sy-dec-pill-reversibility" data-testid="decision-reversibility-badge">Hard to reverse</span>
+          }
+          @if ((e.blocksCount ?? 0) > 0) {
+            <span class="sy-dec-pill sy-dec-pill-blocks" data-testid="decision-blocks-badge">Blocks {{ e.blocksCount }}</span>
+          }
           @if (e.hardStop) {
             <span
               class="sy-hard-stop-badge"
@@ -164,6 +173,25 @@ import { IconComponent } from '../../shared/icon.component';
     .sy-dec-ownership[data-ownership='decided'] {
       background: var(--sy-green-soft);
       color: var(--sy-green);
+    }
+    .sy-dec-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: var(--sy-radius-pill);
+      font-size: calc(var(--sy-fs) * 10);
+      font-weight: 500;
+      line-height: 1.4;
+      background: var(--sy-raised);
+      color: var(--sy-text-secondary);
+    }
+    .sy-dec-pill-impact {
+      background: var(--sy-amber-soft);
+      color: var(--sy-amber);
+    }
+    .sy-dec-pill-reversibility {
+      background: var(--sy-red-soft);
+      color: var(--sy-red);
     }
     @media (prefers-reduced-motion: reduce) {
       .sy-dec-item {

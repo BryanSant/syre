@@ -6,6 +6,10 @@
 
 export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'cancelled' | 'dismissed';
 
+export type QuestionImpact = 'low' | 'medium' | 'high';
+
+export type QuestionReversibility = 'reversible' | 'hard_to_reverse';
+
 export interface QuestionOption {
   id: string;
   label: string;
@@ -118,6 +122,8 @@ export interface Question {
   recommendation?: string;
   rationale?: string;
   category?: string;
+  impact?: QuestionImpact | (string & {});
+  reversibility?: QuestionReversibility | (string & {});
   blocks?: string[];
   group_key?: string;
   refs?: QuestionRef[];
@@ -150,7 +156,6 @@ export interface QuestionView extends Question {
   machine_name?: string;
   account_label?: string;
   orchestrator?: boolean;
-  impact: number;
   group_label?: string;
   messages: QuestionMessage[];
   thread_account_label?: string;

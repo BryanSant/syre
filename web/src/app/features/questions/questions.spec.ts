@@ -40,7 +40,6 @@ function q(over: Partial<QuestionView> & { id: string }): QuestionView {
     ask_count: 1,
     created_at: new Date(NOW - 60_000).toISOString(),
     updated_at: new Date(NOW - 60_000).toISOString(),
-    impact: 1,
     messages: [],
     options: [
       { id: 'option_1', label: 'Yes', consequence: 'Closes today', recommended: true },
@@ -63,15 +62,82 @@ function byTestId(root: HTMLElement, id: string): HTMLElement | null {
 }
 
 describe('questions logic', () => {
-  it('orders by blocking impact, then age; snoozed and closed last', () => {
+  it('ranks pending questions deterministically across all four tiers; snoozed and closed last', () => {
+    const iso = (deltaMs: number) => new Date(NOW + deltaMs).toISOString();
     const list = [
-      q({ id: 'a', impact: 1, blocked_since: new Date(NOW - 30 * 60_000).toISOString() }),
-      q({ id: 'b', impact: 4 }),
-      q({ id: 'c', impact: 1, blocked_since: new Date(NOW - 60 * 60_000).toISOString() }),
-      q({ id: 'd', impact: 9, snoozed_until: new Date(NOW + 60_000).toISOString() }),
-      q({ id: 'e', impact: 9, status: 'answered' }),
+      // Closed (bucket 2): newest updated_at first
+      q({ id: 'closed-old', status: 'answered', impact: 'high', blocks: ['tk-1', 'tk-2', 'tk-3'], updated_at: iso(-10 * 60_000) }),
+      q({ id: 'closed-new', status: 'answered', updated_at: iso(-60_000) }),
+      // Snoozed (bucket 1): after all active pending items even with countdown + blocks + high impact
+      q({
+        id: 'snoozed',
+        impact: 'high',
+        reversibility: 'hard_to_reverse',
+        blocks: ['tk-1', 'tk-2', 'tk-3', 'tk-4'],
+        snoozed_until: iso(60_000),
+        delegation: { state: 'decided', requested_at: iso(-60_000), requested_by: { actor: 'system' }, deliver_at: iso(10_000) },
+      }),
+      // Tier 4: wait age (oldest first, created_at fallback when blocked_since is empty)
+      q({ id: 'low-young', impact: 'low', blocked_since: iso(-2 * 60_000) }),
+      q({ id: 'low-old-created', impact: 'low', blocked_since: '', created_at: iso(-20 * 60_000) }),
+      // Tier 3: impact (high > medium/empty > low) and reversibility (hard_to_reverse > reversible)
+      q({ id: 'med-rev', impact: 'medium', reversibility: 'reversible', blocked_since: iso(-5 * 60_000) }),
+      q({ id: 'med-default-older', blocked_since: iso(-10 * 60_000) }),
+      q({ id: 'med-hard', impact: 'medium', reversibility: 'hard_to_reverse', blocked_since: iso(-5 * 60_000) }),
+      q({ id: 'high-rev', impact: 'high', reversibility: 'reversible', blocked_since: iso(-5 * 60_000) }),
+      q({ id: 'high-hard', impact: 'high', reversibility: 'hard_to_reverse', blocked_since: iso(-5 * 60_000) }),
+      // Held countdown and hard_stop do NOT win Tier 1
+      q({
+        id: 'held-timer',
+        blocked_since: iso(-60_000),
+        delegation: {
+          state: 'decided',
+          requested_at: iso(-60_000),
+          requested_by: { actor: 'system' },
+          deliver_at: iso(5_000),
+          held_at: iso(-10_000),
+          held_remaining_ms: 5_000,
+        },
+      }),
+      q({
+        id: 'hard-stop',
+        hard_stop: true,
+        blocked_since: iso(-3 * 60_000),
+        delegation: { state: 'decided', requested_at: iso(-60_000), requested_by: { actor: 'system' }, deliver_at: iso(5_000) },
+      }),
+      // Tier 2: downstream blast radius (blocks.length descending)
+      q({ id: 'blocks-1', impact: 'low', blocks: ['tk-1'] }),
+      q({ id: 'blocks-3', impact: 'low', blocks: ['tk-1', 'tk-2', 'tk-3'] }),
+      // Tier 1: active unheld auto-action countdowns (soonest expiry first)
+      q({
+        id: 'countdown-90s',
+        impact: 'low',
+        delegation: { state: 'decided', requested_at: iso(-10_000), requested_by: { actor: 'system' }, deliver_at: iso(90_000) },
+      }),
+      q({
+        id: 'countdown-20s',
+        impact: 'low',
+        delegation: { state: 'decided', requested_at: iso(-10_000), requested_by: { actor: 'system' }, deliver_at: iso(20_000) },
+      }),
     ];
-    expect(sortQuestions(list, NOW).map((x) => x.id)).toEqual(['b', 'c', 'a', 'd', 'e']);
+    expect(sortQuestions(list, NOW).map((x) => x.id)).toEqual([
+      'countdown-20s',
+      'countdown-90s',
+      'blocks-3',
+      'blocks-1',
+      'high-hard',
+      'high-rev',
+      'med-hard',
+      'med-default-older',
+      'med-rev',
+      'hard-stop',
+      'held-timer',
+      'low-old-created',
+      'low-young',
+      'snoozed',
+      'closed-new',
+      'closed-old',
+    ]);
   });
 
   it('groups by ticket in queue order', () => {
@@ -165,7 +231,7 @@ describe('questions UI', () => {
 
   it('store applies hub updates, keeps answered ones with their receipt, and counts pending', async () => {
     store.apply(q({ id: 'a' }));
-    store.apply(q({ id: 'b', impact: 3 }));
+    store.apply(q({ id: 'b', impact: 'high' }));
     expect(store.pendingCount()).toBe(2);
     expect(store.pending()[0].id).toBe('b');
     await store.answer(store.question('a')!, { option_id: 'option_2' });
@@ -178,8 +244,8 @@ describe('questions UI', () => {
 
   it('a snoozed question woken by the hub (new activity) returns to the front without a reload', () => {
     const later = new Date(Date.now() + 60 * 60_000).toISOString();
-    store.apply(q({ id: 'a', impact: 1 }));
-    store.apply(q({ id: 'b', impact: 5, snoozed_until: later }));
+    store.apply(q({ id: 'a', impact: 'low' }));
+    store.apply(q({ id: 'b', impact: 'high', snoozed_until: later }));
     expect(store.pending().map((x) => x.id)).toEqual(['a', 'b']);
     // The hub's fleet update for the woken question carries no snoozed_until.
     const { snoozed_until: _gone, ...woken } = store.question('b')!;
@@ -215,9 +281,9 @@ describe('questions UI', () => {
   });
 
   it('panel keyboard: j/k move, 1–9 answer, ? opens the side conversation, o delegates', async () => {
-    store.apply(q({ id: 'a', impact: 5 }));
-    store.apply(q({ id: 'b', impact: 3 }));
-    store.apply(q({ id: 'c', impact: 1 }));
+    store.apply(q({ id: 'a', impact: 'high' }));
+    store.apply(q({ id: 'b', impact: 'medium' }));
+    store.apply(q({ id: 'c', impact: 'low' }));
     store.open();
     const fixture = TestBed.createComponent(DecisionsDialogComponent);
     await settle(fixture);
@@ -674,17 +740,17 @@ describe('questions UI', () => {
     expect(extractTicketSids(['Check tk-8bygs and TK-H4XV9 and SYR-2Q0CH'])).toEqual(['tk-8bygs', 'tk-h4xv9', 'SYR-2Q0CH']);
 
     // Two cards from different sessions sharing group_key
-    store.apply(q({ id: 'g1', chat_id: 'c1', impact: 5, group_key: 'ticket:tk-8bygs', group_label: 'tk-8bygs Grouping' }));
-    store.apply(q({ id: 'g2', chat_id: 'c2', impact: 1, group_key: 'ticket:tk-8bygs' }));
+    store.apply(q({ id: 'g1', chat_id: 'c1', blocks: ['tk-1', 'tk-2'], group_key: 'ticket:tk-8bygs', group_label: 'tk-8bygs Grouping' }));
+    store.apply(q({ id: 'g2', chat_id: 'c2', impact: 'low', group_key: 'ticket:tk-8bygs' }));
     // Single card with its own ticket stays ungrouped
-    store.apply(q({ id: 'solo', chat_id: 'c3', impact: 3, group_key: 'ticket:tk-solo1' }));
+    store.apply(q({ id: 'solo', chat_id: 'c3', blocks: ['tk-3'], group_key: 'ticket:tk-solo1' }));
     // Two cards from different sessions with chat: group_keys that both mention tk-h4xv9 in text/refs
-    store.apply(q({ id: 't1', chat_id: 'c4', impact: 2, group_key: 'chat:c4', prompt: 'Should I move tk-h4xv9?' }));
+    store.apply(q({ id: 't1', chat_id: 'c4', impact: 'high', group_key: 'chat:c4', prompt: 'Should I move tk-h4xv9?' }));
     store.apply(
       q({
         id: 't2',
         chat_id: 'c5',
-        impact: 1,
+        impact: 'low',
         group_key: 'chat:c5',
         prompt: 'Ready to close?',
         refs: [{ kind: 'ticket', ref: 'tk-h4xv9', title: 'Epic cleanup', resolved: true }],
@@ -780,5 +846,64 @@ describe('questions UI', () => {
 
     expect(api['answerQuestion']).toHaveBeenCalledWith('a1', { text: 'Go ahead with both' });
     expect(api['answerQuestion']).toHaveBeenCalledWith('a2', { text: 'Go ahead with both' });
+  });
+
+  it('surfaces High impact, Hard to reverse, and Blocks N pills only when applicable on DecisionItem and QuestionCard', async () => {
+    const decisions = TestBed.inject(DecisionsStore);
+    store.now.set(NOW);
+    decisions.now.set(NOW);
+
+    // High impact + hard_to_reverse + 2 blocks -> shows all 3 pills
+    store.apply(
+      q({
+        id: 'hi',
+        impact: 'high',
+        reversibility: 'hard_to_reverse',
+        blocks: ['tk-1', 'tk-2'],
+      }),
+    );
+    // Medium/reversible with no blocks -> shows zero metadata pills (clutter-free)
+    store.apply(
+      q({
+        id: 'calm',
+        impact: 'medium',
+        reversibility: 'reversible',
+        blocks: [],
+      }),
+    );
+
+    const hiEntry = decisions.entries().find((e) => e.key === 'q:hi')!;
+    const calmEntry = decisions.entries().find((e) => e.key === 'q:calm')!;
+
+    const itemFix = TestBed.createComponent(DecisionItemComponent);
+    itemFix.componentRef.setInput('entry', hiEntry);
+    await settle(itemFix);
+    let root = itemFix.nativeElement as HTMLElement;
+    expect(byTestId(root, 'decision-impact-badge')?.textContent?.trim()).toBe('High impact');
+    expect(byTestId(root, 'decision-reversibility-badge')?.textContent?.trim()).toBe('Hard to reverse');
+    expect(byTestId(root, 'decision-blocks-badge')?.textContent?.trim()).toBe('Blocks 2');
+
+    itemFix.componentRef.setInput('entry', calmEntry);
+    await settle(itemFix);
+    root = itemFix.nativeElement as HTMLElement;
+    expect(byTestId(root, 'decision-impact-badge')).toBeNull();
+    expect(byTestId(root, 'decision-reversibility-badge')).toBeNull();
+    expect(byTestId(root, 'decision-blocks-badge')).toBeNull();
+
+    const cardFix = TestBed.createComponent(QuestionCardComponent);
+    cardFix.componentRef.setInput('question', store.question('hi')!);
+    await settle(cardFix);
+    root = cardFix.nativeElement as HTMLElement;
+    expect(byTestId(root, 'question-impact-badge')?.textContent?.trim()).toBe('High impact');
+    expect(byTestId(root, 'question-reversibility-badge')?.textContent?.trim()).toBe('Hard to reverse');
+    expect(byTestId(root, 'question-blocks-badge')?.textContent?.trim()).toBe('Blocks 2');
+
+    cardFix.componentRef.setInput('question', store.question('calm')!);
+    await settle(cardFix);
+    root = cardFix.nativeElement as HTMLElement;
+    expect(byTestId(root, 'question-metadata-pills')).toBeNull();
+    expect(byTestId(root, 'question-impact-badge')).toBeNull();
+    expect(byTestId(root, 'question-reversibility-badge')).toBeNull();
+    expect(byTestId(root, 'question-blocks-badge')).toBeNull();
   });
 });

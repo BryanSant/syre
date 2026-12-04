@@ -2,19 +2,22 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { ShellReminder } from '../models/activity.models';
 import { PolicyProposal } from '../models/syre.models';
 import { Hold, OverrideRequest, UserRequest, VETO_REASONS, Veto, formatDuration, requestImpact, resourceLabel } from '../models/control.models';
-import { QuestionView, isPending } from '../models/question.models';
+import { QuestionImpact, QuestionReversibility, QuestionView, isPending } from '../models/question.models';
 import { ControlStore } from './control.store';
 import { FleetStore } from './fleet.store';
 import { QuestionsStore } from './questions.store';
 import {
+  activeCountdownDeadlineMs,
   formatSince,
   graceCountdown,
   graceCountdownLabel,
+  impactRank,
   isQuestionDismissible,
   isSnoozed,
   normalizeTicketRef,
   questionEscalationReason,
   questionGroupKeys,
+  reversibilityRank,
 } from './questions-logic';
 import { WorkItem } from './work-logic';
 import { WorkStore } from './work.store';
@@ -64,8 +67,14 @@ export interface DecisionEntry {
   pending: boolean;
   /** The task or chat it is about. */
   sessionId?: string;
-  /** Blocking impact (questions and open requests: same scale as sortQuestions). */
+  /** Blocking impact for open requests (1, +2 for orchestrator). */
   impact?: number;
+  /** Declared decision impact for questions ('low' | 'medium' | 'high'). */
+  questionImpact?: QuestionImpact | (string & {});
+  /** Declared reversibility for questions ('reversible' | 'hard_to_reverse'). */
+  reversibility?: QuestionReversibility | (string & {});
+  /** Number of downstream tickets/items blocked by this question. */
+  blocksCount?: number;
   /** Newly arrived and currently showing its brief attention highlight. */
   arrived?: boolean;
   /** Reached Tier 2 escalation (imminent auto-action deadline or unacked veto). */
@@ -145,19 +154,41 @@ export function overrideScope(o: OverrideRequest, machine?: string, hold?: Hold,
 }
 
 /**
- * Orders blocking queue items (questions and open requests) with the question queue's
- * conventions: active before snoozed, higher blocking impact first, then oldest first
- * (longest blocked), with key as a stable tie-breaker.
+ * Orders blocking queue items (questions and open requests) deterministically (matching
+ * sortQuestions / internal/controller/questions.go):
+ *  0. Active before snoozed
+ *  1. Imminent auto-action countdown (active unheld deliver_at first, soonest expiry first)
+ *  2. Downstream blast radius (blocks.length for questions; orchestrator boost for requests)
+ *  3. Impact & reversibility (high > medium > low, hard_to_reverse > reversible)
+ *  4. Wait age (oldest first), with key as a stable tie-breaker.
  */
 export function sortBlockingEntries(list: readonly DecisionEntry[], now = Date.now()): DecisionEntry[] {
-  const rank = (e: DecisionEntry) => (e.question && isSnoozed(e.question, now) ? 1 : 0);
+  const bucket = (e: DecisionEntry) => (e.question && isSnoozed(e.question, now) ? 1 : 0);
+  const deadline = (e: DecisionEntry) => (e.question ? activeCountdownDeadlineMs(e.question) : null);
+  const blastRadius = (e: DecisionEntry) =>
+    e.question ? (e.question.blocks?.length ?? 0) : Math.max(0, (e.impact ?? 1) - 1);
   return [...list].sort((a, b) => {
-    const ra = rank(a);
-    const rb = rank(b);
-    if (ra !== rb) return ra - rb;
-    const ia = a.impact ?? 1;
-    const ib = b.impact ?? 1;
+    const ba = bucket(a);
+    const bb = bucket(b);
+    if (ba !== bb) return ba - bb;
+
+    const da = deadline(a);
+    const db = deadline(b);
+    if ((da !== null) !== (db !== null)) return da !== null ? -1 : 1;
+    if (da !== null && db !== null && da !== db) return da - db;
+
+    const bra = blastRadius(a);
+    const brb = blastRadius(b);
+    if (bra !== brb) return brb - bra;
+
+    const ia = impactRank(a.question?.impact ?? a.questionImpact);
+    const ib = impactRank(b.question?.impact ?? b.questionImpact);
     if (ia !== ib) return ib - ia;
+
+    const ra = reversibilityRank(a.question?.reversibility ?? a.reversibility);
+    const rb = reversibilityRank(b.question?.reversibility ?? b.reversibility);
+    if (ra !== rb) return rb - ra;
+
     const d = Date.parse(a.at) - Date.parse(b.at);
     if (!Number.isNaN(d) && d !== 0) return d;
     return a.key.localeCompare(b.key);
@@ -562,7 +593,9 @@ export class DecisionsStore {
       sid: q.sid,
       pending,
       sessionId: q.task_id || q.chat_id || undefined,
-      impact: q.impact,
+      questionImpact: q.impact,
+      reversibility: q.reversibility,
+      blocksCount: q.blocks?.length ?? 0,
       arrived: pending && this.questionsStore.isRecentlyArrived(q.id),
       escalated,
       gracePercent: grace ? grace.percent : undefined,

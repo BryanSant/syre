@@ -149,13 +149,13 @@ func TestQuestionQueueOrderAndDedupe(t *testing.T) {
 	for _, v := range views {
 		got = append(got, v.Prompt)
 	}
-	// Orchestrator first (impact 1 + 1 derived block + 2), then the permission prompt
-	// (agent frozen), then by age; snoozed last.
-	want := []string{fromOrch.Prompt, perm.Prompt, young.Prompt, old.Prompt}
+	// Orchestrator first (1 derived block), then by wait age (young 1m before perm 10s);
+	// snoozed last.
+	want := []string{fromOrch.Prompt, young.Prompt, perm.Prompt, old.Prompt}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("queue order:\n got %v\nwant %v", got, want)
 	}
-	if views[0].Impact <= views[2].Impact || !views[0].Orchestrator || views[0].GroupLabel != "Orchestrator" {
+	if len(views[0].Blocks) <= len(views[2].Blocks) || !views[0].Orchestrator || views[0].GroupLabel != "Orchestrator" {
 		t.Fatalf("views: %+v", views[0])
 	}
 
