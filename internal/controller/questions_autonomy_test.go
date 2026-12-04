@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -16,7 +17,7 @@ func TestQuestionAutonomySettingsAndValidation(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 
-	// Defaults: Level 0 (manual), recommendation-first, safety valve [risk, policy].
+	// Defaults: Level 0 (manual), recommendation-first, safety valve [risk, policy], 600s (10m) grace.
 	code, raw := cs.api(t, http.MethodGet, "/api/questions/settings", nil)
 	if code != 200 {
 		t.Fatalf("GET settings: %d %s", code, raw)
@@ -27,8 +28,24 @@ func TestQuestionAutonomySettingsAndValidation(t *testing.T) {
 	}
 	if s.AutonomyLevel != store.QuestionAutonomyManual ||
 		s.AnswerSource != QuestionAnswerSourceRecommendation ||
+		s.DelegationGraceSeconds != 600 ||
+		s.AutoPermissionTimeoutSeconds != 90 ||
 		!slices.Equal(s.SafetyValveCategories, []string{"risk", "policy"}) {
 		t.Fatalf("unexpected defaults: %+v", s)
+	}
+
+	// Partial PUT omitting delegation_grace_seconds preserves the 600s default.
+	code, raw = cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
+		"autonomy_level": store.QuestionAutonomyAutoOverride,
+	})
+	if code != 200 {
+		t.Fatalf("partial PUT settings: %d %s", code, raw)
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.DelegationGraceSeconds != 600 || s.AutonomyLevel != store.QuestionAutonomyAutoOverride {
+		t.Fatalf("partial PUT should preserve 600s grace: %+v", s)
 	}
 
 	// Update to Level 2, orchestrator review, custom safety valve.
@@ -36,7 +53,7 @@ func TestQuestionAutonomySettingsAndValidation(t *testing.T) {
 		"autonomy_level":           "2",
 		"answer_source":            "orchestrator",
 		"safety_valve_categories":  []string{"Risk", "security"},
-		"auto_delegate":            []string{"permission"},
+		"auto_delegate":            []string{"routine"},
 		"delegation_grace_seconds": 45,
 	})
 	if code != 200 {
@@ -67,6 +84,18 @@ func TestQuestionAutonomySettingsAndValidation(t *testing.T) {
 	}
 	if len(s.SafetyValveCategories) != 0 || s.AutonomyLevel != store.QuestionAutonomyAutoOverride {
 		t.Fatalf("expected empty safety valve and auto_override: %+v", s)
+	}
+
+	// Bounds check for delegation_grace_seconds (0..3600).
+	for _, okGrace := range []int{0, 600, 3600} {
+		if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{"delegation_grace_seconds": okGrace}); code != 200 {
+			t.Fatalf("expected 200 for delegation_grace_seconds=%d, got %d %s", okGrace, code, raw)
+		}
+	}
+	for _, badGrace := range []int{-1, 3601} {
+		if code, _ := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{"delegation_grace_seconds": badGrace}); code != 400 {
+			t.Fatalf("expected 400 for delegation_grace_seconds=%d, got %d", badGrace, code)
+		}
 	}
 
 	// Reject invalid autonomy_level and answer_source.
@@ -301,5 +330,291 @@ func TestQuestionAutonomyOrchestratorFallbackLevel2(t *testing.T) {
 	code, raw := cs.api(t, http.MethodGet, "/api/questions?status=decisions", nil)
 	if code != 200 || !strings.Contains(string(raw), q.SID) {
 		t.Fatalf("GET /api/questions?status=decisions: %d %s", code, raw)
+	}
+}
+
+func TestQuestionAutonomyPrecedenceTicketProjectFleet(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+
+	// Create project via API with no override (inherits fleet).
+	code, raw := cs.api(t, http.MethodPost, "/api/projects", map[string]any{
+		"name": "Precedence Project",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("POST /api/projects: %d %s", code, raw)
+	}
+	var proj store.Project
+	if err := json.Unmarshal(raw, &proj); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create ticket via API with no override (inherits project -> fleet).
+	code, raw = cs.api(t, http.MethodPost, "/api/tickets", map[string]any{
+		"project_id": proj.ID,
+		"kind":       store.TicketKindFeature,
+		"title":      "Precedence Ticket",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("POST /api/tickets: %d %s", code, raw)
+	}
+	var tk store.Ticket
+	if err := json.Unmarshal(raw, &tk); err != nil {
+		t.Fatal(err)
+	}
+
+	// Invalid ticket autonomy is rejected with 400.
+	if code, _ := cs.api(t, http.MethodPatch, "/api/tickets/"+tk.ID, map[string]any{
+		"autonomy": map[string]any{"question_autonomy": "warp_speed"},
+	}); code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid ticket question_autonomy, got %d", code)
+	}
+
+	chat := store.ChatSession{
+		ID:           "chat-prec",
+		Title:        "Precedence chat",
+		Backend:      store.ChatBackendAgent,
+		Agent:        "codex",
+		TicketID:     tk.ID,
+		ApprovalMode: protocol.ApprovalModeAuto,
+	}
+	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	newQ := func(prompt string) store.Question {
+		t.Helper()
+		q, _, err := cs.h.createOrReuseQuestion(ctx, chat, store.Question{
+			ChatID:         chat.ID,
+			Kind:           store.QuestionKindQuestion,
+			Source:         store.QuestionSourceAskUser,
+			Prompt:         prompt,
+			Category:       "routine",
+			Recommendation: "option_1",
+			Rationale:      "Safe default",
+			Options: []store.QuestionOption{
+				{ID: "option_1", Label: "Yes", Recommended: true},
+				{ID: "option_2", Label: "No"},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+
+	// 1. Default fleet=manual, project="", ticket="" -> effective manual.
+	q1 := newQ("Default fleet manual?")
+	if lvl, s := cs.h.effectiveQuestionAutonomy(ctx, q1); lvl != store.QuestionAutonomyManual || s.DelegationGraceSeconds != 600 {
+		t.Fatalf("step 1: got level=%q grace=%d, want manual/600", lvl, s.DelegationGraceSeconds)
+	}
+
+	// 2. Fleet=auto_override (with default 600s grace), project="", ticket="" -> effective auto_override & ~10m countdown.
+	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
+		"autonomy_level": store.QuestionAutonomyAutoOverride,
+	}); code != 200 {
+		t.Fatalf("PUT fleet auto_override: %d %s", code, raw)
+	}
+	before := time.Now()
+	q2 := newQ("Fleet auto_override 10m?")
+	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q2); lvl != store.QuestionAutonomyAutoOverride {
+		t.Fatalf("step 2: got %q, want auto_override", lvl)
+	}
+	cs.h.afterQuestionCreated(q2)
+	q2After, err := cs.st.GetQuestion(ctx, q2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q2After.Status != store.QuestionDelegated || q2After.Delegation == nil || q2After.Delegation.DeliverAt == nil {
+		t.Fatalf("step 2: expected delegated countdown, got status=%s deleg=%+v", q2After.Status, q2After.Delegation)
+	}
+	rem := q2After.Delegation.DeliverAt.Sub(before)
+	if rem < 590*time.Second || rem > 610*time.Second {
+		t.Fatalf("step 2: expected ~600s (10m) grace DeliverAt, got %v", rem)
+	}
+
+	// 3. Project=full_autopilot overrides fleet=auto_override.
+	if code, raw := cs.api(t, http.MethodPatch, "/api/projects/"+proj.ID, map[string]any{
+		"autonomy": map[string]any{"question_autonomy": store.QuestionAutonomyFullAutopilot},
+	}); code != 200 {
+		t.Fatalf("PATCH project full_autopilot: %d %s", code, raw)
+	}
+	q3 := newQ("Project full_autopilot?")
+	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q3); lvl != store.QuestionAutonomyFullAutopilot {
+		t.Fatalf("step 3: project full_autopilot should beat fleet auto_override, got %q", lvl)
+	}
+
+	// 4. Ticket=manual overrides project=full_autopilot and fleet=auto_override.
+	if code, raw := cs.api(t, http.MethodPatch, "/api/tickets/"+tk.ID, map[string]any{
+		"autonomy": map[string]any{"question_autonomy": store.QuestionAutonomyManual},
+	}); code != 200 {
+		t.Fatalf("PATCH ticket manual: %d %s", code, raw)
+	}
+	q4 := newQ("Ticket manual overrides project?")
+	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q4); lvl != store.QuestionAutonomyManual {
+		t.Fatalf("step 4: ticket manual should beat project full_autopilot, got %q", lvl)
+	}
+	cs.h.afterQuestionCreated(q4)
+	q4After, _ := cs.st.GetQuestion(ctx, q4.ID)
+	if q4After.Status != store.QuestionOpen || q4After.Delegation != nil {
+		t.Fatalf("step 4: ticket manual must stay open with no delegation, got status=%s deleg=%+v", q4After.Status, q4After.Delegation)
+	}
+
+	// 5. Ticket=auto_override overrides project=manual and fleet=manual.
+	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
+		"autonomy_level": store.QuestionAutonomyManual,
+	}); code != 200 {
+		t.Fatalf("PUT fleet manual: %d %s", code, raw)
+	}
+	if code, raw := cs.api(t, http.MethodPatch, "/api/projects/"+proj.ID, map[string]any{
+		"autonomy": map[string]any{"question_autonomy": store.QuestionAutonomyManual},
+	}); code != 200 {
+		t.Fatalf("PATCH project manual: %d %s", code, raw)
+	}
+	if code, raw := cs.api(t, http.MethodPatch, "/api/tickets/"+tk.ID, map[string]any{
+		"autonomy": map[string]any{"question_autonomy": store.QuestionAutonomyAutoOverride},
+	}); code != 200 {
+		t.Fatalf("PATCH ticket auto_override: %d %s", code, raw)
+	}
+	q5 := newQ("Ticket auto_override overrides manual?")
+	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q5); lvl != store.QuestionAutonomyAutoOverride {
+		t.Fatalf("step 5: ticket auto_override should beat project/fleet manual, got %q", lvl)
+	}
+}
+
+func TestQuestionAutonomyIndependentFromSessionPermissionMode(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+
+	// Part A: Session in Auto permission mode + default fleet Question Autopilot (manual).
+	// Non-permission questions (ask_user, native elicitation, prose) MUST stay open with zero
+	// countdown and zero auto-answering, while permission prompts get the 90s Auto countdown.
+	chatAuto := store.ChatSession{
+		ID:           "chat-indep-auto",
+		Title:        "Auto session",
+		Backend:      store.ChatBackendAgent,
+		Agent:        "claude",
+		ApprovalMode: protocol.ApprovalModeAuto,
+	}
+	if err := cs.st.CreateChatSession(ctx, chatAuto); err != nil {
+		t.Fatal(err)
+	}
+
+	qAsk, _, err := cs.h.createOrReuseQuestion(ctx, chatAuto, store.Question{
+		ChatID:         chatAuto.ID,
+		Kind:           store.QuestionKindQuestion,
+		Source:         store.QuestionSourceAskUser,
+		Prompt:         "Choose API pagination style?",
+		Recommendation: "option_1",
+		Rationale:      "Cursor pagination scales better",
+		Options: []store.QuestionOption{
+			{ID: "option_1", Label: "Cursor", Recommended: true},
+			{ID: "option_2", Label: "Offset"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs.h.afterQuestionCreated(qAsk)
+	qAskAfter, _ := cs.st.GetQuestion(ctx, qAsk.ID)
+	if qAskAfter.Status != store.QuestionOpen || qAskAfter.Delegation != nil || qAskAfter.Answer != nil {
+		t.Fatalf("Auto session must NOT auto-answer manual ask_user question: status=%s deleg=%+v ans=%+v", qAskAfter.Status, qAskAfter.Delegation, qAskAfter.Answer)
+	}
+
+	qProse, _, err := cs.h.createOrReuseQuestion(ctx, chatAuto, store.Question{
+		ChatID:    chatAuto.ID,
+		Kind:      store.QuestionKindQuestion,
+		Source:    store.QuestionSourceProse,
+		Prompt:    "Should I proceed with refactoring?",
+		AllowText: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs.h.afterQuestionCreated(qProse)
+	qProseAfter, _ := cs.st.GetQuestion(ctx, qProse.ID)
+	if qProseAfter.Status != store.QuestionOpen || qProseAfter.Delegation != nil || qProseAfter.Answer != nil {
+		t.Fatalf("Auto session must NOT auto-answer manual prose question: status=%s deleg=%+v", qProseAfter.Status, qProseAfter.Delegation)
+	}
+
+	permAutoID := cs.h.questionForElicitation(ctx, chatAuto, &protocol.AgentElicitation{
+		ID:    "perm-in-auto",
+		Kind:  protocol.ElicitPermission,
+		Title: "Run go test ./...",
+		Options: []protocol.AgentElicitationOption{
+			{ID: "once", Label: "Allow once", Kind: "allow_once"},
+			{ID: "deny", Label: "Deny", Kind: "reject_once"},
+		},
+	})
+	permAuto, _ := cs.st.GetQuestion(ctx, permAutoID)
+	if permAuto.Status != store.QuestionDelegated || permAuto.Delegation == nil || permAuto.Delegation.Source != QuestionAnswerSourceAutoPermission {
+		t.Fatalf("Auto session permission prompt should use auto_permission countdown: status=%s deleg=%+v", permAuto.Status, permAuto.Delegation)
+	}
+
+	// Part B: Session in Ask permission mode + fleet Question Autopilot full_autopilot (and auto_delegate=["permission"]).
+	// Permission prompts MUST stay open with zero countdown and zero auto-answering,
+	// while non-permission questions follow full_autopilot!
+	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
+		"autonomy_level": store.QuestionAutonomyFullAutopilot,
+		"answer_source":  QuestionAnswerSourceRecommendation,
+		"auto_delegate":  []string{"permission", "routine"},
+	}); code != 200 {
+		t.Fatalf("PUT full_autopilot: %d %s", code, raw)
+	}
+
+	chatAsk := store.ChatSession{
+		ID:           "chat-indep-ask",
+		Title:        "Ask session",
+		Backend:      store.ChatBackendAgent,
+		Agent:        "claude",
+		ApprovalMode: protocol.ApprovalModeAsk,
+	}
+	if err := cs.st.CreateChatSession(ctx, chatAsk); err != nil {
+		t.Fatal(err)
+	}
+
+	permAskID := cs.h.questionForElicitation(ctx, chatAsk, &protocol.AgentElicitation{
+		ID:    "perm-in-ask",
+		Kind:  protocol.ElicitPermission,
+		Title: "Edit main.go",
+		Options: []protocol.AgentElicitationOption{
+			{ID: "once", Label: "Allow once", Kind: "allow_once", Recommended: true},
+			{ID: "deny", Label: "Deny", Kind: "reject_once"},
+		},
+	})
+	permAsk, _ := cs.st.GetQuestion(ctx, permAskID)
+	if permAsk.Status != store.QuestionOpen || permAsk.Delegation != nil || permAsk.Answer != nil {
+		t.Fatalf("full_autopilot must NEVER auto-approve Ask-mode permission prompt: status=%s deleg=%+v ans=%+v", permAsk.Status, permAsk.Delegation, permAsk.Answer)
+	}
+	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, permAsk); lvl != store.QuestionAutonomyManual {
+		t.Fatalf("effectiveQuestionAutonomy for permission prompt must always be manual, got %q", lvl)
+	}
+	if cs.h.autoDelegates(ctx, permAsk) {
+		t.Fatal("autoDelegates must always return false for permission prompts")
+	}
+	if _, ok := cs.h.tryImmediateAutopilot(ctx, permAsk, true); ok {
+		t.Fatal("tryImmediateAutopilot must always return false for permission prompts")
+	}
+
+	// Non-permission question in the same Ask session DOES follow Question Autopilot (full_autopilot).
+	qAskAuto, _, err := cs.h.createOrReuseQuestion(ctx, chatAsk, store.Question{
+		ChatID:         chatAsk.ID,
+		Kind:           store.QuestionKindQuestion,
+		Source:         store.QuestionSourceAskUser,
+		Prompt:         "Use table-driven tests?",
+		Category:       "routine",
+		Recommendation: "option_1",
+		Rationale:      "Idiomatic Go",
+		Options: []store.QuestionOption{
+			{ID: "option_1", Label: "Yes", Recommended: true},
+			{ID: "option_2", Label: "No"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answered, ok := cs.h.tryImmediateAutopilot(ctx, qAskAuto, true); !ok || answered.Status != store.QuestionAnswered {
+		t.Fatalf("non-permission question in Ask session should follow full_autopilot: ok=%v status=%s", ok, answered.Status)
 	}
 }

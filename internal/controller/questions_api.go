@@ -289,7 +289,7 @@ type questionSettingsPutRequest struct {
 	AnswerSource                 string   `json:"answer_source"`
 	SafetyValveCategories        []string `json:"safety_valve_categories"`
 	AutoDelegate                 []string `json:"auto_delegate"`
-	DelegationGraceSeconds       int      `json:"delegation_grace_seconds"`
+	DelegationGraceSeconds       *int     `json:"delegation_grace_seconds"`
 	AutoPermissionTimeoutSeconds *int     `json:"auto_permission_timeout_seconds"`
 }
 
@@ -298,17 +298,22 @@ func (s *Server) handlePutQuestionSettings(w http.ResponseWriter, r *http.Reques
 	if !decodeJSON(w, r, &raw) {
 		return
 	}
+	cur := s.hub.questionSettings(r.Context())
 	body := QuestionSettings{
-		AutonomyLevel:          raw.AutonomyLevel,
-		AnswerSource:           raw.AnswerSource,
-		SafetyValveCategories:  raw.SafetyValveCategories,
-		AutoDelegate:           raw.AutoDelegate,
-		DelegationGraceSeconds: raw.DelegationGraceSeconds,
+		AutonomyLevel:         raw.AutonomyLevel,
+		AnswerSource:          raw.AnswerSource,
+		SafetyValveCategories: raw.SafetyValveCategories,
+		AutoDelegate:          raw.AutoDelegate,
+	}
+	if raw.DelegationGraceSeconds != nil {
+		body.DelegationGraceSeconds = *raw.DelegationGraceSeconds
+	} else {
+		body.DelegationGraceSeconds = cur.DelegationGraceSeconds
 	}
 	if raw.AutoPermissionTimeoutSeconds != nil {
 		body.AutoPermissionTimeoutSeconds = *raw.AutoPermissionTimeoutSeconds
 	} else {
-		body.AutoPermissionTimeoutSeconds = s.hub.questionSettings(r.Context()).AutoPermissionTimeoutSeconds
+		body.AutoPermissionTimeoutSeconds = cur.AutoPermissionTimeoutSeconds
 	}
 	out, err := s.hub.saveQuestionSettings(r.Context(), body)
 	if err != nil {

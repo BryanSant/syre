@@ -12,8 +12,8 @@ export interface QuestionGroup {
 
 /** Final seconds before an auto-approval or delegated auto-answer commits that trigger Tier 2 escalation. */
 export const DEADLINE_ESCALATION_MS = 15_000;
-/** Default grace window fallback when decided_at is absent or invalid. */
-const DEFAULT_GRACE_WINDOW_MS = 60_000;
+/** Default grace window fallback (10m) when decided_at is absent or invalid. */
+export const DEFAULT_GRACE_WINDOW_MS = 600_000;
 
 export type QuestionEscalationReason = 'deadline';
 
@@ -41,9 +41,10 @@ export function graceCountdownLabel(
   q: Pick<QuestionView, 'kind' | 'delegation'>,
   g: Pick<GraceCountdown, 'held' | 'remainingSeconds'>,
 ): string {
-  if (g.held) return `Timer held · ${g.remainingSeconds}s left`;
+  const dur = formatDuration(g.remainingSeconds);
+  if (g.held) return `Timer held · ${dur} left`;
   const verb = isAutoPermissionDelegation(q) ? 'Auto-approving' : 'Auto-answering';
-  return `${verb} in ${g.remainingSeconds}s`;
+  return `${verb} in ${dur}`;
 }
 
 /** Live grace countdown for a permission auto-approval or delegated question awaiting auto-delivery, or null if none. */

@@ -52,8 +52,8 @@ func validAutoPermissionTimeout(seconds int) bool {
 // defaultSafetyValveCategories always halt and ask the user even in Level 1/Level 2.
 var defaultSafetyValveCategories = []string{"risk", "policy"}
 
-// defaultDelegationGrace is how long the orchestrator's decision waits for an override.
-var defaultDelegationGrace = 30 * time.Second
+// defaultDelegationGrace is how long an auto-override or delegated decision waits for an override.
+var defaultDelegationGrace = 10 * time.Minute
 
 // QuestionSettings are the question preferences (GET/PUT /api/questions/settings).
 type QuestionSettings struct {
@@ -66,8 +66,8 @@ type QuestionSettings struct {
 	// SafetyValveCategories lists high-risk question categories (e.g. "risk", "policy")
 	// that always halt for the user even in Level 1 or Level 2.
 	SafetyValveCategories []string `json:"safety_valve_categories"`
-	// AutoDelegate lists question categories the orchestrator decides without asking
-	// (e.g. "permission" for the agents' routine tool approvals). Default none.
+	// AutoDelegate lists non-permission question categories the orchestrator decides without
+	// asking (e.g. "routine"). Permission prompts are governed strictly by session permission mode.
 	AutoDelegate []string `json:"auto_delegate"`
 	// DelegationGraceSeconds is how long a delegated or Level 1 decision waits before
 	// reaching the agent, so the user can override it.
@@ -222,10 +222,14 @@ func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (project
 	return projectID, ticket
 }
 
-// effectiveQuestionAutonomy resolves the effective autonomy level for q:
-// safety-valve categories always halt (manual); otherwise per-ticket -> per-project -> global default.
+// effectiveQuestionAutonomy resolves the effective autonomy level for non-permission questions:
+// permission prompts always return manual (governed strictly by session permission mode);
+// safety-valve categories always halt (manual); otherwise per-ticket -> per-project -> fleet default.
 func (h *Hub) effectiveQuestionAutonomy(ctx context.Context, q store.Question) (string, QuestionSettings) {
 	s := h.questionSettings(ctx)
+	if q.Kind == store.QuestionKindPermission {
+		return store.QuestionAutonomyManual, s
+	}
 	if isSafetyValveCategory(q, s) {
 		return store.QuestionAutonomyManual, s
 	}
@@ -245,9 +249,9 @@ func (h *Hub) effectiveQuestionAutonomy(ctx context.Context, q store.Question) (
 	return s.AutonomyLevel, s
 }
 
-// autoDelegates reports whether a new question matches an auto-delegate rule.
+// autoDelegates reports whether a new non-permission question matches an auto-delegate rule.
 func (h *Hub) autoDelegates(ctx context.Context, q store.Question) bool {
-	if q.Category == "" {
+	if q.Kind == store.QuestionKindPermission || q.Category == "" {
 		return false
 	}
 	s := h.questionSettings(ctx)
@@ -263,6 +267,9 @@ func (h *Hub) autoDelegates(ctx context.Context, q store.Question) bool {
 // answer is marked delivered via DeliveryTool so the caller returns it synchronously
 // without ever showing the question in chat or Needs You.
 func (h *Hub) tryImmediateAutopilot(ctx context.Context, q store.Question, immediateTool bool) (store.Question, bool) {
+	if q.Kind == store.QuestionKindPermission {
+		return q, false
+	}
 	level, s := h.effectiveQuestionAutonomy(ctx, q)
 	if level != store.QuestionAutonomyFullAutopilot {
 		return q, false

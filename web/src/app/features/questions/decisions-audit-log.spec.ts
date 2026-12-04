@@ -125,7 +125,7 @@ describe('Question autonomy and Decisions Audit Log', () => {
         answer_source: 'recommendation',
         safety_valve_categories: ['risk', 'policy'],
         auto_delegate: [],
-        delegation_grace_seconds: 30,
+        delegation_grace_seconds: 600,
         auto_permission_timeout_seconds: 90,
       })),
       putQuestionSettings: vi.fn(async (s: QuestionSettings) => s),
@@ -290,6 +290,17 @@ describe('Question autonomy and Decisions Audit Log', () => {
       expect.objectContaining({ auto_permission_timeout_seconds: 300 }),
     );
     expect(root.querySelector('[data-testid="auto-perm-timeout-label"]')?.textContent?.trim()).toBe('5m');
+
+    // Verify default 10m (600s) Question Autopilot grace period and updating it.
+    const graceInput = root.querySelector('[data-testid="delegation-grace"]') as HTMLInputElement;
+    expect(graceInput.value).toBe('600');
+    expect(graceInput.placeholder).toBe('600');
+    graceInput.value = '300';
+    graceInput.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    expect(api['putQuestionSettings']).toHaveBeenCalledWith(
+      expect.objectContaining({ delegation_grace_seconds: 300 }),
+    );
 
     // Switch global autonomy to Level 2 (full_autopilot).
     const lvl2Radio = root.querySelector('[data-testid="autonomy-level-full_autopilot"]') as HTMLInputElement;

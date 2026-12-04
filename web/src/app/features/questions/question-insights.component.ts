@@ -115,7 +115,10 @@ import { ViewUiStore } from '../../views/view-ui.store';
       </fieldset>
 
       <fieldset class="space-y-2 pt-2 border-t border-[var(--sy-hairline)]">
-        <legend class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1">Question Autonomy (global default)</legend>
+        <legend class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1">Question Autopilot (fleet default)</legend>
+        <p class="fs-11 text-[var(--sy-text-muted)] m-0">
+          Applies to non-permission questions only. Tool permission prompts follow each session's <span class="text-[var(--sy-text)] font-medium">Plan / Ask / Auto / Full Access</span> mode above.
+        </p>
         <div class="space-y-1.5">
           @for (opt of autonomyOptions; track opt.value) {
             <label class="flex items-start gap-2 cursor-pointer">
@@ -155,9 +158,9 @@ import { ViewUiStore } from '../../views/view-ui.store';
           </label>
         }
         <label class="flex items-center gap-2 pt-1">
-          <span class="text-[var(--sy-text-secondary)]">Hold Level 1 / delegated decisions for</span>
-          <input type="number" min="0" max="3600" class="sy-field sy-field-sm w-20" data-testid="delegation-grace" [value]="settings().delegation_grace_seconds" (change)="setGrace($any($event.target).value)" />
-          <span class="text-[var(--sy-text-secondary)]">seconds so you can override</span>
+          <span class="text-[var(--sy-text-secondary)]">Hold Auto-override / delegated decisions for</span>
+          <input type="number" min="0" max="3600" placeholder="600" class="sy-field sy-field-sm w-20" data-testid="delegation-grace" [value]="settings().delegation_grace_seconds" (change)="setGrace($any($event.target).value)" />
+          <span class="text-[var(--sy-text-secondary)]">seconds (default 600s / 10m) so you can override</span>
         </label>
       </fieldset>
 
@@ -223,7 +226,7 @@ export class QuestionInsightsComponent implements OnInit {
     answer_source: 'recommendation',
     safety_valve_categories: ['risk', 'policy'],
     auto_delegate: [],
-    delegation_grace_seconds: 30,
+    delegation_grace_seconds: 600,
     auto_permission_timeout_seconds: 90,
   });
   readonly error = signal('');
@@ -242,7 +245,7 @@ export class QuestionInsightsComponent implements OnInit {
         answer_source: s.answer_source ?? 'recommendation',
         safety_valve_categories: s.safety_valve_categories ?? ['risk', 'policy'],
         auto_delegate: s.auto_delegate ?? [],
-        delegation_grace_seconds: s.delegation_grace_seconds ?? 30,
+        delegation_grace_seconds: s.delegation_grace_seconds ?? 600,
         auto_permission_timeout_seconds: s.auto_permission_timeout_seconds ?? 90,
       });
     } catch {

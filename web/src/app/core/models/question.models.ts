@@ -218,21 +218,21 @@ export const QUESTION_AUTONOMY_OPTIONS: ReadonlyArray<{
 }> = [
   {
     value: 'manual',
-    label: 'Level 0 · Manual (ask me)',
+    label: 'Level 0 · Manual (default)',
     shortLabel: 'Manual',
-    hint: 'Always halt and ask you in Needs you.',
+    hint: 'Always halt and wait for you with zero countdown and zero auto-answering.',
   },
   {
     value: 'auto_override',
-    label: 'Level 1 · Auto-answer with grace',
+    label: 'Level 1 · Auto-override (opt-in)',
     shortLabel: 'Auto + grace',
-    hint: 'Pick an answer automatically and hold it for the grace period so you can override before commit.',
+    hint: 'Pick an answer automatically and hold it for the grace window (10m default) so you can override before commit.',
   },
   {
     value: 'full_autopilot',
-    label: 'Level 2 · Full autopilot',
+    label: 'Level 2 · Full autopilot (opt-in)',
     shortLabel: 'Full autopilot',
-    hint: 'Commit immediately with zero grace wait and never show in Needs you.',
+    hint: 'Commit immediately with zero grace wait (respecting safety-valve categories).',
   },
 ];
 
@@ -260,9 +260,8 @@ export const SAFETY_VALVE_CATEGORIES: ReadonlyArray<{ id: string; label: string;
   { id: 'design', label: 'Design', hint: 'Architecture or user-facing design trade-offs.' },
 ];
 
-/** Question categories users can let the orchestrator decide (settings). */
+/** Non-permission question categories users can let the orchestrator decide (settings). */
 export const DELEGATABLE_CATEGORIES: ReadonlyArray<{ id: string; label: string; hint: string }> = [
-  { id: 'permission', label: 'Tool approvals', hint: "The agents' own permission prompts (run a command, edit a file)." },
   { id: 'routine', label: 'Routine decisions', hint: 'Questions agents tag as routine (naming, small refactors).' },
 ];
 

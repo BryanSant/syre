@@ -656,6 +656,16 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+	body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
+	if !store.ValidAutonomyApprovalMode(body.Autonomy.ApprovalMode) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.approval_mode"})
+		return
+	}
+	body.Autonomy.QuestionAutonomy = store.NormalizeQuestionAutonomy(body.Autonomy.QuestionAutonomy)
+	if !store.ValidQuestionAutonomy(body.Autonomy.QuestionAutonomy) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.question_autonomy"})
+		return
+	}
 	projID := resolveRef(r.Context(), s.store, ids.Project, strings.TrimSpace(body.ProjectID))
 	if projID == "" {
 		projID = store.DefaultProjectID
@@ -809,6 +819,16 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 		tk.VerifyCmd = strings.TrimSpace(*body.VerifyCmd)
 	}
 	if body.Autonomy != nil {
+		body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
+		if !store.ValidAutonomyApprovalMode(body.Autonomy.ApprovalMode) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.approval_mode"})
+			return
+		}
+		body.Autonomy.QuestionAutonomy = store.NormalizeQuestionAutonomy(body.Autonomy.QuestionAutonomy)
+		if !store.ValidQuestionAutonomy(body.Autonomy.QuestionAutonomy) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.question_autonomy"})
+			return
+		}
 		tk.Autonomy = *body.Autonomy
 	}
 	updated, err := s.store.UpdateTicket(r.Context(), tk)

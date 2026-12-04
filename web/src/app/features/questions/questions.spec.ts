@@ -4,6 +4,7 @@ import { QuestionView } from '../../core/models/question.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import {
   DEADLINE_ESCALATION_MS,
+  DEFAULT_GRACE_WINDOW_MS,
   extractTicketSids,
   formatSince,
   graceCountdown,
@@ -576,6 +577,35 @@ describe('questions UI', () => {
     await settle(itemFix);
     expect(byTestId(itemRoot, 'needs-you-grace-bar')).toBeNull();
     expect(byTestId(itemRoot, 'needs-you-hard-stop')).toBeNull();
+  });
+
+  it('uses a 10m (600_000ms) default grace window fallback and formats multi-minute countdown labels', () => {
+    expect(DEFAULT_GRACE_WINDOW_MS).toBe(600_000);
+
+    // When decided_at is omitted, graceCountdown falls back to the 10m (600s) default window.
+    const fallbackQ = q({
+      id: 'grace-10m-fallback',
+      status: 'delegated',
+      delegation: {
+        state: 'decided',
+        requested_at: '',
+        requested_by: { actor: 'system', source: 'autopilot' },
+        auto: true,
+        source: 'recommendation',
+        autonomy_level: 'auto_override',
+        deliver_at: new Date(NOW + 300_000).toISOString(),
+        label: 'Yes',
+      },
+    });
+    const g = graceCountdown(fallbackQ, NOW)!;
+    expect(g).not.toBeNull();
+    expect(g.totalMs).toBe(600_000);
+    expect(Math.round(g.percent)).toBe(50);
+    expect(g.urgent).toBe(false);
+    expect(graceCountdownLabel(fallbackQ, g)).toBe('Auto-answering in 5m');
+
+    // Held 9m label formatting.
+    expect(graceCountdownLabel(fallbackQ, { held: true, remainingSeconds: 540 })).toBe('Timer held · 9m left');
   });
 
   it('groups open cards across sessions by shared group_key or referenced ticket SIDs, keeping single cards ungrouped', () => {

@@ -576,13 +576,16 @@ func TestDelegationReceiptAndOverride(t *testing.T) {
 		t.Fatalf("override: %+v %+v", q.Delegation, q.Answer)
 	}
 
-	// Auto-delegate rules (default off) match the question's category.
-	if cs.h.autoDelegates(context.Background(), store.Question{Category: "permission"}) {
+	// Auto-delegate rules (default off) match non-permission question categories, never permission prompts.
+	if cs.h.autoDelegates(context.Background(), store.Question{Kind: store.QuestionKindQuestion, Category: "routine"}) {
 		t.Fatal("auto-delegation must be off by default")
 	}
-	_, _ = cs.h.saveQuestionSettings(context.Background(), QuestionSettings{AutoDelegate: []string{"Permission"}, DelegationGraceSeconds: 5})
-	if !cs.h.autoDelegates(context.Background(), store.Question{Category: "permission"}) {
-		t.Fatal("rule not applied")
+	_, _ = cs.h.saveQuestionSettings(context.Background(), QuestionSettings{AutoDelegate: []string{"Routine", "Permission"}, DelegationGraceSeconds: 5})
+	if !cs.h.autoDelegates(context.Background(), store.Question{Kind: store.QuestionKindQuestion, Category: "routine"}) {
+		t.Fatal("rule not applied for non-permission question")
+	}
+	if cs.h.autoDelegates(context.Background(), store.Question{Kind: store.QuestionKindPermission, Category: "permission"}) {
+		t.Fatal("autoDelegates must never apply to permission prompts")
 	}
 }
 
