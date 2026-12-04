@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
@@ -118,6 +119,9 @@ func RecordHookEvent(homeDir string, ev HookEvent) error {
 	}
 	if ev.Cwd == "" {
 		ev.Cwd, _ = os.Getwd()
+	}
+	if chat.IsProbeDir(ev.Cwd) {
+		return nil
 	}
 	if ev.PID == 0 {
 		ppid := os.Getppid()

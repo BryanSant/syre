@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"testing"
 	"time"
 )
 
@@ -227,7 +228,12 @@ func (p *linuxPlat) configure(m Mode, b Baseline, t throttleState) {
 	if m == ModePassthrough || !p.probe() {
 		return
 	}
-	p.cleanupOnce.Do(p.stopStaleScopes)
+	if testing.Testing() && os.Getenv("SYRE_GUARD_LIVE") != "1" {
+		return
+	}
+	if !testing.Testing() {
+		p.cleanupOnce.Do(p.stopStaleScopes)
+	}
 	args := append([]string{"--user", "set-property", "--runtime", workerSlice}, sliceProps(m, b, t, runtime.NumCPU())...)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -238,6 +244,9 @@ func (p *linuxPlat) configure(m Mode, b Baseline, t throttleState) {
 // killed): outside syred's own service cgroup they would otherwise run unsupervised
 // while the hub requeues their work. Scopes of a live syred (another instance) stay.
 func (p *linuxPlat) stopStaleScopes() {
+	if testing.Testing() {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, p.ctlPath, "--user", "list-units", "--plain", "--no-legend", "--all", "syre-*.scope").Output()
@@ -279,7 +288,20 @@ func staleScope(unit, selfExe string) bool {
 	if err != nil {
 		return true // no such process
 	}
-	return filepath.Base(exe) != filepath.Base(selfExe)
+	return staleScopeExe(exe, selfExe)
+}
+
+// staleScopeExe reports whether a live process running ownerExe cannot own a syre scope
+// created by syred (e.g. its PID was recycled by an unrelated process). A live syred
+// process (including one replaced on disk during self-update) is never stale, even when
+// checked from a test binary or a differently-named executable.
+func staleScopeExe(ownerExe, selfExe string) bool {
+	ownerBase := strings.TrimSuffix(filepath.Base(ownerExe), " (deleted)")
+	selfBase := strings.TrimSuffix(filepath.Base(selfExe), " (deleted)")
+	if ownerBase == "syred" {
+		return false
+	}
+	return ownerBase != selfBase
 }
 
 func (p *linuxPlat) wrap(l *Launch, m Mode) {

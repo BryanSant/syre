@@ -214,9 +214,19 @@ func (e *acpEngine) probeACP(ctx context.Context, acct Account) (*acpSessionResu
 	defer os.RemoveAll(dir)
 	defer e.ad.removeProbeDirs(acct, dir)
 
+	// Mark probe subprocesses as managed so global user hooks (e.g. Claude/Grok Stop hooks)
+	// never record capability probes as external user sessions.
+	probeAcct := acct
+	probeEnv := make(map[string]string, len(acct.Env)+1)
+	for k, v := range acct.Env {
+		probeEnv[k] = v
+	}
+	probeEnv["SYRE_TASK_ID"] = "syre-probe"
+	probeAcct.Env = probeEnv
+
 	// Agent requests during a probe (none expected) are refused.
 	var self atomic.Pointer[acpConn]
-	conn, err := e.start(ctx, acct, dir, acpLaunch{}, nil, func(method string, id jsontext.Value, _ jsontext.Value) {
+	conn, err := e.start(ctx, probeAcct, dir, acpLaunch{}, nil, func(method string, id jsontext.Value, _ jsontext.Value) {
 		if c := self.Load(); c != nil && id != nil {
 			_ = c.rpc.ReplyError(id, rpcMethodNotFound, "Method not found: "+method)
 		}

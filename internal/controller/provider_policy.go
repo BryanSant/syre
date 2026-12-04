@@ -565,10 +565,24 @@ func (h *Hub) retargetChat(ctx context.Context, cs *store.ChatSession) (note, bl
 		return "", h.disabledChatMessage(dec)
 	}
 	if dec.Substitution != "" {
+		agentChanged := !strings.EqualFold(dec.Agent, agent)
 		cs.Agent = dec.Agent
 		cs.AccountID = dec.AccountID
+		if agentChanged {
+			// A model/effort/session from the previous agent (e.g. gemini-4-neon on agy)
+			// is invalid on the substituted agent (e.g. claude). Reset them so defaults
+			// for the new agent are applied.
+			cs.Model = ""
+			cs.Effort = ""
+			cs.AgentSessionID = ""
+		}
 		if cs.WorkerID != "" && !h.workerCanRun(ctx, cs.WorkerID, cs.Agent, cs.AccountID) {
 			cs.WorkerID = ""
+		}
+		if agentChanged && cs.WorkerID != "" {
+			if a, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID); ok {
+				applyAccountDefaults(cs, a)
+			}
 		}
 		return dec.Substitution, ""
 	}
@@ -579,6 +593,11 @@ func (h *Hub) retargetChat(ctx context.Context, cs *store.ChatSession) (note, bl
 			from := agent
 			if from == "" {
 				from = accountID
+			}
+			if !strings.EqualFold(a.Agent, agent) {
+				cs.Model = ""
+				cs.Effort = ""
+				cs.AgentSessionID = ""
 			}
 			cs.WorkerID = wid
 			applyAccountDefaults(cs, a)

@@ -331,6 +331,23 @@ func TestKillOnlyTheSessionsShells(t *testing.T) {
 	}
 }
 
+func TestIgnoresMCPServerShells(t *testing.T) {
+	src := newFake()
+	src.add(100, 1, 100, "claude.exe", 0)
+	// Windows Claude stdio MCP servers wrapped in cmd.exe with ^ escaping.
+	src.add(110, 100, 100, "cmd.exe", 1, "cmd.exe", "/d", "/s", "/c", "npx ^@playwright/mcp@latest^")
+	src.add(111, 110, 100, "node.exe", 2)
+	src.add(120, 100, 100, "cmd.exe", 3, "cmd.exe", "/c", "npx", "^chrome-devtools-mcp@1.11.0^")
+	// Regular user shell command must still be tracked.
+	src.add(130, 100, 100, "bash.exe", 4, "bash.exe", "-c", "go test ./...")
+
+	tr, _, _, _ := newTracker(src)
+	got := tr.Tick(map[string]int{"chat:a": 100})["chat:a"]
+	if got.Count != 1 || len(got.List) != 1 || got.List[0].PID != 130 {
+		t.Fatalf("expected only user shell PID 130, got count=%d list=%+v", got.Count, got.List)
+	}
+}
+
 func TestIsShell(t *testing.T) {
 	for _, n := range []string{"sh", "bash", "-zsh", "/bin/zsh", "fish", "dash", "pwsh", "powershell.exe", "cmd.exe", "CMD.EXE", "bash.exe"} {
 		if !IsShell(n) {

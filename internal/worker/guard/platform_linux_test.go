@@ -53,3 +53,23 @@ func TestProcParsers(t *testing.T) {
 		t.Fatalf("cgroup path = %q", p)
 	}
 }
+
+func TestStaleScopeExe(t *testing.T) {
+	cases := []struct {
+		name     string
+		ownerExe string
+		selfExe  string
+		want     bool
+	}{
+		{"live syred from test binary", "/home/u/.local/bin/syred", "/tmp/go-build123/worker.test", false},
+		{"live syred replaced during update", "/home/u/.local/bin/syred (deleted)", "/home/u/.local/bin/syred", false},
+		{"same custom exe", "/opt/custom-daemon", "/opt/custom-daemon", false},
+		{"recycled pid running bash", "/usr/bin/bash", "/home/u/.local/bin/syred", true},
+		{"recycled pid running python", "/usr/bin/python3", "/tmp/go-build123/worker.test", true},
+	}
+	for _, tc := range cases {
+		if got := staleScopeExe(tc.ownerExe, tc.selfExe); got != tc.want {
+			t.Errorf("%s: staleScopeExe(%q, %q) = %v, want %v", tc.name, tc.ownerExe, tc.selfExe, got, tc.want)
+		}
+	}
+}

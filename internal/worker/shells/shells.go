@@ -266,6 +266,14 @@ func (t *table) topShells(root *Proc) []*Proc {
 				queue = append(queue, c)
 				continue
 			}
+			if IsShell(c.Name) && t.mcpServerShell(c) {
+				// Stdio MCP servers spawned by an agent (e.g. `cmd /c npx @playwright/mcp@latest`
+				// on Windows) are agent plumbing, not user shell commands.
+				for _, d := range t.subtree(c) {
+					seen[d.PID] = true
+				}
+				continue
+			}
 			if IsShell(c.Name) {
 				out = append(out, c)
 				for _, d := range t.subtree(c) {
@@ -308,6 +316,56 @@ func (t *table) agentPlumbing(p *Proc) bool {
 		}
 	}
 	return false
+}
+
+// mcpServerShell reports a shell wrapper that an agent (notably Claude on Windows)
+// spawned to run a stdio MCP server (e.g. `cmd /c npx ^@playwright/mcp@latest^` or
+// `cmd /c npx ^chrome-devtools-mcp@1.11.0^`). These live for the lifetime of the agent
+// process and are not user shell commands.
+func (t *table) mcpServerShell(p *Proc) bool {
+	return isMCPServerArgv(t.src.Argv(p.PID))
+}
+
+func isMCPServerArgv(argv []string) bool {
+	if len(argv) < 2 {
+		return false
+	}
+	// Flatten any `sh -c "..."` / `cmd /c ...` command string into whitespace tokens.
+	var tokens []string
+	for _, a := range argv[1:] {
+		for _, tok := range strings.Fields(a) {
+			tok = strings.ReplaceAll(tok, "^", "")
+			tok = strings.Trim(tok, `"'`)
+			if tok != "" {
+				tokens = append(tokens, strings.ToLower(tok))
+			}
+		}
+	}
+	hasRunner := false
+	hasMCPTarget := false
+	for _, tok := range tokens {
+		base := strings.TrimSuffix(filepath.Base(tok), ".exe")
+		base = strings.TrimSuffix(base, ".cmd")
+		switch base {
+		case "npx", "uvx", "bunx", "pnpm", "node", "python", "python3":
+			hasRunner = true
+			continue
+		}
+		// Strip optional npm @version suffix (e.g. @playwright/mcp@latest -> @playwright/mcp).
+		pkg := tok
+		if idx := strings.LastIndex(pkg, "@"); idx > 0 {
+			pkg = pkg[:idx]
+		}
+		if strings.Contains(pkg, "@modelcontextprotocol/") ||
+			strings.HasSuffix(pkg, "/mcp") ||
+			strings.HasSuffix(pkg, "-mcp") ||
+			strings.HasPrefix(pkg, "mcp-server-") ||
+			strings.Contains(pkg, "/mcp-server") ||
+			pkg == "mcp-remote" {
+			hasMCPTarget = true
+		}
+	}
+	return hasRunner && hasMCPTarget
 }
 
 // busy reports whether the shell runs a command: a live non-shell process under it, or

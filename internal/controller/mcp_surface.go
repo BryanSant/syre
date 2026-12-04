@@ -181,6 +181,29 @@ type WorkItemInput struct {
 	Requirements *WorkRequirements `json:"requirements,omitempty"`
 }
 
+// applyWorkItemHints merges item.Hints and top-level Agent/Model/Machine convenience
+// fields into dst. If top-level Agent changes the agent without a new Model, any
+// stale model hint from the previous agent is cleared.
+func applyWorkItemHints(dst *store.TicketHints, item WorkItemInput) {
+	prevAgent := dst.Agent
+	if item.Hints != nil {
+		*dst = *item.Hints
+	}
+	if a := strings.TrimSpace(item.Agent); a != "" {
+		if !strings.EqualFold(a, prevAgent) && strings.TrimSpace(item.Model) == "" && (item.Hints == nil || strings.TrimSpace(item.Hints.Model) == "") {
+			dst.Model = ""
+			dst.Effort = ""
+		}
+		dst.Agent = a
+	}
+	if m := strings.TrimSpace(item.Model); m != "" {
+		dst.Model = m
+	}
+	if mach := strings.TrimSpace(item.Machine); mach != "" {
+		dst.Machine = mach
+	}
+}
+
 // groupMachines is a group's members: machines, or machine as a comma-separated list
 // (the schema documents only machine, to keep the Orchestrator's tool schemas small).
 func (item WorkItemInput) groupMachines() []string {
@@ -782,9 +805,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				}
 			}
 			var hints store.TicketHints
-			if item.Hints != nil {
-				hints = *item.Hints
-			}
+			applyWorkItemHints(&hints, item)
 			tk, err := s.store.CreateTicket(ctx, store.Ticket{
 				ProjectID:  projID,
 				ParentID:   parentID,
@@ -865,9 +886,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			if item.VerifyCmd != "" {
 				tk.VerifyCmd = strings.TrimSpace(item.VerifyCmd)
 			}
-			if item.Hints != nil {
-				tk.Hints = *item.Hints
-			}
+			applyWorkItemHints(&tk.Hints, item)
 			if len(item.Labels) > 0 {
 				tk.Labels = item.Labels
 			}
@@ -1583,6 +1602,14 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 			out.Results = append(out.Results, tk)
 		case "update":
 			var tk store.Ticket
+			var h store.TicketHints
+			if item.Hints != nil {
+				h = *item.Hints
+			}
+			if item.Agent != "" || item.Model != "" || item.Machine != "" {
+				applyWorkItemHints(&h, item)
+				item.Hints = &h
+			}
 			if err := c.doJSON(ctx, http.MethodPatch, "/api/tickets/"+url.PathEscape(item.ID), item, &tk); err != nil {
 				return out, err
 			}

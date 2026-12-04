@@ -403,3 +403,69 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 		t.Fatalf("lower cap: %+v %v", capped, err)
 	}
 }
+
+func TestRetargetChatResetsModelOnAgentSwitch(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	info := testWorkerInfo("w1", "box")
+	info.Agents = []string{"agy", "claude"}
+	w := th.connectWorker(t, info, nil, "w1")
+
+	// Report accounts with distinct default models for agy and claude.
+	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{
+		Accounts: []protocol.AgentAccount{
+			{
+				ID: "agy", Agent: "agy", ChatSupported: true,
+				Auth:         protocol.AgentAuthStatus{State: protocol.AuthOK},
+				DefaultModel: "gemini-4-neon",
+				Models:       []protocol.AgentModel{{ID: "gemini-4-neon", IsDefault: true, DefaultEffort: "high"}},
+			},
+			{
+				ID: "claude", Agent: "claude", ChatSupported: true,
+				Auth:         protocol.AgentAuthStatus{State: protocol.AuthOK},
+				DefaultModel: "claude-sonnet-4-6",
+				Models:       []protocol.AgentModel{{ID: "claude-sonnet-4-6", IsDefault: true, DefaultEffort: "medium"}},
+			},
+		},
+	})
+	waitFor(t, 3*time.Second, "accounts stored", func() bool {
+		return len(th.h.workerAccounts(ctx, "w1")) == 2
+	})
+
+	// 1. Explicit fallback (dec.Substitution != ""): agy -> claude must reset gemini-4-neon & session id.
+	d1 := mustDirective(t, th.h, DirectiveInput{
+		Kind: store.DirectiveProviderDisable, Target: "agy",
+		Params: store.DirectiveParams{Fallback: "claude"},
+	})
+	cs1 := store.ChatSession{
+		ID: "c1", WorkerID: "w1", Agent: "agy", AccountID: "agy",
+		Model: "gemini-4-neon", Effort: "high", AgentSessionID: "agy-sess-1",
+	}
+	note, blocked := th.h.retargetChat(ctx, &cs1)
+	if blocked != "" || !strings.Contains(note, "substituted claude for agy") {
+		t.Fatalf("explicit fallback: note=%q blocked=%q", note, blocked)
+	}
+	if cs1.Agent != "claude" || cs1.Model != "claude-sonnet-4-6" || cs1.Effort != "medium" || cs1.AgentSessionID != "" {
+		t.Fatalf("explicit fallback leaked old model/session: %+v", cs1)
+	}
+	if _, err := th.h.EndDirective(userCtx(), d1.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Implicit fallback (dec.BlockedAgent != "" && dec.Agent == ""): agy disabled with no explicit fallback.
+	mustDirective(t, th.h, DirectiveInput{
+		Kind: store.DirectiveProviderDisable, Target: "agy",
+	})
+	cs2 := store.ChatSession{
+		ID: "c2", WorkerID: "w1", Agent: "agy", AccountID: "agy",
+		Model: "gemini-4-neon", Effort: "high", AgentSessionID: "agy-sess-2",
+	}
+	note, blocked = th.h.retargetChat(ctx, &cs2)
+	if blocked != "" || !strings.Contains(note, "substituted claude for agy") {
+		t.Fatalf("implicit fallback: note=%q blocked=%q", note, blocked)
+	}
+	if cs2.Agent != "claude" || cs2.Model != "claude-sonnet-4-6" || cs2.Effort != "medium" || cs2.AgentSessionID != "" {
+		t.Fatalf("implicit fallback leaked old model/session: %+v", cs2)
+	}
+}

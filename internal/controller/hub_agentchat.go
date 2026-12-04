@@ -276,6 +276,13 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	ev.ChatID = chatID
 	ev.Seq = rt.seq + 1
+	if ev.Digest != nil && cs.TicketID != "" {
+		if tk, err := h.store.GetTicket(ctx, cs.TicketID); err == nil && tk.Attempt > 0 {
+			d := *ev.Digest
+			d.Attempt = tk.Attempt
+			ev.Digest = &d
+		}
+	}
 	ev = h.keepToolDetail(ctx, chatID, ev)
 	ev = h.keepChatImages(ctx, chatID, ev)
 	raw, err := json.Marshal(ev, protocol.JSONOptions)
@@ -316,9 +323,11 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
 			h.logger.Warn("update chat session failed", "chat_id", chatID, "err", err)
 		} else if cs.Status != before.Status || cs.Title != before.Title ||
+			cs.Agent != before.Agent || cs.AccountID != before.AccountID ||
+			cs.Model != before.Model || cs.Effort != before.Effort ||
 			cs.InputTokens != before.InputTokens || cs.OutputTokens != before.OutputTokens ||
 			cs.CacheReadTokens != before.CacheReadTokens || cs.CacheCreateTokens != before.CacheCreateTokens {
-			// Every browser's chat list (not just subscribers) shows status pills and token totals.
+			// Every browser's chat list (not just subscribers) shows status pills, active agent/model, and token totals.
 			h.broadcastFleetUpdate("chat_session", cs)
 		}
 	}
@@ -1042,6 +1051,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
 			return err
 		}
+		h.broadcastFleetUpdate("chat_session", cs)
 	}
 	if cs.WorkerID == "" || cs.Agent == "" {
 		h.resolveChatTarget(ctx, &cs)

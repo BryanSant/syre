@@ -264,6 +264,7 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	if err != nil || len(createRes.Results) != 2 {
 		t.Fatalf("batch create: %v %+v", err, createRes)
 	}
+	t1ID := createRes.Results[0].(map[string]any)["id"].(string)
 	t1SID := createRes.Results[0].(map[string]any)["sid"].(string)
 	t2SID := createRes.Results[1].(map[string]any)["sid"].(string)
 
@@ -291,9 +292,22 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	// 3. manage_work update + requeue + cancel
 	if _, err := th.svc.ManageWork(ctx, ManageWorkInput{
 		Action: "update",
-		Items:  []WorkItemInput{{ID: t1SID, Priority: "P1"}},
+		Items:  []WorkItemInput{{ID: t1SID, Priority: "P1", Agent: "claude", Model: "sonnet", Machine: "box1"}},
 	}); err != nil {
 		t.Fatalf("update: %v", err)
+	}
+	if tk, err := th.st.GetTicket(ctx, t1ID); err != nil || tk.Hints.Agent != "claude" || tk.Hints.Model != "sonnet" || tk.Hints.Machine != "box1" {
+		t.Fatalf("update top-level hints: %+v err=%v", tk.Hints, err)
+	}
+	// Switching agent without a new model clears the previous agent's model hint.
+	if _, err := th.svc.ManageWork(ctx, ManageWorkInput{
+		Action: "update",
+		Items:  []WorkItemInput{{ID: t1SID, Agent: "agy"}},
+	}); err != nil {
+		t.Fatalf("update agent switch: %v", err)
+	}
+	if tk, err := th.st.GetTicket(ctx, t1ID); err != nil || tk.Hints.Agent != "agy" || tk.Hints.Model != "" {
+		t.Fatalf("update agent switch hints: %+v err=%v", tk.Hints, err)
 	}
 	if _, err := th.svc.ManageWork(ctx, ManageWorkInput{
 		Action: "requeue",
