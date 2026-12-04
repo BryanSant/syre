@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, OnInit, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { AgentAccount, ChatStatus } from '../../core/models/agent-chat.models';
 import { accountHealth, alternativeAccounts } from '../../core/models/agent-usage';
 import { ChatSession } from '../../core/models/syre.models';
@@ -332,7 +332,7 @@ export function chatTitleFrom(text: string): string {
       <div class="relative px-3 sm:px-4 pb-3 pt-2 shrink-0">
         <div class="sy-chat-channel mx-auto">
           @if (active(); as a) {
-            @if (status() === 'released' || a.status === 'released') {
+            @if (isReleased()) {
               <sy-released-banner [chatId]="a.id" [sessionId]="a.agent_session_id || ''" [cwd]="a.cwd || ''" />
             } @else {
               @if (dormant()) {
@@ -342,44 +342,23 @@ export function chatTitleFrom(text: string): string {
                 </div>
               }
               <sy-background-jobs [activity]="activityStore.forChat(a.id)" sessionKind="chat" [sessionId]="a.id" />
-              <sy-chat-composer
-                [accounts]="composerAccounts()"
-                [(selection)]="selection"
-                [mode]="isApiChat() ? 'api' : 'agent'"
-                [busy]="busy()"
-                [contextLocked]="!!active()"
-                [scopeMode]="isOrchestratorChat()"
-                [scope]="scope()"
-                (scopeChange)="onScopeChange($event)"
-                [workFolder]="workFolder()"
-                (workFolderChange)="onWorkFolderChange($event)"
-                [sessionId]="orch.activeSessionId()"
-                [approvalNote]="active() ? 'Changes apply live when the agent supports it, otherwise from the next turn.' : ''"
-                [blockedReason]="creating() ? 'Starting the chat…' : status() === 'suspended' ? 'Suspended: resume the chat to continue' : ''"
-                [commands]="slashCommands()"
-                (submitted)="submit($event)"
-                (command)="onSlashCommand($event)"
-                (stop)="stopTurn()"
-                (controlChange)="onControlChange($event)"
-                (refreshAccounts)="accounts.refresh(selection().workerId)"
-                (showRelogin)="showRelogin($event)"
-              />
             }
-          } @else {
+          }
+          @if (!isReleased()) {
             <sy-chat-composer
               [accounts]="composerAccounts()"
               [(selection)]="selection"
               [mode]="isApiChat() ? 'api' : 'agent'"
               [busy]="busy()"
-              [contextLocked]="false"
+              [contextLocked]="!!active()"
               [scopeMode]="isOrchestratorChat()"
               [scope]="scope()"
               (scopeChange)="onScopeChange($event)"
               [workFolder]="workFolder()"
               (workFolderChange)="onWorkFolderChange($event)"
               [sessionId]="orch.activeSessionId()"
-              [approvalNote]="''"
-              [blockedReason]="creating() ? 'Starting the chat…' : ''"
+              [approvalNote]="active() ? 'Changes apply live when the agent supports it, otherwise from the next turn.' : ''"
+              [blockedReason]="creating() ? 'Starting the chat…' : status() === 'suspended' ? 'Suspended: resume the chat to continue' : ''"
               [commands]="slashCommands()"
               (submitted)="submit($event)"
               (command)="onSlashCommand($event)"
@@ -403,8 +382,13 @@ export class ChatViewComponent implements OnInit {
   private readonly fleet = inject(FleetStore);
   private readonly socket = inject(SyreSocketService);
   private readonly relogin = inject(ReloginService);
+  private readonly injector = inject(Injector);
   readonly composer = viewChild(ChatComposerComponent);
   readonly transcriptView = viewChild(ChatTranscriptComponent);
+  readonly isReleased = computed(() => {
+    const a = this.active();
+    return !!a && (this.status() === 'released' || a.status === 'released');
+  });
 
   /** Disabled when hosted inside the pinned Orchestrator tab, which is never renameable. */
   readonly allowRename = input(true);
@@ -733,7 +717,18 @@ export class ChatViewComponent implements OnInit {
     this.composer()?.clear();
     this.composer()?.showNotice('');
     this.orch.startDraft();
-    queueMicrotask(() => this.composer()?.focus());
+    afterNextRender(() => this.composer()?.focus(), { injector: this.injector });
+  }
+
+  /** Focuses the prompt textarea if a prompt is mounted, unblocked, and pinned to the bottom. */
+  focusPromptIfPinned(): boolean {
+    if (this.renaming() || this.isReleased() || this.status() === 'suspended') return false;
+    const tv = this.transcriptView();
+    if (tv && (!tv.stuck() || tv.findOpen())) return false;
+    const comp = this.composer();
+    if (!comp) return false;
+    comp.focus();
+    return true;
   }
 
   async onSlashCommand(inv: SlashCommandInvocation): Promise<void> {

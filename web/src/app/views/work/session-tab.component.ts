@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 import { sidUrl } from '../../core/routing/sid-links';
@@ -171,6 +171,7 @@ export class SessionTabComponent {
   private readonly handoff = inject(SessionHandoffStore);
   private readonly router = inject(Router);
   private readonly observedTranscripts = inject(ObservedTranscriptStore);
+  readonly sessionChat = viewChild(SessionChatComponent);
   readonly hasControl = computed(() => this.takeControl.has(this.item().id));
   readonly tokenTotals = computed(() => {
     const it = this.item();
@@ -210,6 +211,10 @@ export class SessionTabComponent {
         }
       }
     });
+  }
+
+  focusPromptIfPinned(): boolean {
+    return this.sessionChat()?.focusPromptIfPinned() ?? false;
   }
 
   async copyLink(sid: string): Promise<void> {

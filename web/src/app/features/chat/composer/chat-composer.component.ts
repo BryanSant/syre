@@ -297,6 +297,7 @@ export interface ComposerSubmit {
         [id]="inputId"
         rows="2"
         data-testid="composer-input"
+        [attr.data-dialog-focus]="dialogFocus() ? '' : null"
         class="sy-chat-scale block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 fs-13.5 leading-relaxed text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] focus-visible:outline-none max-h-[40vh]"
         [placeholder]="placeholder()"
         [value]="draft()"
@@ -430,6 +431,8 @@ export class ChatComposerComponent {
   /** Hide the round send button when the host provides its own primary action (Enter still submits). */
   readonly hideSend = input(false);
   readonly allowAttachments = input(true);
+  /** Mark the textarea as the initial focus target when hosted inside a modal dialog. */
+  readonly dialogFocus = input(false);
   /** Slash commands available in this composer (empty disables slash-command interception). */
   readonly commands = input<readonly SlashCommandDef[]>([]);
 
@@ -869,7 +872,11 @@ export class ChatComposerComponent {
   }
 
   focus(): void {
-    this.textarea()?.nativeElement.focus();
+    const el = this.textarea()?.nativeElement;
+    if (!el) return;
+    el.focus();
+    const end = el.value.length;
+    el.setSelectionRange?.(end, end);
   }
 
   chooseAccount(a: AgentAccount): void {

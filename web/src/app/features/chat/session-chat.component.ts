@@ -332,8 +332,34 @@ export class SessionChatComponent {
   }
 
   focus(): void {
-    if (this.compact()) this.box()?.nativeElement.focus();
-    else this.composer()?.focus();
+    if (this.compact()) {
+      const el = this.box()?.nativeElement;
+      if (!el) return;
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange?.(end, end);
+    } else {
+      this.composer()?.focus();
+    }
+  }
+
+  /** Focuses the prompt textarea if this chat has an active, unblocked prompt and is pinned to the bottom. */
+  focusPromptIfPinned(): boolean {
+    if (this.readOnly() || this.released() || this.blocked()) return false;
+    const tv = this.transcriptView();
+    if (tv && (!tv.stuck() || tv.findOpen())) return false;
+    if (this.compact()) {
+      const el = this.box()?.nativeElement;
+      if (!el) return false;
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange?.(end, end);
+      return true;
+    }
+    const comp = this.composer();
+    if (!comp) return false;
+    comp.focus();
+    return true;
   }
 
   onKey(ev: KeyboardEvent): void {

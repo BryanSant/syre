@@ -370,4 +370,69 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(watermark?.className).toContain('-rotate-[22deg]');
     expect(watermark?.className).toContain('grayscale');
   });
+
+  it('focuses the prompt textarea after clicking New chat or running /clear', async () => {
+    setStatus('idle');
+    const fixture = TestBed.createComponent(ChatViewComponent);
+    document.body.appendChild(fixture.nativeElement);
+    try {
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      // Clicking the header New chat button moves focus straight to the prompt textarea.
+      const headerBtn = fixture.nativeElement.querySelector('[data-testid="new-chat"]') as HTMLButtonElement;
+      headerBtn.focus();
+      expect(document.activeElement).toBe(headerBtn);
+      headerBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const ta = fixture.nativeElement.querySelector('[data-testid="composer-input"]') as HTMLTextAreaElement;
+      expect(ta).toBeTruthy();
+      expect(document.activeElement).toBe(ta);
+
+      // Running /clear from an active chat keeps focus in the prompt textarea.
+      orch.sessions.set([sampleChat]);
+      orch.activeSessionId.set(sampleChat.id);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      headerBtn.focus();
+      expect(document.activeElement).toBe(headerBtn);
+
+      await fixture.componentInstance.onSlashCommand({ name: 'clear', args: '', raw: '/clear' });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const taAfterClear = fixture.nativeElement.querySelector('[data-testid="composer-input"]') as HTMLTextAreaElement;
+      expect(document.activeElement).toBe(taAfterClear);
+    } finally {
+      fixture.destroy();
+    }
+  });
+
+  it('focusPromptIfPinned focuses when pinned to bottom and skips when scrolled up', async () => {
+    setStatus('idle');
+    const fixture = TestBed.createComponent(ChatViewComponent);
+    document.body.appendChild(fixture.nativeElement);
+    try {
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const headerBtn = fixture.nativeElement.querySelector('[data-testid="new-chat"]') as HTMLButtonElement;
+      const ta = fixture.nativeElement.querySelector('[data-testid="composer-input"]') as HTMLTextAreaElement;
+
+      // Pinned to bottom: focuses the prompt textarea.
+      headerBtn.focus();
+      expect(fixture.componentInstance.focusPromptIfPinned()).toBe(true);
+      expect(document.activeElement).toBe(ta);
+
+      // Scrolled up (paused): leaves focus alone.
+      fixture.componentInstance.transcriptView()!.stuck.set(false);
+      headerBtn.focus();
+      expect(fixture.componentInstance.focusPromptIfPinned()).toBe(false);
+      expect(document.activeElement).toBe(headerBtn);
+    } finally {
+      fixture.destroy();
+    }
+  });
 });

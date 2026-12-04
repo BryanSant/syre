@@ -486,6 +486,9 @@ export class WorkViewComponent {
   }
   private readonly injector = inject(Injector);
   private readonly chatView = viewChild(ChatViewComponent);
+  private readonly sessionTab = viewChild(SessionTabComponent);
+  /** True when the current tab switch came from arrow-keying along the tablist (keep focus on the tab). */
+  private keepTabFocus = false;
 
   private readonly route = inject(ActivatedRoute);
   readonly sid = toSignal(this.route.paramMap.pipe(map((p) => routeSid(p.get('sid') ?? ''))), { initialValue: '' });
@@ -754,6 +757,34 @@ export class WorkViewComponent {
     effect(() => {
       if (this.ui.firstRun()) untracked(() => this.sawFirstRun.set(true));
     });
+    // Focus the prompt textarea when switching tabs, provided the target tab has an
+    // active prompt and its transcript is pinned to the bottom (not scrolled up/paused).
+    let prevActiveTabId: string | null = null;
+    effect(() => {
+      const id = this.activeId();
+      const switched = prevActiveTabId !== null && prevActiveTabId !== id;
+      prevActiveTabId = id;
+      if (!switched || !id) return;
+      untracked(() => {
+        if (this.keepTabFocus) {
+          this.keepTabFocus = false;
+          return;
+        }
+        if (this.renamingTabId() || this.confirmClose()) return;
+        afterNextRender(
+          () => {
+            if (this.activeId() !== id || this.renamingTabId() || this.confirmClose()) return;
+            if (document.querySelector('dialog[open]')) return;
+            if (id === ORCHESTRATOR) {
+              this.chatView()?.focusPromptIfPinned();
+            } else {
+              this.sessionTab()?.focusPromptIfPinned();
+            }
+          },
+          { injector: this.injector },
+        );
+      });
+    });
     // Forget tabs whose session is gone or whose terminal has exited once everything has loaded.
     effect(() => {
       if (!this.ui.workLoaded()) return;
@@ -886,6 +917,7 @@ export class WorkViewComponent {
     }
     if (next < 0) return;
     ev.preventDefault();
+    this.keepTabFocus = true;
     this.select(list[next].id);
     afterNextRender(() => document.getElementById(`sy-ctab-${list[next].id}`)?.focus(), { injector: this.injector });
   }

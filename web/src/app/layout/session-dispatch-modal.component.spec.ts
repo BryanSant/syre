@@ -241,6 +241,18 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     expect($('[role="alert"]').textContent).toContain('No machine online');
     expect(host.closed).toBe(0);
   });
+
+  it('places initial focus straight into the prompt textarea when opened', async () => {
+    const { $, el, fixture } = await setup();
+    document.body.appendChild(el);
+    try {
+      const ta = $<HTMLTextAreaElement>('[data-testid="composer-input"]');
+      expect(ta).toBeTruthy();
+      expect(ta.hasAttribute('data-dialog-focus')).toBe(true);
+    } finally {
+      fixture.destroy();
+    }
+  });
   describe('work context (SYR-K4JBS)', () => {
     function seedProject() {
       const fleet = TestBed.inject(FleetStore);

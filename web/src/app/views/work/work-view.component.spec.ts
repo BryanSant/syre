@@ -838,4 +838,110 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     expect(renameApi).toHaveBeenCalledWith('chat-ren', 'Shipped via slash');
     expect(cmp.scrollableTabs().find((t) => t.id === 'chat-ren')?.label).toBe('Shipped via slash');
   });
+
+  it('focuses the prompt textarea on tab switch only when pinned to the bottom, and preserves tablist arrow focus', async () => {
+    const paramMap$ = new BehaviorSubject(convertToParamMap({}));
+    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+    TestBed.overrideProvider(ActivatedRoute, {
+      useValue: {
+        paramMap: paramMap$.asObservable(),
+        queryParamMap: queryParamMap$.asObservable(),
+      },
+    });
+    const orchChat: ChatSession = {
+      id: 'chat-exec',
+      sid: 'c-exec1',
+      provider: '',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      account_id: 'claude',
+      model: 'sonnet',
+      cwd: '/src/syre',
+      title: 'Orchestrator',
+      status: 'idle',
+      fleet_tools: true,
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    const agentChat: ChatSession = {
+      id: 'chat-tab1',
+      sid: 'c-tab11',
+      provider: '',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      account_id: 'claude',
+      model: 'sonnet',
+      cwd: '/src/syre',
+      title: 'Worker chat',
+      status: 'idle',
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    const api = TestBed.inject(ApiClientService) as unknown as Record<string, unknown>;
+    api['getChatEvents'] = vi.fn(async () => ({ events: [], total: 0 }));
+    api['listChatSessions'] = vi.fn(async () => ({ sessions: [orchChat, agentChat] }));
+    api['getChatWorkFolder'] = vi.fn(async () => ({ effective: '' }));
+    api['getWorkspaceFolders'] = vi.fn(async () => ({ effective: '', total: 0, suggestions: [] }));
+    api['getChatScope'] = vi.fn(async () => ({ chat_id: 'chat-exec', scope: { all: true } }));
+
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    const fleet = TestBed.inject(FleetStore);
+    fleet.upsertWorker(worker);
+    const orch = TestBed.inject(OrchestratorStore);
+    orch.sessions.set([orchChat, agentChat]);
+    orch.activeSessionId.set(orchChat.id);
+    TestBed.inject(WorkTabsStore).add(agentChat.id);
+
+    const fixture = TestBed.createComponent(WorkViewComponent);
+    document.body.appendChild(fixture.nativeElement);
+    try {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const el = fixture.nativeElement as HTMLElement;
+
+      // Switching from Orchestrator to an agent chat tab focuses the agent tab's prompt textarea.
+      paramMap$.next(convertToParamMap({ sid: 'c-tab11' }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const agentTa = el.querySelector('#sy-cpanel-chat-tab1 [data-testid="composer-input"]') as HTMLTextAreaElement;
+      expect(agentTa).toBeTruthy();
+      expect(document.activeElement).toBe(agentTa);
+
+      // Switching back to Orchestrator when pinned to bottom focuses Orchestrator's prompt textarea.
+      paramMap$.next(convertToParamMap({}));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const orchTa = el.querySelector('#sy-cpanel-orchestrator [data-testid="composer-input"]') as HTMLTextAreaElement;
+      expect(orchTa).toBeTruthy();
+      expect(document.activeElement).toBe(orchTa);
+
+      // If Orchestrator is scrolled up (paused / not stuck), switching back must NOT focus its prompt.
+      const chatView = (fixture.componentInstance as unknown as { chatView: () => { transcriptView: () => { stuck: { set: (v: boolean) => void } } | undefined } | undefined }).chatView();
+      chatView?.transcriptView()?.stuck.set(false);
+      paramMap$.next(convertToParamMap({ sid: 'c-tab11' }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const orchTabBtn = el.querySelector('#sy-ctab-orchestrator') as HTMLButtonElement;
+      orchTabBtn.focus();
+      paramMap$.next(convertToParamMap({}));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.activeElement).not.toBe(orchTa);
+
+      // Arrow-keying along the tab strip keeps focus on the tab button instead of jumping into the prompt.
+      chatView?.transcriptView()?.stuck.set(true);
+      orchTabBtn.focus();
+      orchTabBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      paramMap$.next(convertToParamMap({ sid: 'c-tab11' }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const agentTabBtn = el.querySelector('#sy-ctab-chat-tab1') as HTMLButtonElement;
+      expect(document.activeElement).toBe(agentTabBtn);
+    } finally {
+      fixture.destroy();
+    }
+  });
 });

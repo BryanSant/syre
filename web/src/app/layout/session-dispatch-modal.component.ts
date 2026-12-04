@@ -68,6 +68,7 @@ import { phoneSignal } from '../views/media';
           (selectionChange)="onSelection($event)"
           [allowEmpty]="true"
           [allowAttachments]="false"
+          [dialogFocus]="!phoneStep()"
           [persistDraft]="false"
           [blockedReason]="submitting() ? 'Starting…' : ''"
           sendLabel="Start session"
