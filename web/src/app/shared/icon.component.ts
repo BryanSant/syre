@@ -454,8 +454,9 @@ import { AGENT_MARKS } from './agent-marks';
       }
       @case ('nav-work') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
-          <rect x="3" y="4" width="18" height="16" rx="2.5"/>
-          <path d="m7.5 9.5 3.2 2.5-3.2 2.5M12.5 14.5h4"/>
+          <path d="M3.5 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H8.2l-3.9 2.9a.45.45 0 0 1-.8-.35V6Z"/>
+          <path d="M7 7.6h6M7 10.4h3.8"/>
+          <path d="M16.5 9.2h2a2 2 0 0 1 2 2v8.45a.45.45 0 0 1-.75.33L16.3 17.5h-4.8a2 2 0 0 1-2-2v-2"/>
         </svg>
       }
       @case ('nav-plan') {
