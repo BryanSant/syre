@@ -1885,9 +1885,9 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 	p := &codexPending{elicID: elicID, rpcID: id, method: method, kind: protocol.ElicitPermission}
 	el := &protocol.AgentElicitation{ID: elicID, Kind: protocol.ElicitPermission}
 	permOptions := []protocol.AgentElicitationOption{
-		{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
-		{ID: "allow_always", Label: "Allow for this session", Kind: "allow_always"},
-		{ID: "reject", Label: "Reject", Kind: "reject_once"},
+		{ID: "allow_once", Label: "Allow", Kind: "allow_once"},
+		{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
+		{ID: "reject", Label: "Deny", Kind: "reject_once"},
 	}
 	var common struct {
 		ThreadID string  `json:"threadId"`
@@ -1907,23 +1907,27 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		if common.Command != nil {
 			cmd = *common.Command
 		}
+		cwd := ""
+		if common.Cwd != nil {
+			cwd = *common.Cwd
+		}
 		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "exec", Kind: "execute", Status: "pending", Title: "Run: " + ccTruncate(cmd, 200), Input: ccTruncate(cmd, claudeInputMax)}
 		if t != nil {
 			s.mu.Lock()
 			if prev := t.items[common.ItemID]; prev != nil && cmd == "" {
 				tc.Title, tc.Input = prev.Title, prev.Input
+				cmd = prev.Input
 			}
 			s.mu.Unlock()
 		}
-		el.ToolCall, el.Title, el.Options = tc, "Allow "+tc.Title+"?", permOptions
-		var d []string
-		if common.Cwd != nil && *common.Cwd != "" {
-			d = append(d, "In "+*common.Cwd)
+		el.ToolCall, el.Options = tc, permOptions
+		el.Permission = &protocol.AgentPermission{
+			Action:  protocol.PermissionActionRun,
+			Command: cmd,
+			Cwd:     cwd,
+			Note:    reason,
 		}
-		if reason != "" {
-			d = append(d, reason)
-		}
-		el.Detail = strings.Join(d, "\n")
+		protocol.NormalizePermission(el)
 	case "item/fileChange/requestApproval":
 		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "patch", Kind: "edit", Status: "pending", Title: "Edit files"}
 		if t != nil {
@@ -1935,20 +1939,32 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 			}
 			s.mu.Unlock()
 		}
-		el.ToolCall, el.Title, el.Options, el.Detail = tc, "Allow "+tc.Title+"?", permOptions, reason
+		el.ToolCall, el.Options = tc, permOptions
+		el.Permission = &protocol.AgentPermission{
+			Action: protocol.PermissionActionEdit,
+			Paths:  tc.Paths,
+			Note:   reason,
+		}
+		protocol.NormalizePermission(el)
 	case "item/permissions/requestApproval":
 		var pp struct {
 			Permissions jsontext.Value `json:"permissions"`
 		}
 		_ = unmarshal(params, &pp)
 		p.permissions = pp.Permissions
-		el.Title = "Allow codex extra permissions?"
-		el.Detail = strings.TrimSpace(reason + "\n" + ccTruncate(string(pp.Permissions), 500))
-		el.Options = []protocol.AgentElicitationOption{
-			{ID: "allow_once", Label: "Allow for this turn", Kind: "allow_once"},
-			{ID: "allow_always", Label: "Allow for this session", Kind: "allow_always"},
-			{ID: "reject", Label: "Reject", Kind: "reject_once"},
+		el.Permission = &protocol.AgentPermission{
+			Action:  protocol.PermissionActionOther,
+			Summary: "Grant extra permissions",
+			Tool:    "codex",
+			Note:    reason,
+			Raw:     ccTruncate(string(pp.Permissions), 500),
 		}
+		el.Options = []protocol.AgentElicitationOption{
+			{ID: "allow_once", Label: "Allow", Kind: "allow_once"},
+			{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
+			{ID: "reject", Label: "Deny", Kind: "reject_once"},
+		}
+		protocol.NormalizePermission(el)
 	case "item/tool/requestUserInput":
 		var q struct {
 			Questions []struct {

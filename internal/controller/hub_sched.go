@@ -32,7 +32,44 @@ func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayloa
 		}
 	}
 
+	if payload.CredentialLease == nil && payload.Agent != "shell" && payload.SessionKind != "terminal" {
+		lease, lErr := h.AcquireVaultLease(h.ctx, payload.Agent, payload.AccountID, "task:"+payload.TaskID)
+		if lErr != nil {
+			wc.mu.Lock()
+			delete(wc.activeTasks, payload.TaskID)
+			wc.mu.Unlock()
+			h.mu.Lock()
+			if h.taskWorker[payload.TaskID] == workerID {
+				delete(h.taskWorker, payload.TaskID)
+			}
+			h.mu.Unlock()
+			return fmt.Errorf("credential vault lease for %s: %w", payload.Agent, lErr)
+		}
+		if lease != nil {
+			payload.CredentialLease = lease
+			payload.AccountID = lease.ProfileID
+		}
+	}
+	if payload.AgentSetup == nil && payload.Agent != "shell" && payload.SessionKind != "terminal" {
+		var ticketID, projectID string
+		if t, err := h.store.GetTask(h.ctx, payload.TaskID); err == nil {
+			projectID = t.ProjectID
+		}
+		if payload.TicketSID != "" {
+			if tk, err := h.store.GetTicket(h.ctx, payload.TicketSID); err == nil {
+				ticketID = tk.ID
+				if projectID == "" {
+					projectID = tk.ProjectID
+				}
+			}
+		}
+		if setup, err := h.ResolveAgentSetup(h.ctx, ticketID, projectID, workerID, nil); err == nil && setup != nil {
+			payload.AgentSetup = setup
+		}
+	}
+
 	if !h.sendWorkerJSON(wc, protocol.MsgTaskStart, payload) {
+		h.ReleaseVaultLease(h.ctx, "task:"+payload.TaskID)
 		wc.mu.Lock()
 		delete(wc.activeTasks, payload.TaskID)
 		wc.mu.Unlock()

@@ -159,8 +159,8 @@ func TestCopilotPermissionShowsACard(t *testing.T) {
 		if el.Kind != protocol.ElicitPermission || el.ID == "" || len(el.Options) != 0 || el.AllowText {
 			t.Fatalf("%s: elicitation = %+v", tc.marker, el)
 		}
-		if el.Detail != "Create the requested file and print confirmation" {
-			t.Fatalf("%s: detail = %q", tc.marker, el.Detail)
+		if el.Permission == nil || el.Permission.Summary != "Create the requested file and print confirmation" {
+			t.Fatalf("%s: permission = %+v", tc.marker, el.Permission)
 		}
 		if call == nil || call.Kind != "execute" || call.Title != "Run: "+cmd || !strings.Contains(call.Input, cmd) {
 			t.Fatalf("%s: tool call = %+v", tc.marker, call)

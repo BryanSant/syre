@@ -268,15 +268,21 @@ func loginMounts(home, agent string, env []string) []Mount {
 			}
 		}
 	}
-	// An account's own config dir (CLAUDE_CONFIG_DIR, CODEX_HOME, ...) is a path in its
-	// env: mount any that is an existing path under the home directory.
+	// An account's own config dir (CLAUDE_CONFIG_DIR, CODEX_HOME, ...) or an ephemeral
+	// vaulted credential slot dir (.syre-auth-*) is a path in its env: mount it read-write
+	// so the CLI can write lockfiles, caches, and session logs inside its isolated dir.
 	for _, kv := range env {
 		_, v, ok := strings.Cut(kv, "=")
-		if !ok || !filepath.IsAbs(v) || home == "" || !within(home, v) || filepath.Clean(v) == filepath.Clean(home) {
+		if !ok || !filepath.IsAbs(v) {
 			continue
 		}
-		if exists(v) {
-			out = append(out, Mount{Source: filepath.Clean(v)})
+		clean := filepath.Clean(v)
+		isEphemeralSlot := strings.Contains(clean, ".syre-auth-") || strings.Contains(clean, filepath.Join(".syre", "sessions"))
+		if !isEphemeralSlot && (home == "" || !within(home, clean) || clean == filepath.Clean(home)) {
+			continue
+		}
+		if exists(clean) {
+			out = append(out, Mount{Source: clean})
 		}
 	}
 	return out

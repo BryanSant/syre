@@ -375,6 +375,19 @@ func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, mac
 				}
 				return "", false
 			}
+			// Centralized Credential Vault profile: injectable on any machine that has the agent installed.
+			for _, vp := range idx.vaultProfiles {
+				if vp.ID != entry.AccountID {
+					continue
+				}
+				if resolvedAgent != "" && !strings.EqualFold(vp.Provider, resolvedAgent) {
+					return "", false
+				}
+				if len(machineAgents) == 0 || slices.Contains(machineAgents, strings.ToLower(vp.Provider)) {
+					return vp.ID, true
+				}
+				return "", false
+			}
 			return "", false
 		}
 		// Agent-level entry: prefer non-exhausted default, then non-exhausted logged-in,
@@ -407,6 +420,17 @@ func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, mac
 		}
 		if fallbackLoggedIn != nil {
 			return fallbackLoggedIn.ID, true
+		}
+		// Fallback to a centralized Credential Vault profile for this provider when the agent is installed on the machine.
+		if resolvedAgent != "" && (len(machineAgents) == 0 || slices.Contains(machineAgents, resolvedAgent)) {
+			for _, vp := range idx.vaultProfiles {
+				if !strings.EqualFold(vp.Provider, resolvedAgent) {
+					continue
+				}
+				if vp.Status == store.CredStatusActive {
+					return vp.ID, true
+				}
+			}
 		}
 		return "", false
 	}

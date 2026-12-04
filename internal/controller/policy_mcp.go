@@ -36,13 +36,15 @@ type PolicyConstraints struct {
 	HeavyOK        *bool  `json:"heavy_ok,omitempty" jsonschema:"machine.throttle: whether heavy work may still start"`
 	SuspendRunning bool   `json:"suspend_running,omitempty" jsonschema:"machine.pause: also suspend work that is already running"`
 	Guardrails     string `json:"guardrails,omitempty" jsonschema:"machine.guardrails mode: passthrough, adaptive or adaptive_strict (stricter applies at once; looser needs request_override)"`
+	AgentSetup     string `json:"agent_setup,omitempty" jsonschema:"agent.setup mode: managed, layered, or host_specific"`
+	AgentProfile   string `json:"agent_profile,omitempty" jsonschema:"agent.setup profile id or name"`
 }
 
 // SetPolicyInput is set_policy(target, directive, until?, constraints?, reason).
 // directive "end" with id (or target) asks to end a directive.
 type SetPolicyInput struct {
-	Target      string             `json:"target" jsonschema:"Machine, project, agent name (codex) or account id the directive applies to"`
-	Directive   string             `json:"directive" jsonschema:"machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause, or end"`
+	Target      string             `json:"target" jsonschema:"Machine, project, ticket, global, agent name (codex) or account id the directive applies to"`
+	Directive   string             `json:"directive" jsonschema:"machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause, agent.setup, or end"`
 	Until       string             `json:"until,omitempty" jsonschema:"RFC3339 time the directive lasts until. Omit to leave it open-ended"`
 	ID          string             `json:"id,omitempty" jsonschema:"Directive id or sid (dr-…) when directive is end"`
 	Reason      string             `json:"reason,omitempty" jsonschema:"Why this policy change"`
@@ -154,6 +156,9 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 	kind := strings.ToLower(strings.TrimSpace(in.Directive))
 	if kind == "end" {
 		return h.setPolicyEnd(ctx, in)
+	}
+	if kind == "agent.setup" {
+		return h.setPolicyAgentSetup(ctx, in)
 	}
 	var until *time.Time
 	if strings.TrimSpace(in.Until) != "" {

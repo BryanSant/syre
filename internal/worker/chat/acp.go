@@ -1282,18 +1282,16 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 	if title == "" {
 		title = s.ad.Label + " asks for permission"
 	}
-	detail := tc.Input
-	if len(tc.Paths) > 0 {
-		detail = strings.TrimSpace(strings.Join(tc.Paths, ", ") + "\n" + detail)
+	el := &protocol.AgentElicitation{
+		ID: eid, Kind: protocol.ElicitPermission, Title: title, ToolCall: tc, Options: perm.options,
+		HardStop: dec.HardStop, HardStopReason: dec.HardStopReason,
 	}
+	protocol.NormalizePermission(el)
 	for _, ev := range flush {
 		s.emitEv(ev)
 	}
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: turnID, Elicitation: &protocol.AgentElicitation{
-		ID: eid, Kind: protocol.ElicitPermission, Title: title, Detail: truncate(detail, acpToolTextMax), ToolCall: tc, Options: perm.options,
-		HardStop: dec.HardStop, HardStopReason: dec.HardStopReason,
-	}})
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: turnID, Status: protocol.ChatStatusAwaitingDecision, Text: title})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: turnID, Elicitation: el})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: turnID, Status: protocol.ChatStatusAwaitingDecision, Text: el.Title})
 }
 
 // trustedToolAllowOption returns the allow option to pick automatically when the permission

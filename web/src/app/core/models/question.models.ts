@@ -102,6 +102,18 @@ export interface QuestionMessage {
   created_at: string;
 }
 
+export interface QuestionPermission {
+  action: 'run' | 'edit' | 'read' | 'fetch' | 'other' | (string & {});
+  summary?: string;
+  command?: string;
+  paths?: string[];
+  url?: string;
+  tool?: string;
+  cwd?: string;
+  note?: string;
+  raw?: string;
+}
+
 export interface Question {
   id: string;
   sid: string;
@@ -118,6 +130,7 @@ export interface Question {
   prompt: string;
   context?: string;
   why_now?: string;
+  permission?: QuestionPermission;
   options?: QuestionOption[];
   allow_text: boolean;
   recommendation?: string;

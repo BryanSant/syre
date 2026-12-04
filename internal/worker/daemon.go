@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/linkwatch"
@@ -143,7 +144,8 @@ type Daemon struct {
 	accounts   *chat.AccountRegistry
 	chat       *chat.Manager
 	caps       *chat.Capabilities
-	login      *login.Engine
+	login       *login.Engine
+	vaultStages vaultStageState
 	capRefresh chan struct{} // re-probe and send capabilities
 	capPush    chan struct{} // send cached capabilities (chat usage changed)
 	usageWake  chan struct{} // an account's usage poll moved: re-arm the usage timer
@@ -210,6 +212,10 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 		stateDir = defaultStateDir()
 	}
 	cfg.StateDir = stateDir
+	// Sweep any orphaned .syre-auth-* directories left behind after a previous SIGKILL/crash.
+	if swept := providers.SweepOrphanedSlotDirs(stateDir, os.TempDir()); swept > 0 {
+		logger.Info("swept orphaned credential slot directories", "count", swept)
+	}
 	cfg.WorkerID = WorkerIDFor(cfg)
 	if cfg.Credential == "" {
 		cfg.Credential, _ = LoadCredential(stateDir, cfg.WorkerID)

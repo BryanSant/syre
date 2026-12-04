@@ -1951,25 +1951,35 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 		if name == "" {
 			name = req.ToolName
 		}
-		el.Title = "Allow " + name + "?"
-		if tc.Title != "" {
-			el.Title = "Allow " + tc.Title + "?"
-		}
-		var detail []string
-		for _, d := range []string{req.Title, req.Description, req.ActionSummary, req.DecisionRsn} {
+		summary := ""
+		for _, d := range []string{req.ActionSummary, req.Description, req.Title} {
 			if d != "" && d != tc.Title {
-				detail = append(detail, d)
+				summary = d
+				break
 			}
 		}
+		var notes []string
+		if req.DecisionRsn != "" {
+			notes = append(notes, req.DecisionRsn)
+		}
 		if req.BlockedPath != "" {
-			detail = append(detail, "Path: "+req.BlockedPath)
+			notes = append(notes, "Outside workspace: "+req.BlockedPath)
 		}
-		el.Detail = ccTruncate(strings.Join(detail, "\n"), 1000)
+		el.Title = tc.Title
+		if el.Title == "" {
+			el.Title = name
+		}
+		el.Permission = &protocol.AgentPermission{
+			Summary: ccTruncate(summary, 300),
+			Tool:    name,
+			Note:    ccTruncate(strings.Join(notes, " · "), 300),
+		}
 		el.Options = []protocol.AgentElicitationOption{
-			{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
+			{ID: "allow_once", Label: "Allow", Kind: "allow_once"},
 			{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
-			{ID: "reject", Label: "Reject", Kind: "reject_once"},
+			{ID: "reject", Label: "Deny", Kind: "reject_once"},
 		}
+		protocol.NormalizePermission(el)
 	}
 	s.mu.Lock()
 	s.pending[l.RequestID] = p

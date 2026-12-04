@@ -18,6 +18,7 @@ import {
 } from '../../core/state/questions-logic';
 import { DecisionsStore, groupDecisionEntries } from '../../core/state/decisions.store';
 import { QuestionsStore } from '../../core/state/questions.store';
+import { PermissionCardComponent } from './permission-card.component';
 import { QuestionCardComponent } from './question-card.component';
 import { DecisionsDialogComponent } from '../decisions/decisions-dialog.component';
 import { DecisionGroupComponent } from '../decisions/decision-group.component';
@@ -1136,5 +1137,46 @@ describe('questions UI', () => {
     expect(byTestId(itemRoot, 'decision-ownership-badge')!.textContent?.trim()).toBe('Waiting on you');
     expect(byTestId(itemRoot, 'decision-escalated-reason')!.textContent).toContain('Escalated:');
     expect(byTestId(itemRoot, 'decision-escalated-reason')!.textContent).toContain('Requires product owner sign-off');
+  });
+
+  it('renders a compact permission card without raw JSON by default and answers cleanly', async () => {
+    store.apply(
+      q({
+        id: 'perm-1',
+        kind: 'permission',
+        source: 'elicitation',
+        prompt: 'git -C /Users/bsant/src/oss/syre push',
+        context: '',
+        why_now: '',
+        permission: {
+          action: 'run',
+          summary: 'Push main branch to origin',
+          command: 'git -C /Users/bsant/src/oss/syre push',
+          note: 'Outside sandbox',
+          raw: '{"BypassSandbox":true,"CommandLine":"git -C /Users/bsant/src/oss/syre push"}',
+        },
+        options: [
+          { id: 'allow_once', label: 'Allow', kind: 'allow_once' },
+          { id: 'reject_once', label: 'Deny', kind: 'reject_once' },
+        ],
+      }),
+    );
+    const fix = TestBed.createComponent(PermissionCardComponent);
+    fix.componentRef.setInput('question', store.question('perm-1')!);
+    fix.componentRef.setInput('compact', true);
+    await settle(fix);
+    const root = fix.nativeElement as HTMLElement;
+
+    expect(byTestId(root, 'permission-action')!.textContent).toContain('Allow command');
+    expect(byTestId(root, 'permission-summary')!.textContent).toContain('Push main branch to origin');
+    expect(byTestId(root, 'permission-note')!.textContent).toContain('Outside sandbox');
+    expect(byTestId(root, 'permission-command')!.textContent).toContain('git -C /Users/bsant/src/oss/syre push');
+    expect(byTestId(root, 'permission-raw')).toBeNull();
+    expect(root.textContent).not.toContain('BypassSandbox');
+    expect(root.textContent).not.toContain('Why now');
+
+    byTestId(root, 'question-option-allow_once')!.click();
+    await settle(fix);
+    expect(api['answerQuestion']).toHaveBeenCalledWith('perm-1', { option_id: 'allow_once', text: undefined });
   });
 });

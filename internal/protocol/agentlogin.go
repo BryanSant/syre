@@ -29,11 +29,14 @@ const (
 	LoginEventHandover  = "handover"
 )
 
-// AgentLoginStart requests a worker to run the sign-in flow for AccountID.
+// AgentLoginStart requests a worker to run the sign-in flow for AccountID (or for a new
+// vaulted credential profile when Provider and ProfileName are set).
 type AgentLoginStart struct {
-	LoginID   string `json:"login_id,omitempty"`
-	WorkerID  string `json:"worker_id,omitempty"`
-	AccountID string `json:"account_id"`
+	LoginID     string `json:"login_id,omitempty"`
+	WorkerID    string `json:"worker_id,omitempty"`
+	AccountID   string `json:"account_id,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+	ProfileName string `json:"profile_name,omitempty"`
 }
 
 // AgentLoginCode delivers a user-pasted authorization code to an active sign-in flow.

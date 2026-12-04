@@ -1131,6 +1131,28 @@ type Store interface {
 	ListMemory(ctx context.Context, scope string, limit int) ([]MemoryEntry, error)
 	DeleteMemory(ctx context.Context, scope, key string) error
 
+	// Credential Vault (docs/design/credential-vault.md, SYR-N1YZ4).
+	CreateCredentialProfile(ctx context.Context, p CredentialProfile) (CredentialProfile, error)
+	GetCredentialProfile(ctx context.Context, idOrName string) (CredentialProfile, error)
+	ListCredentialProfiles(ctx context.Context, f CredentialProfileFilter) ([]CredentialProfile, error)
+	UpdateCredentialProfile(ctx context.Context, p CredentialProfile) error
+	DeleteCredentialProfile(ctx context.Context, id string) error
+	AcquireCredentialSlot(ctx context.Context, id string) (bool, error)
+	ReleaseCredentialSlot(ctx context.Context, id string) error
+	ResetAllCredentialActiveSlots(ctx context.Context) error
+	RecoverExpiredCredentialCooldowns(ctx context.Context, now time.Time) (int64, error)
+
+	// Isolated Agent Profiles & Setup Bindings (docs/design/isolated-agent-profiles.md, SYR-8WRQY).
+	CreateAgentProfile(ctx context.Context, p AgentProfileRecord) (AgentProfileRecord, error)
+	GetAgentProfile(ctx context.Context, idOrName string) (AgentProfileRecord, error)
+	ListAgentProfiles(ctx context.Context) ([]AgentProfileRecord, error)
+	UpdateAgentProfile(ctx context.Context, p AgentProfileRecord) error
+	DeleteAgentProfile(ctx context.Context, idOrName string) error
+	UpsertAgentSetupBinding(ctx context.Context, b AgentSetupBinding) error
+	GetAgentSetupBinding(ctx context.Context, scopeType, scopeID string) (AgentSetupBinding, error)
+	ListAgentSetupBindings(ctx context.Context) ([]AgentSetupBinding, error)
+	DeleteAgentSetupBinding(ctx context.Context, scopeType, scopeID string) error
+
 	Close() error
 }
 

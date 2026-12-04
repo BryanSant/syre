@@ -57,10 +57,11 @@ func providerAgentLabel(name string) string {
 // have reported. An exhausted usage window with a future resets_at is included
 // as an account disable so placement skips it as soon as the report is stored.
 type providerIndex struct {
-	now      time.Time
-	agents   map[string]store.Directive
-	accounts map[string]store.Directive
-	reported []protocol.AgentAccount
+	now           time.Time
+	agents        map[string]store.Directive
+	accounts      map[string]store.Directive
+	reported      []protocol.AgentAccount
+	vaultProfiles []store.CredentialProfile
 }
 
 func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
@@ -114,6 +115,39 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 			Provenance: store.ProvenanceSystem,
 			Reason:     "usage window exhausted",
 			Params:     store.DirectiveParams{Scope: store.DirectiveScopeAccount},
+		}
+	}
+	if vps, vErr := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{}); vErr == nil && len(vps) > 0 {
+		idx.vaultProfiles = vps
+		for _, vp := range vps {
+			if vp.ID == "" {
+				continue
+			}
+			if _, exists := idx.accounts[vp.ID]; exists {
+				continue
+			}
+			switch vp.Status {
+			case store.CredStatusCoolingDown:
+				if vp.CooldownUntil != nil && vp.CooldownUntil.After(idx.now) {
+					until := vp.CooldownUntil.UTC()
+					idx.accounts[vp.ID] = store.Directive{
+						Kind:       store.DirectiveProviderDisable,
+						Target:     vp.ID,
+						Until:      &until,
+						Provenance: store.ProvenanceSystem,
+						Reason:     firstNonEmpty(vp.CooldownReason, "vault credential cooling down"),
+						Params:     store.DirectiveParams{Scope: store.DirectiveScopeAccount},
+					}
+				}
+			case store.CredStatusExpired, store.CredStatusDisabled:
+				idx.accounts[vp.ID] = store.Directive{
+					Kind:       store.DirectiveProviderDisable,
+					Target:     vp.ID,
+					Provenance: store.ProvenanceSystem,
+					Reason:     firstNonEmpty(vp.CooldownReason, "vault credential "+vp.Status),
+					Params:     store.DirectiveParams{Scope: store.DirectiveScopeAccount},
+				}
+			}
 		}
 	}
 	return idx, nil

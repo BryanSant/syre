@@ -1,3 +1,14 @@
+import type {
+  AgentProfile,
+  AgentSetupBinding,
+  UpsertAgentProfileRequest,
+} from '../models/agent-profile.models';
+import type {
+  CreateCredentialRequest,
+  CredentialProfileMeta,
+  ImportCredentialRequest,
+  UpdateCredentialRequest,
+} from '../models/credential.models';
 import type { CurrentFile, EditorAvailability, EditorOpenResult, EditorSettings, PathRoots, SaveSessionResult, ToolCallDetail, TranscriptSource } from '../models/file-view.models';
 import type { UpdateSettings, UpdateStatus } from '../models/update.models';
 import type { Person } from '../state/people.store';
@@ -1669,6 +1680,54 @@ export class ApiClientService {
 
   pollForgeDevice(host: string, id: string): Promise<ForgeDevicePoll> {
     return this.request(`/api/forges/${encodeURIComponent(host)}/device/${encodeURIComponent(id)}`);
+  }
+
+  listCredentials(): Promise<{ credentials: CredentialProfileMeta[] }> {
+    return this.request('/api/credentials');
+  }
+
+  createCredential(req: CreateCredentialRequest): Promise<CredentialProfileMeta> {
+    return this.request('/api/credentials', { method: 'POST', body: JSON.stringify(req) });
+  }
+
+  updateCredential(id: string, req: UpdateCredentialRequest): Promise<CredentialProfileMeta> {
+    return this.request(`/api/credentials/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(req) });
+  }
+
+  deleteCredential(id: string): Promise<{ deleted: boolean }> {
+    return this.request(`/api/credentials/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  importCredentialFromWorker(req: ImportCredentialRequest): Promise<CredentialProfileMeta> {
+    return this.request('/api/credentials/import-from-worker', { method: 'POST', body: JSON.stringify(req) });
+  }
+
+  listAgentProfiles(): Promise<{ profiles: AgentProfile[] }> {
+    return this.request('/api/agent-profiles');
+  }
+
+  createAgentProfile(req: UpsertAgentProfileRequest): Promise<AgentProfile> {
+    return this.request('/api/agent-profiles', { method: 'POST', body: JSON.stringify(req) });
+  }
+
+  updateAgentProfile(id: string, req: Partial<UpsertAgentProfileRequest>): Promise<AgentProfile> {
+    return this.request(`/api/agent-profiles/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(req) });
+  }
+
+  deleteAgentProfile(id: string): Promise<{ deleted: boolean }> {
+    return this.request(`/api/agent-profiles/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  listAgentSetupBindings(): Promise<{ bindings: AgentSetupBinding[] }> {
+    return this.request('/api/agent-setup');
+  }
+
+  upsertAgentSetupBinding(req: Omit<AgentSetupBinding, 'updated_at'>): Promise<AgentSetupBinding> {
+    return this.request('/api/agent-setup', { method: 'PUT', body: JSON.stringify(req) });
+  }
+
+  deleteAgentSetupBinding(scopeType: string, scopeId: string): Promise<{ deleted: boolean }> {
+    return this.request(`/api/agent-setup/${encodeURIComponent(scopeType)}/${encodeURIComponent(scopeId)}`, { method: 'DELETE' });
   }
 }
 

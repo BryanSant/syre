@@ -117,7 +117,7 @@ func (h *Hub) handleBrowserMessage(ctx context.Context, c *browserClient, env pr
 			h.sendWorkerJSON(wc, protocol.MsgPtyResize, p)
 		}
 
-	case protocol.MsgAgentLoginStart, protocol.MsgAgentLoginCode, protocol.MsgAgentLoginCancel:
+	case protocol.MsgAgentLoginStart, protocol.MsgAgentLoginCode, protocol.MsgAgentLoginCancel, protocol.MsgAgentLoginCallback:
 		h.handleAgentLoginBrowserMessage(ctx, c, env)
 
 	case protocol.MsgChatSend:
@@ -452,6 +452,10 @@ func (h *Hub) broadcastFleetUpdate(kind string, item any) {
 		p.Audit = item
 	case "agent_accounts":
 		p.Accounts = item
+	case "credentials":
+		p.Credentials = item
+	case "agent_profiles":
+		p.AgentProfiles = item
 	case "chat_session":
 		p.ChatSession = item
 	case "project":

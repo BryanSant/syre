@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"strings"
 )
 
@@ -10,7 +11,222 @@ const (
 	MaxElicitationTextChars = 120
 	// PulseAwaitingDecisionExcerptMaxChars caps the awaiting_decision excerpt shown on a BoardPulse Trigger line.
 	PulseAwaitingDecisionExcerptMaxChars = 60
+	// maxPermissionRawChars caps the optional raw payload stored for debugging.
+	maxPermissionRawChars = 4000
 )
+
+// NormalizePermission populates el.Permission, standardizes option labels, and ensures
+// el.Title is concise and free of raw tool JSON. No-op for non-permission elicitations.
+func NormalizePermission(el *AgentElicitation) {
+	if el == nil || el.Kind != ElicitPermission {
+		return
+	}
+	var p AgentPermission
+	if el.Permission != nil {
+		p = *el.Permission
+	}
+
+	var toolInput, toolKind, toolName, toolTitle string
+	var toolPaths []string
+	if el.ToolCall != nil {
+		toolInput = strings.TrimSpace(el.ToolCall.Input)
+		toolKind = strings.ToLower(strings.TrimSpace(el.ToolCall.Kind))
+		toolName = strings.TrimSpace(el.ToolCall.Name)
+		toolTitle = strings.TrimSpace(el.ToolCall.Title)
+		toolPaths = el.ToolCall.Paths
+	}
+
+	fields := parseToolJSONFields(toolInput, el.Detail)
+
+	if p.Command == "" {
+		p.Command = firstFieldString(fields, "CommandLine", "command", "cmd")
+		if p.Command == "" && toolKind == "execute" && toolInput != "" && !strings.HasPrefix(toolInput, "{") {
+			p.Command = toolInput
+		}
+	}
+	if p.Cwd == "" {
+		p.Cwd = firstFieldString(fields, "Cwd", "cwd", "workdir", "working_directory")
+	}
+	if p.URL == "" {
+		p.URL = firstFieldString(fields, "url", "URL")
+	}
+	if len(p.Paths) == 0 {
+		if path := firstFieldString(fields,
+			"file_path", "path", "filePath", "target_path", "targetPath",
+			"TargetFile", "AbsolutePath", "notebook_path",
+		); path != "" {
+			p.Paths = []string{path}
+		} else if len(toolPaths) > 0 {
+			seen := map[string]struct{}{}
+			for _, tp := range toolPaths {
+				tp = strings.TrimSpace(tp)
+				if tp == "" {
+					continue
+				}
+				if _, dup := seen[tp]; !dup {
+					seen[tp] = struct{}{}
+					p.Paths = append(p.Paths, tp)
+				}
+			}
+		}
+	}
+	if p.Tool == "" && toolName != "" {
+		p.Tool = toolName
+	}
+	if p.Summary == "" {
+		p.Summary = firstFieldString(fields, "toolSummary", "description", "summary", "intention")
+		if p.Summary == "" {
+			if cleaned := cleanElicitationFragment(el.Detail); cleaned != "" {
+				p.Summary = cleaned
+			}
+		}
+		if p.Summary == "" && toolTitle != "" && !strings.HasPrefix(toolTitle, "{") {
+			cleaned := cleanPermissionTitle(toolTitle)
+			if cleaned != "" && cleaned != p.Command && !strings.EqualFold(cleaned, "run "+p.Command) {
+				p.Summary = toolTitle
+			}
+		}
+	}
+	if p.Note == "" && firstFieldBool(fields, "BypassSandbox", "bypass_sandbox", "dangerouslyDisableSandbox") {
+		p.Note = "Outside sandbox"
+	}
+	if p.Raw == "" {
+		if toolInput != "" {
+			p.Raw = truncateRunesEllipsis(toolInput, maxPermissionRawChars)
+		} else if strings.Contains(el.Detail, "{") {
+			p.Raw = truncateRunesEllipsis(strings.TrimSpace(el.Detail), maxPermissionRawChars)
+		}
+	}
+	if p.Action == "" {
+		switch {
+		case p.Command != "":
+			p.Action = PermissionActionRun
+		case p.URL != "":
+			p.Action = PermissionActionFetch
+		case len(p.Paths) > 0:
+			if permissionVerbForPath(toolKind, strings.ToLower(toolName)) == "edit" {
+				p.Action = PermissionActionEdit
+			} else {
+				p.Action = PermissionActionRead
+			}
+		case toolKind == "execute":
+			p.Action = PermissionActionRun
+		case toolKind == "edit" || toolKind == "delete" || toolKind == "move":
+			p.Action = PermissionActionEdit
+		case toolKind == "read" || toolKind == "search":
+			p.Action = PermissionActionRead
+		case toolKind == "fetch":
+			p.Action = PermissionActionFetch
+		default:
+			p.Action = PermissionActionOther
+		}
+	}
+
+	// Avoid repeating the command, URL, or sole path as the summary.
+	p.Summary = collapseWhitespace(p.Summary)
+	if p.Summary != "" {
+		if p.Command != "" && (p.Summary == p.Command ||
+			strings.EqualFold(p.Summary, "run: "+p.Command) ||
+			strings.EqualFold(p.Summary, "run "+p.Command)) {
+			p.Summary = ""
+		} else if len(p.Paths) == 1 && (p.Summary == p.Paths[0] ||
+			strings.EqualFold(p.Summary, "edit "+p.Paths[0]) ||
+			strings.EqualFold(p.Summary, "write "+p.Paths[0]) ||
+			strings.EqualFold(p.Summary, "read "+p.Paths[0])) {
+			p.Summary = ""
+		} else if p.URL != "" && (p.Summary == p.URL || strings.EqualFold(p.Summary, "fetch "+p.URL)) {
+			p.Summary = ""
+		}
+	}
+	if p.Note != "" {
+		p.Note = collapseWhitespace(p.Note)
+	}
+
+	el.Permission = &p
+	el.Title = permissionHeadline(&p, el.Title)
+	el.Detail = ""
+
+	for i := range el.Options {
+		switch el.Options[i].Kind {
+		case "allow_once":
+			el.Options[i].Label = "Allow"
+		case "allow_always":
+			el.Options[i].Label = "Always allow"
+		case "reject_once", "reject_always":
+			el.Options[i].Label = "Deny"
+		}
+		el.Options[i].Consequence = ""
+	}
+}
+
+func permissionHeadline(p *AgentPermission, fallbackTitle string) string {
+	var s string
+	switch p.Action {
+	case PermissionActionRun:
+		if p.Command != "" {
+			s = collapseWhitespace(p.Command)
+		} else if p.Summary != "" {
+			s = p.Summary
+		} else {
+			s = cleanPermissionTitle(fallbackTitle)
+		}
+	case PermissionActionEdit:
+		switch len(p.Paths) {
+		case 1:
+			s = "Edit " + p.Paths[0]
+		case 0:
+			s = p.Summary
+		default:
+			s = fmt.Sprintf("Edit %d files", len(p.Paths))
+		}
+	case PermissionActionRead:
+		switch len(p.Paths) {
+		case 1:
+			s = "Read " + p.Paths[0]
+		case 0:
+			s = p.Summary
+		default:
+			s = fmt.Sprintf("Read %d files", len(p.Paths))
+		}
+	case PermissionActionFetch:
+		if p.URL != "" {
+			s = "Fetch " + p.URL
+		} else {
+			s = p.Summary
+		}
+	default:
+		s = p.Summary
+		if s == "" {
+			s = cleanPermissionTitle(fallbackTitle)
+		}
+		if s == "" {
+			s = p.Tool
+		}
+	}
+	if s == "" {
+		s = cleanPermissionTitle(fallbackTitle)
+	}
+	if s == "" {
+		s = "Permission needed"
+	}
+	return truncateRunesEllipsis(collapseWhitespace(s), 200)
+}
+
+func firstFieldBool(m map[string]any, keys ...string) bool {
+	for _, key := range keys {
+		if v, ok := m[key].(bool); ok && v {
+			return true
+		}
+		for k, v := range m {
+			if strings.EqualFold(k, key) {
+				if b, ok := v.(bool); ok && b {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
 
 // FormatElicitationText renders an elicitation as a short, human-readable line with raw
 // tool JSON stripped and length capped at MaxElicitationTextChars (~120 runes):
@@ -26,6 +242,22 @@ func FormatElicitationText(el *AgentElicitation) string {
 			text = cleanElicitationFragment(el.Detail)
 		}
 		return truncateRunesEllipsis(text, MaxElicitationTextChars)
+	}
+	if p := el.Permission; p != nil {
+		switch {
+		case p.Command != "":
+			return truncateRunesEllipsis("permission: run "+collapseWhitespace(p.Command), MaxElicitationTextChars)
+		case len(p.Paths) > 0:
+			verb := "edit"
+			if p.Action == PermissionActionRead {
+				verb = "read"
+			}
+			return truncateRunesEllipsis("permission: "+verb+" "+collapseWhitespace(p.Paths[0]), MaxElicitationTextChars)
+		case p.URL != "":
+			return truncateRunesEllipsis("permission: fetch "+collapseWhitespace(p.URL), MaxElicitationTextChars)
+		case p.Summary != "":
+			return truncateRunesEllipsis("permission: "+collapseWhitespace(p.Summary), MaxElicitationTextChars)
+		}
 	}
 
 	var toolInput, toolKind, toolName string

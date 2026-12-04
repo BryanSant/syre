@@ -17,7 +17,7 @@ import (
 // live in question_messages.
 
 const questionCols = `id, sid, chat_id, task_id, worker_id, agent, account_id, kind, source,
-	elicitation_id, hard_stop, hard_stop_reason, prompt, context, why_now, options_json, allow_text, recommendation, rationale,
+	elicitation_id, hard_stop, hard_stop_reason, prompt, context, why_now, permission_json, options_json, allow_text, recommendation, rationale,
 	category, impact, reversibility, blocks_json, group_key, refs_json, status, blocked_since, snoozed_until, abandoned,
 	ask_count, rejections, answer_json, delegation_json, thread_json, checkpoint_ref, checkpoint_sha, checkpoint_workdir,
 	delivered, created_at, updated_at, closed_at`
@@ -48,14 +48,14 @@ func questionDelivered(q store.Question) bool {
 
 func scanQuestion(sc interface{ Scan(...any) error }) (store.Question, error) {
 	var (
-		q                                      store.Question
-		opts, blocks, refs, ans, deleg, thread string
-		blocked, cAt, uAt                      string
-		snoozed, closed                           sql.NullString
-		hardStop, allowText, abandoned, delivered int
+		q                                            store.Question
+		perm, opts, blocks, refs, ans, deleg, thread string
+		blocked, cAt, uAt                            string
+		snoozed, closed                              sql.NullString
+		hardStop, allowText, abandoned, delivered    int
 	)
 	if err := sc.Scan(&q.ID, &q.SID, &q.ChatID, &q.TaskID, &q.WorkerID, &q.Agent, &q.AccountID, &q.Kind, &q.Source,
-		&q.ElicitationID, &hardStop, &q.HardStopReason, &q.Prompt, &q.Context, &q.WhyNow, &opts, &allowText, &q.Recommendation, &q.Rationale,
+		&q.ElicitationID, &hardStop, &q.HardStopReason, &q.Prompt, &q.Context, &q.WhyNow, &perm, &opts, &allowText, &q.Recommendation, &q.Rationale,
 		&q.Category, &q.Impact, &q.Reversibility, &blocks, &q.GroupKey, &refs, &q.Status, &blocked, &snoozed, &abandoned,
 		&q.AskCount, &q.Rejections, &ans, &deleg, &thread, &q.CheckpointRef, &q.CheckpointSHA, &q.CheckpointWorkdir,
 		&delivered, &cAt, &uAt, &closed); err != nil {
@@ -63,6 +63,10 @@ func scanQuestion(sc interface{ Scan(...any) error }) (store.Question, error) {
 			return store.Question{}, store.ErrNotFound
 		}
 		return store.Question{}, err
+	}
+	if perm != "" {
+		q.Permission = &store.QuestionPermission{}
+		fromJSONCol(perm, q.Permission)
 	}
 	fromJSONCol(opts, &q.Options)
 	fromJSONCol(blocks, &q.Blocks)
@@ -93,7 +97,7 @@ func scanQuestion(sc interface{ Scan(...any) error }) (store.Question, error) {
 func questionArgs(q store.Question) []any {
 	return []any{
 		q.ChatID, q.TaskID, q.WorkerID, q.Agent, q.AccountID, q.Kind, q.Source,
-		q.ElicitationID, boolInt(q.HardStop), q.HardStopReason, q.Prompt, q.Context, q.WhyNow, jsonCol(q.Options, len(q.Options) == 0), boolInt(q.AllowText),
+		q.ElicitationID, boolInt(q.HardStop), q.HardStopReason, q.Prompt, q.Context, q.WhyNow, jsonCol(q.Permission, q.Permission == nil), jsonCol(q.Options, len(q.Options) == 0), boolInt(q.AllowText),
 		q.Recommendation, q.Rationale, q.Category, q.Impact, q.Reversibility, jsonCol(q.Blocks, len(q.Blocks) == 0), q.GroupKey,
 		jsonCol(q.Refs, len(q.Refs) == 0), q.Status, formatTime(q.BlockedSince), nullTime(q.SnoozedUntil),
 		boolInt(q.Abandoned), q.AskCount, q.Rejections, jsonCol(q.Answer, q.Answer == nil),
@@ -124,7 +128,7 @@ func (s *SQLiteStore) CreateQuestion(ctx context.Context, q store.Question) (sto
 	args := append([]any{q.ID, q.SID}, questionArgs(q)...)
 	args = append(args, formatTime(q.CreatedAt), formatTime(q.UpdatedAt), nullTime(q.ClosedAt))
 	_, err := s.db.ExecContext(ctx, `INSERT INTO questions (`+questionCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
+		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
 	return q, err
 }
 
@@ -138,7 +142,7 @@ func (s *SQLiteStore) UpdateQuestion(ctx context.Context, q store.Question) erro
 	args := append(questionArgs(q), formatTime(time.Now().UTC()), nullTime(q.ClosedAt), q.ID)
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE questions SET chat_id = ?, task_id = ?, worker_id = ?, agent = ?, account_id = ?, kind = ?,
-			source = ?, elicitation_id = ?, hard_stop = ?, hard_stop_reason = ?, prompt = ?, context = ?, why_now = ?, options_json = ?,
+			source = ?, elicitation_id = ?, hard_stop = ?, hard_stop_reason = ?, prompt = ?, context = ?, why_now = ?, permission_json = ?, options_json = ?,
 			allow_text = ?, recommendation = ?, rationale = ?, category = ?, impact = ?, reversibility = ?, blocks_json = ?, group_key = ?,
 			refs_json = ?, status = ?, blocked_since = ?, snoozed_until = ?, abandoned = ?, ask_count = ?,
 			rejections = ?, answer_json = ?, delegation_json = ?, thread_json = ?, checkpoint_ref = ?,

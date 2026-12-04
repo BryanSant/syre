@@ -402,7 +402,9 @@ func TestClaudePermissionElicitation(t *testing.T) {
 		}
 		ev, _ := rec.wait(t, isKind(protocol.EventElicitation))
 		el := ev.Elicitation
-		if el.Kind != protocol.ElicitPermission || el.ToolCall == nil || el.ToolCall.Title != "Run: rm -rf build" || len(el.Options) != 3 || el.Title != "Allow Run: rm -rf build?" {
+		if el.Kind != protocol.ElicitPermission || el.ToolCall == nil || el.ToolCall.Title != "Run: rm -rf build" ||
+			len(el.Options) != 3 || el.Title != "rm -rf build" ||
+			el.Permission == nil || el.Permission.Action != protocol.PermissionActionRun || el.Permission.Command != "rm -rf build" {
 			t.Fatalf("elicitation = %+v", el)
 		}
 		if err := s.Respond(context.Background(), protocol.AgentChatRespond{ElicitationID: el.ID, OptionID: tc.option, Text: "not now"}); err != nil {

@@ -14,9 +14,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/agentprofile"
+	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/mcpbridge"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/worker/activity"
 )
 
@@ -138,6 +141,7 @@ type chatState struct {
 	mu             sync.Mutex
 	opts           protocol.AgentChatOpen
 	acct           Account
+	credCleanup    func()
 	sess           Session
 	gen            int // incremented whenever sess is replaced or dropped
 	agentSessionID string
@@ -938,24 +942,100 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		m.emitError(c, turnID, errEvent(protocol.ErrKindNotFound, fmt.Sprintf("no chat engine for agent %q on this worker", o.Agent), false))
 		return false
 	}
-	if m.opts.Accounts == nil {
-		m.emitError(c, turnID, errEvent(protocol.ErrKindOther, "no agent accounts configured", false))
-		return false
-	}
-	acct, err := m.opts.Accounts.Resolve(o.Agent, o.AccountID)
-	if err != nil {
-		kind := protocol.ErrKindAuth
-		if errors.Is(err, ErrAccountNotFound) {
-			kind = protocol.ErrKindNotFound
+	var (
+		acct        Account
+		credCleanup func()
+	)
+	if o.CredentialLease != nil || o.AgentSetup != nil {
+		provName := o.Agent
+		var bundle *protocol.CredentialBundle
+		if o.CredentialLease != nil {
+			if p := strings.TrimSpace(o.CredentialLease.Provider); p != "" {
+				provName = p
+			}
+			bundle = &protocol.CredentialBundle{
+				Files:   o.CredentialLease.Files,
+				EnvVars: o.CredentialLease.EnvVars,
+			}
 		}
-		m.emitError(c, turnID, errEvent(kind, err.Error(), false))
-		return false
+		// Resolve binary via Accounts if available, else fall back to agent name on PATH.
+		if m.opts.Accounts != nil {
+			if base, rErr := m.opts.Accounts.Resolve(o.Agent, ""); rErr == nil {
+				acct = base
+			}
+		}
+		if acct.Binary == "" {
+			if info, ok := lookupAgent(o.Agent); ok {
+				acct.Agent = info.Agent
+				acct.Binary = info.Binary
+			} else {
+				acct.Agent = o.Agent
+				acct.Binary = o.Agent
+			}
+		}
+		if o.CredentialLease != nil {
+			acct.ID = cmp.Or(o.CredentialLease.ProfileID, o.AccountID)
+			acct.Label = cmp.Or(o.CredentialLease.ProfileName, acct.ID)
+		} else {
+			acct.ID = cmp.Or(o.AccountID, o.Agent)
+			acct.Label = acct.ID
+		}
+		stateRoot := cmp.Or(syrehome.StateDir(), os.TempDir())
+		slotBase := filepath.Join(stateRoot, "sessions", c.id)
+		buildReq := providers.SlotBuildRequest{
+			Provider:      provName,
+			SlotDir:       slotBase,
+			WorktreePath:  o.Cwd,
+			PersistentDir: true,
+			SetupMode:     protocol.SetupManaged,
+			Bundle:        bundle,
+			ProfileCache:  agentprofile.NewCache(filepath.Join(stateRoot, "agent-profiles")),
+		}
+		if o.AgentSetup != nil {
+			if o.AgentSetup.Mode != "" {
+				buildReq.SetupMode = o.AgentSetup.Mode
+			}
+			buildReq.Profile = o.AgentSetup.Profile
+			buildReq.ContentHash = o.AgentSetup.ContentHash
+			buildReq.TicketTags = o.AgentSetup.TicketTags
+			buildReq.MCPSecrets = o.AgentSetup.MCPSecrets
+		}
+		leaseEnv, _, cleanup, pErr := providers.BuildSlot(buildReq)
+		if pErr != nil {
+			m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, fmt.Sprintf("prepare slot environment: %v", pErr), false))
+			return false
+		}
+		credCleanup = cleanup
+		if acct.Env == nil {
+			acct.Env = map[string]string{}
+		}
+		for _, kv := range leaseEnv {
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				acct.Env[k] = v
+			}
+		}
+	} else {
+		if m.opts.Accounts == nil {
+			m.emitError(c, turnID, errEvent(protocol.ErrKindOther, "no agent accounts configured", false))
+			return false
+		}
+		var aErr error
+		acct, aErr = m.opts.Accounts.Resolve(o.Agent, o.AccountID)
+		if aErr != nil {
+			kind := protocol.ErrKindAuth
+			if errors.Is(aErr, ErrAccountNotFound) {
+				kind = protocol.ErrKindNotFound
+			}
+			m.emitError(c, turnID, errEvent(kind, aErr.Error(), false))
+			return false
+		}
 	}
 
 	c.mu.Lock()
 	c.gen++
 	gen := c.gen
 	c.acct = acct
+	c.credCleanup = credCleanup
 	c.errorSeen = false
 	m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting})
 	c.mu.Unlock()
@@ -1162,7 +1242,9 @@ func (m *Manager) closeSession(c *chatState, why string) {
 	c.mu.Lock()
 	s := c.sess
 	vcancel := c.verifyCancel
+	credCleanup := c.credCleanup
 	c.sess = nil
+	c.credCleanup = nil
 	c.gen++
 	wasTurn := c.turnActive
 	turn := c.turnID
@@ -1188,6 +1270,9 @@ func (m *Manager) closeSession(c *chatState, why string) {
 			c.stderrTail = tail
 			c.mu.Unlock()
 		}
+	}
+	if credCleanup != nil {
+		credCleanup()
 	}
 }
 

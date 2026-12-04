@@ -42,9 +42,11 @@ const (
 
 // AgentChatOpen opens (or re-attaches to) an engine session for ChatID.
 type AgentChatOpen struct {
-	ChatID       string `json:"chat_id"`
-	Agent        string `json:"agent"`      // driver name: claude, codex, grok, agy, copilot, muse, mock
-	AccountID    string `json:"account_id"` // worker-local account id; "" = the agent's default account
+	ChatID          string           `json:"chat_id"`
+	Agent           string           `json:"agent"`      // driver name: claude, codex, grok, agy, copilot, muse, mock
+	AccountID       string           `json:"account_id"` // profile or host account id; "" = default
+	CredentialLease *CredentialLease `json:"credential_lease,omitempty"`
+	AgentSetup      *AgentSetupSpec  `json:"agent_setup,omitempty"`
 	Cwd          string `json:"cwd"`
 	Model        string `json:"model,omitempty"`
 	Effort       string `json:"effort,omitempty"`
@@ -414,14 +416,38 @@ const (
 	ElicitAuth       = "auth"       // the account must (re)authenticate
 )
 
+// Permission action kinds.
+const (
+	PermissionActionRun   = "run"   // execute a shell command
+	PermissionActionEdit  = "edit"  // create, edit, or delete files
+	PermissionActionRead  = "read"  // read files or search
+	PermissionActionFetch = "fetch" // network or URL fetch
+	PermissionActionOther = "other" // MCP tool or other capability
+)
+
+// AgentPermission is the normalized, user-facing description of a permission prompt,
+// populated consistently across all agent adapters so the UI never displays raw tool JSON.
+type AgentPermission struct {
+	Action  string   `json:"action"`
+	Summary string   `json:"summary,omitempty"`
+	Command string   `json:"command,omitempty"`
+	Paths   []string `json:"paths,omitempty"`
+	URL     string   `json:"url,omitempty"`
+	Tool    string   `json:"tool,omitempty"`
+	Cwd     string   `json:"cwd,omitempty"`
+	Note    string   `json:"note,omitempty"`
+	Raw     string   `json:"raw,omitempty"`
+}
+
 // AgentElicitation is a request for the user's decision or input.
 type AgentElicitation struct {
-	ID       string                   `json:"id"`
-	Kind     string                   `json:"kind"`
-	Title    string                   `json:"title"`
-	Detail   string                   `json:"detail,omitempty"`
-	ToolCall *AgentToolCall           `json:"tool_call,omitzero"`
-	Options  []AgentElicitationOption `json:"options,omitempty"`
+	ID         string                   `json:"id"`
+	Kind       string                   `json:"kind"`
+	Title      string                   `json:"title"`
+	Detail     string                   `json:"detail,omitempty"`
+	Permission *AgentPermission         `json:"permission,omitzero"`
+	ToolCall   *AgentToolCall           `json:"tool_call,omitzero"`
+	Options    []AgentElicitationOption `json:"options,omitempty"`
 	// AllowText means a free-form answer is accepted (questions).
 	AllowText bool `json:"allow_text,omitzero"`
 	// QuestionID links the hub's question object (q-…), set by the hub.

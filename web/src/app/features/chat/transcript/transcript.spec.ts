@@ -285,10 +285,11 @@ describe('ChatTranscriptComponent', () => {
         elicitation: {
           id: 'el1',
           kind: 'permission',
-          title: 'Allow Bash to run rm -rf build?',
+          title: 'rm -rf build',
+          permission: { action: 'run', command: 'rm -rf build' },
           tool_call: { id: 'tc9', name: 'Bash', kind: 'execute', title: 'Run: rm -rf build' },
           options: [
-            { id: 'allow_once', label: 'Allow once', kind: 'allow_once' },
+            { id: 'allow_once', label: 'Allow', kind: 'allow_once' },
             { id: 'allow_always', label: 'Always allow', kind: 'allow_always' },
             { id: 'reject_once', label: 'Deny', kind: 'reject_once' },
           ],
@@ -305,13 +306,13 @@ describe('ChatTranscriptComponent', () => {
     const deny = cards[0].querySelector('[data-option="reject_once"]') as HTMLButtonElement;
     expect(deny.classList.contains('sy-btn-danger')).toBe(true);
     (cards[0].querySelector('[data-option="allow_once"]') as HTMLButtonElement).click();
-    expect(host.answers).toEqual([{ elicitationId: 'el1', optionId: 'allow_once', label: 'Allow once' }]);
+    expect(host.answers).toEqual([{ elicitationId: 'el1', optionId: 'allow_once', label: 'Allow' }]);
 
     host.items.update((items) =>
-      items.map((i) => (i.type === 'elicitation' ? ({ ...i, state: 'resolved', answer: 'Allow once' } as ElicitationItem) : i)),
+      items.map((i) => (i.type === 'elicitation' ? ({ ...i, state: 'resolved', answer: 'Allow' } as ElicitationItem) : i)),
     );
     await render();
-    expect(el.querySelector('[data-elicitation-state="resolved"]')!.textContent).toContain('Allow once');
+    expect(el.querySelector('[data-elicitation-state="resolved"]')!.textContent).toContain('Allow');
   });
 
   it('answers a question with free text', async () => {

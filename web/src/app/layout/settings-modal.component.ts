@@ -21,6 +21,8 @@ import { defaultModel, effortsFor, findModel } from '../features/chat/composer/c
 import { QuestionInsightsComponent } from '../features/questions/question-insights.component';
 import { AutopilotPolicySettingsComponent } from '../features/autopilot/autopilot-policy-settings.component';
 import { ForgeSettingsComponent } from './forge-settings.component';
+import { CredentialVaultSettingsComponent } from './credential-vault-settings.component';
+import { AgentProfilesSettingsComponent } from './agent-profiles-settings.component';
 import { StorageSettingsComponent } from './storage-settings.component';
 import { ShellPolicySettingsComponent } from './shell-policy-settings.component';
 import { EditorSettingsComponent } from './editor-settings.component';
@@ -30,7 +32,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 @Component({
   selector: 'app-settings-modal',
   standalone: true,
-  imports: [FormsModule, IconComponent, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, AutopilotPolicySettingsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, EditorSettingsComponent, PolicyReportComponent],
+  imports: [FormsModule, IconComponent, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, AutopilotPolicySettingsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, CredentialVaultSettingsComponent, AgentProfilesSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, EditorSettingsComponent, PolicyReportComponent],
   template: `
     <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl max-h-[88vh] flex flex-col overflow-hidden" (close)="close.emit()">
       <div data-dialog-header class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
@@ -301,6 +303,8 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 
         <!-- Forges (SYR-CK7S2) -->
         <sy-forge-settings class="block" />
+        <sy-credential-vault-settings class="block" />
+        <sy-agent-profiles-settings class="block" />
 
         <!-- Sign-in & devices -->
         <div id="settings-devices" class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-3">
@@ -593,6 +597,8 @@ export class SettingsModalComponent implements OnInit {
     { id: 'session', label: 'Session' },
     { id: 'delivery', label: 'Delivery' },
     { id: 'forges', label: 'Forges' },
+    { id: 'credentials', label: 'Credentials' },
+    { id: 'agent-profiles', label: 'Agent Profiles' },
     { id: 'devices', label: 'Devices' },
     { id: 'orchestrator', label: 'Orchestrator' },
     ...(this.ownerLogin() ? [{ id: 'name', label: 'Your name' }] : []),

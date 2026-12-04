@@ -12,6 +12,7 @@ import { WorkStore } from '../../core/state/work.store';
 import { ReviewPanelComponent } from '../../views/plan/review-panel.component';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
+import { PermissionCardComponent } from '../questions/permission-card.component';
 import { QuestionCardComponent } from '../questions/question-card.component';
 import { SideConversationComponent } from '../questions/side-conversation.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -31,7 +32,7 @@ import { displayId } from '../../core/models/ticket-label';
   selector: 'sy-decisions-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, ModalDialogComponent, IconComponent, QuestionCardComponent, SideConversationComponent, ReviewPanelComponent, TooltipDirective],
+  imports: [DisplayIdPipe, ModalDialogComponent, IconComponent, PermissionCardComponent, QuestionCardComponent, SideConversationComponent, ReviewPanelComponent, TooltipDirective],
   template: `
     <app-modal-dialog
       labelledBy="sy-decisions-dialog-heading"
@@ -91,7 +92,11 @@ import { displayId } from '../../core/models/ticket-label';
                 <div class="sy-dec-slide p-3 md:p-5" [class.sy-dec-from-left]="dir() < 0" [attr.data-entry]="e.key">
                   @switch (e.kind) {
                     @case ('question') {
-                      <sy-question-card [question]="e.question!" />
+                      @if (e.question!.kind === 'permission') {
+                        <sy-permission-card [question]="e.question!" />
+                      } @else {
+                        <sy-question-card [question]="e.question!" />
+                      }
                       @if (!questions.threadOpen() && e.question!.messages.length) {
                         <button type="button" class="sy-btn sy-btn-sm mt-2" data-testid="thread-reopen" (click)="questions.threadOpen.set(true)">
                           Show side conversation ({{ e.question!.messages.length }})
@@ -616,10 +621,28 @@ export class DecisionsDialogComponent {
       this.move(ev.key === 'ArrowRight' ? 1 : -1);
       return;
     }
-    const k = queueKey(ev);
-    if (!k) return;
     const cur = this.store.current();
     const q = cur?.question;
+    if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && q?.kind === 'permission' && this.questions.canAnswer(q) && q.options?.length) {
+      if (ev.key === 'y' || ev.key === 'Y') {
+        const allowIdx = q.options.findIndex((o) => o.kind === 'allow_once');
+        if (allowIdx >= 0) {
+          ev.preventDefault();
+          void this.questions.pick(q, allowIdx);
+          return;
+        }
+      }
+      if (ev.key === 'n' || ev.key === 'N') {
+        const denyIdx = q.options.findIndex((o) => (o.kind ?? '').startsWith('reject') || /^(deny|reject)/i.test(o.label));
+        if (denyIdx >= 0) {
+          ev.preventDefault();
+          void this.questions.pick(q, denyIdx);
+          return;
+        }
+      }
+    }
+    const k = queueKey(ev);
+    if (!k) return;
     switch (k.kind) {
       case 'move':
         ev.preventDefault();
