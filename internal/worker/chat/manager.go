@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/agentprofile"
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/mcpbridge"
@@ -941,15 +942,17 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		acct        Account
 		credCleanup func()
 	)
-	if o.CredentialLease != nil {
-		provName := strings.TrimSpace(o.CredentialLease.Provider)
-		if provName == "" {
-			provName = o.Agent
-		}
-		prov, ok := providers.Get(provName)
-		if !ok {
-			m.emitError(c, turnID, errEvent(protocol.ErrKindOther, fmt.Sprintf("unsupported credential provider %q", provName), false))
-			return false
+	if o.CredentialLease != nil || o.AgentSetup != nil {
+		provName := o.Agent
+		var bundle *protocol.CredentialBundle
+		if o.CredentialLease != nil {
+			if p := strings.TrimSpace(o.CredentialLease.Provider); p != "" {
+				provName = p
+			}
+			bundle = &protocol.CredentialBundle{
+				Files:   o.CredentialLease.Files,
+				EnvVars: o.CredentialLease.EnvVars,
+			}
 		}
 		// Resolve binary via Accounts if available, else fall back to agent name on PATH.
 		if m.opts.Accounts != nil {
@@ -966,20 +969,42 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 				acct.Binary = o.Agent
 			}
 		}
-		acct.ID = cmp.Or(o.CredentialLease.ProfileID, o.AccountID)
-		acct.Label = cmp.Or(o.CredentialLease.ProfileName, acct.ID)
-		slotBase := filepath.Join(cmp.Or(syrehome.StateDir(), os.TempDir()), "sessions", c.id)
-		bundle := &protocol.CredentialBundle{
-			Files:   o.CredentialLease.Files,
-			EnvVars: o.CredentialLease.EnvVars,
+		if o.CredentialLease != nil {
+			acct.ID = cmp.Or(o.CredentialLease.ProfileID, o.AccountID)
+			acct.Label = cmp.Or(o.CredentialLease.ProfileName, acct.ID)
+		} else {
+			acct.ID = cmp.Or(o.AccountID, o.Agent)
+			acct.Label = acct.ID
 		}
-		leaseEnv, cleanup, pErr := prov.PrepareSlot(slotBase, bundle, providers.SlotOptions{PersistentDir: true})
+		stateRoot := cmp.Or(syrehome.StateDir(), os.TempDir())
+		slotBase := filepath.Join(stateRoot, "sessions", c.id)
+		buildReq := providers.SlotBuildRequest{
+			Provider:      provName,
+			SlotDir:       slotBase,
+			WorktreePath:  o.Cwd,
+			PersistentDir: true,
+			SetupMode:     protocol.SetupManaged,
+			Bundle:        bundle,
+			ProfileCache:  agentprofile.NewCache(filepath.Join(stateRoot, "agent-profiles")),
+		}
+		if o.AgentSetup != nil {
+			if o.AgentSetup.Mode != "" {
+				buildReq.SetupMode = o.AgentSetup.Mode
+			}
+			buildReq.Profile = o.AgentSetup.Profile
+			buildReq.ContentHash = o.AgentSetup.ContentHash
+			buildReq.TicketTags = o.AgentSetup.TicketTags
+			buildReq.MCPSecrets = o.AgentSetup.MCPSecrets
+		}
+		leaseEnv, _, cleanup, pErr := providers.BuildSlot(buildReq)
 		if pErr != nil {
-			m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, fmt.Sprintf("prepare credential slot: %v", pErr), false))
+			m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, fmt.Sprintf("prepare slot environment: %v", pErr), false))
 			return false
 		}
 		credCleanup = cleanup
-		acct.Env = map[string]string{}
+		if acct.Env == nil {
+			acct.Env = map[string]string{}
+		}
 		for _, kv := range leaseEnv {
 			if k, v, ok := strings.Cut(kv, "="); ok {
 				acct.Env[k] = v

@@ -50,6 +50,23 @@ func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayloa
 			payload.AccountID = lease.ProfileID
 		}
 	}
+	if payload.AgentSetup == nil && payload.Agent != "shell" && payload.SessionKind != "terminal" {
+		var ticketID, projectID string
+		if t, err := h.store.GetTask(h.ctx, payload.TaskID); err == nil {
+			projectID = t.ProjectID
+		}
+		if payload.TicketSID != "" {
+			if tk, err := h.store.GetTicket(h.ctx, payload.TicketSID); err == nil {
+				ticketID = tk.ID
+				if projectID == "" {
+					projectID = tk.ProjectID
+				}
+			}
+		}
+		if setup, err := h.ResolveAgentSetup(h.ctx, ticketID, projectID, workerID, nil); err == nil && setup != nil {
+			payload.AgentSetup = setup
+		}
+	}
 
 	if !h.sendWorkerJSON(wc, protocol.MsgTaskStart, payload) {
 		h.ReleaseVaultLease(h.ctx, "task:"+payload.TaskID)

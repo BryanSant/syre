@@ -871,3 +871,25 @@ CREATE TABLE credential_profiles (
 );
 
 CREATE INDEX idx_cred_provider_status ON credential_profiles(provider, status);
+
+CREATE TABLE agent_profiles (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    content_hash TEXT NOT NULL,
+    directives_md TEXT NOT NULL DEFAULT '',
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    mcp_servers_json TEXT NOT NULL DEFAULT '{}',
+    mcp_secrets_encrypted TEXT NOT NULL DEFAULT '',
+    plugins_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE agent_setup_bindings (
+    scope_type TEXT NOT NULL,
+    scope_id TEXT NOT NULL,
+    setup_mode TEXT NOT NULL DEFAULT '',
+    profile_id TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (scope_type, scope_id)
+);

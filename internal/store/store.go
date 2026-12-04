@@ -1133,6 +1133,17 @@ type Store interface {
 	ResetAllCredentialActiveSlots(ctx context.Context) error
 	RecoverExpiredCredentialCooldowns(ctx context.Context, now time.Time) (int64, error)
 
+	// Isolated Agent Profiles & Setup Bindings (docs/design/isolated-agent-profiles.md, SYR-8WRQY).
+	CreateAgentProfile(ctx context.Context, p AgentProfileRecord) (AgentProfileRecord, error)
+	GetAgentProfile(ctx context.Context, idOrName string) (AgentProfileRecord, error)
+	ListAgentProfiles(ctx context.Context) ([]AgentProfileRecord, error)
+	UpdateAgentProfile(ctx context.Context, p AgentProfileRecord) error
+	DeleteAgentProfile(ctx context.Context, idOrName string) error
+	UpsertAgentSetupBinding(ctx context.Context, b AgentSetupBinding) error
+	GetAgentSetupBinding(ctx context.Context, scopeType, scopeID string) (AgentSetupBinding, error)
+	ListAgentSetupBindings(ctx context.Context) ([]AgentSetupBinding, error)
+	DeleteAgentSetupBinding(ctx context.Context, scopeType, scopeID string) error
+
 	Close() error
 }
 

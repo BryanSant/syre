@@ -696,6 +696,9 @@ type TaskStartPayload struct {
 	// CredentialLease carries a hub-leased vaulted credential bundle materialized
 	// ephemerally into an isolated slot dir and wiped on task exit (SYR-N1YZ4).
 	CredentialLease *CredentialLease `json:"credential_lease,omitempty"`
+	// AgentSetup carries the resolved Agent Setup mode and canonical AgentProfile
+	// compiled into the worker slot (SYR-8WRQY).
+	AgentSetup *AgentSetupSpec `json:"agent_setup,omitempty"`
 	// ApprovalMode is an AgentApprovalMode.ID of the agent; when set it replaces the
 	// PermissionMode-derived approval flags (PermissionMode still controls sandboxing).
 	ApprovalMode string `json:"approval_mode,omitempty"`
@@ -855,6 +858,8 @@ type FleetUpdatePayload struct {
 	Accounts any `json:"accounts,omitzero"`
 	// Credentials carries the hub Credential Vault metadata list when Kind is "credentials".
 	Credentials any `json:"credentials,omitzero"`
+	// AgentProfiles carries the hub Agent Profiles list when Kind is "agent_profiles".
+	AgentProfiles any `json:"agent_profiles,omitzero"`
 	// ChatSession carries a created/updated chat (status, title, settings) when Kind is
 	// "chat_session"; "chat_session_deleted" uses DeletedID (additive).
 	ChatSession any    `json:"chat_session,omitzero"`

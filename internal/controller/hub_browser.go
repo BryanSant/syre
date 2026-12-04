@@ -454,6 +454,8 @@ func (h *Hub) broadcastFleetUpdate(kind string, item any) {
 		p.Accounts = item
 	case "credentials":
 		p.Credentials = item
+	case "agent_profiles":
+		p.AgentProfiles = item
 	case "chat_session":
 		p.ChatSession = item
 	case "project":

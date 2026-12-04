@@ -46,6 +46,7 @@ type AgentChatOpen struct {
 	Agent           string           `json:"agent"`      // driver name: claude, codex, grok, agy, copilot, muse, mock
 	AccountID       string           `json:"account_id"` // profile or host account id; "" = default
 	CredentialLease *CredentialLease `json:"credential_lease,omitempty"`
+	AgentSetup      *AgentSetupSpec  `json:"agent_setup,omitempty"`
 	Cwd          string `json:"cwd"`
 	Model        string `json:"model,omitempty"`
 	Effort       string `json:"effort,omitempty"`

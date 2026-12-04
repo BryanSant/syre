@@ -1,7 +1,7 @@
 # Centralized Credential Vault, Relayed Auth & Ephemeral Fleet Injection
 
-Status: active design (2026-12-04, `SYR-N1YZ4-credential-vault`).  
-Future follow-on: `SYR-8WRQY-isolated-agent-profiles` (placeholder epic, unclaimed).
+Status: implemented (2026-12-04, `SYR-N1YZ4-credential-vault`).  
+Follow-on (implemented): [Isolated Agent Profiles & Canonical Agent Setup Compiler](./isolated-agent-profiles.md) (`SYR-8WRQY-isolated-agent-profiles`).
 
 ## Problem
 

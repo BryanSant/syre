@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/agentprofile"
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -489,11 +490,12 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		return fmt.Errorf("task %s: %s", req.TaskID, reason)
 	}
 
-	// Ephemeral Credential Vault lease (SYR-N1YZ4): materialize into an isolated 0700
-	// directory and guarantee removal on exit or early failure.
+	// Ephemeral Credential Vault lease + Agent Profile slot builder (SYR-N1YZ4, SYR-8WRQY):
+	// materialize into an isolated 0700 directory and guarantee removal on exit or early failure.
 	var (
-		acctEnv     []string
-		credCleanup func()
+		acctEnv      []string
+		cliExtraArgs []string
+		credCleanup  func()
 	)
 	cleanupCred := func() {
 		if credCleanup != nil {
@@ -501,34 +503,50 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 			credCleanup = nil
 		}
 	}
-	if req.CredentialLease != nil {
-		provName := strings.TrimSpace(req.CredentialLease.Provider)
-		if provName == "" {
-			provName = req.Agent
-		}
-		prov, ok := providers.Get(provName)
-		if !ok {
-			undoWorktree()
-			r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("unsupported credential provider %q", provName))
-			return fmt.Errorf("task %s: unsupported credential provider %q", req.TaskID, provName)
+	if req.CredentialLease != nil || req.AgentSetup != nil {
+		provName := req.Agent
+		var bundle *protocol.CredentialBundle
+		if req.CredentialLease != nil {
+			if p := strings.TrimSpace(req.CredentialLease.Provider); p != "" {
+				provName = p
+			}
+			bundle = &protocol.CredentialBundle{
+				Files:   req.CredentialLease.Files,
+				EnvVars: req.CredentialLease.EnvVars,
+			}
 		}
 		slotParent := filepath.Dir(effectiveDir)
 		if slotParent == "" || slotParent == "." {
 			slotParent = os.TempDir()
 		}
 		slotDir := filepath.Join(slotParent, ".syre-auth-"+req.TaskID)
-		bundle := &protocol.CredentialBundle{
-			Files:   req.CredentialLease.Files,
-			EnvVars: req.CredentialLease.EnvVars,
+		buildReq := providers.SlotBuildRequest{
+			Provider:      provName,
+			SlotDir:       slotDir,
+			WorktreePath:  effectiveDir,
+			PersistentDir: false,
+			SetupMode:     protocol.SetupManaged,
+			Bundle:        bundle,
+			ProfileCache:  agentprofile.NewCache(filepath.Join(cmp.Or(defaultStateDir(), os.TempDir()), "agent-profiles")),
 		}
-		leaseEnv, cleanup, pErr := prov.PrepareSlot(slotDir, bundle, providers.SlotOptions{PersistentDir: false})
+		if req.AgentSetup != nil {
+			if req.AgentSetup.Mode != "" {
+				buildReq.SetupMode = req.AgentSetup.Mode
+			}
+			buildReq.Profile = req.AgentSetup.Profile
+			buildReq.ContentHash = req.AgentSetup.ContentHash
+			buildReq.TicketTags = req.AgentSetup.TicketTags
+			buildReq.MCPSecrets = req.AgentSetup.MCPSecrets
+		}
+		leaseEnv, extraArgs, cleanup, pErr := providers.BuildSlot(buildReq)
 		if pErr != nil {
 			undoWorktree()
-			r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("prepare credential slot: %v", pErr))
+			r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("prepare slot environment: %v", pErr))
 			return pErr
 		}
 		credCleanup = cleanup
 		acctEnv = leaseEnv
+		cliExtraArgs = extraArgs
 	} else if req.AccountID != "" {
 		r.mu.RLock()
 		accounts := r.accounts
@@ -581,6 +599,9 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		ShellIntegration: integ,
 		MCPServers:       req.MCPServers,
 	})
+	if len(cliExtraArgs) > 0 {
+		spec.Args = append(spec.Args, cliExtraArgs...)
+	}
 
 	// Exactly one task context. The timeout is a pausable deadline (it stops while the
 	// user has the task suspended) that cancels the context with errTaskTimeout.

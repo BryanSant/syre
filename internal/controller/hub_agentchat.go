@@ -972,6 +972,9 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		open.CredentialLease = lease
 		open.AccountID = lease.ProfileID
 	}
+	if setup, sErr := h.ResolveAgentSetup(ctx, cs.TicketID, cs.ProjectID, cs.WorkerID, nil); sErr == nil && setup != nil {
+		open.AgentSetup = setup
+	}
 	var workerPermMode store.PermissionMode
 	if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
 		open.UseGitBash = w.AgentsUseGitBash
