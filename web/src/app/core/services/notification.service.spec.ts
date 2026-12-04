@@ -123,6 +123,22 @@ describe('NotificationService (Needs You two-tier alerts)', () => {
 
     const apiStub = {
       listQuestions: vi.fn(async () => ({ questions: [] })),
+      holdQuestion: vi.fn(async (id: string) => {
+        const cur = questions.question(id)!;
+        return {
+          ...cur,
+          delegation: {
+            ...cur.delegation!,
+            held_at: new Date(BASE_NOW).toISOString(),
+            held_remaining_ms: 10_000,
+          },
+        };
+      }),
+      resumeQuestion: vi.fn(async (id: string) => {
+        const cur = questions.question(id)!;
+        const { held_at: _h, held_remaining_ms: _r, ...rest } = cur.delegation!;
+        return { ...cur, delegation: rest };
+      }),
     };
 
     TestBed.configureTestingModule({
@@ -278,7 +294,7 @@ describe('NotificationService (Needs You two-tier alerts)', () => {
     expect(notifications[0].title).toContain('Still waiting');
   });
 
-  it('suppresses deadline escalation while the user holds the grace timer', () => {
+  it('suppresses deadline escalation while the user holds the grace timer', async () => {
     const q = makeQuestion({
       id: 'q-held',
       status: 'delegated',
@@ -292,7 +308,7 @@ describe('NotificationService (Needs You two-tier alerts)', () => {
       },
     });
     questions.apply(q);
-    questions.toggleGraceHold('q-held');
+    await questions.toggleGraceHold('q-held');
 
     service.checkEscalations(BASE_NOW);
     expect(oscillators.length).toBe(0);

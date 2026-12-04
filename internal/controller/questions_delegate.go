@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -22,18 +23,31 @@ import (
 
 // Settings keys.
 const (
-	settingQuestionAutoDelegate  = "question_auto_delegate"    // comma-separated categories
-	settingQuestionDelegateGrace = "question_delegation_grace" // seconds
-	settingQuestionAutonomyLevel = "question_autonomy_level"   // manual | auto_override | full_autopilot
-	settingQuestionAnswerSource  = "question_answer_source"    // recommendation | orchestrator
-	settingQuestionSafetyValve   = "question_safety_valve"     // comma-separated high-risk categories
+	settingQuestionAutoDelegate    = "question_auto_delegate"         // comma-separated categories
+	settingQuestionDelegateGrace   = "question_delegation_grace"      // seconds
+	settingQuestionAutonomyLevel   = "question_autonomy_level"        // manual | auto_override | full_autopilot
+	settingQuestionAnswerSource    = "question_answer_source"         // recommendation | orchestrator
+	settingQuestionSafetyValve     = "question_safety_valve"          // comma-separated high-risk categories
+	settingQuestionAutoPermTimeout = "question_auto_permission_timeout" // seconds: 0, 10, 30, 60, 90, 120, 300
 )
 
 // Question answer sources for automatic decisions.
 const (
-	QuestionAnswerSourceRecommendation = "recommendation" // use asking agent's recommendation (0 tokens, instant); fallback to orchestrator
-	QuestionAnswerSourceOrchestrator   = "orchestrator"   // always delegate to orchestrator chat for review
+	QuestionAnswerSourceRecommendation = "recommendation"  // use asking agent's recommendation (0 tokens, instant); fallback to orchestrator
+	QuestionAnswerSourceOrchestrator   = "orchestrator"    // always delegate to orchestrator chat for review
+	QuestionAnswerSourceAutoPermission = "auto_permission" // Auto-mode permission countdown auto-approval (allow_once)
 )
+
+// DefaultAutoPermissionTimeoutSeconds is the default countdown for Auto-mode permission prompts.
+const DefaultAutoPermissionTimeoutSeconds = 90
+
+// ValidAutoPermissionTimeouts are the allowed Auto-mode permission countdown presets (seconds):
+// 0 (Off — waits forever), 10s, 30s, 60s, 90s (default), 120s (2m), 300s (5m).
+var ValidAutoPermissionTimeouts = []int{0, 10, 30, 60, 90, 120, 300}
+
+func validAutoPermissionTimeout(seconds int) bool {
+	return slices.Contains(ValidAutoPermissionTimeouts, seconds)
+}
 
 // defaultSafetyValveCategories always halt and ask the user even in Level 1/Level 2.
 var defaultSafetyValveCategories = []string{"risk", "policy"}
@@ -58,15 +72,20 @@ type QuestionSettings struct {
 	// DelegationGraceSeconds is how long a delegated or Level 1 decision waits before
 	// reaching the agent, so the user can override it.
 	DelegationGraceSeconds int `json:"delegation_grace_seconds"`
+	// AutoPermissionTimeoutSeconds controls how long permission prompts in Auto mode
+	// count down before auto-approving with allow_once. 0 disables auto-approval (Off).
+	// Valid presets: 0, 10, 30, 60, 90 (default), 120, 300.
+	AutoPermissionTimeoutSeconds int `json:"auto_permission_timeout_seconds"`
 }
 
 func (h *Hub) questionSettings(ctx context.Context) QuestionSettings {
 	out := QuestionSettings{
-		AutonomyLevel:          store.QuestionAutonomyManual,
-		AnswerSource:           QuestionAnswerSourceRecommendation,
-		SafetyValveCategories:  append([]string(nil), defaultSafetyValveCategories...),
-		AutoDelegate:           []string{},
-		DelegationGraceSeconds: int(defaultDelegationGrace / time.Second),
+		AutonomyLevel:                store.QuestionAutonomyManual,
+		AnswerSource:                 QuestionAnswerSourceRecommendation,
+		SafetyValveCategories:        append([]string(nil), defaultSafetyValveCategories...),
+		AutoDelegate:                 []string{},
+		DelegationGraceSeconds:       int(defaultDelegationGrace / time.Second),
+		AutoPermissionTimeoutSeconds: DefaultAutoPermissionTimeoutSeconds,
 	}
 	saved, _ := h.store.GetAllSettings(ctx)
 	if lvl := store.NormalizeQuestionAutonomy(saved[settingQuestionAutonomyLevel]); lvl != "" && store.ValidQuestionAutonomy(lvl) {
@@ -90,6 +109,11 @@ func (h *Hub) questionSettings(ctx context.Context) QuestionSettings {
 	}
 	if n, err := strconv.Atoi(saved[settingQuestionDelegateGrace]); err == nil && n >= 0 {
 		out.DelegationGraceSeconds = n
+	}
+	if raw, ok := saved[settingQuestionAutoPermTimeout]; ok {
+		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && validAutoPermissionTimeout(n) {
+			out.AutoPermissionTimeoutSeconds = n
+		}
 	}
 	return out
 }
@@ -127,12 +151,16 @@ func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (Que
 	if s.DelegationGraceSeconds < 0 || s.DelegationGraceSeconds > 3600 {
 		return s, errors.New("delegation_grace_seconds must be between 0 and 3600")
 	}
+	if !validAutoPermissionTimeout(s.AutoPermissionTimeoutSeconds) {
+		return s, errors.New("auto_permission_timeout_seconds must be one of 0, 10, 30, 60, 90, 120, 300")
+	}
 	if err := h.store.SetSettings(ctx, map[string]string{
-		settingQuestionAutonomyLevel: level,
-		settingQuestionAnswerSource:  source,
-		settingQuestionSafetyValve:   strings.Join(safety, ","),
-		settingQuestionAutoDelegate:  strings.Join(cats, ","),
-		settingQuestionDelegateGrace: strconv.Itoa(s.DelegationGraceSeconds),
+		settingQuestionAutonomyLevel:   level,
+		settingQuestionAnswerSource:    source,
+		settingQuestionSafetyValve:     strings.Join(safety, ","),
+		settingQuestionAutoDelegate:    strings.Join(cats, ","),
+		settingQuestionDelegateGrace:   strconv.Itoa(s.DelegationGraceSeconds),
+		settingQuestionAutoPermTimeout: strconv.Itoa(s.AutoPermissionTimeoutSeconds),
 	}); err != nil {
 		return s, err
 	}
@@ -607,19 +635,22 @@ func (h *Hub) stopAllDelegationTimers() {
 	}
 }
 
-// deliverDelegation turns a decided delegation into the answer, unless overridden.
+// deliverDelegation turns a decided delegation into the answer, unless overridden or held.
 func (h *Hub) deliverDelegation(ctx context.Context, id string) {
 	h.questions.mu.Lock()
 	delete(h.questions.timers, id)
 	q, err := h.store.GetQuestion(ctx, id)
 	h.questions.mu.Unlock()
-	if err != nil || q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided {
+	if err != nil || q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided || q.Delegation.HeldAt != nil {
 		return
 	}
 	d := q.Delegation
 	cause := store.Cause{Actor: store.ActorOrchestrator, Source: "delegation", ActorID: d.ChatID, Confidence: store.ConfidenceCertain}
-	if d.Source == QuestionAnswerSourceRecommendation {
+	switch d.Source {
+	case QuestionAnswerSourceRecommendation:
 		cause = store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}
+	case QuestionAnswerSourceAutoPermission:
+		cause = store.Cause{Actor: store.ActorSystem, Source: QuestionAnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
 	}
 	actx := withCause(ctx, cause)
 	if _, err := h.answerQuestion(actx, id, questionAnswerInput{OptionID: d.OptionID, Text: d.Text}); err != nil {
@@ -627,15 +658,219 @@ func (h *Hub) deliverDelegation(ctx context.Context, id string) {
 	}
 }
 
-// resumeDelegations re-arms decided delegations after a hub restart.
+// resumeDelegations re-arms decided (non-held) delegations after a hub restart.
 func (h *Hub) resumeDelegations(ctx context.Context) {
 	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		return
 	}
 	for _, q := range qs {
-		if q.Delegation != nil && q.Delegation.State == store.DelegationDecided && q.Delegation.DeliverAt != nil {
+		if q.Delegation != nil && q.Delegation.State == store.DelegationDecided && q.Delegation.DeliverAt != nil && q.Delegation.HeldAt == nil {
 			h.scheduleDelegationDelivery(q.ID, max(0, time.Until(*q.Delegation.DeliverAt)))
 		}
 	}
+}
+
+// autoPermissionOption selects the safest allow option for Auto-mode permission countdowns:
+// prefers allow_once (never allow_always when allow_once exists), falling back to the first
+// allow* kind or allow-matching label.
+func autoPermissionOption(opts []store.QuestionOption) *store.QuestionOption {
+	for i := range opts {
+		if strings.EqualFold(strings.TrimSpace(opts[i].Kind), "allow_once") {
+			return &opts[i]
+		}
+	}
+	for i := range opts {
+		if strings.EqualFold(strings.TrimSpace(opts[i].ID), "allow_once") {
+			return &opts[i]
+		}
+	}
+	var allowAlwaysFallback *store.QuestionOption
+	for i := range opts {
+		k := strings.ToLower(strings.TrimSpace(opts[i].Kind))
+		if strings.HasPrefix(k, "allow") {
+			if k == "allow_always" {
+				if allowAlwaysFallback == nil {
+					allowAlwaysFallback = &opts[i]
+				}
+				continue
+			}
+			return &opts[i]
+		}
+	}
+	if allowAlwaysFallback != nil {
+		return allowAlwaysFallback
+	}
+	for i := range opts {
+		low := strings.ToLower(strings.TrimSpace(opts[i].Label))
+		if low == "" {
+			continue
+		}
+		isAllow := strings.HasPrefix(low, "allow") || low == "yes" || low == "approve" || strings.HasPrefix(low, "approve ")
+		if !isAllow {
+			continue
+		}
+		if strings.Contains(low, "always") {
+			if allowAlwaysFallback == nil {
+				allowAlwaysFallback = &opts[i]
+			}
+			continue
+		}
+		return &opts[i]
+	}
+	return allowAlwaysFallback
+}
+
+// autoPermissionDelay returns the active countdown duration for Auto-mode permissions,
+// or 0 when disabled (Off).
+func (h *Hub) autoPermissionDelay(ctx context.Context) (time.Duration, int) {
+	s := h.questionSettings(ctx)
+	if s.AutoPermissionTimeoutSeconds <= 0 {
+		return 0, 0
+	}
+	h.questions.mu.Lock()
+	override := h.questions.autoPermTimeoutOverride
+	h.questions.mu.Unlock()
+	if override > 0 {
+		return override, s.AutoPermissionTimeoutSeconds
+	}
+	return time.Duration(s.AutoPermissionTimeoutSeconds) * time.Second, s.AutoPermissionTimeoutSeconds
+}
+
+// tryAutoPermissionCountdown schedules hub-side auto-approval for a permission prompt
+// in Auto mode when not a HardStop and the configured timeout is enabled (> 0).
+// Applies strictly to QuestionKindPermission.
+func (h *Hub) tryAutoPermissionCountdown(ctx context.Context, q store.Question) bool {
+	if q.Kind != store.QuestionKindPermission || q.Status != store.QuestionOpen || q.HardStop {
+		return false
+	}
+	cs, err := h.store.GetChatSession(ctx, q.ChatID)
+	if err != nil {
+		return false
+	}
+	if protocol.NormalizeApprovalMode(cs.ApprovalMode) != protocol.ApprovalModeAuto {
+		return false
+	}
+	delay, timeoutSec := h.autoPermissionDelay(ctx)
+	if delay <= 0 {
+		return false
+	}
+	opt := autoPermissionOption(q.Options)
+	if opt == nil {
+		return false
+	}
+	now := time.Now().UTC()
+	deliverAt := now.Add(delay)
+	cause := store.Cause{Actor: store.ActorSystem, Source: QuestionAnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
+	rationale := fmt.Sprintf("Auto mode will approve once in %s unless denied or held.", delay.Round(time.Second))
+	if delay < time.Second {
+		rationale = "Auto mode will approve once shortly unless denied or held."
+	}
+
+	h.questions.mu.Lock()
+	cur, err := h.store.GetQuestion(ctx, q.ID)
+	if err != nil || cur.Status != store.QuestionOpen || cur.HardStop {
+		h.questions.mu.Unlock()
+		return false
+	}
+	cur.Status = store.QuestionDelegated
+	cur.Delegation = &store.QuestionDelegation{
+		State:       store.DelegationDecided,
+		RequestedAt: now,
+		RequestedBy: cause,
+		Auto:        true,
+		Source:      QuestionAnswerSourceAutoPermission,
+		OptionID:    opt.ID,
+		Label:       opt.Label,
+		Rationale:   rationale,
+		DecidedAt:   &now,
+		DeliverAt:   &deliverAt,
+	}
+	err = h.store.UpdateQuestion(ctx, cur)
+	h.questions.mu.Unlock()
+	if err != nil {
+		return false
+	}
+	h.broadcastQuestion(ctx, cur)
+	h.recordFleetEvent(ctx, store.FleetEvent{
+		Kind: store.EventKindQuestion, Action: "decided", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
+		Summary:  fmt.Sprintf("Auto mode scheduled %q for permission %s (%s) in %s", opt.Label, cur.SID, oneLine(cur.Prompt, 100), delay.Round(time.Second)),
+		MetaJSON: auditMeta(map[string]any{"question_sid": cur.SID, "option_id": opt.ID, "source": QuestionAnswerSourceAutoPermission, "timeout_seconds": timeoutSec}),
+	})
+	h.scheduleDelegationDelivery(cur.ID, delay)
+	return true
+}
+
+// holdQuestion pauses a question's active hub-side delivery countdown timer and freezes
+// its remaining duration across all connected clients.
+func (h *Hub) holdQuestion(ctx context.Context, id string) (store.Question, error) {
+	ctx = context.WithoutCancel(ctx)
+	h.questions.mu.Lock()
+	q, err := h.store.GetQuestion(ctx, id)
+	if err != nil {
+		h.questions.mu.Unlock()
+		return q, err
+	}
+	if !q.Pending() {
+		h.questions.mu.Unlock()
+		return q, errQuestionClosed
+	}
+	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided || q.Delegation.DeliverAt == nil {
+		h.questions.mu.Unlock()
+		return q, errors.New("question does not have an active countdown to hold")
+	}
+	if q.Delegation.HeldAt != nil {
+		h.questions.mu.Unlock()
+		return q, nil
+	}
+	now := time.Now().UTC()
+	rem := max(time.Duration(0), q.Delegation.DeliverAt.Sub(now))
+	q.Delegation.HeldAt = &now
+	q.Delegation.HeldRemainingMS = rem.Milliseconds()
+	h.stopDelegationTimer(q.ID)
+	err = h.store.UpdateQuestion(ctx, q)
+	h.questions.mu.Unlock()
+	if err != nil {
+		return q, err
+	}
+	h.broadcastQuestion(ctx, q)
+	return q, nil
+}
+
+// resumeQuestion unpauses a held question's countdown timer, recomputing DeliverAt from
+// the frozen remaining duration and broadcasting the update to all connected clients.
+func (h *Hub) resumeQuestion(ctx context.Context, id string) (store.Question, error) {
+	ctx = context.WithoutCancel(ctx)
+	h.questions.mu.Lock()
+	q, err := h.store.GetQuestion(ctx, id)
+	if err != nil {
+		h.questions.mu.Unlock()
+		return q, err
+	}
+	if !q.Pending() {
+		h.questions.mu.Unlock()
+		return q, errQuestionClosed
+	}
+	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided {
+		h.questions.mu.Unlock()
+		return q, errors.New("question does not have a held countdown to resume")
+	}
+	if q.Delegation.HeldAt == nil {
+		h.questions.mu.Unlock()
+		return q, nil
+	}
+	now := time.Now().UTC()
+	rem := time.Duration(max(int64(0), q.Delegation.HeldRemainingMS)) * time.Millisecond
+	deliverAt := now.Add(rem)
+	q.Delegation.HeldAt = nil
+	q.Delegation.HeldRemainingMS = 0
+	q.Delegation.DeliverAt = &deliverAt
+	err = h.store.UpdateQuestion(ctx, q)
+	h.questions.mu.Unlock()
+	if err != nil {
+		return q, err
+	}
+	h.broadcastQuestion(ctx, q)
+	h.scheduleDelegationDelivery(q.ID, rem)
+	return q, nil
 }

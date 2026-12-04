@@ -64,6 +64,8 @@ export interface QuestionDelegation {
   rationale?: string;
   decided_at?: string;
   deliver_at?: string;
+  held_at?: string;
+  held_remaining_ms?: number;
   note?: string;
 }
 
@@ -105,6 +107,8 @@ export interface Question {
   kind: 'question' | 'permission' | (string & {});
   source: 'ask_user' | 'elicitation' | 'prose' | (string & {});
   elicitation_id?: string;
+  hard_stop?: boolean;
+  hard_stop_reason?: string;
   prompt: string;
   context?: string;
   why_now?: string;
@@ -189,7 +193,22 @@ export interface QuestionSettings {
   safety_valve_categories: string[];
   auto_delegate: string[];
   delegation_grace_seconds: number;
+  auto_permission_timeout_seconds: number;
 }
+
+export const AUTO_PERMISSION_TIMEOUT_OPTIONS: ReadonlyArray<{
+  value: number;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 0, label: 'Off', shortLabel: 'Off' },
+  { value: 10, label: '10s', shortLabel: '10s' },
+  { value: 30, label: '30s', shortLabel: '30s' },
+  { value: 60, label: '60s', shortLabel: '60s' },
+  { value: 90, label: '90s (default)', shortLabel: '90s' },
+  { value: 120, label: '2m', shortLabel: '2m' },
+  { value: 300, label: '5m', shortLabel: '5m' },
+];
 
 export const QUESTION_AUTONOMY_OPTIONS: ReadonlyArray<{
   value: QuestionAutonomyLevel;

@@ -917,6 +917,14 @@ export class ApiClientService {
     return this.request(`/api/questions/${encodeURIComponent(id)}/delegate`, { method: 'POST', body: '{}' });
   }
 
+  holdQuestion(id: string): Promise<QuestionView> {
+    return this.request(`/api/questions/${encodeURIComponent(id)}/hold`, { method: 'POST', body: '{}' });
+  }
+
+  resumeQuestion(id: string): Promise<QuestionView> {
+    return this.request(`/api/questions/${encodeURIComponent(id)}/resume`, { method: 'POST', body: '{}' });
+  }
+
   snoozeQuestion(id: string, minutes: number): Promise<QuestionView> {
     return this.request(`/api/questions/${encodeURIComponent(id)}/snooze`, { method: 'POST', body: JSON.stringify({ minutes }) });
   }

@@ -126,6 +126,7 @@ describe('Question autonomy and Decisions Audit Log', () => {
         safety_valve_categories: ['risk', 'policy'],
         auto_delegate: [],
         delegation_grace_seconds: 30,
+        auto_permission_timeout_seconds: 90,
       })),
       putQuestionSettings: vi.fn(async (s: QuestionSettings) => s),
       updateProject: vi.fn(async (id: string, patch: Record<string, unknown>) => ({
@@ -273,6 +274,22 @@ describe('Question autonomy and Decisions Audit Log', () => {
     const fixture = TestBed.createComponent(QuestionInsightsComponent);
     await settle(fixture);
     const root = fixture.nativeElement as HTMLElement;
+
+    // Verify default Auto permission countdown preset (90s) and switching to Off (0) and 5m (300).
+    expect(root.querySelector('[data-testid="auto-perm-timeout-label"]')?.textContent?.trim()).toBe('90s (default)');
+    (root.querySelector('[data-testid="auto-perm-preset-0"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(api['putQuestionSettings']).toHaveBeenCalledWith(
+      expect.objectContaining({ auto_permission_timeout_seconds: 0 }),
+    );
+    expect(root.querySelector('[data-testid="auto-perm-timeout-label"]')?.textContent?.trim()).toBe('Off');
+
+    (root.querySelector('[data-testid="auto-perm-preset-300"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(api['putQuestionSettings']).toHaveBeenCalledWith(
+      expect.objectContaining({ auto_permission_timeout_seconds: 300 }),
+    );
+    expect(root.querySelector('[data-testid="auto-perm-timeout-label"]')?.textContent?.trim()).toBe('5m');
 
     // Switch global autonomy to Level 2 (full_autopilot).
     const lvl2Radio = root.querySelector('[data-testid="autonomy-level-full_autopilot"]') as HTMLInputElement;

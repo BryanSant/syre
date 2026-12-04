@@ -598,8 +598,10 @@ CREATE TABLE questions (
     account_id      TEXT NOT NULL DEFAULT '',
     kind            TEXT NOT NULL, -- question | permission
     source          TEXT NOT NULL, -- ask_user | elicitation
-    elicitation_id  TEXT NOT NULL DEFAULT '',
-    prompt          TEXT NOT NULL,
+    elicitation_id   TEXT NOT NULL DEFAULT '',
+    hard_stop        INTEGER NOT NULL DEFAULT 0,
+    hard_stop_reason TEXT NOT NULL DEFAULT '',
+    prompt           TEXT NOT NULL,
     context         TEXT NOT NULL DEFAULT '',
     why_now         TEXT NOT NULL DEFAULT '',
     options_json    TEXT NOT NULL DEFAULT '',

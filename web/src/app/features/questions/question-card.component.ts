@@ -157,6 +157,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
                   type="button"
                   class="sy-btn sy-btn-sm sy-btn-soft"
                   data-testid="question-hold"
+                  [disabled]="store.isBusy(q.id)"
                   [attr.aria-pressed]="graceHeld()"
                   (click)="store.toggleGraceHold(q.id)"
                   syTooltip="Pause or resume the auto-answer countdown while you review"
@@ -322,12 +323,8 @@ export class QuestionCardComponent {
   readonly snoozed = computed(() => isSnoozed(this.question(), this.store.now()));
   readonly blockedFor = computed(() => formatSince(this.question().blocked_since, this.store.now()));
   readonly arrived = computed(() => this.store.isRecentlyArrived(this.question().id));
-  readonly graceHeld = computed(() => this.store.isGraceHeld(this.question().id));
-  readonly grace = computed(() => {
-    const q = this.question();
-    const now = this.graceHeld() ? (this.store.heldAt(q.id) ?? this.store.now()) : this.store.now();
-    return graceCountdown(q, now);
-  });
+  readonly graceHeld = computed(() => !!this.question().delegation?.held_at);
+  readonly grace = computed(() => graceCountdown(this.question(), this.store.now()));
   readonly gracePercentRounded = computed(() => Math.round(this.grace()?.percent ?? 0));
   readonly escalated = computed(
     () => questionEscalationReason(this.question(), this.store.now(), this.graceHeld()) !== null,
@@ -366,9 +363,18 @@ export class QuestionCardComponent {
       case 'pending':
         return d.sent_at ? 'The orchestrator is deciding…' : 'Waiting for the orchestrator to finish its current turn…';
       case 'decided': {
-        const secs = d.deliver_at ? Math.max(0, Math.round((Date.parse(d.deliver_at) - this.store.now()) / 1000)) : 0;
-        const who = d.source === 'recommendation' ? 'Autopilot picked the recommended option' : 'The orchestrator chose';
-        return `${who} “${choice}”: ${d.rationale ?? ''} It goes to the agent${secs ? ` in about ${secs}s` : ' shortly'}; pick another option to override.`;
+        const g = this.grace();
+        const secs = g ? g.remainingSeconds : 0;
+        const who =
+          d.source === 'auto_permission'
+            ? 'Auto mode will approve'
+            : d.source === 'recommendation'
+              ? 'Autopilot picked the recommended option'
+              : 'The orchestrator chose';
+        if (d.held_at) {
+          return `${who} “${choice}” (timer held with ${secs}s left); pick another option or Resume.`;
+        }
+        return `${who} “${choice}”${d.rationale ? `: ${d.rationale}` : ''} It goes to the agent${secs ? ` in about ${secs}s` : ' shortly'}; pick another option to override.`;
       }
       case 'failed':
         return d.note || 'The orchestrator could not decide; the question is back with you.';

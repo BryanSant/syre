@@ -52,8 +52,6 @@ export class QuestionsStore {
   private readonly recent = signal<Set<string>>(new Set());
   /** Question ids that just arrived and should display the brief attention pulse/jiggle. */
   readonly recentArrivals = signal<ReadonlySet<string>>(new Set());
-  /** Question ids whose grace countdown timer is locally held/paused (id -> frozen timestamp). */
-  readonly heldGrace = signal<Record<string, number>>({});
   private readonly arrivalTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private timer: ReturnType<typeof setInterval> | null = null;
 
@@ -78,23 +76,17 @@ export class QuestionsStore {
   }
 
   isGraceHeld(id: string): boolean {
-    return id in this.heldGrace();
+    return !!this.byId()[id]?.delegation?.held_at;
   }
 
-  heldAt(id: string): number | undefined {
-    return this.heldGrace()[id];
-  }
-
-  /** Pauses or resumes the local grace countdown display and deadline escalation for a question. */
-  toggleGraceHold(id: string): void {
-    this.heldGrace.update((m) => {
-      if (id in m) {
-        const next = { ...m };
-        delete next[id];
-        return next;
-      }
-      return { ...m, [id]: this.now() };
-    });
+  /** Pauses or resumes the hub-side delivery countdown timer for a question. */
+  async toggleGraceHold(id: string): Promise<boolean> {
+    const q = this.byId()[id];
+    if (!q) return false;
+    if (q.delegation?.held_at) {
+      return this.run(id, 'Could not resume the countdown', () => this.api.resumeQuestion(id));
+    }
+    return this.run(id, 'Could not hold the countdown', () => this.api.holdQuestion(id));
   }
 
   /** Marks a question as newly arrived for ARRIVAL_ATTENTION_MS to drive card/pill animations. */
@@ -134,16 +126,6 @@ export class QuestionsStore {
     }
   }
 
-  private clearGraceHold(id: string): void {
-    if (id in this.heldGrace()) {
-      this.heldGrace.update((m) => {
-        const next = { ...m };
-        delete next[id];
-        return next;
-      });
-    }
-  }
-
   async load(): Promise<void> {
     try {
       const res = await this.api.listQuestions();
@@ -178,7 +160,6 @@ export class QuestionsStore {
       this.syncClock();
     } else {
       this.clearArrival(normalized.id);
-      this.clearGraceHold(normalized.id);
       this.syncClock();
     }
   }
@@ -324,7 +305,7 @@ export class QuestionsStore {
   }
 
   private hasActiveGrace(): boolean {
-    return this.pending().some((q) => q.delegation?.state === 'decided' && !!q.delegation.deliver_at);
+    return this.pending().some((q) => q.delegation?.state === 'decided' && !!q.delegation.deliver_at && !q.delegation.held_at);
   }
 
   private syncClock(): void {

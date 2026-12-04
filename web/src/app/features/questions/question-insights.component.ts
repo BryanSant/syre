@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import {
+  AUTO_PERMISSION_TIMEOUT_OPTIONS,
   DELEGATABLE_CATEGORIES,
   QUESTION_ANSWER_SOURCE_OPTIONS,
   QUESTION_AUTONOMY_OPTIONS,
@@ -71,6 +72,47 @@ import { ViewUiStore } from '../../views/view-ui.store';
       } @else if (error()) {
         <p class="text-[var(--sy-text-muted)]">{{ error() }}</p>
       }
+
+      <fieldset class="space-y-2 pt-2 border-t border-[var(--sy-hairline)]" data-testid="auto-permission-timeout">
+        <legend class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1">Auto permission countdown</legend>
+        <p class="fs-11 text-[var(--sy-text-muted)] m-0">
+          In <span class="text-[var(--sy-text)] font-medium">Auto</span> mode, routine permission prompts auto-approve with <span class="font-mono-ide">allow_once</span> when the countdown reaches 0 (unless denied, held, or a hard-stop). Set to <span class="text-[var(--sy-text)] font-medium">Off</span> to wait forever.
+        </p>
+        <div class="space-y-2 pt-1">
+          <div class="flex items-center gap-3">
+            <input
+              type="range"
+              min="0"
+              [max]="autoPermTimeoutOptions.length - 1"
+              step="1"
+              class="flex-1 accent-[var(--sy-blue)] cursor-pointer"
+              aria-label="Auto permission countdown timeout"
+              data-testid="auto-perm-timeout-slider"
+              [value]="autoPermTimeoutIndex()"
+              (change)="setAutoPermTimeoutByIndex($any($event.target).value)"
+            />
+            <span class="min-w-[84px] text-right font-mono-ide fs-11.5 font-medium text-[var(--sy-text)]" data-testid="auto-perm-timeout-label">
+              {{ autoPermTimeoutLabel() }}
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-1" role="group" aria-label="Auto permission countdown presets">
+            @for (opt of autoPermTimeoutOptions; track opt.value) {
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm"
+                [class.sy-btn-soft]="settings().auto_permission_timeout_seconds === opt.value"
+                [class.ring-1]="settings().auto_permission_timeout_seconds === opt.value"
+                [class.ring-[var(--sy-blue)]]="settings().auto_permission_timeout_seconds === opt.value"
+                [attr.aria-pressed]="settings().auto_permission_timeout_seconds === opt.value"
+                [attr.data-testid]="'auto-perm-preset-' + opt.value"
+                (click)="setAutoPermTimeout(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            }
+          </div>
+        </div>
+      </fieldset>
 
       <fieldset class="space-y-2 pt-2 border-t border-[var(--sy-hairline)]">
         <legend class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1">Question Autonomy (global default)</legend>
@@ -182,12 +224,14 @@ export class QuestionInsightsComponent implements OnInit {
     safety_valve_categories: ['risk', 'policy'],
     auto_delegate: [],
     delegation_grace_seconds: 30,
+    auto_permission_timeout_seconds: 90,
   });
   readonly error = signal('');
   readonly categories = DELEGATABLE_CATEGORIES;
   readonly autonomyOptions = QUESTION_AUTONOMY_OPTIONS;
   readonly answerSourceOptions = QUESTION_ANSWER_SOURCE_OPTIONS;
   readonly safetyValveCategories = SAFETY_VALVE_CATEGORIES;
+  readonly autoPermTimeoutOptions = AUTO_PERMISSION_TIMEOUT_OPTIONS;
 
   async ngOnInit(): Promise<void> {
     try {
@@ -199,6 +243,7 @@ export class QuestionInsightsComponent implements OnInit {
         safety_valve_categories: s.safety_valve_categories ?? ['risk', 'policy'],
         auto_delegate: s.auto_delegate ?? [],
         delegation_grace_seconds: s.delegation_grace_seconds ?? 30,
+        auto_permission_timeout_seconds: s.auto_permission_timeout_seconds ?? 90,
       });
     } catch {
       this.error.set('Question metrics are not available.');
@@ -243,6 +288,27 @@ export class QuestionInsightsComponent implements OnInit {
   setGrace(v: string): void {
     const n = Math.max(0, Math.min(3600, Math.round(Number(v) || 0)));
     void this.save({ ...this.settings(), delegation_grace_seconds: n });
+  }
+
+  autoPermTimeoutIndex(): number {
+    const cur = this.settings().auto_permission_timeout_seconds;
+    const idx = this.autoPermTimeoutOptions.findIndex((o) => o.value === cur);
+    return idx >= 0 ? idx : this.autoPermTimeoutOptions.findIndex((o) => o.value === 90);
+  }
+
+  autoPermTimeoutLabel(): string {
+    const opt = this.autoPermTimeoutOptions[this.autoPermTimeoutIndex()];
+    return opt ? opt.label : '90s (default)';
+  }
+
+  setAutoPermTimeout(seconds: number): void {
+    void this.save({ ...this.settings(), auto_permission_timeout_seconds: seconds });
+  }
+
+  setAutoPermTimeoutByIndex(raw: string): void {
+    const idx = Math.max(0, Math.min(this.autoPermTimeoutOptions.length - 1, Math.round(Number(raw) || 0)));
+    const opt = this.autoPermTimeoutOptions[idx];
+    if (opt) this.setAutoPermTimeout(opt.value);
   }
 
   async setProjectAutonomy(p: Project, raw: string): Promise<void> {

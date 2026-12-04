@@ -21,6 +21,8 @@ import (
 //	POST /api/questions/{id}/answer   {option_id?, text?}
 //	POST /api/questions/{id}/ask      {text}        "Ask about this" (side conversation)
 //	POST /api/questions/{id}/delegate               "Let the orchestrator decide"
+//	POST /api/questions/{id}/hold                   pause the hub-side auto-delivery countdown
+//	POST /api/questions/{id}/resume                 resume a held hub-side auto-delivery countdown
 //	POST /api/questions/{id}/snooze   {minutes}     (0 = unsnooze)
 //	POST /api/questions/{id}/dismiss                dismiss a prose or abandoned question ("not waiting on me")
 //	GET  /api/questions/metrics?days=7
@@ -38,6 +40,8 @@ func (s *Server) registerQuestionRoutes() {
 	s.mux.Handle("POST /api/questions/{id}/answer", s.requireBrowserAuth(s.byRef(ids.Question, s.handleAnswerQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/ask", s.requireBrowserAuth(s.byRef(ids.Question, s.handleAskAboutQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/delegate", s.requireBrowserAuth(s.byRef(ids.Question, s.handleDelegateQuestion)))
+	s.mux.Handle("POST /api/questions/{id}/hold", s.requireBrowserAuth(s.byRef(ids.Question, s.handleHoldQuestion)))
+	s.mux.Handle("POST /api/questions/{id}/resume", s.requireBrowserAuth(s.byRef(ids.Question, s.handleResumeQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/snooze", s.requireBrowserAuth(s.byRef(ids.Question, s.handleSnoozeQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/dismiss", s.requireBrowserAuth(s.byRef(ids.Question, s.handleDismissQuestion)))
 }
@@ -226,6 +230,24 @@ func (s *Server) handleDelegateQuestion(w http.ResponseWriter, r *http.Request) 
 	s.questionResponse(w, r, q, err)
 }
 
+func (s *Server) handleHoldQuestion(w http.ResponseWriter, r *http.Request) {
+	q, err := s.hub.holdQuestion(r.Context(), r.PathValue("id"))
+	if err == nil {
+		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.hold", WorkerID: q.WorkerID,
+			Message: fmt.Sprintf("Held countdown for question %s", q.SID), MetaJSON: auditMeta(map[string]any{"question_id": q.ID})})
+	}
+	s.questionResponse(w, r, q, err)
+}
+
+func (s *Server) handleResumeQuestion(w http.ResponseWriter, r *http.Request) {
+	q, err := s.hub.resumeQuestion(r.Context(), r.PathValue("id"))
+	if err == nil {
+		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.resume", WorkerID: q.WorkerID,
+			Message: fmt.Sprintf("Resumed countdown for question %s", q.SID), MetaJSON: auditMeta(map[string]any{"question_id": q.ID})})
+	}
+	s.questionResponse(w, r, q, err)
+}
+
 func (s *Server) handleSnoozeQuestion(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Minutes int `json:"minutes"`
@@ -262,10 +284,31 @@ func (s *Server) handleGetQuestionSettings(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, s.hub.questionSettings(r.Context()))
 }
 
+type questionSettingsPutRequest struct {
+	AutonomyLevel                string   `json:"autonomy_level"`
+	AnswerSource                 string   `json:"answer_source"`
+	SafetyValveCategories        []string `json:"safety_valve_categories"`
+	AutoDelegate                 []string `json:"auto_delegate"`
+	DelegationGraceSeconds       int      `json:"delegation_grace_seconds"`
+	AutoPermissionTimeoutSeconds *int     `json:"auto_permission_timeout_seconds"`
+}
+
 func (s *Server) handlePutQuestionSettings(w http.ResponseWriter, r *http.Request) {
-	var body QuestionSettings
-	if !decodeJSON(w, r, &body) {
+	var raw questionSettingsPutRequest
+	if !decodeJSON(w, r, &raw) {
 		return
+	}
+	body := QuestionSettings{
+		AutonomyLevel:          raw.AutonomyLevel,
+		AnswerSource:           raw.AnswerSource,
+		SafetyValveCategories:  raw.SafetyValveCategories,
+		AutoDelegate:           raw.AutoDelegate,
+		DelegationGraceSeconds: raw.DelegationGraceSeconds,
+	}
+	if raw.AutoPermissionTimeoutSeconds != nil {
+		body.AutoPermissionTimeoutSeconds = *raw.AutoPermissionTimeoutSeconds
+	} else {
+		body.AutoPermissionTimeoutSeconds = s.hub.questionSettings(r.Context()).AutoPermissionTimeoutSeconds
 	}
 	out, err := s.hub.saveQuestionSettings(r.Context(), body)
 	if err != nil {

@@ -25,8 +25,10 @@ export interface GraceCountdown {
   remainingSeconds: number;
   /** Percentage of grace window remaining (100 -> 0). */
   percent: number;
-  /** True when inside the final DEADLINE_ESCALATION_MS window. */
+  /** True when inside the final DEADLINE_ESCALATION_MS window (never true while held). */
   urgent: boolean;
+  /** True when paused on the hub via POST /api/questions/{id}/hold. */
+  held: boolean;
 }
 
 /** Live grace countdown for a delegated question awaiting auto-delivery, or null if none. */
@@ -36,13 +38,23 @@ export function graceCountdown(
 ): GraceCountdown | null {
   if (!isPending(q)) return null;
   const d = q.delegation;
-  if (!d || d.state !== 'decided' || !d.deliver_at) return null;
-  const endMs = Date.parse(d.deliver_at);
-  if (Number.isNaN(endMs)) return null;
+  if (!d || d.state !== 'decided') return null;
+  const held = !!d.held_at;
+  if (!held && !d.deliver_at) return null;
+
+  const endMs = d.deliver_at ? Date.parse(d.deliver_at) : Number.NaN;
+  if (!held && Number.isNaN(endMs)) return null;
+
   const rawStart = Date.parse(d.decided_at || d.requested_at || '');
-  const startMs = !Number.isNaN(rawStart) && rawStart < endMs ? rawStart : endMs - DEFAULT_GRACE_WINDOW_MS;
-  const totalMs = Math.max(1000, endMs - startMs);
-  const remainingMs = Math.max(0, endMs - now);
+  let totalMs = DEFAULT_GRACE_WINDOW_MS;
+  if (!Number.isNaN(endMs)) {
+    const startMs = !Number.isNaN(rawStart) && rawStart < endMs ? rawStart : endMs - DEFAULT_GRACE_WINDOW_MS;
+    totalMs = Math.max(1000, endMs - startMs);
+  } else if (held && typeof d.held_remaining_ms === 'number' && d.held_remaining_ms > 0) {
+    totalMs = Math.max(1000, d.held_remaining_ms);
+  }
+
+  const remainingMs = held ? Math.max(0, d.held_remaining_ms ?? 0) : Math.max(0, endMs - now);
   const remainingSeconds = Math.ceil(remainingMs / 1000);
   const percent = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
   return {
@@ -50,7 +62,8 @@ export function graceCountdown(
     remainingMs,
     remainingSeconds,
     percent,
-    urgent: remainingMs > 0 && remainingMs <= DEADLINE_ESCALATION_MS,
+    urgent: !held && remainingMs > 0 && remainingMs <= DEADLINE_ESCALATION_MS,
+    held,
   };
 }
 
@@ -62,10 +75,11 @@ export function graceCountdown(
 export function questionEscalationReason(
   q: Pick<QuestionView, 'status' | 'blocked_since' | 'created_at' | 'snoozed_until' | 'delegation'>,
   now = Date.now(),
-  held = false,
+  held?: boolean,
 ): QuestionEscalationReason | null {
   if (!isPending(q) || isSnoozed(q, now)) return null;
-  if (!held) {
+  const isHeld = held ?? !!q.delegation?.held_at;
+  if (!isHeld) {
     const g = graceCountdown(q, now);
     if (g?.urgent) return 'deadline';
   }

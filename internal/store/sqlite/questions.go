@@ -17,7 +17,7 @@ import (
 // live in question_messages.
 
 const questionCols = `id, sid, chat_id, task_id, worker_id, agent, account_id, kind, source,
-	elicitation_id, prompt, context, why_now, options_json, allow_text, recommendation, rationale,
+	elicitation_id, hard_stop, hard_stop_reason, prompt, context, why_now, options_json, allow_text, recommendation, rationale,
 	category, blocks_json, group_key, refs_json, status, blocked_since, snoozed_until, abandoned,
 	ask_count, rejections, answer_json, delegation_json, thread_json, delivered, created_at,
 	updated_at, closed_at`
@@ -51,11 +51,11 @@ func scanQuestion(sc interface{ Scan(...any) error }) (store.Question, error) {
 		q                                      store.Question
 		opts, blocks, refs, ans, deleg, thread string
 		blocked, cAt, uAt                      string
-		snoozed, closed                        sql.NullString
-		allowText, abandoned, delivered        int
+		snoozed, closed                           sql.NullString
+		hardStop, allowText, abandoned, delivered int
 	)
 	if err := sc.Scan(&q.ID, &q.SID, &q.ChatID, &q.TaskID, &q.WorkerID, &q.Agent, &q.AccountID, &q.Kind, &q.Source,
-		&q.ElicitationID, &q.Prompt, &q.Context, &q.WhyNow, &opts, &allowText, &q.Recommendation, &q.Rationale,
+		&q.ElicitationID, &hardStop, &q.HardStopReason, &q.Prompt, &q.Context, &q.WhyNow, &opts, &allowText, &q.Recommendation, &q.Rationale,
 		&q.Category, &blocks, &q.GroupKey, &refs, &q.Status, &blocked, &snoozed, &abandoned,
 		&q.AskCount, &q.Rejections, &ans, &deleg, &thread, &delivered, &cAt,
 		&uAt, &closed); err != nil {
@@ -79,6 +79,7 @@ func scanQuestion(sc interface{ Scan(...any) error }) (store.Question, error) {
 		q.Thread = &store.QuestionThread{}
 		fromJSONCol(thread, q.Thread)
 	}
+	q.HardStop = hardStop != 0
 	q.AllowText = allowText != 0
 	q.Abandoned = abandoned != 0
 	q.BlockedSince = parseTime(blocked)
@@ -92,7 +93,7 @@ func scanQuestion(sc interface{ Scan(...any) error }) (store.Question, error) {
 func questionArgs(q store.Question) []any {
 	return []any{
 		q.ChatID, q.TaskID, q.WorkerID, q.Agent, q.AccountID, q.Kind, q.Source,
-		q.ElicitationID, q.Prompt, q.Context, q.WhyNow, jsonCol(q.Options, len(q.Options) == 0), boolInt(q.AllowText),
+		q.ElicitationID, boolInt(q.HardStop), q.HardStopReason, q.Prompt, q.Context, q.WhyNow, jsonCol(q.Options, len(q.Options) == 0), boolInt(q.AllowText),
 		q.Recommendation, q.Rationale, q.Category, jsonCol(q.Blocks, len(q.Blocks) == 0), q.GroupKey,
 		jsonCol(q.Refs, len(q.Refs) == 0), q.Status, formatTime(q.BlockedSince), nullTime(q.SnoozedUntil),
 		boolInt(q.Abandoned), q.AskCount, q.Rejections, jsonCol(q.Answer, q.Answer == nil),
@@ -122,7 +123,7 @@ func (s *SQLiteStore) CreateQuestion(ctx context.Context, q store.Question) (sto
 	args := append([]any{q.ID, q.SID}, questionArgs(q)...)
 	args = append(args, formatTime(q.CreatedAt), formatTime(q.UpdatedAt), nullTime(q.ClosedAt))
 	_, err := s.db.ExecContext(ctx, `INSERT INTO questions (`+questionCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
+		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
 	return q, err
 }
 
@@ -136,7 +137,7 @@ func (s *SQLiteStore) UpdateQuestion(ctx context.Context, q store.Question) erro
 	args := append(questionArgs(q), formatTime(time.Now().UTC()), nullTime(q.ClosedAt), q.ID)
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE questions SET chat_id = ?, task_id = ?, worker_id = ?, agent = ?, account_id = ?, kind = ?,
-			source = ?, elicitation_id = ?, prompt = ?, context = ?, why_now = ?, options_json = ?,
+			source = ?, elicitation_id = ?, hard_stop = ?, hard_stop_reason = ?, prompt = ?, context = ?, why_now = ?, options_json = ?,
 			allow_text = ?, recommendation = ?, rationale = ?, category = ?, blocks_json = ?, group_key = ?,
 			refs_json = ?, status = ?, blocked_since = ?, snoozed_until = ?, abandoned = ?, ask_count = ?,
 			rejections = ?, answer_json = ?, delegation_json = ?, thread_json = ?, delivered = ?,

@@ -41,6 +41,9 @@ type questionState struct {
 	timers map[string]*time.Timer
 	// closed is set by Hub.Shutdown so no new delegation timers are armed.
 	closed bool
+	// autoPermTimeoutOverride overrides the Auto-mode permission countdown duration in tests
+	// (only when AutoPermissionTimeoutSeconds > 0).
+	autoPermTimeoutOverride time.Duration
 	// refCache caches resolved references briefly.
 	refCache map[string]refCacheEntry
 }
@@ -785,6 +788,18 @@ func (h *Hub) afterQuestionCreated(q store.Question) {
 		h.enrichQuestion(ctx, q.ID)
 	})
 
+	// Permission prompts are governed strictly by the session's permission mode
+	// (Plan/Ask/Auto/Full Access), never by Decision Autopilot.
+	if q.Kind == store.QuestionKindPermission {
+		if !q.HardStop && h.tryAutoPermissionCountdown(ctx, q) {
+			return
+		}
+		if cur, err := h.store.GetQuestion(ctx, q.ID); err == nil {
+			h.broadcastQuestion(ctx, cur)
+		}
+		return
+	}
+
 	level, s := h.effectiveQuestionAutonomy(ctx, q)
 	if q.Status == store.QuestionOpen && (level == store.QuestionAutonomyAutoOverride || level == store.QuestionAutonomyFullAutopilot) {
 		grace := time.Duration(s.DelegationGraceSeconds) * time.Second
@@ -913,6 +928,8 @@ func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerIn
 		case store.DelegationPending, store.DelegationDecided, store.DelegationDelivered:
 			q.Delegation.State = store.DelegationOverridden
 		}
+		q.Delegation.HeldAt = nil
+		q.Delegation.HeldRemainingMS = 0
 		h.stopDelegationTimer(q.ID)
 	}
 	needSummary := q.Thread != nil && !q.Thread.Discarded && h.threadHasUserMessages(ctx, q.ID)
@@ -1098,8 +1115,12 @@ func (h *Hub) closeQuestion(ctx context.Context, id, status, why string) {
 	q.Status = status
 	now := time.Now().UTC()
 	q.ClosedAt = &now
-	if q.Delegation != nil && q.Delegation.State == store.DelegationPending {
-		q.Delegation.State, q.Delegation.Note = store.DelegationFailed, why
+	if q.Delegation != nil {
+		if q.Delegation.State == store.DelegationPending {
+			q.Delegation.State, q.Delegation.Note = store.DelegationFailed, why
+		}
+		q.Delegation.HeldAt = nil
+		q.Delegation.HeldRemainingMS = 0
 	}
 	h.stopDelegationTimer(q.ID)
 	err = h.store.UpdateQuestion(ctx, q)
@@ -1260,6 +1281,8 @@ func (h *Hub) questionForElicitation(ctx context.Context, cs store.ChatSession, 
 	}
 	if el.Kind == protocol.ElicitPermission {
 		q.Kind, q.Category = store.QuestionKindPermission, "permission"
+		q.HardStop = el.HardStop
+		q.HardStopReason = strings.TrimSpace(el.HardStopReason)
 		label := agentLabel(cs)
 		q.Context = firstNonEmpty(el.Detail, permissionContext(el))
 		q.WhyNow = label + " is paused until you decide; it continues with your answer."

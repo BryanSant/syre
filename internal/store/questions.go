@@ -107,7 +107,11 @@ type QuestionDelegation struct {
 	DecidedAt *time.Time `json:"decided_at,omitzero"`
 	// DeliverAt is when a decided answer goes to the agent unless the user overrides it.
 	DeliverAt *time.Time `json:"deliver_at,omitzero"`
-	Note      string     `json:"note,omitempty"`
+	// HeldAt is set while the user holds/pauses the hub countdown timer; HeldRemainingMS
+	// freezes the remaining milliseconds so resuming recomputes DeliverAt.
+	HeldAt          *time.Time `json:"held_at,omitzero"`
+	HeldRemainingMS int64      `json:"held_remaining_ms,omitzero"`
+	Note            string     `json:"note,omitempty"`
 }
 
 // Thread answerers.
@@ -166,7 +170,11 @@ type Question struct {
 	Kind      string `json:"kind"`
 	Source    string `json:"source"`
 	// ElicitationID is the chat elicitation showing this question inline.
-	ElicitationID  string           `json:"elicitation_id,omitempty"`
+	ElicitationID string `json:"elicitation_id,omitempty"`
+	// HardStop marks a permission prompt that tripped a safety valve (outside workspace
+	// root, root deletion, sudo, protected-branch force push). Auto mode never auto-approves it.
+	HardStop       bool             `json:"hard_stop,omitzero"`
+	HardStopReason string           `json:"hard_stop_reason,omitempty"`
 	Prompt         string           `json:"prompt"`
 	Context        string           `json:"context,omitempty"`
 	WhyNow         string           `json:"why_now,omitempty"`

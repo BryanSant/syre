@@ -470,10 +470,9 @@ export class NeedsYouStore {
 
   private questionEntry(q: QuestionView): NeedsYouEntry {
     const who = q.orchestrator ? 'orchestrator' : q.agent || 'agent';
-    const held = this.questionsStore.isGraceHeld(q.id);
+    const held = !!q.delegation?.held_at;
     const now = this.now();
-    const graceNow = held ? (this.questionsStore.heldAt(q.id) ?? now) : now;
-    const grace = graceCountdown(q, graceNow);
+    const grace = graceCountdown(q, now);
     const escalated = questionEscalationReason(q, now, held) !== null;
     return {
       key: `q:${q.id}`,

@@ -130,6 +130,25 @@ describe('questions UI', () => {
         return { ...cur, thread: { chat_id: 'fork', answerer: 'fork', status: 'working', started_at: '' }, messages: [{ question_id: id, seq: 1, role: 'user', text, created_at: '' }] };
       }),
       delegateQuestion: vi.fn(async (id: string) => ({ ...store.question(id)!, status: 'delegated', delegation: { state: 'pending', requested_at: '', requested_by: { actor: 'user' } } })),
+      holdQuestion: vi.fn(async (id: string) => {
+        const cur = store.question(id)!;
+        const d = cur.delegation!;
+        const remMs = d.deliver_at ? Math.max(0, Date.parse(d.deliver_at) - store.now()) : 0;
+        return {
+          ...cur,
+          delegation: { ...d, held_at: new Date(store.now()).toISOString(), held_remaining_ms: remMs },
+        };
+      }),
+      resumeQuestion: vi.fn(async (id: string) => {
+        const cur = store.question(id)!;
+        const d = cur.delegation!;
+        const remMs = d.held_remaining_ms ?? 0;
+        const { held_at: _h, held_remaining_ms: _r, ...rest } = d;
+        return {
+          ...cur,
+          delegation: { ...rest, deliver_at: new Date(store.now() + remMs).toISOString() },
+        };
+      }),
       snoozeQuestion: vi.fn(async (id: string) => store.question(id)!),
       dismissQuestion: vi.fn(async (id: string) => ({ ...store.question(id)!, status: 'dismissed' as const })),
     };
@@ -414,8 +433,11 @@ describe('questions UI', () => {
     expect(label.textContent).toContain('Auto-answering in 15s');
     expect(byTestId(root, 'question-card')!.classList.contains('sy-ny-escalated')).toBe(true);
 
-    // Click Hold -> freezes progress at 25% even as clock advances, switches button to Resume
+    // Click Hold -> calls hub /hold, freezes progress at 25% even as clock advances, switches button to Resume
     holdBtn.click();
+    await settle(cardFix);
+    expect(api['holdQuestion']).toHaveBeenCalledWith('grace-1');
+    cardFix.componentRef.setInput('question', store.question('grace-1')!);
     await settle(cardFix);
     expect(holdBtn.textContent?.trim()).toBe('Resume');
     expect(holdBtn.getAttribute('aria-pressed')).toBe('true');
@@ -424,6 +446,17 @@ describe('questions UI', () => {
     store.now.set(NOW + 25_000);
     await settle(cardFix);
     expect(bar.getAttribute('aria-valuenow')).toBe('25');
+
+    // Click Resume -> calls hub /resume, clears held_at, switches button back to Hold
+    holdBtn.click();
+    await settle(cardFix);
+    expect(api['resumeQuestion']).toHaveBeenCalledWith('grace-1');
+    store.now.set(NOW + 25_000);
+    cardFix.componentRef.setInput('question', store.question('grace-1')!);
+    await settle(cardFix);
+    expect(holdBtn.textContent?.trim()).toBe('Hold');
+    expect(holdBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(label.textContent).toContain('Auto-answering in 15s');
   });
 
   it('groups open cards across sessions by shared group_key or referenced ticket SIDs, keeping single cards ungrouped', () => {
