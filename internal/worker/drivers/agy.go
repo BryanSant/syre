@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 func init() {
@@ -27,18 +29,18 @@ func (d *AgyDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 		bin = "agy"
 	}
 	args := []string{}
-	mode := flagValue(opts.ApprovalMode)
+	mode, known := protocol.KnownApprovalMode(opts.ApprovalMode)
 	switch {
-	case mode == "accept-edits" || mode == "auto" || mode == "plan":
+	case known && (mode == protocol.ApprovalModePlan || mode == protocol.ApprovalModeAuto):
 		args = append(args, "--mode="+mode)
 		if !IsFullAccess(opts.PermissionMode) {
 			args = append(args, "--sandbox")
 		}
-	case mode == "default":
+	case known && mode == protocol.ApprovalModeAsk:
 		if !IsFullAccess(opts.PermissionMode) {
 			args = append(args, "--sandbox")
 		}
-	case ApprovalModeFullAccess("agy", mode):
+	case known && mode == protocol.ApprovalModeFullAccess:
 		args = append(args, "--dangerously-skip-permissions")
 	case IsFullAccess(opts.PermissionMode):
 		args = append(args, "--dangerously-skip-permissions")

@@ -16,21 +16,26 @@ const CLAUDE_EFFORTS = [
   { id: 'max', label: 'Max', short: 'Max' },
 ];
 
-const CLAUDE_APPROVALS = [
-  { id: 'plan', label: 'Plan only', description: 'Reads and plans, never edits or runs commands', risk: 0, icon: 'eye' },
+const CANONICAL_APPROVALS = [
+  { id: 'plan', label: 'Plan', description: 'Read-only planning and exploration; no file edits or mutating commands.', risk: 1, icon: 'eye' },
   {
-    id: 'default',
-    label: 'Ask for approval',
-    description: "Asks before edits and commands your settings don't allow",
-    risk: 1,
-    icon: 'hand',
+    id: 'ask',
+    label: 'Ask',
+    description: 'Strict human gate: asks before file edits and commands.',
+    risk: 2,
+    icon: 'shield',
   },
-  { id: 'acceptEdits', label: 'Accept edits', description: 'Edits files without asking, asks before commands', risk: 2, icon: 'edit' },
-  { id: 'auto', label: 'Approve for me', description: 'Reviews approval requests for you', risk: 3, icon: 'shield-check' },
   {
-    id: 'bypassPermissions',
+    id: 'auto',
+    label: 'Auto',
+    description: "Claude's built-in auto mode: approves routine actions and asks on risky ones.",
+    risk: 3,
+    icon: 'shield-check',
+  },
+  {
+    id: 'full-access',
     label: 'Full access',
-    description: 'Never asks before edits or commands',
+    description: 'Auto-approve every tool request without asking.',
     risk: 4,
     icon: 'shield-alert',
   },
@@ -66,8 +71,8 @@ export function claudeAccount(over: Partial<AgentAccount> = {}): AgentAccount {
     ],
     models_source: 'discovered',
     default_model: 'sonnet',
-    approval_modes: CLAUDE_APPROVALS,
-    default_approval_mode: 'default',
+    approval_modes: CANONICAL_APPROVALS,
+    default_approval_mode: 'auto',
     usage: [
       { window: 'five_hour', used_percent: 42, resets_at: '2026-11-23T22:40:00Z', state: 'ok' },
       { window: 'seven_day', used_percent: 18, resets_at: '2026-11-28T09:00:00Z', state: 'ok' },
@@ -123,11 +128,8 @@ export function grokAccount(over: Partial<AgentAccount> = {}): AgentAccount {
       { id: 'composer-2', display_name: 'Composer 2', description: 'Its own coding model' },
     ],
     default_model: 'auto',
-    approval_modes: [
-      { id: 'ask', label: 'Ask for approval', description: 'Asks before every tool call', risk: 1, icon: 'hand' },
-      { id: 'force', label: 'Full access', description: 'Never asks', risk: 4, icon: 'shield-alert' },
-    ],
-    default_approval_mode: 'ask',
+    approval_modes: CANONICAL_APPROVALS,
+    default_approval_mode: 'auto',
     plan: 'premium',
     usage: [
       { window: 'monthly', label: 'Plan total', used_percent: 41.5, resets_at: '2026-12-01T00:00:00Z', state: 'ok' },

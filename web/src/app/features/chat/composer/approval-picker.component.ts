@@ -85,7 +85,11 @@ export class ApprovalPickerComponent {
 
   readonly open = signal(false);
   readonly current = computed(
-    () => this.modes().find((m) => m.id === this.selectedId()) ?? this.modes().find((m) => !m.disabled) ?? null,
+    () =>
+      this.modes().find((m) => m.id === this.selectedId()) ??
+      this.modes().find((m) => m.id === 'auto' && !m.disabled) ??
+      this.modes().find((m) => !m.disabled) ??
+      null,
   );
   private readonly uid = ++pickerId;
 

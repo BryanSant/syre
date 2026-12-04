@@ -689,7 +689,7 @@ func TestACPProbe(t *testing.T) {
 	if got.Auth.State != protocol.AuthOK || got.Version != "1.0.92" || got.DefaultModel != "grok-4.5" || got.ModelsSource != "discovered" || len(got.Models) != 4 || !got.ChatSupported {
 		t.Fatalf("probe = %+v", got)
 	}
-	if len(got.Approvals) != 2 || got.DefaultApproval != "auto" || got.Approvals[1].Risk != 4 || got.Approvals[1].ID != "full-access" {
+	if len(got.Approvals) != 4 || got.DefaultApproval != "auto" || got.Approvals[0].ID != "plan" || got.Approvals[1].ID != "ask" || got.Approvals[2].ID != "auto" || got.Approvals[3].Risk != 4 || got.Approvals[3].ID != "full-access" {
 		t.Errorf("approvals = %+v", got.Approvals)
 	}
 	_ = eng.Probe(context.Background(), acct) // cached
@@ -711,7 +711,7 @@ func TestACPProbe(t *testing.T) {
 	cp, _ := fakeAccount(t, fakeOpts{agent: "copilot", fixture: "copilot"})
 	peng, _ := NewACPEngine("copilot")
 	got = peng.Probe(context.Background(), cp)
-	if got.Auth.State != protocol.AuthOK || got.ModelsSource != "fallback" || got.DefaultModel != "auto" || len(got.Approvals) != 2 {
+	if got.Auth.State != protocol.AuthOK || got.ModelsSource != "fallback" || got.DefaultModel != "auto" || len(got.Approvals) != 4 || got.DefaultApproval != "auto" {
 		t.Fatalf("copilot probe = %+v", got)
 	}
 }
@@ -764,14 +764,29 @@ func TestACPRemoveSessionFiles(t *testing.T) {
 func TestACPApprovalArgv(t *testing.T) {
 	cases := map[string]map[string]string{
 		"grok": {
+			"plan":        "agent stdio",
+			"ask":         "agent stdio",
 			"auto":        "agent stdio",
 			"full-access": "agent --always-approve stdio",
 		},
 		"agy": {
+			"plan":        "acp",
+			"ask":         "acp",
 			"auto":        "acp",
 			"full-access": "acp --dangerously-skip-permissions",
 		},
-		"copilot": {"auto": "--acp", "full-access": "--acp"},
+		"copilot": {
+			"plan":        "--acp",
+			"ask":         "--acp",
+			"auto":        "--acp",
+			"full-access": "--acp",
+		},
+		"muse": {
+			"plan":        "acp --trust-workspace",
+			"ask":         "acp --trust-workspace",
+			"auto":        "acp --trust-workspace",
+			"full-access": "acp --trust-workspace",
+		},
 	}
 	for agent, modes := range cases {
 		ad := acpAdapters[agent]

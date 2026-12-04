@@ -51,13 +51,27 @@ func TestACPCatalogMuse(t *testing.T) {
 
 func TestMuseApprovalModes(t *testing.T) {
 	ad := acpAdapters["muse"]
-	if ad.DefaultApproval != "auto" {
+	if ad.DefaultApproval != protocol.ApprovalModeAuto {
 		t.Fatalf("default = %q", ad.DefaultApproval)
 	}
 	_, res := loadFixture(t, "muse")
+	wantByACP := map[string]string{
+		"denyUnmatched":   protocol.ApprovalModePlan,
+		"promptUnmatched": protocol.ApprovalModeAsk,
+		"onRequest":       protocol.ApprovalModeAuto,
+		"allowAll":        protocol.ApprovalModeFullAccess,
+	}
 	for _, m := range res.Modes.AvailableModes {
-		if _, ok := ad.approval(m.ID); !ok {
-			t.Errorf("mode %q has no Syre approval", m.ID)
+		want, ok := wantByACP[m.ID]
+		if !ok {
+			t.Errorf("unexpected muse ACP mode %q", m.ID)
+			continue
+		}
+		if got := ad.approvalForACPMode(m.ID, ""); got != want {
+			t.Errorf("approvalForACPMode(%q) = %q, want %q", m.ID, got, want)
+		}
+		if _, ok := ad.approval(want); !ok {
+			t.Errorf("canonical mode %q has no muse approval", want)
 		}
 	}
 	if got := ad.approvalForACPMode("allowAll", "auto"); got != "full-access" {

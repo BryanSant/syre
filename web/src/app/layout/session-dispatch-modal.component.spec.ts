@@ -124,7 +124,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     expect($('[data-testid="dispatch-composer"]')).toBeTruthy();
     expect($('[data-testid="account-chip"]').textContent).toContain('Claude');
     expect($('[data-testid="model-trigger"]').textContent?.trim()).toBe('Sonnet 5.5 Med');
-    expect($('[data-testid="approval-chip"]').textContent).toContain('Ask for approval');
+    expect($('[data-testid="approval-chip"]').textContent).toContain('Auto');
     expect($('[data-testid="context-machine"]').textContent).toContain('studio');
     // No attachments (the dispatch API has none) and no legacy selects.
     expect($('[aria-label="Attach file"]')).toBeNull();
@@ -132,7 +132,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
 
     $<HTMLButtonElement>('[data-testid="approval-chip"]').click();
     await render();
-    (el.querySelector('[data-mode="acceptEdits"]') as HTMLButtonElement).click();
+    (el.querySelector('[data-mode="ask"]') as HTMLButtonElement).click();
     await render();
     $<HTMLButtonElement>('[data-testid="model-trigger"]').click();
     await render();
@@ -163,7 +163,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       account_id: 'claude',
       model: 'sonnet',
       effort: 'high',
-      approval_mode: 'acceptEdits',
+      approval_mode: 'ask',
       cwd: '~/src/app',
       branch: 'feat/x',
       use_worktree: true,
@@ -203,7 +203,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
     await render();
     expect(createSession).not.toHaveBeenCalled();
-    expect(createAgentChat.mock.calls[0][0]).toMatchObject({ agent: 'grok', account_id: 'grok', model: 'auto', approval_mode: 'ask' });
+    expect(createAgentChat.mock.calls[0][0]).toMatchObject({ agent: 'grok', account_id: 'grok', model: 'auto', approval_mode: 'auto' });
     expect(createAgentChat.mock.calls[0][0].effort).toBeUndefined();
   });
 

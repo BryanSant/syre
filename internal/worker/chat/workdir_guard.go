@@ -94,7 +94,7 @@ func pickFullAccessAllowOption(opts []protocol.AgentElicitationOption) string {
 // safe in-workspace operations (reads, edits, non-destructive shell commands inside the
 // resolved workspace root), or "" to escalate to the user.
 func (s *acpSession) workdirAllowOption(tc *protocol.AgentToolCall, raw jsontext.Value, opts []protocol.AgentElicitationOption) string {
-	if !s.opts.AutoApproveWorkdir {
+	if !s.opts.AutoApproveWorkdir || protocol.NormalizeApprovalMode(s.approval) != protocol.ApprovalModeAuto {
 		return ""
 	}
 	if !EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineWorktrees, s.opts.EngineWorkspaceRoots, tc, raw).Allowed {

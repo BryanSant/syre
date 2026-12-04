@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 func init() {
@@ -71,13 +72,19 @@ func (d *CopilotDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 	interactive := opts.Mode == "interactive"
 	env := append([]string(nil), opts.Env...)
 	var args []string
-	mode := flagValue(opts.ApprovalMode)
+	mode, known := protocol.KnownApprovalMode(opts.ApprovalMode)
 	switch {
-	case ApprovalModeFullAccess("copilot", mode):
+	case known && mode == protocol.ApprovalModeFullAccess:
 		args = append(args, "--allow-all")
 		env = append(env, "COPILOT_ALLOW_ALL=true")
-	case mode == "interactive" || mode == "plan" || mode == "autopilot":
-		args = append(args, "--mode="+mode)
+	case known && mode == protocol.ApprovalModePlan:
+		args = append(args, "--mode=plan")
+		if !IsFullAccess(opts.PermissionMode) {
+			args = append(args, "--sandbox")
+		}
+		env = append(env, "COPILOT_ALLOW_ALL=false")
+	case known && (mode == protocol.ApprovalModeAsk || mode == protocol.ApprovalModeAuto):
+		args = append(args, "--mode=interactive")
 		if !IsFullAccess(opts.PermissionMode) {
 			args = append(args, "--sandbox")
 		}

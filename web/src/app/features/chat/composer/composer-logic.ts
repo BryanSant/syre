@@ -47,33 +47,26 @@ export function approvalEnabled(mode: AgentApprovalMode | null | undefined): boo
   return !!mode && !mode.disabled;
 }
 
-/** The account's default approval mode; never a disabled one. */
+/** The account's default approval mode; prefers Auto, never a disabled one. */
 export function defaultApproval(account: AgentAccount | null | undefined): string {
   const modes = (account?.approval_modes ?? []).filter(approvalEnabled);
-  return modes.find((m) => m.id === account?.default_approval_mode)?.id ?? modes[0]?.id ?? '';
+  if (modes.length === 0) return '';
+  return (
+    modes.find((m) => m.id === account?.default_approval_mode)?.id ??
+    modes.find((m) => m.id === 'auto')?.id ??
+    modes[0].id
+  );
 }
 
-const FULL_ACCESS_IDS = new Set([
-  'full-access',
-  'full_access',
-  'bypasspermissions',
-  'bypass',
-  'skip-permissions',
-  'dangerously-skip-permissions',
-  'always-approve',
-  'allow-all',
-  'allowall',
-  'autopilot',
-  'danger-full-access',
-  'yolo',
-  'force',
-]);
+export type CanonicalApprovalMode = 'plan' | 'ask' | 'auto' | 'full-access';
 
-/** Maps any legacy per-engine approval mode id into Syre's canonical 'auto' or 'full-access'. */
+const CANONICAL_APPROVAL_MODES = new Set<string>(['plan', 'ask', 'auto', 'full-access']);
+
+/** Normalizes an approval mode id into Syre's canonical 4 modes ('plan', 'ask', 'auto', 'full-access'), defaulting to 'auto'. */
 export function normalizeApprovalMode(id: string | null | undefined): string {
   const norm = (id ?? '').trim().toLowerCase();
   if (!norm) return '';
-  return FULL_ACCESS_IDS.has(norm) ? 'full-access' : 'auto';
+  return CANONICAL_APPROVAL_MODES.has(norm) ? norm : 'auto';
 }
 
 /**
@@ -156,11 +149,10 @@ export function approvalIcon(mode: AgentApprovalMode | null | undefined): string
   if (mode?.icon) return mode.icon;
   switch (mode?.risk) {
     case 0:
-      return 'eye';
     case 1:
-      return 'hand';
+      return 'eye';
     case 2:
-      return 'edit';
+      return 'shield';
     case 3:
       return 'shield-check';
     case 4:

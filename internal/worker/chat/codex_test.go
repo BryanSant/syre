@@ -160,7 +160,7 @@ func TestCodexProbeLoggedOut(t *testing.T) {
 	if len(a.Models[0].Efforts) == 0 || a.Models[0].DefaultEffort == "" {
 		t.Fatalf("efforts = %+v", a.Models[0])
 	}
-	if len(a.Usage) != 0 || a.UsageNote == "" || len(a.Approvals) != 2 || a.DefaultApproval != "auto" {
+	if len(a.Usage) != 0 || a.UsageNote == "" || len(a.Approvals) != 4 || a.DefaultApproval != "auto" {
 		t.Fatalf("usage/approvals = %+v %q %+v", a.Usage, a.UsageNote, a.Approvals)
 	}
 	prevRisk := -1
@@ -428,10 +428,16 @@ func TestCodexLimitsAndErrorInfo(t *testing.T) {
 	if len(l) != 1 || l[0].Window != "monthly" || l[0].State != "exhausted" {
 		t.Fatalf("limits = %+v", l)
 	}
-	if a, sb := codexMode("full-access"); a != "never" || sb != "danger-full-access" {
+	if a, sb := codexMode("plan"); a != "on-request" || sb != "read-only" {
+		t.Fatal(a, sb)
+	}
+	if a, sb := codexMode("ask"); a != "untrusted" || sb != "workspace-write" {
 		t.Fatal(a, sb)
 	}
 	if a, sb := codexMode("auto"); a != "on-request" || sb != "workspace-write" {
+		t.Fatal(a, sb)
+	}
+	if a, sb := codexMode("full-access"); a != "never" || sb != "danger-full-access" {
 		t.Fatal(a, sb)
 	}
 	if codexModeID("bogus") != "auto" {

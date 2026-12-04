@@ -41,34 +41,29 @@ function sandboxedClaude(over: Partial<AgentAccount> = {}): AgentAccount {
 describe('composer logic', () => {
   const claude = claudeAccount();
 
-  it('never auto-selects a disabled approval mode', () => {
-    const sel = { ...emptySelection(), approvalMode: 'bypassPermissions' };
-    // A carried-over full-access choice falls back to the default on a sandboxed worker.
-    expect(normalizeSelection(sel, sandboxedClaude()).approvalMode).toBe('default');
-    // Even when the account's default (or the first mode) is the disabled one.
-    const odd = sandboxedClaude({ default_approval_mode: 'bypassPermissions' });
-    expect(defaultApproval(odd)).toBe('plan');
+  it('never auto-selects a disabled approval mode and always defaults to auto', () => {
+    const sel = { ...emptySelection(), approvalMode: 'full-access' };
+    // A carried-over full-access choice falls back to auto on a sandboxed worker.
+    expect(normalizeSelection(sel, sandboxedClaude()).approvalMode).toBe('auto');
+    // Even when the account's default (or the first mode) is disabled, Auto wins over Plan/Ask.
+    const odd = sandboxedClaude({ default_approval_mode: 'full-access' });
+    expect(defaultApproval(odd)).toBe('auto');
     const first = sandboxedClaude();
     first.approval_modes = [...first.approval_modes!].reverse();
     expect(defaultApproval({ ...first, default_approval_mode: '' })).toBe('auto');
   });
 
-  it('normalizes legacy full-access and auto approval ids on canonical two-mode accounts', () => {
-    const canonical = claudeAccount({
-      approval_modes: [
-        { id: 'auto', label: 'Auto', description: 'Built-in auto', risk: 3, icon: 'shield-check' },
-        { id: 'full-access', label: 'Full access', description: 'Never asks', risk: 4, icon: 'shield-alert' },
-      ],
-      default_approval_mode: 'auto',
-    });
-    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'skip-permissions' }, canonical).approvalMode).toBe('full-access');
-    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'bypassPermissions' }, canonical).approvalMode).toBe('full-access');
-    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'default' }, canonical).approvalMode).toBe('auto');
-    const sandboxed = {
-      ...canonical,
-      approval_modes: canonical.approval_modes!.map((m) => (m.risk >= 4 ? { ...m, disabled: SANDBOX_REASON } : m)),
-    };
-    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'skip-permissions' }, sandboxed).approvalMode).toBe('auto');
+  it('supports all four canonical approval modes and defaults unknown values to auto', () => {
+    const canonical = claudeAccount();
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'plan' }, canonical).approvalMode).toBe('plan');
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'ask' }, canonical).approvalMode).toBe('ask');
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'auto' }, canonical).approvalMode).toBe('auto');
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'full-access' }, canonical).approvalMode).toBe('full-access');
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'unknown-mode' }, canonical).approvalMode).toBe('auto');
+    const sandboxed = sandboxedClaude();
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'full-access' }, sandboxed).approvalMode).toBe('auto');
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'plan' }, sandboxed).approvalMode).toBe('plan');
+    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'ask' }, sandboxed).approvalMode).toBe('ask');
   });
 
   it('filters models by name, id and description, all terms', () => {
@@ -88,15 +83,15 @@ describe('composer logic', () => {
 
   it('switching accounts re-validates model, effort and approval against the new account', () => {
     let sel: ComposerSelection = normalizeSelection({ ...emptySelection(), workerId: FIXTURE_WORKER_ID }, claude);
-    expect(sel).toMatchObject({ accountId: 'claude', model: 'sonnet', effort: 'medium', approvalMode: 'default' });
+    expect(sel).toMatchObject({ accountId: 'claude', model: 'sonnet', effort: 'medium', approvalMode: 'auto' });
     sel = selectModel(sel, claude, 'opus');
-    sel = { ...sel, effort: 'max', approvalMode: 'bypassPermissions' };
-    // Cursor has neither opus nor efforts, and other approval ids.
+    sel = { ...sel, effort: 'max', approvalMode: 'full-access' };
+    // Grok has neither opus nor efforts, and shares the 4 canonical approval modes.
     const cur = normalizeSelection(sel, grokAccount());
-    expect(cur).toMatchObject({ accountId: 'grok', model: 'auto', effort: '', approvalMode: 'ask' });
+    expect(cur).toMatchObject({ accountId: 'grok', model: 'auto', effort: '', approvalMode: 'full-access' });
     // Claude 2 shares the model list: keep the choices.
     const c2 = normalizeSelection(sel, claude2Account());
-    expect(c2).toMatchObject({ accountId: 'claude2', model: 'opus', effort: 'max', approvalMode: 'bypassPermissions' });
+    expect(c2).toMatchObject({ accountId: 'claude2', model: 'opus', effort: 'max', approvalMode: 'full-access' });
   });
 
   it('selecting a model keeps a supported effort and falls back otherwise', () => {
@@ -123,8 +118,8 @@ describe('composer logic', () => {
   it('formats the trigger and tones full access amber', () => {
     expect(modelTriggerText(claude.models![1], 'medium')).toEqual({ label: 'Sonnet 5.5 Med', tooltip: 'Sonnet 5.5 · Medium' });
     expect(modelTriggerText(claude.models![2], '')).toEqual({ label: 'Haiku 5', tooltip: 'Haiku 5' });
-    expect(approvalTone(claude.approval_modes![4])).toBe('amber');
-    expect(approvalTone(claude.approval_modes![1])).toBe('default');
+    expect(approvalTone(claude.approval_modes![3])).toBe('amber');
+    expect(approvalTone(claude.approval_modes![2])).toBe('default');
   });
 });
 
@@ -269,7 +264,7 @@ describe('ChatComposerComponent', () => {
     const { el, $ } = await setup();
     expect(($('textarea') as HTMLTextAreaElement).placeholder).toBe('Ask anything, @ to mention files, / for commands');
     expect($('[aria-label="Attach file"]')).toBeTruthy();
-    expect($('[data-testid="approval-chip"]').textContent).toContain('Ask for approval');
+    expect($('[data-testid="approval-chip"]').textContent).toContain('Auto');
     expect($('[data-testid="model-trigger"]').textContent?.trim()).toBe('Sonnet 5.5 Med');
     expect($('[data-testid="account-chip"]').textContent).toContain('Claude');
     expect($('[data-testid="context-machine"]')).toBeTruthy();
@@ -282,13 +277,13 @@ describe('ChatComposerComponent', () => {
     $<HTMLButtonElement>('[data-testid="approval-chip"]').click();
     await render();
     const items = Array.from(el.querySelectorAll('[role="menuitemradio"][data-mode]'));
-    expect(items.map((i) => i.getAttribute('data-mode'))).toEqual(['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions']);
-    expect(el.querySelector('[data-mode="default"]')!.getAttribute('aria-checked')).toBe('true');
-    expect(el.querySelector('[data-mode="auto"]')!.textContent).toContain('Reviews approval requests for you');
-    (el.querySelector('[data-mode="bypassPermissions"]') as HTMLButtonElement).click();
+    expect(items.map((i) => i.getAttribute('data-mode'))).toEqual(['plan', 'ask', 'auto', 'full-access']);
+    expect(el.querySelector('[data-mode="auto"]')!.getAttribute('aria-checked')).toBe('true');
+    expect(el.querySelector('[data-mode="auto"]')!.textContent).toContain('approves routine actions');
+    (el.querySelector('[data-mode="full-access"]') as HTMLButtonElement).click();
     await render();
-    expect(host.selection().approvalMode).toBe('bypassPermissions');
-    expect(host.changes.at(-1)).toEqual({ approvalMode: 'bypassPermissions' });
+    expect(host.selection().approvalMode).toBe('full-access');
+    expect(host.changes.at(-1)).toEqual({ approvalMode: 'full-access' });
     expect($('[data-testid="approval-chip"]').classList.contains('sy-chip-amber')).toBe(true);
   });
 
@@ -335,12 +330,17 @@ describe('ChatComposerComponent', () => {
     expect(rows).toEqual(['claude', 'claude2', 'codex', 'grok']);
     (el.querySelector('[data-account="grok"]') as HTMLButtonElement).click();
     await render();
-    expect(host.selection()).toMatchObject({ accountId: 'grok', model: 'auto', effort: '', approvalMode: 'ask' });
+    expect(host.selection()).toMatchObject({ accountId: 'grok', model: 'auto', effort: '', approvalMode: 'auto' });
     expect(host.changes.at(-1)).toMatchObject({ accountId: 'grok', model: 'auto' });
     expect($('[data-testid="model-trigger"]').textContent?.trim()).toBe('Auto');
     $<HTMLButtonElement>('[data-testid="approval-chip"]').click();
     await render();
-    expect(Array.from(el.querySelectorAll('[data-mode]')).map((i) => i.getAttribute('data-mode'))).toEqual(['ask', 'force']);
+    expect(Array.from(el.querySelectorAll('[data-mode]')).map((i) => i.getAttribute('data-mode'))).toEqual([
+      'plan',
+      'ask',
+      'auto',
+      'full-access',
+    ]);
   });
 
   it('warns before sending on an exhausted account and switches in one click, but still allows sending', async () => {
@@ -402,7 +402,7 @@ describe('ChatComposerComponent', () => {
     await render();
     $<HTMLButtonElement>('[data-testid="approval-chip"]').click();
     await render();
-    const full = el.querySelector<HTMLButtonElement>('[data-mode="bypassPermissions"]')!;
+    const full = el.querySelector<HTMLButtonElement>('[data-mode="full-access"]')!;
     expect(full.getAttribute('aria-disabled')).toBe('true');
     expect(full.textContent).toContain(SANDBOX_REASON);
     const reason = full.querySelector('[data-testid="approval-disabled-reason"]')!;

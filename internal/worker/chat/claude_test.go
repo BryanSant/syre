@@ -42,7 +42,11 @@ func fakeClaudeHandler(t *testing.T, o fakeClaudeOpts) func(p *ccFakeProc, msg m
 			}
 			switch req["subtype"] {
 			case "initialize":
-				ok(jsontext.Value(initBody))
+				body := initBody
+				if m := argValue(p.spec.Args, "--permission-mode"); m != "" {
+					body = []byte(strings.Replace(string(initBody), `"current_permission_mode": "default"`, `"current_permission_mode": "`+m+`"`, 1))
+				}
+				ok(jsontext.Value(body))
 			case "get_usage":
 				if o.usage == "" {
 					ok(map[string]any{"rate_limits_available": false, "rate_limits": nil})
@@ -694,7 +698,7 @@ func TestClaudeProbe(t *testing.T) {
 	if len(opus46.Efforts) != 4 || opus46.Efforts[3].ID != "max" {
 		t.Fatalf("opus 4.6 efforts = %+v", opus46.Efforts)
 	}
-	if len(a.Approvals) != 2 || a.Approvals[0].ID != "auto" || a.Approvals[1].ID != "full-access" || a.Approvals[1].Risk != 4 || a.DefaultApproval != "auto" {
+	if len(a.Approvals) != 4 || a.Approvals[0].ID != "plan" || a.Approvals[1].ID != "ask" || a.Approvals[2].ID != "auto" || a.Approvals[3].ID != "full-access" || a.Approvals[3].Risk != 4 || a.DefaultApproval != "auto" {
 		t.Fatalf("approvals = %+v", a.Approvals)
 	}
 	if len(a.Usage) != 3 || a.Usage[0].Window != "five_hour" || a.Usage[1].State != "warning" || a.Usage[2].Window != "seven_day_fable" || a.UsageNote != "" {

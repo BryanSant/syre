@@ -645,43 +645,44 @@ type AgentApprovalMode struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
-	// Risk orders modes for sandbox caps and UI color: 0 read-only/plan, 1 asks,
-	// 2 accepts edits, 3 auto/approve-for-me, 4 full access (never asks).
+	// Risk orders modes for sandbox caps and UI color: 1 read-only/plan, 2 asks,
+	// 3 auto/approve-for-me (default), 4 full access (never asks).
 	Risk int    `json:"risk"`
-	Icon string `json:"icon,omitempty"` // hand, edit, shield-check, shield-alert, eye
+	Icon string `json:"icon,omitempty"` // eye, shield, shield-check, shield-alert
 	// Disabled, when set, explains why the mode can't be used on this worker (e.g.
 	// syred runs with --sandbox, which refuses full-access modes).
 	Disabled string `json:"disabled,omitempty"`
 }
 
 // Canonical Syre approval mode IDs shared across every engine.
+// Auto is always the default; Plan and Ask are never the default.
 const (
+	ApprovalModePlan       = "plan"
+	ApprovalModeAsk        = "ask"
 	ApprovalModeAuto       = "auto"
 	ApprovalModeFullAccess = "full-access"
 )
 
-// KnownApprovalMode maps a known Syre or legacy per-engine approval mode ID
-// into one of the two canonical modes ("auto" or "full-access"). Returns ("", false)
+// KnownApprovalMode validates a canonical Syre approval mode ID ("plan", "ask",
+// "auto", or "full-access") and returns its normalized constant. Returns ("", false)
 // for unrecognized values.
 func KnownApprovalMode(id string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(id)) {
-	case "full-access", "full_access", "bypasspermissions", "bypass",
-		"skip-permissions", "dangerously-skip-permissions",
-		"always-approve", "allow-all", "allowall", "autopilot",
-		"danger-full-access", "yolo", "force":
-		return ApprovalModeFullAccess, true
-	case "auto", "default", "ask", "manual", "plan",
-		"accept-edits", "acceptedits", "dontask",
-		"read-only", "untrusted", "on-request", "full-auto",
-		"agent", "onrequest", "promptunmatched", "denyunmatched":
+	case ApprovalModePlan:
+		return ApprovalModePlan, true
+	case ApprovalModeAsk:
+		return ApprovalModeAsk, true
+	case ApprovalModeAuto:
 		return ApprovalModeAuto, true
+	case ApprovalModeFullAccess:
+		return ApprovalModeFullAccess, true
 	default:
 		return "", false
 	}
 }
 
-// NormalizeApprovalMode maps any Syre or legacy per-engine approval mode ID
-// into one of the two canonical modes ("auto" or "full-access").
+// NormalizeApprovalMode maps id into one of the four canonical modes ("plan",
+// "ask", "auto", or "full-access"), defaulting to ApprovalModeAuto ("auto").
 func NormalizeApprovalMode(id string) string {
 	if m, ok := KnownApprovalMode(id); ok {
 		return m

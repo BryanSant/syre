@@ -112,6 +112,8 @@ var mockModels = []protocol.AgentModel{
 }
 
 var mockApprovals = []protocol.AgentApprovalMode{
+	{ID: protocol.ApprovalModePlan, Label: "Plan", Description: "Read-only planning and exploration; no file edits or mutating commands.", Risk: 1, Icon: "eye"},
+	{ID: protocol.ApprovalModeAsk, Label: "Ask", Description: "Strict human gate: asks before file edits and commands.", Risk: 2, Icon: "shield"},
 	{ID: protocol.ApprovalModeAuto, Label: "Auto", Description: "Approves safe actions itself", Risk: 3, Icon: "shield-check"},
 	{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Description: "Auto-approve every tool request without asking.", Risk: 4, Icon: "shield-alert"},
 }
@@ -633,11 +635,13 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: rm -rf build/", Status: "pending", Input: `{"command":"rm -rf build/"}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		s.mu.Lock()
-		fullAccess := protocol.IsFullAccessApproval(s.mode)
+		mode := s.mode
 		s.mu.Unlock()
+		fullAccess := protocol.IsFullAccessApproval(mode)
+		autoMode := protocol.NormalizeApprovalMode(mode) == protocol.ApprovalModeAuto
 		var ans protocol.AgentChatRespond
 		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineWorktrees, s.opts.EngineWorkspaceRoots, tool, []byte(tool.Input))
-		if fullAccess || (s.opts.AutoApproveWorkdir && dec.Allowed) {
+		if fullAccess || (autoMode && s.opts.AutoApproveWorkdir && dec.Allowed) {
 			ans = protocol.AgentChatRespond{OptionID: "allow_once"}
 		} else {
 			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf build/?", ToolCall: tool,

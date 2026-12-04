@@ -112,6 +112,8 @@ type codexAccountRead struct {
 
 func codexApprovalModes() []protocol.AgentApprovalMode {
 	return []protocol.AgentApprovalMode{
+		{ID: protocol.ApprovalModePlan, Label: "Plan", Description: "Read-only planning and exploration; no file edits or mutating commands.", Risk: 1, Icon: "eye"},
+		{ID: protocol.ApprovalModeAsk, Label: "Ask", Description: "Strict human gate: asks before untrusted commands and edits.", Risk: 2, Icon: "shield"},
 		{ID: protocol.ApprovalModeAuto, Label: "Auto", Description: "Codex's built-in workspace mode: works in the workspace sandbox and asks when going beyond it.", Risk: 3, Icon: "shield-check"},
 		{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Description: "No sandbox and no approvals (danger-full-access).", Risk: 4, Icon: "shield-alert"},
 	}
@@ -119,10 +121,16 @@ func codexApprovalModes() []protocol.AgentApprovalMode {
 
 // codexMode maps a Syre approval mode id to codex's -a / -s values.
 func codexMode(id string) (approval, sandbox string) {
-	if protocol.IsFullAccessApproval(id) {
+	switch protocol.NormalizeApprovalMode(id) {
+	case protocol.ApprovalModePlan:
+		return "on-request", "read-only"
+	case protocol.ApprovalModeAsk:
+		return "untrusted", "workspace-write"
+	case protocol.ApprovalModeFullAccess:
 		return "never", "danger-full-access"
+	default:
+		return "on-request", "workspace-write"
 	}
-	return "on-request", "workspace-write"
 }
 
 func codexModeID(id string) string {

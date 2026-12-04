@@ -45,8 +45,8 @@ func TestClaudeForkSessionAndMCPTimeout(t *testing.T) {
 	if i < 0 || i+4 >= len(args) || args[i+1] != "orig" || args[i+2] != "--fork-session" || args[i+3] != "--session-id" || args[i+4] != ready.AgentSessionID || ready.AgentSessionID == "orig" {
 		t.Fatalf("fork argv = %v (session %q)", args, ready.AgentSessionID)
 	}
-	if got := argValue(args, "--permission-mode"); got != "auto" {
-		t.Errorf("--permission-mode = %q", got)
+	if got := argValue(args, "--permission-mode"); got != "plan" {
+		t.Errorf("--permission-mode = %q, want plan", got)
 	}
 	if !slices.Contains(l.last().spec.Env, "MCP_TOOL_TIMEOUT=2400000") {
 		t.Errorf("MCP_TOOL_TIMEOUT not set in the child env")

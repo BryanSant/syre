@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 func init() {
@@ -63,14 +64,18 @@ func (d *MuseDriver) Detect() (string, bool) {
 	return FindBinary("muse")
 }
 
-// museApprovalFlag maps an approval mode ID of the muse chat adapter to --approval-mode.
+// museApprovalFlag maps a canonical Syre approval mode ID to --approval-mode.
 func museApprovalFlag(mode string) string {
-	switch mode {
-	case "denyUnmatched":
+	norm, ok := protocol.KnownApprovalMode(mode)
+	if !ok {
+		return ""
+	}
+	switch norm {
+	case protocol.ApprovalModePlan:
 		return "never"
-	case "promptUnmatched":
+	case protocol.ApprovalModeAsk:
 		return "untrusted"
-	case "onRequest":
+	case protocol.ApprovalModeAuto:
 		return "on-request"
 	}
 	return ""

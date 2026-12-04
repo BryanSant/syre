@@ -83,7 +83,7 @@ func TestSandboxedRunnerRefusesFullAccessApprovalMode(t *testing.T) {
 	rec := newStatusRecorder()
 	r := NewRunner(reg, true, nil, RunnerCallbacks{OnTaskStatus: rec.record}, nil)
 	err := r.StartTask(context.Background(), protocol.TaskStartPayload{
-		TaskID: "t-yolo", Agent: "claude", Workdir: t.TempDir(), PermissionMode: protocol.PermissionSandboxed, ApprovalMode: "bypassPermissions",
+		TaskID: "t-yolo", Agent: "claude", Workdir: t.TempDir(), PermissionMode: protocol.PermissionSandboxed, ApprovalMode: protocol.ApprovalModeFullAccess,
 	})
 	if err == nil || len(drv.opts) != 0 {
 		t.Fatalf("sandboxed worker launched a full-access approval mode (err=%v)", err)
