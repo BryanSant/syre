@@ -13,7 +13,7 @@ import (
 )
 
 // Event delivery (PRD §5.8a): user actions, holds, requests and vetoes reach
-//   - the executor chat as fleet events: when its work is affected and it is idle, a
+//   - the orchestrator chat as fleet events: when its work is affected and it is idle, a
 //     turn starts with a concise system note;
 //   - every affected agent chat as a note prepended before its next prompt;
 //   - any agent on demand through the recent_events MCP tool.
@@ -21,7 +21,7 @@ import (
 // so nothing is lost across hub restarts and nothing is told twice.
 
 // deliveryDebounce batches events that arrive together (a cancel, its status change and
-// the hold it placed) into one executor turn.
+// the hold it placed) into one orchestrator turn.
 var deliveryDebounce = 1500 * time.Millisecond
 
 // maxNoteLines bounds a note.
@@ -33,14 +33,14 @@ const eventNotePrefix = "[Syre]"
 type deliveryState struct {
 	mu      sync.Mutex
 	pending bool
-	running bool // notifyExecutors is currently executing
+	running bool // notifyOrchestrators is currently executing
 	inBatch int  // compound operations currently recording related fleet events
 	dirty   bool // a relevant event arrived while inBatch > 0 or running
 }
 
-// beginDeliveryBatch defers executor event delivery until the returned finish function
+// beginDeliveryBatch defers orchestrator event delivery until the returned finish function
 // runs. Compound interventions (recording an action and then placing its hold or tracking
-// a veto row) wrap their writes in a batch so notifyExecutors never builds a partial note.
+// a veto row) wrap their writes in a batch so notifyOrchestrators never builds a partial note.
 func (h *Hub) beginDeliveryBatch() func() {
 	h.delivery.mu.Lock()
 	h.delivery.inBatch++
@@ -63,7 +63,7 @@ func (h *Hub) beginDeliveryBatch() func() {
 }
 
 // deliverFleetEvent schedules delivery of a newly recorded event. It never blocks: the
-// executor check runs on a background goroutine after a short debounce.
+// orchestrator check runs on a background goroutine after a short debounce.
 func (h *Hub) deliverFleetEvent(e store.FleetEvent) {
 	if e.Kind == store.EventKindPulse {
 		h.schedulePulseDelivery()
@@ -121,7 +121,7 @@ func (h *Hub) scheduleDelivery() {
 				h.scheduleDelivery()
 			}
 		}()
-		h.notifyExecutors(ctx)
+		h.notifyOrchestrators(ctx)
 	})
 	if !started {
 		h.delivery.mu.Lock()
@@ -138,7 +138,7 @@ func eventRelevant(e store.FleetEvent) bool {
 	case store.EventKindHold, store.EventKindRequest, store.EventKindVeto, store.EventKindPulse:
 		return true
 	case EventKindOverride:
-		// The executor hears the user's decision on its override request and when an
+		// The orchestrator hears the user's decision on its override request and when an
 		// approved one expires.
 		return e.Action == store.OverrideApproved || e.Action == store.OverrideDenied || e.Action == store.OverrideExpired
 	case store.EventKindAction:
@@ -150,7 +150,7 @@ func eventRelevant(e store.FleetEvent) bool {
 	return false
 }
 
-// chatAffected reports whether event e concerns chat cs: for the executor (fleet
+// chatAffected reports whether event e concerns chat cs: for the orchestrator (fleet
 // tools) every relevant event; for other agent chats, relevant events on their machine
 // or about the chat itself. Events the chat caused itself are never echoed back.
 func chatAffected(cs store.ChatSession, e store.FleetEvent) bool {
@@ -158,11 +158,11 @@ func chatAffected(cs store.ChatSession, e store.FleetEvent) bool {
 		return false
 	}
 	if e.Kind == EventKindOverride || e.Kind == store.EventKindPulse {
-		// Overrides and board pulses are the executor's business only.
+		// Overrides and board pulses are the orchestrator's business only.
 		return cs.FleetTools
 	}
 	if cs.FleetTools {
-		// The requesting chat's own request stays with it; the executor hears about
+		// The requesting chat's own request stays with it; the orchestrator hears about
 		// everyone else's.
 		return true
 	}
@@ -172,17 +172,17 @@ func chatAffected(cs store.ChatSession, e store.FleetEvent) bool {
 	return e.WorkerID != "" && e.WorkerID == cs.WorkerID
 }
 
-// executorWork is what an executor chat is responsible for: the tasks it
+// orchestratorWork is what an orchestrator chat is responsible for: the tasks it
 // dispatched that are still live, their projects/tickets, and the machines they run on.
-type executorWork struct {
+type orchestratorWork struct {
 	tasks    map[string]bool
 	machines map[string]bool
 	projects map[string]bool
 	tickets  map[string]bool
 }
 
-func (h *Hub) executorWorkOf(ctx context.Context, chatID string) executorWork {
-	w := executorWork{
+func (h *Hub) orchestratorWorkOf(ctx context.Context, chatID string) orchestratorWork {
+	w := orchestratorWork{
 		tasks:    map[string]bool{},
 		machines: map[string]bool{},
 		projects: map[string]bool{},
@@ -212,9 +212,9 @@ func (h *Hub) executorWorkOf(ctx context.Context, chatID string) executorWork {
 
 // pulseRouter resolves the single internal chat that should receive a board pulse event:
 //   - explicit e.ChatID targets that chat;
-//   - ProjectLevel and unscoped pulses route exclusively to the designated executor chat;
+//   - ProjectLevel and unscoped pulses route exclusively to the designated orchestrator chat;
 //   - task- and ticket-scoped pulses route to the spawning chat (Task.ParentChatID),
-//     falling back to the designated executor if none exists.
+//     falling back to the designated orchestrator if none exists.
 type pulseRouter struct {
 	hub          *Hub
 	designatedID string
@@ -230,7 +230,7 @@ func (h *Hub) newPulseRouter(ctx context.Context) *pulseRouter {
 		ticketParent: map[string]string{},
 		validChat:    map[string]bool{},
 	}
-	if cs, ok := h.executorChat(ctx); ok {
+	if cs, ok := h.orchestratorChat(ctx); ok {
 		r.designatedID = cs.ID
 		r.validChat[cs.ID] = true
 	}
@@ -321,7 +321,7 @@ func (r *pulseRouter) targetsChat(ctx context.Context, chatID string, e store.Fl
 }
 
 // candidateChatIDs returns the deduplicated set of chat IDs that could possibly be
-// targeted by a pulse: the designated executor, any chat that spawned a task, and any
+// targeted by a pulse: the designated orchestrator, any chat that spawned a task, and any
 // explicit e.ChatID on recent pulse events. Historical fleet_tools=1 chats with no
 // spawned tasks are never included.
 func (r *pulseRouter) candidateChatIDs(recentPulses []store.FleetEvent) []string {
@@ -343,16 +343,16 @@ func (r *pulseRouter) candidateChatIDs(recentPulses []store.FleetEvent) []string
 	return out
 }
 
-// affectsWork reports whether an event touches an executor's work (which starts a
+// affectsWork reports whether an event touches an orchestrator's work (which starts a
 // turn rather than waiting for its next prompt). Unscoped fleet events only wake
-// the designated executor chat.
-func (w executorWork) affects(chatID string, isDesignated bool, e store.FleetEvent) bool {
+// the designated orchestrator chat.
+func (w orchestratorWork) affects(chatID string, isDesignated bool, e store.FleetEvent) bool {
 	if e.Kind == EventKindOverride {
 		// A decision on (or the expiry of) its own override request.
 		return e.ChatID == chatID
 	}
 	if e.ChatID == chatID && e.TaskID == "" {
-		// The user acted on the executor chat itself (stopped, suspended, vetoed it):
+		// The user acted on the orchestrator chat itself (stopped, suspended, vetoed it):
 		// starting a turn would defy them. It hears about it before its next prompt.
 		return false
 	}
@@ -369,8 +369,8 @@ func (w executorWork) affects(chatID string, isDesignated bool, e store.FleetEve
 	return false
 }
 
-// executorChats lists the agent chats with fleet tools.
-func (h *Hub) executorChats(ctx context.Context) []store.ChatSession {
+// orchestratorChats lists the agent chats with fleet tools.
+func (h *Hub) orchestratorChats(ctx context.Context) []store.ChatSession {
 	chats, err := h.store.ListChatSessions(ctx, 500)
 	if err != nil {
 		return nil
@@ -393,15 +393,15 @@ func chatIdle(status string) bool {
 	return false
 }
 
-// notifyExecutors starts a turn in the designated executor chat (and any idle
+// notifyOrchestrators starts a turn in the designated orchestrator chat (and any idle
 // spawning chat whose own work is affected) for events it hasn't been told about yet.
-func (h *Hub) notifyExecutors(ctx context.Context) {
-	designated, hasDesignated := h.executorChat(ctx)
+func (h *Hub) notifyOrchestrators(ctx context.Context) {
+	designated, hasDesignated := h.orchestratorChat(ctx)
 	designatedID := ""
 	if hasDesignated {
 		designatedID = designated.ID
 	}
-	for _, cs := range h.executorChats(ctx) {
+	for _, cs := range h.orchestratorChats(ctx) {
 		if !chatIdle(cs.Status) || cs.WorkerID == "" || h.workerConnFor(cs.WorkerID) == nil {
 			continue
 		}
@@ -410,7 +410,7 @@ func (h *Hub) notifyExecutors(ctx context.Context) {
 			continue
 		}
 		isDesignated := cs.ID == designatedID
-		work := h.executorWorkOf(ctx, cs.ID)
+		work := h.orchestratorWorkOf(ctx, cs.ID)
 		affected := false
 		for _, e := range events {
 			if e.Kind == store.EventKindPulse {
@@ -432,12 +432,12 @@ func (h *Hub) notifyExecutors(ctx context.Context) {
 		}
 		note += "\nThe user is in charge: don't undo or work around their actions. If this affects work you started, tell the user what is paused or blocked and ask (ask_user) whether to restart, wait or change plans."
 		if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: note, TurnID: turnID}); err != nil {
-			h.logger.Warn("executor notification failed", "chat_id", cs.ID, "err", err)
+			h.logger.Warn("orchestrator notification failed", "chat_id", cs.ID, "err", err)
 			continue
 		}
 		h.recordFleetEvent(dctx, store.FleetEvent{
-			Kind: store.EventKindNotice, Action: "executor_turn", ChatID: cs.ID, WorkerID: cs.WorkerID,
-			Summary: fmt.Sprintf("Syre told the executor (chat %s) about %d event(s) and started a turn", cs.SID, len(events)),
+			Kind: store.EventKindNotice, Action: "orchestrator_turn", ChatID: cs.ID, WorkerID: cs.WorkerID,
+			Summary: fmt.Sprintf("Syre told the orchestrator (chat %s) about %d event(s) and started a turn", cs.SID, len(events)),
 		})
 	}
 }
@@ -610,7 +610,7 @@ type RecentEvent struct {
 }
 
 // RecentEvents answers recent_events. forChat, when set, restricts the default view to
-// events that concern that chat (its machine, itself, or everything for the executor).
+// events that concern that chat (its machine, itself, or everything for the orchestrator).
 func (h *Hub) RecentEvents(ctx context.Context, in RecentEventsInput, forChat *store.ChatSession) (RecentEventsResult, error) {
 	limit := in.Limit
 	if limit <= 0 {

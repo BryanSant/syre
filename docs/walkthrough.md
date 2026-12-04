@@ -16,7 +16,7 @@ Allow about 30 minutes. Keep prompts tiny: every one of them uses real subscript
       are installed; every installed one is tested below.
 - [ ] No API key anywhere. In the shells that start `syre` and `syred`:
       `env | grep -iE 'api_key|SYRE_LLM_|ANTHROPIC_|OPENAI_|GEMINI_'` prints nothing, and
-      Settings in the UI shows no executor API key (`GET /api/settings` reports
+      Settings in the UI shows no orchestrator API key (`GET /api/settings` reports
       `"llm_api_key_set": false`).
 - [ ] Build the release candidate: `make web && make build`, from the commit you will tag.
 - [ ] Start the hub and a worker on the same machine, **without** `--enable-mock-driver`:
@@ -128,7 +128,7 @@ out on purpose (for example a spare `claude2` profile).
 - [ ] **Refresh login and usage** (account menu or footer) turns the account healthy, and a
       chat on it works.
 
-## 9. Executor fleet tools
+## 9. Orchestrator fleet tools
 
 - [ ] Start a **New chat** with **Fleet tools** on (claude is fine). Send
       `Use the Syre fleet tools to dispatch a shell task on <this machine> that runs

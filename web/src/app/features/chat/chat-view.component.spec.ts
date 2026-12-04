@@ -7,14 +7,14 @@ import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { addPendingUser, emptyTranscript } from '../../core/state/chat-transcript';
-import { ExecutorStore } from '../../core/state/executor.store';
+import { OrchestratorStore } from '../../core/state/orchestrator.store';
 import { claudeAccount } from '../../../testing/agent-chat.fixtures';
 import { ChatViewComponent } from './chat-view.component';
 
 const sampleChat: ChatSession = {
   id: 'c-1',
   sid: 'c-abc12',
-  title: 'Executor chat',
+  title: 'Orchestrator chat',
   provider: '',
   backend: 'agent',
   worker_id: 'w-1',
@@ -32,7 +32,7 @@ const sampleChat: ChatSession = {
 
 describe('ChatViewComponent queued new chat / clear', () => {
   let agentChat: AgentChatStore;
-  let orch: ExecutorStore;
+  let orch: OrchestratorStore;
 
   function setStatus(status: ChatStatus): void {
     agentChat.transcripts.set({ 'c-1': emptyTranscript('c-1', status) });
@@ -62,7 +62,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
         },
       ],
     });
-    orch = TestBed.inject(ExecutorStore);
+    orch = TestBed.inject(OrchestratorStore);
     vi.spyOn(orch, 'init').mockResolvedValue();
     orch.sessions.set([sampleChat]);
     orch.activeSessionId.set('c-1');
@@ -208,7 +208,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(startDraftSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the rename button and blocks renaming for Executor chats', async () => {
+  it('hides the rename button and blocks renaming for Orchestrator chats', async () => {
     setStatus('idle');
     const renameSpy = vi.spyOn(orch, 'renameSession').mockResolvedValue();
     const fixture = TestBed.createComponent(ChatViewComponent);
@@ -226,7 +226,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(renameSpy).not.toHaveBeenCalled();
   });
 
-  it('hides the rename button when allowRename is false even for non-executor chats', async () => {
+  it('hides the rename button when allowRename is false even for non-orchestrator chats', async () => {
     const standalone: ChatSession = { ...sampleChat, id: 'c-2', sid: 'c-std12', fleet_tools: false, title: 'Agent chat' };
     orch.sessions.set([standalone]);
     orch.activeSessionId.set('c-2');
@@ -246,7 +246,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(renameSpy).not.toHaveBeenCalled();
   });
 
-  it('shows the rename button for non-executor chats when allowRename is true', () => {
+  it('shows the rename button for non-orchestrator chats when allowRename is true', () => {
     const standalone: ChatSession = { ...sampleChat, id: 'c-2', sid: 'c-std12', fleet_tools: false, title: 'Agent chat' };
     orch.sessions.set([standalone]);
     orch.activeSessionId.set('c-2');
@@ -348,7 +348,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
   });
 
   it('renders the blank chat screen with a tilted grayscale watermark and no Fleet tools toggle', () => {
-    const orch = TestBed.inject(ExecutorStore);
+    const orch = TestBed.inject(OrchestratorStore);
     orch.sessions.set([]);
     orch.activeSessionId.set('');
 
@@ -357,7 +357,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
 
     const root = fixture.nativeElement as HTMLElement;
     expect(root.textContent).not.toContain('Fleet tools');
-    expect(fixture.componentInstance.isExecutorChat()).toBe(true);
+    expect(fixture.componentInstance.isOrchestratorChat()).toBe(true);
 
     const watermark = root.querySelector('[data-testid="chat-empty-watermark"]') as HTMLImageElement | null;
     expect(watermark).toBeTruthy();

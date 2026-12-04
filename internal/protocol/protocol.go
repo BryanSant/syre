@@ -115,12 +115,12 @@ const (
 	AttachInUseMarker = "syred is already in use by another hub"
 )
 
-// Task origins distinguish Direct Mode sessions, Executor-dispatched jobs, and Floating Scratch sessions.
+// Task origins distinguish Direct Mode sessions, Orchestrator-dispatched jobs, and Floating Scratch sessions.
 const (
-	TaskOriginExecutor = "executor"
-	TaskOriginDirect   = "direct"
-	TaskOriginScratch  = "scratch"
-	TaskOriginExternal = "external"
+	TaskOriginOrchestrator = "orchestrator"
+	TaskOriginDirect       = "direct"
+	TaskOriginScratch      = "scratch"
+	TaskOriginExternal     = "external"
 )
 
 // Task statuses.
@@ -559,14 +559,14 @@ type WorkerQuotasPayload struct {
 // ExternalSessionPayload reports a coding agent session launched outside Syre
 // (discovered via agent hooks or lightweight passive process/transcript inspection).
 type ExternalSessionPayload struct {
-	ExternalID   string   `json:"external_id"` // stable per-host session key (e.g. "pid-1234" or hook session id)
-	Agent        string   `json:"agent"`       // "claude" | "agy" | "codex" | "grok" | "copilot" | "muse"
-	Model        string   `json:"model,omitempty"`
-	Cwd          string   `json:"cwd"`
-	Branch       string   `json:"branch,omitempty"`
-	Status       string   `json:"status"` // "working" | "idle" | "needs_you" | "done" | "fail"
-	Title        string   `json:"title,omitempty"`
-	Summary      string   `json:"summary,omitempty"`
+	ExternalID string `json:"external_id"` // stable per-host session key (e.g. "pid-1234" or hook session id)
+	Agent      string `json:"agent"`       // "claude" | "agy" | "codex" | "grok" | "copilot" | "muse"
+	Model      string `json:"model,omitempty"`
+	Cwd        string `json:"cwd"`
+	Branch     string `json:"branch,omitempty"`
+	Status     string `json:"status"` // "working" | "idle" | "needs_you" | "done" | "fail"
+	Title      string `json:"title,omitempty"`
+	Summary    string `json:"summary,omitempty"`
 	// Settlement is the last paragraph of the session's latest reply when idle/done,
 	// for Live Work's done row and hover tooltip.
 	Settlement   string   `json:"settlement,omitempty"`
@@ -884,10 +884,10 @@ type FleetUpdatePayload struct {
 	Autopilot any `json:"autopilot,omitzero"`
 	// Directive carries a policy directive when Kind is "directive".
 	Directive any `json:"directive,omitzero"`
-	// PolicyProposal carries an Executor set_policy approval card when Kind is "policy_proposal".
+	// PolicyProposal carries an Orchestrator set_policy approval card when Kind is "policy_proposal".
 	PolicyProposal any `json:"policy_proposal,omitzero"`
 	// Labels carries one machine's operator labels (WorkerID) when Kind is "machine_labels";
-	// MachineGroups every saved group when Kind is "machine_groups"; ChatScope an Executor
+	// MachineGroups every saved group when Kind is "machine_groups"; ChatScope an Orchestrator
 	// chat's machines when Kind is "chat_scope" (SYR-FJA2T), or a ticket's Run on when Kind
 	// is "ticket_scope" (SYR-0M4QQ).
 	Labels        any `json:"labels,omitzero"`

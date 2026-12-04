@@ -20,9 +20,9 @@ type fakeDriver struct {
 	commands   [][]string
 }
 
-func (f *fakeDriver) Kind() Kind                                        { return f.kind }
-func (f *fakeDriver) Available(context.Context) bool                    { return true }
-func (f *fakeDriver) List(context.Context) ([]DiscoveredGuest, error)   { return nil, nil }
+func (f *fakeDriver) Kind() Kind                                      { return f.kind }
+func (f *fakeDriver) Available(context.Context) bool                  { return true }
+func (f *fakeDriver) List(context.Context) ([]DiscoveredGuest, error) { return nil, nil }
 func (f *fakeDriver) ProbeArch(context.Context, string, string) (string, string, error) {
 	return f.goos, f.goarch, nil
 }

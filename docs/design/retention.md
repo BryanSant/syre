@@ -11,7 +11,7 @@ editable periods and **Compact now**).
 | Table | Policy |
 | --- | --- |
 | `tasks`, `chat_sessions` | Kept until the user deletes them (deleting a project, chat or task cascades to its history). |
-| `chat_messages` (API-key executor transcripts) | Kept with the chat. |
+| `chat_messages` (API-key orchestrator transcripts) | Kept with the chat. |
 | `chat_events` (agent chat stream, also the agent chat transcript) | Turns that ended more than **30 days** ago (`retention_detail_days`) keep only the transcript kinds (`store.ChatEventKeepKinds`: `user_message`, `syre_note`, `message`, `session_ready`, `turn_end`, `error`, `elicitation`, `elicitation_resolved`). Tool calls, reasoning, plans, usage, rate limits, sub-agent activity and status events are dropped. |
 | `task_events` | Tasks that finished more than **30 days** ago keep only milestones (`store.TaskEventKeepKinds`: `milestone`, `summary`, `exit`, `error`, `waiting_input`, `control`, `steer`, `review`, `delivery`, `command`, `syre_worktree`, `git_worktree`). Tool calls, file edits, usage, quota and other telemetry are dropped. |
 | `fleet_events` (fleet timeline) | Everything for **90 days** (`retention_fleet_days`), then only human actions and failures (`store.FleetEventKeepSQL`: actor `user`, vetoes, `to_status = failed`) until **365 days** (`retention_fleet_summary_days`), then deleted. |
@@ -71,7 +71,7 @@ lacks it.
 
 The breakdown follows what compaction does rather than table names:
 
-- **Conversations**: `chat_messages` (executor transcripts) plus the `chat_events` of
+- **Conversations**: `chat_messages` (orchestrator transcripts) plus the `chat_events` of
   the transcript kinds compaction keeps (`store.ChatEventKeepKinds`). Agent-chat
   conversations live in `chat_events`, so counting only `chat_messages` would make them
   look tiny.

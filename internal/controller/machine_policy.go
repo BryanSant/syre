@@ -19,7 +19,7 @@ import (
 
 // Machine policy (SYR-BJDY6). A machine's standing rules for new work, set by the user
 // over REST (the UI and the CLI) and audited. MCP credentials never reach REST, so the
-// Executor can read the policy (fleet_status) but not change it; it tightens through
+// Orchestrator can read the policy (fleet_status) but not change it; it tightens through
 // set_policy's timed directives instead, which the user can end. The hub checks the
 // policy at admission and pushes it to the daemon with the directives, and the daemon
 // checks it again before it starts anything.

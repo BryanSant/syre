@@ -192,13 +192,13 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 						lifted[w.ID] = ov
 					}
 				}
-				// Work an Executor chat queued stays inside the chat's machines (SYR-FJA2T).
+				// Work an Orchestrator chat queued stays inside the chat's machines (SYR-FJA2T).
 				// Work for a ticket stays inside its Run on (SYR-0M4QQ).
 				var scopeRejected []Rejection
 				if t.ParentChatID != "" {
 					sc, seen := scopes["chat:"+t.ParentChatID]
 					if !seen {
-						sc = h.executorScope(ctx, t.ParentChatID)
+						sc = h.orchestratorScope(ctx, t.ParentChatID)
 						scopes["chat:"+t.ParentChatID] = sc
 					}
 					eligible, scopeRejected = filterScope(eligible, sc)

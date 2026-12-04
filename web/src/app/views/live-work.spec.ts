@@ -66,7 +66,7 @@ const worker = (id: string, name: string, over: Partial<Worker> = {}): Worker =>
   ({ id, sid: `m-${id}`, name, host_group: '', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'codex'], tags: {}, max_concurrent: 2, status: 'online', last_seen_at: iso(NOW), ...over }) as Worker;
 
 const task = (id: string, status: Task['status'], over: Partial<Task> = {}): Task =>
-  ({ id, sid: `t-${id}`, worker_id: 'w1', agent: 'claude', status, prompt: `Do ${id}`, title: `Task ${id}`, workdir: '/src/jk', effective_dir: '', origin: 'executor', project_id: 'p1', created_at: iso(NOW - 3600_000), started_at: iso(NOW - 3000_000), ...over }) as Task;
+  ({ id, sid: `t-${id}`, worker_id: 'w1', agent: 'claude', status, prompt: `Do ${id}`, title: `Task ${id}`, workdir: '/src/jk', effective_dir: '', origin: 'orchestrator', project_id: 'p1', created_at: iso(NOW - 3600_000), started_at: iso(NOW - 3000_000), ...over }) as Task;
 
 const act = (task_id: string, state: SessionActivity['state'], over: Partial<SessionActivity> = {}): SessionActivity => ({ task_id, state, since: iso(NOW - 10_000), at: iso(NOW - 5_000), ...over });
 
@@ -263,7 +263,7 @@ describe('live-work story', () => {
     expect(story.map((p) => p.name)).toEqual(['JumpKick']);
     const p = story[0];
     expect(p.headline).toBe('Adding remote cache capabilities');
-    expect(p.headlineByExecutor).toBe(true);
+    expect(p.headlineByOrchestrator).toBe(true);
     expect(p.bar).toEqual({ done: 2, running: 2, needsYou: 1, queued: 2 });
     expect(p.summary).toBe('3 in flight on 2 machines · 2 queued · 1 needs you · 2 done today');
     expect(p.inFlight[0].state).toBe('asking');

@@ -259,11 +259,11 @@ export function taskTitle(t: Task): { text: string; source: NarrationSource } {
 }
 
 /**
- * A task's one-line "now": the executor's narration, else the live tool label (or
+ * A task's one-line "now": the orchestrator's narration, else the live tool label (or
  * question / error), else its title. Never blank.
  */
 export function taskNow(t: Task, a: SessionActivity): { text: string; source: NarrationSource } {
-  if (t.narration?.trim()) return { text: firstLine(t.narration), source: 'executor' };
+  if (t.narration?.trim()) return { text: firstLine(t.narration), source: 'orchestrator' };
   const live = liveLine(a);
   if (live) return { text: live, source: 'activity' };
   return taskTitle(t);
@@ -450,7 +450,7 @@ export interface GroupInputs {
 /**
  * Groups tasks and chats by project with counts and narration. Non-Syre (observed)
  * sessions with no matched project go under "External Agents"; Syre-originated sessions
- * (including Executor and direct agent chats) with no matched project go under "Ad-hoc".
+ * (including Orchestrator and direct agent chats) with no matched project go under "Ad-hoc".
  * Scratch terminals, shells and API-backend chats are not work items.
  */
 /** Chat statuses during which a chat is in use whatever its machine reports. */
@@ -576,9 +576,9 @@ function byAttention(a: WorkItem, b: WorkItem): number {
   return Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '') || a.id.localeCompare(b.id);
 }
 
-/** The project's headline: the executor's, else the most pressing item, else counts. */
+/** The project's headline: the orchestrator's, else the most pressing item, else counts. */
 export function headlineFor(project: Project | null, items: WorkItem[], counts: WorkCounts): { text: string; source: NarrationSource } {
-  if (project?.headline?.trim()) return { text: firstLine(project.headline, 140), source: 'executor' };
+  if (project?.headline?.trim()) return { text: firstLine(project.headline, 140), source: 'orchestrator' };
   const lead = items.find((i) => i.bucket === 'needs_you') ?? items.find((i) => i.bucket === 'running');
   if (lead) {
     const src: NarrationSource = lead.ticketTitle ? 'ticket' : 'title';

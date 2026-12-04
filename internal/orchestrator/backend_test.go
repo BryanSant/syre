@@ -1,4 +1,4 @@
-package executor
+package orchestrator
 
 import (
 	"context"
@@ -55,7 +55,7 @@ func assertPaired(t *testing.T, msgs []Message) {
 
 func TestInvalidToolArgumentsDoNotPoisonHistory(t *testing.T) {
 	ctx := context.Background()
-	svc, st, ex := newTestService(t, config.ExecutorConfig{})
+	svc, st, ex := newTestService(t, config.OrchestratorConfig{})
 	prov := &scriptedProvider{replies: []Message{
 		{Role: "assistant", ToolCalls: []ToolCall{
 			{ID: "call_bad", Name: "fleet_status", Arguments: jsontext.Value(`{"machine": "a`)}, // truncated JSON
@@ -119,7 +119,7 @@ func (e fixedRunner) ExecuteTool(context.Context, string, jsontext.Value) (any, 
 
 func TestToolResultReplayIsCapped(t *testing.T) {
 	ctx := context.Background()
-	svc, st, _ := newTestService(t, config.ExecutorConfig{})
+	svc, st, _ := newTestService(t, config.OrchestratorConfig{})
 	svc.runner = fixedRunner{result: map[string]string{"blob": strings.Repeat("x", 8000)}}
 	prov := &scriptedProvider{replies: []Message{
 		{Role: "assistant", ToolCalls: []ToolCall{{ID: "c1", Name: "fleet_status", Arguments: jsontext.Value(`{}`)}}},
@@ -237,7 +237,7 @@ func TestSanitizeToolCalls(t *testing.T) {
 
 func TestLoadBoundedHistoryStripsOrphansAnywhere(t *testing.T) {
 	ctx := context.Background()
-	svc, st, _ := newTestService(t, config.ExecutorConfig{})
+	svc, st, _ := newTestService(t, config.OrchestratorConfig{})
 	if err := st.CreateChatSession(ctx, store.ChatSession{ID: "s", Title: "t", Provider: "openai", Model: "m"}); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestLoadBoundedHistoryStripsOrphansAnywhere(t *testing.T) {
 
 func TestMaxTurnsEmitsFinalMessage(t *testing.T) {
 	ctx := context.Background()
-	svc, st, ex := newTestService(t, config.ExecutorConfig{})
+	svc, st, ex := newTestService(t, config.OrchestratorConfig{})
 	svc.SetProvider(&scriptedProvider{replies: []Message{
 		{Role: "assistant", ToolCalls: []ToolCall{{ID: "loop", Name: "fleet_status", Arguments: jsontext.Value("{}")}}},
 	}})
@@ -332,7 +332,7 @@ func TestOpenAIStreamErrorsSurface(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(body))
 		}))
-		svc, _, _ := newTestService(t, config.ExecutorConfig{BaseURL: srv.URL})
+		svc, _, _ := newTestService(t, config.OrchestratorConfig{BaseURL: srv.URL})
 		var reported string
 		err := svc.HandleUserMessage(context.Background(), "s-"+strings.ReplaceAll(name, " ", ""), "hi", StreamCallbacks{
 			OnError: func(_, msg string) { reported = msg },

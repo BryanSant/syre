@@ -15,7 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// inspectToolDescription is the shared MCP and executor description of inspect.
+// inspectToolDescription is the shared MCP and orchestrator description of inspect.
 const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of a ticket/task record. kind: digest, diff_stat, diff, stderr, log, transcript, file, result; events, audit (target: machine, task or none); placement (why it went where), profile (work key resource use per machine class), attempts (runs, failures, migrations), rules (placement rules; target optional). offset=next_offset pages on."
 
 const (

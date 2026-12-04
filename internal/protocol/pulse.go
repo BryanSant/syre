@@ -37,7 +37,7 @@ type PulseTrigger struct {
 	Summary       string   `json:"summary,omitempty"`
 }
 
-// BoardPulse is the compact hub -> Executor status push (<= 120 tokens).
+// BoardPulse is the compact hub -> Orchestrator status push (<= 120 tokens).
 //
 // Format (docs/design/autopilot.md):
 //

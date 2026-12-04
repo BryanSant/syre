@@ -4,14 +4,14 @@
 
 Syre cleanly decouples **LLM coordination** from **human observability** across physical hosts, VMs, and Podman/Docker containers:
 
-- **Executors** (Syre's built-in Executor Chat or external LLMs via MCP stdio / Streamable HTTP) inspect capacity, dispatch parallel tasks, steer running agents, and retrieve concise structured completion payloads (exit code, git diff stats, final summary)—**never ingesting raw PTY stdout**.
+- **Orchestrators** (Syre's built-in Orchestrator Chat or external LLMs via MCP stdio / Streamable HTTP) inspect capacity, dispatch parallel tasks, steer running agents, and retrieve concise structured completion payloads (exit code, git diff stats, final summary)—**never ingesting raw PTY stdout**.
 - **Humans** get an IDE-style Angular 22 Zoneless Signals PWA embedded directly in the `syre` binary (`//go:embed`) with live on-demand `@xterm/xterm` terminals (Read-Only by default, explicit **Take Control / Interactive** toggle), structured telemetry drawers, and responsive mobile support.
 
 ---
 
 ## Architecture
 
-- **`syre` (Central Controller / Hub):** Serves the embedded Angular 22 PWA, REST API, Browser WebSocket (`/ws/client`), Worker WebSocket (`/ws/worker`), MCP Server (stdio & Streamable HTTP `/mcp`), and built-in Executor Chat (OpenAI-compatible, Anthropic, Gemini) backed by SQLite WAL (`modernc.org/sqlite` behind a swappable `store.Store` interface).
+- **`syre` (Central Controller / Hub):** Serves the embedded Angular 22 PWA, REST API, Browser WebSocket (`/ws/client`), Worker WebSocket (`/ws/worker`), MCP Server (stdio & Streamable HTTP `/mcp`), and built-in Orchestrator Chat (OpenAI-compatible, Anthropic, Gemini) backed by SQLite WAL (`modernc.org/sqlite` behind a swappable `store.Store` interface).
 - **`syred` (Cross-Platform Worker Daemon):** Runs on Linux, macOS, Windows (ConPTY + Job Objects), and Podman/Docker containers using **outbound-only** WebSockets. Supports pluggable `AgentDriver` plugins (`claude`, `agy`, `grok`, `mock`), 512 KB local PTY ring buffers (zero idle network traffic), git worktree isolation, and **Full-Access ("YOLO") execution by default** with opt-in sandboxing (`--sandbox`, `--allowed-roots`). Resource guardrails keep agent work from locking up a machine without hoarding RAM: sessions share the machine down to a small survival reserve, and the newest is shed and requeued if it runs short ([docs/design/guardrails.md](docs/design/guardrails.md)).
 
 ---
@@ -172,14 +172,14 @@ that joined by hand.
 - **Streamable HTTP:** In the web app, **Settings → Connect an MCP client** creates a
   credential for `/mcp` and shows ready-to-paste config (a `claude mcp add --transport http …`
   command and a JSON snippet).
-- **Stdio Bridge:** Configure your local desktop/CLI executor to run `syre mcp`. On the
+- **Stdio Bridge:** Configure your local desktop/CLI orchestrator to run `syre mcp`. On the
   hub's machine it needs nothing else; elsewhere run `syre login https://hub:8420` once.
 
-Available MCP tools: `fleet_status`, `backlog`, `manage_work`, `control`, `set_policy`, `reply`, `inspect`, `memory`, `request_override`, `ask_executor`. The scheduling actions (explain, migrate, attempts, rules, ...) are listed in [docs/design/autopilot.md](docs/design/autopilot.md#scheduling-surface).
+Available MCP tools: `fleet_status`, `backlog`, `manage_work`, `control`, `set_policy`, `reply`, `inspect`, `memory`, `request_override`, `ask_orchestrator`. The scheduling actions (explain, migrate, attempts, rules, ...) are listed in [docs/design/autopilot.md](docs/design/autopilot.md#scheduling-surface).
 
-### 5. Built-in Executor Chat Configuration
+### 5. Built-in Orchestrator Chat Configuration
 
-Set environment variables (or `[executor]` in `hub.toml`):
+Set environment variables (or `[orchestrator]` in `hub.toml`):
 
 ```bash
 # OpenAI / OpenRouter / xAI / Ollama / vLLM

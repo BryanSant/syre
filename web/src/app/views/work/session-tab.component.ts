@@ -72,7 +72,7 @@ import { tokensFromChat } from '../../shared/token-format';
             [attr.aria-pressed]="hasControl()"
             [class.text-[var(--sy-blue)]]="hasControl()"
             (click)="takeControl.toggle(it.id, it.kind)"
-            [syTooltip]="hasControl() ? (it.kind === 'chat' ? 'Hand this chat back to the Executor' : 'Hand the terminal back to the agent') : (it.kind === 'chat' ? 'Take control to chat with this agent directly; nothing automatic touches it meanwhile' : 'Type into this terminal yourself; nothing automatic touches it meanwhile')"
+            [syTooltip]="hasControl() ? (it.kind === 'chat' ? 'Hand this chat back to the Orchestrator' : 'Hand the terminal back to the agent') : (it.kind === 'chat' ? 'Take control to chat with this agent directly; nothing automatic touches it meanwhile' : 'Type into this terminal yourself; nothing automatic touches it meanwhile')"
           >
             <app-icon [name]="hasControl() ? 'unlock' : 'hand'" [size]="11" />
             {{ hasControl() ? 'Hand back' : 'Take control' }}
@@ -186,7 +186,7 @@ export class SessionTabComponent {
       case 'review':
         return 'Cross-review · Read-only';
       default:
-        return 'Managed by Executor · Read-only';
+        return 'Managed by Orchestrator · Read-only';
     }
   });
   readonly workerOnline = computed(() => {

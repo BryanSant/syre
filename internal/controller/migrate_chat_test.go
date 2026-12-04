@@ -439,8 +439,8 @@ func TestMigrateMultiRepoTicketChatRollsBackEveryRepo(t *testing.T) {
 
 	// Big's stale branch goes; the retry moves both repos.
 	gitT(t, libB, "branch", "-D", "syre/"+tk.SID)
-	// The retry goes through the executor's manage_work action=migrate, by ticket.
-	mctx, cancel := context.WithTimeout(withAuditActor(ctx, "executor", auditSourceExecutor), 2*time.Minute)
+	// The retry goes through the orchestrator's manage_work action=migrate, by ticket.
+	mctx, cancel := context.WithTimeout(withAuditActor(ctx, "orchestrator", auditSourceOrchestrator), 2*time.Minute)
 	defer cancel()
 	out, err := r.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: tk.SID, Machine: "big", Note: "small is out of memory"}}})
 	if err != nil {

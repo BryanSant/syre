@@ -13,11 +13,11 @@ import (
 )
 
 // Veto acknowledgement (SYR-X52J9): a veto is told to the agents it concerns — the
-// executor and, for a chat veto, the vetoed chat — as a note prepended to their next
+// orchestrator and, for a chat veto, the vetoed chat — as a note prepended to their next
 // prompt (delivery.go). The turn that carried the note ending normally is the agent's
 // acknowledgement: the veto then resolves itself. A veto nobody acknowledged within the
 // deadline (setting veto_ack_minutes, default 10) escalates in Needs you, where the user
-// can dismiss it. A veto with nobody to tell (no executor, not a chat) closes at once.
+// can dismiss it. A veto with nobody to tell (no orchestrator, not a chat) closes at once.
 
 // vetoAckSetting configures the acknowledgement deadline in minutes.
 const vetoAckSetting = "veto_ack_minutes"
@@ -45,7 +45,7 @@ type VetoView struct {
 	store.Veto
 	Status      string    `json:"status"`
 	AckDeadline time.Time `json:"ack_deadline"`
-	// DeliveredTo / AckedBy name the chat ("the executor (chat c-…)").
+	// DeliveredTo / AckedBy name the chat ("the orchestrator (chat c-…)").
 	DeliveredTo string `json:"delivered_to,omitempty"`
 	AckedBy     string `json:"acked_by,omitempty"`
 }
@@ -74,7 +74,7 @@ func vetoStatus(v store.Veto) string {
 	return VetoSent
 }
 
-// chatLabel names a chat for people: "the executor (chat c-…)", "chat c-… (title)".
+// chatLabel names a chat for people: "the orchestrator (chat c-…)", "chat c-… (title)".
 func (h *Hub) chatLabel(ctx context.Context, chatID string) string {
 	if chatID == "" {
 		return ""
@@ -84,7 +84,7 @@ func (h *Hub) chatLabel(ctx context.Context, chatID string) string {
 		return "chat " + chatID
 	}
 	if cs.FleetTools {
-		return "the executor (chat " + cs.SID + ")"
+		return "the orchestrator (chat " + cs.SID + ")"
 	}
 	return fmt.Sprintf("chat %s (%s)", cs.SID, cs.Title)
 }
@@ -108,8 +108,8 @@ func (h *Hub) trackVeto(ctx context.Context, ev store.FleetEvent, reason, note s
 		Reason: reason, Note: strings.TrimSpace(note), Summary: ev.Summary,
 		WorkerID: ev.WorkerID, TaskID: ev.TaskID, ChatID: ev.ChatID, FleetEventID: ev.ID, CreatedAt: ev.CreatedAt,
 	}
-	if ev.ChatID == "" && len(h.executorChats(ctx)) == 0 {
-		// Nobody to tell: the veto lives on in executor memory only.
+	if ev.ChatID == "" && len(h.orchestratorChats(ctx)) == 0 {
+		// Nobody to tell: the veto lives on in orchestrator memory only.
 		at := ev.CreatedAt
 		v.DismissedAt, v.DismissedBy = &at, vetoNoAgent
 	}
@@ -182,7 +182,7 @@ func (h *Hub) escalateVetoes(ctx context.Context, now time.Time) {
 			continue
 		}
 		h.broadcastVeto(ctx, cur)
-		state := "it has not reached an agent yet (no executor or vetoed chat has had a turn since)"
+		state := "it has not reached an agent yet (no orchestrator or vetoed chat has had a turn since)"
 		if cur.DeliveredAt != nil {
 			state = "it was told to " + h.chatLabel(ctx, cur.DeliveredChatID) + " but that turn has not ended normally"
 		}

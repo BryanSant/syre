@@ -39,7 +39,7 @@ export const AUDIT_ACTIONS: ReadonlyArray<{ id: string; label: string }> = [
 const ACTION_LABELS: Record<string, string> = Object.fromEntries(AUDIT_ACTIONS.map((a) => [a.id, a.label]));
 
 /** Identities that are not people but appear as audit users. */
-const BUILTIN_USERS = ['token', 'mcp', 'executor'];
+const BUILTIN_USERS = ['token', 'mcp', 'orchestrator'];
 
 /**
  * Fleet-wide operator audit log (SYR-WP2A5): who took control, steered, canceled,

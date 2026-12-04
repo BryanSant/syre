@@ -11,7 +11,7 @@ import {
 import { AuditStore } from '../state/audit.store';
 import { FleetStore } from '../state/fleet.store';
 import { TicketStore } from '../state/ticket.store';
-import { ExecutorStore } from '../state/executor.store';
+import { OrchestratorStore } from '../state/orchestrator.store';
 import { AuthService } from './auth.service';
 import {
   HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK,
@@ -268,7 +268,7 @@ describe('SyreSocketService', () => {
     }
 
     it('subscribes to the active session, switches on select, and resubscribes after reconnect', async () => {
-      const orch = TestBed.inject(ExecutorStore);
+      const orch = TestBed.inject(OrchestratorStore);
       socket.connect();
       const ws = FakeWebSocket.last;
       ws.open();
@@ -300,7 +300,7 @@ describe('SyreSocketService', () => {
     });
 
     it('defers the subscribe until the socket opens', () => {
-      const orch = TestBed.inject(ExecutorStore);
+      const orch = TestBed.inject(OrchestratorStore);
       orch.activeSessionId.set('s1');
       TestBed.tick();
       socket.connect();

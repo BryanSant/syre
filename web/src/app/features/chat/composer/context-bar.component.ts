@@ -26,7 +26,7 @@ export interface ContextChange {
   branch?: string;
 }
 
-/** Quiet line under the composer: machine (or an Executor chat's machines) · checkout · branch, each a picker. */
+/** Quiet line under the composer: machine (or an Orchestrator chat's machines) · checkout · branch, each a picker. */
 @Component({
   selector: 'sy-context-bar',
   standalone: true,
@@ -57,7 +57,7 @@ export interface ContextChange {
       </div>
     } @else {
     <div class="flex flex-wrap items-center gap-0.5 px-1 pt-1.5 fs-11.5">
-      <!-- Machine: where the agent runs, or for an Executor chat where its work may go -->
+      <!-- Machine: where the agent runs, or for an Orchestrator chat where its work may go -->
       @if (scopeMode()) {
         <sy-machine-target-picker mode="scope" [value]="scope()" (valueChange)="scopeChange.emit($event)" />
       } @else {
@@ -137,7 +137,7 @@ export interface ContextChange {
     </div>
     }
 
-    <!-- Several machines in an Executor chat: one folder in each home (SYR-W3SVZ) -->
+    <!-- Several machines in an Orchestrator chat: one folder in each home (SYR-W3SVZ) -->
     <ng-template #workspaceFolderChip>
         <sy-popover label="Workspace folder" role="dialog" placement="top-start" panelClass="w-[320px] p-2" [closeOnSelect]="false" [(open)]="folderOpen">
           <button
@@ -162,7 +162,7 @@ export class ContextBarComponent {
   readonly branch = input('');
   /** Existing chats keep their machine and folder. */
   readonly locked = input(false);
-  /** An Executor chat: the machine chip says where its work may go (SYR-FJA2T). */
+  /** An Orchestrator chat: the machine chip says where its work may go (SYR-FJA2T). */
   readonly scopeMode = input(false);
   readonly scope = input<MachineTarget>(ALL_MACHINES);
   readonly changed = output<ContextChange>();

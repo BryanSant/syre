@@ -489,7 +489,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			SessionKind:    "chat",
 			Branch:         branch,
 			Mode:           "chat",
-			Origin:         protocol.TaskOriginExecutor,
+			Origin:         protocol.TaskOriginOrchestrator,
 			PermissionMode: permMode,
 			OrphanPolicy:   orphanPolicy,
 			Prompt:         prompt,
@@ -1167,7 +1167,7 @@ func (h *Hub) CancelTicket(ctx context.Context, ticketID, note string) (store.Ti
 }
 
 // CancelTicketWithGrace gracefully stops a ticket's chat(s) and leased task with graceS
-// before moving it to canceled, with audit attribution and batched executor fleet events.
+// before moving it to canceled, with audit attribution and batched orchestrator fleet events.
 func (h *Hub) CancelTicketWithGrace(ctx context.Context, ticketID, note string, graceS int) (store.Ticket, error) {
 	return h.breakTicketLease(ctx, ticketID, store.TicketStatusCanceled, AuditTicketCancel, "cancel", note, protocol.NormalizeStopGraceS(graceS))
 }

@@ -64,7 +64,7 @@ async function dispatchWaiting(
     repo_path: env.workdir,
     prompt: `${title}\nWAIT_INPUT`,
     mode: 'interactive',
-    origin: 'executor',
+    origin: 'orchestrator',
   });
   let sid = '';
   await expect
@@ -85,8 +85,8 @@ async function cancel(page: Page, id: string): Promise<void> {
   await api(page, 'POST', `/api/tasks/${id}/cancel`).catch(() => undefined);
 }
 
-/** Starts a mock agent chat in the executor tab and has it ask the canned question. */
-async function askFromExecutor(page: Page): Promise<string> {
+/** Starts a mock agent chat in the orchestrator tab and has it ask the canned question. */
+async function askFromOrchestrator(page: Page): Promise<string> {
   const chat = page.locator('app-chat-view');
   await chat.getByTestId('new-chat').click();
   await chat.getByTestId('account-chip').click();
@@ -150,13 +150,13 @@ test.describe('Mode UI (desktop)', () => {
     await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: RUNNING');
     await expect(page.getByTestId('pause-everything')).toBeVisible();
 
-    // The executor tab is pinned: no close button.
+    // The orchestrator tab is pinned: no close button.
     const tabs = page.getByTestId('work-tabs');
-    await expect(tabs.getByRole('tab', { name: 'Executor' })).toHaveAttribute(
+    await expect(tabs.getByRole('tab', { name: 'Orchestrator' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    await expect(tabs.getByRole('button', { name: /^Close Executor/ })).toHaveCount(0);
+    await expect(tabs.getByRole('button', { name: /^Close Orchestrator/ })).toHaveCount(0);
     // The tablist owns only its tabs (axe aria-required-children, SYR-WKJM6): close buttons
     // and New session sit beside it.
     await expect(tabs.getByRole('tablist').getByRole('button')).toHaveCount(0);
@@ -263,7 +263,7 @@ test.describe('Mode UI (desktop)', () => {
       ).toBe(true);
 
       const tabs = page.getByTestId('work-tabs');
-      const executorTab = tabs.getByRole('tab', { name: 'Executor' });
+      const orchestratorTab = tabs.getByRole('tab', { name: 'Orchestrator' });
       const viewport = tabs.locator('.sy-tab-viewport');
       const left = tabs.getByRole('button', { name: 'Scroll tabs left' });
       const right = tabs.getByRole('button', { name: 'Scroll tabs right' });
@@ -282,12 +282,12 @@ test.describe('Mode UI (desktop)', () => {
       await expect(left).toBeHidden();
       await expect(viewport).toHaveCSS('scrollbar-width', 'none');
       await expect(viewport).toHaveCSS('overflow-y', 'hidden');
-      const execBoxBefore = (await executorTab.boundingBox())!;
+      const execBoxBefore = (await orchestratorTab.boundingBox())!;
       await right.click();
       await expect(right).toBeHidden();
       await expect(left).toBeVisible();
-      await expect(executorTab).toBeVisible();
-      const execBoxAfter = (await executorTab.boundingBox())!;
+      await expect(orchestratorTab).toBeVisible();
+      const execBoxAfter = (await orchestratorTab.boundingBox())!;
       const leftBox = (await left.boundingBox())!;
       const viewportBox = (await viewport.boundingBox())!;
       expect(execBoxAfter.x).toBeCloseTo(execBoxBefore.x, 1);
@@ -323,7 +323,7 @@ test.describe('Mode UI (desktop)', () => {
       await strip.getByTestId('session-release-hold').click();
       await expect(rail(page).locator('[data-hold]').filter({ hasText: task.sid })).toHaveCount(0);
 
-      // Deep link survives a reload, then the tab closes back to the executor.
+      // Deep link survives a reload, then the tab closes back to the orchestrator.
       await page.reload();
       await expect(page.getByTestId('session-strip')).toContainText('Tidy the release notes');
       await page.getByTestId(`close-tab-${task.sid}`).click();
@@ -341,7 +341,7 @@ test.describe('Mode UI (desktop)', () => {
   }) => {
     const env = loadEnv();
     await signIn(page, env);
-    const sid = await askFromExecutor(page);
+    const sid = await askFromOrchestrator(page);
 
     // The rail lists it as the shared compact item; the left pane carries none.
     const item = rail(page).locator(`sy-needs-you-item [data-question="${sid}"]`);
@@ -488,7 +488,7 @@ test.describe('Mode UI (desktop)', () => {
         branch: 'syre/e2e-review',
         prompt: 'Add the changelog entry\n- mention the new modes\nTOUCH_FILE=CHANGELOG.md',
         mode: 'oneshot',
-        origin: 'executor',
+        origin: 'orchestrator',
       });
       let sid = '';
       await expect
@@ -580,7 +580,7 @@ test.describe('Mode UI (desktop)', () => {
         branch: 'syre/e2e-direct',
         prompt: 'Direct delivery test\nTOUCH_FILE=DIRECT.md',
         mode: 'oneshot',
-        origin: 'executor',
+        origin: 'orchestrator',
       });
       let directSid = '';
       await expect
@@ -642,7 +642,7 @@ test.describe('Mode UI (desktop)', () => {
         branch: 'syre/e2e-pr',
         prompt: 'PR merge panel test\nTOUCH_FILE=PRMERGE.md',
         mode: 'oneshot',
-        origin: 'executor',
+        origin: 'orchestrator',
       });
       let prSid = '';
       await expect
@@ -968,7 +968,7 @@ test.describe('Mode UI (phone)', () => {
   }) => {
     const env = loadEnv();
     await signIn(page, env, '/work');
-    const sid = await askFromExecutor(page);
+    const sid = await askFromOrchestrator(page);
     await page.goto(`${env.baseURL}/inbox`);
     const item = page.locator(`[data-testid="mobile-needs-you"] [data-question="${sid}"]`);
     expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);

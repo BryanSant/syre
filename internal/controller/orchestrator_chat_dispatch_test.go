@@ -10,7 +10,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestExecutorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *testing.T) {
+func TestOrchestratorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 
@@ -23,7 +23,7 @@ func TestExecutorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *testin
 		return len(recs) == 1
 	})
 
-	execCtx := withChatOrigin(withCause(ctx, store.Cause{Actor: store.ActorExecutor, ActorID: "c-exec-root"}), "c-exec-root", true)
+	execCtx := withChatOrigin(withCause(ctx, store.Cause{Actor: store.ActorOrchestrator, ActorID: "c-exec-root"}), "c-exec-root", true)
 	res, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: "w-chat-1"},
 		Agent:          "claude",
@@ -53,7 +53,7 @@ func TestExecutorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *testin
 	if err != nil {
 		t.Fatalf("GetChatSession: %v", err)
 	}
-	if gotChat.Origin != store.ChatOriginExecutor || gotChat.ParentChatID != "c-exec-root" || gotChat.TaskID != res.TaskID {
+	if gotChat.Origin != store.ChatOriginOrchestrator || gotChat.ParentChatID != "c-exec-root" || gotChat.TaskID != res.TaskID {
 		t.Fatalf("chat metadata = %+v", gotChat)
 	}
 
@@ -106,7 +106,7 @@ func TestExecutorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *testin
 	w.expect(protocol.MsgTaskStart, 3*time.Second)
 }
 
-func TestExecutorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testing.T) {
+func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 
@@ -137,10 +137,10 @@ func TestExecutorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testing.T
 		return len(a) == 1 && len(b) == 1
 	})
 
-	// Create parent Executor chat explicitly set to Full access.
+	// Create parent Orchestrator chat explicitly set to Full access.
 	now := time.Now().UTC()
 	parent := store.ChatSession{
-		ID: "c-exec-full", SID: "c-efull", Title: "Executor", Backend: store.ChatBackendAgent,
+		ID: "c-exec-full", SID: "c-efull", Title: "Orchestrator", Backend: store.ChatBackendAgent,
 		WorkerID: "w-full-exec", Agent: "agy", AccountID: "agy",
 		ApprovalMode: protocol.ApprovalModeFullAccess, FleetTools: true,
 		Status: protocol.ChatStatusIdle, CreatedAt: now, UpdatedAt: now,
@@ -149,7 +149,7 @@ func TestExecutorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testing.T
 		t.Fatal(err)
 	}
 
-	execCtx := withChatOrigin(withCause(ctx, store.Cause{Actor: store.ActorExecutor, ActorID: parent.ID}), parent.ID, true)
+	execCtx := withChatOrigin(withCause(ctx, store.Cause{Actor: store.ActorOrchestrator, ActorID: parent.ID}), parent.ID, true)
 	resFull, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: "w-full-exec"},
 		Agent:          "agy",

@@ -390,8 +390,8 @@ func directiveProvenance(c store.Cause) string {
 	switch c.Actor {
 	case store.ActorUser:
 		return store.ProvenanceUser
-	case store.ActorExecutor:
-		return store.ProvenanceExecutor
+	case store.ActorOrchestrator:
+		return store.ProvenanceOrchestrator
 	default:
 		return store.ProvenanceSystem
 	}

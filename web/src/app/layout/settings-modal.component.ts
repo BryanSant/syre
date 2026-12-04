@@ -279,18 +279,18 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           </div>
         </div>
 
-        <!-- Where the Executor runs (SYR-CNMDK) -->
-        <div id="settings-executor" class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-2" data-testid="settings-executor-host">
-          <div class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Executor</div>
+        <!-- Where the Orchestrator runs (SYR-CNMDK) -->
+        <div id="settings-orchestrator" class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-2" data-testid="settings-orchestrator-host">
+          <div class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Orchestrator</div>
           <div class="flex flex-wrap items-center gap-2 fs-12 text-[var(--sy-text)]">
             <span>Runs on</span>
-            <sy-machine-target-picker mode="host" emptyLabel="The hub's machine" [workerId]="executorHost()" (workerChange)="executorHost.set($event)" />
-            @if (executorHost()) {
-              <button type="button" class="fs-11.5 text-[var(--sy-blue)] hover:underline" data-testid="executor-host-default" (click)="executorHost.set('')">Use the hub's machine</button>
+            <sy-machine-target-picker mode="host" emptyLabel="The hub's machine" [workerId]="orchestratorHost()" (workerChange)="orchestratorHost.set($event)" />
+            @if (orchestratorHost()) {
+              <button type="button" class="fs-11.5 text-[var(--sy-blue)] hover:underline" data-testid="orchestrator-host-default" (click)="orchestratorHost.set('')">Use the hub's machine</button>
             }
           </div>
           <p class="fs-11.5 text-[var(--sy-text-muted)] leading-relaxed">
-            The machine the Executor's own agent runs on, not where it sends work (each chat picks that under its composer). Applies to new Executor chats; open ones keep their machine. If it is offline, new chats start on the hub's machine.
+            The machine the Orchestrator's own agent runs on, not where it sends work (each chat picks that under its composer). Applies to new Orchestrator chats; open ones keep their machine. If it is offline, new chats start on the hub's machine.
           </p>
         </div>
 
@@ -320,7 +320,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           <label class="block fs-12 text-[var(--sy-text)]">Workspace folder</label>
           <sy-workspace-folder-input [value]="workspaceFolder()" (valueChange)="workspaceFolder.set($event)" />
           <p class="fs-11.5 text-[var(--sy-text-muted)] leading-relaxed">
-            One folder in each machine's home. An Executor chat that may use several machines starts its work there; it is created on a machine the first time work lands on it. Each chat can pick another under its composer.
+            One folder in each machine's home. An Orchestrator chat that may use several machines starts its work there; it is created on a machine the first time work lands on it. Each chat can pick another under its composer.
           </p>
           <!-- Branch names (SYR-3XZER) -->
           <label class="block fs-12 text-[var(--sy-text)] pt-2">Branch names</label>
@@ -336,16 +336,16 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           </p>
         </div>
 
-        <!-- Executor policy writes (SYR-P3H92) -->
+        <!-- Orchestrator policy writes (SYR-P3H92) -->
         <div id="settings-policy" class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-4 space-y-2">
-          <div class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Executor policy</div>
-          <label for="settings-executor-policy-writes" class="block fs-12 text-[var(--sy-text)]">When the Executor sets policy</label>
+          <div class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Orchestrator policy</div>
+          <label for="settings-orchestrator-policy-writes" class="block fs-12 text-[var(--sy-text)]">When the Orchestrator sets policy</label>
           <select
-            id="settings-executor-policy-writes"
-            name="executorPolicyWrites"
-            data-testid="settings-executor-policy-writes"
-            [ngModel]="executorPolicyWrites()"
-            (ngModelChange)="executorPolicyWrites.set($event)"
+            id="settings-orchestrator-policy-writes"
+            name="orchestratorPolicyWrites"
+            data-testid="settings-orchestrator-policy-writes"
+            [ngModel]="orchestratorPolicyWrites()"
+            (ngModelChange)="orchestratorPolicyWrites.set($event)"
             class="sy-field w-full"
           >
             <option value="tighten">Tighten immediately (default)</option>
@@ -353,11 +353,11 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             <option value="none">Read-only</option>
           </select>
           <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">
-            Tightening (pause, throttle, drain, disable a provider) applies at once, attributed to you via Executor, with Undo on the receipt. Ending a directive or raising a cap still needs your approval. Confirm turns every tightening change into a Needs you card.
+            Tightening (pause, throttle, drain, disable a provider) applies at once, attributed to you via Orchestrator, with Undo on the receipt. Ending a directive or raising a cap still needs your approval. Confirm turns every tightening change into a Needs you card.
           </p>
           <label class="flex items-start gap-2 pt-1 fs-12 text-[var(--sy-text)]">
             <input type="checkbox" class="mt-0.5" data-testid="settings-override-self-approve" [ngModel]="overrideSelfApprove()" (ngModelChange)="overrideSelfApprove.set($event)" name="overrideSelfApprove" />
-            <span>Let the Executor approve its own overrides<span class="block fs-11.5 text-[var(--sy-text-muted)]">Off by default: every break-glass request (more sessions, a lifted hold, a suspended machine rule) waits for you. On, the Executor's requests take effect at once and are reported as its own decision.</span></span>
+            <span>Let the Orchestrator approve its own overrides<span class="block fs-11.5 text-[var(--sy-text-muted)]">Off by default: every break-glass request (more sessions, a lifted hold, a suspended machine rule) waits for you. On, the Orchestrator's requests take effect at once and are reported as its own decision.</span></span>
           </label>
         </div>
 
@@ -371,15 +371,15 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         <!-- Storage: size, breakdown, retention, Compact now (SYR-CSCWP) -->
         <sy-storage-settings id="settings-storage" class="block" />
 
-        <!-- Executor LLM Section -->
+        <!-- Orchestrator LLM Section -->
         <details id="settings-llm" class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] group" [open]="apiKeySet()">
           <summary class="cursor-pointer list-none px-3.5 py-3 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] flex items-center justify-between">
-            <span><span class="font-semibold">Advanced:</span> API-key executor (optional)</span>
+            <span><span class="font-semibold">Advanced:</span> API-key orchestrator (optional)</span>
             <span class="fs-10.5 text-[var(--sy-text-muted)]">{{ apiKeySet() ? 'Configured' : 'Not needed for subscription agents' }}</span>
           </summary>
           <div class="px-3.5 pb-3.5 space-y-3">
           <p class="fs-11.5 text-[var(--sy-text-muted)]">
-            Chats run on your signed-in agent CLIs by default. Configure a provider API key only if you want the API-key executor as an extra backend.
+            Chats run on your signed-in agent CLIs by default. Configure a provider API key only if you want the API-key orchestrator as an extra backend.
           </p>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -495,7 +495,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
   `,
 })
 export class SettingsModalComponent implements OnInit {
-  readonly focusSection = input<'forges' | 'executor' | null>(null);
+  readonly focusSection = input<'forges' | 'orchestrator' | null>(null);
   readonly close = output<void>();
   /** Opens Settings → Devices on a view. */
   readonly openDevices = output<DevicesView>();
@@ -546,7 +546,7 @@ export class SettingsModalComponent implements OnInit {
     { id: 'delivery', label: 'Delivery' },
     { id: 'forges', label: 'Forges' },
     { id: 'devices', label: 'Devices' },
-    { id: 'executor', label: 'Executor' },
+    { id: 'orchestrator', label: 'Orchestrator' },
     ...(this.ownerLogin() ? [{ id: 'name', label: 'Your name' }] : []),
     { id: 'workspace', label: 'Fleet' },
     { id: 'policy', label: 'Policy' },
@@ -636,14 +636,14 @@ export class SettingsModalComponent implements OnInit {
   readonly deviceIdleDays = signal(90);
   readonly defaultDeliveryMode = signal<DeliveryMode>('');
   readonly defaultMergeStyle = signal<MergeStyle>('squash');
-  readonly executorPolicyWrites = signal('tighten');
+  readonly orchestratorPolicyWrites = signal('tighten');
   /** The fleet workspace folder ('' = the top suggestion). */
   readonly workspaceFolder = signal('');
   /** The fleet's branch-name template ('' = Syre's default; SYR-3XZER). */
   readonly branchTemplate = signal('');
   readonly branchUser = signal('');
-  /** The machine new Executor chats run on ('' = the hub's own). */
-  readonly executorHost = signal('');
+  /** The machine new Orchestrator chats run on ('' = the hub's own). */
+  readonly orchestratorHost = signal('');
   readonly overrideSelfApprove = signal(false);
   readonly deliveryModeOptions = DELIVERY_MODE_OPTIONS;
   readonly mergeStyleOptions = MERGE_STYLE_OPTIONS;
@@ -686,8 +686,8 @@ export class SettingsModalComponent implements OnInit {
       this.deviceIdleDays.set(s.device_idle_days || 90);
       this.defaultDeliveryMode.set(s.default_delivery_mode || '');
       this.defaultMergeStyle.set(s.default_merge_style || 'squash');
-      this.executorPolicyWrites.set(s.executor_policy_writes || 'tighten');
-      this.executorHost.set(s.executor_worker_id || '');
+      this.orchestratorPolicyWrites.set(s.orchestrator_policy_writes || 'tighten');
+      this.orchestratorHost.set(s.orchestrator_worker_id || '');
       this.workspaceFolder.set(s.workspace_folder || '');
       this.branchTemplate.set(s.branch_template || '');
       this.branchUser.set(s.branch_user || '');
@@ -750,8 +750,8 @@ export class SettingsModalComponent implements OnInit {
         device_idle_days: Math.min(3650, Math.max(1, Math.round(this.deviceIdleDays() || 90))),
         default_delivery_mode: this.defaultDeliveryMode(),
         default_merge_style: this.defaultMergeStyle(),
-        executor_policy_writes: this.executorPolicyWrites(),
-        executor_worker_id: this.executorHost(),
+        orchestrator_policy_writes: this.orchestratorPolicyWrites(),
+        orchestrator_worker_id: this.orchestratorHost(),
         workspace_folder: this.workspaceFolder(),
         branch_template: this.branchTemplate(),
         override_self_approve: this.overrideSelfApprove(),

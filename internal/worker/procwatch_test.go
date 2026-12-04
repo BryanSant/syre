@@ -58,20 +58,20 @@ func TestProcWatchReportsDaemonExits(t *testing.T) {
 
 func TestUnderSSHDIgnoresNestedBridges(t *testing.T) {
 	byPID := map[int]procs.Proc{
-		1:   {PID: 1, PPID: 0, Name: "launchd"},
-		10:  {PID: 10, PPID: 1, Name: "sshd-session"},
-		11:  {PID: 11, PPID: 10, Name: "zsh", TTY: 1},           // direct interactive SSH shell
-		20:  {PID: 20, PPID: 1, Name: "sshd-session"},
-		21:  {PID: 21, PPID: 20, Name: "login"},
-		22:  {PID: 22, PPID: 21, Name: "-zsh", TTY: 2},          // macOS sshd-session -> login -> shell
-		30:  {PID: 30, PPID: 1, Name: "sshd-session"},
-		31:  {PID: 31, PPID: 30, Name: "sshd-session"},          // bsant@notty
-		32:  {PID: 32, PPID: 31, Name: "herdr"},                 // remote-client-bridge
-		33:  {PID: 33, PPID: 32, Name: "herdr"},                 // herdr server
-		34:  {PID: 34, PPID: 33, Name: "-zsh", TTY: 3},          // nested shell under bridge
-		40:  {PID: 40, PPID: 1, Name: "ghostty"},
-		41:  {PID: 41, PPID: 40, Name: "login"},
-		42:  {PID: 42, PPID: 41, Name: "-zsh", TTY: 4},          // local terminal
+		1:  {PID: 1, PPID: 0, Name: "launchd"},
+		10: {PID: 10, PPID: 1, Name: "sshd-session"},
+		11: {PID: 11, PPID: 10, Name: "zsh", TTY: 1}, // direct interactive SSH shell
+		20: {PID: 20, PPID: 1, Name: "sshd-session"},
+		21: {PID: 21, PPID: 20, Name: "login"},
+		22: {PID: 22, PPID: 21, Name: "-zsh", TTY: 2}, // macOS sshd-session -> login -> shell
+		30: {PID: 30, PPID: 1, Name: "sshd-session"},
+		31: {PID: 31, PPID: 30, Name: "sshd-session"}, // bsant@notty
+		32: {PID: 32, PPID: 31, Name: "herdr"},        // remote-client-bridge
+		33: {PID: 33, PPID: 32, Name: "herdr"},        // herdr server
+		34: {PID: 34, PPID: 33, Name: "-zsh", TTY: 3}, // nested shell under bridge
+		40: {PID: 40, PPID: 1, Name: "ghostty"},
+		41: {PID: 41, PPID: 40, Name: "login"},
+		42: {PID: 42, PPID: 41, Name: "-zsh", TTY: 4}, // local terminal
 	}
 	if !underSSHD(byPID[11], byPID) {
 		t.Error("direct sshd -> zsh should match")

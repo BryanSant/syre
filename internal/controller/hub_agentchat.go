@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -54,8 +54,8 @@ const (
 	// defaultAskUserTimeout bounds how long ask_user waits for the user.
 	defaultAskUserTimeout = 30 * time.Minute
 
-	// executorChatSetting stores the default executor chat's ID.
-	executorChatSetting = "executor_chat_id"
+	// orchestratorChatSetting stores the default orchestrator chat's ID.
+	orchestratorChatSetting = "orchestrator_chat_id"
 )
 
 // chatSendRequest is the browser chat.send payload (protocol.ChatSendPayload plus attachments).
@@ -197,7 +197,7 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	return out, ok
 }
 
-// syncTaskFromChatEvent keeps a non-ticket Executor-dispatched Task row in sync with its
+// syncTaskFromChatEvent keeps a non-ticket Orchestrator-dispatched Task row in sync with its
 // backing ChatSession so GetTaskResult/WaitForTask and Live Work reflect turn completion.
 func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
 	if cs.TaskID == "" || cs.TicketID != "" || cs.QuestionID != "" {
@@ -328,7 +328,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			h.recordChatTransition(ctx, cs, before.Status, *transition)
 		}
 		if cs.FleetTools && chatIdle(cs.Status) {
-			// The executor finished a turn: tell it what happened meanwhile.
+			// The orchestrator finished a turn: tell it what happened meanwhile.
 			h.scheduleDelivery()
 		}
 		if chatIdle(cs.Status) && !chatIdle(before.Status) {
@@ -724,7 +724,7 @@ func bestAccountTiered(accts []protocol.AgentAccount) (protocol.AgentAccount, bo
 }
 
 // defaultAgentTarget picks the worker and account for a new chat (and the default
-// executor): the hub's own machine if a connected worker runs there and has a
+// orchestrator): the hub's own machine if a connected worker runs there and has a
 // usable chat account; otherwise the first connected worker with a logged-in
 // claude; then the first with any logged-in chat-capable account; then any
 // chat-capable account whose login state is unknown.
@@ -956,7 +956,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		Effort:         cs.Effort,
 		ApprovalMode:   cs.ApprovalMode,
 		AgentSessionID: cs.AgentSessionID,
-		SystemPrompt:   executor.AgentSystemPrompt(cs.FleetTools, cs.Agent),
+		SystemPrompt:   orchestrator.AgentSystemPrompt(cs.FleetTools, cs.Agent),
 	}
 	var workerPermMode store.PermissionMode
 	if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
@@ -992,8 +992,8 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 			}
 		}
 	} else if cs.FleetTools {
-		// The executor's playbooks (SYR-BPFVN), installed by syred for the agent.
-		open.Skills = executor.ExecutorSkills(cs.Agent)
+		// The orchestrator's playbooks (SYR-BPFVN), installed by syred for the agent.
+		open.Skills = orchestrator.OrchestratorSkills(cs.Agent)
 	}
 	// The chat's MCP tools are relayed by syred over its link (SYR-DTN92): the agent
 	// never needs a network path to the hub. The bearer token only reaches this chat's
@@ -1209,7 +1209,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 
 // handleChatSend routes chat.send by the session's backend. Agent sessions go to
 // their worker; API-backend (and unknown, auto-created) sessions run the API-key
-// executor.
+// orchestrator.
 func (h *Hub) handleChatSend(ctx context.Context, c *browserClient, env protocol.Envelope) {
 	p, err := protocol.DecodePayload[chatSendRequest](env)
 	if err != nil || p.SessionID == "" || (strings.TrimSpace(p.Content) == "" && len(p.Attachments) == 0) {
@@ -1226,7 +1226,7 @@ func (h *Hub) handleChatSend(ctx context.Context, c *browserClient, env protocol
 	if orch == nil {
 		h.sendBrowserJSON(c, protocol.MsgChatError, protocol.ChatErrorPayload{
 			SessionID: p.SessionID,
-			Error:     "executor service not initialized",
+			Error:     "orchestrator service not initialized",
 		})
 		return
 	}
@@ -1744,7 +1744,7 @@ func chatTitleAcceptsAgent(cs store.ChatSession) bool {
 	if cs.TicketID != "" || cs.TitleSource == store.ChatTitleSourceUser {
 		return false
 	}
-	if cs.FleetTools && (cs.TitleSource == "" || strings.EqualFold(strings.TrimSpace(cs.Title), "executor")) {
+	if cs.FleetTools && (cs.TitleSource == "" || strings.EqualFold(strings.TrimSpace(cs.Title), "orchestrator")) {
 		return false
 	}
 	switch cs.TitleSource {

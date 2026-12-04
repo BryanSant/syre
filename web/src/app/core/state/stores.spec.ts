@@ -58,7 +58,7 @@ describe('FleetStore (Zoneless Signals)', () => {
       effective_dir: '/home/dev/syre',
       branch: 'feat/demo',
       mode: 'oneshot',
-      origin: 'executor',
+      origin: 'orchestrator',
       permission_mode: 'full_access',
       orphan_policy: 'fail',
       prompt: 'test',

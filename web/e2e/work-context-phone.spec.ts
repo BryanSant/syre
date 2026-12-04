@@ -141,11 +141,11 @@ test.describe('work context on a phone', () => {
     const btn = page.getByTestId('mobile-new-session');
     await expect(btn).toBeVisible();
     await expect(page.getByTestId('mobile-fleet-state')).toHaveText('FLEET: RUNNING');
-    // Thumb-reachable: a full touch target in the bottom area, beside Tell the executor.
+    // Thumb-reachable: a full touch target in the bottom area, beside Tell the orchestrator.
     const box = (await btn.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
-    const executor = (await page.getByTestId('mobile-executor').boundingBox())!;
-    expect(Math.abs(box.y - executor.y)).toBeLessThan(2);
+    const orchestrator = (await page.getByTestId('mobile-orchestrator').boundingBox())!;
+    expect(Math.abs(box.y - orchestrator.y)).toBeLessThan(2);
     expect(box.y).toBeGreaterThan(844 / 2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: path.join(SHOTS, 'inbox.png') });

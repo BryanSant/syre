@@ -2,16 +2,16 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { ChatMessage, ChatSession, ChatToolCard } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
 
-/** Is this a subscription-agent chat (vs the optional API-key executor)? */
+/** Is this a subscription-agent chat (vs the optional API-key orchestrator)? */
 export function isAgentChat(s: ChatSession | undefined | null): boolean {
   return !!s && (s.backend === 'agent' || (!s.backend && !!s.agent));
 }
 
 /**
- * Is this an executor chat (belongs in the pinned Executor tab, not a standalone
+ * Is this an orchestrator chat (belongs in the pinned Orchestrator tab, not a standalone
  * agent session tab in Live work)?
  */
-export function isExecutorChat(s: ChatSession | undefined | null): boolean {
+export function isOrchestratorChat(s: ChatSession | undefined | null): boolean {
   return !!s && (!isAgentChat(s) || !!s.fleet_tools);
 }
 
@@ -21,7 +21,7 @@ export const CHAT_CONNECTION_LOST_ERROR =
   'Connection to the hub was lost while waiting for a reply. The conversation will refresh when it reconnects.';
 
 @Injectable({ providedIn: 'root' })
-export class ExecutorStore {
+export class OrchestratorStore {
   private readonly api = inject(ApiClientService);
 
   readonly sessions = signal<ChatSession[]>([]);
@@ -68,9 +68,9 @@ export class ExecutorStore {
         return;
       }
       this.initialized = true;
-      // Pick the most recent executor chat on first load; never hijack a standalone
-      // agent chat from another tab. No executor chats yet: stay on the new-chat composer.
-      const preferred = list.find(isExecutorChat);
+      // Pick the most recent orchestrator chat on first load; never hijack a standalone
+      // agent chat from another tab. No orchestrator chats yet: stay on the new-chat composer.
+      const preferred = list.find(isOrchestratorChat);
       if (preferred) await this.selectSession(preferred.id);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Failed to load chat sessions');
@@ -78,7 +78,7 @@ export class ExecutorStore {
   }
 
   /**
-   * Loads the chat list without opening one, so views other than the executor chat
+   * Loads the chat list without opening one, so views other than the orchestrator chat
    * (Live work, Fleet, Work, Wall, the phone inbox) know every chat on a direct load.
    */
   async loadSessions(): Promise<void> {
@@ -112,7 +112,7 @@ export class ExecutorStore {
 
   /**
    * Inserts or merges a session pushed by the hub (fleet.update chat_session): chats created
-   * in another tab, by the CLI or by the executor appear without a reload. New chats go
+   * in another tab, by the CLI or by the orchestrator appear without a reload. New chats go
    * to the top; known ones keep their place.
    */
   upsertSession(session: ChatSession): void {
@@ -148,7 +148,7 @@ export class ExecutorStore {
       return;
     }
     if (this.activeSessionId() === sessionId) {
-      const next = remaining.find(isExecutorChat) ?? (!isExecutorChat(removed) ? remaining[0] : undefined);
+      const next = remaining.find(isOrchestratorChat) ?? (!isOrchestratorChat(removed) ? remaining[0] : undefined);
       if (next) await this.selectSession(next.id);
       else this.startDraft();
     }

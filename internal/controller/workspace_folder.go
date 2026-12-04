@@ -16,7 +16,7 @@ import (
 )
 
 // The fleet workspace folder (SYR-W3SVZ): one home-relative folder that means the same
-// on every machine, so an Executor chat sending work to several machines has one place
+// on every machine, so an Orchestrator chat sending work to several machines has one place
 // to start it. Stored as parts joined by "/" ("src", "source/repos").
 
 const workspaceFolderSetting = "workspace_folder"
@@ -133,12 +133,12 @@ func (h *Hub) chatWorkFolder(ctx context.Context, chatID string) string {
 	return h.workspaceFolder(ctx)
 }
 
-// defaultDispatchFolder is where Executor work without a repo starts: with machines to
+// defaultDispatchFolder is where Orchestrator work without a repo starts: with machines to
 // choose from, the chat's workspace folder (created where the work lands); for a chat
 // limited to one machine, and for everyone else, home as before.
 func (h *Hub) defaultDispatchFolder(ctx context.Context) (string, bool) {
 	o, ok := chatOriginFrom(ctx)
-	if !ok || !o.executor {
+	if !ok || !o.orchestrator {
 		return "~", false
 	}
 	if sc := h.scopeOfChat(ctx, o.id); sc.target.Kind == store.TargetMachine {

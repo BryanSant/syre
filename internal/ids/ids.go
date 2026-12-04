@@ -52,7 +52,7 @@ const (
 	MachineCredential Kind = "mc"
 	// Directive is a policy directive (machine pause/throttle/drain, provider disable, autopilot pause).
 	Directive Kind = "dr"
-	// Policy is an Executor set_policy change waiting for the user to approve it.
+	// Policy is an Orchestrator set_policy change waiting for the user to approve it.
 	Policy Kind = "pp"
 )
 

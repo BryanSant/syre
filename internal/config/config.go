@@ -51,10 +51,10 @@ type ControllerConfig struct {
 	// SessionsDir is where saved sessions (chat Markdown, terminal text) are written
 	// on the hub (SYR-3HRV2). Empty defaults to <home>/sessions (~/.syre/sessions);
 	// overridable via --sessions-dir or $SYRE_SESSIONS_DIR.
-	SessionsDir string         `yaml:"sessions_dir,omitempty" toml:"sessions_dir,omitempty"`
-	Executor    ExecutorConfig `yaml:"executor" toml:"executor"`
-	Forges      ForgesConfig   `yaml:"forges" toml:"forges"`
-	Editor      EditorConfig   `yaml:"editor" toml:"editor"`
+	SessionsDir  string             `yaml:"sessions_dir,omitempty" toml:"sessions_dir,omitempty"`
+	Orchestrator OrchestratorConfig `yaml:"orchestrator" toml:"orchestrator"`
+	Forges       ForgesConfig       `yaml:"forges" toml:"forges"`
+	Editor       EditorConfig       `yaml:"editor" toml:"editor"`
 }
 
 // EditorConfig configures "Open in editor" (SYR-KQNW8, SYR-1KFC1). Settings → Editor
@@ -91,8 +91,8 @@ const DefaultPort = "8420"
 // (--listen, listen_addr or `syre setup --lan`).
 const DefaultListenAddr = "127.0.0.1:" + DefaultPort
 
-// ExecutorConfig configures the built-in Executor Chat LLM backend.
-type ExecutorConfig struct {
+// OrchestratorConfig configures the built-in Orchestrator Chat LLM backend.
+type OrchestratorConfig struct {
 	Provider    string `yaml:"provider" toml:"provider"`         // "openai", "anthropic", "gemini"
 	BaseURL     string `yaml:"base_url" toml:"base_url"`         // Optional custom OpenAI-compatible / proxy URL
 	APIKey      string `yaml:"api_key" toml:"api_key"`           // Or read from env
@@ -117,7 +117,7 @@ type WorkerConfig struct {
 	CheckoutRoots    []string          `yaml:"checkout_roots" toml:"checkout_roots,omitempty"`
 	Tags             map[string]string `yaml:"tags" toml:"tags,omitempty"`
 	MaxConcurrent    int               `yaml:"max_concurrent" toml:"max_concurrent,omitempty"`
-	EnableMockDriver bool `yaml:"enable_mock_driver" toml:"enable_mock_driver,omitempty"`
+	EnableMockDriver bool              `yaml:"enable_mock_driver" toml:"enable_mock_driver,omitempty"`
 	// InheritShellEnv controls whether syred captures the user's login-shell
 	// environment (macOS/Linux) or fresh registry environment (Windows) for chat
 	// agents, verify commands, and CLI discovery (SYR-KC2P9). Nil defaults to true.
@@ -233,7 +233,7 @@ func DefaultControllerConfig() ControllerConfig {
 		// so a hub never resolves it against its working directory.
 		DBPath:        "syre.db",
 		EnableMCPHTTP: true,
-		Executor: ExecutorConfig{
+		Orchestrator: OrchestratorConfig{
 			Provider: "openai",
 		},
 	}
@@ -319,22 +319,22 @@ func applyControllerEnv(cfg *ControllerConfig) {
 		cfg.Editor.Command = v
 	}
 	if v := os.Getenv("SYRE_LLM_PROVIDER"); v != "" {
-		cfg.Executor.Provider = v
+		cfg.Orchestrator.Provider = v
 	}
 	if v := os.Getenv("SYRE_LLM_BASE_URL"); v != "" {
-		cfg.Executor.BaseURL = v
+		cfg.Orchestrator.BaseURL = v
 	}
 	if v := os.Getenv("SYRE_LLM_API_KEY"); v != "" {
-		cfg.Executor.APIKey = v
+		cfg.Orchestrator.APIKey = v
 	}
 	if v := os.Getenv("SYRE_LLM_MODEL"); v != "" {
-		cfg.Executor.Model = v
+		cfg.Orchestrator.Model = v
 	}
 	if v := os.Getenv("SYRE_LLM_MAX_TOKENS"); v != "" {
 		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-			cfg.Executor.MaxTokens = n
+			cfg.Orchestrator.MaxTokens = n
 		} else {
-			cfg.Executor.MaxTokens = -1 // rejected by Validate
+			cfg.Orchestrator.MaxTokens = -1 // rejected by Validate
 		}
 	}
 	if v := os.Getenv("SYRE_GITHUB_CLIENT_ID"); v != "" {
@@ -344,18 +344,18 @@ func applyControllerEnv(cfg *ControllerConfig) {
 		cfg.Forges.GitLabClientID = strings.TrimSpace(v)
 	}
 	// Fallback provider-specific API keys if SYRE_LLM_API_KEY is unset.
-	if cfg.Executor.APIKey == "" {
-		switch strings.ToLower(cfg.Executor.Provider) {
+	if cfg.Orchestrator.APIKey == "" {
+		switch strings.ToLower(cfg.Orchestrator.Provider) {
 		case "anthropic":
-			cfg.Executor.APIKey = os.Getenv("ANTHROPIC_API_KEY")
+			cfg.Orchestrator.APIKey = os.Getenv("ANTHROPIC_API_KEY")
 		case "gemini":
 			if v := os.Getenv("GEMINI_API_KEY"); v != "" {
-				cfg.Executor.APIKey = v
+				cfg.Orchestrator.APIKey = v
 			} else {
-				cfg.Executor.APIKey = os.Getenv("GOOGLE_API_KEY")
+				cfg.Orchestrator.APIKey = os.Getenv("GOOGLE_API_KEY")
 			}
 		default:
-			cfg.Executor.APIKey = os.Getenv("OPENAI_API_KEY")
+			cfg.Orchestrator.APIKey = os.Getenv("OPENAI_API_KEY")
 		}
 	}
 }

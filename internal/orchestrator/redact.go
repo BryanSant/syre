@@ -1,4 +1,4 @@
-package executor
+package orchestrator
 
 import (
 	"regexp"
@@ -19,7 +19,7 @@ const redacted = "[REDACTED]"
 
 // RedactSecrets removes the given secret values and anything that looks like a
 // credential from s. It is applied to every error before it leaves the
-// executor (OnError callbacks and returned errors), because those strings
+// orchestrator (OnError callbacks and returned errors), because those strings
 // are broadcast to browsers and MCP callers.
 func RedactSecrets(s string, secrets ...string) string {
 	for _, sec := range secrets {

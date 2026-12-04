@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatSession, Task, Worker } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { ActivityStore } from '../../core/state/activity.store';
-import { ExecutorStore } from '../../core/state/executor.store';
+import { OrchestratorStore } from '../../core/state/orchestrator.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { WorkItem } from '../../core/state/work-logic';
 import { resetTooltipWarmState } from '../../shared/tooltip.directive';
@@ -147,7 +147,7 @@ describe('work-tab-labels (SYR-54VXE)', () => {
 
   it('adds the short uppercase ID only to open tabs that share a label', () => {
     const tabs = disambiguateTabLabels([
-      { id: 'executor', sid: '', label: 'Executor' },
+      { id: 'orchestrator', sid: '', label: 'Orchestrator' },
       { id: '1', sid: 't-p11j6', label: 'syre' },
       { id: '2', sid: 't-9k2m1', label: 'syre' },
       { id: '3', sid: 't-abc12', label: 'Unique title' },
@@ -155,7 +155,7 @@ describe('work-tab-labels (SYR-54VXE)', () => {
       { id: '5', sid: 'c-222bb', label: 'Refactor the session tab labe…' },
     ]);
     expect(tabs.map((t) => t.label)).toEqual([
-      'Executor',
+      'Orchestrator',
       'syre · T-P11J6',
       'syre · T-9K2M1',
       'Unique title',
@@ -235,7 +235,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     fleet.upsertTask(
       task('t3', 't-sh001', { agent: 'shell', session_kind: 'terminal', title: '' }),
     );
-    TestBed.inject(ExecutorStore).sessions.set([
+    TestBed.inject(OrchestratorStore).sessions.set([
       {
         id: 'c1',
         sid: 'c-ab12c',
@@ -343,20 +343,20 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     expect(label('k4')).not.toContain('tmp');
   });
 
-  it('uses crown.svg for the Executor tab icon', () => {
+  it('uses crown.svg for the Orchestrator tab icon', () => {
     const fixture = TestBed.createComponent(WorkViewComponent);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    const cmdTab = el.querySelector('[data-tab="executor"] [role="tab"]') as HTMLButtonElement;
+    const cmdTab = el.querySelector('[data-tab="orchestrator"] [role="tab"]') as HTMLButtonElement;
     const img = cmdTab.querySelector('img');
     expect(img).toBeTruthy();
     expect(img?.getAttribute('src')).toBe('crown.svg');
     expect(img?.getAttribute('alt')).toBe('');
     expect(cmdTab.querySelector('app-icon')).toBeNull();
-    expect(cmdTab.classList.contains('sy-work-tab-executor')).toBe(true);
+    expect(cmdTab.classList.contains('sy-work-tab-orchestrator')).toBe(true);
   });
 
-  it('pins the Executor tab to the left of the scroll-left button and outside the scroll viewport', () => {
+  it('pins the Orchestrator tab to the left of the scroll-left button and outside the scroll viewport', () => {
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker(worker);
     fleet.upsertTask(task('t1', 't-p11j6', { title: 'First task' }));
@@ -372,10 +372,10 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
 
     const strip = el.querySelector('[data-testid="work-tabs"]') as HTMLElement;
     const tablist = strip.querySelector('[role="tablist"]') as HTMLElement;
-    const execTab = strip.querySelector('[data-tab="executor"] [role="tab"]') as HTMLElement;
+    const execTab = strip.querySelector('[data-tab="orchestrator"] [role="tab"]') as HTMLElement;
     const viewport = strip.querySelector('.sy-tab-viewport') as HTMLElement;
 
-    // Executor lives in the pinned tablist outside the scrollable viewport; other tabs live inside the viewport and are aria-owned by the tablist.
+    // Orchestrator lives in the pinned tablist outside the scrollable viewport; other tabs live inside the viewport and are aria-owned by the tablist.
     expect(tablist.contains(execTab)).toBe(true);
     expect(viewport.contains(execTab)).toBe(false);
     expect(tablist.getAttribute('aria-owns')).toBe('sy-ctab-t1 sy-ctab-t2');
@@ -384,7 +384,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     // Tablist still owns no non-tab buttons (close/scroll/new).
     expect(tablist.querySelectorAll('button:not([role="tab"])').length).toBe(0);
 
-    // When overflowing, DOM order is: pinned Executor, Scroll tabs left (<), viewport, Scroll tabs right (>).
+    // When overflowing, DOM order is: pinned Orchestrator, Scroll tabs left (<), viewport, Scroll tabs right (>).
     fixture.componentInstance.tabsOverflow.set(true);
     fixture.detectChanges();
     const children = Array.from(strip.children);
@@ -395,7 +395,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     expect(children.indexOf(viewport)).toBeLessThan(children.indexOf(rightBtn));
   });
 
-  it('Command + button directly opens New agent chat and Executor header has no Terminal button (SYR-82KQ8)', () => {
+  it('Command + button directly opens New agent chat and Orchestrator header has no Terminal button (SYR-82KQ8)', () => {
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker(worker);
     const ui = TestBed.inject(ViewUiStore);
@@ -583,7 +583,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
         ...worker,
         metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, load_avg: 0, open_chats: ['c-done'] },
       });
-      TestBed.inject(ExecutorStore).sessions.set([
+      TestBed.inject(OrchestratorStore).sessions.set([
         {
           id: 'c-done',
           sid: 'c-done1',
@@ -695,7 +695,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
 
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker(worker);
-    TestBed.inject(ExecutorStore).sessions.set(sessions);
+    TestBed.inject(OrchestratorStore).sessions.set(sessions);
 
     const fixture = TestBed.createComponent(WorkViewComponent);
     fixture.detectChanges();
@@ -765,7 +765,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
 
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker(worker);
-    const orch = TestBed.inject(ExecutorStore);
+    const orch = TestBed.inject(OrchestratorStore);
     orch.sessions.set([chat]);
 
     const fixture = TestBed.createComponent(WorkViewComponent);
@@ -774,9 +774,9 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     const cmp = fixture.componentInstance;
     const el = fixture.nativeElement as HTMLElement;
 
-    // Context menu: Executor cannot be renamed; chat tab can.
+    // Context menu: Orchestrator cannot be renamed; chat tab can.
     const ctxEv = new MouseEvent('contextmenu');
-    const execMenu = cmp.tabMenuFor(cmp.executorTab())(ctxEv) ?? [];
+    const execMenu = cmp.tabMenuFor(cmp.orchestratorTab())(ctxEv) ?? [];
     expect(execMenu.some((e) => !('type' in e) && e.id === 'tab-rename')).toBe(false);
     const chatTab = cmp.scrollableTabs().find((t) => t.id === 'chat-ren')!;
     const chatMenu = cmp.tabMenuFor(chatTab)(ctxEv) ?? [];

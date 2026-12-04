@@ -15,7 +15,7 @@ export const FIRST_RUN_SUGGESTIONS = [
 
 /**
  * Work on a fresh hub: what Syre is, and "Add this machine" (the hub starts this
- * machine's syred, as the Add Machine dialog does). The executor needs a machine
+ * machine's syred, as the Add Machine dialog does). The orchestrator needs a machine
  * to run on, so the composer stays disabled until one is online.
  */
 @Component({
@@ -28,18 +28,18 @@ export const FIRST_RUN_SUGGESTIONS = [
     <div class="flex-1 w-full max-w-[760px] mx-auto px-6 pt-10 pb-4 flex flex-col gap-5" data-testid="first-run">
       <h1 class="m-0 fs-26 font-semibold tracking-tight text-[var(--sy-text)]">Welcome to Syre</h1>
       <p class="m-0 fs-15 leading-relaxed text-[var(--sy-text-secondary)]">
-        Syre runs coding agents on your own machines with the subscriptions you already have. You chat with the executor here; it sends
+        Syre runs coding agents on your own machines with the subscriptions you already have. You chat with the orchestrator here; it sends
         work to agents across your machines, and you can watch, answer their questions, or take over at any time.
       </p>
 
       @if (online()) {
         <div class="flex items-center gap-2 whitespace-nowrap rounded-[var(--sy-radius-lg)] bg-[var(--sy-green-soft)] px-4 py-3.5 fs-13.5 text-[var(--sy-green)]" role="status" data-testid="first-run-online">
           <app-icon name="check" [size]="13" />
-          <span class="min-w-0 truncate">{{ online()!.name }} is online. Ask the executor for anything below.</span>
+          <span class="min-w-0 truncate">{{ online()!.name }} is online. Ask the orchestrator for anything below.</span>
         </div>
       } @else {
         <section class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-5 py-4 flex flex-col gap-3" aria-labelledby="sy-first-run-step">
-          <h2 id="sy-first-run-step" class="m-0 fs-13 font-normal text-[var(--sy-text-secondary)]">Step 1 · The executor needs a machine to run on</h2>
+          <h2 id="sy-first-run-step" class="m-0 fs-13 font-normal text-[var(--sy-text-secondary)]">Step 1 · The orchestrator needs a machine to run on</h2>
           <div class="flex flex-wrap items-center gap-3">
             <div class="flex-1 min-w-[220px]">
               <div class="font-semibold text-[var(--sy-text)]">This machine{{ local()?.hostname ? ' (' + local()!.hostname + ')' : '' }}</div>
@@ -78,14 +78,14 @@ export const FIRST_RUN_SUGGESTIONS = [
 
     <form class="w-full max-w-[760px] mx-auto px-6 pb-5 shrink-0" (submit)="$event.preventDefault(); submit()">
       <div class="rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] px-4 py-3 shadow-[var(--sy-shadow-composer)]" [class.opacity-60]="!online()">
-        <label class="sy-sr-only" for="sy-first-run-composer">Message the executor</label>
+        <label class="sy-sr-only" for="sy-first-run-composer">Message the orchestrator</label>
         <textarea
           id="sy-first-run-composer"
           rows="2"
           class="w-full resize-none bg-transparent fs-14 text-[var(--sy-text)] placeholder:text-[var(--sy-text-muted)] outline-none"
           data-testid="first-run-composer"
           [disabled]="!online()"
-          [placeholder]="online() ? 'Ask anything, queue new work, @ a machine or file…' : 'Add a machine to start chatting with the executor'"
+          [placeholder]="online() ? 'Ask anything, queue new work, @ a machine or file…' : 'Add a machine to start chatting with the orchestrator'"
           [value]="draft()"
           (input)="draft.set($any($event.target).value)"
           (keydown.enter)="onEnter($any($event))"

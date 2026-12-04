@@ -52,7 +52,7 @@ func TestTaskDigestStoredAndExposed(t *testing.T) {
 		Model:    "opus",
 		Workdir:  "/work",
 		Mode:     protocol.TaskModeOneshot,
-		Origin:   protocol.TaskOriginExecutor,
+		Origin:   protocol.TaskOriginOrchestrator,
 		Prompt:   "rotate tokens",
 		Status:   protocol.TaskStatusRunning,
 	}

@@ -1,17 +1,17 @@
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { Task } from '../models/syre.models';
-import { ExecutorStore } from '../state/executor.store';
+import { OrchestratorStore } from '../state/orchestrator.store';
 
 /**
  * Opening a session from anywhere (a notification, the audit log, Your actions, a dialog):
- * every session is a tab in Work at /work/<sid>; executor conversations open in
- * Command's pinned executor tab.
+ * every session is a tab in Work at /work/<sid>; orchestrator conversations open in
+ * Command's pinned orchestrator tab.
  */
 @Injectable({ providedIn: 'root' })
 export class SessionNavService {
   private readonly router = inject(Router);
-  private readonly orch = inject(ExecutorStore);
+  private readonly orch = inject(OrchestratorStore);
 
   openTask(task: Pick<Task, 'sid'>): void {
     if (task.sid) void this.router.navigate(['/work', task.sid]);

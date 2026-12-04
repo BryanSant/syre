@@ -6,7 +6,7 @@ import { Ticket, Worker } from '../core/models/syre.models';
 import { ApiClientService, ApiError } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { AgentChatStore } from '../core/state/agent-chat.store';
-import { ExecutorStore } from '../core/state/executor.store';
+import { OrchestratorStore } from '../core/state/orchestrator.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { TicketStore } from '../core/state/ticket.store';
 import { resetTooltipWarmState } from '../shared/tooltip.directive';
@@ -92,7 +92,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     accounts.byWorker.set({ [FIXTURE_WORKER_ID]: [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()] });
     const agentChat = TestBed.inject(AgentChatStore);
     sendTurn = vi.spyOn(agentChat, 'send').mockReturnValue(true);
-    TestBed.inject(ExecutorStore).activeSessionId.set('exec-chat-1');
+    TestBed.inject(OrchestratorStore).activeSessionId.set('exec-chat-1');
   });
 
   afterEach(() => {
@@ -173,7 +173,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     });
     expect(sendTurn).toHaveBeenCalledTimes(1);
     expect(sendTurn).toHaveBeenCalledWith(expect.objectContaining({ id: 'chat-1', sid: 'c-new01' }), 'Fix the flaky test', []);
-    expect(TestBed.inject(ExecutorStore).activeSessionId()).toBe('exec-chat-1');
+    expect(TestBed.inject(OrchestratorStore).activeSessionId()).toBe('exec-chat-1');
   });
 
   it('starts a blank chat session with an empty prompt from the single primary button without sending a turn', async () => {
@@ -191,7 +191,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     expect(sendTurn).not.toHaveBeenCalled();
     expect(host.started).toEqual(['c-new01']);
     expect(host.closed).toBe(1);
-    expect(TestBed.inject(ExecutorStore).activeSessionId()).toBe('exec-chat-1');
+    expect(TestBed.inject(OrchestratorStore).activeSessionId()).toBe('exec-chat-1');
   });
 
   it('switching account sends that account’s agent and defaults', async () => {

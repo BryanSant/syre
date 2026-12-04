@@ -16,7 +16,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
 
 /**
  * The phone default: watch and answer. Everything that needs you, a glance at live work
- * and reviews, the executor one tap away, and the quiet emergency brake at the bottom.
+ * and reviews, the orchestrator one tap away, and the quiet emergency brake at the bottom.
  * No board, wall or placement editing on a phone.
  */
 @Component({
@@ -101,7 +101,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
           <app-icon name="plus" [size]="14" />New session
         </button>
       }
-      <a class="sy-btn sy-btn-soft flex-1 min-w-0 h-[44px] no-underline" routerLink="/work" data-testid="mobile-executor">Tell the executor…</a>
+      <a class="sy-btn sy-btn-soft flex-1 min-w-0 h-[44px] no-underline" routerLink="/work" data-testid="mobile-orchestrator">Tell the orchestrator…</a>
     </div>
     <div class="px-4 pb-4 shrink-0 text-center">
       @if (!ui.firstRun()) {

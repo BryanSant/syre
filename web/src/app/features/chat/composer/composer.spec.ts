@@ -253,7 +253,7 @@ describe('ChatComposerComponent', () => {
 
   it('does not read or write sessionStorage when persistDraft is false', async () => {
     sessionStorage.clear();
-    sessionStorage.setItem('syre.draft.new', 'executor draft');
+    sessionStorage.setItem('syre.draft.new', 'orchestrator draft');
     const { host, render, $ } = await setup();
     host.persistDraft.set(false);
     await render();
@@ -261,7 +261,7 @@ describe('ChatComposerComponent', () => {
     ta.value = 'modal prompt';
     ta.dispatchEvent(new Event('input'));
     await render();
-    expect(sessionStorage.getItem('syre.draft.new')).toBe('executor draft');
+    expect(sessionStorage.getItem('syre.draft.new')).toBe('orchestrator draft');
     sessionStorage.clear();
   });
 

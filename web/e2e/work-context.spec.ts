@@ -148,7 +148,7 @@ interface ChatRow {
  * Ends every session still open, so Live work shows its empty state with the Terminal
  * button: tasks are cancelled; agent chats still open on a machine (or busy) are deleted,
  * since a chat's engine stays open after its turn (an autopilot run leaves one). The
- * executor chat (fleet tools) is left alone.
+ * orchestrator chat (fleet tools) is left alone.
  */
 async function endLiveSessions(env: E2EEnv): Promise<void> {
   const done = ['completed', 'failed', 'canceled'];

@@ -10,7 +10,7 @@ import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { chatAlive } from '../../core/state/activity-logic';
 import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
 import { FleetStore } from '../../core/state/fleet.store';
-import { ExecutorStore, isAgentChat, isExecutorChat } from '../../core/state/executor.store';
+import { OrchestratorStore, isAgentChat, isOrchestratorChat } from '../../core/state/orchestrator.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ViewUiStore } from '../../views/view-ui.store';
 import { ALL_MACHINES, MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
@@ -116,7 +116,7 @@ export function chatTitleFrom(text: string): string {
           <sy-popover label="Chats" placement="bottom-start" panelClass="w-[340px] max-h-[420px] overflow-y-auto" [(open)]="switcherOpen">
             <button type="button" syPopoverTrigger class="sy-btn gap-2 -ml-1.5 max-w-[38vw] sm:max-w-[min(46vw,320px)]" data-testid="chat-switcher" [attr.aria-label]="'Chat: ' + title()">
               @if (active(); as s) {
-                <app-icon [name]="s.agent || 'executor'" [size]="18" />
+                <app-icon [name]="s.agent || 'orchestrator'" [size]="18" />
               }
               <span class="truncate fs-13 font-semibold text-[var(--sy-text)]">{{ title() }}</span>
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" class="shrink-0 opacity-70">
@@ -148,7 +148,7 @@ export function chatTitleFrom(text: string): string {
                 [attr.data-chat]="s.id"
                 (click)="select(s)"
               >
-                <app-icon [name]="s.agent || 'executor'" [size]="16" />
+                <app-icon [name]="s.agent || 'orchestrator'" [size]="16" />
                 <span class="flex-1 min-w-0">
                   <span class="sy-menu-label block truncate">{{ s.title }}</span>
                   <span class="sy-menu-desc block truncate">{{ sessionSubtitle(s) }}</span>
@@ -175,7 +175,7 @@ export function chatTitleFrom(text: string): string {
                   [attr.data-chat]="s.id"
                   (click)="openStandalone(s)"
                 >
-                  <app-icon [name]="s.agent || 'executor'" [size]="16" />
+                  <app-icon [name]="s.agent || 'orchestrator'" [size]="16" />
                   <span class="flex-1 min-w-0">
                     <span class="sy-menu-label block truncate">{{ s.title }}</span>
                     <span class="sy-menu-desc block truncate">{{ sessionSubtitle(s) }}</span>
@@ -212,16 +212,16 @@ export function chatTitleFrom(text: string): string {
             @if (causeText()) {
               <span class="hidden lg:inline truncate fs-11 text-[var(--sy-text-muted)]" data-testid="header-cause">{{ causeText() }}</span>
             }
-            @if (executorHostName(); as host) {
+            @if (orchestratorHostName(); as host) {
               <button
                 type="button"
                 class="hidden md:inline-flex items-center gap-1 truncate fs-11 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]"
-                data-testid="executor-host"
-                syTooltip="The machine this Executor runs on. Change it in Settings → Executor"
-                (click)="ui.openSettings('executor')"
+                data-testid="orchestrator-host"
+                syTooltip="The machine this Orchestrator runs on. Change it in Settings → Orchestrator"
+                (click)="ui.openSettings('orchestrator')"
               >
                 <app-icon name="server" [size]="14" />
-                Executor on {{ host }}
+                Orchestrator on {{ host }}
               </button>
             }
             <sy-session-token-meter class="hidden sm:inline" [totals]="tokensFromChat(s)" />
@@ -310,7 +310,7 @@ export function chatTitleFrom(text: string): string {
 
       @if (hostBanner(); as b) {
         <div class="relative sy-chat-channel w-full mx-auto px-4">
-          <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[var(--sy-amber)]" data-testid="executor-host-banner">
+          <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[var(--sy-amber)]" data-testid="orchestrator-host-banner">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ b }}</span>
           </div>
@@ -348,7 +348,7 @@ export function chatTitleFrom(text: string): string {
                 [mode]="isApiChat() ? 'api' : 'agent'"
                 [busy]="busy()"
                 [contextLocked]="!!active()"
-                [scopeMode]="isExecutorChat()"
+                [scopeMode]="isOrchestratorChat()"
                 [scope]="scope()"
                 (scopeChange)="onScopeChange($event)"
                 [workFolder]="workFolder()"
@@ -372,7 +372,7 @@ export function chatTitleFrom(text: string): string {
               [mode]="isApiChat() ? 'api' : 'agent'"
               [busy]="busy()"
               [contextLocked]="false"
-              [scopeMode]="isExecutorChat()"
+              [scopeMode]="isOrchestratorChat()"
               [scope]="scope()"
               (scopeChange)="onScopeChange($event)"
               [workFolder]="workFolder()"
@@ -396,7 +396,7 @@ export function chatTitleFrom(text: string): string {
 })
 export class ChatViewComponent implements OnInit {
   readonly tokensFromChat = tokensFromChat;
-  readonly orch = inject(ExecutorStore);
+  readonly orch = inject(OrchestratorStore);
   readonly activityStore = inject(ActivityStore);
   readonly agentChat = inject(AgentChatStore);
   readonly accounts = inject(AgentAccountsStore);
@@ -406,7 +406,7 @@ export class ChatViewComponent implements OnInit {
   readonly composer = viewChild(ChatComposerComponent);
   readonly transcriptView = viewChild(ChatTranscriptComponent);
 
-  /** Disabled when hosted inside the pinned Executor tab, which is never renameable. */
+  /** Disabled when hosted inside the pinned Orchestrator tab, which is never renameable. */
   readonly allowRename = input(true);
 
   readonly switcherOpen = signal(false);
@@ -422,7 +422,7 @@ export class ChatViewComponent implements OnInit {
     return s ? (this.chatFolders()[s.id] ?? this.fleetFolder()) : this.pendingFolder() || this.fleetFolder();
   });
 
-  /** A new Executor chat's machines, saved once the chat exists. */
+  /** A new Orchestrator chat's machines, saved once the chat exists. */
   readonly pendingScope = signal<MachineTarget>(ALL_MACHINES);
   readonly selection = signal<ComposerSelection>(emptySelection());
   private draftSeeded = false;
@@ -434,12 +434,12 @@ export class ChatViewComponent implements OnInit {
   ];
 
   readonly active = computed(() => this.orch.sessions().find((s) => s.id === this.orch.activeSessionId()) ?? null);
-  /** Executor chats shown in the switcher (newest first). */
+  /** Orchestrator chats shown in the switcher (newest first). */
   readonly switcherSessions = computed(() => {
     const activeId = this.orch.activeSessionId();
     return this.orch
       .sessions()
-      .filter((s) => isExecutorChat(s) || s.id === activeId)
+      .filter((s) => isOrchestratorChat(s) || s.id === activeId)
       .sort((a, b) => Date.parse(b.updated_at || b.created_at || '') - Date.parse(a.updated_at || a.created_at || ''));
   });
   /** Standalone agent chats (including dormant history) shown under "Agent chats" in the switcher. */
@@ -447,7 +447,7 @@ export class ChatViewComponent implements OnInit {
     const activeId = this.orch.activeSessionId();
     return this.orch
       .sessions()
-      .filter((s) => isAgentChat(s) && !isExecutorChat(s) && s.id !== activeId)
+      .filter((s) => isAgentChat(s) && !isOrchestratorChat(s) && s.id !== activeId)
       .sort((a, b) => Date.parse(b.updated_at || b.created_at || '') - Date.parse(a.updated_at || a.created_at || ''))
       .slice(0, 20);
   });
@@ -462,7 +462,7 @@ export class ChatViewComponent implements OnInit {
   });
   readonly isApiChat = computed(() => !!this.active() && !isAgentChat(this.active()));
   readonly isAgent = computed(() => !!this.active() && isAgentChat(this.active()));
-  readonly canRename = computed(() => this.allowRename() && !!this.active() && !isExecutorChat(this.active()));
+  readonly canRename = computed(() => this.allowRename() && !!this.active() && !isOrchestratorChat(this.active()));
   readonly slashCommands = computed(() =>
     buildChatSlashCommands({
       hasActiveChat: !!this.active(),
@@ -474,36 +474,36 @@ export class ChatViewComponent implements OnInit {
   readonly ui = inject(ViewUiStore);
   private readonly api = inject(ApiClientService);
 
-  /** The machine an open Executor chat runs on (read-only; set in Settings, SYR-CNMDK). */
-  readonly executorHostName = computed(() => {
+  /** The machine an open Orchestrator chat runs on (read-only; set in Settings, SYR-CNMDK). */
+  readonly orchestratorHostName = computed(() => {
     const s = this.active();
     if (!s || !isAgentChat(s) || !s.fleet_tools) return '';
     return this.fleet.workersById()[s.worker_id ?? '']?.name || s.worker_id || '';
   });
 
-  /** The Executor's machine is offline, or the chosen one was and this chat fell back. */
+  /** The Orchestrator's machine is offline, or the chosen one was and this chat fell back. */
   readonly hostBanner = computed(() => {
     const s = this.active();
     if (!s || !isAgentChat(s) || !s.fleet_tools) return '';
     const byId = this.fleet.workersById();
     const host = byId[s.worker_id ?? ''];
-    if (host && host.status !== 'online') return `${host.name} is offline: the Executor can't run until it is back.`;
-    const chosen = this.fleet.settings().executor_worker_id;
+    if (host && host.status !== 'online') return `${host.name} is offline: the Orchestrator can't run until it is back.`;
+    const chosen = this.fleet.settings().orchestrator_worker_id;
     const want = chosen ? byId[chosen] : undefined;
     if (want && host && want.id !== host.id && want.status !== 'online') {
-      return `${want.name} (Settings → Executor) is offline, so this chat runs on ${host.name}.`;
+      return `${want.name} (Settings → Orchestrator) is offline, so this chat runs on ${host.name}.`;
     }
     return '';
   });
 
-  /** Where a new Executor chat will run: the chosen machine while it is online. */
-  private readonly executorDraftHost = computed(() => {
-    const chosen = this.fleet.settings().executor_worker_id;
+  /** Where a new Orchestrator chat will run: the chosen machine while it is online. */
+  private readonly orchestratorDraftHost = computed(() => {
+    const chosen = this.fleet.settings().orchestrator_worker_id;
     return chosen && this.fleet.workersById()[chosen]?.status === 'online' ? chosen : '';
   });
 
-  /** An Executor chat (fleet tools on): its machine chip is where its work may go (SYR-FJA2T). */
-  readonly isExecutorChat = computed(() => {
+  /** An Orchestrator chat (fleet tools on): its machine chip is where its work may go (SYR-FJA2T). */
+  readonly isOrchestratorChat = computed(() => {
     const s = this.active();
     return s ? isAgentChat(s) && !!s.fleet_tools : true;
   });
@@ -571,7 +571,7 @@ export class ChatViewComponent implements OnInit {
   readonly bannerError = computed(() => this.agentChat.error() || this.orch.error());
 
   constructor() {
-    // An Executor chat's machines (later changes arrive over the socket) and folder.
+    // An Orchestrator chat's machines (later changes arrive over the socket) and folder.
     effect(() => {
       const s = this.active();
       if (s && isAgentChat(s) && s.fleet_tools) {
@@ -614,7 +614,7 @@ export class ChatViewComponent implements OnInit {
       const loaded = this.accounts.loaded();
       const byWorker = this.accounts.byWorker();
       this.fleet.workers();
-      this.executorDraftHost();
+      this.orchestratorDraftHost();
       if (s) {
         this.draftSeeded = false;
         return;
@@ -651,11 +651,11 @@ export class ChatViewComponent implements OnInit {
     const cur = this.selection();
     const curAccounts = this.accounts.accountsFor(cur.workerId);
     // Keep a valid user choice; re-seed when nothing is chosen or it vanished.
-    const host = this.executorDraftHost();
+    const host = this.orchestratorDraftHost();
     if (this.draftSeeded && cur.accountId && curAccounts.some((a) => a.id === cur.accountId) && (!host || cur.workerId === host)) return;
     const last = loadLastSelection();
     const settings = this.fleet.settings();
-    // A new Executor chat runs where Settings → Executor says (SYR-CNMDK).
+    // A new Orchestrator chat runs where Settings → Orchestrator says (SYR-CNMDK).
     let workerId = (host && this.accounts.accountsFor(host).length ? host : '') || cur.workerId || last.workerId || this.fleet.resolveSessionDefaults().machine_id || '';
     if (haveAccounts && this.accounts.accountsFor(workerId).length === 0) {
       workerId = this.accounts.all()[0]?.workerId ?? workerId;
@@ -696,7 +696,7 @@ export class ChatViewComponent implements OnInit {
   }
 
   sessionSubtitle(s: ChatSession): string {
-    if (!isAgentChat(s)) return 'API-key executor';
+    if (!isAgentChat(s)) return 'API-key orchestrator';
     const acct = s.worker_id ? this.accounts.find(s.worker_id, s.account_id || '') : undefined;
     const host = s.worker_id ? this.fleet.workersById()[s.worker_id]?.name : '';
     return [acct?.label || s.account_id || s.agent, host].filter(Boolean).join(' · ');
@@ -885,7 +885,7 @@ export class ChatViewComponent implements OnInit {
     }
   }
 
-  /** An Executor chat's workspace folder: saved now for a chat, kept for a new one. */
+  /** An Orchestrator chat's workspace folder: saved now for a chat, kept for a new one. */
   async onWorkFolderChange(folder: string): Promise<void> {
     const s = this.active();
     if (!s) {
@@ -900,7 +900,7 @@ export class ChatViewComponent implements OnInit {
     }
   }
 
-  /** Where an Executor chat may send work: saved now for a chat, kept for a new one. */
+  /** Where an Orchestrator chat may send work: saved now for a chat, kept for a new one. */
   async onScopeChange(t: MachineTarget): Promise<void> {
     const s = this.active();
     if (!s) {

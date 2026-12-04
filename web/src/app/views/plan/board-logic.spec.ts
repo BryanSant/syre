@@ -42,7 +42,7 @@ function adHoc(partial: Partial<WorkItem> & Pick<WorkItem, 'id' | 'title'>): Wor
     occupiesSlot: true,
     stale: false,
     observed: false,
-    origin: 'executor',
+    origin: 'orchestrator',
     goal: '',
     now: 'Working',
     questions: 0,

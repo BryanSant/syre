@@ -14,7 +14,7 @@ import (
 )
 
 // MCP tools for human control: recent_events everywhere; intervention tools the
-// executor uses when the user tells it to (suspend, veto, drain, pause); and, on the
+// orchestrator uses when the user tells it to (suspend, veto, drain, pause); and, on the
 // per-chat endpoint, request_user_action and release_hold. Undoing what the user did
 // (resume, resume everything, undrain, release a hold) needs the user's confirmation:
 // per-chat endpoints ask in the chat; the external MCP server refuses and points to the UI.
@@ -192,7 +192,7 @@ func (c *RemoteFleetClient) ResumeEverything(ctx context.Context) (FleetPauseSta
 // nil when confirmed. A nil confirmFunc refuses (no way to ask).
 type confirmFunc func(ctx context.Context, question string) error
 
-var errNeedsUI = errors.New("this undoes something the user did: only the user can do it, in the Syre UI (or by telling an executor chat, which asks them to confirm)")
+var errNeedsUI = errors.New("this undoes something the user did: only the user can do it, in the Syre UI (or by telling an orchestrator chat, which asks them to confirm)")
 
 const recentEventsDescription = "Recent fleet events with attribution: what the user did (Syre UI, CLI, Syre terminals), holds, open requests, vetoes, pauses and failures — who caused each change and how sure Syre is. " +
 	"Call it BEFORE investigating anything that changed unexpectedly (a service stopped, a session ended, a port closed): if the user caused it, stop and ask the user instead of investigating or undoing it. Also lists active holds and open requests."
@@ -203,11 +203,11 @@ func (h *Hub) chatConfirm(chatID string) confirmFunc {
 		f := false
 		text, ans, err := h.askUserAnswer(ctx, chatID, askUserInput{
 			Question: question,
-			Context:  "The executor wants to do this on your behalf.",
+			Context:  "The orchestrator wants to do this on your behalf.",
 			WhyNow:   "It waits for your confirmation before acting.",
 			Options: []askOption{
-				{Label: "Yes, do it", Consequence: "The executor does it now."},
-				{Label: "No", Consequence: "Nothing happens; the executor asks you what you want instead."},
+				{Label: "Yes, do it", Consequence: "The orchestrator does it now."},
+				{Label: "No", Consequence: "Nothing happens; the orchestrator asks you what you want instead."},
 			},
 			AllowText: &f,
 		})
@@ -222,8 +222,8 @@ func (h *Hub) chatConfirm(chatID string) confirmFunc {
 }
 
 // addChatControlTools registers the per-chat human-control tools:
-// - Executor chats (fleet != nil): request_override (interventions live in `control` and `inspect`).
-// - Non-executor agent chats: recent_events (scoped to the chat), request_user_action, release_hold.
+// - Orchestrator chats (fleet != nil): request_override (interventions live in `control` and `inspect`).
+// - Non-orchestrator agent chats: recent_events (scoped to the chat), request_user_action, release_hold.
 func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet HumanControlBackend) {
 	chatID := cs.ID
 	if fleet != nil {

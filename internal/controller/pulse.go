@@ -217,7 +217,7 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 		followups = len(task.Followups)
 	}
 	// With expand_scope off, followups need no judgment: file them to the backlog under
-	// the same parent and keep them out of the pulse. With it on, the Executor triages.
+	// the same parent and keep them out of the pulse. With it on, the Orchestrator triages.
 	if followups > 0 && !h.ticketExpandScope(ctx, tk, proj) {
 		h.fileFollowupsToBacklog(ctx, tk, task, dig)
 		followups = 0
@@ -322,9 +322,9 @@ func (h *Hub) wasTicketPulsedTask(ctx context.Context, taskID string) bool {
 	return ok && time.Since(ts) < window
 }
 
-// startExecutorTicketTask moves an unleased ready ticket to running when a non-direct
+// startOrchestratorTicketTask moves an unleased ready ticket to running when a non-direct
 // task linked to it starts or is assigned.
-func (h *Hub) startExecutorTicketTask(ctx context.Context, t store.Task) {
+func (h *Hub) startOrchestratorTicketTask(ctx context.Context, t store.Task) {
 	if h == nil || h.store == nil || t.TicketID == "" || t.Mode == "chat" || isDirectTicketSession(t) {
 		return
 	}
@@ -341,10 +341,10 @@ func (h *Hub) startExecutorTicketTask(ctx context.Context, t store.Task) {
 	h.markProjectActive(updated.ProjectID)
 }
 
-// finishExecutorTicketTask transitions an unleased ticket linked to a non-direct task
+// finishOrchestratorTicketTask transitions an unleased ticket linked to a non-direct task
 // when that task finishes (completed -> review, failed -> failed) and emits a ticket
 // pulse via setUnleasedTicketStatus. It returns true when it transitioned the ticket.
-func (h *Hub) finishExecutorTicketTask(ctx context.Context, t store.Task) bool {
+func (h *Hub) finishOrchestratorTicketTask(ctx context.Context, t store.Task) bool {
 	if h == nil || h.store == nil || t.TicketID == "" || t.Mode == "chat" || isDirectTicketSession(t) {
 		return false
 	}
@@ -373,15 +373,15 @@ func (h *Hub) finishExecutorTicketTask(ctx context.Context, t store.Task) bool {
 	return ok
 }
 
-// pulseTaskTransition emits a board pulse when an Executor-dispatched task (with or
+// pulseTaskTransition emits a board pulse when an Orchestrator-dispatched task (with or
 // without a linked ticket) reaches completed, failed, or waiting_input, targeted to
-// its spawning ParentChatID (or the designated Executor if none). It skips if a linked
+// its spawning ParentChatID (or the designated Orchestrator if none). It skips if a linked
 // ticket transition already pulsed this task within the current debounce window.
 func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 	if h == nil || h.store == nil || t.Mode == "chat" {
 		return
 	}
-	if t.ParentChatID == "" && t.Origin != protocol.TaskOriginExecutor {
+	if t.ParentChatID == "" && t.Origin != protocol.TaskOriginOrchestrator {
 		return
 	}
 	var kind, stateLabel string
@@ -739,7 +739,7 @@ func (h *Hub) checkProjectBoardIdle(ctx context.Context, projectID string) {
 
 // NotifyDirectiveExpiring is the hook point for expiring policy directives (A6) and
 // overrides. When chatID is empty, the trigger is project/fleet-level and reaches all
-// executors; when chatID is set, it targets that executor.
+// orchestrators; when chatID is set, it targets that orchestrator.
 func (h *Hub) NotifyDirectiveExpiring(ctx context.Context, projectID, chatID, summary string) {
 	if h == nil || h.store == nil {
 		return
@@ -890,11 +890,11 @@ func coalescePulseTriggers(events []store.FleetEvent) []protocol.PulseTrigger {
 }
 
 // deliverPulses runs after the pulse debounce window expires:
-//   - updates the latest pulse and pushes MCP notifications to external MCP executors;
-//   - starts a turn in every idle internal Executor chat whose work or projects are affected
-//     (busy executors receive it prepended to their next prompt via noteForPrompt).
+//   - updates the latest pulse and pushes MCP notifications to external MCP orchestrators;
+//   - starts a turn in every idle internal Orchestrator chat whose work or projects are affected
+//     (busy orchestrators receive it prepended to their next prompt via noteForPrompt).
 func (h *Hub) deliverPulses(ctx context.Context) {
-	// 1. External MCP executors + latest pulse snapshot.
+	// 1. External MCP orchestrators + latest pulse snapshot.
 	h.pulse.mu.Lock()
 	afterID := h.pulse.mcpCursor
 	h.pulse.mu.Unlock()
@@ -921,10 +921,10 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		h.notifyPulseMCPServers(ctx, servers)
 	}
 
-	// 2. Internal Executor / spawning chats (idle -> new turn; busy -> left for noteForPrompt).
-	// ProjectLevel and unscoped pulses route exclusively to the single designated executor chat;
+	// 2. Internal Orchestrator / spawning chats (idle -> new turn; busy -> left for noteForPrompt).
+	// ProjectLevel and unscoped pulses route exclusively to the single designated orchestrator chat;
 	// task- and ticket-scoped pulses route to their spawning chat (ParentChatID), falling back
-	// to the designated executor if none.
+	// to the designated orchestrator if none.
 	router := h.newPulseRouter(ctx)
 	for _, chatID := range router.candidateChatIDs(evs) {
 		cs, err := h.store.GetChatSession(ctx, chatID)
@@ -939,7 +939,7 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 			continue
 		}
 		isDesignated := cs.ID == router.designatedID
-		work := h.executorWorkOf(ctx, cs.ID)
+		work := h.orchestratorWorkOf(ctx, cs.ID)
 		hasPulse := false
 		hasNonPulse := false
 		for _, e := range events {
@@ -964,12 +964,12 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 			note += "\nThe user is in charge: don't undo or work around their actions. If this affects work you started, tell the user what is paused or blocked and ask (ask_user) whether to restart, wait or change plans."
 		}
 		if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: note, TurnID: turnID}); err != nil {
-			h.logger.Warn("executor pulse delivery failed", "chat_id", cs.ID, "err", err)
+			h.logger.Warn("orchestrator pulse delivery failed", "chat_id", cs.ID, "err", err)
 			continue
 		}
 		h.recordFleetEvent(dctx, store.FleetEvent{
-			Kind: store.EventKindNotice, Action: "executor_pulse", ChatID: cs.ID, WorkerID: cs.WorkerID,
-			Summary: fmt.Sprintf("Syre pushed a board pulse to the executor (chat %s)", cs.SID),
+			Kind: store.EventKindNotice, Action: "orchestrator_pulse", ChatID: cs.ID, WorkerID: cs.WorkerID,
+			Summary: fmt.Sprintf("Syre pushed a board pulse to the orchestrator (chat %s)", cs.SID),
 		})
 	}
 }

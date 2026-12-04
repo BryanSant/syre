@@ -617,7 +617,7 @@ import { displayId } from '../core/models/ticket-label';
                 (click)="startChat.emit(worker())"
                 class="sy-btn sy-btn-primary"
               >
-                <app-icon name="executor" [size]="12" />
+                <app-icon name="orchestrator" [size]="12" />
                 <span>New Chat</span>
               </button>
             } @else {

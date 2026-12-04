@@ -18,7 +18,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
 /**
  * One question (PRD §5.8b): who asks and what is waiting, the question, its CONTEXT · WHY
  * NOW, reference cards, the options with what each one does (the recommendation marked),
- * Other… free text, Ask about this, Let the executor decide and Snooze. Answering
+ * Other… free text, Ask about this, Let the orchestrator decide and Snooze. Answering
  * shows the receipt; nothing is dismissed until it is answered. Used in the Questions
  * panel and inline in the asking chat (`compact`).
  */
@@ -45,8 +45,8 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       @if (!compact()) {
         <header class="flex flex-wrap items-center gap-x-2 gap-y-1 fs-11.5 text-[var(--sy-text-muted)]">
           <span class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)]">
-            <app-icon [name]="q.executor ? 'executor' : q.agent || 'question'" [size]="13" />
-            <span class="font-medium">{{ q.executor ? 'Executor' : agentName() }}</span>
+            <app-icon [name]="q.orchestrator ? 'orchestrator' : q.agent || 'question'" [size]="13" />
+            <span class="font-medium">{{ q.orchestrator ? 'Orchestrator' : agentName() }}</span>
           </span>
           @if (q.chat_title) {
             <span>·</span><span class="truncate max-w-[220px]" [syTooltip]="q.chat_sid || ''">{{ q.chat_title }}</span>
@@ -134,7 +134,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       @if (delegationText(); as d) {
         <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-violet-soft)] px-3 py-2 space-y-2 fs-12 text-[var(--sy-text)]" data-testid="question-delegation" role="status">
           <p class="m-0 flex items-start gap-1.5">
-            <app-icon name="executor" [size]="13" />
+            <app-icon name="orchestrator" [size]="13" />
             <span>{{ d }}</span>
           </p>
           @if (grace(); as g) {
@@ -249,9 +249,9 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
             Ask about this
           </button>
           @if (q.status === 'open') {
-            <button type="button" class="sy-btn sy-btn-sm" data-testid="question-delegate" [disabled]="store.isBusy(q.id)" (click)="store.delegate(q)" syTooltip="The executor decides and tells you why; you can override it (o)">
-              <app-icon name="executor" [size]="12" />
-              Let the executor decide
+            <button type="button" class="sy-btn sy-btn-sm" data-testid="question-delegate" [disabled]="store.isBusy(q.id)" (click)="store.delegate(q)" syTooltip="The orchestrator decides and tells you why; you can override it (o)">
+              <app-icon name="orchestrator" [size]="12" />
+              Let the orchestrator decide
             </button>
           }
           @if (pending()) {
@@ -341,7 +341,7 @@ export class QuestionCardComponent {
   readonly receipt = computed(() => {
     const q = this.question();
     const base = sentMessage(q);
-    if ((q.answer?.by?.actor === 'executor' || q.answer?.by?.actor === 'system') && q.delegation?.rationale) {
+    if ((q.answer?.by?.actor === 'orchestrator' || q.answer?.by?.actor === 'system') && q.delegation?.rationale) {
       return `${base}. Reason: ${q.delegation.rationale}`;
     }
     return base;
@@ -364,16 +364,16 @@ export class QuestionCardComponent {
     const choice = d.label || d.text;
     switch (d.state) {
       case 'pending':
-        return d.sent_at ? 'The executor is deciding…' : 'Waiting for the executor to finish its current turn…';
+        return d.sent_at ? 'The orchestrator is deciding…' : 'Waiting for the orchestrator to finish its current turn…';
       case 'decided': {
         const secs = d.deliver_at ? Math.max(0, Math.round((Date.parse(d.deliver_at) - this.store.now()) / 1000)) : 0;
-        const who = d.source === 'recommendation' ? 'Autopilot picked the recommended option' : 'The executor chose';
+        const who = d.source === 'recommendation' ? 'Autopilot picked the recommended option' : 'The orchestrator chose';
         return `${who} “${choice}”: ${d.rationale ?? ''} It goes to the agent${secs ? ` in about ${secs}s` : ' shortly'}; pick another option to override.`;
       }
       case 'failed':
-        return d.note || 'The executor could not decide; the question is back with you.';
+        return d.note || 'The orchestrator could not decide; the question is back with you.';
       case 'overridden': {
-        const whose = d.source === 'recommendation' ? 'the auto-selected choice' : "the executor's choice";
+        const whose = d.source === 'recommendation' ? 'the auto-selected choice' : "the orchestrator's choice";
         return `You overrode ${whose}${choice ? ` (“${choice}”)` : ''}.`;
       }
     }

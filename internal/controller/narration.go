@@ -13,7 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Project narration (SYR-H5BXK): the executor states each project's current goal (its
+// Project narration (SYR-H5BXK): the orchestrator states each project's current goal (its
 // headline) and, when useful, a one-line "now" for a task, with the set_narration tool.
 // Gaps are filled from facts in the UI (task title, the live tool label, the ticket
 // title), so nothing is ever blank. See docs/design/activity.md.

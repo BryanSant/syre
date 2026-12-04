@@ -145,7 +145,7 @@ import { displayId } from '../../core/models/ticket-label';
         }
 
         <div class="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--sy-hairline)]">
-          <button type="button" class="sy-btn sy-btn-sm" (click)="openInWork(it)"><app-icon name="executor" [size]="12" />Open in Work</button>
+          <button type="button" class="sy-btn sy-btn-sm" (click)="openInWork(it)"><app-icon name="orchestrator" [size]="12" />Open in Work</button>
           <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="work.isExpedited(it.id)" data-testid="toggle-expedite" (click)="toggleExpedite(it)">⚑ {{ work.isExpedited(it.id) ? 'Remove from Expedite' : 'Expedite' }}</button>
           <button type="button" class="sy-btn sy-btn-sm" [attr.aria-pressed]="observe.isPinned(it.id)" (click)="observe.togglePin(it.id)"><app-icon name="split" [size]="12" />{{ observe.isPinned(it.id) ? 'Unpin from Observe' : 'Pin to Observe' }}</button>
           <sy-keep-toggle [kind]="it.kind" [id]="it.id" [keep]="work.isKept(it.id)" />

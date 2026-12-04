@@ -4,7 +4,7 @@ import { expect, Page, test } from '@playwright/test';
 import { E2E_STATE_FILE } from './global-setup';
 
 /**
- * The Machines dialog and an Executor chat's machines (SYR-FJA2T): labels added inline
+ * The Machines dialog and an Orchestrator chat's machines (SYR-FJA2T): labels added inline
  * persist on the hub, select mode's Select all / Select none act on the filtered rows, a
  * saved group shows up in the scope picker, the scope a chat starts with is stored on the
  * hub, and Add machine opens inside the same dialog. Set SYRE_SHOTS_DIR to save screenshots.
@@ -53,7 +53,7 @@ async function login(page: Page, env: E2EEnv, at: string): Promise<void> {
   await expect(page.locator('#token')).toBeHidden();
 }
 
-test.describe('Machines dialog and Executor scope', () => {
+test.describe('Machines dialog and Orchestrator scope', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop dialog');
 
   test.afterEach(async ({ page }) => {
@@ -117,16 +117,16 @@ test.describe('Machines dialog and Executor scope', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('an Executor chat starts with the machines picked on its chip; the hub keeps them', async ({ page }) => {
+  test('an Orchestrator chat starts with the machines picked on its chip; the hub keeps them', async ({ page }) => {
     const env = loadEnv();
     await login(page, env, '/fleet');
     await api(page, 'POST', `/api/workers/${env.workerId}/labels`, { label: 'Work' });
     await api(page, 'POST', '/api/machine-groups', { name: 'Lab', worker_ids: [env.workerId] });
     await page.goto(`${env.baseURL}/work`);
-    // Earlier specs may have left an Executor chat open: start a new one.
+    // Earlier specs may have left an Orchestrator chat open: start a new one.
     const chip = page.getByTestId('context-scope');
     await expect(chip).toBeVisible();
-    const newChat = page.getByRole('tabpanel', { name: 'Executor' }).getByRole('button', { name: 'New chat', exact: true });
+    const newChat = page.getByRole('tabpanel', { name: 'Orchestrator' }).getByRole('button', { name: 'New chat', exact: true });
     if (await newChat.isVisible()) {
       await newChat.click();
       await expect(page.getByTestId('context-locked')).toHaveCount(0);
@@ -208,32 +208,32 @@ test.describe('Machines dialog and Executor scope', () => {
     await expect.poll(async () => (await api<{ label: string }>(page, 'GET', `/api/tickets/${sid}/scope`)).label).toBe('All machines');
   });
 
-  test('Settings → Executor → Runs on picks the machine; an Executor chat says where it runs (SYR-CNMDK)', async ({ page }) => {
+  test('Settings → Orchestrator → Runs on picks the machine; an Orchestrator chat says where it runs (SYR-CNMDK)', async ({ page }) => {
     const env = loadEnv();
     await login(page, env, '/work');
     await page.getByRole('button', { name: 'Settings' }).click();
-    const section = page.getByTestId('settings-executor-host');
+    const section = page.getByTestId('settings-orchestrator-host');
     const chip = section.getByTestId('context-machine');
     await expect(chip).toHaveText(/The hub's machine|e2e-box/);
     await chip.click();
     await page.getByTestId(`pick-machine-${env.workerSid}`).click();
     await expect(chip).toHaveText(new RegExp(env.workerName));
     await page.getByRole('button', { name: 'Save Settings' }).click();
-    await expect.poll(async () => (await api<{ executor_worker_id: string }>(page, 'GET', '/api/settings')).executor_worker_id).toBe(env.workerId);
+    await expect.poll(async () => (await api<{ orchestrator_worker_id: string }>(page, 'GET', '/api/settings')).orchestrator_worker_id).toBe(env.workerId);
     await page.keyboard.press('Escape');
 
-    // A new Executor chat starts there and says so; the line opens the setting.
+    // A new Orchestrator chat starts there and says so; the line opens the setting.
     const chat = await api<{ id: string; sid: string; worker_id: string }>(page, 'POST', '/api/chats', { title: 'Host check', agent: 'mock', fleet_tools: true });
     expect(chat.worker_id).toBe(env.workerId);
     await page.goto(`${env.baseURL}/work/${chat.sid}`);
-    const line = page.getByTestId('executor-host').first();
-    await expect(line).toHaveText(new RegExp(`Executor on ${env.workerName}`));
+    const line = page.getByTestId('orchestrator-host').first();
+    await expect(line).toHaveText(new RegExp(`Orchestrator on ${env.workerName}`));
     await line.click();
-    await expect(page.getByTestId('settings-executor-host')).toBeInViewport();
-    await api(page, 'PUT', '/api/settings', { executor_worker_id: '' });
+    await expect(page.getByTestId('settings-orchestrator-host')).toBeInViewport();
+    await api(page, 'PUT', '/api/settings', { orchestrator_worker_id: '' });
   });
 
-  test('Settings → Fleet → Workspace folder: suggestions, path rules, and the folder an Executor chat starts in (SYR-W3SVZ)', async ({ page }) => {
+  test('Settings → Fleet → Workspace folder: suggestions, path rules, and the folder an Orchestrator chat starts in (SYR-W3SVZ)', async ({ page }) => {
     const env = loadEnv();
     await login(page, env, '/work');
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -252,7 +252,7 @@ test.describe('Machines dialog and Executor scope', () => {
     await expect.poll(async () => (await api<{ workspace_folder: string }>(page, 'GET', '/api/settings')).workspace_folder).toBe('syre-e2e-work');
     await page.keyboard.press('Escape');
 
-    // A new Executor chat across all machines starts there; it can pick its own.
+    // A new Orchestrator chat across all machines starts there; it can pick its own.
     await page.goto(`${env.baseURL}/work`);
     const chip = page.getByTestId('context-workspace-folder');
     await expect(chip).toHaveText(/~\/syre-e2e-work/);

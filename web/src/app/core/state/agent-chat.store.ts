@@ -37,7 +37,7 @@ import {
   windowFromPage,
   windowTotal,
 } from './chat-window';
-import { CHAT_NOT_CONNECTED_ERROR, ExecutorStore, isAgentChat } from './executor.store';
+import { CHAT_NOT_CONNECTED_ERROR, OrchestratorStore, isAgentChat } from './orchestrator.store';
 
 let turnCounter = 0;
 export function newTurnId(): string {
@@ -87,11 +87,11 @@ export interface TranscriptPager {
 export class AgentChatStore {
   private readonly api = inject(ApiClientService);
   private readonly transport = inject(ChatTransportService);
-  private readonly orch = inject(ExecutorStore);
+  private readonly orch = inject(OrchestratorStore);
 
   readonly transcripts = signal<Record<string, TranscriptState>>({});
   readonly error = signal('');
-  /** Executor chats' machines (where work may go), by chat ID (SYR-FJA2T). */
+  /** Orchestrator chats' machines (where work may go), by chat ID (SYR-FJA2T). */
   readonly scopes = signal<Record<string, ChatScopeView>>({});
   private readonly loading = new Map<string, Promise<void>>();
   /** Paging counts per chat, for the scroll surface (the events themselves are in windows). */
@@ -510,7 +510,7 @@ export class AgentChatStore {
     this.scopes.update((m) => ({ ...m, [v.chat_id]: v }));
   }
 
-  /** Loads an Executor chat's machines once (later changes arrive over the socket). */
+  /** Loads an Orchestrator chat's machines once (later changes arrive over the socket). */
   async loadScope(chatId: string): Promise<void> {
     if (!chatId || this.scopes()[chatId]) return;
     try {
@@ -524,7 +524,7 @@ export class AgentChatStore {
     this.applyScope(await this.api.setChatScope(chatId, scope));
   }
 
-  /** Creates an agent chat, adds it to the session list and optionally selects it as the active executor session. */
+  /** Creates an agent chat, adds it to the session list and optionally selects it as the active orchestrator session. */
   async create(req: AgentChatCreateRequest, opts?: { select?: boolean }): Promise<ChatSession> {
     const created = await this.api.createAgentChat(req);
     const session: ChatSession = { backend: 'agent', ...req, ...created };

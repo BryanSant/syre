@@ -24,7 +24,7 @@ import (
 // once an hour), and GET /api/policy/report sets the blocks against the overrides that
 // followed.
 
-// overrideSelfApproveSetting lets the executor approve its own override requests.
+// overrideSelfApproveSetting lets the orchestrator approve its own override requests.
 const overrideSelfApproveSetting = "override_self_approve"
 
 // policyBlockKeep is how long block counters are kept (the report reads a week).

@@ -272,12 +272,12 @@ func readFileHead(path string) (string, bool) {
 }
 
 var (
-	reBadgeLink  = regexp.MustCompile(`\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)`)
-	reImage      = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
-	reMdLink     = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
-	reHTMLTag    = regexp.MustCompile(`<[^>]+>`)
+	reBadgeLink   = regexp.MustCompile(`\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)`)
+	reImage       = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
+	reMdLink      = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+	reHTMLTag     = regexp.MustCompile(`<[^>]+>`)
 	reHTMLComment = regexp.MustCompile(`(?s)<!--.*?-->`)
-	reMultiSpace = regexp.MustCompile(`\s+`)
+	reMultiSpace  = regexp.MustCompile(`\s+`)
 )
 
 func cleanMarkdownInline(s string) string {

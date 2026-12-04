@@ -6,15 +6,15 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// executorWorkerSetting is the machine new Executor chats run on (SYR-CNMDK).
-const executorWorkerSetting = "executor_worker_id"
+// orchestratorWorkerSetting is the machine new Orchestrator chats run on (SYR-CNMDK).
+const orchestratorWorkerSetting = "orchestrator_worker_id"
 
-// executorHost is the machine a new Executor chat runs on: the one Settings → Executor
+// orchestratorHost is the machine a new Orchestrator chat runs on: the one Settings → Orchestrator
 // names while it is connected, else the hub's own machine. fellBack reports that a chosen
 // machine was offline. "" when neither is connected (the chat then picks like any other).
-func (h *Hub) executorHost(ctx context.Context) (workerID string, fellBack bool) {
+func (h *Hub) orchestratorHost(ctx context.Context) (workerID string, fellBack bool) {
 	saved, _ := h.store.GetAllSettings(ctx)
-	chosen := saved[executorWorkerSetting]
+	chosen := saved[orchestratorWorkerSetting]
 	if chosen != "" && h.IsWorkerConnected(chosen) {
 		return chosen, false
 	}

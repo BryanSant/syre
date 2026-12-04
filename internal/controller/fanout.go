@@ -69,7 +69,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 	if automatic && kind == "agent_sweep" && s.hub.fleetPaused(ctx) {
 		return FanOutResult{}, errFleetPaused
 	}
-	// An Executor chat reaches only its machines (SYR-FJA2T).
+	// An Orchestrator chat reaches only its machines (SYR-FJA2T).
 	sc := s.hub.chatScope(ctx)
 	if err := scopeAllowsSelector(sc, workers, req.WorkerSelector); err != nil {
 		return FanOutResult{}, err
@@ -217,7 +217,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 					RepoPath:       repoPath,
 					Prompt:         req.Prompt,
 					Mode:           protocol.TaskModeOneshot,
-					Origin:         protocol.TaskOriginExecutor,
+					Origin:         protocol.TaskOriginOrchestrator,
 					PermissionMode: string(permMode),
 				})
 				if dErr != nil {

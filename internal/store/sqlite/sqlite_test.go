@@ -190,7 +190,7 @@ func TestProjectDefaultsReposAndFacts(t *testing.T) {
 		t.Fatalf("expected task re-homed to Default after project delete, got %+v err=%v", gotRehomed, err)
 	}
 
-	// 3. Cached machine facts & Executor persistent memory
+	// 3. Cached machine facts & Orchestrator persistent memory
 	if err := st.UpdateWorkerFacts(ctx, "w-linux", `{"os_name":"Fedora Linux","cpu_cores":16,"tools":{"postgres":"18.1"}}`, now); err != nil {
 		t.Fatalf("UpdateWorkerFacts failed: %v", err)
 	}

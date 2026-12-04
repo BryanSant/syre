@@ -257,7 +257,9 @@ type podmanMachineDriver struct {
 	lookFn func(string) (string, error)
 }
 
-func newPodmanMachineDriver() *podmanMachineDriver { return &podmanMachineDriver{lookFn: exec.LookPath} }
+func newPodmanMachineDriver() *podmanMachineDriver {
+	return &podmanMachineDriver{lookFn: exec.LookPath}
+}
 
 func (d *podmanMachineDriver) Kind() Kind { return KindPodmanMachine }
 

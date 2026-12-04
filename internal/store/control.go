@@ -6,22 +6,22 @@ import "time"
 
 // Actor kinds: who caused a state change.
 const (
-	ActorUser      = "user"
-	ActorExecutor  = "executor"
-	ActorAgent     = "agent"
-	ActorScheduler = "scheduler"
-	ActorSystem    = "system"
-	ActorUnknown   = "unknown"
+	ActorUser         = "user"
+	ActorOrchestrator = "orchestrator"
+	ActorAgent        = "agent"
+	ActorScheduler    = "scheduler"
+	ActorSystem       = "system"
+	ActorUnknown      = "unknown"
 )
 
 // Cause sources (Cause.Source) for user actions; other actors use free-form sources
 // such as "mcp", "worker", "reaper".
 const (
-	SourceUI       = "ui"
-	SourceCLI      = "cli"
-	SourceTerminal = "terminal"
-	SourceSSH      = "ssh"
-	SourceExecutor = "executor"
+	SourceUI           = "ui"
+	SourceCLI          = "cli"
+	SourceTerminal     = "terminal"
+	SourceSSH          = "ssh"
+	SourceOrchestrator = "orchestrator"
 )
 
 // Confidence of an attribution.
@@ -40,7 +40,7 @@ type Cause struct {
 	// reaper, ... for others.
 	Source string `json:"source,omitempty"`
 	// ActorID identifies the actor: the authenticated user, the chat id of an agent or
-	// executor chat, the task id of an agent task.
+	// orchestrator chat, the task id of an agent task.
 	ActorID    string `json:"actor_id,omitempty"`
 	Confidence string `json:"confidence"`
 	RequestID  string `json:"request_id,omitempty"`
@@ -114,7 +114,7 @@ type Resource struct {
 }
 
 // Hold blocks automatic actions on a scope after an intervention no agent asked for:
-// no retries, re-dispatch, automatic restarts or executor steering there until the
+// no retries, re-dispatch, automatic restarts or orchestrator steering there until the
 // user releases it. Holds never suspend anything by themselves.
 type Hold struct {
 	ID        string    `json:"id"`

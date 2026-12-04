@@ -141,7 +141,7 @@ type State struct {
 	Now               time.Time
 	// Lifted are rules an approved break-glass override suspends for now.
 	Lifted map[string]bool
-	// Automatic marks work no person started now (the scheduler, the Executor, an
+	// Automatic marks work no person started now (the scheduler, the Orchestrator, an
 	// agent); UserIdleS is how long since someone used the machine's keyboard or mouse
 	// (< 0 unknown). An interactive machine holds automatic work while it is in use.
 	Automatic bool

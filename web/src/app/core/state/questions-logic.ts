@@ -215,8 +215,8 @@ export function sentMessage(q: QuestionView): string {
   if (a.correction) return `Sent the correction ${what} to the agent`;
   if (a.preparing) return `Sending ${what}… writing a summary of your side conversation`;
   const by =
-    a.by?.actor === 'executor'
-      ? 'The executor sent'
+    a.by?.actor === 'orchestrator'
+      ? 'The orchestrator sent'
       : a.by?.actor === 'system'
         ? 'Autopilot sent'
         : 'Sent';

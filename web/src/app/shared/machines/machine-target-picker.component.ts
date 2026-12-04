@@ -24,7 +24,7 @@ import {
 
 /**
  * The machine chip under a chat's composer (SYR-FJA2T), one component with two meanings:
- * - `scope` (Executor chats): where the Executor may send work. All machines, a saved
+ * - `scope` (Orchestrator chats): where the Orchestrator may send work. All machines, a saved
  *   group, a label (every machine with it, now and later), one machine, or a hand-picked
  *   set from the Machines dialog. It stays editable; a change applies to the next dispatch.
  * - `host` (direct agent chats): the one machine the agent runs on; locked once the chat exists.
@@ -192,10 +192,10 @@ export class MachineTargetPickerComponent {
   readonly workerId = input('');
   /** Host mode: fixed for an existing chat. */
   readonly locked = input(false);
-  /** Host mode: what no machine means (the hub's own machine for the Executor's host). */
+  /** Host mode: what no machine means (the hub's own machine for the Orchestrator's host). */
   readonly emptyLabel = input('localhost');
   /** Scope mode: what the chip limits (tooltip and accessible name). */
-  readonly hint = input('Where the Executor may send work');
+  readonly hint = input('Where the Orchestrator may send work');
   readonly valueChange = output<MachineTarget>();
   readonly workerChange = output<string>();
 

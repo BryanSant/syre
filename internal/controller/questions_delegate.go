@@ -13,8 +13,8 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// "Let the executor decide" (PRD §5.8b). A delegated question goes to the
-// executor chat, which must answer it with the answer_question tool: a choice and a
+// "Let the orchestrator decide" (PRD §5.8b). A delegated question goes to the
+// orchestrator chat, which must answer it with the answer_question tool: a choice and a
 // rationale, recorded as a receipt. The decision is held for a short grace period in
 // which the user can override it before the agent sees it; after that, an override
 // reaches the agent as a correction note. Optional per-category rules delegate questions
@@ -25,20 +25,20 @@ const (
 	settingQuestionAutoDelegate  = "question_auto_delegate"    // comma-separated categories
 	settingQuestionDelegateGrace = "question_delegation_grace" // seconds
 	settingQuestionAutonomyLevel = "question_autonomy_level"   // manual | auto_override | full_autopilot
-	settingQuestionAnswerSource  = "question_answer_source"    // recommendation | executor
+	settingQuestionAnswerSource  = "question_answer_source"    // recommendation | orchestrator
 	settingQuestionSafetyValve   = "question_safety_valve"     // comma-separated high-risk categories
 )
 
 // Question answer sources for automatic decisions.
 const (
-	QuestionAnswerSourceRecommendation = "recommendation" // use asking agent's recommendation (0 tokens, instant); fallback to executor
-	QuestionAnswerSourceExecutor       = "executor"       // always delegate to executor chat for review
+	QuestionAnswerSourceRecommendation = "recommendation" // use asking agent's recommendation (0 tokens, instant); fallback to orchestrator
+	QuestionAnswerSourceOrchestrator   = "orchestrator"   // always delegate to orchestrator chat for review
 )
 
 // defaultSafetyValveCategories always halt and ask the user even in Level 1/Level 2.
 var defaultSafetyValveCategories = []string{"risk", "policy"}
 
-// defaultDelegationGrace is how long the executor's decision waits for an override.
+// defaultDelegationGrace is how long the orchestrator's decision waits for an override.
 var defaultDelegationGrace = 30 * time.Second
 
 // QuestionSettings are the question preferences (GET/PUT /api/questions/settings).
@@ -47,12 +47,12 @@ type QuestionSettings struct {
 	// "manual" (Level 0, default), "auto_override" (Level 1), or "full_autopilot" (Level 2).
 	AutonomyLevel string `json:"autonomy_level"`
 	// AnswerSource controls how auto-answered questions choose an answer:
-	// "recommendation" (default) or "executor".
+	// "recommendation" (default) or "orchestrator".
 	AnswerSource string `json:"answer_source"`
 	// SafetyValveCategories lists high-risk question categories (e.g. "risk", "policy")
 	// that always halt for the user even in Level 1 or Level 2.
 	SafetyValveCategories []string `json:"safety_valve_categories"`
-	// AutoDelegate lists question categories the executor decides without asking
+	// AutoDelegate lists question categories the orchestrator decides without asking
 	// (e.g. "permission" for the agents' routine tool approvals). Default none.
 	AutoDelegate []string `json:"auto_delegate"`
 	// DelegationGraceSeconds is how long a delegated or Level 1 decision waits before
@@ -72,7 +72,7 @@ func (h *Hub) questionSettings(ctx context.Context) QuestionSettings {
 	if lvl := store.NormalizeQuestionAutonomy(saved[settingQuestionAutonomyLevel]); lvl != "" && store.ValidQuestionAutonomy(lvl) {
 		out.AutonomyLevel = lvl
 	}
-	if src := strings.ToLower(strings.TrimSpace(saved[settingQuestionAnswerSource])); src == QuestionAnswerSourceRecommendation || src == QuestionAnswerSourceExecutor {
+	if src := strings.ToLower(strings.TrimSpace(saved[settingQuestionAnswerSource])); src == QuestionAnswerSourceRecommendation || src == QuestionAnswerSourceOrchestrator {
 		out.AnswerSource = src
 	}
 	if raw, ok := saved[settingQuestionSafetyValve]; ok {
@@ -105,8 +105,8 @@ func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (Que
 	source := strings.ToLower(strings.TrimSpace(s.AnswerSource))
 	if source == "" {
 		source = cur.AnswerSource
-	} else if source != QuestionAnswerSourceRecommendation && source != QuestionAnswerSourceExecutor {
-		return s, errors.New("answer_source must be recommendation or executor")
+	} else if source != QuestionAnswerSourceRecommendation && source != QuestionAnswerSourceOrchestrator {
+		return s, errors.New("answer_source must be recommendation or orchestrator")
 	}
 	var safety []string
 	if s.SafetyValveCategories != nil {
@@ -239,7 +239,7 @@ func (h *Hub) tryImmediateAutopilot(ctx context.Context, q store.Question, immed
 	if level != store.QuestionAutonomyFullAutopilot {
 		return q, false
 	}
-	if s.AnswerSource == QuestionAnswerSourceExecutor {
+	if s.AnswerSource == QuestionAnswerSourceOrchestrator {
 		return q, false
 	}
 	return h.autoAnswerByRecommendation(ctx, q, level, 0, immediateTool)
@@ -348,7 +348,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 	return cur, true
 }
 
-// delegateQuestion hands a question to the executor chat. It starts an executor
+// delegateQuestion hands a question to the orchestrator chat. It starts an orchestrator
 // turn now if it is idle; otherwise the question waits for its current turn to end.
 func (h *Hub) delegateQuestion(ctx context.Context, id string, auto bool) (store.Question, error) {
 	return h.delegateQuestionWithLevel(ctx, id, auto, "")
@@ -356,9 +356,9 @@ func (h *Hub) delegateQuestion(ctx context.Context, id string, auto bool) (store
 
 func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto bool, level string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
-	orch, ok := h.executorChat(ctx)
+	orch, ok := h.orchestratorChat(ctx)
 	if !ok {
-		return store.Question{}, errors.New("there is no executor chat to decide; open the executor first")
+		return store.Question{}, errors.New("there is no orchestrator chat to decide; open the orchestrator first")
 	}
 	cause := causeFrom(ctx)
 	h.questions.mu.Lock()
@@ -373,7 +373,7 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 	}
 	if q.ChatID == orch.ID {
 		h.questions.mu.Unlock()
-		return q, errors.New("the executor asked this question itself; answer it yourself")
+		return q, errors.New("the orchestrator asked this question itself; answer it yourself")
 	}
 	q.Status = store.QuestionDelegated
 	q.Delegation = &store.QuestionDelegation{
@@ -381,7 +381,7 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 		RequestedAt:   time.Now().UTC(),
 		RequestedBy:   cause,
 		Auto:          auto,
-		Source:        QuestionAnswerSourceExecutor,
+		Source:        QuestionAnswerSourceOrchestrator,
 		AutonomyLevel: level,
 		ChatID:        orch.ID,
 	}
@@ -397,7 +397,7 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "delegated", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("%s %s question %s (%s) to the executor", capitalize(describeActor(cause)), how, q.SID, oneLine(q.Prompt, 120)),
+		Summary:  fmt.Sprintf("%s %s question %s (%s) to the orchestrator", capitalize(describeActor(cause)), how, q.SID, oneLine(q.Prompt, 120)),
 		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "auto": auto, "autonomy_level": level}),
 	})
 	if chatIdle(orch.Status) {
@@ -406,9 +406,9 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 	return h.questionByID(ctx, q.ID), nil
 }
 
-// executorIdle runs when an executor chat's turn ended: a delegated question it
+// orchestratorIdle runs when an orchestrator chat's turn ended: a delegated question it
 // was given but didn't decide goes back to the user; the next waiting one is handed over.
-func (h *Hub) executorIdle(ctx context.Context, orch store.ChatSession) {
+func (h *Hub) orchestratorIdle(ctx context.Context, orch store.ChatSession) {
 	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		return
@@ -418,12 +418,12 @@ func (h *Hub) executorIdle(ctx context.Context, orch store.ChatSession) {
 		if d == nil || d.ChatID != orch.ID || d.State != store.DelegationPending || d.SentAt == nil {
 			continue
 		}
-		h.delegationFailed(ctx, q.ID, "The executor ended its turn without deciding; the question is back in your queue.")
+		h.delegationFailed(ctx, q.ID, "The orchestrator ended its turn without deciding; the question is back in your queue.")
 	}
 	h.sendNextDelegation(ctx, orch)
 }
 
-// sendNextDelegation starts an executor turn for the oldest delegated question it
+// sendNextDelegation starts an orchestrator turn for the oldest delegated question it
 // hasn't been given yet.
 func (h *Hub) sendNextDelegation(ctx context.Context, orch store.ChatSession) {
 	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
@@ -457,14 +457,14 @@ func (h *Hub) sendNextDelegation(ctx context.Context, orch store.ChatSession) {
 	h.broadcastQuestion(ctx, q)
 	dctx := withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "delegation", Confidence: store.ConfidenceCertain})
 	if err := h.sendAgentChat(dctx, orch, chatSendRequest{SessionID: orch.ID, Content: h.delegationPrompt(ctx, q)}); err != nil {
-		h.delegationFailed(ctx, q.ID, "Syre could not reach the executor: "+err.Error())
+		h.delegationFailed(ctx, q.ID, "Syre could not reach the orchestrator: "+err.Error())
 	}
 }
 
-// delegationPrompt asks the executor to decide a question.
+// delegationPrompt asks the orchestrator to decide a question.
 func (h *Hub) delegationPrompt(ctx context.Context, q store.Question) string {
 	var b strings.Builder
-	b.WriteString(eventNotePrefix + " The user delegated a question to you (\"Let the executor decide\"). Decide it on their behalf: call the answer_question tool of the syre MCP server with ")
+	b.WriteString(eventNotePrefix + " The user delegated a question to you (\"Let the orchestrator decide\"). Decide it on their behalf: call the answer_question tool of the syre MCP server with ")
 	fmt.Fprintf(&b, "question %q, the option you choose (its label or number) or a text answer, and a rationale: one or two sentences the user sees as the receipt of your decision. ", q.SID)
 	b.WriteString("Decide from what you know and the context below; you may check the fleet first. The user can override you.\n\n")
 	b.WriteString(questionText(q))
@@ -491,7 +491,7 @@ func (h *Hub) delegationFailed(ctx context.Context, id, why string) {
 	}
 }
 
-// answerQuestionInput is the executor's answer_question MCP tool input.
+// answerQuestionInput is the orchestrator's answer_question MCP tool input.
 type answerQuestionInput struct {
 	Question  string `json:"question" jsonschema:"The question's sid (q-…) or id"`
 	Option    string `json:"option,omitempty" jsonschema:"The option you choose: its exact label or its number (1-based)"`
@@ -499,7 +499,7 @@ type answerQuestionInput struct {
 	Rationale string `json:"rationale" jsonschema:"Why you chose it, in one or two sentences (shown to the user as the receipt)"`
 }
 
-// decideDelegated records the executor's decision on a delegated question; it is
+// decideDelegated records the orchestrator's decision on a delegated question; it is
 // delivered to the agent after the grace period unless the user overrides it.
 func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQuestionInput) (string, error) {
 	ctx = context.WithoutCancel(ctx)
@@ -558,7 +558,7 @@ func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQ
 	cause := causeFrom(ctx)
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("The executor decided question %s (%s): %q because %s", q.SID, oneLine(q.Prompt, 100), firstNonEmpty(d.Label, d.Text), oneLine(d.Rationale, 200)),
+		Summary:  fmt.Sprintf("The orchestrator decided question %s (%s): %q because %s", q.SID, oneLine(q.Prompt, 100), firstNonEmpty(d.Label, d.Text), oneLine(d.Rationale, 200)),
 		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "option_id": d.OptionID}),
 	})
 	if grace <= 0 {
@@ -617,7 +617,7 @@ func (h *Hub) deliverDelegation(ctx context.Context, id string) {
 		return
 	}
 	d := q.Delegation
-	cause := store.Cause{Actor: store.ActorExecutor, Source: "delegation", ActorID: d.ChatID, Confidence: store.ConfidenceCertain}
+	cause := store.Cause{Actor: store.ActorOrchestrator, Source: "delegation", ActorID: d.ChatID, Confidence: store.ConfidenceCertain}
 	if d.Source == QuestionAnswerSourceRecommendation {
 		cause = store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}
 	}

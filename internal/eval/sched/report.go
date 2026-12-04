@@ -99,7 +99,7 @@ type Report struct {
 	Suite        string    `json:"suite"`
 	SuiteVersion int       `json:"suite_version"`
 	SyreVersion  string    `json:"syre_version"`
-	Executor     string    `json:"executor"`
+	Orchestrator string    `json:"orchestrator"`
 	Skill        string    `json:"skill"` // name@sha256-prefix of the installed SKILL.md
 	GeneratedAt  time.Time `json:"generated_at"`
 	Scenarios    []*Result `json:"scenarios"`
@@ -172,7 +172,7 @@ func (rep *Report) baselineScore(name string) (int, bool) {
 func (rep *Report) Markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Scheduling evaluation\n\n")
-	fmt.Fprintf(&b, "Suite v%d · syre %s · executor %s · skill %s · %s\n\n", rep.SuiteVersion, rep.SyreVersion, rep.Executor, rep.Skill,
+	fmt.Fprintf(&b, "Suite v%d · syre %s · orchestrator %s · skill %s · %s\n\n", rep.SuiteVersion, rep.SyreVersion, rep.Orchestrator, rep.Skill,
 		rep.GeneratedAt.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "**Score %d/%d** (%s) · %d of %d scenarios passed", rep.Score, rep.Max, pct(rep.Score, rep.Max), rep.Passed, len(rep.Scenarios))
 	if rep.Baseline != nil {

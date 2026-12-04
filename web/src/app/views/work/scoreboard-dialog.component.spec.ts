@@ -49,7 +49,7 @@ describe('ScoreboardDialogComponent', () => {
       key: 'p1',
       name: 'Syre (syre.dev)',
       headline: '',
-      headlineByExecutor: false,
+      headlineByOrchestrator: false,
       bar: { done: 2, running: 0, needsYou: 0, queued: 0 },
       counts: { needsYou: 0, active: 0, queued: 0, idle: 1, done: 2 },
       scoreboard: { needsYou: [], active: [], queued: [], idle: [idle1], done: [done15m, done13h] },

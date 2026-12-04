@@ -17,7 +17,7 @@ import (
 
 // Open requests (PRD §5.8a): an agent asks the user to *do* something on a machine
 // ("restart nginx; I don't have sudo") with request_user_action. The request is tracked,
-// shown in the UI and told to the executor; a matching user action (a terminal
+// shown in the UI and told to the orchestrator; a matching user action (a terminal
 // command on that machine and resource) resolves it instead of placing a hold, and the
 // user can also mark it done or declined. The requesting agent's tool call returns the
 // resolution, or — if it gave up waiting — it is told before its next turn.
@@ -75,16 +75,16 @@ func parseResource(s string) *store.Resource {
 // alongside questions in the queue.
 type UserRequestView struct {
 	store.UserRequest
-	ChatSID     string `json:"chat_sid,omitempty"`
-	ChatTitle   string `json:"chat_title,omitempty"`
-	MachineName string `json:"machine_name,omitempty"`
-	Executor    bool   `json:"executor,omitzero"`
-	Impact      int    `json:"impact"`
+	ChatSID      string `json:"chat_sid,omitempty"`
+	ChatTitle    string `json:"chat_title,omitempty"`
+	MachineName  string `json:"machine_name,omitempty"`
+	Orchestrator bool   `json:"orchestrator,omitzero"`
+	Impact       int    `json:"impact"`
 }
 
 // userRequestView enriches a request with its machine/chat metadata and blocking impact
 // using the same scale as QuestionView (1 for blocking the asking session, +2 when it
-// blocks the executor).
+// blocks the orchestrator).
 func (h *Hub) userRequestView(ctx context.Context, v *viewContext, r store.UserRequest) UserRequestView {
 	v.load(ctx)
 	out := UserRequestView{
@@ -96,7 +96,7 @@ func (h *Hub) userRequestView(ctx context.Context, v *viewContext, r store.UserR
 		if cs := v.chat(ctx, r.ChatID); cs != nil {
 			out.ChatSID = cs.SID
 			out.ChatTitle = cs.Title
-			out.Executor = cs.FleetTools
+			out.Orchestrator = cs.FleetTools
 			if cs.FleetTools {
 				impact += 2
 			}
@@ -229,7 +229,7 @@ func requestOutcomeText(r store.UserRequest, waitEnd string) string {
 }
 
 // resolveRequest closes an open request with the cause in ctx, records it in the
-// timeline (which delivers it to the requesting chat and the executor) and answers
+// timeline (which delivers it to the requesting chat and the orchestrator) and answers
 // the requesting chat's pending tool call.
 func (h *Hub) resolveRequest(ctx context.Context, id, status, resolution, commandID string) (store.UserRequest, error) {
 	if status != store.RequestDone && status != store.RequestDeclined && status != store.RequestCanceled {

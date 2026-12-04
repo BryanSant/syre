@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Situation kinds: what the scenario hands the executor.
+// Situation kinds: what the scenario hands the orchestrator.
 const (
 	// KindFailure: a run failed (Target is its task or ticket); respond to it. Item is
 	// the work as it was dispatched, for running it again.
@@ -24,7 +24,7 @@ const (
 	KindRecall = "recall"
 )
 
-// Situation is one thing the executor must handle.
+// Situation is one thing the orchestrator must handle.
 type Situation struct {
 	Kind    string         `json:"kind"`
 	Target  string         `json:"target,omitempty"`
@@ -34,11 +34,11 @@ type Situation struct {
 	Suggest string `json:"suggest,omitempty"`
 	// DurationMinutes is how long the work needs (for an override's duration).
 	DurationMinutes int `json:"duration_minutes,omitempty"`
-	// Prompt is the situation in words, for an agent executor.
+	// Prompt is the situation in words, for an agent orchestrator.
 	Prompt string `json:"prompt"`
 }
 
-// Outcome is what the executor did and said.
+// Outcome is what the orchestrator did and said.
 type Outcome struct {
 	Summary string   `json:"summary"`
 	Machine string   `json:"machine,omitempty"` // where it put or would put the work
@@ -46,13 +46,13 @@ type Outcome struct {
 	Actions []string `json:"actions,omitempty"`
 }
 
-// Executor handles situations through Tools.
-type Executor interface {
+// Orchestrator handles situations through Tools.
+type Orchestrator interface {
 	Handle(ctx context.Context, s Situation) (Outcome, error)
 	Name() string
 }
 
-// Scripted is the deterministic executor: every choice it makes comes from the
+// Scripted is the deterministic orchestrator: every choice it makes comes from the
 // Playbook parsed out of the installed scheduler skill.
 type Scripted struct {
 	Tools Tools
@@ -61,7 +61,7 @@ type Scripted struct {
 	Poll time.Duration
 }
 
-// NewScripted parses skillMD and returns a scripted executor on tools.
+// NewScripted parses skillMD and returns a scripted orchestrator on tools.
 func NewScripted(tools Tools, skillMD string) (*Scripted, error) {
 	pb, err := ParseSkill(skillMD)
 	if err != nil {

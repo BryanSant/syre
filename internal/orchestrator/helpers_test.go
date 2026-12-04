@@ -1,4 +1,4 @@
-package executor
+package orchestrator
 
 import (
 	"context"
@@ -59,7 +59,7 @@ func (p *scriptedProvider) Complete(_ context.Context, _ string, _ string, msgs 
 	return p.replies[i], nil
 }
 
-func newTestService(t *testing.T, cfg config.ExecutorConfig) (*Service, store.Store, *fakeRunner) {
+func newTestService(t *testing.T, cfg config.OrchestratorConfig) (*Service, store.Store, *fakeRunner) {
 	t.Helper()
 	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "orch.db"))
 	if err != nil {

@@ -53,7 +53,7 @@ Machines do not share a token either: each syred has its own credential (section
 which the hub issues when it installs syred itself or when the machine joins with a
 one-time code.
 
-The executor's LLM API key (optional; agent subscriptions don't need one) is stored
+The orchestrator's LLM API key (optional; agent subscriptions don't need one) is stored
 encrypted in the database. The master key is `syre-secret.key` next to the database
 (mode 0600, created on first start; `secret_key_file` / `SYRE_SECRET_KEY_FILE` to move
 it), or supply it directly as base64 in `SYRE_SECRET_KEY`. Back the key file up together
@@ -194,7 +194,7 @@ db_path = "/var/lib/syre/syre.db"
 public_url = "https://syre-hub.example-tailnet.ts.net"
 trust_tailscale_headers = true     # for Tailscale Serve (section 3)
 
-[executor]
+[orchestrator]
 provider = "anthropic"             # openai, anthropic, or gemini
 ```
 
@@ -355,7 +355,7 @@ A worker reaches the hub one of three ways (Fleet shows it as the machine's tran
   instead). The tab shows the machine appear once it connects.
 
 **Agents' Syre tools.** Whatever the transport, agent chats reach their per-chat tools
-(`ask_user`, and the fleet tools for the executor) through their own syred: it
+(`ask_user`, and the fleet tools for the orchestrator) through their own syred: it
 serves them on `http://127.0.0.1:<port>/mcp/chat/<chat id>` (an ephemeral loopback port)
 and relays each request to the hub over the link above. No machine needs a route to the
 hub's port for its agents, and the hub can stay on 127.0.0.1. Each chat's token reaches

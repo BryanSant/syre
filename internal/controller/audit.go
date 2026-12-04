@@ -52,11 +52,11 @@ const (
 
 // Audit sources: the path an action arrived through.
 const (
-	auditSourceREST     = "rest"
-	auditSourceCLI      = "cli"
-	auditSourceWS       = "ws"
-	auditSourceMCP      = "mcp"
-	auditSourceExecutor = "executor"
+	auditSourceREST         = "rest"
+	auditSourceCLI          = "cli"
+	auditSourceWS           = "ws"
+	auditSourceMCP          = "mcp"
+	auditSourceOrchestrator = "orchestrator"
 )
 
 // clientKindHeader optionally labels first-party API clients ("cli", "mcp") so the
@@ -322,9 +322,9 @@ func (s *Server) handleTaskControl(w http.ResponseWriter, r *http.Request) {
 
 // handleChatControl serves POST /api/chats/{id}/control {"enabled": bool}: the
 // PWA's Take Control / Hand back toggle for managed agent chats (SYR-2HEVD).
-// Taking control places a session hold so the Executor / autopilot does not
+// Taking control places a session hold so the Orchestrator / autopilot does not
 // steer, cancel, or close the chat while the user drives; handing back releases
-// the hold and notifies the Executor.
+// the hold and notifies the Orchestrator.
 func (s *Server) handleChatControl(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {

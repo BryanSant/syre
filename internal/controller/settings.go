@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/config"
-	"github.com/BryanSant/syre/internal/executor"
+	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -56,18 +56,18 @@ type SettingsUpdate struct {
 	PulseDebounceSeconds *int `json:"pulse_debounce_seconds"`
 	// AutopilotGlobal enables Autopilot Play across all projects unless explicitly paused.
 	AutopilotGlobal *bool `json:"autopilot_global"`
-	// ExecutorPolicyWrites is tighten (default), confirm, or none.
-	ExecutorPolicyWrites *string `json:"executor_policy_writes"`
-	// OverrideSelfApprove lets the executor approve its own override requests. It is
+	// OrchestratorPolicyWrites is tighten (default), confirm, or none.
+	OrchestratorPolicyWrites *string `json:"orchestrator_policy_writes"`
+	// OverrideSelfApprove lets the orchestrator approve its own override requests. It is
 	// set over REST only: settingsUpdateFromMap (the MCP path) does not know it, so an
 	// agent cannot turn on its own approvals.
 	OverrideSelfApprove *bool `json:"override_self_approve"`
 	// RetryLimit is how many times a ticket run that failed for a retryable reason
 	// (oom, disk_full, timeout, usage or rate limit) runs again (0-10; SYR-DNFEV).
 	RetryLimit *int `json:"retry_limit"`
-	// ExecutorWorkerID is the machine new Executor chats run on ("" = the hub's own
+	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own
 	// machine; SYR-CNMDK).
-	ExecutorWorkerID *string `json:"executor_worker_id"`
+	OrchestratorWorkerID *string `json:"orchestrator_worker_id"`
 	// WorkspaceFolder is the home-relative folder used on every machine ("src"; "" =
 	// the top suggestion; SYR-W3SVZ).
 	WorkspaceFolder *string `json:"workspace_folder"`
@@ -77,13 +77,13 @@ type SettingsUpdate struct {
 }
 
 // applySettings validates, persists and activates a settings change in one place:
-// it updates s.cfg under cfgMu, writes SQLite, and hot-reloads the executor.
+// it updates s.cfg under cfgMu, writes SQLite, and hot-reloads the orchestrator.
 // admin reports whether the caller holds the admin scope.
 func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool) error {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 
-	next := s.cfg.Executor
+	next := s.cfg.Orchestrator
 	updates := make(map[string]string)
 
 	if u.LLMProvider != nil {
@@ -123,7 +123,7 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 	if keyOrURLChange && !admin {
 		return errAdminScopeRequired
 	}
-	if err := validateExecutorConfig(next); err != nil {
+	if err := validateOrchestratorConfig(next); err != nil {
 		return errInvalidSettings{err}
 	}
 
@@ -150,14 +150,14 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 		}
 		updates[workspaceFolderSetting] = f
 	}
-	if u.ExecutorWorkerID != nil {
-		id := s.hub.resolveMachine(ctx, strings.TrimSpace(*u.ExecutorWorkerID))
+	if u.OrchestratorWorkerID != nil {
+		id := s.hub.resolveMachine(ctx, strings.TrimSpace(*u.OrchestratorWorkerID))
 		if id != "" {
 			if _, err := s.store.GetWorker(ctx, id); err != nil {
-				return errInvalidSettings{errors.New("unknown machine " + *u.ExecutorWorkerID)}
+				return errInvalidSettings{errors.New("unknown machine " + *u.OrchestratorWorkerID)}
 			}
 		}
-		updates[executorWorkerSetting] = id
+		updates[orchestratorWorkerSetting] = id
 	}
 	if u.DefaultModel != nil {
 		updates["default_model"] = strings.TrimSpace(*u.DefaultModel)
@@ -227,12 +227,12 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 	if u.AutopilotGlobal != nil {
 		updates[autopilotGlobalSetting] = strconv.FormatBool(*u.AutopilotGlobal)
 	}
-	if u.ExecutorPolicyWrites != nil {
-		v, err := normalizePolicyWrites(*u.ExecutorPolicyWrites)
+	if u.OrchestratorPolicyWrites != nil {
+		v, err := normalizePolicyWrites(*u.OrchestratorPolicyWrites)
 		if err != nil {
 			return errInvalidSettings{err}
 		}
-		updates[executorPolicyWritesSetting] = v
+		updates[orchestratorPolicyWritesSetting] = v
 	}
 	if u.OverrideSelfApprove != nil {
 		updates[overrideSelfApproveSetting] = strconv.FormatBool(*u.OverrideSelfApprove)
@@ -243,8 +243,8 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 			return err
 		}
 	}
-	if next != s.cfg.Executor {
-		s.cfg.Executor = next
+	if next != s.cfg.Orchestrator {
+		s.cfg.Orchestrator = next
 		if err := s.orch.UpdateConfig(next); err != nil {
 			return errInvalidSettings{err}
 		}
@@ -291,13 +291,13 @@ func recordSettingsAudit(ctx context.Context, h *Hub, updates map[string]string)
 	})
 }
 
-// validateExecutorConfig applies config validation plus the executor's own
-// provider check (config cannot import executor, so both run here).
-func validateExecutorConfig(c config.ExecutorConfig) error {
+// validateOrchestratorConfig applies config validation plus the orchestrator's own
+// provider check (config cannot import orchestrator, so both run here).
+func validateOrchestratorConfig(c config.OrchestratorConfig) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	return executor.ValidateProvider(c.Provider)
+	return orchestrator.ValidateProvider(c.Provider)
 }
 
 // settingsUpdateFromMap converts the string map used by the MCP update_settings tool.
@@ -380,12 +380,12 @@ func settingsUpdateFromMap(m map[string]string) (SettingsUpdate, error) {
 				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
 			}
 			u.AutopilotGlobal = &b
-		case executorPolicyWritesSetting:
+		case orchestratorPolicyWritesSetting:
 			mode, err := normalizePolicyWrites(v)
 			if err != nil {
 				return u, errInvalidSettings{err}
 			}
-			u.ExecutorPolicyWrites = str(mode)
+			u.OrchestratorPolicyWrites = str(mode)
 		case "notify_sound", "notify_desktop":
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -410,29 +410,29 @@ func settingsUpdateFromMap(m map[string]string) (SettingsUpdate, error) {
 // settingsToMap renders the live settings for MCP. The API key is never included.
 func settingsToMap(r settingsResponse) map[string]any {
 	return map[string]any{
-		"llm_provider":             r.LLMProvider,
-		"llm_model":                r.LLMModel,
-		"llm_base_url":             r.LLMBaseURL,
-		"llm_api_key_set":          r.LLMAPIKeySet,
-		"default_agent":            r.DefaultAgent,
-		"default_model":            r.DefaultModel,
-		"default_permission_mode":  r.DefaultPermissionMode,
-		"terminal_font_size":       r.TerminalFontSize,
-		"chat_font_size":           r.ChatFontSize,
-		"notify_sound":             r.NotifySound,
-		"notify_desktop":           r.NotifyDesktop,
-		"veto_ack_minutes":         r.VetoAckMinutes,
-		"device_idle_days":         r.DeviceIdleDays,
-		"default_delivery_mode":    r.DefaultDeliveryMode,
-		"default_merge_style":      r.DefaultMergeStyle,
-		"ticket_lease_ttl_seconds": r.TicketLeaseTTLSeconds,
-		"verify_timeout_seconds":   r.VerifyTimeoutSeconds,
-		"pulse_debounce_seconds":   r.PulseDebounceSeconds,
-		"autopilot_global":         r.AutopilotGlobal,
-		"executor_policy_writes":   r.ExecutorPolicyWrites,
-		"override_self_approve":    r.OverrideSelfApprove,
-		"executor_backend":         r.ExecutorBackend,
-		"api_key_required":         r.APIKeyRequired,
+		"llm_provider":               r.LLMProvider,
+		"llm_model":                  r.LLMModel,
+		"llm_base_url":               r.LLMBaseURL,
+		"llm_api_key_set":            r.LLMAPIKeySet,
+		"default_agent":              r.DefaultAgent,
+		"default_model":              r.DefaultModel,
+		"default_permission_mode":    r.DefaultPermissionMode,
+		"terminal_font_size":         r.TerminalFontSize,
+		"chat_font_size":             r.ChatFontSize,
+		"notify_sound":               r.NotifySound,
+		"notify_desktop":             r.NotifyDesktop,
+		"veto_ack_minutes":           r.VetoAckMinutes,
+		"device_idle_days":           r.DeviceIdleDays,
+		"default_delivery_mode":      r.DefaultDeliveryMode,
+		"default_merge_style":        r.DefaultMergeStyle,
+		"ticket_lease_ttl_seconds":   r.TicketLeaseTTLSeconds,
+		"verify_timeout_seconds":     r.VerifyTimeoutSeconds,
+		"pulse_debounce_seconds":     r.PulseDebounceSeconds,
+		"autopilot_global":           r.AutopilotGlobal,
+		"orchestrator_policy_writes": r.OrchestratorPolicyWrites,
+		"override_self_approve":      r.OverrideSelfApprove,
+		"orchestrator_backend":       r.OrchestratorBackend,
+		"api_key_required":           r.APIKeyRequired,
 	}
 }
 
@@ -487,6 +487,6 @@ func writeSettingsError(w http.ResponseWriter, err error) {
 // effectiveModel is the API-key backend's configured model. There is no built-in
 // default: agent chats take models from capabilities, and the optional API-key
 // backend needs an explicit llm_model.
-func effectiveModel(c config.ExecutorConfig) string {
+func effectiveModel(c config.OrchestratorConfig) string {
 	return strings.TrimSpace(c.Model)
 }

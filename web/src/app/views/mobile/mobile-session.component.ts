@@ -46,7 +46,7 @@ import { tokensFromChat } from '../../shared/token-format';
         <h1 class="m-0 fs-15 font-semibold truncate">{{ it.sessionKind === 'terminal' ? 'terminal' : it.agent }} · {{ it.title }}</h1>
       </div>
       <div class="px-4 pt-1 flex flex-wrap items-center gap-x-1.5 fs-12.5 text-[var(--sy-text-secondary)]">
-        <span>{{ it.sid | displayId }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'executor' ? ' by the executor' : '' }}</span>
+        <span>{{ it.sid | displayId }} · {{ it.machine }} · started {{ since(it.createdAt) }} ago{{ it.origin === 'orchestrator' ? ' by the orchestrator' : '' }}</span>
         @if (tokenTotals(); as tok) {
           <span aria-hidden="true">·</span>
           <sy-session-token-meter [totals]="tok" />
@@ -120,7 +120,7 @@ import { tokensFromChat } from '../../shared/token-format';
         <app-modal-dialog labelledBy="sy-mveto-title" panelClass="!fixed !inset-x-0 !bottom-0 w-full rounded-t-[22px] bg-[var(--sy-surface-2)] p-5 pb-7" (close)="vetoing.set(false)">
           <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true"></div>
           <h2 id="sy-mveto-title" class="m-0 fs-16 font-semibold">Veto: why?</h2>
-          <p class="mt-1 mb-3 fs-13 text-[var(--sy-text-secondary)]">It stops, and the executor remembers not to retry it the same way.</p>
+          <p class="mt-1 mb-3 fs-13 text-[var(--sy-text-secondary)]">It stops, and the orchestrator remembers not to retry it the same way.</p>
           <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Veto reason">
             @for (r of reasons; track r.id) {
               <button type="button" role="radio" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-checked]="reason() === r.id" [class.!bg-[var(--sy-red-soft)]]="reason() === r.id" (click)="reason.set(r.id)">{{ r.label }}</button>

@@ -3,14 +3,14 @@ import type { FileViewRequest } from '../../shared/file-viewer/file-view-model';
 
 export const WORK_TABS_KEY = 'syre.work.tabs';
 
-/** A tab next to the executor: a session (task or chat id), a utility terminal, or a docked file viewer (SYR-48ZVG). */
+/** A tab next to the orchestrator: a session (task or chat id), a utility terminal, or a docked file viewer (SYR-48ZVG). */
 export type WorkTab =
   | { kind: 'session'; id: string }
   | { kind: 'terminal'; id: string }
   | { kind: 'file'; key: string; req: FileViewRequest };
 
 /**
- * The tabs open next to the pinned Executor tab in Work, in order: sessions by work
+ * The tabs open next to the pinned Orchestrator tab in Work, in order: sessions by work
  * item id, utility terminals by task id, and file viewers docked from a tool card. Which
  * one is active comes from the URL (/work/<sid>, /work?file=<key>); this only
  * remembers what is open, across reloads.
@@ -52,7 +52,7 @@ export class WorkTabsStore {
 
   /**
    * Closes a session, terminal (by id), or file tab (by key); returns the tab that should
-   * become active, a neighbour (`{ kind, id|key }`), or null for the executor.
+   * become active, a neighbour (`{ kind, id|key }`), or null for the orchestrator.
    */
   closeTab(idOrKey: string): WorkTab | null {
     const list = this.tabs();
@@ -63,7 +63,7 @@ export class WorkTabsStore {
     return next[Math.max(0, i - 1)] ?? null;
   }
 
-  /** Closes a session or terminal tab; returns the next session/terminal id, or '' for the executor. */
+  /** Closes a session or terminal tab; returns the next session/terminal id, or '' for the orchestrator. */
   close(id: string): string {
     const next = this.closeTab(id);
     return next && next.kind !== 'file' ? next.id : '';

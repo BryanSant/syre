@@ -107,13 +107,13 @@ type PlacementDetail struct {
 	Known  bool   `json:"known,omitzero"`
 }
 
-// deciderOf names who placed work: the user, the Executor, or the scheduler.
+// deciderOf names who placed work: the user, the Orchestrator, or the scheduler.
 func deciderOf(c store.Cause) string {
 	switch c.Actor {
 	case store.ActorUser:
 		return "user"
-	case store.ActorExecutor:
-		return "executor"
+	case store.ActorOrchestrator:
+		return "orchestrator"
 	}
 	return "scheduler"
 }
@@ -264,8 +264,8 @@ func (h *Hub) createPlacementRule(ctx context.Context, r store.PlacementRule, du
 	switch cause.Actor {
 	case store.ActorUser:
 		r.Provenance = store.RuleProvenanceUser
-	case store.ActorExecutor:
-		r.Provenance = store.RuleProvenanceExecutor
+	case store.ActorOrchestrator:
+		r.Provenance = store.RuleProvenanceOrchestrator
 	default:
 		if r.Provenance == "" {
 			r.Provenance = store.RuleProvenanceLearned

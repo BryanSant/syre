@@ -216,7 +216,7 @@ func TestHubPortNoneFree(t *testing.T) {
 
 func TestPinPortKeepsTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hub.toml")
-	const original = "db_path = \"x.db\"\n\n[executor]\nprovider = \"openai\""
+	const original = "db_path = \"x.db\"\n\n[orchestrator]\nprovider = \"openai\""
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestSetupMigratesLegacyHubConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := filepath.Join(l.HubDir, "hub.yaml")
-	const original = "listen_addr: '127.0.0.1:8423'\ndb_path: custom.db\nexecutor:\n  provider: anthropic\n"
+	const original = "listen_addr: '127.0.0.1:8423'\ndb_path: custom.db\norchestrator:\n  provider: anthropic\n"
 	if err := os.WriteFile(legacy, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestSetupMigratesLegacyHubConfig(t *testing.T) {
 		t.Fatalf("listen_addr = %q", got)
 	}
 	got := readFile(t, l.HubConfigPath())
-	contains(t, got, "db_path = ", "custom.db", "[executor]", "anthropic")
+	contains(t, got, "db_path = ", "custom.db", "[orchestrator]", "anthropic")
 	if got := readFile(t, legacy); got != original {
 		t.Fatalf("legacy config changed: %q", got)
 	}

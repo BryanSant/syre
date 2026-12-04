@@ -133,13 +133,13 @@ the user can cancel or wait). "Working" also shows the latest tool-call title as
   | agy, copilot, cursor | none over ACP → fallback |
   | mock | in-process fork that inherits the original's prompts |
 
-  Otherwise (or when the fork fails before answering) the executor's agent answers with a
+  Otherwise (or when the fork fails before answering) the orchestrator's agent answers with a
   context pack: the question, the asking chat's goal, recent transcript excerpt (from the
   hub's own chat events), files it touched and the resolved references. The answerer may end
   with `DRAFT ANSWER: …` ("Use this answer"). On answering, it writes the one-sentence summary
   delivered with the answer ("The user asked …; after learning …, chose … because …"); the
   hidden chat is then discarded.
-* **Delegation.** "Let the executor decide" hands the question to the executor chat,
+* **Delegation.** "Let the orchestrator decide" hands the question to the orchestrator chat,
   which must call `answer_question` (choice + rationale). The decision is held for a grace
   period (default 30 s) so the user can override it; a later override reaches the agent as a
   correction note. Per-category auto-delegation rules are off by default.
@@ -192,10 +192,10 @@ Capabilities (`agent.capabilities`) are probed at startup, every 10 min, on dema
 claude `GET /api/oauth/usage` (opt-out; falls back to stream `rate_limit_event`), codex
 `account/rateLimits/read`, copilot cache file; others report `usage_note`.
 
-## Executor = an agent chat with fleet tools
+## Orchestrator = an agent chat with fleet tools
 
-The executor is just an agent chat whose `MCPServers` include Syre's fleet tools
-(dispatch, status, steer, ...) and whose `SystemPrompt` sets the executor role. The
+The orchestrator is just an agent chat whose `MCPServers` include Syre's fleet tools
+(dispatch, status, steer, ...) and whose `SystemPrompt` sets the orchestrator role. The
 API-key provider backend remains as an optional engine for users who want it, but it is never
 the default and never required.
 

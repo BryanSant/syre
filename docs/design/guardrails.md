@@ -326,7 +326,7 @@ oom`), `peak_rss_mb` and `host_avail_ram_at_exit_mb`, and the summary reads like
 > Shed by host memory pressure: the machine dropped below its 410 MiB survival reserve,
 > so Syre stopped the agent at 3.0 GiB. Not a code error; the work can run again.
 
-so the Executor spends no tokens chasing a phantom code error.
+so the Orchestrator spends no tokens chasing a phantom code error.
 
 ## Policy
 

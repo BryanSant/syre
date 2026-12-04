@@ -166,7 +166,7 @@ func TestHermeticGuardrailsDirective(t *testing.T) {
 	}
 
 	// Moving work into or out of containers needs approval either way.
-	loose, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{
+	loose, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
 		Target: "lin", Directive: store.DirectiveMachineGuardrails, Constraints: &PolicyConstraints{Guardrails: "adaptive_strict"},
 	})
 	if err != nil || !loose.Loosens {
@@ -175,7 +175,7 @@ func TestHermeticGuardrailsDirective(t *testing.T) {
 	th2 := newTestHub(t)
 	upsertBox(t, th2.st, "lin", "lin")
 	setWorkerFacts(t, th2.st, "lin", podman)
-	into, err := th2.h.SetPolicy(executorCtx(""), SetPolicyInput{
+	into, err := th2.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
 		Target: "lin", Directive: store.DirectiveMachineGuardrails, Constraints: &PolicyConstraints{Guardrails: "hermetic_container"},
 	})
 	if err != nil || !into.Loosens || into.Applied != nil {

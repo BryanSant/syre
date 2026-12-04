@@ -1,8 +1,8 @@
--- Operator labels, machine groups and Executor chat scope (SYR-FJA2T).
+-- Operator labels, machine groups and Orchestrator chat scope (SYR-FJA2T).
 -- Labels are the user's own tags for a machine ("Work", "Gaming hardware"), kept on the hub
 -- so they survive reconnects and need no change on the machine; they sit beside the
 -- daemon's config tags and are never merged into them. A group is a saved set of machines.
--- A chat's scope limits where the Executor may send work; no row means all machines.
+-- A chat's scope limits where the Orchestrator may send work; no row means all machines.
 -- Deleting a machine drops its labels and its group memberships.
 
 CREATE TABLE machine_labels (

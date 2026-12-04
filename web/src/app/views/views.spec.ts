@@ -11,7 +11,7 @@ import { HOST_WINDOW, SyreHostInfo } from '../core/services/host.service';
 import { ControlStore } from '../core/state/control.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { NeedsYouStore, nextPendingKey, overrideScope, overrideTitle, vetoDetails, vetoEscalated } from '../core/state/needs-you.store';
-import { ExecutorStore } from '../core/state/executor.store';
+import { OrchestratorStore } from '../core/state/orchestrator.store';
 import { QuestionsStore } from '../core/state/questions.store';
 import { WorkInputs, buildWorkItems, chatOccupiesSlot, countWorkerSlots, groupByProject, machineLoadLabel, observedClientLabel, occupiesSlot } from '../core/state/work-logic';
 import { WorkStore } from '../core/state/work.store';
@@ -55,7 +55,7 @@ const task = (id: string, status: Task['status'], over: Partial<Task> = {}): Tas
     prompt: `Do ${id}\n- first\n- second`,
     workdir: '/src/web',
     effective_dir: '',
-    origin: 'executor',
+    origin: 'orchestrator',
     created_at: new Date(NOW - 3600_000).toISOString(),
     started_at: new Date(NOW - 3000_000).toISOString(),
     ...over,
@@ -157,7 +157,7 @@ describe('work items (work-logic)', () => {
     );
     const by = Object.fromEntries(items.map((i) => [i.id, i]));
     expect(by['scratch']).toBeUndefined();
-    expect(by['orch']).toMatchObject({ kind: 'chat', column: 'running', origin: 'executor', live: true });
+    expect(by['orch']).toMatchObject({ kind: 'chat', column: 'running', origin: 'orchestrator', live: true });
     expect(by['q']).toMatchObject({ column: 'queued', control: 'QUEUED', live: true });
     expect(by['r']).toMatchObject({ column: 'running', control: 'ORCH', title: 'Do r', goal: 'Do r' });
     expect(by['w']).toMatchObject({ column: 'needs_you', control: 'ASKING' });
@@ -290,7 +290,7 @@ describe('work items (work-logic)', () => {
     expect(machineLoadLabel(worker({ admission: { state: 'paused', reason: 'Syre Share is set to 0% (paused)' } }), 0)).toMatchObject({ text: 'desk · paused', tone: 'muted' });
     expect(machineLoadLabel(worker({ drained: true, admission: { state: 'full' } }), 2)).toEqual({ text: 'desk · 2 active, draining', note: '2 active, draining', tone: 'muted' });
     expect(machineLoadLabel(worker({ status: 'offline', last_seen_at: new Date(Date.now() - 240_000).toISOString() }), 0)).toMatchObject({ text: 'desk offline 4m', note: 'offline 4m', tone: 'stale' });
-    expect(occupiesSlot({ status: 'running', origin: 'executor' })).toBe(true);
+    expect(occupiesSlot({ status: 'running', origin: 'orchestrator' })).toBe(true);
     expect(occupiesSlot({ status: 'idle', origin: 'external' })).toBe(false);
   });
 
@@ -465,13 +465,13 @@ describe('needs-you queue', () => {
       store.now.set(now);
       questions.now.set(now);
 
-      // High-impact question (5) -> executor request (3) -> older request (1, 20m) -> regular question (1, 5m) -> newer request (1, 1m) -> snoozed high-impact question (9).
+      // High-impact question (5) -> orchestrator request (3) -> older request (1, 20m) -> regular question (1, 5m) -> newer request (1, 1m) -> snoozed high-impact question (9).
       questions.apply(question('q-hi', { impact: 5, blocked_since: new Date(now - 2 * 60_000).toISOString() }));
       questions.apply(question('q-reg', { impact: 1, blocked_since: new Date(now - 5 * 60_000).toISOString() }));
       questions.apply(question('q-snoozed', { impact: 9, snoozed_until: new Date(now + 60 * 60_000).toISOString(), blocked_since: new Date(now - 30 * 60_000).toISOString() }));
       control.applyRequest({ id: 'r-new', sid: 'rq-new', worker_id: 'w1', description: 'Newer request', status: 'open', impact: 1, created_at: new Date(now - 60_000).toISOString() });
       control.applyRequest({ id: 'r-old', sid: 'rq-old', worker_id: 'w1', description: 'Older request', status: 'open', impact: 1, created_at: new Date(now - 20 * 60_000).toISOString() });
-      control.applyRequest({ id: 'r-cmd', sid: 'rq-cmd', worker_id: 'w1', description: 'Executor request', status: 'open', executor: true, impact: 3, created_at: new Date(now - 3 * 60_000).toISOString() });
+      control.applyRequest({ id: 'r-cmd', sid: 'rq-cmd', worker_id: 'w1', description: 'Orchestrator request', status: 'open', orchestrator: true, impact: 3, created_at: new Date(now - 3 * 60_000).toISOString() });
 
       expect(store.entries().map((e) => e.key)).toEqual([
         'q:q-hi',
@@ -483,7 +483,7 @@ describe('needs-you queue', () => {
       ]);
       const cmdEntry = store.entries().find((e) => e.key === 'r:r-cmd')!;
       expect(cmdEntry.impact).toBe(3);
-      expect(cmdEntry.meta).toContain('executor');
+      expect(cmdEntry.meta).toContain('orchestrator');
       expect(cmdEntry.meta).toContain('blocked 3m');
     });
 
@@ -498,7 +498,7 @@ describe('needs-you queue', () => {
         machine_name: 'desk',
         chat_sid: 'c-1',
         chat_title: 'Deploy nginx',
-        executor: true,
+        orchestrator: true,
         impact: 3,
         resource: { kind: 'service', name: 'nginx' },
         description: 'Restart nginx with sudo',
@@ -517,7 +517,7 @@ describe('needs-you queue', () => {
       const dialogRoot = dialogFixture.nativeElement as HTMLElement;
       const card = dialogRoot.querySelector('[data-testid="needs-you-request"]')!;
       expect(card.getAttribute('data-impact')).toBe('3');
-      expect(card.querySelector('[data-testid="request-impact"]')?.textContent).toContain('Blocking the executor');
+      expect(card.querySelector('[data-testid="request-impact"]')?.textContent).toContain('Blocking the orchestrator');
       expect(card.querySelector('[data-testid="request-impact"]')?.textContent).toContain('service nginx');
       expect(card.querySelector('[data-testid="request-blocked"]')?.textContent).toContain('blocked 8m');
 
@@ -548,7 +548,7 @@ describe('needs-you queue', () => {
       const control = TestBed.inject(ControlStore);
       TestBed.inject(FleetStore).upsertWorker(worker());
       TestBed.inject(QuestionsStore).apply(question('a'));
-      control.applyVeto(veto('waiting', { status: 'delivered', delivered_at: new Date().toISOString(), delivered_to: 'the executor (chat c-o)' }));
+      control.applyVeto(veto('waiting', { status: 'delivered', delivered_at: new Date().toISOString(), delivered_to: 'the orchestrator (chat c-o)' }));
       control.applyVeto(veto('late', { escalated_at: new Date().toISOString(), status: 'escalated' }));
       control.applyOverride(override('o1'));
       expect(store.entries().map((e) => e.key)).toEqual(['v:late', 'q:a', 'o:o1', 'v:waiting']);
@@ -558,7 +558,7 @@ describe('needs-you queue', () => {
       expect(waiting.tag).toBe('P3');
       expect(waiting.meta).toContain('waiting for the agent');
       expect(ov).toMatchObject({ kind: 'override', tag: 'P2', sid: 'o-o1', title: 'Allow 1 extra session on desk for 30m' });
-      expect(ov.meta).toContain('executor');
+      expect(ov.meta).toContain('orchestrator');
 
       // The agent acknowledges on its next turn: the hub's update removes it.
       control.applyVeto(veto('waiting', { acked_at: new Date().toISOString(), status: 'acknowledged' }));
@@ -684,13 +684,13 @@ describe('needs-you queue', () => {
     it('the veto card waits for the agent; only an escalated veto can be dismissed', async () => {
       const store = TestBed.inject(NeedsYouStore);
       const control = TestBed.inject(ControlStore);
-      control.applyVeto(veto('w', { status: 'delivered', delivered_at: new Date().toISOString(), delivered_to: 'the executor (chat c-o)' }));
+      control.applyVeto(veto('w', { status: 'delivered', delivered_at: new Date().toISOString(), delivered_to: 'the orchestrator (chat c-o)' }));
       store.open('v:w');
       const fixture = TestBed.createComponent(NeedsYouDialogComponent);
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
       expect(root.querySelector('[data-testid="veto-waiting"]')).toBeTruthy();
-      expect(root.querySelector('[data-testid="veto-steps"]')?.textContent).toContain('Told to the executor (chat c-o)');
+      expect(root.querySelector('[data-testid="veto-steps"]')?.textContent).toContain('Told to the orchestrator (chat c-o)');
       expect(root.querySelector('[data-testid="veto-dismiss"]')).toBeNull();
       expect(root.querySelector('[data-testid="veto-ack"]')).toBeNull();
 
@@ -834,7 +834,7 @@ describe('needs-you queue', () => {
       fleet.upsertWorker(worker());
       fleet.upsertTask(task('a', 'running'));
       fleet.upsertTask(task('b', 'queued'));
-      TestBed.inject(ExecutorStore).sessions.set([chat('c', 'working')]);
+      TestBed.inject(OrchestratorStore).sessions.set([chat('c', 'working')]);
       const work = TestBed.inject(WorkStore);
       expect(work.counts()).toMatchObject({ working: 2, queued: 1, review: 0 });
       // Expedite lives on the hub: the call's (or a pushed) review moves the card.

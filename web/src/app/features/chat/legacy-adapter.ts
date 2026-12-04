@@ -1,5 +1,5 @@
 /**
- * Adapts the optional API-key executor's messages (chat.delta / chat.tool / messages
+ * Adapts the optional API-key orchestrator's messages (chat.delta / chat.tool / messages
  * REST) to transcript items, so both backends render through the same transcript.
  */
 import { ChatMessage, ChatToolCard } from '../../core/models/syre.models';

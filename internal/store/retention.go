@@ -127,7 +127,7 @@ type StorageKind struct {
 	Rows  int64  `json:"rows"`
 }
 
-// Storage breakdown kinds. Conversations are what people read back: executor
+// Storage breakdown kinds. Conversations are what people read back: orchestrator
 // transcripts (chat_messages) plus the agent-chat events compaction keeps
 // (ChatEventKeepKinds). Session detail is every other chat event: tool calls with their
 // output, reasoning, plans and streamed telemetry, the part compaction drops.

@@ -6,7 +6,7 @@ import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { addPendingUser, emptyTranscript } from '../../core/state/chat-transcript';
-import { ExecutorStore } from '../../core/state/executor.store';
+import { OrchestratorStore } from '../../core/state/orchestrator.store';
 import { claudeAccount } from '../../../testing/agent-chat.fixtures';
 import { SessionChatComponent } from './session-chat.component';
 
@@ -51,7 +51,7 @@ describe('SessionChatComponent', () => {
         },
       ],
     });
-    const orch = TestBed.inject(ExecutorStore);
+    const orch = TestBed.inject(OrchestratorStore);
     orch.sessions.set([sampleChat]);
     const accounts = TestBed.inject(AgentAccountsStore);
     accounts.byWorker.set({ 'w-1': [claudeAccount()] });
@@ -102,7 +102,7 @@ describe('SessionChatComponent', () => {
 
   it('closes the active engine on /clear and shows the dormant banner when no engine is running', async () => {
     const closeSpy = vi.spyOn(agentChat, 'close').mockReturnValue(true);
-    const orch = TestBed.inject(ExecutorStore);
+    const orch = TestBed.inject(OrchestratorStore);
     orch.sessions.set([{ ...sampleChat, agent_session_id: 'agy-sess-1' }]);
 
     const fixture = TestBed.createComponent(SessionChatComponent);

@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/clockskew"
-	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/mcprelay"
+	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/signals"
@@ -166,9 +166,9 @@ type Hub struct {
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,
 	// resume) until the worker reports the resulting status; keyed by task id or "chat:"+id.
 	pendingCauses map[string]pendingCause
-	// delivery batches fleet events for the executor chat (see delivery.go).
+	// delivery batches fleet events for the orchestrator chat (see delivery.go).
 	delivery deliveryState
-	// pulse batches actionable autopilot/board triggers for executors (see pulse.go).
+	// pulse batches actionable autopilot/board triggers for orchestrators (see pulse.go).
 	pulse         pulseState
 	autopilot     autopilotRuntimeState
 	PulseDebounce time.Duration
@@ -179,7 +179,7 @@ type Hub struct {
 	// wake holds desired and reported host wake lock (Keep Awake) state.
 	wake hostWakeLocks
 
-	orch *executor.Service
+	orch *orchestrator.Service
 
 	// Hub lifetime: ctx is canceled by Shutdown; wg tracks background goroutines
 	// (scheduler runs, delayed reconciliation checks, chat turns, the reaper).
@@ -245,13 +245,13 @@ type Hub struct {
 	// exceed that flush and a heartbeat round-trip.
 	LostTaskGrace time.Duration
 
-	// ChatTurnTimeout bounds one executor chat turn, including the time it
+	// ChatTurnTimeout bounds one orchestrator chat turn, including the time it
 	// waits behind an earlier turn of the same session (default 15m).
 	ChatTurnTimeout time.Duration
 
 	// AskUserTimeout bounds how long the ask_user MCP tool waits (default 30m).
 	AskUserTimeout time.Duration
-	// hostname returns this machine's hostname (the default executor prefers
+	// hostname returns this machine's hostname (the default orchestrator prefers
 	// a worker on the hub's own machine); replaceable in tests.
 	hostname func() string
 	// chatFleetBackend, when set, serves the fleet tools on per-chat MCP endpoints
@@ -276,8 +276,8 @@ type Hub struct {
 	admission admissionTracker
 	aimd      aimdTracker
 	metrics   metricHistory
-	blocks   blockLog
-	recent   recentActions
+	blocks    blockLog
+	recent    recentActions
 	// transcripts are observed sessions' transcripts being viewed (memory only).
 	transcripts   transcriptCache
 	pendingAdopts pendingAdoptState
@@ -319,7 +319,7 @@ type Hub struct {
 	// directiveKick wakes that loop so it re-arms after a create or an end.
 	// directiveWarned remembers which directives already got the 5-minute warning
 	// (in memory; a restart inside the window may warn again).
-	directiveNow    atomic.Pointer[func() time.Time]
+	directiveNow     atomic.Pointer[func() time.Time]
 	directiveKick    chan struct{}
 	directiveWarned  map[string]struct{}
 	directiveMu      sync.Mutex
@@ -430,8 +430,8 @@ func (h *Hub) deliveryService() *FleetService {
 	return h.deliverySvc
 }
 
-// SetExecutor attaches the built-in Executor Chat service to the Hub.
-func (h *Hub) SetExecutor(o *executor.Service) {
+// SetOrchestrator attaches the built-in Orchestrator Chat service to the Hub.
+func (h *Hub) SetOrchestrator(o *orchestrator.Service) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.orch = o

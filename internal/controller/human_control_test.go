@@ -21,8 +21,8 @@ func userCtx() context.Context {
 	return withAuditActor(context.Background(), "tester", auditSourceREST)
 }
 
-func executorCtx(chatID string) context.Context {
-	ctx := withAuditActor(context.Background(), "executor", auditSourceExecutor)
+func orchestratorCtx(chatID string) context.Context {
+	ctx := withAuditActor(context.Background(), "orchestrator", auditSourceOrchestrator)
 	if chatID != "" {
 		ctx = withChatOrigin(ctx, chatID, true)
 	}
@@ -146,7 +146,7 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 	}
 
 	// An agent task that finishes by itself: the agent did it.
-	t2 := startTask(t, th.svc, w, executorCtx("orch-1"), "w1", "do it", nil)
+	t2 := startTask(t, th.svc, w, orchestratorCtx("orch-1"), "w1", "do it", nil)
 	code := 0
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: t2.ID, Status: protocol.TaskStatusCompleted, ExitCode: &code})
 	waitFor(t, 3*time.Second, "completed", func() bool { return mustTask(t, th.st, t2.ID).Status == protocol.TaskStatusCompleted })
@@ -155,8 +155,8 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 		return len(e) > 0 && e[len(e)-1].ToStatus == protocol.TaskStatusCompleted
 	})
 	evs = taskEvents(t, th.st, t2.ID)
-	if evs[0].Cause.Actor != store.ActorExecutor || evs[0].Cause.ActorID != "orch-1" || evs[0].ChatID != "orch-1" {
-		t.Fatalf("executor dispatch cause: %+v", evs[0])
+	if evs[0].Cause.Actor != store.ActorOrchestrator || evs[0].Cause.ActorID != "orch-1" || evs[0].ChatID != "orch-1" {
+		t.Fatalf("orchestrator dispatch cause: %+v", evs[0])
 	}
 	if last := evs[len(evs)-1]; last.Cause.Actor != store.ActorAgent || last.ToStatus != protocol.TaskStatusCompleted {
 		t.Fatalf("completion cause: %+v", last)
@@ -198,7 +198,7 @@ func TestSuspendResumeTaskPlacesAndReleasesHold(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	w := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
-	task := startTask(t, th.svc, w, executorCtx("orch-1"), "w1", "work", nil)
+	task := startTask(t, th.svc, w, orchestratorCtx("orch-1"), "w1", "work", nil)
 
 	res, err := th.h.SuspendTask(userCtx(), task.ID)
 	if err != nil || res.Status != protocol.TaskStatusSuspended {
@@ -218,9 +218,9 @@ func TestSuspendResumeTaskPlacesAndReleasesHold(t *testing.T) {
 	if len(holds) != 1 || holds[0].ScopeKind != store.HoldScopeSession || holds[0].TaskID != task.ID {
 		t.Fatalf("holds after suspend: %+v", holds)
 	}
-	// The executor may not steer a session the user suspended.
-	if _, err := th.svc.SteerTask(executorCtx("orch-1"), task.ID, "keep going", true); err == nil || !strings.Contains(err.Error(), "suspended") {
-		t.Fatalf("executor steer of a suspended task: %v", err)
+	// The orchestrator may not steer a session the user suspended.
+	if _, err := th.svc.SteerTask(orchestratorCtx("orch-1"), task.ID, "keep going", true); err == nil || !strings.Contains(err.Error(), "suspended") {
+		t.Fatalf("orchestrator steer of a suspended task: %v", err)
 	}
 
 	if _, err := th.h.ResumeTask(userCtx(), task.ID); err != nil {
@@ -236,7 +236,7 @@ func TestSuspendResumeTaskPlacesAndReleasesHold(t *testing.T) {
 	if hs := activeHolds(t, th.st); len(hs) != 0 {
 		t.Fatalf("resume left holds: %+v", hs)
 	}
-	if _, err := th.svc.SteerTask(executorCtx("orch-1"), task.ID, "keep going", true); err != nil {
+	if _, err := th.svc.SteerTask(orchestratorCtx("orch-1"), task.ID, "keep going", true); err != nil {
 		t.Fatalf("steer after resume: %v", err)
 	}
 }
@@ -337,8 +337,8 @@ func TestDrainAndPauseBlockDispatchAndSurviveRestart(t *testing.T) {
 		tk := mustTask(t, th.st, res.TaskID)
 		return tk.Status == protocol.TaskStatusSuspended && tk.SuspendedBy == store.SuspendedByPause
 	})
-	if _, err := th.svc.DispatchTask(executorCtx("orch"), DispatchRequest{Agent: "mock", RepoPath: "/tmp", Prompt: "more"}); err == nil || !strings.Contains(err.Error(), "paused") {
-		t.Fatalf("executor dispatch while paused: %v", err)
+	if _, err := th.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{Agent: "mock", RepoPath: "/tmp", Prompt: "more"}); err == nil || !strings.Contains(err.Error(), "paused") {
+		t.Fatalf("orchestrator dispatch while paused: %v", err)
 	}
 	// Queued work stays queued while paused.
 	queued := store.Task{Agent: "mock", Workdir: "/tmp", Prompt: "q", Status: protocol.TaskStatusQueued}
@@ -399,13 +399,13 @@ func TestHoldsRefuseAutomaticActionsUntilReleased(t *testing.T) {
 		t.Fatalf("hold: %+v", hd)
 	}
 
-	// The executor may not touch nginx there...
-	_, err := cs.svc.DispatchTask(executorCtx("orch"), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx and check the logs"})
+	// The orchestrator may not touch nginx there...
+	_, err := cs.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx and check the logs"})
 	if err == nil || !strings.Contains(err.Error(), "on hold") || !strings.Contains(err.Error(), "ask the user") || !strings.Contains(err.Error(), hd.SID) {
-		t.Fatalf("executor dispatch on held resource: %v", err)
+		t.Fatalf("orchestrator dispatch on held resource: %v", err)
 	}
 	// ...but unrelated work is fine, and the user can do anything.
-	if _, err := cs.svc.DispatchTask(executorCtx("orch"), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "run the unit tests"}); err != nil {
+	if _, err := cs.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "run the unit tests"}); err != nil {
 		t.Fatalf("unrelated dispatch refused: %v", err)
 	}
 	if _, err := cs.svc.DispatchTask(userCtx(), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx"}); err != nil {
@@ -423,7 +423,7 @@ func TestHoldsRefuseAutomaticActionsUntilReleased(t *testing.T) {
 		t.Fatal("unrelated restart blocked by resource hold on nginx")
 	}
 	// Fan-out skips the held machine.
-	fo, err := cs.svc.FanOutFleet(executorCtx("orch"), FanOutRequest{Kind: "agent_sweep", Agent: "mock", Prompt: "reload nginx"})
+	fo, err := cs.svc.FanOutFleet(orchestratorCtx("orch"), FanOutRequest{Kind: "agent_sweep", Agent: "mock", Prompt: "reload nginx"})
 	if err != nil || len(fo.DispatchedTaskIDs) != 0 || len(fo.Machines) != 1 || fo.Machines[0].Status != "held" {
 		t.Fatalf("fan-out on held machine: %+v %v", fo, err)
 	}
@@ -433,7 +433,7 @@ func TestHoldsRefuseAutomaticActionsUntilReleased(t *testing.T) {
 	if code != 200 || !strings.Contains(string(raw), `"released_at"`) {
 		t.Fatalf("release: %d %s", code, raw)
 	}
-	if _, err := cs.svc.DispatchTask(executorCtx("orch"), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx"}); err != nil {
+	if _, err := cs.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx"}); err != nil {
 		t.Fatalf("dispatch after release: %v", err)
 	}
 	evs, _ := cs.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindHold})
@@ -461,7 +461,7 @@ func TestTakeControlHoldsSession(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
-	task := startTask(t, cs.svc, w, executorCtx("orch"), "w1", "x", nil)
+	task := startTask(t, cs.svc, w, orchestratorCtx("orch"), "w1", "x", nil)
 	code, raw := cs.api(t, http.MethodPost, "/api/tasks/"+task.SID+"/control", map[string]bool{"enabled": true})
 	var resp struct {
 		HoldID string `json:"hold_id"`
@@ -470,8 +470,8 @@ func TestTakeControlHoldsSession(t *testing.T) {
 	if code != 200 || resp.HoldID == "" {
 		t.Fatalf("take control: %d %s", code, raw)
 	}
-	if _, err := cs.svc.SteerTask(executorCtx("orch"), task.ID, "ls", true); err == nil || !strings.Contains(err.Error(), "on hold") {
-		t.Fatalf("executor steer while the user has control: %v", err)
+	if _, err := cs.svc.SteerTask(orchestratorCtx("orch"), task.ID, "ls", true); err == nil || !strings.Contains(err.Error(), "on hold") {
+		t.Fatalf("orchestrator steer while the user has control: %v", err)
 	}
 	cs.api(t, http.MethodPost, "/api/tasks/"+task.ID+"/control", map[string]bool{"enabled": false})
 	if hs := activeHolds(t, cs.st); len(hs) != 0 {
@@ -483,7 +483,7 @@ func TestCreateHoldFromTheUI(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
-	task := startTask(t, cs.svc, w, executorCtx("orch"), "w1", "x", nil)
+	task := startTask(t, cs.svc, w, orchestratorCtx("orch"), "w1", "x", nil)
 
 	code, raw := cs.api(t, http.MethodPost, "/api/holds", map[string]string{"task_id": task.SID, "note": "let me look first"})
 	var hd store.Hold
@@ -491,8 +491,8 @@ func TestCreateHoldFromTheUI(t *testing.T) {
 	if code != 200 || hd.ID == "" || hd.ScopeKind != store.HoldScopeSession || hd.TaskID != task.ID || !strings.Contains(hd.Summary, "let me look first") {
 		t.Fatalf("hold task: %d %s", code, raw)
 	}
-	if _, err := cs.svc.SteerTask(executorCtx("orch"), task.ID, "ls", true); err == nil || !strings.Contains(err.Error(), "on hold") {
-		t.Fatalf("executor steer on a held task: %v", err)
+	if _, err := cs.svc.SteerTask(orchestratorCtx("orch"), task.ID, "ls", true); err == nil || !strings.Contains(err.Error(), "on hold") {
+		t.Fatalf("orchestrator steer on a held task: %v", err)
 	}
 	// Holding it again reuses the active hold.
 	_, raw = cs.api(t, http.MethodPost, "/api/holds", map[string]string{"task_id": task.ID})
@@ -527,11 +527,11 @@ func TestCreateHoldFromTheUI(t *testing.T) {
 
 // --- veto --------------------------------------------------------------------------------------
 
-func TestVetoCancelsAndIsRememberedForTheExecutor(t *testing.T) {
+func TestVetoCancelsAndIsRememberedForTheOrchestrator(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
-	task := startTask(t, cs.svc, w, executorCtx("orch"), "w1", "deploy to prod from the laptop", nil)
+	task := startTask(t, cs.svc, w, orchestratorCtx("orch"), "w1", "deploy to prod from the laptop", nil)
 	code, raw := cs.api(t, http.MethodPost, "/api/tasks/"+task.SID+"/veto", map[string]string{"reason": "wrong_machine", "note": "use the linux build box"})
 	if code != 200 {
 		t.Fatalf("veto: %d %s", code, raw)
@@ -759,10 +759,10 @@ func TestUserRequestViewIncludesBlockingImpactAndContext(t *testing.T) {
 	b := cs.dialBrowser(t)
 	agentChat, _, _ := openChat(t, cs, w, b, nil)
 
-	_, rawOrch := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	_, rawOrch := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var orch store.ChatSession
 	if err := json.Unmarshal(rawOrch, &orch); err != nil {
-		t.Fatalf("unmarshal executor: %v", err)
+		t.Fatalf("unmarshal orchestrator: %v", err)
 	}
 
 	rAgent, err := cs.st.CreateUserRequest(context.Background(), store.UserRequest{
@@ -792,11 +792,11 @@ func TestUserRequestViewIncludesBlockingImpactAndContext(t *testing.T) {
 	for _, r := range resp.Requests {
 		byID[r.ID] = r
 	}
-	if got := byID[rAgent.ID]; got.Impact != 1 || got.Executor || got.MachineName != "box" || got.ChatSID != agentChat.SID {
+	if got := byID[rAgent.ID]; got.Impact != 1 || got.Orchestrator || got.MachineName != "box" || got.ChatSID != agentChat.SID {
 		t.Fatalf("agent request view: %+v", got)
 	}
-	if got := byID[rCmd.ID]; got.Impact != 3 || !got.Executor || got.MachineName != "box" || got.ChatSID != orch.SID {
-		t.Fatalf("executor request view: %+v", got)
+	if got := byID[rCmd.ID]; got.Impact != 3 || !got.Orchestrator || got.MachineName != "box" || got.ChatSID != orch.SID {
+		t.Fatalf("orchestrator request view: %+v", got)
 	}
 
 	code, raw = cs.api(t, http.MethodPost, "/api/requests/"+rCmd.SID+"/resolve", map[string]string{"status": "done"})
@@ -807,14 +807,14 @@ func TestUserRequestViewIncludesBlockingImpactAndContext(t *testing.T) {
 	if err := json.Unmarshal(raw, &resolved); err != nil {
 		t.Fatalf("unmarshal resolved: %v", err)
 	}
-	if resolved.Status != store.RequestDone || resolved.Impact != 3 || !resolved.Executor || resolved.MachineName != "box" {
+	if resolved.Status != store.RequestDone || resolved.Impact != 3 || !resolved.Orchestrator || resolved.MachineName != "box" {
 		t.Fatalf("resolved request view: %+v", resolved)
 	}
 }
 
-// User actions reach the executor (a turn starts when its work is affected and it
+// User actions reach the orchestrator (a turn starts when its work is affected and it
 // is idle) and, as a note before their next prompt, other agent chats on the machine.
-func TestEventDeliveryToExecutorAndNextTurnNote(t *testing.T) {
+func TestEventDeliveryToOrchestratorAndNextTurnNote(t *testing.T) {
 	old := deliveryDebounce
 	deliveryDebounce = 100 * time.Millisecond
 	t.Cleanup(func() { deliveryDebounce = old })
@@ -827,14 +827,14 @@ func TestEventDeliveryToExecutorAndNextTurnNote(t *testing.T) {
 		waitFor(t, 3*time.Second, "turn end", func() bool { return mustSession(t, cs.st, chatID).Status == protocol.ChatStatusDone })
 	}
 
-	// The executor chat, idle after a first turn, with work it dispatched on box.
-	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	// The orchestrator chat, idle after a first turn, with work it dispatched on box.
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var orch store.ChatSession
 	_ = json.Unmarshal(raw, &orch)
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: orch.ID, Content: "deploy the site"})
 	p1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
 	finishTurn(orch.ID, p1.TurnID)
-	startTask(t, cs.svc, w, executorCtx(orch.ID), "w1", "serve the site with nginx", nil)
+	startTask(t, cs.svc, w, orchestratorCtx(orch.ID), "w1", "serve the site with nginx", nil)
 	// Another agent chat on the same machine, idle.
 	chat := cs.createChat(t, map[string]any{"title": "worker chat"})
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "tail the logs"})
@@ -851,14 +851,14 @@ func TestEventDeliveryToExecutorAndNextTurnNote(t *testing.T) {
 	term := startTask(t, cs.svc, w, userCtx(), "w1", "", func(r *DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
 	w.send(protocol.MsgOperatorCommand, operatorCmd(term.ID, "sudo systemctl stop nginx", 0))
 
-	// (a) The executor gets a turn with a concise system note.
+	// (a) The orchestrator gets a turn with a concise system note.
 	env := expectWhere(t, w, protocol.MsgAgentChatPrompt, 5*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == orch.ID
 	})
 	op, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 	if !strings.HasPrefix(op.Text, eventNotePrefix) || !strings.Contains(op.Text, "nginx") || !strings.Contains(op.Text, "Hold") || !strings.Contains(op.Text, "ask") {
-		t.Fatalf("executor note: %q", op.Text)
+		t.Fatalf("orchestrator note: %q", op.Text)
 	}
 	// The notice is recorded right after the prompt goes out: wait for it.
 	var notices []store.FleetEvent
@@ -872,13 +872,13 @@ func TestEventDeliveryToExecutorAndNextTurnNote(t *testing.T) {
 	finishTurn(orch.ID, op.TurnID)
 	// No second turn for the same events.
 	if extra := w.drain(protocol.MsgAgentChatPrompt, 400*time.Millisecond); len(extra) != 0 {
-		t.Fatalf("executor notified twice: %d", len(extra))
+		t.Fatalf("orchestrator notified twice: %d", len(extra))
 	}
-	// The user acting on the executor chat itself never starts a turn there.
+	// The user acting on the orchestrator chat itself never starts a turn there.
 	cs.api(t, http.MethodPost, "/api/chats/"+orch.ID+"/suspend", nil)
 	cs.api(t, http.MethodPost, "/api/chats/"+orch.ID+"/resume", nil)
 	if extra := w.drain(protocol.MsgAgentChatPrompt, 400*time.Millisecond); len(extra) != 0 {
-		t.Fatalf("executor got a turn for the user's action on itself: %d", len(extra))
+		t.Fatalf("orchestrator got a turn for the user's action on itself: %d", len(extra))
 	}
 
 	// (b) The other chat on box is told before its next prompt (once).
@@ -1011,7 +1011,7 @@ func TestExternalTaskRefusesManagedControls(t *testing.T) {
 	if _, err := th.h.VetoTask(userCtx(), ext.ID, "wrong_approach", "stop"); err == nil {
 		t.Fatal("expected VetoTask to refuse external session")
 	}
-	// Task stays running, no hold created, no executor veto memory recorded.
+	// Task stays running, no hold created, no orchestrator veto memory recorded.
 	got := mustTask(t, th.st, ext.ID)
 	if got.Status != protocol.TaskStatusRunning {
 		t.Fatalf("external task status changed to %q, want running", got.Status)

@@ -6,7 +6,7 @@ import { map } from 'rxjs';
 import { WorkItem } from '../../core/state/work-logic';
 import { FleetStore } from '../../core/state/fleet.store';
 import { WorkStore } from '../../core/state/work.store';
-import { ExecutorStore } from '../../core/state/executor.store';
+import { OrchestratorStore } from '../../core/state/orchestrator.store';
 import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
 import { ChatViewComponent } from '../../features/chat/chat-view.component';
 import { ReloginService } from '../../features/chat/relogin.service';
@@ -35,7 +35,7 @@ import { TerminalTabComponent } from './terminal-tab.component';
 import { disambiguateTabLabels, sessionFullTitle, sessionTabLabel, sessionTabTooltip } from './work-tab-labels';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
-export const EXECUTOR = 'executor';
+export const ORCHESTRATOR = 'orchestrator';
 const LOGIN_TAB_PREFIX = 'login:';
 
 export function loginTabId(ptyId: string): string {
@@ -51,10 +51,10 @@ function loginPtyIdFromTab(id: string): string {
 }
 
 /**
- * 1 Work, the desktop default: chatting with the executor is the main job. Live
- * work on the left, the conversation tabs in the centre (the executor pinned, any
+ * 1 Work, the desktop default: chatting with the orchestrator is the main job. Live
+ * work on the left, the conversation tabs in the centre (the orchestrator pinned, any
  * agent session as another tab), the one Needs-you area on the right, the fleet/quota
- * strip at the bottom. The header's layout buttons hide either side panel. On a fresh hub the executor tab is the welcome.
+ * strip at the bottom. The header's layout buttons hide either side panel. On a fresh hub the orchestrator tab is the welcome.
  */
 @Component({
   selector: 'sy-work-view',
@@ -85,23 +85,23 @@ function loginPtyIdFromTab(id: string): string {
           [style.width.px]="leftWidth()"
           aria-label="Live work"
         >
-          <sy-live-work class="flex-1" [activeId]="activeId() === executor ? orch.activeSessionId() : activeId()" (open)="openItem($event)" />
+          <sy-live-work class="flex-1" [activeId]="activeId() === orchestrator ? orch.activeSessionId() : activeId()" (open)="openItem($event)" />
         </aside>
       }
 
       <main class="flex-1 min-w-0 flex flex-col overflow-hidden" aria-label="Conversations">
         <div #tabStrip class="flex items-end shrink-0 border-b border-[var(--sy-hairline)]" data-testid="work-tabs" (keydown)="onTabKey($event)">
-          <!-- Executor is pinned on the left and never scrolls off-screen. The tablist owns
-               Executor as its first DOM child and the scrollable tabs via aria-owns (axe
+          <!-- Orchestrator is pinned on the left and never scrolls off-screen. The tablist owns
+               Orchestrator as its first DOM child and the scrollable tabs via aria-owns (axe
                aria-required-children / aria-required-parent), keeping scroll buttons, close
                buttons, and New session outside the tablist. -->
-          <div #pinnedExecutor class="flex items-end shrink-0 pl-3 pt-2 pr-0.5" role="tablist" aria-label="Conversations" [attr.aria-owns]="scrollableTabIds()">
-            @let exec = executorTab();
-            <div class="flex items-center" data-tab="executor" [syContextMenu]="tabMenuFor(exec)">
+          <div #pinnedOrchestrator class="flex items-end shrink-0 pl-3 pt-2 pr-0.5" role="tablist" aria-label="Conversations" [attr.aria-owns]="scrollableTabIds()">
+            @let exec = orchestratorTab();
+            <div class="flex items-center" data-tab="orchestrator" [syContextMenu]="tabMenuFor(exec)">
               <button
                 type="button"
                 role="tab"
-                class="sy-work-tab sy-work-tab-executor"
+                class="sy-work-tab sy-work-tab-orchestrator"
                 [id]="'sy-ctab-' + exec.id"
                 [attr.aria-selected]="activeId() === exec.id"
                 [attr.aria-controls]="'sy-cpanel-' + exec.id"
@@ -225,8 +225,8 @@ function loginPtyIdFromTab(id: string): string {
         </div>
 
         <div class="flex-1 min-h-0 relative">
-          <!-- The executor stays mounted (its draft, scroll and stream survive tab switches). -->
-          <div role="tabpanel" [id]="'sy-cpanel-' + executor" [attr.aria-labelledby]="'sy-ctab-' + executor" class="absolute inset-0" [class.hidden]="activeId() !== executor">
+          <!-- The orchestrator stays mounted (its draft, scroll and stream survive tab switches). -->
+          <div role="tabpanel" [id]="'sy-cpanel-' + orchestrator" [attr.aria-labelledby]="'sy-ctab-' + orchestrator" class="absolute inset-0" [class.hidden]="activeId() !== orchestrator">
             @if (showWelcome()) {
               <sy-first-run (start)="startChatting($event)" />
             } @else {
@@ -252,7 +252,7 @@ function loginPtyIdFromTab(id: string): string {
           } @else if (loginParam()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="work-login-closed">
               <span>That sign-in terminal has closed.</span>
-              <button type="button" class="sy-btn sy-btn-soft" (click)="select(executor)">Back to the executor</button>
+              <button type="button" class="sy-btn sy-btn-soft" (click)="select(orchestrator)">Back to the orchestrator</button>
             </div>
           } @else if (activeFile(); as f) {
             <div role="tabpanel" [id]="'sy-cpanel-' + f.key" [attr.aria-labelledby]="'sy-ctab-' + f.key" class="absolute inset-0 flex">
@@ -261,7 +261,7 @@ function loginPtyIdFromTab(id: string): string {
           } @else if (fileParam()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="work-file-closed">
               <span>That file tab has been closed.</span>
-              <button type="button" class="sy-btn sy-btn-soft" (click)="select(executor)">Back to the executor</button>
+              <button type="button" class="sy-btn sy-btn-soft" (click)="select(orchestrator)">Back to the orchestrator</button>
             </div>
           } @else if (activeItem(); as it) {
             @for (tab of [it]; track tab.id) {
@@ -282,7 +282,7 @@ function loginPtyIdFromTab(id: string): string {
           } @else if (missingSid()) {
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 fs-13 text-[var(--sy-text-secondary)]" role="status" data-testid="work-not-found">
               <span>No session {{ missingSid() | displayId }} here (it may have been removed).</span>
-              <button type="button" class="sy-btn sy-btn-soft" (click)="select(executor)">Back to the executor</button>
+              <button type="button" class="sy-btn sy-btn-soft" (click)="select(orchestrator)">Back to the orchestrator</button>
             </div>
           }
         </div>
@@ -386,18 +386,18 @@ function loginPtyIdFromTab(id: string): string {
       outline: none;
       background-color: var(--sy-focus-bg);
     }
-    .sy-work-tab-executor {
-      background: var(--sy-executor-tab-bg);
+    .sy-work-tab-orchestrator {
+      background: var(--sy-orchestrator-tab-bg);
     }
-    .sy-work-tab-executor:hover {
-      background: var(--sy-executor-tab-bg-hover);
+    .sy-work-tab-orchestrator:hover {
+      background: var(--sy-orchestrator-tab-bg-hover);
     }
-    .sy-work-tab-executor[aria-selected='true'] {
-      background: var(--sy-executor-tab-bg-active);
-      box-shadow: inset 0 -2px 0 var(--sy-executor-tab-accent);
+    .sy-work-tab-orchestrator[aria-selected='true'] {
+      background: var(--sy-orchestrator-tab-bg-active);
+      box-shadow: inset 0 -2px 0 var(--sy-orchestrator-tab-accent);
     }
-    .sy-work-tab-executor:focus-visible {
-      background-color: var(--sy-executor-tab-bg-focus);
+    .sy-work-tab-orchestrator:focus-visible {
+      background-color: var(--sy-orchestrator-tab-bg-focus);
     }
     .sy-work-tab-crown {
       height: calc(var(--sy-fs) * 13);
@@ -414,7 +414,7 @@ function loginPtyIdFromTab(id: string): string {
   `,
 })
 export class WorkViewComponent {
-  readonly executor = EXECUTOR;
+  readonly orchestrator = ORCHESTRATOR;
   readonly loginTabId = loginTabId;
   readonly ui = inject(ViewUiStore);
   private readonly work = inject(WorkStore);
@@ -422,7 +422,7 @@ export class WorkViewComponent {
   private readonly api = inject(ApiClientService);
   readonly fleetCap = computed(() => this.fleet.fleetCapacity());
   readonly formatGB = formatGB;
-  private readonly orch = inject(ExecutorStore);
+  private readonly orch = inject(OrchestratorStore);
   private readonly tabStore = inject(WorkTabsStore);
   private readonly rootsStore = inject(PathRootsStore);
   private readonly relogin = inject(ReloginService);
@@ -446,7 +446,7 @@ export class WorkViewComponent {
           action: () => this.startTabRename(t.id),
         });
       }
-      if (t.id !== EXECUTOR) {
+      if (t.id !== ORCHESTRATOR) {
         items.push({
           id: 'tab-close',
           label: 'Close Tab',
@@ -454,7 +454,7 @@ export class WorkViewComponent {
           action: () => this.close(t.id),
         });
       }
-      const otherClosable = this.tabs().filter((other) => other.id !== EXECUTOR && other.id !== t.id);
+      const otherClosable = this.tabs().filter((other) => other.id !== ORCHESTRATOR && other.id !== t.id);
       if (otherClosable.length > 0) {
         items.push({
           id: 'tab-close-others',
@@ -512,8 +512,8 @@ export class WorkViewComponent {
     const it = sid ? (this.work.bySid(sid) ?? null) : null;
     return it?.chat?.fleet_tools ? null : it;
   });
-  /** An executor chat sid (not in WorkStore, which only lists agent sessions). */
-  readonly executorChat = computed(() => {
+  /** An orchestrator chat sid (not in WorkStore, which only lists agent sessions). */
+  readonly orchestratorChat = computed(() => {
     const sid = this.sid();
     if (!sid || this.activeItem()) return null;
     return this.orch.sessions().find((s) => s.sid === sid || s.id === sid) ?? null;
@@ -524,11 +524,11 @@ export class WorkViewComponent {
     if (this.activeFile()) return this.activeFile()!.key;
     if (this.fileParam()) return '';
     if (this.activeItem()) return this.activeItem()!.id;
-    if (this.executorChat()) return EXECUTOR;
-    return this.sid() ? '' : EXECUTOR;
+    if (this.orchestratorChat()) return ORCHESTRATOR;
+    return this.sid() ? '' : ORCHESTRATOR;
   });
-  readonly loadingSid = computed(() => (this.sid() && !this.activeItem() && !this.executorChat() && !this.ui.workLoaded() ? this.sid() : ''));
-  readonly missingSid = computed(() => (this.sid() && !this.activeItem() && !this.executorChat() && this.ui.workLoaded() ? this.sid() : ''));
+  readonly loadingSid = computed(() => (this.sid() && !this.activeItem() && !this.orchestratorChat() && !this.ui.workLoaded() ? this.sid() : ''));
+  readonly missingSid = computed(() => (this.sid() && !this.activeItem() && !this.orchestratorChat() && this.ui.workLoaded() ? this.sid() : ''));
 
   readonly tabs = computed(() => {
     const byId = this.work.byId();
@@ -543,7 +543,7 @@ export class WorkViewComponent {
       canRename?: boolean;
       file?: FileViewRequest;
       loginPtyId?: string;
-    }> = [{ id: EXECUTOR, sid: '', label: 'Executor', icon: 'executor', attention: false, canRename: false }];
+    }> = [{ id: ORCHESTRATOR, sid: '', label: 'Orchestrator', icon: 'orchestrator', attention: false, canRename: false }];
     for (const t of this.tabStore.tabs()) {
       if (t.kind === 'file') {
         // Basename only. Roots resolve a relative path so the tooltip is absolute (SYR-0FSFF).
@@ -587,7 +587,7 @@ export class WorkViewComponent {
     return disambiguateTabLabels(out);
   });
 
-  readonly executorTab = computed(() => this.tabs()[0]);
+  readonly orchestratorTab = computed(() => this.tabs()[0]);
   readonly scrollableTabs = computed(() => this.tabs().slice(1));
   readonly scrollableTabIds = computed(() => {
     const renaming = this.renamingTabId();
@@ -628,7 +628,7 @@ export class WorkViewComponent {
   });
 
   private readonly tabStrip = viewChild.required<ElementRef<HTMLElement>>('tabStrip');
-  private readonly pinnedExecutor = viewChild.required<ElementRef<HTMLElement>>('pinnedExecutor');
+  private readonly pinnedOrchestrator = viewChild.required<ElementRef<HTMLElement>>('pinnedOrchestrator');
   private readonly tabViewport = viewChild.required<ElementRef<HTMLElement>>('tabViewport');
   private readonly tabTrack = viewChild.required<ElementRef<HTMLElement>>('tabTrack');
   readonly tabsOverflow = signal(false);
@@ -640,7 +640,7 @@ export class WorkViewComponent {
     const track = this.tabTrack().nativeElement;
     const available = Math.max(
       0,
-      this.tabStrip().nativeElement.clientWidth - this.pinnedExecutor().nativeElement.offsetWidth,
+      this.tabStrip().nativeElement.clientWidth - this.pinnedOrchestrator().nativeElement.offsetWidth,
     );
     this.tabsOverflow.set(track.offsetWidth > available);
     this.canScrollTabsLeft.set(viewport.scrollLeft > 0.5);
@@ -673,7 +673,7 @@ export class WorkViewComponent {
       });
       observer.observe(row);
       observer.observe(this.tabStrip().nativeElement);
-      observer.observe(this.pinnedExecutor().nativeElement);
+      observer.observe(this.pinnedOrchestrator().nativeElement);
       observer.observe(this.tabViewport().nativeElement);
       observer.observe(this.tabTrack().nativeElement);
       destroyRef.onDestroy(() => observer.disconnect());
@@ -699,7 +699,7 @@ export class WorkViewComponent {
       hadOverflow = overflow;
     });
 
-    // Opening /work/<sid> opens that session or live terminal as a tab (or selects it in the executor).
+    // Opening /work/<sid> opens that session or live terminal as a tab (or selects it in the orchestrator).
     // Closed/exited terminals never linger as tabs: close them and navigate away instead of re-adding.
     effect(() => {
       const it = this.activeItem();
@@ -713,7 +713,7 @@ export class WorkViewComponent {
             if (this.tabStore.ids().includes(it.id)) {
               this.closeTab(it.id);
             } else if (!this.router.currentNavigation()) {
-              this.select(EXECUTOR);
+              this.select(ORCHESTRATOR);
             }
           }
         } else {
@@ -746,7 +746,7 @@ export class WorkViewComponent {
       });
     });
     effect(() => {
-      const c = this.executorChat();
+      const c = this.orchestratorChat();
       if (c && this.orch.activeSessionId() !== c.id) {
         untracked(() => void this.orch.selectSession(c.id));
       }
@@ -759,7 +759,7 @@ export class WorkViewComponent {
       if (!this.ui.workLoaded()) return;
       const byId = this.work.byId();
       if (Object.keys(byId).length === 0) return;
-      // A file tab's session may be an executor chat, which the work list doesn't hold.
+      // A file tab's session may be an orchestrator chat, which the work list doesn't hold.
       const chats = this.orch.sessions();
       untracked(() =>
         this.tabStore.prune((id) => {
@@ -778,7 +778,7 @@ export class WorkViewComponent {
       }
       if (action.kind === 'close-tab') {
         const id = this.activeId();
-        if (!id || id === EXECUTOR) return false;
+        if (!id || id === ORCHESTRATOR) return false;
         this.close(id);
         return true;
       }
@@ -787,7 +787,7 @@ export class WorkViewComponent {
   }
 
   select(id: string): void {
-    if (id === EXECUTOR) {
+    if (id === ORCHESTRATOR) {
       void this.router.navigate(['/work']);
       return;
     }
@@ -830,7 +830,7 @@ export class WorkViewComponent {
       const ptyId = loginPtyIdFromTab(id);
       const wasActive = this.activeId() === id;
       this.relogin.cancelHandover(ptyId);
-      if (wasActive) this.select(EXECUTOR);
+      if (wasActive) this.select(ORCHESTRATOR);
       return;
     }
     if (this.tabStore.file(id)) {
@@ -866,10 +866,10 @@ export class WorkViewComponent {
   private closeTab(id: string): void {
     const wasActive = this.activeId() === id;
     const next = this.tabStore.closeTab(id);
-    if (wasActive) this.select(next ? (next.kind === 'file' ? next.key : next.id) : EXECUTOR);
+    if (wasActive) this.select(next ? (next.kind === 'file' ? next.key : next.id) : ORCHESTRATOR);
   }
 
-  /** Arrow keys move along the tabs, Home/End jump, Delete closes (not the executor). */
+  /** Arrow keys move along the tabs, Home/End jump, Delete closes (not the orchestrator). */
   onTabKey(ev: KeyboardEvent): void {
     if ((ev.target as HTMLElement).getAttribute('role') !== 'tab') return;
     const list = this.tabs();
@@ -879,7 +879,7 @@ export class WorkViewComponent {
     else if (ev.key === 'ArrowLeft') next = (i - 1 + list.length) % list.length;
     else if (ev.key === 'Home') next = 0;
     else if (ev.key === 'End') next = list.length - 1;
-    else if ((ev.key === 'Delete' || ev.key === 'Backspace') && list[i] && list[i].id !== EXECUTOR) {
+    else if ((ev.key === 'Delete' || ev.key === 'Backspace') && list[i] && list[i].id !== ORCHESTRATOR) {
       ev.preventDefault();
       this.close(list[i].id);
       return;
@@ -943,7 +943,7 @@ export class WorkViewComponent {
     }
   }
 
-  /** From the welcome: switch to the executor chat with the first message ready. */
+  /** From the welcome: switch to the orchestrator chat with the first message ready. */
   startChatting(text: string): void {
     this.welcomeDismissed.set(true);
     afterNextRender(

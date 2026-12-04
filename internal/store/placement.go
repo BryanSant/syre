@@ -17,9 +17,9 @@ const (
 	RuleTargetMachine = "machine"
 	RuleTargetClass   = "class"
 
-	RuleProvenanceUser     = "user"
-	RuleProvenanceExecutor = "executor"
-	RuleProvenanceLearned  = "learned"
+	RuleProvenanceUser         = "user"
+	RuleProvenanceOrchestrator = "orchestrator"
+	RuleProvenanceLearned      = "learned"
 )
 
 // PlacementRule prefers, requires or avoids a machine or machine class for a scope.

@@ -1,4 +1,4 @@
-package executor
+package orchestrator
 
 import (
 	"context"
@@ -56,7 +56,7 @@ func TestGeminiErrorsNeverContainKey(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"message":"API key not valid: ` + r.Header.Get("x-goog-api-key") + ` (url ?key=` + r.Header.Get("x-goog-api-key") + `)"}}`))
 	}))
 	defer echo.Close()
-	svc, _, _ := newTestService(t, config.ExecutorConfig{Provider: "gemini", APIKey: geminiTestKey, BaseURL: echo.URL, Model: "gemini-x"})
+	svc, _, _ := newTestService(t, config.OrchestratorConfig{Provider: "gemini", APIKey: geminiTestKey, BaseURL: echo.URL, Model: "gemini-x"})
 	var reported string
 	err = svc.HandleUserMessage(context.Background(), "s1", "hi", StreamCallbacks{
 		OnError: func(_, msg string) { reported = msg },

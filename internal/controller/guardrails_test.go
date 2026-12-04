@@ -56,14 +56,14 @@ func TestSetPolicyGuardrailsTightenFreelyLoosenWithApproval(t *testing.T) {
 	upsertBox(t, th.st, "w1", "box")
 	setWorkerGuardFacts(t, th.st, "w1", "adaptive")
 
-	loose, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{
+	loose, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
 		Target: "w1", Directive: store.DirectiveMachineGuardrails, Constraints: &PolicyConstraints{Guardrails: "passthrough"},
 	})
 	if err != nil || !loose.Loosens || loose.Applied != nil {
 		t.Fatalf("passthrough below adaptive must need request_override: %+v %v", loose, err)
 	}
 
-	tight, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{
+	tight, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
 		Target: "w1", Directive: store.DirectiveMachineGuardrails, Reason: "keeps wedging",
 		Constraints: &PolicyConstraints{Guardrails: "adaptive_strict"},
 	})
@@ -71,7 +71,7 @@ func TestSetPolicyGuardrailsTightenFreelyLoosenWithApproval(t *testing.T) {
 		t.Fatalf("tightening to adaptive_strict: %+v %v", tight, err)
 	}
 	// With adaptive_strict now in force, adaptive is a loosening.
-	again, err := th.h.SetPolicy(executorCtx(""), SetPolicyInput{
+	again, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
 		Target: "w1", Directive: store.DirectiveMachineGuardrails, Constraints: &PolicyConstraints{Guardrails: "adaptive"},
 	})
 	if err != nil || !again.Loosens {

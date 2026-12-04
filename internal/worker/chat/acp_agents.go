@@ -420,7 +420,7 @@ var museAdapter = &acpAdapter{
 	},
 	DefaultApproval: protocol.ApprovalModeAuto,
 	// --trust-workspace is required for muse acp to start session/new mcpServers (such as
-	// Syre's ask_user and executor tools) in workspaces the user has not previously trusted
+	// Syre's ask_user and orchestrator tools) in workspaces the user has not previously trusted
 	// in the TUI; sandbox and approval rules stay on and trust is not persisted.
 	argv:           func(acpLaunch) []string { return []string{"acp", "--trust-workspace"} },
 	relogin:        func(bin string, _ *acpInitResult) string { return bin + " login" },

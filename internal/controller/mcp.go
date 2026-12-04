@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -56,14 +56,14 @@ func (s *FleetService) GetSettingsMap(ctx context.Context) (map[string]any, erro
 	}
 	// Never expose raw llm_api_key over MCP!
 	out := map[string]any{
-		"llm_provider":            saved["llm_provider"],
-		"llm_model":               saved["llm_model"],
-		"llm_base_url":            saved["llm_base_url"],
-		"llm_api_key_set":         saved["llm_api_key"] != "",
-		"default_agent":           saved["default_agent"],
-		"default_model":           saved["default_model"],
-		"default_permission_mode": saved["default_permission_mode"],
-		"executor_policy_writes":  firstNonEmpty(saved[executorPolicyWritesSetting], policyWritesTighten),
+		"llm_provider":               saved["llm_provider"],
+		"llm_model":                  saved["llm_model"],
+		"llm_base_url":               saved["llm_base_url"],
+		"llm_api_key_set":            saved["llm_api_key"] != "",
+		"default_agent":              saved["default_agent"],
+		"default_model":              saved["default_model"],
+		"default_permission_mode":    saved["default_permission_mode"],
+		"orchestrator_policy_writes": firstNonEmpty(saved[orchestratorPolicyWritesSetting], policyWritesTighten),
 	}
 	return out, nil
 }
@@ -71,7 +71,7 @@ func (s *FleetService) GetSettingsMap(ctx context.Context) (map[string]any, erro
 // UpdateSettingsMap persists UI/dispatch preferences only. LLM settings (provider,
 // model, base URL, key) are deliberately not writable here: they must go through
 // Server.applySettings (REST or the controller's /mcp endpoint), which validates them,
-// enforces the admin scope, updates the live config, and hot-reloads the executor.
+// enforces the admin scope, updates the live config, and hot-reloads the orchestrator.
 func (s *FleetService) UpdateSettingsMap(ctx context.Context, updates map[string]string) (map[string]any, error) {
 	allowed := map[string]bool{
 		"default_agent":           true,
@@ -105,9 +105,9 @@ func (s *FleetService) RecallMemory(ctx context.Context, scope string, limit int
 	return s.store.ListMemory(ctx, scope, limit)
 }
 
-type askExecutorInput struct {
-	SessionID string `json:"session_id,omitempty" jsonschema:"Optional Executor session ID"`
-	Prompt    string `json:"prompt" jsonschema:"Question or instruction for Syre Executor"`
+type askOrchestratorInput struct {
+	SessionID string `json:"session_id,omitempty" jsonschema:"Optional Orchestrator session ID"`
+	Prompt    string `json:"prompt" jsonschema:"Question or instruction for Syre Orchestrator"`
 }
 
 func jsonToolResult(v any) (*mcp.CallToolResult, any, error) {
@@ -124,9 +124,9 @@ func jsonToolResult(v any) (*mcp.CallToolResult, any, error) {
 
 // NewMCPServer constructs the external /mcp (and stdio) MCP server exposing Syre's
 // consolidated fleet tool surface. Undoing a user's action (resume/undrain) is refused
-// on /mcp and must be done in the UI or confirmed in an Executor chat.
-func NewMCPServer(backend FleetBackend, version string, orch ...*executor.Service) *mcp.Server {
-	var orchSvc *executor.Service
+// on /mcp and must be done in the UI or confirmed in an Orchestrator chat.
+func NewMCPServer(backend FleetBackend, version string, orch ...*orchestrator.Service) *mcp.Server {
+	var orchSvc *orchestrator.Service
 	if len(orch) > 0 {
 		orchSvc = orch[0]
 	}
@@ -138,8 +138,8 @@ func NewMCPServer(backend FleetBackend, version string, orch ...*executor.Servic
 }
 
 // newMCPServer builds the consolidated fleet tool server. confirm is nil for external
-// /mcp (refuses resume/undrain) and set to chatConfirm for Executor chats.
-func newMCPServer(backend FleetBackend, version string, orchSvc *executor.Service, confirm confirmFunc) *mcp.Server {
+// /mcp (refuses resume/undrain) and set to chatConfirm for Orchestrator chats.
+func newMCPServer(backend FleetBackend, version string, orchSvc *orchestrator.Service, confirm confirmFunc) *mcp.Server {
 	if version == "" {
 		version = "1.0.0"
 	}
@@ -186,7 +186,7 @@ func newMCPServer(backend FleetBackend, version string, orchSvc *executor.Servic
 		registerSetPolicyTool(srv, pb)
 	}
 
-	// Executor chats (confirm set) get a request_override tied to the chat
+	// Orchestrator chats (confirm set) get a request_override tied to the chat
 	// (addChatControlTools); the external /mcp files requests with no chat.
 	if ob, ok := backend.(OverrideBackend); ok && confirm == nil {
 		registerRequestOverrideTool(srv, ob)
@@ -209,15 +209,15 @@ func newMCPServer(backend FleetBackend, version string, orchSvc *executor.Servic
 
 	if orchSvc != nil {
 		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "ask_executor",
-			Description: "Invoke or query Syre Executor programmatically and return its concise response.",
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in askExecutorInput) (*mcp.CallToolResult, any, error) {
+			Name:        "ask_orchestrator",
+			Description: "Invoke or query Syre Orchestrator programmatically and return its concise response.",
+		}, func(ctx context.Context, _ *mcp.CallToolRequest, in askOrchestratorInput) (*mcp.CallToolResult, any, error) {
 			sid := strings.TrimSpace(in.SessionID)
 			if sid == "" {
-				sid = "mcp-executor"
+				sid = "mcp-orchestrator"
 			}
 			var buf strings.Builder
-			err := orchSvc.HandleUserMessage(ctx, sid, in.Prompt, executor.StreamCallbacks{
+			err := orchSvc.HandleUserMessage(ctx, sid, in.Prompt, orchestrator.StreamCallbacks{
 				OnDelta: func(_, d string) { buf.WriteString(d) },
 			})
 			if err != nil {
@@ -231,7 +231,7 @@ func newMCPServer(backend FleetBackend, version string, orchSvc *executor.Servic
 }
 
 // NewMCPHTTPHandler wraps NewMCPServer in the official StreamableHTTPHandler.
-func NewMCPHTTPHandler(backend FleetBackend, version string, orch ...*executor.Service) http.Handler {
+func NewMCPHTTPHandler(backend FleetBackend, version string, orch ...*orchestrator.Service) http.Handler {
 	srv := NewMCPServer(backend, version, orch...)
 	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return srv
@@ -239,7 +239,7 @@ func NewMCPHTTPHandler(backend FleetBackend, version string, orch ...*executor.S
 }
 
 // RunMCPStdio runs the MCP server over stdio until EOF or context cancellation.
-func RunMCPStdio(ctx context.Context, backend FleetBackend, version string, orch ...*executor.Service) error {
+func RunMCPStdio(ctx context.Context, backend FleetBackend, version string, orch ...*orchestrator.Service) error {
 	srv := NewMCPServer(backend, version, orch...)
 	return srv.Run(ctx, &mcp.StdioTransport{})
 }
@@ -415,7 +415,7 @@ func (c *RemoteFleetClient) UpdateSettingsMap(ctx context.Context, updates map[s
 }
 
 func (c *RemoteFleetClient) SaveMemory(ctx context.Context, scope, key, summary string) error {
-	return c.doJSON(ctx, http.MethodPost, "/api/executor/memory", map[string]string{
+	return c.doJSON(ctx, http.MethodPost, "/api/orchestrator/memory", map[string]string{
 		"scope":   scope,
 		"key":     key,
 		"summary": summary,
@@ -432,6 +432,6 @@ func (c *RemoteFleetClient) RecallMemory(ctx context.Context, scope string, limi
 	var resp struct {
 		Entries []store.MemoryEntry `json:"entries"`
 	}
-	err := c.doJSON(ctx, http.MethodGet, "/api/executor/memory?scope="+scope, nil, &resp)
+	err := c.doJSON(ctx, http.MethodGet, "/api/orchestrator/memory?scope="+scope, nil, &resp)
 	return resp.Entries, err
 }

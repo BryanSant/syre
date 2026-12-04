@@ -11,7 +11,7 @@ export interface Person {
 
 /**
  * Display names for people: "Bryan Sant" instead of "bsant" wherever a person appears.
- * Agents ("agent/claude", "executor") have no entry and keep their labels.
+ * Agents ("agent/claude", "orchestrator") have no entry and keep their labels.
  */
 @Injectable({ providedIn: 'root' })
 export class PeopleStore {

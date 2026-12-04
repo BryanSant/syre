@@ -162,8 +162,8 @@ func TestDetectProseQuestion(t *testing.T) {
 			wantMatch: false,
 		},
 		{
-			name: "markdown heading question followed by answer and bullets",
-			text: "### 2. Was this caused because Google logged you out?\n\n**No.** It was caused by restarting the worker:\n\n- Restarting syred severed the connection.\n- Clicking Retry succeeded before re-auth.",
+			name:      "markdown heading question followed by answer and bullets",
+			text:      "### 2. Was this caused because Google logged you out?\n\n**No.** It was caused by restarting the worker:\n\n- Restarting syred severed the connection.\n- Clicking Retry succeeded before re-auth.",
 			wantMatch: false,
 		},
 		{

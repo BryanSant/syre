@@ -49,12 +49,12 @@ syre/
 │   ├── controller/
 │   │   ├── hub.go                # Worker registry, browser subscriber fan-out, ref-counted PTY streams
 │   │   ├── scheduler.go          # Capability/selector task routing & concurrency accounting
-│   │   ├── service.go            # Shared application service (used by REST, MCP, Executor)
+│   │   ├── service.go            # Shared application service (used by REST, MCP, Orchestrator)
 │   │   ├── mcp.go                # MCP server (stdio + Streamable HTTP/SSE)
 │   │   ├── api.go                # REST + Browser WS + Worker WS HTTP handlers
 │   │   └── embed.go              # //go:embed static PWA assets & SPA fallback handler
-│   ├── executor/
-│   │   ├── backend.go            # ExecutorBackend interface & tool-calling loop
+│   ├── orchestrator/
+│   │   ├── backend.go            # OrchestratorBackend interface & tool-calling loop
 │   │   ├── openai.go             # OpenAI-compatible provider (OpenAI, OpenRouter, xAI, Ollama)
 │   │   ├── anthropic.go          # Anthropic Messages API provider
 │   │   └── gemini.go             # Google Gemini API provider
@@ -81,12 +81,12 @@ syre/
 │           ├── core/
 │           │   ├── models/       # TypeScript mirrors of protocol/store DTOs
 │           │   ├── services/     # AuthService, ApiClient, SyreSocketService
-│           │   └── state/        # FleetStore, TabsStore, TelemetryStore, ExecutorStore (Signals)
+│           │   └── state/        # FleetStore, TabsStore, TelemetryStore, OrchestratorStore (Signals)
 │           ├── layout/           # AppShell, FleetSidebar, TabBar, TelemetryDrawer, MobileHeader
 │           └── features/
 │               ├── auth/         # LoginViewComponent
 │               ├── terminal/     # XtermPaneComponent (Read-Only / Interactive Takeover)
-│               └── executor/ # ExecutorChatComponent (streaming markdown + tool cards)
+│               └── orchestrator/ # OrchestratorChatComponent (streaming markdown + tool cards)
 ├── deploy/
 │   ├── systemd/                  # syre.service, syred.service
 │   ├── quadlet/                  # syred.container (Podman)
@@ -322,7 +322,7 @@ Envelope: `{"type": "<msg_type>", "id": "<optional_req_id>", "ts": "<rfc3339>", 
 | Browser ↔ Controller ↔ Worker | `pty.unsubscribe` | `task_id` (Controller forwards to Worker on `1 -> 0` transition) |
 | Browser → Controller → Worker | `pty.resize` | `task_id`, `cols`, `rows` |
 | Browser → Controller | `chat.send` | `session_id`, `content` |
-| Controller → Browser | `chat.delta` / `chat.tool` / `chat.done` | Streaming executor tokens and tool-call execution cards |
+| Controller → Browser | `chat.delta` / `chat.tool` / `chat.done` | Streaming orchestrator tokens and tool-call execution cards |
 | Controller → Browser | `fleet.update` | Incremental worker/task state changes pushed to all connected UI clients |
 
 ### 4.3 On-Demand PTY Streaming Sequence
@@ -429,7 +429,7 @@ type AgentDriver interface {
 ## 6. Controller (`syre`) Architecture
 
 ### 6.1 Shared Application Service (`internal/controller/service.go`)
-All three entrypoints—**REST API**, **MCP Server**, and **Built-in Executor Chat**—call the same `FleetService` methods:
+All three entrypoints—**REST API**, **MCP Server**, and **Built-in Orchestrator Chat**—call the same `FleetService` methods:
 - `FleetStatus(ctx)`
 - `DispatchTask(ctx, req)`
 - `ListTasks(ctx, filter)`
@@ -443,7 +443,7 @@ Matches `worker_selector` against online workers where `active_tasks < max_concu
 2. Rank matching workers by lowest utilization ratio (`active_tasks / max_concurrent`), tie-breaking by most recent heartbeat.
 3. If no worker currently has capacity, leave task in `queued` and re-evaluate whenever a task completes or a worker connects.
 
-Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispatchable tickets from the `blocked_by` DAG with atomic SQLite leases, enforce active policy directives (pause, throttle, drain, provider disable), and push debounced board pulses to the Executor on actionable transitions rather than having the Executor poll or block on `GetTaskResult`.
+Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispatchable tickets from the `blocked_by` DAG with atomic SQLite leases, enforce active policy directives (pause, throttle, drain, provider disable), and push debounced board pulses to the Orchestrator on actionable transitions rather than having the Orchestrator poll or block on `GetTaskResult`.
 
 ### 6.3 REST & WebSocket Endpoints (`internal/controller/api.go`)
 - `GET /api/health` — Public health check.
@@ -464,9 +464,9 @@ Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispa
 ### 7.1 State Architecture (Pure Signals)
 - `provideZonelessChangeDetection()` enabled at bootstrap; no Zone.js overhead.
 - **`FleetStore`:** `workers = signal<Worker[]>([])`, `tasks = signal<Task[]>([])`, `groupedFleet = computed(...)` (groups workers by `host_group` with nested active tasks and live status counts).
-- **`TabsStore`:** `openTabs = signal<WorkspaceTab[]>([{ id: 'executor', kind: 'executor', pinned: true }])`, `activeTabId = signal<string>('executor')`. Tracks per-tab `interactiveMode: boolean` (always defaults to `false` / Read-Only).
+- **`TabsStore`:** `openTabs = signal<WorkspaceTab[]>([{ id: 'orchestrator', kind: 'orchestrator', pinned: true }])`, `activeTabId = signal<string>('orchestrator')`. Tracks per-tab `interactiveMode: boolean` (always defaults to `false` / Read-Only).
 - **`TelemetryStore`:** `eventsByTask = signal<Record<string, TaskEvent[]>>({})` fed by `task.event` WS messages and initial REST hydration.
-- **`ExecutorStore`:** Manages active chat session, streaming assistant delta buffer, and collapsible tool-call execution cards.
+- **`OrchestratorStore`:** Manages active chat session, streaming assistant delta buffer, and collapsible tool-call execution cards.
 
 ### 7.2 `XtermPaneComponent` Implementation Details
 - Mounts `@xterm/xterm` inside `afterNextRender()`, loads `FitAddon`, `WebLinksAddon`, and attempts `WebglAddon` (catching context errors and falling back to default canvas renderer).
@@ -492,7 +492,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 
 - Hub SQLite schema for `projects`, `repos` (per-project repo registry keyed by remote URL with verify/delivery/merge defaults), `tickets` (ka hierarchy `Project > Initiative > Epic > Ticket`, acceptance items, comments, questions, hints, autonomy settings, statuses), `ticket_edges` (`blocked_by` DAG with cycle rejection), and `leases`.
 - Remove `Space` and `Workspace` taxonomy tables (pre-1.0, no migration); keep ad-hoc tasks allowed under a project without a lease or DAG.
-- Atomic SQLite lease claim in the scheduler (`status=running`, TTL default 10m), lease renewal on daemon heartbeat, orphan policy on expiry, and attributed lease breaking by user or Executor.
+- Atomic SQLite lease claim in the scheduler (`status=running`, TTL default 10m), lease renewal on daemon heartbeat, orphan policy on expiry, and attributed lease breaking by user or Orchestrator.
 - Per-ticket repo bindings (`1..n`) with one worktree provisioned per binding under `<workdir root>/.syre/tickets/<ticket sid>/<repo name>` (clones at `<workdir root>/.syre/clones/<repo name>`), cleaned up on `done` delivery or after failed retention.
 - Agent-facing work tools served by local `syred` over the per-chat MCP relay (`ticket_get`, `ticket_check`, `ticket_comment`, `ticket_followup`, plus existing `ask_user` and `request_user_action`), scoped strictly to the session's own ticket.
 - PWA Plan board reading tickets (and ad-hoc tasks) with columns mapped from status categories, Initiative/Epic + Expedite swimlanes, and cards showing lease, attempt count, last digest line and blockers.
@@ -515,28 +515,28 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 ### Phase A4: Verification gate, self-repair and cross-agent review
 
 - Daemon verification gate: when a worker finishes and the ticket `verify_cmd` is empty, `syred` runs each binding's `verify_cmd` (repo command, else the project command) in that repo's worktree. A ticket-level `verify_cmd` with one binding runs in that worktree; with several bindings it runs once in `<workdir root>/.syre/tickets/<ticket sid>`. All commands must pass. The digest records the failing repo's command and exit, with passed/failed summed and the failure tail labelled with the repo name.
-- Self-repair loop: on verification failure with `attempt < retry_limit` (default 2), `syred` sends the compact failure tail back into the same worker session as the next prompt at zero Executor token cost; on exhausted retries, transition to `failed` (or `needs_you` when `escalate_on_blocker`) and push the digest.
+- Self-repair loop: on verification failure with `attempt < retry_limit` (default 2), `syred` sends the compact failure tail back into the same worker session as the next prompt at zero Orchestrator token cost; on exhausted retries, transition to `failed` (or `needs_you` when `escalate_on_blocker`) and push the digest.
 - Cross-agent review: when `cross_review` is enabled and verification passes, dispatch a review run on a different agent or model to check the diff against acceptance items; `changes-requested` loops back to the author session like a verify failure, and `approve` proceeds to delivery ([design/delivery.md](./design/delivery.md)).
 
 ### Phase A5: Board pulse and Autopilot loop (Play/Pause, decomposition, expand_scope, fleet stop with grace)
 
-- Board pulse emitter on the hub: debounced (default 20s) push on actionable transitions (completions, `needs_you`, exhausted retries, followups awaiting triage, `needs_decomposition`, expiring directives, board idle) via the fleet-event path for built-in Executors and MCP notification + `pulse` resource for external Executors.
-- Autopilot Play/Pause loop (per project or global, distinct from emergency Pause everything): scheduler dispatches ready tickets in priority/age order, batches `needs_decomposition` or unbound tickets into a pulse for the Executor to decompose via `manage_work`, and turns Play off with a final pulse when idle.
-- Blocker routing and scope handling: worker questions route to the Executor first when allowed (with receipts and override window) while destructive/ambiguous ones stay in Needs you; followups are triaged by the Executor and auto-created under the same epic when `expand_scope` is on.
+- Board pulse emitter on the hub: debounced (default 20s) push on actionable transitions (completions, `needs_you`, exhausted retries, followups awaiting triage, `needs_decomposition`, expiring directives, board idle) via the fleet-event path for built-in Orchestrators and MCP notification + `pulse` resource for external Orchestrators.
+- Autopilot Play/Pause loop (per project or global, distinct from emergency Pause everything): scheduler dispatches ready tickets in priority/age order, batches `needs_decomposition` or unbound tickets into a pulse for the Orchestrator to decompose via `manage_work`, and turns Play off with a final pulse when idle.
+- Blocker routing and scope handling: worker questions route to the Orchestrator first when allowed (with receipts and override window) while destructive/ambiguous ones stay in Needs you; followups are triaged by the Orchestrator and auto-created under the same epic when `expand_scope` is on.
 - Graceful fleet/project/machine/session stop with configurable grace period before kill and process-group/job-object cleanup (`syre` + `syred`), plus Play/Pause controls on the PWA Plan board.
 
-### Phase A6: Policy directives (timed pause/throttle/drain, provider disable with fallback, usage-limit auto-directives, executor_policy_writes)
+### Phase A6: Policy directives (timed pause/throttle/drain, provider disable with fallback, usage-limit auto-directives, orchestrator_policy_writes)
 
 - `directives` table and hub expiry timers for typed, attributed directives: `machine.pause`, `machine.throttle` (concurrency, CPU ceiling, `heavy_ok`), `machine.drain`, `provider.disable` (with preferred `fallback`), and `autopilot.pause`.
 - Scheduler and daemon enforcement of active directives, including rerouting away from disabled providers and respecting throttle caps.
-- Tighten vs loosen rule: tightening directives apply immediately when set by the Executor (attributed "user via Executor" with receipt and one-click undo), governed by `executor_policy_writes` (`tighten` default | `confirm` | `none`); loosening operator policy still goes through `request_override` and approval.
+- Tighten vs loosen rule: tightening directives apply immediately when set by the Orchestrator (attributed "user via Orchestrator" with receipt and one-click undo), governed by `orchestrator_policy_writes` (`tighten` default | `confirm` | `none`); loosening operator policy still goes through `request_override` and approval.
 - Automatic `provider.disable` directives (provenance `system`) created until reset time when daemons report usage-limit windows, plus directive badges on machines in the PWA.
 
 ### Phase A7: Lean MCP surface and token budgets
 
-- Consolidate the 28 Executor MCP tools into the ~10-tool flat-schema surface (`fleet_status`, `backlog`, `manage_work`, `control`, `set_policy`, `reply`, `inspect`, `ask_user`, `answer_question`, `request_override`, `memory`) for both built-in and external `/mcp` Executors.
+- Consolidate the 28 Orchestrator MCP tools into the ~10-tool flat-schema surface (`fleet_status`, `backlog`, `manage_work`, `control`, `set_policy`, `reply`, `inspect`, `ask_user`, `answer_question`, `request_override`, `memory`) for both built-in and external `/mcp` Orchestrators.
 - Group `fleet_status` summaries by capability by default; move settings, fan-out, narration and raw git inspection to the UI or existing tool actions.
-- CI token-budget tests (fixed tokenizer approximation) failing the build on regressions: packet <= 300, digest <= 250, pulse <= 120, full Executor tool schema <= 2,500, and 20-machine `fleet_status` summary <= 400.
+- CI token-budget tests (fixed tokenizer approximation) failing the build on regressions: packet <= 300, digest <= 250, pulse <= 120, full Orchestrator tool schema <= 2,500, and 20-machine `fleet_status` summary <= 400.
 
 Existing Phases 5–11 follow; Phase 7 attempts and failure classifier move into Phase A3, and Phase 11 scheduling tools use the lean MCP surface from Phase A7.
 
@@ -559,10 +559,10 @@ Goal: every agent session on a machine shows up, whoever started it.
 
 Built right after observed sessions and before placement: it shapes every interaction, and holds are rules placement must respect.
 - Cause model on task/session status changes and audit rows (actor, confidence, correlation to request/command).
-- Controls: suspend/resume (Unix SIGSTOP/SIGCONT of the process group; Windows thread suspension of the job's processes), machine drain/suspend/stop, fleet pause, veto with reason (stored as executor memory at the work key/project scope).
-- `holds` table (scope, cause, created_by, released_at) enforced by the scheduler, retry logic and executor tools; `user_requests` (open requests from agents) linked to matching user actions.
+- Controls: suspend/resume (Unix SIGSTOP/SIGCONT of the process group; Windows thread suspension of the job's processes), machine drain/suspend/stop, fleet pause, veto with reason (stored as orchestrator memory at the work key/project scope).
+- `holds` table (scope, cause, created_by, released_at) enforced by the scheduler, retry logic and orchestrator tools; `user_requests` (open requests from agents) linked to matching user actions.
 - Shell integration for Syre terminals (OSC 133 prompt/command/exit marks; zsh, bash, PowerShell) → `worker.operator_command` events; command text kept on the daemon with a short TTL, redacted summary to the hub.
-- Event delivery: fleet events to the executor chat; notes before a worker session's next prompt; `recent_events` MCP tool; standing operator-protocol instruction in managed sessions.
+- Event delivery: fleet events to the orchestrator chat; notes before a worker session's next prompt; `recent_events` MCP tool; standing operator-protocol instruction in managed sessions.
 - PWA: intervention controls, Pause everything, holds and requests visible, "your actions" timeline.
 - Process-level attribution (done, SYR-AT7T1). From each process sample the daemon watches long-lived daemons that belong to no session: their parent is init, systemd or launchd, and they are at least 60 s old. When one exits it sends `worker.process_exit` with the interactive shells under sshd outside Syre and their tty's last input (atime). The hub attributes the exit in order of evidence:
   1. a UI kill;
@@ -572,7 +572,7 @@ Built right after observed sessions and before placement: it shapes every intera
   5. otherwise nothing is recorded.
 
   Non-interactive `ssh host cmd` has no tty and is never taken for the user. Per-process kill: `POST /api/workers/{id}/processes/kill {pid, started_at}`, audited. The daemon refuses PID 1, syred and its ancestors, and a reused PID; it sends SIGTERM, then kills after 5 s. Verified live on bocabox (Linux) and bocamacmini (macOS) with a stand-in nginx stopped over plain SSH. Windows has no ttys, so SSH attribution doesn't apply there.
-- Exit: user stops nginx in a Syre terminal on host-1 → hold on host-1/nginx, executor and the affected session are told and ask before restarting; when an agent asked the user to restart nginx, the same action resolves its request and the agent continues.
+- Exit: user stops nginx in a Syre terminal on host-1 → hold on host-1/nginx, orchestrator and the affected session are told and ask before restarting; when an agent asked the user to restart nginx, the same action resolves its request and the agent continues.
 
 ### Phase 5b: Questions and steering
 
@@ -580,9 +580,9 @@ Built alongside 5a (open requests are questions with an action attached).
 - `ask_user` schema with required context/consequences/rationale and validation; question-writing guidance in managed sessions.
 - `questions` table, queue API, dedupe of re-asks, generous MCP tool timeouts for managed sessions (`MCP_TOOL_TIMEOUT` for claude) with re-ask on timeout.
 - Reference enrichment (ka tickets, PRs, files, sids).
-- Side-conversation engine: fork the asking session read-only (claude `--resume <id> --fork-session` with plan mode; codex fork), else the executor with a context pack; answer drafts; summary delivered with the answer.
+- Side-conversation engine: fork the asking session read-only (claude `--resume <id> --fork-session` with plan mode; codex fork), else the orchestrator with a context pack; answer drafts; summary delivered with the answer.
 - PWA: question card, queue with keyboard flow, thread with pinned options; mobile inbox and side-conversation sheet with dictation.
-- Delegation to the executor with receipts; question quality metrics.
+- Delegation to the orchestrator with receipts; question quality metrics.
 - Exit: an under-specified question is rejected and re-asked properly; the user asks "what is JK-ABC12 and why shorten it?" in a side conversation answered by a fork, then answers from a phone; the agent receives the answer and the summary.
 
 ### Phase 6: Processes and load (Visibility II)
@@ -633,12 +633,12 @@ Built alongside 5a (open requests are questions with an action attached).
   - quiet hours, in an explicit IANA zone;
   - allowed work classes (`chat`, `task`, `ticket`).
 
-  One pure checker (`internal/policy`) runs twice. The hub runs it at admission (scheduler, ticket runs, pinned dispatch, and opening a chat that isn't already running) and caps slots at max sessions. The daemon runs it again before `task.start` and `agent.chat.open`, using its own hosted count and last vitals. The RAM rules add to the survival reserve, never replace it: admission needs survival reserve + min free + reserved, and the guardrails' watchdog trips at that sum (`Guard.SetUserReserve`; facts report `policy_reserve_mb`). Edits go only through `PUT /api/workers/{id}/policy` (the CLI's `syre policy`) and are audited (`machine.policy`, before and after). MCP credentials never reach REST, so the Executor can read the policy (on each machine in `fleet_status`) but only tightens through `set_policy` directives on top of it, which the user can end. The `interactive` role does nothing yet: it waits for the user-active signal (SYR-PSDFB). A policy editor in the UI is the remaining piece.
+  One pure checker (`internal/policy`) runs twice. The hub runs it at admission (scheduler, ticket runs, pinned dispatch, and opening a chat that isn't already running) and caps slots at max sessions. The daemon runs it again before `task.start` and `agent.chat.open`, using its own hosted count and last vitals. The RAM rules add to the survival reserve, never replace it: admission needs survival reserve + min free + reserved, and the guardrails' watchdog trips at that sum (`Guard.SetUserReserve`; facts report `policy_reserve_mb`). Edits go only through `PUT /api/workers/{id}/policy` (the CLI's `syre policy`) and are audited (`machine.policy`, before and after). MCP credentials never reach REST, so the Orchestrator can read the policy (on each machine in `fleet_status`) but only tightens through `set_policy` directives on top of it, which the user can end. The `interactive` role does nothing yet: it waits for the user-active signal (SYR-PSDFB). A policy editor in the UI is the remaining piece.
 - Resource guardrails, not envelopes: done in the guardrails epic (SYR-E6DZ9, [design/guardrails.md](design/guardrails.md)). Survival reserve, one shared worker pool, soft kernel watermarks, a pressure watchdog that sheds the newest session, requeue without spending a retry. No hard per-session caps on any OS.
 - Machine policy's user RAM reservation raises the guardrails' floor above the survival reserve.
 - Optional rootless Podman tier for Linux work (`hermetic_container` per project): image, mounts for repo and agent login state, soft limits via Podman flags (`--memory-reservation`, swap cap, CPU shares), shed as one session.
-- Policy directives over MCP follow the tighten vs loosen rule from Phase A6 (`executor_policy_writes`); full policy edits remain in UI/CLI and are audited.
-- Break glass (done, SYR-ADQZX). `request_override` gains scope `policy`, which suspends named machine policy rules on one machine for its duration. The hub's admission honours it, and the daemon gets the lift in `worker.directives` with its end time, so it ignores an expired lift even before the hub's update. Overrides need the user's approval: only a user cause can decide one, and MCP credentials can't reach REST. The exception is `override_self_approve` (Settings, REST only; the MCP settings path doesn't accept it), which records the decision as the Executor's own. Uses are counted when the work they admitted is placed. `policy_blocks` counts each piece of work a rule or directive kept off a machine, once an hour, kept 90 days. `GET /api/policy/report?days=7` sets blocks against the overrides that followed (requested, approved, denied, used, whether they came after the block), shown under Settings → Policy report.
+- Policy directives over MCP follow the tighten vs loosen rule from Phase A6 (`orchestrator_policy_writes`); full policy edits remain in UI/CLI and are audited.
+- Break glass (done, SYR-ADQZX). `request_override` gains scope `policy`, which suspends named machine policy rules on one machine for its duration. The hub's admission honours it, and the daemon gets the lift in `worker.directives` with its end time, so it ignores an expired lift even before the hub's update. Overrides need the user's approval: only a user cause can decide one, and MCP credentials can't reach REST. The exception is `override_self_approve` (Settings, REST only; the MCP settings path doesn't accept it), which records the decision as the Orchestrator's own. Uses are counted when the work they admitted is placed. `policy_blocks` counts each piece of work a rule or directive kept off a machine, once an hour, kept 90 days. `GET /api/policy/report?days=7` sets blocks against the overrides that followed (requested, approved, denied, used, whether they came after the block), shown under Settings → Policy report.
 - Container awareness: detect Podman/Docker; per-project opt-in container execution; never required for resource protection.
 - Exit: an interactive machine with an active user receives no new heavy work; policy blocks and overrides are reported. (The anti-lockup exit — a memory runaway on bare metal is shed and requeued while ssh stays responsive — belongs to the guardrails epic.)
 
@@ -650,9 +650,9 @@ Built alongside 5a (open requests are questions with an action attached).
 - Subscription-aware choice of machine and account pair; spread across same-vendor accounts.
 - `placement_rules` (scope, prefer/require/avoid, target machine or class, provenance, evidence, expiry) and `placement_log` (candidates, rejections, scores, decision, decider).
 - MCP/REST: `explain_placement` (dry run), placement explanation on every task.
-- An Executor chat's machines (SYR-FJA2T): operator labels (on the hub, beside config tags), saved machine groups, and a per-chat scope (`MachineTarget`: all, a machine, a list, a group, or a label as a dynamic group). The scope is a hard filter for that chat's dispatches, fan-outs and queued work (rejections logged as "user scope (...)"); a dispatch pinned outside it is refused with the scope named. The user is never limited by it. Web and hub resolve targets with the same rules, checked by shared vectors (`web/src/app/shared/machines/machine-target.vectors.json`). The Machines dialog (browse, select, add) is one table component in every mode; the composer's chip is one picker in scope mode (Executor chats) or host mode (agent chats).
-- Tickets have a Run on (SYR-0M4QQ), the same `MachineTarget`, held to for ticket runs, the ticket's queued tasks and dispatches naming it; from an Executor chat both apply. Settings → Executor → Runs on picks the machine the Executor's own agent runs on (SYR-CNMDK), falling back to the hub's machine.
-- Fleet workspace folder (SYR-W3SVZ): daemons report a home survey (common code folders and checkout roots under home, with repo counts); the hub ranks folders by machine coverage. One home-relative folder (Settings → Fleet, or per Executor chat) is where a multi-machine Executor chat's work starts, created only where the work lands (`create_workdir`). Absolute paths, drive letters and `..` are refused; OS-specific folders need a confirmation.
+- An Orchestrator chat's machines (SYR-FJA2T): operator labels (on the hub, beside config tags), saved machine groups, and a per-chat scope (`MachineTarget`: all, a machine, a list, a group, or a label as a dynamic group). The scope is a hard filter for that chat's dispatches, fan-outs and queued work (rejections logged as "user scope (...)"); a dispatch pinned outside it is refused with the scope named. The user is never limited by it. Web and hub resolve targets with the same rules, checked by shared vectors (`web/src/app/shared/machines/machine-target.vectors.json`). The Machines dialog (browse, select, add) is one table component in every mode; the composer's chip is one picker in scope mode (Orchestrator chats) or host mode (agent chats).
+- Tickets have a Run on (SYR-0M4QQ), the same `MachineTarget`, held to for ticket runs, the ticket's queued tasks and dispatches naming it; from an Orchestrator chat both apply. Settings → Orchestrator → Runs on picks the machine the Orchestrator's own agent runs on (SYR-CNMDK), falling back to the hub's machine.
+- Fleet workspace folder (SYR-W3SVZ): daemons report a home survey (common code folders and checkout roots under home, with repo counts); the hub ranks folders by machine coverage. One home-relative folder (Settings → Fleet, or per Orchestrator chat) is where a multi-machine Orchestrator chat's work starts, created only where the work lands (`create_workdir`). Absolute paths, drive letters and `..` are refused; OS-specific folders need a confirmation.
 - Exit: scenario tests: Windows-only work never lands elsewhere; repo work prefers machines with a checkout until they're saturated; exhausted account is avoided until reset; rules override scores but never policy.
 
 ### Phase 10: Retry and migration
@@ -669,14 +669,14 @@ Built alongside 5a (open requests are questions with an action attached).
 - Reachability probe (Tailscale/LAN addresses reported in facts); transfer path selection git remote → direct → hub relay; audit of each transfer.
 - Exit: a repo bundle moves bocabox → bocamacmini directly, and via the hub when direct isn't reachable; keys are scoped and expire.
 
-### Phase 11: Executor scheduling
+### Phase 11: Orchestrator scheduling
 
 - Expose scheduling capabilities through the lean MCP surface from Phase A7 rather than adding separate tools: `fleet_status` (headroom, managed/observed sessions, quotas, policies), `inspect` (explain placement, work profiles, attempts), `set_policy` (placement rules and directives), `manage_work` (requeue/migrate), `control`, and `request_override`; push actionable transitions via the board pulse (Phase A5).
-  Done (SYR-QGCRG): `manage_work action=explain|migrate|requeue`, `inspect kind=placement|profile|attempts|rules`, `request_override` on every MCP surface, each with a REST twin (new: `GET /api/tasks/{id}/attempts`, `POST /api/tasks/{id}/requeue`, `GET /api/placement/rules?target=`), and `executor.SchedulingPrompt`. Rules and machine policy stay read-only to the Executor: the user writes rules and Syre learns them (SYR-KX2YR). Reference: [design/autopilot.md](design/autopilot.md), "Scheduling surface".
-- Ship the Syre scheduler skill (installed for the executor agent): reading the snapshot, trusting vs overriding the built-in scheduler, responding to failure categories, migrating, reading rules (written by the user and learned by Syre), requesting overrides.
-  Done (SYR-BPFVN): `internal/executor/skills/syre-scheduler/SKILL.md`, sent in every executor chat's `agent.chat.open` and installed by syred for claude, codex, grok, copilot, cursor and agy; the executor prompt points at it (`executor.SchedulingSkillPrompt`) and agents without skills keep `executor.SchedulingPrompt`. Reference: [design/autopilot.md](design/autopilot.md), "Scheduler skill".
-- Evaluation suite: scripted fleets (mock engine with synthetic resource profiles) and scenarios the executor must handle; track decisions over versions.
-- Exit: the executor handles the OOM → migrate → pin scenario and a usage-limit → switch-account scenario end to end, and its learned rules survive a hub restart and a fresh executor context.
+  Done (SYR-QGCRG): `manage_work action=explain|migrate|requeue`, `inspect kind=placement|profile|attempts|rules`, `request_override` on every MCP surface, each with a REST twin (new: `GET /api/tasks/{id}/attempts`, `POST /api/tasks/{id}/requeue`, `GET /api/placement/rules?target=`), and `orchestrator.SchedulingPrompt`. Rules and machine policy stay read-only to the Orchestrator: the user writes rules and Syre learns them (SYR-KX2YR). Reference: [design/autopilot.md](design/autopilot.md), "Scheduling surface".
+- Ship the Syre scheduler skill (installed for the orchestrator agent): reading the snapshot, trusting vs overriding the built-in scheduler, responding to failure categories, migrating, reading rules (written by the user and learned by Syre), requesting overrides.
+  Done (SYR-BPFVN): `internal/orchestrator/skills/syre-scheduler/SKILL.md`, sent in every orchestrator chat's `agent.chat.open` and installed by syred for claude, codex, grok, copilot, cursor and agy; the orchestrator prompt points at it (`orchestrator.SchedulingSkillPrompt`) and agents without skills keep `orchestrator.SchedulingPrompt`. Reference: [design/autopilot.md](design/autopilot.md), "Scheduler skill".
+- Evaluation suite: scripted fleets (mock engine with synthetic resource profiles) and scenarios the orchestrator must handle; track decisions over versions.
+- Exit: the orchestrator handles the OOM → migrate → pin scenario and a usage-limit → switch-account scenario end to end, and its learned rules survive a hub restart and a fresh orchestrator context.
 
 ### Cross-cutting
 

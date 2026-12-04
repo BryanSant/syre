@@ -122,7 +122,7 @@ var askUserSchema = map[string]any{
 		"recommendation": map[string]any{"type": "string", "description": "Label of the option you recommend (or mark it recommended)"},
 		"rationale":      map[string]any{"type": "string", "description": "REQUIRED with a recommendation: why you recommend it"},
 		"allow_text":     map[string]any{"type": "boolean", "description": "Also accept a free-form answer (always on when there are no options)"},
-		"category":       map[string]any{"type": "string", "description": "Optional kind of decision, e.g. routine, design, scope, risk (users can let the executor decide some categories)"},
+		"category":       map[string]any{"type": "string", "description": "Optional kind of decision, e.g. routine, design, scope, risk (users can let the orchestrator decide some categories)"},
 		"blocks": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 			"description": "Optional: what else waits on the answer (e.g. 't-7qk3m deploy', 'the release')"},
 	},
@@ -348,9 +348,9 @@ func answerChoiceText(a *store.QuestionAnswer) string {
 	}
 }
 
-// isAutoActor reports whether actor is an automatic answerer (executor or autopilot system).
+// isAutoActor reports whether actor is an automatic answerer (orchestrator or autopilot system).
 func isAutoActor(actor string) bool {
-	return actor == store.ActorExecutor || actor == store.ActorSystem
+	return actor == store.ActorOrchestrator || actor == store.ActorSystem
 }
 
 // isAutoAnswered reports whether q was answered automatically (delegation or autopilot)
@@ -363,7 +363,7 @@ func isAutoAnswered(q store.Question) bool {
 }
 
 // isSilentAutopilotQuestion reports whether q is a Level 2 full_autopilot question
-// currently waiting on the executor fallback (never shown in Needs You).
+// currently waiting on the orchestrator fallback (never shown in Needs You).
 func isSilentAutopilotQuestion(q store.Question) bool {
 	return q.Status == store.QuestionDelegated &&
 		q.Delegation != nil &&
@@ -382,8 +382,8 @@ func answerResultText(q store.Question) string {
 			fmt.Fprintf(&b, " Rationale: %s", q.Delegation.Rationale)
 		}
 		b.WriteString(" The user may still override it; Syre will tell you if they do.")
-	case a.By.Actor == store.ActorExecutor:
-		fmt.Fprintf(&b, "The executor answered on the user's behalf (the user delegated this question): %s.", answerChoiceText(a))
+	case a.By.Actor == store.ActorOrchestrator:
+		fmt.Fprintf(&b, "The orchestrator answered on the user's behalf (the user delegated this question): %s.", answerChoiceText(a))
 		if q.Delegation != nil && q.Delegation.Rationale != "" {
 			fmt.Fprintf(&b, " Its rationale: %s", q.Delegation.Rationale)
 		}
@@ -413,7 +413,7 @@ func answerNoteText(q store.Question) string {
 			if q.Delegation.Source == QuestionAnswerSourceRecommendation {
 				prev = fmt.Sprintf(" Syre had auto-answered %q;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
 			} else {
-				prev = fmt.Sprintf(" The executor had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+				prev = fmt.Sprintf(" The orchestrator had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
 			}
 		}
 		s := fmt.Sprintf("Correction to your question %s (%q):%s the user overrides it with %s.", q.SID, oneLine(q.Prompt, 200), prev, answerChoiceText(a))
@@ -552,7 +552,7 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 	if !reused {
 		level, _ := h.effectiveQuestionAutonomy(ctx, q)
 		if level == store.QuestionAutonomyFullAutopilot {
-			// Full autopilot falling back to executor: transition to delegated before
+			// Full autopilot falling back to orchestrator: transition to delegated before
 			// broadcasting so the question never appears in Needs You.
 			if _, derr := h.delegateQuestionWithLevel(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); derr == nil {
 				silentAutopilot = true
@@ -728,7 +728,7 @@ func (h *Hub) recentRejects(ctx context.Context, chatID string) int {
 func (h *Hub) derivedBlocks(ctx context.Context, cs store.ChatSession) []string {
 	var out []string
 	if cs.FleetTools {
-		out = append(out, "the executor (fleet coordination)")
+		out = append(out, "the orchestrator (fleet coordination)")
 	}
 	if n := h.liveTasksOf(ctx, cs.ID); n > 0 {
 		out = append(out, fmt.Sprintf("%d live task(s) dispatched by %s", n, cs.SID))
@@ -791,17 +791,17 @@ func (h *Hub) afterQuestionCreated(q store.Question) {
 		if level == store.QuestionAutonomyFullAutopilot {
 			grace = 0
 		}
-		if s.AnswerSource != QuestionAnswerSourceExecutor {
+		if s.AnswerSource != QuestionAnswerSourceOrchestrator {
 			if _, ok := h.autoAnswerByRecommendation(ctx, q, level, grace, false); ok {
 				return
 			}
 		}
-		// Fallback to Executor delegation when no recommendation exists or when configured
-		// to use Executor review.
+		// Fallback to Orchestrator delegation when no recommendation exists or when configured
+		// to use Orchestrator review.
 		if _, err := h.delegateQuestionWithLevel(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); err == nil {
 			return
 		} else {
-			h.logger.Info("autonomy executor fallback skipped", "question", q.SID, "level", level, "err", err)
+			h.logger.Info("autonomy orchestrator fallback skipped", "question", q.SID, "level", level, "err", err)
 		}
 	}
 
@@ -857,7 +857,7 @@ func (h *Hub) claimDelivery(ctx context.Context, id, how string) (store.Question
 // errQuestionClosed is returned when answering a question that no longer waits.
 var errQuestionClosed = errors.New("this question is no longer open")
 
-// questionAnswerInput is an answer from the UI, an operator, or the executor.
+// questionAnswerInput is an answer from the UI, an operator, or the orchestrator.
 type questionAnswerInput struct {
 	OptionID string `json:"option_id,omitempty"`
 	Text     string `json:"text,omitempty"`
@@ -865,7 +865,7 @@ type questionAnswerInput struct {
 
 // answerQuestion records an answer with the cause in ctx and delivers it (after writing
 // the side-conversation summary, when there was one). Answering a question the
-// executor already answered on the user's behalf is an override: a correction note.
+// orchestrator already answered on the user's behalf is an override: a correction note.
 func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerInput) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
 	cause := causeFrom(ctx)
@@ -879,7 +879,7 @@ func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerIn
 	switch {
 	case q.Pending():
 	case isAutoAnswered(q) && !isAutoActor(cause.Actor):
-		// Overriding an automatic or executor decision: before delivery it is simply
+		// Overriding an automatic or orchestrator decision: before delivery it is simply
 		// replaced; after, the agent gets a correction note.
 		correction = q.Answer.DeliveredAt != nil
 	default:
@@ -1340,7 +1340,7 @@ func (h *Hub) expireElicitationQuestions(ctx context.Context, chatID string) {
 }
 
 // onChatIdle runs when a chat's turn ended: undelivered answers go to it as a turn, and
-// for executor chats, delegated questions are handed over (or handed back).
+// for orchestrator chats, delegated questions are handed over (or handed back).
 func (h *Hub) onChatIdle(cs store.ChatSession) {
 	if cs.QuestionID != "" || cs.Backend != store.ChatBackendAgent {
 		return
@@ -1348,7 +1348,7 @@ func (h *Hub) onChatIdle(cs store.ChatSession) {
 	h.goBackground(func(ctx context.Context) {
 		h.expireElicitationQuestions(ctx, cs.ID)
 		if cs.FleetTools {
-			h.executorIdle(ctx, cs)
+			h.orchestratorIdle(ctx, cs)
 		}
 		h.deliverAnswerNotesTurn(ctx, cs.ID)
 		h.flushDeferredDecompositionChecks(ctx, cs.ID)
@@ -1509,7 +1509,7 @@ type QuestionView struct {
 	ProjectName  string                  `json:"project_name,omitempty"`
 	MachineName  string                  `json:"machine_name,omitempty"`
 	AccountLabel string                  `json:"account_label,omitempty"`
-	Executor     bool                    `json:"executor,omitzero"` // asked by an executor chat
+	Orchestrator bool                    `json:"orchestrator,omitzero"` // asked by an orchestrator chat
 	Impact       int                     `json:"impact"`
 	GroupLabel   string                  `json:"group_label,omitempty"`
 	Messages     []store.QuestionMessage `json:"messages"`
@@ -1577,7 +1577,7 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 	out.AccountLabel = v.accountLabel(q.WorkerID, q.AccountID, q.Agent)
 	impact := 1 + len(q.Blocks)
 	if cs := v.chat(ctx, q.ChatID); cs != nil {
-		out.ChatSID, out.ChatTitle, out.Executor = cs.SID, cs.Title, cs.FleetTools
+		out.ChatSID, out.ChatTitle, out.Orchestrator = cs.SID, cs.Title, cs.FleetTools
 		if cs.FleetTools {
 			impact += 2
 		}

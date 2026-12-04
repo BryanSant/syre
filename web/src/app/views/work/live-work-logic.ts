@@ -6,7 +6,7 @@ import { WorkItem } from '../../core/state/work-logic';
 import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
- * Work's "Live work" story (signed-off design): per project its name, the executor's
+ * Work's "Live work" story (signed-off design): per project its name, the orchestrator's
  * headline, a segmented progress bar, "N in flight on M machines · K queued", the in-flight
  * lines, the queue collapsed, and done lines that fade out over a few minutes. Pure; the
  * component wires it to WorkStore / FleetStore.
@@ -104,8 +104,8 @@ export interface StoryLine {
   nowTooltipTitle?: string;
   /** Wrap the now tooltip as prose instead of single-line ellipsis truncation. */
   nowWrap?: boolean;
-  /** The narration line was written by the executor. */
-  nowByExecutor: boolean;
+  /** The narration line was written by the orchestrator. */
+  nowByOrchestrator: boolean;
   state: SpinnerState;
   /** True during the brief fade-out at the end of DONE_HOLD_MS before replacing with idle. */
   doneFading: boolean;
@@ -116,7 +116,7 @@ export interface StoryLine {
   coarse: boolean;
   tps?: number;
   agent: string;
-  /** The worker it runs on; '' when not placed yet or run by the executor. */
+  /** The worker it runs on; '' when not placed yet or run by the orchestrator. */
   workerId: string;
   /** The project it belongs to (or "External Agents"), for the Machine view's muted label. */
   project: string;
@@ -139,7 +139,7 @@ export interface StoryProject {
   key: string;
   name: string;
   headline: string;
-  headlineByExecutor: boolean;
+  headlineByOrchestrator: boolean;
   /** Segment counts for the bar: done (recent), running (incl. held), needs you, queued. */
   bar: { done: number; running: number; needsYou: number; queued: number };
   /** 24-hour sliding window counts for the 5-column Live Work badge strip. */
@@ -166,7 +166,7 @@ export interface StoryMachine {
   /** The machine as the heat avatar shows it; null for the unassigned group. */
   machine: SpinnerMachine | null;
   headline: string;
-  headlineByExecutor: boolean;
+  headlineByOrchestrator: boolean;
   bar: { done: number; running: number; needsYou: number; queued: number };
   counts: ScoreboardCounts;
   scoreboard: ScoreboardBuckets;
@@ -271,22 +271,22 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
   let nowWrap: boolean | undefined;
 
   if (state === 'done' && settlement) {
-    if (it.nowSource !== 'executor') {
+    if (it.nowSource !== 'orchestrator') {
       const preview = settlement.replace(/\s+/g, ' ').trim();
       now = `${stopLabel || 'Done'} · ${preview}`;
     }
     nowTitle = settlement;
     nowTooltipTitle = stopLabel || 'Done';
     nowWrap = true;
-  } else if (state === 'queued' && !it.workerId && it.nowSource !== 'executor') {
+  } else if (state === 'queued' && !it.workerId && it.nowSource !== 'orchestrator') {
     now = it.activity.label || 'Waiting for a machine';
-  } else if (it.nowSource !== 'executor' && it.nowSource !== 'activity') {
+  } else if (it.nowSource !== 'orchestrator' && it.nowSource !== 'activity') {
     now = activityPhrase(state, tps, it.activity.summary || it.activity.label, at > 0 ? inp.now - at : 0) || now;
   }
 
   const detail = spinnerDetailOf(it.activity);
-  if (it.nowSource !== 'executor') now = withDetail(now, state, detail);
-  if (it.nowSource !== 'executor' && (state === 'thinking' || state === 'working')) {
+  if (it.nowSource !== 'orchestrator') now = withDetail(now, state, detail);
+  if (it.nowSource !== 'orchestrator' && (state === 'thinking' || state === 'working')) {
     const sinceMs = Date.parse(it.activity.since || '') || 0;
     const elapsed = sinceMs > 0 ? formatElapsed(inp.now - sinceMs) : '';
     if (elapsed && now) now = `${now} · ${elapsed}`;
@@ -301,7 +301,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     nowTitle,
     nowTooltipTitle,
     nowWrap,
-    nowByExecutor: it.nowSource === 'executor',
+    nowByOrchestrator: it.nowSource === 'orchestrator',
     state,
     doneFading,
     settled: aliveDone && (state === 'done' || state === 'idle'),
@@ -331,7 +331,7 @@ function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
     kind: 'task',
     title: mi.title,
     now: t.now,
-    nowByExecutor: false,
+    nowByOrchestrator: false,
     state: t.state,
     doneFading: false,
     settled: t.state === 'idle',
@@ -497,7 +497,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       key: g.key,
       name: g.name,
       headline: g.headlineSource === 'counts' ? '' : g.headline,
-      headlineByExecutor: g.headlineSource === 'executor',
+      headlineByOrchestrator: g.headlineSource === 'orchestrator',
       bar: { done: doneToday, running: nestedInFlight.length - needsYou - idle, needsYou, queued: queued.length },
       counts,
       scoreboard,
@@ -513,7 +513,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
   }
 
   if (other) {
-    if (!other.headlineByExecutor) other.headline = 'Sessions you started yourself';
+    if (!other.headlineByOrchestrator) other.headline = 'Sessions you started yourself';
     out.push(other);
   }
 
@@ -556,7 +556,7 @@ function machineSummary(m: StoryMachine): string {
 
 /**
  * The Machine view: the project story's own lines regrouped by worker, so both views list
- * the same items. Unplaced work (queued, executor-run) goes in a last "No machine yet"
+ * the same items. Unplaced work (queued, orchestrator-run) goes in a last "No machine yet"
  * group; observed sessions and terminals sit under the machine they run on.
  */
 export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<StoryInputs, 'workers' | 'heat'>): StoryMachine[] {
@@ -573,7 +573,7 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
       status,
       machine: w ? spinnerMachine(w.name, w.status === 'online' ? inp.heat[w.id] : null, w.os) : null,
       headline: '',
-      headlineByExecutor: false,
+      headlineByOrchestrator: false,
       bar: { done: 0, running: 0, needsYou: 0, queued: 0 },
       counts: { needsYou: 0, active: 0, queued: 0, idle: 0, done: 0 },
       scoreboard: emptyScoreboard(),

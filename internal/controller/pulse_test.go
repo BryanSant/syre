@@ -36,8 +36,8 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 		})
 	}
 
-	// Create autopilot project + repo + idle executor chat.
-	// expand_scope on: followups reach the Executor in the pulse instead of being filed.
+	// Create autopilot project + repo + idle orchestrator chat.
+	// expand_scope on: followups reach the Orchestrator in the pulse instead of being filed.
 	expand := true
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "billing", Autopilot: true, Autonomy: store.AutonomyPolicy{ExpandScope: &expand}}); err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
 	repo := repos[0]
 
-	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var cmdr store.ChatSession
 	_ = json.Unmarshal(raw, &cmdr)
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdr.ID, Content: "watch billing"})
@@ -87,7 +87,7 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 	_, _ = cs.st.CreateTicketComment(ctx, store.TicketComment{TicketID: tk1.ID, Author: "worker", Body: "still working", CreatedAt: time.Now().UTC()})
 
 	if extra := w.drain(protocol.MsgAgentChatPrompt, 300*time.Millisecond); len(extra) != 0 {
-		t.Fatalf("routine progress unexpectedly triggered %d executor prompt(s)", len(extra))
+		t.Fatalf("routine progress unexpectedly triggered %d orchestrator prompt(s)", len(extra))
 	}
 
 	// Fire 3 actionable transitions within the 120ms debounce window -> must produce ONE pulse.
@@ -162,10 +162,10 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 		}
 	}
 
-	// Executor A (busy!) owns tkA in projA; Executor B (idle!) is the designated executor.
+	// Orchestrator A (busy!) owns tkA in projA; Orchestrator B (idle!) is the designated orchestrator.
 	cmdrA := cs.createChat(t, map[string]any{"title": "cmdrA", "fleet_tools": true})
 	cmdrB := cs.createChat(t, map[string]any{"title": "cmdrB", "fleet_tools": true})
-	if err := cs.st.SetSettings(ctx, map[string]string{executorChatSetting: cmdrB.ID}); err != nil {
+	if err := cs.st.SetSettings(ctx, map[string]string{orchestratorChatSetting: cmdrB.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -206,7 +206,7 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 		return p.ChatID == cmdrA.ID
 	}))
 	if !strings.HasPrefix(pNext.Text, "[SYRE PULSE |") || !strings.Contains(pNext.Text, tkA.SID+" → review") || !strings.HasSuffix(pNext.Text, "what next?") {
-		t.Fatalf("expected pulse prepended to busy executor's next prompt, got:\n%s", pNext.Text)
+		t.Fatalf("expected pulse prepended to busy orchestrator's next prompt, got:\n%s", pNext.Text)
 	}
 
 	// Project-level trigger (directive expiring without specific chatID) -> idle cmdrB receives it!
@@ -237,7 +237,7 @@ func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
 	var mu sync.Mutex
 	var updatedURIs []string
 
-	client := mcp.NewClient(&mcp.Implementation{Name: "ext-executor", Version: "1.0"}, &mcp.ClientOptions{
+	client := mcp.NewClient(&mcp.Implementation{Name: "ext-orchestrator", Version: "1.0"}, &mcp.ClientOptions{
 		ResourceUpdatedHandler: func(_ context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
 			mu.Lock()
 			updatedURIs = append(updatedURIs, req.Params.URI)
@@ -326,7 +326,7 @@ func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	_, stop := startTicketTestDaemon(t, cs, workdirRoot)
 	defer stop()
 
-	// Connect an external MCP executor subscribed to syre://pulse to observe every pulse emitted.
+	// Connect an external MCP orchestrator subscribed to syre://pulse to observe every pulse emitted.
 	mcpSrv := NewMCPServer(cs.svc, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
@@ -337,7 +337,7 @@ func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	var mu sync.Mutex
 	var pulses []string
 	var sess *mcp.ClientSession
-	client := mcp.NewClient(&mcp.Implementation{Name: "e2e-executor", Version: "1.0"}, &mcp.ClientOptions{
+	client := mcp.NewClient(&mcp.Implementation{Name: "e2e-orchestrator", Version: "1.0"}, &mcp.ClientOptions{
 		ResourceUpdatedHandler: func(hctx context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
 			if req.Params.URI != PulseResourceURI {
 				return
@@ -421,7 +421,7 @@ func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	}
 }
 
-func TestPulseProjectLevelRoutesOnlyToDesignatedExecutor(t *testing.T) {
+func TestPulseProjectLevelRoutesOnlyToDesignatedOrchestrator(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.PulseDebounce = 80 * time.Millisecond
@@ -450,10 +450,10 @@ func TestPulseProjectLevelRoutesOnlyToDesignatedExecutor(t *testing.T) {
 	projs, _ := cs.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
 
-	// Create two historical fleet_tools=1 chats and one designated executor chat.
+	// Create two historical fleet_tools=1 chats and one designated orchestrator chat.
 	old1 := cs.createChat(t, map[string]any{"title": "old-exec-1", "fleet_tools": true})
 	old2 := cs.createChat(t, map[string]any{"title": "old-exec-2", "fleet_tools": true})
-	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var designated store.ChatSession
 	_ = json.Unmarshal(raw, &designated)
 
@@ -476,14 +476,14 @@ func TestPulseProjectLevelRoutesOnlyToDesignatedExecutor(t *testing.T) {
 	}
 	cs.h.pulseTicketDecompositionCheck(ctx, tk)
 
-	// Only the designated executor must wake; historical fleet_tools=1 chats must not.
+	// Only the designated orchestrator must wake; historical fleet_tools=1 chats must not.
 	env := expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == designated.ID
 	})
 	p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 	if !strings.Contains(p.Text, tk.SID) {
-		t.Fatalf("designated executor pulse missing %s:\n%s", tk.SID, p.Text)
+		t.Fatalf("designated orchestrator pulse missing %s:\n%s", tk.SID, p.Text)
 	}
 	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: designated.ID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: p.TurnID,
@@ -540,7 +540,7 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 
 	historical := cs.createChat(t, map[string]any{"title": "historical", "fleet_tools": true})
 	spawner := cs.createChat(t, map[string]any{"title": "spawner", "fleet_tools": true})
-	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var designated store.ChatSession
 	_ = json.Unmarshal(raw, &designated)
 
@@ -583,7 +583,7 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 		t.Fatalf("expected only spawner to wake for ticket-scoped pulse, got %d extra prompt(s)", len(extra))
 	}
 
-	// 3. Unowned task/ticket pulse (no ParentChatID) -> falls back only to designated executor.
+	// 3. Unowned task/ticket pulse (no ParentChatID) -> falls back only to designated orchestrator.
 	tk3, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Autopilot ticket", Status: store.TicketStatusReview})
 	task3 := store.Task{ID: "t-auto-3", SID: "t-auto-3", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk3.ID, ParentChatID: "", Status: protocol.TaskStatusCompleted, Agent: "claude"}
 	_ = cs.st.CreateTask(ctx, task3)
@@ -594,11 +594,11 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 		return pr.ChatID == designated.ID
 	}))
 	if !strings.Contains(p3.Text, tk3.SID+" → review") {
-		t.Fatalf("expected %s review in designated executor pulse, got:\n%s", tk3.SID, p3.Text)
+		t.Fatalf("expected %s review in designated orchestrator pulse, got:\n%s", tk3.SID, p3.Text)
 	}
 	finishTurn(designated.ID, p3.TurnID)
 	if extra := w.drain(protocol.MsgAgentChatPrompt, 200*time.Millisecond); len(extra) != 0 {
-		t.Fatalf("expected only designated executor to wake on unowned fallback, got %d extra prompt(s)", len(extra))
+		t.Fatalf("expected only designated orchestrator to wake on unowned fallback, got %d extra prompt(s)", len(extra))
 	}
 }
 
@@ -623,22 +623,22 @@ func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
 	repo := repos[0]
 
-	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var exec store.ChatSession
 	_ = json.Unmarshal(raw, &exec)
 
-	// Start a turn on the executor so it is mid-turn (Status == ChatStatusWorking).
+	// Start a turn on the orchestrator so it is mid-turn (Status == ChatStatusWorking).
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: exec.ID, Content: "create tickets"})
 	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return pr.ChatID == exec.ID
 	}))
 	if got := mustSession(t, cs.st, exec.ID).Status; got != protocol.ChatStatusWorking {
-		t.Fatalf("expected executor working, got %s", got)
+		t.Fatalf("expected orchestrator working, got %s", got)
 	}
 
-	// While mid-turn, the executor creates two unbound ready tickets.
-	execCtx := executorCtx(exec.ID)
+	// While mid-turn, the orchestrator creates two unbound ready tickets.
+	execCtx := orchestratorCtx(exec.ID)
 	tkBoundLater, err := cs.st.CreateTicket(ctx, store.Ticket{
 		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Bound before turn end", Status: store.TicketStatusReady,
 	})
@@ -666,18 +666,18 @@ func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
 		t.Fatalf("expected no needs_decomposition pulse while creating chat is mid-turn, got %d: %+v", len(evs), evs)
 	}
 
-	// Still mid-turn, the executor binds a repo to tkBoundLater -> clears its deferred check.
+	// Still mid-turn, the orchestrator binds a repo to tkBoundLater -> clears its deferred check.
 	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkBoundLater.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 	cs.h.pulseTicketDecompositionCheck(execCtx, tkBoundLater)
 
-	// Finish the executor's turn -> deferred check flushes:
+	// Finish the orchestrator's turn -> deferred check flushes:
 	// tkBoundLater must NOT pulse, tkStillUnbound MUST pulse once.
 	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: exec.ID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: p0.TurnID,
 	})
-	waitFor(t, 3*time.Second, "executor turn end", func() bool {
+	waitFor(t, 3*time.Second, "orchestrator turn end", func() bool {
 		return mustSession(t, cs.st, exec.ID).Status == protocol.ChatStatusDone
 	})
 
@@ -693,7 +693,7 @@ func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
 	}
 }
 
-func TestManageWorkDispatchTicketBindsAndPulsesExecutor(t *testing.T) {
+func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.PulseDebounce = 80 * time.Millisecond
@@ -741,7 +741,7 @@ func TestManageWorkDispatchTicketBindsAndPulsesExecutor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var exec store.ChatSession
 	_ = json.Unmarshal(raw, &exec)
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: exec.ID, Content: "watch board"})
@@ -751,8 +751,8 @@ func TestManageWorkDispatchTicketBindsAndPulsesExecutor(t *testing.T) {
 	}))
 	finishTurn(exec.ID, p0.TurnID)
 
-	// 1. Dispatch tk1 by SID via manage_work from the Executor chat (without explicit project/repo).
-	mwRes, err := cs.svc.ManageWork(executorCtx(exec.ID), ManageWorkInput{
+	// 1. Dispatch tk1 by SID via manage_work from the Orchestrator chat (without explicit project/repo).
+	mwRes, err := cs.svc.ManageWork(orchestratorCtx(exec.ID), ManageWorkInput{
 		Action: "dispatch",
 		Items:  []WorkItemInput{{ID: tk1.SID, Agent: "mock", Prompt: "implement tk1"}},
 	})
@@ -777,7 +777,7 @@ func TestManageWorkDispatchTicketBindsAndPulsesExecutor(t *testing.T) {
 		t.Fatalf("expected %s to transition to running on dispatch, got %q (err=%v)", tk1.SID, got.Status, err)
 	}
 
-	// Complete task1 -> ticket transitions to review and wakes Executor with ONE pulse.
+	// Complete task1 -> ticket transitions to review and wakes Orchestrator with ONE pulse.
 	code0 := 0
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{
 		TaskID: task1.ID, Status: protocol.TaskStatusCompleted, ExitCode: &code0, Summary: "all done",
@@ -804,8 +804,8 @@ func TestManageWorkDispatchTicketBindsAndPulsesExecutor(t *testing.T) {
 		t.Fatalf("expected single pulse for tk1 completion, got %d extra prompt(s)", len(extra))
 	}
 
-	// 2. Dispatch tk2 and fail it -> ticket transitions to failed and wakes Executor.
-	mwRes2, err := cs.svc.ManageWork(executorCtx(exec.ID), ManageWorkInput{
+	// 2. Dispatch tk2 and fail it -> ticket transitions to failed and wakes Orchestrator.
+	mwRes2, err := cs.svc.ManageWork(orchestratorCtx(exec.ID), ManageWorkInput{
 		Action: "dispatch",
 		Items:  []WorkItemInput{{ID: tk2.SID, Agent: "mock", Prompt: "fix tk2"}},
 	})
@@ -836,7 +836,7 @@ func TestManageWorkDispatchTicketBindsAndPulsesExecutor(t *testing.T) {
 	finishTurn(exec.ID, p2.TurnID)
 }
 
-func TestManageWorkDispatchAdHocPulsesExecutor(t *testing.T) {
+func TestManageWorkDispatchAdHocPulsesOrchestrator(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.PulseDebounce = 80 * time.Millisecond
@@ -862,8 +862,8 @@ func TestManageWorkDispatchAdHocPulsesExecutor(t *testing.T) {
 		finishTurn(chatID, p.TurnID)
 	}
 
-	// Designated executor + separate spawning executor chat.
-	_, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	// Designated orchestrator + separate spawning orchestrator chat.
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var designated store.ChatSession
 	_ = json.Unmarshal(raw, &designated)
 	spawner := cs.createChat(t, map[string]any{"title": "spawner", "fleet_tools": true})
@@ -871,7 +871,7 @@ func TestManageWorkDispatchAdHocPulsesExecutor(t *testing.T) {
 	primeIdle(spawner.ID)
 
 	// 1. Ad-hoc task dispatched by spawner -> ParentChatID bound to spawner.
-	mwRes, err := cs.svc.ManageWork(executorCtx(spawner.ID), ManageWorkInput{
+	mwRes, err := cs.svc.ManageWork(orchestratorCtx(spawner.ID), ManageWorkInput{
 		Action: "dispatch",
 		Items:  []WorkItemInput{{Title: "ad-hoc build", Agent: "claude", Prompt: "run build"}},
 	})
@@ -920,8 +920,8 @@ func TestManageWorkDispatchAdHocPulsesExecutor(t *testing.T) {
 		t.Fatalf("expected only spawner to wake on completion, got %d extra prompt(s)", len(extra))
 	}
 
-	// 2. Ad-hoc task dispatched without a ParentChatID (origin=executor) -> falls back to designated Executor on failure.
-	execActorCtx := withAuditActor(ctx, "executor", auditSourceExecutor)
+	// 2. Ad-hoc task dispatched without a ParentChatID (origin=orchestrator) -> falls back to designated Orchestrator on failure.
+	execActorCtx := withAuditActor(ctx, "orchestrator", auditSourceOrchestrator)
 	mwRes2, err := cs.svc.ManageWork(execActorCtx, ManageWorkInput{
 		Action: "dispatch",
 		Items:  []WorkItemInput{{Title: "orphan check", Agent: "claude", Prompt: "check logs"}},
@@ -939,7 +939,7 @@ func TestManageWorkDispatchAdHocPulsesExecutor(t *testing.T) {
 		return pr.ChatID == designated.ID
 	}))
 	if !strings.HasPrefix(pFail.Text, "[SYRE PULSE |") || !strings.Contains(pFail.Text, disp2.TaskSID+" → failed") {
-		t.Fatalf("expected [SYRE PULSE] failed on designated executor, got:\n%s", pFail.Text)
+		t.Fatalf("expected [SYRE PULSE] failed on designated orchestrator, got:\n%s", pFail.Text)
 	}
 	finishTurn(designated.ID, pFail.TurnID)
 }

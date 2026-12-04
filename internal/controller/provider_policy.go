@@ -147,7 +147,7 @@ func (idx providerIndex) accountDisabled(id string) bool {
 }
 
 // agentBlocked reports an agent-wide directive, or that every reported account
-// is disabled by the operator (user or executor). A system usage-window
+// is disabled by the operator (user or orchestrator). A system usage-window
 // directive is account-scoped and does not by itself retire the agent.
 func (idx providerIndex) agentBlocked(agent string) bool {
 	agent = strings.ToLower(strings.TrimSpace(agent))

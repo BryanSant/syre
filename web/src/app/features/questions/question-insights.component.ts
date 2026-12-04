@@ -18,7 +18,7 @@ import { ViewUiStore } from '../../views/view-ui.store';
 /**
  * Settings → Questions (PRD §5.8b): question quality over the last week, 3-level
  * Question Autonomy (global default + per-project overrides), recommendation-first vs
- * executor answer source, safety-valve categories, grace period, and link to the
+ * orchestrator answer source, safety-valve categories, grace period, and link to the
  * Decisions Audit Log. Rules save as they change.
  */
 @Component({

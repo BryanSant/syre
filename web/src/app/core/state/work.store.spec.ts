@@ -6,7 +6,7 @@ import { ApiClientService } from '../services/api-client.service';
 import { activityFromTaskStatus, bucketOf, groupWork, heatLevelOf, normalizeRemoteUrl, nowTitle, projectForPath, taskNow, taskTitle } from './activity-logic';
 import { ActivityStore } from './activity.store';
 import { FleetStore } from './fleet.store';
-import { ExecutorStore } from './executor.store';
+import { OrchestratorStore } from './orchestrator.store';
 import { WorkStore } from './work.store';
 import { buildWorkItems, countWorkerSlots, isManagedChatItem } from './work-logic';
 
@@ -66,14 +66,14 @@ describe('activity logic', () => {
     expect(taskTitle(bare).text).toBe('T-A');
     expect(taskTitle(task('a', 'running', { ticket_id: 'SYR-2Q0CH', ticket_title: 'Questions' })).text).toBe('SYR-2Q0CH Questions');
     expect(taskTitle(task('a', 'running', { title: 'Mobile card' })).source).toBe('title');
-    // Executor narration > live tool label > title.
+    // Orchestrator narration > live tool label > title.
     const t = task('a', 'running', { title: 'Mobile card' });
     expect(taskNow(t, act({ task_id: 'a' }, 'thinking'))).toEqual({ text: 'Mobile card', source: 'title' });
     expect(taskNow(t, act({ task_id: 'a' }, 'working', { tool: 'Bash', label: 'Run: go test ./...' }))).toEqual({
       text: 'Run: go test ./...',
       source: 'activity',
     });
-    expect(taskNow({ ...t, narration: 'Porting the card' }, act({ task_id: 'a' }, 'working', { label: 'x' })).source).toBe('executor');
+    expect(taskNow({ ...t, narration: 'Porting the card' }, act({ task_id: 'a' }, 'working', { label: 'x' })).source).toBe('orchestrator');
   });
 
   it("shows the hub's summary of the running tool and keeps the raw label as the hover title", () => {
@@ -162,7 +162,7 @@ describe('activity logic', () => {
     expect(groups.map((g) => g.name)).toEqual(['Syre', 'Default Project', 'Website', 'External Agents']);
     const [syre, defGroup, website, other] = groups;
     expect(syre.headline).toBe('Ship mobile questions');
-    expect(syre.headlineSource).toBe('executor');
+    expect(syre.headlineSource).toBe('orchestrator');
     expect(syre.counts).toMatchObject({ running: 1, needs_you: 1, queued: 0, done: 0 });
     // Needs-you first.
     expect(syre.items[0].id).toBe('t2');
@@ -171,7 +171,7 @@ describe('activity logic', () => {
     expect(website.items.find((i) => i.id === 'obs')?.observed).toBe(true);
     // Fallback headline from facts.
     expect(website.headline).toMatch(/^Working on /);
-    // Syre-originated unassigned work (including Executor chats) belongs under Default.
+    // Syre-originated unassigned work (including Orchestrator chats) belongs under Default.
     expect(defGroup.items.map((i) => i.id).sort()).toEqual(['c2', 'loose', 'orch']);
     // Non-Syre observed sessions without a project go under External Agents.
     expect(other.items.map((i) => i.id)).toEqual(['obs-loose']);
@@ -230,7 +230,7 @@ describe('activity logic', () => {
 describe('WorkStore + ActivityStore', () => {
   let fleet: FleetStore;
   let activity: ActivityStore;
-  let orch: ExecutorStore;
+  let orch: OrchestratorStore;
   let work: WorkStore;
 
   beforeEach(() => {
@@ -239,7 +239,7 @@ describe('WorkStore + ActivityStore', () => {
     });
     fleet = TestBed.inject(FleetStore);
     activity = TestBed.inject(ActivityStore);
-    orch = TestBed.inject(ExecutorStore);
+    orch = TestBed.inject(OrchestratorStore);
     work = TestBed.inject(WorkStore);
     fleet.projects.set([defProj, proj('p1', 'Syre')]);
     fleet.repos.set([repo('p1', '/src/syre')]);
@@ -388,11 +388,11 @@ describe('WorkStore + ActivityStore', () => {
 
 describe('managed agent chats & deduplication (SYR-6JRD5)', () => {
   it('merges a Task linked to a ChatSession into one chat-backed WorkItem and avoids double-counting slots', () => {
-    const linkedTask = task('t-linked', 'running', { worker_id: 'w1', origin: 'executor', prompt: 'Fix flaky test' });
+    const linkedTask = task('t-linked', 'running', { worker_id: 'w1', origin: 'orchestrator', prompt: 'Fix flaky test' });
     const managedChat = chat('c-exec-child', 'working', {
       worker_id: 'w1',
       task_id: 't-linked',
-      origin: 'executor',
+      origin: 'orchestrator',
       parent_chat_id: 'c-exec-root',
       fleet_tools: false,
     });
@@ -420,7 +420,7 @@ describe('managed agent chats & deduplication (SYR-6JRD5)', () => {
   it('flips managed chat control from ORCH to YOU when a Take Control hold is active', () => {
     const managedChat = chat('c-exec-child', 'working', {
       worker_id: 'w1',
-      origin: 'executor',
+      origin: 'orchestrator',
       fleet_tools: false,
     });
     const items = buildWorkItems({

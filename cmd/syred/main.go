@@ -665,7 +665,7 @@ func newDaemonMCPCmd() *cobra.Command {
 		Long: `Run a local stdio MCP server bridge for coding agents on this machine to cooperate with Syre.
 
 Modes:
-  --mode fleet    (default) Bridge the hub's fleet/Executor MCP tools over /api.
+  --mode fleet    (default) Bridge the hub's fleet/Orchestrator MCP tools over /api.
   --mode tickets  Bridge the hub's universal ticket-bus and ephemeral signal MCP (/mcp/tickets)
                   so any agent (fleet-managed or external) can claim, work, signal, and update tickets.
 

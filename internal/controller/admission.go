@@ -236,4 +236,3 @@ func (h *Hub) workerConcurrencyLimits(w store.Worker) (int, int) {
 	eff, hard, _ := h.aimd.limits(w.ID, hardCap)
 	return eff, hard
 }
-

@@ -239,7 +239,7 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 		Backend:      store.ChatBackendAgent,
 		WorkerID:     "w1",
 		Agent:        "claude",
-		Origin:       store.ChatOriginExecutor,
+		Origin:       store.ChatOriginOrchestrator,
 		ParentChatID: "c-exec-parent",
 		Status:       protocol.ChatStatusWorking,
 	}); err != nil {
@@ -249,8 +249,8 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetChatSession: %v", err)
 	}
-	if gotChat.Origin != store.ChatOriginExecutor || gotChat.ParentChatID != "c-exec-parent" {
-		t.Fatalf("chat origin/parent = %q/%q, want executor/c-exec-parent", gotChat.Origin, gotChat.ParentChatID)
+	if gotChat.Origin != store.ChatOriginOrchestrator || gotChat.ParentChatID != "c-exec-parent" {
+		t.Fatalf("chat origin/parent = %q/%q, want orchestrator/c-exec-parent", gotChat.Origin, gotChat.ParentChatID)
 	}
 	if code, raw := e.do(t, credCookie, http.MethodPost, "/api/chats/"+chatID+"/control", `{"enabled":true}`); code != http.StatusOK {
 		t.Fatalf("chat take control: %d %s", code, raw)
@@ -331,13 +331,13 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 		t.Fatalf("inspect audit steer events = %d, want 3 (all=%+v)", steerCount, viaMCP.Events)
 	}
 
-	// The Executor's tool calls are attributed to "executor".
+	// The Orchestrator's tool calls are attributed to "orchestrator".
 	e.seedTask(t, "t5", "w1")
 	args, _ := json.Marshal(map[string]any{"scope": "session", "target": "t5", "action": "stop"})
 	if _, err := e.srv.Service().ExecuteTool(context.Background(), "control", args); err != nil {
 		t.Fatal(err)
 	}
-	expectAudit(t, e.latest(t, AuditCancel), AuditCancel, "executor", "executor", "w1", "t5")
+	expectAudit(t, e.latest(t, AuditCancel), AuditCancel, "orchestrator", "orchestrator", "w1", "t5")
 
 	// Per-task control events are still written to the task timeline.
 	evs, _ := e.th.st.ListEvents(context.Background(), "t1", 0, 100)
@@ -577,7 +577,7 @@ func TestAuditActorDefaults(t *testing.T) {
 		t.Fatalf("default actor = %+v", a)
 	}
 	ctx := withAuditActor(context.Background(), "alice", "rest")
-	if a := auditActorFrom(withDefaultAuditActor(ctx, "executor", "executor")); a.User != "alice" {
+	if a := auditActorFrom(withDefaultAuditActor(ctx, "orchestrator", "orchestrator")); a.User != "alice" {
 		t.Fatalf("withDefaultAuditActor overrode an existing actor: %+v", a)
 	}
 	r := httptest.NewRequest(http.MethodGet, "/", nil)

@@ -13,15 +13,15 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
-	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
 // FleetService is the shared application service used by REST API, MCP Server,
-// and the Built-in Executor Chat.
+// and the Built-in Orchestrator Chat.
 type FleetService struct {
 	store store.Store
 	hub   *Hub
@@ -389,7 +389,7 @@ type DispatchRequest struct {
 	CreateWorkdir  bool   `json:"create_workdir,omitzero"`
 	Prompt         string `json:"prompt"`
 	Mode           string `json:"mode,omitempty"`
-	Origin         string `json:"origin,omitempty"` // "executor" | "direct" | "scratch"
+	Origin         string `json:"origin,omitempty"` // "orchestrator" | "direct" | "scratch"
 	PermissionMode string `json:"permission_mode,omitempty"`
 	OrphanPolicy   string `json:"orphan_policy,omitempty"`
 	TimeoutSeconds *int   `json:"timeout_seconds,omitzero"`
@@ -515,7 +515,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 
 	origin := req.Origin
 	if origin == "" {
-		origin = protocol.TaskOriginExecutor
+		origin = protocol.TaskOriginOrchestrator
 	}
 	mode := req.Mode
 	if mode == "" {
@@ -603,7 +603,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		onlineWorkers = append(onlineWorkers, w)
 	}
 
-	// An Executor chat sends work only to its machines (SYR-FJA2T), and a ticket's work
+	// An Orchestrator chat sends work only to its machines (SYR-FJA2T), and a ticket's work
 	// only where its Run on allows (SYR-0M4QQ); from a chat about a ticket, both hold. A
 	// machine named outside them is refused, and unpinned work is placed inside them.
 	{
@@ -777,13 +777,13 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if task.ParentChatID == "" {
 		if o, fromChat := chatOriginFrom(ctx); fromChat {
 			task.ParentChatID = o.id
-		} else if (cause.Actor == store.ActorExecutor || cause.Actor == store.ActorAgent) && cause.ActorID != "" {
+		} else if (cause.Actor == store.ActorOrchestrator || cause.Actor == store.ActorAgent) && cause.ActorID != "" {
 			if _, err := s.store.GetChatSession(ctx, cause.ActorID); err == nil {
 				task.ParentChatID = cause.ActorID
 			}
 		}
 	}
-	useAgentChat := ok && sessionKind != "terminal" && req.Agent != "shell" && origin == protocol.TaskOriginExecutor && strings.TrimSpace(req.Prompt) != ""
+	useAgentChat := ok && sessionKind != "terminal" && req.Agent != "shell" && origin == protocol.TaskOriginOrchestrator && strings.TrimSpace(req.Prompt) != ""
 	if useAgentChat {
 		acct, found := s.hub.lookupAccount(ctx, selected.ID, req.Agent, req.AccountID)
 		useAgentChat = found && acct.ChatSupported
@@ -847,7 +847,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 
 	// Resolve approval mode for dispatched agent chats and tasks:
 	// 1. Explicit req.ApprovalMode (normalized)
-	// 2. Inherit from ParentChatID (e.g. Full access Executor chat -> Full access child chats)
+	// 2. Inherit from ParentChatID (e.g. Full access Orchestrator chat -> Full access child chats)
 	// 3. Fall back to permMode (full_access -> full-access, else auto)
 	// Always capped to auto on sandboxed workers.
 	resolvedApproval := strings.TrimSpace(req.ApprovalMode)
@@ -935,7 +935,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			ProjectID:    req.ProjectID,
 			TaskID:       task.ID,
 			TicketID:     task.TicketID,
-			Origin:       store.ChatOriginExecutor,
+			Origin:       store.ChatOriginOrchestrator,
 			ParentChatID: task.ParentChatID,
 			Status:       protocol.ChatStatusStarting,
 			CreatedAt:    now,
@@ -981,7 +981,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		s.hub.resolveTaskTicket(task.ID, task.TicketID)
 	}
 	if task.Status == protocol.TaskStatusAssigned || (useAgentChat && task.Status == protocol.TaskStatusRunning) {
-		s.hub.startExecutorTicketTask(ctx, task)
+		s.hub.startOrchestratorTicketTask(ctx, task)
 	}
 
 	return DispatchResult{
@@ -1279,7 +1279,7 @@ func (h *Hub) cancelTask(ctx context.Context, taskID, note string) (ActionResult
 
 // cancelTaskWithGrace cancels a task with the cause in ctx and a normalized grace period.
 // note (a veto reason) is added to the audit message. A cancel by the user that no agent
-// asked for places a hold on the session so the executor doesn't simply restart it.
+// asked for places a hold on the session so the orchestrator doesn't simply restart it.
 func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, graceS int) (ActionResult, error) {
 	graceS = protocol.NormalizeStopGraceS(graceS)
 	t, err := h.store.GetTask(ctx, taskID)
@@ -1360,10 +1360,10 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 	return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 }
 
-// --- executor.ContextProvider & daemon-first RPC helpers ---
+// --- orchestrator.ContextProvider & daemon-first RPC helpers ---
 
 // BuildCompactContext produces a token-efficient (<~400 token) live snapshot of fleet facts,
-// taxonomy, active sessions, and persisted SQLite memory for the Executor system prompt.
+// taxonomy, active sessions, and persisted SQLite memory for the Orchestrator system prompt.
 func (s *FleetService) BuildCompactContext(ctx context.Context, sessionID string) string {
 	var b strings.Builder
 	fs, err := s.FleetStatus(ctx)
@@ -1500,10 +1500,10 @@ func (s *FleetService) ScanTempWorktrees(ctx context.Context, workerID, rootPath
 	}, nil
 }
 
-// --- executor.ToolRunner implementation ---
+// --- orchestrator.ToolRunner implementation ---
 
-func (s *FleetService) ToolDefinitions() []executor.ToolDef {
-	return []executor.ToolDef{
+func (s *FleetService) ToolDefinitions() []orchestrator.ToolDef {
+	return []orchestrator.ToolDef{
 		{Name: "fleet_status", Description: fleetStatusDesc, Parameters: fleetStatusSchema},
 		{Name: "backlog", Description: backlogDesc, Parameters: backlogSchema},
 		{Name: "manage_work", Description: manageWorkDesc, Parameters: manageWorkSchema},
@@ -1516,8 +1516,8 @@ func (s *FleetService) ToolDefinitions() []executor.ToolDef {
 }
 
 func (s *FleetService) ExecuteTool(ctx context.Context, name string, args jsontext.Value) (any, error) {
-	// Tool calls made by the Executor LLM are audited as "executor".
-	ctx = withDefaultAuditActor(ctx, auditSourceExecutor, auditSourceExecutor)
+	// Tool calls made by the Orchestrator LLM are audited as "orchestrator".
+	ctx = withDefaultAuditActor(ctx, auditSourceOrchestrator, auditSourceOrchestrator)
 	switch name {
 	case "fleet_status":
 		var in FleetStatusInput

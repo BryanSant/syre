@@ -1,4 +1,4 @@
-// Package secrets encrypts small secrets (such as the executor LLM API key) before
+// Package secrets encrypts small secrets (such as the orchestrator LLM API key) before
 // they are written to the database, so a copied or backed-up syre.db does not leak
 // them.
 //

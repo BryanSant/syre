@@ -45,7 +45,7 @@ import { SessionHandoffStore } from '../state/session-handoff.store';
 import { CHAT_PROTOCOL } from './chat-protocol';
 import { FleetStore } from '../state/fleet.store';
 import { TicketStore } from '../state/ticket.store';
-import { ExecutorStore } from '../state/executor.store';
+import { OrchestratorStore } from '../state/orchestrator.store';
 import { AuthService } from './auth.service';
 import { HubNotification, NotificationService } from './notification.service';
 
@@ -69,7 +69,7 @@ export class SyreSocketService {
   private readonly fleetStore = inject(FleetStore);
   private readonly people = inject(PeopleStore);
   private readonly ticketStore = inject(TicketStore);
-  private readonly executorStore = inject(ExecutorStore);
+  private readonly orchestratorStore = inject(OrchestratorStore);
   private readonly auditStore = inject(AuditStore);
   private readonly controlStore = inject(ControlStore);
   private readonly handoffStore = inject(SessionHandoffStore);
@@ -94,7 +94,7 @@ export class SyreSocketService {
   /** Consecutive sockets that closed without ever opening (e.g. 401 on upgrade). */
   private failedHandshakes = 0;
 
-  /** Chat session whose events this client wants (the active executor session). */
+  /** Chat session whose events this client wants (the active orchestrator session). */
   private desiredChatSession = '';
   /** Other chats shown somewhere (Command tabs, Wall tiles), reference-counted. */
   private readonly chatWatchers = new Map<string, number>();
@@ -105,7 +105,7 @@ export class SyreSocketService {
     // The hub only fans chat.* events out to clients subscribed to that session, so
     // follow the active session: unsubscribe from the old one, subscribe to the new.
     effect(() => {
-      const sid = this.executorStore.activeSessionId();
+      const sid = this.orchestratorStore.activeSessionId();
       untracked(() => this.setChatSubscription(sid));
     });
   }
@@ -180,7 +180,7 @@ export class SyreSocketService {
       ws.close(1000, 'client disconnect');
     }
     this.state.set('disconnected');
-    this.executorStore.onConnectionLost();
+    this.orchestratorStore.onConnectionLost();
   }
 
   private openSocket(): void {
@@ -203,7 +203,7 @@ export class SyreSocketService {
       void this.agentAccounts.load();
       void this.handoffStore.loadPendingAdopts();
       if (isReconnect) {
-        void this.executorStore.onReconnected();
+        void this.orchestratorStore.onReconnected();
         void this.agentChat.onReconnected();
         for (const id of this.chatWatchers.keys()) void this.agentChat.catchUp(id);
         void this.controlStore.load();
@@ -233,7 +233,7 @@ export class SyreSocketService {
       if (this.ws !== ws) return; // superseded by disconnect()/a newer socket
       this.ws = null;
       this.state.set('disconnected');
-      this.executorStore.onConnectionLost();
+      this.orchestratorStore.onConnectionLost();
       if (opened && ev?.code === SIGNED_OUT_CLOSE_CODE) {
         // The hub closed the socket because this device was revoked: confirm and sign out now.
         void this.auth.verifySession().then((valid) => {
@@ -392,22 +392,22 @@ export class SyreSocketService {
       }
       case 'chat.delta': {
         const p = env.payload as { session_id: string; delta: string };
-        this.executorStore.onChatDelta(p.session_id, p.delta);
+        this.orchestratorStore.onChatDelta(p.session_id, p.delta);
         break;
       }
       case 'chat.tool': {
         const p = env.payload as ChatToolCard;
-        this.executorStore.onChatTool(p);
+        this.orchestratorStore.onChatTool(p);
         break;
       }
       case 'chat.done': {
         const p = env.payload as { session_id: string };
-        void this.executorStore.onChatDone(p.session_id);
+        void this.orchestratorStore.onChatDone(p.session_id);
         break;
       }
       case 'chat.error': {
         const p = env.payload as { session_id: string; error: string };
-        this.executorStore.onChatError(p.session_id, p.error);
+        this.orchestratorStore.onChatError(p.session_id, p.error);
         break;
       }
       case CHAT_PROTOCOL.wsEvent: {
@@ -542,12 +542,12 @@ export class SyreSocketService {
    */
   sendChatMessage(sessionId: string, content: string): boolean {
     if (!this.isOpen) {
-      this.executorStore.rejectSend();
+      this.orchestratorStore.rejectSend();
       return false;
     }
-    this.executorStore.beginSend(sessionId, content);
+    this.orchestratorStore.beginSend(sessionId, content);
     if (!this.sendJSON('chat.send', { session_id: sessionId, content })) {
-      this.executorStore.abortSend(sessionId);
+      this.orchestratorStore.abortSend(sessionId);
       return false;
     }
     return true;

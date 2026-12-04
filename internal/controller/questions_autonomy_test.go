@@ -31,10 +31,10 @@ func TestQuestionAutonomySettingsAndValidation(t *testing.T) {
 		t.Fatalf("unexpected defaults: %+v", s)
 	}
 
-	// Update to Level 2, executor review, custom safety valve.
+	// Update to Level 2, orchestrator review, custom safety valve.
 	code, raw = cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level":           "2",
-		"answer_source":            "executor",
+		"answer_source":            "orchestrator",
 		"safety_valve_categories":  []string{"Risk", "security"},
 		"auto_delegate":            []string{"permission"},
 		"delegation_grace_seconds": 45,
@@ -46,7 +46,7 @@ func TestQuestionAutonomySettingsAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s.AutonomyLevel != store.QuestionAutonomyFullAutopilot ||
-		s.AnswerSource != QuestionAnswerSourceExecutor ||
+		s.AnswerSource != QuestionAnswerSourceOrchestrator ||
 		!slices.Equal(s.SafetyValveCategories, []string{"risk", "security"}) ||
 		s.DelegationGraceSeconds != 45 {
 		t.Fatalf("updated settings mismatch: %+v", s)
@@ -265,15 +265,15 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 	}
 }
 
-func TestQuestionAutonomyExecutorFallbackLevel2(t *testing.T) {
+func TestQuestionAutonomyOrchestratorFallbackLevel2(t *testing.T) {
 	t.Parallel()
 	cs, acct := mockFleet(t)
 	ctx := context.Background()
 
-	// Configure Level 2 with Executor review (so it falls back to executor instead of recommendation).
+	// Configure Level 2 with Orchestrator review (so it falls back to orchestrator instead of recommendation).
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level":           store.QuestionAutonomyFullAutopilot,
-		"answer_source":            QuestionAnswerSourceExecutor,
+		"answer_source":            QuestionAnswerSourceOrchestrator,
 		"delegation_grace_seconds": 60, // zero grace wait in Level 2
 	}); code != 200 {
 		t.Fatalf("put settings: %d %s", code, raw)
@@ -283,15 +283,15 @@ func TestQuestionAutonomyExecutorFallbackLevel2(t *testing.T) {
 
 	start := time.Now()
 	cs.send(t, chat, "question")
-	cs.waitReply(t, chat.ID, "The executor answered on the user's behalf", `"Yes"`, "Mock executor")
+	cs.waitReply(t, chat.ID, "The orchestrator answered on the user's behalf", `"Yes"`, "Mock orchestrator")
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Fatalf("level 2 executor fallback took %v; expected zero grace wait", elapsed)
+		t.Fatalf("level 2 orchestrator fallback took %v; expected zero grace wait", elapsed)
 	}
 	q := cs.waitQuestion(t, chat.ID, "delivered", func(x store.Question) bool {
 		return x.Status == store.QuestionAnswered && x.Answer != nil && x.Answer.DeliveredAt != nil
 	})
-	if q.Delegation == nil || q.Delegation.Source != QuestionAnswerSourceExecutor || q.Delegation.AutonomyLevel != store.QuestionAutonomyFullAutopilot {
-		t.Fatalf("expected executor fallback metadata, got %+v", q.Delegation)
+	if q.Delegation == nil || q.Delegation.Source != QuestionAnswerSourceOrchestrator || q.Delegation.AutonomyLevel != store.QuestionAutonomyFullAutopilot {
+		t.Fatalf("expected orchestrator fallback metadata, got %+v", q.Delegation)
 	}
 	if queue, _ := cs.h.questionQueue(ctx, false, ""); len(queue) != 0 {
 		t.Fatalf("level 2 question should not appear in Needs You, got %d", len(queue))

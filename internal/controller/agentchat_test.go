@@ -746,34 +746,34 @@ func TestDefaultTargetSkipsExhaustedAccount(t *testing.T) {
 	}
 }
 
-func TestExecutorIsAgentChatWithFleetTools(t *testing.T) {
+func TestOrchestratorIsAgentChatWithFleetTools(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
-	code, raw := cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	code, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var orch store.ChatSession
 	_ = json.Unmarshal(raw, &orch)
 	if code != 200 || orch.Backend != store.ChatBackendAgent || !orch.FleetTools || orch.WorkerID != "w1" || orch.Agent != "claude" {
-		t.Fatalf("executor chat: %d %s", code, raw)
+		t.Fatalf("orchestrator chat: %d %s", code, raw)
 	}
-	_, raw = cs.api(t, http.MethodPost, "/api/chats/executor", nil)
+	_, raw = cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var again store.ChatSession
 	_ = json.Unmarshal(raw, &again)
 	if again.ID != orch.ID {
-		t.Fatal("executor chat not reused")
+		t.Fatal("orchestrator chat not reused")
 	}
 	_, raw = cs.api(t, http.MethodGet, "/api/settings", nil)
 	var settings settingsResponse
 	_ = json.Unmarshal(raw, &settings)
-	if settings.APIKeyRequired || settings.ExecutorBackend != "agent" || settings.ExecutorChatID != orch.ID || settings.LLMModel != "" {
+	if settings.APIKeyRequired || settings.OrchestratorBackend != "agent" || settings.OrchestratorChatID != orch.ID || settings.LLMModel != "" {
 		t.Fatalf("settings: %s", raw)
 	}
 
 	b := cs.dialBrowser(t)
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: orch.ID, Content: "status?"})
 	open := decodeOpen(t, w)
-	if !strings.Contains(open.SystemPrompt, "Syre Executor") || !strings.Contains(open.SystemPrompt, "ask_user") {
-		t.Fatalf("executor system prompt: %q", open.SystemPrompt)
+	if !strings.Contains(open.SystemPrompt, "Syre Orchestrator") || !strings.Contains(open.SystemPrompt, "ask_user") {
+		t.Fatalf("orchestrator system prompt: %q", open.SystemPrompt)
 	}
 	tok := strings.TrimPrefix(open.MCPServers[0].Headers["Authorization"], "Bearer ")
 	sess, err := connectChatMCP(t, w.mcpURL(open.MCPServers[0]), tok)
@@ -790,7 +790,7 @@ func TestExecutorIsAgentChatWithFleetTools(t *testing.T) {
 		names[tl.Name] = true
 	}
 	if !names["ask_user"] || !names["manage_work"] || !names["fleet_status"] || !names["set_policy"] {
-		t.Fatalf("executor tools: %v", names)
+		t.Fatalf("orchestrator tools: %v", names)
 	}
 	res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: "fleet_status", Arguments: map[string]any{"detail": "machines"}})
 	if err != nil || res.IsError || !strings.Contains(toolText(res), "w1") {

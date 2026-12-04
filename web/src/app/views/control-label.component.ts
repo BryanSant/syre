@@ -18,7 +18,7 @@ const LABELS: Record<ControlLabel, string> = {
 
 const DESCRIPTIONS: Record<ControlLabel, string> = {
   AUTO: 'Working on its own within policy',
-  ORCH: 'Directed by the executor',
+  ORCH: 'Directed by the orchestrator',
   ASKING: 'Waiting on you',
   HELD: 'Held by you: nothing automatic happens to it',
   SUSPENDED: 'Suspended: its processes are frozen',

@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/eval/sched"
-	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker/chat"
@@ -23,7 +23,7 @@ import (
 
 // The scheduling evaluation suite's fleet (SYR-5CG2N): a real hub (REST, WebSockets,
 // per-chat MCP) on a SQLite file, synthetic machines with resource profiles whose runs
-// a mock engine plays out, a clock the scenario sets, an executor chat on its own
+// a mock engine plays out, a clock the scenario sets, an orchestrator chat on its own
 // machine with the scheduler skill installed, and a "user" who answers questions and
 // decides overrides. Scenarios that need real repo state moved (OOM → migrate) add
 // two real syreds with the mock chat engine (chatMigrateRig).
@@ -299,12 +299,12 @@ func (f *evalFleet) waitTask(ref string, d time.Duration) (store.Task, error) {
 	return tk, errors.New("task " + ref + " did not end: " + tk.Status)
 }
 
-// --- the executor ---------------------------------------------------------------
+// --- the orchestrator ---------------------------------------------------------------
 
-// evalExecutor is an executor chat on its own machine: its relayed MCP server, the
+// evalOrchestrator is an orchestrator chat on its own machine: its relayed MCP server, the
 // scheduler skill installed from its agent.chat.open as syred installs it, and the
 // user who answers its questions.
-type evalExecutor struct {
+type evalOrchestrator struct {
 	Chat      store.ChatSession
 	Open      protocol.AgentChatOpen
 	PluginDir string // syred's plugin folder the skill was installed into
@@ -314,7 +314,7 @@ type evalExecutor struct {
 	Token     string
 	Session   *mcp.ClientSession
 	Rec       *sched.Recorder
-	Questions []string // what the executor asked the user
+	Questions []string // what the orchestrator asked the user
 	qmu       sync.Mutex
 }
 
@@ -333,9 +333,9 @@ func (m mcpTools) Call(ctx context.Context, name string, args map[string]any) (s
 	return text, nil
 }
 
-// executorHost connects the machine executor chats run on (once): a claude account,
+// orchestratorHost connects the machine orchestrator chats run on (once): a claude account,
 // and a policy that keeps tasks off it.
-func (f *evalFleet) executorHost() *fakeWorker {
+func (f *evalFleet) orchestratorHost() *fakeWorker {
 	f.t.Helper()
 	if m, ok := f.machines["cmdr"]; ok {
 		return m.fw
@@ -344,7 +344,7 @@ func (f *evalFleet) executorHost() *fakeWorker {
 	info.Agents = []string{"claude"}
 	fw := f.connectWorker(f.t, info, nil, "w-cmdr")
 	fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("cmdr-claude", true)}})
-	waitFor(f.t, 3*time.Second, "the executor host's account", func() bool {
+	waitFor(f.t, 3*time.Second, "the orchestrator host's account", func() bool {
 		recs, _ := f.st.ListAgentAccounts(context.Background(), "w-cmdr")
 		return len(recs) == 1
 	})
@@ -353,23 +353,23 @@ func (f *evalFleet) executorHost() *fakeWorker {
 	return fw
 }
 
-// newExecutor opens a fresh executor chat (fleet tools on, a claude account, so it
+// newOrchestrator opens a fresh orchestrator chat (fleet tools on, a claude account, so it
 // gets the scheduler skill), installs the skill the open carried into a syred plugin
 // folder, and connects to the chat's MCP server through the machine's relay. A new
-// executor shares nothing with an earlier one: a fresh orchestrator context.
-func (f *evalFleet) newExecutor() *evalExecutor {
+// orchestrator shares nothing with an earlier one: a fresh orchestrator context.
+func (f *evalFleet) newOrchestrator() *evalOrchestrator {
 	t := f.t
 	t.Helper()
-	w := f.executorHost()
+	w := f.orchestratorHost()
 	b := f.dialBrowser(t)
-	session, open, _ := openChat(t, f.chatServer, w, b, map[string]any{"fleet_tools": true, "worker_id": "w-cmdr", "title": "eval executor"})
-	c := &evalExecutor{Chat: session, Open: open}
+	session, open, _ := openChat(t, f.chatServer, w, b, map[string]any{"fleet_tools": true, "worker_id": "w-cmdr", "title": "eval orchestrator"})
+	c := &evalOrchestrator{Chat: session, Open: open}
 	state := t.TempDir()
 	c.PluginDir = chat.SkillPluginDir(state)
 	if _, err := chat.InstallSkills(c.PluginDir, t.TempDir(), open.Agent, open.Skills); err != nil {
 		t.Fatal(err)
 	}
-	c.SkillPath = filepath.Join(c.PluginDir, "skills", executor.SchedulerSkillName, "SKILL.md")
+	c.SkillPath = filepath.Join(c.PluginDir, "skills", orchestrator.SchedulerSkillName, "SKILL.md")
 	if raw, err := os.ReadFile(c.SkillPath); err == nil {
 		c.SkillMD = string(raw)
 	}
@@ -386,9 +386,9 @@ func (f *evalFleet) newExecutor() *evalExecutor {
 	return c
 }
 
-// answerQuestions is the user: it answers each question the executor asks with its
+// answerQuestions is the user: it answers each question the orchestrator asks with its
 // first option, and remembers the question.
-func (c *evalExecutor) answerQuestions(b *fakeWorker) {
+func (c *evalOrchestrator) answerQuestions(b *fakeWorker) {
 	for {
 		select {
 		case <-b.ctx.Done():
@@ -413,7 +413,7 @@ func (c *evalExecutor) answerQuestions(b *fakeWorker) {
 	}
 }
 
-func (c *evalExecutor) asked() []string {
+func (c *evalOrchestrator) asked() []string {
 	c.qmu.Lock()
 	defer c.qmu.Unlock()
 	return append([]string(nil), c.Questions...)

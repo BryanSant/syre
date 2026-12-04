@@ -14,19 +14,19 @@ import (
 )
 
 var (
-	uuidLineRe        = regexp.MustCompile(`(?m)^\s*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*$`)
-	noUserManagerRe   = regexp.MustCompile(`no systemd user instance is reachable`)
+	uuidLineRe      = regexp.MustCompile(`(?m)^\s*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*$`)
+	noUserManagerRe = regexp.MustCompile(`no systemd user instance is reachable`)
 )
 
 // BootstrapOptions configures installing and starting syred inside a guest.
 type BootstrapOptions struct {
-	Driver    Driver
-	Target    string
-	User      string
-	Name      string
-	HostGroup string
-	StateDir  string
-	Sandbox   bool
+	Driver     Driver
+	Target     string
+	User       string
+	Name       string
+	HostGroup  string
+	StateDir   string
+	Sandbox    bool
 	EnableMock bool
 	// AcquireBinary returns an io.ReadCloser for the syred binary matching (goos, goarch).
 	AcquireBinary func(ctx context.Context, goos, goarch string) (io.ReadCloser, error)

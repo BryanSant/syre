@@ -38,7 +38,7 @@ type SessionDiscovery struct {
 	hookMeta         map[string]hookSessionMeta                 // externalID -> latest hook PID/ancestry/transcript metadata
 	passiveAncestors map[string][]int                           // passive externalID -> parent PID chain, nearest first
 	cwdCache         map[int]cachedCwd                          // pid -> resolved cwd (passive scan)
-	cpuSeen        map[int]cpuMark                            // pid -> CPU time at the last scan
+	cpuSeen          map[int]cpuMark                            // pid -> CPU time at the last scan
 	// procs is the process table the passive scan reads (nil: this machine's).
 	procs shells.Source
 

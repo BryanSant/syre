@@ -46,7 +46,7 @@ async function dispatchWaiting(page: Page, env: E2EEnv, title: string): Promise<
     repo_path: env.workdir,
     prompt: `${title}\nWAIT_INPUT`,
     mode: 'interactive',
-    origin: 'executor',
+    origin: 'orchestrator',
   });
   let sid = '';
   await expect

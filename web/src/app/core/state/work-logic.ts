@@ -113,9 +113,9 @@ export function chatOccupiesSlot(status: string): boolean {
   return CHAT_SLOT.has(status);
 }
 
-/** Whether a chat's origin indicates it is managed by Syre (Executor, autopilot, or cross-review). */
+/** Whether a chat's origin indicates it is managed by Syre (Orchestrator, autopilot, or cross-review). */
 export function isManagedChatOrigin(origin: string | undefined): boolean {
-  return origin === 'executor' || origin === 'autopilot' || origin === 'review';
+  return origin === 'orchestrator' || origin === 'autopilot' || origin === 'review';
 }
 
 /** Whether a session hold was created by the user clicking Take Control. */
@@ -341,7 +341,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else if (hold) control = 'HELD';
     else if (t.status === 'waiting_input' || questions > 0) control = 'ASKING';
     else if (t.status === 'queued') control = 'QUEUED';
-    else if (t.origin === 'executor' || t.parent_chat_id) control = 'ORCH';
+    else if (t.origin === 'orchestrator' || t.parent_chat_id) control = 'ORCH';
     else control = 'AUTO';
     const proj = taskProject(t, inp.projects, inp.repos, inp.workers);
     const shell = isShell(t);
@@ -373,7 +373,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       observed,
       observedClient: observed ? observedClientLabel(t.client) : undefined,
       parentTaskId: t.parent_task_id || undefined,
-      origin: t.origin || 'executor',
+      origin: t.origin || 'orchestrator',
       goal,
       now: taskNow(t, w),
       questions,
@@ -396,7 +396,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     const live = CHAT_LIVE.has(status) || questions > 0;
     const stale = live && !!w && w.status !== 'online';
     const updated = c.updated_at || c.created_at;
-    const origin = c.origin || (c.fleet_tools ? 'executor' : 'direct');
+    const origin = c.origin || (c.fleet_tools ? 'orchestrator' : 'direct');
     const managed = !c.fleet_tools && isManagedChatOrigin(origin);
     const hasUserControl = inp.interactive(c.id) || isTakeControlHold(hold);
     const git = linkedTask ? parseGitSummary(linkedTask.git_summary_json) : null;
@@ -415,7 +415,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else if (status === 'needs_you' || questions > 0) control = 'ASKING';
     else if (status === 'failed') control = 'FAILED';
     else if (!live) control = w?.metrics?.open_chats?.includes(c.id) ? 'IDLE' : 'DONE';
-    else if (origin === 'executor' && !c.fleet_tools) control = 'ORCH';
+    else if (origin === 'orchestrator' && !c.fleet_tools) control = 'ORCH';
     else control = 'AUTO';
     const proj = chatProject(c, inp.projects, inp.repos, inp.workers);
     out.push({

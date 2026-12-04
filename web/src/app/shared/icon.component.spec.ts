@@ -45,6 +45,6 @@ describe('agent marks (SYR-TFG0Q)', () => {
 
   it("keeps Syre's own icons for everything else", () => {
     expect(render('shell').querySelector('svg path')!.getAttribute('stroke')).toBe('currentColor');
-    expect(render('executor').querySelector('svg')).toBeTruthy();
+    expect(render('orchestrator').querySelector('svg')).toBeTruthy();
   });
 });

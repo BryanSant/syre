@@ -152,7 +152,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
                 <button type="button" class="sy-btn sy-btn-sm !h-[max(1.5rem,var(--sy-hit))]" [attr.data-testid]="'pin-' + t.item.sid" (click)="observe.pin(t.item.id)">Pin</button>
               }
               <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Open ' + t.item.sid + ' in Work'" syTooltip="Open in Work" (click)="open(t.item)">
-                <app-icon name="executor" [size]="12" />
+                <app-icon name="orchestrator" [size]="12" />
               </button>
               <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Remove ' + t.item.sid + ' from Observe'" [attr.data-testid]="'remove-' + t.item.sid" (click)="remove(t)">
                 <app-icon name="close" [size]="11" />

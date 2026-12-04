@@ -11,7 +11,7 @@ import { IconComponent } from '../../shared/icon.component';
 export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden';
 
 /**
- * Decisions / Autopilot Audit Log: shows every auto-decided or executor-delegated
+ * Decisions / Autopilot Audit Log: shows every auto-decided or orchestrator-delegated
  * question with its prompt, chosen option/text, rationale, timestamp, session/ticket
  * links, and a one-click "Override / Send Correction" action.
  */
@@ -72,7 +72,7 @@ export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden'
         <p class="m-0 fs-12 text-[var(--sy-text-muted)]" data-testid="decisions-loading">Loading auto-decisions…</p>
       } @else if (filtered().length === 0) {
         <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]" data-testid="decisions-empty">
-          No auto-decided questions in this window. Questions answered automatically by Level 1/Level 2 autonomy or delegated to the executor appear here.
+          No auto-decided questions in this window. Questions answered automatically by Level 1/Level 2 autonomy or delegated to the orchestrator appear here.
         </p>
       } @else {
         @for (q of filtered(); track q.id) {
@@ -342,7 +342,7 @@ export class DecisionsAuditLogComponent implements OnInit {
     if (q.delegation?.source === 'recommendation' || q.answer?.by?.actor === 'system') {
       return 'Recommendation';
     }
-    return 'Executor';
+    return 'Orchestrator';
   }
 
   chosenText(q: QuestionView): string {

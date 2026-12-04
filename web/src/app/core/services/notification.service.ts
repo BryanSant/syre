@@ -346,7 +346,7 @@ export class NotificationService {
   }
 
   private describeQuestionArrival(q: QuestionView): { title: string; body: string } {
-    const who = q.executor ? 'Executor' : q.agent || 'Agent';
+    const who = q.orchestrator ? 'Orchestrator' : q.agent || 'Agent';
     const title = q.kind === 'permission' ? `${who} needs permission` : `${who} needs you`;
     const context = [q.machine_name, q.chat_title].filter(Boolean).join(' · ');
     const prompt = (q.prompt || '').trim().slice(0, 110);
@@ -359,7 +359,7 @@ export class NotificationService {
     reason: QuestionEscalationReason,
     now: number,
   ): { title: string; body: string } {
-    const who = q.executor ? 'Executor' : q.agent || 'Agent';
+    const who = q.orchestrator ? 'Orchestrator' : q.agent || 'Agent';
     if (reason === 'deadline') {
       const g = graceCountdown(q, now);
       const secs = g ? g.remainingSeconds : 15;

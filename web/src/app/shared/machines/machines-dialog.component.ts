@@ -220,7 +220,7 @@ export interface MachinesDialogState {
               </div>
             } @empty {
               <p class="m-0 fs-12 text-[var(--sy-text-muted)]">
-                No groups yet. New group saves a set of machines to choose in an Executor chat.
+                No groups yet. New group saves a set of machines to choose in an Orchestrator chat.
               </p>
             }
           </section>

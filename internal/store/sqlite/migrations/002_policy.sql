@@ -1,5 +1,5 @@
--- Provider-disable substitution notes, and Executor set_policy proposals
--- held for the user when executor_policy_writes is confirm.
+-- Provider-disable substitution notes, and Orchestrator set_policy proposals
+-- held for the user when orchestrator_policy_writes is confirm.
 
 ALTER TABLE attempts ADD COLUMN substitution TEXT NOT NULL DEFAULT '';
 

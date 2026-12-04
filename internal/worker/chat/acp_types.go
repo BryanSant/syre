@@ -270,8 +270,8 @@ type acpUpdate struct {
 		Description string `json:"description"`
 	} `json:"availableCommands"`
 	// usage_update
-	Usage *acpTokenUsage `json:"usage"`
-	Cost  *acpCost       `json:"cost"`
+	Usage *acpTokenUsage            `json:"usage"`
+	Cost  *acpCost                  `json:"cost"`
 	Meta  map[string]jsontext.Value `json:"_meta"`
 }
 

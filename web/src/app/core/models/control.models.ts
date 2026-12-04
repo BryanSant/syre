@@ -3,7 +3,7 @@
  * Pause everything. Mirrors internal/store/control.go.
  */
 
-export type ActorKind = 'user' | 'executor' | 'agent' | 'scheduler' | 'system' | 'unknown';
+export type ActorKind = 'user' | 'orchestrator' | 'agent' | 'scheduler' | 'system' | 'unknown';
 export type Confidence = 'certain' | 'high' | 'likely' | 'unknown';
 
 /** Who caused a state change, through which path, and how sure Syre is. */
@@ -96,28 +96,28 @@ export interface UserRequest {
   chat_sid?: string;
   chat_title?: string;
   machine_name?: string;
-  executor?: boolean;
+  orchestrator?: boolean;
   impact?: number;
 }
 
-/** Blocking impact of a request (same scale as QuestionView: 1, +2 for the executor). */
-export function requestImpact(r: Pick<UserRequest, 'impact' | 'executor'>): number {
+/** Blocking impact of a request (same scale as QuestionView: 1, +2 for the orchestrator). */
+export function requestImpact(r: Pick<UserRequest, 'impact' | 'orchestrator'>): number {
   if (typeof r.impact === 'number' && r.impact > 0) return r.impact;
-  return r.executor ? 3 : 1;
+  return r.orchestrator ? 3 : 1;
 }
 
 export type OverrideScope = 'machine_slots' | 'hold' | 'session' | 'machine';
 export type OverrideStatus = 'pending' | 'approved' | 'denied' | 'expired';
 
 /**
- * A time-boxed exception an executor asked for (break-glass): extra slots on a machine,
+ * A time-boxed exception an orchestrator asked for (break-glass): extra slots on a machine,
  * or holds lifted for a while. Enforced once approved until `expires_at`; `use_count`
  * measures whether it was actually used.
  */
 export interface OverrideRequest {
   id: string;
   sid: string;
-  /** The requesting executor chat. */
+  /** The requesting orchestrator chat. */
   chat_id?: string;
   scope_kind: OverrideScope | string;
   worker_id?: string;
@@ -166,7 +166,7 @@ export interface Veto {
   status: VetoStatus | string;
   /** When it escalates if still unacknowledged. */
   ack_deadline: string;
-  /** "the executor (chat c-…)" */
+  /** "the orchestrator (chat c-…)" */
   delivered_to?: string;
   acked_by?: string;
 }
@@ -230,7 +230,7 @@ const SOURCE_LABELS: Record<string, string> = {
   terminal: 'a Syre terminal',
   ssh: 'SSH',
   mcp: 'MCP',
-  executor: 'Executor',
+  orchestrator: 'Orchestrator',
 };
 
 /**
@@ -259,13 +259,13 @@ export function directiveUndoId(
   return id;
 }
 
-/** Who did it, from the viewer's perspective ("You", "The executor", ...). */
+/** Who did it, from the viewer's perspective ("You", "The orchestrator", ...). */
 export function actorLabel(c: Cause | undefined | null): string {
   switch (c?.actor) {
     case 'user':
       return 'You';
-    case 'executor':
-      return 'The executor';
+    case 'orchestrator':
+      return 'The orchestrator';
     case 'agent':
       return 'An agent';
     case 'scheduler':

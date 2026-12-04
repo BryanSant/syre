@@ -145,7 +145,7 @@ describe('Question autonomy and Decisions Audit Log', () => {
     const qStore = TestBed.inject(QuestionsStore);
     const ny = TestBed.inject(NeedsYouStore);
 
-    // Silent Level 2 delegated question waiting on executor fallback never enters Needs You.
+    // Silent Level 2 delegated question waiting on orchestrator fallback never enters Needs You.
     qStore.apply(
       makeDecision({
         id: 'lvl2-wait',
@@ -156,7 +156,7 @@ describe('Question autonomy and Decisions Audit Log', () => {
           requested_at: new Date(NOW).toISOString(),
           requested_by: { actor: 'system' },
           auto: true,
-          source: 'executor',
+          source: 'orchestrator',
           autonomy_level: 'full_autopilot',
         },
       }),
@@ -205,11 +205,11 @@ describe('Question autonomy and Decisions Audit Log', () => {
         requested_at: new Date(NOW - 5_000).toISOString(),
         requested_by: { actor: 'system' },
         auto: true,
-        source: 'executor',
+        source: 'orchestrator',
         autonomy_level: 'auto_override',
         option_id: 'option_1',
         label: 'Yes',
-        rationale: 'Executor approved',
+        rationale: 'Orchestrator approved',
         decided_at: new Date(NOW - 5_000).toISOString(),
         deliver_at: new Date(NOW + 25_000).toISOString(),
       },

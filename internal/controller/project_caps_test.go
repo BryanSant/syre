@@ -75,9 +75,9 @@ func TestProjectCapHoldsQueuedAndAutomaticWork(t *testing.T) {
 		t.Fatal("the oldest task did not get the slot")
 	}
 
-	// The Executor's dispatch waits too, saying why; the user's starts.
+	// The Orchestrator's dispatch waits too, saying why; the user's starts.
 	mkChat(t, cs.st, "c-cmd", true)
-	res, err := cs.svc.DispatchTask(executorCtx("c-cmd"), DispatchRequest{ProjectID: capped.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
+	res, err := cs.svc.DispatchTask(orchestratorCtx("c-cmd"), DispatchRequest{ProjectID: capped.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
 	if err != nil || res.WorkerID != "" || !strings.Contains(strings.Join(res.Warnings, " "), "project Capped is at its limit of 1 running at once") {
 		t.Fatalf("automatic dispatch at cap: %+v %v", res, err)
 	}

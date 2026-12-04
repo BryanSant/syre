@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatSession, StorageResponse, Task } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
 import { FleetStore } from '../core/state/fleet.store';
-import { ExecutorStore } from '../core/state/executor.store';
+import { OrchestratorStore } from '../core/state/orchestrator.store';
 import { KeepToggleComponent } from '../features/control/keep-toggle.component';
 import { compactedNote } from '../features/chat/transcript/chat-transcript.component';
 import { StorageSettingsComponent } from './storage-settings.component';
@@ -125,7 +125,7 @@ describe('KeepToggleComponent', () => {
   it('pins a chat and applies the result', async () => {
     const setKeep = vi.fn(async (_k: string, id: string, keep: boolean) => ({ chat: { id, keep } as ChatSession }));
     TestBed.configureTestingModule({ providers: [{ provide: ApiClientService, useValue: { setKeep } }] });
-    const orch = TestBed.inject(ExecutorStore);
+    const orch = TestBed.inject(OrchestratorStore);
     orch.sessions.set([{ id: 'c1', sid: 'c-1', title: 'x', provider: 'p', model: 'm', created_at: '', updated_at: '' }]);
     const fixture = TestBed.createComponent(KeepToggleComponent);
     fixture.componentRef.setInput('kind', 'chat');

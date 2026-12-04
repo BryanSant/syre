@@ -93,7 +93,7 @@ async function dispatchMockTask(
     repo_path: env.workdir,
     prompt: 'WAIT_INPUT',
     mode: 'interactive',
-    origin: 'executor',
+    origin: 'orchestrator',
   });
 }
 
@@ -135,7 +135,7 @@ test.describe('Human control (mock engine)', () => {
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'cancelled');
   });
 
-  test('vetoes a running chat with a reason the executor can see', async ({ page }) => {
+  test('vetoes a running chat with a reason the orchestrator can see', async ({ page }) => {
     const chat = await newChat(page);
     await send(chat, 'slow veto test');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'working');
@@ -242,7 +242,7 @@ test.describe('Human control (mock engine)', () => {
     await chat.getByTestId('header-stop').click();
   });
 
-  test('approves and denies the executor’s override requests from Needs you', async ({ page }) => {
+  test('approves and denies the orchestrator’s override requests from Needs you', async ({ page }) => {
     const env = loadEnv();
     const ask = (reason: string) =>
       postJSON<{ id: string; sid: string }>(page, '/api/overrides', {
@@ -309,11 +309,11 @@ test.describe('Human control (mock engine)', () => {
     expect(overrides.find((o) => o.id === second.id)?.status).toBe('denied');
   });
 
-  test('a vetoed task: the executor acknowledges it on its next turn and Needs you clears by itself', async ({
+  test('a vetoed task: the orchestrator acknowledges it on its next turn and Needs you clears by itself', async ({
     page,
   }) => {
     const env = loadEnv();
-    await postJSON(page, '/api/chats/executor', {});
+    await postJSON(page, '/api/chats/orchestrator', {});
     const t = await dispatchMockTask(page, env);
     await expect
       .poll(() => taskStatus(page, t.task_id), { timeout: 10_000 })
@@ -334,12 +334,12 @@ test.describe('Human control (mock engine)', () => {
       (await getJSON<{ vetoes: VetoRow[] }>(page, '/api/vetoes')).vetoes.find(
         (v) => v.task_id === t.task_id,
       );
-    // Syre tells the executor in a turn of its own; that turn ending acknowledges it.
+    // Syre tells the orchestrator in a turn of its own; that turn ending acknowledges it.
     await expect
       .poll(async () => (await vetoFor())?.status, { timeout: 20_000 })
       .toBe('acknowledged');
     const v = (await vetoFor())!;
-    expect(v.acked_by).toMatch(/^the executor \(chat c-/);
+    expect(v.acked_by).toMatch(/^the orchestrator \(chat c-/);
     // Nothing is left for the user: no "Got it" to click, no item in the rail.
     await expect(page.getByTestId('needs-you-rail').locator(`[data-veto="${v.sid}"]`)).toHaveCount(
       0,

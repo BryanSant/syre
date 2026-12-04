@@ -387,7 +387,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
       </div>
       @if (fleet.usage().total_requests > 0) {
         <div class="flex items-center justify-between border-t border-[var(--sy-hairline)] px-3.5 py-2 fs-11 text-[var(--sy-text-muted)]">
-          <span>API-key executor</span>
+          <span>API-key orchestrator</span>
           <span class="font-mono-ide">{{ apiTokens() }} tokens · {{ fleet.usage().total_requests }} calls</span>
         </div>
       }

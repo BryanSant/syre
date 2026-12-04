@@ -89,16 +89,16 @@ func (d *Daemon) initChat() {
 	}
 	d.accounts = newAccountRegistry(opts)
 	d.chat = chat.NewManager(chat.ManagerOptions{
-		Engines:     BuiltinChatEngines(d.cfg, d.logger),
-		Accounts:    d.accounts,
-		Sink:        d.sendChatEvent,
-		Logger:      d.logger,
-		OnFailure:   d.onChatFailure,
+		Engines:           BuiltinChatEngines(d.cfg, d.logger),
+		Accounts:          d.accounts,
+		Sink:              d.sendChatEvent,
+		Logger:            d.logger,
+		OnFailure:         d.onChatFailure,
 		OnRateLimit:       d.onChatRateLimit,
 		OnActivity:        d.activity.Update,
 		OnOpenChatsChange: d.kickHeartbeat,
 		MachineName:       d.cfg.Name,
-		// The executor's skills (SYR-BPFVN), kept in syred's state dir.
+		// The orchestrator's skills (SYR-BPFVN), kept in syred's state dir.
 		SkillPluginDir: chat.SkillPluginDir(d.stateDir()),
 		ProvisionBindings: func(ctx context.Context, ticketSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedWorktrees, error) {
 			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, ticketSID, bindings, true, d.logger)

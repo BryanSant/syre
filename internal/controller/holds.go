@@ -17,7 +17,7 @@ import (
 // Holds (PRD §5.8a): an intervention no agent asked for places a hold on its scope (a
 // session, a machine, or a resource such as a service or port on a machine). While a
 // hold is active nothing automatic happens there: the scheduler doesn't place work,
-// requeue/orphan logic doesn't restart it, fan-out skips it, and the executor's
+// requeue/orphan logic doesn't restart it, fan-out skips it, and the orchestrator's
 // dispatch/steer tools refuse with an error that tells the agent to ask the user. The
 // user releases a hold in the UI (or tells an agent to call release_hold). Holds never
 // suspend anything by themselves.
@@ -41,7 +41,7 @@ type holdCheck struct {
 	// restart marks an automatic restart (requeue after a lost worker): every hold on
 	// the machine blocks it.
 	restart bool
-	// sessionOnly checks only session-scope holds (e.g. an executor cancel).
+	// sessionOnly checks only session-scope holds (e.g. an orchestrator cancel).
 	sessionOnly bool
 }
 

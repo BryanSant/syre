@@ -48,7 +48,7 @@ Project ── Initiative ── Epic ── Ticket
   (done/total, blocked, running) are computed, never stored.
 - **Ticket**: the unit Autopilot leases. Kinds as in ka (feature, bug, chore, spike).
 - **Ad-hoc work**: a task dispatched without a ticket (scratch terminal, a quick chat, a
-  Executor one-off) stays allowed; it belongs to a project and has no lease or DAG.
+  Orchestrator one-off) stays allowed; it belongs to a project and has no lease or DAG.
 
 `Workspace` and `Space` go away (pre-1.0: no migration). The project's repo registry replaces
 `repos`; per-machine checkouts and worktrees become facts the daemons report (see PRD §5.5
@@ -88,10 +88,10 @@ ka fields, plus Syre's runtime fields:
 | Field | Owner | Notes |
 |---|---|---|
 | `id`, `sid`, `slug`, `project`, `parent`, `kind`, `title`, `body`, `acceptance[]`, `labels`, `priority`, `assignee` | human / tracker | ka semantics; tools accept bare ID/SID or `ID-slug` reference and always display `ID-slug` |
-| `blocked_by[]` | human / tracker / Executor | DAG; cycles rejected |
-| `repo_bindings[]` | human / Executor | |
-| `hints` | human / Executor | `machine`, `agent`, `model`, `effort`, `os`, `arch`, `gpu`, `min_ram_gb`, `tools[]` |
-| `verify_cmd` | human / Executor | ticket-level command; how it runs is in [autopilot.md](autopilot.md). When it is empty, each repo's `verify_cmd` runs in that repo's worktree |
+| `blocked_by[]` | human / tracker / Orchestrator | DAG; cycles rejected |
+| `repo_bindings[]` | human / Orchestrator | |
+| `hints` | human / Orchestrator | `machine`, `agent`, `model`, `effort`, `os`, `arch`, `gpu`, `min_ram_gb`, `tools[]` |
+| `verify_cmd` | human / Orchestrator | ticket-level command; how it runs is in [autopilot.md](autopilot.md). When it is empty, each repo's `verify_cmd` runs in that repo's worktree |
 | `autonomy` | project default, per-ticket override | `retry_limit`, `cross_review`, `escalate_on_blocker`, `expand_scope`, `optimistic_chaining`, `approval_mode` (`autonomous` default \| `ask`) |
 | `status` | Syre | see below |
 | `lease` | Syre | `holder_type` (`fleet` \| `external`), `actor`, `session_id`, `worker_id`, `task_id`, `expires_at`, `heartbeat_at` |
@@ -146,7 +146,7 @@ binding, no hold applies, it has no active lease, and `assignee` is empty or `ag
   explicitly targeting a ticket) and cannot steal an active fleet lease.
 - **Expiry and intervention**: a lease that expires (machine lost or external agent exited
   without releasing) follows the ticket's orphan policy (`requeue` to `ready` or `failed`) and
-  appends a `ticket_events` entry. Users and the Executor can break a lease (cancel, requeue,
+  appends a `ticket_events` entry. Users and the Orchestrator can break a lease (cancel, requeue,
   move); the action is attributed like every other intervention.
 
 ## Universal `syred` MCP (fleet and external agents)
@@ -188,7 +188,7 @@ Streamable HTTP MCP endpoint with a scoped bearer token and `X-Syre-Actor` heade
 | `ticket_comment` | Post a typed comment (`note`, `progress`, `decision`, optional `supersedes`) |
 | `ticket_check` | Mark acceptance items done/not done by index or text |
 | `ticket_followup` | Record an out-of-scope finding (for managed sessions, merged into the run digest; for external agents, files or proposes a follow-up ticket) |
-| `ticket_ask` / `ticket_inbox` | Ask a human (or delegated Executor) a question/approval with optional `wait`; routes into Syre's unified Needs-You question queue (desktop + phone) |
+| `ticket_ask` / `ticket_inbox` | Ask a human (or delegated Orchestrator) a question/approval with optional `wait`; routes into Syre's unified Needs-You question queue (desktop + phone) |
 | `ticket_schema` | List projects, statuses, kinds, labels and actors |
 
 - **Resources**: `syre://ticket/{id}`, `syre://board/{project}`, `syre://pulse`.
@@ -208,7 +208,7 @@ separate MCP servers:
    `ticket_search` and `ticket_tree` are permitted within the project so managed agents can
    inspect upstream decisions and sibling work without point-to-point messaging. Sessions
    never see tracker credentials.
-3. **Executor / Operator profile**: adds fleet control tools (`fleet_status`, `control`,
+3. **Orchestrator / Operator profile**: adds fleet control tools (`fleet_status`, `control`,
    `manage_work`, `set_policy`, `inspect`).
 
 ## Ephemeral agent coordination sub-channel (`signals.db`)
@@ -321,4 +321,4 @@ type Tracker interface {
 The Plan view board reads tickets (and ad-hoc tasks) instead of raw tasks. Columns map from
 status categories; swimlanes are Expedite plus one per Initiative or Epic (user's choice).
 Ticket cards show the lease (machine, agent), attempt count, last digest line and blockers.
-The same service layer backs the board, REST and the Executor's MCP tools.
+The same service layer backs the board, REST and the Orchestrator's MCP tools.

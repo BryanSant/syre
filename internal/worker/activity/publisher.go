@@ -63,18 +63,18 @@ type pubEntry struct {
 	shells Shells // latest shells from the process poller
 	// reported are the jobs the session's own activity reported (before merging with
 	// the shells), kept so a shells-only update merges them again.
-	reported     []protocol.BackgroundJob
-	sent         protocol.SessionActivity // last published
-	sentAt       time.Time
+	reported       []protocol.BackgroundJob
+	sent           protocol.SessionActivity // last published
+	sentAt         time.Time
 	hasSent        bool
-	workingUntil   time.Time                // earliest time a published working state may relax to thinking
-	lastSpeakingAt time.Time                // when the latest speaking Update arrived
+	workingUntil   time.Time                 // earliest time a published working state may relax to thinking
+	lastSpeakingAt time.Time                 // when the latest speaking Update arrived
 	pending        *protocol.SessionActivity // latest unpublished activity
-	firstAt      time.Time                 // when the oldest unpublished change arrived
-	timer        Timer
-	timerAt      time.Time
-	quietTimer   Timer
-	forgotten    bool
+	firstAt        time.Time                 // when the oldest unpublished change arrived
+	timer          Timer
+	timerAt        time.Time
+	quietTimer     Timer
+	forgotten      bool
 }
 
 // NewPublisher returns a publisher that hands activities to send.

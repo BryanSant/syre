@@ -79,12 +79,12 @@ const (
 
 // TicketCaller identifies the agent or user invoking a ticket-bus or signal tool.
 type TicketCaller struct {
-	Actor          string   // e.g. "agent/claude-code", "agent/syre", "user/bryan"
-	SessionID      string   // MCP session ID or chat SID
-	Client         string   // optional MCP client name/version
-	ScopedTicketID string   // when non-empty (managed fleet session), writes are restricted to this ticket
+	Actor           string   // e.g. "agent/claude-code", "agent/syre", "user/bryan"
+	SessionID       string   // MCP session ID or chat SID
+	Client          string   // optional MCP client name/version
+	ScopedTicketID  string   // when non-empty (managed fleet session), writes are restricted to this ticket
 	AllowedProjects []string // when non-empty, restricts access to these project IDs
-	IsOperator     bool     // operator/executor may break leases or manage any ticket
+	IsOperator      bool     // operator/orchestrator may break leases or manage any ticket
 }
 
 func (c TicketCaller) normalized() TicketCaller {

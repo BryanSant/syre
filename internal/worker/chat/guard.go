@@ -102,7 +102,7 @@ func ShedEvidence(ev guard.Evidence) *protocol.ShedEvidence {
 	}
 }
 
-// ShedMessage is the one-line explanation the Executor and the user see.
+// ShedMessage is the one-line explanation the Orchestrator and the user see.
 func ShedMessage(ev guard.Evidence) string {
 	what := "the agent"
 	if ev.Kind == "verify" {

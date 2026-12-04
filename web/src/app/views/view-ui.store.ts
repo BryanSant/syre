@@ -132,7 +132,7 @@ export class ViewUiStore {
   readonly settingsOpen = signal(false);
   /** The Update dialog (Check for Updates…; SYR-AXR9K). */
   readonly updatesOpen = signal(false);
-  readonly settingsSection = signal<'forges' | 'executor' | null>(null);
+  readonly settingsSection = signal<'forges' | 'orchestrator' | null>(null);
   /** The Machines dialog and the mode it shows (browse, select, add); null when closed. */
   readonly machinesDialog = signal<MachinesDialogState | null>(null);
   readonly sessionRequest = signal<SessionDispatchRequest | null>(null);
@@ -241,7 +241,7 @@ export class ViewUiStore {
     void this.shell.open(workerId, cwd);
   }
 
-  /** Opens a session in Work (a tab next to the executor). */
+  /** Opens a session in Work (a tab next to the orchestrator). */
   openInWork(item: Pick<WorkItem, 'sid'> | string): void {
     const sid = typeof item === 'string' ? item : item.sid;
     void this.router.navigate(['/work', sid]);
@@ -252,7 +252,7 @@ export class ViewUiStore {
     this.machinesDialog.set({ mode, ...opts });
   }
 
-  openSettings(section: 'forges' | 'executor' | null = null): void {
+  openSettings(section: 'forges' | 'orchestrator' | null = null): void {
     this.settingsSection.set(section);
     this.settingsOpen.set(true);
   }

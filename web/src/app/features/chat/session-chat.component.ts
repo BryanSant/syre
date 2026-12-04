@@ -4,7 +4,7 @@ import { alternativeAccounts } from '../../core/models/agent-usage';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
-import { ExecutorStore, isExecutorChat } from '../../core/state/executor.store';
+import { OrchestratorStore, isOrchestratorChat } from '../../core/state/orchestrator.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ElicitationAnswer } from './transcript/elicitation-card.component';
 import { ActivityStore } from '../../core/state/activity.store';
@@ -187,7 +187,7 @@ export class SessionChatComponent {
   /** Managed sessions open read-only (composer hidden) until the user takes control. */
   readonly readOnly = input(false);
   /** Subtle label shown in the read-only footer bar. */
-  readonly readOnlyNote = input('Managed by Executor · Read-only');
+  readonly readOnlyNote = input('Managed by Orchestrator · Read-only');
   /** Emitted when the user clicks Take control in the read-only footer bar. */
   readonly takeControl = output<void>();
   /** When hosted in a tab that supports in-place renaming, bare `/rename` triggers it. */
@@ -198,7 +198,7 @@ export class SessionChatComponent {
   readonly animateComposer = signal(false);
 
   readonly agentChat = inject(AgentChatStore);
-  private readonly orch = inject(ExecutorStore);
+  private readonly orch = inject(OrchestratorStore);
   private readonly fleet = inject(FleetStore);
   readonly accounts = inject(AgentAccountsStore);
   private readonly socket = inject(SyreSocketService);
@@ -209,7 +209,7 @@ export class SessionChatComponent {
   readonly composer = viewChild(ChatComposerComponent);
   readonly transcriptView = viewChild(ChatTranscriptComponent);
 
-  readonly canRename = computed(() => !!this.session() && !isExecutorChat(this.session()));
+  readonly canRename = computed(() => !!this.session() && !isOrchestratorChat(this.session()));
 
   readonly slashCommands = computed(() =>
     buildChatSlashCommands({

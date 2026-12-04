@@ -166,7 +166,7 @@ func pickCheapestModelAndEffort(acct protocol.AgentAccount) (model, effort strin
 	return model, effort
 }
 
-// runEphemeralClassifierTurn runs a single tool-free turn on the default Executor agent
+// runEphemeralClassifierTurn runs a single tool-free turn on the default Orchestrator agent
 // using its cheapest model and lowest effort, then immediately discards the ephemeral session.
 func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, userPrompt string) (string, string, string, error) {
 	workerID, acct, ok := h.defaultAgentTarget(ctx)
@@ -252,7 +252,7 @@ func (s *Server) runDiscoveryClassifier(ctx context.Context, systemPrompt, userP
 	if s.discoveryClassifier != nil {
 		return s.discoveryClassifier(cctx, systemPrompt, userPrompt)
 	}
-	// Prefer the Executor's configured agent CLI (cheapest model + lowest effort).
+	// Prefer the Orchestrator's configured agent CLI (cheapest model + lowest effort).
 	if raw, model, effort, err := s.hub.runEphemeralClassifierTurn(cctx, systemPrompt, userPrompt); err == nil {
 		return raw, model, effort, nil
 	} else if !errors.Is(err, errClassifierUnavailable) {
@@ -264,7 +264,7 @@ func (s *Server) runDiscoveryClassifier(ctx context.Context, systemPrompt, userP
 		}
 		return "", model, effort, err
 	}
-	// Fallback to the optional API-key executor provider if configured.
+	// Fallback to the optional API-key orchestrator provider if configured.
 	if s.orch != nil {
 		if raw, model, ok, err := s.orch.CompleteOneShot(cctx, systemPrompt, userPrompt); ok {
 			return raw, model, "low", err

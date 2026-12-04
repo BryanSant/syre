@@ -19,9 +19,9 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
-	"github.com/BryanSant/syre/internal/executor"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/openeditor"
+	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/signals"
@@ -41,7 +41,7 @@ type Server struct {
 	auth    *auth.Manager
 	hub     *Hub
 	service *FleetService
-	orch    *executor.Service
+	orch    *orchestrator.Service
 	logger  *slog.Logger
 	mux     *http.ServeMux
 	handler http.Handler
@@ -63,7 +63,7 @@ type Server struct {
 	inflight       inflightTracker
 	// secrets encrypts the LLM API key before it is stored in the database.
 	secrets *secrets.Box
-	// orchChatMu serializes creation of the default executor chat.
+	// orchChatMu serializes creation of the default orchestrator chat.
 	orchChatMu sync.Mutex
 	// boundAddr is the address the HTTP server listens on (SetListenAddr; guarded by cfgMu).
 	boundAddr string
@@ -109,12 +109,12 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	if saved, err := st.GetAllSettings(context.Background()); err == nil {
 		idleDays = deviceIdleDays(saved)
 		migratePlaintextSecrets(st, box, saved, logger)
-		merged := cfg.Executor
-		applySavedExecutorSettings(&merged, saved, box, logger)
-		if err := validateExecutorConfig(merged); err != nil {
-			logger.Error("ignoring invalid saved executor settings; using startup config", "err", err)
+		merged := cfg.Orchestrator
+		applySavedOrchestratorSettings(&merged, saved, box, logger)
+		if err := validateOrchestratorConfig(merged); err != nil {
+			logger.Error("ignoring invalid saved orchestrator settings; using startup config", "err", err)
 		} else {
-			cfg.Executor = merged
+			cfg.Orchestrator = merged
 		}
 	}
 	authMgr := auth.NewManager(auth.Options{
@@ -128,9 +128,9 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	hub.publicURL = strings.TrimSpace(cfg.PublicURL)
 	hub.SetSecretBox(box)
 	svc := NewFleetService(st, hub)
-	orch := executor.NewService(cfg.Executor, st, svc)
-	orch.SetMaxTokens(cfg.Executor.MaxTokens)
-	hub.SetExecutor(orch)
+	orch := orchestrator.NewService(cfg.Orchestrator, st, svc)
+	orch.SetMaxTokens(cfg.Orchestrator.MaxTokens)
+	hub.SetOrchestrator(orch)
 	hub.SetDeliveryService(svc)
 
 	s := &Server{
@@ -194,9 +194,9 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	return s
 }
 
-func (s *Server) Hub() *Hub                   { return s.hub }
-func (s *Server) Service() *FleetService      { return s.service }
-func (s *Server) Executor() *executor.Service { return s.orch }
+func (s *Server) Hub() *Hub                           { return s.hub }
+func (s *Server) Service() *FleetService              { return s.service }
+func (s *Server) Orchestrator() *orchestrator.Service { return s.orch }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.inflight.add()
@@ -259,9 +259,9 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/setup", s.requireBrowserAuth(s.handleGetSetup))
 	s.mux.Handle("POST /api/setup/dismiss", s.requireBrowserAuth(s.handleDismissSetup))
 	s.registerWakeLockRoutes()
-	s.mux.Handle("GET /api/executor/memory", s.requireBrowserAuth(s.handleListMemory))
-	s.mux.Handle("POST /api/executor/memory", s.requireBrowserAuth(s.handleUpsertMemory))
-	s.mux.Handle("DELETE /api/executor/memory", s.requireBrowserAuth(s.handleDeleteMemory))
+	s.mux.Handle("GET /api/orchestrator/memory", s.requireBrowserAuth(s.handleListMemory))
+	s.mux.Handle("POST /api/orchestrator/memory", s.requireBrowserAuth(s.handleUpsertMemory))
+	s.mux.Handle("DELETE /api/orchestrator/memory", s.requireBrowserAuth(s.handleDeleteMemory))
 	s.mux.Handle("GET /api/fs/list", s.requireBrowserAuth(s.handleFSList))
 	s.mux.Handle("GET /api/ssh/hosts", s.requireBrowserAuth(s.handleSSHHosts))
 	s.mux.Handle("POST /api/ssh/bootstrap", s.requireBrowserAuth(s.handleSSHBootstrap))
@@ -422,7 +422,7 @@ func (s *Server) registerRoutes() {
 	// Questions (PRD §5.8b): the fleet-wide queue, side conversations, delegation.
 	s.registerQuestionRoutes()
 
-	// Executor Chat & Attachments REST API
+	// Orchestrator Chat & Attachments REST API
 	s.mux.Handle("GET /api/chat/sessions", s.requireBrowserAuth(s.handleListChatSessions))
 	s.mux.Handle("POST /api/chat/sessions", s.requireBrowserAuth(s.handleCreateChatSession))
 	s.mux.Handle("PATCH /api/chat/sessions/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleRenameChatSession)))
@@ -431,7 +431,7 @@ func (s *Server) registerRoutes() {
 	// Agent chat (subscription-backed; see hub_agentchat.go).
 	s.mux.Handle("GET /api/chats", s.requireBrowserAuth(s.handleListChatSessions))
 	s.mux.Handle("POST /api/chats", s.requireBrowserAuth(s.handleCreateChatSession))
-	s.mux.Handle("POST /api/chats/executor", s.requireBrowserAuth(s.handleEnsureExecutorChat))
+	s.mux.Handle("POST /api/chats/orchestrator", s.requireBrowserAuth(s.handleEnsureOrchestratorChat))
 	s.mux.Handle("GET /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleGetChat)))
 	s.mux.Handle("PATCH /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleRenameChatSession)))
 	s.mux.Handle("DELETE /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleDeleteChatSession)))
@@ -533,8 +533,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		id, ok = auth.Identity{}, false
 	}
 	s.cfgMu.RLock()
-	prov := s.cfg.Executor.Provider
-	model := effectiveModel(s.cfg.Executor)
+	prov := s.cfg.Orchestrator.Provider
+	model := effectiveModel(s.cfg.Orchestrator)
 	s.cfgMu.RUnlock()
 	resp := map[string]any{
 		"authenticated": ok,
@@ -876,7 +876,7 @@ func (s *Server) handleAgentUse(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"days": agentUseDays, "since": since.Format(time.RFC3339), "counts": counts})
 }
 
-func applySavedExecutorSettings(orch *config.ExecutorConfig, saved map[string]string, box *secrets.Box, logger *slog.Logger) {
+func applySavedOrchestratorSettings(orch *config.OrchestratorConfig, saved map[string]string, box *secrets.Box, logger *slog.Logger) {
 	if v := strings.TrimSpace(saved["llm_provider"]); v != "" {
 		orch.Provider = v
 	}
@@ -928,8 +928,8 @@ type settingsResponse struct {
 	PulseDebounceSeconds int `json:"pulse_debounce_seconds"`
 	// AutopilotGlobal enables Autopilot Play across all projects unless explicitly paused.
 	AutopilotGlobal bool `json:"autopilot_global"`
-	// ExecutorWorkerID is the machine new Executor chats run on ("" = the hub's own).
-	ExecutorWorkerID string `json:"executor_worker_id"`
+	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own).
+	OrchestratorWorkerID string `json:"orchestrator_worker_id"`
 	// RetryLimit is how many times a ticket run failing for a retryable reason runs again.
 	RetryLimit int `json:"retry_limit"`
 	// WorkspaceFolder is the fleet workspace folder as stored ("" until the user picks one).
@@ -939,23 +939,23 @@ type settingsResponse struct {
 	// BranchUser is what {user} means in a branch template: the OS user running the hub,
 	// the same for Autopilot's branches and the UI's suggestions.
 	BranchUser string `json:"branch_user"`
-	// ExecutorPolicyWrites is tighten (default), confirm, or none.
-	ExecutorPolicyWrites string `json:"executor_policy_writes"`
-	// OverrideSelfApprove lets the executor approve its own override requests (default
+	// OrchestratorPolicyWrites is tighten (default), confirm, or none.
+	OrchestratorPolicyWrites string `json:"orchestrator_policy_writes"`
+	// OverrideSelfApprove lets the orchestrator approve its own override requests (default
 	// off: every override waits for the user).
 	OverrideSelfApprove bool `json:"override_self_approve"`
-	// ExecutorBackend is "agent": the executor is an agent chat on a
+	// OrchestratorBackend is "agent": the orchestrator is an agent chat on a
 	// logged-in agent CLI. The API-key fields above configure only the optional
 	// "api" backend, so APIKeyRequired is always false.
-	ExecutorBackend string `json:"executor_backend"`
-	APIKeyRequired  bool   `json:"api_key_required"`
-	ExecutorChatID  string `json:"executor_chat_id,omitempty"`
+	OrchestratorBackend string `json:"orchestrator_backend"`
+	APIKeyRequired      bool   `json:"api_key_required"`
+	OrchestratorChatID  string `json:"orchestrator_chat_id,omitempty"`
 }
 
 func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 	saved, _ := s.store.GetAllSettings(ctx)
 	s.cfgMu.RLock()
-	orch := s.cfg.Executor
+	orch := s.cfg.Orchestrator
 	s.cfgMu.RUnlock()
 
 	perm := saved["default_permission_mode"]
@@ -974,37 +974,37 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 	notifyDesktop := saved["notify_desktop"] == "true"
 
 	return settingsResponse{
-		LLMProvider:           orch.Provider,
-		LLMModel:              effectiveModel(orch),
-		LLMBaseURL:            orch.BaseURL,
-		LLMAPIKeySet:          orch.APIKey != "",
-		DefaultAgent:          saved["default_agent"],
-		DefaultModel:          saved["default_model"],
-		ExecutorWorkerID:      saved[executorWorkerSetting],
-		WorkspaceFolder:       saved[workspaceFolderSetting],
-		BranchTemplate:        saved[branchTemplateSetting],
-		BranchUser:            hubUser(),
-		RetryLimit:            s.hub.retryLimit(ctx),
-		LastUsedMachine:       saved["last_used_machine"],
-		LastUsedAgent:         saved["last_used_agent"],
-		LastUsedModel:         saved["last_used_model"],
-		DefaultPermissionMode: perm,
-		TerminalFontSize:      fontSize,
-		ChatFontSize:          chatFontSize,
-		NotifySound:           notifySound,
-		NotifyDesktop:         notifyDesktop,
-		VetoAckMinutes:        int(s.hub.vetoAckTimeout(ctx).Minutes()),
-		DeviceIdleDays:        deviceIdleDays(saved),
-		DefaultDeliveryMode:   saved[deliveryModeSetting],
-		DefaultMergeStyle:     firstNonEmpty(saved[mergeStyleSetting], store.MergeStyleSquash),
-		TicketLeaseTTLSeconds: int(s.hub.ticketLeaseTTL(ctx).Seconds()),
-		VerifyTimeoutSeconds:  int(s.hub.verifyTimeout(ctx).Seconds()),
-		PulseDebounceSeconds:  int(s.hub.pulseDebounce(ctx).Seconds()),
-		AutopilotGlobal:       s.hub.autopilotGlobal(ctx),
-		ExecutorPolicyWrites:  s.hub.executorPolicyWrites(ctx),
-		OverrideSelfApprove:   s.hub.overrideSelfApprove(ctx),
-		ExecutorBackend:       store.ChatBackendAgent,
-		ExecutorChatID:        saved[executorChatSetting],
+		LLMProvider:              orch.Provider,
+		LLMModel:                 effectiveModel(orch),
+		LLMBaseURL:               orch.BaseURL,
+		LLMAPIKeySet:             orch.APIKey != "",
+		DefaultAgent:             saved["default_agent"],
+		DefaultModel:             saved["default_model"],
+		OrchestratorWorkerID:     saved[orchestratorWorkerSetting],
+		WorkspaceFolder:          saved[workspaceFolderSetting],
+		BranchTemplate:           saved[branchTemplateSetting],
+		BranchUser:               hubUser(),
+		RetryLimit:               s.hub.retryLimit(ctx),
+		LastUsedMachine:          saved["last_used_machine"],
+		LastUsedAgent:            saved["last_used_agent"],
+		LastUsedModel:            saved["last_used_model"],
+		DefaultPermissionMode:    perm,
+		TerminalFontSize:         fontSize,
+		ChatFontSize:             chatFontSize,
+		NotifySound:              notifySound,
+		NotifyDesktop:            notifyDesktop,
+		VetoAckMinutes:           int(s.hub.vetoAckTimeout(ctx).Minutes()),
+		DeviceIdleDays:           deviceIdleDays(saved),
+		DefaultDeliveryMode:      saved[deliveryModeSetting],
+		DefaultMergeStyle:        firstNonEmpty(saved[mergeStyleSetting], store.MergeStyleSquash),
+		TicketLeaseTTLSeconds:    int(s.hub.ticketLeaseTTL(ctx).Seconds()),
+		VerifyTimeoutSeconds:     int(s.hub.verifyTimeout(ctx).Seconds()),
+		PulseDebounceSeconds:     int(s.hub.pulseDebounce(ctx).Seconds()),
+		AutopilotGlobal:          s.hub.autopilotGlobal(ctx),
+		OrchestratorPolicyWrites: s.hub.orchestratorPolicyWrites(ctx),
+		OverrideSelfApprove:      s.hub.overrideSelfApprove(ctx),
+		OrchestratorBackend:      store.ChatBackendAgent,
+		OrchestratorChatID:       saved[orchestratorChatSetting],
 	}
 }
 

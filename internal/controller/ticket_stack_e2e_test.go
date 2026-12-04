@@ -112,7 +112,7 @@ func TestTicketStackingEndToEndWithMockEngine(t *testing.T) {
 	}
 	headA := strings.TrimSpace(string(headOut))
 
-	// Executor/test marks A done WITHOUT merging A's branch into main.
+	// Orchestrator/test marks A done WITHOUT merging A's branch into main.
 	curA, _ := cs.st.GetTicket(ctx, tkA.ID)
 	curA.Status = store.TicketStatusDone
 	if _, err := cs.st.UpdateTicket(ctx, curA); err != nil {

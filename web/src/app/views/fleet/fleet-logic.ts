@@ -509,7 +509,7 @@ export function machineRows(inp: RowInputs): MachineRow[] {
       if (idle && (state === 'done' || state === 'error')) state = 'idle';
       const doneAgo = inp.now - (Date.parse(mi?.finishedAt || it.activity.since || '') || inp.now);
       const now =
-        it.nowSource === 'executor' || it.nowSource === 'activity'
+        it.nowSource === 'orchestrator' || it.nowSource === 'activity'
           ? it.now
           : activityPhrase(state, it.activity.tokens_per_sec, it.activity.summary || it.activity.label, doneAgo) || it.now;
       push(it.workerId, {

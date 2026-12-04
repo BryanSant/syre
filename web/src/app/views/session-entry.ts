@@ -69,12 +69,12 @@ export function viewContext(
 }
 
 /**
- * Chat header, Terminal: the chat's machine and folder. An Executor chat's machines are
+ * Chat header, Terminal: the chat's machine and folder. An Orchestrator chat's machines are
  * its scope (the first one, online first, when it names any); another agent chat runs on
  * one machine in one folder. The home folder says nothing, so it isn't passed.
  */
 export function chatTerminalContext(chat: {
-  executor: boolean;
+  orchestrator: boolean;
   scope?: MachineTarget;
   /** The scope's machines as the hub resolved them (groups and labels). */
   scopeMachineIds?: readonly string[];
@@ -83,7 +83,7 @@ export function chatTerminalContext(chat: {
   online?: (id: string) => boolean;
 }): EntryContext {
   let workerId = '';
-  if (chat.executor) {
+  if (chat.orchestrator) {
     const s = chat.scope;
     const ids = !s || s.kind === 'all' ? [] : s.kind === 'machine' ? [s.id] : s.kind === 'machines' ? s.ids : (chat.scopeMachineIds ?? []);
     workerId = ids.find((id) => chat.online?.(id) ?? true) ?? ids[0] ?? '';

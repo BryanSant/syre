@@ -44,11 +44,11 @@
   --sy-green-soft: rgba(105, 184, 121, 0.13);
   --sy-blue-soft: rgba(106, 174, 250, 0.13);
   --sy-accent-tab: #0365b3; /* logo median blue lifted to 3:1 contrast on dark chrome */
-  --sy-executor-tab-bg: rgba(3, 101, 179, 0.16);
-  --sy-executor-tab-bg-hover: rgba(3, 101, 179, 0.24);
-  --sy-executor-tab-bg-active: rgba(3, 101, 179, 0.3);
-  --sy-executor-tab-bg-focus: rgba(3, 101, 179, 0.34);
-  --sy-executor-tab-accent: var(--sy-blue);
+  --sy-orchestrator-tab-bg: rgba(3, 101, 179, 0.16);
+  --sy-orchestrator-tab-bg-hover: rgba(3, 101, 179, 0.24);
+  --sy-orchestrator-tab-bg-active: rgba(3, 101, 179, 0.3);
+  --sy-orchestrator-tab-bg-focus: rgba(3, 101, 179, 0.34);
+  --sy-orchestrator-tab-accent: var(--sy-blue);
   --sy-nav-active-bg: rgba(255, 255, 255, 0.09);
   --sy-nav-active-fg: #ffffff;
   /* Suspended (frozen by the user / Pause everything) */
@@ -180,11 +180,11 @@
   --sy-green-soft: rgba(27, 107, 51, 0.11);
   --sy-blue-soft: rgba(21, 88, 173, 0.11);
   --sy-accent-tab: #0365b3;
-  --sy-executor-tab-bg: rgba(3, 101, 179, 0.1);
-  --sy-executor-tab-bg-hover: rgba(3, 101, 179, 0.16);
-  --sy-executor-tab-bg-active: rgba(3, 101, 179, 0.22);
-  --sy-executor-tab-bg-focus: rgba(3, 101, 179, 0.26);
-  --sy-executor-tab-accent: var(--sy-accent-tab);
+  --sy-orchestrator-tab-bg: rgba(3, 101, 179, 0.1);
+  --sy-orchestrator-tab-bg-hover: rgba(3, 101, 179, 0.16);
+  --sy-orchestrator-tab-bg-active: rgba(3, 101, 179, 0.22);
+  --sy-orchestrator-tab-bg-focus: rgba(3, 101, 179, 0.26);
+  --sy-orchestrator-tab-accent: var(--sy-accent-tab);
   --sy-violet: #553ec2;
   --sy-violet-soft: rgba(85, 62, 194, 0.12);
   --sy-thinking-pink: #be185d;

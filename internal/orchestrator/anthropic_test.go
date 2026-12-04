@@ -1,4 +1,4 @@
-package executor
+package orchestrator
 
 import (
 	"context"
@@ -137,7 +137,7 @@ func TestAnthropicServiceStreamsAndReplaysThinking(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	svc, _, ex := newTestService(t, config.ExecutorConfig{Provider: "anthropic", Model: "claude-test", BaseURL: srv.URL, APIKey: "ant-key-123456"})
+	svc, _, ex := newTestService(t, config.OrchestratorConfig{Provider: "anthropic", Model: "claude-test", BaseURL: srv.URL, APIKey: "ant-key-123456"})
 	svc.SetMaxTokens(1234)
 	var deltas []string
 	if err := svc.HandleUserMessage(context.Background(), "s1", "status?", StreamCallbacks{

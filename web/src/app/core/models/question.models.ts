@@ -47,7 +47,7 @@ export interface QuestionAnswer {
 
 export type QuestionAutonomyLevel = 'manual' | 'auto_override' | 'full_autopilot';
 
-export type QuestionAnswerSource = 'recommendation' | 'executor';
+export type QuestionAnswerSource = 'recommendation' | 'orchestrator';
 
 export interface QuestionDelegation {
   state: 'pending' | 'decided' | 'delivered' | 'overridden' | 'failed' | (string & {});
@@ -75,7 +75,7 @@ export interface QuestionDraft {
 
 export interface QuestionThread {
   chat_id: string;
-  answerer: 'fork' | 'executor' | (string & {});
+  answerer: 'fork' | 'orchestrator' | (string & {});
   agent?: string;
   account_id?: string;
   worker_id?: string;
@@ -141,7 +141,7 @@ export interface QuestionView extends Question {
   project_name?: string;
   machine_name?: string;
   account_label?: string;
-  executor?: boolean;
+  orchestrator?: boolean;
   impact: number;
   group_label?: string;
   messages: QuestionMessage[];
@@ -225,12 +225,12 @@ export const QUESTION_ANSWER_SOURCE_OPTIONS: ReadonlyArray<{
   {
     value: 'recommendation',
     label: "Asking agent's recommendation (instant, 0 tokens)",
-    hint: 'Uses the agent’s recommended option immediately; falls back to Executor delegation when none exists.',
+    hint: 'Uses the agent’s recommended option immediately; falls back to Orchestrator delegation when none exists.',
   },
   {
-    value: 'executor',
-    label: 'Executor review',
-    hint: 'Always hands auto-answered questions to the Executor to review and decide.',
+    value: 'orchestrator',
+    label: 'Orchestrator review',
+    hint: 'Always hands auto-answered questions to the Orchestrator to review and decide.',
   },
 ];
 
@@ -241,7 +241,7 @@ export const SAFETY_VALVE_CATEGORIES: ReadonlyArray<{ id: string; label: string;
   { id: 'design', label: 'Design', hint: 'Architecture or user-facing design trade-offs.' },
 ];
 
-/** Question categories users can let the executor decide (settings). */
+/** Question categories users can let the orchestrator decide (settings). */
 export const DELEGATABLE_CATEGORIES: ReadonlyArray<{ id: string; label: string; hint: string }> = [
   { id: 'permission', label: 'Tool approvals', hint: "The agents' own permission prompts (run a command, edit a file)." },
   { id: 'routine', label: 'Routine decisions', hint: 'Questions agents tag as routine (naming, small refactors).' },
@@ -251,7 +251,7 @@ export function isPending(q: Pick<Question, 'status'>): boolean {
   return q.status === 'open' || q.status === 'delegated';
 }
 
-/** True for Level 2 full_autopilot questions awaiting executor fallback (never shown in Needs you). */
+/** True for Level 2 full_autopilot questions awaiting orchestrator fallback (never shown in Needs you). */
 export function isSilentAutopilot(q: Pick<Question, 'status' | 'delegation'>): boolean {
   return (
     q.status === 'delegated' &&
@@ -260,9 +260,9 @@ export function isSilentAutopilot(q: Pick<Question, 'status' | 'delegation'>): b
   );
 }
 
-/** True for questions that were auto-decided (autopilot or executor delegation) and appear in the Decisions Audit Log. */
+/** True for questions that were auto-decided (autopilot or orchestrator delegation) and appear in the Decisions Audit Log. */
 export function isAutoDecision(q: Pick<Question, 'status' | 'answer' | 'delegation'>): boolean {
   const s = q.delegation?.state;
   if (s === 'decided' || s === 'delivered' || s === 'overridden') return true;
-  return q.status === 'answered' && (q.answer?.by?.actor === 'executor' || q.answer?.by?.actor === 'system');
+  return q.status === 'answered' && (q.answer?.by?.actor === 'orchestrator' || q.answer?.by?.actor === 'system');
 }

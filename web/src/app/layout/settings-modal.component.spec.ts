@@ -31,7 +31,7 @@ describe('SettingsModalComponent layout', () => {
 
   afterEach(() => TestBed.resetTestingModule());
 
-  async function render(focus: 'forges' | 'executor' | null = null) {
+  async function render(focus: 'forges' | 'orchestrator' | null = null) {
     const fixture = TestBed.createComponent(SettingsModalComponent);
     fixture.componentRef.setInput('focusSection', focus);
     document.body.appendChild(fixture.nativeElement);
@@ -51,7 +51,7 @@ describe('SettingsModalComponent layout', () => {
     expect(nav.classList).toContain('md:block');
 
     const ids = Array.from(nav.querySelectorAll<HTMLButtonElement>('button')).map((b) => b.dataset['section']!);
-    expect(ids).toEqual(['appearance', 'session', 'delivery', 'forges', 'devices', 'executor', 'name', 'workspace', 'policy', 'shells', 'editor', 'storage', 'llm', 'questions', 'security', 'updates']);
+    expect(ids).toEqual(['appearance', 'session', 'delivery', 'forges', 'devices', 'orchestrator', 'name', 'workspace', 'policy', 'shells', 'editor', 'storage', 'llm', 'questions', 'security', 'updates']);
     const column = root.querySelector('[data-testid="settings-sections"]')!;
     const els = ids.map((id) => column.querySelector(`#settings-${id}`));
     els.forEach((el, i) => expect(el, ids[i]).toBeTruthy());

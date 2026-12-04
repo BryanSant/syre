@@ -52,6 +52,6 @@ func TestFollowupsFiledToBacklogUnlessExpandScope(t *testing.T) {
 
 	on := true
 	if _, filed := run("on", &on); len(filed) != 0 {
-		t.Fatalf("expand_scope on: Syre filed %d followups itself; the Executor triages them", len(filed))
+		t.Fatalf("expand_scope on: Syre filed %d followups itself; the Orchestrator triages them", len(filed))
 	}
 }

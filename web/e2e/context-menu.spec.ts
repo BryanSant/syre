@@ -89,7 +89,7 @@ test.describe('Custom Syre context menu (SYR-434MH / SYR-18NWS)', () => {
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(tokenInput).toBeHidden();
 
-    const execTab = page.locator('[data-tab="executor"]');
+    const execTab = page.locator('[data-tab="orchestrator"]');
     await expect(execTab).toBeVisible({ timeout: 15_000 });
     await execTab.click({ button: 'right' });
 

@@ -91,8 +91,8 @@ const (
 	mfsGrayed    = 0x00000003
 	mfsDefault   = 0x00001000
 
-	biRGB         = 0
-	dibRGBColors  = 0
+	biRGB        = 0
+	dibRGBColors = 0
 
 	tpmRightButton = 0x0002
 	tpmBottomAlign = 0x0020

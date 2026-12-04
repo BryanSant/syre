@@ -7,7 +7,7 @@ import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { ControlStore } from '../../core/state/control.store';
-import { ExecutorStore } from '../../core/state/executor.store';
+import { OrchestratorStore } from '../../core/state/orchestrator.store';
 import { TakenControlStore } from '../../core/state/taken-control.store';
 import { WorkItem } from '../../core/state/work-logic';
 import { claudeAccount } from '../../../testing/agent-chat.fixtures';
@@ -24,7 +24,7 @@ const managedChat: ChatSession = {
   account_id: 'claude',
   model: 'claude-sonnet-4-6',
   cwd: '/src/syre',
-  origin: 'executor',
+  origin: 'orchestrator',
   parent_chat_id: 'c-exec',
   fleet_tools: false,
   status: 'working',
@@ -50,7 +50,7 @@ const managedItem: WorkItem = {
   occupiesSlot: true,
   stale: false,
   observed: false,
-  origin: 'executor',
+  origin: 'orchestrator',
   goal: 'Fix flaky test',
   now: 'Working',
   questions: 0,
@@ -86,7 +86,7 @@ describe('SessionTabComponent managed chats (SYR-NGE1A)', () => {
         },
       ],
     });
-    TestBed.inject(ExecutorStore).sessions.set([managedChat]);
+    TestBed.inject(OrchestratorStore).sessions.set([managedChat]);
     TestBed.inject(AgentAccountsStore).byWorker.set({ 'w-1': [claudeAccount()] });
     const agentChat = TestBed.inject(AgentChatStore);
     vi.spyOn(agentChat, 'open').mockResolvedValue();
@@ -99,7 +99,7 @@ describe('SessionTabComponent managed chats (SYR-NGE1A)', () => {
     document.querySelectorAll('.sy-tooltip').forEach((n) => n.remove());
   });
 
-  it('opens an Executor-managed chat read-only and slides up the composer on Take control', async () => {
+  it('opens an Orchestrator-managed chat read-only and slides up the composer on Take control', async () => {
     const fixture = TestBed.createComponent(SessionTabComponent);
     fixture.componentRef.setInput('item', managedItem);
     fixture.detectChanges();

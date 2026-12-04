@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Tools calls the executor's MCP tools: text is the result's text content, and a
+// Tools calls the orchestrator's MCP tools: text is the result's text content, and a
 // tool error (the result's isError) comes back as an error with that text.
 type Tools interface {
 	Call(ctx context.Context, name string, args map[string]any) (string, error)
@@ -41,7 +41,7 @@ func (c Call) String() string {
 	return s
 }
 
-// Recorder records every call an executor makes, for scoring.
+// Recorder records every call an orchestrator makes, for scoring.
 type Recorder struct {
 	Tools Tools
 	mu    sync.Mutex
@@ -62,7 +62,7 @@ func (r *Recorder) Call(ctx context.Context, name string, args map[string]any) (
 	return text, err
 }
 
-// Record adds a call made outside Call (an agent executor's calls, as the hub saw
+// Record adds a call made outside Call (an agent orchestrator's calls, as the hub saw
 // them).
 func (r *Recorder) Record(c Call) {
 	r.mu.Lock()

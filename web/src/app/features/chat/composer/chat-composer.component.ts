@@ -327,7 +327,7 @@ export interface ComposerSubmit {
         } @else {
           <span class="inline-flex items-center gap-1.5 px-2 fs-11.5 text-[var(--sy-text-muted)]">
             <app-icon name="key" [size]="12" />
-            API-key executor
+            API-key orchestrator
           </span>
         }
 
@@ -409,11 +409,11 @@ export class ChatComposerComponent {
   readonly contextLocked = input(false);
   /** The machine · folder · branch line; the New session dialog asks for these itself (SYR-K4JBS). */
   readonly showContext = input(true);
-  /** An Executor chat: the machine chip picks where its work may go (SYR-FJA2T). */
+  /** An Orchestrator chat: the machine chip picks where its work may go (SYR-FJA2T). */
   readonly scopeMode = input(false);
   readonly scope = input<MachineTarget>(ALL_MACHINES);
   readonly scopeChange = output<MachineTarget>();
-  /** An Executor chat across machines: its workspace folder (SYR-W3SVZ). */
+  /** An Orchestrator chat across machines: its workspace folder (SYR-W3SVZ). */
   readonly workFolder = input('');
   readonly workFolderChange = output<string>();
   /** Shown under the approval list, e.g. "Applies from the next turn". */

@@ -7,18 +7,18 @@ import { SyreSocketService } from '../services/syre-socket.service';
 import {
   CHAT_CONNECTION_LOST_ERROR,
   CHAT_NOT_CONNECTED_ERROR,
-  ExecutorStore,
-  isExecutorChat,
-} from './executor.store';
+  OrchestratorStore,
+  isOrchestratorChat,
+} from './orchestrator.store';
 
 function msg(id: number, session: string, content: string): ChatMessage {
   return { id, session_id: session, role: 'assistant', content, created_at: '' };
 }
 
-describe('ExecutorStore sending state machine', () => {
+describe('OrchestratorStore sending state machine', () => {
   let restoreWs: () => void;
   let listChatMessages: ReturnType<typeof vi.fn>;
-  let store: ExecutorStore;
+  let store: OrchestratorStore;
   let socket: SyreSocketService;
 
   beforeEach(() => {
@@ -40,7 +40,7 @@ describe('ExecutorStore sending state machine', () => {
         },
       ],
     });
-    store = TestBed.inject(ExecutorStore);
+    store = TestBed.inject(OrchestratorStore);
     socket = TestBed.inject(SyreSocketService);
   });
 
@@ -163,10 +163,10 @@ function session(id: string, overrides: Partial<ChatSession> = {}): ChatSession 
   };
 }
 
-describe('ExecutorStore init and draft persistence', () => {
+describe('OrchestratorStore init and draft persistence', () => {
   let listChatSessions: ReturnType<typeof vi.fn>;
   let listChatMessages: ReturnType<typeof vi.fn>;
-  let store: ExecutorStore;
+  let store: OrchestratorStore;
 
   beforeEach(() => {
     listChatSessions = vi.fn(async () => ({ sessions: [] as ChatSession[] }));
@@ -185,21 +185,21 @@ describe('ExecutorStore init and draft persistence', () => {
         },
       ],
     });
-    store = TestBed.inject(ExecutorStore);
+    store = TestBed.inject(OrchestratorStore);
   });
 
   afterEach(() => {
     TestBed.resetTestingModule();
   });
 
-  it('classifies executor chats vs standalone agent chats', () => {
-    expect(isExecutorChat(session('api'))).toBe(true);
-    expect(isExecutorChat(session('exec', { backend: 'agent', agent: 'agy', fleet_tools: true }))).toBe(true);
-    expect(isExecutorChat(session('tab', { backend: 'agent', agent: 'agy', fleet_tools: false }))).toBe(false);
-    expect(isExecutorChat(session('tab2', { agent: 'codex' }))).toBe(false);
+  it('classifies orchestrator chats vs standalone agent chats', () => {
+    expect(isOrchestratorChat(session('api'))).toBe(true);
+    expect(isOrchestratorChat(session('exec', { backend: 'agent', agent: 'agy', fleet_tools: true }))).toBe(true);
+    expect(isOrchestratorChat(session('tab', { backend: 'agent', agent: 'agy', fleet_tools: false }))).toBe(false);
+    expect(isOrchestratorChat(session('tab2', { agent: 'codex' }))).toBe(false);
   });
 
-  it('picks the first executor chat on first load and never hijacks a standalone agent tab chat', async () => {
+  it('picks the first orchestrator chat on first load and never hijacks a standalone agent tab chat', async () => {
     const standalone = session('c-tab', { backend: 'agent', agent: 'agy', fleet_tools: false });
     const exec = session('c-exec', { backend: 'agent', agent: 'agy', fleet_tools: true });
     listChatSessions.mockResolvedValue({ sessions: [standalone, exec] });
