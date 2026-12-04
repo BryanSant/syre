@@ -853,8 +853,10 @@ export class ChatViewComponent implements OnInit {
     this.creating.set(true);
     try {
       saveLastSelection(sel);
+      const rawTitle = msg.text || msg.attachments[0]?.filename;
       const chat = await this.agentChat.create({
-        title: chatTitleFrom(msg.text || msg.attachments[0]?.filename || 'New chat'),
+        title: chatTitleFrom(rawTitle || 'New chat'),
+        title_source: rawTitle ? 'prompt' : 'default',
         worker_id: sel.workerId,
         agent: account.agent,
         account_id: account.id,
