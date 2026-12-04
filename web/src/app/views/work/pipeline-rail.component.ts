@@ -1,7 +1,11 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import { FleetStore } from '../../core/state/fleet.store';
+import { ControlStore } from '../../core/state/control.store';
 import { DecisionsStore } from '../../core/state/decisions.store';
+import { TicketStore } from '../../core/state/ticket.store';
+import { ApiClientService } from '../../core/services/api-client.service';
+import { PipelineQueueItem } from '../../core/models/syre.models';
 import { WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
@@ -17,7 +21,7 @@ import { SPINNER_LABEL_COLORS, SPINNER_WORDS, SpinnerDetail, osMarkIcon } from '
 import { SubagentState } from '../../core/models/activity.models';
 import { ViewUiStore } from '../view-ui.store';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { MachineOsTooltip, PipelineView, SCOREBOARD_CATEGORIES, ScoreboardCategory, ScoreboardItem, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, nextStoryTransitionAt, queuedLabel } from './pipeline-logic';
+import { MachineOsTooltip, PipelineView, SCOREBOARD_CATEGORIES, ScoreboardCategory, ScoreboardItem, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, formatPredictedPlacement, formatWaitBadge, nextStoryTransitionAt, queuedLabel } from './pipeline-logic';
 import { ScoreboardDialogComponent } from './scoreboard-dialog.component';
 
 const VIEW_KEY = 'syre.pipeline.view';
@@ -59,7 +63,7 @@ function loadView(): PipelineView {
       <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="pipeline-empty">
         Every agent session on your machines shows up here, whether the orchestrator started it or you did, grouped by project or machine.
       </p>
-    } @else if (story().length === 0) {
+    } @else if (story().length === 0 && upNext().length === 0) {
       <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="pipeline-empty">
         Nothing is running. Ask the orchestrator for something, or start a session.
       </p>
@@ -68,6 +72,11 @@ function loadView(): PipelineView {
       </div>
     } @else {
       <nav class="sy-pl-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-pipeline-heading" data-testid="pipeline" syMotionReady [syMotionReset]="view()" syFlipGroup [syFlipTrigger]="groups()" [syFlipReset]="view()" [syFlipFadeNew]="false">
+        @if (groups().length > 0) {
+          <div class="sy-pl-band-hdr" data-testid="pipeline-running-section">
+            <span class="sy-pl-band-title">Running</span>
+          </div>
+        }
         @for (p of groups(); track p.key) {
           <section class="sy-pl-project sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [attr.aria-labelledby]="'sy-pl-' + p.key" [attr.data-project]="view() === 'project' ? p.name : null" [attr.data-machine]="view() === 'machine' ? p.name : null">
             <div class="sy-row-inner">
@@ -165,6 +174,183 @@ function loadView(): PipelineView {
               }
             </ul>
             </div>
+          </section>
+        }
+
+        @if (upNext().length > 0) {
+          <section class="sy-pl-upnext" aria-labelledby="sy-pl-upnext-heading" data-testid="pipeline-up-next-section">
+            <button
+              type="button"
+              class="sy-focusable sy-pl-upnext-toggle"
+              [attr.aria-expanded]="upNextOpen()"
+              aria-controls="sy-pl-upnext-list"
+              data-testid="up-next-toggle"
+              (click)="upNextOpen.set(!upNextOpen())"
+            >
+              <span aria-hidden="true">{{ upNextOpen() ? '▾' : '▸' }}</span>
+              <span id="sy-pl-upnext-heading" class="sy-pl-band-title">Up next</span>
+              <span class="sy-pl-upnext-count font-mono-ide" data-testid="up-next-count">{{ upNext().length }}</span>
+            </button>
+
+            @if (upNextOpen()) {
+              <ul id="sy-pl-upnext-list" class="m-0 mt-1 p-0 list-none flex flex-col gap-1" data-testid="up-next-list">
+                @for (item of upNext(); track item.ticket_id; let idx = $index) {
+                  @let placement = predictedPlacement(item);
+                  @let wait = waitBadge(item);
+                  <li class="sy-pl-un-item" [class.sy-pl-un-held]="item.held" [attr.data-ticket-sid]="item.sid" data-testid="up-next-item">
+                    <div class="sy-pl-un-top">
+                      <span class="sy-pl-un-sid font-mono-ide" data-testid="up-next-sid">{{ item.display_id || item.sid }}</span>
+                      <span class="sy-pl-un-prio font-mono-ide">{{ item.priority }}</span>
+                      @if (item.requeued) {
+                        <span class="sy-pl-un-pill sy-pl-un-pill-muted" data-testid="up-next-requeued">re-queued</span>
+                      }
+                      @if (item.queue_rank && item.queue_rank > 0) {
+                        <span class="sy-pl-un-pill sy-pl-un-pill-blue" data-testid="up-next-pinned">#{{ item.queue_rank }}</span>
+                      }
+                      <span class="sy-pl-un-title truncate" [syTooltip]="item.title" data-testid="up-next-title">{{ item.title }}</span>
+                    </div>
+
+                    <div class="sy-pl-un-meta">
+                      @if (placement) {
+                        <span class="sy-pl-un-placement truncate" data-testid="up-next-placement" [syTooltip]="'Predicted placement: ' + placement">{{ placement }}</span>
+                      }
+                      @if (wait) {
+                        <span
+                          class="sy-pl-un-pill"
+                          [class.sy-pl-un-pill-amber]="wait.tone === 'amber'"
+                          [class.sy-pl-un-pill-muted]="wait.tone === 'muted'"
+                          [syTooltip]="wait.title"
+                          data-testid="up-next-wait"
+                        >{{ wait.label }}</span>
+                      }
+                    </div>
+
+                    @if (item.steering_note) {
+                      <div class="sy-pl-un-note truncate" [syTooltip]="item.steering_note" data-testid="up-next-steering-note">
+                        Steer: {{ item.steering_note }}
+                      </div>
+                    }
+
+                    <div class="sy-pl-un-actions">
+                      <button
+                        type="button"
+                        class="sy-focusable sy-pl-un-btn"
+                        [disabled]="queueBusy() || (idx === 0 && !!item.queue_rank)"
+                        data-testid="up-next-bump"
+                        (click)="bumpToTop(item)"
+                      >Bump</button>
+                      @if (item.held && item.hold_id) {
+                        <button
+                          type="button"
+                          class="sy-focusable sy-pl-un-btn sy-pl-un-btn-amber"
+                          [disabled]="queueBusy()"
+                          data-testid="up-next-resume"
+                          (click)="resumeTicket(item)"
+                        >Resume</button>
+                      } @else {
+                        <button
+                          type="button"
+                          class="sy-focusable sy-pl-un-btn"
+                          [disabled]="queueBusy()"
+                          data-testid="up-next-hold"
+                          (click)="holdTicket(item)"
+                        >Hold</button>
+                      }
+                      <button
+                        type="button"
+                        class="sy-focusable sy-pl-un-btn"
+                        [class.sy-pl-un-btn-active]="steeringTicketId() === item.ticket_id"
+                        data-testid="up-next-steer"
+                        (click)="toggleSteerForm(item)"
+                      >Steer</button>
+                    </div>
+
+                    @if (steeringTicketId() === item.ticket_id) {
+                      <form class="sy-pl-un-form" data-testid="up-next-steer-form" (submit)="saveSteer(item, $event)">
+                        <div class="sy-pl-un-grid">
+                          <label class="sy-pl-un-field">
+                            <span>Agent</span>
+                            <select
+                              [value]="steerAgent()"
+                              data-testid="steer-agent"
+                              (change)="steerAgent.set(selectValue($event))"
+                            >
+                              <option value="">Policy default</option>
+                              @for (ag of steerAgentOptions; track ag) {
+                                <option [value]="ag">{{ ag }}</option>
+                              }
+                            </select>
+                          </label>
+                          <label class="sy-pl-un-field">
+                            <span>Model</span>
+                            <input
+                              type="text"
+                              [value]="steerModel()"
+                              placeholder="Policy default"
+                              data-testid="steer-model"
+                              (input)="steerModel.set(inputValue($event))"
+                            />
+                          </label>
+                          <label class="sy-pl-un-field">
+                            <span>Effort</span>
+                            <select
+                              [value]="steerEffort()"
+                              data-testid="steer-effort"
+                              (change)="steerEffort.set(selectValue($event))"
+                            >
+                              <option value="">Default</option>
+                              <option value="low">low</option>
+                              <option value="medium">medium</option>
+                              <option value="high">high</option>
+                            </select>
+                          </label>
+                          <label class="sy-pl-un-field">
+                            <span>OS</span>
+                            <select
+                              [value]="steerOS()"
+                              data-testid="steer-os"
+                              (change)="steerOS.set(selectValue($event))"
+                            >
+                              <option value="">Any</option>
+                              <option value="linux">linux</option>
+                              <option value="darwin">darwin</option>
+                              <option value="windows">windows</option>
+                            </select>
+                          </label>
+                        </div>
+                        <label class="sy-pl-un-field">
+                          <span>Machine</span>
+                          <select
+                            [value]="steerMachine()"
+                            data-testid="steer-machine"
+                            (change)="steerMachine.set(selectValue($event))"
+                          >
+                            <option value="">Auto</option>
+                            @for (w of fleet.workers(); track w.id) {
+                              <option [value]="w.name">{{ w.name }} ({{ w.os }})</option>
+                            }
+                          </select>
+                        </label>
+                        <label class="sy-pl-un-field">
+                          <span>Steering note</span>
+                          <input
+                            type="text"
+                            [value]="steerNote()"
+                            placeholder="e.g. Build and test on Windows"
+                            data-testid="steer-note"
+                            (input)="steerNote.set(inputValue($event))"
+                          />
+                        </label>
+                        <div class="sy-pl-un-form-actions">
+                          <button type="submit" class="sy-focusable sy-pl-un-btn sy-pl-un-btn-primary" [disabled]="queueBusy()" data-testid="steer-save">Save</button>
+                          <button type="button" class="sy-focusable sy-pl-un-btn" (click)="closeSteerForm()" data-testid="steer-cancel">Cancel</button>
+                        </div>
+                      </form>
+                    }
+                  </li>
+                }
+              </ul>
+            }
           </section>
         }
       </nav>
@@ -567,6 +753,203 @@ function loadView(): PipelineView {
         transition: none;
       }
     }
+    .sy-pl-band-hdr {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px 2px;
+    }
+    .sy-pl-band-title {
+      font-size: calc(var(--sy-fs) * 10.5);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--sy-text-muted);
+    }
+    .sy-pl-upnext {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .sy-pl-upnext-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 4px 8px;
+      border: 0;
+      border-radius: var(--sy-radius-sm);
+      background: transparent;
+      color: var(--sy-text-muted);
+      cursor: pointer;
+      text-align: left;
+    }
+    .sy-pl-upnext-toggle:hover {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--sy-text);
+    }
+    .sy-pl-upnext-count {
+      margin-left: auto;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--sy-text-secondary);
+      font-size: calc(var(--sy-fs) * 10);
+    }
+    .sy-pl-un-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 8px;
+      border-radius: var(--sy-radius-md);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .sy-pl-un-item.sy-pl-un-held {
+      border-color: var(--sy-amber-border);
+      background: rgba(245, 158, 11, 0.05);
+    }
+    .sy-pl-un-top {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    .sy-pl-un-sid {
+      flex: none;
+      font-size: calc(var(--sy-fs) * 10.5);
+      color: var(--sy-text-muted);
+    }
+    .sy-pl-un-prio {
+      flex: none;
+      font-size: calc(var(--sy-fs) * 9.5);
+      padding: 0 4px;
+      border-radius: var(--sy-radius-sm);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--sy-text-secondary);
+    }
+    .sy-pl-un-title {
+      flex: 1;
+      min-width: 0;
+      font-size: calc(var(--sy-fs) * 12);
+      color: var(--sy-text);
+    }
+    .sy-pl-un-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      min-width: 0;
+    }
+    .sy-pl-un-placement {
+      font-size: calc(var(--sy-fs) * 11);
+      color: var(--sy-text-secondary);
+    }
+    .sy-pl-un-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 5px;
+      border-radius: var(--sy-radius-sm);
+      font-size: calc(var(--sy-fs) * 10);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .sy-pl-un-pill-amber {
+      background: var(--sy-amber-soft);
+      color: var(--sy-amber-fg);
+      box-shadow: inset 0 0 0 1px var(--sy-amber-border);
+    }
+    .sy-pl-un-pill-blue {
+      background: var(--sy-blue-soft);
+      color: var(--sy-blue);
+    }
+    .sy-pl-un-pill-muted {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--sy-text-secondary);
+    }
+    .sy-pl-un-note {
+      font-size: calc(var(--sy-fs) * 11);
+      color: var(--sy-blue);
+      padding: 2px 6px;
+      border-radius: var(--sy-radius-sm);
+      background: var(--sy-blue-soft);
+    }
+    .sy-pl-un-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 2px;
+    }
+    .sy-pl-un-btn {
+      padding: 2px 7px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: var(--sy-radius-sm);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--sy-text-secondary);
+      font-size: calc(var(--sy-fs) * 10.5);
+      cursor: pointer;
+    }
+    .sy-pl-un-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--sy-text);
+    }
+    .sy-pl-un-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .sy-pl-un-btn-amber {
+      background: var(--sy-amber-soft);
+      border-color: var(--sy-amber-border);
+      color: var(--sy-amber-fg);
+    }
+    .sy-pl-un-btn-active,
+    .sy-pl-un-btn-primary {
+      background: var(--sy-blue-soft);
+      border-color: rgba(96, 165, 250, 0.4);
+      color: var(--sy-text);
+    }
+    .sy-pl-un-form {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 4px;
+      padding: 7px;
+      border-radius: var(--sy-radius-sm);
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .sy-pl-un-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .sy-pl-un-field {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .sy-pl-un-field span {
+      font-size: calc(var(--sy-fs) * 10);
+      color: var(--sy-text-muted);
+    }
+    .sy-pl-un-field input,
+    .sy-pl-un-field select {
+      width: 100%;
+      min-width: 0;
+      padding: 3px 6px;
+      border-radius: var(--sy-radius-sm);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: var(--sy-surface, rgba(15, 18, 24, 0.85));
+      color: var(--sy-text);
+      font-size: calc(var(--sy-fs) * 11);
+    }
+    .sy-pl-un-form-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 5px;
+      margin-top: 2px;
+    }
   `,
 })
 export class PipelineRailComponent {
@@ -614,11 +997,27 @@ export class PipelineRailComponent {
     };
   }
   private readonly work = inject(WorkStore);
-  private readonly fleet = inject(FleetStore);
+  readonly fleet = inject(FleetStore);
   private readonly decisions = inject(DecisionsStore);
+  private readonly tickets = inject(TicketStore);
+  private readonly control = inject(ControlStore);
+  private readonly api = inject(ApiClientService);
   readonly colors = SPINNER_LABEL_COLORS;
   readonly words = SPINNER_WORDS;
   readonly categories = SCOREBOARD_CATEGORIES;
+
+  /** Ordered "Up next" ready/re-queued tickets with predicted placement (GET /api/pipeline/queue). */
+  readonly upNext = signal<PipelineQueueItem[]>([]);
+  readonly upNextOpen = signal(true);
+  readonly queueBusy = signal(false);
+  readonly steeringTicketId = signal<string | null>(null);
+  readonly steerAgent = signal('');
+  readonly steerModel = signal('');
+  readonly steerEffort = signal('');
+  readonly steerOS = signal('');
+  readonly steerMachine = signal('');
+  readonly steerNote = signal('');
+  readonly steerAgentOptions = ['claude', 'codex', 'agy', 'grok', 'copilot', 'muse'] as const;
 
   /** Ticks every 20 s so done lines fade and drop out, and scoreboard relative ages refresh. */
   readonly now = signal(Date.now());
@@ -669,6 +1068,106 @@ export class PipelineRailComponent {
       const timer = setTimeout(() => this.now.set(Date.now()), delay);
       onCleanup(() => clearTimeout(timer));
     });
+    // Refresh the "Up next" conveyor-belt queue whenever tickets, holds, or workers change.
+    effect(() => {
+      this.tickets.tickets();
+      this.control.holds();
+      this.fleet.workers();
+      void this.refreshUpNext();
+    });
+  }
+
+  async refreshUpNext(): Promise<void> {
+    try {
+      const res = await this.api.getPipelineQueue();
+      this.upNext.set(res.items ?? []);
+    } catch {
+      // Keep last known queue on transient network errors.
+    }
+  }
+
+  predictedPlacement(item: PipelineQueueItem): string {
+    return formatPredictedPlacement(item);
+  }
+
+  waitBadge(item: PipelineQueueItem) {
+    return formatWaitBadge(item);
+  }
+
+  async bumpToTop(item: PipelineQueueItem): Promise<void> {
+    this.queueBusy.set(true);
+    try {
+      const res = await this.api.reorderPipeline({ bump_ticket_id: item.ticket_id });
+      this.upNext.set(res.items ?? []);
+    } finally {
+      this.queueBusy.set(false);
+    }
+  }
+
+  async holdTicket(item: PipelineQueueItem): Promise<void> {
+    this.queueBusy.set(true);
+    try {
+      await this.api.createHold({ ticket_id: item.ticket_id });
+      await this.refreshUpNext();
+    } finally {
+      this.queueBusy.set(false);
+    }
+  }
+
+  async resumeTicket(item: PipelineQueueItem): Promise<void> {
+    if (!item.hold_id) return;
+    this.queueBusy.set(true);
+    try {
+      await this.api.releaseHold(item.hold_id);
+      await this.refreshUpNext();
+    } finally {
+      this.queueBusy.set(false);
+    }
+  }
+
+  toggleSteerForm(item: PipelineQueueItem): void {
+    if (this.steeringTicketId() === item.ticket_id) {
+      this.closeSteerForm();
+      return;
+    }
+    this.steeringTicketId.set(item.ticket_id);
+    this.steerAgent.set(item.hints?.agent ?? '');
+    this.steerModel.set(item.hints?.model ?? '');
+    this.steerEffort.set(item.hints?.effort ?? '');
+    this.steerOS.set(item.hints?.os ?? '');
+    this.steerMachine.set(item.hints?.machine ?? '');
+    this.steerNote.set(item.steering_note ?? '');
+  }
+
+  closeSteerForm(): void {
+    this.steeringTicketId.set(null);
+  }
+
+  async saveSteer(item: PipelineQueueItem, event: Event): Promise<void> {
+    event.preventDefault();
+    this.queueBusy.set(true);
+    try {
+      await this.api.steerTicket(item.ticket_id, {
+        agent: this.steerAgent().trim(),
+        model: this.steerModel().trim(),
+        effort: this.steerEffort().trim(),
+        os: this.steerOS().trim(),
+        machine: this.steerMachine().trim(),
+        steering_note: this.steerNote().trim(),
+      });
+      this.closeSteerForm();
+      await this.refreshUpNext();
+    } finally {
+      this.queueBusy.set(false);
+    }
+  }
+
+  inputValue(event: Event): string {
+    return (event.target as HTMLInputElement | null)?.value ?? '';
+  }
+
+  selectValue(event: Event): string {
+    return (event.target as HTMLSelectElement | null)?.value ?? '';
   }
 
   setView(v: PipelineView): void {

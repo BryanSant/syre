@@ -704,9 +704,9 @@ func primaryRefColumn(tbl string) string {
 		WHERE r.ticket_id = ` + tbl + `.id ORDER BY r.synced_at DESC, r.tracker ASC, r.external_id ASC LIMIT 1), '')`
 }
 
-var ticketColumns = `id, sid, slug, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, assignee, orphan_policy, hints_json, verify_cmd, autonomy_json, attempt, lease_holder_type, lease_actor, lease_session_id, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("tickets")
+var ticketColumns = `id, sid, slug, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, assignee, orphan_policy, hints_json, steering_note, queue_rank, verify_cmd, autonomy_json, attempt, lease_holder_type, lease_actor, lease_session_id, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("tickets")
 
-var ticketColumnsAliased = `t.id, t.sid, t.slug, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.assignee, t.orphan_policy, t.hints_json, t.verify_cmd, t.autonomy_json, t.attempt, t.lease_holder_type, t.lease_actor, t.lease_session_id, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
+var ticketColumnsAliased = `t.id, t.sid, t.slug, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.assignee, t.orphan_policy, t.hints_json, t.steering_note, t.queue_rank, t.verify_cmd, t.autonomy_json, t.attempt, t.lease_holder_type, t.lease_actor, t.lease_session_id, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
 
 func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 	var (
@@ -730,7 +730,7 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 	if err := scanner.Scan(
 		&t.ID, &t.SID, &t.Slug, &t.ProjectID, &parentID, &t.Kind, &t.Title, &t.Body,
 		&acceptanceJSON, &labelsJSON, &t.Priority, &t.Status, &t.Assignee, &t.OrphanPolicy,
-		&hintsJSON, &t.VerifyCmd, &autonomyJSON, &t.Attempt,
+		&hintsJSON, &t.SteeringNote, &t.QueueRank, &t.VerifyCmd, &autonomyJSON, &t.Attempt,
 		&leaseHolderType, &leaseActor, &leaseSessionID, &leaseWorkerID, &leaseTaskID, &leaseExpiresAt, &leaseHeartbeatAt,
 		&createdAt, &updatedAt, &primaryRef,
 	); err != nil {
@@ -883,11 +883,11 @@ func (s *SQLiteStore) CreateTicket(ctx context.Context, t store.Ticket) (store.T
 		INSERT INTO tickets (
 			id, sid, slug, project_id, parent_id, kind, title, body,
 			acceptance_json, labels_json, priority, status, assignee, orphan_policy,
-			hints_json, verify_cmd, autonomy_json, attempt, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			hints_json, steering_note, queue_rank, verify_cmd, autonomy_json, attempt, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, t.ID, t.SID, t.Slug, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
-		string(hintsJSON), t.VerifyCmd, autonomyJSON, t.Attempt, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
+		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, autonomyJSON, t.Attempt, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
 		return store.Ticket{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1000,11 +1000,11 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 		UPDATE tickets
 		SET slug = ?, project_id = ?, parent_id = ?, kind = ?, title = ?, body = ?,
 		    acceptance_json = ?, labels_json = ?, priority = ?, status = ?, assignee = ?, orphan_policy = ?,
-		    hints_json = ?, verify_cmd = ?, autonomy_json = ?, attempt = ?, updated_at = ?
+		    hints_json = ?, steering_note = ?, queue_rank = ?, verify_cmd = ?, autonomy_json = ?, attempt = ?, updated_at = ?
 		WHERE id = ?
 	`, t.Slug, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
-		string(hintsJSON), t.VerifyCmd, autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
+		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
 		return store.Ticket{}, err
 	}
 	if moving {

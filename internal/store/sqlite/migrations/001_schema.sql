@@ -108,6 +108,8 @@ CREATE TABLE tickets (
     status             TEXT NOT NULL DEFAULT 'backlog', -- backlog | ready | running | awaiting_decision | review | done | failed | canceled
     orphan_policy      TEXT NOT NULL DEFAULT 'requeue', -- requeue | fail
     hints_json         TEXT NOT NULL DEFAULT '{}',
+    steering_note      TEXT NOT NULL DEFAULT '',
+    queue_rank         INTEGER NOT NULL DEFAULT 0,
     verify_cmd         TEXT NOT NULL DEFAULT '',
     autonomy_json      TEXT NOT NULL DEFAULT '{}',
     attempt            INTEGER NOT NULL DEFAULT 0,
@@ -557,10 +559,11 @@ CREATE INDEX idx_fleet_events_actor ON fleet_events(actor_kind, id);
 CREATE TABLE holds (
     id            TEXT PRIMARY KEY,
     sid           TEXT NOT NULL UNIQUE, -- h-…
-    scope_kind    TEXT NOT NULL, -- session | machine | resource
+    scope_kind    TEXT NOT NULL, -- session | machine | resource | ticket
     worker_id     TEXT NOT NULL DEFAULT '',
     task_id       TEXT NOT NULL DEFAULT '',
     chat_id       TEXT NOT NULL DEFAULT '',
+    ticket_id     TEXT NOT NULL DEFAULT '',
     resource_json TEXT NOT NULL DEFAULT '', -- {"kind":"service","name":"nginx"} / {"kind":"port","port":80}
     summary       TEXT NOT NULL DEFAULT '',
     cause_json    TEXT NOT NULL DEFAULT '',

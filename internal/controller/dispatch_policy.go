@@ -173,6 +173,8 @@ func isContainerActiveStatus(status string) bool {
 }
 
 type dispatchSortKey struct {
+	pinned         bool
+	queueRank      int
 	inProgress     bool
 	groupPrio      int
 	groupCreatedAt time.Time
@@ -187,6 +189,12 @@ type dispatchSortKey struct {
 }
 
 func dispatchSortKeyLess(a, b dispatchSortKey) bool {
+	if a.pinned != b.pinned {
+		return a.pinned
+	}
+	if a.pinned && a.queueRank != b.queueRank {
+		return a.queueRank < b.queueRank
+	}
 	if a.inProgress != b.inProgress {
 		return a.inProgress
 	}
@@ -336,6 +344,8 @@ func orderDispatchableTickets(
 		idx := getIndex(tk.ProjectID)
 		prio := ticketPriorityRank(tk.Priority)
 		k := dispatchSortKey{
+			pinned:         tk.QueueRank > 0,
+			queueRank:      tk.QueueRank,
 			groupPrio:      prio,
 			groupCreatedAt: tk.CreatedAt,
 			groupID:        tk.ID,

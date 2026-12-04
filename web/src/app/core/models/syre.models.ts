@@ -699,6 +699,8 @@ export interface Ticket {
   priority: TicketPriority;
   status: TicketStatus;
   hints?: TicketHints;
+  steering_note?: string;
+  queue_rank?: number;
   verify_cmd?: string;
   autonomy?: AutonomyPolicy;
   /** How many times Autopilot has attempted this ticket. */
@@ -711,6 +713,49 @@ export interface Ticket {
   display_id?: string;
   /** The primary external ref (most recently synced). */
   ref?: ExternalRef;
+}
+
+/** One ready/re-queued ticket in GET /api/pipeline/queue with predicted placement and hold/steering state. */
+export interface PipelineQueueItem {
+  ticket_id: string;
+  sid: string;
+  display_id: string;
+  project_id: string;
+  project_name: string;
+  parent_id?: string;
+  epic_id?: string;
+  epic_sid?: string;
+  epic_title?: string;
+  kind: TicketKind;
+  title: string;
+  priority: TicketPriority;
+  attempt?: number;
+  requeued?: boolean;
+  queue_rank?: number;
+  steering_note?: string;
+  hints?: TicketHints;
+  held?: boolean;
+  hold_id?: string;
+  hold_sid?: string;
+  predicted_machine?: string;
+  predicted_machine_id?: string;
+  predicted_os?: string;
+  predicted_agent?: string;
+  predicted_model?: string;
+  predicted_effort?: string;
+  wait_reason?: string;
+  wait_detail?: string;
+  resets_at?: string;
+}
+
+export interface TicketSteerRequest {
+  agent?: string;
+  model?: string;
+  effort?: string;
+  machine?: string;
+  os?: string;
+  steering_note?: string;
+  queue_rank?: number;
 }
 
 export interface TicketComment {

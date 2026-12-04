@@ -167,15 +167,16 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts P
 	verifyCmd := formatVerifyLine(resolveVerifySteps(tk.VerifyCmd, proj.VerifyCmd, verifyRepos))
 
 	return protocol.DispatchPacket{
-		TicketSID:  tk.SID,
-		Project:    strings.TrimSpace(proj.Name),
-		Repos:      repos,
-		Stacked:    stacked,
-		Objective:  buildPacketObjective(tk.Title, tk.Body),
-		Acceptance: acceptance,
-		Contracts:  contracts,
-		Verify:     verifyCmd,
-		Tools:      append([]string(nil), DefaultTicketTools...),
+		TicketSID:    tk.SID,
+		Project:      strings.TrimSpace(proj.Name),
+		Repos:        repos,
+		Stacked:      stacked,
+		Objective:    buildPacketObjective(tk.Title, tk.Body),
+		SteeringNote: singleLine(tk.SteeringNote),
+		Acceptance:   acceptance,
+		Contracts:    contracts,
+		Verify:       verifyCmd,
+		Tools:        append([]string(nil), DefaultTicketTools...),
 	}, nil
 }
 

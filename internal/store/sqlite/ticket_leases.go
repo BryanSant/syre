@@ -80,6 +80,7 @@ func (s *SQLiteStore) ClaimTicket(ctx context.Context, ticketID, workerID, taskI
 		        AND (
 		            (h.scope_kind = 'machine' AND h.worker_id = ? AND h.resource_json NOT LIKE '%"kind":"restarts"%')
 		            OR (h.scope_kind = 'session' AND h.task_id != '' AND h.task_id IN (SELECT id FROM tasks WHERE ticket_id = tickets.id))
+		            OR (h.scope_kind = 'ticket' AND h.ticket_id = tickets.id)
 		        )
 		        AND NOT EXISTS (
 		            SELECT 1 FROM override_requests o
@@ -481,10 +482,11 @@ func (s *SQLiteStore) ListDispatchableTickets(ctx context.Context, projectID str
 		)`,
 		`NOT EXISTS (
 			SELECT 1 FROM holds h
-			JOIN tasks tk ON tk.id = h.task_id
 			WHERE h.released_at IS NULL
-			  AND h.scope_kind = 'session'
-			  AND tk.ticket_id = t.id
+			  AND (
+			      (h.scope_kind = 'ticket' AND h.ticket_id = t.id)
+			      OR (h.scope_kind = 'session' AND h.task_id != '' AND h.task_id IN (SELECT id FROM tasks WHERE ticket_id = t.id))
+			  )
 			  AND NOT EXISTS (
 			      SELECT 1 FROM override_requests o
 			      WHERE o.hold_id = h.id

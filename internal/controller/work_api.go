@@ -650,6 +650,8 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		Status       string                 `json:"status"`
 		OrphanPolicy string                 `json:"orphan_policy"`
 		Hints        store.TicketHints      `json:"hints"`
+		SteeringNote string                 `json:"steering_note"`
+		QueueRank    int                    `json:"queue_rank"`
 		VerifyCmd    string                 `json:"verify_cmd"`
 		Autonomy     store.AutonomyPolicy   `json:"autonomy"`
 	}
@@ -683,6 +685,8 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		Status:       body.Status,
 		OrphanPolicy: body.OrphanPolicy,
 		Hints:        body.Hints,
+		SteeringNote: strings.TrimSpace(body.SteeringNote),
+		QueueRank:    body.QueueRank,
 		VerifyCmd:    strings.TrimSpace(body.VerifyCmd),
 		Autonomy:     body.Autonomy,
 	})
@@ -766,6 +770,8 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 		Status       *string                 `json:"status"`
 		OrphanPolicy *string                 `json:"orphan_policy"`
 		Hints        *store.TicketHints      `json:"hints"`
+		SteeringNote *string                 `json:"steering_note"`
+		QueueRank    *int                    `json:"queue_rank"`
 		VerifyCmd    *string                 `json:"verify_cmd"`
 		Autonomy     *store.AutonomyPolicy   `json:"autonomy"`
 	}
@@ -814,6 +820,12 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Hints != nil {
 		tk.Hints = *body.Hints
+	}
+	if body.SteeringNote != nil {
+		tk.SteeringNote = strings.TrimSpace(*body.SteeringNote)
+	}
+	if body.QueueRank != nil {
+		tk.QueueRank = *body.QueueRank
 	}
 	if body.VerifyCmd != nil {
 		tk.VerifyCmd = strings.TrimSpace(*body.VerifyCmd)

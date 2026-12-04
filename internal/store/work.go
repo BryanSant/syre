@@ -293,6 +293,8 @@ type Ticket struct {
 	Assignee     string           `json:"assignee,omitempty"`
 	OrphanPolicy string           `json:"orphan_policy"`
 	Hints        TicketHints      `json:"hints,omitzero"`
+	SteeringNote string           `json:"steering_note,omitempty"`
+	QueueRank    int              `json:"queue_rank,omitzero"`
 	VerifyCmd    string           `json:"verify_cmd,omitempty"`
 	Autonomy     AutonomyPolicy   `json:"autonomy,omitzero"`
 	Attempt      int              `json:"attempt,omitzero"`
@@ -472,6 +474,10 @@ func NormalizeAndValidateTicket(t *Ticket) error {
 	}
 	t.Slug = NormalizeTicketSlug(t.Slug, t.Title)
 	t.Assignee = strings.TrimSpace(t.Assignee)
+	t.SteeringNote = strings.TrimSpace(t.SteeringNote)
+	if t.QueueRank < 0 {
+		t.QueueRank = 0
+	}
 	if t.Acceptance == nil {
 		t.Acceptance = []AcceptanceItem{}
 	}

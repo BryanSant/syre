@@ -23,9 +23,10 @@ type DispatchPacket struct {
 	TicketSID  string               `json:"ticket_sid"`
 	Project    string               `json:"project,omitempty"`
 	Repos      []DispatchPacketRepo `json:"repos,omitempty"`
-	Stacked    []string             `json:"stacked,omitempty"`
-	Objective  string               `json:"objective"`
-	Acceptance []string             `json:"acceptance,omitempty"`
+	Stacked      []string             `json:"stacked,omitempty"`
+	Objective    string               `json:"objective"`
+	SteeringNote string               `json:"steering_note,omitempty"`
+	Acceptance   []string             `json:"acceptance,omitempty"`
 	Contracts  []string             `json:"contracts,omitempty"`
 	Verify     string               `json:"verify,omitempty"`
 	Tools      []string             `json:"tools,omitempty"`
@@ -158,6 +159,9 @@ func (p DispatchPacket) renderText() string {
 	}
 	if p.Objective != "" {
 		writeLine("objective: " + p.Objective)
+	}
+	if p.SteeringNote != "" {
+		writeLine("steering: " + p.SteeringNote)
 	}
 	if len(p.Acceptance) > 0 {
 		writeLine("acceptance:")

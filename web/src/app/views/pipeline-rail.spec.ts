@@ -1,8 +1,17 @@
 import { formatResetTime } from '../core/models/agent-usage';
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { signal } from '@angular/core';
 import { HeatHistory, SessionActivity } from '../core/models/activity.models';
-import { ChatSession, PolicyDirective, Project, Task, Worker } from '../core/models/syre.models';
+import { ChatSession, PipelineQueueItem, PolicyDirective, Project, Task, Worker } from '../core/models/syre.models';
+import { ApiClientService } from '../core/services/api-client.service';
+import { ControlStore } from '../core/state/control.store';
+import { FleetStore } from '../core/state/fleet.store';
+import { DecisionsStore } from '../core/state/decisions.store';
+import { TicketStore } from '../core/state/ticket.store';
+import { WorkStore } from '../core/state/work.store';
+import { ViewUiStore } from './view-ui.store';
+import { PipelineRailComponent } from './work/pipeline-rail.component';
 import { extractLastParagraph, groupWork } from '../core/state/activity-logic';
 import { WorkItem, buildWorkItems } from '../core/state/work-logic';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../shared/activity-spinner.component';
@@ -29,7 +38,9 @@ import {
   buildMachineStory,
   buildStory,
   formatMachineOsTooltip,
+  formatPredictedPlacement,
   formatRelativeAge,
+  formatWaitBadge,
   nextStoryTransitionAt,
   queuedLabel,
 } from './work/pipeline-logic';
@@ -957,5 +968,169 @@ describe('pipeline scoreboard (24h sliding window)', () => {
     const machines = buildMachineStory(story, { workers: wById, heat: {} });
     expect(machines[0].counts).toEqual({ needsYou: 0, active: 0, queued: 0, idle: 1, done: 2 });
     expect(machines[0].scoreboard.done.map((i) => i.id)).toEqual(['c-closed-recent', 't-done-20h']);
+  });
+});
+
+describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D)', () => {
+  it('formats predicted placement and wait/hold badges cleanly', () => {
+    expect(
+      formatPredictedPlacement({
+        predicted_machine: 'daybreak',
+        predicted_agent: 'claude',
+        predicted_model: 'opus',
+        predicted_effort: 'high',
+      }),
+    ).toBe('daybreak · Claude · opus (high)');
+    expect(formatPredictedPlacement({ predicted_machine: 'winbox', predicted_agent: 'codex' })).toBe('winbox · Codex');
+    expect(formatPredictedPlacement({})).toBe('');
+
+    expect(formatWaitBadge({ held: true, wait_reason: 'held', wait_detail: 'Waiting on review' })).toEqual({
+      label: 'Held',
+      tone: 'amber',
+      title: 'Waiting on review',
+    });
+    expect(formatWaitBadge({ wait_reason: 'wait_for_reset', wait_detail: '5h exhausted' })).toEqual({
+      label: 'Waiting for reset',
+      tone: 'amber',
+      title: '5h exhausted',
+    });
+    expect(formatWaitBadge({ wait_reason: 'autopilot_paused' })).toEqual({
+      label: 'Autopilot paused',
+      tone: 'muted',
+      title: 'Project autopilot is paused',
+    });
+    expect(formatWaitBadge({})).toBeNull();
+  });
+
+  it('renders Up Next items and wires Bump, Hold/Resume, and inline Steer actions', async () => {
+    const q1: PipelineQueueItem = {
+      ticket_id: 'tk-1',
+      sid: 'tk-11111',
+      display_id: 'SYR-11111',
+      project_id: 'p1',
+      project_name: 'JumpKick',
+      kind: 'feature',
+      title: 'Windows installer packaging',
+      priority: 'P1',
+      requeued: true,
+      attempt: 1,
+      predicted_machine: 'winbox',
+      predicted_agent: 'codex',
+      predicted_model: 'gpt-5.2',
+      steering_note: 'Build and test on Windows',
+      hints: { agent: 'codex', model: 'gpt-5.2', os: 'windows', machine: 'winbox' },
+    };
+    const q2: PipelineQueueItem = {
+      ticket_id: 'tk-2',
+      sid: 'tk-22222',
+      display_id: 'SYR-22222',
+      project_id: 'p1',
+      project_name: 'JumpKick',
+      kind: 'bug',
+      title: 'Fix cache timeout',
+      priority: 'P2',
+      held: true,
+      hold_id: 'hold-2',
+      hold_sid: 'h-22222',
+      wait_reason: 'held',
+      wait_detail: 'The user held ticket tk-22222',
+      predicted_machine: 'daybreak',
+      predicted_agent: 'claude',
+      predicted_model: 'opus',
+    };
+
+    const apiMock = {
+      getPipelineQueue: vi.fn().mockResolvedValue({ items: [q1, q2] }),
+      reorderPipeline: vi.fn().mockResolvedValue({ ok: true, items: [{ ...q2, queue_rank: 1 }, q1] }),
+      createHold: vi.fn().mockResolvedValue({ id: 'hold-1' }),
+      releaseHold: vi.fn().mockResolvedValue({ id: 'hold-2' }),
+      steerTicket: vi.fn().mockResolvedValue({ id: 'tk-1' }),
+    };
+
+    TestBed.configureTestingModule({
+      imports: [PipelineRailComponent],
+      providers: [
+        { provide: ApiClientService, useValue: apiMock },
+        { provide: ViewUiStore, useValue: { firstRun: signal(false), newSession: vi.fn() } },
+        {
+          provide: WorkStore,
+          useValue: {
+            projectGroups: signal([]),
+            byId: signal({}),
+            items: signal([]),
+            taskActivity: () => undefined,
+          },
+        },
+        {
+          provide: FleetStore,
+          useValue: {
+            workers: signal([worker('w1', 'daybreak'), worker('w2', 'winbox', { os: 'windows' })]),
+            workersById: signal({}),
+            heatByWorker: signal({}),
+            tasks: signal([]),
+          },
+        },
+        { provide: DecisionsStore, useValue: { entryFor: () => undefined, open: vi.fn() } },
+        { provide: TicketStore, useValue: { tickets: signal([]) } },
+        { provide: ControlStore, useValue: { holds: signal([]) } },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(PipelineRailComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(apiMock.getPipelineQueue).toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="pipeline-up-next-section"]')).not.toBeNull();
+    const rows = el.querySelectorAll('[data-testid="up-next-item"]');
+    expect(rows.length).toBe(2);
+    expect(rows[0].querySelector('[data-testid="up-next-sid"]')?.textContent?.trim()).toBe('SYR-11111');
+    expect(rows[0].querySelector('[data-testid="up-next-requeued"]')).not.toBeNull();
+    expect(rows[0].querySelector('[data-testid="up-next-placement"]')?.textContent?.trim()).toBe('winbox · Codex · gpt-5.2');
+    expect(rows[0].querySelector('[data-testid="up-next-steering-note"]')?.textContent).toContain('Build and test on Windows');
+    expect(rows[1].querySelector('[data-testid="up-next-wait"]')?.textContent?.trim()).toBe('Held');
+
+    // Click Bump on second item -> calls reorderPipeline({ bump_ticket_id: 'tk-2' }).
+    (rows[1].querySelector('[data-testid="up-next-bump"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(apiMock.reorderPipeline).toHaveBeenCalledWith({ bump_ticket_id: 'tk-2' });
+
+    // Click Resume on held item -> calls releaseHold('hold-2').
+    const updatedRows = el.querySelectorAll('[data-testid="up-next-item"]');
+    (updatedRows[0].querySelector('[data-testid="up-next-resume"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(apiMock.releaseHold).toHaveBeenCalledWith('hold-2');
+
+    // Click Hold on unheld item -> calls createHold({ ticket_id: 'tk-1' }).
+    const rowsAfterResume = el.querySelectorAll('[data-testid="up-next-item"]');
+    const tk1Row = Array.from(rowsAfterResume).find((r) => r.getAttribute('data-ticket-sid') === 'tk-11111')!;
+    (tk1Row.querySelector('[data-testid="up-next-hold"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(apiMock.createHold).toHaveBeenCalledWith({ ticket_id: 'tk-1' });
+
+    // Open Steer inline form and save steering override.
+    (tk1Row.querySelector('[data-testid="up-next-steer"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = el.querySelector('[data-testid="up-next-steer-form"]') as HTMLFormElement;
+    expect(form).not.toBeNull();
+    const noteInput = form.querySelector('[data-testid="steer-note"]') as HTMLInputElement;
+    noteInput.value = 'Use Fable 5.2';
+    noteInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    expect(apiMock.steerTicket).toHaveBeenCalledWith(
+      'tk-1',
+      expect.objectContaining({
+        agent: 'codex',
+        model: 'gpt-5.2',
+        os: 'windows',
+        machine: 'winbox',
+        steering_note: 'Use Fable 5.2',
+      }),
+    );
   });
 });

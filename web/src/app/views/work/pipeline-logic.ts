@@ -1,5 +1,5 @@
 import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerHeat } from '../../core/models/activity.models';
-import { Worker } from '../../core/models/syre.models';
+import { PipelineQueueItem, Worker } from '../../core/models/syre.models';
 import { SessionActivity } from '../../core/models/activity.models';
 import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem } from '../../core/state/work-logic';
@@ -681,4 +681,42 @@ export function formatMachineOsTooltip(
     if (parts.length) lines.push(parts.join(' · '));
   }
   return { title, body: lines.join('\n') };
+}
+
+export interface UpNextWaitBadge {
+  label: string;
+  tone: 'amber' | 'muted';
+  title: string;
+}
+
+/** Formats predicted placement for an Up next conveyor-belt row: "daybreak · Claude · opus". */
+export function formatPredictedPlacement(item: Pick<PipelineQueueItem, 'predicted_machine' | 'predicted_agent' | 'predicted_model' | 'predicted_effort'>): string {
+  const parts: string[] = [];
+  if (item.predicted_machine) parts.push(item.predicted_machine);
+  if (item.predicted_agent) parts.push(agentDisplayName(item.predicted_agent) || item.predicted_agent);
+  if (item.predicted_model) {
+    parts.push(item.predicted_effort ? `${item.predicted_model} (${item.predicted_effort})` : item.predicted_model);
+  } else if (item.predicted_effort) {
+    parts.push(item.predicted_effort);
+  }
+  return parts.join(' · ');
+}
+
+/** Formats the held or wait-reason indicator for an Up next row (null when ready to pick up). */
+export function formatWaitBadge(item: Pick<PipelineQueueItem, 'held' | 'wait_reason' | 'wait_detail' | 'resets_at'>): UpNextWaitBadge | null {
+  if (item.held || item.wait_reason === 'held') {
+    return { label: 'Held', tone: 'amber', title: item.wait_detail || 'Held before scheduler pickup' };
+  }
+  switch (item.wait_reason) {
+    case 'wait_for_reset':
+      return { label: 'Waiting for reset', tone: 'amber', title: item.wait_detail || 'Waiting for usage window reset' };
+    case 'fleet_paused':
+      return { label: 'Fleet paused', tone: 'muted', title: 'Fleet autopilot is paused' };
+    case 'autopilot_paused':
+      return { label: 'Autopilot paused', tone: 'muted', title: 'Project autopilot is paused' };
+    case 'no_eligible_machine':
+      return { label: 'No eligible machine', tone: 'amber', title: item.wait_detail || 'No online machine satisfies constraints' };
+    default:
+      return null;
+  }
 }

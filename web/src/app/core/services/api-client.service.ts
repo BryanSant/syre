@@ -35,8 +35,10 @@ import {
   PolicyProposal,
   GitCommitResult,
   GitInspectResult,
+  PipelineQueueItem,
   Project,
   Repo,
+  TicketSteerRequest,
   SSHBootstrapResult,
   SetupStatus,
   AddLocalWorkerResult,
@@ -833,8 +835,8 @@ export class ApiClientService {
     return this.request(`/api/holds${qs ? `?${qs}` : ''}`);
   }
 
-  /** Places a hold the user asked for: a session (task or chat) or a whole machine. */
-  createHold(target: { task_id?: string; chat_id?: string; worker_id?: string; note?: string }): Promise<Hold> {
+  /** Places a hold the user asked for: a session (task or chat), a whole machine, or a queued ticket. */
+  createHold(target: { task_id?: string; chat_id?: string; worker_id?: string; ticket_id?: string; note?: string }): Promise<Hold> {
     return this.request('/api/holds', { method: 'POST', body: JSON.stringify(target) });
   }
 
@@ -1584,6 +1586,30 @@ export class ApiClientService {
     return this.request(`/api/tickets/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ note: note ?? '' }),
+    });
+  }
+
+  steerTicket(id: string, body: TicketSteerRequest): Promise<Ticket> {
+    return this.request(`/api/tickets/${encodeURIComponent(id)}/steer`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  getPipelineQueue(projectId?: string): Promise<{ items: PipelineQueueItem[] }> {
+    const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    return this.request(`/api/pipeline/queue${qs}`);
+  }
+
+  reorderPipeline(body: {
+    bump_ticket_id?: string;
+    clear_ticket_id?: string;
+    ticket_ids?: string[];
+    project_id?: string;
+  }): Promise<{ ok: boolean; items: PipelineQueueItem[] }> {
+    return this.request('/api/pipeline/reorder', {
+      method: 'POST',
+      body: JSON.stringify(body),
     });
   }
 
