@@ -672,6 +672,69 @@ static NSString *DeepLinkPath(NSString *raw) {
   decisionHandler(WKPermissionDecisionPrompt);
 }
 
+// Native NSAlert panels for window.alert / confirm / prompt so WKWebView never silently
+// returns false if any page script falls back to browser dialogs.
+- (void)webView:(WKWebView *)webView
+    runJavaScriptAlertPanelWithMessage:(NSString *)message
+                      initiatedByFrame:(WKFrameInfo *)frame
+                     completionHandler:(void (^)(void))completionHandler {
+  NSAlert *alert = [[NSAlert alloc] init];
+  alert.messageText = @"Syre";
+  alert.informativeText = message ?: @"";
+  [alert addButtonWithTitle:@"OK"];
+  if (self.window) {
+    [alert beginSheetModalForWindow:self.window
+                  completionHandler:^(__unused NSModalResponse r) {
+                    completionHandler();
+                  }];
+  } else {
+    [alert runModal];
+    completionHandler();
+  }
+}
+
+- (void)webView:(WKWebView *)webView
+    runJavaScriptConfirmPanelWithMessage:(NSString *)message
+                        initiatedByFrame:(WKFrameInfo *)frame
+                       completionHandler:(void (^)(BOOL result))completionHandler {
+  NSAlert *alert = [[NSAlert alloc] init];
+  alert.messageText = @"Syre";
+  alert.informativeText = message ?: @"";
+  [alert addButtonWithTitle:@"OK"];
+  [alert addButtonWithTitle:@"Cancel"];
+  if (self.window) {
+    [alert beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse r) {
+                    completionHandler(r == NSAlertFirstButtonReturn);
+                  }];
+  } else {
+    completionHandler([alert runModal] == NSAlertFirstButtonReturn);
+  }
+}
+
+- (void)webView:(WKWebView *)webView
+    runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt
+                              defaultText:(NSString *)defaultText
+                         initiatedByFrame:(WKFrameInfo *)frame
+                        completionHandler:(void (^)(NSString *result))completionHandler {
+  NSAlert *alert = [[NSAlert alloc] init];
+  alert.messageText = @"Syre";
+  alert.informativeText = prompt ?: @"";
+  [alert addButtonWithTitle:@"OK"];
+  [alert addButtonWithTitle:@"Cancel"];
+  NSTextField *input = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+  input.stringValue = defaultText ?: @"";
+  alert.accessoryView = input;
+  if (self.window) {
+    [alert beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse r) {
+                    completionHandler(r == NSAlertFirstButtonReturn ? input.stringValue : nil);
+                  }];
+  } else {
+    completionHandler([alert runModal] == NSAlertFirstButtonReturn ? input.stringValue : nil);
+  }
+}
+
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
   if (![self isHubURL:webView.URL]) return;
   self.loaded = YES;

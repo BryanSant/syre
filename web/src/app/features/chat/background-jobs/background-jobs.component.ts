@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { JobDetail, SessionActivity } from '../../../core/models/activity.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import { askAvailability } from '../../../views/fleet/fleet-logic';
+import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { IconComponent } from '../../../shared/icon.component';
 import { spinnerStateOf } from '../../../shared/spinner-logic';
 import { TooltipDirective } from '../../../shared/tooltip.directive';
@@ -462,6 +463,7 @@ export class BackgroundJobsComponent {
   readonly sessionId = input('');
 
   private readonly api = inject(ApiClientService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private static seq = 0;
   private readonly uid = ++BackgroundJobsComponent.seq;
 
@@ -565,7 +567,14 @@ export class BackgroundJobsComponent {
 
   async kill(r: JobRow): Promise<void> {
     const p = procOf(r);
-    if (!p || !window.confirm(`Kill “${p.command}” (pid ${p.pid}) and every process it started?`)) return;
+    if (!p) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Kill process?',
+      message: `Kill “${p.command}” (pid ${p.pid}) and every process it started?`,
+      confirmLabel: 'Kill',
+      danger: true,
+    });
+    if (!confirmed) return;
     if (await this.act('kill', r)) this.note.set({ text: 'Killing it…', error: false });
   }
 

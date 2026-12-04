@@ -1,3 +1,4 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatStatus } from '../../core/models/agent-chat.models';
@@ -8,8 +9,16 @@ import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { addPendingUser, emptyTranscript } from '../../core/state/chat-transcript';
 import { OrchestratorStore } from '../../core/state/orchestrator.store';
+import { ConfirmDialogHostComponent } from '../../shared/confirm-dialog/confirm-dialog-host.component';
 import { claudeAccount } from '../../../testing/agent-chat.fixtures';
 import { ChatViewComponent } from './chat-view.component';
+
+@Component({
+  standalone: true,
+  imports: [ChatViewComponent, ConfirmDialogHostComponent],
+  template: `<app-chat-view /><sy-confirm-dialog-host />`,
+})
+class ChatWithConfirmHostComponent {}
 
 const sampleChat: ChatSession = {
   id: 'c-1',
@@ -33,12 +42,14 @@ const sampleChat: ChatSession = {
 describe('ChatViewComponent queued new chat / clear', () => {
   let agentChat: AgentChatStore;
   let orch: OrchestratorStore;
+  let deleteChatSession: ReturnType<typeof vi.fn>;
 
   function setStatus(status: ChatStatus): void {
     agentChat.transcripts.set({ 'c-1': emptyTranscript('c-1', status) });
   }
 
   beforeEach(() => {
+    deleteChatSession = vi.fn(async (id: string) => ({ ok: true, id }));
     TestBed.configureTestingModule({
       providers: [
         {
@@ -50,6 +61,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
             getChatScope: vi.fn(async () => ({ chat_id: 'c-1', scope: { all: true } })),
             listChatSessions: vi.fn(async () => [sampleChat]),
             getChatMessages: vi.fn(async () => ({ messages: [] })),
+            deleteChatSession,
           },
         },
         {
@@ -431,6 +443,87 @@ describe('ChatViewComponent queued new chat / clear', () => {
       headerBtn.focus();
       expect(fixture.componentInstance.focusPromptIfPinned()).toBe(false);
       expect(document.activeElement).toBe(headerBtn);
+    } finally {
+      fixture.destroy();
+    }
+  });
+
+  it('confirms deletion in-app, deletes the chat, resets to a new chat draft, and focuses the prompt textarea', async () => {
+    const otherChat: ChatSession = { ...sampleChat, id: 'c-2', sid: 'c-xyz99', title: 'Other chat' };
+    orch.sessions.set([sampleChat, otherChat]);
+    orch.activeSessionId.set('c-1');
+    setStatus('failed');
+
+    const fixture = TestBed.createComponent(ChatWithConfirmHostComponent);
+    document.body.appendChild(fixture.nativeElement);
+    try {
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const deleteBtn = fixture.nativeElement.querySelector('[data-testid="delete-chat"]') as HTMLButtonElement;
+      expect(deleteBtn).toBeTruthy();
+
+      // Cancelling leaves the chat untouched.
+      deleteBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const cancelBtn = fixture.nativeElement.querySelector('[data-testid="confirm-dialog-cancel"]') as HTMLButtonElement;
+      expect(cancelBtn).toBeTruthy();
+      cancelBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(deleteChatSession).not.toHaveBeenCalled();
+      expect(orch.activeSessionId()).toBe('c-1');
+
+      // Confirming deletes the chat, resets to a blank new chat (not otherChat), and focuses the prompt.
+      deleteBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const acceptBtn = fixture.nativeElement.querySelector('[data-testid="confirm-dialog-accept"]') as HTMLButtonElement;
+      expect(acceptBtn).toBeTruthy();
+      acceptBtn.click();
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(deleteChatSession).toHaveBeenCalledWith('c-1');
+        expect(orch.sessions().map((s) => s.id)).toEqual(['c-2']);
+        expect(orch.activeSessionId()).toBe('');
+        expect(agentChat.transcripts()['c-1']).toBeUndefined();
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const ta = fixture.nativeElement.querySelector('[data-testid="composer-input"]') as HTMLTextAreaElement;
+      expect(ta).toBeTruthy();
+      expect(document.activeElement).toBe(ta);
+    } finally {
+      fixture.destroy();
+    }
+  });
+
+  it('surfaces an error banner if deleting a chat fails', async () => {
+    setStatus('idle');
+    deleteChatSession.mockRejectedValueOnce(new Error('server error'));
+
+    const fixture = TestBed.createComponent(ChatWithConfirmHostComponent);
+    document.body.appendChild(fixture.nativeElement);
+    try {
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const deleteBtn = fixture.nativeElement.querySelector('[data-testid="delete-chat"]') as HTMLButtonElement;
+      deleteBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const acceptBtn = fixture.nativeElement.querySelector('[data-testid="confirm-dialog-accept"]') as HTMLButtonElement;
+      acceptBtn.click();
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(orch.error()).toContain('Could not delete chat: server error');
+      });
+      expect(orch.activeSessionId()).toBe('c-1');
     } finally {
       fixture.destroy();
     }

@@ -49,6 +49,8 @@ export class OrchestratorStore {
   private initialized = false;
   /** True after startDraft() until a session is selected, so init() preserves New chat. */
   private draftExplicit = false;
+  /** Sessions currently being deleted with resetToDraft so racing WS events also land on draft. */
+  private readonly deletingToDraft = new Set<string>();
 
   async init(): Promise<void> {
     try {
@@ -131,12 +133,17 @@ export class OrchestratorStore {
     await this.forgetSession(sessionId);
   }
 
-  async deleteSession(sessionId: string): Promise<void> {
-    await this.api.deleteChatSession(sessionId);
-    await this.forgetSession(sessionId);
+  async deleteSession(sessionId: string, opts?: { resetToDraft?: boolean }): Promise<void> {
+    if (opts?.resetToDraft) this.deletingToDraft.add(sessionId);
+    try {
+      await this.api.deleteChatSession(sessionId);
+      await this.forgetSession(sessionId, opts?.resetToDraft);
+    } finally {
+      this.deletingToDraft.delete(sessionId);
+    }
   }
 
-  private async forgetSession(sessionId: string): Promise<void> {
+  private async forgetSession(sessionId: string, resetToDraft = false): Promise<void> {
     if (this.inFlightSessionId() === sessionId) {
       this.inFlightSessionId.set('');
     }
@@ -148,6 +155,10 @@ export class OrchestratorStore {
       return;
     }
     if (this.activeSessionId() === sessionId) {
+      if (resetToDraft || this.deletingToDraft.has(sessionId)) {
+        this.startDraft();
+        return;
+      }
       const next = remaining.find(isOrchestratorChat) ?? (!isOrchestratorChat(removed) ? remaining[0] : undefined);
       if (next) await this.selectSession(next.id);
       else this.startDraft();

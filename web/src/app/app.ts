@@ -7,12 +7,13 @@ import { ThemeService } from './core/services/theme.service';
 import { codeFromPath, isLauncherLink } from './features/auth/device-name';
 import { LoginViewComponent } from './features/auth/login-view.component';
 import { PairViewComponent } from './features/auth/pair-view.component';
+import { ConfirmDialogHostComponent } from './shared/confirm-dialog/confirm-dialog-host.component';
 import { ContextMenuHostComponent } from './shared/context-menu/context-menu-host.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [LoginViewComponent, PairViewComponent, RouterOutlet, ContextMenuHostComponent],
+  imports: [LoginViewComponent, PairViewComponent, RouterOutlet, ConfirmDialogHostComponent, ContextMenuHostComponent],
   template: `
     @if (auth.loading()) {
       <div class="h-screen w-screen flex items-center justify-center bg-[var(--sy-bg-canvas)] text-[var(--sy-text-muted)] fs-13 font-mono-ide" role="status">
@@ -52,6 +53,7 @@ import { ContextMenuHostComponent } from './shared/context-menu/context-menu-hos
       </div>
     }
 
+    <sy-confirm-dialog-host />
     <sy-context-menu-host />
   `,
 })

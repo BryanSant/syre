@@ -11,6 +11,7 @@ import { chatAlive } from '../../core/state/activity-logic';
 import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
 import { FleetStore } from '../../core/state/fleet.store';
 import { OrchestratorStore, isAgentChat, isOrchestratorChat } from '../../core/state/orchestrator.store';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { IconComponent } from '../../shared/icon.component';
 import { ViewUiStore } from '../../views/view-ui.store';
 import { ALL_MACHINES, MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
@@ -244,7 +245,7 @@ export function chatTitleFrom(text: string): string {
               <app-icon name="edit" [size]="18" />
             </button>
           }
-          <button type="button" class="sy-icon-btn sy-btn-danger hidden sm:inline-flex" aria-label="Delete chat" syTooltip="Delete chat" (click)="deleteActive()">
+          <button type="button" class="sy-icon-btn sy-btn-danger hidden sm:inline-flex" data-testid="delete-chat" aria-label="Delete chat" syTooltip="Delete chat" (click)="deleteActive()">
             <app-icon name="trash" [size]="18" />
           </button>
         }
@@ -382,6 +383,7 @@ export class ChatViewComponent implements OnInit {
   private readonly fleet = inject(FleetStore);
   private readonly socket = inject(SyreSocketService);
   private readonly relogin = inject(ReloginService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly injector = inject(Injector);
   readonly composer = viewChild(ChatComposerComponent);
   readonly transcriptView = viewChild(ChatTranscriptComponent);
@@ -983,11 +985,27 @@ export class ChatViewComponent implements OnInit {
 
   async deleteActive(): Promise<void> {
     const s = this.active();
-    if (!s || !window.confirm(`Delete chat "${s.title}"?`)) return;
+    if (!s) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Delete chat?',
+      message: `Delete “${s.title}” and its history? This cannot be undone.`,
+      confirmLabel: 'Delete chat',
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
-      await this.orch.deleteSession(s.id);
-    } catch {
-      // ignore
+      await this.orch.deleteSession(s.id, { resetToDraft: true });
+      await this.agentChat.onSessionDeleted(s.id);
+      this.queuedClearChatId.set(null);
+      this.switcherOpen.set(false);
+      this.renaming.set(false);
+      this.draftSeeded = false;
+      this.composer()?.clear();
+      this.composer()?.showNotice('');
+      this.orch.startDraft();
+      afterNextRender(() => this.composer()?.focus(), { injector: this.injector });
+    } catch (err) {
+      this.orch.error.set(err instanceof Error ? `Could not delete chat: ${err.message}` : 'Could not delete chat');
     }
   }
 

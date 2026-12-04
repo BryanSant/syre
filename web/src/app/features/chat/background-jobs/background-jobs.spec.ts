@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionActivity, ShellInfo, SubagentActivity } from '../../../core/models/activity.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
+import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { BackgroundJobsComponent } from './background-jobs.component';
 import { BackgroundJob } from '../../../core/models/activity.models';
 import { JOB_LINGER_MS, elapsedText, endedWord, jobRows, jobSteps, jobsSummary, mergeJobs, procOf, visibleJobs } from './background-jobs-logic';
@@ -189,12 +190,13 @@ describe('BackgroundJobsComponent', () => {
 
   it('kills a shell after confirming, by pid and start time', async () => {
     const shellAction = vi.fn().mockResolvedValue({ ok: true, shells: 1 });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { fixture, el } = mount(activity({ shell_list: [shell(7, { busy: true })] }), { shellAction } as Partial<ApiClientService>);
+    const confirmSpy = vi.spyOn(TestBed.inject(ConfirmDialogService), 'confirm').mockResolvedValue(true);
     el.querySelector<HTMLButtonElement>('[data-testid="background-job"] button')!.click();
     fixture.detectChanges();
     el.querySelector<HTMLButtonElement>('[data-testid="background-job-kill"]')!.click();
     await fixture.whenStable();
+    expect(confirmSpy).toHaveBeenCalledOnce();
     expect(shellAction).toHaveBeenCalledWith('chat', 'c1', 'kill', [{ pid: 7, started_at: iso(NOW - 7000) }]);
   });
 

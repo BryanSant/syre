@@ -166,11 +166,13 @@ function session(id: string, overrides: Partial<ChatSession> = {}): ChatSession 
 describe('OrchestratorStore init and draft persistence', () => {
   let listChatSessions: ReturnType<typeof vi.fn>;
   let listChatMessages: ReturnType<typeof vi.fn>;
+  let deleteChatSession: ReturnType<typeof vi.fn>;
   let store: OrchestratorStore;
 
   beforeEach(() => {
     listChatSessions = vi.fn(async () => ({ sessions: [] as ChatSession[] }));
     listChatMessages = vi.fn(async () => ({ messages: [] as ChatMessage[] }));
+    deleteChatSession = vi.fn(async (id: string) => ({ ok: true, id }));
     TestBed.configureTestingModule({
       providers: [
         {
@@ -178,6 +180,7 @@ describe('OrchestratorStore init and draft persistence', () => {
           useValue: {
             listChatSessions,
             listChatMessages,
+            deleteChatSession,
             setUnauthorizedHandler: vi.fn(),
             getFleet: vi.fn(async () => ({ workers: [], tasks: [] })),
             getTaskEvents: vi.fn(async () => ({ events: [] })),
@@ -253,6 +256,26 @@ describe('OrchestratorStore init and draft persistence', () => {
 
     listChatSessions.mockResolvedValueOnce({ sessions: [] });
     await store.init();
+    expect(store.activeSessionId()).toBe('');
+  });
+
+  it('resets to a new chat draft when deleting with resetToDraft even if other chats exist or WS races ahead', async () => {
+    const s1 = session('c-1', { backend: 'agent', agent: 'agy', fleet_tools: true });
+    const s2 = session('c-2', { backend: 'agent', agent: 'agy', fleet_tools: true });
+    listChatSessions.mockResolvedValue({ sessions: [s1, s2] });
+
+    await store.init();
+    expect(store.activeSessionId()).toBe('c-1');
+
+    // Simulate the hub broadcasting chat_session_deleted before the HTTP DELETE resolves.
+    deleteChatSession.mockImplementationOnce(async (id: string) => {
+      await store.removeSession(id);
+      return { ok: true, id };
+    });
+
+    await store.deleteSession('c-1', { resetToDraft: true });
+    expect(deleteChatSession).toHaveBeenCalledWith('c-1');
+    expect(store.sessions().map((s) => s.id)).toEqual(['c-2']);
     expect(store.activeSessionId()).toBe('');
   });
 });

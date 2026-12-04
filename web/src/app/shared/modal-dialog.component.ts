@@ -67,6 +67,7 @@ export class ModalDialogComponent implements OnDestroy {
     typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
+  private skipRestore = false;
 
   constructor() {
     afterNextRender(() => {
@@ -110,12 +111,19 @@ export class ModalDialogComponent implements OnDestroy {
     panel.focus({ preventScroll: true });
   }
 
+  /** Closes the native <dialog> immediately without restoring focus, releasing modal inertness right away. */
+  dismissImmediate(): void {
+    const dialog = this.dialogRef().nativeElement;
+    if (dialog.open && typeof dialog.close === 'function') dialog.close();
+    this.skipRestore = true;
+  }
+
   ngOnDestroy(): void {
     const dialog = this.dialogRef().nativeElement;
     const finish = () => {
       if (dialog.open && typeof dialog.close === 'function') dialog.close();
       const prev = this.previouslyFocused;
-      if (prev && prev.isConnected) {
+      if (!this.skipRestore && prev && prev.isConnected) {
         prev.focus();
       }
     };

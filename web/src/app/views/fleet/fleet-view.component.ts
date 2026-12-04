@@ -14,6 +14,7 @@ import { admissionWord } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
 import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { IconComponent } from '../../shared/icon.component';
 import { ShareDialComponent } from '../../shared/share-dial.component';
 import { SpinnerLegendComponent } from '../../shared/spinner-legend.component';
@@ -755,6 +756,7 @@ export class FleetViewComponent {
   readonly fleet = inject(FleetStore);
   private readonly work = inject(WorkStore);
   private readonly api = inject(ApiClientService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly ranges = HEAT_RANGES;
@@ -973,7 +975,13 @@ export class FleetViewComponent {
   async kill(s: MachineSession, shells: ShellRow[]): Promise<void> {
     const n = shells.length || s.detail?.shells || 0;
     const what = shells.length === 1 ? `${shells[0].text} (pid ${shells[0].pid})` : `all ${n} shells`;
-    if (!window.confirm(`Kill ${what} of “${s.title}” and every process it started?`)) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Kill process?',
+      message: `Kill ${what} of “${s.title}” and every process it started?`,
+      confirmLabel: 'Kill',
+      danger: true,
+    });
+    if (!confirmed) return;
     const res = await this.shellAction(s, 'kill', shells);
     if (res) this.note(s.key, shells.length === 1 ? `Killing ${shells[0].text}…` : `Killing ${res.shells} shells…`);
   }

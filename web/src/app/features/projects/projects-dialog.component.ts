@@ -8,6 +8,7 @@ import { QUESTION_AUTONOMY_OPTIONS, QuestionAutonomyLevel } from '../../core/mod
 import { ApiClientService, ApiError } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { ProjectDiscoveryStore } from '../../core/state/project-discovery.store';
+import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -303,6 +304,7 @@ export class ProjectsDialogComponent implements OnInit {
   readonly fleet = inject(FleetStore);
   readonly discovery = inject(ProjectDiscoveryStore);
   private readonly api = inject(ApiClientService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
 
   readonly form = signal<'project' | 'repo' | null>(null);
   readonly parentId = signal('');
@@ -448,7 +450,14 @@ export class ProjectsDialogComponent implements OnInit {
   }
 
   async deleteProject(p: Project): Promise<void> {
-    if (p.is_default || !window.confirm(`Delete project "${p.name}"? Shared repos remain in their other projects.`)) return;
+    if (p.is_default) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Delete project?',
+      message: `Delete project “${p.name}”? Shared repos remain in their other projects.`,
+      confirmLabel: 'Delete project',
+      danger: true,
+    });
+    if (!confirmed) return;
     await this.run(async () => {
       await this.api.deleteProject(p.id);
       this.fleet.removeProject(p.id);
