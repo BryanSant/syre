@@ -149,10 +149,10 @@ func TestProjectDefaultsReposAndFacts(t *testing.T) {
 	if err := st.CreateProject(ctx, store.Project{ID: "proj-app1", Name: "App1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateRepo(ctx, store.Repo{ID: "repo-api", ProjectID: "proj-app1", Name: "app1-api", RemoteURL: "https://github.com/org/app1-api.git"}); err != nil {
+	if err := st.CreateRepo(ctx, store.Repo{ID: "repo-api", ProjectIDs: []string{"proj-app1"}, Name: "app1-api", RemoteURL: "https://github.com/org/app1-api.git"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateRepo(ctx, store.Repo{ID: "repo-web", ProjectID: "proj-app1", Name: "app1-web", RemoteURL: "https://github.com/org/app1-web.git"}); err != nil {
+	if err := st.CreateRepo(ctx, store.Repo{ID: "repo-web", ProjectIDs: []string{"proj-app1"}, Name: "app1-web", RemoteURL: "https://github.com/org/app1-web.git"}); err != nil {
 		t.Fatal(err)
 	}
 

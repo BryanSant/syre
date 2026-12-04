@@ -188,10 +188,11 @@ func TestOrchestratorScopeLimitsDispatchAndScheduler(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"q-1", "q-2"} {
-		if err := cs.st.CreateTask(ctx, store.Task{
+		task := store.Task{
 			ID: id, SID: "t-" + id, Agent: "mock", Workdir: "/repo", Prompt: "p", Mode: protocol.TaskModeOneshot,
 			Status: protocol.TaskStatusQueued, ParentChatID: "c-1", CreatedAt: time.Now().UTC(),
-		}); err != nil {
+		}
+		if err := cs.st.CreateTaskWithStartSpec(ctx, task, startSpecFor(task)); err != nil {
 			t.Fatal(err)
 		}
 	}

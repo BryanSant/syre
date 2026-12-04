@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"time"
 
@@ -112,43 +113,29 @@ func (h *Hub) kickScheduler() {
 }
 
 // taskStartSpec returns the persisted task.start payload and worker selector for t,
-// and whether its worker was explicitly pinned. Tasks created before the spec was
-// persisted fall back to a payload rebuilt from the task row.
-func (h *Hub) taskStartSpec(ctx context.Context, t store.Task) (protocol.TaskStartPayload, WorkerSelector, bool) {
+// and whether its worker was explicitly pinned. DispatchTask stores the spec with the
+// task, so a task without a valid one is an error.
+func (h *Hub) taskStartSpec(ctx context.Context, t store.Task) (protocol.TaskStartPayload, WorkerSelector, bool, error) {
 	var (
-		payload     protocol.TaskStartPayload
-		sel         WorkerSelector
-		havePayload bool
-		pinned      bool
+		payload protocol.TaskStartPayload
+		sel     WorkerSelector
 	)
 	spec, err := h.store.GetTaskStartSpec(ctx, t.ID)
-	if err == nil && spec.PayloadJSON != "" {
-		havePayload = json.Unmarshal([]byte(spec.PayloadJSON), &payload) == nil
+	if err != nil {
+		return payload, sel, false, err
 	}
-	if err == nil && spec.SelectorJSON != "" && json.Unmarshal([]byte(spec.SelectorJSON), &sel) == nil {
-		pinned = spec.WorkerPinned
-	} else {
-		// Legacy row: the only constraint we know is the recorded worker.
-		sel = WorkerSelector{WorkerID: t.WorkerID}
-		pinned = t.WorkerID != ""
+	if spec.PayloadJSON == "" || spec.SelectorJSON == "" {
+		return payload, sel, false, errors.New("task has no start spec")
 	}
-	if !havePayload {
-		payload = protocol.TaskStartPayload{
-			Agent:          t.Agent,
-			Model:          t.Model,
-			SessionKind:    t.SessionKind,
-			Workdir:        t.Workdir,
-			Branch:         t.Branch,
-			UseWorktree:    t.Branch != "",
-			Prompt:         t.Prompt,
-			Mode:           t.Mode,
-			PermissionMode: string(t.PermissionMode),
-			TimeoutSeconds: 3600,
-		}
+	if err := json.Unmarshal([]byte(spec.PayloadJSON), &payload); err != nil {
+		return payload, sel, false, fmt.Errorf("decode start payload: %w", err)
+	}
+	if err := json.Unmarshal([]byte(spec.SelectorJSON), &sel); err != nil {
+		return payload, sel, false, fmt.Errorf("decode worker selector: %w", err)
 	}
 	payload.TaskID = t.ID
 	payload.SID = t.SID
-	return payload, sel, pinned
+	return payload, sel, spec.WorkerPinned, nil
 }
 
 // schedulableWorkers snapshots currently connected, non-drained workers along with
@@ -212,7 +199,11 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				if _, full := caps.full(t.ProjectID); full {
 					continue
 				}
-				payload, sel, pinned := h.taskStartSpec(ctx, t)
+				payload, sel, pinned, err := h.taskStartSpec(ctx, t)
+				if err != nil {
+					h.logger.Error("queued task has no usable start spec; skipping it", "task_id", t.ID, "err", err)
+					continue
+				}
 				// Held machines (and machines holding a resource the task's prompt names) get no
 				// automatic placement; the task waits until the user releases the hold.
 				eligible := make([]store.Worker, 0, len(workers))

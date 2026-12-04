@@ -16,9 +16,10 @@ choose *when* (Update now, or let busy machines finish first, until a deadline).
 - **Agents are not warned ahead.** Their state is already on disk, and a warning costs
   tokens and invites rash actions. People see a countdown banner. Agents get a factual note
   *after* the restart.
-- **`worker.update` is the one frozen protocol surface** (`internal/protocol/update.go`,
-  pinned by `TestUpdateProtocolFrozen`): a hub must be able to update a syred built from
-  any earlier release. It is the one exception to "no backcompat before 1.0".
+- **No compatibility promise for the update messages.** `worker.update` and its chunk and
+  status messages (`internal/protocol/update.go`) change like the rest of the protocol. A
+  syred that cannot take the current hub's update is reinstalled. A syred updates from
+  the syred-only archive and refuses the combined one.
 - **Interrupted chats continue on their own by default** (a setting).
 - On Windows and Linux, **Check for Updates…** is in the tray; on macOS also in the Syre
   menu.
@@ -30,8 +31,10 @@ choose *when* (Update now, or let busy machines finish first, until a deadline).
 - `<base>/latest/LATEST` is three lines (`version`, `issued`, `signature`), the signature
   RSA-3072 PKCS#1 v1.5 SHA-256 over the first two lines, with JumpKick's release key
   (`release.ReleaseKeySPKI`, the installers' key);
-- `<base>/<version>/SHA256SUMS` and `SHA256SUMS.sig`; each archive
-  `syre_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) holds syre and syred;
+- `<base>/<version>/SHA256SUMS` and `SHA256SUMS.sig`; per platform,
+  `syre_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) holds syre and syred (the hub
+  installs and updates from it) and `syred_<version>_<os>_<arch>.tar.gz` holds syred alone
+  (a syred updates from it);
 - base `https://syre.dev/releases`, falling back to `https://syre.web.app/releases`;
   `SYRE_DOWNLOAD_URL` / `SYRE_SITE` override (https, loopback http, `file:///`).
 
@@ -50,11 +53,12 @@ archive's hash.
 
 1. **Check** at startup (after 30 s) and every 6 h, or when the Update dialog opens
    (`POST /api/update/check`).
-2. **Stage**: download and verify `SHA256SUMS` and the archives for the hub's platform and
-   every machine's, into `<hub data>/updates/<version>/`. Only the staged and the running
-   version are kept.
+2. **Stage**: download and verify `SHA256SUMS`, the combined archive for the hub's platform
+   and the syred archive for every machine's, into `<hub data>/updates/<version>/`. Only
+   the staged and the running version are kept.
 3. **Swap and restart**: extract the new `syre`, run `syre --version` to check it runs
-   here and is that version, keep a copy of the running binary
+   here and is that version, run the hidden `syre schema-checksum` to check it uses this
+   hub's database schema, keep a copy of the running binary
    (`updates/previous/`), replace the binary in place (on Windows the running `.exe` is
    renamed aside first), and restart (`internal/selfupdate`):
    - launchd (KeepAlive) and systemd (`Restart=always`): exit, and the service manager
@@ -76,6 +80,15 @@ A hub that a package manager installed updates through it when that needs no ele
 (`brew upgrade`, `mise upgrade`, `winget upgrade`). Otherwise (apt, dnf, pacman) the dialog
 shows the command to run.
 
+Syre never upgrades a database (AGENTS.md): a build creates its schema
+(`internal/store/sqlite/migrations/001_schema.sql`, the only schema file) in a new
+database and refuses any database whose recorded schema checksum differs. So a release
+whose schema checksum differs from the running hub's is a clean break: the hub does not
+install it (and with a package manager, does not restart on it), and the Update dialog
+says to install that release, delete the Syre home (`~/.syre`, or the `--home` /
+`$SYRE_HOME` directory) and re-run `syre setup`. The update takes no database backup and a
+rollback restores only the binary.
+
 ## Machines
 
 Once the hub runs the new version, every connected syred whose version differs (both
@@ -93,7 +106,7 @@ then:
 
 1. checks it can update itself. In a container, the image owns the binary (`unsupported`).
    A package manager updates through itself;
-2. checks the signed `SHA256SUMS` and pulls the archive from the hub over its link in 1 MiB
+2. checks the signed `SHA256SUMS` and pulls its syred archive from the hub over its link in 1 MiB
    chunks (`worker.update.chunk.request` / `.chunk`), so every transport carries it and the
    machine needs no internet;
 3. extracts `syred`, runs `syred --version`;

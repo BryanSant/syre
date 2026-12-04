@@ -105,9 +105,9 @@ describe('AddMachinePanelComponent SSH bootstrap', () => {
     };
 
     await cmp.bootstrapSSHHost('box');
-    const [url, init] = callTo(fetchMock, '/api/ssh/bootstrap?stream=1');
+    const [url, init] = callTo(fetchMock, '/api/ssh/bootstrap');
     const headers = new Headers(init.headers);
-    expect(url).toBe('/api/ssh/bootstrap?stream=1');
+    expect(url).toBe('/api/ssh/bootstrap');
     expect(headers.get('Content-Type')).toBe('application/json');
     expect(headers.get('X-Syre-Request')).toBe('1');
     expect(JSON.parse(init.body as string)).toMatchObject({ target: 'box' });
@@ -155,7 +155,7 @@ describe('AddMachinePanelComponent SSH bootstrap', () => {
       sseResponse([{ type: 'done', result: { ok: true, target: 'box', message: 'ready' } }]),
     );
     await cmp.confirmHostKey({ type: 'ssh-ed25519', fingerprint: 'SHA256:abc' });
-    const [, init] = callTo(fetchMock, '/api/ssh/bootstrap?stream=1', 1);
+    const [, init] = callTo(fetchMock, '/api/ssh/bootstrap', 1);
     const body = JSON.parse(init.body as string);
     expect(body).toMatchObject({ target: 'box', accept_host_key: 'SHA256:abc' });
     expect(body.controller_url).toBeUndefined();
@@ -341,7 +341,7 @@ describe('AddMachinePanelComponent this machine', () => {
     expect(wslBtn).not.toBeNull();
 
     fetchMock.mockImplementation(async (url: string) => {
-      if (url === '/api/guests/bootstrap?stream=1') {
+      if (url === '/api/guests/bootstrap') {
         return sseResponse([
           { type: 'stage', label: 'Installing syred', detail: 'linux/amd64' },
           { type: 'done', result: { ok: true, worker_id: 'w-wsl', name: 'studio-Ubuntu-24.04', kind: 'wsl', target: 'Ubuntu-24.04' } },

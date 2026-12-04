@@ -111,9 +111,7 @@ type MigrateResult struct {
 	Uncommitted []protocol.MigrateFile `json:"uncommitted,omitempty"`
 	Restored    int                    `json:"restored,omitzero"`
 	Removed     int                    `json:"removed,omitzero"`
-	// Resumed: the agent resumed its own session on To; otherwise ResumeNote says why
-	// a new session started with the handoff note.
-	Resumed     bool   `json:"resumed"`
+	// ResumeNote says why a new session started on To with the handoff note.
 	ResumeNote  string `json:"resume_note,omitempty"`
 	HandoffNote string `json:"handoff_note,omitempty"`
 	// Stage and Error say where and why a failed migration stopped; Repo which repo.
@@ -197,13 +195,6 @@ func (m *migrations) checkout(workerID, ticketID, repo string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.checkouts[migratedCheckoutKey(workerID, ticketID, repo)]
-}
-
-// resumesAcrossMachines reports whether agent can resume its own session on another
-// machine. None can yet: every driver's sessions live in the machine's own files
-// (~/.claude/projects, ~/.codex/sessions, ...), which Syre doesn't move.
-func resumesAcrossMachines(agent string) (bool, string) {
-	return false, agent + " keeps its sessions on the machine that ran them, so a new session started with the handoff note"
 }
 
 // handleMigrateTask is POST /api/tasks/{id}/migrate.
@@ -509,7 +500,9 @@ func (m *migration) run(ctx context.Context) error {
 	}
 
 	// 4. Start on B.
-	m.res.Resumed, m.res.ResumeNote = resumesAcrossMachines(t.Agent)
+	// No agent resumes its own session on another machine: every driver keeps its sessions
+	// in the machine's own files (~/.claude/projects, ~/.codex/sessions, ...).
+	m.res.ResumeNote = t.Agent + " keeps its sessions on the machine that ran them, so a new session started with the handoff note"
 	note := m.handoffNote(ctx, t, m.repos)
 	m.res.HandoffNote = note
 	var err error
@@ -1112,7 +1105,7 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 		Agent: oldCS.Agent, Model: oldCS.Model, Effort: oldCS.Effort, FleetTools: oldCS.FleetTools,
 		ProjectID: tk.ProjectID, TaskID: m.newTaskID, TicketID: tk.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
 		// The account is the old machine's; B uses its own for the agent. The agent's
-		// session stays on A (resumesAcrossMachines): B starts a new one.
+		// session stays on A: B starts a new one.
 	}
 	h.resolveChatTarget(ctx, &cs)
 	if h.ticketApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
@@ -1216,7 +1209,7 @@ func (m *migration) meta() map[string]any {
 		"checkout": m.res.Checkout, "checkout_cloned": m.res.CheckoutCloned, "checkout_created": m.res.CheckoutCreated,
 		"worktree": m.res.Worktree, "workdir": m.res.Workdir, "moves": moves, "committed_files": committed,
 		"uncommitted_files": uncommitted, "restored": m.res.Restored, "removed": m.res.Removed,
-		"resumed": m.res.Resumed, "repos": repos,
+		"repos": repos,
 	}
 	if m.chat != nil {
 		meta["chat_id"], meta["new_chat_id"], meta["ticket_id"] = m.chat.ID, m.res.NewChatID, m.ticket.ID

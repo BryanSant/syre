@@ -3,30 +3,10 @@ import { AgentAccount, WorkerAgentAccount } from '../models/agent-chat.models';
 import { accountHealth } from '../models/agent-usage';
 import { ApiClientService } from '../services/api-client.service';
 
-/**
- * Normalizes the accounts payload. Accepted shapes (the hub's exact one is settled at
- * integration):
- *   {accounts: WorkerAgentAccount[]}            flat, each with worker_id
- *   {workers: [{worker_id, accounts: AgentAccount[]}]}
- *   WorkerAgentAccount[]
- */
-export function normalizeAccountsPayload(raw: unknown): Record<string, AgentAccount[]> {
+/** Groups the hub's flat accounts list (each carries its worker_id) by worker. */
+export function accountsByWorker(accounts: WorkerAgentAccount[]): Record<string, AgentAccount[]> {
   const out: Record<string, AgentAccount[]> = {};
-  const push = (workerId: string, a: AgentAccount) => {
-    if (!workerId || !a?.id) return;
-    (out[workerId] ??= []).push(a);
-  };
-  if (Array.isArray(raw)) {
-    for (const a of raw as WorkerAgentAccount[]) push(a.worker_id, a);
-    return out;
-  }
-  if (!raw || typeof raw !== 'object') return out;
-  const obj = raw as { accounts?: WorkerAgentAccount[]; workers?: Array<{ worker_id: string; accounts?: AgentAccount[] }> };
-  for (const a of obj.accounts ?? []) push(a.worker_id, a);
-  for (const w of obj.workers ?? []) {
-    for (const a of w.accounts ?? []) push(w.worker_id, a);
-    out[w.worker_id] ??= [];
-  }
+  for (const a of accounts) (out[a.worker_id] ??= []).push(a);
   return out;
 }
 
@@ -70,13 +50,12 @@ export class AgentAccountsStore {
 
   async load(): Promise<void> {
     try {
-      const raw = await this.api.listAgentAccounts();
-      const map = normalizeAccountsPayload(raw);
+      const { accounts } = await this.api.listAgentAccounts();
+      const map = accountsByWorker(accounts);
       for (const k of Object.keys(map)) map[k] = sortAccounts(map[k]);
       this.byWorker.set(map);
       this.error.set('');
     } catch (err) {
-      // An older hub without the endpoint: the composer explains there are no accounts.
       this.error.set(err instanceof Error ? err.message : 'Failed to load agent accounts');
     } finally {
       this.loaded.set(true);

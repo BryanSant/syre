@@ -71,7 +71,7 @@ func hubTraySnapshot(ctx context.Context) tray.Snapshot {
 		return s
 	}
 	for _, w := range fleet.Workers {
-		m := tray.Machine{Name: w.Name, SID: w.SID, Status: w.Status, Active: w.ActiveTasks, Max: w.MaxConcurrent}
+		m := tray.Machine{Name: w.Name, SID: w.SID, Status: w.Status, Active: w.ActiveTasks}
 		if w.Heat != nil {
 			m.HeatScore, m.HeatLevel, m.HeatCause = w.Heat.Score, w.Heat.Level, w.Heat.Cause
 		}

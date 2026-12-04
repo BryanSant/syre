@@ -30,14 +30,14 @@ func useHome(t *testing.T) string {
 	return home
 }
 
-// `SYRE_HOME=<dir> syre serve` opens <dir>/syre.db, reads <dir>/hub.yaml, and leaves
+// `SYRE_HOME=<dir> syre serve` opens <dir>/syre.db, reads <dir>/hub.toml, and leaves
 // the working directory alone (SYR-EBTWV).
 func TestServeUsesSyreHome(t *testing.T) {
 	home := useHome(t)
 	cwd := t.TempDir()
 	t.Chdir(cwd)
-	// The port comes from the home's hub.yaml (never 8420 in a test).
-	if err := os.WriteFile(filepath.Join(home, "hub.yaml"), []byte("listen_addr: \"127.0.0.1:0\"\n"), 0o600); err != nil {
+	// The port comes from the home's hub.toml (never 8420 in a test).
+	if err := os.WriteFile(filepath.Join(home, "hub.toml"), []byte("listen_addr = \"127.0.0.1:0\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -87,7 +87,7 @@ func TestServeUsesSyreHome(t *testing.T) {
 	emptyDir(t, cwd)
 }
 
-// With no flags and no hub.yaml, serve uses <home>/syre.db and listens on
+// With no flags and no hub.toml, serve uses <home>/syre.db and listens on
 // 127.0.0.1:8420 (checked without binding it).
 func TestServeNoFlagsDefaults(t *testing.T) {
 	home := useHome(t)
@@ -109,7 +109,7 @@ func TestServeNoFlagsDefaults(t *testing.T) {
 	}
 }
 
-// The hub's syred home comes only from hub.yaml's syred_home (relative to the file) or
+// The hub's syred home comes only from hub.toml's syred_home (relative to the file) or
 // $SYRED_HOME, never from the hub's own home (SYR-9CXHJ).
 func TestServeSyredHome(t *testing.T) {
 	home := useHome(t)
@@ -121,11 +121,11 @@ func TestServeSyredHome(t *testing.T) {
 	if cfg.SyredHome != "" {
 		t.Fatalf("SyredHome %q without syred_home: the hub's home must not be passed on", cfg.SyredHome)
 	}
-	if err := os.WriteFile(filepath.Join(home, "hub.yaml"), []byte("syred_home: syred\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "hub.toml"), []byte("syred_home = \"syred\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if cfg, err = loadServeConfig(""); err != nil || cfg.SyredHome != filepath.Join(home, "syred") {
-		t.Fatalf("SyredHome %q, %v; want it relative to hub.yaml", cfg.SyredHome, err)
+		t.Fatalf("SyredHome %q, %v; want it relative to hub.toml", cfg.SyredHome, err)
 	}
 	other := t.TempDir()
 	t.Setenv(syrehome.SyredHomeEnv, other)
@@ -202,36 +202,5 @@ func TestBareSyreRunsOpen(t *testing.T) {
 	root.SetArgs([]string{"no-such-command"})
 	if err := root.Execute(); err == nil {
 		t.Fatal("unknown command accepted")
-	}
-}
-
-// A hub service registered by an older syre (`serve --config <old>/hub/hub.yaml`) finds
-// the config after it moved into the home.
-func TestServeConfigPathMoved(t *testing.T) {
-	useHome(t)
-	user := t.TempDir()
-	t.Setenv("HOME", user)
-	t.Setenv("USERPROFILE", user)
-	t.Setenv("XDG_CONFIG_HOME", "")
-	t.Setenv("APPDATA", "")
-	t.Setenv(syrehome.Env, "")
-	// Where older versions kept it: os.UserConfigDir()/syre under the fake HOME.
-	ucd, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := filepath.Join(ucd, "syre")
-	home := filepath.Join(user, ".syre")
-	if err := os.MkdirAll(filepath.Join(old, "hub"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(old, "hub", "hub.yaml"), []byte("listen_addr: \"127.0.0.1:9\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	syrehome.Migrate(home, []string{old}, nil)
-	var notes []string
-	got := absPath(filepath.Join(old, "hub", "hub.yaml"), "--config", func(s string) { notes = append(notes, s) })
-	if got != filepath.Join(home, "hub.yaml") || len(notes) != 1 {
-		t.Fatalf("--config resolved to %q (notes %q)", got, notes)
 	}
 }

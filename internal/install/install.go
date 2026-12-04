@@ -194,11 +194,6 @@ func (in *Installer) ConfigPath(instance string) string {
 	return filepath.Join(in.Env.ConfigDir, unitBase(instance)+".toml")
 }
 
-// InstalledConfigPath locates the config of an existing registration.
-func (in *Installer) InstalledConfigPath(instance string) string {
-	return existingConfigPath(in.ConfigPath(instance))
-}
-
 // LogPath is the instance's log file (unused on Linux, which logs to the journal).
 func (in *Installer) LogPath(instance string) string {
 	return filepath.Join(in.Env.LogDir, unitBase(instance)+".log")
@@ -283,13 +278,11 @@ func (in *Installer) uninstall(ctx context.Context, b backend, instance string) 
 }
 
 func (in *Installer) removeConfig(instance string) error {
-	path := in.ConfigPath(instance)
-	for _, p := range []string{path, legacyConfigPath(path)} {
-		if err := os.Remove(p); err == nil {
-			in.printf("Removed config %s\n", p)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove %s: %w", p, err)
-		}
+	p := in.ConfigPath(instance)
+	if err := os.Remove(p); err == nil {
+		in.printf("Removed config %s\n", p)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", p, err)
 	}
 	return nil
 }

@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"context"
 	"crypto/rand"
 	"log/slog"
 	"path/filepath"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/secrets"
-	"github.com/BryanSant/syre/internal/store"
 )
 
 // SecretKeyFileName is the default master-key file, created next to the database.
@@ -45,23 +43,4 @@ func loadSecretBox(cfg config.ControllerConfig, logger *slog.Logger) *secrets.Bo
 	_, _ = rand.Read(key)
 	box, _ := secrets.New(key)
 	return box
-}
-
-// migratePlaintextSecrets encrypts an LLM API key saved in plaintext by an older build.
-func migratePlaintextSecrets(st store.Store, box *secrets.Box, saved map[string]string, logger *slog.Logger) {
-	v := strings.TrimSpace(saved["llm_api_key"])
-	if v == "" || secrets.IsSealed(v) {
-		return
-	}
-	sealed, err := box.Seal(v)
-	if err != nil {
-		logger.Error("cannot encrypt the saved LLM API key", "err", err)
-		return
-	}
-	if err := st.SetSettings(context.Background(), map[string]string{"llm_api_key": sealed}); err != nil {
-		logger.Error("cannot store the encrypted LLM API key", "err", err)
-		return
-	}
-	saved["llm_api_key"] = sealed
-	logger.Info("encrypted the saved LLM API key at rest")
 }

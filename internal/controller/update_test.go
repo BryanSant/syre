@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"runtime"
 	"strings"
 	"sync"
@@ -67,9 +68,9 @@ func TestUpdateCheckStagesAndAppliesHub(t *testing.T) {
 	if applied == nil || applied.version != "0.6.0" {
 		t.Fatalf("hub update not applied: %+v (status %+v)", applied, u.Status(context.Background()))
 	}
-	arch := applied.archives[hubPlatform.String()]
+	arch := applied.hub
 	if arch == "" {
-		t.Fatalf("no archive staged for the hub's platform: %v", applied.archives)
+		t.Fatal("no archive staged for the hub's platform")
 	}
 	want := applied.sums.Sums[release.ArchiveName("0.6.0", hubPlatform)]
 	if got, _ := release.FileSHA256(arch); got != want {
@@ -78,6 +79,21 @@ func TestUpdateCheckStagesAndAppliesHub(t *testing.T) {
 	st := u.Status(context.Background())
 	if !st.Available || st.Latest != "0.6.0" {
 		t.Fatalf("status %+v", st)
+	}
+}
+
+// A release with another database schema is not installed; the error tells the user to
+// set up a fresh home instead of being reported as a release that failed to start.
+func TestSchemaChangeErr(t *testing.T) {
+	if err := schemaChangeErr("0.7.0", "/h/.syre", "abc", "abc", nil); err != nil {
+		t.Fatalf("same schema: %v", err)
+	}
+	err := schemaChangeErr("0.7.0", "/h/.syre", "abc", "def", nil)
+	if err == nil || !strings.Contains(err.Error(), "delete your Syre home (/h/.syre)") || !strings.Contains(err.Error(), "syre setup") {
+		t.Fatalf("schema change: %v", err)
+	}
+	if err := schemaChangeErr("0.7.0", "/h/.syre", "abc", "", errors.New("unknown command")); err == nil {
+		t.Fatal("an unreadable schema was accepted")
 	}
 }
 
@@ -116,7 +132,7 @@ func TestUpdateDevHubIsUnsupported(t *testing.T) {
 func TestUpdateMachine(t *testing.T) {
 	site := updateSite(t)
 	linux := release.Platform{OS: "linux", Arch: "amd64"}
-	if err := site.Publish("0.6.0", []release.Platform{linux}, map[string][]byte{"syre": bytes.Repeat([]byte("h"), 3<<20), "syred": []byte("d")}, true); err != nil {
+	if err := site.Publish("0.6.0", []release.Platform{linux}, map[string][]byte{"syre": []byte("h"), "syred": bytes.Repeat([]byte("d"), 3<<20)}, true); err != nil {
 		t.Fatal(err)
 	}
 	th := updateHub(t, site, "0.6.0")
@@ -137,7 +153,7 @@ func TestUpdateMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Version != "0.6.0" || req.Archive != release.ArchiveName("0.6.0", linux) || req.Size == 0 {
+	if req.Version != "0.6.0" || req.Archive != release.SyredArchiveName("0.6.0", linux) || req.Size == 0 {
 		t.Fatalf("worker.update %+v", req)
 	}
 	sums, err := release.ParseSums([]byte(req.Sums), req.SumsSig)

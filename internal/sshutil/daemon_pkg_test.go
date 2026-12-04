@@ -110,8 +110,8 @@ func TestBootstrapDownloadsCachesAndUpdatesOutdatedRemote(t *testing.T) {
 	if _, err := os.Stat(scp1[len(scp1)-2]); !os.IsNotExist(err) {
 		t.Fatalf("temp extracted binary %s was not cleaned up", scp1[len(scp1)-2])
 	}
-	// Compressed archive must be cached in CacheDir/<ver>/.
-	cachedArc := filepath.Join(cacheDir, "0.7.0", "syre_0.7.0_linux_amd64.tar.gz")
+	// The compressed syred archive must be cached in CacheDir/<ver>/.
+	cachedArc := filepath.Join(cacheDir, "0.7.0", "syred_0.7.0_linux_amd64.tar.gz")
 	if _, err := os.Stat(cachedArc); err != nil {
 		t.Fatalf("expected compressed archive in cache: %v", err)
 	}

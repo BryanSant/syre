@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -27,6 +29,16 @@ type testHub struct {
 	dbPath string
 
 	stopOnce sync.Once
+}
+
+// mustNewServer is NewServer for tests: it fails the test on a startup error.
+func mustNewServer(t testing.TB, cfg config.ControllerConfig, st store.Store, logger *slog.Logger, version string) *Server {
+	t.Helper()
+	srv, err := NewServer(cfg, st, logger, version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv
 }
 
 func newTestHub(t *testing.T) *testHub {
@@ -109,7 +121,14 @@ func testWorkerInfo(id, name string) protocol.WorkerInfo {
 		Isolation:     "host",
 		Agents:        []string{"mock"},
 		MaxConcurrent: 4,
+		Facts:         testMachineFacts(),
 	}
+}
+
+// testMachineFacts are the facts a fake syred reports in worker.hello (every syred
+// reports some): 8 cores and 32 GiB, a hardware hard cap of 4.
+func testMachineFacts() *protocol.MachineFacts {
+	return &protocol.MachineFacts{OSName: "linux", CPUCores: 8, RAMTotalMB: 32768}
 }
 
 // dialWorker connects and sends worker.hello without waiting for registration.
@@ -123,6 +142,9 @@ func (th *testHub) dialWorker(t *testing.T, info protocol.WorkerInfo, active []p
 func (th *testHub) dialWorkerOpts(t *testing.T, info protocol.WorkerInfo, active []protocol.ActiveTaskInfo, paused bool) *fakeWorker {
 	t.Helper()
 	fw := th.dialPeer(t, "/ws/worker", paused)
+	if info.Facts == nil {
+		info.Facts = testMachineFacts()
+	}
 	fw.send(protocol.MsgWorkerHello, protocol.WorkerHelloPayload{Worker: info, ActiveTasks: active})
 	return fw
 }

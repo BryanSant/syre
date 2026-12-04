@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionActivity } from '../models/activity.models';
 import { ChatSession, DEFAULT_PROJECT_ID, Project, Repo, Task, Worker } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
-import { activityFromTaskStatus, bucketOf, groupWork, heatLevelOf, normalizeRemoteUrl, nowTitle, projectForPath, taskNow, taskTitle } from './activity-logic';
+import { activityFromTaskStatus, bucketOf, groupWork, loadLevelOf, normalizeRemoteUrl, nowTitle, projectForPath, taskNow, taskTitle } from './activity-logic';
 import { ActivityStore } from './activity.store';
 import { FleetStore } from './fleet.store';
 import { OrchestratorStore } from './orchestrator.store';
@@ -14,7 +14,7 @@ const proj = (id: string, name: string, extra: Partial<Project> = {}): Project =
   ({ id, sid: 'p-' + id, name, is_default: false, created_at: '', ...extra }) as Project;
 const defProj = { id: 'def', sid: 'p-def', name: 'Default Project', is_default: true, created_at: '' } as Project;
 const repo = (projectId: string, name: string): Repo =>
-  ({ id: 'r-' + name, sid: 'r', project_id: projectId, name, remote_url: `https://github.com/org/${name}.git`, created_at: '' }) as Repo;
+  ({ id: 'r-' + name, sid: 'r', project_ids: [projectId], name, remote_url: `https://github.com/org/${name}.git`, created_at: '' }) as Repo;
 
 function task(id: string, status: Task['status'], extra: Partial<Task> = {}): Task {
   return {
@@ -89,10 +89,10 @@ describe('activity logic', () => {
   });
 
   it('maps load scores to levels at the documented thresholds', () => {
-    expect(heatLevelOf(0.39)).toBe('light');
-    expect(heatLevelOf(0.4)).toBe('medium');
-    expect(heatLevelOf(0.75)).toBe('medium');
-    expect(heatLevelOf(0.76)).toBe('heavy');
+    expect(loadLevelOf(0.39)).toBe('light');
+    expect(loadLevelOf(0.4)).toBe('medium');
+    expect(loadLevelOf(0.75)).toBe('medium');
+    expect(loadLevelOf(0.76)).toBe('heavy');
   });
 
   it('normalizes git remote URLs and resolves projectForPath via reported checkouts', () => {
@@ -304,7 +304,6 @@ describe('WorkStore + ActivityStore', () => {
       {
         id: 'r-solo',
         sid: 'r-solo',
-        project_id: 'p1',
         project_ids: ['p1', DEFAULT_PROJECT_ID],
         name: 'solo',
         remote_url: 'https://github.com/acme/solo.git',
@@ -313,7 +312,6 @@ describe('WorkStore + ActivityStore', () => {
       {
         id: 'r-shared',
         sid: 'r-shared',
-        project_id: 'p1',
         project_ids: ['p1', 'p2'],
         name: 'shared',
         remote_url: 'https://github.com/acme/shared.git',
@@ -376,12 +374,12 @@ describe('WorkStore + ActivityStore', () => {
   it('FleetStore.removeProject keeps shared repos linked to remaining projects', () => {
     fleet.projects.set([proj(DEFAULT_PROJECT_ID, 'Ad-hoc', { is_default: true }), proj('p1', 'Alpha'), proj('p2', 'Beta')]);
     fleet.repos.set([
-      { id: 'r-shared', sid: 'r-s', project_id: 'p1', project_ids: ['p1', 'p2'], name: 'shared', remote_url: 'https://github.com/acme/shared.git', created_at: '' },
-      { id: 'r-only', sid: 'r-o', project_id: 'p1', project_ids: ['p1'], name: 'only', remote_url: 'https://github.com/acme/only.git', created_at: '' },
+      { id: 'r-shared', sid: 'r-s', project_ids: ['p1', 'p2'], name: 'shared', remote_url: 'https://github.com/acme/shared.git', created_at: '' },
+      { id: 'r-only', sid: 'r-o', project_ids: ['p1'], name: 'only', remote_url: 'https://github.com/acme/only.git', created_at: '' },
     ]);
     fleet.removeProject('p1');
-    expect(fleet.repos().map((r) => ({ id: r.id, project_id: r.project_id, project_ids: r.project_ids }))).toEqual([
-      { id: 'r-shared', project_id: 'p2', project_ids: ['p2'] },
+    expect(fleet.repos().map((r) => ({ id: r.id, project_ids: r.project_ids }))).toEqual([
+      { id: 'r-shared', project_ids: ['p2'] },
     ]);
   });
 });

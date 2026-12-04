@@ -127,7 +127,7 @@ func TestKaTrackerRoundTrip(t *testing.T) {
 	}
 
 	// Syre leases A: ka shows it in progress with a read-only syre claim.
-	if err := st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "demo", RemoteURL: "https://example.com/demo.git"}); err != nil {
+	if err := st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "demo", RemoteURL: "https://example.com/demo.git"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := st.ListRepos(ctx, proj.ID)

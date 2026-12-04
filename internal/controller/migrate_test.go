@@ -186,8 +186,8 @@ func (r *migrateRig) checkNewTask(t *testing.T, res MigrateResult) store.Task {
 		!strings.Contains(rows[0].Detail, "Migrated from sender") {
 		t.Fatalf("new task's attempts %+v (prev %s)", rows, prev[0].ID)
 	}
-	if res.Attempt != 2 || res.AttemptID != rows[0].ID || res.PrevAttemptID != prev[0].ID || res.Resumed {
-		t.Fatalf("result attempt %d %s prev %s resumed %v", res.Attempt, res.AttemptID, res.PrevAttemptID, res.Resumed)
+	if res.Attempt != 2 || res.AttemptID != rows[0].ID || res.PrevAttemptID != prev[0].ID || !strings.Contains(res.ResumeNote, "new session") {
+		t.Fatalf("result attempt %d %s prev %s resume note %q", res.Attempt, res.AttemptID, res.PrevAttemptID, res.ResumeNote)
 	}
 	return nt
 }
@@ -480,9 +480,6 @@ func TestHandoffNoteListsFilesAndUpdates(t *testing.T) {
 	}
 	if strings.Contains(note, "noise") {
 		t.Fatalf("note has output noise:\n%s", note)
-	}
-	if ok, why := resumesAcrossMachines("claude"); ok || !strings.Contains(why, "new session") {
-		t.Fatalf("resume %v %q", ok, why)
 	}
 }
 

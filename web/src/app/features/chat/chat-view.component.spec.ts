@@ -69,6 +69,8 @@ describe('ChatViewComponent queued new chat / clear', () => {
           useValue: {
             watchChat: vi.fn(() => vi.fn()),
             send: vi.fn(() => true),
+            onAgentLoginEvent: vi.fn(() => vi.fn()),
+            cancelAgentLogin: vi.fn(() => true),
             sendChatMessage: vi.fn(() => true),
           },
         },
@@ -314,16 +316,16 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(indicator.querySelector('.sy-working-wrench')).toBeTruthy();
   });
 
-  it('snaps to the bottom with the user prompt and working spinner visible when submitting while scrolled up (legacy API chat)', async () => {
-    const legacyChat: ChatSession = {
+  it('snaps to the bottom with the user prompt and working spinner visible when submitting while scrolled up (API-key orchestrator chat)', async () => {
+    const apiChat: ChatSession = {
       ...sampleChat,
-      id: 'legacy-1',
+      id: 'api-1',
       backend: 'api',
       agent: undefined,
       fleet_tools: false,
     };
-    orch.sessions.set([legacyChat]);
-    orch.activeSessionId.set('legacy-1');
+    orch.sessions.set([apiChat]);
+    orch.activeSessionId.set('api-1');
     const socket = TestBed.inject(SyreSocketService);
     vi.spyOn(socket, 'sendChatMessage').mockImplementation((sessionId, content) => {
       orch.beginSend(sessionId, content);
@@ -349,13 +351,13 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(root.querySelector('[data-testid="jump-latest"]')).toBeTruthy();
 
     height = 2100;
-    await fixture.componentInstance.submit({ text: 'Legacy prompt', attachments: [] });
+    await fixture.componentInstance.submit({ text: 'API prompt', attachments: [] });
     fixture.detectChanges();
     await fixture.whenStable();
 
     expect(scroller.scrollTop).toBe(2100);
     expect(root.querySelector('[data-testid="jump-latest"]')).toBeNull();
-    expect(root.querySelector('[data-testid="user-bubble"]')?.textContent).toContain('Legacy prompt');
+    expect(root.querySelector('[data-testid="user-bubble"]')?.textContent).toContain('API prompt');
     expect(root.querySelector('[data-testid="working-indicator"] .sy-working-wrench')).toBeTruthy();
   });
 

@@ -89,7 +89,7 @@ export class ControlStore {
     try {
       this.pause.set(normalizePause(await this.api.getFleetPause()));
     } catch {
-      // older hub or transient: keep the current state
+      // transient: keep the current state
     }
   }
 

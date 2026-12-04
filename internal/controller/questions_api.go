@@ -131,19 +131,6 @@ func decisionTime(q store.Question) time.Time {
 func (s *Server) handleListQuestions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	chatID := resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id")))
-	if q.Get("status") == "decisions" {
-		days := 30
-		if n, err := strconv.Atoi(q.Get("days")); err == nil && n > 0 && n <= 365 {
-			days = n
-		}
-		views, err := s.hub.questionDecisions(r.Context(), days, chatID)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"questions": views})
-		return
-	}
 	all := q.Get("status") == "all"
 	views, err := s.hub.questionQueue(r.Context(), all, chatID)
 	if err != nil {

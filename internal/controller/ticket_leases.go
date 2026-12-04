@@ -859,7 +859,8 @@ func (h *Hub) stopTicketChatsWithGrace(ctx context.Context, ticketID string, gra
 }
 
 // renewWorkerTicketLeases extends leases for every ticket leased to workerID whose
-// chat session (or legacy task) is currently active in the worker's heartbeat.
+// task (or the chat session running it) is currently active in the worker's heartbeat.
+// Fleet leases always carry their task id (ClaimTicket and MoveTicketLease require it).
 func (h *Hub) renewWorkerTicketLeases(ctx context.Context, workerID string, activeTaskIDs, activeChatIDs []string, now time.Time) {
 	if workerID == "" || (len(activeTaskIDs) == 0 && len(activeChatIDs) == 0) {
 		return
@@ -878,25 +879,14 @@ func (h *Hub) renewWorkerTicketLeases(ctx context.Context, workerID string, acti
 	}
 	var ticketIDs []string
 	for _, tk := range leased {
-		if tk.Lease == nil {
+		if tk.Lease == nil || tk.Lease.TaskID == "" {
 			continue
 		}
-		alive := false
-		if tk.Lease.TaskID != "" {
-			if cs, err := h.store.GetChatSessionByTaskID(ctx, tk.Lease.TaskID); err == nil {
-				alive = activeChats[cs.ID]
-			} else {
-				alive = activeTasks[tk.Lease.TaskID]
-			}
-		} else if sessions, err := h.store.ListChatSessionsByTicket(ctx, tk.ID); err == nil && len(sessions) > 0 {
-			for _, cs := range sessions {
-				if activeChats[cs.ID] {
-					alive = true
-					break
-				}
-			}
+		var alive bool
+		if cs, err := h.store.GetChatSessionByTaskID(ctx, tk.Lease.TaskID); err == nil {
+			alive = activeChats[cs.ID]
 		} else {
-			alive = true
+			alive = activeTasks[tk.Lease.TaskID]
 		}
 		if alive {
 			ticketIDs = append(ticketIDs, tk.ID)

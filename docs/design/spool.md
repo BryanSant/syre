@@ -148,7 +148,7 @@ only after the replay delivered every event it had.
 
 ## Bounds and compaction
 
-Budget: `spool.max_mb` (default 256) and `spool.max_age_days` (default 14) in syred's YAML.
+Budget: `spool.max_mb` (default 256) and `spool.max_age_days` (default 14) in syred's config (`[spool]` in `syred.toml`).
 When an append finds the spool over budget (at most every 5 s), compaction rewrites sealed
 segments, oldest first, one level at a time, stopping as soon as it is within budget:
 

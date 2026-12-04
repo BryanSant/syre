@@ -11,8 +11,7 @@ import (
 )
 
 // DefaultEnv returns the current user's environment. Config, logs and the task record
-// go in the Syre home, %USERPROFILE%\.syre (SYR-EBTWV; older versions used
-// %LOCALAPPDATA%\syre).
+// go in the Syre home, %USERPROFILE%\.syre (SYR-EBTWV).
 func DefaultEnv() (Env, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {

@@ -51,12 +51,6 @@ func TestObservedSessionStaysDoneWithoutNewActivity(t *testing.T) {
 	if got := report("b", "idle", protocol.ActivityNone); got != protocol.TaskStatusIdle {
 		t.Fatalf("a still open session stayed ended after a reconnect: %s", got)
 	}
-
-	// Older workers and hooks send no activity: they reopen as before.
-	report("c", "done", protocol.ActivityNone)
-	if got := report("c", "idle", ""); got != protocol.TaskStatusIdle {
-		t.Fatalf("a report without activity did not reopen: %s", got)
-	}
 }
 
 func TestObservedSessionTitleRetitleAndPush(t *testing.T) {
@@ -249,6 +243,15 @@ func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
 	if act.Subagents[0].ID != "ext:child-claude-p" || act.Subagents[0].State != protocol.ActivityWorking {
 		t.Fatalf("unexpected folded subagent: %+v", act.Subagents[0])
 	}
+	// The jobs dock reads activity.jobs: the folded child is an agent job there too.
+	if len(act.Jobs) != 1 || act.Jobs[0].ID != "ext:child-claude-p" || act.Jobs[0].Kind != protocol.JobAgent ||
+		act.Jobs[0].State != protocol.ActivityWorking || act.Jobs[0].Label != "Bash: jt.sh" {
+		t.Fatalf("expected the folded child as an agent job, got %+v", act.Jobs)
+	}
+	// A worker's jobs report for the parent keeps the folded job beside its own.
+	if got := withFoldedJobs([]protocol.BackgroundJob{{ID: "call-1", Kind: protocol.JobShell}}, act.Jobs); len(got) != 2 || got[1].ID != "ext:child-claude-p" {
+		t.Fatalf("worker jobs report dropped the folded job: %+v", got)
+	}
 
 	// 3. Parent status update preserves folded subagents (keepDetail).
 	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
@@ -264,6 +267,9 @@ func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
 	if len(act.Subagents) != 1 || act.Subagents[0].ID != "ext:child-claude-p" {
 		t.Fatalf("expected parent status update to preserve folded subagents, got %+v", act.Subagents)
 	}
+	if len(act.Jobs) != 1 || act.Jobs[0].ID != "ext:child-claude-p" {
+		t.Fatalf("expected parent status update to preserve the folded job, got %+v", act.Jobs)
+	}
 
 	// 4. Child finishes (idle/done) -> removed from parent's Subagents.
 	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
@@ -278,6 +284,9 @@ func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
 	act, _ = th.h.sessionActivity("task:" + parent.ID)
 	if len(act.Subagents) != 0 {
 		t.Fatalf("expected folded subagent to be removed on done, got %+v", act.Subagents)
+	}
+	if len(act.Jobs) != 0 {
+		t.Fatalf("expected the folded job to be removed on done, got %+v", act.Jobs)
 	}
 
 	// 5. Transcript-backed cross-agent child (grok under claude) creates a real task linked via ParentTaskID.

@@ -191,7 +191,7 @@ export function agentDisplayName(agent: string | undefined): string {
 export function heatTextColor(h: number | null): string {
   if (h == null) return 'var(--sy-text-muted)';
   const l = loadLevelOf(h);
-  return l === 'light' ? 'var(--sy-heat-cool)' : l === 'medium' ? 'var(--sy-heat-warm)' : 'var(--sy-heat-hot)';
+  return l === 'light' ? 'var(--sy-heat-light)' : l === 'medium' ? 'var(--sy-heat-medium)' : 'var(--sy-heat-heavy)';
 }
 
 /** "desk · medium 55% · cpu" (or "desk · no load data"). */

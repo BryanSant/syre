@@ -30,12 +30,12 @@ import (
 
 // Load levels and thresholds.
 const (
-	HeatCool = "light"
-	HeatWarm = "medium"
-	HeatHot  = "heavy"
+	HeatLight  = "light"
+	HeatMedium = "medium"
+	HeatHeavy  = "heavy"
 
-	HeatWarmAt = 0.4
-	HeatHotAt  = 0.75
+	HeatMediumAt = 0.4
+	HeatHeavyAt  = 0.75
 )
 
 // Heat causes.
@@ -52,8 +52,6 @@ const (
 	HeatTauUp   = 4 * time.Second
 	HeatTauDown = 35 * time.Second
 	HeatSnapAt  = 0.85
-	// HeatTau is kept as an alias for HeatTauDown for callers/tests referencing it.
-	HeatTau = HeatTauDown
 )
 
 // WorkerHeat is a machine's heat as shown in the fleet views.
@@ -61,7 +59,7 @@ type WorkerHeat struct {
 	// Score is the smoothed 0..1 score; Raw the latest unsmoothed one.
 	Score float64 `json:"score"`
 	Raw   float64 `json:"raw"`
-	Level string  `json:"level"` // cool | warm | hot
+	Level string  `json:"level"` // light | medium | heavy
 	// Cause is the component that dominates the raw score: cpu, mem, gpu or slots.
 	Cause string `json:"cause"`
 	// Components are the latest 0..1 component values (absent when unknown).
@@ -71,19 +69,19 @@ type WorkerHeat struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// HeatLevel maps a score to cool / warm / hot.
 // RawHeat is the unsmoothed score of components and its dominant cause (syred's tray
 // computes its own machine's heat with it).
 func RawHeat(c map[string]float64) (float64, string) { return rawHeat(c) }
 
+// HeatLevel maps a score to light / medium / heavy.
 func HeatLevel(score float64) string {
 	switch {
-	case score > HeatHotAt:
-		return HeatHot
-	case score >= HeatWarmAt:
-		return HeatWarm
+	case score > HeatHeavyAt:
+		return HeatHeavy
+	case score >= HeatMediumAt:
+		return HeatMedium
 	default:
-		return HeatCool
+		return HeatLight
 	}
 }
 
@@ -225,7 +223,7 @@ func (h *Hub) updateHeatWithHeadroom(workerID string, m *protocol.WorkerMetrics,
 	full := comps[HeatCauseSlots] >= 1
 	ramSaturated := (hr != nil && hr.RAMMB < capacity.SmallClassPeakMB) || comps[HeatCauseMem] >= 0.90
 	coolingDown := hr != nil && hr.ShedCooldownUntil != nil && now.Before(*hr.ShedCooldownUntil)
-	if coolingDown && cause == HeatCauseCPU && comps[HeatCauseCPU] < HeatHotAt {
+	if coolingDown && cause == HeatCauseCPU && comps[HeatCauseCPU] < HeatHeavyAt {
 		cause = HeatCauseMem
 	}
 	h.heat.mu.Lock()
@@ -235,9 +233,9 @@ func (h *Hub) updateHeatWithHeadroom(workerID string, m *protocol.WorkerMetrics,
 	}
 	prev, had := h.heat.workers[workerID]
 	score := SmoothHeat(prev.heat.Score, had, raw, now.Sub(prev.at))
-	if (full || ramSaturated || coolingDown) && score <= HeatHotAt {
+	if (full || ramSaturated || coolingDown) && score <= HeatHeavyAt {
 		// Unschedulable (full, RAM saturated, or cooling down after shed): never cooler than heavy.
-		score = math.Max(score, HeatHotAt+0.01)
+		score = math.Max(score, HeatHeavyAt+0.01)
 	}
 	score = math.Round(clamp01(score)*1000) / 1000
 	wh := WorkerHeat{

@@ -154,9 +154,6 @@ type Watch struct {
 	RolledBack string
 	Kind       string // running.KindHub or running.KindSyred
 	Timeout    time.Duration
-	// DBBackup and DB: the hub's database copy taken before the swap and the database
-	// it restores on a rollback (the new hub may have migrated it).
-	DBBackup, DB string
 }
 
 func (w *Watch) args() []string {
@@ -166,7 +163,7 @@ func (w *Watch) args() []string {
 	return []string{
 		"--confirm", w.Confirm, "--new-version", w.Version, "--previous", w.Previous,
 		"--target", w.Target, "--rolled-back", w.RolledBack, "--kind", w.Kind,
-		"--timeout", w.Timeout.String(), "--db-backup", w.DBBackup, "--db", w.DB,
+		"--timeout", w.Timeout.String(),
 	}
 }
 
@@ -337,9 +334,6 @@ func (h Helper) watch(ctx context.Context, alive func(int) bool) error {
 		}
 		if Confirmed(w.Confirm, w.Version) {
 			removeSelfCopy(w.Previous)
-			if w.DBBackup != "" {
-				_ = os.Remove(w.DBBackup)
-			}
 			return nil
 		}
 		select {
@@ -351,8 +345,8 @@ func (h Helper) watch(ctx context.Context, alive func(int) bool) error {
 	if cur, err := FileSHA256(w.Target); err == nil && watched != "" && cur != watched {
 		return nil // superseded at the last moment
 	}
-	// The new binary did not come up: stop it, put the old binary (and the database the
-	// new one may have migrated) back, and start the old one.
+	// The new binary did not come up: stop it, put the old binary back, and start the old
+	// one.
 	if h.Service != nil && h.Services != nil {
 		_ = h.Services.Stop(ctx, *h.Service)
 	} else {
@@ -371,33 +365,12 @@ func (h Helper) watch(ctx context.Context, alive func(int) bool) error {
 	if err := ReplaceExecutable(w.Previous, w.Target); err != nil {
 		return fmt.Errorf("roll back %s: %w", w.Target, err)
 	}
-	if err := restoreDB(w.DBBackup, w.DB); err != nil {
-		return err
-	}
 	_ = writeMarker(w.RolledBack, RollBack{Version: w.Version, At: time.Now().UTC(),
 		Reason: fmt.Sprintf("the new version did not start within %s", timeout)})
 	if h.Service != nil && h.Services != nil {
 		return h.start(ctx)
 	}
 	return spawnDetached(w.Target, h.Args...)
-}
-
-// restoreDB puts a database backup back (with no stale write-ahead log beside it).
-func restoreDB(backup, db string) error {
-	if backup == "" || db == "" {
-		return nil
-	}
-	if _, err := os.Stat(backup); err != nil {
-		return nil
-	}
-	for _, suffix := range []string{"-wal", "-shm"} {
-		_ = os.Remove(db + suffix)
-	}
-	if err := ReplaceExecutable(backup, db); err != nil {
-		return fmt.Errorf("restore the database from %s: %w", backup, err)
-	}
-	_ = os.Chmod(db, 0o600)
-	return nil
 }
 
 func spawnPlain(name string, args ...string) *exec.Cmd {

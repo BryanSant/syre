@@ -24,9 +24,9 @@ func TestProjectForPathAndExternalSessionInference(t *testing.T) {
 	projs, _ := th.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
 	if err := th.st.CreateRepo(ctx, store.Repo{
-		ProjectID: proj.ID,
-		Name:      "service",
-		RemoteURL: "https://github.com/Acme/Service.git",
+		ProjectIDs: []string{proj.ID},
+		Name:       "service",
+		RemoteURL:  "https://github.com/Acme/Service.git",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestTicketPlacementLocalityPreference(t *testing.T) {
 	projs, _ := th.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
 	if err := th.st.CreateRepo(ctx, store.Repo{
-		ProjectID:     proj.ID,
+		ProjectIDs:    []string{proj.ID},
 		Name:          "api",
 		RemoteURL:     "https://github.com/acme/api.git",
 		DefaultBranch: "main",
@@ -95,7 +95,7 @@ func TestTicketPlacementLocalityPreference(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := th.st.CreateRepo(ctx, store.Repo{
-		ProjectID:     proj.ID,
+		ProjectIDs:    []string{proj.ID},
 		Name:          "web",
 		RemoteURL:     "https://github.com/acme/web.git",
 		DefaultBranch: "develop",
@@ -129,6 +129,8 @@ func TestTicketPlacementLocalityPreference(t *testing.T) {
 	// Worker w-remote has higher disk free (would normally win tie-break) but only 1 checkout.
 	wRemoteInfo := testWorkerInfo("w-remote", "remote-box")
 	wRemoteInfo.Facts = &protocol.MachineFacts{
+		CPUCores:   8,
+		RAMTotalMB: 32768,
 		DiskFreeGB: 500,
 		Checkouts: []protocol.ReportedCheckout{
 			{Path: "/src/api", RemoteURL: "github.com/acme/api"},
@@ -139,6 +141,8 @@ func TestTicketPlacementLocalityPreference(t *testing.T) {
 	// Worker w-local has lower disk free but checkouts of BOTH bound repos -> must win by locality.
 	wLocalInfo := testWorkerInfo("w-local", "local-box")
 	wLocalInfo.Facts = &protocol.MachineFacts{
+		CPUCores:   8,
+		RAMTotalMB: 32768,
 		DiskFreeGB: 50,
 		Checkouts: []protocol.ReportedCheckout{
 			{Path: "/work/api", RemoteURL: "git@github.com:acme/api.git"},
@@ -257,7 +261,7 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := NewServer(config.ControllerConfig{NoAuth: true}, th.st, nil, "test")
+	srv := mustNewServer(t, config.ControllerConfig{NoAuth: true}, th.st, nil, "test")
 	srv.hub.Close()
 	srv.hub = th.h
 	req := httptest.NewRequest(http.MethodPatch, "/api/tickets/"+doneTk.ID, strings.NewReader(`{"status":"done"}`))

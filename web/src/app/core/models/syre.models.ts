@@ -546,8 +546,6 @@ export interface AddLocalWorkerResult {
 
 /** Per-host wake lock (caffeinate / systemd-inhibit / SetThreadExecutionState). */
 export interface WorkerWakeLock {
-  /** The worker's syred reports wake lock state (older builds never do). */
-  supported: boolean;
   /** Hub-side wish for this host; absent when nobody asked. */
   desired?: boolean;
   active: boolean;
@@ -614,9 +612,8 @@ export interface Repo {
   id: string;
   /** Short user-facing ID (shown in the UI); `id` (UUIDv7) keys all state. */
   sid: string;
-  project_id: string;
   /** All project IDs linked to this repo (many-to-many). */
-  project_ids?: string[];
+  project_ids: string[];
   name: string;
   remote_url: string;
   default_branch?: string;
@@ -626,36 +623,30 @@ export interface Repo {
   created_at: string;
 }
 
-/** All project IDs linked to a repo (falling back to single project_id when project_ids is absent). */
-export function repoProjectIds(repo: Pick<Repo, 'project_id' | 'project_ids'>): string[] {
-  if (repo.project_ids && repo.project_ids.length > 0) return repo.project_ids;
-  return repo.project_id ? [repo.project_id] : [];
-}
-
 /** Whether a repo is linked to projectId. */
-export function repoBelongsToProject(repo: Pick<Repo, 'project_id' | 'project_ids'>, projectId: string): boolean {
+export function repoBelongsToProject(repo: Pick<Repo, 'project_ids'>, projectId: string): boolean {
   if (!projectId) return false;
-  return repoProjectIds(repo).includes(projectId);
+  return repo.project_ids.includes(projectId);
 }
 
 /** Unique non-default project IDs linked to a repo. */
-export function repoNonDefaultProjectIds(repo: Pick<Repo, 'project_id' | 'project_ids'>): string[] {
+export function repoNonDefaultProjectIds(repo: Pick<Repo, 'project_ids'>): string[] {
   const seen = new Set<string>();
-  for (const pid of repoProjectIds(repo)) {
+  for (const pid of repo.project_ids) {
     if (pid && pid !== DEFAULT_PROJECT_ID) seen.add(pid);
   }
   return Array.from(seen);
 }
 
 /** Sole non-default project ID for a repo, or null if it belongs only to Ad-hoc or is shared across >1 non-default projects. */
-export function unambiguousRepoProjectId(repo: Pick<Repo, 'project_id' | 'project_ids'>): string | null {
+export function unambiguousRepoProjectId(repo: Pick<Repo, 'project_ids'>): string | null {
   const nonDef = repoNonDefaultProjectIds(repo);
   return nonDef.length === 1 ? nonDef[0] : null;
 }
 
 /** Whether a repo is linked to more than one project. */
-export function isSharedRepo(repo: Pick<Repo, 'project_id' | 'project_ids'>): boolean {
-  return repoProjectIds(repo).length > 1;
+export function isSharedRepo(repo: Pick<Repo, 'project_ids'>): boolean {
+  return repo.project_ids.length > 1;
 }
 
 export type TicketKind = 'initiative' | 'epic' | 'feature' | 'bug' | 'chore' | 'spike';
@@ -1120,7 +1111,7 @@ export interface AuditEvent {
   created_at: string;
   /** Authenticated identity: session user, Tailscale login, "token", "mcp", "orchestrator". */
   user: string;
-  /** Path the action came through: "rest" | "cli" | "mcp" | "orchestrator" | "legacy". */
+  /** Path the action came through: "rest" | "ws" | "cli" | "mcp" | "orchestrator" | "autopilot". */
   source?: string;
   action: string;
   worker_id?: string;
@@ -1187,7 +1178,7 @@ export interface ChatSession {
   created_at: string;
   updated_at: string;
   /** agent: a subscription agent CLI on a worker; api: the optional API-key orchestrator. */
-  backend?: 'agent' | 'api' | string;
+  backend: 'agent' | 'api';
   worker_id?: string;
   agent?: string;
   account_id?: string;
@@ -1344,7 +1335,7 @@ export interface FleetSnapshotResponse {
   machine_groups?: MachineGroup[];
 }
 
-/** POST /api/sessions `new_task`; the kind defaults to what the branch's type prefix implies. */
+/** POST /api/tasks `new_task`; the kind defaults to what the branch's type prefix implies. */
 export interface NewTaskSpec {
   title: string;
   kind?: TicketKind;

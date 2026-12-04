@@ -122,9 +122,9 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		defer w.close()
 
 		if err := th.st.CreateRepo(ctx, store.Repo{
-			ProjectID: store.DefaultProjectID,
-			Name:      "app",
-			RemoteURL: "https://example.com/app.git",
+			ProjectIDs: []string{store.DefaultProjectID},
+			Name:       "app",
+			RemoteURL:  "https://example.com/app.git",
 		}); err != nil {
 			t.Fatal(err)
 		}

@@ -392,7 +392,7 @@ func (s *Server) handleDeleteAgentSetupBinding(w http.ResponseWriter, r *http.Re
 
 // ResolveAgentSetup resolves the effective AgentSetupMode and canonical AgentProfile
 // using strict Ticket > Project > Machine > Global precedence (SYR-8WRQY).
-// Returns (nil, nil) when no bindings and no agent profiles exist.
+// Returns (nil, nil) when no binding applies.
 func (h *Hub) ResolveAgentSetup(ctx context.Context, ticketID, projectID, workerID string, ticketTags []string) (*protocol.AgentSetupSpec, error) {
 	if h == nil || h.store == nil {
 		return nil, nil
@@ -432,27 +432,13 @@ func (h *Hub) ResolveAgentSetup(ctx context.Context, ticketID, projectID, worker
 		}
 	}
 
-	// Fall back to default fleet profile if one exists and no explicit profile was bound.
+	// The fleet-wide default profile is the global binding; there is no implicit one.
 	var (
 		profPtr    *protocol.AgentProfile
 		mcpSecrets map[string]string
 		hash       string
 	)
-	if profileID == "" {
-		if def, err := h.store.GetAgentProfile(ctx, "prof_default_fleet"); err == nil {
-			profileID = def.ID
-			p := recordToAgentProfile(def)
-			profPtr = &p
-			hash = def.ContentHash
-			mcpSecrets, _ = h.openMCPSecrets(def.MCPSecretsEncrypted)
-		} else if def, err := h.store.GetAgentProfile(ctx, "Default Fleet Setup"); err == nil {
-			profileID = def.ID
-			p := recordToAgentProfile(def)
-			profPtr = &p
-			hash = def.ContentHash
-			mcpSecrets, _ = h.openMCPSecrets(def.MCPSecretsEncrypted)
-		}
-	} else {
+	if profileID != "" {
 		if rec, err := h.store.GetAgentProfile(ctx, profileID); err == nil {
 			profileID = rec.ID
 			p := recordToAgentProfile(rec)

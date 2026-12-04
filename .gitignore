@@ -10,7 +10,6 @@
 *.db-shm
 *.db-wal
 syre-secret.key
-syre-tokens.yaml
 syre-tokens.json
 .syre-worktrees/
 

@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SessionActivity, ShellInfo, SubagentActivity } from '../../../core/models/activity.models';
+import { SessionActivity } from '../../../core/models/activity.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { BackgroundJobsComponent } from './background-jobs.component';
@@ -10,77 +10,7 @@ import { JOB_LINGER_MS, elapsedText, endedWord, jobRows, jobSteps, jobsSummary, 
 const NOW = Date.parse('2026-11-29T16:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
 
-const shell = (pid: number, o: Partial<ShellInfo> = {}): ShellInfo => ({
-  pid,
-  command: `cmd ${pid}`,
-  started_at: iso(NOW - pid * 1000),
-  since: iso(NOW - 5000),
-  ...o,
-});
-const agent = (id: string, o: Partial<SubagentActivity> = {}): SubagentActivity => ({ id, title: `Agent ${id}`, state: 'working', since: iso(NOW - 2000), ...o });
 const activity = (o: Partial<SessionActivity> = {}): SessionActivity => ({ chat_id: 'c1', state: 'working', since: iso(NOW), at: iso(NOW), ...o });
-
-describe('background jobs logic', () => {
-  it('makes one row per shell (oldest first) and sub-agent, with readable titles and state words', () => {
-    const rows = jobRows(
-      activity({
-        shell_list: [
-          shell(3, { busy: true, summary: 'running tests', command: 'go test ./...' }),
-          shell(9, { command: 'tail -f log' }),
-          shell(1, { dangling: true }),
-        ],
-        subagents: [agent('t1', { state: 'thinking', label: 'Read file.go' })],
-      }),
-      NOW,
-    );
-    expect(rows.map((r) => [r.kind, r.title, r.line, r.word])).toEqual([
-      ['shell', 'tail -f log', '', 'idle'],
-      ['shell', 'running tests', 'go test ./...', 'running'],
-      ['shell', 'cmd 1', '', 'left running'],
-      ['agent', 'Agent t1', 'Read file.go', 'thinking'],
-    ]);
-    expect(rows[1].startedAt).toBe(NOW - 3000);
-  });
-
-  it('keeps first places, adds new jobs last, and lets a finished job linger before it leaves', () => {
-    const a = jobRows(activity({ shell_list: [shell(1)], subagents: [agent('x')] }), NOW);
-    const b = mergeJobs(a, jobRows(activity({ shell_list: [shell(2), shell(1)] }), NOW), NOW + 1000);
-    expect(b.map((r) => `${r.key.split(':')[0]}:${r.state}`)).toEqual(['shell:idle', 'agent:ended', 'shell:idle']);
-    expect(b[1].word).toBe('finished');
-    expect(b[2].shell?.pid).toBe(2);
-    const c = mergeJobs(b, jobRows(activity({ shell_list: [shell(2)] }), NOW), NOW + 2000);
-    expect(c.find((r) => r.shell?.pid === 1)?.word).toBe('exited');
-    expect(c.find((r) => r.kind === 'agent')).toBeTruthy();
-    const d = mergeJobs(c, jobRows(activity({ shell_list: [shell(2)] }), NOW), NOW + 1000 + JOB_LINGER_MS);
-    expect(d.map((r) => r.kind)).toEqual(['shell', 'shell']);
-    const t = NOW + 2000 + 2 * JOB_LINGER_MS;
-    const e = mergeJobs(d, [], t);
-    expect(e.map((r) => r.state)).toEqual(['ended']);
-    expect(mergeJobs(e, [], t + JOB_LINGER_MS)).toEqual([]);
-  });
-
-  it('keeps the start a sub-agent was first seen with when its state changes', () => {
-    const a = jobRows(activity({ subagents: [agent('x', { since: iso(NOW - 60_000) })] }), NOW);
-    const b = mergeJobs(a, jobRows(activity({ subagents: [agent('x', { state: 'speaking', since: iso(NOW) })] }), NOW), NOW);
-    expect(b[0].startedAt).toBe(NOW - 60_000);
-    expect(b[0].word).toBe('outputting');
-  });
-
-  it('shows three rows, live ones first, and counts the rest', () => {
-    const rows = jobRows(activity({ shell_list: [shell(5), shell(4), shell(3), shell(2, { busy: true })] }), NOW);
-    const v = visibleJobs(rows, false);
-    expect(v.hidden).toBe(1);
-    expect(v.shown.map((r) => r.shell?.pid)).toEqual([5, 4, 2]);
-    expect(visibleJobs(rows, true).shown).toHaveLength(4);
-  });
-
-  it('summarises and times jobs in words', () => {
-    const rows = jobRows(activity({ shell_list: [shell(1, { busy: true }), shell(2)], subagents: [agent('a')] }), NOW);
-    expect(jobsSummary(rows)).toBe('2 shells, 1 running · 1 sub-agent');
-    expect(jobsSummary([])).toBe('Nothing running');
-    expect([8_000, 192_000, 2 * 3600_000 + 5 * 60_000, 3 * 86400_000].map(elapsedText)).toEqual(['8s', '3m 12s', '2h 5m', '3d']);
-  });
-});
 
 const job = (id: string, o: Partial<BackgroundJob> = {}): BackgroundJob => ({
   id,
@@ -90,12 +20,56 @@ const job = (id: string, o: Partial<BackgroundJob> = {}): BackgroundJob => ({
   since: iso(NOW - 60_000),
   ...o,
 });
+const shell = (pid: number, o: Partial<BackgroundJob> = {}): BackgroundJob =>
+  job(`pid:${pid}`, { command: `cmd ${pid}`, state: 'idle', pid, proc_started_at: iso(NOW - pid * 1000), started_at: iso(NOW - pid * 1000), source: 'process', ...o });
+const agent = (id: string, o: Partial<BackgroundJob> = {}): BackgroundJob =>
+  job(id, { kind: 'agent', title: `Agent ${id}`, state: 'working', started_at: iso(NOW - 2000), since: iso(NOW - 2000), ...o });
+
+describe('background jobs logic', () => {
+  it('keeps first places, adds new jobs last, and lets a finished job linger before it leaves', () => {
+    const a = jobRows(activity({ jobs: [shell(1), agent('x')] }), NOW);
+    const b = mergeJobs(a, jobRows(activity({ jobs: [shell(2), shell(1)] }), NOW), NOW + 1000);
+    expect(b.map((r) => `${r.kind}:${r.state}`)).toEqual(['shell:idle', 'agent:ended', 'shell:idle']);
+    expect(b[1].word).toBe('finished');
+    expect(b[2].job.pid).toBe(2);
+    const c = mergeJobs(b, jobRows(activity({ jobs: [shell(2)] }), NOW), NOW + 2000);
+    expect(c.find((r) => r.job.pid === 1)?.word).toBe('exited');
+    expect(c.find((r) => r.kind === 'agent')).toBeTruthy();
+    const d = mergeJobs(c, jobRows(activity({ jobs: [shell(2)] }), NOW), NOW + 1000 + JOB_LINGER_MS);
+    expect(d.map((r) => r.kind)).toEqual(['shell', 'shell']);
+    const t = NOW + 2000 + 2 * JOB_LINGER_MS;
+    const e = mergeJobs(d, [], t);
+    expect(e.map((r) => r.state)).toEqual(['ended']);
+    expect(mergeJobs(e, [], t + JOB_LINGER_MS)).toEqual([]);
+  });
+
+  it('keeps the start a sub-agent was first seen with when its state changes', () => {
+    const a = jobRows(activity({ jobs: [agent('x', { started_at: iso(NOW - 60_000) })] }), NOW);
+    const b = mergeJobs(a, jobRows(activity({ jobs: [agent('x', { state: 'speaking', started_at: iso(NOW) })] }), NOW), NOW);
+    expect(b[0].startedAt).toBe(NOW - 60_000);
+    expect(b[0].word).toBe('outputting');
+  });
+
+  it('shows three rows, live ones first, and counts the rest', () => {
+    const rows = jobRows(activity({ jobs: [shell(5), shell(4), shell(3), shell(2, { state: 'running' })] }), NOW);
+    const v = visibleJobs(rows, false);
+    expect(v.hidden).toBe(1);
+    expect(v.shown.map((r) => r.job.pid)).toEqual([5, 4, 2]);
+    expect(visibleJobs(rows, true).shown).toHaveLength(4);
+  });
+
+  it('summarises and times jobs in words', () => {
+    const rows = jobRows(activity({ jobs: [shell(1, { state: 'running' }), shell(2), agent('a')] }), NOW);
+    expect(jobsSummary(rows)).toBe('2 shells, 1 running · 1 sub-agent');
+    expect(jobsSummary([])).toBe('Nothing running');
+    expect([8_000, 192_000, 2 * 3600_000 + 5 * 60_000, 3 * 86400_000].map(elapsedText)).toEqual(['8s', '3m 12s', '2h 5m', '3d']);
+  });
+});
 
 describe('background jobs from activity.jobs', () => {
-  it('prefers the reported jobs, in their order, with readable titles and results', () => {
+  it('makes one row per reported job, in their order, with readable titles and results', () => {
     const rows = jobRows(
       activity({
-        shell_list: [shell(99)],
         jobs: [
           job('tb', { command: 'go test ./...', summary: 'running Go tests', pid: 41, proc_started_at: iso(NOW - 59_000) }),
           job('ta', { kind: 'agent', title: 'Survey code', state: 'working', label: 'Search: SetShells' }),
@@ -164,8 +138,7 @@ describe('BackgroundJobsComponent', () => {
   it('shows collapsed rows that expand to the details, and +N more beyond three', () => {
     const { fixture, el } = mount(
       activity({
-        shell_list: [shell(1, { busy: true, command: 'go test ./...', summary: 'running tests' }), shell(2), shell(3)],
-        subagents: [agent('t1', { title: 'Survey code', label: 'Grep handleTaskEvent' })],
+        jobs: [shell(1, { state: 'running', command: 'go test ./...', summary: 'running tests' }), shell(2), shell(3), agent('t1', { title: 'Survey code', label: 'Grep handleTaskEvent' })],
       }),
     );
     const rows = () => [...el.querySelectorAll<HTMLElement>('[data-testid="background-job"]')];
@@ -190,7 +163,7 @@ describe('BackgroundJobsComponent', () => {
 
   it('kills a shell after confirming, by pid and start time', async () => {
     const shellAction = vi.fn().mockResolvedValue({ ok: true, shells: 1 });
-    const { fixture, el } = mount(activity({ shell_list: [shell(7, { busy: true })] }), { shellAction } as Partial<ApiClientService>);
+    const { fixture, el } = mount(activity({ jobs: [shell(7, { state: 'running' })] }), { shellAction } as Partial<ApiClientService>);
     const confirmSpy = vi.spyOn(TestBed.inject(ConfirmDialogService), 'confirm').mockResolvedValue(true);
     el.querySelector<HTMLButtonElement>('[data-testid="background-job"] button')!.click();
     fixture.detectChanges();
@@ -219,7 +192,7 @@ describe('BackgroundJobsComponent', () => {
   });
 
   it('marks a job that leaves the activity as finished instead of dropping it at once', () => {
-    const { fixture, el } = mount(activity({ subagents: [agent('t1')] }));
+    const { fixture, el } = mount(activity({ jobs: [agent('t1')] }));
     fixture.componentRef.setInput('activity', activity());
     fixture.detectChanges();
     const row = el.querySelector<HTMLElement>('[data-testid="background-job"]')!;

@@ -581,9 +581,6 @@ func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisam
 		}
 		repoName = repo.Name
 		candidateIDs = append(candidateIDs, repo.ProjectIDs...)
-		if len(candidateIDs) == 0 && repo.ProjectID != "" {
-			candidateIDs = append(candidateIDs, repo.ProjectID)
-		}
 	} else if remote := strings.TrimSpace(req.RemoteURL); remote != "" {
 		repo, err := s.store.GetRepoByRemoteURL(ctx, remote)
 		if err != nil {
@@ -591,9 +588,6 @@ func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisam
 		}
 		repoName = repo.Name
 		candidateIDs = append(candidateIDs, repo.ProjectIDs...)
-		if len(candidateIDs) == 0 && repo.ProjectID != "" {
-			candidateIDs = append(candidateIDs, repo.ProjectID)
-		}
 	}
 
 	for _, ref := range req.CandidateProjectIDs {

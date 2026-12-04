@@ -20,7 +20,7 @@ Running coding agent CLIs (`claude`, `codex`, `copilot`, `grok`, `agy`, `muse`) 
 4. **100% ToS-compliant:** Never automate consumer web login portals via headless browsers. All onboarding uses official CLI OAuth flows, RFC 8628 Device Authorization flows, paste-code flows, or API keys.
 5. **Deterministic over prompted:** Vault selection, lease delivery, cooldown state transitions, and sibling-profile failover run deterministically in Go with zero Orchestrator tokens spent.
 6. **Two explicit modes — Syre-managed execution vs. host observation:**
-   - **Syre-managed runs** (tickets and Syre Agent Chats) always run in isolated Syre-owned directories powered by vaulted `CredentialProfile`s (fully replacing worker-local `accounts:` YAML/wrappers for fleet dispatch).
+   - **Syre-managed runs** (tickets and Syre Agent Chats) always run in isolated Syre-owned directories powered by vaulted `CredentialProfile`s.
    - **Host observation** (`internal/worker/observe`) continues watching default host CLI directories (`~/.claude`, `~/.codex`, etc.) independently of the vault, and resuming an observed non-Syre session runs in **host-native mode** against its original host directory.
 
 ---

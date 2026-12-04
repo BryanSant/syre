@@ -229,18 +229,10 @@ type WorktreeInfo struct {
 	CreatedBranch bool // the branch did not exist before and was created for this worktree
 }
 
-// CreateWorktree creates an isolated git worktree at <repoRoot>/.syre-worktrees/<taskID>
-// checked out to branch (creating or resetting the branch from HEAD if needed).
-func CreateWorktree(ctx context.Context, repoRoot, taskID, branch string) (worktreePath string, baseSHA string, err error) {
-	info, err := CreateWorktreeInfo(ctx, repoRoot, taskID, branch)
-	if err != nil {
-		return "", "", err
-	}
-	return info.Path, info.BaseSHA, nil
-}
-
-// CreateWorktreeInfo is CreateWorktree but also reports whether the branch was created, so
-// a caller can undo the worktree (RemoveTaskWorktree) if the task then fails to launch.
+// CreateWorktreeInfo creates an isolated git worktree at <repoRoot>/.syre-worktrees/<taskID>
+// checked out to branch (creating or resetting the branch from HEAD if needed). It reports
+// whether the branch was created, so a caller can undo the worktree (RemoveTaskWorktree) if
+// the task then fails to launch.
 func CreateWorktreeInfo(ctx context.Context, repoRoot, taskID, branch string) (WorktreeInfo, error) {
 	worktreePath, err := WorktreePath(repoRoot, taskID)
 	if err != nil {

@@ -111,22 +111,6 @@ both services in it on purpose, so it also writes `syred_home` into that home's
 path given as a flag or env var is made absolute once at startup and logged; one in
 `hub.toml` is relative to `hub.toml`.
 
-A hub that finds a `syre.db` from an older version in its working directory says so in
-its log and leaves it alone; move it into the home, or pass `--db`, to keep it.
-
-**Upgrading an older install.** Older versions kept these files in the per-OS config dir
-(`~/Library/Application Support/syre`, `$XDG_CONFIG_HOME/syre` or `~/.config/syre`,
-`%APPDATA%\syre`, and syred's in `%LOCALAPPDATA%\syre`), with the hub's data in a `hub/`
-subdirectory. The first `syre` or `syred` run with the default home moves each file into
-`~/.syre` when the home lacks it, logs each move to stderr, leaves `README-syre-moved.txt`
-listing what went where, and re-points `hub.toml` and `local-hub.json` at the moved files.
-It never overwrites a file, never removes the old directories (services may use them as
-their working directory), and leaves the hub's database where it is while it looks open
-(a `syre.db-wal` or `-shm` next to it): stop that hub and run `syre` again. Services
-registered by an older version (`syred run --config <old>/syred.yaml`, `syre serve --config
-<old>/hub/hub.yaml`) keep working: a path into a migrated directory resolves to its new
-place. Run `syre setup` or `syred install` again to rewrite them with the new paths.
-
 `syre open` starts a hub that isn't running with a plain `syre serve` in the Syre home,
 so it uses `hub.toml` when there is one and otherwise listens on `127.0.0.1:8420` only.
 Without a `hub.toml`, a hub already answering on that port counts as this user's only if
@@ -135,10 +119,9 @@ where another user's hub holds 8420, `syre open` gives this user's hub the next 
 (8421, ...) and records it in `hub.toml` as `listen_addr`, instead of talking to the other
 user's hub.
 
-New configs use TOML. Existing YAML configs still load. `syre setup` copies
-an existing `hub.yaml` to `hub.toml`, and `syred install --config <old.yaml>`
-merges an existing worker config into the new service's TOML file. A hub starting
-with a legacy default tokens file copies the recovery key into `syre-tokens.json`.
+Configs are TOML (`hub.toml`, `syred.toml`); the CLI's and the hub's own state files are
+JSON. `syred install --config <file.toml>` merges an existing worker config into the
+service's config.
 
 ### Stopping the hub and syred
 
@@ -149,8 +132,7 @@ when it starts, with its pid, the process start time the OS reports and the logo
 service that runs it, and removes it when it exits. The stop commands act only on those
 records: a pid whose start time no longer matches belongs to another program now and is
 left alone (the record is removed), and another home's or another user's processes have
-no record in this home. A hub started by an older syre has no record; `syre stop` says
-so when this home's hub (it accepts the home's recovery key) still answers.
+no record in this home.
 
 A process started by hand is asked to shut down cleanly (SIGTERM; on Windows a stop
 request file, `<record>.stop`, that it watches), given 10 seconds, then killed. One run

@@ -10,6 +10,12 @@ import (
 	"testing"
 )
 
+// createWorktree is CreateWorktreeInfo returning just the path and base commit.
+func createWorktree(ctx context.Context, repoRoot, taskID, branch string) (string, string, error) {
+	info, err := CreateWorktreeInfo(ctx, repoRoot, taskID, branch)
+	return info.Path, info.BaseSHA, err
+}
+
 func TestValidateWorkdirAllowedRoots(t *testing.T) {
 	base := t.TempDir()
 	allowed := filepath.Join(base, "allowed")
@@ -82,7 +88,7 @@ func TestWorktreeAndCaptureSummary(t *testing.T) {
 		t.Fatalf("expected git repo")
 	}
 
-	wtPath, baseSHA, err := CreateWorktree(ctx, root, "task-1", "feat/test-wt")
+	wtPath, baseSHA, err := createWorktree(ctx, root, "task-1", "feat/test-wt")
 	if err != nil {
 		t.Fatalf("CreateWorktree error: %v", err)
 	}

@@ -593,9 +593,8 @@ func (s *Service) loadBoundedHistory(ctx context.Context, sessionID string, maxR
 // directly follows the assistant message that issued its call, and every
 // issued call has a result. Anywhere in the window (not only at its start) it
 // drops tool rows with no matching preceding call, and removes calls whose
-// results are missing (e.g. a turn interrupted mid-way, or legacy rows whose
-// tool calls failed to persist). Otherwise every later request in the session
-// would be rejected with HTTP 400.
+// results are missing (e.g. a turn interrupted mid-way). Otherwise every later
+// request in the session would be rejected with HTTP 400.
 func pairToolMessages(in []Message) []Message {
 	out := make([]Message, 0, len(in))
 	for i := 0; i < len(in); i++ {

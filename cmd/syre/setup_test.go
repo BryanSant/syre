@@ -57,7 +57,7 @@ func TestSystemPortsTellsWhoHoldsAPort(t *testing.T) {
 	hubPort := portOf(t, base)
 
 	// Our hub: it accepts our recovery key.
-	if got := (systemPorts{tokensFiles: []string{filepath.Join(dir, "missing.yaml"), mine}}).Holder(ctx, hubPort); got != setup.PortOwnHub {
+	if got := (systemPorts{tokensFiles: []string{filepath.Join(dir, "missing.json"), mine}}).Holder(ctx, hubPort); got != setup.PortOwnHub {
 		t.Errorf("own hub: %v", got)
 	}
 	// The same hub seen by a user with another key (or none): another user's hub.

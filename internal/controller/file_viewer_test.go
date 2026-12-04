@@ -99,7 +99,7 @@ func TestToolDetailStrippedStoredAndServed(t *testing.T) {
 	} {
 		reqs := serveOnce(t, fw, protocol.MsgFSRead, func(protocol.FSReadRequest) any { return c.res })
 		code, raw := cs.api(t, http.MethodGet, "/api/chats/"+chat.ID+"/file?path="+url.QueryEscape("/work/repo/a.txt"), nil)
-		if req := <-reqs; req.Path != "/work/repo/a.txt" || len(req.Roots) != 1 {
+		if req := <-reqs; req.Path != "/work/repo/a.txt" {
 			t.Fatalf("read request: %+v", req)
 		}
 		if code != c.code {
@@ -238,7 +238,7 @@ func TestChatImagesStrippedStoredAndServed(t *testing.T) {
 	} {
 		reqs := serveOnce(t, fw, protocol.MsgFSImage, func(protocol.FSImageRequest) any { return c.res })
 		code, raw := cs.api(t, http.MethodGet, "/api/chats/"+chat.ID+"/image?path="+url.QueryEscape("/work/repo/shot.png"), nil)
-		if req := <-reqs; req.Path != "/work/repo/shot.png" || len(req.Roots) != 1 || req.MaxBytes != protocol.ChatImageMax {
+		if req := <-reqs; req.Path != "/work/repo/shot.png" || req.MaxBytes != protocol.ChatImageMax {
 			t.Fatalf("image request: %+v", req)
 		}
 		if code != c.code {

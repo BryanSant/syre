@@ -200,7 +200,7 @@ func TestRemoveIdentitySharedHomeAndLastIdentity(t *testing.T) {
 	hostLog := a.in.LogPath("")
 	mustWriteFile(t, hostLog, "host log\n")
 	boxCfg := a.nohup("bocabox-1", 5101)
-	boxLog := strings.TrimSuffix(boxCfg, ".yaml") + ".log"
+	boxLog := strings.TrimSuffix(boxCfg, ".toml") + ".log"
 	mustWriteFile(t, boxLog, "box log\n")
 
 	hostFiles := populatePerIdentityFiles(t, stateDir, hostID)

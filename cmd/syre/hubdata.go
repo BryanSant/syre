@@ -3,21 +3,16 @@ package main
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/config"
-	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
 
-// Where a hub keeps its data when nothing says otherwise. `syre serve` used to default
-// --db to the relative "syre.db", so the database, tokens file and secret key landed in
-// whatever directory the hub happened to start in (SYR-M11SV). Everything per-user now
-// lives in the Syre home (SYR-EBTWV): ~/.syre, or --home / $SYRE_HOME (or
-// $SYRE_CONFIG_DIR), flat:
+// Where a hub keeps its data when nothing says otherwise. Everything per-user lives in
+// the Syre home (SYR-EBTWV): ~/.syre, or --home / $SYRE_HOME (or $SYRE_CONFIG_DIR), flat:
 //
 //	<home>/syre.db, syre-tokens.json, syre-secret.key   the hub's data
 //	<home>/hub.toml                                      read by `syre serve` without --config
@@ -95,9 +90,7 @@ func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 }
 
 // absPath makes an explicitly given path absolute (against the working directory, once,
-// at startup) and maps a path in an old config dir that was moved into the home to its
-// new place (services registered by an older syre: syrehome.Moved). note receives what
-// changed, for the log.
+// at startup). note receives what changed, for the log.
 func absPath(p, what string, note func(string)) string {
 	if p == "" {
 		return p
@@ -107,10 +100,6 @@ func absPath(p, what string, note func(string)) string {
 			note(fmt.Sprintf("%s %s is relative; using %s", what, p, abs))
 			p = abs
 		}
-	}
-	if moved := syrehome.Moved(p); moved != p {
-		note(fmt.Sprintf("%s %s was moved to the Syre home; using %s", what, p, moved))
-		p = moved
 	}
 	return p
 }
@@ -126,27 +115,3 @@ func absServePaths(cfg *config.ControllerConfig, note func(string)) {
 
 // errNoHome is serve's error when neither the home nor --db is known.
 var errNoHome = errors.New("cannot find the Syre home for the hub's database: pass --home or --db")
-
-// warnLegacyDB warns when the hub uses the default database for the first time while
-// an old cwd-relative one (what `syre serve` used before SYR-M11SV) sits in cwd: the
-// hub would otherwise start empty without a word. It never moves anything.
-func warnLegacyDB(cfg config.ControllerConfig, logger *slog.Logger) {
-	def := defaultDBPath()
-	if def == "" || cfg.DBPath != def {
-		return
-	}
-	if _, err := os.Stat(def); err == nil {
-		return
-	}
-	old, err := filepath.Abs(defaultDBName)
-	if err != nil || old == def {
-		return
-	}
-	if fi, err := os.Stat(old); err != nil || fi.IsDir() {
-		return
-	}
-	logger.Warn(fmt.Sprintf("Found a database from an older syre in the working directory, %s, but the hub now keeps its data in %s and is starting with a new, empty database there. "+
-		"To keep the old data, stop the hub and move %s, %s and %s from %s to %s, or run syre serve --db %s.",
-		old, def, defaultDBName, tokensFileName, controller.SecretKeyFileName, filepath.Dir(old), filepath.Dir(def), old),
-		"old_db", old, "new_db", def)
-}

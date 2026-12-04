@@ -4,21 +4,20 @@ import { SyreSocketService } from './syre-socket.service';
 
 export interface ChatSendFrame {
   session_id: string;
-  chat_id: string;
   turn_id: string;
   content: string;
   attachments?: string[];
 }
 
 export interface ChatRespondFrame {
-  chat_id: string;
+  session_id: string;
   elicitation_id: string;
   option_id?: string;
   text?: string;
 }
 
 export interface ChatControlFrame {
-  chat_id: string;
+  session_id: string;
   cancel?: boolean;
   model?: string;
   effort?: string;
@@ -45,17 +44,16 @@ export class ChatTransportService {
     return this.socket.sendFrame(CHAT_PROTOCOL.wsSend, frame);
   }
 
-  // The hub keys chat.respond / chat.control on session_id (chat_id kept for clarity).
   respond(frame: ChatRespondFrame): boolean {
-    return this.socket.sendFrame(CHAT_PROTOCOL.wsRespond, { ...frame, session_id: frame.chat_id });
+    return this.socket.sendFrame(CHAT_PROTOCOL.wsRespond, frame);
   }
 
   control(frame: ChatControlFrame): boolean {
-    return this.socket.sendFrame(CHAT_PROTOCOL.wsControl, { ...frame, session_id: frame.chat_id });
+    return this.socket.sendFrame(CHAT_PROTOCOL.wsControl, frame);
   }
 
   /** Closes the chat's engine process on the worker without deleting its history. */
   close(chatId: string): boolean {
-    return this.socket.sendFrame(CHAT_PROTOCOL.wsClose, { session_id: chatId, chat_id: chatId });
+    return this.socket.sendFrame(CHAT_PROTOCOL.wsClose, { session_id: chatId });
   }
 }

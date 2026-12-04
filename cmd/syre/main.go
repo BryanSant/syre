@@ -103,14 +103,15 @@ func newRootCmd() *cobra.Command {
 		newUninstallCmd(),
 		newStopCmd(),
 		selfupdate.NewRestartAfterCmd(),
+		newSchemaChecksumCmd(),
 		newTrayCmd(),
 		newTrayStatusCmd(),
 	)
 	return rootCmd
 }
 
-// setupHome applies --home, makes relative home overrides absolute, and moves an older
-// install's files into the default home (syrehome.MigrateDefault), logging to stderr.
+// setupHome applies --home and makes relative home overrides absolute, logging to
+// stderr.
 func setupHome(cmd *cobra.Command, home, prog string) error {
 	errw := cmd.ErrOrStderr()
 	for _, n := range syrehome.NormalizeEnv() {
@@ -125,9 +126,6 @@ func setupHome(cmd *cobra.Command, home, prog string) error {
 			fmt.Fprintf(errw, "%s: --home %s is relative; using %s\n", prog, home, abs)
 		}
 	}
-	syrehome.MigrateDefault(func(format string, args ...any) {
-		fmt.Fprintf(errw, "%s: "+format+"\n", append([]any{prog}, args...)...)
-	})
 	return nil
 }
 
@@ -232,7 +230,6 @@ func newServeCmd() *cobra.Command {
 				return errNoHome
 			}
 			logger.Info("Hub data: " + cfg.DBPath)
-			warnLegacyDB(cfg, logger)
 			if err := prepareServeConfig(&cfg, logger); err != nil {
 				return err
 			}

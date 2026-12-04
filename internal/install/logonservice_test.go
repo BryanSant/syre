@@ -11,7 +11,7 @@ import (
 func hubService(root string) LogonService {
 	return LogonService{
 		Name: "syre-hub", Label: "dev.syre.hub", Description: "Syre hub",
-		Argv:    []string{filepath.Join(root, "bin", "syre"), "serve", "--config", filepath.Join(root, "hub", "hub.yaml")},
+		Argv:    []string{filepath.Join(root, "bin", "syre"), "serve", "--config", filepath.Join(root, "hub", "hub.toml")},
 		WorkDir: filepath.Join(root, "hub"),
 		LogPath: filepath.Join(root, "logs", "hub.log"),
 	}

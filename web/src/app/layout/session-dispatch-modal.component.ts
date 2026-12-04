@@ -58,49 +58,26 @@ import { phoneSignal } from '../views/media';
         (selectionChange)="onWorkContext($event)"
       />
 
-      @if (accounts().length > 0) {
-        <sy-chat-composer
-          class="block"
-          [style.display]="phoneStep() ? 'none' : null"
-          data-testid="dispatch-composer"
-          [accounts]="accounts()"
-          [selection]="selection()"
-          (selectionChange)="onSelection($event)"
-          [allowEmpty]="true"
-          [allowAttachments]="false"
-          [dialogFocus]="!phoneStep()"
-          [persistDraft]="false"
-          [blockedReason]="submitting() ? 'Starting…' : ''"
-          sendLabel="Start session"
-          [hideSend]="true"
-          [showContext]="false"
-          placeholder="What should the agent do? Leave empty to start a blank chat"
-          (submitted)="start($event)"
-          (refreshAccounts)="agentAccounts.refresh(selection().workerId)"
-          (showRelogin)="showRelogin($event)"
-        />
-      } @else {
-        <!-- Machines that report no agent accounts (older syred): pick the CLI by name. -->
-        <div class="space-y-3" [class.hidden]="phoneStep()">
-          <p class="fs-12 text-[var(--sy-text-secondary)]" data-testid="dispatch-no-accounts">
-            {{ machineName() }} hasn't reported its agent accounts, so models and approval modes aren't available.
-            The agent starts with its own defaults.
-          </p>
-          <div>
-            <label for="session-dispatch-agent" class="block fs-11.5 text-[var(--sy-text-muted)] mb-1.5">Agent</label>
-            <select
-              id="session-dispatch-agent"
-              class="w-full rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-0)] px-3 py-2 fs-12.5 text-[var(--sy-text)] focus:outline-none focus-visible:bg-[var(--sy-focus-bg)]"
-              [value]="fallbackAgent()"
-              (change)="fallbackAgent.set($any($event.target).value)"
-            >
-              @for (a of fallbackAgents(); track a) {
-                <option [value]="a" [selected]="a === fallbackAgent()">{{ a }}</option>
-              }
-            </select>
-          </div>
-        </div>
-      }
+      <sy-chat-composer
+        class="block"
+        [style.display]="phoneStep() ? 'none' : null"
+        data-testid="dispatch-composer"
+        [accounts]="accounts()"
+        [selection]="selection()"
+        (selectionChange)="onSelection($event)"
+        [allowEmpty]="true"
+        [allowAttachments]="false"
+        [dialogFocus]="!phoneStep()"
+        [persistDraft]="false"
+        [blockedReason]="submitting() ? 'Starting…' : ''"
+        sendLabel="Start session"
+        [hideSend]="true"
+        [showContext]="false"
+        placeholder="What should the agent do? Leave empty to start a blank chat"
+        (submitted)="start($event)"
+        (refreshAccounts)="agentAccounts.refresh(selection().workerId)"
+        (showRelogin)="showRelogin($event)"
+      />
 
       @if (error()) {
         <div role="alert" class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[#f6c0c0]">{{ error() }}</div>
@@ -157,7 +134,6 @@ export class SessionDispatchModalComponent implements OnInit {
   workContext: Partial<WorkContext> = {};
   /** The session-defaults machine (settings, last used). */
   defaultWorkerId = '';
-  readonly fallbackAgent = signal('claude');
   readonly submitting = signal(false);
   readonly error = signal('');
   /**
@@ -173,13 +149,6 @@ export class SessionDispatchModalComponent implements OnInit {
   /** Every agent account on the chosen machine (the picker disables accounts without chat support). */
   readonly accounts = computed(() => this.agentAccounts.accountsFor(this.selection().workerId));
   readonly account = computed<AgentAccount | null>(() => this.accounts().find((a) => a.id === this.selection().accountId) ?? null);
-  readonly machineName = computed(() => this.fleet.workersById()[this.selection().workerId]?.name || 'This machine');
-
-  readonly fallbackAgents = computed(() => {
-    const w = this.fleet.workersById()[this.selection().workerId];
-    const detected = (w?.agents ?? []).filter((a) => a !== 'shell');
-    return Array.from(new Set([...detected, 'claude', 'codex', 'grok', 'copilot', 'agy']));
-  });
 
   constructor() {
     // Accounts arrive (or the machine changes): pick a valid account for that machine.
@@ -200,11 +169,10 @@ export class SessionDispatchModalComponent implements OnInit {
     const resolved = this.fleet.resolveSessionDefaults(worker?.id || '');
     this.preferredAgent = resolved.agent;
     this.preferredModel = resolved.model;
-    if (resolved.agent) this.fallbackAgent.set(resolved.agent);
 
     this.defaultWorkerId = resolved.machine_id;
     this.workContext = {
-      ...(repo ? { projectId: repo.project_id, repoIds: [repo.id] } : {}),
+      ...(repo ? { projectId: repo.project_ids[0], repoIds: [repo.id] } : {}),
       ...(worker ? { workerId: worker.id } : {}),
       ...context,
     };
@@ -246,19 +214,13 @@ export class SessionDispatchModalComponent implements OnInit {
   canSubmit(): boolean {
     if (!this.selection().cwd.trim()) return false;
     if (this.work()?.problem) return false;
-    if (this.accounts().length === 0) return !!this.fallbackAgent();
     const a = this.account();
     return !!a && a.auth?.state !== 'logged_out' && a.chat_supported !== false;
   }
 
   /** The footer button sends the composer's prompt. */
   submitFromFooter(): void {
-    const composer = this.composer();
-    if (composer) {
-      composer.submit();
-      return;
-    }
-    void this.start({ text: '', attachments: [] });
+    this.composer()?.submit();
   }
 
   /** The same new task again after a failed start: use the ticket the hub already created. */
@@ -269,11 +231,11 @@ export class SessionDispatchModalComponent implements OnInit {
   }
 
   async start(ev: ComposerSubmit): Promise<void> {
-    if (this.submitting() || !this.canSubmit()) return;
+    const account = this.account();
+    if (this.submitting() || !this.canSubmit() || !account) return;
     this.submitting.set(true);
     this.error.set('');
     const sel = this.selection();
-    const account = this.account();
     const workSel = this.retryOnCreatedTicket(
       this.work() ?? { repoIds: [], paths: [], worktree: false, kind: 'chat', cwd: sel.cwd, problem: '', workerId: sel.workerId },
     );
@@ -287,11 +249,11 @@ export class SessionDispatchModalComponent implements OnInit {
           title,
           title_source: titleSource,
           worker_id: sel.workerId || undefined,
-          agent: account?.agent || this.fallbackAgent(),
-          account_id: account?.id || undefined,
-          model: (account && sel.model) || undefined,
-          effort: (account && sel.effort) || undefined,
-          approval_mode: (account && sel.approvalMode) || undefined,
+          agent: account.agent,
+          account_id: account.id,
+          model: sel.model || undefined,
+          effort: sel.effort || undefined,
+          approval_mode: sel.approvalMode || undefined,
           cwd: where.repo_path || sel.cwd || '~',
           fleet_tools: false,
           project_id: where.project_id,

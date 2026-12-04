@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   extractTaskIdsFromToolPayload,
   parseUserMessageWithAttachments,
-} from '../../features/chat/legacy-adapter';
+} from '../../features/chat/api-orchestrator-adapter';
 import { parseMarkdown } from '../../shared/markdown-view.component';
 import { Task, Worker } from '../models/syre.models';
 import { FleetStore } from './fleet.store';
@@ -142,7 +142,7 @@ describe('FleetStore (Zoneless Signals)', () => {
 
     // 4. Project removal cascades its registered repos
     fleet.upsertProject({ id: 'p-1', sid: 'p-1-sid', name: 'App1', is_default: false, created_at: new Date().toISOString() });
-    fleet.upsertRepo({ id: 'r-1', sid: 'r-1-sid', project_id: 'p-1', name: 'api', remote_url: 'https://github.com/org/api.git', created_at: new Date().toISOString() });
+    fleet.upsertRepo({ id: 'r-1', sid: 'r-1-sid', project_ids: ['p-1'], name: 'api', remote_url: 'https://github.com/org/api.git', created_at: new Date().toISOString() });
     fleet.removeProject('p-1');
     expect(fleet.projects().length).toBe(0);
     expect(fleet.repos().length).toBe(0);

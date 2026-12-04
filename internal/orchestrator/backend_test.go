@@ -252,7 +252,7 @@ func TestLoadBoundedHistoryStripsOrphansAnywhere(t *testing.T) {
 	meta := func(id string) string { return `{"call_id":"` + id + `","name":"fleet_status","status":"completed"}` }
 	rows := []store.ChatMessage{
 		{Role: "user", Content: "u1"},
-		// Legacy poisoned turn: assistant row saved without its tool calls, results saved anyway.
+		// Orphaned results: an assistant row without its tool calls, results after it anyway.
 		{Role: "assistant", Content: ""},
 		{Role: "tool", Content: `{"ok":1}`, ToolJSON: meta("lost1")},
 		{Role: "tool", Content: `{"ok":1}`, ToolJSON: meta("lost2")},

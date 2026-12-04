@@ -8,7 +8,7 @@ import (
 
 func TestBuildMenuHub(t *testing.T) {
 	s := Snapshot{Mode: ModeHub, UpdateAvailable: "0.6.0", Machines: []Machine{
-		{Name: "studio", SID: "m-1", Status: "online", HeatScore: 0.82, HeatLevel: "hot", Active: 3, Max: 4},
+		{Name: "studio", SID: "m-1", Status: "online", HeatScore: 0.82, HeatLevel: "heavy", Active: 3},
 		{Name: "pi", SID: "m-2", Status: "offline"},
 	}}
 	items := BuildMenu(s, true)
@@ -31,7 +31,7 @@ func TestBuildMenuHub(t *testing.T) {
 }
 
 func TestBuildMenuSpoke(t *testing.T) {
-	s := Snapshot{Mode: ModeSpoke, HubConnected: true, HubHost: "desk", Machines: []Machine{{Name: "pi", Status: "online", Active: 1, Max: 2}}}
+	s := Snapshot{Mode: ModeSpoke, HubConnected: true, HubHost: "desk", Machines: []Machine{{Name: "pi", Status: "online", Active: 1}}}
 	items := BuildMenu(s, false)
 	for _, it := range items {
 		switch it.ID {
@@ -110,12 +110,9 @@ func TestHeatDotsBlueToRed(t *testing.T) {
 		level, status, wantDot, wantKind string
 	}{
 		{"light", "online", "🔵", "light"},
-		{"cool", "online", "🔵", "light"},
 		{"", "online", "🔵", "light"},
 		{"medium", "online", "🟠", "medium"},
-		{"warm", "online", "🟠", "medium"},
 		{"heavy", "online", "🔴", "heavy"},
-		{"hot", "online", "🔴", "heavy"},
 		{"light", "offline", "⚪", "offline"},
 		{"heavy", "offline", "⚪", "offline"},
 	}

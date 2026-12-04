@@ -256,7 +256,7 @@ func (s *Server) detectLocal(ctx context.Context) LocalHost {
 		if m := uuidRe.FindStringSubmatch(out); err == nil && m != nil {
 			v.WorkerID = strings.ToLower(m[1])
 		} else if err != nil {
-			v.Error = fmt.Sprintf("syred id failed (is %s older than this hub?): %v", v.SyredPath, err)
+			v.Error = fmt.Sprintf("syred id failed (is %s from this Syre build?): %v", v.SyredPath, err)
 		} else {
 			v.Error = fmt.Sprintf("syred id printed no worker id: %q", strings.TrimSpace(out))
 		}

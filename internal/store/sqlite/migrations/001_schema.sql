@@ -1,5 +1,5 @@
--- Syre schema. Pre-1.0 there is exactly one migration: schema changes edit this file and
--- older databases are refused (see migrate.go) rather than upgraded.
+-- Syre schema: the only schema file. Schema changes edit this file in place; a database
+-- created from any other version of it is refused (see migrate.go), never upgraded.
 --
 -- IDs: every entity table has two identifiers.
 --   id  UUIDv7 primary key. Every foreign key column holds one, as do the hub<->worker
@@ -46,8 +46,42 @@ CREATE TABLE workers (
     -- Per-machine default terminal shell ID ('' = worker default).
     default_shell       TEXT NOT NULL DEFAULT '',
     -- Windows: configure agent CLI shell tools to use Git Bash when available (1 = on).
-    agents_use_git_bash INTEGER NOT NULL DEFAULT 1
+    agents_use_git_bash INTEGER NOT NULL DEFAULT 1,
+    -- Machine policy (SYR-BJDY6): a machine's standing rules for new work, as
+    -- protocol.MachinePolicy JSON ('' = none). Set by the user in the UI or CLI, audited.
+    policy_json      TEXT NOT NULL DEFAULT '',
+    -- Host-proxied guest machines (WSL, containers, macOS VMs) under their parent host.
+    parent_worker_id TEXT NOT NULL DEFAULT '',
+    guest_kind       TEXT NOT NULL DEFAULT '',
+    guest_target     TEXT NOT NULL DEFAULT ''
 );
+
+-- Operator labels, machine groups and Orchestrator chat scope (SYR-FJA2T).
+-- Labels are the user's own tags for a machine ("Work", "Gaming hardware"), kept on the hub
+-- so they survive reconnects and need no change on the machine; they sit beside the
+-- daemon's config tags and are never merged into them. A group is a saved set of machines.
+-- Deleting a machine drops its labels and its group memberships.
+CREATE TABLE machine_labels (
+    worker_id   TEXT NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
+    label       TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (worker_id, label)
+);
+CREATE INDEX idx_machine_labels_label ON machine_labels(label);
+
+CREATE TABLE machine_groups (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_by  TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE machine_group_members (
+    group_id    TEXT NOT NULL REFERENCES machine_groups(id) ON DELETE CASCADE,
+    worker_id   TEXT NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, worker_id)
+);
+CREATE INDEX idx_machine_group_members_worker ON machine_group_members(worker_id);
 
 CREATE TABLE projects (
     id            TEXT PRIMARY KEY,
@@ -73,15 +107,27 @@ CREATE TABLE projects (
     routing_policy_json TEXT NOT NULL DEFAULT '',
     -- Per-category failure recovery ladder overrides (SYR-8D5WZ): '' inherits fleet default.
     recovery_policy_json TEXT NOT NULL DEFAULT '',
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    -- Per-project concurrency cap (SYR-WZGZ6): at most this many of the project's tasks and
+    -- ticket runs at once across the fleet; 0 = no cap. Extra work waits in the queue.
+    max_concurrent INTEGER NOT NULL DEFAULT 0,
+    -- hermetic_container (SYR-4HJ5Q): a project's sessions run in a container built from
+    -- this image reference or this Containerfile (a path in the repo); both empty = off.
+    container_image TEXT NOT NULL DEFAULT '',
+    containerfile   TEXT NOT NULL DEFAULT '',
+    -- Branch-name template (SYR-3XZER), e.g. "{type}/{ref}-{slug}"; '' = the fleet
+    -- default (setting branch_template), else Syre's own default.
+    branch_template TEXT NOT NULL DEFAULT ''
 );
+-- Project names are unique ignoring case.
+CREATE UNIQUE INDEX idx_projects_name_nocase ON projects(name COLLATE NOCASE);
 
--- Per-project repository registry keyed by remote_url (docs/design/work.md).
--- Per-machine checkouts and worktrees are reported by daemons as facts, not stored here.
+-- Fleet-wide repository registry keyed by remote_url (docs/design/work.md); projects
+-- link repos through project_repos. Per-machine checkouts and worktrees are reported by
+-- daemons as facts, not stored here.
 CREATE TABLE repos (
     id             TEXT PRIMARY KEY,
     sid            TEXT NOT NULL UNIQUE,
-    project_id     TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name           TEXT NOT NULL,
     remote_url     TEXT NOT NULL,
     default_branch TEXT NOT NULL DEFAULT '',
@@ -89,10 +135,26 @@ CREATE TABLE repos (
     -- Delivery overrides (SYR-H50YW): '' inherits project / global default.
     delivery_mode  TEXT NOT NULL DEFAULT '',
     merge_style    TEXT NOT NULL DEFAULT '',
-    created_at     TEXT NOT NULL,
-    UNIQUE(project_id, remote_url)
+    created_at     TEXT NOT NULL
 );
-CREATE INDEX idx_repos_project ON repos(project_id);
+CREATE UNIQUE INDEX idx_repos_remote_url ON repos(remote_url) WHERE remote_url != '';
+
+-- Many-to-many link between projects and repos.
+CREATE TABLE project_repos (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    repo_id    TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, repo_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_project_repos_repo ON project_repos(repo_id);
+
+-- Dismissed discovered repositories, never prompted for again.
+CREATE TABLE ignored_repos (
+    key        TEXT PRIMARY KEY,
+    remote_url TEXT NOT NULL DEFAULT '',
+    path       TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
 
 -- Work items (docs/design/work.md): ka fields plus Syre runtime fields.
 -- Attempts and post-run digests (docs/design/autopilot.md) are added in later tickets.
@@ -120,13 +182,30 @@ CREATE TABLE tickets (
     lease_expires_at   TEXT,
     lease_heartbeat_at TEXT,
     created_at         TEXT NOT NULL,
-    updated_at         TEXT NOT NULL
+    updated_at         TEXT NOT NULL,
+    -- Ticket bus (docs/design/work.md): slug and assignee, and the lease holder
+    -- (fleet worker vs external session).
+    slug               TEXT NOT NULL DEFAULT '',
+    assignee           TEXT NOT NULL DEFAULT '',
+    lease_holder_type  TEXT NOT NULL DEFAULT '',
+    lease_actor        TEXT NOT NULL DEFAULT '',
+    lease_session_id   TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_tickets_project ON tickets(project_id, status, priority, created_at);
 CREATE INDEX idx_tickets_parent ON tickets(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX idx_tickets_status ON tickets(status, priority, created_at);
 CREATE INDEX idx_tickets_lease_expires ON tickets(lease_expires_at) WHERE lease_expires_at IS NOT NULL;
 CREATE INDEX idx_tickets_lease_worker ON tickets(lease_worker_id) WHERE lease_worker_id != '';
+CREATE INDEX idx_tickets_lease_session ON tickets(lease_session_id) WHERE lease_session_id != '';
+CREATE INDEX idx_tickets_assignee ON tickets(assignee) WHERE assignee != '';
+
+-- A ticket's "Run on" (SYR-0M4QQ): where its work may be placed, as a MachineTarget like
+-- an Orchestrator chat's scope. No row means all machines.
+CREATE TABLE ticket_scopes (
+    ticket_id   TEXT PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,
+    scope_json  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
 
 -- DAG dependency edges: ticket_id is blocked by blocked_by_id. Cycles are rejected in the store.
 CREATE TABLE ticket_edges (
@@ -138,7 +217,7 @@ CREATE TABLE ticket_edges (
 ) WITHOUT ROWID;
 CREATE INDEX idx_ticket_edges_blocker ON ticket_edges(blocked_by_id);
 
--- Per-ticket bindings to one or more repos in the project's registry.
+-- Per-ticket bindings to one or more repos in the registry.
 CREATE TABLE ticket_repo_bindings (
     ticket_id     TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
     repo_id       TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
@@ -178,15 +257,32 @@ CREATE TABLE trackers (
 );
 CREATE INDEX idx_trackers_project ON trackers(project_id);
 
--- Short comments on tickets posted by agent sessions or operators.
+-- Short comments on tickets posted by agent sessions or operators. kind: note | progress |
+-- decision | question | answer | resolution; supersedes names the comment it replaces.
 CREATE TABLE ticket_comments (
     id         TEXT PRIMARY KEY,
     ticket_id  TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
     author     TEXT NOT NULL DEFAULT '',
     body       TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    kind       TEXT NOT NULL DEFAULT 'note',
+    supersedes TEXT NOT NULL DEFAULT '',
+    session_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_ticket_comments_ticket ON ticket_comments(ticket_id, created_at ASC);
+CREATE INDEX idx_ticket_comments_kind ON ticket_comments(ticket_id, kind, created_at ASC);
+
+-- Append-only ticket events, for auditing and cursored consumption (ticket bus).
+CREATE TABLE ticket_events (
+    seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id    TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    actor        TEXT NOT NULL DEFAULT '',
+    session_id   TEXT NOT NULL DEFAULT '',
+    kind         TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX idx_ticket_events_ticket_seq ON ticket_events(ticket_id, seq);
 
 CREATE TABLE tasks (
     id                 TEXT PRIMARY KEY,
@@ -239,7 +335,26 @@ CREATE TABLE tasks (
     compacted_at       TEXT,
     created_at         TEXT NOT NULL,
     started_at         TEXT,
-    completed_at       TEXT
+    completed_at       TEXT,
+    -- The highest memory and CPU the task's processes reached (0: never sampled).
+    peak_rss_mb        INTEGER NOT NULL DEFAULT 0,
+    peak_cpu_pct       REAL NOT NULL DEFAULT 0,
+    -- Work key (SYR-2BE8M): project / epic or ticket / repo [/ kind], or the dispatcher's
+    -- own, and the kind of work, recorded at dispatch so history, profiles and placement
+    -- attach to the task from the start.
+    work_key           TEXT NOT NULL DEFAULT '',
+    work_kind          TEXT NOT NULL DEFAULT '',
+    -- The app that started an observed session, as its agent records it (SYR-CT9D4):
+    -- copilot's client_name ("vscode-agent-host", "github/cli", ...). '' for Syre's own
+    -- tasks or when unknown.
+    client             TEXT NOT NULL DEFAULT '',
+    -- The status a direct session found its ticket in when it moved it to running
+    -- (SYR-80X5C), so the ticket goes back there if the session ends with nothing to
+    -- review. '' when the session didn't move its ticket.
+    ticket_from        TEXT NOT NULL DEFAULT '',
+    -- Owning parent task when an observed session was spawned inside another session's
+    -- process tree (SYR-G7MTJ).
+    parent_task_id     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_tasks_status ON tasks(status, created_at DESC);
 CREATE INDEX idx_tasks_worker ON tasks(worker_id, status);
@@ -250,6 +365,16 @@ CREATE INDEX idx_tasks_ticket ON tasks(ticket_id) WHERE ticket_id != '';
 CREATE UNIQUE INDEX idx_tasks_external ON tasks(worker_id, external_id) WHERE external_id != '';
 -- Retention candidates: finished tasks not compacted yet, oldest first.
 CREATE INDEX idx_tasks_compact ON tasks(completed_at) WHERE compacted_at IS NULL AND completed_at IS NOT NULL;
+CREATE INDEX idx_tasks_work_key ON tasks(work_key) WHERE work_key != '';
+
+-- Requirements a dispatcher declared for a work key: later work of the same key inherits
+-- them when it declares none.
+CREATE TABLE work_requirements (
+    work_key          TEXT PRIMARY KEY,
+    requirements_json TEXT NOT NULL,
+    set_by            TEXT NOT NULL DEFAULT '',
+    updated_at        TEXT NOT NULL
+) WITHOUT ROWID;
 
 CREATE TABLE task_events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -304,11 +429,44 @@ CREATE TABLE chat_sessions (
     compacted_at     TEXT,
     compact_next_at  TEXT,
     created_at       TEXT NOT NULL,
-    updated_at       TEXT NOT NULL
+    updated_at       TEXT NOT NULL,
+    project_id       TEXT NOT NULL DEFAULT '00000000-0000-7000-8000-000000000001',
+    -- Ownership (SYR-2HEVD): origin and parent_chat_id tell Orchestrator / autopilot /
+    -- review-managed chats from direct chats.
+    origin           TEXT NOT NULL DEFAULT '',
+    parent_chat_id   TEXT NOT NULL DEFAULT '',
+    -- Cumulative session token totals (SYR-11CYM), so transcript paging and retention
+    -- compaction never lose them.
+    input_tokens        INTEGER NOT NULL DEFAULT 0,
+    output_tokens       INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens   INTEGER NOT NULL DEFAULT 0,
+    cache_create_tokens INTEGER NOT NULL DEFAULT 0,
+    -- How the title was set ('default', 'prompt', 'agent', 'user'): blank chats auto-title
+    -- on their first prompt and upgrade to agent-suggested titles without ever overwriting
+    -- explicit user or ticket titles.
+    title_source     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_chat_sessions_updated ON chat_sessions(updated_at DESC);
 CREATE INDEX idx_chat_sessions_compact ON chat_sessions(compact_next_at) WHERE compact_next_at IS NOT NULL;
 CREATE INDEX idx_chat_sessions_worker ON chat_sessions(worker_id, status);
+CREATE INDEX idx_chat_sessions_project ON chat_sessions(project_id, updated_at DESC);
+
+-- A chat's scope limits where the Orchestrator may send work (SYR-FJA2T); no row means
+-- all machines.
+CREATE TABLE chat_scopes (
+    chat_id     TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    scope_json  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+-- An Orchestrator chat's own workspace folder (SYR-W3SVZ): home-relative, "/" between parts,
+-- overriding the fleet workspace folder for work the chat sends to several machines. No
+-- row means the fleet default.
+CREATE TABLE chat_work_folders (
+    chat_id     TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    folder      TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
 
 CREATE TABLE chat_messages (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -330,6 +488,40 @@ CREATE TABLE chat_events (
     PRIMARY KEY (chat_id, seq)
 );
 CREATE INDEX idx_chat_events_turn ON chat_events(chat_id, turn_id);
+
+-- Tool call detail (SYR-3K9GB, SYR-4BX4X): an edit call's full input and the files it
+-- changed (before/after snapshots, JSON), kept out of chat_events and served when a
+-- viewer opens. seq is the chat event that first carried it, so compaction drops it
+-- with the tool-call events; bytes counts toward the chat's detail budget.
+CREATE TABLE chat_tool_details (
+    chat_id         TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    tool_call_id    TEXT NOT NULL,
+    seq             INTEGER NOT NULL,
+    input           TEXT NOT NULL DEFAULT '',
+    input_truncated INTEGER NOT NULL DEFAULT 0,
+    files_json      TEXT NOT NULL DEFAULT '',
+    bytes           INTEGER NOT NULL DEFAULT 0,
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY (chat_id, tool_call_id)
+);
+CREATE INDEX idx_chat_tool_details_seq ON chat_tool_details(chat_id, seq);
+
+-- Inline chat images (SYR-5FQ0H): image bytes sent by an agent (e.g. ACP image
+-- content or Claude MCP screenshots) kept out of chat_events and served as thumbnails
+-- through GET /api/{chats,tasks}/{id}/image?id=. seq is the chat event that first
+-- carried it, so compaction drops it with the event; bytes counts toward the chat's
+-- image budget.
+CREATE TABLE chat_images (
+    chat_id    TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    image_id   TEXT NOT NULL,
+    seq        INTEGER NOT NULL,
+    media_type TEXT NOT NULL,
+    data       BLOB NOT NULL,
+    bytes      INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (chat_id, image_id)
+);
+CREATE INDEX idx_chat_images_seq ON chat_images(chat_id, seq);
 
 -- One row per loop iteration of a ticket or ad-hoc task (docs/design/autopilot.md).
 -- A self-repair turn or a requeue inserts a new attempt number; it does not overwrite
@@ -360,11 +552,37 @@ CREATE TABLE attempts (
     tokens_out       INTEGER NOT NULL DEFAULT 0,
     cost_usd         REAL,
     git_json         TEXT NOT NULL DEFAULT '',
+    -- Provider-disable substitution note.
+    substitution     TEXT NOT NULL DEFAULT '',
+    -- Work profiles (SYR-VYFYX): each ended attempt is stamped with its work key (project /
+    -- epic or ticket / repo), the machine class it ran on (os / arch / RAM tier
+    -- [/ isolation]) and its resource use from the metric history.
+    work_key         TEXT NOT NULL DEFAULT '',
+    machine_class    TEXT NOT NULL DEFAULT '',
+    peak_rss_mb      INTEGER NOT NULL DEFAULT 0,
+    cpu_s            REAL NOT NULL DEFAULT 0,
+    -- Task migration (SYR-M7HZ5): why the attempt started ('' for a normal run,
+    -- 'migration' when a task moved to another machine), the attempt it continues, and a
+    -- line of detail (where it moved from, or why the move failed).
+    cause            TEXT NOT NULL DEFAULT '',
+    prev_attempt_id  TEXT NOT NULL DEFAULT '',
+    detail           TEXT NOT NULL DEFAULT '',
     CHECK (status IN ('', 'review', 'awaiting_decision', 'failed', 'completed', 'canceled'))
 );
 CREATE INDEX idx_attempts_task ON attempts(task_id, attempt);
 CREATE UNIQUE INDEX idx_attempts_ticket_n ON attempts(ticket_id, attempt) WHERE ticket_id IS NOT NULL;
 CREATE UNIQUE INDEX idx_attempts_adhoc_n ON attempts(task_id, attempt) WHERE ticket_id IS NULL;
+CREATE INDEX idx_attempts_work_key ON attempts(work_key, machine_class, ended_at) WHERE work_key != '';
+
+-- Work profiles, recomputed from the recent attempts of a (work key, machine class) each
+-- time one of them ends.
+CREATE TABLE work_profiles (
+    work_key        TEXT NOT NULL,
+    machine_class   TEXT NOT NULL,
+    profile_json    TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY (work_key, machine_class)
+) WITHOUT ROWID;
 
 CREATE TABLE agent_accounts (
     worker_id  TEXT NOT NULL,
@@ -433,6 +651,26 @@ CREATE TABLE machine_vitals_rollup (
     PRIMARY KEY (worker_id, period, t)
 ) WITHOUT ROWID;
 CREATE INDEX idx_machine_vitals_rollup_t ON machine_vitals_rollup(period, t);
+
+-- Metric history (SYR-PEEBE): per-session and agent/other load series from the
+-- daemons' process attribution, in 1-minute rows (period 60) rolled up into hourly
+-- rows (period 3600). Subjects: task:<id>, chat:<id>, observed:<worker>/<external id>,
+-- agent:<worker>, other:<worker>. Averages are sample-weighted (n heartbeats).
+CREATE TABLE metric_samples (
+    subject   TEXT NOT NULL,
+    period    INTEGER NOT NULL,
+    t         INTEGER NOT NULL,
+    worker_id TEXT NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
+    n         INTEGER NOT NULL,
+    cpu_avg   REAL NOT NULL,
+    cpu_max   REAL NOT NULL,
+    rss_avg   REAL NOT NULL,
+    rss_max   REAL NOT NULL,
+    procs_max INTEGER NOT NULL,
+    PRIMARY KEY (subject, period, t)
+) WITHOUT ROWID;
+CREATE INDEX idx_metric_samples_period_t ON metric_samples(period, t);
+CREATE INDEX idx_metric_samples_worker ON metric_samples(worker_id, period, t);
 
 -- Each machine's durable outbound spool as the hub applied it (SYR-VZR9F,
 -- docs/design/spool.md): applied_seq is the highest daemon seq of epoch the hub applied.
@@ -717,7 +955,8 @@ CREATE TABLE review_seen_comments (
 
 -- Override requests (break-glass): an orchestrator asks the user for a time-boxed
 -- exception to a slot limit or hold. Approved ones are enforced until expires_at and
--- measured (use_count).
+-- measured (use_count). Scope 'policy' lifts named machine policy rules (rules_json, a
+-- JSON array of rule names).
 CREATE TABLE override_requests (
     id               TEXT PRIMARY KEY,
     sid              TEXT NOT NULL UNIQUE, -- o-…
@@ -741,9 +980,23 @@ CREATE TABLE override_requests (
     ended_at         TEXT,
     use_count        INTEGER NOT NULL DEFAULT 0,
     first_used_at    TEXT,
-    last_used_at     TEXT
+    last_used_at     TEXT,
+    rules_json       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_override_requests_status ON override_requests(status, expires_at);
+
+-- Every time a machine policy rule keeps work off a machine, counted once per piece of
+-- work and hour (SYR-ADQZX), for the weekly report of blocks and the overrides that
+-- followed.
+CREATE TABLE policy_blocks (
+    hour         INTEGER NOT NULL, -- unix seconds of the hour
+    worker_id    TEXT NOT NULL,
+    rule         TEXT NOT NULL,    -- policy rule (max_sessions, quiet_hours, ...) or directive kind
+    n            INTEGER NOT NULL, -- pieces of work blocked that hour
+    last_subject TEXT NOT NULL DEFAULT '',
+    last_message TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (hour, worker_id, rule)
+) WITHOUT ROWID;
 
 -- Policy directives (docs/design/autopilot.md): typed, timed, attributed policy.
 -- Active means ended_at IS NULL and (until IS NULL or until is still ahead).
@@ -764,6 +1017,64 @@ CREATE TABLE directives (
 );
 CREATE INDEX idx_directives_active ON directives(target, kind) WHERE ended_at IS NULL;
 CREATE INDEX idx_directives_until ON directives(until) WHERE ended_at IS NULL AND until IS NOT NULL;
+
+-- Orchestrator set_policy proposals held for the user when orchestrator_policy_writes is
+-- confirm.
+CREATE TABLE policy_proposals (
+    id          TEXT PRIMARY KEY,
+    sid         TEXT NOT NULL UNIQUE,
+    chat_id     TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL,
+    target      TEXT NOT NULL,
+    until       TEXT,
+    params_json TEXT NOT NULL DEFAULT '{}',
+    reason      TEXT NOT NULL DEFAULT '',
+    summary     TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending',
+    actor_id    TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    decided_at  TEXT,
+    decided_by  TEXT NOT NULL DEFAULT '',
+    applied_id  TEXT NOT NULL DEFAULT '',
+    CHECK (status IN ('pending', 'approved', 'denied'))
+);
+CREATE INDEX idx_policy_proposals_status ON policy_proposals(status, created_at);
+
+-- Placement rules and the placement log (SYR-880CP). A rule prefers, requires or
+-- avoids a machine or a machine class (a prefix of os/arch/RAM tier[/isolation]) for
+-- a scope: all work, a project, a repo, a branch or a work key. Rules beat scores but
+-- never policy: they act only among the machines the policy admits. Each has a
+-- provenance (user, orchestrator, learned), its evidence and an optional expiry.
+--
+-- The log records every placement: the candidates with their scores, the machines
+-- rejected and why, the choice and who made it.
+CREATE TABLE placement_rules (
+    id           TEXT PRIMARY KEY,
+    scope_kind   TEXT NOT NULL,          -- any | project | repo | branch | work_key
+    scope_value  TEXT NOT NULL DEFAULT '',
+    effect       TEXT NOT NULL,          -- prefer | require | avoid
+    target_kind  TEXT NOT NULL,          -- machine | class
+    target       TEXT NOT NULL,
+    provenance   TEXT NOT NULL,          -- user | orchestrator | learned
+    evidence     TEXT NOT NULL DEFAULT '',
+    created_by   TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    expires_at   TEXT,
+    ended_at     TEXT
+);
+CREATE INDEX idx_placement_rules_active ON placement_rules(ended_at, expires_at);
+
+CREATE TABLE placement_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    at          TEXT NOT NULL,
+    subject     TEXT NOT NULL,           -- task:<id> | ticket:<id>
+    work_key    TEXT NOT NULL DEFAULT '',
+    decider     TEXT NOT NULL,           -- scheduler | orchestrator | user
+    worker_id   TEXT NOT NULL DEFAULT '',
+    detail_json TEXT NOT NULL
+);
+CREATE INDEX idx_placement_log_subject ON placement_log(subject, at);
+CREATE INDEX idx_placement_log_at ON placement_log(at);
 
 -- Vetoes awaiting the agent's acknowledgement (its next turn after delivery ending
 -- normally); escalated when unacknowledged past the deadline.
@@ -813,6 +1124,23 @@ CREATE TABLE devices (
     revoked_at      TEXT
 );
 CREATE INDEX idx_devices_active ON devices(revoked_at, last_used_at);
+
+-- Web Push subscriptions (SYR-Z15J6). One per browser or installed PWA, tied to the signed-in
+-- device that made it: revoking the device drops its subscriptions. prefs_json holds the
+-- device's notification choices (categories, quiet hours). A subscription the push service
+-- answers 404/410 for is gone and is deleted.
+CREATE TABLE push_subscriptions (
+    endpoint        TEXT PRIMARY KEY,
+    device_id       TEXT NOT NULL,
+    p256dh          TEXT NOT NULL,
+    auth            TEXT NOT NULL,
+    prefs_json      TEXT NOT NULL DEFAULT '{}',
+    user_agent      TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL,
+    last_sent_at    TEXT,
+    last_error      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_push_subscriptions_device ON push_subscriptions(device_id);
 
 -- Pairing codes: single-use, short-lived XXXX-XXXX codes. purpose 'pair' signs in the
 -- browser that redeems it (/pair/{code}); purpose 'login' is the CLI device-code flow:
@@ -869,6 +1197,37 @@ CREATE TABLE machine_join_codes (
     worker_id  TEXT NOT NULL DEFAULT '' -- the machine that joined with it
 );
 CREATE INDEX idx_machine_join_codes_expiry ON machine_join_codes(expires_at);
+
+-- Fleet transfer channel keys and grants (SYR-DRQAZ, docs/design/transfer-channel.md).
+-- transfer_keys holds each machine's daemon public key (from worker.hello); the private
+-- key never leaves the machine. transfer_grants records every grant the hub signed:
+-- one sender key (sender_key, a SHA256 fingerprint), one receiver, an expiry, spent at
+-- most once (used_at). Removing a machine deletes its key and revokes its grants.
+CREATE TABLE transfer_keys (
+    worker_id      TEXT PRIMARY KEY,
+    public_key     TEXT NOT NULL,
+    fingerprint    TEXT NOT NULL,
+    registered_at  TEXT NOT NULL,
+    rotated_at     TEXT
+);
+
+CREATE TABLE transfer_grants (
+    transfer_id    TEXT PRIMARY KEY,
+    from_worker    TEXT NOT NULL,
+    to_worker      TEXT NOT NULL,
+    sender_key     TEXT NOT NULL,
+    kind           TEXT NOT NULL,
+    dest           TEXT NOT NULL,
+    max_bytes      INTEGER NOT NULL,
+    issued_at      TEXT NOT NULL,
+    not_after      TEXT NOT NULL,
+    used_at        TEXT,
+    revoked_at     TEXT,
+    revoked_reason TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_transfer_grants_from ON transfer_grants(from_worker, used_at, revoked_at);
+CREATE INDEX idx_transfer_grants_to ON transfer_grants(to_worker, used_at, revoked_at);
+CREATE INDEX idx_transfer_grants_issued ON transfer_grants(issued_at);
 
 CREATE TABLE credential_profiles (
     id TEXT PRIMARY KEY,

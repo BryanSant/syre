@@ -140,7 +140,7 @@ func (h *Hub) requeueOrphan(ctx context.Context, t store.Task, summary string) b
 	}
 	// Keep the dead worker only when the task was explicitly pinned to it; otherwise the
 	// scheduler may place it on any matching worker.
-	_, _, pinned := h.taskStartSpec(ctx, t)
+	_, _, pinned, _ := h.taskStartSpec(ctx, t)
 	ok, _ := h.store.RequeueTask(ctx, t.ID, summary, pinned, causeScheduler)
 	if updated, err := h.store.GetTask(ctx, t.ID); err == nil {
 		if ok {

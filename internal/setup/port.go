@@ -124,7 +124,7 @@ func (s *Setup) holder(ctx context.Context, port int) PortHolder {
 
 // choosePort applies the rule at the top of this file.
 func (s *Setup) choosePort(ctx context.Context) (HubPort, error) {
-	return ChooseHubPort(ctx, s.holder, s.Layout.ExistingHubConfigPath(), s.Opts.LAN)
+	return ChooseHubPort(ctx, s.holder, s.Layout.HubConfigPath(), s.Opts.LAN)
 }
 
 // ChooseHubPort applies the rule at the top of this file to the hub config at
@@ -173,9 +173,9 @@ func configListenAddr(path string) (string, bool) {
 		return "", false
 	}
 	var c struct {
-		ListenAddr string `yaml:"listen_addr" toml:"listen_addr"`
+		ListenAddr string `toml:"listen_addr"`
 	}
-	if config.Decode(path, raw, &c) != nil || strings.TrimSpace(c.ListenAddr) == "" {
+	if config.Decode(raw, &c) != nil || strings.TrimSpace(c.ListenAddr) == "" {
 		return "", false
 	}
 	return strings.TrimSpace(c.ListenAddr), true
@@ -194,9 +194,9 @@ func configSyredHome(path string) string {
 		return ""
 	}
 	var c struct {
-		SyredHome string `yaml:"syred_home" toml:"syred_home"`
+		SyredHome string `toml:"syred_home"`
 	}
-	if config.Decode(path, raw, &c) != nil {
+	if config.Decode(raw, &c) != nil {
 		return ""
 	}
 	return strings.TrimSpace(c.SyredHome)
@@ -210,22 +210,11 @@ func syredHomeLines(home string) string {
 		"syred_home = " + tomlQuote(home) + "\n"
 }
 
-// updateHubConfig adds root keys ahead of any TOML tables. A legacy source
-// is converted into a separate TOML file, leaving the old file available to services.
-func updateHubConfig(source, path, lines string) error {
-	raw, err := os.ReadFile(source)
+// updateHubConfig adds root keys ahead of any TOML tables.
+func updateHubConfig(path, lines string) error {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
-	}
-	if source != path {
-		var values map[string]any
-		if err := config.Decode(source, raw, &values); err != nil {
-			return err
-		}
-		raw, err = toml.Marshal(values)
-		if err != nil {
-			return err
-		}
 	}
 	raw = append([]byte(lines), raw...)
 	var values map[string]any
@@ -235,10 +224,9 @@ func updateHubConfig(source, path, lines string) error {
 	return install.WriteSecretFile(path, raw)
 }
 
-// PinHubPort updates an existing config without losing other settings, or migrates
-// a legacy config to the preferred path as part of the update.
-func PinHubPort(source, path, addr string) error {
-	return updateHubConfig(source, path, portLines(addr))
+// PinHubPort pins the port in an existing hub config without losing other settings.
+func PinHubPort(path, addr string) error {
+	return updateHubConfig(path, portLines(addr))
 }
 
 // SetHubListenAddr sets or replaces the top-level listen_addr key in hub.toml (creating

@@ -46,7 +46,7 @@ func newChatDispatchRig(t *testing.T) *chatDispatchRig {
 	}
 	projs, _ := cs.st.ListProjects(ctx)
 	r.project = projs[len(projs)-1]
-	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: r.project.ID, Name: "api", RemoteURL: "https://example.com/api.git", DefaultBranch: "main"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{r.project.ID}, Name: "api", RemoteURL: "https://example.com/api.git", DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, r.project.ID)

@@ -87,7 +87,7 @@ import {
   ForgeKind,
   ForgeTokenSaveResult,
 } from '../models/forge.models';
-import { AgentChatCreateRequest, AgentChatPatch } from '../models/agent-chat.models';
+import { AgentChatCreateRequest, AgentChatPatch, WorkerAgentAccount } from '../models/agent-chat.models';
 import {
   AdoptMode,
   AdoptObservedResult,
@@ -163,7 +163,7 @@ export interface SSHBootstrapRequest {
   accept_host_key?: string;
 }
 
-/** Frames streamed by POST /api/ssh/bootstrap?stream=1. Unknown types are passed through. */
+/** Frames streamed by POST /api/ssh/bootstrap. Unknown types are passed through. */
 export type SSHBootstrapEvent =
   | { type: 'stage'; stage?: string; label?: string; detail?: string }
   | { type: 'done'; result: SSHBootstrapResult }
@@ -346,13 +346,6 @@ export class ApiClientService {
 
   getFleet(): Promise<FleetSnapshotResponse> {
     return this.request<FleetSnapshotResponse>('/api/fleet');
-  }
-
-  dispatchTask(req: DispatchTaskRequest): Promise<{ task_id: string; worker_id?: string; status: string }> {
-    return this.request('/api/tasks', {
-      method: 'POST',
-      body: JSON.stringify(req),
-    });
   }
 
   /** Approve or request changes on finished work; the hub also reviews the PR with gh. */
@@ -999,29 +992,29 @@ export class ApiClientService {
   }
 
   listChatSessions(): Promise<{ sessions: ChatSession[] }> {
-    return this.request('/api/chat/sessions');
+    return this.request('/api/chats');
   }
 
   createChatSession(title = 'Orchestrator Session'): Promise<ChatSession> {
-    return this.request('/api/chat/sessions', {
+    return this.request('/api/chats', {
       method: 'POST',
       body: JSON.stringify({ title }),
     });
   }
 
   listChatMessages(sessionId: string): Promise<{ messages: ChatMessage[] }> {
-    return this.request(`/api/chat/sessions/${encodeURIComponent(sessionId)}/messages`);
+    return this.request(`/api/chats/${encodeURIComponent(sessionId)}/messages`);
   }
 
   renameChatSession(sessionId: string, title: string): Promise<ChatSession> {
-    return this.request(`/api/chat/sessions/${encodeURIComponent(sessionId)}`, {
+    return this.request(`/api/chats/${encodeURIComponent(sessionId)}`, {
       method: 'PATCH',
       body: JSON.stringify({ title }),
     });
   }
 
   deleteChatSession(sessionId: string): Promise<{ ok: boolean; id: string }> {
-    return this.request(`/api/chat/sessions/${encodeURIComponent(sessionId)}`, {
+    return this.request(`/api/chats/${encodeURIComponent(sessionId)}`, {
       method: 'DELETE',
     });
   }
@@ -1037,11 +1030,8 @@ export class ApiClientService {
   }
 
   /** One page of a chat's events (after_seq, before_seq or offset), with where it sits. */
-  async pageAgentChatEvents(chatId: string, q: ChatEventsQuery): Promise<ChatEventsPage> {
-    const res = await this.request<Partial<ChatEventsPage>>(CHAT_PROTOCOL.restEventsPage(chatId, q));
-    const events = res.events ?? [];
-    const history = res.history ?? { first_seq: events[0]?.seq ?? 0, last_seq: events[events.length - 1]?.seq ?? 0, total: events.length };
-    return { events, offset: res.offset ?? 0, history };
+  pageAgentChatEvents(chatId: string, q: ChatEventsQuery): Promise<ChatEventsPage> {
+    return this.request<ChatEventsPage>(CHAT_PROTOCOL.restEventsPage(chatId, q));
   }
 
   /** Searches a chat's whole stored history for a substring (SYR-FHWRV). */
@@ -1058,8 +1048,8 @@ export class ApiClientService {
     });
   }
 
-  /** Every worker's agent accounts (raw: normalized by AgentAccountsStore). */
-  listAgentAccounts(): Promise<unknown> {
+  /** Every worker's agent accounts, flat (each carries its worker_id). */
+  listAgentAccounts(): Promise<{ accounts: WorkerAgentAccount[] }> {
     return this.request(CHAT_PROTOCOL.restAccounts);
   }
 
@@ -1281,24 +1271,17 @@ export class ApiClientService {
    * Bootstraps syred on an SSH target. Progress is streamed as server-sent events
    * (`stage` frames, then a terminal `done` frame carrying the result); every frame is
    * passed to `opts.onEvent`, so new interactive steps (e.g. host-key confirmation) can
-   * be handled by the caller without changing this method. Falls back to a plain JSON
-   * response when the hub does not stream. Abort via `opts.signal`.
+   * be handled by the caller without changing this method. Abort via `opts.signal`.
    */
   async bootstrapSSH(req: SSHBootstrapRequest, opts: SSHBootstrapOptions = {}): Promise<SSHBootstrapResult> {
-    const res = await this.send(
-      '/api/ssh/bootstrap?stream=1',
-      {
-        method: 'POST',
-        headers: { Accept: 'text/event-stream' },
-        body: JSON.stringify(req),
-        signal: opts.signal,
-      },
-      // Non-streaming hubs answer an unknown host key with 409 + the result body.
-      { acceptStatuses: [409] },
-    );
-    const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('text/event-stream') || !res.body) {
-      return (await res.json()) as SSHBootstrapResult;
+    const res = await this.send('/api/ssh/bootstrap', {
+      method: 'POST',
+      headers: { Accept: 'text/event-stream' },
+      body: JSON.stringify(req),
+      signal: opts.signal,
+    });
+    if (!res.body) {
+      throw new Error('SSH bootstrap returned no stream');
     }
     let result: SSHBootstrapResult | null = null;
     for await (const ev of readServerSentEvents<SSHBootstrapEvent>(res.body)) {
@@ -1327,15 +1310,14 @@ export class ApiClientService {
     req: GuestBootstrapRequest,
     opts: { signal?: AbortSignal; onEvent?: (ev: GuestBootstrapEvent) => void } = {},
   ): Promise<GuestBootstrapResult> {
-    const res = await this.send('/api/guests/bootstrap?stream=1', {
+    const res = await this.send('/api/guests/bootstrap', {
       method: 'POST',
       headers: { Accept: 'text/event-stream' },
       body: JSON.stringify(req),
       signal: opts.signal,
     });
-    const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('text/event-stream') || !res.body) {
-      return (await res.json()) as GuestBootstrapResult;
+    if (!res.body) {
+      throw new Error('Guest bootstrap returned no stream');
     }
     let result: GuestBootstrapResult | null = null;
     for await (const ev of readServerSentEvents<GuestBootstrapEvent>(res.body)) {
@@ -1358,7 +1340,7 @@ export class ApiClientService {
     session_kind?: string;
     status: string;
   }> {
-    return this.request('/api/sessions', {
+    return this.request('/api/tasks', {
       method: 'POST',
       body: JSON.stringify(req),
     });

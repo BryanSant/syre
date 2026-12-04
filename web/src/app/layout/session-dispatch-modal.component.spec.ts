@@ -222,15 +222,12 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     expect(setTaskControl).not.toHaveBeenCalled();
   });
 
-  it('falls back to an agent select on machines without reported accounts', async () => {
-    const { $, render } = await setup({ kind: 'chat', worker: worker('w-empty', 'oldbox') });
-    expect($('[data-testid="dispatch-no-accounts"]').textContent).toContain('oldbox');
-    expect($('[data-testid="dispatch-composer"]')).toBeNull();
+  it('starts nothing on a machine without agent accounts', async () => {
+    const { $, render } = await setup({ kind: 'chat', worker: worker('w-empty', 'emptybox') });
+    expect($<HTMLButtonElement>('[data-testid="dispatch-submit"]').disabled).toBe(true);
     $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
     await render();
-    expect(createSession).not.toHaveBeenCalled();
-    expect(createAgentChat.mock.calls[0][0]).toMatchObject({ agent: 'claude', worker_id: 'w-empty', fleet_tools: false });
-    expect(createAgentChat.mock.calls[0][0].account_id).toBeUndefined();
+    expect(createAgentChat).not.toHaveBeenCalled();
   });
 
   it('shows API errors and stays open', async () => {
@@ -258,8 +255,8 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       const fleet = TestBed.inject(FleetStore);
       fleet.projects.set([{ id: 'p1', sid: 'p1', name: 'Syre', is_default: false, created_at: '' }]);
       fleet.repos.set([
-        { id: 'r1', sid: 'r1', project_id: 'p1', name: 'syre', remote_url: 'github.com/acme/syre', created_at: '' },
-        { id: 'r2', sid: 'r2', project_id: 'p1', name: 'syre-web', remote_url: 'github.com/acme/syre-web', created_at: '' },
+        { id: 'r1', sid: 'r1', project_ids: ['p1'], name: 'syre', remote_url: 'github.com/acme/syre', created_at: '' },
+        { id: 'r2', sid: 'r2', project_ids: ['p1'], name: 'syre-web', remote_url: 'github.com/acme/syre-web', created_at: '' },
       ]);
       fleet.upsertWorker({
         ...worker(FIXTURE_WORKER_ID, 'studio'),

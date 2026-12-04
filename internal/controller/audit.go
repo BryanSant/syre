@@ -211,14 +211,9 @@ func auditFilterFromQuery(q map[string][]string) (store.AuditFilter, error) {
 		}
 		return n, nil
 	}
-	// "cursor" is an alias of before_id (the next_cursor of a previous page).
+	// before_id takes the next_cursor of a previous page.
 	if f.BeforeID, err = parseID("before_id"); err != nil {
 		return f, err
-	}
-	if f.BeforeID == 0 {
-		if f.BeforeID, err = parseID("cursor"); err != nil {
-			return f, err
-		}
 	}
 	if f.AfterID, err = parseID("after_id"); err != nil {
 		return f, err

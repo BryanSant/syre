@@ -184,9 +184,4 @@ func TestForgejoClient(t *testing.T) {
 	if !comments[0].ChangesRequested || !comments[1].ChangesRequested || comments[1].Path != "x.go" || comments[1].Line != 9 {
 		t.Fatalf("unexpected comments: %+v", comments)
 	}
-
-	// CompareURL
-	if u := c.CompareURL(repo, "feat/z", "main"); u != "https://codeberg.org/org/demo/compare/main...feat%2Fz" {
-		t.Fatalf("CompareURL = %q", u)
-	}
 }

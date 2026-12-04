@@ -67,7 +67,7 @@ function stringify(v: unknown): string {
   }
 }
 
-export function legacyItems(
+export function apiOrchestratorItems(
   messages: ChatMessage[],
   streaming: string,
   liveTools: ChatToolCard[],

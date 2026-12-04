@@ -153,12 +153,6 @@ func (u *Uninstaller) installed() ([]installedIdentity, error) {
 	}
 	if dir != "" {
 		matches, _ := filepath.Glob(filepath.Join(dir, "syred-nohup-*.toml"))
-		legacy, _ := filepath.Glob(filepath.Join(dir, "syred-nohup-*.yaml"))
-		for _, p := range legacy {
-			if _, err := os.Stat(strings.TrimSuffix(p, ".yaml") + ".toml"); os.IsNotExist(err) {
-				matches = append(matches, p)
-			}
-		}
 		for _, p := range matches {
 			cfg, _ := readWorkerConfig(p)
 			id, _ := lookupWorkerIDIn(dir, cfg)
@@ -177,7 +171,7 @@ func readWorkerConfig(path string) (config.WorkerConfig, error) {
 	if err != nil {
 		return cfg, err
 	}
-	err = config.Decode(path, data, &cfg)
+	err = config.Decode(data, &cfg)
 	return cfg, err
 }
 
@@ -667,7 +661,7 @@ func (u *Uninstaller) removeNohup(it installedIdentity) ([]string, error) {
 					procArgs = psArgs
 				}
 				// Only a syred run from this very config: the pid may have been reused.
-				if args, err := procArgs(pid); err == nil && strings.Contains(args, "syred") && (strings.Contains(args, stem+".toml") || strings.Contains(args, stem+".yaml")) {
+				if args, err := procArgs(pid); err == nil && strings.Contains(args, "syred") && strings.Contains(args, stem+".toml") {
 					kill := u.Kill
 					if kill == nil {
 						kill = terminate
@@ -679,7 +673,7 @@ func (u *Uninstaller) removeNohup(it installedIdentity) ([]string, error) {
 			}
 		}
 	}
-	for _, p := range []string{stem + ".toml", stem + ".yaml", pidPath} {
+	for _, p := range []string{stem + ".toml", pidPath} {
 		if _, err := removeIfExists(p); err != nil {
 			return nil, err
 		}

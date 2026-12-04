@@ -17,8 +17,8 @@ import (
 //   - every blocked_by ticket is done (or review when the project's autonomy has optimistic_chaining=true);
 //   - no active hold applies to workerID or to any task linked to the ticket (unless lifted by an active approved override).
 func (s *SQLiteStore) ClaimTicket(ctx context.Context, ticketID, workerID, taskID string, now time.Time, ttl time.Duration) (store.Ticket, bool, error) {
-	if strings.TrimSpace(ticketID) == "" || strings.TrimSpace(workerID) == "" {
-		return store.Ticket{}, false, fmt.Errorf("%w: ticket_id and worker_id are required", store.ErrInvalidWork)
+	if strings.TrimSpace(ticketID) == "" || strings.TrimSpace(workerID) == "" || strings.TrimSpace(taskID) == "" {
+		return store.Ticket{}, false, fmt.Errorf("%w: ticket_id, worker_id and task_id are required", store.ErrInvalidWork)
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()

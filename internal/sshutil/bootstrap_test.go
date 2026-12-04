@@ -259,7 +259,7 @@ func TestBootstrapUnknownHostKeyRequiresConfirmation(t *testing.T) {
 		t.Fatalf("unexpected host keys %+v", res.HostKeys)
 	}
 	if !strings.Contains(res.Error, fp) {
-		t.Fatalf("error should name the fingerprint for older UIs: %q", res.Error)
+		t.Fatalf("error should name the fingerprint: %q", res.Error)
 	}
 
 	// A wrong confirmation is refused.

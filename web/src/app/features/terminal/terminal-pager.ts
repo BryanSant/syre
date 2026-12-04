@@ -30,8 +30,11 @@ import { AnsiSegment, ansiSegments, ansiText, normalizeForMatch } from './ansi-l
 
 /** Rows of xterm scrollback kept in memory beyond the screen when history can be paged. */
 export const TERMINAL_SCROLLBACK_BUDGET = 2000;
-/** xterm scrollback when the worker cannot page (an older syred): all a tab will have. */
-export const LEGACY_SCROLLBACK = 10000;
+/**
+ * xterm scrollback for a terminal whose snapshot has no line numbers (an agent login
+ * terminal, which keeps no numbered history to page): all a tab will have.
+ */
+export const UNPAGED_SCROLLBACK = 10000;
 /** Lines per history chunk fetched from the worker. */
 export const HISTORY_CHUNK_LINES = 256;
 /** History chunks kept in memory; the least recently used beyond it are evicted. */
@@ -275,7 +278,7 @@ export class TerminalPager {
     this.matches = [];
     this.cache.clear();
     this.inflight.clear();
-    this.term.options.scrollback = this.enabled ? TERMINAL_SCROLLBACK_BUDGET : LEGACY_SCROLLBACK;
+    this.term.options.scrollback = this.enabled ? TERMINAL_SCROLLBACK_BUDGET : UNPAGED_SCROLLBACK;
     this.refresh();
   }
 

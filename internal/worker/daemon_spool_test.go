@@ -226,7 +226,7 @@ func TestScrollbackRotatesAndRedraws(t *testing.T) {
 	// A subscribe for a task that is gone redraws from disk.
 	var frames []byte
 	r := NewRunner(nil, false, nil, RunnerCallbacks{OnPtyFrame: func(ft byte, id string, data []byte) {
-		if ft == protocol.FramePtySnapshot && id == "task-1" {
+		if ft == protocol.FramePtySnapshotLines && id == "task-1" {
 			frames = data
 		}
 	}}, discardLogger())

@@ -25,8 +25,9 @@ import (
 // loopback request (auth.IsLocalRequest: not a LAN, Tailscale or proxied browser); other
 // browsers open their own editor through its URL scheme (the web app, SYR-6AWRA).
 //
-// A file is named as the viewer names it (a session and a path inside its folders, or a
-// saved-session name); the worker checks the path as it does for the viewer. Then, from
+// A file is named as the viewer names it (a session and a path on its machine, or a
+// saved-session name); the worker reads it as it does for the viewer, governed by OS
+// permissions and, when configured, confined to the daemon's allowed_roots. Then, from
 // the hub's point of view:
 //
 //  1. a file on the hub's machine opens directly;
@@ -122,7 +123,7 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 		return
 	}
 	// The same check the viewer's read makes: the file exists and is readable on the worker.
-	env, ok := s.workerRPC(w, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{Path: path, Roots: sc.dirs})
+	env, ok := s.workerRPC(w, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{Path: path})
 	if !ok {
 		return
 	}
@@ -345,7 +346,7 @@ func (s *Server) copyRemoteFile(ctx context.Context, sc fileScope, wk store.Work
 		want := min(protocol.FileReadChunkMax, meta.Size-offset)
 		rpcCtx, cancel := context.WithTimeout(ctx, fileViewerTimeout)
 		env, err := s.hub.RequestWorker(rpcCtx, sc.workerID, protocol.MsgFSRead, protocol.FSReadRequest{
-			Path: meta.Path, Roots: sc.dirs, Bytes: want, Offset: offset, Version: meta.Version,
+			Path: meta.Path, Bytes: want, Offset: offset, Version: meta.Version,
 		})
 		cancel()
 		if err != nil {

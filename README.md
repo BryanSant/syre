@@ -99,10 +99,7 @@ it starts for this machine, so that dev hub keeps using the installed syred in `
 To give that syred another home too, set `syred_home` in `hub.toml` or `SYRED_HOME` (see
 [docs/deploy.md](docs/deploy.md#the-syre-home)).
 
-No path is ever taken relative to the working directory. An install from before the Syre
-home (`~/Library/Application Support/syre`, `~/.config/syre`, `%APPDATA%\syre` and
-`%LOCALAPPDATA%\syre`) moves into `~/.syre` the first time the new `syre` or `syred` runs;
-each move is logged, nothing is overwritten, and a `README-syre-moved.txt` stays behind.
+No path is ever taken relative to the working directory.
 
 ### 1. Build Controller & Worker (with Embedded PWA)
 

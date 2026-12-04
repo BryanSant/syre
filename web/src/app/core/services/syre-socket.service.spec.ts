@@ -116,19 +116,19 @@ describe('SyreSocketService', () => {
           .sentJSON()
           .filter((e) => e.type.startsWith('pty.'))
           .map((e) => [e.type, e.payload]);
-      expect(pty(ws)).toEqual([['pty.subscribe', { task_id: 't1', lines: true }]]);
+      expect(pty(ws)).toEqual([['pty.subscribe', { task_id: 't1' }]]);
 
       ws.serverClose();
       await vi.advanceTimersByTimeAsync(1000);
       const ws2 = FakeWebSocket.last;
       ws2.open();
-      expect(pty(ws2)).toEqual([['pty.subscribe', { task_id: 't1', lines: true }]]);
+      expect(pty(ws2)).toEqual([['pty.subscribe', { task_id: 't1' }]]);
 
       off1();
       expect(pty(ws2)).toHaveLength(1);
       off2();
       expect(pty(ws2)).toEqual([
-        ['pty.subscribe', { task_id: 't1', lines: true }],
+        ['pty.subscribe', { task_id: 't1' }],
         ['pty.unsubscribe', { task_id: 't1' }],
       ]);
     });

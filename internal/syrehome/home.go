@@ -57,8 +57,7 @@ func Home() (string, error) {
 }
 
 // Overridden reports whether the home, or a part of it, is not the default: $SYRE_HOME,
-// $SYRE_CONFIG_DIR or $SYRE_STATE_DIR is set. Migration from the old per-OS config
-// directories only runs for the default home.
+// $SYRE_CONFIG_DIR or $SYRE_STATE_DIR is set.
 func Overridden() bool {
 	for _, k := range []string{Env, ConfigDirEnv, StateDirEnv} {
 		if strings.TrimSpace(os.Getenv(k)) != "" {
@@ -179,4 +178,8 @@ func HomeArgs(dir string) []string {
 		return nil
 	}
 	return []string{"--home", dir}
+}
+
+func samePath(a, b string) bool {
+	return filepath.Clean(a) == filepath.Clean(b)
 }

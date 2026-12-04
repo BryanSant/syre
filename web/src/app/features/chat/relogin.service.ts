@@ -42,7 +42,7 @@ export class ReloginService {
   readonly handovers = signal<LoginHandover[]>([]);
 
   constructor() {
-    this.socket.onAgentLoginEvent?.((ev) => {
+    this.socket.onAgentLoginEvent((ev) => {
       if (ev.kind !== 'done' && ev.kind !== 'error') return;
       const match = this.handovers().find((h) => h.loginId === ev.login_id);
       if (!match) return;
@@ -87,7 +87,7 @@ export class ReloginService {
   cancelHandover(ptyId: string): void {
     const h = this.handover(ptyId);
     if (h) {
-      this.socket.cancelAgentLogin?.({
+      this.socket.cancelAgentLogin({
         login_id: h.loginId,
         worker_id: h.workerId,
         account_id: h.accountId,

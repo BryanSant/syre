@@ -26,7 +26,7 @@ func chromeShimPlist(url string) string {
 	<key>CFBundleExecutable</key>
 	<string>app_mode_loader</string>
 	<key>CrAppModeShortcutName</key>
-	<string>Syre — Distributed Agent Control Plane</string>
+	<string>Syre</string>
 	<key>CrAppModeShortcutURL</key>
 	<string>` + url + `</string>
 </dict>
@@ -37,7 +37,7 @@ func chromeShimPlist(url string) string {
 func TestSetupReportsAMacPWAShim(t *testing.T) {
 	f := newFixture(t, "darwin")
 	home := f.s.Layout.Home
-	chrome := filepath.Join(home, "Applications", "Chrome Apps.localized", "Syre — Distributed Agent Control Plane.app")
+	chrome := filepath.Join(home, "Applications", "Chrome Apps.localized", "Syre.app")
 	edge := filepath.Join(home, "Applications", "Edge Apps.localized", "Syre.app")
 	other := filepath.Join(home, "Applications", "Chrome Apps.localized", "Left City.app")
 	elsewhere := filepath.Join(home, "Applications", "Chrome Apps.localized", "Work Syre.app")
@@ -103,7 +103,7 @@ func TestSetupReportsALinuxPWAShim(t *testing.T) {
 	shortcut := filepath.Join(apps, "msedge-abc-Default.desktop")
 	unrelated := filepath.Join(apps, "chrome-zzz-Default.desktop")
 	writeShim(t, installed, "#!/usr/bin/env xdg-open\n[Desktop Entry]\nVersion=1.0\nTerminal=false\nType=Application\n"+
-		"Name=Syre — Distributed Agent Control Plane\nExec=/opt/google/chrome/google-chrome --profile-directory=Default --app-id=dffpclcogngfebdeolfeloidibhafebe\n"+
+		"Name=Syre\nExec=/opt/google/chrome/google-chrome --profile-directory=Default --app-id=dffpclcogngfebdeolfeloidibhafebe\n"+
 		"Icon=chrome-dffpclcogngfebdeolfeloidibhafebe-Default\nStartupWMClass=crx_dffpclcogngfebdeolfeloidibhafebe\n")
 	writeShim(t, shortcut, "[Desktop Entry]\nName=Hub\nExec=/usr/bin/microsoft-edge --app=http://127.0.0.1:8420/ --profile-directory=Default\n")
 	writeShim(t, unrelated, "[Desktop Entry]\nName=Left City\nExec=/opt/google/chrome/google-chrome --app-id=zzz\n")
@@ -149,9 +149,9 @@ func TestSetupRemovesAnOlderSyreAppCopy(t *testing.T) {
 	writeShim(t, filepath.Join(stale, "Contents", "Info.plist"),
 		"<plist><dict><key>CFBundleIdentifier</key><string>"+BundleID+"</string></dict></plist>")
 	out := f.run(t)
-	contains(t, out, "  update   launcher  app      "+stale+" (remove: an older copy of "+f.s.Layout.AppDir+")")
+	contains(t, out, "  update   launcher  app      "+stale+" (remove: another copy of "+f.s.Layout.AppDir+")")
 	if _, err := os.Stat(stale); err == nil {
-		t.Fatal("the older copy is still there")
+		t.Fatal("the other copy is still there")
 	}
 	writeShim(t, filepath.Join(stale, "Contents", "Info.plist"),
 		"<plist><dict><key>CFBundleIdentifier</key><string>com.example.syre</string></dict></plist>")

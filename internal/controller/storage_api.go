@@ -73,10 +73,7 @@ func (s *Server) handleGetCompaction(w http.ResponseWriter, r *http.Request) {
 
 // handlePutRetention serves PUT /api/storage/retention with a full RetentionDays.
 func (s *Server) handlePutRetention(w http.ResponseWriter, r *http.Request) {
-	// Start from the saved policy: a client that predates a period (an older PWA)
-	// leaves it as it is instead of failing validation with a zero.
-	saved, _ := s.store.GetAllSettings(r.Context())
-	body := retentionFromSettings(saved)
+	var body RetentionDays
 	if !decodeJSON(w, r, &body) {
 		return
 	}

@@ -25,7 +25,7 @@ func TestWorkModelRESTEndpoints(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()

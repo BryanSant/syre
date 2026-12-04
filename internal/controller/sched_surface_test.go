@@ -389,7 +389,7 @@ func TestManageWorkMigrate(t *testing.T) {
 		t.Fatalf("migrate: %v", err)
 	}
 	sum, ok := res.Results[0].(MigrateSummary)
-	if !ok || sum.TaskSID != r.task.SID || sum.NewTaskSID == "" || sum.From != "sender" || sum.To != "receiver" || sum.Moves != 2 || sum.Attempt != 2 || sum.Resumed {
+	if !ok || sum.TaskSID != r.task.SID || sum.NewTaskSID == "" || sum.From != "sender" || sum.To != "receiver" || sum.Moves != 2 || sum.Attempt != 2 {
 		t.Fatalf("summary %+v", res.Results[0])
 	}
 	if a := migrateAudits(t, r.th.st, AuditTaskMigrate); len(a) != 1 || a[0]["reason"] != "the disk is full" {

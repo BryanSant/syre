@@ -34,7 +34,7 @@ Add `agent_profiles` directly to the base SQLite schema (pre-1.0.0 policy: no mi
 
 ```sql
 CREATE TABLE agent_profiles (
-    id TEXT PRIMARY KEY,              -- e.g., "prof_default_fleet"
+    id TEXT PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,        -- e.g., "Default Fleet Setup"
     content_hash TEXT NOT NULL,       -- SHA-256 of canonical bundle for syred local caching
     directives_md TEXT NOT NULL,      -- Canonical global instructions (compiled to CLAUDE.md / AGENTS.md / CLI flags)
@@ -48,7 +48,7 @@ CREATE TABLE agent_profiles (
 
 Projects, machines, and tickets store:
 - `agent_setup_mode TEXT NOT NULL DEFAULT 'managed'` (`"managed" | "layered" | "host_specific"`)
-- `agent_profile_id TEXT` (defaults to `"prof_default_fleet"`)
+- `agent_profile_id TEXT` (empty inherits the next scope; the fleet-wide default is the global binding, and there is no implicit default profile)
 
 ### 3. Canonical Agent Setup Compiler (`internal/agentprofile`)
 

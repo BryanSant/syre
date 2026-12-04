@@ -116,17 +116,25 @@ describe('ApiClientService', () => {
     );
   });
 
-  it('returns the 409 host-key result from a non-streaming SSH bootstrap', async () => {
+  it('returns the host-key result from the SSH bootstrap stream', async () => {
+    const result = {
+      ok: false,
+      target: 'box',
+      stage: 'host_key_confirmation',
+      host_key_confirmation_required: true,
+      host_keys: [{ type: 'ssh-ed25519', fingerprint: 'SHA256:abc' }],
+    };
     fetchMock.mockResolvedValueOnce(
-      jsonResponse(409, {
-        ok: false,
-        target: 'box',
-        stage: 'host_key_confirmation',
-        host_key_confirmation_required: true,
-        host_keys: [{ type: 'ssh-ed25519', fingerprint: 'SHA256:abc' }],
-      }),
+      new Response(
+        `data: ${JSON.stringify({ type: 'stage', stage: 'connect', label: 'Connecting' })}\n\n` +
+          `data: ${JSON.stringify({ type: 'done', result })}\n\n`,
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+      ),
     );
-    const res = await api.bootstrapSSH({ target: 'box' });
+    const onEvent = vi.fn();
+    const res = await api.bootstrapSSH({ target: 'box' }, { onEvent });
+    expect(lastCall().url).toBe('/api/ssh/bootstrap');
+    expect(onEvent).toHaveBeenCalledTimes(2);
     expect(res.host_key_confirmation_required).toBe(true);
     expect(res.host_keys?.[0].fingerprint).toBe('SHA256:abc');
   });

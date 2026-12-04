@@ -113,7 +113,7 @@ func TestOpenInEditorSessionFile(t *testing.T) {
 		return protocol.FSReadResult{Path: resolved, Content: "x", Size: 1}
 	})
 	code, raw := cs.editorCall(t, http.MethodPost, base, editorRequest{Path: "a.go", Line: 9}, false)
-	if req := <-reqs; req.Path != "a.go" || len(req.Roots) != 1 || req.Roots[0] != "/work/repo" {
+	if req := <-reqs; req.Path != "a.go" {
 		t.Fatalf("read request: %+v", req)
 	}
 	if code != 200 || count() != 1 || strings.Join(ed.last(), " ") != "/bin/sublime "+resolved+":9" || !strings.Contains(raw, `"mode":"local"`) || !strings.Contains(raw, `"editor":"Sublime Text"`) {

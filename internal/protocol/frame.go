@@ -14,8 +14,8 @@ const (
 	// FramePtySnapshotLines is a snapshot that says where it sits in the task's
 	// scrollback (SYR-HXACJ): its payload starts with the big-endian line number of its
 	// first byte and of the oldest line retained (FrameSnapshotLinesSize bytes), then
-	// the PTY bytes. A worker sends it only when the subscribe asks (Lines); the hub
-	// turns it back into FramePtySnapshot for a browser that did not ask.
+	// the PTY bytes. A task terminal's snapshot is always one; FramePtySnapshot is an
+	// agent login terminal's, which keeps no numbered history.
 	FramePtySnapshotLines byte = 0x04
 	// FrameSnapshotLinesSize is the line-number prefix of a FramePtySnapshotLines payload.
 	FrameSnapshotLinesSize = 16

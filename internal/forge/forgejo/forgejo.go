@@ -575,11 +575,6 @@ func (c *Client) reviewInlineComments(ctx context.Context, r forge.Repo, number 
 	return out, nil
 }
 
-func (c *Client) CompareURL(r forge.Repo, head, base string) string {
-	return fmt.Sprintf("https://%s/%s/%s/compare/%s...%s",
-		r.Host, r.Owner, r.Name, url.PathEscape(base), url.PathEscape(head))
-}
-
 // UpdatePRBase changes the PR's base branch.
 func (c *Client) UpdatePRBase(ctx context.Context, r forge.Repo, number int, base string) error {
 	endpoint := fmt.Sprintf("%s%s/pulls/%d", c.apiBase, repoPath(r), number)

@@ -21,9 +21,6 @@ var (
 	isWSLWindowsMount = IsWSLWindowsMount
 )
 
-// IsWSL reports whether the current process is running inside Windows Subsystem for Linux.
-func IsWSL() bool { return isWSL() }
-
 func detectWSL() bool {
 	if runtime.GOOS != "linux" {
 		return false

@@ -18,7 +18,6 @@ const proj = (id: string, name: string, extra: Partial<Project> = {}): Project =
 const repo = (id: string, projectId: string, name: string, remoteUrl: string, projectIds?: string[]): Repo => ({
   id,
   sid: `r-${id}`,
-  project_id: projectId,
   project_ids: projectIds ?? [projectId],
   name,
   remote_url: remoteUrl,

@@ -277,7 +277,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                         <button type="button" class="sy-btn sy-btn-sm" [disabled]="control.isBusy(r.w.id) || !r.running" (click)="control.workerBulk(r.w.id, 'suspend-all')" syTooltip="Freeze every session on this machine (nothing is lost)">Suspend</button>
                       }
                     }
-                    @if (r.w.status === 'online' && r.w.wake_lock?.supported) {
+                    @if (r.w.status === 'online') {
                       <button
                         type="button"
                         class="sy-btn sy-btn-sm"
@@ -778,9 +778,9 @@ export class FleetViewComponent {
   /** How long machine history is kept, in plain words (tooltip on the range label). */
   readonly retention = computed(() => this.history()?.retention || MACHINE_HISTORY_RETENTION);
   readonly wakeError = signal('');
-  readonly wakeCapable = computed(() => this.fleet.workers().some((w) => w.status === 'online' && w.wake_lock?.supported));
+  readonly wakeCapable = computed(() => this.fleet.workers().some((w) => w.status === 'online'));
   readonly allAwake = computed(() => {
-    const able = this.fleet.workers().filter((w) => w.status === 'online' && w.wake_lock?.supported);
+    const able = this.fleet.workers().filter((w) => w.status === 'online');
     return able.length > 0 && able.every((w) => this.wakeOn(w));
   });
 
@@ -846,7 +846,7 @@ export class FleetViewComponent {
       const h = await this.api.getHeatHistory(r, HEAT_STRIP_POINTS);
       if (this.range() === r) this.history.set(h);
     } catch {
-      // No history (older hub, offline): the strip shows "no data".
+      // No history (hub unreachable): the strip shows "no data".
       if (this.range() === r) this.history.set(null);
     }
   }

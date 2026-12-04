@@ -6,6 +6,7 @@
 # <dist-dir> is goreleaser's dist/ (`goreleaser release --clean`, or `--snapshot` for a dry run). From the checkout
 # of the release tag (SYRE_RELEASE_DRY_RUN=1 stages any tree). It writes <out-dir>/<version>/:
 #   syre_<version>_<os>_<arch>.tar.gz   (windows: .zip) syre and syred side by side, what `syre setup` installs from
+#   syred_<version>_<os>_<arch>.tar.gz  (windows: .zip) syred alone, what a syred updates from
 #   SHA256SUMS                          unsigned: tools/release/publish.sh sign signs it
 # Each archive is checked against goreleaser's checksums.txt on the way, so the tree is the build, byte for byte.
 set -euo pipefail

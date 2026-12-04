@@ -128,11 +128,11 @@ async function closeDialog(page: Page): Promise<void> {
   await expect(dialog(page)).toHaveCount(0);
 }
 
-/** Records every POST /api/sessions the page sends. */
+/** Records every POST /api/tasks the page sends. */
 function recordSessions(page: Page): Request[] {
   const seen: Request[] = [];
   page.on('request', (r) => {
-    if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/sessions') seen.push(r);
+    if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/tasks') seen.push(r);
   });
   return seen;
 }
@@ -457,7 +457,7 @@ test.describe('Work context (desktop)', () => {
     // A mock agent, so the session really starts on wc-box.
     await d.getByTestId('account-chip').click();
     await page.getByRole('menu', { name: 'Agent account' }).locator('[data-account="mock"]').click();
-    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions');
+    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
     await d.getByTestId('dispatch-submit').click();
     const res = await resp;
     expect(res.status(), await res.text()).toBe(201);
@@ -520,7 +520,7 @@ test.describe('Work context (desktop)', () => {
     expect(posts).toHaveLength(0);
 
     // A plain click: no dialog, a shell in the home folder with no project, opened in Command.
-    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions');
+    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
     await term.getByTestId('terminal-shell').click();
     const res = await resp;
     expect(res.status()).toBe(201);
@@ -560,7 +560,7 @@ test.describe('Work context (desktop)', () => {
     // The palette reads the machine off the Fleet list, so wait until wc-box is on it.
     await page.goto(`${env.baseURL}/fleet/${fx.box.sid}`);
     await expect(page.getByTestId(`machine-details-${fx.box.sid}`)).toBeVisible();
-    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions');
+    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
     await palette(page, 'New terminal');
     const res = await resp;
     expect(res.status()).toBe(201);

@@ -99,7 +99,7 @@ func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
 	cfg.RecoveryKey = "admin-tok-456"
 	cfg.EnableMCPHTTP = true
 
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -239,7 +239,7 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -286,7 +286,7 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 		t.Fatalf("write pty.subscribe failed: %v", err)
 	}
 
-	// Expect binary 0x01 snapshot frame
+	// Expect binary 0x04 snapshot frame (with line numbers)
 	gotSnapshot := false
 	readDeadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(readDeadline) && !gotSnapshot {
@@ -298,13 +298,13 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 		}
 		if mt == websocket.MessageBinary {
 			ft, tid, payload, err := protocol.DecodeFrame(data)
-			if err == nil && ft == protocol.FramePtySnapshot && tid == disp.TaskID && bytes.Contains(payload, []byte("syre-mock")) {
+			if err == nil && ft == protocol.FramePtySnapshotLines && tid == disp.TaskID && bytes.Contains(payload, []byte("syre-mock")) {
 				gotSnapshot = true
 			}
 		}
 	}
 	if !gotSnapshot {
-		t.Fatal("did not receive binary 0x01 PTY snapshot")
+		t.Fatal("did not receive binary 0x04 PTY snapshot")
 	}
 
 	// Send interactive 0x03 stdin frame ("exit\n")
@@ -345,7 +345,7 @@ func TestControllerRestartTaskReadoption(t *testing.T) {
 	cfg.NoAuth = true
 
 	// Start Controller #1 on a fixed local port so we can restart Controller #2 on the exact same address.
-	srv1 := NewServer(cfg, st1, nil, "test-1")
+	srv1 := mustNewServer(t, cfg, st1, nil, "test-1")
 	defer srv1.Close()
 	ts1 := httptest.NewServer(srv1)
 	defer ts1.Close()
@@ -388,7 +388,7 @@ func TestControllerRestartTaskReadoption(t *testing.T) {
 	}
 	defer st2.Close()
 
-	srv2 := NewServer(cfg, st2, nil, "test-2")
+	srv2 := mustNewServer(t, cfg, st2, nil, "test-2")
 	defer srv2.Close()
 	httpSrv2 := &http.Server{Handler: srv2}
 	ln2, err := net.Listen("tcp", addr)
@@ -457,7 +457,7 @@ func TestOrchestratorChatToolLoop(t *testing.T) {
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
 	cfg.Orchestrator.APIKey = "test-key"
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	defer srv.Close()
 	srv.Orchestrator().SetProvider(&mockLLMProvider{})
 
@@ -495,7 +495,7 @@ func TestSettingsPersistenceAndLiveGitRPC(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -596,7 +596,7 @@ func TestRemoteFSListAndDeleteWorkerAPI(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -702,7 +702,7 @@ func TestTaxonomyAPIAndUnifiedSessionCascade(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -795,9 +795,9 @@ func TestTaxonomyAPIAndUnifiedSessionCascade(t *testing.T) {
 		"mode":         "oneshot",
 		"prompt":       "STREAM_LINES=1",
 	})
-	sessResp, err := http.Post(ts.URL+"/api/sessions", "application/json", bytes.NewReader(sessBody))
+	sessResp, err := http.Post(ts.URL+"/api/tasks", "application/json", bytes.NewReader(sessBody))
 	if err != nil || sessResp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST /api/sessions failed: resp=%v err=%v", sessResp, err)
+		t.Fatalf("POST /api/tasks failed: resp=%v err=%v", sessResp, err)
 	}
 	var disp DispatchResult
 	_ = json.UnmarshalRead(sessResp.Body, &disp)
@@ -877,7 +877,7 @@ func TestMachineFactsCachingDaemonFirstToolsAndOrchestratorMemory(t *testing.T) 
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -976,7 +976,7 @@ func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -1085,7 +1085,7 @@ func TestFullControlMCPToolsAndProgressNotifications(t *testing.T) {
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
 	cfg.EnableMCPHTTP = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	srv.Orchestrator().SetProvider(&capturingLLMProvider{})
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
@@ -1165,7 +1165,7 @@ func TestChatSessionRenameDeleteAndAttachments(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -1187,19 +1187,19 @@ func TestChatSessionRenameDeleteAndAttachments(t *testing.T) {
 	waitForWorkerOnline(t, srv.Service(), "w-att-1")
 
 	// 1. Create -> Rename -> Delete chat session
-	createResp, err := http.Post(ts.URL+"/api/chat/sessions", "application/json", strings.NewReader(`{"title":"Initial"}`))
+	createResp, err := http.Post(ts.URL+"/api/chats", "application/json", strings.NewReader(`{"title":"Initial"}`))
 	if err != nil || createResp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST /api/chat/sessions failed: resp=%v err=%v", createResp, err)
+		t.Fatalf("POST /api/chats failed: resp=%v err=%v", createResp, err)
 	}
 	var cs store.ChatSession
 	_ = json.UnmarshalRead(createResp.Body, &cs)
 	_ = createResp.Body.Close()
 
-	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/chat/sessions/"+cs.ID, strings.NewReader(`{"title":"Renamed Thread"}`))
+	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/chats/"+cs.ID, strings.NewReader(`{"title":"Renamed Thread"}`))
 	patchReq.Header.Set("Content-Type", "application/json")
 	patchResp, err := http.DefaultClient.Do(patchReq)
 	if err != nil || patchResp.StatusCode != http.StatusOK {
-		t.Fatalf("PATCH /api/chat/sessions failed: resp=%v err=%v", patchResp, err)
+		t.Fatalf("PATCH /api/chats failed: resp=%v err=%v", patchResp, err)
 	}
 	var renamed store.ChatSession
 	_ = json.UnmarshalRead(patchResp.Body, &renamed)
@@ -1208,10 +1208,10 @@ func TestChatSessionRenameDeleteAndAttachments(t *testing.T) {
 		t.Fatalf("expected Renamed Thread, got %q", renamed.Title)
 	}
 
-	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/chat/sessions/"+cs.ID, nil)
+	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/chats/"+cs.ID, nil)
 	delResp, err := http.DefaultClient.Do(delReq)
 	if err != nil || delResp.StatusCode != http.StatusOK {
-		t.Fatalf("DELETE /api/chat/sessions failed: resp=%v err=%v", delResp, err)
+		t.Fatalf("DELETE /api/chats failed: resp=%v err=%v", delResp, err)
 	}
 	_ = delResp.Body.Close()
 
@@ -1256,7 +1256,7 @@ func TestDuplicateIdentityAndCleanRemoval(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -1375,7 +1375,7 @@ func TestAuditLogEndToEndWithRealWorker(t *testing.T) {
 	defer st.Close()
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Hub().Close()

@@ -44,8 +44,9 @@ func TestProjectCapHoldsQueuedAndAutomaticWork(t *testing.T) {
 
 	queue := func(id, project string) {
 		t.Helper()
-		if err := cs.st.CreateTask(ctx, store.Task{ID: id, SID: "t-" + id, ProjectID: project, Agent: "mock", Workdir: "/repo", Prompt: "p",
-			Mode: protocol.TaskModeOneshot, Status: protocol.TaskStatusQueued, CreatedAt: time.Now().UTC()}); err != nil {
+		task := store.Task{ID: id, SID: "t-" + id, ProjectID: project, Agent: "mock", Workdir: "/repo", Prompt: "p",
+			Mode: protocol.TaskModeOneshot, Status: protocol.TaskStatusQueued, CreatedAt: time.Now().UTC()}
+		if err := cs.st.CreateTaskWithStartSpec(ctx, task, startSpecFor(task)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -97,7 +98,7 @@ func TestProjectCapHoldsTicketRuns(t *testing.T) {
 	cs, _ := scopeTestFleet(t)
 	ctx := context.Background()
 	proj := cappedProject(t, cs.st, "Tickets", 1)
-	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "api", RemoteURL: "https://github.com/acme/api.git", DefaultBranch: "main"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "api", RemoteURL: "https://github.com/acme/api.git", DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)

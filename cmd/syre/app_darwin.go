@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"os"
@@ -13,10 +12,9 @@ import (
 	"github.com/BryanSant/syre/internal/syrehome"
 )
 
-// macApp is Syre.app when it is the desktop app (its Info.plist has SyreAppWindow; an
-// older Syre.app only ran `syre open`, which would loop), and Syre uses the default
-// home: Launch Services starts the app without this process's environment, so it
-// always signs in to the default home's hub.
+// macApp is Syre.app when it is installed and Syre uses the default home: Launch
+// Services starts the app without this process's environment, so it always signs in to
+// the default home's hub.
 func macApp(dir string) (string, bool) {
 	if syrehome.Overridden() {
 		return "", false
@@ -25,8 +23,7 @@ func macApp(dir string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	plist, err := os.ReadFile(filepath.Join(l.AppDir, "Contents", "Info.plist"))
-	if err != nil || !bytes.Contains(plist, []byte("<key>"+setup.MacAppWindowKey+"</key>")) {
+	if _, err := os.Stat(filepath.Join(l.AppDir, "Contents", "Info.plist")); err != nil {
 		return "", false
 	}
 	return l.AppDir, true

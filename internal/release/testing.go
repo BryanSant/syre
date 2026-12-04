@@ -61,17 +61,17 @@ func (s *TestSite) Sign(body []byte) string {
 	return base64.StdEncoding.EncodeToString(sig)
 }
 
-// Publish writes a release: one archive per platform holding the given files (name to
-// content; ".exe" is added on Windows), its signed SHA256SUMS, and (when latest) the
-// signed pointer naming it.
+// Publish writes a release: per platform, the combined archive holding the given files
+// (name to content; ".exe" is added on Windows) and, when files has a "syred", the
+// daemon-only archive holding just that, as a real release ships; its signed
+// SHA256SUMS; and (when latest) the signed pointer naming it.
 func (s *TestSite) Publish(version string, platforms []Platform, files map[string][]byte, latest bool) error {
 	dir := filepath.Join(s.Dir, version)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	var lines []string
-	for _, p := range platforms {
-		name := ArchiveName(version, p)
+	write := func(name string, p Platform, files map[string][]byte) error {
 		var raw []byte
 		var err error
 		if p.OS == "windows" {
@@ -87,6 +87,17 @@ func (s *TestSite) Publish(version string, platforms []Platform, files map[strin
 		}
 		sum := sha256.Sum256(raw)
 		lines = append(lines, hex.EncodeToString(sum[:])+"  "+name)
+		return nil
+	}
+	for _, p := range platforms {
+		if err := write(ArchiveName(version, p), p, files); err != nil {
+			return err
+		}
+		if syred, ok := files["syred"]; ok {
+			if err := write(SyredArchiveName(version, p), p, map[string][]byte{"syred": syred}); err != nil {
+				return err
+			}
+		}
 	}
 	sort.Strings(lines)
 	sums := []byte(strings.Join(lines, "\n") + "\n")

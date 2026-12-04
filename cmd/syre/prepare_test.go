@@ -135,39 +135,9 @@ func TestIsLoopbackListenAddr(t *testing.T) {
 	}
 }
 
-func TestPrepareMigratesLegacyRecoveryKey(t *testing.T) {
-	dir := t.TempDir()
-	cfg := config.DefaultControllerConfig()
-	cfg.DBPath = filepath.Join(dir, "syre.db")
-	if err := os.WriteFile(filepath.Join(dir, "syre-tokens.yaml"), []byte("recovery_key: old-key\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := ensureAuthTokens(&cfg); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, tokensFileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved persistedTokens
-	if err := json.Unmarshal(raw, &saved); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.RecoveryKey != "old-key" || saved.RecoveryKey != cfg.RecoveryKey {
-		t.Fatal("legacy recovery key was not preserved")
-	}
-}
-
-func TestLocalHubReadsLegacyAndWritesJSON(t *testing.T) {
+func TestLocalHubWritesJSON(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("SYRE_CONFIG_DIR", dir)
-	legacy := filepath.Join(dir, "local-hub.yaml")
-	if err := os.WriteFile(legacy, []byte("url: http://127.0.0.1:8421\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := loadLocalHub().URL; got != "http://127.0.0.1:8421" {
-		t.Fatalf("legacy hub URL = %q", got)
-	}
 	tokens := filepath.Join(dir, tokensFileName)
 	if err := recordLocalHub("127.0.0.1:8422", tokens); err != nil {
 		t.Fatal(err)

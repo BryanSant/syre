@@ -135,7 +135,7 @@ func writeNohupConfigCmd(base string) string {
 func nohupStartCmd(exe, base string) string {
 	return `PIDF="$HOME/.syre/` + base + `.pid"
 CFG="$HOME/.syre/` + base + `.toml"
-if [ -f "$PIDF" ]; then OLD=$(cat "$PIDF"); if ps -p "$OLD" -o args= 2>/dev/null | grep -F "syred" | grep -F -e " run -c $CFG" -e " run -c ${CFG%.toml}.yaml" >/dev/null; then kill "$OLD"; sleep 1; fi; fi
+if [ -f "$PIDF" ]; then OLD=$(cat "$PIDF"); if ps -p "$OLD" -o args= 2>/dev/null | grep -F "syred" | grep -F " run -c $CFG" >/dev/null; then kill "$OLD"; sleep 1; fi; fi
 nohup ` + shQuote(exe) + ` run -c "$CFG" </dev/null >>"$HOME/.syre/` + base + `.log" 2>&1 &
 echo $! > "$PIDF"`
 }

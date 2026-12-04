@@ -3,14 +3,11 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -1089,107 +1086,4 @@ func (h *Hub) applyChatStageRouting(ctx context.Context, cs *store.ChatSession) 
 	if cs.Effort == "" {
 		cs.Effort = res.Decision.Selected.Effort
 	}
-}
-
-// --- REST API: GET/PUT /api/autopilot/routing ---------------------------------
-
-type autopilotRoutingResponse struct {
-	ProjectID string               `json:"project_id,omitempty"`
-	Fleet     *store.RoutingPolicy `json:"fleet,omitzero"`
-	Project   *store.RoutingPolicy `json:"project,omitzero"`
-	Effective *store.RoutingPolicy `json:"effective,omitzero"`
-}
-
-func (s *Server) handleGetAutopilotRouting(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	fleet := s.hub.fleetRoutingPolicy(ctx)
-	projectRef := strings.TrimSpace(r.URL.Query().Get("project_id"))
-	if projectRef == "" {
-		writeJSON(w, http.StatusOK, autopilotRoutingResponse{
-			Fleet:     fleet,
-			Effective: fleet,
-		})
-		return
-	}
-	if id, err := s.store.ResolveID(ctx, ids.Project, projectRef); err == nil {
-		projectRef = id
-	}
-	proj, err := s.store.GetProject(ctx, projectRef)
-	if err != nil {
-		writeWorkError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, autopilotRoutingResponse{
-		ProjectID: proj.ID,
-		Fleet:     fleet,
-		Project:   proj.RoutingPolicy,
-		Effective: mergeRoutingPolicies(fleet, proj.RoutingPolicy),
-	})
-}
-
-func (s *Server) handlePutAutopilotRouting(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	var policy store.RoutingPolicy
-	if !decodeJSON(w, r, &policy) {
-		return
-	}
-	if err := store.ValidateRoutingPolicy(&policy); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing_policy: " + err.Error()})
-		return
-	}
-	normalized := store.NormalizeRoutingPolicy(&policy)
-	projectRef := strings.TrimSpace(r.URL.Query().Get("project_id"))
-	if projectRef == "" {
-		var raw string
-		if normalized != nil {
-			b, err := json.Marshal(normalized)
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-				return
-			}
-			raw = string(b)
-		}
-		if err := s.store.SetSettings(ctx, map[string]string{routingPolicySetting: raw}); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		recordSettingsAudit(ctx, s.hub, map[string]string{routingPolicySetting: raw})
-		if !s.hub.fleetPaused(ctx) {
-			s.hub.kickScheduler()
-		}
-		writeJSON(w, http.StatusOK, autopilotRoutingResponse{
-			Fleet:     normalized,
-			Effective: normalized,
-		})
-		return
-	}
-
-	if id, err := s.store.ResolveID(ctx, ids.Project, projectRef); err == nil {
-		projectRef = id
-	}
-	proj, err := s.store.GetProject(ctx, projectRef)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
-			return
-		}
-		writeWorkError(w, err)
-		return
-	}
-	proj.RoutingPolicy = normalized
-	if err := s.store.UpdateProject(ctx, proj); err != nil {
-		writeWorkError(w, err)
-		return
-	}
-	s.hub.broadcastFleetUpdate("project", proj)
-	if !s.hub.fleetPaused(ctx) {
-		s.hub.kickScheduler()
-	}
-	fleet := s.hub.fleetRoutingPolicy(ctx)
-	writeJSON(w, http.StatusOK, autopilotRoutingResponse{
-		ProjectID: proj.ID,
-		Fleet:     fleet,
-		Project:   proj.RoutingPolicy,
-		Effective: mergeRoutingPolicies(fleet, proj.RoutingPolicy),
-	})
 }

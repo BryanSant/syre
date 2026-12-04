@@ -74,9 +74,9 @@ func TestTerminalScrollbackRelaysToTheTasksWorker(t *testing.T) {
 	}
 }
 
-// The hub asks workers for snapshots with line numbers and hands them on as sent to a
-// browser that asked for them, and as a plain snapshot to one that did not.
-func TestPtySnapshotLinesReachOnlyBrowsersThatAsked(t *testing.T) {
+// The hub hands a worker's snapshot with line numbers on to every subscribed browser as
+// sent.
+func TestPtySnapshotLinesReachBrowsers(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
@@ -86,23 +86,20 @@ func TestPtySnapshotLinesReachOnlyBrowsersThatAsked(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	dial := func(lines bool) *websocket.Conn {
+	dial := func() *websocket.Conn {
 		c, _, err := websocket.Dial(ctx, th.wsURL("/ws/client"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = c.CloseNow() })
-		sub, _ := protocol.NewEnvelope(protocol.MsgPtySubscribe, "", protocol.PtySubscribePayload{TaskID: "t-term", Lines: lines})
+		sub, _ := protocol.NewEnvelope(protocol.MsgPtySubscribe, "", protocol.PtySubscribePayload{TaskID: "t-term"})
 		if err := c.Write(ctx, websocket.MessageText, sub); err != nil {
 			t.Fatal(err)
 		}
-		env := fw.expect(protocol.MsgPtySubscribe, 3*time.Second)
-		if p, _ := protocol.DecodePayload[protocol.PtySubscribePayload](env); !p.Lines {
-			t.Fatalf("hub subscribed without lines: %+v", p)
-		}
+		fw.expect(protocol.MsgPtySubscribe, 3*time.Second)
 		return c
 	}
-	withLines, plain := dial(true), dial(false)
+	a, b := dial(), dial()
 
 	frame, _ := protocol.EncodeFrame(protocol.FramePtySnapshotLines, "t-term", protocol.SnapshotLines(41, 7, []byte("line 41\r\n$ ")))
 	if err := fw.conn.Write(ctx, websocket.MessageBinary, frame); err != nil {
@@ -124,12 +121,11 @@ func TestPtySnapshotLinesReachOnlyBrowsersThatAsked(t *testing.T) {
 			return ft, payload
 		}
 	}
-	ft, payload := read(withLines)
-	start, first, data, err := protocol.SplitSnapshotLines(payload)
-	if ft != protocol.FramePtySnapshotLines || err != nil || start != 41 || first != 7 || string(data) != "line 41\r\n$ " {
-		t.Fatalf("with lines: %x %d %d %q %v", ft, start, first, data, err)
-	}
-	if ft, payload := read(plain); ft != protocol.FramePtySnapshot || string(payload) != "line 41\r\n$ " {
-		t.Fatalf("plain: %x %q", ft, payload)
+	for _, c := range []*websocket.Conn{a, b} {
+		ft, payload := read(c)
+		start, first, data, err := protocol.SplitSnapshotLines(payload)
+		if ft != protocol.FramePtySnapshotLines || err != nil || start != 41 || first != 7 || string(data) != "line 41\r\n$ " {
+			t.Fatalf("snapshot: %x %d %d %q %v", ft, start, first, data, err)
+		}
 	}
 }

@@ -915,7 +915,7 @@ func coalescePulseTriggers(events []store.FleetEvent) []protocol.PulseTrigger {
 // deliverPulses runs after the pulse debounce window expires:
 //   - updates the latest pulse and pushes MCP notifications to external MCP orchestrators;
 //   - starts a turn in every idle internal Orchestrator chat whose work or projects are affected
-//     (busy orchestrators receive it prepended to their next prompt via noteForPrompt).
+//     (busy orchestrators receive it prepended to their next prompt via takeNote).
 func (h *Hub) deliverPulses(ctx context.Context) {
 	// 1. External MCP orchestrators + latest pulse snapshot.
 	h.pulse.mu.Lock()
@@ -944,7 +944,7 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		h.notifyPulseMCPServers(ctx, servers)
 	}
 
-	// 2. Internal Orchestrator / spawning chats (idle -> new turn; busy -> left for noteForPrompt).
+	// 2. Internal Orchestrator / spawning chats (idle -> new turn; busy -> left for takeNote).
 	// ProjectLevel and unscoped pulses route exclusively to the single designated orchestrator chat;
 	// task- and ticket-scoped pulses route to their spawning chat (ParentChatID), falling back
 	// to the designated orchestrator if none.

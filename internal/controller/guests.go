@@ -471,7 +471,7 @@ func (s *Server) handleDiscoverGuests(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"hosts": results})
 }
 
-// GuestBootstrapAPIResult is the final JSON/SSE payload returned by POST /api/guests/bootstrap.
+// GuestBootstrapAPIResult is the result carried by the terminal `done` event of POST /api/guests/bootstrap.
 type GuestBootstrapAPIResult struct {
 	OK             bool   `json:"ok"`
 	WorkerID       string `json:"worker_id,omitempty"`
@@ -486,7 +486,7 @@ type GuestBootstrapAPIResult struct {
 	Error          string `json:"error,omitempty"`
 }
 
-// handleGuestBootstrap serves POST /api/guests/bootstrap (JSON or SSE).
+// handleGuestBootstrap serves POST /api/guests/bootstrap (server-sent events).
 func (s *Server) handleGuestBootstrap(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		HostWorkerID string `json:"host_worker_id"`
@@ -530,47 +530,39 @@ func (s *Server) handleGuestBootstrap(w http.ResponseWriter, r *http.Request) {
 		parent = &wk
 	}
 
-	streamSSE := r.URL.Query().Get("stream") == "1" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+	// Progress is always streamed as server-sent events: `stage` frames, then one
+	// terminal `done` frame carrying the result.
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		s.logger.Error("guest bootstrap: response writer cannot stream")
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
 	var sseMu sync.Mutex
-	var emitStage func(stage, label, status, detail string)
-	var flusher http.Flusher
-	if streamSSE {
-		if f, ok := w.(http.Flusher); ok {
-			flusher = f
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.Header().Set("Cache-Control", "no-cache")
-			w.Header().Set("Connection", "keep-alive")
-			w.WriteHeader(http.StatusOK)
-			emitStage = func(stage, label, status, detail string) {
-				sseMu.Lock()
-				defer sseMu.Unlock()
-				b, _ := json.Marshal(map[string]any{
-					"type":   "stage",
-					"stage":  stage,
-					"label":  label,
-					"status": status,
-					"detail": detail,
-				}, protocol.JSONOptions)
-				_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
-				flusher.Flush()
-			}
-		}
+	emitStage := func(stage, label, status, detail string) {
+		sseMu.Lock()
+		defer sseMu.Unlock()
+		b, _ := json.Marshal(map[string]any{
+			"type":   "stage",
+			"stage":  stage,
+			"label":  label,
+			"status": status,
+			"detail": detail,
+		}, protocol.JSONOptions)
+		_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
+		flusher.Flush()
 	}
 
 	res := s.runGuestBootstrap(ctx, parent, kind, target, body.User, body.Name, body.Sandbox, body.EnableMock, emitStage)
-	if flusher != nil {
-		sseMu.Lock()
-		b, _ := json.Marshal(map[string]any{"type": "done", "result": res}, protocol.JSONOptions)
-		_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
-		flusher.Flush()
-		sseMu.Unlock()
-		return
-	}
-	if res.OK {
-		writeJSON(w, http.StatusOK, res)
-	} else {
-		writeJSON(w, http.StatusBadGateway, res)
-	}
+	sseMu.Lock()
+	b, _ := json.Marshal(map[string]any{"type": "done", "result": res}, protocol.JSONOptions)
+	_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
+	flusher.Flush()
+	sseMu.Unlock()
 }
 
 func (s *Server) runGuestBootstrap(

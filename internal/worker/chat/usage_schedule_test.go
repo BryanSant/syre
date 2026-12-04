@@ -286,17 +286,18 @@ func TestCapabilitiesUsageSurvivesRestart(t *testing.T) {
 	}
 }
 
-func TestCapabilitiesReadsLegacyUsageCache(t *testing.T) {
+// A usage cache in any other shape is ignored, not converted.
+func TestCapabilitiesIgnoresUnreadableUsageCache(t *testing.T) {
 	clock := &schedClock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
 	path := filepath.Join(t.TempDir(), "usage-cache.json")
 	reset := clock.Now().Add(time.Hour).Format(time.RFC3339)
-	legacy := `[{"account":"claude2","limit":{"window":"seven_day","state":"exhausted","used_percent":100},"until":"` + reset + `"}]`
-	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+	bare := `[{"account":"claude2","limit":{"window":"seven_day","state":"exhausted","used_percent":100},"until":"` + reset + `"}]`
+	if err := os.WriteFile(path, []byte(bare), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	caps := NewCapabilities(CapabilitiesOptions{PersistPath: path, Now: clock.Now})
-	if _, ok := caps.Exhausted("claude2"); !ok {
-		t.Fatal("legacy usage cache not read")
+	if _, ok := caps.Exhausted("claude2"); ok {
+		t.Fatal("a bare-array usage cache was read")
 	}
 }
 

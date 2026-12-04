@@ -4,7 +4,7 @@
  */
 export const CHAT_PROTOCOL = {
   // WebSocket, hub -> browser
-  /** One AgentChatEvent (payload is the event itself, or {event}). */
+  /** One AgentChatEvent (the payload is the event). */
   wsEvent: 'agent.chat.event',
   /** fleet.update payload kind carrying one worker's accounts: {kind, worker_id, accounts}. */
   fleetAccountsKind: 'agent_accounts',
@@ -14,13 +14,13 @@ export const CHAT_PROTOCOL = {
   fleetChatSessionDeletedKind: 'chat_session_deleted',
 
   // WebSocket, browser -> hub
-  /** {session_id, chat_id, turn_id, content, attachments?} */
+  /** {session_id, turn_id, content, attachments?} */
   wsSend: 'chat.send',
-  /** {session_id, chat_id, elicitation_id, option_id?, text?} (the hub reads session_id) */
+  /** {session_id, elicitation_id, option_id?, text?} */
   wsRespond: 'chat.respond',
-  /** {session_id, chat_id, cancel?, model?, effort?, approval_mode?} (the hub reads session_id) */
+  /** {session_id, cancel?, model?, effort?, approval_mode?} */
   wsControl: 'chat.control',
-  /** {session_id, chat_id} — closes the chat's engine process on the worker (history stays resumable). */
+  /** {session_id} — closes the chat's engine process on the worker (history stays resumable). */
   wsClose: 'chat.close',
   /** Existing per-session fan-out scoping. */
   wsSubscribe: 'chat.subscribe',
@@ -28,7 +28,7 @@ export const CHAT_PROTOCOL = {
 
   // REST
   /** POST: create a chat ({title, worker_id, agent, account_id, model, effort, approval_mode, cwd, fleet_tools}). */
-  restCreate: '/api/chat/sessions',
+  restCreate: '/api/chats',
   restChat: (id: string) => `/api/chats/${encodeURIComponent(id)}`,
   /** One page: forward (after_seq), backward (before_seq; 0 = from the end) or by position (offset). */
   restEventsPage: (id: string, q: ChatEventsQuery) => {

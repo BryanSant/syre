@@ -42,7 +42,7 @@ func (h *Hub) onExternalSessionJobs(ctx context.Context, wc *workerConn, env pro
 		}
 	}
 	a.WorkerID = wc.id
-	a.Shells, a.ShellsBusy, a.ShellList, a.Jobs = p.Shells, p.ShellsBusy, p.ShellList, p.Jobs
+	a.Shells, a.ShellsBusy, a.ShellList, a.Jobs = p.Shells, p.ShellsBusy, p.ShellList, withFoldedJobs(p.Jobs, a.Jobs)
 	a.At = time.Now().UTC()
 	h.storeActivity(a, false)
 }

@@ -2,12 +2,6 @@ package protocol
 
 // Self-update (SYR-6CE34, SYR-8S8HF). The hub updates itself first, then tells every
 // syred whose version differs to update to the hub's version.
-//
-// FROZEN: worker.update, worker.update.chunk(.request) and worker.update.status are the
-// one cross-version surface of the worker protocol. A hub must be able to update a syred
-// built from any earlier release, so these messages and their fields only ever gain
-// optional fields; nothing here is renamed, removed or given a new meaning. The test
-// TestUpdateProtocolFrozen pins their wire form.
 const (
 	// MsgWorkerUpdate (hub → syred): update to Version now. syred downloads the archive
 	// from the hub in chunks, verifies it against the signed SHA256SUMS with the release

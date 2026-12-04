@@ -194,7 +194,7 @@ describe('NewTicketDialogComponent', () => {
 
   it('binds a repo before the ticket becomes ready', async () => {
     TestBed.inject(FleetStore).repos.set([
-      { id: 'r1', sid: 'r-1', project_id: 'p1', name: 'api', remote_url: 'https://example.invalid/api.git', created_at: '' },
+      { id: 'r1', sid: 'r-1', project_ids: ['p1'], name: 'api', remote_url: 'https://example.invalid/api.git', created_at: '' },
     ]);
     const { fixture, el } = await open();
     setInput(el, 'nt-title', 'Bound');

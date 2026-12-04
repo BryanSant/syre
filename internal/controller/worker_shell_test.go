@@ -24,7 +24,7 @@ func TestWorkerDefaultShellAndTerminalDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := NewServer(config.ControllerConfig{NoAuth: true}, st, nil, "test")
+	srv := mustNewServer(t, config.ControllerConfig{NoAuth: true}, st, nil, "test")
 	th := &testHub{h: srv.hub, st: st, svc: srv.service, ts: httptest.NewServer(srv)}
 	t.Cleanup(th.stop)
 
@@ -32,6 +32,8 @@ func TestWorkerDefaultShellAndTerminalDispatch(t *testing.T) {
 	info.OS = "windows"
 	info.Agents = []string{"shell"}
 	info.Facts = &protocol.MachineFacts{
+		CPUCores:   8,
+		RAMTotalMB: 32768,
 		Shells: []protocol.TerminalShell{
 			{ID: protocol.ShellGitBash, Label: "Git Bash", Path: `C:\Program Files\Git\bin\bash.exe`},
 			{ID: protocol.ShellPwsh, Label: "PowerShell 7", Path: `C:\Program Files\PowerShell\7\pwsh.exe`},
@@ -131,7 +133,7 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := NewServer(config.ControllerConfig{NoAuth: true}, st, nil, "test")
+	srv := mustNewServer(t, config.ControllerConfig{NoAuth: true}, st, nil, "test")
 	th := &testHub{h: srv.hub, st: st, svc: srv.service, ts: httptest.NewServer(srv)}
 	t.Cleanup(th.stop)
 
@@ -140,6 +142,8 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	info.MaxConcurrent = 4
 	info.Agents = []string{"claude", "shell"}
 	info.Facts = &protocol.MachineFacts{
+		CPUCores:   8,
+		RAMTotalMB: 32768,
 		Shells: []protocol.TerminalShell{
 			{ID: protocol.ShellGitBash, Label: "Git Bash", Path: `C:\Program Files\Git\bin\bash.exe`},
 			{ID: protocol.ShellPwsh, Label: "PowerShell 7", Path: `C:\Program Files\PowerShell\7\pwsh.exe`},

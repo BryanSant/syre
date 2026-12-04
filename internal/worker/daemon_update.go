@@ -181,7 +181,7 @@ func (d *Daemon) runUpdate(req protocol.WorkerUpdate) error {
 		return unsupportedErr(fmt.Sprintf("this syred is a development build (%s); update it from source", cmpOr(d.version, "dev")))
 	}
 	plat := updatePlatform()
-	want := release.ArchiveName(req.Version, plat)
+	want := release.SyredArchiveName(req.Version, plat)
 	if req.Archive != want {
 		return fmt.Errorf("the hub offered %s, but this machine needs %s", req.Archive, want)
 	}

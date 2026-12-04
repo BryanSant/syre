@@ -28,9 +28,6 @@ type WakeLockDesire struct {
 
 // WorkerWakeLockView is the per-worker wake lock state in WorkerStatusView.
 type WorkerWakeLockView struct {
-	// Supported is true once the worker has reported host.wakelock.state at least once
-	// (syred builds without wake lock support never do).
-	Supported bool `json:"supported"`
 	// Desired is the effective hub-side wish (per-worker override, else the fleet-wide
 	// setting); nil when nobody asked for anything.
 	Desired *bool `json:"desired,omitzero"`
@@ -81,7 +78,7 @@ func (h *Hub) workerWakeLockView(workerID string) *WorkerWakeLockView {
 	if !reported && d == nil {
 		return nil
 	}
-	v := &WorkerWakeLockView{Supported: reported, HostWakeLockState: st}
+	v := &WorkerWakeLockView{HostWakeLockState: st}
 	if d != nil {
 		enabled := d.Enabled
 		v.Desired = &enabled

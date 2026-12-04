@@ -345,7 +345,7 @@ func TestSSHTransportSurvivesDroppedLinkAndHubRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		srv := NewServer(cfg, st, nil, "test")
+		srv := mustNewServer(t, cfg, st, nil, "test")
 		d := &fakeSSHDialer{sock: sock}
 		srv.attach.dialSSH = d.dial
 		srv.attach.minBackoff, srv.attach.maxBackoff = 20*time.Millisecond, 200*time.Millisecond

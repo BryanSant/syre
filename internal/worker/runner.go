@@ -305,7 +305,6 @@ type pendingStart struct {
 	cancel    context.CancelFunc
 	canceled  bool // guarded by Runner.mu
 	subscribe bool // a pty.subscribe arrived during setup; guarded by Runner.mu
-	subLines  bool // that subscribe asked for line numbers (FramePtySnapshotLines)
 }
 
 // beginStart validates the task ID and claims it for a new start. It is cheap and must run
@@ -694,7 +693,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	r.tasks[req.TaskID] = rt
 	delete(r.starting, req.TaskID)
 	registered = true
-	wantSubscribe, wantLines := ps.subscribe, ps.subLines
+	wantSubscribe := ps.subscribe
 	canceledLate := ps.canceled
 	r.mu.Unlock()
 
@@ -705,7 +704,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		Worktrees:    taskWorktrees,
 	})
 	if wantSubscribe {
-		r.SubscribePtyLines(req.TaskID, wantLines)
+		r.SubscribePty(req.TaskID)
 	}
 	if canceledLate {
 		// A cancel raced with the final registration step.
@@ -1094,21 +1093,15 @@ func (l *lineSplitter) flush(emit func(string)) {
 	l.truncated = false
 }
 
-// SubscribePty turns on live streaming for taskID and immediately emits a 0x01 snapshot frame.
+// SubscribePty turns on live streaming for taskID and immediately emits a
+// FramePtySnapshotLines snapshot that starts at a line and says its number (SYR-HXACJ).
 func (r *Runner) SubscribePty(taskID string) bool {
-	return r.SubscribePtyLines(taskID, false)
-}
-
-// SubscribePtyLines is SubscribePty; with lines set the snapshot is a
-// FramePtySnapshotLines that starts at a line and says its number (SYR-HXACJ).
-func (r *Runner) SubscribePtyLines(taskID string, lines bool) bool {
 	r.mu.Lock()
 	rt, ok := r.tasks[taskID]
 	if !ok {
 		// Remember a subscribe for a task still in setup; it is applied once the PTY exists.
 		if ps, starting := r.starting[taskID]; starting {
 			ps.subscribe = true
-			ps.subLines = lines
 			r.mu.Unlock()
 			return true
 		}
@@ -1123,7 +1116,7 @@ func (r *Runner) SubscribePtyLines(taskID string, lines bool) bool {
 			return false
 		}
 		snap, start := d.tail(DefaultRingBufferSize)
-		r.emitSnapshot(taskID, lines, snap, start, d.firstLine)
+		r.emitSnapshot(taskID, snap, start, d.firstLine)
 		return true
 	}
 
@@ -1132,23 +1125,16 @@ func (r *Runner) SubscribePtyLines(taskID string, lines bool) bool {
 	if rt.scroll != nil {
 		first = rt.scroll.firstLine()
 	}
-	if !lines {
-		snap = rt.ring.Snapshot()
-	}
-	r.emitSnapshot(taskID, lines, snap, start, first)
+	r.emitSnapshot(taskID, snap, start, first)
 	rt.streamActive.Store(true)
 	return true
 }
 
-func (r *Runner) emitSnapshot(taskID string, lines bool, snap []byte, start, first int64) {
+func (r *Runner) emitSnapshot(taskID string, snap []byte, start, first int64) {
 	if r.callbacks.OnPtyFrame == nil {
 		return
 	}
-	if lines {
-		r.callbacks.OnPtyFrame(protocol.FramePtySnapshotLines, taskID, protocol.SnapshotLines(start, first, snap))
-		return
-	}
-	r.callbacks.OnPtyFrame(protocol.FramePtySnapshot, taskID, snap)
+	r.callbacks.OnPtyFrame(protocol.FramePtySnapshotLines, taskID, protocol.SnapshotLines(start, first, snap))
 }
 
 // ScrollbackRange reads a range of a task's terminal scrollback, or searches it

@@ -15,7 +15,7 @@ const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 export class AppUpdateService {
   // Optional: absent in unit tests and when the service worker is not provided.
   private readonly swUpdate = inject(SwUpdate, { optional: true });
-  private readonly host = inject(HostService, { optional: true });
+  private readonly host = inject(HostService);
   /** The hub this page loaded from (desktop app only). */
   private loaded: HubIdentity | null = null;
 
@@ -27,9 +27,8 @@ export class AppUpdateService {
   private started = false;
 
   start(destroyRef: DestroyRef): void {
-    if (!this.started && this.host?.isDesktopApp) {
+    if (!this.started && this.host.isDesktopApp) {
       this.started = true;
-      void purgeDesktopWebCaches();
       this.watchHubVersion(destroyRef);
       return;
     }
@@ -120,10 +119,8 @@ export class AppUpdateService {
 
   /** Reloads the page, bypassing WebView caches in desktop mode (tests replace it). */
   reloadPage: () => void = () => {
-    void purgeDesktopWebCaches().finally(() => {
-      if (this.host?.isDesktopApp && this.host.hardReload?.()) return;
-      document.location.reload();
-    });
+    if (this.host.isDesktopApp && this.host.hardReload()) return;
+    document.location.reload();
   };
 
   /** Activates the downloaded version and reloads into it. */
@@ -157,28 +154,5 @@ async function hubIdentity(): Promise<HubIdentity | null> {
     return { version: body.version ?? '', instance: body.instance ?? '' };
   } catch {
     return null;
-  }
-}
-
-/**
- * Unregisters any stray service workers and clears CacheStorage entries in desktop app
- * mode so legacy installs can never serve stale cached assets.
- */
-async function purgeDesktopWebCaches(): Promise<void> {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.serviceWorker?.getRegistrations) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
-    }
-  } catch {
-    // Ignore restricted/unsupported serviceWorker contexts.
-  }
-  try {
-    if (typeof caches !== 'undefined' && caches.keys) {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
-    }
-  } catch {
-    // Ignore restricted/unsupported CacheStorage contexts.
   }
 }

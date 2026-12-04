@@ -443,14 +443,13 @@ export class FleetStore {
       this.repos.update((list) => {
         const next: Repo[] = [];
         for (const r of list) {
-          const pids = r.project_ids && r.project_ids.length > 0 ? r.project_ids : r.project_id ? [r.project_id] : [];
-          if (!pids.includes(id)) {
+          if (!r.project_ids.includes(id)) {
             next.push(r);
             continue;
           }
-          const remaining = pids.filter((pid) => pid !== id);
+          const remaining = r.project_ids.filter((pid) => pid !== id);
           if (remaining.length === 0) continue;
-          next.push({ ...r, project_id: remaining[0], project_ids: remaining });
+          next.push({ ...r, project_ids: remaining });
         }
         return next;
       });

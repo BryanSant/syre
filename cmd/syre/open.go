@@ -323,9 +323,8 @@ func ensureOwnHubPort(ctx context.Context, dir, hubURL string) (movedHub, error)
 	if h == setup.PortFree || h == setup.PortOwnHub {
 		return movedHub{}, nil
 	}
-	source := setupHubConfig(dir)
-	path := filepath.Join(dir, hubConfigName)
-	p, err := setup.ChooseHubPort(ctx, ports.Holder, source, false)
+	path := setupHubConfig(dir)
+	p, err := setup.ChooseHubPort(ctx, ports.Holder, path, false)
 	if err != nil {
 		return movedHub{}, err
 	}
@@ -337,8 +336,8 @@ func ensureOwnHubPort(ctx context.Context, dir, hubURL string) (movedHub, error)
 		"# ran, so this home's hub got the next free port. The CLI and `syre open` read it here.\n" +
 		"# 127.0.0.1 is this machine only: use \":<port>\" for the LAN.\n" +
 		"listen_addr = \"" + p.ListenAddr + "\"\n"
-	if _, err := os.Stat(source); err == nil {
-		err = setup.PinHubPort(source, path, p.ListenAddr)
+	if _, err := os.Stat(path); err == nil {
+		err = setup.PinHubPort(path, p.ListenAddr)
 		if err != nil {
 			return movedHub{}, err
 		}

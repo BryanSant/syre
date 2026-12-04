@@ -203,7 +203,7 @@ export class ReloginDialogComponent implements OnDestroy {
   private readonly unsubEvents: () => void;
 
   constructor() {
-    this.unsubEvents = this.socket.onAgentLoginEvent?.((ev) => this.onEvent(ev)) ?? (() => undefined);
+    this.unsubEvents = this.socket.onAgentLoginEvent((ev) => this.onEvent(ev));
 
     // Start a fresh login session whenever the dialog opens for a request.
     effect(() => {
@@ -250,7 +250,7 @@ export class ReloginDialogComponent implements OnDestroy {
     this.phase.set('starting');
 
     const loginId = makeLoginId();
-    const sent = this.socket.startAgentLogin?.({
+    const sent = this.socket.startAgentLogin({
       login_id: loginId,
       worker_id: req.workerId,
       account_id: req.accountId,
@@ -342,7 +342,7 @@ export class ReloginDialogComponent implements OnDestroy {
     if (!req || !this.activeLoginId || !code) return;
     this.submittingCode.set(true);
     this.codeError.set('');
-    const sent = this.socket.submitAgentLoginCode?.({
+    const sent = this.socket.submitAgentLoginCode({
       login_id: this.activeLoginId,
       worker_id: req.workerId,
       account_id: req.accountId,
@@ -394,7 +394,7 @@ export class ReloginDialogComponent implements OnDestroy {
     const loginId = this.activeLoginId;
     const req = this.activeReq;
     this.activeLoginId = '';
-    this.socket.cancelAgentLogin?.({
+    this.socket.cancelAgentLogin({
       login_id: loginId,
       worker_id: req.workerId,
       account_id: req.accountId,

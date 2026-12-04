@@ -97,8 +97,8 @@ func (h *Hub) resolveDelivery(ctx context.Context, t store.Task, queryWorker boo
 
 	var proj store.Project
 	projID := t.ProjectID
-	if projID == "" && hasRepo {
-		projID = repo.ProjectID
+	if projID == "" && hasRepo && len(repo.ProjectIDs) > 0 {
+		projID = repo.ProjectIDs[0]
 	}
 	if projID != "" {
 		if p, err := h.store.GetProject(ctx, projID); err == nil {

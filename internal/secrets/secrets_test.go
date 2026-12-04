@@ -36,11 +36,14 @@ func TestSealOpenRoundTrip(t *testing.T) {
 	}
 }
 
-func TestLegacyPlaintextPassesThrough(t *testing.T) {
+func TestUnsealedValueRejected(t *testing.T) {
 	t.Setenv(KeyEnv, "")
 	b, _ := Load(filepath.Join(t.TempDir(), "k"))
-	if got, err := b.Open("sk-plain"); err != nil || got != "sk-plain" {
-		t.Fatalf("Open(plain) = %q, %v", got, err)
+	if got, err := b.Open("sk-plain"); err == nil || got != "" {
+		t.Fatalf("Open(plain) = %q, %v; want an error", got, err)
+	}
+	if got, err := b.Open(""); err != nil || got != "" {
+		t.Fatalf("Open(\"\") = %q, %v; want empty", got, err)
 	}
 }
 

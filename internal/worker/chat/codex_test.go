@@ -26,10 +26,7 @@ type fakeCodex struct {
 	turns  int
 	// responses to server requests, by id
 	responses chan map[string]any
-	// missing threads: thread/resume fails for them (an ephemeral fork after its
-	// app-server exited).
-	missing map[string]bool
-	forks   int
+	forks     int
 }
 
 func (f *fakeCodex) fixture(name string) jsontext.Value {
@@ -83,13 +80,6 @@ func (f *fakeCodex) handler(p *ccFakeProc, msg map[string]any) {
 		tid := "thr_1"
 		if params, _ := msg["params"].(map[string]any); params["threadId"] != nil {
 			tid = params["threadId"].(string)
-		}
-		f.mu.Lock()
-		gone := f.missing[tid]
-		f.mu.Unlock()
-		if method == "thread/resume" && gone {
-			p.send(map[string]any{"id": id, "error": map[string]any{"code": -32600, "message": "no rollout found for thread id " + tid}})
-			return
 		}
 		reply(map[string]any{"thread": map[string]any{"id": tid}, "model": "gpt-6.2-sol", "reasoningEffort": "low"})
 	case "turn/start":
@@ -502,36 +492,6 @@ func TestCodexForkIsSavedAndArchivedWhenDiscarded(t *testing.T) {
 	_ = e.Discard(Account{ID: "codex"}, protocol.AgentChatOpen{Cwd: "/work"}, "thr_1")
 	if a := f.lastCall("thread/archive"); a != nil {
 		t.Fatalf("archived a non-fork: %v", a)
-	}
-}
-
-func TestCodexForkGoneAfterIdleForksTheAskingThreadAgain(t *testing.T) {
-	e, f, _ := newTestCodex(t, true)
-	f.missing = map[string]bool{"fork_old": true}
-	rec := newCCRecorder()
-	// Reopened after the idle close: the fork's own id, and the asking session.
-	s, err := e.Open(context.Background(), Account{ID: "codex"}, protocol.AgentChatOpen{Cwd: "/work", ForkFrom: "thr_parent", AgentSessionID: "fork_old"}, rec.emit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	ready, _ := rec.wait(t, isKind(protocol.EventSessionReady))
-	fk := f.lastCall("thread/fork")
-	if ready.AgentSessionID != "fork_1" || fk == nil || fk["params"].(map[string]any)["threadId"] != "thr_parent" {
-		t.Fatalf("re-fork: ready %+v, fork %v", ready, fk)
-	}
-	rec.mu.Lock()
-	evs := append([]protocol.AgentChatEvent(nil), rec.evs...)
-	rec.mu.Unlock()
-	noticed := false
-	for _, ev := range evs {
-		if ev.Kind == protocol.EventError {
-			t.Fatalf("a recovered fork reported an error: %+v", ev.Error)
-		}
-		noticed = noticed || ev.Kind == protocol.EventNotice && strings.Contains(ev.Text, "restarted from the agent's current conversation")
-	}
-	if !noticed {
-		t.Fatalf("no notice: %s", liveSummary(evs))
 	}
 }
 

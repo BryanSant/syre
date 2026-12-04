@@ -205,18 +205,11 @@ func ensureReleaseArchive(
 	return archivePath, nil
 }
 
-// pickArchive prefers the slim syred-only archive when present in sums, falling back to
-// the combined syre archive (so older releases on syre.dev work seamlessly).
+// pickArchive is the syred-only archive for plat in sums.
 func pickArchive(sums release.Sums, ver string, plat release.Platform) (name, hash string, ok bool) {
-	for _, candidate := range []string{
-		release.SyredArchiveName(ver, plat),
-		release.ArchiveName(ver, plat),
-	} {
-		if h, exists := sums[candidate]; exists {
-			return candidate, h, true
-		}
-	}
-	return "", "", false
+	name = release.SyredArchiveName(ver, plat)
+	hash, ok = sums[name]
+	return name, hash, ok
 }
 
 func cachedArchivePath(client *release.Client, ver string, plat release.Platform, verDir string) string {
@@ -232,18 +225,14 @@ func cachedArchivePath(client *release.Client, ver string, plat release.Platform
 	if err != nil {
 		return ""
 	}
-	for _, candidate := range []string{
-		release.SyredArchiveName(ver, plat),
-		release.ArchiveName(ver, plat),
-	} {
-		want, exists := sums[candidate]
-		if !exists {
-			continue
-		}
-		p := filepath.Join(verDir, candidate)
-		if got, herr := release.FileSHA256(p); herr == nil && strings.EqualFold(got, want) {
-			return p
-		}
+	name := release.SyredArchiveName(ver, plat)
+	want, exists := sums[name]
+	if !exists {
+		return ""
+	}
+	p := filepath.Join(verDir, name)
+	if got, herr := release.FileSHA256(p); herr == nil && strings.EqualFold(got, want) {
+		return p
 	}
 	return ""
 }

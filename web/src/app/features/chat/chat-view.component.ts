@@ -33,13 +33,13 @@ import {
   formatSlashHelp,
   matchOptionByQuery,
 } from './composer/slash-commands';
-import { legacyItems } from './legacy-adapter';
+import { apiOrchestratorItems } from './api-orchestrator-adapter';
 import { ReloginService } from './relogin.service';
 import { StatusPillComponent, activityTranscriptSubtitle } from './status-pill.component';
 import { ElicitationAnswer } from './transcript/elicitation-card.component';
 import { ChatTranscriptComponent } from './transcript/chat-transcript.component';
 
-const LAST_SELECTION_KEY = 'ks.composer.last';
+const LAST_SELECTION_KEY = 'syre.composer.last';
 
 function loadLastSelection(): Partial<ComposerSelection> {
   try {
@@ -515,7 +515,7 @@ export class ChatViewComponent implements OnInit {
   readonly items = computed(() => {
     const t = this.transcript();
     if (t) return t.items;
-    return legacyItems(this.orch.messages(), this.orch.streamingBuffer(), this.orch.activeToolCards());
+    return apiOrchestratorItems(this.orch.messages(), this.orch.streamingBuffer(), this.orch.activeToolCards());
   });
   readonly status = computed<ChatStatus>(() => {
     const t = this.transcript();

@@ -11,7 +11,7 @@ import (
 
 func TestHeatLevelThresholds(t *testing.T) {
 	t.Parallel()
-	cases := map[float64]string{0: HeatCool, 0.39: HeatCool, 0.4: HeatWarm, 0.75: HeatWarm, 0.751: HeatHot, 1: HeatHot}
+	cases := map[float64]string{0: HeatLight, 0.39: HeatLight, 0.4: HeatMedium, 0.75: HeatMedium, 0.751: HeatHeavy, 1: HeatHeavy}
 	for score, want := range cases {
 		if got := HeatLevel(score); got != want {
 			t.Errorf("HeatLevel(%v) = %s, want %s", score, got, want)
@@ -91,7 +91,7 @@ func TestHubHeatFloorsAndCooldown(t *testing.T) {
 	idleHR := &capacity.Headroom{RAMMB: 14336}
 
 	wh := h.updateHeatWithHeadroom("w1", idle, idleHR, 24, 0, 4, t0)
-	if wh.Level != HeatCool || wh.Full {
+	if wh.Level != HeatLight || wh.Full {
 		t.Fatalf("idle 32G desktop: %+v", wh)
 	}
 
@@ -99,7 +99,7 @@ func TestHubHeatFloorsAndCooldown(t *testing.T) {
 	spike := &protocol.WorkerMetrics{CPUPercent: 27, MemUsedMB: 31457, MemTotalMB: 32768}
 	spikeHR := &capacity.Headroom{RAMMB: -737}
 	wh = h.updateHeatWithHeadroom("w1", spike, spikeHR, 24, 0, 4, t0.Add(10*time.Second))
-	if wh.Level != HeatHot || wh.Cause != HeatCauseMem || wh.Score < 0.95 {
+	if wh.Level != HeatHeavy || wh.Cause != HeatCauseMem || wh.Score < 0.95 {
 		t.Fatalf("96%% RAM spike should immediately be heavy: %+v", wh)
 	}
 
@@ -107,19 +107,19 @@ func TestHubHeatFloorsAndCooldown(t *testing.T) {
 	until := t0.Add(2 * time.Minute)
 	coolHR := &capacity.Headroom{RAMMB: 14336, ShedCooldownUntil: &until}
 	wh = h.updateHeatWithHeadroom("w1", idle, coolHR, 24, 0, 4, t0.Add(45*time.Second))
-	if wh.Level != HeatHot || wh.Cause != HeatCauseMem {
+	if wh.Level != HeatHeavy || wh.Cause != HeatCauseMem {
 		t.Fatalf("shed cooldown should hold floor at heavy: %+v", wh)
 	}
 
 	// Once cooldown expires, score decays smoothly down.
 	wh = h.updateHeatWithHeadroom("w1", idle, idleHR, 24, 0, 4, t0.Add(4*time.Minute))
-	if wh.Level != HeatCool {
+	if wh.Level != HeatLight {
 		t.Fatalf("after cooldown and decay should be light: %+v", wh)
 	}
 
 	// Slots full floor still holds immediately.
 	wh = h.updateHeatWithHeadroom("w1", idle, idleHR, 24, 4, 4, t0.Add(4*time.Minute+10*time.Second))
-	if wh.Level != HeatHot || !wh.Full || wh.Cause != HeatCauseSlots {
+	if wh.Level != HeatHeavy || !wh.Full || wh.Cause != HeatCauseSlots {
 		t.Fatalf("full machine: %+v", wh)
 	}
 

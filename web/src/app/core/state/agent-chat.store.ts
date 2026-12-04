@@ -189,10 +189,8 @@ export class AgentChatStore {
     return p;
   }
 
-  /** One `agent.chat.event` frame (payload is the event, or {event}). */
-  onEvent(payload: unknown): void {
-    const ev = ((payload as { event?: AgentChatEvent })?.event ?? payload) as AgentChatEvent | undefined;
-    if (!ev?.chat_id || !ev.kind) return;
+  /** One `agent.chat.event` frame (the payload is the event). */
+  onEvent(ev: AgentChatEvent): void {
     const cur = this.transcripts()[ev.chat_id];
     if (cur && cur.lastSeq > 0 && ev.seq > cur.lastSeq + 1) {
       // Missed events (e.g. dropped while switching): fetch the gap, which includes this one.
@@ -457,7 +455,6 @@ export class AgentChatStore {
     this.update(chat.id, (s) => addPendingUser(s, turnId, text, attachments));
     const ok = this.transport.send({
       session_id: chat.id,
-      chat_id: chat.id,
       turn_id: turnId,
       content: text,
       attachments: attachments.length ? attachments : undefined,
@@ -484,7 +481,7 @@ export class AgentChatStore {
   respond(chatId: string, elicitationId: string, answer: { optionId?: string; text?: string; label: string }): boolean {
     this.update(chatId, (s) => markAnswering(s, elicitationId, answer.label));
     const ok = this.transport.respond({
-      chat_id: chatId,
+      session_id: chatId,
       elicitation_id: elicitationId,
       option_id: answer.optionId,
       text: answer.text,
@@ -497,7 +494,7 @@ export class AgentChatStore {
   }
 
   cancel(chatId: string): boolean {
-    return this.transport.control({ chat_id: chatId, cancel: true });
+    return this.transport.control({ session_id: chatId, cancel: true });
   }
 
   /** Closes the chat's engine process on the worker (the chat stays in history and resumes on next send). */
@@ -507,13 +504,13 @@ export class AgentChatStore {
   }
 
   /** Live model / effort / approval change; also persisted on the session. */
-  control(chatId: string, changes: Omit<ChatControlFrame, 'chat_id' | 'cancel'>): boolean {
+  control(chatId: string, changes: Omit<ChatControlFrame, 'session_id' | 'cancel'>): boolean {
     const clean = Object.fromEntries(Object.entries(changes).filter(([, v]) => v)) as typeof changes;
     if (Object.keys(clean).length === 0) return true;
     this.orch.sessions.update((list) =>
       list.map((x) => (x.id === chatId ? { ...x, ...clean } : x)),
     );
-    return this.transport.control({ chat_id: chatId, ...clean });
+    return this.transport.control({ session_id: chatId, ...clean });
   }
 
   /** Switches the chat to another account (persisted; applies from the next turn). */
@@ -551,7 +548,7 @@ export class AgentChatStore {
   /** Creates an agent chat, adds it to the session list and optionally selects it as the active orchestrator session. */
   async create(req: AgentChatCreateRequest, opts?: { select?: boolean }): Promise<ChatSession> {
     const created = await this.api.createAgentChat(req);
-    const session: ChatSession = { backend: 'agent', ...req, ...created };
+    const session: ChatSession = { ...req, ...created };
     this.orch.sessions.update((s) => [session, ...s.filter((x) => x.id !== session.id)]);
     this.transcripts.update((m) => ({ ...m, [session.id]: emptyTranscript(session.id, 'idle') }));
     this.setWindow(session.id, emptyWindow());

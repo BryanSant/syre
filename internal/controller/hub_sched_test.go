@@ -15,22 +15,51 @@ import (
 
 func createQueuedTask(t *testing.T, st store.Store, id string, sel WorkerSelector, pinned bool) {
 	t.Helper()
-	ctx := context.Background()
-	if err := st.CreateTask(ctx, store.Task{
-		ID: id, Agent: "mock", Workdir: "/repo", Prompt: "do it",
-		Status: protocol.TaskStatusQueued, OrphanPolicy: protocol.OrphanPolicyRequeue,
-	}); err != nil {
-		t.Fatal(err)
-	}
 	selJSON, _ := json.Marshal(sel)
 	payJSON, _ := json.Marshal(protocol.TaskStartPayload{
 		TaskID: id, Agent: "mock", Workdir: "/repo", Prompt: "do it",
 		Mode: protocol.TaskModeOneshot, TimeoutSeconds: 60,
 	})
-	if err := st.SetTaskStartSpec(ctx, id, store.TaskStartSpec{
+	if err := st.CreateTaskWithStartSpec(context.Background(), store.Task{
+		ID: id, Agent: "mock", Workdir: "/repo", Prompt: "do it",
+		Status: protocol.TaskStatusQueued, OrphanPolicy: protocol.OrphanPolicyRequeue,
+	}, store.TaskStartSpec{
 		SelectorJSON: string(selJSON), PayloadJSON: string(payJSON), WorkerPinned: pinned,
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// startSpecFor is the start spec DispatchTask would store for an unconstrained task like t.
+func startSpecFor(t store.Task) store.TaskStartSpec {
+	payJSON, _ := json.Marshal(protocol.TaskStartPayload{
+		TaskID: t.ID, SID: t.SID, Agent: t.Agent, Model: t.Model, Workdir: t.Workdir, Prompt: t.Prompt,
+		Mode: protocol.TaskModeOneshot, TimeoutSeconds: 60,
+	})
+	return store.TaskStartSpec{SelectorJSON: "{}", PayloadJSON: string(payJSON)}
+}
+
+// A queued task without a start spec breaks DispatchTask's invariant: the scheduler
+// skips it (it is never started with a selector rebuilt from the row) and still places
+// the other work.
+func TestQueuedTaskWithoutStartSpecIsSkipped(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	fw := th.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")
+	if err := th.st.CreateTask(context.Background(), store.Task{
+		ID: "t-nospec", Agent: "mock", Workdir: "/repo", Prompt: "no spec", Status: protocol.TaskStatusQueued,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	createQueuedTask(t, th.st, "t-spec", WorkerSelector{}, false)
+	th.h.SchedulePending(context.Background())
+
+	starts := startedTaskIDs(t, fw.drain(protocol.MsgTaskStart, 500*time.Millisecond))
+	if len(starts) != 1 || starts[0] != "t-spec" {
+		t.Fatalf("task.start sent for %v, want only t-spec", starts)
+	}
+	if got := mustTask(t, th.st, "t-nospec"); got.Status != protocol.TaskStatusQueued || got.WorkerID != "" {
+		t.Fatalf("task without a spec should stay queued and unassigned, got status=%s worker=%q", got.Status, got.WorkerID)
 	}
 }
 
@@ -103,7 +132,7 @@ func TestQueuedTaskKeepsSelectorConstraints(t *testing.T) {
 
 	macInfo := testWorkerInfo("w-mac", "mac-box")
 	macInfo.OS = "darwin"
-	macInfo.Facts = &protocol.MachineFacts{Tools: map[string]string{"postgres": "18.1"}}
+	macInfo.Facts = &protocol.MachineFacts{CPUCores: 8, RAMTotalMB: 32768, Tools: map[string]string{"postgres": "18.1"}}
 	mac := th.connectWorker(t, macInfo, nil, "w-mac")
 
 	env := mac.expect(protocol.MsgTaskStart, 3*time.Second)

@@ -547,7 +547,7 @@ func scenarioLocality(t *testing.T, e *evalScenario) {
 	}
 	projs, _ := f.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	if err := f.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "api", RemoteURL: "https://github.com/acme/api.git", DefaultBranch: "main"}); err != nil {
+	if err := f.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "api", RemoteURL: "https://github.com/acme/api.git", DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := f.st.ListRepos(ctx, proj.ID)

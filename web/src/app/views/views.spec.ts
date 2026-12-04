@@ -216,7 +216,7 @@ describe('work items (work-logic)', () => {
       { id: 'p-web', sid: 'p-web', name: 'Website', is_default: false, created_at: '' },
     ];
     const repos = [
-      { id: 'r-syre', sid: 'r-syre', project_id: 'p-syre', name: 'syre', remote_url: 'https://github.com/org/syre.git', created_at: '' },
+      { id: 'r-syre', sid: 'r-syre', project_ids: ['p-syre'], name: 'syre', remote_url: 'https://github.com/org/syre.git', created_at: '' },
     ];
     const workers = {
       w1: worker({

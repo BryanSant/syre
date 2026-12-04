@@ -62,7 +62,7 @@ func TestProjectsAndReposRegistry(t *testing.T) {
 	// Repos keyed by remote_url per project.
 	r1 := store.Repo{
 		ID:            ids.UUID(),
-		ProjectID:     proj.ID,
+		ProjectIDs:    []string{proj.ID},
 		Name:          "api",
 		RemoteURL:     "https://github.com/acme/api.git",
 		DefaultBranch: "main",
@@ -75,22 +75,22 @@ func TestProjectsAndReposRegistry(t *testing.T) {
 	}
 	// Duplicate remote_url in same project must fail.
 	if err := st.CreateRepo(ctx, store.Repo{
-		ProjectID: proj.ID,
-		Name:      "api-dup",
-		RemoteURL: "https://github.com/acme/api.git",
+		ProjectIDs: []string{proj.ID},
+		Name:       "api-dup",
+		RemoteURL:  "https://github.com/acme/api.git",
 	}); !errors.Is(err, store.ErrDuplicate) {
 		t.Fatalf("duplicate remote_url err = %v, want ErrDuplicate", err)
 	}
 	// Same remote_url in another project is allowed.
 	if err := st.CreateRepo(ctx, store.Repo{
-		ProjectID: store.DefaultProjectID,
-		Name:      "api",
-		RemoteURL: "https://github.com/acme/api.git",
+		ProjectIDs: []string{store.DefaultProjectID},
+		Name:       "api",
+		RemoteURL:  "https://github.com/acme/api.git",
 	}); err != nil {
 		t.Fatalf("same remote_url in different project failed: %v", err)
 	}
 	// Missing remote_url is rejected.
-	if err := st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "bad"}); !errors.Is(err, store.ErrInvalidWork) {
+	if err := st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "bad"}); !errors.Is(err, store.ErrInvalidWork) {
 		t.Fatalf("empty remote_url err = %v, want ErrInvalidWork", err)
 	}
 
@@ -369,8 +369,8 @@ func TestTicketRepoBindingsAndExternalRefs(t *testing.T) {
 	if err := st.CreateProject(ctx, otherProj); err != nil {
 		t.Fatal(err)
 	}
-	repo1 := store.Repo{ID: ids.UUID(), ProjectID: store.DefaultProjectID, Name: "api", RemoteURL: "https://github.com/org/api.git"}
-	repoOther := store.Repo{ID: ids.UUID(), ProjectID: otherProj.ID, Name: "other", RemoteURL: "https://github.com/org/other.git"}
+	repo1 := store.Repo{ID: ids.UUID(), ProjectIDs: []string{store.DefaultProjectID}, Name: "api", RemoteURL: "https://github.com/org/api.git"}
+	repoOther := store.Repo{ID: ids.UUID(), ProjectIDs: []string{otherProj.ID}, Name: "other", RemoteURL: "https://github.com/org/other.git"}
 	if err := st.CreateRepo(ctx, repo1); err != nil {
 		t.Fatal(err)
 	}

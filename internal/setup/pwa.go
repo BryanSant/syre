@@ -18,8 +18,8 @@ import (
 // expired session lands on the pairing screen; the launcher signs in by itself. Setup
 // says so and leaves the shim alone: it is the user's.
 
-// pwaNames are the names Syre's web manifest has had.
-var pwaNames = []string{"Syre", "Syre — Distributed Agent Control Plane"}
+// pwaName is the name in Syre's web manifest (web/public/manifest.webmanifest).
+const pwaName = "Syre"
 
 // PWAShims are the browser app shims that open this hub (port is its port).
 func (s *Setup) PWAShims(port int) []string {
@@ -123,15 +123,7 @@ func linuxShimIsHub(entry string, port int) bool {
 			return true
 		}
 	}
-	if !strings.Contains(exec, "--app-id=") {
-		return false
-	}
-	for _, n := range pwaNames {
-		if name == n {
-			return true
-		}
-	}
-	return false
+	return strings.Contains(exec, "--app-id=") && name == pwaName
 }
 
 // isHubURL reports whether u is this machine's hub on port.

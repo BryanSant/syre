@@ -1,48 +1,12 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/syrehome"
 )
-
-// A service registered by an older `syred install` runs `syred run --config
-// <old config dir>/syred.yaml`; after the migration moved it into the Syre home, run
-// still finds it (SYR-EBTWV).
-func TestRunConfigPathMovedIntoHome(t *testing.T) {
-	user := t.TempDir()
-	t.Setenv("HOME", user)
-	t.Setenv("USERPROFILE", user)
-	t.Setenv("XDG_CONFIG_HOME", "")
-	ucd, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := filepath.Join(ucd, "syre")
-	if err := os.MkdirAll(old, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(old, "syred.yaml"), []byte("name: moved-box\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	home := filepath.Join(user, ".syre")
-	if rep := syrehome.Migrate(home, []string{old}, nil); len(rep.Moved) != 1 {
-		t.Fatalf("migration: %+v", rep)
-	}
-
-	o := runOptions{configPath: filepath.Join(old, "syred.yaml")}
-	cmd := newRunCmd()
-	cfg, err := o.resolve(cmd.Flags())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Name != "moved-box" || o.configPath != filepath.Join(home, "syred.yaml") {
-		t.Fatalf("config %q, name %q", o.configPath, cfg.Name)
-	}
-}
 
 // install with a non-default home keeps it on the service's command line.
 func TestInstallKeepsNonDefaultHome(t *testing.T) {

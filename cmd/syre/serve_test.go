@@ -20,7 +20,7 @@ func TestRunServeGracefulShutdownAndDBPermissions(t *testing.T) {
 	cfg.NoAuth = true
 	cfg.ListenAddr = "127.0.0.1:0"
 
-	// Simulate a world-readable DB left by an older build.
+	// A world-readable database file: the hub restricts it to its owner.
 	if err := os.WriteFile(cfg.DBPath, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

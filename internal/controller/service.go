@@ -942,44 +942,6 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		}
 	}
 
-	if err := s.store.CreateTask(ctx, task); err != nil {
-		return DispatchResult{}, err
-	}
-	s.hub.recordTaskTransition(ctx, task, "", cause, "")
-	s.hub.logPlacement(ctx, taskSubject(task.ID), workKey, deciderOf(cause), task.WorkerID, pout, placementWorkInfo{
-		peak:         peak,
-		dispatchUnit: dispatchUnit,
-		epicAffinity: affExplain,
-		routing:      routingDec,
-	})
-	if req.onCreated != nil {
-		req.onCreated(ctx, task)
-	}
-	if placement.Substitution != "" {
-		workerID := ""
-		if ok {
-			workerID = selected.ID
-		}
-		s.hub.recordAttemptSubstitution(ctx, task.ID, task.TicketID, workerID, req.Agent, req.AccountID, placement.Substitution, 0)
-	}
-
-	// Persist last-used Machine/Agent/Model for future chat sessions.
-	if sessionKind == "chat" && origin != protocol.TaskOriginScratch {
-		lastUpdates := map[string]string{}
-		if task.WorkerID != "" {
-			lastUpdates["last_used_machine"] = task.WorkerID
-		}
-		if task.Agent != "" && task.Agent != "shell" {
-			lastUpdates["last_used_agent"] = task.Agent
-		}
-		if task.Model != "" {
-			lastUpdates["last_used_model"] = task.Model
-		}
-		if len(lastUpdates) > 0 {
-			_ = s.store.SetSettings(ctx, lastUpdates)
-		}
-	}
-
 	shell := strings.TrimSpace(req.Shell)
 	if shell != "" && !protocol.ValidTerminalShellID(shell) {
 		return DispatchResult{}, fmt.Errorf("unknown terminal shell %q", shell)
@@ -1041,8 +1003,9 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		startPayload.Bindings = s.hub.taskRepoBindings(ctx, task, selected.ID)
 	}
 
-	// Persist the selector and full start payload so a queued (or later requeued)
-	// task keeps its constraints and launch options across controller restarts.
+	// The selector and full start payload are stored with the task, so a queued (or later
+	// requeued) task keeps its constraints and launch options across controller restarts
+	// and the scheduler never sees it without them.
 	pinned := strings.TrimSpace(req.WorkerSelector.WorkerID) != ""
 	spec := store.TaskStartSpec{WorkerPinned: pinned}
 	if b, mErr := json.Marshal(req.WorkerSelector, protocol.JSONOptions); mErr == nil {
@@ -1051,8 +1014,42 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if b, mErr := json.Marshal(startPayload, protocol.JSONOptions); mErr == nil {
 		spec.PayloadJSON = string(b)
 	}
-	if err := s.store.SetTaskStartSpec(ctx, taskID, spec); err != nil {
-		return DispatchResult{}, fmt.Errorf("persist task start spec: %w", err)
+	if err := s.store.CreateTaskWithStartSpec(ctx, task, spec); err != nil {
+		return DispatchResult{}, err
+	}
+	s.hub.recordTaskTransition(ctx, task, "", cause, "")
+	s.hub.logPlacement(ctx, taskSubject(task.ID), workKey, deciderOf(cause), task.WorkerID, pout, placementWorkInfo{
+		peak:         peak,
+		dispatchUnit: dispatchUnit,
+		epicAffinity: affExplain,
+		routing:      routingDec,
+	})
+	if req.onCreated != nil {
+		req.onCreated(ctx, task)
+	}
+	if placement.Substitution != "" {
+		workerID := ""
+		if ok {
+			workerID = selected.ID
+		}
+		s.hub.recordAttemptSubstitution(ctx, task.ID, task.TicketID, workerID, req.Agent, req.AccountID, placement.Substitution, 0)
+	}
+
+	// Persist last-used Machine/Agent/Model for future chat sessions.
+	if sessionKind == "chat" && origin != protocol.TaskOriginScratch {
+		lastUpdates := map[string]string{}
+		if task.WorkerID != "" {
+			lastUpdates["last_used_machine"] = task.WorkerID
+		}
+		if task.Agent != "" && task.Agent != "shell" {
+			lastUpdates["last_used_agent"] = task.Agent
+		}
+		if task.Model != "" {
+			lastUpdates["last_used_model"] = task.Model
+		}
+		if len(lastUpdates) > 0 {
+			_ = s.store.SetSettings(ctx, lastUpdates)
+		}
 	}
 
 	var spawnedChat store.ChatSession

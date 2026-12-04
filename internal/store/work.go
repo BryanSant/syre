@@ -462,8 +462,6 @@ func NormalizeAndValidateTicket(t *Ticket) error {
 	t.OrphanPolicy = strings.ToLower(strings.TrimSpace(t.OrphanPolicy))
 	if t.OrphanPolicy == "" {
 		t.OrphanPolicy = TicketOrphanPolicyRequeue
-	} else if t.OrphanPolicy == "failed" {
-		t.OrphanPolicy = TicketOrphanPolicyFail
 	}
 	if !ValidTicketOrphanPolicy(t.OrphanPolicy) {
 		return fmt.Errorf("%w: unknown orphan_policy %q", ErrInvalidWork, t.OrphanPolicy)

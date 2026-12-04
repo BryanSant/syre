@@ -305,7 +305,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
   for (const t of inp.tasks) tasksById.set(t.id, t);
   const chatBackedTaskIds = new Set<string>();
   for (const c of inp.chats) {
-    if ((c.backend === 'agent' || (!c.backend && c.agent)) && c.task_id) {
+    if (c.backend === 'agent' && c.task_id) {
       chatBackedTaskIds.add(c.task_id);
     }
   }
@@ -387,7 +387,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
   }
 
   for (const c of inp.chats) {
-    if (!(c.backend === 'agent' || (!c.backend && c.agent))) continue;
+    if (c.backend !== 'agent') continue;
     const linkedTask = c.task_id ? tasksById.get(c.task_id) : undefined;
     const status = inp.chatStatus?.(c.id) || c.status || 'idle';
     const w = c.worker_id ? inp.workers[c.worker_id] : undefined;

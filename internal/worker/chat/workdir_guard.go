@@ -197,12 +197,6 @@ func evaluateWorkdirPermissionWithHome(workdir string, worktrees []protocol.Task
 	return WorkdirDecision{Allowed: len(paths) > 0}
 }
 
-// allowInWorkdir reports whether a permission request for tc (with optional rawInput JSON)
-// stays inside the resolved workspace roots and respects hard-stop safety valves.
-func allowInWorkdir(workdir string, worktrees []protocol.TaskWorktree, workspaceRoots []string, tc *protocol.AgentToolCall, rawInput jsontext.Value) bool {
-	return EvaluateWorkdirPermission(workdir, worktrees, workspaceRoots, tc, rawInput).Allowed
-}
-
 func isShellToolName(name string) bool {
 	switch name {
 	case "bash", "powershell", "shell", "run_command", "execute_command", "terminal", "exec":
@@ -442,10 +436,6 @@ func samePath(a, b string) bool {
 	return ca == cb
 }
 
-func canonicalWorkdirRoots(workdir string, worktrees []protocol.TaskWorktree, workspaceRoots []string) []string {
-	return canonicalWorkdirRootsWithHome(workdir, worktrees, workspaceRoots, resolveHomeDir(""))
-}
-
 func canonicalWorkdirRootsWithHome(workdir string, worktrees []protocol.TaskWorktree, workspaceRoots []string, home string) []string {
 	var raw []string
 	for _, r := range workspaceRoots {
@@ -564,12 +554,8 @@ func firstNonEmptyMapString(m map[string]any, keys ...string) string {
 	return ""
 }
 
-// resolvePathInRoots resolves p against baseDir and reports whether it lies inside at
-// least one root (also resolving symlinks on the longest existing prefix).
-func resolvePathInRoots(p, baseDir string, roots []string) (string, bool) {
-	return resolvePathInRootsWithHome(p, baseDir, roots, resolveHomeDir(""))
-}
-
+// resolvePathInRootsWithHome resolves p against baseDir and reports whether it lies inside
+// at least one root (also resolving symlinks on the longest existing prefix).
 func resolvePathInRootsWithHome(p, baseDir string, roots []string, home string) (string, bool) {
 	p = strings.TrimSpace(p)
 	p = strings.Trim(p, `"'`)

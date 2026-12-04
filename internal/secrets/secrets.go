@@ -111,11 +111,14 @@ func (b *Box) Seal(plaintext string) (string, error) {
 	return prefix + base64.StdEncoding.EncodeToString(sealed), nil
 }
 
-// Open decrypts a value produced by Seal. A value without the "enc:v1:" prefix is a
-// legacy plaintext value and is returned unchanged (see IsSealed to migrate it).
+// Open decrypts a value produced by Seal. The empty string stays empty (meaning "not
+// set"); any other value without the "enc:v1:" prefix is rejected.
 func (b *Box) Open(stored string) (string, error) {
+	if stored == "" {
+		return "", nil
+	}
 	if !IsSealed(stored) {
-		return stored, nil
+		return "", errors.New("stored secret is not sealed")
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(stored, prefix))
 	if err != nil {

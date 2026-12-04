@@ -33,9 +33,9 @@ func createProjectAndRepo(t *testing.T, st store.Store, name string, autopilot, 
 	}
 	p := projs[len(projs)-1]
 	if err := st.CreateRepo(ctx, store.Repo{
-		ProjectID: p.ID,
-		Name:      "backend",
-		RemoteURL: "https://github.com/acme/" + p.ID + ".git",
+		ProjectIDs: []string{p.ID},
+		Name:       "backend",
+		RemoteURL:  "https://github.com/acme/" + p.ID + ".git",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestTicketLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -405,7 +405,7 @@ func TestTicketLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 		t.Fatalf("PUT binding = %d", code)
 	}
 
-	if _, ok, err := st.ClaimTicket(ctx, tkID, "w-offline", "", time.Now().UTC(), 5*time.Minute); err != nil || !ok {
+	if _, ok, err := st.ClaimTicket(ctx, tkID, "w-offline", "task-offline", time.Now().UTC(), 5*time.Minute); err != nil || !ok {
 		t.Fatalf("ClaimTicket: ok=%v err=%v", ok, err)
 	}
 
@@ -416,7 +416,7 @@ func TestTicketLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 	}
 
 	// Claim again and POST /api/tickets/{id}/cancel.
-	if _, ok, err := st.ClaimTicket(ctx, tkID, "w-offline", "", time.Now().UTC(), 5*time.Minute); err != nil || !ok {
+	if _, ok, err := st.ClaimTicket(ctx, tkID, "w-offline", "task-offline", time.Now().UTC(), 5*time.Minute); err != nil || !ok {
 		t.Fatalf("ClaimTicket 2: ok=%v err=%v", ok, err)
 	}
 	code, canOut := req(http.MethodPost, "/api/tickets/"+tkID+"/cancel", `{"note":"no longer needed"}`)

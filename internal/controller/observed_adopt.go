@@ -29,7 +29,6 @@ const (
 
 	adoptRPCTimeout    = 45 * time.Second
 	releaseRPCTimeout  = 60 * time.Second
-	adoptPollInterval  = 2 * time.Second
 	defaultAdoptSettle = 1500 * time.Millisecond
 )
 
@@ -494,7 +493,7 @@ func (h *Hub) onExternalSessionAdoptCheck(taskID, status string) {
 // runPendingAdoptLoop polls the daemon while an "Adopt when idle" is armed, enforcing a
 // brief settle window (~1.5s) once idle with 0 active jobs before stopping/adopting.
 func (h *Hub) runPendingAdoptLoop(ctx context.Context, pa *pendingAdopt) {
-	poll := min(adoptPollInterval, max(adoptSettleDelay/2, 50*time.Millisecond))
+	poll := max(adoptSettleDelay/2, 50*time.Millisecond)
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {

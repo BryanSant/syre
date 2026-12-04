@@ -141,7 +141,7 @@ func TestOpenStartsHubWhenDown(t *testing.T) {
 	if want := dir; startedIn != want {
 		t.Fatalf("hub started in %q, want the Syre home %q", startedIn, want)
 	}
-	// No flags: serve's defaults are the home's hub.yaml and loopback.
+	// No flags: serve's defaults are the home's hub.toml and loopback.
 	if got := strings.Join(startArgs, " "); got != "serve" {
 		t.Fatalf("hub args %q, want a plain serve", got)
 	}

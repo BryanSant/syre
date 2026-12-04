@@ -44,7 +44,7 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 	}
 	projs, _ := cs.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "api", RemoteURL: "https://example.com/api.git"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "api", RemoteURL: "https://example.com/api.git"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
@@ -364,7 +364,7 @@ func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	projs, _ := cs.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
 	if err := cs.st.CreateRepo(ctx, store.Repo{
-		ProjectID:     proj.ID,
+		ProjectIDs:    []string{proj.ID},
 		Name:          "app",
 		RemoteURL:     repoOrigin,
 		DefaultBranch: "main",
@@ -617,7 +617,7 @@ func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
 	}
 	projs, _ := cs.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "app", RemoteURL: "https://example.com/app.git"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "app", RemoteURL: "https://example.com/app.git"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
@@ -716,7 +716,7 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 	}
 	projs, _ := cs.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "api", RemoteURL: "https://example.com/api.git"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "api", RemoteURL: "https://example.com/api.git"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)

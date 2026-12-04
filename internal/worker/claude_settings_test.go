@@ -75,7 +75,7 @@ func TestClaudeSettingsGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 			if bytes.Contains(in, []byte(syreHookMarker)) {
-				// Had an old Syre entry: removal leaves the user's settings only.
+				// Had a Syre entry for another syred path: removal leaves the user's settings only.
 				golden(t, name+".removed.json", removed)
 				if bytes.Contains(removed, []byte(syreHookMarker)) {
 					t.Fatal("a Syre entry survived removal")

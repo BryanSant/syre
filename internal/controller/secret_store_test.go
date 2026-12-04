@@ -22,7 +22,7 @@ func secretTestServer(t *testing.T, dbPath string) (*Server, func()) {
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
 	cfg.DBPath = dbPath
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	return srv, func() {
 		srv.Close()
 		_ = st.Close()
@@ -61,32 +61,6 @@ func TestLLMAPIKeyEncryptedAtRest(t *testing.T) {
 	srv2.cfgMu.RUnlock()
 	if got != key {
 		t.Fatalf("restarted controller API key = %q, want the saved key", got)
-	}
-}
-
-func TestPlaintextAPIKeyMigratedOnStartup(t *testing.T) {
-	t.Setenv(secrets.KeyEnv, "")
-	dbPath := filepath.Join(t.TempDir(), "syre.db")
-	ctx := context.Background()
-	st, err := sqlite.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetSettings(ctx, map[string]string{"llm_provider": "anthropic", "llm_api_key": "sk-legacy-plain"}); err != nil {
-		t.Fatal(err)
-	}
-	_ = st.Close()
-
-	srv, closeStore := secretTestServer(t, dbPath)
-	defer closeStore()
-	saved, _ := srv.store.GetAllSettings(ctx)
-	if !secrets.IsSealed(saved["llm_api_key"]) {
-		t.Fatalf("legacy plaintext key not encrypted on startup: %q", saved["llm_api_key"])
-	}
-	srv.cfgMu.RLock()
-	defer srv.cfgMu.RUnlock()
-	if srv.cfg.Orchestrator.APIKey != "sk-legacy-plain" {
-		t.Fatalf("migrated key not usable: %q", srv.cfg.Orchestrator.APIKey)
 	}
 }
 

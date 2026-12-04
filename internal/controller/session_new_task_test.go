@@ -19,7 +19,7 @@ func newTaskProject(t *testing.T, st store.Store) (store.Project, []store.Repo) 
 	projs, _ := st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
 	for _, name := range []string{"syre", "syre-web"} {
-		if err := st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: name, RemoteURL: "https://github.com/acme/" + name + ".git", DefaultBranch: "main"}); err != nil {
+		if err := st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: name, RemoteURL: "https://github.com/acme/" + name + ".git", DefaultBranch: "main"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -36,7 +36,7 @@ func TestSessionNewTaskCreatesTicketWithBindingsAndDispatchesOnIt(t *testing.T) 
 	ctx := context.Background()
 	proj, repos := newTaskProject(t, cs.st)
 
-	code, raw := cs.api(t, http.MethodPost, "/api/sessions", map[string]any{
+	code, raw := cs.api(t, http.MethodPost, "/api/tasks", map[string]any{
 		"worker_selector": map[string]any{"worker_id": "w-1"},
 		"project_id":      proj.ID,
 		"repo_id":         repos[1].ID,
@@ -50,7 +50,7 @@ func TestSessionNewTaskCreatesTicketWithBindingsAndDispatchesOnIt(t *testing.T) 
 		"new_task":        map[string]any{"title": "  Fix the flaky proctree test ", "repo_ids": []string{repos[1].ID, repos[0].Name}},
 	})
 	if code != http.StatusCreated {
-		t.Fatalf("POST /api/sessions: %d %s", code, raw)
+		t.Fatalf("POST /api/tasks: %d %s", code, raw)
 	}
 	var res DispatchResult
 	if err := json.Unmarshal(raw, &res); err != nil {
@@ -91,7 +91,7 @@ func TestSessionNewTaskDispatchFailureKeepsTicket(t *testing.T) {
 	ctx := context.Background()
 	proj, repos := newTaskProject(t, cs.st)
 
-	code, raw := cs.api(t, http.MethodPost, "/api/sessions", map[string]any{
+	code, raw := cs.api(t, http.MethodPost, "/api/tasks", map[string]any{
 		"worker_selector": map[string]any{"worker_id": "w-1"},
 		"project_id":      proj.ID,
 		"repo_id":         repos[0].ID,
@@ -103,7 +103,7 @@ func TestSessionNewTaskDispatchFailureKeepsTicket(t *testing.T) {
 		"new_task":        map[string]any{"title": "Try the thing"},
 	})
 	if code != http.StatusBadRequest {
-		t.Fatalf("POST /api/sessions: %d %s, want 400", code, raw)
+		t.Fatalf("POST /api/tasks: %d %s, want 400", code, raw)
 	}
 	var out struct {
 		Error     string `json:"error"`
@@ -131,12 +131,12 @@ func TestSessionNewTaskNeedsProject(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
-	code, raw := cs.api(t, http.MethodPost, "/api/sessions", map[string]any{
+	code, raw := cs.api(t, http.MethodPost, "/api/tasks", map[string]any{
 		"session_kind": "terminal", "agent": "shell", "repo_path": "~", "origin": "direct",
 		"new_task": map[string]any{"title": "Orphan"},
 	})
 	if code != http.StatusBadRequest || !strings.Contains(string(raw), "needs a project") {
-		t.Fatalf("POST /api/sessions: %d %s, want 400 needs a project", code, raw)
+		t.Fatalf("POST /api/tasks: %d %s, want 400 needs a project", code, raw)
 	}
 	if tks, _ := cs.st.ListTickets(ctx, store.TicketFilter{}); len(tks) != 0 {
 		t.Fatalf("tickets %+v: want none", tks)

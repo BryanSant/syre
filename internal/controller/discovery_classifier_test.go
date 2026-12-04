@@ -189,7 +189,7 @@ func TestDiscoveryDisambiguateSharedRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	shared := store.Repo{
-		ID: ids.UUID(), SID: "r-shrd1", ProjectID: p1.ID, ProjectIDs: []string{p1.ID, p2.ID},
+		ID: ids.UUID(), SID: "r-shrd1", ProjectIDs: []string{p1.ID, p2.ID},
 		Name: "platform-lib", RemoteURL: "https://github.com/acme/platform-lib.git", CreatedAt: now,
 	}
 	if err := cs.st.CreateRepo(ctx, shared); err != nil {

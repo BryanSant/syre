@@ -266,11 +266,6 @@ func TestGitHubClient(t *testing.T) {
 		t.Fatalf("unexpected comment[2]: %+v", comments[2])
 	}
 
-	// CompareURL
-	if u := c.CompareURL(repo, "feat/x", "main"); !strings.Contains(u, "https://github.com/org/app/compare/main...feat%2Fx") {
-		t.Fatalf("CompareURL = %q", u)
-	}
-
 	// GitHub Enterprise /api/v3 -> /api/graphql
 	enterpriseServer = true
 	autoMergeCalled = false

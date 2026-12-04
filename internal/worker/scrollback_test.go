@@ -119,7 +119,7 @@ func TestRunnerScrollbackFromDiskWithLines(t *testing.T) {
 		gotType, payload = ft, data
 	}}, discardLogger())
 	r.SetScrollbackDir(dir)
-	if !r.SubscribePtyLines("t-ended", true) || gotType != protocol.FramePtySnapshotLines {
+	if !r.SubscribePty("t-ended") || gotType != protocol.FramePtySnapshotLines {
 		t.Fatalf("snapshot type %x", gotType)
 	}
 	start, first, data, err := protocol.SplitSnapshotLines(payload)

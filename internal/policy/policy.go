@@ -1,7 +1,7 @@
 // Package policy checks new work against a machine's policy (protocol.MachinePolicy).
 // The hub runs Check before it admits work to a machine and the daemon runs it again
 // before it starts the work, with the same rules, so a hub that is wrong (stale
-// metrics, an old version) still cannot place work a machine's owner ruled out.
+// metrics) still cannot place work a machine's owner ruled out.
 package policy
 
 import (

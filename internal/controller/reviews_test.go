@@ -40,14 +40,11 @@ func TestExpeditedQueuedTaskIsPlacedFirst(t *testing.T) {
 	base := time.Now().Add(-time.Minute).UTC()
 	for i, id := range []string{"task-a", "task-b", "task-c"} {
 		// Distinct creation times: a is the oldest.
-		if err := th.st.CreateTask(ctx, store.Task{
+		payJSON, _ := json.Marshal(protocol.TaskStartPayload{TaskID: id, Agent: "mock", Workdir: "/repo", Prompt: "do it", Mode: protocol.TaskModeOneshot, TimeoutSeconds: 60})
+		if err := th.st.CreateTaskWithStartSpec(ctx, store.Task{
 			ID: id, Agent: "mock", Workdir: "/repo", Prompt: "do it", Status: protocol.TaskStatusQueued,
 			OrphanPolicy: protocol.OrphanPolicyRequeue, CreatedAt: base.Add(time.Duration(i) * time.Second),
-		}); err != nil {
-			t.Fatal(err)
-		}
-		payJSON, _ := json.Marshal(protocol.TaskStartPayload{TaskID: id, Agent: "mock", Workdir: "/repo", Prompt: "do it", Mode: protocol.TaskModeOneshot, TimeoutSeconds: 60})
-		if err := th.st.SetTaskStartSpec(ctx, id, store.TaskStartSpec{SelectorJSON: "{}", PayloadJSON: string(payJSON)}); err != nil {
+		}, store.TaskStartSpec{SelectorJSON: "{}", PayloadJSON: string(payJSON)}); err != nil {
 			t.Fatal(err)
 		}
 	}

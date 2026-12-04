@@ -52,7 +52,10 @@ func TestRequestJoinAgainstHub(t *testing.T) {
 	defer st.Close()
 	cfg := config.DefaultControllerConfig()
 	cfg.RecoveryKey = "admin-tok"
-	srv := controller.NewServer(cfg, st, nil, "test")
+	srv, err := controller.NewServer(cfg, st, nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Hub().Close()

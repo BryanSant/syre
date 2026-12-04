@@ -4,41 +4,101 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestOpenRefusesOlderSchema(t *testing.T) {
+// The schema is one file, edited in place. A second file in migrations/ would be an
+// upgrade path, which Syre does not have.
+func TestSchemaIsOneFile(t *testing.T) {
+	entries, err := os.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 1 || names[0] != schemaFile {
+		t.Fatalf("migrations/ holds %v; want only %s: edit the schema in place, never add an upgrade file", names, schemaFile)
+	}
+}
+
+// A database made by a different build (another schema checksum, another recorded file
+// set, or no schema record) is refused and left exactly as it was.
+func TestOpenRefusesOtherSchemaUntouched(t *testing.T) {
 	ctx := context.Background()
-	for name, ddl := range map[string]string{
-		// A migration this build no longer ships.
-		"retired migration": `CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL, checksum TEXT NOT NULL DEFAULT '');
-			INSERT INTO schema_migrations VALUES ('001_init.sql', '2026-01-01T00:00:00Z', '')`,
-		// 001_schema.sql from before checksums were recorded.
-		"no checksum column": `CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
-			INSERT INTO schema_migrations VALUES ('001_schema.sql', '2026-01-01T00:00:00Z')`,
-		// 001_schema.sql edited in place since the database was created.
-		"edited schema": `CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL, checksum TEXT NOT NULL DEFAULT '');
-			INSERT INTO schema_migrations VALUES ('001_schema.sql', '2026-01-01T00:00:00Z', 'deadbeef')`,
+	for name, setup := range map[string]string{
+		"different checksum":  `UPDATE schema_migrations SET checksum = 'deadbeef'`,
+		"extra recorded file": `INSERT INTO schema_migrations VALUES ('002_extra.sql', '2026-01-01T00:00:00Z', 'x')`,
+		"other recorded file": `UPDATE schema_migrations SET name = '001_init.sql'`,
+		"no schema record":    `DROP TABLE schema_migrations`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "old.db")
+			path := filepath.Join(t.TempDir(), "other.db")
+			st, err := Open(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SetSettings(ctx, map[string]string{"k": "v"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.db.ExecContext(ctx, setup); err != nil {
+				t.Fatal(err)
+			}
+			before := dumpDB(t, st.db)
+			_ = st.Close()
+
+			_, err = Open(ctx, path)
+			if !errors.Is(err, ErrIncompatibleSchema) {
+				t.Fatalf("Open(other db) err = %v, want ErrIncompatibleSchema", err)
+			}
+			if !strings.Contains(err.Error(), "syre setup") {
+				t.Fatalf("refusal %q does not name the remedy", err)
+			}
+
 			db, err := sql.Open("sqlite", buildDSN(path))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.ExecContext(ctx, ddl); err != nil {
-				t.Fatal(err)
-			}
-			_ = db.Close()
-			if _, err := Open(ctx, path); !errors.Is(err, ErrIncompatibleSchema) {
-				t.Fatalf("Open(old db) err = %v, want ErrIncompatibleSchema", err)
+			defer db.Close()
+			if after := dumpDB(t, db); after != before {
+				t.Fatalf("refused database changed:\nbefore:\n%s\nafter:\n%s", before, after)
 			}
 		})
 	}
+}
+
+// dumpDB renders the schema, the schema record and the settings of db as text.
+func dumpDB(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var b strings.Builder
+	for _, q := range []string{
+		`SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master ORDER BY type, name`,
+		`SELECT name || ' ' || checksum FROM schema_migrations ORDER BY name`,
+		`SELECT key || '=' || value FROM settings ORDER BY key`,
+	} {
+		rows, err := db.Query(q)
+		if err != nil {
+			fmt.Fprintf(&b, "%s: %v\n", q, err)
+			continue
+		}
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			b.WriteString(s + "\n")
+		}
+		_ = rows.Close()
+	}
+	return b.String()
 }
 
 func TestReopenCurrentSchema(t *testing.T) {
@@ -93,7 +153,7 @@ func TestCreateMintsIDAndSIDAndResolvesBoth(t *testing.T) {
 	}
 	ps, _ := st.ListProjects(ctx)
 	p := ps[len(ps)-1]
-	if err := st.CreateRepo(ctx, store.Repo{ProjectID: p.ID, Name: "r", RemoteURL: "https://github.com/org/r.git"}); err != nil {
+	if err := st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{p.ID}, Name: "r", RemoteURL: "https://github.com/org/r.git"}); err != nil {
 		t.Fatal(err)
 	}
 	rs, _ := st.ListRepos(ctx, p.ID)

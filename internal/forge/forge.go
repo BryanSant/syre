@@ -140,8 +140,6 @@ type Client interface {
 	UpdatePRBase(ctx context.Context, r Repo, number int, base string) error
 	// ReviewComments returns review feedback newer than since.
 	ReviewComments(ctx context.Context, r Repo, number int, since time.Time) ([]ReviewComment, error)
-	// CompareURL is the web page to open a PR/MR by hand (used when no credential exists).
-	CompareURL(r Repo, head, base string) string
 }
 
 // Errors adapters return (wrapped with detail).

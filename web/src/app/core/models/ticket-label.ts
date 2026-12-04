@@ -20,7 +20,7 @@ export function displayId(id: string | null | undefined): string {
 /** The ID people see: the primary external ref's, else the internal SID. */
 export function ticketLabel(t: LabeledTicket | null | undefined): string {
   if (!t) return '';
-  const label = t.display_id || t.ref?.external_id || t.sid;
+  const label = t.display_id || t.sid;
   // The internal ID (the hub's display_id falls back to it) shows uppercase; an external
   // one as its tracker writes it.
   return label.toLowerCase() === t.sid.toLowerCase() ? displayId(label) : label;
@@ -32,7 +32,7 @@ export function ticketLabel(t: LabeledTicket | null | undefined): string {
  */
 export function ticketRef(t: LabeledTicket | null | undefined): string {
   if (!t) return '';
-  return t.display_id || t.ref?.external_id || t.sid;
+  return t.display_id || t.sid;
 }
 
 /** "Syre T-A1BXB" for a tooltip when the label is an external ID; "" otherwise. */

@@ -33,9 +33,9 @@ func setupTicketLeaseFixture(t *testing.T, st *SQLiteStore, optimistic bool) (st
 	}
 	proj = projs[len(projs)-1]
 	if err := st.CreateRepo(ctx, store.Repo{
-		ProjectID: proj.ID,
-		Name:      "api",
-		RemoteURL: "https://github.com/acme/api-" + proj.ID + ".git",
+		ProjectIDs: []string{proj.ID},
+		Name:       "api",
+		RemoteURL:  "https://github.com/acme/api-" + proj.ID + ".git",
 	}); err != nil {
 		t.Fatal(err)
 	}

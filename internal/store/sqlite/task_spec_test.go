@@ -24,19 +24,11 @@ func TestTaskStartSpecClaimAndRequeue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := st.CreateTask(ctx, store.Task{ID: "t1", Agent: "mock", Workdir: "/r", Status: protocol.TaskStatusQueued}); err != nil {
-		t.Fatal(err)
-	}
-
-	// Legacy rows (no spec yet) read back empty.
-	if spec, err := st.GetTaskStartSpec(ctx, "t1"); err != nil || spec != (store.TaskStartSpec{}) {
-		t.Fatalf("expected empty spec, got %+v err=%v", spec, err)
-	}
 	want := store.TaskStartSpec{SelectorJSON: `{"os":"darwin"}`, PayloadJSON: `{"task_id":"t1","model":"m"}`, WorkerPinned: true}
-	if err := st.SetTaskStartSpec(ctx, "t1", want); err != nil {
+	if err := st.CreateTaskWithStartSpec(ctx, store.Task{ID: "t1", Agent: "mock", Workdir: "/r", Status: protocol.TaskStatusQueued}, want); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetTaskStartSpec(ctx, "missing", want); err != store.ErrNotFound {
+	if _, err := st.GetTaskStartSpec(ctx, "missing"); err != store.ErrNotFound {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 	_ = st.Close()

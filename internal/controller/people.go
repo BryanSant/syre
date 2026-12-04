@@ -11,8 +11,8 @@ import (
 	"github.com/BryanSant/syre/internal/realname"
 )
 
-// Display names for people (SYR-98VFV): the UI shows "Bryan Sant" where it used to show
-// "bsant", with the login on hover. The hub detects the name of the account it runs as
+// Display names for people (SYR-98VFV): the UI shows a person's name ("Bryan Sant"), not
+// their login ("bsant"), with the login on hover. The hub detects the name of the account it runs as
 // (git user.name, else the OS account's full name) in the background and refreshes it
 // daily; a user can set their own in Settings, which wins. Agents keep their labels.
 

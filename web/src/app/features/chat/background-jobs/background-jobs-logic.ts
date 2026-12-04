@@ -1,12 +1,11 @@
 import { AgentChatEvent } from '../../../core/models/agent-chat.models';
-import { BackgroundJob, SessionActivity, ShellInfo, SubagentActivity, SubagentState } from '../../../core/models/activity.models';
+import { BackgroundJob, SessionActivity, SubagentState } from '../../../core/models/activity.models';
 
 /**
  * The background-jobs dock above a chat (SYR-SWDVX): one row per shell and sub-agent a
  * session runs beside its main loop, from its activity's jobs (SYR-G96YR: what the agent
- * reported matched with its process tree's shells), else, from workers that don't send
- * jobs, its shell_list and subagents. A finished job shows its result a few seconds, then
- * leaves the dock; so does one that disappears.
+ * reported matched with its process tree's shells). A finished job shows its result a few
+ * seconds, then leaves the dock; so does one that disappears.
  */
 
 export type JobKind = 'shell' | 'agent';
@@ -15,7 +14,7 @@ export type JobKind = 'shell' | 'agent';
 export type JobState = 'busy' | 'idle' | 'left' | SubagentState | 'ended';
 
 export interface JobRow {
-  /** Stable across updates: "job:<id>", or from older workers "shell:<pid>:<started_at>" / "agent:<id>". */
+  /** Stable across updates: "job:<id>". */
   key: string;
   kind: JobKind;
   /** The readable line: the shell's summary (else its command), the sub-agent's title. */
@@ -32,9 +31,7 @@ export interface JobRow {
   /** An ended job failed or was stopped (its indicator says so). */
   failed?: boolean;
   /** The job as reported (activity.jobs). */
-  job?: BackgroundJob;
-  shell?: ShellInfo;
-  agent?: SubagentActivity;
+  job: BackgroundJob;
 }
 
 /** How long a finished job stays in the dock. */
@@ -92,38 +89,9 @@ export function rowOfJob(j: BackgroundJob, now = Date.now()): JobRow {
   return { ...row, state: st, word: AGENT_WORDS[st] };
 }
 
-/** The jobs of a session's current activity: its jobs in their order; from older workers, shells first, each group in start order. */
+/** The jobs of a session's current activity, in their order. */
 export function jobRows(a: SessionActivity | null | undefined, now = Date.now()): JobRow[] {
-  if (a?.jobs?.length) return a.jobs.map((j) => rowOfJob(j, now));
-  const shells = [...(a?.shell_list ?? [])]
-    .sort((x, y) => (Date.parse(x.started_at) || 0) - (Date.parse(y.started_at) || 0))
-    .map((s): JobRow => {
-      const summary = s.summary && s.summary !== s.command ? s.summary : '';
-      const state: JobState = s.dangling ? 'left' : s.busy ? 'busy' : 'idle';
-      return {
-        key: `shell:${s.pid}:${s.started_at}`,
-        kind: 'shell',
-        title: summary || s.command,
-        line: summary ? s.command : '',
-        state,
-        word: state === 'left' ? 'left running' : state === 'busy' ? 'running' : 'idle',
-        startedAt: Date.parse(s.started_at) || now,
-        shell: s,
-      };
-    });
-  const agents = (a?.subagents ?? []).map(
-    (g): JobRow => ({
-      key: `agent:${g.id}`,
-      kind: 'agent',
-      title: g.title || 'Sub-agent',
-      line: g.label ?? '',
-      state: g.state,
-      word: AGENT_WORDS[g.state] ?? g.state,
-      startedAt: Date.parse(g.since) || now,
-      agent: g,
-    }),
-  );
-  return [...shells, ...agents];
+  return (a?.jobs ?? []).map((j) => rowOfJob(j, now));
 }
 
 /**
@@ -194,9 +162,8 @@ export const JOB_STEPS_SHOWN = 40;
 
 /** The shell process a row can act on (Ask to stop, Kill). */
 export function procOf(r: JobRow): { pid: number; startedAt: string; command: string } | null {
-  if (r.shell) return { pid: r.shell.pid, startedAt: r.shell.started_at, command: r.shell.command };
   const j = r.job;
-  if (j?.kind === 'shell' && j.pid && j.proc_started_at) return { pid: j.pid, startedAt: j.proc_started_at, command: j.command || r.title };
+  if (j.kind === 'shell' && j.pid && j.proc_started_at) return { pid: j.pid, startedAt: j.proc_started_at, command: j.command || r.title };
   return null;
 }
 

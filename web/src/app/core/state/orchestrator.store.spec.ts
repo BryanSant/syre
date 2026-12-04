@@ -159,6 +159,7 @@ function session(id: string, overrides: Partial<ChatSession> = {}): ChatSession 
     model: '',
     created_at: '',
     updated_at: '',
+    backend: 'api',
     ...overrides,
   };
 }
@@ -199,7 +200,6 @@ describe('OrchestratorStore init and draft persistence', () => {
     expect(isOrchestratorChat(session('api'))).toBe(true);
     expect(isOrchestratorChat(session('exec', { backend: 'agent', agent: 'agy', fleet_tools: true }))).toBe(true);
     expect(isOrchestratorChat(session('tab', { backend: 'agent', agent: 'agy', fleet_tools: false }))).toBe(false);
-    expect(isOrchestratorChat(session('tab2', { agent: 'codex' }))).toBe(false);
   });
 
   it('picks the first orchestrator chat on first load and never hijacks a standalone agent tab chat', async () => {

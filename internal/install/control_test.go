@@ -42,13 +42,13 @@ func TestServiceSuffixNamesServices(t *testing.T) {
 
 func TestTaskRunsCommand(t *testing.T) {
 	def := `<Task><Actions><Exec><Command>C:\Windows\System32\conhost.exe</Command>` +
-		`<Arguments>--headless "C:\Program Files\Syre\syred.exe" run --config C:\Users\a\.syre\syred.yaml</Arguments></Exec></Actions></Task>`
+		`<Arguments>--headless "C:\Program Files\Syre\syred.exe" run --config C:\Users\a\.syre\syred.toml</Arguments></Exec></Actions></Task>`
 	exe := `C:\Program Files\Syre\syred.exe`
-	if !taskRunsCommand(def, exe, []string{"run", "--config", `c:\users\a\.syre\syred.yaml`}) {
+	if !taskRunsCommand(def, exe, []string{"run", "--config", `c:\users\a\.syre\syred.toml`}) {
 		t.Fatal("the task's own command was not recognised")
 	}
 	// Another home's syred under the same task name.
-	if taskRunsCommand(def, exe, []string{"run", "--config", `C:\var\dev\syred.yaml`}) {
+	if taskRunsCommand(def, exe, []string{"run", "--config", `C:\var\dev\syred.toml`}) {
 		t.Fatal("another home's syred was taken for the task's")
 	}
 	if taskRunsCommand(def, "", nil) || taskRunsCommand("<Task/>", exe, nil) {

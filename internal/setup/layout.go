@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/pkgmgr"
 )
@@ -47,16 +46,13 @@ type Layout struct {
 	ConfigHome string
 	// macOS: the app bundle, ~/Applications/Syre.app.
 	AppDir string
-	// macOS: /Applications, where an older copy of Syre.app may linger.
+	// macOS: /Applications, where another copy of Syre.app may linger.
 	SystemAppsDir string
 	// Windows: the user's Start menu Programs folder and Desktop.
 	StartMenuDir string
 	DesktopDir   string
 	// SystemRoot is %SystemRoot% (conhost.exe for the windowless shortcut).
 	SystemRoot string
-	// ExtraDataDirs are removed by --purge too: on Windows, %LOCALAPPDATA%\syre (where
-	// older versions kept syred's config and logs and the hub task's record).
-	ExtraDataDirs []string
 }
 
 // Exe is the file name of a program on l.GOOS ("syre" or "syre.exe").
@@ -69,11 +65,6 @@ func (l Layout) Exe(name string) string {
 
 // HubConfigPath is the hub config setup writes.
 func (l Layout) HubConfigPath() string { return filepath.Join(l.HubDir, "hub.toml") }
-
-// ExistingHubConfigPath also finds a hub configured by an older release.
-func (l Layout) ExistingHubConfigPath() string {
-	return config.LegacyPath(l.HubConfigPath(), filepath.Join(l.HubDir, "hub.yaml"))
-}
 
 // HubLogPath is the hub service's log file (unused on Linux: the journal).
 func (l Layout) HubLogPath() string { return filepath.Join(l.LogDir, "hub.log") }
@@ -120,8 +111,6 @@ func DefaultLayout(goos, configDir string) (Layout, error) {
 		if l.SystemRoot == "" {
 			l.SystemRoot = `C:\Windows`
 		}
-		// Where older versions kept syred's config and logs and the hub task's record.
-		l.ExtraDataDirs = []string{filepath.Join(local, "syre")}
 	default:
 		return Layout{}, fmt.Errorf("syre setup is not supported on %s", goos)
 	}

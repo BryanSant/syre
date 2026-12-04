@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/BryanSant/syre/internal/config"
 )
 
 // A daemon the hub removed uninstalls its own registration (SYR-AV0YT). The usual
@@ -139,7 +137,7 @@ type InstalledConfig struct {
 }
 
 // InstalledConfigs lists the instance configs in the config directory (syred.toml,
-// syred-<instance>.toml, and legacy YAML): every instance `syred install` registered and
+// syred-<instance>.toml): every instance `syred install` registered and
 // `syred uninstall` has not removed.
 func (in *Installer) InstalledConfigs() ([]InstalledConfig, error) {
 	entries, err := os.ReadDir(in.Env.ConfigDir)
@@ -159,21 +157,18 @@ func installedConfigs(dir string, entries []os.DirEntry) []InstalledConfig {
 		if e.IsDir() || !ok {
 			continue
 		}
-		path := filepath.Join(dir, e.Name())
-		if path == existingConfigPath(filepath.Join(dir, unitBase(instance)+".toml")) {
-			out = append(out, InstalledConfig{Instance: instance, Path: path})
-		}
+		out = append(out, InstalledConfig{Instance: instance, Path: filepath.Join(dir, e.Name())})
 	}
 	return out
 }
 
 // instanceOfConfig maps an instance config file name (syred.toml,
-// syred-<instance>.toml, or legacy YAML) to its instance.
+// syred-<instance>.toml) to its instance.
 func instanceOfConfig(name string) (string, bool) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	switch {
-	case ext != ".toml" && ext != ".yaml":
+	case ext != ".toml":
 		return "", false
 	case stem == BaseName:
 		return "", true
@@ -207,12 +202,4 @@ func NohupBase(name string) string {
 		slug = "worker"
 	}
 	return nohupPrefix + slug
-}
-
-func legacyConfigPath(path string) string {
-	return strings.TrimSuffix(path, ".toml") + ".yaml"
-}
-
-func existingConfigPath(path string) string {
-	return config.LegacyPath(path, legacyConfigPath(path))
 }

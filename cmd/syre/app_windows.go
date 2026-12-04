@@ -59,9 +59,7 @@ func readRegString(hive winapp.Hive, key, name string) (string, bool) {
 }
 
 // appDataDir holds the app's web data (WebView2\), window state and icon: <home>\app,
-// like everything per-user in the Syre home. (Not %LOCALAPPDATA%\Syre: that is where
-// older versions kept syred's files, and syrehome.MigrateDefault moves whatever is
-// there into the home.)
+// like everything per-user in the Syre home.
 func appDataDir(home string) string { return filepath.Join(home, "app") }
 
 // runAppWindow shows Syre in a WebView2 window until the tray's Quit Syre or logoff.

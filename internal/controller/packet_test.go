@@ -69,9 +69,9 @@ func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
 	proj := projs[len(projs)-1]
 
 	if err := th.st.CreateRepo(ctx, store.Repo{
-		ProjectID: proj.ID,
-		Name:      "api",
-		RemoteURL: "https://github.com/acme/api.git",
+		ProjectIDs: []string{proj.ID},
+		Name:       "api",
+		RemoteURL:  "https://github.com/acme/api.git",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,18 +146,18 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	proj := projs[len(projs)-1]
 
 	if err := th.st.CreateRepo(ctx, store.Repo{
-		ProjectID: proj.ID,
-		Name:      "api",
-		RemoteURL: "https://github.com/acme/api.git",
-		VerifyCmd: "go test ./pkg/auth/...",
+		ProjectIDs: []string{proj.ID},
+		Name:       "api",
+		RemoteURL:  "https://github.com/acme/api.git",
+		VerifyCmd:  "go test ./pkg/auth/...",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := th.st.CreateRepo(ctx, store.Repo{
-		ProjectID: proj.ID,
-		Name:      "web",
-		RemoteURL: "https://github.com/acme/web.git",
-		VerifyCmd: "npm --prefix web test",
+		ProjectIDs: []string{proj.ID},
+		Name:       "web",
+		RemoteURL:  "https://github.com/acme/web.git",
+		VerifyCmd:  "npm --prefix web test",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	}
 
 	wi := testWorkerInfo("w-pkt", "box-pkt")
-	wi.Facts = &protocol.MachineFacts{WorkdirRoot: "/work"}
+	wi.Facts = &protocol.MachineFacts{CPUCores: 8, RAMTotalMB: 32768, WorkdirRoot: "/work"}
 	fw := th.connectWorker(t, wi, nil, "w-pkt")
 
 	openEnv := fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
@@ -417,7 +417,7 @@ func TestTicketPacketAndCommentsREST(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()
@@ -511,7 +511,7 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 	proj := projs[len(projs)-1]
 
 	if err := th.st.CreateRepo(ctx, store.Repo{
-		ProjectID:     proj.ID,
+		ProjectIDs:    []string{proj.ID},
 		Name:          "demo",
 		RemoteURL:     "https://github.com/acme/demo.git",
 		DefaultBranch: "main",

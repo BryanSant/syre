@@ -73,6 +73,21 @@ func BinaryVersion(ctx context.Context, bin string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// SchemaCommand is the hidden syre command that prints the checksum of the database
+// schema its build creates and accepts (sqlite.SchemaChecksum).
+const SchemaCommand = "schema-checksum"
+
+// BinarySchema runs `<bin> schema-checksum` and returns the checksum it prints.
+func BinarySchema(ctx context.Context, bin string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	out, err := executil.CommandContext(ctx, bin, SchemaCommand).Output()
+	if err != nil {
+		return "", err
+	}
+	return lastLine(string(out)), nil
+}
+
 func lastLine(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.LastIndexByte(s, '\n'); i >= 0 {

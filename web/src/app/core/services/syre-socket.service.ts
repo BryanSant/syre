@@ -28,7 +28,7 @@ import {
   UsageSummary,
   Worker,
 } from '../models/syre.models';
-import { AgentAccount, AgentLoginCallback, AgentLoginCancel, AgentLoginCode, AgentLoginEvent, AgentLoginStart } from '../models/agent-chat.models';
+import { AgentAccount, AgentChatEvent, AgentLoginCallback, AgentLoginCancel, AgentLoginCode, AgentLoginEvent, AgentLoginStart } from '../models/agent-chat.models';
 import type { CredentialProfileMeta } from '../models/credential.models';
 import type { AgentProfile } from '../models/agent-profile.models';
 import { CredentialVaultStore } from '../state/credential-vault.store';
@@ -223,7 +223,7 @@ export class SyreSocketService {
       this.syncChatSubscriptions();
       // Re-subscribe any open terminal panes after reconnect.
       for (const taskId of this.ptyListeners.keys()) {
-        this.sendJSON('pty.subscribe', { task_id: taskId, lines: true });
+        this.sendJSON('pty.subscribe', { task_id: taskId });
       }
     };
 
@@ -425,7 +425,7 @@ export class SyreSocketService {
         break;
       }
       case CHAT_PROTOCOL.wsEvent: {
-        this.agentChat.onEvent(env.payload);
+        this.agentChat.onEvent(env.payload as AgentChatEvent);
         break;
       }
       case 'observed.events': {
@@ -496,7 +496,7 @@ export class SyreSocketService {
     set.add(listener);
 
     if (isFirst) {
-      this.sendJSON('pty.subscribe', { task_id: taskId, lines: true });
+      this.sendJSON('pty.subscribe', { task_id: taskId });
     }
 
     return () => {

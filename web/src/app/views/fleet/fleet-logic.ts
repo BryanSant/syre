@@ -1,7 +1,7 @@
 import { HeatHistory, HeatSample, ProjectGroup, ShellInfo, SubagentActivity, WorkerHeat } from '../../core/models/activity.models';
 import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/syre.models';
 import { formatResetTime } from '../../core/models/agent-usage';
-import { heatLevelOf } from '../../core/state/activity-logic';
+import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem, countWorkerSlots, occupiesSlot } from '../../core/state/work-logic';
 import { SessionActivity } from '../../core/models/activity.models';
 import { terminalState } from '../work/pipeline-logic';
@@ -339,7 +339,7 @@ export function heatText(w: Worker, heat: WorkerHeat | undefined): string {
       return `${c} ${Math.round((comps[c as keyof typeof comps] ?? 0) * 100)}%`;
     });
   if (!parts.length) parts.push(heat.cause);
-  return `${heatLevelOf(heat.score)} ${Math.round(heat.score * 100)}% · ${parts.join(' · ')}`;
+  return `${loadLevelOf(heat.score)} ${Math.round(heat.score * 100)}% · ${parts.join(' · ')}`;
 }
 
 /** Project chip colours (stable per project key, readable on dark cards). */
@@ -473,8 +473,8 @@ export interface RowInputs {
   allItems: readonly WorkItem[];
   heat: Record<string, WorkerHeat>;
   now: number;
-  /** Active policy directives. Omitted by callers that predate them. */
-  directives?: readonly PolicyDirective[];
+  /** Active policy directives. */
+  directives: readonly PolicyDirective[];
   /** A terminal's activity: working while a command runs, else idle at its prompt. */
   terminalActivity?: (taskId: string) => SessionActivity | undefined;
 }
@@ -587,12 +587,12 @@ export function describeStrip(name: string, cells: readonly StripCell[], rangeTi
   const counts = { light: 0, medium: 0, heavy: 0 };
   let peak = have[0].sample!;
   for (const c of have) {
-    counts[heatLevelOf(c.sample!.max)]++;
+    counts[loadLevelOf(c.sample!.max)]++;
     if (c.sample!.max > peak.max) peak = c.sample!;
   }
   const mostly = (Object.keys(counts) as Array<keyof typeof counts>).reduce((a, b) => (counts[b] > counts[a] ? b : a));
   const gap = cells.length - have.length;
-  const parts = [`${name} load over the last ${rangeTitle}: mostly ${mostly}, peak ${heatLevelOf(peak.max)} ${Math.round(peak.max * 100)}% (${peak.cause})`];
+  const parts = [`${name} load over the last ${rangeTitle}: mostly ${mostly}, peak ${loadLevelOf(peak.max)} ${Math.round(peak.max * 100)}% (${peak.cause})`];
   if (gap) parts.push(`no data for ${Math.round((gap / cells.length) * 100)}% of it`);
   return parts.join('; ');
 }
@@ -643,7 +643,7 @@ export function queueReasons(tasks: readonly Task[], workers: readonly Worker[],
     // The browser's count can run ahead of the hub's admission verdict.
     const cap = w.admission?.effective_max ?? 0;
     if (cap > 0 && n >= cap) {
-      const heavy = w.heat && heatLevelOf(w.heat.score) === 'heavy' && w.heat.cause !== 'slots' ? ' and heavy' : '';
+      const heavy = w.heat && loadLevelOf(w.heat.score) === 'heavy' && w.heat.cause !== 'slots' ? ' and heavy' : '';
       return { text: `${w.name} FULL (${n}/${cap})${heavy}`, tone: 'warn' };
     }
     return null;

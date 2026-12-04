@@ -462,7 +462,6 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 	repo := store.Repo{
 		ID:            ids.UUID(),
 		SID:           repoSID,
-		ProjectID:     projectID,
 		ProjectIDs:    []string{projectID},
 		Name:          name,
 		RemoteURL:     body.RemoteURL,

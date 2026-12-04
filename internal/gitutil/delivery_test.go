@@ -139,7 +139,7 @@ func TestRepoGitInfo(t *testing.T) {
 func TestPushBranchToOriginAndForkURL(t *testing.T) {
 	ctx := context.Background()
 	repo, bare := initTestRepo(t, true)
-	wt, _, err := CreateWorktree(ctx, repo, "t-push", "syre/t-push")
+	wt, _, err := createWorktree(ctx, repo, "t-push", "syre/t-push")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 	for _, style := range styles {
 		t.Run("remote_main_checked_out_dirty_"+style, func(t *testing.T) {
 			repo, bare := initTestRepo(t, true)
-			wt, _, err := CreateWorktree(ctx, repo, "sid-"+style, "syre/"+style)
+			wt, _, err := createWorktree(ctx, repo, "sid-"+style, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -227,7 +227,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 	for _, style := range styles {
 		t.Run("remote_main_not_checked_out_"+style, func(t *testing.T) {
 			repo, bare := initTestRepo(t, true)
-			wt, _, err := CreateWorktree(ctx, repo, "sid-"+style, "syre/"+style)
+			wt, _, err := createWorktree(ctx, repo, "sid-"+style, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -268,7 +268,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 	for _, style := range styles {
 		t.Run("local_main_not_checked_out_"+style, func(t *testing.T) {
 			repo, _ := initTestRepo(t, false)
-			wt, _, err := CreateWorktree(ctx, repo, "sid-"+style, "syre/"+style)
+			wt, _, err := createWorktree(ctx, repo, "sid-"+style, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -311,7 +311,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 		t.Run("local_main_checked_out_dirty_"+style, func(t *testing.T) {
 			repo, _ := initTestRepo(t, false)
 			sid := "T-" + style
-			wt, _, err := CreateWorktree(ctx, repo, sid, "syre/"+style)
+			wt, _, err := createWorktree(ctx, repo, sid, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -353,7 +353,7 @@ func TestMergeBranchLocalOnlyCheckedOutAndCleanFastForwards(t *testing.T) {
 	for _, style := range []string{"squash", "merge", "rebase"} {
 		t.Run(style, func(t *testing.T) {
 			repo, _ := initTestRepo(t, false)
-			wt, _, err := CreateWorktree(ctx, repo, "t-clean-"+style, "syre/"+style)
+			wt, _, err := createWorktree(ctx, repo, "t-clean-"+style, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -412,7 +412,7 @@ func TestMergeBranchNonFastForwardPushRaceRetry(t *testing.T) {
 
 	t.Run("retries_once_and_succeeds", func(t *testing.T) {
 		repo, bare := initTestRepo(t, true)
-		wt, _, err := CreateWorktree(ctx, repo, "t-race", "syre/race")
+		wt, _, err := createWorktree(ctx, repo, "t-race", "syre/race")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -455,7 +455,7 @@ func TestMergeBranchNonFastForwardPushRaceRetry(t *testing.T) {
 
 	t.Run("fails_after_single_retry", func(t *testing.T) {
 		repo, bare := initTestRepo(t, true)
-		wt, _, err := CreateWorktree(ctx, repo, "t-race2", "syre/race2")
+		wt, _, err := createWorktree(ctx, repo, "t-race2", "syre/race2")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -495,7 +495,7 @@ func TestMergeBranchConflictIsReportedAbortedAndCleansTempWorktree(t *testing.T)
 		}
 		t.Run(name, func(t *testing.T) {
 			repo, _ := initTestRepo(t, withRemote)
-			wt, _, err := CreateWorktree(ctx, repo, "t-conflict", "syre/conflict")
+			wt, _, err := createWorktree(ctx, repo, "t-conflict", "syre/conflict")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -633,7 +633,7 @@ func TestMissingGitIdentityFailsClearly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wt, _, err := CreateWorktree(ctx, repo, "t-noident", "syre/noident")
+	wt, _, err := createWorktree(ctx, repo, "t-noident", "syre/noident")
 	if err != nil {
 		t.Fatal(err)
 	}

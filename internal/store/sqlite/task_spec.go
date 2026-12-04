@@ -9,26 +9,9 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// SetTaskStartSpec persists the selector and full task.start payload for a task.
-func (s *SQLiteStore) SetTaskStartSpec(ctx context.Context, taskID string, spec store.TaskStartSpec) error {
-	pinned := 0
-	if spec.WorkerPinned {
-		pinned = 1
-	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE tasks SET selector_json = ?, start_payload_json = ?, worker_pinned = ? WHERE id = ?
-	`, spec.SelectorJSON, spec.PayloadJSON, pinned, taskID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return store.ErrNotFound
-	}
-	return nil
-}
-
-// GetTaskStartSpec returns the persisted selector and start payload for a task.
-// Tasks created before migration 009 return an empty spec.
+// GetTaskStartSpec returns the persisted selector and start payload for a task. A task
+// created without one (CreateTask rather than CreateTaskWithStartSpec) returns an empty
+// spec.
 func (s *SQLiteStore) GetTaskStartSpec(ctx context.Context, taskID string) (store.TaskStartSpec, error) {
 	var (
 		spec   store.TaskStartSpec

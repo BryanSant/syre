@@ -180,7 +180,7 @@ func (a *admissionTracker) evaluate(
 			next := last.Add(a.window())
 			if now.Before(next) {
 				plentyRAM := hr != nil && hr.TotalRAMMB > 0 && hr.RAMMB > hr.TotalRAMMB/2
-				lightLoad := heat == nil || heat.Score < HeatWarmAt
+				lightLoad := heat == nil || heat.Score < HeatMediumAt
 				if !(plentyRAM && lightLoad) {
 					wa.State = AdmissionPacing
 					wa.NextAdmitAt = &next
@@ -223,7 +223,7 @@ func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextR
 func (h *Hub) workerConcurrencyLimits(w store.Worker) (int, int) {
 	facts := decodeWorkerFacts(w.FactsJSON)
 	pol := workerPolicy(w)
-	hardCap := deriveHardwareHardCap(facts, pol, w.MaxConcurrent)
+	hardCap := deriveHardwareHardCap(facts, pol)
 	// Respect manual throttle directives that lowered w.MaxConcurrent below hardware cap.
 	if w.MaxConcurrent > 0 && w.MaxConcurrent < hardCap && pol != nil && pol.MaxSessions > 0 {
 		hardCap = min(hardCap, w.MaxConcurrent)

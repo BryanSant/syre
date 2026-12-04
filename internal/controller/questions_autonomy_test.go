@@ -326,10 +326,10 @@ func TestQuestionAutonomyOrchestratorFallbackLevel2(t *testing.T) {
 		t.Fatalf("level 2 question should not appear in Needs You, got %d", len(queue))
 	}
 
-	// Also verify status=decisions query filter works on /api/questions.
-	code, raw := cs.api(t, http.MethodGet, "/api/questions?status=decisions", nil)
+	// The decision shows in the Decisions audit log.
+	code, raw := cs.api(t, http.MethodGet, "/api/questions/decisions", nil)
 	if code != 200 || !strings.Contains(string(raw), q.SID) {
-		t.Fatalf("GET /api/questions?status=decisions: %d %s", code, raw)
+		t.Fatalf("GET /api/questions/decisions: %d %s", code, raw)
 	}
 }
 

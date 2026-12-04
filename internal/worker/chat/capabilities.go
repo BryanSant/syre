@@ -172,7 +172,7 @@ type persistedOverlay struct {
 }
 
 // usageCacheFile is the usage cache: exhausted windows, and every account's last reading
-// and poll schedule. Older syreds wrote only the overlays, as a bare array.
+// and poll schedule.
 type usageCacheFile struct {
 	Overlays []persistedOverlay   `json:"overlays"`
 	Accounts map[string]savedAcct `json:"accounts,omitempty"`
@@ -199,12 +199,8 @@ func (c *Capabilities) loadOverlays() {
 	}
 	var file usageCacheFile
 	if err := unmarshal(raw, &file); err != nil {
-		var legacy []persistedOverlay
-		if lerr := unmarshal(raw, &legacy); lerr != nil {
-			c.opts.Logger.Warn("ignoring unreadable usage cache", "path", c.opts.PersistPath, "err", err)
-			return
-		}
-		file.Overlays = legacy
+		c.opts.Logger.Warn("ignoring unreadable usage cache", "path", c.opts.PersistPath, "err", err)
+		return
 	}
 	now := c.opts.Now()
 	for _, p := range file.Overlays {

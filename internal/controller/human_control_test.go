@@ -341,8 +341,8 @@ func TestDrainAndPauseBlockDispatchAndSurviveRestart(t *testing.T) {
 		t.Fatalf("orchestrator dispatch while paused: %v", err)
 	}
 	// Queued work stays queued while paused.
-	queued := store.Task{Agent: "mock", Workdir: "/tmp", Prompt: "q", Status: protocol.TaskStatusQueued}
-	if err := th.st.CreateTask(context.Background(), queued); err != nil {
+	queued := store.Task{ID: "t-queued", Agent: "mock", Workdir: "/tmp", Prompt: "q", Status: protocol.TaskStatusQueued}
+	if err := th.st.CreateTaskWithStartSpec(context.Background(), queued, startSpecFor(queued)); err != nil {
 		t.Fatal(err)
 	}
 	th.h.kickScheduler()

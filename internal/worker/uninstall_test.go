@@ -97,12 +97,12 @@ func (a *sharedAccount) winService(instance, name string) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		a.t.Fatal(err)
 	}
-	file := "syred.yaml"
+	file := "syred.toml"
 	if instance != "" {
-		file = "syred-" + instance + ".yaml"
+		file = "syred-" + instance + ".toml"
 	}
 	p := filepath.Join(dir, file)
-	if err := os.WriteFile(p, []byte("name: "+name+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("name = "+strconv.Quote(name)+"\n"), 0o600); err != nil {
 		a.t.Fatal(err)
 	}
 	a.winServices = append(a.winServices, install.InstalledConfig{Instance: instance, Path: p})
@@ -145,14 +145,14 @@ func (a *sharedAccount) service(instance, name string) string {
 func (a *sharedAccount) nohup(name string, pid int) string {
 	a.t.Helper()
 	base := filepath.Join(a.state, install.NohupBase(name))
-	if err := os.WriteFile(base+".yaml", []byte("name: "+name+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(base+".toml", []byte("name = "+strconv.Quote(name)+"\n"), 0o600); err != nil {
 		a.t.Fatal(err)
 	}
 	if err := os.WriteFile(base+".pid", []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
 		a.t.Fatal(err)
 	}
-	a.procArgs[pid] = "/home/me/.local/bin/syred run -c " + base + ".yaml"
-	return base + ".yaml"
+	a.procArgs[pid] = "/home/me/.local/bin/syred run -c " + base + ".toml"
+	return base + ".toml"
 }
 
 // A host and two containers share one home (bocabox, bocabox-1, bocabox-2): removing a
@@ -175,7 +175,7 @@ func TestRemoveIdentitySharedHomeKeepsHooksUntilLast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fileExists(box1Cfg) || fileExists(strings.TrimSuffix(box1Cfg, ".yaml")+".pid") || fileExists(CredentialPath(a.state, box1)) {
+	if fileExists(box1Cfg) || fileExists(strings.TrimSuffix(box1Cfg, ".toml")+".pid") || fileExists(CredentialPath(a.state, box1)) {
 		t.Error("box1's nohup files or credential left behind")
 	}
 	if len(a.killed) != 1 || a.killed[0] != 4101 {
@@ -368,8 +368,8 @@ func TestRemoveIdentityFindsContainerIdentity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.state, workerIDFilename("box", "container")), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(a.state, install.NohupBase("box")+".yaml")
-	if err := os.WriteFile(cfg, []byte("name: box\nisolation: container\n"), 0o600); err != nil {
+	cfg := filepath.Join(a.state, install.NohupBase("box")+".toml")
+	if err := os.WriteFile(cfg, []byte("name = \"box\"\nisolation = \"container\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	rep, err := a.uninstaller(false).RemoveIdentity(context.Background(), id, "")

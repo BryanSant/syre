@@ -18,7 +18,7 @@ import { Terminal } from '@xterm/xterm';
 import { FRAME_PTY_DATA, FRAME_PTY_SNAPSHOT } from '../../core/models/syre.models';
 import {
   EMPTY_PAGER_VIEW,
-  LEGACY_SCROLLBACK,
+  UNPAGED_SCROLLBACK,
   PagerView,
   TerminalPager,
   posFromThumb,
@@ -624,8 +624,8 @@ export class XtermPaneComponent implements OnDestroy {
       fontWeightBold: TERMINAL_FONT_WEIGHT_BOLD,
       fontFamily: TERMINAL_FONT_FAMILY,
       theme: this.darkTheme() ? XtermPaneComponent.DARK_THEME : XtermPaneComponent.LIGHT_THEME,
-      // The pager lowers this to TERMINAL_SCROLLBACK_BUDGET once the worker can page.
-      scrollback: LEGACY_SCROLLBACK,
+      // The pager lowers this to TERMINAL_SCROLLBACK_BUDGET when the snapshot has line numbers.
+      scrollback: UNPAGED_SCROLLBACK,
     });
 
     const fitAddon = new FitAddon();

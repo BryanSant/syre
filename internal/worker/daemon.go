@@ -774,7 +774,7 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 
 	go d.spoolStatusLoop(connCtx, sc)
 
-	// Agent capabilities (and the legacy worker.quotas derived from them).
+	// Agent capabilities, usage included.
 	go d.capabilitiesLoop(connCtx)
 
 	// Periodic Machine Facts refresher (keeps cached facts fresh without bloating heartbeats).
@@ -1148,7 +1148,7 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		if err != nil {
 			return
 		}
-		if !d.runner.SubscribePtyLines(p.TaskID, p.Lines) && d.login != nil {
+		if !d.runner.SubscribePty(p.TaskID) && d.login != nil {
 			d.login.SubscribePty(p.TaskID)
 		}
 

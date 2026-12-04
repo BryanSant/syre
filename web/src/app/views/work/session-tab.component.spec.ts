@@ -82,6 +82,8 @@ describe('SessionTabComponent managed chats (SYR-NGE1A)', () => {
           useValue: {
             watchChat: vi.fn(() => vi.fn()),
             send: vi.fn(() => true),
+            onAgentLoginEvent: vi.fn(() => vi.fn()),
+            cancelAgentLogin: vi.fn(() => true),
           },
         },
       ],

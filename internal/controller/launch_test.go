@@ -99,7 +99,7 @@ func newLaunchTest(t *testing.T) *launchTest {
 	}
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	srv.hubKeyFile = filepath.Join(t.TempDir(), HubKeyFileName)
 	lt := &launchTest{srv: srv, st: st, runner: &fakeRunner{id: localID}}
 	l := srv.launch

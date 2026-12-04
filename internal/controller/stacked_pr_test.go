@@ -27,7 +27,7 @@ func TestStackedPROpensOnBlockerBranchAndRetargetsAfterMerge(t *testing.T) {
 	}
 	projs, _ := e.th.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	if err := e.th.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "app", RemoteURL: "https://github.com/acme/app.git", DefaultBranch: "main"}); err != nil {
+	if err := e.th.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "app", RemoteURL: "https://github.com/acme/app.git", DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := e.th.st.ListRepos(ctx, proj.ID)

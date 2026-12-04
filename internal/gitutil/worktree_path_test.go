@@ -30,7 +30,7 @@ func TestCreateWorktreeRejectsTraversal(t *testing.T) {
 	run("add", "-A")
 	run("commit", "-q", "-m", "init")
 
-	_, _, err := CreateWorktree(context.Background(), repo, "../../escaped", "feat/x")
+	_, _, err := createWorktree(context.Background(), repo, "../../escaped", "feat/x")
 	if !errors.Is(err, ErrInvalidWorktreeName) {
 		t.Fatalf("expected ErrInvalidWorktreeName, got %v", err)
 	}

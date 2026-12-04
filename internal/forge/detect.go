@@ -27,11 +27,6 @@ type Detector struct {
 	Scheme string
 }
 
-// Detect parses remoteURL using default detection settings (known hosts + HTTPS probing).
-func Detect(ctx context.Context, remoteURL string) (Repo, error) {
-	return (&Detector{}).Detect(ctx, remoteURL)
-}
-
 // Detect parses remoteURL into a Repo, identifying the forge by per-host override,
 // well-known hostname, or version-endpoint probing.
 func (d *Detector) Detect(ctx context.Context, remoteURL string) (Repo, error) {

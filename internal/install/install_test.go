@@ -104,12 +104,12 @@ func TestInstanceFor(t *testing.T) {
 }
 
 func TestRenderPlist(t *testing.T) {
-	p := RenderPlist("dev.syre.syred.t", []string{"/bin/syred", "run", "--config", "/Users/a/Library/Application Support/syre/k&d.yaml"},
+	p := RenderPlist("dev.syre.syred.t", []string{"/bin/syred", "run", "--config", "/Users/a/.syre/k&d.toml"},
 		map[string]string{"PATH": "/opt/homebrew/bin:/usr/bin"}, "/Users/a", "/Users/a/Library/Logs/syre/syred-t.log")
 	s := string(p)
 	for _, want := range []string{
 		"<string>dev.syre.syred.t</string>",
-		"<string>/Users/a/Library/Application Support/syre/k&amp;d.yaml</string>",
+		"<string>/Users/a/.syre/k&amp;d.toml</string>",
 		"<key>RunAtLoad</key>\n  <true/>",
 		"<key>KeepAlive</key>\n  <true/>",
 		"<key>PATH</key>\n    <string>/opt/homebrew/bin:/usr/bin</string>",
@@ -130,11 +130,11 @@ func TestRenderPlist(t *testing.T) {
 
 func TestRenderUnit(t *testing.T) {
 	u := string(RenderUnit("Syre worker daemon (t)",
-		[]string{"/home/a/bin/syred", "run", "--config", "/home/a/.config/syre/syred-t.yaml", "--tag=x=100%"},
+		[]string{"/home/a/bin/syred", "run", "--config", "/home/a/.syre/syred-t.toml", "--tag=x=100%"},
 		map[string]string{"PATH": "/home/a/.local/bin:/usr/bin"}, "/home/a"))
 	for _, want := range []string{
 		"Description=Syre worker daemon (t)\n",
-		`ExecStart="/home/a/bin/syred" "run" "--config" "/home/a/.config/syre/syred-t.yaml" "--tag=x=100%%"` + "\n",
+		`ExecStart="/home/a/bin/syred" "run" "--config" "/home/a/.syre/syred-t.toml" "--tag=x=100%%"` + "\n",
 		`Environment="PATH=/home/a/.local/bin:/usr/bin"` + "\n",
 		"WorkingDirectory=/home/a\n",
 		"Restart=always\n",
@@ -151,7 +151,7 @@ func TestRenderUnit(t *testing.T) {
 }
 
 func TestRenderTaskXML(t *testing.T) {
-	args := WindowsJoinArgs([]string{"--headless", `C:\Program Files\syre\syred.exe`, "run", "--config", `C:\Users\a\AppData\Local\syre\syred.yaml`})
+	args := WindowsJoinArgs([]string{"--headless", `C:\Program Files\syre\syred.exe`, "run", "--config", `C:\Users\a\.syre\syred.toml`})
 	x := RenderTaskXML(TaskXMLParams{
 		URI: `\syred`, Description: "d & e", UserSID: "S-1-5-21-1-2-3-1001",
 		Command: `C:\Windows\System32\conhost.exe`, Arguments: args, WorkDir: `C:\Users\a`,
@@ -208,7 +208,7 @@ func TestRenderTaskXML(t *testing.T) {
 	if task.Exec.Command != `C:\Windows\System32\conhost.exe` {
 		t.Errorf("command = %q", task.Exec.Command)
 	}
-	if want := `--headless "C:\Program Files\syre\syred.exe" run --config C:\Users\a\AppData\Local\syre\syred.yaml`; task.Exec.Arguments != want {
+	if want := `--headless "C:\Program Files\syre\syred.exe" run --config C:\Users\a\.syre\syred.toml`; task.Exec.Arguments != want {
 		t.Errorf("arguments = %q, want %q", task.Exec.Arguments, want)
 	}
 	if !strings.Contains(x, "d &amp; e") {

@@ -138,11 +138,9 @@ func TestDiscoverCheckouts(t *testing.T) {
 	deepRepo := filepath.Join(root, "a", "b", "c", "deep")
 	initTempGitRepoWithRemote(t, deepRepo, "https://github.com/org/deep.git")
 
-	// Repos under .syre (clones and ticket worktrees) and the legacy clone dir are skipped.
+	// Repos under .syre (clones and ticket worktrees) are skipped.
 	cloneRepo := filepath.Join(root, ".syre", "clones", "cloned")
 	initTempGitRepoWithRemote(t, cloneRepo, "https://github.com/org/cloned.git")
-	legacyClone := filepath.Join(root, ".syre-clones", "legacy")
-	initTempGitRepoWithRemote(t, legacyClone, "https://github.com/org/legacy.git")
 	ticketRepo := filepath.Join(root, ".syre", "tickets", "tk-1", "app")
 	initTempGitRepoWithRemote(t, ticketRepo, "https://github.com/org/app.git")
 

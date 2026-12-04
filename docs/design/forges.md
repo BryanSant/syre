@@ -38,12 +38,10 @@ All adapters implement the shared `forge.Client` contract in `internal/forge/for
   comments, and general PR/MR comments), marking change requests (`CHANGES_REQUESTED` on
   GitHub, unresolved discussions on GitLab, `REQUEST_CHANGES` on Forgejo). Paginates
   results across pages.
-- **`CompareURL`**: builds the web URL to open a PR/MR manually when no credential is
-  available.
 
 ## Forge detection (`internal/forge/detect.go`)
 
-`Detect(ctx, remoteURL)` parses `https://`, `http://`, `ssh://`, `git://`, and SCP-style
+`Detector.Detect(ctx, remoteURL)` parses `https://`, `http://`, `ssh://`, `git://`, and SCP-style
 (`git@host:owner/repo.git`) remotes (preserving nested GitLab group paths in `Repo.Owner`)
 and resolves the forge kind in order:
 
@@ -83,7 +81,8 @@ order:
      `~/.config/glab-cli/config.yml` (or `$XDG_CONFIG_HOME/glab-cli/config.yml`).
 
 If none of these yield a token, `Client` returns `ErrNoCredential` and delivery falls back
-to `CompareURL`.
+to a compare URL built from the remote URL (`compareURLFallback` in
+`internal/controller/delivery_modes.go`).
 
 ## OAuth device sign-in (`internal/forge/device.go`)
 

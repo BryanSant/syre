@@ -27,8 +27,7 @@ type ticketCheckInput struct {
 type ticketCommentInput struct {
 	TicketID   string `json:"ticket_id,omitempty" jsonschema:"Optional ticket id or sid; if provided it must match this session's own ticket"`
 	Type       string `json:"type,omitempty" jsonschema:"Comment type: note, progress (default; short, <= 500 chars), or decision (pinned in digests)"`
-	Text       string `json:"text,omitempty" jsonschema:"Comment body (alias for body)"`
-	Body       string `json:"body,omitempty" jsonschema:"Markdown comment body"`
+	Body       string `json:"body" jsonschema:"Markdown comment body"`
 	Supersedes string `json:"supersedes,omitempty" jsonschema:"Optional comment ID that this decision/comment supersedes"`
 }
 
@@ -167,10 +166,7 @@ func (h *Hub) addChatTicketTools(srv *mcp.Server, cs store.ChatSession) {
 		}
 		body := strings.TrimSpace(in.Body)
 		if body == "" {
-			body = strings.TrimSpace(in.Text)
-		}
-		if body == "" {
-			return nil, nil, errors.New("text is required")
+			return nil, nil, errors.New("body is required")
 		}
 		kind := strings.ToLower(strings.TrimSpace(in.Type))
 		if kind == "" {

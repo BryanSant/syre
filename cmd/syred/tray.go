@@ -101,7 +101,7 @@ func spokeTraySnapshot(home string) tray.Snapshot {
 		m.Status = "offline"
 	}
 	if l := ls.Load; l != nil {
-		m.Active, m.Max = l.Active, l.Max
+		m.Active = l.Active
 		if l.Metrics != nil {
 			score, cause := controller.RawHeat(controller.HeatComponents(l.Metrics, l.Cores, l.Active, l.Max))
 			m.HeatScore, m.HeatLevel, m.HeatCause = score, controller.HeatLevel(score), cause

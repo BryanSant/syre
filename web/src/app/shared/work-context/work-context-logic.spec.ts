@@ -26,7 +26,7 @@ import {
 } from './work-context-logic';
 
 const project = (id: string, name: string, isDefault = false): Project => ({ id, sid: id, name, is_default: isDefault, created_at: '' });
-const repo = (id: string, name: string, projectId = 'p1', remote = `github.com/acme/${name}`): Repo => ({ id, sid: id, project_id: projectId, name, remote_url: remote, created_at: '' });
+const repo = (id: string, name: string, projectId = 'p1', remote = `github.com/acme/${name}`): Repo => ({ id, sid: id, project_ids: [projectId], name, remote_url: remote, created_at: '' });
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   id: 't1',
   sid: 'SYR-H2N68',

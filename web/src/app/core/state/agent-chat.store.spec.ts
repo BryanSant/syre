@@ -332,7 +332,7 @@ describe('AgentChatStore', () => {
     const ws = connect();
     expect(store.send(chat, 'hello', ['/var/tmp/a.png'])).toBe(true);
     const [payload] = frames(ws, CHAT_PROTOCOL.wsSend) as Array<Record<string, unknown>>;
-    expect(payload).toMatchObject({ session_id: FIXTURE_CHAT_ID, chat_id: FIXTURE_CHAT_ID, content: 'hello', attachments: ['/var/tmp/a.png'] });
+    expect(payload).toMatchObject({ session_id: FIXTURE_CHAT_ID, content: 'hello', attachments: ['/var/tmp/a.png'] });
     expect(payload['turn_id']).toMatch(/^t-/);
     const t = store.transcript(FIXTURE_CHAT_ID);
     expect(t.status).toBe('working');
@@ -350,14 +350,14 @@ describe('AgentChatStore', () => {
     store.respond(FIXTURE_CHAT_ID, 'el1', { text: 'use main', label: 'use main' });
     expect(frames(ws, CHAT_PROTOCOL.wsRespond)).toEqual([
       // The hub keys these frames on session_id.
-      { chat_id: FIXTURE_CHAT_ID, session_id: FIXTURE_CHAT_ID, elicitation_id: 'el1', option_id: 'allow_once' },
-      { chat_id: FIXTURE_CHAT_ID, session_id: FIXTURE_CHAT_ID, elicitation_id: 'el1', text: 'use main' },
+      { session_id: FIXTURE_CHAT_ID, elicitation_id: 'el1', option_id: 'allow_once' },
+      { session_id: FIXTURE_CHAT_ID, elicitation_id: 'el1', text: 'use main' },
     ]);
     store.cancel(FIXTURE_CHAT_ID);
     store.control(FIXTURE_CHAT_ID, { model: 'opus', effort: 'high', approval_mode: '' });
     expect(frames(ws, CHAT_PROTOCOL.wsControl)).toEqual([
-      { chat_id: FIXTURE_CHAT_ID, session_id: FIXTURE_CHAT_ID, cancel: true },
-      { chat_id: FIXTURE_CHAT_ID, session_id: FIXTURE_CHAT_ID, model: 'opus', effort: 'high' },
+      { session_id: FIXTURE_CHAT_ID, cancel: true },
+      { session_id: FIXTURE_CHAT_ID, model: 'opus', effort: 'high' },
     ]);
     expect(TestBed.inject(OrchestratorStore).sessions()[0]).toMatchObject({ model: 'opus', effort: 'high' });
   });
@@ -478,7 +478,7 @@ describe('AgentChatStore', () => {
       expect(store.close('')).toBe(false);
       expect(store.close(FIXTURE_CHAT_ID)).toBe(true);
       expect(frames(ws, CHAT_PROTOCOL.wsClose)).toEqual([
-        { session_id: FIXTURE_CHAT_ID, chat_id: FIXTURE_CHAT_ID },
+        { session_id: FIXTURE_CHAT_ID },
       ]);
     });
   });

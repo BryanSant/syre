@@ -51,7 +51,7 @@ func TestCrossReviewChangesThenApproveEndToEnd(t *testing.T) {
 	}
 	projs, _ := cs.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "app", RemoteURL: repoOrigin, DefaultBranch: "main"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "app", RemoteURL: repoOrigin, DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)

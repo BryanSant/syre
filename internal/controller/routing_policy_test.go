@@ -742,27 +742,29 @@ func TestRoutingPolicyREST(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 5. GET /api/autopilot/routing?project_id=... returns merged effective policy (fleet implement + project review).
-	rec = doReq(http.MethodGet, "/api/autopilot/routing?project_id="+proj.ID, nil)
+	// 5. GET /api/autopilot/policy?project_id=... returns merged effective policy (fleet implement + project review).
+	rec = doReq(http.MethodGet, "/api/autopilot/policy?project_id="+proj.ID, nil)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/autopilot/routing = %d (%s), want 200", rec.Code, rec.Body.String())
+		t.Fatalf("GET /api/autopilot/policy = %d (%s), want 200", rec.Code, rec.Body.String())
 	}
-	var rr autopilotRoutingResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &rr); err != nil {
+	var bundle AutopilotPolicyBundle
+	if err := json.Unmarshal(rec.Body.Bytes(), &bundle); err != nil {
 		t.Fatal(err)
 	}
-	if rr.Effective == nil || len(rr.Effective.Stages["implement"]) != 1 || len(rr.Effective.Stages["review"]) != 1 {
-		t.Fatalf("effective merged policy = %+v, want both implement and review stages", rr.Effective)
+	if bundle.RoutingPolicy == nil || len(bundle.RoutingPolicy.Stages["implement"]) != 1 || len(bundle.RoutingPolicy.Stages["review"]) != 1 {
+		t.Fatalf("effective merged policy = %+v, want both implement and review stages", bundle.RoutingPolicy)
 	}
 
-	// 6. PUT /api/autopilot/routing with invalid empty pool -> 400.
-	rec = doReq(http.MethodPut, "/api/autopilot/routing", map[string]any{
-		"stages": map[string]any{
-			"verify": []map[string]any{{"pool": []map[string]any{}}},
+	// 6. PUT /api/autopilot/policy with an invalid empty pool -> 400.
+	rec = doReq(http.MethodPut, "/api/autopilot/policy", map[string]any{
+		"routing_policy": map[string]any{
+			"stages": map[string]any{
+				"verify": []map[string]any{{"pool": []map[string]any{}}},
+			},
 		},
 	})
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("PUT /api/autopilot/routing empty pool = %d (%s), want 400", rec.Code, rec.Body.String())
+		t.Fatalf("PUT /api/autopilot/policy empty pool = %d (%s), want 400", rec.Code, rec.Body.String())
 	}
 
 	// 7. PATCH /api/projects/{id} updating routing_policy -> 200.

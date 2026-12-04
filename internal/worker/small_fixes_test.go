@@ -16,7 +16,7 @@ func TestInstallClaudeHooksQuotesPathAndReplacesOldEntries(t *testing.T) {
 	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// An older install wrote the path unquoted.
+	// A Syre entry for another syred path, unquoted.
 	old := `{"hooks":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"/old/syred hook-event --agent claude --event Stop"}]}]}}`
 	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte(old), 0o600); err != nil {
 		t.Fatal(err)

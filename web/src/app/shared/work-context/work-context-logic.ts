@@ -357,7 +357,7 @@ export function parseTypedRepo(raw: string, deps: { repos: readonly Repo[]; work
   return { kind: 'unknown', error: `${s} isn't one of ${where}. Add it under Projects and repos, or type a folder.` };
 }
 
-/** The dispatch fields a work context fills (SessionDispatchRequest → POST /api/sessions). */
+/** The dispatch fields a work context fills (SessionDispatchRequest → POST /api/tasks). */
 export function dispatchFields(
   sel: WorkContextSelection,
 ): Pick<DispatchTaskRequest, 'worker_selector' | 'project_id' | 'ticket_id' | 'new_task' | 'repo_id' | 'repo_path' | 'branch' | 'use_worktree'> {

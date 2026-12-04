@@ -171,7 +171,6 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
               [class.sy-turn-next]="!$first"
               data-testid="turn"
               [attr.data-turn]="t.key"
-              [attr.data-folded]="folded(t) ? 'true' : null"
               [attr.aria-label]="turnLabel(t)"
             >
               @if (t.prompt) {
@@ -1669,11 +1668,6 @@ export class ChatTranscriptComponent {
   /** True when this turn's full trace is currently open (either inline or in the Trace Drawer). */
   isTurnExpanded(t: TurnBlock): boolean {
     return this.inlineExpanded(t) || this.drawerTurn()?.key === t.key;
-  }
-
-  /** Backward-compatible folded indicator: true whenever a turn's work is summarized inside TurnActivityComponent. */
-  folded(t: TurnBlock): boolean {
-    return this.hasActivity(t) && !this.inlineExpanded(t);
   }
 
   /** Images produced by folded tool calls stay surfaced inline so screenshots/diagrams aren't hidden. */

@@ -60,7 +60,7 @@ async function dispatchWaiting(page: Page, env: E2EEnv, title: string): Promise<
 }
 
 async function createAgentChat(page: Page, env: E2EEnv, title: string): Promise<{ id: string; sid: string }> {
-  const res = await api<{ id: string; sid: string }>(page, 'POST', '/api/chat/sessions', {
+  const res = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', {
     title,
     backend: 'agent',
     worker_id: env.workerId,
@@ -174,7 +174,7 @@ test.describe('PWA deep links by sid (desktop)', () => {
       await expect(page.getByTestId('work-not-found')).toContainText('T-NOPE99');
     } finally {
       await api(page, 'POST', `/api/tasks/${task.id}/cancel`).catch(() => undefined);
-      await api(page, 'DELETE', `/api/chat/sessions/${chat.id}`).catch(() => undefined);
+      await api(page, 'DELETE', `/api/chats/${chat.id}`).catch(() => undefined);
     }
   });
 });

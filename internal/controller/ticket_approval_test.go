@@ -208,10 +208,10 @@ func TestTicketMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 		}
 	}
 
-	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: autoProj.ID, Name: "app", RemoteURL: repoOrigin, DefaultBranch: "main"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{autoProj.ID}, Name: "app", RemoteURL: repoOrigin, DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: askProj.ID, Name: "app", RemoteURL: repoOrigin, DefaultBranch: "main"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{askProj.ID}, Name: "app", RemoteURL: repoOrigin, DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
 	autoRepos, _ := cs.st.ListRepos(ctx, autoProj.ID)

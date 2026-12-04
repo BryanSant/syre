@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -199,10 +198,5 @@ func TestGitLabClient(t *testing.T) {
 	}
 	if !comments[1].ChangesRequested || comments[1].Path != "pkg/a.go" || comments[1].Line != 42 {
 		t.Fatalf("unexpected comment[1]: %+v", comments[1])
-	}
-
-	// CompareURL
-	if u := c.CompareURL(repo, "feat/y", "main"); !strings.Contains(u, "https://gitlab.example.com/group/sub/app/-/merge_requests/new") {
-		t.Fatalf("CompareURL = %q", u)
 	}
 }

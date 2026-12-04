@@ -57,8 +57,8 @@ func TestBuildInstallConfigPersistsRunFlags(t *testing.T) {
 }
 
 func TestBuildInstallConfigMergesConfigFile(t *testing.T) {
-	src := filepath.Join(t.TempDir(), "src.yaml")
-	if err := os.WriteFile(src, []byte("controller_url: wss://from-file/ws/worker\nname: filename\ntags:\n  a: b\n"), 0o600); err != nil {
+	src := filepath.Join(t.TempDir(), "src.toml")
+	if err := os.WriteFile(src, []byte("controller_url = \"wss://from-file/ws/worker\"\nname = \"filename\"\n\n[tags]\na = \"b\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fs := parseInstall(t, "--config", src, "--name", "override", "--tag", "c=d")

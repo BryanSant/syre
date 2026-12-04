@@ -578,7 +578,6 @@ describe('ChatTranscriptComponent', () => {
     expect(turns).toHaveLength(2);
     expect(turns[0].querySelector('[data-testid="user-bubble"]')!.textContent).toContain('Build and test it');
     // The finished long run is summarized in one line: no inline tool cards, the answer visible.
-    expect(turns[0].getAttribute('data-folded')).toBe('true');
     const toggle = turns[0].querySelector('[data-testid="turn-work-toggle"]') as HTMLButtonElement;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.textContent).toContain('Ran 2 commands');

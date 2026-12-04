@@ -85,7 +85,10 @@ func authHub(t *testing.T) (*controller.Server, string) {
 	}
 	cfg := config.DefaultControllerConfig()
 	cfg.RecoveryKey = "rk-test"
-	srv := controller.NewServer(cfg, st, nil, "test")
+	srv, err := controller.NewServer(cfg, st, nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(func() {
 		ts.Close()

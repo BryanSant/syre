@@ -122,7 +122,7 @@ func TestRESTSettingsValidation(t *testing.T) {
 	}
 }
 
-func TestInvalidSavedProviderIgnoredAtStartup(t *testing.T) {
+func TestInvalidSavedProviderFailsStartup(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "syre.db"))
@@ -135,10 +135,9 @@ func TestInvalidSavedProviderIgnoredAtStartup(t *testing.T) {
 	}
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
-	defer srv.Hub().Close()
-	if got := srv.buildSettingsResponse(ctx); got.LLMProvider != "openai" {
-		t.Fatalf("invalid saved provider must be ignored, got %+v", got)
+	if srv, err := NewServer(cfg, st, nil, "test"); err == nil {
+		srv.Hub().Close()
+		t.Fatal("NewServer accepted an unsupported saved provider")
 	}
 }
 
@@ -160,7 +159,7 @@ func TestCreateChatSessionDuringSettingsUpdate(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			if resp, err := http.Post(ts.URL+"/api/chat/sessions", "application/json", strings.NewReader(`{}`)); err == nil {
+			if resp, err := http.Post(ts.URL+"/api/chats", "application/json", strings.NewReader(`{}`)); err == nil {
 				_ = resp.Body.Close()
 			}
 		}()

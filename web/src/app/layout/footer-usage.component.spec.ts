@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, grokAccount } from '../../testing/agent-chat.fixtures';
 import { ApiClientService } from '../core/services/api-client.service';
-import { AgentAccountsStore, normalizeAccountsPayload } from '../core/state/agent-accounts.store';
+import { AgentAccountsStore, accountsByWorker } from '../core/state/agent-accounts.store';
 import { AgentUseStore, agentRanks } from '../core/state/agent-use.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { Worker } from '../core/models/syre.models';
@@ -330,14 +330,10 @@ describe('footer usage', () => {
     expect(req?.relogin?.command).toBe('codex login --device-auth');
   });
 
-  it('normalizes the accounts payload shapes', () => {
+  it('groups the flat accounts list by worker', () => {
     const a = { ...claudeAccount(), worker_id: 'w1' };
-    expect(Object.keys(normalizeAccountsPayload({ accounts: [a] }))).toEqual(['w1']);
-    expect(normalizeAccountsPayload({ workers: [{ worker_id: 'w2', accounts: [claudeAccount()] }, { worker_id: 'w3' }] })).toMatchObject({
-      w2: [{ id: 'claude' }],
-      w3: [],
-    });
-    expect(normalizeAccountsPayload([a])['w1']).toHaveLength(1);
-    expect(normalizeAccountsPayload(null)).toEqual({});
+    const b = { ...claudeAccount(), worker_id: 'w2' };
+    expect(accountsByWorker([a, b])).toMatchObject({ w1: [{ id: 'claude' }], w2: [{ id: 'claude' }] });
+    expect(accountsByWorker([])).toEqual({});
   });
 });

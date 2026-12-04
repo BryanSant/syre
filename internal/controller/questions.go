@@ -906,7 +906,7 @@ func (h *Hub) showQuestionInChat(ctx context.Context, q store.Question) {
 }
 
 // afterQuestionCreated runs the asynchronous follow-ups of a new question: reference
-// enrichment, autonomy rules (Level 1 auto_override, Level 2 full_autopilot), and legacy
+// enrichment, autonomy rules (Level 1 auto_override, Level 2 full_autopilot), and the
 // per-category auto-delegation rules. It never delays the question itself.
 func (h *Hub) afterQuestionCreated(q store.Question) {
 	ctx := context.WithoutCancel(h.ctx)
@@ -1296,7 +1296,7 @@ var syreTicketSIDRe = regexp.MustCompile(`(?i)\b(tk-[0-9a-hjkmnp-tv-z]{5,12})\b`
 // purpose of auto-expiring stale abandoned/prose questions.
 func isSettledTicketStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
-	case store.TicketStatusReview, store.TicketStatusDone, store.TicketStatusCanceled, "cancelled":
+	case store.TicketStatusReview, store.TicketStatusDone, store.TicketStatusCanceled:
 		return true
 	}
 	return false

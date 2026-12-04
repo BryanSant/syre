@@ -44,7 +44,6 @@ func setupPipelineFixtures(t *testing.T) (*chatServer, store.Project, store.Repo
 	}
 	repo := store.Repo{
 		ID:            "repo-pipe",
-		ProjectID:     proj.ID,
 		ProjectIDs:    []string{proj.ID},
 		Name:          "app",
 		RemoteURL:     "https://github.com/example/app.git",

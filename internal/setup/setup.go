@@ -362,17 +362,13 @@ func (s *Setup) hubConfigStep() *step {
 			if err != nil {
 				return Warn, err.Error()
 			}
-			source := s.Layout.ExistingHubConfigPath()
-			if _, err := os.Stat(source); err != nil {
+			if _, err := os.Stat(path); err != nil {
 				return Missing, "owner-only, hub on " + p.describe()
-			}
-			if source != path {
-				return Outdated, "migrate the hub config to TOML"
 			}
 			if !p.Pinned {
 				return Outdated, "pin the hub's port: " + p.describe()
 			}
-			if s.syredHomeMissing(source) {
+			if s.syredHomeMissing(path) {
 				return Outdated, "record this machine's syred home: " + s.Layout.SyredHome
 			}
 			if p.Conflict() {
@@ -385,8 +381,7 @@ func (s *Setup) hubConfigStep() *step {
 			if err != nil {
 				return err
 			}
-			source := s.Layout.ExistingHubConfigPath()
-			if _, err := os.Stat(source); err == nil {
+			if _, err := os.Stat(path); err == nil {
 				var add string
 				if !p.Pinned {
 					if p.Port != DefaultHubPort {
@@ -395,33 +390,32 @@ func (s *Setup) hubConfigStep() *step {
 					}
 					add += portLines(p.ListenAddr)
 				}
-				if s.syredHomeMissing(source) {
+				if s.syredHomeMissing(path) {
 					// A running hub manages another syred until it restarts.
 					s.changed[changedSyredHome] = true
 					add += syredHomeLines(s.Layout.SyredHome)
 				}
-				if add == "" && source == path {
+				if add == "" {
 					return nil
 				}
-				return updateHubConfig(source, path, add)
+				return updateHubConfig(path, add)
 			}
 			return install.WriteSecretFile(path, s.hubConfig(p.ListenAddr))
 		},
 		remove: func(context.Context) error {
-			return errors.Join(removeIfExists(path), removeIfExists(filepath.Join(s.Layout.HubDir, "hub.yaml")))
+			return removeIfExists(path)
 		},
 		preview: func() string {
 			p, err := s.hubPort(context.Background())
 			if err != nil {
 				return err.Error()
 			}
-			source := s.Layout.ExistingHubConfigPath()
-			if _, err := os.Stat(source); err == nil {
+			if _, err := os.Stat(path); err == nil {
 				var add string
 				if !p.Pinned {
 					add += "listen_addr = " + tomlQuote(p.ListenAddr) + "\n"
 				}
-				if s.syredHomeMissing(source) {
+				if s.syredHomeMissing(path) {
 					add += "syred_home = " + tomlQuote(s.Layout.SyredHome) + "\n"
 				}
 				return add
@@ -899,7 +893,7 @@ func (s *Setup) waitHubStopped(ctx context.Context) {
 func sameDir(a, b string) bool { return filepath.Clean(a) == filepath.Clean(b) }
 
 // HubDataFiles are the hub's data files in HubDir.
-var HubDataFiles = []string{"syre.db", "syre.db-wal", "syre.db-shm", "syre-tokens.json", "syre-tokens.yaml", "syre-secret.key"}
+var HubDataFiles = []string{"syre.db", "syre.db-wal", "syre.db-shm", "syre-tokens.json", "syre-secret.key"}
 
 // removeHubData removes the hub's data files, retrying like removeAll.
 func (s *Setup) removeHubData() error {
@@ -959,7 +953,6 @@ func (s *Setup) purgeDirs() []string {
 		dirs = append(dirs, l.HubDir)
 	}
 	dirs = append(dirs, l.ConfigDir)
-	dirs = append(dirs, l.ExtraDataDirs...)
 	if l.LogDir != "" && !within(l.LogDir, l.ConfigDir) {
 		dirs = append(dirs, l.LogDir)
 	}

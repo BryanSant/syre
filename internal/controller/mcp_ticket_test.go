@@ -147,7 +147,7 @@ func TestTicketMCPToolsScoping(t *testing.T) {
 	}{
 		{"ticket_check", map[string]any{"ticket_id": tkB.SID, "index": 0}},
 		{"ticket_check", map[string]any{"ticket_id": tkB.ID, "text": "Item B1"}},
-		{"ticket_comment", map[string]any{"ticket_id": tkB.SID, "text": "hijack"}},
+		{"ticket_comment", map[string]any{"ticket_id": tkB.SID, "body": "hijack"}},
 		{"ticket_followup", map[string]any{"ticket_id": tkB.SID, "title": "hijack"}},
 		{"ticket_get", map[string]any{"ticket_id": tkB.SID}},
 	} {
@@ -262,11 +262,11 @@ func TestTicketMCPToolsPersistenceAndDigestMerge(t *testing.T) {
 
 	// 3. ticket_comment persists comment with session SID as author; rejects >500 chars.
 	tooLong := strings.Repeat("x", 501)
-	badComment, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "ticket_comment", Arguments: map[string]any{"text": tooLong}})
+	badComment, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "ticket_comment", Arguments: map[string]any{"body": tooLong}})
 	if err == nil && (badComment == nil || !badComment.IsError) {
 		t.Fatalf("expected >500 char comment to be rejected, got: %s", toolText(badComment))
 	}
-	okComment, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "ticket_comment", Arguments: map[string]any{"text": "Rotation tests green."}})
+	okComment, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "ticket_comment", Arguments: map[string]any{"body": "Rotation tests green."}})
 	if err != nil || okComment.IsError {
 		t.Fatalf("ticket_comment failed: %v %s", err, toolText(okComment))
 	}

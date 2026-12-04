@@ -81,23 +81,18 @@ func ExpandHome(p string) string {
 }
 
 // skipCheckoutDirs are directory basenames never descended into during checkout discovery.
+// Dot-prefixed directories (.git, .syre, .cache, ...) are skipped by the walkers
+// themselves.
 var skipCheckoutDirs = map[string]bool{
-	".git":            true,
-	".syre-worktrees": true,
-	".syre":           true, // ticket worktrees and clones (<root>/.syre/...)
-	".syre-clones":    true, // legacy clone dir, kept so old trees stay hidden
-	"node_modules":    true,
-	"vendor":          true,
-	"target":          true,
-	"dist":            true,
-	"build":           true,
-	".cache":          true,
-	"__pycache__":     true,
-	".venv":           true,
-	"venv":            true,
-	".Trash":          true,
-	"Library":         true,
-	"AppData":         true,
+	"node_modules": true,
+	"vendor":       true,
+	"target":       true,
+	"dist":         true,
+	"build":        true,
+	"__pycache__":  true,
+	"venv":         true,
+	"Library":      true,
+	"AppData":      true,
 }
 
 // DiscoverCheckouts walks roots up to maxDepth to find primary git checkouts (directories

@@ -27,7 +27,10 @@ func TestSyreMCPBridgesHubWithMCPCredential(t *testing.T) {
 	defer st.Close()
 	hubCfg := config.DefaultControllerConfig()
 	hubCfg.RecoveryKey = "admin-tok"
-	srv := controller.NewServer(hubCfg, st, nil, "test")
+	srv, err := controller.NewServer(hubCfg, st, nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()

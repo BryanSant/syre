@@ -46,13 +46,8 @@ export class ThemeService {
       const mql = window.matchMedia('(prefers-color-scheme: dark)');
       this.osDark.set(mql.matches);
       const onChange = (e: MediaQueryListEvent) => this.osDark.set(e.matches);
-      if (typeof mql.addEventListener === 'function') {
-        mql.addEventListener('change', onChange);
-        this.destroyRef.onDestroy(() => mql.removeEventListener('change', onChange));
-      } else if (typeof mql.addListener === 'function') {
-        mql.addListener(onChange);
-        this.destroyRef.onDestroy(() => mql.removeListener(onChange));
-      }
+      mql.addEventListener('change', onChange);
+      this.destroyRef.onDestroy(() => mql.removeEventListener('change', onChange));
     }
 
     this.applyToDocument(this.resolved());

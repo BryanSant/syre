@@ -79,7 +79,7 @@ logins (profile, keychain, Credential Manager), and start it now.
 
 The run flags given here (--controller, --name, --sandbox, --tag, ...) are written to a
 per-user config file in the Syre home, ~/.syre/syred.toml, readable only by you (0600,
-or a user-only ACL on Windows), which the daemon reads with --config. --config merges an existing TOML or legacy YAML file into it.
+or a user-only ACL on Windows), which the daemon reads with --config. --config merges an existing TOML file into it.
 
 Without --controller the daemon serves the hub on its local socket and the hub
 attaches to it (directly on its own machine, over SSH elsewhere): this is how the hub
@@ -307,7 +307,7 @@ func runUninstall(ctx context.Context, out io.Writer, o uninstallOptions) error 
 		if err == nil && !rep.Found && o.workerID == "" && !o.service {
 			// No config names this identity: remove a leftover registration of the named
 			// instance, unless its config belongs to another identity (a shared home).
-			if _, statErr := os.Stat(in.InstalledConfigPath(instance)); statErr != nil {
+			if _, statErr := os.Stat(in.ConfigPath(instance)); statErr != nil {
 				err = in.Uninstall(ctx, instance)
 			}
 		}
@@ -378,7 +378,7 @@ func printInstallStatus(ctx context.Context, w io.Writer, name string, service b
 	case start.on:
 		st, err = in.StartAndWait(ctx, instance, install.WaitOptions{
 			Wait:  start.wait,
-			Alive: func(ctx context.Context) bool { return daemonAnswering(ctx, in.InstalledConfigPath(instance), name) },
+			Alive: func(ctx context.Context) bool { return daemonAnswering(ctx, in.ConfigPath(instance), name) },
 		})
 	default:
 		st, err = in.Status(ctx, instance)
@@ -449,7 +449,7 @@ func buildInstallConfig(fs *pflag.FlagSet) (config.WorkerConfig, []string, error
 		if err != nil {
 			return cfg, nil, fmt.Errorf("read --config: %w", err)
 		}
-		if err := config.Decode(path, data, &cfg); err != nil {
+		if err := config.Decode(data, &cfg); err != nil {
 			return cfg, nil, fmt.Errorf("parse --config %s: %w", path, err)
 		}
 	}

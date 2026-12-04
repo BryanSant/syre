@@ -47,108 +47,74 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
               </button>
               @if (open() === r.key) {
                 <div class="sy-job-detail" [id]="detailId(r)" data-testid="background-job-detail">
-                  @if (r.job; as j) {
-                    @if (j.kind === 'shell' && j.command) {
-                      <pre class="sy-job-cmd">{{ j.command }}</pre>
+                  @let j = r.job;
+                  @if (j.kind === 'shell' && j.command) {
+                    <pre class="sy-job-cmd">{{ j.command }}</pre>
+                  }
+                  <dl class="sy-job-facts">
+                    @if (j.kind === 'shell' && j.summary && j.summary !== j.command && j.summary !== r.title) {
+                      <dt>Doing</dt>
+                      <dd>{{ j.summary }}</dd>
                     }
-                    <dl class="sy-job-facts">
-                      @if (j.kind === 'shell' && j.summary && j.summary !== j.command && j.summary !== r.title) {
-                        <dt>Doing</dt>
-                        <dd>{{ j.summary }}</dd>
-                      }
-                      @if (j.kind === 'agent' && j.label) {
-                        <dt>Doing</dt>
-                        <dd class="sy-job-mono">{{ j.label }}</dd>
-                      }
-                      @if (j.agent_type) {
-                        <dt>Type</dt>
-                        <dd>{{ j.agent_type }}</dd>
-                      }
-                      <dt>State</dt>
-                      <dd>{{ r.word }}{{ r.state !== 'ended' ? ' for ' + since(j.since) : '' }}</dd>
-                      <dt>Started</dt>
-                      <dd>{{ clockTime(r.startedAt) }} ({{ age(r) }} ago)</dd>
-                      @if (j.pid) {
-                        <dt>Process</dt>
-                        <dd>pid {{ j.pid }}{{ j.dangling ? ', still running after the session ended' : '' }}</dd>
-                      }
-                    </dl>
-                    @if (canRead(r)) {
-                      @if (details()[r.key]; as d) {
-                        @if (d.data; as dd) {
-                          @if (!dd.available) {
-                            <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" data-testid="background-job-unavailable">{{ dd.reason }}</p>
-                          } @else if (j.kind === 'shell') {
-                            <div class="sy-job-sub">Output{{ dd.output_truncated ? ' (latest part)' : '' }}</div>
-                            <div class="sy-job-out" tabindex="0" [attr.aria-label]="'Output of ' + r.title"><pre data-testid="background-job-output">{{ dd.output || 'Nothing yet.' }}</pre></div>
-                          } @else {
-                            @if (dd.prompt) {
-                              <details class="sy-job-prompt">
-                                <summary>Prompt</summary>
-                                <pre>{{ dd.prompt }}</pre>
-                              </details>
-                            }
-                            @if (stepsOf(dd); as st) {
-                              <div class="sy-job-sub">Steps{{ st.hidden ? ' (latest ' + st.steps.length + ')' : '' }}</div>
-                              <ol class="sy-job-steps" data-testid="background-job-steps">
-                                @for (x of st.steps; track x.key) {
-                                  <li [attr.data-status]="x.status">
-                                    <span class="sy-job-step-mark" aria-hidden="true">{{ x.mark }}</span>
-                                    <span class="sy-sr-only">{{ x.words }}:</span>
-                                    <span class="sy-job-step-text" [class.sy-job-mono]="x.tool">{{ x.text }}</span>
-                                  </li>
-                                } @empty {
-                                  <li class="text-[var(--sy-text-muted)]">No steps yet.</li>
-                                }
-                              </ol>
-                            }
-                          }
-                        } @else if (d.error) {
-                          <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">{{ d.error }}</p>
-                        } @else {
-                          <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" role="status">Reading it on its machine…</p>
-                        }
-                      }
+                    @if (j.kind === 'agent' && j.label) {
+                      <dt>Doing</dt>
+                      <dd class="sy-job-mono">{{ j.label }}</dd>
                     }
-                    @if (j.kind === 'shell' && j.pid && r.state !== 'ended' && sessionId()) {
-                      <div class="flex flex-wrap gap-1.5">
-                        <button type="button" class="sy-btn sy-btn-sm" data-testid="background-job-ask" [disabled]="!ask().ok || pending()" [syTooltip]="ask().why" (click)="askStop(r)">Ask to stop</button>
-                        <button type="button" class="sy-btn sy-btn-sm sy-job-kill" data-testid="background-job-kill" [disabled]="pending()" [syTooltip]="'Kill pid ' + j.pid + ' and everything it started'" (click)="kill(r)">Kill</button>
-                      </div>
+                    @if (j.agent_type) {
+                      <dt>Type</dt>
+                      <dd>{{ j.agent_type }}</dd>
                     }
-                  } @else if (r.shell; as sh) {
-                    <pre class="sy-job-cmd">{{ sh.command }}</pre>
-                    <dl class="sy-job-facts">
-                      @if (sh.summary && sh.summary !== sh.command) {
-                        <dt>Doing</dt>
-                        <dd>{{ sh.summary }}</dd>
-                      }
-                      <dt>State</dt>
-                      <dd>{{ r.word }}{{ r.state === 'busy' ? ' for ' + since(sh.since) : '' }}</dd>
-                      <dt>Started</dt>
-                      <dd>{{ clockTime(r.startedAt) }} ({{ age(r) }} ago)</dd>
+                    <dt>State</dt>
+                    <dd>{{ r.word }}{{ r.state !== 'ended' ? ' for ' + since(j.since) : '' }}</dd>
+                    <dt>Started</dt>
+                    <dd>{{ clockTime(r.startedAt) }} ({{ age(r) }} ago)</dd>
+                    @if (j.pid) {
                       <dt>Process</dt>
-                      <dd>pid {{ sh.pid }}{{ sh.dangling ? ', still running after the session ended' : '' }}</dd>
-                    </dl>
-                    @if (r.state !== 'ended' && sessionId()) {
-                      <div class="flex flex-wrap gap-1.5">
-                        <button type="button" class="sy-btn sy-btn-sm" data-testid="background-job-ask" [disabled]="!ask().ok || pending()" [syTooltip]="ask().why" (click)="askStop(r)">Ask to stop</button>
-                        <button type="button" class="sy-btn sy-btn-sm sy-job-kill" data-testid="background-job-kill" [disabled]="pending()" [syTooltip]="'Kill pid ' + sh.pid + ' and everything it started'" (click)="kill(r)">Kill</button>
-                      </div>
+                      <dd>pid {{ j.pid }}{{ j.dangling ? ', still running after the session ended' : '' }}</dd>
                     }
-                  } @else if (r.agent; as g) {
-                    <dl class="sy-job-facts">
-                      <dt>Task</dt>
-                      <dd>{{ r.title }}</dd>
-                      <dt>State</dt>
-                      <dd>{{ r.word }}{{ r.state !== 'ended' ? ' for ' + since(g.since) : '' }}</dd>
-                      @if (g.label) {
-                        <dt>Doing</dt>
-                        <dd class="sy-job-mono">{{ g.label }}</dd>
+                  </dl>
+                  @if (canRead(r)) {
+                    @if (details()[r.key]; as d) {
+                      @if (d.data; as dd) {
+                        @if (!dd.available) {
+                          <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" data-testid="background-job-unavailable">{{ dd.reason }}</p>
+                        } @else if (j.kind === 'shell') {
+                          <div class="sy-job-sub">Output{{ dd.output_truncated ? ' (latest part)' : '' }}</div>
+                          <div class="sy-job-out" tabindex="0" [attr.aria-label]="'Output of ' + r.title"><pre data-testid="background-job-output">{{ dd.output || 'Nothing yet.' }}</pre></div>
+                        } @else {
+                          @if (dd.prompt) {
+                            <details class="sy-job-prompt">
+                              <summary>Prompt</summary>
+                              <pre>{{ dd.prompt }}</pre>
+                            </details>
+                          }
+                          @if (stepsOf(dd); as st) {
+                            <div class="sy-job-sub">Steps{{ st.hidden ? ' (latest ' + st.steps.length + ')' : '' }}</div>
+                            <ol class="sy-job-steps" data-testid="background-job-steps">
+                              @for (x of st.steps; track x.key) {
+                                <li [attr.data-status]="x.status">
+                                  <span class="sy-job-step-mark" aria-hidden="true">{{ x.mark }}</span>
+                                  <span class="sy-sr-only">{{ x.words }}:</span>
+                                  <span class="sy-job-step-text" [class.sy-job-mono]="x.tool">{{ x.text }}</span>
+                                </li>
+                              } @empty {
+                                <li class="text-[var(--sy-text-muted)]">No steps yet.</li>
+                              }
+                            </ol>
+                          }
+                        }
+                      } @else if (d.error) {
+                        <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">{{ d.error }}</p>
+                      } @else {
+                        <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" role="status">Reading it on its machine…</p>
                       }
-                      <dt>Running</dt>
-                      <dd>{{ age(r) }}</dd>
-                    </dl>
+                    }
+                  }
+                  @if (j.kind === 'shell' && j.pid && r.state !== 'ended' && sessionId()) {
+                    <div class="flex flex-wrap gap-1.5">
+                      <button type="button" class="sy-btn sy-btn-sm" data-testid="background-job-ask" [disabled]="!ask().ok || pending()" [syTooltip]="ask().why" (click)="askStop(r)">Ask to stop</button>
+                      <button type="button" class="sy-btn sy-btn-sm sy-job-kill" data-testid="background-job-kill" [disabled]="pending()" [syTooltip]="'Kill pid ' + j.pid + ' and everything it started'" (click)="kill(r)">Kill</button>
+                    </div>
                   }
                   @if (note(); as n) {
                     <p class="m-0 fs-11.5" [class.text-[var(--sy-red)]]="n.error" [class.text-[var(--sy-text-secondary)]]="!n.error" role="status">{{ n.text }}</p>
@@ -541,11 +507,10 @@ export class BackgroundJobsComponent {
 
   /** The job's machine can show more of it (a session started outside Syre). */
   canRead(r: JobRow): boolean {
-    return !!r.job?.has_output && this.sessionKind() === 'task' && !!this.sessionId();
+    return !!r.job.has_output && this.sessionKind() === 'task' && !!this.sessionId();
   }
 
   private async loadDetail(r: JobRow): Promise<void> {
-    if (!r.job) return;
     try {
       const data = await this.api.jobDetail(this.sessionId(), r.job.id);
       this.details.update((d) => ({ ...d, [r.key]: { data } }));

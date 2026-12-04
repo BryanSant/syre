@@ -11,27 +11,27 @@ func TestDeriveHardwareHardCap(t *testing.T) {
 	t.Parallel()
 	// Daybreak: 24c / 32G -> min(12, 8) = 8.
 	daybreak := &protocol.MachineFacts{CPUCores: 24, RAMTotalMB: 32768}
-	if got := deriveHardwareHardCap(daybreak, nil, 2); got != 8 {
+	if got := deriveHardwareHardCap(daybreak, nil); got != 8 {
 		t.Fatalf("daybreak hardCap = %d, want 8", got)
 	}
 	// Small 4c / 8G laptop -> min(2, 2) = 2.
 	laptop := &protocol.MachineFacts{CPUCores: 4, RAMTotalMB: 8192}
-	if got := deriveHardwareHardCap(laptop, nil, 2); got != 2 {
+	if got := deriveHardwareHardCap(laptop, nil); got != 2 {
 		t.Fatalf("laptop hardCap = %d, want 2", got)
 	}
 	// Huge 64c / 128G server -> capped at MaxDerivedHardCap (12).
 	big := &protocol.MachineFacts{CPUCores: 64, RAMTotalMB: 131072}
-	if got := deriveHardwareHardCap(big, nil, 2); got != MaxDerivedHardCap {
+	if got := deriveHardwareHardCap(big, nil); got != MaxDerivedHardCap {
 		t.Fatalf("big hardCap = %d, want %d", got, MaxDerivedHardCap)
 	}
 	// Policy max_sessions clamps downward.
 	pol := &protocol.MachinePolicy{MaxSessions: 3}
-	if got := deriveHardwareHardCap(daybreak, pol, 2); got != 3 {
+	if got := deriveHardwareHardCap(daybreak, pol); got != 3 {
 		t.Fatalf("policy-clamped hardCap = %d, want 3", got)
 	}
-	// Without facts, falls back to configured MaxConcurrent.
-	if got := deriveHardwareHardCap(nil, nil, 4); got != 4 {
-		t.Fatalf("no-facts fallback = %d, want 4", got)
+	// Without facts the machine is not admitted.
+	if got := deriveHardwareHardCap(nil, nil); got != 0 {
+		t.Fatalf("no-facts hardCap = %d, want 0", got)
 	}
 }
 

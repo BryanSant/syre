@@ -306,7 +306,7 @@ export class WorkContextComponent {
   readonly projects = computed<Project[]>(() => {
     const repos = this.fleet.repos();
     const tickets = this.tickets.tickets();
-    return this.fleet.projects().filter((p) => !p.is_default || repos.some((r) => r.project_id === p.id) || tickets.some((t) => t.project_id === p.id));
+    return this.fleet.projects().filter((p) => !p.is_default || repos.some((r) => r.project_ids.includes(p.id)) || tickets.some((t) => t.project_id === p.id));
   });
   readonly recent = computed(() => {
     const byId = new Map(this.projects().map((p) => [p.id, p]));

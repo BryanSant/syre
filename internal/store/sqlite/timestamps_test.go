@@ -36,11 +36,9 @@ func TestFormatTimeFixedWidthAndSortable(t *testing.T) {
 	if got := formatTime(base.In(time.FixedZone("x", 3600))); got != whole {
 		t.Fatalf("non-UTC not normalized: %q vs %q", got, whole)
 	}
-	// Reads accept both new and legacy formats.
-	for _, v := range []string{whole, base.Format(time.RFC3339Nano), base.Format(time.RFC3339), "2026-11-22T12:00:05.5Z"} {
-		if got := parseTime(v); got.IsZero() || got.Truncate(time.Second) != base {
-			t.Fatalf("parseTime(%q) = %v", v, got)
-		}
+	// Reads round-trip the fixed-width layout.
+	if got := parseTime(half); !got.Equal(base.Add(500 * time.Millisecond)) {
+		t.Fatalf("parseTime(%q) = %v", half, got)
 	}
 }
 
@@ -49,7 +47,7 @@ func TestSameSecondTimestampOrdering(t *testing.T) {
 	st := openTestStore(t)
 
 	base := time.Date(2026, 11, 22, 12, 0, 5, 0, time.UTC)
-	// Created in an order where the legacy RFC3339Nano encoding would sort wrongly:
+	// Created in an order where an RFC3339Nano encoding would sort wrongly:
 	// "...05Z" vs "...05.5Z" ('.' < 'Z').
 	for i, off := range []time.Duration{0, 500 * time.Millisecond, 100 * time.Millisecond} {
 		if err := st.CreateTask(ctx, store.Task{

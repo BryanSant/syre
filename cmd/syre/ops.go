@@ -48,7 +48,7 @@ func friendlyAPIError(err error) error {
 	case 413:
 		hint = "request too large for the controller; send less text"
 	case 415:
-		hint = "controller rejected the request content type (this syre CLI may be older than the controller)"
+		hint = "controller rejected the request content type"
 	case 429:
 		hint = "rate limited by the controller; wait a moment and retry"
 	default:

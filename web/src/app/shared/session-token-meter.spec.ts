@@ -15,7 +15,7 @@ describe('token-format & SessionTokenMeterComponent', () => {
   it('hides summary when both total input and output are zero', () => {
     expect(sessionTokenSummary(null)).toBeNull();
     expect(sessionTokenSummary({ input: 0, output: 0 })).toBeNull();
-    expect(tokensFromChat({ id: 'c1', sid: 'c-1', title: 't', provider: '', model: '', created_at: '', updated_at: '' })).toBeNull();
+    expect(tokensFromChat({ id: 'c1', sid: 'c-1', title: 't', provider: '', model: '', created_at: '', updated_at: '', backend: 'agent' })).toBeNull();
   });
 
   it('combines uncached and cached input into total input with breakdown tooltip', () => {
@@ -49,6 +49,7 @@ describe('token-format & SessionTokenMeterComponent', () => {
       model: '',
       created_at: '',
       updated_at: '',
+      backend: 'agent',
       input_tokens: 500,
       cache_read_tokens: 2000,
       output_tokens: 300,

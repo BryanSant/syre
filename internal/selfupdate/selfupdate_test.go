@@ -193,34 +193,6 @@ func TestRestartAfterArgsParse(t *testing.T) {
 	}
 }
 
-func TestWatchRestoresDatabaseOnRollback(t *testing.T) {
-	dir := t.TempDir()
-	target, prev := filepath.Join(dir, "syre"), filepath.Join(dir, "syre.prev")
-	db, backup := filepath.Join(dir, "syre.db"), filepath.Join(dir, "syre.db.bak")
-	_ = os.WriteFile(target, []byte("new"), 0o755)
-	_ = os.WriteFile(prev, []byte("old"), 0o755)
-	_ = os.WriteFile(db, []byte("migrated"), 0o600)
-	_ = os.WriteFile(db+"-wal", []byte("stale"), 0o600)
-	_ = os.WriteFile(backup, []byte("before"), 0o600)
-	h := Helper{
-		Service:   &running.Service{Mechanism: running.Systemd, Name: "syre.service"},
-		Services:  &fakeServices{},
-		WatchOnly: true, Alive: func(int) bool { return false },
-		Watch: &Watch{Version: "0.6.0", Confirm: filepath.Join(dir, "ok"), Previous: prev, Target: target,
-			RolledBack: filepath.Join(dir, "rb"), Kind: running.KindHub, Timeout: 300 * time.Millisecond,
-			DBBackup: backup, DB: db},
-	}
-	if err := h.Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(db); string(got) != "before" {
-		t.Fatalf("database = %q, want the backup", got)
-	}
-	if _, err := os.Stat(db + "-wal"); err == nil {
-		t.Fatal("a stale WAL was left beside the restored database")
-	}
-}
-
 // A watch whose target a newer update replaced stands down instead of rolling the newer
 // update back to its own (older) previous binary.
 func TestWatchStandsDownWhenSuperseded(t *testing.T) {

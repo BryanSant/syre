@@ -166,8 +166,8 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       // Wrappers the agent CLI wrote around its own notes are not the user's words: a
       // task notification becomes a notice, the rest is dropped.
       const clean = splitWrappers(stripTerminal(ev.text ?? ''));
-      const parsed = splitAttachments(clean.text);
-      const files = Array.from(new Set([...parsed.files, ...(ev.attachments ?? [])]));
+      const text = clean.text;
+      const files = ev.attachments ? [...ev.attachments] : [];
       const images = ev.images?.length ? [...ev.images] : undefined;
       const notices: TranscriptItem[] = clean.notices.map((text, n) => ({
         type: 'notice',
@@ -176,14 +176,14 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         text,
         at,
       }));
-      if (!parsed.text && !files.length && !images?.length) {
+      if (!text && !files.length && !images?.length) {
         return notices.length ? { ...s, items: [...s.items, ...notices] } : s;
       }
       // Replace the optimistic copy: matched by turn id, or (if the hub assigned its own
       // turn id) by being the oldest pending prompt with the same text.
       let items = s.items.filter((i) => !(i.type === 'user' && i.pending && i.turnId === turnId));
       if (items.length === s.items.length) {
-        const idx = items.findIndex((i) => i.type === 'user' && i.pending && i.text.trim() === parsed.text.trim());
+        const idx = items.findIndex((i) => i.type === 'user' && i.pending && i.text.trim() === text.trim());
         if (idx >= 0) items = items.filter((_, n) => n !== idx);
       }
       // Several prompts can carry one turn id; later ones add their seq so keys stay unique.
@@ -193,7 +193,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         type: 'user',
         key,
         turnId,
-        text: parsed.text,
+        text,
         files,
         images,
         at,
@@ -700,7 +700,10 @@ function findLastIndex<T>(arr: T[], pred: (v: T) => boolean): number {
 
 const ATTACHMENT_MARKER = '\n\n[Attached files on host]\n';
 
-/** Splits the legacy "[Attached files on host]" trailer off a user message. */
+/**
+ * Splits the "[Attached files on host]" trailer off an API-key orchestrator user message
+ * (chat-view appends it when sending; agent chats carry attachments in the event).
+ */
 export function splitAttachments(content: string): { text: string; files: string[] } {
   const idx = content.indexOf(ATTACHMENT_MARKER);
   if (idx === -1) return { text: content, files: [] };

@@ -409,13 +409,7 @@ func (s *SQLiteStore) attachRepoProjects(ctx context.Context, repos []store.Repo
 		return err
 	}
 	for i := range repos {
-		pids := byRepo[repos[i].ID]
-		repos[i].ProjectIDs = pids
-		if len(pids) > 0 {
-			repos[i].ProjectID = pids[0]
-		} else {
-			repos[i].ProjectID = ""
-		}
+		repos[i].ProjectIDs = byRepo[repos[i].ID]
 	}
 	return nil
 }
@@ -437,7 +431,6 @@ func repoTargetProjectIDs(r store.Repo) []string {
 	for _, pid := range r.ProjectIDs {
 		add(pid)
 	}
-	add(r.ProjectID)
 	if len(out) == 0 {
 		out = []string{store.DefaultProjectID}
 	}
@@ -524,9 +517,6 @@ func (s *SQLiteStore) GetRepo(ctx context.Context, id string) (store.Repo, error
 		return store.Repo{}, err
 	}
 	r.ProjectIDs = pids
-	if len(pids) > 0 {
-		r.ProjectID = pids[0]
-	}
 	return r, nil
 }
 
@@ -562,9 +552,6 @@ func (s *SQLiteStore) GetRepoByRemoteURL(ctx context.Context, remoteURL string) 
 		return store.Repo{}, err
 	}
 	matched.ProjectIDs = pids
-	if len(pids) > 0 {
-		matched.ProjectID = pids[0]
-	}
 	return *matched, nil
 }
 
@@ -801,12 +788,8 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 	}
 	t.Autonomy = unmarshalAutonomy(autonomyJSON)
 	if leaseWorkerID != "" || leaseActor != "" || leaseExpiresAt.Valid {
-		ht := leaseHolderType
-		if ht == "" && leaseWorkerID != "" {
-			ht = store.LeaseHolderFleet
-		}
 		lease := &store.TicketLease{
-			HolderType:  ht,
+			HolderType:  leaseHolderType,
 			Actor:       leaseActor,
 			SessionID:   leaseSessionID,
 			WorkerID:    leaseWorkerID,

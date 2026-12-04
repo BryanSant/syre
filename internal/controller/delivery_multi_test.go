@@ -24,7 +24,7 @@ func TestDeliveryMultiRepoDirectReportsEachRepo(t *testing.T) {
 	projs, _ := e.th.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
 	for _, name := range []string{"api", "web"} {
-		if err := e.th.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: name, RemoteURL: "https://example.com/" + name + ".git"}); err != nil {
+		if err := e.th.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: name, RemoteURL: "https://example.com/" + name + ".git"}); err != nil {
 			t.Fatal(err)
 		}
 	}

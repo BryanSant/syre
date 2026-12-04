@@ -51,7 +51,7 @@ func TestTicketLocalityYieldsToHeadroom(t *testing.T) {
 	}
 	projs, _ := th.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	if err := th.st.CreateRepo(ctx, store.Repo{ProjectID: proj.ID, Name: "api", RemoteURL: "https://github.com/acme/api.git", DefaultBranch: "main"}); err != nil {
+	if err := th.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "api", RemoteURL: "https://github.com/acme/api.git", DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := th.st.ListRepos(ctx, proj.ID)
@@ -138,7 +138,7 @@ func TestCheckoutsVisiblePerRepoAcrossMachines(t *testing.T) {
 	}
 
 	// A project's repos list their checkouts.
-	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectID: store.DefaultProjectID, Name: "api", RemoteURL: "https://github.com/acme/api.git"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{store.DefaultProjectID}, Name: "api", RemoteURL: "https://github.com/acme/api.git"}); err != nil {
 		t.Fatal(err)
 	}
 	_, raw = cs.api(t, "GET", "/api/projects/"+store.DefaultProjectID+"/repos", nil)

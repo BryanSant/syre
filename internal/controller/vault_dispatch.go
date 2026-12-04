@@ -47,7 +47,10 @@ func (h *Hub) AcquireVaultLease(ctx context.Context, provider, requestedProfile,
 	if req := strings.TrimSpace(requestedProfile); req != "" {
 		p, err := h.store.GetCredentialProfile(ctx, req)
 		if err != nil {
-			// If requestedProfile isn't in the vault, allow legacy host-native fallback when vault is empty.
+			// requestedProfile is the run's account id, which names either a vault profile
+			// or one of the machine's own accounts. With no vault profiles for the provider
+			// it is the latter: the worker resolves it and fails the run if it has no such
+			// account.
 			if len(allForProvider) == 0 {
 				return nil, nil
 			}

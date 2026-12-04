@@ -160,7 +160,7 @@ func externalReopens(prev store.Task, p protocol.ExternalSessionPayload) bool {
 	if !protocol.IsTerminalTaskStatus(prev.Status) {
 		return true
 	}
-	if p.Source != "transcript" || p.Activity == "" || p.Activity == protocol.ActivityNew {
+	if p.Source != "transcript" || p.Activity == protocol.ActivityNew {
 		return true
 	}
 	return prev.Cause == nil || !strings.HasPrefix(prev.Cause.Source, "observed:")
@@ -185,11 +185,15 @@ func foldedSubagentState(p protocol.ExternalSessionPayload) string {
 	}
 }
 
+// foldedJobPrefix starts the ID of a folded child session's sub-agent and job.
+const foldedJobPrefix = "ext:"
+
 // updateFoldedSubagent folds a transcript-less child session into its parent task's
-// SessionActivity.Subagents (rendered as orbiting dots on the parent's spinner) and
-// removes it once the child finishes or goes idle.
+// activity: a SessionActivity.Subagents entry (an orbiting dot on the parent's spinner)
+// and an agent job in SessionActivity.Jobs (a row in the jobs dock). Both go once the
+// child finishes or goes idle.
 func (h *Hub) updateFoldedSubagent(parent store.Task, workerID string, p protocol.ExternalSessionPayload) {
-	subID := "ext:" + p.ExternalID
+	subID := foldedJobPrefix + p.ExternalID
 	state := foldedSubagentState(p)
 	now := time.Now().UTC()
 
@@ -219,15 +223,24 @@ func (h *Hub) updateFoldedSubagent(parent store.Task, workerID string, p protoco
 		}
 		next = append(next, s)
 	}
+	jobs := make([]protocol.BackgroundJob, 0, len(a.Jobs)+1)
+	var prevJob *protocol.BackgroundJob
+	for _, j := range a.Jobs {
+		if j.ID == subID {
+			prevJob = &j
+			continue
+		}
+		jobs = append(jobs, j)
+	}
 	if state != "" {
 		if existingSince.IsZero() {
 			existingSince = now
 		}
-		title := firstNonEmpty(p.Title, p.Agent)
+		title := oneLine(firstNonEmpty(p.Title, p.Agent), 80)
 		label := oneLine(firstNonEmpty(p.Waiting, p.Summary, p.Tool), 160)
 		next = append(next, protocol.SubagentActivity{
 			ID:    subID,
-			Title: oneLine(title, 80),
+			Title: title,
 			State: state,
 			Label: label,
 			Since: existingSince,
@@ -235,9 +248,38 @@ func (h *Hub) updateFoldedSubagent(parent store.Task, workerID string, p protoco
 		if len(next) > protocol.MaxSubagents {
 			next = next[len(next)-protocol.MaxSubagents:]
 		}
+		job := protocol.BackgroundJob{
+			ID:        subID,
+			Kind:      protocol.JobAgent,
+			Title:     title,
+			State:     state,
+			Label:     label,
+			StartedAt: existingSince,
+			Since:     now,
+			Source:    protocol.JobSourceProcess,
+		}
+		if prevJob != nil && prevJob.State == state {
+			job.Since = prevJob.Since
+		}
+		jobs = append(jobs, job)
+		if len(jobs) > protocol.MaxJobs {
+			jobs = jobs[len(jobs)-protocol.MaxJobs:]
+		}
 	}
 	a.WorkerID = workerID
 	a.Subagents = next
+	a.Jobs = jobs
 	a.At = now
 	h.storeActivity(a, false)
+}
+
+// withFoldedJobs returns jobs (a worker's report for a session) with the folded child
+// sessions' jobs the hub keeps on the session's activity, which no worker report carries.
+func withFoldedJobs(jobs, prev []protocol.BackgroundJob) []protocol.BackgroundJob {
+	for _, j := range prev {
+		if strings.HasPrefix(j.ID, foldedJobPrefix) && len(jobs) < protocol.MaxJobs {
+			jobs = append(jobs, j)
+		}
+	}
+	return jobs
 }

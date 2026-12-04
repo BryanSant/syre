@@ -17,8 +17,8 @@ export function ticketContext(ticket: Pick<Ticket, 'id' | 'project_id'>, binding
 }
 
 /** Projects and repos, Chat on a repo: the project and the repo. */
-export function repoContext(repo: Pick<Repo, 'id' | 'project_id'>, projectId?: string): EntryContext {
-  return { projectId: projectId || repo.project_id, repoIds: [repo.id] };
+export function repoContext(repo: Pick<Repo, 'id' | 'project_ids'>, projectId?: string): EntryContext {
+  return { projectId: projectId || repo.project_ids[0], repoIds: [repo.id] };
 }
 
 /**

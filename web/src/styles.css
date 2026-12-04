@@ -84,9 +84,9 @@
   --sy-thinking-pink-soft: rgba(244, 114, 182, 0.14);
   --sy-thinking-glow: rgba(244, 114, 182, 0.55);
   --sy-working-glow: rgba(106, 174, 250, 0.52);
-  --sy-heat-cool: #9ec5ff;
-  --sy-heat-warm: #e9c27f;
-  --sy-heat-hot: #f3a3a3;
+  --sy-heat-light: #9ec5ff;
+  --sy-heat-medium: #e9c27f;
+  --sy-heat-heavy: #f3a3a3;
 
   /* Component surface & control tokens */
   --sy-primary-bg: #e6e6e8;
@@ -220,9 +220,9 @@
   --sy-thinking-pink-soft: rgba(190, 24, 93, 0.12);
   --sy-thinking-glow: rgba(190, 24, 93, 0.38);
   --sy-working-glow: rgba(21, 88, 173, 0.36);
-  --sy-heat-cool: #1558ad;
-  --sy-heat-warm: #7a4400;
-  --sy-heat-hot: #b82626;
+  --sy-heat-light: #1558ad;
+  --sy-heat-medium: #7a4400;
+  --sy-heat-heavy: #b82626;
 
   --sy-primary-bg: #1c1d21;
   --sy-primary-bg-hover: #000000;

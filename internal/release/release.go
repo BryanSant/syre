@@ -3,9 +3,10 @@
 // syred (SYR-6CE34).
 //
 // A release lives at <base>/<version>/ (base: https://syre.dev/releases, falling back to
-// https://syre.web.app/releases). It holds one archive per OS and CPU,
-// syre_<version>_<os>_<arch>.tar.gz (.zip on Windows) with syre and syred side by side,
-// and SHA256SUMS over them, signed in SHA256SUMS.sig. <base>/latest/LATEST is the signed
+// https://syre.web.app/releases). It holds two archives per OS and CPU (.zip on Windows):
+// syre_<version>_<os>_<arch>.tar.gz with syre and syred side by side, which installs and
+// updates the hub, and syred_<version>_<os>_<arch>.tar.gz with syred alone, which
+// updates a daemon; and SHA256SUMS over them, signed in SHA256SUMS.sig. <base>/latest/LATEST is the signed
 // pointer that names the live release:
 //
 //	version 0.6.0

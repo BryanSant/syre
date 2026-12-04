@@ -338,11 +338,6 @@ func (s *Setup) linuxLauncher() []*step {
 // rest of the URL, so a link can only ever run plain `syre open`.
 const URLScheme = "syre"
 
-// MacAppWindowKey marks a Syre.app that shows Syre in its own window (SYR-MAZXQ): `syre
-// open` starts such an app instead of the browser. An older Syre.app ran plain `syre
-// open`, so starting it from syre open would loop.
-const MacAppWindowKey = "SyreAppWindow"
-
 // InfoPlist renders Syre.app's Info.plist. syre is the syre its launcher runs when that
 // is not the one beside it (a package manager's stable path), else "".
 //
@@ -416,8 +411,6 @@ func InfoPlist(version, syre string) []byte {
   <true/>
   <key>NSSupportsAutomaticTermination</key>
   <false/>
-  <key>` + MacAppWindowKey + `</key>
-  <true/>
 ` + exe + `</dict>
 </plist>
 `)
@@ -471,7 +464,7 @@ func (s *Setup) staleAppStep() *step {
 			if target == "" || target == s.Layout.AppDir || !isOurApp(target) {
 				return OK, ""
 			}
-			return Outdated, "remove: an older copy of " + s.Layout.AppDir
+			return Outdated, "remove: another copy of " + s.Layout.AppDir
 		},
 		apply: func(ctx context.Context) error {
 			if err := os.RemoveAll(target); err != nil {

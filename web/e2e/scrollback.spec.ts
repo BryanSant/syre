@@ -151,7 +151,7 @@ test.describe('Chat scrollback', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await signIn(page, env);
 
-    const created = await api<{ id: string }>(page, 'POST', '/api/chat/sessions', {
+    const created = await api<{ id: string }>(page, 'POST', '/api/chats', {
       title: 'Long history',
       backend: 'agent',
       worker_id: env.workerId,

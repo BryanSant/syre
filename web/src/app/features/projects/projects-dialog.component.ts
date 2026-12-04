@@ -2,7 +2,7 @@ import { BranchTemplateInputComponent } from '../../shared/work-context/branch-t
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DiscoveredRepoProposal } from '../../core/models/discovery.models';
-import { Project, Repo, isSharedRepo, repoBelongsToProject, repoProjectIds } from '../../core/models/syre.models';
+import { Project, Repo, isSharedRepo, repoBelongsToProject } from '../../core/models/syre.models';
 import { DELIVERY_MODE_OPTIONS, MERGE_STYLE_OPTIONS } from '../../core/models/review.models';
 import { QUESTION_AUTONOMY_OPTIONS, QuestionAutonomyLevel } from '../../core/models/question.models';
 import { ApiClientService, ApiError } from '../../core/services/api-client.service';
@@ -404,7 +404,7 @@ export class ProjectsDialogComponent implements OnInit {
   }
 
   sharedCount(r: Repo): number {
-    return repoProjectIds(r).length;
+    return r.project_ids.length;
   }
 
   startForm(kind: 'project' | 'repo', parent: string): void {

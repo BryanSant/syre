@@ -1,9 +1,8 @@
 # The desktop app (SYR-MAZXQ)
 
-The launcher `syre setup` installs used to open the sign-in link in the default browser:
-a tab, next to any Chrome or Edge PWA shim for the same hub. Now the launcher is a small
-desktop app. It shows the hub's web UI in its own window, with its own Dock or taskbar
-icon, in the web engine the OS ships:
+The launcher `syre setup` installs is a small desktop app, not a browser tab. It shows
+the hub's web UI in its own window, with its own Dock or taskbar icon, in the web engine
+the OS ships:
 
 | OS | Web view | Where |
 |---|---|---|
@@ -76,9 +75,7 @@ remote browsers and phones.
     and `LEARN_SPELLING`, returning `TRUE` otherwise.
 - The app's web data (cookies, local storage) is its own, separate from any browser:
   - macOS: WKWebsiteDataStore.default, for the bundle.
-  - Windows: `<home>\app\WebView2` (window state in `<home>\app\window.json`). Not
-    `%LOCALAPPDATA%\Syre`: older syreds kept their files there, and every syre run with
-    the default home moves that directory's contents into the home.
+  - Windows: `<home>\app\WebView2` (window state in `<home>\app\window.json`).
   - Linux: `$XDG_DATA_HOME/syre/webkit` and `$XDG_CACHE_HOME/syre/webkit`.
 - The user agent gets a ` SyreDesktop/<version>` suffix, so hub logs show the client.
 
@@ -195,11 +192,11 @@ Windows (SYR-E6VEG), Linux GTK 3, and other Linux desktops keep the OS's bar.
 
 ## Setup
 
-- macOS: Syre.app's Info.plist has `SyreAppWindow` (syre open checks for it), no
-  LSUIElement (a Dock icon), and ATS allows http in web content.
+- macOS: Syre.app's Info.plist has no LSUIElement (a Dock icon), and ATS allows http
+  in web content.
 - Linux: syre.desktop runs `syre app %u` and has `StartupWMClass=syre`.
 - Windows: Syre.lnk runs `conhost --headless syre.exe app`. Toasts use the AUMID
   `Syre.Syre`, registered under HKCU by the app itself.
-- Setup removes older copies of our own launcher, and reports a browser PWA shim for
+- Setup removes other copies of our own launcher, and reports a browser PWA shim for
   this hub. `syre setup --remove-pwa` deletes the shim's file. The browser also has to
   remove the app (chrome://apps, edge://apps), or it recreates the shim.

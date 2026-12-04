@@ -216,12 +216,8 @@ func NewMCPServerWithProfile(backend FleetBackend, version string, profile Surfa
 	return srv
 }
 
-// newMCPServer builds the consolidated fleet tool server. confirm is nil for external
-// /mcp (refuses resume/undrain) and set to chatConfirm for Orchestrator chats.
-func newMCPServer(backend FleetBackend, version string, orchSvc *orchestrator.Service, confirm confirmFunc) *mcp.Server {
-	return newMCPServerWithProfile(backend, version, orchSvc, confirm, SurfaceProfile{})
-}
-
+// newMCPServerWithProfile builds the consolidated fleet tool server. confirm is nil for
+// external /mcp (refuses resume/undrain) and set to chatConfirm for Orchestrator chats.
 func newMCPServerWithProfile(backend FleetBackend, version string, orchSvc *orchestrator.Service, confirm confirmFunc, profile SurfaceProfile) *mcp.Server {
 	if version == "" {
 		version = "1.0.0"

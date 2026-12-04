@@ -305,8 +305,7 @@ func (in *Installer) removeService(ctx context.Context, instance string, self bo
 			}
 		}
 	}
-	path := serviceConfigPath(instance)
-	paths := []string{path, legacyConfigPath(path)}
+	paths := []string{serviceConfigPath(instance)}
 	if !keepMarker {
 		paths = append(paths, serviceMarkerPath(instance))
 	}
@@ -391,7 +390,7 @@ func (in *Installer) ServiceStatus(_ context.Context, instance string) (Status, 
 		Mechanism:      "Windows service",
 		Name:           name,
 		DefinitionPath: name,
-		ConfigPath:     existingConfigPath(serviceConfigPath(instance)),
+		ConfigPath:     serviceConfigPath(instance),
 		LogPath:        serviceLogPath(instance),
 	}
 	// SC_MANAGER_CONNECT and query-only service access work without elevation.

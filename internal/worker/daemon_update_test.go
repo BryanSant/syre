@@ -41,7 +41,7 @@ func publishTestRelease(t *testing.T) (*release.TestSite, release.Signed, string
 	if err != nil {
 		t.Fatal(err)
 	}
-	return site, signed, filepath.Join(site.Dir, "0.6.0", release.ArchiveName("0.6.0", updatePlatform()))
+	return site, signed, filepath.Join(site.Dir, "0.6.0", release.SyredArchiveName("0.6.0", updatePlatform()))
 }
 
 // serveChunks answers the daemon's chunk requests from archive until it reports a state
@@ -119,6 +119,29 @@ func TestDaemonSelfUpdateRejectsForgedSums(t *testing.T) {
 	st := serveChunks(t, hc, archive, protocol.UpdateStateRestarting, protocol.UpdateStateFailed)
 	if st.State != protocol.UpdateStateFailed {
 		t.Fatalf("forged sums accepted: %+v", st)
+	}
+	if got, _ := os.ReadFile(exe); string(got) != "old syred" {
+		t.Fatalf("installed syred changed: %q", got)
+	}
+}
+
+// A daemon updates only from the daemon-only archive, never the combined one.
+func TestDaemonSelfUpdateRefusesCombinedArchive(t *testing.T) {
+	exe := fakeInstall(t)
+	site, signed, _ := publishTestRelease(t)
+	combined := filepath.Join(site.Dir, "0.6.0", release.ArchiveName("0.6.0", updatePlatform()))
+	hub := newFakeHub(t)
+	_, _ = startTestDaemonWith(t, hub, nil, func(d *Daemon) { d.SetVersion("0.5.0") })
+	hc := hub.accept(t)
+	hc.waitFor(t, 10*time.Second, "hello", isType(protocol.MsgWorkerHello))
+	fi, _ := os.Stat(combined)
+	hc.send(t, protocol.MsgWorkerUpdate, "", protocol.WorkerUpdate{
+		Version: "0.6.0", Archive: filepath.Base(combined), Size: fi.Size(),
+		Sums: string(signed.Raw), SumsSig: signed.Sig,
+	})
+	st := serveChunks(t, hc, combined, protocol.UpdateStateRestarting, protocol.UpdateStateFailed)
+	if st.State != protocol.UpdateStateFailed {
+		t.Fatalf("combined archive accepted: %+v", st)
 	}
 	if got, _ := os.ReadFile(exe); string(got) != "old syred" {
 		t.Fatalf("installed syred changed: %q", got)

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -52,7 +51,8 @@ func buildDSN(path string) string {
 	return path + sep + q.Encode()
 }
 
-// Open opens (or creates) a SQLite database at path, applies WAL pragmas, and runs migrations.
+// Open opens (or creates) a SQLite database at path, applies WAL pragmas, creates the
+// schema in a new database and refuses one made by a different build (ErrIncompatibleSchema).
 func Open(ctx context.Context, path string) (*SQLiteStore, error) {
 	db, err := sql.Open("sqlite", buildDSN(path))
 	if err != nil {
@@ -69,7 +69,7 @@ func Open(ctx context.Context, path string) (*SQLiteStore, error) {
 		return nil, fmt.Errorf("open sqlite %s: %w", path, err)
 	}
 
-	if err := runMigrations(ctx, db); err != nil {
+	if err := applySchema(ctx, db); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -89,14 +89,13 @@ func (s *SQLiteStore) Close() error {
 // timeLayout is a fixed-width UTC timestamp layout. Unlike time.RFC3339Nano it
 // never strips trailing fractional zeros, so stored values sort correctly as
 // text (RFC3339Nano would order "...05.5Z" before "...05Z" because '.' < 'Z').
-// Every write goes through formatTime; migration 008 rewrites legacy rows.
+// Every write goes through formatTime.
 const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 func formatTime(t time.Time) string {
 	return t.UTC().Format(timeLayout)
 }
 
-// parseTime accepts both the fixed-width layout and legacy RFC3339(Nano) values.
 // parseTimePtr parses a nullable timestamp column (nil when NULL or empty).
 func parseTimePtr(v sql.NullString) *time.Time {
 	if !v.Valid || v.String == "" {
@@ -106,11 +105,9 @@ func parseTimePtr(v sql.NullString) *time.Time {
 	return &t
 }
 
+// parseTime parses a timestamp written by formatTime (the zero time if it is not one).
 func parseTime(v string) time.Time {
-	t, err := time.Parse(time.RFC3339Nano, v)
-	if err != nil {
-		t, _ = time.Parse(time.RFC3339, v)
-	}
+	t, _ := time.Parse(timeLayout, v)
 	return t
 }
 
@@ -485,6 +482,16 @@ func (s *SQLiteStore) MarkStaleWorkersOffline(ctx context.Context, cutoff time.T
 }
 
 func (s *SQLiteStore) CreateTask(ctx context.Context, t store.Task) error {
+	return s.insertTask(ctx, t, store.TaskStartSpec{})
+}
+
+// CreateTaskWithStartSpec inserts a task together with its start spec in one statement,
+// so the scheduler never sees the task without its selector and payload.
+func (s *SQLiteStore) CreateTaskWithStartSpec(ctx context.Context, t store.Task, spec store.TaskStartSpec) error {
+	return s.insertTask(ctx, t, spec)
+}
+
+func (s *SQLiteStore) insertTask(ctx context.Context, t store.Task, spec store.TaskStartSpec) error {
 	if t.CreatedAt.IsZero() {
 		t.CreatedAt = time.Now().UTC()
 	}
@@ -528,6 +535,10 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, t store.Task) error {
 	if t.CompletedAt != nil {
 		completedAt = formatTime(*t.CompletedAt)
 	}
+	pinned := 0
+	if spec.WorkerPinned {
+		pinned = 1
+	}
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO tasks (
@@ -535,13 +546,15 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, t store.Task) error {
 			agent, model, session_kind, workdir, effective_dir, branch, mode, origin, permission_mode,
 			orphan_policy, prompt, status, summary, git_summary_json, digest_json, exit_code,
 			cause_json, suspended_by, parent_chat_id, title, ticket_id, ticket_title,
-			created_at, started_at, completed_at, work_key, work_kind
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			created_at, started_at, completed_at, work_key, work_kind,
+			selector_json, start_payload_json, worker_pinned
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, t.ID, t.SID, workerID, t.ProjectID, t.RepoID,
 		t.Agent, t.Model, t.SessionKind, t.Workdir, t.EffectiveDir, t.Branch, t.Mode, t.Origin, string(t.PermissionMode),
 		t.OrphanPolicy, t.Prompt, t.Status, t.Summary, t.GitSummaryJSON, t.DigestJSON, t.ExitCode,
 		causeJSON(t.Cause), t.SuspendedBy, t.ParentChatID, t.Title, t.TicketID, t.TicketTitle,
-		formatTime(t.CreatedAt), startedAt, completedAt, t.WorkKey, t.WorkKind)
+		formatTime(t.CreatedAt), startedAt, completedAt, t.WorkKey, t.WorkKind,
+		spec.SelectorJSON, spec.PayloadJSON, pinned)
 	return err
 }
 
@@ -1485,17 +1498,6 @@ func (s *SQLiteStore) DeleteMemory(ctx context.Context, scope, key string) error
 	n, _ := res.RowsAffected()
 	if n == 0 {
 		return store.ErrNotFound
-	}
-	return nil
-}
-
-// BackupTo writes a consistent copy of the database to path (VACUUM INTO): the hub
-// keeps one before a self-update, so a rollback can restore it (SYR-Y59BQ). An existing
-// file at path is replaced.
-func (s *SQLiteStore) BackupTo(ctx context.Context, path string) error {
-	_ = os.Remove(path)
-	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
-		return fmt.Errorf("back up the database to %s: %w", path, err)
 	}
 	return nil
 }

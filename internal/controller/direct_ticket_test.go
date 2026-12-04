@@ -48,9 +48,9 @@ func (d *directTicketHarness) start(t *testing.T, title, ticketID string) Dispat
 	} else {
 		body["ticket_id"] = ticketID
 	}
-	code, raw := d.cs.api(t, http.MethodPost, "/api/sessions", body)
+	code, raw := d.cs.api(t, http.MethodPost, "/api/tasks", body)
 	if code != http.StatusCreated {
-		t.Fatalf("POST /api/sessions: %d %s", code, raw)
+		t.Fatalf("POST /api/tasks: %d %s", code, raw)
 	}
 	var res DispatchResult
 	if err := json.Unmarshal(raw, &res); err != nil {

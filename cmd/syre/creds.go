@@ -12,11 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/syrehome"
-	"go.yaml.in/yaml/v3"
 )
 
 // How the syre CLI finds a hub and a credential without anyone copying a token:
@@ -44,23 +42,23 @@ func configDir() (string, error) { return syrehome.ConfigDir() }
 
 // savedCredential is one hub's device credential.
 type savedCredential struct {
-	Token     string    `yaml:"token" json:"token"`
-	DeviceSID string    `yaml:"device,omitempty" json:"device,omitempty"`
-	Name      string    `yaml:"name,omitempty" json:"name,omitempty"`
-	SavedAt   time.Time `yaml:"saved_at,omitempty" json:"saved_at,omitzero"`
+	Token     string    `json:"token"`
+	DeviceSID string    `json:"device,omitempty"`
+	Name      string    `json:"name,omitempty"`
+	SavedAt   time.Time `json:"saved_at,omitzero"`
 }
 
 // credentialsFile maps hub URLs to device credentials.
 type credentialsFile struct {
 	// Current is the hub commands use when no --url or $SYRE_URL is given.
-	Current string                     `yaml:"current,omitempty" json:"current,omitempty"`
-	Hubs    map[string]savedCredential `yaml:"hubs,omitempty" json:"hubs,omitempty"`
+	Current string                     `json:"current,omitempty"`
+	Hubs    map[string]savedCredential `json:"hubs,omitempty"`
 }
 
 // localHub is what `syre serve` records so the CLI on the same machine finds it.
 type localHub struct {
-	URL        string `yaml:"url" json:"url"`
-	TokensFile string `yaml:"tokens_file" json:"tokens_file"`
+	URL        string `json:"url"`
+	TokensFile string `json:"tokens_file"`
 }
 
 // normalizeHubURL canonicalizes a hub URL for use as a key ("hub:8420" → "http://hub:8420").
@@ -93,20 +91,12 @@ func isLoopbackURL(raw string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// decodeState supports JSON and state files written by older Syre versions.
-func decodeState(path string, raw []byte, dst any) error {
-	if filepath.Ext(path) == ".json" {
-		return json.Unmarshal(raw, dst)
-	}
-	return yaml.Unmarshal(raw, dst)
-}
-
 func readStateFile(path string, v any) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	return decodeState(path, raw, v)
+	return json.Unmarshal(raw, v)
 }
 
 func writePrivateJSON(path string, v any) error {
@@ -124,7 +114,7 @@ func loadCredentials() (credentialsFile, string, error) {
 		return c, "", err
 	}
 	path := filepath.Join(dir, credentialsFileName)
-	if err := readStateFile(config.LegacyPath(path, filepath.Join(dir, "credentials.yaml")), &c); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := readStateFile(path, &c); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return c, path, fmt.Errorf("read %s: %w", path, err)
 	}
 	if c.Hubs == nil {
@@ -143,8 +133,7 @@ func saveCredentials(c credentialsFile, path string) error {
 func loadLocalHub() localHub {
 	var h localHub
 	if dir, err := configDir(); err == nil {
-		path := config.LegacyPath(filepath.Join(dir, localHubFileName), filepath.Join(dir, "local-hub.yaml"))
-		_ = readStateFile(path, &h)
+		_ = readStateFile(filepath.Join(dir, localHubFileName), &h)
 	}
 	return h
 }

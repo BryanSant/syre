@@ -179,7 +179,6 @@ export interface SubagentActivity {
 }
 
 export type LoadLevel = 'light' | 'medium' | 'heavy';
-export type HeatLevel = LoadLevel | 'cool' | 'warm' | 'hot';
 export type HeatCause = 'cpu' | 'mem' | 'gpu' | 'slots';
 
 /** A machine's smoothed 0..1 load score (Worker.heat). */
@@ -188,7 +187,7 @@ export interface WorkerHeat {
   score: number;
   /** Latest unsmoothed score. */
   raw: number;
-  level: HeatLevel;
+  level: LoadLevel;
   /** The component dominating the raw score. */
   cause: HeatCause;
   components?: Partial<Record<HeatCause, number>>;
@@ -229,8 +228,8 @@ export const MACHINE_HISTORY_RETENTION =
   'Machine history keeps every sample for 12 hours, hourly summaries for 30 days and daily summaries for a year.';
 
 /** Heat thresholds (documented in docs/design/activity.md). */
-export const HEAT_WARM_AT = 0.4;
-export const HEAT_HOT_AT = 0.75;
+export const HEAT_MEDIUM_AT = 0.4;
+export const HEAT_HEAVY_AT = 0.75;
 
 /** Which bucket a session counts in for a project's counts. */
 export type WorkBucket = 'running' | 'queued' | 'awaiting_decision' | 'blocked' | 'done';

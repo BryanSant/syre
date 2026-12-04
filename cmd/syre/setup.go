@@ -233,7 +233,7 @@ func configHubURL(hubConfig string) string {
 // setupHubConfig is the hub's config in the Syre home cfgDir: `syre serve` reads it
 // without --config, and `syre setup` writes it.
 func setupHubConfig(cfgDir string) string {
-	return (setup.Layout{HubDir: cfgDir}).ExistingHubConfigPath()
+	return (setup.Layout{HubDir: cfgDir}).HubConfigPath()
 }
 
 // hubConfigName is the hub config's name in the Syre home.
@@ -244,7 +244,7 @@ const hubConfigName = "hub.toml"
 // machine last recorded.
 func hubTokensFiles(l setup.Layout) []string {
 	files := []string{filepath.Join(l.HubDir, tokensFileName)}
-	if cfg, err := loadServeConfig(l.ExistingHubConfigPath()); err == nil {
+	if cfg, err := loadServeConfig(l.HubConfigPath()); err == nil {
 		files = append(files, resolveTokensFile(cfg))
 	}
 	if f := loadLocalHub().TokensFile; f != "" {

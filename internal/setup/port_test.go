@@ -220,7 +220,7 @@ func TestPinPortKeepsTheFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := PinHubPort(path, path, ":8423"); err != nil {
+	if err := PinHubPort(path, ":8423"); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, path); !strings.HasSuffix(got, original) {
@@ -310,7 +310,7 @@ func TestSetupRecordsSyredHome(t *testing.T) {
 	t.Run("one the user set is kept", func(t *testing.T) {
 		f := newFixture(t, "linux")
 		f.run(t)
-		if err := updateHubConfig(f.s.Layout.HubConfigPath(), f.s.Layout.HubConfigPath(), "syred_home = \"/elsewhere\"\n"); err != nil {
+		if err := updateHubConfig(f.s.Layout.HubConfigPath(), "syred_home = \"/elsewhere\"\n"); err != nil {
 			t.Fatal(err)
 		}
 		f.s.Layout.SyredHome = filepath.Join(t.TempDir(), "syre-dev")
@@ -319,26 +319,4 @@ func TestSetupRecordsSyredHome(t *testing.T) {
 			t.Fatalf("syred_home %q", got)
 		}
 	})
-}
-
-func TestSetupMigratesLegacyHubConfig(t *testing.T) {
-	f := newFixture(t, "linux")
-	l := f.s.Layout
-	if err := os.MkdirAll(l.HubDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	legacy := filepath.Join(l.HubDir, "hub.yaml")
-	const original = "listen_addr: '127.0.0.1:8423'\ndb_path: custom.db\norchestrator:\n  provider: anthropic\n"
-	if err := os.WriteFile(legacy, []byte(original), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f.run(t)
-	if got := listenAddrOf(t, f); got != "127.0.0.1:8423" {
-		t.Fatalf("listen_addr = %q", got)
-	}
-	got := readFile(t, l.HubConfigPath())
-	contains(t, got, "db_path = ", "custom.db", "[orchestrator]", "anthropic")
-	if got := readFile(t, legacy); got != original {
-		t.Fatalf("legacy config changed: %q", got)
-	}
 }

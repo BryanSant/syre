@@ -81,25 +81,36 @@ func TestMetricHistoryFromHeartbeats(t *testing.T) {
 	}
 }
 
-func TestRetentionPutKeepsUnsentMetricsPeriods(t *testing.T) {
+func TestRetentionPutRequiresFullBody(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	if err := cs.st.SetSettings(ctx, map[string]string{settingRetentionMetrics: "5", settingRetentionMetricsHour: "60"}); err != nil {
 		t.Fatal(err)
 	}
-	// An older PWA sends only the periods it knows.
+	// A body without the metrics periods is rejected; nothing is filled from saved values.
+	code, _ := cs.api(t, http.MethodPut, "/api/storage/retention", map[string]any{
+		"detail_days": 30, "fleet_days": 90, "fleet_summary_days": 365, "usage_days": 30, "usage_daily_days": 365,
+	})
+	if code != http.StatusBadRequest {
+		t.Fatalf("partial body accepted: %d", code)
+	}
 	code, raw := cs.api(t, http.MethodPut, "/api/storage/retention", map[string]any{
 		"detail_days": 30, "fleet_days": 90, "fleet_summary_days": 365, "usage_days": 30, "usage_daily_days": 365,
+		"metrics_days": 3, "metrics_hourly_days": 45,
 	})
 	if code != http.StatusOK {
 		t.Fatalf("put: %d %s", code, raw)
 	}
 	kv, _ := cs.st.GetAllSettings(ctx)
-	if r := retentionFromSettings(kv); r.MetricsDays != 5 || r.MetricsHourlyDays != 60 {
+	if r := retentionFromSettings(kv); r.MetricsDays != 3 || r.MetricsHourlyDays != 45 {
 		t.Fatalf("metrics periods = %d/%d", r.MetricsDays, r.MetricsHourlyDays)
 	}
-	if code, _ := cs.api(t, http.MethodPut, "/api/storage/retention", map[string]any{"metrics_hourly_days": 3}); code != http.StatusBadRequest {
+	code, _ = cs.api(t, http.MethodPut, "/api/storage/retention", map[string]any{
+		"detail_days": 30, "fleet_days": 90, "fleet_summary_days": 365, "usage_days": 30, "usage_daily_days": 365,
+		"metrics_days": 2, "metrics_hourly_days": 3,
+	})
+	if code != http.StatusBadRequest {
 		t.Fatalf("hourly history under a week accepted: %d", code)
 	}
 }

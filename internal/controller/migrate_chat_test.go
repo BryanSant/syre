@@ -108,7 +108,7 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 	for _, name := range repoNames {
 		origin := filepath.Join(t.TempDir(), name+"-origin")
 		initTestGitRepo(t, origin, "main")
-		if err := r.st.CreateRepo(ctx, store.Repo{ProjectID: r.proj.ID, Name: name, RemoteURL: origin, DefaultBranch: "main"}); err != nil {
+		if err := r.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{r.proj.ID}, Name: name, RemoteURL: origin, DefaultBranch: "main"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -212,8 +212,8 @@ func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Ticket, old store
 		(cs.AgentSessionID != "" && cs.AgentSessionID == oldCS.AgentSessionID) {
 		t.Fatalf("new chat %+v (old %q) %v", cs, oldCS.AgentSessionID, err)
 	}
-	if res.Resumed || !strings.Contains(res.ResumeNote, "new session") {
-		t.Fatalf("resume %v %q", res.Resumed, res.ResumeNote)
+	if !strings.Contains(res.ResumeNote, "new session") {
+		t.Fatalf("resume note %q", res.ResumeNote)
 	}
 	// The handoff note is the new chat's first message.
 	evs, _ := r.st.ListChatEvents(ctx, cs.ID, 0, 100)

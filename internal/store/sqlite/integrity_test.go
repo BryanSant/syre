@@ -30,7 +30,7 @@ func TestDeleteWorkerClearsTaskReferences(t *testing.T) {
 	if err := st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", HostGroup: "g", OS: "linux", Arch: "amd64", Status: "online"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateRepo(ctx, store.Repo{ID: "r1", ProjectID: store.DefaultProjectID, Name: "r", RemoteURL: "https://github.com/org/r.git"}); err != nil {
+	if err := st.CreateRepo(ctx, store.Repo{ID: "r1", ProjectIDs: []string{store.DefaultProjectID}, Name: "r", RemoteURL: "https://github.com/org/r.git"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.CreateTask(ctx, store.Task{ID: "t1", WorkerID: "w1", RepoID: "r1", Agent: "claude", Workdir: "/r", Prompt: "p"}); err != nil {

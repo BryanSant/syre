@@ -40,9 +40,9 @@ Syre app window.
   margin covers an update's restart). When an update replaces its binary, it hands over to
   a tray on the new one.
 - **Status**: the menu shows `syre tray-status --json` (the fleet, from this machine's hub,
-  with each machine's smoothed load and `active/max`, plus a pending update) or `syred
+  with each machine's smoothed load and active sessions, plus a pending update) or `syred
   tray-status --json` (this machine's link state file: the hub link, load computed from its
-  latest vitals, slots). It is refreshed every 10 s and when the menu opens. The tray itself
+  latest vitals, active sessions). It is refreshed every 10 s and when the menu opens. The tray itself
   holds no credentials.
 - **Actions**: `syre open [--path /settings | /updates | /fleet/<sid>]`. The path reaches the
   app as `syre://open<path>` (Syre.app), through a short-lived file the running app takes
@@ -57,8 +57,8 @@ Syre app window.
   over stdin and stdout.
 - **Windows**: pure Go Win32, a message-only window and `Shell_NotifyIcon`. The icon is the
   crown in white on a dark taskbar and black on a light one, and follows theme changes. The
-  menu is a `TrackPopupMenu`, the confirmation a `MessageBoxW`. The WebView2 app no longer
-  has a tray icon of its own.
+  menu is a `TrackPopupMenu`, the confirmation a `MessageBoxW`. The WebView2 app has no
+  tray icon of its own.
 - **Linux**: pure Go D-Bus, `org.kde.StatusNotifierItem` with a `com.canonical.dbusmenu`
   menu (`godbus/dbus/v5`). It re-registers when the panel restarts, and exits quietly
   without a StatusNotifierWatcher. The icon is a symbolic SVG in `IconThemePath` (panels

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -171,14 +172,12 @@ type Project struct {
 }
 
 // Repo is a fleet-wide repository registry entry keyed by RemoteURL (docs/design/work.md),
-// linked many-to-many to Projects via project_repos. ProjectID is populated as the first
-// linked project for backwards compatibility; ProjectIDs holds all linked project IDs.
+// linked many-to-many to Projects via project_repos; ProjectIDs holds all linked project IDs.
 // Per-machine checkouts and worktrees are reported as daemon facts, not stored here.
 type Repo struct {
 	ID            string    `json:"id"`
 	SID           string    `json:"sid"`
-	ProjectID     string    `json:"project_id"`
-	ProjectIDs    []string  `json:"project_ids,omitempty"`
+	ProjectIDs    []string  `json:"project_ids"`
 	Name          string    `json:"name"`
 	RemoteURL     string    `json:"remote_url"`
 	DefaultBranch string    `json:"default_branch,omitempty"`
@@ -193,20 +192,12 @@ func (r Repo) HasProject(projectID string) bool {
 	if projectID == "" {
 		return false
 	}
-	for _, pid := range r.ProjectIDs {
-		if pid == projectID {
-			return true
-		}
-	}
-	return len(r.ProjectIDs) == 0 && r.ProjectID == projectID
+	return slices.Contains(r.ProjectIDs, projectID)
 }
 
 // NonDefaultProjectIDs returns the unique non-default project IDs linked to this repo.
 func (r Repo) NonDefaultProjectIDs() []string {
 	ids := r.ProjectIDs
-	if len(ids) == 0 && r.ProjectID != "" {
-		ids = []string{r.ProjectID}
-	}
 	var out []string
 	seen := make(map[string]struct{}, len(ids))
 	for _, pid := range ids {
@@ -337,7 +328,7 @@ type AuditEvent struct {
 	ID        int64     `json:"id"`
 	CreatedAt time.Time `json:"created_at"`
 	User      string    `json:"user"`
-	Source    string    `json:"source,omitempty"` // "rest" | "ws" | "mcp" | "orchestrator" | "cli" | "legacy"
+	Source    string    `json:"source,omitempty"` // "rest" | "ws" | "mcp" | "orchestrator" | "cli" | "autopilot"
 	Action    string    `json:"action"`           // e.g. "task.steer", "task.cancel", "task.take_control"
 	WorkerID  string    `json:"worker_id,omitempty"`
 	WorkerSID string    `json:"worker_sid,omitempty"`
@@ -460,7 +451,7 @@ type ChatSession struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 
-	// Agent chat fields (migration 012). Backend is ChatBackendAgent unless set.
+	// Agent chat fields. Backend is ChatBackendAgent unless set.
 	Backend        string `json:"backend"`
 	WorkerID       string `json:"worker_id,omitempty"`
 	Agent          string `json:"agent,omitempty"`
@@ -808,6 +799,9 @@ type Store interface {
 
 	// Create* insert a record; an empty ID gets a new UUIDv7 and an empty SID a fresh sid.
 	CreateTask(ctx context.Context, t Task) error
+	// CreateTaskWithStartSpec inserts a task and its start spec atomically (a queued
+	// task the scheduler places must never be visible without its spec).
+	CreateTaskWithStartSpec(ctx context.Context, t Task, spec TaskStartSpec) error
 	// UpsertExternalTask creates or updates the discovered session keyed by (WorkerID,
 	// ExternalID) and returns its task id (id and sid minted on first sight; t.ID and
 	// t.SID are ignored) and its previous status ("" when new). t.Cause is stored.
@@ -847,7 +841,6 @@ type Store interface {
 	ListTasks(ctx context.Context, status, workerID string, limit int) ([]Task, error)
 
 	// Task placement persistence and atomic scheduling transitions.
-	SetTaskStartSpec(ctx context.Context, taskID string, spec TaskStartSpec) error
 	GetTaskStartSpec(ctx context.Context, taskID string) (TaskStartSpec, error)
 	ClaimQueuedTask(ctx context.Context, taskID, workerID string, cause Cause) (bool, error)
 	RequeueTask(ctx context.Context, taskID, summary string, keepWorker bool, cause Cause) (bool, error)

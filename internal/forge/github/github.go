@@ -676,11 +676,6 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 	return out, nil
 }
 
-func (c *Client) CompareURL(r forge.Repo, head, base string) string {
-	return fmt.Sprintf("https://%s/%s/%s/compare/%s...%s?expand=1",
-		r.Host, r.Owner, r.Name, url.PathEscape(base), url.PathEscape(head))
-}
-
 func nextLinkURL(linkHeader string) string {
 	for _, part := range strings.Split(linkHeader, ",") {
 		part = strings.TrimSpace(part)

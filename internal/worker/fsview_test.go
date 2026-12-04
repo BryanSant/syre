@@ -30,11 +30,8 @@ func TestFSReadContainment(t *testing.T) {
 	if err := os.Symlink(filepath.Join(sibling, "secret.txt"), filepath.Join(root, "escape")); err != nil {
 		t.Skip("no symlinks:", err)
 	}
-	roots := []string{root}
-
-	// Without daemon allowed_roots, any readable regular file is allowed (even outside
-	// req.Roots or when req.Roots is empty/unexpanded like "~").
-	res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub", "a.txt"), Roots: roots}, nil)
+	// Without daemon allowed_roots, any readable regular file is allowed.
+	res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub", "a.txt")}, nil)
 	if res.Code != "" || res.Content != "hello" || res.Size != 5 {
 		t.Fatalf("inside = %+v", res)
 	}
@@ -43,23 +40,23 @@ func TestFSReadContainment(t *testing.T) {
 		"symlink":        filepath.Join(root, "escape"),
 		"dot-dot":        filepath.Join(root, "sub") + string(filepath.Separator) + ".." + string(filepath.Separator) + ".." + string(filepath.Separator) + "syre2" + string(filepath.Separator) + "secret.txt",
 	} {
-		if res := fsRead(protocol.FSReadRequest{Path: path, Roots: []string{"~"}}, nil); res.Code != "" || res.Content != "no" {
+		if res := fsRead(protocol.FSReadRequest{Path: path}, nil); res.Code != "" || res.Content != "no" {
 			t.Errorf("%s without allowed_roots: %+v", name, res)
 		}
 	}
-	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(sibling, "nope.txt"), Roots: roots}, nil); res.Code != protocol.FSReadNotFound {
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(sibling, "nope.txt")}, nil); res.Code != protocol.FSReadNotFound {
 		t.Errorf("missing without allowed_roots = %+v", res)
 	}
-	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "nope.txt"), Roots: roots}, nil); res.Code != protocol.FSReadNotFound {
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "nope.txt")}, nil); res.Code != protocol.FSReadNotFound {
 		t.Errorf("missing = %+v", res)
 	}
-	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub"), Roots: roots}, nil); res.Code != protocol.FSReadIsDir {
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "sub")}, nil); res.Code != protocol.FSReadIsDir {
 		t.Errorf("dir = %+v", res)
 	}
-	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "bin"), Roots: roots}, nil); !res.Binary || res.Content != "" {
+	if res := fsRead(protocol.FSReadRequest{Path: filepath.Join(root, "bin")}, nil); !res.Binary || res.Content != "" {
 		t.Errorf("binary = %+v", res)
 	}
-	if res := fsRead(protocol.FSReadRequest{Path: "sub/a.txt", Roots: roots}, nil); res.Code != protocol.FSReadInvalid {
+	if res := fsRead(protocol.FSReadRequest{Path: "sub/a.txt"}, nil); res.Code != protocol.FSReadInvalid {
 		t.Errorf("relative = %+v", res)
 	}
 	// When the daemon configures allowed_roots, reads are confined to those roots.
@@ -78,7 +75,7 @@ func TestFSReadContainment(t *testing.T) {
 	}
 	big := filepath.Join(root, "big.txt")
 	write(big, strings.Repeat("é", protocol.ToolFileReadMax))
-	if res := fsRead(protocol.FSReadRequest{Path: big, Roots: roots}, nil); !res.Truncated || len(res.Content) > protocol.ToolFileReadMax || !strings.HasPrefix(strings.Repeat("é", protocol.ToolFileReadMax), res.Content) {
+	if res := fsRead(protocol.FSReadRequest{Path: big}, nil); !res.Truncated || len(res.Content) > protocol.ToolFileReadMax || !strings.HasPrefix(strings.Repeat("é", protocol.ToolFileReadMax), res.Content) {
 		t.Errorf("big: truncated %v, %d bytes", res.Truncated, len(res.Content))
 	}
 }
@@ -215,28 +212,26 @@ func TestFSImageContainmentAndCap(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "xss.svg"), []byte("<svg><script>alert(1)</script></svg>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	roots := []string{root}
-
-	res := fsImage(protocol.FSImageRequest{Path: shot, Roots: roots}, nil)
+	res := fsImage(protocol.FSImageRequest{Path: shot}, nil)
 	if res.Code != "" || res.MediaType != "image/png" || len(res.Data) != len(png) || res.Size != int64(len(png)) {
 		t.Fatalf("valid png = %+v", res)
 	}
-	if res := fsImage(protocol.FSImageRequest{Path: shot, Roots: roots, MaxBytes: 10}, nil); res.Code != protocol.FSReadTooLarge {
+	if res := fsImage(protocol.FSImageRequest{Path: shot, MaxBytes: 10}, nil); res.Code != protocol.FSReadTooLarge {
 		t.Errorf("too large = %+v", res)
 	}
-	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(sibling, "secret.png"), Roots: roots}, nil); res.Code != "" || res.MediaType != "image/png" {
-		t.Errorf("outside session root without allowed_roots = %+v", res)
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(sibling, "secret.png")}, nil); res.Code != "" || res.MediaType != "image/png" {
+		t.Errorf("outside without allowed_roots = %+v", res)
 	}
 	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(sibling, "secret.png")}, []string{root}); res.Code != protocol.FSReadOutside {
 		t.Errorf("outside allowed_roots = %+v", res)
 	}
-	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "nope.png"), Roots: roots}, nil); res.Code != protocol.FSReadNotFound {
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "nope.png")}, nil); res.Code != protocol.FSReadNotFound {
 		t.Errorf("missing = %+v", res)
 	}
-	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "not.txt"), Roots: roots}, nil); res.Code != protocol.FSReadInvalid {
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "not.txt")}, nil); res.Code != protocol.FSReadInvalid {
 		t.Errorf("text file = %+v", res)
 	}
-	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "xss.svg"), Roots: roots}, nil); res.Code != protocol.FSReadInvalid {
+	if res := fsImage(protocol.FSImageRequest{Path: filepath.Join(root, "xss.svg")}, nil); res.Code != protocol.FSReadInvalid {
 		t.Errorf("svg file = %+v", res)
 	}
 }
@@ -258,7 +253,7 @@ func TestFSReadFileTypesAndOriginalBytes(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			req := protocol.FSReadRequest{Path: path, Roots: []string{root}}
+			req := protocol.FSReadRequest{Path: path}
 			meta := fsRead(req, nil)
 			if meta.Code != "" || meta.MediaType != tc.media || meta.Binary != tc.binary ||
 				meta.Size != int64(len(tc.data)) || meta.Modified == "" || meta.Version == "" {

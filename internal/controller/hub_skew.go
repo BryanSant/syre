@@ -23,7 +23,7 @@ func (h *Hub) observeSkew(wc *workerConn, env protocol.Envelope, now time.Time) 
 	case env.Seq == 0:
 		wc.skew.Observe(env.TS, now)
 	default:
-		return false // a spooled record from an older daemon: stamped when spooled, not sent
+		return false // a spooled record without its send stamp says nothing about the clock
 	}
 	off, ok := wc.skew.Offset()
 	if !ok {

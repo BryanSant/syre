@@ -15,7 +15,6 @@ const (
 	MsgWorkerDirectives = "worker.directives"
 	MsgWorkerHeartbeat  = "worker.heartbeat"
 	MsgWorkerFacts      = "worker.facts"
-	MsgWorkerQuotas     = "worker.quotas"
 	MsgExternalSession  = "worker.external_session"
 	// MsgWorkerPorts carries the listening ports (WorkerPortsPayload): sent every few
 	// minutes and as the reply (same envelope id) to MsgWorkerPortsRequest.
@@ -76,8 +75,8 @@ const (
 	MsgFSListResult = "fs.list.result"
 	// MsgFSRoots, MsgFSRead and MsgFSImage (hub -> worker, answered with the same type
 	// and id) serve the file viewer (SYR-AGZBX, SYR-4BX4X) and chat image thumbnails
-	// (SYR-5FQ0H): a session's repo roots and home, one text file's current content, and
-	// one bounded image file inside a session's folders.
+	// (SYR-5FQ0H): a session's repo roots and home, one file's current content, and one
+	// bounded image file on the session's machine.
 	MsgFSRoots            = "fs.roots"
 	MsgFSRead             = "fs.read"
 	MsgFSImage            = "fs.image"
@@ -166,7 +165,7 @@ type Envelope struct {
 	// not spooled). See spool.go.
 	Seq uint64 `json:"seq,omitzero"`
 	// Sent is when the daemon streamed a spooled record, on the daemon's clock (zero:
-	// not spooled, or a daemon from before SYR-Q73K8). Sent minus the payload's own
+	// not spooled). Sent minus the payload's own
 	// time is how long the record waited, measured on one clock.
 	Sent    time.Time      `json:"sent,omitzero"`
 	Type    string         `json:"type"`
@@ -548,21 +547,6 @@ type WorkerHeartbeatPayload struct {
 	Samples int `json:"samples,omitzero"`
 }
 
-type SubscriptionQuota struct {
-	Provider    string     `json:"provider"`               // "claude" | "agy" | "codex" | "grok"
-	Label       string     `json:"label"`                  // "Claude", "Antigravity", "Codex", "Grok", "Cursor Models"
-	WindowLabel string     `json:"window_label,omitempty"` // "5h", "8h", "7d", ""
-	UsedPercent float64    `json:"used_percent"`           // 0..100
-	ResetAt     *time.Time `json:"reset_at,omitzero"`
-	Source      string     `json:"source,omitempty"` // "probe" | "hook" | "manual"
-	WorkerID    string     `json:"worker_id,omitempty"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-}
-
-type WorkerQuotasPayload struct {
-	Quotas []SubscriptionQuota `json:"quotas"`
-}
-
 // ExternalSessionPayload reports a coding agent session launched outside Syre
 // (discovered via agent hooks or lightweight passive process/transcript inspection).
 type ExternalSessionPayload struct {
@@ -595,8 +579,9 @@ type ExternalSessionPayload struct {
 	Client string `json:"client,omitempty"`
 	// Activity says whether a transcript-observed report carries new work: ActivityNew
 	// for a new prompt or step read since the session's previous report, ActivityNone
-	// otherwise. A session that ended by its own report is reopened on the hub only by
-	// ActivityNew. "" (hooks, process scans, older workers) reopens as before.
+	// otherwise; syred sets it on every transcript-observed report. A session that ended
+	// by its own report is reopened on the hub only by ActivityNew. Hook and process-scan
+	// reports leave it "": it does not apply to them.
 	Activity string `json:"activity,omitempty"`
 	// ParentExternalID is the external_id of the owning parent session when this
 	// session was spawned inside another observed session's process tree (including
@@ -613,22 +598,6 @@ const (
 	ActivityNew  = "new"
 	ActivityNone = "none"
 )
-
-type UsageBucket struct {
-	Provider     string `json:"provider"`
-	Model        string `json:"model"`
-	InputTokens  int64  `json:"input_tokens"`
-	OutputTokens int64  `json:"output_tokens"`
-	Requests     int64  `json:"requests"`
-}
-
-type UsageSummary struct {
-	TotalInputTokens  int64               `json:"total_input_tokens"`
-	TotalOutputTokens int64               `json:"total_output_tokens"`
-	TotalRequests     int64               `json:"total_requests"`
-	ByProvider        []UsageBucket       `json:"by_provider"`
-	Quotas            []SubscriptionQuota `json:"quotas,omitempty"`
-}
 
 // TaskRepoBinding describes one repository bound to a ticket-backed task.
 type TaskRepoBinding struct {
@@ -766,11 +735,11 @@ type TaskEventPayload struct {
 	Meta    map[string]any `json:"meta,omitempty"`
 }
 
+// PtySubscribePayload subscribes to a terminal. A task's snapshot is always a
+// FramePtySnapshotLines, which says where it sits in the scrollback so the client can
+// page older lines in (SYR-HXACJ).
 type PtySubscribePayload struct {
 	TaskID string `json:"task_id"`
-	// Lines asks for the snapshot as FramePtySnapshotLines, which says where it sits in
-	// the scrollback so the client can page older lines in (SYR-HXACJ).
-	Lines bool `json:"lines,omitempty"`
 }
 
 const (
@@ -1237,16 +1206,15 @@ type FSRootsResult struct {
 // FileReadChunkMax bounds the bytes returned by one worker RPC.
 const FileReadChunkMax = 1 << 20
 
-// FSReadRequest reads Path on the worker (governed by OS permissions and, when
-// configured, the daemon's allowed_roots). Roots is retained for wire compatibility
-// with older workers. A nonzero Bytes requests original bytes at Offset for a
-// previously inspected Version.
+// FSReadRequest reads Path on the worker. The read is governed by OS permissions
+// and, when configured, confined to the daemon's allowed_roots; nothing else limits
+// it. A nonzero Bytes requests original bytes at Offset for a previously inspected
+// Version.
 type FSReadRequest struct {
-	Path    string   `json:"path"`
-	Roots   []string `json:"roots"`
-	Bytes   int64    `json:"bytes,omitempty"`
-	Offset  int64    `json:"offset,omitempty"`
-	Version string   `json:"version,omitempty"`
+	Path    string `json:"path"`
+	Bytes   int64  `json:"bytes,omitempty"`
+	Offset  int64  `json:"offset,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 // FS read failures (FSReadResult.Code, FSImageResult.Code).
@@ -1275,12 +1243,11 @@ type FSReadResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// FSImageRequest reads an image file at Path up to MaxBytes (default ChatImageMax).
-// Roots is retained for wire compatibility with older workers.
+// FSImageRequest reads an image file at Path up to MaxBytes (default ChatImageMax),
+// confined like FSReadRequest (OS permissions and the daemon's allowed_roots).
 type FSImageRequest struct {
-	Path     string   `json:"path"`
-	Roots    []string `json:"roots"`
-	MaxBytes int64    `json:"max_bytes,omitzero"`
+	Path     string `json:"path"`
+	MaxBytes int64  `json:"max_bytes,omitzero"`
 }
 
 // FSImageResult is an image file's bytes and MIME type, or a failure Code (FSRead*).
@@ -1336,9 +1303,7 @@ func IsTerminalTaskStatus(status string) bool {
 	}
 }
 
-// Host wake lock (Keep Awake) control plane. Both messages are additive: hubs that never
-// send host.wakelock and workers that never report host.wakelock.state are unaffected,
-// and older peers ignore message types they do not know.
+// Host wake lock (Keep Awake) control plane.
 const (
 	// MsgHostWakeLock (hub → worker) asks syred to hold or release an OS-level
 	// idle-sleep inhibitor. syred answers with MsgHostWakeLockState.

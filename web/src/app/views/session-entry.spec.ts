@@ -45,7 +45,7 @@ describe('entry point contexts (docs/design/work-context.md)', () => {
   });
 
   it('Chat on a repo: project and repo; machine detail: the machine', () => {
-    expect(repoContext({ id: 'r1', project_id: 'p1' } as Repo)).toEqual({ projectId: 'p1', repoIds: ['r1'] });
+    expect(repoContext({ id: 'r1', project_ids: ['p1'] } as Repo)).toEqual({ projectId: 'p1', repoIds: ['r1'] });
     expect(machineContext(worker('w1'))).toEqual({ workerId: 'w1' });
     expect(machineContext(null)).toEqual({});
   });

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -69,6 +70,12 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 		_ = conn.Close(websocket.StatusProtocolError, "invalid worker.hello")
 		return
 	}
+	// Admission derives a machine's capacity from these facts (deriveHardwareHardCap).
+	if f := hello.Worker.Facts; f == nil || (f.CPUCores <= 0 && f.RAMTotalMB <= 0) {
+		h.logger.Error("rejecting syred: worker.hello carries no machine facts", "worker_id", hello.Worker.ID, "name", hello.Worker.Name)
+		_ = conn.Close(websocket.StatusProtocolError, "worker.hello carries no machine facts")
+		return
+	}
 
 	// A connection is bound to exactly one machine (its credential's, or the one the
 	// hub attached to over SSH or the local socket): it cannot register as another.
@@ -115,13 +122,11 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 	now := time.Now().UTC()
 	factsJSON := ""
 	var factsUpdatedAt *time.Time
-	if hello.Worker.Facts != nil {
-		h.setWorkerCheckouts(hello.Worker.ID, hello.Worker.Facts.Checkouts)
-		if b, mErr := json.Marshal(hello.Worker.Facts, protocol.JSONOptions); mErr == nil {
-			factsJSON = string(b)
-			tNow := now
-			factsUpdatedAt = &tNow
-		}
+	h.setWorkerCheckouts(hello.Worker.ID, hello.Worker.Facts.Checkouts)
+	if b, mErr := json.Marshal(hello.Worker.Facts, protocol.JSONOptions); mErr == nil {
+		factsJSON = string(b)
+		tNow := now
+		factsUpdatedAt = &tNow
 	}
 	wModel := store.Worker{
 		ID:             hello.Worker.ID,
@@ -217,7 +222,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 		}
 		_, _ = h.setTaskStatus(ctx, at.TaskID, st, "", "", nil, causeWorker)
 		if hasSubs {
-			h.sendWorkerJSON(wc, protocol.MsgPtySubscribe, protocol.PtySubscribePayload{TaskID: at.TaskID, Lines: true})
+			h.sendWorkerJSON(wc, protocol.MsgPtySubscribe, protocol.PtySubscribePayload{TaskID: at.TaskID})
 		}
 	}
 
@@ -455,8 +460,6 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onWorkerPorts(wc, env)
 	case protocol.MsgWorkerFacts:
 		h.onWorkerFacts(ctx, wc, env)
-	case protocol.MsgWorkerQuotas:
-		h.onWorkerQuotas(ctx, wc, env)
 	case protocol.MsgExternalSession:
 		h.onExternalSession(ctx, wc, env)
 	case protocol.MsgExternalSessionJobs:
@@ -608,24 +611,73 @@ func (h *Hub) onWorkerFacts(ctx context.Context, wc *workerConn, env protocol.En
 	}
 }
 
-func (h *Hub) onWorkerQuotas(ctx context.Context, wc *workerConn, env protocol.Envelope) {
-	p, err := protocol.DecodePayload[protocol.WorkerQuotasPayload](env)
-	if err != nil {
+// storeCapabilityQuotas stores the usage windows of a worker's agent.capabilities report
+// as subscription quotas and pushes the new usage summary. Usage comes only from real
+// sources: engine probes (claude OAuth usage / rate_limit_event, codex
+// account/rateLimits, ...), copilot's own plan cache, and window state seen in live
+// chats.
+func (h *Hub) storeCapabilityQuotas(ctx context.Context, workerID string, accounts []protocol.AgentAccount) {
+	qs := quotasFromAccounts(accounts, workerID, time.Now().UTC())
+	if len(qs) == 0 {
 		return
 	}
-	for _, q := range p.Quotas {
-		_ = h.store.UpsertSubscriptionQuota(ctx, store.SubscriptionQuota{
-			Provider:    q.Provider,
-			Label:       q.Label,
-			WindowLabel: q.WindowLabel,
-			UsedPercent: q.UsedPercent,
-			ResetAt:     q.ResetAt,
-			Source:      q.Source,
-			WorkerID:    wc.id,
-			UpdatedAt:   q.UpdatedAt,
-		})
+	for _, q := range qs {
+		_ = h.store.UpsertSubscriptionQuota(ctx, q)
 	}
 	h.broadcastUsageSummary(ctx)
+}
+
+// quotasFromAccounts derives subscription quotas from reported account usage. Provider
+// is the account ID ("claude", "claude2"), so two subscriptions of one CLI are stored
+// separately (the quota key is provider + window).
+func quotasFromAccounts(accounts []protocol.AgentAccount, workerID string, now time.Time) []store.SubscriptionQuota {
+	var out []store.SubscriptionQuota
+	for _, a := range accounts {
+		if a.Agent == "mock" {
+			continue // scripted usage: shown in agent.capabilities only, never stored as a quota
+		}
+		for _, u := range a.Usage {
+			if u.Window == "" {
+				continue
+			}
+			pct := min(max(u.UsedPercent, 0), 100)
+			if u.State == "exhausted" && pct < 100 {
+				pct = 100
+			}
+			out = append(out, store.SubscriptionQuota{
+				Provider:    a.ID,
+				Label:       a.Label,
+				WindowLabel: cmp.Or(u.Label, quotaWindowLabel(u.Window)),
+				UsedPercent: pct,
+				ResetAt:     u.ResetsAt,
+				Source:      "probe",
+				WorkerID:    workerID,
+				UpdatedAt:   now,
+			})
+		}
+	}
+	return out
+}
+
+// quotaWindowLabel shortens capability window names to the labels the usage UI shows.
+func quotaWindowLabel(w string) string {
+	switch w {
+	case "five_hour":
+		return "5h"
+	case "seven_day":
+		return "7d"
+	case "daily":
+		return "1d"
+	case "monthly":
+		return "30d"
+	}
+	if rest, ok := strings.CutPrefix(w, "seven_day_"); ok {
+		return "7d " + rest
+	}
+	if rest, ok := strings.CutPrefix(w, "monthly_"); ok {
+		return rest
+	}
+	return w
 }
 
 func (h *Hub) onExternalSession(ctx context.Context, wc *workerConn, env protocol.Envelope) {
@@ -838,41 +890,9 @@ func (h *Hub) handleWorkerBinary(raw []byte) {
 	h.mu.Unlock()
 
 	msg := wsFrame{msgType: websocket.MessageBinary, data: frameCopy}
-	var plain *wsFrame
 	for _, c := range targets {
-		if ft == protocol.FramePtySnapshotLines && !c.wantsLineSnaps() {
-			if plain == nil {
-				plain = &wsFrame{msgType: websocket.MessageBinary, data: plainSnapshot(frameCopy)}
-			}
-			h.sendBrowser(c, *plain)
-			continue
-		}
 		h.sendBrowser(c, msg)
 	}
-}
-
-// plainSnapshot turns a FramePtySnapshotLines frame into the FramePtySnapshot a browser
-// that did not ask for line numbers reads.
-func plainSnapshot(frame []byte) []byte {
-	_, taskID, payload, err := protocol.DecodeFrame(frame)
-	if err != nil {
-		return frame
-	}
-	_, _, data, err := protocol.SplitSnapshotLines(payload)
-	if err != nil {
-		data = nil
-	}
-	out, err := protocol.EncodeFrame(protocol.FramePtySnapshot, taskID, data)
-	if err != nil {
-		return frame
-	}
-	return out
-}
-
-func (c *browserClient) wantsLineSnaps() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.lineSnaps
 }
 
 // RequestWorker sends a correlated control-plane RPC to a connected worker and awaits its reply.

@@ -15,29 +15,22 @@ const DefaultAIMDRecoveryWindow = 15 * time.Minute
 const MaxDerivedHardCap = 12
 
 // deriveHardwareHardCap computes a machine's concurrency hard_cap from its hardware
-// facts, manual policy cap, and legacy MaxConcurrent fallback (SYR-3BTDC).
-// When facts are absent (e.g. before worker.facts or in unit tests), falls back to
-// max(configuredMax, 1). Policy max_sessions clamps downward when set.
-func deriveHardwareHardCap(facts *protocol.MachineFacts, pol *protocol.MachinePolicy, configuredMax int) int {
-	hardCap := max(configuredMax, 1)
-	if facts != nil && (facts.CPUCores > 0 || facts.RAMTotalMB > 0) {
-		cpuCap := max(1, facts.CPUCores/2)
-		ramCap := max(1, int(facts.RAMTotalMB/4096))
-		if facts.CPUCores == 0 {
-			cpuCap = ramCap
-		}
-		if facts.RAMTotalMB == 0 {
-			ramCap = cpuCap
-		}
-		hw := min(cpuCap, ramCap)
-		if hw < 1 {
-			hw = 1
-		}
-		if hw > MaxDerivedHardCap {
-			hw = MaxDerivedHardCap
-		}
-		hardCap = hw
+// facts and manual policy cap (SYR-3BTDC). Every syred reports its facts in
+// worker.hello; a machine without them (no CPU cores and no RAM) gets 0 and is not
+// admitted. Policy max_sessions clamps downward when set.
+func deriveHardwareHardCap(facts *protocol.MachineFacts, pol *protocol.MachinePolicy) int {
+	if facts == nil || (facts.CPUCores <= 0 && facts.RAMTotalMB <= 0) {
+		return 0
 	}
+	cpuCap := max(1, facts.CPUCores/2)
+	ramCap := max(1, int(facts.RAMTotalMB/4096))
+	if facts.CPUCores == 0 {
+		cpuCap = ramCap
+	}
+	if facts.RAMTotalMB == 0 {
+		ramCap = cpuCap
+	}
+	hardCap := min(max(min(cpuCap, ramCap), 1), MaxDerivedHardCap)
 	if pol != nil && pol.MaxSessions > 0 && pol.MaxSessions < hardCap {
 		hardCap = pol.MaxSessions
 	}

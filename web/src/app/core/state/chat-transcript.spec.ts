@@ -147,11 +147,8 @@ describe('transcript reducer', () => {
     expect(s.items[1]).toMatchObject({ text: 'Background command "make" completed (exit code 0)' });
   });
 
-  it('splits legacy attachment trailers into file chips', () => {
-    const s = applyEvent(
-      emptyTranscript(FIXTURE_CHAT_ID),
-      ev('user_message', { text: 'see file\n\n[Attached files on host]\n- /tmp/x/a.png' }),
-    );
+  it('shows the event attachments as file chips', () => {
+    const s = applyEvent(emptyTranscript(FIXTURE_CHAT_ID), ev('user_message', { text: 'see file', attachments: ['/tmp/x/a.png'] }));
     expect(s.items[0]).toMatchObject({ text: 'see file', files: ['/tmp/x/a.png'] });
   });
 

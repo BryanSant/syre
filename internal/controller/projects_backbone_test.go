@@ -102,15 +102,15 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	repoBilling := store.Repo{ID: ids.UUID(), ProjectID: projBilling.ID, Name: "billing-api", RemoteURL: "https://github.com/acme/billing-api.git"}
+	repoBilling := store.Repo{ID: ids.UUID(), ProjectIDs: []string{projBilling.ID}, Name: "billing-api", RemoteURL: "https://github.com/acme/billing-api.git"}
 	if err := cs.st.CreateRepo(ctx, repoBilling); err != nil {
 		t.Fatal(err)
 	}
 	// Shared repo registered in BOTH Billing and Core (ambiguous!).
-	if err := cs.st.CreateRepo(ctx, store.Repo{ID: ids.UUID(), ProjectID: projBilling.ID, Name: "shared", RemoteURL: "https://github.com/acme/shared-lib.git"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ID: ids.UUID(), ProjectIDs: []string{projBilling.ID}, Name: "shared", RemoteURL: "https://github.com/acme/shared-lib.git"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.CreateRepo(ctx, store.Repo{ID: ids.UUID(), ProjectID: projCore.ID, Name: "shared", RemoteURL: "https://github.com/acme/shared-lib.git"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ID: ids.UUID(), ProjectIDs: []string{projCore.ID}, Name: "shared", RemoteURL: "https://github.com/acme/shared-lib.git"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -376,7 +376,7 @@ func TestProjectReposM2MRESTMCPAndDisambiguation(t *testing.T) {
 
 	// Shared-repo disambiguation:
 	// Worker has checkouts for shared (3 non-default projects) and solo (1 non-default + Ad-hoc).
-	soloRepo := store.Repo{ID: ids.UUID(), ProjectID: pA.ID, Name: "solo", RemoteURL: "https://github.com/acme/solo.git"}
+	soloRepo := store.Repo{ID: ids.UUID(), ProjectIDs: []string{pA.ID}, Name: "solo", RemoteURL: "https://github.com/acme/solo.git"}
 	if err := cs.st.CreateRepo(ctx, soloRepo); err != nil {
 		t.Fatal(err)
 	}

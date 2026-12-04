@@ -87,8 +87,8 @@ func TestIDMatchesRun(t *testing.T) {
 	}
 
 	// A config file is honoured too.
-	cfgPath := filepath.Join(t.TempDir(), "w.yaml")
-	if err := os.WriteFile(cfgPath, []byte("name: from-file\n"), 0o600); err != nil {
+	cfgPath := filepath.Join(t.TempDir(), "w.toml")
+	if err := os.WriteFile(cfgPath, []byte("name = \"from-file\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if runID(t, "-c", cfgPath) != runID(t, "--name", "from-file") {

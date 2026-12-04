@@ -4,13 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
-	"strconv"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/running"
-	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/spf13/cobra"
 )
@@ -63,11 +60,7 @@ func runStop(ctx context.Context, out io.Writer, all bool) error {
 		return err
 	}
 	if !reportStop(out, "hub", st.Stop(ctx, home, running.KindHub)) {
-		if note := unrecordedHub(ctx, home); note != "" {
-			fmt.Fprintln(out, "hub: "+note)
-		} else {
-			fmt.Fprintf(out, "hub: not running (Syre home %s)\n", home)
-		}
+		fmt.Fprintf(out, "hub: not running (Syre home %s)\n", home)
 	}
 	if all {
 		// syred's side of the home ($SYRE_STATE_DIR narrows it; normally the same).
@@ -166,26 +159,4 @@ func (hp *hubProcess) listening(addr string) {
 	}
 	hp.rec.URL = listenURL(addr)
 	_, _ = running.Write(hp.rec)
-}
-
-// unrecordedHub says when this home's hub answers but left no process record (an older
-// syre started it), so the user knows why it was not stopped ("" when none answers, or
-// only another user's hub does).
-func unrecordedHub(ctx context.Context, home string) string {
-	cfg := setupHubConfig(home)
-	url := setupHubURL(cfg)
-	if !hubHealthy(ctx, url) {
-		return ""
-	}
-	_, ps, err := net.SplitHostPort(strings.TrimPrefix(url, "http://"))
-	port, perr := strconv.Atoi(ps)
-	if err != nil || perr != nil {
-		return ""
-	}
-	l := setup.Layout{HubDir: home, ConfigDir: home}
-	if (systemPorts{tokensFiles: hubTokensFiles(l)}).Holder(ctx, port) != setup.PortOwnHub {
-		return ""
-	}
-	return "a hub of this home answers at " + url + " but left no process record (an older syre started it), " +
-		"so it was not stopped: stop it where it runs, or with its logon service"
 }

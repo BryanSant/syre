@@ -10,7 +10,7 @@ import (
 
 func TestWriteSecretFileIsOwnerOnly(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "syre")
-	path := filepath.Join(dir, "syred.yaml")
+	path := filepath.Join(dir, "syred.toml")
 	if err := WriteSecretFile(path, []byte("name: x\n")); err != nil {
 		t.Fatal(err)
 	}

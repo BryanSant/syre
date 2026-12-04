@@ -133,7 +133,7 @@ func TestPushCreatesAndUpdatesSyreTickets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.st.CreateRepo(ctx, store.Repo{ProjectID: e.proj.ID, Name: "api", RemoteURL: "https://example.com/api.git"}); err != nil {
+	if err := e.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{e.proj.ID}, Name: "api", RemoteURL: "https://example.com/api.git"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := e.st.ListRepos(ctx, e.proj.ID)

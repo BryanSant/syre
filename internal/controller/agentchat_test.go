@@ -43,7 +43,7 @@ func newChatServerAt(t *testing.T, dbPath string) *chatServer {
 	}
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	srv.hub.hostname = func() string { return "hub-host" }
 	th := &testHub{h: srv.hub, st: st, svc: srv.service, ts: httptest.NewServer(srv), dbPath: dbPath}
 	t.Cleanup(th.stop)

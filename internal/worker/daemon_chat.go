@@ -359,10 +359,6 @@ func (d *Daemon) sendCapabilities(rep protocol.AgentCapabilitiesReport) {
 		rep.Accounts = []protocol.AgentAccount{}
 	}
 	d.sendJSON(protocol.MsgAgentCapabilities, rep)
-	// Legacy worker.quotas, now sourced from the capabilities usage (real sources only).
-	if qs := quotasFromCapabilities(rep, d.cfg.WorkerID); len(qs) > 0 {
-		d.sendJSON(protocol.MsgWorkerQuotas, protocol.WorkerQuotasPayload{Quotas: qs})
-	}
 }
 
 // capabilitiesLoop sends agent capabilities after hello, every CapabilitiesInterval, on

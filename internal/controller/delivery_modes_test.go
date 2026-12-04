@@ -23,13 +23,12 @@ type fakeForge struct {
 	repo      forge.Repo
 	repoInfo  forge.RepoInfo
 
-	pr              *forge.PR
-	openedReqs      []forge.OpenPRRequest
-	mergeReqs       []forge.MergeRequest
-	mergeFn         func(forge.MergeRequest) (forge.MergeResult, error)
-	reviewComments  []forge.ReviewComment
-	compareURLValue string
-	baseUpdates     []string
+	pr             *forge.PR
+	openedReqs     []forge.OpenPRRequest
+	mergeReqs      []forge.MergeRequest
+	mergeFn        func(forge.MergeRequest) (forge.MergeResult, error)
+	reviewComments []forge.ReviewComment
+	baseUpdates    []string
 }
 
 func (f *fakeForge) Detect(_ context.Context, remoteURL string) (forge.Repo, error) {
@@ -116,13 +115,6 @@ func (f *fakeForge) ReviewComments(_ context.Context, _ forge.Repo, _ int, _ tim
 	out := make([]forge.ReviewComment, len(f.reviewComments))
 	copy(out, f.reviewComments)
 	return out, nil
-}
-
-func (f *fakeForge) CompareURL(r forge.Repo, head, base string) string {
-	if f.compareURLValue != "" {
-		return f.compareURLValue
-	}
-	return "https://" + r.Host + "/" + r.FullName() + "/compare/" + base + "..." + head
 }
 
 func TestDeliverySettingsAndOverrides(t *testing.T) {

@@ -556,12 +556,6 @@ func (h *Hub) eventLine(_ context.Context, e store.FleetEvent) string {
 	return line
 }
 
-// noteForPrompt returns the note to prepend to a chat's turn turnID (and advances its
-// cursor), or "" when nothing happened.
-func (h *Hub) noteForPrompt(ctx context.Context, chatID, turnID string) string {
-	return h.takeNote(ctx, chatID, turnID)
-}
-
 // initNotesCursor starts a new chat's note cursor at the newest event: a new chat is
 // not told about the past (recent_events has it).
 func (h *Hub) initNotesCursor(ctx context.Context, cs *store.ChatSession) {

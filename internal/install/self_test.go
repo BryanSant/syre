@@ -126,7 +126,7 @@ func TestSystemdInstallChecksUserManagerBeforeWritingConfig(t *testing.T) {
 func TestInstalledConfigs(t *testing.T) {
 	in, _ := testInstaller(t)
 	// The home also holds syred state, such as the nohup daemon's config: not an instance.
-	for _, n := range []string{"syred.yaml", "syred-box.yaml", "syred-box.task.xml", "other.yaml", NohupBase("box") + ".yaml"} {
+	for _, n := range []string{"syred.toml", "syred-box.toml", "syred-box.task.xml", "other.toml", NohupBase("box") + ".toml"} {
 		if err := writeFile(filepath.Join(in.Env.ConfigDir, n), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}

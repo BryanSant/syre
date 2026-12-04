@@ -33,7 +33,7 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 	if err := cs.st.CreateProject(ctx, store.Project{ID: "p1", SID: "p-syre1", Name: "syre"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.CreateRepo(ctx, store.Repo{ID: "r1", SID: "r-syre1", ProjectID: "p1", Name: "syre-repo", RemoteURL: "https://example.com/syre.git"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ID: "r1", SID: "r-syre1", ProjectIDs: []string{"p1"}, Name: "syre-repo", RemoteURL: "https://example.com/syre.git"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cs.st.CreateTicket(ctx, store.Ticket{ID: "tk1", SID: "tk-abc12", ProjectID: "p1", Title: "Session save", Status: "running"}); err != nil {

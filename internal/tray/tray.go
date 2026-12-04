@@ -49,7 +49,6 @@ type Machine struct {
 	HeatLevel string  `json:"heat_level,omitempty"` // light | medium | heavy
 	HeatCause string  `json:"heat_cause,omitempty"`
 	Active    int     `json:"active"`
-	Max       int     `json:"max"`
 }
 
 // Snapshot is what the menu shows: `syre tray-status --json` / `syred tray-status
@@ -83,9 +82,9 @@ func HeatDotKind(level, status string) string {
 		return "offline"
 	}
 	switch level {
-	case "heavy", "hot":
+	case "heavy":
 		return "heavy"
-	case "medium", "warm":
+	case "medium":
 		return "medium"
 	}
 	return "light"
@@ -107,7 +106,7 @@ func HeatDot(level, status string) string {
 
 // MachineLabel is a machine row without its leading dot: "name — 3 active · 42% load"
 // (or "name — offline"). It shows no slot fraction: a machine admits work by its load,
-// not a fixed count (Max is the legacy configured limit, kept for the JSON output).
+// not a fixed count.
 func MachineLabel(m Machine) string {
 	if m.Status != "" && m.Status != "online" {
 		return fmt.Sprintf("%s — %s", m.Name, m.Status)

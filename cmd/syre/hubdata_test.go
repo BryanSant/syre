@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -78,8 +76,8 @@ func TestServeDefaultsToDataDirNotCwd(t *testing.T) {
 }
 
 // An explicit $SYRE_DB_PATH or db_path still wins, relative ones included: an explicit
-// relative path is made absolute once at startup (and logged), one in hub.yaml is
-// relative to hub.yaml.
+// relative path is made absolute once at startup (and logged), one in hub.toml is
+// relative to hub.toml.
 func TestServeExplicitDBStillWins(t *testing.T) {
 	cfgDir := isolateConfig(t)
 	cwd := t.TempDir()
@@ -96,60 +94,19 @@ func TestServeExplicitDBStillWins(t *testing.T) {
 	}
 	t.Setenv("SYRE_DB_PATH", "")
 	other := t.TempDir()
-	yml := filepath.Join(other, "hub.yaml")
-	if err := os.WriteFile(yml, []byte("db_path: other.db\n"), 0o600); err != nil {
+	cfgFile := filepath.Join(other, "hub.toml")
+	if err := os.WriteFile(cfgFile, []byte("db_path = \"other.db\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err = loadServeConfig(yml); err != nil || cfg.DBPath != filepath.Join(other, "other.db") {
+	if cfg, err = loadServeConfig(cfgFile); err != nil || cfg.DBPath != filepath.Join(other, "other.db") {
 		t.Fatalf("config: DBPath %q, %v", cfg.DBPath, err)
 	}
-	// Without --config the home's hub.yaml is read.
-	if err := os.WriteFile(filepath.Join(cfgDir, "hub.yaml"), []byte("db_path: mine.db\nlisten_addr: 127.0.0.1:9999\n"), 0o600); err != nil {
+	// Without --config the home's hub.toml is read.
+	if err := os.WriteFile(filepath.Join(cfgDir, "hub.toml"), []byte("db_path = \"mine.db\"\nlisten_addr = \"127.0.0.1:9999\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if cfg, err = loadServeConfig(""); err != nil || cfg.DBPath != filepath.Join(cfgDir, "mine.db") || cfg.ListenAddr != "127.0.0.1:9999" {
-		t.Fatalf("home hub.yaml: %q %q, %v", cfg.DBPath, cfg.ListenAddr, err)
-	}
-}
-
-// An old cwd-relative syre.db is never adopted or moved, but the hub says where it is
-// and where the new database goes.
-func TestServeWarnsAboutOldRelativeDB(t *testing.T) {
-	cfgDir := isolateConfig(t)
-	t.Setenv("SYRE_DB_PATH", "")
-	cwd := t.TempDir()
-	t.Chdir(cwd)
-	if err := os.WriteFile(filepath.Join(cwd, "syre.db"), []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := loadServeConfig("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var buf bytes.Buffer
-	warnLegacyDB(cfg, slog.New(slog.NewTextHandler(&buf, nil)))
-	oldAbs, _ := filepath.Abs("syre.db")
-	newDB := filepath.Join(cfgDir, "syre.db")
-	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), oldAbs) || !strings.Contains(buf.String(), newDB) {
-		t.Fatalf("warning should name %s and %s, got %q", oldAbs, newDB, buf.String())
-	}
-	if b, _ := os.ReadFile(filepath.Join(cwd, "syre.db")); string(b) != "old" {
-		t.Fatal("the old database was touched")
-	}
-
-	// Once the data dir has a database, or with an explicit --db, nothing to say.
-	if err := os.MkdirAll(filepath.Dir(newDB), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(newDB, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	buf.Reset()
-	warnLegacyDB(cfg, slog.New(slog.NewTextHandler(&buf, nil)))
-	cfg.DBPath = "syre.db"
-	warnLegacyDB(cfg, slog.New(slog.NewTextHandler(&buf, nil)))
-	if buf.Len() != 0 {
-		t.Fatalf("unexpected warning: %q", buf.String())
+		t.Fatalf("home hub.toml: %q %q, %v", cfg.DBPath, cfg.ListenAddr, err)
 	}
 }
 

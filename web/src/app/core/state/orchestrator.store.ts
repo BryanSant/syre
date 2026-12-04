@@ -4,7 +4,7 @@ import { ApiClientService } from '../services/api-client.service';
 
 /** Is this a subscription-agent chat (vs the optional API-key orchestrator)? */
 export function isAgentChat(s: ChatSession | undefined | null): boolean {
-  return !!s && (s.backend === 'agent' || (!s.backend && !!s.agent));
+  return s?.backend === 'agent';
 }
 
 /**

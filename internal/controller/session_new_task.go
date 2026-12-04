@@ -23,7 +23,7 @@ type NewTaskSpec struct {
 	RepoIDs []string `json:"repo_ids,omitempty"`
 }
 
-// SessionRequest is the body of POST /api/sessions: a dispatch, optionally for a new
+// SessionRequest is the body of POST /api/tasks: a dispatch, optionally for a new
 // task that doesn't exist yet.
 type SessionRequest struct {
 	DispatchRequest

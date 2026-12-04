@@ -91,11 +91,8 @@ type ActiveChatInfo struct {
 	LastSeq    int64  `json:"last_seq"`
 }
 
-// WithSeq returns the encoded envelope env with "seq" set to seq (env must be a JSON
-// object as NewEnvelope produces, without a seq).
-func WithSeq(env []byte, seq uint64) []byte { return WithSeqSent(env, seq, time.Time{}) }
-
-// WithSeqSent is WithSeq that also sets "sent" to sent when it is not zero: when the
+// WithSeqSent returns the encoded envelope env (a JSON object as NewEnvelope produces,
+// without a seq) with "seq" set to seq and "sent" to sent when it is not zero: when the
 // daemon streamed the record, on its own clock (Envelope.Sent).
 func WithSeqSent(env []byte, seq uint64, sent time.Time) []byte {
 	if len(env) < 2 || env[0] != '{' {

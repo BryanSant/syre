@@ -191,7 +191,6 @@ type MigrateSummary struct {
 	Branch     string `json:"branch,omitempty"`
 	Moves      int    `json:"moves"`
 	Repos      int    `json:"repos,omitzero"`
-	Resumed    bool   `json:"resumed"`
 	ResumeNote string `json:"resume_note,omitempty"`
 }
 
@@ -200,7 +199,7 @@ func (s *FleetService) summarizeMigration(ctx context.Context, r MigrateResult) 
 		TaskSID: r.TaskSID, NewTaskID: r.NewTaskID, NewTaskSID: r.NewTaskSID, NewChatSID: r.NewChatSID, Repos: len(r.Repos),
 		From: s.hub.workerLabel(ctx, r.From), To: s.hub.workerLabel(ctx, r.To),
 		Status: r.Status, Attempt: r.Attempt, Branch: r.Branch, Moves: len(r.Moves),
-		Resumed: r.Resumed, ResumeNote: r.ResumeNote,
+		ResumeNote: r.ResumeNote,
 	}
 }
 
@@ -558,7 +557,7 @@ func (c *RemoteFleetClient) remoteMigrate(ctx context.Context, item WorkItemInpu
 		return nil, err
 	}
 	return MigrateSummary{TaskSID: res.TaskSID, NewTaskID: res.NewTaskID, NewTaskSID: res.NewTaskSID, From: res.From, To: res.To,
-		Status: res.Status, Attempt: res.Attempt, Branch: res.Branch, Moves: len(res.Moves), Resumed: res.Resumed, ResumeNote: res.ResumeNote}, nil
+		Status: res.Status, Attempt: res.Attempt, Branch: res.Branch, Moves: len(res.Moves), ResumeNote: res.ResumeNote}, nil
 }
 
 // remoteExplain is POST /api/placement/explain.

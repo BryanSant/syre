@@ -32,7 +32,7 @@ import (
 // Interrupted chats resume with a note saying what was cut off.
 //
 // Decisions (SYR-6CE34): no drain and no two daemon generations; the hub updates at once
-// (the quiet window is for syreds); worker.update is the one frozen protocol surface.
+// (the quiet window is for syreds).
 
 // MsgUpdateStatus (hub → browser) carries UpdateStatus whenever it changes.
 const MsgUpdateStatus = "update.status"
@@ -95,8 +95,9 @@ type UpdateHost struct {
 	DataDir string
 	// Service runs the hub (nil: started by hand).
 	Service *running.Service
-	// DBPath is the hub's database: copied before a self-update, restored on a rollback.
-	DBPath string
+	// SchemaChecksum is the database schema this hub's build uses (sqlite.SchemaChecksum).
+	// A release reporting another one cannot open this database and is not installed.
+	SchemaChecksum string
 }
 
 // UpdateMachine is one machine's update state in UpdateStatus.
@@ -151,7 +152,10 @@ type stagedRelease struct {
 	version string
 	sums    release.Signed
 	dir     string
-	// archives: platform ("linux_amd64") → staged archive path.
+	// hub: the staged combined archive (syre and syred) for the hub's own platform; ""
+	// until the hub's update stages it.
+	hub string
+	// archives: platform ("linux_amd64") → staged daemon-only (syred) archive path.
 	archives map[string]string
 }
 
@@ -505,22 +509,17 @@ func (u *updateMgr) applyRelease(ctx context.Context, version string) {
 	}
 }
 
-// platforms returns the platforms to stage: the hub's own and every machine's.
-func (u *updateMgr) platforms(ctx context.Context, withHub bool) []release.Platform {
+// machinePlatforms returns every machine's platform, to stage its syred archive for.
+func (u *updateMgr) machinePlatforms(ctx context.Context) []release.Platform {
 	seen := map[string]bool{}
 	var out []release.Platform
-	add := func(p release.Platform) {
-		if p.Supported() && !seen[p.String()] {
-			seen[p.String()] = true
-			out = append(out, p)
-		}
-	}
-	if withHub {
-		add(release.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH})
-	}
 	if ws, err := u.h.store.ListWorkers(ctx); err == nil {
 		for _, w := range ws {
-			add(release.Platform{OS: w.OS, Arch: w.Arch})
+			p := release.Platform{OS: w.OS, Arch: w.Arch}
+			if p.Supported() && !seen[p.String()] {
+				seen[p.String()] = true
+				out = append(out, p)
+			}
 		}
 	}
 	return out
@@ -535,9 +534,10 @@ func (u *updateMgr) dataDir() string {
 	return filepath.Join(os.TempDir(), "syre-updates")
 }
 
-// stage downloads and verifies version's SHA256SUMS and the archives for every platform
-// (only the given ones when the release is already staged), keeping the current and
-// previous version on disk.
+// stage downloads and verifies version's SHA256SUMS, the combined archive for the hub's
+// platform (withHub) and the syred archive for every machine's platform (only the missing
+// ones when the release is already staged), keeping the current and previous version on
+// disk.
 func (u *updateMgr) stage(ctx context.Context, version string, withHub bool) (*stagedRelease, error) {
 	u.mu.Lock()
 	if u.staging {
@@ -563,10 +563,20 @@ func (u *updateMgr) stage(ctx context.Context, version string, withHub bool) (*s
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, err
 	}
-	var todo []release.Platform
-	for _, p := range u.platforms(ctx, withHub) {
+	// One archive to fetch: the hub's combined one (required) or a machine's syred one.
+	type fetch struct {
+		plat release.Platform
+		name string
+		hub  bool
+	}
+	var todo []fetch
+	if withHub && s.hub == "" {
+		p := release.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
+		todo = append(todo, fetch{plat: p, name: release.ArchiveName(version, p), hub: true})
+	}
+	for _, p := range u.machinePlatforms(ctx) {
 		if _, ok := s.archives[p.String()]; !ok {
-			todo = append(todo, p)
+			todo = append(todo, fetch{plat: p, name: release.SyredArchiveName(version, p)})
 		}
 	}
 	var total int64
@@ -578,11 +588,11 @@ func (u *updateMgr) stage(ctx context.Context, version string, withHub bool) (*s
 		u.broadcast()
 	}
 	var base int64
-	for _, p := range todo {
-		name := release.ArchiveName(version, p)
+	for _, f := range todo {
+		name := f.name
 		hash, ok := s.sums.Sums[name]
 		if !ok {
-			if p.OS == runtime.GOOS && p.Arch == runtime.GOARCH && withHub {
+			if f.hub {
 				return nil, fmt.Errorf("the release has no %s", name)
 			}
 			continue // a machine on a platform the release does not ship
@@ -609,7 +619,11 @@ func (u *updateMgr) stage(ctx context.Context, version string, withHub bool) (*s
 		if fi, err := os.Stat(dst); err == nil {
 			base += fi.Size()
 		}
-		s.archives[p.String()] = dst
+		if f.hub {
+			s.hub = dst
+		} else {
+			s.archives[f.plat.String()] = dst
+		}
 	}
 	u.mu.Lock()
 	u.staged = s
@@ -636,8 +650,8 @@ func (u *updateMgr) pruneStaged(keep string) {
 // applyHubBinary swaps the hub's binary for the staged one and asks runServe to restart.
 func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error {
 	plat := release.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
-	archive, ok := s.archives[plat.String()]
-	if !ok {
+	archive := s.hub
+	if archive == "" {
 		return fmt.Errorf("no archive staged for %s", plat)
 	}
 	exe, err := u.exe()
@@ -653,22 +667,12 @@ func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error 
 	if out, err := selfupdate.BinaryVersion(ctx, newBin); err != nil || !strings.Contains(out, s.version) {
 		return fmt.Errorf("the new syre does not run here (%v): %s", err, out)
 	}
+	if err := u.sameSchema(ctx, newBin, s.version); err != nil {
+		return err
+	}
 	prev := filepath.Join(u.dataDir(), "updates", "previous", name)
 	if err := selfupdate.SavePrevious(exe, prev); err != nil {
 		return fmt.Errorf("keep a copy of the running syre: %w", err)
-	}
-	// The new hub may migrate the database: keep a consistent copy for a rollback.
-	u.mu.Lock()
-	dbPath := u.host.DBPath
-	u.mu.Unlock()
-	dbBackup := ""
-	if b, ok := u.h.store.(interface {
-		BackupTo(context.Context, string) error
-	}); ok && dbPath != "" {
-		dbBackup = filepath.Join(u.dataDir(), "updates", "previous", "syre.db")
-		if err := b.BackupTo(ctx, dbBackup); err != nil {
-			return err
-		}
 	}
 	if err := selfupdate.ReplaceExecutable(newBin, exe); err != nil {
 		return fmt.Errorf("replace %s: %w", exe, err)
@@ -682,7 +686,6 @@ func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error 
 		r.Watch = &selfupdate.Watch{
 			Version: s.version, Confirm: filepath.Join(dir, "update-ok-hub"), Previous: prev, Target: exe,
 			RolledBack: filepath.Join(dir, "update-rolledback-hub"), Kind: running.KindHub, Timeout: selfupdate.WatchTimeout(),
-			DBBackup: dbBackup, DB: dbPath,
 		}
 		_ = os.Remove(r.Watch.Confirm)
 		// The new hub refreshes what `syre setup` installed besides the binaries (Syre.app's
@@ -691,6 +694,34 @@ func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error 
 	}
 	u.requestRestart(r, s.version)
 	return nil
+}
+
+// sameSchema asks the new binary bin for its database schema checksum. Syre never
+// upgrades a database, so a release with another schema cannot open this hub's: it is
+// not installed, and the error says what the user does instead.
+func (u *updateMgr) sameSchema(ctx context.Context, bin, version string) error {
+	got, err := selfupdate.BinarySchema(ctx, bin)
+	u.mu.Lock()
+	host := u.host
+	u.mu.Unlock()
+	return schemaChangeErr(version, host.Home, host.SchemaChecksum, got, err)
+}
+
+// schemaChangeErr is nil when the new release (its schema checksum got, or the error
+// reading it) uses the hub's schema (have); otherwise it says the release needs a fresh
+// Syre home.
+func schemaChangeErr(version, home, have, got string, err error) error {
+	if err != nil {
+		return fmt.Errorf("could not read the database schema of Syre %s: %w", version, err)
+	}
+	if got == have {
+		return nil
+	}
+	if home == "" {
+		home = "~/.syre"
+	}
+	return fmt.Errorf("Syre %s uses a different database schema and cannot open this hub's database; "+
+		"to move to it, install Syre %s, delete your Syre home (%s) and re-run `syre setup`", version, version, home)
 }
 
 // SetupPendingFile is the marker an update leaves for the new hub: run `syre setup
@@ -714,6 +745,10 @@ func (u *updateMgr) applyPackage(ctx context.Context, version string, pkg selfup
 	out, err := selfupdate.BinaryVersion(ctx, pkg.Syre)
 	if err != nil || !strings.Contains(out, version) {
 		u.setPhase(UpdatePhaseFailed, "", fmt.Sprintf("%s does not have Syre %s yet (%s); it is tried again later.", pkg.Manager, version, out))
+		return
+	}
+	if err := u.sameSchema(ctx, pkg.Syre, version); err != nil {
+		u.setPhase(UpdatePhaseFailed, "", err.Error())
 		return
 	}
 	u.mu.Lock()

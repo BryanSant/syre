@@ -16,7 +16,7 @@ This document is the engineering blueprint for **Syre** as specified in [prd.md]
 | **PTY (Unix)** | `github.com/creack/pty` | Linux & macOS PTY allocation + `TIOCSWINSZ` + process groups (`Setpgid: true`) |
 | **PTY (Windows)** | `github.com/UserExistsError/conpty` | Windows 10/11 ConPTY + `Resize` + Job Object cleanup |
 | **MCP SDK** | `github.com/modelcontextprotocol/go-sdk` | Official Go MCP SDK (stdio + Streamable HTTP) |
-| **CLI / Config** | `github.com/spf13/cobra` + `gopkg.in/yaml.v3` | Subcommands (`serve`, `mcp`, `run`, `doctor`, `token`) + YAML/env config |
+| **CLI / Config** | `github.com/spf13/cobra` + `github.com/pelletier/go-toml/v2` | Subcommands + TOML/env config (`hub.toml`) |
 | **Frontend** | Angular 22+ (Zoneless Signals, `@angular/pwa`) | Standalone components, Signals, `provideZonelessChangeDetection()` |
 | **Styling** | Tailwind CSS v4 + CSS Custom Properties | VS Code / Herdr dark theme design tokens |
 | **Terminal UI** | `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-webgl`, `@xterm/addon-web-links` | Hardware-accelerated terminal with automatic canvas fallback |
@@ -36,16 +36,16 @@ syre/
 │   └── plan.md                   # This implementation plan
 ├── internal/
 │   ├── auth/                     # Fleet bearer token, browser session cookie, Tailscale headers
-│   ├── config/                   # Controller & worker YAML + env + flag configuration
+│   ├── config/                   # Controller & worker TOML + env + flag configuration
 │   ├── gitutil/                  # Worktree create/cleanup, base SHA, diff --stat & commit summary
 │   ├── protocol/                 # Shared WS JSON control envelopes & binary PTY frame codec
 │   ├── store/
 │   │   ├── store.go              # Swappable Store interfaces & domain models
 │   │   └── sqlite/
 │   │       ├── sqlite.go         # modernc.org/sqlite implementation + PRAGMA setup
-│   │       ├── migrate.go        # Embedded SQL migration runner
+│   │       ├── migrate.go        # Creates the one embedded schema; refuses any other database
 │   │       └── migrations/
-│   │           └── 001_init.sql
+│   │           └── 001_schema.sql
 │   ├── controller/
 │   │   ├── hub.go                # Worker registry, browser subscriber fan-out, ref-counted PTY streams
 │   │   ├── scheduler.go          # Capability/selector task routing & concurrency accounting
@@ -99,7 +99,7 @@ syre/
 
 ## 3. Data Model & SQLite Schema
 
-> **Taxonomy replacement ([design/work.md](./design/work.md), [design/autopilot.md](./design/autopilot.md)).** The Space / Workspace / Repo / Worktree taxonomy is replaced (no migration pre-1.0). The old `spaces`, `workspaces`, and taxonomy `repos`/`worktrees` tables go away (per-machine checkouts and worktrees become daemon-reported facts). In Phases A1–A6, the hub SQLite schema adds: `projects`, `repos` (per-project repo registry), `tickets`, `ticket_edges` (`blocked_by` DAG), `leases`, `attempts`, `artifacts` (index of daemon-held artifacts), `directives`, and `external_refs`. The MVP SQL below is kept for historical reference.
+> **Taxonomy replacement ([design/work.md](./design/work.md), [design/autopilot.md](./design/autopilot.md)).** The Space / Workspace / Repo / Worktree taxonomy is replaced (no migration pre-1.0). The old `spaces`, `workspaces`, and taxonomy `repos`/`worktrees` tables go away (per-machine checkouts and worktrees become daemon-reported facts). In Phases A1–A6, the hub SQLite schema adds: `projects`, `repos` (per-project repo registry), `tickets`, `ticket_edges` (`blocked_by` DAG), `leases`, `attempts`, `artifacts` (index of daemon-held artifacts), `directives`, and `external_refs`.
 
 ### 3.1 Swappable Storage Interface (`internal/store/store.go`)
 
@@ -204,86 +204,15 @@ type Store interface {
 }
 ```
 
-### 3.2 Initial Migration (`internal/store/sqlite/migrations/001_init.sql`)
+### 3.2 Schema (`internal/store/sqlite/migrations/001_schema.sql`)
 
-SQLite startup PRAGMAs:
+The one embedded schema file is the schema; a build creates it in a new database and
+refuses any other database. SQLite startup PRAGMAs:
 ```sql
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=5000;
 PRAGMA foreign_keys=ON;
-```
-With `db.SetMaxOpenConns(1)` for serialized writes (or split read/write pools if needed later).
-
-```sql
-CREATE TABLE IF NOT EXISTS workers (
-    id              TEXT PRIMARY KEY,
-    name            TEXT NOT NULL,
-    host_group      TEXT NOT NULL,
-    os              TEXT NOT NULL,
-    arch            TEXT NOT NULL,
-    isolation       TEXT NOT NULL DEFAULT 'host',
-    permission_mode TEXT NOT NULL DEFAULT 'full_access',
-    agents_json     TEXT NOT NULL,
-    tags_json       TEXT NOT NULL,
-    max_concurrent  INTEGER NOT NULL DEFAULT 2,
-    status          TEXT NOT NULL,
-    last_seen_at    TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS tasks (
-    id               TEXT PRIMARY KEY,
-    worker_id        TEXT REFERENCES workers(id),
-    agent            TEXT NOT NULL,
-    workdir          TEXT NOT NULL,
-    effective_dir    TEXT NOT NULL DEFAULT '',
-    branch           TEXT NOT NULL DEFAULT '',
-    mode             TEXT NOT NULL DEFAULT 'oneshot',
-    permission_mode  TEXT NOT NULL DEFAULT 'full_access',
-    orphan_policy    TEXT NOT NULL DEFAULT 'fail',
-    prompt           TEXT NOT NULL,
-    status           TEXT NOT NULL,
-    summary          TEXT NOT NULL DEFAULT '',
-    git_summary_json TEXT NOT NULL DEFAULT '',
-    exit_code        INTEGER,
-    created_at       TEXT NOT NULL,
-    started_at       TEXT,
-    completed_at     TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_tasks_worker ON tasks(worker_id, status);
-
-CREATE TABLE IF NOT EXISTS task_events (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    kind       TEXT NOT NULL,
-    message    TEXT NOT NULL,
-    meta_json  TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, id ASC);
-
-CREATE TABLE IF NOT EXISTS chat_sessions (
-    id         TEXT PRIMARY KEY,
-    title      TEXT NOT NULL,
-    provider   TEXT NOT NULL,
-    model      TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS chat_messages (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
-    role       TEXT NOT NULL,
-    content    TEXT NOT NULL,
-    tool_json  TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id ASC);
 ```
 
 ---
@@ -451,7 +380,7 @@ Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispa
 - `GET /api/fleet` — Workers + active tasks snapshot.
 - `GET /api/tasks`, `POST /api/tasks`, `GET /api/tasks/{id}`, `POST /api/tasks/{id}/steer`, `POST /api/tasks/{id}/cancel`.
 - `GET /api/tasks/{id}/events` — Historical structured telemetry events.
-- `GET /api/chat/sessions`, `POST /api/chat/sessions`, `GET /api/chat/sessions/{id}/messages`.
+- `GET /api/chats`, `POST /api/chats`, `GET /api/chats/{id}/messages`.
 - `GET /ws/worker` — Authenticated worker daemon WebSocket.
 - `GET /ws/client` — Authenticated browser PWA multiplexed WebSocket.
 - `POST /mcp` / `GET /mcp` — Streamable HTTP/SSE MCP endpoint (bearer-token authenticated).

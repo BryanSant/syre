@@ -624,6 +624,7 @@ func (h *Hub) onAgentCapabilities(ctx context.Context, wc *workerConn, env proto
 	}
 	h.syncUsageDirectives(ctx, rep.Accounts)
 	h.shareUsage(ctx, wc.id, rep.Accounts)
+	h.storeCapabilityQuotas(ctx, wc.id, rep.Accounts)
 	// The prepaid balance comes from xAI over the network: read it off this path.
 	go func() {
 		if h.refreshXAIBalances(h.ctx, wc.id, rep.Accounts) {
@@ -1342,7 +1343,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
 		text = note + "\n\n" + text
 	}
-	if note := h.noteForPrompt(ctx, cs.ID, turnID); note != "" {
+	if note := h.takeNote(ctx, cs.ID, turnID); note != "" {
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
 		text = note + "\n\n" + text
 	}

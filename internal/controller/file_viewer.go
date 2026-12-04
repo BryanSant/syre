@@ -45,9 +45,10 @@ func (s *Server) registerFileViewerRoutes() {
 	}
 }
 
-// fileScope is what the file viewer needs of a session: its machine, its folders and
-// where a tool call's detail is (the hub's store for a chat, the machine for an
-// observed session).
+// fileScope is what the file viewer needs of a session: its machine, its folders (listed
+// by path-roots; they do not confine file reads, which the worker governs by OS
+// permissions and its allowed_roots) and where a tool call's detail is (the hub's store
+// for a chat, the machine for an observed session).
 type fileScope struct {
 	workerID string
 	cwd      string
@@ -216,7 +217,7 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
 		return
 	}
-	env, ok := s.workerRPC(w, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{Path: path, Roots: sc.dirs})
+	env, ok := s.workerRPC(w, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{Path: path})
 	if !ok {
 		return
 	}
@@ -278,7 +279,7 @@ func (s *Server) serveFileBytes(w http.ResponseWriter, r *http.Request, sc fileS
 				sink = &discardFileErrors{header: make(http.Header)}
 			}
 			env, ok := s.workerRPC(sink, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{
-				Path: filename, Roots: sc.dirs, Bytes: want, Offset: offset, Version: meta.Version,
+				Path: filename, Bytes: want, Offset: offset, Version: meta.Version,
 			})
 			if !ok {
 				return
@@ -330,8 +331,9 @@ func (*discardFileErrors) WriteHeader(int)             {}
 func (*discardFileErrors) Write(p []byte) (int, error) { return len(p), nil }
 
 // handleSessionImage serves GET /api/{chats,tasks}/{id}/image?id=|path=: either an
-// inline image stored by the hub for this chat (?id=) or a bounded image file inside
-// the session's folders on its machine (?path=) (SYR-5FQ0H).
+// inline image stored by the hub for this chat (?id=) or a bounded image file on the
+// session's machine (?path=), read as the worker reads any viewer file (OS permissions
+// and, when configured, its allowed_roots) (SYR-5FQ0H).
 func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request, sc fileScope) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	path := strings.TrimSpace(r.URL.Query().Get("path"))
@@ -353,7 +355,7 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request, sc f
 		writeImageResponse(w, img.MediaType, img.Data)
 	case path != "":
 		env, ok := s.workerRPC(w, r, sc, protocol.MsgFSImage, protocol.FSImageRequest{
-			Path: path, Roots: sc.dirs, MaxBytes: protocol.ChatImageMax,
+			Path: path, MaxBytes: protocol.ChatImageMax,
 		})
 		if !ok {
 			return

@@ -55,8 +55,8 @@ func syreHookEntry(syredBin, event string) claudeHookEntry {
 	return claudeHookEntry{Matcher: "*", Hooks: []claudeHookCommand{{Type: "command", Command: cmd}}}
 }
 
-// installClaudeHooks adds the Syre hook entries to ~/.claude/settings.json (replacing
-// stale ones from an older install). It reports whether the file changed.
+// installClaudeHooks puts the Syre hook entries in ~/.claude/settings.json, replacing
+// any of ours that point at another syred binary path.
 func installClaudeHooks(homeDir, syredBin string) error {
 	_, err := editClaudeSettingsFile(filepath.Join(homeDir, ".claude", "settings.json"), syredBin, true)
 	return err
@@ -220,9 +220,8 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 
 // --- text edits ----------------------------------------------------------------------
 
-// installClaudeHookText returns raw with the Syre entries installed: stale Syre
-// entries (another binary path, an event Syre no longer uses, duplicates) are cut,
-// missing ones appended. raw is returned unchanged when everything is in place.
+// installClaudeHookText returns raw with the Syre entries installed: Syre entries for
+// another syred binary path, and duplicates, are cut; missing ones appended. raw is returned unchanged when everything is in place.
 func installClaudeHookText(raw []byte, syredBin string) ([]byte, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		raw = []byte("{}\n")
@@ -307,7 +306,10 @@ func removeClaudeHookText(raw []byte) ([]byte, error) {
 // cutStaleSyreEntry cuts one Syre entry that install would not leave in place.
 func cutStaleSyreEntry(raw []byte, f jsonFormat, doc, hooks *jsonSpan, syredBin string) ([]byte, bool) {
 	return cutSyreEntry(raw, f, doc, hooks, func(ev string, n *jsonSpan) bool {
-		if !slices.Contains(claudeHookEvents, ev) || !isEntry(raw, n, syreHookEntry(syredBin, ev)) {
+		if !slices.Contains(claudeHookEvents, ev) {
+			return false
+		}
+		if !isEntry(raw, n, syreHookEntry(syredBin, ev)) {
 			return true
 		}
 		// A duplicate of the wanted entry: keep the first.

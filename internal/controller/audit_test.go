@@ -52,7 +52,7 @@ func newAuditEnv(t *testing.T) *auditEnv {
 	cfg.RecoveryKey = auditAdminTok
 	cfg.EnableMCPHTTP = true
 	cfg.TrustTailscaleHeaders = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	api := httptest.NewServer(srv)
 	wmux := http.NewServeMux()
 	wmux.HandleFunc("/ws/worker", func(w http.ResponseWriter, r *http.Request) {
@@ -481,7 +481,7 @@ func TestAuditAPIFiltersPagingAndAuth(t *testing.T) {
 	for {
 		q := "limit=10"
 		if cursor != "" {
-			q += "&cursor=" + cursor
+			q += "&before_id=" + cursor
 		}
 		out := e.list(t, q)
 		pages++

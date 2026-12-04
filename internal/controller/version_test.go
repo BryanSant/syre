@@ -54,7 +54,7 @@ func TestWorkerVersionFlowsToFleetAPI(t *testing.T) {
 
 	cfg := config.DefaultControllerConfig()
 	cfg.RecoveryKey = "admin-tok"
-	srv := NewServer(cfg, st, nil, "1.5.0")
+	srv := mustNewServer(t, cfg, st, nil, "1.5.0")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Close()

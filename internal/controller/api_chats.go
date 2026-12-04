@@ -18,7 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// createChatRequest is the POST /api/chats (and legacy POST /api/chat/sessions) body.
+// createChatRequest is the POST /api/chats body.
 type createChatRequest struct {
 	Title        string       `json:"title"`
 	TitleSource  string       `json:"title_source,omitempty"`
@@ -244,8 +244,7 @@ func (s *Server) handleGetChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cs)
 }
 
-// handleRenameChatSession serves PATCH /api/chats/{id} and the legacy
-// PATCH /api/chat/sessions/{id}: title plus agent chat settings.
+// handleRenameChatSession serves PATCH /api/chats/{id}: title plus agent chat settings.
 func (s *Server) handleRenameChatSession(w http.ResponseWriter, r *http.Request) {
 	var p ChatSettingsPatch
 	if !decodeJSON(w, r, &p) {

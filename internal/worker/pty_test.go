@@ -106,7 +106,7 @@ func TestRunnerMockLifecycleSubscribeAndCancel(t *testing.T) {
 			}
 		},
 		OnPtyFrame: func(frameType byte, _ string, data []byte) {
-			if frameType == protocol.FramePtySnapshot {
+			if frameType == protocol.FramePtySnapshotLines {
 				select {
 				case snapCh <- data:
 				default:

@@ -55,7 +55,6 @@ export class ProjectDiscoveryStore {
   readonly hasSuggestions = computed(() => this.proposals().length > 0);
 
   async refresh(opts?: { autoOpenOnboarding?: boolean }): Promise<ProjectDiscoveryResponse | null> {
-    if (typeof this.api.getProjectDiscovery !== 'function') return null;
     this.loading.set(true);
     this.error.set('');
     try {

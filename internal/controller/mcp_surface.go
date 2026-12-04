@@ -609,11 +609,7 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 	reposByProj := map[string][]string{}
 	if repos, err := s.store.ListRepos(ctx, projID); err == nil {
 		for _, r := range repos {
-			pids := r.ProjectIDs
-			if len(pids) == 0 && r.ProjectID != "" {
-				pids = []string{r.ProjectID}
-			}
-			for _, pid := range pids {
+			for _, pid := range r.ProjectIDs {
 				reposByProj[pid] = append(reposByProj[pid], r.SID+":"+r.Name)
 			}
 		}
@@ -1120,7 +1116,6 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			repo := store.Repo{
 				ID:            ids.UUID(),
 				SID:           sid,
-				ProjectID:     projID,
 				ProjectIDs:    []string{projID},
 				Name:          name,
 				RemoteURL:     remoteURL,
@@ -1924,10 +1919,6 @@ func (c *RemoteFleetClient) remoteInspect(ctx context.Context, kind string, req 
 }
 
 // --- MCP Registration ---
-
-func registerSurfaceTools(srv *mcp.Server, b SurfaceBackend, confirm confirmFunc) {
-	registerSurfaceToolsWithProfile(srv, b, confirm, SurfaceProfile{})
-}
 
 func registerSurfaceToolsWithProfile(srv *mcp.Server, b SurfaceBackend, confirm confirmFunc, profile SurfaceProfile) {
 	if profile.Allows("fleet_status") {

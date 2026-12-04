@@ -30,7 +30,6 @@ func (s *stubClient) MergePR(context.Context, Repo, int, MergeRequest) (MergeRes
 func (s *stubClient) ReviewComments(context.Context, Repo, int, time.Time) ([]ReviewComment, error) {
 	return nil, nil
 }
-func (s *stubClient) CompareURL(Repo, string, string) string { return "" }
 
 func TestDefaultResolverCachesDetectionAndClients(t *testing.T) {
 	ctx := context.Background()

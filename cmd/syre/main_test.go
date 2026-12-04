@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("SYRE_ALLOWED_ROOTS", work)
 	os.Setenv("SYRE_CHECKOUT_ROOTS", work)
-	// Never read or write the developer's CLI credentials (credentials.yaml, local-hub.yaml).
+	// Never read or write the developer's CLI credentials (credentials.json, local-hub.json).
 	os.Setenv("SYRE_CONFIG_DIR", dir+"/config")
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)

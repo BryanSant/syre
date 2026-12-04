@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -101,26 +102,22 @@ type Server struct {
 	mcpServers []*mcp.Server
 }
 
-// NewServer creates a fully wired Syre controller HTTP handler.
-func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger, version string) *Server {
+// NewServer creates a fully wired Syre controller HTTP handler. Persisted settings are
+// applied over the startup config; saved orchestrator settings that fail validation are
+// an error.
+func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger, version string) (*Server, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	// Apply persisted settings from SQLite over startup defaults if present.
-	// Saved values that fail validation (e.g. a provider typo written by an older
-	// build) are ignored so the controller never silently sends the key elsewhere.
 	box := loadSecretBox(cfg, logger)
-	idleDays := defaultDeviceIdleDays
-	if saved, err := st.GetAllSettings(context.Background()); err == nil {
-		idleDays = deviceIdleDays(saved)
-		migratePlaintextSecrets(st, box, saved, logger)
-		merged := cfg.Orchestrator
-		applySavedOrchestratorSettings(&merged, saved, box, logger)
-		if err := validateOrchestratorConfig(merged); err != nil {
-			logger.Error("ignoring invalid saved orchestrator settings; using startup config", "err", err)
-		} else {
-			cfg.Orchestrator = merged
-		}
+	saved, err := st.GetAllSettings(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("read saved settings: %w", err)
+	}
+	idleDays := deviceIdleDays(saved)
+	applySavedOrchestratorSettings(&cfg.Orchestrator, saved, box, logger)
+	if err := validateOrchestratorConfig(cfg.Orchestrator); err != nil {
+		return nil, fmt.Errorf("invalid saved orchestrator settings: %w", err)
 	}
 	authMgr := auth.NewManager(auth.Options{
 		RecoveryKey:           cfg.RecoveryKey,
@@ -196,7 +193,7 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	}
 	s.registerRoutes()
 	s.handler = s.guard(s.mux)
-	return s
+	return s, nil
 }
 
 func (s *Server) Hub() *Hub                           { return s.hub }
@@ -282,8 +279,6 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/autopilot", s.requireBrowserAuth(s.handleGetAutopilot))
 	s.mux.Handle("GET /api/autopilot/policy", s.requireBrowserAuth(s.handleGetAutopilotPolicy))
 	s.mux.Handle("PUT /api/autopilot/policy", s.requireBrowserAuth(s.handlePutAutopilotPolicy))
-	s.mux.Handle("GET /api/autopilot/routing", s.requireBrowserAuth(s.handleGetAutopilotRouting))
-	s.mux.Handle("PUT /api/autopilot/routing", s.requireBrowserAuth(s.handlePutAutopilotRouting))
 	s.mux.Handle("GET /api/projects", s.requireBrowserAuth(s.handleListProjects))
 	s.mux.Handle("POST /api/projects", s.requireBrowserAuth(s.handleCreateProject))
 	s.registerDiscoveryRoutes()
@@ -338,7 +333,6 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/pipeline/queue", s.requireBrowserAuth(s.handlePipelineQueue))
 	s.mux.Handle("POST /api/pipeline/reorder", s.requireBrowserAuth(s.handlePipelineReorder))
 	s.mux.Handle("GET /api/sessions/defaults", s.requireBrowserAuth(s.handleSessionDefaults))
-	s.mux.Handle("POST /api/sessions", s.requireBrowserAuth(s.handleCreateTask))
 	s.mux.Handle("GET /api/settings", s.requireBrowserAuth(s.handleGetSettings))
 	s.mux.Handle("PUT /api/settings", s.requireBrowserAuth(s.handleUpdateSettings))
 	s.registerUpdateRoutes()
@@ -438,13 +432,7 @@ func (s *Server) registerRoutes() {
 	// Questions (PRD §5.8b): the fleet-wide queue, side conversations, delegation.
 	s.registerQuestionRoutes()
 
-	// Orchestrator Chat & Attachments REST API
-	s.mux.Handle("GET /api/chat/sessions", s.requireBrowserAuth(s.handleListChatSessions))
-	s.mux.Handle("POST /api/chat/sessions", s.requireBrowserAuth(s.handleCreateChatSession))
-	s.mux.Handle("PATCH /api/chat/sessions/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleRenameChatSession)))
-	s.mux.Handle("DELETE /api/chat/sessions/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleDeleteChatSession)))
-	s.mux.Handle("GET /api/chat/sessions/{id}/messages", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleListChatMessages)))
-	// Agent chat (subscription-backed; see hub_agentchat.go).
+	// Chats: agent chats (subscription-backed; see hub_agentchat.go) and orchestrator chats.
 	s.mux.Handle("GET /api/chats", s.requireBrowserAuth(s.handleListChatSessions))
 	s.mux.Handle("POST /api/chats", s.requireBrowserAuth(s.handleCreateChatSession))
 	s.mux.Handle("POST /api/chats/orchestrator", s.requireBrowserAuth(s.handleEnsureOrchestratorChat))
@@ -452,6 +440,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("PATCH /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleRenameChatSession)))
 	s.mux.Handle("DELETE /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleDeleteChatSession)))
 	s.mux.Handle("GET /api/chats/{id}/events", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleChatEvents)))
+	s.mux.Handle("GET /api/chats/{id}/messages", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleListChatMessages)))
 	// File viewer: repo roots, tool call detail, current files (file_viewer.go).
 	s.registerFileViewerRoutes()
 	// Session save: chat Markdown, terminal text, saved-session viewer (session_save.go).
@@ -833,38 +822,28 @@ func (s *Server) handleSSHBootstrap(w http.ResponseWriter, r *http.Request) {
 		Logger:        s.logger,
 	}
 
-	streamSSE := r.URL.Query().Get("stream") == "1" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")
-	if streamSSE {
-		flusher, ok := w.(http.Flusher)
-		if ok {
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.Header().Set("Cache-Control", "no-cache")
-			w.Header().Set("Connection", "keep-alive")
-			w.WriteHeader(http.StatusOK)
-			opts.OnStage = func(stage, label, detail string) {
-				b, _ := json.Marshal(map[string]any{"type": "stage", "stage": stage, "label": label, "detail": detail}, protocol.JSONOptions)
-				_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
-				flusher.Flush()
-			}
-			res := s.launch.bootstrap(r.Context(), opts)
-			s.afterSSHBootstrap(r.Context(), res)
-			b, _ := json.Marshal(map[string]any{"type": "done", "result": res}, protocol.JSONOptions)
-			_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
-			flusher.Flush()
-			return
-		}
+	// Progress is always streamed as server-sent events: `stage` frames, then one
+	// terminal `done` frame carrying the result.
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		s.logger.Error("ssh bootstrap: response writer cannot stream")
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
+		return
 	}
-
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	opts.OnStage = func(stage, label, detail string) {
+		b, _ := json.Marshal(map[string]any{"type": "stage", "stage": stage, "label": label, "detail": detail}, protocol.JSONOptions)
+		_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
+		flusher.Flush()
+	}
 	res := s.launch.bootstrap(r.Context(), opts)
 	s.afterSSHBootstrap(r.Context(), res)
-	switch {
-	case res.OK:
-		writeJSON(w, http.StatusOK, res)
-	case res.HostKeyConfirmationRequired:
-		writeJSON(w, http.StatusConflict, res)
-	default:
-		writeJSON(w, http.StatusBadGateway, res)
-	}
+	b, _ := json.Marshal(map[string]any{"type": "done", "result": res}, protocol.JSONOptions)
+	_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
+	flusher.Flush()
 }
 
 func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {

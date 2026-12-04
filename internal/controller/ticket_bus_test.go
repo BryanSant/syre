@@ -29,7 +29,7 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 	cfg.DBPath = dbPath
 	cfg.NoAuth = true
 	cfg.EnableMCPHTTP = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	defer srv.Close()
 
 	ts := httptest.NewServer(srv)
@@ -274,10 +274,10 @@ func TestAutopilotAssigneeGuardAndExternalLeaseExpiry(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	repo := store.Repo{
-		ID:        "repo-demo-1",
-		ProjectID: store.DefaultProjectID,
-		Name:      "demo",
-		RemoteURL: "https://example.com/demo.git",
+		ID:         "repo-demo-1",
+		ProjectIDs: []string{store.DefaultProjectID},
+		Name:       "demo",
+		RemoteURL:  "https://example.com/demo.git",
 	}
 	if err := st.CreateRepo(ctx, repo); err != nil {
 		t.Fatal(err)

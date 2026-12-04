@@ -119,7 +119,7 @@ test.describe('work context on a phone', () => {
     await expect(dialog.getByTestId('wc-screen-final')).toBeVisible();
     await expect(dialog.getByTestId('wc-no-worktree')).toBeChecked();
 
-    const sent = page.waitForRequest((r) => r.url().endsWith('/api/sessions') && r.method() === 'POST');
+    const sent = page.waitForRequest((r) => r.url().endsWith('/api/tasks') && r.method() === 'POST');
     await dialog.getByTestId('dispatch-submit').click();
     const body = (await sent).postDataJSON() as Record<string, unknown>;
     expect(body).toMatchObject({ worker_selector: { worker_id: env.workerId }, project_id: project.id, new_task: { title: 'Fix the flaky proctree test' }, repo_path: folder, use_worktree: false, session_kind: 'terminal' });
@@ -175,7 +175,7 @@ test.describe('work context on a phone', () => {
     await expect(dialog.getByTestId('dispatch-kind-chat')).toHaveAttribute('aria-pressed', 'false');
     await page.screenshot({ path: path.join(SHOTS, 'dialog-final.png'), animations: 'disabled' });
 
-    const sent = page.waitForRequest((r) => r.url().endsWith('/api/sessions') && r.method() === 'POST');
+    const sent = page.waitForRequest((r) => r.url().endsWith('/api/tasks') && r.method() === 'POST');
     await dialog.getByTestId('dispatch-submit').click();
     const body = (await sent).postDataJSON() as Record<string, unknown>;
     expect(body).toMatchObject({ worker_selector: { worker_id: env.workerId }, session_kind: 'terminal' });

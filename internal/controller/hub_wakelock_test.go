@@ -59,7 +59,7 @@ func TestHubFleetWakeLockRoutesAndBroadcasts(t *testing.T) {
 	w2 := th.connectWorker(t, testWorkerInfo("w2", "beta"), nil, "w2")
 	w1.send(protocol.MsgHostWakeLockState, protocol.HostWakeLockState{Method: "caffeinate"})
 	w2.send(protocol.MsgHostWakeLockState, protocol.HostWakeLockState{Method: "systemd-inhibit"})
-	expectWorkerWake(t, browser, "w1", func(v *WorkerWakeLockView) bool { return v != nil && v.Supported && !v.Active })
+	expectWorkerWake(t, browser, "w1", func(v *WorkerWakeLockView) bool { return v != nil && v.Method == "caffeinate" && !v.Active })
 	// No desired state yet: the first report must not trigger a request.
 	if got := w1.drain(protocol.MsgHostWakeLock, 200*time.Millisecond); len(got) != 0 {
 		t.Fatalf("unexpected host.wakelock before any request: %d", len(got))
@@ -109,7 +109,7 @@ func TestHubReappliesWakeLockOnReconnect(t *testing.T) {
 	w.send(protocol.MsgHostWakeLockState, protocol.HostWakeLockState{Method: "caffeinate"})
 	waitFor(t, 3*time.Second, "state report", func() bool {
 		v := th.h.workerWakeLockView("w1")
-		return v != nil && v.Supported
+		return v != nil && v.Method == "caffeinate"
 	})
 	th.h.SetWorkerWakeLock(context.Background(), "w1", WakeLockDesire{Enabled: true, Reason: "r"})
 	w.expect(protocol.MsgHostWakeLock, 3*time.Second)
@@ -146,7 +146,7 @@ func TestWakeLockREST(t *testing.T) {
 	}
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	th := &testHub{h: srv.Hub(), st: st, svc: srv.Service(), ts: ts}
 	t.Cleanup(th.stop)

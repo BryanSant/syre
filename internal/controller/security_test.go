@@ -33,7 +33,7 @@ func newSecurityTestServer(t *testing.T, mutate func(*config.ControllerConfig)) 
 	if mutate != nil {
 		mutate(&cfg)
 	}
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	srv.hubKeyFile = filepath.Join(t.TempDir(), HubKeyFileName)
 	srv.attach.dialSSH = noSSH
 	ts := httptest.NewServer(srv)
@@ -195,11 +195,11 @@ func TestCSRFProtectionOnStateChangingAPI(t *testing.T) {
 
 	// Bodyless state changes (e.g. DELETE from the CLI) need no Content-Type,
 	// but still may not come from a foreign origin.
-	resp = doReq(t, http.MethodDelete, ts.URL+"/api/chat/sessions/missing", nil, nil)
+	resp = doReq(t, http.MethodDelete, ts.URL+"/api/chats/missing", nil, nil)
 	if resp.StatusCode == http.StatusUnsupportedMediaType || resp.StatusCode == http.StatusForbidden {
 		t.Fatalf("bodyless DELETE without Origin should pass the guard, got %d", resp.StatusCode)
 	}
-	resp = doReq(t, http.MethodDelete, ts.URL+"/api/chat/sessions/missing", nil, map[string]string{"Origin": "http://evil.example"})
+	resp = doReq(t, http.MethodDelete, ts.URL+"/api/chats/missing", nil, map[string]string{"Origin": "http://evil.example"})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross-origin DELETE: got %d, want 403", resp.StatusCode)
 	}

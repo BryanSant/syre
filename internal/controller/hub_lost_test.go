@@ -11,10 +11,11 @@ import (
 
 func seedRunningTask(t *testing.T, th *testHub, id, workerID, orphanPolicy string) {
 	t.Helper()
-	if err := th.st.CreateTask(context.Background(), store.Task{
+	task := store.Task{
 		ID: id, WorkerID: workerID, Agent: "mock", Workdir: "/r",
 		Status: protocol.TaskStatusRunning, OrphanPolicy: orphanPolicy,
-	}); err != nil {
+	}
+	if err := th.st.CreateTaskWithStartSpec(context.Background(), task, startSpecFor(task)); err != nil {
 		t.Fatal(err)
 	}
 }

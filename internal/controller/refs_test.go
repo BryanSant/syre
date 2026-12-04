@@ -28,7 +28,7 @@ func TestAPIAcceptsIDOrSID(t *testing.T) {
 	defer st.Close()
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	defer srv.Hub().Close()
@@ -110,7 +110,8 @@ func TestAPIAcceptsIDOrSID(t *testing.T) {
 	}
 	code, repo := call(http.MethodPost, "/api/projects/"+projSID+"/repos", `{"name":"api","remote_url":"https://github.com/org/api.git"}`)
 	repoSID, _ := repo["sid"].(string)
-	if code != http.StatusCreated || repo["project_id"] != projID || !ids.Valid(ids.Repo, repoSID) {
+	repoProjects, _ := repo["project_ids"].([]any)
+	if code != http.StatusCreated || len(repoProjects) != 1 || repoProjects[0] != projID || !ids.Valid(ids.Repo, repoSID) {
 		t.Fatalf("POST /api/projects/%s/repos = %d %v", projSID, code, repo)
 	}
 	code, tk := call(http.MethodPost, "/api/tickets", `{"project_id":"`+projSID+`","kind":"feature","title":"Ship"}`)

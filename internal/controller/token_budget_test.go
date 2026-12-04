@@ -48,10 +48,10 @@ func TestControllerTokenBudgets(t *testing.T) {
 				var repos []store.Repo
 				for _, rd := range repoDefs {
 					if err := th.st.CreateRepo(ctx, store.Repo{
-						ProjectID: proj.ID,
-						Name:      rd.name,
-						RemoteURL: "https://github.com/acme/" + rd.name + ".git",
-						VerifyCmd: rd.verify,
+						ProjectIDs: []string{proj.ID},
+						Name:       rd.name,
+						RemoteURL:  "https://github.com/acme/" + rd.name + ".git",
+						VerifyCmd:  rd.verify,
 					}); err != nil {
 						t.Fatal(err)
 					}

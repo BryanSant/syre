@@ -35,7 +35,7 @@ func newForgeTestServer(t *testing.T, cfgMod func(*config.ControllerConfig)) (*S
 	if cfgMod != nil {
 		cfgMod(&cfg)
 	}
-	srv := NewServer(cfg, st, nil, "test")
+	srv := mustNewServer(t, cfg, st, nil, "test")
 	// Isolate credential discovery from host git/gh/glab binaries.
 	srv.forges.resolver = forge.NewResolver(forge.ResolverOptions{
 		Detector: &forge.Detector{Overrides: map[string]forge.Kind{}},

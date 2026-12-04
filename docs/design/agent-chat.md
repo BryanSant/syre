@@ -230,7 +230,7 @@ network path to the hub's port and the hub can stay on 127.0.0.1.
   20 s for the next one, then gets `503`. MCP clients retry; the hub's MCP sessions are
   in-memory, so after a hub restart the client re-initializes as it would on any `404`.
 * **Every transport.** Outbound machines use the relay too: one path for all machines, and
-  `public_url` is no longer needed for agents' tools.
+  agents' tools need no `public_url`.
 
 ## Persistence (hub)
 

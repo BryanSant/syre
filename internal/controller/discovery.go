@@ -469,7 +469,6 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 			repo = store.Repo{
 				ID:            ids.UUID(),
 				SID:           repoSID,
-				ProjectID:     proj.ID,
 				ProjectIDs:    []string{proj.ID},
 				Name:          repoName,
 				RemoteURL:     remoteURL,

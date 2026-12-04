@@ -64,14 +64,17 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 		logger.Warn("could not restrict database file permissions", "db", cfg.DBPath, "err", err)
 	}
 
-	srv := controller.NewServer(cfg, st, logger, version)
+	srv, err := controller.NewServer(cfg, st, logger, version)
+	if err != nil {
+		return err
+	}
 	go srv.PruneRemoteCopies() // read-only copies of other machines' files, after 7 days
 	if serveUpdateHost != nil {
 		host := *serveUpdateHost
 		if host.DataDir == "" {
 			host.DataDir = filepath.Dir(cfg.DBPath)
 		}
-		host.DBPath = cfg.DBPath
+		host.SchemaChecksum = sqlite.SchemaChecksum()
 		srv.ConfigureUpdates(host)
 	}
 	var bg sync.WaitGroup

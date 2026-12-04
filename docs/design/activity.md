@@ -151,7 +151,7 @@ so a separate message wasn't worth a second store and ordering problem.
 
 **Sub-agents come from the stream.** claude lines with `parent_tool_use_id` belong to the
 sub-agent started by that Task/Agent tool call. The engine marks their events with
-`AgentChatEvent.parent_tool_call_id` (stream deltas used to be dropped); the chat manager
+`AgentChatEvent.parent_tool_call_id`; the chat manager
 feeds a sub-agent's text and thoughts only to the activity deriver (never the transcript),
 while its tool calls stay in the transcript as before. `activity.Chat` keeps one state per
 sub-agent, from its Task call (title = the Task's `description`, thinking) until the Task's
