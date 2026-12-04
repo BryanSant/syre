@@ -16,8 +16,8 @@ import { shortWhen } from '../../features/control/pause-everything.component';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { ControlLabelComponent } from '../control-label.component';
-import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.component';
-import { NeedsYouStore } from '../../core/state/needs-you.store';
+import { DecisionItemComponent } from '../../features/decisions/decision-item.component';
+import { DecisionsStore } from '../../core/state/decisions.store';
 import { ViewUiStore } from '../view-ui.store';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 import { SessionTokenMeterComponent } from '../../shared/session-token-meter.component';
@@ -31,7 +31,7 @@ import { tokensFromChat } from '../../shared/token-format';
   selector: 'sy-mobile-session',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, RouterLink, IconComponent, ControlLabelComponent, ModalDialogComponent, NeedsYouItemComponent, AdoptButtonComponent, SessionTokenMeterComponent],
+  imports: [DisplayIdPipe, RouterLink, IconComponent, ControlLabelComponent, ModalDialogComponent, DecisionItemComponent, AdoptButtonComponent, SessionTokenMeterComponent],
   host: { class: 'flex flex-col h-full min-h-0 overflow-y-auto' },
   template: `
     <div class="px-4 pt-4 pb-1">
@@ -54,7 +54,7 @@ import { tokensFromChat } from '../../shared/token-format';
       </div>
 
       @if (entry(); as e) {
-        <div class="mx-4 mt-4" data-testid="mobile-session-needs-you"><sy-needs-you-item [entry]="e" /></div>
+        <div class="mx-4 mt-4" data-testid="mobile-session-decision"><sy-decision-item [entry]="e" /></div>
       }
 
       <dl class="mx-4 mt-4 grid grid-cols-[52px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 fs-13 leading-snug">
@@ -155,10 +155,10 @@ export class MobileSessionComponent {
     if (it.observed) return this.observedTranscripts.views()[it.id]?.tokens ?? null;
     return tokensFromChat(it.chat);
   });
-  private readonly needsYou = inject(NeedsYouStore);
+  private readonly decisions = inject(DecisionsStore);
   readonly entry = computed(() => {
     const it = this.item();
-    return it ? this.needsYou.entryFor(it.id) : undefined;
+    return it ? this.decisions.entryFor(it.id) : undefined;
   });
   readonly actions = computed(() => {
     const it = this.item();

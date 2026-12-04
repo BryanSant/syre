@@ -76,16 +76,16 @@ async function askQuestion(chat: Locator): Promise<string> {
   return sid!;
 }
 
-/** Opens the Needs-you dialog from the mode header's count on the given question. */
+/** Opens the Decisions dialog from the mode header's count on the given question. */
 async function openQueue(page: Page, sid: string): Promise<Locator> {
-  await page.getByTestId('needs-you-count').click();
+  await page.getByTestId('decisions-count').click();
   const panel = page.getByTestId('questions-panel');
   await expect(panel).toBeVisible();
   await panel.locator(`[data-queue-item="${sid}"]`).click();
   return panel;
 }
 
-/** Closes the Needs-you dialog unless it already moved on and closed by itself. */
+/** Closes the Decisions dialog unless it already moved on and closed by itself. */
 async function closeDialog(panel: Locator): Promise<void> {
   const close = panel.getByTestId('questions-close');
   if (await close.isVisible()) await close.click({ timeout: 3000 }).catch(() => undefined);
@@ -226,7 +226,7 @@ test.describe('Questions on a phone (390px)', () => {
     // The phone's inbox lists it; the item opens the dialog as a full-screen sheet.
     await page.getByTestId('back-to-inbox').click();
     await expect(page).toHaveURL(/\/inbox$/);
-    await page.locator(`[data-testid="mobile-needs-you"] [data-question="${sid}"]`).click();
+    await page.locator(`[data-testid="mobile-decisions"] [data-question="${sid}"]`).click();
     const panel = page.getByTestId('questions-panel');
     await expect(panel).toBeInViewport();
     // Full-screen question: the options are reachable.
@@ -248,7 +248,7 @@ test.describe('Questions on a phone (390px)', () => {
     await expect(sheet.getByTestId('thread-receipt')).toContainText('Sent “Yes”', { timeout: 20_000 });
     if (await sheet.isVisible()) await sheet.getByTestId('thread-close').click().catch(() => undefined);
     await closeDialog(panel);
-    await expect(page.locator(`[data-testid="mobile-needs-you"] [data-question="${sid}"]`)).toHaveCount(0);
+    await expect(page.locator(`[data-testid="mobile-decisions"] [data-question="${sid}"]`)).toHaveCount(0);
     // Back in the orchestrator chat, the agent got the answer.
     await page.goBack();
     await expect(page).toHaveURL(/\/work$/);

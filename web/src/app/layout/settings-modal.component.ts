@@ -392,7 +392,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
             <option value="none">Read-only</option>
           </select>
           <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">
-            Tightening (pause, throttle, drain, disable a provider) applies at once, attributed to you via Orchestrator, with Undo on the receipt. Ending a directive or raising a cap still needs your approval. Confirm turns every tightening change into a Needs you card.
+            Tightening (pause, throttle, drain, disable a provider) applies at once, attributed to you via Orchestrator, with Undo on the receipt. Ending a directive or raising a cap still needs your approval. Confirm turns every tightening change into a Decisions card.
           </p>
           <label class="flex items-start gap-2 pt-1 fs-12 text-[var(--sy-text)]">
             <input type="checkbox" class="mt-0.5" data-testid="settings-override-self-approve" [ngModel]="overrideSelfApprove()" (ngModelChange)="overrideSelfApprove.set($event)" name="overrideSelfApprove" />

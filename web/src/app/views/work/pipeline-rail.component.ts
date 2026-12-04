@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import { FleetStore } from '../../core/state/fleet.store';
-import { NeedsYouStore } from '../../core/state/needs-you.store';
+import { DecisionsStore } from '../../core/state/decisions.store';
 import { WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, HeatAvatarComponent } from '../../shared/activity-spinner.component';
@@ -35,8 +35,8 @@ function loadView(): PipelineView {
  * orchestrator's headline (✦ marks orchestrator-written text), a segmented progress bar,
  * "N in flight on M machines · K queued", the in-flight lines (spinner, title, the 'now'
  * line coloured by state, the agent), the queue collapsed, and done lines fading out.
- * "Other work" holds observed sessions and your terminals. Needs-you items live only in the
- * right rail: an asking line links to the shared Needs-you dialog instead.
+ * "Other work" holds observed sessions and your terminals. Decisions live only in the
+ * right rail: an asking line links to the shared Decisions dialog instead.
  */
 @Component({
   selector: 'sy-pipeline-rail',
@@ -238,7 +238,7 @@ function loadView(): PipelineView {
           </button>
         }
         @if (l.state === 'asking') {
-          <button type="button" class="sy-focusable sy-pl-ask" data-testid="line-needs-you" [attr.aria-label]="'Needs you: ' + l.title" (click)="openNeedsYou(l)">→ Needs you</button>
+          <button type="button" class="sy-focusable sy-pl-ask" data-testid="line-decisions" [attr.aria-label]="'Decisions: ' + l.title" (click)="openDecision(l)">→ Decisions</button>
         }
       </div>
       @if (l.children?.length && !isChildrenCollapsed(l.key)) {
@@ -293,7 +293,7 @@ function loadView(): PipelineView {
           </button>
         }
         @if (c.state === 'asking') {
-          <button type="button" class="sy-focusable sy-pl-ask" data-testid="line-needs-you" [attr.aria-label]="'Needs you: ' + c.title" (click)="openNeedsYou(c)">→ Needs you</button>
+          <button type="button" class="sy-focusable sy-pl-ask" data-testid="line-decisions" [attr.aria-label]="'Decisions: ' + c.title" (click)="openDecision(c)">→ Decisions</button>
         }
       </div>
       @if (c.children?.length && !isChildrenCollapsed(c.key)) {
@@ -587,10 +587,10 @@ export class PipelineRailComponent {
       ];
       if (l.state === 'asking') {
         items.push({
-          id: 'pl-needs-you',
-          label: 'Respond (Needs You)',
+          id: 'pl-decisions',
+          label: 'Respond (Decisions)',
           icon: 'bell',
-          action: () => this.openNeedsYou(l),
+          action: () => this.openDecision(l),
         });
       }
       items.push(
@@ -615,7 +615,7 @@ export class PipelineRailComponent {
   }
   private readonly work = inject(WorkStore);
   private readonly fleet = inject(FleetStore);
-  private readonly needsYou = inject(NeedsYouStore);
+  private readonly decisions = inject(DecisionsStore);
   readonly colors = SPINNER_LABEL_COLORS;
   readonly words = SPINNER_WORDS;
   readonly categories = SCOREBOARD_CATEGORIES;
@@ -756,9 +756,9 @@ export class PipelineRailComponent {
     if (l.item) this.open.emit(l.item);
   }
 
-  openNeedsYou(l: StoryLine): void {
-    const e = this.needsYou.entryFor(l.id);
-    if (e) this.needsYou.open(e.key);
+  openDecision(l: StoryLine): void {
+    const e = this.decisions.entryFor(l.id);
+    if (e) this.decisions.open(e.key);
     else this.openLine(l);
   }
 
@@ -778,9 +778,9 @@ export class PipelineRailComponent {
   onScoreboardSelect(it: ScoreboardItem): void {
     this.closeScoreboard();
     if (it.category === 'needsYou') {
-      const e = this.needsYou.entryFor(it.id);
+      const e = this.decisions.entryFor(it.id);
       if (e) {
-        this.needsYou.open(e.key);
+        this.decisions.open(e.key);
         return;
       }
     }

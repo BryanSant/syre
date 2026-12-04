@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, u
 import { Router } from '@angular/router';
 import { WorkItem, isManagedChatItem } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
-import { NeedsYouStore } from '../../core/state/needs-you.store';
+import { DecisionsStore } from '../../core/state/decisions.store';
 import { SessionChatComponent } from '../../features/chat/session-chat.component';
 import { AdoptButtonComponent } from '../../features/control/adopt-button.component';
 import { SessionControlsComponent } from '../../features/control/session-controls.component';
@@ -128,10 +128,10 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
               <span class="flex-1"></span>
               <!-- On a phone: the actions on the first line, the details on a second. -->
               <span class="hidden max-md:block basis-full h-0 order-10" aria-hidden="true"></span>
-              @if (needsYou.entryFor(t.item.id); as e) {
-                <button type="button" class="sy-chip sy-chip-amber !h-[max(1.5rem,var(--sy-hit))] shrink-0" [attr.data-testid]="'tile-needs-you-' + t.item.sid" (click)="needsYou.open(e.key)">
+              @if (decisions.entryFor(t.item.id); as e) {
+                <button type="button" class="sy-chip sy-chip-amber !h-[max(1.5rem,var(--sy-hit))] shrink-0" [attr.data-testid]="'tile-decision-' + t.item.sid" (click)="decisions.open(e.key)">
                   <app-icon name="bell" [size]="11" />
-                  Needs you
+                  Decision
                 </button>
               }
               @if (t.item.stale) {
@@ -201,7 +201,7 @@ export function suggestTiles(items: readonly WorkItem[], pinned: readonly string
 export class ObserveViewComponent {
   readonly observe = inject(ObserveStore);
   readonly takeControl = inject(TakeControlService);
-  readonly needsYou = inject(NeedsYouStore);
+  readonly decisions = inject(DecisionsStore);
   private readonly work = inject(WorkStore);
   private readonly ui = inject(ViewUiStore);
   private readonly router = inject(Router);

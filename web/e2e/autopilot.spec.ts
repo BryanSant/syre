@@ -120,7 +120,7 @@ test.describe('Autopilot Play/Pause (mock engine)', () => {
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
       await expect(page.getByTestId('autopilot-count-dispatchable')).toContainText('0 dispatchable');
       await expect(page.getByTestId('autopilot-count-running')).toContainText('0 running');
-      await expect(page.getByTestId('autopilot-count-needs-you')).toContainText('0 needs you');
+      await expect(page.getByTestId('autopilot-count-decisions')).toContainText('0 decisions');
 
       const finalState = await apiJSON<{ play: boolean; state: string }>(
         page,

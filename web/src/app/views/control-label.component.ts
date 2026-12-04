@@ -4,7 +4,7 @@ import { ControlLabel } from '../core/state/work-logic';
 const LABELS: Record<ControlLabel, string> = {
   AUTO: 'Auto',
   ORCH: 'Orch',
-  ASKING: 'Needs you',
+  ASKING: 'Decision',
   HELD: 'Held',
   SUSPENDED: 'Suspended',
   YOU: 'You',

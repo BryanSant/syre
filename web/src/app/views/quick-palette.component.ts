@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { FleetStore } from '../core/state/fleet.store';
-import { NeedsYouStore } from '../core/state/needs-you.store';
+import { DecisionsStore } from '../core/state/decisions.store';
 import { WorkStore } from '../core/state/work.store';
 import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
@@ -90,7 +90,7 @@ export class QuickPaletteComponent {
   private readonly ui = inject(ViewUiStore);
   private readonly work = inject(WorkStore);
   private readonly fleet = inject(FleetStore);
-  private readonly needsYou = inject(NeedsYouStore);
+  private readonly decisions = inject(DecisionsStore);
   private readonly tickets = inject(TicketStore);
 
   readonly query = signal('');
@@ -151,7 +151,7 @@ export class QuickPaletteComponent {
     const act = (id: string, label: string, icon: string, run: () => void): Item => ({ id, group: 'Actions', label, icon, run });
     out.push(
       act('new-chat', 'New agent chat…', 'plus', () => this.ui.newSession('chat', null, this.viewContext())),
-      act('questions', 'Open all questions', 'question', () => this.needsYou.open()),
+      act('questions', 'Open all decisions', 'question', () => this.decisions.open()),
       act('add-machine', 'Add a machine…', 'server', () => this.ui.openMachines('add')),
       act('machines', 'Machines…', 'server', () => this.ui.openMachines()),
       act('settings', 'Settings', 'settings', () => this.ui.openSettings()),
@@ -167,7 +167,7 @@ export class QuickPaletteComponent {
       act('devices', 'Devices (signed-in browsers, phones, CLIs)…', 'monitor', () => this.ui.devicesOpen.set('list')),
       act('add-device', 'Add a device (sign in a phone or browser)…', 'phone', () => this.ui.devicesOpen.set('add')),
       act('connect-mcp', 'Connect an MCP client…', 'key', () => this.ui.devicesOpen.set('mcp')),
-      act('inbox', 'Needs-you inbox (phone view)', 'bell', go(['/inbox'])),
+      act('inbox', 'Decisions inbox (phone view)', 'bell', go(['/inbox'])),
       act('projects', 'Projects and repos…', 'project', () => this.ui.projectsOpen.set(true)),
       act('audit', 'Audit log', 'shield', () => this.ui.auditOpen.set(true)),
       act('decisions', 'Decisions & Autopilot audit log', 'orchestrator', () => this.ui.decisionsOpen.set(true)),

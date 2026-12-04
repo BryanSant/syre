@@ -1226,7 +1226,7 @@ select.sy-field option {
 }
 }
 
-/* Needs You high-visibility attention cues: Tier 1 arrival & Tier 2 escalation */
+/* Decisions high-visibility attention cues: Tier 1 arrival & Tier 2 escalation */
 @keyframes sy-attention-jiggle {
   0%, 100% {
     transform: translateX(0) rotate(0deg);
@@ -1287,11 +1287,11 @@ select.sy-field option {
   }
 }
 
-.sy-ny-arrived {
+.sy-dec-arrived {
   animation: sy-attention-jiggle 650ms var(--sy-ease-out) 1, sy-attention-glow 1.4s ease-out 2;
 }
 
-.sy-ny-escalated {
+.sy-dec-escalated {
   box-shadow: inset 0 0 0 1.5px var(--sy-amber);
   animation: sy-escalated-jiggle 700ms ease-in-out 2, sy-escalated-glow 1.6s ease-in-out infinite;
 }
@@ -1345,8 +1345,8 @@ select.sy-field option {
   .sy-working-wrench::before,
   .sy-working-wrench > app-icon > svg,
   .sy-mic-recording,
-  .sy-ny-arrived,
-  .sy-ny-escalated,
+  .sy-dec-arrived,
+  .sy-dec-escalated,
   .sy-grace-bar-fill,
   .sy-btn,
   .sy-icon-btn,

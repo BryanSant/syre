@@ -16,13 +16,13 @@ import {
   sentMessage,
   sortQuestions,
 } from '../../core/state/questions-logic';
-import { NeedsYouStore, groupNeedsYouEntries } from '../../core/state/needs-you.store';
+import { DecisionsStore, groupDecisionEntries } from '../../core/state/decisions.store';
 import { QuestionsStore } from '../../core/state/questions.store';
 import { QuestionCardComponent } from './question-card.component';
-import { NeedsYouDialogComponent } from '../needs-you/needs-you-dialog.component';
-import { NeedsYouGroupComponent } from '../needs-you/needs-you-group.component';
-import { NeedsYouItemComponent } from '../needs-you/needs-you-item.component';
-import { NeedsYouRailComponent } from '../../views/work/needs-you-rail.component';
+import { DecisionsDialogComponent } from '../decisions/decisions-dialog.component';
+import { DecisionGroupComponent } from '../decisions/decision-group.component';
+import { DecisionItemComponent } from '../decisions/decision-item.component';
+import { DecisionsRailComponent } from '../../views/work/decisions-rail.component';
 import { SideConversationComponent } from './side-conversation.component';
 
 const NOW = Date.parse('2026-11-23T12:00:00Z');
@@ -219,7 +219,7 @@ describe('questions UI', () => {
     store.apply(q({ id: 'b', impact: 3 }));
     store.apply(q({ id: 'c', impact: 1 }));
     store.open();
-    const fixture = TestBed.createComponent(NeedsYouDialogComponent);
+    const fixture = TestBed.createComponent(DecisionsDialogComponent);
     await settle(fixture);
     const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
     expect(store.selectedId()).toBe('a');
@@ -341,44 +341,44 @@ describe('questions UI', () => {
   });
 
   it('keeps manual questions calm indefinitely and only escalates imminent auto-action deadlines', async () => {
-    const needsYou = TestBed.inject(NeedsYouStore);
+    const decisions = TestBed.inject(DecisionsStore);
     store.now.set(NOW);
-    needsYou.now.set(NOW);
+    decisions.now.set(NOW);
 
     // Newly arrived pending manual question -> arrived attention cue
     const fresh = q({ id: 'attn-1', blocked_since: new Date(NOW - 5_000).toISOString() });
     store.apply(fresh);
 
-    expect(needsYou.pillAttention()).toBe('arrived');
+    expect(decisions.pillAttention()).toBe('arrived');
 
     const cardFix = TestBed.createComponent(QuestionCardComponent);
     cardFix.componentRef.setInput('question', store.question('attn-1')!);
     await settle(cardFix);
     const cardEl = byTestId(cardFix.nativeElement as HTMLElement, 'question-card')!;
-    expect(cardEl.classList.contains('sy-ny-arrived')).toBe(true);
+    expect(cardEl.classList.contains('sy-dec-arrived')).toBe(true);
     expect(cardEl.getAttribute('data-attention')).toBe('arrived');
 
-    const itemFix = TestBed.createComponent(NeedsYouItemComponent);
-    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:attn-1')!);
+    const itemFix = TestBed.createComponent(DecisionItemComponent);
+    itemFix.componentRef.setInput('entry', decisions.entries().find((e) => e.key === 'q:attn-1')!);
     await settle(itemFix);
-    const itemBtn = (itemFix.nativeElement as HTMLElement).querySelector('button.sy-ny-item')!;
-    expect(itemBtn.classList.contains('sy-ny-arrived')).toBe(true);
+    const itemBtn = (itemFix.nativeElement as HTMLElement).querySelector('button.sy-dec-item')!;
+    expect(itemBtn.classList.contains('sy-dec-arrived')).toBe(true);
     expect(itemBtn.getAttribute('data-attention')).toBe('arrived');
 
     // Even after 10 minutes unanswered, a manual question stays calm (no escalation)
     const laterNow = NOW + 10 * 60_000;
     store.now.set(laterNow);
-    needsYou.now.set(laterNow);
+    decisions.now.set(laterNow);
     expect(questionEscalationReason(fresh, laterNow)).toBeNull();
-    expect(needsYou.hasEscalated()).toBe(false);
-    expect(needsYou.pillAttention()).not.toBe('escalated');
+    expect(decisions.hasEscalated()).toBe(false);
+    expect(decisions.pillAttention()).not.toBe('escalated');
 
     await settle(cardFix);
-    expect(cardEl.classList.contains('sy-ny-escalated')).toBe(false);
+    expect(cardEl.classList.contains('sy-dec-escalated')).toBe(false);
 
-    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:attn-1')!);
+    itemFix.componentRef.setInput('entry', decisions.entries().find((e) => e.key === 'q:attn-1')!);
     await settle(itemFix);
-    expect(itemBtn.classList.contains('sy-ny-escalated')).toBe(false);
+    expect(itemBtn.classList.contains('sy-dec-escalated')).toBe(false);
 
     // An imminent auto-action deadline (within 15s) DOES escalate
     const imminent = q({
@@ -396,13 +396,13 @@ describe('questions UI', () => {
     });
     store.apply(imminent);
     expect(questionEscalationReason(imminent, laterNow)).toBe('deadline');
-    expect(needsYou.pillAttention()).toBe('escalated');
+    expect(decisions.pillAttention()).toBe('escalated');
   });
 
   it('renders a live draining countdown bar and Hold/Resume toggle for deliver_at grace deadlines', async () => {
-    const needsYou = TestBed.inject(NeedsYouStore);
+    const decisions = TestBed.inject(DecisionsStore);
     store.now.set(NOW);
-    needsYou.now.set(NOW);
+    decisions.now.set(NOW);
 
     const delegated = q({
       id: 'grace-1',
@@ -420,7 +420,7 @@ describe('questions UI', () => {
     });
     store.apply(delegated);
     store.now.set(NOW);
-    needsYou.now.set(NOW);
+    decisions.now.set(NOW);
 
     const g0 = graceCountdown(delegated, NOW);
     expect(g0).not.toBeNull();
@@ -439,19 +439,20 @@ describe('questions UI', () => {
     expect(label.textContent).toContain('Auto-answering in 30s');
     expect(holdBtn.textContent?.trim()).toBe('Hold');
 
-    // Also renders compact grace bar and label on NeedsYouItemComponent
-    const itemFix = TestBed.createComponent(NeedsYouItemComponent);
-    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:grace-1')!);
+    // Also renders compact grace bar and label on DecisionItemComponent
+    const itemFix = TestBed.createComponent(DecisionItemComponent);
+    itemFix.componentRef.setInput('entry', decisions.entries().find((e) => e.key === 'q:grace-1')!);
     await settle(itemFix);
-    expect(byTestId(itemFix.nativeElement as HTMLElement, 'needs-you-grace-bar')).not.toBeNull();
-    expect(byTestId(itemFix.nativeElement as HTMLElement, 'needs-you-grace-label')!.textContent).toContain('Auto-answering in 30s');
+    expect(byTestId(itemFix.nativeElement as HTMLElement, 'decision-grace-bar')).not.toBeNull();
+    expect(byTestId(itemFix.nativeElement as HTMLElement, 'decision-grace-label')!.textContent).toContain('Auto-answering in 30s');
+    expect(byTestId(itemFix.nativeElement as HTMLElement, 'decision-ownership-badge')!.textContent?.trim()).toBe('Auto-deciding');
 
     // Advance 15s -> drains to 25% (15s left -> urgent/escalated)
     store.now.set(NOW + 15_000);
     await settle(cardFix);
     expect(bar.getAttribute('aria-valuenow')).toBe('25');
     expect(label.textContent).toContain('Auto-answering in 15s');
-    expect(byTestId(root, 'question-card')!.classList.contains('sy-ny-escalated')).toBe(true);
+    expect(byTestId(root, 'question-card')!.classList.contains('sy-dec-escalated')).toBe(true);
 
     // Click Hold -> calls hub /hold, freezes progress at 25% even as clock advances, switches button to Resume
     holdBtn.click();
@@ -464,11 +465,11 @@ describe('questions UI', () => {
     expect(label.textContent).toContain('Timer held · 15s left');
 
     // Rail item also reflects held state
-    needsYou.now.set(NOW + 15_000);
-    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:grace-1')!);
+    decisions.now.set(NOW + 15_000);
+    itemFix.componentRef.setInput('entry', decisions.entries().find((e) => e.key === 'q:grace-1')!);
     await settle(itemFix);
-    expect(byTestId(itemFix.nativeElement as HTMLElement, 'needs-you-grace-label')!.textContent).toContain('Timer held · 15s left');
-    expect(byTestId(itemFix.nativeElement as HTMLElement, 'needs-you-grace-bar')!.classList.contains('sy-grace-bar-track-held')).toBe(true);
+    expect(byTestId(itemFix.nativeElement as HTMLElement, 'decision-grace-label')!.textContent).toContain('Timer held · 15s left');
+    expect(byTestId(itemFix.nativeElement as HTMLElement, 'decision-grace-bar')!.classList.contains('sy-grace-bar-track-held')).toBe(true);
 
     store.now.set(NOW + 25_000);
     await settle(cardFix);
@@ -487,9 +488,9 @@ describe('questions UI', () => {
   });
 
   it('distinguishes Auto-approving permission countdowns from Auto-answering, and renders calm hard-stop badges without a bar', async () => {
-    const needsYou = TestBed.inject(NeedsYouStore);
+    const decisions = TestBed.inject(DecisionsStore);
     store.now.set(NOW);
-    needsYou.now.set(NOW);
+    decisions.now.set(NOW);
 
     // 1. Auto-permission 90s countdown -> "Auto-approving in 45s" on both card and rail item
     const autoPerm = q({
@@ -511,7 +512,7 @@ describe('questions UI', () => {
     });
     store.apply(autoPerm);
     store.now.set(NOW);
-    needsYou.now.set(NOW);
+    decisions.now.set(NOW);
 
     const gPerm = graceCountdown(autoPerm, NOW)!;
     expect(graceCountdownLabel(autoPerm, gPerm)).toBe('Auto-approving in 45s');
@@ -524,13 +525,14 @@ describe('questions UI', () => {
     expect(byTestId(cardRoot, 'question-grace-bar')!.getAttribute('aria-label')).toBe('Time remaining before auto-approval');
     expect(byTestId(cardRoot, 'question-hard-stop')).toBeNull();
 
-    const itemFix = TestBed.createComponent(NeedsYouItemComponent);
-    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:perm-auto')!);
+    const itemFix = TestBed.createComponent(DecisionItemComponent);
+    itemFix.componentRef.setInput('entry', decisions.entries().find((e) => e.key === 'q:perm-auto')!);
     await settle(itemFix);
     const itemRoot = itemFix.nativeElement as HTMLElement;
-    expect(byTestId(itemRoot, 'needs-you-grace-label')!.textContent).toContain('Auto-approving in 45s');
-    expect(byTestId(itemRoot, 'needs-you-grace-bar')).not.toBeNull();
-    expect(byTestId(itemRoot, 'needs-you-hard-stop')).toBeNull();
+    expect(byTestId(itemRoot, 'decision-ownership-badge')!.textContent?.trim()).toBe('Auto-approving');
+    expect(byTestId(itemRoot, 'decision-grace-label')!.textContent).toContain('Auto-approving in 45s');
+    expect(byTestId(itemRoot, 'decision-grace-bar')).not.toBeNull();
+    expect(byTestId(itemRoot, 'decision-hard-stop')).toBeNull();
 
     // 2. Hard-stop permission prompt -> no countdown bar, calm "Manual approval required" badge with reason
     const hardStop = q({
@@ -551,11 +553,12 @@ describe('questions UI', () => {
     expect(byTestId(cardRoot, 'question-hard-stop')!.textContent).toContain('Manual approval required');
     expect(byTestId(cardRoot, 'question-hard-stop')!.textContent).toContain('privilege escalation (sudo)');
 
-    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:perm-hardstop')!);
+    itemFix.componentRef.setInput('entry', decisions.entries().find((e) => e.key === 'q:perm-hardstop')!);
     await settle(itemFix);
-    expect(byTestId(itemRoot, 'needs-you-grace-bar')).toBeNull();
-    expect(byTestId(itemRoot, 'needs-you-hard-stop')!.textContent).toContain('Manual approval required');
-    expect(byTestId(itemRoot, 'needs-you-hard-stop')!.textContent).toContain('privilege escalation (sudo)');
+    expect(byTestId(itemRoot, 'decision-ownership-badge')!.textContent?.trim()).toBe('Waiting on you');
+    expect(byTestId(itemRoot, 'decision-grace-bar')).toBeNull();
+    expect(byTestId(itemRoot, 'decision-hard-stop')!.textContent).toContain('Manual approval required');
+    expect(byTestId(itemRoot, 'decision-hard-stop')!.textContent).toContain('privilege escalation (sudo)');
 
     // 3. Permission prompt with timer Off (open, no delegation, not hard_stop) -> neither countdown bar nor hard-stop badge
     const offPerm = q({
@@ -573,10 +576,65 @@ describe('questions UI', () => {
     expect(byTestId(cardRoot, 'question-grace-bar')).toBeNull();
     expect(byTestId(cardRoot, 'question-hard-stop')).toBeNull();
 
-    itemFix.componentRef.setInput('entry', needsYou.entries().find((e) => e.key === 'q:perm-off')!);
+    itemFix.componentRef.setInput('entry', decisions.entries().find((e) => e.key === 'q:perm-off')!);
     await settle(itemFix);
-    expect(byTestId(itemRoot, 'needs-you-grace-bar')).toBeNull();
-    expect(byTestId(itemRoot, 'needs-you-hard-stop')).toBeNull();
+    expect(byTestId(itemRoot, 'decision-ownership-badge')!.textContent?.trim()).toBe('Waiting on you');
+    expect(byTestId(itemRoot, 'decision-grace-bar')).toBeNull();
+    expect(byTestId(itemRoot, 'decision-hard-stop')).toBeNull();
+  });
+
+  it('segments Decisions rail into Auto-deciding, Waiting on you, and Decided receipts with ownership badges', async () => {
+    const decisions = TestBed.inject(DecisionsStore);
+    store.now.set(NOW);
+    decisions.now.set(NOW);
+
+    // Waiting on you (manual)
+    store.apply(q({ id: 'seg-manual', prompt: 'Pick a database?' }));
+    // Auto-deciding (countdown)
+    store.apply(
+      q({
+        id: 'seg-auto',
+        status: 'delegated',
+        prompt: 'Use recommended migration?',
+        delegation: {
+          state: 'decided',
+          auto: true,
+          source: 'recommendation',
+          requested_at: new Date(NOW - 10_000).toISOString(),
+          requested_by: { actor: 'system' },
+          decided_at: new Date(NOW - 10_000).toISOString(),
+          deliver_at: new Date(NOW + 50_000).toISOString(),
+          label: 'Yes',
+        },
+      }),
+    );
+    // Decided (recent receipt)
+    store.apply(
+      q({
+        id: 'seg-decided',
+        status: 'answered',
+        prompt: 'Allow git status?',
+        answer: { label: 'Allow once', by: { actor: 'system', source: 'auto_permission' }, at: new Date(NOW - 2_000).toISOString() },
+      }),
+    );
+
+    const railFix = TestBed.createComponent(DecisionsRailComponent);
+    await settle(railFix);
+    const root = railFix.nativeElement as HTMLElement;
+
+    expect(byTestId(root, 'rail-heading')?.textContent?.trim()).toBe('Decisions · 2');
+    const autoSeg = byTestId(root, 'decisions-segment-auto')!;
+    const waitingSeg = byTestId(root, 'decisions-segment-waiting')!;
+    const decidedSeg = byTestId(root, 'decisions-segment-decided')!;
+
+    expect(autoSeg.textContent).toContain('Auto-deciding · 1');
+    expect(autoSeg.querySelector('[data-testid="decision-ownership-badge"]')?.textContent?.trim()).toBe('Auto-deciding');
+
+    expect(waitingSeg.textContent).toContain('Waiting on you · 1');
+    expect(waitingSeg.querySelector('[data-testid="decision-ownership-badge"]')?.textContent?.trim()).toBe('Waiting on you');
+
+    expect(decidedSeg.textContent).toContain('Decided · 1');
+    expect(decidedSeg.querySelector('[data-testid="decision-ownership-badge"]')?.textContent?.trim()).toBe('Decided');
   });
 
   it('uses a 10m (600_000ms) default grace window fallback and formats multi-minute countdown labels', () => {
@@ -609,9 +667,9 @@ describe('questions UI', () => {
   });
 
   it('groups open cards across sessions by shared group_key or referenced ticket SIDs, keeping single cards ungrouped', () => {
-    const needsYou = TestBed.inject(NeedsYouStore);
+    const decisions = TestBed.inject(DecisionsStore);
     store.now.set(NOW);
-    needsYou.now.set(NOW);
+    decisions.now.set(NOW);
 
     expect(extractTicketSids(['Check tk-8bygs and TK-H4XV9 and SYR-2Q0CH'])).toEqual(['tk-8bygs', 'tk-h4xv9', 'SYR-2Q0CH']);
 
@@ -633,7 +691,7 @@ describe('questions UI', () => {
       }),
     );
 
-    const grouped = needsYou.groupedEntries();
+    const grouped = decisions.groupedEntries();
     expect(grouped.map((it) => it.kind)).toEqual(['group', 'single', 'group']);
 
     const firstGroup = grouped[0];
@@ -659,65 +717,65 @@ describe('questions UI', () => {
     }
 
     // Two unrelated cards in the same session with chat:c9 remain ungrouped
-    const sameChat = groupNeedsYouEntries([
-      { key: 'q:x1', kind: 'question', tag: 'P2', title: 'One?', meta: '', at: '', sid: 'q-x1', pending: true, question: q({ id: 'x1', chat_id: 'c9', group_key: 'chat:c9', prompt: 'One?' }) },
-      { key: 'q:x2', kind: 'question', tag: 'P2', title: 'Two?', meta: '', at: '', sid: 'q-x2', pending: true, question: q({ id: 'x2', chat_id: 'c9', group_key: 'chat:c9', prompt: 'Two?' }) },
+    const sameChat = groupDecisionEntries([
+      { key: 'q:x1', kind: 'question', ownership: 'waiting_on_you', tag: 'P2', title: 'One?', meta: '', at: '', sid: 'q-x1', pending: true, question: q({ id: 'x1', chat_id: 'c9', group_key: 'chat:c9', prompt: 'One?' }) },
+      { key: 'q:x2', kind: 'question', ownership: 'waiting_on_you', tag: 'P2', title: 'Two?', meta: '', at: '', sid: 'q-x2', pending: true, question: q({ id: 'x2', chat_id: 'c9', group_key: 'chat:c9', prompt: 'Two?' }) },
     ]);
     expect(sameChat.every((it) => it.kind === 'single')).toBe(true);
   });
 
-  it('renders cross-session groups in NeedsYouRail with count and working Answer all / Dismiss all actions', async () => {
-    const needsYou = TestBed.inject(NeedsYouStore);
+  it('renders cross-session groups in DecisionsRail with count and working Answer all / Dismiss all actions', async () => {
+    const decisions = TestBed.inject(DecisionsStore);
     store.now.set(NOW);
-    needsYou.now.set(NOW);
+    decisions.now.set(NOW);
 
     // 1. Single card renders ungrouped (no group header/container)
     store.apply(q({ id: 'only', chat_id: 'c1', group_key: 'ticket:tk-one11', prompt: 'Only question?' }));
-    const railFix = TestBed.createComponent(NeedsYouRailComponent);
+    const railFix = TestBed.createComponent(DecisionsRailComponent);
     await settle(railFix);
     const railRoot = railFix.nativeElement as HTMLElement;
-    expect(railRoot.querySelectorAll('[data-testid="needs-you-group"]').length).toBe(0);
-    expect(railRoot.querySelectorAll('sy-needs-you-item').length).toBe(1);
+    expect(railRoot.querySelectorAll('[data-testid="decision-group"]').length).toBe(0);
+    expect(railRoot.querySelectorAll('sy-decision-item').length).toBe(1);
 
     // 2. Two dismissible prose cards across sessions referencing tk-8bygs -> grouped with Dismiss all & Answer all
     store.apply(q({ id: 'p1', chat_id: 'c2', source: 'prose', prompt: 'Proceed with tk-8bygs?', options: [], allow_text: true }));
     store.apply(q({ id: 'p2', chat_id: 'c3', source: 'prose', prompt: 'Also update docs for tk-8bygs?', options: [], allow_text: true }));
     await settle(railFix);
 
-    const groups = railRoot.querySelectorAll('[data-testid="needs-you-group"]');
+    const groups = railRoot.querySelectorAll('[data-testid="decision-group"]');
     expect(groups.length).toBe(1);
     const grpEl = groups[0] as HTMLElement;
-    expect(byTestId(grpEl, 'needs-you-group-count')?.textContent?.trim()).toBe('2');
-    expect(byTestId(grpEl, 'needs-you-group-answer-all')).not.toBeNull();
-    expect(byTestId(grpEl, 'needs-you-group-dismiss-all')).not.toBeNull();
+    expect(byTestId(grpEl, 'decision-group-count')?.textContent?.trim()).toBe('2');
+    expect(byTestId(grpEl, 'decision-group-answer-all')).not.toBeNull();
+    expect(byTestId(grpEl, 'decision-group-dismiss-all')).not.toBeNull();
 
     // Click Dismiss all -> dismisses both prose questions
-    byTestId(grpEl, 'needs-you-group-dismiss-all')!.click();
+    byTestId(grpEl, 'decision-group-dismiss-all')!.click();
     await settle(railFix);
     expect(api['dismissQuestion']).toHaveBeenCalledWith('p1');
     expect(api['dismissQuestion']).toHaveBeenCalledWith('p2');
-    expect(railRoot.querySelectorAll('[data-testid="needs-you-group"]').length).toBe(0);
+    expect(railRoot.querySelectorAll('[data-testid="decision-group"]').length).toBe(0);
 
     // 3. Two non-dismissible ask_user cards across sessions sharing group_key -> hides Dismiss all, Answer all answers both
     store.apply(q({ id: 'a1', chat_id: 'c4', source: 'ask_user', group_key: 'ticket:tk-bulk1', prompt: 'Ship v1?' }));
     store.apply(q({ id: 'a2', chat_id: 'c5', source: 'ask_user', group_key: 'ticket:tk-bulk1', prompt: 'Tag v1?' }));
     await settle(railFix);
 
-    const groupItem = needsYou.groupedEntries().find((it) => it.kind === 'group');
+    const groupItem = decisions.groupedEntries().find((it) => it.kind === 'group');
     expect(groupItem?.kind).toBe('group');
-    const grpFix = TestBed.createComponent(NeedsYouGroupComponent);
+    const grpFix = TestBed.createComponent(DecisionGroupComponent);
     grpFix.componentRef.setInput('group', groupItem!);
     await settle(grpFix);
     const grpRoot = grpFix.nativeElement as HTMLElement;
-    expect(byTestId(grpRoot, 'needs-you-group-dismiss-all')).toBeNull();
+    expect(byTestId(grpRoot, 'decision-group-dismiss-all')).toBeNull();
 
-    byTestId(grpRoot, 'needs-you-group-answer-all')!.click();
+    byTestId(grpRoot, 'decision-group-answer-all')!.click();
     await settle(grpFix);
-    const input = byTestId(grpRoot, 'needs-you-group-answer-input') as HTMLInputElement;
+    const input = byTestId(grpRoot, 'decision-group-answer-input') as HTMLInputElement;
     input.value = 'Go ahead with both';
     input.dispatchEvent(new Event('input'));
     await settle(grpFix);
-    byTestId(grpRoot, 'needs-you-group-answer-send')!.click();
+    byTestId(grpRoot, 'decision-group-answer-send')!.click();
     await settle(grpFix);
 
     expect(api['answerQuestion']).toHaveBeenCalledWith('a1', { text: 'Go ahead with both' });

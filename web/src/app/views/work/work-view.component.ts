@@ -29,7 +29,7 @@ import { pathParts } from '../../shared/file-path/path-display';
 import { PathRootsStore } from '../../core/state/path-roots.store';
 import { FirstRunComponent } from './first-run.component';
 import { PipelineRailComponent } from './pipeline-rail.component';
-import { NeedsYouRailComponent } from './needs-you-rail.component';
+import { DecisionsRailComponent } from './decisions-rail.component';
 import { SessionTabComponent } from './session-tab.component';
 import { TerminalTabComponent } from './terminal-tab.component';
 import { disambiguateTabLabels, sessionFullTitle, sessionTabLabel, sessionTabTooltip } from './work-tab-labels';
@@ -53,7 +53,7 @@ function loginPtyIdFromTab(id: string): string {
 /**
  * 1 Work, the desktop default: chatting with the orchestrator is the main job. Pipeline
  * on the left, the conversation tabs in the centre (the orchestrator pinned, any
- * agent session as another tab), the one Needs-you area on the right, the fleet/quota
+ * agent session as another tab), the unified Decisions rail on the right, the fleet/quota
  * strip at the bottom. The header's layout buttons hide either side panel. On a fresh hub the orchestrator tab is the welcome.
  */
 @Component({
@@ -63,7 +63,7 @@ function loginPtyIdFromTab(id: string): string {
   imports: [DisplayIdPipe, RouterLink, CapacityBarComponent,
     ChatViewComponent,
     PipelineRailComponent,
-    NeedsYouRailComponent,
+    DecisionsRailComponent,
     SessionTabComponent,
     TerminalTabComponent,
     FirstRunComponent,
@@ -292,11 +292,11 @@ function loginPtyIdFromTab(id: string): string {
         <aside
           class="relative hidden md:flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]"
           [style.width.px]="rightWidth()"
-          aria-label="Needs you"
+          aria-label="Decisions"
         >
           <sy-pane-sash
             side="right"
-            label="Needs you"
+            label="Decisions"
             [width]="rightWidth()"
             [minWidth]="rightBounds().minWidth"
             [maxWidth]="rightMaxWidth()"
@@ -304,7 +304,7 @@ function loginPtyIdFromTab(id: string): string {
             (resizeEnd)="ui.persistPanelWidths()"
             (reset)="ui.resetPanelWidth('work', 'right')"
           />
-          <sy-needs-you-rail class="flex-1" />
+          <sy-decisions-rail class="flex-1" />
         </aside>
       }
     </div>

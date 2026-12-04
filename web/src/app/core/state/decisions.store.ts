@@ -24,14 +24,35 @@ import { displayId } from '../../core/models/ticket-label';
 export const ADVANCE_DELAY_MS = 1200;
 /** How long "All caught up" shows before the dialog closes. */
 export const CAUGHT_UP_MS = 1600;
+/** Max number of recent decided receipts shown in the Decisions rail. */
+export const RECENT_DECIDED_LIMIT = 5;
 
-export type NeedsYouKind = 'question' | 'request' | 'veto' | 'review' | 'override' | 'policy' | 'shells';
+export type DecisionKind = 'question' | 'request' | 'veto' | 'review' | 'override' | 'policy' | 'shells';
 
-/** One thing that wants the user, as every list and the dialog show it. */
-export interface NeedsYouEntry {
+/** Ownership state of a decision item in the Decisions rail and dialog. */
+export type DecisionOwnership = 'waiting_on_you' | 'auto_approving' | 'auto_deciding' | 'decided';
+
+/** Human-readable badge label for a decision ownership state. */
+export function decisionOwnershipLabel(ownership: DecisionOwnership): string {
+  switch (ownership) {
+    case 'waiting_on_you':
+      return 'Waiting on you';
+    case 'auto_approving':
+      return 'Auto-approving';
+    case 'auto_deciding':
+      return 'Auto-deciding';
+    case 'decided':
+      return 'Decided';
+  }
+}
+
+/** One item in the Decisions queue, as every list and the dialog show it. */
+export interface DecisionEntry {
   /** q:<question id> · r:<request id> · v:<veto id> · o:<override id> · rv:<work item id> · sh:<session key> */
   key: string;
-  kind: NeedsYouKind;
+  kind: DecisionKind;
+  /** Ownership badge/segment distinguishing human-gated, auto-countdown, and resolved receipts. */
+  ownership: DecisionOwnership;
   /** P1 interrupt, P2 decision, P3 notify (ui-paradigms §4.8); ASK for tool approvals. */
   tag: 'P1' | 'P2' | 'P3' | 'ASK';
   title: string;
@@ -39,7 +60,7 @@ export interface NeedsYouEntry {
   at: string;
   /** Short id shown and used as a test hook (q-…, rq-…, o-…, t-…). */
   sid: string;
-  /** Still waiting on the user (answered questions keep their receipt a moment). */
+  /** Still pending (answered questions keep their receipt a moment or appear under Decided). */
   pending: boolean;
   /** The task or chat it is about. */
   sessionId?: string;
@@ -128,8 +149,8 @@ export function overrideScope(o: OverrideRequest, machine?: string, hold?: Hold,
  * conventions: active before snoozed, higher blocking impact first, then oldest first
  * (longest blocked), with key as a stable tie-breaker.
  */
-export function sortBlockingEntries(list: readonly NeedsYouEntry[], now = Date.now()): NeedsYouEntry[] {
-  const rank = (e: NeedsYouEntry) => (e.question && isSnoozed(e.question, now) ? 1 : 0);
+export function sortBlockingEntries(list: readonly DecisionEntry[], now = Date.now()): DecisionEntry[] {
+  const rank = (e: DecisionEntry) => (e.question && isSnoozed(e.question, now) ? 1 : 0);
   return [...list].sort((a, b) => {
     const ra = rank(a);
     const rb = rank(b);
@@ -144,20 +165,20 @@ export function sortBlockingEntries(list: readonly NeedsYouEntry[], now = Date.n
 }
 
 /** A cross-session group of 2+ open question cards sharing a group_key or referenced ticket SID. */
-export interface NeedsYouGroup {
+export interface DecisionGroup {
   kind: 'group';
   key: string;
   groupKey: string;
   label: string;
-  entries: NeedsYouEntry[];
+  entries: DecisionEntry[];
   sessionCount: number;
   dismissibleCount: number;
 }
 
-/** One row in the Needs You panel: either a single ungrouped card or a cross-session group of 2+ cards. */
-export type NeedsYouListItem =
-  | { kind: 'single'; key: string; entry: NeedsYouEntry }
-  | NeedsYouGroup;
+/** One row in the Decisions panel: either a single ungrouped card or a cross-session group of 2+ cards. */
+export type DecisionListItem =
+  | { kind: 'single'; key: string; entry: DecisionEntry }
+  | DecisionGroup;
 
 function normalizedGroupKey(groupKey: string | undefined): string {
   if (!groupKey) return '';
@@ -167,7 +188,7 @@ function normalizedGroupKey(groupKey: string | undefined): string {
   return groupKey.trim();
 }
 
-function groupLabelFor(sharedKey: string, entries: readonly NeedsYouEntry[]): string {
+function groupLabelFor(sharedKey: string, entries: readonly DecisionEntry[]): string {
   for (const e of entries) {
     const q = e.question;
     if (q?.group_label && normalizedGroupKey(q.group_key) === sharedKey) {
@@ -194,7 +215,7 @@ function groupLabelFor(sharedKey: string, entries: readonly NeedsYouEntry[]): st
  * Groups open question cards across sessions when 2+ cards share a group_key or
  * referenced ticket SID (e.g. tk-xxxxx). Single-card items stay ungrouped in place.
  */
-export function groupNeedsYouEntries(entries: readonly NeedsYouEntry[]): NeedsYouListItem[] {
+export function groupDecisionEntries(entries: readonly DecisionEntry[]): DecisionListItem[] {
   const n = entries.length;
   if (n === 0) return [];
 
@@ -274,7 +295,7 @@ export function groupNeedsYouEntries(entries: readonly NeedsYouEntry[]): NeedsYo
     comp.push(i);
   }
 
-  const out: NeedsYouListItem[] = [];
+  const out: DecisionListItem[] = [];
   const emitted = new Set<number>();
   for (let i = 0; i < n; i++) {
     const root = find(i);
@@ -338,12 +359,13 @@ export function nextPendingKey(order: readonly string[], pending: readonly strin
 }
 
 /**
- * Everything that wants the user — questions, agents' requests, the orchestrator's override
- * requests, vetoes the agent has not acknowledged yet, reviews ready — as one list of
- * entries, and the one dialog that opens on any of them and walks the queue.
+ * Unified queue of items needing judgment — questions, agents' requests, the orchestrator's
+ * override requests, vetoes the agent has not acknowledged yet, reviews ready — as one list
+ * of entries with ownership segmentation, and the one Decisions dialog that opens on any of
+ * them and walks the queue.
  */
 @Injectable({ providedIn: 'root' })
-export class NeedsYouStore {
+export class DecisionsStore {
   private readonly questionsStore = inject(QuestionsStore);
   private readonly control = inject(ControlStore);
   private readonly work = inject(WorkStore);
@@ -367,14 +389,14 @@ export class NeedsYouStore {
    * Pending entries in priority order: vetoes nobody acknowledged, questions, requests,
    * override requests, vetoes still waiting for the agent, reviews.
    */
-  readonly entries = computed<NeedsYouEntry[]>(() => {
+  readonly entries = computed<DecisionEntry[]>(() => {
     const now = this.now();
     const names = this.fleet.workersById();
     const byId = this.work.byId();
     const holds = this.holds();
     const ago = (iso: string) => `${formatSince(iso, now)} ago`;
-    const escalated: NeedsYouEntry[] = [];
-    const waiting: NeedsYouEntry[] = [];
+    const escalated: DecisionEntry[] = [];
+    const waiting: DecisionEntry[] = [];
     for (const v of this.vetoes()) {
       const id = v.chat_id && !v.task_id ? v.chat_id : v.task_id || '';
       const it = id ? byId[id] : undefined;
@@ -384,6 +406,7 @@ export class NeedsYouStore {
       (late ? escalated : waiting).push({
         key: `v:${v.id}`,
         kind: 'veto',
+        ownership: 'waiting_on_you',
         tag: late ? 'P1' : 'P3',
         title: it ? `Vetoed: ${it.title}` : v.summary.replace(/^The user vetoed /, 'Vetoed ').split(' — ')[0],
         meta: [it?.sid, d.reason, ago(v.created_at), state].filter(Boolean).join(' · '),
@@ -395,8 +418,8 @@ export class NeedsYouStore {
         veto: v,
       });
     }
-    const out: NeedsYouEntry[] = [...escalated];
-    const blocking: NeedsYouEntry[] = [];
+    const out: DecisionEntry[] = [...escalated];
+    const blocking: DecisionEntry[] = [];
     for (const q of this.questionsStore.pending()) blocking.push(this.questionEntry(q));
     for (const r of this.requests()) blocking.push(this.requestEntry(r, now, names));
     out.push(...sortBlockingEntries(blocking, now));
@@ -405,6 +428,7 @@ export class NeedsYouStore {
       out.push({
         key: `o:${o.id}`,
         kind: 'override',
+        ownership: 'waiting_on_you',
         tag: 'P2',
         title: overrideTitle(o, machine, holds.find((h) => h.id === o.hold_id)),
         meta: ['override', 'orchestrator', machine, formatDuration(o.duration_seconds), ago(o.created_at)].filter(Boolean).join(' · '),
@@ -416,15 +440,17 @@ export class NeedsYouStore {
       });
     }
     for (const p of this.proposals()) {
+      const pending = p.status === 'pending';
       out.push({
         key: `pp:${p.id}`,
         kind: 'policy',
+        ownership: pending ? 'waiting_on_you' : 'decided',
         tag: 'P2',
         title: p.summary || `${p.kind} on ${p.target}`,
         meta: ['policy', 'orchestrator', ago(p.created_at)].filter(Boolean).join(' · '),
         at: p.created_at,
         sid: p.sid,
-        pending: p.status === 'pending',
+        pending,
         policy: p,
       });
     }
@@ -433,6 +459,7 @@ export class NeedsYouStore {
       out.push({
         key: `sh:${r.id}`,
         kind: 'shells',
+        ownership: 'waiting_on_you',
         tag: 'P3',
         title: r.title,
         meta: shellsMeta(r, r.worker_id ? names[r.worker_id]?.name : undefined, now),
@@ -447,6 +474,7 @@ export class NeedsYouStore {
       out.push({
         key: `rv:${it.id}`,
         kind: 'review',
+        ownership: 'waiting_on_you',
         tag: 'P3',
         title: `Review: ${it.title}`,
         meta: [it.sid, it.agent, it.machine, 'ready'].filter(Boolean).join(' · '),
@@ -462,43 +490,86 @@ export class NeedsYouStore {
 
   readonly count = computed(() => this.entries().length);
   /** Entries grouped across sessions when 2+ open questions share a group_key or ticket SID. */
-  readonly groupedEntries = computed<NeedsYouListItem[]>(() => groupNeedsYouEntries(this.entries()));
+  readonly groupedEntries = computed<DecisionListItem[]>(() => groupDecisionEntries(this.entries()));
+  /** Pending entries with an active auto-approval or auto-decision countdown, grouped across sessions. */
+  readonly autoDecidingEntries = computed<DecisionListItem[]>(() =>
+    groupDecisionEntries(this.entries().filter((e) => e.ownership === 'auto_approving' || e.ownership === 'auto_deciding')),
+  );
+  readonly autoDecidingCount = computed(
+    () => this.entries().filter((e) => e.ownership === 'auto_approving' || e.ownership === 'auto_deciding').length,
+  );
+  /** True when every active countdown item is a permission auto-approval. */
+  readonly autoSegmentLabel = computed(() => {
+    const auto = this.entries().filter((e) => e.ownership === 'auto_approving' || e.ownership === 'auto_deciding');
+    return auto.length > 0 && auto.every((e) => e.ownership === 'auto_approving') ? 'Auto-approving' : 'Auto-deciding';
+  });
+  /** Pending entries waiting strictly on human judgment (manual / hard-stop), grouped across sessions. */
+  readonly waitingEntries = computed<DecisionListItem[]>(() =>
+    groupDecisionEntries(this.entries().filter((e) => e.ownership === 'waiting_on_you')),
+  );
+  readonly waitingCount = computed(() => this.entries().filter((e) => e.ownership === 'waiting_on_you').length);
+  /** Recent auto-decided or resolved question receipts, newest first. */
+  readonly recentDecided = computed<DecisionEntry[]>(() => {
+    const answered = this.questionsStore
+      .all()
+      .filter((q) => q.status === 'answered')
+      .sort((a, b) => {
+        const ta = Date.parse(a.answer?.at || a.closed_at || a.updated_at || '') || 0;
+        const tb = Date.parse(b.answer?.at || b.closed_at || b.updated_at || '') || 0;
+        return tb - ta || a.id.localeCompare(b.id);
+      })
+      .slice(0, RECENT_DECIDED_LIMIT);
+    return answered.map((q) => this.questionEntry(q));
+  });
   /** Items that block an agent right now (questions and requests). */
   readonly blocking = computed(() => this.questions().length + this.requests().length);
   readonly empty = computed(() => this.count() === 0 && this.holds().length === 0);
   /** True while any newly arrived question is in its brief attention highlight window. */
   readonly hasRecentArrival = computed(() => this.questionsStore.recentArrivals().size > 0);
-  /** True when any pending Needs You entry is escalated (imminent auto-action deadline or unacked veto). */
+  /** True when any pending Decision entry is escalated (imminent auto-action deadline or unacked veto). */
   readonly hasEscalated = computed(() => this.entries().some((e) => e.escalated));
-  /** Attention level for the top-bar `need you` pill. */
+  /** Attention level for the top-bar Decisions count pill. */
   readonly pillAttention = computed<'escalated' | 'arrived' | null>(() =>
     this.hasEscalated() ? 'escalated' : this.hasRecentArrival() ? 'arrived' : null,
   );
 
-  private questionEntry(q: QuestionView): NeedsYouEntry {
+  private questionEntry(q: QuestionView): DecisionEntry {
     const who = q.orchestrator ? 'orchestrator' : q.agent || 'agent';
     const held = !!q.delegation?.held_at;
     const now = this.now();
-    const grace = graceCountdown(q, now);
-    const escalated = questionEscalationReason(q, now, held) !== null;
+    const pending = isPending(q);
+    const grace = pending ? graceCountdown(q, now) : null;
+    const escalated = pending && questionEscalationReason(q, now, held) !== null;
+    const hardStop = !!q.hard_stop && pending;
+    const ownership: DecisionOwnership = !pending
+      ? 'decided'
+      : grace && !hardStop
+        ? q.kind === 'permission'
+          ? 'auto_approving'
+          : 'auto_deciding'
+        : 'waiting_on_you';
+    const decidedSummary = !pending
+      ? q.answer?.label || q.answer?.text || 'answered'
+      : `blocked ${formatSince(q.blocked_since, now)}`;
     return {
       key: `q:${q.id}`,
       kind: 'question',
+      ownership,
       tag: q.kind === 'permission' ? 'ASK' : 'P2',
       title: q.prompt,
-      meta: [who, q.chat_sid, q.machine_name, isPending(q) ? `blocked ${formatSince(q.blocked_since, now)}` : 'answered'].filter(Boolean).join(' · '),
-      at: q.blocked_since,
+      meta: [who, q.chat_sid, q.machine_name, decidedSummary].filter(Boolean).join(' · '),
+      at: pending ? q.blocked_since : q.answer?.at || q.closed_at || q.updated_at || q.blocked_since,
       sid: q.sid,
-      pending: isPending(q),
+      pending,
       sessionId: q.task_id || q.chat_id || undefined,
       impact: q.impact,
-      arrived: this.questionsStore.isRecentlyArrived(q.id),
+      arrived: pending && this.questionsStore.isRecentlyArrived(q.id),
       escalated,
       gracePercent: grace ? grace.percent : undefined,
       graceLabel: grace ? graceCountdownLabel(q, grace) : undefined,
       graceUrgent: grace ? grace.urgent && !held : undefined,
       graceHeld: grace ? held : undefined,
-      hardStop: !!q.hard_stop && isPending(q),
+      hardStop,
       hardStopReason: q.hard_stop ? q.hard_stop_reason : undefined,
       question: q,
     };
@@ -508,18 +579,20 @@ export class NeedsYouStore {
     r: UserRequest,
     now: number,
     names: Record<string, { name?: string } | undefined>,
-  ): NeedsYouEntry {
+  ): DecisionEntry {
     const machine = r.machine_name || names[r.worker_id]?.name;
     const who = r.orchestrator ? 'orchestrator' : undefined;
+    const pending = r.status === 'open';
     return {
       key: `r:${r.id}`,
       kind: 'request',
+      ownership: pending ? 'waiting_on_you' : 'decided',
       tag: 'P2',
       title: r.description,
       meta: ['request', who, r.chat_sid, machine, resourceLabel(r.resource), `blocked ${formatSince(r.created_at, now)}`].filter(Boolean).join(' · '),
       at: r.created_at,
       sid: r.sid,
-      pending: r.status === 'open',
+      pending,
       sessionId: r.task_id || r.chat_id || undefined,
       impact: requestImpact(r),
       request: r,
@@ -527,7 +600,7 @@ export class NeedsYouStore {
   }
 
   /** The entry for a task or chat (its question, else its request, else its review). */
-  entryFor(sessionId: string): NeedsYouEntry | undefined {
+  entryFor(sessionId: string): DecisionEntry | undefined {
     const list = this.entries().filter((e) => e.sessionId === sessionId);
     return list.find((e) => e.kind === 'question') ?? list.find((e) => e.kind === 'request') ?? list[0];
   }
@@ -557,7 +630,7 @@ export class NeedsYouStore {
   });
 
   /** The dialog's queue: the walk order (still pending, or the current one), then arrivals. */
-  readonly queue = computed<NeedsYouEntry[]>(() => {
+  readonly queue = computed<DecisionEntry[]>(() => {
     const pending = this.entries();
     const byKey = new Map(pending.map((e) => [e.key, e]));
     const cur = this.currentKey();
@@ -571,15 +644,15 @@ export class NeedsYouStore {
   });
 
   /** The entry last shown, so a resolved request or review keeps its card while the dialog moves on. */
-  private readonly shown = signal<NeedsYouEntry | null>(null);
+  private readonly shown = signal<DecisionEntry | null>(null);
 
-  readonly current = computed<NeedsYouEntry | null>(() => {
+  readonly current = computed<DecisionEntry | null>(() => {
     const k = this.currentKey();
     if (!k) return null;
     const live = this.queue().find((e) => e.key === k) ?? this.lookup(k);
     if (live) return live;
     const last = this.shown();
-    return last?.key === k ? { ...last, pending: false } : null;
+    return last?.key === k ? { ...last, pending: false, ownership: 'decided' } : null;
   });
 
   readonly position = computed(() => {
@@ -589,7 +662,7 @@ export class NeedsYouStore {
   });
 
   /** An entry that is no longer pending (an answered question keeps showing its receipt). */
-  private lookup(key: string): NeedsYouEntry | null {
+  private lookup(key: string): DecisionEntry | null {
     if (key.startsWith('q:')) {
       const q = this.questionsStore.question(key.slice(2));
       return q ? this.questionEntry(q) : null;
@@ -674,7 +747,7 @@ export class NeedsYouStore {
 
   // --- actions on non-question entries ---------------------------------------------------
 
-  /** Dismisses a veto the agent never acknowledged (it leaves Needs you). */
+  /** Dismisses a veto the agent never acknowledged (it leaves Decisions). */
   dismissVeto(v: Veto): Promise<boolean> {
     return this.control.dismissVeto(v);
   }

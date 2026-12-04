@@ -163,8 +163,8 @@ test.describe('Human control (mock engine)', () => {
       })
       .toBe(true);
 
-    // The veto shows in Actions (Command's Needs-you rail).
-    await expect(page.getByTestId('needs-you-rail').getByTestId('actions-timeline')).toContainText(
+    // The veto shows in Actions (Work's Decisions rail).
+    await expect(page.getByTestId('decisions-rail').getByTestId('actions-timeline')).toContainText(
       /veto/i,
     );
   });
@@ -242,7 +242,7 @@ test.describe('Human control (mock engine)', () => {
     await chat.getByTestId('header-stop').click();
   });
 
-  test('approves and denies the orchestrator’s override requests from Needs you', async ({ page }) => {
+  test('approves and denies the orchestrator’s override requests from Decisions', async ({ page }) => {
     const env = loadEnv();
     const ask = (reason: string) =>
       postJSON<{ id: string; sid: string }>(page, '/api/overrides', {
@@ -257,8 +257,8 @@ test.describe('Human control (mock engine)', () => {
     const second = await ask('A second lint run in parallel');
     expect(first.sid).toMatch(/^o-[0-9a-z]{5,12}$/);
 
-    // Both show in Command's Needs-you rail; the item opens the dialog on its card.
-    const rail = page.getByTestId('needs-you-rail');
+    // Both show in Work's Decisions rail; the item opens the dialog on its card.
+    const rail = page.getByTestId('decisions-rail');
     await expect(rail.locator(`[data-override="${first.sid}"]`)).toContainText(
       `Allow 1 extra session on ${env.workerName} for 30m`,
     );
@@ -266,7 +266,7 @@ test.describe('Human control (mock engine)', () => {
     await rail.locator(`[data-override="${first.sid}"]`).click();
     const card = page
       .getByTestId('questions-detail')
-      .locator(`[data-testid="needs-you-override"][data-override="${first.sid}"]`);
+      .locator(`[data-testid="decision-override"][data-override="${first.sid}"]`);
     await expect(card).toBeVisible();
     await expect(card.getByTestId('override-scope')).toContainText(
       `${env.workerName}: 1 more session at once than its slot limit`,
@@ -281,10 +281,10 @@ test.describe('Human control (mock engine)', () => {
     await expect(card.getByTestId('override-decided')).toContainText('Approved');
 
     // Pick the other request from the dialog's queue and deny it.
-    await page.getByTestId('needs-you-dialog').locator(`[data-queue-item="${second.sid}"]`).click();
+    await page.getByTestId('decisions-dialog').locator(`[data-queue-item="${second.sid}"]`).click();
     const next = page
       .getByTestId('questions-detail')
-      .locator(`[data-testid="needs-you-override"][data-override="${second.sid}"]`);
+      .locator(`[data-testid="decision-override"][data-override="${second.sid}"]`);
     await expect(next).toBeVisible();
     await next.getByTestId('override-deny').click();
     await expect(next.getByTestId('override-decided')).toContainText('Denied');
@@ -309,7 +309,7 @@ test.describe('Human control (mock engine)', () => {
     expect(overrides.find((o) => o.id === second.id)?.status).toBe('denied');
   });
 
-  test('a vetoed task: the orchestrator acknowledges it on its next turn and Needs you clears by itself', async ({
+  test('a vetoed task: the orchestrator acknowledges it on its next turn and Decisions clears by itself', async ({
     page,
   }) => {
     const env = loadEnv();
@@ -341,7 +341,7 @@ test.describe('Human control (mock engine)', () => {
     const v = (await vetoFor())!;
     expect(v.acked_by).toMatch(/^the orchestrator \(chat c-/);
     // Nothing is left for the user: no "Got it" to click, no item in the rail.
-    await expect(page.getByTestId('needs-you-rail').locator(`[data-veto="${v.sid}"]`)).toHaveCount(
+    await expect(page.getByTestId('decisions-rail').locator(`[data-veto="${v.sid}"]`)).toHaveCount(
       0,
     );
     const open = await getJSON<{ vetoes: VetoRow[] }>(page, '/api/vetoes?open=1');
@@ -370,8 +370,8 @@ test.describe('Human control (mock engine)', () => {
     const hold = holds.find((h) => h.task_id === t.task_id);
     expect(hold).toBeTruthy();
 
-    // Holds you placed are listed in Command's Needs-you rail.
-    const list = page.getByTestId('needs-you-rail');
+    // Holds you placed are listed in Work's Decisions rail.
+    const list = page.getByTestId('decisions-rail');
     await expect(list.locator(`[data-hold="${hold!.sid}"]`)).toBeVisible();
     await list.getByTestId(`hold-release-${hold!.sid}`).click();
     await expect(list.locator(`[data-hold="${hold!.sid}"]`)).toHaveCount(0);

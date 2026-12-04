@@ -14,8 +14,8 @@ import { FileViewerHostComponent } from '../shared/file-viewer/file-viewer-host.
 import { ToastHostComponent } from '../shared/toast/toast-host.component';
 import { WorkTab, WorkTabsStore } from './work/work-tabs.store';
 import { ReloginDialogComponent } from '../features/chat/relogin-dialog.component';
-import { NeedsYouDialogComponent } from '../features/needs-you/needs-you-dialog.component';
-import { NeedsYouStore } from '../core/state/needs-you.store';
+import { DecisionsDialogComponent } from '../features/decisions/decisions-dialog.component';
+import { DecisionsStore } from '../core/state/decisions.store';
 import { MachinesDialogComponent } from '../shared/machines/machines-dialog.component';
 import { HotkeyService } from '../layout/hotkey.service';
 import { MachineDetailModalComponent } from '../layout/machine-detail-modal.component';
@@ -44,7 +44,7 @@ import { machineContext, repoContext } from './session-entry';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterOutlet,
-    NeedsYouDialogComponent,
+    DecisionsDialogComponent,
     ReloginDialogComponent,
     MachinesDialogComponent,
     SettingsModalComponent,
@@ -69,8 +69,8 @@ import { machineContext, repoContext } from './session-entry';
     <sy-relogin-dialog />
     <sy-file-viewer-host />
     <sy-toast-host />
-    @if (needsYou.isOpen()) {
-      <sy-needs-you-dialog />
+    @if (decisions.isOpen()) {
+      <sy-decisions-dialog />
     }
     @if (ui.machinesDialog(); as md) {
       <sy-machines-dialog
@@ -145,7 +145,7 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
   private readonly tickets = inject(TicketStore);
   readonly setup = inject(SetupStore);
   readonly questions = inject(QuestionsStore);
-  readonly needsYou = inject(NeedsYouStore);
+  readonly decisions = inject(DecisionsStore);
   private readonly control = inject(ControlStore);
   private readonly socket = inject(SyreSocketService);
   private readonly taken = inject(TakenControlStore);

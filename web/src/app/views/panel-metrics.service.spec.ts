@@ -62,16 +62,16 @@ describe('PanelMetricsService', () => {
     const metrics = TestBed.inject(PanelMetricsService);
 
     const basePipeline = metrics.pipelineWidth();
-    const baseNeedsYou = metrics.needsYouMinWidth();
+    const baseDecisions = metrics.decisionsMinWidth();
     expect(basePipeline).toBeGreaterThan(PIPELINE_CHROME_PX);
-    expect(baseNeedsYou).toBeGreaterThan(240);
+    expect(baseDecisions).toBeGreaterThan(240);
 
     document.documentElement.style.setProperty('--sy-fs', '1.5px');
     metrics.refresh();
 
     expect(metrics.fsScale()).toBe(1.5);
     expect(metrics.pipelineWidth()).toBeGreaterThan(basePipeline);
-    expect(metrics.needsYouMinWidth()).toBeGreaterThan(baseNeedsYou);
+    expect(metrics.decisionsMinWidth()).toBeGreaterThan(baseDecisions);
   });
 
   it('uses Canvas 2D measureText() with the active font and scales widths accurately', () => {

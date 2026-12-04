@@ -6,7 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
 import { WorkColumn } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
-import { NeedsYouStore } from '../../core/state/needs-you.store';
+import { DecisionsStore } from '../../core/state/decisions.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { ProjectDiscoveryStore } from '../../core/state/project-discovery.store';
 import { TicketStore } from '../../core/state/ticket.store';
@@ -348,7 +348,7 @@ export class PlanViewComponent {
   readonly toggleViewShortcut = shortcutLabel('b', false, isApplePlatform());
   readonly work = inject(WorkStore);
   readonly ui = inject(ViewUiStore);
-  private readonly needsYou = inject(NeedsYouStore);
+  private readonly decisions = inject(DecisionsStore);
   private readonly fleet = inject(FleetStore);
   readonly discovery = inject(ProjectDiscoveryStore);
   readonly discoveryPreviewNames = computed(() => {
@@ -482,9 +482,9 @@ export class PlanViewComponent {
   selectCard(card: BoardCard): void {
     if (card.kind !== 'ticket' && card.work) {
       const it = card.work;
-      const e = (it.column === 'awaiting_decision' || it.column === 'review') && (it.column as WorkColumn) ? this.needsYou.entryFor(it.id) : undefined;
+      const e = (it.column === 'awaiting_decision' || it.column === 'review') && (it.column as WorkColumn) ? this.decisions.entryFor(it.id) : undefined;
       if (e) {
-        this.needsYou.open(e.key);
+        this.decisions.open(e.key);
         return;
       }
     }

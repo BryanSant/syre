@@ -10,7 +10,7 @@ import {
   questionNotificationTag,
 } from './notification.service';
 import { FleetStore } from '../state/fleet.store';
-import { NeedsYouStore } from '../state/needs-you.store';
+import { DecisionsStore } from '../state/decisions.store';
 import { DEADLINE_ESCALATION_MS } from '../state/questions-logic';
 import { QuestionsStore } from '../state/questions.store';
 
@@ -55,11 +55,11 @@ function makeQuestion(over: Partial<QuestionView> & { id: string }): QuestionVie
   };
 }
 
-describe('NotificationService (Needs You two-tier alerts)', () => {
+describe('NotificationService (Decisions two-tier alerts)', () => {
   let service: NotificationService;
   let fleet: FleetStore;
   let questions: QuestionsStore;
-  let needsYou: NeedsYouStore;
+  let decisions: DecisionsStore;
 
   let oscillators: FakeOscillator[];
   let notifications: FakeNotificationInstance[];
@@ -150,7 +150,7 @@ describe('NotificationService (Needs You two-tier alerts)', () => {
 
     fleet = TestBed.inject(FleetStore);
     questions = TestBed.inject(QuestionsStore);
-    needsYou = TestBed.inject(NeedsYouStore);
+    decisions = TestBed.inject(DecisionsStore);
     service = TestBed.inject(NotificationService);
   });
 
@@ -176,7 +176,7 @@ describe('NotificationService (Needs You two-tier alerts)', () => {
   });
 
   it('plays gentle 2-note arrival chime and shows clickable OS notification for ask_user, prose, and Level 0 elicitations', () => {
-    const openSpy = vi.spyOn(needsYou, 'open');
+    const openSpy = vi.spyOn(decisions, 'open');
 
     const elicitation = makeQuestion({
       id: 'q-elicit-0',
@@ -218,7 +218,7 @@ describe('NotificationService (Needs You two-tier alerts)', () => {
   });
 
   it('coalesces multiple question arrivals within the burst window into one chime and one summary notification', () => {
-    const openSpy = vi.spyOn(needsYou, 'open');
+    const openSpy = vi.spyOn(decisions, 'open');
 
     service.notifyQuestionArrival(makeQuestion({ id: 'b1', prompt: 'First question?' }));
     vi.advanceTimersByTime(800);

@@ -149,7 +149,7 @@ import { SessionControlsComponent } from '../control/session-controls.component'
               @if (task()?.status === 'waiting_input') {
                 <span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[#d9a043]/15 text-[var(--sy-amber)]">
                   <span class="h-1.5 w-1.5 rounded-full bg-[#d9a043] animate-pulse"></span>
-                  Needs you
+                  Decision
                 </span>
               } @else if (task()?.status === 'suspended') {
                 <span

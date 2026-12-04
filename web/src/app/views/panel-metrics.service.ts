@@ -25,9 +25,9 @@ export const PIPELINE_MAX_TITLE_SAMPLE = 'Our ticketing system is backed by sqli
 
 /**
  * Minimum readable card title sample (~32 chars) used as the readability floor for the
- * resizable Needs You panel.
+ * resizable Decisions panel.
  */
-export const NEEDS_YOU_MIN_CARD_SAMPLE = 'Review the proposed schema diff…';
+export const DECISIONS_MIN_CARD_SAMPLE = 'Review the proposed schema diff…';
 
 /** Non-text horizontal chrome of a Pipeline row (px):
  *  nav px-2 (16) + scrollbar gutter (6) + .sy-pl-open padding (18) +
@@ -35,16 +35,16 @@ export const NEEDS_YOU_MIN_CARD_SAMPLE = 'Review the proposed schema diff…';
  */
 export const PIPELINE_CHROME_PX = 16 + 6 + 18 + 16 + 30 + 20 + 1;
 
-/** Non-text horizontal chrome of a Needs You rail header (px):
+/** Non-text horizontal chrome of a Decisions rail header (px):
  *  px-4 (32) + gap-2 (8) + .sy-btn-sm padding (18) + aside border-l (1) = 59px.
  */
-export const NEEDS_YOU_HEADER_CHROME_PX = 32 + 8 + 18 + 1;
+export const DECISIONS_HEADER_CHROME_PX = 32 + 8 + 18 + 1;
 
-/** Non-text horizontal chrome of a Needs You card row (px, excluding scaled icon/tag text):
- *  scroll px-3 (24) + scrollbar gutter (6) + .sy-ny-item padding (20) +
- *  .sy-ny-tag padding (12) + 2×10px gaps (20) + aside border-l (1) = 83px.
+/** Non-text horizontal chrome of a Decisions card row (px, excluding scaled icon/tag text):
+ *  scroll px-3 (24) + scrollbar gutter (6) + .sy-dec-item padding (20) +
+ *  .sy-dec-tag padding (12) + 2×10px gaps (20) + aside border-l (1) = 83px.
  */
-export const NEEDS_YOU_CARD_CHROME_PX = 24 + 6 + 20 + 12 + 20 + 1;
+export const DECISIONS_CARD_CHROME_PX = 24 + 6 + 20 + 12 + 20 + 1;
 
 /** Parse a CSS `<number>px` value, or return null if absent/non-px. */
 export function parsePx(raw: string | null | undefined): number | null {
@@ -144,26 +144,26 @@ export class PanelMetricsService {
   });
 
   /**
-   * Minimum width (CSS px) for Work's resizable Needs You panel, derived from the
+   * Minimum width (CSS px) for Work's resizable Decisions panel, derived from the
    * widest non-wrapping horizontal invariant (rail header vs card readability floor).
    */
-  readonly needsYouMinWidth = computed(() => {
+  readonly decisionsMinWidth = computed(() => {
     const scale = this.fsScale();
     const dpr = this.dpr();
 
-    const headingPx = this.measureText('Needs you · 99', {
+    const headingPx = this.measureText('Decisions · 99', {
       size: 11.5,
       weight: 600,
       letterSpacingEm: 0.05,
       uppercase: true,
     });
     const actionBtnPx = this.measureText('Go through all', { size: 11.5 });
-    const headerMin = NEEDS_YOU_HEADER_CHROME_PX + headingPx + actionBtnPx;
+    const headerMin = DECISIONS_HEADER_CHROME_PX + headingPx + actionBtnPx;
 
     const tagPx = this.measureText('P2', { size: 10, weight: 500, family: 'mono' });
     const chevronPx = 13 * scale;
-    const cardTitlePx = this.measureText(NEEDS_YOU_MIN_CARD_SAMPLE, { size: 12.5 });
-    const cardMin = NEEDS_YOU_CARD_CHROME_PX + tagPx + chevronPx + cardTitlePx;
+    const cardTitlePx = this.measureText(DECISIONS_MIN_CARD_SAMPLE, { size: 12.5 });
+    const cardMin = DECISIONS_CARD_CHROME_PX + tagPx + chevronPx + cardTitlePx;
 
     return ceilPanelPx(Math.max(headerMin, cardMin), dpr);
   });

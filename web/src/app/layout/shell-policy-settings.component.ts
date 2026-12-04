@@ -9,7 +9,7 @@ export const SHELL_POLICY_MODES: ReadonlyArray<{ id: ShellPolicyMode; label: str
   {
     id: 'remind',
     label: 'Remind me',
-    hint: (m) => `After ${m} min idle, one Needs-you item per session: Kill all, Ask agent to clean up, or Keep running.`,
+    hint: (m) => `After ${m} min idle, one Decisions item per session: Kill all, Ask agent to clean up, or Keep running.`,
   },
   {
     id: 'ask',

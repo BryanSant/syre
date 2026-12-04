@@ -100,7 +100,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: () => (isPhoneWidth() ? 'inbox' : 'work') },
       {
         path: 'inbox',
-        title: 'Needs you · Syre',
+        title: 'Decisions · Syre',
         loadComponent: () => import('./views/mobile/mobile-inbox.component').then((m) => m.MobileInboxComponent),
       },
       {

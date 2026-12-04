@@ -800,7 +800,7 @@ export class ChatTranscriptComponent {
   /**
    * Turns highlighted in amber as "Replied with a question" (SYR-EN0RH).
    * For hub-backed chats, driven strictly by the hub's open prose question so the
-   * transcript never contradicts an empty Needs you rail and clears once answered or
+   * transcript never contradicts an empty Decisions rail and clears once answered or
    * dismissed. Offline/gallery previews (source === null) fall back to the latest turn.
    */
   readonly questionTurnKeys = computed<Set<string>>(() => {

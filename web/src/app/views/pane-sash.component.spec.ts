@@ -106,11 +106,11 @@ describe('ViewUiStore panel widths', () => {
     const ui = TestBed.inject(ViewUiStore);
     const metrics = TestBed.inject(PanelMetricsService);
     const pipelineW = metrics.pipelineWidth();
-    const needsYouMin = metrics.needsYouMinWidth();
-    const needsYouDefault = Math.max(320, needsYouMin);
+    const decisionsMin = metrics.decisionsMinWidth();
+    const decisionsDefault = Math.max(320, decisionsMin);
 
     expect(ui.panelWidth('work', 'left')).toBe(pipelineW);
-    expect(ui.panelWidth('work', 'right')).toBe(needsYouDefault);
+    expect(ui.panelWidth('work', 'right')).toBe(decisionsDefault);
     expect(ui.panelWidth('plan', 'right')).toBe(400);
 
     // Fixed-width Pipeline panel ignores resize attempts.
@@ -128,7 +128,7 @@ describe('ViewUiStore panel widths', () => {
 
     // Clamps to computed min and max bounds.
     ui.setPanelWidth('work', 'right', 50);
-    expect(ui.panelWidth('work', 'right')).toBe(needsYouMin);
+    expect(ui.panelWidth('work', 'right')).toBe(decisionsMin);
     ui.setPanelWidth('plan', 'right', 9999);
     expect(ui.panelWidth('plan', 'right')).toBe(720);
 
@@ -143,13 +143,13 @@ describe('ViewUiStore panel widths', () => {
     });
     const ui2 = TestBed.inject(ViewUiStore);
     expect(ui2.panelWidth('work', 'left')).toBe(pipelineW);
-    expect(ui2.panelWidth('work', 'right')).toBe(needsYouMin);
+    expect(ui2.panelWidth('work', 'right')).toBe(decisionsMin);
     expect(ui2.panelWidth('plan', 'right')).toBe(720);
 
     // Reset restores default and cleans storage.
     ui2.resetPanelWidth('work', 'right');
     ui2.resetPanelWidth('plan', 'right');
-    expect(ui2.panelWidth('work', 'right')).toBe(needsYouDefault);
+    expect(ui2.panelWidth('work', 'right')).toBe(decisionsDefault);
     expect(localStorage.getItem(PANEL_WIDTHS_KEY)).toBeNull();
   });
 

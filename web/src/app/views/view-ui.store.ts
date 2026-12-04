@@ -33,7 +33,7 @@ export const MIN_MAIN_WIDTH = 360;
 export const VIEW_PANELS: Readonly<Record<string, Partial<Record<PanelSide, ViewPanel>>>> = {
   work: {
     left: { label: 'Pipeline', min: 'lg', defaultWidth: 340, minWidth: 340, maxWidth: 340, resizable: false },
-    right: { label: 'Needs you', min: 'md', defaultWidth: 320, minWidth: 240, maxWidth: 560 },
+    right: { label: 'Decisions', min: 'md', defaultWidth: 320, minWidth: 240, maxWidth: 560 },
   },
   plan: {
     right: { label: 'Review', min: 'lg', defaultWidth: 400, minWidth: 300, maxWidth: 720 },
@@ -183,7 +183,7 @@ export class ViewUiStore {
       return { ...spec, defaultWidth: w, minWidth: w, maxWidth: w };
     }
     if (view === 'work' && side === 'right') {
-      const minWidth = Math.min(spec.maxWidth, Math.max(spec.minWidth, this.metrics.needsYouMinWidth()));
+      const minWidth = Math.min(spec.maxWidth, Math.max(spec.minWidth, this.metrics.decisionsMinWidth()));
       const defaultWidth = Math.max(spec.defaultWidth, minWidth);
       return { ...spec, minWidth, defaultWidth };
     }

@@ -80,12 +80,12 @@ the user can cancel or wait). "Working" also shows the latest tool-call title as
    `ask_user` or native elicitation and its scrubbed closing prose asks a question or
    explicitly hands off for confirmation/input (e.g. `"Should I continue? I think it is the
    correct thing to do."`, a question followed by an option list, or `"Let me know how you'd
-   like to proceed."`), the hub creates a `source = "prose"` question in the `Needs you` queue
+   like to proceed."`), the hub creates a `source = "prose"` question in the `Decisions` queue
    (`SYR-5X5NK`, `SYR-EN0RH`). Prose questions auto-close on any reply in the chat, deliver
-   answers from the `Needs you` dialog as a normal chat turn, and offer a one-click "Not
+   answers from the `Decisions` dialog as a normal chat turn, and offer a one-click "Not
    waiting on me" dismissal (recorded in question metrics) without messaging the agent. The
    transcript's amber "Replied with a question" pill is driven by that open `prose` question
-   so it stays in sync with the `Needs you` rail and clears once answered or dismissed.
+   so it stays in sync with the `Decisions` rail and clears once answered or dismissed.
    Questions are hub objects in a fleet-wide queue; see "Questions and side conversations"
    below.
 3. **Auth**: `EventElicitation{Kind: auth}` carries `AgentRelogin` (command + profile env +

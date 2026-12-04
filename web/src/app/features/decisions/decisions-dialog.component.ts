@@ -5,7 +5,7 @@ import { UserRequest, Veto, formatDuration, resourceLabel } from '../../core/mod
 import { isPending } from '../../core/models/question.models';
 import { ControlStore } from '../../core/state/control.store';
 import { FleetStore } from '../../core/state/fleet.store';
-import { NeedsYouEntry, NeedsYouStore, overrideScope, vetoDetails, vetoEscalated } from '../../core/state/needs-you.store';
+import { DecisionEntry, DecisionsStore, overrideScope, vetoDetails, vetoEscalated } from '../../core/state/decisions.store';
 import { QuestionsStore } from '../../core/state/questions.store';
 import { formatSince, fromTextField, queueKey } from '../../core/state/questions-logic';
 import { WorkStore } from '../../core/state/work.store';
@@ -19,7 +19,7 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
 import { displayId } from '../../core/models/ticket-label';
 
 /**
- * The one Needs-you dialog every page opens: a carousel over the whole queue that starts on
+ * The one Decisions dialog every page opens: a carousel over the whole queue that starts on
  * the item you picked, shows where you are ("2 of 5" and a strip of dots), and moves on to
  * the next unanswered item once you answer (or snooze, or let the orchestrator decide).
  * Questions get the full card with Ask about this inside it; requests, override requests,
@@ -28,31 +28,31 @@ import { displayId } from '../../core/models/ticket-label';
  * where you came from. On a phone it is a full-screen sheet.
  */
 @Component({
-  selector: 'sy-needs-you-dialog',
+  selector: 'sy-decisions-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DisplayIdPipe, ModalDialogComponent, IconComponent, QuestionCardComponent, SideConversationComponent, ReviewPanelComponent, TooltipDirective],
   template: `
     <app-modal-dialog
-      labelledBy="sy-needs-you-heading"
+      labelledBy="sy-decisions-dialog-heading"
       [panelClass]="panelClass()"
       (close)="onEscape()"
     >
       <div class="flex flex-col flex-1 min-h-0" data-testid="questions-panel">
-        <header class="flex items-center gap-2 h-12 px-3 shrink-0 border-b border-[var(--sy-hairline)]" data-testid="needs-you-dialog">
+        <header class="flex items-center gap-2 h-12 px-3 shrink-0 border-b border-[var(--sy-hairline)]" data-testid="decisions-dialog">
           <app-icon name="bell" [size]="15" />
-          <h2 id="sy-needs-you-heading" class="m-0 fs-13 font-semibold text-[var(--sy-text)]">Needs you</h2>
+          <h2 id="sy-decisions-dialog-heading" class="m-0 fs-13 font-semibold text-[var(--sy-text)]">Decisions</h2>
           @if (pos().total > 0 && !store.caughtUp()) {
-            <span class="font-mono-ide fs-11.5 text-[var(--sy-text-muted)]" aria-live="polite" data-testid="needs-you-position">{{ pos().index + 1 }} of {{ pos().total }}</span>
+            <span class="font-mono-ide fs-11.5 text-[var(--sy-text-muted)]" aria-live="polite" data-testid="decisions-position">{{ pos().index + 1 }} of {{ pos().total }}</span>
           }
-          <div class="sy-ny-dots flex-1 min-w-0 flex items-center gap-1 overflow-x-auto px-2 py-2" role="group" aria-label="Queue">
+          <div class="sy-dec-dots flex-1 min-w-0 flex items-center gap-1 overflow-x-auto px-2 py-2" role="group" aria-label="Queue">
             @for (e of store.queue(); track e.key; let i = $index) {
               <button
                 type="button"
-                class="sy-ny-dot"
+                class="sy-dec-dot"
                 [attr.data-tag]="e.tag"
-                [class.sy-ny-dot-current]="e.key === store.currentKey()"
-                [class.sy-ny-dot-done]="!e.pending"
+                [class.sy-dec-dot-current]="e.key === store.currentKey()"
+                [class.sy-dec-dot-done]="!e.pending"
                 [attr.aria-current]="e.key === store.currentKey() ? 'step' : null"
                 [attr.aria-label]="(i + 1) + ': ' + e.title"
                 [attr.data-queue-item]="e.sid"
@@ -63,10 +63,10 @@ import { displayId } from '../../core/models/ticket-label';
           <span class="hidden lg:inline fs-10.5 text-[var(--sy-text-muted)]">
             <span class="sy-kbd">j</span>/<span class="sy-kbd">k</span> move · <span class="sy-kbd">1</span>–<span class="sy-kbd">9</span> answer · <span class="sy-kbd">?</span> ask
           </span>
-          <button type="button" class="sy-icon-btn" aria-label="Previous" data-testid="needs-you-prev" [disabled]="pos().index <= 0" (click)="move(-1)">
+          <button type="button" class="sy-icon-btn" aria-label="Previous" data-testid="decisions-prev" [disabled]="pos().index <= 0" (click)="move(-1)">
             <span class="inline-flex rotate-180"><app-icon name="chevron-right" [size]="14" /></span>
           </button>
-          <button type="button" class="sy-icon-btn" aria-label="Next" data-testid="needs-you-next" [disabled]="pos().index >= pos().total - 1" (click)="move(1)">
+          <button type="button" class="sy-icon-btn" aria-label="Next" data-testid="decisions-next" [disabled]="pos().index >= pos().total - 1" (click)="move(1)">
             <app-icon name="chevron-right" [size]="14" />
           </button>
           <button type="button" class="sy-icon-btn" aria-label="Close" data-testid="questions-close" (click)="store.close()">
@@ -81,14 +81,14 @@ import { displayId } from '../../core/models/ticket-label';
         <div class="flex flex-1 min-h-0" (touchstart)="onTouchStart($event)" (touchend)="onTouchEnd($event)">
           <main class="flex-1 min-w-0 min-h-0 overflow-y-auto" aria-live="polite" data-testid="questions-detail">
             @if (store.caughtUp()) {
-              <div class="sy-ny-slide h-full min-h-[220px] flex flex-col items-center justify-center gap-2 text-center p-6" role="status" data-testid="needs-you-caught-up">
+              <div class="sy-dec-slide h-full min-h-[220px] flex flex-col items-center justify-center gap-2 text-center p-6" role="status" data-testid="decisions-caught-up">
                 <span class="text-[var(--sy-green)]"><app-icon name="check-circle" [size]="28" /></span>
                 <p class="m-0 fs-15 font-semibold text-[var(--sy-text)]">All caught up</p>
-                <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]">Nothing else needs you right now.</p>
+                <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]">No other decisions waiting right now.</p>
               </div>
             } @else {
               @for (e of currentList(); track e.key) {
-                <div class="sy-ny-slide p-3 md:p-5" [class.sy-ny-from-left]="dir() < 0" [attr.data-entry]="e.key">
+                <div class="sy-dec-slide p-3 md:p-5" [class.sy-dec-from-left]="dir() < 0" [attr.data-entry]="e.key">
                   @switch (e.kind) {
                     @case ('question') {
                       <sy-question-card [question]="e.question!" />
@@ -104,7 +104,7 @@ import { displayId } from '../../core/models/ticket-label';
                         class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3"
                         [class.ring-1]="e.pending"
                         [class.ring-[var(--sy-amber-soft)]]="e.pending"
-                        data-testid="needs-you-request"
+                        data-testid="decision-request"
                         [attr.data-request]="e.sid"
                         [attr.data-impact]="e.impact ?? null"
                       >
@@ -152,7 +152,7 @@ import { displayId } from '../../core/models/ticket-label';
                     }
                     @case ('policy') {
                       @let p = e.policy!;
-                      <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-policy" [attr.data-policy]="e.sid">
+                      <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="decision-policy" [attr.data-policy]="e.sid">
                         <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">The orchestrator wants to change policy · {{ e.sid | displayId }}</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ p.summary || e.title }}</h3>
                         @if (p.reason) {
@@ -174,10 +174,10 @@ import { displayId } from '../../core/models/ticket-label';
                     }
                     @case ('override') {
                       @let o = e.override!;
-                      <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-override" [attr.data-override]="e.sid">
+                      <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="decision-override" [attr.data-override]="e.sid">
                         <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">The orchestrator asks for an override · {{ e.sid | displayId }}</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
-                        <dl class="sy-ny-facts m-0 fs-12.5">
+                        <dl class="sy-dec-facts m-0 fs-12.5">
                           <dt>Scope</dt>
                           <dd data-testid="override-scope">{{ scope(e) }}</dd>
                           <dt>Duration</dt>
@@ -213,11 +213,11 @@ import { displayId } from '../../core/models/ticket-label';
                     @case ('veto') {
                       @let v = e.veto!;
                       @let late = escalated(v);
-                      <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-red-soft)] p-4 space-y-3" data-testid="needs-you-veto" [attr.data-veto]="v.sid" [attr.data-veto-status]="late ? 'escalated' : v.status">
+                      <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-red-soft)] p-4 space-y-3" data-testid="decision-veto" [attr.data-veto]="v.sid" [attr.data-veto-status]="late ? 'escalated' : v.status">
                         <div class="flex items-center gap-2">
                           <span class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-red)]">Veto · {{ veto(e).reason }}</span>
                           @if (late && e.pending) {
-                            <span class="sy-badge sy-ny-late" data-testid="veto-escalated">Not acknowledged</span>
+                            <span class="sy-badge sy-dec-late" data-testid="veto-escalated">Not acknowledged</span>
                           }
                         </div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
@@ -253,7 +253,7 @@ import { displayId } from '../../core/models/ticket-label';
                     }
                     @case ('shells') {
                       @let r = e.shells!;
-                      <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="needs-you-shells" [attr.data-shells]="e.sid">
+                      <article class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3" data-testid="decision-shells" [attr.data-shells]="e.sid">
                         <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">Shells left running</div>
                         <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">{{ e.title }}</h3>
                         <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]">{{ e.meta }}</p>
@@ -282,7 +282,7 @@ import { displayId } from '../../core/models/ticket-label';
                       </article>
                     }
                     @case ('review') {
-                      <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] min-h-[320px] flex flex-col" data-testid="needs-you-review">
+                      <div class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] min-h-[320px] flex flex-col" data-testid="decision-review">
                         <sy-review-panel class="flex-1" [item]="reviewItem(e)" [embedded]="true" (decided)="store.advance(e.key)" />
                       </div>
                     }
@@ -290,7 +290,7 @@ import { displayId } from '../../core/models/ticket-label';
                 </div>
               } @empty {
                 <p class="p-5 fs-12.5 text-[var(--sy-text-muted)]" data-testid="questions-empty">
-                  Nothing needs you. When an agent anywhere in the fleet needs a decision, it shows up here.
+                  No pending decisions. When an agent anywhere in the fleet needs a decision, it shows up here.
                 </p>
               }
             }
@@ -313,11 +313,11 @@ import { displayId } from '../../core/models/ticket-label';
     </app-modal-dialog>
   `,
   styles: `
-    .sy-ny-dots {
+    .sy-dec-dots {
       scrollbar-width: none;
       justify-content: safe center;
     }
-    .sy-ny-dot {
+    .sy-dec-dot {
       flex-shrink: 0;
       width: 8px;
       height: 8px;
@@ -328,52 +328,52 @@ import { displayId } from '../../core/models/ticket-label';
       cursor: pointer;
       position: relative;
     }
-    .sy-ny-dot::after {
+    .sy-dec-dot::after {
       /* A taller hit area that never overlaps the neighbouring dots. */
       content: '';
       position: absolute;
       inset: min(-10px, calc((8px - var(--sy-hit)) / 2)) -2px;
     }
-    .sy-ny-dot[data-tag='P1'] {
+    .sy-dec-dot[data-tag='P1'] {
       background: color-mix(in srgb, var(--sy-red) 65%, transparent);
     }
-    .sy-ny-dot[data-tag='P3'] {
+    .sy-dec-dot[data-tag='P3'] {
       background: color-mix(in srgb, var(--sy-text-muted) 45%, transparent);
     }
-    .sy-ny-dot-done {
+    .sy-dec-dot-done {
       background: color-mix(in srgb, var(--sy-green) 60%, transparent) !important;
     }
-    .sy-ny-dot-current {
+    .sy-dec-dot-current {
       width: 20px;
       background: var(--sy-text) !important;
     }
-    .sy-ny-dot:focus-visible {
+    .sy-dec-dot:focus-visible {
       outline: none;
       background-color: var(--sy-focus-bg);
     }
-    .sy-ny-slide {
-      animation: sy-ny-in 220ms var(--sy-ease-out) both;
+    .sy-dec-slide {
+      animation: sy-dec-in 220ms var(--sy-ease-out) both;
     }
-    .sy-ny-facts {
+    .sy-dec-facts {
       display: grid;
       grid-template-columns: max-content 1fr;
       gap: 6px 14px;
     }
-    .sy-ny-facts dt {
+    .sy-dec-facts dt {
       color: var(--sy-text-muted);
     }
-    .sy-ny-facts dd {
+    .sy-dec-facts dd {
       margin: 0;
       color: var(--sy-text);
     }
-    .sy-ny-late {
+    .sy-dec-late {
       background: var(--sy-red);
       color: #1e0b0b;
     }
-    .sy-ny-slide.sy-ny-from-left {
-      animation-name: sy-ny-in-left;
+    .sy-dec-slide.sy-dec-from-left {
+      animation-name: sy-dec-in-left;
     }
-    @keyframes sy-ny-in {
+    @keyframes sy-dec-in {
       from {
         opacity: 0;
         transform: translateX(28px);
@@ -383,7 +383,7 @@ import { displayId } from '../../core/models/ticket-label';
         transform: none;
       }
     }
-    @keyframes sy-ny-in-left {
+    @keyframes sy-dec-in-left {
       from {
         opacity: 0;
         transform: translateX(-28px);
@@ -393,7 +393,7 @@ import { displayId } from '../../core/models/ticket-label';
         transform: none;
       }
     }
-    @keyframes sy-ny-fade {
+    @keyframes sy-dec-fade {
       from {
         opacity: 0;
       }
@@ -402,15 +402,15 @@ import { displayId } from '../../core/models/ticket-label';
       }
     }
     @media (prefers-reduced-motion: reduce) {
-      .sy-ny-slide,
-      .sy-ny-slide.sy-ny-from-left {
-        animation: sy-ny-fade 160ms linear both;
+      .sy-dec-slide,
+      .sy-dec-slide.sy-dec-from-left {
+        animation: sy-dec-fade 160ms linear both;
       }
     }
   `,
 })
-export class NeedsYouDialogComponent {
-  readonly store = inject(NeedsYouStore);
+export class DecisionsDialogComponent {
+  readonly store = inject(DecisionsStore);
   readonly questions = inject(QuestionsStore);
   readonly control = inject(ControlStore);
   readonly work = inject(WorkStore);
@@ -427,11 +427,11 @@ export class NeedsYouDialogComponent {
   readonly panelClass = computed(() => {
     const tall = this.questions.threadOpen() || this.store.current()?.kind === 'review';
     return (
-      'sy-ny-panel max-md:!fixed max-md:!inset-0 shrink-0 flex flex-col bg-[var(--sy-bg-chrome)] overflow-hidden rounded-none md:w-[min(1120px,95vw)] md:max-h-[min(820px,92vh)] md:rounded-[var(--sy-radius-xl)]' +
+      'sy-dec-panel max-md:!fixed max-md:!inset-0 shrink-0 flex flex-col bg-[var(--sy-bg-chrome)] overflow-hidden rounded-none md:w-[min(1120px,95vw)] md:max-h-[min(820px,92vh)] md:rounded-[var(--sy-radius-xl)]' +
       (tall ? ' md:h-[min(820px,92vh)]' : '')
     );
   });
-  readonly currentList = computed<NeedsYouEntry[]>(() => {
+  readonly currentList = computed<DecisionEntry[]>(() => {
     const c = this.store.current();
     return c ? [c] : [];
   });
@@ -467,7 +467,7 @@ export class NeedsYouDialogComponent {
     this.store.move(delta);
   }
 
-  go(e: NeedsYouEntry): void {
+  go(e: DecisionEntry): void {
     const target = this.store.queue().findIndex((x) => x.key === e.key);
     this.dir.set(target < this.pos().index ? -1 : 1);
     this.store.go(e.key);
@@ -500,7 +500,7 @@ export class NeedsYouDialogComponent {
     return [target, resourceLabel(r.resource)].filter(Boolean).join(' · ');
   }
 
-  veto(e: NeedsYouEntry): { reason: string; note: string } {
+  veto(e: DecisionEntry): { reason: string; note: string } {
     return e.veto ? vetoDetails(e.veto) : { reason: '', note: '' };
   }
 
@@ -516,7 +516,7 @@ export class NeedsYouDialogComponent {
     return iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
   }
 
-  scope(e: NeedsYouEntry): string {
+  scope(e: DecisionEntry): string {
     const o = e.override;
     if (!o) return '';
     const machine = o.worker_id ? this.fleet.workersById()[o.worker_id]?.name : undefined;
@@ -533,7 +533,7 @@ export class NeedsYouDialogComponent {
     this.notes.update((n) => ({ ...n, [key]: value }));
   }
 
-  async decidePolicy(e: NeedsYouEntry, decision: 'approve' | 'deny'): Promise<void> {
+  async decidePolicy(e: DecisionEntry, decision: 'approve' | 'deny'): Promise<void> {
     if (!e.policy) return;
     const res = await this.control.decideProposal(e.policy, decision);
     if (!res) return;
@@ -542,7 +542,7 @@ export class NeedsYouDialogComponent {
     this.forward(() => this.store.advance(e.key));
   }
 
-  async decide(e: NeedsYouEntry, decision: 'approve' | 'deny'): Promise<void> {
+  async decide(e: DecisionEntry, decision: 'approve' | 'deny'): Promise<void> {
     if (!e.override) return;
     if (await this.store.decideOverride(e.override, decision, this.noteFor(e.key))) {
       this.decided.update((d) => ({ ...d, [e.key]: decision }));
@@ -550,7 +550,7 @@ export class NeedsYouDialogComponent {
     }
   }
 
-  async dismiss(e: NeedsYouEntry): Promise<void> {
+  async dismiss(e: DecisionEntry): Promise<void> {
     if (!e.veto) return;
     if (await this.store.dismissVeto(e.veto)) {
       this.dismissedHere.update((d) => ({ ...d, [e.key]: true }));
@@ -558,22 +558,22 @@ export class NeedsYouDialogComponent {
     }
   }
 
-  reviewItem(e: NeedsYouEntry) {
+  reviewItem(e: DecisionEntry) {
     return (e.sessionId && this.work.byId()[e.sessionId]) || e.review || null;
   }
 
-  async resolve(e: NeedsYouEntry, status: 'done' | 'declined'): Promise<void> {
+  async resolve(e: DecisionEntry, status: 'done' | 'declined'): Promise<void> {
     if (e.request && (await this.control.resolveRequest(e.request, status))) {
       this.resolved.update((r) => ({ ...r, [e.key]: status }));
       this.forward(() => this.store.advance(e.key));
     }
   }
 
-  async remedy(e: NeedsYouEntry, action: 'kill' | 'ask' | 'keep'): Promise<void> {
+  async remedy(e: DecisionEntry, action: 'kill' | 'ask' | 'keep'): Promise<void> {
     if (e.shells && (await this.control.remedyShells(e.shells, action))) this.forward(() => this.store.advance(e.key));
   }
 
-  openSession(e: NeedsYouEntry): void {
+  openSession(e: DecisionEntry): void {
     const it = e.sessionId ? this.work.byId()[e.sessionId] : undefined;
     if (!it) return;
     this.store.close();

@@ -46,7 +46,7 @@ export class WorkStore {
   // --- pipeline view model (activity, narration; feat/activity-data) ---
 
   /**
-   * Every task and agent chat grouped by project with counts (running / queued / needs you /
+   * Every task and agent chat grouped by project with counts (running / queued / awaiting decision /
    * blocked / done), each with its live activity and a never-blank narration line.
    */
   readonly projectGroups = computed<ActivityProjectGroup[]>(() => {

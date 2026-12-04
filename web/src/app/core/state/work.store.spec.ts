@@ -164,7 +164,7 @@ describe('activity logic', () => {
     expect(syre.headline).toBe('Ship mobile questions');
     expect(syre.headlineSource).toBe('orchestrator');
     expect(syre.counts).toMatchObject({ running: 1, awaiting_decision: 1, queued: 0, done: 0 });
-    // Needs-you first.
+    // Awaiting decision first.
     expect(syre.items[0].id).toBe('t2');
     expect(syre.items.find((i) => i.id === 't1')?.now).toBe('Run: go test');
     expect(website.counts).toMatchObject({ running: 1, queued: 1 });

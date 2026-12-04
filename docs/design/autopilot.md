@@ -163,7 +163,7 @@ from **Pause everything**, which is the emergency control that also suspends run
 3. **Verify and self-repair** (`syred`), as above.
 4. **Blockers**: worker questions go to the Orchestrator first when the project allows it
    (existing "let the Orchestrator decide" with receipts and the override window); destructive
-   or genuinely ambiguous ones stay in Needs you for the human.
+   or genuinely ambiguous ones stay in Decisions for the human.
 5. **Scope**: followups are triaged by the Orchestrator. With `expand_scope` on, in-scope ones
    become tickets under the same epic; otherwise they're filed to backlog for the human.
 6. **Done** when nothing is dispatchable, running or waiting in the project: final pulse,

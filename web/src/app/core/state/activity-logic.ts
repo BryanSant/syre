@@ -583,7 +583,7 @@ export function headlineFor(project: Project | null, items: WorkItem[], counts: 
   if (lead) {
     const src: NarrationSource = lead.ticketTitle ? 'ticket' : 'title';
     const what = lead.ticketTitle ? `${lead.ticketId ? lead.ticketId + ' ' : ''}${lead.ticketTitle}` : lead.title;
-    return { text: firstLine(lead.bucket === 'awaiting_decision' ? `Needs you: ${what}` : `Working on ${what}`, 140), source: src };
+    return { text: firstLine(lead.bucket === 'awaiting_decision' ? `Decisions: ${what}` : `Working on ${what}`, 140), source: src };
   }
   const parts: string[] = [];
   if (counts.queued) parts.push(`${counts.queued} queued`);

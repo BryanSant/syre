@@ -16,7 +16,7 @@ const STATE_LABELS: Record<AutopilotDisplayState, string> = {
  * Autopilot Play/Pause control in the Work mode header.
  * Allows playing/pausing a selected project or all projects (global autopilot_global),
  * displaying live state (playing / paused / finished) and ticket counts (dispatchable,
- * running, needs you). Distinct from the emergency Pause everything control.
+ * running, decisions). Distinct from the emergency Pause everything control.
  */
 @Component({
   selector: 'sy-autopilot-control',
@@ -82,9 +82,9 @@ const STATE_LABELS: Record<AutopilotDisplayState, string> = {
         <span aria-hidden="true">·</span>
         <span
           [class.text-[var(--sy-amber)]]="counts().awaiting_decision > 0"
-          data-testid="autopilot-count-needs-you"
+          data-testid="autopilot-count-decisions"
         >
-          {{ counts().awaiting_decision }} needs you
+          {{ counts().awaiting_decision }} decisions
         </span>
       </span>
     </div>

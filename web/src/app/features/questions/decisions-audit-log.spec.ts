@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuestionSettings, QuestionView } from '../../core/models/question.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
-import { NeedsYouStore } from '../../core/state/needs-you.store';
+import { DecisionsStore } from '../../core/state/decisions.store';
 import { QuestionsStore } from '../../core/state/questions.store';
 import { DecisionsAuditLogComponent } from './decisions-audit-log.component';
 import { QuestionInsightsComponent } from './question-insights.component';
@@ -142,11 +142,11 @@ describe('Question autonomy and Decisions Audit Log', () => {
     });
   });
 
-  it('keeps Level 2 full_autopilot questions out of Needs You and removes committed auto-answers immediately', () => {
+  it('keeps Level 2 full_autopilot questions out of Decisions and removes committed auto-answers immediately', () => {
     const qStore = TestBed.inject(QuestionsStore);
-    const ny = TestBed.inject(NeedsYouStore);
+    const dec = TestBed.inject(DecisionsStore);
 
-    // Silent Level 2 delegated question waiting on orchestrator fallback never enters Needs You.
+    // Silent Level 2 delegated question waiting on orchestrator fallback never enters Decisions.
     qStore.apply(
       makeDecision({
         id: 'lvl2-wait',
@@ -163,9 +163,9 @@ describe('Question autonomy and Decisions Audit Log', () => {
       }),
     );
     expect(qStore.pending().length).toBe(0);
-    expect(ny.entries().length).toBe(0);
+    expect(dec.entries().length).toBe(0);
 
-    // Level 1 auto_override question enters Needs You during grace, then leaves immediately when committed.
+    // Level 1 auto_override question enters Decisions during grace, then leaves pending entries immediately when committed.
     const lvl1 = makeDecision({
       id: 'lvl1-grace',
       status: 'delegated',
@@ -186,12 +186,14 @@ describe('Question autonomy and Decisions Audit Log', () => {
     });
     qStore.apply(lvl1);
     expect(qStore.pending().map((x) => x.id)).toEqual(['lvl1-grace']);
-    expect(ny.entries().length).toBe(1);
+    expect(dec.entries().length).toBe(1);
 
-    // Commit it -> immediately leaves Needs You.
+    // Commit it -> immediately leaves pending Decisions entries and appears in recentDecided.
     qStore.apply(makeDecision({ id: 'lvl1-grace', status: 'answered' }));
     expect(qStore.pending().length).toBe(0);
-    expect(ny.entries().length).toBe(0);
+    expect(dec.entries().length).toBe(0);
+    expect(dec.recentDecided().map((e) => e.key)).toEqual(['q:lvl1-grace']);
+    expect(dec.recentDecided()[0].ownership).toBe('decided');
   });
 
   it('renders Decisions Audit Log rows and supports filtering, navigation, and one-click override', async () => {

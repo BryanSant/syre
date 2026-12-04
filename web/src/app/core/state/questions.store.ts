@@ -44,7 +44,7 @@ export class QuestionsStore {
 
   /**
    * The last question the user dealt with here (answered, handed to the orchestrator or
-   * snoozed): the Needs-you dialog moves on to the next item.
+   * snoozed): the Decisions dialog moves on to the next item.
    */
   readonly acted = signal<{ id: string; at: number } | null>(null);
 

@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, effect, inject, untracked } from '@angular/core
 import { QuestionView, isPending } from '../models/question.models';
 import { Task, TaskStatus } from '../models/syre.models';
 import { FleetStore, basenamePath } from '../state/fleet.store';
-import { NeedsYouStore } from '../state/needs-you.store';
+import { DecisionsStore } from '../state/decisions.store';
 import {
   QuestionEscalationReason,
   graceCountdown,
@@ -14,7 +14,7 @@ import { HostService } from './host.service';
 import { DESKTOP_NOTIFY_KEY } from './push.service';
 import { SessionNavService } from './session-nav.service';
 
-/** Coalescing window for bursts of arriving Needs You questions (2–3s). */
+/** Coalescing window for bursts of arriving Decision questions (2–3s). */
 export const QUESTION_BURST_WINDOW_MS = 2_500;
 /** How often pending questions are checked for Tier 2 escalation while any are open. */
 export const ESCALATION_POLL_MS = 1_000;
@@ -43,7 +43,7 @@ export class NotificationService {
   private readonly nav = inject(SessionNavService);
   private readonly host = inject(HostService);
   private readonly questionsStore = inject(QuestionsStore);
-  private readonly needsYou = inject(NeedsYouStore);
+  private readonly decisions = inject(DecisionsStore);
 
   private audioCtx: AudioContext | null = null;
   private readonly pendingArrivals = new Map<string, QuestionView>();
@@ -117,9 +117,9 @@ export class NotificationService {
   }
 
   /**
-   * Tier 1 (Arrival): queues every new Needs You question (ask_user, elicitation, prose)
+   * Tier 1 (Arrival): queues every new Decision question (ask_user, elicitation, prose)
    * into a short burst-coalescing window so rapid bursts play one gentle chime and emit
-   * one summary notification ("N questions need you").
+   * one summary notification ("N pending decisions").
    */
   notifyQuestionArrival(question: QuestionView): void {
     if (!question?.id || !isPending(question)) return;
@@ -153,7 +153,7 @@ export class NotificationService {
         body,
         tag: questionNotificationTag(question.id),
         url: question.chat_sid ? `/work/${question.chat_sid}` : '/work',
-        onClick: () => this.needsYou.open(`q:${question.id}`),
+        onClick: () => this.decisions.open(`q:${question.id}`),
       });
     }
   }
@@ -204,7 +204,7 @@ export class NotificationService {
         body,
         tag: questionNotificationTag(q.id),
         url: q.chat_sid ? `/work/${q.chat_sid}` : '/work',
-        onClick: () => this.needsYou.open(`q:${q.id}`),
+        onClick: () => this.decisions.open(`q:${q.id}`),
       });
     } else {
       const preview = batch
@@ -215,10 +215,10 @@ export class NotificationService {
       const extra = batch.length > 2 ? ` (+${batch.length - 2} more)` : '';
       this.sendQuestionNotification({
         title: `${batch.length} questions need you`,
-        body: `${preview.slice(0, 110)}${extra}`.trim() || 'Open Needs you to respond.',
+        body: `${preview.slice(0, 110)}${extra}`.trim() || 'Open Decisions to respond.',
         tag: QUESTIONS_BURST_TAG,
         url: '/work',
-        onClick: () => this.needsYou.open(),
+        onClick: () => this.decisions.open(),
       });
     }
   }

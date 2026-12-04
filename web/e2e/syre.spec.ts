@@ -169,7 +169,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
   });
 
   test('the audit log lists control actions, live-appends and filters', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'desktop: the audit log opens from ⌘K or the Needs-you rail');
+    test.skip(isMobile, 'desktop: the audit log opens from ⌘K or the Decisions rail');
     const env = loadEnv();
     await loginThroughUI(page, env);
 
@@ -211,7 +211,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
     await expect(table.getByRole('row').filter({ hasText: 'Cancel' })).toHaveCount(0);
     await expect(table.getByRole('row').filter({ hasText: 'Take control' }).first()).toBeVisible();
 
-    // The Needs-you rail's "Full audit log" opens the same dialog.
+    // The Decisions rail's "Full audit log" opens the same dialog.
     await page.keyboard.press('Escape');
     await expect(audit).toBeHidden();
     await page.getByTestId('open-audit').click();

@@ -6,7 +6,7 @@ import { E2E_STATE_FILE } from './global-setup';
 /**
  * Shells left running by finished sessions (SYR-DCEZV), against the suite's hub and
  * syred: Settings → Shells left running saves the global mode, idle period and a
- * per-project mode; a "shells left running" Needs-you item offers Kill all, which really
+ * per-project mode; a "shells left running" Decisions item offers Kill all, which really
  * terminates the shell a finished mock task left behind (BG_SHELL).
  *
  * The hub raises the item after the idle period (30 min by default, at least 1 min), so
@@ -95,7 +95,7 @@ test.describe('Shells left running', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     const sec = page.getByTestId('settings-shells');
     await sec.scrollIntoViewIfNeeded();
-    await expect(sec.getByTestId('shells-hint')).toContainText('After 30 min idle, one Needs-you item per session');
+    await expect(sec.getByTestId('shells-hint')).toContainText('After 30 min idle, one Decisions item per session');
     await sec.getByTestId('shells-mode').selectOption('stop');
     await sec.getByTestId('shells-idle').fill('45');
     await expect(sec.getByTestId('shells-hint')).toContainText('idle for 45 min');
@@ -161,19 +161,19 @@ test.describe('Shells left running', () => {
         created_at: new Date().toISOString(),
       },
     });
-    const item = page.getByTestId('needs-you-rail').locator(`[data-shells="task-${id}"]`);
+    const item = page.getByTestId('decisions-rail').locator(`[data-shells="task-${id}"]`);
     await expect(item).toContainText('1 shell left running by Leave a dev server running');
     await item.click();
-    const card = page.getByTestId('needs-you-shells');
+    const card = page.getByTestId('decision-shells');
     await expect(card).toContainText('sleep 300');
     // The task ended, so its agent can't be asked: Kill all and Keep running are offered.
     await expect(card.getByTestId('shells-ask')).toHaveCount(0);
     await expect(card.getByTestId('shells-keep')).toBeVisible();
-    await shot(page, 'needs-you-shells.png');
+    await shot(page, 'decisions-shells.png');
     const kill = page.waitForRequest((r) => r.url().endsWith(`/api/tasks/${id}/shells/kill`) && r.method() === 'POST');
     await card.getByTestId('shells-kill').click();
     await kill;
-    await expect(page.getByTestId('needs-you-rail').locator(`[data-shells="task-${id}"]`)).toHaveCount(0);
+    await expect(page.getByTestId('decisions-rail').locator(`[data-shells="task-${id}"]`)).toHaveCount(0);
     // syred really terminated it.
     await expect
       .poll(async () => (await api<{ activity?: Activity[] }>(page, 'GET', '/api/fleet')).activity?.find((a) => a.task_id === id)?.shells ?? 0, {

@@ -163,7 +163,7 @@ import { displayId } from '../../core/models/ticket-label';
 })
 export class ReviewPanelComponent {
   readonly item = input<WorkItem | null>(null);
-  /** Inside the Needs-you dialog: no close button; decisions are reported. */
+  /** Inside the Decisions dialog: no close button; decisions are reported. */
   readonly embedded = input(false);
   /** Approved or changes requested. */
   readonly decided = output<void>();

@@ -79,7 +79,7 @@ describe('AutopilotControlComponent', () => {
     expect(stateEl.getAttribute('data-state')).toBe('paused');
     expect(el.querySelector('[data-testid="autopilot-count-dispatchable"]')?.textContent).toContain('3 dispatchable');
     expect(el.querySelector('[data-testid="autopilot-count-running"]')?.textContent).toContain('1 running');
-    expect(el.querySelector('[data-testid="autopilot-count-needs-you"]')?.textContent).toContain('1 needs you');
+    expect(el.querySelector('[data-testid="autopilot-count-decisions"]')?.textContent).toContain('1 decisions');
 
     // Switch scope to Billing (p1).
     const select = el.querySelector<HTMLSelectElement>('[data-testid="autopilot-scope"]')!;

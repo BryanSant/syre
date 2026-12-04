@@ -220,7 +220,7 @@ export const QUESTION_AUTONOMY_OPTIONS: ReadonlyArray<{
     value: 'manual',
     label: 'Level 0 · Manual (default)',
     shortLabel: 'Manual',
-    hint: 'Always halt and wait for you with zero countdown and zero auto-answering.',
+    hint: 'Always halt and wait for you in Decisions with zero countdown and zero auto-answering.',
   },
   {
     value: 'auto_override',
@@ -232,7 +232,7 @@ export const QUESTION_AUTONOMY_OPTIONS: ReadonlyArray<{
     value: 'full_autopilot',
     label: 'Level 2 · Full autopilot (opt-in)',
     shortLabel: 'Full autopilot',
-    hint: 'Commit immediately with zero grace wait (respecting safety-valve categories).',
+    hint: 'Commit immediately with zero grace wait and never show in Decisions (respecting safety-valve categories).',
   },
 ];
 
@@ -269,7 +269,7 @@ export function isPending(q: Pick<Question, 'status'>): boolean {
   return q.status === 'open' || q.status === 'delegated';
 }
 
-/** True for Level 2 full_autopilot questions awaiting orchestrator fallback (never shown in Needs you). */
+/** True for Level 2 full_autopilot questions awaiting orchestrator fallback (never shown in Decisions). */
 export function isSilentAutopilot(q: Pick<Question, 'status' | 'delegation'>): boolean {
   return (
     q.status === 'delegated' &&

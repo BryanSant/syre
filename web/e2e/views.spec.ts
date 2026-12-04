@@ -6,8 +6,8 @@ import { expect, Locator, Page, test } from '@playwright/test';
 import { E2E_STATE_FILE, resumeFleetIfPaused } from './global-setup';
 
 /**
- * The mode UI (SYR-88NN9): users land in Command on desktop and in the needs-you inbox on a
- * phone. Command has one Needs-you area (the right rail); Work is the board with the review
+ * The mode UI (SYR-88NN9): users land in Work on desktop and in the Decisions inbox on a
+ * phone. Work has one Decisions area (the right rail); Plan is the board with the review
  * panel; Fleet has the machine rows with their heat strips and the queue; Wall tiles stream and stay put.
  * Runs against the suite's hub with the mock worker.
  */
@@ -110,7 +110,7 @@ async function askFromOrchestrator(page: Page): Promise<string> {
 }
 
 function rail(page: Page): Locator {
-  return page.getByTestId('needs-you-rail');
+  return page.getByTestId('decisions-rail');
 }
 
 test.describe('Mode UI (desktop)', () => {
@@ -189,7 +189,7 @@ test.describe('Mode UI (desktop)', () => {
     await signIn(page, env, '/work');
     const layout = page.getByRole('group', { name: 'Layout' });
     const left = layout.getByRole('button', { name: 'Pipeline panel' });
-    const right = layout.getByRole('button', { name: 'Needs you panel' });
+    const right = layout.getByRole('button', { name: 'Decisions panel' });
     const pipeline = page.getByRole('complementary', { name: 'Pipeline' });
     await expect(left).toHaveAttribute('aria-pressed', 'true');
     await expect(right).toHaveAttribute('aria-pressed', 'true');
@@ -232,13 +232,13 @@ test.describe('Mode UI (desktop)', () => {
     const task = await dispatchWaiting(page, env, 'Tidy the release notes');
     try {
       // Pipeline is the project story: the line sits in its project's section with the
-      // spinner; a task waiting for input is asking and offers "→ Needs you".
+      // spinner; a task waiting for input is asking and offers "→ Decisions".
       const pipeline = page.locator('aside[aria-label="Pipeline"]');
       const row = pipeline.locator(`[data-project] [data-work-item="${task.sid}"]`);
       await expect(row).toContainText('Tidy the release notes');
       await expect(row).toHaveAttribute('data-state', 'asking');
       await expect(row.locator('sy-spinner[data-spinner="asking"]')).toBeVisible();
-      await expect(row.getByTestId('line-needs-you')).toBeVisible();
+      await expect(row.getByTestId('line-decisions')).toBeVisible();
       await row.locator('button.sy-pl-open').click();
       await expect(page).toHaveURL(new RegExp(`/work/${task.sid}$`));
 
@@ -336,7 +336,7 @@ test.describe('Mode UI (desktop)', () => {
     }
   });
 
-  test('Needs you: every item opens the one dialog; it walks the queue and answering moves on', async ({
+  test('Decisions: every item opens the one dialog; it walks the queue and answering moves on', async ({
     page,
   }) => {
     const env = loadEnv();
@@ -344,9 +344,9 @@ test.describe('Mode UI (desktop)', () => {
     const sid = await askFromOrchestrator(page);
 
     // The rail lists it as the shared compact item; the left pane carries none.
-    const item = rail(page).locator(`sy-needs-you-item [data-question="${sid}"]`);
+    const item = rail(page).locator(`sy-decision-item [data-question="${sid}"]`);
     await expect(item).toContainText(QUESTION);
-    await expect(page.locator('aside[aria-label="Pipeline"] [data-needs-you]')).toHaveCount(0);
+    await expect(page.locator('aside[aria-label="Pipeline"] [data-decision]')).toHaveCount(0);
 
     // The rail item opens the dialog on that question, with its position in the queue.
     await item.click();
@@ -354,7 +354,7 @@ test.describe('Mode UI (desktop)', () => {
     await expect(dialog).toBeVisible();
     const card = dialog.getByTestId('questions-detail').getByTestId('question-card');
     await expect(card).toHaveAttribute('data-question', sid);
-    await expect(dialog.getByTestId('needs-you-position')).toHaveText(/\d+ of \d+/);
+    await expect(dialog.getByTestId('decisions-position')).toHaveText(/\d+ of \d+/);
     await expect(dialog.locator(`[data-queue-item="${sid}"]`)).toHaveAttribute(
       'aria-current',
       'step',
@@ -380,7 +380,7 @@ test.describe('Mode UI (desktop)', () => {
 
     // The header count opens it too; answering moves on (or says All caught up and closes).
     await page.getByTestId('questions-close').click();
-    await page.getByTestId('needs-you-count').click();
+    await page.getByTestId('decisions-count').click();
     await dialog.locator(`[data-queue-item="${sid}"]`).click();
     await dialog.getByTestId('questions-detail').getByTestId('question-option-option_2').click();
     await expect(
@@ -407,7 +407,7 @@ test.describe('Mode UI (desktop)', () => {
       await expect(board.locator('[data-column]')).toHaveText([
         /Queued/,
         /Running/,
-        /Needs you/,
+        /Decision/,
         /Review/,
         /Done/,
       ]);
@@ -507,10 +507,10 @@ test.describe('Mode UI (desktop)', () => {
       const column = () =>
         card.evaluate((el) => el.closest('[role="cell"]')?.getAttribute('data-cell') ?? '');
       await expect.poll(column).toBe('review');
-      // A review is a needs-you item: the card opens the shared dialog with the review body.
+      // A review is a decision item: the card opens the shared dialog with the review body.
       await card.click();
       const dialog = page.getByTestId('questions-panel');
-      const panel = dialog.getByTestId('needs-you-review').getByTestId('review-panel');
+      const panel = dialog.getByTestId('decision-review').getByTestId('review-panel');
       await expect(panel).toContainText('mention the new modes');
       await expect(panel.getByTestId('review-receipts')).toContainText('CHANGELOG.md');
       // No remote: defaults to direct local-only merge.
@@ -600,7 +600,7 @@ test.describe('Mode UI (desktop)', () => {
       await expect(directCard).toBeVisible();
       await directCard.click();
       const dialog = page.getByTestId('questions-panel');
-      const panel = dialog.getByTestId('needs-you-review').getByTestId('review-panel');
+      const panel = dialog.getByTestId('decision-review').getByTestId('review-panel');
       await expect(panel.getByTestId('review-delivery-action')).toContainText(
         'Approve → squash-merge into main and push',
       );
@@ -660,7 +660,7 @@ test.describe('Mode UI (desktop)', () => {
       const prCard = board.locator(`[data-card="${prSid}"]`);
       await expect(prCard).toBeVisible();
       await prCard.click();
-      const prPanel = dialog.getByTestId('needs-you-review').getByTestId('review-panel');
+      const prPanel = dialog.getByTestId('decision-review').getByTestId('review-panel');
       await expect(prPanel.getByTestId('review-delivery-action')).toContainText(
         'Approve → push branch and show compare URL (no forge credential)',
       );
@@ -842,7 +842,7 @@ test.describe('Mode UI (phone)', () => {
   });
   test.skip(({ isMobile }) => !isMobile, 'phone inbox');
 
-  test('lands in the needs-you inbox; session detail has big controls; fleet is read-only', async ({
+  test('lands in the Decisions inbox; session detail has big controls; fleet is read-only', async ({
     page,
   }) => {
     const env = loadEnv();
@@ -963,14 +963,14 @@ test.describe('Mode UI (phone)', () => {
     }
   });
 
-  test('a needs-you item opens the dialog as a full-screen sheet; answering moves on', async ({
+  test('a decision item opens the dialog as a full-screen sheet; answering moves on', async ({
     page,
   }) => {
     const env = loadEnv();
     await signIn(page, env, '/work');
     const sid = await askFromOrchestrator(page);
     await page.goto(`${env.baseURL}/inbox`);
-    const item = page.locator(`[data-testid="mobile-needs-you"] [data-question="${sid}"]`);
+    const item = page.locator(`[data-testid="mobile-decisions"] [data-question="${sid}"]`);
     expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await item.click();
     const panel = page.getByTestId('questions-panel');
@@ -990,7 +990,7 @@ test.describe('Mode UI (phone)', () => {
         .click()
         .catch(() => undefined);
     await expect(
-      page.locator(`[data-testid="mobile-needs-you"] [data-question="${sid}"]`),
+      page.locator(`[data-testid="mobile-decisions"] [data-question="${sid}"]`),
     ).toHaveCount(0);
   });
 });

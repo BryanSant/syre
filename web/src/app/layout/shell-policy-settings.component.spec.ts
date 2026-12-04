@@ -31,7 +31,7 @@ describe('ShellPolicySettingsComponent', () => {
 
   it('shows the default mode in plain words and saves a global mode, idle period and a project override', async () => {
     const { fixture, root } = await setup();
-    expect(root.querySelector('[data-testid="shells-hint"]')?.textContent).toContain('After 30 min idle, one Needs-you item per session');
+    expect(root.querySelector('[data-testid="shells-hint"]')?.textContent).toContain('After 30 min idle, one Decisions item per session');
     const mode = root.querySelector<HTMLSelectElement>('[data-testid="shells-mode"]')!;
     mode.value = 'stop';
     mode.dispatchEvent(new Event('change'));

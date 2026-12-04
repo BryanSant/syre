@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ControlStore } from '../../core/state/control.store';
-import { NeedsYouStore } from '../../core/state/needs-you.store';
+import { DecisionsStore } from '../../core/state/decisions.store';
 import { WorkItem } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { PausedBannerComponent } from '../../features/control/pause-everything.component';
@@ -11,11 +11,11 @@ import { ItemSpinnerComponent } from '../item-spinner.component';
 import { ViewUiStore } from '../view-ui.store';
 import { inboxContext } from '../session-entry';
 import { MobilePauseComponent } from './mobile-pause.component';
-import { NeedsYouGroupComponent } from '../../features/needs-you/needs-you-group.component';
-import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.component';
+import { DecisionGroupComponent } from '../../features/decisions/decision-group.component';
+import { DecisionItemComponent } from '../../features/decisions/decision-item.component';
 
 /**
- * The phone default: watch and answer. Everything that needs you, a glance at the pipeline
+ * The phone default: watch and answer. Pending decisions, a glance at the pipeline
  * and reviews, the orchestrator one tap away, and the quiet emergency brake at the bottom.
  * No board, wall or placement editing on a phone.
  */
@@ -23,7 +23,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
   selector: 'sy-mobile-inbox',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, IconComponent, ItemSpinnerComponent, MobilePauseComponent, PausedBannerComponent, ActionsTimelineComponent, NeedsYouGroupComponent, NeedsYouItemComponent],
+  imports: [RouterLink, IconComponent, ItemSpinnerComponent, MobilePauseComponent, PausedBannerComponent, ActionsTimelineComponent, DecisionGroupComponent, DecisionItemComponent],
   host: { class: 'flex flex-col h-full min-h-0 overflow-y-auto' },
   template: `
     <header class="flex items-center justify-between px-4 pt-4 pb-2.5 shrink-0">
@@ -36,9 +36,9 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
 
     <div class="mx-4 mt-1 rounded-[var(--sy-radius-md)] px-3 py-2.5 fs-14" [class.bg-[var(--sy-amber-soft)]]="store.count() > 0" [class.bg-[var(--sy-surface-1)]]="store.count() === 0" role="status" data-testid="mobile-banner">
       @if (store.count() > 0) {
-        <b>▲ {{ store.count() }} need{{ store.count() === 1 ? 's' : '' }} you</b>
+        <b>▲ {{ store.count() }} decision{{ store.count() === 1 ? '' : 's' }}</b>
       } @else {
-        <span class="text-[var(--sy-text-secondary)]">Nothing needs you</span>
+        <span class="text-[var(--sy-text-secondary)]">No pending decisions</span>
       }
       · {{ work.counts().working }} working
     </div>
@@ -46,19 +46,19 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
     <main class="flex-1 px-4 pb-2">
       @if (ui.firstRun()) {
         <div class="mt-4 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] p-4 fs-13.5 leading-relaxed text-[var(--sy-text-secondary)]">
-          Syre runs coding agents on your own machines. Add a machine to get started; whatever needs you lands here.
+          Syre runs coding agents on your own machines. Add a machine to get started; pending decisions land here.
           <button type="button" class="sy-btn sy-btn-primary w-full h-[44px] mt-3" (click)="ui.openMachines('add')">Add a machine</button>
         </div>
       }
 
-      <h2 class="mt-4 mb-1 fs-12 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-inbox-needs">Needs you</h2>
-      <ul class="m-0 p-0 list-none space-y-1.5" aria-labelledby="sy-inbox-needs" data-testid="mobile-needs-you">
+      <h2 class="mt-4 mb-1 fs-12 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-inbox-decisions">Decisions</h2>
+      <ul class="m-0 p-0 list-none space-y-1.5" aria-labelledby="sy-inbox-decisions" data-testid="mobile-decisions">
         @for (item of store.groupedEntries(); track item.key) {
           <li>
             @if (item.kind === 'group') {
-              <sy-needs-you-group [group]="item" />
+              <sy-decision-group [group]="item" />
             } @else {
-              <sy-needs-you-item [entry]="item.entry" />
+              <sy-decision-item [entry]="item.entry" />
             }
           </li>
         } @empty {
@@ -141,7 +141,7 @@ import { NeedsYouItemComponent } from '../../features/needs-you/needs-you-item.c
   `,
 })
 export class MobileInboxComponent {
-  readonly store = inject(NeedsYouStore);
+  readonly store = inject(DecisionsStore);
   readonly work = inject(WorkStore);
   readonly control = inject(ControlStore);
   readonly ui = inject(ViewUiStore);

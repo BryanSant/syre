@@ -17,7 +17,7 @@ export interface ElicitationAnswer {
   label: string;
 }
 
-/** Inline "the agent needs you" card: permission, question or sign-in. */
+/** Inline decision/elicitation card: permission, question or sign-in. */
 @Component({
   selector: 'sy-elicitation-card',
   standalone: true,

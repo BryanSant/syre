@@ -141,7 +141,7 @@ export interface ShellPolicySettings {
   projects: Record<string, ShellPolicyMode | ''>;
 }
 
-/** The Needs-you item for a session that left shells running. */
+/** The Decisions item for a session that left shells running. */
 export interface ShellReminder {
   /** "task:<id>" or "chat:<id>". */
   id: string;

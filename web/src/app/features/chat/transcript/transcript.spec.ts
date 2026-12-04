@@ -251,7 +251,7 @@ describe('ChatTranscriptComponent', () => {
     expect(badge.textContent).toContain('Replied with a question');
     expect(el.querySelector('[data-testid="assistant-message"]')!.classList.contains('border-l-2')).toBe(true);
 
-    // Clicking the badge opens the Needs you dialog on that prose question.
+    // Clicking the badge opens the Decisions dialog on that prose question.
     badge.click();
     expect(questions.panelOpen()).toBe(true);
     expect(questions.selectedId()).toBe('q-prose-1');

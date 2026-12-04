@@ -10,14 +10,14 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { HOST_WINDOW, SyreHostInfo } from '../core/services/host.service';
 import { ControlStore } from '../core/state/control.store';
 import { FleetStore } from '../core/state/fleet.store';
-import { NeedsYouStore, nextPendingKey, overrideScope, overrideTitle, vetoDetails, vetoEscalated } from '../core/state/needs-you.store';
+import { DecisionsStore, nextPendingKey, overrideScope, overrideTitle, vetoDetails, vetoEscalated } from '../core/state/decisions.store';
 import { OrchestratorStore } from '../core/state/orchestrator.store';
 import { QuestionsStore } from '../core/state/questions.store';
 import { WorkInputs, buildWorkItems, chatOccupiesSlot, countWorkerSlots, groupByProject, machineLoadLabel, observedClientLabel, occupiesSlot } from '../core/state/work-logic';
 import { WorkStore } from '../core/state/work.store';
 import { HoldsRequestsComponent } from '../features/control/holds-requests.component';
-import { NeedsYouDialogComponent } from '../features/needs-you/needs-you-dialog.component';
-import { NeedsYouItemComponent } from '../features/needs-you/needs-you-item.component';
+import { DecisionsDialogComponent } from '../features/decisions/decisions-dialog.component';
+import { DecisionItemComponent } from '../features/decisions/decision-item.component';
 import { ariaShortcut, isApplePlatform, shortcutLabel } from '../layout/hotkey.service';
 import { viewForKey, ViewShellComponent, panelForKey } from './view-shell.component';
 import { ViewUiStore } from './view-ui.store';
@@ -294,7 +294,7 @@ describe('work items (work-logic)', () => {
     expect(occupiesSlot({ status: 'idle', origin: 'external' })).toBe(false);
   });
 
-  it('excludes idle/done/failed/cancelled/suspended chats with open questions from machine slot counts while keeping Needs You visibility', () => {
+  it('excludes idle/done/failed/cancelled/suspended chats with open questions from machine slot counts while keeping Decisions visibility', () => {
     for (const s of ['starting', 'working', 'awaiting_decision']) {
       expect(chatOccupiesSlot(s)).toBe(true);
     }
@@ -313,7 +313,7 @@ describe('work items (work-logic)', () => {
     const ghostQuestions = ghostChats.map((c, idx) => question(`gq${idx}`, { chat_id: c.id }));
     const ghostItems = buildWorkItems(inputs({ chats: ghostChats, questions: ghostQuestions }));
 
-    // Every historical chat with an open question stays visible in Needs You,
+    // Every historical chat with an open question stays visible in Decisions,
     // but none of them occupies a machine concurrency slot.
     for (const it of ghostItems) {
       expect(it.questions).toBe(1);
@@ -381,7 +381,7 @@ describe('work items (work-logic)', () => {
   });
 });
 
-describe('needs-you queue', () => {
+describe('decisions queue', () => {
   it('walks to the next pending item after the current one, wrapping, or none', () => {
     expect(nextPendingKey(['a', 'b', 'c'], ['a', 'b', 'c'], 'a')).toBe('b');
     expect(nextPendingKey(['a', 'b', 'c'], ['a', 'c'], 'c')).toBe('a');
@@ -410,7 +410,7 @@ describe('needs-you queue', () => {
     expect(overrideScope(override('c', { scope_kind: 'machine' }), 'mac')).toBe('Every machine and resource hold on mac');
   });
 
-  describe('NeedsYouStore and the dialog', () => {
+  describe('DecisionsStore and the dialog', () => {
     let api: Record<string, ReturnType<typeof vi.fn>>;
     beforeEach(() => {
       localStorage.clear();
@@ -431,7 +431,7 @@ describe('needs-you queue', () => {
     });
 
     it('lists vetoes, questions, requests and reviews as entries; answering advances, the last one says All caught up', async () => {
-      const store = TestBed.inject(NeedsYouStore);
+      const store = TestBed.inject(DecisionsStore);
       const questions = TestBed.inject(QuestionsStore);
       const control = TestBed.inject(ControlStore);
       questions.apply(question('a', { impact: 5 }));
@@ -458,7 +458,7 @@ describe('needs-you queue', () => {
     });
 
     it('orders open requests alongside questions by blocking impact, snooze state and age', () => {
-      const store = TestBed.inject(NeedsYouStore);
+      const store = TestBed.inject(DecisionsStore);
       const questions = TestBed.inject(QuestionsStore);
       const control = TestBed.inject(ControlStore);
       const now = Date.now();
@@ -488,7 +488,7 @@ describe('needs-you queue', () => {
     });
 
     it('resolving a request in the queue shows its blocking impact and resolves it in the holds-and-requests panel too', async () => {
-      const store = TestBed.inject(NeedsYouStore);
+      const store = TestBed.inject(DecisionsStore);
       const control = TestBed.inject(ControlStore);
       TestBed.inject(FleetStore).upsertWorker(worker());
       const req = {
@@ -512,10 +512,10 @@ describe('needs-you queue', () => {
       expect((panelFixture.nativeElement as HTMLElement).querySelectorAll('[data-request="rq-1"]')).toHaveLength(1);
 
       store.open('r:r1');
-      const dialogFixture = TestBed.createComponent(NeedsYouDialogComponent);
+      const dialogFixture = TestBed.createComponent(DecisionsDialogComponent);
       dialogFixture.detectChanges();
       const dialogRoot = dialogFixture.nativeElement as HTMLElement;
-      const card = dialogRoot.querySelector('[data-testid="needs-you-request"]')!;
+      const card = dialogRoot.querySelector('[data-testid="decision-request"]')!;
       expect(card.getAttribute('data-impact')).toBe('3');
       expect(card.querySelector('[data-testid="request-impact"]')?.textContent).toContain('Blocking the orchestrator');
       expect(card.querySelector('[data-testid="request-impact"]')?.textContent).toContain('service nginx');
@@ -544,7 +544,7 @@ describe('needs-you queue', () => {
     });
 
     it('orders vetoes and override requests; a veto resolves itself once acknowledged', () => {
-      const store = TestBed.inject(NeedsYouStore);
+      const store = TestBed.inject(DecisionsStore);
       const control = TestBed.inject(ControlStore);
       TestBed.inject(FleetStore).upsertWorker(worker());
       TestBed.inject(QuestionsStore).apply(question('a'));
@@ -568,8 +568,8 @@ describe('needs-you queue', () => {
       expect(store.entries().map((e) => e.key)).toEqual(['v:late', 'q:a']);
     });
 
-    it('a shells reminder is one Needs-you item per session with Kill all, Ask agent and Keep running', async () => {
-      const store = TestBed.inject(NeedsYouStore);
+    it('a shells reminder is one Decisions item per session with Kill all, Ask agent and Keep running', async () => {
+      const store = TestBed.inject(DecisionsStore);
       const control = TestBed.inject(ControlStore);
       TestBed.inject(FleetStore).upsertWorker(worker());
       api['keepShells'] = vi.fn(async () => ({ ok: true }));
@@ -588,10 +588,10 @@ describe('needs-you queue', () => {
       expect(e.meta).toContain('idle 31m');
 
       store.open('sh:task:t1');
-      const fixture = TestBed.createComponent(NeedsYouDialogComponent);
+      const fixture = TestBed.createComponent(DecisionsDialogComponent);
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
-      const card = root.querySelector('[data-testid="needs-you-shells"]')!;
+      const card = root.querySelector('[data-testid="decision-shells"]')!;
       expect(card.querySelector('[data-testid="shells-list"]')?.textContent).toContain('npm run dev');
       expect(card.querySelector('[data-testid="shells-ask"]')).not.toBeNull();
       card.querySelector<HTMLButtonElement>('[data-testid="shells-keep"]')!.click();
@@ -603,7 +603,7 @@ describe('needs-you queue', () => {
       control.applyShellReminder({ ...reminder, can_ask: false });
       store.open('sh:task:t1');
       fixture.detectChanges();
-      const card2 = root.querySelector('[data-testid="needs-you-shells"]')!;
+      const card2 = root.querySelector('[data-testid="decision-shells"]')!;
       expect(card2.querySelector('[data-testid="shells-ask"]')).toBeNull();
       card2.querySelector<HTMLButtonElement>('[data-testid="shells-kill"]')!.click();
       await flushMicrotasks();
@@ -614,16 +614,16 @@ describe('needs-you queue', () => {
     });
 
     it('the override card shows scope, duration, reason and consequences; Approve sends the note and moves on', async () => {
-      const store = TestBed.inject(NeedsYouStore);
+      const store = TestBed.inject(DecisionsStore);
       const control = TestBed.inject(ControlStore);
       TestBed.inject(FleetStore).upsertWorker(worker());
       control.applyOverride(override('o1'));
       control.applyOverride(override('o2', { created_at: new Date(Date.now() - 90_000).toISOString() }));
       store.open('o:o1');
-      const fixture = TestBed.createComponent(NeedsYouDialogComponent);
+      const fixture = TestBed.createComponent(DecisionsDialogComponent);
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
-      const card = root.querySelector('[data-testid="needs-you-override"]')!;
+      const card = root.querySelector('[data-testid="decision-override"]')!;
       expect(card.getAttribute('data-override')).toBe('o-o1');
       expect(card.querySelector('[data-testid="override-scope"]')?.textContent).toContain('desk: 1 more session at once');
       expect(card.querySelector('[data-testid="override-duration"]')?.textContent).toContain('30m');
@@ -644,7 +644,7 @@ describe('needs-you queue', () => {
     });
 
     it('a confirm-mode policy card approves into a directive and deny drops it', async () => {
-      const store = TestBed.inject(NeedsYouStore);
+      const store = TestBed.inject(DecisionsStore);
       const control = TestBed.inject(ControlStore);
       const fleet = TestBed.inject(FleetStore);
       const proposal = (id: string, over: Partial<PolicyProposal> = {}): PolicyProposal => ({
@@ -657,10 +657,10 @@ describe('needs-you queue', () => {
       expect(store.entries().map((e) => e.key)).toEqual(['pp:p1']);
       expect(store.entries()[0].title).toContain('Disable Codex until 14:00');
       store.open('pp:p1');
-      const fixture = TestBed.createComponent(NeedsYouDialogComponent);
+      const fixture = TestBed.createComponent(DecisionsDialogComponent);
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
-      const card = root.querySelector('[data-testid="needs-you-policy"]')!;
+      const card = root.querySelector('[data-testid="decision-policy"]')!;
       expect(card.getAttribute('data-policy')).toBe('pp-p1');
       expect(card.querySelector('[data-testid="policy-reason"]')?.textContent).toContain('quiet hours');
       card.querySelector<HTMLButtonElement>('[data-testid="policy-approve"]')!.click();
@@ -682,11 +682,11 @@ describe('needs-you queue', () => {
     });
 
     it('the veto card waits for the agent; only an escalated veto can be dismissed', async () => {
-      const store = TestBed.inject(NeedsYouStore);
+      const store = TestBed.inject(DecisionsStore);
       const control = TestBed.inject(ControlStore);
       control.applyVeto(veto('w', { status: 'delivered', delivered_at: new Date().toISOString(), delivered_to: 'the orchestrator (chat c-o)' }));
       store.open('v:w');
-      const fixture = TestBed.createComponent(NeedsYouDialogComponent);
+      const fixture = TestBed.createComponent(DecisionsDialogComponent);
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
       expect(root.querySelector('[data-testid="veto-waiting"]')).toBeTruthy();
@@ -696,7 +696,7 @@ describe('needs-you queue', () => {
 
       control.applyVeto(veto('w', { status: 'escalated', escalated_at: new Date().toISOString(), delivered_at: new Date().toISOString() }));
       fixture.detectChanges();
-      expect(root.querySelector('[data-testid="needs-you-veto"]')?.getAttribute('data-veto-status')).toBe('escalated');
+      expect(root.querySelector('[data-testid="decision-veto"]')?.getAttribute('data-veto-status')).toBe('escalated');
       expect(root.querySelector('[data-testid="veto-escalated"]')?.textContent).toContain('Not acknowledged');
       root.querySelector<HTMLButtonElement>('[data-testid="veto-dismiss"]')!.click();
       await flushMicrotasks();
@@ -708,15 +708,15 @@ describe('needs-you queue', () => {
     });
 
     it('the dialog moves with j/k and arrows, shows its position, and Esc closes it', async () => {
-      const store = TestBed.inject(NeedsYouStore);
+      const store = TestBed.inject(DecisionsStore);
       const questions = TestBed.inject(QuestionsStore);
       questions.apply(question('a', { impact: 5 }));
       questions.apply(question('b', { impact: 3 }));
       store.open('q:b');
-      const fixture = TestBed.createComponent(NeedsYouDialogComponent);
+      const fixture = TestBed.createComponent(DecisionsDialogComponent);
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
-      expect(root.querySelector('[data-testid="needs-you-position"]')?.textContent).toContain('2 of 2');
+      expect(root.querySelector('[data-testid="decisions-position"]')?.textContent).toContain('2 of 2');
       expect(root.querySelectorAll('[aria-current="step"]').length).toBe(1);
       const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
       key('k');
@@ -729,13 +729,13 @@ describe('needs-you queue', () => {
     });
 
     it('the list item is one labelled button that opens the dialog on its entry', () => {
-      const store = TestBed.inject(NeedsYouStore);
+      const store = TestBed.inject(DecisionsStore);
       TestBed.inject(QuestionsStore).apply(question('a'));
-      const fixture = TestBed.createComponent(NeedsYouItemComponent);
+      const fixture = TestBed.createComponent(DecisionItemComponent);
       fixture.componentRef.setInput('entry', store.entries()[0]);
       fixture.detectChanges();
       const btn = (fixture.nativeElement as HTMLElement).querySelector('button')!;
-      expect(btn.getAttribute('aria-label')).toContain('Question: Question a?');
+      expect(btn.getAttribute('aria-label')).toContain('Question (Waiting on you): Question a?');
       expect(btn.getAttribute('data-question')).toBe('q-a');
       btn.click();
       expect(store.currentKey()).toBe('q:a');
@@ -745,10 +745,10 @@ describe('needs-you queue', () => {
       TestBed.inject(QuestionsStore).apply(question('a'));
       TestBed.inject(FleetStore).upsertWorker(worker());
       TestBed.inject(FleetStore).upsertTask(task('a', 'running'));
-      const { NeedsYouRailComponent } = await import('./work/needs-you-rail.component');
+      const { DecisionsRailComponent } = await import('./work/decisions-rail.component');
       const { PipelineRailComponent } = await import('./work/pipeline-rail.component');
-      for (const cmp of [NeedsYouRailComponent, PipelineRailComponent, NeedsYouDialogComponent]) {
-        if (cmp === NeedsYouDialogComponent) TestBed.inject(NeedsYouStore).open('q:a');
+      for (const cmp of [DecisionsRailComponent, PipelineRailComponent, DecisionsDialogComponent]) {
+        if (cmp === DecisionsDialogComponent) TestBed.inject(DecisionsStore).open('q:a');
         const fixture = TestBed.createComponent(cmp as never);
         fixture.detectChanges();
         const root = fixture.nativeElement as HTMLElement;
@@ -1044,9 +1044,9 @@ describe('view shell', () => {
     const buttons = () => Array.from(el.querySelectorAll<HTMLButtonElement>('[data-testid="layout-buttons"] button'));
     expect(buttons().map((b) => [b.dataset['panel'], b.getAttribute('aria-label'), b.getAttribute('aria-pressed')])).toEqual([
       ['left', 'Pipeline panel', 'true'],
-      ['right', 'Needs you panel', 'true'],
+      ['right', 'Decisions panel', 'true'],
     ]);
-    // Each shows at the widths its panel does: Pipeline from lg, Needs you from md.
+    // Each shows at the widths its panel does: Pipeline from lg, Decisions from md.
     expect(buttons()[0].className).toContain('lg:inline-flex');
     expect(buttons()[1].className).not.toContain('lg:inline-flex');
     // VS Code's keys, named for assistive tech (jsdom isn't a Mac: Ctrl).

@@ -127,7 +127,7 @@ project is the repo its cwd is in). `GET/PUT /api/settings/shells`.
 
 | Mode | What happens |
 |---|---|
-| Remind me (default) | After the session has been idle for the idle period with shells left, one Needs-you item per session: "2 shells left running by *title*" with **Kill all**, **Ask agent to clean up** (only while the agent can still be asked) and **Keep running**, which snoozes it for a day (`POST /api/{tasks,chats}/{id}/shells/keep`). |
+| Remind me (default) | After the session has been idle for the idle period with shells left, one Decisions item per session: "2 shells left running by *title*" with **Kill all**, **Ask agent to clean up** (only while the agent can still be asked) and **Keep running**, which snoozes it for a day (`POST /api/{tasks,chats}/{id}/shells/keep`). |
 | Ask the agent | A minute after the session ended with shells left, Syre sends the agent one follow-up asking it to stop what it started (the same message as Fleet's Ask), once per set of shells, so an agent that says it still needs them isn't asked again. Not while the user is in control (a session hold); an ended task or a suspended session can't be asked. Shells still running after the idle period get the reminder. |
 | Stop after idle | Shells of a session idle for the idle period are killed, audit-logged (`session.shell_kill`, "after 30 minutes idle (Stop after idle)", cause `shell_policy`) and on the timeline. Never when the task or chat is pinned with Keep or held: then it reminds, saying why. |
 
@@ -164,7 +164,7 @@ sub-agent outlives its Task call (which returns at once) and the turn: it stays 
 with claude's progress line as its label after the turn, until claude reports it done or
 the claude process exits. Background *shells* have task events too; they are ignored (the
 process tree counts them). A sub-agent's permission prompt is named ("Sub-agent “…” asks:
-…") in the transcript, the Needs-you item and the session's label. Codex and ACP agents
+…") in the transcript, the Decisions item and the session's label. Codex and ACP agents
 expose no sub-agent signal: they report none.
 
 **Cleanup** (Fleet): `POST /api/tasks/{id}/shells/kill`, `POST /api/chats/{id}/shells/kill`
@@ -395,7 +395,7 @@ tooltip of the "Load over the last" label and is repeated in Settings → Machin
   * task now: orchestrator `narration` → the live line (tool label while working, the question
     while asking, the error) → the task title;
   * chat now: the live line → chat title → "<agent> chat";
-  * project headline: orchestrator `headline` → "Needs you: …" / "Working on …" (the most
+  * project headline: orchestrator `headline` → "Decisions: …" / "Working on …" (the most
     pressing item, ticket title preferred) → counts ("2 queued · 3 done") → project name.
 * **Grouping** (`WorkStore.projectGroups`): tasks by `project_id`; tasks in the default project,
   observed sessions and chats are placed by their directory when it falls under a project's repo

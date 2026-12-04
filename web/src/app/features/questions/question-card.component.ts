@@ -36,8 +36,8 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3.5"
       [class.ring-1]="pending()"
       [class.ring-[var(--sy-amber-border)]]="pending()"
-      [class.sy-ny-arrived]="arrived() && !escalated()"
-      [class.sy-ny-escalated]="escalated()"
+      [class.sy-dec-arrived]="arrived() && !escalated()"
+      [class.sy-dec-escalated]="escalated()"
       [attr.data-attention]="escalated() ? 'escalated' : arrived() ? 'arrived' : null"
       data-testid="question-card"
       [attr.data-question]="q.sid"
@@ -294,14 +294,14 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
               data-testid="question-dismiss"
               [disabled]="store.isBusy(q.id)"
               (click)="store.dismiss(q)"
-              syTooltip="Clear this from Needs you without sending a message to the agent"
+              syTooltip="Clear this from Decisions without sending a message to the agent"
             >
               {{ q.source === 'prose' ? 'Not waiting on me' : 'Dismiss' }}
             </button>
           }
           @if (compact()) {
             <span class="flex-1"></span>
-            <button type="button" class="sy-btn sy-btn-sm" data-testid="question-open-queue" (click)="store.open(q.id)">Open in Needs you</button>
+            <button type="button" class="sy-btn sy-btn-sm" data-testid="question-open-queue" (click)="store.open(q.id)">Open in Decisions</button>
           }
         </div>
       }

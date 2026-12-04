@@ -10,7 +10,7 @@ import { SyreSocketService } from '../core/services/syre-socket.service';
 import { ControlStore } from '../core/state/control.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { phoneSignal } from './media';
-import { NeedsYouStore } from '../core/state/needs-you.store';
+import { DecisionsStore } from '../core/state/decisions.store';
 import { fromTextField } from '../core/state/questions-logic';
 import { WorkStore } from '../core/state/work.store';
 import { PauseEverythingComponent, PausedBannerComponent, shortWhen } from '../features/control/pause-everything.component';
@@ -55,11 +55,11 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
 
 /**
  * The frame around every desktop view, laid out like VS Code: the top bar (Syre mark,
- * search, needs-you count, fleet state, Pause all; the desktop app's title bar), the
+ * search, decisions count, fleet state, Pause all; the desktop app's title bar), the
  * left-most Nav Bar for views 1 Work / 2 Plan / 3 Fleet / 4 Observe (keys 1–4) with
  * Settings at its foot, and the full-width status bar (connection, machines, usage). The
  * header's layout buttons, or ⌘B / ⌥⌘B, show and hide the view's side panels (VIEW_PANELS). Plan, Fleet
- * and Observe also get the one-line status banner; Work has its Needs-you rail instead.
+ * and Observe also get the one-line status banner; Work has its Decisions rail instead.
  */
 @Component({
   selector: 'sy-view-shell',
@@ -96,20 +96,20 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
       </div>
       <span class="flex-1 md:hidden"></span>
 
-      @if (needsYou.count() > 0) {
+      @if (decisions.count() > 0) {
         <button
-          type="button" (click)="needsYou.open()"
+          type="button" (click)="decisions.open()"
           class="sy-chip sy-chip-amber min-h-8"
-          [class.sy-ny-arrived]="needsYou.pillAttention() === 'arrived'"
-          [class.sy-ny-escalated]="needsYou.pillAttention() === 'escalated'"
-          [attr.data-attention]="needsYou.pillAttention()"
-          data-testid="needs-you-count"
-          [attr.aria-label]="needsYou.count() + ' need you'"
-          syTooltip="Go through what needs you: questions, requests, overrides, vetoes and reviews"
+          [class.sy-dec-arrived]="decisions.pillAttention() === 'arrived'"
+          [class.sy-dec-escalated]="decisions.pillAttention() === 'escalated'"
+          [attr.data-attention]="decisions.pillAttention()"
+          data-testid="decisions-count"
+          [attr.aria-label]="decisions.count() + ' pending decisions'"
+          syTooltip="Go through pending decisions: questions, requests, overrides, vetoes and reviews"
         >
           <app-icon name="bell" [size]="13" />
-          <span class="font-mono-ide font-semibold">{{ needsYou.count() }}</span>
-          <span class="hidden lg:inline">need you</span>
+          <span class="font-mono-ide font-semibold">{{ decisions.count() }}</span>
+          <span class="hidden lg:inline">decisions</span>
         </button>
       }
       <span class="hidden sm:inline font-mono-ide fs-11.5" data-testid="fleet-state" [class.text-[var(--sy-violet)]]="control.paused()" [class.text-[var(--sy-text-muted)]]="!control.paused()">{{ fleetState() }}</span>
@@ -209,11 +209,11 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
         <sy-update-banner />
 
         @if (showBanner()) {
-          <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1 px-4 py-1.5 fs-12.5 shrink-0 border-b border-[var(--sy-hairline)]" [class.bg-[var(--sy-amber-soft)]]="needsYou.count() > 0" data-testid="status-banner" role="status">
-            @if (needsYou.count() > 0) {
-              <button type="button" class="sy-hit font-semibold text-[var(--sy-text)] hover:underline cursor-pointer" (click)="needsYou.open()">▲ {{ needsYou.count() }} need{{ needsYou.count() === 1 ? 's' : '' }} you</button>
+          <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1 px-4 py-1.5 fs-12.5 shrink-0 border-b border-[var(--sy-hairline)]" [class.bg-[var(--sy-amber-soft)]]="decisions.count() > 0" data-testid="status-banner" role="status">
+            @if (decisions.count() > 0) {
+              <button type="button" class="sy-hit font-semibold text-[var(--sy-text)] hover:underline cursor-pointer" (click)="decisions.open()">▲ {{ decisions.count() }} decision{{ decisions.count() === 1 ? '' : 's' }}</button>
             } @else {
-              <span class="text-[var(--sy-text-secondary)]">Nothing needs you</span>
+              <span class="text-[var(--sy-text-secondary)]">No pending decisions</span>
             }
             <span>{{ counts().working }} working</span>
             <span class="text-[var(--sy-text-muted)]" aria-hidden="true">·</span>
@@ -319,7 +319,7 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
 export class ViewShellComponent {
   readonly ui = inject(ViewUiStore);
   readonly control = inject(ControlStore);
-  readonly needsYou = inject(NeedsYouStore);
+  readonly decisions = inject(DecisionsStore);
   private readonly work = inject(WorkStore);
   private readonly fleet = inject(FleetStore);
   private readonly auth = inject(AuthService);

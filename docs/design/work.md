@@ -107,7 +107,7 @@ categories Autopilot reasons about):
 | `backlog` | not ready | (hidden by default) |
 | `ready` | queued | Queued |
 | `running` | active | Running |
-| `awaiting_decision` | blocked on a human | Needs you |
+| `awaiting_decision` | blocked on a human | Decisions |
 | `review` | awaiting review/delivery | Review |
 | `done` | closed | Done |
 | `failed`, `canceled` | closed | Done (filtered) |
@@ -188,7 +188,7 @@ Streamable HTTP MCP endpoint with a scoped bearer token and `X-Syre-Actor` heade
 | `ticket_comment` | Post a typed comment (`note`, `progress`, `decision`, optional `supersedes`) |
 | `ticket_check` | Mark acceptance items done/not done by index or text |
 | `ticket_followup` | Record an out-of-scope finding (for managed sessions, merged into the run digest; for external agents, files or proposes a follow-up ticket) |
-| `ticket_ask` / `ticket_inbox` | Ask a human (or delegated Orchestrator) a question/approval with optional `wait`; routes into Syre's unified Needs-You question queue (desktop + phone) |
+| `ticket_ask` / `ticket_inbox` | Ask a human (or delegated Orchestrator) a question/approval with optional `wait`; routes into Syre's unified Decisions question queue (desktop + phone) |
 | `ticket_schema` | List projects, statuses, kinds, labels and actors |
 
 - **Resources**: `syre://ticket/{id}`, `syre://board/{project}`, `syre://pulse`.
