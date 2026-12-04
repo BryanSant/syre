@@ -296,6 +296,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 	leaseTTL := h.ticketLeaseTTL(ctx)
 	fleetUnit := fleetDispatchUnitFromMap(saved)
 	fleetRouting := fleetRoutingPolicyFromMap(saved)
+	fleetRecovery := fleetRecoveryPolicyFromMap(saved)
 	routingCounts := h.activeRoutingCounts(ctx)
 
 	// Load project tickets once per active project that has dispatchable work so
@@ -375,9 +376,12 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		bestOnMachineRule := false
 		var routingPolicy *store.RoutingPolicy
 		var routingTicketCtx RoutingTicketContext
+		var switchExcluded []store.RoutingEntry
 		if !pinnedAgent && !pinnedModel {
 			routingPolicy = mergeRoutingPolicies(fleetRouting, autopilotProjects[tk.ProjectID].RoutingPolicy)
 			if routingPolicy != nil {
+				recPolicy := mergeRecoveryPolicies(fleetRecovery, autopilotProjects[tk.ProjectID].RecoveryPolicy)
+				switchExcluded = h.switchExcludedEntries(ctx, tk.ID, recPolicy)
 				routingTicketCtx = h.routingTicketContext(ctx, tk, projTickets[tk.ProjectID])
 				if rule, _, matched := matchingRoutingRule(routingPolicy, routingStage, routingTicketCtx); matched {
 					if rule.Strategy == store.RoutingStrategyBestOnMachine {
@@ -389,6 +393,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 							Ticket:        routingTicketCtx,
 							ProviderIndex: idx,
 							ActiveCounts:  routingCounts,
+							Excluded:      switchExcluded,
 						})
 						routingDec = &rd
 						if rd.WaitForReset {
@@ -485,6 +490,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 				ActiveCounts:    routingCounts,
 				MachineAccounts: h.workerAccounts(ctx, w.ID),
 				MachineAgents:   w.Agents,
+				Excluded:        switchExcluded,
 			})
 			routingDec = &rd
 			if rd.WaitForReset {

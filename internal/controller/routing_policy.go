@@ -43,6 +43,10 @@ type RoutingInput struct {
 	MachineAccounts []protocol.AgentAccount
 	// MachineAgents optionally lists installed agents on the target machine.
 	MachineAgents []string
+	// Excluded optionally lists (agent, model) pairs to skip (e.g. previously
+	// failed attempts when recovery triggers switch_model_or_agent). An entry
+	// with an empty Model excludes all models for that Agent.
+	Excluded []store.RoutingEntry
 }
 
 // RoutingDecision is the deterministic result of evaluating a RoutingPolicy for a stage.
@@ -430,6 +434,24 @@ func entryActiveCount(counts map[string]int, entry store.RoutingEntry, resolvedA
 	return 0
 }
 
+func entryExcluded(entry store.RoutingEntry, resolvedAgent string, excluded []store.RoutingEntry, idx providerIndex, machineAccounts []protocol.AgentAccount) bool {
+	if len(excluded) == 0 || resolvedAgent == "" {
+		return false
+	}
+	entryModel := strings.TrimSpace(entry.Model)
+	for _, ex := range excluded {
+		exAgent := resolveEntryAgent(ex, idx, machineAccounts)
+		if exAgent == "" || !strings.EqualFold(exAgent, resolvedAgent) {
+			continue
+		}
+		exModel := strings.TrimSpace(ex.Model)
+		if exModel == "" || entryModel == "" || strings.EqualFold(exModel, entryModel) {
+			return true
+		}
+	}
+	return false
+}
+
 // evaluateRoutingPolicy deterministically selects a RoutingEntry (or returns a
 // WaitForReset decision) for in.Stage and in.Ticket.
 func evaluateRoutingPolicy(policy *store.RoutingPolicy, in RoutingInput) RoutingDecision {
@@ -460,10 +482,16 @@ func evaluateRoutingPolicy(policy *store.RoutingPolicy, in RoutingInput) Routing
 
 func evaluatePriorityOrder(base RoutingDecision, rule store.RoutingRule, in RoutingInput) RoutingDecision {
 	machineScoped := len(in.MachineAccounts) > 0
+	excludedCount := 0
 	for i, raw := range rule.Pool {
 		agent := resolveEntryAgent(raw, in.ProviderIndex, in.MachineAccounts)
 		entry := raw
 		entry.Agent = agent
+
+		if entryExcluded(entry, agent, in.Excluded, in.ProviderIndex, in.MachineAccounts) {
+			excludedCount++
+			continue
+		}
 
 		if machineScoped {
 			acctID, avail := entryAvailableOnMachine(entry, agent, in.MachineAccounts, in.MachineAgents, in.ProviderIndex)
@@ -495,7 +523,13 @@ func evaluatePriorityOrder(base RoutingDecision, rule store.RoutingRule, in Rout
 		return base
 	}
 
-	base.Reason = "no eligible entry in routing pool"
+	if excludedCount > 0 && excludedCount == len(rule.Pool) {
+		base.Reason = "all entries in routing pool were excluded by prior failures"
+	} else if excludedCount > 0 {
+		base.Reason = fmt.Sprintf("no eligible entry in routing pool (%d excluded by prior failures)", excludedCount)
+	} else {
+		base.Reason = "no eligible entry in routing pool"
+	}
 	return base
 }
 
@@ -510,11 +544,17 @@ func evaluateLoadBalanceEven(base RoutingDecision, rule store.RoutingRule, in Ro
 	var firstExhausted *store.RoutingEntry
 	var firstExhaustedAgent string
 	var firstExhaustedWhy string
+	excludedCount := 0
 
 	for i, raw := range rule.Pool {
 		agent := resolveEntryAgent(raw, in.ProviderIndex, in.MachineAccounts)
 		entry := raw
 		entry.Agent = agent
+
+		if entryExcluded(entry, agent, in.Excluded, in.ProviderIndex, in.MachineAccounts) {
+			excludedCount++
+			continue
+		}
 
 		if machineScoped {
 			acctID, avail := entryAvailableOnMachine(entry, agent, in.MachineAccounts, in.MachineAgents, in.ProviderIndex)
@@ -565,15 +605,27 @@ func evaluateLoadBalanceEven(base RoutingDecision, rule store.RoutingRule, in Ro
 		return base
 	}
 
-	base.Reason = "no eligible entry in routing pool"
+	if excludedCount > 0 && excludedCount == len(rule.Pool) {
+		base.Reason = "all entries in routing pool were excluded by prior failures"
+	} else if excludedCount > 0 {
+		base.Reason = fmt.Sprintf("no eligible entry in routing pool (%d excluded by prior failures)", excludedCount)
+	} else {
+		base.Reason = "no eligible entry in routing pool"
+	}
 	return base
 }
 
 func evaluateBestOnMachine(base RoutingDecision, rule store.RoutingRule, in RoutingInput) RoutingDecision {
+	excludedCount := 0
 	for i, raw := range rule.Pool {
 		agent := resolveEntryAgent(raw, in.ProviderIndex, in.MachineAccounts)
 		entry := raw
 		entry.Agent = agent
+
+		if entryExcluded(entry, agent, in.Excluded, in.ProviderIndex, in.MachineAccounts) {
+			excludedCount++
+			continue
+		}
 
 		acctID, avail := entryAvailableOnMachine(entry, agent, in.MachineAccounts, in.MachineAgents, in.ProviderIndex)
 		if !avail {
@@ -603,7 +655,13 @@ func evaluateBestOnMachine(base RoutingDecision, rule store.RoutingRule, in Rout
 		return base
 	}
 
-	base.Reason = "no logged-in eligible entry available on target machine"
+	if excludedCount > 0 && excludedCount == len(rule.Pool) {
+		base.Reason = "all entries in routing pool were excluded by prior failures"
+	} else if excludedCount > 0 {
+		base.Reason = fmt.Sprintf("no logged-in eligible entry available on target machine (%d excluded by prior failures)", excludedCount)
+	} else {
+		base.Reason = "no logged-in eligible entry available on target machine"
+	}
 	return base
 }
 

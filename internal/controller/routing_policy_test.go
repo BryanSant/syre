@@ -1260,3 +1260,164 @@ func TestRoutingStageVerify(t *testing.T) {
 		}
 	})
 }
+
+func TestSwitchExcludeRoutingPool(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	resetAt := now.Add(30 * time.Minute)
+
+	pool := []store.RoutingEntry{
+		{AccountID: "claude-1", Agent: "claude", Model: "opus", Effort: "high"},
+		{AccountID: "claude-1", Agent: "claude", Model: "sonnet", Effort: "medium"},
+		{AccountID: "codex-1", Agent: "codex", Model: "gpt-5", Effort: "medium"},
+	}
+	accts := []protocol.AgentAccount{
+		testAgentAccount("claude-1", "claude", true, nil),
+		testAgentAccount("codex-1", "codex", true, nil),
+	}
+	idx := testProviderIndex(now, accts)
+
+	t.Run("priority_order_skips_exact_agent_model_and_picks_next", func(t *testing.T) {
+		policy := store.NormalizeRoutingPolicy(&store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageImplement: {{
+					Pool:         pool,
+					Strategy:     store.RoutingStrategyPriorityOrder,
+					OnExhaustion: store.RoutingOnExhaustionFallbackToNext,
+				}},
+			},
+		})
+		dec := evaluateRoutingPolicy(policy, RoutingInput{
+			Stage:         store.RoutingStageImplement,
+			ProviderIndex: idx,
+			Excluded:      []store.RoutingEntry{{Agent: "claude", Model: "opus"}},
+		})
+		if !dec.Matched || dec.Selected.Agent != "claude" || dec.Selected.Model != "sonnet" || dec.PoolIndex != 1 {
+			t.Fatalf("dec = %+v, want claude/sonnet at pool[1]", dec)
+		}
+	})
+
+	t.Run("priority_order_empty_excluded_model_skips_entire_agent", func(t *testing.T) {
+		policy := store.NormalizeRoutingPolicy(&store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageImplement: {{
+					Pool:         pool,
+					Strategy:     store.RoutingStrategyPriorityOrder,
+					OnExhaustion: store.RoutingOnExhaustionFallbackToNext,
+				}},
+			},
+		})
+		dec := evaluateRoutingPolicy(policy, RoutingInput{
+			Stage:         store.RoutingStageImplement,
+			ProviderIndex: idx,
+			Excluded:      []store.RoutingEntry{{Agent: "claude"}},
+		})
+		if !dec.Matched || dec.Selected.Agent != "codex" || dec.Selected.Model != "gpt-5" || dec.PoolIndex != 2 {
+			t.Fatalf("dec = %+v, want codex/gpt-5 at pool[2]", dec)
+		}
+	})
+
+	t.Run("priority_order_skips_excluded_even_with_wait_for_reset", func(t *testing.T) {
+		policy := store.NormalizeRoutingPolicy(&store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageImplement: {{
+					Pool:         pool,
+					Strategy:     store.RoutingStrategyPriorityOrder,
+					OnExhaustion: store.RoutingOnExhaustionWaitForReset,
+				}},
+			},
+		})
+		idxEx := testProviderIndex(now, []protocol.AgentAccount{
+			testAgentAccount("claude-1", "claude", true, &resetAt),
+			testAgentAccount("codex-1", "codex", true, nil),
+		})
+		dec := evaluateRoutingPolicy(policy, RoutingInput{
+			Stage:         store.RoutingStageImplement,
+			ProviderIndex: idxEx,
+			Excluded:      []store.RoutingEntry{{Agent: "claude"}},
+		})
+		if !dec.Matched || dec.WaitForReset || dec.Selected.Agent != "codex" || dec.Selected.Model != "gpt-5" {
+			t.Fatalf("dec = %+v, want codex/gpt-5 without WaitForReset", dec)
+		}
+	})
+
+	t.Run("load_balance_even_skips_excluded_with_lower_active_count", func(t *testing.T) {
+		policy := store.NormalizeRoutingPolicy(&store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageImplement: {{
+					Pool:         pool,
+					Strategy:     store.RoutingStrategyLoadBalanceEven,
+					OnExhaustion: store.RoutingOnExhaustionFallbackToNext,
+				}},
+			},
+		})
+		dec := evaluateRoutingPolicy(policy, RoutingInput{
+			Stage:         store.RoutingStageImplement,
+			ProviderIndex: idx,
+			ActiveCounts:  map[string]int{"claude-1": 0, "codex-1": 3},
+			Excluded:      []store.RoutingEntry{{Agent: "claude"}},
+		})
+		if !dec.Matched || dec.Selected.Agent != "codex" || dec.Selected.Model != "gpt-5" {
+			t.Fatalf("dec = %+v, want codex/gpt-5", dec)
+		}
+	})
+
+	t.Run("best_on_machine_skips_excluded_and_picks_next_logged_in", func(t *testing.T) {
+		policy := store.NormalizeRoutingPolicy(&store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageImplement: {{
+					Pool:         pool,
+					Strategy:     store.RoutingStrategyBestOnMachine,
+					OnExhaustion: store.RoutingOnExhaustionFallbackToNext,
+				}},
+			},
+		})
+		dec := evaluateRoutingPolicy(policy, RoutingInput{
+			Stage:           store.RoutingStageImplement,
+			ProviderIndex:   idx,
+			MachineAccounts: accts,
+			Excluded:        []store.RoutingEntry{{Agent: "claude", Model: "opus"}},
+		})
+		if !dec.Matched || dec.Selected.Agent != "claude" || dec.Selected.Model != "sonnet" {
+			t.Fatalf("dec = %+v, want claude/sonnet", dec)
+		}
+	})
+
+	t.Run("all_pool_entries_excluded_reports_cleanly_across_strategies", func(t *testing.T) {
+		allExcluded := []store.RoutingEntry{
+			{Agent: "claude", Model: "opus"},
+			{Agent: "claude", Model: "sonnet"},
+			{Agent: "codex", Model: "gpt-5"},
+		}
+		for _, strat := range []string{
+			store.RoutingStrategyPriorityOrder,
+			store.RoutingStrategyLoadBalanceEven,
+			store.RoutingStrategyBestOnMachine,
+		} {
+			policy := store.NormalizeRoutingPolicy(&store.RoutingPolicy{
+				Stages: map[string][]store.RoutingRule{
+					store.RoutingStageImplement: {{
+						Pool:         pool,
+						Strategy:     strat,
+						OnExhaustion: store.RoutingOnExhaustionFallbackToNext,
+					}},
+				},
+			})
+			dec := evaluateRoutingPolicy(policy, RoutingInput{
+				Stage:           store.RoutingStageImplement,
+				ProviderIndex:   idx,
+				MachineAccounts: accts,
+				Excluded:        allExcluded,
+			})
+			if !dec.Matched {
+				t.Fatalf("%s: expected Matched=true, got %+v", strat, dec)
+			}
+			if dec.Selected.Agent != "" || dec.Selected.AccountID != "" || dec.WaitForReset {
+				t.Fatalf("%s: expected empty selection and no wait, got %+v", strat, dec)
+			}
+			if !strings.Contains(dec.Reason, "excluded") {
+				t.Fatalf("%s: expected clear exclusion reason, got %q", strat, dec.Reason)
+			}
+		}
+	})
+}

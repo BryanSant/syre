@@ -198,6 +198,72 @@ func lastMigrateFailure(attempts []store.Attempt, policy *store.RecoveryPolicy) 
 	return last, found
 }
 
+// excludedAgentsModelsForSwitch checks whether the ticket's most recent non-shed
+// failed attempt triggered switch_model_or_agent in policy. If so, it returns all
+// previously failed (agent, model) pairs from the ticket's non-shed failed attempts
+// so routing can deterministically skip them on the next dispatch.
+func excludedAgentsModelsForSwitch(attempts []store.Attempt, policy *store.RecoveryPolicy) []store.RoutingEntry {
+	var last store.Attempt
+	found := false
+	for _, a := range attempts {
+		if a.Status != store.AttemptFailed || isShedCategory(a.FailureCategory) {
+			continue
+		}
+		if !found || a.Attempt >= last.Attempt {
+			last, found = a, true
+		}
+	}
+	if !found {
+		return nil
+	}
+	cat := strings.ToLower(strings.TrimSpace(last.FailureCategory))
+	count := categoryFailuresCount(attempts, cat)
+	prior := max(count-1, 0)
+	step, _, _, ok := evaluateRecoveryLadder(policy, cat, prior)
+	if !ok || step.Action != store.RecoveryActionSwitchModelOrAgent {
+		return nil
+	}
+
+	seen := make(map[string]struct{}, len(attempts))
+	out := make([]store.RoutingEntry, 0, len(attempts))
+	for _, a := range attempts {
+		if a.Status != store.AttemptFailed || isShedCategory(a.FailureCategory) {
+			continue
+		}
+		agent := strings.TrimSpace(a.Agent)
+		if agent == "" {
+			continue
+		}
+		if canon, ok := canonicalAgent(agent); ok {
+			agent = canon
+		} else {
+			agent = strings.ToLower(agent)
+		}
+		model := strings.TrimSpace(a.Model)
+		key := agent + "\x00" + strings.ToLower(model)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, store.RoutingEntry{
+			Agent: agent,
+			Model: model,
+		})
+	}
+	return out
+}
+
+func (h *Hub) switchExcludedEntries(ctx context.Context, ticketID string, policy *store.RecoveryPolicy) []store.RoutingEntry {
+	if h == nil || h.store == nil || strings.TrimSpace(ticketID) == "" {
+		return nil
+	}
+	attempts, err := h.store.ListAttempts(ctx, ticketID, "")
+	if err != nil || len(attempts) == 0 {
+		return nil
+	}
+	return excludedAgentsModelsForSwitch(attempts, policy)
+}
+
 func workerFacts(w store.Worker) protocol.MachineFacts {
 	var f protocol.MachineFacts
 	if w.FactsJSON != "" {

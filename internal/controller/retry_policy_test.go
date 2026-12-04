@@ -255,3 +255,240 @@ func TestOOMRetriesOnALargerMachineThenAsks(t *testing.T) {
 		t.Fatalf("attempts = %+v, want two oom", attempts)
 	}
 }
+
+func TestSwitchExcludeHelper(t *testing.T) {
+	t.Parallel()
+
+	policy := &store.RecoveryPolicy{
+		Ladders: map[string][]store.RecoveryStep{
+			store.RecoveryCategoryVerify: {
+				{Action: store.RecoveryActionSwitchModelOrAgent, MaxAttempts: 2},
+				{Action: store.RecoveryActionEscalateToDecisions},
+			},
+			store.RecoveryCategoryAgentError: {
+				{Action: store.RecoveryActionRetrySame, MaxAttempts: 1},
+				{Action: store.RecoveryActionSwitchModelOrAgent, MaxAttempts: 1},
+				{Action: store.RecoveryActionEscalateToDecisions},
+			},
+		},
+	}
+
+	t.Run("verify_switch_excludes_prior_failed_pairs_and_ignores_sheds", func(t *testing.T) {
+		attempts := []store.Attempt{
+			{Attempt: 1, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindMemoryPressureShed, Agent: "agy", Model: "gemini-4-neon"},
+			{Attempt: 2, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindVerify, Agent: "claude", Model: "opus"},
+			{Attempt: 3, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindVerify, Agent: "codex", Model: "gpt-5"},
+			// Duplicate (claude, opus) should be deduplicated.
+			{Attempt: 0, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindVerify, Agent: "Claude", Model: "OPUS"},
+		}
+		// Only 2 non-shed verify failures for attempt 2 and 3? Note attempt 0 is also verify, making 3 total ->
+		// use 2 verify failures so prior=1 stays within MaxAttempts=2 of switch_model_or_agent.
+		attempts = attempts[:3]
+		got := excludedAgentsModelsForSwitch(attempts, policy)
+		if len(got) != 2 {
+			t.Fatalf("excluded = %+v, want 2 entries", got)
+		}
+		if got[0].Agent != "claude" || got[0].Model != "opus" {
+			t.Fatalf("excluded[0] = %+v, want claude/opus", got[0])
+		}
+		if got[1].Agent != "codex" || got[1].Model != "gpt-5" {
+			t.Fatalf("excluded[1] = %+v, want codex/gpt-5", got[1])
+		}
+	})
+
+	t.Run("retry_same_does_not_exclude_then_switch_excludes", func(t *testing.T) {
+		// Failure #1 of agent_error hits retry_same(1) -> must NOT exclude.
+		attempts1 := []store.Attempt{
+			{Attempt: 1, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError, Agent: "claude", Model: "opus"},
+		}
+		if got := excludedAgentsModelsForSwitch(attempts1, policy); len(got) != 0 {
+			t.Fatalf("retry_same excluded = %+v, want empty", got)
+		}
+
+		// Failure #2 of agent_error hits switch_model_or_agent -> excludes (claude, opus) once.
+		attempts2 := []store.Attempt{
+			{Attempt: 1, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError, Agent: "claude", Model: "opus"},
+			{Attempt: 2, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError, Agent: "Claude", Model: "opus"},
+		}
+		got := excludedAgentsModelsForSwitch(attempts2, policy)
+		if len(got) != 1 || got[0].Agent != "claude" || got[0].Model != "opus" {
+			t.Fatalf("switch excluded = %+v, want [{Agent:claude Model:opus}]", got)
+		}
+	})
+
+	t.Run("default_usage_limit_switch_then_retry_same", func(t *testing.T) {
+		// Default usage_limit ladder: switch_model_or_agent -> retry_same(1).
+		def := store.DefaultRecoveryPolicy()
+		first := []store.Attempt{
+			{Attempt: 1, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindUsageLimit, Agent: "claude", Model: "opus"},
+		}
+		if got := excludedAgentsModelsForSwitch(first, def); len(got) != 1 || got[0].Agent != "claude" || got[0].Model != "opus" {
+			t.Fatalf("usage_limit #1 excluded = %+v, want claude/opus", got)
+		}
+		second := append(first, store.Attempt{
+			Attempt: 2, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindUsageLimit, Agent: "codex", Model: "gpt-5",
+		})
+		if got := excludedAgentsModelsForSwitch(second, def); len(got) != 0 {
+			t.Fatalf("usage_limit #2 (retry_same) excluded = %+v, want empty", got)
+		}
+	})
+}
+
+func TestSwitchExcludeSchedulerIntegration(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T, strategy string, recPolicy *store.RecoveryPolicy, failureCat string) (*chatServer, *fakeWorker, store.Ticket) {
+		t.Helper()
+		cs := newChatServer(t)
+		ctx := context.Background()
+
+		fleetRouting := &store.RoutingPolicy{
+			Stages: map[string][]store.RoutingRule{
+				store.RoutingStageImplement: {{
+					Name: "switch-pool",
+					Pool: []store.RoutingEntry{
+						{AccountID: "claude-sub-1", Agent: "claude", Model: "opus", Effort: "high"},
+						{AccountID: "codex-sub-1", Agent: "codex", Model: "gpt-5", Effort: "medium"},
+					},
+					Strategy:     strategy,
+					OnExhaustion: store.RoutingOnExhaustionFallbackToNext,
+				}},
+			},
+		}
+		raw, err := json.Marshal(fleetRouting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cs.st.SetSettings(ctx, map[string]string{routingPolicySetting: string(raw)}); err != nil {
+			t.Fatal(err)
+		}
+
+		acctClaude := testAgentAccount("claude-sub-1", "claude", true, nil)
+		acctCodex := testAgentAccount("codex-sub-1", "codex", true, nil)
+		fw := cs.connectAgentWorker(t, "w-switch", "box-switch", acctClaude, acctCodex)
+		if wRow, err := cs.st.GetWorker(ctx, "w-switch"); err == nil {
+			wRow.Agents = []string{"claude", "codex"}
+			if err := cs.st.UpsertWorker(ctx, wRow); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		proj, repo := createProjectAndRepo(t, cs.st, "SwitchProj-"+strategy+"-"+failureCat, true, false)
+		proj.RecoveryPolicy = recPolicy
+		if err := cs.st.UpdateProject(ctx, proj); err != nil {
+			t.Fatal(err)
+		}
+		tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+			ProjectID: proj.ID,
+			Kind:      store.TicketKindBug,
+			Title:     "Retry with model switch",
+			Status:    store.TicketStatusReady,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if err := cs.st.CreateTask(ctx, store.Task{
+			ID:       "prev-task-1",
+			Agent:    "claude",
+			Model:    "opus",
+			Prompt:   "initial run",
+			Status:   protocol.TaskStatusFailed,
+			TicketID: tk.ID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{
+			TicketID:        tk.ID,
+			TaskID:          "prev-task-1",
+			Attempt:         1,
+			Status:          store.AttemptFailed,
+			FailureCategory: failureCat,
+			Agent:           "claude",
+			Model:           "opus",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return cs, fw, tk
+	}
+
+	t.Run("verify_switch_picks_next_pool_entry", func(t *testing.T) {
+		t.Parallel()
+		rec := &store.RecoveryPolicy{
+			Ladders: map[string][]store.RecoveryStep{
+				store.RecoveryCategoryVerify: {
+					{Action: store.RecoveryActionSwitchModelOrAgent},
+					{Action: store.RecoveryActionEscalateToDecisions},
+				},
+			},
+		}
+		cs, fw, _ := setup(t, store.RoutingStrategyPriorityOrder, rec, protocol.ErrKindVerify)
+		ctx := context.Background()
+
+		cs.h.SchedulePending(ctx)
+		_ = fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+
+		sessions, err := cs.st.ListChatSessions(ctx, 10)
+		if err != nil || len(sessions) == 0 {
+			t.Fatalf("expected chat session, err=%v len=%d", err, len(sessions))
+		}
+		got := sessions[0]
+		if got.Agent != "codex" || got.AccountID != "codex-sub-1" || got.Model != "gpt-5" {
+			t.Fatalf("dispatched session = (agent=%q acct=%q model=%q), want codex/codex-sub-1/gpt-5", got.Agent, got.AccountID, got.Model)
+		}
+	})
+
+	t.Run("agent_error_retry_same_keeps_primary_entry", func(t *testing.T) {
+		t.Parallel()
+		rec := &store.RecoveryPolicy{
+			Ladders: map[string][]store.RecoveryStep{
+				store.RecoveryCategoryAgentError: {
+					{Action: store.RecoveryActionRetrySame, MaxAttempts: 2},
+					{Action: store.RecoveryActionEscalateToDecisions},
+				},
+			},
+		}
+		cs, fw, _ := setup(t, store.RoutingStrategyPriorityOrder, rec, protocol.ErrKindAgentError)
+		ctx := context.Background()
+
+		cs.h.SchedulePending(ctx)
+		_ = fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+
+		sessions, err := cs.st.ListChatSessions(ctx, 10)
+		if err != nil || len(sessions) == 0 {
+			t.Fatalf("expected chat session, err=%v len=%d", err, len(sessions))
+		}
+		got := sessions[0]
+		if got.Agent != "claude" || got.AccountID != "claude-sub-1" || got.Model != "opus" {
+			t.Fatalf("dispatched session = (agent=%q acct=%q model=%q), want claude/claude-sub-1/opus", got.Agent, got.AccountID, got.Model)
+		}
+	})
+
+	t.Run("agent_error_switch_best_on_machine_picks_next_entry", func(t *testing.T) {
+		t.Parallel()
+		rec := &store.RecoveryPolicy{
+			Ladders: map[string][]store.RecoveryStep{
+				store.RecoveryCategoryAgentError: {
+					{Action: store.RecoveryActionSwitchModelOrAgent},
+					{Action: store.RecoveryActionEscalateToDecisions},
+				},
+			},
+		}
+		cs, fw, _ := setup(t, store.RoutingStrategyBestOnMachine, rec, protocol.ErrKindAgentError)
+		ctx := context.Background()
+
+		cs.h.SchedulePending(ctx)
+		_ = fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+
+		sessions, err := cs.st.ListChatSessions(ctx, 10)
+		if err != nil || len(sessions) == 0 {
+			t.Fatalf("expected chat session, err=%v len=%d", err, len(sessions))
+		}
+		got := sessions[0]
+		if got.Agent != "codex" || got.AccountID != "codex-sub-1" || got.Model != "gpt-5" {
+			t.Fatalf("dispatched session = (agent=%q acct=%q model=%q), want codex/codex-sub-1/gpt-5", got.Agent, got.AccountID, got.Model)
+		}
+	})
+}

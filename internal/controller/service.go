@@ -656,6 +656,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	var routingPolicy *store.RoutingPolicy
 	var routingStage string
 	var routingTicketCtx RoutingTicketContext
+	var switchExcluded []store.RoutingEntry
 	bestOnMachineRule := false
 	if req.Agent != "shell" && sessionKind != "terminal" && !explicitAgent && !explicitAccount && !explicitModel {
 		var tkPtr *store.Ticket
@@ -666,6 +667,8 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 					req.ProjectID = tk.ProjectID
 				}
 				routingTicketCtx = s.hub.routingTicketContext(ctx, tk, nil)
+				recPolicy := s.hub.effectiveRecoveryPolicy(ctx, tk.ProjectID)
+				switchExcluded = s.hub.switchExcludedEntries(ctx, tk.ID, recPolicy)
 			}
 		}
 		routingStage = dispatchRoutingStage(req, tkPtr)
@@ -684,6 +687,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 							Ticket:        routingTicketCtx,
 							ProviderIndex: idx,
 							ActiveCounts:  s.hub.activeRoutingCounts(ctx),
+							Excluded:      switchExcluded,
 						}
 						if pinnedID != "" {
 							in.MachineAccounts = s.hub.workerAccounts(ctx, pinnedID)
@@ -776,6 +780,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			ActiveCounts:    s.hub.activeRoutingCounts(ctx),
 			MachineAccounts: s.hub.workerAccounts(ctx, selected.ID),
 			MachineAgents:   selected.Agents,
+			Excluded:        switchExcluded,
 		})
 		routingDec = &rd
 		if rd.WaitForReset {
