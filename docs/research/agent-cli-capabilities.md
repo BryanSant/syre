@@ -61,7 +61,7 @@ The claude/codex/grok/cursor logged-out `-p` probes failed authentication before
 
 | Agent | Per-session setting | Default limit | What Syre does |
 |---|---|---|---|
-| claude | `MCP_TOOL_TIMEOUT` env (ms) and the per-server `timeout` (ms) in `--mcp-config` | 60 s with no response bytes | Sets both |
+| claude | `MCP_TOOL_TIMEOUT` env (ms) and the per-server `timeout` (ms) in `--mcp-config` | 60 s with no response bytes. Even with both set to 40 min, an Orchestrator chat on 2026-12-04 had two `ask_user` calls fail with "transport dropped mid-call" after 120 s and 360 s; cause in the CLI not found | Sets both, and falls back to the note at 100 s |
 | codex | `mcp_servers.<name>.tool_timeout_sec` in the thread config | 60 s | Sets it |
 | copilot 1.0.117 | `timeout` (ms) on a server passed with `--additional-mcp-config <json or @file>`. Servers from ACP `session/new` ignore extra fields (`timeout`, `_meta`) | about 180 s for ACP `session/new` servers | Passes its servers in a private `@file` with `timeout`, and none in `session/new` |
 | grok 1.0.92 | None. `tool_timeout_sec` works only in config files (`$GROK_HOME/config.toml`, or a project's `.grok/config.toml` once the folder is trusted). `GROK_CONFIG`/`GROK_CONFIG_PATH` can't set `mcp_servers`, ACP `session/new` entries ignore `toolTimeoutMs` (top level or `_meta`), and a timeout-only config entry doesn't merge into an ACP-supplied server of the same name | 6000 s (documented), so no limit is needed | Nothing |

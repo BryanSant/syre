@@ -303,14 +303,14 @@ var (
 						"acceptance":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 						"labels":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 						"blocked_by":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-						"repos":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+						"repos":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create/update: the ticket's repo bindings"},
 						"verify_cmd":     map[string]any{"type": "string"},
 						"hints":          map[string]any{"type": "object"},
 						"note":           map[string]any{"type": "string"},
 						"agent":          map[string]any{"type": "string"},
 						"model":          map[string]any{"type": "string"},
 						"machine":        map[string]any{"type": "string"},
-						"repo":           map[string]any{"type": "string"},
+						"repo":           map[string]any{"type": "string", "description": "dispatch/explain/add_repo only (tickets use repos)"},
 						"prompt":         map[string]any{"type": "string"},
 						"mode":           map[string]any{"type": "string", "enum": []any{"oneshot", "interactive"}},
 						"remote_url":     map[string]any{"type": "string"},
@@ -785,6 +785,10 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			return "", err
 		}
 		return p.ID, nil
+	}
+
+	if err := checkTicketRepoField(action, in.Items); err != nil {
+		return out, err
 	}
 
 	switch action {
@@ -1588,6 +1592,9 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) (ManageWorkResult, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	out := ManageWorkResult{Action: action, Results: make([]any, 0, len(in.Items))}
+	if err := checkTicketRepoField(action, in.Items); err != nil {
+		return out, err
+	}
 	for _, item := range in.Items {
 		switch action {
 		case "create":
@@ -2008,4 +2015,19 @@ func registerSurfaceToolsWithProfile(srv *mcp.Server, b SurfaceBackend, confirm 
 			return jsonToolResult(res)
 		})
 	}
+}
+
+// checkTicketRepoField refuses a ticket create or update that sets repo: tickets bind
+// repos through repos (a list), and repo (dispatch, explain, add_repo) would otherwise
+// be dropped without a word, leaving the ticket unbound.
+func checkTicketRepoField(action string, items []WorkItemInput) error {
+	if action != "create" && action != "update" {
+		return nil
+	}
+	for _, item := range items {
+		if strings.TrimSpace(item.Repo) != "" {
+			return fmt.Errorf("%w: %s takes repos (a list) for a ticket's repo bindings, not repo", store.ErrInvalidWork, action)
+		}
+	}
+	return nil
 }

@@ -317,6 +317,7 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				}
 				if payload.Agent != "shell" && payload.SessionKind != "terminal" {
 					payload.UseGitBash = w.AgentsUseGitBash
+					payload.Bindings = h.taskRepoBindings(ctx, t, w.ID)
 				}
 				if h.fleetPaused(ctx) {
 					_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
