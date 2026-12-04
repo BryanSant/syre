@@ -443,6 +443,12 @@ static NSString *DeepLinkPath(NSString *raw) {
   self.window.tabbingMode = NSWindowTabbingModeDisallowed;
   self.window.backgroundColor = [NSColor colorWithSRGBRed:0x11 / 255.0 green:0x12 / 255.0 blue:0x14 / 255.0 alpha:1];
   [self.window center];
+  if (![self.window setFrameUsingName:@"SyreMain"]) {
+    NSScreen *screen = self.window.screen ?: [NSScreen mainScreen];
+    if (screen) {
+      [self.window setFrame:screen.visibleFrame display:NO];
+    }
+  }
   [self.window setFrameAutosaveName:@"SyreMain"];
   [self layoutLights]; // before injectScript reads where the buttons are
 
