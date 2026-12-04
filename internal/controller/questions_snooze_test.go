@@ -189,7 +189,10 @@ func TestSnoozeWokenByMockSessionActivity(t *testing.T) {
 	cs.send(t, chat, "question")
 	cs.waitReply(t, chat.ID, "Ask result: The question is still open")
 	q := cs.waitQuestion(t, chat.ID, "abandoned question", func(q store.Question) bool { return q.Pending() && q.Abandoned })
-	waitFor(t, 5*time.Second, "chat idle", func() bool { return chatIdle(mustSession(t, cs.st, chat.ID).Status) })
+	waitFor(t, 5*time.Second, "chat turn idle while parked in needs_you", func() bool {
+		s := mustSession(t, cs.st, chat.ID)
+		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusNeedsYou
+	})
 	cs.postQuestion(t, q, "snooze", map[string]any{"minutes": 60})
 	cs.stillSnoozed(t, q.ID, "nothing")
 

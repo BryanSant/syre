@@ -398,7 +398,10 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 	cs.send(t, chat, "question")
 	cs.waitReply(t, chat.ID, "Ask result: The question is still open")
 	q := cs.waitQuestion(t, chat.ID, "abandoned question", func(q store.Question) bool { return q.Pending() && q.Abandoned })
-	waitFor(t, 5*time.Second, "chat idle", func() bool { return chatIdle(mustSession(t, cs.st, chat.ID).Status) })
+	waitFor(t, 5*time.Second, "chat turn idle while parked in needs_you", func() bool {
+		s := mustSession(t, cs.st, chat.ID)
+		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusNeedsYou
+	})
 
 	// The agent asks the same question again on a system-initiated turn: same card, now answered in-turn.
 	cs.h.AskUserTimeout = 20 * time.Second
@@ -418,7 +421,10 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 	cs.h.AskUserTimeout = 300 * time.Millisecond
 	cs.send(t, chat, "question")
 	q2 := cs.waitQuestion(t, chat.ID, "second abandoned question", func(x store.Question) bool { return x.ID != q.ID && x.Pending() && x.Abandoned })
-	waitFor(t, 5*time.Second, "chat idle", func() bool { return chatIdle(mustSession(t, cs.st, chat.ID).Status) })
+	waitFor(t, 5*time.Second, "chat turn idle while parked in needs_you", func() bool {
+		s := mustSession(t, cs.st, chat.ID)
+		return cs.h.chatTurnIdle(s) && s.Status == protocol.ChatStatusNeedsYou
+	})
 	cs.postQuestion(t, q2, "answer", map[string]any{"option_id": "option_1"})
 	cs.waitReply(t, chat.ID, "[Syre] Answer to your earlier question "+q2.SID, `The user chose: "Yes".`)
 	q2, _ = cs.st.GetQuestion(context.Background(), q2.ID)

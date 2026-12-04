@@ -193,6 +193,9 @@ func (h *Hub) onSessionActivity(ctx context.Context, wc *workerConn, env protoco
 		}
 	}
 	a.WorkerID = wc.id
+	if a.ChatID != "" && a.State == protocol.ActivityDone && h.hasPendingQuestions(ctx, a.ChatID) {
+		return // parked waiting on an open question; keep ActivityAsking
+	}
 	a.Label = oneLine(a.Label, maxActivityLabel(a.Label))
 	h.setActivity(a)
 }
@@ -290,12 +293,21 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 			a.Label = oneLine(ev.Error.Message, 160)
 		}
 	case protocol.EventTurnEnd:
+		if cs.Status == protocol.ChatStatusNeedsYou {
+			return // parked waiting on an open question; keep ActivityAsking
+		}
 		a.State = protocol.ActivityDone
 		if ev.StopReason == "cancelled" {
 			a.Label = "Cancelled"
 		}
 		if ev.Text != "" {
 			a.Settlement = protocol.ExtractLastParagraph(ev.Text, protocol.MaxSettlementRunes)
+		}
+	case protocol.EventElicitationOK:
+		if cs.Status == protocol.ChatStatusDone {
+			a.State = protocol.ActivityDone
+		} else {
+			return
 		}
 	default:
 		return

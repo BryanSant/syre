@@ -1032,20 +1032,20 @@ func (h *Hub) resolveQuestionCard(ctx context.Context, q store.Question) {
 	}, emitOpts{})
 }
 
-// scheduleAnswerNotes delivers a chat's undelivered answers now if it is idle (as a
-// turn); otherwise they go with its next prompt or when its turn ends.
+// scheduleAnswerNotes delivers a chat's undelivered answers now if its engine turn is
+// idle (as a turn); otherwise they go with its next prompt or when its turn ends.
 func (h *Hub) scheduleAnswerNotes(ctx context.Context, chatID string) {
 	cs, err := h.store.GetChatSession(ctx, chatID)
-	if err != nil || cs.QuestionID != "" || !chatIdle(cs.Status) || h.workerConnFor(cs.WorkerID) == nil {
+	if err != nil || cs.QuestionID != "" || !h.chatTurnIdle(cs) || h.workerConnFor(cs.WorkerID) == nil {
 		return
 	}
 	h.goBackground(func(bctx context.Context) { h.deliverAnswerNotesTurn(bctx, chatID) })
 }
 
-// deliverAnswerNotesTurn starts a turn in an idle chat carrying its undelivered answers.
+// deliverAnswerNotesTurn starts a turn in a turn-idle chat carrying its undelivered answers.
 func (h *Hub) deliverAnswerNotesTurn(ctx context.Context, chatID string) {
 	cs, err := h.store.GetChatSession(ctx, chatID)
-	if err != nil || !chatIdle(cs.Status) {
+	if err != nil || !h.chatTurnIdle(cs) || h.workerConnFor(cs.WorkerID) == nil {
 		return
 	}
 	note := h.takeAnswerNotes(ctx, chatID)
@@ -1109,6 +1109,9 @@ func (h *Hub) closeQuestion(ctx context.Context, id, status, why string) {
 	}
 	h.broadcastQuestion(ctx, q)
 	h.resolveQuestionCard(ctx, q)
+	if q.Source != store.QuestionSourceAskUser {
+		h.settleParkedChatIfDone(ctx, q.ChatID)
+	}
 	h.discardThread(ctx, q.ID)
 }
 
@@ -1339,6 +1342,138 @@ func (h *Hub) expireElicitationQuestions(ctx context.Context, chatID string) {
 	}
 }
 
+// pendingChatQuestion returns the newest open/delegated question for chatID, if any.
+// Safe to call while holding the chat's rt.mu.
+func (h *Hub) pendingChatQuestion(ctx context.Context, chatID string) (store.Question, bool) {
+	if h == nil || h.store == nil || chatID == "" {
+		return store.Question{}, false
+	}
+	qs, err := h.store.ListQuestions(context.WithoutCancel(ctx), store.QuestionFilter{
+		ChatID:   chatID,
+		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
+		Limit:    1,
+	})
+	if err != nil || len(qs) == 0 {
+		return store.Question{}, false
+	}
+	return qs[0], true
+}
+
+// hasPendingQuestions reports whether chatID has any open/delegated question
+// (ask_user, prose, or worker elicitation/permission).
+func (h *Hub) hasPendingQuestions(ctx context.Context, chatID string) bool {
+	_, ok := h.pendingChatQuestion(ctx, chatID)
+	return ok
+}
+
+// hasPendingHubQuestion reports whether chatID has any open/delegated hub-owned
+// question (ask_user or prose) that survives a worker disconnect/reconnect.
+func (h *Hub) hasPendingHubQuestion(ctx context.Context, chatID string) bool {
+	if h == nil || h.store == nil || chatID == "" {
+		return false
+	}
+	qs, err := h.store.ListQuestions(context.WithoutCancel(ctx), store.QuestionFilter{
+		ChatID:   chatID,
+		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
+		Limit:    50,
+	})
+	if err != nil {
+		return false
+	}
+	for _, q := range qs {
+		if q.Source == store.QuestionSourceAskUser || q.Source == store.QuestionSourceProse {
+			return true
+		}
+	}
+	return false
+}
+
+// setAskingActivity sets a chat's activity to ActivityAsking for an open question.
+func (h *Hub) setAskingActivity(cs store.ChatSession, q store.Question) {
+	tool := ""
+	if q.Source == store.QuestionSourceAskUser {
+		tool = "ask_user"
+	}
+	h.setActivity(protocol.SessionActivity{
+		ChatID:   cs.ID,
+		WorkerID: cs.WorkerID,
+		State:    protocol.ActivityAsking,
+		Tool:     tool,
+		Label:    oneLine(q.Prompt, 160),
+		Source:   protocol.ActivitySourceHub,
+	})
+}
+
+// markChatWaitingForQuestion transitions an idle/done chat into needs_you and
+// ActivityAsking when a post-turn question (such as a prose question) is created.
+func (h *Hub) markChatWaitingForQuestion(ctx context.Context, q store.Question) {
+	if q.ChatID == "" || !q.Pending() {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	rt := h.chatRT(q.ChatID)
+	rt.mu.Lock()
+	cs, err := h.store.GetChatSession(ctx, q.ChatID)
+	if err != nil || cs.QuestionID != "" {
+		rt.mu.Unlock()
+		return
+	}
+	if cs.Status == protocol.ChatStatusDone || cs.Status == protocol.ChatStatusIdle {
+		before := cs
+		cs.Status = protocol.ChatStatusNeedsYou
+		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
+			rt.mu.Unlock()
+			return
+		}
+		rt.mu.Unlock()
+		h.broadcastFleetUpdate("chat_session", cs)
+		h.recordChatTransition(ctx, cs, before.Status, store.Cause{Actor: store.ActorAgent, Source: "question", Confidence: store.ConfidenceCertain})
+		h.setAskingActivity(cs, q)
+		return
+	}
+	rt.mu.Unlock()
+	if cs.Status == protocol.ChatStatusNeedsYou {
+		h.setAskingActivity(cs, q)
+	}
+}
+
+// settleParkedChatIfDone transitions a parked needs_you chat back to done (and
+// ActivityDone) once its last pending question is closed and no engine turn is running.
+func (h *Hub) settleParkedChatIfDone(ctx context.Context, chatID string) {
+	if chatID == "" || h.hasPendingQuestions(ctx, chatID) {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	rt := h.chatRT(chatID)
+	rt.mu.Lock()
+	if rt.turnActive || rt.turnID != "" || len(rt.asks) > 0 {
+		rt.mu.Unlock()
+		return
+	}
+	cs, err := h.store.GetChatSession(ctx, chatID)
+	if err != nil || cs.Status != protocol.ChatStatusNeedsYou {
+		rt.mu.Unlock()
+		return
+	}
+	before := cs
+	cs.Status = protocol.ChatStatusDone
+	if err := h.store.UpdateChatSession(ctx, cs); err != nil {
+		rt.mu.Unlock()
+		return
+	}
+	rt.mu.Unlock()
+	h.broadcastFleetUpdate("chat_session", cs)
+	if cs.QuestionID == "" {
+		h.recordChatTransition(ctx, cs, before.Status, causeFrom(ctx))
+	}
+	h.setActivity(protocol.SessionActivity{
+		ChatID:   cs.ID,
+		WorkerID: cs.WorkerID,
+		State:    protocol.ActivityDone,
+		Source:   protocol.ActivitySourceHub,
+	})
+}
+
 // onChatIdle runs when a chat's turn ended: undelivered answers go to it as a turn, and
 // for orchestrator chats, delegated questions are handed over (or handed back).
 func (h *Hub) onChatIdle(cs store.ChatSession) {
@@ -1346,8 +1481,10 @@ func (h *Hub) onChatIdle(cs store.ChatSession) {
 		return
 	}
 	h.goBackground(func(ctx context.Context) {
-		h.expireElicitationQuestions(ctx, cs.ID)
-		if cs.FleetTools {
+		if cs.Status != protocol.ChatStatusNeedsYou {
+			h.expireElicitationQuestions(ctx, cs.ID)
+		}
+		if cs.FleetTools && chatIdle(cs.Status) {
 			h.orchestratorIdle(ctx, cs)
 		}
 		h.deliverAnswerNotesTurn(ctx, cs.ID)
@@ -1436,30 +1573,30 @@ func (h *Hub) wakeSnoozed(ctx context.Context, chatID, skipID, why string) {
 	}
 }
 
-// snoozeWakeOnTransition reports whether a chat status change is activity that wakes
-// the chat's snoozed questions, and which question's own prompt it is (not a wake for
-// that one).
-func snoozeWakeOnTransition(before, after string, ev protocol.AgentChatEvent) (why, skipElicitation string, ok bool) {
+// snoozeWakeOnTransition reports whether a chat status change (or a new engine turn
+// starting from a parked needs_you session) is activity that wakes the chat's snoozed
+// questions, and which question's own prompt it is (not a wake for that one).
+func snoozeWakeOnTransition(before, after string, ev protocol.AgentChatEvent, turnStarted bool) (why, skipElicitation string, ok bool) {
 	switch {
-	case after == protocol.ChatStatusNeedsYou:
+	case after == protocol.ChatStatusNeedsYou && before != protocol.ChatStatusNeedsYou:
 		if ev.Elicitation != nil {
 			skipElicitation = ev.Elicitation.ID
 		}
 		return "the session waits on the user", skipElicitation, true
-	case chatIdle(before) && !chatIdle(after) && after != protocol.ChatStatusStarting && after != protocol.ChatStatusSuspended:
+	case (chatIdle(before) || turnStarted) && !chatIdle(after) && after != protocol.ChatStatusStarting && after != protocol.ChatStatusSuspended && after != protocol.ChatStatusNeedsYou:
 		return "a new turn started", "", true
 	}
 	return "", "", false
 }
 
-// onChatTransitionWake wakes a chat's snoozed questions after a status change that counts
-// as new activity (see above). The caller holds the chat lock (allowed before
-// h.questions.mu); it runs inline so a snooze set after the activity is never undone by it.
-func (h *Hub) onChatTransitionWake(ctx context.Context, cs store.ChatSession, before string, ev protocol.AgentChatEvent) {
+// onChatTransitionWake wakes a chat's snoozed questions after a status change or new
+// turn that counts as new activity (see above). The caller holds the chat lock (allowed
+// before h.questions.mu); it runs inline so a snooze set after the activity is never undone by it.
+func (h *Hub) onChatTransitionWake(ctx context.Context, cs store.ChatSession, before string, ev protocol.AgentChatEvent, turnStarted bool) {
 	if cs.QuestionID != "" {
 		return // a side conversation's hidden chat
 	}
-	why, skipEl, ok := snoozeWakeOnTransition(before, cs.Status, ev)
+	why, skipEl, ok := snoozeWakeOnTransition(before, cs.Status, ev, turnStarted)
 	if !ok {
 		return
 	}

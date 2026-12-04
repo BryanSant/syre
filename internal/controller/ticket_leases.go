@@ -948,6 +948,9 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 			}
 			h.closeChat(ctx, cs.ID)
 		default:
+			if cs.Status == protocol.ChatStatusNeedsYou {
+				return
+			}
 			if isVerifyFailureDigest(dig) {
 				retryLimit, escalateOnBlocker := h.ticketAutonomy(ctx, tk)
 				currentAttempt := max(tk.Attempt, 1)

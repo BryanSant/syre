@@ -609,6 +609,7 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 		return
 	}
 	h.afterQuestionCreated(created)
+	h.markChatWaitingForQuestion(ctx, created)
 }
 
 // closeProseQuestionsOnTurnStart closes any open prose questions on chatID when a new turn
@@ -717,6 +718,9 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 	h.questions.mu.Unlock()
 	h.broadcastQuestion(ctx, q)
 	h.resolveQuestionCard(ctx, q)
+	if q.Source != store.QuestionSourceAskUser {
+		h.settleParkedChatIfDone(ctx, q.ChatID)
+	}
 	h.discardThread(ctx, q.ID)
 	kindLabel := "prose question"
 	if q.Source != store.QuestionSourceProse {

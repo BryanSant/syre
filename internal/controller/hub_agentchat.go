@@ -117,6 +117,7 @@ type agentChatRT struct {
 	lastWorkerSeq int64
 	seqConn       *workerConn
 	turnID        string // the turn in flight (for hub events raised during it)
+	turnActive    bool   // whether the underlying engine is currently running a turn
 	token         string // plaintext MCP bearer token (memory only)
 	mcp           http.Handler
 	mcpSrv        *mcp.Server
@@ -138,6 +139,25 @@ func (h *Hub) chatRT(chatID string) *agentChatRT {
 		h.agentChats[chatID] = rt
 	}
 	return rt
+}
+
+// chatTurnIdle reports whether a chat's underlying engine turn is idle and can accept
+// a new turn now. Unlike chatIdle(cs.Status), a parked needs_you session whose engine
+// turn already ended (e.g. after ask_user hit an MCP call limit or a prose question)
+// is turn-idle and can be woken immediately when an answer arrives.
+func (h *Hub) chatTurnIdle(cs store.ChatSession) bool {
+	if cs.Status == protocol.ChatStatusSuspended || cs.Status == protocol.ChatStatusReleased ||
+		cs.Status == protocol.ChatStatusStarting || cs.Status == protocol.ChatStatusWorking {
+		return false
+	}
+	rt := h.chatRT(cs.ID)
+	rt.mu.Lock()
+	active := rt.turnActive || rt.turnID != "" || len(rt.asks) > 0
+	rt.mu.Unlock()
+	if active {
+		return false
+	}
+	return chatIdle(cs.Status) || cs.Status == protocol.ChatStatusNeedsYou
 }
 
 // AgentAccountView is an agent account with the worker hosting it.
@@ -217,6 +237,9 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		if protocol.IsTerminalTaskStatus(t.Status) {
 			return
 		}
+		if ev.StopReason != "cancelled" && ev.StopReason != "error" && cs.Status == protocol.ChatStatusNeedsYou {
+			return
+		}
 		status := protocol.TaskStatusCompleted
 		summary := strings.TrimSpace(ev.Text)
 		switch ev.StopReason {
@@ -260,6 +283,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if err != nil {
 		return store.ChatSession{}, ev, false
 	}
+	wasTurnActive := rt.turnActive || rt.turnID != ""
 	if !rt.seqLoaded {
 		maxSeq, err := h.store.MaxChatEventSeq(ctx, chatID)
 		if err != nil {
@@ -297,10 +321,71 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	rt.seq = ev.Seq
 
+	// Track underlying engine turn state independently of user-facing session status so
+	// parked waiting sessions (needs_you with an open question) know when the engine turn
+	// is actually idle and ready to be woken.
+	switch ev.Kind {
+	case eventUserMessage:
+		rt.turnActive = true
+		if ev.TurnID != "" && rt.turnID == "" {
+			rt.turnID = ev.TurnID
+		}
+	case protocol.EventStatus:
+		switch {
+		case ev.Status == protocol.ChatStatusWorking:
+			rt.turnActive = true
+		case chatIdle(ev.Status):
+			rt.turnActive = false
+			rt.turnID = ""
+		}
+	case protocol.EventTurnEnd:
+		rt.turnActive = false
+		if rt.turnID == ev.TurnID || ev.TurnID == "" {
+			rt.turnID = ""
+		}
+	case protocol.EventError:
+		if ev.Error == nil || ev.Error.Kind != protocol.ErrKindTimeout {
+			rt.turnActive = false
+			if rt.turnID == ev.TurnID || ev.TurnID == "" {
+				rt.turnID = ""
+			}
+		}
+	}
+
 	before := cs
 	applyEventToSession(&cs, ev)
 	if o.update != nil {
 		o.update(&cs)
+	}
+	// Preserve honest waiting status (needs_you / ActivityAsking) while any open/pending
+	// question exists, hiding per-agent MCP call limits and underlying engine dormancy.
+	var keepAsking *store.Question
+	if cs.QuestionID == "" {
+		switch ev.Kind {
+		case protocol.EventTurnEnd:
+			if ev.StopReason != "cancelled" && ev.StopReason != "error" {
+				if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
+					cs.Status = protocol.ChatStatusNeedsYou
+					keepAsking = &pq
+				}
+			}
+		case protocol.EventStatus:
+			if ev.Status == protocol.ChatStatusIdle || ev.Status == protocol.ChatStatusDone {
+				if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
+					cs.Status = protocol.ChatStatusNeedsYou
+					keepAsking = &pq
+				}
+			}
+		case protocol.EventElicitationOK:
+			if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
+				cs.Status = protocol.ChatStatusNeedsYou
+				keepAsking = &pq
+			} else if before.Status == protocol.ChatStatusNeedsYou && !rt.turnActive && rt.turnID == "" && len(rt.asks) == 0 {
+				// Last open question resolved while the engine turn was already parked/idle:
+				// settle to done rather than flipping to working with no active turn.
+				cs.Status = protocol.ChatStatusDone
+			}
+		}
 	}
 	// A chat stays suspended until the user resumes it, whatever the (frozen) engine
 	// last reported.
@@ -331,6 +416,9 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			h.broadcastFleetUpdate("chat_session", cs)
 		}
 	}
+	turnStarted := !wasTurnActive && rt.turnActive
+	turnEnded := wasTurnActive && !rt.turnActive
+	becameIdle := false
 	if transition != nil {
 		// Record outside the chat lock's critical path ordering concerns: the timeline
 		// write does not touch chat state.
@@ -342,9 +430,14 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			h.scheduleDelivery()
 		}
 		if chatIdle(cs.Status) && !chatIdle(before.Status) {
-			h.onChatIdle(cs)
+			becameIdle = true
 		}
-		h.onChatTransitionWake(ctx, cs, before.Status, ev)
+		h.onChatTransitionWake(ctx, cs, before.Status, ev, turnStarted)
+	} else if turnStarted {
+		h.onChatTransitionWake(ctx, cs, before.Status, ev, true)
+	}
+	if becameIdle || turnEnded {
+		h.onChatIdle(cs)
 	}
 	if cs.QuestionID != "" {
 		h.onThreadChatEvent(ctx, cs, ev)
@@ -366,7 +459,9 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if ev.Kind == protocol.EventTurnEnd || (ev.Kind == protocol.EventError && (ev.Error == nil || ev.Error.Kind != protocol.ErrKindTimeout)) {
 		h.takeFollowUpsLocked(rt, chatID)
 	}
-	if o.fromWorker == nil {
+	if keepAsking != nil {
+		h.setAskingActivity(cs, *keepAsking)
+	} else if o.fromWorker == nil {
 		h.hubChatActivity(cs, ev)
 	}
 	// Broadcast under the chat lock so subscribers see events in seq order
@@ -546,7 +641,13 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 		rt.mu.Lock()
 		hubAsk := len(rt.asks) > 0
 		rt.mu.Unlock()
-		if hubAsk {
+		if hubAsk || h.hasPendingHubQuestion(ctx, cs.ID) {
+			if !hubAsk {
+				rt.mu.Lock()
+				rt.turnActive = false
+				rt.turnID = ""
+				rt.mu.Unlock()
+			}
 			continue
 		}
 		// Its worker elicitations are gone with the old connection.
@@ -1165,6 +1266,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	rt := h.chatRT(cs.ID)
 	rt.mu.Lock()
 	rt.turnID = turnID
+	rt.turnActive = true
 	rt.mu.Unlock()
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatOpen, open) {
 		e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "The worker's send queue is full; try again.", Retryable: true}
@@ -1495,6 +1597,8 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 	restart := targetChanged || cs.Cwd != old.Cwd || cs.FleetTools != old.FleetTools
 	if restart {
 		cs.AgentSessionID = ""
+		rt.turnActive = false
+		rt.turnID = ""
 		if cs.Status == protocol.ChatStatusWorking || cs.Status == protocol.ChatStatusNeedsYou {
 			cs.Status = protocol.ChatStatusIdle
 		}
@@ -1604,6 +1708,15 @@ func (h *Hub) controlChat(ctx context.Context, req chatControlRequest) error {
 // closeChat ends the chat's engine on its worker (the chat can be resumed later).
 func (h *Hub) closeChat(ctx context.Context, chatID string) {
 	h.resolveAsks(chatID, "the chat was closed", false)
+	h.mu.RLock()
+	rt := h.agentChats[chatID]
+	h.mu.RUnlock()
+	if rt != nil {
+		rt.mu.Lock()
+		rt.turnActive = false
+		rt.turnID = ""
+		rt.mu.Unlock()
+	}
 	cs, err := h.store.GetChatSession(ctx, chatID)
 	if err != nil || cs.Backend != store.ChatBackendAgent {
 		return
