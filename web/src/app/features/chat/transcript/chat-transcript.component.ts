@@ -1433,7 +1433,11 @@ export class ChatTranscriptComponent {
     const pager = this.pager();
     const s = this.scrollState();
     if (!pager || !s) return;
-    pager.setFocus(this.stuck() && s.after === 0 ? 1 : viewportFocus(s));
+    const pinnedTail = this.stuck() && s.after === 0;
+    pager.setFocus(pinnedTail ? 1 : viewportFocus(s));
+    // Never auto-fetch older history while pinned to the live tail: folded turns can render
+    // shorter than the prefetch margin even with a full hot window, which would fight trimWindow.
+    if (pinnedTail) return;
     const need = scrollNeed(s);
     if (need === 'seek') {
       if (this.seekTimer) clearTimeout(this.seekTimer);

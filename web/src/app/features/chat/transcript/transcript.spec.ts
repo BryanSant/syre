@@ -1329,4 +1329,37 @@ describe('ChatTranscriptComponent', () => {
     expect(el.querySelector('[data-testid="activity-preview-shell"]')).toBeNull();
     expect(el.querySelector('sy-turn-activity')?.getAttribute('data-activity-mode')).toBe('compact');
   });
+
+  it('does not auto-fetch older history while pinned to the live tail even when folded content is shorter than the viewport', async () => {
+    const pagingState = signal<ChatPaging>({ before: 4000, after: 0, resident: 500, loading: null });
+    const loadOlder = vi.fn(async () => undefined);
+    const pager: TranscriptPager = {
+      state: pagingState,
+      loadOlder,
+      loadNewer: vi.fn(async () => undefined),
+      seek: vi.fn(async () => undefined),
+      jumpToEnd: vi.fn(async () => undefined),
+      setFocus: vi.fn(),
+      search: vi.fn(async () => ({ matches: [], total: 0 })),
+    };
+
+    const { fixture, el, render } = await setup([
+      ev('tool_call', {
+        turn_id: 't1',
+        tool_call: { id: 'c1', name: 'Bash', kind: 'execute', status: 'running', input: JSON.stringify({ command: 'go test ./...' }) },
+      }),
+    ]);
+    const scroller = el.querySelector('[role="log"]') as HTMLElement;
+    const content = el.querySelector('[data-transcript-content]') as HTMLElement;
+    Object.defineProperty(scroller, 'clientHeight', { get: () => 800, configurable: true });
+    Object.defineProperty(scroller, 'scrollHeight', { get: () => 20000, configurable: true });
+    Object.defineProperty(content, 'offsetHeight', { get: () => 120, configurable: true });
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 800));
+    vi.spyOn(content, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 680, 800, 120));
+
+    fixture.componentInstance.pager.set(pager);
+    await render();
+
+    expect(loadOlder).not.toHaveBeenCalled();
+  });
 });

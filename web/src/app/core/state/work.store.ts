@@ -103,7 +103,7 @@ export class WorkStore {
   });
 
   readonly items = computed<WorkItem[]>(() => {
-    const transcripts = this.agentChat.transcripts();
+    const summaries = this.agentChat.chatSummaries();
     // Re-evaluate when Take Control changes.
     this.taken.takenControl();
     const narrated = this.itemsByKey();
@@ -117,8 +117,8 @@ export class WorkStore {
       holds: this.control.holds(),
       interactive: (id) => this.taken.isInteractive(id),
       reviewed: this.reviewed(),
-      chatStatus: (id) => transcripts[id]?.status,
-      chatNow: (id) => transcripts[id]?.subtitle ?? '',
+      chatStatus: (id) => summaries[id]?.status,
+      chatNow: (id) => summaries[id]?.subtitle ?? '',
     });
     // Pipeline says what it is doing now: the orchestrator's narration or the live activity.
     return built.map((it) => {

@@ -90,6 +90,29 @@ export class AgentChatStore {
   private readonly orch = inject(OrchestratorStore);
 
   readonly transcripts = signal<Record<string, TranscriptState>>({});
+  /** Lightweight status + subtitle map per chat; only notifies when status or subtitle changes. */
+  readonly chatSummaries = computed<Record<string, { status: ChatStatus; subtitle: string }>>(
+    () => {
+      const out: Record<string, { status: ChatStatus; subtitle: string }> = {};
+      for (const [id, t] of Object.entries(this.transcripts())) {
+        out[id] = { status: t.status, subtitle: t.subtitle };
+      }
+      return out;
+    },
+    {
+      equal: (a, b) => {
+        const keysA = Object.keys(a);
+        const keysB = Object.keys(b);
+        if (keysA.length !== keysB.length) return false;
+        for (const k of keysA) {
+          const av = a[k];
+          const bv = b[k];
+          if (!bv || av.status !== bv.status || av.subtitle !== bv.subtitle) return false;
+        }
+        return true;
+      },
+    },
+  );
   readonly error = signal('');
   /** Orchestrator chats' machines (where work may go), by chat ID (SYR-FJA2T). */
   readonly scopes = signal<Record<string, ChatScopeView>>({});
@@ -320,7 +343,8 @@ export class AgentChatStore {
       if (!cur || (this.gen.get(chatId) ?? 0) !== gen) return;
       const merged = merge(cur, page);
       if (!merged) return;
-      const next = this.trim(chatId, this.withLiveTail(chatId, cur, merged));
+      const keep = kind === 'older' ? 'top' : kind === 'newer' ? 'bottom' : undefined;
+      const next = this.trim(chatId, this.withLiveTail(chatId, cur, merged), keep);
       this.setWindow(chatId, next);
       this.update(chatId, (s) => refoldItems(s, next.events, next.after === 0));
     } catch (err) {
@@ -356,7 +380,7 @@ export class AgentChatStore {
       if (w && ev.seq > 0) {
         let nw = appendLive(w, ev);
         if (nw.events.length > CHAT_MAX_RESIDENT) {
-          nw = this.trim(chatId, nw);
+          nw = this.trim(chatId, nw, 'bottom');
           next = refoldItems(next, nw.events, nw.after === 0);
         }
         this.setWindow(chatId, nw);
@@ -371,10 +395,10 @@ export class AgentChatStore {
     if (ev.seq > 0) this.setWindow(chatId, { ...w, after: w.after + 1 });
   }
 
-  private trim(chatId: string, w: ChatWindow): ChatWindow {
+  private trim(chatId: string, w: ChatWindow, keep?: 'top' | 'bottom'): ChatWindow {
     const at = Math.min(this.focus.get(chatId) ?? Infinity, windowTotal(w));
     const fraction = w.events.length ? (at - w.before) / w.events.length : 1;
-    return trimWindow(w, fraction);
+    return trimWindow(w, fraction, undefined, undefined, keep);
   }
 
   private setWindow(chatId: string, w: ChatWindow): void {

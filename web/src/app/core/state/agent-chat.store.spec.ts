@@ -9,7 +9,7 @@ import { CHAT_PROTOCOL, ChatEventsQuery } from '../services/chat-protocol';
 import { SyreSocketService } from '../services/syre-socket.service';
 import { AgentAccountsStore } from './agent-accounts.store';
 import { AgentChatStore } from './agent-chat.store';
-import { CHAT_HOT_EVENTS, CHAT_MAX_RESIDENT, ChatEventsPage } from './chat-window';
+import { CHAT_CHUNK, CHAT_HOT_EVENTS, CHAT_MAX_RESIDENT, ChatEventsPage } from './chat-window';
 import { OrchestratorStore } from './orchestrator.store';
 
 /** A page as the hub returns it; total defaults to everything up to this page. */
@@ -299,6 +299,30 @@ describe('AgentChatStore', () => {
       const users = store.transcript(FIXTURE_CHAT_ID).items.filter((i) => i.type === 'user');
       expect(users.filter((u) => u.text === 'raced prompt')).toHaveLength(1);
       expect(store.transcript(FIXTURE_CHAT_ID).status).toBe('working');
+    });
+
+    it('never evicts the older chunk just fetched even if focus is at the bottom', async () => {
+      await store.open(FIXTURE_CHAT_ID);
+      const pager = store.pager(FIXTURE_CHAT_ID);
+      pager.setFocus(1);
+
+      // Load older chunks repeatedly past CHAT_MAX_RESIDENT while focus remains at the bottom.
+      const before0 = store.pagingOf(FIXTURE_CHAT_ID).before;
+      await pager.loadOlder();
+      await pager.loadOlder();
+      await pager.loadOlder();
+
+      // `before` must strictly decrease (trims from the bottom, never re-evicts the top).
+      const afterLoad = store.pagingOf(FIXTURE_CHAT_ID);
+      expect(afterLoad.before).toBe(before0 - 3 * CHAT_CHUNK);
+      expect(afterLoad.after).toBeGreaterThan(0);
+    });
+
+    it('does not invalidate chatSummaries when paging refolds items without changing status or subtitle', async () => {
+      await store.open(FIXTURE_CHAT_ID);
+      const summaryBefore = store.chatSummaries();
+      await store.pager(FIXTURE_CHAT_ID).loadOlder();
+      expect(store.chatSummaries()).toBe(summaryBefore);
     });
   });
 

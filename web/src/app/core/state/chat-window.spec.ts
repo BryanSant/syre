@@ -80,6 +80,17 @@ describe('chat window', () => {
 
     const small: ChatWindow = { events: range(1, 10), before: 0, after: 0 };
     expect(trimWindow(small, 0)).toBe(small);
+
+    // Explicit keep prevents evicting the end that was just fetched, regardless of focus.
+    const keptTop = trimWindow(big, 1, CHAT_MAX_RESIDENT, CHAT_CHUNK, 'top');
+    expect(keptTop.events[0].seq).toBe(1);
+    expect(keptTop.before).toBe(1000);
+    expect(keptTop.after).toBe(50 + CHAT_CHUNK + 1);
+
+    const keptBottom = trimWindow(big, 0, CHAT_MAX_RESIDENT, CHAT_CHUNK, 'bottom');
+    expect(keptBottom.events.at(-1)?.seq).toBe(CHAT_MAX_RESIDENT + 1);
+    expect(keptBottom.before).toBe(1000 + CHAT_CHUNK + 1);
+    expect(keptBottom.after).toBe(50);
   });
 
   it('centres a seek on its target, clamped to the history', () => {
@@ -129,6 +140,21 @@ describe('scroll geometry', () => {
   it('prefetches newer history near the loaded bottom when the tail is paged out', () => {
     expect(scrollNeed({ ...base, after: 500, scrollTop: 16000 - 800 - 1000 })).toBe('newer');
     expect(scrollNeed({ ...base, after: 0, scrollTop: 16000 - 800 })).toBe('none');
+  });
+
+  it('does not ping-pong when compact folded content is shorter than both prefetch margins', () => {
+    const compact: ScrollState = {
+      scrollTop: 4000,
+      clientHeight: 800,
+      contentTop: 4000,
+      contentHeight: 600,
+      before: 1000,
+      after: 1000,
+      velocity: 0,
+    };
+    expect(scrollNeed(compact)).toBe('none');
+    expect(scrollNeed({ ...compact, velocity: -2 })).toBe('older');
+    expect(scrollNeed({ ...compact, velocity: 2 })).toBe('newer');
   });
 
   it('seeks when the viewport is wholly inside a spacer, at the event under it', () => {

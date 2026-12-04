@@ -6,6 +6,11 @@ interface FlipMove {
   dy: number;
 }
 
+interface FlipPos {
+  left: number;
+  top: number;
+}
+
 const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const UNSET = Symbol('unset');
 
@@ -37,7 +42,7 @@ export class SyFlipGroupDirective {
   readonly syFlipDuration = input<number>(210);
 
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
-  private prevRects = new Map<string, DOMRect>();
+  private prevPositions = new Map<string, FlipPos>();
   private activeAnims = new WeakMap<HTMLElement, Animation>();
   private lastReset: unknown = UNSET;
   private initialized = false;
@@ -47,26 +52,34 @@ export class SyFlipGroupDirective {
       this.syFlipTrigger();
       const reset = this.syFlipReset();
       if (this.lastReset !== UNSET && reset !== this.lastReset) {
-        this.prevRects.clear();
+        this.prevPositions.clear();
         this.initialized = false;
       }
       this.lastReset = reset;
 
       const host = this.el.nativeElement;
+      const hostRect = host.getBoundingClientRect();
+      const scrollLeft = host.scrollLeft;
+      const scrollTop = host.scrollTop;
+      const toPos = (r: DOMRect): FlipPos => ({
+        left: r.left - hostRect.left + scrollLeft,
+        top: r.top - hostRect.top + scrollTop,
+      });
+
       const nodes = host.querySelectorAll<HTMLElement>('[data-flip-id]');
-      const nextRects = new Map<string, DOMRect>();
+      const nextPositions = new Map<string, FlipPos>();
       const moves: FlipMove[] = [];
       const entered: HTMLElement[] = [];
 
       const shouldAnimate = this.initialized && !reducedMotion();
 
-      // Phase 1: measure all final rects before starting any animations.
+      // Phase 1: measure all final content-relative positions before starting any animations.
       for (const node of nodes) {
         const id = node.dataset['flipId'];
         if (!id) continue;
 
         const running = this.activeAnims.get(node);
-        const visualRect = running ? node.getBoundingClientRect() : null;
+        const visualPos = running ? toPos(node.getBoundingClientRect()) : null;
         if (running) {
           running.cancel();
           this.activeAnims.delete(node);
@@ -75,14 +88,15 @@ export class SyFlipGroupDirective {
         const rect = node.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) continue;
 
-        nextRects.set(id, rect);
+        const pos = toPos(rect);
+        nextPositions.set(id, pos);
 
         if (!shouldAnimate) continue;
 
-        const prev = visualRect ?? this.prevRects.get(id);
+        const prev = visualPos ?? this.prevPositions.get(id);
         if (prev) {
-          const dx = prev.left - rect.left;
-          const dy = prev.top - rect.top;
+          const dx = prev.left - pos.left;
+          const dy = prev.top - pos.top;
           if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
             moves.push({ el: node, dx, dy });
           }
@@ -91,7 +105,7 @@ export class SyFlipGroupDirective {
         }
       }
 
-      this.prevRects = nextRects;
+      this.prevPositions = nextPositions;
       this.initialized = true;
 
       // Phase 2: play FLIP animations on the compositor.

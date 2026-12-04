@@ -93,12 +93,14 @@ export function trimWindow(
   focus: number,
   max = CHAT_MAX_RESIDENT,
   chunk = CHAT_CHUNK,
+  keep?: 'top' | 'bottom',
 ): ChatWindow {
   const n = w.events.length;
   if (n <= max) return w;
   const drop = n - Math.max(1, max - chunk);
   const at = Math.round(clamp(focus, 0, 1) * n);
-  if (at >= n - at) {
+  const dropTop = keep === 'bottom' ? true : keep === 'top' ? false : at >= n - at;
+  if (dropTop) {
     return { events: w.events.slice(drop), before: w.before + drop, after: w.after };
   }
   return { events: w.events.slice(0, n - drop), before: w.before, after: w.after + drop };
@@ -177,8 +179,15 @@ export function scrollNeed(s: ScrollState): ScrollNeed {
     return 'seek';
   const ahead = (dir: number) =>
     s.clientHeight * PREFETCH_SCREENS + Math.max(0, dir * s.velocity) * PREFETCH_LEAD_MS;
-  if (s.before > 0 && top - s.contentTop < ahead(-1)) return 'older';
-  if (s.after > 0 && contentBottom - bottom < ahead(1)) return 'newer';
+  const needOlder = s.before > 0 && top - s.contentTop < ahead(-1);
+  const needNewer = s.after > 0 && contentBottom - bottom < ahead(1);
+  if (needOlder && needNewer) {
+    if (s.velocity < 0) return 'older';
+    if (s.velocity > 0) return 'newer';
+    return 'none';
+  }
+  if (needOlder) return 'older';
+  if (needNewer) return 'newer';
   return 'none';
 }
 
