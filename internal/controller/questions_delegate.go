@@ -1068,3 +1068,75 @@ func (h *Hub) resumeQuestion(ctx context.Context, id string) (store.Question, er
 	h.scheduleDelegationDelivery(q.ID, rem)
 	return q, nil
 }
+
+// acceptDelegation immediately commits a proposed (DelegationDecided) answer for a
+// delegated question, cancelling any active grace timer (or held countdown), recording
+// the accepting user as the actor, broadcasting the answered question, and delivering
+// the answer immediately.
+func (h *Hub) acceptDelegation(ctx context.Context, id string) (store.Question, error) {
+	ctx = context.WithoutCancel(ctx)
+	cause := causeFrom(ctx)
+	if cause.Actor == "" || cause.Actor == store.ActorUnknown {
+		cause = store.Cause{Actor: store.ActorUser, Source: store.SourceUI, Confidence: store.ConfidenceCertain}
+	}
+	h.questions.mu.Lock()
+	q, err := h.store.GetQuestion(ctx, id)
+	if err != nil {
+		h.questions.mu.Unlock()
+		return q, err
+	}
+	if !q.Pending() {
+		h.questions.mu.Unlock()
+		return q, errQuestionClosed
+	}
+	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided {
+		h.questions.mu.Unlock()
+		return q, errors.New("question does not have a proposed decision to accept")
+	}
+	d := q.Delegation
+	optID := d.OptionID
+	label := d.Label
+	text := strings.TrimSpace(d.Text)
+	if optID != "" && label == "" {
+		for _, o := range q.Options {
+			if o.ID == optID {
+				label = o.Label
+				break
+			}
+		}
+	}
+	if optID == "" && text == "" {
+		h.questions.mu.Unlock()
+		return q, errors.New("proposed decision has no answer to commit")
+	}
+	h.stopDelegationTimer(q.ID)
+	now := time.Now().UTC()
+	d.State = store.DelegationDelivered
+	d.DeliverAt = nil
+	d.HeldAt = nil
+	d.HeldRemainingMS = 0
+	a := &store.QuestionAnswer{
+		OptionID: optID,
+		Label:    label,
+		Text:     text,
+		By:       cause,
+		At:       now,
+	}
+	q.Answer = a
+	q.Status = store.QuestionAnswered
+	q.SnoozedUntil = nil
+	q.ClosedAt = &now
+	if err := h.store.UpdateQuestion(ctx, q); err != nil {
+		h.questions.mu.Unlock()
+		return q, err
+	}
+	h.questions.mu.Unlock()
+	h.broadcastQuestion(ctx, q)
+	h.recordFleetEvent(ctx, store.FleetEvent{
+		Kind: store.EventKindQuestion, Action: "accepted", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
+		Summary:  fmt.Sprintf("%s accepted proposed answer for question %s (%s): %s", capitalize(describeActor(cause)), q.SID, oneLine(q.Prompt, 120), answerChoiceText(a)),
+		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "source": d.Source}),
+	})
+	h.deliverAnswer(ctx, q)
+	return h.questionByID(ctx, q.ID), nil
+}

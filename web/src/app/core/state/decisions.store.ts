@@ -11,10 +11,14 @@ import {
   formatSince,
   graceCountdown,
   graceCountdownLabel,
+  hasProposalReview,
   impactRank,
+  isOrchestratorEscalated,
   isQuestionDismissible,
   isSnoozed,
   normalizeTicketRef,
+  orchestratorEscalationReason,
+  proposalChoiceLabel,
   questionEscalationReason,
   questionGroupKeys,
   reversibilityRank,
@@ -91,6 +95,14 @@ export interface DecisionEntry {
   hardStop?: boolean;
   /** Optional safety-valve reason explaining why manual approval is required. */
   hardStopReason?: string;
+  /** Compact preview of an Orchestrator/Autopilot proposed answer awaiting review. */
+  proposalChoice?: string;
+  /** Source of the proposed answer ('orchestrator' | 'recommendation'). */
+  proposalSource?: 'orchestrator' | 'recommendation';
+  /** True when the Orchestrator explicitly escalated this question back to the human. */
+  orchestratorEscalated?: boolean;
+  /** Reason the Orchestrator escalated this question to the human. */
+  orchestratorEscalationReason?: string;
   question?: QuestionView;
   request?: UserRequest;
   veto?: Veto;
@@ -582,6 +594,15 @@ export class DecisionsStore {
     const decidedSummary = !pending
       ? q.answer?.label || q.answer?.text || 'answered'
       : `blocked ${formatSince(q.blocked_since, now)}`;
+    const hasProposal = hasProposalReview(q);
+    const proposalChoice = hasProposal ? proposalChoiceLabel(q.delegation) : undefined;
+    const proposalSource = hasProposal
+      ? q.delegation?.source === 'recommendation'
+        ? 'recommendation'
+        : 'orchestrator'
+      : undefined;
+    const orchEscalated = isOrchestratorEscalated(q);
+    const orchEscalationReason = orchEscalated ? orchestratorEscalationReason(q) || undefined : undefined;
     return {
       key: `q:${q.id}`,
       kind: 'question',
@@ -604,6 +625,10 @@ export class DecisionsStore {
       graceHeld: grace ? held : undefined,
       hardStop,
       hardStopReason: q.hard_stop ? q.hard_stop_reason : undefined,
+      proposalChoice: proposalChoice || undefined,
+      proposalSource,
+      orchestratorEscalated: orchEscalated || undefined,
+      orchestratorEscalationReason: orchEscalationReason,
       question: q,
     };
   }

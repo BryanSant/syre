@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, signal } from '@angular/core';
 import { QuestionOption, QuestionRef, QuestionView, isPending } from '../../core/models/question.models';
 import { QuestionsStore } from '../../core/state/questions.store';
 import {
@@ -6,8 +6,12 @@ import {
   formatSince,
   graceCountdown,
   graceCountdownLabel,
+  hasProposalReview,
   isAutoPermissionDelegation,
+  isOrchestratorEscalated,
   isSnoozed,
+  orchestratorEscalationReason,
+  proposalChoiceLabel,
   questionEscalationReason,
   sentMessage,
 } from '../../core/state/questions-logic';
@@ -162,7 +166,128 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
         </div>
       }
 
-      @if (delegationText(); as d) {
+      @if (orchestratorEscalated()) {
+        <div
+          class="sy-escalated-banner flex items-start gap-2 rounded-[var(--sy-radius-md)] px-3 py-2.5 fs-12 text-[var(--sy-text)]"
+          data-testid="question-escalated-banner"
+          role="status"
+        >
+          <span class="mt-0.5 shrink-0 text-[var(--sy-violet)]"><app-icon name="orchestrator" [size]="14" /></span>
+          <span class="min-w-0 leading-relaxed">
+            <span class="font-semibold text-[var(--sy-violet)]">Orchestrator escalated to you</span>
+            @if (orchestratorEscalationReason(); as reason) {
+              <span>: {{ reason }}</span>
+            }
+          </span>
+        </div>
+      }
+
+      @if (hasProposal()) {
+        @let d = q.delegation!;
+        <section
+          class="sy-proposal-card rounded-[var(--sy-radius-md)] px-3.5 py-3 space-y-3"
+          data-testid="question-proposal-card"
+          role="region"
+          [attr.aria-label]="proposalHeading()"
+        >
+          <header class="flex flex-wrap items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wider text-[var(--sy-violet)]" data-testid="question-proposal-heading">
+              <app-icon name="orchestrator" [size]="13" />
+              {{ proposalHeading() }}
+            </span>
+            @if (graceHeld()) {
+              <span class="rounded-full bg-[var(--sy-violet-soft)] px-2 py-0.5 fs-10 font-semibold text-[var(--sy-violet)]" data-testid="question-proposal-held-pill">
+                Held
+              </span>
+            }
+          </header>
+
+          <div class="rounded-[var(--sy-radius-sm)] bg-[var(--sy-surface-card)] px-3 py-2.5 space-y-1.5">
+            @if (proposalChoice(); as choice) {
+              <div class="fs-13.5 font-semibold text-[var(--sy-text)] leading-snug" data-testid="question-proposal-choice">
+                {{ choice }}
+              </div>
+            }
+            @if (d.rationale) {
+              <div class="space-y-0.5" data-testid="question-proposal-rationale">
+                <div class="fs-10 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">Rationale</div>
+                <p class="m-0 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap">{{ d.rationale }}</p>
+              </div>
+            }
+          </div>
+
+          @if (grace(); as g) {
+            <div class="space-y-1.5" data-testid="question-grace-countdown">
+              <div class="flex items-center justify-between gap-2 fs-11.5">
+                <span
+                  class="font-mono-ide font-medium"
+                  [class.text-[var(--sy-red)]]="g.urgent && !graceHeld()"
+                  [class.text-[var(--sy-violet)]]="graceHeld()"
+                  [class.text-[var(--sy-amber)]]="!g.urgent && !graceHeld()"
+                  data-testid="question-grace-label"
+                >
+                  {{ graceLabel() }}
+                </span>
+              </div>
+              <div
+                class="sy-grace-bar"
+                [class.sy-grace-bar-track-held]="graceHeld()"
+                role="progressbar"
+                aria-label="Time remaining before auto-answer"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                [attr.aria-valuenow]="gracePercentRounded()"
+                data-testid="question-grace-bar"
+              >
+                <div
+                  class="sy-grace-bar-fill"
+                  [class.sy-grace-bar-urgent]="g.urgent && !graceHeld()"
+                  [class.sy-grace-bar-held]="graceHeld()"
+                  [style.width.%]="g.percent"
+                ></div>
+              </div>
+            </div>
+          }
+
+          <div class="flex flex-wrap items-center gap-1.5" data-testid="question-proposal-actions">
+            <button
+              type="button"
+              class="sy-btn sy-btn-sm sy-btn-primary"
+              data-testid="question-accept-now"
+              [disabled]="store.isBusy(q.id)"
+              (click)="acceptProposal()"
+              syTooltip="Commit this proposed answer immediately"
+            >
+              <app-icon name="check" [size]="12" />
+              Accept now
+            </button>
+            @if (grace()) {
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm sy-btn-soft"
+                data-testid="question-hold"
+                [disabled]="store.isBusy(q.id)"
+                [attr.aria-pressed]="graceHeld()"
+                (click)="store.toggleGraceHold(q.id)"
+                syTooltip="Pause or resume the auto-answer countdown while you review"
+              >
+                {{ graceHeld() ? 'Resume' : 'Hold' }}
+              </button>
+            }
+            <button
+              type="button"
+              class="sy-btn sy-btn-sm"
+              data-testid="question-veto-toggle"
+              [attr.aria-expanded]="vetoOpen()"
+              [disabled]="store.isBusy(q.id)"
+              (click)="toggleVeto()"
+              syTooltip="Pick another option or write a custom answer to override this proposal"
+            >
+              {{ vetoOpen() ? 'Hide options' : 'Veto / Choose differently' }}
+            </button>
+          </div>
+        </section>
+      } @else if (delegationText(); as d) {
         <div
           class="rounded-[var(--sy-radius-md)] px-3 py-2 space-y-2 fs-12 text-[var(--sy-text)]"
           [class.bg-[var(--sy-amber-soft)]]="isAutoPermission() && !graceHeld()"
@@ -220,63 +345,78 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
         </div>
       }
 
-      @if (q.options?.length) {
-        <div class="space-y-1.5" role="group" [attr.aria-label]="'Answer: ' + q.prompt">
-          @for (o of q.options; track o.id; let i = $index) {
-            <button
-              type="button"
-              class="sy-focusable sy-hit w-full text-left rounded-[var(--sy-radius-md)] px-3 py-2 transition-colors duration-100 hover:bg-[var(--sy-raised-strong)] disabled:opacity-50 disabled:hover:bg-transparent"
-              [class.bg-[var(--sy-green-soft)]]="o.recommended"
-              [class.bg-[var(--sy-raised)]]="!o.recommended"
-              [class.ring-2]="chosen(o)"
-              [class.ring-[var(--sy-blue)]]="chosen(o)"
-              [disabled]="!canAnswer() || store.isBusy(q.id)"
-              [attr.data-option]="o.id"
-              [attr.data-testid]="'question-option-' + o.id"
-              (click)="choose(o)"
-            >
-              <span class="flex items-center gap-2">
-                @if (i < 9 && !compact()) {
-                  <span class="sy-kbd">{{ i + 1 }}</span>
-                }
-                <span class="fs-13 font-medium text-[var(--sy-text)]">{{ o.label }}</span>
-                @if (o.recommended) {
-                  <span class="rounded-full bg-[var(--sy-green-soft)] px-1.5 py-px fs-10 font-semibold text-[var(--sy-green)]">Recommended</span>
-                }
-              </span>
-              @if (o.consequence) {
-                <span class="mt-0.5 block fs-11.5 text-[var(--sy-text-secondary)]">{{ o.consequence }}</span>
-              }
-              @if (o.recommended && q.rationale) {
-                <span class="mt-0.5 block fs-11.5 text-[var(--sy-green)]/90">Why: {{ q.rationale }}</span>
-              }
-            </button>
-          }
-        </div>
-      }
+      @if (showOptionsSection()) {
+        @if (hasProposal() && vetoOpen()) {
+          <div class="fs-11.5 font-medium text-[var(--sy-text-secondary)]" data-testid="question-veto-picker">
+            Choose a different option or type a custom answer to veto the proposal:
+          </div>
+        }
 
-      @if (q.allow_text || !q.options?.length) {
-        @if (otherOpen() || !q.options?.length) {
-          <form class="flex items-center gap-1.5" (submit)="$event.preventDefault(); sendText()">
-            <label class="sy-sr-only" [attr.for]="textId">Your answer</label>
-            <input
-              [id]="textId"
-              type="text"
-              data-testid="question-other-input"
-              class="sy-field flex-1 min-w-0 h-8 fs-12.5"
-              placeholder="Type your own answer…"
-              [value]="text()"
-              (input)="text.set($any($event.target).value)"
-              [disabled]="!canAnswer() || store.isBusy(q.id)"
-            />
-            <button type="submit" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="question-other-send" [disabled]="!text().trim() || !canAnswer() || store.isBusy(q.id)">Send</button>
-          </form>
+        @if (q.options?.length) {
+          <div class="space-y-1.5" role="group" [attr.aria-label]="'Answer: ' + q.prompt">
+            @for (o of q.options; track o.id; let i = $index) {
+              <button
+                type="button"
+                class="sy-focusable sy-hit w-full text-left rounded-[var(--sy-radius-md)] px-3 py-2 transition-colors duration-100 hover:bg-[var(--sy-raised-strong)] disabled:opacity-50 disabled:hover:bg-transparent"
+                [class.bg-[var(--sy-violet-soft)]]="proposedOption(o)"
+                [class.bg-[var(--sy-green-soft)]]="o.recommended && !proposedOption(o)"
+                [class.bg-[var(--sy-raised)]]="!o.recommended && !proposedOption(o)"
+                [class.ring-1]="proposedOption(o) && !chosen(o)"
+                [class.ring-[var(--sy-violet)]]="proposedOption(o) && !chosen(o)"
+                [class.ring-2]="chosen(o)"
+                [class.ring-[var(--sy-blue)]]="chosen(o)"
+                [disabled]="!canAnswer() || store.isBusy(q.id)"
+                [attr.data-option]="o.id"
+                [attr.data-proposed]="proposedOption(o) ? 'true' : null"
+                [attr.data-testid]="'question-option-' + o.id"
+                (click)="choose(o)"
+              >
+                <span class="flex flex-wrap items-center gap-2">
+                  @if (i < 9 && !compact()) {
+                    <span class="sy-kbd">{{ i + 1 }}</span>
+                  }
+                  <span class="fs-13 font-medium text-[var(--sy-text)]">{{ o.label }}</span>
+                  @if (proposedOption(o)) {
+                    <span class="rounded-full bg-[var(--sy-violet-soft)] px-1.5 py-px fs-10 font-semibold text-[var(--sy-violet)]" data-testid="question-option-proposed-badge">{{ proposalOptionBadge() }}</span>
+                  }
+                  @if (o.recommended) {
+                    <span class="rounded-full bg-[var(--sy-green-soft)] px-1.5 py-px fs-10 font-semibold text-[var(--sy-green)]">Recommended</span>
+                  }
+                </span>
+                @if (o.consequence) {
+                  <span class="mt-0.5 block fs-11.5 text-[var(--sy-text-secondary)]">{{ o.consequence }}</span>
+                }
+                @if (o.recommended && q.rationale) {
+                  <span class="mt-0.5 block fs-11.5 text-[var(--sy-green)]/90">Why: {{ q.rationale }}</span>
+                }
+              </button>
+            }
+          </div>
+        }
+
+        @if (q.allow_text || !q.options?.length) {
+          @if (otherOpen() || !q.options?.length || (hasProposal() && vetoOpen())) {
+            <form class="flex items-center gap-1.5" (submit)="$event.preventDefault(); sendText()">
+              <label class="sy-sr-only" [attr.for]="textId">Your answer</label>
+              <input
+                [id]="textId"
+                type="text"
+                data-testid="question-other-input"
+                class="sy-field flex-1 min-w-0 h-8 fs-12.5"
+                placeholder="Type your own answer…"
+                [value]="text()"
+                (input)="text.set($any($event.target).value)"
+                [disabled]="!canAnswer() || store.isBusy(q.id)"
+              />
+              <button type="submit" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="question-other-send" [disabled]="!text().trim() || !canAnswer() || store.isBusy(q.id)">Send</button>
+            </form>
+          }
         }
       }
 
       @if (pending() || canAnswer()) {
         <div class="flex flex-wrap items-center gap-1" data-testid="question-actions">
-          @if (q.allow_text && q.options?.length && !otherOpen()) {
+          @if (q.allow_text && q.options?.length && !otherOpen() && !hasProposal()) {
             <button type="button" class="sy-btn sy-btn-sm" data-testid="question-other" (click)="otherOpen.set(true)">Other…</button>
           }
           <button type="button" class="sy-btn sy-btn-sm" data-testid="question-ask" (click)="askAbout()" syTooltip="Ask the agent (a read-only copy of it) about this first (?)">
@@ -406,8 +546,19 @@ import { DisplayIdPipe } from '../../shared/display-id.pipe';
       }
     </article>
   `,
+  styles: `
+    .sy-proposal-card {
+      background: color-mix(in srgb, var(--sy-violet-soft) 72%, var(--sy-surface-2));
+      border: 1px solid color-mix(in srgb, var(--sy-violet) 42%, transparent);
+    }
+    .sy-escalated-banner {
+      background: color-mix(in srgb, var(--sy-violet-soft) 65%, var(--sy-surface-2));
+      border: 1px solid color-mix(in srgb, var(--sy-violet) 32%, transparent);
+    }
+  `,
 })
 export class QuestionCardComponent {
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   readonly store = inject(QuestionsStore);
   readonly question = input.required<QuestionView>();
   /** Inline in the asking chat: no asker header, no key hints. */
@@ -415,6 +566,7 @@ export class QuestionCardComponent {
 
   readonly text = signal('');
   readonly otherOpen = signal(false);
+  private readonly vetoQuestionId = signal<string | null>(null);
   readonly revertConfirmOpen = signal(false);
   readonly revertText = signal('');
   readonly openRef = signal('');
@@ -444,6 +596,21 @@ export class QuestionCardComponent {
   readonly graceHeld = computed(() => !!this.question().delegation?.held_at);
   readonly grace = computed(() => graceCountdown(this.question(), this.store.now()));
   readonly isAutoPermission = computed(() => isAutoPermissionDelegation(this.question()));
+  readonly hasProposal = computed(() => hasProposalReview(this.question()));
+  readonly vetoOpen = computed(() => this.vetoQuestionId() === this.question().id);
+  readonly showOptionsSection = computed(() => !this.hasProposal() || this.vetoOpen());
+  readonly proposalChoice = computed(() => proposalChoiceLabel(this.question().delegation));
+  readonly proposalSource = computed<'orchestrator' | 'recommendation'>(() =>
+    this.question().delegation?.source === 'recommendation' ? 'recommendation' : 'orchestrator',
+  );
+  readonly proposalHeading = computed(() =>
+    this.proposalSource() === 'recommendation' ? "Autopilot's Proposed Answer" : "Orchestrator's Proposed Answer",
+  );
+  readonly proposalOptionBadge = computed(() =>
+    this.proposalSource() === 'recommendation' ? 'Proposed' : "Orchestrator's choice",
+  );
+  readonly orchestratorEscalated = computed(() => isOrchestratorEscalated(this.question()));
+  readonly orchestratorEscalationReason = computed(() => orchestratorEscalationReason(this.question()));
   readonly graceLabel = computed(() => {
     const g = this.grace();
     return g ? graceCountdownLabel(this.question(), g) : '';
@@ -519,6 +686,44 @@ export class QuestionCardComponent {
   chosen(o: QuestionOption): boolean {
     const a = this.question().answer;
     return !!a && a.option_id === o.id && !isPending(this.question());
+  }
+
+  proposedOption(o: QuestionOption): boolean {
+    const d = this.question().delegation;
+    if (!this.hasProposal() || !d) return false;
+    if (d.option_id && d.option_id === o.id) return true;
+    return !d.option_id && !!d.label && d.label.toLowerCase() === o.label.toLowerCase();
+  }
+
+  acceptProposal(): void {
+    void this.store.accept(this.question());
+  }
+
+  toggleVeto(): void {
+    const q = this.question();
+    if (this.vetoOpen()) {
+      this.vetoQuestionId.set(null);
+      return;
+    }
+    this.vetoQuestionId.set(q.id);
+    if (q.allow_text) this.otherOpen.set(true);
+    queueMicrotask(() => {
+      const el = this.host.nativeElement;
+      const altOption = el.querySelector<HTMLButtonElement>(
+        '[data-testid^="question-option-"]:not([data-proposed="true"]):not(:disabled)',
+      );
+      if (altOption) {
+        altOption.focus();
+        return;
+      }
+      const input = el.querySelector<HTMLInputElement>('[data-testid="question-other-input"]:not(:disabled)');
+      if (input) {
+        input.focus();
+        return;
+      }
+      const anyOption = el.querySelector<HTMLButtonElement>('[data-testid^="question-option-"]:not(:disabled)');
+      anyOption?.focus();
+    });
   }
 
   refIcon(r: QuestionRef): string {

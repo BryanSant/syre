@@ -923,6 +923,10 @@ export class ApiClientService {
     return this.request(`/api/questions/${encodeURIComponent(id)}/delegate`, { method: 'POST', body: '{}' });
   }
 
+  acceptQuestion(id: string): Promise<QuestionView> {
+    return this.request(`/api/questions/${encodeURIComponent(id)}/accept`, { method: 'POST', body: '{}' });
+  }
+
   holdQuestion(id: string): Promise<QuestionView> {
     return this.request(`/api/questions/${encodeURIComponent(id)}/hold`, { method: 'POST', body: '{}' });
   }

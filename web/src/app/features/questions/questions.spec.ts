@@ -198,6 +198,26 @@ describe('questions UI', () => {
         return { ...cur, thread: { chat_id: 'fork', answerer: 'fork', status: 'working', started_at: '' }, messages: [{ question_id: id, seq: 1, role: 'user', text, created_at: '' }] };
       }),
       delegateQuestion: vi.fn(async (id: string) => ({ ...store.question(id)!, status: 'delegated', delegation: { state: 'pending', requested_at: '', requested_by: { actor: 'user' } } })),
+      acceptQuestion: vi.fn(async (id: string) => {
+        const cur = store.question(id)!;
+        const d = cur.delegation!;
+        const { deliver_at: _da, held_at: _ha, held_remaining_ms: _hr, ...rest } = d;
+        const nowIso = new Date(store.now()).toISOString();
+        return {
+          ...cur,
+          status: 'answered' as const,
+          delegation: { ...rest, state: 'delivered' as const },
+          answer: {
+            option_id: d.option_id,
+            label: d.label,
+            text: d.text,
+            by: { actor: 'user' },
+            at: nowIso,
+            delivered_at: nowIso,
+            delivery: 'tool' as const,
+          },
+        };
+      }),
       holdQuestion: vi.fn(async (id: string) => {
         const cur = store.question(id)!;
         const d = cur.delegation!;
@@ -905,5 +925,216 @@ describe('questions UI', () => {
     expect(byTestId(root, 'question-impact-badge')).toBeNull();
     expect(byTestId(root, 'question-reversibility-badge')).toBeNull();
     expect(byTestId(root, 'question-blocks-badge')).toBeNull();
+  });
+
+  it('renders Orchestrator Proposal Review card with countdown, Hold/Resume, Accept now, and compact DecisionItem preview (SYR-PQSER)', async () => {
+    const decisions = TestBed.inject(DecisionsStore);
+    store.now.set(NOW);
+    decisions.now.set(NOW);
+
+    const proposal = q({
+      id: 'prop-1',
+      status: 'delegated',
+      prompt: 'Which queue backend should we use?',
+      context: 'We need durable retries across worker restarts.',
+      options: [
+        { id: 'option_1', label: 'In-memory', consequence: 'Fast but ephemeral' },
+        { id: 'option_2', label: 'SQLite WAL', consequence: 'Durable and zero external deps' },
+      ],
+      delegation: {
+        state: 'decided',
+        source: 'orchestrator',
+        autonomy_level: 'auto_override',
+        requested_at: new Date(NOW - 120_000).toISOString(),
+        requested_by: { actor: 'system', source: 'autopilot' },
+        decided_at: new Date(NOW - 120_000).toISOString(),
+        deliver_at: new Date(NOW + 480_000).toISOString(),
+        option_id: 'option_2',
+        label: 'SQLite WAL',
+        rationale: 'Matches the existing single-binary hub architecture and survives restarts.',
+      },
+    });
+    store.apply(proposal);
+    store.now.set(NOW);
+    decisions.now.set(NOW);
+
+    const cardFix = TestBed.createComponent(QuestionCardComponent);
+    cardFix.componentRef.setInput('question', store.question('prop-1')!);
+    await settle(cardFix);
+    const root = cardFix.nativeElement as HTMLElement;
+
+    // 1. Proposal card clearly separates original question/context from Orchestrator's proposed answer & rationale
+    expect(byTestId(root, 'question-title')!.textContent).toContain('Which queue backend should we use?');
+    expect(byTestId(root, 'question-context')!.textContent).toContain('durable retries');
+    expect(byTestId(root, 'question-proposal-card')).not.toBeNull();
+    expect(byTestId(root, 'question-proposal-heading')!.textContent).toContain("Orchestrator's Proposed Answer");
+    expect(byTestId(root, 'question-proposal-choice')!.textContent).toContain('SQLite WAL');
+    expect(byTestId(root, 'question-proposal-rationale')!.textContent).toContain('single-binary hub architecture');
+    expect(byTestId(root, 'question-grace-label')!.textContent).toContain('Auto-answering in 8m');
+    expect(byTestId(root, 'question-grace-bar')!.getAttribute('aria-valuenow')).toBe('80');
+    // Options are collapsed behind Veto / Choose differently by default
+    expect(byTestId(root, 'question-veto-picker')).toBeNull();
+    expect(byTestId(root, 'question-option-option_1')).toBeNull();
+
+    // Compact preview in DecisionItemComponent
+    const itemFix = TestBed.createComponent(DecisionItemComponent);
+    itemFix.componentRef.setInput('entry', decisions.entries().find((e) => e.key === 'q:prop-1')!);
+    await settle(itemFix);
+    const itemRoot = itemFix.nativeElement as HTMLElement;
+    expect(byTestId(itemRoot, 'decision-proposal-preview')!.textContent).toContain('Orchestrator proposes:');
+    expect(byTestId(itemRoot, 'decision-proposal-preview')!.textContent).toContain('SQLite WAL');
+
+    // 2. Hub-held state: Hold pauses countdown and shows Held pill; Resume restarts it
+    const holdBtn = byTestId(root, 'question-hold') as HTMLButtonElement;
+    holdBtn.click();
+    await settle(cardFix);
+    expect(api['holdQuestion']).toHaveBeenCalledWith('prop-1');
+    cardFix.componentRef.setInput('question', store.question('prop-1')!);
+    await settle(cardFix);
+    expect(byTestId(root, 'question-proposal-held-pill')!.textContent?.trim()).toBe('Held');
+    expect(byTestId(root, 'question-grace-label')!.textContent).toContain('Timer held · 8m left');
+    expect(holdBtn.textContent?.trim()).toBe('Resume');
+
+    // 3. Accept now works even while held -> commits immediately via /accept
+    const acceptBtn = byTestId(root, 'question-accept-now') as HTMLButtonElement;
+    acceptBtn.click();
+    await settle(cardFix);
+    expect(api['acceptQuestion']).toHaveBeenCalledWith('prop-1');
+    expect(store.acted()?.id).toBe('prop-1');
+    cardFix.componentRef.setInput('question', store.question('prop-1')!);
+    await settle(cardFix);
+    expect(byTestId(root, 'question-proposal-card')).toBeNull();
+    expect(byTestId(root, 'question-receipt')!.textContent).toContain('Sent “SQLite WAL”');
+  });
+
+  it('expands option picker & custom input on Veto / Choose differently, highlighting the proposed option (SYR-PQSER)', async () => {
+    store.now.set(NOW);
+    const proposal = q({
+      id: 'prop-veto',
+      status: 'delegated',
+      prompt: 'Choose serializer format?',
+      allow_text: true,
+      options: [
+        { id: 'option_1', label: 'JSON', consequence: 'Human readable' },
+        { id: 'option_2', label: 'CBOR', consequence: 'Compact binary' },
+      ],
+      delegation: {
+        state: 'decided',
+        source: 'orchestrator',
+        requested_at: new Date(NOW - 60_000).toISOString(),
+        requested_by: { actor: 'system' },
+        decided_at: new Date(NOW - 60_000).toISOString(),
+        deliver_at: new Date(NOW + 540_000).toISOString(),
+        option_id: 'option_2',
+        label: 'CBOR',
+        rationale: 'Lower wire overhead for telemetry.',
+      },
+    });
+    store.apply(proposal);
+
+    const cardFix = TestBed.createComponent(QuestionCardComponent);
+    cardFix.componentRef.setInput('question', store.question('prop-veto')!);
+    await settle(cardFix);
+    const root = cardFix.nativeElement as HTMLElement;
+
+    // Click Veto / Choose differently -> expands options + custom input
+    const vetoBtn = byTestId(root, 'question-veto-toggle') as HTMLButtonElement;
+    expect(vetoBtn.getAttribute('aria-expanded')).toBe('false');
+    vetoBtn.click();
+    await settle(cardFix);
+    expect(vetoBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(byTestId(root, 'question-veto-picker')).not.toBeNull();
+    expect(byTestId(root, 'question-other-input')).not.toBeNull();
+
+    // Proposed option is visually marked with data-proposed and badge; alternative is not
+    const opt1 = byTestId(root, 'question-option-option_1') as HTMLButtonElement;
+    const opt2 = byTestId(root, 'question-option-option_2') as HTMLButtonElement;
+    expect(opt1.getAttribute('data-proposed')).toBeNull();
+    expect(opt2.getAttribute('data-proposed')).toBe('true');
+    expect(opt2.querySelector('[data-testid="question-option-proposed-badge"]')?.textContent?.trim()).toBe("Orchestrator's choice");
+
+    // Picking the alternative option vetoes/answers via answerQuestion
+    opt1.click();
+    await settle(cardFix);
+    expect(api['answerQuestion']).toHaveBeenCalledWith('prop-veto', { option_id: 'option_1' });
+
+    // Also works cleanly for recommendation proposals with custom text veto
+    const recProposal = q({
+      id: 'prop-rec',
+      status: 'delegated',
+      prompt: 'Run integration tests?',
+      allow_text: true,
+      delegation: {
+        state: 'decided',
+        source: 'recommendation',
+        requested_at: new Date(NOW - 30_000).toISOString(),
+        requested_by: { actor: 'system' },
+        decided_at: new Date(NOW - 30_000).toISOString(),
+        deliver_at: new Date(NOW + 570_000).toISOString(),
+        option_id: 'option_1',
+        label: 'Yes',
+        rationale: 'Agent recommended running full suite.',
+      },
+    });
+    store.apply(recProposal);
+    cardFix.componentRef.setInput('question', store.question('prop-rec')!);
+    await settle(cardFix);
+    expect(byTestId(root, 'question-proposal-heading')!.textContent).toContain("Autopilot's Proposed Answer");
+    // Veto state resets for the new question
+    expect(byTestId(root, 'question-veto-picker')).toBeNull();
+
+    byTestId(root, 'question-veto-toggle')!.click();
+    await settle(cardFix);
+    const input = byTestId(root, 'question-other-input') as HTMLInputElement;
+    input.value = 'Run smoke tests only';
+    input.dispatchEvent(new Event('input'));
+    await settle(cardFix);
+    byTestId(root, 'question-other-send')!.click();
+    await settle(cardFix);
+    expect(api['answerQuestion']).toHaveBeenCalledWith('prop-rec', { text: 'Run smoke tests only' });
+  });
+
+  it('renders calm Orchestrator-escalated banner on card and DecisionItem (SYR-PQSER)', async () => {
+    const decisions = TestBed.inject(DecisionsStore);
+    store.now.set(NOW);
+    decisions.now.set(NOW);
+
+    const escalatedQ = q({
+      id: 'esc-1',
+      status: 'open',
+      prompt: 'Drop deprecated v1 webhook endpoints?',
+      delegation: {
+        state: 'escalated',
+        source: 'orchestrator',
+        requested_at: new Date(NOW - 40_000).toISOString(),
+        requested_by: { actor: 'system' },
+        escalation_reason: 'Requires product owner sign-off on breaking external clients.',
+      },
+    });
+    store.apply(escalatedQ);
+    store.now.set(NOW);
+    decisions.now.set(NOW);
+
+    const cardFix = TestBed.createComponent(QuestionCardComponent);
+    cardFix.componentRef.setInput('question', store.question('esc-1')!);
+    await settle(cardFix);
+    const root = cardFix.nativeElement as HTMLElement;
+
+    const banner = byTestId(root, 'question-escalated-banner')!;
+    expect(banner).not.toBeNull();
+    expect(banner.textContent).toContain('Orchestrator escalated to you');
+    expect(banner.textContent).toContain('Requires product owner sign-off on breaking external clients.');
+    expect(byTestId(root, 'question-proposal-card')).toBeNull();
+    expect(byTestId(root, 'question-grace-bar')).toBeNull();
+    // Options are immediately visible for the human to answer
+    expect(byTestId(root, 'question-option-option_1')).not.toBeNull();
+
+    const itemFix = TestBed.createComponent(DecisionItemComponent);
+    itemFix.componentRef.setInput('entry', decisions.entries().find((e) => e.key === 'q:esc-1')!);
+    await settle(itemFix);
+    const itemRoot = itemFix.nativeElement as HTMLElement;
+    expect(byTestId(itemRoot, 'decision-ownership-badge')!.textContent?.trim()).toBe('Waiting on you');
+    expect(byTestId(itemRoot, 'decision-escalated-reason')!.textContent).toContain('Escalated:');
+    expect(byTestId(itemRoot, 'decision-escalated-reason')!.textContent).toContain('Requires product owner sign-off');
   });
 });

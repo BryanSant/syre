@@ -55,7 +55,7 @@ export type QuestionAutonomyLevel = 'manual' | 'auto_override' | 'full_autopilot
 export type QuestionAnswerSource = 'recommendation' | 'orchestrator';
 
 export interface QuestionDelegation {
-  state: 'pending' | 'decided' | 'delivered' | 'overridden' | 'failed' | (string & {});
+  state: 'pending' | 'decided' | 'delivered' | 'overridden' | 'escalated' | 'failed' | (string & {});
   requested_at: string;
   requested_by: QuestionCause;
   auto?: boolean;
@@ -71,6 +71,7 @@ export interface QuestionDelegation {
   deliver_at?: string;
   held_at?: string;
   held_remaining_ms?: number;
+  escalation_reason?: string;
   note?: string;
 }
 

@@ -22,6 +22,7 @@ import (
 //	POST /api/questions/{id}/revert   {option_id?, text?}  revert worktree to decision checkpoint & re-run
 //	POST /api/questions/{id}/ask      {text}        "Ask about this" (side conversation)
 //	POST /api/questions/{id}/delegate               "Let the orchestrator decide"
+//	POST /api/questions/{id}/accept                 immediately commit a proposed (DelegationDecided) answer
 //	POST /api/questions/{id}/hold                   pause the hub-side auto-delivery countdown
 //	POST /api/questions/{id}/resume                 resume a held hub-side auto-delivery countdown
 //	POST /api/questions/{id}/snooze   {minutes}     (0 = unsnooze)
@@ -42,6 +43,7 @@ func (s *Server) registerQuestionRoutes() {
 	s.mux.Handle("POST /api/questions/{id}/revert", s.requireBrowserAuth(s.byRef(ids.Question, s.handleRevertQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/ask", s.requireBrowserAuth(s.byRef(ids.Question, s.handleAskAboutQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/delegate", s.requireBrowserAuth(s.byRef(ids.Question, s.handleDelegateQuestion)))
+	s.mux.Handle("POST /api/questions/{id}/accept", s.requireBrowserAuth(s.byRef(ids.Question, s.handleAcceptQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/hold", s.requireBrowserAuth(s.byRef(ids.Question, s.handleHoldQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/resume", s.requireBrowserAuth(s.byRef(ids.Question, s.handleResumeQuestion)))
 	s.mux.Handle("POST /api/questions/{id}/snooze", s.requireBrowserAuth(s.byRef(ids.Question, s.handleSnoozeQuestion)))
@@ -242,6 +244,23 @@ func (s *Server) handleDelegateQuestion(w http.ResponseWriter, r *http.Request) 
 	if err == nil {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.delegate", WorkerID: q.WorkerID,
 			Message: fmt.Sprintf("Delegated question %s to the orchestrator", q.SID), MetaJSON: auditMeta(map[string]any{"question_id": q.ID})})
+	}
+	s.questionResponse(w, r, q, err)
+}
+
+func (s *Server) handleAcceptQuestion(w http.ResponseWriter, r *http.Request) {
+	q, err := s.hub.acceptDelegation(r.Context(), r.PathValue("id"))
+	if err == nil {
+		var optID, src string
+		if q.Answer != nil {
+			optID = q.Answer.OptionID
+		}
+		if q.Delegation != nil {
+			src = q.Delegation.Source
+		}
+		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.accept", WorkerID: q.WorkerID,
+			Message:  fmt.Sprintf("Accepted proposed answer for question %s", q.SID),
+			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "option_id": optID, "source": src})})
 	}
 	s.questionResponse(w, r, q, err)
 }

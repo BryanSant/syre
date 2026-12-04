@@ -2,7 +2,7 @@
  * Pure helpers for the question queue (no Angular): ordering, grouping, time and
  * receipt texts. The store keeps the state; these are unit-tested on their own.
  */
-import { QuestionAnswer, QuestionView, isPending } from '../models/question.models';
+import { QuestionAnswer, QuestionDelegation, QuestionView, isPending } from '../models/question.models';
 
 export interface QuestionGroup {
   key: string;
@@ -34,6 +34,29 @@ export function isAutoPermissionDelegation(q: Pick<QuestionView, 'kind' | 'deleg
   const source = q.delegation?.source;
   if (source === 'auto_permission') return true;
   return q.kind === 'permission' && source !== 'orchestrator' && source !== 'recommendation';
+}
+
+/** True when a pending delegated question has an Orchestrator or Autopilot proposal ready for review. */
+export function hasProposalReview(q: Pick<QuestionView, 'status' | 'kind' | 'delegation'>): boolean {
+  return q.status === 'delegated' && q.delegation?.state === 'decided' && !isAutoPermissionDelegation(q);
+}
+
+/** Formatted proposed choice label/text for a DelegationDecided proposal. */
+export function proposalChoiceLabel(d: QuestionDelegation | undefined): string {
+  if (!d) return '';
+  if (d.label && d.text) return `${d.label} — ${d.text}`;
+  return d.label || d.text || '';
+}
+
+/** True when the Orchestrator explicitly escalated this question back to the human. */
+export function isOrchestratorEscalated(q: Pick<QuestionView, 'status' | 'delegation'>): boolean {
+  return isPending(q) && q.delegation?.state === 'escalated';
+}
+
+/** Reason text for an Orchestrator-escalated question (or empty string if none). */
+export function orchestratorEscalationReason(q: Pick<QuestionView, 'status' | 'delegation'>): string {
+  if (!isOrchestratorEscalated(q)) return '';
+  return (q.delegation?.escalation_reason || q.delegation?.note || '').trim();
 }
 
 /** Concise countdown label shared between rail items and full question cards. */

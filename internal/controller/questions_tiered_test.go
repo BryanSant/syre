@@ -637,3 +637,184 @@ func TestEscalateToHumanMCPToolEndToEnd(t *testing.T) {
 		t.Fatalf("expected error re-escalating open question, got res=%+v err=%v", resErr, err)
 	}
 }
+
+func TestAcceptDelegationEndpoint(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+
+	// Configure a long grace period (600s) so the timer won't fire on its own during the test.
+	if _, err := cs.h.saveQuestionSettings(ctx, QuestionSettings{
+		AutonomyLevel:                store.QuestionAutonomyAutoOverride,
+		AnswerSource:                 QuestionAnswerSourceOrchestrator,
+		DelegationGraceSeconds:       600,
+		AutoPermissionTimeoutSeconds: DefaultAutoPermissionTimeoutSeconds,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	orch := store.ChatSession{
+		ID:         "chat-orch-accept",
+		Title:      "Orchestrator",
+		Backend:    store.ChatBackendAgent,
+		Agent:      "claude",
+		FleetTools: true,
+		Status:     protocol.ChatStatusWorking,
+	}
+	if err := cs.st.CreateChatSession(ctx, orch); err != nil {
+		t.Fatal(err)
+	}
+	asking := store.ChatSession{
+		ID:      "chat-ask-accept",
+		Title:   "Asking agent",
+		Backend: store.ChatBackendAgent,
+		Agent:   "claude",
+	}
+	if err := cs.st.CreateChatSession(ctx, asking); err != nil {
+		t.Fatal(err)
+	}
+
+	// Start an active ask_user waiter in a goroutine to verify immediate delivery on /accept.
+	type askRes struct {
+		text string
+		err  error
+	}
+	askCh := make(chan askRes, 1)
+	go func() {
+		txt, err := cs.h.askUser(ctx, asking.ID, askUserInput{
+			Question: "Which storage engine should we use for the cache?",
+			Context:  "We need fast local lookups for session metadata.",
+			WhyNow:   "Blocking the storage PR.",
+			Category: "architecture",
+			Options: []askOption{
+				{Label: "SQLite", Consequence: "Zero external dependencies"},
+				{Label: "Postgres", Consequence: "Shared across hosts"},
+			},
+		})
+		askCh <- askRes{text: txt, err: err}
+	}()
+
+	var q store.Question
+	waitFor(t, 3*time.Second, "question created and delegated pending", func() bool {
+		qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: asking.ID, Limit: 5})
+		if len(qs) == 1 && qs[0].Status == store.QuestionDelegated && qs[0].Delegation != nil && qs[0].Delegation.State == store.DelegationPending {
+			q = qs[0]
+			return true
+		}
+		return false
+	})
+
+	// Accepting while DelegationPending (no proposal yet) returns 400.
+	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/accept", map[string]any{}); code != http.StatusBadRequest {
+		t.Fatalf("expected 400 accepting pending delegation, got %d %s", code, raw)
+	}
+
+	// Orchestrator proposes option_2 ("Postgres") with rationale -> enters DelegationDecided with 600s grace.
+	if _, err := cs.h.decideDelegated(ctx, orch.ID, answerQuestionInput{
+		Question:  q.SID,
+		Option:    "Postgres",
+		Rationale: "Shared across hosts matches the multi-worker fleet architecture.",
+	}); err != nil {
+		t.Fatalf("decideDelegated: %v", err)
+	}
+
+	// User clicks Accept now via POST /api/questions/{sid}/accept -> commits immediately.
+	code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/accept", map[string]any{})
+	if code != http.StatusOK {
+		t.Fatalf("POST /accept: %d %s", code, raw)
+	}
+	var accepted QuestionView
+	if err := json.Unmarshal(raw, &accepted); err != nil {
+		t.Fatal(err)
+	}
+	if accepted.Status != store.QuestionAnswered {
+		t.Fatalf("expected status=answered, got %s", accepted.Status)
+	}
+	if accepted.Answer == nil || accepted.Answer.OptionID != "option_2" || accepted.Answer.Label != "Postgres" {
+		t.Fatalf("unexpected answer: %+v", accepted.Answer)
+	}
+	if accepted.Answer.By.Actor != store.ActorUser {
+		t.Fatalf("expected answer.by.actor=user, got %q", accepted.Answer.By.Actor)
+	}
+	if accepted.Delegation == nil || accepted.Delegation.State != store.DelegationDelivered {
+		t.Fatalf("expected delegation.state=delivered (not overridden), got %+v", accepted.Delegation)
+	}
+	if accepted.Delegation.DeliverAt != nil || accepted.Delegation.HeldAt != nil {
+		t.Fatalf("expected deliver_at and held_at cleared, got %+v", accepted.Delegation)
+	}
+
+	// The ask_user waiter must unblock immediately with the accepted answer.
+	select {
+	case res := <-askCh:
+		if res.err != nil {
+			t.Fatalf("askUser returned error: %v", res.err)
+		}
+		if !strings.Contains(res.text, "Postgres") {
+			t.Fatalf("expected delivered ask_user text to contain Postgres, got %q", res.text)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for ask_user to receive accepted answer immediately")
+	}
+
+	// Fleet event recorded with action="accepted" and actor="user".
+	events, err := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{ChatID: asking.ID, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundAccepted := false
+	for _, ev := range events {
+		if ev.Kind == store.EventKindQuestion && ev.Action == "accepted" && ev.Cause.Actor == store.ActorUser {
+			foundAccepted = true
+			break
+		}
+	}
+	if !foundAccepted {
+		t.Fatalf("expected fleet event action=accepted actor=user, got %+v", events)
+	}
+
+	// Accepting an already-answered question returns 409 Conflict.
+	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/accept", map[string]any{}); code != http.StatusConflict {
+		t.Fatalf("expected 409 accepting answered question, got %d %s", code, raw)
+	}
+
+	// Accepting a held proposal also commits immediately and clears held state.
+	q2, _, err := cs.h.createOrReuseQuestion(ctx, asking, store.Question{
+		ChatID:   asking.ID,
+		Kind:     store.QuestionKindQuestion,
+		Source:   store.QuestionSourceAskUser,
+		Prompt:   "Enable strict mode?",
+		Category: "implementation",
+		Options: []store.QuestionOption{
+			{ID: "option_1", Label: "Yes", Recommended: true},
+			{ID: "option_2", Label: "No"},
+		},
+		Recommendation: "option_1",
+		Rationale:      "Catches subtle bugs early.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Accepting an open (non-delegated) question returns 400.
+	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q2.SID+"/accept", map[string]any{}); code != http.StatusBadRequest {
+		t.Fatalf("expected 400 accepting open question, got %d %s", code, raw)
+	}
+	if _, ok := cs.h.autoAnswerByRecommendation(ctx, q2, store.QuestionAutonomyAutoOverride, 10*time.Minute, false); !ok {
+		t.Fatal("expected autoAnswerByRecommendation to succeed")
+	}
+	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q2.SID+"/hold", map[string]any{}); code != http.StatusOK {
+		t.Fatalf("POST /hold q2: %d %s", code, raw)
+	}
+	code, raw = cs.api(t, http.MethodPost, "/api/questions/"+q2.SID+"/accept", map[string]any{})
+	if code != http.StatusOK {
+		t.Fatalf("POST /accept held q2: %d %s", code, raw)
+	}
+	var accepted2 QuestionView
+	if err := json.Unmarshal(raw, &accepted2); err != nil {
+		t.Fatal(err)
+	}
+	if accepted2.Status != store.QuestionAnswered || accepted2.Answer == nil || accepted2.Answer.OptionID != "option_1" ||
+		accepted2.Answer.By.Actor != store.ActorUser || accepted2.Delegation.State != store.DelegationDelivered ||
+		accepted2.Delegation.HeldAt != nil || accepted2.Delegation.HeldRemainingMS != 0 {
+		t.Fatalf("unexpected accepted held question state: %+v", accepted2)
+	}
+}

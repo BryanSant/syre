@@ -266,6 +266,15 @@ export class QuestionsStore {
     return ok;
   }
 
+  async accept(q: QuestionView): Promise<boolean> {
+    const ok = await this.run(q.id, 'Could not accept the proposed answer', () => this.api.acceptQuestion(q.id));
+    if (ok) {
+      this.recent.update((s) => new Set(s).add(q.id));
+      this.acted.set({ id: q.id, at: Date.now() });
+    }
+    return ok;
+  }
+
   async snooze(q: QuestionView, minutes: number): Promise<boolean> {
     const ok = await this.run(q.id, 'Could not snooze the question', () => this.api.snoozeQuestion(q.id, minutes));
     if (ok && minutes > 0) this.acted.set({ id: q.id, at: Date.now() });

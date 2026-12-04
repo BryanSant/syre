@@ -68,6 +68,32 @@ import { IconComponent } from '../../shared/icon.component';
             </span>
           }
         </span>
+        @if (e.proposalChoice) {
+          <span
+            class="sy-dec-proposal-preview mt-1.5"
+            data-testid="decision-proposal-preview"
+            [attr.title]="(e.proposalSource === 'recommendation' ? 'Autopilot proposes: ' : 'Orchestrator proposes: ') + e.proposalChoice"
+          >
+            <app-icon name="orchestrator" [size]="11" />
+            <span class="truncate">
+              <span class="font-medium">{{ e.proposalSource === 'recommendation' ? 'Autopilot proposes:' : 'Orchestrator proposes:' }}</span>
+              {{ e.proposalChoice }}
+            </span>
+          </span>
+        }
+        @if (e.orchestratorEscalated) {
+          <span
+            class="sy-dec-proposal-preview mt-1.5"
+            data-testid="decision-escalated-reason"
+            [attr.title]="e.orchestratorEscalationReason ? 'Orchestrator escalated to you: ' + e.orchestratorEscalationReason : 'Orchestrator escalated to you'"
+          >
+            <app-icon name="orchestrator" [size]="11" />
+            <span class="truncate">
+              <span class="font-medium">Escalated:</span>
+              {{ e.orchestratorEscalationReason || 'Needs your decision' }}
+            </span>
+          </span>
+        }
         @if (!e.hardStop && e.gracePercent !== undefined) {
           @if (e.graceLabel) {
             <span
@@ -192,6 +218,19 @@ import { IconComponent } from '../../shared/icon.component';
     .sy-dec-pill-reversibility {
       background: var(--sy-red-soft);
       color: var(--sy-red);
+    }
+    .sy-dec-proposal-preview {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      padding: 3px 7px;
+      border-radius: var(--sy-radius-sm);
+      background: var(--sy-violet-soft);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sy-violet) 28%, transparent);
+      color: var(--sy-violet);
+      font-size: calc(var(--sy-fs) * 11);
+      line-height: 1.35;
     }
     @media (prefers-reduced-motion: reduce) {
       .sy-dec-item {
