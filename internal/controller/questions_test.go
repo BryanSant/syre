@@ -417,7 +417,12 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 	cs.waitReply(t, chat.ID, "Ask result: The user answered: Do the phone run Friday")
 
 	// A new question abandoned, answered later: delivered as a [Syre] note turn.
-	waitFor(t, 5*time.Second, "chat idle", func() bool { return chatIdle(mustSession(t, cs.st, chat.ID).Status) })
+	// The turn must have ended in the hub, not just look idle in the store: a send that
+	// overlaps the previous turn is not the fresh turn this part of the test is about.
+	waitFor(t, 5*time.Second, "chat turn ended", func() bool {
+		s := mustSession(t, cs.st, chat.ID)
+		return chatIdle(s.Status) && cs.h.chatTurnIdle(s)
+	})
 	cs.h.AskUserTimeout = 300 * time.Millisecond
 	cs.send(t, chat, "question")
 	q2 := cs.waitQuestion(t, chat.ID, "second abandoned question", func(x store.Question) bool { return x.ID != q.ID && x.Pending() && x.Abandoned })

@@ -698,6 +698,7 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 			Isolation:      d.cfg.Isolation,
 			PermissionMode: permMode,
 			Agents:         d.advertisedAgents(),
+			ChatAgents:     d.chat.Agents(),
 			Tags:           d.cfg.Tags,
 			MaxConcurrent:  d.cfg.MaxConcurrent,
 			Facts:          &initialFacts,

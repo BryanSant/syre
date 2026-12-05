@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // Claude Code settings editing (SYR-MFHK0). ~/.claude/settings.json belongs to the user:
@@ -109,7 +111,7 @@ func editClaudeSettingsFile(path, syredBin string, install bool) (bool, error) {
 			return false, fmt.Errorf("back up %s: %w", path, err)
 		}
 	}
-	return true, writeFileAtomic(path, out, mode)
+	return true, atomicfile.Write(path, out, mode)
 }
 
 // backupClaudeSettings writes orig to path.syre-bak-<timestamp> and keeps only our
@@ -194,28 +196,6 @@ func backupStamp(name string) string {
 	}
 	n, _ := strconv.Atoi(strings.TrimPrefix(s[layout:], "-"))
 	return s[:layout] + fmt.Sprintf("-%03d", n)
-}
-
-// writeFileAtomic writes data to path through a temporary file in the same directory.
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Chmod(mode); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }
 
 // --- text edits ----------------------------------------------------------------------

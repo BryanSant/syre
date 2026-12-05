@@ -16,6 +16,7 @@ func TestOrchestratorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *te
 
 	info := testWorkerInfo("w-chat-1", "box1")
 	info.Agents = []string{"claude", "shell"}
+	info.ChatAgents = []string{"claude"}
 	w := cs.connectWorker(t, info, nil, "w-chat-1")
 	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true)}})
 	waitFor(t, 3*time.Second, "accounts stored", func() bool {
@@ -122,11 +123,13 @@ func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testi
 	}
 	infoFull := testWorkerInfo("w-full-exec", "full-box")
 	infoFull.Agents = []string{"agy"}
+	infoFull.ChatAgents = []string{"agy"}
 	wFull := cs.connectWorker(t, infoFull, nil, "w-full-exec")
 	wFull.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{agyAcct}})
 
 	infoSand := testWorkerInfo("w-sand-exec", "sand-box")
 	infoSand.Agents = []string{"agy"}
+	infoSand.ChatAgents = []string{"agy"}
 	infoSand.PermissionMode = protocol.PermissionSandboxed
 	wSand := cs.connectWorker(t, infoSand, nil, "w-sand-exec")
 	wSand.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{agyAcct}})

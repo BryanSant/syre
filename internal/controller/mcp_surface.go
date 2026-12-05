@@ -312,7 +312,7 @@ var (
 						"machine":        map[string]any{"type": "string"},
 						"repo":           map[string]any{"type": "string", "description": "dispatch/explain/add_repo only (tickets use repos)"},
 						"prompt":         map[string]any{"type": "string"},
-						"mode":           map[string]any{"type": "string", "enum": []any{"oneshot", "interactive"}},
+						"mode":           map[string]any{"type": "string", "enum": []any{"oneshot", "interactive"}, "description": "dispatch: oneshot (default) runs the prompt to completion, as an agent chat where the machine runs the agent as one; interactive opens a steerable session of the agent that stays open until it exits"},
 						"remote_url":     map[string]any{"type": "string"},
 						"default_branch": map[string]any{"type": "string"},
 						"delivery_mode":  map[string]any{"type": "string"},

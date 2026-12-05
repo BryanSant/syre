@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +27,8 @@ import (
 //  2. captures the state of each of its repos: the commits of the task's branch as a
 //     bundle (or through a remote both machines share) and, when the work tree has
 //     uncommitted or untracked files, a worktree tarball, both through the transfer
-//     channel (Hub.MoveRepoState: shared remote, then direct ssh, then the hub relay);
+//     channel (Hub.MoveRepoState: direct ssh, then the hub relay; the commits through
+//     the shared remote when the request opts in);
 //  3. provisions a checkout of each repo on B (the one it has, else a clone of A's
 //     remote, else a new repository) and a worktree on the task's branch, and restores
 //     the files. A single-repo session gets <checkout>/.syre-worktrees/<task>-m<n>; a
@@ -70,6 +72,17 @@ type MigrateRequest struct {
 	DirectTarget string   `json:"direct_target,omitempty"`
 	// GraceS is the stop grace period on A (default protocol.DefaultStopGraceS).
 	GraceS int `json:"grace_s,omitzero"`
+}
+
+// worktreePaths are the transfer paths of a migration's worktree tarball: a tarball
+// never goes through a remote, so a request that limits the move to the shared remote
+// (for the commits) leaves the tarball on the default paths.
+func worktreePaths(paths []string) []string {
+	out := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return p == protocol.TransferPathRemote })
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // MigrateResult says what moved where.
@@ -593,7 +606,7 @@ func (m *migration) moveRepo(ctx context.Context, r *migrateRepo, i int, ticketD
 	m.renewLease(ctx)
 	if len(insp.Uncommitted) > 0 {
 		wt, err := h.MoveRepoState(moveCtx, MoveRequest{From: m.from, To: m.to, Kind: protocol.TransferKindWorktree,
-			Dir: insp.Worktree, Paths: m.req.Paths, DirectTarget: m.req.DirectTarget})
+			Dir: insp.Worktree, Paths: worktreePaths(m.req.Paths), DirectTarget: m.req.DirectTarget})
 		m.res.Moves = append(m.res.Moves, wt)
 		if err != nil {
 			m.discardStaged(ctx, bundle.StagedPath)

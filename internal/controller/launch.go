@@ -523,7 +523,7 @@ func (s *Server) releaseCacheDir() string {
 	s.cfgMu.RLock()
 	dbPath := s.cfg.DBPath
 	s.cfgMu.RUnlock()
-	if dbPath != "" && dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:") {
+	if dbPath != "" {
 		return filepath.Join(filepath.Dir(dbPath), "updates")
 	}
 	return ""

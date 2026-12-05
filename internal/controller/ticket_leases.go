@@ -908,7 +908,9 @@ func (h *Hub) renewWorkerTicketLeases(ctx context.Context, workerID string, acti
 //   - turn_end (cancelled) -> persist digest, ticket canceled (lease released, chat closed)
 //   - turn_end (error) / error -> persist digest with failure category, ticket failed (lease released, chat closed)
 func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
-	if cs.TicketID == "" || cs.QuestionID != "" {
+	// A cross-reviewer's chat names its ticket but is not the ticket's run: its turn
+	// end is the verdict (onCrossReviewEvent), not the run's end.
+	if cs.TicketID == "" || cs.QuestionID != "" || cs.Origin == store.ChatOriginReview {
 		return
 	}
 	tk, err := h.store.GetTicket(ctx, cs.TicketID)

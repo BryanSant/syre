@@ -33,6 +33,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // Class is what kind of message a record holds; it decides fsync urgency and what
@@ -279,30 +281,19 @@ func (s *Spool) removeSegmentFiles() {
 	}
 }
 
-// writeMetaLocked writes the meta file atomically and durably.
+// writeMetaLocked writes the meta file atomically and durably. On failure the file keeps
+// its previous content, the meta stays dirty (the next sync writes it again) and the
+// error is the spool's write error (Status.Err) until a write succeeds.
 func (s *Spool) writeMetaLocked() error {
 	raw, err := json.Marshal(s.meta)
 	if err != nil {
 		return err
 	}
-	tmp := s.metaPath() + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(raw); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, s.metaPath()); err != nil {
-		return err
+	if err := atomicfile.Write(s.metaPath(), raw, 0o600); err != nil {
+		s.metaDirty = true
+		s.writeErr = fmt.Errorf("spool: write %s: %w", s.metaPath(), err)
+		s.log.Error("spool: failed to write its state file; the previous one stays", "path", s.metaPath(), "err", err)
+		return s.writeErr
 	}
 	syncDir(s.opts.Dir)
 	s.metaDirty = false
@@ -803,7 +794,8 @@ type BindHubResult struct {
 // changes. If it has never been bound, it is tagged in place and keeps its records for
 // replay. Otherwise (it belonged to a different hub), all open segment files are closed,
 // the old spool is deleted (no hub can apply its records) and a fresh epoch bound to
-// hubID is started.
+// hubID is started. An error with Reset set means the reset happened but its state file
+// could not be written yet (see Status.Err).
 func (s *Spool) BindHub(hubID string) (BindHubResult, error) {
 	hubID = strings.TrimSpace(hubID)
 	if hubID == "" {
@@ -859,16 +851,13 @@ func (s *Spool) BindHub(hubID string) (BindHubResult, error) {
 	s.full = ""
 	s.dropped = 0
 	s.writeErr = nil
-	if err := s.reserveLocked(); err != nil {
-		return BindHubResult{}, err
-	}
+	res := BindHubResult{Reset: true, OldHubID: oldHub, NewEpoch: newEpoch}
+	// The old spool is gone whatever happens next: a failed reservation still reports the
+	// reset (the new epoch is the spool's state), and the next append or sync retries it.
+	err := s.reserveLocked()
 	syncDir(filepath.Dir(s.opts.Dir))
 	s.notifyLocked()
-	return BindHubResult{
-		Reset:    true,
-		OldHubID: oldHub,
-		NewEpoch: newEpoch,
-	}, nil
+	return res, err
 }
 
 // Bounds returns the oldest record not yet acknowledged (the next seq when none) and the

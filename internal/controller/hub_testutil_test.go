@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,9 +32,14 @@ type testHub struct {
 	stopOnce sync.Once
 }
 
-// mustNewServer is NewServer for tests: it fails the test on a startup error.
+// mustNewServer is NewServer for tests: it fails the test on a startup error. A config
+// without a database path gets one in a temporary directory, so the hub's files
+// (signals.db, keys, sessions) never land in the source tree.
 func mustNewServer(t testing.TB, cfg config.ControllerConfig, st store.Store, logger *slog.Logger, version string) *Server {
 	t.Helper()
+	if cfg.DBPath == "" {
+		cfg.DBPath = filepath.Join(t.TempDir(), "syre.db")
+	}
 	srv, err := NewServer(cfg, st, logger, version)
 	if err != nil {
 		t.Fatal(err)
@@ -55,18 +61,18 @@ func newTestHubAt(t *testing.T, dbPath string) *testHub {
 	h := NewHub(st, nil)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws/worker", func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
+		conn, raw, err := acceptWebSocket(w, r, nil)
 		if err != nil {
 			return
 		}
-		h.ServeWorkerConn(withWorkerRemoteAddr(r.Context(), r.RemoteAddr), conn)
+		h.ServeWorkerConn(withWorkerRemoteAddr(r.Context(), r.RemoteAddr), conn, raw)
 	})
 	mux.HandleFunc("/ws/client", func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
+		conn, raw, err := acceptWebSocket(w, r, nil)
 		if err != nil {
 			return
 		}
-		h.ServeBrowserConn(r.Context(), conn, "tester")
+		h.ServeBrowserConn(r.Context(), conn, raw, "tester")
 	})
 	th := &testHub{h: h, st: st, svc: NewFleetService(st, h), ts: httptest.NewServer(mux), dbPath: dbPath}
 	t.Cleanup(th.stop)
@@ -123,6 +129,17 @@ func testWorkerInfo(id, name string) protocol.WorkerInfo {
 		MaxConcurrent: 4,
 		Facts:         testMachineFacts(),
 	}
+}
+
+// withChatAgents returns info with the agents of accts' chat-capable accounts as its
+// chat agents, as syred's hello lists the agents it has a chat engine for.
+func withChatAgents(info protocol.WorkerInfo, accts ...protocol.AgentAccount) protocol.WorkerInfo {
+	for _, a := range accts {
+		if a.ChatSupported && !slices.Contains(info.ChatAgents, a.Agent) {
+			info.ChatAgents = append(info.ChatAgents, a.Agent)
+		}
+	}
+	return info
 }
 
 // testMachineFacts are the facts a fake syred reports in worker.hello (every syred

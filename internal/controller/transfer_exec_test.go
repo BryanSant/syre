@@ -337,14 +337,9 @@ func TestMoveRepoStateDirect(t *testing.T) {
 	t.Parallel()
 	r := newTransferRig(t, nil)
 
-	// Default move does NOT touch the shared remote (uses direct SSH instead).
-	resDirect, err := r.move(t, protocol.TransferKindBundle)
-	if err != nil || resDirect.Path != protocol.TransferPathDirect {
-		t.Fatalf("default move should use direct, got %+v err=%v", resDirect, err)
-	}
-
-	// Explicit opt-in uses the shared remote and cleans up its transfer refs.
-	res, err := r.move(t, protocol.TransferKindBundle, protocol.TransferPathRemote)
+	// A default move never touches a shared remote (TestMoveRepoStateViaSharedRemote
+	// opts in): it goes over ssh.
+	res, err := r.move(t, protocol.TransferKindBundle)
 	if err != nil {
 		t.Fatalf("bundle: %v (%+v)", err, res)
 	}
@@ -431,7 +426,7 @@ func TestMoveRepoStateRelaysWhenDirectIsBlocked(t *testing.T) {
 	if res.Path != protocol.TransferPathRelay || res.Encoding != "none" || res.RelayedBytes != res.DecodedBytes {
 		t.Fatalf("bundle result %+v", res)
 	}
-	if a := res.Attempts; len(a) != 3 || !strings.Contains(a[1].Error, "unreachable over ssh recently") || len(tried(res)) != 1 {
+	if a := res.Attempts; len(a) != 2 || a[0].Path != "direct" || !strings.Contains(a[0].Error, "unreachable over ssh recently") || len(tried(res)) != 1 {
 		t.Fatalf("the cached probe was not used: %+v", res.Attempts)
 	}
 	checkStagedBundle(t, r, res)
@@ -540,13 +535,20 @@ func TestMoveRepoStateViaSharedRemote(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitT(t, origin, "init", "-q", "--bare")
-	rootsB := t.TempDir()
-	r := newTransferRig(t, []string{rootsB})
-	gitT(t, r.repoA, "remote", "add", "origin", origin)
+	// B has a clone of the remote under its checkout root, which it reports (in the
+	// worker.facts that follows worker.hello).
+	rootsB, err := filepath.EvalSymlinks(t.TempDir()) // as B reports it (macOS: /private/var)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cloneB := filepath.Join(rootsB, "repo")
 	gitT(t, rootsB, "clone", "-q", origin, cloneB)
-	// Let B report the checkout.
-	r.th.h.checkouts.set(r.b, []protocol.ReportedCheckout{{Path: cloneB, RemoteURL: origin}})
+	r := newTransferRig(t, []string{rootsB})
+	gitT(t, r.repoA, "remote", "add", "origin", origin)
+	waitFor(t, 10*time.Second, "B's checkout of the remote reported", func() bool {
+		path, _ := r.th.h.WorkerCheckoutPath(context.Background(), r.b, origin)
+		return path != ""
+	})
 
 	// Default move does NOT touch the shared remote (uses direct SSH instead).
 	resDirect, err := r.move(t, protocol.TransferKindBundle)

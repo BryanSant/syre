@@ -94,10 +94,11 @@ func claudeAccount(id string, def bool) protocol.AgentAccount {
 	}
 }
 
-// connectAgentWorker connects a fake worker and reports accounts.
+// connectAgentWorker connects a fake worker and reports accounts. Like syred, its hello
+// lists the agents of its chat-capable accounts as chat agents.
 func (cs *chatServer) connectAgentWorker(t *testing.T, id, name string, accts ...protocol.AgentAccount) *fakeWorker {
 	t.Helper()
-	fw := cs.connectWorker(t, testWorkerInfo(id, name), nil, id)
+	fw := cs.connectWorker(t, withChatAgents(testWorkerInfo(id, name), accts...), nil, id)
 	fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: accts})
 	waitFor(t, 3*time.Second, "accounts stored", func() bool {
 		recs, _ := cs.st.ListAgentAccounts(context.Background(), id)
@@ -808,6 +809,7 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 	tired.Usage = []protocol.AgentRateLimit{{Window: "five_hour", State: "exhausted", ResetsAt: &resets}}
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"claude", "mock"}
+	info.ChatAgents = []string{"claude"}
 	w := cs.connectWorker(t, info, nil, "w1")
 	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true), out, tired}})
 	waitFor(t, 3*time.Second, "accounts", func() bool {

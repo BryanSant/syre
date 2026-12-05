@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
@@ -46,7 +47,10 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 	}
 	r := &chatMigrateRig{chatServer: newChatServer(t), a: ids.UUID(), b: ids.UUID(), stateA: t.TempDir(), stateB: t.TempDir(),
 		rootA: evalDir(), rootB: evalDir()}
-	start := func(id, name, state, root string) {
+	// The machines' sizes: small is 8 GB, big 64 GB (classes .../8g and .../64g). Each
+	// syred reports its own, in worker.hello and in the worker.facts that follows, so a
+	// later report cannot undo them.
+	start := func(id, name, state, root string, ramMB uint64) {
 		cfg := config.DefaultWorkerConfig()
 		cfg.ControllerURL = r.wsURL("/ws/worker")
 		cfg.WorkerID, cfg.Name, cfg.StateDir = id, name, state
@@ -54,19 +58,17 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 		cfg.EnableMockDriver = true
 		cfg.MaxConcurrent = 4
 		d := newTestDaemon(t, cfg, drivers.DefaultRegistry, nil)
+		d.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), RAMTotalMB: ramMB})
 		d.HeartbeatInterval, d.FactsInterval = time.Hour, time.Hour
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() { defer close(done); _ = d.Run(ctx) }()
 		t.Cleanup(func() { cancel(); <-done })
 	}
-	start(r.a, "small", r.stateA, r.rootA)
-	start(r.b, "big", r.stateB, r.rootB)
+	start(r.a, "small", r.stateA, r.rootA, 8192)
+	start(r.b, "big", r.stateB, r.rootB, 65536)
 	ctx := context.Background()
-	for _, w := range []struct {
-		id, state string
-		ramMB     uint64
-	}{{r.a, r.stateA, 8192}, {r.b, r.stateB, 65536}} {
+	for _, w := range []struct{ id, state string }{{r.a, r.stateA}, {r.b, r.stateB}} {
 		waitFor(t, 15*time.Second, "daemon connected with its keys and the mock chat account", func() bool {
 			_, kerr := r.st.GetTransferKey(ctx, w.id)
 			m, _ := filepath.Glob(filepath.Join(w.state, "transfer-hub-*.pub"))
@@ -77,18 +79,10 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 			}
 			return r.h.IsWorkerConnected(w.id) && kerr == nil && len(m) == 1 && chat
 		})
-		// The machines' sizes: small is 8 GB, big 64 GB (classes .../8g and .../64g).
 		wk, err := r.st.GetWorker(ctx, w.id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var f protocol.MachineFacts
-		if wk.FactsJSON != "" {
-			_ = json.Unmarshal([]byte(wk.FactsJSON), &f, protocol.JSONOptions)
-		}
-		f.RAMTotalMB = w.ramMB
-		raw, _ := json.Marshal(f, protocol.JSONOptions)
-		wk.FactsJSON = string(raw)
 		// The class is the RAM tier alone, also when the test itself runs in a
 		// container (a fleet box), where syred reports isolation "container".
 		wk.Isolation = ""

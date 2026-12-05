@@ -1,13 +1,25 @@
 package config
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
+// servedDefaults is DefaultControllerConfig with the absolute database path `syre serve`
+// gives it (the defaults have none: there is no path a hub could take them relative to).
+func servedDefaults(t *testing.T) ControllerConfig {
+	cfg := DefaultControllerConfig()
+	cfg.DBPath = filepath.Join(t.TempDir(), "syre.db")
+	return cfg
+}
+
 func TestDefaultControllerConfigIsValid(t *testing.T) {
-	if err := DefaultControllerConfig().Validate(); err != nil {
+	if err := servedDefaults(t).Validate(); err != nil {
 		t.Fatalf("defaults must validate: %v", err)
+	}
+	if err := DefaultControllerConfig().Validate(); err == nil || !strings.Contains(err.Error(), "db_path") {
+		t.Fatalf("defaults without a database path: %v, want a db_path error", err)
 	}
 }
 
@@ -28,6 +40,7 @@ func TestControllerConfigValidate(t *testing.T) {
 		{"listen bad port", func(c *ControllerConfig) { c.ListenAddr = ":99999" }, "invalid port"},
 		{"listen ok", func(c *ControllerConfig) { c.ListenAddr = "127.0.0.1:8420" }, ""},
 		{"empty db", func(c *ControllerConfig) { c.DBPath = " " }, "db_path"},
+		{"relative db", func(c *ControllerConfig) { c.DBPath = "syre.db" }, "not absolute"},
 		{"public url bad", func(c *ControllerConfig) { c.PublicURL = "syre.local" }, "public_url"},
 		{"public url ok", func(c *ControllerConfig) { c.PublicURL = "https://syre.example.ts.net" }, ""},
 		{"origin bad pattern", func(c *ControllerConfig) { c.AllowedOrigins = []string{"[bad"} }, "not a valid pattern"},
@@ -38,7 +51,7 @@ func TestControllerConfigValidate(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := DefaultControllerConfig()
+			cfg := servedDefaults(t)
 			tc.mutate(&cfg)
 			err := cfg.Validate()
 			if tc.wantErr == "" {
@@ -55,7 +68,7 @@ func TestControllerConfigValidate(t *testing.T) {
 }
 
 func TestValidateReportsAllProblems(t *testing.T) {
-	cfg := DefaultControllerConfig()
+	cfg := servedDefaults(t)
 	cfg.Orchestrator.Provider = "nope"
 	cfg.Orchestrator.BaseURL = "nope"
 	err := cfg.Validate()

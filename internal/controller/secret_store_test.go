@@ -65,3 +65,27 @@ func TestLLMAPIKeyEncryptedAtRest(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+// TestNewServerRefusesRelativeDBPath: the hub derives signals.db, its keys and saved
+// sessions from the database's directory, so a relative path (which would put them in
+// the working directory) is refused before anything is written.
+func TestNewServerRefusesRelativeDBPath(t *testing.T) {
+	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "syre.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := config.DefaultControllerConfig()
+	cfg.DBPath = "syre.db"
+	srv, err := NewServer(cfg, st, nil, "test")
+	if err == nil {
+		srv.Close()
+		t.Fatal("NewServer accepted a relative database path")
+	}
+	if !strings.Contains(err.Error(), "not absolute") {
+		t.Fatalf("error %q does not say the path is not absolute", err)
+	}
+	if _, err := os.Stat("signals.db"); err == nil {
+		t.Fatal("signals.db was created in the working directory")
+	}
+}

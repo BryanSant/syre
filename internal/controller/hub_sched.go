@@ -318,7 +318,15 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				if h.fleetPaused(ctx) {
 					return
 				}
-				claimed, err := h.store.ClaimQueuedTask(ctx, t.ID, w.ID, causeScheduler)
+				// The same work runs the same way whether DispatchTask placed it at once or
+				// it waited here: as an agent chat where runsAsChat says so.
+				asChat := h.runsAsChat(w.ID, t.Origin, t.Mode, payload.SessionKind, payload.Agent, payload.Prompt)
+				var claimed bool
+				if asChat {
+					claimed, err = h.store.ClaimQueuedTaskAsChat(ctx, t.ID, w.ID, time.Now().UTC(), causeScheduler)
+				} else {
+					claimed, err = h.store.ClaimQueuedTask(ctx, t.ID, w.ID, causeScheduler)
+				}
 				if err != nil || !claimed {
 					continue
 				}
@@ -339,7 +347,18 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 					_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
 					return
 				}
-				if err := h.DispatchToWorker(w.ID, payload); err != nil {
+				if asChat {
+					claimedTask, err := h.store.GetTask(ctx, t.ID)
+					if err != nil {
+						_, _ = h.store.UpdateTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, causeScheduler)
+					} else {
+						_, err = h.startTaskChat(ctx, claimedTask, payload, w.ID, causeScheduler) // fails the task on error
+					}
+					if err != nil {
+						h.logger.Warn("starting a queued task as an agent chat failed", "task_id", t.ID, "worker_id", w.ID, "err", err)
+						continue
+					}
+				} else if err := h.DispatchToWorker(w.ID, payload); err != nil {
 					h.logger.Warn("dispatch of queued task failed; returning it to the queue",
 						"task_id", t.ID, "worker_id", w.ID, "err", err)
 					_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)

@@ -30,7 +30,6 @@ func newForgeTestServer(t *testing.T, cfgMod func(*config.ControllerConfig)) (*S
 		t.Fatal(err)
 	}
 	cfg := config.DefaultControllerConfig()
-	cfg.DBPath = ":memory:"
 	cfg.NoAuth = true
 	if cfgMod != nil {
 		cfgMod(&cfg)

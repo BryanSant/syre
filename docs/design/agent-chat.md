@@ -199,6 +199,23 @@ The orchestrator is just an agent chat whose `MCPServers` include Syre's fleet t
 API-key provider backend remains as an optional engine for users who want it, but it is never
 the default and never required.
 
+### What a dispatch runs (SYR-3AZCZ)
+
+* `session_kind: terminal` (or agent `shell`): a terminal session in a PTY.
+* `mode: interactive`: the agent's own interactive session in a PTY, for every agent. It
+  stays open across turns, is steered through its terminal and ends when the agent exits
+  or is stopped.
+* `mode: oneshot` (the Orchestrator's default): the prompt runs to completion. On a machine
+  that runs the agent as a structured chat it runs as one: the task is backed by an agent
+  chat (task mode `chat`) and completes when the chat's turn ends. Elsewhere it is a
+  one-shot PTY task.
+* Any other mode is refused with an error; nothing is silently converted.
+
+Which agents a machine runs as chats comes in its `worker.hello` (`chat_agents`: the agents
+syred has a chat engine for), not from the capability report that follows it, so a dispatch
+the moment a machine connects is placed exactly as one a minute later. Direct dispatch and
+the scheduler (work that waited in the queue) make the same decision.
+
 ## Per-chat MCP relay (SYR-DTN92)
 
 Agents reach their chat's Syre tools through syred, over the link syred already

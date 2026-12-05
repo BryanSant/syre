@@ -33,6 +33,7 @@ func newChatDispatchRig(t *testing.T) *chatDispatchRig {
 
 	info := testWorkerInfo("w-cd", "box")
 	info.Agents = []string{"claude", "mock"}
+	info.ChatAgents = []string{"claude"}
 	w := cs.connectWorker(t, info, nil, "w-cd")
 	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true)}})
 	waitFor(t, 3*time.Second, "accounts stored", func() bool {

@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"path/filepath"
-	"strings"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -20,11 +19,10 @@ func secretKeyFile(cfg config.ControllerConfig) string {
 	if cfg.SecretKeyFile != "" {
 		return cfg.SecretKeyFile
 	}
-	db := strings.TrimSpace(cfg.DBPath)
-	if db == "" || db == ":memory:" || strings.HasPrefix(db, "file::memory:") {
+	if cfg.DBPath == "" {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(db), SecretKeyFileName)
+	return filepath.Join(filepath.Dir(cfg.DBPath), SecretKeyFileName)
 }
 
 // loadSecretBox loads (or creates) the master key. Without an on-disk database it uses

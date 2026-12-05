@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -36,6 +37,21 @@ func (s *SQLiteStore) ClaimQueuedTask(ctx context.Context, taskID, workerID stri
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE tasks SET status = ?, worker_id = ?, cause_json = ? WHERE id = ? AND status = ?
 	`, protocol.TaskStatusAssigned, workerID, causeJSON(&cause), taskID, protocol.TaskStatusQueued)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// ClaimQueuedTaskAsChat atomically moves a queued task to running on workerID as an
+// agent chat (mode "chat", started at at). It reports false when another scheduler run
+// already claimed the task.
+func (s *SQLiteStore) ClaimQueuedTaskAsChat(ctx context.Context, taskID, workerID string, at time.Time, cause store.Cause) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tasks SET status = ?, mode = 'chat', worker_id = ?, started_at = COALESCE(started_at, ?), cause_json = ?
+		WHERE id = ? AND status = ?
+	`, protocol.TaskStatusRunning, workerID, formatTime(at), causeJSON(&cause), taskID, protocol.TaskStatusQueued)
 	if err != nil {
 		return false, err
 	}

@@ -843,6 +843,9 @@ type Store interface {
 	// Task placement persistence and atomic scheduling transitions.
 	GetTaskStartSpec(ctx context.Context, taskID string) (TaskStartSpec, error)
 	ClaimQueuedTask(ctx context.Context, taskID, workerID string, cause Cause) (bool, error)
+	// ClaimQueuedTaskAsChat is ClaimQueuedTask for work that runs as an agent chat: the
+	// task goes from queued straight to running (mode "chat", started at).
+	ClaimQueuedTaskAsChat(ctx context.Context, taskID, workerID string, at time.Time, cause Cause) (bool, error)
 	RequeueTask(ctx context.Context, taskID, summary string, keepWorker bool, cause Cause) (bool, error)
 
 	AppendEvent(ctx context.Context, e TaskEvent) (int64, error)

@@ -252,8 +252,10 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		case "error":
 			status = protocol.TaskStatusFailed
 		}
+		// The attempt is recorded before the task ends, as for a PTY task (onTaskStatus):
+		// whoever sees the task end (wait_for, a status poll) finds its attempt.
+		h.recordAdHocAttempt(ctx, t, cs.WorkerID, chatTaskDigest(cs, ev, summary), status, nil)
 		if updated, err := h.setTaskStatus(ctx, t.ID, status, summary, "", nil, causeFrom(ctx)); err == nil {
-			h.recordAdHocAttempt(ctx, updated, cs.WorkerID, chatTaskDigest(cs, ev, summary), status, nil)
 			h.notifyTaskDone(updated)
 		}
 	case protocol.EventError:
@@ -267,8 +269,8 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		if ev.Error != nil && strings.TrimSpace(ev.Error.Message) != "" {
 			msg = strings.TrimSpace(ev.Error.Message)
 		}
+		h.recordAdHocAttempt(ctx, t, cs.WorkerID, chatTaskDigest(cs, ev, msg), protocol.TaskStatusFailed, nil)
 		if updated, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, msg, "", nil, causeFrom(ctx)); err == nil {
-			h.recordAdHocAttempt(ctx, updated, cs.WorkerID, chatTaskDigest(cs, ev, msg), protocol.TaskStatusFailed, nil)
 			h.notifyTaskDone(updated)
 		}
 	}

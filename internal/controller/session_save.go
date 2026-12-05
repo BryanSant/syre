@@ -55,12 +55,12 @@ func (s *Server) registerSessionSaveRoutes() {
 func (s *Server) sessionsDir() (string, error) {
 	s.cfgMu.RLock()
 	dir := strings.TrimSpace(s.cfg.SessionsDir)
-	dbPath := strings.TrimSpace(s.cfg.DBPath)
+	dbPath := s.cfg.DBPath
 	s.cfgMu.RUnlock()
 	if dir != "" {
 		return dir, nil
 	}
-	if dbPath != "" && filepath.IsAbs(dbPath) {
+	if dbPath != "" {
 		return filepath.Join(filepath.Dir(dbPath), "sessions"), nil
 	}
 	home, err := syrehome.ConfigDir()

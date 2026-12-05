@@ -278,11 +278,12 @@ func TestMigrateTaskWithoutASharedRemote(t *testing.T) {
 }
 
 // With a shared remote: B clones it (no checkout yet), and the commits go through the
-// remote; only the uncommitted files take the transfer channel.
+// remote, which the request opts in to (a move never uses one by default); only the
+// uncommitted files take the transfer channel, on its default paths.
 func TestMigrateTaskOverASharedRemote(t *testing.T) {
 	t.Parallel()
 	r := newMigrateRig(t, true, false)
-	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full"})
+	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full", Paths: []string{protocol.TransferPathRemote}})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}

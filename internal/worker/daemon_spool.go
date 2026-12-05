@@ -227,7 +227,8 @@ func (d *Daemon) handleSpoolMessage(sc *spoolConn, env protocol.Envelope) bool {
 			res, berr := d.spool.BindHub(p.HubID)
 			if berr != nil {
 				d.logger.Error("failed to bind outbound spool to hub", "hub_id", p.HubID, "err", berr)
-			} else if res.Reset {
+			}
+			if res.Reset {
 				oldHub := res.OldHubID
 				if oldHub == "" {
 					oldHub = "unknown"

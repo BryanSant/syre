@@ -291,8 +291,13 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 		t.Fatalf("DispatchTask failed: %v", err)
 	}
 
-	// Wait briefly so output fills ring buffer before browser subscribes.
-	time.Sleep(300 * time.Millisecond)
+	// Subscribe once the mock printed its banner and waits for input: the snapshot then
+	// holds the banner. Subscribing after a fixed pause raced a slow start under load (the
+	// banner came later as live output, never as the snapshot this test waits for).
+	waitFor(t, 15*time.Second, "the mock task waiting for input", func() bool {
+		tk, err := st.GetTask(ctx, disp.TaskID)
+		return err == nil && tk.Status == protocol.TaskStatusWaitingInput
+	})
 
 	// Connect browser WebSocket
 	bConn, _, err := websocket.Dial(ctx, wsBase+"/ws/client", nil)
@@ -309,9 +314,9 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 
 	// Expect binary 0x04 snapshot frame (with line numbers)
 	gotSnapshot := false
-	readDeadline := time.Now().Add(5 * time.Second)
+	readDeadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(readDeadline) && !gotSnapshot {
-		rCtx, rCancel := context.WithTimeout(ctx, 2*time.Second)
+		rCtx, rCancel := context.WithDeadline(ctx, readDeadline)
 		mt, data, err := bConn.Read(rCtx)
 		rCancel()
 		if err != nil {
@@ -389,15 +394,13 @@ func TestControllerRestartTaskReadoption(t *testing.T) {
 	waitForWorkerOnline(t, srv1.Service(), "worker-restart-1")
 
 	// Launch a long-ish interactive task so it stays alive while Controller #1 shuts down.
-	// A terminal session: an interactive dispatch of a chat-capable agent becomes a chat
-	// (ending with its first turn) once the worker's capabilities are in, and this test is
-	// about a PTY process outliving the hub.
+	// An interactive session of the agent stays a PTY session even though the mock agent
+	// runs as a chat on this machine: interactive is never turned into a chat.
 	disp, err := srv1.Service().DispatchTask(ctx, DispatchRequest{
-		Agent:       "mock",
-		RepoPath:    t.TempDir(),
-		Prompt:      "WAIT_INPUT",
-		Mode:        protocol.TaskModeInteractive,
-		SessionKind: "terminal",
+		Agent:    "mock",
+		RepoPath: t.TempDir(),
+		Prompt:   "WAIT_INPUT",
+		Mode:     protocol.TaskModeInteractive,
 	})
 	if err != nil {
 		t.Fatalf("DispatchTask failed: %v", err)

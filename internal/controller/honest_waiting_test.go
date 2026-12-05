@@ -205,9 +205,11 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 	waitFor(t, 5*time.Second, "prose chat awaiting_decision", func() bool {
 		return mustSession(t, cs.st, chatProse.ID).Status == protocol.ChatStatusAwaitingDecision
 	})
-	if act, ok := cs.h.sessionActivity("chat:" + chatProse.ID); !ok || act.State != protocol.ActivityAsking {
-		t.Fatalf("prose chat activity = (%+v, %v), want ActivityAsking", act, ok)
-	}
+	// The asking activity is set just after the status is stored.
+	waitFor(t, 5*time.Second, "prose chat activity asking", func() bool {
+		act, ok := cs.h.sessionActivity("chat:" + chatProse.ID)
+		return ok && act.State == protocol.ActivityAsking
+	})
 	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: chatProse.ID, Seq: 12, Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle,
 	})
@@ -226,6 +228,7 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 	// lock waits until the hub has applied it.
 	rt := cs.h.chatRT(chatProse.ID)
 	rt.mu.Lock()
+	//lint:ignore SA2001 the lock is taken only as a barrier: acquiring it waits for the hub
 	rt.mu.Unlock()
 	cs.h.failInterruptedChats(ctx, &workerConn{id: "worker-honest-2", activeTasks: map[string]bool{}})
 	if s := mustSession(t, cs.st, chatProse.ID); s.Status != protocol.ChatStatusAwaitingDecision || s.LastErrorJSON != "" {

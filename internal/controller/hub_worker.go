@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -46,7 +47,13 @@ func (h *Hub) disconnectWorkerWith(workerID string, code int, reason string) {
 }
 
 // ServeWorkerConn handles a single authenticated syred WebSocket connection until disconnect.
-func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
+// netConn is the connection conn runs on: closing it ends conn at once (hub shutdown).
+func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn io.Closer) {
+	release, ok := h.trackSocket(conn, netConn)
+	if !ok {
+		return
+	}
+	defer release()
 	conn.SetReadLimit(20 * 1024 * 1024)
 	var connWG sync.WaitGroup
 	defer connWG.Wait()
@@ -110,7 +117,11 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn) {
 		name:        hello.Worker.Name,
 		hostGroup:   hello.Worker.HostGroup,
 		hostname:    hello.Worker.Hostname,
+		chatAgents:  make(map[string]bool, len(hello.Worker.ChatAgents)),
 		wg:          &connWG,
+	}
+	for _, a := range hello.Worker.ChatAgents {
+		wc.chatAgents[a] = true
 	}
 	wc.mcp = &mcprelay.Remote{
 		Ctx:        connCtx,

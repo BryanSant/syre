@@ -230,9 +230,8 @@ type AgentAccountConfig struct {
 // DefaultControllerConfig returns sensible MVP defaults.
 func DefaultControllerConfig() ControllerConfig {
 	return ControllerConfig{
-		// `syre serve` replaces this with syre.db in the Syre home (an absolute path),
-		// so a hub never resolves it against its working directory.
-		DBPath:        "syre.db",
+		// No DBPath: `syre serve` sets syre.db in the Syre home (an absolute path); a hub
+		// never resolves a path against its working directory.
 		EnableMCPHTTP: true,
 		Orchestrator: OrchestratorConfig{
 			Provider: "openai",

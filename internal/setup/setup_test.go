@@ -793,7 +793,12 @@ func TestStatusReportsEachPart(t *testing.T) {
 }
 
 func TestResolveBinariesNeedsSyred(t *testing.T) {
-	dir := t.TempDir()
+	// The error names where it looked: next to the real syre, symlinks resolved (the
+	// temp dir may be under one, as on macOS: /var -> /private/var).
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	self := filepath.Join(dir, "syre")
 	_ = os.WriteFile(self, nil, 0o755)
 	if _, err := ResolveBinaries(Layout{GOOS: "linux", BinDir: "/x"}, self); err == nil || !strings.Contains(err.Error(), "syred not found next to "+self) {

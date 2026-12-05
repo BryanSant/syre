@@ -190,6 +190,7 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 	}
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"claude"}
+	info.ChatAgents = []string{"claude"}
 	fw := th.connectWorker(t, info, nil, "w1")
 	report := func(accts ...protocol.AgentAccount) {
 		fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: accts})

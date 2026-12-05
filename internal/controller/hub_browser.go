@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -13,7 +14,13 @@ import (
 )
 
 // ServeBrowserConn handles a single authenticated browser PWA WebSocket client.
-func (h *Hub) ServeBrowserConn(ctx context.Context, conn *websocket.Conn, user string) {
+// netConn is the connection conn runs on: closing it ends conn at once (hub shutdown).
+func (h *Hub) ServeBrowserConn(ctx context.Context, conn *websocket.Conn, netConn io.Closer, user string) {
+	release, ok := h.trackSocket(conn, netConn)
+	if !ok {
+		return
+	}
+	defer release()
 	conn.SetReadLimit(2 * 1024 * 1024)
 	var writerWG sync.WaitGroup
 	defer writerWG.Wait()

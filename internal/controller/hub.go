@@ -3,6 +3,8 @@ package controller
 import (
 	"context"
 	"crypto/ed25519"
+	"io"
+	"maps"
 	"github.com/BryanSant/syre/internal/tracker"
 	"log/slog"
 	"net/http"
@@ -40,6 +42,9 @@ type workerConn struct {
 	// hostGroup and hostname from its hello, it identifies a daemon on the hub's host.
 	loopback                  bool
 	name, hostGroup, hostname string
+	// chatAgents are the agents the daemon runs as agent chats (its hello's chat_agents;
+	// read-only after registration): runsAsChat decides from them.
+	chatAgents map[string]bool
 
 	mu          sync.Mutex
 	activeTasks map[string]bool
@@ -187,6 +192,10 @@ type Hub struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	closed bool // guarded by mu; set once Shutdown starts so no new goroutines are tracked
+	// sockets holds every worker and browser WebSocket, with the connection under it,
+	// from its accept to its handler's return (guarded by mu): Shutdown closes each one
+	// (hub_sockets.go).
+	sockets map[*websocket.Conn]io.Closer
 
 	// Scheduler single-flight: schedMu serializes SchedulePending runs and
 	// schedRunning/schedDirty coalesce kicks into at most one queued rerun.
@@ -345,6 +354,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 		workers:             make(map[string]*workerConn),
 		workerMetrics:       make(map[string]*protocol.WorkerMetrics),
 		clients:             make(map[*browserClient]struct{}),
+		sockets:             make(map[*websocket.Conn]io.Closer),
 		taskWorker:          make(map[string]string),
 		ptySubs:             make(map[string]map[*browserClient]bool),
 		waiters:             make(map[string][]chan store.Task),
@@ -448,15 +458,20 @@ func (h *Hub) Close() {
 	_ = h.Shutdown(ctx)
 }
 
-// Shutdown stops the hub: it cancels the hub lifetime context (stopping the
-// reaper, scheduler runs, pending reconciliation checks and in-flight chat
-// turns), closes every worker and browser WebSocket with StatusGoingAway (which
-// syred treats as reconnectable), and waits for tracked background goroutines
-// to exit. It returns ctx.Err() if ctx expires first. Safe to call more than once.
+// Shutdown stops the hub: it closes every worker and browser WebSocket with
+// StatusGoingAway (which syred treats as reconnectable) and then their connections
+// (closeSockets), cancels the hub lifetime context (stopping the reaper, scheduler
+// runs, pending reconciliation checks and in-flight chat turns), and waits for tracked
+// background goroutines and the socket closes to finish. It returns ctx.Err() if ctx
+// expires first. Safe to call more than once.
 func (h *Hub) Shutdown(ctx context.Context) error {
 	h.mu.Lock()
 	h.closed = true
+	sockets := maps.Clone(h.sockets)
 	h.mu.Unlock()
+	// Close frames first: a peer that answers is closed within a round trip, the
+	// connection of one that does not is closed after socketCloseGrace.
+	socketsClosed := closeSockets(ctx, sockets)
 	// Stop any pending delegation timers so they cannot fire after Shutdown.
 	h.stopAllDelegationTimers()
 	// Keep the in-progress history buckets across a restart.
@@ -481,14 +496,10 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 	h.mu.Unlock()
 
 	for _, wc := range workers {
-		if wc.conn != nil {
-			_ = wc.conn.Close(websocket.StatusGoingAway, "controller shutting down")
-		}
 		wc.cancel()
 	}
 	for _, c := range clients {
 		c.cancel()
-		_ = c.conn.Close(websocket.StatusGoingAway, "controller shutting down")
 	}
 
 	h.mu.RLock()
@@ -507,6 +518,7 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() {
 		h.wg.Wait()
+		<-socketsClosed
 		close(done)
 	}()
 	select {

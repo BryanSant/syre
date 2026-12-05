@@ -109,6 +109,11 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	if logger == nil {
 		logger = slog.Default()
 	}
+	// The hub keeps signals.db, its keys and saved sessions next to the database: a
+	// relative path would put them wherever the process happens to run.
+	if cfg.DBPath != "" && !filepath.IsAbs(cfg.DBPath) {
+		return nil, fmt.Errorf("the database path %q is not absolute: the hub never resolves a path against its working directory", cfg.DBPath)
+	}
 	box := loadSecretBox(cfg, logger)
 	saved, err := st.GetAllSettings(context.Background())
 	if err != nil {
@@ -182,8 +187,8 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	// Delivery modes (SYR-H50YW) open and merge PRs/MRs through the forge adapters (SYR-QHGWZ).
 	hub.SetForge(s.forges.resolver)
 	// Ephemeral agent-coordination sub-channel lives in an isolated signals.db alongside syre.db.
-	if dbPath := strings.TrimSpace(cfg.DBPath); dbPath != "" && dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file::memory:") {
-		sigPath := filepath.Join(filepath.Dir(dbPath), "signals.db")
+	if cfg.DBPath != "" {
+		sigPath := filepath.Join(filepath.Dir(cfg.DBPath), "signals.db")
 		if sigStore, err := signals.Open(hub.ctx, sigPath); err == nil {
 			sigStore.StartReaper(hub.ctx, signals.DefaultReapInterval, signals.DefaultAckGrace)
 			hub.SetSignalsStore(sigStore)
@@ -1458,7 +1463,7 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid machine credential"})
 		return
 	}
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+	conn, raw, err := acceptWebSocket(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
 		// An outbound syred asks for deflate (protocol.LinkCompresses).
 		CompressionMode: websocket.CompressionContextTakeover,
@@ -1480,7 +1485,7 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 	if bound.workerID != "" {
 		ctx = withBoundMachine(ctx, bound)
 	}
-	s.hub.ServeWorkerConn(ctx, conn)
+	s.hub.ServeWorkerConn(ctx, conn, raw)
 }
 
 func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request) {
@@ -1501,7 +1506,7 @@ func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin websocket rejected"})
 		return
 	}
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+	conn, raw, err := acceptWebSocket(w, r, &websocket.AcceptOptions{
 		OriginPatterns: s.originPatterns,
 		// Browsers offer permessage-deflate; take it, but compress each message on its own
 		// (SYR-3PQ3G). This socket mixes text an attacker can influence (repo content,
@@ -1514,7 +1519,7 @@ func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request) {
 		s.logger.Warn("accept client ws failed", "err", err)
 		return
 	}
-	s.hub.ServeBrowserConn(withIdentity(r.Context(), id), conn, id.User)
+	s.hub.ServeBrowserConn(withIdentity(r.Context(), id), conn, raw, id.User)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

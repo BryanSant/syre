@@ -103,9 +103,9 @@ func (s *Server) transferGrantKeyPath() string {
 		return ""
 	}
 	s.cfgMu.RLock()
-	db := strings.TrimSpace(s.cfg.DBPath)
+	db := s.cfg.DBPath
 	s.cfgMu.RUnlock()
-	if db == "" || db == ":memory:" || strings.HasPrefix(db, "file::memory:") {
+	if db == "" {
 		return ""
 	}
 	return filepath.Join(filepath.Dir(db), TransferGrantKeyFileName)
@@ -122,9 +122,9 @@ func (s *Server) hubKeyPath() string {
 		return s.hubKeyFile
 	}
 	s.cfgMu.RLock()
-	db := strings.TrimSpace(s.cfg.DBPath)
+	db := s.cfg.DBPath
 	s.cfgMu.RUnlock()
-	if db == "" || db == ":memory:" || strings.HasPrefix(db, "file::memory:") {
+	if db == "" {
 		return ""
 	}
 	return filepath.Join(filepath.Dir(db), HubKeyFileName)
@@ -503,7 +503,7 @@ func (a *attacher) attachOnce(ctx context.Context, w store.Worker) (up bool, err
 	// The link is bound to this machine: a hello claiming another identity is refused.
 	sctx := withBoundMachine(ctx, boundMachine{workerID: w.ID, via: t})
 	sctx = withWorkerTransport(sctx, t)
-	a.s.hub.ServeWorkerConn(sctx, ws)
+	a.s.hub.ServeWorkerConn(sctx, ws, conn)
 	return true, linkError(conn, errors.New("link closed"))
 }
 

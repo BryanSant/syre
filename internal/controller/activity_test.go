@@ -161,7 +161,10 @@ func TestHeartbeatReportsLoadToBrowsers(t *testing.T) {
 			Kind   string           `json:"kind"`
 			Worker WorkerStatusView `json:"worker"`
 		}](env)
-		if p.Kind != "worker" || p.Worker.Load == nil {
+		// The fake worker's first heartbeat (testHeartbeat, sent right after hello) is
+		// broadcast after the hub stores its vitals, so its update can reach a browser
+		// that connected in between: wait for the update of this heartbeat.
+		if p.Kind != "worker" || p.Worker.Load == nil || p.Worker.Metrics == nil || p.Worker.Metrics.CPUPercent != 20 {
 			continue
 		}
 		hh := p.Worker.Load

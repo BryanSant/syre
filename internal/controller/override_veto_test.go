@@ -173,9 +173,11 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 	if code, raw := cs.api(t, http.MethodPost, "/api/overrides/"+ov.SID+"/approve", map[string]string{"note": "ok, just today"}); code != 200 {
 		t.Fatalf("approve: %d %s", code, raw)
 	}
-	expectWhere(t, w, protocol.MsgTaskStart, 3*time.Second, func(env protocol.Envelope) bool {
-		p, _ := protocol.DecodePayload[protocol.TaskStartPayload](env)
-		return p.TaskID == second.TaskID
+	// Waiting for the task.start frame would drop every other frame read before it, the
+	// orchestrator's approval prompt included (it can come first): wait for the placement.
+	waitFor(t, 3*time.Second, "second task placed", func() bool {
+		tk := mustTask(t, cs.st, second.TaskID)
+		return tk.Status == protocol.TaskStatusAssigned && tk.WorkerID == "w1"
 	})
 	waitFor(t, 3*time.Second, "override used", func() bool { return mustOverride(t, cs.st, ov.ID).UseCount == 1 })
 	ov = mustOverride(t, cs.st, ov.ID)

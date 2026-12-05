@@ -117,12 +117,12 @@
       "name": "Gemini 4 Hydrogen (Low)"
      },
      {
-      "modelId": "gemini-pro-executor-neon",
-      "name": "Executor (Neon)"
+      "modelId": "gemini-pro-orchestrator-neon",
+      "name": "Orchestrator (Neon)"
      },
      {
-      "modelId": "gemini-pro-executor-g1-pro",
-      "name": "Executor (Argon)"
+      "modelId": "gemini-pro-orchestrator-g1-pro",
+      "name": "Orchestrator (Argon)"
      },
      {
       "modelId": "gemini-3.8-flash-high",
@@ -213,12 +213,12 @@
        "name": "Gemini 4 Hydrogen"
       },
       {
-       "value": "gemini-pro-executor-neon",
-       "name": "Executor (Neon)"
+       "value": "gemini-pro-orchestrator-neon",
+       "name": "Orchestrator (Neon)"
       },
       {
-       "value": "gemini-pro-executor-g1-pro",
-       "name": "Executor (Argon)"
+       "value": "gemini-pro-orchestrator-g1-pro",
+       "name": "Orchestrator (Argon)"
       },
       {
        "value": "gemini-3.8-flash",

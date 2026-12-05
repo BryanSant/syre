@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/release"
 )
 
@@ -241,18 +242,8 @@ func writeCachedSums(verDir string, signed release.Signed) {
 	if err := os.MkdirAll(verDir, 0o755); err != nil {
 		return
 	}
-	writeFileAtomic(filepath.Join(verDir, "SHA256SUMS"), signed.Raw)
-	writeFileAtomic(filepath.Join(verDir, "SHA256SUMS.sig"), []byte(signed.Sig+"\n"))
-}
-
-func writeFileAtomic(dst string, data []byte) {
-	tmp := dst + ".part"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = atomicfile.Write(filepath.Join(verDir, "SHA256SUMS"), signed.Raw, 0o644)
+	_ = atomicfile.Write(filepath.Join(verDir, "SHA256SUMS.sig"), []byte(signed.Sig+"\n"), 0o644)
 }
 
 func downloadFailedErr(target, rOS, rArch string) error {

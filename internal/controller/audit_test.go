@@ -56,11 +56,11 @@ func newAuditEnv(t *testing.T) *auditEnv {
 	api := httptest.NewServer(srv)
 	wmux := http.NewServeMux()
 	wmux.HandleFunc("/ws/worker", func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
+		conn, raw, err := acceptWebSocket(w, r, nil)
 		if err != nil {
 			return
 		}
-		srv.Hub().ServeWorkerConn(r.Context(), conn)
+		srv.Hub().ServeWorkerConn(r.Context(), conn, raw)
 	})
 	th := &testHub{h: srv.Hub(), st: st, svc: srv.Service(), ts: httptest.NewServer(wmux)}
 	t.Cleanup(func() {

@@ -164,6 +164,7 @@ func (f *evalFleet) add(p evalProfile) *evalMachine {
 		facts.GPUs = []protocol.GPU{{Vendor: "nvidia", Model: "RTX 4090", VRAMMB: 24576}}
 	}
 	info.Facts = facts
+	info = withChatAgents(info, p.accounts()...) // as syred, which has a chat engine for them
 	fw := f.connectWorker(t, info, nil, p.ID)
 	m := &evalMachine{p: p, fw: fw}
 	if len(p.Accounts) > 0 {

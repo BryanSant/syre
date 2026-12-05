@@ -7,11 +7,16 @@ import (
 )
 
 func TestResolveBinariesDiscoversCrossSyred(t *testing.T) {
-	root := t.TempDir()
+	// ResolveBinaries finds syred next to the real syre (symlinks resolved), and the
+	// temp dir may be under one (macOS: /var -> /private/var).
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	binDir := filepath.Join(root, "bin")
 	distDir := filepath.Join(root, "dist")
 	installDir := filepath.Join(root, "installed")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
+	if err = os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(distDir, 0o755); err != nil {

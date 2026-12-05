@@ -531,6 +531,9 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			mode = protocol.TaskModeOneshot
 		}
 	}
+	if err := checkDispatchMode(mode); err != nil {
+		return DispatchResult{}, err
+	}
 	if strings.TrimSpace(req.RepoPath) == "" {
 		if origin == protocol.TaskOriginDirect || origin == protocol.TaskOriginScratch || req.Agent == "shell" || sessionKind == "terminal" {
 			req.RepoPath = "~"
@@ -925,11 +928,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			}
 		}
 	}
-	useAgentChat := ok && sessionKind != "terminal" && req.Agent != "shell" && origin == protocol.TaskOriginOrchestrator && strings.TrimSpace(req.Prompt) != ""
-	if useAgentChat {
-		acct, found := s.hub.lookupAccount(ctx, selected.ID, req.Agent, req.AccountID)
-		useAgentChat = found && acct.ChatSupported
-	}
+	useAgentChat := ok && s.hub.runsAsChat(selected.ID, origin, mode, sessionKind, req.Agent, req.Prompt)
 	if ok {
 		task.WorkerID = selected.ID
 		if useAgentChat {
@@ -1054,50 +1053,8 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 
 	var spawnedChat store.ChatSession
 	if ok && useAgentChat {
-		now := task.CreatedAt
-		chatID := ids.UUID()
-		chatSID, _ := s.store.NewSID(ctx, ids.Chat)
-		title := oneLine(req.Title, 80)
-		if title == "" {
-			title = oneLine(req.Prompt, 80)
-		}
-		if title == "" {
-			title = ticketTitle
-		}
-		if title == "" {
-			title = req.Agent + " session"
-		}
-		cs := store.ChatSession{
-			ID:           chatID,
-			SID:          chatSID,
-			Title:        title,
-			Backend:      store.ChatBackendAgent,
-			WorkerID:     selected.ID,
-			Agent:        req.Agent,
-			AccountID:    req.AccountID,
-			Model:        task.Model,
-			Effort:       strings.TrimSpace(req.Effort),
-			ApprovalMode: resolvedApproval,
-			Cwd:          req.RepoPath,
-			FleetTools:   false,
-			ProjectID:    req.ProjectID,
-			TaskID:       task.ID,
-			TicketID:     task.TicketID,
-			Origin:       store.ChatOriginOrchestrator,
-			ParentChatID: task.ParentChatID,
-			Status:       protocol.ChatStatusStarting,
-			CreatedAt:    now,
-			UpdatedAt:    now,
-		}
-		s.hub.resolveChatTarget(ctx, &cs)
-		s.hub.initNotesCursor(ctx, &cs)
-		if err := s.store.CreateChatSession(ctx, cs); err != nil {
-			_, _ = s.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusFailed, "chat creation failed: "+err.Error(), "", nil, cause)
-			return DispatchResult{}, err
-		}
-		s.hub.broadcastFleetUpdate("chat_session", cs)
-		if err := s.hub.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: req.Prompt}); err != nil {
-			_, _ = s.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, cause)
+		cs, err := s.hub.startTaskChat(ctx, task, startPayload, selected.ID, cause)
+		if err != nil {
 			return DispatchResult{}, err
 		}
 		spawnedChat = cs

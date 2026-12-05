@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // Compaction levels, applied in order while the spool is over budget. Only records
@@ -237,7 +239,7 @@ func (s *Spool) replaceLocked(g *segment, recs []Record) error {
 		return err
 	}
 	g.f.Close()
-	if err := os.Rename(tmp, g.path); err != nil {
+	if err := atomicfile.Replace(tmp, g.path); err != nil {
 		_ = os.Remove(tmp)
 		if old, oerr := os.OpenFile(g.path, os.O_RDWR, 0o600); oerr == nil {
 			g.f = old

@@ -370,8 +370,10 @@ func TestSSHTransportSurvivesDroppedLinkAndHubRestart(t *testing.T) {
 	srv1.startAttachers(ctx)
 	waitForWorkerOnline(t, srv1.Service(), wid)
 
+	// A direct task runs as a process on the daemon (an orchestrator's would be an agent
+	// chat, whose mock turn ends at once), so there is a live session to keep.
 	disp, err := srv1.Service().DispatchTask(ctx, DispatchRequest{
-		Agent: "mock", RepoPath: t.TempDir(), Prompt: "WAIT_INPUT", Mode: protocol.TaskModeInteractive,
+		Agent: "mock", RepoPath: t.TempDir(), Prompt: "WAIT_INPUT", Mode: protocol.TaskModeInteractive, Origin: protocol.TaskOriginDirect,
 	})
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -34,6 +35,8 @@ func (c ControllerConfig) Validate() error {
 	}
 	if strings.TrimSpace(c.DBPath) == "" {
 		errs = append(errs, errors.New("db_path must not be empty"))
+	} else if !filepath.IsAbs(c.DBPath) {
+		errs = append(errs, fmt.Errorf("db_path %q is not absolute", c.DBPath))
 	}
 	if c.PublicURL != "" {
 		if err := validateURL("public_url", c.PublicURL, "http", "https"); err != nil {

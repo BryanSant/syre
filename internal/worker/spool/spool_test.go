@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -709,5 +710,68 @@ func TestBoundsAndStatusUseLastWrittenSeqNotReservation(t *testing.T) {
 	}
 	if st := s.Status(); st.LastSeq != 0 || st.AckedSeq != 0 {
 		t.Fatalf("post-reset status = %+v, want LastSeq=0 AckedSeq=0", st)
+	}
+}
+
+// TestBindHubSurvivesABrieflyHeldStateFile: another process holding spool.json open (on
+// Windows that refuses the replace) only delays the bind; it is durable afterwards.
+func TestBindHubSurvivesABrieflyHeldStateFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "w1")
+	c := newClock()
+	s := open(t, dir, c, nil)
+	f, err := os.Open(filepath.Join(dir, "spool.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		f.Close()
+	}()
+	if _, err := s.BindHub("hub-A"); err != nil {
+		t.Fatalf("bind while the state file is held: %v", err)
+	}
+	if err := s.Status().Err; err != nil {
+		t.Fatalf("status error after a successful bind: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s2 := open(t, dir, c, nil)
+	defer s2.Close()
+	if s2.HubID() != "hub-A" {
+		t.Fatalf("hub id after reopen %q, want hub-A", s2.HubID())
+	}
+}
+
+// TestBindHubHeldStateFileFailsCleanly: a hold that outlasts the retry fails the bind
+// with a visible error, keeps the previous state (unbound) in memory and on disk, and a
+// later bind succeeds.
+func TestBindHubHeldStateFileFailsCleanly(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("an open file never blocks a rename outside Windows")
+	}
+	dir := filepath.Join(t.TempDir(), "w1")
+	c := newClock()
+	s := open(t, dir, c, nil)
+	defer s.Close()
+	epoch := s.Epoch()
+	f, err := os.Open(filepath.Join(dir, "spool.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.BindHub("hub-A")
+	f.Close()
+	if err == nil {
+		t.Fatal("bind succeeded while the state file was held throughout")
+	}
+	if s.HubID() != "" || s.Status().Err == nil {
+		t.Fatalf("after a failed bind: hub=%q status err=%v, want unbound with an error", s.HubID(), s.Status().Err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "spool.json"))
+	if !strings.Contains(string(raw), epoch) || strings.Contains(string(raw), "hub-A") {
+		t.Fatalf("state file after a failed bind: %s", raw)
+	}
+	if _, err := s.BindHub("hub-A"); err != nil || s.HubID() != "hub-A" {
+		t.Fatalf("bind after release: hub=%q err=%v", s.HubID(), err)
 	}
 }

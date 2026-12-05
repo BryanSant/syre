@@ -199,7 +199,7 @@ func TestLocalDaemonNewerAttachReplacesOlder(t *testing.T) {
 // A different hub is rejected with HTTP 409 Conflict while another hub holds the active
 // session; once the first hub disconnects, the second hub can attach.
 func TestLocalDaemonRejectsSecondHubWhileAttached(t *testing.T) {
-	_, path, _ := startLocalDaemon(t)
+	d, path, _ := startLocalDaemon(t)
 	c1 := attachLocal(t, path, "hub-a")
 	helloOf(t, c1)
 
@@ -234,9 +234,11 @@ func TestLocalDaemonRejectsSecondHubWhileAttached(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 
-	// Once hub-a detaches, hub-b can attach cleanly.
+	// Once hub-a detaches, hub-b can attach cleanly. The daemon lets go of hub-a's
+	// session when its side of the connection has ended, a moment after hub-a's.
 	_ = c1.conn.Close(websocket.StatusNormalClosure, "bye")
 	<-c1.done
+	waitUntil(t, 5*time.Second, "the daemon to let go of hub-a", func() bool { return d.attachedOtherHub("hub-b") == "" })
 	c2 := attachLocal(t, path, "hub-b")
 	helloOf(t, c2)
 }

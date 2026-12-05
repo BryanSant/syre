@@ -387,6 +387,10 @@ type WorkerInfo struct {
 	// TransferPubKey is the daemon's transfer-channel public key ("ssh-ed25519 AAAA...",
 	// SYR-DRQAZ). Only the public half: the private key never leaves the machine.
 	TransferPubKey string `json:"transfer_pubkey,omitempty"`
+	// ChatAgents are the agents this daemon runs as structured agent chats (it has a chat
+	// engine for them). The hub decides from it whether work runs as a chat or as a PTY
+	// task, so the decision never waits for the agent capability report.
+	ChatAgents []string `json:"chat_agents,omitempty"`
 }
 
 // ActiveTaskInfo is sent in worker.hello so the controller can re-adopt in-flight tasks on restart.
