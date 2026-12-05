@@ -144,6 +144,13 @@ categories Autopilot reasons about):
 | `done` | closed | Done |
 | `failed`, `canceled` | closed | Done (filtered) |
 
+An issue the user works on by hand runs through its direct sessions (work-context.md): a
+terminal, or an agent chat started on it, moves it to `running` when it starts and keeps it
+there until the session ends (a terminal's exit; a chat's stop, deletion, canceled task or
+removed machine, never a turn's end). The last one to end moves it to `review` when the
+sessions left changes, to `awaiting_decision` when that session failed, else back where it
+came from. Autopilot's runs and orchestrator-dispatched chats keep their per-turn lifecycle.
+
 An issue is *dispatchable* by Autopilot when status is `ready`, every `blocked_by` issue is
 `done` (or `review` when the project enables optimistic chaining), it has at least one repo
 binding, no hold applies, it has no active lease, and `assignee` is empty or `agent/syre`

@@ -171,7 +171,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	// from the New session dialog is (direct_issue.go).
 	var direct *store.Task
 	if cs.Backend == store.ChatBackendAgent && cs.IssueID != "" && cs.TaskID == "" && !cs.FleetTools {
-		t, err := s.hub.newDirectChatTask(ctx, cs, body.RepoID)
+		t, err := s.hub.newDirectChatTask(ctx, cs, body.RepoID, protocol.TaskStatusIdle)
 		if err != nil {
 			return cs, wrapErr(err)
 		}
@@ -295,7 +295,7 @@ func (s *Server) handleDeleteChatSession(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// The user's session on an issue ends with its chat: the issue moves on.
-	s.hub.endDirectChatSession(r.Context(), cs, "chat deleted")
+	s.hub.endDirectChatSession(r.Context(), cs, protocol.TaskStatusCompleted, "chat deleted")
 	// The row (and its token hash) is gone; drop the in-memory token, end any
 	// pending ask_user and close the engine.
 	s.hub.forgetChat(id, cs.WorkerID)

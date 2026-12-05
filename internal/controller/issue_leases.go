@@ -986,6 +986,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		d.Attempt = max(tk.Attempt, 1)
 		if task != nil {
 			mergeTaskFollowupsIntoDigest(&d, task.Followups)
+			keepDirectChatChanges(*task, &d)
 			if b, err := json.Marshal(&d, protocol.JSONOptions); err == nil {
 				_ = h.store.UpdateTaskDigest(ctx, task.ID, string(b))
 			}
@@ -994,9 +995,9 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 	}
 
 	// The user's own session on the issue moves it only when it starts and ends
-	// (direct_issue.go): its turns end its task, as for any chat-backed task.
-	if task != nil && task.ParentChatID == cs.ID && isDirectIssueSession(*task) {
-		h.syncTaskFromChatEvent(ctx, cs, ev)
+	// (direct_issue.go): its turns only run and idle its task.
+	if task != nil && task.ParentChatID == cs.ID && isDirectChatSession(*task) {
+		h.syncDirectChatSession(ctx, cs, *task, ev)
 		return
 	}
 

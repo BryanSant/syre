@@ -158,6 +158,9 @@ const LANE_KEY = 'syre.plan.lanes';
                         </span>
                         <span class="block mt-1 fs-12.5 text-[var(--sy-text)] line-clamp-2">{{ card.title }}</span>
                         @if (card.kind === 'issue') {
+                          @if (card.waiting) {
+                            <span class="block mt-0.5 fs-11 text-[var(--sy-amber)]" data-testid="card-waiting">Waiting for you</span>
+                          }
                           @if (card.leaseMachine || card.leaseAgent) {
                             <span class="block mt-0.5 fs-11 text-[var(--sy-text-muted)] truncate" data-testid="lease">{{ leaseLine(card) }}</span>
                           }
@@ -225,7 +228,7 @@ const LANE_KEY = 'syre.plan.lanes';
                     <td class="text-[var(--sy-text-secondary)]">{{ card.priority === 'P0' || (card.work && work.isExpedited(card.id)) ? '⚑ ' : '' }}{{ card.laneName }}</td>
                     <td class="text-[var(--sy-text-secondary)]">{{ card.agent }}</td>
                     <td class="text-[var(--sy-text-secondary)]">{{ card.machine || card.leaseMachine }}</td>
-                    <td class="text-[var(--sy-text-muted)] max-w-[320px] truncate">{{ card.digest || card.now }}</td>
+                    <td class="text-[var(--sy-text-muted)] max-w-[320px] truncate">{{ card.waiting ? 'Waiting for you' : card.digest || card.now }}</td>
                   </tr>
                 }
               </tbody>
@@ -377,6 +380,7 @@ export class PlanViewComponent {
       workers: this.fleet.workersById(),
       tasks: this.fleet.tasks(),
       adHoc: this.work.items(),
+      taskActivity: (id) => this.work.taskActivity(id),
       expedited: (id) => this.work.isExpedited(id),
       laneBy: this.laneBy(),
       showBacklog: this.showBacklog(),

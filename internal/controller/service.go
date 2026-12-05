@@ -1398,8 +1398,9 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 	}
 	if hasLinkedChat {
 		audit("Canceled chat-backed task")
-		_, _ = h.StopChatWithGrace(ctx, linkedChat.ID, graceS)
+		// Canceled before its chat stops, so the session it backs ends canceled.
 		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled", "", nil, cause)
+		_, _ = h.StopChatWithGrace(ctx, linkedChat.ID, graceS)
 		hold()
 		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}

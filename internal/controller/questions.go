@@ -788,7 +788,7 @@ func (h *Hub) derivedBlocks(ctx context.Context, cs store.ChatSession) []string 
 	if cs.FleetTools {
 		out = append(out, "the orchestrator (fleet coordination)")
 	}
-	if n := h.liveTasksOf(ctx, cs.ID); n > 0 {
+	if n := h.liveTasksOf(ctx, cs); n > 0 {
 		out = append(out, fmt.Sprintf("%d live task(s) dispatched by %s", n, cs.SID))
 	}
 	if issueID := strings.TrimSpace(h.chatIssueID(ctx, cs)); issueID != "" {
@@ -867,14 +867,15 @@ func appendUniqueStrings(dst []string, extra ...string) []string {
 	return out
 }
 
-func (h *Hub) liveTasksOf(ctx context.Context, chatID string) int {
+// liveTasksOf counts the live tasks cs dispatched (not the one that backs cs itself).
+func (h *Hub) liveTasksOf(ctx context.Context, cs store.ChatSession) int {
 	tasks, err := h.store.ListTasks(ctx, "", "", 500)
 	if err != nil {
 		return 0
 	}
 	n := 0
 	for _, t := range tasks {
-		if t.ParentChatID == chatID && !protocol.IsTerminalTaskStatus(t.Status) {
+		if t.ParentChatID == cs.ID && t.ID != cs.TaskID && !protocol.IsTerminalTaskStatus(t.Status) {
 			n++
 		}
 	}

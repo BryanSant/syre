@@ -155,12 +155,12 @@ func (f *placementFleet) worker(id string) (store.Worker, bool) {
 //
 //   - its PTY tasks: the heartbeat's active tasks, and the tasks sent to it since;
 //   - its chat-backed tasks that have not ended: the Orchestrator's one-shot work run
-//     as an agent chat, autopilot's issue runs, and the task behind a chat the user
-//     started on an issue (direct_issue.go);
+//     as an agent chat and autopilot's issue runs;
 //   - the issues leased to it (the lease's task; one slot with the run's task).
 //
-// A plain chat the user opened, with no task behind it, takes no slot: the design is
-// silent on it and placement never counted one. (The vault's run slots are a separate
+// A chat the user opened takes no slot, with or without an issue (the task behind a chat
+// started on an issue stays open for the life of the chat: direct_issue.go): the design
+// is silent on user chats and placement never counted one. (The vault's run slots are a separate
 // count: docs/design/credential-vault.md.)
 func (h *Hub) slotUse(ctx context.Context) map[string]int {
 	held := h.slotHolders(ctx)

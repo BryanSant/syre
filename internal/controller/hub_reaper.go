@@ -110,6 +110,12 @@ func (h *Hub) handleOrphanTasks(ctx context.Context, workerID string) {
 		if h.isTaskLeasedIssue(ctx, t) {
 			continue
 		}
+		// The user's open chat session outlives its machine's absence: the chat takes
+		// turns again when the machine is back (a turn it lost fails then, in the chat:
+		// failInterruptedChats), and ends when the machine is removed.
+		if isDirectChatSession(t) {
+			continue
+		}
 		h.forgetTask(t.ID)
 		// Passively discovered external sessions should never turn red ("failed") on daemon disconnect.
 		if t.Origin == protocol.TaskOriginExternal {

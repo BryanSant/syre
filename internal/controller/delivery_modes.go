@@ -63,18 +63,23 @@ func taskHasGitChanges(t store.Task) bool {
 		if strings.TrimSpace(t.DigestJSON) == "" || json.Unmarshal([]byte(t.DigestJSON), &d, protocol.JSONOptions) != nil {
 			return false
 		}
-		for _, line := range d.Git {
-			if strings.TrimSpace(line) != "" {
-				return true
-			}
-		}
-		return false
+		return digestHasChanges(d)
 	}
 	var g protocol.GitSummary
 	if err := json.Unmarshal([]byte(t.GitSummaryJSON), &g, protocol.JSONOptions); err != nil {
 		return false
 	}
 	return len(g.Commits) > 0 || strings.TrimSpace(g.DiffStat) != "" || len(g.DirtyFiles) > 0
+}
+
+// digestHasChanges reports whether a run digest names changes (a non-empty git line).
+func digestHasChanges(d protocol.RunDigest) bool {
+	for _, line := range d.Git {
+		if strings.TrimSpace(line) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Hub) deliveryClock() time.Time {

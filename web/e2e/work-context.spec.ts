@@ -447,7 +447,7 @@ test.describe('Work context (desktop)', () => {
     const sent = posts.at(-1)!.postDataJSON() as Record<string, unknown>;
     expect(sent['new_task']).toEqual({ title, repo_ids: [fx.repo.id] });
     expect(sent).toMatchObject({ project_id: fx.project.id, repo_id: fx.repo.id, branch, use_worktree: true, agent: 'mock' });
-    const body = (await res.json()) as { id: string; issue_id?: string; worker_id?: string };
+    const body = (await res.json()) as { id: string; sid: string; issue_id?: string; task_id?: string; worker_id?: string };
     chats.push(body.id);
     expect(body.worker_id).toBe(fx.box.id);
     await expect(d).toHaveCount(0);
@@ -471,6 +471,30 @@ test.describe('Work context (desktop)', () => {
     const panel = issuePanel(page);
     await expect(panel).toHaveAttribute('data-issue', tk.issue.sid);
     await expect(panel.getByTestId('issue-repos')).toContainText(fx.repo.name);
+
+    // The chat is one session on the issue for as long as it is open: the agent's reply
+    // leaves the card in Running, waiting for you, and stopping the chat settles it (back
+    // to the backlog: the turn changed nothing).
+    expect(body.task_id).toBeTruthy();
+    const session = async () => (await hub<{ status: string }>(env, 'GET', `/api/tasks/${body.task_id}`)).status;
+    expect(await session()).toBe('idle');
+    await page.goto(`${env.baseURL}/work/${body.sid}`);
+    const composer = page.locator('sy-session-tab').getByTestId('composer-input');
+    await composer.fill('Have a look around');
+    await composer.press('Enter');
+    // The agent replied (the turn ended) and the session waits for the user.
+    await expect.poll(async () => (await hub<{ status: string }>(env, 'GET', `/api/chats/${body.id}`)).status, { timeout: 20_000 }).toBe('done');
+    expect(await session()).toBe('idle');
+    await page.goto(`${env.baseURL}/plan`);
+    await expect(card).toContainText(title);
+    await expect.poll(() => card.evaluate((el) => el.closest('[data-cell]')?.getAttribute('data-cell') ?? '')).toBe('running');
+    await expect(card.getByTestId('card-waiting')).toHaveText('Waiting for you');
+    expect((await hub<{ issue: { status: string } }>(env, 'GET', `/api/issues/${body.issue_id}`)).issue.status).toBe('running');
+
+    await hub(env, 'POST', `/api/chats/${body.id}/stop`, { grace_s: 1 });
+    await expect.poll(async () => (await hub<{ issue: { status: string } }>(env, 'GET', `/api/issues/${body.issue_id}`)).issue.status).toBe('backlog');
+    await expect(card).toHaveCount(0); // the backlog column is hidden
+    expect(await session()).toBe('completed');
   });
 
   test("a chat's Terminal opens a shell on its machine in the chat's folder at once", async ({ page }) => {

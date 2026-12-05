@@ -1,4 +1,4 @@
-import { DEFAULT_WORK_NAME } from '../models/activity.models';
+import { DEFAULT_WORK_NAME, SessionActivity } from '../models/activity.models';
 import { Hold } from '../models/control.models';
 import { ChatSession, DEFAULT_PROJECT_ID, GitSummary, Project, Repo, Task, Worker, unambiguousRepoProjectId } from '../models/syre.models';
 import { QuestionView, isPending } from '../models/question.models';
@@ -102,10 +102,29 @@ export function observedClientLabel(client: string | undefined): string | undefi
   return c.length > 40 ? c.slice(0, 39) + '…' : c;
 }
 
-/** Whether a task takes one of its machine's slots (observed sessions never do). */
-export function occupiesSlot(t: Pick<Task, 'status' | 'origin'>): boolean {
-  if (t.origin === 'external' || t.origin === 'scratch') return false;
+/**
+ * Whether a task backs a chat the user started on an issue: the chat's session, open for
+ * the chat's life (running during a turn, idle between turns). It holds no slot of its
+ * own: its turns count through the chat, as every chat's do.
+ */
+export function isDirectChatSession(t: Partial<Pick<Task, 'mode' | 'origin'>>): boolean {
+  return t.mode === 'chat' && t.origin === 'direct';
+}
+
+/** Whether a task takes one of its machine's slots (observed sessions and chats' sessions never do). */
+export function occupiesSlot(t: Pick<Task, 'status' | 'origin'> & Partial<Pick<Task, 'mode'>>): boolean {
+  if (t.origin === 'external' || t.origin === 'scratch' || isDirectChatSession(t)) return false;
   return t.status === 'assigned' || t.status === 'running' || t.status === 'waiting_input' || t.status === 'idle';
+}
+
+/**
+ * Whether a live session sits waiting for the user rather than working: a chat between
+ * turns (its task idle), an agent in a terminal at its prompt (waiting_input), or a shell
+ * with no command running (its activity, when known, is not working).
+ */
+export function sessionWaitsForUser(t: Pick<Task, 'status' | 'agent'>, activity?: SessionActivity): boolean {
+  if (t.status === 'idle' || t.status === 'waiting_input') return true;
+  return t.status === 'running' && t.agent === 'shell' && activity?.state !== 'working';
 }
 
 /** Whether a chat's status actively occupies a machine concurrency slot (not idle/done/failed/cancelled/suspended, even with open questions). */
@@ -130,7 +149,7 @@ export function isManagedChatItem(it: Pick<WorkItem, 'kind' | 'origin' | 'chat'>
 
 /** Active concurrency slot count per worker id across tasks and agent chats. */
 export function countWorkerSlots(
-  tasks: readonly Pick<Task, 'id' | 'worker_id' | 'status' | 'origin'>[],
+  tasks: readonly (Pick<Task, 'id' | 'worker_id' | 'status' | 'origin'> & Partial<Pick<Task, 'mode'>>)[],
   items: readonly Pick<WorkItem, 'kind' | 'occupiesSlot' | 'workerId' | 'chat'>[],
 ): Map<string, number> {
   const chatTaskIds = new Set<string>();
@@ -257,6 +276,8 @@ function taskNow(t: Task, w: Worker | undefined): string {
       return `Starting on ${w?.name ?? 'its machine'}`;
     case 'waiting_input':
       return 'Waiting for your input';
+    case 'idle':
+      return 'Open, waiting for you';
     case 'suspended':
       return t.suspended_by === 'pause' ? 'Paused by Pause everything' : 'Suspended: processes frozen';
     case 'completed':

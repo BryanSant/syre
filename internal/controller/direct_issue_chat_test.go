@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,9 +13,9 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// An agent chat the user starts on an issue is a direct session on it, with the same
-// lifecycle as a terminal or agent session started on it (direct_issue.go): the issue
-// runs while the chat's work runs and moves on when it ends.
+// An agent chat the user starts on an issue is one direct session on it for the life of
+// the chat (direct_issue.go): the issue runs from the chat's creation until the chat is
+// stopped, deleted, its task canceled or its machine removed, whatever its turns do.
 
 type directChatHarness struct {
 	cs    *chatServer
@@ -82,6 +83,35 @@ func (d *directChatHarness) endTurn(t *testing.T, chat store.ChatSession, turn, 
 	d.fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: chat.ID, TurnID: turn, Kind: protocol.EventTurnEnd, StopReason: stopReason, Digest: dig})
 }
 
+// failTurn reports a turn that failed with an error: the chat stays open and usable.
+func (d *directChatHarness) failTurn(t *testing.T, chat store.ChatSession, turn string) {
+	t.Helper()
+	d.fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: chat.ID, TurnID: turn, Kind: protocol.EventError,
+		Error: &protocol.AgentChatError{Kind: protocol.ErrKindExit, Message: "the agent exited", Retryable: true}})
+}
+
+// fullTurn runs one turn to its end and waits for the session to be idle again.
+func (d *directChatHarness) fullTurn(t *testing.T, chat store.ChatSession, git map[string]string) {
+	t.Helper()
+	turn := d.turn(t, chat, "go")
+	d.waitTask(t, d.taskOf(t, chat), protocol.TaskStatusRunning)
+	d.endTurn(t, chat, turn, "end_turn", git)
+	d.waitTask(t, d.taskOf(t, chat), protocol.TaskStatusIdle)
+}
+
+// taskOf is the task backing the chat's current session.
+func (d *directChatHarness) taskOf(t *testing.T, chat store.ChatSession) string {
+	t.Helper()
+	return mustSession(t, d.cs.st, chat.ID).TaskID
+}
+
+func (d *directChatHarness) stop(t *testing.T, chat store.ChatSession) {
+	t.Helper()
+	if code, raw := d.cs.api(t, http.MethodPost, "/api/chats/"+chat.ID+"/stop", map[string]any{"grace_s": 1}); code != http.StatusOK {
+		t.Fatalf("stop chat: %d %s", code, raw)
+	}
+}
+
 func (d *directChatHarness) waitIssue(t *testing.T, id, want string) store.Issue {
 	t.Helper()
 	var tk store.Issue
@@ -93,12 +123,15 @@ func (d *directChatHarness) waitIssue(t *testing.T, id, want string) store.Issue
 	return tk
 }
 
-func (d *directChatHarness) waitTask(t *testing.T, id, want string) {
+func (d *directChatHarness) waitTask(t *testing.T, id, want string) store.Task {
 	t.Helper()
+	var task store.Task
 	waitFor(t, 5*time.Second, "task to be "+want, func() bool {
 		got, err := d.cs.st.GetTask(context.Background(), id)
+		task = got
 		return err == nil && got.Status == want
 	})
+	return task
 }
 
 // lastComment waits for the comment the session's end writes (after it moves the
@@ -117,6 +150,14 @@ func (d *directChatHarness) lastComment(t *testing.T, id string) string {
 	return body
 }
 
+// noComments asserts no session ended on the issue (its end writes a comment).
+func (d *directChatHarness) noComments(t *testing.T, id string) {
+	t.Helper()
+	if cms, err := d.cs.st.ListIssueComments(context.Background(), id); err != nil || len(cms) > 0 {
+		t.Fatalf("issue comments %v (%v): no session should have ended", cms, err)
+	}
+}
+
 func (d *directChatHarness) readyIssue(t *testing.T, title string) store.Issue {
 	t.Helper()
 	tk, err := d.cs.st.CreateIssue(context.Background(), store.Issue{ProjectID: d.proj.ID, Kind: store.IssueKindFeature, Title: title, Status: store.IssueStatusReady})
@@ -126,11 +167,45 @@ func (d *directChatHarness) readyIssue(t *testing.T, title string) store.Issue {
 	return tk
 }
 
+// watchIssue samples the issue's status until the returned func is called, which
+// returns every status it saw.
+func (d *directChatHarness) watchIssue(t *testing.T, id string) func() map[string]bool {
+	t.Helper()
+	seen := map[string]bool{}
+	var mu sync.Mutex
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			if tk, err := d.cs.st.GetIssue(context.Background(), id); err == nil {
+				mu.Lock()
+				seen[tk.Status] = true
+				mu.Unlock()
+			}
+			select {
+			case <-done:
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
+		}
+	}()
+	return func() map[string]bool {
+		close(done)
+		<-stopped
+		mu.Lock()
+		defer mu.Unlock()
+		return seen
+	}
+}
+
 var chatChanges = map[string]string{"syre": "2 files, +10"}
 
-// A new task's chat runs it at once, as the direct session it is, and its work's end
-// moves it to review when it left changes.
-func TestDirectChatNewTaskRunsAndEndsInReview(t *testing.T) {
+// A new task's chat runs it at once, as an open session that waits for the user. Every
+// turn runs the session and leaves it open: the issue stays running throughout and the
+// task is idle between turns, with when the last turn ended and when the agent was last
+// active recorded. Stopping the chat ends the session once, judged over all its turns.
+func TestDirectChatSessionStaysRunningAcrossTurns(t *testing.T) {
 	t.Parallel()
 	d := newDirectChatHarness(t)
 	chat := d.start(t, "Speed up the board load", "")
@@ -141,108 +216,266 @@ func TestDirectChatNewTaskRunsAndEndsInReview(t *testing.T) {
 	}
 	task := mustTask(t, d.cs.st, chat.TaskID)
 	if task.Origin != protocol.TaskOriginDirect || task.Mode != "chat" || task.ParentChatID != chat.ID ||
-		task.IssueID != chat.IssueID || task.Status != protocol.TaskStatusRunning || task.IssueFrom != store.IssueStatusBacklog ||
-		task.RepoID != d.repos[0].ID || task.Branch != "feat/direct-chat" {
-		t.Fatalf("direct chat task = %+v", task)
+		task.IssueID != chat.IssueID || task.Status != protocol.TaskStatusIdle || task.IssueFrom != store.IssueStatusBacklog ||
+		task.RepoID != d.repos[0].ID || task.Branch != "feat/direct-chat" || task.TurnEndedAt != nil {
+		t.Fatalf("direct chat task before its first turn = %+v", task)
 	}
 
-	turn := d.turn(t, chat, "Make it faster")
-	d.endTurn(t, chat, turn, "end_turn", chatChanges)
+	seen := d.watchIssue(t, chat.IssueID)
+	before := time.Now().UTC()
+	d.fullTurn(t, chat, chatChanges)
+	task = mustTask(t, d.cs.st, chat.TaskID)
+	if task.TurnEndedAt == nil || task.TurnEndedAt.Before(before.Add(-time.Second)) || task.AgentActiveAt == nil {
+		t.Fatalf("after a turn: turn_ended_at %v agent_active_at %v, want both set", task.TurnEndedAt, task.AgentActiveAt)
+	}
+	d.fullTurn(t, chat, nil) // a later turn that reports no changes
+	turn := d.turn(t, chat, "one more")
+	d.failTurn(t, chat, turn) // a failed turn leaves the chat open
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusIdle)
+	d.fullTurn(t, chat, nil)
+	if got := seen(); len(got) != 1 || !got[store.IssueStatusRunning] {
+		t.Fatalf("issue statuses during the session: %v, want running only", got)
+	}
+	if mustSession(t, d.cs.st, chat.ID).TaskID != chat.TaskID {
+		t.Fatal("turns of one session started another")
+	}
+	d.noComments(t, chat.IssueID)
+
+	d.stop(t, chat)
 	d.waitIssue(t, chat.IssueID, store.IssueStatusReview)
 	d.waitTask(t, chat.TaskID, protocol.TaskStatusCompleted)
-	if c := d.lastComment(t, chat.IssueID); !strings.Contains(c, "with changes to review") {
+	if c := d.lastComment(t, chat.IssueID); !strings.Contains(c, "ended with changes to review") {
 		t.Fatalf("comment %q: want it to say why", c)
 	}
 }
 
-// Without changes the issue goes back where it came from; the next turn works on it
-// again, from where the last one left it.
-func TestDirectChatTurnsWithoutChangesAndResume(t *testing.T) {
-	t.Parallel()
-	d := newDirectChatHarness(t)
-	ready := d.readyIssue(t, "Ready one")
-	chat := d.start(t, "", ready.ID)
-	d.waitIssue(t, ready.ID, store.IssueStatusRunning)
-	if from := mustTask(t, d.cs.st, chat.TaskID).IssueFrom; from != store.IssueStatusReady {
-		t.Fatalf("issue_from = %q, want ready", from)
-	}
-
-	turn := d.turn(t, chat, "Look around")
-	d.endTurn(t, chat, turn, "end_turn", nil)
-	d.waitIssue(t, ready.ID, store.IssueStatusReady)
-	if c := d.lastComment(t, ready.ID); !strings.Contains(c, "without changes") {
-		t.Fatalf("comment %q", c)
-	}
-
-	turn = d.turn(t, chat, "Now change it")
-	d.waitIssue(t, ready.ID, store.IssueStatusRunning)
-	d.waitTask(t, chat.TaskID, protocol.TaskStatusRunning)
-	d.endTurn(t, chat, turn, "end_turn", chatChanges)
-	d.waitIssue(t, ready.ID, store.IssueStatusReview)
-
-	// Reopened from review: running, then review again.
-	turn = d.turn(t, chat, "One more thing")
-	d.waitIssue(t, ready.ID, store.IssueStatusRunning)
-	if from := mustTask(t, d.cs.st, chat.TaskID).IssueFrom; from != store.IssueStatusReview {
-		t.Fatalf("issue_from after reopening = %q, want review", from)
-	}
-	d.endTurn(t, chat, turn, "end_turn", nil)
-	d.waitIssue(t, ready.ID, store.IssueStatusReview)
-}
-
-// A stopped turn is a stopped session: back where it came from. A failed one needs the
-// user (awaiting_decision), never failed.
-func TestDirectChatStoppedOrFailedTurn(t *testing.T) {
-	t.Parallel()
-	d := newDirectChatHarness(t)
-	chat := d.start(t, "Never mind", "")
-	turn := d.turn(t, chat, "go")
-	d.endTurn(t, chat, turn, "cancelled", nil)
-	d.waitIssue(t, chat.IssueID, store.IssueStatusBacklog)
-	if c := d.lastComment(t, chat.IssueID); !strings.Contains(c, "was stopped") {
-		t.Fatalf("comment %q: want it to say the session was stopped", c)
-	}
-
-	other := d.start(t, "Try the thing", "")
-	turn = d.turn(t, other, "go")
-	d.fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: other.ID, TurnID: turn, Kind: protocol.EventError,
-		Error: &protocol.AgentChatError{Kind: protocol.ErrKindExit, Message: "the agent exited"}})
-	d.waitIssue(t, other.IssueID, store.IssueStatusAwaitingDecision)
-	d.waitTask(t, other.TaskID, protocol.TaskStatusFailed)
-}
-
-// Stopping the chat, canceling its task or deleting it ends the session, idle or not.
-func TestDirectChatStopCancelOrDeleteEndsTheSession(t *testing.T) {
+// Stopping the chat, canceling its task or deleting it ends the session and settles the
+// issue: review when any turn left changes, else back where it came from. A failed turn
+// followed by a good one is no failed session.
+func TestDirectChatStopCancelOrDeleteSettles(t *testing.T) {
 	t.Parallel()
 	d := newDirectChatHarness(t)
 
+	// Stopped between turns, nothing changed: back to ready.
 	stopped := d.readyIssue(t, "Stopped")
 	chat := d.start(t, "", stopped.ID)
 	d.waitIssue(t, stopped.ID, store.IssueStatusRunning)
-	if code, raw := d.cs.api(t, http.MethodPost, "/api/chats/"+chat.ID+"/stop", map[string]any{"grace_s": 1}); code != http.StatusOK {
-		t.Fatalf("stop chat: %d %s", code, raw)
-	}
+	d.fullTurn(t, chat, nil)
+	d.stop(t, chat)
 	d.waitIssue(t, stopped.ID, store.IssueStatusReady)
-	d.waitTask(t, chat.TaskID, protocol.TaskStatusCanceled)
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusCompleted)
+	if c := d.lastComment(t, stopped.ID); !strings.Contains(c, "ended without changes") {
+		t.Fatalf("comment %q", c)
+	}
 
+	// Its task canceled after a turn that left changes: review.
 	canceled := d.readyIssue(t, "Canceled")
 	chat = d.start(t, "", canceled.ID)
-	d.waitIssue(t, canceled.ID, store.IssueStatusRunning)
+	d.fullTurn(t, chat, chatChanges)
 	if code, raw := d.cs.api(t, http.MethodPost, "/api/tasks/"+chat.TaskID+"/cancel", map[string]any{}); code != http.StatusOK {
 		t.Fatalf("cancel task: %d %s", code, raw)
 	}
-	d.waitIssue(t, canceled.ID, store.IssueStatusReady)
+	d.waitIssue(t, canceled.ID, store.IssueStatusReview)
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusCanceled)
+	if c := d.lastComment(t, canceled.ID); !strings.Contains(c, "was stopped with changes to review") {
+		t.Fatalf("comment %q", c)
+	}
 
+	// Deleted mid-turn, nothing changed: the turn was interrupted, back to backlog.
 	deleted := d.start(t, "Delete me", "")
-	d.turn(t, deleted, "go") // deleted mid-turn
+	d.turn(t, deleted, "go")
+	d.waitTask(t, deleted.TaskID, protocol.TaskStatusRunning)
 	if code, raw := d.cs.api(t, http.MethodDelete, "/api/chats/"+deleted.ID, nil); code != http.StatusOK {
 		t.Fatalf("delete chat: %d %s", code, raw)
 	}
 	d.waitIssue(t, deleted.IssueID, store.IssueStatusBacklog)
 	d.waitTask(t, deleted.TaskID, protocol.TaskStatusCanceled)
-	if c := d.lastComment(t, deleted.IssueID); !strings.Contains(c, "was stopped") {
+	if c := d.lastComment(t, deleted.IssueID); !strings.Contains(c, "was stopped without changes") {
 		t.Fatalf("comment %q", c)
 	}
+
+	// A failed turn, then a good one with changes: review, not awaiting_decision.
+	recovered := d.readyIssue(t, "Recovered")
+	chat = d.start(t, "", recovered.ID)
+	turn := d.turn(t, chat, "go")
+	d.failTurn(t, chat, turn)
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusIdle)
+	d.waitIssue(t, recovered.ID, store.IssueStatusRunning)
+	d.fullTurn(t, chat, chatChanges)
+	d.stop(t, chat)
+	d.waitIssue(t, recovered.ID, store.IssueStatusReview)
+
+	// A failed turn, then a good one without changes: back to ready.
+	retried := d.readyIssue(t, "Retried")
+	chat = d.start(t, "", retried.ID)
+	turn = d.turn(t, chat, "go")
+	d.failTurn(t, chat, turn)
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusIdle)
+	d.fullTurn(t, chat, nil)
+	d.stop(t, chat)
+	d.waitIssue(t, retried.ID, store.IssueStatusReady)
+}
+
+// A chat whose machine is removed can take no turn there: its session fails, as a
+// terminal session its machine lost does, and the issue needs the user (or review, when
+// the session left changes).
+func TestDirectChatSessionFailsWhenItsMachineIsRemoved(t *testing.T) {
+	t.Parallel()
+	d := newDirectChatHarness(t)
+	idle := d.readyIssue(t, "Idle on a removed machine")
+	changed := d.readyIssue(t, "Changed on a removed machine")
+	a := d.start(t, "", idle.ID)
+	b := d.start(t, "", changed.ID)
+	d.fullTurn(t, a, nil)
+	d.fullTurn(t, b, chatChanges)
+
+	if code, raw := d.cs.api(t, http.MethodDelete, "/api/workers/w1", nil); code != http.StatusOK {
+		t.Fatalf("remove machine: %d %s", code, raw)
+	}
+	d.waitIssue(t, idle.ID, store.IssueStatusAwaitingDecision)
+	d.waitTask(t, a.TaskID, protocol.TaskStatusFailed)
+	if c := d.lastComment(t, idle.ID); !strings.Contains(c, "failed") {
+		t.Fatalf("comment %q", c)
+	}
+	d.waitIssue(t, changed.ID, store.IssueStatusReview)
+}
+
+// A turn in a chat whose session ended starts a new session: a new task, and the issue
+// runs again from where the last session left it.
+func TestDirectChatTurnAfterTheSessionEndedStartsANewOne(t *testing.T) {
+	t.Parallel()
+	d := newDirectChatHarness(t)
+	ready := d.readyIssue(t, "Again")
+	chat := d.start(t, "", ready.ID)
+	d.stop(t, chat)
+	d.waitIssue(t, ready.ID, store.IssueStatusReady)
+
+	turn := d.turn(t, chat, "one more thing")
+	d.waitIssue(t, ready.ID, store.IssueStatusRunning)
+	next := d.taskOf(t, chat)
+	if next == chat.TaskID {
+		t.Fatal("the new session reused the ended one's task")
+	}
+	nt := d.waitTask(t, next, protocol.TaskStatusRunning)
+	if nt.IssueFrom != store.IssueStatusReady || !isDirectChatSession(nt) || nt.ParentChatID != chat.ID || nt.RepoID != d.repos[0].ID {
+		t.Fatalf("new session task = %+v", nt)
+	}
+	if old := mustTask(t, d.cs.st, chat.TaskID); old.Status != protocol.TaskStatusCompleted {
+		t.Fatalf("ended session's task is %s again", old.Status)
+	}
+	d.endTurn(t, chat, turn, "end_turn", chatChanges)
+	d.waitTask(t, next, protocol.TaskStatusIdle)
+	d.waitIssue(t, ready.ID, store.IssueStatusRunning)
+	d.stop(t, chat)
+	d.waitIssue(t, ready.ID, store.IssueStatusReview)
+}
+
+// Two sessions on one issue (two chats, or a chat and a terminal): the issue settles when
+// the last one ends.
+func TestDirectChatTwoSessionsOnOneIssue(t *testing.T) {
+	t.Parallel()
+	d := newDirectChatHarness(t)
+	ctx := context.Background()
+	shared := d.readyIssue(t, "Shared")
+	first := d.start(t, "", shared.ID)
+	second := d.start(t, "", shared.ID)
+	d.waitIssue(t, shared.ID, store.IssueStatusRunning)
+	if from := mustTask(t, d.cs.st, second.TaskID).IssueFrom; from != "" {
+		t.Fatalf("the second session joined a running issue: issue_from %q, want empty", from)
+	}
+	d.fullTurn(t, second, chatChanges)
+	d.stop(t, first)
+	d.waitTask(t, first.TaskID, protocol.TaskStatusCompleted)
+	d.waitIssue(t, shared.ID, store.IssueStatusRunning)
+	d.noComments(t, shared.ID)
+	d.stop(t, second)
+	d.waitIssue(t, shared.ID, store.IssueStatusReview)
+
+	// A chat and a terminal session (a direct PTY task on the same issue).
+	mixed := d.readyIssue(t, "Mixed")
+	chat := d.start(t, "", mixed.ID)
+	d.waitIssue(t, mixed.ID, store.IssueStatusRunning)
+	now := time.Now().UTC()
+	term := store.Task{ID: "term-on-mixed", SID: "tmixed1", WorkerID: "w1", ProjectID: d.proj.ID, Agent: "shell", SessionKind: "terminal",
+		Workdir: "/repo", Mode: protocol.TaskModeInteractive, Origin: protocol.TaskOriginDirect, Status: protocol.TaskStatusRunning,
+		IssueID: mixed.ID, CreatedAt: now, StartedAt: &now}
+	if err := d.cs.st.CreateTask(ctx, term); err != nil {
+		t.Fatal(err)
+	}
+	d.stop(t, chat)
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusCompleted)
+	d.waitIssue(t, mixed.ID, store.IssueStatusRunning)
+	if _, err := d.cs.h.setTaskStatus(ctx, term.ID, protocol.TaskStatusCompleted, "", "", nil, causeWorker); err != nil {
+		t.Fatal(err)
+	}
+	d.waitIssue(t, mixed.ID, store.IssueStatusReady)
+}
+
+// A hub restart is no end of the session: the issue stays running, idle or mid-turn. A
+// turn the machine lost with the old connection fails in the chat, as any chat's does,
+// and the session waits for the user.
+func TestDirectChatSurvivesHubRestart(t *testing.T) {
+	t.Parallel()
+	dbPath := filepath.Join(t.TempDir(), "hub.db")
+	d := newDirectChatHarnessAt(t, dbPath)
+	idle := d.start(t, "Idle across the restart", "")
+	busy := d.start(t, "Working across the restart", "")
+	d.fullTurn(t, idle, nil)
+	d.turn(t, busy, "go")
+	d.waitTask(t, busy.TaskID, protocol.TaskStatusRunning)
+
+	d.fw.close()
+	d.cs.stop()
+	cs2 := newChatServerAt(t, dbPath)
+	cs2.h.LostTaskGrace = 100 * time.Millisecond
+	fw2 := cs2.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	d2 := &directChatHarness{cs: cs2, fw: fw2, b: cs2.dialBrowser(t), proj: d.proj, repos: d.repos}
+
+	d2.waitTask(t, busy.TaskID, protocol.TaskStatusIdle)
+	time.Sleep(500 * time.Millisecond) // well past the lost-task grace
+	for _, chat := range []store.ChatSession{idle, busy} {
+		if got := mustTask(t, cs2.st, chat.TaskID); got.Status != protocol.TaskStatusIdle {
+			t.Fatalf("chat task after the restart: %s (%s), want idle", got.Status, got.Summary)
+		}
+		d2.waitIssue(t, chat.IssueID, store.IssueStatusRunning)
+		d2.noComments(t, chat.IssueID)
+	}
+	// The session goes on in the restarted hub.
+	d2.fullTurn(t, busy, chatChanges)
+	d2.stop(t, busy)
+	d2.waitIssue(t, busy.IssueID, store.IssueStatusReview)
+}
+
+// A machine that drops off and comes back keeps the session: the orphan policies leave
+// it alone while the machine is away, and a turn the machine lost fails in the chat.
+func TestDirectChatSurvivesWorkerReconnect(t *testing.T) {
+	t.Parallel()
+	d := newDirectChatHarness(t)
+	ctx := context.Background()
+	idle := d.start(t, "Idle across a reconnect", "")
+	busy := d.start(t, "Working across a reconnect", "")
+	d.fullTurn(t, idle, nil)
+	d.turn(t, busy, "go")
+	d.waitTask(t, busy.TaskID, protocol.TaskStatusRunning)
+
+	d.fw.close()
+	waitFor(t, 5*time.Second, "the machine to drop off", func() bool { return !d.cs.h.IsWorkerConnected("w1") })
+	d.cs.h.handleOrphanTasks(ctx, "w1") // as the reaper does once the machine stays away
+	for _, chat := range []store.ChatSession{idle, busy} {
+		if got := mustTask(t, d.cs.st, chat.TaskID); protocol.IsTerminalTaskStatus(got.Status) {
+			t.Fatalf("an absent machine ended the session: %s (%s)", got.Status, got.Summary)
+		}
+	}
+
+	d.fw = d.cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	d.waitTask(t, busy.TaskID, protocol.TaskStatusIdle)
+	for _, chat := range []store.ChatSession{idle, busy} {
+		d.waitIssue(t, chat.IssueID, store.IssueStatusRunning)
+		d.noComments(t, chat.IssueID)
+	}
+	d.fullTurn(t, idle, chatChanges)
+	d.stop(t, idle)
+	d.waitIssue(t, idle.IssueID, store.IssueStatusReview)
 }
 
 // A chat on an issue autopilot holds joins it but never moves it: the lease's run does.
@@ -261,40 +494,73 @@ func TestDirectChatOnLeasedIssueLeavesIt(t *testing.T) {
 	if from := mustTask(t, d.cs.st, chat.TaskID).IssueFrom; from != "" {
 		t.Fatalf("issue_from = %q, want empty", from)
 	}
-	turn := d.turn(t, chat, "peek")
-	d.endTurn(t, chat, turn, "end_turn", chatChanges)
+	d.fullTurn(t, chat, chatChanges)
+	d.stop(t, chat)
 	d.waitTask(t, chat.TaskID, protocol.TaskStatusCompleted)
 	if tk := d.waitIssue(t, leased.ID, store.IssueStatusRunning); tk.Lease == nil {
 		t.Fatal("the lease was dropped")
 	}
 }
 
-// A hub restart is no end of the session: a chat-backed task is not a PTY session the
-// machine lists, so it is not reconciled as lost. A turn the machine lost with the old
-// connection fails, as any chat's does, and the issue then needs the user.
-func TestDirectChatSurvivesHubRestart(t *testing.T) {
+// An open chat between turns holds no capacity: its machine takes its full number of
+// sessions, its project its full cap, and its subscription keeps every run slot.
+func TestDirectChatBetweenTurnsHoldsNoCapacity(t *testing.T) {
 	t.Parallel()
-	dbPath := filepath.Join(t.TempDir(), "hub.db")
-	d := newDirectChatHarnessAt(t, dbPath)
-	idle := d.start(t, "Idle across the restart", "")
-	busy := d.start(t, "Working across the restart", "")
-	d.turn(t, busy, "go")
-	d.waitIssue(t, idle.IssueID, store.IssueStatusRunning)
-	d.waitIssue(t, busy.IssueID, store.IssueStatusRunning)
-
-	d.fw.close()
-	d.cs.stop()
-	cs2 := newChatServerAt(t, dbPath)
-	cs2.h.LostTaskGrace = 100 * time.Millisecond
-	cs2.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
-	d2 := &directChatHarness{cs: cs2}
-
-	d2.waitIssue(t, busy.IssueID, store.IssueStatusAwaitingDecision)
-	d2.waitTask(t, busy.TaskID, protocol.TaskStatusFailed)
-
-	time.Sleep(500 * time.Millisecond) // well past the lost-task grace
-	if got := mustTask(t, cs2.st, idle.TaskID); got.Status != protocol.TaskStatusRunning {
-		t.Fatalf("idle chat's task after the restart: %s (%s), want running", got.Status, got.Summary)
+	d := newDirectChatHarness(t)
+	ctx := context.Background()
+	w, err := d.cs.st.GetWorker(ctx, "w1")
+	if err != nil {
+		t.Fatal(err)
 	}
-	d2.waitIssue(t, idle.IssueID, store.IssueStatusRunning)
+	slots := w.MaxConcurrent
+	if slots <= 0 {
+		t.Fatalf("w1 has %d slots", slots)
+	}
+	d.proj.MaxConcurrent = slots
+	if err := d.cs.st.UpdateProject(ctx, d.proj); err != nil {
+		t.Fatal(err)
+	}
+	a := d.start(t, "Open between turns", "")
+	b := d.start(t, "Open, never prompted", "")
+	d.fullTurn(t, a, chatChanges)
+	d.waitTask(t, b.TaskID, protocol.TaskStatusIdle)
+
+	if n := d.cs.h.slotUse(ctx)["w1"]; n != 0 {
+		t.Fatalf("machine slots held by idle chats: %d", n)
+	}
+	if caps := d.cs.h.loadProjectCaps(ctx); caps == nil || caps.running[d.proj.ID] != 0 {
+		t.Fatalf("project slots held by idle chats: %+v", caps)
+	}
+	if p, err := d.cs.st.GetCredentialProfile(ctx, "claude"); err != nil || p.ActiveSlots != 0 {
+		t.Fatalf("subscription run slots held by idle chats: %+v (%v)", p, err)
+	}
+
+	queuedAt := time.Now().UTC()
+	want := map[string]bool{}
+	for i := range slots {
+		queuedAt = queuedAt.Add(time.Millisecond)
+		id := "full-" + string(rune('a'+i))
+		task := store.Task{ID: id, SID: "tfull" + string(rune('a'+i)), ProjectID: d.proj.ID, Agent: "mock", Workdir: "/repo", Prompt: "p",
+			Mode: protocol.TaskModeOneshot, Status: protocol.TaskStatusQueued, CreatedAt: queuedAt}
+		if err := d.cs.st.CreateTaskWithStartSpec(ctx, task, startSpecFor(task)); err != nil {
+			t.Fatal(err)
+		}
+		want[id] = true
+	}
+	d.cs.h.kickScheduler()
+	waitFor(t, 5*time.Second, "every slot to take a task", func() bool {
+		for id := range want {
+			if mustTask(t, d.cs.st, id).Status == protocol.TaskStatusQueued {
+				return false
+			}
+		}
+		return true
+	})
+	for _, env := range d.fw.drain(protocol.MsgTaskStart, 500*time.Millisecond) {
+		p, _ := protocol.DecodePayload[protocol.TaskStartPayload](env)
+		delete(want, p.TaskID)
+	}
+	if len(want) > 0 {
+		t.Fatalf("not started on w1: %v", want)
+	}
 }

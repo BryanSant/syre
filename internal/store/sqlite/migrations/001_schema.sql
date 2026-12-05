@@ -357,7 +357,11 @@ CREATE TABLE tasks (
     issue_from        TEXT NOT NULL DEFAULT '',
     -- Owning parent task when an observed session was spawned inside another session's
     -- process tree (SYR-G7MTJ).
-    parent_task_id     TEXT NOT NULL DEFAULT ''
+    parent_task_id     TEXT NOT NULL DEFAULT '',
+    -- A chat session's last turn end and the last activity its agent reported (the
+    -- chat the user started on an issue; docs/design/work-context.md). NULL until then.
+    turn_ended_at      TEXT,
+    agent_active_at    TEXT
 );
 CREATE INDEX idx_tasks_status ON tasks(status, created_at DESC);
 CREATE INDEX idx_tasks_worker ON tasks(worker_id, status);

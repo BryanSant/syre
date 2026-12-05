@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 	"time"
@@ -116,18 +117,30 @@ func (h *Hub) endDirectIssueSession(ctx context.Context, t store.Task) {
 
 // A direct session can also be an agent chat the user starts on an issue (POST
 // /api/chats with issue_id or new_task). Such a chat is backed by a chat task (mode
-// "chat", origin direct), as autopilot's issue chats are, and that task is the session:
-// startDirectIssue moves the issue to running when the chat is created, and the task's
-// end moves it on through endDirectIssueSession, exactly as for a terminal or agent
-// session. The task ends when the chat's turn ends (its work is done: completed,
-// canceled when the turn was stopped, failed on an error), when the chat is stopped or
-// deleted, or when the task is canceled. A later turn in the chat starts the session
-// again (resumeDirectChatSession).
+// "chat", origin direct) that is the session, open for as long as the chat is:
+// startDirectIssue moves the issue to running when the chat is created, and the issue
+// stays running across every turn. The task is running while a turn runs and idle
+// between turns (the chat is open and waits for the user); a turn that ends, is stopped
+// or fails with an error leaves the session open. The session ends once, through
+// endDirectIssueSession: completed when the user stops or deletes the chat between
+// turns, canceled when that interrupts a turn or the user cancels the task, failed when
+// the chat's machine is removed from the fleet (the chat can no longer take a turn
+// there). A turn the user sends to a chat whose session ended starts a new session: a
+// new task, and the issue moves to running again.
+//
+// The backing task is the chat's, not a run: it takes no machine, project or
+// subscription slot. Its turns count where every chat's turn counts, through the chat's
+// own status (isDirectChatSession).
 
-// newDirectChatTask stores the running chat task that backs cs, an agent chat the user
-// is starting on cs.IssueID. repoRef names the chat's repo when the request did; else the
+// directChatActivityEvery bounds how often a direct chat's agent activity is written to
+// its task (every turn end is written at once).
+const directChatActivityEvery = 15 * time.Second
+
+// newDirectChatTask stores the task that backs a session of cs, an agent chat the user
+// started on cs.IssueID, with status (idle for a chat just created, running for a
+// session a turn starts). repoRef names the chat's repo when the request did; else the
 // issue's first bound repo is the task's.
-func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoRef string) (store.Task, error) {
+func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoRef, status string) (store.Task, error) {
 	issue, err := h.store.GetIssue(ctx, cs.IssueID)
 	if err != nil {
 		return store.Task{}, err
@@ -164,7 +177,7 @@ func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoR
 		Branch:       branch,
 		Mode:         "chat",
 		Origin:       protocol.TaskOriginDirect,
-		Status:       protocol.TaskStatusRunning,
+		Status:       status,
 		ParentChatID: cs.ID,
 		Title:        cs.Title,
 		IssueID:      issue.ID,
@@ -180,9 +193,8 @@ func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoR
 	return t, nil
 }
 
-// startDirectChatSession starts the direct session of a chat the user just created on
-// an issue, once the chat is stored: its task shows in the timeline and the issue moves
-// to running.
+// startDirectChatSession starts the session t backs, once its chat is stored: the task
+// shows in the timeline and the issue moves to running.
 func (h *Hub) startDirectChatSession(ctx context.Context, t store.Task) {
 	h.recordTaskTransition(ctx, t, "", causeFrom(ctx), "")
 	h.broadcastFleetUpdate("task", t)
@@ -191,47 +203,167 @@ func (h *Hub) startDirectChatSession(ctx context.Context, t store.Task) {
 	}
 }
 
-// directChatTask returns the direct session task backing cs, if it has one.
+// directChatTask returns the task backing cs's current session, if cs is a chat the user
+// started on an issue.
 func (h *Hub) directChatTask(ctx context.Context, cs store.ChatSession) (store.Task, bool) {
 	if cs.TaskID == "" || cs.IssueID == "" || cs.QuestionID != "" {
 		return store.Task{}, false
 	}
 	t, err := h.store.GetTask(ctx, cs.TaskID)
-	if err != nil || t.ParentChatID != cs.ID || t.Mode != "chat" || !isDirectIssueSession(t) {
+	if err != nil || t.ParentChatID != cs.ID || !isDirectChatSession(t) {
 		return store.Task{}, false
 	}
 	return t, true
 }
 
-// resumeDirectChatSession starts the direct session of cs again when the user sends a
-// turn after it ended: the task runs again and the issue moves to running from where
-// the last session left it.
-func (h *Hub) resumeDirectChatSession(ctx context.Context, cs store.ChatSession) {
+// beginDirectChatTurn runs when the user sends a turn to cs: the open session's task
+// runs; a chat whose session ended starts a new one (a new task, the issue to running).
+func (h *Hub) beginDirectChatTurn(ctx context.Context, cs store.ChatSession) {
 	t, ok := h.directChatTask(ctx, cs)
-	if !ok || !protocol.IsTerminalTaskStatus(t.Status) {
+	if !ok {
 		return
 	}
-	// What it found the issue in last time is history now: startDirectIssue records
-	// where the issue is when this session starts, or nothing when it joins another.
-	if err := h.store.SetTaskIssueFrom(ctx, t.ID, ""); err != nil {
+	if !protocol.IsTerminalTaskStatus(t.Status) {
+		if t.Status != protocol.TaskStatusRunning {
+			_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusRunning, "", "", nil, causeFrom(ctx))
+		}
 		return
 	}
-	if _, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusRunning, "", "", nil, causeFrom(ctx)); err != nil {
+	next, err := h.newDirectChatTask(ctx, cs, t.RepoID, protocol.TaskStatusRunning)
+	if err != nil {
+		h.logger.Warn("direct chat: starting a new session", "chat_id", cs.ID, "issue_id", cs.IssueID, "err", err)
 		return
 	}
-	if _, err := h.startDirectIssue(ctx, t.ID, t.IssueID); err != nil {
-		h.logger.Warn("direct chat: moving its issue to running", "issue_id", t.IssueID, "task_id", t.ID, "err", err)
+	rt := h.chatRT(cs.ID)
+	rt.mu.Lock()
+	cur, err := h.store.GetChatSession(ctx, cs.ID)
+	if err == nil {
+		cur.TaskID = next.ID
+		err = h.store.UpdateChatSession(ctx, cur)
+	}
+	rt.mu.Unlock()
+	if err != nil {
+		_, _ = h.store.UpdateTaskStatus(ctx, next.ID, protocol.TaskStatusCanceled, "the chat could not take the session", "", nil, causeFrom(ctx))
+		return
+	}
+	h.broadcastFleetUpdate("chat_session", cur)
+	h.startDirectChatSession(ctx, next)
+}
+
+// syncDirectChatSession keeps the open session t of cs in step with the chat's turns:
+// running while a turn runs, idle between turns (when the last one ended is recorded).
+// No turn ends the session, however it ended.
+func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t store.Task, ev protocol.AgentChatEvent) {
+	if protocol.IsTerminalTaskStatus(t.Status) {
+		return // the session ended; a late event of its last turn changes nothing
+	}
+	turnOver := false
+	switch ev.Kind {
+	case protocol.EventStatus:
+		switch {
+		case ev.Status == protocol.ChatStatusWorking:
+			if t.Status == protocol.TaskStatusIdle {
+				_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusRunning, "", "", nil, causeFrom(ctx))
+			}
+			return
+		case ev.Status != "" && chatIdle(ev.Status):
+			turnOver = true
+		}
+	case protocol.EventTurnEnd:
+		turnOver = true
+	case protocol.EventError:
+		// The watchdog's quiet-turn report leaves the turn running.
+		turnOver = ev.Error == nil || ev.Error.Kind != protocol.ErrKindTimeout
+	}
+	if !turnOver || t.Status == protocol.TaskStatusIdle {
+		return
+	}
+	summary := ""
+	switch ev.Kind {
+	case protocol.EventTurnEnd:
+		summary = strings.TrimSpace(ev.Text)
+		if summary == "" {
+			summary = strings.TrimSpace(h.turnAssistantText(ctx, cs.ID, ev))
+		}
+	case protocol.EventError:
+		if ev.Error != nil {
+			summary = strings.TrimSpace(ev.Error.Message)
+		}
+	}
+	at := ev.At
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	_ = h.store.SetTaskTurnEnded(ctx, t.ID, at)
+	_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusIdle, summary, "", nil, causeFrom(ctx))
+}
+
+// noteDirectChatActivity records on the open session of cs that its agent just reported
+// something (an event from its machine), at most every directChatActivityEvery unless
+// force (a turn's end).
+func (h *Hub) noteDirectChatActivity(ctx context.Context, cs store.ChatSession, at time.Time, force bool) {
+	if cs.IssueID == "" || cs.TaskID == "" || cs.QuestionID != "" {
+		return
+	}
+	rt := h.chatRT(cs.ID)
+	rt.mu.Lock()
+	due := force || at.Sub(rt.activityNoted) >= directChatActivityEvery
+	if due {
+		rt.activityNoted = at
+	}
+	rt.mu.Unlock()
+	if !due {
+		return
+	}
+	if t, ok := h.directChatTask(ctx, cs); ok && !protocol.IsTerminalTaskStatus(t.Status) {
+		_ = h.store.SetTaskAgentActive(ctx, t.ID, at)
 	}
 }
 
-// endDirectChatSession ends the direct session of cs, if it is live, as canceled with
-// why (the chat was stopped or deleted): its issue moves on.
-func (h *Hub) endDirectChatSession(ctx context.Context, cs store.ChatSession, why string) {
+// keepDirectChatChanges carries the changes earlier turns of a direct chat session left
+// into the digest of a turn that reports none, so the session's end sees every turn's
+// changes (taskHasGitChanges reads the task's digest).
+func keepDirectChatChanges(t store.Task, d *protocol.RunDigest) {
+	if !isDirectChatSession(t) || digestHasChanges(*d) || strings.TrimSpace(t.DigestJSON) == "" {
+		return
+	}
+	var prev protocol.RunDigest
+	if json.Unmarshal([]byte(t.DigestJSON), &prev, protocol.JSONOptions) == nil && digestHasChanges(prev) {
+		d.Git = prev.Git
+	}
+}
+
+// endDirectChatSession ends the open session of cs with why (the chat was stopped or
+// deleted, or its machine removed): status completed or failed, or canceled when a turn
+// was running; its issue moves on (endDirectIssueSession).
+func (h *Hub) endDirectChatSession(ctx context.Context, cs store.ChatSession, status, why string) {
 	t, ok := h.directChatTask(ctx, cs)
 	if !ok || protocol.IsTerminalTaskStatus(t.Status) {
 		return
 	}
-	_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCanceled, why, "", nil, causeFrom(ctx))
+	if status == protocol.TaskStatusCompleted && t.Status != protocol.TaskStatusIdle {
+		status = protocol.TaskStatusCanceled // it interrupted a turn
+	}
+	_, _ = h.setTaskStatus(ctx, t.ID, status, why, "", nil, causeFrom(ctx))
+}
+
+// endDirectChatSessionsOn ends the open sessions of the chats on workerID, a machine
+// removed from the fleet: they fail, as a terminal session its machine lost does.
+func (h *Hub) endDirectChatSessionsOn(ctx context.Context, workerID string) {
+	chats, err := h.store.ListChatSessionsByWorker(ctx, workerID)
+	if err != nil {
+		return
+	}
+	for _, cs := range chats {
+		h.endDirectChatSession(ctx, cs, protocol.TaskStatusFailed, "its machine was removed from the fleet")
+	}
+}
+
+// isDirectChatSession reports whether t backs a chat the user started on an issue
+// (newDirectChatTask). Such a task holds no capacity of its own: task counts skip it,
+// and its turns count through its chat's status, as every chat's do.
+func isDirectChatSession(t store.Task) bool {
+	return isChatTask(t) && t.Origin == protocol.TaskOriginDirect
 }
 
 // isDirectIssueSession reports whether t is a direct session on its issue: one the

@@ -128,6 +128,9 @@ type agentChatRT struct {
 	// followUps are messages for the agent queued while it was mid-turn (Fleet's "Ask
 	// agent to stop it"); sent as the next prompt when the turn ends.
 	followUps []string
+	// activityNoted is when the agent's activity was last written to the chat's direct
+	// session (noteDirectChatActivity).
+	activityNoted time.Time
 }
 
 func (h *Hub) chatRT(chatID string) *agentChatRT {
@@ -207,6 +210,10 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	if ok && out.Kind == protocol.EventTurnEnd && cs.QuestionID == "" {
 		h.detectAndCreateProseQuestion(ctx, cs, out)
 	}
+	if ok && o.fromWorker != nil {
+		// The agent reported something: the user's open session on an issue records it.
+		h.noteDirectChatActivity(ctx, cs, out.At, out.Kind == protocol.EventTurnEnd || out.Kind == protocol.EventError)
+	}
 	if ok && cs.IssueID != "" && cs.QuestionID == "" {
 		h.syncIssueFromChatEvent(ctx, cs, out)
 	} else if ok && cs.TaskID != "" && cs.QuestionID == "" {
@@ -220,12 +227,11 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	return out, ok
 }
 
-// syncTaskFromChatEvent keeps the task a chat backs in sync with the chat, so
-// GetTaskResult/WaitForTask and Live Work reflect turn completion: a non-issue
-// Orchestrator dispatch, or the user's direct session on an issue (whose end then moves
-// the issue on; direct_issue.go). Autopilot's issue chats go by syncIssueFromChatEvent.
+// syncTaskFromChatEvent keeps a non-issue Orchestrator-dispatched Task row in sync with its
+// backing ChatSession so GetTaskResult/WaitForTask and Live Work reflect turn completion.
+// Chats on an issue go by syncIssueFromChatEvent.
 func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
-	if cs.TaskID == "" || cs.QuestionID != "" {
+	if cs.TaskID == "" || cs.IssueID != "" || cs.QuestionID != "" {
 		return
 	}
 	t, err := h.store.GetTask(ctx, cs.TaskID)
@@ -1299,8 +1305,8 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	// finishReplay -> failInterruptedChats on wc never misclassifies this new turn as
 	// interrupted by a prior disconnect.
 	wc.markChatActive(cs.ID)
-	// A turn in a chat the user started on an issue works on the issue again.
-	h.resumeDirectChatSession(ctx, cs)
+	// A turn in a chat the user started on an issue runs its session (or a new one).
+	h.beginDirectChatTurn(ctx, cs)
 	userEv := protocol.AgentChatEvent{
 		Kind:        eventUserMessage,
 		TurnID:      turnID,

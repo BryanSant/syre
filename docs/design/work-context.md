@@ -120,12 +120,41 @@ Phone, one step per screen, a summary line that grows:
   from (backlog for a new task). An issue comment says which session ended and how.
   Autopilot (leased) issues are untouched.
 - An agent chat started on an issue (`POST /api/chats` with `issue_id` or `new_task`) is
-  the same direct session: the hub backs it with a chat task (origin `direct`, mode
-  `chat`) and moves the issue to running when the chat is created. The task ends when the
-  chat's turn ends (completed, canceled for a stopped turn, failed on an error), when the
-  chat is stopped or deleted, or when the task is canceled, and its end moves the issue on
-  as above (changes come from the turn's digest). The chat's next turn starts the session
-  again. A hub restart does not end it: a chat task is no PTY session the machine lists.
+  one direct session for the life of the chat, as a terminal session is until it exits.
+  The hub backs it with a chat task (origin `direct`, mode `chat`) and moves the issue to
+  running when the chat is created; the issue stays running across every turn. The task
+  is `running` while a turn runs and `idle` between turns (the chat is open and waits for
+  the user). No turn ends the session, however it ends: a stopped turn, or one that fails
+  with an error, leaves the chat open and usable, so its task goes idle.
+- The session ends once, and its end moves the issue on as above: when the user stops
+  the chat or deletes it (`completed` between turns, `canceled` when that interrupts a
+  turn), cancels its task (or Stop everything does: `canceled`), or removes its machine
+  from the fleet (`failed`: the chat can no longer take a turn there, as a terminal
+  session its machine lost fails). That machine-removed end is the only failed chat
+  session, so only it sends the issue to awaiting_decision. Changes are judged over the
+  whole session: a turn whose digest names no changes keeps the ones an earlier turn
+  reported, so review follows when any turn left changes. Chats are never archived, and
+  retention only compacts their events, so nothing else ends one. A turn the user sends
+  to a chat whose session ended starts a new session: a new task, and the issue runs again
+  from where the last session left it.
+- A hub restart or a machine that drops off and comes back does not end the session: a
+  chat task is no PTY session the machine lists, so neither the lost-task reconcile nor
+  the orphan policies touch it, and a turn the machine lost fails in the chat
+  (`failInterruptedChats`), leaving the session idle and the issue running.
+- The session holds no capacity of its own: its task never takes a machine slot
+  (the slot count leaves out the task behind a user's chat), a project slot (project caps skip it) or a
+  subscription run slot (a chat leases its subscription without one). Its turns count
+  where every chat's turn counts, through the chat's status (routing counts, the web's
+  slot counts).
+- Between turns the Plan board shows the issue in Running with "Waiting for you", as it
+  does for a terminal session at its prompt (`waiting_input`, or a shell with no command
+  running): the card says so when every open direct session on the issue waits for the
+  user.
+- For a rule about idle sessions (not built), the task records when the session's last
+  turn ended (`tasks.turn_ended_at`, `turn_ended_at` in the task JSON) and when its agent
+  last reported anything (`tasks.agent_active_at`, `agent_active_at`; written at most every
+  15 s while the agent streams, and at every turn end). Both reach the web app with the
+  task (`/api/tasks`, the fleet snapshot and `task` updates).
 
 ## Review decisions (2026-11-28)
 

@@ -1,6 +1,7 @@
 import { displayId } from '../../core/models/issue-label';
 import { Project, RunDigest, Task, Issue, IssueDigestLine, IssueEdge, IssueRollup, IssueStatus, Worker } from '../../core/models/syre.models';
-import { WorkColumn, WorkItem } from '../../core/state/work-logic';
+import { SessionActivity } from '../../core/models/activity.models';
+import { WorkColumn, WorkItem, sessionWaitsForUser } from '../../core/state/work-logic';
 import { issueInternalNote, issueLabel } from '../../core/models/issue-label';
 
 /** Board column. Backlog is hidden until the user asks for it. */
@@ -33,6 +34,8 @@ export interface BoardCard {
   priority?: string;
   /** Ready, and at least one blocker is not done. */
   blocked: boolean;
+  /** Running, and every session the user has open on it waits for the user (a chat between turns, a terminal at its prompt). */
+  waiting: boolean;
   blockers: BoardBlocker[];
   acceptanceDone: number;
   acceptanceTotal: number;
@@ -72,6 +75,8 @@ export interface BoardInputs {
   tasks: readonly Task[];
   /** Tasks and chats already turned into work items. Ones linked to an issue are dropped. */
   adHoc: readonly WorkItem[];
+  /** What a task's session is doing (task:<id>), for a shell at its prompt. */
+  taskActivity?: (taskId: string) => SessionActivity | undefined;
   expedited: (id: string) => boolean;
   laneBy: SwimlaneBy;
   showBacklog: boolean;
@@ -241,6 +246,22 @@ function digestFor(issueId: string, digests: Readonly<Record<string, IssueDigest
   return best?.digest_json ? (digestLineFromJSON(issueId, best.digest_json) ?? undefined) : undefined;
 }
 
+const SESSION_LIVE = new Set(['assigned', 'running', 'idle', 'waiting_input']);
+
+/**
+ * Whether an issue the user works on directly waits for them: it has sessions they
+ * started on it that are open (direct, not ended), and every one waits for the user.
+ */
+function waitsForUser(issueId: string, tasks: readonly Task[], activity: BoardInputs['taskActivity']): boolean {
+  let open = 0;
+  for (const t of tasks) {
+    if (t.issue_id !== issueId || t.origin !== 'direct' || !SESSION_LIVE.has(t.status)) continue;
+    if (!sessionWaitsForUser(t, activity?.(t.id))) return false;
+    open++;
+  }
+  return open > 0;
+}
+
 interface Placed {
   card: BoardCard;
   issue?: Issue;
@@ -280,6 +301,7 @@ export function buildIssueBoard(inp: BoardInputs): IssueBoard {
         column,
         priority: t.priority,
         blocked: column === 'queued' && blockers.length > 0,
+        waiting: column === 'running' && !t.lease && waitsForUser(t.id, inp.tasks, inp.taskActivity),
         blockers,
         acceptanceDone: acceptance.filter((a) => a.done).length,
         acceptanceTotal: acceptance.length,
@@ -314,6 +336,7 @@ export function buildIssueBoard(inp: BoardInputs): IssueBoard {
         title: it.title,
         column: it.column,
         blocked: false,
+        waiting: false,
         blockers: [],
         acceptanceDone: 0,
         acceptanceTotal: 0,

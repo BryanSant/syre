@@ -250,7 +250,7 @@ type Task struct {
 	PermissionMode     PermissionMode `json:"permission_mode"` // "full_access" | "sandboxed"
 	OrphanPolicy       string         `json:"orphan_policy"`   // "fail" | "requeue"
 	Prompt             string         `json:"prompt"`
-	Status             string         `json:"status"` // "queued","assigned","running","waiting_input","suspended","completed","failed","canceled"
+	Status             string         `json:"status"` // "queued","assigned","running","idle","waiting_input","suspended","completed","failed","canceled"
 	Summary            string         `json:"summary"`
 	GitSummaryJSON     string         `json:"git_summary_json,omitempty"`
 	DigestJSON         string         `json:"digest_json,omitempty"`
@@ -300,6 +300,13 @@ type Task struct {
 	// IssueFrom is the status a direct session found its issue in when it moved the
 	// issue to running (SYR-80X5C); "" when it didn't move it.
 	IssueFrom string `json:"issue_from,omitempty"`
+
+	// TurnEndedAt is when the last turn of a chat session the user started on an issue
+	// ended, and AgentActiveAt when its agent last reported anything (an event from the
+	// machine, written at most every 15 s and at every turn end).
+	// Nil until the first turn ends or the agent first reports.
+	TurnEndedAt   *time.Time `json:"turn_ended_at,omitzero"`
+	AgentActiveAt *time.Time `json:"agent_active_at,omitzero"`
 }
 
 // TaskStartSpec is the persisted placement and launch specification of a task:
@@ -824,6 +831,9 @@ type Store interface {
 	// ListChatSlotHolders returns, per machine, the ids of the tasks that hold one of its
 	// slots without a PTY there: chat-backed tasks (mode "chat") that have not ended, and
 	// the lease tasks of issues leased to it and still running or awaiting a decision.
+	// The task behind a chat the user started on an issue (origin "direct") is the user's
+	// own open chat: like every chat a user opens it holds no slot, during a turn or
+	// between turns.
 	ListChatSlotHolders(ctx context.Context) (map[string][]string, error)
 	// UpdateTaskStatus sets the status (and summary, git summary, exit code when given)
 	// with the cause of the transition, and returns the previous status.
@@ -839,6 +849,10 @@ type Store interface {
 	// SetTaskIssueFrom records the status a direct session found its issue in when it
 	// moved the issue to running.
 	SetTaskIssueFrom(ctx context.Context, id, status string) error
+	// SetTaskTurnEnded records when the last turn of a chat-backed task's session ended.
+	SetTaskTurnEnded(ctx context.Context, id string, at time.Time) error
+	// SetTaskAgentActive records when a chat-backed task's agent last reported activity.
+	SetTaskAgentActive(ctx context.Context, id string, at time.Time) error
 	GetTask(ctx context.Context, id string) (Task, error)
 	// GetExternalTask returns the discovered session keyed by (workerID, externalID);
 	// ErrNotFound when there is none.

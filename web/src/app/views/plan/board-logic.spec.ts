@@ -236,3 +236,28 @@ describe('digest lines', () => {
     expect(digestLineFromJSON('t', 'not json')).toBeNull();
   });
 });
+
+describe('waiting for you', () => {
+  const session = (id: string, partial: Partial<Task>): Task =>
+    ({ id, sid: id, worker_id: 'w1', agent: 'claude', workdir: '', effective_dir: '', branch: '', mode: 'chat', origin: 'direct', permission_mode: 'full_access', orphan_policy: 'fail', prompt: '', status: 'idle', summary: '', created_at: '', issue_id: 'r', ...partial }) as Task;
+  const cardOf = (tasks: Task[], activity?: BoardInputs['taskActivity']) =>
+    board({ issues: [issue({ id: 'r', title: 'Worked by hand', status: 'running' })], laneBy: 'project', tasks, taskActivity: activity }).lanes.find((l) => l.key === 'p:proj')!.cells.running[0];
+
+  it('marks a running issue whose open sessions all wait for the user: a chat between turns, a terminal at its prompt', () => {
+    expect(cardOf([session('chat', {})]).waiting).toBe(true);
+    expect(cardOf([session('agent-term', { mode: 'interactive', session_kind: 'terminal', status: 'waiting_input' })]).waiting).toBe(true);
+    const shell = session('shell', { agent: 'shell', mode: 'interactive', session_kind: 'terminal', status: 'running' });
+    expect(cardOf([shell]).waiting).toBe(true);
+    expect(cardOf([shell], () => ({ state: 'working' }) as never).waiting).toBe(false);
+    // Ended sessions are not open.
+    expect(cardOf([session('chat', { status: 'completed' }), session('chat2', { status: 'idle' })]).waiting).toBe(true);
+  });
+
+  it('does not mark one whose session works, or that no session of the user holds', () => {
+    expect(cardOf([session('chat', { status: 'running' })]).waiting).toBe(false);
+    expect(cardOf([session('chat', {}), session('chat2', { status: 'running' })]).waiting).toBe(false);
+    expect(cardOf([]).waiting).toBe(false);
+    expect(cardOf([session('chat', { status: 'completed' })]).waiting).toBe(false);
+    expect(cardOf([session('run', { origin: 'orchestrator', status: 'waiting_input' })]).waiting).toBe(false);
+  });
+});

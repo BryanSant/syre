@@ -1140,6 +1140,10 @@ export interface Task {
   keep?: boolean;
   /** When retention dropped its verbose events (milestones are kept). */
   compacted_at?: string | null;
+  /** The chat session the user started on an issue: when its last turn ended. */
+  turn_ended_at?: string | null;
+  /** The chat session the user started on an issue: when its agent last reported anything. */
+  agent_active_at?: string | null;
 }
 
 export interface TaskEvent {

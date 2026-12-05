@@ -724,6 +724,16 @@ func (s *SQLiteStore) SetTaskIssueFrom(ctx context.Context, id, status string) e
 	return s.execOne(ctx, `UPDATE tasks SET issue_from = ? WHERE id = ?`, status, id)
 }
 
+// SetTaskTurnEnded records when the last turn of a chat-backed task's session ended.
+func (s *SQLiteStore) SetTaskTurnEnded(ctx context.Context, id string, at time.Time) error {
+	return s.execOne(ctx, `UPDATE tasks SET turn_ended_at = ? WHERE id = ?`, formatTime(at), id)
+}
+
+// SetTaskAgentActive records when a chat-backed task's agent last reported activity.
+func (s *SQLiteStore) SetTaskAgentActive(ctx context.Context, id string, at time.Time) error {
+	return s.execOne(ctx, `UPDATE tasks SET agent_active_at = ? WHERE id = ?`, formatTime(at), id)
+}
+
 // execOne runs an UPDATE that must touch exactly one row (else ErrNotFound).
 func (s *SQLiteStore) execOne(ctx context.Context, q string, args ...any) error {
 	res, err := s.db.ExecContext(ctx, q, args...)
@@ -862,12 +872,13 @@ func (s *SQLiteStore) ListTasksPendingWorktreeCleanup(ctx context.Context, limit
 	return out, rows.Err()
 }
 
-// ListChatSlotHolders returns, per machine, the chat-backed tasks that have not ended and
-// the lease tasks of its leased issues (see store.Store).
+// ListChatSlotHolders returns, per machine, the chat-backed tasks of automatic work that
+// have not ended and the lease tasks of its leased issues (see store.Store).
 func (s *SQLiteStore) ListChatSlotHolders(ctx context.Context) (map[string][]string, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT worker_id, id FROM tasks
-		WHERE mode = 'chat' AND worker_id IS NOT NULL AND worker_id != ''
+		WHERE mode = 'chat' AND origin != 'direct'
+		  AND worker_id IS NOT NULL AND worker_id != ''
 		  AND status NOT IN ('completed', 'failed', 'canceled')
 		UNION
 		SELECT lease_worker_id, lease_task_id FROM issues
@@ -894,7 +905,8 @@ const taskSelectColumns = `id, sid, external_id, worker_id, project_id, repo_id,
 		       orphan_policy, prompt, status, summary, git_summary_json, digest_json, followups_json, worktrees_json, worktrees_cleaned_at, exit_code,
 		       cause_json, suspended_by, parent_chat_id,
 		       title, narration, narration_at, issue_id, issue_title,
-		       keep, compacted_at, created_at, started_at, completed_at, peak_rss_mb, peak_cpu_pct, work_key, work_kind, client, issue_from, parent_task_id`
+		       keep, compacted_at, created_at, started_at, completed_at, peak_rss_mb, peak_cpu_pct, work_key, work_kind, client, issue_from, parent_task_id,
+		       turn_ended_at, agent_active_at`
 
 func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 	var (
@@ -912,6 +924,8 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 		narrationAt      sql.NullString
 		keep             int
 		compactedAt      sql.NullString
+		turnEndedAt      sql.NullString
+		agentActiveAt    sql.NullString
 	)
 	if err := scanner.Scan(
 		&t.ID, &t.SID, &t.ExternalID, &workerID, &t.ProjectID, &t.RepoID,
@@ -920,6 +934,7 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 		&cause, &t.SuspendedBy, &t.ParentChatID,
 		&t.Title, &t.Narration, &narrationAt, &t.IssueID, &t.IssueTitle,
 		&keep, &compactedAt, &createdAt, &startedAt, &completedAt, &t.PeakRSSMB, &t.PeakCPUPct, &t.WorkKey, &t.WorkKind, &t.Client, &t.IssueFrom, &t.ParentTaskID,
+		&turnEndedAt, &agentActiveAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Task{}, store.ErrNotFound
@@ -955,6 +970,8 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 	}
 	t.Keep = keep != 0
 	t.CompactedAt = parseTimePtr(compactedAt)
+	t.TurnEndedAt = parseTimePtr(turnEndedAt)
+	t.AgentActiveAt = parseTimePtr(agentActiveAt)
 	return t, nil
 }
 

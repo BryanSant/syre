@@ -291,6 +291,11 @@ describe('work items (work-logic)', () => {
     expect(machineLoadLabel(worker({ status: 'offline', last_seen_at: new Date(Date.now() - 240_000).toISOString() }), 0)).toMatchObject({ text: 'desk offline 4m', note: 'offline 4m', tone: 'stale' });
     expect(occupiesSlot({ status: 'running', origin: 'orchestrator' })).toBe(true);
     expect(occupiesSlot({ status: 'idle', origin: 'external' })).toBe(false);
+    // The session behind a chat the user started on an issue holds no slot, between turns
+    // or during one: its turns count through the chat.
+    expect(occupiesSlot({ status: 'idle', origin: 'direct', mode: 'chat' })).toBe(false);
+    expect(occupiesSlot({ status: 'running', origin: 'direct', mode: 'chat' })).toBe(false);
+    expect(occupiesSlot({ status: 'running', origin: 'direct', mode: 'interactive' })).toBe(true);
   });
 
   it('excludes idle/done/failed/cancelled/suspended chats with open questions from machine slot counts while keeping Decisions visibility', () => {

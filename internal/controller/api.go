@@ -688,6 +688,11 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 	if getErr == nil {
 		s.hub.revokeMachineTransfer(r.Context(), id, sid)
 	}
+	// The chats on it can take no turn there any more: the user's sessions on issues
+	// end (failed), before the tasks lose their machine.
+	if getErr == nil {
+		s.hub.endDirectChatSessionsOn(r.Context(), id)
+	}
 	if err := s.store.DeleteWorker(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})

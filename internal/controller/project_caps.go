@@ -45,7 +45,9 @@ func (h *Hub) loadProjectCaps(ctx context.Context) *projectCaps {
 			continue
 		}
 		for _, t := range tasks {
-			if t.Origin == protocol.TaskOriginExternal {
+			// An observed session is not Syre's work; the user's chat session on an issue
+			// holds no slot of its own (its turns count as its chat's, which caps never did).
+			if t.Origin == protocol.TaskOriginExternal || isDirectChatSession(t) {
 				continue
 			}
 			if _, capped := pc.caps[t.ProjectID]; capped {
