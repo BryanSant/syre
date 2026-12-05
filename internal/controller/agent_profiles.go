@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -48,7 +49,9 @@ func recordToAgentProfile(r store.AgentProfileRecord) protocol.AgentProfile {
 	return p
 }
 
-func (h *Hub) sealMCPSecrets(secretsMap map[string]string) (string, error) {
+// sealMCPSecrets seals an agent profile's MCP secrets for profile id: the sealed value
+// opens only as that profile's mcp_secrets_encrypted.
+func (h *Hub) sealMCPSecrets(id string, secretsMap map[string]string) (string, error) {
 	if len(secretsMap) == 0 {
 		return "", nil
 	}
@@ -59,19 +62,20 @@ func (h *Hub) sealMCPSecrets(secretsMap map[string]string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("marshal mcp secrets: %w", err)
 	}
-	return h.secretBox.Seal(string(raw))
+	return h.secretBox.Seal(secrets.AgentProfileMCPSecrets(id), string(raw))
 }
 
-func (h *Hub) openMCPSecrets(enc string) (map[string]string, error) {
+// openMCPSecrets opens agent profile id's sealed MCP secrets.
+func (h *Hub) openMCPSecrets(id, enc string) (map[string]string, error) {
 	if strings.TrimSpace(enc) == "" {
 		return nil, nil
 	}
 	if h == nil || h.secretBox == nil {
 		return nil, errors.New("secret box not initialized")
 	}
-	pt, err := h.secretBox.Open(enc)
+	pt, err := h.secretBox.Open(secrets.AgentProfileMCPSecrets(id), enc)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open the MCP secrets of agent profile %s: %w", id, err)
 	}
 	var out map[string]string
 	if err := json.Unmarshal([]byte(pt), &out); err != nil {
@@ -191,12 +195,15 @@ func (s *Server) handleCreateAgentProfile(w http.ResponseWriter, r *http.Request
 		return
 	}
 	prof, skillsJSON, mcpJSON, pluginsJSON := normalizeAgentProfileInputs(req)
-	sealedSecrets, err := s.hub.sealMCPSecrets(req.MCPSecrets)
+	// The id is assigned here because the secrets are sealed for it.
+	id := store.NewAgentProfileID()
+	sealedSecrets, err := s.hub.sealMCPSecrets(id, req.MCPSecrets)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	created, err := s.store.CreateAgentProfile(r.Context(), store.AgentProfileRecord{
+		ID:                  id,
 		Name:                prof.Name,
 		ContentHash:         prof.ContentHash,
 		DirectivesMD:        prof.DirectivesMD,
@@ -267,8 +274,14 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 		merged.Plugins = req.Plugins
 	}
 
-	// Merge any new MCP secrets with existing sealed secrets.
-	existingSecrets, _ := s.hub.openMCPSecrets(existing.MCPSecretsEncrypted)
+	// Merge any new MCP secrets with existing sealed secrets. Secrets that do not open
+	// (sealed for another profile, or under another key) stop the update rather than
+	// being silently dropped.
+	existingSecrets, err := s.hub.openMCPSecrets(existing.ID, existing.MCPSecretsEncrypted)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
 	if existingSecrets == nil {
 		existingSecrets = map[string]string{}
 	}
@@ -282,7 +295,7 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 	merged.MCPSecrets = existingSecrets
 
 	prof, skillsJSON, mcpJSON, pluginsJSON := normalizeAgentProfileInputs(merged)
-	sealedSecrets, err := s.hub.sealMCPSecrets(existingSecrets)
+	sealedSecrets, err := s.hub.sealMCPSecrets(existing.ID, existingSecrets)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -444,7 +457,10 @@ func (h *Hub) ResolveAgentSetup(ctx context.Context, issueID, projectID, workerI
 			p := recordToAgentProfile(rec)
 			profPtr = &p
 			hash = rec.ContentHash
-			mcpSecrets, _ = h.openMCPSecrets(rec.MCPSecretsEncrypted)
+			var err error
+			if mcpSecrets, err = h.openMCPSecrets(rec.ID, rec.MCPSecretsEncrypted); err != nil {
+				h.logger.Warn("agent profile's MCP secrets do not open; the profile applies without them", "profile", rec.Name, "err", err)
+			}
 		}
 	}
 

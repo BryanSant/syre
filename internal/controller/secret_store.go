@@ -2,7 +2,8 @@ package controller
 
 import (
 	"crypto/rand"
-	"log/slog"
+	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -25,20 +26,22 @@ func secretKeyFile(cfg config.ControllerConfig) string {
 	return filepath.Join(filepath.Dir(cfg.DBPath), SecretKeyFileName)
 }
 
-// loadSecretBox loads (or creates) the master key. Without an on-disk database it uses
-// a random in-memory key, so nothing is written to the working directory; secrets saved
-// by such a controller only live as long as its store does anyway.
-func loadSecretBox(cfg config.ControllerConfig, logger *slog.Logger) *secrets.Box {
+// loadSecretBox loads (or creates) the master key. A key that is configured but cannot
+// be loaded (unreadable, readable by other users, not a valid key, a bad
+// $SYRE_SECRET_KEY) stops the hub: carrying on with another key would leave every stored
+// secret unreadable and seal new ones under a key lost at the next restart. Only a
+// controller with no on-disk database (and no key file configured) uses a random
+// in-memory key; its secrets live only as long as its store does anyway.
+func loadSecretBox(cfg config.ControllerConfig) (*secrets.Box, error) {
 	path := secretKeyFile(cfg)
-	if path != "" {
+	if path != "" || os.Getenv(secrets.KeyEnv) != "" {
 		box, err := secrets.Load(path)
-		if err == nil {
-			return box
+		if err != nil {
+			return nil, fmt.Errorf("load the secret key: %w", err)
 		}
-		logger.Error("cannot load the secret key; secrets saved this run will not survive a restart", "path", path, "err", err)
+		return box, nil
 	}
 	key := make([]byte, 32)
-	_, _ = rand.Read(key)
-	box, _ := secrets.New(key)
-	return box
+	_, _ = rand.Read(key) // never fails (crypto/rand panics instead)
+	return secrets.New(key)
 }

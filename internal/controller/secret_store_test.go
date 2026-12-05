@@ -89,3 +89,34 @@ func TestNewServerRefusesRelativeDBPath(t *testing.T) {
 		t.Fatal("signals.db was created in the working directory")
 	}
 }
+
+// TestNewServerRefusesUnloadableSecretKey: a configured key that cannot be loaded stops
+// the hub instead of carrying on with a random in-memory key (AUTH-08).
+func TestNewServerRefusesUnloadableSecretKey(t *testing.T) {
+	t.Setenv(secrets.KeyEnv, "")
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "syre.db")
+	st, err := sqlite.Open(context.Background(), dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	// A key file truncated by a crash or a bad restore.
+	if err := os.WriteFile(filepath.Join(dir, SecretKeyFileName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.DefaultControllerConfig()
+	cfg.NoAuth = true
+	cfg.DBPath = dbPath
+	if srv, err := NewServer(cfg, st, nil, "test"); err == nil {
+		srv.Close()
+		t.Fatal("NewServer started with an empty secret key file")
+	} else if !strings.Contains(err.Error(), "secret key") {
+		t.Fatalf("error %q does not name the secret key", err)
+	}
+	t.Setenv(secrets.KeyEnv, "not base64!")
+	if srv, err := NewServer(cfg, st, nil, "test"); err == nil {
+		srv.Close()
+		t.Fatal("NewServer started with an invalid SYRE_SECRET_KEY")
+	}
+}

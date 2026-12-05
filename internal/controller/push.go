@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -120,7 +122,7 @@ type pushMessage struct {
 	Urgency webpush.Urgency
 }
 
-// Settings keys of the VAPID key pair.
+// Settings keys of the VAPID key pair. The private key is sealed for its key.
 const (
 	settingVAPIDPublic  = "push_vapid_public"
 	settingVAPIDPrivate = "push_vapid_private"
@@ -134,24 +136,36 @@ type pushState struct {
 	send func(ctx context.Context, payload []byte, s *webpush.Subscription, o *webpush.Options) (*http.Response, error)
 }
 
-// vapidKeys returns the hub's VAPID keys, generating and storing them on first use.
+// vapidKeys returns the hub's VAPID keys, generating and storing them on first use. The
+// private key is stored sealed.
 func (h *Hub) vapidKeys(ctx context.Context) (pub, priv string, err error) {
 	h.push.mu.Lock()
 	defer h.push.mu.Unlock()
 	if h.push.pub != "" {
 		return h.push.pub, h.push.priv, nil
 	}
+	if h.secretBox == nil {
+		return "", "", errors.New("push notifications need the hub's secret key")
+	}
+	rec := secrets.Setting(settingVAPIDPrivate)
 	kv, err := h.store.GetAllSettings(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	pub, priv = kv[settingVAPIDPublic], kv[settingVAPIDPrivate]
+	pub = kv[settingVAPIDPublic]
+	if priv, err = h.secretBox.Open(rec, kv[settingVAPIDPrivate]); err != nil {
+		return "", "", fmt.Errorf("open the push signing key: %w", err)
+	}
 	if pub == "" || priv == "" {
 		priv, pub, err = webpush.GenerateVAPIDKeys()
 		if err != nil {
 			return "", "", err
 		}
-		if err := h.store.SetSettings(ctx, map[string]string{settingVAPIDPublic: pub, settingVAPIDPrivate: priv}); err != nil {
+		sealed, err := h.secretBox.Seal(rec, priv)
+		if err != nil {
+			return "", "", err
+		}
+		if err := h.store.SetSettings(ctx, map[string]string{settingVAPIDPublic: pub, settingVAPIDPrivate: sealed}); err != nil {
 			return "", "", err
 		}
 	}

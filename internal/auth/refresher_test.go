@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,8 @@ type stubRefreshProvider struct {
 	newToken string
 	err      error
 	calls    int
+	// during runs inside Refresh, as another writer changing the row mid-refresh.
+	during func()
 }
 
 func (s *stubRefreshProvider) ProviderID() string { return s.id }
@@ -34,6 +37,9 @@ func (s *stubRefreshProvider) StripForLease(b *protocol.CredentialBundle) *proto
 }
 func (s *stubRefreshProvider) Refresh(_ context.Context, b *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error) {
 	s.calls++
+	if s.during != nil {
+		s.during()
+	}
 	if s.err != nil {
 		return nil, nil, s.err
 	}
@@ -55,15 +61,13 @@ func TestRefresherRotatesExpiringAndRecoversCooldown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(&protocol.CredentialBundle{EnvVars: map[string]string{"TOKEN": "old"}})
-	sealed, _ := box.Seal(string(raw))
-
 	soon := time.Now().UTC().Add(5 * time.Minute)
 	p1, err := st.CreateCredentialProfile(ctx, store.CredentialProfile{
+		ID:               "cred_1",
 		Name:             "claude-1",
 		Provider:         "claude",
 		AuthType:         store.CredAuthOAuthBundle,
-		EncryptedPayload: sealed,
+		EncryptedPayload: sealBundle(t, box, "cred_1", "old"),
 		ExpiresAt:        &soon,
 		RefreshSupported: true,
 		Status:           store.CredStatusActive,
@@ -74,10 +78,11 @@ func TestRefresherRotatesExpiringAndRecoversCooldown(t *testing.T) {
 
 	pastCool := time.Now().UTC().Add(-2 * time.Minute)
 	p2, err := st.CreateCredentialProfile(ctx, store.CredentialProfile{
+		ID:               "cred_2",
 		Name:             "claude-2",
 		Provider:         "claude",
 		AuthType:         store.CredAuthOAuthBundle,
-		EncryptedPayload: sealed,
+		EncryptedPayload: sealBundle(t, box, "cred_2", "old"),
 		Status:           store.CredStatusCoolingDown,
 		CooldownUntil:    &pastCool,
 		CooldownReason:   "429",
@@ -103,11 +108,8 @@ func TestRefresherRotatesExpiringAndRecoversCooldown(t *testing.T) {
 		t.Fatalf("updatedCalls = %d, want 1", updatedCalls)
 	}
 	got1, _ := st.GetCredentialProfile(ctx, p1.ID)
-	pt, _ := box.Open(got1.EncryptedPayload)
-	var b protocol.CredentialBundle
-	_ = json.Unmarshal([]byte(pt), &b)
-	if b.EnvVars["TOKEN"] != "fresh-token" {
-		t.Fatalf("refreshed TOKEN = %q, want fresh-token", b.EnvVars["TOKEN"])
+	if tok := openToken(t, box, got1); tok != "fresh-token" {
+		t.Fatalf("refreshed TOKEN = %q, want fresh-token", tok)
 	}
 	got2, _ := st.GetCredentialProfile(ctx, p2.ID)
 	if got2.Status != store.CredStatusActive {
@@ -117,10 +119,134 @@ func TestRefresherRotatesExpiringAndRecoversCooldown(t *testing.T) {
 	// Simulate 401 revoked refresh -> transitions to expired.
 	stub.err = errors.New("claude oauth refresh failed (401): invalid_grant")
 	got1.ExpiresAt = &soon
-	_ = st.UpdateCredentialProfile(ctx, got1)
+	if err := st.UpdateCredentialProfile(ctx, got1); err != nil {
+		t.Fatal(err)
+	}
 	ref.Tick(ctx)
 	got1After, _ := st.GetCredentialProfile(ctx, p1.ID)
 	if got1After.Status != store.CredStatusExpired {
 		t.Fatalf("p1 status after 401 = %q, want expired", got1After.Status)
+	}
+}
+
+func sealBundle(t *testing.T, box *secrets.Box, id, token string) string {
+	t.Helper()
+	raw, _ := json.Marshal(&protocol.CredentialBundle{EnvVars: map[string]string{"TOKEN": token}})
+	sealed, err := box.Seal(secrets.CredentialProfile(id), string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealed
+}
+
+func openToken(t *testing.T, box *secrets.Box, p store.CredentialProfile) string {
+	t.Helper()
+	pt, err := box.Open(secrets.CredentialProfile(p.ID), p.EncryptedPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b protocol.CredentialBundle
+	if err := json.Unmarshal([]byte(pt), &b); err != nil {
+		t.Fatal(err)
+	}
+	return b.EnvVars["TOKEN"]
+}
+
+func refresherFixture(t *testing.T) (*sqlite.SQLiteStore, *secrets.Box, store.CredentialProfile) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "vault.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	box, err := secrets.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	soon := time.Now().UTC().Add(5 * time.Minute)
+	p, err := st.CreateCredentialProfile(ctx, store.CredentialProfile{
+		ID: "cred_a", Name: "claude-a", Provider: "claude", AuthType: store.CredAuthOAuthBundle,
+		EncryptedPayload: sealBundle(t, box, "cred_a", "old"), ExpiresAt: &soon,
+		RefreshSupported: true, Status: store.CredStatusActive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, box, p
+}
+
+// TestRefresherKeepsConcurrentChanges: a rename and a cooldown made while the refresh
+// call is in flight survive the refresher's write of the rotated bundle (AUTH-11).
+func TestRefresherKeepsConcurrentChanges(t *testing.T) {
+	ctx := context.Background()
+	st, box, p := refresherFixture(t)
+	stub := &stubRefreshProvider{id: "claude", newToken: "rotated"}
+	stub.during = func() {
+		cur, _ := st.GetCredentialProfile(ctx, p.ID)
+		cur.Name = "renamed"
+		cur.CooldownReason = "set meanwhile"
+		if err := st.UpdateCredentialProfile(ctx, cur); err != nil {
+			t.Error(err)
+		}
+	}
+	ref := NewRefresher(RefresherOptions{Store: st, Box: box, ProviderOverride: map[string]providers.CredentialProvider{"claude": stub}})
+	if updated, err := ref.RefreshProfile(ctx, p.ID); err != nil || !updated {
+		t.Fatalf("RefreshProfile = %v, %v", updated, err)
+	}
+	got, _ := st.GetCredentialProfile(ctx, p.ID)
+	if got.Name != "renamed" || got.CooldownReason != "set meanwhile" {
+		t.Fatalf("concurrent change lost: name %q, reason %q", got.Name, got.CooldownReason)
+	}
+	if tok := openToken(t, box, got); tok != "rotated" {
+		t.Fatalf("token = %q, want the rotated one", tok)
+	}
+}
+
+// TestRefresherDropsResultWhenBundleReplaced: a new login stored while the refresh is in
+// flight wins over the refreshed old bundle, and a failed refresh of the old bundle does
+// not mark the new one expired.
+func TestRefresherDropsResultWhenBundleReplaced(t *testing.T) {
+	ctx := context.Background()
+	for _, fail := range []bool{false, true} {
+		st, box, p := refresherFixture(t)
+		stub := &stubRefreshProvider{id: "claude", newToken: "rotated-old"}
+		if fail {
+			stub.err = errors.New("claude oauth refresh failed (401): invalid_grant")
+		}
+		stub.during = func() {
+			cur, _ := st.GetCredentialProfile(ctx, p.ID)
+			cur.EncryptedPayload = sealBundle(t, box, p.ID, "new-login")
+			if err := st.UpdateCredentialProfile(ctx, cur); err != nil {
+				t.Error(err)
+			}
+		}
+		ref := NewRefresher(RefresherOptions{Store: st, Box: box, ProviderOverride: map[string]providers.CredentialProvider{"claude": stub}})
+		_, _ = ref.RefreshProfile(ctx, p.ID)
+		got, _ := st.GetCredentialProfile(ctx, p.ID)
+		if tok := openToken(t, box, got); tok != "new-login" || got.Status != store.CredStatusActive {
+			t.Fatalf("fail=%v: token %q, status %q; want the new login, active", fail, tok, got.Status)
+		}
+	}
+}
+
+// TestRefresherRefusesMovedPayload: a bundle copied from another profile's row does not
+// open, so the refresher neither refreshes nor rewrites it.
+func TestRefresherRefusesMovedPayload(t *testing.T) {
+	ctx := context.Background()
+	st, box, p := refresherFixture(t)
+	cur, _ := st.GetCredentialProfile(ctx, p.ID)
+	cur.EncryptedPayload = sealBundle(t, box, "cred_other", "other-account")
+	if err := st.UpdateCredentialProfile(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	stub := &stubRefreshProvider{id: "claude", newToken: "x"}
+	ref := NewRefresher(RefresherOptions{Store: st, Box: box, ProviderOverride: map[string]providers.CredentialProvider{"claude": stub}})
+	_, err := ref.RefreshProfile(ctx, p.ID)
+	if !errors.Is(err, secrets.ErrWrongRecord) || stub.calls != 0 {
+		t.Fatalf("RefreshProfile of a moved payload = %v after %d provider calls; want ErrWrongRecord, none", err, stub.calls)
+	}
+	if strings.Contains(err.Error(), "other-account") {
+		t.Fatalf("error leaks the other bundle: %v", err)
 	}
 }

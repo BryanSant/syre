@@ -68,12 +68,14 @@ func (h *Hub) xaiCreds(ctx context.Context, accountID string) (xaiCreds, bool) {
 	if err != nil {
 		return xaiCreds{}, false
 	}
-	raw := strings.TrimSpace(all[xaiSettingPrefix+accountID])
+	key := xaiSettingPrefix + accountID
+	raw := strings.TrimSpace(all[key])
 	if raw == "" {
 		return xaiCreds{}, false
 	}
-	plain, err := h.secretBox.Open(raw)
+	plain, err := h.secretBox.Open(secrets.Setting(key), raw)
 	if err != nil {
+		h.logger.Warn("cannot open the saved xAI management key", "account", accountID, "err", err)
 		return xaiCreds{}, false
 	}
 	var c xaiCreds
@@ -91,11 +93,12 @@ func (h *Hub) putXAICreds(ctx context.Context, accountID string, c xaiCreds) err
 	if err != nil {
 		return err
 	}
-	sealed, err := h.secretBox.Seal(string(plain))
+	key := xaiSettingPrefix + accountID
+	sealed, err := h.secretBox.Seal(secrets.Setting(key), string(plain))
 	if err != nil {
 		return fmt.Errorf("encrypt management key: %w", err)
 	}
-	return h.store.SetSettings(ctx, map[string]string{xaiSettingPrefix + accountID: sealed})
+	return h.store.SetSettings(ctx, map[string]string{key: sealed})
 }
 
 func (h *Hub) forgetXAIBalance(accountID string) {

@@ -33,11 +33,11 @@ Add a `credential_profiles` table directly to the base SQLite schema (`internal/
 
 ```sql
 CREATE TABLE IF NOT EXISTS credential_profiles (
-    id TEXT PRIMARY KEY,                  -- e.g., "cred_claude_personal_01"
+    id TEXT PRIMARY KEY,                  -- "cred_<uuid>", assigned before the bundle is sealed; never changes
     name TEXT NOT NULL UNIQUE,            -- Human-readable label, e.g., "claude-personal"
     provider TEXT NOT NULL,               -- "claude" | "codex" | "copilot" | "grok" | "agy" | "muse"
     auth_type TEXT NOT NULL,              -- "oauth_bundle" | "device_flow" | "api_key"
-    encrypted_payload TEXT NOT NULL,      -- secrets.Box ("enc:v1:<base64(nonce||ciphertext)>") of JSON CredentialBundle
+    encrypted_payload TEXT NOT NULL,      -- secrets.Box value sealed for this row's id (see below) of JSON CredentialBundle
     expires_at TEXT,                      -- RFC3339 access token expiration (NULL for static API keys)
     refresh_supported INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'active',-- "active" | "cooling_down" | "expired" | "disabled"
@@ -46,13 +46,17 @@ CREATE TABLE IF NOT EXISTS credential_profiles (
     max_concurrent_slots INTEGER NOT NULL DEFAULT 2,
     active_slots INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0    -- whole-row write counter (optimistic concurrency)
 );
 
 CREATE INDEX IF NOT EXISTS idx_cred_provider_status ON credential_profiles(provider, status);
 ```
 
-- **Encryption at rest:** Reuses existing `internal/secrets.Box` (AES-256-GCM, 32-byte master key from `$SYRE_SECRET_KEY` or `0600` `syre-secret.key`).
+- **Encryption at rest:** Reuses existing `internal/secrets.Box` (AES-256-GCM, 32-byte master key from `$SYRE_SECRET_KEY` or `0600` `syre-secret.key`; a key that cannot be loaded stops the hub).
+- **Bound to the row:** every sealed value names the record it belongs to. The AEAD's additional data is the record's binding (`secrets.CredentialProfile(id)` here: the kind of record and the profile's id, never its renamable name), and the stored value repeats it in the clear: `enc:v2:<kind>:<base64url(id)>:<base64(nonce || ciphertext)>`. A payload copied into another profile's row (or into a setting, or an agent profile) does not open there: leasing, keeping or refreshing that profile fails with `secrets.ErrWrongRecord` ("stored secret does not belong to this record") and hands out nothing. Rewriting the clear-text label does not help, since the AEAD authenticates the binding itself. This is the only format; values from older builds do not open (set the hub up again).
+- **Ids before sealing:** the profile's id is assigned (`store.NewCredentialProfileID`) before its bundle is sealed, and the store refuses a profile without one. Nothing re-keys a row: a rename changes only `name`, and a harvested login that replaces an existing profile's bundle (upsert by name) is sealed for that profile's id. No code copies a sealed payload between rows; anything that moves a bundle opens it under the source binding and seals it again for the destination.
+- **Concurrent writers:** the PATCH handler, onboarding, the refresher, run-failure handling and `provider.disable` policies each apply their change through `store.MutateCredentialProfile`: `UpdateCredentialProfile` writes only over the `version` it read (else `store.ErrStale`) and the change is re-applied to the current row. A rename during a refresh keeps the rotated token, a cooldown set during a refresh is not reverted, and a refresh whose bundle was replaced meanwhile (a new login) is dropped in favour of the new bundle. Slot counts are owned by `AcquireCredentialSlot`/`ReleaseCredentialSlot` and never written back whole.
 - **Zero secret leakage:** Decrypted `CredentialBundle` payloads are never logged, spooled, or returned over REST/WebSocket UI endpoints. Browser APIs only expose `CredentialProfileMeta` (`id`, `name`, `provider`, `auth_type`, `status`, `expires_at`, `refresh_supported`, `cooldown_until`, `cooldown_reason`, `max_concurrent_slots`, `active_slots`, `created_at`, `updated_at`).
 
 ### 2. Per-CLI `CredentialProvider` Interface (`internal/auth/providers`)
@@ -127,7 +131,7 @@ Extends `internal/worker/login` and `internal/controller/hub_login.go`:
 
 ### 5. Hub OAuth Refresh Loop, Pooling & Zero-Token `429` Failover
 
-- **Central refresh (`internal/auth/refresher.go`):** A hub background ticker checks active profiles with `refresh_supported = 1` and `expires_at` within 15 minutes, acquires a per-profile mutex, runs `provider.Refresh()`, and persists the rotated bundle. If refresh returns invalid/revoked, the profile transitions to `status = 'expired'`.
+- **Central refresh (`internal/auth/refresher.go`):** A hub background ticker checks active profiles with `refresh_supported = 1` and `expires_at` within 15 minutes, acquires a per-profile mutex, runs `provider.Refresh()`, and persists the rotated bundle (sealed for the profile's id, applied to the row as it is after the network call). If refresh returns invalid/revoked, the profile transitions to `status = 'expired'`.
 - **Least-loaded profile selection:** At dispatch, if an issue/chat names a `credential_profile`, the hub leases that profile (if `active` and under `max_concurrent_slots`). Otherwise, it auto-selects the `active` profile matching `provider` with `active_slots < max_concurrent_slots` and the lowest `active_slots` (tie-broken by `updated_at` / name).
 - **Chats take no slot:** the hub re-leases a chat's subscription on every turn, so chat leases don't count against `max_concurrent_slots`; slots count issue runs.
 - **Zero-token `429` / usage-cap failover:**

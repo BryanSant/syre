@@ -299,7 +299,7 @@ func (h *Hub) ensureMockProfiles(ctx context.Context, agents []string) {
 		if _, err := h.store.GetCredentialProfile(ctx, m.id); err == nil {
 			continue
 		}
-		sealed, err := h.SealCredentialBundle(&protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": m.id}})
+		sealed, err := h.SealCredentialBundle(m.id, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": m.id}})
 		if err != nil {
 			return
 		}

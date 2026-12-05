@@ -54,11 +54,16 @@ Machines do not share a token either: each syred has its own credential (section
 which the hub issues when it installs syred itself or when the machine joins with a
 one-time code.
 
-The orchestrator's LLM API key (optional; agent subscriptions don't need one) is stored
-encrypted in the database. The master key is `syre-secret.key` next to the database
-(mode 0600, created on first start; `secret_key_file` / `SYRE_SECRET_KEY_FILE` to move
-it), or supply it directly as base64 in `SYRE_SECRET_KEY`. Back the key file up together
-with the database: without it a saved API key cannot be decrypted and must be re-entered.
+The orchestrator's LLM API key (optional; agent subscriptions don't need one), the
+vaulted subscriptions, forge tokens and the push signing key are stored encrypted in the
+database, each bound to the row or setting it belongs to (a value copied elsewhere in
+the database does not decrypt). The master key is `syre-secret.key` next to the
+database (mode 0600, created on first start; `secret_key_file` / `SYRE_SECRET_KEY_FILE`
+to move it), or supply it directly as base64 in `SYRE_SECRET_KEY`. The hub refuses to
+start when the key cannot be loaded: an unreadable, empty or malformed key file, one
+other users can read, or an invalid `SYRE_SECRET_KEY`. Back the key file up together
+with the database: without it the stored secrets cannot be decrypted and must be entered
+again.
 
 ### The Syre home
 

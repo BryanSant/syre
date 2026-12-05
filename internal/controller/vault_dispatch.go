@@ -210,30 +210,31 @@ func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey, failureCatego
 	defer h.broadcastCredentialsChanged(ctx)
 	_ = h.store.ReleaseCredentialSlot(ctx, profileID)
 
-	p, err := h.store.GetCredentialProfile(ctx, profileID)
-	if err != nil {
-		return false
-	}
-
 	now := time.Now().UTC()
 	switch failureCategory {
-	case protocol.ErrKindUsageLimit, protocol.ErrKindRateLimit:
-		until := now.Add(defaultCredentialCooldown)
-		if resetsAt != nil && resetsAt.After(now) {
-			until = resetsAt.UTC()
-		}
-		p.Status = store.CredStatusCoolingDown
-		p.CooldownUntil = &until
-		p.CooldownReason = cmp.Or(strings.TrimSpace(reason), failureCategory)
-		p.UpdatedAt = now
-		_ = h.store.UpdateCredentialProfile(ctx, p)
-	case protocol.ErrKindAuth:
-		p.Status = store.CredStatusExpired
-		p.CooldownReason = cmp.Or(strings.TrimSpace(reason), "authentication expired")
-		p.UpdatedAt = now
-		_ = h.store.UpdateCredentialProfile(ctx, p)
-		return false
+	case protocol.ErrKindUsageLimit, protocol.ErrKindRateLimit, protocol.ErrKindAuth:
 	default:
+		return false
+	}
+	// Only the status columns change, on the row as it is when written: a refresh or an
+	// edit landing meanwhile is kept (store.MutateCredentialProfile).
+	p, err := store.MutateCredentialProfile(ctx, h.store, profileID, func(p *store.CredentialProfile) (bool, error) {
+		if failureCategory == protocol.ErrKindAuth {
+			p.Status = store.CredStatusExpired
+			p.CooldownReason = cmp.Or(strings.TrimSpace(reason), "authentication expired")
+		} else {
+			until := now.Add(defaultCredentialCooldown)
+			if resetsAt != nil && resetsAt.After(now) {
+				until = resetsAt.UTC()
+			}
+			p.Status = store.CredStatusCoolingDown
+			p.CooldownUntil = &until
+			p.CooldownReason = cmp.Or(strings.TrimSpace(reason), failureCategory)
+		}
+		p.UpdatedAt = now
+		return true, nil
+	})
+	if err != nil || failureCategory == protocol.ErrKindAuth {
 		return false
 	}
 
@@ -282,30 +283,29 @@ func (h *Hub) applyCredentialDirective(ctx context.Context, d store.Directive, e
 	if h == nil || h.store == nil || d.Kind != store.DirectiveProviderDisable {
 		return
 	}
-	p, err := h.store.GetCredentialProfile(ctx, strings.TrimSpace(d.Target))
-	if err != nil {
-		return
-	}
 	now := time.Now().UTC()
-	if ended {
-		if p.Status == store.CredStatusDisabled || p.Status == store.CredStatusCoolingDown {
-			p.Status = store.CredStatusActive
-			p.CooldownUntil = nil
-			p.CooldownReason = ""
-		}
-	} else {
-		if d.Until != nil && d.Until.After(now) {
-			u := d.Until.UTC()
-			p.Status = store.CredStatusCoolingDown
-			p.CooldownUntil = &u
+	_, err := store.MutateCredentialProfile(ctx, h.store, strings.TrimSpace(d.Target), func(p *store.CredentialProfile) (bool, error) {
+		if ended {
+			if p.Status == store.CredStatusDisabled || p.Status == store.CredStatusCoolingDown {
+				p.Status = store.CredStatusActive
+				p.CooldownUntil = nil
+				p.CooldownReason = ""
+			}
 		} else {
-			p.Status = store.CredStatusDisabled
-			p.CooldownUntil = nil
+			if d.Until != nil && d.Until.After(now) {
+				u := d.Until.UTC()
+				p.Status = store.CredStatusCoolingDown
+				p.CooldownUntil = &u
+			} else {
+				p.Status = store.CredStatusDisabled
+				p.CooldownUntil = nil
+			}
+			p.CooldownReason = cmp.Or(strings.TrimSpace(d.Reason), "disabled by policy")
 		}
-		p.CooldownReason = cmp.Or(strings.TrimSpace(d.Reason), "disabled by policy")
-	}
-	p.UpdatedAt = now
-	if err := h.store.UpdateCredentialProfile(ctx, p); err == nil {
+		p.UpdatedAt = now
+		return true, nil
+	})
+	if err == nil {
 		h.broadcastCredentialsChanged(ctx)
 	}
 }

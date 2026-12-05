@@ -73,7 +73,8 @@ type SettingsBackend interface {
 }
 
 // EncryptedSettingsStore implements TokenStore on top of the hub's settings table,
-// encrypting every token with internal/secrets.Box before writing.
+// encrypting every token with internal/secrets.Box, bound to its setting key, before
+// writing.
 type EncryptedSettingsStore struct {
 	settings SettingsBackend
 	box      *secrets.Box
@@ -130,7 +131,7 @@ func (s *EncryptedSettingsStore) PutToken(ctx context.Context, tok StoredToken) 
 	if err != nil {
 		return fmt.Errorf("forge: encode token: %w", err)
 	}
-	sealed, err := s.box.Seal(string(plain))
+	sealed, err := s.box.Seal(secrets.Setting(forgeTokenPrefix+host), string(plain))
 	if err != nil {
 		return fmt.Errorf("forge: encrypt token: %w", err)
 	}
@@ -180,8 +181,10 @@ func (s *EncryptedSettingsStore) ListTokens(ctx context.Context) ([]StoredToken,
 	return out, nil
 }
 
+// openEntry opens the token stored under host's setting key; a value sealed for any
+// other setting (another host's token, another secret) does not open.
 func (s *EncryptedSettingsStore) openEntry(host, raw string) (StoredToken, bool, error) {
-	plain, err := s.box.Open(raw)
+	plain, err := s.box.Open(secrets.Setting(forgeTokenPrefix+host), raw)
 	if err != nil {
 		return StoredToken{}, false, fmt.Errorf("forge: decrypt token for %s: %w", host, err)
 	}

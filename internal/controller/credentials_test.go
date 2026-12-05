@@ -72,7 +72,7 @@ func TestCredentialVaultAPIMetadataOnlyAndEncryption(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/credentials status = %d", rec.Code)
 	}
-	if strings.Contains(rec.Body.String(), secretKey) || strings.Contains(rec.Body.String(), "enc:v1:") {
+	if strings.Contains(rec.Body.String(), secretKey) || strings.Contains(rec.Body.String(), "enc:v") {
 		t.Fatalf("GET /api/credentials leaked secret or ciphertext")
 	}
 

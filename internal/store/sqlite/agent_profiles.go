@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -16,7 +15,7 @@ import (
 func (s *SQLiteStore) CreateAgentProfile(ctx context.Context, p store.AgentProfileRecord) (store.AgentProfileRecord, error) {
 	now := time.Now().UTC()
 	if strings.TrimSpace(p.ID) == "" {
-		p.ID = "prof_" + ids.UUID()
+		p.ID = store.NewAgentProfileID()
 	}
 	if p.SkillsJSON == "" {
 		p.SkillsJSON = "[]"

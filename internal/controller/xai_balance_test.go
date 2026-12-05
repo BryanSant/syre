@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -87,7 +88,7 @@ func TestGrokAccountShowsPrepaidBalance(t *testing.T) {
 	// The key is encrypted at rest and never in any account response.
 	all, _ := cs.st.GetAllSettings(context.Background())
 	sealed := all["xai_mgmt:grok"]
-	if sealed == "" || strings.Contains(sealed, secret) || !strings.HasPrefix(sealed, "enc:v1:") {
+	if sealed == "" || strings.Contains(sealed, secret) || !secrets.IsSealed(sealed) {
 		t.Fatalf("stored value = %q", sealed)
 	}
 	code, list := cs.api(t, "GET", "/api/agents/accounts", nil)

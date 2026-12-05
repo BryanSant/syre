@@ -14,8 +14,12 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
+
+// llmAPIKeySetting holds the orchestrator's LLM API key, sealed for this key.
+const llmAPIKeySetting = "llm_api_key"
 
 // errInvalidSettings wraps validation failures so handlers can map them to 400.
 type errInvalidSettings struct{ err error }
@@ -113,15 +117,15 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 	}
 	if u.ClearAPIKey {
 		next.APIKey = ""
-		updates["llm_api_key"] = ""
+		updates[llmAPIKeySetting] = ""
 	} else if u.LLMAPIKey != nil && strings.TrimSpace(*u.LLMAPIKey) != "" {
 		v := strings.TrimSpace(*u.LLMAPIKey)
 		next.APIKey = v
-		sealed, err := s.secrets.Seal(v)
+		sealed, err := s.secrets.Seal(secrets.Setting(llmAPIKeySetting), v)
 		if err != nil {
 			return fmt.Errorf("encrypt API key: %w", err)
 		}
-		updates["llm_api_key"] = sealed
+		updates[llmAPIKeySetting] = sealed
 	}
 	if err := validateOrchestratorConfig(next); err != nil {
 		return errInvalidSettings{err}

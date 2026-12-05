@@ -67,7 +67,7 @@ func TestAgentProfilesAPIAndSecretSealing(t *testing.T) {
 	if !secrets.IsSealed(stored.MCPSecretsEncrypted) || strings.Contains(stored.MCPSecretsEncrypted, secretVal) {
 		t.Fatalf("MCP secrets were not properly sealed")
 	}
-	opened, err := srv.hub.openMCPSecrets(stored.MCPSecretsEncrypted)
+	opened, err := srv.hub.openMCPSecrets(stored.ID, stored.MCPSecretsEncrypted)
 	if err != nil || opened["github:GITHUB_TOKEN"] != secretVal {
 		t.Fatalf("openMCPSecrets = (%v, %v)", opened, err)
 	}

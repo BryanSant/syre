@@ -19,7 +19,7 @@ func TestAgentProfilesAndSetupBindingsCRUD(t *testing.T) {
 		DirectivesMD:        "# Always run tests",
 		SkillsJSON:          `[{"name":"go-testing","tags":["golang"],"skill_md":"run go test"}]`,
 		MCPServersJSON:      `{"github":{"transport":"stdio","command":"gh-mcp"}}`,
-		MCPSecretsEncrypted: "enc:v1:sealed",
+		MCPSecretsEncrypted: "enc:v2:sealed",
 		PluginsJSON:         `{"claude":[{"id":"superpowers"}]}`,
 	})
 	if err != nil {
@@ -39,7 +39,7 @@ func TestAgentProfilesAndSetupBindingsCRUD(t *testing.T) {
 	}
 
 	got, err := st.GetAgentProfile(ctx, "Default Fleet Setup")
-	if err != nil || got.ID != created.ID || got.MCPSecretsEncrypted != "enc:v1:sealed" {
+	if err != nil || got.ID != created.ID || got.MCPSecretsEncrypted != "enc:v2:sealed" {
 		t.Fatalf("GetAgentProfile = (%+v, %v)", got, err)
 	}
 

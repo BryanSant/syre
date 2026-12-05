@@ -148,7 +148,11 @@ func (r *Refresher) Tick(ctx context.Context) {
 }
 
 // RefreshProfile acquires the per-profile mutex, decrypts the bundle, calls the provider's
-// Refresh method, and persists the rotated bundle (or marks the profile expired on auth failure).
+// Refresh method, and persists the rotated bundle (or marks the profile expired on auth
+// failure). The write is applied to the row as it is then, not as it was read before the
+// network call: a rename, a status change or a slot change made meanwhile is kept, and
+// when the bundle itself was replaced meanwhile (a new login) the refresh result is
+// dropped in favour of the new bundle.
 func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool, error) {
 	mu := r.profileLock(profileID)
 	mu.Lock()
@@ -165,7 +169,8 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 	if !ok {
 		return false, nil
 	}
-	pt, err := r.box.Open(p.EncryptedPayload)
+	rec := secrets.CredentialProfile(p.ID)
+	pt, err := r.box.Open(rec, p.EncryptedPayload)
 	if err != nil {
 		return false, err
 	}
@@ -173,6 +178,10 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 	if err := json.Unmarshal([]byte(pt), &bundle); err != nil {
 		return false, err
 	}
+
+	// sameBundle reports whether the row still holds the bundle this refresh started from.
+	read := p.EncryptedPayload
+	sameBundle := func(cur *store.CredentialProfile) bool { return cur.EncryptedPayload == read }
 
 	refreshed, newExp, err := prov.Refresh(ctx, &bundle)
 	if errors.Is(err, providers.ErrUnsupported) {
@@ -183,10 +192,15 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 		// the scheduler stops dispatching onto it until the user re-authenticates.
 		msg := strings.ToLower(err.Error())
 		if strings.Contains(msg, "(400)") || strings.Contains(msg, "(401)") || strings.Contains(msg, "(403)") || strings.Contains(msg, "invalid_grant") {
-			p.Status = store.CredStatusExpired
-			p.UpdatedAt = r.now()
-			_ = r.store.UpdateCredentialProfile(ctx, p)
-			return true, err
+			_, merr := store.MutateCredentialProfile(ctx, r.store, p.ID, func(cur *store.CredentialProfile) (bool, error) {
+				if !sameBundle(cur) || cur.Status == store.CredStatusExpired {
+					return false, nil
+				}
+				cur.Status = store.CredStatusExpired
+				cur.UpdatedAt = r.now()
+				return true, nil
+			})
+			return merr == nil, err
 		}
 		return false, err
 	}
@@ -195,17 +209,24 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 	if err != nil {
 		return false, err
 	}
-	sealed, err := r.box.Seal(string(raw))
+	sealed, err := r.box.Seal(rec, string(raw))
 	if err != nil {
 		return false, err
 	}
-	p.EncryptedPayload = sealed
-	if newExp != nil {
-		p.ExpiresAt = newExp
-	}
-	p.UpdatedAt = r.now()
-	if err := r.store.UpdateCredentialProfile(ctx, p); err != nil {
+	changed := false
+	_, err = store.MutateCredentialProfile(ctx, r.store, p.ID, func(cur *store.CredentialProfile) (bool, error) {
+		if changed = sameBundle(cur); !changed {
+			return false, nil
+		}
+		cur.EncryptedPayload = sealed
+		if newExp != nil {
+			cur.ExpiresAt = newExp
+		}
+		cur.UpdatedAt = r.now()
+		return true, nil
+	})
+	if err != nil {
 		return false, err
 	}
-	return true, nil
+	return changed, nil
 }

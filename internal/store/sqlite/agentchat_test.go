@@ -126,8 +126,8 @@ func TestAgentAccountsUpsert(t *testing.T) {
 	ids := map[string]string{}
 	for _, name := range []string{"claude-a", "grok-a"} {
 		p, err := st.CreateCredentialProfile(ctx, store.CredentialProfile{
-			Name: name, Provider: name[:len(name)-2], AuthType: store.CredAuthOAuthBundle,
-			EncryptedPayload: "enc:v1:x", MaxConcurrentSlots: 1,
+			ID: store.NewCredentialProfileID(), Name: name, Provider: name[:len(name)-2], AuthType: store.CredAuthOAuthBundle,
+			EncryptedPayload: "enc:v2:x", MaxConcurrentSlots: 1,
 		})
 		if err != nil {
 			t.Fatal(err)

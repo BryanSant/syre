@@ -99,8 +99,10 @@ REST API).
 ## Storage and security
 
 - **Encryption at rest**: stored tokens (device sign-in or pasted) are serialized and
-  sealed with AES-256-GCM via `internal/secrets.Box` (`enc:v1:...`) before being written
-  to the hub's `settings` table under keys `forge_token:<host>`.
+  sealed with AES-256-GCM via `internal/secrets.Box` before being written to the hub's
+  `settings` table under keys `forge_token:<host>`, bound to that key
+  (`secrets.Setting("forge_token:<host>")`): a token copied under another host's key does
+  not decrypt there.
 - **No token exposure**: tokens are never returned by `GET /api/forges`, never sent back
   by device-flow polling, never written to audit logs, and never included in error
   messages or logs. `device_code` stays server-side during device sign-in.

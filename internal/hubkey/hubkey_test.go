@@ -5,11 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -264,5 +266,58 @@ func TestInstallAndUninstallFile(t *testing.T) {
 	}
 	if _, changed, err := Uninstall("hub1", idA); err != nil || changed {
 		t.Fatalf("second uninstall: %v %v", changed, err)
+	}
+}
+
+// TestEditSerializesWritersAndKeepsLinks: concurrent edits of one file each keep the
+// others' lines (AUTH-12), no lock or temporary file is left behind, and a symlinked
+// file is replaced through its link.
+func TestEditSerializesWritersAndKeepsLinks(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "authorized_keys")
+	const n = 16
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			line := fmt.Sprintf("ssh-ed25519 KEY%d user%d\n", i, i)
+			if _, err := edit(path, func(old string) (string, bool, error) {
+				return old + line, true, nil
+			}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	b, _ := os.ReadFile(path)
+	for i := range n {
+		if !strings.Contains(string(b), fmt.Sprintf("KEY%d ", i)) {
+			t.Fatalf("line %d lost: %q", i, b)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("files left beside authorized_keys: %v", names)
+	}
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+	link := filepath.Join(dir, "linked_keys")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edit(link, func(old string) (string, bool, error) { return old + "ssh-ed25519 LINKED x\n", true, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link was replaced by a file: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), "LINKED") {
+		t.Fatalf("the link's target was not updated: %q", b)
 	}
 }

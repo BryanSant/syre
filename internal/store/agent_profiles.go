@@ -3,6 +3,7 @@ package store
 import (
 	"time"
 
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -27,6 +28,10 @@ type AgentProfileRecord struct {
 	CreatedAt           time.Time `json:"created_at"`
 	UpdatedAt           time.Time `json:"updated_at"`
 }
+
+// NewAgentProfileID is a fresh agent profile id. The id is assigned before the profile's
+// MCP secrets are sealed, because the sealed value is bound to it.
+func NewAgentProfileID() string { return "prof_" + ids.UUID() }
 
 // AgentSetupBinding is a persisted setup mode / profile assignment at a scope level.
 type AgentSetupBinding struct {

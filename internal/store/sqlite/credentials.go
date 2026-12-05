@@ -8,15 +8,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
 )
 
 func (s *SQLiteStore) CreateCredentialProfile(ctx context.Context, p store.CredentialProfile) (store.CredentialProfile, error) {
 	now := time.Now().UTC()
+	// The id is the caller's: the encrypted payload is sealed for it (store.NewCredentialProfileID).
 	if strings.TrimSpace(p.ID) == "" {
-		p.ID = "cred_" + ids.UUID()
+		return store.CredentialProfile{}, errors.New("insert credential profile: the id is required")
 	}
+	p.Version = 0
 	if strings.TrimSpace(p.Status) == "" {
 		p.Status = store.CredStatusActive
 	}
@@ -44,8 +45,8 @@ func (s *SQLiteStore) CreateCredentialProfile(ctx context.Context, p store.Crede
 		INSERT INTO credential_profiles (
 			id, name, provider, auth_type, encrypted_payload,
 			expires_at, refresh_supported, status, cooldown_until, cooldown_reason,
-			max_concurrent_slots, active_slots, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			max_concurrent_slots, active_slots, created_at, updated_at, version
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
 		p.ID, p.Name, p.Provider, p.AuthType, p.EncryptedPayload,
 		expAt, refreshInt, p.Status, coolAt, p.CooldownReason,
 		p.MaxConcurrentSlots, p.ActiveSlots, formatTime(p.CreatedAt), formatTime(p.UpdatedAt),
@@ -69,7 +70,7 @@ func scanCredentialProfile(row interface{ Scan(...any) error }) (store.Credentia
 	err := row.Scan(
 		&p.ID, &p.Name, &p.Provider, &p.AuthType, &p.EncryptedPayload,
 		&expAt, &refreshInt, &p.Status, &coolAt, &p.CooldownReason,
-		&p.MaxConcurrentSlots, &p.ActiveSlots, &createdAt, &updAt,
+		&p.MaxConcurrentSlots, &p.ActiveSlots, &createdAt, &updAt, &p.Version,
 	)
 	if err != nil {
 		return store.CredentialProfile{}, err
@@ -86,7 +87,7 @@ func (s *SQLiteStore) GetCredentialProfile(ctx context.Context, idOrName string)
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, name, provider, auth_type, encrypted_payload,
 		       expires_at, refresh_supported, status, cooldown_until, cooldown_reason,
-		       max_concurrent_slots, active_slots, created_at, updated_at
+		       max_concurrent_slots, active_slots, created_at, updated_at, version
 		FROM credential_profiles
 		WHERE id = ? OR name = ?
 		LIMIT 1`, idOrName, idOrName)
@@ -116,7 +117,7 @@ func (s *SQLiteStore) ListCredentialProfiles(ctx context.Context, f store.Creden
 	q := `
 		SELECT id, name, provider, auth_type, encrypted_payload,
 		       expires_at, refresh_supported, status, cooldown_until, cooldown_reason,
-		       max_concurrent_slots, active_slots, created_at, updated_at
+		       max_concurrent_slots, active_slots, created_at, updated_at, version
 		FROM credential_profiles`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
@@ -140,6 +141,10 @@ func (s *SQLiteStore) ListCredentialProfiles(ctx context.Context, f store.Creden
 	return out, rows.Err()
 }
 
+// UpdateCredentialProfile writes p over the row it was read from: when another writer
+// changed the row since (its version moved on), nothing is written and the error is
+// store.ErrStale (store.MutateCredentialProfile re-reads and retries). Slot counts are
+// not written here; AcquireCredentialSlot and ReleaseCredentialSlot own them.
 func (s *SQLiteStore) UpdateCredentialProfile(ctx context.Context, p store.CredentialProfile) error {
 	if p.UpdatedAt.IsZero() {
 		p.UpdatedAt = time.Now().UTC()
@@ -160,13 +165,13 @@ func (s *SQLiteStore) UpdateCredentialProfile(ctx context.Context, p store.Crede
 			name = ?, provider = ?, auth_type = ?, encrypted_payload = ?,
 			expires_at = ?, refresh_supported = ?, status = ?,
 			cooldown_until = ?, cooldown_reason = ?,
-			max_concurrent_slots = ?, updated_at = ?
-		WHERE id = ?`,
+			max_concurrent_slots = ?, updated_at = ?, version = version + 1
+		WHERE id = ? AND version = ?`,
 		p.Name, p.Provider, p.AuthType, p.EncryptedPayload,
 		expAt, refreshInt, p.Status,
 		coolAt, p.CooldownReason,
 		p.MaxConcurrentSlots, formatTime(p.UpdatedAt),
-		p.ID,
+		p.ID, p.Version,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
@@ -174,11 +179,17 @@ func (s *SQLiteStore) UpdateCredentialProfile(ctx context.Context, p store.Crede
 		}
 		return fmt.Errorf("update credential profile %q: %w", p.ID, err)
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM credential_profiles WHERE id = ?`, p.ID).Scan(&exists); err != nil {
+		return fmt.Errorf("update credential profile %q: %w", p.ID, err)
+	}
+	if exists == 0 {
 		return store.ErrNotFound
 	}
-	return nil
+	return fmt.Errorf("update credential profile %q: %w", p.ID, store.ErrStale)
 }
 
 func (s *SQLiteStore) DeleteCredentialProfile(ctx context.Context, id string) error {
@@ -235,7 +246,7 @@ func (s *SQLiteStore) RecoverExpiredCredentialCooldowns(ctx context.Context, now
 	ts := formatTime(now)
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE credential_profiles
-		SET status = ?, cooldown_until = NULL, cooldown_reason = '', updated_at = ?
+		SET status = ?, cooldown_until = NULL, cooldown_reason = '', updated_at = ?, version = version + 1
 		WHERE status = ? AND cooldown_until IS NOT NULL AND cooldown_until <= ?`,
 		store.CredStatusActive, ts, store.CredStatusCoolingDown, ts,
 	)

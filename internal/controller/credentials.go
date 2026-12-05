@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -66,8 +67,9 @@ func credentialProfileToMeta(p store.CredentialProfile) protocol.CredentialProfi
 	}
 }
 
-// SealCredentialBundle JSON-encodes and encrypts bundle with the hub's secret box.
-func (h *Hub) SealCredentialBundle(bundle *protocol.CredentialBundle) (string, error) {
+// SealCredentialBundle JSON-encodes and encrypts bundle for credential profile id: the
+// sealed value opens only as that profile's payload.
+func (h *Hub) SealCredentialBundle(id string, bundle *protocol.CredentialBundle) (string, error) {
 	if h == nil || h.secretBox == nil {
 		return "", errors.New("credential vault secret box is not initialized")
 	}
@@ -78,14 +80,15 @@ func (h *Hub) SealCredentialBundle(bundle *protocol.CredentialBundle) (string, e
 	if err != nil {
 		return "", fmt.Errorf("marshal credential bundle: %w", err)
 	}
-	sealed, err := h.secretBox.Seal(string(raw))
+	sealed, err := h.secretBox.Seal(secrets.CredentialProfile(id), string(raw))
 	if err != nil {
 		return "", fmt.Errorf("seal credential bundle: %w", err)
 	}
 	return sealed, nil
 }
 
-// OpenCredentialBundle decrypts and decodes a stored CredentialProfile's encrypted payload.
+// OpenCredentialBundle decrypts and decodes a stored CredentialProfile's encrypted
+// payload. A payload sealed for another profile fails with secrets.ErrWrongRecord.
 func (h *Hub) OpenCredentialBundle(p store.CredentialProfile) (*protocol.CredentialBundle, error) {
 	if h == nil || h.secretBox == nil {
 		return nil, errors.New("credential vault secret box is not initialized")
@@ -93,9 +96,9 @@ func (h *Hub) OpenCredentialBundle(p store.CredentialProfile) (*protocol.Credent
 	if strings.TrimSpace(p.EncryptedPayload) == "" {
 		return nil, errors.New("credential profile has empty encrypted payload")
 	}
-	pt, err := h.secretBox.Open(p.EncryptedPayload)
+	pt, err := h.secretBox.Open(secrets.CredentialProfile(p.ID), p.EncryptedPayload)
 	if err != nil {
-		return nil, fmt.Errorf("open credential bundle: %w", err)
+		return nil, fmt.Errorf("open the bundle of subscription %q: %w", p.Name, err)
 	}
 	var b protocol.CredentialBundle
 	if err := json.Unmarshal([]byte(pt), &b); err != nil {
@@ -218,7 +221,8 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	sealed, err := s.hub.SealCredentialBundle(bundle)
+	id := store.NewCredentialProfileID()
+	sealed, err := s.hub.SealCredentialBundle(id, bundle)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -229,6 +233,7 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		maxSlots = 2
 	}
 	created, err := s.store.CreateCredentialProfile(r.Context(), store.CredentialProfile{
+		ID:                 id,
 		Name:               req.Name,
 		Provider:           req.Provider,
 		AuthType:           req.AuthType,
@@ -279,51 +284,25 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
+	var name, status string
 	if req.Name != nil {
-		name := strings.TrimSpace(*req.Name)
-		if name == "" {
+		if name = strings.TrimSpace(*req.Name); name == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name cannot be empty"})
 			return
 		}
-		existing.Name = name
 	}
 	if req.Status != nil {
-		st := strings.TrimSpace(*req.Status)
-		if !isValidCredStatus(st) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status: " + st})
+		if status = strings.TrimSpace(*req.Status); !isValidCredStatus(status) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status: " + status})
 			return
 		}
-		existing.Status = st
-		if st == store.CredStatusActive {
-			existing.CooldownUntil = nil
-			existing.CooldownReason = ""
-		}
 	}
-	if req.ClearCooldown {
-		existing.CooldownUntil = nil
-		existing.CooldownReason = ""
-		if existing.Status == store.CredStatusCoolingDown {
-			existing.Status = store.CredStatusActive
-		}
+	if req.MaxConcurrentSlots != nil && *req.MaxConcurrentSlots < 1 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "max_concurrent_slots must be >= 1"})
+		return
 	}
-	if req.CooldownUntil != nil {
-		t := req.CooldownUntil.UTC()
-		existing.CooldownUntil = &t
-	}
-	if req.CooldownReason != nil {
-		existing.CooldownReason = strings.TrimSpace(*req.CooldownReason)
-	}
-	if req.MaxConcurrentSlots != nil {
-		if *req.MaxConcurrentSlots < 1 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "max_concurrent_slots must be >= 1"})
-			return
-		}
-		existing.MaxConcurrentSlots = *req.MaxConcurrentSlots
-	}
-	if req.ExpiresAt != nil {
-		t := req.ExpiresAt.UTC()
-		existing.ExpiresAt = &t
-	}
+	// A new bundle is sealed for this profile's id, which no update changes.
+	var sealed string
 	if req.Bundle != nil || (req.APIKey != nil && strings.TrimSpace(*req.APIKey) != "") {
 		bundle := req.Bundle
 		if bundle == nil {
@@ -335,28 +314,68 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 			}
 			bundle.EnvVars[knownVaultProviders[existing.Provider]] = strings.TrimSpace(*req.APIKey)
 		}
-		sealed, err := s.hub.SealCredentialBundle(bundle)
-		if err != nil {
+		if sealed, err = s.hub.SealCredentialBundle(existing.ID, bundle); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		existing.EncryptedPayload = sealed
-		if existing.Status == store.CredStatusExpired {
-			existing.Status = store.CredStatusActive
-		}
 	}
 
-	existing.UpdatedAt = time.Now().UTC()
-	if err := s.store.UpdateCredentialProfile(r.Context(), existing); err != nil {
-		if errors.Is(err, store.ErrConflict) {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-			return
+	// Applied to the row as it is when written (store.MutateCredentialProfile), so a
+	// refresh, a run failure or a policy change landing meanwhile is kept.
+	updated, err := store.MutateCredentialProfile(r.Context(), s.store, existing.ID, func(p *store.CredentialProfile) (bool, error) {
+		if name != "" {
+			p.Name = name
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		if status != "" {
+			p.Status = status
+			if status == store.CredStatusActive {
+				p.CooldownUntil = nil
+				p.CooldownReason = ""
+			}
+		}
+		if req.ClearCooldown {
+			p.CooldownUntil = nil
+			p.CooldownReason = ""
+			if p.Status == store.CredStatusCoolingDown {
+				p.Status = store.CredStatusActive
+			}
+		}
+		if req.CooldownUntil != nil {
+			t := req.CooldownUntil.UTC()
+			p.CooldownUntil = &t
+		}
+		if req.CooldownReason != nil {
+			p.CooldownReason = strings.TrimSpace(*req.CooldownReason)
+		}
+		if req.MaxConcurrentSlots != nil {
+			p.MaxConcurrentSlots = *req.MaxConcurrentSlots
+		}
+		if req.ExpiresAt != nil {
+			t := req.ExpiresAt.UTC()
+			p.ExpiresAt = &t
+		}
+		if sealed != "" {
+			p.EncryptedPayload = sealed
+			if p.Status == store.CredStatusExpired {
+				p.Status = store.CredStatusActive
+			}
+		}
+		p.UpdatedAt = time.Now().UTC()
+		return true, nil
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrConflict):
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		case errors.Is(err, store.ErrNotFound):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "credential profile not found"})
+		default:
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
 		return
 	}
 	s.hub.broadcastCredentialsChanged(r.Context())
-	writeJSON(w, http.StatusOK, credentialProfileToMeta(existing))
+	writeJSON(w, http.StatusOK, credentialProfileToMeta(updated))
 }
 
 func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) {
@@ -418,30 +437,40 @@ func (h *Hub) saveHarvestedCredential(ctx context.Context, name, provider, authT
 	if maxSlots <= 0 {
 		maxSlots = 2
 	}
-	sealed, err := h.SealCredentialBundle(bundle)
-	if err != nil {
-		return store.CredentialProfile{}, err
-	}
-
-	// Upsert by name: if a profile with this name already exists, rotate its bundle and reactivate.
+	// Upsert by name: if a profile with this name already exists, rotate its bundle and
+	// reactivate it. The bundle is sealed for the id of the row it is written to: the
+	// existing profile's, or the new profile's id assigned here.
 	if existing, err := h.store.GetCredentialProfile(ctx, name); err == nil {
-		existing.Provider = provider
-		existing.AuthType = authType
-		existing.EncryptedPayload = sealed
-		existing.ExpiresAt = exp
-		existing.RefreshSupported = refreshSupported
-		existing.Status = store.CredStatusActive
-		existing.CooldownUntil = nil
-		existing.CooldownReason = ""
-		existing.UpdatedAt = time.Now().UTC()
-		if err := h.store.UpdateCredentialProfile(ctx, existing); err != nil {
+		sealed, err := h.SealCredentialBundle(existing.ID, bundle)
+		if err != nil {
+			return store.CredentialProfile{}, err
+		}
+		updated, err := store.MutateCredentialProfile(ctx, h.store, existing.ID, func(p *store.CredentialProfile) (bool, error) {
+			p.Provider = provider
+			p.AuthType = authType
+			p.EncryptedPayload = sealed
+			p.ExpiresAt = exp
+			p.RefreshSupported = refreshSupported
+			p.Status = store.CredStatusActive
+			p.CooldownUntil = nil
+			p.CooldownReason = ""
+			p.UpdatedAt = time.Now().UTC()
+			return true, nil
+		})
+		if err != nil {
 			return store.CredentialProfile{}, err
 		}
 		h.broadcastCredentialsChanged(ctx)
-		return existing, nil
+		return updated, nil
 	}
 
+	id := store.NewCredentialProfileID()
+	sealed, err := h.SealCredentialBundle(id, bundle)
+	if err != nil {
+		return store.CredentialProfile{}, err
+	}
 	created, err := h.store.CreateCredentialProfile(ctx, store.CredentialProfile{
+		ID:                 id,
 		Name:               name,
 		Provider:           provider,
 		AuthType:           authType,

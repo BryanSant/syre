@@ -208,21 +208,14 @@ func PeerKey(content, hubID, peerID string) string {
 // --- this machine's file ---------------------------------------------------------
 
 // editLocal applies fn to this user's authorized_keys and writes it back when it
-// changed, returning the path and whether it did.
+// changed (under edit's lock, atomically), returning the path and whether it did.
 func editLocal(fn func(string) (string, bool, error)) (string, bool, error) {
 	path, err := localPath()
 	if err != nil {
 		return "", false, err
 	}
-	old, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return path, false, err
-	}
-	content, changed, err := fn(string(old))
-	if err != nil || !changed {
-		return path, false, err
-	}
-	return path, true, write(path, content)
+	changed, err := edit(path, fn)
+	return path, changed, err
 }
 
 // InstallPeer allows e's peer on this machine and returns the file it changed.

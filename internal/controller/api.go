@@ -114,7 +114,10 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	if cfg.DBPath != "" && !filepath.IsAbs(cfg.DBPath) {
 		return nil, fmt.Errorf("the database path %q is not absolute: the hub never resolves a path against its working directory", cfg.DBPath)
 	}
-	box := loadSecretBox(cfg, logger)
+	box, err := loadSecretBox(cfg)
+	if err != nil {
+		return nil, err
+	}
 	saved, err := st.GetAllSettings(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("read saved settings: %w", err)
@@ -880,8 +883,8 @@ func applySavedOrchestratorSettings(orch *config.OrchestratorConfig, saved map[s
 	if v, ok := saved["llm_base_url"]; ok {
 		orch.BaseURL = strings.TrimSpace(v)
 	}
-	if v := strings.TrimSpace(saved["llm_api_key"]); v != "" {
-		key, err := box.Open(v)
+	if v := strings.TrimSpace(saved[llmAPIKeySetting]); v != "" {
+		key, err := box.Open(secrets.Setting(llmAPIKeySetting), v)
 		if err != nil {
 			logger.Error("cannot decrypt the saved LLM API key; re-enter it in Settings or restore the secret key file", "err", err)
 		} else {

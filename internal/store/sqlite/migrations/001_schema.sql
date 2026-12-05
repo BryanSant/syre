@@ -1248,7 +1248,10 @@ CREATE TABLE credential_profiles (
     max_concurrent_slots INTEGER NOT NULL DEFAULT 2,
     active_slots INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    -- version counts whole-row writes (UpdateCredentialProfile writes only over the
+    -- version it read); encrypted_payload is sealed for id, so id never changes.
+    version INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX idx_cred_provider_status ON credential_profiles(provider, status);

@@ -17,7 +17,7 @@ import (
 // addVaultProfile puts subscription id (agent provider, shown as name) in the hub's vault.
 func addVaultProfile(t testing.TB, h *Hub, id, provider, name string, createdAt time.Time) store.CredentialProfile {
 	t.Helper()
-	sealed, err := h.SealCredentialBundle(&protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_TEST_ACCOUNT": id}})
+	sealed, err := h.SealCredentialBundle(id, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_TEST_ACCOUNT": id}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func (th *testHub) provideSubscriptions(t *testing.T, workerID string, agents []
 		}
 		if agent == "mock" {
 			for _, m := range mockProfiles {
-				sealed, err := th.h.SealCredentialBundle(&protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": m.id}})
+				sealed, err := th.h.SealCredentialBundle(m.id, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": m.id}})
 				if err != nil {
 					t.Fatal(err)
 				}

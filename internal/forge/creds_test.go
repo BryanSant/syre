@@ -319,3 +319,30 @@ func TestCredDiscoveryNonInteractiveRunnerArgsAndEnv(t *testing.T) {
 		}
 	})
 }
+
+// TestSwappedForgeTokensDoNotOpen: tokens copied between hosts' settings open for
+// neither host, so one forge's token is never sent to another.
+func TestSwappedForgeTokensDoNotOpen(t *testing.T) {
+	ctx := context.Background()
+	raw := &memSettings{}
+	st := NewEncryptedSettingsStore(raw, newTestBox(t))
+	for host, tok := range map[string]string{"github.com": "ghp_token_one", "gitlab.example.com": "glpat_token_two"} {
+		if err := st.PutToken(ctx, StoredToken{Host: host, Token: tok}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := forgeTokenPrefix+"github.com", forgeTokenPrefix+"gitlab.example.com"
+	raw.data[a], raw.data[b] = raw.data[b], raw.data[a]
+	for _, host := range []string{"github.com", "gitlab.example.com"} {
+		tok, ok, err := st.GetToken(ctx, host)
+		if ok || tok.Token != "" || !errors.Is(err, secrets.ErrWrongRecord) {
+			t.Fatalf("GetToken(%s) after the swap = %+v, %v, %v; want ErrWrongRecord", host, tok, ok, err)
+		}
+		if strings.Contains(err.Error(), "_token_") {
+			t.Fatalf("error leaks a token: %v", err)
+		}
+	}
+	if list, _ := st.ListTokens(ctx); len(list) != 0 {
+		t.Fatalf("ListTokens after the swap = %+v; want none", list)
+	}
+}
