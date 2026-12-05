@@ -67,15 +67,14 @@ test.describe('Background jobs dock', () => {
         kind: 'activity',
         activity: { chat_id: chat.id, worker_id: env.workerId, state: 'working', since: ago(1), at: new Date().toISOString(), ...extra },
       });
+    const goTest = { id: 'pid:4101', kind: 'shell', pid: 4101, proc_started_at: ago(192), command: 'go test -count=1 ./internal/...', summary: 'running Go tests', state: 'running', started_at: ago(192), since: ago(190), source: 'process' };
     activity({
-      shell_list: [
-        { pid: 4101, command: 'go test -count=1 ./internal/...', summary: 'running Go tests', started_at: ago(192), since: ago(190), busy: true },
-        { pid: 4102, command: 'npx ng serve --port 4311', started_at: ago(900), since: ago(880) },
-        { pid: 4103, command: 'gh run watch 1234 --exit-status', summary: 'watching CI', started_at: ago(45), since: ago(44), busy: true },
-      ],
-      subagents: [
-        { id: 'A', title: 'Survey the activity publisher', state: 'working', label: 'Grep: SetShells', since: ago(30) },
-        { id: 'B', title: 'Draft the release notes', state: 'thinking', since: ago(12) },
+      jobs: [
+        goTest,
+        { id: 'pid:4102', kind: 'shell', pid: 4102, proc_started_at: ago(900), command: 'npx ng serve --port 4311', state: 'idle', started_at: ago(900), since: ago(880), source: 'process' },
+        { id: 'pid:4103', kind: 'shell', pid: 4103, proc_started_at: ago(45), command: 'gh run watch 1234 --exit-status', summary: 'watching CI', state: 'running', started_at: ago(45), since: ago(44), source: 'process' },
+        { id: 'A', kind: 'agent', title: 'Survey the activity publisher', state: 'working', label: 'Grep: SetShells', started_at: ago(30), since: ago(30), source: 'agent' },
+        { id: 'B', kind: 'agent', title: 'Draft the release notes', state: 'thinking', started_at: ago(12), since: ago(12), source: 'agent' },
       ],
     });
 
@@ -100,8 +99,7 @@ test.describe('Background jobs dock', () => {
 
     // Sub-agent A ends: its row shows finished, then leaves the dock.
     activity({
-      shell_list: [{ pid: 4101, command: 'go test -count=1 ./internal/...', summary: 'running Go tests', started_at: ago(194), since: ago(192), busy: true }],
-      subagents: [{ id: 'B', title: 'Draft the release notes', state: 'speaking', since: ago(1) }],
+      jobs: [goTest, { id: 'B', kind: 'agent', title: 'Draft the release notes', state: 'speaking', started_at: ago(12), since: ago(1), source: 'agent' }],
     });
     const a = rows.filter({ hasText: 'Survey the activity publisher' });
     await expect(a.getByTestId('background-job-state')).toHaveText('finished');
