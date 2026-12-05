@@ -14,9 +14,7 @@ const containerTimeout = 20 * time.Second
 
 // runtimeCmd runs the container runtime with args and returns its trimmed stdout.
 func runtimeCmd(ref *ContainerRef, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), containerTimeout)
-	defer cancel()
-	out, err := executil.CommandContext(ctx, ref.Path, args...).Output()
+	out, err := executil.Probe(context.Background(), containerTimeout, ref.Path, args...)
 	return strings.TrimSpace(string(out)), err
 }
 

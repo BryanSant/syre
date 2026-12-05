@@ -6,10 +6,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -17,7 +18,7 @@ import (
 // processes). It forks, so it runs only on demand and every few minutes, never per
 // heartbeat.
 func collectPlatformPorts(ctx context.Context) []protocol.ListeningPort {
-	out, err := exec.CommandContext(ctx, "lsof", "-iTCP", "-sTCP:LISTEN", "-nP", "-F", "cn").Output()
+	out, err := executil.Probe(ctx, 5*time.Second, "lsof", "-iTCP", "-sTCP:LISTEN", "-nP", "-F", "cn")
 	if err != nil {
 		return nil
 	}

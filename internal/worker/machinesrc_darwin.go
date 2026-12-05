@@ -2,9 +2,10 @@ package worker
 
 import (
 	"context"
-	"os/exec"
 	"regexp"
 	"time"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 var ioPlatformUUIDRe = regexp.MustCompile(`"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f-]{36})"`)
@@ -12,9 +13,7 @@ var ioPlatformUUIDRe = regexp.MustCompile(`"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f-]
 // osMachineSource returns the Mac's hardware UUID (IOPlatformUUID), which survives OS
 // reinstalls but differs on every machine and VM, so a cloned state dir is detected.
 func osMachineSource() string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice").Output()
+	out, err := executil.Probe(context.Background(), 5*time.Second, "/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice")
 	if err != nil {
 		return ""
 	}

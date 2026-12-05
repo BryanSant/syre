@@ -347,9 +347,7 @@ func cmpOr(v, def string) string {
 // checkNewBinary runs `<bin> --version` and checks it names version: the binary runs on
 // this machine and is the release it claims to be.
 func checkNewBinary(bin, version string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	out, err := executil.CommandContext(ctx, bin, "--version").CombinedOutput()
+	out, err := executil.ProbeCombined(context.Background(), 20*time.Second, bin, "--version")
 	if err != nil {
 		return fmt.Errorf("the new syred does not run here: %v: %s", err, strings.TrimSpace(string(out)))
 	}

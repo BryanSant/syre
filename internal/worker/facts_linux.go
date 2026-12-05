@@ -12,12 +12,15 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/guard"
 )
 
-func collectPlatformFacts(ctx context.Context, f *protocol.MachineFacts) {
+// collectPlatformFacts reads the cheap local facts (/proc, /sys, /etc): no external command.
+func collectPlatformFacts(f *protocol.MachineFacts) {
 	f.OSName = "Linux"
 
 	// /etc/os-release
@@ -166,8 +169,21 @@ func collectPlatformFacts(ctx context.Context, f *protocol.MachineFacts) {
 			f.IsVM = true
 		}
 	}
-	if out, err := exec.CommandContext(ctx, "systemd-detect-virt").Output(); err == nil {
-		v := strings.TrimSpace(strings.ToLower(string(out)))
+}
+
+// probePlatformFacts asks systemd-detect-virt (bounded) for the virtualization the local
+// files did not reveal.
+func probePlatformFacts(ctx context.Context) func(*protocol.MachineFacts) {
+	bin, err := exec.LookPath("systemd-detect-virt")
+	if err != nil {
+		return nil
+	}
+	out, err := executil.Probe(ctx, 2*time.Second, bin)
+	if err != nil {
+		return nil
+	}
+	v := strings.TrimSpace(strings.ToLower(string(out)))
+	return func(f *protocol.MachineFacts) {
 		switch v {
 		case "", "none":
 		case "docker", "podman", "lxc", "container-other":

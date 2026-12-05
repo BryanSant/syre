@@ -65,7 +65,7 @@ func run(ctx context.Context, name string, args ...string) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
-	out, err := executil.CommandContext(ctx, name, args...).Output()
+	out, err := executil.Probe(ctx, lookupTimeout, name, args...)
 	if err != nil {
 		return ""
 	}

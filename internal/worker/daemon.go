@@ -20,6 +20,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/linkwatch"
 	"github.com/BryanSant/syre/internal/mcprelay"
@@ -60,14 +61,16 @@ type Daemon struct {
 	xfer transferExec
 
 	// lastFacts caches the most recent machine facts so a reconnect can send
-	// worker.hello immediately instead of re-running every probe first (slow on
-	// Windows, where timed-out probe processes are not killed promptly).
+	// worker.hello immediately instead of re-running every probe first.
 	factsMu            sync.Mutex
 	lastFacts          *protocol.MachineFacts
+	factsRun           chan struct{} // closed when the refresh in flight ends (nil: none); factsMu
 	cachedCheckouts    []protocol.ReportedCheckout
 	checkoutsUpdatedAt time.Time
 	// CheckoutCacheTTL bounds how long discovered checkouts are reused between scans (default 2m).
 	CheckoutCacheTTL time.Duration
+	// Prober gathers machine facts (nil: this host). Tests set StaticProber.
+	Prober Prober
 
 	// version is syred's build version, reported as WorkerInfo.Version.
 	version string
@@ -197,6 +200,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 	if logger == nil {
 		logger = slog.Default()
 	}
+	executil.SetProbeLogger(logger)
 	if cfg.Name == "" {
 		host, _ := os.Hostname()
 		if host == "" {
@@ -678,9 +682,11 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 	if d.cfg.Sandbox {
 		permMode = protocol.PermissionSandboxed
 	}
+	// Cached facts, else the base facts: cheap and local, no external command, so a
+	// hanging host tool never delays the hello.
 	initialFacts, cached := d.cachedFacts()
 	if !cached {
-		initialFacts = d.refreshFacts(connCtx)
+		initialFacts = d.baseFacts(connCtx)
 	}
 	hello := protocol.WorkerHelloPayload{
 		Worker: protocol.WorkerInfo{
@@ -762,15 +768,14 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 		connCancel()
 	})
 
-	// hello carried cached facts; send fresh ones as soon as they are collected.
-	if cached {
-		go func() {
-			facts := d.refreshFacts(connCtx)
-			if connCtx.Err() == nil {
-				d.sendJSON(protocol.MsgWorkerFacts, protocol.WorkerFactsPayload{Facts: facts})
-			}
-		}()
-	}
+	// hello carried cached or base facts; send the probed ones (worker.facts) as soon as
+	// the bounded probes finish.
+	go func() {
+		facts := d.refreshFacts(connCtx)
+		if connCtx.Err() == nil {
+			d.sendJSON(protocol.MsgWorkerFacts, protocol.WorkerFactsPayload{Facts: facts})
+		}
+	}()
 
 	go d.spoolStatusLoop(connCtx, sc)
 
@@ -791,6 +796,9 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 				return
 			case <-ticker.C:
 				facts := d.refreshFacts(connCtx)
+				if connCtx.Err() != nil {
+					return
+				}
 				d.sendJSON(protocol.MsgWorkerFacts, protocol.WorkerFactsPayload{Facts: facts})
 			}
 		}
@@ -1732,11 +1740,6 @@ func (d *Daemon) cachedFacts() (protocol.MachineFacts, bool) {
 	return *d.lastFacts, true
 }
 
-// collectFacts gathers machine facts for worker.hello and worker.facts. Tests replace
-// it: the real probes spawn tools (e.g. `podman info` initializes container storage
-// under $HOME) that tests running with a temporary HOME must not trigger.
-var collectFacts = CollectMachineFacts
-
 // discoverCheckouts scans local roots for git checkouts. Tests replace it so unit
 // tests do not walk the developer's real ~/src directory.
 var discoverCheckouts = gitutil.DiscoverCheckouts
@@ -1794,33 +1797,4 @@ func (d *Daemon) RefreshCheckouts(ctx context.Context) []protocol.ReportedChecko
 	d.factsMu.Unlock()
 	d.sendJSON(protocol.MsgWorkerFacts, protocol.WorkerFactsPayload{Facts: facts})
 	return found
-}
-
-// refreshFacts collects machine facts and caches them for the next reconnect.
-func (d *Daemon) refreshFacts(ctx context.Context) protocol.MachineFacts {
-	f := collectFacts(ctx)
-	runDeclaredProbes(ctx, d.cfg.Probes, &f)
-	if len(f.Checkouts) == 0 {
-		f.Checkouts = d.collectCheckouts(ctx, false)
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		if len(f.HomeFolders) == 0 {
-			f.HomeFolders = surveyHome(home, d.checkoutRoots())
-		}
-		if len(f.WorkspaceRoots) == 0 {
-			probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			f.WorkspaceRoots = probeWorkspaceRoots(probeCtx, home, d.checkoutRoots())
-			cancel()
-		}
-	}
-	if f.WorkdirRoot == "" && d.runner != nil {
-		if root, err := d.runner.peekWorkdirRoot(); err == nil {
-			f.WorkdirRoot = root
-		}
-	}
-	d.annotateGuardFacts(&f)
-	d.factsMu.Lock()
-	d.lastFacts = &f
-	d.factsMu.Unlock()
-	return f
 }

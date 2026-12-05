@@ -64,7 +64,7 @@ func (d *cliContainerDriver) List(ctx context.Context) ([]DiscoveredGuest, error
 	default:
 		args = []string{"ps", "-a", "--format", "json"}
 	}
-	out, err := executil.CommandContext(lctx, bin, args...).Output()
+	out, err := executil.Probe(lctx, containerListTimeout, bin, args...)
 	if err != nil {
 		return nil, err
 	}

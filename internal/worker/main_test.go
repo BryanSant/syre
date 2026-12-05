@@ -18,6 +18,9 @@ import (
 // throwaway directory so tests never write into the developer's ~/.syre, and
 // stubs machine-fact probes.
 func TestMain(m *testing.M) {
+	if mode := os.Getenv(probeHelperEnv); mode != "" {
+		os.Exit(runProbeHelper(mode))
+	}
 	dir, err := os.MkdirTemp("", "syre-test-state-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "create test state dir:", err)
@@ -42,9 +45,7 @@ func TestMain(m *testing.M) {
 	installPeerLine = func(hubkey.PeerEntry) (string, bool, error) { return "", false, nil }
 	syncPeerLines = func(string, string, string, string, map[string]string) (string, bool, error) { return "", false, nil }
 	// Daemons under test report stub facts instead of probing the host.
-	collectFacts = func(context.Context) protocol.MachineFacts {
-		return protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), CollectedAt: time.Now().UTC()}
-	}
+	defaultProber = StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), RAMTotalMB: 16384})
 	discoverCheckouts = func(context.Context, []string, int) []protocol.ReportedCheckout { return nil }
 	probeWorkspaceRoots = func(context.Context, string, []string) []protocol.HomeFolder { return nil }
 	// No ioreg / nvidia-smi / lsof / ss from daemons under test.

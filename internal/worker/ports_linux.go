@@ -6,17 +6,18 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // collectPlatformPorts lists listening TCP ports with ss (best effort). It forks, so it
 // runs only on demand and every few minutes, never per heartbeat.
 func collectPlatformPorts(ctx context.Context) []protocol.ListeningPort {
-	out, err := exec.CommandContext(ctx, "ss", "-tlnpH").Output()
+	out, err := executil.Probe(ctx, 5*time.Second, "ss", "-tlnpH")
 	if err != nil {
 		return nil
 	}

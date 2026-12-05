@@ -54,7 +54,7 @@ func (d *limaDriver) List(ctx context.Context) ([]DiscoveredGuest, error) {
 	}
 	lctx, cancel := context.WithTimeout(ctx, vmListTimeout)
 	defer cancel()
-	out, err := executil.CommandContext(lctx, bin, "list", "--json").Output()
+	out, err := executil.Probe(lctx, vmListTimeout, bin, "list", "--json")
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +164,7 @@ func (d *orbStackDriver) List(ctx context.Context) ([]DiscoveredGuest, error) {
 	}
 	lctx, cancel := context.WithTimeout(ctx, vmListTimeout)
 	defer cancel()
-	out, err := executil.CommandContext(lctx, bin, "list", "-f", "json").Output()
+	out, err := executil.Probe(lctx, vmListTimeout, bin, "list", "-f", "json")
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +283,7 @@ func (d *podmanMachineDriver) List(ctx context.Context) ([]DiscoveredGuest, erro
 	}
 	lctx, cancel := context.WithTimeout(ctx, vmListTimeout)
 	defer cancel()
-	out, err := executil.CommandContext(lctx, bin, "machine", "list", "--format", "json").Output()
+	out, err := executil.Probe(lctx, vmListTimeout, bin, "machine", "list", "--format", "json")
 	if err != nil {
 		return nil, err
 	}

@@ -285,14 +285,13 @@ func probeSSH(ctx context.Context, host string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := executil.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR", "-T", "--", host, "true")
-	out, err := cmd.CombinedOutput()
+	out, err := executil.ProbeCombined(ctx, 10*time.Second, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR", "-T", "--", host, "true")
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {
 			msg = err.Error()
 		}
-		if ctx.Err() != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
 			msg = "timed out"
 		}
 		return errors.New(msg)

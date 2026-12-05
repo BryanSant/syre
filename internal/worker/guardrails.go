@@ -19,7 +19,7 @@ func MachineGuardConfig(ctx context.Context, mode string, logger *slog.Logger) (
 		return guard.Config{}, err
 	}
 	var f protocol.MachineFacts
-	collectPlatformFacts(ctx, &f)
+	collectPlatformFacts(&f)
 	virt := classifyVirtualization(&f)
 	return guard.Config{
 		Baseline: guard.NewBaseline(f.RAMTotalMB<<20, guard.DetectDesktop(), virt),
@@ -85,7 +85,6 @@ func (d *Daemon) annotateGuardFacts(f *protocol.MachineFacts) {
 	f.GuardrailModeSource = st.ModeSource
 	f.GuardrailBaseMode = string(st.BaseMode)
 	f.GuardrailMechanism = st.Mechanism
-	f.ContainerRuntimes = container.Detect(context.Background())
 	f.ContainerImage = strings.TrimSpace(d.cfg.ContainerImage)
 	f.Containerfile = strings.TrimSpace(d.cfg.Containerfile)
 }

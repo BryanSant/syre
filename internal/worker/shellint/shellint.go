@@ -231,9 +231,7 @@ func fishMajor(bin string) int {
 		return v.(int)
 	}
 	major := 0
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if out, err := executil.CommandContext(ctx, bin, "--version").Output(); err == nil {
+	if out, err := executil.Probe(context.Background(), 3*time.Second, bin, "--version"); err == nil {
 		major = parseFishMajor(string(out))
 	}
 	fishVersions.Store(bin, major)

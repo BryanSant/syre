@@ -242,7 +242,7 @@ var knownHostsFor = func(ctx context.Context, target string) []string {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := executil.CommandContext(cctx, "ssh-keygen", "-F", host).Output()
+	out, err := executil.Probe(cctx, 5*time.Second, "ssh-keygen", "-F", host)
 	if err != nil {
 		return nil
 	}

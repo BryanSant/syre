@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -32,7 +33,10 @@ func newTestDaemon(t *testing.T, cfg config.WorkerConfig, reg *drivers.Registry,
 			cfg.CheckoutRoots = []string{t.TempDir()}
 		}
 	}
-	return worker.NewDaemon(cfg, reg, logger)
+	d := worker.NewDaemon(cfg, reg, logger)
+	// Fixed facts: a test run never probes (or waits on) the host's tools.
+	d.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), RAMTotalMB: 16384})
+	return d
 }
 
 // fakeSSHSocketEnv makes the test binary stand in for `ssh host syred attach`: on the

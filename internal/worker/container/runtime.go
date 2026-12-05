@@ -32,7 +32,7 @@ var (
 var (
 	lookPath = exec.LookPath
 	runProbe = func(ctx context.Context, bin string, args ...string) (string, error) {
-		out, err := executil.CommandContext(ctx, bin, args...).Output()
+		out, err := executil.Probe(ctx, probeTimeout, bin, args...)
 		return strings.TrimSpace(string(out)), err
 	}
 	goos = runtime.GOOS

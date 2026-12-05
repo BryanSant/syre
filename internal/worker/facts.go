@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"os"
 
 	"path/filepath"
@@ -14,18 +15,57 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
 var semverRegex = regexp.MustCompile(`\d+(?:\.\d+){1,2}`)
 
-// CollectMachineFacts gathers rich, non-intrusive hardware, OS, virtualization,
-// filesystem, and safe capability/auth-readiness facts for the local host.
-// It never reads or transmits credentials, tokens, or account identifiers.
-func CollectMachineFacts(parentCtx context.Context) protocol.MachineFacts {
-	ctx, cancel := context.WithTimeout(parentCtx, 4*time.Second)
-	defer cancel()
+// Prober gathers the machine facts a daemon reports. Facts never carry credentials,
+// tokens or account identifiers.
+type Prober interface {
+	// BaseFacts are cheap and local (system calls, the registry, /proc and /sys) and
+	// never run an external command: worker.hello carries them, so a hanging host tool
+	// cannot keep the machine offline.
+	BaseFacts(ctx context.Context) protocol.MachineFacts
+	// ProbeFacts adds what bounded external probes find: tool versions, auth readiness,
+	// shells, GPUs, guest and container runtimes. Every probe has a hard deadline
+	// (executil.Probe), so it returns within a few seconds whatever the host's tools do.
+	ProbeFacts(ctx context.Context, f *protocol.MachineFacts)
+}
 
+// HostProber probes this host.
+func HostProber() Prober { return hostProber{} }
+
+// StaticProber reports f as the machine's facts and runs nothing on the host: for tests,
+// which must not depend on (or wait for) the developer's tools.
+func StaticProber(f protocol.MachineFacts) Prober { return staticProber{f: f} }
+
+// defaultProber serves daemons whose Prober is unset (the worker tests replace it).
+var defaultProber = HostProber()
+
+type staticProber struct{ f protocol.MachineFacts }
+
+func (s staticProber) BaseFacts(context.Context) protocol.MachineFacts {
+	f := s.f
+	if f.OSName == "" {
+		f.OSName = runtime.GOOS
+	}
+	if f.CPUCores <= 0 {
+		f.CPUCores = runtime.NumCPU()
+	}
+	if f.Virtualization == "" {
+		f.Virtualization = classifyVirtualization(&f)
+	}
+	f.CollectedAt = time.Now().UTC()
+	return f
+}
+
+func (staticProber) ProbeFacts(context.Context, *protocol.MachineFacts) {}
+
+type hostProber struct{}
+
+func (hostProber) BaseFacts(context.Context) protocol.MachineFacts {
 	f := protocol.MachineFacts{
 		OSName:         runtime.GOOS,
 		CPUCores:       runtime.NumCPU(),
@@ -35,24 +75,75 @@ func CollectMachineFacts(parentCtx context.Context) protocol.MachineFacts {
 		AuthReady:      map[string]bool{},
 		CollectedAt:    time.Now().UTC(),
 	}
-
-	collectPlatformFacts(ctx, &f)
+	collectPlatformFacts(&f)
 	collectStartMode(&f)
 	f.Virtualization = classifyVirtualization(&f)
-	f.Shells = drivers.DetectShells()
-	collectToolAndAuthCapabilities(ctx, &f)
-	f.GPUs = collectGPUs(ctx, f.RAMTotalMB)
-	collectGuestCapabilities(ctx, &f)
-	return f
-}
-
-func collectGuestCapabilities(ctx context.Context, f *protocol.MachineFacts) {
 	if def, ok := guest.DefaultWSLDistro(); ok {
 		f.DefaultWSLDistro = def
 	}
-	for _, k := range guest.AvailableRuntimes(ctx) {
-		f.GuestRuntimes = append(f.GuestRuntimes, string(k))
+	return f
+}
+
+// ProbeFacts runs every probe group at once; each probe is bounded, so this returns
+// within the slowest single probe (container runtimes: container.probeTimeout on Linux,
+// otherwise a few seconds) plus executil's half-second kill margin.
+func (hostProber) ProbeFacts(ctx context.Context, f *protocol.MachineFacts) {
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var apply []func(*protocol.MachineFacts)
+	group := func(fn func() func(*protocol.MachineFacts)) {
+		wg.Go(func() {
+			if a := fn(); a != nil {
+				mu.Lock()
+				apply = append(apply, a)
+				mu.Unlock()
+			}
+		})
 	}
+	ram := f.RAMTotalMB
+	group(func() func(*protocol.MachineFacts) {
+		tools, auth := collectToolAndAuthCapabilities(ctx)
+		return func(f *protocol.MachineFacts) {
+			if f.Tools == nil {
+				f.Tools = map[string]string{}
+			}
+			if f.AuthReady == nil {
+				f.AuthReady = map[string]bool{}
+			}
+			for k, v := range tools {
+				f.Tools[k] = v
+			}
+			for k, v := range auth {
+				f.AuthReady[k] = v
+			}
+		}
+	})
+	group(func() func(*protocol.MachineFacts) {
+		shells := drivers.DetectShells()
+		return func(f *protocol.MachineFacts) { f.Shells = shells }
+	})
+	group(func() func(*protocol.MachineFacts) {
+		gpus := collectGPUs(ctx, ram)
+		return func(f *protocol.MachineFacts) { f.GPUs = gpus }
+	})
+	group(func() func(*protocol.MachineFacts) {
+		var rts []string
+		for _, k := range guest.AvailableRuntimes(ctx) {
+			rts = append(rts, string(k))
+		}
+		return func(f *protocol.MachineFacts) { f.GuestRuntimes = rts }
+	})
+	group(func() func(*protocol.MachineFacts) {
+		rts := container.Detect(ctx)
+		return func(f *protocol.MachineFacts) { f.ContainerRuntimes = rts }
+	})
+	group(func() func(*protocol.MachineFacts) { return probePlatformFacts(ctx) })
+	wg.Wait()
+	for _, a := range apply {
+		a(f)
+	}
+	f.Virtualization = classifyVirtualization(f)
+	f.CollectedAt = time.Now().UTC()
 }
 
 func classifyVirtualization(f *protocol.MachineFacts) string {
@@ -101,42 +192,37 @@ var defaultToolProbes = []toolProbe{
 	{name: "muse", bin: "muse", args: []string{"--version"}},
 }
 
-func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.MachineFacts) {
+// collectToolAndAuthCapabilities runs the tool version probes and the auth readiness
+// checks in parallel. A probe that times out reports the tool as not available (it is
+// left out); executil logs the timeout.
+func collectToolAndAuthCapabilities(ctx context.Context) (map[string]string, map[string]bool) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	tools := map[string]string{}
+	auth := map[string]bool{}
 
 	for _, probe := range defaultToolProbes {
 		binPath, ok := drivers.FindBinary(probe.bin)
 		if !ok {
 			continue
 		}
-		wg.Add(1)
-		go func(p toolProbe, bin string) {
-			defer wg.Done()
-			timeout := p.timeout
+		wg.Go(func() {
+			timeout := probe.timeout
 			if timeout == 0 {
 				timeout = defaultToolProbeTimeout
 			}
-			tCtx, cancel := context.WithTimeout(parentCtx, timeout)
-			defer cancel()
-			out, err := executil.CommandContext(tCtx, bin, p.args...).CombinedOutput()
-			ver := extractVersion(string(out))
-			if ver == "" && err == nil {
-				ver = "installed"
+			out, err := executil.ProbeCombined(ctx, timeout, binPath, probe.args...)
+			if ctx.Err() != nil || isProbeTimeout(err) {
+				return
 			}
+			ver := extractVersion(string(out))
 			if ver == "" {
 				ver = "installed"
 			}
 			mu.Lock()
-			f.Tools[p.name] = ver
-			// Normalize psql -> postgres capability when server binary isn't in PATH
-			if p.name == "psql" {
-				if _, hasPG := f.Tools["postgres"]; !hasPG {
-					f.Tools["postgres"] = ver
-				}
-			}
+			tools[probe.name] = ver
 			mu.Unlock()
-		}(probe, binPath)
+		})
 	}
 
 	// Safe auth/daemon readiness probes (booleans ONLY — never inspect or transmit secrets/emails).
@@ -151,9 +237,7 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				if !ok {
 					return false
 				}
-				c, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
-				defer cancel()
-				out, err := executil.CommandContext(c, bin, "auth", "list", "--filter=status:ACTIVE", "--format=value(account)").Output()
+				out, err := executil.Probe(ctx, 800*time.Millisecond, bin, "auth", "list", "--filter=status:ACTIVE", "--format=value(account)")
 				return err == nil && strings.TrimSpace(string(out)) != ""
 			},
 		},
@@ -164,9 +248,8 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				if !ok {
 					return false
 				}
-				c, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
-				defer cancel()
-				return executil.CommandContext(c, bin, "auth", "status").Run() == nil
+				_, err := executil.Probe(ctx, 800*time.Millisecond, bin, "auth", "status")
+				return err == nil
 			},
 		},
 		{
@@ -176,9 +259,7 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				if !ok {
 					return false
 				}
-				c, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
-				defer cancel()
-				out, err := executil.CommandContext(c, bin, "config", "current-context").Output()
+				out, err := executil.Probe(ctx, 600*time.Millisecond, bin, "config", "current-context")
 				return err == nil && strings.TrimSpace(string(out)) != ""
 			},
 		},
@@ -208,9 +289,8 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				if !ok {
 					return false
 				}
-				c, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
-				defer cancel()
-				return executil.CommandContext(c, bin, "info", "--format", "{{.Host.Arch}}").Run() == nil
+				_, err := executil.Probe(ctx, 700*time.Millisecond, bin, "info", "--format", "{{.Host.Arch}}")
+				return err == nil
 			},
 		},
 		{
@@ -220,26 +300,35 @@ func collectToolAndAuthCapabilities(parentCtx context.Context, f *protocol.Machi
 				if !ok {
 					return false
 				}
-				c, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
-				defer cancel()
-				return executil.CommandContext(c, bin, "info", "--format", "{{.OSType}}").Run() == nil
+				_, err := executil.Probe(ctx, 700*time.Millisecond, bin, "info", "--format", "{{.OSType}}")
+				return err == nil
 			},
 		},
 	}
 
 	for _, ac := range authChecks {
-		wg.Add(1)
-		go func(name string, fn func(context.Context) bool) {
-			defer wg.Done()
-			if fn(parentCtx) {
+		wg.Go(func() {
+			if ac.fn(ctx) {
 				mu.Lock()
-				f.AuthReady[name] = true
+				auth[ac.name] = true
 				mu.Unlock()
 			}
-		}(ac.name, ac.fn)
+		})
 	}
 
 	wg.Wait()
+	// Normalize psql -> postgres capability when the server binary isn't in PATH.
+	if v, ok := tools["psql"]; ok {
+		if _, hasPG := tools["postgres"]; !hasPG {
+			tools["postgres"] = v
+		}
+	}
+	return tools, auth
+}
+
+func isProbeTimeout(err error) bool {
+	var t *executil.ProbeTimeoutError
+	return errors.As(err, &t)
 }
 
 func extractVersion(out string) string {

@@ -4,19 +4,18 @@ package shellenv
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 func defaultProbe(ctx context.Context) (map[string]string, string, error) {
@@ -61,36 +60,21 @@ func probeScript(shellBase string) string {
 }
 
 func runShellProbe(ctx context.Context, sh string, args []string) (map[string]string, error) {
-	cmd := exec.Command(sh, args...)
-	cmd.Stdin = nil
-	cmd.Env = append(os.Environ(), ProbeEnvVar+"=1")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = nil
-
-	if err := cmd.Start(); err != nil {
-		return nil, err
+	// A bounded probe: an rc file that blocks, or starts something that keeps stdout
+	// open (tmux, an agent), cannot hold the caller past the deadline; the shell's whole
+	// process group is killed then.
+	timeout := DefaultTimeout
+	if dl, ok := ctx.Deadline(); ok {
+		timeout = time.Until(dl)
 	}
-
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-
-	var waitErr error
-	select {
-	case waitErr = <-done:
-	case <-ctx.Done():
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		<-done
+	out, waitErr := executil.ProbeWith(ctx, timeout, executil.ProbeOptions{Env: append(os.Environ(), ProbeEnvVar+"=1")}, sh, args...)
+	if waitErr != nil && ctx.Err() != nil {
 		return nil, fmt.Errorf("shellenv: %s %s timed out: %w", sh, strings.Join(args, " "), ctx.Err())
 	}
 
 	// Even if a user's rc file exited non-zero after printing the markers,
 	// accept valid sentinel output; otherwise report the exit error.
-	env, parseErr := ParseSentinelEnv(stdout.Bytes(), startMarker, endMarker)
+	env, parseErr := ParseSentinelEnv(out, startMarker, endMarker)
 	if parseErr == nil {
 		return env, nil
 	}
@@ -125,9 +109,7 @@ func resolveLoginShell() string {
 func lookupUserShell() string {
 	if runtime.GOOS == "darwin" {
 		if u, err := user.Current(); err == nil && u.Username != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
-			defer cancel()
-			if out, err := exec.CommandContext(ctx, "dscl", ".", "-read", "/Users/"+u.Username, "UserShell").Output(); err == nil {
+			if out, err := executil.Probe(context.Background(), time.Second, "dscl", ".", "-read", "/Users/"+u.Username, "UserShell"); err == nil {
 				for _, line := range strings.Split(string(out), "\n") {
 					if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "UserShell:"); ok {
 						if sh := strings.TrimSpace(rest); sh != "" {

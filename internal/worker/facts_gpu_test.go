@@ -59,12 +59,14 @@ func TestDeclaredProbes(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "sdk", "platform-tools"), 0o755)
 	os.WriteFile(filepath.Join(dir, "sdk", "platform-tools", "adb"), nil, 0o755)
+	// The command probes run the test binary as a fake tool, never the host's git.
+	t.Setenv(probeHelperEnv, "version")
 	f := protocol.MachineFacts{}
 	runDeclaredProbes(context.Background(), []config.ProbeConfig{
 		{Name: "android-sdk", Path: filepath.Join(dir, "sdk", "*", "adb")},
 		{Name: "missing-sdk", Path: filepath.Join(dir, "nope")},
-		{Name: "gitver", Command: []string{"git", "--version"}, VersionRegex: `git version (\d+)\.`},
-		{Name: "gitany", Command: []string{"git", "--version"}},
+		{Name: "gitver", Command: []string{os.Args[0]}, VersionRegex: `fake-tool version (\d+)\.`},
+		{Name: "gitany", Command: []string{os.Args[0]}},
 		{Name: "nobin", Command: []string{"definitely-not-a-binary-xyz"}},
 	}, &f)
 	if f.Tools["android-sdk"] != "installed" || f.Tools["missing-sdk"] != "" || f.Tools["nobin"] != "" {

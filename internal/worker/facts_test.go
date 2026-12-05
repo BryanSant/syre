@@ -7,8 +7,9 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-func TestCollectMachineFactsAndClassification(t *testing.T) {
-	facts := CollectMachineFacts(context.Background())
+// The host prober's base facts run no external command, so this stays hermetic.
+func TestBaseFactsAndClassification(t *testing.T) {
+	facts := HostProber().BaseFacts(context.Background())
 	if facts.OSName == "" {
 		t.Fatal("expected non-empty OSName")
 	}

@@ -4,20 +4,19 @@ package worker
 
 import (
 	"context"
-
+	"fmt"
 	"strings"
 	"unsafe"
 
-	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
-func collectPlatformFacts(ctx context.Context, f *protocol.MachineFacts) {
+// collectPlatformFacts reads the cheap local facts: no external command.
+func collectPlatformFacts(f *protocol.MachineFacts) {
 	f.OSName = "Windows"
-	if out, err := executil.CommandContext(ctx, "cmd", "/C", "ver").Output(); err == nil {
-		f.OSVersion = strings.TrimSpace(string(out))
-	}
+	f.OSVersion = windowsVersion()
 	ms := memoryStatusEx{Length: uint32(unsafe.Sizeof(memoryStatusEx{}))}
 	if r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&ms))); r != 0 {
 		f.RAMTotalMB = ms.TotalPhys >> 20
@@ -56,3 +55,23 @@ func windowsIsVM(bios string) bool {
 	}
 	return false
 }
+
+// windowsVersion is what `ver` prints ("Microsoft Windows [Version 10.0.26200.9974]"),
+// from RtlGetVersion and the update build revision in the registry.
+func windowsVersion() string {
+	v := windows.RtlGetVersion()
+	if v == nil {
+		return ""
+	}
+	ver := fmt.Sprintf("%d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber)
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE); err == nil {
+		if ubr, _, err := k.GetIntegerValue("UBR"); err == nil {
+			ver += fmt.Sprintf(".%d", ubr)
+		}
+		k.Close()
+	}
+	return "Microsoft Windows [Version " + ver + "]"
+}
+
+// probePlatformFacts: Windows needs no external probe.
+func probePlatformFacts(context.Context) func(*protocol.MachineFacts) { return nil }

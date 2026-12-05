@@ -5,10 +5,11 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // platformUserIdle asks logind for this user's sessions on a seat (graphical or a
@@ -17,7 +18,7 @@ import (
 // active within the desktop's timeout reads as 0. Machines with no seat session
 // (servers reached over SSH) report nothing.
 func platformUserIdle(ctx context.Context) (time.Duration, string, bool) {
-	out, err := exec.CommandContext(ctx, "loginctl", "list-sessions", "--no-legend").Output()
+	out, err := executil.Probe(ctx, 2*time.Second, "loginctl", "list-sessions", "--no-legend")
 	if err != nil {
 		return 0, "", false
 	}
@@ -30,7 +31,7 @@ func platformUserIdle(ctx context.Context) (time.Duration, string, bool) {
 		if len(f) < 4 || f[1] != uid || !strings.HasPrefix(f[3], "seat") {
 			continue
 		}
-		props, err := exec.CommandContext(ctx, "loginctl", "show-session", f[0], "-p", "IdleHint", "-p", "IdleSinceHint", "-p", "Active").Output()
+		props, err := executil.Probe(ctx, 2*time.Second, "loginctl", "show-session", f[0], "-p", "IdleHint", "-p", "IdleSinceHint", "-p", "Active")
 		if err != nil {
 			continue
 		}

@@ -821,7 +821,7 @@ func resolveProcessCwd(ctx context.Context, pid int) string {
 		return processCwd(pid)
 	}
 	if runtime.GOOS == "darwin" {
-		out, err := executil.CommandContext(ctx, "lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
+		out, err := executil.Probe(ctx, 2*time.Second, "lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn")
 		if err != nil {
 			return ""
 		}
@@ -845,7 +845,7 @@ func quickGitBranch(ctx context.Context, dir string) string {
 	if _, isGit := gitutil.IsGitRepo(bCtx, dir); !isGit {
 		return ""
 	}
-	out, err := executil.CommandContext(bCtx, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output()
+	out, err := executil.Probe(bCtx, 400*time.Millisecond, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return ""
 	}

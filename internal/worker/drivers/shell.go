@@ -53,9 +53,7 @@ func defaultShellLookup() shellLookup {
 			if err != nil {
 				return ""
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			out, err := executil.CommandContext(ctx, gitBin, "--exec-path").Output()
+			out, err := executil.Probe(context.Background(), 2*time.Second, gitBin, "--exec-path")
 			if err != nil {
 				return ""
 			}
