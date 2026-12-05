@@ -174,9 +174,46 @@ the Syre home removes the marker too), lets the next start run normally; a hub t
 starts listening removes the marker. A hub started by hand (`syre serve`, `syre open`)
 always tries the database itself.
 
+### A syred that refuses to run
+
+syred has two states no restart can change, and treats them the way the hub treats a
+foreign database: status **78**, a marker `<home>/run/syred[-<instance>].refused` (what
+was refused, and what must change: its `key` and `data` file with that file's stamp),
+and no restart loop.
+
+| Refusal | Recorded against | Lifted by |
+|---|---|---|
+| The hub requires a machine credential (HTTP 401/403) and none is saved | the hub's URL, and the credential file (`<home>/credentials/<worker id>`) as absent or empty | `syred join <hub-url> <code>` (it saves the credential and reinstalls, which starts syred), or a config naming another hub |
+| The config file is invalid (unparsable, an unknown isolation, a missing `--config` file) | the syred version, and the config file's size and modification time | editing the file (or another syred build) |
+
+A hub that is unreachable, down or restarting is not a refusal: syred keeps retrying
+with backoff, as before. Under each OS:
+
+| OS | After the refusal | Runs again when |
+|---|---|---|
+| macOS | syred unloads its own LaunchAgent (detached `launchctl bootout`; the plist stays) | `syred join`/`syred install`, or `syred status --start [--name N]`; the next login loads it, and it declines at once while the refusal stands |
+| Linux | `RestartPreventExitStatus=78` in the unit: systemd leaves it failed | `syred join`/`syred install`, or `syred status --start` (`systemctl --user start`) |
+| Windows task | the every-minute keep-alive keeps firing; syred exits at once with 78, before opening its log, while the refusal stands | the next firing after the input changed |
+| Windows service | syred reports a clean stop to the service control manager, so the recovery actions (which restart failures) do not fire | `syred join`/`syred install --service`, or starting the service |
+
+`syred status` prints the refusal and what to do about it (or that the input has
+changed since, and how to start it); `syre status` prints it for this machine's syred
+(its own home and `$SYRED_HOME`). A syred that starts running removes the marker, and a
+syred started by hand always tries.
+
 `SYRE_SERVICE_SUFFIX=<slug>` (tests only) appends `-<slug>` to the service names `syred
 install` and `syre setup` register (`dev.syre.hub.<slug>`, `syred-<slug>.service`,
 `\syred-<slug>`), so a test can install services next to a real install.
+
+Service names are per user, not per Syre home: `syred install` from two homes registers
+the same `\syred` task (`syred.service`, `dev.syre.syred`), and the later one replaces
+the earlier one. Installing, removing, stopping and starting one registration are
+serialized by a per-user lock named after it, `install-<service>.lock` in
+`~/.cache/syre/locks` (Linux), `~/Library/Caches/syre/locks` (macOS) or
+`%LOCALAPPDATA%\syre\locks` (Windows); so is the detached start (`syred start-detached`)
+an SSH bootstrap uses on a host without a systemd user manager. Replacing a running
+daemon waits (up to 35 s) until its process is gone before starting the new one, and
+fails, naming the pid, when it does not go.
 
 Authentication is never silently off: `--no-auth` is for isolated local development and
 binds to `127.0.0.1` by default.

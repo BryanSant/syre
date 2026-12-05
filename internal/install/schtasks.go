@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/BryanSant/syre/internal/running"
 )
 
 // schtasksBackend registers a Task Scheduler task that runs syred as the current user.
@@ -285,8 +287,13 @@ func (s schtasksBackend) install(ctx context.Context, in *Installer, spec Spec) 
 		return fmt.Errorf("write %s: %w", xmlPath, err)
 	}
 	defer func() { _, _ = removeFile(xmlPath) }()
-	// Stop a running previous version so the new definition and config take effect.
+	// Stop a running previous version so the new definition and config take effect, and
+	// wait until it is gone: /End only ends its conhost (ended.go).
+	olds := in.serviceDaemons(running.Service{Mechanism: running.Schtasks, Name: name})
 	_, _ = in.Runner.Run(ctx, "", "schtasks", "/End", "/TN", name)
+	if err := in.waitDaemonsGone(ctx, olds); err != nil {
+		return err
+	}
 	if _, err := in.Runner.Run(ctx, "", "schtasks", "/Create", "/TN", name, "/XML", xmlPath, "/F"); err != nil {
 		return fmt.Errorf("register scheduled task: %w", err)
 	}

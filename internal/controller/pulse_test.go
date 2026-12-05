@@ -785,9 +785,11 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 	waitFor(t, 3*time.Second, "task1 completed", func() bool {
 		return mustTask(t, cs.st, task1.ID).Status == protocol.TaskStatusCompleted
 	})
-	if got, err := cs.st.GetTicket(ctx, tk1.ID); err != nil || got.Status != store.TicketStatusReview {
-		t.Fatalf("expected %s to transition to review on completion, got %q (err=%v)", tk1.SID, got.Status, err)
-	}
+	// The hub moves the ticket on just after it stores the task's status.
+	waitFor(t, 3*time.Second, tk1.SID+" in review on completion", func() bool {
+		got, err := cs.st.GetTicket(ctx, tk1.ID)
+		return err == nil && got.Status == store.TicketStatusReview
+	})
 
 	p1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
@@ -820,9 +822,10 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 	waitFor(t, 3*time.Second, "task2 failed", func() bool {
 		return mustTask(t, cs.st, disp2.TaskID).Status == protocol.TaskStatusFailed
 	})
-	if got, err := cs.st.GetTicket(ctx, tk2.ID); err != nil || got.Status != store.TicketStatusFailed {
-		t.Fatalf("expected %s to transition to failed, got %q (err=%v)", tk2.SID, got.Status, err)
-	}
+	waitFor(t, 3*time.Second, tk2.SID+" failed", func() bool {
+		got, err := cs.st.GetTicket(ctx, tk2.ID)
+		return err == nil && got.Status == store.TicketStatusFailed
+	})
 	p2, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return pr.ChatID == exec.ID

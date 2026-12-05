@@ -551,7 +551,7 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in FleetStatusInput)
 			ActiveTasks: fs.ActiveTasksCount,
 			Paused:      fs.Pause.Paused,
 			Groups:      groups,
-			Capacity:    fs.Capacity,
+			Capacity:    fs.Capacity.summary(),
 		}
 		if s.hub != nil {
 			res.MachineGroups, res.Scope = s.hub.scopeSummary(ctx, fs.Workers)
@@ -1537,7 +1537,7 @@ func (c *RemoteFleetClient) FleetStatusView(ctx context.Context, in FleetStatusI
 		ActiveTasks: fs.ActiveTasksCount,
 		Paused:      fs.Pause.Paused,
 		Groups:      groups,
-		Capacity:    fs.Capacity,
+		Capacity:    fs.Capacity.summary(),
 	}, nil
 }
 

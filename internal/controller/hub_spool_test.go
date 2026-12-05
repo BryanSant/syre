@@ -366,13 +366,21 @@ func TestSpoolDoesNotReplayAcrossHubs(t *testing.T) {
 		defer close(doneA)
 		_ = dA.Run(ctxA)
 	}()
+	// On failure, stop syred before its state dir is removed (Windows can't delete open files).
+	t.Cleanup(func() {
+		cancelA()
+		<-doneA
+	})
 	waitFor(t, 5*time.Second, "worker connected to hub A", func() bool {
 		return thA.h.IsWorkerConnected(wid)
 	})
 	spoolPath := filepath.Join(stateDir, "spool", wid)
-	waitFor(t, 5*time.Second, "spool bound to hub A", func() bool {
-		raw, err := os.ReadFile(filepath.Join(spoolPath, "spool.json"))
-		return err == nil && strings.Contains(string(raw), hubIDA)
+	// syred binds its spool to the hub when it handles worker.spool.resume, before it sends
+	// any spooled record, so a record applied by hub A means the bind is done. (Polling
+	// spool.json instead keeps it open on Windows, where that fails syred's rename of it
+	// and so the bind itself.) The bound spool is checked once syred has stopped.
+	waitFor(t, 10*time.Second, "hub A applied a spooled record", func() bool {
+		return appliedSeq(thA, wid) > 0
 	})
 	cancelA()
 	<-doneA

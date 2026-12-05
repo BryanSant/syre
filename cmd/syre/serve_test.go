@@ -30,7 +30,7 @@ func TestRunServeGracefulShutdownAndDBPermissions(t *testing.T) {
 	defer cancel()
 	addrCh := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	go func() { done <- runServe(ctx, cfg, discardLogger(), func(a net.Addr) { addrCh <- a }) }()
+	go func() { done <- runServe(ctx, cfg, discardLogger(), nil, func(a net.Addr) { addrCh <- a }) }()
 
 	var addr net.Addr
 	select {

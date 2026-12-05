@@ -59,7 +59,8 @@ func (r *scriptedRunner) Run(_ context.Context, _ string, name string, args ...s
 func TestStartAndWait(t *testing.T) {
 	ctx := context.Background()
 	noSleep := func(context.Context, time.Duration) error { return nil }
-	home := Env{ConfigDir: t.TempDir()}
+	dir := t.TempDir()
+	home := Env{ConfigDir: dir, LockDir: dir}
 	opts := func(alive func(context.Context) bool) WaitOptions {
 		return WaitOptions{Wait: 10 * time.Second, Poll: time.Second, Alive: alive, Sleep: noSleep}
 	}

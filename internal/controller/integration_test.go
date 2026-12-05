@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -211,6 +212,24 @@ func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
 	if err := json.Unmarshal([]byte(insRes.Text), &taskRes); err != nil {
 		t.Fatalf("decode task result: %v", err)
 	}
+	// The Orchestrator's work for a chat-capable agent runs as an agent chat (SYR-3AZCZ):
+	// the result is the agent's reply.
+	if taskRes.Status != protocol.TaskStatusCompleted || !strings.Contains(taskRes.Summary, "Mock reply from") {
+		t.Fatalf("unexpected task result: %+v", taskRes)
+	}
+
+	// A task run (the mock driver) reports its exit and the repo's git diff.
+	direct, err := srv.Service().DispatchTask(ctx, DispatchRequest{
+		Agent: "mock", RepoPath: repo, Prompt: "TOUCH_FILE=hello.txt STREAM_LINES=3",
+		Origin: protocol.TaskOriginDirect, Mode: protocol.TaskModeOneshot,
+	})
+	if err != nil {
+		t.Fatalf("direct dispatch: %v", err)
+	}
+	taskRes, err = srv.Service().GetTaskResult(ctx, direct.TaskID, true, 15)
+	if err != nil {
+		t.Fatalf("wait for task completion: %v", err)
+	}
 	if taskRes.Status != protocol.TaskStatusCompleted || taskRes.ExitCode == nil || *taskRes.ExitCode != 0 {
 		t.Fatalf("unexpected task result: %+v", taskRes)
 	}
@@ -260,11 +279,13 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 
 	// Dispatch interactive task
 	workdir := t.TempDir()
+	// A direct dispatch: the Orchestrator's work for a chat-capable agent runs as a chat.
 	disp, err := srv.Service().DispatchTask(ctx, DispatchRequest{
 		Agent:    "mock",
 		RepoPath: workdir,
 		Prompt:   "WAIT_INPUT",
 		Mode:     protocol.TaskModeInteractive,
+		Origin:   protocol.TaskOriginDirect,
 	})
 	if err != nil {
 		t.Fatalf("DispatchTask failed: %v", err)
@@ -298,7 +319,9 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 		}
 		if mt == websocket.MessageBinary {
 			ft, tid, payload, err := protocol.DecodeFrame(data)
-			if err == nil && ft == protocol.FramePtySnapshotLines && tid == disp.TaskID && bytes.Contains(payload, []byte("syre-mock")) {
+			// The mock's banner: "[syre-mock]" from sh, "[MOCK:" lines from cmd.exe on Windows.
+			if err == nil && ft == protocol.FramePtySnapshotLines && tid == disp.TaskID &&
+				(bytes.Contains(payload, []byte("syre-mock")) || bytes.Contains(payload, []byte("[MOCK:"))) {
 				gotSnapshot = true
 			}
 		}
@@ -307,8 +330,9 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 		t.Fatal("did not receive binary 0x04 PTY snapshot")
 	}
 
-	// Send interactive 0x03 stdin frame ("exit\n")
-	stdinFrame, err := protocol.EncodeFrame(protocol.FramePtyStdin, disp.TaskID, []byte("exit\n"))
+	// Send interactive 0x03 stdin frame: "exit" and Enter, which a browser terminal sends
+	// as CR (a Unix PTY maps it to NL; ConPTY needs it).
+	stdinFrame, err := protocol.EncodeFrame(protocol.FramePtyStdin, disp.TaskID, []byte("exit\r"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,16 +389,25 @@ func TestControllerRestartTaskReadoption(t *testing.T) {
 	waitForWorkerOnline(t, srv1.Service(), "worker-restart-1")
 
 	// Launch a long-ish interactive task so it stays alive while Controller #1 shuts down.
+	// A terminal session: an interactive dispatch of a chat-capable agent becomes a chat
+	// (ending with its first turn) once the worker's capabilities are in, and this test is
+	// about a PTY process outliving the hub.
 	disp, err := srv1.Service().DispatchTask(ctx, DispatchRequest{
-		Agent:    "mock",
-		RepoPath: t.TempDir(),
-		Prompt:   "WAIT_INPUT",
-		Mode:     protocol.TaskModeInteractive,
+		Agent:       "mock",
+		RepoPath:    t.TempDir(),
+		Prompt:      "WAIT_INPUT",
+		Mode:        protocol.TaskModeInteractive,
+		SessionKind: "terminal",
 	})
 	if err != nil {
 		t.Fatalf("DispatchTask failed: %v", err)
 	}
-	time.Sleep(250 * time.Millisecond)
+	// The worker must be running it before the hub goes: a hub that stops before its
+	// task.start is delivered leaves a task no worker knows about.
+	waitFor(t, 10*time.Second, "the mock task waiting for input", func() bool {
+		tk, err := st1.GetTask(ctx, disp.TaskID)
+		return err == nil && tk.Status == protocol.TaskStatusWaitingInput
+	})
 
 	// Shut down Controller #1 (closing worker WS cleanly) and close DB #1.
 	srv1.Hub().Close()
@@ -549,7 +582,7 @@ func TestSettingsPersistenceAndLiveGitRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	inspResp, err := http.Get(ts.URL + "/api/git/inspect?worker_id=w-git-1&workdir=" + repo)
+	inspResp, err := http.Get(ts.URL + "/api/git/inspect?worker_id=w-git-1&workdir=" + url.QueryEscape(repo))
 	if err != nil || inspResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/git/inspect failed: resp=%v err=%v", inspResp, err)
 	}
@@ -628,7 +661,7 @@ func TestRemoteFSListAndDeleteWorkerAPI(t *testing.T) {
 	}
 
 	// 1. Browse full directory
-	fsResp, err := http.Get(ts.URL + "/api/fs/list?worker_id=w-fs-1&path=" + rootDir)
+	fsResp, err := http.Get(ts.URL + "/api/fs/list?worker_id=w-fs-1&path=" + url.QueryEscape(rootDir))
 	if err != nil || fsResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/fs/list failed: resp=%v err=%v", fsResp, err)
 	}
@@ -643,7 +676,7 @@ func TestRemoteFSListAndDeleteWorkerAPI(t *testing.T) {
 
 	// 2. Type-ahead partial path prefix match
 	partialPath := filepath.Join(rootDir, "alp")
-	taResp, err := http.Get(ts.URL + "/api/fs/list?worker_id=w-fs-1&path=" + partialPath)
+	taResp, err := http.Get(ts.URL + "/api/fs/list?worker_id=w-fs-1&path=" + url.QueryEscape(partialPath))
 	if err != nil || taResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/fs/list type-ahead failed: resp=%v err=%v", taResp, err)
 	}

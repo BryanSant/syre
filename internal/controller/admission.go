@@ -54,13 +54,81 @@ type admissionTracker struct {
 	paceWindow   time.Duration
 	lastLaunchAt map[string]time.Time
 	provisional  map[string][]provisionalLaunch
+
+	// waiting is, per machine, what the queued work the last scheduling pass left waiting
+	// on that machine's admission needs. A heartbeat that opens the machine's admission
+	// runs the scheduler again (onWorkerHeartbeat).
+	waiting map[string]admissionWait
+	// rearm runs the scheduler when the earliest time-based gate (pace window, shed
+	// cooldown) among the last pass's refusals opens, so queued work never waits for an
+	// unrelated event. One firing after Shutdown does nothing (goBackground refuses).
+	rearm *time.Timer
 }
 
 func (a *admissionTracker) window() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if a.paceWindow > 0 {
 		return a.paceWindow
 	}
 	return DefaultPaceWindow
+}
+
+// admissionWait is a machine whose admission refused a queued task in a scheduling pass.
+type admissionWait struct {
+	workerID  string
+	reserveMB int // the smallest launch reserve waiting
+	throttle  int // the machine.throttle limit the pass applied (0: none)
+	// opensAt is when a time-based gate opens (pace window, shed cooldown); zero when the
+	// refusal ends on a measurement (headroom, load) or a running task ending.
+	opensAt time.Time
+}
+
+func admissionWaitOf(workerID string, adm WorkerAdmission, reserveMB, throttle int) admissionWait {
+	w := admissionWait{workerID: workerID, reserveMB: reserveMB, throttle: throttle}
+	switch {
+	case adm.NextAdmitAt != nil:
+		w.opensAt = *adm.NextAdmitAt
+	case adm.CooldownUntil != nil:
+		w.opensAt = *adm.CooldownUntil
+	}
+	return w
+}
+
+// setWaiting replaces what the scheduler waits on with waits (the last pass's refusals
+// of work it left queued) and arms kick for the earliest time-based gate among them.
+func (a *admissionTracker) setWaiting(waits []admissionWait, kick func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.waiting = nil
+	var earliest time.Time
+	for _, w := range waits {
+		if a.waiting == nil {
+			a.waiting = map[string]admissionWait{}
+		}
+		if cur, ok := a.waiting[w.workerID]; !ok || w.reserveMB < cur.reserveMB {
+			a.waiting[w.workerID] = w
+		}
+		if !w.opensAt.IsZero() && (earliest.IsZero() || w.opensAt.Before(earliest)) {
+			earliest = w.opensAt
+		}
+	}
+	if a.rearm != nil {
+		a.rearm.Stop()
+		a.rearm = nil
+	}
+	if !earliest.IsZero() {
+		a.rearm = time.AfterFunc(max(time.Until(earliest), 0), kick)
+	}
+}
+
+// waitingOn is what the queued work waiting on workerID's admission needs; ok is false
+// when none waits there.
+func (a *admissionTracker) waitingOn(workerID string) (admissionWait, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	w, ok := a.waiting[workerID]
+	return w, ok
 }
 
 // recordLaunch notes a task dispatch to workerID so slow-start pacing and provisional
@@ -114,6 +182,7 @@ func (a *admissionTracker) forget(workerID string) {
 	defer a.mu.Unlock()
 	delete(a.lastLaunchAt, workerID)
 	delete(a.provisional, workerID)
+	delete(a.waiting, workerID)
 }
 
 func pruneProvisionals(in []provisionalLaunch, now time.Time) []provisionalLaunch {
@@ -179,6 +248,9 @@ func (a *admissionTracker) evaluate(
 		if last, ok := a.lastLaunch(workerID); ok {
 			next := last.Add(a.window())
 			if now.Before(next) {
+				// Only measured headroom bypasses the pace (SYR-YQW8V): a machine whose
+				// headroom is not known yet (its first heartbeat has not arrived) is
+				// paced, and that heartbeat runs the scheduler again.
 				plentyRAM := hr != nil && hr.TotalRAMMB > 0 && hr.RAMMB > hr.TotalRAMMB/2
 				lightLoad := load == nil || load.Score < LoadMediumAt
 				if !(plentyRAM && lightLoad) {
@@ -200,6 +272,36 @@ func (h *Hub) workerShare(w store.Worker) policy.ShareResolution {
 		userIdleS = *m.Load.UserIdleS
 	}
 	return policy.ResolveShare(workerPolicy(w), userIdleS)
+}
+
+// throttled bounds a's ceiling by a machine.throttle directive's limit: a machine with
+// active sessions at the limit is full.
+func (a WorkerAdmission) throttled(limit, active int) WorkerAdmission {
+	a.EffectiveMax = min(a.EffectiveMax, limit)
+	a.HardCap = min(a.HardCap, limit)
+	if a.State == AdmissionAccepting && active >= limit {
+		a.State = AdmissionFull
+		a.Reason = fmt.Sprintf("at the throttle directive's limit (%d/%d)", active, limit)
+	}
+	return a
+}
+
+// rescheduleIfAdmitted runs the scheduler when w's admission, which held queued work in
+// the last pass, now accepts it: a heartbeat measured room for it, its load eased, or
+// AIMD raised its ceiling.
+func (h *Hub) rescheduleIfAdmitted(ctx context.Context, w store.Worker) {
+	wait, ok := h.admission.waitingOn(w.ID)
+	if !ok {
+		return
+	}
+	active := h.ActiveTaskCounts()[w.ID]
+	adm := h.workerAdmission(ctx, w, active, wait.reserveMB)
+	if wait.throttle > 0 {
+		adm = adm.throttled(wait.throttle, active)
+	}
+	if adm.State == AdmissionAccepting {
+		h.kickScheduler()
+	}
 }
 
 // workerAdmission computes w's current deterministic admission state.

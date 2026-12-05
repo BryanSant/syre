@@ -37,8 +37,12 @@ func DefaultEnv() (Env, error) {
 	env.LogDir = filepath.Join(env.ConfigDir, "logs")
 	if runtime.GOOS == "darwin" {
 		env.UnitDir = filepath.Join(home, "Library", "LaunchAgents")
+		env.LockDir = filepath.Join(home, "Library", "Caches", "syre", "locks")
 		return env, nil
 	}
+	// Not $XDG_CACHE_HOME: a hub's service and a login shell may see it differently, and
+	// every syred install of this user must find the same locks.
+	env.LockDir = filepath.Join(home, ".cache", "syre", "locks")
 	cfg := os.Getenv("XDG_CONFIG_HOME")
 	if cfg == "" || !filepath.IsAbs(cfg) {
 		cfg = filepath.Join(home, ".config")

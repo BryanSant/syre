@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/running"
 )
 
 // systemdBackend installs a systemd user unit, so the daemon runs as the user (with the
@@ -27,8 +29,8 @@ func systemdQuote(s string) string {
 }
 
 // RenderUnit renders the systemd user unit. terminalExit, when not 0, is an exit status
-// after which the unit is not restarted (RestartPreventExitStatus): the hub's refusal of
-// its database (running.ExitRefused), which no restart can change.
+// after which the unit is not restarted (RestartPreventExitStatus): running.ExitRefused,
+// a refusal (a hub's of its database, a syred's without a credential) no restart changes.
 func RenderUnit(description string, argv []string, env map[string]string, workDir string, terminalExit int) []byte {
 	words := make([]string, len(argv))
 	for i, a := range argv {
@@ -73,7 +75,8 @@ func (s systemdBackend) render(in *Installer, spec Spec) (string, []byte, error)
 	if spec.Instance != "" {
 		desc += " (" + spec.Instance + ")"
 	}
-	return s.unitPath(in, spec.Instance), RenderUnit(desc, argv, env, in.Env.Home, 0), nil
+	// A refusing syred (no credential, an invalid config) exits with running.ExitRefused.
+	return s.unitPath(in, spec.Instance), RenderUnit(desc, argv, env, in.Env.Home, running.ExitRefused), nil
 }
 
 // checkUserManager fails clearly when there is no systemd user instance to talk to

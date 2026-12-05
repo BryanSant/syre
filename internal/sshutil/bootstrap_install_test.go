@@ -170,8 +170,8 @@ func TestBootstrapFallsBackToNohupWithoutUserSystemd(t *testing.T) {
 		t.Fatalf("the nohup fallback must not run uninstall: %q", cmds)
 	}
 	cfg := indexOf(cmds, "syred-nohup-box.toml.tmp")
-	start := indexOf(cmds, "nohup /home/me/.local/bin/syred run -c")
-	if cfg < 0 || start < 0 || !(cfg < start) || !strings.Contains(cmds[start], "syred-nohup-box.pid") {
+	start := indexOf(cmds, "'/home/me/.local/bin/syred' start-detached --config")
+	if cfg < 0 || start < 0 || !(cfg < start) || !strings.Contains(cmds[start], "syred-nohup-box.toml") {
 		t.Fatalf("nohup fallback sequence wrong: %q", cmds)
 	}
 	for i, c := range f.calls {

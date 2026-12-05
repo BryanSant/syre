@@ -161,7 +161,19 @@ func (h *Hub) schedulableWorkers(ctx context.Context) ([]store.Worker, map[strin
 	// Approved machine_slots overrides raise a machine's slot limit while they last.
 	// Directives then tighten: pause and drain drop the machine, throttle caps it.
 	workers, slots := h.applySlotOverrides(ctx, workers)
+	before := make(map[string]int, len(workers))
+	for _, w := range workers {
+		before[w.ID] = w.MaxConcurrent
+	}
 	workers = h.applyMachineDirectives(ctx, workers)
+	for _, w := range workers {
+		if w.MaxConcurrent < before[w.ID] {
+			if slots.throttle == nil {
+				slots.throttle = map[string]int{}
+			}
+			slots.throttle[w.ID] = w.MaxConcurrent
+		}
+	}
 	return workers, counts, slots, len(workers) > 0
 }
 
@@ -181,6 +193,10 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	// Admission refusals of work this pass leaves queued: the scheduler runs again when
+	// one of those gates opens (a pace window or cooldown ending, or a heartbeat).
+	var waits []admissionWait
+	defer func() { h.admission.setWaiting(waits, h.kickScheduler) }()
 	if len(tasks) > 0 {
 		if workers, counts, slots, ok := h.schedulableWorkers(ctx); ok {
 			scopes := map[string]machineScope{}
@@ -192,6 +208,7 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				if ctx.Err() != nil || h.fleetPaused(ctx) {
 					return
 				}
+				waitsBefore := len(waits)
 				if t.Origin == protocol.TaskOriginExternal {
 					continue
 				}
@@ -258,7 +275,15 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				popts := h.placementOpts(ctx, scope, peak, t.ID, nil)
 				popts.Work.PeakMB = workPeak
 				popts.Admission = func(w store.Worker) WorkerAdmission {
-					return h.workerAdmission(ctx, w, counts[w.ID], int(workPeak))
+					adm := h.workerAdmission(ctx, w, counts[w.ID], int(workPeak))
+					limit, throttled := slots.throttle[w.ID]
+					if throttled {
+						adm = adm.throttled(limit, counts[w.ID])
+					}
+					if adm.State != AdmissionAccepting {
+						waits = append(waits, admissionWaitOf(w.ID, adm, int(workPeak), limit))
+					}
+					return adm
 				}
 				var affPlan epicAffinityPlan
 				var dispatchUnit string
@@ -321,6 +346,7 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 					continue
 				}
 				h.admission.recordLaunch(w.ID, workPeak, time.Now())
+				waits = waits[:waitsBefore] // placed: nothing of this task waits
 				if subNote != "" {
 					h.recordAttemptSubstitution(ctx, t.ID, t.TicketID, w.ID, payload.Agent, payload.AccountID, subNote, 0)
 				}

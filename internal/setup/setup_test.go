@@ -246,7 +246,7 @@ func newFixture(t *testing.T, goos string) *fixture {
 	}
 	f.svc = &fakeServices{installed: map[string][]byte{}, in: &install.Installer{
 		GOOS: goos,
-		Env:  install.Env{Home: home, ConfigDir: cfg, UnitDir: unitDir, UID: 501, User: "alice", UserSID: "S-1-5-21-1", SystemRoot: l.SystemRoot, PATH: "/usr/bin"},
+		Env:  install.Env{Home: home, ConfigDir: cfg, UnitDir: unitDir, LockDir: filepath.Join(home, "locks"), UID: 501, User: "alice", UserSID: "S-1-5-21-1", SystemRoot: l.SystemRoot, PATH: "/usr/bin"},
 	}}
 	f.hub = &fakeHub{syred: f.syred}
 	f.s = &Setup{
@@ -542,14 +542,14 @@ func TestSetupSaysWhyTheHubRefusedToStart(t *testing.T) {
 	f := newFixture(t, "linux")
 	f.s.HubWait = time.Hour // never reached: the refusal ends the wait
 	reason := "/h/.syre/syre.db: this database was made by a different Syre build; delete your Syre home and re-run `syre setup`"
-	if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, "stale", "", ""); err != nil {
+	if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, "", running.Refused{Cause: running.RefusedSchema, Reason: "stale", Key: "", Data: ""}); err != nil {
 		t.Fatal(err)
 	}
 	marked := false
 	f.s.Sleep = func(time.Duration) {
 		if !marked { // the service's hub starts and refuses
 			marked = true
-			if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, reason, "", ""); err != nil {
+			if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, "", running.Refused{Cause: running.RefusedSchema, Reason: reason, Key: "", Data: ""}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -577,7 +577,7 @@ func TestSetupSaysWhyTheHubStillRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	reason := db + ": this database was made by a different Syre build; delete your Syre home and re-run `syre setup`"
-	if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, reason, "schema-1", db); err != nil {
+	if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, "", running.Refused{Cause: running.RefusedSchema, Reason: reason, Key: "schema-1", Data: db}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(10 * time.Millisecond)
@@ -595,7 +595,7 @@ func TestSetupOpenFailureAfterARefusal(t *testing.T) {
 	f.s.Opts = Options{NoService: true, NoLauncher: true}
 	reason := "/h/.syre/syre.db: this database was made by a different Syre build; delete your Syre home and re-run `syre setup`"
 	f.s.Open = func(context.Context) error {
-		if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, reason, "", ""); err != nil {
+		if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, "", running.Refused{Cause: running.RefusedSchema, Reason: reason, Key: "", Data: ""}); err != nil {
 			t.Fatal(err)
 		}
 		return errors.New("exit status 78")
@@ -608,7 +608,7 @@ func TestSetupOpenFailureAfterARefusal(t *testing.T) {
 		t.Fatalf("setup output:\n%s", out)
 	}
 
-	running.ClearRefused(f.s.Layout.ConfigDir, running.KindHub)
+	running.ClearRefused(f.s.Layout.ConfigDir, running.KindHub, "")
 	f.out.Reset()
 	f.s.Open = func(context.Context) error { return errors.New("no display") }
 	if err := f.s.Run(context.Background()); err != nil {

@@ -126,9 +126,29 @@ func testWorkerInfo(id, name string) protocol.WorkerInfo {
 }
 
 // testMachineFacts are the facts a fake syred reports in worker.hello (every syred
-// reports some): 8 cores and 32 GiB, a hardware hard cap of 4.
+// reports some): 16 cores and 64 GiB, a hardware hard cap of 8 and an AIMD starting
+// ceiling of 4 (testWorkerInfo's MaxConcurrent).
 func testMachineFacts() *protocol.MachineFacts {
-	return &protocol.MachineFacts{OSName: "linux", CPUCores: 8, RAMTotalMB: 32768}
+	return &protocol.MachineFacts{OSName: "linux", CPUCores: 16, RAMTotalMB: 65536}
+}
+
+// testHeartbeat is the heartbeat a fake syred sends right after worker.hello, as a real
+// one does (Daemon.connect kicks its heartbeat loop): its active tasks and vitals of an
+// idle machine, an eighth of its RAM in use, so the hub knows its headroom.
+func testHeartbeat(facts *protocol.MachineFacts, active []protocol.ActiveTaskInfo) protocol.WorkerHeartbeatPayload {
+	total := uint64(65536)
+	if facts != nil && facts.RAMTotalMB > 0 {
+		total = facts.RAMTotalMB
+	}
+	ids := make([]string, 0, len(active))
+	for _, a := range active {
+		ids = append(ids, a.TaskID)
+	}
+	return protocol.WorkerHeartbeatPayload{
+		ActiveTaskIDs: ids,
+		Metrics:       &protocol.WorkerMetrics{CPUPercent: 5, MemUsedMB: total / 8, MemTotalMB: total},
+		At:            time.Now().UTC(),
+	}
 }
 
 // dialWorker connects and sends worker.hello without waiting for registration.
@@ -146,6 +166,7 @@ func (th *testHub) dialWorkerOpts(t *testing.T, info protocol.WorkerInfo, active
 		info.Facts = testMachineFacts()
 	}
 	fw.send(protocol.MsgWorkerHello, protocol.WorkerHelloPayload{Worker: info, ActiveTasks: active})
+	fw.send(protocol.MsgWorkerHeartbeat, testHeartbeat(info.Facts, active))
 	return fw
 }
 
@@ -223,6 +244,7 @@ func (th *testHub) connectWorker(t *testing.T, info protocol.WorkerInfo, active 
 	t.Helper()
 	fw := th.dialWorker(t, info, active)
 	waitFor(t, 5*time.Second, "worker "+wantID+" to connect", func() bool { return th.h.IsWorkerConnected(wantID) })
+	waitFor(t, 5*time.Second, "worker "+wantID+" vitals", func() bool { return th.h.WorkerMetrics(wantID) != nil })
 	return fw
 }
 

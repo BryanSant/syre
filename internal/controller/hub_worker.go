@@ -590,6 +590,7 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		cooling := hr != nil && hr.ShedCooldownUntil != nil && time.Now().Before(*hr.ShedCooldownUntil)
 		h.aimd.onHeartbeat(wc.id, len(p.ActiveTaskIDs), hardCap, &load, cooling, time.Now())
 		h.broadcastFleetUpdate("worker", toWorkerView(w, len(p.ActiveTaskIDs), p.Metrics))
+		h.rescheduleIfAdmitted(ctx, w)
 	}
 }
 

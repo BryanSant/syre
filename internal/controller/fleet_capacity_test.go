@@ -24,8 +24,16 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	info2.Facts = &laptopFacts
 	fw1 := cs.connectWorker(t, info1, nil, "w-desktop")
 	fw2 := cs.connectWorker(t, info2, nil, "w-laptop")
-	_ = fw1
-	_ = fw2
+	// The machines report their vitals in heartbeats, as syred does: the hub folds
+	// them into headroom and load.
+	vitals := func(fw *fakeWorker, id string, m protocol.WorkerMetrics) {
+		t.Helper()
+		fw.send(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{ActiveTaskIDs: []string{}, Metrics: &m, At: time.Now().UTC()})
+		waitFor(t, 3*time.Second, id+" vitals", func() bool {
+			got := cs.h.WorkerMetrics(id)
+			return got != nil && got.MemUsedMB == m.MemUsedMB
+		})
+	}
 
 	// Offline host shouldn't add to online compute pool.
 	if err := cs.st.UpsertWorker(t.Context(), store.Worker{
@@ -34,10 +42,8 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cs.h.mu.Lock()
-	cs.h.workerMetrics["w-desktop"] = &protocol.WorkerMetrics{MemTotalMB: 32768, MemUsedMB: 12000, CPUPercent: 15}
-	cs.h.workerMetrics["w-laptop"] = &protocol.WorkerMetrics{MemTotalMB: 8192, MemUsedMB: 3000, CPUPercent: 20}
-	cs.h.mu.Unlock()
+	vitals(fw1, "w-desktop", protocol.WorkerMetrics{MemTotalMB: 32768, MemUsedMB: 12000, CPUPercent: 15})
+	vitals(fw2, "w-laptop", protocol.WorkerMetrics{MemTotalMB: 8192, MemUsedMB: 3000, CPUPercent: 20})
 
 	// Call GET /api/fleet/capacity.
 	code, raw := cs.api(t, http.MethodGet, "/api/fleet/capacity", nil)
@@ -65,10 +71,8 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	}
 
 	// Exhaust both hosts' RAM -> bottleneck flips to ram.
-	cs.h.mu.Lock()
-	cs.h.workerMetrics["w-desktop"] = &protocol.WorkerMetrics{MemTotalMB: 32768, MemUsedMB: 31000, CPUPercent: 15}
-	cs.h.workerMetrics["w-laptop"] = &protocol.WorkerMetrics{MemTotalMB: 8192, MemUsedMB: 7800, CPUPercent: 20}
-	cs.h.mu.Unlock()
+	vitals(fw1, "w-desktop", protocol.WorkerMetrics{MemTotalMB: 32768, MemUsedMB: 31000, CPUPercent: 15})
+	vitals(fw2, "w-laptop", protocol.WorkerMetrics{MemTotalMB: 8192, MemUsedMB: 7800, CPUPercent: 20})
 
 	code, raw = cs.api(t, http.MethodGet, "/api/fleet/capacity", nil)
 	if code != http.StatusOK {

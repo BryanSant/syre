@@ -42,10 +42,14 @@ func TestProjectCapHoldsQueuedAndAutomaticWork(t *testing.T) {
 		t.Fatalf("set cap: %d %s", code, raw)
 	}
 
+	// Each queued a millisecond after the last: the queue orders by creation time, and
+	// tasks created within the clock's resolution would tie.
+	queuedAt := time.Now().UTC()
 	queue := func(id, project string) {
 		t.Helper()
+		queuedAt = queuedAt.Add(time.Millisecond)
 		task := store.Task{ID: id, SID: "t-" + id, ProjectID: project, Agent: "mock", Workdir: "/repo", Prompt: "p",
-			Mode: protocol.TaskModeOneshot, Status: protocol.TaskStatusQueued, CreatedAt: time.Now().UTC()}
+			Mode: protocol.TaskModeOneshot, Status: protocol.TaskStatusQueued, CreatedAt: queuedAt}
 		if err := cs.st.CreateTaskWithStartSpec(ctx, task, startSpecFor(task)); err != nil {
 			t.Fatal(err)
 		}

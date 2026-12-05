@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/running"
 )
 
 // launchdBackend installs a per-user LaunchAgent in ~/Library/LaunchAgents, loaded into
@@ -97,8 +99,13 @@ func (l launchdBackend) install(ctx context.Context, in *Installer, spec Spec) e
 		return err
 	}
 	label := LaunchdLabel(spec.Instance)
-	// Unload a previous version first; bootstrap refuses an already-loaded label.
+	// Unload a previous version first; bootstrap refuses an already-loaded label. bootout
+	// can return before the job's process has exited: wait for it (ended.go).
+	olds := in.serviceDaemons(running.Service{Mechanism: running.Launchd, Name: label})
 	_, _ = in.Runner.Run(ctx, "", "launchctl", "bootout", in.domain()+"/"+label)
+	if err := in.waitDaemonsGone(ctx, olds); err != nil {
+		return err
+	}
 	if err := writeFile(path, content, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}

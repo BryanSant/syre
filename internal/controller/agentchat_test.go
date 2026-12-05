@@ -827,9 +827,10 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 	if code != http.StatusCreated || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "substituted claude for claude3") || strings.Contains(res.Warnings[0], "five_hour") {
 		t.Fatalf("exhausted dispatch: %d %s", code, raw)
 	}
-	start, _ := protocol.DecodePayload[protocol.TaskStartPayload](w.expect(protocol.MsgTaskStart, 3*time.Second))
-	if start.AccountID != "claude" || start.ApprovalMode != "auto" || start.Effort != "low" {
-		t.Fatalf("task.start payload: %+v", start)
+	// Work for a chat-capable account runs as an agent chat (SYR-3AZCZ).
+	open := decodeOpen(t, w)
+	if open.AccountID != "claude" || open.ApprovalMode != "auto" || open.Effort != "low" {
+		t.Fatalf("agent.chat.open payload: %+v", open)
 	}
 }
 

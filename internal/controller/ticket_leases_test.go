@@ -231,6 +231,17 @@ func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 	if _, err := th.h.SetProjectAutopilot(ctx, proj.ID, true); err != nil {
 		t.Fatal(err)
 	}
+	// The project gives up on an agent error (the default ladder retries it first).
+	p, err := th.st.GetProject(ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.RecoveryPolicy = &store.RecoveryPolicy{Ladders: map[string][]store.RecoveryStep{
+		protocol.ErrKindAgentError: {{Action: store.RecoveryActionGiveUp}},
+	}}
+	if err := th.st.UpdateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
 	tkFail := mkReady("Fail flow")
 	th.h.SchedulePending(ctx)
 	openEnv2 := fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)

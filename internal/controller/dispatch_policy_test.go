@@ -281,6 +281,11 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	}
 
 	// 2. Disable epic_affinity on the project -> ExplainPlacement picks idle w-b (better spread) and reports disabled.
+	// The work is known (it has a profile): unknown work rotates across the machines by
+	// headroom, and both report the same.
+	if err := cs.st.UpsertWorkProfile(ctx, store.WorkProfile{WorkKey: exRes.Placement.WorkKey, MachineClass: "linux/amd64", Runs: 3, PeakRSSMaxMB: 2000}); err != nil {
+		t.Fatal(err)
+	}
 	affOff := false
 	proj.EpicAffinity = &affOff
 	if err := cs.st.UpdateProject(ctx, proj); err != nil {

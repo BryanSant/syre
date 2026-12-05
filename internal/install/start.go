@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/running"
 )
 
 // Starting an installed instance now and waiting for it (`syred status --start`). The
@@ -26,6 +28,19 @@ type starter interface {
 func (s schtasksBackend) start(ctx context.Context, in *Installer, instance string) error {
 	_, err := in.Runner.Run(ctx, "", "schtasks", "/Run", "/TN", TaskName(instance))
 	return err
+}
+
+// systemd: a unit that ended with running.ExitRefused stays down
+// (RestartPreventExitStatus) until it is started again.
+func (s systemdBackend) start(ctx context.Context, in *Installer, instance string) error {
+	_, err := in.Runner.Run(ctx, "", "systemctl", "--user", "start", SystemdUnit(instance))
+	return err
+}
+
+// launchd: a job that refused unloaded itself (EndRefusedService): load its plist again,
+// or kick a loaded one.
+func (l launchdBackend) start(ctx context.Context, in *Installer, instance string) error {
+	return ServiceControl{In: in}.start(ctx, running.Service{Mechanism: running.Launchd, Name: LaunchdLabel(instance)})
 }
 
 // WaitOptions tune StartAndWait.

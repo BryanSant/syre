@@ -262,7 +262,7 @@ func TestNoteHubRefusal(t *testing.T) {
 	if why := hubRefusal(dir, time.Now().Add(time.Second)); why != "" {
 		t.Fatalf("an older refusal counted for a later start: %q", why)
 	}
-	running.ClearRefused(dir, running.KindHub)
+	running.ClearRefused(dir, running.KindHub, "")
 	if why := hubRefusal(dir, time.Time{}); why != "" {
 		t.Fatalf("refusal not cleared: %q", why)
 	}
@@ -322,7 +322,7 @@ func TestDeclineRefusedHub(t *testing.T) {
 		t.Fatalf("declined a replaced database: %v", err)
 	}
 	// Another build: a refusal recorded under another schema checksum.
-	if err := running.MarkRefused(dir, running.KindHub, "refused", "another-build", db); err != nil {
+	if err := running.MarkRefused(dir, running.KindHub, "", running.Refused{Cause: running.RefusedSchema, Reason: "refused", Key: "another-build", Data: db}); err != nil {
 		t.Fatal(err)
 	}
 	if err := declineRefusedHub(dir, db, svc); err != nil {

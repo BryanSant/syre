@@ -75,6 +75,34 @@ func TestUnknownWorkRotatesWeightedByHeadroom(t *testing.T) {
 	}
 }
 
+// Unknown work rotates among the machines whose account has as much quota left as the
+// best: one account shared by the machines rotates, a fresher account is preferred.
+func TestUnknownWorkRotationPrefersAccountQuota(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	cands := func(qa, qb float64) []Candidate {
+		return []Candidate{
+			{ID: "a", Headroom: hr(20000, 1), Slots: 4, LastSeen: now, Account: "acct-a", Quota: qa, QuotaKnown: true},
+			{ID: "b", Headroom: hr(20000, 1), Slots: 4, LastSeen: now, Account: "acct-b", Quota: qb, QuotaKnown: true},
+		}
+	}
+	counts := map[string]int{}
+	for i := range 200 {
+		best, _, _ := Choose(Work{Seed: fmt.Sprintf("task-%d", i)}, cands(0.15, 0.9))
+		counts[best.ID]++
+	}
+	if counts["b"] != 200 {
+		t.Fatalf("fresher account's machine chose %v, want b every time", counts)
+	}
+	counts = map[string]int{}
+	for i := range 200 {
+		best, _, _ := Choose(Work{Seed: fmt.Sprintf("task-%d", i)}, cands(0.5, 0.5))
+		counts[best.ID]++
+	}
+	if counts["a"] == 0 || counts["b"] == 0 {
+		t.Fatalf("equal quota did not rotate: %v", counts)
+	}
+}
+
 func TestDeterministicGivenInputs(t *testing.T) {
 	cands := fleet()
 	for _, w := range []Work{{Seed: "task-7"}, {PeakMB: 8000, Known: true}, {Seed: "tk-abc", PeakMB: 500}} {

@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -25,13 +23,9 @@ import (
 	"github.com/BryanSant/syre/internal/syrehome"
 )
 
-// serveUpdateHost, when set, tells the hub how it runs so it can update itself (the
-// serve command sets it; tests leave it nil). pendingRestart receives the restart an
-// update asked for, run once the hub has shut down.
-var (
-	serveUpdateHost *controller.UpdateHost
-	pendingRestart  *selfupdate.Restarter
-)
+// pendingRestart receives the restart an update asked for, run once the hub has shut
+// down.
+var pendingRestart *selfupdate.Restarter
 
 // shutdownTimeout bounds how long shutdown waits for in-flight work to drain.
 const shutdownTimeout = 10 * time.Second
@@ -43,9 +37,12 @@ var launchGrace = 15 * time.Second
 // runServe runs the controller until ctx is cancelled (or the listener fails), then
 // shuts down in order: cancel the server-lifetime context, close hub sockets, drain
 // HTTP handlers (including hijacked WebSocket handlers), wait for background
-// goroutines, and only then close the store. onListening, if non-nil, receives the
-// bound address (used by tests listening on port 0).
-func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Logger, onListening func(net.Addr)) (err error) {
+// goroutines, and only then close the store, so nothing writes into the home after
+// runServe returns. update, when set, tells the hub how it runs so it can update itself
+// (the serve command passes it; tests pass nil, and never share one between hubs: the
+// hub writes update markers into its home). onListening, if non-nil, receives the bound
+// address (used by tests listening on port 0).
+func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Logger, update *controller.UpdateHost, onListening func(net.Addr)) (err error) {
 	// Background goroutines get their own lifetime context so they are stopped
 	// explicitly during shutdown, after request handlers have drained.
 	lifeCtx, cancelLife := context.WithCancel(context.Background())
@@ -72,9 +69,8 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	if err != nil {
 		return err
 	}
-	go srv.PruneRemoteCopies() // read-only copies of other machines' files, after 7 days
-	if serveUpdateHost != nil {
-		host := *serveUpdateHost
+	if update != nil {
+		host := *update
 		if host.DataDir == "" {
 			host.DataDir = filepath.Dir(cfg.DBPath)
 		}
@@ -82,6 +78,7 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 		srv.ConfigureUpdates(host)
 	}
 	var bg sync.WaitGroup
+	bg.Go(srv.PruneRemoteCopies) // read-only copies of other machines' files, after 7 days
 	bg.Go(func() { srv.Hub().RunReaper(lifeCtx) })
 
 	rawLn, err := net.Listen("tcp", cfg.ListenAddr)
@@ -171,8 +168,9 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 // visible where the user looks: the refusal goes into the home's run directory, where
 // `syre open`, `syre setup` and `syre status` read it, and into the hub's log file (the
 // command's error goes to stderr, which a hub with a log file has nowhere to show). The
-// refusal is terminal: syre exits with running.ExitRefused, and a hub run by launchd
-// unloads its own job (stopRefusedService). It returns err, as syre's exit status.
+// refusal is terminal (internal/running's refused.go): syre exits with
+// running.ExitRefused, and a hub run by launchd unloads its own job
+// (install.EndRefusedService). It returns err, as syre's exit status.
 func noteHubRefusal(hp *hubProcess, dbPath string, logger *slog.Logger, logToFile bool, err error) error {
 	if !errors.Is(err, sqlite.ErrIncompatibleSchema) {
 		return err
@@ -181,10 +179,13 @@ func noteHubRefusal(hp *hubProcess, dbPath string, logger *slog.Logger, logToFil
 		logger.Error("the hub refused its database; its logon service does not start it again until the database or the syre binary changes", "err", err)
 	}
 	if hp != nil {
-		if merr := running.MarkRefused(hp.home, running.KindHub, err.Error(), sqlite.SchemaChecksum(), dbPath); merr != nil {
+		r := running.Refused{Cause: running.RefusedSchema, Reason: err.Error(), Key: sqlite.SchemaChecksum(), Data: dbPath}
+		if merr := running.MarkRefused(hp.home, running.KindHub, "", r); merr != nil {
 			logger.Warn("could not record the refusal for syre open and syre setup", "err", merr)
 		}
-		stopRefusedService(hp.rec.Service, logger)
+		if serr := install.EndRefusedService(hp.rec.Service); serr != nil {
+			logger.Warn("could not unload the hub's LaunchAgent; launchd starts it again", "err", serr)
+		}
 	}
 	return exitStatus{code: running.ExitRefused, err: err}
 }
@@ -196,41 +197,11 @@ func noteHubRefusal(hp *hubProcess, dbPath string, logger *slog.Logger, logToFil
 // costs nothing; under systemd that status ends the restarts, and under launchd the job
 // unloads itself. A different build or another database file starts normally.
 func declineRefusedHub(home, dbPath string, svc *running.Service) error {
-	r, ok := running.RefusalStands(home, running.KindHub, sqlite.SchemaChecksum())
-	if !ok || !sameFilePath(r.Data, dbPath) {
+	if _, ok := running.RefusalStands(home, running.KindHub, "", sqlite.SchemaChecksum(), dbPath); !ok {
 		return nil
 	}
-	stopRefusedService(svc, nil)
+	_ = install.EndRefusedService(svc)
 	return exitStatus{code: running.ExitRefused}
-}
-
-// sameFilePath compares two absolute paths as the OS does (case-insensitively on Windows
-// and macOS).
-func sameFilePath(a, b string) bool {
-	a, b = filepath.Clean(a), filepath.Clean(b)
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-		return strings.EqualFold(a, b)
-	}
-	return a == b
-}
-
-// stopRefusedService unloads the launchd job of a refusing hub: KeepAlive cannot tell
-// the refusal's exit status from any other, so launchd would start it again every
-// ThrottleInterval. `launchctl bootout` runs detached (it waits for the job to exit, and
-// this process is the job) and leaves the plist, so the next login loads the job again
-// (it declines at once while the refusal stands) and `syre setup` reloads it. systemd
-// and the Windows task need nothing here (RestartPreventExitStatus, declineRefusedHub).
-func stopRefusedService(svc *running.Service, logger *slog.Logger) {
-	if svc == nil || svc.Mechanism != running.Launchd {
-		return
-	}
-	env, err := install.DefaultEnv()
-	if err == nil {
-		err = (&install.Installer{Env: env}).UnloadOwnLaunchdJob(svc.Name)
-	}
-	if err != nil && logger != nil {
-		logger.Warn("could not unload the hub's LaunchAgent; launchd starts it again", "err", err)
-	}
 }
 
 // hubRefusal is the reason this home's hub refused to start, when it did at or after
@@ -238,8 +209,8 @@ func stopRefusedService(svc *running.Service, logger *slog.Logger) {
 // service starts now declines without writing anything); "" otherwise. A zero since
 // takes any refusal.
 func hubRefusal(home string, since time.Time) string {
-	r, ok := running.ReadRefused(home, running.KindHub)
-	if !ok || (r.At.Before(since) && !r.Stands(sqlite.SchemaChecksum())) {
+	r, ok := running.ReadRefused(home, running.KindHub, "")
+	if !ok || (r.At.Before(since) && !(r.Key == sqlite.SchemaChecksum() && r.DataUnchanged())) {
 		return ""
 	}
 	return r.Reason
@@ -265,4 +236,28 @@ func announceSignIn(ctx context.Context, srv *controller.Server, cfg config.Cont
 	}
 	logger.Info(fmt.Sprintf("Sign in: %s (%s)", pc.URL, note))
 	writeQR(signInQROut, pc.URL)
+}
+
+// writeSyredRefusals says why this machine's syred does not run, when it refused to
+// (running.Refused: the hub requires a credential it has none of, or its config is
+// invalid) and still does: its homes are syred's own (StateDir) and the one a hub on
+// this machine runs it in ($SYRED_HOME).
+func writeSyredRefusals(w io.Writer) {
+	seen := map[string]bool{}
+	for _, home := range []string{syrehome.StateDir(), syrehome.SyredStateDir(os.Getenv(syrehome.SyredHomeEnv))} {
+		if home == "" || seen[home] {
+			continue
+		}
+		seen[home] = true
+		for _, r := range running.ListRefused(home, running.KindSyred) {
+			if r.Data != "" && !r.DataUnchanged() {
+				continue // its input changed: the next start decides again
+			}
+			what := "this machine's syred"
+			if r.Instance != "" {
+				what += " " + r.Instance
+			}
+			fmt.Fprintf(w, "\n%s does not run: it refused to start at %s: %s\n  %s\n", what, r.At.Local().Format(time.RFC3339), r.Reason, r.Remedy())
+		}
+	}
 }

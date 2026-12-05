@@ -214,9 +214,9 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 	if err != nil || res.WorkerID != "w1" {
 		t.Fatalf("dispatch: %+v %v", res, err)
 	}
-	start, err := protocol.DecodePayload[protocol.TaskStartPayload](fw.expect(protocol.MsgTaskStart, 3*time.Second))
-	if err != nil || start.AccountID != "claude2" {
-		t.Fatalf("task.start account %q: %v", start.AccountID, err)
+	// It runs as an agent chat: the account is chat-capable (SYR-3AZCZ).
+	if open := decodeOpen(t, fw); open.AccountID != "claude2" {
+		t.Fatalf("agent.chat.open account %q", open.AccountID)
 	}
 
 	// Both spent: the Orchestrator's next task waits for a reset instead of being rejected.

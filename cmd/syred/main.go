@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -44,6 +45,14 @@ func main() {
 			// The elevated child already printed its error, relayed to this terminal.
 			os.Exit(ec.code)
 		}
+		var refusal running.Refusal
+		if errors.As(err, &refusal) {
+			// Cannot run until the user acts: its service does not restart it.
+			if refusal.Err != nil {
+				fmt.Fprintf(os.Stderr, "%s: %v\n", "syred", err)
+			}
+			os.Exit(running.ExitRefused)
+		}
 		fmt.Fprintf(os.Stderr, "%s: %v\n", "syred", err)
 		os.Exit(1)
 	}
@@ -70,7 +79,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newHookEventCmd())
 	rootCmd.AddCommand(newDaemonMCPCmd())
 	rootCmd.AddCommand(newMCPBridgeCmd())
-	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd(), newStopCmd())
+	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd(), newStopCmd(), newStartDetachedCmd())
 	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd(), newReceiveCmd())
 	rootCmd.AddCommand(newElevatedChildCmd())
 	rootCmd.AddCommand(selfupdate.NewRestartAfterCmd(), newTrayCmd(), newTrayStatusCmd())
@@ -217,10 +226,19 @@ attaches to it: directly on the hub's machine, over SSH (syred attach) elsewhere
 With --controller (machines joined with a code), it connects out to the hub with its
 machine credential.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, cfgErr := o.resolve(cmd.Flags())
+			var known *config.WorkerConfig
+			if cfgErr == nil {
+				known = &cfg
+			}
+			id := identify(o.configPath, known)
+			// A start by its service while a refusal stands: exit at once, writing nothing.
+			if err := declineRefused(id, o.configPath, known); err != nil {
+				return err
+			}
 			return withRunLog(&o, func(logger *slog.Logger) error {
-				cfg, err := o.resolve(cmd.Flags())
-				if err != nil {
-					return err
+				if cfgErr != nil {
+					return refuseConfig(id, o.configPath, cfgErr, logger)
 				}
 				return runWorker(cmd, &o, cfg, logger)
 			})
@@ -228,6 +246,120 @@ machine credential.`,
 	}
 	o.bind(cmd.Flags())
 	return cmd
+}
+
+// runIdentity is which syred a `syred run` is: its Syre home, its instance, and the
+// logon service that started it (nil: started by hand).
+type runIdentity struct {
+	home     string
+	instance string
+	// known: the instance is known (an installed config, or a valid one naming it), so
+	// its refusals can be recorded and read.
+	known bool
+	svc   *running.Service
+}
+
+// identify works out a run's identity: the instance whose installed config configPath
+// is (syred.toml, syred-<instance>.toml), else the one cfg's worker name maps to (cfg
+// is nil when the config is invalid).
+func identify(configPath string, cfg *config.WorkerConfig) runIdentity {
+	id := runIdentity{home: syrehome.StateDir()}
+	if configPath != "" {
+		id.instance, id.known = install.InstanceOfConfig(filepath.Base(configPath))
+	}
+	if !id.known && cfg != nil {
+		if host, herr := os.Hostname(); herr == nil {
+			id.instance = install.InstanceFor(cfg.Name, host)
+		}
+		id.known = true
+	}
+	id.svc = running.DetectService(func(m string) string { return install.ServiceNameOf(running.KindSyred, m, id.instance) })
+	return id
+}
+
+// credentialPath is where the machine credential of cfg's identity is kept.
+func credentialPath(cfg config.WorkerConfig) string {
+	return worker.CredentialPath("", worker.WorkerIDFor(cfg))
+}
+
+// declineRefused is the start of a syred its logon service started while its recorded
+// refusal still stands (running.Refused): the same config file, unchanged, that this
+// version refused; or, for the same hub, still no credential file (the same one as when
+// it was refused). It exits at once with running.ExitRefused, without opening the log or
+// touching the refusal, so the Windows task's every-minute keep-alive costs nothing; under
+// systemd that status ends the restarts, and under launchd the job unloads itself. Once
+// the input changes (the config was edited, `syred join` saved a credential), it starts
+// normally. A syred started by hand always tries.
+func declineRefused(id runIdentity, configPath string, cfg *config.WorkerConfig) error {
+	if id.svc == nil || !id.known {
+		return nil
+	}
+	r, ok := running.ReadRefused(id.home, running.KindSyred, id.instance)
+	if !ok {
+		return nil
+	}
+	stands := false
+	switch r.Cause {
+	case running.RefusedConfig:
+		stands = configPath != "" && r.Stands(version, configPath)
+	case running.RefusedNoCredential:
+		stands = cfg != nil && cfg.Credential == "" && cfg.ControllerURL != "" && r.Stands(cfg.ControllerURL, credentialPath(*cfg))
+	}
+	if !stands {
+		return nil
+	}
+	_ = install.EndRefusedService(id.svc)
+	return refusalExit(id.svc, running.Refusal{})
+}
+
+// refusalExit ends a refusing syred with err (a running.Refusal). A Windows service must
+// still report to the service control manager, as a clean stop, or it would count as a
+// failure its recovery actions restart; everything else just exits.
+func refusalExit(svc *running.Service, err error) error {
+	if svc != nil && svc.Mechanism == running.WinSvc {
+		return runDaemon(func(context.Context) error { return err })
+	}
+	return err
+}
+
+// terminalConfigError reports whether a config error cannot go away without the user
+// changing the config: anything but a failure to read an existing file.
+func terminalConfigError(err error) bool {
+	var pe *fs.PathError
+	return !errors.As(err, &pe) || errors.Is(err, fs.ErrNotExist)
+}
+
+// refuseConfig ends a syred whose config is invalid. The refusal is terminal: it is
+// recorded in the home with the config file's stamp (declineRefused), and syred exits
+// with running.ExitRefused, so its service does not start it again until the file
+// changes.
+func refuseConfig(id runIdentity, configPath string, err error, logger *slog.Logger) error {
+	if !terminalConfigError(err) {
+		return err
+	}
+	r := running.Refused{Cause: running.RefusedConfig, Reason: err.Error(), Key: version, Data: configPath}
+	return refusalExit(id.svc, refuse(id, r, err, logger))
+}
+
+// refuse records r for id (when its instance is known), keeps its service from starting
+// it again, and returns the refusal syred exits with (a running.Refusal; outside the
+// daemon's own run under the service control manager, the caller passes it through
+// refusalExit).
+func refuse(id runIdentity, r running.Refused, err error, logger *slog.Logger) error {
+	if id.known && id.home != "" {
+		if merr := running.MarkRefused(id.home, running.KindSyred, id.instance, r); merr != nil {
+			logger.Warn("could not record the refusal for syred status", "err", merr)
+		}
+	}
+	if serr := install.EndRefusedService(id.svc); serr != nil {
+		logger.Warn("could not unload syred's LaunchAgent; launchd starts it again", "err", serr)
+	}
+	r.Instance = id.instance
+	what := "until the user acts"
+	if r.Data != "" {
+		what = "until " + r.Data + " changes"
+	}
+	return running.Refusal{Err: fmt.Errorf("%w; its logon service does not start syred again %s: %s", err, what, r.Remedy())}
 }
 
 // withRunLog opens the daemon's log (--log-file, else stderr) before anything else and
@@ -258,12 +390,8 @@ func withRunLog(o *runOptions, fn func(*slog.Logger) error) error {
 // runWorker runs the daemon with cfg until it stops. It logs why it stops, except for
 // an error, which it returns.
 func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logger *slog.Logger) error {
-	home := syrehome.StateDir()
-	instance := ""
-	if host, herr := os.Hostname(); herr == nil {
-		instance = install.InstanceFor(cfg.Name, host)
-	}
-	svc := running.DetectService(func(m string) string { return install.ServiceNameOf(running.KindSyred, m, instance) })
+	id := identify(o.configPath, &cfg)
+	home, instance, svc := id.home, id.instance, id.svc
 	if svc != nil {
 		// A Windows task's keep-alive after `syred stop` (every minute): exit at once.
 		if stop, why := running.SuppressedByStop(home, running.KindSyred); stop {
@@ -271,6 +399,9 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logge
 			return nil
 		}
 	}
+	// It runs now: an earlier refusal no longer applies (it records a new one if it
+	// refuses again).
+	running.ClearRefused(home, running.KindSyred, instance)
 	shellenv.SetDisabled(!cfg.ShouldInheritShellEnv())
 	if cfg.ShouldInheritShellEnv() {
 		st := shellenv.Default().Refresh(cmd.Context())
@@ -340,6 +471,12 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logge
 		}
 		err := daemon.Run(ctx)
 		stopCause = context.Cause(ctx)
+		if errors.Is(err, worker.ErrCredentialRequired) {
+			// The hub requires a credential and none is saved: no restart changes that
+			// until `syred join` saves one (or the config names another hub).
+			r := running.Refused{Cause: running.RefusedNoCredential, Reason: err.Error(), Key: cfg.ControllerURL, Data: credentialPath(cfg)}
+			return refuse(id, r, err, logger)
+		}
 		return err
 	})
 	if r := daemon.PendingRestart(); r != nil {

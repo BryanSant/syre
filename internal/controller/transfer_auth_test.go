@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -242,9 +243,10 @@ func TestTransferKeyRevokedOnMachineRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The grant key is kept next to the database, readable only by the hub's user.
+	// The grant key is kept next to the database, readable only by the hub's user
+	// (Windows has no Unix permission bits: Go reports 0666 for any writable file).
 	keyPath := filepath.Join(filepath.Dir(lt.srv.hubKeyFile), TransferGrantKeyFileName)
-	if fi, err := os.Stat(keyPath); err != nil || fi.Mode().Perm()&0o077 != 0 {
+	if fi, err := os.Stat(keyPath); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("grant key file: %v %v", fi, err)
 	}
 

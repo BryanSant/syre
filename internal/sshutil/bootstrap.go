@@ -131,15 +131,6 @@ func writeNohupConfigCmd(base string) string {
 		`cat > ` + tmp + ` && chmod 600 ` + tmp + ` && mv -f ` + tmp + ` ` + f
 }
 
-// nohupStartCmd (re)starts the nohup daemon recorded in its pid file.
-func nohupStartCmd(exe, base string) string {
-	return `PIDF="$HOME/.syre/` + base + `.pid"
-CFG="$HOME/.syre/` + base + `.toml"
-if [ -f "$PIDF" ]; then OLD=$(cat "$PIDF"); if ps -p "$OLD" -o args= 2>/dev/null | grep -F "syred" | grep -F " run -c $CFG" >/dev/null; then kill "$OLD"; sleep 1; fi; fi
-nohup ` + shQuote(exe) + ` run -c "$CFG" </dev/null >>"$HOME/.syre/` + base + `.log" 2>&1 &
-echo $! > "$PIDF"`
-}
-
 // windowsStartWait is how long the bootstrap waits for syred to come up on Windows
 // (`syred status --start --wait`) before reporting it starts at the next logon.
 const windowsStartWait = 20 * time.Second
@@ -405,7 +396,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		if _, err := sess.ssh(ctx, writeNohupConfigCmd(base), cfg); err != nil {
 			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("write ~/.syre/%s.toml failed: %v", base, err))
 		}
-		if _, err := sess.ssh(ctx, nohupStartCmd(exe, base), nil); err != nil {
+		if _, err := sess.ssh(ctx, install.NohupStartCmd(exe, base), nil); err != nil {
 			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("start syred failed: %v", err))
 		}
 		serviceMode = "nohup"

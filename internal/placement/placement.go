@@ -110,6 +110,19 @@ func fitScore(h *capacity.Headroom, peak uint64) (float64, bool) {
 	return math.Min(1, spare), true
 }
 
+// quotaScore is how much of its account's usage window the work would have there: the
+// remaining share when known, half when the account's usage is unknown (neither
+// preferred nor avoided), nothing without an account.
+func quotaScore(c Candidate) float64 {
+	switch {
+	case c.QuotaKnown:
+		return c.Quota
+	case c.Account != "":
+		return 0.5
+	}
+	return 0
+}
+
 // Rank scores the candidates, best first. Ties fall back to free disk, the most
 // recently seen, then the id.
 func Rank(w Work, cands []Candidate) []Scored {
@@ -128,11 +141,7 @@ func Rank(w Work, cands []Candidate) []Scored {
 			s.Spread = math.Max(0, 1-float64(c.Active)/float64(c.Slots))
 		}
 		s.Score = (WeightFit*s.Fit+WeightCPU*s.CPUFit+WeightLocality*s.Locality+WeightEpicAffinity*c.EpicAffinity+WeightSpread*s.Spread)*s.Weight + c.RuleBonus
-		if c.QuotaKnown {
-			s.Score += WeightQuota * c.Quota
-		} else if c.Account != "" {
-			s.Score += WeightQuota * 0.5 // unknown usage: neither preferred nor avoided
-		}
+		s.Score += WeightQuota * quotaScore(c)
 		s.Rule = c.RuleBonus
 		if !s.Fits {
 			s.Score -= 100 // last resort: only where nothing fits
@@ -156,7 +165,8 @@ func Rank(w Work, cands []Candidate) []Scored {
 }
 
 // Choose picks the machine for w: the best ranked, or for unknown work a rotation
-// among the candidates as good as the best on locality, weighted by their headroom.
+// among the candidates as good as the best on locality, epic affinity, placement rules
+// and account quota, weighted by their headroom.
 // ok is false without candidates.
 func Choose(w Work, cands []Candidate) (Scored, []Scored, bool) {
 	ranked := Rank(w, cands)
@@ -166,13 +176,15 @@ func Choose(w Work, cands []Candidate) (Scored, []Scored, bool) {
 	if w.Known || w.Seed == "" {
 		return ranked[0], ranked, true
 	}
-	// Unknown work: rotate across the machines that fit and are as local as the best,
-	// each in proportion to its headroom (times its weight).
+	// Unknown work: rotate across the machines that fit and are as local as the best (and
+	// whose account has as much quota left: one account shared by machines rotates, a
+	// fresher one is preferred), each in proportion to its headroom (times its weight).
 	best := ranked[0]
 	var pool []Scored
 	var total float64
 	for _, s := range ranked {
-		if !s.Fits || s.Locality < best.Locality || s.EpicAffinity < best.EpicAffinity || s.Rule < best.Rule || s.Headroom == nil || s.Spread == 0 {
+		if !s.Fits || s.Locality < best.Locality || s.EpicAffinity < best.EpicAffinity || s.Rule < best.Rule ||
+			quotaScore(s.Candidate) < quotaScore(best.Candidate) || s.Headroom == nil || s.Spread == 0 {
 			continue
 		}
 		if wt := rotationWeight(s); wt > 0 {

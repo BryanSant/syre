@@ -207,12 +207,7 @@ func startDaemonInGuest(ctx context.Context, drv Driver, target, user, exe, name
 	if _, werr := drv.RunCommand(ctx, target, user, []string{"sh", "-c", writeCmd}, cfgBytes); werr != nil {
 		return "", fmt.Errorf("write guest nohup config: %w", werr)
 	}
-	startCmd := `PIDF="$HOME/.syre/` + base + `.pid"
-CFG="$HOME/.syre/` + base + `.toml"
-if [ -f "$PIDF" ]; then OLD=$(cat "$PIDF"); if ps -p "$OLD" -o args= 2>/dev/null | grep -F "syred" | grep -F " run -c $CFG" >/dev/null; then kill "$OLD"; sleep 1; fi; fi
-nohup ` + ShQuote(exe) + ` run -c "$CFG" </dev/null >>"$HOME/.syre/` + base + `.log" 2>&1 &
-echo $! > "$PIDF"`
-	if _, serr := drv.RunCommand(ctx, target, user, []string{"sh", "-c", startCmd}, nil); serr != nil {
+	if _, serr := drv.RunCommand(ctx, target, user, []string{"sh", "-c", install.NohupStartCmd(exe, base)}, nil); serr != nil {
 		return "", fmt.Errorf("start guest syred via nohup: %w", serr)
 	}
 	return "nohup", nil

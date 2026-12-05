@@ -206,43 +206,54 @@ func (f *evalFleet) setUserIdle(m *evalMachine, s int64) {
 
 // play is m's mock engine: it answers task.start with the run's outcome.
 func (f *evalFleet) play(m *evalMachine) {
+	// Work for a chat-capable account runs as an agent chat (agent.chat.open, then its
+	// prompt); other work as a task (task.start), as syred runs them.
+	opens := map[string]protocol.AgentChatOpen{}
 	for {
 		select {
 		case <-m.fw.ctx.Done():
 			return
 		case env := <-m.fw.frames:
-			if env.Type != protocol.MsgTaskStart {
-				continue
+			switch env.Type {
+			case protocol.MsgTaskStart:
+				if p, err := protocol.DecodePayload[protocol.TaskStartPayload](env); err == nil {
+					f.run(m, p)
+				}
+			case protocol.MsgAgentChatOpen:
+				if o, err := protocol.DecodePayload[protocol.AgentChatOpen](env); err == nil {
+					opens[o.ChatID] = o
+				}
+			case protocol.MsgAgentChatPrompt:
+				p, err := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+				if o, ok := opens[p.ChatID]; err == nil && ok {
+					f.runChat(m, o, p)
+				}
 			}
-			p, err := protocol.DecodePayload[protocol.TaskStartPayload](env)
-			if err != nil {
-				continue
-			}
-			f.run(m, p)
 		}
 	}
 }
 
-func (f *evalFleet) run(m *evalMachine, p protocol.TaskStartPayload) {
+// playRun runs work on m: what it ends with and on which account. Accounts' quota
+// telemetry goes to the hub before the run's end, as it does live.
+func (f *evalFleet) playRun(m *evalMachine, taskID, agent, account, prompt string) (outcome, acct string) {
 	m.mu.Lock()
 	prof := m.p
-	outcome := "completed"
-	account := p.AccountID
+	outcome = "completed"
 	idx := -1
 	for i, a := range prof.Accounts {
-		if strings.EqualFold(a.Agent, p.Agent) && (account == "" && a.IsDefault || a.ID == account) {
+		if strings.EqualFold(a.Agent, agent) && (account == "" && a.IsDefault || a.ID == account) {
 			idx = i
 		}
 	}
 	if idx >= 0 {
 		account = prof.Accounts[idx].ID
 	}
-	if mm := needMBRe.FindStringSubmatch(p.Prompt); mm != nil {
+	if mm := needMBRe.FindStringSubmatch(prompt); mm != nil {
 		if need, _ := strconv.ParseUint(mm[1], 10, 64); need > prof.RAMMB {
 			outcome = protocol.ErrKindOOM
 		}
 	}
-	if mm := needToolRe.FindStringSubmatch(p.Prompt); outcome == "completed" && mm != nil {
+	if mm := needToolRe.FindStringSubmatch(prompt); outcome == "completed" && mm != nil {
 		if _, ok := prof.Tools[mm[1]]; !ok {
 			outcome = protocol.ErrKindMissingTool
 		}
@@ -262,11 +273,39 @@ func (f *evalFleet) run(m *evalMachine, p protocol.TaskStartPayload) {
 	accts := m.p.accounts()
 	m.mu.Unlock()
 
-	f.engine.record(evalRun{TaskID: p.TaskID, Machine: prof.Name, Agent: p.Agent, Account: account, Prompt: p.Prompt, Outcome: outcome})
-	m.fw.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: p.TaskID, Status: protocol.TaskStatusRunning, EffectiveDir: p.Workdir})
+	f.engine.record(evalRun{TaskID: taskID, Machine: prof.Name, Agent: agent, Account: account, Prompt: prompt, Outcome: outcome})
 	if exhausted { // the quota telemetry comes in before the run's end
 		m.fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: accts})
 	}
+	return outcome, account
+}
+
+// runChat plays an agent chat's turn: the turn ends with the run's digest, or with the
+// error that classifies its failure.
+func (f *evalFleet) runChat(m *evalMachine, o protocol.AgentChatOpen, p protocol.AgentChatPrompt) {
+	taskID := ""
+	if cs, err := f.st.GetChatSession(context.Background(), o.ChatID); err == nil {
+		taskID = cs.TaskID
+	}
+	outcome, _ := f.playRun(m, taskID, o.Agent, o.AccountID, p.Text)
+	if outcome != "completed" {
+		m.fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: o.ChatID, Seq: 1, TurnID: p.TurnID, Kind: protocol.EventError,
+			Error: &protocol.AgentChatError{Kind: outcome, Message: "failed: " + outcome}})
+		return
+	}
+	m.mu.Lock()
+	name := m.p.Name
+	m.mu.Unlock()
+	m.fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: o.ChatID, Seq: 1, TurnID: p.TurnID, Kind: protocol.EventTurnEnd, StopReason: "end_turn",
+		Text: "done", Digest: &protocol.RunDigest{Status: store.AttemptCompleted, Machine: name, Agent: o.Agent, DurationS: 30, Summary: "done", PeakRSSMB: 512}})
+}
+
+func (f *evalFleet) run(m *evalMachine, p protocol.TaskStartPayload) {
+	m.fw.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: p.TaskID, Status: protocol.TaskStatusRunning, EffectiveDir: p.Workdir})
+	outcome, _ := f.playRun(m, p.TaskID, p.Agent, p.AccountID, p.Prompt)
+	m.mu.Lock()
+	prof := m.p
+	m.mu.Unlock()
 	code := 0
 	dig := &protocol.RunDigest{Status: store.AttemptCompleted, Machine: prof.Name, Agent: p.Agent, DurationS: 30, Summary: "done", PeakRSSMB: 512}
 	status := protocol.TaskStatusCompleted

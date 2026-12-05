@@ -62,6 +62,7 @@ func testInstaller(t *testing.T) (*Installer, *fakeRunner) {
 			ConfigDir:  filepath.Join(root, "config", "syre"),
 			LogDir:     filepath.Join(root, "logs"),
 			UnitDir:    filepath.Join(root, "units"),
+			LockDir:    filepath.Join(root, "locks"),
 			UID:        501,
 			User:       "alice",
 			UserSID:    "S-1-5-21-1-2-3-1001",

@@ -99,6 +99,12 @@ type Env struct {
 	// ManagedBin is the syred binary path that syred / SSH bootstrap installs
 	// (~/.local/bin/syred on Unix, %LOCALAPPDATA%\Programs\syred\syred.exe on Windows).
 	ManagedBin string
+	// LockDir holds the registration locks (lock.go). It is per user, not per Syre home:
+	// service names are per user (every home installs the same \syred task, syred.service
+	// unit or dev.syre.syred label), so every home must take the same lock for one.
+	// ~/.cache/syre/locks on Linux, ~/Library/Caches/syre/locks on macOS,
+	// %LOCALAPPDATA%\syre\locks on Windows.
+	LockDir string
 }
 
 // Spec describes what to register.
@@ -273,6 +279,9 @@ func (in *Installer) installLocked(ctx context.Context, b backend, spec Spec) er
 		// Installing starts syred again after `syred stop` (on Windows the stop marker
 		// would make the task's syred exit at once).
 		running.ClearStopped(in.Env.ConfigDir, running.KindSyred)
+		// A reinstall is the user acting on a refusal (`syred join` saved a credential,
+		// or the config changed): the new daemon decides afresh.
+		running.ClearRefused(in.Env.ConfigDir, running.KindSyred, spec.Instance)
 	}
 	return b.install(ctx, in, spec)
 }

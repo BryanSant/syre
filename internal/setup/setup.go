@@ -642,7 +642,7 @@ func (s *Setup) waitHub(ctx context.Context) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			if r, ok := running.ReadRefused(s.Layout.ConfigDir, running.KindHub); ok && !s.Hub.Healthy(ctx) {
+			if r, ok := running.ReadRefused(s.Layout.ConfigDir, running.KindHub, ""); ok && !s.Hub.Healthy(ctx) {
 				return fmt.Errorf("the hub is not ready after %s; it last refused to start: %s", s.hubWait(), r.Reason)
 			}
 			return fmt.Errorf("the hub is not ready after %s: %w (see `syre setup --status`)", s.hubWait(), err)
@@ -658,8 +658,8 @@ func (s *Setup) waitHub(ctx context.Context) error {
 // recorded since this run began, or one that stands for the installed build (HubSchema),
 // which a hub its service starts declines on without recording it again. "" otherwise.
 func (s *Setup) hubRefusal() string {
-	r, ok := running.ReadRefused(s.Layout.ConfigDir, running.KindHub)
-	if !ok || (r.At.Before(s.started) && !r.Stands(s.HubSchema)) {
+	r, ok := running.ReadRefused(s.Layout.ConfigDir, running.KindHub, "")
+	if !ok || (r.At.Before(s.started) && !(r.Key == s.HubSchema && r.DataUnchanged())) {
 		return ""
 	}
 	return r.Reason

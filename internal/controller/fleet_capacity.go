@@ -61,6 +61,17 @@ type FleetCapacity struct {
 	Nodes []NodeCapacitySummary `json:"nodes,omitempty"`
 }
 
+// summary is fc for fleet_status's summary: the fleet's pool without the per-machine
+// drilldown, which detail=machines carries (each machine's admission and headroom).
+func (fc *FleetCapacity) summary() *FleetCapacity {
+	if fc == nil {
+		return nil
+	}
+	out := *fc
+	out.Nodes = nil
+	return &out
+}
+
 // ProviderQuotaSummary aggregates remaining quota across all accounts of one agent/provider.
 type ProviderQuotaSummary struct {
 	Agent             string     `json:"agent"`

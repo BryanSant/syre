@@ -66,9 +66,16 @@ func TestQueuedTaskWithoutStartSpecIsSkipped(t *testing.T) {
 func TestSchedulePendingConcurrentRunsNeverDoubleDispatch(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
+	// The biggest machine the hardware cap allows (MaxDerivedHardCap); its AIMD ceiling
+	// is what one machine admits, so the passes race over more work than it takes.
 	info := testWorkerInfo("w-big", "big")
-	info.MaxConcurrent = 100
+	info.Facts = &protocol.MachineFacts{OSName: "linux", CPUCores: 64, RAMTotalMB: 512 * 1024}
 	fw := th.connectWorker(t, info, nil, "w-big")
+	w, err := th.st.GetWorker(context.Background(), "w-big")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ceiling, _ := th.h.workerConcurrencyLimits(w)
 
 	const n = 25
 	for i := 0; i < n; i++ {
@@ -94,13 +101,23 @@ func TestSchedulePendingConcurrentRunsNeverDoubleDispatch(t *testing.T) {
 	for _, id := range starts {
 		seen[id]++
 	}
+	if len(seen) != ceiling || ceiling < 2 {
+		t.Errorf("%d tasks dispatched, want the machine's ceiling %d (at least 2)", len(seen), ceiling)
+	}
 	for i := 0; i < n; i++ {
 		id := fmt.Sprintf("task-%02d", i)
-		if seen[id] != 1 {
-			t.Errorf("task %s dispatched %d times, want exactly 1", id, seen[id])
-		}
-		if got := mustTask(t, th.st, id); got.Status != protocol.TaskStatusAssigned || got.WorkerID != "w-big" {
-			t.Errorf("task %s: status=%s worker=%s, want assigned on w-big", id, got.Status, got.WorkerID)
+		got := mustTask(t, th.st, id)
+		switch seen[id] {
+		case 0:
+			if got.Status != protocol.TaskStatusQueued || got.WorkerID != "" {
+				t.Errorf("task %s not dispatched: status=%s worker=%s, want queued", id, got.Status, got.WorkerID)
+			}
+		case 1:
+			if got.Status != protocol.TaskStatusAssigned || got.WorkerID != "w-big" {
+				t.Errorf("task %s: status=%s worker=%s, want assigned on w-big", id, got.Status, got.WorkerID)
+			}
+		default:
+			t.Errorf("task %s dispatched %d times, want at most 1", id, seen[id])
 		}
 	}
 }

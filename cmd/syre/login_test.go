@@ -216,7 +216,7 @@ func TestRunServeAnnouncesSignInLink(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	addrCh := make(chan net.Addr, 1)
-	go func() { done <- runServe(ctx, cfg, logger, func(a net.Addr) { addrCh <- a }) }()
+	go func() { done <- runServe(ctx, cfg, logger, nil, func(a net.Addr) { addrCh <- a }) }()
 	var addr net.Addr
 	select {
 	case addr = <-addrCh:

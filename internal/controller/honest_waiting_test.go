@@ -211,6 +211,22 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: chatProse.ID, Seq: 12, Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle,
 	})
+	// The idle event must be applied before the dismiss: arriving after it, it would
+	// rightly turn the settled (done) chat idle.
+	waitFor(t, 5*time.Second, "prose idle event persisted", func() bool {
+		evs, _ := cs.st.ListChatEvents(ctx, chatProse.ID, 0, 50)
+		for _, e := range evs {
+			if e.Kind == protocol.EventStatus && strings.Contains(e.JSON, `"status":"idle"`) {
+				return true
+			}
+		}
+		return false
+	})
+	// The event is stored under the chat's lock, before the session row: taking the
+	// lock waits until the hub has applied it.
+	rt := cs.h.chatRT(chatProse.ID)
+	rt.mu.Lock()
+	rt.mu.Unlock()
 	cs.h.failInterruptedChats(ctx, &workerConn{id: "worker-honest-2", activeTasks: map[string]bool{}})
 	if s := mustSession(t, cs.st, chatProse.ID); s.Status != protocol.ChatStatusAwaitingDecision || s.LastErrorJSON != "" {
 		t.Fatalf("prose chat after idle+reconnect: status=%q err=%q; want awaiting_decision", s.Status, s.LastErrorJSON)

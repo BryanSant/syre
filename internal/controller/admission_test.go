@@ -1,10 +1,12 @@
 package controller
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 func TestAdmissionPacingAndBypass(t *testing.T) {
@@ -81,4 +83,78 @@ func TestAdmissionProvisionalReserveDecay(t *testing.T) {
 	if got := tr.provisionalReserveMB("w1", t0.Add(provisionalTTL+time.Second)); got != 0 {
 		t.Fatalf("expired provisional reserve = %d, want 0", got)
 	}
+}
+
+// pacedWorker connects a fake syred whose headroom is tight enough to pace a second
+// launch (less than half its RAM free once one launch is reserved, more than a launch
+// reserve), on a hub whose pace window is window.
+func pacedWorker(t *testing.T, window time.Duration) (*testHub, *fakeWorker) {
+	t.Helper()
+	th := newTestHub(t)
+	th.h.admission.mu.Lock()
+	th.h.admission.paceWindow = window
+	th.h.admission.mu.Unlock()
+	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
+	hb := testHeartbeat(testMachineFacts(), nil)
+	hb.Metrics.MemUsedMB = 30000
+	fw.send(protocol.MsgWorkerHeartbeat, hb)
+	waitFor(t, 3*time.Second, "tight headroom", func() bool {
+		m := th.h.WorkerMetrics("w1")
+		return m != nil && m.MemUsedMB == 30000
+	})
+	return th, fw
+}
+
+// firstStart is the task one of two queued tasks a pass started, and the other one.
+func firstStart(t *testing.T, fw *fakeWorker, a, b string) (string, string) {
+	t.Helper()
+	p, err := protocol.DecodePayload[protocol.TaskStartPayload](fw.expect(protocol.MsgTaskStart, 3*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch p.TaskID {
+	case a:
+		return a, b
+	case b:
+		return b, a
+	}
+	t.Fatalf("unexpected task.start %s", p.TaskID)
+	return "", ""
+}
+
+// A queued task the pace window refused is placed when the window ends, with no other
+// event to run the scheduler (SCHED-01).
+func TestPacedTaskDispatchedWhenPaceWindowEnds(t *testing.T) {
+	t.Parallel()
+	const window = 400 * time.Millisecond
+	th, fw := pacedWorker(t, window)
+	createQueuedTask(t, th.st, "t-first", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-second", WorkerSelector{}, false)
+	start := time.Now()
+	th.h.SchedulePending(context.Background())
+	_, second := firstStart(t, fw, "t-first", "t-second")
+	if got := mustTask(t, th.st, second); got.Status != protocol.TaskStatusQueued {
+		t.Fatalf("second task status %s inside the pace window, want queued", got.Status)
+	}
+	expectTaskStarts(t, fw, second)
+	if waited := time.Since(start); waited < window {
+		t.Fatalf("second task placed after %s, inside the %s pace window", waited, window)
+	}
+}
+
+// A queued task paced on a machine whose headroom looked tight is placed as soon as a
+// heartbeat measures room for it, without waiting out the window.
+func TestPacedTaskDispatchedWhenHeartbeatShowsRoom(t *testing.T) {
+	t.Parallel()
+	th, fw := pacedWorker(t, time.Hour)
+	createQueuedTask(t, th.st, "t-first", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-second", WorkerSelector{}, false)
+	th.h.SchedulePending(context.Background())
+	first, second := firstStart(t, fw, "t-first", "t-second")
+	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
+		t.Fatalf("paced machine received %d more tasks", len(got))
+	}
+	hb := testHeartbeat(testMachineFacts(), []protocol.ActiveTaskInfo{{TaskID: first}})
+	fw.send(protocol.MsgWorkerHeartbeat, hb)
+	expectTaskStarts(t, fw, second)
 }

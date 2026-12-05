@@ -366,6 +366,9 @@ func (h *Hub) useOverride(ctx context.Context, o store.Override) {
 type slotPlan struct {
 	base map[string]int
 	ovs  map[string][]store.Override
+	// throttle is the machine.throttle directives' cap on a machine's sessions: it bounds
+	// the admission ceiling, which otherwise comes from the hardware and AIMD.
+	throttle map[string]int
 }
 
 // applySlotOverrides returns workers with their slot limits raised by the machine_slots

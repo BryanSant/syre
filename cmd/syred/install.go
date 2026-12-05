@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/elevate"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/pkgmgr"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/pelletier/go-toml/v2"
@@ -343,8 +344,13 @@ func newStatusCmd() *cobra.Command {
 		Long: `Show whether syred is installed to start automatically, and whether it is running:
 the start mechanism's state, or the daemon answering on its local socket.
 
---start starts an installed instance that is not running (Windows: schtasks /Run) and
-waits up to --wait for the daemon before reporting.`,
+--start starts an installed instance that is not running (schtasks /Run, systemctl
+--user start, or loading its LaunchAgent again) and waits up to --wait for the daemon
+before reporting.
+
+A daemon that refused to run (the hub requires a machine credential it has none of, or
+its config file is invalid) exits with status 78 and its service does not restart it;
+status says why and what to do (docs/deploy.md, "A syred that refuses to run").`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return printInstallStatus(cmd.Context(), cmd.OutOrStdout(), name, service, start)
@@ -391,8 +397,26 @@ func printInstallStatus(ctx context.Context, w io.Writer, name string, service b
 		st.Detail = strings.TrimSpace(st.Detail + " (daemon answering)")
 	}
 	writeStatus(w, st)
+	if !st.Running {
+		writeRefusal(w, env.ConfigDir, instance)
+	}
 	printLinkStatus(w, st.ConfigPath, name)
 	return nil
+}
+
+// writeRefusal says why the instance does not run when it refused to (running.Refused):
+// what it refused, and what to do about it.
+func writeRefusal(w io.Writer, home, instance string) {
+	r, ok := running.ReadRefused(home, running.KindSyred, instance)
+	if !ok {
+		return
+	}
+	fmt.Fprintf(w, "  Refused    : %s (at %s)\n", r.Reason, r.At.Local().Format(time.RFC3339))
+	if r.Data == "" || r.DataUnchanged() {
+		fmt.Fprintf(w, "  To fix     : %s\n", r.Remedy())
+		return
+	}
+	fmt.Fprintf(w, "  To fix     : %s has changed since; start it: syred status --start%s\n", r.Data, statusHint(instance, instance, false))
 }
 
 func writeStatus(w io.Writer, st install.Status) {
@@ -633,4 +657,32 @@ func openLogFile(path string) (*os.File, error) {
 	}
 	fmt.Fprintf(f, "\n--- syred %s starting %s ---\n", version, time.Now().Format(time.RFC3339))
 	return f, nil
+}
+
+// newStartDetachedCmd is `syred start-detached --config <file>`: the SSH and guest
+// bootstraps' start of syred on a POSIX host with no systemd user manager (install's
+// StartDetached), under the same registration lock as installs.
+func newStartDetachedCmd() *cobra.Command {
+	var configPath string
+	cmd := &cobra.Command{
+		Use:    "start-detached --config <file>",
+		Short:  "Start syred detached (no service manager) from a bootstrap's config, ending the one running from it",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			exe, err := installExecutable()
+			if err != nil {
+				return err
+			}
+			env, err := install.DefaultEnv()
+			if err != nil {
+				return err
+			}
+			in := &install.Installer{Runner: install.ExecRunner{}, Env: env, Out: cmd.OutOrStdout()}
+			return in.StartDetached(cmd.Context(), exe, absFlagPath(configPath, "--config"))
+		},
+	}
+	cmd.Flags().StringVarP(&configPath, "config", "c", "", "The detached daemon's config (~/.syre/syred-nohup-<name>.toml)")
+	_ = cmd.MarkFlagRequired("config")
+	return cmd
 }

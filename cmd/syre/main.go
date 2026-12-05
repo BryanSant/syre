@@ -273,16 +273,17 @@ func newServeCmd() *cobra.Command {
 				ctx, stopReq = running.StopRequested(ctx, hp.home, running.KindHub, time.Second)
 				defer stopReq()
 			}
+			var updateHost *controller.UpdateHost
 			if hp != nil {
-				serveUpdateHost = &controller.UpdateHost{Home: hp.home, Service: hp.rec.Service}
+				updateHost = &controller.UpdateHost{Home: hp.home, Service: hp.rec.Service}
 			}
 			if exe, xerr := selfupdate.Executable(); xerr == nil {
 				selfupdate.CleanupOld(exe) // the binary an update on Windows renamed aside
 			}
-			err = runServe(ctx, cfg, logger, func(addr net.Addr) {
+			err = runServe(ctx, cfg, logger, updateHost, func(addr net.Addr) {
 				hp.listening(addr.String())
 				if hp != nil {
-					running.ClearRefused(hp.home, running.KindHub)
+					running.ClearRefused(hp.home, running.KindHub, "")
 					if exe, xerr := selfupdate.Executable(); xerr == nil {
 						// After a self-update: what setup installed besides the binaries.
 						refreshAfterUpdate(hp.home, exe, logger)
@@ -408,6 +409,9 @@ func newStatusCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client := remoteClientFromFlags(url, token)
 			res, err := client.FleetStatus(cmd.Context())
+			// This machine's syred may not run because it refused to (no credential, an
+			// invalid config): the hub only sees it offline.
+			defer writeSyredRefusals(cmd.ErrOrStderr())
 			if err != nil {
 				// This home's hub may not answer because it refuses its database.
 				if home, herr := configDir(); herr == nil && url == "" && !hubHealthy(cmd.Context(), client.BaseURL) {

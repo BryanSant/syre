@@ -40,6 +40,7 @@ func DefaultEnv() (Env, error) {
 		Elevated:   IsElevated(),
 		PATH:       CleanPATH(os.Getenv("PATH"), os.PathListSeparator),
 		ManagedBin: filepath.Join(local, "Programs", "syred", "syred.exe"),
+		LockDir:    filepath.Join(local, "syre", "locks"),
 	}, nil
 }
 

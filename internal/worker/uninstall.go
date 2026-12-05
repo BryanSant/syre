@@ -473,9 +473,12 @@ func (u *Uninstaller) removeSharedIfLast(rep *UninstallReport, workerID string, 
 
 	// 4. Empty syred directories.
 	u.removeEmptyStateSubdirs(rep)
+	if u.Installer != nil {
+		// The registration locks nobody holds (install.InstallLockPath; they are per
+		// user, and another home's install takes a new one when it needs it).
+		rep.Removed = append(rep.Removed, install.RemoveInstallLocks(u.Installer.Env.LockDir)...)
+	}
 	if u.Installer != nil && u.Installer.Env.ConfigDir != "" {
-		// The registration locks install took (install.InstallLockPath).
-		rep.Removed = append(rep.Removed, install.RemoveInstallLocks(u.Installer.Env.ConfigDir)...)
 		u.removeEmptyStateSubdirs(rep)
 		if d := filepath.Join(u.Installer.Env.ConfigDir, "run"); removeEmptyDir(d) {
 			rep.Removed = append(rep.Removed, d)

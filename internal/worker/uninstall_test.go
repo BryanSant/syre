@@ -52,6 +52,7 @@ func newSharedAccount(t *testing.T) *sharedAccount {
 		Env: install.Env{
 			Home: filepath.Join(root, "home"), ConfigDir: filepath.Join(root, "config"),
 			LogDir: filepath.Join(root, "logs"), UnitDir: filepath.Join(root, "units"), UID: 501, User: "me",
+			LockDir: filepath.Join(root, "locks"),
 		},
 	}
 	return a

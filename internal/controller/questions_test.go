@@ -449,7 +449,8 @@ func TestSideConversationForkThenAnswerWithSummary(t *testing.T) {
 		t.Fatalf("thread: %+v", q.Thread)
 	}
 	fork, err := cs.st.GetChatSession(context.Background(), q.Thread.ChatID)
-	if err != nil || fork.ForkOf != chat.ID || fork.QuestionID != q.ID || fork.ApprovalMode != "auto" {
+	// The fork is read-only: the account's lowest-risk mode, plan (SYR-S5PQ5).
+	if err != nil || fork.ForkOf != chat.ID || fork.QuestionID != q.ID || fork.ApprovalMode != protocol.ApprovalModePlan {
 		t.Fatalf("fork chat: %+v %v", fork, err)
 	}
 	msgs, _ := cs.st.ListQuestionMessages(context.Background(), q.ID)

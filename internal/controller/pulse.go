@@ -315,12 +315,21 @@ func (h *Hub) wasTicketPulsedTask(ctx context.Context, taskID string) bool {
 	if taskID == "" {
 		return false
 	}
-	window := h.pulseDebounce(ctx)
+	// The ticket's pulse covers the task transition that follows it, however long the
+	// hub took in between (a busy hub, or a zero pulse debounce, used to let the task
+	// pulse through as a duplicate). The mark is spent on that one transition; the age
+	// bound only keeps a mark no transition followed from hiding a much later one.
+	window := max(h.pulseDebounce(ctx), ticketPulseCoversTask)
 	h.pulse.mu.Lock()
 	ts, ok := h.pulse.ticketPulsedTask[taskID]
+	delete(h.pulse.ticketPulsedTask, taskID)
 	h.pulse.mu.Unlock()
 	return ok && time.Since(ts) < window
 }
+
+// ticketPulseCoversTask is the least time a ticket's pulse stands in for the transition
+// of its task that follows it.
+const ticketPulseCoversTask = time.Minute
 
 // isOwnSessionRun reports whether t is an Autopilot run: its parent chat is the agent
 // chat it runs in (ticket_leases.go), so the lease flow moves its ticket and pulses for

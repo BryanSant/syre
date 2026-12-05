@@ -53,7 +53,7 @@ func TestServeDefaultsToDataDirNotCwd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	up := make(chan struct{})
 	done := make(chan error, 1)
-	go func() { done <- runServe(ctx, cfg, discardLogger(), func(net.Addr) { close(up) }) }()
+	go func() { done <- runServe(ctx, cfg, discardLogger(), nil, func(net.Addr) { close(up) }) }()
 	select {
 	case <-up:
 	case err := <-done:

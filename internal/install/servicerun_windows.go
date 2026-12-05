@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/BryanSant/syre/internal/running"
 	"golang.org/x/sys/windows/svc"
 )
 
@@ -56,9 +57,11 @@ func (h *serviceHandler) Execute(_ []string, req <-chan svc.ChangeRequest, statu
 		select {
 		case err := <-done:
 			// The daemon ended on its own (removed from the fleet, or no token). A
-			// non-zero exit lets the recovery actions restart it after an error.
+			// non-zero exit lets the recovery actions restart it after an error; a
+			// refusal (running.Refusal: no credential, an invalid config) stops cleanly,
+			// so they do not restart it into the same refusal.
 			h.err = err
-			if err != nil && err != context.Canceled {
+			if err != nil && err != context.Canceled && !running.IsRefusal(err) {
 				return true, 1
 			}
 			return false, 0

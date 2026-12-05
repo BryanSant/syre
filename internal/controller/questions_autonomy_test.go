@@ -160,17 +160,17 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 		t.Fatalf("put level 2: %d %s", code, raw)
 	}
 	chat2 := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
-	start := time.Now()
 	cs.send(t, chat2, "question")
 	cs.waitReply(t, chat2.ID, "Syre auto-answered with your recommendation", `"Yes"`)
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Fatalf("level 2 took too long (%v); should have zero grace wait", elapsed)
-	}
 	q2 := cs.waitQuestion(t, chat2.ID, "level 2 answered", func(x store.Question) bool {
 		return x.Status == store.QuestionAnswered && x.Answer != nil && x.Answer.DeliveredAt != nil
 	})
 	if q2.Delegation == nil || q2.Delegation.AutonomyLevel != store.QuestionAutonomyFullAutopilot || q2.Delegation.Source != QuestionAnswerSourceRecommendation {
 		t.Fatalf("level 2 delegation metadata: %+v", q2.Delegation)
+	}
+	// Zero grace: committed at once, with no delivery time set (not a wall-clock bound).
+	if q2.Delegation.DeliverAt != nil {
+		t.Fatalf("level 2 decision scheduled for %v; should have zero grace wait", q2.Delegation.DeliverAt)
 	}
 	if queue2, _ := cs.h.questionQueue(ctx, false, ""); len(queue2) != 0 {
 		t.Fatalf("level 2 question must never be in Needs You, got %d", len(queue2))
@@ -310,17 +310,18 @@ func TestQuestionAutonomyOrchestratorFallbackLevel2(t *testing.T) {
 	_ = cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct, "fleet_tools": true})
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 
-	start := time.Now()
 	cs.send(t, chat, "question")
 	cs.waitReply(t, chat.ID, "The orchestrator answered on the user's behalf", `"Yes"`, "Mock orchestrator")
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Fatalf("level 2 orchestrator fallback took %v; expected zero grace wait", elapsed)
-	}
 	q := cs.waitQuestion(t, chat.ID, "delivered", func(x store.Question) bool {
 		return x.Status == store.QuestionAnswered && x.Answer != nil && x.Answer.DeliveredAt != nil
 	})
 	if q.Delegation == nil || q.Delegation.Source != QuestionAnswerSourceOrchestrator || q.Delegation.AutonomyLevel != store.QuestionAutonomyFullAutopilot {
 		t.Fatalf("expected orchestrator fallback metadata, got %+v", q.Delegation)
+	}
+	// Zero grace: the decision was committed at once, with no delivery time set (a 60 s
+	// grace would also outlast waitReply above).
+	if q.Delegation.DeliverAt != nil {
+		t.Fatalf("level 2 decision scheduled for %v; expected zero grace wait", q.Delegation.DeliverAt)
 	}
 	if queue, _ := cs.h.questionQueue(ctx, false, ""); len(queue) != 0 {
 		t.Fatalf("level 2 question should not appear in Needs You, got %d", len(queue))

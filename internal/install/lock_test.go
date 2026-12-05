@@ -56,7 +56,7 @@ func (b *stepBackend) status(context.Context, *Installer, string) (Status, error
 func (b *stepBackend) render(*Installer, Spec) (string, []byte, error) { return "", nil, nil }
 
 func lockTestInstaller(home string, out *syncBuffer) *Installer {
-	return &Installer{Env: Env{ConfigDir: home}, Out: out, LockWait: 30 * time.Second}
+	return &Installer{Env: Env{ConfigDir: home, LockDir: home}, Out: out, LockWait: 30 * time.Second}
 }
 
 type syncBuffer struct {
@@ -140,29 +140,85 @@ func TestAnIdenticalInstallQueuedBehindAnotherDoesNothing(t *testing.T) {
 	}
 }
 
-func TestInstallsOfOtherHomesDoNotWait(t *testing.T) {
-	a, other := t.TempDir(), t.TempDir()
-	held, err := lockTestInstaller(a, &syncBuffer{}).lockInstance(context.Background(), "", "install")
+// Two Syre homes installing the same instance register the same service (\syred,
+// syred.service, dev.syre.syred): they take the same per-user lock and wait for each
+// other. Another instance is another service and does not wait.
+func TestInstallsOfOneServiceFromTwoHomesWait(t *testing.T) {
+	locks, a, other := t.TempDir(), t.TempDir(), t.TempDir()
+	inHome := func(home string, out *syncBuffer) *Installer {
+		return &Installer{Env: Env{ConfigDir: home, LockDir: locks}, Out: out, LockWait: 200 * time.Millisecond}
+	}
+	held, err := inHome(a, &syncBuffer{}).lockInstance(context.Background(), "", "install")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer held.release()
-	out := &syncBuffer{}
-	in := lockTestInstaller(other, out)
-	in.LockWait = 200 * time.Millisecond
 	b := &stepBackend{t: t}
-	if err := in.install(context.Background(), b, Spec{Exe: filepath.Join(other, "syred")}); err != nil {
+	out := &syncBuffer{}
+	if err := inHome(other, out).install(context.Background(), b, Spec{Exe: filepath.Join(other, "syred")}); err == nil {
+		t.Fatal("another home installed the same service while the first held its lock")
+	}
+	if !strings.Contains(out.String(), "Waiting") {
+		t.Errorf("did not wait on the other home:\n%s", out)
+	}
+	// Another instance does not wait.
+	out = &syncBuffer{}
+	if err := inHome(other, out).install(context.Background(), b, Spec{Instance: "other", Exe: filepath.Join(other, "syred")}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out.String(), "Waiting") {
-		t.Errorf("waited on another home:\n%s", out)
+		t.Errorf("another instance waited:\n%s", out)
 	}
-	// Another instance of the same home does not wait either.
-	in = lockTestInstaller(a, out)
-	in.LockWait = 200 * time.Millisecond
-	if err := in.install(context.Background(), b, Spec{Instance: "other", Exe: filepath.Join(a, "syred")}); err != nil {
-		t.Fatal(err)
+	held.release()
+	if err := inHome(other, &syncBuffer{}).install(context.Background(), b, Spec{Exe: filepath.Join(other, "syred")}); err != nil {
+		t.Fatalf("after release: %v", err)
 	}
+}
+
+// Removing the lock files (the last uninstall) while operations wait never lets two of
+// them hold the lock of one registration at once.
+func TestRemovingLocksWhileOthersWaitKeepsThemExclusive(t *testing.T) {
+	locks := t.TempDir()
+	in := &Installer{Env: Env{ConfigDir: t.TempDir(), LockDir: locks}, Out: &syncBuffer{}, LockWait: 30 * time.Second}
+	var mu sync.Mutex
+	active := 0
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	wg.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			RemoveInstallLocks(locks)
+		}
+	})
+	var users sync.WaitGroup
+	for range 4 {
+		users.Go(func() {
+			for range 50 {
+				il, err := in.lockInstance(context.Background(), "", "install")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				mu.Lock()
+				active++
+				if active > 1 {
+					t.Error("two holders of one registration lock")
+				}
+				mu.Unlock()
+				time.Sleep(time.Millisecond)
+				mu.Lock()
+				active--
+				mu.Unlock()
+				il.release()
+			}
+		})
+	}
+	users.Wait()
+	close(stop)
+	wg.Wait()
 }
 
 func TestAHeldLockTimesOutNamingItsHolder(t *testing.T) {
@@ -191,7 +247,7 @@ const lockHolderEnv = "SYRE_TEST_INSTALL_LOCK_HOLDER"
 
 func TestMain(m *testing.M) {
 	if home := os.Getenv(lockHolderEnv); home != "" {
-		in := &Installer{Env: Env{ConfigDir: home}}
+		in := &Installer{Env: Env{ConfigDir: home, LockDir: home}}
 		if _, err := in.lockInstance(context.Background(), "", "install"); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -274,7 +330,7 @@ func TestServiceControlStopWaitsForAnInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &fakeRunner{}
-	in := &Installer{Runner: r, Env: Env{ConfigDir: home}, Out: &syncBuffer{}, LockWait: 200 * time.Millisecond}
+	in := &Installer{Runner: r, Env: Env{ConfigDir: home, LockDir: home}, Out: &syncBuffer{}, LockWait: 200 * time.Millisecond}
 	c := ServiceControl{In: in}
 	if err := c.Stop(context.Background(), running.Service{Mechanism: running.Schtasks, Name: TaskName("")}); err == nil || r.called("schtasks /End") {
 		t.Fatalf("stopped during an install: %v", err)

@@ -83,6 +83,7 @@ func (r *chatDispatchRig) expectOpen(t *testing.T, chatID string) protocol.Agent
 // text, as agents do.
 func (r *chatDispatchRig) endTurn(t *testing.T, chatID, turnID, text string) {
 	t.Helper()
+	mark := lastChatTransition(t, r.cs.st, chatID)
 	if text != "" {
 		r.w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 			ChatID: chatID, Seq: r.seq.Add(1), Kind: protocol.EventMessage, TurnID: turnID, MessageID: "m-" + turnID, Text: text,
@@ -91,9 +92,9 @@ func (r *chatDispatchRig) endTurn(t *testing.T, chatID, turnID, text string) {
 	r.w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: chatID, Seq: r.seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: turnID,
 	})
-	waitFor(t, 3*time.Second, "turn end", func() bool {
-		return mustSession(t, r.cs.st, chatID).Status == protocol.ChatStatusDone
-	})
+	// A pulse can start the orchestrator's next turn right after this one ends: wait on the
+	// recorded transition, not the (passing) status.
+	waitChatTransition(t, r.cs.st, chatID, mark, protocol.ChatStatusDone)
 }
 
 func (r *chatDispatchRig) dispatch(t *testing.T, item WorkItemInput) DispatchResult {
@@ -136,10 +137,11 @@ func TestOrchestratorChatDispatchAdHocRepoWorktreeSummaryAttemptAndPulse(t *test
 	p := r.expectPrompt(t, disp.ChatID)
 	r.endTurn(t, disp.ChatID, p.TurnID, "Fixed the build: the import path was wrong.")
 
+	// The hub syncs the task from the chat's turn end just after it stores the chat.
+	waitFor(t, 3*time.Second, "task completed", func() bool {
+		return mustTask(t, r.cs.st, disp.TaskID).Status == protocol.TaskStatusCompleted
+	})
 	task := mustTask(t, r.cs.st, disp.TaskID)
-	if task.Status != protocol.TaskStatusCompleted {
-		t.Fatalf("task status = %q, want completed", task.Status)
-	}
 	if task.Summary != "Fixed the build: the import path was wrong." {
 		t.Fatalf("task summary = %q, want the agent's reply", task.Summary)
 	}

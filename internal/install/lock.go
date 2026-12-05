@@ -17,8 +17,12 @@ import (
 )
 
 // Installing, reinstalling, removing, stopping and starting one syred registration are
-// serialized by one lock per Syre home and instance: <home>/run/install-<unit>.lock,
-// an OS file lock (filelock) that dies with its holder. Every caller goes through the
+// serialized by one lock per registration: <LockDir>/install-<service>.lock, an OS file
+// lock (filelock) that dies with its holder. A registration is a service name (the task
+// \syred-box, the unit syred-box.service, the label dev.syre.syred.box), and service
+// names are per user, not per Syre home: two homes installing the same instance replace
+// one registration, so they take the same lock, in a per-user directory (Env.LockDir)
+// they share. Every caller goes through the
 // Installer methods that take it (Install, InstallService, Uninstall, UninstallSelf,
 // UninstallService, ServiceControl.Stop/Start for a syred, StartAndWait's start), so the
 // hub's `syred install`, setup's, a user's and an SSH bootstrap's never interleave.
@@ -51,9 +55,10 @@ func (o lockOwner) String() string {
 	return fmt.Sprintf("%s (pid %d: %s, since %s)", o.Op, o.PID, o.Command, o.Since.Local().Format(time.RFC3339))
 }
 
-// InstallLockPath is the lock of instance's registration in the Syre home configDir.
-func InstallLockPath(configDir, instance string) string {
-	return filepath.Join(running.RunDir(configDir), "install-"+unitBase(instance)+ServiceSuffix()+".lock")
+// InstallLockPath is the lock of instance's registration in the per-user lock directory
+// lockDir (Env.LockDir): it is named after the registration's service name.
+func InstallLockPath(lockDir, instance string) string {
+	return filepath.Join(lockDir, "install-"+unitBase(instance)+ServiceSuffix()+".lock")
 }
 
 // instanceLock is a held registration lock.
@@ -80,10 +85,16 @@ func (il *instanceLock) done(key string) {
 // lockInstance takes instance's registration lock for op, waiting (bounded by
 // in.LockWait, and ctx) for another holder, and saying so on in.Out.
 func (in *Installer) lockInstance(ctx context.Context, instance, op string) (*instanceLock, error) {
-	if in.Env.ConfigDir == "" {
-		return nil, errors.New("no Syre home to lock the syred registration in")
+	return in.lockRegistration(ctx, unitBase(instance)+ServiceSuffix(), op)
+}
+
+// lockRegistration takes the lock of the registration name (a service name, or a nohup
+// daemon's NohupBase) for op.
+func (in *Installer) lockRegistration(ctx context.Context, name, op string) (*instanceLock, error) {
+	if in.Env.LockDir == "" {
+		return nil, errors.New("no per-user directory to lock the syred registration in")
 	}
-	path := InstallLockPath(in.Env.ConfigDir, instance)
+	path := filepath.Join(in.Env.LockDir, "install-"+name+".lock")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -114,35 +125,42 @@ func (in *Installer) lockInstance(ctx context.Context, instance, op string) (*in
 		holder := holderOf(path)
 		if !waited {
 			waited = true
-			in.printf("Waiting for %s to finish before the %s of %s (lock %s)\n", holder, op, unitBase(instance), path)
+			in.printf("Waiting for %s to finish before the %s of %s (lock %s)\n", holder, op, name, path)
 		}
 		if time.Since(start) >= wait {
 			return nil, fmt.Errorf("%s of %s: %s still holds %s after %s; let it finish (or end that process) and try again",
-				op, unitBase(instance), holder, path, wait)
+				op, name, holder, path, wait)
 		}
 		t := time.NewTimer(lockPoll)
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			return nil, fmt.Errorf("%s of %s: waiting for %s (lock %s): %w", op, unitBase(instance), holder, path, ctx.Err())
+			return nil, fmt.Errorf("%s of %s: waiting for %s (lock %s): %w", op, name, holder, path, ctx.Err())
 		case <-t.C:
 		}
 	}
 }
 
-// RemoveInstallLocks removes the registration lock files of the Syre home configDir
-// that nobody holds (the last syred of the home is being uninstalled) and returns them.
-// A held one stays: its operation is still running.
-func RemoveInstallLocks(configDir string) []string {
-	paths, _ := filepath.Glob(filepath.Join(running.RunDir(configDir), "install-*.lock"))
+// RemoveInstallLocks removes the registration lock files in lockDir that nobody holds
+// (the last syred of a home is being uninstalled) and returns them. A held one stays:
+// its operation is still running. lockDir itself stays: another home's operation may be
+// creating a lock in it this instant (macOS fails that open with EINVAL while the
+// directory is being removed, Linux with ENOENT). Each
+// file is removed while this holds its lock (filelock.Lock.Remove), and a waiter that
+// then gets the lock of the removed file notices and locks the path's new file instead
+// (filelock.TryLock), so a removal never lets two operations hold "the" lock at once.
+func RemoveInstallLocks(lockDir string) []string {
+	if lockDir == "" {
+		return nil
+	}
+	paths, _ := filepath.Glob(filepath.Join(lockDir, "install-*.lock"))
 	var removed []string
 	for _, p := range paths {
 		l, err := filelock.TryLock(p)
 		if err != nil {
 			continue
 		}
-		l.Release()
-		if os.Remove(p) == nil {
+		if l.Remove() == nil {
 			removed = append(removed, p)
 		}
 	}
