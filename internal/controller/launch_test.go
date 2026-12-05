@@ -17,6 +17,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
@@ -36,6 +37,7 @@ type fakeRunner struct {
 	stdins    []string
 	id        string
 	installFn func(args []string) error // optional install behaviour
+	status    string                    // what `syred status --json` prints
 }
 
 func (f *fakeRunner) Run(_ context.Context, stdin, name string, args ...string) (string, error) {
@@ -49,6 +51,11 @@ func (f *fakeRunner) Run(_ context.Context, stdin, name string, args ...string) 
 	}
 	if len(args) > 0 && args[0] == "install" && fn != nil {
 		return "", fn(args)
+	}
+	if len(args) > 0 && args[0] == "status" {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.status, nil
 	}
 	return "", nil
 }
@@ -477,5 +484,65 @@ func TestIsLoopbackAddr(t *testing.T) {
 	t.Parallel()
 	if !isLoopbackAddr("127.0.0.1:5000") || !isLoopbackAddr("[::1]:5000") || isLoopbackAddr("10.0.0.2:5000") {
 		t.Fatal("isLoopbackAddr")
+	}
+}
+
+// A syred the hub starts on its own machine that ends at once (it cannot listen on its
+// socket, say) is reported with its own reason as soon as it has recorded it, instead
+// of after the whole connect wait (running.LastFailure).
+func TestLocalDaemonThatExitsIsReportedAtOnce(t *testing.T) {
+	t.Parallel()
+	lt := newLaunchTest(t)
+	lt.srv.launch.connectTimeout = time.Minute
+	var asked []string
+	var mu sync.Mutex
+	lt.srv.launch.failure = func(name string, since time.Time) (running.Failure, bool) {
+		mu.Lock()
+		asked = append(asked, name)
+		mu.Unlock()
+		if calls, _ := lt.runner.installCalls(); len(calls) == 0 || since.IsZero() {
+			return running.Failure{}, false
+		}
+		return running.Failure{At: time.Now(), Code: 1, Reason: "socket path /x/y.sock is 120 bytes, over the 107 this OS allows", Log: "/h/logs/syred.log"}, true
+	}
+	if code, _ := lt.do(t, http.MethodPost, "/api/workers/local"); code != http.StatusAccepted {
+		t.Fatalf("add local: %d", code)
+	}
+	waitFor(t, 5*time.Second, "failed with the daemon's reason", func() bool {
+		w := lt.worker(t, localID)
+		return w.LaunchState == store.LaunchStateFailed && strings.Contains(w.LaunchError, "syred exited with status 1: socket path")
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) == 0 || asked[0] != "hubhost" {
+		t.Fatalf("asked about %v", asked)
+	}
+}
+
+// A syred on the hub's machine that refused to run until the user acts is not restarted
+// (a restart clears the refusal and it refuses again): the machine shows why.
+func TestRefusedLocalDaemonIsNotRestarted(t *testing.T) {
+	t.Parallel()
+	lt := newLaunchTest(t)
+	ctx := context.Background()
+	w, err := lt.st.EnsureWorker(ctx, store.Worker{ID: localID, Name: "hubhost", Launch: store.LaunchLocal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lt.srv.launch.refusal = func(string) (running.Refused, bool) {
+		return running.Refused{Cause: running.RefusedConfig, Reason: "invalid isolation \"teleport\"", Data: "/h/syred.toml"}, true
+	}
+	lt.srv.hub.restarts.holdUntil(time.Now().Add(-time.Hour))
+	down := errDaemonSocket{errors.New("dial unix: no such file")}
+	for range 5 {
+		lt.srv.onAttachFailed(ctx, w, TransportLocal, down)
+	}
+	if calls, _ := lt.runner.installCalls(); len(calls) != 0 {
+		t.Fatalf("restarted a refused daemon: %v", calls)
+	}
+	got := lt.worker(t, localID)
+	if got.LaunchState != store.LaunchStateFailed || !strings.Contains(got.LaunchError, "syred refused to start: invalid isolation") ||
+		!strings.Contains(got.LaunchError, "fix /h/syred.toml") {
+		t.Fatalf("worker = %+v", got)
 	}
 }

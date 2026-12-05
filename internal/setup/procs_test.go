@@ -270,9 +270,9 @@ func TestUninstallPurgeSaysWhatHoldsTheHome(t *testing.T) {
 		tries++
 		return &fs.PathError{Op: "unlinkat", Path: held, Err: syscall.Errno(32)}
 	}
-	f.s.Holders = func(p string) []string {
+	f.s.Holders = func(p string) []Holder {
 		if p == held {
-			return []string{"Microsoft Edge WebView2 (pid 777)"}
+			return []Holder{{PID: 777, Name: "Microsoft Edge WebView2"}}
 		}
 		return nil
 	}
@@ -289,6 +289,107 @@ func TestUninstallPurgeSaysWhatHoldsTheHome(t *testing.T) {
 		"(open in Microsoft Edge WebView2 (pid 777))",
 		"left in it: app"+string(os.PathSeparator)+", ",
 		"Run `syre uninstall --purge` again once nothing uses it")
+}
+
+// purgeKeepsTheEmptyHome makes the purge of f's home remove everything in it but not
+// the directory itself, as Windows does while another process has it as its working
+// directory.
+func purgeKeepsTheEmptyHome(f *fixture) {
+	home := f.s.Layout.ConfigDir
+	f.s.removeAllFn = func(dir string) error {
+		if dir != home {
+			return os.RemoveAll(dir)
+		}
+		ents, _ := os.ReadDir(dir)
+		for _, e := range ents {
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				return err
+			}
+		}
+		return &fs.PathError{Op: "remove", Path: dir, Err: syscall.Errno(32)}
+	}
+}
+
+// Everything in the home is removed and only the empty directory is left, held by a
+// program that is not Syre's (a shell or a file manager whose working directory it is):
+// the data is gone, so the purge succeeds, and says plainly what is left and who holds
+// it rather than reading as a clean purge.
+func TestUninstallPurgeLeavesAnEmptyHomeAnotherProgramHolds(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		holders []Holder
+		who     string
+	}{
+		{"named", []Holder{{PID: 4242, Name: "pwsh.exe", Cwd: true}}, "pwsh.exe (pid 4242), its working directory"},
+		{"unnamed", nil, "another program"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _, _ := trayingFixture(t, "windows")
+			purgeKeepsTheEmptyHome(f)
+			home := f.s.Layout.ConfigDir
+			f.s.Holders = func(p string) []Holder {
+				if p == home {
+					return tc.holders
+				}
+				return nil
+			}
+			f.s.Opts = Options{Purge: true}
+			if err := f.s.Uninstall(context.Background()); err != nil {
+				t.Fatalf("a purge that removed all the data failed: %v\n%s", err, f.out)
+			}
+			contains(t, f.out.String(),
+				"left     data      dir      "+home+" (empty; still open in another program)",
+				"Everything in "+home+" is removed; the empty directory is still open in "+tc.who+
+					" and will go when it lets go, or delete it yourself.")
+			if ents, err := os.ReadDir(home); err != nil || len(ents) != 0 {
+				t.Fatalf("home: %v %v", ents, err)
+			}
+		})
+	}
+}
+
+// A Syre process that holds the empty home is not "another program": the purge fails
+// and names it.
+func TestUninstallPurgeFailsWhenSyreHoldsTheEmptyHome(t *testing.T) {
+	f, _, _ := trayingFixture(t, "windows")
+	purgeKeepsTheEmptyHome(f)
+	home := f.s.Layout.ConfigDir
+	f.s.Holders = func(string) []Holder {
+		return []Holder{{PID: 99, Name: "syre.exe", Cwd: true}}
+	}
+	f.s.Opts = Options{Purge: true}
+	err := f.s.Uninstall(context.Background())
+	if err == nil {
+		t.Fatalf("purge succeeded with syre.exe holding the home:\n%s", f.out)
+	}
+	contains(t, err.Error(), "could not remove "+home, "(open in syre.exe (pid 99), its working directory)")
+}
+
+// `syre setup` on the empty home a held purge left behaves exactly as on a fresh
+// machine: the same steps, the same files.
+func TestSetupOnTheEmptyHomeAPurgeLeftIsAFreshSetup(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			fresh := newFixture(t, goos)
+			left := newFixture(t, goos)
+			if err := os.MkdirAll(left.s.Layout.ConfigDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			norm := func(f *fixture, out string) string {
+				for _, spelled := range []string{strings.ReplaceAll(f.root, `\`, `\\`), f.root, filepath.ToSlash(f.root)} {
+					out = strings.ReplaceAll(out, spelled, "<root>")
+				}
+				return out
+			}
+			a, b := norm(fresh, fresh.run(t)), norm(left, left.run(t))
+			if a != b {
+				t.Fatalf("setup on the leftover home differs from a fresh one:\n--- fresh\n%s\n--- leftover\n%s", a, b)
+			}
+			if fa, fb := strings.Join(fresh.files(t), "\n"), strings.Join(left.files(t), "\n"); fa != fb {
+				t.Fatalf("files differ:\n--- fresh\n%s\n--- leftover\n%s", fa, fb)
+			}
+		})
+	}
 }
 
 // --dry-run lists the processes it would close and stop, in the order it would.

@@ -7,18 +7,17 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/google/uuid"
 )
 
 // Link state (SYR-G8WA3). The running daemon keeps <stateDir>/run/<worker id>.link.json
-// (0600, in the user-only run directory next to the local socket) up to date with its
-// link to the hub; `syred status` reads it. A file rather than a query on the local
+// (0600, in the user-only run directory) up to date with its link to the hub; `syred status` reads it. A file rather than a query on the local
 // socket: an outbound daemon has no socket, and a stopped daemon's last state is still
 // worth showing (the pid tells whether it is still running).
 
@@ -68,11 +67,16 @@ type LinkLoad struct {
 // LinkStatusPath is where the daemon with workerID keeps its link state ("" without a
 // state directory or a valid id).
 func LinkStatusPath(stateDir, workerID string) string {
-	sock := LocalSocketPath(stateDir, workerID)
-	if sock == "" {
+	if stateDir == "" {
+		stateDir = defaultStateDir()
+	}
+	if stateDir == "" {
 		return ""
 	}
-	return strings.TrimSuffix(sock, ".sock") + ".link.json"
+	if u, err := uuid.Parse(workerID); err != nil || u.String() != workerID {
+		return ""
+	}
+	return filepath.Join(stateDir, "run", workerID+".link.json")
 }
 
 // ReadLinkStatus reads the link state written by the daemon with workerID.

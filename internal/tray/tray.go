@@ -263,6 +263,8 @@ func spawn(exe string, svc *running.Service) {
 	startDetached(func() *exec.Cmd {
 		cmd := executil.Command(name, args...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
+		// Not the starting hub's or syred's working directory: never the Syre home.
+		cmd.Dir = syrehome.StartDir()
 		return cmd
 	})
 }

@@ -209,8 +209,7 @@ func newAttacher(s *Server) *attacher {
 			if path == "" {
 				return nil, errors.New("no local socket path")
 			}
-			var d net.Dialer
-			return d.DialContext(ctx, "unix", path)
+			return worker.DialLocal(ctx, path)
 		},
 		dialGuest: func(ctx context.Context, w store.Worker) (net.Conn, error) {
 			stateDir := syrehome.SyredStateDir(s.launch.syredHome)

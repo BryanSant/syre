@@ -269,10 +269,17 @@ func TestStatusCmdShowsVersionsAndMismatch(t *testing.T) {
 			{"id": "w-none", "name": "none", "status": "offline"},
 		},
 	}))
+	// The offline machine: the hub asks it (or says it cannot) why syred is not running.
+	fc.handle("GET /api/workers/w-none/daemon", jsonReply(200, map[string]any{
+		"worker_id": "w-none", "summary": "syred refused to start: no credential; run `syred join`",
+	}))
 
 	out, err := runCmd(t, newStatusCmd())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Why machines are offline:") || !strings.Contains(out, "none (w-none): syred refused to start: no credential") {
+		t.Errorf("missing the offline machine's reason: %q", out)
 	}
 	if !strings.Contains(out, "Controller version: 1.4.0") {
 		t.Errorf("missing controller version: %q", out)

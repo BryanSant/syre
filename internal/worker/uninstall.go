@@ -674,8 +674,8 @@ func (u *Uninstaller) identityState(workerID string) []string {
 }
 
 // leftoverIdentityState is the per-identity state in stateDir of any identity: every
-// spool, scrollback, credential, link status, local socket, removal marker and
-// transfer key pair, and every hub's transfer grant key. Removing the last identity on
+// spool, scrollback, credential, link status (and the local socket of its identity),
+// removal marker and transfer key pair, and every hub's transfer grant key. Removing the last identity on
 // the account removes it all, so an identity that went away without its state (an
 // earlier removal that could not delete it) leaves nothing behind.
 func leftoverIdentityState(stateDir string) []string {
@@ -691,12 +691,12 @@ func leftoverIdentityState(stateDir string) []string {
 	}
 	runEnts, _ := os.ReadDir(filepath.Join(stateDir, "run"))
 	for _, e := range runEnts {
-		id, ok := strings.CutSuffix(e.Name(), ".sock")
-		if !ok {
-			id, ok = strings.CutSuffix(e.Name(), ".link.json")
-		}
-		if ok && hubkey.ValidWorkerID(id) {
+		if id, ok := strings.CutSuffix(e.Name(), ".link.json"); ok && hubkey.ValidWorkerID(id) {
 			out = append(out, filepath.Join(stateDir, "run", e.Name()))
+			// The socket a daemon of that identity left (it unlinks it when it exits).
+			if sock := LocalSocketPath(stateDir, id); sock != "" && fileExistsPath(sock) {
+				out = append(out, sock)
+			}
 		}
 	}
 	keys, _ := filepath.Glob(filepath.Join(stateDir, "transfer-key-*"))

@@ -64,8 +64,8 @@ func TestHubPortTakenByAnotherUsersHub(t *testing.T) {
 			}
 			// The logon service runs a plain serve, which reads the home's hub.toml.
 			hub := f.s.HubService()
-			if hub.Argv[1] != "serve" || strings.Contains(strings.Join(hub.Argv, " "), "--config") || hub.WorkDir != f.s.Layout.ConfigDir {
-				t.Fatalf("hub service %q in %q, want a plain serve in the home", hub.Argv, hub.WorkDir)
+			if hub.Argv[1] != "serve" || strings.Contains(strings.Join(hub.Argv, " "), "--config") || hub.WorkDir != f.s.Layout.Home {
+				t.Fatalf("hub service %q in %q, want a plain serve in the user's home directory", hub.Argv, hub.WorkDir)
 			}
 
 			// Re-run: our hub now holds 8422 and 8420 has come free; the port stays.

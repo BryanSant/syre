@@ -117,6 +117,24 @@ func (d *Daemon) handleGuestMessage(daemonCtx context.Context, env protocol.Enve
 		}()
 		return true
 
+	case protocol.MsgGuestStatus:
+		req, err := protocol.DecodePayload[protocol.GuestActionRequest](env)
+		if err != nil {
+			d.sendJSONWithID(protocol.MsgGuestStatusResult, env.ID, protocol.GuestActionResult{Error: err.Error()})
+			return true
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(daemonCtx, 30*time.Second)
+			defer cancel()
+			out, err := guest.StatusGuest(ctx, d.stateDir(), req.WorkerID)
+			if err != nil {
+				d.sendJSONWithID(protocol.MsgGuestStatusResult, env.ID, protocol.GuestActionResult{Error: err.Error(), Output: out})
+				return
+			}
+			d.sendJSONWithID(protocol.MsgGuestStatusResult, env.ID, protocol.GuestActionResult{OK: true, Output: out})
+		}()
+		return true
+
 	case protocol.MsgGuestRemove:
 		req, err := protocol.DecodePayload[protocol.GuestActionRequest](env)
 		if err != nil {

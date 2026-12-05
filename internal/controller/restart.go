@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -239,6 +240,17 @@ func (s *Server) onAttachFailed(ctx context.Context, w store.Worker, transport s
 		// `syred stop` stopped this machine's syred on purpose (SYR-9K2MB): it stays down
 		// until `syre open`, Add machine or `syred install` starts it again.
 		due = false
+	}
+	if due && w.Launch == store.LaunchLocal {
+		if r, ok := s.launch.localRefusal(s.localName(w)); ok {
+			// It refused to run until the user acts (running.Refused): a restart would
+			// clear the refusal and refuse again. Say why instead.
+			due = false
+			msg := running.Failure{Refused: true, Code: running.ExitRefused, Reason: r.Reason, Remedy: r.Remedy()}.Message("syred")
+			if cur, err := s.store.GetWorker(ctx, w.ID); err == nil && (cur.LaunchState != store.LaunchStateFailed || cur.LaunchError != msg) {
+				s.setLaunchState(ctx, w.ID, store.LaunchStateFailed, msg)
+			}
+		}
 	}
 	if due && !s.hub.IsWorkerConnected(w.ID) {
 		switch serr := s.startWorker(ctx, w); {

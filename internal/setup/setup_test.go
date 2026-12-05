@@ -153,6 +153,16 @@ type fakeSyred struct {
 	hubInstalling bool
 	overlaps      int
 	events        *[]string
+	// failure is what its daemon recorded about how it ended (nil: nothing).
+	failure *running.Failure
+}
+
+// Failure is what the daemon recorded about its end (failure: nil, nothing).
+func (f *fakeSyred) Failure(time.Time) (running.Failure, bool) {
+	if f.failure == nil {
+		return running.Failure{}, false
+	}
+	return *f.failure, true
 }
 
 func (f *fakeSyred) Status(context.Context) (SyredStatus, error) {
@@ -863,6 +873,33 @@ func TestSetupFailsWhenSyredDoesNotConnect(t *testing.T) {
 	}
 	if strings.Contains(f.out.String(), "Syre is set up.") {
 		t.Errorf("reported success:\n%s", f.out)
+	}
+}
+
+// A syred that ends at once says why, and setup says so then, instead of waiting out
+// HubWait and reporting only that it did not connect.
+func TestSetupSaysWhySyredExited(t *testing.T) {
+	f := newFixture(t, "windows")
+	f.hub.offline = true
+	f.s.HubWait = 30 * time.Second
+	f.syred.failure = &running.Failure{At: time.Now(), Code: 1, Reason: "socket path is 120 bytes, over the 107 this OS allows",
+		Log: "/logs/syred.log", LogTail: []string{"syred exits: socket path is 120 bytes"}}
+	f.out.Reset()
+	began := time.Now()
+	err := f.s.Run(context.Background())
+	if err == nil {
+		t.Fatalf("setup succeeded:\n%s", f.out)
+	}
+	if took := time.Since(began); took > 10*time.Second {
+		t.Fatalf("setup waited %s for a daemon that had ended", took)
+	}
+	for _, want := range []string{"this machine's syred exited with status 1: socket path is 120 bytes", "(log: /logs/syred.log)", "its log ends:", "`syre setup` again"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "did not connect") {
+		t.Errorf("error still blames the wait: %v", err)
 	}
 }
 

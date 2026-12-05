@@ -286,6 +286,7 @@ func (in *Installer) installLocked(ctx context.Context, b backend, spec Spec) er
 		// A reinstall is the user acting on a refusal (`syred join` saved a credential,
 		// or the config changed): the new daemon decides afresh.
 		running.ClearRefused(in.Env.ConfigDir, running.KindSyred, spec.Instance)
+		running.ClearExited(in.Env.ConfigDir, running.KindSyred, spec.Instance)
 	}
 	return b.install(ctx, in, spec)
 }

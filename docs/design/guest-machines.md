@@ -102,7 +102,8 @@ Each host `syred` maintains `<stateDir>/guests.json` (mode `0600`, atomic temp-f
 
 When `syred attach <id>` runs on a host:
 1. Validate `<id>` against `--allow` (existing `worker.AttachRequest`).
-2. Check if `<stateDir>/run/<id>.sock` exists; if so, bridge stdin/stdout to the local socket
+2. Check if the daemon's local socket (`worker.LocalSocketPath(stateDir, id)`, in the user's
+   runtime directory) exists; if so, bridge stdin/stdout to the local socket
    (existing behavior).
 3. Otherwise look up `<id>` in `<stateDir>/guests.json`. If found, invoke the matching driver’s
    `ExecAttach(ctx, entry, os.Stdin, os.Stdout, os.Stderr)`.
@@ -325,7 +326,7 @@ In `internal/controller/transport.go`:
 5. **Identity isolation:** WSL has its own `/etc/machine-id` and Linux `$HOME`, distinct from
    Windows `MachineGuid` and `%USERPROFILE%`. Containers that bind-mount host `$HOME` are
    already isolated by `internal/worker/identity.go` (`worker-id-<name>-<isolation>`) and
-   `<worker-id>.sock`.
+   the local socket's key, a hash of the state directory and the worker id.
 
 ## Rollout phases
 

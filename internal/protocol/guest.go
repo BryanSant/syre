@@ -26,6 +26,10 @@ const (
 	MsgGuestStopResult   = "guest.stop.result"
 	MsgGuestRemove       = "guest.remove"
 	MsgGuestRemoveResult = "guest.remove.result"
+	// MsgGuestStatus (hub → host syred): run `syred status --json` in the guest, for the
+	// hub to say why the guest's syred is not running.
+	MsgGuestStatus       = "guest.status"
+	MsgGuestStatusResult = "guest.status.result"
 )
 
 // GuestListRequest is the payload of MsgGuestList.
@@ -116,14 +120,18 @@ type GuestBinaryChunk struct {
 	Error       string `json:"error,omitempty"`
 }
 
-// GuestActionRequest is the payload of MsgGuestStart, MsgGuestStop, and MsgGuestRemove.
+// GuestActionRequest is the payload of MsgGuestStart, MsgGuestStop, MsgGuestRemove and
+// MsgGuestStatus.
 type GuestActionRequest struct {
 	WorkerID string `json:"worker_id"`
 	HubID    string `json:"hub_id,omitempty"`
 }
 
-// GuestActionResult is the payload of MsgGuestStartResult, MsgGuestStopResult, and MsgGuestRemoveResult.
+// GuestActionResult is the payload of MsgGuestStartResult, MsgGuestStopResult,
+// MsgGuestRemoveResult and MsgGuestStatusResult.
 type GuestActionResult struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
+	// Output is what the guest's `syred status --json` printed (MsgGuestStatusResult).
+	Output string `json:"output,omitempty"`
 }

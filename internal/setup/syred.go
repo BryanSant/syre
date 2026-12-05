@@ -5,8 +5,10 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/running"
 )
 
 // SystemSyred manages this machine's default syred instance with internal/install and
@@ -42,6 +44,11 @@ func (s SystemSyred) Status(ctx context.Context) (SyredStatus, error) {
 	}
 	out.Current = strings.Contains(def, exe)
 	return out, nil
+}
+
+// Failure implements Syred.
+func (s SystemSyred) Failure(since time.Time) (running.Failure, bool) {
+	return running.LastFailure(running.OSProcs{}, s.Installer.Env.ConfigDir, running.KindSyred, install.InstanceFor(s.Hostname, s.Hostname), since)
 }
 
 // Install implements Syred.

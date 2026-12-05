@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/selfupdate"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/tray"
 	"github.com/spf13/cobra"
 )
@@ -30,6 +31,7 @@ func newTrayCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			syrehome.LeaveHome(home)
 			exe, err := selfupdate.Executable()
 			if err != nil {
 				return err

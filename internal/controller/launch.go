@@ -54,6 +54,9 @@ type launcher struct {
 	// uninstallRemote runs `syred uninstall --worker <id> --hub <hub id>` on a removed
 	// ssh machine over the user's SSH (target, hub id, worker id) and returns its output.
 	uninstallRemote func(ctx context.Context, target, hubID, workerID string) (string, error)
+	// statusRemote runs `syred status --json --name <name>` on an ssh machine over the
+	// user's SSH (sshutil.StatusRemote).
+	statusRemote func(ctx context.Context, target, name string) (string, error)
 	// startChild runs a local daemon as a hub child process (dry-run mode only), with
 	// stdin as its standard input.
 	startChild func(ctx context.Context, exe string, args []string, stdin string) error
@@ -63,6 +66,12 @@ type launcher struct {
 	dryRun         bool
 	// stopped reports a `syred stop` of this machine's syred (nil: its stop marker).
 	stopped func() bool
+	// failure is why this machine's syred named name is not running, as it recorded it
+	// at or after since (running.LastFailure; nil: its home's records).
+	failure func(name string, since time.Time) (running.Failure, bool)
+	// refusal is the standing refusal of this machine's syred named name (nil: its home's
+	// refusal marker, while the file it refused is unchanged).
+	refusal func(name string) (running.Refused, bool)
 
 	mu       sync.Mutex
 	inFlight map[string]bool // worker id -> a start is running
@@ -80,6 +89,7 @@ func newLauncher(syredHome string) *launcher {
 		findSyred:       func() string { return sshutil.FindSyred(runtime.GOOS, runtime.GOARCH) },
 		bootstrap:       sshutil.BootstrapRemoteWorker,
 		uninstallRemote: sshutil.UninstallRemote,
+		statusRemote:    sshutil.StatusRemote,
 		startChild: func(ctx context.Context, exe string, args []string, stdin string) error {
 			return startChildDaemon(ctx, exe, args, stdin, env())
 		},
@@ -106,6 +116,33 @@ func (l *launcher) localStopped() bool {
 	}
 	_, ok := running.ReadStopped(syrehome.SyredStateDir(l.syredHome), running.KindSyred)
 	return ok
+}
+
+// localInstance is the instance of this machine's syred named name (`syred install
+// --name <name>`).
+func (l *launcher) localInstance(name string) string {
+	return install.InstanceFor(name, l.hostname())
+}
+
+// localFailure is why this machine's syred named name is not running (see failure).
+func (l *launcher) localFailure(name string, since time.Time) (running.Failure, bool) {
+	if l.failure != nil {
+		return l.failure(name, since)
+	}
+	return running.LastFailure(running.OSProcs{}, syrehome.SyredStateDir(l.syredHome), running.KindSyred, l.localInstance(name), since)
+}
+
+// localRefusal is the refusal of this machine's syred named name that still stands:
+// restarting it (`syred install` clears the marker) only makes it refuse again.
+func (l *launcher) localRefusal(name string) (running.Refused, bool) {
+	if l.refusal != nil {
+		return l.refusal(name)
+	}
+	r, ok := running.ReadRefused(syrehome.SyredStateDir(l.syredHome), running.KindSyred, l.localInstance(name))
+	if !ok || (r.Data != "" && !r.DataUnchanged()) {
+		return running.Refused{}, false
+	}
+	return r, true
 }
 
 // begin claims the right to start workerID; false if a start is already running.
@@ -409,9 +446,13 @@ func (s *Server) startWorker(ctx context.Context, w store.Worker) error {
 	started := s.hub.goBackground(func(hctx context.Context) {
 		defer s.launch.end(w.ID)
 		waitID, deferred, err := w.ID, "", error(nil)
+		var failed func() (running.Failure, bool)
 		switch w.Launch {
 		case store.LaunchLocal:
+			since := time.Now()
 			err = s.startLocal(hctx, w)
+			name := s.localName(w)
+			failed = func() (running.Failure, bool) { return s.launch.localFailure(name, since) }
 		case store.LaunchSSH:
 			waitID, deferred, err = s.startSSH(hctx, w)
 		case store.LaunchGuest:
@@ -426,7 +467,7 @@ func (s *Server) startWorker(ctx context.Context, w store.Worker) error {
 		}
 		// The daemon is coming up: attach now rather than after the loop's backoff.
 		s.attach.poke(waitID)
-		s.awaitConnect(hctx, waitID, deferred)
+		s.awaitConnect(hctx, waitID, deferred, failed)
 	})
 	if !started {
 		s.launch.end(w.ID)
@@ -437,8 +478,10 @@ func (s *Server) startWorker(ctx context.Context, w store.Worker) error {
 
 // awaitConnect waits (bounded) for workerID's hello and records the outcome. deferred,
 // when set, is the reason a missing connection is expected (a Windows logon task that
-// starts at the next login).
-func (s *Server) awaitConnect(ctx context.Context, workerID, deferred string) {
+// starts at the next login). failed, when set, says whether the daemon has already
+// ended, and why (running.LastFailure of the syred on the hub's own machine): the wait
+// stops there, with the daemon's own reason, instead of running out.
+func (s *Server) awaitConnect(ctx context.Context, workerID, deferred string, failed func() (running.Failure, bool)) {
 	deadline := time.NewTimer(s.launch.connectTimeout)
 	defer deadline.Stop()
 	tick := time.NewTicker(200 * time.Millisecond)
@@ -450,6 +493,12 @@ func (s *Server) awaitConnect(ctx context.Context, workerID, deferred string) {
 				s.setLaunchState(ctx, workerID, store.LaunchStateNone, "")
 			}
 			return
+		}
+		if failed != nil {
+			if f, ok := failed(); ok {
+				s.setLaunchState(ctx, workerID, store.LaunchStateFailed, f.Message("syred"))
+				return
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -485,10 +534,7 @@ func (s *Server) startLocal(ctx context.Context, w store.Worker) error {
 	if exe == "" {
 		return errors.New("syred not found on this machine. " + syredNotFoundFix())
 	}
-	name := w.Name
-	if name == "" {
-		name = l.hostname()
-	}
+	name := s.localName(w)
 	args := []string{"install", "--name", name}
 	if l.dryRun {
 		args = append(args, "--dry-run")
@@ -506,6 +552,15 @@ func (s *Server) startLocal(ctx context.Context, w store.Worker) error {
 	}
 	s.attach.ensure(w)
 	return nil
+}
+
+// localName is the --name of the syred on the hub's machine for w (its name, else this
+// host's).
+func (s *Server) localName(w store.Worker) string {
+	if w.Name != "" {
+		return w.Name
+	}
+	return s.launch.hostname()
 }
 
 // releaseCacheDir returns the hub's compressed release archive cache directory
@@ -614,7 +669,7 @@ func (s *Server) afterSSHBootstrap(ctx context.Context, res sshutil.BootstrapRes
 	deferred := deferredMessage(res)
 	if !s.hub.goBackground(func(hctx context.Context) {
 		defer s.launch.end(row.ID)
-		s.awaitConnect(hctx, row.ID, deferred)
+		s.awaitConnect(hctx, row.ID, deferred, nil)
 	}) {
 		s.launch.end(row.ID)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/spf13/cobra"
 )
 
@@ -37,6 +38,8 @@ func runApp(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// WebView2 and its helper processes inherit the working directory.
+	syrehome.LeaveHome(dir)
 	// It blocks while the window is open (Windows, Linux) or hands over to Syre.app
 	// (macOS).
 	err = runAppWindow(ctx, out, dir)

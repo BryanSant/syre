@@ -254,6 +254,29 @@ func StopGuest(ctx context.Context, stateDir, workerID string) error {
 	return err
 }
 
+// StatusGuest runs `syred status --json --name <name>` in a registered guest and
+// returns what it printed (running.Report): why the guest's syred is not running.
+func StatusGuest(ctx context.Context, stateDir, workerID string) (string, error) {
+	reg, err := LoadRegistry(stateDir)
+	if err != nil {
+		return "", err
+	}
+	entry, ok := reg.Get(workerID)
+	if !ok {
+		return "", fmt.Errorf("guest %s not found in registry", workerID)
+	}
+	drv := DriverFor(entry.Kind)
+	if drv == nil {
+		return "", fmt.Errorf("%w: %s", ErrUnknownDriver, entry.Kind)
+	}
+	name := entry.Name
+	if name == "" {
+		name = defaultGuestName(entry.Target)
+	}
+	out, err := drv.RunCommand(ctx, entry.Target, entry.User, []string{entry.Exe, "status", "--json", "--name", name}, nil)
+	return strings.TrimSpace(out), err
+}
+
 // RemoveGuest deletes workerID from guests.json (and best-effort stops syred inside the guest).
 func RemoveGuest(ctx context.Context, stateDir, workerID string) error {
 	reg, err := LoadRegistry(stateDir)

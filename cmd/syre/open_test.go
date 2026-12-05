@@ -16,6 +16,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/syrehome"
 )
 
 // stubOpen replaces the browser and the hub starter for one test.
@@ -144,8 +145,10 @@ func TestOpenStartsHubWhenDown(t *testing.T) {
 	if err := runOpen(context.Background(), &out, openOptions{}); err != nil {
 		t.Fatalf("open: %v\n%s", err, out.String())
 	}
-	if want := dir; startedIn != want {
-		t.Fatalf("hub started in %q, want the Syre home %q", startedIn, want)
+	// It runs in the user's home directory: neither the caller's cwd nor the Syre home
+	// (a working directory there keeps a purge from removing it on Windows).
+	if want := syrehome.StartDir(); startedIn != want || syrehome.Within(startedIn, dir) {
+		t.Fatalf("hub started in %q, want the user's home directory %q", startedIn, want)
 	}
 	// No flags: serve's defaults are the home's hub.toml and loopback.
 	if got := strings.Join(startArgs, " "); got != "serve" {

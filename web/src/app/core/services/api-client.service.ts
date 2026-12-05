@@ -60,6 +60,7 @@ import {
   JoinCodeStatus,
   MachineCredentialInfo,
   WorkerPorts,
+  MachineDaemonStatus,
   RotationResponse,
   SSHHost,
   SessionDefaults,
@@ -1259,6 +1260,11 @@ export class ApiClientService {
   }
 
   /** Retries starting a hub-managed machine's syred. */
+  /** Why the machine's syred is not running; fresh asks again rather than reusing the hub's last answer. */
+  getWorkerDaemon(workerId: string, fresh = false): Promise<MachineDaemonStatus> {
+    return this.request(`/api/workers/${encodeURIComponent(workerId)}/daemon${fresh ? '?fresh=1' : ''}`);
+  }
+
   startWorker(workerId: string): Promise<{ worker_id: string; state: string }> {
     return this.request(`/api/workers/${encodeURIComponent(workerId)}/start`, { method: 'POST' });
   }

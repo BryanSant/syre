@@ -22,9 +22,6 @@ const ADMIN = 'modes-first-run-admin';
 
 async function startHub(): Promise<Hub> {
   const repoRoot = path.resolve(__dirname, '..', '..');
-  // A short name: the daemon "Add this machine" starts listens on
-  // <home>/run/<worker id>.sock, and a socket path over 103 bytes is refused (syred exits),
-  // which a long prefix after Windows' %TEMP% already exceeds.
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-fr-'));
   const work = path.join(tmpDir, 'work');
   fs.mkdirSync(work);

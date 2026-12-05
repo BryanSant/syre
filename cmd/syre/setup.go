@@ -110,7 +110,11 @@ func newUninstallCmd() *cobra.Command {
 			"and any hub or syred of the home started by hand: each is asked to quit, and ended\n" +
 			"when it has not after 10 seconds (the output says which were ended). If one keeps\n" +
 			"running, the binaries and the home stay and the command fails naming it; a --purge\n" +
-			"that cannot remove the home fails naming the file, what holds it, and what is left.",
+			"that cannot remove the home fails naming the file, what holds it, and what is left.\n\n" +
+			"When everything in the home is gone but the empty directory itself is still open in\n" +
+			"another program (on Windows, one whose working directory it is, such as a terminal\n" +
+			"left in it), the data is removed and the purge succeeds: it says which program holds\n" +
+			"the directory, which goes when that program lets go of it (or delete it yourself).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.NoOpen = true
@@ -118,6 +122,8 @@ func newUninstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Run from inside the home, this process would hold it itself.
+			syrehome.LeaveHome(s.Layout.ConfigDir)
 			return s.Uninstall(cmd.Context())
 		},
 	}

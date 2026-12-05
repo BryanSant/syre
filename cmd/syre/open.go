@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/spf13/cobra"
 )
 
@@ -190,10 +191,13 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		}
 	}
 	if !hubHealthy(ctx, hubURL) {
-		// The hub always starts in the Syre home, never the caller's cwd (SYR-M11SV: a
+		// The hub keeps its data in the Syre home, whatever the caller's cwd (SYR-M11SV: a
 		// launch from a test's temp dir, or a stale local-hub.json, put the user's hub
-		// and its database there). A plain `syre serve` reads <home>/hub.toml, exactly
-		// as the logon service does, and without one listens on loopback only.
+		// and its database there), and runs in the user's home directory: never the
+		// caller's cwd, and never the Syre home, which a working directory there would
+		// keep `syre uninstall --purge` from removing on Windows. A plain `syre serve`
+		// reads <home>/hub.toml, exactly as the logon service does, and without one
+		// listens on loopback only.
 		data, err := hubDataDir()
 		if err != nil {
 			return err
@@ -215,13 +219,13 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 			}
 		} else {
 			args := []string{"serve"}
-			logf("starting the hub in %s (log: %s)", data, filepath.Join(logs, "hub.log"))
+			logf("starting the hub on %s (log: %s)", data, filepath.Join(logs, "hub.log"))
 			if configHubURL(hubConfig) == "" {
 				logf("no listen_addr in %s, so the hub listens on %s, this machine only. "+
 					"For LAN access, run syre setup --lan, or set listen_addr (for example \":8420\") there",
 					setupHubConfig(dir), defaultOpenListen)
 			}
-			if err := startHubProcess(data, args, filepath.Join(logs, "hub.log")); err != nil {
+			if err := startHubProcess(syrehome.StartDir(), args, filepath.Join(logs, "hub.log")); err != nil {
 				return fmt.Errorf("start the hub: %w", err)
 			}
 		}

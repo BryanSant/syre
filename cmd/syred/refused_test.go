@@ -154,3 +154,34 @@ func TestRunWithAnInvalidConfigExitsRefused(t *testing.T) {
 		t.Fatalf("log: %s", log)
 	}
 }
+
+// A run that ends with an error records why in its home (running.Exited), so `syred
+// status`, `syre setup` and the hub that started it can say so; a refusal does not.
+func TestRunThatFailsRecordsItsExit(t *testing.T) {
+	home := refusalHome(t)
+	cfgPath := filepath.Join(home, "syred.toml")
+	if err := os.WriteFile(cfgPath, []byte("name = \"box\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logDir := filepath.Join(home, "logs-is-a-dir")
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root := newRootCmd()
+	root.SetArgs([]string{"run", "--config", cfgPath, "--log-file", logDir})
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	err := root.Execute()
+	if err == nil || running.IsRefusal(err) {
+		t.Fatalf("run: %v", err)
+	}
+	e, ok := running.ReadExited(home, running.KindSyred, "")
+	if !ok || e.Code != 1 || !strings.Contains(e.Reason, "--log-file") || e.PID != os.Getpid() {
+		t.Fatalf("exit %+v %v", e, ok)
+	}
+	var out bytes.Buffer
+	writeFailure(&out, home, "", running.Failure{At: e.At, Code: e.Code, Reason: e.Reason})
+	if !strings.Contains(out.String(), "Last exit  : status 1") {
+		t.Fatalf("status:\n%s", out.String())
+	}
+}

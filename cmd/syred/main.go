@@ -222,8 +222,10 @@ func newRunCmd() *cobra.Command {
 		Long: `Start the syred worker daemon.
 
 Without --controller (machines the hub added itself, locally or over SSH), syred
-serves the hub on its local socket, ~/.syre/run/<worker id>.sock, and the hub
-attaches to it: directly on the hub's machine, over SSH (syred attach) elsewhere.
+serves the hub on its local socket, /tmp/syre-<uid>/<key>.sock
+(%LOCALAPPDATA%\Syre\run\<key>.sock on Windows; the key hashes the Syre home and the
+worker id), and the hub attaches to it: directly on the hub's machine, over SSH
+(syred attach) elsewhere.
 With --controller (machines joined with a code), it connects out to the hub with its
 machine credential.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -237,12 +239,14 @@ machine credential.`,
 			if err := declineRefused(id, o.configPath, known); err != nil {
 				return err
 			}
-			return withRunLog(&o, func(logger *slog.Logger) error {
+			err := withRunLog(&o, func(logger *slog.Logger) error {
 				if cfgErr != nil {
 					return refuseConfig(id, o.configPath, cfgErr, logger)
 				}
 				return runWorker(cmd, &o, cfg, logger)
 			})
+			recordExit(id, o.logFile, err)
+			return err
 		},
 	}
 	o.bind(cmd.Flags())
@@ -363,6 +367,18 @@ func refuse(id runIdentity, r running.Refused, err error, logger *slog.Logger) e
 	return running.Refusal{Err: fmt.Errorf("%w; its logon service does not start syred again %s: %s", err, what, r.Remedy())}
 }
 
+// recordExit records why a run of id ended with err in its home (running.Exited), for
+// whoever waits for it to come up: `syred status`, `syre setup`, the hub that started
+// it. A refusal has its own record (running.Refused); a clean stop records nothing.
+func recordExit(id runIdentity, logFile string, err error) {
+	if err == nil || running.IsRefusal(err) || !id.known || id.home == "" {
+		return
+	}
+	_ = running.MarkExited(id.home, running.KindSyred, id.instance, running.Exited{
+		PID: os.Getpid(), Code: 1, Reason: err.Error(), Log: logFile,
+	})
+}
+
 // withRunLog opens the daemon's log (--log-file, else stderr) before anything else and
 // runs fn with a logger on it. Under a logon task or a service stderr goes nowhere
 // anyone sees, so an error fn returns is logged there too (main prints it to stderr),
@@ -403,6 +419,9 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logge
 	// It runs now: an earlier refusal no longer applies (it records a new one if it
 	// refuses again).
 	running.ClearRefused(home, running.KindSyred, instance)
+	if to := syrehome.LeaveHome(home); to != "" {
+		logger.Info("working directory moved out of the Syre home, to " + to)
+	}
 	shellenv.SetDisabled(!cfg.ShouldInheritShellEnv())
 	if cfg.ShouldInheritShellEnv() {
 		st := shellenv.Default().Refresh(cmd.Context())
@@ -459,6 +478,9 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logge
 		rec.Instance = instance
 		if remove, werr := running.Write(rec); werr == nil {
 			defer remove()
+			// It runs: an earlier error exit is history (it records a new one if it ends
+			// with an error again).
+			running.ClearExited(home, running.KindSyred, instance)
 		} else {
 			logger.Warn("could not record the syred process; syred stop will not find it", "err", werr)
 		}

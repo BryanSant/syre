@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,24 +15,23 @@ import (
 
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/google/uuid"
 )
 
 // The local socket (SYR-K1B60). A syred without a controller URL serves the hub on
-// an AF_UNIX socket in its state directory (every OS, Windows 10 1803+ included):
-// <stateDir>/run/<worker id>.sock, in a directory only the user can open (0700, or a
-// protected user-only DACL on Windows). The hub reaches it directly when it runs on
-// the same machine, and over SSH otherwise: the hub key's forced command is
-// `syred attach`, which bridges the SSH session's stdin/stdout to the socket.
-// Keying the path by identity lets daemons sharing a home directory (a container and
-// its host) each have their own.
-
-// maxSocketPath is the shortest sun_path limit of the supported platforms (macOS: 104
-// bytes including the terminating NUL).
-const maxSocketPath = 103
+// an AF_UNIX socket (every OS, Windows 10 1803+ included) in this user's runtime
+// directory (syrehome.RuntimeDir: /tmp/syre-<uid>, or %LOCALAPPDATA%\Syre\run), a
+// directory only the user can open (0700 and checked, or a protected user-only DACL on
+// Windows): <runtime dir>/<key>.sock, the key a hash of the state directory and the
+// worker id (syrehome.SocketKey). The hub reaches it directly when it runs on the same
+// machine, and over SSH otherwise: the hub key's forced command is `syred attach`,
+// which bridges the SSH session's stdin/stdout to the socket. Keying the path by home
+// and identity lets daemons sharing a home directory (a container and its host) each
+// have their own, and keeps the path short whatever the home's path is.
 
 // LocalSocketPath is where the daemon with workerID listens ("" if there is no state
-// directory or the id is not a UUID).
+// directory or runtime directory, or the id is not a UUID).
 func LocalSocketPath(stateDir, workerID string) string {
 	if stateDir == "" {
 		stateDir = defaultStateDir()
@@ -42,20 +42,35 @@ func LocalSocketPath(stateDir, workerID string) string {
 	if u, err := uuid.Parse(workerID); err != nil || u.String() != workerID {
 		return ""
 	}
-	return filepath.Join(stateDir, "run", workerID+".sock")
+	dir := syrehome.RuntimeDir()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, syrehome.SocketKey(stateDir, workerID)+".sock")
+}
+
+// DialLocal connects to the local socket at path once its directory checks out
+// (syrehome.CheckRuntimeDir: on a shared /tmp, a directory another user made could hold
+// a socket that is not syred's).
+func DialLocal(ctx context.Context, path string) (net.Conn, error) {
+	if err := syrehome.CheckRuntimeDir(filepath.Dir(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, "unix", path)
 }
 
 // listenLocal listens on path, replacing a stale socket file left by a daemon that did
 // not exit cleanly but refusing to take over one another live daemon still serves.
 func listenLocal(path string) (net.Listener, error) {
 	if path == "" {
-		return nil, errors.New("no local socket path (no state directory or worker id)")
+		return nil, errors.New("no local socket path (no state directory, runtime directory or worker id)")
 	}
-	if len(path) > maxSocketPath {
-		return nil, fmt.Errorf("socket path %s is too long (max %d bytes); set %s to a shorter directory", path, maxSocketPath, StateDirEnv)
+	if max := syrehome.MaxSocketPath(runtime.GOOS); len(path) > max {
+		return nil, fmt.Errorf("socket path %s is %d bytes, over the %d this OS allows", path, len(path), max)
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := syrehome.EnsureRuntimeDir(dir); err != nil {
 		return nil, err
 	}
 	if err := install.RestrictDir(dir); err != nil {
@@ -120,8 +135,7 @@ func containsFold(list []string, s string) bool {
 // Attach bridges in/out (the SSH session) to the daemon's socket at path until either
 // side closes.
 func Attach(ctx context.Context, path string, in io.Reader, out io.Writer) error {
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", path)
+	conn, err := DialLocal(ctx, path)
 	if err != nil {
 		return fmt.Errorf("syred is not running here (no socket at %s): %w", path, err)
 	}

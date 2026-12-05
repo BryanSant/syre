@@ -370,7 +370,9 @@ A worker reaches the hub one of three ways (Fleet shows it as the machine's tran
 
 - **ssh**: **Add machine → SSH** installs (or upgrades) syred over your SSH access and
   starts it without a controller URL. syred then serves the hub on a local socket,
-  `~/.syre/run/<worker id>.sock` (AF_UNIX on every OS, in a directory only you can open),
+  `/tmp/syre-<uid>/<key>.sock` (`%LOCALAPPDATA%\Syre\run\<key>.sock` on Windows; the key
+  hashes the Syre home and the worker id, so the path stays within the AF_UNIX limit
+  whatever the home's path; AF_UNIX on every OS, in a directory only you can open),
   and the hub attaches to it over SSH with **its own key**, never yours:
   `syre-hub-ssh-key` next to the database (0600). Bootstrap adds that key to the
   machine's `~/.ssh/authorized_keys` (for members of Administrators on Windows,

@@ -133,6 +133,9 @@ type Syred interface {
 	Unregister(ctx context.Context) error
 	// Purge runs `syred uninstall`: also its identity, credential and state.
 	Purge(ctx context.Context) error
+	// Failure is why its daemon is not running, as the daemon recorded it at or after
+	// since (running.LastFailure): the hub's wait for a syred it started reads the same.
+	Failure(since time.Time) (running.Failure, bool)
 }
 
 // HubInfo is what the hub that answers says about itself (GET /api/health).
@@ -214,9 +217,9 @@ type Setup struct {
 	// Procs signals processes: uninstall stops a hub or syred of the home started by
 	// hand with it (nil: it leaves them alone).
 	Procs running.Procs
-	// Holders names the processes that have path open (nil, or none: the OS cannot
-	// tell), for a --purge that could not remove it.
-	Holders func(path string) []string
+	// Holders names the processes that have path open or as their working directory
+	// (nil, or none: the OS cannot tell), for a --purge that could not remove it.
+	Holders func(path string) []Holder
 	// PreviousBuild lists the processes that still run a build of syre or syred this or
 	// an earlier setup replaced (nil: none can be found on this OS), one line each.
 	PreviousBuild func() []string
@@ -321,8 +324,10 @@ func (s *Setup) HubService() install.LogonService {
 		Label:       label,
 		Description: "Syre hub",
 		Argv:        argv,
-		WorkDir:     l.HubDir,
-		Home:        l.ConfigDir,
+		// Never the Syre home: a process's working directory keeps Windows from
+		// deleting it (`syre uninstall --purge`), and the hub's children inherit it.
+		WorkDir: l.Home,
+		Home:    l.ConfigDir,
 		// A hub that refuses its database exits with this; no restart changes that.
 		TerminalExit: running.ExitRefused,
 	}
@@ -665,6 +670,8 @@ func (s *Setup) machineStep() *step {
 			if err := s.waitHub(ctx); err != nil {
 				return err
 			}
+			// What the daemon started from here on records about its end counts.
+			since := time.Now()
 			m, err := s.Hub.LocalMachine(ctx)
 			if err != nil {
 				return err
@@ -685,7 +692,7 @@ func (s *Setup) machineStep() *step {
 					// syred, which ends any daemon of this machine, (re)registers the
 					// service and starts it. A second `syred install` alongside would end
 					// the daemon the hub just started: wait for the hub's instead.
-					return s.waitMachine(ctx, prev)
+					return s.waitMachine(ctx, prev, since)
 				}
 				// The hub attached to a syred that runs already.
 				if m, err = s.Hub.LocalMachine(ctx); err != nil {
@@ -697,7 +704,7 @@ func (s *Setup) machineStep() *step {
 				return err
 			}
 			if st.Installed && st.Current && !s.changed[PartBinaries] && m.Online && m.Version == s.Version {
-				return s.waitMachine(ctx, nil)
+				return s.waitMachine(ctx, nil, since)
 			}
 			// Not registered as setup wants it, or the connected daemon still runs the old
 			// binaries: `syred install` ends it, waits until it is gone, and starts the
@@ -705,7 +712,7 @@ func (s *Setup) machineStep() *step {
 			if err := s.Syred.Install(ctx); err != nil {
 				return err
 			}
-			return s.waitMachine(ctx, prev)
+			return s.waitMachine(ctx, prev, since)
 		},
 		remove: func(ctx context.Context) error { return s.Syred.Unregister(ctx) },
 	}
@@ -954,8 +961,10 @@ func (s *Setup) newConnection(workerID string, prev *replacedDaemon) string {
 // starting it a second time. prev, when setup had the running daemon replaced, is that
 // daemon: each of its processes must be gone, and the connection the hub reports must
 // be a newer process's (the daemon's link state), since the hub keeps reporting the old
-// one connected until it has exited. Nothing here needs the new daemon's run record.
-func (s *Setup) waitMachine(ctx context.Context, prev *replacedDaemon) error {
+// one connected until it has exited. Nothing here needs the new daemon's run record. A
+// daemon that ends (or refuses to run) after since says why (Syred.Failure), and the wait
+// stops there rather than running out.
+func (s *Setup) waitMachine(ctx context.Context, prev *replacedDaemon, since time.Time) error {
 	deadline := time.Now().Add(s.hubWait())
 	for {
 		m, err := s.Hub.LocalMachine(ctx)
@@ -970,6 +979,11 @@ func (s *Setup) waitMachine(ctx context.Context, prev *replacedDaemon) error {
 		if err == nil && m.Online && m.Version == s.Version && !oldRuns && stale == "" {
 			s.printf("  %-8s %-9s %-8s %s\n", "running", PartMachine, "process", "syred "+m.Version+", connected to the hub")
 			return nil
+		}
+		if !oldRuns && !(err == nil && m.Online) {
+			if f, ok := s.Syred.Failure(since); ok {
+				return s.failedError(f)
+			}
 		}
 		if cerr := ctx.Err(); cerr != nil {
 			return cerr
@@ -1005,6 +1019,16 @@ func (s *Setup) syredLog() string {
 		}
 	}
 	return where
+}
+
+// failedError says that this machine's syred ended (or refused to run), why, and the end
+// of its log.
+func (s *Setup) failedError(f running.Failure) error {
+	msg := f.Message("this machine's syred")
+	if len(f.LogTail) > 0 {
+		msg += "; its log ends:\n    " + strings.Join(f.LogTail, "\n    ")
+	}
+	return fmt.Errorf("%s\nRun `syre setup` again once it is fixed", msg)
 }
 
 // offlineError says that this machine's syred did not connect, why the hub's start of
@@ -1274,13 +1298,28 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 			_ = os.Remove(d) // only when empty
 		}
 		if s.Opts.Purge {
+			var notes []string
 			for _, d := range s.purgeDirs() {
 				s.printf("  %-8s %-9s %-8s %s\n", "remove", "data", "dir", d)
-				if !s.Opts.DryRun {
-					if err := s.removeAll(d); err != nil {
-						errs = append(errs, s.purgeError(d, err))
-					}
+				if s.Opts.DryRun {
+					continue
 				}
+				err := s.removeAll(d)
+				if err == nil {
+					continue
+				}
+				// Only the empty directory is left, held by a program that is not
+				// Syre's: the data is gone, so the purge did its work (exit 0), and
+				// says so in its own words rather than as a clean purge.
+				if hs, ok := s.heldEmpty(d); ok {
+					s.printf("  %-8s %-9s %-8s %s (empty; still open in another program)\n", "left", "data", "dir", d)
+					notes = append(notes, heldEmptyNote(d, hs))
+					continue
+				}
+				errs = append(errs, s.purgeError(d, err))
+			}
+			for _, n := range notes {
+				s.printf("%s\n", n)
 			}
 		} else if !s.Opts.DryRun {
 			s.printf("Kept the hub's data and the config in %s (`syre uninstall --purge` removes them).\n", s.Layout.ConfigDir)

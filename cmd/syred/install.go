@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -115,7 +116,7 @@ func runInstall(cmd *cobra.Command, f *installFlags) error {
 	fs := cmd.Flags()
 	if f.showStatus {
 		name, _ := fs.GetString("name")
-		return printInstallStatus(ctx, cmd.OutOrStdout(), name, f.service, statusStart{})
+		return printInstallStatus(ctx, cmd.OutOrStdout(), name, f.service, statusStart{}, false)
 	}
 	if f.passwordStdin && !f.service {
 		return errors.New("--password-stdin only applies with --service")
@@ -341,6 +342,7 @@ func newStatusCmd() *cobra.Command {
 		name    string
 		service bool
 		start   statusStart
+		asJSON  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -357,9 +359,10 @@ its config file is invalid) exits with status 78 and its service does not restar
 status says why and what to do (docs/deploy.md, "A syred that refuses to run").`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return printInstallStatus(cmd.Context(), cmd.OutOrStdout(), name, service, start)
+			return printInstallStatus(cmd.Context(), cmd.OutOrStdout(), name, service, start, asJSON)
 		},
 	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the state as JSON (what the hub reads to say why a machine is offline)")
 	cmd.Flags().StringVar(&name, "name", "", "Instance to inspect: the --name given to install")
 	cmd.Flags().BoolVar(&service, "service", false, "Windows: inspect the native service instead of the logon task")
 	cmd.Flags().BoolVar(&start.on, "start", false, "Start the installed instance if it is not running, and wait for it")
@@ -373,7 +376,7 @@ type statusStart struct {
 	wait time.Duration
 }
 
-func printInstallStatus(ctx context.Context, w io.Writer, name string, service bool, start statusStart) error {
+func printInstallStatus(ctx context.Context, w io.Writer, name string, service bool, start statusStart, asJSON bool) error {
 	host, _ := os.Hostname()
 	instance := install.InstanceFor(name, host)
 	env, err := install.DefaultEnv()
@@ -400,12 +403,45 @@ func printInstallStatus(ctx context.Context, w io.Writer, name string, service b
 		st.Running = true
 		st.Detail = strings.TrimSpace(st.Detail + " (daemon answering)")
 	}
-	writeStatus(w, st)
+	var failure *running.Failure
 	if !st.Running {
-		writeRefusal(w, env.ConfigDir, instance)
+		if f, ok := running.LastFailure(running.OSProcs{}, env.ConfigDir, running.KindSyred, instance, time.Time{}); ok {
+			failure = &f
+		}
+	}
+	if asJSON {
+		return json.MarshalWrite(w, running.Report{
+			Instance: instance, Installed: st.Installed, Running: st.Running, PID: st.PID,
+			State: st.Detail, Log: st.LogPath, Failure: failure,
+		})
+	}
+	writeStatus(w, st)
+	if failure != nil {
+		writeFailure(w, env.ConfigDir, instance, *failure)
 	}
 	printLinkStatus(w, st.ConfigPath, name)
 	return nil
+}
+
+// writeFailure says why the instance does not run (running.LastFailure): its refusal
+// (writeRefusal), or how it last ended and the end of its log.
+func writeFailure(w io.Writer, home, instance string, f running.Failure) {
+	if f.Refused {
+		writeRefusal(w, home, instance)
+		return
+	}
+	when := f.At.Local().Format(time.RFC3339)
+	if f.Code != 0 {
+		fmt.Fprintf(w, "  Last exit  : status %d at %s: %s\n", f.Code, when, f.Reason)
+	} else {
+		fmt.Fprintf(w, "  Last exit  : %s\n", f.Reason)
+	}
+	if len(f.LogTail) > 0 {
+		fmt.Fprintf(w, "  Log (%s), last lines:\n", f.Log)
+		for _, l := range f.LogTail {
+			fmt.Fprintf(w, "    %s\n", l)
+		}
+	}
 }
 
 // writeRefusal says why the instance does not run when it refused to (running.Refused):

@@ -107,6 +107,44 @@ export interface WorkerPorts {
   fresh: boolean;
 }
 
+/** Why a machine's syred stopped, as it recorded it (running.Failure). */
+export interface DaemonFailure {
+  at: string;
+  pid?: number;
+  /** Exit status: 78 for a refusal, absent when unknown (it crashed or was killed). */
+  code?: number;
+  refused?: boolean;
+  reason: string;
+  remedy?: string;
+  log?: string;
+  log_tail?: string[];
+}
+
+/** What `syred status --json` reported on the machine (running.Report). */
+export interface DaemonReport {
+  instance?: string;
+  installed: boolean;
+  running: boolean;
+  pid?: number;
+  state?: string;
+  log?: string;
+  failure?: DaemonFailure;
+}
+
+/**
+ * GET /api/workers/{id}/daemon: why a machine's syred is not running, as the hub could
+ * learn it on demand (it asks the machines it starts; says when it cannot ask).
+ */
+export interface MachineDaemonStatus {
+  worker_id: string;
+  /** How the hub asked: local, ssh or guest; absent when it did not ask. */
+  via?: string;
+  report?: DaemonReport;
+  cannot_ask?: string;
+  summary: string;
+  at: string;
+}
+
 export interface TerminalShell {
   id: string;
   label: string;

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"time"
 
@@ -64,8 +63,10 @@ func daemonAnswering(ctx context.Context, configPath, name string) bool {
 		return false
 	}
 	if sock := worker.LocalSocketPath("", id); sock != "" {
-		d := net.Dialer{Timeout: time.Second}
-		if c, err := d.DialContext(ctx, "unix", sock); err == nil {
+		dctx, cancel := context.WithTimeout(ctx, time.Second)
+		c, err := worker.DialLocal(dctx, sock)
+		cancel()
+		if err == nil {
 			_ = c.Close()
 			return true
 		}

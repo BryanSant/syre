@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/setup"
+	"github.com/BryanSant/syre/internal/syrehome"
 )
 
 func TestListenURL(t *testing.T) {
@@ -198,8 +199,8 @@ func TestOpenUsesSetupsHubNotTheDefaultPort(t *testing.T) {
 		t.Fatalf("open: %v\n%s", err, out.String())
 	}
 	// A plain serve reads the home's hub.toml, as the logon service does.
-	if startedWith != "serve" || startedIn != dir {
-		t.Fatalf("hub started in %q with %q, want %q with \"serve\" (the other user's hub was taken for ours)", startedIn, startedWith, dir)
+	if startedWith != "serve" || startedIn != syrehome.StartDir() {
+		t.Fatalf("hub started in %q with %q, want %q with \"serve\" (the other user's hub was taken for ours)", startedIn, startedWith, syrehome.StartDir())
 	}
 	if strings.Contains(out.String(), otherBase) {
 		t.Fatalf("opened the other hub:\n%s", out.String())

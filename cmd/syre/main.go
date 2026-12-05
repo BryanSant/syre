@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -258,6 +259,11 @@ func newServeCmd() *cobra.Command {
 				return errNoHome
 			}
 			logger.Info("Hub data: " + cfg.DBPath)
+			if home, err := configDir(); err == nil {
+				if to := syrehome.LeaveHome(home); to != "" {
+					logger.Info("working directory moved out of the Syre home, to " + to)
+				}
+			}
 			if err := prepareServeConfig(&cfg, logger); err != nil {
 				return err
 			}
@@ -450,12 +456,45 @@ func newStatusCmd() *cobra.Command {
 				fmt.Fprintf(out, "\nwarning: %d worker(s) run a syred version different from the controller (%s)\n",
 					mismatches, ctrlVersion)
 			}
+			writeOfflineReasons(cmd.Context(), out, client, res.Workers)
 			return nil
 		},
 	}
 	addClientFlags(cmd, &url, &token)
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output raw JSON")
 	return cmd
+}
+
+// writeOfflineReasons asks the hub, for each machine that is not online, why its syred
+// is not running (GET /api/workers/{id}/daemon: the hub asks the machines it starts,
+// and says when it cannot ask), all at once, and prints the answers.
+func writeOfflineReasons(ctx context.Context, out io.Writer, client *controller.RemoteFleetClient, workers []controller.WorkerStatusView) {
+	var offline []controller.WorkerStatusView
+	for _, wk := range workers {
+		if wk.Status != "online" {
+			offline = append(offline, wk)
+		}
+	}
+	if len(offline) == 0 {
+		return
+	}
+	answers := make([]string, len(offline))
+	var wg sync.WaitGroup
+	for i, wk := range offline {
+		wg.Go(func() {
+			v, err := client.WorkerDaemonStatus(ctx, wk.ID)
+			if err != nil {
+				answers[i] = "the hub could not say: " + err.Error()
+				return
+			}
+			answers[i] = v.Summary
+		})
+	}
+	wg.Wait()
+	fmt.Fprintf(out, "\nWhy machines are offline:\n")
+	for i, wk := range offline {
+		fmt.Fprintf(out, "  %s (%s): %s\n", wk.Name, cmp.Or(wk.SID, wk.ID), answers[i])
+	}
 }
 
 func newDispatchCmd() *cobra.Command {

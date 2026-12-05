@@ -359,6 +359,14 @@ func (c *RemoteFleetClient) FleetStatus(ctx context.Context) (FleetStatusResult,
 	return res, err
 }
 
+// WorkerDaemonStatus asks the hub why machine id's syred is not running
+// (GET /api/workers/{id}/daemon).
+func (c *RemoteFleetClient) WorkerDaemonStatus(ctx context.Context, id string) (MachineDaemonStatus, error) {
+	var res MachineDaemonStatus
+	err := c.doJSON(ctx, http.MethodGet, "/api/workers/"+url.PathEscape(id)+"/daemon", nil, &res)
+	return res, err
+}
+
 func (c *RemoteFleetClient) DispatchTask(ctx context.Context, req DispatchRequest) (DispatchResult, error) {
 	var res DispatchResult
 	err := c.doJSON(ctx, http.MethodPost, "/api/tasks", req, &res)

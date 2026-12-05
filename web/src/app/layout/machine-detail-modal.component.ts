@@ -1,5 +1,5 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { DirectiveParams, ListeningPort, MachinePolicy, MachineRole, Worker } from '../core/models/syre.models';
+import { DirectiveParams, ListeningPort, MachineDaemonStatus, MachinePolicy, MachineRole, Worker } from '../core/models/syre.models';
 import { isVersionMismatch } from '../core/models/version';
 import { sidUrl } from '../core/routing/sid-links';
 import { ApiClientService } from '../core/services/api-client.service';
@@ -378,6 +378,45 @@ import { displayId } from '../core/models/issue-label';
             <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-2.5 py-1.5 fs-11 text-[var(--sy-red)] break-words" data-testid="worker-launch-error">
               {{ worker().launch_error }}
             </div>
+          }
+        </div>
+      }
+
+      <!-- Why syred is not running: asked on demand when the detail of an offline machine opens -->
+      @if (worker().status !== 'online') {
+        <div class="rounded-lg bg-[var(--sy-surface-1)] px-3 py-2.5 fs-11 space-y-1.5" data-testid="worker-daemon-status">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[var(--sy-text-muted)]">Why syred is not running</span>
+            <button
+              type="button"
+              (click)="loadDaemonStatus(worker().id, true)"
+              class="sy-btn sy-btn-sm shrink-0"
+              [disabled]="daemonStatusBusy()"
+              syTooltip="Ask the machine again"
+              data-testid="worker-daemon-status-ask"
+            >
+              <app-icon name="refresh" [size]="11" />
+              <span>{{ daemonStatusBusy() ? 'Asking...' : 'Ask again' }}</span>
+            </button>
+          </div>
+          @if (daemonStatus(); as ds) {
+            <div
+              class="break-words"
+              [class.text-[var(--sy-red)]]="!!ds.report?.failure"
+              [class.text-[var(--sy-text-muted)]]="!ds.report?.failure"
+              data-testid="worker-daemon-summary"
+            >{{ ds.summary }}</div>
+            @if (ds.report?.failure?.log_tail?.length) {
+              <div class="font-mono-ide fs-10.5 break-all text-[var(--sy-text-muted)]" data-testid="worker-daemon-log">
+                @for (line of ds.report?.failure?.log_tail ?? []; track $index) {
+                  <div>{{ line }}</div>
+                }
+              </div>
+            }
+          } @else if (daemonStatusError()) {
+            <div class="text-[var(--sy-red)] break-words" data-testid="worker-daemon-error">{{ daemonStatusError() }}</div>
+          } @else if (daemonStatusBusy()) {
+            <div class="text-[var(--sy-text-muted)]">Asking the machine...</div>
           }
         </div>
       }
@@ -816,7 +855,43 @@ export class MachineDetailModalComponent {
   readonly portsNote = computed(() => (this.portsFresh() ? 'live' : 'last reported'));
   private portsFor = '';
 
+  // --- why syred is not running (asked on demand, never polled) ------------------------
+  readonly daemonStatus = signal<MachineDaemonStatus | null>(null);
+  readonly daemonStatusBusy = signal(false);
+  readonly daemonStatusError = signal('');
+  private daemonStatusFor = '';
+
+  async loadDaemonStatus(id: string, fresh = false): Promise<void> {
+    this.daemonStatusBusy.set(true);
+    this.daemonStatusError.set('');
+    try {
+      const res = await this.api.getWorkerDaemon(id, fresh);
+      if (id !== this.worker().id) return;
+      this.daemonStatus.set(res);
+    } catch (err) {
+      if (id !== this.worker().id) return;
+      this.daemonStatus.set(null);
+      this.daemonStatusError.set(err instanceof Error ? err.message : 'The hub could not say');
+    } finally {
+      this.daemonStatusBusy.set(false);
+    }
+  }
+
   constructor() {
+    effect(() => {
+      // An offline machine's detail asks once why its syred is not running.
+      const w = this.worker();
+      if (w.status === 'online') {
+        this.daemonStatusFor = '';
+        return;
+      }
+      if (w.id === this.daemonStatusFor) return;
+      this.daemonStatusFor = w.id;
+      untracked(() => {
+        this.daemonStatus.set(null);
+        void this.loadDaemonStatus(w.id);
+      });
+    });
     effect(() => {
       const w = this.worker();
       if (w.status !== 'online' || w.id === this.portsFor) return;

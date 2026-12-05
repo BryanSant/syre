@@ -1,3 +1,21 @@
+# Line endings. The index holds LF (the terminal captures below hold their own CRLFs);
+# these rules keep a CRLF checkout (core.autocrlf on Windows) from breaking what reads
+# the bytes as they are.
+
+# Go: gofmt -l (CI's lint, `make lint`) reports every file with CRLF endings.
+*.go text eol=lf
+# The schema's checksum is the hub's database compatibility key.
+*.sql text eol=lf
+# sh and bash reject CR; hosting/public/install.sh is served as it is checked out.
+*.sh text eol=lf
+# The embedded scheduler skill: its frontmatter is parsed line by line ("---\n").
+internal/orchestrator/skills/** text eol=lf
+# Service definitions and packaging files are installed on Linux and macOS as they are,
+# and deploy/packaging/syre.desktop is compared byte for byte with what setup writes.
+deploy/** text eol=lf
+
+# Golden files and terminal captures: byte for byte.
 internal/worker/digest/testdata/** -text
 internal/controller/testdata/** -text
-*.sql text eol=lf
+*.ansi -text
+*.pty -text

@@ -85,6 +85,8 @@ type Server struct {
 	remoteCopyDir string
 	// launch starts syred on the hub's machine and on SSH hosts (launch.go).
 	launch *launcher
+	// daemonStatus keeps the answers of machines asked why syred is not running.
+	daemonStatus daemonStatusCache
 	// discoveryClassifier overrides the optional low-effort LLM classifier in tests (discovery_classifier.go).
 	discoveryClassifier        DiscoveryClassifierFunc
 	discoveryClassifierTimeout time.Duration
@@ -261,6 +263,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("PATCH /api/workers/{id}/share", s.requireBrowserAuth(s.byRef(ids.Machine, s.handlePatchWorkerShare)))
 	s.mux.Handle("POST /api/workers/local", s.requireBrowserAuth(s.handleAddLocalWorker))
 	s.mux.Handle("POST /api/workers/{id}/start", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleStartWorker)))
+	s.mux.Handle("GET /api/workers/{id}/daemon", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleGetWorkerDaemon)))
 
 	// Machine credentials and join codes (machine_auth.go). /api/machines/join is
 	// authenticated by the join code itself and rate-limited.

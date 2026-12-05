@@ -302,6 +302,71 @@ func (s *Setup) removeAll(dir string) error {
 	return err
 }
 
+// Holder is a process that has a path open, or as its working directory (FileHolders).
+type Holder struct {
+	PID int
+	// Name is its executable's name ("" when unknown).
+	Name string
+	// Cwd: its working directory is the path or inside it (rather than a file it has
+	// open).
+	Cwd bool
+}
+
+func (h Holder) String() string {
+	s := fmt.Sprintf("pid %d", h.PID)
+	if h.Name != "" {
+		s = fmt.Sprintf("%s (pid %d)", h.Name, h.PID)
+	}
+	if h.Cwd {
+		s += ", its working directory"
+	}
+	return s
+}
+
+// Syre reports whether h runs a Syre binary (syre or syred, of any build).
+func (h Holder) Syre() bool {
+	n := strings.ToLower(strings.TrimSuffix(strings.ToLower(h.Name), ".exe"))
+	return n == "syre" || n == "syred"
+}
+
+func holderNames(hs []Holder) string {
+	names := make([]string, len(hs))
+	for i, h := range hs {
+		names[i] = h.String()
+	}
+	return strings.Join(names, ", ")
+}
+
+// heldEmpty reports whether dir, which --purge could not remove, is left only as an
+// empty directory that another program holds: nothing is in it any more, nothing of
+// this install runs, and no Syre process holds it. The data is gone then (see
+// Uninstall). It returns the holders it could name (none: Windows cannot always say).
+func (s *Setup) heldEmpty(dir string) ([]Holder, bool) {
+	ents, err := os.ReadDir(dir)
+	if err != nil || len(ents) > 0 || len(s.stillRunning()) > 0 {
+		return nil, false
+	}
+	var hs []Holder
+	if s.Holders != nil {
+		hs = s.Holders(dir)
+	}
+	for _, h := range hs {
+		if h.Syre() {
+			return nil, false
+		}
+	}
+	return hs, true
+}
+
+// heldEmptyNote says that dir is empty and only held open.
+func heldEmptyNote(dir string, hs []Holder) string {
+	who := "another program"
+	if len(hs) > 0 {
+		who = holderNames(hs)
+	}
+	return fmt.Sprintf("Everything in %s is removed; the empty directory is still open in %s and will go when it lets go, or delete it yourself.", dir, who)
+}
+
 // purgeError says what --purge could not remove from dir: the file, what holds it
 // (Holders), the processes of this install still running, and what is left in dir.
 func (s *Setup) purgeError(dir string, err error) error {
@@ -312,7 +377,7 @@ func (s *Setup) purgeError(dir string, err error) error {
 		fmt.Fprintf(&b, ": could not remove %s: %v", pe.Path, pe.Err)
 		if s.Holders != nil {
 			if h := s.Holders(pe.Path); len(h) > 0 {
-				fmt.Fprintf(&b, " (open in %s)", strings.Join(h, ", "))
+				fmt.Fprintf(&b, " (open in %s)", holderNames(h))
 			}
 		}
 	} else {
