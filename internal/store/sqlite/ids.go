@@ -45,8 +45,9 @@ func (s *SQLiteStore) NewSID(ctx context.Context, kind ids.Kind) (string, error)
 	})
 }
 
-// ResolveID returns the id of the kind's record named by ref, which is either its id or its
-// sid. A well-formed sid of another kind, or a ref that matches nothing, is ErrNotFound.
+// ResolveID returns the id of the kind's record named by ref, which is either its id, its
+// sid, or (for issues/tickets) an ID-slug reference or external issue ID. A well-formed sid
+// of another kind, or a ref that matches nothing, is ErrNotFound.
 func (s *SQLiteStore) ResolveID(ctx context.Context, kind ids.Kind, ref string) (string, error) {
 	table, ok := idTables[kind]
 	if !ok {
@@ -55,7 +56,14 @@ func (s *SQLiteStore) ResolveID(ctx context.Context, kind ids.Kind, ref string) 
 	if ref == "" {
 		return "", store.ErrNotFound
 	}
-	ref = ids.Normalize(ref) // T-81WCJ names t-81wcj
+	if kind == ids.Ticket {
+		tk, err := s.GetTicketByRef(ctx, ref)
+		if err != nil {
+			return "", err
+		}
+		return tk.ID, nil
+	}
+	ref = ids.Normalize(ref) // T81WCJ names t81wcj
 	col := "id"
 	if k, _, ok := ids.Parse(ref); ok {
 		if k != kind {

@@ -680,6 +680,8 @@ export interface TicketLease {
 export interface Ticket {
   id: string;
   sid: string;
+  slug?: string;
+  external_id?: string;
   project_id: string;
   parent_id?: string;
   kind: TicketKind;
@@ -710,12 +712,16 @@ export interface Ticket {
 export interface PipelineQueueItem {
   ticket_id: string;
   sid: string;
+  slug?: string;
+  external_id?: string;
   display_id: string;
+  ref?: string;
   project_id: string;
   project_name: string;
   parent_id?: string;
   epic_id?: string;
   epic_sid?: string;
+  epic_ref?: string;
   epic_title?: string;
   kind: TicketKind;
   title: string;

@@ -26,7 +26,7 @@ func TestEnsureWorkerPreCreatesAndHelloKeepsLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Status != "offline" || !strings.HasPrefix(w.SID, "m-") || w.HostGroup != "box" ||
+	if w.Status != "offline" || !strings.HasPrefix(w.SID, "m") || strings.Contains(w.SID, "-") || w.HostGroup != "box" ||
 		w.Launch != store.LaunchSSH || w.SSHTarget != "me@box" {
 		t.Fatalf("pre-created worker = %+v", w)
 	}

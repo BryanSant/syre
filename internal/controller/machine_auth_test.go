@@ -222,7 +222,7 @@ func TestMachineJoinWithCode(t *testing.T) {
 
 	// The code (any case, no dash) buys exactly one credential, bound to the machine.
 	code, body = apiCall(t, ts, http.MethodPost, "/api/machines/join", joinBody(strings.ToLower(strings.ReplaceAll(jc, "-", "")), wA), "")
-	if code != 200 || body["worker_id"] != wA || !strings.HasPrefix(body["worker_sid"].(string), "m-") || body["name"] != "laptop" {
+	if code != 200 || body["worker_id"] != wA || !strings.HasPrefix(body["worker_sid"].(string), "m") || body["name"] != "laptop" {
 		t.Fatalf("join: %d %v", code, body)
 	}
 	cred := body["credential"].(string)

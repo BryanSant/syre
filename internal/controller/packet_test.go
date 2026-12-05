@@ -79,7 +79,7 @@ func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
 	repo := repos[0]
 
 	tk, err := th.st.CreateTicket(ctx, store.Ticket{
-		SID:       "tk-10001",
+		SID:       "i10001",
 		ProjectID: proj.ID,
 		Kind:      store.TicketKindFeature,
 		Title:     "Rotate refresh tokens",
@@ -169,7 +169,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 
 	// Done blocker with interface digest -> MUST appear in contracts.
 	blockerDone, err := th.st.CreateTicket(ctx, store.Ticket{
-		SID:       "tk-20001",
+		SID:       "i20001",
 		ProjectID: proj.ID,
 		Kind:      store.TicketKindFeature,
 		Title:     "Add /v2/auth/refresh endpoint",
@@ -235,7 +235,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	_ = th.st.UpdateTaskDigest(ctx, "t-empty", string(emptyDig))
 
 	tk, err := th.st.CreateTicket(ctx, store.Ticket{
-		SID:       "tk-20002",
+		SID:       "i20002",
 		ProjectID: proj.ID,
 		Kind:      store.TicketKindFeature,
 		Title:     "Rotate refresh tokens every 15m and retry once on 401 in the web client.",
@@ -394,7 +394,7 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(p.Text, "ticket: "+tk.SID) {
+	if !strings.Contains(p.Text, "ticket: "+store.TicketRef(tk)) {
 		t.Fatalf("prompt missing compiled packet header:\n%s", p.Text)
 	}
 	wantPath := "/work/.syre/tickets/" + tk.SID + "/" + repo.Name
@@ -455,7 +455,7 @@ func TestTicketPacketAndCommentsREST(t *testing.T) {
 	if err := json.UnmarshalRead(resp.Body, &pktResp, protocol.JSONOptions); err != nil {
 		t.Fatal(err)
 	}
-	if pktResp.Packet.TicketSID != tk.SID || !strings.Contains(pktResp.Text, "Add metrics") || pktResp.Tokens <= 0 || pktResp.Tokens > protocol.PacketMaxTokens {
+	if pktResp.Packet.TicketSID != store.TicketRef(tk) || !strings.Contains(pktResp.Text, "Add metrics") || pktResp.Tokens <= 0 || pktResp.Tokens > protocol.PacketMaxTokens {
 		t.Fatalf("unexpected packet response: %+v", pktResp)
 	}
 
@@ -523,7 +523,7 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 
 	// Blocker A is done with an unmerged branch recorded on its latest task.
 	blocker, err := th.st.CreateTicket(ctx, store.Ticket{
-		SID:       "tk-fnwgh",
+		SID:       "ifnwgh",
 		ProjectID: proj.ID,
 		Kind:      store.TicketKindBug,
 		Title:     "Fix Add",
@@ -536,7 +536,7 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 		TicketID:     blocker.ID,
 		RepoID:       repo.ID,
 		BaseBranch:   "main",
-		TargetBranch: "syre/tk-fnwgh",
+		TargetBranch: "syre/ifnwgh",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -548,7 +548,7 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 		Status:   protocol.TaskStatusCompleted,
 		TicketID: blocker.ID,
 		RepoID:   repo.ID,
-		Branch:   "syre/tk-fnwgh",
+		Branch:   "syre/ifnwgh",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -556,14 +556,14 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 		RepoName:     "demo",
 		CheckoutPath: "/work/demo",
 		WorktreePath: "/work/.syre/tickets/tk-fnwgh/demo",
-		Branch:       "syre/tk-fnwgh",
+		Branch:       "syre/ifnwgh",
 	}}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Dependent ticket B blocked by A on the same repo.
 	dep, err := th.st.CreateTicket(ctx, store.Ticket{
-		SID:       "tk-30002",
+		SID:       "i30002",
 		ProjectID: proj.ID,
 		Kind:      store.TicketKindFeature,
 		Title:     "Add Sub function to calc package.",

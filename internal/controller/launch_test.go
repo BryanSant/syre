@@ -273,7 +273,7 @@ func TestAddLocalStartsSyredInstall(t *testing.T) {
 		return nil
 	}
 	code, body := lt.do(t, http.MethodPost, "/api/workers/local")
-	if code != http.StatusAccepted || body["state"] != "starting" || body["worker_id"] != localID || !strings.HasPrefix(body["worker_sid"].(string), "m-") {
+	if code != http.StatusAccepted || body["state"] != "starting" || body["worker_id"] != localID || !strings.HasPrefix(body["worker_sid"].(string), "m") {
 		t.Fatalf("add local: %d %v", code, body)
 	}
 	waitFor(t, 5*time.Second, "local daemon to connect", func() bool { return lt.srv.hub.IsWorkerConnected(localID) })
@@ -434,7 +434,7 @@ func TestSSHBootstrapRecordsLaunch(t *testing.T) {
 	}
 	w := lt.worker(t, remoteID)
 	if w.Launch != store.LaunchSSH || w.SSHTarget != "me@box" ||
-		w.OS != "windows" || w.Status != "offline" || !strings.HasPrefix(w.SID, "m-") {
+		w.OS != "windows" || w.Status != "offline" || !strings.HasPrefix(w.SID, "m") {
 		t.Fatalf("recorded worker = %+v", w)
 	}
 	// A Windows logon task with nobody logged on: say it starts at the next login.

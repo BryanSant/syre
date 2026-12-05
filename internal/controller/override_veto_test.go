@@ -146,7 +146,7 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("request_override: %v %+v", err, res)
 	}
-	if txt := toolText(res); !strings.Contains(txt, "o-") || !strings.Contains(txt, "Needs you") || !strings.Contains(txt, "Don't act as if it were approved") {
+	if txt := toolText(res); !strings.Contains(txt, "Override request o") || !strings.Contains(txt, "Needs you") || !strings.Contains(txt, "Don't act as if it were approved") {
 		t.Fatalf("request_override reply: %s", txt)
 	}
 	code, raw := cs.api(t, http.MethodGet, "/api/overrides?status=pending", nil)
@@ -243,7 +243,7 @@ func TestOverrideHoldDeniedThenApprovedAndExpired(t *testing.T) {
 		if err := json.Unmarshal(raw, &o); code != 200 || err != nil {
 			t.Fatalf("create override: %d %s", code, raw)
 		}
-		if o.HoldID != hd.ID || o.WorkerID != "w1" || !strings.Contains(o.Consequences, hd.SID) || !strings.HasPrefix(o.SID, "o-") {
+		if o.HoldID != hd.ID || o.WorkerID != "w1" || !strings.Contains(o.Consequences, hd.SID) || !strings.HasPrefix(o.SID, "o") {
 			t.Fatalf("hold override: %+v", o)
 		}
 		return o
@@ -347,7 +347,7 @@ func TestVetoAcknowledgedOnTheAgentsNextTurn(t *testing.T) {
 		t.Fatalf("veto: %d %s", code, raw)
 	}
 	v := mustVeto(t, cs.st)
-	if !v.Open() || v.TaskID != task.ID || v.ChatID != o.orch.ID || v.Reason != "wrong_machine" || v.Note != "use the build box" || !strings.HasPrefix(v.SID, "v-") {
+	if !v.Open() || v.TaskID != task.ID || v.ChatID != o.orch.ID || v.Reason != "wrong_machine" || v.Note != "use the build box" || !strings.HasPrefix(v.SID, "v") {
 		t.Fatalf("tracked veto: %+v", v)
 	}
 

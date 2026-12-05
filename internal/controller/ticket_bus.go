@@ -58,6 +58,9 @@ func asTicketError(err error) *TicketError {
 	if errors.Is(err, store.ErrCycle) {
 		return ticketErrf(ErrCodeCycle, "remove the circular parent or blocked_by reference", "%v", err)
 	}
+	if errors.Is(err, store.ErrDuplicate) {
+		return ticketErrf(ErrCodeDuplicate, "use the existing ticket or pick a different external_id", "%v", err)
+	}
 	if errors.Is(err, store.ErrInvalidWork) || errors.Is(err, signals.ErrInvalid) {
 		return ticketErrf(ErrCodeInvalid, "check the argument values against ticket_schema", "%v", err)
 	}
@@ -73,6 +76,7 @@ const (
 	ErrCodeResolutionRequired = "resolution_required"
 	ErrCodeThrottled          = "progress_throttled"
 	ErrCodeCycle              = "cycle"
+	ErrCodeDuplicate          = "duplicate"
 	ErrCodeNoCandidates       = "no_candidates"
 	ErrCodeForbidden          = "forbidden"
 )
@@ -210,6 +214,8 @@ type UpstreamContext struct {
 type TicketSummary struct {
 	ID         string             `json:"id"`
 	SID        string             `json:"sid"`
+	Slug       string             `json:"slug"`
+	ExternalID string             `json:"external_id,omitempty"`
 	Ref        string             `json:"ref"`
 	Project    string             `json:"project"`
 	Kind       string             `json:"kind"`
@@ -287,6 +293,7 @@ type TicketCreateItem struct {
 	Project    string   `json:"project,omitempty"`
 	Title      string   `json:"title"`
 	Slug       string   `json:"slug,omitempty"`
+	ExternalID string   `json:"external_id,omitempty"`
 	Kind       string   `json:"kind,omitempty"`
 	Priority   string   `json:"priority,omitempty"`
 	Status     string   `json:"status,omitempty"`
@@ -420,7 +427,7 @@ func (h *Hub) appendTicketEvent(ctx context.Context, ticketID string, c TicketCa
 func (h *Hub) resolveTicketRef(ctx context.Context, ref string) (store.Ticket, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return store.Ticket{}, ticketErrf(ErrCodeInvalid, "pass a ticket ID or reference such as tk-7qk3m", "ticket id is required")
+		return store.Ticket{}, ticketErrf(ErrCodeInvalid, "pass a ticket ID or reference such as I7QK3M-auth-fix", "ticket id is required")
 	}
 	tk, err := h.store.GetTicketByRef(ctx, ref)
 	if err != nil {
@@ -522,6 +529,8 @@ func summarizeTicket(tk store.Ticket, projName string, blocked bool) TicketSumma
 	return TicketSummary{
 		ID:         tk.ID,
 		SID:        tk.SID,
+		Slug:       tk.Slug,
+		ExternalID: tk.ExternalID,
 		Ref:        store.TicketRef(tk),
 		Project:    projName,
 		Kind:       tk.Kind,
@@ -1012,6 +1021,7 @@ func (h *Hub) TicketCreate(ctx context.Context, c TicketCaller, items []TicketCr
 			Kind:       it.Kind,
 			Title:      it.Title,
 			Slug:       it.Slug,
+			ExternalID: it.ExternalID,
 			Body:       body,
 			Acceptance: acc,
 			Labels:     it.Labels,
@@ -1067,7 +1077,12 @@ func (h *Hub) TicketUpdate(ctx context.Context, c TicketCaller, updates []Ticket
 			case "title":
 				tk.Title = strVal
 			case "slug":
+				if strings.TrimSpace(strVal) == "" {
+					return results, ticketErrf(ErrCodeInvalid, "provide a non-empty slug (1-4 lowercase words, max 24 chars)", "slug is required and cannot be empty")
+				}
 				tk.Slug = strVal
+			case "external_id":
+				tk.ExternalID = strings.TrimSpace(strVal)
 			case "priority":
 				tk.Priority = strVal
 			case "kind":
@@ -1087,7 +1102,7 @@ func (h *Hub) TicketUpdate(ctx context.Context, c TicketCaller, updates []Ticket
 			case "status":
 				return results, ticketErrf(ErrCodeInvalid, "use ticket_transition to change status", "status cannot be changed with ticket_update")
 			default:
-				return results, ticketErrf(ErrCodeInvalid, "supported fields: title, slug, priority, kind, assignee, parent", "unknown field %q", k)
+				return results, ticketErrf(ErrCodeInvalid, "supported fields: title, slug, external_id, priority, kind, assignee, parent", "unknown field %q", k)
 			}
 		}
 		if u.Body != nil {
@@ -1849,7 +1864,7 @@ func matchesTicketQuery(tk store.Ticket, pq parsedTicketQuery, blocked bool, byI
 		}
 	}
 	if len(pq.terms) > 0 {
-		haystack := strings.ToLower(tk.Title + " " + tk.Body + " " + tk.SID + " " + tk.Slug + " " + tk.DisplayID)
+		haystack := strings.ToLower(tk.Title + " " + tk.Body + " " + tk.SID + " " + tk.Slug + " " + tk.ExternalID + " " + tk.DisplayID + " " + store.TicketRef(tk))
 		for _, term := range pq.terms {
 			if !strings.Contains(haystack, term) {
 				return false
@@ -1877,7 +1892,7 @@ func hasAncestorRef(tk store.Ticket, base string, byID map[string]store.Ticket) 
 		if !ok {
 			return false
 		}
-		if p.ID == base || strings.EqualFold(p.SID, base) || strings.EqualFold(p.DisplayID, base) {
+		if p.ID == base || strings.EqualFold(p.SID, base) || strings.EqualFold(p.DisplayID, base) || (p.ExternalID != "" && strings.EqualFold(p.ExternalID, base)) {
 			return true
 		}
 		cur = p.ParentID

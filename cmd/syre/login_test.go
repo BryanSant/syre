@@ -130,7 +130,7 @@ func TestLoginApprovedInBrowserSavesCredential(t *testing.T) {
 	if err := <-approved; err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "/approve/") || !strings.Contains(out.String(), "Signed in to "+hub+" as build box (dv-") {
+	if !strings.Contains(out.String(), "/approve/") || !strings.Contains(out.String(), "Signed in to "+hub+" as build box (dv") {
 		t.Fatalf("output:\n%s", out.String())
 	}
 	// Later commands use the saved credential automatically.

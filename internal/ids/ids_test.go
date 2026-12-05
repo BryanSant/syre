@@ -20,24 +20,32 @@ func TestUUIDIsV7AndOrdered(t *testing.T) {
 
 func TestNewFormatAndParse(t *testing.T) {
 	for _, k := range Kinds {
-		id, err := New(k, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, sfx, ok := Parse(id)
-		if !ok || got != k || len(sfx) != SuffixLength {
-			t.Fatalf("New(%s) = %q; Parse = %v %q %v", k, id, got, sfx, ok)
-		}
-		if !Valid(k, id) || Valid(Chat, "t-7qk3m") {
-			t.Fatalf("Valid mismatch for %q", id)
+		for range 20 {
+			id, err := New(k, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, sfx, ok := Parse(id)
+			if !ok || got != k || len(sfx) != SuffixLength {
+				t.Fatalf("New(%s) = %q; Parse = %v %q %v", k, id, got, sfx, ok)
+			}
+			if !Valid(k, id) || Valid(Chat, "t7qk3m") {
+				t.Fatalf("Valid mismatch for %q", id)
+			}
 		}
 	}
-	for _, bad := range []string{"", "T-7QK3M", "task-7qk3m", "t-7qk3", "t-7qk3i", "x-7qk3m", "abc-7qk3m", "75cca373-29b6-4692-840b-bd942267949f"} {
+	for _, bad := range []string{
+		"", "T7QK3M", "t-7qk3m", "tk-7qk3m", "i-7qk3m", "task-7qk3m", "t7qk3", "t7qk3i",
+		"x7qk3m", "abc7qk3m", "mc7qkm", "75cca373-29b6-4692-840b-bd942267949f",
+	} {
 		if _, _, ok := Parse(bad); ok {
 			t.Errorf("Parse(%q) accepted", bad)
 		}
 	}
-	if !Valid(Project, DefaultProjectSID) {
+	if got, sfx, ok := Parse("i7qk3m"); !ok || got != Ticket || sfx != "7qk3m" {
+		t.Fatalf("Parse(i7qk3m) = %v %q %v, want Ticket 7qk3m true", got, sfx, ok)
+	}
+	if !Valid(Project, DefaultProjectSID) || DefaultProjectSID != "p00000" {
 		t.Fatalf("default project sid invalid: %s", DefaultProjectSID)
 	}
 	if !IsUUIDv7(DefaultProjectID) {
@@ -68,12 +76,13 @@ func TestLowEntropy(t *testing.T) {
 	}
 }
 
-// The UI shows IDs uppercase; a pasted one names the same record (SYR-B98N4).
+// Output shows IDs uppercase; a pasted one names the same record (SYR-B98N4).
 func TestNormalize(t *testing.T) {
 	for in, want := range map[string]string{
-		"T-81WCJ":                              "t-81wcj",
-		"t-81wcj":                              "t-81wcj",
-		"C-YvP2F":                              "c-yvp2f",
+		"T81WCJ":                               "t81wcj",
+		"t81wcj":                               "t81wcj",
+		"I7QK3M":                               "i7qk3m",
+		"CYvP2F":                               "cyvp2f",
 		"SYR-3N286":                            "SYR-3N286", // an external ref, not ours
 		"0193b6a2-7c1e-7a3b-9c2d-1e2f3a4b5c6d": "0193b6a2-7c1e-7a3b-9c2d-1e2f3a4b5c6d",
 		"":                                     "",

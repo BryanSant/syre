@@ -4,17 +4,19 @@ import { FleetStore } from '../core/state/fleet.store';
 import { DecisionsStore } from '../core/state/decisions.store';
 import { WorkStore } from '../core/state/work.store';
 import { IconComponent } from '../shared/icon.component';
+import { TicketIdComponent } from '../shared/ticket-id.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { VIEWS } from '../app.routes';
 import { TicketStore } from '../core/state/ticket.store';
-import { ticketLabel } from '../core/models/ticket-label';
+import { displayId, ticketInternalNote, ticketLabel } from '../core/models/ticket-label';
 import { ViewUiStore } from './view-ui.store';
 import { EntryContext, viewContext } from './session-entry';
-import { displayId } from '../core/models/ticket-label';
 
 interface Item {
   id: string;
   group: string;
+  ticketRef?: string;
+  ticketNote?: string;
   label: string;
   sub?: string;
   icon: string;
@@ -27,7 +29,7 @@ interface Item {
   selector: 'sy-quick-palette',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, ModalDialogComponent],
+  imports: [IconComponent, TicketIdComponent, ModalDialogComponent],
   template: `
     <app-modal-dialog label="Search and commands" align="top" panelClass="w-full max-w-xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] overflow-hidden" (close)="close.emit()">
       <div class="p-2.5 border-b border-[var(--sy-hairline)]">
@@ -70,6 +72,9 @@ interface Item {
             (click)="run(it)"
           >
             <app-icon [name]="it.icon" [size]="14" />
+            @if (it.ticketRef) {
+              <sy-ticket-id class="fs-11.5 text-[var(--sy-text-muted)]" [label]="it.ticketRef" [note]="it.ticketNote" />
+            }
             <span class="truncate text-[var(--sy-text)]">{{ it.label }}</span>
             @if (it.sub) {
               <span class="truncate fs-11.5 text-[var(--sy-text-muted)]">{{ it.sub }}</span>
@@ -125,11 +130,14 @@ export class QuickPaletteComponent {
       .slice(0, 60);
     for (const t of open) {
       const label = ticketLabel(t);
+      const note = ticketInternalNote(t);
       out.push({
         id: `t-${t.id}`,
         group: 'Tickets',
-        label: `${label} ${t.title}`,
-        sub: [label !== displayId(t.sid) ? displayId(t.sid) : '', t.status, t.priority].filter(Boolean).join(' · '),
+        ticketRef: label,
+        ticketNote: note,
+        label: t.title,
+        sub: [note, t.status, t.priority].filter(Boolean).join(' · '),
         icon: 'list-todo',
         run: go(['/plan', t.sid]),
       });
@@ -178,7 +186,7 @@ export class QuickPaletteComponent {
   readonly items = computed(() => {
     const q = this.query().trim().toLowerCase();
     if (!q) return this.all();
-    return this.all().filter((i) => `${i.label} ${i.sub ?? ''} ${i.group}`.toLowerCase().includes(q));
+    return this.all().filter((i) => `${i.ticketRef ?? ''} ${i.label} ${i.sub ?? ''} ${i.group}`.toLowerCase().includes(q));
   });
 
   onKey(ev: KeyboardEvent): void {

@@ -147,6 +147,9 @@ func renderTicketDetailHead(d *TicketDetail) string {
 	var b strings.Builder
 	b.WriteString(renderTicketSummaryLine(d.TicketSummary) + "\n")
 	meta := []string{"project " + d.Project}
+	if ext := store.TicketDisplayID(d.Ticket); !strings.EqualFold(ext, d.Ticket.SID) {
+		meta = append(meta, "syre "+strings.ToUpper(d.Ticket.SID))
+	}
 	if d.Ticket.Assignee != "" {
 		meta = append(meta, "assignee "+d.Ticket.Assignee)
 	}

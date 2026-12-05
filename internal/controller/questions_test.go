@@ -179,12 +179,12 @@ func TestQuestionQueueOrderAndDedupe(t *testing.T) {
 
 func TestDetectRefsAndEnrichWithFakeKa(t *testing.T) {
 	t.Parallel()
-	refs := detectRefs("Accept the shortened exit criteria on JK-ABC12? See PR #123, internal/controller/questions.go:42 and t-7qk3m.", "c-w47xk")
+	refs := detectRefs("Accept the shortened exit criteria on JK-ABC12? See PR #123, internal/controller/questions.go:42 and t7qk3m.", "cw47xk")
 	var kinds []string
 	for _, r := range refs {
 		kinds = append(kinds, r.Kind+":"+r.Ref)
 	}
-	want := "ticket:JK-ABC12 pr:#123 task:t-7qk3m chat:c-w47xk file:internal/controller/questions.go"
+	want := "ticket:JK-ABC12 pr:#123 task:t7qk3m chat:cw47xk file:internal/controller/questions.go"
 	if strings.Join(kinds, " ") != want {
 		t.Fatalf("refs = %v", kinds)
 	}

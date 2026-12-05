@@ -4,6 +4,7 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
 import { IconComponent } from '../../shared/icon.component';
+import { TicketIdComponent } from '../../shared/ticket-id.component';
 import { PersonComponent } from '../../shared/person.component';
 import { ALL_MACHINES, MachineTarget } from '../../shared/machines/machine-target';
 import { MachineTargetPickerComponent } from '../../shared/machines/machine-target-picker.component';
@@ -27,15 +28,15 @@ function errText(err: unknown): string {
   selector: 'sy-ticket-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MachineTargetPickerComponent, PersonComponent],
+  imports: [IconComponent, TicketIdComponent, MachineTargetPickerComponent, PersonComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3" data-testid="ticket-panel" [attr.data-ticket]="ticket().sid">
       <div class="flex items-center gap-2">
         @if (ticket().ref?.url; as url) {
-          <a class="font-mono-ide fs-11 text-[var(--sy-text-muted)] hover:underline" data-testid="ticket-label" [href]="url" target="_blank" rel="noopener noreferrer" [attr.title]="internalNote() || null">{{ label() }}</a>
+          <a class="fs-11 text-[var(--sy-text-muted)] hover:underline" data-testid="ticket-label" [href]="url" target="_blank" rel="noopener noreferrer" [attr.title]="internalNote() || null"><sy-ticket-id [ticket]="ticket()" /></a>
         } @else {
-          <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]" data-testid="ticket-label" [attr.title]="internalNote() || null">{{ label() }}</span>
+          <sy-ticket-id class="fs-11 text-[var(--sy-text-muted)]" data-testid="ticket-label" [ticket]="ticket()" />
         }
         <span class="fs-10.5 font-semibold text-[var(--sy-text-secondary)]">{{ ticket().priority }}</span>
         <span class="fs-11 text-[var(--sy-text-muted)]">{{ ticket().status.replace('_', ' ') }}</span>
@@ -66,6 +67,22 @@ function errText(err: unknown): string {
           Work on it
         </button>
       </div>
+
+      <section class="grid grid-cols-2 gap-2" data-testid="ticket-identity">
+        <label class="block fs-11 text-[var(--sy-text-muted)]">Slug
+          <div class="mt-0.5 flex gap-1">
+            <input class="sy-field sy-field-sm flex-1 min-w-0 font-mono-ide" data-testid="ticket-slug-input" maxlength="24" [value]="slugDraft()" (input)="slugDraft.set($any($event.target).value)" (keydown.enter)="saveIdentity()" />
+          </div>
+        </label>
+        <label class="block fs-11 text-[var(--sy-text-muted)]">External ID
+          <div class="mt-0.5 flex gap-1">
+            <input class="sy-field sy-field-sm flex-1 min-w-0 font-mono-ide" data-testid="ticket-external-id-input" placeholder="e.g. PLAT-1043" [value]="externalIdDraft()" (input)="externalIdDraft.set($any($event.target).value)" (keydown.enter)="saveIdentity()" />
+            @if (identityDirty()) {
+              <button type="button" class="sy-btn sy-btn-sm" data-testid="ticket-identity-save" [disabled]="busy() || !slugDraft().trim()" (click)="saveIdentity()">Save</button>
+            }
+          </div>
+        </label>
+      </section>
 
       <section>
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Body</h3>
@@ -298,6 +315,8 @@ export class TicketPanelComponent {
   readonly packetText = signal('');
   readonly packetNote = signal('No packet yet.');
   readonly statusPick = signal<TicketStatus>('ready');
+  readonly slugDraft = signal('');
+  readonly externalIdDraft = signal('');
   readonly verify = signal('');
   readonly hintAgent = signal('');
   readonly hintModel = signal('');
@@ -354,6 +373,8 @@ export class TicketPanelComponent {
         this.loadedFor = id;
         const t = this.ticket();
         this.statusPick.set(t.status);
+        this.slugDraft.set(t.slug ?? '');
+        this.externalIdDraft.set(t.external_id ?? '');
         this.verify.set(t.verify_cmd ?? '');
         this.hintAgent.set(t.hints?.agent ?? '');
         this.hintModel.set(t.hints?.model ?? '');
@@ -444,6 +465,28 @@ export class TicketPanelComponent {
       machine: this.hintMachine().trim(),
     };
     await this.save({ hints });
+  }
+
+  identityDirty(): boolean {
+    const t = this.ticket();
+    return this.slugDraft().trim() !== (t.slug ?? '') || this.externalIdDraft().trim() !== (t.external_id ?? '');
+  }
+
+  async saveIdentity(): Promise<void> {
+    const slug = this.slugDraft().trim();
+    if (!slug) {
+      this.error.set('Slug is required');
+      return;
+    }
+    const patch: Partial<Ticket> = {};
+    const t = this.ticket();
+    if (slug !== (t.slug ?? '')) patch.slug = slug;
+    const ext = this.externalIdDraft().trim();
+    if (ext !== (t.external_id ?? '')) patch.external_id = ext;
+    if (Object.keys(patch).length === 0) return;
+    await this.save(patch);
+    this.slugDraft.set(this.ticket().slug ?? slug);
+    this.externalIdDraft.set(this.ticket().external_id ?? ext);
   }
 
   async saveVerify(): Promise<void> {

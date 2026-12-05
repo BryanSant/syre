@@ -83,7 +83,7 @@ func newAuditEnv(t *testing.T) *auditEnv {
 	}
 	_ = json.UnmarshalRead(resp.Body, &login)
 	env.user = login.User
-	if !strings.HasPrefix(env.user, "operator (dv-") {
+	if !strings.HasPrefix(env.user, "operator (dv") {
 		t.Fatalf("login user = %q", env.user)
 	}
 	for _, c := range resp.Cookies() {

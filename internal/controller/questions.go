@@ -1290,7 +1290,7 @@ func (h *Hub) endChatQuestions(ctx context.Context, chatID string, cancel bool, 
 	}
 }
 
-var syreTicketSIDRe = regexp.MustCompile(`(?i)\b(tk-[0-9a-hjkmnp-tv-z]{5,12})\b`)
+var syreTicketSIDRe = regexp.MustCompile(`(?i)\b(i[0-9a-hjkmnp-tv-z]{5,12})\b`)
 
 // isSettledTicketStatus reports whether a ticket status is terminal/settled for the
 // purpose of auto-expiring stale abandoned/prose questions.

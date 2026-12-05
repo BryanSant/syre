@@ -657,6 +657,8 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		ParentID     string                 `json:"parent_id"`
 		Kind         string                 `json:"kind"`
 		Title        string                 `json:"title"`
+		Slug         string                 `json:"slug"`
+		ExternalID   string                 `json:"external_id"`
 		Body         string                 `json:"body"`
 		Acceptance   []store.AcceptanceItem `json:"acceptance"`
 		Labels       []string               `json:"labels"`
@@ -692,6 +694,8 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		ParentID:     parentID,
 		Kind:         body.Kind,
 		Title:        body.Title,
+		Slug:         body.Slug,
+		ExternalID:   body.ExternalID,
 		Body:         body.Body,
 		Acceptance:   body.Acceptance,
 		Labels:       body.Labels,
@@ -777,6 +781,8 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 		ParentID     *string                 `json:"parent_id"`
 		Kind         *string                 `json:"kind"`
 		Title        *string                 `json:"title"`
+		Slug         *string                 `json:"slug"`
+		ExternalID   *string                 `json:"external_id"`
 		Body         *string                 `json:"body"`
 		Acceptance   *[]store.AcceptanceItem `json:"acceptance"`
 		Labels       *[]string               `json:"labels"`
@@ -813,6 +819,16 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Title != nil {
 		tk.Title = *body.Title
+	}
+	if body.Slug != nil {
+		if strings.TrimSpace(*body.Slug) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slug is required and cannot be empty"})
+			return
+		}
+		tk.Slug = *body.Slug
+	}
+	if body.ExternalID != nil {
+		tk.ExternalID = strings.TrimSpace(*body.ExternalID)
 	}
 	if body.Body != nil {
 		tk.Body = *body.Body

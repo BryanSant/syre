@@ -224,8 +224,8 @@ func (h *Hub) AddTicketBusTools(srv *mcp.Server, opts TicketMCPOptions) {
 		})
 	}
 
-	idProp := tsStr("ticket ID, SID, or ID-slug reference (e.g. tk-7qk3m or tk-7qk3m-auth-fix)")
-	queryProp := tsStr("filter query, e.g. `project:syre kind:bug -label:wip priority:P0,P1 is:ready epic:tk-abc12 free text`")
+	idProp := tsStr("ticket ID, SID, external ID, or ID-slug reference (e.g. I7QK3M, I7QK3M-auth-fix, or PLAT-1043-auth-fix)")
+	queryProp := tsStr("filter query, e.g. `project:syre kind:bug -label:wip priority:P0,P1 is:ready epic:I7QK3M free text`")
 
 	addTool("ticket_next",
 		"Atomically find and claim the best ready, unblocked, unclaimed ticket (highest priority, oldest first). Returns a token-budgeted context digest including upstream blocker decisions/resolutions. Pass claim=false to peek.",
@@ -318,9 +318,10 @@ func (h *Hub) AddTicketBusTools(srv *mcp.Server, opts TicketMCPOptions) {
 		})
 
 	createItemSchema := tsObj(ticketSchemaObj{
-		"project":    tsStr("project name, SID, or ID"),
-		"title":      tsStr("one-line ticket title"),
-		"slug":       tsStr("2-4 lowercase words naming the work (max 24 chars), e.g. auth-retry"),
+		"project":     tsStr("project name, SID, or ID"),
+		"title":       tsStr("one-line ticket title"),
+		"slug":        tsStr("1-4 lowercase words naming the work (max 24 chars), e.g. auth-retry; auto-derived from title if omitted"),
+		"external_id": tsStr("optional external issue ID (e.g. Jira PLAT-1043, Linear ENG-42); unique per project"),
 		"kind":       tsEnum("initiative and epic are containers", store.TicketKinds),
 		"priority":   tsEnum("P0 urgent .. P3 someday", store.TicketPriorities),
 		"status":     tsEnum("default ready", store.TicketStatuses),
@@ -368,14 +369,14 @@ func (h *Hub) AddTicketBusTools(srv *mcp.Server, opts TicketMCPOptions) {
 		"acceptance": tsStrs(""),
 	})
 	addTool("ticket_update",
-		"Batch-patch tickets: set scalar fields (title, slug, priority, kind, assignee, parent), add/remove list items, or replace body. Use ticket_transition for status changes.",
+		"Batch-patch tickets: set scalar fields (title, slug, external_id, priority, kind, assignee, parent), add/remove list items, or replace body. Use ticket_transition for status changes.",
 		tsObj(ticketSchemaObj{
 			"updates": ticketSchemaObj{
 				"type":     "array",
 				"minItems": 1,
 				"items": tsObj(ticketSchemaObj{
 					"id":     idProp,
-					"set":    ticketSchemaObj{"type": "object", "description": "title, slug, priority, kind, assignee, parent"},
+					"set":    ticketSchemaObj{"type": "object", "description": "title, slug, external_id, priority, kind, assignee, parent"},
 					"add":    listOps,
 					"remove": listOps,
 					"body":   tsStr("replacement markdown description"),

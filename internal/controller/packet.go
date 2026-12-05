@@ -157,7 +157,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts P
 				continue
 			}
 			if iface := h.latestTicketInterfaceDigest(ctx, blocker.ID); iface != "" {
-				contracts = append(contracts, fmt.Sprintf("%s (done): %s", blocker.SID, iface))
+				contracts = append(contracts, fmt.Sprintf("%s (done): %s", store.TicketRef(blocker), iface))
 			}
 		}
 	}
@@ -167,7 +167,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts P
 	verifyCmd := formatVerifyLine(resolveVerifySteps(tk.VerifyCmd, proj.VerifyCmd, verifyRepos))
 
 	return protocol.DispatchPacket{
-		TicketSID:    tk.SID,
+		TicketSID:    store.TicketRef(tk),
 		Project:      strings.TrimSpace(proj.Name),
 		Repos:        repos,
 		Stacked:      stacked,

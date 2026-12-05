@@ -10,7 +10,7 @@ export const SID_PREFIXES = [
   'm', // machine
   'p', // project
   'r', // repo
-  'tk', // ticket
+  'i', // issue (ticket)
   'h', // hold
   'rq', // user request
   'q', // question
@@ -20,12 +20,15 @@ export const SID_PREFIXES = [
   'dv', // device credential
   'pc', // pairing code
   'mc', // machine credential
+  'dr', // policy directive
+  'pp', // policy proposal
 ] as const;
 
 export type SidPrefix = (typeof SID_PREFIXES)[number];
 
-const SID_PREFIX_SET: ReadonlySet<string> = new Set<string>(SID_PREFIXES);
-const SID_RE = /^([a-z]{1,2})-([0-9a-z]+)$/;
+const TWO_LETTER_PREFIXES: ReadonlySet<string> = new Set(SID_PREFIXES.filter((p) => p.length === 2));
+const ONE_LETTER_PREFIXES: ReadonlySet<string> = new Set(SID_PREFIXES.filter((p) => p.length === 1));
+const SUFFIX_RE = /^[0-9a-hjkmnp-tv-z]{5,12}$/;
 
 export interface ParsedSid {
   prefix: SidPrefix;
@@ -33,38 +36,66 @@ export interface ParsedSid {
 }
 
 /**
- * Splits a user-facing short ID (e.g. `t-7qk3m`, `m-k4n8p`) into its kind prefix and suffix.
- * Any case: the UI shows IDs uppercase (T-7QK3M), so a pasted one is the same ID.
+ * Splits a user-facing short ID (e.g. `i7qk3m`, `t7qk3m`, `mk4n8p`) into its kind prefix and suffix.
+ * Two-letter prefixes are checked before one-letter prefixes; no hyphen separates prefix and suffix.
+ * Any case: output shows IDs uppercase (I7QK3M), so a pasted one is the same ID.
  */
 export function parseSid(value: string): ParsedSid | null {
-  const m = SID_RE.exec(value.toLowerCase());
-  if (!m) return null;
-  const prefix = m[1];
-  if (!SID_PREFIX_SET.has(prefix)) return null;
-  return { prefix: prefix as SidPrefix, suffix: m[2] };
+  const low = value.toLowerCase();
+  for (const plen of [2, 1] as const) {
+    if (low.length < plen + 5) continue;
+    const prefix = low.slice(0, plen);
+    const suffix = low.slice(plen);
+    if (!SUFFIX_RE.test(suffix)) continue;
+    if (plen === 2) {
+      if (TWO_LETTER_PREFIXES.has(prefix)) return { prefix: prefix as SidPrefix, suffix };
+    } else if (ONE_LETTER_PREFIXES.has(prefix)) {
+      if (TWO_LETTER_PREFIXES.has(prefix + suffix[0])) return null;
+      return { prefix: prefix as SidPrefix, suffix };
+    }
+  }
+  return null;
+}
+
+/**
+ * If value is an issue ID-slug reference (e.g. `I7QK3M-auth-retry` or `i7qk3m-auth-retry`),
+ * strips the trailing slug and returns the bare lowercase issue SID (`i7qk3m`).
+ * Otherwise returns value unchanged.
+ */
+export function stripIssueSlug(value: string): string {
+  const dash = value.indexOf('-');
+  if (dash > 0) {
+    const head = value.slice(0, dash);
+    const parsed = parseSid(head);
+    if (parsed?.prefix === 'i') return head.toLowerCase();
+  }
+  return value;
 }
 
 /**
  * Resolves a view-agnostic `/<sid>` short link to its canonical view route.
+ * Accepts `/i7qk3m` (or `/i7qk3m-some-slug`, redirecting to the ID-only `/plan/i7qk3m`).
  * Returns `null` when `sid` is not a recognized short ID.
  */
 export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}): string | null {
-  const parsed = parseSid(sid);
+  const clean = stripIssueSlug(sid);
+  const parsed = parseSid(clean);
   if (!parsed) return null;
-  sid = sid.toLowerCase(); // routes and links are lowercase
+  const canonical = clean.toLowerCase(); // routes and links are lowercase
   const phone = options.phone === true;
   switch (parsed.prefix) {
     case 't':
     case 'c':
-      return phone ? `/inbox/${sid}` : `/work/${sid}`;
+      return phone ? `/inbox/${canonical}` : `/work/${canonical}`;
     case 'm':
-      return `/fleet/${sid}`;
+      return `/fleet/${canonical}`;
     case 'mc':
       return '/fleet';
+    case 'i':
+      return phone ? '/inbox' : `/plan/${canonical}`;
     case 'rv':
     case 'p':
     case 'r':
-    case 'tk':
       return phone ? '/inbox' : '/plan';
     case 'q':
     case 'rq':
@@ -73,16 +104,19 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
     case 'h':
     case 'dv':
     case 'pc':
+    case 'dr':
+    case 'pp':
       return phone ? '/inbox' : '/work';
   }
 }
 
 /**
- * A route's sid in the form records carry: lowercase when it is a short ID in any case
- * (/work/T-7QK3M opens t-7qk3m), else unchanged.
+ * A route's sid in the form records carry: lowercase bare ID when it is a short ID
+ * (or issue ID-slug) in any case (/plan/I7QK3M-foo opens i7qk3m), else unchanged.
  */
 export function routeSid(value: string): string {
-  return parseSid(value) ? value.toLowerCase() : value;
+  const clean = stripIssueSlug(value);
+  return parseSid(clean) ? clean.toLowerCase() : value;
 }
 
 /** Builds a shareable view-agnostic short link (`<origin>/<sid>`). */
@@ -90,10 +124,10 @@ export function sidUrl(sid: string, origin = typeof location === 'undefined' ? '
   return `${origin.replace(/\/+$/, '')}/${sid}`;
 }
 
-/** Matches a single top-level `/<sid>` segment for any known short ID prefix. */
+/** Matches a single top-level `/<sid>` segment for any known short ID prefix (or issue ID-slug). */
 export function sidMatcher(segments: UrlSegment[]): UrlMatchResult | null {
   if (segments.length !== 1) return null;
   const seg = segments[0];
-  if (!parseSid(seg.path)) return null;
+  if (!parseSid(stripIssueSlug(seg.path))) return null;
   return { consumed: segments, posParams: { sid: seg } };
 }

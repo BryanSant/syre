@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/KanArtist/ka/pkg/kaspec"
 )
 
@@ -280,7 +281,8 @@ type TicketHints struct {
 type Ticket struct {
 	ID           string           `json:"id"`
 	SID          string           `json:"sid"`
-	Slug         string           `json:"slug,omitempty"`
+	Slug         string           `json:"slug"`
+	ExternalID   string           `json:"external_id,omitempty"`
 	ProjectID    string           `json:"project_id"`
 	ParentID     string           `json:"parent_id,omitempty"`
 	Kind         string           `json:"kind"`
@@ -310,18 +312,23 @@ type Ticket struct {
 	Ref *ExternalRef `json:"ref,omitzero"`
 }
 
-// TicketDisplayID is the ID shown to people: the primary external ref's, else SID.
+// TicketDisplayID is the ID prefix shown in output: ExternalID (or primary external ref),
+// else uppercase SID (e.g. PLAT-1043 or I7QK3M). URLs keep lowercase SID.
 func TicketDisplayID(t Ticket) string {
-	if t.DisplayID != "" {
-		return t.DisplayID
+	if t.ExternalID != "" {
+		return t.ExternalID
 	}
 	if t.Ref != nil && t.Ref.ExternalID != "" {
 		return t.Ref.ExternalID
 	}
-	return t.SID
+	if t.DisplayID != "" && !strings.EqualFold(t.DisplayID, t.SID) {
+		return t.DisplayID
+	}
+	return strings.ToUpper(t.SID)
 }
 
-// TicketRef returns the human-readable reference for t: DisplayID + "-" + Slug when Slug is set.
+// TicketRef returns the canonical user- and agent-facing reference for t:
+// DisplayID + "-" + Slug (e.g. I7QK3M-auth-retry or PLAT-1043-auth-retry).
 func TicketRef(t Ticket) string {
 	id := TicketDisplayID(t)
 	if t.Slug != "" {
@@ -330,57 +337,45 @@ func TicketRef(t Ticket) string {
 	return id
 }
 
-// ParseTicketRefID strips an optional trailing slug from a ticket reference
-// (e.g. "tk-7qk3m-compiler-warnings" -> "tk-7qk3m", "SYR-7QK3M-foo" -> "SYR-7QK3M").
-// UUIDs and bare IDs/SIDs are returned unchanged.
+// ParseTicketRefID extracts the canonical lookup key from a ticket reference:
+//   - UUIDv7 strings are returned unchanged.
+//   - Syre issue references (e.g. "i7qk3m", "I7QK3M", "I7QK3M-compiler-warnings")
+//     have any trailing "-<slug>" stripped and are lowercased to the stored SID.
+//   - Anything else (e.g. external IDs like "PLAT-1043" or "PLAT-1043-auth-retry")
+//     is returned trimmed so the store can match exact or prefix external IDs.
 func ParseTicketRefID(ref string) string {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return ""
 	}
-	// UUIDs (36 chars with 4 hyphens) should not be stripped.
 	if len(ref) == 36 && ref[8] == '-' && ref[13] == '-' && ref[18] == '-' && ref[23] == '-' {
 		return ref
 	}
-	// SIDs look like "tk-xxxxx" (2-letter prefix + "-" + 5 base32 chars) or external refs like "SYR-7QK3M".
-	// If there is a second hyphen, everything after it is the slug.
-	first := strings.IndexByte(ref, '-')
-	if first <= 0 {
-		return ref
+	head, _, _ := strings.Cut(ref, "-")
+	if low := strings.ToLower(head); ids.Valid(ids.Ticket, low) {
+		return low
 	}
-	rest := ref[first+1:]
-	second := strings.IndexByte(rest, '-')
-	if second <= 0 {
-		return ref
-	}
-	return ref[:first+1+second]
+	return ref
 }
 
-// NormalizeTicketSlug sanitizes a slug to lowercase [a-z0-9-] up to 24 chars, or derives one from title.
-func NormalizeTicketSlug(slug, title string) string {
-	src := strings.TrimSpace(slug)
-	if src == "" {
-		src = strings.TrimSpace(title)
-	}
-	if src == "" {
-		return ""
-	}
-	var b strings.Builder
-	prevDash := true
-	for _, r := range strings.ToLower(src) {
-		switch {
-		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
-			b.WriteRune(r)
-			prevDash = false
-		case !prevDash:
-			b.WriteByte('-')
-			prevDash = true
+// NormalizeTicketSlug validates an explicit slug via kaspec.NormalizeSlug (1-4 lowercase
+// words, <= 24 chars, accent-folded), or derives one from title via kaspec.DeriveSlug
+// with a deterministic fallback so the result is always valid and non-empty.
+func NormalizeTicketSlug(slug, title, fallbackKind string) (string, error) {
+	if s := strings.TrimSpace(slug); s != "" {
+		norm, err := kaspec.NormalizeSlug(s)
+		if err != nil {
+			return "", fmt.Errorf("%w: invalid slug: %v (%s)", ErrInvalidWork, err, kaspec.SlugRule)
 		}
-		if b.Len() >= 24 {
-			break
-		}
+		return norm, nil
 	}
-	return strings.Trim(b.String(), "-")
+	if derived := kaspec.DeriveSlug(title); derived != "" {
+		return derived, nil
+	}
+	if fb := kaspec.DeriveSlug(fallbackKind); fb != "" {
+		return fb, nil
+	}
+	return "issue", nil
 }
 
 // Attempt is one loop iteration of a ticket or an ad-hoc task.
@@ -470,7 +465,12 @@ func NormalizeAndValidateTicket(t *Ticket) error {
 	if !ValidAutonomyApprovalMode(t.Autonomy.ApprovalMode) {
 		return fmt.Errorf("%w: unknown autonomy.approval_mode %q", ErrInvalidWork, t.Autonomy.ApprovalMode)
 	}
-	t.Slug = NormalizeTicketSlug(t.Slug, t.Title)
+	slug, err := NormalizeTicketSlug(t.Slug, t.Title, t.Kind)
+	if err != nil {
+		return err
+	}
+	t.Slug = slug
+	t.ExternalID = strings.TrimSpace(t.ExternalID)
 	t.Assignee = strings.TrimSpace(t.Assignee)
 	t.SteeringNote = strings.TrimSpace(t.SteeringNote)
 	if t.QueueRank < 0 {

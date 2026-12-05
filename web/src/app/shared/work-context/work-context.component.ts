@@ -5,6 +5,7 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
 import { phoneSignal } from '../../views/media';
 import { IconComponent } from '../icon.component';
+import { TicketIdComponent } from '../ticket-id.component';
 import { MachineTargetPickerComponent } from '../machines/machine-target-picker.component';
 import {
   PhoneScreen,
@@ -45,7 +46,7 @@ import { ticketLabel, ticketMatchesId } from '../../core/models/ticket-label';
   selector: 'sy-work-context',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MachineTargetPickerComponent],
+  imports: [IconComponent, TicketIdComponent, MachineTargetPickerComponent],
   template: `
     @if (summary().length > 0) {
       <div class="flex flex-wrap items-center gap-1 pb-1 fs-12.5" data-testid="wc-summary" aria-label="Work context">
@@ -161,7 +162,7 @@ import { ticketLabel, ticketMatchesId } from '../../core/models/ticket-label';
             <div class="flex flex-col" role="list" aria-label="Work items" data-testid="wc-work-options">
               @for (t of workMatches(); track t.id) {
                 <button type="button" role="listitem" class="sy-menu-item items-center py-1" [attr.data-testid]="'wc-work-' + t.sid" (click)="pickTicket(t.id)">
-                  <span class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)] shrink-0">{{ labelOf(t) }}</span>
+                  <sy-ticket-id class="fs-11.5 text-[var(--sy-text-secondary)]" [ticket]="t" />
                   <span class="truncate">{{ t.title }}</span>
                   <span class="ml-auto fs-11 text-[var(--sy-text-muted)] shrink-0">{{ t.kind }}</span>
                 </button>
@@ -324,9 +325,9 @@ export class WorkContextComponent {
   });
   readonly project = computed(() => this.fleet.projects().find((p) => p.id === this.projectId()) ?? null);
   readonly projectPrefix = computed(() => {
-    const sid = this.tickets.tickets().find((t) => t.project_id === this.projectId())?.sid ?? '';
-    const dash = sid.indexOf('-');
-    return dash > 0 ? sid.slice(0, dash + 1) : 'tickets';
+    const ext = this.tickets.tickets().find((t) => t.project_id === this.projectId())?.external_id ?? '';
+    const dash = ext.indexOf('-');
+    return dash > 0 ? ext.slice(0, dash + 1) : 'issues';
   });
 
   readonly ticketId = computed(() => (this.projectId() ? (this.workPick()?.ticketId ?? this.context().ticketId ?? '') : ''));

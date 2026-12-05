@@ -11,6 +11,7 @@ import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, LoadAvatarComponent } from '../../shared/activity-spinner.component';
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import { IconComponent } from '../../shared/icon.component';
+import { TicketIdComponent } from '../../shared/ticket-id.component';
 import { SyFlipGroupDirective } from '../../shared/motion/flip-group.directive';
 import { SyMotionReadyDirective } from '../../shared/motion/motion-ready.directive';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -46,7 +47,7 @@ function loadView(): PipelineView {
   selector: 'sy-pipeline-rail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, ActivitySpinnerComponent, LoadAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective, ScoreboardDialogComponent],
+  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, TicketIdComponent, ActivitySpinnerComponent, LoadAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective, ScoreboardDialogComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
@@ -199,7 +200,7 @@ function loadView(): PipelineView {
                   @let wait = waitBadge(item);
                   <li class="sy-pl-un-item" [class.sy-pl-un-held]="item.held" [attr.data-ticket-sid]="item.sid" data-testid="up-next-item">
                     <div class="sy-pl-un-top">
-                      <span class="sy-pl-un-sid font-mono-ide" data-testid="up-next-sid">{{ item.display_id || item.sid }}</span>
+                      <sy-ticket-id class="sy-pl-un-sid" [label]="item.ref || item.display_id || item.sid" data-testid="up-next-sid" />
                       <span class="sy-pl-un-prio font-mono-ide">{{ item.priority }}</span>
                       @if (item.requeued) {
                         <span class="sy-pl-un-pill sy-pl-un-pill-muted" data-testid="up-next-requeued">re-queued</span>

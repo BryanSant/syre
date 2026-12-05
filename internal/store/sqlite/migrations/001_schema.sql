@@ -5,11 +5,11 @@
 --   id  UUIDv7 primary key. Every foreign key column holds one, as do the hub<->worker
 --       protocol and the web app's internal state. workers.id is syred's own
 --       persistent UUID.
---   sid short typed ID from internal/ids, unique, shown to users and accepted in API
---       paths next to the id: t-7qk3m task, c-w47xk chat, m-… machine, p-… project,
---       r-… repo, tk-… ticket,
---       h-… hold, rq-… user request, q-… question, o-… override request, v-… veto,
---       dr-… policy directive.
+--   sid short typed ID from internal/ids, unique, shown to users (uppercase) and
+--       accepted in API paths/URLs (lowercase) next to the id: t7qk3m task, cw47xk chat,
+--       m… machine, p… project, r… repo, i… issue (ticket),
+--       h… hold, rq… user request, q… question, o… override request, v… veto,
+--       dr… policy directive.
 -- Event/log/child tables keep integer or composite keys. External identities live in
 -- their own columns: chat_sessions.agent_session_id (the agent CLI's session) and
 -- tasks.external_id (the worker's key for a discovered session).
@@ -183,9 +183,10 @@ CREATE TABLE tickets (
     lease_heartbeat_at TEXT,
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL,
-    -- Ticket bus (docs/design/work.md): slug and assignee, and the lease holder
-    -- (fleet worker vs external session).
-    slug               TEXT NOT NULL DEFAULT '',
+    -- Ticket bus (docs/design/work.md): required non-unique slug, optional per-project
+    -- unique external issue ID (Jira, Linear, GitHub, etc.), assignee, and lease holder.
+    slug               TEXT NOT NULL CHECK (slug != ''),
+    external_id        TEXT NOT NULL DEFAULT '',
     assignee           TEXT NOT NULL DEFAULT '',
     lease_holder_type  TEXT NOT NULL DEFAULT '',
     lease_actor        TEXT NOT NULL DEFAULT '',
@@ -198,6 +199,8 @@ CREATE INDEX idx_tickets_lease_expires ON tickets(lease_expires_at) WHERE lease_
 CREATE INDEX idx_tickets_lease_worker ON tickets(lease_worker_id) WHERE lease_worker_id != '';
 CREATE INDEX idx_tickets_lease_session ON tickets(lease_session_id) WHERE lease_session_id != '';
 CREATE INDEX idx_tickets_assignee ON tickets(assignee) WHERE assignee != '';
+CREATE UNIQUE INDEX idx_tickets_project_external_id ON tickets(project_id, LOWER(external_id)) WHERE external_id != '';
+CREATE INDEX idx_tickets_external_id ON tickets(LOWER(external_id)) WHERE external_id != '';
 
 -- A ticket's "Run on" (SYR-0M4QQ): where its work may be placed, as a MachineTarget like
 -- an Orchestrator chat's scope. No row means all machines.

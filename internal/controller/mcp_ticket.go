@@ -77,8 +77,13 @@ func (h *Hub) sessionTicketScope(ctx context.Context, chatID, requestedTicket st
 		return cs, store.Ticket{}, task, fmt.Errorf("ticket not found: %w", err)
 	}
 	if req := strings.TrimSpace(requestedTicket); req != "" {
-		if req != tk.ID && !strings.EqualFold(req, tk.SID) {
-			return cs, store.Ticket{}, task, fmt.Errorf("access denied: session is scoped to ticket %s, cannot access %q", tk.SID, req)
+		base := store.ParseTicketRefID(req)
+		matches := req == tk.ID ||
+			strings.EqualFold(base, tk.SID) ||
+			strings.EqualFold(req, store.TicketRef(tk)) ||
+			(tk.ExternalID != "" && (strings.EqualFold(req, tk.ExternalID) || strings.HasPrefix(strings.ToLower(req), strings.ToLower(tk.ExternalID)+"-")))
+		if !matches {
+			return cs, store.Ticket{}, task, fmt.Errorf("access denied: session is scoped to ticket %s, cannot access %q", store.TicketRef(tk), req)
 		}
 	}
 	if task == nil && tk.Lease != nil && tk.Lease.TaskID != "" {
@@ -149,6 +154,7 @@ func (h *Hub) addChatTicketTools(srv *mcp.Server, cs store.ChatSession) {
 		return jsonToolResult(map[string]any{
 			"ok":         true,
 			"ticket_sid": updated.SID,
+			"ticket_ref": store.TicketRef(updated),
 			"index":      idx,
 			"text":       updated.Acceptance[idx].Text,
 			"done":       true,
@@ -239,6 +245,7 @@ func (h *Hub) addChatTicketTools(srv *mcp.Server, cs store.ChatSession) {
 		return jsonToolResult(map[string]any{
 			"ok":         true,
 			"ticket_sid": tk.SID,
+			"ticket_ref": store.TicketRef(tk),
 			"task_sid":   task.SID,
 			"followup":   f,
 			"count":      len(all),
@@ -266,7 +273,7 @@ func (h *Hub) addManagedReadOnlyTicketTools(srv *mcp.Server, opts TicketMCPOptio
 		Name:        "ticket_search",
 		Description: "Search tickets in this project to read upstream decisions or sibling work (read-only).",
 		InputSchema: tsObj(ticketSchemaObj{
-			"query": tsStr("filter query, e.g. `kind:bug status:done epic:tk-abc12`"),
+			"query": tsStr("filter query, e.g. `kind:bug status:done epic:I7QK3M`"),
 			"limit": ticketSchemaObj{"type": "integer", "description": "max results (default 20)"},
 		}),
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},

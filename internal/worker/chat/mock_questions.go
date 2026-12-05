@@ -108,7 +108,7 @@ func (s *mockSession) callSyre(ctx context.Context, turn, tool string, args map[
 
 var (
 	mockOptionRe   = regexp.MustCompile(`(?m)^Option (\d+): (.+?)( \(recommended\))?(?: — .*)?$`)
-	mockQuestionRe = regexp.MustCompile(`question "(q-[0-9a-z]+)"`)
+	mockQuestionRe = regexp.MustCompile(`question "(q[0-9a-z]+)"`)
 	mockAnsweredRe = regexp.MustCompile(`answered the original question with (.+?)\. Write the note`)
 )
 

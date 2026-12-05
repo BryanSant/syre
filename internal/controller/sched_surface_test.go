@@ -89,8 +89,8 @@ func newSchedFleet(t *testing.T) *schedFleet {
 		}
 		return tk
 	}
-	f.oldTask = mk("t-old01", "w-a-small", protocol.TaskStatusCanceled)
-	f.newTask = mk("t-new01", "w-z-big", protocol.TaskStatusCompleted)
+	f.oldTask = mk("t00d01", "w-a-small", protocol.TaskStatusCanceled)
+	f.newTask = mk("tnew01", "w-z-big", protocol.TaskStatusCompleted)
 	ended := time.Now().UTC()
 	var err error
 	f.first, err = cs.st.UpsertAttempt(ctx, store.Attempt{TaskID: f.oldTask.ID, Attempt: 1, WorkerID: "w-a-small", Agent: "mock",
@@ -151,7 +151,7 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 	if b, _ := json.Marshal(rest, protocol.JSONOptions); string(b) != text {
 		t.Fatalf("REST attempts differ:\n%s\n%s", b, text)
 	}
-	if code, _ := cs.api(t, http.MethodGet, "/api/tasks/t-nope/attempts", nil); code != http.StatusNotFound {
+	if code, _ := cs.api(t, http.MethodGet, "/api/tasks/tn9pe1/attempts", nil); code != http.StatusNotFound {
 		t.Fatalf("missing task: %d", code)
 	}
 
@@ -243,7 +243,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 		return tk
 	}
 
-	stranded := mk("t-strand", "w-gone")
+	stranded := mk("tstrnd", "w-gone")
 	res, err := cs.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: stranded.SID}}})
 	if err != nil || len(res.Results) != 1 {
 		t.Fatalf("requeue stranded: %v %+v", err, res)
@@ -255,7 +255,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 		t.Fatalf("requeue audit %+v", rows)
 	}
 
-	running := mk("t-rnng1", "w-a-small")
+	running := mk("trnng1", "w-a-small")
 	if _, err := cs.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: running.SID}}}); err == nil ||
 		!errors.Is(err, errRequeueRefused) || !strings.Contains(err.Error(), "stop it (control) or migrate it") {
 		t.Fatalf("requeue of a running task: %v", err)
@@ -264,7 +264,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 		t.Fatalf("REST requeue of an ended task: %d %s", code, raw)
 	}
 
-	held := mk("t-hxd01", "w-gone")
+	held := mk("thxd01", "w-gone")
 	if _, err := cs.st.CreateHold(ctx, store.Hold{ScopeKind: store.HoldScopeSession, TaskID: held.ID, WorkerID: "w-gone",
 		Summary: "The user stopped it", Cause: store.Cause{Actor: store.ActorUser, Confidence: store.ConfidenceCertain}}); err != nil {
 		t.Fatal(err)

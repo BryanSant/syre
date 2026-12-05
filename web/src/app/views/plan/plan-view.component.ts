@@ -24,6 +24,7 @@ import { TicketPanelComponent } from './ticket-panel.component';
 import { NewTicketDialogComponent } from './new-ticket-dialog.component';
 import { BoardCard, BoardColumn, SwimlaneBy, buildTicketBoard, defaultLaneBy } from './board-logic';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
+import { TicketIdComponent } from '../../shared/ticket-id.component';
 import { isApplePlatform, shortcutLabel } from '../../layout/hotkey.service';
 
 export const COLUMN_LABELS: Record<BoardColumn, string> = {
@@ -47,7 +48,7 @@ const LANE_KEY = 'syre.plan.lanes';
   selector: 'sy-plan-view',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent, PaneSashComponent, SyFlipGroupDirective],
+  imports: [DisplayIdPipe, TicketIdComponent, ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent, PaneSashComponent, SyFlipGroupDirective],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <div class="flex flex-wrap items-center gap-3 px-4 pt-3 pb-2 fs-12.5 shrink-0">
@@ -143,7 +144,7 @@ const LANE_KEY = 'syre.plan.lanes';
                           @if (card.work) {
                             <sy-item-spinner [item]="card.work" [size]="20" [wordless]="true" class="shrink-0" />
                           }
-                          <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]" [attr.title]="card.labelNote || null" data-testid="card-label">{{ card.label }}</span>
+                          <sy-ticket-id class="fs-10.5 text-[var(--sy-text-muted)]" [label]="card.label" [note]="card.labelNote" data-testid="card-label" />
                           @if (card.priority) {
                             <span class="fs-10 font-semibold text-[var(--sy-text-secondary)]" [class.text-[var(--sy-amber)]]="card.priority === 'P0'">{{ card.priority }}</span>
                           }
@@ -169,7 +170,7 @@ const LANE_KEY = 'syre.plan.lanes';
                           @if (card.blockers.length) {
                             <span class="mt-1 flex flex-wrap gap-1">
                               @for (b of card.blockers; track b.id) {
-                                <span class="inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.label }}</span>
+                                <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by <sy-ticket-id [label]="b.label" /></span>
                               }
                             </span>
                           }
@@ -215,10 +216,10 @@ const LANE_KEY = 'syre.plan.lanes';
                     </td>
                     <td>
                       <button type="button" class="sy-focusable text-left text-[var(--sy-text)] rounded-sm" (click)="$event.stopPropagation(); selectCard(card)">
-                        <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] mr-1.5" [attr.title]="card.labelNote || null">{{ card.label }}</span>{{ card.title }}
+                        <sy-ticket-id class="fs-10.5 text-[var(--sy-text-muted)] mr-1.5" [label]="card.label" [note]="card.labelNote" />{{ card.title }}
                       </button>
                       @for (b of card.blockers; track b.id) {
-                        <span class="ml-1.5 inline-flex rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by {{ b.label }}</span>
+                        <span class="ml-1.5 inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by <sy-ticket-id [label]="b.label" /></span>
                       }
                     </td>
                     <td class="text-[var(--sy-text-secondary)]">{{ card.priority === 'P0' || (card.work && work.isExpedited(card.id)) ? '⚑ ' : '' }}{{ card.laneName }}</td>

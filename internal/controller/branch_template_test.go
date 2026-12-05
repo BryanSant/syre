@@ -34,7 +34,7 @@ func TestTicketBranchFollowsTheTemplates(t *testing.T) {
 	}
 	_ = cs.st.PutExternalRef(ctx, store.ExternalRef{TicketID: tk.ID, Tracker: "ka", ExternalID: "SYR-A1B23", SyncedAt: time.Now()})
 	tk, _ = cs.st.GetTicket(ctx, tk.ID)
-	if got := cs.h.ticketBranch(ctx, tk); got != "bug/SYR-A1B23-crash-when-the-cache" {
+	if got := cs.h.ticketBranch(ctx, tk); got != "bug/SYR-A1B23-crash-cache-empty" {
 		t.Fatalf("fleet template: %q", got)
 	}
 

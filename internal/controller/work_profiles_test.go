@@ -60,7 +60,7 @@ func TestWorkProfileUpdatesAfterRuns(t *testing.T) {
 		t.Fatalf("after one run: %+v %v", list, err)
 	}
 	p := list[0]
-	if p.WorkKey != "p-00000/adhoc/demo" || p.MachineClass != "linux/amd64/32g" || p.Runs != 1 || p.SuccessRate != 1 ||
+	if p.WorkKey != "p00000/adhoc/demo" || p.MachineClass != "linux/amd64/32g" || p.Runs != 1 || p.SuccessRate != 1 ||
 		p.PeakRSSMaxMB != 1200 || p.CPUSecondsAvg != 360 || p.DurationP50S != 180 {
 		t.Fatalf("profile after one run: %+v", p)
 	}

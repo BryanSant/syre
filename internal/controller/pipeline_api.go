@@ -16,12 +16,16 @@ import (
 type PipelineQueueItem struct {
 	TicketID           string            `json:"ticket_id"`
 	SID                string            `json:"sid"`
+	Slug               string            `json:"slug"`
+	ExternalID         string            `json:"external_id,omitempty"`
 	DisplayID          string            `json:"display_id"`
+	Ref                string            `json:"ref"`
 	ProjectID          string            `json:"project_id"`
 	ProjectName        string            `json:"project_name"`
 	ParentID           string            `json:"parent_id,omitempty"`
 	EpicID             string            `json:"epic_id,omitempty"`
 	EpicSID            string            `json:"epic_sid,omitempty"`
+	EpicRef            string            `json:"epic_ref,omitempty"`
 	EpicTitle          string            `json:"epic_title,omitempty"`
 	Kind               string            `json:"kind"`
 	Title              string            `json:"title"`
@@ -206,7 +210,10 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		item := PipelineQueueItem{
 			TicketID:     tk.ID,
 			SID:          tk.SID,
+			Slug:         tk.Slug,
+			ExternalID:   tk.ExternalID,
 			DisplayID:    store.TicketDisplayID(tk),
+			Ref:          store.TicketRef(tk),
 			ProjectID:    tk.ProjectID,
 			ProjectName:  proj.Name,
 			ParentID:     tk.ParentID,
@@ -223,6 +230,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 			if epic, _ := resolveTicketAncestors(tk, byID); epic != nil {
 				item.EpicID = epic.ID
 				item.EpicSID = epic.SID
+				item.EpicRef = store.TicketRef(*epic)
 				item.EpicTitle = epic.Title
 			}
 		}

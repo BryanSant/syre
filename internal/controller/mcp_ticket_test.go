@@ -228,7 +228,7 @@ func TestTicketMCPToolsPersistenceAndDigestMerge(t *testing.T) {
 		t.Fatalf("ticket_get failed: %v %s", err, toolText(getRes))
 	}
 	pktText := toolText(getRes)
-	if !strings.Contains(pktText, "ticket: "+tk.SID) ||
+	if !strings.Contains(pktText, "ticket: "+store.TicketRef(tk)) ||
 		!strings.Contains(pktText, "Rotate on /auth/refresh") ||
 		!strings.Contains(pktText, "Web fetch wrapper retries once on 401") {
 		t.Fatalf("unexpected ticket_get output:\n%s", pktText)

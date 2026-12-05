@@ -1,9 +1,9 @@
-ticket: tk-30002
+ticket: I30002-add-sub-function
 project: calc
 repos:
-  - {name: demo, path: /work/.syre/tickets/tk-30002/demo, branch: syre/tk-30002}
+  - {name: demo, path: /work/.syre/tickets/i30002/demo, branch: syre/i30002}
 stacked:
-  - demo: stacked on tk-fnwgh (syre/tk-fnwgh)
+  - demo: stacked on ifnwgh (syre/ifnwgh)
 objective: Add Sub function to calc package.
 acceptance:
   - Sub returns a - b

@@ -7,7 +7,8 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { TicketStore } from '../../core/state/ticket.store';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { isContainerKind } from './board-logic';
-import { ticketLabel } from '../../core/models/ticket-label';
+import { deriveSlugPreview, ticketLabel } from '../../core/models/ticket-label';
+import { TicketIdComponent } from '../../shared/ticket-id.component';
 
 const KINDS: TicketKind[] = ['feature', 'bug', 'chore', 'spike', 'epic', 'initiative'];
 const PRIORITIES: TicketPriority[] = ['P0', 'P1', 'P2', 'P3'];
@@ -24,7 +25,7 @@ function errText(err: unknown): string {
   selector: 'sy-new-ticket-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ModalDialogComponent, MachineTargetPickerComponent],
+  imports: [ModalDialogComponent, MachineTargetPickerComponent, TicketIdComponent],
   template: `
     <app-modal-dialog labelledBy="sy-new-ticket-title" panelClass="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-4" align="top" (close)="closed.emit()">
       <h2 id="sy-new-ticket-title" class="m-0 fs-15 font-semibold">New ticket</h2>
@@ -65,6 +66,14 @@ function errText(err: unknown): string {
         <label class="block">Title
           <input class="sy-field sy-field-sm w-full mt-0.5" data-testid="nt-title" required [value]="title()" (input)="title.set($any($event.target).value)" />
         </label>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block">Slug
+            <input class="sy-field sy-field-sm w-full mt-0.5 font-mono-ide" data-testid="nt-slug" maxlength="24" [placeholder]="slugPlaceholder()" [value]="slug()" (input)="slug.set($any($event.target).value)" />
+          </label>
+          <label class="block">External ID
+            <input class="sy-field sy-field-sm w-full mt-0.5 font-mono-ide" data-testid="nt-external-id" placeholder="e.g. PLAT-1043" [value]="externalId()" (input)="externalId.set($any($event.target).value)" />
+          </label>
+        </div>
         <label class="block">Body
           <textarea class="sy-field w-full mt-0.5 resize-y fs-12.5" rows="3" data-testid="nt-body" [value]="body()" (input)="body.set($any($event.target).value)"></textarea>
         </label>
@@ -92,7 +101,7 @@ function errText(err: unknown): string {
               @for (t of blockerChoices(); track t.id) {
                 <label class="flex items-center gap-2">
                   <input type="checkbox" [checked]="blockerIds().includes(t.id)" (change)="toggle(blockerIds, t.id, $any($event.target).checked)" />
-                  {{ labelOf(t) }} {{ t.title }}
+                  <sy-ticket-id [ticket]="t" /> {{ t.title }}
                 </label>
               }
               @if (blockerChoices().length === 0) {
@@ -145,6 +154,8 @@ export class NewTicketDialogComponent {
   readonly priority = signal<TicketPriority>('P2');
   readonly parentId = signal('');
   readonly title = signal('');
+  readonly slug = signal('');
+  readonly externalId = signal('');
   readonly body = signal('');
   readonly acceptance = signal('');
   readonly repoIds = signal<string[]>([]);
@@ -158,6 +169,7 @@ export class NewTicketDialogComponent {
   readonly error = signal('');
 
   readonly container = computed(() => isContainerKind(this.kind()));
+  readonly slugPlaceholder = computed(() => deriveSlugPreview(this.title(), this.kind()));
   readonly parents = computed(() => {
     const project = this.projectId();
     const kind = this.kind();
@@ -216,6 +228,8 @@ export class NewTicketDialogComponent {
         parent_id: this.kind() === 'initiative' ? '' : this.parentId(),
         kind: this.kind(),
         title,
+        slug: this.slug().trim() || undefined,
+        external_id: this.externalId().trim() || undefined,
         body: this.body().trim(),
         acceptance,
         priority: this.priority(),

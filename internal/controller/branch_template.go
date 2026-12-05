@@ -33,9 +33,13 @@ func (h *Hub) branchTemplate(ctx context.Context, projectID string) string {
 // the templates, so it can be worked out again later (the date is the ticket's).
 func (h *Hub) ticketBranch(ctx context.Context, tk store.Ticket) string {
 	if tpl := h.branchTemplate(ctx, tk.ProjectID); tpl != "" {
+		slug := tk.Slug
+		if slug == "" {
+			slug = branchSlug(tk.Title)
+		}
 		v := branchtpl.Vars{
 			Type: branchType(tk.Kind), Ref: store.TicketDisplayID(tk), SID: tk.SID,
-			Slug: branchSlug(tk.Title), User: hubUser(), Date: tk.CreatedAt.UTC(),
+			Slug: slug, User: hubUser(), Date: tk.CreatedAt.UTC(),
 		}
 		if p, err := h.store.GetProject(ctx, tk.ProjectID); err == nil {
 			v.Project = branchSlug(p.Name)

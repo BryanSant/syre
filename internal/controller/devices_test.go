@@ -140,7 +140,7 @@ func TestPairingLinkSignsInADevice(t *testing.T) {
 		} `json:"device"`
 	}
 	call(t, http.MethodGet, base+"/api/auth/me", "", cookie, "", &me)
-	if !me.Authenticated || me.Method != auth.MethodDevice || me.Device.Kind != store.DeviceKindPhone || !strings.HasPrefix(me.User, "Test iPhone (dv-") {
+	if !me.Authenticated || me.Method != auth.MethodDevice || me.Device.Kind != store.DeviceKindPhone || !strings.HasPrefix(me.User, "Test iPhone (dv") {
 		t.Fatalf("me = %+v", me)
 	}
 	var list devicesList
