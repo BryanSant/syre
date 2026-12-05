@@ -23,6 +23,8 @@ async function signIn(page: Page, env: E2EEnv, path = '/'): Promise<void> {
   await expect(page.locator('#token')).toBeHidden();
 }
 
+test.skip(({ isMobile }) => isMobile, 'desktop palette and Settings');
+
 test.describe('Check for Updates', () => {
   test('opens from the command palette and checks at once', async ({ page }) => {
     const env = loadEnv();

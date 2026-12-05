@@ -46,6 +46,8 @@ async function proxySocket(page: Page): Promise<{ push: (type: string, payload: 
   return { push: (type, payload) => client?.send(JSON.stringify({ type, payload, ts: new Date().toISOString() })) };
 }
 
+test.skip(({ isMobile }) => isMobile, 'the jobs dock is a desktop Work view');
+
 test.describe('Background jobs dock', () => {
   test('shows a chat’s shells and sub-agents as rows above the composer', async ({ page }) => {
     const env = loadEnv();
@@ -145,12 +147,12 @@ test.describe('Background jobs of an observed session', () => {
     sock.push('fleet.update', {
       kind: 'task',
       task: {
-        id: 'obs-jobs-1', sid: 't-obsjob', external_id: 'sess-jobs', worker_id: env.workerId, agent: 'claude', status: 'running',
+        id: 'obs-jobs-1', sid: 'tobsjob', external_id: 'sess-jobs', worker_id: env.workerId, agent: 'claude', status: 'running',
         origin: 'external', session_kind: 'chat', mode: 'interactive', workdir: '/tmp/obs', prompt: '', title: 'Release checks',
         created_at: now, started_at: now,
       },
     });
-    await page.locator('[data-work-item="t-obsjob"] button').first().click();
+    await page.locator('[data-work-item="tobsjob"] button').first().click();
     await expect(page.getByTestId('observed-transcript')).toBeVisible();
 
     const jobs = (shell: Record<string, unknown>) =>

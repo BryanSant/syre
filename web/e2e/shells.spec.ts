@@ -75,7 +75,9 @@ async function dispatch(
     repo_path: env.workdir,
     prompt,
     mode: interactive ? 'interactive' : 'oneshot',
-    origin: 'orchestrator',
+    // A direct session: an Orchestrator dispatch to a chat-capable account (the mock)
+    // runs as an agent chat, and this needs the mock's scripted terminal session.
+    origin: 'direct',
   });
   const t = await api<{ task_sid: string }>(page, 'GET', `/api/tasks/${res.task_id}`);
   return { id: res.task_id, sid: t.task_sid };
@@ -99,7 +101,8 @@ test.describe('Shells and sub-agents (desktop)', () => {
     await expect(card.getByTestId('spinner-shells')).toHaveText('❯1');
     const row = card.getByTestId('shell-row');
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText('sleep 300; true');
+    // The mock's background shell: sh -c 'sleep 300; true', or cmd /c ping on Windows.
+    await expect(row).toContainText(process.platform === 'win32' ? 'ping -n 301 127.0.0.1' : 'sleep 300; true');
     const pid = Number(await row.getAttribute('data-pid'));
     expect(pid).toBeGreaterThan(0);
 
@@ -177,15 +180,15 @@ test.describe('Shells and sub-agents (desktop)', () => {
     expect(ask.postDataJSON().shells[0].pid).toBe(pid);
     await expect(card.getByTestId('shell-note')).toContainText('Asked the agent to stop');
 
-    // Kill, after confirming: the shell really goes, and so do the chip and badge.
-    page.once('dialog', (d) => {
-      expect(d.message()).toContain(`pid ${pid}`);
-      void d.accept();
-    });
+    // Kill, after confirming in Syre's dialog: the shell really goes, and so do the chip
+    // and badge.
     const killReq = page.waitForRequest(
       (r) => r.url().endsWith(`/api/tasks/${task.id}/shells/kill`) && r.method() === 'POST',
     );
     await card.getByTestId('shell-kill').click();
+    const confirm = page.getByRole('dialog', { name: 'Kill process?' });
+    await expect(confirm).toContainText(`pid ${pid}`);
+    await confirm.getByRole('button', { name: 'Kill', exact: true }).click();
     expect((await killReq).postDataJSON().shells[0].pid).toBe(pid);
     await expect(card.getByTestId('shell-chip')).toHaveCount(0, { timeout: 15_000 });
     await expect(card.getByTestId('spinner-shells')).toHaveCount(0);
@@ -198,6 +201,9 @@ test.describe('Shells and sub-agents (desktop)', () => {
   test('a shell left running after the session ended keeps the card and can be killed', async ({
     page,
   }) => {
+    // Windows has no such shell: a session's Job Object (KILL_ON_JOB_CLOSE) ends every
+    // process the session started when it ends.
+    test.skip(process.platform === 'win32', 'on Windows the Job Object of a finished session ends its shells');
     const env = loadEnv();
     await signIn(page, env);
     const task = await dispatch(page, env, 'Leave a server running BG_SHELL=300 SLEEP=3', false);
@@ -217,8 +223,8 @@ test.describe('Shells and sub-agents (desktop)', () => {
     });
     // Its agent is gone: asking isn't available, killing is.
     await expect(card.getByTestId('shell-ask')).toBeDisabled();
-    page.once('dialog', (d) => void d.accept());
     await card.getByTestId('shell-kill').click();
+    await page.getByRole('dialog', { name: 'Kill process?' }).getByRole('button', { name: 'Kill', exact: true }).click();
     await expect(card.getByTestId('shell-chip')).toHaveCount(0, { timeout: 15_000 });
   });
 });

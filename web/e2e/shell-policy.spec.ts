@@ -82,6 +82,8 @@ interface Activity {
   shell_list?: Array<{ pid: number; command: string; started_at: string; since: string }>;
 }
 
+test.skip(({ isMobile }) => isMobile, 'desktop Settings and Decisions');
+
 test.describe('Shells left running', () => {
   test('Settings saves the policy: global mode, idle period and a project override', async ({ page }) => {
     const env = loadEnv();
@@ -116,6 +118,9 @@ test.describe('Shells left running', () => {
   });
 
   test('a shells-left-running item kills the shell a finished task left behind', async ({ page }) => {
+    // Windows has no such shell: a session's Job Object (KILL_ON_JOB_CLOSE) ends every
+    // process the session started when it ends.
+    test.skip(process.platform === 'win32', 'on Windows the Job Object of a finished session ends its shells');
     const env = loadEnv();
     const sock = await proxySocket(page);
     await signIn(page, env);
@@ -125,7 +130,9 @@ test.describe('Shells left running', () => {
       repo_path: env.workdir,
       prompt: 'Leave a dev server running BG_SHELL=300 SLEEP=3',
       mode: 'oneshot',
-      origin: 'orchestrator',
+      // A direct session: an Orchestrator dispatch to a chat-capable account (the mock)
+      // runs as an agent chat, and this needs the mock's scripted terminal session.
+      origin: 'direct',
     });
     const id = res.task_id;
     await expect

@@ -117,6 +117,14 @@ describe('sid-links', () => {
       expect(sidMatcher(segs('foo-12345'))).toBeNull();
       expect(sidMatcher([])).toBeNull();
     });
+
+    it("leaves the app's own paths to their routes, even one shaped like an ID", () => {
+      // `observe` parses as an override request (o + bserve): the view must still open.
+      expect(parseSid('observe')).not.toBeNull();
+      for (const path of ['observe', 'Observe', 'work', 'plan', 'fleet', 'inbox', 'updates', 'settings']) {
+        expect(sidMatcher(segs(path))).toBeNull();
+      }
+    });
   });
 
   describe('sidUrl', () => {

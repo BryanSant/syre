@@ -30,15 +30,41 @@ async function shot(page: Page, name: string): Promise<void> {
 
 const LONG_NAME = 'mac-studio-build-farm-rack-03';
 
+test.skip(({ isMobile }) => isMobile, 'desktop Fleet (it checks the 390 px row itself)');
+
 test.describe('Fleet machine row layout', () => {
   test('a long machine name is not truncated by its badges at 1440 and 390 px', async ({ page }) => {
     const env = loadEnv();
+    // The machine keeps reporting (load, facts): every copy of it the hub sends, over the
+    // socket or in a fleet snapshot, carries the long name and the SSH transport, so a
+    // real update can never put the short name back mid-test.
+    const disguise = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(disguise);
+      if (!v || typeof v !== 'object') return v;
+      const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, disguise(x)]));
+      if (o['id'] === env.workerId && 'name' in o) {
+        Object.assign(o, { name: LONG_NAME, transport: 'ssh', ssh_target: 'bryan@' + LONG_NAME });
+      }
+      return o;
+    };
+    const rewrite = (m: string | Buffer): string | Buffer => {
+      if (typeof m !== 'string') return m;
+      try {
+        return JSON.stringify(disguise(JSON.parse(m)));
+      } catch {
+        return m;
+      }
+    };
     let client: WebSocketRoute | null = null;
     await page.routeWebSocket(/\/ws\/client/, (ws) => {
       const server = ws.connectToServer();
       ws.onMessage((m) => server.send(m));
-      server.onMessage((m) => ws.send(m));
+      server.onMessage((m) => ws.send(rewrite(m)));
       client = ws;
+    });
+    await page.route(/\/api\/fleet$/, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: rewrite(await res.text()) as string });
     });
     await page.goto(`${env.baseURL}/fleet`);
     await page.getByRole('button', { name: 'Use recovery key' }).click();

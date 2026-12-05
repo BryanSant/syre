@@ -101,6 +101,8 @@ async function taskStatus(page: Page, id: string): Promise<string> {
   return (await getJSON<{ status: string }>(page, `/api/tasks/${id}`)).status;
 }
 
+test.skip(({ isMobile }) => isMobile, 'desktop Work, Fleet and Decisions');
+
 test.describe('Human control (mock engine)', () => {
   test.beforeEach(async ({ page }) => {
     await signIn(page, loadEnv());
@@ -255,7 +257,7 @@ test.describe('Human control (mock engine)', () => {
       'The e2e suite must run next to the build to finish before the release',
     );
     const second = await ask('A second lint run in parallel');
-    expect(first.sid).toMatch(/^o-[0-9a-z]{5,12}$/);
+    expect(first.sid).toMatch(/^o[0-9a-z]{5,12}$/);
 
     // Both show in Work's Decisions rail; the item opens the dialog on its card.
     const rail = page.getByTestId('decisions-rail');
@@ -335,11 +337,27 @@ test.describe('Human control (mock engine)', () => {
         (v) => v.task_id === t.task_id,
       );
     // Syre tells the orchestrator in a turn of its own; that turn ending acknowledges it.
+    // Told to ask the user what to do about paused work, the orchestrator may ask first
+    // (the mock always does: the message says "ask"): the user answers, the turn ends.
+    const orchestrator = await postJSON<{ id: string }>(page, '/api/chats/orchestrator', {});
     await expect
-      .poll(async () => (await vetoFor())?.status, { timeout: 20_000 })
+      .poll(
+        async () => {
+          const st = (await vetoFor())?.status;
+          if (st === 'acknowledged') return st;
+          const open = (
+            await getJSON<{ questions: Array<{ id: string; chat_id?: string; options?: Array<{ id: string }> }> }>(page, '/api/questions')
+          ).questions.filter((q) => q.chat_id === orchestrator.id);
+          for (const q of open) {
+            await postJSON(page, `/api/questions/${q.id}/answer`, q.options?.length ? { option_id: q.options[0].id } : { text: 'Wait.' });
+          }
+          return st;
+        },
+        { timeout: 30_000 },
+      )
       .toBe('acknowledged');
     const v = (await vetoFor())!;
-    expect(v.acked_by).toMatch(/^the orchestrator \(chat c-/);
+    expect(v.acked_by).toMatch(/^the orchestrator \(chat c[0-9a-z]/);
     // Nothing is left for the user: no "Got it" to click, no item in the rail.
     await expect(page.getByTestId('decisions-rail').locator(`[data-veto="${v.sid}"]`)).toHaveCount(
       0,

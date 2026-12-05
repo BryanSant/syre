@@ -73,6 +73,8 @@ async function waitForCompaction(page: Page): Promise<void> {
     .toMatchObject({ running: false, finished_at: expect.any(String) });
 }
 
+test.skip(({ isMobile }) => isMobile, 'desktop Work and Settings');
+
 test.describe('History retention', () => {
   test.beforeEach(async ({ page }) => {
     await signIn(page, loadEnv());
@@ -86,8 +88,11 @@ test.describe('History retention', () => {
     await expect(chip).toContainText('Mock');
     await chip.click();
     await chat.getByRole('menu', { name: 'Agent account' }).locator('[data-account="mock2"]').click();
+    // Typed only once the draft is on the picked account (picking it redraws the composer).
+    await expect(chip).toContainText('Mock 2');
     const prompt = 'Summarise the retention plan';
     await chat.getByTestId('composer-input').fill(prompt);
+    await expect(chat.getByTestId('composer-input')).toHaveValue(prompt);
     await chat.getByTestId('send-button').click();
     await expect(chat.getByTestId('assistant-message').last()).toBeVisible();
     await expect(chat.getByTestId('turn-end').last()).toBeAttached();

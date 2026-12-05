@@ -63,7 +63,8 @@ async function newChat(page: Page): Promise<Locator> {
 async function send(chat: Locator, text: string): Promise<void> {
   await chat.getByTestId('composer-input').fill(text);
   await chat.getByTestId('send-button').click();
-  await expect(chat.getByTestId('user-bubble').filter({ hasText: text })).toBeVisible();
+  // The newest bubble: an earlier Syre message can mention the same word.
+  await expect(chat.getByTestId('user-bubble').filter({ hasText: text }).last()).toBeVisible();
 }
 
 /** Sends "question" and returns the sid of the question card that appears in the chat. */
@@ -72,7 +73,7 @@ async function askQuestion(chat: Locator): Promise<string> {
   const inline = chat.getByTestId('question-card').filter({ hasText: QUESTION });
   await expect(inline).toBeVisible();
   const sid = await inline.getAttribute('data-question');
-  expect(sid).toMatch(/^q-[0-9a-z]{5,12}$/);
+  expect(sid).toMatch(/^q[0-9a-z]{5,12}$/);
   return sid!;
 }
 

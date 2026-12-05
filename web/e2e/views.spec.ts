@@ -19,6 +19,8 @@ interface E2EEnv {
   workerName: string;
   workerSid: string;
   workdir: string;
+  /** Where specs create the git repositories they dispatch into (an allowed root). */
+  reposDir: string;
 }
 
 const QUESTION = 'Accept the shortened exit criteria on SYR-2Q0CH?';
@@ -64,7 +66,9 @@ async function dispatchWaiting(
     repo_path: env.workdir,
     prompt: `${title}\nWAIT_INPUT`,
     mode: 'interactive',
-    origin: 'orchestrator',
+    // A direct session: an Orchestrator dispatch to a chat-capable account (the mock)
+    // runs as an agent chat, and this needs the mock's scripted terminal session.
+    origin: 'direct',
   });
   let sid = '';
   await expect
@@ -89,9 +93,14 @@ async function cancel(page: Page, id: string): Promise<void> {
 async function askFromOrchestrator(page: Page): Promise<string> {
   const chat = page.locator('app-chat-view');
   await chat.getByTestId('new-chat').click();
-  await chat.getByTestId('account-chip').click();
+  const chip = chat.getByTestId('account-chip');
+  await chip.click();
   await page.getByRole('menu', { name: 'Agent account' }).locator('[data-account="mock2"]').click();
-  await chat.getByTestId('composer-input').fill('question');
+  // Typed only once the draft is on the picked account (picking it redraws the composer).
+  await expect(chip).toContainText('Mock 2');
+  const input = chat.getByTestId('composer-input');
+  await input.fill('question');
+  await expect(input).toHaveValue('question');
   await chat.getByTestId('send-button').click();
   let sid = '';
   await expect
@@ -105,7 +114,7 @@ async function askFromOrchestrator(page: Page): Promise<string> {
       sid = q?.sid ?? '';
       return sid;
     })
-    .toMatch(/^q-/);
+    .toMatch(/^q[0-9a-z]{5,12}$/);
   return sid;
 }
 
@@ -249,12 +258,15 @@ test.describe('Mode UI (desktop)', () => {
         .getByTestId('work-tabs')
         .getByRole('button', { name: /^Close Tidy the release notes/ });
       await expect(closeBtn).toHaveAttribute('data-testid', `close-tab-${task.sid}`);
-      const tb = (await tab.getByRole('tab').boundingBox())!;
-      const cb = (await closeBtn.boundingBox())!;
-      expect(cb.x).toBeGreaterThan(tb.x + tb.width / 2);
-      expect(cb.x + cb.width).toBeLessThanOrEqual(tb.x + tb.width);
-      expect(cb.y).toBeGreaterThanOrEqual(tb.y);
-      expect(cb.y + cb.height).toBeLessThanOrEqual(tb.y + tb.height);
+      // Measured once the new tab has grown to its width (it animates in).
+      await expect(async () => {
+        const tb = (await tab.getByRole('tab').boundingBox())!;
+        const cb = (await closeBtn.boundingBox())!;
+        expect(cb.x).toBeGreaterThan(tb.x + tb.width / 2);
+        expect(cb.x + cb.width).toBeLessThanOrEqual(tb.x + tb.width);
+        expect(cb.y).toBeGreaterThanOrEqual(tb.y);
+        expect(cb.y + cb.height).toBeLessThanOrEqual(tb.y + tb.height);
+      }).toPass();
       expect(
         await closeBtn.evaluate((el) => {
           const r = el.getBoundingClientRect();
@@ -268,14 +280,14 @@ test.describe('Mode UI (desktop)', () => {
       const left = tabs.getByRole('button', { name: 'Scroll tabs left' });
       const right = tabs.getByRole('button', { name: 'Scroll tabs right' });
       await expect(right).toBeHidden();
-      const totalWidth = await tabs.evaluate((el) => {
-        const pinned = el.querySelector('[role="tablist"]') as HTMLElement;
+      // Narrow the row until the tabs overflow their viewport by 20px, whatever else the
+      // row holds beside them (New session, the fleet meter).
+      await tabs.evaluate((el) => {
+        const vp = el.querySelector('.sy-tab-viewport') as HTMLElement;
         const track = el.querySelector('.sy-tab-viewport > div') as HTMLElement;
-        return pinned.offsetWidth + track.clientWidth;
+        const spare = vp.clientWidth - track.offsetWidth;
+        el.style.width = `${el.getBoundingClientRect().width - spare - 20}px`;
       });
-      await tabs.evaluate((el, width) => {
-        el.style.width = `${width - 20}px`;
-      }, totalWidth);
       await expect(tabs.locator('button[aria-label="Scroll tabs right"]')).toBeAttached();
       await viewport.evaluate((el) => { el.scrollLeft = 0; });
       await expect(right).toBeVisible();
@@ -407,7 +419,7 @@ test.describe('Mode UI (desktop)', () => {
       await expect(board.locator('[data-column]')).toHaveText([
         /Queued/,
         /Running/,
-        /Decision/,
+        /Awaiting decision/,
         /Review/,
         /Done/,
       ]);
@@ -437,7 +449,7 @@ test.describe('Mode UI (desktop)', () => {
       }>(page, 'GET', '/api/reviews');
       expect(reviews.reviews.find((r) => r.task_id === task.id)).toMatchObject({
         expedite: true,
-        sid: expect.stringMatching(/^rv-/),
+        sid: expect.stringMatching(/^rv[0-9a-z]{5,12}$/),
       });
       await page.reload();
       await expect(
@@ -470,7 +482,7 @@ test.describe('Mode UI (desktop)', () => {
     const env = loadEnv();
     await signIn(page, env, '/plan');
     // A git checkout for the agent to change (the mock touches a file and leaves it uncommitted).
-    const repo = fs.mkdtempSync(path.join('/var/tmp', 'syre-e2e-review-'));
+    const repo = fs.mkdtempSync(path.join(env.reposDir, 'review-'));
     try {
       const git = (...args: string[]) =>
         execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
@@ -488,7 +500,9 @@ test.describe('Mode UI (desktop)', () => {
         branch: 'syre/e2e-review',
         prompt: 'Add the changelog entry\n- mention the new modes\nTOUCH_FILE=CHANGELOG.md',
         mode: 'oneshot',
-        origin: 'orchestrator',
+        // A direct session: an Orchestrator dispatch to a chat-capable account (the mock)
+        // runs as an agent chat, and this needs the mock's scripted terminal session.
+        origin: 'direct',
       });
       let sid = '';
       await expect
@@ -530,7 +544,7 @@ test.describe('Mode UI (desktop)', () => {
       await expect(aside.getByTestId('review-decision')).toContainText('local only');
       await expect(aside.getByTestId('review-approve')).toHaveCount(0);
     } finally {
-      fs.rmSync(repo, { recursive: true, force: true });
+      await fs.promises.rm(repo, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
   });
 
@@ -539,7 +553,7 @@ test.describe('Mode UI (desktop)', () => {
   }) => {
     const env = loadEnv();
     await signIn(page, env, '/plan');
-    const base = fs.mkdtempSync(path.join('/var/tmp', 'syre-e2e-delivery-'));
+    const base = fs.mkdtempSync(path.join(env.reposDir, 'delivery-'));
     const bare = path.join(base, 'origin.git');
     const repoDirect = path.join(base, 'repo-direct');
     const repoPR = path.join(base, 'repo-pr');
@@ -562,7 +576,7 @@ test.describe('Mode UI (desktop)', () => {
       gitIn(repoDirect, 'remote', 'add', 'origin', bare);
       gitIn(repoDirect, 'push', '-u', 'origin', 'main');
 
-      const createdDirect = await api<{ id: string }>(page, 'POST', '/api/projects/p-00000/repos', {
+      const createdDirect = await api<{ id: string }>(page, 'POST', '/api/projects/p00000/repos', {
         name: 'e2e-direct',
         remote_url: bare,
         default_branch: 'main',
@@ -580,7 +594,9 @@ test.describe('Mode UI (desktop)', () => {
         branch: 'syre/e2e-direct',
         prompt: 'Direct delivery test\nTOUCH_FILE=DIRECT.md',
         mode: 'oneshot',
-        origin: 'orchestrator',
+        // A direct session: an Orchestrator dispatch to a chat-capable account (the mock)
+        // runs as an agent chat, and this needs the mock's scripted terminal session.
+        origin: 'direct',
       });
       let directSid = '';
       await expect
@@ -624,7 +640,7 @@ test.describe('Mode UI (desktop)', () => {
       gitIn(repoPR, 'commit', '-qm', 'init');
       gitIn(repoPR, 'remote', 'add', 'origin', bare);
 
-      const createdPR = await api<{ id: string }>(page, 'POST', '/api/projects/p-00000/repos', {
+      const createdPR = await api<{ id: string }>(page, 'POST', '/api/projects/p00000/repos', {
         name: 'e2e-pr-merge',
         remote_url: `${bare}#pr`,
         default_branch: 'main',
@@ -642,7 +658,9 @@ test.describe('Mode UI (desktop)', () => {
         branch: 'syre/e2e-pr',
         prompt: 'PR merge panel test\nTOUCH_FILE=PRMERGE.md',
         mode: 'oneshot',
-        origin: 'orchestrator',
+        // A direct session: an Orchestrator dispatch to a chat-capable account (the mock)
+        // runs as an agent chat, and this needs the mock's scripted terminal session.
+        origin: 'direct',
       });
       let prSid = '';
       await expect
@@ -667,12 +685,13 @@ test.describe('Mode UI (desktop)', () => {
       if (await dialog.isVisible()) await page.keyboard.press('Escape');
     } finally {
       if (repoDirectId)
-        await api(page, 'DELETE', `/api/projects/p-00000/repos/${repoDirectId}`).catch(
+        await api(page, 'DELETE', `/api/projects/p00000/repos/${repoDirectId}`).catch(
           () => undefined,
         );
       if (repoPRId)
-        await api(page, 'DELETE', `/api/projects/p-00000/repos/${repoPRId}`).catch(() => undefined);
-      fs.rmSync(base, { recursive: true, force: true });
+        await api(page, 'DELETE', `/api/projects/p00000/repos/${repoPRId}`).catch(() => undefined);
+      // Retried: on Windows a git the machine ran in these checkouts can still be exiting.
+      await fs.promises.rm(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
   });
 
@@ -826,7 +845,9 @@ test.describe('Mode UI (desktop)', () => {
     const fs = await chat
       .getByTestId('composer-input')
       .evaluate((el) => getComputedStyle(el).fontSize);
-    expect(fs).toBe('13.5px');
+    // fs-13.5 in the chat's own scale: the chat font size (14 px by default) over the
+    // 13 px baseline.
+    expect(parseFloat(fs)).toBeCloseTo((13.5 * 14) / 13, 3);
     const send = (await chat.getByTestId('send-button').boundingBox())!;
     expect(send.width).toBe(32);
     // An icon button (Settings is a 48px Activity Bar item, so use New session).

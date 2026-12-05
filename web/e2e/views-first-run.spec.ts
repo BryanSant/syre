@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, Page, test } from '@playwright/test';
-import { getFreePort, subscriptionOnlyEnv, waitFor } from './global-setup';
+import { getFreePort, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } from './global-setup';
 
 /**
  * First run in the mode UI: a fresh hub (no machines) opens Command on the welcome, never a
@@ -23,10 +23,12 @@ const ADMIN = 'modes-first-run-admin';
 async function startHub(): Promise<Hub> {
   const repoRoot = path.resolve(__dirname, '..', '..');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-e2e-modes-firstrun-'));
+  const work = path.join(tmpDir, 'work');
+  fs.mkdirSync(work);
   const port = await getFreePort();
   const baseURL = `http://127.0.0.1:${port}`;
   const proc = spawn(
-    path.join(repoRoot, 'bin', 'syre'),
+    repoBinary(repoRoot, 'syre'),
     ['serve', '--listen', `127.0.0.1:${port}`, '--db', path.join(tmpDir, 'syre.db'), '--recovery-key', ADMIN],
     {
       cwd: repoRoot,
@@ -36,19 +38,28 @@ async function startHub(): Promise<Hub> {
         SYRED_HOME: path.join(tmpDir, 'home'),
         SYRE_INSTALL_DRY_RUN: '1',
         SYRE_DISABLE_AGENT_DISCOVERY: '1',
+        // The daemon the hub starts for "Add this machine" inherits these: an empty
+        // workspace, never the developer's ~/src (its repositories would open the
+        // project onboarding wizard over the page).
+        SYRE_ALLOWED_ROOTS: work,
+        SYRE_CHECKOUT_ROOTS: work,
       }),
     },
   );
-  await waitFor(async () => (await fetch(`${baseURL}/api/health`)).ok, 10_000, 'modes first-run hub /api/health');
+  // A fresh hub on a loaded machine can take a while to answer (a new database, the
+  // binary scanned on first start).
+  await waitFor(async () => (await fetch(`${baseURL}/api/health`)).ok, 30_000, 'modes first-run hub /api/health').catch(
+    async (err) => {
+      await stopProcess(proc);
+      throw err;
+    },
+  );
   return { baseURL, proc, tmpDir };
 }
 
 async function stopHub(hub: Hub): Promise<void> {
-  const exited = new Promise<void>((resolve) => hub.proc.once('exit', () => resolve()));
-  hub.proc.kill('SIGTERM');
-  await Promise.race([exited, new Promise((r) => setTimeout(r, 8000))]);
-  if (hub.proc.exitCode === null) hub.proc.kill('SIGKILL');
-  fs.rmSync(hub.tmpDir, { recursive: true, force: true });
+  await stopProcess(hub.proc);
+  await fs.promises.rm(hub.tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
 async function login(page: Page, hub: Hub): Promise<void> {
@@ -75,7 +86,7 @@ test.describe('Mode UI first run', () => {
   });
 
   test.afterEach(async () => {
-    await stopHub(hub);
+    if (hub) await stopHub(hub);
   });
 
   test('desktop: Command welcomes, adds this machine, then the orchestrator chat takes over', async ({ page, isMobile }) => {

@@ -151,7 +151,7 @@ test.describe('Chat scrollback', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await signIn(page, env);
 
-    const created = await api<{ id: string }>(page, 'POST', '/api/chats', {
+    const created = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', {
       title: 'Long history',
       backend: 'agent',
       worker_id: env.workerId,
@@ -168,11 +168,10 @@ test.describe('Chat scrollback', () => {
     expect(span.history.total).toBe(total);
     expect(span.offset).toBe(total - 10);
 
-    await page.reload();
-    const chat = page.locator('app-chat-view');
+    // An agent chat on a machine opens as its own Work tab.
+    await page.goto(`${env.baseURL}/work/${created.sid}`);
+    const chat = page.locator('sy-session-tab');
     await expect(chat).toBeVisible();
-    await chat.getByTestId('chat-switcher').click();
-    await page.locator(`[data-chat="${id}"]`).click();
     const transcript = chat.locator('sy-chat-transcript');
     const scroller = transcript.locator('[role="log"]');
     await expect(
@@ -186,6 +185,14 @@ test.describe('Chat scrollback', () => {
     // The scrollbar spans the whole history, not just the loaded window.
     expect(atTail.scrollHeight).toBeGreaterThan(atTail.clientHeight * 50);
     const heapTail = await heapMB(page);
+
+    // The reader scrolls up with the wheel: the transcript lets go of the live tail (a
+    // scroll no person made, like setting scrollTop, keeps it pinned there).
+    await scroller.hover();
+    await page.mouse.wheel(0, -800);
+    await expect
+      .poll(() => scroller.evaluate((s) => s.scrollHeight - s.scrollTop - s.clientHeight))
+      .toBeGreaterThan(400);
 
     // A page loading above the viewport does not move what the user is reading.
     const anchor = await scroller.evaluate((s) => {

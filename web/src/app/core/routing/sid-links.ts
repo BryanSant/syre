@@ -124,10 +124,17 @@ export function sidUrl(sid: string, origin = typeof location === 'undefined' ? '
   return `${origin.replace(/\/+$/, '')}/${sid}`;
 }
 
+/**
+ * The app's own top-level paths, which are never short links: `observe` reads as an override
+ * request ID (`o` + `bserve`), and the view must open, not a redirect for an ID nobody has.
+ */
+const APP_PATHS: ReadonlySet<string> = new Set(['work', 'plan', 'fleet', 'observe', 'inbox', 'updates', 'settings', 'pair', 'approve']);
+
 /** Matches a single top-level `/<sid>` segment for any known short ID prefix (or issue ID-slug). */
 export function sidMatcher(segments: UrlSegment[]): UrlMatchResult | null {
   if (segments.length !== 1) return null;
   const seg = segments[0];
+  if (APP_PATHS.has(seg.path.toLowerCase())) return null;
   if (!parseSid(stripIssueSlug(seg.path))) return null;
   return { consumed: segments, posParams: { sid: seg } };
 }

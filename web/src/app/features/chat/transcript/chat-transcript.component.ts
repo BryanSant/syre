@@ -35,8 +35,10 @@ import {
   anchoredScrollTop,
   measureEventPx,
   scrollNeed,
+  seekLandingTop,
   seekTarget,
   viewportFocus,
+  viewportInSpacer,
   windowGeometry,
 } from '../../../core/state/chat-window';
 import type { TranscriptSource } from '../../../core/models/file-view.models';
@@ -726,6 +728,8 @@ export class ChatTranscriptComponent {
   /** True while a desktop pointer is dragging the native scrollbar or middle-click autoscrolling. */
   private scrollbarDragActive = false;
   private seekTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The event a scrollbar seek went to, until its window has loaded and is in view. */
+  private seekLanding: number | null = null;
   private snapTimer: ReturnType<typeof setTimeout> | null = null;
   private snapEndTimer: ReturnType<typeof setTimeout> | null = null;
   private followUpRaf: number | null = null;
@@ -1329,8 +1333,12 @@ export class ChatTranscriptComponent {
     if (pager && this.paging().before > 0) {
       this.pendingScroll = 'top';
       await pager.seek(0);
+      // Loaded: the window renders after this, and afterUpdate scrolls it to the top then
+      // (scrolling the old window now would be undone by the new one). Not loaded: give up.
+      if (this.paging().before > 0 && this.pendingScroll === 'top') this.pendingScroll = null;
+    } else {
+      this.pendingScroll = null;
     }
-    this.pendingScroll = null;
     this.setScrollTop(0);
     this.atTop.set(this.paging().before === 0);
   }
@@ -1385,6 +1393,11 @@ export class ChatTranscriptComponent {
       this.scheduleFollowUpBottomScroll();
     } else if (this.stuck() && pg.after === 0) {
       if (!this.isUserHolding()) this.scrollToBottom();
+    } else if (this.seekLanding !== null && !pg.loading) {
+      const target = this.seekLanding;
+      this.seekLanding = null;
+      const s = this.scrollState();
+      if (s && viewportInSpacer(s)) this.setScrollTop(seekLandingTop(s, target, pg.resident));
     } else {
       this.restoreAnchor();
     }
@@ -1433,7 +1446,9 @@ export class ChatTranscriptComponent {
         const now = this.scrollState();
         if (!now || scrollNeed(now) !== 'seek') return;
         this.anchor = null;
-        void pager.seek(seekTarget(now, this.eventPx(), this.paging().resident));
+        const target = seekTarget(now, this.eventPx(), this.paging().resident);
+        this.seekLanding = target;
+        void pager.seek(target);
       }, SEEK_DEBOUNCE_MS);
     } else if (need === 'older') {
       void pager.loadOlder();
@@ -1547,6 +1562,8 @@ export class ChatTranscriptComponent {
   }
 
   private clearSeekTimer(): void {
+    // A jump or a find places the viewport itself.
+    this.seekLanding = null;
     if (this.seekTimer) {
       clearTimeout(this.seekTimer);
       this.seekTimer = null;

@@ -42,6 +42,8 @@ async function getJSON<T>(page: Page, path: string): Promise<T> {
   }, path) as Promise<T>;
 }
 
+test.skip(({ isMobile }) => isMobile, 'data only: the phone layout adds nothing');
+
 test('activity states and machine load reach the browser', async ({ page }) => {
   const env = loadEnv();
   const frames: Activity[] = [];

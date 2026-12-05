@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { expect, Page, test } from '@playwright/test';
 import { E2E_STATE_FILE } from './global-setup';
@@ -18,6 +17,8 @@ interface E2EEnv {
   workerId: string;
   workerSid: string;
   workdir: string;
+  /** Where specs create the git repositories they dispatch into (an allowed root). */
+  reposDir: string;
 }
 
 function loadEnv(): E2EEnv {
@@ -49,8 +50,8 @@ async function apiJSON<T>(page: Page, method: string, urlPath: string, body?: un
   ) as Promise<T>;
 }
 
-function initLocalGitRepo(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-autopilot-repo-'));
+function initLocalGitRepo(env: E2EEnv): string {
+  const dir = fs.mkdtempSync(path.join(env.reposDir, 'autopilot-'));
   execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
   execFileSync('git', ['config', 'user.email', 'e2e@syre.local'], { cwd: dir, stdio: 'ignore' });
   execFileSync('git', ['config', 'user.name', 'Syre E2E'], { cwd: dir, stdio: 'ignore' });
@@ -60,13 +61,14 @@ function initLocalGitRepo(): string {
   return dir;
 }
 
+test.skip(({ isMobile }) => isMobile, 'the Autopilot header toggle is a desktop Plan view');
+
 test.describe('Autopilot Play/Pause (mock engine)', () => {
-  test('plays a ready issue to completion and turns Play off automatically', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'Work mode header toggle is desktop/tablet layout');
+  test('plays a ready issue to completion and turns Play off automatically', async ({ page }) => {
     const env = loadEnv();
     await signIn(page, env);
 
-    const repoDir = initLocalGitRepo();
+    const repoDir = initLocalGitRepo(env);
     try {
       const projName = `AutopilotE2E-${Date.now()}`;
       const proj = await apiJSON<{ id: string; sid: string; name: string }>(page, 'POST', '/api/projects', {

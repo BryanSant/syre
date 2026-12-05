@@ -64,6 +64,8 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, name) });
 }
 
+test.skip(({ isMobile }) => isMobile, 'desktop Settings');
+
 test.describe('Settings → Forges', () => {
   test('add fake Forgejo host, paste token, remove token, and capture screenshots', async ({ page }) => {
     const env = loadEnv();

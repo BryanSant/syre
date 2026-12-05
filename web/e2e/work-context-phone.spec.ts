@@ -8,7 +8,8 @@ import { E2E_STATE_FILE, resumeFleetIfPaused } from './global-setup';
  * The New session dialog on a phone (SYR-F74TA): the work context goes one step per
  * screen, the summary line grows as steps are answered, and the last screen holds where,
  * what and Start. One flow from nothing known to a started session, and the inbox's own
- * New session entry point (SYR-NNM5M), which knows nothing either.
+ * New session entry point (SYR-NNM5M), which knows nothing either. New session starts an
+ * agent chat (POST /api/chats); terminals have their own one-click entry points.
  */
 
 interface E2EEnv {
@@ -20,8 +21,10 @@ interface E2EEnv {
   workdir: string;
 }
 
-/** Screenshots for the issue's evidence; override with SYRE_E2E_SHOTS. */
-const SHOTS = process.env['SYRE_E2E_SHOTS'] ?? '/var/tmp/syre-nnm5m';
+/** Where the issue's evidence screenshots go: SYRE_E2E_SHOTS, else the test's output. */
+function shotsDir(): string {
+  return process.env['SYRE_E2E_SHOTS'] ?? test.info().outputPath('shots');
+}
 
 function loadEnv(): E2EEnv {
   return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
@@ -65,7 +68,6 @@ test.describe('work context on a phone', () => {
     await page.reload();
 
     await page.getByTestId('work-new').click();
-    await page.getByText('New agent chat…').click();
     const dialog = page.getByRole('dialog', { name: 'New session' });
 
     // 1. Project: choosing one moves on; nothing is on the summary line yet.
@@ -102,7 +104,6 @@ test.describe('work context on a phone', () => {
     await page.getByTestId(`pick-machine-${env.workerSid}`).click();
     await expect(dialog.getByTestId('wc-where-row')).toContainText(env.workerName);
     await dialog.getByTestId('wc-no-worktree').check();
-    await dialog.getByTestId('dispatch-kind-terminal').click();
     // Nothing on the screen is wider than the phone.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
@@ -119,16 +120,17 @@ test.describe('work context on a phone', () => {
     await expect(dialog.getByTestId('wc-screen-final')).toBeVisible();
     await expect(dialog.getByTestId('wc-no-worktree')).toBeChecked();
 
-    const sent = page.waitForRequest((r) => r.url().endsWith('/api/tasks') && r.method() === 'POST');
+    const sent = page.waitForRequest((r) => r.url().endsWith('/api/chats') && r.method() === 'POST');
     await dialog.getByTestId('dispatch-submit').click();
     const body = (await sent).postDataJSON() as Record<string, unknown>;
-    expect(body).toMatchObject({ worker_selector: { worker_id: env.workerId }, project_id: project.id, new_task: { title: 'Fix the flaky proctree test' }, repo_path: folder, use_worktree: false, session_kind: 'terminal' });
+    expect(body).toMatchObject({ worker_id: env.workerId, project_id: project.id, new_task: { title: 'Fix the flaky proctree test' }, cwd: folder, use_worktree: false });
     await expect(dialog).toBeHidden();
   });
 
-  test('inbox New session: knows nothing, asks project then folder, and starts a shell', async ({ page }) => {
+  test('inbox New session: knows nothing, asks project then folder, and starts a chat there', async ({ page }) => {
     const env = loadEnv();
     await resumeFleetIfPaused(env.baseURL, env.adminToken);
+    const SHOTS = shotsDir();
     fs.mkdirSync(SHOTS, { recursive: true });
 
     await page.goto(`${env.baseURL}/inbox`);
@@ -170,15 +172,12 @@ test.describe('work context on a phone', () => {
     await dialog.getByTestId('context-machine').click();
     await page.getByTestId(`pick-machine-${env.workerSid}`).click();
     await expect(dialog.getByTestId('wc-where-row')).toContainText(env.workerName);
-    await dialog.getByTestId('dispatch-kind-terminal').click();
-    await expect(dialog.getByTestId('dispatch-kind-terminal')).toHaveAttribute('aria-pressed', 'true');
-    await expect(dialog.getByTestId('dispatch-kind-chat')).toHaveAttribute('aria-pressed', 'false');
     await page.screenshot({ path: path.join(SHOTS, 'dialog-final.png'), animations: 'disabled' });
 
-    const sent = page.waitForRequest((r) => r.url().endsWith('/api/tasks') && r.method() === 'POST');
+    const sent = page.waitForRequest((r) => r.url().endsWith('/api/chats') && r.method() === 'POST');
     await dialog.getByTestId('dispatch-submit').click();
     const body = (await sent).postDataJSON() as Record<string, unknown>;
-    expect(body).toMatchObject({ worker_selector: { worker_id: env.workerId }, session_kind: 'terminal' });
+    expect(body).toMatchObject({ worker_id: env.workerId, cwd: '~' });
     expect(body['project_id']).toBeFalsy();
     expect(body['issue_id']).toBeFalsy();
     expect(body['new_task']).toBeUndefined();

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Browser, expect, Page, test } from '@playwright/test';
-import { getFreePort, subscriptionOnlyEnv, waitFor } from './global-setup';
+import { getFreePort, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } from './global-setup';
 
 /**
  * Zero-copy sign-in with auth on (SYR-W0P8B, SYR-V5JZB, SYR-A29CT): the hub prints a
@@ -26,8 +26,11 @@ async function startHub(): Promise<Hub> {
   const port = await getFreePort();
   const baseURL = `http://127.0.0.1:${port}`;
   const proc = spawn(
-    path.join(repoRoot, 'bin', 'syre'),
-    ['serve', '--listen', `127.0.0.1:${port}`, '--db', path.join(tmpDir, 'syre.db')],
+    repoBinary(repoRoot, 'syre'),
+    // A hub that listens on loopback only offers pairing through a URL that reaches it
+    // (otherwise Add a device asks to enable network access): its public URL, as a
+    // reverse proxy in front of it would give it.
+    ['serve', '--listen', `127.0.0.1:${port}`, '--public-url', baseURL, '--db', path.join(tmpDir, 'syre.db')],
     {
       cwd: repoRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -49,18 +52,15 @@ async function startHub(): Promise<Hub> {
       if (m) signInURL = m[1];
       return !!m && (await fetch(`${baseURL}/api/health`)).ok;
     },
-    10_000,
+    30_000,
     'hub sign-in line',
   );
   return { baseURL, proc, tmpDir, signInURL, logs: () => out };
 }
 
 async function stopHub(hub: Hub): Promise<void> {
-  const exited = new Promise<void>((resolve) => hub.proc.once('exit', () => resolve()));
-  hub.proc.kill('SIGTERM');
-  await Promise.race([exited, new Promise((r) => setTimeout(r, 8000))]);
-  if (hub.proc.exitCode === null) hub.proc.kill('SIGKILL');
-  fs.rmSync(hub.tmpDir, { recursive: true, force: true });
+  await stopProcess(hub.proc);
+  await fs.promises.rm(hub.tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
 function recoveryKey(hub: Hub): string {

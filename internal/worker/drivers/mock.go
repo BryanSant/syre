@@ -22,8 +22,9 @@ func init() {
 //   - WAIT_INPUT            : wait for a line of stdin before completing (or mode=interactive)
 //   - TOUCH_FILE=<filename> : create/append a file in workdir to test git diff extraction
 //   - STREAM_LINES=<n>      : emit n colored ANSI output lines
-//   - BG_SHELL=<secs>       : start a background shell (nohup sh -c 'sleep <secs>') that
-//     outlives the task (Unix), for shell counting and Fleet's cleanup
+//   - BG_SHELL=<secs>       : start a background shell (nohup sh -c 'sleep <secs>'; on
+//     Windows start /B cmd /c ping …) for shell counting and Fleet's cleanup. On Unix it
+//     outlives the task; on Windows the session's Job Object ends it with the session.
 type MockDriver struct{}
 
 func (d *MockDriver) Name() string { return "mock" }
@@ -65,10 +66,22 @@ func (d *MockDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 			lines = append(lines, fmt.Sprintf("echo updated>> %s", touchFile))
 			lines = append(lines, fmt.Sprintf("echo [MOCK:FILE] Modified %s", touchFile))
 		}
+		if n, err := strconv.Atoi(bgShell); err == nil && n > 0 {
+			// A background shell running a command (ping waits about a second per echo). No
+			// quotes anywhere in the script: the PTY passes it to cmd /C as one argument,
+			// escaped for the C runtime, not for cmd.
+			lines = append(lines, fmt.Sprintf("start /B cmd /c ping -n %d 127.0.0.1 >nul", n+1))
+			lines = append(lines, "echo [MOCK:TOOL] Started a background shell")
+		}
 		if waitInput {
 			lines = append(lines, "echo [MOCK:WAITING] Waiting for input...")
-			lines = append(lines, "set /p USER_IN=")
-			lines = append(lines, "echo [MOCK:MILESTONE] Received input: %USER_IN%")
+			// A visible prompt: ConPTY can hold back the line break after the WAITING line
+			// until something is drawn on the next line, and the line is only read (and
+			// waiting_input reported) once it ends.
+			lines = append(lines, "set /p USER_IN=input: ")
+			// !USER_IN! (delayed expansion, /V:ON): %USER_IN% would be expanded when cmd
+			// parses the whole line, before set /p has read anything.
+			lines = append(lines, "echo [MOCK:MILESTONE] Received input: !USER_IN!")
 		}
 		lines = append(lines, "echo [MOCK:SUMMARY] Mock agent finished cleanly")
 		if exitCode != "" {
@@ -76,7 +89,7 @@ func (d *MockDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 		}
 		return LaunchSpec{
 			Binary: "cmd.exe",
-			Args:   []string{"/C", strings.Join(lines, " & ")},
+			Args:   []string{"/V:ON", "/C", strings.Join(lines, " & ")},
 			Env:    opts.Env,
 		}
 	}

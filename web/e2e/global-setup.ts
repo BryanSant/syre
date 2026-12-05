@@ -1,9 +1,10 @@
-import { ChildProcess, spawn } from 'node:child_process';
+import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // One state file per checkout, so suites running in two worktrees at once never read each
 // other's hub.
@@ -11,6 +12,66 @@ export const E2E_STATE_FILE = path.join(
   os.tmpdir(),
   `syre-playwright-e2e-${createHash('sha256').update(__dirname).digest('hex').slice(0, 12)}.json`,
 );
+
+/** The path of a binary built into <repo>/bin (`bin/syre`, `bin/syre.exe` on Windows). */
+export function repoBinary(repoRoot: string, name: 'syre' | 'syred'): string {
+  return path.join(repoRoot, 'bin', process.platform === 'win32' ? `${name}.exe` : name);
+}
+
+/** The processes below pid (transitively), from one process table snapshot (Windows). */
+function windowsDescendants(pid: number): number[] {
+  let rows: Array<{ ProcessId: number; ParentProcessId: number }> = [];
+  try {
+    const out = execFileSync(
+      'powershell',
+      ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId | ConvertTo-Json -Compress'],
+      { encoding: 'utf8' },
+    );
+    rows = JSON.parse(out) as typeof rows;
+  } catch {
+    return [];
+  }
+  const found: number[] = [];
+  const queue = [pid];
+  while (queue.length) {
+    const parent = queue.shift()!;
+    for (const r of rows) {
+      if (r.ParentProcessId === parent && r.ProcessId !== parent && !found.includes(r.ProcessId)) {
+        found.push(r.ProcessId);
+        queue.push(r.ProcessId);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Stops a process the suite started and waits for it to exit. On Unix, SIGTERM lets syre
+ * and syred shut down (a hub ends the daemon it runs as its child), then SIGKILL after
+ * the grace period. Windows has no SIGTERM: Node ends the process outright and its
+ * children live on, so there the process goes first (a hub must not start its daemon
+ * again) and then everything it had started.
+ */
+export async function stopProcess(proc: ChildProcess, graceMs = 8000): Promise<void> {
+  if (proc.pid === undefined || proc.exitCode !== null || proc.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => proc.once('exit', () => resolve()));
+  if (process.platform === 'win32') {
+    const below = windowsDescendants(proc.pid);
+    proc.kill();
+    await Promise.race([exited, new Promise((r) => setTimeout(r, graceMs))]);
+    for (const pid of below) {
+      try {
+        execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {
+        // already gone
+      }
+    }
+    return;
+  }
+  proc.kill('SIGTERM');
+  await Promise.race([exited, new Promise((r) => setTimeout(r, graceMs))]);
+  if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+}
 
 export function getFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -76,15 +137,16 @@ export function keepOutput(proc: ChildProcess, label: string, maxLines = 200): C
 async function waitForWithOutput(
   predicate: () => Promise<boolean>,
   timeoutMs: number,
-  label: string,
+  label: string | (() => string),
 ): Promise<void> {
   try {
-    await waitFor(predicate, timeoutMs, label);
-  } catch (err) {
+    await waitFor(predicate, timeoutMs, typeof label === 'string' ? label : 'setup');
+  } catch {
+    const what = typeof label === 'string' ? label : label();
     const tails = [...outputTails].map(
       ([name, lines]) => `--- ${name} (last ${lines.length} lines) ---\n${lines.join('\n')}`,
     );
-    throw new Error(`${(err as Error).message}\n${tails.join('\n')}`);
+    throw new Error(`e2e global setup timed out waiting for ${what}\n${tails.join('\n')}`);
   }
 }
 
@@ -178,8 +240,8 @@ export function spawnJoin(
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
   const repoRoot = path.resolve(__dirname, '..', '..');
-  const syreBin = path.join(repoRoot, 'bin', 'syre');
-  const syredBin = path.join(repoRoot, 'bin', 'syred');
+  const syreBin = repoBinary(repoRoot, 'syre');
+  const syredBin = repoBinary(repoRoot, 'syred');
 
   if (!fs.existsSync(syreBin) || !fs.existsSync(syredBin)) {
     throw new Error(
@@ -189,8 +251,15 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-e2e-'));
   const dbPath = path.join(tmpDir, 'syre.db');
+  // The worker's only checkout root: empty, so the hub discovers no repositories and a
+  // fresh hub never opens the project onboarding wizard over the page, whatever is in
+  // the machine's temp directory.
   const workdir = path.join(tmpDir, 'workspace');
   fs.mkdirSync(workdir, { recursive: true });
+  // Git repositories that specs create and dispatch tasks into: an allowed root, but not
+  // a checkout root, so they are never offered as projects.
+  const reposDir = path.join(tmpDir, 'repos');
+  fs.mkdirSync(reposDir, { recursive: true });
 
   const port = await getFreePort();
   const baseURL = `http://127.0.0.1:${port}`;
@@ -198,6 +267,21 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const workerName = 'e2e-box';
 
   const procs: ChildProcess[] = [];
+  const teardown = async () => {
+    // The daemon first, then the hub.
+    for (const p of [...procs].reverse()) await stopProcess(p);
+    try {
+      await fs.promises.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      fs.rmSync(E2E_STATE_FILE, { force: true });
+    } catch {
+      // ignore cleanup errors
+    }
+  };
+  // A setup that fails stops what it started.
+  const failed = async (err: unknown): Promise<never> => {
+    await teardown();
+    throw err;
+  };
 
   const controller = spawn(
     syreBin,
@@ -216,7 +300,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         SYRE_INSTALL_DRY_RUN: '1',
         SYRE_DISABLE_AGENT_DISCOVERY: '1',
         // Check for Updates reads an empty local release site, never syre.dev.
-        SYRE_DOWNLOAD_URL: 'file://' + path.join(tmpDir, 'releases'),
+        SYRE_DOWNLOAD_URL: pathToFileURL(path.join(tmpDir, 'releases')).href,
       }),
     },
   );
@@ -227,9 +311,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       const res = await fetch(`${baseURL}/api/health`);
       return res.ok;
     },
-    10_000,
-    'syre /api/health',
-  );
+    30_000,
+    `syre serve to answer GET ${baseURL}/api/health within 30s`,
+  ).catch(failed);
 
   const loginRes = await fetch(`${baseURL}/api/auth/login`, {
     method: 'POST',
@@ -241,11 +325,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 
   // The worker joins like a manual machine: a one-time code buys its own credential
   // (SYR-RK9YD); --foreground runs it here instead of installing a service.
-  const code = await createJoinCode(baseURL, cookieHeader);
-  // First root is the e2e workspace, so issue worktrees and clones land there.
-  // /var/tmp is included because some specs put git repos there and dispatch them
-  // as task workdirs. Neither is the developer's ~/src.
-  const roots = [workdir, '/var/tmp'].join(',');
+  const code = await createJoinCode(baseURL, cookieHeader).catch(failed);
+  // The e2e workspace is the only checkout root (issue worktrees and clones land there);
+  // the specs' repositories are an allowed root too. Nothing here is the developer's ~/src
+  // or the machine's temp directory.
   const worker = spawnJoin(syredBin, repoRoot, baseURL, code, path.join(tmpDir, 'state'), [
     '--name',
     workerName,
@@ -253,40 +336,51 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     'e2e-lab',
     '--enable-mock-driver',
     '--allowed-roots',
-    roots,
+    [workdir, reposDir].join(','),
     '--checkout-roots',
-    roots,
+    workdir,
   ]);
   procs.push(worker);
 
   // syred registers with its own persisted UUIDv7 identity; the hub mints its m- sid.
   let workerId = '';
   let workerSid = '';
+  let lastSeen = 'no answer from GET /api/fleet yet';
+  const registerSecs = 30;
   await waitForWithOutput(
     async () => {
       const res = await fetch(`${baseURL}/api/fleet`, {
         headers: { Cookie: cookieHeader },
       });
-      if (!res.ok) return false;
+      if (!res.ok) {
+        lastSeen = `GET /api/fleet answered ${res.status}`;
+        return false;
+      }
       const body = (await res.json()) as {
         workers?: Array<{ id: string; sid: string; name: string; status: string }>;
       };
-      const w = body.workers?.find((w) => w.name === workerName && w.status === 'online');
+      const workers = body.workers ?? [];
+      lastSeen = workers.length
+        ? `the fleet lists ${workers.map((w) => `${w.name} (${w.status})`).join(', ')}`
+        : 'the fleet lists no machine';
+      const w = workers.find((w) => w.name === workerName && w.status === 'online');
       if (!w) return false;
       workerId = w.id;
       workerSid = w.sid;
       return true;
     },
     // A cold CI runner can take longer than 10s to start and register syred.
-    30_000,
-    'syred worker registration',
-  );
+    registerSecs * 1000,
+    () =>
+      `syred "${workerName}" (syred join --foreground) to register with the hub and show ` +
+      `online in GET /api/fleet within ${registerSecs}s; last seen: ${lastSeen}`,
+  ).catch(failed);
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(workerId) ||
-    !/^m-[0-9a-z]{5,12}$/.test(workerSid)
+    !/^m[0-9a-z]{5,12}$/.test(workerSid)
   ) {
-    throw new Error(
-      `worker registered as id=${workerId} sid=${workerSid}; want a UUIDv7 id and an m- sid`,
+    await failed(
+      new Error(`worker registered as id=${workerId} sid=${workerSid}; want a UUIDv7 id and an m sid`),
     );
   }
 
@@ -299,31 +393,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       workerId,
       workerSid,
       workdir,
+      reposDir,
       syredBin,
       repoRoot,
       tmpDir,
     }),
   );
 
-  return async () => {
-    for (const p of procs) {
-      if (!p.killed) {
-        p.kill('SIGTERM');
-      }
-    }
-    await new Promise((r) => setTimeout(r, 300));
-    for (const p of procs) {
-      if (!p.killed) {
-        p.kill('SIGKILL');
-      }
-    }
-    try {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      fs.rmSync(E2E_STATE_FILE, { force: true });
-    } catch {
-      // ignore cleanup errors
-    }
-  };
+  return teardown;
 }
 
 /**

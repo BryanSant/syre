@@ -50,6 +50,8 @@ async function heapMB(page: Page): Promise<number> {
   return (u.usedSize + (u.backingStorageSize ?? 0) + (u.embedderHeapUsedSize ?? 0)) / 1048576;
 }
 
+test.skip(({ isMobile }) => isMobile, 'terminals are a desktop Work view');
+
 test('a 100k-line terminal keeps a bounded window and pages the rest in', async ({ page }) => {
   test.skip(process.platform === 'win32', 'seq');
   test.setTimeout(180_000);

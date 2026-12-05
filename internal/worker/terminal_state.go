@@ -22,25 +22,30 @@ import (
 type terminalStates struct {
 	mu    sync.Mutex
 	state map[string]string // task id -> working / done
+	// fromMarks: the last state came from the shell's own command events, not the process
+	// table.
+	fromMarks map[string]bool
 }
 
 // terminalCommand publishes a terminal's state from a command event: working with the
 // command while it runs, idle (done) once it ends.
 func (d *Daemon) terminalCommand(p protocol.OperatorCommandPayload) {
 	if p.EndedAt == nil && p.ExitCode == nil {
-		d.publishTerminal(p.TaskID, protocol.ActivityWorking, p.Command)
+		d.publishTerminal(p.TaskID, protocol.ActivityWorking, p.Command, true)
 		return
 	}
-	d.publishTerminal(p.TaskID, protocol.ActivityDone, "")
+	d.publishTerminal(p.TaskID, protocol.ActivityDone, "", true)
 }
 
-func (d *Daemon) publishTerminal(taskID, state, label string) {
+func (d *Daemon) publishTerminal(taskID, state, label string, fromMarks bool) {
 	d.termStates.mu.Lock()
 	if d.termStates.state == nil {
 		d.termStates.state = map[string]string{}
+		d.termStates.fromMarks = map[string]bool{}
 	}
 	prev := d.termStates.state[taskID]
 	d.termStates.state[taskID] = state
+	d.termStates.fromMarks[taskID] = fromMarks
 	d.termStates.mu.Unlock()
 	if prev == state && state == protocol.ActivityDone {
 		return
@@ -59,7 +64,11 @@ func (d *Daemon) pollTerminals(snapshot func() ([]shells.Proc, error)) {
 	if d.runner == nil || d.activity == nil {
 		return
 	}
-	terms := d.runner.TerminalShells()
+	d.settleTerminals(d.runner.TerminalShells(), snapshot)
+}
+
+// settleTerminals is pollTerminals for the given terminals.
+func (d *Daemon) settleTerminals(terms map[string]TerminalShell, snapshot func() ([]shells.Proc, error)) {
 	var procs []shells.Proc
 	for _, t := range terms {
 		if !t.Integrated {
@@ -71,19 +80,25 @@ func (d *Daemon) pollTerminals(snapshot func() ([]shells.Proc, error)) {
 	for id := range d.termStates.state {
 		if _, ok := terms[id]; !ok {
 			delete(d.termStates.state, id)
+			delete(d.termStates.fromMarks, id)
 		}
 	}
 	known := make(map[string]bool, len(d.termStates.state))
-	for id := range d.termStates.state {
+	// Judged busy from the process table before the shell's integration spoke: a
+	// startup child (a profile's prompt hook, a version manager) seen before the first
+	// prompt mark. Integration starts at a prompt, so that state is stale.
+	staleBusy := map[string]bool{}
+	for id, st := range d.termStates.state {
 		known[id] = true
+		staleBusy[id] = st == protocol.ActivityWorking && !d.termStates.fromMarks[id]
 	}
 	d.termStates.mu.Unlock()
 	var byPID map[int]shells.Proc
 	var kids map[int]int
 	for id, t := range terms {
 		if t.Integrated {
-			if !known[id] {
-				d.publishTerminal(id, protocol.ActivityDone, "")
+			if !known[id] || staleBusy[id] {
+				d.publishTerminal(id, protocol.ActivityDone, "", true)
 			}
 			continue
 		}
@@ -99,9 +114,9 @@ func (d *Daemon) pollTerminals(snapshot func() ([]shells.Proc, error)) {
 		}
 		busy, label := shellBusy(byPID, kids, t.PID)
 		if busy {
-			d.publishTerminal(id, protocol.ActivityWorking, label)
+			d.publishTerminal(id, protocol.ActivityWorking, label, false)
 		} else {
-			d.publishTerminal(id, protocol.ActivityDone, "")
+			d.publishTerminal(id, protocol.ActivityDone, "", false)
 		}
 	}
 }

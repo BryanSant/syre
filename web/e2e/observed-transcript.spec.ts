@@ -21,6 +21,8 @@ function loadEnv(): E2EEnv {
 
 test.use({ serviceWorkers: 'block' });
 
+test.skip(({ isMobile }) => isMobile, 'observed sessions are a desktop Work view');
+
 test('an observed session tab shows its transcript and follows it live', async ({ page }) => {
   const env = loadEnv();
   let client: WebSocketRoute | null = null;
@@ -73,7 +75,7 @@ test('an observed session tab shows its transcript and follows it live', async (
     kind: 'task',
     task: {
       id: 'obs-e2e-1',
-      sid: 't-obse2e',
+      sid: 'tobse2e',
       external_id: 'sess-e2e',
       worker_id: env.workerId,
       agent: 'claude',
@@ -88,7 +90,7 @@ test('an observed session tab shows its transcript and follows it live', async (
       started_at: now,
     },
   });
-  const line = page.locator('[data-work-item="t-obse2e"] button').first();
+  const line = page.locator('[data-work-item="tobse2e"] button').first();
   await expect(line).toBeVisible({ timeout: 10_000 });
   await line.click();
 
@@ -181,16 +183,16 @@ test('the machine list shows managed and observed sessions; an observed one open
       ...(origin === 'external' ? { external_id: 'sess-e2e-2' } : {}),
     },
   });
-  push('fleet.update', task('obs-e2e-2', 't-obse2e2', 'Observed refactor', 'external'));
-  push('fleet.update', task('man-e2e-2', 't-mane2e2', 'Managed migration', 'direct'));
+  push('fleet.update', task('obs-e2e-2', 'tobse2e2', 'Observed refactor', 'external'));
+  push('fleet.update', task('man-e2e-2', 'tmane2e2', 'Managed migration', 'direct'));
 
   const list = page.getByRole('list', { name: `Sessions on ${env.workerName}` });
-  await expect(list.locator('[data-session="t-obse2e2"]')).toContainText('Observed refactor', {
+  await expect(list.locator('[data-session="tobse2e2"]')).toContainText('Observed refactor', {
     timeout: 10_000,
   });
-  await expect(list.locator('[data-session="t-mane2e2"]')).toContainText('Managed migration');
+  await expect(list.locator('[data-session="tmane2e2"]')).toContainText('Managed migration');
 
-  await list.locator('[data-session="t-obse2e2"]').click();
+  await list.locator('[data-session="tobse2e2"]').click();
   const transcript = page.getByTestId('observed-transcript');
   await expect(transcript).toContainText('Started in a terminal outside Syre');
   await expect(transcript.locator('textarea')).toHaveCount(0);
@@ -244,7 +246,7 @@ test('observed session Adopt when idle switches to adopted chat and Release show
       json: {
         ok: true,
         chat_id: 'chat-e2e-adopted',
-        chat_sid: 'c-adopte2e',
+        chat_sid: 'cadopte2e',
         status: 'released',
         session_id: 'sess-e2e-adopt',
         cwd: '/tmp/obs',
@@ -265,7 +267,7 @@ test('observed session Adopt when idle switches to adopted chat and Release show
     kind: 'task',
     task: {
       id: 'obs-e2e-adopt',
-      sid: 't-adopte2e',
+      sid: 'tadopte2e',
       external_id: 'sess-e2e-adopt',
       worker_id: env.workerId,
       agent: 'claude',
@@ -281,7 +283,7 @@ test('observed session Adopt when idle switches to adopted chat and Release show
     },
   });
 
-  const line = page.locator('[data-work-item="t-adopte2e"] button').first();
+  const line = page.locator('[data-work-item="tadopte2e"] button').first();
   await expect(line).toBeVisible({ timeout: 10_000 });
   await line.click();
 
@@ -295,7 +297,7 @@ test('observed session Adopt when idle switches to adopted chat and Release show
   // Hub pushes the adopted chat and completion update -> tab switches automatically.
   const adoptedChat = {
     id: 'chat-e2e-adopted',
-    sid: 'c-adopte2e',
+    sid: 'cadopte2e',
     title: 'Lock investigation',
     backend: 'agent',
     provider: '',
@@ -315,7 +317,7 @@ test('observed session Adopt when idle switches to adopted chat and Release show
   push('fleet.update', { kind: 'chat_session', chat_session: adoptedChat });
   push('fleet.update', {
     kind: 'observed_adopt',
-    observed_adopt: { task_id: 'obs-e2e-adopt', state: 'adopted', chat_id: 'chat-e2e-adopted', chat_sid: 'c-adopte2e' },
+    observed_adopt: { task_id: 'obs-e2e-adopt', state: 'adopted', chat_id: 'chat-e2e-adopted', chat_sid: 'cadopte2e' },
   });
 
   // The adopted chat shows in its session tab and in the chat pane: both offer Release.

@@ -54,6 +54,8 @@ async function shot(page: Page, name: string): Promise<void> {
 
 test.use({ serviceWorkers: 'block' });
 
+test.skip(({ isMobile }) => isMobile, 'desktop Settings');
+
 test('Settings → Editor picks the editor the hub opens files in', async ({ page }) => {
   const env = loadEnv();
   await page.goto(`${env.baseURL}/work`);

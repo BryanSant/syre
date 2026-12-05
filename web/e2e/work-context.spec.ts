@@ -8,8 +8,8 @@ import { E2E_STATE_FILE, createJoinCode, spawnJoin, waitFor } from './global-set
  * The New session work context (docs/design/work-context.md; SYR-K4JBS, SYR-AMPHF,
  * SYR-177GB): each entry point prefills what it knows and the dialog skips those steps
  * (they collapse into the summary line), the branch defaults to `<type>/<issue-ref>`,
- * New task creates an issue that lands in Running, Terminal stays a one-click home shell
- * (⌥-click and "Terminal in a project…" open the dialog), and a repo with no checkout on
+ * New task creates an issue that lands in Running, a Terminal is a one-click shell on its
+ * machine (SYR-82KQ8: the dialog only starts agent chats), and a repo with no checkout on
  * the chosen machine blocks Start and names the machines that have one.
  *
  * Besides the suite's e2e-box, the spec joins a second mock machine (wc-box) whose
@@ -23,6 +23,7 @@ interface E2EEnv {
   workerId: string;
   workerName: string;
   workerSid: string;
+  workdir: string;
   syredBin: string;
   repoRoot: string;
   tmpDir: string;
@@ -43,6 +44,13 @@ interface Issue {
   id: string;
   sid: string;
   title: string;
+  /** The hub's slug of the title (1-4 words). */
+  slug: string;
+}
+
+/** An issue as people see it: its ID uppercase, then its slug (`I7QK3M-auth-retry`). */
+function ref(t: Issue): string {
+  return `${t.sid.toUpperCase()}-${t.slug}`;
 }
 
 function loadEnv(): E2EEnv {
@@ -103,14 +111,14 @@ function dialog(page: Page): Locator {
  * signed-in shell is up (the hotkey is registered with it, after the auth check), so
  * after a page load the key waits for the shell's palette button.
  */
-async function palette(page: Page, label: string, opts: { alt?: boolean } = {}): Promise<void> {
+async function palette(page: Page, label: string): Promise<void> {
   await expect(page.getByTestId('open-palette')).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   const pal = page.getByRole('dialog', { name: 'Search and commands' });
   await pal.getByRole('combobox').fill(label.replace('…', ''));
   const option = pal.getByRole('option', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first();
   await expect(option).toBeVisible();
-  await option.click({ modifiers: opts.alt ? ['Alt'] : [] });
+  await option.click();
 }
 
 /**
@@ -128,52 +136,13 @@ async function closeDialog(page: Page): Promise<void> {
   await expect(dialog(page)).toHaveCount(0);
 }
 
-/** Records every POST /api/tasks the page sends. */
-function recordSessions(page: Page): Request[] {
+/** Records every POST to path (/api/tasks: terminals; /api/chats: New session) the page sends. */
+function recordSessions(page: Page, path = '/api/tasks'): Request[] {
   const seen: Request[] = [];
   page.on('request', (r) => {
-    if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/tasks') seen.push(r);
+    if (r.method() === 'POST' && new URL(r.url()).pathname === path) seen.push(r);
   });
   return seen;
-}
-
-interface ChatRow {
-  id: string;
-  status?: string;
-  backend?: string;
-  fleet_tools?: boolean;
-}
-
-/**
- * Ends every session still open, so Pipeline shows its empty state with the Terminal
- * button: tasks are cancelled; agent chats still open on a machine (or busy) are deleted,
- * since a chat's engine stays open after its turn (an autopilot run leaves one). The
- * orchestrator chat (fleet tools) is left alone.
- */
-async function endLiveSessions(env: E2EEnv): Promise<void> {
-  const done = ['completed', 'failed', 'canceled'];
-  const busy = ['starting', 'working', 'awaiting_decision', 'suspended'];
-  let left: string[] = [];
-  for (let i = 0; i < 50; i++) {
-    const res = await hub<{ tasks: Array<{ task_id: string; status: string }> }>(env, 'GET', '/api/tasks?limit=10000');
-    const tasks = (res.tasks ?? []).filter((t) => !done.includes(t.status));
-    const fleet = await hub<{ workers?: Array<{ metrics?: { open_chats?: string[] } }> }>(env, 'GET', '/api/fleet');
-    const open = new Set((fleet.workers ?? []).flatMap((w) => w.metrics?.open_chats ?? []));
-    const list = await hub<{ sessions?: ChatRow[] }>(env, 'GET', '/api/chats');
-    const chats = (list.sessions ?? []).filter(
-      (c) => !c.fleet_tools && (!c.backend || c.backend === 'agent') && (open.has(c.id) || busy.includes(c.status ?? '')),
-    );
-    left = [...tasks.map((t) => `task ${t.task_id} ${t.status}`), ...chats.map((c) => `chat ${c.id} ${c.status}`)];
-    if (left.length === 0) return;
-    if (i % 10 === 0) {
-      await Promise.all([
-        ...tasks.map((t) => hub(env, 'POST', `/api/tasks/${t.task_id}/cancel`, {}).catch(() => undefined)),
-        ...chats.map((c) => hub(env, 'DELETE', `/api/chats/${c.id}`).catch(() => undefined)),
-      ]);
-    }
-    await new Promise((r) => setTimeout(r, 300));
-  }
-  throw new Error(`sessions still open: ${left.join('; ')}`);
 }
 
 test.describe('Work context (desktop)', () => {
@@ -182,6 +151,7 @@ test.describe('Work context (desktop)', () => {
 
   const procs: ChildProcess[] = [];
   const started: string[] = [];
+  const chats: string[] = [];
   let fx: Fixture;
 
   test.beforeAll(async () => {
@@ -264,6 +234,7 @@ test.describe('Work context (desktop)', () => {
   test.afterAll(async () => {
     const env = loadEnv();
     for (const id of started) await hub(env, 'POST', `/api/tasks/${id}/cancel`, {}).catch(() => undefined);
+    for (const id of chats) await hub(env, 'DELETE', `/api/chats/${id}`).catch(() => undefined);
     for (const p of procs.splice(0)) p.kill('SIGTERM');
     // wc-box must be gone before later tests (the phone ones) open the dialog: a machine
     // left online is one the session defaults can pick. Removal is checked on the fleet
@@ -291,14 +262,14 @@ test.describe('Work context (desktop)', () => {
 
     const d = dialog(page);
     await expect(d).toBeVisible();
-    await expect(d.getByTestId('dispatch-kind-chat')).toHaveAttribute('aria-pressed', 'true');
+    await expect(d.getByTestId('dispatch-composer')).toBeVisible();
     await expect(d.getByTestId('wc-summary-project')).toHaveText(fx.project.name);
-    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${fx.feature.sid.toUpperCase()} ${fx.feature.title}`);
+    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${ref(fx.feature)} ${fx.feature.title}`);
     await expect(d.getByTestId('wc-summary-repo')).toHaveText(fx.repo.name);
     await expect(d.getByTestId('wc-project-row')).toHaveCount(0);
     await expect(d.getByTestId('wc-work-row')).toHaveCount(0);
     await expect(d.getByTestId('wc-repo-row')).toHaveCount(0);
-    await expect(d.getByTestId('wc-branch')).toHaveValue(`feat/${fx.feature.sid.toLowerCase()}-${slug(fx.feature.title)}`);
+    await expect(d.getByTestId('wc-branch')).toHaveValue(`feat/${fx.feature.sid}-${fx.feature.slug}`);
     // Checkout locality: the machine with the checkout is picked, and says so.
     await expect(d.getByTestId('context-machine')).toContainText(fx.box.name);
     await expect(d.getByTestId('wc-where-hint')).toContainText('checkout here');
@@ -329,11 +300,11 @@ test.describe('Work context (desktop)', () => {
 
     const d = dialog(page);
     await expect(d.getByTestId('wc-summary-project')).toHaveText(fx.project.name);
-    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${fx.bug.sid.toUpperCase()} ${fx.bug.title}`);
+    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${ref(fx.bug)} ${fx.bug.title}`);
     // The palette passes the issue; its single repo binding answers the repo step.
     await expect(d.getByTestId('wc-summary-repo')).toHaveText(fx.repo.name);
     await expect(d.getByTestId('wc-work-row')).toHaveCount(0);
-    await expect(d.getByTestId('wc-branch')).toHaveValue(`bug/${fx.bug.sid.toLowerCase()}-${slug(fx.bug.title)}`);
+    await expect(d.getByTestId('wc-branch')).toHaveValue(`bug/${fx.bug.sid}-${fx.bug.slug}`);
 
     // Changing the work item from the summary line: a chore gets chore/.
     await d.getByTestId('wc-summary-work').click();
@@ -341,7 +312,7 @@ test.describe('Work context (desktop)', () => {
     await d.getByTestId('wc-work').fill(fx.chore.sid);
     await d.getByTestId(`wc-work-${fx.chore.sid}`).click();
     await expect(d.getByTestId('wc-work-picked')).toContainText(fx.chore.title);
-    await expect(d.getByTestId('wc-branch')).toHaveValue(`chore/${fx.chore.sid.toLowerCase()}-${slug(fx.chore.title)}`);
+    await expect(d.getByTestId('wc-branch')).toHaveValue(`chore/${fx.chore.sid}-${fx.chore.slug}`);
     // No worktree (work in the checkout): the branch field turns off.
     await d.getByTestId('wc-no-worktree').check();
     await expect(d.getByTestId('wc-branch')).toBeDisabled();
@@ -370,21 +341,49 @@ test.describe('Work context (desktop)', () => {
     await d.getByTestId('wc-work').fill(fx.feature.sid);
     await d.getByTestId('wc-work').press('Enter');
     await expect(d.getByTestId('wc-work-picked')).toContainText(fx.feature.title);
-    await expect(d.getByTestId('wc-branch')).toHaveValue(`feat/${fx.feature.sid.toLowerCase()}-${slug(fx.feature.title)}`);
+    await expect(d.getByTestId('wc-branch')).toHaveValue(`feat/${fx.feature.sid}-${fx.feature.slug}`);
     await closeDialog(page);
   });
 
-  test('machine detail: Terminal in a project… opens the dialog on that machine; a repo with no checkout there blocks Start', async ({ page }) => {
+  test('machine detail: Terminal opens a home shell on that machine at once, no dialog', async ({ page }) => {
+    const env = loadEnv();
+    const posts = recordSessions(page);
+    await signIn(page, env, '/fleet');
+    await page.getByTestId(`machine-details-${env.workerSid}`).click();
+    const details = page.locator('app-machine-detail-modal .sy-modal');
+    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
+    await details.getByTestId('machine-terminal').click();
+    const res = await resp;
+    expect(res.status(), await res.text()).toBe(201);
+    const { task_id } = (await res.json()) as { task_id: string };
+    started.push(task_id);
+    expect(posts).toHaveLength(1);
+    const sent = posts[0].postDataJSON() as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      session_kind: 'terminal',
+      agent: 'shell',
+      repo_path: '~',
+      use_worktree: false,
+      worker_selector: { worker_id: env.workerId },
+    });
+    expect(sent['project_id']).toBeUndefined();
+    // The shell itself is refused on the e2e machine, which allows only its workspace (the
+    // chat's Terminal below opens one there); the hub took it for that machine.
+    const task = await hub<{ worker_id: string; agent: string }>(env, 'GET', `/api/tasks/${task_id}`);
+    expect(task).toMatchObject({ worker_id: env.workerId, agent: 'shell' });
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test('machine detail: New Chat opens the dialog on that machine, nothing else known; a repo with no checkout there blocks Start', async ({ page }) => {
     const env = loadEnv();
     await signIn(page, env, '/fleet');
     await page.getByTestId(`machine-details-${env.workerSid}`).click();
     const details = page.locator('app-machine-detail-modal .sy-modal');
-    await details.getByTestId('terminal-menu').click();
-    await page.getByTestId('terminal-in-project').click();
+    await details.getByRole('button', { name: 'New Chat' }).click();
 
     const d = dialog(page);
     await expect(d).toBeVisible();
-    await expect(d.getByTestId('dispatch-kind-terminal')).toHaveAttribute('aria-pressed', 'true');
+    await expect(d.getByTestId('dispatch-composer')).toBeVisible();
     // The machine is all it knows: nothing on the summary line, the project is asked.
     await expect(d.getByTestId('wc-summary')).toHaveCount(0);
     await expect(d.getByTestId('wc-project-row')).toBeVisible();
@@ -408,32 +407,71 @@ test.describe('Work context (desktop)', () => {
     // Back to app, on the machine that has it: Start is allowed.
     await d.getByTestId(`wc-repo-${fx.otherRepo.name}`).click();
     await d.getByTestId(`wc-repo-${fx.repo.name}`).click();
-    await d.getByTestId('context-machine').click();
-    await page.getByTestId(`pick-machine-${fx.box.sid}`).click();
+    await pickMachine(page, fx.box.sid);
     await expect(d.getByTestId('wc-where-hint')).toContainText('checkout here');
     await expect(d.getByTestId('dispatch-submit')).toBeEnabled();
     await closeDialog(page);
   });
 
-  test('machine detail: New Chat opens the dialog on that machine, nothing else known', async ({ page }) => {
+  test("a chat's Terminal opens a shell on its machine in the chat's folder at once", async ({ page }) => {
     const env = loadEnv();
-    await signIn(page, env, '/fleet');
-    await page.getByTestId(`machine-details-${fx.box.sid}`).click();
-    const details = page.locator('app-machine-detail-modal .sy-modal');
-    await details.getByRole('button', { name: 'New Chat' }).click();
+    const chat = await hub<{ id: string; sid: string }>(env, 'POST', '/api/chats', {
+      title: `Terminal from a chat ${fx.stamp}`,
+      backend: 'agent',
+      worker_id: env.workerId,
+      agent: 'mock',
+      cwd: env.workdir,
+    });
+    try {
+      const posts = recordSessions(page);
+      await signIn(page, env, `/work/${chat.sid}`);
+      const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
+      await page.getByTestId('session-open-terminal').click();
+      const res = await resp;
+      expect(res.status(), await res.text()).toBe(201);
+      const { task_id } = (await res.json()) as { task_id: string };
+      started.push(task_id);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].postDataJSON()).toMatchObject({
+        session_kind: 'terminal',
+        agent: 'shell',
+        repo_path: env.workdir,
+        use_worktree: false,
+        worker_selector: { worker_id: env.workerId },
+      });
+      const task = await hub<{ task_sid: string }>(env, 'GET', `/api/tasks/${task_id}`);
+      await expect(page).toHaveURL(new RegExp(`/work/${task.task_sid}$`));
+      await expect(dialog(page)).toHaveCount(0);
+    } finally {
+      await hub(env, 'DELETE', `/api/chats/${chat.id}`).catch(() => undefined);
+    }
+  });
 
+  test("Work's + asks for a new chat; the palette's Open terminal on a machine is one click", async ({ page }) => {
+    const env = loadEnv();
+    const posts = recordSessions(page);
+    await signIn(page, env, '/work');
+
+    await page.getByTestId('work-new').click();
     const d = dialog(page);
-    await expect(d).toBeVisible();
-    await expect(d.getByTestId('dispatch-kind-chat')).toHaveAttribute('aria-pressed', 'true');
-    await expect(d.getByTestId('wc-summary')).toHaveCount(0);
-    await expect(d.getByTestId('wc-project-row')).toBeVisible();
-    await expect(d.getByTestId('context-machine')).toContainText(fx.box.name);
+    await expect(d.getByTestId('dispatch-composer')).toBeVisible();
     await closeDialog(page);
+    expect(posts).toHaveLength(0);
+
+    // The palette lists each online machine's terminal; picking one opens a shell there.
+    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
+    await palette(page, `Open terminal on ${fx.box.name}`);
+    const res = await resp;
+    expect(res.status(), await res.text()).toBe(201);
+    started.push(((await res.json()) as { task_id: string }).task_id);
+    expect(posts[0].postDataJSON()).toMatchObject({ session_kind: 'terminal', repo_path: '~', worker_selector: { worker_id: fx.box.id } });
+    await expect(d).toHaveCount(0);
   });
 
   test('Work New task: creates an issue in Running with its repo binding and the branch from the dialog', async ({ page }) => {
     const env = loadEnv();
-    const posts = recordSessions(page);
+    // New session starts an agent chat (POST /api/chats); New task makes its issue.
+    const posts = recordSessions(page, '/api/chats');
     // The board passes the open issue's project.
     await signIn(page, env, `/plan/${fx.feature.sid}`);
     await expect(issuePanel(page)).toHaveAttribute('data-issue', fx.feature.sid);
@@ -457,15 +495,15 @@ test.describe('Work context (desktop)', () => {
     // A mock agent, so the session really starts on wc-box.
     await d.getByTestId('account-chip').click();
     await page.getByRole('menu', { name: 'Agent account' }).locator('[data-account="mock"]').click();
-    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
+    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/chats');
     await d.getByTestId('dispatch-submit').click();
     const res = await resp;
     expect(res.status(), await res.text()).toBe(201);
     const sent = posts.at(-1)!.postDataJSON() as Record<string, unknown>;
     expect(sent['new_task']).toEqual({ title, repo_ids: [fx.repo.id] });
-    expect(sent).toMatchObject({ project_id: fx.project.id, repo_id: fx.repo.id, branch, use_worktree: true });
-    const body = (await res.json()) as { task_id: string; issue_id?: string; worker_id?: string };
-    started.push(body.task_id);
+    expect(sent).toMatchObject({ project_id: fx.project.id, repo_id: fx.repo.id, branch, use_worktree: true, agent: 'mock' });
+    const body = (await res.json()) as { id: string; issue_id?: string; worker_id?: string };
+    chats.push(body.id);
     expect(body.worker_id).toBe(fx.box.id);
     await expect(d).toHaveCount(0);
 
@@ -488,86 +526,6 @@ test.describe('Work context (desktop)', () => {
     const panel = issuePanel(page);
     await expect(panel).toHaveAttribute('data-issue', tk.issue.sid);
     await expect(panel.getByTestId('issue-repos')).toContainText(fx.repo.name);
-  });
-
-  test('Pipeline Terminal: a plain click opens a home shell at once; ⌥-click and the menu open the dialog', async ({ page }) => {
-    const env = loadEnv();
-    await endLiveSessions(env);
-    // Sessions that just ended linger on Pipeline for five minutes: start the page's
-    // clock past that, so Pipeline shows its empty state with the Terminal button.
-    await page.clock.install({ time: Date.now() + 6 * 60_000 });
-    const posts = recordSessions(page);
-    await signIn(page, env, '/work');
-    const term = page.getByTestId('pipeline-terminal');
-    await expect(term).toBeVisible();
-
-    // ⌥-click: the dialog, as a terminal, nothing known.
-    await term.getByTestId('terminal-shell').click({ modifiers: ['Alt'] });
-    const d = dialog(page);
-    await expect(d).toBeVisible();
-    await expect(d.getByTestId('dispatch-kind-terminal')).toHaveAttribute('aria-pressed', 'true');
-    await expect(d.getByTestId('wc-summary')).toHaveCount(0);
-    await expect(d.getByTestId('wc-project-row')).toBeVisible();
-    await closeDialog(page);
-
-    // The menu next to it: Terminal in a project… does the same.
-    await term.getByTestId('terminal-menu').click();
-    await page.getByTestId('terminal-in-project').click();
-    await expect(d).toBeVisible();
-    await expect(d.getByTestId('dispatch-kind-terminal')).toHaveAttribute('aria-pressed', 'true');
-    await expect(d.getByTestId('wc-project-row')).toBeVisible();
-    await closeDialog(page);
-    expect(posts).toHaveLength(0);
-
-    // A plain click: no dialog, a shell in the home folder with no project, opened in Command.
-    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
-    await term.getByTestId('terminal-shell').click();
-    const res = await resp;
-    expect(res.status()).toBe(201);
-    const { task_id } = (await res.json()) as { task_id: string };
-    started.push(task_id);
-    const sent = posts[0].postDataJSON() as Record<string, unknown>;
-    expect(sent).toMatchObject({ session_kind: 'terminal', agent: 'shell', repo_path: '~', use_worktree: false });
-    expect(sent['project_id']).toBeUndefined();
-    expect(sent['issue_id']).toBeUndefined();
-    const task = await hub<{ task_sid: string }>(env, 'GET', `/api/tasks/${task_id}`);
-    await expect(page).toHaveURL(new RegExp(`/work/${task.task_sid}$`));
-    await expect(d).toHaveCount(0);
-  });
-
-  test('Command + and the palette: New terminal is one click, Terminal in a project… asks', async ({ page }) => {
-    const env = loadEnv();
-    const posts = recordSessions(page);
-    await signIn(page, env, '/work');
-
-    await page.getByTestId('work-new').click();
-    await page.getByTestId('command-terminal-in-project').click();
-    const d = dialog(page);
-    await expect(d.getByTestId('dispatch-kind-terminal')).toHaveAttribute('aria-pressed', 'true');
-    await expect(d.getByTestId('wc-project-row')).toBeVisible();
-    await closeDialog(page);
-
-    await palette(page, 'Terminal in a project…');
-    await expect(d.getByTestId('dispatch-kind-terminal')).toHaveAttribute('aria-pressed', 'true');
-    await closeDialog(page);
-    // ⌥ on the palette's New terminal asks too.
-    await palette(page, 'New terminal', { alt: true });
-    await expect(d.getByTestId('dispatch-kind-terminal')).toHaveAttribute('aria-pressed', 'true');
-    await closeDialog(page);
-    expect(posts).toHaveLength(0);
-
-    // On a machine's Fleet page the palette's New terminal opens a shell there at once.
-    // The palette reads the machine off the Fleet list, so wait until wc-box is on it.
-    await page.goto(`${env.baseURL}/fleet/${fx.box.sid}`);
-    await expect(page.getByTestId(`machine-details-${fx.box.sid}`)).toBeVisible();
-    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
-    await palette(page, 'New terminal');
-    const res = await resp;
-    expect(res.status()).toBe(201);
-    started.push(((await res.json()) as { task_id: string }).task_id);
-    expect(posts[0].postDataJSON()).toMatchObject({ session_kind: 'terminal', repo_path: '~', worker_selector: { worker_id: fx.box.id } });
-    await expect(page).toHaveURL(/\/work\/[^/]+$/);
-    await expect(d).toHaveCount(0);
   });
 });
 
@@ -595,10 +553,10 @@ test.describe('Work context (phone)', () => {
     const d = dialog(page);
     await expect(d).toBeVisible();
     await expect(d.getByTestId('wc-summary-project')).toHaveText(project.name);
-    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${t.sid.toUpperCase()} ${t.title}`);
+    await expect(d.getByTestId('wc-summary-work')).toHaveText(`${ref(t)} ${t.title}`);
     await expect(d.getByTestId('wc-project-row')).toHaveCount(0);
     await expect(d.getByTestId('wc-work-row')).toHaveCount(0);
-    await expect(d.getByTestId('wc-branch')).toHaveValue(`bug/${t.sid.toLowerCase()}-${slug(t.title)}`);
+    await expect(d.getByTestId('wc-branch')).toHaveValue(`bug/${t.sid}-${t.slug}`);
     // No machine has a checkout of the repo: the repo step opens for a folder, and Start is off.
     await expect(d.getByTestId('wc-repo-row')).toBeVisible();
     await pickMachine(page, env.workerSid);

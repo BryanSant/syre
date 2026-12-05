@@ -38,6 +38,8 @@ async function shot(page: Page, name: string): Promise<void> {
   if (shots) await page.screenshot({ path: path.join(shots, name) });
 }
 
+test.skip(({ isMobile }) => isMobile, 'desktop Fleet and Settings');
+
 test.describe('Manual machine join', () => {
   const procs: ChildProcess[] = [];
   test.afterAll(() => {

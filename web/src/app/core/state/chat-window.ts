@@ -199,6 +199,22 @@ export function seekTarget(s: ScrollState, eventPx: number, resident: number): n
   return s.before + resident + Math.max(0, Math.floor(below / eventPx));
 }
 
+/**
+ * Where a seek lands once its window has loaded: the scrollTop that puts the sought event
+ * at the viewport's middle. The spacer above the window is sized from an estimated event
+ * height, which the loaded content corrects, so the scrollTop of the drag can end up
+ * short of the loaded content or past it: a blank screen with nothing left to fetch.
+ */
+export function seekLandingTop(s: ScrollState, target: number, resident: number): number {
+  const at = resident > 0 ? clamp((target - s.before) / resident, 0, 1) : 0;
+  return Math.max(0, Math.round(s.contentTop + at * s.contentHeight - s.clientHeight / 2));
+}
+
+/** Whether the viewport shows none of the loaded content. */
+export function viewportInSpacer(s: ScrollState): boolean {
+  return s.scrollTop + s.clientHeight <= s.contentTop || s.scrollTop >= s.contentTop + s.contentHeight;
+}
+
 /** The viewport's position within the loaded content, 0 (top) to 1 (bottom). */
 export function viewportFocus(s: ScrollState): number {
   if (s.contentHeight <= 0) return 1;

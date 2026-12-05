@@ -272,8 +272,11 @@ test.describe('Machines dialog and Orchestrator scope', () => {
     try {
       await row.getByTestId(`machine-details-${env.workerSid}`).click();
       const section = page.getByTestId('machine-policy-section');
-      await section.locator('summary').click();
+      // The section's own disclosure (the editor has a nested "Advanced overrides" one).
+      await section.locator('summary').filter({ hasText: 'Policy: limits, quiet hours, allowed work' }).click();
       const editor = section.getByTestId('machine-policy');
+      // The limits sit under the editor's Advanced overrides, below the Syre Share.
+      await editor.getByTestId('policy-advanced').locator('summary').click();
 
       // The hub's own validation shows inline; the editor catches bad input first.
       await editor.getByTestId('policy-max-sessions').fill('1.5');

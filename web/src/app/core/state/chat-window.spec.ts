@@ -12,10 +12,12 @@ import {
   measureEventPx,
   prependPage,
   scrollNeed,
+  seekLandingTop,
   seekOffset,
   seekTarget,
   trimWindow,
   viewportFocus,
+  viewportInSpacer,
   windowFromPage,
   windowGeometry,
   windowTotal,
@@ -170,6 +172,27 @@ describe('scroll geometry', () => {
     };
     expect(scrollNeed(below)).toBe('seek');
     expect(seekTarget(below, 40, 400)).toBe(400 + 410);
+  });
+
+  it('lands a seek on the sought event once its window has loaded', () => {
+    // A drag to event 2500 of 5000: the window [2300, 2700) loaded, but its spacer was
+    // sized from a smaller estimate than the content measured, so the drag's scrollTop
+    // is past the loaded content (a blank screen).
+    const loaded = {
+      ...base,
+      before: 2300,
+      after: 2300,
+      contentTop: 2300 * 30,
+      contentHeight: 400 * 70,
+      clientHeight: 600,
+      scrollTop: 2300 * 30 + 400 * 70 + 200,
+    };
+    expect(viewportInSpacer(loaded)).toBe(true);
+    const top = seekLandingTop(loaded, 2500, 400);
+    expect(top).toBe(2300 * 30 + 200 * 70 - 300);
+    expect(viewportInSpacer({ ...loaded, scrollTop: top })).toBe(false);
+    // A target past the window lands on its last screen, never in the spacer below.
+    expect(viewportInSpacer({ ...loaded, scrollTop: seekLandingTop(loaded, 9000, 400) })).toBe(false);
   });
 
   it('reports the viewport position within the loaded content', () => {

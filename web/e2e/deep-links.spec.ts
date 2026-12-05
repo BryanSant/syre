@@ -46,7 +46,9 @@ async function dispatchWaiting(page: Page, env: E2EEnv, title: string): Promise<
     repo_path: env.workdir,
     prompt: `${title}\nWAIT_INPUT`,
     mode: 'interactive',
-    origin: 'orchestrator',
+    // A direct session: an Orchestrator dispatch to a chat-capable account (the mock)
+    // runs as an agent chat, and this needs the mock's scripted terminal session.
+    origin: 'direct',
   });
   let sid = '';
   await expect
@@ -116,7 +118,7 @@ test.describe('PWA deep links by sid (desktop)', () => {
         await ctx2.close();
       }
 
-      // 2b. IDs are shown uppercase (SYR-B98N4): a pasted /T-XXXXX link and /work/T-XXXXX
+      // 2b. IDs are shown uppercase (SYR-B98N4): a pasted /TXXXXX link and /work/TXXXXX
       // open the same session, the short link lands on the lowercase route, and the API
       // finds the task by its uppercase ID.
       const ctx2b = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -164,14 +166,14 @@ test.describe('PWA deep links by sid (desktop)', () => {
       }
 
       // 5. Unknown sids show clear not-found states instead of silently dropping.
-      await page.goto(`${env.baseURL}/work/t-nope99`);
-      await expect(page.getByTestId('work-not-found')).toContainText('T-NOPE99');
+      await page.goto(`${env.baseURL}/work/tnope99`);
+      await expect(page.getByTestId('work-not-found')).toContainText('TNOPE99');
 
-      await page.goto(`${env.baseURL}/fleet/m-nope99`);
-      await expect(page.getByTestId('fleet-not-found')).toContainText('M-NOPE99');
+      await page.goto(`${env.baseURL}/fleet/mnope99`);
+      await expect(page.getByTestId('fleet-not-found')).toContainText('MNOPE99');
 
-      await page.goto(`${env.baseURL}/plan/t-nope99`);
-      await expect(page.getByTestId('work-not-found')).toContainText('T-NOPE99');
+      await page.goto(`${env.baseURL}/plan/tnope99`);
+      await expect(page.getByTestId('work-not-found')).toContainText('TNOPE99');
     } finally {
       await api(page, 'POST', `/api/tasks/${task.id}/cancel`).catch(() => undefined);
       await api(page, 'DELETE', `/api/chats/${chat.id}`).catch(() => undefined);

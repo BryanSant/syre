@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { getFreePort, subscriptionOnlyEnv, waitFor } from './global-setup';
+import { getFreePort, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } from './global-setup';
 
 /**
  * The desktop app reloads itself when the hub restarts (`syre setup`, an upgrade):
@@ -15,7 +15,7 @@ import { getFreePort, subscriptionOnlyEnv, waitFor } from './global-setup';
 const repoRoot = path.resolve(__dirname, '..', '..');
 
 function startHub(tmpDir: string, port: number): ChildProcess {
-  return spawn(path.join(repoRoot, 'bin', 'syre'), ['serve', '--listen', `127.0.0.1:${port}`, '--db', path.join(tmpDir, 'syre.db')], {
+  return spawn(repoBinary(repoRoot, 'syre'), ['serve', '--listen', `127.0.0.1:${port}`, '--db', path.join(tmpDir, 'syre.db')], {
     cwd: repoRoot,
     stdio: 'ignore',
     env: subscriptionOnlyEnv({
@@ -28,10 +28,7 @@ function startHub(tmpDir: string, port: number): ChildProcess {
 }
 
 async function stopHub(proc: ChildProcess): Promise<void> {
-  const exited = new Promise<void>((resolve) => proc.once('exit', () => resolve()));
-  proc.kill('SIGTERM');
-  await Promise.race([exited, new Promise((r) => setTimeout(r, 8000))]);
-  if (proc.exitCode === null) proc.kill('SIGKILL');
+  await stopProcess(proc);
 }
 
 async function healthy(baseURL: string): Promise<string> {
@@ -67,7 +64,17 @@ test.describe('Desktop app reload (hub restart)', () => {
         Object.defineProperty(window, '__syreHost', {
           value: Object.freeze({ platform: 'macos', bridge: 'webkit', version: 'e2e' }),
         });
-        (window as unknown as Record<string, unknown>)['webkit'] = { messageHandlers: { syre: { postMessage() {} } } };
+        // The app's host does the reload itself, bypassing its WebView caches: so does
+        // this one when the page asks for a hard reload.
+        (window as unknown as Record<string, unknown>)['webkit'] = {
+          messageHandlers: {
+            syre: {
+              postMessage(json: string) {
+                if ((JSON.parse(json) as { type?: string }).type === 'hardReload') location.reload();
+              },
+            },
+          },
+        };
       });
       const { recovery_key: key } = JSON.parse(fs.readFileSync(path.join(tmpDir, 'syre-tokens.json'), 'utf8'));
       await page.goto(baseURL);
@@ -92,7 +99,7 @@ test.describe('Desktop app reload (hub restart)', () => {
       await expect(page.getByTestId('open-palette')).toBeVisible();
     } finally {
       await stopHub(hub);
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      await fs.promises.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
 });

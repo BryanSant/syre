@@ -42,6 +42,8 @@ async function api<T>(page: Page, method: string, p: string, body?: unknown): Pr
 
 test.use({ serviceWorkers: 'block' });
 
+test.skip(({ isMobile }) => isMobile, 'the file viewer is a desktop Work view');
+
 test('a written and edited file opens in the viewer, as a diff, as it is now, and docked', async ({ page }) => {
   test.setTimeout(90_000);
   const env = loadEnv();
@@ -75,6 +77,8 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
       .filter({ has: page.getByTestId('tool-title').filter({ hasText: new RegExp(`^${verb}\\b`) }) });
   const write = card('Write');
   const edit = card('Edit');
+  // The turn's tool calls fold into its work details once it ends.
+  await page.locator('sy-session-tab').getByRole('button', { name: /^Show work details/ }).click({ timeout: 20_000 });
   await expect(write).toHaveCount(1, { timeout: 20_000 });
   await expect(edit).toHaveCount(1, { timeout: 20_000 });
   const file = path.join(repo, 'mock-notes', 'plan.go');
@@ -82,7 +86,8 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
 
   // The header shows the path from the repo; hover gives the absolute path.
   const headerPath = write.getByTestId('tool-title').getByTestId('path-text');
-  await expect(headerPath).toHaveText('fileviewer-repo/mock-notes/plan.go');
+  // In the machine's own form (the machine is this one): backslashes on Windows.
+  await expect(headerPath).toHaveText(path.join('fileviewer-repo', 'mock-notes', 'plan.go'));
   await expect(headerPath).toHaveAttribute('title', file);
 
   // The Write opens whole: the hub holds the full input and the snapshot after it.
@@ -137,6 +142,7 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
 
   // Opening the same call again selects the docked tab instead of a dialog.
   await tabs.locator(`[data-tab="${chat.sid}"] [role="tab"]`).click();
+  await page.locator('sy-session-tab').getByRole('button', { name: /^Show work details/ }).click();
   const editAgain = card('Edit');
   await editAgain.locator('button[aria-expanded]').click();
   await editAgain.getByTestId('tool-open-file').click();
@@ -218,6 +224,8 @@ test('README previews render linked media, charts, and other file types', async 
   const reply = page.locator('sy-session-tab').getByTestId('composer-input');
   await reply.fill('Read the media guide');
   await reply.press('Enter');
+  // The turn's tool calls fold into its work details once it ends.
+  await page.locator('sy-session-tab').getByRole('button', { name: /^Show work details/ }).click({ timeout: 20_000 });
   const read = page
     .locator('sy-session-tab sy-tool-call-card')
     .filter({

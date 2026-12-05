@@ -641,10 +641,13 @@ export class WorkViewComponent {
   updateTabOverflow(): void {
     const viewport = this.tabViewport().nativeElement;
     const track = this.tabTrack().nativeElement;
-    const available = Math.max(
-      0,
-      this.tabStrip().nativeElement.clientWidth - this.pinnedOrchestrator().nativeElement.offsetWidth,
-    );
+    // The tabs' room: the viewport takes what the pinned tab and the rest of the row (the
+    // fleet capacity pill) leave, plus the scroll arrows' width while they show.
+    let arrows = 0;
+    for (const b of Array.from(this.tabStrip().nativeElement.querySelectorAll<HTMLElement>(':scope > .sy-tab-scroll'))) {
+      arrows += b.offsetWidth;
+    }
+    const available = viewport.clientWidth + arrows;
     this.tabsOverflow.set(track.offsetWidth > available);
     this.canScrollTabsLeft.set(viewport.scrollLeft > 0.5);
     this.canScrollTabsRight.set(viewport.scrollWidth - viewport.clientWidth - viewport.scrollLeft > 0.5);

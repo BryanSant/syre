@@ -1,11 +1,14 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { expect, Page, test } from '@playwright/test';
 import { E2E_STATE_FILE } from './global-setup';
 
 /**
  * A user terminal (SYR-4GBB5) is idle at its prompt and working only while a command
  * runs: the real syred's shell integration marks (or its process-table fallback) drive
- * the state shown on the machine's Fleet card.
+ * the activity the hub reports for it, which Work reads when the terminal's tab closes
+ * (a running command asks first). Terminals are utility tabs (SYR-82KQ8): no Fleet card
+ * and no Pipeline line. On Windows the terminal's shell is PowerShell.
  */
 
 interface E2EEnv {
@@ -35,36 +38,38 @@ async function api<T>(page: Page, method: string, path: string, body?: unknown):
   ) as Promise<T>;
 }
 
-test('a terminal is idle at its prompt and working while a command runs', async ({ page }) => {
-  test.setTimeout(90_000);
-  const env = loadEnv();
+test.skip(({ isMobile }) => isMobile, 'terminals are a desktop Work view');
+
+const WINDOWS = process.platform === 'win32';
+
+/** The hub's activity for a terminal: "done" at its prompt, "working" while a command runs. */
+async function terminalActivity(page: Page, id: string): Promise<{ state?: string; label?: string }> {
+  const fleet = await api<{ activity?: Array<{ task_id?: string; state: string; label?: string }> }>(page, 'GET', '/api/fleet');
+  return fleet.activity?.find((a) => a.task_id === id) ?? {};
+}
+
+async function signIn(page: Page, env: E2EEnv): Promise<void> {
   await page.goto(`${env.baseURL}/work`);
   await page.getByRole('button', { name: 'Use recovery key' }).click();
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
+}
 
-  const res = await api<{ task_id: string }>(page, 'POST', '/api/tasks', {
-    worker_selector: { worker_id: env.workerId },
-    agent: 'shell',
-    session_kind: 'terminal',
-    repo_path: env.workdir,
-    prompt: '',
-    mode: 'interactive',
-  });
-  const t = await api<{ task_sid: string }>(page, 'GET', `/api/tasks/${res.task_id}`);
+test('a terminal is idle at its prompt and working while a command runs', async ({ page }) => {
+  test.setTimeout(90_000);
+  const env = loadEnv();
+  await signIn(page, env);
+  const term = await openTerminal(page, env); // at its prompt
   try {
-    await page.goto(`${env.baseURL}/fleet`);
-    const card = page.locator(`[data-session="${t.task_sid}"]`);
-    await expect(card).toHaveAttribute('data-state', 'idle', { timeout: 20_000 });
-    await expect(card).toContainText('at the prompt');
-
-    await api(page, 'POST', `/api/tasks/${res.task_id}/steer`, { input_text: 'sleep 4' });
-    await expect(card).toHaveAttribute('data-state', 'working', { timeout: 10_000 });
-    await expect(card).toContainText('sleep 4');
-    await expect(card).toHaveAttribute('data-state', 'idle', { timeout: 15_000 });
+    // `sleep` is also PowerShell's alias of Start-Sleep.
+    await api(page, 'POST', `/api/tasks/${term.id}/steer`, { input_text: 'sleep 4' });
+    await expect
+      .poll(() => terminalActivity(page, term.id), { timeout: 10_000 })
+      .toMatchObject({ state: 'working', label: expect.stringContaining('sleep 4') });
+    await expect.poll(async () => (await terminalActivity(page, term.id)).state, { timeout: 15_000 }).toBe('done');
   } finally {
-    await api(page, 'POST', `/api/tasks/${res.task_id}/steer`, { input_text: 'exit' }).catch(() => undefined);
+    await api(page, 'POST', `/api/tasks/${term.id}/steer`, { input_text: 'exit' }).catch(() => undefined);
   }
 });
 
@@ -104,25 +109,22 @@ async function taskStatus(page: Page, id: string): Promise<string> {
 }
 
 test('closing an idle terminal ends its shell; a running command asks first', async ({ page }) => {
-  test.skip(process.platform === 'win32', 'Unix process ids');
   test.setTimeout(90_000);
   const env = loadEnv();
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
+  await signIn(page, env);
 
   // Idle at its prompt: closing the tab ends the shell, no question asked.
   const idle = await openTerminal(page, env);
-  const shellPidFile = `${env.workdir}/.e2e-shell-${idle.sid}`;
-  await api(page, 'POST', `/api/tasks/${idle.id}/steer`, { input_text: `echo $$ > ${shellPidFile}` });
+  const shellPidFile = path.join(env.workdir, `.e2e-shell-${idle.sid}`);
+  await api(page, 'POST', `/api/tasks/${idle.id}/steer`, {
+    input_text: WINDOWS ? `Set-Content -Encoding ascii -Path ${path.basename(shellPidFile)} -Value $PID` : `echo $$ > ${shellPidFile}`,
+  });
   const shellPid = await readPid(shellPidFile);
   expect(alive(shellPid)).toBe(true);
   await page.goto(`${env.baseURL}/work/${idle.sid}`);
-  // Close decides from the page's own view of the terminal (loaded, at its prompt), which
-  // can lag the shell: the echo above may still show as running (SYR-DPP7A).
-  await expect(page.locator(`[data-work-item="${idle.sid}"]`)).toHaveAttribute('data-state', 'idle', { timeout: 15_000 });
+  // Close decides from the terminal's activity, which can lag the shell: the command
+  // above may still show as running (SYR-DPP7A).
+  await expect.poll(async () => (await terminalActivity(page, idle.id)).state, { timeout: 15_000 }).toBe('done');
   await page.getByTestId(`close-tab-${idle.sid}`).click();
   await expect(page.getByTestId('close-terminal-command')).toHaveCount(0);
   await expect.poll(() => taskStatus(page, idle.id), { timeout: 15_000 }).toBe('canceled');
@@ -130,13 +132,18 @@ test('closing an idle terminal ends its shell; a running command asks first', as
 
   // A command running: closing asks, naming it; Terminate ends the command and shell.
   const busy = await openTerminal(page, env);
-  const jobPidFile = `${env.workdir}/.e2e-job-${busy.sid}`;
-  await api(page, 'POST', `/api/tasks/${busy.id}/steer`, { input_text: `sh -c 'echo $$ > ${jobPidFile}; exec sleep 120'` });
+  const jobPidFile = path.join(env.workdir, `.e2e-job-${busy.sid}`);
+  await api(page, 'POST', `/api/tasks/${busy.id}/steer`, {
+    input_text: WINDOWS
+      ? // The terminal starts in the workspace: a short relative path keeps the command short.
+        `powershell -NoProfile -Command { Set-Content -Encoding ascii -Path ${path.basename(jobPidFile)} -Value $PID; Start-Sleep 120 }`
+      : `sh -c 'echo $$ > ${jobPidFile}; exec sleep 120'`,
+  });
   const jobPid = await readPid(jobPidFile);
   await page.goto(`${env.baseURL}/work/${busy.sid}`);
-  await expect(page.locator(`[data-work-item="${busy.sid}"]`)).toHaveAttribute('data-state', 'working', { timeout: 15_000 });
+  await expect.poll(async () => (await terminalActivity(page, busy.id)).state, { timeout: 15_000 }).toBe('working');
   await page.getByTestId(`close-tab-${busy.sid}`).click();
-  await expect(page.getByTestId('close-terminal-command')).toContainText('sleep 120');
+  await expect(page.getByTestId('close-terminal-command')).toContainText(/sleep 120/i);
   await page.getByTestId('close-terminal-cancel').click();
   expect(alive(jobPid)).toBe(true);
   await page.getByTestId(`close-tab-${busy.sid}`).click();
@@ -149,19 +156,24 @@ test('closing an idle terminal ends its shell; a running command asks first', as
 
 test('a task says why it runs where it does (SYR-QY2TG)', async ({ page }) => {
   const env = loadEnv();
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-  const term = await openTerminal(page, env);
+  await signIn(page, env);
+  // An agent session: a terminal is a utility tab, without the session strip.
+  const res = await api<{ task_id: string }>(page, 'POST', '/api/tasks', {
+    worker_selector: { worker_id: env.workerId },
+    agent: 'mock',
+    repo_path: env.workdir,
+    prompt: 'Explain the placement\nWAIT_INPUT',
+    mode: 'interactive',
+    origin: 'direct',
+  });
+  const task = { id: res.task_id, sid: (await api<{ task_sid: string }>(page, 'GET', `/api/tasks/${res.task_id}`)).task_sid };
   try {
-    await page.goto(`${env.baseURL}/work/${term.sid}`);
+    await page.goto(`${env.baseURL}/work/${task.sid}`);
     await page.getByTestId('placement-why').click();
     const panel = page.getByTestId('placement-explanation');
     await expect(panel.getByTestId('placement-summary')).toContainText(/Placed on .+ by you/);
     await expect(panel.getByTestId('placement-candidate').first()).toContainText(/fits · fit/);
   } finally {
-    await api(page, 'POST', `/api/tasks/${term.id}/cancel`).catch(() => undefined);
+    await api(page, 'POST', `/api/tasks/${task.id}/cancel`).catch(() => undefined);
   }
 });

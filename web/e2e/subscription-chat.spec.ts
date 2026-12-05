@@ -159,24 +159,24 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(picker).toBeHidden();
 
     // (b) approval popover: the account's own modes; choosing one updates the chip.
+    // The four session permission modes; the mock's default is Auto.
     const approval = chat.getByTestId('approval-chip');
-    await expect(approval).toHaveAttribute('aria-label', 'Approval mode: Ask');
+    await expect(approval).toHaveAttribute('aria-label', 'Approval mode: Auto');
     await approval.click();
     const modes = chat.getByRole('menu', { name: 'Approval mode' });
-    await expect(modes.getByRole('menuitemradio')).toHaveCount(5);
+    await expect(modes.getByRole('menuitemradio')).toHaveCount(4);
     for (const [id, label] of [
       ['plan', 'Plan'],
-      ['default', 'Ask'],
-      ['accept-edits', 'Accept edits'],
+      ['ask', 'Ask'],
       ['auto', 'Auto'],
       ['full-access', 'Full access'],
     ]) {
       await expect(modes.locator(`[data-mode="${id}"]`)).toContainText(label);
     }
-    await expect(modes.locator('[data-mode="plan"]')).toContainText('Read-only: proposes changes');
-    await modes.locator('[data-mode="accept-edits"]').click();
+    await expect(modes.locator('[data-mode="plan"]')).toContainText('Read-only planning and exploration');
+    await modes.locator('[data-mode="ask"]').click();
     await expect(modes).toBeHidden();
-    await expect(approval).toHaveAttribute('aria-label', 'Approval mode: Accept edits');
+    await expect(approval).toHaveAttribute('aria-label', 'Approval mode: Ask');
   });
 
   test('a normal prompt streams a reply and a tool card; status goes working to done', async ({
@@ -192,7 +192,10 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     const reply = chat
       .getByTestId('assistant-message')
       .filter({ hasText: 'Mock reply from mock-smart' });
-    await expect(reply).toContainText('so the stream lasts');
+    // One delta per word: a loaded machine streams it slowly.
+    await expect(reply).toContainText('so the stream lasts', { timeout: 30_000 });
+    // The steps before the answer fold into the turn's work details.
+    await chat.getByRole('button', { name: /^Show work details/ }).click();
     await expect(
       chat.getByTestId('assistant-message').filter({ hasText: 'Let me look at the files.' }),
     ).toBeVisible();
@@ -213,11 +216,11 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     const chat = await newChat(page, 'mock2');
     await send(chat, 'permission to clean up');
 
+    // A Syre permission question: the command, and Allow / Always allow / Deny.
     const card = chat.locator('[data-elicitation-kind="permission"]');
-    await expect(card).toBeVisible();
-    await expect(card.getByRole('heading', { name: 'Allow Bash: rm -rf build/?' })).toBeVisible();
+    await expect(card.getByRole('article', { name: 'Allow command' })).toContainText('rm -rf build/');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'awaiting_decision');
-    await card.getByRole('button', { name: 'Allow once' }).click();
+    await card.getByRole('group', { name: 'Permission: rm -rf build/' }).getByRole('button', { name: 'Allow', exact: true }).click();
 
     await expect(
       chat.getByTestId('assistant-message').filter({ hasText: 'Done: build/ was removed.' }),

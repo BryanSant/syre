@@ -30,6 +30,8 @@ async function signIn(page: Page, env: E2EEnv): Promise<void> {
 // Requests made by the PWA's service worker bypass page.route.
 test.use({ serviceWorkers: 'block' });
 
+test.skip(({ isMobile }) => isMobile, 'machine details are a desktop Fleet view');
+
 test('machine details show the load split and history charts', async ({ page }) => {
   test.setTimeout(90_000); // the first live load sample rides on a heartbeat
   const env = loadEnv();

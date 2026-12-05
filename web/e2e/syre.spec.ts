@@ -78,14 +78,16 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
       await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="work"]').click();
     }
 
-    // 2. An Orchestrator-dispatched interactive mock task (read-only in the UI until you take control).
+    // 2. An interactive mock terminal session (read-only in the UI until you take control).
     const { task_id: taskId, task_sid: taskSid } = await api<{ task_id: string; task_sid: string }>(page, 'POST', '/api/tasks', {
       worker_selector: { worker_id: env.workerId },
       agent: 'mock',
       repo_path: env.workdir,
       prompt: 'WAIT_INPUT',
       mode: 'interactive',
-      origin: 'orchestrator',
+      // A direct session: an Orchestrator dispatch to a chat-capable account (the mock)
+      // runs as an agent chat, and this needs the mock's scripted terminal session.
+      origin: 'direct',
     });
     expect(taskId).toBeTruthy();
     // Give the mock driver a moment to emit its banner into the ring buffer.
@@ -181,23 +183,26 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
       repo_path: env.workdir,
       prompt: 'WAIT_INPUT',
       mode: 'interactive',
-      origin: 'orchestrator',
+      // A direct session: an Orchestrator dispatch to a chat-capable account (the mock)
+      // runs as an agent chat, and this needs the mock's scripted terminal session.
+      origin: 'direct',
     });
     expect(taskId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-/);
-    expect(taskSid).toMatch(/^t-[0-9a-z]{5,12}$/);
+    expect(taskSid).toMatch(/^t[0-9a-z]{5,12}$/);
     await api(page, 'POST', `/api/tasks/${taskSid}/control`, { enabled: true });
 
     // ⌘K → Audit log opens it as a dialog.
     await page.keyboard.press('ControlOrMeta+k');
     const palette = page.getByRole('dialog', { name: 'Search and commands' });
     await palette.getByRole('combobox').fill('audit');
-    await palette.getByRole('option', { name: 'Audit log' }).click();
+    // Exact: "Decisions & Autopilot audit log" is another, separate log.
+    await palette.getByRole('option', { name: 'Audit log', exact: true }).click();
     const audit = page.getByRole('dialog', { name: 'Audit log' });
     const table = audit.getByRole('table');
     await expect(table.getByRole('columnheader', { name: 'User' })).toBeVisible();
     const takeRow = table.getByRole('row').filter({ hasText: 'Take control' }).first();
-    // Signed in with the recovery key, this browser is a device of its own: "<name> (dv-…)".
-    await expect(takeRow).toContainText(/\(dv-[0-9a-z]{5,12}\)/);
+    // Signed in with the recovery key, this browser is a device of its own: "<name> (dv…)".
+    await expect(takeRow).toContainText(/\(dv[0-9a-z]{5,12}\)/);
     await expect(takeRow).toContainText(env.workerName);
     await expect(takeRow).toContainText(taskSid.toUpperCase());
     await expect(takeRow).not.toContainText(taskId);

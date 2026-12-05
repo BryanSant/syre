@@ -395,6 +395,35 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     expect(children.indexOf(viewport)).toBeLessThan(children.indexOf(rightBtn));
   });
 
+  it('tabs overflow when they are wider than their viewport, whatever else the row holds', () => {
+    const fixture = TestBed.createComponent(WorkViewComponent);
+    fixture.detectChanges();
+    const strip = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="work-tabs"]') as HTMLElement;
+    const viewport = strip.querySelector('.sy-tab-viewport') as HTMLElement;
+    const track = viewport.firstElementChild as HTMLElement;
+    const size = (el: HTMLElement, prop: 'clientWidth' | 'offsetWidth', px: number) =>
+      Object.defineProperty(el, prop, { configurable: true, get: () => px });
+    // A 600px row: the pinned Orchestrator tab (100px) and the fleet capacity pill (200px)
+    // leave the viewport 300px; 350px of tabs overflow it.
+    size(strip, 'clientWidth', 600);
+    size(strip.querySelector('[role="tablist"]') as HTMLElement, 'offsetWidth', 100);
+    size(viewport, 'clientWidth', 300);
+    size(track, 'offsetWidth', 350);
+    const view = fixture.componentInstance;
+    view.updateTabOverflow();
+    expect(view.tabsOverflow()).toBe(true);
+    fixture.detectChanges();
+    // With the arrows shown (24px each) the viewport is 252px; the tabs still need them.
+    for (const b of Array.from(strip.querySelectorAll<HTMLElement>(':scope > .sy-tab-scroll'))) size(b, 'offsetWidth', 24);
+    size(viewport, 'clientWidth', 252);
+    view.updateTabOverflow();
+    expect(view.tabsOverflow()).toBe(true);
+    // Tabs that fit the room without the arrows turn them off.
+    size(track, 'offsetWidth', 290);
+    view.updateTabOverflow();
+    expect(view.tabsOverflow()).toBe(false);
+  });
+
   it('Command + button directly opens New agent chat and Orchestrator header has no Terminal button (SYR-82KQ8)', () => {
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker(worker);

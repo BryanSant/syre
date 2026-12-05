@@ -66,6 +66,8 @@ async function createIssue(page: Page, opts: { kind: string; title: string; pare
   await expect(dialog).toBeHidden();
 }
 
+test.skip(({ isMobile }) => isMobile, 'the board is a desktop view');
+
 test('Work board: an issue blocked by another stays dimmed until that blocker is done', async ({ page }) => {
   const env = loadEnv();
   await signIn(page, env);
@@ -100,7 +102,9 @@ test('Work board: an issue blocked by another stays dimmed until that blocker is
   await expect.poll(() => columnOf(cardB)).toBe('queued');
   await expect(cardB).toHaveAttribute('data-blocked', 'true');
   await expect(cardB).toHaveClass(/sy-work-card-blocked/);
-  await expect(cardB.getByTestId('blocker-chip')).toHaveText(`blocked by ${sidA.toUpperCase()}`);
+  // An issue is named by its reference: the ID shown uppercase, then its slug.
+  const a = await api<{ issue: { slug: string } }>(page, 'GET', `/api/issues/${sidA}`);
+  await expect(cardB.getByTestId('blocker-chip')).toHaveText(`blocked by ${sidA!.toUpperCase()}-${a.issue.slug}`);
 
   await cardA.click();
   const panel = page.locator('aside[aria-label="Review"]').getByTestId('issue-panel');
@@ -115,11 +119,10 @@ test('Work board: an issue blocked by another stays dimmed until that blocker is
   await expect.poll(() => columnOf(cardB)).toBe('queued');
 });
 
-test('an issue shows its external tracker ID, live, and either ID finds it (SYR-0Q9FS)', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'the board is a desktop view');
+test('an issue shows its external tracker ID, live, and either ID finds it (SYR-0Q9FS)', async ({ page }) => {
   const env = loadEnv();
   await signIn(page, env);
-  const created = await api<{ id: string; sid: string } | { issue: { id: string; sid: string } }>(page, 'POST', '/api/issues', {
+  const created = await api<{ id: string; sid: string; slug: string } | { issue: { id: string; sid: string; slug: string } }>(page, 'POST', '/api/issues', {
     kind: 'feature',
     title: 'Label by tracker ID',
     priority: 'P2',
@@ -127,22 +130,25 @@ test('an issue shows its external tracker ID, live, and either ID finds it (SYR-
   });
   const issue = 'issue' in created ? created.issue : created;
   const card = page.locator(`[data-card="${issue.sid}"]`);
-  await expect(card.getByTestId('card-label')).toHaveText(issue.sid.toUpperCase());
+  // Its reference: the ID shown uppercase, then the slug the hub derived from the title.
+  expect(issue.slug).toBe('label-tracker-id');
+  await expect(card.getByTestId('card-label')).toHaveText(`${issue.sid.toUpperCase()}-${issue.slug}`);
 
   // The tracker links it: the open board shows the tracker's ID without a reload.
   await api(page, 'POST', `/api/issues/${issue.id}/refs`, { tracker: 'ka', external_id: 'SYR-E2E01', url: 'https://example.com/SYR-E2E01' });
-  await expect(card.getByTestId('card-label')).toHaveText('SYR-E2E01');
-  await expect(card.getByTestId('card-label')).toHaveAttribute('title', `Syre ${issue.sid.toUpperCase()} · ka`);
+  await expect(card.getByTestId('card-label')).toHaveText(`SYR-E2E01-${issue.slug}`);
+  // <sy-issue-id> carries the note on the ID it renders.
+  await expect(card.getByTestId('card-label').locator('.sy-issue-id')).toHaveAttribute('title', `Syre ${issue.sid.toUpperCase()} · ka`);
 
   // /plan/<external ID> opens it, and the panel names it by the tracker's ID.
   await page.goto(`${env.baseURL}/plan/SYR-E2E01`);
   const panel = page.getByRole('complementary', { name: 'Review' }).getByTestId('issue-panel');
   await expect(panel).toHaveAttribute('data-issue', issue.sid);
-  await expect(panel.getByTestId('issue-label')).toHaveText('SYR-E2E01');
+  await expect(panel.getByTestId('issue-label')).toHaveText(`SYR-E2E01-${issue.slug}`);
   await expect(panel.getByTestId('issue-internal-id')).toContainText(issue.sid.toUpperCase());
 
   // Renamed in the tracker: the new ID replaces the old one.
   await api(page, 'DELETE', `/api/issues/${issue.id}/refs?tracker=ka&external_id=SYR-E2E01`);
   await api(page, 'POST', `/api/issues/${issue.id}/refs`, { tracker: 'ka', external_id: 'SYR-E2E02' });
-  await expect(page.locator(`[data-card="${issue.sid}"]`).getByTestId('card-label')).toHaveText('SYR-E2E02');
+  await expect(page.locator(`[data-card="${issue.sid}"]`).getByTestId('card-label')).toHaveText(`SYR-E2E02-${issue.slug}`);
 });

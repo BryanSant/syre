@@ -60,3 +60,38 @@ func TestTerminalStateFromCommandEvents(t *testing.T) {
 		t.Fatalf("published: %+v", sent)
 	}
 }
+
+// A child the shell starts before its integration speaks (a profile's prompt hook) makes
+// the process table say working; once the integration's first prompt mark arrives the
+// terminal is at its prompt, not stuck working until the next command.
+func TestTerminalStaleStartupBusyClearsOnceIntegrated(t *testing.T) {
+	var sent []protocol.SessionActivity
+	d := &Daemon{}
+	d.activity = activity.NewPublisher(activity.PublisherOptions{}, func(a protocol.SessionActivity) { sent = append(sent, a) })
+	procs := []shells.Proc{{PID: 10, PPID: 1, Name: "pwsh.exe"}, {PID: 11, PPID: 10, Name: "jk.exe"}}
+	snap := func() ([]shells.Proc, error) { return procs, nil }
+	last := func() protocol.SessionActivity {
+		d.activity.Flush("task:t1")
+		if len(sent) == 0 {
+			t.Fatal("nothing published")
+		}
+		return sent[len(sent)-1]
+	}
+
+	d.settleTerminals(map[string]TerminalShell{"t1": {PID: 10}}, snap)
+	if a := last(); a.State != protocol.ActivityWorking || a.Label != "jk.exe" {
+		t.Fatalf("before integration = %+v, want working jk.exe", a)
+	}
+	// The hook exits as the first prompt draws and the integration speaks.
+	procs = procs[:1]
+	d.settleTerminals(map[string]TerminalShell{"t1": {PID: 10, Integrated: true}}, snap)
+	if a := last(); a.State != protocol.ActivityDone {
+		t.Fatalf("integrated at its prompt = %+v, want done", a)
+	}
+	// A command it runs is working until it ends; the poll leaves that alone.
+	d.terminalCommand(protocol.OperatorCommandPayload{TaskID: "t1", CommandID: "c1", Command: "sleep 4", StartedAt: time.Now()})
+	d.settleTerminals(map[string]TerminalShell{"t1": {PID: 10, Integrated: true}}, snap)
+	if a := last(); a.State != protocol.ActivityWorking || a.Label != "sleep 4" {
+		t.Fatalf("running a command = %+v, want working sleep 4", a)
+	}
+}
