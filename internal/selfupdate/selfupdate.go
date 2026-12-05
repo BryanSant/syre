@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/running"
 )
@@ -44,58 +44,6 @@ func Executable() (string, error) {
 	}
 	return exe, nil
 }
-
-// ReplaceExecutable copies from over to (mode 0755) through a temp file and a rename,
-// so a running copy keeps running. On Windows a running .exe cannot be replaced but can
-// be renamed: the old one is moved aside to <to>.old first and removed when possible
-// (the next replace retries while it still runs).
-func ReplaceExecutable(from, to string) error {
-	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		return err
-	}
-	src, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer src.Close()
-	tmp := to + ".setup-tmp"
-	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(dst, src); err != nil {
-		_ = dst.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := dst.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	_ = os.Chmod(tmp, 0o755)
-	if err := os.Rename(tmp, to); err != nil {
-		if runtime.GOOS != "windows" {
-			_ = os.Remove(tmp)
-			return err
-		}
-		old := to + ".old"
-		_ = os.Remove(old)
-		if rerr := os.Rename(to, old); rerr != nil {
-			_ = os.Remove(tmp)
-			return err
-		}
-		if err := os.Rename(tmp, to); err != nil {
-			_ = os.Rename(old, to)
-			_ = os.Remove(tmp)
-			return err
-		}
-		_ = os.Remove(old) // fails while the old one still runs
-	}
-	return nil
-}
-
-// CleanupOld removes a <exe>.old an earlier Windows swap left behind (best effort).
-func CleanupOld(exe string) { _ = os.Remove(exe + ".old") }
 
 // Plan is how the running process restarts after its binary was swapped.
 type Plan int
@@ -362,7 +310,7 @@ func (h Helper) watch(ctx context.Context, alive func(int) bool) error {
 			}
 		}
 	}
-	if err := ReplaceExecutable(w.Previous, w.Target); err != nil {
+	if err := atomicfile.ReplaceExecutable(w.Previous, w.Target); err != nil {
 		return fmt.Errorf("roll back %s: %w", w.Target, err)
 	}
 	_ = writeMarker(w.RolledBack, RollBack{Version: w.Version, At: time.Now().UTC(),

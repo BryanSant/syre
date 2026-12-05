@@ -18,10 +18,12 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/BryanSant/syre/internal/syrehome"
+	"github.com/BryanSant/syre/internal/tray"
 	"github.com/spf13/cobra"
 )
 
@@ -181,7 +183,36 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 		},
 		ScheduleDelete: install.ScheduleDeleteOnExit,
 		HubSchema:      sqlite.SchemaChecksum(),
+		Tray:           systemTray{home: layout.ConfigDir, exe: bin.Syre},
+		PreviousBuild: func() []string {
+			exes := []string{bin.Syre, bin.Syred}
+			if !uninstall {
+				if host := refreshAppHost(layout.ConfigDir); host != "" {
+					exes = append(exes, host)
+				}
+			}
+			return setup.PreviousBuildProcesses(exes)
+		},
 	}, nil
+}
+
+// systemTray is setup.Tray for this home's tray icon (internal/tray).
+type systemTray struct{ home, exe string }
+
+func (t systemTray) Wanted() bool { return tray.WantsTray(nil) }
+
+func (t systemTray) Current() (setup.TrayState, bool) {
+	o, ok := tray.Current(t.home)
+	return setup.TrayState{PID: o.PID, Version: o.Version}, ok
+}
+
+func (t systemTray) RequestStop() error { return tray.RequestStop(t.home) }
+
+func (t systemTray) Kill(pid int) error { return running.OSProcs{}.Kill(pid) }
+
+func (t systemTray) Start() error {
+	tray.Launch(t.home, t.exe, nil)
+	return nil
 }
 
 // runInstalledOpen runs `syre open` with the installed syre, so a hub it starts runs

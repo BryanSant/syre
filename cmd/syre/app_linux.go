@@ -49,3 +49,19 @@ func runAppWindow(_ context.Context, _ io.Writer, dir string) error {
 }
 
 func quitRunningApp(string) {}
+
+// refreshAppHost writes this build's app host to <dir>/app/syre-app (installAppHost),
+// which `syre app` otherwise does only when the window is next opened, and returns its
+// path ("" when this syre carries none). A host still running the previous one then
+// runs a replaced file, which setup reports.
+func refreshAppHost(dir string) string {
+	bin, err := linuxApp.ReadFile(linuxAppName)
+	if err != nil || len(bin) == 0 {
+		return ""
+	}
+	path, err := installAppHost(dir, bin)
+	if err != nil {
+		return ""
+	}
+	return path
+}

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/hubkey"
@@ -516,7 +517,7 @@ func (u *Uninstaller) removeManagedBinary(rep *UninstallReport, errs *[]error) {
 
 	if managedBin != "" {
 		// Clean up any leftover staged/previous update files alongside managedBin.
-		for _, side := range []string{managedBin + ".old", managedBin + ".new"} {
+		for _, side := range append(atomicfile.AsideFiles(managedBin), managedBin+".new") {
 			if removed, err := removeIfExists(side); err == nil && removed {
 				rep.Removed = append(rep.Removed, side)
 			}

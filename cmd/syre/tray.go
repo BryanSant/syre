@@ -34,7 +34,7 @@ func newTrayCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return tray.Run(cmd.Context(), tray.Options{Home: home, Exe: exe})
+			return tray.Run(cmd.Context(), tray.Options{Home: home, Exe: exe, Version: version})
 		},
 	}
 }

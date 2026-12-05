@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
@@ -225,7 +226,7 @@ func (d *Daemon) runUpdate(req protocol.WorkerUpdate) error {
 	}
 	// Stop the sessions cleanly and say what was cut off; then swap and restart.
 	interrupted, tasks := d.stopForUpdate(req.Version, grace)
-	if err := selfupdate.ReplaceExecutable(newBin, exe); err != nil {
+	if err := atomicfile.ReplaceExecutable(newBin, exe); err != nil {
 		return fmt.Errorf("replace %s: %w", exe, err)
 	}
 	d.restartUpdated(req.Version, exe, exe, prev, interrupted, tasks)

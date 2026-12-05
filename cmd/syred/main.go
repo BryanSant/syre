@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
@@ -445,7 +446,7 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logge
 	daemon.SetVersion(version)
 	daemon.SetRestartContext(worker.RestartContext{Home: home, Service: svc})
 	if exe, xerr := selfupdate.Executable(); xerr == nil {
-		selfupdate.CleanupOld(exe) // the binary an update on Windows renamed aside
+		atomicfile.SweepAside(exe) // what an update or setup on Windows moved aside
 		// The menu bar / tray icon for this home (SYR-RREKJ), unless one runs already.
 		tray.Launch(home, exe, svc)
 	}

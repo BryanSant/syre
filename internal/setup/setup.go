@@ -39,6 +39,8 @@ const (
 	PartHub      = "hub"
 	PartMachine  = "machine"
 	PartLauncher = "launcher"
+	// PartTray is the tray icon process (no file: it follows the hub and syred).
+	PartTray = "tray"
 )
 
 // State is what a step's check found.
@@ -204,6 +206,11 @@ type Setup struct {
 	pathEdited bool
 	// Open runs `syre open` (the installed one).
 	Open func(ctx context.Context) error
+	// Tray is this home's tray icon process (nil: setup leaves it alone).
+	Tray Tray
+	// PreviousBuild lists the processes that still run a build of syre or syred this or
+	// an earlier setup replaced (nil: none can be found on this OS), one line each.
+	PreviousBuild func() []string
 	// ScheduleDelete removes a running executable (and then its empty dir) after this
 	// process exits (Windows).
 	ScheduleDelete func(exe, emptyDir string) error
@@ -223,6 +230,8 @@ type Setup struct {
 	port *HubPort
 	// started is when this run began: a hub refusal recorded since is this run's hub's.
 	started time.Time
+	// stale are the processes this run found still on a previous build.
+	stale []string
 }
 
 // step manages one thing.
@@ -272,7 +281,7 @@ func (s *Setup) hubWait() time.Duration {
 // enabled reports whether part is set up with these options.
 func (s *Setup) enabled(part string) bool {
 	switch part {
-	case PartHub, PartMachine:
+	case PartHub, PartMachine, PartTray:
 		return !s.Opts.NoService
 	case PartLauncher:
 		return !s.Opts.NoLauncher
@@ -392,6 +401,9 @@ func (s *Setup) plan() []*step {
 		s.serviceStep(hub),
 		s.machineStep(),
 	)
+	if s.Tray != nil {
+		steps = append(steps, s.trayStep())
+	}
 	steps = append(steps, s.launcherSteps()...)
 	return steps
 }
@@ -521,7 +533,7 @@ func (s *Setup) copyStep(from, to string) *step {
 			}
 			return OK, ""
 		},
-		apply: func(context.Context) error { return copyExecutable(from, to, s.Layout.GOOS == "windows") },
+		apply: func(context.Context) error { return atomicfile.ReplaceExecutable(from, to) },
 		remove: func(context.Context) error {
 			err := removeIfExists(to)
 			if err != nil && s.Layout.GOOS == "windows" && s.ScheduleDelete != nil {
@@ -1002,6 +1014,7 @@ func (s *Setup) Run(ctx context.Context) error {
 	s.changed = map[string]bool{}
 	s.port = nil
 	s.started = time.Now()
+	s.stale = nil
 	if s.restartPending() {
 		// An earlier run copied new binaries and stopped before the services restarted
 		// on them (SYR-APH9M): restart them now.
@@ -1056,6 +1069,9 @@ func (s *Setup) Run(ctx context.Context) error {
 		s.clearRestartPending()
 	}
 	s.pwaLines(ctx, false)
+	if !s.Opts.DryRun && s.PreviousBuild != nil {
+		s.stale = append(s.stale, s.PreviousBuild()...)
+	}
 	if s.Opts.DryRun {
 		if !s.Opts.NoOpen {
 			s.printf("  then run `syre open`\n")
@@ -1073,6 +1089,12 @@ func (s *Setup) Run(ctx context.Context) error {
 	}
 	for _, w := range warnings {
 		s.printf("Warning: %s\n", w)
+	}
+	if len(s.stale) > 0 {
+		s.printf("Still on a previous build (until they end; for Syre's window: close it and open Syre again):\n")
+		for _, l := range s.stale {
+			s.printf("  %s\n", l)
+		}
 	}
 	if !s.Opts.NoOpen && s.Open != nil {
 		if err := s.Open(ctx); err != nil {
@@ -1445,53 +1467,6 @@ func sameFile(a, b string) bool {
 		return false
 	}
 	return os.SameFile(fa, fb)
-}
-
-// copyExecutable copies from to to (mode 0755) through a temp file and a rename, so a
-// running copy keeps running. On Windows a running .exe cannot be replaced but can be
-// renamed: the old one is moved aside first and removed when possible.
-func copyExecutable(from, to string, windows bool) error {
-	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		return err
-	}
-	src, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer src.Close()
-	tmp := to + ".setup-tmp"
-	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(dst, src); err != nil {
-		_ = dst.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := dst.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, to); err != nil {
-		if !windows {
-			_ = os.Remove(tmp)
-			return err
-		}
-		old := to + ".old"
-		_ = os.Remove(old)
-		if rerr := os.Rename(to, old); rerr != nil {
-			_ = os.Remove(tmp)
-			return err
-		}
-		if err := os.Rename(tmp, to); err != nil {
-			_ = os.Rename(old, to)
-			_ = os.Remove(tmp)
-			return err
-		}
-		_ = os.Remove(old) // fails while the old one still runs; the next setup retries
-	}
-	return nil
 }
 
 // restartPendingPath is the marker a run leaves when it copied new binaries, removed once

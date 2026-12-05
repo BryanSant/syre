@@ -17,6 +17,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
@@ -278,7 +279,7 @@ func newServeCmd() *cobra.Command {
 				updateHost = &controller.UpdateHost{Home: hp.home, Service: hp.rec.Service}
 			}
 			if exe, xerr := selfupdate.Executable(); xerr == nil {
-				selfupdate.CleanupOld(exe) // the binary an update on Windows renamed aside
+				atomicfile.SweepAside(exe) // what an update or setup on Windows moved aside
 			}
 			err = runServe(ctx, cfg, logger, updateHost, func(addr net.Addr) {
 				hp.listening(addr.String())

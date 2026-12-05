@@ -13,27 +13,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestReplaceExecutable(t *testing.T) {
-	dir := t.TempDir()
-	from, to := filepath.Join(dir, "new"), filepath.Join(dir, "bin", "syred")
-	if err := os.WriteFile(from, []byte("v2"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(to, []byte("v1"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := ReplaceExecutable(from, to); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := os.ReadFile(to)
-	if string(got) != "v2" {
-		t.Fatalf("got %q", got)
-	}
-}
-
 func TestPlanFor(t *testing.T) {
 	cases := []struct {
 		svc  *running.Service

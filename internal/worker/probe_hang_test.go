@@ -54,7 +54,9 @@ func TestHangingProbeDoesNotKeepMachineOffline(t *testing.T) {
 	pidfile := filepath.Join(t.TempDir(), "pids")
 	t.Setenv(probeHelperEnv, "hang") // inherited by the probe's child only
 	t.Setenv("SYRE_TEST_PROBE_PIDFILE", pidfile)
-	const deadline = time.Second
+	// Long enough that a loaded machine still gets the hello out first: the point is that
+	// the hello does not wait for the probe, not how fast the daemon starts.
+	const deadline = 4 * time.Second
 	old := declaredProbeTimeout
 	declaredProbeTimeout = deadline
 	t.Cleanup(func() { declaredProbeTimeout = old })

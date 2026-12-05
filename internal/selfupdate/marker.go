@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // WatchTimeout is how long a new binary has to confirm before the rollback watch puts
@@ -90,5 +92,5 @@ func FileSHA256(path string) (string, error) {
 
 // SavePrevious copies the running binary to dst (the rollback copy a Watch restores).
 func SavePrevious(exe, dst string) error {
-	return ReplaceExecutable(exe, dst)
+	return atomicfile.ReplaceExecutable(exe, dst)
 }

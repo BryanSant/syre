@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/running"
@@ -706,7 +707,7 @@ func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error 
 	if err := selfupdate.SavePrevious(exe, prev); err != nil {
 		return fmt.Errorf("keep a copy of the running syre: %w", err)
 	}
-	if err := selfupdate.ReplaceExecutable(newBin, exe); err != nil {
+	if err := atomicfile.ReplaceExecutable(newBin, exe); err != nil {
 		return fmt.Errorf("replace %s: %w", exe, err)
 	}
 	u.mu.Lock()

@@ -33,7 +33,7 @@ func newTrayCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return tray.Run(cmd.Context(), tray.Options{Home: syrehome.StateDir(), Exe: exe})
+			return tray.Run(cmd.Context(), tray.Options{Home: syrehome.StateDir(), Exe: exe, Version: version})
 		},
 	}
 }

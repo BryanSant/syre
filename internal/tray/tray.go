@@ -141,6 +141,14 @@ var ErrLocked = errors.New("a tray already runs for this Syre home")
 
 // Lock takes home's tray lock; release frees it. ErrLocked when another tray holds it.
 func Lock(home string) (release func(), err error) {
+	l, err := lock(home)
+	if err != nil {
+		return nil, err
+	}
+	return l.Release, nil
+}
+
+func lock(home string) (*filelock.Lock, error) {
 	if err := os.MkdirAll(running.RunDir(home), 0o700); err != nil {
 		return nil, err
 	}
@@ -148,10 +156,44 @@ func Lock(home string) (release func(), err error) {
 	if errors.Is(err, filelock.ErrLocked) {
 		return nil, ErrLocked
 	}
-	if err != nil {
-		return nil, err
+	return l, err
+}
+
+// Owner is the tray that holds a home's lock, as it records itself there: which
+// process, and which build. `syre setup` reads it to replace a tray of an earlier build.
+type Owner struct {
+	PID int `json:"pid"`
+	// Start is the process's start time (running.ProcessStart).
+	Start   string `json:"start"`
+	Version string `json:"version"`
+	Exe     string `json:"exe,omitempty"`
+}
+
+// Current is the tray that runs for home: ok when a tray holds the lock. Its Owner is
+// zero when it does not say (a build before trays recorded themselves) or its record
+// is not this process's any more.
+func Current(home string) (Owner, bool) {
+	// The record first: probing the lock (Locked takes it for an instant) could make a
+	// tray that starts at that instant find it held and exit.
+	var o Owner
+	if json.Unmarshal([]byte(filelock.Owner(LockPath(home))), &o) == nil && o.PID > 0 {
+		if start, err := running.ProcessStart(o.PID); err == nil && start == o.Start {
+			return o, true
+		}
 	}
-	return l.Release, nil
+	return Owner{}, Locked(home)
+}
+
+// StopPath is the file whose appearance asks home's tray to exit (without handing
+// over to another).
+func StopPath(home string) string { return filepath.Join(running.RunDir(home), "tray.stop") }
+
+// RequestStop asks home's tray to exit.
+func RequestStop(home string) error {
+	if err := os.MkdirAll(running.RunDir(home), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(StopPath(home), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
 }
 
 // Locked reports whether a tray holds home's lock now.
@@ -395,6 +437,8 @@ type UI interface {
 type Options struct {
 	Home string
 	Exe  string
+	// Version is this binary's build, recorded in the lock (Owner).
+	Version string
 	// Every is how often liveness is checked (default 3 s).
 	Every time.Duration
 }
@@ -403,20 +447,28 @@ type Options struct {
 // (about 30 s: long enough for an update's restart).
 const gone = 10
 
-// Run is `syre tray` / `syred tray`: take the home's lock, show the icon, and exit once
-// neither the hub nor syred of the home runs.
+// Run is `syre tray` / `syred tray`: take the home's lock, record itself in it (Owner),
+// show the icon, and exit once neither the hub nor syred of the home runs, or a stop is
+// requested (RequestStop). When its binary is replaced (an update, `syre setup`) it
+// hands over to a tray on the new binary.
 func Run(ctx context.Context, o Options) error {
 	if o.Home == "" {
 		return errors.New("no Syre home")
 	}
-	release, err := Lock(o.Home)
+	l, err := lock(o.Home)
 	if errors.Is(err, ErrLocked) {
 		return nil // one icon per home: another tray shows it
 	}
 	if err != nil {
 		return err
 	}
+	release := l.Release
 	defer release()
+	_ = os.Remove(StopPath(o.Home)) // a request older than this tray is not for it
+	start, _ := running.ProcessStart(os.Getpid())
+	if b, err := json.Marshal(Owner{PID: os.Getpid(), Start: start, Version: o.Version, Exe: o.Exe}); err == nil {
+		_ = l.SetOwner(string(b) + "\n")
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	every := o.Every
@@ -434,6 +486,11 @@ func Run(ctx context.Context, o Options) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+			}
+			if _, err := os.Stat(StopPath(o.Home)); err == nil {
+				_ = os.Remove(StopPath(o.Home))
+				cancel()
+				return
 			}
 			if s := exeStamp(o.Exe); stamp != "" && s != "" && s != stamp {
 				// An update replaced the binary: hand over to a tray on the new one.

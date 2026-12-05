@@ -59,8 +59,10 @@ archive's hash.
 3. **Swap and restart**: extract the new `syre`, run `syre --version` to check it runs
    here and is that version, run the hidden `syre schema-checksum` to check it uses this
    hub's database schema, keep a copy of the running binary
-   (`updates/previous/`), replace the binary in place (on Windows the running `.exe` is
-   renamed aside first), and restart (`internal/selfupdate`):
+   (`updates/previous/`), replace the binary in place (`atomicfile.ReplaceExecutable`,
+   the same as `syre setup`: on Windows the running `.exe` is renamed aside to a name of
+   its own, `<exe>.old-<id>`, and aside files nothing runs any more are removed by the
+   next replace and when syre or syred starts), and restart (`internal/selfupdate`):
    - launchd (KeepAlive) and systemd (`Restart=always`): exit, and the service manager
      starts the new binary;
    - a Scheduled Task or a Windows service: a detached helper (`syre restart-after`)

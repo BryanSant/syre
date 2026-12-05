@@ -167,12 +167,16 @@ func (windowsShell) scpPath(exePath string) string {
 }
 
 // finishCopy moves the new copy into place. A running exe cannot be overwritten on
-// Windows but can be renamed, so the old one is moved aside first.
+// Windows but can be renamed, so the old one is moved aside first, to a name of its own
+// (<exe>.old-<id>, as atomicfile.ReplaceExecutable does): an older aside copy that still
+// runs must not stand in the way. Aside copies nothing runs any more are removed.
 func (windowsShell) finishCopy(exePath string) string {
 	p := psQuote(exePath)
 	return encodePS(`$p = ` + p + `
-Remove-Item -LiteralPath "$p.old" -Force -ErrorAction SilentlyContinue
-if (Test-Path -LiteralPath $p) { Move-Item -LiteralPath $p -Destination "$p.old" -Force }
+Get-ChildItem -LiteralPath (Split-Path -Parent $p) -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -eq ((Split-Path -Leaf $p) + '.old') -or $_.Name -like ((Split-Path -Leaf $p) + '.old-*') } |
+  Remove-Item -Force -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath $p) { Move-Item -LiteralPath $p -Destination ("$p.old-" + [guid]::NewGuid().ToString('N').Substring(0, 12)) }
 Move-Item -LiteralPath "$p.new" -Destination $p -Force`)
 }
 
