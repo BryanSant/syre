@@ -8,7 +8,7 @@ import { IssueIdComponent } from '../shared/issue-id.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { VIEWS } from '../app.routes';
 import { IssueStore } from '../core/state/issue.store';
-import { displayId, issueInternalNote, issueLabel } from '../core/models/issue-label';
+import { displayId, issueInternalNote, issueLabel, issueMatchesId } from '../core/models/issue-label';
 import { ViewUiStore } from './view-ui.store';
 import { EntryContext, viewContext } from './session-entry';
 
@@ -21,6 +21,8 @@ interface Item {
   sub?: string;
   icon: string;
   keys?: string;
+  /** Whether the query names this item, beyond its text (an issue by any of its references). */
+  names?: (q: string) => boolean;
   run: () => void;
 }
 
@@ -139,6 +141,8 @@ export class QuickPaletteComponent {
         label: t.title,
         sub: [note, t.status, t.priority].filter(Boolean).join(' · '),
         icon: 'list-todo',
+        // Any reference the hub resolves finds it, an outdated slug included (I7QK3M-old-slug).
+        names: (q) => issueMatchesId(t, q),
         run: go(['/plan', t.sid]),
       });
     }
@@ -186,7 +190,7 @@ export class QuickPaletteComponent {
   readonly items = computed(() => {
     const q = this.query().trim().toLowerCase();
     if (!q) return this.all();
-    return this.all().filter((i) => `${i.issueRef ?? ''} ${i.label} ${i.sub ?? ''} ${i.group}`.toLowerCase().includes(q));
+    return this.all().filter((i) => `${i.issueRef ?? ''} ${i.label} ${i.sub ?? ''} ${i.group}`.toLowerCase().includes(q) || !!i.names?.(q));
   });
 
   onKey(ev: KeyboardEvent): void {

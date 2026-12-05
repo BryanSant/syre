@@ -67,9 +67,9 @@ async function send(chat: Locator, text: string): Promise<void> {
   await expect(chat.getByTestId('user-bubble').filter({ hasText: text }).last()).toBeVisible();
 }
 
-/** Sends "question" and returns the sid of the question card that appears in the chat. */
+/** Sends ASK_USER and returns the sid of the question card that appears in the chat. */
 async function askQuestion(chat: Locator): Promise<string> {
-  await send(chat, 'question');
+  await send(chat, 'ASK_USER');
   const inline = chat.getByTestId('question-card').filter({ hasText: QUESTION });
   await expect(inline).toBeVisible();
   const sid = await inline.getAttribute('data-question');

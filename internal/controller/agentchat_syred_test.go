@@ -17,8 +17,8 @@ import (
 // TestAgentChatWithRealSyredMockEngine drives a real syred (with
 // --enable-mock-driver) through the hub using only the agent chat protocol. It
 // skips until syred reports a chat-capable "mock" account (the worker's mock
-// chat engine). The mock engine reacts to prompt keywords: "permission", "ask",
-// "fail auth", "limit", "crash", "slow".
+// chat engine). The mock engine reacts to prompt directives: ASK_PERMISSION, ASK_QUESTION,
+// FAIL_AUTH, HIT_LIMIT, CRASH_AGENT, SLOW_TURN.
 func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
@@ -98,7 +98,7 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 		t.Fatalf("status after hello: %q", s.Status)
 	}
 
-	// Elicitations (permission from the engine, a question for "ask") are answered
+	// Elicitations (permission from the engine, a question for ASK_QUESTION) are answered
 	// with the first option, or free text.
 	answer := func(ev protocol.AgentChatEvent) {
 		if ev.Kind != protocol.EventElicitation || ev.Elicitation == nil {
@@ -110,7 +110,7 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 		}
 		b.send(msgChatRespond, req)
 	}
-	for _, kw := range []string{"permission", "ask"} {
+	for _, kw := range []string{"ASK_PERMISSION", "ASK_QUESTION"} {
 		send(kw)
 		evs := waitTurn(answer)
 		sawElicit := false
@@ -122,7 +122,7 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 		}
 	}
 
-	for kw, kind := range map[string]string{"fail auth": protocol.ErrKindAuth, "limit": protocol.ErrKindUsageLimit, "crash": protocol.ErrKindExit} {
+	for kw, kind := range map[string]string{"FAIL_AUTH": protocol.ErrKindAuth, "HIT_LIMIT": protocol.ErrKindUsageLimit, "CRASH_AGENT": protocol.ErrKindExit} {
 		send(kw)
 		ev := last(waitTurn(nil))
 		if ev.Kind != protocol.EventError || ev.Error == nil || ev.Error.Kind != kind {
@@ -133,8 +133,8 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 		}
 	}
 
-	// "slow" can be cancelled.
-	send("slow")
+	// SLOW_TURN can be cancelled.
+	send("SLOW_TURN")
 	time.Sleep(300 * time.Millisecond)
 	b.send(msgChatControl, chatControlRequest{SessionID: chat.ID, Cancel: true})
 	ev := last(waitTurn(nil))

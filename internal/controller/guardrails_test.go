@@ -166,9 +166,9 @@ func TestIssueShedRequeuesEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
-	// "activity" keeps the mock's turn running for a few seconds.
+	// SHOW_ACTIVITY keeps the mock's turn running for a few seconds.
 	tk, err := cs.st.CreateIssue(ctx, store.Issue{
-		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Long activity build",
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Long SHOW_ACTIVITY build",
 		Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {

@@ -119,6 +119,13 @@ Phone, one step per screen, a summary line that grows:
   failed (never failed: an interactive exit code is no verdict), else back where it came
   from (backlog for a new task). An issue comment says which session ended and how.
   Autopilot (leased) issues are untouched.
+- An agent chat started on an issue (`POST /api/chats` with `issue_id` or `new_task`) is
+  the same direct session: the hub backs it with a chat task (origin `direct`, mode
+  `chat`) and moves the issue to running when the chat is created. The task ends when the
+  chat's turn ends (completed, canceled for a stopped turn, failed on an error), when the
+  chat is stopped or deleted, or when the task is canceled, and its end moves the issue on
+  as above (changes come from the turn's digest). The chat's next turn starts the session
+  again. A hub restart does not end it: a chat task is no PTY session the machine lists.
 
 ## Review decisions (2026-11-28)
 

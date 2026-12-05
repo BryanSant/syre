@@ -499,7 +499,12 @@ func (h *Hub) StopChatWithGrace(ctx context.Context, chatID string, graceS int) 
 	if err != nil {
 		return cs, err
 	}
-	return h.stopChatWithGrace(ctx, cs, graceS, true)
+	cs, err = h.stopChatWithGrace(ctx, cs, graceS, true)
+	if err == nil {
+		// Stopping the user's session on an issue ends it: the issue moves on.
+		h.endDirectChatSession(ctx, cs, "chat stopped")
+	}
+	return cs, err
 }
 
 func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, graceS int, recordEvent bool) (store.ChatSession, error) {

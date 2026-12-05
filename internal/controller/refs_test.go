@@ -131,3 +131,35 @@ func TestAPIAcceptsIDOrSID(t *testing.T) {
 		t.Fatalf("DELETE project by sid = %d", code)
 	}
 }
+
+// An external ID used by issues in two projects names neither: REST lookups by it are a
+// 409 that says so (the Syre ID still works), never a 404 or an arbitrary pick.
+func TestIssueLookupByAmbiguousExternalIDIsConflict(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+	var issues []store.Issue
+	for _, name := range []string{"Platform", "Ops"} {
+		if err := cs.st.CreateProject(ctx, store.Project{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+		projs, _ := cs.st.ListProjects(ctx)
+		tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: projs[len(projs)-1].ID, Kind: store.IssueKindFeature, Title: "Fix compiler warnings", ExternalID: "PLAT-1043"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		issues = append(issues, tk)
+	}
+	for _, path := range []string{"/api/issues/PLAT-1043", "/api/issues/plat-1043-fix-compiler-warnings", "/api/issues/PLAT-1043/comments"} {
+		code, raw := cs.api(t, http.MethodGet, path, nil)
+		if code != http.StatusConflict || !strings.Contains(string(raw), "names more than one issue") {
+			t.Fatalf("GET %s: %d %s, want 409 naming the ambiguity", path, code, raw)
+		}
+	}
+	if code, raw := cs.api(t, http.MethodGet, "/api/issues/"+strings.ToUpper(issues[0].SID)+"-"+issues[0].Slug, nil); code != http.StatusOK {
+		t.Fatalf("by Syre reference: %d %s", code, raw)
+	}
+	if code, _ := cs.api(t, http.MethodGet, "/api/issues/NOPE-1", nil); code != http.StatusNotFound {
+		t.Fatalf("unknown ref: %d, want 404", code)
+	}
+}

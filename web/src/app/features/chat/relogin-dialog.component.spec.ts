@@ -201,6 +201,21 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
     expect(cancelAgentLogin).not.toHaveBeenCalled();
   });
 
+  it('stays open for an account the probe still reports signed in (its agent rejected the login)', async () => {
+    const accounts = TestBed.inject(AgentAccountsStore);
+    const signedIn = { ...codexLoggedOut(), auth: { state: 'ok' as const } };
+    accounts.apply([{ ...signedIn, worker_id: FIXTURE_WORKER_ID }]);
+    const { fixture, el, svc } = await openDialog();
+    expect(svc.request()).not.toBeNull();
+    expect(el.textContent).toContain('needs you to sign in again');
+    expect(startAgentLogin).toHaveBeenCalledTimes(1);
+    // A later probe that still says signed in does not close it either.
+    accounts.apply([{ ...signedIn, worker_id: FIXTURE_WORKER_ID }]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(svc.request()).not.toBeNull();
+  });
+
   it('refreshes account status on done event and closes when probe confirms signed in', async () => {
     const signedIn = { ...codexLoggedOut(), auth: { state: 'ok' as const } };
     listAgentAccounts.mockResolvedValue({

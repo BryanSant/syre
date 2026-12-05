@@ -413,61 +413,6 @@ test.describe('Work context (desktop)', () => {
     await closeDialog(page);
   });
 
-  test("a chat's Terminal opens a shell on its machine in the chat's folder at once", async ({ page }) => {
-    const env = loadEnv();
-    const chat = await hub<{ id: string; sid: string }>(env, 'POST', '/api/chats', {
-      title: `Terminal from a chat ${fx.stamp}`,
-      backend: 'agent',
-      worker_id: env.workerId,
-      agent: 'mock',
-      cwd: env.workdir,
-    });
-    try {
-      const posts = recordSessions(page);
-      await signIn(page, env, `/work/${chat.sid}`);
-      const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
-      await page.getByTestId('session-open-terminal').click();
-      const res = await resp;
-      expect(res.status(), await res.text()).toBe(201);
-      const { task_id } = (await res.json()) as { task_id: string };
-      started.push(task_id);
-      expect(posts).toHaveLength(1);
-      expect(posts[0].postDataJSON()).toMatchObject({
-        session_kind: 'terminal',
-        agent: 'shell',
-        repo_path: env.workdir,
-        use_worktree: false,
-        worker_selector: { worker_id: env.workerId },
-      });
-      const task = await hub<{ task_sid: string }>(env, 'GET', `/api/tasks/${task_id}`);
-      await expect(page).toHaveURL(new RegExp(`/work/${task.task_sid}$`));
-      await expect(dialog(page)).toHaveCount(0);
-    } finally {
-      await hub(env, 'DELETE', `/api/chats/${chat.id}`).catch(() => undefined);
-    }
-  });
-
-  test("Work's + asks for a new chat; the palette's Open terminal on a machine is one click", async ({ page }) => {
-    const env = loadEnv();
-    const posts = recordSessions(page);
-    await signIn(page, env, '/work');
-
-    await page.getByTestId('work-new').click();
-    const d = dialog(page);
-    await expect(d.getByTestId('dispatch-composer')).toBeVisible();
-    await closeDialog(page);
-    expect(posts).toHaveLength(0);
-
-    // The palette lists each online machine's terminal; picking one opens a shell there.
-    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
-    await palette(page, `Open terminal on ${fx.box.name}`);
-    const res = await resp;
-    expect(res.status(), await res.text()).toBe(201);
-    started.push(((await res.json()) as { task_id: string }).task_id);
-    expect(posts[0].postDataJSON()).toMatchObject({ session_kind: 'terminal', repo_path: '~', worker_selector: { worker_id: fx.box.id } });
-    await expect(d).toHaveCount(0);
-  });
-
   test('Work New task: creates an issue in Running with its repo binding and the branch from the dialog', async ({ page }) => {
     const env = loadEnv();
     // New session starts an agent chat (POST /api/chats); New task makes its issue.
@@ -526,6 +471,61 @@ test.describe('Work context (desktop)', () => {
     const panel = issuePanel(page);
     await expect(panel).toHaveAttribute('data-issue', tk.issue.sid);
     await expect(panel.getByTestId('issue-repos')).toContainText(fx.repo.name);
+  });
+
+  test("a chat's Terminal opens a shell on its machine in the chat's folder at once", async ({ page }) => {
+    const env = loadEnv();
+    const chat = await hub<{ id: string; sid: string }>(env, 'POST', '/api/chats', {
+      title: `Terminal from a chat ${fx.stamp}`,
+      backend: 'agent',
+      worker_id: env.workerId,
+      agent: 'mock',
+      cwd: env.workdir,
+    });
+    try {
+      const posts = recordSessions(page);
+      await signIn(page, env, `/work/${chat.sid}`);
+      const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
+      await page.getByTestId('session-open-terminal').click();
+      const res = await resp;
+      expect(res.status(), await res.text()).toBe(201);
+      const { task_id } = (await res.json()) as { task_id: string };
+      started.push(task_id);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].postDataJSON()).toMatchObject({
+        session_kind: 'terminal',
+        agent: 'shell',
+        repo_path: env.workdir,
+        use_worktree: false,
+        worker_selector: { worker_id: env.workerId },
+      });
+      const task = await hub<{ task_sid: string }>(env, 'GET', `/api/tasks/${task_id}`);
+      await expect(page).toHaveURL(new RegExp(`/work/${task.task_sid}$`));
+      await expect(dialog(page)).toHaveCount(0);
+    } finally {
+      await hub(env, 'DELETE', `/api/chats/${chat.id}`).catch(() => undefined);
+    }
+  });
+
+  test("Work's + asks for a new chat; the palette's Open terminal on a machine is one click", async ({ page }) => {
+    const env = loadEnv();
+    const posts = recordSessions(page);
+    await signIn(page, env, '/work');
+
+    await page.getByTestId('work-new').click();
+    const d = dialog(page);
+    await expect(d.getByTestId('dispatch-composer')).toBeVisible();
+    await closeDialog(page);
+    expect(posts).toHaveLength(0);
+
+    // The palette lists each online machine's terminal; picking one opens a shell there.
+    const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
+    await palette(page, `Open terminal on ${fx.box.name}`);
+    const res = await resp;
+    expect(res.status(), await res.text()).toBe(201);
+    started.push(((await res.json()) as { task_id: string }).task_id);
+    expect(posts[0].postDataJSON()).toMatchObject({ session_kind: 'terminal', repo_path: '~', worker_selector: { worker_id: fx.box.id } });
+    await expect(d).toHaveCount(0);
   });
 });
 

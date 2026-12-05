@@ -99,8 +99,8 @@ async function askFromOrchestrator(page: Page): Promise<string> {
   // Typed only once the draft is on the picked account (picking it redraws the composer).
   await expect(chip).toContainText('Mock 2');
   const input = chat.getByTestId('composer-input');
-  await input.fill('question');
-  await expect(input).toHaveValue('question');
+  await input.fill('ASK_USER');
+  await expect(input).toHaveValue('ASK_USER');
   await chat.getByTestId('send-button').click();
   let sid = '';
   await expect

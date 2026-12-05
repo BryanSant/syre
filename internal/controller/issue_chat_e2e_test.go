@@ -244,7 +244,7 @@ func TestIssueChatEndToEndWithMockEngine(t *testing.T) {
 	tkErr, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
 		Kind:      store.IssueKindBug,
-		Title:     "Trigger fail auth",
+		Title:     "Trigger FAIL_AUTH",
 		Status:    store.IssueStatusReady,
 		Hints:     store.IssueHints{Agent: "mock"},
 	})
@@ -296,7 +296,7 @@ func TestIssueChatEndToEndWithMockEngine(t *testing.T) {
 	tkAsk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
 		Kind:      store.IssueKindFeature,
-		Title:     "Please ask user",
+		Title:     "Please ASK_QUESTION",
 		Status:    store.IssueStatusReady,
 		Hints:     store.IssueHints{Agent: "mock"},
 	})
@@ -349,7 +349,7 @@ func TestIssueChatEndToEndWithMockEngine(t *testing.T) {
 	tkSlow, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
 		Kind:      store.IssueKindFeature,
-		Title:     "Run slow job",
+		Title:     "Run SLOW_TURN job",
 		Status:    store.IssueStatusReady,
 		Hints:     store.IssueHints{Agent: "mock"},
 	})

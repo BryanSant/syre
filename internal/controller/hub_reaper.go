@@ -205,7 +205,7 @@ func (h *Hub) reconcileLostTasks(ctx context.Context, wc *workerConn, taskIDs []
 			continue
 		}
 		t, err := h.store.GetTask(ctx, id)
-		if err != nil || t.WorkerID != wc.id || t.Origin == protocol.TaskOriginExternal ||
+		if err != nil || t.WorkerID != wc.id || t.Origin == protocol.TaskOriginExternal || isChatTask(t) ||
 			t.Status == protocol.TaskStatusQueued || protocol.IsTerminalTaskStatus(t.Status) {
 			continue
 		}

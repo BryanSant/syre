@@ -237,7 +237,7 @@ func TestManagerDefaultSeqBaseIsMonotonicAcrossRestarts(t *testing.T) {
 func TestManagerOneTurnAtATime(t *testing.T) {
 	tm := newTestManager(t, nil)
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent})
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "be slow please"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "be SLOW_TURN please"})
 	_, i := tm.col.waitFor(t, 0, "slow delta", kind(protocol.EventMessageDelta))
 
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t2", Text: "hello"})
@@ -295,7 +295,7 @@ func TestManagerIdleCloseAndResume(t *testing.T) {
 func TestManagerCrashEmitsExitAndResumes(t *testing.T) {
 	tm := newTestManager(t, nil)
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent})
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "please crash"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "please CRASH_AGENT"})
 	ev, i := tm.col.waitFor(t, 0, "exit error", errKind(protocol.ErrKindExit))
 	if ev.Error.ExitCode == nil || *ev.Error.ExitCode != 3 || ev.Error.Stderr == "" || ev.TurnID != "t1" {
 		t.Fatalf("exit error = %+v", ev.Error)
@@ -397,7 +397,7 @@ func TestManagerWatchdogAndCancelGrace(t *testing.T) {
 func TestManagerElicitationSuspendsWatchdog(t *testing.T) {
 	tm := newTestManager(t, nil)
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent})
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "needs permission"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "needs ASK_PERMISSION"})
 	el, i := tm.col.waitFor(t, 0, "elicitation", kind(protocol.EventElicitation))
 	if el.Elicitation.Kind != protocol.ElicitPermission || len(el.Elicitation.Options) == 0 {
 		t.Fatalf("elicitation = %+v", el.Elicitation)
@@ -419,7 +419,7 @@ func TestManagerElicitationSuspendsWatchdog(t *testing.T) {
 func TestManagerAskQuestion(t *testing.T) {
 	tm := newTestManager(t, nil)
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent})
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "ask me"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "ASK_QUESTION me"})
 	el, i := tm.col.waitFor(t, 0, "question", kind(protocol.EventElicitation))
 	if el.Elicitation.Kind != protocol.ElicitQuestion || !el.Elicitation.AllowText {
 		t.Fatalf("question = %+v", el.Elicitation)
@@ -450,9 +450,9 @@ func TestManagerFailuresAndUsageLimit(t *testing.T) {
 		}
 	})
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent, AccountID: "mock2"})
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "fail auth"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "FAIL_AUTH"})
 	_, i := tm.col.waitFor(t, 0, "auth error", errKind(protocol.ErrKindAuth))
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t2", Text: "hit the limit"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t2", Text: "HIT_LIMIT now"})
 	ev, _ := tm.col.waitFor(t, i, "usage_limit", errKind(protocol.ErrKindUsageLimit))
 	if ev.Error.Window != "five_hour" || ev.Error.ResetsAt == nil {
 		t.Fatalf("usage_limit = %+v", ev.Error)
@@ -582,7 +582,7 @@ func TestManagerOOMKilledEngineReportsOOM(t *testing.T) {
 	t.Cleanup(func() { ownerOOMKilled = prev })
 	tm := newTestManager(t, nil)
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent})
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "please crash"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "please CRASH_AGENT"})
 	ev, _ := tm.col.waitFor(t, 0, "oom error", errKind(protocol.ErrKindOOM))
 	if !strings.HasPrefix(ev.Error.Message, "Killed by the out-of-memory killer") {
 		t.Fatalf("oom error = %+v", ev.Error)

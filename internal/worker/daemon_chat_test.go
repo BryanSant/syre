@@ -97,7 +97,7 @@ func TestDaemonAgentChatRouting(t *testing.T) {
 	}
 
 	// Permission elicitation → respond.
-	c.send(t, protocol.MsgAgentChatPrompt, "", protocol.AgentChatPrompt{ChatID: "chat-1", TurnID: "turn-2", Text: "ask permission"})
+	c.send(t, protocol.MsgAgentChatPrompt, "", protocol.AgentChatPrompt{ChatID: "chat-1", TurnID: "turn-2", Text: "ASK_PERMISSION"})
 	elEnv := c.waitFor(t, 10*time.Second, "elicitation", isChatEvent(func(e protocol.AgentChatEvent) bool { return e.Kind == protocol.EventElicitation }))
 	el := chatEvent(t, elEnv).Elicitation
 	c.send(t, protocol.MsgAgentChatRespond, "", protocol.AgentChatRespond{ChatID: "chat-1", ElicitationID: el.ID, OptionID: "reject_once"})
@@ -108,7 +108,7 @@ func TestDaemonAgentChatRouting(t *testing.T) {
 	// Usage limit → usage_limit error, then capabilities pushed with the window exhausted.
 	// The capabilities push (triggered by the rate_limit event) and the error event
 	// race each other, so wait for both in either order.
-	c.send(t, protocol.MsgAgentChatPrompt, "", protocol.AgentChatPrompt{ChatID: "chat-1", TurnID: "turn-3", Text: "limit"})
+	c.send(t, protocol.MsgAgentChatPrompt, "", protocol.AgentChatPrompt{ChatID: "chat-1", TurnID: "turn-3", Text: "HIT_LIMIT"})
 	isUsageLimit := isChatEvent(func(e protocol.AgentChatEvent) bool {
 		return e.Kind == protocol.EventError && e.Error != nil && e.Error.Kind == protocol.ErrKindUsageLimit
 	})

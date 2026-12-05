@@ -33,6 +33,10 @@ func checkDispatchMode(mode string) error {
 		mode, protocol.TaskModeOneshot, protocol.TaskModeInteractive)
 }
 
+// isChatTask reports whether t is backed by an agent chat (mode "chat") rather than a
+// PTY session on its machine.
+func isChatTask(t store.Task) bool { return t.Mode == "chat" }
+
 // runsAsChat reports whether work runs as an agent chat on workerID rather than as a
 // PTY task: the Orchestrator's one-shot work with a prompt, for an agent the machine
 // runs as a structured chat. It reads only the machine's worker.hello (chat_agents),

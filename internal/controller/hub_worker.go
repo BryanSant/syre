@@ -260,7 +260,9 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 				_, _ = h.setTaskStatus(ctx, pt.ID, protocol.TaskStatusCompleted, "session ended before reconnect", "", nil, causeWorker)
 				continue
 			}
-			if pt.Status != protocol.TaskStatusQueued && !reported[pt.ID] {
+			// A chat-backed task is no PTY session: syred never lists it, and its chat's
+			// events end it (failInterruptedChats fails a turn the machine lost).
+			if pt.Status != protocol.TaskStatusQueued && !reported[pt.ID] && !isChatTask(pt) {
 				missing = append(missing, pt.ID)
 			}
 		}

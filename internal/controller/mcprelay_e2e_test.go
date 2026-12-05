@@ -76,7 +76,7 @@ func TestMCPRelayOverSSHTransport(t *testing.T) {
 	chat := cs.createChat(t, map[string]any{"worker_id": wid, "agent": "mock", "account_id": acct})
 
 	// A rejected ask_user (validation answer) then a blocking one, both relayed.
-	cs.send(t, chat, "vague question")
+	cs.send(t, chat, "ASK_USER_VAGUE")
 	q := cs.waitQuestion(t, chat.ID, "open question", isPending)
 	if q.Rejections != 1 {
 		t.Fatalf("question: %+v", q)
@@ -87,7 +87,7 @@ func TestMCPRelayOverSSHTransport(t *testing.T) {
 	// Drop the SSH link: the hub re-dials, and the agent's MCP session still works.
 	ssh.kill()
 	waitFor(t, 10*time.Second, "re-dial", func() bool { return ssh.count() >= 2 && cs.h.IsWorkerConnected(wid) })
-	cs.send(t, chat, "question")
+	cs.send(t, chat, "ASK_USER")
 	q2 := cs.waitQuestion(t, chat.ID, "second question", func(x store.Question) bool { return x.ID != q.ID && x.Pending() })
 	cs.postQuestion(t, q2, "answer", map[string]any{"option_id": "option_1"})
 	cs.waitReply(t, chat.ID, "Ask result:", `The user chose: "Yes".`)

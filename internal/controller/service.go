@@ -1026,12 +1026,10 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if req.onCreated != nil {
 		req.onCreated(ctx, task)
 	}
-	if placement.Substitution != "" {
-		workerID := ""
-		if ok {
-			workerID = selected.ID
-		}
-		s.hub.recordAttemptSubstitution(ctx, task.ID, task.IssueID, workerID, req.Agent, req.AccountID, placement.Substitution, 0)
+	// The substitution is the started run's (placement only substitutes when it places:
+	// a queued task substitutes on the pass that starts it).
+	substituted := func() {
+		s.hub.recordAttemptSubstitution(ctx, task.ID, task.IssueID, selected.ID, req.Agent, req.AccountID, placement.Substitution, 0)
 	}
 
 	// Persist last-used Machine/Agent/Model for future chat sessions.
@@ -1058,12 +1056,16 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			return DispatchResult{}, err
 		}
 		spawnedChat = cs
+		substituted()
 		if ov := lifted[selected.ID]; ov != nil {
 			s.hub.useOverride(ctx, *ov)
 		}
 		s.hub.placed(ctx, slots, selected.ID, counts[selected.ID])
 		s.hub.liftUsed(ctx, lifts, selected.ID)
 	} else if ok {
+		// A requeued task keeps the substituted agent, so its later start is this
+		// substitution's run either way.
+		substituted()
 		if err := s.hub.DispatchToWorker(selected.ID, startPayload); err != nil {
 			_, _ = s.store.RequeueTask(ctx, taskID, "", pinned, causeScheduler)
 			task.Status = protocol.TaskStatusQueued

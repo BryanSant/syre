@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -38,11 +39,22 @@ func resolveRefs(ctx context.Context, st store.Store, refs map[ids.Kind][]*strin
 	}
 }
 
-// byRef resolves the {id} path value of a route naming a kind before calling next.
+// byRef resolves the {id} path value of a route naming a kind before calling next. A
+// ref that names more than one record (an external ID used in two projects) is a 409
+// that says so, never a guess or a 404.
 func (s *Server) byRef(kind ids.Kind, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if ref := r.PathValue("id"); ref != "" {
-			r.SetPathValue("id", resolveRef(r.Context(), s.store, kind, ref))
+		if ref := strings.TrimSpace(r.PathValue("id")); ref != "" {
+			id, err := s.store.ResolveID(r.Context(), kind, ref)
+			switch {
+			case err == nil:
+				r.SetPathValue("id", id)
+			case errors.Is(err, store.ErrAmbiguousRef):
+				writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+				return
+			default:
+				r.SetPathValue("id", ref) // the handler's own lookup reports it
+			}
 		}
 		next(w, r)
 	}

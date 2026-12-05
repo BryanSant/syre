@@ -50,10 +50,14 @@ async function heapMB(page: Page): Promise<number> {
   return (u.usedSize + (u.backingStorageSize ?? 0) + (u.embedderHeapUsedSize ?? 0)) / 1048576;
 }
 
+/** The shell command that prints 1..n, one per line, then SEQ-DONE (a Windows terminal runs PowerShell). */
+function printLines(n: number): string {
+  return process.platform === 'win32' ? `1..${n} | ForEach-Object { $_ }; echo SEQ-DONE` : `seq 1 ${n}; echo SEQ-DONE`;
+}
+
 test.skip(({ isMobile }) => isMobile, 'terminals are a desktop Work view');
 
 test('a 100k-line terminal keeps a bounded window and pages the rest in', async ({ page }) => {
-  test.skip(process.platform === 'win32', 'seq');
   test.setTimeout(180_000);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const env = loadEnv();
@@ -82,7 +86,7 @@ test('a 100k-line terminal keeps a bounded window and pages the rest in', async 
     await expect(page.getByTestId('terminal-scrollbar')).toBeVisible({ timeout: 15_000 });
     const heapBefore = await heapMB(page);
 
-    await api(page, 'POST', `/api/tasks/${res.task_id}/steer`, { input_text: `seq 1 ${LINES}; echo SEQ-DONE` });
+    await api(page, 'POST', `/api/tasks/${res.task_id}/steer`, { input_text: printLines(LINES) });
     // The output streams in live; the worker has all of it, xterm only its budget.
     // (The worker's own search: the command line and its last output line both match.)
     await expect
@@ -109,24 +113,39 @@ test('a 100k-line terminal keeps a bounded window and pages the rest in', async 
     expect(thumb!.height).toBeLessThan(rail!.height / 10);
     expect(thumb!.y + thumb!.height).toBeGreaterThan(rail!.y + rail!.height - 4);
 
-    // Jump to start: line 1 of the output, paged in from the worker.
+    // Jump to start: the first retained line, paged in from the worker. On Unix that is the
+    // output's 1; a Windows terminal's stream starts with ConPTY repainting the screen at the
+    // tab's size (a cursor home and an erased row per screen line), so its 1 comes a screen
+    // or so further down.
     await vp.hover();
     await page.getByTestId('term-jump-start').click();
     const history = page.getByTestId('terminal-history');
     await expect(history).toBeVisible();
-    await expect(history.locator('.sy-hrow').filter({ hasText: /^1$/ })).toHaveCount(1, { timeout: 10_000 });
+    await expect(history.locator('.sy-hrow').first()).toHaveAttribute('data-line', '0', { timeout: 10_000 });
     const thumbTop = await page.getByTestId('terminal-scroll-thumb').boundingBox();
     expect(thumbTop!.y).toBeLessThanOrEqual(rail!.y + 1);
+    const one = history.locator('.sy-hrow').filter({ hasText: /^1$/ });
+    await history.focus();
+    for (let i = 0; i < 20; i++) {
+      await expect(history.locator('.sy-hrow-loading')).toHaveCount(0, { timeout: 10_000 });
+      if ((await one.count()) > 0) break;
+      await page.keyboard.press('PageDown');
+    }
+    await expect(one).toHaveCount(1, { timeout: 10_000 });
 
     // Back to live, then scroll back with the wheel from xterm's top into history.
     await page.getByTestId('term-to-live').click();
     await expect(history).toBeHidden();
     // xterm's own scrollback first (Shift+PageUp pages it), to its top row…
     await page.locator('.xterm-screen').click();
-    const seam = Number(await vp.getAttribute('data-history-lines'));
-    for (let i = 0; i < 100 && Number(await vp.getAttribute('data-pos')) > seam; i++) {
+    // The seam is where xterm's buffer starts. It is read each time: lining up history by
+    // text (after jump to start) may still move it, by a screen where the stream starts
+    // with ConPTY's repaint (rows it rewrote in place count as lines but never scrolled).
+    const seamNow = async () => Number(await vp.getAttribute('data-history-lines'));
+    for (let i = 0; i < 100 && Number(await vp.getAttribute('data-pos')) > (await seamNow()); i++) {
       await page.keyboard.press('Shift+PageUp');
     }
+    const seam = await seamNow();
     expect(Number(await vp.getAttribute('data-pos'))).toBe(seam);
     expect(await vp.getAttribute('data-mode')).toBe('live');
     // …then the wheel carries on past it into the paged-in history.
@@ -168,10 +187,19 @@ test('a 100k-line terminal keeps a bounded window and pages the rest in', async 
     expect(savedLines.some((l) => l.includes('SEQ-DONE'))).toBe(true);
     const nums = savedLines.filter((l) => /^\d+$/.test(l)).map(Number);
     console.log(`scrollback: save gave ${savedLines.length} lines, ${(savedLines.join('\n').length / 1048576).toFixed(2)} MB`);
-    expect(nums.length).toBe(LINES);
-    nums.forEach((n, i) => {
-      if (n !== i + 1) throw new Error(`saved line ${i} is ${n}, want ${i + 1}`);
-    });
+    if (process.platform === 'win32') {
+      // ConPTY repaints the screen when it redraws (a resize, for one), and the save is the
+      // stream as written: every number is there in order, with a repainted screen of them
+      // repeated here and there.
+      let next = 1;
+      for (const n of nums) if (n === next) next++;
+      expect(next).toBe(LINES + 1);
+    } else {
+      expect(nums.length).toBe(LINES);
+      nums.forEach((n, i) => {
+        if (n !== i + 1) throw new Error(`saved line ${i} is ${n}, want ${i + 1}`);
+      });
+    }
     await toast.getByTestId('toast-open-file').click();
     await expect(page.getByTestId('file-viewer-title')).toBeVisible();
     await page.getByTestId('file-viewer-close').click();

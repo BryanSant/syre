@@ -70,14 +70,79 @@ func TestIssueFallbackSubstitution(t *testing.T) {
 	if err != nil || open.IssueSID != tk.SID || open.Agent != "claude" {
 		t.Fatalf("fallback dispatch: %+v %v", open, err)
 	}
-	atts, err := th.st.ListAttempts(ctx, tk.ID, "")
-	if err != nil || len(atts) == 0 || !strings.Contains(atts[0].Substitution, "substituted claude for codex") {
-		t.Fatalf("attempt substitution: %+v %v", atts, err)
-	}
+	// Noted once the run has started (right after the open goes out).
+	waitFor(t, 3*time.Second, "the attempt to note the substitution", func() bool {
+		atts, err := th.st.ListAttempts(ctx, tk.ID, "")
+		return err == nil && len(atts) > 0 && strings.Contains(atts[0].Substitution, "substituted claude for codex")
+	})
 	audits, err := th.st.ListAudit(ctx, store.AuditFilter{Action: AuditPlacementSubstitute, Limit: 10})
 	if err != nil || len(audits) != 1 || !strings.Contains(audits[0].Message, "substituted claude for codex") {
 		t.Fatalf("audit: %+v %v", audits, err)
 	}
+	// Later passes leave the running issue (and its audit) alone: one row per started run.
+	th.h.SchedulePending(ctx)
+	th.h.SchedulePending(ctx)
+	if audits, _ := th.st.ListAudit(ctx, store.AuditFilter{Action: AuditPlacementSubstitute, Limit: 10}); len(audits) != 1 {
+		t.Fatalf("audits after more passes: %d, want 1", len(audits))
+	}
+}
+
+// A substitution is audited for a placement whose run started (TestIssueFallbackSubstitution):
+// a placement whose run cannot start (here the fallback's only subscription is disabled,
+// so the chat gets no vault lease) is undone, and neither it nor the next pass that tries
+// again audits a substitution or notes one on an attempt.
+func TestIssueFallbackSubstitutionAuditedOncePerStartedRun(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
+	tk := readyIssue(t, th.st, proj, repo, "Rotate tokens", "codex")
+	until := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
+	mustDirective(t, th.h, DirectiveInput{
+		Kind: store.DirectiveProviderDisable, Target: "codex", Until: &until,
+		Params: store.DirectiveParams{Fallback: "claude"},
+	})
+	info := testWorkerInfo("w-1", "box-1")
+	info.Agents = []string{"codex", "claude"}
+	th.markChatCapable(t, "claude", "codex")
+	th.provideSubscriptions(t, "w-1", info.Agents)
+	claude, err := th.st.ListCredentialProfiles(ctx, store.CredentialProfileFilter{Provider: "claude"})
+	if err != nil || len(claude) != 1 {
+		t.Fatalf("claude subscriptions: %+v %v", claude, err)
+	}
+	p := claude[0]
+	p.Status = store.CredStatusDisabled
+	if err := th.st.UpdateCredentialProfile(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	fw := th.connectWorker(t, info, nil, "w-1")
+	// At least two passes have tried to place it (the one at connect and another).
+	waitFor(t, 5*time.Second, "two placement attempts", func() bool {
+		th.h.SchedulePending(ctx)
+		atts, _ := th.st.ListAttempts(ctx, tk.ID, "")
+		return len(atts) >= 2
+	})
+	if got := fw.drain(protocol.MsgAgentChatOpen, 300*time.Millisecond); len(got) != 0 {
+		t.Fatalf("a run started without a lease: %d opens", len(got))
+	}
+	audits, err := th.st.ListAudit(ctx, store.AuditFilter{Action: AuditPlacementSubstitute, Limit: 10})
+	if err != nil || len(audits) != 0 {
+		t.Fatalf("substitution audited for placements that did not start: %+v %v", audits, err)
+	}
+	atts, _ := th.st.ListAttempts(ctx, tk.ID, "")
+	if len(atts) < 2 {
+		t.Fatalf("%d placements tried, want one per pass: %+v", len(atts), atts)
+	}
+	for _, a := range atts {
+		if a.Substitution != "" {
+			t.Fatalf("attempt %d that never started notes a substitution: %+v", a.Attempt, a)
+		}
+	}
+	// A pass holds the issue only while it tries to start it: it settles back to ready.
+	waitFor(t, 5*time.Second, "the issue back to ready without a lease", func() bool {
+		cur, err := th.st.GetIssue(ctx, tk.ID)
+		return err == nil && cur.Status == store.IssueStatusReady && cur.Lease == nil
+	})
 }
 
 func TestPinnedIssueWaitsAndPulse(t *testing.T) {

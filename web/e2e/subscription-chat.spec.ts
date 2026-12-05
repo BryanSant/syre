@@ -6,10 +6,10 @@ import { E2E_STATE_FILE } from './global-setup';
  * Subscription-only acceptance flow (SYR-8Y5PS): chat with a logged-in agent CLI account and
  * no API key anywhere. syred runs with --enable-mock-driver and agent discovery disabled,
  * so the only subscriptions are the hub-seeded Credential Vault profiles "mock" and
- * "mock2" (one fleet-wide entry each, SYR-2Q6YJ); prompt keywords drive the
+ * "mock2" (one fleet-wide entry each, SYR-2Q6YJ); prompt directives drive the
  * scripted behaviour (see internal/worker/chat/mock.go).
  *
- * All tests share one hub and one syred. The "limit" keyword marks the mock account's
+ * All tests share one hub and one syred. The HIT_LIMIT directive marks the mock account's
  * weekly window exhausted for later probes, so every test picks its account explicitly and
  * the usage-limit test copes with "mock" already being exhausted (CI retries).
  */
@@ -214,7 +214,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
 
   test('permission: the card asks, Allow completes the turn', async ({ page }) => {
     const chat = await newChat(page, 'mock2');
-    await send(chat, 'permission to clean up');
+    await send(chat, 'ASK_PERMISSION to clean up');
 
     // A Syre permission question: the command, and Allow / Always allow / Deny.
     const card = chat.locator('[data-elicitation-kind="permission"]');
@@ -233,7 +233,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     page,
   }) => {
     const chat = await newChat(page, 'mock2');
-    await send(chat, 'ask me which color to use');
+    await send(chat, 'ASK_QUESTION which color to use');
 
     const card = chat.locator('[data-elicitation-kind="question"]');
     await expect(
@@ -254,7 +254,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
 
   test('Stop cancels a long turn', async ({ page }) => {
     const chat = await newChat(page, 'mock2');
-    await send(chat, 'slow');
+    await send(chat, 'SLOW_TURN');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'working');
     await expect(chat.getByTestId('assistant-message').filter({ hasText: 'tick 1' })).toBeVisible();
 
@@ -265,7 +265,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
 
   test('fail auth: the error card offers to sign the vaulted subscription in again', async ({ page }) => {
     const chat = await newChat(page, 'mock2');
-    await send(chat, 'fail auth');
+    await send(chat, 'FAIL_AUTH');
 
     const card = chat.locator('[data-error-kind="auth"]');
     await expect(card.getByTestId('error-title')).toHaveText('Mock 2 needs you to sign in again');
@@ -282,7 +282,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
 
   test('crash: the exit card shows the code and expandable stderr', async ({ page }) => {
     const chat = await newChat(page, 'mock2');
-    await send(chat, 'crash');
+    await send(chat, 'CRASH_AGENT');
 
     const card = chat.locator('[data-error-kind="exit"]');
     await expect(card.getByTestId('error-title')).toHaveText('mock exited with code 3');
@@ -335,7 +335,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       'needs a healthy mock and mock2; the desktop run used them up',
     );
     const chat = await newChat(page, 'mock');
-    await send(chat, 'limit');
+    await send(chat, 'HIT_LIMIT');
 
     // The limit card: window name plus reset time and countdown.
     const card = chat.locator('[data-error-kind="usage_limit"]');
@@ -390,7 +390,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       page,
       '/api/chats',
     );
-    expect(sessions.filter((s) => s.title === 'limit').map((s) => s.account_id)).toContain('mock2');
+    expect(sessions.filter((s) => s.title === 'HIT_LIMIT').map((s) => s.account_id)).toContain('mock2');
   });
 
   // SYR-PYG35 regression: the chip must turn exhausted from the live push alone (no reload,
@@ -400,7 +400,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'desktop only');
     const chat = await newChat(page, 'mock2');
-    await send(chat, 'limit');
+    await send(chat, 'HIT_LIMIT');
     await expect(chat.locator('[data-error-kind="usage_limit"]')).toBeVisible();
     await expect(chat.getByTestId('account-chip')).toContainText('Out', { timeout: 5_000 });
   });

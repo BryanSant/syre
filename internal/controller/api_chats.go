@@ -167,10 +167,26 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	if cs.Origin == "" {
 		cs.Origin = store.ChatOriginDirect
 	}
+	// A chat the user starts on an issue is a direct session on it, as a task started
+	// from the New session dialog is (direct_issue.go).
+	var direct *store.Task
+	if cs.Backend == store.ChatBackendAgent && cs.IssueID != "" && cs.TaskID == "" && !cs.FleetTools {
+		t, err := s.hub.newDirectChatTask(ctx, cs, body.RepoID)
+		if err != nil {
+			return cs, wrapErr(err)
+		}
+		cs.TaskID, direct = t.ID, &t
+	}
 	// A new chat is told about fleet events from now on (recent_events has the past).
 	s.hub.initNotesCursor(ctx, &cs)
 	if err := s.store.CreateChatSession(ctx, cs); err != nil {
+		if direct != nil {
+			_, _ = s.store.UpdateTaskStatus(ctx, direct.ID, protocol.TaskStatusCanceled, "chat creation failed", "", nil, causeFrom(ctx))
+		}
 		return cs, wrapErr(err)
+	}
+	if direct != nil {
+		s.hub.startDirectChatSession(ctx, *direct)
 	}
 	// Other browsers (and tabs) learn about chats created elsewhere, e.g. by the CLI,
 	// the orchestrator or another tab.
@@ -278,6 +294,8 @@ func (s *Server) handleDeleteChatSession(w http.ResponseWriter, r *http.Request)
 		writeChatError(w, err)
 		return
 	}
+	// The user's session on an issue ends with its chat: the issue moves on.
+	s.hub.endDirectChatSession(r.Context(), cs, "chat deleted")
 	// The row (and its token hash) is gone; drop the in-memory token, end any
 	// pending ask_user and close the engine.
 	s.hub.forgetChat(id, cs.WorkerID)

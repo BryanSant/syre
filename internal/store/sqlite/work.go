@@ -1628,7 +1628,7 @@ func (s *SQLiteStore) ListIssueEvents(ctx context.Context, issueID string, after
 // external ID (the issue's own, then a synced external ref's; case-insensitive); SID with
 // its current slug; external ID with a trailing "-<slug>" (the longest matching external
 // ID wins; the slug may be stale); SID with a stale slug. External IDs are unique per project only, so an
-// external ID that names issues in more than one project is ErrInvalidWork (ambiguous).
+// external ID that names issues in more than one project is ErrAmbiguousRef.
 func (s *SQLiteStore) GetIssueByRef(ctx context.Context, ref string) (store.Issue, error) {
 	raw := strings.TrimSpace(ref)
 	if raw == "" {
@@ -1682,7 +1682,7 @@ func (s *SQLiteStore) GetIssueByRef(ctx context.Context, ref string) (store.Issu
 }
 
 // oneIssueByRef runs an issue query for GetIssueByRef: the single issue it returns,
-// ErrNotFound for none, or ErrInvalidWork when ref names more than one issue.
+// ErrNotFound for none, or ErrAmbiguousRef when ref names more than one issue.
 func (s *SQLiteStore) oneIssueByRef(ctx context.Context, ref, query string, args ...any) (store.Issue, error) {
 	rows, err := s.db.QueryContext(ctx, query+` LIMIT 2`, args...)
 	if err != nil {
@@ -1706,5 +1706,5 @@ func (s *SQLiteStore) oneIssueByRef(ctx context.Context, ref, query string, args
 	case 1:
 		return found[0], nil
 	}
-	return store.Issue{}, fmt.Errorf("%w: %q names more than one issue (external IDs are unique per project only); use the issue's Syre ID", store.ErrInvalidWork, ref)
+	return store.Issue{}, fmt.Errorf("%w: %q names more than one issue (external IDs are unique per project only); use the issue's Syre ID", store.ErrAmbiguousRef, ref)
 }

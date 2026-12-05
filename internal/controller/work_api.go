@@ -31,7 +31,7 @@ func writeWorkError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-	case errors.Is(err, store.ErrCycle), errors.Is(err, store.ErrDuplicate):
+	case errors.Is(err, store.ErrCycle), errors.Is(err, store.ErrDuplicate), errors.Is(err, store.ErrAmbiguousRef):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	case errors.Is(err, store.ErrInvalidWork), errors.Is(err, store.ErrProtectedDefault):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

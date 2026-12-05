@@ -650,21 +650,17 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
 		}
 
 		attemptN := h.beginAttempt(ctx, store.Attempt{
-			IssueID:      tk.ID,
-			TaskID:       taskID,
-			ChatID:       chatID,
-			Attempt:      claimedTk.Attempt,
-			WorkerID:     w.ID,
-			AccountID:    cs.AccountID,
-			Agent:        cs.Agent,
-			Model:        cs.Model,
-			QueuedAt:     &task.CreatedAt,
-			StartedAt:    task.StartedAt,
-			Substitution: dec.Substitution,
+			IssueID:   tk.ID,
+			TaskID:    taskID,
+			ChatID:    chatID,
+			Attempt:   claimedTk.Attempt,
+			WorkerID:  w.ID,
+			AccountID: cs.AccountID,
+			Agent:     cs.Agent,
+			Model:     cs.Model,
+			QueuedAt:  &task.CreatedAt,
+			StartedAt: task.StartedAt,
 		})
-		if dec.Substitution != "" {
-			h.noteProviderSubstitution(ctx, taskID, tk.ID, dec.Substitution)
-		}
 		// Fleet pause beats an in-flight pass. The open is the point of no return:
 		// a pause stored while the packet was compiled must not still dispatch.
 		if h.fleetPaused(ctx) {
@@ -683,6 +679,9 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
 			h.closeChat(ctx, cs.ID)
 			continue
 		}
+		// The run started: its substitution is noted on its attempt and audited, once. A
+		// placement that did not start was undone above and is tried again by a later pass.
+		h.recordAttemptSubstitution(ctx, taskID, tk.ID, w.ID, cs.Agent, cs.AccountID, dec.Substitution, attemptN)
 
 		if ov := lifted[w.ID]; ov != nil {
 			h.useOverride(ctx, *ov)
@@ -1007,6 +1006,13 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			}
 		}
 		mergedDig = &d
+	}
+
+	// The user's own session on the issue moves it only when it starts and ends
+	// (direct_issue.go): its turns end its task, as for any chat-backed task.
+	if task != nil && task.ParentChatID == cs.ID && isDirectIssueSession(*task) {
+		h.syncTaskFromChatEvent(ctx, cs, ev)
+		return
 	}
 
 	// Only drive issue transitions if this chat belongs to the issue's current run.

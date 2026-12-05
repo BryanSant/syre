@@ -54,8 +54,20 @@ type resolvedDelivery struct {
 	workdir       string
 }
 
+// taskHasGitChanges reports whether t left changes: commits, a diff or dirty files in
+// its git summary, or, for a chat-backed task (which reports git only in its turn
+// digests), a change line in its digest.
 func taskHasGitChanges(t store.Task) bool {
 	if strings.TrimSpace(t.GitSummaryJSON) == "" {
+		var d protocol.RunDigest
+		if strings.TrimSpace(t.DigestJSON) == "" || json.Unmarshal([]byte(t.DigestJSON), &d, protocol.JSONOptions) != nil {
+			return false
+		}
+		for _, line := range d.Git {
+			if strings.TrimSpace(line) != "" {
+				return true
+			}
+		}
 		return false
 	}
 	var g protocol.GitSummary

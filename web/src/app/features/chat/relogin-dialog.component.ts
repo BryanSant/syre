@@ -201,6 +201,9 @@ export class ReloginDialogComponent implements OnDestroy {
 
   private activeLoginId = '';
   private activeReq: ReloginRequest | null = null;
+  /** The request the auto-close watches, and whether its account was seen signed out. */
+  private watchedReq: ReloginRequest | null = null;
+  private seenSignedOut = false;
   private copyTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly unsubEvents: () => void;
 
@@ -224,19 +227,29 @@ export class ReloginDialogComponent implements OnDestroy {
       });
     });
 
-    // Close automatically once the account's status probe reports it is no longer logged out.
+    // Close automatically once the status probe reports the account signed in again: it
+    // was signed out while the dialog was open, and no longer is. An account the probe
+    // never saw signed out (the agent rejected its login mid-run) keeps the dialog open
+    // until the sign-in finishes.
     effect(() => {
       const req = this.svc.request();
       if (!req) return;
-      const acct = this.accounts.find(req.accountId);
-      if (acct && acct.auth?.state !== 'logged_out') {
-        untracked(() => {
-          this.activeLoginId = '';
-          this.activeReq = null;
-          this.clearSensitiveState();
-          this.svc.request.set(null);
-        });
-      }
+      const state = this.accounts.find(req.accountId)?.auth?.state;
+      untracked(() => {
+        if (this.watchedReq !== req) {
+          this.watchedReq = req;
+          this.seenSignedOut = false;
+        }
+        if (state === 'logged_out') {
+          this.seenSignedOut = true;
+          return;
+        }
+        if (!this.seenSignedOut || state === undefined) return;
+        this.activeLoginId = '';
+        this.activeReq = null;
+        this.clearSensitiveState();
+        this.svc.request.set(null);
+      });
     });
   }
 

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, Page, test } from '@playwright/test';
-import { getFreePort, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } from './global-setup';
+import { getFreePort, keepOutput, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } from './global-setup';
 
 /**
  * First run in the mode UI: a fresh hub (no machines) opens Command on the welcome, never a
@@ -22,12 +22,17 @@ const ADMIN = 'modes-first-run-admin';
 
 async function startHub(): Promise<Hub> {
   const repoRoot = path.resolve(__dirname, '..', '..');
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-e2e-modes-firstrun-'));
+  // A short name: the daemon "Add this machine" starts listens on
+  // <home>/run/<worker id>.sock, and a socket path over 103 bytes is refused (syred exits),
+  // which a long prefix after Windows' %TEMP% already exceeds.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-fr-'));
   const work = path.join(tmpDir, 'work');
   fs.mkdirSync(work);
   const port = await getFreePort();
   const baseURL = `http://127.0.0.1:${port}`;
-  const proc = spawn(
+  // Its output is drained: a pipe nobody reads fills up and blocks the hub on its next
+  // log line.
+  const proc = keepOutput(spawn(
     repoBinary(repoRoot, 'syre'),
     ['serve', '--listen', `127.0.0.1:${port}`, '--db', path.join(tmpDir, 'syre.db'), '--recovery-key', ADMIN],
     {
@@ -45,7 +50,7 @@ async function startHub(): Promise<Hub> {
         SYRE_CHECKOUT_ROOTS: work,
       }),
     },
-  );
+  ), 'first-run hub');
   // A fresh hub on a loaded machine can take a while to answer (a new database, the
   // binary scanned on first start).
   await waitFor(async () => (await fetch(`${baseURL}/api/health`)).ok, 30_000, 'modes first-run hub /api/health').catch(

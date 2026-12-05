@@ -128,7 +128,7 @@ func mockRecommended(text string) string {
 
 // runQuestionTurn handles the question-related prompts. It reports false when the
 // prompt is not one of them.
-func (s *mockSession) runQuestionTurn(ctx context.Context, p protocol.AgentChatPrompt, lower string) bool {
+func (s *mockSession) runQuestionTurn(ctx context.Context, p protocol.AgentChatPrompt, tok map[string]bool) bool {
 	turn := p.TurnID
 	reply := ""
 	switch {
@@ -176,7 +176,7 @@ func (s *mockSession) runQuestionTurn(ctx context.Context, p protocol.AgentChatP
 			reply += "\nDRAFT ANSWER: " + rec
 		}
 
-	case strings.Contains(lower, "vague question"):
+	case tok[MockAskUserVague]:
 		bad, ok := s.callSyre(ctx, turn, "ask_user", map[string]any{"question": "Accept the shortened exit criteria on SYR-2Q0CH?", "options": []string{"Yes (recommended)", "No"}})
 		if ok {
 			reply = "Unexpected: the vague question was accepted: " + bad
@@ -186,7 +186,7 @@ func (s *mockSession) runQuestionTurn(ctx context.Context, p protocol.AgentChatP
 		out, _ := s.callSyre(ctx, turn, "ask_user", mockQuestionArgs())
 		reply = "Rejected first (" + first + "). Then: " + out
 
-	case strings.Contains(lower, "question"):
+	case tok[MockAskUser]:
 		out, _ := s.callSyre(ctx, turn, "ask_user", mockQuestionArgs())
 		reply = "Ask result: " + out
 

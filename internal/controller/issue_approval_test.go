@@ -186,7 +186,7 @@ func TestIssueMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 	defer stop()
 
 	// 1. Default (autonomous) project: mock agent requests permission for an in-workdir command
-	//    ("permission" keyword -> rm -rf build/) and proceeds straight to review without awaiting_decision.
+	//    (ASK_PERMISSION -> rm -rf build/) and proceeds straight to review without awaiting_decision.
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "AutoPermE2E", Autopilot: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestIssueMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 	tkAuto, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: autoProj.ID,
 		Kind:      store.IssueKindChore,
-		Title:     "Clean build with permission",
+		Title:     "Clean build with ASK_PERMISSION",
 		Status:    store.IssueStatusReady,
 		Hints:     store.IssueHints{Agent: "mock"},
 	})
@@ -252,11 +252,11 @@ func TestIssueMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 2. Ask project: same in-workdir permission keyword pauses in awaiting_decision.
+	// 2. Ask project: the same in-workdir ASK_PERMISSION pauses in awaiting_decision.
 	tkAsk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: askProj.ID,
 		Kind:      store.IssueKindChore,
-		Title:     "Clean build with permission",
+		Title:     "Clean build with ASK_PERMISSION",
 		Status:    store.IssueStatusReady,
 		Hints:     store.IssueHints{Agent: "mock"},
 	})

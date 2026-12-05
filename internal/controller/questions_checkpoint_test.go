@@ -62,7 +62,7 @@ func TestQuestionDecisionCheckpointCaptureAndRevert(t *testing.T) {
 		"account_id": acct,
 		"cwd":        repoDir,
 	})
-	cs.send(t, chat, "question")
+	cs.send(t, chat, "ASK_USER")
 	cs.waitReply(t, chat.ID, "Syre auto-answered with your recommendation", `"Yes"`)
 
 	q := cs.waitQuestion(t, chat.ID, "auto-answered with checkpoint", func(x store.Question) bool {
@@ -185,7 +185,7 @@ func TestQuestionDecisionCheckpointGraceWindowAndRollForward(t *testing.T) {
 		"account_id": acct,
 		"cwd":        repoDir,
 	})
-	cs.send(t, chat, "question")
+	cs.send(t, chat, "ASK_USER")
 	cs.waitReply(t, chat.ID, "Syre auto-answered with your recommendation", `"Yes"`)
 
 	q := cs.waitQuestion(t, chat.ID, "auto_override committed with checkpoint", func(x store.Question) bool {

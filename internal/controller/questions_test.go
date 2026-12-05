@@ -354,7 +354,7 @@ func TestQuestionAnsweredInTurnAfterRejection(t *testing.T) {
 	t.Parallel()
 	cs, acct := mockFleet(t)
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
-	cs.send(t, chat, "vague question")
+	cs.send(t, chat, "ASK_USER_VAGUE")
 	q := cs.waitQuestion(t, chat.ID, "open question", isPending)
 	if q.Rejections != 1 || q.Context == "" || q.WhyNow == "" || q.Recommendation != "option_1" || q.Rationale == "" || q.Options[1].Consequence == "" {
 		t.Fatalf("question: %+v", q)
@@ -395,7 +395,7 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 
 	// The agent's tool call ends before the user answers (like an MCP client timeout).
 	cs.h.AskUserTimeout = 300 * time.Millisecond
-	cs.send(t, chat, "question")
+	cs.send(t, chat, "ASK_USER")
 	cs.waitReply(t, chat.ID, "Ask result: The question is still open")
 	q := cs.waitQuestion(t, chat.ID, "abandoned question", func(q store.Question) bool { return q.Pending() && q.Abandoned })
 	waitFor(t, 5*time.Second, "chat turn idle while parked in awaiting_decision", func() bool {
@@ -405,7 +405,7 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 
 	// The agent asks the same question again on a system-initiated turn: same card, now answered in-turn.
 	cs.h.AskUserTimeout = 20 * time.Second
-	if err := cs.h.sendAgentChat(withCause(context.Background(), store.Cause{Actor: store.ActorSystem, Source: "test"}), mustSession(t, cs.st, chat.ID), chatSendRequest{SessionID: chat.ID, Content: "question"}); err != nil {
+	if err := cs.h.sendAgentChat(withCause(context.Background(), store.Cause{Actor: store.ActorSystem, Source: "test"}), mustSession(t, cs.st, chat.ID), chatSendRequest{SessionID: chat.ID, Content: "ASK_USER"}); err != nil {
 		t.Fatalf("system send: %v", err)
 	}
 	again := cs.waitQuestion(t, chat.ID, "re-ask", func(x store.Question) bool { return x.ID == q.ID && x.AskCount == 2 && !x.Abandoned })
@@ -424,7 +424,7 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 		return chatIdle(s.Status) && cs.h.chatTurnIdle(s)
 	})
 	cs.h.AskUserTimeout = 300 * time.Millisecond
-	cs.send(t, chat, "question")
+	cs.send(t, chat, "ASK_USER")
 	q2 := cs.waitQuestion(t, chat.ID, "second abandoned question", func(x store.Question) bool { return x.ID != q.ID && x.Pending() && x.Abandoned })
 	waitFor(t, 5*time.Second, "chat turn idle while parked in awaiting_decision", func() bool {
 		s := mustSession(t, cs.st, chat.ID)
@@ -442,7 +442,7 @@ func TestSideConversationForkThenAnswerWithSummary(t *testing.T) {
 	t.Parallel()
 	cs, acct := mockFleet(t)
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
-	cs.send(t, chat, "question")
+	cs.send(t, chat, "ASK_USER")
 	q := cs.waitQuestion(t, chat.ID, "open question", isPending)
 	asker := mustSession(t, cs.st, chat.ID)
 
@@ -460,7 +460,7 @@ func TestSideConversationForkThenAnswerWithSummary(t *testing.T) {
 	}
 	msgs, _ := cs.st.ListQuestionMessages(context.Background(), q.ID)
 	if len(msgs) != 2 || msgs[1].Role != "answerer" || !strings.Contains(msgs[1].Text, "read-only fork of "+asker.AgentSessionID) ||
-		!strings.Contains(msgs[1].Text, `the original was asked: "question"`) || strings.Contains(msgs[1].Text, "DRAFT ANSWER") {
+		!strings.Contains(msgs[1].Text, `the original was asked: "ASK_USER"`) || strings.Contains(msgs[1].Text, "DRAFT ANSWER") {
 		t.Fatalf("thread messages: %+v", msgs)
 	}
 	// The hidden chat is not listed; the original is still blocked.
@@ -500,7 +500,7 @@ func TestSideConversationFallsBackToOrchestrator(t *testing.T) {
 	t.Parallel()
 	cs, acct := mockFleet(t)
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
-	cs.send(t, chat, "please remember the deploy freeze, then question")
+	cs.send(t, chat, "please remember the deploy freeze, then ASK_USER")
 	q := cs.waitQuestion(t, chat.ID, "open question", isPending)
 	// This account can't fork (as for cursor or copilot).
 	recs, _ := cs.st.ListAgentAccounts(context.Background())
@@ -554,7 +554,7 @@ func TestDelegationReceiptAndOverride(t *testing.T) {
 	}
 	orch := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct, "fleet_tools": true})
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
-	cs.send(t, chat, "question")
+	cs.send(t, chat, "ASK_USER")
 	q := cs.waitQuestion(t, chat.ID, "open question", isPending)
 
 	v := cs.postQuestion(t, q, "delegate", nil)

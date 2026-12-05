@@ -44,7 +44,7 @@ func TestMockDrivesEveryActivityState(t *testing.T) {
 	cwd := t.TempDir()
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent, Cwd: cwd})
 
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "show activity"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "SHOW_ACTIVITY"})
 	tm.col.waitFor(t, 0, "turn_end", func(e protocol.AgentChatEvent) bool { return e.Kind == protocol.EventTurnEnd && e.TurnID == "t1" })
 	want := []string{protocol.ActivityQueued, protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivityThinking, protocol.ActivitySpeaking, protocol.ActivityThinking, protocol.ActivityDone}
 	waitUntil(t, "done", func() bool { return log.seen(protocol.ActivityDone) })
@@ -66,14 +66,14 @@ func TestMockDrivesEveryActivityState(t *testing.T) {
 	}
 
 	n := len(tm.col.all())
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t2", Text: "ask me"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t2", Text: "ASK_QUESTION me"})
 	el, _ := tm.col.waitFor(t, n, "question", kind(protocol.EventElicitation))
 	waitUntil(t, "asking", func() bool { return log.seen(protocol.ActivityAsking) })
 	tm.Respond(protocol.AgentChatRespond{ChatID: "c1", ElicitationID: el.Elicitation.ID, OptionID: "blue"})
 	tm.col.waitFor(t, n, "turn_end", func(e protocol.AgentChatEvent) bool { return e.Kind == protocol.EventTurnEnd && e.TurnID == "t2" })
 
 	n = len(tm.col.all())
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t3", Text: "slow"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t3", Text: "SLOW_TURN"})
 	tm.col.waitFor(t, n, "delta", kind(protocol.EventMessageDelta))
 	tm.Suspend("c1")
 	waitUntil(t, "blocked", func() bool { return log.seen(protocol.ActivityBlocked) })
@@ -82,7 +82,7 @@ func TestMockDrivesEveryActivityState(t *testing.T) {
 	tm.col.waitFor(t, n, "turn_end", func(e protocol.AgentChatEvent) bool { return e.Kind == protocol.EventTurnEnd && e.TurnID == "t3" })
 
 	n = len(tm.col.all())
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t4", Text: "crash"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t4", Text: "CRASH_AGENT"})
 	tm.col.waitFor(t, n, "exit error", errKind(protocol.ErrKindExit))
 	waitUntil(t, "error", func() bool { got := log.states(); return got[len(got)-1] == protocol.ActivityError })
 }
@@ -94,7 +94,7 @@ func TestManagerSubagentActivity(t *testing.T) {
 	tm := newTestManager(t, func(o *ManagerOptions) { o.OnActivity = log.add })
 	tm.mock.ActivityHold = 5 * time.Millisecond
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent, Cwd: t.TempDir()})
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "use subagents"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "RUN_SUBAGENTS"})
 	el, _ := tm.col.waitFor(t, 0, "sub-agent permission", kind(protocol.EventElicitation))
 	if el.ParentToolCallID != "task-b-t1" || el.Elicitation.Title != "Sub-agent “Docs for cache flags” asks: Allow Write: docs/flags.md?" {
 		t.Fatalf("elicitation parent %q, title %q", el.ParentToolCallID, el.Elicitation.Title)

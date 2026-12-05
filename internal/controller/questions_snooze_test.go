@@ -186,7 +186,7 @@ func TestSnoozeWokenByMockSessionActivity(t *testing.T) {
 	cs, acct := mockFleet(t)
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 	cs.h.AskUserTimeout = 300 * time.Millisecond
-	cs.send(t, chat, "question")
+	cs.send(t, chat, "ASK_USER")
 	cs.waitReply(t, chat.ID, "Ask result: The question is still open")
 	q := cs.waitQuestion(t, chat.ID, "abandoned question", func(q store.Question) bool { return q.Pending() && q.Abandoned })
 	waitFor(t, 5*time.Second, "chat turn idle while parked in awaiting_decision", func() bool {

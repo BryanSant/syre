@@ -114,7 +114,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 
 	// Level 0 (manual): halts and waits in Needs You.
 	chat0 := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
-	cs.send(t, chat0, "question")
+	cs.send(t, chat0, "ASK_USER")
 	q0 := cs.waitQuestion(t, chat0.ID, "level 0 open", func(x store.Question) bool { return x.Status == store.QuestionOpen })
 	queue0, err := cs.h.questionQueue(ctx, false, "")
 	if err != nil || len(queue0) != 1 || queue0[0].ID != q0.ID {
@@ -132,7 +132,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 		t.Fatalf("put level 1: %d %s", code, raw)
 	}
 	chat1 := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
-	cs.send(t, chat1, "question")
+	cs.send(t, chat1, "ASK_USER")
 	q1 := cs.waitQuestion(t, chat1.ID, "level 1 decided with grace", func(x store.Question) bool {
 		return x.Status == store.QuestionDelegated && x.Delegation != nil && x.Delegation.State == store.DelegationDecided
 	})
@@ -160,7 +160,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 		t.Fatalf("put level 2: %d %s", code, raw)
 	}
 	chat2 := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
-	cs.send(t, chat2, "question")
+	cs.send(t, chat2, "ASK_USER")
 	cs.waitReply(t, chat2.ID, "Syre auto-answered with your recommendation", `"Yes"`)
 	q2 := cs.waitQuestion(t, chat2.ID, "level 2 answered", func(x store.Question) bool {
 		return x.Status == store.QuestionAnswered && x.Answer != nil && x.Answer.DeliveredAt != nil
@@ -310,7 +310,7 @@ func TestQuestionAutonomyOrchestratorFallbackLevel2(t *testing.T) {
 	_ = cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct, "fleet_tools": true})
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 
-	cs.send(t, chat, "question")
+	cs.send(t, chat, "ASK_USER")
 	cs.waitReply(t, chat.ID, "The orchestrator answered on the user's behalf", `"Yes"`, "Mock orchestrator")
 	q := cs.waitQuestion(t, chat.ID, "delivered", func(x store.Question) bool {
 		return x.Status == store.QuestionAnswered && x.Answer != nil && x.Answer.DeliveredAt != nil

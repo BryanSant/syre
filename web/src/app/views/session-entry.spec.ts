@@ -197,6 +197,18 @@ describe('Terminal entry points', () => {
       expect(ui.sessionRequest()).toEqual({ kind: 'chat', worker: null, context: { projectId: 'p1', issueId: 't1' } });
     });
 
+    it('finds an issue by any reference the hub resolves, an outdated slug included', () => {
+      const { cmp } = render('/plan');
+      const issues = (q: string) => {
+        cmp.query.set(q);
+        return cmp.items().filter((i) => i.group === 'Issues').map((i) => i.id);
+      };
+      expect(issues('IH2N68-project-first-new')).toEqual(['t-t1']);
+      expect(issues('IH2N68-old-slug')).toEqual(['t-t1']);
+      expect(issues('ih2n68')).toEqual(['t-t1']);
+      expect(issues('IH2N69-old-slug')).toEqual([]);
+    });
+
     it('lists per-online-machine terminal actions instead of generic New terminal / Terminal in a project', async () => {
       const { cmp, item, ui } = render('/fleet/mw2');
       expect(item('new-term')).toBeUndefined();

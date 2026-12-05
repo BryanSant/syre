@@ -78,7 +78,7 @@ function statusPill(chat: Locator): Locator {
   return chat.locator('sy-status-pill:visible [data-status]').first();
 }
 
-/** Text of the last streamed assistant message (the "slow" script appends "tick N"). */
+/** Text of the last streamed assistant message (the SLOW_TURN script appends "tick N"). */
 async function transcriptText(chat: Locator): Promise<string> {
   return (await chat.locator('sy-chat-transcript').innerText()) ?? '';
 }
@@ -114,7 +114,7 @@ test.describe('Human control (mock engine)', () => {
 
   test('suspends a chat mid-turn and resumes it intact', async ({ page }) => {
     const chat = await newChat(page);
-    await send(chat, 'slow suspend test');
+    await send(chat, 'SLOW_TURN suspend test');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'working');
     await expect(chat.locator('sy-chat-transcript')).toContainText('tick 2');
 
@@ -139,7 +139,7 @@ test.describe('Human control (mock engine)', () => {
 
   test('vetoes a running chat with a reason the orchestrator can see', async ({ page }) => {
     const chat = await newChat(page);
-    await send(chat, 'slow veto test');
+    await send(chat, 'SLOW_TURN veto test');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'working');
 
     await chat.getByTestId('session-veto').click();
@@ -219,7 +219,7 @@ test.describe('Human control (mock engine)', () => {
 
   test('pauses everything with a banner and resumes what the pause suspended', async ({ page }) => {
     const chat = await newChat(page);
-    await send(chat, 'slow pause test');
+    await send(chat, 'SLOW_TURN pause test');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'working');
 
     await page.getByTestId('pause-everything').click();
@@ -337,24 +337,8 @@ test.describe('Human control (mock engine)', () => {
         (v) => v.task_id === t.task_id,
       );
     // Syre tells the orchestrator in a turn of its own; that turn ending acknowledges it.
-    // Told to ask the user what to do about paused work, the orchestrator may ask first
-    // (the mock always does: the message says "ask"): the user answers, the turn ends.
-    const orchestrator = await postJSON<{ id: string }>(page, '/api/chats/orchestrator', {});
     await expect
-      .poll(
-        async () => {
-          const st = (await vetoFor())?.status;
-          if (st === 'acknowledged') return st;
-          const open = (
-            await getJSON<{ questions: Array<{ id: string; chat_id?: string; options?: Array<{ id: string }> }> }>(page, '/api/questions')
-          ).questions.filter((q) => q.chat_id === orchestrator.id);
-          for (const q of open) {
-            await postJSON(page, `/api/questions/${q.id}/answer`, q.options?.length ? { option_id: q.options[0].id } : { text: 'Wait.' });
-          }
-          return st;
-        },
-        { timeout: 30_000 },
-      )
+      .poll(async () => (await vetoFor())?.status, { timeout: 20_000 })
       .toBe('acknowledged');
     const v = (await vetoFor())!;
     expect(v.acked_by).toMatch(/^the orchestrator \(chat c[0-9a-z]/);

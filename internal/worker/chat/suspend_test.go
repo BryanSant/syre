@@ -14,7 +14,7 @@ func TestManagerSuspendResumeMidTurn(t *testing.T) {
 	tm.mock.SlowDuration = 2 * time.Second
 	cwd := t.TempDir()
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent, Cwd: cwd})
-	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "slow"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "SLOW_TURN"})
 	_, i := tm.col.waitFor(t, 0, "first delta", kind(protocol.EventMessageDelta))
 
 	tm.Suspend("c1")

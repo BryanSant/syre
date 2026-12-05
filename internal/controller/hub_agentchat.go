@@ -220,10 +220,12 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	return out, ok
 }
 
-// syncTaskFromChatEvent keeps a non-issue Orchestrator-dispatched Task row in sync with its
-// backing ChatSession so GetTaskResult/WaitForTask and Live Work reflect turn completion.
+// syncTaskFromChatEvent keeps the task a chat backs in sync with the chat, so
+// GetTaskResult/WaitForTask and Live Work reflect turn completion: a non-issue
+// Orchestrator dispatch, or the user's direct session on an issue (whose end then moves
+// the issue on; direct_issue.go). Autopilot's issue chats go by syncIssueFromChatEvent.
 func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
-	if cs.TaskID == "" || cs.IssueID != "" || cs.QuestionID != "" {
+	if cs.TaskID == "" || cs.QuestionID != "" {
 		return
 	}
 	t, err := h.store.GetTask(ctx, cs.TaskID)
@@ -1292,6 +1294,8 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	// finishReplay -> failInterruptedChats on wc never misclassifies this new turn as
 	// interrupted by a prior disconnect.
 	wc.markChatActive(cs.ID)
+	// A turn in a chat the user started on an issue works on the issue again.
+	h.resumeDirectChatSession(ctx, cs)
 	userEv := protocol.AgentChatEvent{
 		Kind:        eventUserMessage,
 		TurnID:      turnID,

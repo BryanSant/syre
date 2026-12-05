@@ -151,8 +151,8 @@ func TestIssueSlugAndExternalID(t *testing.T) {
 	}
 	// Now PLAT-1043 names two issues: lookups by it are ambiguous, never an arbitrary pick.
 	for _, q := range []string{"PLAT-1043", "plat-1043-fix-compiler-warnings"} {
-		if _, err := st.GetIssueByRef(ctx, q); !errors.Is(err, store.ErrInvalidWork) {
-			t.Fatalf("GetIssueByRef(%q) with two projects' PLAT-1043: err = %v, want ErrInvalidWork (ambiguous)", q, err)
+		if _, err := st.GetIssueByRef(ctx, q); !errors.Is(err, store.ErrAmbiguousRef) {
+			t.Fatalf("GetIssueByRef(%q) with two projects' PLAT-1043: err = %v, want ErrAmbiguousRef", q, err)
 		}
 	}
 	other.ExternalID = "OPS-7"

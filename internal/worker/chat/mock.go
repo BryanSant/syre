@@ -17,27 +17,33 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// MockEngine is an in-process engine with deterministic, keyword-driven behaviour, enabled
+// MockEngine is an in-process engine with deterministic, directive-driven behaviour, enabled
 // with --enable-mock-driver. It drives hub and web end-to-end tests without paid calls.
 //
-// Prompt keywords (case-insensitive, first match wins):
+// Prompt directives are upper-case tokens with an underscore, as the mock PTY driver's
+// WAIT_INPUT, so neither the user's prose nor Syre's own messages (which say "task",
+// "ask", "question", "permission", ...) can trigger one by accident. A directive is a
+// whole word of the prompt, case-sensitive; the first that applies wins:
 //
-//	crash       exit error (code 3, stderr tail); the session is dead and the next prompt resumes
-//	fail auth   ErrKindAuth (signed out)
-//	limit       EventRateLimit (exhausted) then ErrKindUsageLimit, window five_hour, resets_at
-//	permission  tool call + permission elicitation; waits for agent.chat.respond
-//	ask         question elicitation (options + free text); waits for agent.chat.respond
-//	slow        streams a delta per step for SlowDuration; cancellable
-//	subagents   (checked first) two sub-agents (Task calls) with their own states, ActivityHold per step:
-//	            one works and speaks, the other asks a permission (waits for the answer)
-//	activity    walks the activity states slowly enough to see each one (ActivityHold per
-//	            state): thinking, working (Bash "Run: go test ./..."), speaking, done
-//	vague question  calls Syre's ask_user under-specified (rejected), then properly
-//	question    calls Syre's ask_user (MCP) with a well-formed question and reports the answer
-//	(anything)  thought, message deltas, a tool call, message, usage, turn_end
+//	RUN_SUBAGENTS          two sub-agents (Task calls) with their own states, ActivityHold per
+//	                       step: one works and speaks, the other asks a permission (waits for it)
+//	CRASH_AGENT            exit error (code 3, stderr tail); the session is dead and the next prompt resumes
+//	FAIL_OOM               ErrKindOOM (exit 137)
+//	FAIL_AUTH              ErrKindAuth (signed out)
+//	HIT_LIMIT              EventRateLimit (exhausted) then ErrKindUsageLimit, window five_hour, resets_at
+//	ASK_PERMISSION_OUTSIDE tool call outside the workdir + permission elicitation
+//	ASK_PERMISSION         tool call + permission elicitation; waits for agent.chat.respond
+//	ASK_QUESTION           question elicitation (options + free text); waits for agent.chat.respond
+//	SHOW_ACTIVITY          walks the activity states slowly enough to see each one (ActivityHold per
+//	                       state): thinking, working (Bash "Run: go test ./..."), speaking, done
+//	SLOW_TURN              streams a delta per step for SlowDuration; cancellable
+//	ASK_USER_VAGUE         calls Syre's ask_user under-specified (rejected), then properly
+//	ASK_USER               calls Syre's ask_user (MCP) with a well-formed question and reports the answer
+//	(anything else)        thought, message deltas, a tool call, message, usage, turn_end
 //
-// It also forks sessions (AgentChatOpen.ForkFrom), answers Syre's side-conversation,
-// summary and delegation prompts (see mock_questions.go).
+// Issue runs also take lower-case mock_* tokens (mock_edit_file, mock_commit_change, ...)
+// from the issue's text. It also forks sessions (AgentChatOpen.ForkFrom), answers Syre's
+// side-conversation, summary and delegation prompts (see mock_questions.go).
 type MockEngine struct {
 	// StepDelay separates scripted events (default 20 ms).
 	StepDelay time.Duration
@@ -56,6 +62,34 @@ type MockEngine struct {
 	exhausted map[string]time.Time
 	// memory: agent session id -> the user prompts it received (forks inherit them).
 	memory map[string][]string
+}
+
+// The mock engine's prompt directives (see MockEngine).
+const (
+	MockRunSubagents         = "RUN_SUBAGENTS"
+	MockCrash                = "CRASH_AGENT"
+	MockFailOOM              = "FAIL_OOM"
+	MockFailAuth             = "FAIL_AUTH"
+	MockUsageLimit           = "HIT_LIMIT"
+	MockAskPermissionOutside = "ASK_PERMISSION_OUTSIDE"
+	MockAskPermission        = "ASK_PERMISSION"
+	MockAskQuestion          = "ASK_QUESTION"
+	MockShowActivity         = "SHOW_ACTIVITY"
+	MockSlowTurn             = "SLOW_TURN"
+	MockAskUserVague         = "ASK_USER_VAGUE"
+	MockAskUser              = "ASK_USER"
+)
+
+// mockTokens is the set of words in text: runs of letters, digits and underscores, as
+// written (directives are case-sensitive).
+func mockTokens(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool {
+		return r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+	}) {
+		out[w] = true
+	}
+	return out
 }
 
 func (e *MockEngine) markExhausted(accountID string, until time.Time) {
@@ -393,8 +427,8 @@ func (s *mockSession) deltas(ctx context.Context, turn, msgID, text string) bool
 }
 
 func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
-	// Keywords come from the user's own text, not a "[Syre]" note the hub prepended
-	// (its wording would otherwise trigger "ask", "permission", ...).
+	// Directives come from the user's own text, not a "[Syre]" note the hub prepended
+	// (which may quote an earlier prompt).
 	text := p.Text
 	if strings.HasPrefix(text, "[Syre]") {
 		text = ""
@@ -410,15 +444,9 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.eng.memory[s.sid] = append(s.eng.memory[s.sid], text)
 		s.eng.mu.Unlock()
 	}
+	tok := mockTokens(text)
 	text = strings.ToLower(text)
-	// Strip dispatch packet boilerplate (tools list and standing instruction) so tool
-	// names like "ask_user" don't falsely trigger mock prompt keywords ("ask").
-	if s.opts.IssueSID != "" {
-		if idx := strings.Index(text, "\ntools:"); idx >= 0 {
-			text = text[:idx]
-		}
-	}
-	if s.runQuestionTurn(ctx, p, text) {
+	if s.runQuestionTurn(ctx, p, tok) {
 		return
 	}
 	turn := p.TurnID
@@ -549,14 +577,14 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case strings.Contains(text, "subagents"):
+	case tok[MockRunSubagents]:
 		if !s.subagents(ctx, turn) {
 			s.cancelled(turn)
 			return
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case strings.Contains(text, "crash"):
+	case tok[MockCrash]:
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: turn, MessageID: "m-" + turn, Text: "Working on it"})
 		if !s.sleep(ctx, step) {
 			s.cancelled(turn)
@@ -568,22 +596,22 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.mu.Unlock()
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
 			Kind: protocol.ErrKindExit, Message: "mock exited with code 3", ExitCode: &code,
-			Stderr: "mock: loading session " + s.sid + "\nmock: fatal: simulated crash (keyword \"crash\")",
+			Stderr: "mock: loading session " + s.sid + "\nmock: fatal: simulated crash (" + MockCrash + ")",
 		}})
 		s.doneOnce.Do(func() { close(s.done) })
 
-	case strings.Contains(text, "fail oom"):
+	case tok[MockFailOOM]:
 		code := 137
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
-			Kind: protocol.ErrKindOOM, Message: "mock ran out of memory (keyword \"fail oom\")", ExitCode: &code,
+			Kind: protocol.ErrKindOOM, Message: "mock ran out of memory (" + MockFailOOM + ")", ExitCode: &code,
 		}})
 
-	case strings.Contains(text, "fail auth"):
+	case tok[MockFailAuth]:
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
 			Kind: protocol.ErrKindAuth, Message: s.acct.Label + " needs you to sign in again (mock)",
 		}})
 
-	case strings.Contains(text, "limit"):
+	case tok[MockUsageLimit]:
 		resets := s.eng.now().UTC().Add(2 * time.Hour).Truncate(time.Minute)
 		// The account's weekly window shows as exhausted in later probes.
 		s.eng.markExhausted(s.acct.ID, s.eng.now().UTC().Add(3*time.Hour).Truncate(time.Minute))
@@ -593,7 +621,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			Kind: protocol.ErrKindUsageLimit, Message: "5-hour usage limit reached (mock)", Window: "five_hour", ResetsAt: &resets,
 		}})
 
-	case strings.Contains(text, "permission_outside"):
+	case tok[MockAskPermissionOutside]:
 		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: rm -rf /etc/important", Status: "pending", Input: `{"command":"rm -rf /etc/important"}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		s.mu.Lock()
@@ -629,7 +657,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case strings.Contains(text, "permission"):
+	case tok[MockAskPermission]:
 		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: rm -rf build/", Status: "pending", Input: `{"command":"rm -rf build/"}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		s.mu.Lock()
@@ -670,7 +698,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case strings.Contains(text, "ask"):
+	case tok[MockAskQuestion]:
 		el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitQuestion, Title: "Which color should the button be?",
 			Options: []protocol.AgentElicitationOption{
 				{ID: "blue", Label: "Blue", Kind: "choice"}, {ID: "green", Label: "Green", Kind: "choice"},
@@ -690,7 +718,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case strings.Contains(text, "activity"):
+	case tok[MockShowActivity]:
 		hold := s.eng.ActivityHold
 		if hold <= 0 {
 			hold = 1200 * time.Millisecond
@@ -724,7 +752,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: turn, MessageID: "m-" + turn, Text: strings.Join(words, "")})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case strings.Contains(text, "slow"):
+	case tok[MockSlowTurn]:
 		dur := s.eng.SlowDuration
 		if dur <= 0 {
 			dur = 60 * time.Second
