@@ -45,11 +45,22 @@ const stillActive = 259
 
 // ProcessStart is pid's creation time (GetProcessTimes, 100 ns since 1601), an error
 // when there is no such process or it has exited.
+//
+// A process this one may not open is still a process: the elevated syred a Scheduled
+// Task runs as S4U (session 0, its own logon session) grants access only to
+// Administrators and SYSTEM, so a process of the user's desktop session (the tray, a
+// hub, an unelevated `syre setup` or `syred install`) gets ERROR_ACCESS_DENIED. Taking
+// that for "not running" made the tray delete the live daemon's record and made an
+// install not wait for it. Its creation time then comes from the system's process list,
+// which needs no access to the process and lists only running ones.
 func ProcessStart(pid int) (string, error) {
 	if pid <= 0 {
 		return "", errors.New("no pid")
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return listedProcessStart(pid)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -192,4 +203,37 @@ func tokenLogonTime() (time.Time, error) {
 	}
 	ft := windows.Filetime{LowDateTime: uint32(data.LogonTime), HighDateTime: uint32(data.LogonTime >> 32)}
 	return time.Unix(0, ft.Nanoseconds()), nil
+}
+
+// listedProcessStart is pid's creation time from the system's list of running processes
+// (NtQuerySystemInformation(SystemProcessInformation)), the same value GetProcessTimes
+// gives; an error when pid is not listed. An exited process is not listed even while
+// handles to it stay open.
+func listedProcessStart(pid int) (string, error) {
+	size := uint32(1 << 20)
+	for {
+		buf := make([]byte, size)
+		var need uint32
+		err := windows.NtQuerySystemInformation(windows.SystemProcessInformation, unsafe.Pointer(&buf[0]), size, &need)
+		if errors.Is(err, windows.STATUS_INFO_LENGTH_MISMATCH) {
+			size = max(need, size) + 64<<10
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("list processes: %w", err)
+		}
+		for off := uint32(0); ; {
+			p := (*windows.SYSTEM_PROCESS_INFORMATION)(unsafe.Pointer(&buf[off]))
+			if int(p.UniqueProcessID) == pid {
+				if p.NumberOfThreads == 0 {
+					return "", fmt.Errorf("process %d has exited", pid)
+				}
+				return fmt.Sprintf("%d", p.CreateTime), nil
+			}
+			if p.NextEntryOffset == 0 {
+				return "", fmt.Errorf("no process %d", pid)
+			}
+			off += p.NextEntryOffset
+		}
+	}
 }

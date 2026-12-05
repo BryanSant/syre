@@ -131,7 +131,7 @@ func (p *procs) processStart(pid int) (string, error) {
 // exited); only then does the installed one start.
 type fakeSyred struct {
 	p                  *procs
-	home               string
+	home               func() string // the Syre home it runs in
 	installed, current bool
 	installs, unregs   int
 	purged             bool
@@ -146,6 +146,8 @@ type fakeSyred struct {
 	neverExits bool
 	// newVersion is the installed syred's build.
 	newVersion func() string
+	// noRecord: its daemons have no run record (only their link state).
+	noRecord bool
 	// hubInstalling: the hub's background `syred install` has not finished; overlaps
 	// counts installs run while it had not (they end the daemon the hub starts).
 	hubInstalling bool
@@ -177,9 +179,21 @@ func (f *fakeSyred) install() {
 	f.replacing, f.linger = true, f.lingerTicks
 }
 
+// fakeWorkerID is this machine's syred identity in the fakes.
+const fakeWorkerID = "01a24200-0000-7000-8000-000000000001"
+
+// startDaemon starts a daemon that connects to the hub at once: it keeps its link state
+// (pid, connected, since now) as syred does, and its run record unless noRecord.
 func (f *fakeSyred) startDaemon(version string) {
-	e := f.p.start(f.home, running.KindSyred)
+	e := f.p.start(f.home(), running.KindSyred)
+	if f.noRecord {
+		_ = os.Remove(e.Path) // what a tray that could not open it did to it
+	}
 	f.proc, f.version = &e, version
+	link := fmt.Sprintf(`{"worker_id":%q,"pid":%d,"state":"connected","since":%q}`, fakeWorkerID, e.PID, time.Now().Format(time.RFC3339Nano))
+	if err := os.WriteFile(filepath.Join(running.RunDir(f.home()), fakeWorkerID+".link.json"), []byte(link), 0o600); err != nil {
+		f.p.t.Fatal(err)
+	}
 	*f.events = append(*f.events, "syred "+version+" starts")
 }
 
@@ -187,6 +201,7 @@ func (f *fakeSyred) stopDaemon() {
 	if f.proc != nil {
 		f.p.end(*f.proc)
 		f.proc, f.version, f.replacing = nil, "", false
+		_ = os.Remove(filepath.Join(running.RunDir(f.home()), fakeWorkerID+".link.json"))
 	}
 }
 
@@ -311,6 +326,9 @@ func (f *fakeHub) LocalMachine(context.Context) (MachineState, error) {
 		return MachineState{}, fmt.Errorf("HTTP 401: authentication required")
 	}
 	m := MachineState{Registered: f.registered}
+	if f.registered {
+		m.WorkerID = fakeWorkerID
+	}
 	if f.registered && !f.offline && f.syred.proc != nil {
 		m.Online, m.Version = true, f.syred.version
 		f.sawOld = f.sawOld || f.syred.replacing
@@ -414,7 +432,7 @@ func newFixture(t *testing.T, goos string) *fixture {
 		reg:   &fakeRegistry{keys: map[string]map[string]any{}, path: `C:\Windows`},
 		procs: &procs{t: t, alive: map[int]string{}}}
 	version := func() string { return f.s.Version }
-	f.syred = &fakeSyred{p: f.procs, home: cfg, newVersion: version, events: &f.events}
+	f.syred = &fakeSyred{p: f.procs, home: func() string { return f.s.syredHome() }, newVersion: version, events: &f.events}
 	f.hub = &fakeHub{p: f.procs, home: cfg, syred: f.syred, events: &f.events}
 	unitDir := l.SystemdUserDir
 	if goos == "darwin" {
@@ -978,6 +996,52 @@ func TestAnOldDaemonStillAttachedDoesNotSatisfyTheWait(t *testing.T) {
 				t.Fatal("the hub never reported the old daemon connected")
 			}
 			if strings.Contains(f.out.String(), "Syre is set up.") || strings.Contains(f.out.String(), "running  machine") {
+				t.Errorf("took the old daemon for the new one:\n%s", f.out)
+			}
+		})
+	}
+}
+
+// A daemon with no run record (on Windows a tray of an older build deleted the record
+// of an elevated S4U daemon it could not open) is still replaced and waited for: its
+// link state names its process and says when it connected. Setup succeeds as soon as
+// the new daemon is connected, and an old one that never exits still cannot satisfy the
+// wait, for a newer build or for one of the same version.
+func TestSetupUpgradesADaemonThatHasNoRunRecord(t *testing.T) {
+	t.Run("replaced", func(t *testing.T) {
+		f := newFixture(t, "windows")
+		f.syred.noRecord = true
+		upgrade(t, f)
+		if recs := running.List(f.s.syredHome(), running.KindSyred); len(recs) != 0 || f.syred.proc == nil {
+			t.Fatalf("records %v, daemon %v", recs, f.syred.proc)
+		}
+		f.syred.lingerTicks = 3
+		f.s.HubWait = 2 * time.Second // a false wait runs out and fails the test
+		if err := f.s.Run(context.Background()); err != nil {
+			t.Fatalf("setup: %v\n%s", err, f.out)
+		}
+		want := []string{"hub service restarted", "old hub exits", "hub 1.2.4 answers", "setup runs syred install", "old syred exits", "syred 1.2.4 starts"}
+		if strings.Join(f.events, "\n") != strings.Join(want, "\n") {
+			t.Fatalf("events:\n%s\n%s", strings.Join(f.events, "\n"), f.out)
+		}
+		if !f.hub.sawOld {
+			t.Error("the fake never showed setup the old daemon still connected")
+		}
+		contains(t, f.out.String(), "running  machine   process  syred 1.2.4, connected to the hub", "Syre is set up.")
+	})
+	for _, newVersion := range []string{"1.2.4", "1.2.3"} {
+		t.Run("old one stays, new build "+newVersion, func(t *testing.T) {
+			f := newFixture(t, "windows")
+			f.syred.noRecord = true
+			upgrade(t, f)
+			f.s.Version = newVersion
+			old := f.syred.proc.PID
+			f.syred.neverExits = true
+			err := f.s.Run(context.Background())
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("the previous syred (pid %d) is still running", old)) {
+				t.Fatalf("setup: %v\n%s", err, f.out)
+			}
+			if strings.Contains(f.out.String(), "Syre is set up.") {
 				t.Errorf("took the old daemon for the new one:\n%s", f.out)
 			}
 		})

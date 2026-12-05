@@ -379,7 +379,7 @@ func (h localHubAPI) LocalMachine(ctx context.Context) (setup.MachineState, erro
 	}
 	for _, w := range fleet.Workers {
 		if w.Launch == "local" {
-			return setup.MachineState{Registered: true, Online: w.Status == "online", Version: w.Version, LaunchError: w.LaunchError}, nil
+			return setup.MachineState{Registered: true, Online: w.Status == "online", Version: w.Version, LaunchError: w.LaunchError, WorkerID: w.ID}, nil
 		}
 	}
 	return setup.MachineState{}, nil

@@ -151,6 +151,9 @@ type MachineState struct {
 	Version string
 	// LaunchError is why the hub's last start of it failed ("" when it did not).
 	LaunchError string
+	// WorkerID is its syred's identity ("" while not registered): the daemon keeps its
+	// link state in <syred home>/run/<WorkerID>.link.json.
+	WorkerID string
 }
 
 // Hub talks to the hub on this machine.
@@ -637,13 +640,13 @@ func (s *Setup) machineStep() *step {
 			if err := s.waitHub(ctx); err != nil {
 				return err
 			}
-			// The daemons that run now: one that is replaced must be gone before the
-			// machine counts as up again.
-			olds := s.liveProcesses(s.syredHome(), running.KindSyred)
 			m, err := s.Hub.LocalMachine(ctx)
 			if err != nil {
 				return err
 			}
+			// The daemon that runs now: one that is replaced must be gone, and the hub
+			// connected to a newer one, before the machine counts as up again.
+			prev := s.runningDaemon(m.WorkerID)
 			if !m.Registered || !m.Online {
 				// The hub installs syred for its own machine and attaches to it. It runs
 				// in the desktop session, where a Windows logon task can start right
@@ -657,7 +660,7 @@ func (s *Setup) machineStep() *step {
 					// syred, which ends any daemon of this machine, (re)registers the
 					// service and starts it. A second `syred install` alongside would end
 					// the daemon the hub just started: wait for the hub's instead.
-					return s.waitMachine(ctx, olds)
+					return s.waitMachine(ctx, prev)
 				}
 				// The hub attached to a syred that runs already.
 				if m, err = s.Hub.LocalMachine(ctx); err != nil {
@@ -677,7 +680,7 @@ func (s *Setup) machineStep() *step {
 			if err := s.Syred.Install(ctx); err != nil {
 				return err
 			}
-			return s.waitMachine(ctx, olds)
+			return s.waitMachine(ctx, prev)
 		},
 		remove: func(ctx context.Context) error { return s.Syred.Unregister(ctx) },
 	}
@@ -835,19 +838,111 @@ func (s *Setup) hubRefusal() string {
 	return r.Reason
 }
 
+// replacedDaemon is this machine's syred as it ran before setup had it replaced: its
+// processes, and when the replacement began.
+type replacedDaemon struct {
+	// olds are the processes of its run records and the one its link state names: a
+	// daemon whose record is missing (a tray of an older build deleted the record of a
+	// daemon it could not open) still keeps its link state up to date.
+	olds []running.Entry
+	at   time.Time
+}
+
+// runningDaemon is what runs as this machine's syred now (workerID: its identity, ""
+// when the hub does not know it yet).
+func (s *Setup) runningDaemon(workerID string) *replacedDaemon {
+	r := &replacedDaemon{olds: s.liveProcesses(s.syredHome(), running.KindSyred), at: time.Now()}
+	if l, ok := s.readLink(workerID); ok && l.PID > 0 {
+		if start, err := s.processStart(l.PID); err == nil {
+			known := false
+			for _, e := range r.olds {
+				known = known || (e.PID == l.PID && e.Start == start)
+			}
+			if !known {
+				r.olds = append(r.olds, running.Entry{Record: running.Record{Kind: running.KindSyred, PID: l.PID, Start: start}})
+			}
+		}
+	}
+	return r
+}
+
+// linkState is the part of a daemon's link state (worker.LinkStatus) setup reads.
+type linkState struct {
+	PID   int       `json:"pid"`
+	State string    `json:"state"`
+	Since time.Time `json:"since"`
+}
+
+// linkPath is where the daemon with workerID keeps its link state ("" for no id).
+func (s *Setup) linkPath(workerID string) string {
+	if workerID == "" || strings.ContainsAny(workerID, `/\.`) {
+		return ""
+	}
+	return filepath.Join(running.RunDir(s.syredHome()), workerID+".link.json")
+}
+
+func (s *Setup) readLink(workerID string) (linkState, bool) {
+	p := s.linkPath(workerID)
+	if p == "" {
+		return linkState{}, false
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return linkState{}, false
+	}
+	var l linkState
+	if json.Unmarshal(raw, &l) != nil {
+		return linkState{}, false
+	}
+	return l, true
+}
+
+// newConnection reports whether the daemon with workerID connected to the hub since the
+// replacement began, as a process that is none of the replaced ones: its link state
+// says connected, since then, by a running process. "" when it did; otherwise what is
+// missing.
+func (s *Setup) newConnection(workerID string, prev *replacedDaemon) string {
+	if workerID == "" {
+		return "the hub does not say which daemon is this machine's"
+	}
+	l, ok := s.readLink(workerID)
+	switch {
+	case !ok:
+		return "no link state in " + s.linkPath(workerID)
+	case l.State != "connected" || l.Since.Before(prev.at):
+		return fmt.Sprintf("its link state (%s) shows no connection since the restart", s.linkPath(workerID))
+	}
+	for _, e := range prev.olds {
+		if e.PID == l.PID {
+			return fmt.Sprintf("the connection is the previous daemon's (pid %d)", l.PID)
+		}
+	}
+	if _, err := s.processStart(l.PID); err != nil {
+		return fmt.Sprintf("the daemon its link state names (pid %d) is not running", l.PID)
+	}
+	return ""
+}
+
 // waitMachine waits, for at most HubWait, until this machine's syred is connected to
 // the hub and runs this build, so setup never reports success with the machine offline
 // or on the old daemon, and `syre open` right after setup finds it up instead of
-// starting it a second time. olds are the daemons that ran before setup replaced the
-// running one: each must be gone and a new daemon process running, since the hub keeps
-// reporting the old one connected until it has exited.
-func (s *Setup) waitMachine(ctx context.Context, olds []running.Entry) error {
+// starting it a second time. prev, when setup had the running daemon replaced, is that
+// daemon: each of its processes must be gone, and the connection the hub reports must
+// be a newer process's (the daemon's link state), since the hub keeps reporting the old
+// one connected until it has exited. Nothing here needs the new daemon's run record.
+func (s *Setup) waitMachine(ctx context.Context, prev *replacedDaemon) error {
 	deadline := time.Now().Add(s.hubWait())
 	for {
 		m, err := s.Hub.LocalMachine(ctx)
-		old, oldRuns := s.firstAlive(olds)
-		_, fresh := s.newProcess(s.syredHome(), running.KindSyred, olds)
-		if err == nil && m.Online && m.Version == s.Version && !oldRuns && (len(olds) == 0 || fresh) {
+		var old running.Entry
+		oldRuns, stale := false, ""
+		if prev != nil {
+			old, oldRuns = s.firstAlive(prev.olds)
+			if err == nil && !oldRuns {
+				stale = s.newConnection(m.WorkerID, prev)
+			}
+		}
+		if err == nil && m.Online && m.Version == s.Version && !oldRuns && stale == "" {
 			s.printf("  %-8s %-9s %-8s %s\n", "running", PartMachine, "process", "syred "+m.Version+", connected to the hub")
 			return nil
 		}
@@ -862,6 +957,9 @@ func (s *Setup) waitMachine(ctx context.Context, olds []running.Entry) error {
 			case err == nil && m.Online && m.Version != s.Version:
 				return fmt.Errorf("this machine's syred is connected to the hub but runs %s, not this build's %s; see %s and `syre status`, and run `syre setup` again",
 					orUnknown(m.Version), s.Version, s.syredLog())
+			case err == nil && m.Online && stale != "":
+				return fmt.Errorf("the hub reports this machine's syred connected, but not as a new daemon: %s; see %s and `syre status`, and run `syre setup` again",
+					stale, s.syredLog())
 			}
 			return s.offlineError(m.LaunchError)
 		}

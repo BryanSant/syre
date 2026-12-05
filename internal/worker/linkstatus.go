@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -262,15 +263,10 @@ func (t *linkTracker) writeLocked(n time.Time) {
 		return
 	}
 	_ = install.RestrictDir(dir)
-	tmp, err := os.CreateTemp(dir, ".link-*.tmp")
-	if err != nil {
-		return
-	}
-	_, werr := tmp.Write(raw)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil || os.Chmod(tmp.Name(), 0o600) != nil || os.Rename(tmp.Name(), t.path) != nil {
-		_ = os.Remove(tmp.Name())
-	}
+	// atomicfile retries a rename a reader holds up for a moment (`syre setup` and
+	// `syred status` read this file while the daemon writes it); a dropped write would
+	// leave the file on the previous state until the next one.
+	_ = atomicfile.Write(t.path, raw, 0o600)
 }
 
 func plural(n int, word string) string {
