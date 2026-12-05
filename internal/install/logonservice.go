@@ -175,7 +175,9 @@ func (in *Installer) LogonServiceStatus(ctx context.Context, def LogonService) (
 	return st, nil
 }
 
-// InstallLogonService writes def, enables it at logon and (re)starts it.
+// InstallLogonService writes def, enables it at logon and (re)starts it. A hub of
+// def.Home that runs (under this service, or started by hand or by `syre open`) is
+// stopped first, and the new one starts only once it has exited (replaceHubs).
 func (in *Installer) InstallLogonService(ctx context.Context, def LogonService) error {
 	path, content, err := in.LogonServiceDefinition(def)
 	if err != nil {
@@ -199,7 +201,12 @@ func (in *Installer) InstallLogonService(ctx context.Context, def LogonService) 
 		if _, err := in.Runner.Run(ctx, "", "systemctl", "--user", "enable", unit); err != nil {
 			return err
 		}
-		if _, err := in.Runner.Run(ctx, "", "systemctl", "--user", "restart", unit); err != nil {
+		if err := in.replaceHubs(ctx, def, running.Service{Mechanism: running.Systemd, Name: unit}, func() {
+			_, _ = in.Runner.Run(ctx, "", "systemctl", "--user", "stop", unit)
+		}); err != nil {
+			return err
+		}
+		if _, err := in.Runner.Run(ctx, "", "systemctl", "--user", "start", unit); err != nil {
 			return err
 		}
 		in.printf("Enabled and started %s; logs: journalctl --user -u %s -f\n", unit, unit)
@@ -212,7 +219,12 @@ func (in *Installer) InstallLogonService(ctx context.Context, def LogonService) 
 				return err
 			}
 		}
-		_, _ = in.Runner.Run(ctx, "", "launchctl", "bootout", in.domain()+"/"+def.Label)
+		// bootout can return before the job's process has exited: wait for it.
+		if err := in.replaceHubs(ctx, def, running.Service{Mechanism: running.Launchd, Name: def.Label}, func() {
+			_, _ = in.Runner.Run(ctx, "", "launchctl", "bootout", in.domain()+"/"+def.Label)
+		}); err != nil {
+			return err
+		}
 		if err := writeFile(path, content, 0o644); err != nil {
 			return fmt.Errorf("write %s: %w", path, err)
 		}
@@ -231,7 +243,13 @@ func (in *Installer) InstallLogonService(ctx context.Context, def LogonService) 
 			return fmt.Errorf("write %s: %w", staging, err)
 		}
 		defer func() { _, _ = removeFile(staging) }()
-		_, _ = in.Runner.Run(ctx, "", "schtasks", "/End", "/TN", path)
+		// /End only ends the task's conhost; the hub notices and shuts down a moment
+		// later, holding its port until then: wait for it.
+		if err := in.replaceHubs(ctx, def, running.Service{Mechanism: running.Schtasks, Name: path}, func() {
+			_, _ = in.Runner.Run(ctx, "", "schtasks", "/End", "/TN", path)
+		}); err != nil {
+			return err
+		}
 		if _, err := in.Runner.Run(ctx, "", "schtasks", "/Create", "/TN", path, "/XML", staging, "/F"); err != nil {
 			return fmt.Errorf("register scheduled task: %w", err)
 		}
@@ -315,4 +333,15 @@ func firstOr(s []string) string {
 		return ""
 	}
 	return s[0]
+}
+
+// replaceHubs stops every running hub of def.Home and waits until they have all exited,
+// so the hub the service starts next can bind the port and open the database. stop is
+// the mechanism's own stop of the hub svc runs; a hub started any other way is asked to
+// stop directly (ended.go).
+func (in *Installer) replaceHubs(ctx context.Context, def LogonService, svc running.Service, stop func()) error {
+	olds := liveRecords(def.Home, running.KindHub, nil)
+	stop()
+	in.endOthers(olds, svc)
+	return in.waitHubsGone(ctx, olds)
 }

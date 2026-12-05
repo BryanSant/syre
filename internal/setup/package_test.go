@@ -164,7 +164,7 @@ func TestPackageReplacesAnEarlierSetup(t *testing.T) {
 	}
 	g, e := managedFixture(t, "linux", "dpkg")
 	g.s.Layout = l
-	g.svc, g.syred, g.hub = f.svc, f.syred, f.hub
+	g.svc, g.syred, g.hub, g.procs = f.svc, f.syred, f.hub, f.procs
 	g.s.Services, g.s.Syred, g.s.Hub = f.svc, f.syred, f.hub
 	g.s.Runner, g.runner = f.runner, f.runner
 	f.runner.calls = nil

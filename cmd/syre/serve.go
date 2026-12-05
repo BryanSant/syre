@@ -173,6 +173,11 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 // (install.EndRefusedService). It returns err, as syre's exit status.
 func noteHubRefusal(hp *hubProcess, dbPath string, logger *slog.Logger, logToFile bool, err error) error {
 	if !errors.Is(err, sqlite.ErrIncompatibleSchema) {
+		if err != nil && logToFile {
+			// A hub with a log file has no terminal: its stderr goes nowhere (a port
+			// another process still holds, say), so its log says why it exits.
+			logger.Error("syre serve exits", "err", err)
+		}
 		return err
 	}
 	if logToFile {

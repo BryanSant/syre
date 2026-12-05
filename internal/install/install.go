@@ -122,6 +122,10 @@ type Spec struct {
 	NoStart bool
 	// NoLinger skips `loginctl enable-linger` on Linux.
 	NoLinger bool
+	// Socket is the local socket the instance serves the hub on ("" for an outbound
+	// daemon): before starting the new daemon, the install waits until nothing serves
+	// it any more (ended.go).
+	Socket string
 }
 
 // Status reports an installed instance.

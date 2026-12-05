@@ -352,7 +352,7 @@ func TestSystemdInstallUninstall(t *testing.T) {
 	if strings.Contains(string(data), "s3cret") {
 		t.Error("token leaked into the unit")
 	}
-	for _, c := range []string{"systemctl --user daemon-reload", "systemctl --user enable syred.service", "systemctl --user restart syred.service", "loginctl enable-linger alice"} {
+	for _, c := range []string{"systemctl --user daemon-reload", "systemctl --user enable syred.service", "systemctl --user stop syred.service", "systemctl --user start syred.service", "loginctl enable-linger alice"} {
 		if !r.called(c) {
 			t.Errorf("missing call %q in %v", c, r.calls)
 		}

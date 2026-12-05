@@ -101,9 +101,9 @@ func (l launchdBackend) install(ctx context.Context, in *Installer, spec Spec) e
 	label := LaunchdLabel(spec.Instance)
 	// Unload a previous version first; bootstrap refuses an already-loaded label. bootout
 	// can return before the job's process has exited: wait for it (ended.go).
-	olds := in.serviceDaemons(running.Service{Mechanism: running.Launchd, Name: label})
-	_, _ = in.Runner.Run(ctx, "", "launchctl", "bootout", in.domain()+"/"+label)
-	if err := in.waitDaemonsGone(ctx, olds); err != nil {
+	if err := in.replaceDaemons(ctx, spec, running.Service{Mechanism: running.Launchd, Name: label}, func() {
+		_, _ = in.Runner.Run(ctx, "", "launchctl", "bootout", in.domain()+"/"+label)
+	}); err != nil {
 		return err
 	}
 	if err := writeFile(path, content, 0o644); err != nil {

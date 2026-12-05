@@ -87,7 +87,7 @@ func TestLogonServiceLinuxLifecycle(t *testing.T) {
 	if err := in.InstallLogonService(ctx, def); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []string{"systemctl --user daemon-reload", "systemctl --user enable syre-hub.service", "systemctl --user restart syre-hub.service", "loginctl enable-linger alice"} {
+	for _, c := range []string{"systemctl --user daemon-reload", "systemctl --user enable syre-hub.service", "systemctl --user stop syre-hub.service", "systemctl --user start syre-hub.service", "loginctl enable-linger alice"} {
 		if !r.called(c) {
 			t.Errorf("not run: %s (%v)", c, r.calls)
 		}

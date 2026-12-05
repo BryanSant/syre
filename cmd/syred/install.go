@@ -176,6 +176,10 @@ func runInstall(cmd *cobra.Command, f *installFlags) error {
 		NoStart:   f.noStart,
 		NoLinger:  f.noLinger,
 	}
+	if runCfg.ControllerURL == "" {
+		// The new daemon serves the hub here: the install waits until no other one does.
+		spec.Socket = worker.LocalSocketPath(runCfg.StateDir, worker.WorkerIDFor(runCfg))
+	}
 
 	if f.dryRun {
 		return printDryRun(cmd.OutOrStdout(), in, spec, f.service)

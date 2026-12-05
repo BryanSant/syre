@@ -113,11 +113,17 @@ func (s systemdBackend) install(ctx context.Context, in *Installer, spec Spec) e
 		}
 		in.printf("Enabled %s (not started: --no-start)\n", unit)
 	} else {
-		// restart (not just start) so a reinstall picks up the new config.
 		if _, err := in.Runner.Run(ctx, "", "systemctl", "--user", "enable", unit); err != nil {
 			return err
 		}
-		if _, err := in.Runner.Run(ctx, "", "systemctl", "--user", "restart", unit); err != nil {
+		// Stop the running daemon (and any other one of this instance) and wait until it
+		// is gone, then start the new definition and config (ended.go).
+		if err := in.replaceDaemons(ctx, spec, running.Service{Mechanism: running.Systemd, Name: unit}, func() {
+			_, _ = in.Runner.Run(ctx, "", "systemctl", "--user", "stop", unit)
+		}); err != nil {
+			return err
+		}
+		if _, err := in.Runner.Run(ctx, "", "systemctl", "--user", "start", unit); err != nil {
 			return err
 		}
 		in.printf("Enabled and started %s; logs: journalctl --user -u %s -f\n", unit, unit)

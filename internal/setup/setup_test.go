@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,8 @@ func (f *fakeRunner) Run(_ context.Context, _ string, name string, args ...strin
 }
 
 // fakeServices keeps installed definitions in memory and renders with a real Installer.
+// Installing the hub's service restarts the fake hub the way a real service does: the
+// running hub is asked to stop, and the new one comes up some time later.
 type fakeServices struct {
 	in        *install.Installer
 	installed map[string][]byte
@@ -47,6 +50,9 @@ type fakeServices struct {
 	// failNext: InstallLogonService fails this many more times (launchctl's
 	// "Bootstrap failed: 5").
 	failNext int
+	hub      *fakeHub
+	// version is the build the installed syre is (setup's own).
+	version func() string
 }
 
 func (f *fakeServices) LogonServiceDefinition(d install.LogonService) (string, []byte, error) {
@@ -70,10 +76,12 @@ func (f *fakeServices) InstallLogonService(_ context.Context, d install.LogonSer
 	if f.failNext > 0 {
 		f.failNext--
 		delete(f.installed, path) // booted out, not loaded again
+		f.hub.stop()
 		return fmt.Errorf("load LaunchAgent: Bootstrap failed: 5: Input/output error")
 	}
 	f.installs++
 	f.installed[path] = content
+	f.hub.restart(f.version())
 	return nil
 }
 
@@ -81,81 +89,242 @@ func (f *fakeServices) RemoveLogonService(_ context.Context, d install.LogonServ
 	path, _, _ := f.in.LogonServiceDefinition(d)
 	f.removes++
 	delete(f.installed, path)
+	f.hub.stop()
 	return nil
 }
 
+// procs is the fake machine's process table (pid -> start time). Its processes write
+// real records into their home's run directory, as `syre serve` and `syred run` do.
+type procs struct {
+	t     *testing.T
+	next  int
+	alive map[int]string
+}
+
+func (p *procs) start(home, kind string) running.Entry {
+	p.next++
+	pid := 40000 + p.next
+	start := "start-" + strconv.Itoa(pid)
+	p.alive[pid] = start
+	rec := running.Record{Kind: kind, PID: pid, Start: start, Home: home}
+	if _, err := running.Write(rec); err != nil {
+		p.t.Fatal(err)
+	}
+	return running.Entry{Path: filepath.Join(running.RunDir(home), kind+"-"+strconv.Itoa(pid)+".json"), Record: rec}
+}
+
+func (p *procs) end(e running.Entry) {
+	delete(p.alive, e.PID)
+	_ = os.Remove(e.Path)
+}
+
+func (p *procs) processStart(pid int) (string, error) {
+	if s, ok := p.alive[pid]; ok {
+		return s, nil
+	}
+	return "", fmt.Errorf("no process %d", pid)
+}
+
+// fakeSyred is this machine's syred service and its daemon process. Replacing a running
+// daemon (`syred install`) ends it, but it keeps running, still connected to the hub,
+// for lingerTicks more of setup's polls (it holds its socket until it has really
+// exited); only then does the installed one start.
 type fakeSyred struct {
+	p                  *procs
+	home               string
 	installed, current bool
 	installs, unregs   int
 	purged             bool
+	// proc is the running daemon (nil: none); version its build.
+	proc    *running.Entry
+	version string
+	// replacing: an install ended proc, which exits after linger more ticks.
+	replacing   bool
+	linger      int
+	lingerTicks int
+	// neverExits: an ended daemon does not exit.
+	neverExits bool
+	// newVersion is the installed syred's build.
+	newVersion func() string
 	// hubInstalling: the hub's background `syred install` has not finished; overlaps
 	// counts installs run while it had not (they end the daemon the hub starts).
 	hubInstalling bool
 	overlaps      int
+	events        *[]string
 }
 
 func (f *fakeSyred) Status(context.Context) (SyredStatus, error) {
-	return SyredStatus{DefinitionPath: "syred.service", Installed: f.installed, Current: f.current, Running: f.installed, LogPath: "/logs/syred.log"}, nil
+	return SyredStatus{DefinitionPath: "syred.service", Installed: f.installed, Current: f.current, Running: f.proc != nil, LogPath: "/logs/syred.log"}, nil
 }
+
+// Install is setup's `syred install`.
 func (f *fakeSyred) Install(context.Context) error {
 	if f.hubInstalling {
 		f.overlaps++
 	}
-	f.installs++
-	f.installed, f.current = true, true
+	*f.events = append(*f.events, "setup runs syred install")
+	f.install()
 	return nil
 }
+
+func (f *fakeSyred) install() {
+	f.installs++
+	f.installed, f.current = true, true
+	if f.proc == nil {
+		f.startDaemon(f.newVersion())
+		return
+	}
+	f.replacing, f.linger = true, f.lingerTicks
+}
+
+func (f *fakeSyred) startDaemon(version string) {
+	e := f.p.start(f.home, running.KindSyred)
+	f.proc, f.version = &e, version
+	*f.events = append(*f.events, "syred "+version+" starts")
+}
+
+func (f *fakeSyred) stopDaemon() {
+	if f.proc != nil {
+		f.p.end(*f.proc)
+		f.proc, f.version, f.replacing = nil, "", false
+	}
+}
+
+func (f *fakeSyred) tick() {
+	if f.hubInstalling {
+		// The hub's background `syred install` finishes.
+		f.hubInstalling = false
+		f.install()
+	}
+	if f.replacing && !f.neverExits {
+		if f.linger > 0 {
+			f.linger--
+			return
+		}
+		f.stopDaemon()
+		*f.events = append(*f.events, "old syred exits")
+		f.startDaemon(f.newVersion())
+	}
+}
+
 func (f *fakeSyred) Unregister(context.Context) error {
 	f.unregs++
 	f.installed, f.current = false, false
+	f.stopDaemon()
 	return nil
 }
 func (f *fakeSyred) Purge(context.Context) error {
 	f.purged = true
 	f.installed, f.current = false, false
+	f.stopDaemon()
 	return nil
 }
 
+// fakeHub is the hub on this machine: a process that answers while it runs. A restart
+// of its service leaves the old hub answering for lingerTicks more of setup's polls;
+// the new one answers startTicks polls after the old one exited.
 type fakeHub struct {
+	p    *procs
+	home string
+	// proc is the hub process that answers (nil: none); version and instance are what
+	// it reports.
+	proc              *running.Entry
+	version, instance string
+	started           int
+	// A restart in progress.
+	restarting  bool
+	linger      int
+	startIn     int
+	nextVersion string
+	// lingerTicks and startTicks shape each restart; neverStarts: the new hub never
+	// comes up; runs: the new hub runs this build instead of the installed one.
+	lingerTicks, startTicks int
+	neverStarts             bool
+	runs                    string
 	// unauthorized: LocalMachine fails this many more times (a hub that answers
 	// /api/health before the CLI can sign in to it).
 	unauthorized int
-	healthy      bool
 	registered   bool
 	adds         int
 	syred        *fakeSyred
-	// attached: a syred runs already, so adding the machine only attaches to it.
-	attached bool
 	// offline: syred never connects.
 	offline bool
+	// sawOld: LocalMachine reported a daemon connected while an install had ended it.
+	sawOld bool
+	events *[]string
 }
 
-func (f *fakeHub) Healthy(context.Context) bool { return f.healthy }
-func (f *fakeHub) LocalMachine(context.Context) (bool, error) {
-	if !f.healthy {
-		return false, fmt.Errorf("the hub is not running")
+func (f *fakeHub) restart(version string) {
+	f.restarting, f.linger, f.startIn, f.nextVersion = true, f.lingerTicks, f.startTicks, version
+	*f.events = append(*f.events, "hub service restarted")
+}
+
+func (f *fakeHub) stop() {
+	if f.proc != nil {
+		f.p.end(*f.proc)
+		f.proc = nil
+	}
+	f.restarting = false
+}
+
+func (f *fakeHub) tick() {
+	if f.restarting {
+		switch {
+		case f.proc != nil && f.linger > 0:
+			f.linger--
+		case f.proc != nil:
+			f.p.end(*f.proc)
+			f.proc = nil
+			*f.events = append(*f.events, "old hub exits")
+		case f.neverStarts:
+		case f.startIn > 0:
+			f.startIn--
+		default:
+			e := f.p.start(f.home, running.KindHub)
+			f.started++
+			f.proc, f.version, f.instance = &e, f.nextVersion, "instance-"+strconv.Itoa(f.started)
+			if f.runs != "" {
+				f.version = f.runs
+			}
+			f.restarting = false
+			*f.events = append(*f.events, "hub "+f.version+" answers")
+		}
+	}
+	f.syred.tick()
+}
+
+func (f *fakeHub) Healthy(context.Context) bool { return f.proc != nil }
+
+func (f *fakeHub) Info(context.Context) (HubInfo, error) {
+	if f.proc == nil {
+		return HubInfo{}, fmt.Errorf("the hub does not answer")
+	}
+	return HubInfo{Version: f.version, Instance: f.instance}, nil
+}
+
+func (f *fakeHub) LocalMachine(context.Context) (MachineState, error) {
+	if f.proc == nil {
+		return MachineState{}, fmt.Errorf("the hub is not running")
 	}
 	if f.unauthorized > 0 {
 		f.unauthorized--
-		return false, fmt.Errorf("HTTP 401: authentication required")
+		return MachineState{}, fmt.Errorf("HTTP 401: authentication required")
 	}
-	return f.registered, nil
-}
-func (f *fakeHub) LocalMachineOnline(ctx context.Context) bool {
-	if f.syred.hubInstalling {
-		// The hub's background `syred install` finishes.
-		f.syred.hubInstalling = false
-		_ = f.syred.Install(ctx)
+	m := MachineState{Registered: f.registered}
+	if f.registered && !f.offline && f.syred.proc != nil {
+		m.Online, m.Version = true, f.syred.version
+		f.sawOld = f.sawOld || f.syred.replacing
 	}
-	return f.healthy && f.registered && f.syred.installed && !f.offline
+	return m, nil
 }
 
 // AddLocalMachine answers like the hub: it attaches to a running syred, or starts one
-// with `syred install` in the background (done by the next LocalMachineOnline).
+// with `syred install` in the background (done by the next tick).
 func (f *fakeHub) AddLocalMachine(context.Context) (bool, error) {
 	f.adds++
 	f.registered = true
-	if f.attached {
+	*f.events = append(*f.events, "hub adds this machine")
+	if f.syred.proc != nil && !f.offline {
 		return false, nil
 	}
 	f.syred.hubInstalling = true
@@ -198,7 +367,10 @@ type fixture struct {
 	syred  *fakeSyred
 	hub    *fakeHub
 	reg    *fakeRegistry
+	procs  *procs
 	opens  int
+	// events is what happened on the fake machine, in order.
+	events []string
 }
 
 // newFixture builds a Setup for goos with every directory under a temp dir and fakes
@@ -238,17 +410,20 @@ func newFixture(t *testing.T, goos string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{root: root, out: &bytes.Buffer{}, runner: &fakeRunner{}, syred: &fakeSyred{},
-		reg: &fakeRegistry{keys: map[string]map[string]any{}, path: `C:\Windows`}}
+	f := &fixture{root: root, out: &bytes.Buffer{}, runner: &fakeRunner{},
+		reg:   &fakeRegistry{keys: map[string]map[string]any{}, path: `C:\Windows`},
+		procs: &procs{t: t, alive: map[int]string{}}}
+	version := func() string { return f.s.Version }
+	f.syred = &fakeSyred{p: f.procs, home: cfg, newVersion: version, events: &f.events}
+	f.hub = &fakeHub{p: f.procs, home: cfg, syred: f.syred, events: &f.events}
 	unitDir := l.SystemdUserDir
 	if goos == "darwin" {
 		unitDir = l.LaunchAgentsDir
 	}
-	f.svc = &fakeServices{installed: map[string][]byte{}, in: &install.Installer{
+	f.svc = &fakeServices{installed: map[string][]byte{}, hub: f.hub, version: version, in: &install.Installer{
 		GOOS: goos,
 		Env:  install.Env{Home: home, ConfigDir: cfg, UnitDir: unitDir, LockDir: filepath.Join(home, "locks"), UID: 501, User: "alice", UserSID: "S-1-5-21-1", SystemRoot: l.SystemRoot, PATH: "/usr/bin"},
 	}}
-	f.hub = &fakeHub{syred: f.syred}
 	f.s = &Setup{
 		Layout: l, Bin: bin, Version: "1.2.3", Out: f.out,
 		Runner: f.runner, Services: f.svc, Syred: f.syred, Hub: f.hub, Registry: f.reg,
@@ -258,10 +433,11 @@ func newFixture(t *testing.T, goos string) *fixture {
 			}
 			return "/usr/bin/" + name, nil
 		},
-		PATH:    "/usr/bin",
-		Open:    func(context.Context) error { f.opens++; return nil },
-		Sleep:   func(time.Duration) { f.hub.healthy = len(f.svc.installed) > 0 },
-		HubWait: 50 * time.Millisecond,
+		PATH:         "/usr/bin",
+		Open:         func(context.Context) error { f.opens++; return nil },
+		Sleep:        func(time.Duration) { f.hub.tick() },
+		HubWait:      50 * time.Millisecond,
+		ProcessStart: func(pid int) (string, error) { return f.procs.processStart(pid) },
 	}
 	return f
 }
@@ -453,7 +629,8 @@ func TestSetupRepairsARemovedPart(t *testing.T) {
 	icon := filepath.Join(l.DataHome, "icons", "hicolor", "128x128", "apps", "syre.png")
 	_ = os.Remove(desktop)
 	_ = os.Remove(icon)
-	f.syred.installed = false // someone removed the syred unit
+	f.syred.installed = false // someone removed the syred unit, which stopped it
+	f.syred.stopDaemon()
 	delete(f.svc.installed, filepath.Join(l.SystemdUserDir, "syre-hub.service"))
 	f.runner.calls = nil
 
@@ -634,8 +811,9 @@ func TestSetupLeavesTheHubsSyredInstallAlone(t *testing.T) {
 			if f.syred.overlaps != 0 {
 				t.Fatalf("setup ran `syred install` while the hub's was running (%d)\n%s", f.syred.overlaps, out)
 			}
-			if f.hub.adds != 1 || f.syred.installs != 1 || !f.hub.LocalMachineOnline(context.Background()) {
-				t.Fatalf("adds=%d installs=%d online=%v\n%s", f.hub.adds, f.syred.installs, f.hub.LocalMachineOnline(context.Background()), out)
+			m, _ := f.hub.LocalMachine(context.Background())
+			if f.hub.adds != 1 || f.syred.installs != 1 || !m.Online {
+				t.Fatalf("adds=%d installs=%d online=%v\n%s", f.hub.adds, f.syred.installs, m.Online, out)
 			}
 		})
 	}
@@ -645,7 +823,7 @@ func TestSetupRestartsASyredTheHubOnlyAttached(t *testing.T) {
 	// The hub attached to a syred that already ran (the old binaries): setup restarts it.
 	f := newFixture(t, "windows")
 	f.syred.installed, f.syred.current = true, true
-	f.hub.attached = true
+	f.syred.startDaemon("1.0.0")
 	out := f.run(t)
 	if f.hub.adds != 1 || f.syred.installs != 1 || f.syred.overlaps != 0 {
 		t.Fatalf("adds=%d installs=%d overlaps=%d\n%s", f.hub.adds, f.syred.installs, f.syred.overlaps, out)
@@ -667,6 +845,154 @@ func TestSetupFailsWhenSyredDoesNotConnect(t *testing.T) {
 	}
 	if strings.Contains(f.out.String(), "Syre is set up.") {
 		t.Errorf("reported success:\n%s", f.out)
+	}
+}
+
+// upgrade sets f up as a machine that runs Syre 1.2.3 (hub and syred), then makes the
+// downloaded binaries a newer build, 1.2.4, the way re-running setup from it would.
+func upgrade(t *testing.T, f *fixture) {
+	t.Helper()
+	f.run(t)
+	for _, p := range []string{f.s.Bin.FromSyre, f.s.Bin.FromSyred} {
+		if err := os.WriteFile(p, []byte("binary v1.2.4 "+filepath.Base(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.s.Version = "1.2.4"
+	f.s.HubWait = time.Second
+	f.events = nil
+	f.out.Reset()
+}
+
+// Re-running setup from a newer build replaces the hub, then this machine's syred, and
+// reports success only once both run the new build. The old hub keeps answering for a
+// moment after its service was restarted, and the old daemon stays connected until it
+// has really exited: neither answer counts as the new process's.
+func TestSetupUpgradeReplacesTheHubThenTheDaemon(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			f := newFixture(t, goos)
+			upgrade(t, f)
+			f.hub.lingerTicks, f.hub.startTicks = 3, 2
+			f.syred.lingerTicks = 3
+			// Another named syred of this home keeps running: it is not this machine's
+			// default daemon, so setup neither waits for it nor takes it for the new one.
+			f.procs.alive[39999] = "box"
+			if _, err := running.Write(running.Record{Kind: running.KindSyred, PID: 39999, Start: "box", Home: f.s.Layout.ConfigDir, Instance: "box"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.s.Run(context.Background()); err != nil {
+				t.Fatalf("setup: %v\n%s", err, f.out)
+			}
+			want := []string{
+				"hub service restarted", "old hub exits", "hub 1.2.4 answers",
+				"setup runs syred install", "old syred exits", "syred 1.2.4 starts",
+			}
+			if strings.Join(f.events, "\n") != strings.Join(want, "\n") {
+				t.Fatalf("events:\n%s\nwant:\n%s\n%s", strings.Join(f.events, "\n"), strings.Join(want, "\n"), f.out)
+			}
+			out := f.out.String()
+			hubUp := strings.Index(out, "running  hub       process  pid ")
+			machineUp := strings.Index(out, "running  machine   process  syred 1.2.4, connected to the hub")
+			done := strings.Index(out, "Syre is set up.")
+			if hubUp < 0 || machineUp < hubUp || done < machineUp {
+				t.Fatalf("output order:\n%s", out)
+			}
+			if !f.hub.sawOld {
+				t.Error("the fake never showed setup the old daemon still connected")
+			}
+			if f.syred.overlaps != 0 || f.hub.adds != 1 {
+				t.Errorf("overlaps=%d adds=%d", f.syred.overlaps, f.hub.adds)
+			}
+			// The next run finds both on this build.
+			out = f.run(t)
+			contains(t, out, "ok       hub       service", "ok       machine   service")
+		})
+	}
+}
+
+// Each wait of an upgrade fails, bounded, with what did not happen and where to look,
+// and setup then neither touches this machine's syred nor reports success.
+func TestSetupUpgradeSaysWhatIsNotRunning(t *testing.T) {
+	cases := []struct {
+		name  string
+		shape func(f *fixture)
+		want  []string
+	}{
+		{"old hub does not exit", func(f *fixture) { f.hub.lingerTicks = 1 << 30 },
+			[]string{"the hub did not come back on this build within 1s: the previous hub (pid ", ") is still running; end it (`syre stop`, or kill pid "}},
+		{"new hub does not start", func(f *fixture) { f.hub.neverStarts = true },
+			[]string{"the hub did not come back on this build within 1s: no new hub process has started"}},
+		{"new hub runs another build", func(f *fixture) { f.hub.runs = "1.2.3" },
+			[]string{"the hub that answers runs 1.2.3, not this build's 1.2.4"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, "windows")
+			upgrade(t, f)
+			c.shape(f)
+			err := f.s.Run(context.Background())
+			if err == nil {
+				t.Fatalf("setup succeeded:\n%s", f.out)
+			}
+			for _, w := range append(c.want, f.s.Layout.HubLogPath(), "`syre setup --status`") {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error lacks %q: %v", w, err)
+				}
+			}
+			if strings.Contains(f.out.String(), "Syre is set up.") {
+				t.Errorf("reported success:\n%s", f.out)
+			}
+			if f.syred.installs != 1 || f.syred.replacing {
+				t.Errorf("touched syred before the new hub was up: installs=%d", f.syred.installs)
+			}
+		})
+	}
+	// On Linux the hub logs to the journal.
+	f := newFixture(t, "linux")
+	upgrade(t, f)
+	f.hub.neverStarts = true
+	if err := f.s.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "`journalctl --user -u syre-hub.service`") {
+		t.Fatalf("setup: %v", err)
+	}
+}
+
+// The old daemon stays connected to the hub after `syred install` was told to replace
+// it: the hub reports this machine online, on the old build (or, for two builds of the
+// same version, the same one). That must not count: setup waits for the new process and
+// fails, naming the old one, when it never exits.
+func TestAnOldDaemonStillAttachedDoesNotSatisfyTheWait(t *testing.T) {
+	for _, newVersion := range []string{"1.2.4", "1.2.3"} {
+		t.Run("new build "+newVersion, func(t *testing.T) {
+			f := newFixture(t, "windows")
+			upgrade(t, f)
+			f.s.Version = newVersion
+			old := f.syred.proc.PID
+			f.syred.neverExits = true
+			err := f.s.Run(context.Background())
+			want := fmt.Sprintf("the previous syred (pid %d) is still running", old)
+			if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "`syred stop`") {
+				t.Fatalf("setup: %v\n%s", err, f.out)
+			}
+			if !f.hub.sawOld {
+				t.Fatal("the hub never reported the old daemon connected")
+			}
+			if strings.Contains(f.out.String(), "Syre is set up.") || strings.Contains(f.out.String(), "running  machine") {
+				t.Errorf("took the old daemon for the new one:\n%s", f.out)
+			}
+		})
+	}
+}
+
+// A daemon that comes back on another build (the installed syred is not this build's)
+// is reported as such, not as this build running.
+func TestSetupSaysWhenTheDaemonRunsAnotherBuild(t *testing.T) {
+	f := newFixture(t, "linux")
+	upgrade(t, f)
+	f.syred.newVersion = func() string { return "1.2.3" }
+	err := f.s.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "this machine's syred is connected to the hub but runs 1.2.3, not this build's 1.2.4; see /logs/syred.log") {
+		t.Fatalf("setup: %v\n%s", err, f.out)
 	}
 }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -57,7 +58,11 @@ func newSetupCmd() *cobra.Command {
   5. Run ` + "`syre open`" + `.
 
 Run it again at any time: it changes only what is missing or out of date, so it repairs
-a removed part and upgrades to the syre it is run from. ` + "`syre uninstall`" + ` removes it all.`,
+a removed part and upgrades to the syre it is run from: it stops the running hub, waits
+until it has exited, starts the new one and checks that the hub answering is the new
+process of this build, then replaces this machine's syred the same way. It reports
+success only when both run this build, and otherwise says which one is not running.
+` + "`syre uninstall`" + ` removes it all.`,
 		Example: `  syre setup
   syre setup --dry-run
   syre setup --status
@@ -333,33 +338,51 @@ func (h localHubAPI) healthyAt(ctx context.Context, url string, recorded bool) b
 	return h.ports.Holder(ctx, port) == setup.PortOwnHub
 }
 
-func (h localHubAPI) LocalMachine(ctx context.Context) (bool, error) {
+// Info implements setup.Hub: the version and process instance the hub that answers
+// reports on /api/health.
+func (h localHubAPI) Info(ctx context.Context) (setup.HubInfo, error) {
 	if !h.Healthy(ctx) {
-		return false, fmt.Errorf("the hub is not running")
+		return setup.HubInfo{}, fmt.Errorf("the hub does not answer at %s", h.url())
 	}
-	fleet, err := newHubClient(resolveHub(h.url(), "", ""), auditSourceCLI).FleetStatus(ctx)
+	hctx, cancel := context.WithTimeout(ctx, healthTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(hctx, http.MethodGet, h.url()+"/api/health", nil)
 	if err != nil {
-		return false, err
+		return setup.HubInfo{}, err
 	}
-	for _, w := range fleet.Workers {
-		if w.Launch == "local" {
-			return true, nil
-		}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return setup.HubInfo{}, err
 	}
-	return false, nil
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return setup.HubInfo{}, fmt.Errorf("%s/api/health: %s", h.url(), res.Status)
+	}
+	var body struct {
+		Version  string `json:"version"`
+		Instance string `json:"instance"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		return setup.HubInfo{}, fmt.Errorf("%s/api/health: %w", h.url(), err)
+	}
+	return setup.HubInfo{Version: body.Version, Instance: body.Instance}, nil
 }
 
-func (h localHubAPI) LocalMachineOnline(ctx context.Context) bool {
+// LocalMachine implements setup.Hub: the machine the hub starts locally, from its fleet.
+func (h localHubAPI) LocalMachine(ctx context.Context) (setup.MachineState, error) {
+	if !h.Healthy(ctx) {
+		return setup.MachineState{}, fmt.Errorf("the hub is not running")
+	}
 	fleet, err := newHubClient(resolveHub(h.url(), "", ""), auditSourceCLI).FleetStatus(ctx)
 	if err != nil {
-		return false
+		return setup.MachineState{}, err
 	}
 	for _, w := range fleet.Workers {
 		if w.Launch == "local" {
-			return w.Status == "online"
+			return setup.MachineState{Registered: true, Online: w.Status == "online", Version: w.Version, LaunchError: w.LaunchError}, nil
 		}
 	}
-	return false
+	return setup.MachineState{}, nil
 }
 
 func (h localHubAPI) AddLocalMachine(ctx context.Context) (bool, error) {
